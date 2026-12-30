@@ -99,7 +99,7 @@ export function ColumnClear({
               </Button>
             }
           />
-          <AlertDialogContent>
+          <AlertDialogContent scrollable>
             <AlertDialogHeader>
               <AlertDialogTitle>{clearQuestion(values)}</AlertDialogTitle>
               <AlertDialogDescription>

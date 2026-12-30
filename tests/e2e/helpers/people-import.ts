@@ -155,6 +155,7 @@ const routeName = z.enum([
   "PATCH columns",
   "POST columns",
   "POST mode",
+  "POST clear",
   "POST plan",
   "GET values",
   "PATCH values",
