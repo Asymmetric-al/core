@@ -473,7 +473,7 @@ describe("ci-integration workflow contract", () => {
         [
           "People import (admin app)",
           "test:e2e:people-import:admin",
-          "tests/e2e/admin-people-import.spec.ts",
+          "tests/e2e/motion-wait.spec.ts tests/e2e/admin-people-import.spec.ts",
           "test-results/people-import-admin",
         ],
       ] as const

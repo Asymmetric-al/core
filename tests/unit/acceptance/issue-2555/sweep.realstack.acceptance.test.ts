@@ -460,7 +460,7 @@ describe.skipIf(!ADMIN_URL)("#2555 the sweep on a real database", () => {
       ).resolves.toBe(1);
 
       await db.query(
-        `select tenant_guard.stop_import(i, 'check_out_of_date') from ${T("imports")} i where i.id = $1`,
+        `select tenant_guard.ask_import_to_stop(i, 'check_out_of_date') from ${T("imports")} i where i.id = $1`,
         [id],
       );
       await age(db, id, 29);

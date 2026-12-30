@@ -118,6 +118,7 @@ export const importWith = (
   cannotConfirm: null,
   confirmNote: null,
   accessEnds: null,
+  end: null,
   notice: null,
   prepared: PREPARED,
   ...changes,

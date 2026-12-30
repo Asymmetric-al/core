@@ -83,6 +83,7 @@ const requestOf = (
       seenRevision: 1,
     },
     confirm: { ...edit, planRevision: 1 },
+    end: { operationId, importId, wish: "cancel" as const },
   };
 
   return requests[name];

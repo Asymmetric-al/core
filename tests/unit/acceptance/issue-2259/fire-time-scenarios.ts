@@ -36,8 +36,15 @@ import type { Confirmed } from "../issue-2557/job-scenarios";
 
 const CHUNK_ROWS = 100;
 
-const CONFIRM_PAUSED =
-  "The person who confirmed or resumed this no longer has permission. Ask someone with permission to resume the import.";
+const RIGHT_GONE = /^Stopped: .+ no longer has permission \(.+\)\./u;
+
+async function viewAfterPermissionLoss(s: Confirmed) {
+  await s.handToColleague();
+  const view = await s.view();
+  expect("notice" in view ? view.notice : undefined).toMatch(RIGHT_GONE);
+
+  return view;
+}
 
 const CHECK_PAUSED = {
   state: "stopped",
@@ -107,7 +114,7 @@ export function describeFireTime(
       return found;
     };
 
-    it("pauses an import between two parts, keeps what was added and says what to do", async () => {
+    it("ends an import between two parts, keeps what was added and says what to do", async () => {
       const s = await confirmedImport(world, peopleFile(CHUNK_ROWS + 1), 1);
       await s.start();
       await s.run(nextEvent(s));
@@ -122,11 +129,9 @@ export function describeFireTime(
       expect(s.asked).toHaveLength(CHUNK_ROWS);
       await expect(world.outcomes(s.id)).resolves.toHaveLength(CHUNK_ROWS);
 
-      await s.handToColleague();
-      await expect(s.view()).resolves.toMatchObject({
-        status: { code: "importing" },
+      await expect(viewAfterPermissionLoss(s)).resolves.toMatchObject({
+        status: { code: "needs_attention" },
         outcomes: { written: CHUNK_ROWS, notWritten: 0 },
-        notice: CONFIRM_PAUSED,
       });
     });
 
@@ -164,7 +169,7 @@ export function describeFireTime(
 
     const GONE: PersonAnswer = { outcome: "authority_lost" };
 
-    it("records exactly the people who were added when the assignment ends during a part, then pauses", async () => {
+    it("records exactly the people who were added when the assignment ends during a part, then ends the import", async () => {
       const s = await confirmedImport(world, peopleFile(CHUNK_ROWS + 1), 1);
       await s.start();
       const expected = stopped();
@@ -181,11 +186,9 @@ export function describeFireTime(
       await s.drain();
       expect(s.asked).toHaveLength(CHUNK_ROWS);
 
-      await s.handToColleague();
-      await expect(s.view()).resolves.toMatchObject({
-        status: { code: "importing" },
+      await expect(viewAfterPermissionLoss(s)).resolves.toMatchObject({
+        status: { code: "needs_attention" },
         outcomes: { written: CHUNK_ROWS, notWritten: 0 },
-        notice: CONFIRM_PAUSED,
       });
     });
 
@@ -203,15 +206,13 @@ export function describeFireTime(
         [4, "added"],
       ]);
 
-      await s.handToColleague();
-      await expect(s.view()).resolves.toMatchObject({
-        status: { code: "importing" },
+      await expect(viewAfterPermissionLoss(s)).resolves.toMatchObject({
+        status: { code: "needs_attention" },
         outcomes: { written: 2, notWritten: 0 },
-        notice: CONFIRM_PAUSED,
       });
     });
 
-    it("stores no row, and pauses, when a part has only refused rows and the assignment ends", async () => {
+    it("stores no row, and ends the import, when a part has only refused rows and the assignment ends", async () => {
       const s = await confirmedImport(world, peopleFile(3), 1);
       s.answers.next = () => REFUSED;
       await s.start();
@@ -220,10 +221,8 @@ export function describeFireTime(
       await expect(s.drain(endedBeforeRecording())).resolves.toEqual(expected);
       await expect(rowsOf(s.id)).resolves.toEqual([]);
 
-      await s.handToColleague();
-      await expect(s.view()).resolves.toMatchObject({
+      await expect(viewAfterPermissionLoss(s)).resolves.toMatchObject({
         outcomes: { written: 0, notWritten: 0 },
-        notice: CONFIRM_PAUSED,
       });
     });
 
@@ -341,10 +340,8 @@ export function describeFireTime(
         expect(askedRows(s).at(-1)).toBe(goneAt);
         await expect(rowsOf(s.id)).resolves.toEqual(kept);
 
-        await s.handToColleague();
-        await expect(s.view()).resolves.toMatchObject({
+        await expect(viewAfterPermissionLoss(s)).resolves.toMatchObject({
           outcomes: { written: kept.length, notWritten: 0 },
-          notice: CONFIRM_PAUSED,
         });
       },
     );
@@ -454,7 +451,7 @@ export function describeFireTime(
       ).resolves.toMatchObject([{ outcome: "completed", next: "none" }]);
     });
 
-    it("stores no reason to pause on an import that is already finished", async () => {
+    it("stores no reason on an import that is already finished", async () => {
       const s = await confirmedImport(world, peopleFile(2), 1);
       await s.start();
       await s.drain();
@@ -464,7 +461,7 @@ export function describeFireTime(
 
       await expect(
         world.work.rpc("read_import_job", { p_dispatch_request_id: request }),
-      ).resolves.toMatchObject({ data: { outcome: "authority_lost" } });
+      ).resolves.toMatchObject({ data: { outcome: "ended" } });
       await expect(world.recorded()).resolves.toEqual(finished);
     });
 
