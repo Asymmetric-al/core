@@ -1,5 +1,6 @@
 "use client";
 
+import { budgetLimit } from "@asym/lib/cms/capacity-profile";
 import { Button } from "@asym/ui/components/shadcn/button";
 import { Input } from "@asym/ui/components/shadcn/input";
 import { Label } from "@asym/ui/components/shadcn/label";
@@ -209,7 +210,7 @@ export function UploadRecovery({
             ref={input}
             disabled={busy}
             value={alt}
-            maxLength={500}
+            maxLength={budgetLimit("picture.textCharacters")}
             onChange={(event) => setAlt(event.currentTarget.value)}
           />
         </>

@@ -1,3 +1,4 @@
+import { budgetLimit } from "@asym/lib/cms/capacity-profile";
 import { sql } from "@payloadcms/db-postgres";
 import { APIError } from "payload";
 import { z } from "zod";
@@ -1417,7 +1418,9 @@ export type ReadPublishDocumentsResult =
       navigationDoc: ServiceDocument | null;
       sitePagePaths: Map<string, string>;
       sitePageSubjects: Map<string, SitePageSubject>;
-      mediaAltById: Map<string, string>;
+      readMediaAlt: (
+        ids: readonly string[],
+      ) => Promise<ReadonlyMap<string, string>>;
     }
   | {
       ok: false;
@@ -1427,6 +1430,46 @@ export type ReadPublishDocumentsResult =
         | "navigation_not_found"
         | "navigation_moved";
     };
+
+async function readPagePictureDescriptions(
+  payload: PublishPayloadStore,
+  tenant: string,
+  ids: readonly string[],
+) {
+  const batchSize = budgetLimit("picture.lookupRows");
+
+  if (!Number.isSafeInteger(batchSize) || batchSize < 1) {
+    throw new Error("The picture lookup limit is unavailable.");
+  }
+
+  const unique = [...new Set(ids)];
+  const descriptions = new Map<string, string>();
+
+  for (let start = 0; start < unique.length; start += batchSize) {
+    const batch = unique.slice(start, start + batchSize);
+
+    const { docs: pictures } = await payload.find({
+      collection: "media",
+      context: serviceContext(),
+      depth: 0,
+      limit: batch.length,
+      overrideAccess: true,
+      pagination: false,
+      select: { alt: true },
+      where: { and: [{ tenant: { equals: tenant } }, { id: { in: batch } }] },
+    });
+
+    for (const picture of pictures) {
+      const id = idOf(picture.id);
+
+      if (id && isString(picture.alt)) {
+        descriptions.set(id.toLowerCase(), picture.alt);
+      }
+    }
+  }
+
+  return descriptions;
+}
 
 export async function readPublishDocuments(
   payload: PublishPayloadStore,
@@ -1598,17 +1641,6 @@ export async function readPublishDocuments(
     navigationDoc = row;
   }
 
-  const { docs: tenantMedia } = await payload.find({
-    context: serviceContext(),
-    depth: 0,
-    limit: 0,
-    pagination: false,
-    overrideAccess: true,
-    select: { alt: true },
-    collection: "media",
-    where: { tenant: { equals: tenant } },
-  });
-
   const sitePagePaths = new Map<string, string>();
   const sitePageSubjects = new Map<string, SitePageSubject>();
 
@@ -1645,22 +1677,15 @@ export async function readPublishDocuments(
     }
   }
 
-  const mediaAltById = new Map<string, string>();
-
-  for (const item of tenantMedia) {
-    const id = idOf(item.id);
-
-    if (id && isString(item.alt)) {
-      mediaAltById.set(id.toLowerCase(), item.alt);
-    }
-  }
-
   return {
     ok: true,
     pageVersion,
     navigationDoc,
     sitePagePaths,
     sitePageSubjects,
-    mediaAltById,
+    readMediaAlt: async (ids) =>
+      pageVersion
+        ? await readPagePictureDescriptions(payload, tenant, ids)
+        : new Map<string, string>(),
   };
 }

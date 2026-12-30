@@ -17067,6 +17067,7 @@ export type Database = {
         Row: {
           audience: string;
           body: NonNullable<Json>;
+          capacity_profile: number | null;
           content_digest: string;
           doc_id: string;
           doc_kind: string;
@@ -17095,6 +17096,7 @@ export type Database = {
         Insert: {
           audience?: string;
           body: NonNullable<Json>;
+          capacity_profile?: number | null;
           content_digest: string;
           doc_id: string;
           doc_kind: string;
@@ -17122,6 +17124,7 @@ export type Database = {
         Update: {
           audience?: string;
           body?: NonNullable<Json>;
+          capacity_profile?: number | null;
           content_digest?: string;
           doc_id?: string;
           doc_kind?: string;

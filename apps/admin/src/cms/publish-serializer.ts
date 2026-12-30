@@ -20,6 +20,7 @@ import {
   isNumber,
   isString,
 } from "../../lib/value-guards";
+import { budgetLimit, withinBudget } from "@asym/lib/cms/capacity-profile";
 import type { DraftLink } from "@asym/lib/cms/public-menu";
 import {
   checkMenu,
@@ -29,6 +30,12 @@ import {
 import { FORM_PUBLICATION_REFUSAL } from "./form-placement";
 import { articleRefusals, isPageFamily } from "./page-family";
 import type { PageFamily } from "./page-family";
+import {
+  requirePageWithinBudget,
+  requirePicturesWithinBudget,
+  requireSectionsWithinBudget,
+  requireTextWithinBudget,
+} from "./page-capacity";
 import { pageProseRefusals } from "./page-prose";
 import { projectCards, repeaterPublishProblem } from "./page-repeaters";
 import { sectionProblem, unsupportedSection } from "./section-rules";
@@ -172,20 +179,23 @@ export function normalizeSitePagePath(
   if (
     (parentPath !== undefined && !parentPath.startsWith("/")) ||
     parentPath === "/" ||
-    parts.length > 10 ||
-    slug.length > 200 ||
-    parts.some((part) => part.length > 80 || !SAFE_SLUG_RE.test(part))
+    !withinBudget("page.addressParts", parts.length).ok ||
+    !withinBudget("page.addressCharacters", slug.length).ok ||
+    parts.some(
+      (part) =>
+        !withinBudget("page.addressPartCharacters", part.length).ok ||
+        !SAFE_SLUG_RE.test(part),
+    )
   ) {
-    const message =
-      "Choose a shorter address with at most 10 parts and 200 characters.";
+    const message = `Choose a shorter address with at most ${budgetLimit("page.addressParts")} parts and ${budgetLimit("page.addressCharacters")} characters.`;
 
-    throw parts.length > 10
-      ? new PageAddressRefusalError(
+    throw withinBudget("page.addressParts", parts.length).ok
+      ? new PageAddressRefusalError(message, "This web address is too long.")
+      : new PageAddressRefusalError(
           message,
           "This web address has too many parts.",
           "Choose another parent page.",
-        )
-      : new PageAddressRefusalError(message, "This web address is too long.");
+        );
   }
 
   if (isReservedPublicPageSlug(slug) || hasReservedPagePrefix(slug)) {
@@ -653,6 +663,8 @@ function serializeBlock(
         ? `Rich-text block "${heading}"`
         : "Rich-text block";
 
+      requireTextWithinBudget(block.body, `The text in section ${index + 1}`);
+
       const body =
         sanitizeRichText(block.body, ctx, label) ??
         missing("Rich Text > Body", "Add content");
@@ -872,19 +884,28 @@ const ADDRESS_FIELDS: ReadonlySet<string> = new Set([
 ]);
 
 export function readLinkAddresses(value: JsonBodyValue, field = ""): string[] {
-  if (isString(value)) {
-    return ADDRESS_FIELDS.has(field) ? [value] : [];
+  const pending = [{ value, field }];
+  const addresses: string[] = [];
+
+  while (pending.length > 0) {
+    const entry = pending.pop();
+
+    if (isString(entry?.value)) {
+      if (ADDRESS_FIELDS.has(entry.field)) {
+        addresses.push(entry.value);
+      }
+    } else if (isJsonBodyArray(entry?.value)) {
+      for (const item of entry.value) {
+        pending.push({ value: item, field: "" });
+      }
+    } else if (isJsonBodyRecord(entry?.value)) {
+      for (const [key, item] of Object.entries(entry.value)) {
+        pending.push({ value: item, field: key });
+      }
+    }
   }
 
-  if (isJsonBodyArray(value)) {
-    return value.flatMap((item: JsonBodyValue) => readLinkAddresses(item));
-  }
-
-  return isJsonBodyRecord(value)
-    ? Object.entries(value).flatMap(([key, item]) =>
-        readLinkAddresses(item, key),
-      )
-    : [];
+  return addresses.reverse();
 }
 
 export type SerializedPagePublish = {
@@ -1000,17 +1021,45 @@ export function serializePageForPublish(
   };
 
   const rawLayout = isJsonBodyArray(doc.layout) ? doc.layout : [];
+  requireSectionsWithinBudget(rawLayout.length);
 
-  const blocks = rawLayout.map((block, index) =>
-    serializeBlock(block, ctx, index),
-  );
+  const sections = rawLayout.map((value, index) => ({
+    block: serializeBlock(value, ctx, index),
+    index,
+  }));
+
+  const blocks = sections.map(({ block }) => block);
 
   const legacyContentFallback = doc.legacyContentFallback === true;
 
-  const content =
-    blocks.length === 0 && legacyContentFallback
-      ? sanitizeRichText(doc.content, ctx, "Page content")
-      : null;
+  const showsContent = blocks.length === 0 && legacyContentFallback;
+
+  if (showsContent) {
+    requireTextWithinBudget(doc.content, "The body text");
+  }
+
+  const content = showsContent
+    ? sanitizeRichText(doc.content, ctx, "Page content")
+    : null;
+
+  const body = {
+    schemaVersion: 1,
+    family,
+    title,
+    ...(family === "article" && { articleDate: doc.articleDate }),
+    slug,
+    path,
+    summary: optionalText(doc.summary),
+    seoDescription: optionalText(doc.seoDescription),
+    missionaryId: ministryAssignmentId,
+    fundId,
+    blocks,
+    content,
+    legacyContentFallback,
+  };
+
+  requirePicturesWithinBudget(ctx.mediaIds.size);
+  requirePageWithinBudget(body, sections);
 
   return {
     slug,
@@ -1018,21 +1067,7 @@ export function serializePageForPublish(
     subjectKind: family,
     ministryAssignmentId,
     fundId,
-    body: {
-      schemaVersion: 1,
-      family,
-      title,
-      ...(family === "article" && { articleDate: doc.articleDate }),
-      slug,
-      path,
-      summary: optionalText(doc.summary),
-      seoDescription: optionalText(doc.seoDescription),
-      missionaryId: ministryAssignmentId,
-      fundId,
-      blocks,
-      content,
-      legacyContentFallback,
-    },
+    body,
     mediaAssetIds: [...ctx.mediaIds].sort(),
     referencedWorkerIds: [...ctx.workerIds].sort(),
     referencedFundIds: [...ctx.fundIds].sort(),

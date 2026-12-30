@@ -1,5 +1,6 @@
 "use client";
 
+import { budgetLimit } from "@asym/lib/cms/capacity-profile";
 import {
   Alert,
   AlertDescription,
@@ -1516,7 +1517,7 @@ function ScopedPublishControls({
                 <Textarea
                   id={reasonId}
                   value={reason}
-                  maxLength={500}
+                  maxLength={budgetLimit("publish.reasonCharacters")}
                   disabled={busy || Boolean(uncertain)}
                   aria-invalid={reasonError ? true : undefined}
                   aria-describedby={reasonError ? reasonErrorId : undefined}

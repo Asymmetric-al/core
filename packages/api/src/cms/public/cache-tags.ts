@@ -1,4 +1,6 @@
-export const PUBLIC_CACHE_TAG_MAX_BYTES = 256;
+import { budgetLimit } from "@asym/lib/cms/capacity-profile";
+
+export const PUBLIC_CACHE_TAG_MAX_BYTES = budgetLimit("public.cacheTagBytes");
 
 const TAG_PREFIX = "public-cms";
 const SEGMENT_MAX_LENGTH = 64;

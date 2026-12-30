@@ -10713,6 +10713,17 @@
         "public": "v--",
         "export": "---"
       },
+      "capacity_profile": {
+        "type": "smallint",
+        "nullable": true,
+        "default": "1",
+        "category": "internal",
+        "mission_control": "v--",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
+      },
       "id": {
         "type": "uuid",
         "nullable": false,

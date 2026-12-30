@@ -1,3 +1,4 @@
+import { budgetLimit } from "@asym/lib/cms/capacity-profile";
 import { withinPublicReadDeadline } from "@asym/auth/release-admission";
 import { createAnonymousClient } from "@asym/database/supabase/anonymous";
 import { codePointCount } from "@asym/lib/cms/public-menu";
@@ -40,10 +41,10 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const UNSHOWABLE = /[\p{Cc}\p{Bidi_Control}\p{Zl}\p{Zp}]/u;
 const DIRECTION = /\p{Bidi_Control}/gu;
 const CONTROL = /[\p{Cc}\p{Zl}\p{Zp}]/gu;
-const MAX_PARAGRAPHS = 40;
-const MAX_PARAGRAPH = 4000;
-const MAX_UPDATE_IMAGES = 10;
-const MAX_IMAGE_ALT = 500;
+const MAX_PARAGRAPHS = budgetLimit("public.updateParagraphs");
+const MAX_PARAGRAPH = budgetLimit("public.paragraphCharacters");
+const MAX_UPDATE_IMAGES = budgetLimit("public.updatePictures");
+const MAX_IMAGE_ALT = budgetLimit("public.pictureTextCharacters");
 
 const text = z.string().nullable();
 
@@ -53,7 +54,7 @@ const workerRow = z.object({
   name: text,
   tagline: text,
   story: text,
-  updates: z.array(z.json()).max(3),
+  updates: z.array(z.json()).max(budgetLimit("public.workerUpdates")),
 });
 
 const updateRow = z.object({

@@ -1,5 +1,6 @@
 import { readSitePageLinks } from "@asym/api/cms/publish/reads";
 import { PAGE_STARTERS } from "../../../apps/admin/src/cms/starters";
+import { budgetLimit } from "@asym/lib/cms/capacity-profile";
 import { randomUUID } from "node:crypto";
 
 import { PictureRefusalError } from "@asym/api/cms/publish/fulfil";
@@ -855,7 +856,7 @@ describe("AL-2680 Web Studio publish, withdraw and heads endpoints", () => {
         navigationDoc: null,
         sitePageSubjects: new Map(),
         sitePagePaths: new Map([[PAGE_DOC, "/about"]]),
-        mediaAltById: new Map<string, string>(),
+        readMediaAlt: async () => new Map<string, string>(),
       });
 
       mocks.rpc.mockResolvedValueOnce({
@@ -934,7 +935,7 @@ describe("AL-2680 Web Studio publish, withdraw and heads endpoints", () => {
       navigationDoc: null,
       sitePageSubjects: new Map(),
       sitePagePaths: new Map([[PAGE_DOC, "/about"]]),
-      mediaAltById: new Map<string, string>(),
+      readMediaAlt: async () => new Map<string, string>(),
     };
 
     mocks.readPublishDocuments
@@ -984,7 +985,7 @@ describe("AL-2680 Web Studio publish, withdraw and heads endpoints", () => {
         navigationDoc: null,
         sitePageSubjects: new Map(),
         sitePagePaths: new Map([[PAGE_DOC, "/about"]]),
-        mediaAltById: new Map(),
+        readMediaAlt: async () => new Map<string, string>(),
       });
 
       const refusal = {
@@ -1135,7 +1136,7 @@ describe("AL-2680 Web Studio publish, withdraw and heads endpoints", () => {
           navigationDoc: null,
           sitePageSubjects: new Map(),
           sitePagePaths: new Map([[PAGE_DOC, "/about"]]),
-          mediaAltById: new Map<string, string>(),
+          readMediaAlt: async () => new Map<string, string>(),
         });
 
         mocks.rpc.mockResolvedValueOnce({
@@ -1293,7 +1294,7 @@ describe("AL-2680 Web Studio publish, withdraw and heads endpoints", () => {
         navigationDoc: null,
         sitePageSubjects: new Map(),
         sitePagePaths: new Map(),
-        mediaAltById: new Map(),
+        readMediaAlt: async () => new Map<string, string>(),
       });
       mocks.rpc.mockResolvedValueOnce({
         data: { intent_id: INTENT, resolved_reach: "listed" },
@@ -1590,6 +1591,20 @@ describe("AL-2680 Web Studio publish, withdraw and heads endpoints", () => {
     });
   });
 
+  it("rejects a branch offset past the 1,001 rows available for review", async () => {
+    const query = `siteId=${SITE}&docId=${PAGE_DOC}`;
+
+    const response = await webStudioPageBranchEndpoint.handler(
+      await makeReq(
+        `https://admin.test/web-studio/api/web-studio/page-branch?${query}&offset=1002`,
+        "GET",
+      ),
+    );
+
+    expect(response.status).toBe(400);
+    expect(mocks.actorFind).not.toHaveBeenCalled();
+  });
+
   it("asks for another try when the branch cannot be read", async () => {
     mocks.actorFind.mockResolvedValue([
       { id: PAGE_DOC, slug: "about", family: "standard" },
@@ -1638,9 +1653,72 @@ describe("AL-2680 Web Studio publish, withdraw and heads endpoints", () => {
     });
   });
 
+  it.each(["initial", "verified"])(
+    "keeps the last release when the %s picture read fails",
+    async (stage) => {
+      const picture = randomUUID();
+      const readMediaAlt = vi.fn();
+
+      if (stage === "verified") {
+        readMediaAlt.mockResolvedValueOnce(new Map([[picture, "Well"]]));
+      }
+
+      readMediaAlt.mockRejectedValueOnce(new Error("private database detail"));
+      mocks.readPublishDocuments.mockResolvedValue({
+        ok: true,
+        pageVersion: {
+          id: PAGE_VER,
+          parent: PAGE_DOC,
+          updatedAt: PAGE_SAVED_AT,
+          version: {
+            id: PAGE_DOC,
+            site: SITE,
+            tenant: TENANT,
+            title: "Home",
+            slug: "home",
+            layout: [{ blockType: "media-feature", media: picture }],
+          },
+        },
+        navigationDoc: null,
+        sitePagePaths: new Map([[PAGE_DOC, "/"]]),
+        sitePageSubjects: new Map(),
+        readMediaAlt,
+      });
+      mocks.rpc.mockResolvedValueOnce({
+        data: { intent_id: INTENT, resolved_reach: "listed" },
+        error: null,
+      });
+
+      const response = await webStudioPublishEndpoint.handler(
+        await makeReq(
+          "https://admin.test/web-studio/api/web-studio/publish",
+          "POST",
+          {
+            siteId: SITE,
+            page: { docId: PAGE_DOC, versionId: PAGE_VER },
+            reach: "listed",
+          },
+        ),
+      );
+
+      expect(response.status).toBe(503);
+      await expect(response.json()).resolves.toEqual({
+        error: "We couldn’t check the pictures. Try publishing again.",
+      });
+      expect(mocks.rpc).toHaveBeenCalledTimes(stage === "initial" ? 0 : 1);
+      expect(mocks.fulfilSitePublish).not.toHaveBeenCalled();
+    },
+  );
+
   it("publishes an atomic page + navigation set through request_site_publish then fulfilSitePublish", async () => {
     const navUpdatedAt = "2026-12-01T07:30:00.000Z";
     const todayPageId = randomUUID();
+    const picture = randomUUID();
+
+    const readMediaAlt = vi
+      .fn()
+      .mockResolvedValueOnce(new Map([[picture, "Old description"]]))
+      .mockResolvedValueOnce(new Map([[picture, "Water pump"]]));
 
     mocks.links.mockReturnValue({ "/previous": "/today" });
     mocks.livePages.mockReturnValue([{ doc_id: todayPageId, path: "/today" }]);
@@ -1658,7 +1736,12 @@ describe("AL-2680 Web Studio publish, withdraw and heads endpoints", () => {
           family: "standard",
           title: "Home",
           slug: "home",
-          layout: [],
+          layout: [
+            {
+              blockType: "gallery",
+              images: [{ media: picture }, { media: picture }],
+            },
+          ],
         },
       },
       navigationDoc: {
@@ -1684,7 +1767,7 @@ describe("AL-2680 Web Studio publish, withdraw and heads endpoints", () => {
       },
       sitePageSubjects: new Map(),
       sitePagePaths: new Map([[PAGE_DOC, "/"]]),
-      mediaAltById: new Map<string, string>(),
+      readMediaAlt,
     };
 
     mocks.readPublishDocuments.mockResolvedValue(readyRead);
@@ -1720,6 +1803,7 @@ describe("AL-2680 Web Studio publish, withdraw and heads endpoints", () => {
 
     expect(res.status).toBe(200);
     expect(res.headers.get("cache-control")).toBe("private, no-store");
+    expect(readMediaAlt.mock.calls).toEqual([[[picture]], [[picture]]]);
     expect(mocks.rpc).toHaveBeenCalledWith(
       "request_site_publish",
       expect.objectContaining({
@@ -1734,6 +1818,18 @@ describe("AL-2680 Web Studio publish, withdraw and heads endpoints", () => {
         p_reach: "listed",
       }),
     );
+    expect(mocks.fulfilSitePublish.mock.calls[0]?.[0].pageBody).toMatchObject({
+      blocks: [
+        {
+          blockType: "gallery",
+          images: [
+            { mediaId: picture, mediaAlt: "Water pump" },
+            { mediaId: picture, mediaAlt: "Water pump" },
+          ],
+        },
+      ],
+    });
+
     expect(mocks.fulfilSitePublish).toHaveBeenCalledWith(
       expect.objectContaining({
         intentId: INTENT,
@@ -1741,6 +1837,7 @@ describe("AL-2680 Web Studio publish, withdraw and heads endpoints", () => {
         pageVersionId: PAGE_VER,
         pageVersionUpdatedAt: PAGE_SAVED_AT,
         navigationDocId: NAV_DOC,
+        pageMediaAssetIds: [picture],
         navigationBody: {
           schemaVersion: 2,
           purpose: "primary",
@@ -2028,6 +2125,126 @@ describe("AL-2680 Web Studio publish, withdraw and heads endpoints", () => {
       "read_site_publish_result",
       expect.objectContaining({ p_request_fingerprint: replacementReleaseId }),
     );
+  });
+
+  it.each(["first", "second"])(
+    "publishes neither the page nor its menu when the %s read finds too many sections",
+    async (stage) => {
+      const navUpdatedAt = "2026-12-01T07:30:00.000Z";
+
+      const documents = (sections: number) => ({
+        ok: true as const,
+        pageVersion: {
+          id: PAGE_VER,
+          updatedAt: PAGE_SAVED_AT,
+          parent: PAGE_DOC,
+          version: {
+            id: PAGE_DOC,
+            tenant: TENANT,
+            site: SITE,
+            family: "standard",
+            title: "Home",
+            slug: "home",
+            layout: Array.from({ length: sections }, (_, index) => ({
+              blockType: "testimonial",
+              quote: `Thank you ${index + 1}`,
+              attribution: "Ruth",
+            })),
+          },
+        },
+        navigationDoc: {
+          id: NAV_DOC,
+          tenant: TENANT,
+          site: SITE,
+          label: "Primary",
+          updatedAt: navUpdatedAt,
+          items: [{ label: "Home", page: PAGE_DOC, openInNewTab: false }],
+        },
+        sitePageSubjects: new Map(),
+        sitePagePaths: new Map([[PAGE_DOC, "/"]]),
+        readMediaAlt: async () => new Map<string, string>(),
+      });
+
+      if (stage === "second") {
+        mocks.readPublishDocuments.mockResolvedValueOnce(documents(1));
+        mocks.rpc.mockResolvedValueOnce({
+          data: { intent_id: INTENT, resolved_reach: "listed" },
+          error: null,
+        });
+      }
+
+      mocks.readPublishDocuments.mockResolvedValueOnce(
+        documents(budgetLimit("page.sections") + 1),
+      );
+
+      const answer = await webStudioPublishEndpoint.handler(
+        await makeReq(
+          "https://admin.test/web-studio/api/web-studio/publish",
+          "POST",
+          {
+            siteId: SITE,
+            page: { docId: PAGE_DOC, versionId: PAGE_VER },
+            navigation: { docId: NAV_DOC, updatedAt: navUpdatedAt },
+            reach: "listed",
+          },
+        ),
+      );
+
+      expect(answer.status).toBe(400);
+      await expect(answer.json()).resolves.toEqual({
+        error:
+          "This page is too long to publish. Split it into two pages. It has 51 sections, and a page can have up to 50.",
+      });
+      expect(
+        mocks.rpc.mock.calls.filter(
+          ([name]) => name === "request_site_publish",
+        ),
+      ).toHaveLength(stage === "first" ? 0 : 1);
+      expect(mocks.fulfilSitePublish).not.toHaveBeenCalled();
+    },
+  );
+
+  it("says to wait when the organization already has the most open confirmations", async () => {
+    const message =
+      "Your organization is publishing a lot of changes right now. Wait a few minutes and publish again.";
+
+    mocks.readPublishDocuments.mockResolvedValueOnce({
+      ok: true,
+      pageVersion: {
+        id: PAGE_VER,
+        updatedAt: PAGE_SAVED_AT,
+        parent: PAGE_DOC,
+        version: {
+          id: PAGE_DOC,
+          tenant: TENANT,
+          site: SITE,
+          family: "standard",
+          title: "About",
+          slug: "about",
+          layout: [],
+        },
+      },
+      navigationDoc: null,
+      sitePageSubjects: new Map(),
+      sitePagePaths: new Map([[PAGE_DOC, "/about"]]),
+      readMediaAlt: async () => new Map<string, string>(),
+    });
+    mocks.rpc.mockResolvedValueOnce({
+      data: null,
+      error: { code: "55006", message, hint: "too_many_open_confirmations" },
+    });
+
+    const answer = await webStudioPublishEndpoint.handler(
+      await makeReq(
+        "https://admin.test/web-studio/api/web-studio/publish",
+        "POST",
+        { siteId: SITE, page: { docId: PAGE_DOC, versionId: PAGE_VER } },
+      ),
+    );
+
+    expect(answer.status).toBe(409);
+    await expect(answer.json()).resolves.toEqual({ error: message });
+    expect(mocks.fulfilSitePublish).not.toHaveBeenCalled();
   });
 
   it("withdraw rejects invisible reason and calls withdraw_site_release on caller session", async () => {
@@ -2516,7 +2733,7 @@ describe("AL-2680 Web Studio publish, withdraw and heads endpoints", () => {
         },
         sitePagePaths: new Map<string, string>(),
         sitePageSubjects: new Map(),
-        mediaAltById: new Map<string, string>(),
+        readMediaAlt: async () => new Map<string, string>(),
       });
       mocks.rpc.mockResolvedValueOnce({
         data: null,
@@ -2644,7 +2861,7 @@ describe("AL-3339 ISM-03: a publish that would lose content answers 400 with the
       },
       sitePageSubjects: new Map(),
       sitePagePaths: new Map([[PAGE_DOC, "/about"]]),
-      mediaAltById: new Map(),
+      readMediaAlt: async () => new Map<string, string>(),
     });
 
     return await webStudioPublishEndpoint.handler(

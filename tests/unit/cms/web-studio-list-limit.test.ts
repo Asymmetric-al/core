@@ -1,0 +1,140 @@
+import { budgetLimit } from "@asym/lib/cms/capacity-profile";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+
+import { boundedLists } from "../../../apps/admin/src/cms/web-studio-api-route";
+
+const ORIGIN = "https://admin.example.org";
+const API = `${ORIGIN}/web-studio/api/`;
+const MOST = budgetLimit("studio.listRows");
+
+const REFUSAL = {
+  errors: [{ message: `Ask for up to ${MOST} items at a time.` }],
+};
+
+const OVERRIDE = {
+  "Content-Type": "application/x-www-form-urlencoded",
+  "X-Payload-HTTP-Method-Override": "GET",
+};
+
+async function ask(request: Request) {
+  const list = vi.fn(async (sent: Request) =>
+    Response.json({ body: await sent.text() }),
+  );
+
+  const response = await boundedLists(list)(request, {});
+
+  return { asked: list.mock.calls.length, response };
+}
+
+const get = (path: string) => ask(new Request(`${API}${path}`));
+
+const post = (path: string, body: string, headers: Record<string, string>) =>
+  ask(new Request(`${API}${path}`, { method: "POST", body, headers }));
+
+describe("a Web Studio list", () => {
+  it.each([
+    "pages",
+    "pages?limit=1",
+    `pages?limit=${MOST}`,
+    `pages?limit=${MOST}&pagination=false`,
+    `pages/versions?limit=${MOST}`,
+    "pages?pagination=true",
+    "pages/7?limit=0",
+    "pages/count?limit=0",
+    "forms/7/placements",
+    "web-studio/media/answers?limit=0",
+  ])("answers %s", async (path) => {
+    const { asked, response } = await get(path);
+
+    expect(response.status).toBe(200);
+    expect(asked).toBe(1);
+  });
+
+  it.each([
+    `pages?limit=${MOST + 1}`,
+    `pages/?limit=${MOST + 1}`,
+    `pages/versions?limit=${MOST + 1}`,
+    "pages?limit=0",
+    "pages?limit=-1",
+    "pages?limit=",
+    "pages?limit=Infinity",
+    "pages?limit=1e3",
+    "pages?limit=1&limit=5000",
+    "pages?limit[]=5000",
+    "pages?limit%5B0%5D=5000",
+    "pages?[limit]=5000",
+    "pages?%5Blimit%5D=5000",
+    "pages?pagination=false",
+    "pages?pagination[]=false",
+    "pages?[pagination]=false",
+    "forms?depth=0&pagination=false&draft=true",
+  ])("refuses %s before anything is read", async (path) => {
+    const { asked, response } = await get(path);
+
+    expect(response.status).toBe(400);
+    expect(response.headers.get("cache-control")).toBe("no-store");
+    await expect(response.json()).resolves.toEqual(REFUSAL);
+    expect(asked).toBe(0);
+  });
+
+  it("holds for a read sent as a POST, and passes the body on", async () => {
+    const refused = await post("pages", "limit=0&depth=0", OVERRIDE);
+
+    const alias = await post("pages", "pagination=false", {
+      "Content-Type": "application/x-www-form-urlencoded",
+      "X-HTTP-Method-Override": "GET",
+    });
+
+    const answered = await post("pages", `limit=${MOST}`, OVERRIDE);
+
+    expect(refused.response.status).toBe(400);
+    expect(refused.asked).toBe(0);
+    expect(alias.response.status).toBe(400);
+    expect(answered.response.status).toBe(200);
+    await expect(answered.response.json()).resolves.toEqual({
+      body: `limit=${MOST}`,
+    });
+  });
+
+  it("leaves a save alone", async () => {
+    const { response } = await post("pages?limit=0", "{}", {
+      "Content-Type": "application/json",
+    });
+
+    expect(response.status).toBe(200);
+  });
+});
+
+describe("the Web Studio route", () => {
+  beforeAll(() => {
+    vi.stubEnv("PAYLOAD_DISABLE_SCHEMA_PUSH", "1");
+    vi.stubEnv("RESEND_API_KEY", undefined);
+    vi.stubEnv("CORE_SERVE_UNDER_PATHS", undefined);
+  });
+
+  afterAll(() => vi.unstubAllEnvs());
+
+  it("holds the bound for GET and for a read sent as a POST", async () => {
+    const route =
+      await import("../../../apps/admin/app/(payload)/web-studio/api/[...slug]/route");
+
+    const args = { params: Promise.resolve({ slug: ["pages"] }) };
+
+    const answers = await Promise.all([
+      route.GET(new Request(`${API}pages?limit=0`), args),
+      route.POST(
+        new Request(`${API}pages`, {
+          method: "POST",
+          body: "limit=0",
+          headers: { ...OVERRIDE, origin: ORIGIN },
+        }),
+        args,
+      ),
+    ]);
+
+    for (const answer of answers) {
+      expect(answer.status).toBe(400);
+      await expect(answer.json()).resolves.toEqual(REFUSAL);
+    }
+  }, 60_000);
+});

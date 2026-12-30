@@ -1,3 +1,4 @@
+import { budgetLimit } from "@asym/lib/cms/capacity-profile";
 import { newPublicForm } from "@asym/lib/cms/public-form";
 import { isJsonBodyRecord } from "../../../../apps/admin/lib/value-guards";
 import type { JsonBodyObject } from "../../../../apps/admin/lib/value-guards";
@@ -5,6 +6,7 @@ import { claimSql } from "../issue-2676/site-fixture";
 import { createProviderSession } from "../shared/provider-session";
 import { randomUUID } from "node:crypto";
 
+import { Client } from "pg";
 import {
   afterAll,
   afterEach,
@@ -13,6 +15,7 @@ import {
   describe,
   expect,
   it,
+  onTestFinished,
   vi,
 } from "vitest";
 
@@ -21,6 +24,7 @@ import {
   IN_MIGRATE_JOB,
   bootCmsStack,
   lexical,
+  textNode,
   typedLink,
 } from "../issue-2679/cms-harness";
 import type { CmsStack } from "../issue-2679/cms-harness";
@@ -654,6 +658,150 @@ describe("AL-2680 R2: Web Studio publish endpoint against real request_site_publ
 
       expect(releases).toEqual([{ addresses: typed }]);
     });
+
+    it("saves, publishes and answers a page at its limits with its menu, then refuses one more section and keeps both live", async () => {
+      const siteId = randomUUID();
+      const host = `full-page-${siteId}.example.test`;
+
+      await s.admin.query(
+        "insert into public.sites (id, tenant_id, name, is_default, status) values ($1, $2, 'Full Site', false, 'active')",
+        [siteId, A],
+      );
+      await s.site(A, siteId);
+      await s.admin.query(claimSql({ host, site: siteId, tenant: A }));
+
+      const visitor = new Client({ connectionString: ADMIN_URL });
+      await visitor.connect();
+      onTestFinished(async () => {
+        await visitor.end();
+        await s.admin.query("delete from public.site_domains where host = $1", [
+          host,
+        ]);
+      });
+      await visitor.query("set role anon");
+
+      const characters = budgetLimit("page.textCharacters");
+
+      const quote = {
+        blockType: "testimonial",
+        quote: "Thank you",
+        attribution: "Ruth",
+      };
+
+      const words = (length: number) => ({
+        blockType: "rich-text",
+        body: lexical([textNode("ก".repeat(length))]),
+      });
+
+      const full = [
+        words(characters),
+        words(characters),
+        words(characters),
+        words(40_000),
+        ...Array.from(
+          { length: budgetLimit("page.sections") - 4 },
+          () => quote,
+        ),
+      ];
+
+      const page = await s.page(A, siteId, { slug: "full" });
+      const menu = await s.navigation(A, siteId);
+
+      const save = (title: string, layout: typeof full) =>
+        s.payload.update({
+          collection: "pages",
+          id: page.id,
+          data: { title, layout },
+          draft: true,
+          overrideAccess: false,
+          user: publisherA,
+        });
+
+      const publish = async () => {
+        const { rows } = await s.admin.query(
+          "select id from cms._pages_v where parent_id = $1 and latest",
+          [page.id],
+        );
+
+        return await callPublish({
+          siteId,
+          page: { docId: page.id, versionId: readRowId(rows[0]) },
+          navigation: { docId: menu.id, updatedAt: readText(menu.updatedAt) },
+          reach: "listed",
+        });
+      };
+
+      const visit = async () => {
+        const { rows } = await visitor.query(
+          `select r.*, octet_length(to_jsonb(r)::text) as bytes
+             from public.admit_public_request_v2($1, '/full') a
+             cross join lateral public.read_public_release($1, '/full', a.release_id) r`,
+          [host],
+        );
+
+        return readRow(rows[0]);
+      };
+
+      const heads = async () => {
+        const { rows } = await s.admin.query(
+          "select doc_kind, release_id, status, head_revision from public.site_release_heads where site_id = $1 order by doc_kind",
+          [siteId],
+        );
+
+        return readRows(rows);
+      };
+
+      const timed = async <T>(work: () => Promise<T>) => {
+        const start = performance.now();
+        const value = await work();
+
+        return { value, ms: Math.round(performance.now() - start) };
+      };
+
+      const runs: Record<string, number>[] = [];
+
+      for (const title of ["One", "Two", "Three"]) {
+        const saved = await timed(() => save(title, full));
+        const published = await timed(publish);
+
+        expect(published.value.status).toBe(200);
+
+        const answered = await timed(visit);
+
+        runs.push({
+          save: saved.ms,
+          publish: published.ms,
+          answer: answered.ms,
+          answerBytes: Number(answered.value.bytes),
+        });
+      }
+
+      process.stdout.write(
+        `Website page at its limits ${JSON.stringify(runs)}\n`,
+      );
+
+      const before = await heads();
+      const shown = await visit();
+
+      expect(before).toHaveLength(2);
+
+      const longer = await save("Four", [...full, quote]);
+      const refused = await publish();
+
+      expect(refused.status).toBe(400);
+      await expect(refused.json()).resolves.toEqual({
+        error:
+          "This page is too long to publish. Split it into two pages. It has 51 sections, and a page can have up to 50.",
+      });
+      await expect(heads()).resolves.toEqual(before);
+      await expect(visit()).resolves.toEqual(shown);
+      expect(longer.layout).toHaveLength(full.length + 1);
+
+      await save("Four", full);
+      const recovered = await publish();
+
+      expect(recovered.status).toBe(200);
+    }, 120_000);
 
     it("keeps a new page, a live page, its menu and restored form drafts out of publication until the section is removed", async () => {
       const siteId = randomUUID();

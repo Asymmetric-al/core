@@ -22,6 +22,7 @@ import {
 } from "./src/cms/folders/endpoints";
 import { keepDocumentLocksInOrganization } from "./src/cms/document-locks";
 import { keepActivityOnWebsite } from "./src/cms/website-preferences";
+import { keepListsWithinBudget } from "./src/cms/list-preferences";
 import {
   webStudioMediaRegisterEndpoint,
   webStudioMediaRemoveEndpoint,
@@ -228,4 +229,5 @@ export default buildConfig({
     return keepDocumentLocksInOrganization(config);
   })
   .then(keepActivityOnWebsite)
+  .then(keepListsWithinBudget)
   .then(matchEveryFilterGroup);

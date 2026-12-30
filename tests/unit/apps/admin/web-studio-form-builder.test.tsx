@@ -196,6 +196,37 @@ describe("The form builder", () => {
     );
   });
 
+  it("finds the page after sending beyond the first hundred pages", async () => {
+    const asked: string[] = [];
+
+    vi.stubGlobal("fetch", (address: string) => {
+      const query = new URL(address, "https://admin.example.org").searchParams;
+      const last = query.get("page") === "2";
+
+      asked.push(`${query.get("page")} of ${query.get("limit")}`);
+
+      return Promise.resolve(
+        Response.json({
+          docs: [
+            last
+              ? { id: THANKS, title: "Thank you" }
+              : { id: randomUUID(), title: "Another page" },
+          ],
+          hasNextPage: !last,
+        }),
+      );
+    });
+    form.confirmationPage = THANKS;
+    renderBuilder(false);
+
+    const review = await open("Review");
+
+    await vi.waitFor(() =>
+      expect(review.textContent).toContain("the page “Thank you”"),
+    );
+    expect(new Set(asked)).toEqual(new Set(["1 of 100", "2 of 100"]));
+  });
+
   it("says on the last step when the page after sending couldn't be checked", async () => {
     vi.stubGlobal("fetch", () =>
       Promise.resolve(new Response(null, { status: 503 })),

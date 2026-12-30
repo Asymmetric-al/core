@@ -4,6 +4,7 @@ import {
   STUDIO_ORIGIN_REFUSAL,
 } from "@asym/auth/request-headers";
 import { isServeUnderPathsEnabled } from "@asym/database/app-base-path";
+import { budgetLimit, withinBudget } from "@asym/lib/cms/capacity-profile";
 
 import { finishPageSaves } from "./after-page-save";
 import { createWebStudioCallerResolver } from "./auth/supabase-strategy";
@@ -179,6 +180,77 @@ export function sameOriginWrites<Args>(
     }
 
     return await finishPageSaves(() => handler(request, args));
+  };
+}
+
+const LIST_PATH = /\/web-studio\/api\/[^/]+(?:\/versions)?\/?$/;
+
+const LIST_LIMIT_MESSAGE = `Ask for up to ${budgetLimit("studio.listRows")} items at a time.`;
+
+function isReadSentAsPost(request: Request): boolean {
+  return (
+    request.method === "POST" &&
+    (request.headers.get("X-Payload-HTTP-Method-Override") === "GET" ||
+      request.headers.get("X-HTTP-Method-Override") === "GET")
+  );
+}
+
+function valuesOf(search: URLSearchParams, name: string): string[] | null {
+  const keys = [...new Set(search.keys())].filter(
+    (key) => key.split(/[[\]]/).find(Boolean) === name,
+  );
+
+  return keys.some((key) => key !== name) || search.getAll(name).length > 1
+    ? null
+    : search.getAll(name);
+}
+
+function isBoundedList(address: string): boolean {
+  const { pathname, searchParams } = new URL(address);
+
+  if (!LIST_PATH.test(pathname)) {
+    return true;
+  }
+
+  const limits = valuesOf(searchParams, "limit");
+  const pagination = valuesOf(searchParams, "pagination");
+
+  if (!limits || !pagination) {
+    return false;
+  }
+
+  const [limit] = limits;
+
+  if (limit === undefined) {
+    return pagination.length === 0 || pagination[0] === "true";
+  }
+
+  return (
+    /^[1-9]\d*$/.test(limit) &&
+    withinBudget("studio.listRows", Number(limit)).ok
+  );
+}
+
+export function boundedLists<Args>(
+  handler: RouteHandler<Args>,
+): RouteHandler<Args> {
+  return async (request, args) => {
+    const isPost = isReadSentAsPost(request);
+
+    if (request.method === "GET" || isPost) {
+      const address = isPost
+        ? `${request.url}?${await request.clone().text()}`
+        : request.url;
+
+      if (!isBoundedList(address)) {
+        return Response.json(
+          { errors: [{ message: LIST_LIMIT_MESSAGE }] },
+          { status: 400, headers: { "cache-control": "no-store" } },
+        );
+      }
+    }
+
+    return await handler(request, args);
   };
 }
 

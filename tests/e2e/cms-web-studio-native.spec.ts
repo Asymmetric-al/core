@@ -39,6 +39,10 @@ const draftPageSchema = z.object({
   _status: z.string().optional(),
 });
 
+const savedPreferenceSchema = z.object({
+  doc: z.object({ id: z.guid(), value: z.unknown() }),
+});
+
 const docsListSchema = z.object({
   docs: z.array(z.unknown()),
 });
@@ -105,6 +109,46 @@ async function deletePageDirectly(id: string | number) {
   } finally {
     await client.end();
   }
+}
+
+async function writeDirectly(text: string, values: unknown[]) {
+  const client = new Client({
+    connectionString: process.env.DATABASE_URL,
+  });
+
+  await client.connect();
+
+  try {
+    await client.query(text, values);
+  } finally {
+    await client.end();
+  }
+}
+
+async function readEveryPage(drawer: Locator, name: string) {
+  const rows = drawer.getByRole("table").locator("tbody tr");
+  const next = drawer.getByRole("button", { name: "Next table page" });
+  const position = drawer.getByRole("textbox", { name: "Go to table page" });
+  const listed = new Set<string>();
+
+  async function readPage(at: number) {
+    await expect(position).toHaveValue(String(at));
+    const shown = await rows.allInnerTexts();
+    expect(shown.length).toBeLessThanOrEqual(100);
+
+    for (const found of shown.join("\n").match(new RegExp(name, "g")) ?? []) {
+      listed.add(found);
+    }
+
+    if (await next.isEnabled()) {
+      await next.click();
+      await readPage(at + 1);
+    }
+  }
+
+  await readPage(1);
+
+  return listed;
 }
 
 async function deleteNativeDraftIfCreated(
@@ -560,6 +604,78 @@ test.describe("@cms Web Studio native shell (D-18: WP6 part 2b keys a Web Studio
       await expect(editor).toBeFocused();
       await expect(announcement).toHaveText("Picture added.");
     } finally {
+      await deleteNativeDraftIfCreated(page, id);
+    }
+  });
+
+  test("the picture list shows at most 100 rows when a larger number is saved or was saved earlier, and its pages reach every picture", async ({
+    page,
+  }) => {
+    test.setTimeout(180_000);
+    await signInAsAdmin(page);
+
+    const added = 130;
+    const name = `Listed picture ${Date.now()}`;
+    const tenantId = fixturePerson("demoAdmin").memberships[0]?.tenantId;
+    const preference = `${adminBaseURL}/web-studio/api/payload-preferences/collection-media`;
+
+    const headers = {
+      ...(await writeHeaders(page, adminBaseURL)),
+      ...NO_IDLE_CONNECTION,
+    };
+
+    let id: string | number | undefined;
+    let preferenceId: string | undefined;
+
+    try {
+      await writeDirectly(
+        `insert into cms.media (tenant, alt, created_at)
+         select $1::varchar, $2::text || ' ' || lpad(n::text, 3, '0'),
+                timestamptz '2001-01-01' + n * interval '1 second'
+         from generate_series(1, $3::int) n`,
+        [tenantId, name, added],
+      );
+
+      const saved = await page.request.post(preference, {
+        headers,
+        data: { value: { limit: 5000 } },
+      });
+
+      expect(saved.ok()).toBe(true);
+      const { doc } = savedPreferenceSchema.parse(await saved.json());
+      preferenceId = doc.id;
+      expect(doc.value).toEqual({ limit: 100 });
+
+      await writeDirectly(
+        `update cms.payload_preferences set value = '{"limit":5000}' where id = $1`,
+        [preferenceId],
+      );
+
+      id = await createDraftPage(
+        page,
+        adminBaseURL,
+        `Picture list ${Date.now()}`,
+      );
+      await page.goto(`${adminBaseURL}/web-studio/collections/pages/${id}`);
+      await page.getByRole("textbox", { name: "Body text" }).click();
+      await page.keyboard.type("/relationship");
+      await page.getByText("Relationship", { exact: true }).last().click();
+
+      const drawer = page.getByRole("dialog").last();
+      await expect(drawer.getByRole("table").locator("tbody tr")).toHaveCount(
+        100,
+      );
+
+      const listed = await readEveryPage(drawer, `${name} \\d{3}`);
+      expect(listed.size).toBe(added);
+    } finally {
+      await writeDirectly(
+        "delete from cms.media where tenant = $1 and alt like $2",
+        [tenantId, `${name} %`],
+      );
+      await writeDirectly("delete from cms.payload_preferences where id = $1", [
+        preferenceId,
+      ]);
       await deleteNativeDraftIfCreated(page, id);
     }
   });

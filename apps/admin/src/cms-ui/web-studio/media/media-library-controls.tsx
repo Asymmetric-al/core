@@ -1,5 +1,6 @@
 "use client";
 
+import { budgetLimit } from "@asym/lib/cms/capacity-profile";
 import { useStatusAnnouncer } from "@asym/ui/components/primitives/status-announcer";
 import {
   Alert,
@@ -1046,7 +1047,7 @@ export function MediaContainButton({
             <Textarea
               id={reasonId}
               value={reason}
-              maxLength={500}
+              maxLength={budgetLimit("picture.reasonCharacters")}
               disabled={busy}
               aria-invalid={reasonError ? true : undefined}
               aria-describedby={reasonError ? reasonErrorId : undefined}

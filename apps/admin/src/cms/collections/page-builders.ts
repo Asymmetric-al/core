@@ -1,3 +1,4 @@
+import { budgetLimit } from "@asym/lib/cms/capacity-profile";
 import { validations } from "payload";
 import { z } from "zod";
 
@@ -262,7 +263,9 @@ const pageLayoutBlocks: Block[] = [
       {
         name: "introduction",
         type: "textarea",
-        admin: { description: "Introduce the cards in up to 300 characters." },
+        admin: {
+          description: `Introduce the cards in up to ${budgetLimit("section.introductionCharacters")} characters.`,
+        },
       },
       {
         name: "items",
@@ -271,10 +274,9 @@ const pageLayoutBlocks: Block[] = [
         labels: { singular: "Card", plural: "Cards" },
         required: true,
         minRows: 1,
-        maxRows: 12,
+        maxRows: budgetLimit("cards.items"),
         admin: {
-          description:
-            "Add up to 12 cards. Each can link to a page or website.",
+          description: `Add up to ${budgetLimit("cards.items")} cards. Each can link to a page or website.`,
         },
         fields: [
           { name: "title", type: "text", required: true },

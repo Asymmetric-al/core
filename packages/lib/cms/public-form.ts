@@ -1,11 +1,12 @@
+import { budgetLimit } from "./capacity-profile";
 import { z } from "zod";
 
 import { codePointCount } from "./public-menu";
 
-export const MAX_EXTRA_QUESTIONS = 5;
-export const MAX_FORM_CHOICES = 12;
-export const MAX_SHORT_ANSWER = 200;
-export const MAX_LONG_ANSWER = 10_000;
+export const MAX_EXTRA_QUESTIONS = budgetLimit("form.extraQuestions");
+export const MAX_FORM_CHOICES = budgetLimit("form.choices");
+export const MAX_SHORT_ANSWER = budgetLimit("form.shortAnswerCharacters");
+export const MAX_LONG_ANSWER = budgetLimit("form.longAnswerCharacters");
 
 export const FORM_PRIVACY =
   "We’ll use your email to reply. Please leave out passwords, payment details and sensitive information.";
@@ -53,7 +54,10 @@ function copy(limit: number, optional = false) {
   });
 }
 
-const choice = z.strictObject({ id: z.guid(), label: copy(120) });
+const choice = z.strictObject({
+  id: z.guid(),
+  label: copy(budgetLimit("form.choiceCharacters")),
+});
 
 const question = z.strictObject({
   id: z.union([z.guid(), z.enum(["email", "message", "name", "resource"])]),
@@ -66,8 +70,8 @@ const question = z.strictObject({
     "checkbox",
     "date",
   ]),
-  label: copy(200),
-  help: copy(500, true),
+  label: copy(budgetLimit("form.questionCharacters")),
+  help: copy(budgetLimit("form.helpCharacters"), true),
   required: z.boolean(),
   choices: z.array(choice).min(2).max(MAX_FORM_CHOICES).optional(),
 });
@@ -133,13 +137,13 @@ export const publicFormDefinition = z
   .strictObject({
     purpose: z.enum(["general_inquiry", "resource_request"]),
     version: z.literal(1),
-    introduction: copy(1000, true),
+    introduction: copy(budgetLimit("form.introductionCharacters"), true),
     questions: z
       .array(question)
       .min(3)
       .max(3 + MAX_EXTRA_QUESTIONS),
-    submitLabel: copy(60),
-    confirmation: copy(500),
+    submitLabel: copy(budgetLimit("form.buttonCharacters")),
+    confirmation: copy(budgetLimit("form.confirmationCharacters")),
   })
   .superRefine(({ purpose, questions }, ctx) => {
     const ids = new Set<string>();
@@ -207,7 +211,7 @@ export function newPublicForm(purpose: FormPurpose): PublicFormDefinition {
 }
 
 export const formPreview = z.object({
-  title: copy(200),
+  title: copy(budgetLimit("form.titleCharacters")),
   definition: publicFormDefinition,
 });
 
