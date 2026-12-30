@@ -3,7 +3,10 @@
 import { cleanup, fireEvent, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import type { ImportAnswer } from "../../../../packages/api/src/admin/imports-migration/import-answers";
 import {
+  CLEAR_NOTES,
+  CLEAR_WORDS,
   COLUMN_WORDS,
   MODE_NOTES,
   REPLACE_WORDS,
@@ -60,6 +63,10 @@ const STARTED_VIEW = {
   confirm: null,
   status: { code: "importing", label: "Importing" },
 } as const;
+
+type ClearView = NonNullable<
+  NonNullable<ImportAnswer["columnModes"]>[number]["clear"]
+>;
 
 let server: ReviewServer;
 
@@ -889,6 +896,106 @@ describe("#2575 Confirm of an import that replaces values", () => {
     );
     expect(screen.getByText(REPLACE_WORDS.chooseOrAsk)).toBeDefined();
     expect(screen.queryByRole("button", { name: TOTAL })).toBeNull();
+    expect(document.activeElement).toBe(reviewHeading());
+  });
+});
+
+describe("#2575 Confirm of an import that clears values", () => {
+  const START = "Update 2 people: 2 stored values will be cleared";
+
+  const clearing = (clear: Partial<ClearView> = {}): Partial<ImportAnswer> => ({
+    columnModes: [
+      {
+        column: 2,
+        header: "Company",
+        label: "Employer",
+        mode: "fill_empty",
+        modes: [],
+        mayChoose: false,
+        changes: null,
+        note: null,
+        clear: {
+          isOn: true,
+          isConfirmed: false,
+          values: 2,
+          words: "2 stored values will be cleared.",
+          note: null,
+          may: ["confirm", "take_back"],
+          ...clear,
+        },
+      },
+    ],
+  });
+
+  const NOT_CONFIRMED = {
+    confirm: null,
+    cannotConfirm: {
+      happened: CLEAR_WORDS.notConfirmed,
+      nextStep: CLEAR_WORDS.confirmIt,
+    },
+  };
+
+  it("says that the Clear comes first, and offers the start once it is confirmed", async () => {
+    server.shows(ready({ ...NOT_CONFIRMED, ...clearing() }));
+    server.on("POST clear", () => {
+      server.shows(
+        ready({
+          revision: 8,
+          confirm: START,
+          confirmWarns: false,
+          ...clearing({
+            isConfirmed: true,
+            note: CLEAR_NOTES.confirmed,
+            may: ["take_back"],
+          }),
+        }),
+      );
+
+      return answer(saved(8));
+    });
+    await openReview(server);
+
+    expect(screen.getByText(CLEAR_WORDS.notConfirmed)).toBeDefined();
+    expect(screen.getByText(CLEAR_WORDS.confirmIt)).toBeDefined();
+    expect(screen.queryByRole("button", { name: START })).toBeNull();
+
+    await press(button(/^Clear 2 stored values/));
+    await press(
+      within(screen.getByRole("alertdialog")).getByRole("button", {
+        name: "Clear 2 stored values",
+      }),
+    );
+    await pass(1000);
+
+    expect(screen.queryByText(CLEAR_WORDS.notConfirmed)).toBeNull();
+    expect(button(START).className).not.toContain("bg-warning");
+  });
+
+  it("shows what is missing when the number changed before the press", async () => {
+    server.shows(
+      ready({ confirm: START, ...clearing({ may: ["take_back"] }) }),
+    );
+    server.on("POST confirm", () => {
+      server.shows(
+        ready({
+          ...NOT_CONFIRMED,
+          ...clearing({
+            values: 3,
+            words: "3 stored values will be cleared.",
+            note: CLEAR_NOTES.changed,
+          }),
+        }),
+      );
+
+      return refuse("clear_not_confirmed");
+    });
+    await openReview(server);
+    await press(button(START));
+
+    expect(screen.getByText(OUTCOMES.clear_not_confirmed.reason)).toBeDefined();
+    expect(screen.getByText(CLEAR_NOTES.changed)).toBeDefined();
+    expect(button(/^Clear 3 stored values/)).toBeDefined();
+    expect(screen.queryByRole("button", { name: START })).toBeNull();
     expect(document.activeElement).toBe(reviewHeading());
   });
 });
