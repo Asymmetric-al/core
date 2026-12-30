@@ -53,6 +53,7 @@ const MIGRATIONS = path.resolve(
 const MIGRATION = "20270313036000_al1134_field_accounts_doorway.sql";
 
 const LATER_MIGRATIONS = [
+  "20270357366687_al1140_field_account_occurrences.sql",
   "20270357366653_al1137_people_and_access.sql",
   "20270357366585_al2671_support_source_search_without_accents.sql",
   "20270357365582_al1144_support_sources.sql",
