@@ -15429,7 +15429,7 @@
   {
     "file": "tests/unit/acceptance/issue-2580/people-scenarios.ts",
     "scope": "test",
-    "line": 670,
+    "line": 673,
     "column": 13,
     "kind": "call",
     "name": "caller",
