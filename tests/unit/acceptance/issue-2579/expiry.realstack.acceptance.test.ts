@@ -702,15 +702,23 @@ describe.skipIf(!ADMIN_URL)("#2579 the review deadline", () => {
       ]);
     });
 
-    it("lets the guard change the state of a held row and nothing else", async () => {
+    it("lets the guard change only the state and review work on a held row", async () => {
       const { rows } = await db.query(
         `select a.attname as name from pg_attribute a
           where a.attrelid = $1::regclass and a.attnum > 0 and not a.attisdropped
-            and has_column_privilege('tenant_guard', a.attrelid, a.attnum, 'UPDATE')`,
+            and has_column_privilege('tenant_guard', a.attrelid, a.attnum, 'UPDATE') order by a.attnum`,
         [HELD],
       );
 
-      expect(rows).toEqual([{ name: "state" }]);
+      expect(rows).toEqual([
+        { name: "state" },
+        { name: "review_request_id" },
+        { name: "review_email_match" },
+        { name: "review_changes" },
+        { name: "review_household_rows" },
+        { name: "review_handed_out" },
+        { name: "review_code" },
+      ]);
     });
   });
 });
