@@ -1061,6 +1061,7 @@ function OpenImport({
             key={`${view.revision}/${address.group}`}
             view={view}
             chosen={shown === "review" ? address.group : null}
+            inResults={showsResults}
             onRowAccess={onRowAccess}
           />
         ) : null}

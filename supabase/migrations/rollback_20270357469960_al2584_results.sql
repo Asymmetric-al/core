@@ -1,12 +1,20 @@
--- AL-2584. Takes the list of an import's people away.
--- LOCK TABLE takes the strongest lock of this file first, so it never waits for a stronger one.
+-- AL-2584. Takes the list of an import's people and the record of downloads away, only while nobody has
+-- downloaded rows or results of an import: who did can't be worked out again.
+-- LOCK TABLE takes the strongest lock of this file first, so no download is recorded meanwhile.
 -- What changed_record_id held is lost: which people an import changed can't be worked out again after
 -- its staged rows are deleted. The people themselves stay as they are.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 SET LOCAL search_path = '';
 
-LOCK TABLE public.imports_migration_row_outcomes IN ACCESS EXCLUSIVE MODE;
+LOCK TABLE public.imports_migration_import_activity, public.imports_migration_row_outcomes IN ACCESS EXCLUSIVE MODE;
+DO $$
+BEGIN
+  IF EXISTS (SELECT FROM public.imports_migration_import_activity AS a WHERE a.activity <> 'renamed') THEN
+    RAISE EXCEPTION 'imports: recorded downloads still in use' USING ERRCODE = '55000';
+  END IF;
+END;
+$$;
 
 GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
 SET LOCAL ROLE tenant_guard;
@@ -569,16 +577,180 @@ BEGIN
 END;
 $function$;
 
+CREATE OR REPLACE FUNCTION tenant_guard.record_export_audit(p_tenant_id uuid, p_membership_id uuid, p_actor_user_id uuid, p_action text, p_resource_type text, p_resource_id text, p_details jsonb, p_ip_address text, p_user_agent text)
+ RETURNS uuid
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+DECLARE
+  v_capability TEXT;
+  v_tenant_status TEXT;
+  v_member RECORD;
+  v_member_found BOOLEAN;
+  v_id UUID;
+BEGIN
+  PERFORM tenant_guard.enter(p_tenant_id);
+
+  v_capability := CASE p_action
+    WHEN 'import_rows_downloaded' THEN 'imports.prepare'
+    WHEN 'crm_export_created' THEN 'admin.reports.view'
+    WHEN 'support_report_exported' THEN 'admin.dashboard.access'
+    WHEN 'receipt_file_downloaded' THEN 'admin.gifts.manage'
+  END;
+  IF v_capability IS NULL
+     OR pg_catalog.btrim(COALESCE(p_resource_type, '')) = ''
+     OR (p_details IS NOT NULL AND pg_catalog.jsonb_typeof(p_details) <> 'object') THEN
+    RAISE EXCEPTION 'The export audit entry is not valid.' USING ERRCODE = '22023';
+  END IF;
+
+  IF p_action = 'import_rows_downloaded' THEN
+    IF (p_resource_type = 'import' AND p_details - ARRAY['rowCount','heldCount','planRevision'] = '{}'::jsonb
+        AND p_details ->> 'rowCount' ~ '^[0-9]+$' AND p_details ->> 'heldCount' ~ '^[0-9]+$'
+        AND p_details ->> 'planRevision' ~ '^[0-9]+$'
+        AND EXISTS (SELECT FROM public.imports_migration_imports AS i
+                     WHERE i.tenant_id = p_tenant_id AND i.environment = private.imports_environment()
+                       AND i.id = p_resource_id::uuid AND i.kind = 'people_import'
+                       AND i.plan_revision = (p_details ->> 'planRevision')::integer)) IS NOT TRUE THEN
+      RAISE EXCEPTION 'The import audit entry is not valid.' USING ERRCODE = '22023';
+    END IF;
+    p_ip_address := NULL;
+    p_user_agent := NULL;
+  END IF;
+
+  v_tenant_status := private.share_lock_tenant(p_tenant_id);
+  SELECT m.user_id, m.role::TEXT AS role, m.is_active, m.revoked_at
+    INTO v_member
+    FROM authz.memberships AS m
+   WHERE m.tenant_id = p_tenant_id
+     AND m.id = p_membership_id
+     FOR SHARE;
+  v_member_found := FOUND;
+
+  IF (v_tenant_status = 'active') IS NOT TRUE
+     OR (
+       v_member_found
+       AND p_actor_user_id IS NOT NULL
+       AND v_member.user_id = p_actor_user_id
+       AND v_member.is_active
+       AND v_member.revoked_at IS NULL
+       AND v_member.role = 'staff'
+     ) IS NOT TRUE
+     OR (v_capability = ANY (authz.assignment_capabilities(p_membership_id))) IS NOT TRUE THEN
+    RAISE EXCEPTION 'The exporting assignment does not hold the authority this export requires.'
+      USING ERRCODE = '42501';
+  END IF;
+
+  v_id := pg_catalog.gen_random_uuid();
+  INSERT INTO public.audit_logs (
+    id, tenant_id, user_id, action, resource_type, resource_id, details,
+    ip_address, user_agent
+  )
+  VALUES (
+    v_id,
+    p_tenant_id,
+    p_actor_user_id,
+    p_action,
+    p_resource_type,
+    p_resource_id,
+    COALESCE(p_details, '{}'::JSONB),
+    p_ip_address,
+    p_user_agent
+  );
+
+  RETURN v_id;
+END;
+$function$;
+
 DROP FUNCTION tenant_guard.read_import_people(uuid, uuid, uuid, uuid, uuid, integer);
 
 RESET ROLE;
 REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
 
+CREATE OR REPLACE FUNCTION tenant_guard.import_history(p_import public.imports_migration_imports, p_viewer uuid)
+ RETURNS jsonb
+ LANGUAGE sql
+ STABLE
+ SET search_path TO ''
+AS $function$
+  WITH done AS (
+    SELECT s.revision, s.actor_id, s.recorded_at,
+           CASE
+             WHEN s.step = 'rows_decided' AND s.revision IN (
+               SELECT e.revision
+                 FROM public.imports_migration_plan_edits AS e
+                WHERE e.tenant_id = p_import.tenant_id
+                  AND e.environment = p_import.environment
+                  AND e.import_id = p_import.id
+                  AND e.edit_kind <> 'exclude') THEN 'rows_corrected'
+             -- Every file has an upload of its own. Reading it again only records a step.
+             WHEN s.step = 'file_recorded' AND NOT EXISTS (
+               SELECT FROM public.imports_migration_uploads AS u
+                WHERE u.tenant_id = s.tenant_id
+                  AND u.environment = s.environment
+                  AND u.operation_id = s.operation_id) AND EXISTS (
+               SELECT FROM public.imports_migration_uploads AS u
+                WHERE u.tenant_id = p_import.tenant_id
+                  AND u.environment = p_import.environment
+                  AND u.id = p_import.file_id) THEN 'file_read_again'
+             ELSE s.step
+           END AS kind
+      FROM public.imports_migration_import_steps AS s
+     WHERE s.tenant_id = p_import.tenant_id
+       AND s.environment = p_import.environment
+       AND s.import_id = p_import.id
+    UNION ALL
+    SELECT p_import.revision, p_import.checking_actor_id, p_import.checking_started_at, 'check_asked'
+     WHERE p_import.checking_started_at IS NOT NULL
+    UNION ALL
+    -- One line for each reviewer, decision and revision: reviewers who take turns push no line out.
+    SELECT r.import_revision, r.actor_id, pg_catalog.max(r.reviewed_at),
+           CASE r.decision WHEN 'leave_out' THEN 'held_rows_left_out' ELSE 'held_rows_brought_in' END
+      FROM public.imports_migration_held_reviews AS r
+     WHERE r.tenant_id = p_import.tenant_id
+       AND r.environment = p_import.environment
+       AND r.import_id = p_import.id
+     GROUP BY r.import_revision, r.actor_id, r.decision
+  ), runs AS (
+    SELECT d.*,
+           pg_catalog.row_number() OVER (ORDER BY d.revision, d.recorded_at)
+           - pg_catalog.row_number() OVER (PARTITION BY d.kind, d.actor_id ORDER BY d.revision, d.recorded_at) AS run
+      FROM done AS d
+  ), newest AS (
+    SELECT r.kind, r.actor_id,
+           pg_catalog.min(r.recorded_at) AS first_at,
+           pg_catalog.max(r.recorded_at) AS last_at,
+           pg_catalog.max(r.revision) AS revision
+      FROM runs AS r
+     GROUP BY r.kind, r.actor_id, r.run
+     ORDER BY pg_catalog.max(r.revision) DESC, pg_catalog.max(r.recorded_at) DESC
+     LIMIT 200
+  )
+  SELECT coalesce(pg_catalog.jsonb_agg(
+           pg_catalog.jsonb_build_object(
+             'kind', n.kind, 'name', p.name, 'yours', n.actor_id IS NOT DISTINCT FROM p_viewer,
+             'first_at', n.first_at, 'last_at', n.last_at, 'revision', n.revision)
+           ORDER BY n.revision, n.last_at), '[]'::jsonb)
+    FROM newest AS n
+    LEFT JOIN (
+      SELECT a.actor_id, CASE WHEN a.actor_id IS NOT NULL THEN tenant_guard.import_person_name(p_import.tenant_id, a.actor_id) END AS name
+        FROM (SELECT DISTINCT m.actor_id FROM newest AS m) AS a
+    ) AS p ON p.actor_id IS NOT DISTINCT FROM n.actor_id;
+$function$;
+
 DROP FUNCTION public.read_import_people(uuid, uuid, uuid, uuid, integer);
 DROP FUNCTION tenant_guard.import_people_saved(public.imports_migration_imports);
 
 DELETE FROM public.field_policies
- WHERE record_type = 'imports_migration_row_outcomes' AND field_key = 'changed_record_id' AND tenant_id IS NULL;
+ WHERE tenant_id IS NULL
+   AND ((record_type = 'imports_migration_row_outcomes' AND field_key = 'changed_record_id')
+        OR (record_type = 'imports_migration_import_activity' AND field_key = 'import_revision')
+        OR record_type = 'import_result_rows');
+ALTER TABLE public.imports_migration_import_activity
+  DROP CONSTRAINT imports_migration_import_activity_revision_check,
+  DROP CONSTRAINT imports_migration_import_activity_activity_check,
+  ADD CONSTRAINT imports_migration_import_activity_activity_check CHECK (activity = 'renamed'),
+  DROP COLUMN import_revision;
 ALTER TABLE public.imports_migration_row_outcomes
   DROP CONSTRAINT imports_migration_row_outcomes_changed_check,
   DROP COLUMN changed_record_id;

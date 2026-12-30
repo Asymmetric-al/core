@@ -93,6 +93,20 @@ const leavesOut =
       ? { match: "left_out" }
       : (others?.(person) ?? { match: "none" });
 
+const refusesNew =
+  (name: string): NonNullable<ServedImports["answers"]["next"]> =>
+  ({ values }) =>
+    values.some(({ value }) => value === name)
+      ? { outcome: "refused", code: "owner_refused" }
+      : undefined;
+
+const refusesFillIn: NonNullable<ServedImports["crm"]["hooks"]["answer"]> = ({
+  port,
+}) =>
+  port === "fillInPerson"
+    ? { outcome: "refused", code: "changed_since_check" }
+    : undefined;
+
 const heading = (page: Page, name: string) =>
   page.getByRole("heading", { name, exact: true });
 
@@ -2263,21 +2277,28 @@ test("checks the rows again when the check is too old, and says what changed", a
   expect(own.failures).toEqual([]);
 });
 
-test("downloads only the file's left-out and held rows from Results", async ({
+test("downloads the rows that did not come in from Results, and takes them in a new import", async ({
   page,
 }) => {
-  test.setTimeout(180_000);
+  test.setTimeout(300_000);
   knownPeople(imports());
+  imports().answers.next = refusesNew("Fresh3x");
+  imports().crm.hooks.answer = refusesFillIn;
+
   await startImport(page);
-  await giveFile(page, "people.csv", fileOf(["Fresh", "Gone", "Held"]));
+  await giveFile(
+    page,
+    "people.csv",
+    fileOf(["Fresh", "Fresh", "Filled", "Gone", "Held"]),
+  );
   await confirmEach(page);
-  await button(page, "Add 1 person").click();
+  await page.getByRole("button", { name: /^Add 2 people/ }).click();
   await expect(page.getByText("You can leave this page.")).toBeVisible();
   await imports().finish();
   await expect(counted(page, "Added")).toHaveText("1");
 
   const others = page.getByRole("region", {
-    name: "Rows this import didn't add",
+    name: "Rows this import didn't add or change",
     exact: true,
   });
 
@@ -2286,7 +2307,13 @@ test("downloads only the file's left-out and held rows from Results", async ({
     /^Held for review1These rows can be reviewed until \d{1,2} \w{3} \d{4}, \d{2}:\d{2} [A-Z][A-Za-z ]+\. Rows that are still held then are left out\.$/,
   ]);
 
-  const download = button(page, "Download 2 rows");
+  const download = button(page, "Download 4 rows");
+  await expect(
+    page.getByText(
+      "Includes rows that weren't saved, were left out or are held for review.",
+    ),
+  ).toBeVisible();
+  await picture(page, "rows-that-did-not-come-in");
 
   const [file] = await Promise.all([
     page.waitForEvent("download", { timeout: 30_000 }),
@@ -2299,10 +2326,17 @@ test("downloads only the file's left-out and held rows from Results", async ({
     headerRow: 0,
   });
 
-  expect(rows.map((row) => row.cells)).toEqual([
+  const unsaved =
+    "This row wasn't saved, or only a part of it was. Check it in a new import.";
+
+  const cells = rows.map((row) => row.cells);
+
+  expect(cells).toEqual([
     ["First name", "Last Name", "Email", "Shoe size", "Reason"],
-    ["Gone3x", "Reyes", "gone3x@file.example.org", "38", "Left out"],
-    ["Held4x", "Reyes", "held4x@file.example.org", "38", "Held for review"],
+    ["Fresh3x", "Reyes", "fresh3x@file.example.org", "38", unsaved],
+    ["Filled4x", "Reyes", "filled4x@file.example.org", "38", unsaved],
+    ["Gone5x", "Reyes", "gone5x@file.example.org", "38", "Left out"],
+    ["Held6x", "Reyes", "held6x@file.example.org", "38", "Held for review"],
   ]);
   expect(imports().downloadAudits).toEqual([
     {
@@ -2310,12 +2344,33 @@ test("downloads only the file's left-out and held rows from Results", async ({
       action: "import_rows_downloaded",
       resource: "import",
       resourceId: imports().startedImport().id,
-      facts: { rowCount: 2, heldCount: 1, planRevision: 1 },
+      facts: { rowCount: 4, heldCount: 1, planRevision: 1 },
     },
   ]);
   await page.getByRole("switch", { name: "Hide values" }).click();
   await expect(heading(page, "Import name hidden")).toBeVisible();
   await expect(download).toHaveCount(0);
+  await page.getByRole("switch", { name: "Hide values" }).click();
+  await expect(download).toBeVisible();
+
+  imports().answers.next = undefined;
+  imports().crm.hooks.answer = undefined;
+  await startImport(page);
+  await giveFile(
+    page,
+    "corrected.csv",
+    cells
+      .slice(0, 3)
+      .map((row) => row.slice(0, -1).join(","))
+      .join("\n"),
+  );
+  await confirmEach(page);
+  await page.getByRole("button", { name: /^Add 1 person/ }).click();
+  await expect(page.getByText("You can leave this page.")).toBeVisible();
+  await imports().finish();
+  await expect(counted(page, "Added")).toHaveText("1");
+  await expect(counted(page, "Filled in")).toHaveText("1");
+  await expect(page.getByRole("button", { name: /^Download/ })).toHaveCount(0);
   expect(imports().failures).toEqual([]);
 });
 

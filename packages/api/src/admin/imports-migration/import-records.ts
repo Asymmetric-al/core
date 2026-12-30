@@ -587,6 +587,30 @@ export const ROW_OUTCOMES = [
 
 export type RowOutcome = (typeof ROW_OUTCOMES)[number];
 
+const OPEN_OUTCOMES = ["partly_saved", "no_result", "not_reached"] as const;
+
+const MISSING_OUTCOMES = [
+  ...OPEN_OUTCOMES,
+  "not_added",
+  "not_filled_in",
+  "left_out",
+  "held",
+] as const;
+
+export interface RowsThatDidNotComeIn {
+  readonly rows: number;
+  readonly open: number;
+}
+
+export function didNotComeIn(
+  outcomes: FoundImport["outcomes"],
+): RowsThatDidNotComeIn {
+  const countOf = (codes: readonly string[]) =>
+    codes.reduce((sum, code) => sum + (outcomes?.[code] ?? 0), 0);
+
+  return { rows: countOf(MISSING_OUTCOMES), open: countOf(OPEN_OUTCOMES) };
+}
+
 export function answered<Answer>(
   schema: z.ZodType<Answer>,
   { data, error }: Reply,

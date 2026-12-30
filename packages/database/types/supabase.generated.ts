@@ -8638,6 +8638,7 @@ export type Database = {
           actor_id: string;
           environment: string;
           import_id: string;
+          import_revision: number | null;
           operation_id: string;
           recorded_at: string;
           retention_class: Database["public"]["Enums"]["imports_migration_retention_class"];
@@ -8650,6 +8651,7 @@ export type Database = {
           actor_id: string;
           environment: string;
           import_id: string;
+          import_revision?: number | null;
           operation_id: string;
           recorded_at?: string;
           retention_class: Database["public"]["Enums"]["imports_migration_retention_class"];
@@ -8661,6 +8663,7 @@ export type Database = {
           actor_id?: string;
           environment?: string;
           import_id?: string;
+          import_revision?: number | null;
           operation_id?: string;
           recorded_at?: string;
           retention_class?: Database["public"]["Enums"]["imports_migration_retention_class"];

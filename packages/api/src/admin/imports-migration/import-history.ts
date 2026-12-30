@@ -25,6 +25,8 @@ const HISTORY_KINDS = [
   "import_resumed",
   "held_rows_left_out",
   "held_rows_brought_in",
+  "rows_downloaded",
+  "results_downloaded",
   "changed",
 ] as const;
 
@@ -52,6 +54,8 @@ export const DONE_WORDS: Readonly<Record<HistoryKind, string>> = {
   import_resumed: "Continued the import",
   held_rows_left_out: "Left out held rows",
   held_rows_brought_in: "Brought in held rows",
+  rows_downloaded: "Downloaded rows of the file",
+  results_downloaded: "Downloaded the results",
   changed: "Changed this import",
 };
 
@@ -140,6 +144,12 @@ export function historyView(
   }));
 }
 
+const CHANGES_NOTHING: ReadonlySet<HistoryKind> = new Set([
+  "check_asked",
+  "rows_downloaded",
+  "results_downloaded",
+] as const);
+
 const isReview = ({ kind }: HistoryRow) => kind === "plan_built";
 
 export function whyBuiltAgain(rows: readonly HistoryRow[]): string | undefined {
@@ -168,7 +178,7 @@ export function latestChangeIn(
   timeZone: string,
   now = new Date().toISOString(),
 ): LatestChange | undefined {
-  const last = newestFirst(rows).find(({ kind }) => kind !== "check_asked");
+  const last = newestFirst(rows).find(({ kind }) => !CHANGES_NOTHING.has(kind));
 
   if (last === undefined) {
     return undefined;

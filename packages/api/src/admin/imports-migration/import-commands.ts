@@ -377,6 +377,8 @@ export interface Found {
   readonly outcome: "found";
   readonly import: ImportRecord;
   readonly mapping: ImportMapping | null;
+  readonly outcomes: FoundImport["outcomes"];
+  readonly rows_kept: boolean;
 }
 
 const endSchema = z.object({
@@ -1327,8 +1329,7 @@ export function createImportCommands({
 
       return await streamFileRows(
         openReview(caller.assignment),
-        opened.found.import,
-        opened.found.mapping,
+        opened.found,
         opened.request,
         (await columnRights(opened, caller.subject)).hidden,
         audit,

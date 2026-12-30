@@ -12,21 +12,37 @@
 --    people whom the reader may not see, so a signed-in person can't call it.
 -- 4. read_data_import says of an ended import whether it added or changed anybody (people_saved) and
 --    whether the plan still has rows (rows_kept).
--- 5. read_import_people and read_import_review_rows plan each call for its own values and don't compile.
+-- 5. read_import_review_rows takes did_not_come_in: every row of an ended import that added and changed
+--    nobody although it was planned to, or that was left out or held. Each row also says what the file
+--    held, whether its result is in doubt, and whom it added. The first page says whether the plan still
+--    has all its rows, because the sweep deletes them in pieces.
+-- 6. read_import_people and read_import_review_rows plan each call for its own values and don't compile.
 --    A general plan, which PostgreSQL takes from the sixth page on one connection, read a page of a
 --    large import so slowly that the call was canceled.
+-- 7. record_export_audit also writes a download into the import's own record, in the same transaction as
+--    the audit entry, and takes the new action import_results_downloaded. import_history shows one line
+--    for each person, kind of download and revision. A download changes nothing: it is no new name and
+--    doesn't prolong a draft.
+--    The results name people, so they also need the ministry's right to export records. No such
+--    capability exists in this database: the server asks for that right a moment before this call.
+-- 8. Field policies for import_result_rows, the rows of that file. They are read from the plan and the
+--    row outcomes, so there is no table of this name.
+-- EXPAND-EXCEPTION: extend the activity check of public.imports_migration_import_activity by the two downloads. issue=AL-2584
 --
--- Lock order: unchanged. record_import_outcomes takes the ministry, the lease and the import, as before.
+-- Lock order: record_import_outcomes takes the ministry, the lease and the import, as before.
+-- record_export_audit now takes the import after the ministry and the assignment, as rename_data_import does.
 --
--- Locks of this file: ADD COLUMN and ADD CONSTRAINT take ACCESS EXCLUSIVE on the row outcomes until
--- COMMIT. The column has no default and the check is NOT VALID, so no stored row is read. A later file
--- validates the check. Field policies take ROW EXCLUSIVE. Each lock waits at most five seconds.
+-- Locks of this file: ADD COLUMN and ADD CONSTRAINT take ACCESS EXCLUSIVE on the row outcomes and on the
+-- import activity until COMMIT. The columns have no default. The check on the row outcomes is NOT VALID, so
+-- no stored outcome is read, and a later file validates it. The activity holds one row for each new name and
+-- is read once. Field policies take ROW EXCLUSIVE. Each lock waits at most five seconds.
 --
 -- Recovery. A second run stops at ADD COLUMN changed_record_id (42701) and changes nothing.
 -- This file has committed when this read-only check is true:
 --   SELECT to_regprocedure('public.read_import_people(uuid, uuid, uuid, uuid, integer)') IS NOT NULL;
--- Down: rollback_20270357469960_al2584_results.sql. It drops changed_record_id: whom the imports changed
--- until then can't be worked out again after their staged rows are deleted.
+-- Down: rollback_20270357469960_al2584_results.sql, only while nobody has downloaded rows or results since:
+-- such a line can't be deleted, and the earlier check doesn't allow it. It drops changed_record_id, and whom
+-- the imports changed until then can't be worked out again after their staged rows are deleted.
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';
@@ -43,13 +59,27 @@ ALTER TABLE public.imports_migration_row_outcomes
 COMMENT ON COLUMN public.imports_migration_row_outcomes.changed_record_id IS
   'The matched person for whom this row saved something other than a link to a source ID (AL-2580). The ID stays as it was stored: a merge or an erasure does not change it, so its reader follows the survivor and leaves an erased person out.';
 
+ALTER TABLE public.imports_migration_import_activity
+  ADD COLUMN import_revision integer,
+  ADD CONSTRAINT imports_migration_import_activity_revision_check CHECK (
+    CASE WHEN activity = 'renamed' THEN import_revision IS NULL ELSE (import_revision > 0) IS TRUE END),
+  DROP CONSTRAINT imports_migration_import_activity_activity_check,
+  ADD CONSTRAINT imports_migration_import_activity_activity_check CHECK (
+    activity IN ('renamed', 'rows_downloaded', 'results_downloaded'));
+COMMENT ON COLUMN public.imports_migration_import_activity.import_revision IS
+  'The revision the import had when somebody downloaded its rows or its results (AL-2584). Empty for a new name.';
+
 INSERT INTO public.field_policies
   (record_type, field_key, surface, visible, editable, exportable, sensitivity_category)
-SELECT field.record_type, key.field_key, s.surface, false, false, false,
-       field.category::public.field_sensitivity_category
+SELECT field.record_type, key.field_key, s.surface, field.leaves AND s.surface = 'mission_control', false,
+       field.leaves AND s.surface = 'mission_control', field.category::public.field_sensitivity_category
   FROM (VALUES
-    ('imports_migration_row_outcomes', 'internal', ARRAY['changed_record_id'])
-  ) AS field (record_type, category, field_keys)
+    ('imports_migration_row_outcomes', 'internal', false, ARRAY['changed_record_id']),
+    ('imports_migration_import_activity', 'internal', false, ARRAY['import_revision']),
+    ('import_result_rows', 'internal', false, ARRAY['id', 'tenant_id']),
+    ('import_result_rows', 'public', true, ARRAY['file_row', 'row_result', 'row_details']),
+    ('import_result_rows', 'contact', true, ARRAY['person_name', 'person_link'])
+  ) AS field (record_type, category, leaves, field_keys)
  CROSS JOIN LATERAL pg_catalog.unnest(field.field_keys) AS key (field_key)
  CROSS JOIN pg_catalog.unnest(ARRAY['mission_control', 'donor', 'missionary', 'public', 'export']) AS s (surface)
 ON CONFLICT ON CONSTRAINT field_policies_lookup_key DO NOTHING;
@@ -521,6 +551,9 @@ DECLARE
   v_ctx tenant_guard.command_context;
   v_import public.imports_migration_imports%ROWTYPE;
   v_planned text[];
+  v_doubt boolean;
+  v_doubt_from integer;
+  v_doubt_to integer;
 BEGIN
   PERFORM tenant_guard.enter(p_tenant_id);
   v_ctx.actor_id := p_actor_user_id;
@@ -550,7 +583,26 @@ BEGIN
                       THEN ARRAY['left_out', 'held']
                     ELSE ARRAY[p_group] END;
 
-  RETURN pg_catalog.jsonb_build_object(
+  -- The import keeps how many rows of its last batch may have been saved, not which ones. An unsure
+  -- look-up leaves handed_out_to at the end of that batch, a sure one sets it back to the start.
+  v_doubt := v_import.finished_at IS NOT NULL
+    AND v_import.partly_saved_count + v_import.no_result_count > 0;
+  IF v_doubt THEN
+    v_doubt_to := coalesce(tenant_guard.import_chunk_size(v_import), 0);
+    v_doubt_from := v_import.handed_out_to
+      - CASE WHEN tenant_guard.import_unknown_count(v_import) > 0 THEN v_doubt_to ELSE 0 END;
+    v_doubt_to := v_doubt_from + v_doubt_to;
+  END IF;
+
+  RETURN CASE WHEN p_outcome = 'did_not_come_in' AND p_after_row = 0 THEN
+    pg_catalog.jsonb_build_object('complete', (
+      SELECT pg_catalog.count(*)
+        FROM public.imports_migration_staged_rows AS s
+       WHERE s.tenant_id = v_import.tenant_id
+         AND s.environment = v_import.environment
+         AND s.import_id = v_import.id
+         AND s.plan_revision = v_import.plan_revision) = v_import.row_count)
+    ELSE '{}'::jsonb END || pg_catalog.jsonb_build_object(
     'outcome', 'found',
     'tenant_id', v_import.tenant_id,
     'revision', v_import.revision,
@@ -564,9 +616,9 @@ BEGIN
                  'expired', coalesce(page.expired, false),
                  'left_out_in_review', page.left_out_in_review,
                  'cells', page.visible_cells,
-                 'file_cells', CASE WHEN page.planned IN ('held','left_out') THEN
-                     coalesce(page.content -> 'file_cells', page.visible_cells)
-                     ELSE page.visible_cells END,
+                 'file_cells', coalesce(page.content -> 'file_cells', page.visible_cells),
+                 'unsure', page.unsure,
+                 'added_record_id', page.added_record_id,
                  'fixable', page.fixable_cells,
                  'found_in', page.found_in,
                  'excluded', page.content ? 'excluded',
@@ -601,7 +653,11 @@ BEGIN
           -- The columns that hold the search term, so the caller can leave out
           -- a row that only a column closed to the person matches.
           SELECT s.*, o.outcome, o.reason_code AS outcome_code, o.left_out_fields AS outcome_left_out, h.state = 'expired' AS expired,
-                 r.row_number IS NOT NULL AS left_out_in_review,
+                 r.row_number IS NOT NULL AS left_out_in_review, o.added_record_id,
+                 v_doubt AND o.row_number IS NULL
+                   AND s."position" > v_doubt_from AND s."position" <= v_doubt_to
+                   AND coalesce((s.planned IN ('new', 'fill_in')
+                                OR (s.planned = 'kept' AND s.changes @> '[{"kept": false}]'::jsonb)), false) AS unsure,
                  CASE WHEN p_search IS NOT NULL THEN (
                    SELECT pg_catalog.jsonb_agg(c.cell -> 'column')
                      FROM pg_catalog.jsonb_array_elements(s.visible_cells) AS c (cell)
@@ -652,6 +708,12 @@ BEGIN
                   OR (p_outcome = 'awaiting_resume' AND o.row_number IS NULL
                       AND (s.planned IN ('new', 'fill_in')
                            OR (s.planned = 'kept' AND s.changes @> '[{"kept": false}]'::jsonb)))
+                  OR (p_outcome = 'did_not_come_in'
+                      AND (o.outcome IN ('not_added', 'not_filled_in')
+                           OR s.planned IN ('left_out', 'held')
+                           OR (o.row_number IS NULL
+                               AND (s.planned IN ('new', 'fill_in')
+                                    OR (s.planned = 'kept' AND s.changes @> '[{"kept": false}]'::jsonb)))))
                   OR o.outcome = p_outcome
                   OR (p_outcome = 'kept'
                       AND s.planned = 'kept'
@@ -733,6 +795,136 @@ GRANT EXECUTE ON FUNCTION tenant_guard.read_import_people(uuid, uuid, uuid, uuid
 COMMENT ON FUNCTION tenant_guard.read_import_people(uuid, uuid, uuid, uuid, uuid, integer) IS
   'The people whom an import added or changed, page by page in the order of their IDs, for the server (AL-2580). The answer also names people whom the reader may not see.';
 
+CREATE OR REPLACE FUNCTION tenant_guard.record_export_audit(p_tenant_id uuid, p_membership_id uuid, p_actor_user_id uuid, p_action text, p_resource_type text, p_resource_id text, p_details jsonb, p_ip_address text, p_user_agent text)
+ RETURNS uuid
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+DECLARE
+  v_capabilities TEXT[];
+  v_tenant_status TEXT;
+  v_member RECORD;
+  v_member_found BOOLEAN;
+  v_id UUID;
+  v_import public.imports_migration_imports%ROWTYPE;
+BEGIN
+  PERFORM tenant_guard.enter(p_tenant_id);
+
+  v_capabilities := CASE p_action
+    WHEN 'import_rows_downloaded' THEN ARRAY['imports.prepare']
+    WHEN 'import_results_downloaded' THEN ARRAY['imports.prepare', 'imports.run']
+    WHEN 'crm_export_created' THEN ARRAY['admin.reports.view']
+    WHEN 'support_report_exported' THEN ARRAY['admin.dashboard.access']
+    WHEN 'receipt_file_downloaded' THEN ARRAY['admin.gifts.manage']
+  END;
+  IF v_capabilities IS NULL
+     OR pg_catalog.btrim(COALESCE(p_resource_type, '')) = ''
+     OR (p_details IS NOT NULL AND pg_catalog.jsonb_typeof(p_details) <> 'object') THEN
+    RAISE EXCEPTION 'The export audit entry is not valid.' USING ERRCODE = '22023';
+  END IF;
+
+  IF p_action = 'import_rows_downloaded' THEN
+    IF (p_resource_type = 'import' AND p_details - ARRAY['rowCount','heldCount','planRevision'] = '{}'::jsonb
+        AND p_details ->> 'rowCount' ~ '^[0-9]+$' AND p_details ->> 'heldCount' ~ '^[0-9]+$'
+        AND p_details ->> 'planRevision' ~ '^[0-9]+$'
+        AND EXISTS (SELECT FROM public.imports_migration_imports AS i
+                     WHERE i.tenant_id = p_tenant_id AND i.environment = private.imports_environment()
+                       AND i.id = p_resource_id::uuid AND i.kind = 'people_import'
+                       AND i.plan_revision = (p_details ->> 'planRevision')::integer)) IS NOT TRUE THEN
+      RAISE EXCEPTION 'The import audit entry is not valid.' USING ERRCODE = '22023';
+    END IF;
+    p_ip_address := NULL;
+    p_user_agent := NULL;
+  END IF;
+
+  IF p_action = 'import_results_downloaded' THEN
+    IF (p_resource_type = 'import' AND p_details - ARRAY['rowCount','planRevision','requestId'] = '{}'::jsonb
+        AND p_details ->> 'rowCount' ~ '^[0-9]+$' AND p_details ->> 'planRevision' ~ '^[0-9]+$'
+        AND p_details ->> 'requestId' ~ '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$'
+        AND EXISTS (SELECT FROM public.imports_migration_imports AS i
+                     WHERE i.tenant_id = p_tenant_id AND i.environment = private.imports_environment()
+                       AND i.id = p_resource_id::uuid AND i.kind = 'people_import'
+                       AND i.plan_revision = (p_details ->> 'planRevision')::integer
+                       AND tenant_guard.import_people_saved(i))) IS NOT TRUE THEN
+      RAISE EXCEPTION 'The import audit entry is not valid.' USING ERRCODE = '22023';
+    END IF;
+    p_ip_address := NULL;
+    p_user_agent := NULL;
+  END IF;
+
+  v_tenant_status := private.share_lock_tenant(p_tenant_id);
+  SELECT m.user_id, m.role::TEXT AS role, m.is_active, m.revoked_at
+    INTO v_member
+    FROM authz.memberships AS m
+   WHERE m.tenant_id = p_tenant_id
+     AND m.id = p_membership_id
+     FOR SHARE;
+  v_member_found := FOUND;
+
+  IF (v_tenant_status = 'active') IS NOT TRUE
+     OR (
+       v_member_found
+       AND p_actor_user_id IS NOT NULL
+       AND v_member.user_id = p_actor_user_id
+       AND v_member.is_active
+       AND v_member.revoked_at IS NULL
+       AND v_member.role = 'staff'
+     ) IS NOT TRUE
+     OR (v_capabilities && authz.assignment_capabilities(p_membership_id)) IS NOT TRUE THEN
+    RAISE EXCEPTION 'The exporting assignment does not hold the authority this export requires.'
+      USING ERRCODE = '42501';
+  END IF;
+
+  v_id := pg_catalog.gen_random_uuid();
+  INSERT INTO public.audit_logs (
+    id, tenant_id, user_id, action, resource_type, resource_id, details,
+    ip_address, user_agent
+  )
+  VALUES (
+    v_id,
+    p_tenant_id,
+    p_actor_user_id,
+    p_action,
+    p_resource_type,
+    p_resource_id,
+    COALESCE(p_details, '{}'::JSONB),
+    p_ip_address,
+    p_user_agent
+  );
+
+  -- The import's own record names the download too. The import may have changed since the check above:
+  -- the lock waits for that change, and an import that no longer fits undoes the entry.
+  IF p_action IN ('import_rows_downloaded', 'import_results_downloaded') THEN
+    SELECT i.*
+      INTO v_import
+      FROM public.imports_migration_imports AS i
+     WHERE i.tenant_id = p_tenant_id
+       AND i.environment = private.imports_environment()
+       AND i.id = p_resource_id::uuid
+       FOR UPDATE OF i;
+
+    IF v_import.plan_revision IS DISTINCT FROM (p_details ->> 'planRevision')::integer
+       OR (p_action = 'import_results_downloaded' AND v_import.finished_at IS NULL) THEN
+      RAISE EXCEPTION 'The import audit entry is not valid.' USING ERRCODE = '22023';
+    END IF;
+
+    INSERT INTO public.imports_migration_import_activity (
+      tenant_id, environment, import_id, sequence, operation_id, activity, actor_id, import_revision, retention_class
+    )
+    SELECT v_import.tenant_id, v_import.environment, v_import.id, coalesce(pg_catalog.max(a.sequence), 0) + 1, v_id,
+           CASE p_action WHEN 'import_rows_downloaded' THEN 'rows_downloaded' ELSE 'results_downloaded' END,
+           p_actor_user_id, v_import.revision, 'run_evidence'
+      FROM public.imports_migration_import_activity AS a
+     WHERE a.tenant_id = v_import.tenant_id
+       AND a.environment = v_import.environment
+       AND a.import_id = v_import.id;
+  END IF;
+
+  RETURN v_id;
+END;
+$function$;
+
 RESET ROLE;
 REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
 
@@ -759,5 +951,85 @@ ALTER FUNCTION public.read_import_people(uuid, uuid, uuid, uuid, integer) OWNER 
 REVOKE ALL ON FUNCTION public.read_import_people(uuid, uuid, uuid, uuid, integer)
   FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION public.read_import_people(uuid, uuid, uuid, uuid, integer) TO service_role;
+
+CREATE OR REPLACE FUNCTION tenant_guard.import_history(p_import public.imports_migration_imports, p_viewer uuid)
+ RETURNS jsonb
+ LANGUAGE sql
+ STABLE
+ SET search_path TO ''
+AS $function$
+  WITH done AS (
+    SELECT s.revision, s.actor_id, s.recorded_at,
+           CASE
+             WHEN s.step = 'rows_decided' AND s.revision IN (
+               SELECT e.revision
+                 FROM public.imports_migration_plan_edits AS e
+                WHERE e.tenant_id = p_import.tenant_id
+                  AND e.environment = p_import.environment
+                  AND e.import_id = p_import.id
+                  AND e.edit_kind <> 'exclude') THEN 'rows_corrected'
+             -- Every file has an upload of its own. Reading it again only records a step.
+             WHEN s.step = 'file_recorded' AND NOT EXISTS (
+               SELECT FROM public.imports_migration_uploads AS u
+                WHERE u.tenant_id = s.tenant_id
+                  AND u.environment = s.environment
+                  AND u.operation_id = s.operation_id) AND EXISTS (
+               SELECT FROM public.imports_migration_uploads AS u
+                WHERE u.tenant_id = p_import.tenant_id
+                  AND u.environment = p_import.environment
+                  AND u.id = p_import.file_id) THEN 'file_read_again'
+             ELSE s.step
+           END AS kind
+      FROM public.imports_migration_import_steps AS s
+     WHERE s.tenant_id = p_import.tenant_id
+       AND s.environment = p_import.environment
+       AND s.import_id = p_import.id
+    UNION ALL
+    SELECT p_import.revision, p_import.checking_actor_id, p_import.checking_started_at, 'check_asked'
+     WHERE p_import.checking_started_at IS NOT NULL
+    UNION ALL
+    -- One line for each reviewer, decision and revision: reviewers who take turns push no line out.
+    SELECT r.import_revision, r.actor_id, pg_catalog.max(r.reviewed_at),
+           CASE r.decision WHEN 'leave_out' THEN 'held_rows_left_out' ELSE 'held_rows_brought_in' END
+      FROM public.imports_migration_held_reviews AS r
+     WHERE r.tenant_id = p_import.tenant_id
+       AND r.environment = p_import.environment
+       AND r.import_id = p_import.id
+     GROUP BY r.import_revision, r.actor_id, r.decision
+    UNION ALL
+    -- A download changes nothing. Its lines are grouped in the same way.
+    SELECT a.import_revision, a.actor_id, pg_catalog.max(a.recorded_at), a.activity
+      FROM public.imports_migration_import_activity AS a
+     WHERE a.tenant_id = p_import.tenant_id
+       AND a.environment = p_import.environment
+       AND a.import_id = p_import.id
+       AND a.activity IN ('rows_downloaded', 'results_downloaded')
+     GROUP BY a.import_revision, a.actor_id, a.activity
+  ), runs AS (
+    SELECT d.*,
+           pg_catalog.row_number() OVER (ORDER BY d.revision, d.recorded_at)
+           - pg_catalog.row_number() OVER (PARTITION BY d.kind, d.actor_id ORDER BY d.revision, d.recorded_at) AS run
+      FROM done AS d
+  ), newest AS (
+    SELECT r.kind, r.actor_id,
+           pg_catalog.min(r.recorded_at) AS first_at,
+           pg_catalog.max(r.recorded_at) AS last_at,
+           pg_catalog.max(r.revision) AS revision
+      FROM runs AS r
+     GROUP BY r.kind, r.actor_id, r.run
+     ORDER BY pg_catalog.max(r.revision) DESC, pg_catalog.max(r.recorded_at) DESC
+     LIMIT 200
+  )
+  SELECT coalesce(pg_catalog.jsonb_agg(
+           pg_catalog.jsonb_build_object(
+             'kind', n.kind, 'name', p.name, 'yours', n.actor_id IS NOT DISTINCT FROM p_viewer,
+             'first_at', n.first_at, 'last_at', n.last_at, 'revision', n.revision)
+           ORDER BY n.revision, n.last_at), '[]'::jsonb)
+    FROM newest AS n
+    LEFT JOIN (
+      SELECT a.actor_id, CASE WHEN a.actor_id IS NOT NULL THEN tenant_guard.import_person_name(p_import.tenant_id, a.actor_id) END AS name
+        FROM (SELECT DISTINCT m.actor_id FROM newest AS m) AS a
+    ) AS p ON p.actor_id IS NOT DISTINCT FROM n.actor_id;
+$function$;
 
 COMMIT;

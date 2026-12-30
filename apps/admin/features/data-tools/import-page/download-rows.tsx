@@ -9,36 +9,64 @@ import { downloadRows, refusalOf } from "./import-api";
 import { Notice } from "./parts";
 import { isWithdrawn } from "./polling";
 
+const FILE_GROUPS = ["held", "needs_fixing", "left_out"] as const;
+
+type Offered = "did_not_come_in" | (typeof FILE_GROUPS)[number];
+
+const missingRows = ({ didNotComeIn, resume }: ImportAnswer) => {
+  const { rows = 0, open = 0 } = didNotComeIn ?? {};
+
+  const nextStep = resume
+    ? CORRECTION_WORDS.goOnFirst
+    : CORRECTION_WORDS.sendAgain;
+
+  return {
+    count: rows,
+    group: "did_not_come_in" as const,
+    about: CORRECTION_WORDS.rowsAfterEnd,
+    next: open === 0 ? undefined : nextStep,
+  };
+};
+
+const rowsOfGroups = ({ groups }: ImportAnswer, chosen: string | null) => {
+  const group: Offered | undefined = FILE_GROUPS.find(
+    (each) => each === chosen,
+  );
+
+  const offered: readonly string[] = group ? [group] : FILE_GROUPS;
+
+  return {
+    count: groups.reduce(
+      (sum, each) => sum + (offered.includes(each.group) ? each.rows : 0),
+      0,
+    ),
+    group,
+    about: group
+      ? CORRECTION_WORDS.onlyThisGroup
+      : CORRECTION_WORDS.everyDownloadGroup,
+    next: undefined,
+  };
+};
+
 export function DownloadRows({
   view,
   chosen,
+  inResults,
   onRowAccess,
 }: {
   view: ImportAnswer;
   chosen: string | null;
+  inResults: boolean;
   onRowAccess: (current: boolean) => void;
 }) {
   const [problem, setProblem] = useState<Error>();
   const [busy, setBusy] = useState(false);
   const active = useRef<AbortController | null>(null);
 
-  const group =
-    chosen === "held" || chosen === "needs_fixing" || chosen === "left_out"
-      ? chosen
-      : undefined;
-
-  const count = view.groups.reduce(
-    (sum, each) =>
-      sum +
-      ((
-        group
-          ? each.group === group
-          : ["held", "needs_fixing", "left_out"].includes(each.group)
-      )
-        ? each.rows
-        : 0),
-    0,
-  );
+  const { count, group, about, next } =
+    inResults && view.finishedAt
+      ? missingRows(view)
+      : rowsOfGroups(view, chosen);
 
   const revision = view.plan?.revision;
   useEffect(() => () => active.current?.abort(), []);
@@ -87,11 +115,9 @@ export function DownloadRows({
       >
         {busy ? CORRECTION_WORDS.preparingDownload : rowsDownload(count)}
       </Button>
+      {next === undefined ? null : <p className="text-sm">{next}</p>}
       <p className="text-sm text-muted-foreground">
-        {group
-          ? CORRECTION_WORDS.onlyThisGroup
-          : CORRECTION_WORDS.everyDownloadGroup}{" "}
-        {CORRECTION_WORDS.downloadHolds}
+        {about} {CORRECTION_WORDS.downloadHolds}
       </p>
       {problem ? (
         <Notice

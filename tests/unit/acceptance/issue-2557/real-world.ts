@@ -367,6 +367,18 @@ const activitySchema = z.array(
     activity: z.string(),
     operation_id: z.string(),
     actor_id: z.string(),
+    import_revision: z.number().nullable(),
+  }),
+);
+
+const auditSchema = z.array(
+  z.object({
+    id: z.string(),
+    action: z.string(),
+    actor: z.string(),
+    facts: z.json(),
+    ip_address: z.string().nullable(),
+    user_agent: z.string().nullable(),
   }),
 );
 
@@ -570,13 +582,24 @@ export async function realWorld(
     },
     activity: async (importId) => {
       const { rows } = await db.query(
-        `select sequence, activity, operation_id, actor_id
+        `select sequence, activity, operation_id, actor_id, import_revision
            from public.imports_migration_import_activity
           where import_id = $1 order by sequence`,
         [importId],
       );
 
       return activitySchema.parse(rows);
+    },
+    audited: async (importId) => {
+      const { rows } = await db.query(
+        `select id, action, user_id as actor, details as facts, ip_address, user_agent
+           from public.audit_logs
+          where resource_type = 'import' and resource_id = $1
+          order by created_at`,
+        [importId],
+      );
+
+      return auditSchema.parse(rows);
     },
     staffOf,
     receiving: async ({ tenantId, importId, fileId, from }) => {

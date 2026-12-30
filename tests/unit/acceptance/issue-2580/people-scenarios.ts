@@ -6,31 +6,17 @@ import { createImportPeople } from "../../../../packages/api/src/admin/imports-m
 import type { PersonFound } from "../../../../packages/api/src/admin/imports-migration/import-owners";
 import { createImportQueries } from "../../../../packages/api/src/admin/imports-migration/import-queries";
 import { createPeopleImportJob } from "../../../../packages/api/src/admin/imports-migration/people-import-job";
-import { sendJob } from "../../../../packages/api/src/admin/imports-migration/telemetry";
-import { workflowChunkEvent } from "../../../../packages/api/src/workflows/events";
-import { deliver, drain, recover } from "../issue-2547/harness";
-import type { World as WorkflowWorld } from "../issue-2547/harness";
+import { deliver } from "../issue-2547/harness";
 import { REGISTRY } from "../issue-2552/harness";
-import {
-  checkRows,
-  pressConfirm,
-  readImport,
-  saved,
-  stage,
-  target,
-  toColumns,
-  turnOn,
-} from "../issue-2557/harness";
+import { stage, turnOn } from "../issue-2557/harness";
 import type { Stage, World } from "../issue-2557/harness";
-import { scan } from "../issue-2557/job-scenarios";
-import { csv, idOf, knownPeople } from "../issue-2568/known-people";
+import { idOf, knownPeople } from "../issue-2568/known-people";
 import { boundSources } from "../issue-2569/people";
+import { importRun, LAST_ATTEMPT } from "./import-run";
+import type { ImportRun } from "./import-run";
 import { openPeopleList } from "./people-list";
 import { viewOf } from "./rename-scenarios";
 
-type Row = Readonly<Record<string, string>>;
-
-const LAST_ATTEMPT = 4;
 const NOBODY_KNOWS = { outcome: "refused", code: "import_not_found" };
 
 export const peopleIn = async (
@@ -63,6 +49,7 @@ export function describeImportPeople(
     let world: World;
     let s: Stage;
     let people: ReturnType<typeof knownPeople>;
+    let run: ImportRun;
 
     beforeEach(async () => {
       world = await makeWorld();
@@ -70,52 +57,8 @@ export function describeImportPeople(
       await turnOn(world, world.B);
       s = stage(world);
       people = knownPeople(s);
+      run = importRun(world, s);
     });
-
-    const jobOf = () =>
-      createPeopleImportJob({
-        owners: s.owners,
-        access: s.ports.access,
-        registry: REGISTRY,
-      });
-
-    const planned = async (rows: readonly Row[], source?: string) => {
-      const { file, columns } = csv(rows);
-
-      return await checkRows(
-        s,
-        target(
-          saved(
-            await s.commands.confirmColumns(s.caller(), {
-              ...target(await toColumns(s, file, 1)),
-              columns,
-              ...(source !== undefined && { source: { name: source } }),
-            }),
-          ),
-        ),
-      );
-    };
-
-    const confirm = async (importId: string) => {
-      const confirmed = await pressConfirm(s, importId);
-
-      if (confirmed.outcome === "refused" || confirmed.job === undefined) {
-        throw new Error("Confirm gave no job");
-      }
-
-      await sendJob(confirmed.job, s.planBox.dispatcher);
-    };
-
-    const drainAll = async (job = jobOf(), work = world.work) =>
-      await drain(work, job, s.planBox);
-
-    const imported = async (rows: readonly Row[]) => {
-      const { id } = await planned(rows);
-      await confirm(id);
-      await drainAll();
-
-      return id;
-    };
 
     const addedIn = (importId: string, ...rows: readonly number[]) =>
       rows.map((row) => {
@@ -137,25 +80,6 @@ export function describeImportPeople(
       );
     };
 
-    const refuseWrite = (
-      port: string,
-      code: "changed_since_check" | "restriction_not_saved",
-      about: (asked: {
-        readonly personId: string;
-        readonly restriction: string | undefined;
-      }) => boolean,
-    ) => {
-      s.crm.hooks.answer = ({ port: called, request }) =>
-        called === port &&
-        about({
-          personId: "record" in request ? request.record.id : request.personId,
-          restriction:
-            "restriction" in request ? request.restriction : undefined,
-        })
-          ? { outcome: "refused", code }
-          : undefined;
-    };
-
     it("lists whom the import added or changed, each person once, and nobody else", async () => {
       for (const name of ["Filled", "Refused", "Held", "Gone"]) {
         people.know(name);
@@ -170,7 +94,7 @@ export function describeImportPeople(
         asked.values.some(({ value }) => value === "Gone")
           ? { match: "left_out" }
           : (match?.(asked) ?? { match: "none" });
-      refuseWrite(
+      run.refuseWrite(
         "fillInPerson",
         "changed_since_check",
         ({ personId }) => personId === idOf("Refused"),
@@ -180,7 +104,7 @@ export function describeImportPeople(
           ? { outcome: "refused", code: "owner_refused" }
           : undefined;
 
-      const { id } = await planned([
+      const { id } = await run.planned([
         { first_name: "Ana", employer: "North", phone: "" },
         { first_name: "Filled", employer: "North", phone: "" },
         { first_name: "Filled", employer: "", phone: "+1 555 010 0001" },
@@ -193,8 +117,8 @@ export function describeImportPeople(
         { first_name: "Gone", employer: "North", phone: "" },
       ]);
 
-      await confirm(id);
-      await drainAll();
+      await run.confirm(id);
+      await run.drainAll();
 
       await expect(world.outcomes(id)).resolves.toMatchObject([
         { row_number: 2, outcome: "added", changed_record_id: null },
@@ -210,14 +134,14 @@ export function describeImportPeople(
     it("lists a person for whom one restriction was saved and the next was refused", async () => {
       people.know("Part");
       people.know("None");
-      refuseWrite(
+      run.refuseWrite(
         "restrictPerson",
         "restriction_not_saved",
         ({ personId, restriction }) =>
           personId === idOf("None") || restriction === "no_contact",
       );
 
-      const id = await imported([
+      const id = await run.imported([
         { first_name: "Part", no_mail: "yes", no_contact: "yes" },
         { first_name: "None", no_mail: "yes", no_contact: "yes" },
       ]);
@@ -236,6 +160,7 @@ export function describeImportPeople(
         bindings = boundSources();
         s = stage(world, undefined, bindings);
         people = knownPeople(s);
+        run = importRun(world, s);
         s.answers.revision = (id) => `r${s.crm.personOf(id).version}`;
         s.answers.find = ({ values }): PersonFound => {
           const name =
@@ -269,13 +194,13 @@ export function describeImportPeople(
             ? { outcome: "refused", code: "owner_refused" }
             : undefined;
 
-        const { id } = await planned(
+        const { id } = await run.planned(
           [{ first_name: "Linked", donor: "D-1", opted_in: "2021-04-01" }],
           "SiteStacker",
         );
 
-        await confirm(id);
-        await drainAll(boundJob());
+        await run.confirm(id);
+        await run.drainAll(boundJob());
         await expect(world.outcomes(id)).resolves.toMatchObject([
           {
             outcome: "not_filled_in",
@@ -290,137 +215,48 @@ export function describeImportPeople(
       it("beside a saved value lists the person", async () => {
         people.know("Linked");
 
-        const { id } = await planned(
+        const { id } = await run.planned(
           [{ first_name: "Linked", donor: "D-1", employer: "North" }],
           "SiteStacker",
         );
 
-        await confirm(id);
-        await drainAll(boundJob());
+        await run.confirm(id);
+        await run.drainAll(boundJob());
         await expectPeople(id, idOf("Linked"));
       });
     });
 
-    const failingAt = (...failing: readonly string[]): WorkflowWorld => ({
-      ...world.work,
-      rpc: async (name, args) => {
-        if (failing.includes(name)) {
-          throw new Error("The worker died");
-        }
-
-        return await world.work.rpc(name, args);
-      },
-    });
-
-    const nextEvent = () => {
-      const event = s.planBox.events.shift();
-
-      if (event === undefined) {
-        throw new Error("No event was sent");
-      }
-
-      return event;
-    };
-
-    const die = async (work = world.work, attempt = 0) => {
-      await expect(
-        deliver(work, jobOf(), s.planBox, nextEvent(), attempt),
-      ).rejects.toThrow();
-    };
-
-    const takeUpAgain = async () => {
-      await scan(world, s.planBox);
-      await world.work.expireLeases();
-      await recover(world.work, s.planBox, { jobs: [jobOf()] });
-
-      const events = s.planBox.events
-        .splice(0)
-        .filter(
-          ({ data }) =>
-            workflowChunkEvent.parse(data).subject.type === "import",
-        );
-
-      s.planBox.events.push(...events);
-    };
-
-    const stop = async (importId: string) => {
-      const answer = await s.commands.end(s.caller(), {
-        operationId: randomUUID(),
-        importId,
-        wish: "stop",
-      });
-
-      if (answer.outcome === "refused") {
-        throw new Error(answer.code);
-      }
-
-      if (answer.job !== undefined) {
-        await sendJob(answer.job, s.planBox.dispatcher);
-      }
-    };
-
-    const goOn = async (importId: string) => {
-      const answer = await s.commands.resume(
-        s.caller(),
-        target(await readImport(s, importId)),
-      );
-
-      if (answer.outcome === "refused" || answer.job === undefined) {
-        throw new Error("The import did not go on");
-      }
-
-      await sendJob(answer.job, s.planBox.dispatcher);
-    };
-
-    const expectStopped = async (importId: string, reason?: string) => {
-      const { status, stopped } = await readImport(s, importId);
-
-      expect(status).toMatch(/^(?:failed|needs_attention|stopped)$/u);
-
-      if (reason !== undefined) {
-        expect(stopped).toBe(reason);
-      }
-    };
-
     it("lists people whose result was only found again after the answer got lost", async () => {
       people.know("Known");
 
-      const { id } = await planned([
+      const { id } = await run.planned([
         { first_name: "Ana", employer: "North" },
         { first_name: "Known", employer: "North" },
       ]);
 
-      await confirm(id);
-      await die(failingAt("record_import_outcomes"));
-      await stop(id);
+      await run.confirm(id);
+      await run.die(run.failingAt("record_import_outcomes"));
+      await run.stop(id);
       await expectPeople(id);
-      await takeUpAgain();
-      await drainAll();
+      await run.takeUpAgain();
+      await run.drainAll();
       expect(s.crm.asked).toHaveLength(1);
       await expectPeople(id, ...addedIn(id, 2), idOf("Known"));
     });
 
     const PART = { first_name: "Part", employer: "North", no_mail: "yes" };
 
-    const failFillIn = () => {
-      s.crm.hooks.answer = ({ port }) => {
-        if (port === "fillInPerson") {
-          throw new Error("The worker died");
-        }
-      };
-    };
-
     const partSaved = async (attempt = 0) => {
       people.know("Part");
-      failFillIn();
+      run.failFillIn();
 
-      const { id } = await planned([
+      const { id } = await run.planned([
         { first_name: "Ana", employer: "North", no_mail: "" },
         PART,
       ]);
 
-      await confirm(id);
-      await die(world.work, attempt);
+      await run.confirm(id);
+      await run.die(world.work, attempt);
 
       return id;
     };
@@ -428,10 +264,10 @@ export function describeImportPeople(
     describe("a row of which only a part was saved when the import stopped", () => {
       it("brings its person into the list when somebody goes on", async () => {
         const id = await partSaved();
-        await stop(id);
-        await takeUpAgain();
-        await drainAll();
-        await expectStopped(id);
+        await run.stop(id);
+        await run.takeUpAgain();
+        await run.drainAll();
+        await run.expectStopped(id);
         await expect(viewOf(s, id)).resolves.toMatchObject({
           summary: expect.arrayContaining([
             { code: "partly_saved", label: "Partly saved", count: 1 },
@@ -440,8 +276,8 @@ export function describeImportPeople(
         await expectPeople(id, ...addedIn(id, 2));
 
         s.crm.hooks.answer = undefined;
-        await goOn(id);
-        await drainAll();
+        await run.goOn(id);
+        await run.drainAll();
         await expectPeople(id, ...addedIn(id, 2), idOf("Part"));
       });
 
@@ -449,19 +285,19 @@ export function describeImportPeople(
         "does so too after a stop that no look-up confirmed, with a person who is then %s",
         async (then) => {
           const id = await partSaved();
-          await takeUpAgain();
+          await run.takeUpAgain();
           s.answers.staff = (person) => person === idOf("Part");
           s.crm.hooks.answer = undefined;
-          await drainAll();
-          await expectStopped(id, "write_not_confirmed");
+          await run.drainAll();
+          await run.expectStopped(id, "write_not_confirmed");
           await expectPeople(id, ...addedIn(id, 2));
 
           if (then === "not protected") {
             s.answers.staff = undefined;
           }
 
-          await goOn(id);
-          await drainAll();
+          await run.goOn(id);
+          await run.drainAll();
           await expectPeople(id, ...addedIn(id, 2), idOf("Part"));
           await expect(world.outcomes(id)).resolves.toMatchObject([
             { outcome: "added" },
@@ -474,13 +310,13 @@ export function describeImportPeople(
 
       it("does so too when the workers gave up", async () => {
         const id = await partSaved(LAST_ATTEMPT);
-        await drainAll();
-        await expectStopped(id, "repeated_failure");
+        await run.drainAll();
+        await run.expectStopped(id, "repeated_failure");
         await expectPeople(id, ...addedIn(id, 2));
 
         s.crm.hooks.answer = undefined;
-        await goOn(id);
-        await drainAll();
+        await run.goOn(id);
+        await run.drainAll();
         await expectPeople(id, ...addedIn(id, 2), idOf("Part"));
       });
     });
@@ -488,24 +324,24 @@ export function describeImportPeople(
     it("lists nobody whose write is still unknown, and lists them once it is known", async () => {
       people.know("Known");
 
-      const { id } = await planned([
+      const { id } = await run.planned([
         { first_name: "Ana", employer: "North" },
         { first_name: "Known", employer: "North" },
       ]);
 
-      await confirm(id);
-      await die(failingAt("record_import_outcomes"));
+      await run.confirm(id);
+      await run.die(run.failingAt("record_import_outcomes"));
       s.answers.wrote = () => ({ outcome: "unknown" });
-      await stop(id);
-      await takeUpAgain();
-      await drainAll();
-      await expectStopped(id);
+      await run.stop(id);
+      await run.takeUpAgain();
+      await run.drainAll();
+      await run.expectStopped(id);
       await expectPeople(id);
       await expect(viewOf(s, id)).resolves.not.toHaveProperty("peopleLink");
 
       s.answers.wrote = undefined;
-      await goOn(id);
-      await drainAll();
+      await run.goOn(id);
+      await run.drainAll();
       expect(s.crm.asked).toHaveLength(1);
       await expectPeople(id, ...addedIn(id, 2), idOf("Known"));
     });
@@ -513,20 +349,20 @@ export function describeImportPeople(
     it("lists a person whose phone number was saved before they became protected", async () => {
       people.know("Known");
 
-      const { id } = await planned([
+      const { id } = await run.planned([
         { first_name: "Known", phone: "+1 555 010 0001" },
       ]);
 
-      await confirm(id);
-      await die(failingAt("record_import_outcomes"));
+      await run.confirm(id);
+      await run.die(run.failingAt("record_import_outcomes"));
       s.answers.wrote = () => ({ outcome: "unknown" });
-      await stop(id);
-      await takeUpAgain();
-      await drainAll();
+      await run.stop(id);
+      await run.takeUpAgain();
+      await run.drainAll();
       s.answers.wrote = undefined;
       s.answers.staff = (person) => person === idOf("Known");
-      await goOn(id);
-      await drainAll();
+      await run.goOn(id);
+      await run.drainAll();
       await expectPeople(id, idOf("Known"));
     });
 
@@ -538,19 +374,19 @@ export function describeImportPeople(
         }
       };
 
-      const { id } = await planned([
+      const { id } = await run.planned([
         { first_name: "Part", no_mail: "yes", no_contact: "yes" },
       ]);
 
-      await confirm(id);
-      await die();
-      await stop(id);
-      await takeUpAgain();
-      await drainAll();
+      await run.confirm(id);
+      await run.die();
+      await run.stop(id);
+      await run.takeUpAgain();
+      await run.drainAll();
       await expectPeople(id);
       s.answers.staff = (person) => person === idOf("Part");
-      await goOn(id);
-      await drainAll();
+      await run.goOn(id);
+      await run.drainAll();
       await expect(world.outcomes(id)).resolves.toMatchObject([
         { outcome: "not_filled_in", reason_code: "restriction_partly_saved" },
       ]);
@@ -560,7 +396,7 @@ export function describeImportPeople(
     it("lists nobody of whom nothing was saved before they became protected", async () => {
       people.know("Known");
 
-      const { id } = await planned([
+      const { id } = await run.planned([
         { first_name: "Ana", employer: "North" },
         { first_name: "Known", employer: "North" },
       ]);
@@ -571,14 +407,14 @@ export function describeImportPeople(
         }
       };
 
-      await confirm(id);
-      await die();
-      await stop(id);
-      await takeUpAgain();
-      await drainAll();
+      await run.confirm(id);
+      await run.die();
+      await run.stop(id);
+      await run.takeUpAgain();
+      await run.drainAll();
       s.answers.staff = (person) => person === idOf("Known");
-      await goOn(id);
-      await drainAll();
+      await run.goOn(id);
+      await run.drainAll();
       await expect(world.outcomes(id)).resolves.toMatchObject([
         { outcome: "added" },
         { outcome: "not_filled_in", reason_code: "changed_since_check" },
@@ -591,13 +427,13 @@ export function describeImportPeople(
         people.know("Known");
         people.know("Kept", { employer: "South" });
 
-        const { id } = await planned([
+        const { id } = await run.planned([
           { first_name: "Ana", employer: "North", phone: "" },
           { first_name: "Known", employer: "North", phone: "" },
           { first_name: "Kept", employer: "North", phone: "+1 555 010 0001" },
         ]);
 
-        await confirm(id);
+        await run.confirm(id);
 
         return id;
       };
@@ -633,9 +469,9 @@ export function describeImportPeople(
               return answer;
             },
           },
-          jobOf(),
+          run.jobOf(),
           s.planBox,
-          nextEvent(),
+          run.nextEvent(),
           0,
         ).catch(() => undefined);
 
@@ -687,7 +523,7 @@ export function describeImportPeople(
     it("lists the same people after the rows of the plan are deleted", async () => {
       people.know("Known");
 
-      const id = await imported([
+      const id = await run.imported([
         { first_name: "Ana", employer: "North" },
         { first_name: "Known", employer: "North" },
       ]);
@@ -700,7 +536,7 @@ export function describeImportPeople(
     });
 
     it("gives one answer for a foreign import, an unknown one and a person without Data Tools", async () => {
-      const id = await imported([{ first_name: "Ana", employer: "North" }]);
+      const id = await run.imported([{ first_name: "Ana", employer: "North" }]);
       const source = createImportPeople(s.ports);
 
       await expect(source.read(s.caller(world.B), id)).resolves.toEqual(
@@ -724,13 +560,13 @@ export function describeImportPeople(
 
     describe("the link on the import's page", () => {
       it("appears after the end, for View and with hidden values too", async () => {
-        const { id } = await planned([
+        const { id } = await run.planned([
           { first_name: "Ana", employer: "North" },
         ]);
 
-        await confirm(id);
+        await run.confirm(id);
         await expect(viewOf(s, id)).resolves.not.toHaveProperty("peopleLink");
-        await drainAll();
+        await run.drainAll();
 
         const peopleLink = { path: `/crm/people?import=${id}` };
         await expect(viewOf(s, id)).resolves.toMatchObject({ peopleLink });
@@ -748,20 +584,22 @@ export function describeImportPeople(
           employer: "North",
         }));
 
-        const { id } = await planned(rows);
-        await confirm(id);
-        await deliver(world.work, jobOf(), s.planBox, nextEvent(), 0);
-        await stop(id);
-        await drainAll();
+        const { id } = await run.planned(rows);
+        await run.confirm(id);
+        await deliver(world.work, run.jobOf(), s.planBox, run.nextEvent(), 0);
+        await run.stop(id);
+        await run.drainAll();
         await expect(viewOf(s, id)).resolves.toHaveProperty("peopleLink");
-        await goOn(id);
+        await run.goOn(id);
         await expect(viewOf(s, id)).resolves.not.toHaveProperty("peopleLink");
-        await drainAll();
+        await run.drainAll();
         await expect(viewOf(s, id)).resolves.toHaveProperty("peopleLink");
       });
 
       it("stays away when the People list gives no usable address", async () => {
-        const id = await imported([{ first_name: "Ana", employer: "North" }]);
+        const id = await run.imported([
+          { first_name: "Ana", employer: "North" },
+        ]);
 
         const without = async () => {
           await expect(viewOf(s, id)).resolves.not.toHaveProperty("peopleLink");
@@ -802,7 +640,7 @@ export function describeImportPeople(
           people.know(name);
         }
 
-        const id = await imported(
+        const id = await run.imported(
           ["Seen", "Hidden", "Alias", "First", "Second", "Erased"].map(
             (name) => ({ first_name: name, employer: "North" }),
           ),
@@ -838,7 +676,9 @@ export function describeImportPeople(
       });
 
       it("knows no such filter without Data Tools, for a foreign import or an unknown one", async () => {
-        const id = await imported([{ first_name: "Ana", employer: "North" }]);
+        const id = await run.imported([
+          { first_name: "Ana", employer: "North" },
+        ]);
 
         const directory = {
           survivorOf: (person: string) => person,

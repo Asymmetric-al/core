@@ -139,9 +139,20 @@ export interface StoredActivity {
   readonly activity: string;
   readonly operation_id: string;
   readonly actor_id: string;
+  readonly import_revision: number | null;
+}
+
+export interface StoredAudit {
+  readonly id: string;
+  readonly action: string;
+  readonly actor: string;
+  readonly facts: Json;
+  readonly ip_address: string | null;
+  readonly user_agent: string | null;
 }
 
 export interface World extends SwitchWorld {
+  readonly audited: (importId: string) => Promise<readonly StoredAudit[]>;
   readonly activity: (importId: string) => Promise<readonly StoredActivity[]>;
   readonly work: WorkflowWorld;
   readonly receiving: (part: FilePart) => Promise<boolean>;

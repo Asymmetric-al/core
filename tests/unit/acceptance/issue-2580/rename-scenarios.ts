@@ -191,6 +191,7 @@ export function describeRename(
           activity: "renamed",
           operation_id: request.operationId,
           actor_id: s.caller().assignment.userId,
+          import_revision: null,
         },
       ]);
     });

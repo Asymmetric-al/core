@@ -77,6 +77,7 @@ import type {
 } from "./import-owners";
 import {
   createImportRecords,
+  didNotComeIn,
   needsBesideRun,
   PROBLEM_CODES,
   ROW_OUTCOMES,
@@ -88,6 +89,7 @@ import type {
   ImportMapping,
   ImportRecord,
   RowOutcome,
+  RowsThatDidNotComeIn,
   WaitsFor,
 } from "./import-records";
 import {
@@ -502,6 +504,7 @@ export interface ImportView {
   readonly leftOutInReview: number;
   readonly reviewsHeld?: true;
   readonly peopleLink?: { readonly path: string };
+  readonly didNotComeIn?: RowsThatDidNotComeIn;
   readonly outcomes: {
     readonly written: number;
     readonly notWritten: number;
@@ -2347,6 +2350,7 @@ export function createImportQueries({
     });
 
     const peopleLink = await peopleLinkFor(caller, found);
+    const missing = didNotComeIn(found.outcomes);
 
     return {
       outcome: "found",
@@ -2408,6 +2412,10 @@ export function createImportQueries({
       ...(manage.allowed &&
         (await mayReviewHeld(caller, found)) && { reviewsHeld: true as const }),
       ...(peopleLink !== undefined && { peopleLink }),
+      ...(prepares &&
+        !hidden &&
+        found.rows_kept &&
+        missing.rows > 0 && { didNotComeIn: missing }),
       outcomes: {
         ...outcomesOf(found),
         allKept:
