@@ -59,8 +59,10 @@ page record. A conflicting observation still triggers the hold. The older
 observation cannot prove a transfer on its own.
 
 A possible payment failure still withholds the matching gift while its
-transaction is in dispute. It cannot clear the way for a paid retry. A
-current payout declaration takes precedence over these disputed readings.
+transaction is in dispute. A dispute shares the payment reference but
+cannot establish a failed charge. An unresolved failure cannot clear
+the way for a paid retry. A current payout declaration takes precedence
+over these disputed readings.
 
 Once a disputed movement is older than the three-day overlap, the first
 balance page can request one separate lookup on the same connected account.
@@ -74,6 +76,11 @@ a disagreement with the payout list still prevents attribution. In
 particular, a matching net does not resolve a disagreement over the
 gross gift or fee. The net stays in the payout once, outside the Fund
 and fee totals, until the two readings agree.
+
+The payout stays eligible for another list read outside the overlap if
+the cost evidence differs, including the fee breakdown, source ID,
+creation or availability date and exchange rate. A missing expansion
+alone cannot keep a payout in that queue indefinitely.
 
 A matching balance confirmation leaves the listed member current. A
 disagreement pins both revisions so repeated reads preserve the same

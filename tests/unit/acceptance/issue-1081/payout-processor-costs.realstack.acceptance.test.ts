@@ -950,9 +950,14 @@ describe.runIf(ADMIN_URL !== "" || IN_MIGRATE_JOB)(
       });
     });
 
-    it.each(["failure", "return"])(
-      "withholds a failed gift while a disputed reversal ends with the %s",
-      async (last) => {
+    it.each([
+      { last: "failure", source: "charge" },
+      { last: "return", source: "charge" },
+      { last: "failure", source: "dispute" },
+      { last: "return", source: "dispute" },
+    ])(
+      "checks a $source source while a disputed reversal ends with the $last",
+      async ({ last, source }) => {
         const charge = await chargedReturn();
         const paid = payout({ amount: 941 });
 
@@ -961,14 +966,21 @@ describe.runIf(ADMIN_URL !== "" || IN_MIGRATE_JOB)(
           fee: 0,
           type: "payment_failure_refund",
           reporting_category: "charge_failure",
-          source_id: charge.source_id,
+          source_id: source === "charge" ? charge.source_id : "dp_example",
+          source_kind: source,
           payment_intent: charge.payment_intent,
         });
 
         const movement = { ...payoutReturn("po_elsewhere"), id: failure.id };
         const provider = providerOf({ paid, members: [charge] });
 
-        const failedGift = async () => {
+        const checkGift = async () => {
+          if (source === "dispute") {
+            await expectReleased(paid.id, charge.id);
+
+            return;
+          }
+
           await expect(detail(paid.id)).resolves.toMatchObject({
             composition: {
               funds: [],
@@ -981,7 +993,7 @@ describe.runIf(ADMIN_URL !== "" || IN_MIGRATE_JOB)(
           ...provider,
           components: [...provider.components, failure],
         });
-        await failedGift();
+        await checkGift();
 
         const id = await accountId(db, A.account);
         const initial = await start(db, id);
@@ -1003,14 +1015,61 @@ describe.runIf(ADMIN_URL !== "" || IN_MIGRATE_JOB)(
         }
 
         await finishHistoricalPass(id, initial.ticket, answer, provider);
-        await failedGift();
+        await checkGift();
         await keep(provider);
-        await failedGift();
+        await checkGift();
 
         await keep({
           ...provider,
           components: [...provider.components, movement],
         });
+        await expectReleased(paid.id, charge.id);
+      },
+    );
+
+    it.each([
+      {
+        field: "fee breakdown",
+        change: {
+          fee_parts: [
+            { amount: 40, currency: "usd", type: "stripe_fee" },
+            { amount: 19, currency: "usd", type: "tax" },
+          ],
+        },
+      },
+      { field: "availability", change: { available_on: nowSeconds() } },
+      { field: "creation time", change: { created: nowSeconds() - 5 * DAY } },
+      { field: "exchange rate", change: { exchange_rate: "1.02" } },
+      { field: "source ID", change: { source_id: null } },
+    ])(
+      "rereads an older payout list when only the $field differs",
+      async ({ change, field }) => {
+        const { charge, id, paid, provider } =
+          await conflictingHistory("return");
+
+        const retry = await start(db, id);
+        const corrected = { ...charge, ...change };
+
+        const answer = await record(db, id, retry.ticket, {
+          ...listed(A.account, nextOf(retry), []),
+          return_check: { item: corrected, request_id: "req_revised" },
+        });
+
+        await finishHistoricalPass(id, retry.ticket, answer, provider);
+
+        const expected =
+          field === "fee breakdown"
+            ? { composition: { funds: [], transaction_fees_minor: 0 } }
+            : {};
+
+        await expect(detail(paid.id)).resolves.toMatchObject({
+          ...expected,
+          cost_evidence: { total_minor: null, differs: 1 },
+        });
+
+        await expect(
+          keep({ ...provider, members: { [paid.id]: [corrected] } }),
+        ).resolves.toContain(paid.id);
         await expectReleased(paid.id, charge.id);
       },
     );

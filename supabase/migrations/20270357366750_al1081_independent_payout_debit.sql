@@ -649,7 +649,7 @@ AS $$
 $$;
 
 -- Differences in expansion alone warrant a recheck during the balance overlap.
--- Amount or identity conflicts survive that window. Oldest attempts go first
+-- Differences in the cost evidence survive that window. Oldest attempts go first
 -- so persistent disagreements cannot occupy all fifty places on every pass.
 CREATE OR REPLACE FUNCTION private.settlement_payouts_to_list(p_account_id UUID, p_unread JSONB)
 RETURNS TEXT[]
@@ -695,10 +695,12 @@ AS $$
                   WHERE m.settlement_account_id = s.id AND m.payout_id = p.payout_id
                     AND m.snapshot_revision = n.revision AND m.balance_revision IS NOT NULL
                     AND (b.provider_created_at >= s.balance_from
-                      OR (b.amount, b.fee, b.net, b.currency, b.type, b.reporting_category, b.balance_type)
+                      OR (b.amount, b.fee, b.net, b.currency, b.balance_type, b.type, b.reporting_category,
+                          b.fee_parts, b.source_id, b.provider_created_at, b.available_on, b.exchange_rate)
                         IS DISTINCT FROM
-                         (c.amount, c.fee, c.net, c.currency, c.type, c.reporting_category, c.balance_type)
-                      OR b.source_id <> c.source_id OR b.source_kind <> c.source_kind
+                         (c.amount, c.fee, c.net, c.currency, c.balance_type, c.type, c.reporting_category,
+                          c.fee_parts, c.source_id, c.provider_created_at, c.available_on, c.exchange_rate)
+                      OR b.source_kind <> c.source_kind
                       OR b.payment_intent_id <> c.payment_intent_id))
              END
        ORDER BY l.started_at ASC NULLS FIRST, p.provider_created_at DESC, p.payout_id COLLATE "C"
@@ -1125,6 +1127,7 @@ BEGIN
                   ON f.settlement_account_id = p_account_id AND f.component_id = r.component_id
                WHERE v_debit_ids ->> r.component_id = 'pending'
                  AND f.from_balance IS NOT FALSE AND f.reporting_category = 'charge_failure'
+                 AND (f.source_kind IS NULL OR f.source_kind = 'charge')
             )
             SELECT CASE
                      WHEN pg_catalog.bool_or(o.includes_member) IS NOT TRUE THEN 'identity_differs'
