@@ -3591,3 +3591,93 @@ for (const width of [1280, 768, 390]) {
     await context.close();
   });
 }
+
+test("#2569 chooses a shared address by keyboard and sees another member change it", async ({
+  page,
+  browser,
+}) => {
+  test.setTimeout(360_000);
+  const own = imports();
+  await own.seatAt(page, FIRST_PERSON);
+  own.offer(FIELDS_WITH_ID);
+  await startImport(page);
+  await giveFile(
+    page,
+    "people.csv",
+    fileWithIds("Ana,Reyes,home@example.org,A", "Ben,Liu,home@example.org,B"),
+  );
+  await chooseColumns(page);
+  await press(page, button(page, "Check the rows"));
+  await page
+    .getByRole("textbox", { name: "Name of the system" })
+    .fill("Spring");
+  await press(page, button(page, "Check the rows"));
+  await press(page, page.getByRole("link", { name: /^Needs your decision/ }));
+
+  const card = (visitor: Page, row: number) =>
+    visitor
+      .getByRole("listitem")
+      .filter({
+        has: visitor.getByRole("heading", { name: `Row ${row}`, exact: true }),
+      })
+      .last();
+
+  const keep = card(page, 3).getByRole("button", {
+    name: "This person keeps the address",
+  });
+
+  await expect(keep).toBeVisible();
+  await expect(button(page, "Add 2 people")).toHaveCount(0);
+  await checkEachWidth(page, 1280);
+
+  for (const width of [1280, 768, 390]) {
+    await page.setViewportSize({ width, height: 880 });
+    await check(page);
+    await page.screenshot({
+      path: test.info().outputPath(`same-file-${width}.png`),
+      fullPage: true,
+    });
+  }
+
+  await press(page, keep);
+  await expect(groupCount(page, "New")).toHaveText("New2");
+  await press(page, page.getByRole("link", { name: /^New/ }));
+  await page.reload();
+  const change = "Give the address to this person";
+  await expect(card(page, 2)).toContainText(/Row\s*3\s*keeps it/);
+  const context = await browser.newContext();
+
+  try {
+    await hideNextDevOverlay(context);
+    const second = await context.newPage();
+    await openAs(second, baseURL(), "manage", {
+      startedImport: own.startedImport(),
+    });
+    await own.seatAt(second, SECOND_PERSON);
+    await second.goto(page.url());
+    await press(second, card(second, 2).getByRole("button", { name: change }));
+    await expect(card(second, 3)).toContainText(/Row\s*2\s*keeps it/);
+  } finally {
+    await context.close();
+  }
+
+  await press(page, card(page, 2).getByRole("button", { name: change }));
+  await expect(card(page, 2)).toContainText(
+    "Somebody changed this in the meantime.",
+  );
+  await expect(card(page, 2)).toContainText("Keeps the email address");
+  await check(page);
+  await press(page, button(page, "Add 2 people"));
+  await expect(page.getByText("You can leave this page.")).toBeVisible();
+  await own.finish();
+  await expect(counted(page, "Added")).toHaveText("2");
+  await press(page, button(page, "Show each row"));
+  await expect(
+    page.getByText(
+      "Added without the email address, which another person has.",
+      { exact: true },
+    ),
+  ).toBeVisible();
+  await check(page);
+  expect(own.failures).toEqual([]);
+});
