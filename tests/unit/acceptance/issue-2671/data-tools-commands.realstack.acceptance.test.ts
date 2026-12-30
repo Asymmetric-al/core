@@ -22,6 +22,7 @@ import { pendingDataTools } from "../shared/data-tools-commands";
 
 const firstImporter = {
   "commit_import(uuid,text,jsonb,text)": "22023",
+  "confirm_import_addresses(uuid,text,text)": "22023",
   "issue_import_upload(text,uuid)": "22023",
   "read_active_import()": { batch_id: null },
   "read_import_batch(uuid,bigint)": "P0002",

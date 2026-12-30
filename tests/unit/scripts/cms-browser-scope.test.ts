@@ -20,6 +20,13 @@ const browserSpecs = readdirSync(SPECS)
   );
 
 describe("which pull requests run the Web Studio browser steps (AL-3618)", () => {
+  it.each(["packages/database/cms-video.ts", "packages/database/cms-text.ts"])(
+    "%s alone runs the CMS browser checks",
+    (file) => {
+      expect(needsCmsBrowserCheck([file])).toBe(true);
+    },
+  );
+
   it.each([
     "apps/admin/src/cms/page-publication.ts",
     "apps/admin/src/cms-ui/editor/deep/view.tsx",
@@ -36,7 +43,8 @@ describe("which pull requests run the Web Studio browser steps (AL-3618)", () =>
     "packages/lib/cms/blocks.ts",
     "packages/auth/web-studio-proxy.ts",
     "packages/ui/components/public/page-body.tsx",
-    "apps/donor/lib/cms/page.ts",
+    "apps/donor/lib/public-release-request.ts",
+    "apps/donor/lib/release-admission.ts",
     "apps/donor/app/(public)/(solid)/[[...cmsSlug]]/page.tsx",
     "scripts/cms/seed-fixtures.mjs",
     "scripts/github/e2e-dev-server.sh",

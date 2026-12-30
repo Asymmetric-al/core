@@ -56,14 +56,14 @@ export function useImportChange<Answer extends SavedAnswer = SavedAnswer>({
         known.current = null;
       }
 
-      onFailed?.();
-
       if (
         partlySaved ||
         isWithdrawn(error) ||
         refusalOf(error)?.code === "changed_elsewhere"
       ) {
         await onOutOfDate?.();
+      } else {
+        onFailed?.();
       }
     },
     onSuccess: async (saved) => {

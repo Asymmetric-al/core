@@ -55,6 +55,7 @@ interface Hooks {
   before?: ((asked: Asked) => void) | undefined;
   after?: ((asked: Asked) => void) | undefined;
   answer?: ((asked: Asked) => Refused | undefined) | undefined;
+  isProtected?: ((id: string, viewer: string) => boolean) | undefined;
 }
 
 type Did = Extract<
@@ -350,7 +351,9 @@ export function createPeopleOwner(bound?: BindingPorts) {
 
     hooks.before?.(call);
 
-    if (gone.has(id) || survivor !== id) {
+    const isProtected = hooks.isProtected?.(id, actingPerson.personId) ?? false;
+
+    if (gone.has(id) || survivor !== id || isProtected) {
       return CHANGED;
     }
 

@@ -589,6 +589,7 @@ describe.skipIf(!ADMIN_URL)("#2555 the guard of the sweep", () => {
                       'tenant_guard.import_file_read_open(uuid, uuid, integer)'::regprocedure,
                       'tenant_guard.import_draft_file_in_use(uuid, uuid, uuid)'::regprocedure,
                       'tenant_guard.list_upload_artifacts(uuid, uuid, integer, uuid)'::regprocedure,
+                      'tenant_guard.import_still_files_duplicates(uuid, uuid)'::regprocedure,
                       'tenant_guard.list_sweep_artifacts(uuid, text, uuid, integer, uuid)'::regprocedure))
                   || (select jsonb_agg(to_jsonb(s) order by s.place) from tenant_guard.sweep_sources() s)::text,
                   'UTF8')), 'hex') as digest`,

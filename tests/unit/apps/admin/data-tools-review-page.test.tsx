@@ -963,7 +963,7 @@ describe("#2561 Confirm on the review", () => {
       ),
     );
     await press(button("Try again"));
-    server.on("POST confirm", () => answer(saved(9)));
+    server.on("POST confirm", () => answer({ ...saved(9), started: true }));
     await press(button("Add 1 person"));
     expect(server.askedFor("POST confirm")).toMatchObject([
       { sent: { planRevision: 2 } },

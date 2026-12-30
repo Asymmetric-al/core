@@ -9,10 +9,7 @@
         "NEXT_PHASE",
         "VERCEL_GIT_COMMIT_SHA",
         "GIT_SHA",
-        "GITHUB_SHA",
-        "CMS_WEB_STUDIO_NATIVE_MEDIA",
-        "CMS_WEB_STUDIO_NATIVE_NAVIGATION",
-        "CMS_WEB_STUDIO_NATIVE_PAGES"
+        "GITHUB_SHA"
       ],
       "inputs": [
         "$TURBO_EXTENDS$",

@@ -4,17 +4,19 @@ import { useTenantRouter as useRouter } from "@asym/auth/tenant-navigation";
 import { NavigationCommandPalette } from "@asym/ui/components/primitives/navigation-command-palette";
 
 import { getNavItems } from "./navigation-items";
+import { useSupportOffered } from "./own-support-data";
 import { useResourcesOffered } from "./resources-offered";
 
 export function MissionaryNavigationSearch() {
   const router = useRouter();
   const resources = useResourcesOffered({ enabled: true });
+  const support = useSupportOffered({ enabled: true });
 
   return (
     <NavigationCommandPalette
       title="Missionary navigation"
       triggerLabel="Search missionary pages"
-      items={getNavItems("missionary", { resources }).map(
+      items={getNavItems("missionary", { resources, support }).map(
         ({ title, href }) => ({
           label: title,
           href,

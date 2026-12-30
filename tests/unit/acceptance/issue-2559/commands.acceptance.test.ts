@@ -7,6 +7,7 @@ import {
   confirmHeader,
   start,
   upload,
+  pressConfirm,
 } from "../issue-2557/harness";
 import {
   CARD,
@@ -516,11 +517,7 @@ describe("a rule that changes", () => {
     const record = await checkedWith(world);
 
     const confirm = async () =>
-      await world.commands.confirm(world.caller(), {
-        operationId: crypto.randomUUID(),
-        importId: record.id,
-        planRevision: 1,
-      });
+      await pressConfirm(world, record.id, { planRevision: 1 });
 
     const changed = saved(
       await confirmWith(

@@ -28,6 +28,7 @@ Stop at a failed check or missing proof. Resolve it before pushing. After the pu
 9. Agent waits for outstanding Release runs to finish, checks [the marker and both expected heads](#database-contract) against the last release and records [all three live deployment IDs](#if-a-promotion-fails-part-way). Record the SHA from `git ls-remote origin refs/heads/production`.
 10. **13 only.** Agent records the [three counts](#before-upgrading-from-release-13) and the quiet window. A person briefs donor support. Require zero organizations with keys and record the owner's explicit acceptance of the monthly gifts risk, even at zero gifts awaiting proof.
 11. Agent confirms a quiet machine, [authenticated GitHub access and no blockers](production-release.md#release-blockers), and a clean `develop` checkout at the chosen SHA.
+12. When changing the signup handler for FR-114, [check for earlier password forms](#changing-the-signup-form) before the push and again at promotion.
 
 **The run itself**
 
@@ -56,6 +57,45 @@ Stop at a failed check or missing proof. Resolve it before pushing. After the pu
 4. Agent reviews schedule results, [Giving readiness](#when-a-giving-contract-check-fails-al-695) and [posting and receipt queues](#turns-for-due-gifts-and-receipt-files-al-2671-fr-33-20270315010000). Record failures and outstanding work.
 5. **13 only.** Agent checks [import purge reports](#import-file-and-staging-purge-al-2671-20270258010000). Leave deletion off until all four conditions in that section hold. The fourth waits for the Data Tools permissions of Phase 12. Then only the owner may enable it.
 6. Agent updates the public [implementation record](../audits/core-crm-cms-database-implementation-record.md) with only the run ID, commit, heads, outcomes and open checks. Keep tenant and deployment IDs, counts of people or gifts, backup gaps and setting values private.
+
+## Changing the signup form
+
+Apply this check on each database when moving from the old signup handler
+to the one shipped with `20270357366625` (AL-2671, FR-114). Repeat it on
+a retry even if the database migration has already committed.
+
+The previous handler could retain a session and save a temporary password
+before the person's choice was accepted. The new handler requires the saved
+password on a retry. It cannot tell those two passwords apart. Do not
+change a password, clear a link or end a session to pass this check.
+
+1. Let people finish on the previous version. Pick a quiet window for
+   registration and invitations on the donor, staff and missionary apps.
+   Account for every route to the old handler, including old deployments.
+   Drain requests in progress and keep new submissions off those handlers
+   until all three apps serve the new version. If this cannot be assured,
+   defer the upgrade.
+2. As the migration role, require zero before the release and immediately
+   before promotion. A failed or filtered read stops the release. Record
+   only the count and time.
+
+```sql
+BEGIN READ ONLY;
+SET LOCAL row_security = off;
+SELECT count(*) AS earlier_signup_sessions
+  FROM public.protected_action_links
+ WHERE kind IN ('registration', 'invitation')
+   AND status = 'redeemed' AND seal_version = 3
+   AND landing_expires_at > pg_catalog.statement_timestamp();
+COMMIT;
+```
+
+3. The migration checks again while it holds the table lock. If it stops
+   with `23514`, this file rolls back. Keep the previous version serving
+   the existing forms. If a session appears after migration, hold promotion
+   and let it finish on the old version. Recheck before continuing. A link
+   that has only been mailed or pressed, a password recovery, a completed
+   form and an expired landing do not block this change.
 
 ## Release 11 domain preflight and read-back
 
@@ -528,8 +568,8 @@ file applied and not recorded, and the next run applies it again (see
    `20270152000100`–`20270152000500`, `20270155010000`, `20270157010000`,
    `20270207010000`, `20270260010000`–`20270260050000`, `20270328010000`,
    `20270332010000`, `20270347510000`, `20270347520000`, `20270356005000`,
-   `20270357105000`, `20270357336000`, `20270357366120`, `20270357366579`, and
-   `20270357366587`–`20270357366590`
+   `20270357105000`, `20270357336000`, `20270357366120`, `20270357366579`,
+   `20270357366587`–`20270357366590`, and `20270357366623`
    apply this way) and nothing later in the file can
    roll it back. A build that
    fails, as a unique build over duplicate rows does, leaves the index in place
@@ -655,6 +695,12 @@ file applied and not recorded, and the next run applies it again (see
    `SHARE UPDATE EXCLUSIVE` on its table: gifts and payment events still
    arrive and are processed, while other DDL, `VACUUM` and `ANALYZE` on that
    table wait. Recover an interrupted build as above.
+   `20270357366623` (AL-2671, foundation review FR-114) builds
+   `public.donors_non_ascii_address_idx` on `public.donors` the same way. It
+   holds only donors whose address has a character outside plain ASCII, but the
+   build reads the whole table twice. While it runs, donors are still read,
+   added and changed, while other DDL, `VACUUM` and `ANALYZE` on the table
+   wait. Recover an interrupted build as above.
    **`supabase db push` does not print PostgreSQL `RAISE NOTICE` lines in
    release logs** (proved in release 7, issue #2874 item 5). Where a
    migration logs backfill or correction counts with `RAISE NOTICE` (for
@@ -1619,6 +1665,7 @@ For each row that reads `f`, run, outside any transaction, `DROP INDEX CONCURREN
 - **`20270357366579` (AL-3702) is idempotent on direct fresh dispatch.** Clear any blocking condition on `public.stripe_connect_events` first. The file drops `public.stripe_connect_events_ended_refund_totals` concurrently if present, even if invalid, then builds it again outside a transaction. Check `pg_index.indisvalid` before repairing a missing ledger row.
 - **`20270357336000` (AL-2671, FR-52) is idempotent on direct fresh dispatch** in the same way: it drops `public.recurring_groups_tenant_donor_idx` with `DROP INDEX CONCURRENTLY IF EXISTS`, valid or invalid, and builds it again concurrently. Resolve any blocking cause (for example a long transaction or lock contention on `public.recurring_groups`) and start a fresh dispatch; never mark it applied while the index has `indisvalid = false`.
 - **`20270357366587`–`20270357366590` (AL-2671, FR-222) are idempotent on direct fresh dispatch** in the same way: each drops its one index (`public.stripe_connect_events_unfinished_idx`, `public.stripe_connect_events_not_recurring_invoice_idx`, `public.staged_gifts_open_idx`, `public.donations_unpaid_intake_idx`) with `DROP INDEX CONCURRENTLY IF EXISTS`, valid or invalid, and builds it again concurrently. Resolve any blocking cause (for example a long transaction or lock contention on `public.stripe_connect_events`, `public.staged_gifts` or `public.donations`) and start a fresh dispatch; never mark one applied while its index has `indisvalid = false`.
+- **`20270357366623` (AL-2671, FR-114) is idempotent on direct fresh dispatch** in the same way: it drops `public.donors_non_ascii_address_idx` with `DROP INDEX CONCURRENTLY IF EXISTS`, valid or invalid, and builds it again concurrently. Resolve any blocking cause (for example a long transaction or lock contention on `public.donors`) and start a fresh dispatch; never mark it applied while the index has `indisvalid = false`.
 - **`20270326010000` (AL-2671, worker alias rule) requires a committed-check before ledger repair.** It runs in one transaction and starts by comparing the functions it replaces with the text it expects, so a second run after a commit-before-ledger-write gap fails at that first statement (`P0001`, "Unexpected definition of private.withheld_folded_names_for_parties") and changes nothing. Run the read-only check in its header, under "Recovery.", first: it reads `false`, never an error, before the file has committed and `true` after. Repair with `supabase migration repair --status applied 20270326010000` only when it reads `true`; when it reads `false`, resolve the blocking cause and start a fresh dispatch.
 - **`20270357348200` (AL-2671, pages a restriction takes down) requires a committed-check before ledger repair.** It runs in one transaction and starts by comparing the functions it replaces with the text it expects, so a second run after a commit-before-ledger-write gap fails at that first statement (`P0001`, "Unexpected definition of private.withheld_folded_names_for_parties(uuid,uuid[])") and changes nothing. Run the read-only check in its header, under "Recovery.", first: it reads `false`, never an error, before the file has committed and `true` after. Repair with `supabase migration repair --status applied 20270357348200` only when it reads `true`; when it reads `false`, resolve the blocking cause and start a fresh dispatch.
 - **`20270152010000` requires a committed-check before ledger repair.** Because it attaches five `UNIQUE` constraints using the indexes from `20270152000100`–`20270152000500` inside `BEGIN ... COMMIT`, a commit-before-ledger-write gap makes a blind rerun fail with `SQLSTATE 55000` (`index "staged_gifts_tenant_id_id_key" is already associated with a constraint`). Run this read-only check first and repair `20270152010000` with `supabase migration repair --status applied 20270152010000` only when both `unique_constraints_attached` and `composite_fks_present` read `t`:
@@ -4571,6 +4618,47 @@ of the run. Its reading stops with the next page. A page that was read before th
 disconnection and is being saved at that moment is still kept. `complete_until` in
 `private.settlement_accounts` says up to when its balance is known.
 
+### Fill existing party kinds
+
+Apply all three AL-570 migrations, run the fill as the database owner, then
+enable commands that let staff set kinds. The release job does not run the
+fill. Gifts, new donors and new ministry workers work without it. Older
+workers and organizations whose kind is still **not known** cannot be
+household members or organization contacts. Older organizations have no
+organization profile until their kind is documented.
+
+Use [the job connection](#connecting-as-the-job-does) on the session pooler
+(port 5432). Set `BACKFILL_DATABASE_URL` and `BACKFILL_SUPABASE_PROJECT_REF`
+as for the donor giving backfill below. Keep the password in `PGPASSWORD`.
+
+```sh
+node scripts/db/fill-party-kinds.mjs --lock-timeout 2000
+```
+
+The job commits one record per transaction in party ID order across tenants.
+On a busy test machine this took about 60 ms per record, or ten minutes for
+10,000 records, while batches of 200 took five seconds for the same 10,000.
+Use a larger `--batch-size` only during a quiet hour to reduce contention
+with settlements. The lock timeout is in milliseconds. After repeated lock
+or transaction failures the job reports the SQLSTATE and last committed ID.
+
+`through` is the last ID in the batch. `read` counts parties whose kind is
+not known, `filled` counts new decisions and `skipped` counts untouched
+imports still eligible for reversal. `refused` counts records that an existing
+check refuses. The remainder lack
+[a documented fact](../security/party-spine.md#which-facts-count).
+The last line gives totals. If a record was refused, the job finishes the
+other records and exits with code 1. With the default batch size, `through`
+on each `refused=1` line identifies the record to repair.
+
+Run the same command again after a repair, an interruption or when skipped
+imports have been used or undone. Run it again if `create_person` added
+people without kinds since the last pass. Every run reads all records without
+a kind again. It leaves documented kinds alone and changes nothing when there
+is nothing to fill. Stop it before rollback.
+Repair forward if staff recorded relationships or kinds, including kinds
+the fill recorded from staff creation receipts.
+
 ### Donor giving backfill
 
 `20270196010000_al2681_donor_giving_backfill.sql` adds the owner-only check
@@ -5103,7 +5191,7 @@ below follow those decisions.
 
    - Inspect project entries **and team shared variables**, by name, linked project, target, branch and custom-environment id. Remove project-level `SUPABASE_DB_URL` entries in the dashboard or with `vercel env rm` from a directory linked to the project. Separately unlink any team-shared entry from every application environment it reaches; deleting a project entry does not remove a team link. Four project entries and one shared entry were found at switch-on. An empty `target` does not cancel a custom-environment link. `bun run verify:runtime-connection-strings` (`scripts/verify/runtime-connection-strings.mjs`) reads both project entries (`/v10/projects/<project>/env`) and paginated team-shared variables (`/v1/env`) and must report `READY`; still read back both inventories by name without values when auditing links.
    - In admin Production and `core-development` set `PAYLOAD_DATABASE_URI` to `postgresql://cms_runtime.<ref>:<RELEASE_CMS_RUNTIME_PASSWORD>@<pooler host>:5432/postgres?sslmode=verify-full` (development pooler: `aws-1-us-east-1.pooler.supabase.com`), with no other SSL option. Set `PAYLOAD_DATABASE_SSL_CA` beside it to the project CA certificate, the PEM from its Database settings. A protected deployment refuses a pooler URL without that pair; Web Studio refuses to start while `PAYLOAD_MIGRATION_DATABASE_URI` is set (`apps/admin/src/cms/payload-database-config.ts`). Test one login first. Never put `PAYLOAD_MIGRATION_DATABASE_URI` in the application. For a branch-scoped Preview entry that refuses replacement, verify that the Git branch is gone and has no open PR; remove that entry’s URI and CA rather than leaving the old privileged login. Leave unrelated variables alone.
-   - Set `INNGEST_EVENT_KEY` and `INNGEST_SIGNING_KEY` on all three projects in each environment: Inngest Production for Vercel Production, Inngest Development for `core-development`. Keys alone do not register functions. Set donor’s `CMS_BASE_URL` to that environment’s admin origin. Check the app, site and donor origins against the [development addresses](./environments.md#51-canonical-development-urls); no staging aliases.
+   - Set `INNGEST_EVENT_KEY` and `INNGEST_SIGNING_KEY` on all three projects in each environment: Inngest Production for Vercel Production, Inngest Development for `core-development`. Keys alone do not register functions. Check the app, site and donor origins against the [development addresses](./environments.md#51-canonical-development-urls); no staging aliases.
    - Set the three GitHub `VERCEL_{ADMIN,DONOR,MISSIONARY}_AUTOMATION_BYPASS_SECRET` entries from the corresponding bypass Vercel exposes to the deployment (`isEnvVar`), not another protection bypass. Separate credential lookup from the input supplying the value. A secret list date, a 200 without detail or a successful probe using a local copy does not verify GitHub’s copy. GitHub secrets cannot be read back. Prove its copies by a workflow that consumes them: the release job checks `status: "ok"`, deployment ID, commit and project ref on each project. In the operator’s detailed health read-back, expect the `shared` marker and both migration heads. Never log the header or its value.
    - After the rebuild, update the preferred `QA_PREVIEW_TEST_EMAIL` and `QA_PREVIEW_TEST_PASSWORD` pair for hosted smoke. Do not assume the old fallback login survived the reset. Before deployment correct a bad setting in its original scope; never restore a privileged application login. After promotion use step 7’s recovery boundary.
 
