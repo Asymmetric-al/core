@@ -621,9 +621,9 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
       assignment_id: publisher.assignment,
       locale: "en",
       page_id: randomUUID(),
-      destination: "/work",
-      digest: marker,
-      members: [],
+      destination: `/work-${marker.toLowerCase()}`,
+      digest: hexDigest(),
+      members: "[]",
     }),
     "private.cms_media_site_uses": () => ({
       action: "save",
