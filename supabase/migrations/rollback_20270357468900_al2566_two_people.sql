@@ -382,33 +382,7 @@ BEGIN
          AND p.import_id = v_import.id
          AND p.revision = v_import.checking_revision),
     'mapping', (
-      SELECT CASE WHEN 'imports.prepare' = ANY(v_rights) THEN pg_catalog.jsonb_build_object(
-               'version', m.version, 'header_row', m.header_row, 'separator', m.separator,
-               'text_encoding', m.text_encoding, 'columns', m.columns, 'confirmed', m.confirmed,
-               'sheet', m.sheet, 'sheet_name', m.sheet_name,
-               'has_edits', EXISTS (
-      SELECT FROM private.import_mapped_edits AS e
-       WHERE e.tenant_id = v_import.tenant_id AND e.environment = v_import.environment
-         AND e.import_id = v_import.id AND e.file_id = v_import.file_id
-         AND e.mapping_version = v_import.mapping_version)
-      OR EXISTS (
-        SELECT FROM public.imports_migration_plan_revisions AS p
-         WHERE p.tenant_id = v_import.tenant_id AND p.environment = v_import.environment
-           AND p.import_id = v_import.id AND p.revision = v_import.plan_revision
-           AND p.mapping_version = v_import.mapping_version AND p.content::jsonb ->> 'hasEdits' = 'true'))
-             ELSE pg_catalog.jsonb_build_object(
-               'confirmed', m.confirmed,
-               'columns', (SELECT coalesce(pg_catalog.jsonb_agg(
-                 pg_catalog.jsonb_build_object('field', c.value -> 'field')
-                 || CASE WHEN m.confirmed AND c.value ->> 'field' IS NOT NULL
-                              AND c.value #>> '{rules,override,at}' IS NOT NULL
-                      THEN pg_catalog.jsonb_build_object('override', pg_catalog.jsonb_build_object(
-                        'column', c.value -> 'column',
-                        'at', c.value #> '{rules,override,at}',
-                        'yours', (c.value #>> '{rules,override,by}') IS NOT DISTINCT FROM private.caller_profile_id()::text))
-                      ELSE '{}'::jsonb END
-                 ORDER BY c.ordinality), '[]'::jsonb)
-                 FROM pg_catalog.jsonb_array_elements(m.columns) WITH ORDINALITY AS c)) END
+      SELECT tenant_guard.import_mapping_choices(m)
         FROM public.imports_migration_mapping_versions AS m
        WHERE ('imports.prepare' = ANY(v_rights) OR v_runs_check)
          AND m.tenant_id = v_import.tenant_id

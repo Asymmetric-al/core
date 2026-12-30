@@ -215,6 +215,15 @@ const shortMapping = (mapping: Json, person: string) => {
   };
 };
 
+const mappedFields = (columns: Json) => [
+  ...new Set(
+    z
+      .array(object)
+      .parse(columns)
+      .flatMap(({ field }) => text.safeParse(field).data ?? []),
+  ),
+];
+
 const directAnswer = (name: string, data: Json, person: string): Json => {
   const answer = object.parse(data);
 
@@ -2924,6 +2933,9 @@ export function memoryWorld(
         left_out_fields: [...stored.leftOut.values()].map((left) => ({
           ...left,
         })),
+        ...(row.status === "needs_attention" && {
+          resume_fields: mappedFields(mapping?.columns ?? []),
+        }),
       };
     }
 
