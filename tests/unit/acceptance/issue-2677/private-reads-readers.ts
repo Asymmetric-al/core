@@ -509,6 +509,8 @@ export const FUNCTION_READS: FunctionRead[] = [
 ];
 
 export const NO_MONEY_OR_MEDIA_ANSWER = {
+  cms_media_uploads:
+    "the uploader’s own recovery details and status, never the image, object address or digest",
   admin_comment_authors: "names of people who comment on updates",
   admin_workflow_run_summaries: "background work of the organization",
   admit_care_media_finalize: "whether an upload may finish, never the image",
@@ -615,6 +617,7 @@ const UPLOAD = "starts, finishes or removes an upload";
 const REPLAY = "writes or clears an assistant replay";
 
 export const CHANGES_SOMETHING = {
+  abandon_cms_media_upload: UPLOAD,
   abandon_eve_replay_artifact: REPLAY,
   abandon_native_books: "ends a preparation of a legal entity's books in Asym",
   admit_donor_avatar_finalize: UPLOAD,
@@ -724,6 +727,7 @@ export const CHANGES_SOMETHING = {
     "ends or restores a person's reading of a missionary's partners-only updates",
   start_accounting_setup: "begins a legal entity's accounting setup",
   start_care_media_upload: UPLOAD,
+  start_cms_media_upload: UPLOAD,
   start_donor_avatar_upload: UPLOAD,
   start_media_upload: UPLOAD,
   start_own_media_upload: UPLOAD,
