@@ -172,6 +172,121 @@ describe.skipIf(!ADMIN_URL)(
       return z.object({ id: z.uuid() }).parse(result).id;
     }
 
+    it("keeps a stale bulk move out of the handed-over conversation's history", async () => {
+      const { ids, conversation } = await startThread();
+      const { db, url } = bench;
+
+      const neighbour = await committed(db, async () => {
+        await db.query(
+          `insert into public.support_inboxes
+             (tenant_id, id, name, inbound_address, from_address, from_name, is_default)
+           values ($1, 'billing', 'Billing', 'billing@org.example.test', 'billing@org.example.test', 'Billing', false)`,
+          [ids.TA],
+        );
+
+        const invoice = await deliver(db, readText(ids.TA), {
+          messageId: "<invoice@field.example.test>",
+          subject: "An invoice",
+        });
+
+        return readText(invoice.conversation);
+      });
+
+      await committed(db, () => transfer(db, ids, conversation));
+
+      const move = (selection: string[], destination = "billing") =>
+        committed(db, () =>
+          command(db, ids, "COLLEAGUE", "support_bulk_move_conversations", [
+            ids.TA,
+            selection,
+            destination,
+            "Filing bills",
+            false,
+          ]),
+        );
+
+      const missing = {
+        conversationId: conversation,
+        status: "failed",
+        code: "conversation_not_found",
+      };
+
+      const moved = { conversationId: neighbour, status: "moved" };
+      const unknown = { ...missing, conversationId: "unknown" };
+      const stale = await move([conversation]);
+      const shared = await move([conversation, neighbour, "unknown"]);
+
+      expect(shared).toMatchObject({
+        status: "partial",
+        moved: 1,
+        failed: 2,
+        items: [missing, moved, unknown],
+      });
+
+      const { batchOperationId } = z
+        .object({ batchOperationId: z.uuid() })
+        .parse(shared);
+
+      const retried = await committed(db, () =>
+        command(db, ids, "COLLEAGUE", "support_retry_bulk_move", [
+          ids.TA,
+          batchOperationId,
+          false,
+        ]),
+      );
+
+      await expect(journal([url, "write"])).resolves.toMatchObject({
+        status: 0,
+      });
+      expect(stale).toMatchObject({
+        batchOperationId: null,
+        status: "partial",
+        moved: 0,
+        failed: 1,
+        items: [missing],
+      });
+      expect(retried).toMatchObject({
+        status: "retried",
+        moved: 1,
+        failed: 1,
+        items: [moved, unknown],
+      });
+      await expect(
+        rowsOf(
+          db,
+          "select id, items, status from public.support_bulk_move_operations where tenant_id = $1",
+          [ids.TA],
+        ),
+      ).resolves.toMatchObject([
+        { id: batchOperationId, items: [moved, unknown], status: "partial" },
+      ]);
+      await expect(
+        move([neighbour, conversation], "inbox"),
+      ).resolves.toMatchObject({
+        status: "partial",
+        items: [moved, missing],
+      });
+      await expect(
+        rowsOf(
+          db,
+          `select items, status from public.support_bulk_move_operations
+             where tenant_id = $1 and destination_inbox_id = 'inbox'`,
+          [ids.TA],
+        ),
+      ).resolves.toMatchObject([{ items: [moved], status: "completed" }]);
+
+      const target = await bench.copy();
+      await expect(journal([url, "expect-restore"])).resolves.toMatchObject({
+        status: 0,
+      });
+      await expect(
+        journal([target, "replay", "--apply"]),
+      ).resolves.toMatchObject({ status: 0 });
+      await expect(
+        journal([target, "write", "--take-over"]),
+      ).resolves.toMatchObject({ status: 0 });
+    });
+
     it("matches the withdrawn provider ID before replay and again before takeover", async () => {
       const { ids, conversation, inbound } = await startThread();
       const { db, url, store } = bench;

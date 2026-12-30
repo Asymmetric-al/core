@@ -193,4 +193,50 @@ RETURNS bytea LANGUAGE sql STABLE SECURITY INVOKER SET search_path = '' SET time
 $$;
 REVOKE ALL ON FUNCTION private.outside_journal_handover_state() FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
 
+-- A selection can predate a transfer. Keep the ordinary per-item reply,
+-- but save only the items still eligible for Support history and retry.
+-- Take the same shared handover lock as retry, before any conversation lock.
+GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
+SET LOCAL ROLE tenant_guard;
+
+DO $bulk_move$
+DECLARE
+  definition text := pg_catalog.pg_get_functiondef(
+    'tenant_guard.support_bulk_move_conversations(uuid,text[],text,text,boolean)'::regprocedure);
+  prior_lock constant text := $prior$  PERFORM c.id
+    FROM public.support_conversations AS c$prior$;
+  revised_lock constant text := $revised$  PERFORM tenant_guard.lock_support_handover(v_ctx.tenant_id, FALSE);
+
+  PERFORM c.id
+    FROM public.support_conversations AS c$revised$;
+  prior_write constant text := $prior$  VALUES (
+    v_batch_id, v_ctx.tenant_id, p_destination_inbox_id, v_reason, v_actor_profile, v_items, v_status, NULL
+  );$prior$;
+  revised_write constant text := $revised$  SELECT v_batch_id, v_ctx.tenant_id, p_destination_inbox_id, v_reason, v_actor_profile,
+         pg_catalog.jsonb_agg(item.value ORDER BY item.ordinality),
+         CASE WHEN pg_catalog.bool_or(item.value ->> 'status' <> 'moved')
+              THEN 'partial' ELSE 'completed' END, NULL
+    FROM pg_catalog.jsonb_array_elements(v_items) WITH ORDINALITY AS item
+   WHERE NOT EXISTS (
+     SELECT FROM private.sealed_care_intakes AS i
+      WHERE i.tenant_id = v_ctx.tenant_id
+        AND i.conversation_id = item.value ->> 'conversationId'
+   )
+  HAVING pg_catalog.count(*) > 0;
+  IF NOT FOUND THEN
+    v_batch_id := NULL;
+  END IF;$revised$;
+BEGIN
+  IF pg_catalog.cardinality(pg_catalog.string_to_array(definition, prior_lock)) <> 2
+     OR pg_catalog.cardinality(pg_catalog.string_to_array(definition, prior_write)) <> 2 THEN
+    RAISE EXCEPTION 'AL-2683: unexpected Support bulk move definition';
+  END IF;
+  definition := pg_catalog.replace(definition, prior_lock, revised_lock);
+  EXECUTE pg_catalog.replace(definition, prior_write, revised_write);
+END;
+$bulk_move$;
+
+RESET ROLE;
+REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
+
 COMMIT;
