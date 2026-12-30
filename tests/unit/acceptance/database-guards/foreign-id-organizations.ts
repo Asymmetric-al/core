@@ -44,6 +44,7 @@ export type Organization = {
   year: number;
   staff: Person;
   operator: Person;
+  finance: Person;
   donor: Person;
   missionary: Person;
   rows: Map<string, Row>;
@@ -384,11 +385,15 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
       redirect_uri: "https://client.example/callback",
       client_id: "https://client.example/metadata",
     }),
-    "authz.agent_connections": ({ staff: maker, marker }) => ({
+    "authz.agent_connections": ({ rows, staff: maker, marker }) => ({
       allowed_by_assignment_id: maker.assignment,
       capabilities: ["accounting.view"],
+      client_id: `https://client-${marker.toLowerCase()}.example/metadata`,
+      credential_epoch: rows.get("authz.service_accounts")?.credential_epoch,
+      expires_at: "2100-01-01",
       issued_for_host: `agents-${marker.toLowerCase()}.example.org`,
     }),
+    "authz.agent_tokens": () => ({ refresh_expires_at: "2100-01-01" }),
     "authz.service_account_capability_grants": () => ({
       capability: "accounting.view",
     }),
@@ -655,6 +660,13 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
       purged_at: null,
     }),
     "private.posted_refund_reservations": () => ({ state: "released" }),
+    "private.field_support_participant_ends": () => ({
+      ends_at: "2026-02-01T00:00:00Z",
+      reason: "no_longer_takes_part",
+    }),
+    "private.field_support_participants": () => ({
+      starts_at: "2026-01-01T00:00:00Z",
+    }),
     "private.file_holds": ({ marker }) => ({
       kind: "statement",
       reason: `${marker} audit`,
@@ -1869,6 +1881,14 @@ const LATE_ROWS: typeof NAMED_ROWS = [
     }),
   ],
   [
+    "finance legal entities",
+    "authz.assignment_legal_entity_grants",
+    ({ finance }) => ({
+      assignment_id: finance.assignment,
+      scope: "all_legal_entities",
+    }),
+  ],
+  [
     "home domain",
     "public.site_domains",
     (organization) => ({
@@ -2149,6 +2169,7 @@ async function seedOrganization(
     year,
     staff: admin,
     operator,
+    finance: colleague,
     donor: {
       user: giver.user,
       assignment: await seedMembership(db, side, giver.user, "donor"),

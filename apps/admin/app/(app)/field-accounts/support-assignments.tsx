@@ -1,10 +1,5 @@
 "use client";
 
-import {
-  Alert,
-  AlertDescription,
-  AlertTitle,
-} from "@asym/ui/components/shadcn/alert";
 import { Button } from "@asym/ui/components/shadcn/button";
 import {
   Empty,
@@ -21,8 +16,8 @@ import {
 import { Skeleton } from "@asym/ui/components/shadcn/skeleton";
 import { useInfiniteQuery } from "@tanstack/react-query";
 import type { QueryFunctionContext, QueryKey } from "@tanstack/react-query";
-import { AlertCircle, Plus } from "lucide-react";
-import { useEffect, useId, useRef, useState } from "react";
+import { Plus, Users } from "lucide-react";
+import { useId, useRef, useState } from "react";
 import type { RefObject } from "react";
 
 import { runDetached } from "../_lib/route-guards";
@@ -33,6 +28,9 @@ import {
   isNoAccess,
   loadSupportAssignments,
 } from "./field-accounts-api";
+import { ReadProblem } from "./read-problem";
+import { useShowMore } from "./show-more";
+import { SupportPeople } from "./support-people";
 import { SupportSources, UncountedSources } from "./support-sources";
 
 import type { SupportAssignment } from "@asym/api/field-accounts/answer";
@@ -41,14 +39,22 @@ const FIRST_PAGE: string | null = null;
 
 function SupportAssignmentItem({
   item,
+  open,
+  canManagePeople,
+  onToggle,
   canChange,
 }: {
   item: SupportAssignment;
+  open: boolean;
+  canManagePeople: boolean;
+  onToggle: () => void;
   canChange: boolean;
 }) {
+  const panelId = useId();
+
   return (
     <Item variant="outline" size="sm" tabIndex={-1}>
-      <ItemContent className="min-w-0">
+      <ItemContent className="min-w-0 basis-full sm:basis-0">
         <ItemTitle>{item.label}</ItemTitle>
         <p className="text-muted-foreground">{item.legalEntity.name}</p>
         {item.fieldAccounts.map(({ fieldAccountId, currency }) => (
@@ -60,26 +66,26 @@ function SupportAssignmentItem({
           Created <Moment at={item.createdAt} />
         </p>
       </ItemContent>
+      <Button
+        variant="outline"
+        size="sm"
+        aria-expanded={open}
+        aria-controls={open ? panelId : undefined}
+        onClick={onToggle}
+      >
+        <Users aria-hidden="true" />
+        People & access <span className="sr-only">for {item.label}</span>
+      </Button>
+      {open ? (
+        <SupportPeople
+          id={panelId}
+          supportAssignmentId={item.supportAssignmentId}
+          label={item.label}
+          canManage={canManagePeople}
+        />
+      ) : null}
       <SupportSources assignment={item} canChange={canChange} />
     </Item>
-  );
-}
-
-function ReadProblem({
-  title,
-  description,
-  warning = false,
-}: {
-  title: string;
-  description: string;
-  warning?: boolean;
-}) {
-  return (
-    <Alert variant={warning ? "warning" : "destructive"}>
-      <AlertCircle aria-hidden="true" />
-      <AlertTitle>{title}</AlertTitle>
-      <AlertDescription>{description}</AlertDescription>
-    </Alert>
   );
 }
 
@@ -118,42 +124,29 @@ function useSupportAssignments(items: RefObject<HTMLDivElement | null>) {
   const assignments =
     query.data?.pages.flatMap((page) => page.supportAssignments) ?? [];
 
-  const shown = assignments.length;
-  const firstNew = useRef<number | null>(null);
-
-  useEffect(() => {
-    if (firstNew.current === null || firstNew.current >= shown) {
-      return;
-    }
-
-    const added = items.current?.children.item(firstNew.current);
-    firstNew.current = null;
-
-    if (added instanceof HTMLElement) {
-      added.focus();
-    }
-  }, [items, shown]);
-
-  const showMore = async () => {
-    firstNew.current = shown;
-
+  const showMore = useShowMore(items, assignments.length, async () => {
     const { isFetchNextPageError } = await query.fetchNextPage();
 
-    if (isFetchNextPageError) {
-      firstNew.current = null;
-    }
-  };
+    return !isFetchNextPageError;
+  });
 
   return { query, assignments, showMore, latest: query.data?.pages[0] };
 }
 
-export function SupportAssignments({ canCreate }: { canCreate: boolean }) {
+export function SupportAssignments({
+  canCreate,
+  canManagePeople,
+}: {
+  canCreate: boolean;
+  canManagePeople: boolean;
+}) {
   const headingId = useId();
   const heading = useRef<HTMLHeadingElement>(null);
   const opener = useRef<HTMLButtonElement>(null);
   const items = useRef<HTMLDivElement>(null);
   const [creating, setCreating] = useState(false);
   const [notice, setNotice] = useState("");
+  const [openId, setOpenId] = useState<string | null>(null);
 
   const { query, assignments, showMore, latest } = useSupportAssignments(items);
 
@@ -242,6 +235,15 @@ export function SupportAssignments({ canCreate }: { canCreate: boolean }) {
             <SupportAssignmentItem
               key={item.supportAssignmentId}
               item={item}
+              open={openId === item.supportAssignmentId}
+              canManagePeople={canManagePeople}
+              onToggle={() =>
+                setOpenId((current) =>
+                  current === item.supportAssignmentId
+                    ? null
+                    : item.supportAssignmentId,
+                )
+              }
               canChange={canCreate}
             />
           ))}

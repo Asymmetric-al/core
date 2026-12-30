@@ -169,18 +169,22 @@ export async function agentAudits(db: pg.Client, tenant: string) {
   );
 }
 
-export async function asStaleCaller(
+export const nextTransaction = async (db: pg.Client) => {
+  await role(db, null);
+  await db.query(
+    `SELECT set_config(name, '', true)
+       FROM unnest(ARRAY['app.agent_id', 'app.agent_token_id', 'app.agent_owner_id']) AS name`,
+  );
+};
+
+export async function inSession(
   db: pg.Client,
   who: Staff,
+  session: string | null,
   sql: string,
   values: readonly unknown[],
 ) {
-  await role(db, null);
-  const session = await createProviderSession(db, who.user, who.tenant);
-  await db.query(
-    "UPDATE private.staff_session_proofs SET proved_at = proved_at - interval '1 hour' WHERE session_id = $1",
-    [session],
-  );
+  await nextTransaction(db);
   await db.query(
     "SELECT set_config('request.jwt.claims', $1, true), set_config('request.headers', $2, true), set_config('app.current_tenant_id', '', true)",
     [
@@ -204,6 +208,24 @@ export async function asStaleCaller(
 
   return answer;
 }
+
+export async function staleSession(db: pg.Client, who: Staff) {
+  await role(db, null);
+  const session = await createProviderSession(db, who.user, who.tenant);
+  await db.query(
+    "UPDATE private.staff_session_proofs SET proved_at = proved_at - interval '1 hour' WHERE session_id = $1",
+    [session],
+  );
+
+  return session;
+}
+
+export const asStaleCaller = async (
+  db: pg.Client,
+  who: Staff,
+  sql: string,
+  values: readonly unknown[],
+) => await inSession(db, who, await staleSession(db, who), sql, values);
 
 export async function changeRole(
   db: pg.Client,

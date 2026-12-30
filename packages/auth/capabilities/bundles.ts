@@ -65,6 +65,7 @@ export const CAPABILITY_BUNDLES = deepFreeze({
     ...FINANCE_STAFF,
     ...ACCOUNTING,
     ...FIELD_ACCOUNTS,
+    "field_accounts.manage_people",
   ],
   staff_mobilizer: [...STAFF_CONTENT, ...DONOR_CARE],
   staff_development: [...STAFF_CONTENT, ...DONOR_CARE, "web_studio.publish"],
@@ -91,6 +92,7 @@ export const CAPABILITY_BUNDLES = deepFreeze({
     "permissions.approve_widening",
   ],
   missionary_partners: ["partners.add"],
+  missionary_support: ["field_accounts.view_own"],
 } as const satisfies Record<string, readonly Capability[]>);
 
 export type BundleKey = keyof typeof CAPABILITY_BUNDLES;
@@ -106,7 +108,7 @@ export const ROLE_DEFAULT_BUNDLES: Readonly<
   Record<GrantSubjectKey, readonly BundleKey[]>
 > = deepFreeze({
   "member:donor": [],
-  "member:missionary": ["missionary_partners"],
+  "member:missionary": ["missionary_partners", "missionary_support"],
   "staff:finance": ["staff_base", "staff_finance"],
   "staff:mobilizer": ["staff_base", "staff_mobilizer"],
   "staff:development": ["staff_base", "staff_development"],
