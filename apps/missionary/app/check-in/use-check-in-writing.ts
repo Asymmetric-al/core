@@ -364,8 +364,13 @@ export function useCheckInWriting(
     const refreshDraft =
       outcome.kind === "saved" || outcome.kind === "conflict";
 
+    const refusedClear =
+      outcome.kind === "not_offered" &&
+      command.text === "" &&
+      command.expectedRevision !== null;
+
     if (
-      refreshDraft &&
+      (refreshDraft || refusedClear) &&
       retained.readDirty() &&
       sent.canDispatch() &&
       !sent.metSessionEnd()
@@ -378,6 +383,18 @@ export function useCheckInWriting(
       sent.canDispatch() &&
       !sent.metSessionEnd()
     ) {
+      const cached = client.getQueryData<CheckInAnswer>(CHECK_IN_KEY);
+
+      if (
+        refusedClear &&
+        cached?.state === "offered" &&
+        checkInRevision(cached) === command.expectedRevision
+      ) {
+        client.setQueryData<CheckInAnswer>(CHECK_IN_KEY, {
+          state: "not_offered",
+        });
+      }
+
       client
         .invalidateQueries({ queryKey: checkInEntry.queryKey })
         .catch(() => undefined);
@@ -431,7 +448,8 @@ export function useCheckInWriting(
       (outcome.kind === "conflict" ||
         !outcome.draft ||
         retained.read()?.operationId === command.operationId) &&
-      query
+      query &&
+      query.status !== "pending"
     ) {
       const answer = offered(outcome);
       client.setQueryData<CheckInAnswer>(
@@ -458,10 +476,10 @@ export function useCheckInWriting(
       }
 
       if (!outcome.draft) {
-        await afterClear(
+        afterClear(
           outcome.blankRevision,
           () => sent.canDispatch() && !sent.metSessionEnd(),
-        );
+        ).catch(() => undefined);
       }
 
       return "saved";

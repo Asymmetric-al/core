@@ -8,6 +8,7 @@ import {
   FIELD,
   OFFLINE,
   OWNER,
+  delayEntryRefresh,
   field,
   press,
   revision,
@@ -15,7 +16,23 @@ import {
   setupCheckIn,
   wait,
   write,
+  written,
 } from "./check-in-harness";
+
+function delayReads() {
+  const pending = Promise.withResolvers<null>();
+  const original = globalThis.fetch;
+
+  vi.stubGlobal("fetch", async (route: string, init?: RequestInit) => {
+    if (init?.method === "GET") {
+      await pending.promise;
+    }
+
+    return await original(route, init);
+  });
+
+  return async () => await act(async () => pending.resolve(null));
+}
 
 describe("AL-2141: check-in saves across navigation", () => {
   const { delayAnswer, getClient, openPage, page, server } = setupCheckIn();
@@ -66,25 +83,77 @@ describe("AL-2141: check-in saves across navigation", () => {
     view.rerender(page(OWNER, <p>Elsewhere</p>));
     await wait(50);
 
-    const pending = Promise.withResolvers<null>();
-    const original = globalThis.fetch;
-    vi.stubGlobal("fetch", async (route: string, init?: RequestInit) => {
-      if (init?.method === "GET") {
-        await pending.promise;
-      }
-
-      return await original(route, init);
-    });
+    const releaseRead = delayReads();
     view.rerender(page());
     await wait(50);
     expect(getClient().isFetching()).toBe(1);
     await releaseSave();
     expect(screen.queryByLabelText(FIELD)).toBeNull();
-    await act(async () => pending.resolve(null));
+    await releaseRead();
     await screen.findByLabelText(FIELD);
     expect(field().value).toBe(local);
     await says(/1 character over the limit/);
     expect(server.saves).toHaveLength(1);
+  });
+
+  it("waits for the returning read before offering a conflict that another device has cleared", async () => {
+    server.stored = written("Original", 1);
+    const view = await openPage();
+    const releaseConflict = delayAnswer();
+    server.stored = written("Removed elsewhere", 2);
+    write("Keep mine here");
+    await wait(3000);
+    view.rerender(page(OWNER, <p>Elsewhere</p>));
+    await wait(50);
+    server.stored = null;
+    server.emptyRevision = revision(3);
+    const releaseRead = delayReads();
+    view.rerender(page());
+    await wait(50);
+    expect(getClient().isFetching()).toBe(1);
+    await releaseConflict();
+    await wait(50);
+    expect(document.body.textContent).not.toContain("Removed elsewhere");
+    await releaseRead();
+    await screen.findByRole("button", { name: "Discard my text" });
+    expect(field().value).toBe("Keep mine here");
+    expect(server.saves).toHaveLength(1);
+  });
+
+  it("saves a replacement while away even if the menu read after the clear has stalled", async () => {
+    server.stored = written("Original", 1);
+    const view = await openPage();
+    const releaseEntry = delayEntryRefresh();
+    const releaseClear = delayAnswer();
+    write("");
+    await wait(3000);
+    const blank = server.emptyRevision;
+    expect(blank).not.toBeNull();
+    write("Replacement");
+    view.rerender(page(OWNER, <p>Elsewhere</p>));
+    await releaseClear();
+    await wait(5000);
+    expect(server.saves).toMatchObject([
+      { text: "", expectedRevision: revision(1) },
+      { text: "Replacement", expectedRevision: blank },
+    ]);
+    await releaseEntry();
+    expect(server.stored?.text).toBe("Replacement");
+  });
+
+  it("hides expired writing immediately when deletion is refused and the draft read stalls", async () => {
+    server.offered = false;
+    server.stored = written("Now expired", 1);
+    await openPage();
+    const releaseRead = delayReads();
+    server.stored = null;
+    press("Delete saved check-in");
+    await wait(3500);
+    expect(server.saves).toHaveLength(1);
+    expect(screen.queryByLabelText(FIELD)).toBeNull();
+    expect(screen.getByRole("main").textContent).not.toMatch(/Draft saved/);
+    await releaseRead();
+    await screen.findByText("Check-ins aren’t available");
   });
 
   it("keeps one pending save across repeated navigation and clears only its acknowledged revision", async () => {
