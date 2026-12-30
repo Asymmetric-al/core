@@ -49,6 +49,8 @@ export type WorkflowRunState =
   | "processing"
   | "retrying"
   | "action_required"
+  | "needs_attention"
+  | "stopped"
   | "handed_off"
   | "completed"
   | "not_needed"
@@ -67,6 +69,8 @@ const STATE_TONES: Record<WorkflowRunState, StateTone> = {
   dispatching: { variant: "secondary", label: "Queued" },
   processing: { variant: "info", label: "Running" },
   retrying: { variant: "warning", label: "Retrying" },
+  needs_attention: { variant: "warning", label: "Needs attention" },
+  stopped: { variant: "secondary", label: "Stopped" },
   action_required: { variant: "warning", label: "Held for routing" },
   handed_off: { variant: "secondary", label: "Handed off" },
   completed: { variant: "success", label: "Completed" },
@@ -82,7 +86,8 @@ const STATE_BUCKETS = {
   waitingOnStaff: ["action_required"],
   handedOff: ["handed_off"],
   completed: ["completed", "not_needed"],
-  failedOrStopped: ["failed", "dead_letter"],
+  failedOrStopped: ["failed", "dead_letter", "stopped"],
+  needsAttention: ["needs_attention"],
   notConfirmed: ["unconfirmed"],
 } as const satisfies Record<string, readonly WorkflowRunState[]>;
 
@@ -109,6 +114,7 @@ export function summarizeWorkflowRuns(
 
   return {
     inProgress: inBucket("inProgress"),
+    needsAttention: inBucket("needsAttention"),
     waitingOnStaff: inBucket("waitingOnStaff"),
     handedOff: inBucket("handedOff"),
     completed: inBucket("completed"),
@@ -132,6 +138,7 @@ const STATUS_FILTER_LABELS: Record<StatusFilter, string> = {
   handedOff: "Handed off",
   completed: "Completed",
   failedOrStopped: "Failed or stopped",
+  needsAttention: "Needs attention",
   notConfirmed: "Not confirmed",
 };
 
@@ -272,6 +279,8 @@ const HELD_RUN_ATTENTION = "Waiting for an administrator";
 const STATE_RANK: Record<WorkflowRunState, number> = {
   failed: 0,
   dead_letter: 1,
+  stopped: 1,
+  needs_attention: 2,
   action_required: 2,
   retrying: 3,
   processing: 4,

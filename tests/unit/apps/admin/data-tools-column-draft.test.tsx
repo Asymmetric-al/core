@@ -108,6 +108,7 @@ const importAt = (
   },
   whatChanged: null,
   accessEnds: null,
+  end: null,
   confirmUnchecked: false,
   leftOut: [],
   notWritten: [],
@@ -686,6 +687,11 @@ describe("#2559 unsaved choices on the Columns step", () => {
     expect(
       screen.getByText(
         "This import changed before we could save your choices.",
+      ),
+    ).toBeDefined();
+    expect(
+      screen.getByText(
+        "Your choices are still here. Check the rows once more.",
       ),
     ).toBeDefined();
     expect(document.body.textContent).not.toContain("Refresh the page");

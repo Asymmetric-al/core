@@ -892,6 +892,84 @@ test("repeats a Confirm whose answer was lost, and shows each finished part", as
   expect(imports().people.size).toBe(150);
 });
 
+for (const width of [1280, 320]) {
+  test(`cancels an import, and stops another after its batch, with the keyboard at ${width} px`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 800 });
+    await startImport(page);
+    await giveFile(page, "first.csv", manyPeople(150));
+    await confirmEach(page);
+    await button(page, "Add 150 people").click();
+
+    await expect(
+      page.getByText("Nothing has been saved yet, and nothing will be."),
+    ).toBeVisible();
+    await checkEachWidth(page, width);
+    await press(page, button(page, "Cancel import"));
+    await expect(
+      page.getByText(/^This import was canceled before it saved anything\./),
+    ).toBeVisible();
+    await expect(heading(page, "Review and import")).toBeFocused();
+    await expect(button(page, "Cancel import")).toHaveCount(0);
+    await check(page);
+    await imports().finish();
+    expect(imports().people.size).toBe(0);
+
+    await startImport(page);
+    await giveFile(page, "second.csv", manyPeople(250));
+    await confirmEach(page);
+    await button(page, "Add 250 people").click();
+    await expect(page.getByText("You can leave this page.")).toBeVisible();
+    await imports().finishPart();
+
+    const stop = page.getByRole("button", {
+      name: "Stop after this batch",
+      description:
+        "Rows that are already saved stay. Prepare reversal is the way to take them back.",
+    });
+
+    await expect(stop).toBeVisible();
+    await expect(button(page, "Cancel import")).toHaveCount(0);
+    await checkEachWidth(page, width);
+    await press(page, stop);
+    await expect(
+      page.getByText(
+        "A person stopped this import. Rows that are already saved stay. Prepare reversal is the way to take them back.",
+      ),
+    ).toBeVisible();
+    await expect(heading(page, "Review and import")).toBeFocused();
+    await expect(stop).toHaveCount(0);
+    await expect(counted(page, "Added")).toHaveText("100");
+    await expect(counted(page, "Not reached")).toHaveText("150");
+    await checkEachWidth(page, width);
+    await imports().finish();
+    expect(imports().people.size).toBe(100);
+    expect(imports().failures).toEqual([]);
+  });
+}
+
+test("says who lost the right to import, and keeps what was saved", async ({
+  page,
+}) => {
+  await startImport(page);
+  await giveFile(page, "people.csv", manyPeople(150));
+  await confirmEach(page);
+  await button(page, "Add 150 people").click();
+  await expect(page.getByText("You can leave this page.")).toBeVisible();
+  await imports().finishPart();
+  imports().answers.next = () => ({ outcome: "authority_lost" });
+  await imports().finish();
+
+  await expect(
+    page.getByText(
+      /^Stopped: .+ no longer has permission \(.+\)\. Rows that are already saved stay\. Prepare reversal is the way to take them back\.$/,
+    ),
+  ).toBeVisible();
+  await expect(counted(page, "Added")).toHaveText("100");
+  expect(imports().people.size).toBe(100);
+});
+
 test("lets a second import wait for the first, and starts it by itself", async ({
   page,
 }) => {

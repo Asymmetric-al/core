@@ -927,7 +927,7 @@ describe.skipIf(!ADMIN_URL)("#620 one command creates a person", () => {
       );
     });
 
-    it("adds nobody for a paused import, but still answers for a person it added", async () => {
+    it("adds nobody while an import stops, but still answers for a person it added", async () => {
       const running = await runningImport(db, 2);
       const [first, second] = running.rows;
 
@@ -936,7 +936,7 @@ describe.skipIf(!ADMIN_URL)("#620 one command creates a person", () => {
       );
 
       await db.query(
-        `update ${IMPORTS} set importing_stopped = 'authority_lost' where id = $1`,
+        `update ${IMPORTS} set status = 'stopping', importing_stopped = 'authority_lost' where id = $1`,
         [running.id],
       );
 
@@ -1430,7 +1430,16 @@ describe.skipIf(!ADMIN_URL)("#620 a late worker of an import", () => {
     const world = await realWorld(db, { commits: true });
     worlds.push(world);
 
-    return await claimedImport(db, world, 1);
+    const running = await claimedImport(db, world, 1);
+
+    await expect(
+      world.work.rpc("read_import_chunk", {
+        p_dispatch_request_id: running.request,
+        p_fencing_token: running.token,
+      }),
+    ).resolves.toMatchObject({ data: { outcome: "found" } });
+
+    return running;
   };
 
   const waitsFor = async (client: pg.Client) => {

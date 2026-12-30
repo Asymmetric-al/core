@@ -8627,23 +8627,28 @@ export type Database = {
           created_at: string;
           created_by: string;
           environment: string;
+          failed_start_token: number | null;
           file_bytes: number | null;
           file_id: string | null;
           file_name: string | null;
           file_sha256: string | null;
           file_type: string | null;
+          filing_given_up: boolean;
           fill_in_count: number | null;
           filled_in_count: number;
           finished_at: string | null;
+          handed_out_to: number;
           held_count: number | null;
           id: string;
           importing_stopped: string | null;
           incomplete_count: number;
           kept_count: number | null;
           kept_outcome_count: number;
+          kept_saved_count: number;
           kind: string;
           last_plan_revision: number;
           left_out_count: number | null;
+          look_up_requested: boolean;
           mapped_fields: Json | null;
           mapping_version: number | null;
           moved_to_kept_count: number;
@@ -8654,6 +8659,7 @@ export type Database = {
           no_change_count: number | null;
           not_filled_in_count: number;
           not_written_count: number;
+          part_saved: boolean;
           plan_revision: number | null;
           plan_sha256: string | null;
           plan_started_at: string | null;
@@ -8671,6 +8677,7 @@ export type Database = {
           tenant_id: string;
           update_count: number | null;
           updated_at: string;
+          writing_token: number | null;
           written_count: number;
         };
         ComputedFields: never;
@@ -8690,23 +8697,28 @@ export type Database = {
           created_at?: string;
           created_by: string;
           environment: string;
+          failed_start_token?: number | null;
           file_bytes?: number | null;
           file_id?: string | null;
           file_name?: string | null;
           file_sha256?: string | null;
           file_type?: string | null;
+          filing_given_up?: boolean;
           fill_in_count?: number | null;
           filled_in_count?: number;
           finished_at?: string | null;
+          handed_out_to?: number;
           held_count?: number | null;
           id: string;
           importing_stopped?: string | null;
           incomplete_count?: number;
           kept_count?: number | null;
           kept_outcome_count?: number;
+          kept_saved_count?: number;
           kind: string;
           last_plan_revision?: number;
           left_out_count?: number | null;
+          look_up_requested?: boolean;
           mapped_fields?: Json | null;
           mapping_version?: number | null;
           moved_to_kept_count?: number;
@@ -8717,6 +8729,7 @@ export type Database = {
           no_change_count?: number | null;
           not_filled_in_count?: number;
           not_written_count?: number;
+          part_saved?: boolean;
           plan_revision?: number | null;
           plan_sha256?: string | null;
           plan_started_at?: string | null;
@@ -8734,6 +8747,7 @@ export type Database = {
           tenant_id: string;
           update_count?: number | null;
           updated_at?: string;
+          writing_token?: number | null;
           written_count?: number;
         };
         Update: {
@@ -8752,23 +8766,28 @@ export type Database = {
           created_at?: string;
           created_by?: string;
           environment?: string;
+          failed_start_token?: number | null;
           file_bytes?: number | null;
           file_id?: string | null;
           file_name?: string | null;
           file_sha256?: string | null;
           file_type?: string | null;
+          filing_given_up?: boolean;
           fill_in_count?: number | null;
           filled_in_count?: number;
           finished_at?: string | null;
+          handed_out_to?: number;
           held_count?: number | null;
           id?: string;
           importing_stopped?: string | null;
           incomplete_count?: number;
           kept_count?: number | null;
           kept_outcome_count?: number;
+          kept_saved_count?: number;
           kind?: string;
           last_plan_revision?: number;
           left_out_count?: number | null;
+          look_up_requested?: boolean;
           mapped_fields?: Json | null;
           mapping_version?: number | null;
           moved_to_kept_count?: number;
@@ -8779,6 +8798,7 @@ export type Database = {
           no_change_count?: number | null;
           not_filled_in_count?: number;
           not_written_count?: number;
+          part_saved?: boolean;
           plan_revision?: number | null;
           plan_sha256?: string | null;
           plan_started_at?: string | null;
@@ -8796,6 +8816,7 @@ export type Database = {
           tenant_id?: string;
           update_count?: number | null;
           updated_at?: string;
+          writing_token?: number | null;
           written_count?: number;
         };
         Relationships: [
@@ -9245,6 +9266,7 @@ export type Database = {
           recorded_at: string;
           retention_class: Database["public"]["Enums"]["imports_migration_retention_class"];
           row_number: number;
+          saved_with_kept: boolean;
           tenant_id: string;
         };
         ComputedFields: never;
@@ -9257,6 +9279,7 @@ export type Database = {
           recorded_at?: string;
           retention_class: Database["public"]["Enums"]["imports_migration_retention_class"];
           row_number: number;
+          saved_with_kept?: boolean;
           tenant_id: string;
         };
         Update: {
@@ -9268,6 +9291,7 @@ export type Database = {
           recorded_at?: string;
           retention_class?: Database["public"]["Enums"]["imports_migration_retention_class"];
           row_number?: number;
+          saved_with_kept?: boolean;
           tenant_id?: string;
         };
         Relationships: [
@@ -9345,6 +9369,7 @@ export type Database = {
           import_id: string;
           match_planned: string | null;
           matched_by: string | null;
+          omitted_at_confirmation: boolean;
           plan_revision: number;
           planned: string;
           position: number;
@@ -9370,6 +9395,7 @@ export type Database = {
           import_id: string;
           match_planned?: string | null;
           matched_by?: string | null;
+          omitted_at_confirmation?: boolean;
           plan_revision: number;
           planned: string;
           position: number;
@@ -9394,6 +9420,7 @@ export type Database = {
           import_id?: string;
           match_planned?: string | null;
           matched_by?: string | null;
+          omitted_at_confirmation?: boolean;
           plan_revision?: number;
           planned?: string;
           position?: number;
@@ -20655,6 +20682,7 @@ export type Database = {
           p_import_id: string | null;
           p_left_out_fields: Json | null;
           p_may_wait: boolean | null;
+          p_omitted_rows?: Json | null;
           p_operation_id: string | null;
           p_plan_revision: number | null;
           p_tenant_id: string;
@@ -21844,6 +21872,15 @@ export type Database = {
         Args: { p_client_id: string | null; p_digest: string | null };
         Returns: Json;
       };
+      end_data_import: {
+        Args: {
+          p_import_id: string | null;
+          p_operation_id: string | null;
+          p_tenant_id: string;
+          p_wish: string | null;
+        };
+        Returns: Json;
+      };
       end_program_connections: {
         Args: { p_client_id: string | null; p_tenant_id: string };
         Returns: Json;
@@ -22236,6 +22273,14 @@ export type Database = {
       };
       gift_receipt_file_hold: {
         Args: Record<PropertyKey, never>;
+        Returns: Json;
+      };
+      give_up_import: {
+        Args: {
+          p_dispatch_request_id: string | null;
+          p_expected_tenant_id: string;
+          p_held_token: number | null;
+        };
         Returns: Json;
       };
       grant_eve_launch_permission: {
@@ -26523,6 +26568,16 @@ export type Database = {
         };
         Returns: Json;
       };
+      settle_import_stop: {
+        Args: {
+          p_dispatch_request_id: string | null;
+          p_expected_tenant_id: string;
+          p_fencing_token: number | null;
+          p_is_sure: boolean | null;
+          p_wrote_part: boolean | null;
+        };
+        Returns: Json;
+      };
       settle_sign_in_attempt: {
         Args: {
           p_account: string | null;
@@ -27379,6 +27434,15 @@ export type Database = {
       };
       stop_all_agents: {
         Args: { p_reason: string | null; p_tenant_id: string };
+        Returns: Json;
+      };
+      stop_claimed_import: {
+        Args: {
+          p_code: string | null;
+          p_dispatch_request_id: string | null;
+          p_expected_tenant_id: string;
+          p_fencing_token: number | null;
+        };
         Returns: Json;
       };
       stop_import_file_read: {
