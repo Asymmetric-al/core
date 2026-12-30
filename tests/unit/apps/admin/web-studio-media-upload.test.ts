@@ -287,6 +287,22 @@ describe("the media library's upload adapter (WP6 rest, pull request 2, invarian
     expect(rememberUpload()).toBeNull();
   });
 
+  it.each([
+    "well.jpeg",
+    "well.JFIF",
+    "well.jpe",
+    "well.pjpeg",
+    "well.pjp",
+    "well",
+  ])("accepts a JPEG picture that is called %s", async (name) => {
+    happyPath();
+    const file = new File([photo()], name, { type: "image/jpeg" });
+
+    await expect(uploadMediaFile(file, details)).resolves.toMatchObject({
+      ok: true,
+    });
+  });
+
   it("refuses a misleading filename before starting a picture", async () => {
     const file = new File(["image"], "photo.png", { type: "image/jpeg" });
 

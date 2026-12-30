@@ -591,6 +591,10 @@ export async function uploadMediaFile(
   const types = new Map([
     ["jpg", "image/jpeg"],
     ["jpeg", "image/jpeg"],
+    ["jpe", "image/jpeg"],
+    ["jfif", "image/jpeg"],
+    ["pjpeg", "image/jpeg"],
+    ["pjp", "image/jpeg"],
     ["png", "image/png"],
     ["webp", "image/webp"],
   ]);
