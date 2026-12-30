@@ -19,7 +19,7 @@ const ASSIGNMENTS_MIGRATION =
   "supabase/migrations/20270357270000_al1136_support_assignments.sql";
 
 const PEOPLE_MIGRATION =
-  "supabase/migrations/20270357366652_al1137_people_and_access.sql";
+  "supabase/migrations/20270357366653_al1137_people_and_access.sql";
 
 const MISSIONARY_SUPPORT = [
   "apps/missionary/app/api/missionary/support/route.ts",
