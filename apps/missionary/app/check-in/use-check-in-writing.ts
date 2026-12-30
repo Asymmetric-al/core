@@ -7,7 +7,7 @@ import {
 } from "@asym/api/check-in/answer";
 import { watchWaitingChange } from "@asym/database/session-hold";
 import { createDraftResource, useRetainedDraft } from "@asym/ui/hooks";
-import { useQueryClient } from "@tanstack/react-query";
+import { useIsFetching, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useEffectEvent, useRef } from "react";
 
 import {
@@ -207,6 +207,7 @@ export function useCheckInWriting(
   say: { status: (message: string) => void; limit: (message: string) => void },
 ) {
   const client = useQueryClient();
+  const refreshing = useIsFetching({ queryKey: CHECK_IN_KEY }) > 0;
   const retained = useCheckInDraft();
   const composing = useRef(false);
 
@@ -221,7 +222,10 @@ export function useCheckInWriting(
   const receipt = problem?.kind === "conflict" ? problem.receipt : null;
 
   const confirmed =
-    !readFailed && receipt && checkInRevision(saved) === receipt.revision;
+    !readFailed &&
+    !refreshing &&
+    receipt &&
+    checkInRevision(saved) === receipt.revision;
 
   const { read, update, discard } = retained;
 
@@ -364,13 +368,8 @@ export function useCheckInWriting(
     const refreshDraft =
       outcome.kind === "saved" || outcome.kind === "conflict";
 
-    const refusedClear =
-      outcome.kind === "not_offered" &&
-      command.text === "" &&
-      command.expectedRevision !== null;
-
     if (
-      (refreshDraft || refusedClear) &&
+      outcome.kind === "saved" &&
       retained.readDirty() &&
       sent.canDispatch() &&
       !sent.metSessionEnd()
@@ -384,11 +383,13 @@ export function useCheckInWriting(
       !sent.metSessionEnd()
     ) {
       const cached = client.getQueryData<CheckInAnswer>(CHECK_IN_KEY);
+      const previous = before?.data;
 
       if (
-        refusedClear &&
         cached?.state === "offered" &&
-        checkInRevision(cached) === command.expectedRevision
+        (checkInRevision(cached) === command.expectedRevision ||
+          (previous?.state === "offered" &&
+            checkInRevision(cached) === checkInRevision(previous)))
       ) {
         client.setQueryData<CheckInAnswer>(CHECK_IN_KEY, {
           state: "not_offered",
@@ -448,7 +449,7 @@ export function useCheckInWriting(
       (outcome.kind === "conflict" ||
         !outcome.draft ||
         retained.read()?.operationId === command.operationId) &&
-      query &&
+      query?.fetchStatus === "idle" &&
       query.status !== "pending"
     ) {
       const answer = offered(outcome);
@@ -458,7 +459,11 @@ export function useCheckInWriting(
           ? { ...answer, readOnly: true }
           : answer,
       );
-    } else if (refreshDraft && query?.status === "pending") {
+    } else if (
+      refreshDraft &&
+      query?.status === "pending" &&
+      query.fetchStatus === "idle"
+    ) {
       client
         .refetchQueries({ queryKey: CHECK_IN_KEY, type: "active" })
         .catch(() => undefined);
@@ -682,7 +687,7 @@ export function useCheckInWriting(
       return { kind: "unconfirmed", reason: RETRY_CLEAR, canTryAgain: true };
     }
 
-    if (problem?.kind === "conflict" && readFailed) {
+    if (problem?.kind === "conflict" && (readFailed || refreshing)) {
       return {
         kind: text === "" || receipt ? "unconfirmed" : "not_saved",
         reason: "The saved check-in is unavailable. Keep this tab open.",
@@ -728,6 +733,7 @@ export function useCheckInWriting(
 
     return now?.problem?.kind === "conflict" &&
       query?.status === "success" &&
+      query.fetchStatus === "idle" &&
       !readFailed &&
       (saved ? query.data === saved : query.data?.state === "not_offered")
       ? now
@@ -752,7 +758,8 @@ export function useCheckInWriting(
     discard: retained.discard,
     isSaving: retained.isSaving,
     status: statusOf(),
-    conflict: problem?.kind === "conflict" && !readFailed && !confirmed,
+    conflict:
+      problem?.kind === "conflict" && !readFailed && !refreshing && !confirmed,
     write,
     startComposing: () => {
       composing.current = true;
