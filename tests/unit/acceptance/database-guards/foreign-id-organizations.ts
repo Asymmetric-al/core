@@ -858,6 +858,12 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
       separator: ",",
       columns: "[]",
     }),
+    "public.imports_migration_left_out_fields": ({ rows }) => ({
+      ...runEvidence,
+      import_id: rows.get("public.imports_migration_imports")?.id,
+      field_key: "sweep_field",
+      reason_code: "confirmer_cannot_edit",
+    }),
     "public.imports_migration_plan_decisions": ({ rows }) => ({
       ...importStaging(rows),
       plan_revision: 1,

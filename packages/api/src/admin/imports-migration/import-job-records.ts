@@ -81,6 +81,8 @@ const contentSchema = z.object({
   ordinal: row,
   effects: z.array(valueSchema),
   household_rows: count,
+  withheld: z.array(z.string()),
+  withheld_restrictions: z.array(z.string()),
 });
 
 const rowsSchema = z.object({
@@ -90,6 +92,9 @@ const rowsSchema = z.object({
   plan_revision: row,
   confirmed_on: z.iso.date(),
   use: columnUseSchema,
+  left_out_fields: z.array(z.string()),
+  lost_fields: z.array(z.string()),
+  required_fields: z.array(z.string()),
   rows: z.array(
     z.discriminatedUnion("planned", [
       contentSchema.extend({ planned: z.literal("new") }),
@@ -99,6 +104,7 @@ const rowsSchema = z.object({
         record_revision: z.string().min(1),
         fitted_record_ids: z.array(z.guid()).min(1).nullable(),
         changes: changesSchema,
+        withheld_changes: z.array(z.string()),
       }),
     ]),
   ),
@@ -145,7 +151,7 @@ const unfiledSchema = z.object({
   ),
 });
 
-const filedSchema = z.object({
+const doneSchema = z.object({
   outcome: z.literal("recorded"),
   tenant_id: z.guid(),
 });
@@ -414,6 +420,23 @@ export function openImportChunk(client: RpcClient, anchor: HeldAnchor) {
         tenantId,
       ),
 
+    recordLostFields: async (
+      fields: readonly string[],
+      outcomes: readonly RowOutcome[],
+    ) =>
+      answered(
+        recordedSchema,
+        await client.rpc(
+          "record_import_lost_fields",
+          rpcArgs("record_import_lost_fields", {
+            ...held,
+            p_fields: [...fields],
+            p_outcomes: outcomes.map(storedOutcome),
+          }),
+        ),
+        tenantId,
+      ),
+
     readSources: async () =>
       answered(sourcesSchema, await readChunkSources(client, anchor), tenantId),
 
@@ -434,7 +457,7 @@ export function openImportChunk(client: RpcClient, anchor: HeldAnchor) {
       }[],
     ) =>
       answered(
-        filedSchema,
+        doneSchema,
         await client.rpc(
           "record_import_duplicates",
           rpcArgs("record_import_duplicates", {

@@ -22,6 +22,7 @@ expectTypeOf<keyof ImportOwners>().toEqualTypeOf<
   | "fillInPerson"
   | "findPeople"
   | "keepOptInEvidence"
+  | "mayEditFields"
   | "ministryCountry"
   | "peopleFields"
   | "restrictPerson"
@@ -29,6 +30,7 @@ expectTypeOf<keyof ImportOwners>().toEqualTypeOf<
   | "sightOf"
   | "staffAmong"
   | "validate"
+  | "writesOf"
 >();
 
 expectTypeOf<PersonAddition["add"]>().toEqualTypeOf<

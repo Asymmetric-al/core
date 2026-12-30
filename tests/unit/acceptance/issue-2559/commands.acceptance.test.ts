@@ -121,17 +121,19 @@ describe("the columns step", () => {
   it("offers No as a blank token for a yes/no column only", async () => {
     const world = await stagedImport();
     const { id } = await columnsOf(world);
-    const { mapping } = await shownImport(world, id);
+    const { fields } = await shownImport(world, id);
 
-    expect(mapping.columns.map(({ blankTokens }) => blankTokens)).toEqual([
-      ["N/A", "?", "-"],
-      ["N/A", "?", "-"],
-      ["N/A", "?", "-"],
-      ["N/A", "?", "-"],
-      ["N/A", "?", "-"],
-      ["N/A", "?", "-", "No"],
-      ["N/A", "?", "-"],
-    ]);
+    const offered = new Map(
+      fields.map(({ key, blankTokens }) => [key, blankTokens]),
+    );
+
+    expect(offered.get("mail")).toEqual(["N/A", "?", "-", "No"]);
+    offered.delete("mail");
+    expect(offered.size).toBeGreaterThan(4);
+
+    for (const tokens of offered.values()) {
+      expect(tokens).toEqual(["N/A", "?", "-"]);
+    }
   });
 
   it("refuses tokens that are blank, too long, too many or an identifier", async () => {
@@ -321,7 +323,7 @@ describe("refused columns", () => {
         confirmWith(world, record, [
           { column: 1, field: "name" },
           { column: 2, field: "ssn", rules },
-          { column: 3, field: null },
+          { column: 3, field: null, reason: "not_needed" },
         ]),
       ).resolves.toMatchObject(refusedWith("column_refused"));
     }
@@ -393,7 +395,11 @@ describe("doubtful columns", () => {
       refusedWith("column_doubtful"),
     );
 
-    const leftOut = matchedWith(READY).with(6, { column: 7, field: null });
+    const leftOut = matchedWith(READY).with(6, {
+      column: 7,
+      field: null,
+      reason: "not_needed",
+    });
 
     await expect(confirmWith(world, record, leftOut)).resolves.toMatchObject({
       outcome: "recorded",
