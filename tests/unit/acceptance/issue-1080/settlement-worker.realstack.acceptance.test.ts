@@ -60,6 +60,7 @@ describe.runIf(ADMIN_URL !== "" || IN_MIGRATE_JOB)(
     let fx: Fixture;
     let retries: Fixture;
     let interrupted: Fixture;
+    let history: Fixture;
 
     const stripeRequest = vi.spyOn(
       Stripe.StripeResource.prototype,
@@ -139,6 +140,7 @@ describe.runIf(ADMIN_URL !== "" || IN_MIGRATE_JOB)(
       fx = await seedTwoTenants(db);
       retries = await seedTwoTenants(db);
       interrupted = await seedTwoTenants(db);
+      history = await seedTwoTenants(db);
       await db.query("COMMIT");
     });
 
@@ -152,6 +154,7 @@ describe.runIf(ADMIN_URL !== "" || IN_MIGRATE_JOB)(
       await removeRest2aTenants(db, fx);
       await removeRest2aTenants(db, retries);
       await removeRest2aTenants(db, interrupted);
+      await removeRest2aTenants(db, history);
       await db.end();
     });
 
@@ -423,6 +426,69 @@ describe.runIf(ADMIN_URL !== "" || IN_MIGRATE_JOB)(
         await db.query("ROLLBACK");
       }
     };
+
+    it("recovers an older disputed return through the worker without counting the lookup as a list item", async () => {
+      const side = history.A;
+      const created = nowSeconds() - 4 * DAY;
+      const charge = component({ created });
+      const other = component({ created });
+
+      const returned = component({
+        id: charge.id,
+        created,
+        type: "payout_failure",
+        reporting_category: "payout_reversal",
+        source_id: "po_earlier",
+        source_kind: "payout",
+        payment_intent: null,
+      });
+
+      const pages = [returned, other, charge];
+      const lookup = `/v1/balance_transactions/${charge.id}`;
+      const accounts: unknown[] = [];
+
+      stripeRequest.mockImplementation(
+        async (_method, path, _params, options) => {
+          if (path === lookup) {
+            accounts.push(options?.stripeAccount);
+
+            return {
+              ...movement(charge),
+              lastResponse: { requestId: "req_history_return" },
+            };
+          }
+
+          const item =
+            path === "/v1/balance_transactions" ? pages.shift() : null;
+
+          return {
+            has_more: Boolean(item) && pages.length > 0,
+            data: item ? [movement(item)] : [],
+          };
+        },
+      );
+
+      await expect(visit(side)).resolves.toMatchObject({ failed: [] });
+      expect(pages).toHaveLength(0);
+      expect(accounts).toEqual([]);
+
+      await expect(visit(side)).resolves.toMatchObject({ failed: [] });
+      expect(accounts).toEqual([side.account]);
+
+      const evidence = await db.query(
+        `SELECT checked_return ->> 'request_id' AS request_id, pins, pending_returns
+           FROM private.settlement_balance_pages
+          WHERE tenant_id = $1 AND requested_return = $2`,
+        [side.tenant, charge.id],
+      );
+
+      expect(evidence.rows).toEqual([
+        { request_id: "req_history_return", pins: [], pending_returns: null },
+      ]);
+
+      await expect(visit(side)).resolves.toMatchObject({ failed: [] });
+      expect(accounts).toEqual([side.account]);
+    });
 
     it("recovers a 60-day-old payout from its independent debit without moving either date", async () => {
       const side = fx.B;
