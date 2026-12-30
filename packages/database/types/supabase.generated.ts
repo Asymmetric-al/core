@@ -8997,7 +8997,9 @@ export type Database = {
           import_id: string;
           recorded_at: string;
           retention_class: Database["public"]["Enums"]["imports_migration_retention_class"];
-          separator: string;
+          separator: string | null;
+          sheet: number | null;
+          sheet_name: string | null;
           tenant_id: string;
           text_encoding: string | null;
           version: number;
@@ -9011,7 +9013,9 @@ export type Database = {
           import_id: string;
           recorded_at?: string;
           retention_class: Database["public"]["Enums"]["imports_migration_retention_class"];
-          separator: string;
+          separator?: string | null;
+          sheet?: number | null;
+          sheet_name?: string | null;
           tenant_id: string;
           text_encoding?: string | null;
           version: number;
@@ -9024,7 +9028,9 @@ export type Database = {
           import_id?: string;
           recorded_at?: string;
           retention_class?: Database["public"]["Enums"]["imports_migration_retention_class"];
-          separator?: string;
+          separator?: string | null;
+          sheet?: number | null;
+          sheet_name?: string | null;
           tenant_id?: string;
           text_encoding?: string | null;
           version?: number;
@@ -9765,6 +9771,7 @@ export type Database = {
           file_sha256: string | null;
           file_type: string;
           finished_at: string | null;
+          formula_cells: number | null;
           generation: string | null;
           header_counts: Json | null;
           header_reads: Json | null;
@@ -9786,6 +9793,8 @@ export type Database = {
           row_count: number | null;
           samples: Json | null;
           separator: string | null;
+          sheet: number | null;
+          sheets: Json | null;
           started_at: string;
           started_by: string;
           state: string;
@@ -9802,6 +9811,7 @@ export type Database = {
           file_sha256?: string | null;
           file_type: string;
           finished_at?: string | null;
+          formula_cells?: number | null;
           generation?: string | null;
           header_counts?: Json | null;
           header_reads?: Json | null;
@@ -9823,6 +9833,8 @@ export type Database = {
           row_count?: number | null;
           samples?: Json | null;
           separator?: string | null;
+          sheet?: number | null;
+          sheets?: Json | null;
           started_at?: string;
           started_by: string;
           state?: string;
@@ -9838,6 +9850,7 @@ export type Database = {
           file_sha256?: string | null;
           file_type?: string;
           finished_at?: string | null;
+          formula_cells?: number | null;
           generation?: string | null;
           header_counts?: Json | null;
           header_reads?: Json | null;
@@ -9859,6 +9872,8 @@ export type Database = {
           row_count?: number | null;
           samples?: Json | null;
           separator?: string | null;
+          sheet?: number | null;
+          sheets?: Json | null;
           started_at?: string;
           started_by?: string;
           state?: string;
@@ -22161,10 +22176,13 @@ export type Database = {
           p_column_ends: Json | null;
           p_dispatch_request_id: string | null;
           p_fencing_token: number | null;
+          p_formula_cells?: number | null;
           p_header_reads: Json | null;
           p_row_count: number | null;
           p_samples: Json | null;
           p_separator: string | null;
+          p_sheet?: number | null;
+          p_sheets?: Json | null;
           p_text_encoding: string | null;
         };
         Returns: Json;
@@ -24580,6 +24598,15 @@ export type Database = {
         Args: { p_import_id: string | null; p_tenant_id: string };
         Returns: Json;
       };
+      read_data_import_first_rows: {
+        Args: {
+          p_import_id: string | null;
+          p_read_revision: number | null;
+          p_tenant_id: string;
+          p_upload_id: string | null;
+        };
+        Returns: Json;
+      };
       read_data_import_header: {
         Args: {
           p_header_row: number | null;
@@ -25572,6 +25599,7 @@ export type Database = {
           p_operation_id: string | null;
           p_read_revision: number | null;
           p_separator: string | null;
+          p_sheet?: number | null;
           p_tenant_id: string;
           p_upload_id: string | null;
         };
@@ -27450,6 +27478,7 @@ export type Database = {
           p_code: string | null;
           p_dispatch_request_id: string | null;
           p_fencing_token?: number | null;
+          p_sheets?: Json | null;
         };
         Returns: Json;
       };

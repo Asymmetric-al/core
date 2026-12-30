@@ -153,7 +153,7 @@ function movedDown(
     ok: true,
     value: {
       ...value,
-      headerRow: value.headerRow + lines,
+      headerRow: value.headerRow === 0 ? 0 : value.headerRow + lines,
       rows: value.rows.map((row) => ({ ...row, ordinal: row.ordinal + lines })),
     },
   };
@@ -174,7 +174,10 @@ function expectSameAcrossEveryBlockEdge(
 
     const moved = readText(
       { ...source, bytes: withBlankLines(bytes, lines) },
-      { ...options, headerRow: options.headerRow + lines },
+      {
+        ...options,
+        headerRow: options.headerRow === 0 ? 0 : options.headerRow + lines,
+      },
       profile,
     );
 

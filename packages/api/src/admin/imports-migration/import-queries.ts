@@ -27,8 +27,8 @@ import type {
   ReviewCaller,
 } from "./import-commands";
 import { createFileRecords } from "./import-file-records";
-import type { StoredFile } from "./import-file-records";
-import { openCleanFile, readFileStart } from "./import-files";
+import type { FileSheet, StoredFile } from "./import-file-records";
+import { holdsSheets, openCleanFile, readFileStart } from "./import-files";
 import type { FileStart } from "./import-files";
 import {
   blockingFields,
@@ -92,6 +92,7 @@ import {
   NOT_WRITTEN_WORDS,
   notOpenRows,
   ONE_SHEET,
+  sheetNumber,
   peopleFit,
   permissionLost,
   problemWords,
@@ -140,7 +141,7 @@ const PAGE_ROWS = 100;
 
 const problemsSchema = z.strictObject({
   importId: z.guid(),
-  afterRow: z.int().nonnegative().default(0),
+  afterRow: z.int32().nonnegative().default(0),
 });
 
 const outcomesSchema = problemsSchema.extend({
@@ -148,7 +149,7 @@ const outcomesSchema = problemsSchema.extend({
 });
 
 const rowsSchema = problemsSchema.extend({
-  planRevision: z.int().positive(),
+  planRevision: z.int32().positive(),
   group: z.enum(REVIEW_GROUPS),
   reason: z.enum(MATCH_REASONS).optional(),
   problem: z.enum(PROBLEM_CODES).optional(),
@@ -164,8 +165,9 @@ const rowsSchema = problemsSchema.extend({
 const fileStartSchema = z.strictObject({
   importId: z.guid(),
   fileId: z.guid(),
-  expectedRevision: z.int().positive(),
+  expectedRevision: z.int32().positive(),
   separator: z.enum(SEPARATORS).optional(),
+  sheet: z.int32().positive().optional(),
 });
 
 export interface OfferedKind {
@@ -198,6 +200,7 @@ export interface FileView {
     | "reading"
     | "read"
     | "separator_needed"
+    | "sheet_needed"
     | "stopped"
     | "refused"
     | "infected";
@@ -205,13 +208,16 @@ export interface FileView {
   readonly readAgain: boolean;
   readonly otherSeparator: boolean;
   readonly separator: StoredFile["separator"];
+  readonly sheets: readonly FileSheet[];
+  readonly sheet: number | undefined;
   readonly summary:
     | {
         readonly rows: number;
         readonly allRows?: number | undefined;
         readonly columns: number;
         readonly sheet: string;
-        readonly text: string;
+        readonly text: string | undefined;
+        readonly formulas: number | undefined;
       }
     | undefined;
   readonly letters: { readonly samples: readonly string[] } | undefined;
@@ -620,7 +626,7 @@ const outcomeAdvice = (code: OutcomeCode): Advice => ({
 });
 
 function stateOf(
-  { state, stopped, rowCount }: StoredFile,
+  { state, type, sheets, stopped, rowCount }: StoredFile,
   isReading: boolean,
 ): Pick<FileView, "state" | "advice" | "readAgain" | "otherSeparator"> {
   const nothing = { readAgain: false, otherSeparator: false };
@@ -644,7 +650,26 @@ function stateOf(
     };
   }
 
-  if (stopped === "file_over_limits") {
+  if (stopped === "sheet_needed") {
+    return {
+      ...nothing,
+      state: stopped,
+      advice:
+        sheets?.length === 1
+          ? FILE_STATE_WORDS.hiddenSheet
+          : outcomeAdvice(stopped),
+    };
+  }
+
+  if (stopped === "nothing_to_add" && (sheets ?? []).length > 1) {
+    return {
+      ...nothing,
+      state: "stopped",
+      advice: FILE_STATE_WORDS.emptySheet,
+    };
+  }
+
+  if (stopped === "file_over_limits" && type !== "xlsx") {
     return {
       state: "stopped",
       advice: FILE_STATE_WORDS.tooMuch,
@@ -685,30 +710,59 @@ function stateOf(
   return { ...nothing, state: now, advice: FILE_STATE_WORDS[now] };
 }
 
+function summaryOf(
+  { rowCount, columnEnds, encoding, sheets, sheet, formulaCells }: StoredFile,
+  mapping: ImportMapping | null,
+  dataRows: number | undefined,
+): FileView["summary"] {
+  if (rowCount === undefined || columnEnds === undefined) {
+    return undefined;
+  }
+
+  const counts = {
+    rows: dataRows ?? rowCount,
+    ...(dataRows !== undefined && { allRows: rowCount }),
+    columns: columnEnds.length,
+  };
+
+  if (sheet !== undefined) {
+    return {
+      ...counts,
+      sheet:
+        sheets?.find(({ ordinal }) => ordinal === sheet)?.name ??
+        mapping?.sheet?.name ??
+        sheetNumber(sheet),
+      text: undefined,
+      formulas: formulaCells,
+    };
+  }
+
+  return encoding === undefined
+    ? undefined
+    : {
+        ...counts,
+        sheet: ONE_SHEET,
+        text: ENCODING_WORDS[encoding],
+        formulas: undefined,
+      };
+}
+
 function fileView(
   file: StoredFile,
   isReading: boolean,
+  mapping: ImportMapping | null,
   dataRows: number | undefined,
 ): FileView {
-  const { id, separator, rowCount, columnEnds, encoding } = file;
+  const { id, separator, sheets, sheet, rowCount } = file;
 
   return {
     id,
     readRevision: z.int().positive().parse(file.readRevision),
     ...stateOf(file, isReading),
     separator,
-    summary:
-      rowCount === undefined ||
-      columnEnds === undefined ||
-      encoding === undefined
-        ? undefined
-        : {
-            rows: dataRows ?? rowCount,
-            ...(dataRows !== undefined && { allRows: rowCount }),
-            columns: columnEnds.length,
-            sheet: ONE_SHEET,
-            text: ENCODING_WORDS[encoding],
-          },
+    sheets: sheets ?? [],
+    sheet,
+    summary: summaryOf(file, mapping, dataRows),
     letters:
       rowCount === undefined || file.encodingConfirmed
         ? undefined
@@ -1774,6 +1828,7 @@ export function createImportQueries({
             fileView(
               file.file,
               file.reading,
+              mapping,
               plan?.rows ??
                 (mapping === null
                   ? undefined
@@ -1904,11 +1959,11 @@ export function createImportQueries({
         return refuse("people_import_not_ready");
       }
 
-      const { importId, fileId, expectedRevision, separator } = request.data;
+      const { importId, fileId, expectedRevision, separator, sheet } =
+        request.data;
 
-      const found = await createFileRecords(client, subject.tenantId).read(
-        importId,
-      );
+      const files = createFileRecords(client, subject.tenantId);
+      const found = await files.read(importId);
 
       if (found.outcome === "refused") {
         return found;
@@ -1916,14 +1971,29 @@ export function createImportQueries({
 
       if (
         found.fileId !== fileId ||
-        found.importRevision !== expectedRevision
+        found.importRevision !== expectedRevision ||
+        sheet !== found.file?.sheet ||
+        (found.file?.type === "xlsx" && separator !== undefined) ||
+        (sheet !== undefined && separator !== undefined)
       ) {
         return refuse("changed_elsewhere");
       }
 
       const file = await openCleanFile(owners, found.file, []);
 
-      return "outcome" in file ? file : await readFileStart(file, separator);
+      if ("outcome" in file) {
+        return file;
+      }
+
+      if (!holdsSheets(file)) {
+        return await readFileStart(file, separator);
+      }
+
+      const first = await files.firstRows(importId, file.stored);
+
+      return first.outcome === "refused"
+        ? first
+        : { separator: null, rows: first.rows };
     },
 
     async readProblems(

@@ -123,7 +123,6 @@ describe("#2560 the routes", () => {
       ["suggested", ["A", "O", "B"]],
       [undefined, ["38", "41", "44"]],
       [undefined, ["Sings"]],
-      [undefined, []],
     ]);
     expect(text).not.toMatch(/score|confidence|similarity|percent/iu);
   });
@@ -216,7 +215,6 @@ describe("#2560 the routes", () => {
 
     expect(columns.map(({ header }) => header)).toEqual([
       "First name",
-      "",
       "",
       "",
       "",

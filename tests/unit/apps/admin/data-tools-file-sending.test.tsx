@@ -580,9 +580,7 @@ describe("#2558 files of several types at once", () => {
   ])("says that it takes one at a time: %s", async (_name, files) => {
     await give(...files());
 
-    expect(
-      screen.getByText("We take one CSV, TSV or text file at a time."),
-    ).toBeDefined();
+    expect(screen.getByText("We take one file at a time.")).toBeDefined();
     expect(screen.queryByText(/^We can't read this type/u)).toBeNull();
   });
 

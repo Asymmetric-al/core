@@ -119,6 +119,7 @@ const importWith = (
     lockedFields: [],
     mapping: {
       headerRow: 1,
+      sheet: null,
       separator: ",",
       confirmed,
       columns: [...columns],

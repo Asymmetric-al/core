@@ -28,6 +28,7 @@ const MACRO_PART = /macrosheet|vbaProject/iu;
 const MACRO_FILE = /(?:^|\/)vbaProject\.bin$/iu;
 
 const ENTRY_BYTES = 128;
+const MAX_SHEET_NAME_CHARACTERS = 255;
 
 const ZIP_START = Buffer.from("PK\u0003\u0004");
 const COMPOUND_START = Buffer.from("D0CF11E0A1B11AE1", "hex");
@@ -338,9 +339,19 @@ async function readSheets(
 
                     budget.take(ENTRY_BYTES + name.length * 2);
 
+                    const sheetName = detached(unescapeText(name));
+                    const characters = sheetName.match(/./gsu)?.length ?? 0;
+
+                    if (
+                      characters === 0 ||
+                      characters > MAX_SHEET_NAME_CHARACTERS
+                    ) {
+                      damaged();
+                    }
+
                     sheets.push({
                       ordinal: sheets.length + 1,
-                      name: detached(unescapeText(name)),
+                      name: sheetName,
                       visibility: visibilityOf(state),
                       selectable,
                       member: selectable ? memberOf(relation) : null,
@@ -386,7 +397,7 @@ export async function openWorkbook(
     throw new WorkbookStopError("not_a_workbook");
   }
 
-  const archive = await openArchive(bytes, bounds.workbook);
+  const archive = await openArchive(bytes, bounds.workbook, source.checkpoint);
   const budget = createBudget(bounds.workbook.maxHeldBytes, "tables_exceeded");
   const typeOf = await readTypes(archive, bounds, budget);
 

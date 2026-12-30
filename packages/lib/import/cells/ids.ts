@@ -4,6 +4,7 @@ export interface FoundRows {
 }
 
 export interface IdFindings {
+  readonly padded?: FoundRows | undefined;
   readonly scientific: FoundRows | null;
   readonly decimal: FoundRows | null;
   readonly lostZeros: (FoundRows & { readonly length: number }) | null;
@@ -53,6 +54,7 @@ export function createRowNames() {
 }
 
 export function createIdFindings() {
+  const padded = createRowNames();
   const scientific = createRowNames();
   const decimal = createRowNames();
   const byLength = new Map<number, ReturnType<typeof createRowNames>>();
@@ -60,12 +62,18 @@ export function createIdFindings() {
   let isAllDecimal = true;
 
   return {
-    add(cell: string, row: number): void {
+    add(cell: string, row: number, hasPadding = false): void {
       const typed = cell.trim();
       isAllDecimal &&= DECIMAL_ID.test(typed);
 
       if (isAllDecimal) {
         decimal.add(row);
+      }
+
+      if (hasPadding) {
+        padded.add(row);
+
+        return;
       }
 
       if (typed.length > LONGEST_ID) {
@@ -86,6 +94,7 @@ export function createIdFindings() {
     },
 
     found(): IdFindings {
+      const paddedRows = padded.found();
       const [length = 0, ...others] = zeroLengths;
 
       const shorter = [...byLength].flatMap(([digits, names]) => {
@@ -104,6 +113,7 @@ export function createIdFindings() {
       }
 
       return {
+        ...(paddedRows && { padded: paddedRows }),
         scientific: scientific.found(),
         decimal: isAllDecimal ? decimal.found() : null,
         lostZeros:

@@ -190,11 +190,21 @@ export type Reading =
 export const groupsOf = (
   bytes: Uint8Array,
   profile = profileWith(),
-  { sheet = 1, headerRow = 1, size = 65_536 } = {},
+  {
+    sheet = 1,
+    headerRow = 1,
+    findingHeader,
+    size = 65_536,
+  }: {
+    readonly sheet?: number;
+    readonly headerRow?: number;
+    readonly findingHeader?: boolean;
+    readonly size?: number;
+  } = {},
 ) =>
   readWorkbookInParts(
     { sourceRef: "ref", sourceDigest: "digest", parts: inPieces(bytes, size) },
-    { sheet, headerRow },
+    { sheet, headerRow, findingHeader },
     profile,
   );
 

@@ -134,7 +134,7 @@ export function describeImports(
           { row: 1, cells: ["Export of 1 May"] },
           {
             row: 2,
-            cells: ["First name", "Last Name", "Email", "Shoe size", ""],
+            cells: ["First name", "Last Name", "Email", "Shoe size"],
           },
           { row: 3 },
           { row: 4 },
@@ -168,7 +168,6 @@ export function describeImports(
               },
               { column: 3, header: "Email", proposed: "email", field: null },
               { column: 4, header: "Shoe size", proposed: null, field: null },
-              { column: 5, header: "", empty: true, proposed: null },
             ],
           },
         },
@@ -365,13 +364,14 @@ export function describeImports(
       expect(s.calls).not.toContain("read");
     });
 
-    it("refuses a file that is too large or of another type before it is stored", async () => {
+    it("refuses an oversized or unsupported file before it is stored", async () => {
       const s = stage(world);
       const draft = await start(s);
 
       for (const [fileType, sizeBytes, code] of [
         ["csv", 3_000_000_000, "file_too_large"],
-        ["xlsx", 10, "file_type_not_readable"],
+        ["xlsx", 50_000_001, "excel_file_too_large"],
+        ["pdf", 10, "request_refused"],
       ] as const) {
         await expect(
           s.commands.startUpload(s.caller(), {
