@@ -11,7 +11,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
 import AccountingPage from "../../../../../apps/admin/app/(app)/accounting/page-client";
-import { openingDates } from "../../../../../apps/admin/app/(app)/accounting/books-words";
+import {
+  EARLIER_RECORDS,
+  openingDates,
+} from "../../../../../apps/admin/app/(app)/accounting/books-words";
 import {
   QueryClient,
   QueryClientProvider,
@@ -21,6 +24,7 @@ import {
   BOOKS_CHANGED,
   BOOKS_OVERTAKEN,
   BOOKS_REFUSED,
+  booksActivitySchema,
 } from "../../../../../packages/api/src/admin/accounting/answer";
 import type {
   AccountingBooks,
@@ -433,6 +437,12 @@ describe("AL-3702: where a legal entity's books are kept", () => {
       expect(sent).not.toHaveBeenCalled();
     },
   );
+
+  it("has one row for every kind of activity the server can report", () => {
+    expect(
+      EARLIER_RECORDS.flatMap(({ activity }) => activity ?? []).toSorted(),
+    ).toEqual(booksActivitySchema.options.toSorted());
+  });
 
   it("offers the first day of this and the next fiscal year only", () => {
     expect(openingDates("2026-12-24", 1)).toEqual(["2026-01-01", "2027-01-01"]);
