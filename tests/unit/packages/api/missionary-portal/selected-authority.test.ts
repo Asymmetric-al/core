@@ -142,6 +142,8 @@ function fieldPolicyQuery(params: URLSearchParams) {
         "has_active_pledge",
       ],
     ],
+    ["parties", ["party_kind"]],
+    ["org_profiles", ["org_type", "legal_name"]],
   ]);
 
   const record = params.get("record_type");

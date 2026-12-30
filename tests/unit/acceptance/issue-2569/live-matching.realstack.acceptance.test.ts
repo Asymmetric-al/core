@@ -132,7 +132,7 @@ describe.skipIf(!ADMIN_URL)("#2569 live matching on a real database", () => {
       .slice(0, 16);
 
     expect({ [CRM_PEOPLE_RULES]: digest }).toEqual({
-      "crm-people-rules-5": "1b7fd3121a5e01ee",
+      "crm-people-rules-6": "9d52017dd853108e",
     });
   });
 
