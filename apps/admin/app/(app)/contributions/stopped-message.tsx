@@ -13,7 +13,10 @@ export function StoppedMessage({
   titleId: string;
 }) {
   const { formatDate } = useLocaleFormat();
-  const words = stoppedMessageWords(message);
+
+  const words = stoppedMessageWords(message, (at) =>
+    formatDate(at, { dateStyle: "long" }),
+  );
 
   return (
     <div className="grid gap-2 text-sm">

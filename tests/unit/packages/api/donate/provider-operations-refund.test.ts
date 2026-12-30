@@ -9,6 +9,7 @@ import {
   invalid,
   loseAfterActing,
   rateLimited,
+  refundPage,
   serverError,
   succeed,
 } from "../../../../fixtures/stripe-provider-fake";
@@ -54,7 +55,7 @@ const refunded = (response: Record<string, Json> = {}) =>
   });
 
 async function run(
-  over: Record<string, Json | undefined> = {},
+  claimBody: Record<string, Json | undefined> = claim,
   reply: FakeBehaviour = refunded(),
 ) {
   const fake = createStripeProviderFake();
@@ -62,9 +63,7 @@ async function run(
 
   const rpc = vi.fn(async (name: string) => ({
     data:
-      name === "claim_provider_operation"
-        ? { ...claim, ...over }
-        : { outcome: "linked" },
+      name === "claim_provider_operation" ? claimBody : { outcome: "linked" },
     error: null,
   }));
 
@@ -114,7 +113,7 @@ describe("connected refund dispatch", () => {
       },
     },
   ])("refuses an invalid frozen claim before sending", async (over) => {
-    expect((await run(over)).requests).toEqual([]);
+    expect((await run({ ...claim, ...over })).requests).toEqual([]);
   });
 
   it.each<[string, "unknown" | "not_performed", string, FakeBehaviour]>([
@@ -183,7 +182,7 @@ describe("connected refund dispatch", () => {
       vi.useRealTimers();
     });
 
-    const pending = run({}, reply);
+    const pending = run(claim, reply);
     await vi.advanceTimersByTimeAsync(45_000);
     const { requests, rpc } = await pending;
 
@@ -270,7 +269,10 @@ describe("reading a connected payment's refunds", () => {
       timeoutMs: 1000,
     });
 
-    expect(rows).toEqual([{ ...untagged, metadata: {} }, record]);
+    expect(rows).toEqual([
+      { ...untagged, charge: null, metadata: {} },
+      { ...record, charge: null },
+    ]);
     expect(fake.requests()).toHaveLength(1);
   });
 
@@ -280,6 +282,99 @@ describe("reading a connected payment's refunds", () => {
     created: 1_767_441_600,
     amount: -7000,
   };
+
+  const readRefunds = (data: unknown[]) =>
+    run(
+      {
+        outcome: "refund_read",
+        operation_id: operation,
+        attempt: claim.attempt,
+        provider_account: account,
+        payment_intent: pi,
+        livemode: false,
+      },
+      refundPage(data),
+    );
+
+  it("keeps each refund's charge and creation time when supplied in a parked read", async () => {
+    const untagged = { ...record, metadata: {} };
+
+    const observed = {
+      ...untagged,
+      id: "re_observed",
+      charge: "ch_Other42",
+      created: 1_767_441_555,
+    };
+
+    const dated = { ...untagged, id: "re_dated", created: 1_767_441_523 };
+    const undated = { ...untagged, id: "re_undated", charge: "ch_7" };
+
+    const { requests, rpc } = await readRefunds([
+      { ...observed, balance_transaction: change, description: "ignored" },
+      { ...dated, charge: null },
+      undated,
+      record,
+    ]);
+
+    expect(requests.map((request) => request.method)).toEqual(["GET"]);
+    expect(rpc.mock.lastCall).toStrictEqual([
+      "record_provider_operation_result",
+      {
+        p_operation_id: operation,
+        p_attempt: claim.attempt,
+        p_result: {
+          result: "refund_read",
+          account,
+          payment_intent: pi,
+          complete: true,
+          refunds: [
+            {
+              ...observed,
+              balance_transaction: "txn_left",
+              balance_transaction_created: 1_767_441_600,
+            },
+            { ...dated, charge: null },
+            undated,
+            { ...record, charge: null },
+          ],
+        },
+      },
+    ]);
+  });
+
+  it.each([
+    { charge: "" },
+    { charge: "ch_" },
+    { charge: "pi_other" },
+    { charge: "ch_bad_id" },
+    { charge: "ch_é" },
+    { charge: 0 },
+    { charge: { id: "ch_other" } },
+    { created: 1.5 },
+  ])(
+    "reports the whole parked read as incomplete for %j",
+    async (invalidRow) => {
+      const { result, rpc } = await readRefunds([
+        record,
+        { ...record, id: "re_other", metadata: {}, ...invalidRow },
+      ]);
+
+      expect(result).toMatchObject({
+        sent: false,
+        readFailure: { message: "refund_read_failed" },
+      });
+      expect(rpc).toHaveBeenLastCalledWith("record_provider_operation_result", {
+        p_operation_id: operation,
+        p_attempt: claim.attempt,
+        p_result: {
+          result: "refund_read",
+          account,
+          payment_intent: pi,
+          complete: false,
+        },
+      });
+    },
+  );
 
   it.each([
     [
@@ -295,44 +390,11 @@ describe("reading a connected payment's refunds", () => {
   ])(
     "asks when the money left and reports the change of the balance that came %s",
     async (_name, balance_transaction, reported) => {
-      const { operation_id, attempt, provider_account, livemode } = claim;
-      const fake = createStripeProviderFake();
-      fake.script(
-        answer({
-          status: 200,
-          body: { ...page, data: [{ ...record, balance_transaction }] },
-        }),
-      );
+      const { requests, rpc } = await readRefunds([
+        { ...record, balance_transaction },
+      ]);
 
-      const rpc = vi.fn(async (name: string) => ({
-        data:
-          name === "claim_provider_operation"
-            ? {
-                outcome: "refund_read",
-                operation_id,
-                attempt,
-                provider_account,
-                payment_intent: pi,
-                livemode,
-              }
-            : { outcome: "linked" },
-        error: null,
-      }));
-
-      await runProviderOperation({
-        rpc,
-        adapter: createStripePaymentAdapter({
-          secretKey: "sk_test_provider_fake",
-          transport: fake.transport,
-        }),
-        operationId: operation,
-        budgetMs: 45_000,
-      });
-
-      const asked = new URL(
-        fake.requests()[0]?.path ?? "",
-        "https://api.stripe.com",
-      );
+      const asked = new URL(requests[0]?.path ?? "", "https://api.stripe.com");
 
       expect([...asked.searchParams]).toEqual([
         ["payment_intent", pi],
@@ -341,13 +403,13 @@ describe("reading a connected payment's refunds", () => {
       ]);
       expect(rpc).toHaveBeenLastCalledWith("record_provider_operation_result", {
         p_operation_id: operation,
-        p_attempt: attempt,
+        p_attempt: claim.attempt,
         p_result: {
           result: "refund_read",
           account,
           payment_intent: pi,
           complete: true,
-          refunds: [{ ...record, ...reported }],
+          refunds: [{ ...record, ...reported, charge: null }],
         },
       });
     },
