@@ -1040,7 +1040,7 @@ describe.skipIf(!ADMIN_URL)(
 
     it("rolls back and reapplies an unused installation, refusing to discard active evidence", async () => {
       const { db, url } = bench;
-      const migration = "20270357366709_al2683_journal_handover.sql";
+      const migration = "20270357366692_al2683_journal_handover.sql";
       const down = migrationBody(`supabase/migrations/rollback_${migration}`);
 
       await db.query("begin");

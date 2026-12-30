@@ -7,9 +7,9 @@
 -- SELECT pg_catalog.to_regclass('private.outside_journal_sources') IS NOT NULL AS committed;
 -- Check ends
 -- If true, follow docs/ops/release-job.md for a missing ledger row, version
--- 20270357366709. Otherwise retry after resolving the failure.
+-- 20270357366692. Otherwise retry after resolving the failure.
 -- Grants: docs/security/function-execute-grants/al-2683-journal-handover.md.
--- Down: rollback_20270357366709_al2683_journal_handover.sql
+-- Down: rollback_20270357366692_al2683_journal_handover.sql
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 SET LOCAL search_path = '';
