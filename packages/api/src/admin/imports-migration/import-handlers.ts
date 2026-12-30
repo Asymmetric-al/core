@@ -999,11 +999,15 @@ export function createImportHandlers({
     },
 
     async outcomes(asked: ReviewRequest): Promise<NextResponse> {
-      const page = await queries.readOutcomes(asked, {
-        importId: foundImport(asked.request),
-        outcome: asked.request.nextUrl.searchParams.get("outcome"),
-        afterRow: afterRowOf(asked.request),
-      });
+      const page = await queries.readOutcomes(
+        asked,
+        {
+          importId: foundImport(asked.request),
+          outcome: asked.request.nextUrl.searchParams.get("outcome"),
+          afterRow: afterRowOf(asked.request),
+        },
+        { hidden: await hidesValues(asked.request, asked.subject) },
+      );
 
       requireAccepted(page);
 

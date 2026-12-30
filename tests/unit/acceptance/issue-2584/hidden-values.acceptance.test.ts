@@ -1,0 +1,179 @@
+import { NextRequest } from "next/server";
+import { beforeEach, describe, expect, it } from "vitest";
+
+import { GET as readOutcomes } from "../../../../apps/admin/app/api/admin/data-tools/imports/[importId]/outcomes/route";
+import { GET as readRows } from "../../../../apps/admin/app/api/admin/data-tools/imports/[importId]/rows/route";
+import {
+  HIDE_VALUES_COOKIE,
+  hiddenFor,
+  hidesValues,
+} from "../../../../packages/api/src/admin/imports-migration/hide-values";
+import {
+  outcomesAnswer,
+  rowsAnswer,
+} from "../../../../packages/api/src/admin/imports-migration/import-answers";
+import { runWithImportPorts } from "../../../../packages/api/src/admin/imports-migration/import-bindings";
+import {
+  ADDITION_WORDS,
+  EMAIL_LEFT_OUT_WORDS,
+  restrictionsNotSaved,
+} from "../../../../packages/api/src/admin/imports-migration/import-words";
+import {
+  assignmentId,
+  callerHeaders,
+  offlineCaller,
+  tenantId,
+  userId,
+} from "../../../../packages/api/tests/unit/offline-supabase";
+import { answerRpc } from "../issue-2552/harness";
+import { stage, turnOn } from "../issue-2557/harness";
+import type { Stage } from "../issue-2557/harness";
+import { memoryWorld } from "../issue-2557/memory-world";
+import { idOf, knownPeople } from "../issue-2568/known-people";
+import { importRun } from "../issue-2580/import-run";
+import type { ImportRun } from "../issue-2580/import-run";
+
+const PERSON = "00000000-0000-4000-8000-000000000011";
+const SESSION = "session-signal";
+const UNSAVED = restrictionsNotSaved(["No mail"]);
+
+type Route = (request: NextRequest) => Promise<Response>;
+
+describe("#2584 what a note may say while values are hidden", () => {
+  let s: Stage;
+  let people: ReturnType<typeof knownPeople>;
+  let run: ImportRun;
+
+  beforeEach(async () => {
+    const world = memoryWorld(tenantId, PERSON, { assignmentId, userId });
+    await turnOn(world);
+    s = stage(world);
+    people = knownPeople(s);
+    run = importRun(world, s);
+
+    offlineCaller(
+      async (_url, request) =>
+        await answerRpc(world.backend, { staffOf: tenantId }, request),
+    );
+  });
+
+  const ask = async (route: Route, path: string, isHidden: boolean) => {
+    const response = await runWithImportPorts(
+      {
+        ...s.ports,
+        hidesValues: async (request, subject) =>
+          await Promise.resolve(
+            hidesValues(
+              request.cookies.get(HIDE_VALUES_COOKIE)?.value,
+              subject,
+              SESSION,
+            ),
+          ),
+        later: () => {},
+      },
+      async () =>
+        await route(
+          new NextRequest(
+            `http://localhost/api/admin/data-tools/imports/${path}`,
+            {
+              headers: {
+                ...callerHeaders(),
+                ...(isHidden && {
+                  cookie: `${HIDE_VALUES_COOKIE}=${hiddenFor(s.caller().subject, SESSION)}`,
+                }),
+              },
+            },
+          ),
+        ),
+    );
+
+    expect(response.status).toBe(200);
+    const body: unknown = await response.json();
+
+    return body;
+  };
+
+  const results = async (id: string, outcome: string, isHidden: boolean) =>
+    outcomesAnswer.parse(
+      await ask(readOutcomes, `${id}/outcomes?outcome=${outcome}`, isHidden),
+    ).rows;
+
+  const review = async (id: string, group: string, isHidden: boolean) =>
+    rowsAnswer.parse(
+      await ask(readRows, `${id}/rows?planRevision=1&group=${group}`, isHidden),
+    ).rows;
+
+  it("doesn't repeat what the file says about No mail in the results", async () => {
+    const ana = people.know("Ana");
+
+    const { id } = await run.planned([
+      { first_name: "Ana", phone: "555-0199", no_mail: "yes" },
+    ]);
+
+    s.crm.gone.add(ana);
+    await run.confirm(id);
+    await run.drainAll();
+
+    const [open] = await results(id, "not_filled_in", false);
+    expect(open).toMatchObject({ row: 2, notes: [UNSAVED] });
+    await expect(results(id, "not_filled_in", true)).resolves.toEqual([
+      { ...open, notes: [] },
+    ]);
+  });
+
+  it("doesn't say that a person asked not to be contacted", async () => {
+    people.know("Ana");
+    people.askNoContact("Ana");
+
+    const { id } = await run.planned([
+      { first_name: "Ana", phone: "555-0199" },
+    ]);
+
+    const [planned] = await review(id, "fill_in", false);
+    expect(planned?.notice).toBe(ADDITION_WORDS.doNotContact);
+    const [hidden] = await review(id, "fill_in", true);
+    expect(hidden).toMatchObject({ row: 2, group: "fill_in" });
+    expect(hidden?.notice).toBeUndefined();
+
+    await run.confirm(id);
+    await run.drainAll();
+
+    const [open] = await results(id, "filled_in", false);
+    expect(open?.notes).toEqual([ADDITION_WORDS.doNotContact]);
+    await expect(results(id, "filled_in", true)).resolves.toEqual([
+      { ...open, notes: [] },
+    ]);
+  });
+
+  it("doesn't say that nobody shares the household ID", async () => {
+    const { id } = await run.planned([{ first_name: "Ana", household: "H1" }]);
+
+    const [planned] = await review(id, "new", false);
+    expect(planned?.notice).toBe(ADDITION_WORDS.householdAlone);
+    const [hidden] = await review(id, "new", true);
+    expect(hidden).toMatchObject({ row: 2, group: "new" });
+    expect(hidden?.notice).toBeUndefined();
+
+    await run.confirm(id);
+    await run.drainAll();
+
+    const [open] = await results(id, "added", false);
+    expect(open?.notes).toEqual([ADDITION_WORDS.householdAlone]);
+    await expect(results(id, "added", true)).resolves.toEqual([
+      { ...open, notes: [] },
+    ]);
+  });
+
+  it("still says that an email address was left out", async () => {
+    s.answers.next = () => ({
+      outcome: "added",
+      personId: idOf("Ben"),
+      leftOut: ["email"],
+    });
+    const id = await run.imported([{ first_name: "Ben" }]);
+
+    await expect(results(id, "added", true)).resolves.toMatchObject([
+      { row: 2, notes: [EMAIL_LEFT_OUT_WORDS.inResults] },
+    ]);
+  });
+});

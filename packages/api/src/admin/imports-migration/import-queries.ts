@@ -1194,7 +1194,11 @@ const rowNotice = (
 function rowView(
   row: ReviewRow,
   sights: Sights,
-  { seesCells, mayDecide }: { seesCells: boolean; mayDecide: boolean },
+  {
+    seesCells,
+    mayDecide,
+    showsValues,
+  }: { seesCells: boolean; mayDecide: boolean; showsValues: boolean },
   fields: KnownFields,
   protectedColumns: readonly ProtectedColumn[],
   fitting: ReadonlyMap<number, number>,
@@ -1262,10 +1266,15 @@ function rowView(
     ? [WITHHELD_ROW_WORDS]
     : [
         ...(without === undefined ? [] : [without]),
-        ...(comparesMatch && !matches && isRestricted(row, sights)
+        ...(showsValues &&
+        comparesMatch &&
+        !matches &&
+        isRestricted(row, sights)
           ? [ADDITION_WORDS.doNotContact]
           : []),
-        ...(COUNTED_IN_HOUSEHOLD.has(row.group) && isAlone(row, fields, locked)
+        ...(showsValues &&
+        COUNTED_IN_HOUSEHOLD.has(row.group) &&
+        isAlone(row, fields, locked)
           ? [ADDITION_WORDS.householdAlone]
           : []),
       ];
@@ -1426,18 +1435,25 @@ function outcomeRow(
   row: ReviewRow,
   outcome: RowOutcome,
   sights: Sights,
-  { fields, seesCells }: { fields: KnownFields; seesCells: boolean },
+  {
+    fields,
+    seesCells,
+    showsValues,
+  }: { fields: KnownFields; seesCells: boolean; showsValues: boolean },
 ): OutcomeView["rows"][number] {
   const { outcome_code: code } = row;
   const reason = code === null ? null : reasonWords(code, outcome);
+  const tellsCells = seesCells && showsValues;
 
   const notes = [
     ...(leavesEmailOut(row) ? [EMAIL_LEFT_OUT_WORDS.inResults] : []),
-    ...(seesCells ? unsavedRestrictions(row, outcome, fields) : []),
-    ...(seesCells && isAlone(row, fields)
+    ...(tellsCells ? unsavedRestrictions(row, outcome, fields) : []),
+    ...(tellsCells && isAlone(row, fields)
       ? [ADDITION_WORDS.householdAlone]
       : []),
-    ...(isRestricted(row, sights) ? [ADDITION_WORDS.doNotContact] : []),
+    ...(showsValues && isRestricted(row, sights)
+      ? [ADDITION_WORDS.doNotContact]
+      : []),
   ];
 
   if (outcome === "not_added" || outcome === "not_filled_in") {
@@ -2895,7 +2911,7 @@ export function createImportQueries({
           rowView(
             row,
             sights,
-            { seesCells, mayDecide },
+            { seesCells, mayDecide, showsValues: !hidden },
             known,
             protectedColumns,
             fitting,
@@ -2912,6 +2928,7 @@ export function createImportQueries({
     async readOutcomes(
       caller: ReviewCaller,
       given: Json,
+      { hidden = false }: { readonly hidden?: boolean } = {},
     ): Promise<OutcomeView | Refused> {
       const { subject, client } = caller;
       const refused = await refusedOneImport(subject);
@@ -2991,6 +3008,7 @@ export function createImportQueries({
           const result = outcomeRow(row, outcome, sights, {
             fields,
             seesCells,
+            showsValues: !hidden,
           });
 
           if (duplicate === "unfinished") {
