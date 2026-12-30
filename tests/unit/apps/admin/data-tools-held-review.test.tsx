@@ -331,12 +331,22 @@ describe("#2579 the held rows a person can review", () => {
     await openReview(server);
     expect(screen.getByText(openRow.says)).toBeTruthy();
     const reads = server.askedFor("GET").length;
-    server.shows(
-      finished(0, 0, {
-        ownReviews: [storedRow],
-        outcomes: { ...NO_OUTCOMES, written: 2, filledIn: 1, inReview: 1 },
-      }),
-    );
+    server.on("GET", () => {
+      server.shows(
+        finished(0, 0, {
+          ownReviews: [storedRow],
+          outcomes: { ...NO_OUTCOMES, written: 2, filledIn: 1, inReview: 1 },
+        }),
+      );
+
+      return answer(
+        finished(1, 0, {
+          reviewsHeld: undefined,
+          reviewEnded: true,
+          ownReviews: [storedRow],
+        }),
+      );
+    });
     await pass(2100);
     expect(
       within(
@@ -344,13 +354,68 @@ describe("#2579 the held rows a person can review", () => {
       ).getByText(storedRow.says),
     ).toBeTruthy();
     expect(screen.getByRole("heading", { name: "Filled in" })).toBeTruthy();
-    expect(server.askedFor("GET")).toHaveLength(reads + 1);
+    expect(server.askedFor("GET")).toHaveLength(reads + 2);
     await pass(6000);
-    expect(server.askedFor("GET")).toHaveLength(reads + 1);
+    expect(server.askedFor("GET")).toHaveLength(reads + 2);
     await readAgain();
     expect(
       server.messages.filter((line) => line.includes(storedRow.says)),
     ).toHaveLength(1);
+  });
+
+  it("rereads the list if the first progress after submission already says the row is saved", async () => {
+    holding(server, eligible(5), held(9));
+    server.on("POST held-rows", () => {
+      server.shows(finished(1, 0, { ownReviews: [storedRow] }));
+      server.on("GET held-rows", () => {
+        server.on("GET held-rows", () => answer(listOf([held(9)])));
+
+        return answer(
+          listOf([{ ...held(5), open: "own", choices: [] }, held(9)]),
+        );
+      });
+
+      return answer({ ...saved(), refused: [] });
+    });
+    await openReview(server);
+    await press(choose(5));
+    await press(button("Bring in 1 row"));
+
+    expect(screen.queryByText(openRow.says)).toBeNull();
+    expect(screen.getByText(storedRow.says)).toBeTruthy();
+    expect(remembered()).not.toContain("Person 5");
+    expect(leaveOutButtons()).toEqual([button("Leave out row 9")]);
+  });
+
+  it("keeps Stop and the latest authorized progress when the list alone fails", async () => {
+    holding(server, { ...held(5), open: "own", choices: [] });
+    server.shows(
+      finished(1, 0, { ownReviews: [openRow], stopReviewId: workId }),
+    );
+    await openReview(server);
+    await pass(1000);
+    server.on("GET held-rows", () => refuse("temporarily_unavailable"));
+    await readAgain();
+
+    expect(notices()).toEqual([NOT_LOADED]);
+    expect(remembered()).not.toContain("Person 5");
+    expect(
+      within(
+        screen.getByRole("region", { name: HELD_REVIEW_WORDS.title }),
+      ).getByText(openRow.says),
+    ).toBeTruthy();
+    expect(button("Stop bringing in rows")).toBeTruthy();
+
+    server.on("GET held-rows", () =>
+      answer(listOf([{ ...held(5), open: "own", choices: [] }])),
+    );
+    await press(button(PAGE_WORDS.tryAgain));
+    await pass(1000);
+
+    expect(
+      server.messages.filter((line) => line.includes(openRow.says)),
+    ).toHaveLength(1);
+    expect(button("Stop bringing in rows")).toBeTruthy();
   });
 
   it("offers Stop only for the open request and keeps another person's work out of the choices", async () => {

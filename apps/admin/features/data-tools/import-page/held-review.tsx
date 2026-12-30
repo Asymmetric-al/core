@@ -46,7 +46,7 @@ import { sightOf, useSight } from "./hidden-values";
 import {
   bringInHeldRows,
   stopHeldReview,
-  rowsKey,
+  importKey,
   leaveOutHeldRow,
   readHeldRows,
   refusalOf,
@@ -402,7 +402,9 @@ export function HeldReview({
   }
 
   const own =
-    valuesHidden || view.hidden || failed ? undefined : view.ownReviews;
+    valuesHidden || view.hidden || isWithdrawn(pages.error)
+      ? undefined
+      : view.ownReviews;
 
   const progress =
     own?.filter(
@@ -540,14 +542,9 @@ export function HeldReview({
 
     announce(changed.map(({ says }) => says).join(" "));
 
-    if (before?.some(({ state }) => state === "open")) {
+    if (changed.some(({ state }) => state !== "open")) {
       runDetached(
-        client.invalidateQueries({
-          queryKey: resultRowsKey(view.id, view.hidden),
-        }),
-      );
-      runDetached(
-        client.invalidateQueries({ queryKey: rowsKey(view.id, view.hidden) }),
+        client.invalidateQueries({ queryKey: importKey(view.id, view.hidden) }),
       );
       runDetached(
         client.invalidateQueries({ queryKey: ["data-tools", "imports-list"] }),

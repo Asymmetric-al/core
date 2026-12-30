@@ -232,7 +232,10 @@ export function Results({
 
   const others = summary.filter(
     ({ code }) =>
-      code === "no_change" || code === "left_out" || code === "held",
+      code === "no_change" ||
+      code === "left_out" ||
+      code === "held" ||
+      (addsOnly && code === "kept"),
   );
 
   const pending = summary.filter(
