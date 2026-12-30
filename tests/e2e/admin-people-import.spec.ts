@@ -1345,6 +1345,228 @@ test("#2575 refuses a choice on an old page, keeps the colleague's choice and ne
   expect(imports().failures).toEqual([]);
 });
 
+const choiceForEmployer = (page: Page) =>
+  page.getByRole("radiogroup", {
+    name: "Employer Use as Employer",
+    exact: true,
+  });
+
+const WARNS = /(?:^|\s)bg-warning(?:\s|$)/u;
+
+const openAsAdmin = async (page: Page) => {
+  await imports().seatAt(page, FIRST_PERSON);
+  await imports().become("admin");
+};
+
+for (const width of [1280, 390]) {
+  test(`#2575 replaces what is in Asym after a warning, with the keyboard at ${width} px`, async ({
+    page,
+  }) => {
+    test.setTimeout(480_000);
+    await page.setViewportSize({ width, height: 800 });
+    await openAsAdmin(page);
+    const people = peopleInAsym(imports());
+    const ana = people.know("Ana", { employer: "Staff entry" });
+    const ben = people.know("Ben");
+    const dee = people.know("Dee", { employer: "Eastside" });
+
+    await startImport(page);
+    await giveFile(
+      page,
+      "people.csv",
+      addressFile([
+        { first_name: "Ana", employer: "Northside", tag: "", no_mail: "" },
+        { first_name: "Ben", employer: "Northside", tag: "", no_mail: "" },
+        { first_name: "Cy", employer: "Southside", tag: "", no_mail: "yes" },
+        { first_name: "Dee", employer: "", tag: "Spring", no_mail: "" },
+      ]).file,
+    );
+    await confirmEach(page);
+
+    const columns = page.getByRole("region", {
+      name: "What we do with each column",
+    });
+
+    const employer = choiceForEmployer(page);
+    const replace = employer.getByRole("radio", { name: "Replace" });
+    const total = "1 existing value will change";
+
+    await expect(employer.getByRole("radio")).toHaveCount(3);
+    await expect(
+      employer.getByRole("radio", { name: "Fill empty only" }),
+    ).toBeChecked();
+    await expect(columns.getByRole("radio", { name: "Replace" })).toHaveCount(
+      2,
+    );
+    await expect(button(page, "Add 1 person and update 2")).not.toHaveClass(
+      WARNS,
+    );
+
+    await pressRadio(page, replace);
+    await expect(employer).toHaveAccessibleDescription(
+      "The next check shows how many existing values will change.",
+    );
+    await expect(replace).toBeFocused();
+    await expect(page.getByRole("button", { name: /^Add/ })).toHaveCount(0);
+    await picture(page, "replace-chosen");
+    await page.setViewportSize({ width, height: 800 });
+
+    await press(page, button(page, "Check the rows again"));
+    await expect(heading(page, "Review and import")).toBeFocused();
+    await expect(employer).toHaveAccessibleDescription(total);
+    await press(page, page.getByRole("link", { name: /^Will be filled in/ }));
+    await expect(heading(page, "Row 2")).toBeVisible();
+    await expect(page.getByText("Replaces what is in Asym now.")).toHaveCount(
+      1,
+    );
+    await picture(page, "replace-counted");
+    await page.setViewportSize({ width, height: 800 });
+
+    const start = button(page, `Add 1 person and update 3: ${total}`);
+
+    await expect(start).toHaveClass(WARNS);
+    await press(page, start);
+    await expect(page.getByText("You can leave this page.")).toBeVisible();
+    await imports().finish();
+    await expect(
+      page.getByText("4 of 4 rows finished", { exact: true }),
+    ).toBeVisible();
+    await expect(
+      page
+        .getByRole("list", { name: "Who did what" })
+        .getByText(`${FIRST_PERSON}: Confirmed the import with Replace`),
+    ).toBeVisible();
+    await checkEachWidth(page, width);
+
+    const { crm, permissions } = imports();
+
+    const employerOf = (person: string) =>
+      crm.personOf(person).fields.get("employer")?.value;
+
+    expect([ana, ben, dee].map((person) => employerOf(person))).toEqual([
+      "Northside",
+      "Northside",
+      "Eastside",
+    ]);
+    expect(permissions.uses.map(({ key }) => key)).toEqual([
+      "imports.replace_values",
+    ]);
+    expect(crm.outbox).toEqual([]);
+    expect(imports().failures).toEqual([]);
+  });
+}
+
+test("#2575 shows a colleague's Replace to a person who can only take it back", async ({
+  browser,
+  page,
+}) => {
+  test.setTimeout(480_000);
+  const own = imports();
+  await openAsAdmin(page);
+  const people = peopleInAsym(own);
+  const ana = people.know("Ana", { employer: "Staff entry" });
+
+  await startImport(page);
+  await giveFile(
+    page,
+    "people.csv",
+    addressFile([{ first_name: "Ana", employer: "Northside", tag: "Spring" }])
+      .file,
+  );
+  await confirmEach(page);
+  await choiceForEmployer(page).getByRole("radio", { name: "Replace" }).click();
+  await button(page, "Check the rows again").click();
+
+  const start = button(page, "Update 1 person: 1 existing value will change");
+  await expect(start).toBeVisible();
+
+  const context = await browser.newContext();
+
+  try {
+    await hideNextDevOverlay(context);
+    const second = await context.newPage();
+    await openAs(second, baseURL(), "manage", {
+      startedImport: own.startedImport(),
+    });
+    await own.seatAt(second, SECOND_PERSON);
+    await second.goto(page.url());
+
+    const group = choiceForEmployer(second);
+    const fillEmpty = group.getByRole("radio", { name: "Fill empty only" });
+
+    await expect(group).toHaveAccessibleDescription(
+      "Replace 1 existing value will change This column is set to Replace. You can change that, but you can't choose Replace yourself.",
+    );
+    await expect(group.getByRole("radio")).toHaveCount(2);
+    await expect(group.getByRole("radio", { checked: true })).toHaveCount(0);
+    await expect(
+      second.getByText("You don't have permission to replace existing values."),
+    ).toBeVisible();
+    await expect(second.getByRole("button", { name: /^Update/ })).toHaveCount(
+      0,
+    );
+    await picture(second, "colleague-replace");
+
+    await tabTo(second, fillEmpty);
+    await second.keyboard.press("Space");
+    await expect(fillEmpty).toBeChecked();
+    await press(second, button(second, "Check the rows again"));
+    await expect(button(second, "Update 1 person")).toBeVisible();
+  } finally {
+    await context.close();
+  }
+
+  await start.click();
+  await expect(changedByMaria(page)).toBeVisible();
+  await expect(
+    choiceForEmployer(page).getByRole("radio", { name: "Fill empty only" }),
+  ).toBeChecked();
+  await expect(start).toHaveCount(0);
+  expect(own.crm.personOf(ana).fields.get("employer")?.value).toBe(
+    "Staff entry",
+  );
+  expect(own.crm.asked).toEqual([]);
+  expect(own.failures).toEqual([]);
+});
+
+test("#2575 refuses Replace after the right has ended, and keeps the focus in the choice", async ({
+  page,
+}) => {
+  test.setTimeout(240_000);
+  await openAsAdmin(page);
+  peopleInAsym(imports()).know("Ana", { employer: "Staff entry" });
+
+  await startImport(page);
+  await giveFile(
+    page,
+    "people.csv",
+    addressFile([{ first_name: "Ana", employer: "Northside", tag: "Spring" }])
+      .file,
+  );
+  await confirmEach(page);
+
+  const employer = choiceForEmployer(page);
+  const fillEmpty = employer.getByRole("radio", { name: "Fill empty only" });
+
+  await expect(employer.getByRole("radio")).toHaveCount(3);
+  await imports().become("manage");
+  await tabTo(page, fillEmpty);
+  await page.keyboard.press("ArrowDown");
+
+  await expect(
+    page.getByText("You don't have permission to replace existing values."),
+  ).toBeVisible();
+  await expect(
+    page.getByText("Ask a person who may replace values to do this."),
+  ).toBeVisible();
+  await expect(employer.getByRole("radio")).toHaveCount(2);
+  await expect(fillEmpty).toBeChecked();
+  await expect(fillEmpty).toBeFocused();
+  await expect(button(page, "Update 1 person")).toBeVisible();
+  await check(page);
+  expect(imports().failures).toEqual([]);
+});
+
 const EVERY_QUESTION = [
   "Export of May,,,,",
   "First name,Donor ID,Opt-in date,Phone,Street",

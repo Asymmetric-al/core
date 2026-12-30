@@ -13,6 +13,11 @@ import {
 } from "../../../../packages/api/src/admin/imports-migration/import-answers";
 import { runWithImportPorts } from "../../../../packages/api/src/admin/imports-migration/import-bindings";
 import {
+  startReplacing,
+  valuesWillChange,
+} from "../../../../packages/api/src/admin/imports-migration/import-words";
+import { OUTCOMES } from "../../../../packages/api/src/admin/imports-migration/outcome-codes";
+import {
   assignmentId,
   callerHeaders,
   offlineCaller,
@@ -23,6 +28,7 @@ import { refusalBody } from "../issue-2545/harness";
 import { answerRpc } from "../issue-2552/harness";
 import {
   checkRows,
+  readImport as readAgain,
   saved,
   stage,
   target,
@@ -31,6 +37,7 @@ import {
 } from "../issue-2557/harness";
 import { memoryWorld } from "../issue-2557/memory-world";
 import { csv, knownPeople } from "../issue-2568/known-people";
+import { REPLACE } from "./replace-stage";
 
 const PROFILE = "00000000-0000-4000-8000-000000000011";
 const base = "http://localhost/api/admin/data-tools/imports";
@@ -39,9 +46,10 @@ describe("#2575 the route of a column's mode", () => {
   let id: string;
   let hidden: boolean;
   let s: ReturnType<typeof stage>;
+  let world: ReturnType<typeof memoryWorld>;
 
   beforeEach(async () => {
-    const world = memoryWorld(tenantId, PROFILE, { assignmentId, userId });
+    world = memoryWorld(tenantId, PROFILE, { assignmentId, userId });
     hidden = false;
     s = stage(world);
     await turnOn(world);
@@ -133,6 +141,46 @@ describe("#2575 the route of a column's mode", () => {
     expect(columnModes?.map(({ header }) => header)).toEqual([null, null]);
   });
 
+  it("takes Replace only from a person who holds it, and keeps its number while values are hidden", async () => {
+    const refused = await send({ mode: "replace" });
+    const { reason, nextStep } = OUTCOMES.replace_not_held;
+
+    expect(refused.status).toBe(403);
+    expect(refusalBody.parse(await refused.json())).toMatchObject({
+      code: "replace_not_held",
+      error: reason,
+      nextStep,
+    });
+
+    s.permissions.grant(world.personOf(world.A), REPLACE, {
+      tenantId: world.A,
+    });
+    expect((await send({ mode: "replace" })).status).toBe(200);
+    expect((await view()).confirmWarns).toBe(false);
+
+    await checkRows(s, target(await readAgain(s, id)));
+    const shown = await view();
+    const replaced = { mode: "replace", changes: valuesWillChange(0) };
+
+    expect(shown.columnModes?.[1]).toMatchObject({
+      ...replaced,
+      modes: ["fill_empty", "replace", "ignore"],
+      mayChoose: true,
+    });
+    expect(shown).toMatchObject({
+      confirm: startReplacing("Add 1 person", 0, false),
+      confirmWarns: true,
+    });
+
+    hidden = true;
+    expect((await view()).columnModes?.[1]).toMatchObject({
+      ...replaced,
+      header: null,
+      modes: [],
+      mayChoose: false,
+    });
+  });
+
   it("refuses a request it can't read, an unknown import and an old revision", async () => {
     const codeOf = async (response: Response) => {
       const payload: unknown = await response.json();
@@ -149,7 +197,7 @@ describe("#2575 the route of a column's mode", () => {
     };
 
     for (const [body, importId, code] of [
-      [{ mode: "replace" }, id, "request_refused"],
+      [{ mode: "clear" }, id, "request_refused"],
       [{ column: 0 }, id, "request_refused"],
       [{ expectedRevision: 1 }, id, "changed_elsewhere"],
       [{}, randomUUID(), "import_not_found"],

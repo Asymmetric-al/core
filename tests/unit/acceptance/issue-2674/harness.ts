@@ -41,6 +41,7 @@ export function migrationBody(file: string) {
 }
 
 const LATER_WORKFLOW_READERS_NEWEST_FIRST = [
+  "20270357469900_al2575_replace_values.sql",
   "20270357469950_al2579_held_review.sql",
   "20270357469800_al2579_held_expiry.sql",
   "20270357469700_al2575_fill_or_ignore.sql",

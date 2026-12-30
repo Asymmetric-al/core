@@ -1,4 +1,7 @@
-import { importFileTooLargeText } from "@asym/lib/import/profiles";
+import {
+  importFileTooLargeText,
+  switchTotalsExceededText,
+} from "@asym/lib/import/profiles";
 
 import { DATA_TOOLS_LEVELS } from "../../../../packages/api/src/admin/imports-migration/data-tools-levels";
 import {
@@ -6,6 +9,7 @@ import {
   MAPPING_WORDS,
 } from "../../../../packages/api/src/admin/imports-migration/data-tools-words";
 import {
+  DONE_WITH_REPLACE,
   DONE_WORDS,
   HISTORY_WORDS,
   latestChangeIn,
@@ -104,6 +108,7 @@ import {
   REFUSAL_WORDS,
   problemWords,
   refusedColumn,
+  REPLACE_WORDS,
   RESULT_WORDS,
   REVIEW_WORDS,
   reviewEndedOn,
@@ -128,10 +133,12 @@ import {
   sizeLimit,
   somebodySaid,
   STATUS_WORDS,
+  startReplacing,
   startWords,
   STEP_WORDS,
   updatePeople,
   valuesIn,
+  valuesWillChange,
 } from "../../../../packages/api/src/admin/imports-migration/import-words";
 import {
   OUTCOMES,
@@ -148,6 +155,26 @@ const fileTooLarge = importFileTooLargeText({
   type: "csv",
   sizeBytes: 2_400_000_000,
   limitBytes: 2_000_000_000,
+});
+
+const switchBytesTooLarge = switchTotalsExceededText({
+  ok: false,
+  code: "switch_bytes_limit_exceeded",
+  profileId: "switch-import",
+  profileVersion: "1",
+  totalBytes: 10_000_000_001,
+  limitBytes: 10_000_000_000,
+  guidance: "split_by_family_or_year",
+});
+
+const switchRowsTooLarge = switchTotalsExceededText({
+  ok: false,
+  code: "switch_rows_limit_exceeded",
+  profileId: "switch-import",
+  profileVersion: "1",
+  totalRows: 20_000_001,
+  limitRows: 20_000_000,
+  guidance: "split_by_family_or_year",
 });
 
 const { navigation, tile } = DATA_TOOLS_DESTINATION;
@@ -186,6 +213,8 @@ export const DATA_TOOLS_STRINGS: readonly DataToolsString[] = [
   { text: fileTooLarge },
   { text: rowLimitReason(4) },
   { text: sizeLimits(2_000_000_000, 50_000_000, 4) },
+  { text: switchBytesTooLarge },
+  { text: switchRowsTooLarge },
   ...Object.values(DATA_TOOLS_LEVELS).map(({ description }) => ({
     text: description,
   })),
@@ -206,6 +235,7 @@ export const DATA_TOOLS_STRINGS: readonly DataToolsString[] = [
     MODE_NAMES,
     MODE_NOTES,
     MODE_WORDS,
+    REPLACE_WORDS,
     REVIEW_WORDS,
     HELD_REVIEW_WORDS,
     CLEARANCE_WORDS,
@@ -228,6 +258,7 @@ export const DATA_TOOLS_STRINGS: readonly DataToolsString[] = [
     ARRIVED_BEFORE_CANCEL,
     HISTORY_WORDS,
     DONE_WORDS,
+    DONE_WITH_REPLACE,
     REBUILT_WORDS,
   ].flatMap((words) => Object.values(words).map((text) => ({ text }))),
   ...[
@@ -390,9 +421,11 @@ export const DATA_TOOLS_STRINGS: readonly DataToolsString[] = [
     reasonDecided({ decided: 1200, others: 3, notPossible: 2 }),
   ].map((text) => ({ text })),
   { text: groupChanged("New", 1980, 1975) },
-  ...["America/New_York", "Asia/Bangkok", "UTC"].map((zone) => ({
-    text: accessEnds(new Date("2026-12-03T22:00:00.000Z"), zone),
-  })),
+  ...["America/New_York", "Asia/Bangkok", "UTC"].flatMap((zone) =>
+    (["imports.run", "imports.replace_values"] as const).map((key) => ({
+      text: accessEnds(new Date("2026-12-03T22:00:00.000Z"), zone, key),
+    })),
+  ),
   ...["Grace Field", null].map((person) => ({
     text: permissionLost(person, new Date("2026-12-03T22:00:00.000Z"), "UTC"),
   })),
@@ -402,6 +435,11 @@ export const DATA_TOOLS_STRINGS: readonly DataToolsString[] = [
   { text: updatePeople(1200) },
   { text: startWords(1, 1) },
   { text: startWords(1200, 1200) },
+  ...[0, 1, 1200].flatMap((count) => [
+    { text: valuesWillChange(count) },
+    { text: startReplacing(startWords(2, 3), count, false) },
+    { text: startReplacing(IMPORT_WORDS.writeAccessible, count, true) },
+  ]),
   ...[
     navigation.title,
     ...(navigation.keywords ?? []),

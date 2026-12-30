@@ -1,118 +1,63 @@
+import type { JsonObject } from "@asym/database/types";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 
-import { createPeopleImportJob } from "../../../../packages/api/src/admin/imports-migration/people-import-job";
-import { sendJob } from "../../../../packages/api/src/admin/imports-migration/telemetry";
-import { dataOf, drain } from "../issue-2547/harness";
+import { dataOf } from "../issue-2547/harness";
 import type { World as Workflow } from "../issue-2547/harness";
-import { REGISTRY } from "../issue-2552/harness";
-import { pressConfirm, stage, toReview, turnOn } from "../issue-2557/harness";
 import { failingOnce, recoverImport } from "../issue-2557/job-scenarios";
 import { memoryWorld } from "../issue-2557/memory-world";
-import { csv, FIELDS, knownPeople } from "../issue-2568/known-people";
+import { FIELDS, SINGLE_FIELDS } from "../issue-2568/known-people";
+import { REPLACE, replaceStage } from "./replace-stage";
 
 const object = z.record(z.string(), z.json());
 
 async function confirmed({
-  replace = ["employer"],
+  chosen = true,
   employer = "New place",
   current = "Old place",
 }: {
-  replace?: string[];
+  chosen?: boolean;
   employer?: string;
   current?: string;
 } = {}) {
-  const world = memoryWorld();
-  await turnOn(world);
+  const r = await replaceStage(memoryWorld());
+  const id = r.people.know("Ana", { employer: current });
 
-  const s = stage(world, [
-    "imports.view",
-    "imports.prepare",
-    "imports.run",
-    "imports.replace_values",
-  ]);
-
-  const id = knownPeople(s).know("Ana", { employer: current });
-
-  s.answers.validate = () => ({
-    outcome: "accepted",
-    changes: [
-      ...(employer.trim() && employer !== current
-        ? [{ field: "employer", kept: false as const, result: employer }]
-        : []),
-      { field: "phone", kept: false, result: "555-0198" },
-    ],
-  });
-
-  const { file, columns } = csv([
+  const { id: importId } = await r.plan([
     { first_name: "Ana", employer, phone: "555-0198" },
   ]);
 
-  const { id: importId } = await toReview(s, file, 1, columns);
-  const confirmedPlan = await pressConfirm(s, importId);
-
-  if (confirmedPlan.outcome === "refused" || confirmedPlan.job === undefined) {
-    throw new Error("Confirm gave no job");
+  if (chosen) {
+    await r.replacing(importId, "employer");
   }
 
-  await sendJob(confirmedPlan.job, s.planBox.dispatcher);
+  await r.start(importId);
 
-  const work: Workflow = {
-    ...world.work,
-    rpc: async (name, args) => {
-      const answer = await world.work.rpc(name, args);
-
-      if (name !== "read_import_chunk") {
-        return answer;
-      }
-
-      const chunk = dataOf(answer);
-
-      return {
-        data: {
-          ...chunk,
-          use: { ...object.parse(chunk.use), replace },
-          rows: z
-            .array(object)
-            .parse(chunk.rows)
-            .map((row) => ({
-              ...row,
-              changes: z
-                .array(object)
-                .parse(row.changes)
-                .map((change) =>
-                  change.field === "employer" && current !== ""
-                    ? { ...change, replaces: true }
-                    : change,
-                ),
-            })),
-        },
-      };
-    },
-  };
-
-  const job = (owners = s.owners) =>
-    createPeopleImportJob({
-      owners,
-      access: s.ports.access,
-      registry: REGISTRY,
-    });
-
-  return {
-    s,
-    id,
-    importId,
-    person: s.crm.personOf(id),
-    work,
-    run: async (source = work, owners = s.owners) =>
-      await drain(source, job(owners), s.planBox),
-  };
+  return { ...r, id, importId, person: r.s.crm.personOf(id) };
 }
+
+const tampered = (
+  work: Workflow,
+  change: (use: JsonObject) => JsonObject,
+): Workflow => ({
+  ...work,
+  rpc: async (name, args) => {
+    const answer = await work.rpc(name, args);
+
+    if (name !== "read_import_chunk") {
+      return answer;
+    }
+
+    const chunk = dataOf(answer);
+
+    return { data: { ...chunk, use: change(object.parse(chunk.use)) } };
+  },
+});
 
 describe("#2575 applying a checked Replace column", () => {
   it("changes only the reviewed field and adds a contact under the same actor and fence", async () => {
-    const { s, id, person, importId, run } = await confirmed();
-    await run();
+    const { s, id, person, importId, work } = await confirmed();
+    await work();
 
     expect(person.fields.get("employer")?.value).toBe("New place");
     expect(person.details).toContainEqual(
@@ -125,7 +70,7 @@ describe("#2575 applying a checked Replace column", () => {
           actingPerson: s.caller().subject,
           record: { id, revision: "r1" },
           origin: { kind: "import", importId, row: 2 },
-          fence: { planRevision: 1 },
+          fence: { planRevision: 2 },
           replacements: [{ field: "employer", value: "New place" }],
           additions: [{ field: "phone", add: "contact" }],
         },
@@ -136,11 +81,11 @@ describe("#2575 applying a checked Replace column", () => {
   });
 
   it("stops before any part of the row when Replace was revoked after Confirm", async () => {
-    const { s, person, run } = await confirmed();
-    s.take("imports.replace_values");
+    const { s, person, work } = await confirmed();
+    s.take(REPLACE);
     const { tenantId, personId } = s.caller().subject;
     s.permissions.grant(personId, "imports.clear_values", { tenantId });
-    await expect(run()).resolves.toMatchObject([
+    await expect(work()).resolves.toMatchObject([
       { outcome: "stopped", reason: "authority_lost" },
     ]);
 
@@ -150,9 +95,9 @@ describe("#2575 applying a checked Replace column", () => {
   });
 
   it("omits a newly locked field and still adds the contact", async () => {
-    const { s, person, run } = await confirmed();
+    const { s, person, work } = await confirmed();
     s.answers.mayEdit = (field) => field !== "employer";
-    await run();
+    await work();
 
     expect(person.fields.get("employer")?.value).toBe("Old place");
     expect(person.details).toHaveLength(1);
@@ -162,9 +107,9 @@ describe("#2575 applying a checked Replace column", () => {
   });
 
   it("keeps a later staff edit but still adds a new contact", async () => {
-    const { s, id, person, run, importId } = await confirmed();
+    const { s, id, person, work, importId } = await confirmed();
     s.crm.hooks.before = () => s.crm.edit(id, "employer", "Staff edit");
-    await run();
+    await work();
 
     expect(person.fields.get("employer")?.value).toBe("Staff edit");
     expect(person.details).toHaveLength(1);
@@ -176,8 +121,14 @@ describe("#2575 applying a checked Replace column", () => {
   it.each(["phone", "missing"])(
     "rejects a plan that also requests Replace for %s",
     async (field) => {
-      const { s, run } = await confirmed({ replace: ["employer", field] });
-      await expect(run()).rejects.toThrow("job_request_refused");
+      const { s, world, work } = await confirmed();
+
+      const asksForMore = tampered(world.work, (use) => ({
+        ...use,
+        replace: ["employer", field],
+      }));
+
+      await expect(work(asksForMore)).rejects.toThrow("job_request_refused");
       expect(s.crm.asked).toEqual([]);
     },
   );
@@ -185,8 +136,8 @@ describe("#2575 applying a checked Replace column", () => {
   it.each(["", "Old place"])(
     "leaves the stored value alone for %j and uses the ordinary contact port",
     async (employer) => {
-      const { s, run, person } = await confirmed({ employer });
-      await run();
+      const { s, work, person } = await confirmed({ employer });
+      await work();
       expect(person.fields.get("employer")?.value).toBe("Old place");
       expect(s.crm.asked).toMatchObject([
         { port: "fillInPerson", request: { additions: [{ add: "contact" }] } },
@@ -195,8 +146,8 @@ describe("#2575 applying a checked Replace column", () => {
   );
 
   it("fills an empty field in a Replace column through the ordinary port", async () => {
-    const { s, run, person } = await confirmed({ current: "" });
-    await run();
+    const { s, work, person } = await confirmed({ current: "" });
+    await work();
     expect(person.fields.get("employer")?.value).toBe("New place");
     expect(s.crm.asked).toMatchObject([
       {
@@ -207,39 +158,39 @@ describe("#2575 applying a checked Replace column", () => {
   });
 
   it("requires Replace even if no populated value would change", async () => {
-    const { s, run } = await confirmed({ current: "" });
-    s.limit("imports.replace_values", s.permissions.ports.now());
-    await expect(run()).resolves.toMatchObject([
+    const { s, work } = await confirmed({ current: "" });
+    s.limit(REPLACE, s.permissions.ports.now());
+    await expect(work()).resolves.toMatchObject([
       { outcome: "stopped", reason: "authority_lost" },
     ]);
     expect(s.crm.asked).toEqual([]);
   });
 
   it("refuses a field that has become multi-valued since Review", async () => {
-    const { s, run } = await confirmed();
+    const { s, work } = await confirmed();
     s.offer(
-      FIELDS.map((field) =>
+      [...FIELDS, ...SINGLE_FIELDS].map((field) =>
         field.key === "employer"
           ? { ...field, cardinality: "multiple" }
           : field,
       ),
     );
-    await expect(run()).rejects.toThrow("job_request_refused");
+    await expect(work()).rejects.toThrow("job_request_refused");
     expect(s.crm.asked).toEqual([]);
   });
 
   it("replays one owner receipt when recording the outcome failed", async () => {
-    const { s, work, run, person, importId } = await confirmed();
+    const { s, world, work, person, importId } = await confirmed();
 
     await expect(
-      run(failingOnce(work, "record_import_outcomes", "before")),
+      work(failingOnce(world.work, "record_import_outcomes", "before")),
     ).rejects.toThrow("unexpected_failure");
     await expect(s.world.outcomes(importId)).resolves.toEqual([]);
     expect(person.fields.get("employer")?.value).toBe("New place");
     const written = structuredClone(person);
 
     await recoverImport(s.world, s.planBox);
-    await run();
+    await work();
 
     expect(person).toEqual(written);
     const [first, second] = s.crm.asked;
@@ -253,13 +204,13 @@ describe("#2575 applying a checked Replace column", () => {
   });
 
   it("records the earlier write on recovery after the Replace permission ends", async () => {
-    const { s, run, work, importId } = await confirmed();
+    const { s, world, work, importId } = await confirmed();
     await expect(
-      run(failingOnce(work, "record_import_outcomes", "before")),
+      work(failingOnce(world.work, "record_import_outcomes", "before")),
     ).rejects.toThrow("unexpected_failure");
-    s.take("imports.replace_values");
+    s.take(REPLACE);
     await recoverImport(s.world, s.planBox);
-    await run();
+    await work();
 
     expect(s.crm.asked).toHaveLength(1);
     await expect(s.world.outcomes(importId)).resolves.toMatchObject([
@@ -268,28 +219,16 @@ describe("#2575 applying a checked Replace column", () => {
   });
 
   it.each([
-    { current: "", replace: [], fieldKeys: ["phone", "employer"] },
-    {
-      current: "Old place",
-      replace: ["employer"],
-      fieldKeys: ["phone", "employer"],
-    },
-    {
-      current: "Old place",
-      replace: ["employer"],
-      fieldKeys: ["employer", "employer"],
-    },
-    {
-      current: "Old place",
-      replace: ["employer"],
-      fieldKeys: ["employer", "unknown"],
-    },
+    { current: "", chosen: false, fieldKeys: ["phone", "employer"] },
+    { current: "Old place", chosen: true, fieldKeys: ["phone", "employer"] },
+    { current: "Old place", chosen: true, fieldKeys: ["employer", "employer"] },
+    { current: "Old place", chosen: true, fieldKeys: ["employer", "unknown"] },
   ])(
-    "rejects an incorrect recovery receipt for $fieldKeys with $replace",
+    "rejects an incorrect recovery receipt for $fieldKeys (on Replace: $chosen)",
     async ({ fieldKeys, ...setup }) => {
-      const { s, run, work, id, importId } = await confirmed(setup);
+      const { s, world, work, id, importId } = await confirmed(setup);
       await expect(
-        run(failingOnce(work, "record_import_outcomes", "before")),
+        work(failingOnce(world.work, "record_import_outcomes", "before")),
       ).rejects.toThrow("unexpected_failure");
       s.answers.wrote = () => ({
         outcome: "written",
@@ -300,7 +239,7 @@ describe("#2575 applying a checked Replace column", () => {
       });
       s.take("imports.run");
       await recoverImport(s.world, s.planBox);
-      await run();
+      await work();
 
       expect(s.crm.asked).toHaveLength(1);
       await expect(s.world.outcomes(importId)).resolves.toEqual([]);
@@ -308,10 +247,10 @@ describe("#2575 applying a checked Replace column", () => {
   );
 
   it("refuses to record a response that says the contact was replaced", async () => {
-    const { s, run, work, importId } = await confirmed();
+    const { s, world, work, importId } = await confirmed();
 
     await expect(
-      run(work, {
+      work(world.work, {
         ...s.owners,
         replacePersonFields: async () =>
           await Promise.resolve({
@@ -328,8 +267,14 @@ describe("#2575 applying a checked Replace column", () => {
   });
 
   it("rejects a replacement that was never selected on the frozen plan", async () => {
-    const { s, run } = await confirmed({ replace: [] });
-    await expect(run()).rejects.toThrow("job_request_refused");
+    const { s, world, work } = await confirmed();
+
+    const selectsNothing = tampered(
+      world.work,
+      ({ replace: _, ...use }) => use,
+    );
+
+    await expect(work(selectsNothing)).rejects.toThrow("job_request_refused");
     expect(s.crm.asked).toEqual([]);
   });
 });

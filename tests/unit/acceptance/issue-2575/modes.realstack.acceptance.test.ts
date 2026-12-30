@@ -39,6 +39,8 @@ import type { RealWorld, Step } from "../issue-2557/real-world";
 import { csv, knownPeople } from "../issue-2568/known-people";
 import { migrationBody } from "../issue-2674/harness";
 import { describeModes } from "./mode-scenarios";
+import { describeStoredReplace } from "./replace-database";
+import { describeReplace } from "./replace-scenarios";
 
 const ADMIN_URL = process.env.TENANT_GUARD_IT_ADMIN_DATABASE_URL ?? "";
 
@@ -86,6 +88,8 @@ describe.skipIf(!ADMIN_URL)("#2575 column modes on a real database", () => {
   });
 
   describeModes("the shared scenarios", makeWorld);
+  describeReplace("the shared scenarios of Replace", makeWorld);
+  describeStoredReplace(ADMIN_URL, db, makeWorld);
 
   const planned = async () => {
     const world = await makeWorld();
@@ -162,7 +166,7 @@ describe.skipIf(!ADMIN_URL)("#2575 column modes on a real database", () => {
       data: { outcome: "column_always_used" },
     });
 
-    for (const mode of ["replace", "", null]) {
+    for (const mode of ["clear", "", null]) {
       await expect(call({ p_mode: mode })).resolves.toMatchObject({
         error: { code: "22023" },
       });

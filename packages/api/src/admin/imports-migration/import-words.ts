@@ -7,6 +7,7 @@ import type {
 } from "@asym/lib/import/cells";
 
 import type { ColumnLabel, ColumnMode, LeftOutReason } from "./column-labels";
+import type { DataToolsKey } from "./data-tools-levels";
 import { NAME_LENGTH } from "./import-name";
 import type {
   DuplicateKind,
@@ -60,12 +61,15 @@ export const LABEL_WORDS: Readonly<Record<ColumnLabel, string>> = {
 
 export const MODE_NAMES: Readonly<Record<ColumnMode, string>> = {
   fill_empty: "Fill empty only",
+  replace: "Replace",
   ignore: "Ignore",
 };
 
 export const MODE_WORDS = {
   heading: "What we do with each column",
   hint: "“Fill empty only” fills in what is missing in Asym. What is there already stays. A blank cell never changes anything.",
+  replaceHint:
+    "“Replace” also changes what is there already to what your file says.",
   saved: "Choice saved. Check the rows again when you finish.",
 } as const;
 
@@ -74,6 +78,22 @@ export const MODE_NOTES = {
   restriction: "A restriction in your file is always used.",
   still_finds:
     "We still use it to find people who are already in Asym, but don't save it.",
+  replace_not_yours:
+    "This column is set to Replace. You can change that, but you can't choose Replace yourself.",
+  replace_set: "This column is set to Replace.",
+  replace_unchecked: "We couldn't check if you may choose Replace.",
+  another_column:
+    "Two columns give values for this field. Ignore one of them to choose Replace for the other.",
+} as const;
+
+export const REPLACE_WORDS = {
+  nextCheck: "The next check shows how many existing values will change.",
+  notHeld: "You don't have permission to replace existing values.",
+  chooseOrAsk:
+    "Choose Fill empty only or Ignore for these columns, or ask a person who may replace values to start this import.",
+  ask: "Ask a person who may replace values to start this import.",
+  askToContinue:
+    "Ask a person who may replace values to go on with this import.",
 } as const;
 
 export const LEFT_OUT_WORDS: Readonly<
@@ -266,6 +286,7 @@ export const ADDITION_WORDS = {
   householdAlone:
     "This import brings no second person with this household ID, so it makes no household.",
   doNotContact: "This person asked not to be contacted. That stays as it is.",
+  replaces: "Replaces what is in Asym now.",
 } as const;
 
 export const EMAIL_LEFT_OUT_WORDS = {
@@ -1181,13 +1202,21 @@ export const valuesIn = (count: number): string =>
 
 export const columnName = (column: number): string => `Column ${whole(column)}`;
 
-const UNITS = [
-  [1_000_000_000, "GB"],
-  [1_000_000, "MB"],
-] as const;
+const SI_STEP = 1000;
+const UNITS = ["KB", "MB", "GB"] as const;
 
 const fileSize = (bytes: number): string => {
-  const [unit, name] = UNITS.find(([least]) => bytes >= least) ?? [1000, "KB"];
+  let unit = SI_STEP;
+  let name: (typeof UNITS)[number] = "KB";
+
+  for (const next of UNITS.slice(1)) {
+    if (bytes < unit * SI_STEP) {
+      break;
+    }
+
+    unit *= SI_STEP;
+    name = next;
+  }
 
   return `${(bytes / unit).toLocaleString("en-US", { maximumFractionDigits: 1 })} ${name}`;
 };
@@ -1462,8 +1491,12 @@ function momentIn(moment: Date, timeZone: string): string {
   return `${date}, ${time} ${zoneName(moment, timeZone)}`;
 }
 
-export const accessEnds = (moment: Date, timeZone: string): string =>
-  `Your access to start imports ends on ${momentIn(moment, zoneNamed(timeZone))}.`;
+export const accessEnds = (
+  moment: Date,
+  timeZone: string,
+  key: DataToolsKey = "imports.run",
+): string =>
+  `Your access to ${key === "imports.replace_values" ? "replace existing values" : "start imports"} ends on ${momentIn(moment, zoneNamed(timeZone))}.`;
 
 export const waitingAfter = (
   {
@@ -1503,3 +1536,13 @@ export const startWords = (added: number, updated: number): string => {
     ? updatePeople(updated)
     : `${addPeople(added)} and update ${whole(updated)}`;
 };
+
+export const valuesWillChange = (count: number): string =>
+  `${whole(count)} existing ${count === 1 ? "value" : "values"} will change`;
+
+export const startReplacing = (
+  start: string,
+  count: number,
+  isUpTo: boolean,
+): string =>
+  `${start}: ${isUpTo && count > 0 ? "up to " : ""}${valuesWillChange(count)}`;

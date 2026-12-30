@@ -29,7 +29,7 @@ import type {
   OverrideView,
 } from "./column-views";
 import { createDataToolsAccess } from "./data-tools-access";
-import type { AccessSubject } from "./data-tools-access";
+import type { AccessSubject, RightEnd } from "./data-tools-access";
 import type { DataToolsKey } from "./data-tools-levels";
 import type {
   ImportCaller,
@@ -77,6 +77,7 @@ import type {
 } from "./import-owners";
 import {
   createImportRecords,
+  needsBesideRun,
   PROBLEM_CODES,
   ROW_OUTCOMES,
   SEPARATORS,
@@ -131,10 +132,12 @@ import {
   problemWords,
   REASON_WORDS,
   REFUSAL_WORDS,
+  REPLACE_WORDS,
   restrictionsNotSaved,
   rowNotWritten,
   rowsNotWritten,
   SOURCE_CONFLICT_WORDS,
+  startReplacing,
   startWords,
   stepWithoutEmail,
   STATUS_WORDS,
@@ -514,6 +517,7 @@ export interface ImportView {
       }[]
     | undefined;
   readonly confirm: string | undefined;
+  readonly confirmWarns: boolean;
   readonly accessEnds: string | undefined;
   readonly confirmUnchecked: boolean;
   readonly resume?: { readonly remaining: number } | undefined;
@@ -1055,6 +1059,10 @@ function changesOf(
       };
     }
 
+    if (change.replaces === true) {
+      return { ...shown, result: change.result, note: ADDITION_WORDS.replaces };
+    }
+
     return {
       ...shown,
       result: change.result,
@@ -1460,6 +1468,14 @@ const confirmWords = (people: NonNullable<FoundImport["people"]>) =>
     ? IMPORT_WORDS.writeAccessible
     : startWords(people.new, people.updates);
 
+const firstEnd = (
+  runEndsAt: Date | null,
+  other: RightEnd | null,
+): RightEnd | null =>
+  runEndsAt !== null && (other === null || runEndsAt <= other.at)
+    ? { key: "imports.run", at: runEndsAt }
+    : other;
+
 export function createImportQueries({
   owners = LIVE_IMPORT_OWNERS,
   profiles = importProfiles,
@@ -1468,7 +1484,7 @@ export function createImportQueries({
   openReview = openImportReview,
   switchPause = NO_SWITCH_PAUSE,
 }: ImportCommandPorts = {}) {
-  const { decide, decideManage } = createDataToolsAccess(access);
+  const { decide, decideManage, decideNeeds } = createDataToolsAccess(access);
 
   const refusedFor = async (
     subject: AccessSubject,
@@ -1526,6 +1542,7 @@ export function createImportQueries({
   const whyWaiting = async (
     { subject: { tenantId }, client }: ImportCaller,
     { kind, actingPersonId }: ImportRecord,
+    needs: FoundImport["needs"],
     waitsFor: WaitsFor | null,
     timeZone: string,
   ): Promise<string> => {
@@ -1564,15 +1581,15 @@ export function createImportQueries({
     const right =
       actingPersonId === undefined
         ? undefined
-        : await refusedFor(
+        : await decideNeeds(
             {
               tenantId: identifier(tenantId),
               personId: identifier(actingPersonId),
             },
-            "imports.run",
+            needs,
           );
 
-    return right?.code === "temporarily_unavailable"
+    return right?.allowed === false && right.reason !== "not_held"
       ? WAITING_WORDS.rightsUnreadable
       : WAITING_WORDS.soon;
   };
@@ -1582,6 +1599,7 @@ export function createImportQueries({
     {
       import: record,
       mapping,
+      needs,
       waits_for: waitsFor,
       stopped_for: person,
       time_zone: zone,
@@ -1592,7 +1610,7 @@ export function createImportQueries({
     },
   ): Promise<string | undefined> => {
     if (record.status === "waiting_to_start") {
-      return `${await whyWaiting(caller, record, waitsFor, zone)} ${IMPORT_WORDS.canLeave}`;
+      return `${await whyWaiting(caller, record, needs, waitsFor, zone)} ${IMPORT_WORDS.canLeave}`;
     }
 
     const notice = noticeOf(
@@ -1703,7 +1721,7 @@ export function createImportQueries({
 
   const startOf = async (
     { client, subject, assignment }: ReviewCaller,
-    { import: record, people }: FoundImport,
+    { import: record, people, replaces }: FoundImport,
     locked: readonly PeopleField[],
     fields: readonly PeopleField[],
     prepares: boolean,
@@ -1741,11 +1759,17 @@ export function createImportQueries({
       return { ...nothing, cannotConfirm: { happened, nextStep } };
     }
 
-    let writable = { ...people, not_writable: 0 };
+    let writable: typeof people & { readonly not_writable: number } = {
+      ...people,
+      replaces,
+      not_writable: 0,
+    };
 
     if (
       locked.length > 0 &&
-      (visible.outcome === "all" || people.source_conflict)
+      (visible.outcome === "all" ||
+        people.source_conflict ||
+        replaces !== undefined)
     ) {
       const counted = await createImportRecords(
         client,
@@ -1774,8 +1798,20 @@ export function createImportQueries({
       };
     }
 
+    const replacing = (start: string) =>
+      writable.replaces === undefined
+        ? start
+        : startReplacing(
+            start,
+            Object.values(writable.replaces).reduce(
+              (total, count) => total + count,
+              0,
+            ),
+            visible.outcome === "some",
+          );
+
     if (visible.outcome === "some") {
-      return { ...nothing, confirm: IMPORT_WORDS.writeAccessible };
+      return { ...nothing, confirm: replacing(IMPORT_WORDS.writeAccessible) };
     }
 
     const { new: added, updates, not_writable: left } = writable;
@@ -1787,7 +1823,7 @@ export function createImportQueries({
         }
       : {
           ...nothing,
-          confirm: confirmWords(writable),
+          confirm: replacing(confirmWords(writable)),
           confirmNote: left === 0 ? undefined : rowsNotWritten(left),
         };
   };
@@ -1860,19 +1896,37 @@ export function createImportQueries({
     };
   };
 
+  const mayReplace = async (subject: AccessSubject) => {
+    const right = await decide(subject, { key: "imports.replace_values" });
+
+    if (right.allowed) {
+      return "held";
+    }
+
+    return right.reason === "not_held" ? "not_held" : "unreadable";
+  };
+
   const modesFor = async (
     subject: AccessSubject,
-    mapping: NonNullable<FoundImport["confirmationMapping"]>,
-    viewer: Parameters<typeof columnModesView>[3],
+    { import: record, confirmationMapping: mapping, replaces }: FoundImport,
+    prepares: boolean,
+    seesFile: boolean,
   ) => {
-    if (owners === undefined) {
+    if (owners === undefined || mapping === null) {
       return [];
     }
 
     const { fields } = await owners.peopleFields(subject);
     const locked = await lockedAmong(owners, subject, fields);
 
-    return columnModesView(mapping, fields, locked, viewer);
+    return columnModesView(mapping, fields, locked, {
+      seesFile,
+      isOpen: !record.confirmed,
+      isChecked: record.plan?.needsCheck !== true,
+      replaces,
+      mayReplace:
+        prepares && !record.confirmed ? await mayReplace(subject) : undefined,
+    });
   };
 
   const preparedFor = async (
@@ -2019,16 +2073,19 @@ export function createImportQueries({
     } as const;
   };
 
-  const resumeFor = async (caller: ReviewCaller, found: FoundImport) => {
+  const resumeFor = async (
+    caller: ReviewCaller,
+    found: FoundImport,
+  ): Promise<Pick<ImportView, "resume"> & { readonly ask?: string }> => {
     if (owners === undefined || remainingIn(found.import) <= 0) {
-      return null;
+      return {};
     }
 
     const { subject, assignment, client } = caller;
     const right = await decide(subject, { key: "imports.run" });
 
     if (!right.allowed) {
-      return null;
+      return {};
     }
 
     const target = await checkTarget(
@@ -2039,7 +2096,15 @@ export function createImportQueries({
     );
 
     if (!target.on) {
-      return null;
+      return {};
+    }
+
+    const more = await decideNeeds(subject, needsBesideRun(found));
+
+    if (!more.allowed) {
+      return more.reason === "not_held"
+        ? { ask: REPLACE_WORDS.askToContinue }
+        : {};
     }
 
     const checked = await checkResume(
@@ -2050,8 +2115,8 @@ export function createImportQueries({
     );
 
     return checked.outcome === "allowed"
-      ? { remaining: checked.remaining }
-      : null;
+      ? { resume: { remaining: checked.remaining } }
+      : {};
   };
 
   const mayReviewHeld = async (
@@ -2125,11 +2190,17 @@ export function createImportQueries({
 
     const run = await decide(subject, { key: "imports.run" });
     const mayRun = ready ? run : undefined;
+    const extraNeeds = needsBesideRun(found);
+
+    const extraRights =
+      mayRun?.allowed === true
+        ? await decideNeeds(subject, extraNeeds)
+        : undefined;
 
     const { fields, locked, ...left } = await notWrittenFor(subject, found);
 
     const start =
-      mayRun?.allowed === true && left.cannotConfirm === undefined
+      extraRights?.allowed === true && left.cannotConfirm === undefined
         ? await startOf(caller, found, locked, fields, prepares)
         : undefined;
 
@@ -2137,10 +2208,13 @@ export function createImportQueries({
       return start;
     }
 
-    const mayStart =
+    const ends =
       mayRun?.allowed === true &&
+      extraRights?.allowed === true &&
       left.cannotConfirm === undefined &&
-      start?.cannotConfirm === undefined;
+      start?.cannotConfirm === undefined
+        ? firstEnd(mayRun.endsAt, extraRights.ends)
+        : null;
 
     const sources =
       prepares && mapping !== null && !confirmed
@@ -2224,12 +2298,41 @@ export function createImportQueries({
     const named = hidden ? unnamed(found) : found;
     const history = prepares || run.allowed ? named.history : [];
 
+    const columnModes =
+      plan === undefined || discarded || !(prepares || run.allowed)
+        ? []
+        : await modesFor(subject, found, prepares, prepares && !hidden);
+
+    const mayTakeBack =
+      prepares &&
+      !hidden &&
+      columnModes.every(
+        ({ mode, mayChoose }) => mode !== "replace" || mayChoose,
+      );
+
+    const notHeld =
+      extraRights?.allowed === false && extraRights.reason === "not_held"
+        ? {
+            happened: REPLACE_WORDS.notHeld,
+            nextStep: mayTakeBack
+              ? REPLACE_WORDS.chooseOrAsk
+              : REPLACE_WORDS.ask,
+          }
+        : undefined;
+
+    const { ask, resume } = await resumeFor(caller, found);
+
+    const notice = await noticeFor(caller, named, {
+      filing,
+      mayPrepare: prepares,
+    });
+
     return {
       outcome: "found",
       id: record.id,
       name: record.name,
       startedBy: named.started_by_name ?? LIST_WORDS.noStarterName,
-      history: historyView(history, found.time_zone),
+      history: historyView(history, found.time_zone, found.needs),
       rebuilt: plan && whyBuiltAgain(history),
       discard: discardOf(
         { ...found, row_count: record.discardedRows },
@@ -2293,20 +2396,19 @@ export function createImportQueries({
       },
       whatChanged: changedIn(record),
       confirm: start?.confirm,
+      confirmWarns: start?.confirm !== undefined && extraNeeds.length > 0,
       confirmNote: start?.confirmNote,
       accessEnds:
-        mayStart && mayRun.endsAt !== null
-          ? accessEnds(mayRun.endsAt, found.time_zone)
-          : undefined,
-      confirmUnchecked:
-        mayRun?.allowed === false && mayRun.reason !== "not_held",
-      notice: await noticeFor(caller, named, {
-        filing,
-        mayPrepare: prepares,
-      }),
+        ends === null
+          ? undefined
+          : accessEnds(ends.at, found.time_zone, ends.key),
+      confirmUnchecked: [mayRun, extraRights].some(
+        (right) => right?.allowed === false && right.reason !== "not_held",
+      ),
+      notice: ask === undefined ? notice : [notice, ask].join(" ").trim(),
       filing: filing === true,
       rowsUnsure: mayHaveSavedMore(record) && !isEveryRowDecided(record),
-      resume: (await resumeFor(caller, found)) ?? undefined,
+      resume,
       end: mayEnd?.allowed === true ? possibleEnd : undefined,
       endUnchecked: mayEnd?.allowed === false && mayEnd.reason !== "not_held",
       overrides:
@@ -2319,18 +2421,9 @@ export function createImportQueries({
           : [],
       leftOut:
         mapping === null || !prepares ? [] : leftOutView(mapping, prepares),
-      columnModes:
-        found.confirmationMapping === null ||
-        plan === undefined ||
-        discarded ||
-        !(prepares || run.allowed)
-          ? []
-          : await modesFor(subject, found.confirmationMapping, {
-              seesFile: prepares && !hidden,
-              isOpen: !confirmed,
-            }),
+      columnModes,
       notWritten: left.notWritten,
-      cannotConfirm: left.cannotConfirm ?? start?.cannotConfirm,
+      cannotConfirm: left.cannotConfirm ?? notHeld ?? start?.cannotConfirm,
       prepared,
     };
   };

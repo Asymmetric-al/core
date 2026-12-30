@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import type { DataToolsKey } from "./data-tools-levels";
 import { changedWhen, LIST_WORDS, momentIn } from "./import-list-words";
 
 const HISTORY_KINDS = [
@@ -53,6 +54,11 @@ export const DONE_WORDS: Readonly<Record<HistoryKind, string>> = {
   held_rows_brought_in: "Brought in held rows",
   changed: "Changed this import",
 };
+
+export const DONE_WITH_REPLACE = {
+  import_confirmed: "Confirmed the import with Replace",
+  import_resumed: "Continued the import with Replace",
+} as const satisfies Partial<Record<HistoryKind, string>>;
 
 const builtAgain = (because: string) =>
   `Asym built this review again because ${because}.`;
@@ -116,17 +122,23 @@ export interface LatestChange {
 
 const newestFirst = (rows: readonly HistoryRow[]) => [...rows].reverse();
 
-export const historyView = (
+export function historyView(
   rows: readonly HistoryRow[],
   timeZone: string,
-): readonly HistoryEntry[] =>
-  newestFirst(rows).map(({ kind, name, last_at: at, revision }) => ({
+  needs: readonly DataToolsKey[],
+): readonly HistoryEntry[] {
+  const words = needs.includes("imports.replace_values")
+    ? { ...DONE_WORDS, ...DONE_WITH_REPLACE }
+    : DONE_WORDS;
+
+  return newestFirst(rows).map(({ kind, name, last_at: at, revision }) => ({
     revision,
     who: kind === "draft_expired" ? "Asym" : (name ?? LIST_WORDS.noStarterName),
-    did: DONE_WORDS[kind],
+    did: words[kind],
     when: momentIn(at, timeZone),
     at,
   }));
+}
 
 const isReview = ({ kind }: HistoryRow) => kind === "plan_built";
 

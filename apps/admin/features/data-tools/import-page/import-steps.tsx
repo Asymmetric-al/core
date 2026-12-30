@@ -867,10 +867,19 @@ function OpenImport({
       ? change.error
       : null;
 
+  const isSaidAbove =
+    shown === "review" &&
+    view.cannotConfirm !== null &&
+    view.cannotConfirm.happened === refusalOf(currentError)?.error;
+
   const problem = (
     <Problem
       error={
-        keepsChoices || readRefreshed || confirmedSince || valueIssue !== null
+        keepsChoices ||
+        readRefreshed ||
+        confirmedSince ||
+        isSaidAbove ||
+        valueIssue !== null
           ? null
           : currentError
       }

@@ -266,6 +266,7 @@ const NO_MATCH: Match = {
 const changeSchema = z.looseObject({
   kept: z.boolean(),
   field: text,
+  replaces: z.boolean().optional(),
   result: text.optional(),
 });
 
@@ -352,6 +353,45 @@ const addressIn = (
   return email?.normalize("NFKC").trim().toLowerCase();
 };
 
+const replaceSchema = z.object({ replace: z.array(text).default([]) });
+
+export const replacedIn = (plan: Pick<Plan, "content">) =>
+  replaceSchema.parse(columnUse(plan)).replace;
+
+const replacingIn = (
+  plan: Plan,
+  written: readonly StagedRow[],
+  isLeftOut: (key: string) => boolean,
+): { readonly replaces?: Readonly<Record<string, number>> } => {
+  const replaced = replacedIn(plan);
+
+  const peopleWith = (key: string) =>
+    new Set(
+      written.flatMap(({ planned, record_id: person, changes }) =>
+        planned !== "new" &&
+        changeSchema
+          .array()
+          .parse(changes ?? [])
+          .some(
+            ({ field, kept, replaces }) =>
+              field === key && !kept && replaces === true,
+          )
+          ? [person]
+          : [],
+      ),
+    ).size;
+
+  return replaced.length === 0
+    ? {}
+    : {
+        replaces: Object.fromEntries(
+          replaced.flatMap((key) =>
+            isLeftOut(key) ? [] : [[key, peopleWith(key)]],
+          ),
+        ),
+      };
+};
+
 export function peopleIn(
   plan: Plan,
   isWritable: (staged: StagedRow) => boolean = () => true,
@@ -370,6 +410,8 @@ export function peopleIn(
   const written = rows.filter(
     (staged) => staged.planned === "new" || writesToMatch(staged),
   );
+
+  const replacing = replacingIn(plan, written, isLeftOut);
 
   const people = written
     .toSorted((one, other) => one.content.ordinal - other.content.ordinal)
@@ -392,7 +434,7 @@ export function peopleIn(
   };
 
   if (sharedBy("source").length > 0) {
-    return { new: 0, updates: 0, source_conflict: true };
+    return { new: 0, updates: 0, source_conflict: true, ...replacing };
   }
 
   const additions = people.filter(({ person }) => person === undefined);
@@ -440,6 +482,7 @@ export function peopleIn(
     updates: new Set(
       people.flatMap(({ person }) => (person === undefined ? [] : [person])),
     ).size,
+    ...replacing,
   };
 }
 
