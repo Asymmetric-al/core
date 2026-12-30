@@ -13803,6 +13803,16 @@
         "public": "---",
         "export": "---"
       },
+      "resume_partly_saved_count": {
+        "type": "integer",
+        "nullable": false,
+        "category": "internal",
+        "mission_control": "---",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
+      },
       "saved_before_resume": {
         "type": "boolean",
         "nullable": false,

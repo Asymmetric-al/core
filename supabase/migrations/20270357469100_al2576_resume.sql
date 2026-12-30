@@ -19,13 +19,14 @@ ALTER TABLE public.imports_migration_imports
   ADD COLUMN resumed_by uuid,
   ADD COLUMN resume_first_chunk integer,
   ADD COLUMN resume_chunk_shift integer,
-  ADD COLUMN saved_before_resume boolean NOT NULL DEFAULT false;
+  ADD COLUMN saved_before_resume boolean NOT NULL DEFAULT false,
+  ADD COLUMN resume_partly_saved_count integer NOT NULL DEFAULT 0;
 
 INSERT INTO public.field_policies
   (record_type, field_key, surface, visible, editable, exportable, sensitivity_category)
 SELECT 'imports_migration_imports', fields.key, surfaces.surface, false, false, false,
        'internal'::public.field_sensitivity_category
-  FROM pg_catalog.unnest(ARRAY['resumed_by', 'resume_first_chunk', 'resume_chunk_shift', 'saved_before_resume']) AS fields (key)
+  FROM pg_catalog.unnest(ARRAY['resumed_by', 'resume_first_chunk', 'resume_chunk_shift', 'saved_before_resume', 'resume_partly_saved_count']) AS fields (key)
  CROSS JOIN pg_catalog.unnest(ARRAY['mission_control', 'donor', 'missionary', 'public', 'export']) AS surfaces (surface)
 ON CONFLICT ON CONSTRAINT field_policies_lookup_key DO NOTHING;
 
@@ -113,6 +114,7 @@ BEGIN
                   WHERE s.tenant_id = OLD.tenant_id AND s.environment = OLD.environment
                     AND s.import_id = OLD.id AND s.revision = NEW.revision
                     AND s.step = 'import_resumed' AND s.actor_id = NEW.resumed_by) THEN
+    NEW.resume_partly_saved_count := OLD.partly_saved_count;
     NEW.saved_before_resume := OLD.saved_before_resume OR OLD.part_saved
       OR OLD.written_count + OLD.filled_in_count + OLD.kept_saved_count > 0
       OR tenant_guard.import_saved_part(OLD);
@@ -122,6 +124,7 @@ BEGIN
   IF (OLD.status IN ('done', 'needs_attention', 'stopped', 'failed')
       AND v_new - v_when_finished <> v_old - v_when_finished)
      OR NEW.saved_before_resume IS DISTINCT FROM OLD.saved_before_resume
+     OR NEW.resume_partly_saved_count IS DISTINCT FROM OLD.resume_partly_saved_count
      OR NEW.revision < OLD.revision
      OR (NEW.handed_out_to > OLD.handed_out_to AND OLD.status <> 'importing')
      OR (NEW.handed_out_to < OLD.handed_out_to
@@ -319,6 +322,91 @@ BEGIN
   END IF;
 
   RETURN NEW;
+END;
+$function$;
+
+CREATE OR REPLACE FUNCTION tenant_guard.end_import(p_import public.imports_migration_imports, p_code text, p_handed_out_to integer, p_wrote_part boolean)
+ RETURNS uuid
+ LANGUAGE plpgsql
+ SET search_path TO ''
+AS $function$
+DECLARE
+  v_code text := coalesce(p_code, p_import.importing_stopped);
+  v_part boolean;
+  v_part_rows integer := p_import.partly_saved_count;
+  v_written boolean;
+  v_ended boolean;
+  v_chunk integer;
+  v_request uuid;
+  v_next uuid;
+BEGIN
+  -- Before the first new handout there has been no new receipt check.
+  -- Once stopping, the worker supplies the counts from its latest lookup.
+  IF p_import.status = 'importing' AND p_import.resume_partly_saved_count > 0
+     AND p_import.handed_out_to <= (p_import.resume_first_chunk - p_import.resume_chunk_shift - 1)
+                                   * tenant_guard.import_chunk_size(p_import) THEN
+    v_part_rows := p_import.resume_partly_saved_count;
+  END IF;
+
+  v_part := p_wrote_part IS NOT FALSE OR v_part_rows > 0
+    OR tenant_guard.import_saved_part(p_import);
+  v_written := v_part OR p_import.saved_before_resume
+    OR p_import.written_count + p_import.filled_in_count + p_import.kept_saved_count > 0;
+
+  PERFORM pg_catalog.set_config('app.import_open_rows', pg_catalog.jsonb_build_object(
+    'import_id', p_import.id, 'no_result', p_import.no_result_count,
+    'partly_saved', v_part_rows)::text, true);
+
+  UPDATE public.imports_migration_imports AS i
+     SET status = CASE
+           WHEN i.status = 'waiting_to_start' AND v_code = 'repeated_failure' THEN 'failed'
+           WHEN i.status = 'waiting_to_start' THEN 'stopped'
+           WHEN v_written OR v_code = 'write_not_confirmed' THEN 'needs_attention'
+           WHEN v_code IN ('cancelled_by_person', 'stopped_by_person') THEN 'stopped'
+           WHEN v_code = 'repeated_failure' THEN 'failed'
+           ELSE 'needs_attention' END,
+         importing_stopped = v_code,
+         handed_out_to = p_handed_out_to,
+         writing_token = NULL,
+         part_saved = v_part,
+         finished_at = pg_catalog.clock_timestamp(),
+         revision = i.revision + 1,
+         updated_at = pg_catalog.clock_timestamp()
+   WHERE i.tenant_id = p_import.tenant_id
+     AND i.environment = p_import.environment
+     AND i.id = p_import.id
+     AND i.status IN ('waiting_to_start', 'importing', 'stopping');
+  v_ended := FOUND;
+  PERFORM pg_catalog.set_config('app.import_open_rows', '', true);
+
+  IF NOT v_ended THEN
+    RETURN NULL;
+  END IF;
+
+  -- A delivery that was given up cannot carry the filing. Give it a fresh chunk after
+  -- all prior deliveries, so a completed lease never replays the last write as a filing.
+  IF p_import.written_count > 0 AND v_code <> 'authority_lost'
+     AND NOT tenant_guard.import_still_files_duplicates(p_import.tenant_id, p_import.id)
+     AND EXISTS (SELECT FROM tenant_guard.unfiled_import_rows(p_import)) THEN
+    SELECT coalesce(pg_catalog.max((r.context ->> 'chunk')::integer), 0) + 1
+      INTO v_chunk
+      FROM public.workflow_dispatch_requests AS r
+     WHERE r.tenant_id = p_import.tenant_id AND r.subject_type = 'import'
+       AND r.subject_id = p_import.id::text
+       AND r.context ->> 'planRevision' = p_import.plan_revision::text;
+
+    INSERT INTO public.workflow_dispatch_requests (
+      tenant_id, product_area, workflow_name, subject_type, subject_id, idempotency_key, context
+    ) VALUES (
+      p_import.tenant_id, 'imports-migration', 'workflows/chunk.requested', 'import', p_import.id::text,
+      'workflow-chunk/import/' || p_import.id::text || '/' || p_import.plan_revision::text || '/' || v_chunk::text,
+      pg_catalog.jsonb_build_object(
+        'planRevision', p_import.plan_revision, 'chunk', v_chunk, 'actorId', p_import.acting_profile_id)
+    ) RETURNING id INTO v_request;
+  END IF;
+
+  v_next := tenant_guard.request_next_import(p_import.tenant_id);
+  RETURN coalesce(v_request, v_next);
 END;
 $function$;
 

@@ -289,6 +289,82 @@ BEGIN
 END;
 $function$;
 
+CREATE OR REPLACE FUNCTION tenant_guard.end_import(p_import public.imports_migration_imports, p_code text, p_handed_out_to integer, p_wrote_part boolean)
+ RETURNS uuid
+ LANGUAGE plpgsql
+ SET search_path TO ''
+AS $function$
+DECLARE
+  v_code text := coalesce(p_code, p_import.importing_stopped);
+  v_part boolean;
+  v_written boolean;
+  v_ended boolean;
+  v_chunk integer;
+  v_request uuid;
+  v_next uuid;
+BEGIN
+  v_part := p_wrote_part IS NOT FALSE
+    OR tenant_guard.import_saved_part(p_import);
+  v_written := v_part
+    OR p_import.written_count + p_import.filled_in_count + p_import.kept_saved_count > 0;
+
+  PERFORM pg_catalog.set_config('app.import_open_rows', pg_catalog.jsonb_build_object(
+    'import_id', p_import.id, 'no_result', p_import.no_result_count,
+    'partly_saved', p_import.partly_saved_count)::text, true);
+
+  UPDATE public.imports_migration_imports AS i
+     SET status = CASE
+           WHEN i.status = 'waiting_to_start' AND v_code = 'repeated_failure' THEN 'failed'
+           WHEN i.status = 'waiting_to_start' THEN 'stopped'
+           WHEN v_written OR v_code = 'write_not_confirmed' THEN 'needs_attention'
+           WHEN v_code IN ('cancelled_by_person', 'stopped_by_person') THEN 'stopped'
+           WHEN v_code = 'repeated_failure' THEN 'failed'
+           ELSE 'needs_attention' END,
+         importing_stopped = v_code,
+         handed_out_to = p_handed_out_to,
+         writing_token = NULL,
+         part_saved = v_part,
+         finished_at = pg_catalog.clock_timestamp(),
+         revision = i.revision + 1,
+         updated_at = pg_catalog.clock_timestamp()
+   WHERE i.tenant_id = p_import.tenant_id
+     AND i.environment = p_import.environment
+     AND i.id = p_import.id
+     AND i.status IN ('waiting_to_start', 'importing', 'stopping');
+  v_ended := FOUND;
+  PERFORM pg_catalog.set_config('app.import_open_rows', '', true);
+
+  IF NOT v_ended THEN
+    RETURN NULL;
+  END IF;
+
+  -- A delivery that was given up cannot carry the filing. Give it a fresh chunk after
+  -- all prior deliveries, so a completed lease never replays the last write as a filing.
+  IF p_import.written_count > 0 AND v_code <> 'authority_lost'
+     AND NOT tenant_guard.import_still_files_duplicates(p_import.tenant_id, p_import.id)
+     AND EXISTS (SELECT FROM tenant_guard.unfiled_import_rows(p_import)) THEN
+    SELECT coalesce(pg_catalog.max((r.context ->> 'chunk')::integer), 0) + 1
+      INTO v_chunk
+      FROM public.workflow_dispatch_requests AS r
+     WHERE r.tenant_id = p_import.tenant_id AND r.subject_type = 'import'
+       AND r.subject_id = p_import.id::text
+       AND r.context ->> 'planRevision' = p_import.plan_revision::text;
+
+    INSERT INTO public.workflow_dispatch_requests (
+      tenant_id, product_area, workflow_name, subject_type, subject_id, idempotency_key, context
+    ) VALUES (
+      p_import.tenant_id, 'imports-migration', 'workflows/chunk.requested', 'import', p_import.id::text,
+      'workflow-chunk/import/' || p_import.id::text || '/' || p_import.plan_revision::text || '/' || v_chunk::text,
+      pg_catalog.jsonb_build_object(
+        'planRevision', p_import.plan_revision, 'chunk', v_chunk, 'actorId', p_import.acting_profile_id)
+    ) RETURNING id INTO v_request;
+  END IF;
+
+  v_next := tenant_guard.request_next_import(p_import.tenant_id);
+  RETURN coalesce(v_request, v_next);
+END;
+$function$;
+
 CREATE OR REPLACE FUNCTION tenant_guard.import_for_assignment(p_import public.imports_migration_imports, p_assignment_id uuid)
  RETURNS jsonb
  LANGUAGE sql
@@ -1707,9 +1783,10 @@ REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
 
 DELETE FROM public.field_policies
  WHERE record_type = 'imports_migration_imports'
-   AND field_key IN ('resumed_by', 'resume_first_chunk', 'resume_chunk_shift', 'saved_before_resume');
+   AND field_key IN ('resumed_by', 'resume_first_chunk', 'resume_chunk_shift', 'saved_before_resume', 'resume_partly_saved_count');
 
 ALTER TABLE public.imports_migration_imports
+  DROP COLUMN resume_partly_saved_count,
   DROP COLUMN saved_before_resume,
   DROP COLUMN resume_chunk_shift,
   DROP COLUMN resume_first_chunk,

@@ -557,6 +557,23 @@ export function describeEveryEnd(
       };
     };
 
+    const goOn = async (
+      { s, box }: Setting,
+      request: ReturnType<typeof target>,
+    ) => {
+      const answer = await s.commands.resume(s.caller(), request);
+
+      if (answer.outcome !== "recorded" || !answer.job) {
+        throw new Error(
+          JSON.stringify(
+            answer.outcome === "refused" ? answer.code : answer.outcome,
+          ),
+        );
+      }
+
+      await sendJob(answer.job, box.dispatcher);
+    };
+
     describe("staff resume", () => {
       const stopped = async (all: Setting, filledIn = 0) => {
         const id = await confirmFile(all, { added: 102, filledIn, same: 0 });
@@ -569,23 +586,6 @@ export function describeEveryEnd(
         });
 
         return target(await readImport(all.s, id));
-      };
-
-      const goOn = async (
-        { s, box }: Setting,
-        request: ReturnType<typeof target>,
-      ) => {
-        const answer = await s.commands.resume(s.caller(), request);
-
-        if (answer.outcome !== "recorded" || !answer.job) {
-          throw new Error(
-            JSON.stringify(
-              answer.outcome === "refused" ? answer.code : answer.outcome,
-            ),
-          );
-        }
-
-        await sendJob(answer.job, box.dispatcher);
       };
 
       it("offers only Stop after a colleague resumes a partly written first batch", async () => {
@@ -2616,53 +2616,89 @@ export function describeEveryEnd(
         );
       });
 
+      const halfSaved = async (unknown: boolean) => {
+        const all = setting();
+        const ana = all.people.know("Ana");
+
+        const { file, columns } = csv([
+          { first_name: "Ana", employer: "Northside", no_mail: "yes" },
+        ]);
+
+        const mapped = await toColumns(all.s, file, 1);
+
+        const { id } = await checkRows(
+          all.s,
+          target(
+            saved(
+              await all.s.commands.confirmColumns(all.s.caller(), {
+                ...target(mapped),
+                columns,
+              }),
+            ),
+          ),
+        );
+
+        const answer = await pressConfirm(all.s, id);
+
+        if (answer.outcome !== "refused" && answer.job !== undefined) {
+          await sendJob(answer.job, all.box.dispatcher);
+        }
+
+        if (unknown) {
+          all.s.answers.wrote = (identity) =>
+            identity.endsWith("/row/2") ? { outcome: "unknown" } : undefined;
+        }
+
+        all.s.crm.hooks.answer = ({ port }) => {
+          if (port === "fillInPerson") {
+            throw new Error("The owner can't write");
+          }
+        };
+
+        await expect(
+          run(all, firstEvent(all), world.work, LAST_ATTEMPT),
+        ).rejects.toThrow();
+        await drainAll(all);
+
+        expect(all.s.crm.personOf(ana).restrictions).toContain("no_mail");
+
+        return { all, id };
+      };
+
+      it("retains a partly saved row and its reversal date through another stop before handout", async () => {
+        const { all, id } = await halfSaved(false);
+        const { s } = all;
+
+        for (let round = 0; round < 2; round += 1) {
+          await goOn(all, target(await readImport(s, id)));
+          await expect(press(all, id, "cancel")).resolves.toEqual(
+            refused("import_has_started_saving"),
+          );
+          await press(all, id, "stop");
+          await expect(endOf(all, id)).resolves.toMatchObject({
+            status: "needs_attention",
+            reason: "stopped_by_person",
+            recorded: 0,
+          });
+
+          const { counts, deadline } = await resultsOf(all, id);
+          expect(counts).toEqual({ added: 0, not_added: 0, partly_saved: 1 });
+          expect(deadline).toBeTruthy();
+          await expect(
+            s.queries.readImport(s.caller(), id),
+          ).resolves.toMatchObject({
+            notice: expect.stringContaining(
+              "A part of at least one row was saved.",
+            ),
+            resume: { remaining: 1 },
+          });
+        }
+      });
+
       it.each([false, true])(
         "keeps proof of a saved restriction with an open employer (unknown: %s)",
         async (unknown) => {
-          const all = setting();
-          const ana = all.people.know("Ana");
-
-          const { file, columns } = csv([
-            { first_name: "Ana", employer: "Northside", no_mail: "yes" },
-          ]);
-
-          const mapped = await toColumns(all.s, file, 1);
-
-          const { id } = await checkRows(
-            all.s,
-            target(
-              saved(
-                await all.s.commands.confirmColumns(all.s.caller(), {
-                  ...target(mapped),
-                  columns,
-                }),
-              ),
-            ),
-          );
-
-          const answer = await pressConfirm(all.s, id);
-
-          if (answer.outcome !== "refused" && answer.job !== undefined) {
-            await sendJob(answer.job, all.box.dispatcher);
-          }
-
-          if (unknown) {
-            all.s.answers.wrote = (identity) =>
-              identity.endsWith("/row/2") ? { outcome: "unknown" } : undefined;
-          }
-
-          all.s.crm.hooks.answer = ({ port }) => {
-            if (port === "fillInPerson") {
-              throw new Error("The owner can't write");
-            }
-          };
-
-          await expect(
-            run(all, firstEvent(all), world.work, LAST_ATTEMPT),
-          ).rejects.toThrow();
-          await drainAll(all);
-
-          expect(all.s.crm.personOf(ana).restrictions).toContain("no_mail");
+          const { all, id } = await halfSaved(unknown);
           await expect(endOf(all, id)).resolves.toEqual({
             status: "needs_attention",
             reason: unknown ? "write_not_confirmed" : "repeated_failure",

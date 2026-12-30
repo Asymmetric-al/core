@@ -8719,6 +8719,7 @@ export type Database = {
           replaced_counts: Json | null;
           resume_chunk_shift: number | null;
           resume_first_chunk: number | null;
+          resume_partly_saved_count: number;
           resumed_by: string | null;
           retention_class: Database["public"]["Enums"]["imports_migration_retention_class"];
           reviewed_plan_revision: number | null;
@@ -8799,6 +8800,7 @@ export type Database = {
           replaced_counts?: Json | null;
           resume_chunk_shift?: number | null;
           resume_first_chunk?: number | null;
+          resume_partly_saved_count?: number;
           resumed_by?: string | null;
           retention_class: Database["public"]["Enums"]["imports_migration_retention_class"];
           reviewed_plan_revision?: number | null;
@@ -8878,6 +8880,7 @@ export type Database = {
           replaced_counts?: Json | null;
           resume_chunk_shift?: number | null;
           resume_first_chunk?: number | null;
+          resume_partly_saved_count?: number;
           resumed_by?: string | null;
           retention_class?: Database["public"]["Enums"]["imports_migration_retention_class"];
           reviewed_plan_revision?: number | null;

@@ -502,6 +502,7 @@ const summaryOf = (stored: Stored) => {
 
 interface Stored extends Reviewed {
   resumeFirst?: number;
+  resumePartRows?: number;
   resumeShift?: number;
   readonly activity: StoredActivity[];
   failedStartToken?: number;
@@ -1011,7 +1012,7 @@ export function memoryWorld(
         outcome === "kept" ? saved : !NOTHING_WRITTEN.has(outcome),
     );
 
-    if (hasWritten || partSaved) {
+    if (hasWritten || partSaved || row.saved_before_resume) {
       return "needs_attention";
     }
 
@@ -1030,7 +1031,11 @@ export function memoryWorld(
     handedOutTo = stored.row.handed_out_to,
     { unsureRows = 0, partRows = 0 } = {},
   ) => {
-    const partSaved = partRows > 0 || savedPart(stored);
+    const priorParts =
+      stored.row.status === "importing" ? stored.resumePartRows : undefined;
+
+    const openParts = priorParts ?? partRows;
+    const partSaved = openParts > 0 || savedPart(stored);
 
     stored.row = {
       ...stored.row,
@@ -1039,7 +1044,7 @@ export function memoryWorld(
       importing_stopped: code,
       handed_out_to: handedOutTo,
       no_result_count: unsureRows,
-      partly_saved_count: partRows,
+      partly_saved_count: openParts,
       finished_at: new Date().toISOString(),
       revision: stored.row.revision + 1,
     };
@@ -1662,6 +1667,7 @@ export function memoryWorld(
     }
 
     stored.resumeFirst = chunk;
+    stored.resumePartRows = row.partly_saved_count;
     stored.resumeShift =
       chunk - Math.ceil(first.position / (size ?? first.position));
     stored.filingGivenUp = false;
@@ -2488,6 +2494,7 @@ export function memoryWorld(
         from < (row.row_count ?? 0) &&
         row.handed_out_to < from + size
       ) {
+        delete stored.resumePartRows;
         stored.row = { ...stored.row, handed_out_to: from + size };
       }
 
