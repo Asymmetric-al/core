@@ -358,6 +358,32 @@ describe("#2580 the name of an import on its page", () => {
     );
   });
 
+  it("hides the name as soon as an answer says that values are hidden somewhere else", async () => {
+    await open();
+    expect(title().textContent).toBe(OLD_NAME);
+
+    server.shows(named(OLD_NAME, null, { hidden: true, name: null }));
+    await readAgain();
+
+    const hides = () => {
+      expect(title().textContent).toBe("Import name hidden");
+      expect(screen.queryByRole("button", { name: RENAME })).toBeNull();
+      expect(document.documentElement.outerHTML).not.toContain(OLD_NAME);
+    };
+
+    hides();
+    await readAgain();
+    hides();
+
+    server.on("GET", () => refuse("import_not_found"));
+    await readAgain();
+    hides();
+
+    server.shows(named(OLD_NAME, 0));
+    await readAgain();
+    expect(title().textContent).toBe(OLD_NAME);
+  });
+
   it("gives a half-written name back when values are shown again, and leaves the focus alone", async () => {
     const rerender = await open();
     await press(button(RENAME));

@@ -1,7 +1,7 @@
 "use client";
 
 import type { ImportAnswer } from "@asym/api/admin/imports-migration/import-answers";
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import type { ReactNode } from "react";
 
 import { ImportName } from "./import-name";
@@ -19,6 +19,16 @@ export function ImportPage({
   streamed?: ReactNode;
 }) {
   const [view, setView] = useState<ImportAnswer>();
+  const [hiddenId, setHiddenId] = useState<string>();
+  const isHidden = hidden || hiddenId === importId;
+
+  const show = useCallback((next: ImportAnswer | undefined) => {
+    setView(next);
+
+    if (next !== undefined) {
+      setHiddenId(next.hidden ? next.id : undefined);
+    }
+  }, []);
 
   const shown =
     view?.id === importId && view.hidden === hidden ? view : undefined;
@@ -28,14 +38,14 @@ export function ImportPage({
       <ImportName
         importId={importId}
         hidden={hidden}
-        name={name}
+        name={isHidden ? null : name}
         view={shown}
       />
       <ImportSteps
         importId={importId}
         hidden={hidden}
         streamed={streamed}
-        onShown={setView}
+        onShown={show}
       />
     </section>
   );
