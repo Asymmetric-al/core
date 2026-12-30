@@ -213,13 +213,13 @@ describe.skipIf(!ADMIN_URL)(
         "insert into public.parties (id, tenant_id, display_name) values ($1, $3, 'Party Xu'), ($2, $3, 'Party Reed')",
         [id.pX, id.pR, id.TA],
       );
-      await withoutAliasCheck(
-        `update public.parties set security_level = 'restricted', security_level_source = 'manual' where id = '${id.pX}';
-         update public.parties set security_level = 'restricted', security_level_source = 'manual', public_alias = chr(65039) || chr(8203) where id = '${id.pR}'`,
-      );
       await db.query(
         "insert into public.missionaries (id, tenant_id, party_id, profile_id, legal_entity_id) values ($1, $3, $4, $5, $3), ($2, $3, $6, $7, $3)",
         [id.mX, id.mR, id.TA, id.pX, id.UX, id.pR, id.UR],
+      );
+      await withoutAliasCheck(
+        `update public.parties set security_level = 'restricted', security_level_source = 'manual' where id = '${id.pX}';
+         update public.parties set security_level = 'restricted', security_level_source = 'manual', public_alias = chr(65039) || chr(8203) where id = '${id.pR}'`,
       );
       await db.query(
         "insert into public.account_links (tenant_id, user_id, party_id, linked_via) values ($1, $2, $3, 'invitation'), ($1, $4, $5, 'invitation')",
@@ -500,9 +500,6 @@ describe.skipIf(!ADMIN_URL)(
            update public.parties set security_level = 'sensitive', security_level_source = 'manual' where id = '${k.pSN}';
            update public.parties set public_alias = 'Aspen' where id = '${k.pSA}'`,
         );
-        await withoutAliasCheck(
-          `update public.parties set security_level = 'high_risk', security_level_source = 'manual' where id = '${k.pHN}'`,
-        );
         await db.query(
           `insert into public.missionaries (id, tenant_id, party_id, profile_id, legal_entity_id) values
              ($1, $8, $9, $10, $8), ($2, $8, $11, $12, $8), ($3, $8, $13, $14, $8),
@@ -532,6 +529,9 @@ describe.skipIf(!ADMIN_URL)(
             k.pDup2,
             null,
           ],
+        );
+        await withoutAliasCheck(
+          `update public.parties set security_level = 'high_risk', security_level_source = 'manual' where id = '${k.pHN}'`,
         );
         await db.query(
           `insert into public.account_links (tenant_id, user_id, party_id, linked_via) values

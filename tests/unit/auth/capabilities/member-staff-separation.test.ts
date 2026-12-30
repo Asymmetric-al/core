@@ -36,11 +36,17 @@ describe("member and staff capabilities never meet, so a member row never passes
     expect(shared).toEqual([]);
   });
 
-  it("partners.add is held by member:missionary alone; member:donor holds nothing", () => {
-    expect(
-      SUBJECTS.filter((subject) => held(subject).has("partners.add")),
-    ).toEqual(["member:missionary"]);
-    expect([...held("member:missionary")]).toEqual(["partners.add"]);
+  it("partners.add and field_accounts.view_own (AL-1137) are held by member:missionary alone; member:donor holds nothing", () => {
+    for (const own of ["partners.add", "field_accounts.view_own"]) {
+      expect(SUBJECTS.filter((subject) => held(subject).has(own))).toEqual([
+        "member:missionary",
+      ]);
+    }
+
+    expect([...held("member:missionary")]).toEqual([
+      "partners.add",
+      "field_accounts.view_own",
+    ]);
     expect([...held("member:donor")]).toEqual([]);
   });
 });

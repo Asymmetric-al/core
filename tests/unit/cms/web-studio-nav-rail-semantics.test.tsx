@@ -291,29 +291,31 @@ test("reads recent documents through the access-checked server function, never a
   });
 });
 
-test("keeps a switched-off collection's documents out of the rail", async () => {
+test("lists recent media although a retired switch still turns media off", async () => {
   vi.stubEnv("CMS_WEB_STUDIO_NATIVE_MEDIA", "false");
   fixture.items = [
-    { id: 5, collectionSlug: "media", title: "Retired banner" },
+    { id: 5, collectionSlug: "media", title: "Spring banner" },
     quarterlyUpdate(),
   ];
-  const { container } = renderRail("/web-studio");
+  renderRail("/web-studio");
 
   const recent = await screen.findByRole("list", { name: "Recent" });
+
   expect(
     within(recent)
       .getAllByRole("link")
-      .map((link) => link.textContent),
-  ).toEqual(["Quarterly update"]);
-  await settle(container);
-  expectAbsent(container, "Retired banner");
+      .map((link) => link.getAttribute("href")),
+  ).toEqual([
+    "/web-studio/collections/media/5",
+    "/web-studio/collections/pages/doc-1",
+  ]);
   expect(fixture.serverFunction).toHaveBeenCalledExactlyOnceWith({
     name: "get-activity-widget-docs",
     args: {
       type: "recents",
       limit: 5,
       page: 1,
-      excludedCollections: ["media", ...OTHER_SLUGS],
+      excludedCollections: OTHER_SLUGS,
     },
   });
 });

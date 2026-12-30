@@ -22,7 +22,13 @@ import { GET as readImport } from "../../../../apps/admin/app/api/admin/data-too
 import { refusalBody } from "../issue-2545/harness";
 import { drain } from "../issue-2547/harness";
 import { answerRpc, REGISTRY } from "../issue-2552/harness";
-import { stage, toColumns, toReview, turnOn } from "../issue-2557/harness";
+import {
+  stage,
+  toColumns,
+  toReview,
+  turnOn,
+  pressConfirm,
+} from "../issue-2557/harness";
 import type { Stage } from "../issue-2557/harness";
 import { scan } from "../issue-2557/job-scenarios";
 import { memoryWorld } from "../issue-2557/memory-world";
@@ -148,11 +154,7 @@ describe("#2569 the routes of matching", () => {
       choice: "add_as_new",
     });
 
-    await s.commands.confirm(s.caller(), {
-      operationId: randomUUID(),
-      importId: id,
-      planRevision: 1,
-    });
+    await pressConfirm(s, id, { planRevision: 1 });
 
     const job = createPeopleImportJob({
       owners: s.owners,

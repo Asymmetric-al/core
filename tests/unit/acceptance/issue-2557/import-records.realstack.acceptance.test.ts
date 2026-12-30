@@ -19,7 +19,7 @@ import { comma, d17Profile, sourceOf } from "../issue-2083/fixtures";
 import { readPhase30Contract } from "../issue-2546/harness";
 import type { Arguments } from "../issue-2552/harness";
 import { change } from "../issue-2552/harness";
-import { FILE, stage, toReview, turnOn } from "./harness";
+import { FILE, pressConfirm, stage, toReview, turnOn } from "./harness";
 import { describeImports } from "./import-scenarios";
 import {
   addBatch,
@@ -149,9 +149,9 @@ describe.skipIf(!ADMIN_URL)("#2557 import records on a real database", () => {
     const world = await realWorld(db);
     await turnOn(world);
     const s = stage(world);
-    const { id } = await toReview(s);
+    const { id, revision } = await toReview(s);
 
-    return { world, s, id, member: world.staffOf(world.A) };
+    return { world, s, id, revision, member: world.staffOf(world.A) };
   };
 
   const confirmed = async () => {
@@ -159,9 +159,11 @@ describe.skipIf(!ADMIN_URL)("#2557 import records on a real database", () => {
 
     await expect(
       ask(made.member, "confirm_data_import", {
+        p_may_wait: true,
         p_operation_id: randomUUID(),
         p_import_id: made.id,
         p_plan_revision: 1,
+        p_expected_revision: made.revision,
       }),
     ).resolves.toMatchObject({ outcome: "recorded" });
 
@@ -274,11 +276,7 @@ describe.skipIf(!ADMIN_URL)("#2557 import records on a real database", () => {
       ["request_data_import_plan", edit],
       [
         "confirm_data_import",
-        {
-          p_operation_id: randomUUID(),
-          p_import_id: id,
-          p_plan_revision: 1,
-        },
+        { p_may_wait: true, ...edit, p_plan_revision: 1 },
       ],
     ];
   };
@@ -631,7 +629,7 @@ describe.skipIf(!ADMIN_URL)("#2557 import records on a real database", () => {
   ])(
     "lets %s import be renamed and its file name be forgotten, for good",
     async (_, make) => {
-      const { s, id } = await make();
+      const { s, id, revision } = await make();
 
       await expect(
         attempt(
@@ -657,12 +655,12 @@ describe.skipIf(!ADMIN_URL)("#2557 import records on a real database", () => {
 
       const { file_id: fileId } = await rowOf(id);
 
+      await expect(pressConfirm(s, id)).resolves.toMatchObject({
+        outcome: "refused",
+        code: "changed_elsewhere",
+      });
       await expect(
-        s.commands.confirm(s.caller(), {
-          operationId: randomUUID(),
-          importId: id,
-          planRevision: 1,
-        }),
+        pressConfirm(s, id, { expectedRevision: revision }),
       ).resolves.toMatchObject({
         outcome: "existing",
         import: {
@@ -791,14 +789,16 @@ describe.skipIf(!ADMIN_URL)("#2557 import records on a real database", () => {
   });
 
   it("lets a batch pause, resume and finish, and holds the People import until then", async () => {
-    const { id, member } = await reviewed();
+    const { id, member, revision } = await reviewed();
     const batch = await addBatch(db, member);
 
-    const press = async () =>
+    const press = async (mayWait: boolean) =>
       await ask(member, "confirm_data_import", {
+        p_may_wait: mayWait,
         p_operation_id: randomUUID(),
         p_import_id: id,
         p_plan_revision: 1,
+        p_expected_revision: revision,
       });
 
     const move = async (state: string, phase: string | null) =>
@@ -808,9 +808,17 @@ describe.skipIf(!ADMIN_URL)("#2557 import records on a real database", () => {
         [batch, state, phase],
       );
 
-    await expect(press()).resolves.toEqual({ outcome: "other_import_running" });
+    await expect(press(false)).resolves.toEqual({
+      outcome: "other_import_running",
+    });
     await expect(move("paused", "apply")).resolves.toBe("");
-    await expect(press()).resolves.toEqual({ outcome: "other_import_running" });
+    await expect(press(false)).resolves.toEqual({
+      outcome: "other_import_running",
+    });
+    await expect(press(true)).resolves.toMatchObject({
+      outcome: "recorded",
+      import: { status: "waiting_to_start", started_at: null },
+    });
     await expect(
       callAs(db, member, "resume_import", {
         p_batch_id: batch,
@@ -819,7 +827,7 @@ describe.skipIf(!ADMIN_URL)("#2557 import records on a real database", () => {
       }),
     ).resolves.toMatchObject({ data: { state: "committing" } });
     await expect(move("committed", null)).resolves.toBe("");
-    await expect(press()).resolves.toMatchObject({ outcome: "recorded" });
+    await expect(press(true)).resolves.toMatchObject({ outcome: "existing" });
   });
 
   it("never changes a Done import", async () => {
@@ -1123,8 +1131,10 @@ describe.skipIf(!ADMIN_URL)("#2557 import records on a real database", () => {
     ).resolves.toMatchObject({ outcome: "recorded" });
     await expect(
       ask(member, "confirm_data_import", {
+        p_may_wait: true,
         ...plan,
         p_operation_id: randomUUID(),
+        p_expected_revision: 4,
       }),
     ).resolves.toEqual({ outcome: "nothing_to_add" });
   });
@@ -1148,14 +1158,20 @@ describe.skipIf(!ADMIN_URL)("#2557 import records on a real database", () => {
   });
 
   it("answers a Confirm with a used operation ID, or without a plan, as every other step", async () => {
-    const { member, id } = await reviewed();
+    const { member, id, revision: seen } = await reviewed();
     const world = await realWorld(db);
     await turnOn(world);
     const mapped = await toMapped(world);
-    const press = { p_import_id: id, p_plan_revision: 1 };
+
+    const press = {
+      p_import_id: id,
+      p_plan_revision: 1,
+      p_expected_revision: seen,
+    };
 
     await expect(
       callAs(db, member, "confirm_data_import", {
+        p_may_wait: true,
         ...press,
         p_tenant_id: member.tenant,
         p_operation_id: id,
@@ -1165,22 +1181,30 @@ describe.skipIf(!ADMIN_URL)("#2557 import records on a real database", () => {
     for (const revision of [null, 1]) {
       await expect(
         ask(mapped.member, "confirm_data_import", {
+          p_may_wait: true,
           p_operation_id: randomUUID(),
           p_import_id: mapped.importId,
           p_plan_revision: revision,
+          p_expected_revision: 3,
         }),
       ).resolves.toEqual({ outcome: "changed_elsewhere" });
     }
 
     await expect(
       ask(member, "confirm_data_import", {
+        p_may_wait: true,
         ...press,
         p_operation_id: randomUUID(),
       }),
     ).resolves.toMatchObject({ outcome: "recorded" });
     await expect(
-      ask(member, "confirm_data_import", { ...press, p_operation_id: id }),
-    ).resolves.toMatchObject({ outcome: "existing" });
+      callAs(db, member, "confirm_data_import", {
+        p_may_wait: true,
+        ...press,
+        p_tenant_id: member.tenant,
+        p_operation_id: id,
+      }),
+    ).resolves.toEqual({ code: "22023", message: "operation_id_is_used" });
   });
 
   it("keeps the storage contract, and is reached only through its guarded functions", async () => {
@@ -1248,7 +1272,11 @@ describe.skipIf(!ADMIN_URL)("#2557 two starts at the same moment", () => {
   };
 
   const inCommittedWorld = async (
-    prove: (made: { world: RealWorld; id: string }) => Promise<void>,
+    prove: (made: {
+      world: RealWorld;
+      id: string;
+      revision: number;
+    }) => Promise<void>,
   ) => {
     const before = await committedRows(watcher);
     await db.query("begin");
@@ -1256,8 +1284,8 @@ describe.skipIf(!ADMIN_URL)("#2557 two starts at the same moment", () => {
 
     try {
       await turnOn(world);
-      const { id } = await toReview(stage(world));
-      await prove({ world, id });
+      const { id, revision } = await toReview(stage(world));
+      await prove({ world, id, revision });
     } finally {
       await db.query("rollback");
       await other.query("rollback");
@@ -1268,17 +1296,19 @@ describe.skipIf(!ADMIN_URL)("#2557 two starts at the same moment", () => {
   };
 
   const confirm =
-    (presser: Member, id: string): Start =>
+    (presser: Member, id: string, revision: number): Start =>
     async (client) =>
       await callAs(client, presser, "confirm_data_import", {
+        p_may_wait: true,
         p_tenant_id: presser.tenant,
         p_operation_id: randomUUID(),
         p_import_id: id,
         p_plan_revision: 1,
+        p_expected_revision: revision,
       });
 
   it("two confirms start one import, and both answers name it", async () => {
-    await inCommittedWorld(async ({ world, id }) => {
+    await inCommittedWorld(async ({ world, id, revision }) => {
       const member = world.staffOf(world.A);
       const colleague = await addMember(db, world.A, { admin: true });
       await db.query("commit");
@@ -1290,18 +1320,19 @@ describe.skipIf(!ADMIN_URL)("#2557 two starts at the same moment", () => {
       };
 
       await expect(
-        race(confirm(member, id), confirm(colleague, id)),
+        race(confirm(member, id, revision), confirm(colleague, id, revision)),
       ).resolves.toMatchObject([
         { data: { outcome: "recorded", import: confirmedImport } },
         { data: { outcome: "existing", import: confirmedImport } },
       ]);
 
       const { rows } = await watcher.query(
-        `select count(*)::int as confirms from ${STEPS} where tenant_id = $1 and step = 'import_confirmed'`,
+        `select import_id, count(*)::int as confirms from ${STEPS}
+          where tenant_id = $1 and step = 'import_confirmed' group by import_id`,
         [world.A],
       );
 
-      expect(rows).toEqual([{ confirms: 1 }]);
+      expect(rows).toEqual([{ import_id: id, confirms: 1 }]);
     });
   }, 30_000);
 
@@ -1326,12 +1357,12 @@ describe.skipIf(!ADMIN_URL)("#2557 two starts at the same moment", () => {
     "a People import and a %s of the first importer: only the first one starts",
     async (_, from, startBatch, running) => {
       for (const peopleFirst of [true, false]) {
-        await inCommittedWorld(async ({ world, id }) => {
+        await inCommittedWorld(async ({ world, id, revision }) => {
           const member = world.staffOf(world.A);
           const batch = await addBatch(db, member, from);
           await db.query("commit");
 
-          const people = confirm(member, id);
+          const people = confirm(member, id, revision);
 
           const batchStart: Start = async (client) =>
             await startBatch(client, member, batch);
@@ -1343,7 +1374,12 @@ describe.skipIf(!ADMIN_URL)("#2557 two starts at the same moment", () => {
               ? [{ data: { outcome: "recorded" } }, PEOPLE_IMPORT_RUNNING]
               : [
                   { data: { state: running } },
-                  { data: { outcome: "other_import_running" } },
+                  {
+                    data: {
+                      outcome: "recorded",
+                      import: { status: "waiting_to_start", started_at: null },
+                    },
+                  },
                 ],
           );
         });

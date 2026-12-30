@@ -32,7 +32,7 @@ import type {
   authMailConsent,
   AuthMailAnchor,
 } from "../../../packages/api/src/identity/auth-mail-store";
-import { issueProtectedLink } from "../../../packages/api/src/identity/protected-links";
+import type { issueRegistrationLink } from "../../../packages/api/src/identity/protected-links";
 
 const unexpected: string[] = [];
 
@@ -52,7 +52,8 @@ const h = vi.hoisted(() => ({
     vi.fn<
       typeof import("../../../packages/api/src/auth/auth-links").generateProviderToken
     >(),
-  issue: vi.fn<typeof issueProtectedLink>(),
+  issue: vi.fn<typeof issueRegistrationLink>(),
+  name: vi.fn<() => Response>(),
   take: vi.fn(),
   suppressed: vi.fn<(tenantId: string, email: string) => Promise<boolean>>(),
   consent:
@@ -77,12 +78,9 @@ const h = vi.hoisted(() => ({
   release: vi.fn(),
 }));
 
-const submitLink = vi.fn(issueProtectedLink);
-
 const POST = registrationRoute({
   authMailConsent: h.consent,
   deliverAuthMail: h.deliver,
-  issueProtectedLink: submitLink,
 });
 
 const TENANT = "1f1e2d3c-4b5a-4968-8776-655443322110";
@@ -200,7 +198,7 @@ beforeEach(() => {
   vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://issuer.example.test");
   stubIdentityRequests(
     {
-      issueProtectedLink: h.issue,
+      issueRegistrationLink: h.issue,
       takeLinkIssuance: h.take,
       admitLinkRecipient: h.admit,
       readSoleRecoveryAssignment: h.sole,
@@ -260,6 +258,15 @@ beforeEach(() => {
       }
 
       if (
+        request.method === "GET" &&
+        request.url ===
+          `https://sender.example.test/rest/v1/tenants?select=name&id=eq.${TENANT}` &&
+        request.headers.get("apikey") === "fixture-sender-key"
+      ) {
+        return h.name();
+      }
+
+      if (
         request.method !== "POST" ||
         request.url !==
           "https://issuer.example.test/auth/v1/admin/generate_link"
@@ -303,6 +310,7 @@ beforeEach(() => {
     h.send,
     h.token,
     h.issue,
+    h.name,
     h.take,
     h.suppressed,
     h.admit,
@@ -495,13 +503,8 @@ describe("AL-2671 N4 2b (ruling D4), amended by N5 part 2: asking to register on
     assert.isDefined(firstCall);
     const issued = firstCall[0];
     expect(issued).not.toHaveProperty("nameGeneration");
-    const [submission] = submitLink.mock.calls;
-    assert.isDefined(submission);
-    expect(submission[0]).not.toHaveProperty("nameGeneration");
     expect(issued).toMatchObject({
-      anchor: { site: SITE },
-      surface: "donor_account",
-      kind: "registration",
+      site: SITE,
       recipientUserId: USER,
       recipientEmail: "new@example.test",
       lifetimeSeconds: 1800,
@@ -545,6 +548,52 @@ describe("AL-2671 N4 2b (ruling D4), amended by N5 part 2: asking to register on
       expect(line).not.toContain(HASH);
     }
   });
+
+  it.each([
+    [null, "Harbor Trust"],
+    ["  ", "Harbor Trust"],
+    ["Give Hope", "Give Hope"],
+  ])(
+    "names the organization in the mail: its sender's name (%s), or else its own",
+    async (fromName, shown) => {
+      h.sender.mockResolvedValue({ ...SENDER, fromName });
+      h.name.mockReturnValue(Response.json([{ name: "Harbor Trust" }]));
+      h.token.mockResolvedValue({
+        userId: USER,
+        email: "new@example.test",
+        tokenHash: HASH,
+      });
+      await ask({ email: "new@example.test" });
+      await settle();
+      const [, mail] = h.send.mock.calls[0] ?? [];
+      expect(mail?.text).toContain(
+        `create an account with ${shown} for this address. Finishing it also adds any giving history ${shown} can match to you by this address.`,
+      );
+    },
+  );
+
+  it.each([
+    [
+      "can't be read",
+      () => Response.json({ message: "down" }, { status: 503 }),
+    ],
+    ["is blank", () => Response.json([{ name: " " }])],
+    ["is not there", () => Response.json([])],
+  ])(
+    "makes no link and sends nothing when the organization's name %s, and still answers as sent",
+    async (_what, name) => {
+      h.sender.mockResolvedValue({ ...SENDER, fromName: null });
+      h.name.mockImplementation(name);
+      const response = await ask({ email: "new@example.test" });
+      await expect(response.json()).resolves.toEqual(REGISTRATION_SENT);
+      await settle();
+      expect(h.token).not.toHaveBeenCalled();
+      expect(h.issue).not.toHaveBeenCalled();
+      expect(h.send).not.toHaveBeenCalled();
+      expect(h.release).toHaveBeenCalledWith("new@example.test", LEASE);
+      expect(logs).toEqual(["[auth] registration_link_unavailable"]);
+    },
+  );
 
   it("issues nothing when the organization has no ready sender, or when there is no entry Site, and answers every address as if sent", async () => {
     h.sender.mockResolvedValue(null);

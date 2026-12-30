@@ -1,3 +1,5 @@
+import { setTimeout as wait } from "node:timers/promises";
+
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
@@ -16,6 +18,7 @@ import {
   unknownJsonParameters,
   unmappedParameters,
   unusedEntries,
+  waitForOneDay,
 } from "./foreign-id-arguments";
 import {
   executableBy,
@@ -36,7 +39,14 @@ import type {
   SweptRoutine,
 } from "./foreign-id-sweep";
 
-const CALLERS = ["staff", "operator", "donor", "missionary", "anon"] as const;
+const CALLERS = [
+  "staff",
+  "operator",
+  "finance",
+  "donor",
+  "missionary",
+  "anon",
+] as const;
 
 const DIRECTIONS = [
   ["north", "south"],
@@ -71,6 +81,11 @@ const listedEntries = () => [
   ),
 ];
 
+beforeAll(
+  () => wait(waitForOneDay(Date.now(), SWEEP_TIMEOUT)),
+  SWEEP_TIMEOUT + 10_000,
+);
+
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
   () => expect(ADMIN_URL).not.toBe(""),
@@ -90,6 +105,12 @@ describe.skipIf(!ADMIN_URL)(
     const sweptBy = (kind: CallerKind) => {
       if (kind === "anon") {
         return anonymous;
+      }
+
+      if (kind === "finance") {
+        return signedIn.filter(({ capability }) =>
+          sweep.financeOnly.has(capability),
+        );
       }
 
       return kind === "operator"

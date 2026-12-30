@@ -57,6 +57,7 @@ function status(overrides: Partial<Status> = {}): Status {
     created_at: "2026-12-22T10:00:00Z",
     legal_entities: { [ENTITY_ID]: "Hope Missions Inc." },
     reversal: null,
+    addresses: null,
     ...overrides,
   };
 }
@@ -93,6 +94,7 @@ describe("AL-2686 WP13 lane 4: the import screen's client of the imports route",
       "commit_import",
       "reverse_import",
       "resume_import",
+      "confirm_import_addresses",
     ];
 
     expect(Object.keys(importApi).sort()).toEqual([...methods].sort());
@@ -164,6 +166,10 @@ describe("AL-2686 WP13 lane 4: the import screen's client of the imports route",
         gifts_stay: 1,
         funds_stay: 0,
       },
+      addresses: {
+        confirmed_at: "2026-12-24T10:00:00Z",
+        withdrawn_at: "2026-12-26T10:00:00Z",
+      },
     });
 
     const {
@@ -171,6 +177,7 @@ describe("AL-2686 WP13 lane 4: the import screen's client of the imports route",
       created_at: _createdAt,
       legal_entities: _legalEntities,
       reversal: _reversal,
+      addresses: _addresses,
       ...earlier
     } = status();
 
@@ -195,6 +202,7 @@ describe("AL-2686 WP13 lane 4: the import screen's client of the imports route",
       created_at: null,
       legal_entities: {},
       reversal: null,
+      addresses: null,
     });
   });
 

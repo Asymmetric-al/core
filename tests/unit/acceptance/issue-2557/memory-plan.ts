@@ -135,6 +135,8 @@ export const NO_PLAN = {
   update_count: null,
 };
 
+export const NOT_PLANNED = { plan_started_at: null, replaced_counts: null };
+
 export const NO_CHECK = {
   checking_revision: null,
   checking_operation_id: null,
@@ -162,7 +164,27 @@ export interface PlannedImport extends Nullable<typeof NO_PLAN, number> {
   readonly checking_assignment_id: string | null;
   readonly checking_started_at: string | null;
   readonly checking_stopped: string | null;
+  readonly plan_started_at: string | null;
+  readonly replaced_counts: JsonObject | null;
 }
+
+export const planGone = (row: PlannedImport): Partial<PlannedImport> =>
+  row.plan_revision === null
+    ? NO_PLAN
+    : {
+        ...NO_PLAN,
+        plan_started_at: null,
+        replaced_counts: {
+          needs_fixing: row.needs_fixing_count,
+          needs_decision: row.needs_decision_count,
+          new: row.new_count,
+          fill_in: row.fill_in_count,
+          no_change: row.no_change_count,
+          kept: row.kept_count,
+          left_out: row.left_out_count,
+          held: row.held_count,
+        },
+      };
 
 export interface Reviewed {
   readonly row: PlannedImport;
@@ -247,6 +269,41 @@ export function countsOf({ rows }: Plan) {
     left_out_count: count("left_out"),
     held_count: count("held"),
     update_count: [...rows.values()].filter(writesToMatch).length,
+  };
+}
+
+const emailFieldsSchema = z.object({
+  fields: z.array(z.looseObject({ key: text, kind: text })),
+});
+
+export function peopleIn(plan: Plan) {
+  const rows = [...plan.rows.values()];
+  const added = rows.filter(({ planned }) => planned === "new");
+
+  const emails = new Set(
+    emailFieldsSchema
+      .parse(columnUse(plan))
+      .fields.flatMap(({ key, kind }) => (kind === "email" ? [key] : [])),
+  );
+
+  const isKnownBy = ({ content }: StagedRow) =>
+    content.effects.some(({ field }) => emails.has(text.parse(field)));
+
+  return {
+    new: new Set(
+      added.map((staged) =>
+        JSON.stringify(
+          staged.source_id === null
+            ? [isKnownBy(staged) ? staged.content_key : staged.content.ordinal]
+            : ["source", staged.source_id],
+        ),
+      ),
+    ).size,
+    updates: new Set(
+      rows.flatMap((staged) =>
+        writesToMatch(staged) ? [staged.record_id] : [],
+      ),
+    ).size,
   };
 }
 

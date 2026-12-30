@@ -142,6 +142,10 @@ export function createImportsList(ports: ImportCommandPorts = {}) {
         return refuse("unexpected_failure");
       }
 
+      if ("outcome" in offered) {
+        return offered;
+      }
+
       return {
         any: found.any,
         total: found.total,
