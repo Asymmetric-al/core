@@ -38,7 +38,7 @@ const MIGRATION = "20270357468700_al620_shared_mailbox_import.sql";
 
 const NOT_STORED = {
   code: "22023",
-  message: "imports: only an added row names what it left out",
+  message: "imports: unexpected fields left out by the row",
 };
 
 const IN_USE = {
@@ -312,7 +312,7 @@ describe.skipIf(!ADMIN_URL)(
     ];
 
     it.each(recorded)(
-      "stores a left-out field for an added row only: %j",
+      "checks any field left out by the row: %j",
       async (outcome, isStored) => {
         const { world, id, rows, request, token } = await runningImport(db, 1);
 
