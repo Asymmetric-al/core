@@ -262,7 +262,7 @@ export function ownerDoubles(
     const other = cameFrom.get(id);
 
     return (
-      person.sharedAddress !== undefined &&
+      (person.sharedAddress !== undefined || addedWithout.has(id)) &&
       other?.origin.importId === person.origin.importId
     );
   };
