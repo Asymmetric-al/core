@@ -150,7 +150,7 @@ function Asked({
     );
   }
 
-  const failed = request.error ?? (agents.data ? null : agents.error);
+  const failed = request.error ?? agents.error;
 
   const readProblem = failed ? (
     <Problem

@@ -72,6 +72,7 @@ const sent = vi.fn<(path: string, body: unknown) => void>();
 
 let request: ConnectionRequest | null = OPEN;
 let agents: Agent[] = [];
+let agentsUnavailable = false;
 let decide: () => Response = () => Response.json({ location: BACK });
 
 const starts = () => sent.mock.calls.filter(([path]) => path.endsWith("start"));
@@ -84,6 +85,10 @@ function answer(url: string, init?: RequestInit) {
   }
 
   if (init?.method !== "POST") {
+    if (agentsUnavailable) {
+      return new Response("", { status: 503 });
+    }
+
     return Response.json({
       canConnect: true,
       rightsToGive: ["accounting.view"],
@@ -112,7 +117,7 @@ function show(
 ) {
   const queryClient = new QueryClient({
     defaultOptions: {
-      queries: { staleTime: 60_000, refetchOnWindowFocus: false },
+      queries: { staleTime: 60_000, refetchOnWindowFocus: false, retry: false },
     },
   });
 
@@ -157,6 +162,7 @@ const consent = {
 beforeEach(() => {
   request = OPEN;
   agents = [BOOKS];
+  agentsUnavailable = false;
   decide = () => Response.json({ location: BACK });
 });
 
@@ -444,7 +450,7 @@ test("sends the person back to Allow once they confirmed who they are", async ()
   await waitFor(() => expect(leave).toHaveBeenCalledExactlyOnceWith(BACK));
 });
 
-test("makes the first agent here and keeps the request", async () => {
+async function fillInFirstAgent() {
   agents = [];
   show();
   await expect(
@@ -459,12 +465,48 @@ test("makes the first agent here and keeps the request", async () => {
     screen.getByRole("checkbox", { name: "Read accounting reports" }),
   );
   agents = [BOOKS];
+}
+
+test("makes the first agent here and keeps the request", async () => {
+  await fillInFirstAgent();
   fireEvent.click(button("Make agent"));
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   fireEvent.click(button("Allow"));
   await waitFor(() =>
     expect(sent).toHaveBeenLastCalledWith("/connections/allow", consent),
   );
+});
+
+test("offers a retry when the new agent was saved but the list could not be read", async () => {
+  await fillInFirstAgent();
+  agentsUnavailable = true;
+  fireEvent.click(button("Make agent"));
+
+  const retry = await screen.findByRole("button", { name: "Try again" });
+  expect(screen.queryByRole("button", { name: "New agent" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Allow" })).toBeNull();
+  agentsUnavailable = false;
+  fireEvent.click(retry);
+  fireEvent.click(await screen.findByRole("button", { name: "Allow" }));
+  await waitFor(() =>
+    expect(sent).toHaveBeenLastCalledWith("/connections/allow", consent),
+  );
+  expect(sent.mock.calls.filter(([path]) => path === "")).toHaveLength(1);
+});
+
+test("blocks stale consent on a failed refresh and keeps both choices on retry", async () => {
+  await chooseLettersAndSouth();
+  agentsUnavailable = true;
+  window.dispatchEvent(new Event("visibilitychange"));
+
+  const retry = await screen.findByRole("button", { name: "Try again" });
+  expect(screen.queryByRole("button", { name: "Allow" })).toBeNull();
+  agentsUnavailable = false;
+  fireEvent.click(retry);
+  await screen.findByRole("radio", { name: "Letters", checked: true });
+  expect(radio("South", true)).toBeTruthy();
+  expect(button("Allow").disabled).toBe(false);
+  expect(leave).not.toHaveBeenCalled();
 });
 
 test("allows nothing when the agent can use none of the rights asked for", async () => {
