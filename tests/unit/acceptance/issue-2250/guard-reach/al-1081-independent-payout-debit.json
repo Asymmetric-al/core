@@ -1,6 +1,6 @@
 {
   "reasons": [
-    "AL-1081 (20270357366696). The page command records independent balance observations and keeps the revisions on each page. The scheduler and list writer use the same rule for a fresh debit request. They need the latest independent debit, the listed movement, any conflicting balance revision and the account’s current transfers to check each snapshot. The six helpers run as the caller with an empty search path and tenant isolation. No application role gains direct access."
+    "AL-1081 (20270357366724). The page command records independent balance observations and keeps the revisions on each page. The scheduler and list writer use the same rule for a fresh debit request. They need the latest independent debit, the listed movement, any conflicting balance revision and the account’s current transfers to check each snapshot. The six helpers run as the caller with an empty search path and tenant isolation. No application role gains direct access."
   ],
   "entries": [
     "private.keep_settlement_balance_page(private.settlement_accounts,jsonb,timestamp with time zone) EXECUTE",

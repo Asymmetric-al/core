@@ -8,9 +8,9 @@
 -- Check begins
 -- SELECT pg_catalog.to_regprocedure('private.settlement_processor_costs(uuid,text[])') IS NOT NULL AS committed;
 -- Check ends
--- Version: 20270357366698.
+-- Version: 20270357366726.
 -- Grants: docs/security/function-execute-grants/al-1099-processor-cost-evidence.md.
--- Down: rollback_20270357366698_al1099_processor_cost_evidence.sql.
+-- Down: rollback_20270357366726_al1099_processor_cost_evidence.sql.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 

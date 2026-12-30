@@ -1,4 +1,4 @@
--- Operator rollback of 20270357366696_al1081_independent_payout_debit.sql.
+-- Operator rollback of 20270357366724_al1081_independent_payout_debit.sql.
 -- Stop the settlement worker first. The former functions cannot preserve the
 -- source of a debit. Refuse to discard evidence or reinstate unverified proof.
 BEGIN;

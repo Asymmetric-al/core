@@ -11,6 +11,6 @@
 | `tenant_guard.reduce_deferred_dispute(uuid, uuid, integer)`                                       | DEFINER  | `tenant_guard` (owner), `service_role` |
 | `tenant_guard.reduce_deferred_refund(uuid, uuid, integer)`                                        | DEFINER  | `tenant_guard` (owner), `service_role` |
 
-Migration `20270357366700_al3702_provider_message_reads.sql` changes only how these functions find rows. Each keeps its signature, owner, mode, grants, search path and answers. It adds no function.
+Migration `20270357366728_al3702_provider_message_reads.sql` changes only how these functions find rows. Each keeps its signature, owner, mode, grants, search path and answers. It adds no function.
 
 `20270357366591` (AL-2671) already finds the messages of one payment, and in most places those of a task, by an index. This migration does the same in the places that remained. The two reducers and `private.finish_message_tasks` work out the IDs that a task links to and find those messages by their key. The open refund and dispute messages of one gift or one payment are found with the conditions of `stripe_connect_events_open_refund_dispute_idx`. `private.payment_known_to_core` asks one question for each of its two indexes.

@@ -1,4 +1,4 @@
--- AL-1081. Validate the optional balance revision added by 20270357366696
+-- AL-1081. Validate the optional balance revision added by 20270357366724
 -- after its exclusive locks have been released. The scan permits reads and
 -- writes. Earlier members have no balance revision, and the foreign key has
 -- checked every new member since the column was added.
@@ -12,8 +12,8 @@
 --      AND conname = 'settlement_snapshot_members_balance_fk'
 --      AND convalidated) AS committed;
 -- Check ends
--- Version: 20270357366697.
--- Down: rollback_20270357366696_al1081_independent_payout_debit.sql removes
+-- Version: 20270357366725.
+-- Down: rollback_20270357366724_al1081_independent_payout_debit.sql removes
 -- the foreign key with its column if there is no evidence to protect.
 BEGIN;
 SET LOCAL lock_timeout = '5s';

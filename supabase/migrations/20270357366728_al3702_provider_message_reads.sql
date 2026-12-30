@@ -30,10 +30,10 @@
 --   FROM pg_catalog.pg_proc AS p
 --  WHERE p.oid = pg_catalog.to_regprocedure('private.finish_message_tasks(uuid,uuid,uuid,text)');
 -- Check ends
--- Version: 20270357366700.
+-- Version: 20270357366728.
 --
 -- Grants: docs/security/function-execute-grants/al-3702-provider-message-reads.md.
--- Down: rollback_20270357366700_al3702_provider_message_reads.sql
+-- Down: rollback_20270357366728_al3702_provider_message_reads.sql
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 SET LOCAL search_path = '';

@@ -58,7 +58,7 @@ const FOLLOW_UP = "20270210010000_al2681_returned_gift_closing_follow_up.sql";
 const FOLLOW_UP_ROLLBACK = `rollback_${FOLLOW_UP}`;
 const REFUND_TOTALS = "20270357366674_al3702_refund_totals.sql";
 const REFUND_TOTALS_ROLLBACK = `rollback_${REFUND_TOTALS}`;
-const PROVIDER_READS = "20270357366700_al3702_provider_message_reads.sql";
+const PROVIDER_READS = "20270357366728_al3702_provider_message_reads.sql";
 const STATUS_PRIORITY = "20270319010000_al2671_tenant_status_priority.sql";
 const STATUS_PRIORITY_ROLLBACK = `rollback_${STATUS_PRIORITY}`;
 
