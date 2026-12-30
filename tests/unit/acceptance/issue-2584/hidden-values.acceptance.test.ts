@@ -176,4 +176,41 @@ describe("#2584 what a note may say while values are hidden", () => {
       { row: 2, notes: [EMAIL_LEFT_OUT_WORDS.inResults] },
     ]);
   });
+
+  it.each([
+    ["the first page", 0],
+    ["a later page without a row", 9],
+  ])(
+    "says on %s of the results and of Review that values are hidden",
+    async (_, after) => {
+      const { id } = await run.planned([{ first_name: "Ana" }]);
+      const rows = `${id}/rows?planRevision=1&group=new&afterRow=${after}`;
+
+      const reviewed = async (isHidden: boolean) =>
+        rowsAnswer.parse(await ask(readRows, rows, isHidden));
+
+      await expect(reviewed(true)).resolves.toMatchObject({
+        hidden: true,
+        valuesHidden: true,
+      });
+      await expect(reviewed(false)).resolves.not.toHaveProperty("valuesHidden");
+
+      await run.confirm(id);
+      await run.drainAll();
+
+      const ended = async (isHidden: boolean) =>
+        outcomesAnswer.parse(
+          await ask(
+            readOutcomes,
+            `${id}/outcomes?outcome=added&afterRow=${after}`,
+            isHidden,
+          ),
+        );
+
+      const hidden = await ended(true);
+      expect(hidden).toMatchObject({ valuesHidden: true });
+      expect(hidden.rows).toHaveLength(after === 0 ? 1 : 0);
+      await expect(ended(false)).resolves.not.toHaveProperty("valuesHidden");
+    },
+  );
 });

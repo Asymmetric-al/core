@@ -31,6 +31,7 @@ import {
 } from "react";
 import type { RefObject } from "react";
 
+import { sightOf, useSight } from "./hidden-values";
 import {
   importKey,
   leaveOutHeldRow,
@@ -168,22 +169,13 @@ const CARDS = {
 const keyOf = ({ id, hidden, plan }: ImportAnswer) =>
   [...importKey(id, hidden), "held", plan?.revision ?? 0] as const;
 
-const hiddenIn = ({ pages }: HeldPages) =>
-  pages.find(({ valuesHidden }) => valuesHidden);
-
-const allRows = (known: HeldPages) => {
-  const valuesHidden = hiddenIn(known) !== undefined;
+const allRows = ({ pages }: HeldPages) => {
+  const sight = sightOf(pages);
 
   return {
-    rows: valuesHidden ? NO_ROWS : known.pages.flatMap(({ rows }) => rows),
-    valuesHidden,
+    rows: sight === "open" ? pages.flatMap(({ rows }) => rows) : NO_ROWS,
+    sight,
   };
-};
-
-const onlyHidden = (known: HeldPages | undefined): HeldPages | undefined => {
-  const page = known && known.pages.length > 1 ? hiddenIn(known) : undefined;
-
-  return page && { pages: [page], pageParams: [0] };
 };
 
 const without = (row: number) => (known: HeldPages | undefined) =>
@@ -202,6 +194,7 @@ const isUsedUp = (left: HeldPages | undefined) =>
 
 function useHeldRows(
   view: ImportAnswer,
+  refresh: () => Promise<void>,
   onRowAccess: (current: boolean) => void,
 ) {
   const client = useQueryClient();
@@ -239,13 +232,9 @@ function useHeldRows(
     }
   }, [client, isGone, view]);
 
-  const valuesHidden = shown?.valuesHidden === true;
-
-  useLayoutEffect(() => {
-    if (valuesHidden) {
-      client.setQueryData<HeldPages>(keyOf(view), onlyHidden);
-    }
-  }, [client, valuesHidden, view]);
+  const sight = shown?.sight ?? "open";
+  const valuesHidden = sight !== "open";
+  useSight({ queryKey: keyOf(view), sight, hidden: view.hidden, refresh });
 
   return {
     pages,
@@ -297,6 +286,7 @@ export function HeldReview({
 
   const { pages, rows, hasMore, valuesHidden, failed } = useHeldRows(
     view,
+    refresh,
     onRowAccess,
   );
 

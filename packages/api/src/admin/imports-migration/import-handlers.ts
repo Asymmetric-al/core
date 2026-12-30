@@ -420,6 +420,9 @@ const shownChanges = (changes: RowsView["rows"][number]["changes"]) =>
     note: note ?? null,
   })) ?? null;
 
+const hiddenFlag = (hidden: boolean) =>
+  hidden ? { valuesHidden: true as const } : {};
+
 const shownRow =
   (hidden: boolean) =>
   ({
@@ -780,6 +783,7 @@ export function createImportHandlers({
 
       return answerWith({
         hidden,
+        ...hiddenFlag(hidden),
         ...(!page.seesCells && { cellsWithheld: true as const }),
         rows: page.rows.map(shownRow(hidden)),
         nextAfterRow: page.nextAfterRow ?? null,
@@ -999,6 +1003,8 @@ export function createImportHandlers({
     },
 
     async outcomes(asked: ReviewRequest): Promise<NextResponse> {
+      const hidden = await hidesValues(asked.request, asked.subject);
+
       const page = await queries.readOutcomes(
         asked,
         {
@@ -1006,12 +1012,13 @@ export function createImportHandlers({
           outcome: asked.request.nextUrl.searchParams.get("outcome"),
           afterRow: afterRowOf(asked.request),
         },
-        { hidden: await hidesValues(asked.request, asked.subject) },
+        { hidden },
       );
 
       requireAccepted(page);
 
       return answerWith({
+        ...hiddenFlag(hidden),
         rows: page.rows.map(
           ({ row, happened, nextStep, notes, duplicate }) => ({
             row,

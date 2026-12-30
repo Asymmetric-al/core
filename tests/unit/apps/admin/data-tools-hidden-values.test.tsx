@@ -3,21 +3,30 @@
 import { cleanup, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { importScope } from "../../../../apps/admin/features/data-tools/import-page/import-api";
 import type {
+  HeldRowsAnswer,
   ImportAnswer,
   OutcomesAnswer,
 } from "../../../../packages/api/src/admin/imports-migration/import-answers";
 import {
   ADDITION_WORDS,
+  HELD_REVIEW_WORDS,
+  REVIEW_WORDS,
   restrictionsNotSaved,
 } from "../../../../packages/api/src/admin/imports-migration/import-words";
 import { getQueryClient } from "../../../../packages/database/providers/query-client";
 import {
   answer,
+  button,
+  ID,
   importWith,
   NO_OUTCOMES,
   openReview,
+  pageOf,
   pass,
+  plainRow,
+  press,
   readAgain,
   reviewServer,
 } from "./review-page-fixture";
@@ -66,6 +75,25 @@ const finished = (changes: Partial<ImportAnswer> = {}): ImportAnswer =>
     },
   );
 
+const held = (row: number): HeldRowsAnswer["rows"][number] => ({
+  row,
+  cells: [{ column: 1, label: "First name", value: `File ${row}` }],
+  person: {
+    label: `Asym ${row}`,
+    now: [{ label: "First name", value: `Asym ${row}` }],
+    note: ADDITION_WORDS.doNotContact,
+  },
+});
+
+const importsKept = () =>
+  getQueryClient()
+    .getQueriesData<{ readonly view?: ImportAnswer }>({
+      queryKey: importScope(ID),
+    })
+    .flatMap(([, data]) =>
+      data?.view === undefined ? [] : [data.view.hidden],
+    );
+
 const remembered = () =>
   JSON.stringify(
     getQueryClient()
@@ -84,15 +112,20 @@ describe("#2584 the results while values are hidden", () => {
 
   beforeEach(() => {
     vi.useFakeTimers();
+    vi.stubGlobal("matchMedia", () =>
+      Object.assign(new EventTarget(), { matches: false }),
+    );
     server = reviewServer();
   });
 
-  afterEach(() => {
+  afterEach(async () => {
     cleanup();
+    await pass(60_000);
     server.observer.disconnect();
     getQueryClient().clear();
     vi.useRealTimers();
     vi.restoreAllMocks();
+    vi.unstubAllGlobals();
   });
 
   it("keeps no note that was read before, also before the new answer is there", async () => {
@@ -105,7 +138,7 @@ describe("#2584 the results while values are hidden", () => {
     }
 
     const waiting = Promise.withResolvers<null>();
-    server.shows(finished({ hidden: true, prepared: null }));
+    server.shows(finished({ hidden: true }));
     server.on("GET outcomes", async () => {
       await waiting.promise;
 
@@ -121,4 +154,176 @@ describe("#2584 the results while values are hidden", () => {
     expect(screen.getByRole("heading", { name: "Row 2" })).toBeDefined();
     expectNothingTold();
   });
+
+  it.each([
+    ["without a row", []],
+    ["with rows", [notAdded(12, [])]],
+  ])(
+    "drop every page read before when a later page of the results comes back %s and says that values are hidden",
+    async (_, later) => {
+      const asked: string[] = [];
+      server.shows(finished());
+      server.on("GET outcomes", ({ query }) => {
+        asked.push(query.afterRow ?? "");
+
+        return answer(
+          query.afterRow === "0"
+            ? outcomesPage([notAdded(2)], { nextAfterRow: 2 })
+            : outcomesPage([notAdded(7)], { nextAfterRow: 7 }),
+        );
+      });
+      await openReview(server);
+      await press(button(REVIEW_WORDS.showMore));
+      expect(screen.getAllByText(ADDITION_WORDS.doNotContact)).toHaveLength(2);
+
+      const again = Promise.withResolvers<null>();
+      server.shows(finished({ hidden: true }));
+      server.on("GET outcomes", async ({ query }) => {
+        asked.push(query.afterRow ?? "");
+
+        if (query.afterRow === "0") {
+          await again.promise;
+
+          return answer(
+            outcomesPage([notAdded(2, [])], { valuesHidden: true }),
+          );
+        }
+
+        return answer(outcomesPage(later, { valuesHidden: true }));
+      });
+      await press(button(REVIEW_WORDS.showMore));
+
+      expectNothingTold();
+      expect(screen.queryByRole("heading", { name: "Row 7" })).toBeNull();
+      expect(asked.slice(0, 4)).toEqual(["0", "2", "7", "0"]);
+
+      again.resolve(null);
+      await pass();
+
+      expectNothingTold();
+      expect(screen.getByRole("heading", { name: "Row 2" })).toBeDefined();
+      expect(importsKept()).toEqual([true]);
+    },
+  );
+
+  it.each([
+    ["without a row", []],
+    ["with rows", [notAdded(12)]],
+  ])(
+    "leave nothing of a page read while values were hidden beside one %s that shows them",
+    async (_, later) => {
+      server.shows(finished({ hidden: true }));
+      server.on("GET outcomes", ({ query }) =>
+        answer(
+          query.afterRow === "0"
+            ? outcomesPage([notAdded(2, [])], {
+                nextAfterRow: 2,
+                valuesHidden: true,
+              })
+            : outcomesPage(later),
+        ),
+      );
+      await openReview(server);
+      server.shows(finished());
+      await press(button(REVIEW_WORDS.showMore));
+
+      expect(server.askedFor("GET").length).toBeGreaterThan(1);
+      expect(screen.queryByRole("heading", { name: "Row 12" })).toBeNull();
+    },
+  );
+
+  it("ask for the import again only once when the import still says that values are shown", async () => {
+    server.shows(finished());
+    server.on("GET outcomes", () =>
+      answer(outcomesPage([notAdded(2, [])], { valuesHidden: true })),
+    );
+    await openReview(server);
+    await pass(1000);
+
+    expect(server.askedFor("GET")).toHaveLength(2);
+    expect(screen.getByRole("heading", { name: "Row 2" })).toBeDefined();
+  });
+
+  it.each([
+    ["without a row", []],
+    [
+      "with rows",
+      [
+        plainRow(12, "new", {
+          cells: null,
+        }),
+      ],
+    ],
+  ])(
+    "drop every page of Review read before when a later one comes back %s and says that values are hidden",
+    async (_, later) => {
+      server.shows(importWith({ new: 12 }));
+      server.on("GET rows", ({ query }) =>
+        answer(
+          query.afterRow === "0"
+            ? pageOf(
+                [plainRow(2, "new", { notice: ADDITION_WORDS.doNotContact })],
+                { nextAfterRow: 2 },
+              )
+            : pageOf([plainRow(7, "new")], { nextAfterRow: 7 }),
+        ),
+      );
+      await openReview(server, "?group=new");
+      await press(button(REVIEW_WORDS.showMore));
+      expect(document.body.textContent).toMatch(/row2@.*row7@/);
+
+      server.shows(importWith({ new: 12 }, { hidden: true }));
+      server.on("GET rows", ({ query }) =>
+        answer(
+          pageOf(query.afterRow === "0" ? [] : later, {
+            hidden: true,
+            valuesHidden: true,
+          }),
+        ),
+      );
+      await press(button(REVIEW_WORDS.showMore));
+
+      expectNothingTold();
+      expect(document.body.textContent).not.toMatch(/row\d+@/);
+      expect(remembered()).not.toMatch(/row\d+@/);
+      expect(screen.getByText(REVIEW_WORDS.searchHidden)).toBeDefined();
+    },
+  );
+
+  it.each([
+    ["without a row", []],
+    ["with rows", [held(12)]],
+  ])(
+    "drop every held row read before when a later page comes back %s and says that values are hidden",
+    async (_, later) => {
+      server.shows(finished({ reviewsHeld: true }));
+      server.on("GET outcomes", () => answer(outcomesPage([])));
+      server.on("GET held-rows", ({ query }) =>
+        answer(
+          query.afterRow === "0"
+            ? { rows: [held(5)], nextAfterRow: 5 }
+            : { rows: [held(7)], nextAfterRow: 7 },
+        ),
+      );
+      await openReview(server);
+      await press(button(REVIEW_WORDS.showMore));
+      expect(document.body.textContent).toMatch(/File 5.*File 7/);
+
+      server.shows(finished({ hidden: true, reviewsHeld: true }));
+      server.on("GET held-rows", ({ query }) =>
+        answer({
+          rows: query.afterRow === "0" ? [] : later,
+          nextAfterRow: null,
+          valuesHidden: true,
+        }),
+      );
+      await press(button(REVIEW_WORDS.showMore));
+
+      expectNothingTold();
+      expect(document.body.textContent).not.toMatch(/(?:File|Asym) \d/);
+      expect(remembered()).not.toMatch(/(?:File|Asym) \d/);
+      expect(screen.getAllByText(HELD_REVIEW_WORDS.hidden)).toHaveLength(1);
+      expect(importsKept()).toEqual([true]);
+    },
+  );
 });

@@ -476,6 +476,7 @@ export type HeldRowsAnswer = z.output<typeof heldRowsAnswer>;
 export const rowsAnswer = z.object({
   cellsWithheld: z.literal(true).optional(),
   hidden: z.boolean(),
+  valuesHidden: z.literal(true).optional(),
   rows: z.array(
     z.object({
       row,
@@ -555,6 +556,7 @@ export const outcomesAnswer = z.object({
   ),
   nextAfterRow: row.nullable(),
   notOpen: notOpenSchema.nullable(),
+  valuesHidden: z.literal(true).optional(),
 });
 
 export type OutcomesAnswer = z.output<typeof outcomesAnswer>;
