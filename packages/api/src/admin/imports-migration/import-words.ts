@@ -254,6 +254,7 @@ export const HELD_REVIEW_WORDS = {
   hidden: "Values are hidden. Switch Hide values off to review these rows.",
   notLoaded: "We couldn't load the rows you can review.",
   leftOut: "Left out by a reviewer",
+  reviewed: "Reviewed",
 } as const;
 
 export const CLEARANCE_WORDS = {

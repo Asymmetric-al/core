@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { z } from "zod";
 import type { OutcomeCode } from "../../../../packages/api/src/admin/imports-migration/outcome-codes";
 import { EXPECTED_PROJECT_IDS } from "../../../../packages/api/src/domains/expected-project-ids";
 import { isCoreName } from "../../../../packages/auth/core-names";
@@ -10,7 +11,11 @@ import { deliver } from "../issue-2547/harness";
 import { collectUntilFailure, inspect } from "../issue-2550/harness";
 import { readImport, saved, stage, turnOn } from "../issue-2557/harness";
 import type { Stage, World } from "../issue-2557/harness";
-import { REASONS, rowsFor } from "../issue-2567/after-confirm-scenarios";
+import {
+  askForRows,
+  REASONS,
+  rowsFor,
+} from "../issue-2567/after-confirm-scenarios";
 import { idOf, knownPeople, SINGLE_FIELDS } from "../issue-2568/known-people";
 import { importRun } from "../issue-2580/import-run";
 import type { ImportRun, Row } from "../issue-2580/import-run";
@@ -832,6 +837,92 @@ export function describeResultsDownload(
           await world.sweepRows(id, upToRow);
           await expectRefused(id, "rows_no_longer_kept");
           expect(s.permissions.charges).toEqual([]);
+        },
+      );
+    });
+
+    describe("a held row comes in at the same revision", () => {
+      const changeAt = (when: "first" | "before audit" | "stream" | "end") => {
+        const { rpc } = world.work;
+        let checked = 0;
+        vi.spyOn(world.work, "rpc").mockImplementation(async (name, args) => {
+          const answer = await rpc(name, args);
+
+          if (name !== "read_import_review_rows" || !("data" in answer)) {
+            return answer;
+          }
+
+          const probe = args.p_limit === 1;
+
+          if (probe) {
+            checked += 1;
+          }
+
+          const changed =
+            when === "first" ||
+            (when === "before audit" && probe) ||
+            (when === "stream" && checked > 0 && !probe) ||
+            (when === "end" && checked > 1);
+
+          return changed
+            ? {
+                data: {
+                  ...z.record(z.string(), z.json()).parse(answer.data),
+                  brought_in_count: 1,
+                },
+              }
+            : answer;
+        });
+      };
+
+      afterEach(() => {
+        vi.restoreAllMocks();
+      });
+
+      it.each(["first", "before audit"] as const)(
+        "refuses both downloads without recording either at %s",
+        async (when) => {
+          refuseNew("owner_refused", "Bea");
+          const id = await two();
+          changeAt(when);
+          const before = await written(id);
+          await expect(askForRows(world, s, id)).resolves.toMatchObject({
+            outcome: "refused",
+            code: "changed_elsewhere",
+          });
+          await expect(written(id)).resolves.toEqual(before);
+          await expectRefused(id, "changed_elsewhere");
+          expect(s.permissions.charges).toEqual([]);
+        },
+      );
+
+      it.each(["stream", "end"] as const)(
+        "breaks the results file at %s",
+        async (when) => {
+          const id = await two();
+          changeAt(when);
+          const stream = await results.opened(s, id);
+          await expect(collectUntilFailure(stream)).resolves.toMatchObject({
+            error: { safeOutcome: { code: "changed_elsewhere" } },
+          });
+        },
+      );
+
+      it.each(["stream", "end"] as const)(
+        "breaks the file of remaining rows at %s",
+        async (when) => {
+          refuseNew("owner_refused", "Bea");
+          const id = await two();
+          changeAt(when);
+          const file = await askForRows(world, s, id);
+
+          if (file.outcome === "refused") {
+            throw new Error(file.code);
+          }
+
+          await expect(collectUntilFailure(file.stream)).resolves.toMatchObject(
+            { error: { message: "changed_elsewhere" } },
+          );
         },
       );
     });

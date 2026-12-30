@@ -64,6 +64,7 @@ const reviewRowSchema = matchSchema.extend({
   group: z.enum(REVIEW_GROUPS),
   expired: z.boolean(),
   left_out_in_review: z.boolean(),
+  brought_in: z.boolean().default(false),
   match_options: z
     .array(
       z.object({
@@ -127,10 +128,13 @@ const reviewRowsSchema = z.object({
   omitted_identifiers: omittedSchema.optional(),
   revision: z.int().positive().optional(),
   complete: z.boolean().optional(),
+  brought_in_count: z.int().nonnegative().default(0),
   rows: z.array(reviewRowSchema),
 });
 
 const reviewRecordsSchema = z.object({
+  revision: z.int().positive().optional(),
+  brought_in_count: z.int().nonnegative().default(0),
   outcome: z.literal("found"),
   tenant_id: z.guid(),
   records: z.array(
@@ -139,6 +143,7 @@ const reviewRecordsSchema = z.object({
       related: z.boolean().optional(),
       expired: z.boolean().optional(),
       left_out_in_review: z.boolean().optional(),
+      brought_in: z.boolean().optional(),
       rows: z.int().positive(),
       last_row: z.int().positive(),
     }),

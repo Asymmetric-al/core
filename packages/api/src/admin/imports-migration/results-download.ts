@@ -27,9 +27,8 @@ import {
 import { refusal } from "./outcome-codes";
 import { isListed, readLinks, reviewPages } from "./record-sight";
 import { RESULTS_RECORD } from "./results-record";
-import { createReviewRecords } from "./review-records";
-import type { ReviewRow, RowsWanted } from "./review-records";
-import { downloadLimit } from "./row-download";
+import type { ReviewRow } from "./review-records";
+import { downloadLimit, downloadPages } from "./row-download";
 import { refuse } from "./source-binding-ports";
 import type { Refused } from "./source-binding-ports";
 import { identifier } from "./telemetry";
@@ -132,20 +131,14 @@ async function resultRows(
 
 async function* readResults(
   ports: ResultsPorts,
-  { import: { id: importId, revision, tenantId } }: Found,
+  records: ReturnType<typeof downloadPages>,
+  importId: string,
   planRevision: number,
   outcome: RowOutcome,
 ): Results {
-  const { check, owners, review, signal, viewer } = ports;
-  const records = createReviewRecords(review, tenantId);
+  const { owners, viewer } = ports;
 
-  const readRows = async (wanted: RowsWanted) => {
-    signal?.throwIfAborted();
-
-    return (await check()) ?? (await records.readRows(wanted));
-  };
-
-  const pages = reviewPages({ readRows }, owners, viewer, {
+  const pages = reviewPages(records, owners, viewer, {
     importId,
     planRevision,
     ...LISTED_UNDER[outcome],
@@ -155,12 +148,6 @@ async function* readResults(
   for await (const page of pages) {
     if (page.outcome === "refused") {
       yield page;
-
-      return;
-    }
-
-    if (page.revision !== revision) {
-      yield refuse("changed_elsewhere");
 
       return;
     }
@@ -466,8 +453,16 @@ export async function streamResults(
     (outcome) => only === undefined || only === outcome,
   );
 
+  const records = downloadPages(
+    ports.review,
+    record,
+    planRevision,
+    ports.check,
+    ports.signal,
+  );
+
   const readList = (outcome: RowOutcome) =>
-    readResults(ports, found, planRevision, outcome);
+    readResults(ports, records, record.id, planRevision, outcome);
 
   const counted = await countResults(
     chosen.map((outcome) => ({
@@ -518,9 +513,20 @@ export async function streamResults(
     if (kept.size > 0) {
       throw refusal("changed_elsewhere");
     }
+
+    const changed = await records.verify();
+
+    if (changed) {
+      throw refusal(changed.code);
+    }
   }
 
-  const stream = write(form, columns, rows());
+  const refused = await records.verify();
+
+  if (refused) {
+    return refused;
+  }
+
   const importId = identifier(record.id);
   const operationId = identifier(randomUUID());
 
@@ -542,6 +548,8 @@ export async function streamResults(
     resourceId: importId,
     facts: { rowCount, planRevision, requestId: operationId },
   });
+
+  const stream = write(form, columns, rows());
 
   return { outcome: "download", stream, form } as const;
 }

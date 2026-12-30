@@ -160,13 +160,53 @@ function selectionIn(
 
 const cellsOf = (row: ReviewRow) => row.file_cells ?? row.cells;
 
+export function downloadPages(
+  review: ImportReview,
+  { id: importId, tenantId, revision, broughtIn }: Found["import"],
+  planRevision: number,
+  check: () => Promise<Refused | undefined>,
+  signal?: AbortSignal,
+) {
+  const records = createReviewRecords(review, tenantId);
+
+  const readRows = async (wanted: RowsWanted) => {
+    signal?.throwIfAborted();
+    const refused = await check();
+
+    if (refused) {
+      return refused;
+    }
+
+    const page = await records.readRows(wanted);
+
+    if (page.outcome === "refused") {
+      return page;
+    }
+
+    return page.revision === revision && page.brought_in_count === broughtIn
+      ? page
+      : refuse("changed_elsewhere");
+  };
+
+  const verify = async () => {
+    const answer = await readRows({
+      importId,
+      planRevision,
+      afterRow: 0,
+      limit: 1,
+    });
+
+    return answer.outcome === "refused" ? answer : undefined;
+  };
+
+  return { readRows, verify };
+}
+
 async function columnsBeyond(
-  records: ReturnType<typeof createReviewRecords>,
+  records: ReturnType<typeof downloadPages>,
   wanted: Pick<RowsWanted, "importId" | "planRevision">,
   selected: readonly Selected[],
   headings: ReadonlyMap<number, string>,
-  check: () => Promise<Refused | undefined>,
-  signal?: AbortSignal,
 ) {
   const beyond = new Set<number>();
 
@@ -174,14 +214,6 @@ async function columnsBeyond(
     let afterRow = 0;
 
     for (;;) {
-      signal?.throwIfAborted();
-
-      const refused = await check();
-
-      if (refused) {
-        return refused;
-      }
-
       const page = await records.readRows({
         ...wanted,
         ...chosen,
@@ -243,7 +275,7 @@ export async function streamFileRows(
   signal?: AbortSignal,
 ) {
   const { import: record, mapping } = opened;
-  const { id: importId, revision } = record;
+  const { id: importId } = record;
   const { planRevision, group: only } = request;
   const selection = selectionIn(opened, only, planRevision);
 
@@ -268,7 +300,7 @@ export async function streamFileRows(
     return over;
   }
 
-  const records = createReviewRecords(review, record.tenantId);
+  const records = downloadPages(review, record, planRevision, check, signal);
   const { columns } = mapping;
 
   const headings = new Map(
@@ -291,8 +323,6 @@ export async function streamFileRows(
     { importId, planRevision },
     parts.flatMap(({ wanted }) => (wanted.group === "held" ? [] : [wanted])),
     headings,
-    check,
-    signal,
   );
 
   if ("outcome" in more) {
@@ -315,12 +345,6 @@ export async function streamFileRows(
       let afterRow = 0;
 
       while (remaining > 0) {
-        signal?.throwIfAborted();
-
-        if (await check()) {
-          throw new Error("access_refused");
-        }
-
         const page = await records.readRows({
           importId,
           planRevision,
@@ -329,12 +353,11 @@ export async function streamFileRows(
           limit: ROWS_AT_ONCE,
         });
 
-        if (
-          page.outcome === "refused" ||
-          page.revision !== revision ||
-          !page.rows.length ||
-          page.rows.length > remaining
-        ) {
+        if (page.outcome === "refused") {
+          throw new Error(page.code);
+        }
+
+        if (!page.rows.length || page.rows.length > remaining) {
           throw new Error("changed_elsewhere");
         }
 
@@ -370,6 +393,18 @@ export async function streamFileRows(
         }
       }
     }
+
+    const changed = await records.verify();
+
+    if (changed) {
+      throw new Error(changed.code);
+    }
+  }
+
+  const refused = await records.verify();
+
+  if (refused) {
+    return refused;
   }
 
   const stream = writeWorkbook([

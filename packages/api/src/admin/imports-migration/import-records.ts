@@ -109,6 +109,11 @@ const importSchema = z
     expired_count: count,
     reviewed_count: count,
     review_left_out_count: count,
+    review_filled_in_count: count.default(0),
+    review_not_filled_in_count: count.default(0),
+    review_no_change_count: count.default(0),
+    review_kept_count: count.default(0),
+    review_saved: z.boolean().default(false),
     replaced_counts: replacedSchema.nullable(),
     update_count: count.nullable(),
     checking_started_at: z.string().nullable(),
@@ -165,9 +170,17 @@ const importSchema = z
               needs_fixing: row.needs_fixing_count ?? 0,
               needs_decision: row.needs_decision_count ?? 0,
               new: row.new_count ?? 0,
-              fill_in: (row.fill_in_count ?? 0) - row.moved_to_kept_count,
-              no_change: row.no_change_count ?? 0,
-              kept: (row.kept_count ?? 0) + row.moved_to_kept_count,
+              fill_in:
+                (row.fill_in_count ?? 0) -
+                row.moved_to_kept_count +
+                row.review_filled_in_count +
+                row.review_not_filled_in_count,
+              no_change:
+                (row.no_change_count ?? 0) + row.review_no_change_count,
+              kept:
+                (row.kept_count ?? 0) +
+                row.moved_to_kept_count +
+                row.review_kept_count,
               left_out:
                 (row.left_out_count ?? 0) +
                 row.expired_count +
@@ -197,7 +210,11 @@ const importSchema = z
     notReviewedInTime: row.expired_count,
     leftOutInReview: row.review_left_out_count,
     confirmed: row.confirmed_at !== null,
-    hasStartedSaving: row.handed_out_to > 0 || row.saved_before_resume,
+    broughtIn: row.reviewed_count - row.review_left_out_count,
+    inReview: row.review_filled_in_count + row.review_not_filled_in_count,
+    reviewSaved: row.review_saved,
+    hasStartedSaving:
+      row.handed_out_to > 0 || row.saved_before_resume || row.review_saved,
     partSaved: row.part_saved,
     endedAt: row.finished_at ?? undefined,
     actingPersonId: row.acting_profile_id ?? undefined,

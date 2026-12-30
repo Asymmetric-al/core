@@ -18,15 +18,16 @@ import { z } from "zod";
 import { IN_MIGRATE_JOB } from "../../helpers/migrate-jobs";
 import { giveImportRights } from "../issue-2543/import-rights";
 import { asService } from "../issue-2547/database-world";
-import { turnOn } from "../issue-2557/harness";
+import { readImport, turnOn } from "../issue-2557/harness";
 import {
   committedRows,
   realWorld,
   removeWorld,
 } from "../issue-2557/real-world";
 import type { RealWorld } from "../issue-2557/real-world";
-import { recordIdOf } from "../issue-2561/people";
-import { finishedWithHeld } from "./expiry-scenarios";
+import { confirmedImport } from "../issue-2557/job-scenarios";
+import { fileOf, knownPeople, recordIdOf } from "../issue-2561/people";
+import { finishedWithHeld, listedIn, viewOf } from "./expiry-scenarios";
 
 const ADMIN_URL = process.env.TENANT_GUARD_IT_ADMIN_DATABASE_URL ?? "";
 const READ = "read_held_review";
@@ -79,13 +80,33 @@ describe.skipIf(!ADMIN_URL)(
       await db.end();
     });
 
+    const withoutSaving = async (world: RealWorld) => {
+      const s = await confirmedImport(
+        world,
+        fileOf(["Held", "Fresh"]),
+        1,
+        (prepared) => {
+          knownPeople(prepared);
+        },
+      );
+
+      s.answers.next = () => ({ outcome: "refused", code: "owner_refused" });
+      await s.start();
+      await s.drain();
+
+      return s;
+    };
+
     const accepted = async (
       rows: readonly number[] = [3, 5],
       changes: JsonObject[] = [],
+      finish: (
+        world: RealWorld,
+      ) => ReturnType<typeof finishedWithHeld> = finishedWithHeld,
     ) => {
       const world = await makeWorld();
       await turnOn(world);
-      const s = await finishedWithHeld(world);
+      const s = await finish(world);
       const reviewer = await world.addColleague(world.A);
 
       const press = await asService(db, "bring_in_held_import_row", {
@@ -290,6 +311,33 @@ describe.skipIf(!ADMIN_URL)(
           }),
         })
         .parse(value).data.completion.next_request.id,
+    });
+
+    it("starts the 720 hour reversal period at the first save in review", async () => {
+      const { s, anchor } = await accepted([2], editable, withoutSaving);
+
+      const before = await db.query(
+        "select reversal_deadline from public.imports_migration_imports where id=$1",
+        [s.id],
+      );
+
+      expect(before.rows).toEqual([{ reversal_deadline: null }]);
+      const first = await claim(anchor);
+      await read(first, true);
+      await expect(settleWith(first, filling(2))).resolves.toMatchObject({
+        data: { outcome: "recorded" },
+      });
+
+      const { rows } = await db.query(
+        "select reversal_deadline = review_saved_at + interval '720 hours' as exact from public.imports_migration_imports where id=$1",
+        [s.id],
+      );
+
+      expect(rows).toEqual([{ exact: true }]);
+      await expect(readImport(s, s.id)).resolves.toMatchObject({
+        hasStartedSaving: true,
+        reviewSaved: true,
+      });
     });
 
     it("stores each write with its admission and replays the same successor without extending the reversal date", async () => {
@@ -783,6 +831,29 @@ describe.skipIf(!ADMIN_URL)(
           data: { records: [] },
         });
 
+        const { s } = review;
+        const kept = Number(outcome === "kept");
+        await expect(readImport(s, s.id)).resolves.toMatchObject({
+          plan: { groups: { held: 0, kept, fill_in: 2 - kept } },
+          reviewSaved: true,
+          broughtIn: 2,
+          inReview: 2 - kept,
+        });
+        await expect(viewOf(s, s.id)).resolves.toMatchObject({
+          outcomes: {
+            written: 2,
+            kept: 0,
+            allKept: kept,
+            filledIn: 1 - kept,
+            notFilledIn: 1,
+            inReview: 2 - kept,
+          },
+        });
+        const listed = await listedIn(s, s.id, "fill_in");
+        expect(listed.rows.map(({ notice }) => notice)).toEqual(
+          Array.from({ length: 2 - kept }, () => "Reviewed"),
+        );
+
         const download = z
           .object({
             data: z.object({
@@ -836,6 +907,11 @@ describe.skipIf(!ADMIN_URL)(
       });
       await expect(reportRows(review, "held")).resolves.toMatchObject({
         data: { rows: [{ row: 5, brought_in: false, record_id: null }] },
+      });
+      await expect(readImport(review.s, review.s.id)).resolves.toMatchObject({
+        plan: { groups: { held: 1, no_change: 1 } },
+        broughtIn: 1,
+        reviewSaved: false,
       });
       await expect(reportRecords(review, "held")).resolves.toMatchObject({
         data: { records: [{ record_id: null, brought_in: false, rows: 1 }] },

@@ -390,7 +390,9 @@ function endedNotice(
   const part = partSaved ? [ENDED_WORDS.partSaved] : [];
 
   const stays =
-    written + filledIn + keptSaved > 0 || mayHaveSavedMore(record)
+    written + filledIn + keptSaved > 0 ||
+    record.reviewSaved ||
+    mayHaveSavedMore(record)
       ? [ENDED_WORDS.savedStay]
       : [];
 
@@ -526,6 +528,7 @@ export interface ImportView {
     readonly notFilledIn: number;
     readonly kept: number;
     readonly allKept: number;
+    readonly inReview?: number;
   };
   readonly whatChanged:
     | readonly {
@@ -1078,7 +1081,12 @@ const isFoundByHidden = (
   (foundIn ?? []).every((column) => hidden.has(column));
 
 const rowNotice = (
-  { expired, group, left_out_in_review: isReviewed }: ReviewRow,
+  {
+    expired,
+    group,
+    left_out_in_review: isReviewed,
+    brought_in: broughtIn,
+  }: ReviewRow,
   notice: string | undefined,
 ) => {
   if (expired) {
@@ -1087,6 +1095,10 @@ const rowNotice = (
 
   if (isReviewed) {
     return HELD_REVIEW_WORDS.leftOut;
+  }
+
+  if (broughtIn) {
+    return HELD_REVIEW_WORDS.reviewed;
   }
 
   return group === "held" ? HELD_ROW_WORDS : notice;
@@ -1556,6 +1568,7 @@ const outcomesOf = ({ import: record, outcomes }: FoundImport) => ({
   filledIn: outcomes?.filled_in ?? 0,
   notFilledIn: outcomes?.not_filled_in ?? 0,
   kept: record.keptOutcomes,
+  ...(record.inReview > 0 && { inReview: record.inReview }),
 });
 
 const statusOf = (code: FoundImport["shown_status"]) => ({
@@ -2670,7 +2683,8 @@ export function createImportQueries({
           found.outcomes?.kept ??
           (plan === undefined
             ? 0
-            : plan.groups.kept - (plan.updates - plan.groups.fill_in)),
+            : plan.groups.kept -
+              (plan.updates - plan.groups.fill_in + record.inReview)),
       },
       whatChanged: changedIn(record),
       readingChanged,

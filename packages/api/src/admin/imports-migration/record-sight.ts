@@ -222,6 +222,7 @@ interface ReviewPage {
   readonly confirmed: boolean;
   readonly omittedIdentifiers: OmittedIdentifiers;
   readonly revision: number | undefined;
+  readonly broughtIn: number;
   readonly rows: readonly ReviewRow[];
   readonly sights: Sights;
   readonly isLast: boolean;
@@ -258,6 +259,7 @@ export async function* reviewPages(
       confirmed: read.confirmed,
       omittedIdentifiers: read.omitted_identifiers ?? {},
       revision: read.revision,
+      broughtIn: read.brought_in_count,
       rows: read.rows,
       sights: await readSights(owners, viewer, read.rows),
       isLast,

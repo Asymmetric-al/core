@@ -326,6 +326,7 @@ export const importAnswer = z.object({
     notFilledIn: count,
     kept: count,
     allKept: count,
+    inReview: count.optional(),
   }),
   whatChanged: z
     .array(
