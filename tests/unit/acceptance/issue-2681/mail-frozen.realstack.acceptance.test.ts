@@ -22,6 +22,7 @@ import { encryptResendApiKey } from "../../../../packages/api/src/email/crypto";
 import {
   deliverFrozenMail,
   freezeMail,
+  listDueFrozenMail,
 } from "../../../../packages/api/src/email/frozen-mail";
 import type {
   FreezeMailInput,
@@ -56,6 +57,11 @@ const FORWARD = "supabase/migrations/20270357366540_al2113_frozen_mail.sql";
 
 const ROLLBACK =
   "supabase/migrations/rollback_20270357366540_al2113_frozen_mail.sql";
+
+const RETRIES = "supabase/migrations/20270357366658_al897_frozen_retries.sql";
+
+const UNDO_RETRIES =
+  "supabase/migrations/rollback_20270357366658_al897_frozen_retries.sql";
 
 const PURPOSE = "newsletter_test";
 const SOURCE = `private.mail_source_${PURPOSE}(uuid, uuid, uuid)`;
@@ -293,7 +299,11 @@ describe.skipIf(!ADMIN_URL)(
 
     const mailClient = createFakeSupabaseClient(async (input, init) => {
       const { pathname } = postgrestRequestUrl(input);
-      const name = /\/rpc\/(mail_frozen_(?:claim|settle))$/.exec(pathname)?.[1];
+
+      const name =
+        /\/rpc\/(mail_frozen_(?:claim|due|settle|settle_after))$/.exec(
+          pathname,
+        )?.[1];
 
       const { data, error } = await serviceClient(ADMIN_URL).rpc(
         readText(name),
@@ -322,7 +332,7 @@ describe.skipIf(!ADMIN_URL)(
     const command = (name: string, params: Record<string, Json>) =>
       serviceClient(ADMIN_URL).rpc(name, params);
 
-    async function workerFor(id: string): Promise<Record<string, Json>> {
+    async function workerFor(id: string) {
       const row = await rowOf(
         "SELECT environment, key_id, credential_sha256 FROM private.mail_frozen_messages WHERE send_log_id = $1",
         [id],
@@ -752,6 +762,146 @@ describe.skipIf(!ADMIN_URL)(
         await expect(frozenOf(id)).resolves.toMatchObject({ calls: 1 });
       });
 
+      it("gives this worker its turn past a full page for other environments and keys", async () => {
+        const waiting: string[] = [];
+
+        for (let index = 0; index < 25; index += 1) {
+          waiting.push(await opened(a));
+        }
+
+        const next = await opened(a);
+        const other = await newSide("FrozenB");
+        const neighbour = await opened(other);
+        const later = await opened(a);
+
+        await db.query(
+          `UPDATE private.mail_frozen_messages SET
+             environment = CASE WHEN send_log_id = $1 THEN 'other' ELSE environment END,
+             key_id = CASE WHEN send_log_id = $1 THEN key_id ELSE 'retired' END
+           WHERE send_log_id = ANY($2::uuid[])`,
+          [waiting[0], waiting],
+        );
+        await db.query(
+          `UPDATE public.email_send_logs SET requested_at = clock_timestamp() - CASE
+             WHEN id = $1 THEN interval '6 minutes'
+             WHEN id = $2 THEN interval '5 minutes'
+             WHEN id = $3 THEN interval '4 minutes'
+             ELSE interval '8 minutes' END
+           WHERE id = ANY($4::uuid[])`,
+          [next, later, neighbour, [...waiting, next, later, neighbour]],
+        );
+
+        const context = await workerFor(next);
+
+        const options = {
+          p_limit: 2,
+          p_purpose: PURPOSE,
+          p_source_kind: PURPOSE,
+          p_environment: context.p_environment,
+          p_key_ids: context.p_key_ids,
+        };
+
+        await expect(
+          listDueFrozenMail(mailClient, PURPOSE, PURPOSE, 2),
+        ).resolves.toStrictEqual([
+          { tenant_id: a.tenant, id: next },
+          { tenant_id: other.tenant, id: neighbour },
+        ]);
+        await expect(
+          command("mail_frozen_due", { ...options, p_key_ids: [] }),
+        ).resolves.toMatchObject({ data: { rows: [] } });
+        await expect(claim(a, next)).resolves.toMatchObject({ claimed: true });
+        await expect(
+          command("mail_frozen_due", options),
+        ).resolves.toMatchObject({
+          data: {
+            rows: [
+              { tenant_id: a.tenant, id: later },
+              { tenant_id: other.tenant, id: neighbour },
+            ],
+          },
+        });
+      });
+
+      it("leaves a sender on a retired key to the right worker before taking the page", async () => {
+        const b = await newSide("FrozenB");
+        await db.query(
+          "UPDATE public.tenant_email_settings SET resend_api_key_encrypted = 'v2:retired:iv:tag:value' WHERE tenant_id = $1",
+          [a.tenant],
+        );
+        const old = await opened(a);
+        const next = await opened(b);
+        await db.query(
+          `UPDATE public.email_send_logs
+              SET requested_at = clock_timestamp() - CASE WHEN id = $1 THEN INTERVAL '5 hours' ELSE INTERVAL '4 hours' END
+            WHERE id IN ($1, $2)`,
+          [old, next],
+        );
+
+        await expect(
+          listDueFrozenMail(mailClient, PURPOSE, PURPOSE, 1),
+        ).resolves.toStrictEqual([{ id: next, tenant_id: b.tenant }]);
+
+        const worker = await workerFor(old);
+        await expect(
+          command("mail_frozen_due", {
+            p_limit: 1,
+            p_environment: worker.p_environment,
+            p_key_ids: [...worker.p_key_ids, "retired"],
+            p_purpose: PURPOSE,
+            p_source_kind: PURPOSE,
+          }),
+        ).resolves.toMatchObject({
+          data: { rows: [{ id: old, tenant_id: a.tenant }] },
+        });
+        await db.query(
+          "UPDATE public.tenant_email_settings SET is_connected = false WHERE tenant_id = $1",
+          [a.tenant],
+        );
+        await expect(
+          listDueFrozenMail(mailClient, PURPOSE, PURPOSE, 1),
+        ).resolves.toStrictEqual([{ id: old, tenant_id: a.tenant }]);
+        await expect(claim(a, old)).resolves.toMatchObject({
+          error_code: "sender_changed",
+          claimed: false,
+        });
+        await claim(b, next);
+      });
+
+      it("can list another organization's mail while an expired message is locked", async () => {
+        const late = await opened(a);
+        const other = await newSide("FrozenB");
+        const next = await opened(other);
+        const worker = await workerFor(next);
+        await pastDeadline(late);
+        await db.query(
+          "UPDATE public.email_send_logs SET requested_at = clock_timestamp() - INTERVAL '6 hours' WHERE id = $1",
+          [next],
+        );
+
+        await withTwo(async (first, second) => {
+          await first.query("BEGIN");
+          await first.query(
+            "SELECT id FROM public.email_send_logs WHERE id = $1 FOR UPDATE",
+            [late],
+          );
+          await second.query("SET lock_timeout = '750ms'");
+          await second.query("SET ROLE service_role");
+
+          const listed = await rowOf(
+            "SELECT public.mail_frozen_due(1, $1, $1, $2, $3) AS due",
+            [PURPOSE, worker.p_environment, worker.p_key_ids],
+            second,
+          );
+
+          expect(listed.due).toStrictEqual({
+            rows: [{ id: next, tenant_id: other.tenant }],
+          });
+          await first.query("ROLLBACK");
+        });
+        await claim(other, next);
+      });
+
       it("leaves the message to a worker that can send it", async () => {
         const id = await opened(a);
 
@@ -898,6 +1048,66 @@ describe.skipIf(!ADMIN_URL)(
         await expect(frozenOf(id)).resolves.toMatchObject({ live: false });
       });
 
+      it("will not repeat a recorded answer outside the three allowed causes", async () => {
+        const id = await opened(a);
+        await claim(a, id);
+        await settle(a, id, 1, "no_answer", "provider_contract_drift");
+        await takeUpAgain(id);
+
+        await expect(deliver(a, id)).resolves.toMatchObject({
+          status: "unknown",
+          called: false,
+        });
+        expect(calls).toHaveLength(0);
+      });
+
+      it.each([1, 3])(
+        "never makes a fourth call with %i unanswered on a pre-existing envelope",
+        async (unanswered) => {
+          const id = await opened(a);
+          await claim(a, id);
+          await db.query(
+            `UPDATE private.mail_frozen_messages
+                SET calls = 3, answered = 3, unanswered = $2, last_answer = 'provider_5xx'
+              WHERE send_log_id = $1`,
+            [id, unanswered],
+          );
+          await takeUpAgain(id);
+
+          await expect(deliver(a, id)).resolves.toMatchObject({
+            status: "unknown",
+            called: false,
+          });
+          expect(calls).toHaveLength(0);
+        },
+      );
+
+      it.each([
+        [1, 0, "daily_quota_exceeded", "failed", "daily_quota_exceeded"],
+        [2, 1, "provider_5xx", "unknown", "outcome_unknown"],
+      ] as const)(
+        "keeps a previous refusal even after %i calls",
+        async (total, unanswered, code, status, errorCode) => {
+          const id = await opened(a);
+          await claim(a, id);
+          await db.query(
+            `UPDATE private.mail_frozen_messages
+              SET calls = $2, answered = $2, unanswered = $3, last_answer = $4
+            WHERE send_log_id = $1`,
+            [id, total, unanswered, code],
+          );
+          await takeUpAgain(id);
+
+          await expect(deliver(a, id)).resolves.toMatchObject({
+            status,
+            errorCode,
+            called: false,
+          });
+          await expect(frozenOf(id)).resolves.toMatchObject({ live: false });
+          expect(calls).toHaveLength(0);
+        },
+      );
+
       it("repeats a call without an answer twice, with the same bytes and key", async () => {
         const id = await opened(a);
         steps.push(
@@ -960,32 +1170,130 @@ describe.skipIf(!ADMIN_URL)(
         },
       );
 
-      it("does not count what the provider held back, and believes a later refusal", async () => {
-        const id = await opened(a);
-
-        for (const reason of [
-          "rate_limit_exceeded",
-          "daily_quota_exceeded",
-          "monthly_quota_exceeded",
-          "rate_limit_exceeded",
-        ]) {
-          steps.push(problem(429, reason));
-          await deliver(a, id);
+      it.each([
+        ["rate_limit_exceeded", "rate_limited"],
+        ["daily_quota_exceeded", "daily_quota_exceeded"],
+        ["monthly_quota_exceeded", "monthly_quota_exceeded"],
+      ] as const)(
+        "ends this envelope after a definite %s",
+        async (reason, code) => {
+          const id = await opened(a);
+          steps.push(problem(429, reason), accepted());
+          await expect(deliver(a, id)).resolves.toMatchObject({
+            status: "failed",
+            errorCode: code,
+          });
           await takeUpAgain(id);
-        }
+          await expect(deliver(a, id)).resolves.toMatchObject({
+            status: "failed",
+            called: false,
+          });
+          await expect(frozenOf(id)).resolves.toMatchObject({
+            calls: 1,
+            answered: 1,
+            unanswered: 0,
+            live: false,
+          });
+          expect(calls).toHaveLength(1);
+        },
+      );
 
-        await expect(frozenOf(id)).resolves.toMatchObject({
-          calls: 4,
-          answered: 4,
-          unanswered: 0,
-          live: true,
-        });
-        steps.push(problem(422, "missing_required_field"));
+      it("keeps earlier uncertainty when the second call is rate limited", async () => {
+        const id = await opened(a);
+        steps.push(noAnswer(), problem(429, "rate_limit_exceeded"), accepted());
+        await deliver(a, id);
+        await takeUpAgain(id);
         await expect(deliver(a, id)).resolves.toMatchObject({
-          status: "failed",
-          errorCode: "missing_required_field",
+          status: "unknown",
+          errorCode: "refused_after_unanswered",
         });
-        expect(calls).toHaveLength(5);
+        await takeUpAgain(id);
+        await expect(deliver(a, id)).resolves.toMatchObject({ called: false });
+        expect(calls).toHaveLength(2);
+      });
+
+      it("fits jitter between the provider wait and the remaining deadline", async () => {
+        const id = await opened(a);
+        await claim(a, id);
+        await db.query(
+          "UPDATE private.mail_frozen_messages SET expires_at = clock_timestamp() + INTERVAL '40 seconds' WHERE send_log_id = $1",
+          [id],
+        );
+        await db.query("SELECT setseed(0.5)");
+        await db.query(
+          "SELECT public.mail_frozen_settle_after($1, $2, 1, 'no_answer', 'provider_5xx', NULL, NULL, 5)",
+          [a.tenant, id],
+        );
+        await expect(logOf(id)).resolves.toMatchObject({
+          status: "submitting",
+        });
+        await expect(
+          rowOf(
+            `SELECT f.retry_delay_ms >= 5000 AS waited,
+                    l.claimed_at + f.retry_delay_ms * INTERVAL '1 millisecond' < f.expires_at AS in_time
+               FROM private.mail_frozen_messages AS f
+               JOIN public.email_send_logs AS l ON l.id = f.send_log_id
+              WHERE l.id = $1`,
+            [id],
+          ),
+        ).resolves.toMatchObject({ waited: true, in_time: true });
+      });
+
+      it("waits for Retry-After on this key and still counts every call", async () => {
+        const id = await opened(a);
+        const wait = problem(500, "application_error");
+        wait.headers.set("retry-after", "1800");
+        steps.push(
+          wait,
+          noAnswer(),
+          problem(409, "concurrent_idempotent_requests"),
+          accepted(),
+        );
+        await deliver(a, id);
+        await takeUpAgain(id);
+        const due = () => listDueFrozenMail(mailClient, PURPOSE, PURPOSE, 25);
+        await expect(due()).resolves.not.toContainEqual({
+          tenant_id: a.tenant,
+          id,
+        });
+        await expect(deliver(a, id)).resolves.toMatchObject({
+          status: "submitting",
+          called: false,
+        });
+        await takeUpAgain(id);
+        await expect(deliver(a, id)).resolves.toMatchObject({ called: false });
+        await takeUpAgain(id);
+        await expect(due()).resolves.toContainEqual({
+          tenant_id: a.tenant,
+          id,
+        });
+        await expect(deliver(a, id)).resolves.toMatchObject({ called: true });
+        await takeUpAgain(id);
+        await expect(deliver(a, id)).resolves.toMatchObject({
+          status: "unknown",
+          called: true,
+        });
+        await takeUpAgain(id);
+        await expect(deliver(a, id)).resolves.toMatchObject({ called: false });
+        expect(calls).toHaveLength(3);
+        expect(calls[1]).toStrictEqual(calls[0]);
+        expect(calls[2]).toStrictEqual(calls[0]);
+      });
+
+      it("stops if the provider's wait would pass the earlier deadline", async () => {
+        const id = await opened(a, {
+          expiresAt: new Date(Date.now() + 3_600_000),
+        });
+
+        const wait = problem(409, "concurrent_idempotent_requests");
+        wait.headers.set("retry-after", "7200");
+        steps.push(wait, accepted());
+        await expect(deliver(a, id)).resolves.toMatchObject({
+          status: "unknown",
+          called: true,
+        });
+        await expect(frozenOf(id)).resolves.toMatchObject({ live: false });
+        expect(calls).toHaveLength(1);
       });
 
       it("does not believe a refusal after a call without an answer", async () => {
@@ -1286,7 +1594,58 @@ describe.skipIf(!ADMIN_URL)(
         },
       );
 
-      it("says not sent when the provider only ever held it back", async () => {
+      it.each(["suspended", "closed"])(
+        "withholds new and pending messages for a %s organization",
+        async (status) => {
+          const id = await opened(a);
+          const called = await opened(a);
+          await claim(a, called);
+          await settle(a, called, 1, "no_answer", "network_or_timeout");
+          await takeUpAgain(called);
+          await db.query(
+            "UPDATE public.tenants SET status = $1 WHERE id = $2",
+            [status, a.tenant],
+          );
+
+          await expect(opened(a)).rejects.toMatchObject({
+            code: "55000",
+            detail: "organization_inactive",
+          });
+          await expect(claim(a, id)).resolves.toMatchObject({
+            claimed: false,
+            status: "not_sent",
+            error_code: "organization_inactive",
+          });
+          await expect(claim(a, called)).resolves.toMatchObject({
+            claimed: false,
+            status: "unknown",
+            error_code: "organization_inactive",
+          });
+          expect(calls).toHaveLength(0);
+        },
+      );
+
+      it("waits for a suspension that began before the claim", async () => {
+        const id = await opened(a);
+        await withTwo(async (first, second, waiting) => {
+          await first.query("BEGIN");
+          await first.query(
+            "UPDATE public.tenants SET status = 'suspended' WHERE id = $1",
+            [a.tenant],
+          );
+          const decision = beginClaim(second, a, id);
+          await waiting();
+          await first.query("COMMIT");
+          await expect(decision).resolves.toMatchObject({
+            claimed: false,
+            status: "not_sent",
+            error_code: "organization_inactive",
+          });
+          await second.query("COMMIT");
+        });
+      });
+
+      it("keeps a definite rejection when the source is later withdrawn", async () => {
         const id = await opened(a);
         steps.push(problem(429, "rate_limit_exceeded"));
         await deliver(a, id);
@@ -1297,9 +1656,11 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         await expect(deliver(a, id)).resolves.toMatchObject({
-          status: "not_sent",
-          errorCode: "withdrawn",
+          status: "failed",
+          errorCode: "rate_limited",
+          called: false,
         });
+        expect(calls).toHaveLength(1);
       });
     });
 
@@ -1348,6 +1709,54 @@ describe.skipIf(!ADMIN_URL)(
           called: false,
         });
         expect(calls).toHaveLength(1);
+      });
+
+      it.each([
+        ["rate_limited", "failed", "rate_limited"],
+        ["older_unknown_answer", "unknown", "outcome_unknown"],
+      ] as const)(
+        "keeps the earlier %s evidence at expiry whether claimed or swept",
+        async (answer, status, code) => {
+          const byWorker = await opened(a);
+          const bySweep = await opened(a);
+
+          for (const id of [byWorker, bySweep]) {
+            await claim(a, id);
+            await db.query(
+              "UPDATE private.mail_frozen_messages SET answered = 1, last_answer = $2 WHERE send_log_id = $1",
+              [id, answer],
+            );
+            await takeUpAgain(id);
+            await pastDeadline(id);
+          }
+
+          await claim(a, byWorker);
+          await db.query(
+            "SELECT private.expire_frozen_mail(clock_timestamp())",
+          );
+
+          for (const id of [byWorker, bySweep]) {
+            await expect(logOf(id)).resolves.toMatchObject({
+              status,
+              error_code: code,
+            });
+            await expect(frozenOf(id)).resolves.toMatchObject({ live: false });
+          }
+        },
+      );
+
+      it("keeps the call history when acceptance contradicts a final refusal", async () => {
+        const id = await opened(a);
+        await claim(a, id);
+        await settle(a, id, 1, "held_back", "rate_limited");
+        const ended = await frozenOf(id);
+        await settle(a, id, 1, "accepted", null, "msg_after_refusal");
+        await expect(frozenOf(id)).resolves.toStrictEqual(ended);
+        await expect(logOf(id)).resolves.toMatchObject({
+          status: "failed",
+          error_code: "rate_limited",
+          resend_message_id: null,
+        });
       });
 
       it("ends a message nobody picked up, in the sweep", async () => {
@@ -1427,6 +1836,16 @@ describe.skipIf(!ADMIN_URL)(
             ...(await workerFor(id)),
           }),
           await settle(b, id, 1, "accepted", null, "msg_1"),
+          await command("mail_frozen_settle_after", {
+            p_expected_tenant_id: b.tenant,
+            p_id: id,
+            p_call: 1,
+            p_answer: "no_answer",
+            p_code: "provider_5xx",
+            p_message_id: null,
+            p_message: null,
+            p_retry_after_seconds: 60,
+          }),
         ]) {
           expect(answer).toMatchObject({
             data: null,
@@ -1460,6 +1879,22 @@ describe.skipIf(!ADMIN_URL)(
         [
           "authenticated",
           "SELECT public.mail_frozen_settle($1, $2, 1, 'accepted', NULL, 'msg_1', NULL)",
+        ],
+        [
+          "authenticated",
+          "SELECT public.mail_frozen_settle_after($1, $2, 1, 'no_answer', 'provider_5xx', NULL, NULL, 60)",
+        ],
+        [
+          "anon",
+          "SELECT public.mail_frozen_settle_after($1, $2, 1, 'no_answer', 'provider_5xx', NULL, NULL, 60)",
+        ],
+        [
+          "anon",
+          "SELECT public.mail_frozen_due(2, $1::text, $2::text, 'local', NULL)",
+        ],
+        [
+          "authenticated",
+          "SELECT public.mail_frozen_due(2, $1::text, $2::text, 'local', NULL)",
         ],
         [
           "service_role",
@@ -1751,9 +2186,26 @@ describe.skipIf(!ADMIN_URL)(
 
       it("waits for live messages, then goes down and up again", async () => {
         const id = await opened(a);
+        const ongoing = await opened(a);
+        await claim(a, ongoing);
+        await settle(a, ongoing, 1, "no_answer", "network_or_timeout");
         await db.query("BEGIN");
 
         try {
+          const before = await mailFunctions();
+          await db.query("SAVEPOINT calls");
+          await expect(
+            db.query(migrationBody(UNDO_RETRIES)),
+          ).rejects.toMatchObject({
+            code: "55000",
+            message: "frozen_mail_calls_still_live",
+          });
+          await db.query("ROLLBACK TO SAVEPOINT calls");
+          await db.query(
+            "UPDATE public.email_send_logs SET status = 'unknown' WHERE status = 'submitting' AND purpose = $1",
+            [PURPOSE],
+          );
+          await db.query(migrationBody(UNDO_RETRIES));
           await db.query("SAVEPOINT live");
           await expect(db.query(migrationBody(ROLLBACK))).rejects.toMatchObject(
             {
@@ -1767,7 +2219,6 @@ describe.skipIf(!ADMIN_URL)(
             "UPDATE public.email_send_logs SET status = 'not_sent' WHERE status IN ('pending', 'submitting') AND purpose = $1",
             [PURPOSE],
           );
-          const before = await mailFunctions();
           await db.query(migrationBody(ROLLBACK));
           const down = await mailFunctions();
 
@@ -1785,6 +2236,7 @@ describe.skipIf(!ADMIN_URL)(
           });
 
           await db.query(migrationBody(FORWARD));
+          await db.query(migrationBody(RETRIES));
           await expect(mailFunctions()).resolves.toStrictEqual(before);
         } finally {
           await db.query("ROLLBACK");
