@@ -1,8 +1,4 @@
-import {
-  expect as baseExpect,
-  errors as playwrightErrors,
-  test,
-} from "@playwright/test";
+import { expect as baseExpect, test } from "@playwright/test";
 import type {
   APIResponse,
   BrowserContext,
@@ -20,6 +16,8 @@ import { adminBaseURL } from "./base-urls";
 import {
   bodyFromPageCopy,
   copyFetchBodies,
+  pairAnswers,
+  takeCopies,
   trackOpenDocument,
 } from "./helpers/received-bodies";
 import { organizationLabel, TENANTS } from "./helpers/tenant-address";
@@ -608,6 +606,7 @@ async function expectNoStoredTitle(page: Page, stamp: string, where: string) {
 }
 
 const BODY_READ_LIMIT = 30_000;
+const COPY_READ_LIMIT = 5000;
 
 async function readBody(
   response: PlaywrightResponse,
@@ -634,27 +633,6 @@ async function readBody(
   } finally {
     clearTimeout(timer);
   }
-}
-
-async function takePageCopies(page: Page) {
-  await page
-    .waitForFunction(
-      () => (window.__asymReceived ?? []).every((copy) => copy.done),
-      undefined,
-      { timeout: 5000 },
-    )
-    .catch((error: unknown) => {
-      if (!(error instanceof playwrightErrors.TimeoutError)) {
-        throw error;
-      }
-    });
-
-  return await page.evaluate(() => {
-    const copies = (window.__asymReceived ?? []).map((copy) => ({ ...copy }));
-    window.__asymReceived = [];
-
-    return copies;
-  });
 }
 
 async function switchRecordingResponses(
@@ -819,20 +797,15 @@ async function switchRecordingResponses(
       .toEqual([]);
     bodies.push(...(await Promise.all(reads.splice(0))));
 
-    const copies = await takePageCopies(page);
+    const paired = await pairAnswers({
+      answered: () => fetched.splice(0),
+      copies: () => page.evaluate(takeCopies, COPY_READ_LIMIT),
+      limit: COPY_READ_LIMIT,
+    });
 
-    for (const response of fetched.splice(0)) {
-      const at = copies.findIndex(
-        (copy) => `${copy.method} ${copy.url}` === response.key,
-      );
+    bodies.push(...paired.bodies);
 
-      const [copy] = at === -1 ? [] : copies.splice(at, 1);
-      bodies.push(
-        bodyFromPageCopy({ url: response.url, status: response.status }, copy),
-      );
-    }
-
-    for (const copy of copies) {
+    for (const copy of paired.unclaimed) {
       if (recorded(copy.url)) {
         bodies.push(
           bodyFromPageCopy(
