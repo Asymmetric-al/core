@@ -308,6 +308,7 @@ const NAMED_ROW = new Map<string, string | null>(
     "confirm_worker_security_level.party_id": "new worker",
     "invite_worker.legal_entity_id": null,
     "invite_worker.party_id": "new worker",
+    "save_check_in_draft.expected_revision": "private.check_in_drafts:revision",
     "save_ministry_update.expected_updated_at": "public.posts:updated_at",
     "set_agent_rights.expected_updated_at": "authz.service_accounts:updated_at",
     "set_donor_avatar.asset_id": "donor photo",
@@ -394,8 +395,7 @@ const NEW_ROW_ID = new Map(
       "public.contribution_correction_requests:request_command_id",
     "request_gift_refund.command":
       "private.posted_refund_reservations:command_id",
-    "save_check_in_draft.expected_revision": "private.check_in_drafts:revision",
-    "save_check_in_draft.operation_id": null,
+    "save_check_in_draft.operation_id": "private.check_in_drafts:operation_id",
     "save_field_support_person.command_id":
       "private.field_support_participants:command_id",
     "save_workspace_guide_draft.command_id":

@@ -49,6 +49,37 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+test("a check-in save uses the stored revision and a fresh operation, and can send both foreign IDs", () => {
+  const routine = {
+    schema: "public",
+    name: "save_check_in_draft",
+    signature: "public.save_check_in_draft(uuid, text, uuid, uuid)",
+    parameters: ["p_expected_revision", "p_operation_id"].map((name) => ({
+      name,
+      type: "uuid",
+      optional: false,
+    })),
+  };
+
+  const writer = (revision: string, operation: string) => ({
+    ...organization,
+    rows: new Map([
+      ["private.check_in_drafts", { revision, operation_id: operation }],
+    ]),
+  });
+
+  const own = writer("north revision", "north operation");
+  const other = writer("south revision", "south operation");
+  const save = buildCall(routine, own, () => own);
+
+  expect(save.values[0]).toBe("north revision");
+  expect(save.values[1]).not.toBe("north operation");
+  expect(buildCall(routine, own, () => other).values).toEqual([
+    "south revision",
+    "south operation",
+  ]);
+});
+
 test("sends the day of the call, not the day on which the file was loaded", () => {
   const sent = () => ({
     "pause from": sentTo("pause_recurring_gift", "p_starts_on", "date"),

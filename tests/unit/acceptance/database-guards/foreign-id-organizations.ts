@@ -54,6 +54,7 @@ export type Organization = {
 const importPlan = JSON.stringify({ schemaVersion: 2, rowCount: 1 });
 
 const WITH_THE_ACTIVE_LAUNCH = "Zephyrine";
+const CHECK_IN_DAYS = 90;
 
 const hexDigest = () => `${randomUUID()}${randomUUID()}`.replaceAll("-", "");
 
@@ -416,6 +417,9 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
     }),
     "private.check_in_drafts": ({ missionary }) => ({
       user_id: missionary.user,
+      operation_id: randomUUID(),
+      operation_days: CHECK_IN_DAYS,
+      kept_until: minutesFromNow(CHECK_IN_DAYS * 24 * 60),
     }),
     "private.field_support_sources": ({ rows }) => ({
       target_kind: "fund",
@@ -2446,7 +2450,8 @@ export async function seedOrganizations(db: pg.Client) {
   const tables = await readTenantTables(db);
   const sides = await seedTwoTenants(db);
   await db.query(
-    "INSERT INTO private.check_in_draft_period (days) VALUES (90)",
+    "INSERT INTO private.check_in_draft_period (days) VALUES ($1)",
+    [CHECK_IN_DAYS],
   );
 
   const organizations = {
