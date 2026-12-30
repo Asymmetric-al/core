@@ -82,6 +82,7 @@ export async function requestIntent(
     navUpdatedAt?: string | null;
     reach?: string;
     branchDigest?: string;
+    confirmation?: { key: string; release: string };
   },
 ): Promise<string> {
   await beginAsUser(client, f.publisher, f.tenant, f.devAssignment);
@@ -90,7 +91,8 @@ export async function requestIntent(
     `select public.request_site_publish(
        $1::uuid, $2::uuid, $3::uuid, $4::uuid, $5::text,
        $6::text, $7::uuid, null::uuid, '{}'::uuid[], '{}'::uuid[],
-       $8::uuid, $9::timestamptz, $10::text, 'en', p_page_body=>$11::jsonb
+       $8::uuid, $9::timestamptz, $10::text, 'en', p_page_body=>$11::jsonb,
+       p_request_key=>$12,p_request_fingerprint=>$13,p_expected_page_release_id=>$14
      ) as res`,
     [
       f.tenant,
@@ -106,6 +108,9 @@ export async function requestIntent(
       opts.branchDigest
         ? JSON.stringify({ branchDigest: opts.branchDigest })
         : null,
+      opts.confirmation?.key ?? null,
+      opts.confirmation ? sha256(opts.confirmation.key) : null,
+      opts.confirmation?.release ?? null,
     ],
   );
 
@@ -127,12 +132,13 @@ export function fulfilQuery(
     navBody?: JsonBodyObject | null;
     digest: string;
     pictures?: string[];
+    workers?: string[];
   },
 ) {
   return client.query(
     `select public.fulfil_site_publish(
        $1::uuid, $2::uuid, $3::uuid, $4::text, $5::jsonb,
-       $10::uuid[], '{}'::uuid[], '{}'::uuid[],
+       $10::uuid[], $11::uuid[], '{}'::uuid[],
        $6::uuid, $7::timestamptz, $8::jsonb, $9::text
      ) as res`,
     [
@@ -146,16 +152,18 @@ export function fulfilQuery(
       opts.navBody ? JSON.stringify(opts.navBody) : null,
       opts.digest,
       opts.pictures ?? [],
+      opts.workers ?? [],
     ],
   );
 }
 
 export async function withFixture(
   run: (f: RaceFixture, conns: [Client, Client, Client]) => Promise<void>,
+  connectionString = ADMIN_URL,
 ) {
-  const admin = new Client({ connectionString: ADMIN_URL });
-  const first = new Client({ connectionString: ADMIN_URL });
-  const second = new Client({ connectionString: ADMIN_URL });
+  const admin = new Client({ connectionString });
+  const first = new Client({ connectionString });
+  const second = new Client({ connectionString });
 
   const f: RaceFixture = {
     tenant: randomUUID(),
