@@ -22,9 +22,9 @@ import {
   DEMO_PUBLIC_TENANT_ID,
   DEMO_PUBLIC_TENANT_SLUG,
   EDITORIAL_COLLECTIONS,
-  LOCAL_ADMIN_URL,
   LOCAL_SEED_SLUGS,
   REQUIRED_LOCAL_ENV_KEYS,
+  strictLocalE2eUrls,
 } from "./lib/local-data.mjs";
 import { queryJson, runPsql } from "./lib/postgres.mjs";
 import {
@@ -69,7 +69,7 @@ function assertCheck(name, condition, detail, fix) {
 }
 
 async function verifyHttpIfServerRunning(seed) {
-  const baseUrl = process.env.CMS_BASE_URL || LOCAL_ADMIN_URL;
+  const { admin: baseUrl } = strictLocalE2eUrls();
 
   const endpoints = [
     `/api/cms/public/pages/${LOCAL_SEED_SLUGS.homePage}`,

@@ -45,15 +45,17 @@ export const STATUS_NEEDS_ATTENTION = {
   draft: false,
   checking_file: false,
   ready_to_review: false,
+  waiting_to_start: false,
   importing: false,
   done: false,
   needs_attention: true,
+  stopped: true,
 } as const;
 
-export const CONFIRMED = new Set(["importing", "done", "needs_attention"]);
+export const STARTED = new Set(["importing", "done", "needs_attention"]);
 
 const LISTED = new Set(["people_import", "gift_file", "switch_run"]);
-const ATTENTION = new Set(["needs_attention"]);
+const ATTENTION = new Set(["needs_attention", "stopped"]);
 const HOUR = 3_600_000;
 
 const wantedSchema = z.object({
@@ -161,7 +163,7 @@ export function listWorldOn(base: World): ListWorld {
           started_by_name: nameOf(startedBy),
           created_at: at,
           row_count: counts.rows === 0 ? null : counts.rows,
-          outcomes: CONFIRMED.has(status)
+          outcomes: STARTED.has(status)
             ? {
                 added: counts.added,
                 not_added: counts.notAdded,

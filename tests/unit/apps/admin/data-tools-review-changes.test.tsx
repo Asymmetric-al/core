@@ -196,7 +196,7 @@ describe("#2561 counts that may be old", () => {
     let rows = [madeRow(5), madeRow(9)];
     server.shows(ready());
     server.on("GET rows", () => answer(pageOf(rows)));
-    server.on("POST confirm", () => answer(saved(9)));
+    server.on("POST confirm", () => answer({ ...saved(9), started: true }));
     await openReview(server, "?group=new");
     loseEveryAnswer();
     await press(choiceIn(5, "Leave out"));
@@ -917,7 +917,9 @@ describe("#2561 words for a person who can't act", () => {
       });
       await openReview(server);
 
-      expect(screen.getByText("You can't start this import.")).toBeDefined();
+      expect(
+        screen.getByText("You don't have permission to start this import."),
+      ).toBeDefined();
       expect(
         screen.getByText("Ask a person who may start imports."),
       ).toBeDefined();

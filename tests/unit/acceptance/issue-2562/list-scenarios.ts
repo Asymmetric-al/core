@@ -331,6 +331,24 @@ export function describeImportsList(open: () => Promise<ListWorld>) {
       ).toBe(true);
     });
 
+    it("counts no outcomes before a confirmed import starts writing", async () => {
+      const { seed, show } = await opened();
+      await seed(
+        { status: "waiting_to_start", rows: 2, kept: 1 },
+        { status: "stopped", rows: 2, leftOut: 1 },
+      );
+
+      for (const [code, label] of [
+        ["waiting_to_start", "Waiting to start"],
+        ["stopped", "Stopped"],
+      ]) {
+        await expect(show(`status=${code}`)).resolves.toMatchObject({
+          total: 1,
+          imports: [{ status: { code, label }, rows: 2, outcomes: [] }],
+        });
+      }
+    });
+
     it("finds exactly the statuses that need attention", async () => {
       const { seed, show } = await opened();
 
@@ -338,6 +356,7 @@ export function describeImportsList(open: () => Promise<ListWorld>) {
         { name: "draft", status: "draft" },
         { name: "checking_file", status: "checking_file" },
         { name: "ready_to_review", status: "ready_to_review", rows: 1 },
+        { name: "waiting_to_start", status: "waiting_to_start", rows: 1 },
         { name: "importing", status: "importing", rows: 1 },
         { name: "done", status: "done", rows: 1, added: 1 },
         {
@@ -346,12 +365,13 @@ export function describeImportsList(open: () => Promise<ListWorld>) {
           rows: 1,
           notAdded: 1,
         },
+        { name: "stopped", status: "stopped", rows: 1 },
       );
 
       expect(names(await show()).toSorted()).toEqual(
         Object.keys(STATUS_NEEDS_ATTENTION).toSorted(),
       );
-      expect(names(await show("attention=yes"))).toEqual(
+      expect(names(await show("attention=yes")).toSorted()).toEqual(
         Object.entries(STATUS_NEEDS_ATTENTION).flatMap(([status, needs]) =>
           needs ? [status] : [],
         ),

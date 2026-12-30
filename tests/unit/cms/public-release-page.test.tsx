@@ -395,6 +395,11 @@ describe("the public page refuses before any read", () => {
       message: "NEXT_HTTP_ERROR_FALLBACK;404",
       digest: "NEXT_HTTP_ERROR_FALLBACK;404",
     });
+    await expect(
+      page.generateMetadata(propsFor(["about-us"])),
+    ).resolves.toEqual({
+      title: "Page not found",
+    });
     expect(state.headerReads).toBe(0);
     expect(readPublicRelease).not.toHaveBeenCalled();
     expect(transport).not.toHaveBeenCalled();

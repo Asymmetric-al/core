@@ -9,7 +9,6 @@ import {
 } from "./page-builders";
 import { siteField } from "./site-field";
 import { pagesGeneratePreviewURL } from "../../cms-ui/web-studio/adapters/preview-url";
-import { isNativePagesWebStudioEnabled } from "../../cms-ui/web-studio/feature-flags";
 import { studioDocumentEditViews } from "../../cms-ui/web-studio/shell/document-tabs";
 import { pageEditor } from "../page-editor";
 import {
@@ -32,8 +31,19 @@ import { tenantScoped } from "../tenancy/tenant-scoped";
 
 import type { CollectionConfig } from "payload";
 
-const nativePagesAdmin = isNativePagesWebStudioEnabled()
-  ? {
+export const Pages: CollectionConfig = tenantScoped(
+  {
+    slug: "pages",
+    authorship: true,
+    hooks: {
+      beforeOperation: [refuseRestoreUnderLock, recordPageWriteMode],
+      beforeValidate: [coerceRestoreAsDraft],
+    },
+    admin: {
+      defaultColumns: ["title", "slug", "family", "updatedAt"],
+      useAsTitle: "title",
+      preview: pagesGeneratePreviewURL,
+      enableRichTextRelationship: false,
       components: {
         views: {
           list: {
@@ -48,23 +58,6 @@ const nativePagesAdmin = isNativePagesWebStudioEnabled()
           ),
         },
       },
-    }
-  : {};
-
-export const Pages: CollectionConfig = tenantScoped(
-  {
-    slug: "pages",
-    authorship: true,
-    hooks: {
-      beforeOperation: [refuseRestoreUnderLock, recordPageWriteMode],
-      beforeValidate: [coerceRestoreAsDraft],
-    },
-    admin: {
-      defaultColumns: ["title", "slug", "family", "updatedAt"],
-      useAsTitle: "title",
-      preview: pagesGeneratePreviewURL,
-      enableRichTextRelationship: false,
-      ...nativePagesAdmin,
     },
     versions: {
       maxPerDoc: 50,

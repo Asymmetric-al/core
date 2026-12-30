@@ -122,7 +122,7 @@ BEGIN
     END IF;
     RETURN setting || $set$, status = 'importing', retention_class = 'run_evidence',
       plan_revision = 1, row_count = 1, new_count = 1, needs_fixing_count = 0,
-      confirmed_at = now(), confirmed_by = $3, acting_profile_id = $3, acting_assignment_id = $4,
+      confirmed_at = now(), started_at = now(), confirmed_by = $3, acting_profile_id = $3, acting_assignment_id = $4,
       acting_needs = '["import"]', file_sha256 = repeat('a',64), plan_sha256 = repeat('b',64),
       schema_version = 1, profile_id = 'people', profile_version = '1', mapped_fields = '[]'$set$;
   END IF;

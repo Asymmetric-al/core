@@ -1,7 +1,5 @@
-import fs from "node:fs";
-
 import { printEnvRepairSummary, writeLocalEnv } from "./env.mjs";
-import { adminMediaDir, repoRoot } from "./paths.mjs";
+import { repoRoot } from "./paths.mjs";
 import { runCommand } from "./process.mjs";
 import {
   assertLocalPrerequisites,
@@ -25,9 +23,6 @@ export function runLocalSetup(prepareDatabase) {
       ["run", "env:link-apps"],
       { cwd: repoRoot },
     );
-
-    fs.mkdirSync(adminMediaDir, { recursive: true });
-    process.stdout.write(`[ok] media directory ready: ${adminMediaDir}\n`);
 
     prepareDatabase();
     runCommand("run Payload migrations", "bun", ["run", "cms:migrate"], {

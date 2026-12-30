@@ -127,6 +127,19 @@ describePersonContract("#2569 the double of the People owner", () => {
         { kind: "person", id: survivorId },
       );
     },
+    protect: async (personId, how) => {
+      await Promise.resolve();
+      const isThem = (id: string) => id === personId;
+
+      if (how === "hidden") {
+        doubles.answers.sight = (id) =>
+          isThem(id)
+            ? { sight: "hidden" }
+            : { sight: "seen", label: "Ana", now: [] };
+      } else {
+        doubles.answers[how] = isThem;
+      }
+    },
     eraseSource: async (sourceId) => {
       await Promise.resolve();
       bindings.erase(source(sourceId));
