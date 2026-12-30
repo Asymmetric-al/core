@@ -73,9 +73,14 @@ const sent = vi.fn<(path: string, body: unknown) => void>();
 let request: ConnectionRequest | null = OPEN;
 let agents: Agent[] = [];
 let agentsUnavailable = false;
+let rightsToGive: string[] = [];
 let decide: () => Response = () => Response.json({ location: BACK });
 
 const starts = () => sent.mock.calls.filter(([path]) => path.endsWith("start"));
+
+const make = vi.fn<() => Response>(() =>
+  Response.json({ agentId: agents[0]?.id, changed: true }),
+);
 
 function answer(url: string, init?: RequestInit) {
   if (url === "/api/auth/session") {
@@ -91,7 +96,7 @@ function answer(url: string, init?: RequestInit) {
 
     return Response.json({
       canConnect: true,
-      rightsToGive: ["accounting.view"],
+      rightsToGive,
       agents,
       next: null,
     });
@@ -106,9 +111,7 @@ function answer(url: string, init?: RequestInit) {
       : Response.json(request);
   }
 
-  return path === ""
-    ? Response.json({ agentId: agents[0]?.id, changed: true })
-    : decide();
+  return path === "" ? make() : decide();
 }
 
 function show(
@@ -163,6 +166,7 @@ beforeEach(() => {
   request = OPEN;
   agents = [BOOKS];
   agentsUnavailable = false;
+  rightsToGive = ["accounting.view"];
   decide = () => Response.json({ location: BACK });
 });
 
@@ -355,7 +359,7 @@ test("distinguishes the connection limit from the agent’s renewable rights", a
   try {
     agents = [
       { ...BOOKS, expiresAt: new Date(2027, 0, 12, 15).toISOString() },
-      LETTERS,
+      { ...LETTERS, expiresAt: new Date(2027, 0, 13).toISOString() },
     ];
     show();
     fireEvent.click(await screen.findByRole("radio", { name: "Books" }));
@@ -365,7 +369,7 @@ test("distinguishes the connection limit from the agent’s renewable rights", a
       "only while you and the agent both have it",
     );
     expect(rights.textContent).toContain(
-      "The agent’s current last day with these rights is January 12, 2027. Renewing them can extend the program’s access.",
+      "The agent’s current rights expire at 3:00 PM on January 12, 2027. Renewing them can extend the program’s access.",
     );
     expect(rights.textContent).not.toContain("at the latest");
     expect(rights.textContent).not.toContain("after January 12");
@@ -374,8 +378,14 @@ test("distinguishes the connection limit from the agent’s renewable rights", a
     );
 
     fireEvent.click(screen.getByRole("radio", { name: "Letters" }));
+    expect(rights.textContent).toContain(
+      "The agent’s current rights expire at the end of January 12, 2027.",
+    );
+    expect(rights.textContent).not.toContain("3:00 PM");
+    agents = [BOOKS, LETTERS];
+    window.dispatchEvent(new Event("visibilitychange"));
+    await waitFor(() => expect(rights.textContent).not.toContain("January 12"));
     expect(rights.textContent).toContain("stay connected for up to 90 days");
-    expect(rights.textContent).not.toContain("January 12");
     expect(rights.textContent).not.toContain("at the latest");
   } finally {
     vi.useRealTimers();
@@ -392,6 +402,15 @@ test("shows what the person changed in the other tab when they come back", async
     screen.findByRole("radio", { name: "Letters" }),
   ).resolves.toBeTruthy();
   expect(starts()).toHaveLength(1);
+});
+
+test("cannot allow a connection when the agent’s rights have expired", async () => {
+  agents = [{ ...BOOKS, expiresAt: new Date(2001, 2, 26, 15).toISOString() }];
+  show();
+  await screen.findByRole("button", { name: "Change its rights" });
+  expect(button("Allow").disabled).toBe(true);
+  expect(button("Refuse").disabled).toBe(false);
+  expect(screen.queryByText(/current rights expire/)).toBeNull();
 });
 
 test("goes nowhere when the answer names something else than a web address", async () => {
@@ -475,6 +494,86 @@ test("makes the first agent here and keeps the request", async () => {
   await waitFor(() =>
     expect(sent).toHaveBeenLastCalledWith("/connections/allow", consent),
   );
+});
+
+test("keeps the new agent draft and retry identity across a failed focus refresh", async () => {
+  await fillInFirstAgent();
+  fireEvent.change(screen.getByLabelText(/^Last day/), {
+    target: { value: "2099-03-25" },
+  });
+  agents = [];
+  make.mockReturnValueOnce(
+    Response.json({ error: "Please try again." }, { status: 409 }),
+  );
+  fireEvent.click(button("Make agent"));
+  await screen.findByText("Please try again.");
+  const creations = () => sent.mock.calls.filter(([path]) => path === "");
+
+  const first = z.looseObject({ agentId: z.uuid() }).parse(creations()[0]?.[1]);
+
+  expect(first).toMatchObject({
+    name: "Books",
+    capabilities: ["accounting.view"],
+    expiresAt: new Date(2099, 2, 26).toISOString(),
+  });
+
+  agentsUnavailable = true;
+  window.dispatchEvent(new Event("visibilitychange"));
+  const retry = await screen.findByRole("button", { name: "Try again" });
+  expect(retry.closest("[inert]")).toBeNull();
+  expect(screen.queryByRole("button", { name: "Make agent" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Allow" })).toBeNull();
+  expect(creations()).toHaveLength(1);
+
+  agentsUnavailable = false;
+  fireEvent.click(retry);
+  const dialog = await screen.findByRole("dialog", { name: "New agent" });
+  expect(within(dialog).getByLabelText<HTMLInputElement>(/^Name/).value).toBe(
+    "Books",
+  );
+  expect(
+    within(dialog).getByLabelText<HTMLInputElement>(/^Last day/).value,
+  ).toBe("2099-03-25");
+  expect(
+    within(dialog).getByRole("checkbox", {
+      name: "Read accounting reports",
+      checked: true,
+    }),
+  ).toBeTruthy();
+  agents = [BOOKS];
+  fireEvent.click(button("Make agent"));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(creations()).toEqual([
+    ["", first],
+    ["", first],
+  ]);
+  expect(button("Allow").disabled).toBe(false);
+  expect(leave).not.toHaveBeenCalled();
+});
+
+test("restores an unsaved draft without a right withdrawn during the failed refresh", async () => {
+  await fillInFirstAgent();
+  agents = [];
+  agentsUnavailable = true;
+  window.dispatchEvent(new Event("visibilitychange"));
+  const retry = await screen.findByRole("button", { name: "Try again" });
+  expect(screen.queryByRole("dialog")).toBeNull();
+  rightsToGive = [];
+  agentsUnavailable = false;
+  fireEvent.click(retry);
+  const dialog = await screen.findByRole("dialog", { name: "New agent" });
+  expect(within(dialog).queryByRole("checkbox")).toBeNull();
+  expect(dialog.textContent).toContain(
+    "Books can’t do anything until you give it a right.",
+  );
+  agents = [{ ...BOOKS, rights: [] }];
+  fireEvent.click(button("Make agent"));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(sent).toHaveBeenCalledWith(
+    "",
+    expect.objectContaining({ name: "Books", capabilities: [] }),
+  );
+  expect(button("Allow").disabled).toBe(true);
 });
 
 test("offers a retry when the new agent was saved but the list could not be read", async () => {

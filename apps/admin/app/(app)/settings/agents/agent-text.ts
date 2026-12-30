@@ -60,6 +60,21 @@ export function endOfDay(value: string): string | null {
 export const isPast = (moment: string | null, now = Date.now()) =>
   moment !== null && new Date(moment).getTime() <= now;
 
+export function rightsExpiry(end: string) {
+  const instant = new Date(end);
+
+  const atMidnight =
+    instant.getHours() === 0 &&
+    instant.getMinutes() === 0 &&
+    instant.getSeconds() === 0 &&
+    !/\.\d*[1-9]/.test(end);
+
+  return {
+    lastDay: atMidnight ? new Date(instant.getTime() - 1) : instant,
+    atMidnight,
+  };
+}
+
 export const usableRights = (agent: Agent) =>
   isPast(agent.expiresAt)
     ? []
@@ -92,7 +107,7 @@ const listOf = new Intl.ListFormat("en-US", { type: "conjunction" });
 export function rightsSentence(
   name: string,
   capabilities: readonly string[],
-  lastDay: string | null,
+  end: string | null,
 ) {
   const who = name.trim() || "This agent";
 
@@ -104,9 +119,7 @@ export function rightsSentence(
     capabilities.map((capability) => rightWords(capability).does),
   );
 
-  return lastDay === null
-    ? `${who} can ${does}, until you stop it.`
-    : `${who} can ${does}, until the end of ${lastDay}.`;
+  return `${who} can ${does}, until ${end ?? "you stop it"}.`;
 }
 
 const STOP_CAUSES = new Map([

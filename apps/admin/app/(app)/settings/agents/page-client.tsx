@@ -132,8 +132,8 @@ function AgentRow({
           {agent.isActive && expiresAt !== null ? (
             <p>
               {isPast(expiresAt)
-                ? `Its rights ended after ${dates.lastDay(expiresAt)}.`
-                : `Until the end of ${dates.lastDay(expiresAt)}.`}
+                ? `Its rights ended at ${dates.rightsEnd(expiresAt)}.`
+                : `Until ${dates.rightsEnd(expiresAt)}.`}
             </p>
           ) : null}
           {agent.isActive ? null : (

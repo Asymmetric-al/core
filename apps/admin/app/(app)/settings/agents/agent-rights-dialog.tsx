@@ -33,6 +33,7 @@ import {
   endOfDay,
   inDays,
   isPast,
+  rightsExpiry,
   rightsSentence,
   rightWords,
 } from "./agent-text";
@@ -77,7 +78,7 @@ function lastDayOf({ rights, expiresAt }: Agent) {
 
   return expiresAt === null
     ? ""
-    : dateFieldValue(new Date(Date.parse(expiresAt) - 1));
+    : dateFieldValue(rightsExpiry(expiresAt).lastDay);
 }
 
 function draftOf(agent: Agent | null, lendable: readonly string[]): Draft {
@@ -97,12 +98,14 @@ function draftOf(agent: Agent | null, lendable: readonly string[]): Draft {
 export function AgentRightsDialog({
   agent,
   lendable,
+  suspended = false,
   onClose,
   onReadAgain,
   onSaved,
 }: {
   agent: Agent | null;
   lendable: readonly string[];
+  suspended?: boolean;
   onClose: () => void;
   onReadAgain: () => Promise<void>;
   onSaved?: (agentId: string) => void;
@@ -116,6 +119,7 @@ export function AgentRightsDialog({
   const nameRef = useRef<HTMLInputElement>(null);
   const endRef = useRef<HTMLInputElement>(null);
   const nameMissing = draft.name.trim() === "";
+  const chosen = draft.chosen.filter((right) => lendable.includes(right));
 
   const expiresAt =
     agent !== null && draft.lastDay === draft.originalLastDay
@@ -129,7 +133,7 @@ export function AgentRightsDialog({
     mutationFn: async () => {
       const given = {
         agentId: draft.agentId,
-        capabilities: draft.chosen,
+        capabilities: chosen,
         expiresAt,
       };
 
@@ -145,6 +149,10 @@ export function AgentRightsDialog({
     },
     onError: onReadAgain,
   });
+
+  if (suspended) {
+    return null;
+  }
 
   const edit = (change: Partial<Draft>) => {
     setDraft((known) => ({ ...known, ...change }));
@@ -238,7 +246,7 @@ export function AgentRightsDialog({
                     <Field key={capability} orientation="horizontal">
                       <Checkbox
                         id={field}
-                        checked={draft.chosen.includes(capability)}
+                        checked={chosen.includes(capability)}
                         disabled={save.isPending}
                         aria-describedby={`${field}-hint`}
                         onCheckedChange={(checked) =>
@@ -246,7 +254,7 @@ export function AgentRightsDialog({
                             chosen: lendable.filter((other) =>
                               other === capability
                                 ? checked
-                                : draft.chosen.includes(other),
+                                : chosen.includes(other),
                             ),
                           })
                         }
@@ -286,8 +294,8 @@ export function AgentRightsDialog({
                 <FieldError id={`${id}-end-error`}>{END_PROBLEM}</FieldError>
               ) : null}
               <FieldDescription id={`${id}-end-hint`}>
-                After this day it can’t do anything until you give it rights
-                again. Leave it empty for no end.
+                Choose a new date for access through the end of that day. Leave
+                it empty for no end.
               </FieldDescription>
             </Field>
           </FieldGroup>
@@ -295,8 +303,8 @@ export function AgentRightsDialog({
             <p id={`${id}-result`} className="text-sm font-medium">
               {rightsSentence(
                 draft.name,
-                draft.chosen,
-                expiresAt && dates.lastDay(expiresAt),
+                chosen,
+                expiresAt && dates.rightsEnd(expiresAt),
               )}
             </p>
           )}

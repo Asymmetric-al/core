@@ -33,7 +33,7 @@ const BOOKS: Agent = {
   rights: [
     { capability: "accounting.view", isOffered: true, isHeldByOwner: true },
   ],
-  expiresAt: "2099-03-26T00:00:00.000Z",
+  expiresAt: new Date(2099, 2, 26).toISOString(),
   updatedAt: "2027-01-04T10:00:00.123456+00:00",
   stoppedAt: null,
   stopCause: null,
@@ -195,7 +195,7 @@ test("shows whose agent it is, what it can do, until when, and what is not usabl
   const books = await screen.findByRole("listitem", { name: "Books" });
   expect(books.textContent).toContain("Works for you.");
   expect(books.textContent).toContain("Read accounting reports");
-  expect(books.textContent).toMatch(/Until the end of .*2099/);
+  expect(books.textContent).toContain("Until the end of March 25, 2099.");
 
   const letters = screen.getByRole("listitem", { name: "Letters" });
   expect(letters.textContent).toContain("Works for Ben.");
@@ -277,6 +277,27 @@ test("keeps the same agent when a person has to confirm who they are first", asy
   expect(second).toEqual(first);
 });
 
+test("shows the local expiry time in the list and while editing the original last day", async () => {
+  agents = [
+    { ...BOOKS, expiresAt: new Date(2099, 2, 26, 15).toISOString() },
+    { ...BENS, expiresAt: new Date(2001, 2, 26, 15).toISOString() },
+  ];
+  show();
+  const books = await screen.findByRole("listitem", { name: "Books" });
+  expect(books.textContent).toContain("Until 3:00 PM on March 26, 2099.");
+  expect(
+    screen.getByRole("listitem", { name: "Letters" }).textContent,
+  ).toContain("Its rights ended at 3:00 PM on March 26, 2001.");
+  fireEvent.click(button("Change rights of Books"));
+  const dialog = screen.getByRole("dialog");
+  expect(dialog.textContent).toContain("until 3:00 PM on March 26, 2099.");
+  expect(dialog.textContent).not.toContain("After this day");
+  type(/^Last day/, "2099-03-27");
+  expect(dialog.textContent).toContain("until the end of March 27, 2099.");
+  type(/^Last day/, "2099-03-26");
+  expect(dialog.textContent).toContain("until 3:00 PM on March 26, 2099.");
+});
+
 test("keeps the exact expiry when replacing a right without changing the last day", async () => {
   const expiresAt = "2099-03-26T10:15:42.123456+05:30";
   agents = [
@@ -292,6 +313,14 @@ test("keeps the exact expiry when replacing a right without changing the last da
   fireEvent.click(
     screen.getByRole("checkbox", { name: "Read accounting reports" }),
   );
+
+  const localTime = new Intl.DateTimeFormat(undefined, {
+    timeStyle: "medium",
+  }).format(new Date("2099-03-26T04:45:42Z"));
+
+  expect(screen.getByRole("dialog").textContent).toContain(
+    `until ${localTime} on`,
+  );
   fireEvent.click(button("Save rights"));
 
   await waitFor(() => expect(sent).toHaveBeenCalledOnce());
@@ -301,6 +330,24 @@ test("keeps the exact expiry when replacing a right without changing the last da
     expiresAt,
     updatedAt: BOOKS.updatedAt,
   });
+});
+
+test("does not count a fraction of a second after midnight as the previous day", async () => {
+  const expiresAt = new Date(2099, 2, 26)
+    .toISOString()
+    .replace(".000Z", ".000001Z");
+
+  agents = [{ ...BOOKS, expiresAt }];
+  await openBooksRights();
+  expect(screen.getByLabelText<HTMLInputElement>(/^Last day/).value).toBe(
+    "2099-03-26",
+  );
+  expect(screen.getByRole("dialog").textContent).toContain(
+    "until 12:00 AM on March 26, 2099.",
+  );
+  fireEvent.click(button("Save rights"));
+  await waitFor(() => expect(sent).toHaveBeenCalledOnce());
+  expect(sent.mock.lastCall?.[1]).toMatchObject({ expiresAt });
 });
 
 test.each([

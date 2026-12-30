@@ -215,11 +215,7 @@ export function Consent({
   const isBusy = allow.isPending || refuse.isPending;
   const failed = allow.error ?? refuse.error;
 
-  if (readProblem) {
-    return readProblem;
-  }
-
-  return (
+  const consent = (
     <div className="flex flex-col gap-8">
       <Program request={request} />
       {agents.length === 0 ? (
@@ -279,9 +275,9 @@ export function Consent({
                 </p>
                 {earlierRightsEnd ? (
                   <p>
-                    The agent’s current last day with these rights is{" "}
-                    {dates.lastDay(earlierRightsEnd)}. Renewing them can extend
-                    the program’s access.
+                    The agent’s current rights expire at{" "}
+                    {dates.rightsEnd(earlierRightsEnd)}. Renewing them can
+                    extend the program’s access.
                   </p>
                 ) : null}
                 <p>
@@ -351,15 +347,22 @@ export function Consent({
           See your agents
         </ButtonLink>
       </div>
+    </div>
+  );
+
+  return (
+    <>
+      {readProblem ?? consent}
       {editing ? (
         <AgentRightsDialog
           agent={editing.agent}
           lendable={rightsToGive}
+          suspended={readProblem !== null}
           onClose={() => setEditing(null)}
           onReadAgain={onReadAgain}
           onSaved={setAgentId}
         />
       ) : null}
-    </div>
+    </>
   );
 }
