@@ -145,6 +145,7 @@ AS $$
     'unclassified', pg_catalog.count(*) FILTER (WHERE state = 'unclassified'),
     'differs', pg_catalog.count(*) FILTER (WHERE state = 'differs'),
     'total_minor', CASE WHEN pg_catalog.bool_and(state IN ('cost', 'no_cost', 'transfer'))
+                         AND pg_catalog.abs(COALESCE(pg_catalog.sum(cost_minor), 0)) <= 9007199254740991
                        THEN COALESCE(pg_catalog.sum(cost_minor), 0) END)
     FROM checked HAVING pg_catalog.count(*) > 0
 $$;

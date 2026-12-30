@@ -89,6 +89,30 @@ describe.skipIf(!ADMIN_URL)(
       return f;
     }
 
+    async function expectDispute(
+      f: MessageGift,
+      eventId: string,
+      issue: "payment_dispute" | "payment_refund_review",
+    ) {
+      const stored = await db.query(
+        `select status, amount_cents::int cents, reserved_cents::int reserved, loss_posted
+           from public.gift_disputes where tenant_id=$1 and donation_id=$2`,
+        [f.A.tenant, f.id],
+      );
+
+      expect(readRows(stored.rows)).toEqual([
+        {
+          status: "open",
+          cents: 2500,
+          reserved: 2500,
+          loss_posted: false,
+        },
+      ]);
+      await expect(kit.tasks(eventId)).resolves.toMatchObject([
+        { issue_type: issue },
+      ]);
+    }
+
     async function readBy<T>(name: string, act: () => Promise<T>) {
       const count = async () =>
         z.coerce.number().parse(
@@ -126,7 +150,13 @@ describe.skipIf(!ADMIN_URL)(
           kit.refund(f, { amount: 700 }),
         );
 
-        expect(answer.outcome).not.toBe("not_claimed");
+        expect(answer.outcome).toBe(
+          post ? "applied" : "awaiting_staff_posting",
+        );
+        await expect(kit.refundRows(f)).resolves.toMatchObject([
+          { state: "confirmed", amount: 500 },
+          { state: "confirmed", amount: 700 },
+        ]);
         expect(rows).toBeLessThan(MOST_ROWS);
       }),
     );
@@ -139,7 +169,8 @@ describe.skipIf(!ADMIN_URL)(
           kit.dispute(f),
         );
 
-        expect(answer.outcome).not.toBe("not_claimed");
+        expect(answer.outcome).toBe("applied");
+        await expectDispute(f, answer.id, "payment_refund_review");
         expect(rows).toBeLessThan(MOST_ROWS);
       }),
     );
@@ -153,9 +184,7 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         expect(answer.outcome).toBe("applied");
-        await expect(kit.tasks(answer.id)).resolves.toMatchObject([
-          { issue_type: "payment_dispute" },
-        ]);
+        await expectDispute(f, answer.id, "payment_dispute");
         expect(rows).toBeLessThan(MOST_ROWS);
       }));
 
@@ -199,7 +228,8 @@ describe.skipIf(!ADMIN_URL)(
           kit.dispute(f),
         );
 
-        expect(answer.outcome).not.toBe("not_claimed");
+        expect(answer.outcome).toBe("applied");
+        await expectDispute(f, answer.id, "payment_refund_review");
         expect(rows).toBeLessThan(MOST_ROWS);
       }));
 

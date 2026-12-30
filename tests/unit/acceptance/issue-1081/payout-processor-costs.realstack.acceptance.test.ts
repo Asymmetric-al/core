@@ -122,6 +122,30 @@ describe.runIf(ADMIN_URL !== "" || IN_MIGRATE_JOB)(
       });
     }
 
+    it.each([
+      [4_503_599_627_370_495, 9_007_199_254_740_991],
+      [4_503_599_627_370_497, null],
+      [-4_503_599_627_370_495, -9_007_199_254_740_991],
+      [-4_503_599_627_370_497, null],
+    ] as const)(
+      "reports the exact cost or withholds an unsafe total for a second fee of %s",
+      async (secondFee, expected) => {
+        const firstFee = Math.sign(secondFee) * 4_503_599_627_370_496;
+        const paid = payout({ amount: 1000 });
+
+        const members = [firstFee, secondFee].map((fee) =>
+          component({ amount: fee + 500, fee }),
+        );
+
+        await keep(providerOf({ paid, members }));
+
+        await expect(detail(paid.id)).resolves.toMatchObject({
+          payout: { state: "exact", amount_minor: 1000 },
+          cost_evidence: { cost_count: 2, total_minor: expected },
+        });
+      },
+    );
+
     it("shows a whole-payout fee check on the first page without exposing references from the independent read", async () => {
       const { first, second } = await twoPayouts(db, A);
       await keep(providerOf(first, second));
