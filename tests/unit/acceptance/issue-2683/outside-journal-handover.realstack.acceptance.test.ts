@@ -689,30 +689,51 @@ describe.skipIf(!ADMIN_URL)(
       expect(store.held.get(FIRST)).toBe(prefix);
     });
 
-    it("keeps the original checkpoint if publishing its replacement fails", async () => {
-      const { db, url, store } = bench;
-      const { ids, conversation } = await startThread(bench);
-      await committed(db, () => transfer(db, ids, conversation));
-      expect((await journal([url, "write"])).status).toBe(0);
-      const prefix = store.held.get(FIRST);
-      const head = store.held.get("head.json");
-      await committed(db, () =>
-        command(db, ids, "SECOND", "set_sealed_care_receiver", [
-          ids.CARER,
-          false,
-        ]),
-      );
-      store.refuseOnce("PUT head.json");
-      expect((await journal([url, "write"])).status).toBe("refused");
-      expect(store.held.get("head.json")).toBe(head);
-      expect((await journal([url, "expect-restore"])).status).toBe(0);
-      expect((await journal([url, "replay", "--apply"])).status).toBe(1);
-      const resumed = await journal([url, "resume-original"]);
-      expect(resumed.status, resumed.output).toBe(0);
-      expect(store.held.get(FIRST)).toBe(prefix);
-      expect(store.held.get("head.json")).not.toBe(head);
-      expect((await journal([url, "replay"])).status).toBe(0);
-    });
+    it.each(["upload", "verification"])(
+      "resumes the original after a failed checkpoint %s",
+      async (failure) => {
+        const { db, url, store } = bench;
+        const { ids, conversation } = await startThread(bench);
+        await committed(db, () => transfer(db, ids, conversation));
+        expect((await journal([url, "write"])).status).toBe(0);
+        const prefix = store.held.get(FIRST);
+        const head = store.held.get("head.json");
+        await committed(db, () =>
+          command(db, ids, "SECOND", "set_sealed_care_receiver", [
+            ids.CARER,
+            false,
+          ]),
+        );
+
+        if (failure === "upload") {
+          store.refuseOnce("PUT head.json");
+        } else {
+          store.onceBefore("PUT head.json", () => {
+            store.refuseOnce("GET head.json");
+          });
+        }
+
+        expect((await journal([url, "write"])).status).toBe("refused");
+        expect(store.held.get("head.json") === head).toBe(failure === "upload");
+
+        if (failure === "verification") {
+          await committed(db, () =>
+            command(db, ids, "SECOND", "set_sealed_care_receiver", [
+              ids.SECOND,
+              false,
+            ]),
+          );
+        }
+
+        expect((await journal([url, "expect-restore"])).status).toBe(0);
+        expect((await journal([url, "replay", "--apply"])).status).toBe(1);
+        const resumed = await journal([url, "resume-original"]);
+        expect(resumed.status, resumed.output).toBe(0);
+        expect(store.held.get(FIRST)).toBe(prefix);
+        expect(store.held.get("head.json")).not.toBe(head);
+        expect((await journal([url, "replay"])).status).toBe(0);
+      },
+    );
 
     it("refuses a different uploaded transfer past the last checkpoint", async () => {
       const { db, url, store } = bench;

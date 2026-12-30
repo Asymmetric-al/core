@@ -510,6 +510,11 @@ can share an identity. Have the custodians reconcile any changes since the
 last write, including access removals. If any of this is uncertain, keep
 everything offline and follow the confidential review above.
 
+The store may have accepted a new checkpoint even if the writer could not
+read it back. The database keeps both the previous proof and the pending
+one until it confirms which checkpoint is in the store. Never replace the
+head or edit the proofs by hand.
+
 1. On the original, run `replay`. Confirm there is nothing to apply or
    omit. Run `replay --apply`. If it completes, run `write`.
 2. If only a restricted decision remains unsettled because the original

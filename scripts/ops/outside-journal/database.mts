@@ -111,17 +111,17 @@ export async function connectJournalDatabase(databaseUrl: string) {
         "SELECT DISTINCT journal_id AS value FROM private.outside_journal_kinds",
       );
     },
-    async checkpoint() {
+    async stageCheckpoint() {
       const { rows } = await db.query(
         `WITH proof AS MATERIALIZED (SELECT private.outside_journal_handover_state() AS stamp)
          UPDATE private.outside_journal_kinds k
-            SET handover_state = proof.stamp,
-                handover_cut = CASE WHEN proof.stamp = ''::bytea THEN NULL
+            SET pending_handover_state = proof.stamp,
+                pending_handover_cut = CASE WHEN proof.stamp = ''::bytea THEN NULL
                   WHEN k.handover_state = proof.stamp THEN k.handover_cut
                   ELSE gen_random_uuid() END
            FROM proof
           WHERE k.kind = $1 AND proof.stamp IS NOT NULL
-          RETURNING handover_cut AS value`,
+          RETURNING pending_handover_cut AS value`,
         [HANDOVER],
       );
 
@@ -132,6 +132,18 @@ export async function connectJournalDatabase(databaseUrl: string) {
       }
 
       return z.object({ value: z.uuid().nullable() }).parse(rows[0]).value;
+    },
+    async confirmCheckpoint(checkpoint: Head["checkpoint"]) {
+      await db.query(
+        `UPDATE private.outside_journal_kinds
+            SET handover_cut = pending_handover_cut,
+                handover_state = pending_handover_state,
+                pending_handover_cut = NULL,
+                pending_handover_state = NULL
+          WHERE kind = $1 AND pending_handover_state IS NOT NULL
+            AND pending_handover_cut IS NOT DISTINCT FROM $2::uuid`,
+        [HANDOVER, checkpoint],
+      );
     },
     hasOriginalCut: ({ checkpoint, last }: Head) =>
       one(

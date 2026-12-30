@@ -20,7 +20,9 @@ ALTER TABLE private.outside_journal_kinds
     CHECK (kind IN ('organization_closed', 'monthly_gift_stopped', 'support_transferred')),
   ADD COLUMN verified_target text,
   ADD COLUMN handover_cut uuid,
-  ADD COLUMN handover_state bytea;
+  ADD COLUMN handover_state bytea,
+  ADD COLUMN pending_handover_cut uuid,
+  ADD COLUMN pending_handover_state bytea;
 ALTER TABLE private.outside_journal_records
   DROP CONSTRAINT outside_journal_records_kind_check,
   ADD CONSTRAINT outside_journal_records_kind_check

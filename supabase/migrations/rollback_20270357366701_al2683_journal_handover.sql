@@ -26,6 +26,7 @@ ALTER TABLE private.outside_journal_records
   DROP CONSTRAINT outside_journal_records_kind_check,
   ADD CONSTRAINT outside_journal_records_kind_check CHECK (kind IN ('organization_closed', 'monthly_gift_stopped'));
 ALTER TABLE private.outside_journal_kinds
+  DROP COLUMN pending_handover_cut, DROP COLUMN pending_handover_state,
   DROP COLUMN verified_target, DROP COLUMN handover_cut, DROP COLUMN handover_state,
   DROP CONSTRAINT outside_journal_kinds_kind_check,
   ADD CONSTRAINT outside_journal_kinds_kind_check CHECK (kind IN ('organization_closed', 'monthly_gift_stopped'));

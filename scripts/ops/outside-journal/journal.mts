@@ -186,13 +186,21 @@ export async function writeJournal(
       ? head.first
       : Math.max(head.first, await database.firstWithin(keepDays, last));
 
+  const checkpoint = takeOver
+    ? head.checkpoint
+    : await database.inTransaction(async () => {
+        await requireUnchanged(store, { head, generation }, "Run write again.");
+        await database.confirmCheckpoint(head.checkpoint);
+
+        return await database.stageCheckpoint();
+      });
+
   await database.inTransaction(async () => {
     if (takeOver) {
       await database.lockSources();
       await requireVerifiedCopy();
     }
 
-    const checkpoint = takeOver ? head.checkpoint : await database.checkpoint();
     await requireUnchanged(store, { head, generation }, "Run write again.");
     await writeHead(store, {
       writer,
@@ -202,6 +210,10 @@ export async function writeJournal(
       completeTo,
       startedAt: head.startedAt,
     });
+
+    if (!takeOver) {
+      await database.confirmCheckpoint(checkpoint);
+    }
   });
 
   const removed =
@@ -406,6 +418,7 @@ export async function replayJournal(
       }
 
       await database.lockSources();
+      await database.confirmCheckpoint(head.checkpoint);
       const confirmed = await database.verified(head, records);
 
       for (const record of records) {
