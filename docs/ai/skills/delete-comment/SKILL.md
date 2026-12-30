@@ -1,6 +1,6 @@
 ---
 name: delete-comment
-description: "Remove code comments from a section of Core. Classifies every comment as tautology, stale, excuse or decision record, deletes them, files an issue for each excuse, moves each decision record into an ADR, and lowers the comment ratchet. Use when the user runs /delete-comment or asks to delete, audit or clean up comments in a path, and when the `core/no-comments` lint rule or `bun run verify:comments` fails."
+description: "Remove code comments from a section of Core. Classifies every comment as tautology, stale, excuse or decision record, deletes them, files an issue for each excuse, and moves each decision record into an ADR. Use when the user runs /delete-comment or asks to delete, audit or clean up comments in a path, and when the `core/no-comments` lint rule or `bun run verify:comments` fails."
 metadata:
   owner: core
   last_updated: 2026-11-22
@@ -11,10 +11,11 @@ metadata:
 # Delete comments
 
 Comments are banned in Core's TypeScript and JavaScript source
-([#2751](https://github.com/Asymmetric-al/core/issues/2751)). The lint rule
-`core/no-comments` refuses a comment in a new file. For a file that already
-had comments, `tooling/eslint-config/comment-baseline.json` records how many,
-and that number only goes down. This skill takes one section to zero.
+([#2751](https://github.com/Asymmetric-al/core/issues/2751)). Both
+`core/no-comments` and `bun run verify:comments` compare changed and untracked
+files against the git base: no file may gain a new, replaced, or duplicated
+comment, and deleting comments passes immediately with no baseline file to
+update. This skill takes one section to zero.
 
 The vendored `no-comments` skill is a different tool: an explicit-only review
 of the comments in one diff. Use this skill for a section of the codebase and
@@ -25,12 +26,10 @@ for anything about the ban or its baseline.
 - **You wrote a comment.** Delete it. Say it in the code: a name, a type, a
   test. If it records a decision, write the decision where step 5 says. If it
   excuses a workaround, fix the workaround or file the issue from step 4.
-- **`verify:comments` says the baseline is out of date.** Comments were
-  deleted. Run `bun run verify:comments -- --write` and commit the baseline.
-- **`verify:comments` says a file gained comments.** Delete the new ones. No
-  flag raises a count.
+- **`verify:comments` says a file gained comments.** Delete the new or replaced
+  ones. No flag raises a count.
 - **A tool reads the comment** and the rule does not know its form. Add the
-  pattern to `tooling/eslint-config/no-comments.mjs` with a case in
+  pattern to `tooling/eslint-config/comment-classification.mjs` with a case in
   `tests/unit/scripts/no-comments-lint-rule.test.ts`. Never reword prose so
   that it passes for a directive.
 
@@ -143,19 +142,18 @@ cannot run at all, it stops with the formatter's message and exits 2; the
 files before that point are already written, so rerun it once the formatter
 works.
 
-### 7. Lower the ratchet and verify
+### 7. Verify
 
-1. `bun run verify:comments -- --write`, then `bun run verify:comments`.
+1. Run `bun run verify:comments`.
 2. Run the changed unit and acceptance tests and every test that names a changed file. Follow `docs/ci.md` for scoped checks and runners; acceptance tests often pin required comments.
 3. A test can fail once a comment is gone. Find out which kind it is before
    you change anything:
    - **The test requires the comment itself**, such as an acceptance criterion
      that names a JSDoc or a test that reads a sentence from the source. Put
-     the comment back and leave the test alone. Run
-     `bun run verify:comments -- --write` again so the baseline records it,
-     and tell the user: removing it means changing the requirement, and that
-     is theirs to decide. `strip` cannot know about such a comment, so this
-     step is the only place it is caught.
+     the comment back and leave the test alone, and tell the user: removing it
+     means changing the requirement, and that is theirs to decide. `strip`
+     cannot know about such a comment, so this step is the only place it is
+     caught.
    - **The test pins the file's bytes or hash**, and what the pin protects has
      not changed. Re-check the claim and update the pin
      (`docs/ai/protected-paths.md`).

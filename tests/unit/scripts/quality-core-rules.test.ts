@@ -1,4 +1,5 @@
-import { writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
@@ -206,10 +207,31 @@ let clean: ReturnType<typeof lintSamples>;
 
 beforeAll(() => {
   directory = policyFixture();
-  writeFileSync(
-    path.join(directory, "tooling/eslint-config/comment-baseline.json"),
-    JSON.stringify({ "packages/api/src/allowance.ts": 1 }),
-  );
+  const allowanceFile = path.join(directory, "packages/api/src/allowance.ts");
+  mkdirSync(path.dirname(allowanceFile), { recursive: true });
+  writeFileSync(allowanceFile, `// one\n${original}`);
+
+  const gitArgs = [
+    "-c",
+    "user.name=Test",
+    "-c",
+    "user.email=test@example.invalid",
+    "-c",
+    "commit.gpgsign=false",
+  ];
+
+  execFileSync("git", ["init", "--quiet", "--initial-branch=develop"], {
+    cwd: directory,
+  });
+  execFileSync("git", ["add", "packages/api/src/allowance.ts"], {
+    cwd: directory,
+  });
+  execFileSync("git", [...gitArgs, "commit", "--quiet", "-m", "base"], {
+    cwd: directory,
+  });
+  execFileSync("git", ["update-ref", "refs/remotes/origin/develop", "HEAD"], {
+    cwd: directory,
+  });
   const bad = new Map<string, string>(exceptions);
   const good = new Map<string, string>(exceptions);
 
@@ -236,13 +258,15 @@ test("accepts all twins, per-function allowances, excluded helpers and scoped pu
   expect(clean).toEqual([]);
 });
 
-test("charges both comments against the per-file allowance and both imports against the public contract", () => {
+test("charges only the new comment against the git base and both imports against the public contract", () => {
   expect(
     violations.filter(
       (row) =>
-        row.code === comments && row.message.includes("baseline allows 1"),
+        row.filename === "packages/api/src/allowance.ts" &&
+        row.code === comments &&
+        row.message.includes("New or replaced comment since the base revision"),
     ),
-  ).toHaveLength(2);
+  ).toHaveLength(1);
 
   const boundary = violations
     .filter(

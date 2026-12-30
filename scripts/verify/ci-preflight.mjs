@@ -1,12 +1,8 @@
 import { execFileSync, spawn } from "node:child_process";
-import { globSync, lstatSync, readFileSync, statSync } from "node:fs";
+import { globSync, statSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import {
-  commentBaselineFile,
-  inCommentBanScope,
-} from "../../tooling/eslint-config/no-comments.mjs";
 import { uiWorkspaces } from "../../tooling/eslint-config/ui-workspaces.mjs";
 import {
   BUILD_APPS,
@@ -16,7 +12,6 @@ import {
 import { reportTypecheckPilot } from "./ci-typecheck-pilot.mjs";
 import { invokedDirectly } from "../lib/invoked-directly.mjs";
 import { MESSAGE_CENSUS_INPUTS } from "../lib/message-census-inputs.mjs";
-import { DEFAULT_BASE, git } from "../lib/quality-base.mjs";
 
 const REPO_ROOT = fileURLToPath(new URL("../../", import.meta.url));
 
@@ -367,7 +362,6 @@ const NON_LINT_RECORDS = new Set([
   "tooling/quality/message-census.json",
   "tooling/quality/module-mock-inventory.json",
   "tooling/quality/program-inventory.json",
-  "tooling/quality/supabase-client-inventory.json",
 ]);
 
 const LINT_CONFIG_INPUTS = [
@@ -460,103 +454,6 @@ export function changedUiWorkspaces(changedFiles, workspaces = uiWorkspaces) {
   return changed.includes(UI_SHARED_WORKSPACE) ? [...workspaces] : changed;
 }
 
-function generatedCommentCounts(text) {
-  const counts = JSON.parse(text);
-
-  if (
-    !counts ||
-    typeof counts !== "object" ||
-    Array.isArray(counts) ||
-    text !== `${JSON.stringify(counts, null, 2)}\n` ||
-    !Object.entries(counts).every(
-      ([file, count]) =>
-        inCommentBanScope(file) && Number.isSafeInteger(count) && count > 0,
-    )
-  ) {
-    return null;
-  }
-
-  return counts;
-}
-
-function onlyLowersCommentCounts(root, files) {
-  try {
-    const base = git(root, [
-      "merge-base",
-      "--all",
-      DEFAULT_BASE,
-      "HEAD",
-    ]).trim();
-
-    if (
-      !base ||
-      base.includes("\n") ||
-      git(root, ["rev-parse", "--is-shallow-repository"]).trim() !== "false"
-    ) {
-      return false;
-    }
-
-    const baseline = path.join(root, commentBaselineFile);
-
-    if (!lstatSync(baseline).isFile()) {
-      return false;
-    }
-
-    const text = readFileSync(baseline, "utf-8");
-
-    if (
-      git(root, ["show", `HEAD:${commentBaselineFile}`]) !== text ||
-      git(root, ["show", `:${commentBaselineFile}`]) !== text
-    ) {
-      return false;
-    }
-
-    const before = generatedCommentCounts(
-      git(root, ["show", `${base}:${commentBaselineFile}`]),
-    );
-
-    const after = generatedCommentCounts(text);
-
-    if (
-      !before ||
-      !after ||
-      Object.keys(before).length !== Object.keys(after).length
-    ) {
-      return false;
-    }
-
-    const changed = Object.keys(before).filter(
-      (file) => before[file] !== after[file],
-    );
-
-    const modified = new Set(
-      git(root, [
-        "diff",
-        "--no-renames",
-        "--diff-filter=M",
-        "--name-only",
-        "-z",
-        base,
-        "HEAD",
-        "--",
-      ]).split("\0"),
-    );
-
-    return (
-      changed.length > 0 &&
-      changed.every(
-        (file) =>
-          after[file] < before[file] &&
-          modified.has(file) &&
-          files.has(file) &&
-          lstatSync(path.join(root, file)).isFile(),
-      )
-    );
-  } catch {
-    return false;
-  }
-}
-
 function fastLintStage(stage, changedFiles, exists, root) {
   if (touchesInputs(changedFiles, [LINT_DISCOVERY])) {
     return {
@@ -566,7 +463,7 @@ function fastLintStage(stage, changedFiles, exists, root) {
   }
 
   const otherInputs = changedFiles.filter(
-    (file) => file !== commentBaselineFile && !NON_LINT_RECORDS.has(file),
+    (file) => !NON_LINT_RECORDS.has(file),
   );
 
   if (touchesInputs(otherInputs, LINT_CONFIG_INPUTS)) {
@@ -575,13 +472,6 @@ function fastLintStage(stage, changedFiles, exists, root) {
 
   const lintable = changedFiles.filter((file) => LINTABLE.test(file));
   const existing = lintable.filter(exists);
-
-  if (
-    changedFiles.includes(commentBaselineFile) &&
-    !onlyLowersCommentCounts(root, new Set(existing))
-  ) {
-    return stage;
-  }
 
   const ui = changedUiWorkspaces(changedFiles);
 

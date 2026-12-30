@@ -10,7 +10,7 @@
     "health.mjs",
     "lint.mjs",
     "suppressions.json",
-    "comment-baseline.json",
+    "comment-classification.mjs",
     "no-comments.mjs",
     "ui-workspaces.mjs",
     "oracles.mjs",

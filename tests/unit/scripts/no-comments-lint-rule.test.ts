@@ -1,9 +1,11 @@
+import { execFileSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import tsParser from "@typescript-eslint/parser";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-import { RuleTester } from "eslint";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { Linter, RuleTester } from "eslint";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { z } from "zod";
 
 import {
@@ -15,7 +17,6 @@ import {
 
 import {
   bannedComments,
-  commentBaselineFile,
   createNoCommentsRule,
   inCommentBanScope,
   noCommentsPlugin,
@@ -450,10 +451,7 @@ describe("the rule in the shared configuration", () => {
 
   afterAll(() => removeFixture(tmpdir(), directory));
 
-  it("names the baseline it reads", () => {
-    expect(commentBaselineFile).toBe(
-      "tooling/eslint-config/comment-baseline.json",
-    );
+  it("exposes the no-comments rule without a committed baseline file", () => {
     expect(Object.keys(noCommentsPlugin.rules)).toEqual(["no-comments"]);
   });
 
@@ -480,5 +478,165 @@ describe("the rule in the shared configuration", () => {
           row.code === "core(no-comments)",
       ),
     ).toEqual([]);
+  });
+});
+
+describe("git-diff mode with live editor buffers and long-lived rule instances", () => {
+  const tempRepos: string[] = [];
+
+  function runGit(cwd: string, ...args: string[]) {
+    return execFileSync(
+      "git",
+      [
+        "-c",
+        "user.name=No Comments Test",
+        "-c",
+        "user.email=no-comments@example.org",
+        "-c",
+        "commit.gpgsign=false",
+        "-c",
+        "core.autocrlf=false",
+        ...args,
+      ],
+      { cwd, encoding: "utf-8" },
+    );
+  }
+
+  function writeRepoFile(repoRoot: string, file: string, text: string) {
+    mkdirSync(path.dirname(path.join(repoRoot, file)), { recursive: true });
+    writeFileSync(path.join(repoRoot, file), text);
+  }
+
+  function makeRepo(files: Record<string, string>) {
+    const repoRoot = mkdtempSync(path.join(tmpdir(), "no-comments-lsp-"));
+    tempRepos.push(repoRoot);
+    runGit(repoRoot, "init", "--quiet", "--initial-branch=develop");
+
+    for (const [file, text] of Object.entries(files)) {
+      writeRepoFile(repoRoot, file, text);
+    }
+
+    runGit(repoRoot, "add", "--all");
+    runGit(repoRoot, "commit", "--quiet", "--message=base");
+
+    return repoRoot;
+  }
+
+  function makeLinter(repoRoot: string) {
+    const gitRule = createNoCommentsRule({
+      root: repoRoot,
+      env: { COMMENT_RATCHET_BASE: "develop" },
+    });
+
+    const linter = new Linter({ cwd: repoRoot });
+
+    return (file: string, code: string) =>
+      linter.verify(
+        code,
+        {
+          files: ["**/*.ts", "**/*.tsx", "**/*.mjs"],
+          languageOptions: {
+            parser: tsParser,
+            ecmaVersion: "latest",
+            sourceType: "module",
+          },
+          plugins: { core: { rules: { "no-comments": gitRule } } },
+          rules: { "core/no-comments": "error" },
+        },
+        path.join(repoRoot, file),
+      );
+  }
+
+  afterEach(() => {
+    for (const repoRoot of tempRepos.splice(0)) {
+      rmSync(repoRoot, { recursive: true, force: true });
+    }
+  });
+
+  it("reports a new comment in an unsaved buffer of an unchanged tracked file", () => {
+    const repoRoot = makeRepo({
+      "packages/api/src/clean.ts": "export const a = 1;\n",
+      "packages/api/src/legacy.ts": "// old\nexport const b = 2;\n",
+    });
+
+    const lintBuffer = makeLinter(repoRoot);
+
+    expect(
+      lintBuffer("packages/api/src/legacy.ts", "// old\nexport const b = 2;\n"),
+    ).toEqual([]);
+
+    const unsavedClean = lintBuffer(
+      "packages/api/src/clean.ts",
+      "// added in editor\nexport const a = 1;\n",
+    );
+
+    expect(unsavedClean).toHaveLength(1);
+    expect(unsavedClean[0]?.messageId).toBe("banned");
+
+    const unsavedLegacy = lintBuffer(
+      "packages/api/src/legacy.ts",
+      "// old\n// added in editor\nexport const b = 2;\n",
+    );
+
+    expect(unsavedLegacy).toHaveLength(1);
+    expect(unsavedLegacy[0]?.messageId).toBe("newOrReplaced");
+  });
+
+  it("reports a comment saved to a previously unchanged file on the same rule instance", () => {
+    const repoRoot = makeRepo({
+      "packages/api/src/first.ts": "// legacy\nexport const first = 1;\n",
+      "packages/api/src/second.ts": "export const second = 2;\n",
+    });
+
+    const lintBuffer = makeLinter(repoRoot);
+
+    expect(
+      lintBuffer(
+        "packages/api/src/first.ts",
+        "// legacy\nexport const first = 1;\n",
+      ),
+    ).toEqual([]);
+
+    const edited = "// added after startup\nexport const second = 2;\n";
+    writeRepoFile(repoRoot, "packages/api/src/second.ts", edited);
+
+    const savedResult = lintBuffer("packages/api/src/second.ts", edited);
+    expect(savedResult).toHaveLength(1);
+    expect(savedResult[0]?.messageId).toBe("banned");
+  });
+
+  it("tracks a git rename performed after the rule instance starts while rejecting replaced comments", () => {
+    const repoRoot = makeRepo({
+      "packages/api/src/original.ts": "// legacy\nexport const x = 1;\n",
+      "packages/api/src/other.ts": "// keep\nexport const y = 2;\n",
+    });
+
+    const lintBuffer = makeLinter(repoRoot);
+
+    expect(
+      lintBuffer("packages/api/src/other.ts", "// keep\nexport const y = 2;\n"),
+    ).toEqual([]);
+
+    runGit(
+      repoRoot,
+      "mv",
+      "packages/api/src/original.ts",
+      "packages/api/src/moved.ts",
+    );
+
+    expect(
+      lintBuffer(
+        "packages/api/src/moved.ts",
+        "// legacy\nexport const x = 1;\n",
+      ),
+    ).toEqual([]);
+
+    const replaced = lintBuffer(
+      "packages/api/src/moved.ts",
+      "// reworded\nexport const x = 1;\n",
+    );
+
+    expect(replaced).toHaveLength(1);
+    expect(replaced[0]?.messageId).toBe("newOrReplaced");
   });
 });

@@ -412,11 +412,11 @@ production-targeting push always select full mode:
 10. `verify:down-sql-ownership`
 11. `verify:migration-expand-only`
 12. `verify:migration-file-rules` (each migration newer than its cut-off that runs its own transaction carries the runbook's "Recovery." paragraph, and each bounds its lock waits with a `lock_timeout` of at most five seconds)
-13. `verify:supabase-client-inventory` (the full scan compares every Supabase client factory, wrapper, call site and tracked read assertion with the committed inventory)
+13. `verify:supabase-client-inventory` (stateless full scan verifying every Supabase client factory, wrapper, call site and tracked read assertion against the four client-typing invariants)
 14. `verify:module-mocks` (design L6; what it reads and refuses, with the lint rule and the `verify:eslint` refusal beside it, is under the [`integrity` job](#integrity))
 15. `verify:typescript-programs` compares native compiler membership with `tooling/quality/program-inventory.json`. Every tracked config and file must be accounted for. Each uncompiled scope records exact paths so even an equal-count replacement requires review. Active central tests have one checked root each. It also fails for a tracked test file that no runner collects, and for a test that [every CI run skips](ai/rules/testing.md#a-test-that-every-ci-run-skips). The [integrity job](#integrity) describes the checks and how to refresh the inventory.
 16. `lint` (typed Oxlint with unused directive errors, then the three ESLint bridges in parallel)
-17. `verify:comments` (no new source comment text or additional copies of an existing comment in a file, and `tooling/eslint-config/comment-baseline.json` matches the tree)
+17. `verify:comments` (git-diff ratchet: no new source comment text or additional copies of an existing comment in any changed or untracked file since the base)
 18. `verify:ui-suppressions` (the shadcn allowance for each file and rule cannot grow)
 19. `verify:service-role-clients` (the service-role client gate, with its ceiling compared to `origin/develop` when that ref is present)
 20. `verify:data-boundary`
@@ -518,21 +518,11 @@ inside the lint stage before full lint. A push that changes no JavaScript or Typ
 bridge input skips lint. Required CI's `lint` job runs the whole-repository
 lint on every pull request.
 
-Five verification records under `tooling/quality/` do not configure lint.
-Changing `manual-tests.json`, `message-census.json`, `module-mock-inventory.json`,
-`program-inventory.json` or `supabase-client-inventory.json` leaves the fast
-profile's lint scope up to the other changed files. Formatting still checks
-the records. Other files under that directory still trigger full lint.
-
-The fast profile keeps lint scoped when the only shared lint input that
-changed is `tooling/eslint-config/comment-baseline.json` and every change
-lowers a positive count to another positive count. Each affected source must
-be modified in place since the unique merge base with `origin/develop` and
-still be in the files sent to typed lint. The generated baseline must match
-in `HEAD`, the index and the working tree. A missing or ambiguous base, a
-shallow checkout, invalid data, a new, removed or renamed entry, or any
-uncertainty runs full lint. Formatting still checks the baseline. The full
-profile and CI still run whole-repository lint and `verify:comments`.
+Four verification records under `tooling/quality/` do not configure lint.
+Changing `manual-tests.json`, `message-census.json`, `module-mock-inventory.json`
+or `program-inventory.json` leaves the fast profile's lint scope up to the other
+changed files. Formatting still checks the records. Other files under that
+directory still trigger full lint.
 
 It leaves out the stages that are slow. Required CI covers each of them before
 the merge, the unit, acceptance and oracle tests in the merge queue:
@@ -542,7 +532,7 @@ the merge, the unit, acceptance and oracle tests in the merge queue:
 | `skills:verify`                    | 183 s alone on a loaded Windows host            | `integrity` job (required through `ci-gate`)        |
 | `verify:supabase-client-inventory` | Type-checks client use across the repository    | `format` job (required through `ci-gate`)           |
 | Standalone `verify:eslint`         | Runs inside lint on ignore or suppression edits | `lint` job (required through `ci-gate`)             |
-| `verify:comments`                  | Scans every tracked source file in scope        | `lint` job (required through `ci-gate`)             |
+| `verify:comments`                  | Compares changed and untracked files with base  | `lint` job (required through `ci-gate`)             |
 | Compilation                        | Minutes per app                                 | `build` job when the compilation plan selects apps  |
 | `test:unit`                        | The longest stage                               | `test-unit` job (required through `ci-gate`)        |
 | `test:acceptance`                  | Runs after the unit suite in the full profile   | `acceptance-tests` job (required through `ci-gate`) |
@@ -691,39 +681,26 @@ bun run openspec:validate
 
 ### `format`
 
-- _What it checks:_ Runs `bun run format:check` (Oxfmt from the root, with nested configs disabled), then `bun run verify:supabase-client-inventory`. The full inventory compares every Supabase client factory, wrapper, call site and tracked read assertion in `apps/`, `packages/`, `scripts/` and `tests/` with `tooling/quality/supabase-client-inventory.json`.
-- _Why they share a job:_ Both checks need the same checkout and dependencies. The inventory runs in parallel with `integrity` without starting another runner. Either failure blocks `ci-gate`.
-- _Debug locally:_ Run the command from the failing step. To repair formatting use `bun run format -- <paths>`. Follow the [Supabase client inventory instructions](#supabase-client-inventory) to refresh the record and review the diff.
+- _What it checks:_ Runs `bun run format:check` (Oxfmt from the root, with nested configs disabled), then `bun run verify:supabase-client-inventory`. The stateless check verifies every Supabase client factory, wrapper, call site and tracked read assertion in `apps/`, `packages/`, `scripts/` and `tests/`: zero non-generated production clients, zero untyped clients anywhere, alternate schemas restricted to `ALTERNATE_SCHEMA_ALLOWLIST` in `scripts/verify/supabase-client-inventory.mts`, and zero database read assertions.
+- _Why they share a job:_ Both checks need the same checkout and dependencies. The client check runs in parallel with `integrity` without starting another runner. Either failure blocks `ci-gate`.
+- _Debug locally:_ Run the command from the failing step. To repair formatting use `bun run format -- <paths>`. Follow the [Supabase client inventory instructions](#supabase-client-inventory) to check changed files locally.
 
 #### Supabase client inventory
 
 Use `bun run verify:supabase-client-inventory` for the same full check as CI.
-To regenerate the record, run
-`node --max-old-space-size=8192 scripts/verify/supabase-client-inventory.mts --write`
-and review the diff. Stage source additions, deletions and renames first.
-Both modes list sources from Git's index and read their contents from the
-working tree, including unstaged edits.
+No manifest file is committed.
 
-For quicker local feedback, append `--changed` to the script's `--check` or
-`--write` command.
+For quicker local feedback, append `--changed`:
 
 ```sh
 node --max-old-space-size=8192 scripts/verify/supabase-client-inventory.mts --check --changed
-node --max-old-space-size=8192 scripts/verify/supabase-client-inventory.mts --write --changed
 ```
 
-This mode starts with the record at the merge base with `origin/develop`.
-It follows imports and re-exports, including `export * as db from "./open"`,
-then inspects changed sources, their transitive importers and files with
-recorded read assertions. It reuses the other entries from that base,
-even when the local record has conflicts.
-CI always runs the full scan. The script also falls back to it for an
-unavailable base or record, deleted or renamed sources, shared types,
-manifests, the lockfile, TypeScript configs or the verifier itself.
-The local result depends on the imports the scanner can resolve. A stale
-entry in the base record can pass the format checks and be reused for an
-unchanged file. The full CI scan is authoritative. If you suspect drift,
-run the full check and regenerate without `--changed` if needed.
+This mode checks changed and untracked sources since the merge base with
+`origin/develop` plus their transitive importers (including namespace
+re-exports). CI always runs the full scan, and `--changed` falls back to a
+full scan when shared types, manifests, the lockfile, TypeScript configs, or
+the verifier itself changed, or when no merge base is available.
 
 ### `integrity`
 
@@ -830,9 +807,9 @@ run the full check and regenerate without `--changed` if needed.
 
 ### `lint`
 
-- _What it checks:_ Runs `bun run lint` (typed Oxlint + TSRS via `tooling/quality/lint.mts`, then `node tooling/quality/eslint-bridge.mjs all` runs the residual, Query and UI passes in parallel, checking one Query workspace at a time), then `bun run verify:comments` (the source comment ban compares parsed comment text and multiplicity per file against the base. Replacing old prose or adding a duplicate fails even at the same or a lower count. `tooling/eslint-config/comment-baseline.json` must also match the tree), then `node scripts/verify/ui-suppressions.mjs --require-base` (no new or increased shadcn allowance by file and rule, compared to the pull request base SHA, merge group base SHA or previous push SHA), then `bun run verify:service-role-clients -- --require-base` (the service-role client gate; its ceiling is compared with the base branch, and a row added, or a count raised, without a new `ruling:<ID>` token fails, as does a base that cannot be resolved; see `docs/security/tenant-guard.md`), then `bun run verify:data-boundary` (architecture/data-access boundary contract over live source; gitignored Eve `.eve`, `.nitro`, and `.output` generated trees are excluded), then `bun run verify:cms-public-sole-entry` (public CMS reads confined to the published-content reader choke-point — no raw Payload reads or `overrideAccess: true` in public code paths), then `bun run verify:message-census` (every place that can send, prepare or receive mail has a row in the message inventory, and `tooling/quality/message-census.json` matches the code), then `bun run verify:cms-override-inventory` (`overrideAccess: true` and direct `payload.db.*` calls only in the CMS service port, `apps/admin/src/cms/ports/service-port.ts`, the lock-access read and the release's pool verdict; WP6 part 2b), then `bun run verify:workspace-contract` (workspace dependency contract), then `bun run verify:bun-lock-drift` (every workspace `package.json` dependency key and range is recorded in the matching `bun.lock` `workspaces` block), then `bun run verify:eslint` (lint config contract — no legacy `.eslintrc.*` and no retired `eslint.config.*`, `.prettierrc*`, `prettier.config.*` or `biome.json[c]` file anywhere, workspace `lint` scripts call `tooling/quality/lint.mts` with `--typed`, the Query and residual commands use `tooling/quality/eslint-bridge.mjs` to reject alternative policies and implicit suppressions, and those of the five UI workspaces also call `tooling/eslint-config/lint.mjs`, `oxlint.config.mts` cross-app boundaries are active, disable directives carry tracking invariants/references, an `eslint-disable` or `eslint-enable` comment appears only where the UI bridge reads it (a `shadcn/*` rule in a UI workspace, or the vendored ReUI grid), no folder it checks holds an `.eslintignore` file (Oxlint reads one at every level), no tracked JavaScript or TypeScript file is matched by a `.gitignore` or the repository's `info/exclude` (Oxlint skips what git ignores), no source file it checks holds a block comment whose first word is `eslint`, such as `/* eslint shadcn/no-restyle: "off" */` (in a UI workspace the UI bridge would apply it as rule settings), and design-system health passes), then `bun run verify:shadcn-config` (shared shadcn config guardrails).
+- _What it checks:_ Runs `bun run lint` (typed Oxlint + TSRS via `tooling/quality/lint.mts`, then `node tooling/quality/eslint-bridge.mjs all` runs the residual, Query and UI passes in parallel, checking one Query workspace at a time), then `bun run verify:comments -- --require-base` (the git-diff source comment ban compares parsed comment text and multiplicity per changed or untracked file against the base. Replacing old prose or adding a duplicate fails even at the same or a lower count; deleting comments passes with no baseline file to regenerate), then `node scripts/verify/ui-suppressions.mjs --require-base` (no new or increased shadcn allowance by file and rule, compared to the pull request base SHA, merge group base SHA or previous push SHA), then `bun run verify:service-role-clients -- --require-base` (the service-role client gate; its ceiling is compared with the base branch, and a row added, or a count raised, without a new `ruling:<ID>` token fails, as does a base that cannot be resolved; see `docs/security/tenant-guard.md`), then `bun run verify:data-boundary` (architecture/data-access boundary contract over live source; gitignored Eve `.eve`, `.nitro`, and `.output` generated trees are excluded), then `bun run verify:cms-public-sole-entry` (public CMS reads confined to the published-content reader choke-point — no raw Payload reads or `overrideAccess: true` in public code paths), then `bun run verify:message-census` (every place that can send, prepare or receive mail has a row in the message inventory, and `tooling/quality/message-census.json` matches the code), then `bun run verify:cms-override-inventory` (`overrideAccess: true` and direct `payload.db.*` calls only in the CMS service port, `apps/admin/src/cms/ports/service-port.ts`, the lock-access read and the release's pool verdict; WP6 part 2b), then `bun run verify:workspace-contract` (workspace dependency contract), then `bun run verify:bun-lock-drift` (every workspace `package.json` dependency key and range is recorded in the matching `bun.lock` `workspaces` block), then `bun run verify:eslint` (lint config contract — no legacy `.eslintrc.*` and no retired `eslint.config.*`, `.prettierrc*`, `prettier.config.*` or `biome.json[c]` file anywhere, workspace `lint` scripts call `tooling/quality/lint.mts` with `--typed`, the Query and residual commands use `tooling/quality/eslint-bridge.mjs` to reject alternative policies and implicit suppressions, and those of the five UI workspaces also call `tooling/eslint-config/lint.mjs`, `oxlint.config.mts` cross-app boundaries are active, disable directives carry tracking invariants/references, an `eslint-disable` or `eslint-enable` comment appears only where the UI bridge reads it (a `shadcn/*` rule in a UI workspace, or the vendored ReUI grid), no folder it checks holds an `.eslintignore` file (Oxlint reads one at every level), no tracked JavaScript or TypeScript file is matched by a `.gitignore` or the repository's `info/exclude` (Oxlint skips what git ignores), no source file it checks holds a block comment whose first word is `eslint`, such as `/* eslint shadcn/no-restyle: "off" */` (in a UI workspace the UI bridge would apply it as rule settings), and design-system health passes), then `bun run verify:shadcn-config` (shared shadcn config guardrails).
 - _Why it exists:_ Enforces consistent code quality and prevents architecture, workspace, and ESLint config drift.
-- _Debug locally:_ Run each command individually: `bun run lint`, `bun run verify:comments` (after deleting comments, `bun run verify:comments -- --write` lowers the baseline), `bun run verify:ui-suppressions`, `bun run verify:service-role-clients -- --require-base` (on a branch without `origin/develop`, pass `--base <ref>`), `bun run verify:data-boundary`, `bun run verify:cms-public-sole-entry`, `bun run verify:message-census`, `bun run verify:workspace-contract`, `bun run verify:bun-lock-drift`, `bun run verify:eslint`, and `bun run verify:shadcn-config`.
+- _Debug locally:_ Run each command individually: `bun run lint`, `bun run verify:comments -- --require-base` (on a branch without `origin/develop`, pass `--base <ref>`), `bun run verify:ui-suppressions`, `bun run verify:service-role-clients -- --require-base` (on a branch without `origin/develop`, pass `--base <ref>`), `bun run verify:data-boundary`, `bun run verify:cms-public-sole-entry`, `bun run verify:message-census`, `bun run verify:workspace-contract`, `bun run verify:bun-lock-drift`, `bun run verify:eslint`, and `bun run verify:shadcn-config`.
 
 ### `typecheck`
 
