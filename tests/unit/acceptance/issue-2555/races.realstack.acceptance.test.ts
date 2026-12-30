@@ -307,7 +307,7 @@ describe.skipIf(!ADMIN_URL)("#2555 two sessions at once", () => {
     await withReports(async () => {
       const world = await setup();
       const s = stage(world);
-      const { id } = await toReview(s, peopleFile(2), 1);
+      const { id, revision } = await toReview(s, peopleFile(2), 1);
       await age(db, id, 15);
       await setting(world, "import_draft", "deleting");
       await setting(world, "run_staging", "deleting");
@@ -321,6 +321,7 @@ describe.skipIf(!ADMIN_URL)("#2555 two sessions at once", () => {
           operationId: randomUUID(),
           importId: id,
           planRevision: 1,
+          expectedRevision: revision,
         }),
       ).resolves.toMatchObject({ outcome: "refused" });
       await expect(logOf(db, id)).resolves.toHaveLength(1);

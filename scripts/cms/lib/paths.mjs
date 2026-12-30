@@ -5,7 +5,6 @@ export const cmsScriptsDir = path.resolve(import.meta.dirname, "..");
 export const repoRoot = path.resolve(cmsScriptsDir, "..", "..");
 export const rootEnvPath = path.join(repoRoot, ".env.local");
 export const adminAppDir = path.join(repoRoot, "apps", "admin");
-export const adminMediaDir = path.join(adminAppDir, "media");
 
 export const adminImportMapPath = path.join(
   adminAppDir,

@@ -107,6 +107,9 @@ const importAt = (
     kept: 0,
     allKept: 0,
   },
+  whatChanged: null,
+  accessEnds: null,
+  confirmUnchecked: false,
   confirm: null,
   notice: null,
   prepared: {

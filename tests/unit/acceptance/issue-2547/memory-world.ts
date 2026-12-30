@@ -81,8 +81,16 @@ function matches(row: RequestRow, column: string, filter: string): boolean {
     return value === wanted;
   }
 
+  if (operator === "in") {
+    return wanted.slice(1, -1).split(",").includes(value);
+  }
+
   if (operator === "lte") {
     return value !== "" && Date.parse(value) <= Date.parse(wanted);
+  }
+
+  if (filter === "not.is.null") {
+    return value !== "";
   }
 
   throw new Error(`Unexpected filter ${column}=${filter}`);

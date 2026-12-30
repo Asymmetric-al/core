@@ -186,7 +186,7 @@ describe.skipIf(!ADMIN_URL)("#2562 the Imports list on a real database", () => {
       { first_name: "New" },
     ]);
 
-    const { id } = await toReview(s, file, 1, columns);
+    const { id, revision } = await toReview(s, file, 1, columns);
     await expect(shown(s)).resolves.toMatchObject({
       imports: [{ id, status: { code: "ready_to_review" }, outcomes: [] }],
     });
@@ -194,6 +194,7 @@ describe.skipIf(!ADMIN_URL)("#2562 the Imports list on a real database", () => {
     const confirmed = await s.commands.confirm(s.caller(), {
       operationId: randomUUID(),
       importId: id,
+      expectedRevision: revision,
       planRevision: 1,
     });
 
