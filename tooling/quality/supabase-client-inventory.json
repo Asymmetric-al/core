@@ -9559,6 +9559,24 @@
     "database": "structural"
   },
   {
+    "file": "tests/unit/acceptance/issue-2560/rights.realstack.acceptance.test.ts",
+    "scope": "test",
+    "line": 482,
+    "column": 43,
+    "kind": "call",
+    "name": "caller",
+    "database": "structural"
+  },
+  {
+    "file": "tests/unit/acceptance/issue-2560/rights.realstack.acceptance.test.ts",
+    "scope": "test",
+    "line": 493,
+    "column": 31,
+    "kind": "call",
+    "name": "caller",
+    "database": "structural"
+  },
+  {
     "file": "tests/unit/acceptance/issue-2561/review-scenarios.ts",
     "scope": "test",
     "line": 128,
