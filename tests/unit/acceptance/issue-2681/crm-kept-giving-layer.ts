@@ -18,7 +18,7 @@ export const KEPT_GIVING = {
   up: transactionOf(NAME),
   down: transactionOf(`rollback_${NAME}`),
   laterDown: [
-    "rollback_20270357366660_al2671_missionary_named_givers.sql",
+    "rollback_20270357366666_al2671_missionary_named_givers.sql",
     "rollback_20270357366584_al2671_note_author_on_record.sql",
     "rollback_20270357366546_al2671_person_record_notes.sql",
     "rollback_20270357366405_al2671_r36b_task_search_without_accents.sql",
