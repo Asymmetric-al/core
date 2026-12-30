@@ -1087,13 +1087,13 @@ BEGIN
                WHERE c.reporting_category = 'charge'
             ), evidence AS MATERIALIZED (
               SELECT r.component_id, k.payment_intent_id, k.source_id, k.source_kind, k.type, k.category,
-                     NOT (v_debit_ids ? r.component_id) AND
+                     k.confirmed AND NOT (v_debit_ids ? r.component_id) AND
                        pg_catalog.count(*) OVER (PARTITION BY r.component_id) = 1 AS single_claim
                 FROM related AS r
                 CROSS JOIN LATERAL (
                   -- Compare each reader's surviving observations. An obsolete balance
                   -- identity must not veto a list that expands the corrected source.
-                  WITH completed AS MATERIALIZED (
+                  WITH observations AS MATERIALIZED (
                     SELECT c.from_balance IS TRUE AS independent, c.listed_for, c.revision, c.payment_intent_id,
                            c.source_id, c.source_kind, c.type, c.reporting_category AS category
                       FROM private.settlement_components AS c
@@ -1115,32 +1115,41 @@ BEGIN
                                WHERE n.settlement_account_id = seen.settlement_account_id
                                  AND n.payout_id = seen.payout_id
                                ORDER BY n.revision DESC LIMIT 1)))
+                  ), readings AS MATERIALIZED (
+                    -- A partial balance pass can reveal a possible failure, but
+                    -- only a completed pass can replace its identity or release
+                    -- a retry. Ordinary movements need no page history lookup.
+                    SELECT c.*, CASE
+                      WHEN NOT c.independent OR NOT EXISTS (
+                        SELECT FROM observations WHERE category = 'charge_failure'
+                      ) THEN TRUE
+                      ELSE EXISTS (
+                        SELECT FROM private.settlement_balance_pages AS page
+                         WHERE page.settlement_account_id = p_account_id
+                           AND page.tenant_id = p_tenant_id
+                           AND (page.pins @> pg_catalog.jsonb_build_array(
+                                  pg_catalog.jsonb_build_object('id', r.component_id, 'revision', c.revision))
+                             OR (page.requested_return = r.component_id
+                               AND (page.checked_return ->> 'revision')::INTEGER = c.revision))
+                           AND EXISTS (
+                             SELECT FROM private.settlement_balance_pages AS last_page
+                              WHERE last_page.settlement_account_id = page.settlement_account_id
+                                AND last_page.tenant_id = page.tenant_id
+                                AND last_page.read_started_at = page.read_started_at
+                                AND NOT last_page.has_more AND last_page.chain_started_at IS NOT NULL))
+                      END AS confirmed
+                      FROM observations AS c
                   ), current_read AS MATERIALIZED (
-                    SELECT c.* FROM completed AS c
+                    SELECT c.* FROM readings AS c
                      WHERE NOT EXISTS (
-                         SELECT 1 FROM completed AS n
-                          WHERE n.revision > c.revision AND n.independent = c.independent
+                         SELECT 1 FROM readings AS n
+                          WHERE n.confirmed AND n.revision > c.revision AND n.independent = c.independent
                             AND n.listed_for IS NOT DISTINCT FROM c.listed_for
                             AND (n.payment_intent_id IS NOT NULL OR n.source_id <> c.source_id
                               OR n.source_kind <> c.source_kind OR n.type <> c.type
                               OR n.category <> c.category
-                              -- A later Charge-only failure may keep an earlier
-                              -- expansion only if a complete read proved it.
-                              OR (c.independent AND c.category = 'charge_failure'
-                                AND c.payment_intent_id IS NOT NULL AND NOT EXISTS (
-                                  SELECT 1 FROM private.settlement_balance_pages AS page
-                                   WHERE page.settlement_account_id = p_account_id
-                                     AND page.tenant_id = p_tenant_id
-                                     AND (page.pins @> pg_catalog.jsonb_build_array(
-                                            pg_catalog.jsonb_build_object('id', r.component_id, 'revision', c.revision))
-                                       OR (page.requested_return = r.component_id
-                                         AND (page.checked_return ->> 'revision')::INTEGER = c.revision))
-                                     AND EXISTS (
-                                       SELECT FROM private.settlement_balance_pages AS last_page
-                                        WHERE last_page.settlement_account_id = page.settlement_account_id
-                                          AND last_page.tenant_id = page.tenant_id
-                                          AND last_page.read_started_at = page.read_started_at
-                                          AND NOT last_page.has_more AND last_page.chain_started_at IS NOT NULL)))))
+                              OR (NOT c.confirmed AND c.category = 'charge_failure'
+                                AND n.source_id IS NOT NULL)))
                   ), candidates AS MATERIALIZED (
                     SELECT v.* FROM current_read AS v
                      WHERE NOT (v_debit_ids ? r.component_id)
@@ -1149,14 +1158,14 @@ BEGIN
                             OR v.source_kind IS NULL OR v.source_kind = 'charge')
                        AND (v.independent OR NOT EXISTS (
                          SELECT 1 FROM current_read AS b
-                          WHERE b.independent AND (b.payment_intent_id IS NOT NULL
+                          WHERE b.independent AND b.confirmed AND (b.payment_intent_id IS NOT NULL
                             OR b.source_id <> v.source_id OR b.source_kind <> v.source_kind
                             OR b.type <> v.type OR b.category <> v.category)))
                     UNION ALL
                     -- A completed list may be the only reading that names
                     -- the failed Charge. Withhold it during a dispute, but
                     -- never use that reading to clear a paid retry.
-                    SELECT f.* FROM completed AS f
+                    SELECT f.* FROM readings AS f
                      WHERE v_debit_ids ->> r.component_id = 'pending'
                        AND f.category = 'charge_failure'
                        AND (f.source_kind IS NULL OR f.source_kind = 'charge')
@@ -1168,12 +1177,12 @@ BEGIN
                     FROM candidates AS v
                    WHERE v_debit_ids ->> r.component_id = 'pending' OR NOT EXISTS (
                      SELECT 1 FROM candidates AS b
-                      WHERE b.category = v.category
+                      WHERE b.confirmed AND b.category = v.category
                         AND b.payment_intent_id IS NOT NULL AND b.source_id IS NOT NULL
                         AND ((v.payment_intent_id IS NULL AND v.source_id = b.source_id)
                           OR (v.source_id IS NULL AND v.payment_intent_id = b.payment_intent_id)))
                    ORDER BY v.category, v.source_id, v.payment_intent_id,
-                            (v.source_kind IS NOT NULL) DESC, v.independent DESC, v.revision DESC
+                            v.confirmed DESC, (v.source_kind IS NOT NULL) DESC, v.independent DESC, v.revision DESC
                 ) AS k
             )
             SELECT CASE

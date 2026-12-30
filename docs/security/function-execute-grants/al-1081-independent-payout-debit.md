@@ -67,6 +67,9 @@ transaction is in dispute. This includes a failed charge that only a
 completed payout list identifies. A partial list cannot establish that
 identity. If a failure first names only the charge, a conflicting page
 that names another payment for the same charge cannot release the gift.
+This holds while the read is unfinished and when a duplicate page omits
+both identifiers. Only a completed read can replace the earlier identity
+or clear the way for a paid retry.
 The reader counts that failure once per charge until a clean balance
 pass resolves it. When that pass names only the charge, the reader can
 reuse an earlier payment ID only if a completed read confirmed that

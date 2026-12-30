@@ -316,6 +316,7 @@ describe.runIf(ADMIN_URL !== "" || IN_MIGRATE_JOB)(
         );
 
         expect(page.outcome).toBe("kept");
+        await expect(told(first.paid.id)).resolves.toStrictEqual(before);
 
         let next = await record(
           db,
@@ -370,6 +371,72 @@ describe.runIf(ADMIN_URL !== "" || IN_MIGRATE_JOB)(
           components: [debitOf(first.paid), failed, reversal],
         });
         await expect(told(first.paid.id)).resolves.toStrictEqual(after);
+      },
+    );
+
+    it.each([true, false])(
+      "keeps the confirmed failure through duplicate pages with a missing Charge (expanded first: %s)",
+      async (expandedFirst) => {
+        const { failed, returned } = await retried();
+        const first = paying([failed], nowSeconds() - 3 * DAY);
+        const expanded = { ...returned, created: nowSeconds() - DAY };
+        const reversal = unexpanded(expanded);
+        const unknown = { ...reversal, source_id: null };
+
+        const provider = {
+          ...providerOf(first),
+          components: [debitOf(first.paid), failed, reversal],
+        };
+
+        await pass(provider);
+        const before = await told(first.paid.id);
+        expect(before.composition?.unattributed).toStrictEqual([
+          { reason: "payment_failed", count: 1, amount_minor: 3000 },
+        ]);
+
+        const refresh = await start(db, id);
+
+        const [early, late] = expandedFirst
+          ? [expanded, unknown]
+          : [unknown, expanded];
+
+        const page = await record(
+          db,
+          id,
+          refresh.ticket,
+          balancePage(
+            A.account,
+            nextOf(refresh),
+            [early, component({ created: reversal.created })],
+            true,
+          ),
+        );
+
+        expect(page.outcome).toBe("kept");
+        await expect(told(first.paid.id)).resolves.toStrictEqual(before);
+
+        let next = await record(
+          db,
+          id,
+          refresh.ticket,
+          balancePage(A.account, nextOf(page), [late], false),
+        );
+
+        expect(next.outcome).toBe("kept");
+        await expect(told(first.paid.id)).resolves.toStrictEqual(before);
+
+        while (isRecord(next.next)) {
+          next = await record(
+            db,
+            id,
+            refresh.ticket,
+            answerOf(A.account, nextOf(next), provider),
+          );
+        }
+
+        await expect(told(first.paid.id)).resolves.toStrictEqual(before);
+        await pass(provider);
+        await expect(told(first.paid.id)).resolves.toStrictEqual(before);
       },
     );
 
