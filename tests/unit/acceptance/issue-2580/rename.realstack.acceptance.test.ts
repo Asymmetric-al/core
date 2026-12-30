@@ -448,6 +448,7 @@ describe.skipIf(!ADMIN_URL)("#2580 a new name on a real database", () => {
             operation_id: request.operationId,
             activity: "renamed",
             actor_id: member.user,
+            import_revision: null,
             retention_class: "run_evidence",
           },
         },
