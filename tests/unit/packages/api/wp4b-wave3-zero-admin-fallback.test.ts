@@ -29,15 +29,14 @@ const JSON_AUTH_HEADERS = {
   "content-type": "application/json",
 };
 
+type SessionRpc = (
+  name: string,
+  args: unknown,
+) => Promise<{ data: unknown; error: unknown }>;
+
 const mocks = {
   sessionFrom: vi.fn<(table: string, columns: string) => void>(),
-  sessionRpc:
-    vi.fn<
-      (
-        name: string,
-        args: unknown,
-      ) => Promise<{ data: unknown; error: unknown }>
-    >(),
+  sessionRpc: vi.fn<SessionRpc>(),
 };
 
 type Role = "admin" | "staff" | "donor";
@@ -50,7 +49,8 @@ async function sessionRequest(url: URL, incoming: Request) {
 
   if (incoming.method === "POST" && pathname.startsWith("/rest/v1/rpc/")) {
     const name = pathname.slice("/rest/v1/rpc/".length);
-    const { data, error } = await mocks.sessionRpc(name, await incoming.json());
+    const answerRpc: SessionRpc = mocks.sessionRpc;
+    const { data, error } = await answerRpc(name, await incoming.json());
 
     return Response.json(error ?? data, { status: error === null ? 200 : 400 });
   }
