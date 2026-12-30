@@ -1,4 +1,4 @@
--- Down for 20270357366652_al897_frozen_retries.sql. Stop workers and revert callers
+-- Down for 20270357366658_al897_frozen_retries.sql. Stop workers and revert callers
 -- first. A pending call may have a provider hold or used up its budget. Let it finish
 -- or expire before reverting. Keep all mail history. ACCESS EXCLUSIVE on the private
 -- table until COMMIT, at most five seconds per lock wait.
