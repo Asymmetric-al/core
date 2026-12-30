@@ -13,9 +13,13 @@ import {
   SCOPE_REFUSED_HEADER,
 } from "@asym/database/request-scope-headers";
 import { readRouteRefusal } from "@asym/database/worker-record-state";
-import { useQuery } from "@tanstack/react-query";
+import { queryOptions, useQuery } from "@tanstack/react-query";
 
-import type { CheckInSave, CheckInSaved } from "@asym/api/check-in/answer";
+import type {
+  CheckInEntry,
+  CheckInSave,
+  CheckInSaved,
+} from "@asym/api/check-in/answer";
 import type { z } from "zod";
 
 const ENTRY_KEY = ["missionary", "check-in", "entry"] as const;
@@ -64,15 +68,16 @@ async function readAnswer<Schema extends z.ZodType>(
   return schema.parse(await response.json());
 }
 
+export const checkInEntry = queryOptions({
+  queryKey: ENTRY_KEY,
+  queryFn: ({ signal }) =>
+    readAnswer("/api/missionary/check-in/entry", checkInEntrySchema, signal),
+  retry: false,
+  staleTime: ENTRY_FRESH_MS,
+});
+
 export function useCheckInOffered({ enabled }: { enabled: boolean }): boolean {
-  const entry = useQuery({
-    queryKey: ENTRY_KEY,
-    queryFn: ({ signal }) =>
-      readAnswer("/api/missionary/check-in/entry", checkInEntrySchema, signal),
-    enabled,
-    retry: false,
-    staleTime: ENTRY_FRESH_MS,
-  });
+  const entry = useQuery({ ...checkInEntry, enabled });
 
   return entry.data?.state === "offered";
 }
@@ -80,8 +85,23 @@ export function useCheckInOffered({ enabled }: { enabled: boolean }): boolean {
 export function useCheckIn() {
   return useQuery({
     queryKey: CHECK_IN_KEY,
-    queryFn: ({ signal }) =>
-      readAnswer("/api/missionary/check-in", checkInAnswerSchema, signal),
+    queryFn: async ({ signal, client }) => {
+      const answer = await readAnswer(
+        "/api/missionary/check-in",
+        checkInAnswerSchema,
+        signal,
+      );
+
+      signal.throwIfAborted();
+
+      if (answer.state === "not_offered") {
+        await client.cancelQueries({ queryKey: ENTRY_KEY });
+        signal.throwIfAborted();
+        client.setQueryData<CheckInEntry>(ENTRY_KEY, answer);
+      }
+
+      return answer;
+    },
     meta: { withdrawOnRefusal: "check-in" },
     retry: false,
     staleTime: 0,

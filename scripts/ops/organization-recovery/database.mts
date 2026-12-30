@@ -10,8 +10,6 @@ const tableSchema = z.object({
 
 export type Table = z.infer<typeof tableSchema>;
 
-const ONLY_THEIR_WRITER_READS = "private.check_in_drafts";
-
 const TABLES = `
   SELECT format('%I.%I', n.nspname, c.relname) AS name,
          CASE WHEN c.oid = 'public.tenants'::regclass THEN 'id' ELSE 'tenant_id' END AS owner,
@@ -25,7 +23,8 @@ const TABLES = `
     JOIN pg_attribute AS a ON a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped
    WHERE c.relkind IN ('r', 'p') AND NOT c.relispartition
      AND n.nspname <> 'information_schema' AND n.nspname !~ '^pg_'
-     AND c.oid IS DISTINCT FROM to_regclass('${ONLY_THEIR_WRITER_READS}')
+     AND c.oid IS DISTINCT FROM to_regclass('private.check_in_drafts')
+     AND c.oid IS DISTINCT FROM to_regclass('private.check_in_draft_operations')
    GROUP BY c.oid, n.nspname, c.relname
   HAVING c.oid = 'public.tenants'::regclass
       OR bool_or(a.attname = 'tenant_id' AND a.atttypid = 'uuid'::regtype)

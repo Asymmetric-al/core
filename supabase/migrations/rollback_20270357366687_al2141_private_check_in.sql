@@ -28,6 +28,7 @@ DROP FUNCTION tenant_guard.read_check_in_draft(UUID);
 DROP FUNCTION tenant_guard.check_ins_offered(UUID);
 RESET ROLE;
 DROP FUNCTION private.share_lock_check_in_draft_period();
+DROP TABLE private.check_in_draft_operations;
 DROP TABLE private.check_in_drafts;
 DROP TABLE private.check_in_draft_period;
 

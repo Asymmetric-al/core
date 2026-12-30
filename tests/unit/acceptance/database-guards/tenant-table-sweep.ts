@@ -50,12 +50,16 @@ const positive = new Map(
     "operator-only": ["public.profiles"],
     entered: ["public.workflow_work_claims", "public.parties"],
     "entered-user": ["private.hidden_guide_invitations", "public.staged_gifts"],
-    "entered-missionary": ["private.check_in_drafts"],
+    "entered-missionary": [
+      "private.check_in_drafts",
+      "private.check_in_draft_operations",
+    ],
   }),
 );
 
 const noDirectRead = new Map([
   ["private.check_in_drafts", "entered-user"],
+  ["private.check_in_draft_operations", "entered-user"],
   ["public.account_claim_requests", "donor"],
   ["public.donor_pledges", "missionary"],
   ["public.donors", "donor"],

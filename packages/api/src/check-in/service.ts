@@ -67,7 +67,10 @@ function heldAnswer(row: z.infer<typeof held>): CheckInSaved {
 }
 
 const readRow = z.discriminatedUnion("outcome", [
-  held.extend({ outcome: z.literal("offered") }),
+  held.extend({
+    outcome: z.literal("offered"),
+    read_only: z.literal(true).optional(),
+  }),
   z.object({ outcome: z.literal("not_offered") }),
 ]);
 
@@ -105,9 +108,15 @@ export function createCheckInService(
         return refusal(error);
       }
 
+      const row = z.boolean().safeParse(data);
+
+      if (!row.success) {
+        return unreadable();
+      }
+
       return {
         outcome: "found",
-        answer: { state: data ? "offered" : "not_offered" },
+        answer: { state: row.data ? "offered" : "not_offered" },
       };
     },
 
@@ -125,8 +134,8 @@ export function createCheckInService(
       if (
         !row.success ||
         (row.data.outcome === "offered" &&
-          row.data.draft !== null &&
-          row.data.blank_revision !== undefined)
+          ((row.data.draft !== null && row.data.blank_revision !== undefined) ||
+            (row.data.read_only && row.data.draft === null)))
       ) {
         return unreadable();
       }
@@ -135,7 +144,11 @@ export function createCheckInService(
         outcome: "found",
         answer:
           row.data.outcome === "offered"
-            ? { state: "offered", ...heldAnswer(row.data) }
+            ? {
+                state: "offered",
+                readOnly: row.data.read_only,
+                ...heldAnswer(row.data),
+              }
             : { state: "not_offered" },
       };
     },

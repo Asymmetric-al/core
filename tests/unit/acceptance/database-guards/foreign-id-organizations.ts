@@ -415,6 +415,10 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
       name: "Bank account",
       revision: 1,
     }),
+    "private.check_in_draft_operations": ({ missionary }) => ({
+      user_id: missionary.user,
+      expires_at: minutesFromNow(CHECK_IN_DAYS * 24 * 60),
+    }),
     "private.check_in_drafts": ({ missionary }) => ({
       user_id: missionary.user,
       operation_id: randomUUID(),

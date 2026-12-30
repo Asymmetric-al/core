@@ -12,6 +12,7 @@ import { useEffect, useEffectEvent, useRef } from "react";
 
 import {
   CHECK_IN_KEY,
+  checkInEntry,
   checkInRevision,
   saveCheckIn,
 } from "@/components/check-in-data";
@@ -21,6 +22,7 @@ import type {
   CheckInDraft,
   CheckInSave,
   CheckInSaved,
+  OfferedCheckIn,
 } from "@asym/api/check-in/answer";
 import type { QueryState } from "@tanstack/react-query";
 
@@ -147,7 +149,7 @@ const offered = ({
   keptDays,
   draft,
   blankRevision,
-}: CheckInSaved): CheckInAnswer => ({
+}: CheckInSaved): OfferedCheckIn => ({
   state: "offered",
   keptDays,
   draft,
@@ -187,7 +189,7 @@ function limitNotice(length: number): string {
 }
 
 export function useCheckInWriting(
-  saved: CheckInSaved | null,
+  saved: OfferedCheckIn | null,
   readFailed: boolean,
   say: { status: (message: string) => void; limit: (message: string) => void },
 ) {
@@ -202,6 +204,11 @@ export function useCheckInWriting(
   const tooMany = Math.max(length - CHECK_IN_MAX_CHARACTERS, 0);
   const storable = fits(text);
   const problem = writing?.problem ?? null;
+
+  const closed =
+    saved?.readOnly ||
+    (!saved && !readFailed) ||
+    problem?.kind === "not_offered";
 
   const write = (next: string) => {
     if (!retained.readDirty() && retained.read() && checkInRevision(saved)) {
@@ -239,6 +246,59 @@ export function useCheckInWriting(
 
     if (!composing.current) {
       say.limit(limitNotice(countCharacters(next)));
+    }
+  };
+
+  const afterClear = async (
+    blankRevision: string | undefined,
+    canUpdate: () => boolean,
+  ) => {
+    await client.cancelQueries({ queryKey: checkInEntry.queryKey });
+
+    if (!canUpdate()) {
+      return;
+    }
+
+    const entry = await client
+      .query({ ...checkInEntry, staleTime: 0 })
+      .catch(() => null);
+
+    if (!canUpdate()) {
+      return;
+    }
+
+    const withdrawn =
+      entry?.state === "not_offered" || (!entry && saved?.readOnly);
+
+    if (withdrawn) {
+      client.setQueryData(checkInEntry.queryKey, { state: "not_offered" });
+      const latest = client.getQueryData<CheckInAnswer>(CHECK_IN_KEY);
+
+      if (
+        latest?.state === "offered" &&
+        latest.blankRevision === blankRevision
+      ) {
+        client.setQueryData<CheckInAnswer>(CHECK_IN_KEY, {
+          state: "not_offered",
+        });
+      }
+    } else if (!entry) {
+      await client.invalidateQueries({ queryKey: CHECK_IN_KEY });
+    }
+
+    const pending = retained.read();
+
+    if (
+      canUpdate() &&
+      pending &&
+      "revision" in pending.base &&
+      pending.base.revision === blankRevision
+    ) {
+      if (pending.text === "") {
+        retained.discard();
+      } else if (withdrawn) {
+        retained.update({ ...pending, problem: { kind: "not_offered" } });
+      }
     }
   };
 
@@ -280,6 +340,17 @@ export function useCheckInWriting(
     }
 
     if (
+      outcome.kind === "not_offered" &&
+      sent.canDispatch() &&
+      !sent.metSessionEnd()
+    ) {
+      await Promise.all([
+        client.invalidateQueries({ queryKey: checkInEntry.queryKey }),
+        client.invalidateQueries({ queryKey: CHECK_IN_KEY }),
+      ]);
+    }
+
+    if (
       !sent.canDispatch() ||
       sent.metSessionEnd() ||
       (!retained.readDirty() && outcome.kind !== "ended")
@@ -313,7 +384,13 @@ export function useCheckInWriting(
         retained.read()?.operationId === command.operationId) &&
       query
     ) {
-      client.setQueryData<CheckInAnswer>(CHECK_IN_KEY, offered(outcome));
+      const answer = offered(outcome);
+      client.setQueryData<CheckInAnswer>(
+        CHECK_IN_KEY,
+        query.data?.state === "offered" && query.data.readOnly && outcome.draft
+          ? { ...answer, readOnly: true }
+          : answer,
+      );
     }
 
     if (outcome.kind === "saved") {
@@ -328,8 +405,13 @@ export function useCheckInWriting(
         say.status(
           outcome.draft ? "Draft saved." : "Your check-in is deleted.",
         );
-      } else if (!outcome.draft && retained.read()?.text === "") {
-        retained.discard();
+      }
+
+      if (!outcome.draft) {
+        await afterClear(
+          outcome.blankRevision,
+          () => sent.canDispatch() && !sent.metSessionEnd(),
+        );
       }
 
       return "saved";
@@ -346,6 +428,16 @@ export function useCheckInWriting(
     const now = retained.read();
 
     if (!now) {
+      return "stop";
+    }
+
+    if (
+      outcome.kind === "not_offered" &&
+      command.text === "" &&
+      now.text === ""
+    ) {
+      retained.discard();
+
       return "stop";
     }
 
@@ -494,6 +586,14 @@ export function useCheckInWriting(
       return draft ? { kind: "saved", draft } : { kind: "nothing_saved" };
     }
 
+    if (closed && !storable) {
+      return {
+        kind: "not_saved",
+        reason: reasonFor({ kind: "not_offered" }),
+        canTryAgain: false,
+      };
+    }
+
     if (tooMany > 0) {
       return {
         kind: "not_saved",
@@ -540,7 +640,8 @@ export function useCheckInWriting(
             ? { kind: "not_offered" }
             : problem,
         ),
-        canTryAgain: problem.kind !== "conflict",
+        canTryAgain:
+          problem.kind !== "conflict" && problem.kind !== "not_offered",
       };
     }
 
@@ -572,6 +673,15 @@ export function useCheckInWriting(
     tooMany,
     storable,
     canWrite: retained.canWrite,
+    closed,
+    canDelete: Boolean(saved?.readOnly && draft && !writing),
+    canDiscard:
+      closed &&
+      writing !== null &&
+      text !== "" &&
+      problem?.kind !== "conflict" &&
+      !retained.isSaving,
+    discard: retained.discard,
     isSaving: retained.isSaving,
     status: statusOf(),
     conflict: problem?.kind === "conflict" && !readFailed,
