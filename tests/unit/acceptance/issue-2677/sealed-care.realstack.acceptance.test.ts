@@ -15,6 +15,7 @@ import {
 import {
   ADMIN_URL,
   IN_MIGRATE_JOB,
+  laterWorkflowReaders,
   migrationBody,
 } from "../issue-2674/harness";
 import {
@@ -42,11 +43,12 @@ const MIGRATION =
 const ROLLBACK =
   "supabase/migrations/rollback_20270357349000_al2899_sealed_care_cases.sql";
 
-const LATER = [
+const LATER_SUPPORT = [
   "20270357366577_al2899_support_handover.sql",
   "20270357366583_al2671_support_reply_plans.sql",
-  "20270357366686_al2899_case_files.sql",
 ];
+
+const CASE_FILES = "20270357366686_al2899_case_files.sql";
 
 const TABLES = [
   "sealed_care_cases",
@@ -1346,7 +1348,12 @@ describe.skipIf(!ADMIN_URL)(
       await db.query("begin");
 
       try {
-        for (const file of LATER.toReversed()) {
+        await db.query(
+          migrationBody(`supabase/migrations/rollback_${CASE_FILES}`),
+        );
+        await db.query(laterWorkflowReaders.back);
+
+        for (const file of LATER_SUPPORT.toReversed()) {
           await db.query(migrationBody(`supabase/migrations/rollback_${file}`));
         }
 
@@ -1367,10 +1374,12 @@ describe.skipIf(!ADMIN_URL)(
         expect(readInteger(readColumn(left.rows[0], "n"))).toBe(0);
         await db.query(migrationBody(MIGRATION));
 
-        for (const file of LATER) {
+        for (const file of LATER_SUPPORT) {
           await db.query(migrationBody(`supabase/migrations/${file}`));
         }
 
+        await db.query(laterWorkflowReaders.forward);
+        await db.query(migrationBody(`supabase/migrations/${CASE_FILES}`));
         await startCaseWithCounselor();
       } finally {
         await db.query("rollback");

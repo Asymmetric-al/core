@@ -15,7 +15,7 @@ export interface MappedColumn {
   readonly field: ImportTargetField;
   readonly longest: number;
   readonly isBlank: (cell: string) => boolean;
-  readonly readCell?: (cell: string) => CellReading;
+  readonly readCell?: (cell: string, padded?: boolean) => CellReading;
 }
 
 export interface StagedColumns {
@@ -27,6 +27,23 @@ export interface StagedColumns {
 }
 
 const DIGIT_KINDS = new Set(["phone", "postal_code"]);
+
+export function toWidth(row: ImportTextRow, width: number): ImportTextRow {
+  const { cells } = row;
+
+  if (cells.length === width) {
+    return row;
+  }
+
+  const added = Array.from<string>({ length: width - cells.length });
+  let { length } = cells;
+
+  while (length > width && isBlank(cells[length - 1] ?? "")) {
+    length -= 1;
+  }
+
+  return { ...row, cells: [...cells.slice(0, length), ...added.fill("")] };
+}
 
 const NUMBER_KINDS = new Set([...DIGIT_KINDS, "source_id"]);
 
@@ -99,16 +116,19 @@ function conflicts(effects: readonly ImportPlanEffect[]): ImportPlanProblem[] {
 }
 
 function missing(
-  { cells }: ImportTextRow,
+  { cells, errorColumns }: ImportTextRow,
   mapped: ReadonlyMap<number, MappedColumn>,
   required: readonly string[],
 ): ImportPlanProblem[] {
+  const errors = new Set(errorColumns);
+
   return required.flatMap((key) => {
     const found = [...mapped].filter(([, { field }]) => field.key === key);
     const columns = found.map(([column]) => column);
 
-    return found.every(([column, target]) =>
-      target.isBlank(cells[column - 1] ?? ""),
+    return found.every(
+      ([column, target]) =>
+        !errors.has(column) && target.isBlank(cells[column - 1] ?? ""),
     )
       ? [
           {
@@ -123,10 +143,11 @@ function missing(
 }
 
 function shownCells(
-  { cells, malformedColumns }: ImportTextRow,
+  { cells, malformedColumns, errorColumns }: ImportTextRow,
   { width, mapped, protectedColumns, mayBeProtected }: StagedColumns,
 ): ImportPlanCell[] {
   const isProtected = protectedColumns.size > 0;
+  const errors = new Set(errorColumns);
 
   if (malformedColumns.length > 0 && isProtected) {
     return [];
@@ -136,7 +157,8 @@ function shownCells(
     const column = index + 1;
     const target = mapped.get(column);
 
-    return (target?.isBlank ?? isBlank)(value) ||
+    return (!(errors.has(column) && value !== "") &&
+      (target?.isBlank ?? isBlank)(value)) ||
       protectedColumns.has(column) ||
       (isProtected &&
         !NUMBER_KINDS.has(target?.field.kind ?? "") &&
@@ -211,6 +233,8 @@ export function planRow(
   required: readonly string[] = [],
 ): ImportPlanRow {
   const malformed = new Set(row.malformedColumns);
+  const partialDates = new Set(row.partialDates);
+  const errorColumns = new Set(row.errorColumns);
   const problems: ImportPlanProblem[] = [];
   const warnings: ImportPlanWarning[] = [];
   const effects: ImportPlanEffect[] = [];
@@ -222,6 +246,23 @@ export function planRow(
 
     if (malformed.has(column)) {
       problems.push({ code: "malformed_quote", column, field: null, value });
+    }
+
+    if (errorColumns.has(column)) {
+      if (column > width) {
+        problems.push({ code: "extra_cell", column, field: null, value });
+      }
+
+      if (target !== undefined) {
+        problems.push({
+          code: "spreadsheet_error",
+          field: target.field.key,
+          column,
+          value,
+        });
+      }
+
+      continue;
     }
 
     if ((target?.isBlank ?? isBlank)(value)) {
@@ -238,9 +279,20 @@ export function planRow(
 
     const { key, cardinality, kind } = target.field;
     const named = { field: key, column, value };
-    const { problem, ...reading } = target.readCell?.(value) ?? {};
+
+    const padded = row.paddedColumns?.includes(column);
+
+    const { problem, ...reading } =
+      kind === "date" && partialDates.has(column)
+        ? { problem: "partial_date" as const }
+        : (target.readCell?.(value, padded) ?? {});
+
     const effect = { ...named, ...reading };
-    const warning = warningCode(value, target);
+
+    const warning =
+      kind === "postal_code" && padded
+        ? "shorter_than_column"
+        : warningCode(value, target);
 
     if (problem !== undefined) {
       problems.push({ code: problem, ...named });

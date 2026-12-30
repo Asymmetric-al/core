@@ -16,6 +16,10 @@ import {
   requestWaitingImports,
 } from "../waiting-imports";
 
+const recoverChunkJobs = async (
+  deps: Parameters<typeof recoverStaleChunks>[0],
+) => await recoverStaleChunks(deps, { jobs: CHUNK_JOBS });
+
 function workflowClient(errorPrefix: string) {
   return requireWorkflowAdminClient(errorPrefix);
 }
@@ -54,12 +58,19 @@ export function createDispatchRecoveryScan({
   requireClient = workflowClient,
   scan = runDispatchRecoveryScan,
   sweep = sweepAgedPendingContributionRefunds,
-  recoverChunks = recoverStaleChunks,
+  recoverChunks = recoverChunkJobs,
   requestSweeps = requestImportSweeps,
   reportSweepFailure = reportSweepRequestFailure,
   requestWaiting = requestWaitingImports,
   reportWaitingFailure = reportWaitingImportFailure,
 } = {}) {
+  const recoverAndRequestWaiting = async (client: WorkflowClient) => {
+    const chunks = await settleRecovery(client, recoverChunks);
+    const waiting = await settleRecovery(client, requestWaiting);
+
+    return { chunks, waiting };
+  };
+
   return inngest.createFunction(
     {
       id: "workflow-dispatch-recovery-scan",
@@ -74,13 +85,12 @@ export function createDispatchRecoveryScan({
         try {
           const client = requireClient("workflow_recovery");
 
-          const [dispatch, chunks, refunds, sweeps, waiting] =
+          const [dispatch, { chunks, waiting }, refunds, sweeps] =
             await Promise.all([
               settleRecovery(client, scan),
-              settleRecovery(client, recoverChunks),
+              recoverAndRequestWaiting(client),
               sweep({ supabaseAdmin: client }),
               settleRecovery(client, requestSweeps),
-              settleRecovery(client, requestWaiting),
             ]);
 
           if (!sweeps.ok || sweeps.value.failed > 0) {

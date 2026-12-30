@@ -467,9 +467,9 @@ describe.skipIf(!ADMIN_URL)("#2557 import records on a real database", () => {
     );
 
     expect(rows).toEqual([
-      { holder: "anon", callable: 0, exposed: 0, functions: 44 },
-      { holder: "authenticated", callable: 22, exposed: 0, functions: 44 },
-      { holder: "service_role", callable: 0, exposed: 0, functions: 44 },
+      { holder: "anon", callable: 0, exposed: 0, functions: 48 },
+      { holder: "authenticated", callable: 24, exposed: 0, functions: 48 },
+      { holder: "service_role", callable: 0, exposed: 0, functions: 48 },
     ]);
   });
 
@@ -722,13 +722,12 @@ describe.skipIf(!ADMIN_URL)("#2557 import records on a real database", () => {
       plan_sha256: plan.content_sha256,
       schema_version: 3,
       profile_id: "staff-import",
-      profile_version: "2",
+      profile_version: "3",
       mapped_fields: [
         { column: 1, field: "first_name" },
         { column: 2, field: "last_name" },
         { column: 3, field: "email" },
         { column: 4, field: null },
-        { column: 5, field: null },
       ],
     });
   });

@@ -126,6 +126,7 @@ const NAMED_ROW = new Map<string, string | null>(
     view_id: "public.crm_table_named_views",
     worker_id: "public.missionaries",
     "admin_comment_authors.user_ids": "public.profiles",
+    "admin_inbound_processing_issues.after_id": "first inbound email",
     "confirm_accounting_connection.attempt_id":
       "private.accounting_connection_attempts",
     "consume_accounting_connection.state_sha256":
@@ -244,12 +245,17 @@ const NAMED_ROW = new Map<string, string | null>(
     "run_local_giving_reconciliation.after": "public.donations",
     "support_finish_inbound_dispatch.request_id":
       "public.workflow_dispatch_requests",
+    "support_retry_inbound_body.inbound_email_id": "failed inbound body",
+    "support_retry_inbound_body.expected_dispatch_id":
+      "failed inbound body:initial_dispatch_request_id",
     "update_pdf_template.template_id": "public.pdf_templates",
     "archive_pdf_template.template_id": "public.pdf_templates",
     "worker_records.assignment_id": "public.missionaries",
     "admit_donor_avatar_finalize.asset_id": "donor photo",
     "read_data_import_header.import_id": "import with a read file",
     "read_data_import_header.upload_id": "read import file",
+    "read_data_import_first_rows.import_id": "import with a read file",
+    "read_data_import_first_rows.upload_id": "read import file",
     "admit_own_media_finalize.asset_id": "missionary photo",
     "confirm_bank_evidence.bank_account_id": "private.tenant_bank_accounts:id",
     "confirm_bank_evidence.replaces_observation_id":
@@ -431,6 +437,8 @@ const NEW_ROW_ID = new Map(
     "request_data_import_plan.operation_id":
       "public.imports_migration_import_steps:operation_id",
     "confirm_data_import.operation_id":
+      "public.imports_migration_import_steps:operation_id",
+    "end_data_import.operation_id":
       "public.imports_migration_import_steps:operation_id",
     "place_import_legal_hold.operation_id":
       "public.imports_migration_legal_holds:id",
@@ -737,6 +745,7 @@ const VALUES = new Map<string, Json>(
       target: { id: "staff-import", version: "1" },
       rowCount: 1,
     }),
+    "end_data_import.wish": "cancel",
     "parked_allocation_destinations.kind": "event_case",
     "parked_provider_work.before": "2100-01-01",
     "pause_recurring_gift.resumes_on": null,

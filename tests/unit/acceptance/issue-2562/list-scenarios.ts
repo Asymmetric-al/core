@@ -349,34 +349,43 @@ export function describeImportsList(open: () => Promise<ListWorld>) {
       }
     });
 
-    it("finds exactly the statuses that need attention", async () => {
-      const { seed, show } = await opened();
+    it.each(["importing", "stopping"] as const)(
+      "finds exactly the statuses that need attention while another import is %s",
+      async (active) => {
+        const { seed, show } = await opened();
 
-      await seed(
-        { name: "draft", status: "draft" },
-        { name: "checking_file", status: "checking_file" },
-        { name: "ready_to_review", status: "ready_to_review", rows: 1 },
-        { name: "waiting_to_start", status: "waiting_to_start", rows: 1 },
-        { name: "importing", status: "importing", rows: 1 },
-        { name: "done", status: "done", rows: 1, added: 1 },
-        {
-          name: "needs_attention",
-          status: "needs_attention",
-          rows: 1,
-          notAdded: 1,
-        },
-        { name: "stopped", status: "stopped", rows: 1 },
-      );
+        await seed(
+          { name: "draft", status: "draft" },
+          { name: "checking_file", status: "checking_file" },
+          { name: "ready_to_review", status: "ready_to_review", rows: 1 },
+          { name: "waiting_to_start", status: "waiting_to_start", rows: 1 },
+          { name: active, status: active, rows: 1 },
+          { name: "done", status: "done", rows: 1, added: 1 },
+          {
+            name: "needs_attention",
+            status: "needs_attention",
+            rows: 1,
+            notAdded: 1,
+          },
+          { name: "stopped", status: "stopped", rows: 1 },
+          { name: "failed", status: "failed", rows: 1 },
+        );
 
-      expect(names(await show()).toSorted()).toEqual(
-        Object.keys(STATUS_NEEDS_ATTENTION).toSorted(),
-      );
-      expect(names(await show("attention=yes")).toSorted()).toEqual(
-        Object.entries(STATUS_NEEDS_ATTENTION).flatMap(([status, needs]) =>
-          needs ? [status] : [],
-        ),
-      );
-    });
+        expect(names(await show()).toSorted()).toEqual(
+          Object.keys(STATUS_NEEDS_ATTENTION)
+            .filter(
+              (status) =>
+                status !== (active === "importing" ? "stopping" : "importing"),
+            )
+            .toSorted(),
+        );
+        expect(names(await show("attention=yes")).toSorted()).toEqual(
+          Object.entries(STATUS_NEEDS_ATTENTION)
+            .flatMap(([status, needs]) => (needs ? [status] : []))
+            .toSorted(),
+        );
+      },
+    );
 
     it("narrows by each filter alone", async () => {
       const { seed, show, starter } = await opened();

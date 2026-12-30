@@ -166,8 +166,17 @@ export async function readStyles(
 
                     const format = formatNumber(numFmtId);
 
+                    const style = styleOfFormat(format, formatCode);
+
                     budget.take(RANGE_BYTES);
-                    styles.set(format, styleOfFormat(format, formatCode));
+
+                    if (style.padding && "rules" in style.padding) {
+                      budget.take(
+                        RANGE_BYTES * (1 + style.padding.rules.length),
+                      );
+                    }
+
+                    styles.set(format, style);
                   },
                 },
               },

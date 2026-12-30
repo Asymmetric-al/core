@@ -7,6 +7,7 @@ import { z } from "zod";
 
 import { POST as sendColumns } from "../../../apps/admin/app/api/admin/data-tools/imports/[importId]/columns/route";
 import { POST as confirmImport } from "../../../apps/admin/app/api/admin/data-tools/imports/[importId]/confirm/route";
+import { POST as endImport } from "../../../apps/admin/app/api/admin/data-tools/imports/[importId]/end/route";
 import { POST as confirmLetters } from "../../../apps/admin/app/api/admin/data-tools/imports/[importId]/file/letters/route";
 import { POST as readFileAgain } from "../../../apps/admin/app/api/admin/data-tools/imports/[importId]/file/read/route";
 import {
@@ -51,6 +52,7 @@ import { listWorldOn } from "../../unit/acceptance/issue-2562/list-world";
 import { boundSources } from "../../unit/acceptance/issue-2569/people";
 import { setScenario, signedInPerson } from "./data-tools";
 import type { Persona } from "./data-tools";
+import { serveExcelReader } from "./excel-reader";
 import { TENANTS } from "./tenant-address";
 
 const PROFILE = "00000000-0000-4000-8000-000000000011";
@@ -78,6 +80,7 @@ const ROUTES = {
   "POST decisions": decideRows,
   "GET problems": readProblems,
   "POST confirm": confirmImport,
+  "POST end": endImport,
   "GET outcomes": readOutcomes,
 } satisfies Readonly<Record<string, Route>>;
 
@@ -103,6 +106,7 @@ const routeName = z.enum([
   "POST decisions",
   "GET problems",
   "POST confirm",
+  "POST end",
   "GET outcomes",
 ]);
 
@@ -260,6 +264,7 @@ export async function serveImports(
   const ask = async (route: Route, request: NextRequest) =>
     await runWithImportPorts(ports, async () => await route(request));
 
+  const stopExcelReader = serveExcelReader();
   const usual = globalThis.fetch;
   globalThis.fetch = answerFrom(s.world.backend);
 
@@ -492,6 +497,7 @@ export async function serveImports(
         server.close(resolve);
       });
       globalThis.fetch = usual;
+      stopExcelReader();
     },
   };
 }

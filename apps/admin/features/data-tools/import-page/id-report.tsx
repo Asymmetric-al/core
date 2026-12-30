@@ -24,13 +24,18 @@ export function IdProblems({
   );
 }
 
-export function IdReport({ report }: { report: Report }) {
+export function IdReport({
+  report,
+  workbook,
+}: {
+  report: Report;
+  workbook: boolean;
+}) {
+  const title = workbook ? FILE_WORDS.workbookValues : FILE_WORDS.idsToRepair;
+
   return report.length === 0 ? null : (
-    <section
-      aria-label={FILE_WORDS.idsToRepair}
-      className="flex flex-col gap-4 text-sm"
-    >
-      <h4 className="font-medium">{FILE_WORDS.idsToRepair}</h4>
+    <section aria-label={title} className="flex flex-col gap-4 text-sm">
+      <h4 className="font-medium">{title}</h4>
       {report.map(({ column, header, problems }) => (
         <div key={column} className="flex flex-col gap-2">
           <p className="wrap-anywhere">

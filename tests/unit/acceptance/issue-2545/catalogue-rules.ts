@@ -3,7 +3,7 @@ import { z } from "zod";
 
 import { RATIFIED_COPY } from "./copy-allowlist";
 
-const ONE_SENTENCE = /^[A-Z][^.!?\n;]*[.!?]$/;
+const ONE_SENTENCE = /^[A-Z](?:[^.!?\n;]|(?<= )\.(?=[a-z]))*[.!?]$/;
 const CHOICE_OR_SEQUENCE = /,|\b(?:and|or|then)\b/i;
 const RATIFIED_LABELS = Object.values(RATIFIED_COPY).flat();
 
