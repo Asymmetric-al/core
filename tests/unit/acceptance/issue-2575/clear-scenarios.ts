@@ -955,47 +955,167 @@ export function describeClear(
         ).toEqual(["", ""]);
       });
 
-      it("never revives an earlier Clear for a different person when the count returns to one", async () => {
+      it.each(["use a match", "choose a holder", "leave out a row"])(
+        "never revives an earlier Clear for a different person when the count returns to one (%s)",
+        async (action) => {
+          r.people.know("Ana", { employer: "Southside" });
+          r.people.know("Ben", { employer: "Westside" });
+          r.s.crm.emails.set("ana@example.org", idOf("Ana"));
+          r.s.crm.emails.set("ben@example.org", idOf("Ben"));
+
+          const office = { email: "office@example.org", employer: "" };
+
+          if (action === "leave out a row") {
+            r.s.crm.emails.set(office.email, r.people.know("Dan"));
+          }
+
+          const { id } = await r.plan([
+            { first_name: "Asks", email: "ana@example.org", employer: "" },
+            ...(action === "use a match"
+              ? [{ first_name: "Also", email: "ben@example.org", employer: "" }]
+              : [
+                  { first_name: "Ben", ...office },
+                  { first_name: "Cat", ...office },
+                ]),
+          ]);
+
+          await r.adding(id, "employer");
+
+          const other =
+            action === "leave out a row"
+              ? await r.decide(id, 4, "use_match")
+              : null;
+
+          const chosen = await r.decide(id, 2, "use_match");
+
+          await r.confirming(id, "employer", 1);
+
+          if (action === "use a match") {
+            await r.decide(id, 3, "use_match");
+          } else if (action === "leave out a row") {
+            await r.decide(id, 4, "leave_out", other);
+          } else {
+            const request = {
+              importId: id,
+              planRevision: (await readImport(r.s, id)).plan?.revision ?? 1,
+            };
+
+            const view = await r.s.queries.readRows(r.s.caller(), {
+              ...request,
+              group: "needs_decision",
+            });
+
+            if (view.outcome === "refused") {
+              throw new Error(view.code);
+            }
+
+            saved(
+              await r.s.commands.decideHolder(r.s.caller(), {
+                ...request,
+                row: 4,
+                operationId: randomUUID(),
+                keepsAddress: true,
+                seenAddress:
+                  view.rows.find(({ row }) => row === 4)?.sharedAddress?.seen ??
+                  0,
+              }),
+            );
+          }
+
+          await expect(r.clearOf(id, "employer")).resolves.toMatchObject({
+            isConfirmed: false,
+            values: 2,
+          });
+
+          await r.decide(id, 2, "leave_out", chosen);
+          await expect(r.clearOf(id, "employer")).resolves.toMatchObject({
+            isConfirmed: false,
+            values: 1,
+            note: "Your match choices changed after this Clear was confirmed. Confirm it again.",
+          });
+          await expect(r.view(id)).resolves.toMatchObject({
+            confirm: undefined,
+            cannotConfirm: NOT_CONFIRMED,
+          });
+          await expect(pressConfirm(r.s, id)).resolves.toEqual({
+            outcome: "refused",
+            code: "clear_not_confirmed",
+          });
+
+          await r.confirming(id, "employer", 1);
+          await r.run(id);
+          expect(r.valueOf("Ana", "employer")).toBe("Southside");
+          expect(r.valueOf("Ben", "employer")).toBe("");
+        },
+      );
+
+      it("keeps a Clear when another row matches the same person", async () => {
         r.people.know("Ana", { employer: "Southside" });
-        r.people.know("Ben", { employer: "Westside" });
         r.s.crm.emails.set("ana@example.org", idOf("Ana"));
-        r.s.crm.emails.set("ben@example.org", idOf("Ben"));
 
         const { id } = await r.plan([
+          { first_name: "Ana", email: "", employer: "" },
           { first_name: "Asks", email: "ana@example.org", employer: "" },
-          { first_name: "Also", email: "ben@example.org", employer: "" },
         ]);
 
         await r.adding(id, "employer");
-
-        const chosen = await r.decide(id, 2, "use_match");
-
         await r.confirming(id, "employer", 1);
         await r.decide(id, 3, "use_match");
+        await expect(r.clearOf(id, "employer")).resolves.toMatchObject({
+          isConfirmed: true,
+          values: 1,
+          note: CONFIRMED,
+        });
+        await r.run(id);
+        expect(r.valueOf("Ana", "employer")).toBe("");
+      });
+
+      it("keeps a Clear unconfirmed after the original people return", async () => {
+        r.people.know("Ana", { employer: "Southside", job: "Tutor" });
+        r.people.know("Ben", { employer: "Westside" });
+        r.s.crm.emails.set("ben@example.org", idOf("Ben"));
+
+        const { id } = await r.plan([
+          { first_name: "Ana", email: "", employer: "", job: "" },
+          {
+            first_name: "Also",
+            email: "ben@example.org",
+            employer: "",
+            job: "",
+          },
+        ]);
+
+        await r.adding(id, "employer", "job");
+        await r.confirming(id, "employer", 1);
+        await r.confirming(id, "job", 1);
+
+        const chosen = await r.decide(id, 3, "use_match");
         await expect(r.clearOf(id, "employer")).resolves.toMatchObject({
           isConfirmed: false,
           values: 2,
         });
-
-        await r.decide(id, 2, "leave_out", chosen);
+        await expect(r.clearOf(id, "job")).resolves.toMatchObject({
+          isConfirmed: true,
+          values: 1,
+        });
+        await r.decide(id, 3, "leave_out", chosen);
         await expect(r.clearOf(id, "employer")).resolves.toMatchObject({
           isConfirmed: false,
           values: 1,
-          note: "Your match choices changed after this Clear was confirmed. Confirm it again.",
         });
-        await expect(r.view(id)).resolves.toMatchObject({
-          confirm: undefined,
-          cannotConfirm: NOT_CONFIRMED,
+        await expect(r.clearOf(id, "job")).resolves.toMatchObject({
+          isConfirmed: true,
+          values: 1,
         });
         await expect(pressConfirm(r.s, id)).resolves.toEqual({
           outcome: "refused",
           code: "clear_not_confirmed",
         });
-
         await r.confirming(id, "employer", 1);
         await r.run(id);
-        expect(r.valueOf("Ana", "employer")).toBe("Southside");
-        expect(r.valueOf("Ben", "employer")).toBe("");
+        expect(r.valueOf("Ana", "employer")).toBe("");
+        expect(r.valueOf("Ana", "job")).toBe("");
+        expect(r.valueOf("Ben", "employer")).toBe("Westside");
       });
 
       it("ends with a new check, with taking it back, and with columns that are confirmed again", async () => {

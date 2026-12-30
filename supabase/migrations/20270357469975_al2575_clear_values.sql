@@ -18,8 +18,8 @@
 --    decide that. The database itself refuses a restriction.
 -- 4. tenant_guard.import_clears_confirmed gives the Clears that are confirmed for the current plan:
 --    the newest step of the field must be a confirmation. A new check, a Clear that was taken back
---    and one that was added again have none. Choosing a match that will clear the field requires
---    a new confirmation even if the number later returns to its old value.
+--    and one that was added again have none. A change to the people counted for a field ends its
+--    confirmation even if the number or the people later return to what they were.
 -- 5. import_plan_needs asks for imports.clear_values when the plan clears a field, so Confirm,
 --    Resume and each worker step ask for it. confirm_data_import and resume_data_import name the
 --    first right that is missing. Confirm also refuses while a Clear has no confirmation for the
@@ -77,20 +77,16 @@ CREATE FUNCTION tenant_guard.import_clears_confirmed(p_import public.imports_mig
 AS $function$
   SELECT coalesce(pg_catalog.jsonb_object_agg(n.choice ->> 'field', pg_catalog.jsonb_build_object(
            'values', n.choice -> 'values', 'operation_id', n.operation_id,
-           -- A removal alone can only lower the count. At equal count every new target must
-           -- come from a later match decision. Decisions are fixed once the import starts.
-           'matches_changed', p_import.confirmed_at IS NULL AND EXISTS (
-             SELECT FROM public.imports_migration_plan_decisions AS d
-               JOIN public.imports_migration_staged_rows AS r
-                 ON r.tenant_id = d.tenant_id AND r.environment = d.environment
-                AND r.import_id = d.import_id AND r.plan_revision = d.plan_revision
-                AND r.row_number = d.row_number
-              WHERE d.tenant_id = p_import.tenant_id AND d.environment = p_import.environment
-                AND d.import_id = p_import.id AND d.plan_revision = p_import.plan_revision
-                AND d.revision > n.revision AND d.choice = 'use_match'
-                AND r.planned IN ('fill_in', 'kept')
-                AND r.changes @> pg_catalog.jsonb_build_array(pg_catalog.jsonb_build_object(
-                      'field', n.choice ->> 'field', 'kept', false, 'clears', true))))), '{}'::jsonb)
+           -- A decision about one row can free another row at its address. Use the last change
+           -- to the people counted for this field. After Confirm the decisions are frozen.
+           'matches_changed', p_import.confirmed_at IS NULL AND NOT EXISTS (
+             SELECT FROM public.imports_migration_review_counts AS c
+              WHERE c.tenant_id = p_import.tenant_id AND c.environment = p_import.environment
+                AND c.import_id = p_import.id AND c.plan_revision = p_import.plan_revision
+                AND c.revision = p_import.revision
+                AND c.people #>> ARRAY['clear_targets', n.choice ->> 'field', 'fingerprint'] IS NOT NULL
+                AND (c.people #>> ARRAY['clear_targets', n.choice ->> 'field', 'revision'])::integer
+                    <= n.revision))), '{}'::jsonb)
     FROM (
       -- The newest step of a field decides. A Clear that was taken back is no longer confirmed.
       SELECT DISTINCT ON (s.clear_choice ->> 'field') s.clear_choice AS choice, s.operation_id, s.revision
@@ -637,31 +633,57 @@ AS $function$
                     OR pg_catalog.row_number() OVER (PARTITION BY p.file_source_id ORDER BY p.row_number) = 1) AS is_first
           FROM planned AS p
          WHERE p.planned = 'new') AS f
-  ), marked AS (
-    -- A plan replaces a field or clears it, never both, so one count serves the two lists.
-    -- One person and one field are one existing value, also when two rows of the file bring it.
-    -- The fields are put together for each person. Most people share one set of fields, so equal sets
-    -- are counted first, and each set is taken apart once.
-    SELECT pg_catalog.jsonb_object_agg(f.field, coalesce(n.people, 0)) AS counts
+  ), sets AS MATERIALIZED (
+    -- Each person counts once, even with several rows. People with the same fields
+    -- share a set, so their list of fields only needs to be opened once.
+    SELECT (pg_catalog.row_number() OVER ())::integer AS set_id, o.of_rows, pg_catalog.count(*) AS people,
+           pg_catalog.array_agg(o.record_id) FILTER (
+             WHERE (SELECT plan.cleared IS NOT NULL FROM plan)
+               AND pg_catalog.cardinality(p_left_out_fields) = 0 AND p_import.confirmed_at IS NULL) AS ids
+      FROM (
+        SELECT d.record_id, pg_catalog.array_agg(d.marked_fields) AS of_rows
+          FROM planned AS d
+         WHERE d.marked_fields <> '[]'::jsonb
+         GROUP BY d.record_id) AS o
+     GROUP BY o.of_rows
+  ), marked AS MATERIALIZED (
+    SELECT f.field, coalesce(n.people, 0) AS people, n.set_ids
       FROM plan
      CROSS JOIN LATERAL pg_catalog.jsonb_array_elements_text(
              coalesce(plan.replaced, '[]'::jsonb) || coalesce(plan.cleared, '[]'::jsonb)) AS f (field)
       LEFT JOIN (
-        SELECT e.field, pg_catalog.sum(p.people)::bigint AS people
-          FROM (
-            SELECT o.of_rows, pg_catalog.count(*) AS people
-              FROM (
-                SELECT pg_catalog.array_agg(d.marked_fields) AS of_rows
-                  FROM planned AS d
-                 WHERE d.marked_fields <> '[]'::jsonb
-                 GROUP BY d.record_id) AS o
-             GROUP BY o.of_rows) AS p
+        SELECT e.field, pg_catalog.sum(p.people)::bigint AS people,
+               pg_catalog.array_agg(p.set_id) FILTER (WHERE p.ids IS NOT NULL) AS set_ids
+          FROM sets AS p
          CROSS JOIN LATERAL (
            SELECT DISTINCT k.field
              FROM pg_catalog.unnest(p.of_rows) AS r (fields)
             CROSS JOIN LATERAL pg_catalog.jsonb_array_elements_text(r.fields) AS k (field)) AS e
          GROUP BY e.field) AS n ON n.field = f.field
      WHERE NOT (f.field = ANY (p_left_out_fields))
+  ), targets AS MATERIALIZED (
+    -- These set numbers only group fields in this query. A decision can split a set
+    -- without changing who loses a particular field. Compare only the sorted UUIDs.
+    SELECT m.set_ids, (
+             SELECT pg_catalog.encode(pg_catalog.sha256(pg_catalog.string_agg(
+                      pg_catalog.uuid_send(t.person), ''::bytea ORDER BY t.person)), 'hex')
+               FROM pg_catalog.unnest(m.set_ids) AS pick (set_id)
+               JOIN sets AS s ON s.set_id = pick.set_id
+              CROSS JOIN LATERAL pg_catalog.unnest(s.ids) AS t (person)) AS fingerprint
+      FROM (SELECT DISTINCT k.set_ids FROM marked AS k CROSS JOIN plan
+             WHERE k.set_ids IS NOT NULL AND plan.cleared ? k.field) AS m
+  ), clears AS (
+    SELECT k.field, k.people, t.fingerprint,
+           CASE WHEN c.people #>> ARRAY['clear_targets', k.field, 'fingerprint'] = t.fingerprint
+                THEN c.people #> ARRAY['clear_targets', k.field, 'revision']
+                ELSE pg_catalog.to_jsonb(p_import.revision) END AS changed_at
+      FROM marked AS k CROSS JOIN plan
+      LEFT JOIN targets AS t ON t.set_ids = k.set_ids
+      LEFT JOIN public.imports_migration_review_counts AS c
+        ON c.tenant_id = p_import.tenant_id AND c.environment = p_import.environment
+       AND c.import_id = p_import.id AND c.plan_revision = p_import.plan_revision
+       AND c.revision BETWEEN p_import.revision - 1 AND p_import.revision
+     WHERE plan.cleared ? k.field
   )
   SELECT pg_catalog.jsonb_build_object(
     'not_writable', (SELECT pg_catalog.count(*) FROM every_row AS e WHERE NOT e.is_writable))
@@ -686,16 +708,18 @@ AS $function$
             THEN '{"uncertain":true}'::jsonb ELSE '{}'::jsonb END
        END
     || coalesce((
-         SELECT CASE WHEN plan.replaced IS NOT NULL THEN pg_catalog.jsonb_build_object('replaces', (
-                       SELECT coalesce(pg_catalog.jsonb_object_agg(c.key, c.value), '{}'::jsonb)
-                         FROM pg_catalog.jsonb_each(m.counts) AS c WHERE plan.replaced ? c.key))
+         SELECT CASE WHEN plan.replaced IS NOT NULL THEN pg_catalog.jsonb_build_object(
+                       'replaces', coalesce((SELECT pg_catalog.jsonb_object_agg(k.field, k.people)
+                                              FROM marked AS k WHERE plan.replaced ? k.field), '{}'::jsonb))
                      ELSE '{}'::jsonb END
-             || CASE WHEN plan.cleared IS NOT NULL THEN pg_catalog.jsonb_build_object('clears', (
-                       SELECT coalesce(pg_catalog.jsonb_object_agg(c.key, c.value), '{}'::jsonb)
-                         FROM pg_catalog.jsonb_each(m.counts) AS c WHERE plan.cleared ? c.key))
+             || CASE WHEN plan.cleared IS NOT NULL THEN (
+                       SELECT pg_catalog.jsonb_build_object(
+                         'clears', coalesce(pg_catalog.jsonb_object_agg(k.field, k.people), '{}'::jsonb),
+                         'clear_targets', coalesce(pg_catalog.jsonb_object_agg(k.field, pg_catalog.jsonb_build_object(
+                           'fingerprint', k.fingerprint, 'revision', k.changed_at)), '{}'::jsonb))
+                         FROM clears AS k)
                      ELSE '{}'::jsonb END
-           FROM plan
-          CROSS JOIN marked AS m), '{}'::jsonb);
+           FROM plan), '{}'::jsonb);
 $function$;
 
 CREATE OR REPLACE FUNCTION tenant_guard.import_history(p_import public.imports_migration_imports, p_viewer uuid)
@@ -1014,6 +1038,7 @@ BEGIN
     'tenant_id', v_import.tenant_id,
     'people', tenant_guard.count_writable_import_people(v_import, ARRAY(
       SELECT f.field_key FROM pg_catalog.jsonb_array_elements_text(p_left_out_fields) AS f (field_key)))
+      - 'clear_targets'
       -- After Confirm a number of the whole file would tell how many values the people hold whom
       -- the confirmer couldn't see.
       - CASE WHEN v_import.confirmed_at IS NULL
@@ -1137,7 +1162,7 @@ BEGIN
                     THEN tenant_guard.import_history(v_import, v_ctx.actor_id) ELSE '[]'::jsonb END,
     'stopped_for', CASE WHEN v_import.importing_stopped = 'authority_lost'
                         THEN tenant_guard.import_person_name(v_import.tenant_id, coalesce(v_import.resumed_by, v_import.confirmed_by)) END,
-    'people', CASE WHEN v_ready THEN v_people - 'replaces' - 'clears' END,
+    'people', CASE WHEN v_ready THEN v_people - 'replaces' - 'clears' - 'clear_targets' END,
     'waits_for', CASE WHEN v_import.status = 'waiting_to_start' THEN coalesce(
       (SELECT pg_catalog.jsonb_build_object(
                 'job', CASE WHEN j.import_id IS NULL THEN 'first_importer' ELSE 'import' END,

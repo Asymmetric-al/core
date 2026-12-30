@@ -727,6 +727,20 @@ export function describeStoredClear(
       await expect(confirm()).resolves.toMatchObject(RECORDED);
     });
 
+    it("refuses a lapsed Clear when the additional match is taken back", async () => {
+      const { r, id, clear, confirm } = await open([
+        { first_name: "Asks", email: "office@example.org" },
+      ]);
+
+      await r.adding(id, "employer");
+      await clear("confirm", 2);
+      const used = await r.decide(id, 6, "use_match");
+      await r.decide(id, 6, "leave_out", used);
+      await expect(confirm()).resolves.toEqual(NOT_CONFIRMED);
+      await expect(clear("confirm", 2)).resolves.toMatchObject(RECORDED);
+      await expect(confirm()).resolves.toMatchObject(RECORDED);
+    });
+
     it("asks again after a new check, after a Clear that was added again and after the columns were confirmed again", async () => {
       const { r, id, clear, confirm } = await open();
       await r.adding(id, "employer");
@@ -799,6 +813,22 @@ export function describeStoredClear(
 
       expect(rows).toEqual([{ cleared: null }, { cleared: ["employer"] }]);
 
+      const proof = await stored(
+        `(select c.people #>> '{clear_targets,employer,fingerprint}' from ${COUNTS} c where c.import_id = i.id) as fingerprint`,
+      );
+
+      const fingerprint = z.string().length(64).parse(proof.fingerprint);
+
+      for (const member of [undefined, starter, viewer]) {
+        const answers = JSON.stringify([
+          await read(member),
+          await count([], member),
+        ]);
+
+        expect(answers).not.toContain(fingerprint);
+        expect(answers).not.toContain("clear_targets");
+      }
+
       for (const member of [undefined, starter]) {
         await expect(read(member)).resolves.toMatchObject({
           needs: CLEAR_NEEDS,
@@ -826,6 +856,9 @@ export function describeStoredClear(
         clears: null,
         clears_confirmed: null,
       });
+      const after = JSON.stringify([await read(), await count([])]);
+      expect(after).not.toContain(fingerprint);
+      expect(after).not.toContain("clear_targets");
       expect(JSON.stringify(await count([]))).not.toContain("clears");
     });
 

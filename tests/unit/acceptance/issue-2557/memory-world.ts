@@ -45,7 +45,7 @@ import {
   planGone,
   recordsOf,
   rowsOf,
-  selectedForClear,
+  clearTargets,
   visible,
   writesToMatch,
 } from "./memory-plan";
@@ -576,7 +576,9 @@ const clearsConfirmed = (stored: Stored) => {
               {
                 values: values ?? 0,
                 operation_id: operation,
-                matches_changed: selectedForClear(stored, field, revision),
+                matches_changed:
+                  row.confirmed_at === null &&
+                  (stored.lastClearChange.get(field) ?? 0) > revision,
               },
             ] as const,
           ]
@@ -848,6 +850,7 @@ interface Stored extends Reviewed {
   checker?: string;
   readonly startedBy: string;
   readonly history: StoredStep[];
+  readonly lastClearChange: Map<string, number>;
   readonly mappings: JsonObject[];
   readonly outcomes: Map<number, RowOutcome>;
   readonly duplicates: Map<number, z.output<typeof duplicatesSchema>[number]>;
@@ -2248,12 +2251,18 @@ export function memoryWorld(
       return saved("recorded", changed, revision);
     }
 
+    if (plan === undefined) {
+      return { data: { outcome: "changed_elsewhere" } };
+    }
+
+    const before = clearTargets(plan);
+
     const decided =
       name === "decide_import_address_holder"
         ? decideHolder(stored, args, user)
         : decide(stored, args, user);
 
-    if (plan === undefined || decided === undefined) {
+    if (decided === undefined) {
       return { data: { outcome: "changed_elsewhere" } };
     }
 
@@ -2262,6 +2271,12 @@ export function memoryWorld(
     }
 
     change(stored, operation, "rows_decided", countsOf(plan), user);
+
+    for (const [field, targets] of clearTargets(plan)) {
+      if (!isDeepStrictEqual(before.get(field), targets)) {
+        stored.lastClearChange.set(field, stored.row.revision);
+      }
+    }
 
     return saved("recorded", decided);
   };
@@ -4499,6 +4514,7 @@ export function memoryWorld(
         lastEdit: [],
         excluded: new Set(),
         decisions: [],
+        lastClearChange: new Map(),
         reviews: [],
         outcomes: new Map(),
         duplicates: new Map(),
