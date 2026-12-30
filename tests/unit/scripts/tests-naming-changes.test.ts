@@ -305,7 +305,7 @@ describe("the search for the tests that name a changed file (AL-2671, D1)", () =
       "docs/ci.md",
       "supabase/migrations/20270101000000_a_new_table.sql",
       "openspec/project.md",
-      "tooling/quality/supabase-client-inventory.json",
+      "tooling/quality/manual-tests.json",
     ]) {
       expect(search([file]).files, file).toEqual([]);
     }
