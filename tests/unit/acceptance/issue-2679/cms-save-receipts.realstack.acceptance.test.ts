@@ -288,8 +288,8 @@ describe("AL-1347 Web Studio save receipts", () => {
       },
     );
 
-    it.each(["page", "autosave", "menu"] as const)(
-      "answers a %s save with the row IDs and the text that the editor sent",
+    it.each(["draft", "autosave", "menu"] as const)(
+      "answers with the row IDs and the text that the editor sent (%s)",
       async (kind) => {
         const id = () => randomUUID().replaceAll("-", "").slice(0, 24);
 
@@ -311,7 +311,12 @@ describe("AL-1347 Web Studio save receipts", () => {
             : {
                 layout: [
                   { id: id(), blockType: "faq", items: questions },
-                  { id: id(), blockType: "testimonial", quote: " Quoted " },
+                  {
+                    id: id(),
+                    blockType: "testimonial",
+                    quote: " Quoted ",
+                    attribution: "Ana",
+                  },
                 ],
               };
 

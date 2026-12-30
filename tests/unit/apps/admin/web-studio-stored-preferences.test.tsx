@@ -4,6 +4,7 @@ import { fireEvent, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { useDocumentInfo } from "../../../../apps/admin/node_modules/@payloadcms/ui/dist/exports/client/index.js";
+import { createPreferenceSender } from "../../../../apps/admin/src/cms-ui/web-studio/preferences/stored-preferences";
 import {
   closeStudio,
   connectStudio,
@@ -73,6 +74,34 @@ describe("choices Payload stores for a person", () => {
     expect(network.preferences.get(LAYOUT)).toEqual(
       collapsed("hero", "intro", "story", "team"),
     );
+  });
+
+  it("never reports a choice as stored that could not be added", async () => {
+    const sent: string[] = [];
+    const answers = [Response.error(), new Response("<html></html>")];
+    const choose = createPreferenceSender();
+
+    const send = async ({ body, method = "GET" }: RequestInit = {}) => {
+      sent.push(`${method} ${await new Response(body).text()}`.trim());
+
+      return answers.shift() ?? Response.json({ value: { hero: true } });
+    };
+
+    const add = async () =>
+      await choose("nav", "POST", send, {
+        body: JSON.stringify({ value: { intro: true } }),
+        method: "POST",
+      });
+
+    await choose("nav", "GET", send);
+    await expect(add()).rejects.toThrow("could not be read");
+    expect(sent).toEqual(["GET", "GET"]);
+
+    expect((await add()).ok).toBe(true);
+    expect(sent.slice(2)).toEqual([
+      "GET",
+      'POST {"value":{"hero":true,"intro":true}}',
+    ]);
   });
 
   it("asks again before the workspace settings can be changed", async () => {

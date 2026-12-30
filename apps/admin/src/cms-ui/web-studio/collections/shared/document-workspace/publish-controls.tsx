@@ -39,11 +39,13 @@ import { z } from "zod";
 import { runDetached } from "../../../../../../lib/detached";
 import { loadedSaveKey } from "../../../shell/web-studio-loaded-save";
 import {
+  isAnswerMissing,
   isSaveUnsettled,
   useSaveStatus,
 } from "../../../shell/web-studio-save-status";
 import { readInstant } from "../../../../../cms/stale-document";
 
+import type { SaveStatus } from "../../../shell/web-studio-save-status";
 import type { DocumentReleaseHeadPayload } from "./use-document-release-head";
 
 export type DocumentPublishControlsProps = {
@@ -274,22 +276,31 @@ function compareLatestSave(
   return latestInstant > openInstant ? "newer" : "older";
 }
 
+const describeWait = (
+  status: SaveStatus | null,
+  save: string,
+  publishing: string,
+): string =>
+  isAnswerMissing(status)
+    ? `We need to confirm ${save} before ${publishing}.`
+    : `Wait for ${save} to finish before ${publishing}.`;
+
 function describeHold(
-  isPending: boolean,
+  status: SaveStatus | null,
   isModified: boolean,
-  pendingMenu: string | null,
+  menu: { label: string; status: SaveStatus | null } | null,
 ): string | null {
-  if (isPending) {
-    return "We need to confirm the save before publishing.";
+  if (isSaveUnsettled(status)) {
+    return describeWait(status, "the save", "publishing");
   }
 
   if (isModified) {
     return "Save your latest draft changes before publishing.";
   }
 
-  return pendingMenu === null
-    ? null
-    : `We need to confirm the save of “${pendingMenu}” before publishing it.`;
+  return menu && isSaveUnsettled(menu.status)
+    ? describeWait(menu.status, `the save of “${menu.label}”`, "publishing it")
+    : null;
 }
 
 export function DocumentPublishControls({
@@ -307,10 +318,8 @@ export function DocumentPublishControls({
   onAccessDenied,
   onChanged,
 }: DocumentPublishControlsProps) {
-  const pending = isSaveUnsettled(
-    useSaveStatus(
-      loadedSaveKey(docKind === "page" ? "pages" : "navigation", docId),
-    ),
+  const saveStatus = useSaveStatus(
+    loadedSaveKey(docKind === "page" ? "pages" : "navigation", docId),
   );
 
   const [publishOpen, setPublishOpen] = useState(false);
@@ -345,8 +354,8 @@ export function DocumentPublishControls({
       ? (headState.siteNavigations.find(({ id }) => id === pairedNavId) ?? null)
       : null;
 
-  const isMenuPending = isSaveUnsettled(
-    useSaveStatus(pairedNav ? loadedSaveKey("navigation", pairedNav.id) : null),
+  const menuStatus = useSaveStatus(
+    pairedNav ? loadedSaveKey("navigation", pairedNav.id) : null,
   );
 
   if (!headState.canPublish) {
@@ -354,9 +363,9 @@ export function DocumentPublishControls({
   }
 
   const hold = describeHold(
-    pending,
+    saveStatus,
     modified,
-    isMenuPending && pairedNav ? pairedNav.label : null,
+    pairedNav && { label: pairedNav.label, status: menuStatus },
   );
 
   const isLive = headState.head?.status === "live";

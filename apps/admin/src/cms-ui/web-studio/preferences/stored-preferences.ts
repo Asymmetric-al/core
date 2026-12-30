@@ -48,6 +48,10 @@ export function createPreferenceSender() {
     const stored = await valueOf(answer.clone());
 
     if (stored === undefined) {
+      if (answer.ok) {
+        throw new TypeError("The stored choices could not be read.");
+      }
+
       return answer;
     }
 

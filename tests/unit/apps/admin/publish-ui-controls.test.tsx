@@ -41,8 +41,10 @@ import { MediaContainButton } from "../../../../apps/admin/src/cms-ui/web-studio
 import { loadedSaveKey } from "../../../../apps/admin/src/cms-ui/web-studio/shell/web-studio-loaded-save";
 import {
   LOST_ANSWER,
+  readSaveStatus,
   settleEarlierSave,
   settleSave,
+  STALE_SAVE,
   startSave,
   useOpenSaveStatus,
 } from "../../../../apps/admin/src/cms-ui/web-studio/shell/web-studio-save-status";
@@ -427,6 +429,42 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
     act(() => settleEarlierSave(key));
     expect(publish.disabled).toBe(false);
     expect(within(dialog).queryByRole("alert")).toBeNull();
+  });
+
+  it("asks to wait while a save is still running, and not to confirm it", async () => {
+    const page = loadedSaveKey("pages", DOC_ID);
+    const menu = loadedSaveKey("navigation", NAV_ID);
+    renderHook(() => useOpenSaveStatus(page));
+    renderHook(() => useOpenSaveStatus(menu));
+    const { chooseMenu, dialog, trigger } = await openPageWithMenu();
+    fireEvent.click(trigger);
+    await chooseMenu();
+
+    const publish = within(dialog).getByRole<HTMLButtonElement>("button", {
+      name: "Publish now",
+    });
+
+    for (const [key, hold] of [
+      [page, "Wait for the save to finish before publishing."],
+      [
+        menu,
+        "Wait for the save of “Main Menu” to finish before publishing it.",
+      ],
+    ] as const) {
+      expect(publish.disabled).toBe(false);
+      act(() => {
+        startSave(key, "One");
+      });
+      expect(publish.disabled).toBe(true);
+      expect(within(dialog).getByRole("alert").textContent).toBe(
+        `Unsaved changes${hold}`,
+      );
+
+      act(() => {
+        settleSave(key, readSaveStatus(key)?.attempt ?? 0, STALE_SAVE);
+      });
+      expect(within(dialog).queryByRole("alert")).toBeNull();
+    }
   });
 
   describe("FR-80: a page that links to pages nobody can open", () => {
