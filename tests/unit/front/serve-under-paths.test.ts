@@ -675,6 +675,20 @@ describe("the enabled rewrites of the dashboards' static files, on raw paths", (
 });
 
 describe("the three next.config.ts files in off and on modes", () => {
+  it("marks preview responses private even when development replaces Cache-Control", async () => {
+    const { nextConfig } = await import("../../../apps/admin/next.config");
+    const rules = await nextConfig.headers?.();
+
+    const preview = rules?.find(
+      (rule) => rule.source === "/web-studio/preview/:path*",
+    );
+
+    expect(preview?.headers).toContainEqual({
+      key: "Cache-Control",
+      value: "private, no-store, no-transform, max-age=0",
+    });
+  });
+
   it("keeps security headers and asset rules and lets the donor proxy handle /home after admission when serve-under-paths is off", async () => {
     vi.stubEnv("CORE_SERVE_UNDER_PATHS", "");
     vi.stubEnv("VERCEL_ENV", "");
@@ -692,6 +706,7 @@ describe("the three next.config.ts files in off and on modes", () => {
       ...securityHeaderRules("admin").map((rule) => rule.source),
       "/api/admin/members/invitations",
       "/api/admin/workers/:assignmentId/invite",
+      "/web-studio/preview/:path*",
       "/invite",
       "/invite/:path*",
       "/auth/link/:path*",
@@ -776,6 +791,7 @@ describe("the three next.config.ts files in off and on modes", () => {
       ...securityHeaderRules("admin").map((rule) => rule.source),
       "/api/admin/members/invitations",
       "/api/admin/workers/:assignmentId/invite",
+      "/web-studio/preview/:path*",
       "/invite",
       "/invite/:path*",
       "/auth/link/:path*",

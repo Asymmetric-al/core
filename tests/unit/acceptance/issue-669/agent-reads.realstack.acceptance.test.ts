@@ -40,6 +40,7 @@ import {
   books,
   claimName,
   connect,
+  switchOffAddressTriggers,
 } from "./agent-proof-harness";
 import {
   ADMITTED,
@@ -155,6 +156,7 @@ const PAPER: readonly [
     "credential",
     "address",
     async (db, { tenant, website }) => {
+      await switchOffAddressTriggers(db);
       await claimName(db, { tenant, site: website.site }, "c.example");
       await db.query(
         "UPDATE public.sites SET primary_domain = $2 WHERE id = $1",

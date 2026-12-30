@@ -422,3 +422,288 @@ describe("retired allowlist paths fail the gate after WP6 part 2a removes them",
     },
   );
 });
+
+describe("one audience for ordinary website content", () => {
+  const page = "apps/donor/app/(public)/(solid)/[[...cmsSlug]]/page.tsx";
+  const helper = "apps/donor/lib/section.ts";
+
+  const request =
+    'import { headers } from "next/headers"; const values = await headers();';
+
+  const releaseField =
+    'import { RELEASE_ID_HEADER } from "@asym/auth/request-headers";';
+
+  it.each([
+    [page, 'import h = require("next/headers");'],
+    [page, 'import { QueryProvider } from "@asym/database/providers";'],
+    [
+      page,
+      'import { isOrganizationNameRequest } from "@asym/auth/organization-name";',
+    ],
+    [page, 'import { useSearchParams as query } from "next/navigation";'],
+    [page, "useSearchParams()"],
+    [page, 'import { isCoreName } from "@asym/auth/core-names";'],
+    [page, "navigator.language"],
+    [page, "window.navigator.languages"],
+    [page, `${request} values.get("x-unknown");`],
+    [page, `${request} values.get(ROLE_HEADER);`],
+    [page, `${request} values.has("x-country");`],
+    [page, `${request} values.get(PATHNAME_HEADER);`],
+    [page, `${request} values.forEach(add);`],
+    [page, `${request} choose(values);`],
+    [page, `${request} choose({ values });`],
+    [
+      page,
+      `${request} choose(values); function Items() { const values = ["a", "b"]; return values.join(", "); }`,
+    ],
+    [
+      page,
+      `${request} choose({ values }); function Items() { const values = []; }`,
+    ],
+    [page, `${request} choose(headers);`],
+    [page, `${request} const { get } = values;`],
+    [page, `${request} Object.fromEntries(await headers());`],
+    [
+      page,
+      'import { headers as read } from "next/headers"; (await read()).get("cookie");',
+    ],
+    [page, "export default async function Page({ searchParams }) {}"],
+    [page, 'const { ["searchParams"]: query } = input;'],
+    [page, "let query; ({ searchParams: query } = input);"],
+    [page, "let searchParams; ({ searchParams } = input);"],
+    [page, "const Page = async (props) => choose(await props.searchParams);"],
+    [
+      page,
+      "export default async function Page(input) { return (await input.searchParams).campaign; }",
+    ],
+    [
+      page,
+      "function Page(input) { const { searchParams: query } = input; return query; }",
+    ],
+    [
+      page,
+      'const link = new URL(path); function Page(link) { return link["searchParams"]; }',
+    ],
+    [page, "const data = { searchParams: query }; choose(data.searchParams);"],
+    [
+      page,
+      'const labels = { cookies: "Policy" }; function Page(labels) { return labels.cookies; }',
+    ],
+    [page, "new URLSearchParams(window.location.search)"],
+    [page, 'new URL(window.location.href).searchParams.get("campaign")'],
+    [page, "const { searchParams } = new URL(document.URL);"],
+    [page, 'new URL("", location.href).searchParams.get("campaign")'],
+    [
+      page,
+      `const address = new URL(\`\${window.location}\`); show(address.search);`,
+    ],
+    [
+      page,
+      'const here = window.location.href; const link = new URL(here); link.searchParams.get("campaign");',
+    ],
+    [
+      page,
+      `${request} const RELEASE_ID_HEADER = "cookie"; values.get(RELEASE_ID_HEADER);`,
+    ],
+    [
+      page,
+      `${request} ${releaseField} function read(RELEASE_ID_HEADER) { return values.get(RELEASE_ID_HEADER); }`,
+    ],
+    [
+      page,
+      `${request} import { RELEASE_ID_HEADER } from "./fields"; values.get(RELEASE_ID_HEADER);`,
+    ],
+    [
+      page,
+      `${request} const publicRequestHost = (list) => list.get("x-group"); publicRequestHost(values);`,
+    ],
+    [page, "const { search } = location;"],
+    [page, "const { cookie: state } = document;"],
+    [page, "const { languages } = window.navigator;"],
+    [page, 'window.localStorage.getItem("campaign")'],
+    [page, "sessionStorage.length"],
+    [page, 'fetch("/api/donor/portal")'],
+    [page, 'const endpoint = "/api/donor/portal"; fetch(endpoint);'],
+    [page, `const endpoint = \`/api/donor/\${section}\`;`],
+    [page, 'read(new URL("/api/donor/portal", origin));'],
+    [page, `window.fetch(\`/api/donor/\${section}\`)`],
+    [page, 'import value, { type Auth } from "@asym/auth/context";'],
+    ["packages/ui/components/public/card.jsx", 'import "./experiments";'],
+    [page, 'import { cookies as state } from "next/headers";'],
+    [page, 'import { hasPermission } from "@/lib/context";'],
+    [page, 'import { hasRole } from "@/lib/context";'],
+    [page, 'import mixed, { headers } from "next/headers";'],
+    [page, 'import * as request from "next/headers";'],
+    [
+      page,
+      'import { headers } from "next/headers"; (await headers()).get("cookie");',
+    ],
+    [page, 'document.cookie.includes("campaign")'],
+    [page, 'import { useAuth } from "@asym/ui/hooks";'],
+    [
+      "apps/admin/src/cms/publish-serializer.ts",
+      'import "@asym/auth/context";',
+    ],
+    [
+      "packages/api/src/cms/public/release.ts",
+      'import("@asym/database/supabase/server");',
+    ],
+    [
+      "packages/api/src/cms/public/site.ts",
+      'require("../../shared/request-session-client");',
+    ],
+    ["packages/api/src/cms/public/frames.ts", 'export * from "./permissions";'],
+    ["packages/lib/cms/public-menu.ts", 'import "./roles";'],
+    ["packages/ui/components/public/blocks/list.tsx", 'import "./segments";'],
+    [
+      "packages/ui/components/public/navbar.tsx",
+      'import { geolocation } from "@vercel/functions";',
+    ],
+    [
+      "apps/donor/app/layout.tsx",
+      'import { SessionRetainedDraftProvider } from "@asym/ui/hooks";',
+    ],
+  ])("keeps visitor inputs out of %s through %s", (file, source) => {
+    const result = collectCmsPublicSoleEntryViolationsFromSources(
+      [file],
+      new Map([[file, source]]),
+    );
+
+    expect(result.join("\n")).toContain("[visitor-input]");
+  });
+
+  it.each([
+    'export * from "@asym/auth/use-auth";',
+    'fetch("/api/donor/portal");',
+    `fetch(\`/api/donor/\${section}\`);`,
+    'const endpoint = "/api/auth/session";',
+    'import("@asym/auth/session-profile");',
+    'const variant = require("next/headers");',
+    'import "./experiments";',
+    'import { currentUser } from "./people";',
+    'import { headers } from "next/headers";',
+    'import { getUser } from "./account";',
+  ])("follows aliases, exports and cycles to %s", (source) => {
+    const result = collectCmsPublicSoleEntryViolationsFromSources(
+      [page],
+      new Map([
+        [page, 'import "@/lib/section";'],
+        [helper, 'export * from "./item";'],
+        ["apps/donor/lib/item.ts", `import "./section";\n${source}`],
+      ]),
+    );
+
+    expect(result).toHaveLength(1);
+    expect(result[0]).toContain("apps/donor/lib/item.ts:2:");
+  });
+
+  it.each([
+    "x-asym-role-class",
+    "sec-ch-ua-model",
+    "forwarded",
+    "x-country",
+    "cloudfront-viewer-country",
+    "cf-ipcountry",
+    "x-vercel-ip-country",
+  ])("follows the UI alias and explains the dependency on %s", (header) => {
+    const menu = "packages/ui/components/public/menu.tsx";
+    const part = "packages/ui/lib/part.jsx";
+    const call = `values.has("${header}")`;
+
+    const violations = collectCmsPublicSoleEntryViolationsFromSources(
+      [menu],
+      new Map([
+        [menu, 'import part = require("@/lib/part");'],
+        [part, call],
+      ]),
+    );
+
+    expect(violations).toHaveLength(1);
+    expect(violations[0]).toContain(`${menu} -> ${part}`);
+    expect(violations[0]).toContain(call);
+    expect(violations[0]).toContain("published");
+  });
+
+  it("skips type dependencies and allows policy text and URL helpers", () => {
+    const result = collectCmsPublicSoleEntryViolationsFromSources(
+      [page],
+      new Map([
+        [
+          page,
+          'import { type User } from "@asym/auth/context"; export { type Details } from "@/lib/section"; import "./url-segments"; const label = "Cookie";',
+        ],
+        [helper, "document.cookie"],
+        ["packages/auth/context.ts", "navigator.languages"],
+      ]),
+    );
+
+    expect(result).toEqual([]);
+  });
+
+  it("allows checkout to read its own query", () => {
+    const file = "apps/donor/app/(public)/(solid)/checkout/page.tsx";
+    expect(
+      collectCmsPublicSoleEntryViolationsFromSource(
+        file,
+        'import {useSearchParams} from "next/navigation";',
+      ),
+    ).toEqual([]);
+  });
+
+  it("allows path classification and URL parsing in shared modules", () => {
+    const shared = [
+      'export const routes = ["/api/health", "/api/csp-report"];',
+      'function video(url: URL) { return url.searchParams.get("v"); }',
+      "function parse(link) { let parsed: URL; parsed = new URL(link); return parsed.searchParams; }",
+    ].join("\n");
+
+    expect(
+      collectCmsPublicSoleEntryViolationsFromSources(
+        [page],
+        new Map([
+          [
+            page,
+            'import "@/lib/section"; const blocked = path.startsWith("/api/");',
+          ],
+          [helper, shared],
+        ]),
+      ),
+    ).toEqual([]);
+  });
+
+  it("accepts the host adapter, the listed release fields, a type-only reference and an ordinary map", () => {
+    const source = `${request} ${releaseField} import { publicRequestHost } from "@/lib/public-release-request"; import type { User } from "./users"; (await headers()).get("host"); publicRequestHost(values); values.get(RELEASE_ID_HEADER); sections.get("about"); new URL(link).searchParams.get("fund");`;
+
+    expect(
+      collectCmsPublicSoleEntryViolationsFromSources(
+        [page],
+        new Map([[page, source]]),
+      ),
+    ).toEqual([]);
+  });
+
+  it.each([
+    `${request} values.get("host"); function Items(values: string[]) { return values.join(", "); }`,
+    `${request} function Items(headers) { return headers.map(render); }`,
+    `${request} import { RELEASE_ID_HEADER as release } from "@asym/auth/request-headers"; values.get(release);`,
+    'function Venue({ location }) { return new URL(location.map).searchParams.get("place"); }',
+    'const link = new URL(path, origin); link.searchParams.get("fund");',
+    'const labels = { cookies: "Cookie policy" }; const { cookies } = labels; const link = <a href="/cookies">{cookies}</a>;',
+    'const labels = { cookie: "Policy", language: "English" } as const; show(labels.cookie, labels.language);',
+    'const link = new URL(path); link.searchParams.get("fund");',
+    "const link = new URL(path); const { searchParams } = link; show(searchParams);",
+    "const { searchParams: query } = new URL(path);",
+    "let query; ({ searchParams: query } = new URL(path));",
+    'const link = <a href="/api-docs">Learn about /api/ here</a>;',
+    'const copy = "Read about /api/ here"; const address = "/api/cms/public/pages";',
+    `const image = \`/api/media/\${asset}?variant=w320\`;`,
+    'function Form({search}) { const cookies = "Policy"; return <input name="language" value={search} />; }',
+  ])("accepts public data in its own scope through %s", (source) => {
+    expect(
+      collectCmsPublicSoleEntryViolationsFromSources(
+        [page],
+        new Map([[page, source]]),
+      ),
+    ).toEqual([]);
+  });
+});

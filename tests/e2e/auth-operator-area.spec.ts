@@ -4,7 +4,7 @@ import { existsSync, readFileSync, statSync } from "node:fs";
 
 import { AxeBuilder } from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
-import type { BrowserContext, Page, Request, Response } from "@playwright/test";
+import type { Page, Request, Response } from "@playwright/test";
 import { z } from "zod";
 
 import {
@@ -13,6 +13,7 @@ import {
   createConfirmedUser,
   deleteUser,
   readAuthMailEnv,
+  sessionAccessToken,
   uniqueTestEmail,
   waitForHydratedForm,
   warmUpRoutes,
@@ -46,8 +47,6 @@ const VOLATILE_HEADERS = new Set([
 ]);
 
 type Person = { userId: string; email: string; password: string };
-
-const sessionCookieSchema = z.object({ access_token: z.string().optional() });
 
 const operatorSessionResponseSchema = z.looseObject({
   operator_id: z.string().optional(),
@@ -177,48 +176,6 @@ function comparableHeaders(headers: Record<string, string>) {
   return Object.entries(headers)
     .filter(([name]) => !VOLATILE_HEADERS.has(name))
     .sort(([a], [b]) => (a < b ? -1 : 1));
-}
-
-function sessionAccessToken(
-  cookies: Awaited<ReturnType<BrowserContext["cookies"]>>,
-): string {
-  const chunks = new Map<string, [number, string][]>();
-
-  for (const cookie of cookies) {
-    const match = /^(sb-.+-auth-token)(?:\.(\d+))?$/.exec(cookie.name);
-
-    if (!match) {
-      continue;
-    }
-
-    const cookieKey = requireValue(match[1], "auth cookie name");
-    const parts = chunks.get(cookieKey) ?? [];
-    parts.push([Number(match[2] ?? 0), cookie.value]);
-    chunks.set(cookieKey, parts);
-  }
-
-  const [parts] = [...chunks.values()];
-
-  if (!parts) {
-    throw new Error("the browser holds no Supabase session cookie");
-  }
-
-  const joined = parts
-    .sort(([a], [b]) => a - b)
-    .map(([, value]) => value)
-    .join("");
-
-  const text = joined.startsWith("base64-")
-    ? Buffer.from(joined.slice("base64-".length), "base64url").toString("utf-8")
-    : decodeURIComponent(joined);
-
-  const session = sessionCookieSchema.parse(JSON.parse(text));
-
-  if (!session.access_token) {
-    throw new Error("the session cookie holds no token");
-  }
-
-  return session.access_token;
 }
 
 async function operatorSessionCheck(stack: AuthMailEnv, token: string) {

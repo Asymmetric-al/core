@@ -22,6 +22,8 @@ import path from "node:path";
 import { assert, describe, expect, it } from "vitest";
 import { z } from "zod";
 
+import { builtInThisRun } from "../../../scripts/e2e/donor-build.mjs";
+import { runPublicSuites } from "../../../scripts/e2e/run-public-release.mjs";
 import { discoverSuites } from "../../../scripts/github/run-local-stack-suites.mjs";
 import {
   SETUP_AND_BROWSER_READY,
@@ -119,7 +121,9 @@ describe("Local Supabase Stack workflow: the replay matches the platform's image
 
     for (const filePath of [
       "playwright.public-release.config.ts",
+      "playwright.public-visitors.config.ts",
       "tests/e2e/public-release.spec.ts",
+      "tests/e2e/public-visitors.spec.ts",
       "tests/e2e/public-site-frames.spec.ts",
       "tests/e2e/helpers/public-release.ts",
       "scripts/e2e/run-public-release.mjs",
@@ -137,9 +141,13 @@ describe("Local Supabase Stack workflow: the replay matches the platform's image
 
     expect(workflow).toContain("test-results/public-release/");
     const config = readFileSync("playwright.public-release.config.ts", "utf-8");
-    expect(config).toContain(
-      'testMatch: ["**/public-release.spec.ts", "**/public-site-frames.spec.ts"]',
-    );
+
+    expect(config).not.toContain("public-visitors");
+    expect(config).not.toContain("public-auth-outage");
+
+    for (const spec of ["public-release", "public-site-frames"]) {
+      expect(config).toContain(`"**/${spec}.spec.ts"`);
+    }
 
     for (const opened of [
       'GUEST_GIVING_ENABLED: "true"',
@@ -149,6 +157,46 @@ describe("Local Supabase Stack workflow: the replay matches the platform's image
       'STRIPE_SECRET_KEY: ""',
     ]) {
       expect(config).toContain(opened);
+    }
+  });
+
+  it.each([
+    [3, 4, 3],
+    [0, 2, 2],
+    [0, 0, 0],
+  ])(
+    "runs both public suites and keeps the first failure (%i, %i)",
+    (first, second, expected) => {
+      const configs: string[] = [];
+
+      const status = runPublicSuites((config: string) => {
+        configs.push(config);
+
+        return configs.length === 1 ? first : second;
+      });
+
+      expect(configs).toEqual([
+        "playwright.public-release.config.ts",
+        "playwright.public-visitors.config.ts",
+      ]);
+      expect(status).toBe(expected);
+    },
+  );
+
+  it("reuses a donor build only when the same run made it", () => {
+    const directory = mkdtempSync(path.join(os.tmpdir(), "core-donor-build-"));
+    const file = path.join(directory, "BUILD_ID");
+    const before = String(Date.now() - 60_000);
+
+    try {
+      expect(builtInThisRun(file, before)).toBe(false);
+      writeFileSync(file, "build");
+      expect(builtInThisRun(file, before)).toBe(true);
+      expect(builtInThisRun(file, String(Date.now() + 60_000))).toBe(false);
+      expect(builtInThisRun(file, undefined)).toBe(false);
+      expect(builtInThisRun(file, "")).toBe(false);
+    } finally {
+      rmSync(directory, { recursive: true });
     }
   });
 
