@@ -6,6 +6,7 @@ import { ImportSteps } from "../../../../apps/admin/features/data-tools/import-p
 import { QueryClientProvider } from "../../../../apps/admin/node_modules/@tanstack/react-query/build/modern/index.js";
 import { NuqsTestingAdapter } from "../../../../apps/admin/node_modules/nuqs/dist/adapters/testing.js";
 import type {
+  ConfirmedAnswer,
   DecidedAnswer,
   ImportAnswer,
   OutcomesAnswer,
@@ -100,7 +101,10 @@ export const importWith = (
     needsFixing: counts.needs_fixing ?? 0,
   },
   outcomes: NO_OUTCOMES,
+  whatChanged: null,
   confirm: null,
+  confirmUnchecked: false,
+  accessEnds: null,
   notice: null,
   prepared: PREPARED,
   ...changes,
@@ -161,6 +165,7 @@ export const pageOf = (
 });
 
 type Body =
+  | ConfirmedAnswer
   | DecidedAnswer
   | ImportAnswer
   | OutcomesAnswer

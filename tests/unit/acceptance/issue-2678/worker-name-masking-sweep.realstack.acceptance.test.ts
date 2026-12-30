@@ -26,6 +26,7 @@ import {
   maskedWords,
   organizationFundName,
   recurringSql,
+  supportSql,
   sweepFixtureSql,
   sweepIds,
   workerNames,
@@ -807,6 +808,23 @@ const READERS = {
           )(org, x),
       ),
   },
+  "tenant_guard.read_field_support_people(uuid,uuid,uuid)": {
+    audience: "public",
+    calls: asStaff(
+      (o) =>
+        `select public.read_field_support_people(${t(o)}, '${ids[o].supportAssignment}', null) as r`,
+      { capability: "field_accounts.view_assignments" },
+      staffWorkerNames,
+    ),
+    cross: (org, x) =>
+      [t(x), t(org)].flatMap((tenant) =>
+        crossAs(
+          { kind: "staff", role: "finance" },
+          () =>
+            `select public.read_field_support_people(${tenant}, '${ids[x].supportAssignment}', null) as r`,
+        )(org, x),
+      ),
+  },
   "tenant_guard.read_field_support_sources(uuid,uuid,text,uuid,text,text,uuid)":
     {
       audience: "public",
@@ -875,6 +893,10 @@ const NOT_CALLED = {
     "the withheld names themselves; only its owner may run it, and issue-2671/fund-names.realstack covers what its two callers answer",
   "public.fund_names_to_review()":
     "lists organization funds whose typed name or note holds a withheld name, on purpose, to staff holding safety.restrict_publication; issue-2671/fund-names.realstack covers it",
+  "tenant_guard.running_heavy_job(uuid)":
+    "needs a running import; names the person who started it, or nobody when that person is restricted or high risk; issue-2571/one-heavy-job.realstack covers both",
+  "tenant_guard.read_data_import(uuid,uuid)":
+    "needs an import that waits for a running one; names a person only through tenant_guard.running_heavy_job, covered in the same suite",
   "authz.post_comment_author_names(uuid)":
     "reached through post_comments_for_reader, swept here",
 } satisfies Record<string, string>;
@@ -882,6 +904,8 @@ const NOT_CALLED = {
 const SERVES_NO_WORKER_NAME = {
   "public.checkout_payment_state(text,text,uuid,uuid,boolean,uuid,uuid,uuid,text)":
     "returns only the payment state for an individual checkout, with no names",
+  "tenant_guard.confirm_data_import(uuid,uuid,uuid,integer,integer,boolean)":
+    "the import's own record; asks tenant_guard.running_heavy_job only whether an import runs",
   "public.worker_public_display_name(text,text,text)":
     "a pure function of the names it is given",
   "public.worker_public_profile(public.missionaries)":
@@ -1034,6 +1058,8 @@ const SERVES_NO_WORKER_NAME = {
     "a legal entity's name",
   "tenant_guard.read_field_support_assignments(uuid,uuid)":
     "the names finance staff gave support assignments, for finance staff and administrators only, and legal entities' names",
+  "tenant_guard.read_own_support_accounts(uuid)":
+    "legal entities' names and currencies of the caller's own support accounts; no name of anyone",
   "tenant_guard.create_field_support_assignment(uuid,uuid,text,text,bigint,boolean,uuid,uuid)":
     "ids and a currency, never the name it was given",
   "tenant_guard.set_field_support_source(uuid,uuid,uuid,jsonb,uuid,uuid)":
@@ -1215,6 +1241,7 @@ describe.skipIf(!ADMIN_URL)(
           ...recurringSql(o),
           ...commentSql(o),
           ...booksSql(o),
+          ...supportSql(o),
         ]) {
           await db.query(sql);
         }

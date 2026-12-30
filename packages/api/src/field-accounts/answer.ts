@@ -95,3 +95,69 @@ export const supportAssignmentCreatedSchema = z.object({
 export type SupportAssignmentCreated = z.infer<
   typeof supportAssignmentCreatedSchema
 >;
+
+export const supportAssociationEndReasonSchema = z.enum([
+  "no_longer_takes_part",
+  "recorded_in_error",
+]);
+
+export type SupportAssociationEndReason = z.infer<
+  typeof supportAssociationEndReasonSchema
+>;
+
+const supportPersonSchema = z.object({
+  personId: z.string(),
+  workerId: z.string().nullable(),
+  name: z.string(),
+  associations: z.array(
+    z.object({
+      participantId: z.string(),
+      startsAt: z.string(),
+      endsAt: z.string().nullable(),
+      reason: supportAssociationEndReasonSchema.nullable(),
+    }),
+  ),
+  access: z.array(
+    z.object({
+      membershipId: z.string(),
+      grantVersion: z.guid(),
+      grantedAt: z.string(),
+    }),
+  ),
+});
+
+export type SupportPerson = z.infer<typeof supportPersonSchema>;
+
+export const supportPeopleAnswerSchema = z.object({
+  people: z.array(supportPersonSchema),
+  hasMore: z.boolean(),
+  observedAt: z.string(),
+});
+
+export type SupportPeopleAnswer = z.infer<typeof supportPeopleAnswerSchema>;
+
+export const supportAccessBlockSchema = z.enum([
+  "no_login",
+  "several_logins",
+  "own_access",
+]);
+
+export type SupportAccessBlock = z.infer<typeof supportAccessBlockSchema>;
+
+export const supportPersonConflictSchema = z.enum([
+  "command_reused",
+  "already_associated",
+  "already_ended",
+  "grant_changed",
+]);
+
+export type SupportPersonConflict = z.infer<typeof supportPersonConflictSchema>;
+
+export const supportPersonSavedSchema = z.object({
+  outcome: z.enum(["applied", "exact_replay"]),
+  association: z.enum(["started", "ended", "unchanged"]),
+  access: z.enum(["given", "withdrawn", "unchanged", "blocked"]),
+  accessProblem: supportAccessBlockSchema.nullable(),
+});
+
+export type SupportPersonSaved = z.infer<typeof supportPersonSavedSchema>;

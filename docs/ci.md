@@ -1005,7 +1005,7 @@ Replaying 14 successful merge groups from 26 December 2026 projects a drop from 
 
 ### `test-e2e` and `test-e2e-cms` (needs: `test-e2e-smoke`)
 
-The two jobs start together after browser smoke. Each has a fresh Postgres service, SQL and Payload migrations, the demo seed, CMS fixtures, and its own donor and admin servers on ports 3005 and 3030. Both use the hermetic Supabase placeholder and the seeded demo organization. Donor CMS reads go to the local admin server. Playwright reuses the running servers.
+The two jobs start together after browser smoke. Each has a fresh Postgres service, SQL and Payload migrations, the demo seed, CMS fixtures, and its own donor and admin servers on ports 3005 and 3030. Both use the hermetic Supabase placeholder and the seeded demo organization. The donor server reads published pages through Supabase, never from the admin server, so neither job covers a live release; `bun run test:e2e:public-release` does, on a real local stack. Playwright reuses the running servers.
 
 - `test-e2e` runs the demo auth preflight and `bun run test:e2e:production-gate` with a ten-minute limit. Usability, donation and Support Hub already run in Chromium in the prerequisite smoke job. The extended job covers layout, accessibility, shared controls, tenant addresses, request scope, Data Tools, the admin and missionary boneyards, and the missionary account frame. It uploads `playwright-report` and `test-e2e-dev-logs` on failure or cancellation.
 - `test-e2e-cms` runs `bun run test:e2e:cms --project=chromium` before `bun run test:e2e:web-studio-tenant`. The first step warms the Web Studio views. The second runs the tenant race cases with zero retries. The steps have ten and twenty minutes respectively. On failure or cancellation, `test-e2e-cms-report` contains the reports, test results and both server logs.
@@ -1250,7 +1250,7 @@ the secrets it needs by name and the owner's steps to switch it on, is
 
 The workflow runs on every pull request, every merge group and manual dispatch, with no path filter (AL-2671), so its three required checks, `local-supabase`, `local-supabase-auth-mail-a` and `local-supabase-auth-mail-b`, report on every change (see [Branch protection](#branch-protection)). On a same-repository pull request they report `skipped` and run in the merge queue instead. A newer push to a pull request cancels its older run; a manual run or one in a merge group is never cancelled.
 
-Six jobs start in parallel on independent stacks. `local-supabase` runs the release replay, fingerprint comparison, database proofs and guest giving. Five jobs divide the auth-mail Playwright specs between them, each with one worker and zero retries. `local-supabase-auth-mail-a` includes the seeded CMS journey with `CMS_LOCAL_STRICT=1`. `local-supabase-auth-mail-b-1` runs the session-cookie spec alone. Jobs `-b-2` through `-b-4` share the remaining specs. Each failed job records its own artifacts.
+Six jobs start in parallel on independent stacks. `local-supabase` runs the release replay, fingerprint comparison, database proofs and guest giving. Five jobs divide the auth-mail Playwright specs between them, each with one worker and zero retries. `local-supabase-auth-mail-a` runs both `cms-local-happy-path.spec.ts` and `cms-scope.local.spec.ts` once in `auth-mail-admin` with `CMS_LOCAL_STRICT=1` and the disposable seed login. The latter uses the public-release donor server on that same stack. Before a browser opens, verification checks the services, sign-ins, migration ledgers and A1/A2/B1 fixtures. The runner fails if a required CMS case is missing, skipped or filtered out. `local-supabase-auth-mail-b-1` runs the session-cookie spec alone. Jobs `-b-2` through `-b-4` share the remaining specs. Each failed job records its own artifacts.
 
 `local-supabase-auth-mail-b` runs no test. It is the required check for `-b-1` through `-b-4` (AL-3450). It fails unless all four succeeded. Its log lists every result and names the first failed, cancelled or skipped job on a `Root cause:` line. Use "Re-run failed jobs" to retry the failed mail job and then the gate.
 
@@ -1536,9 +1536,8 @@ variables, the preview testing flag and their Next.js configuration helpers.
 For the compile-only job, the build dispatcher omits `GITHUB_SHA` and sets
 `SENTRY_RELEASE=ci-compile` so unchanged apps can reuse a prior result.
 An explicit Sentry release or upload token preserves the original environment.
-Deployments run the app build scripts directly. Donor also hashes
-`CMS_BASE_URL` because it controls image origins. Package builds that run
-TSRS hash its launcher and invocation helper.
+Deployments run the app build scripts directly. Package builds that run TSRS
+hash its launcher and invocation helper.
 
 ### Workspace package resolution in unit tests
 

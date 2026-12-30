@@ -22,6 +22,7 @@ const organization: Organization = {
   year: 2026,
   staff: person,
   operator: person,
+  finance: person,
   donor: person,
   missionary: person,
   rows: new Map(),

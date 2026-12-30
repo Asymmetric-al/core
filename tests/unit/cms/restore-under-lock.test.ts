@@ -348,7 +348,11 @@ describe("item zero #2839 #2: restoring a published page version writes a draft 
     const updated = runBeforeValidate(req, "update", { _status: "published" });
     expect(updated._status).toBe("published");
     expect(ruleCheck(req, "update", updated)).toEqual([
-      expect.objectContaining({ path: "_status" }),
+      expect.objectContaining({
+        path: "_status",
+        message:
+          "Web Studio saves changes to a page as a draft. Use Publish to make them public.",
+      }),
     ]);
 
     const createReq = await pageRequest(actorUser);
@@ -359,7 +363,11 @@ describe("item zero #2839 #2: restoring a published page version writes a draft 
 
     expect(created._status).toBe("published");
     expect(ruleCheck(createReq, "create", created)).toEqual([
-      expect.objectContaining({ path: "_status" }),
+      expect.objectContaining({
+        path: "_status",
+        message:
+          "Web Studio saves changes to a page as a draft. Use Publish to make them public.",
+      }),
     ]);
   });
 

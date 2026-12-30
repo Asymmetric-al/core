@@ -556,9 +556,9 @@ describe("ci-integration workflow contract", () => {
   // hosted), the test steps take about 14 minutes hosted, about 19 with the
   // setup steps, inside 30; a job that reaches its limit now still uploads
   // its evidence (the upload runs on cancellation).
-  it.each(browserJobs)("%s points CMS reads at its admin server", (id) => {
+  it.each(browserJobs)("%s points the browser at its admin server", (id) => {
     const job = browserJob(id);
-    expect(workflowEnvSchema.parse(job.env).CMS_BASE_URL).toBe(
+    expect(workflowEnvSchema.parse(job.env).PLAYWRIGHT_ADMIN_BASE_URL).toBe(
       `http://127.0.0.1:${devServerPort(job, "admin")}`,
     );
   });

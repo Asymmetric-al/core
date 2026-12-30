@@ -228,7 +228,7 @@ const STAGE_INPUT_SAMPLES = {
     "docs/security/service-role-client-allowlist.json",
   ],
   "verify-data-boundary": [
-    "apps/donor/lib/cms/client.ts",
+    "apps/donor/lib/public-release-request.ts",
     "packages/api/src/admin/comments/comment.ts",
     "scripts/cms/local-bootstrap.mjs",
     ".env.example",

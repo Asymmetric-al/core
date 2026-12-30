@@ -30,7 +30,7 @@ describe("#492 criterion 6: multi-hat resolves only the selected context", () =>
     ["donor", []],
     ["missionary", H.MISSIONARY],
   ])(
-    "criterion 6: a selected %s assignment resolves to its own %j, nothing of the finance staff the person also holds (D-18, AL-2678 WP5 rest: a missionary holds partners.add)",
+    "criterion 6: a selected %s assignment resolves to its own %j, nothing of the finance staff the person also holds (D-18, AL-2678 WP5 rest: a missionary holds partners.add; AL-1137: and field_accounts.view_own)",
     async (role, own) => {
       const { resolve, arity } = await loadResolver();
       const selected = H.assignment(role, null);

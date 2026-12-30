@@ -633,8 +633,7 @@ export function describeDirectUpload(
           const result =
             end === "confirmed"
               ? await s.commands.confirm(s.caller(), {
-                  operationId: crypto.randomUUID(),
-                  importId: draft.id,
+                  ...target(draft),
                   planRevision: 1,
                 })
               : await sendFile(s, target(draft), "Name\nAna");

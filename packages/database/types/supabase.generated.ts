@@ -8656,14 +8656,17 @@ export type Database = {
           not_written_count: number;
           plan_revision: number | null;
           plan_sha256: string | null;
+          plan_started_at: string | null;
           profile_id: string | null;
           profile_version: string | null;
+          replaced_counts: Json | null;
           retention_class: Database["public"]["Enums"]["imports_migration_retention_class"];
           reviewed_plan_revision: number | null;
           revision: number;
           row_count: number | null;
           schema_version: number | null;
           source_namespace_id: string | null;
+          started_at: string | null;
           status: string;
           tenant_id: string;
           update_count: number | null;
@@ -8716,14 +8719,17 @@ export type Database = {
           not_written_count?: number;
           plan_revision?: number | null;
           plan_sha256?: string | null;
+          plan_started_at?: string | null;
           profile_id?: string | null;
           profile_version?: string | null;
+          replaced_counts?: Json | null;
           retention_class: Database["public"]["Enums"]["imports_migration_retention_class"];
           reviewed_plan_revision?: number | null;
           revision?: number;
           row_count?: number | null;
           schema_version?: number | null;
           source_namespace_id?: string | null;
+          started_at?: string | null;
           status?: string;
           tenant_id: string;
           update_count?: number | null;
@@ -8775,14 +8781,17 @@ export type Database = {
           not_written_count?: number;
           plan_revision?: number | null;
           plan_sha256?: string | null;
+          plan_started_at?: string | null;
           profile_id?: string | null;
           profile_version?: string | null;
+          replaced_counts?: Json | null;
           retention_class?: Database["public"]["Enums"]["imports_migration_retention_class"];
           reviewed_plan_revision?: number | null;
           revision?: number;
           row_count?: number | null;
           schema_version?: number | null;
           source_namespace_id?: string | null;
+          started_at?: string | null;
           status?: string;
           tenant_id?: string;
           update_count?: number | null;
@@ -20540,7 +20549,9 @@ export type Database = {
       };
       confirm_data_import: {
         Args: {
+          p_expected_revision: number | null;
           p_import_id: string | null;
+          p_may_wait: boolean | null;
           p_operation_id: string | null;
           p_plan_revision: number | null;
           p_tenant_id: string;
@@ -22464,6 +22475,10 @@ export type Database = {
       };
       list_due_eve_engineering_monitors: {
         Args: { p_limit: number | null; p_now: string | null };
+        Returns: Json;
+      };
+      list_given_up_import_starts: {
+        Args: { p_limit: number | null };
         Returns: Json;
       };
       list_import_legal_holds: { Args: { p_tenant_id: string }; Returns: Json };
@@ -24565,6 +24580,14 @@ export type Database = {
         Args: { p_before: string | null; p_tenant_id: string };
         Returns: Json;
       };
+      read_field_support_people: {
+        Args: {
+          p_before: string | null;
+          p_support_id: string | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
       read_field_support_sources: {
         Args: {
           p_after_id: string | null;
@@ -24705,6 +24728,10 @@ export type Database = {
         Args: { p_tenant_id: string };
         Returns: Json;
       };
+      read_own_support_accounts: {
+        Args: { p_tenant_id: string };
+        Returns: Json;
+      };
       read_party_restricted: {
         Args: { p_party_id: string | null };
         Returns: {
@@ -24794,6 +24821,13 @@ export type Database = {
       };
       read_tenant_domain_onboarding: {
         Args: { p_tenant_id: string };
+        Returns: Json;
+      };
+      read_waiting_import: {
+        Args: {
+          p_dispatch_request_id: string | null;
+          p_expected_tenant_id: string;
+        };
         Returns: Json;
       };
       read_workspace_guide: { Args: { p_tenant_id: string }; Returns: Json };
@@ -25561,6 +25595,13 @@ export type Database = {
         };
         Returns: Json;
       };
+      request_waiting_import: {
+        Args: {
+          p_dispatch_request_id: string | null;
+          p_expected_tenant_id: string;
+        };
+        Returns: Json;
+      };
       reserve_login_finish: {
         Args: { p_user_id: string | null };
         Returns: Json;
@@ -25867,6 +25908,15 @@ export type Database = {
           isOneToOne: true;
           isSetofReturn: false;
         };
+      };
+      save_field_support_person: {
+        Args: {
+          p_command_id: string | null;
+          p_correlation_id: string | null;
+          p_request: Json | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
       };
       save_ministry_update: {
         Args: {
@@ -27213,6 +27263,13 @@ export type Database = {
         Args: { p_account_id: string | null };
         Returns: Json;
       };
+      start_waiting_import: {
+        Args: {
+          p_dispatch_request_id: string | null;
+          p_expected_tenant_id: string;
+        };
+        Returns: Json;
+      };
       starting_guide_invitation_hidden: {
         Args: { p_tenant_id: string };
         Returns: boolean;
@@ -27242,6 +27299,15 @@ export type Database = {
           p_code: string | null;
           p_dispatch_request_id: string | null;
           p_fencing_token?: number | null;
+        };
+        Returns: Json;
+      };
+      stop_import_job: {
+        Args: {
+          p_code: string | null;
+          p_dispatch_request_id: string | null;
+          p_expected_tenant_id: string;
+          p_only_waiting: boolean | null;
         };
         Returns: Json;
       };

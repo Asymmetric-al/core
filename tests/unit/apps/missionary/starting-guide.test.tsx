@@ -64,6 +64,10 @@ beforeEach(() => {
         return await answers.invitation();
       }
 
+      case "/api/missionary/support": {
+        return Response.json({ state: "not_found" });
+      }
+
       case "/api/missionary/resources/entry": {
         return Response.json({ state: "not_offered" });
       }
