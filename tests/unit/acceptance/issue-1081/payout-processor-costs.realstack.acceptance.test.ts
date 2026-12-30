@@ -21,6 +21,8 @@ import type { Provider } from "../issue-1080/settlement-kit";
 import {
   askPayout,
   debitOf,
+  fundNamed,
+  givingFor,
   ownFee,
   providerOf,
   twoPayouts,
@@ -60,7 +62,7 @@ describe.runIf(ADMIN_URL !== "" || IN_MIGRATE_JOB)(
     });
 
     async function keep(provider: Provider, side = A) {
-      const { answer } = await readAll(
+      const { answer, asked } = await readAll(
         db,
         await accountId(db, side.account),
         side.account,
@@ -68,6 +70,10 @@ describe.runIf(ADMIN_URL !== "" || IN_MIGRATE_JOB)(
       );
 
       expect(answer).toMatchObject({ outcome: "kept", next: null });
+
+      return asked.flatMap((next) =>
+        next.stage === "payout_members" ? [next.payout] : [],
+      );
     }
 
     async function readCosts(ids: string[], owner = A, caller = A) {
@@ -226,6 +232,198 @@ describe.runIf(ADMIN_URL !== "" || IN_MIGRATE_JOB)(
         { state: "transfer_conflict", cost_minor: null },
         { state: "transfer_conflict", cost_minor: null },
       ]);
+    });
+
+    async function chargedReturn(side: Side = A) {
+      const giving = await givingFor(db, side);
+      const relief = await fundNamed(db, side, "Relief");
+      const pi = await giving.cardGift([{ amount: 1000, fund: relief }]);
+
+      return component({ payment_intent: pi });
+    }
+
+    function failedPayout(returnId: string, created: number) {
+      const failed = payout({
+        amount: 941,
+        status: "failed",
+        created,
+        failure_balance_transaction: returnId,
+      });
+
+      return { failed, original: component({ amount: 941, fee: 0 }) };
+    }
+
+    async function expectHeld(payoutId: string, transactionId: string) {
+      await expect(readCosts([transactionId])).resolves.toMatchObject([
+        { state: "transfer_conflict", cost_minor: null },
+      ]);
+      await expect(detail(payoutId)).resolves.toMatchObject({
+        payout: {
+          state: "exact",
+          transaction_count: 1,
+          amount_minor: 941,
+          difference_minor: 0,
+        },
+        cost_evidence: { total_minor: null, unclassified: 1 },
+        composition: {
+          funds: [],
+          unattributed: [],
+          own_fees_minor: 0,
+          transaction_fees_minor: 0,
+          other: [{ class: null, count: 1, amount_minor: 941 }],
+          transactions: [
+            {
+              transaction_id: transactionId,
+              class: null,
+              reason: "identity_differs",
+              contribution_id: null,
+              parts: [],
+              type: "charge",
+              amount_minor: 1000,
+              fee_minor: 59,
+              net_minor: 941,
+            },
+          ],
+        },
+      });
+    }
+
+    it.each(["failed", "paid"])(
+      "keeps the net but attributes no gift or cost for a named payout return when the %s list comes first",
+      async (first) => {
+        const movement = await chargedReturn();
+        const paid = payout({ amount: 941 });
+
+        const { failed, original } = failedPayout(
+          movement.id,
+          paid.created + (first === "failed" ? 60 : -60),
+        );
+
+        const lists = await keep({
+          components: [debitOf(failed), debitOf(paid), original, movement],
+          payouts: [failed, paid],
+          members: { [failed.id]: [original], [paid.id]: [movement] },
+        });
+
+        expect(lists).toStrictEqual(
+          first === "failed" ? [failed.id, paid.id] : [paid.id, failed.id],
+        );
+        await expectHeld(paid.id, movement.id);
+      },
+    );
+
+    it("revisits a complete list when the failed payout names its return later", async () => {
+      const movement = await chargedReturn();
+      const paid = payout({ amount: 941, created: nowSeconds() - 60 * DAY });
+
+      const { failed, original } = failedPayout(
+        movement.id,
+        nowSeconds() - DAY,
+      );
+
+      await keep({
+        components: [debitOf(paid), movement],
+        payouts: [paid],
+        members: { [paid.id]: [movement] },
+      });
+      await expect(detail(paid.id)).resolves.toMatchObject({
+        composition: {
+          funds: [{ gifts_minor: 1000 }],
+          transaction_fees_minor: 59,
+        },
+      });
+
+      const later = {
+        components: [debitOf(failed), original],
+        payouts: [failed],
+        members: { [failed.id]: [original], [paid.id]: [movement] },
+      };
+
+      await expect(keep(later)).resolves.toContain(paid.id);
+      await expectHeld(paid.id, movement.id);
+      await expect(keep(later)).resolves.not.toContain(paid.id);
+
+      const snapshots = await db.query(
+        `SELECT revision, net::int AS net FROM private.settlement_snapshots
+          WHERE tenant_id = $1 AND payout_id = $2 ORDER BY revision`,
+        [A.tenant, paid.id],
+      );
+
+      expect(snapshots.rows).toStrictEqual([
+        { revision: 1, net: 941 },
+        { revision: 2, net: 941 },
+      ]);
+    });
+
+    it("counts a real payout return once as a transfer in the later list", async () => {
+      const paid = payout({ amount: 941 });
+
+      const { failed, original } = failedPayout(
+        "txn_return",
+        paid.created - DAY,
+      );
+
+      const movement = component({
+        id: "txn_return",
+        amount: 941,
+        fee: 0,
+        type: "payout_failure",
+        reporting_category: "payout_reversal",
+        source_kind: "payout",
+        source_id: failed.id,
+        payment_intent: null,
+      });
+
+      await keep({
+        components: [debitOf(failed), debitOf(paid), original, movement],
+        payouts: [failed, paid],
+        members: { [failed.id]: [original], [paid.id]: [movement] },
+      });
+      await expect(readCosts([movement.id])).resolves.toMatchObject([
+        { state: "transfer", cost_minor: null },
+      ]);
+      await expect(detail(paid.id)).resolves.toMatchObject({
+        payout: { state: "exact", transaction_count: 1, difference_minor: 0 },
+        composition: {
+          funds: [],
+          transaction_fees_minor: 0,
+          own_fees_minor: 0,
+          other: [{ class: "payout_reversal", count: 1, amount_minor: 941 }],
+        },
+      });
+    });
+
+    it("keeps a gift and its cost when only another account names the return", async () => {
+      const movement = await chargedReturn(B);
+      const paid = payout({ amount: 941 });
+
+      const { failed, original } = failedPayout(
+        movement.id,
+        paid.created - DAY,
+      );
+
+      await keep({
+        components: [debitOf(failed), original],
+        payouts: [failed],
+        members: { [failed.id]: [original] },
+      });
+      await keep(
+        {
+          components: [debitOf(paid), movement],
+          payouts: [paid],
+          members: { [paid.id]: [movement] },
+        },
+        B,
+      );
+
+      await expect(detail(paid.id, B)).resolves.toMatchObject({
+        payout: { state: "exact", transaction_count: 1, difference_minor: 0 },
+        composition: {
+          funds: [{ gifts_minor: 1000 }],
+          transaction_fees_minor: 59,
+        },
+        cost_evidence: { total_minor: 59, unclassified: 0 },
+      });
     });
 
     it("holds an embedded cost on a payout for review without counting the debit as a fee", async () => {

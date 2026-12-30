@@ -949,6 +949,6 @@ DROP FUNCTION private.settlement_snapshot_stale(UUID, TEXT, JSONB);
 DROP FUNCTION private.settlement_debit_ids(UUID);
 DROP FUNCTION private.settlement_listed_component(UUID, TEXT, TEXT);
 DROP FUNCTION private.keep_settlement_observations(UUID, UUID, JSONB, TEXT, BOOLEAN);
-ALTER TABLE private.settlement_snapshot_members DROP COLUMN balance_revision, DROP COLUMN declared_debit;
+ALTER TABLE private.settlement_snapshot_members DROP COLUMN balance_revision, DROP COLUMN declared_debit, DROP COLUMN declared_return;
 ALTER TABLE private.settlement_components DROP COLUMN from_balance, DROP COLUMN listed_for;
 COMMIT;

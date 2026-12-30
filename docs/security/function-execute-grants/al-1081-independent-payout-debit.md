@@ -32,6 +32,13 @@ exclusion in `declared_debit`. Confirmation still requires an independent
 observation. An unchanged mismatch remains visible through a status update
 when a subsequent lookup returns no debit.
 
+A return named by a failed payout can move money into another payout.
+The snapshot pins that declaration in `declared_return`. A later declaration
+invalidates the earlier snapshot for that account. When the provider calls
+the return a charge, the payout still includes its net once as unclassified
+money. The transaction keeps its raw amount, fee and net. It identifies no
+gift, Fund or processor cost.
+
 A matching balance confirmation leaves the listed member current. A
 disagreement pins both revisions so repeated reads preserve the same
 snapshot. Fund attribution uses completed lists and prefers independent

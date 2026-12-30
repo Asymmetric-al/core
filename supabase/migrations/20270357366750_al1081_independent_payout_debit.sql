@@ -32,6 +32,7 @@ COMMENT ON COLUMN private.settlement_components.listed_for IS
 ALTER TABLE private.settlement_snapshot_members
   ADD COLUMN balance_revision INTEGER,
   ADD COLUMN declared_debit BOOLEAN,
+  ADD COLUMN declared_return BOOLEAN,
   ADD CONSTRAINT settlement_snapshot_members_balance_fk
     FOREIGN KEY (settlement_account_id, component_id, balance_revision, tenant_id)
     REFERENCES private.settlement_components
@@ -41,6 +42,8 @@ COMMENT ON COLUMN private.settlement_snapshot_members.balance_revision IS
   'When an independent balance observation differs from the listed member, its revision at the time of this snapshot. Agreement adds no new member fact.';
 COMMENT ON COLUMN private.settlement_snapshot_members.declared_debit IS
   'Another payout named this transaction as its debit. The ID excludes it from member totals without proving the transfer.';
+COMMENT ON COLUMN private.settlement_snapshot_members.declared_return IS
+  'A payout named this transaction as its return. Keep the movement in the equation but never attribute it to a gift or fee.';
 
 -- Each source compares with its own last observation. For a first list the
 -- matching balance row already describes the member. The converse still needs
@@ -178,19 +181,22 @@ REVOKE ALL ON FUNCTION private.settlement_listed_component(UUID, TEXT, TEXT)
   FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION private.settlement_listed_component(UUID, TEXT, TEXT) TO tenant_guard;
 
--- A list omits its own named debit before it tests membership. The same set
--- therefore serves every payout, even if two payouts name the same transfer.
+-- A returned transfer can fund a later payout. Keep every named return,
+-- as the processor cost check does. A current debit always takes precedence
+-- because it must be excluded from membership altogether.
 CREATE FUNCTION private.settlement_debit_ids(p_account_id UUID)
 RETURNS JSONB
 LANGUAGE sql STABLE PARALLEL UNSAFE SECURITY INVOKER SET search_path = ''
 AS $$
-  SELECT COALESCE(pg_catalog.jsonb_object_agg(p.balance_transaction_id, TRUE), '{}'::JSONB)
+  SELECT COALESCE(pg_catalog.jsonb_object_agg(p.failure_balance_transaction_id, 'return'::TEXT)
+           FILTER (WHERE p.failure_balance_transaction_id IS NOT NULL), '{}'::JSONB)
+      || COALESCE(pg_catalog.jsonb_object_agg(p.balance_transaction_id, 'debit'::TEXT)
+           FILTER (WHERE p.balance_transaction_id IS NOT NULL AND NOT EXISTS (
+             SELECT FROM private.processor_payouts AS later
+              WHERE later.settlement_account_id = p.settlement_account_id
+                AND later.payout_id = p.payout_id AND later.revision > p.revision)), '{}'::JSONB)
     FROM private.processor_payouts AS p
-   WHERE p.settlement_account_id = p_account_id AND p.balance_transaction_id IS NOT NULL
-     AND NOT EXISTS (
-       SELECT FROM private.processor_payouts AS later
-        WHERE later.settlement_account_id = p.settlement_account_id
-          AND later.payout_id = p.payout_id AND later.revision > p.revision)
+   WHERE p.settlement_account_id = p_account_id
 $$;
 
 REVOKE ALL ON FUNCTION private.settlement_debit_ids(UUID)
@@ -241,15 +247,17 @@ BEGIN
               THEN pg_catalog.min(c.balance_type) FILTER (WHERE NOT c.transfer)
                 <> pg_catalog.max(c.balance_type) FILTER (WHERE NOT c.transfer)
               ELSE pg_catalog.bool_or(c.balance_type <> v_debit.balance_type) FILTER (WHERE NOT c.transfer) END AS other_balance,
-         pg_catalog.jsonb_agg(pg_catalog.jsonb_build_array(i.id, c.revision, c.balance_revision, c.declared_debit)
+         pg_catalog.jsonb_agg(pg_catalog.jsonb_build_array(i.id, c.revision, c.balance_revision, c.declared_debit, c.declared_return)
            ORDER BY i.id COLLATE "C") AS facts
     INTO v_listed
     FROM pg_catalog.unnest(v_members) AS i(id)
     CROSS JOIN LATERAL private.settlement_listed_component(p_account_id, i.id, p_payout_id) AS listed
     CROSS JOIN LATERAL (
       SELECT listed.revision, listed.balance_revision, listed.amount, listed.fee, listed.net,
-             listed.currency, listed.balance_type, v_debit_ids ? i.id AS declared_debit,
-             listed.transfer OR v_debit_ids ? i.id AS transfer
+             listed.currency, listed.balance_type,
+             (v_debit_ids ->> i.id = 'debit') IS TRUE AS declared_debit,
+             (v_debit_ids ->> i.id = 'return') IS TRUE AS declared_return,
+             listed.transfer OR (v_debit_ids ->> i.id = 'debit') IS TRUE AS transfer
     ) AS c;
   v_shared := v_listed.another_debit OR EXISTS (
     SELECT 1
@@ -296,9 +304,9 @@ BEGIN
       pg_catalog.clock_timestamp());
     INSERT INTO private.settlement_snapshot_members (
       tenant_id, settlement_account_id, payout_id, snapshot_revision, component_id,
-      component_revision, balance_revision, declared_debit)
+      component_revision, balance_revision, declared_debit, declared_return)
     SELECT p_tenant_id, p_account_id, p_payout_id, v_revision, f.fact ->> 0,
-           (f.fact ->> 1)::INTEGER, (f.fact ->> 2)::INTEGER, (f.fact ->> 3)::BOOLEAN
+           (f.fact ->> 1)::INTEGER, (f.fact ->> 2)::INTEGER, (f.fact ->> 3)::BOOLEAN, (f.fact ->> 4)::BOOLEAN
       FROM pg_catalog.jsonb_array_elements(v_listed.facts) AS f(fact);
   END IF;
   RETURN pg_catalog.cardinality(v_problems) = 0;
@@ -328,7 +336,8 @@ AS $$
          WHERE m.settlement_account_id = p_account_id
            AND m.payout_id = p_payout_id
            AND m.snapshot_revision = n.revision
-           AND ((m.declared_debit IS TRUE) <> (p_debit_ids ? m.component_id)
+           AND ((m.declared_debit IS TRUE) <> ((p_debit_ids ->> m.component_id = 'debit') IS TRUE)
+           OR (m.declared_return IS TRUE) <> ((p_debit_ids ->> m.component_id = 'return') IS TRUE)
            OR CASE WHEN EXISTS (
              SELECT 1 FROM private.settlement_components AS c
               WHERE c.settlement_account_id = m.settlement_account_id
@@ -592,6 +601,7 @@ BEGIN
     WITH listed AS MATERIALIZED (
       SELECT c.component_id, c.provider_created_at, c.type, c.reporting_category, c.currency,
              c.amount, c.fee, c.net, c.source_id, c.source_kind,
+             m.declared_return IS TRUE AS declared_return,
              -- Only the independent revision pinned by this snapshot may
              -- expand the same Charge. Never replace a listed PaymentIntent.
              COALESCE(c.payment_intent_id, CASE
@@ -639,9 +649,13 @@ BEGIN
              private.settlement_component_class(d.type, d.reporting_category) AS class
         FROM (SELECT DISTINCT l.type, l.reporting_category FROM listed AS l) AS d
     ), member AS MATERIALIZED (
-      SELECT l.*, k.class
+      SELECT l.*, x.conflict AS return_conflict,
+             CASE WHEN NOT x.conflict THEN k.class END AS class
         FROM listed AS l
         JOIN kind AS k ON k.type = l.type AND k.reporting_category = l.reporting_category
+        CROSS JOIN LATERAL (
+          SELECT l.declared_return AND (k.class IS DISTINCT FROM 'payout_reversal' OR l.fee <> 0) AS conflict
+        ) AS x
     ), charge_sources AS (
       SELECT k.source_id
         FROM (SELECT DISTINCT payment_intent_id FROM member
@@ -669,6 +683,7 @@ BEGIN
              m.class IN ('charge', 'charge_failure', 'refund', 'refund_failure', 'dispute',
                'dispute_reversal') AS of_a_gift,
              CASE
+               WHEN m.return_conflict THEN 'identity_differs'
                WHEN m.class = 'charge_failure' THEN 'payment_failed'
                WHEN (m.class IN ('charge', 'refund', 'refund_failure', 'dispute',
                  'dispute_reversal')) IS NOT TRUE THEN NULL
@@ -957,7 +972,7 @@ BEGIN
              GROUP BY l.reason
           ) AS u),
       'transaction_fees_minor',
-        (SELECT COALESCE(pg_catalog.sum(l.fee), 0) FROM linked AS l WHERE l.counted),
+        (SELECT COALESCE(pg_catalog.sum(l.fee), 0) FROM linked AS l WHERE l.counted AND NOT l.return_conflict),
       'own_fees_minor',
         (SELECT COALESCE(-pg_catalog.sum(l.amount), 0) FROM linked AS l
           WHERE l.counted AND l.class IN ('provider_fee', 'tax')),
@@ -966,7 +981,10 @@ BEGIN
                  'class', o.class, 'count', o.count, 'amount_minor', o.amount)
                ORDER BY o.class NULLS FIRST), '[]'::JSONB)
           FROM (
-            SELECT l.class, pg_catalog.count(*) AS count, pg_catalog.sum(l.amount) AS amount
+            -- A contradictory return has no proved fee. Show its net once
+            -- here and keep the provider's gross, fee and net on the raw row.
+            SELECT l.class, pg_catalog.count(*) AS count,
+                   pg_catalog.sum(CASE WHEN l.return_conflict THEN l.net ELSE l.amount END) AS amount
               FROM linked AS l
              WHERE l.counted AND l.of_a_gift IS NOT TRUE
                AND (l.class IN ('provider_fee', 'tax')) IS NOT TRUE
