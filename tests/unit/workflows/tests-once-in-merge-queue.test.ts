@@ -54,6 +54,7 @@ const LONG_TESTS = {
     "test-e2e-smoke",
     "test-e2e",
     "test-e2e-cms",
+    "test-e2e-data-tools",
     "e2e-smoke-gate",
     "integration-gate",
   ],
@@ -79,7 +80,11 @@ const FAST_CHECKS = [
   "ci-gate",
 ];
 
-const NOT_IN_QUEUE = new Set(["test-e2e", "test-e2e-cms"]);
+const NOT_IN_QUEUE = new Set([
+  "test-e2e",
+  "test-e2e-cms",
+  "test-e2e-data-tools",
+]);
 
 const longTests = Object.entries(LONG_TESTS).flatMap(([file, ids]) => {
   const jobs = loadWorkflowJobs(file);

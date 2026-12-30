@@ -38,7 +38,6 @@ const SERVERS = {
   "Boneyard smoke (admin app)": ["admin"],
   "Tenant address (admin app)": ["admin"],
   "Request scope (admin app)": ["admin"],
-  "Data Tools shell (admin app)": ["admin"],
   "Support inbox move (admin app)": ["admin"],
   "Boneyard smoke (missionary app)": ["missionary"],
   "Donor and missionary layout stability": ["donor", "missionary"],
@@ -235,42 +234,55 @@ describe("the full browser job: one run reports every failure (AL-2671)", () => 
   });
 });
 
-describe("the CMS browser job reports both failures and preserves evidence", () => {
+describe.each([
+  {
+    id: "test-e2e-cms",
+    servers: ["donor", "admin"],
+    browserChecks: ["Run Playwright CMS E2E", "Web Studio tenant (admin app)"],
+  },
+  {
+    id: "test-e2e-data-tools",
+    servers: ["admin"],
+    browserChecks: [
+      "Data Tools shell (admin app)",
+      "People import (admin app)",
+    ],
+  },
+])("$id reports both failures and preserves evidence", (split) => {
   it("runs both checks after setup and collects evidence on failure or cancellation", () => {
-    const job = jobs["test-e2e-cms"];
+    const job = jobs[split.id];
     assert.isDefined(job);
-    const cms = allSteps(job);
-    const install = cms.findIndex((step) => step.id === "chromium");
+    const all = allSteps(job);
+    const install = all.findIndex((step) => step.id === "chromium");
     expect(install).toBeGreaterThan(0);
-    const afterInstall = cms.slice(install + 1);
+    const afterInstall = all.slice(install + 1);
     expect(names(afterInstall)).toEqual([
-      "Start donor app",
-      "Wait for donor health endpoint",
-      "Start admin app",
-      "Wait for admin health endpoint",
-      "Run Playwright CMS E2E",
-      "Web Studio tenant (admin app)",
+      ...split.servers.flatMap((server) => [
+        `Start ${server} app`,
+        `Wait for ${server} health endpoint`,
+      ]),
+      ...split.browserChecks,
       "Show dev server logs on failure",
       "Upload the report and server logs on failure",
     ]);
-    const checks = afterInstall.slice(4, 6);
-    const evidence = afterInstall.slice(6);
+    const checks = afterInstall.slice(-4, -2);
+    const evidence = afterInstall.slice(-2);
     expect(
-      names(cms.filter((step) => step["continue-on-error"] !== undefined)),
+      names(all.filter((step) => step["continue-on-error"] !== undefined)),
     ).toEqual([]);
 
     for (const check of checks) {
-      expect(check.if).toBe(answered("donor", "admin"));
+      expect(check.if).toBe(answered(...split.servers));
       expect(check.run).not.toMatch(/\|\||;\s*true\b|\bset \+e\b/);
     }
 
-    const passed = runJobSteps(cms);
+    const passed = runJobSteps(all);
     expect(passed.result).toBe("success");
     expect(notSkipped(passed, checks)).toEqual(names(checks));
     expect(notSkipped(passed, evidence)).toEqual([]);
 
-    for (const failed of cms.slice(0, -evidence.length)) {
-      const run = runJobSteps(cms, { failing: [failed] });
+    for (const failed of all.slice(0, -evidence.length)) {
+      const run = runJobSteps(all, { failing: [failed] });
       expect(run.result, String(failed.name ?? failed.uses)).toBe("failure");
       expect(notSkipped(run, checks)).toEqual(
         checks.includes(failed) ? names(checks) : [],
@@ -278,7 +290,7 @@ describe("the CMS browser job reports both failures and preserves evidence", () 
       expect(notSkipped(run, evidence)).toEqual(names(evidence));
     }
 
-    const cancelled = runJobSteps(cms, { cancelled: true });
+    const cancelled = runJobSteps(all, { cancelled: true });
     expect(cancelled.result).toBe("cancelled");
     expect(notSkipped(cancelled, checks)).toEqual([]);
     expect(notSkipped(cancelled, evidence)).toEqual(names(evidence));

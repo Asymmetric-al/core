@@ -75,7 +75,7 @@ export function ConversationTimeline({
   messageCount,
   moves,
 }: ConversationTimelineProps) {
-  const { data, isLoading, isError, refetch } = useSupportMessages(
+  const { data, isLoading, isError, isRefused, refetch } = useSupportMessages(
     conversationId,
     { messageCount },
   );
@@ -110,7 +110,7 @@ export function ConversationTimeline({
     </Alert>
   ) : null;
 
-  if (data.length === 0 && (failure || (moves?.length ?? 0) === 0)) {
+  if (isRefused || (data.length === 0 && (moves?.length ?? 0) === 0)) {
     return failure ?? <EmptyTimeline />;
   }
 
