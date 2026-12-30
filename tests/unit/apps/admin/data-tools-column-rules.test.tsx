@@ -114,6 +114,7 @@ const importWith = (
   },
   whatChanged: null,
   accessEnds: null,
+  end: null,
   confirmUnchecked: false,
   leftOut: [],
   notWritten: [],
@@ -141,6 +142,7 @@ const importWith = (
     mapping: {
       headerRow: 1,
       separator: ",",
+      sheet: null,
       confirmed: false,
       columns: [...columns],
     },
@@ -552,6 +554,7 @@ describe("#2559 a stored reason", () => {
         mapping: {
           headerRow: 1,
           separator: ",",
+          sheet: null,
           confirmed: true,
           columns: [
             field(1, "Notes", "text", {

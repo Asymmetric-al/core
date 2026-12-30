@@ -2011,7 +2011,10 @@ export function describeMatching(
         expect(s.filed).toEqual([]);
         await s.handToColleague();
         await expect(view(s, id)).resolves.toMatchObject({
-          filing: true,
+          filing: false,
+          notice: expect.stringContaining(
+            "possible duplicates wasn't finished",
+          ) as unknown,
           outcomes: { written: 2 },
         });
       });

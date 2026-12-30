@@ -19,7 +19,13 @@ import {
   WORKFLOW_CHUNK_EVENT,
   workflowEventEnvelopeSchema,
 } from "../../workflows/events";
-import { workflowDispatchEventId } from "../../workflows/ledger";
+import {
+  dispatchLedgerRequest,
+  mapWorkflowDispatchRequestRow,
+  workflowDispatchEventId,
+  workflowDispatchRequestRowSchema,
+} from "../../workflows/ledger";
+import type { RequestWorkflowDispatchDeps } from "../../workflows/ledger";
 import { FRESH_PROOF_REQUIRED, outcomeCode, OUTCOMES } from "./outcome-codes";
 import type { OutcomeCode } from "./outcome-codes";
 
@@ -466,6 +472,58 @@ export function createTelemetry(ports: TelemetryPorts = sentryPorts) {
       });
     },
   };
+}
+
+export function reportWaitingImportFailure(capture = captureError): void {
+  console.error("[imports-migration] waiting_import_request_failed");
+
+  try {
+    captureWithoutRequest(() => {
+      capture(new Error("waiting_import_request_failed"));
+    });
+  } catch {
+    console.error("[imports-migration] error_tracker_unavailable");
+  }
+}
+
+export const waitingImportRequest = workflowDispatchRequestRowSchema.transform(
+  mapWorkflowDispatchRequestRow,
+);
+
+export async function sendWaitingImport(
+  deps: RequestWorkflowDispatchDeps,
+  request: z.output<typeof waitingImportRequest>,
+): Promise<"requested" | "failed"> {
+  const { outcome } = await dispatchLedgerRequest(deps, request);
+
+  return outcome === "failed" ? "failed" : "requested";
+}
+
+export const importFailure = z.object({
+  import_id: z.guid(),
+  code: z.enum(["repeated_failure", "write_not_confirmed"]),
+});
+
+export function signalImportFailure(
+  ports: TelemetryPorts | undefined,
+  tenantId: string,
+  importId: string,
+  outcome: OutcomeCode | null,
+): void {
+  if (outcome !== "repeated_failure" && outcome !== "write_not_confirmed") {
+    return;
+  }
+
+  createTelemetry(ports).raiseSignal({
+    monitorId: "M-Q19-3",
+    owner: "engineering_on_call",
+    threshold: { comparison: "above", limit: 0, observed: 1 },
+    facts: {
+      tenantId: identifier(tenantId),
+      importId: identifier(importId),
+      outcome,
+    },
+  });
 }
 
 export function jobPayload(job: z.output<typeof jobSchema>) {

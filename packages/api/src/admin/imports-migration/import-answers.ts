@@ -13,12 +13,13 @@ export const SEARCH_HEADER = "x-import-search";
 
 export const ENDS_THE_UPLOAD = [
   "changed_elsewhere",
+  "excel_file_too_large",
   "file_incomplete",
   "file_too_large",
   "upload_out_of_date",
 ] as const;
 
-export const FILE_EXTENSIONS = [".csv", ".tsv", ".txt"] as const;
+export const FILE_EXTENSIONS = [".csv", ".tsv", ".txt", ".xlsx"] as const;
 
 const count = z.int().nonnegative();
 const row = z.int().positive();
@@ -37,9 +38,12 @@ const statusSchema = z.enum([
   "ready_to_review",
   "waiting_to_start",
   "importing",
+  "stopping",
   "done",
   "needs_attention",
   "stopped",
+  "failed",
+  "discarded",
 ]);
 
 export const kindsAnswer = z.object({
@@ -90,7 +94,8 @@ const columnRulesSchema = z.object({
 const mappingSchema = z.object({
   version: row.optional(),
   headerRow: row,
-  separator: separatorSchema,
+  separator: separatorSchema.nullable(),
+  sheet: row.nullable(),
   confirmed: z.boolean(),
   fileId: z.string().optional(),
   columns: z.array(
@@ -155,6 +160,7 @@ const fileSchema = z.object({
     "reading",
     "read",
     "separator_needed",
+    "sheet_needed",
     "stopped",
     "refused",
     "infected",
@@ -164,13 +170,22 @@ const fileSchema = z.object({
   readAgain: z.boolean(),
   otherSeparator: z.boolean(),
   separator: separatorSchema.nullable(),
+  sheets: z.array(
+    z.object({
+      ordinal: row,
+      name: z.string().nullable(),
+      hidden: z.boolean(),
+    }),
+  ),
+  sheet: row.nullable(),
   summary: z
     .object({
       rows: count,
       allRows: count.optional(),
       columns: count,
-      sheet: z.string(),
-      text: z.string(),
+      sheet: z.string().nullable(),
+      text: z.string().nullable(),
+      formulas: count.nullable(),
     })
     .nullable(),
   letters: z.object({ samples: z.array(z.string()).nullable() }).nullable(),
@@ -244,6 +259,15 @@ export const importAnswer = z.object({
   accessEnds: z.string().nullable(),
   notice: z.string().nullable(),
   filing: z.boolean().optional(),
+  rowsUnsure: z.boolean().optional(),
+  endUnchecked: z.boolean().optional(),
+  end: z
+    .object({
+      wish: z.enum(["cancel", "stop"]),
+      label: z.string(),
+      note: z.string(),
+    })
+    .nullable(),
   prepared: z
     .object({
       file: fileSchema.nullable(),

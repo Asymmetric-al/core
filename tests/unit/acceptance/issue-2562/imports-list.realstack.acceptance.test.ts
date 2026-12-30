@@ -213,6 +213,13 @@ describe.skipIf(!ADMIN_URL)("#2562 the Imports list on a real database", () => {
       .object({ fencing_token: z.number() })
       .parse(dataOf(claimed));
 
+    await expect(
+      world.work.rpc("read_import_chunk", {
+        p_dispatch_request_id: request,
+        p_fencing_token: token,
+      }),
+    ).resolves.toMatchObject({ data: { outcome: "found" } });
+
     const results = async () => {
       const answer = await shown(s);
 
@@ -237,13 +244,15 @@ describe.skipIf(!ADMIN_URL)("#2562 the Imports list on a real database", () => {
       ],
     });
 
-    await world.work.rpc(
-      "record_import_outcomes",
-      recordArgs(request, token, [
-        { row_number: 2, outcome: "kept" },
-        { row_number: 3, outcome: "filled_in", reason_code: "email_taken" },
-      ]),
-    );
+    await expect(
+      world.work.rpc(
+        "record_import_outcomes",
+        recordArgs(request, token, [
+          { row_number: 2, outcome: "kept" },
+          { row_number: 3, outcome: "filled_in", reason_code: "email_taken" },
+        ]),
+      ),
+    ).resolves.toMatchObject({ data: { outcome: "recorded" } });
     await expect(results()).resolves.toEqual({
       status: "importing",
       outcomes: [
@@ -254,13 +263,19 @@ describe.skipIf(!ADMIN_URL)("#2562 the Imports list on a real database", () => {
       ],
     });
 
-    await world.work.rpc(
-      "record_import_outcomes",
-      recordArgs(request, token, [
-        { row_number: 4, outcome: "not_filled_in", reason_code: "email_taken" },
-        { row_number: 6, outcome: "not_added", reason_code: "owner_refused" },
-      ]),
-    );
+    await expect(
+      world.work.rpc(
+        "record_import_outcomes",
+        recordArgs(request, token, [
+          {
+            row_number: 4,
+            outcome: "not_filled_in",
+            reason_code: "email_taken",
+          },
+          { row_number: 6, outcome: "not_added", reason_code: "owner_refused" },
+        ]),
+      ),
+    ).resolves.toMatchObject({ data: { outcome: "recorded" } });
     await expect(results()).resolves.toEqual({
       status: "needs_attention",
       outcomes: [

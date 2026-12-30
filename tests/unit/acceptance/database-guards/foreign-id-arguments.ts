@@ -197,6 +197,10 @@ const NAMED_ROW = new Map<string, string | null>(
     "take_over_sealed_care_case.case_id": "care case without a lead",
     "web_studio_release_fund_unavailable.release_id": "closed fund page",
     "withdraw_ministry_update.post_id": "approved update",
+    "abandon_cms_media_upload.operation_id":
+      "private.cms_media_intakes:operation_id",
+    "cms_media_uploads.operation_id": "private.cms_media_intakes:operation_id",
+    "cms_media_uploads.asset_id": "website upload",
     "admit_care_media_finalize.asset_id": "care image",
     "admit_public_media.asset_id": "approved photo",
     "approved_profile_photo_uses.asset_id": "approved photo",
@@ -246,6 +250,8 @@ const NAMED_ROW = new Map<string, string | null>(
     "admit_donor_avatar_finalize.asset_id": "donor photo",
     "read_data_import_header.import_id": "import with a read file",
     "read_data_import_header.upload_id": "read import file",
+    "read_data_import_first_rows.import_id": "import with a read file",
+    "read_data_import_first_rows.upload_id": "read import file",
     "admit_own_media_finalize.asset_id": "missionary photo",
     "confirm_bank_evidence.bank_account_id": "private.tenant_bank_accounts:id",
     "confirm_bank_evidence.replaces_observation_id":
@@ -405,6 +411,8 @@ const NEW_ROW_ID = new Map(
       "public.accounting_roots:start_command_id",
     "withdraw_workspace_resource.command_id":
       "public.workspace_resource_withdrawals:command_id",
+    "start_cms_media_upload.operation_id":
+      "private.cms_media_intakes:operation_id",
     "start_data_import.operation_id": "public.imports_migration_imports:id",
     "start_data_import_upload.operation_id":
       "public.imports_migration_uploads:operation_id",
@@ -421,6 +429,8 @@ const NEW_ROW_ID = new Map(
     "request_data_import_plan.operation_id":
       "public.imports_migration_import_steps:operation_id",
     "confirm_data_import.operation_id":
+      "public.imports_migration_import_steps:operation_id",
+    "end_data_import.operation_id":
       "public.imports_migration_import_steps:operation_id",
     "place_import_legal_hold.operation_id":
       "public.imports_migration_legal_holds:id",
@@ -626,6 +636,7 @@ const VALUES = new Map<string, Json>(
     "check_bank_statement.left_out": [],
     "keep_opening_file.label": "Schedule of restrictions",
     "keep_opening_file.shows": "accountant_schedule",
+    "start_cms_media_upload.sha256": "a".repeat(64),
     "start_opening_file.byte_size": 1024,
     "start_opening_file.content_type": "application/pdf",
     "start_opening_file.file_name": "opening-evidence.pdf",
@@ -722,6 +733,7 @@ const VALUES = new Map<string, Json>(
       target: { id: "staff-import", version: "1" },
       rowCount: 1,
     }),
+    "end_data_import.wish": "cancel",
     "parked_allocation_destinations.kind": "event_case",
     "parked_provider_work.before": "2100-01-01",
     "pause_recurring_gift.resumes_on": null,

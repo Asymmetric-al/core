@@ -50,6 +50,40 @@ describe("#2087 A6 limits, at the limit and one above", () => {
     LONG,
   );
 
+  it("allows ten candidate headers only while looking for the header row", async () => {
+    const profile = profileWith({ maxRows: 1 });
+
+    const lines = (count: number) =>
+      workbook({
+        sheets: [
+          {
+            rows: Array.from({ length: count }, (_, index) =>
+              row(index + 1, text(`A${index + 1}`, "Name")),
+            ).join(""),
+          },
+        ],
+      });
+
+    await expect(codeOf(lines(1), profile, { headerRow: 0 })).resolves.toBe(
+      "read",
+    );
+    await expect(codeOf(lines(2), profile, { headerRow: 0 })).resolves.toBe(
+      "rows_exceeded",
+    );
+    await expect(
+      codeOf(lines(11), profile, { headerRow: 0, findingHeader: true }),
+    ).resolves.toBe("read");
+    await expect(
+      codeOf(lines(12), profile, { headerRow: 0, findingHeader: true }),
+    ).resolves.toBe("rows_exceeded");
+    await expect(codeOf(lines(11), profile, { headerRow: 10 })).resolves.toBe(
+      "read",
+    );
+    await expect(codeOf(lines(11), profile, { headerRow: 9 })).resolves.toBe(
+      "rows_exceeded",
+    );
+  });
+
   it("counts two cells for a sheet with only its first and its last", async () => {
     const bytes = workbook({
       sheets: [
@@ -209,6 +243,12 @@ describe("#2087 A6 limits, at the limit and one above", () => {
       ],
       [
         {
+          styles: `<numFmts>${Array.from({ length: 100 }, (_none, index) => `<numFmt numFmtId="${index + 200}" formatCode="[>=10000]000000;[>0]00000;0"/>`).join("")}</numFmts>`,
+        },
+        51_200,
+      ],
+      [
+        {
           sheets: [
             { rows: simpleRows },
             ...Array.from({ length: 100 }, () => ({ kind: "chartsheet" })),
@@ -258,6 +298,21 @@ describe("#2087 A6 limits, at the limit and one above", () => {
     await expect(codeOf(wide(65))).resolves.toBe("xml_unsafe");
   });
 
+  it("refuses XML tag names above maxNameLength", async () => {
+    const namedTag = (length: number) =>
+      workbook({
+        sheets: [{ rows: simpleRows, after: `<${"a".repeat(length)}/>` }],
+      });
+
+    const limit255 = profileWith({}, { maxNameLength: 255 });
+
+    await expect(codeOf(namedTag(255), limit255)).resolves.toBe("read");
+    await expect(codeOf(namedTag(256), limit255)).resolves.toBe("xml_unsafe");
+    await expect(codeOf(namedTag(1024))).resolves.toBe("read");
+    await expect(codeOf(namedTag(1025))).resolves.toBe("xml_unsafe");
+    await expect(codeOf(namedTag(5000))).resolves.toBe("xml_unsafe");
+  });
+
   it("holds no comment, name or attribute that never ends", async () => {
     for (const after of [
       `<!--${"x".repeat(3_000_000)}-->`,
@@ -268,6 +323,32 @@ describe("#2087 A6 limits, at the limit and one above", () => {
         codeOf(workbook({ sheets: [{ rows: simpleRows, after }] })),
       ).resolves.toBe("xml_unsafe");
     }
+  });
+
+  it("refuses empty sheet names and sheet names above 255 characters in Unicode code points", async () => {
+    const named = (name: string) =>
+      workbook({ sheets: [{ name, rows: simpleRows }] });
+
+    await expect(sheetsOf(named(""))).resolves.toEqual({
+      ok: false,
+      code: "workbook_damaged",
+    });
+    await expect(sheetsOf(named("A".repeat(255)))).resolves.toMatchObject({
+      ok: true,
+      value: { sheets: [{ name: "A".repeat(255) }] },
+    });
+    await expect(sheetsOf(named("A".repeat(256)))).resolves.toEqual({
+      ok: false,
+      code: "workbook_damaged",
+    });
+    await expect(sheetsOf(named("😀".repeat(255)))).resolves.toMatchObject({
+      ok: true,
+      value: { sheets: [{ name: "😀".repeat(255) }] },
+    });
+    await expect(sheetsOf(named("😀".repeat(256)))).resolves.toEqual({
+      ok: false,
+      code: "workbook_damaged",
+    });
   });
 
   it("reads nothing without the limits of a profile", async () => {

@@ -12,6 +12,7 @@ import type {
   ImportTextFileType,
   ImportTextGroup,
   ImportTextOptions,
+  ImportTextPartOptions,
   ImportTextPartsSource,
   ImportTextResult,
   ImportTextRow,
@@ -19,8 +20,7 @@ import type {
   ImportTextSource,
   ImportTextSummary,
 } from "./types";
-
-export const IMPORT_TEXT_PARSER_VERSION = "1";
+import { IMPORT_TEXT_PARSER_VERSION } from "./versions";
 
 const SEPARATORS = [",", ";", "\t"] as const;
 
@@ -230,19 +230,24 @@ type CollectedRows = Omit<
   "parserVersion" | "encoding" | "separator"
 >;
 
-type PartsOptions = Omit<ImportTextOptions, "headerRow"> & {
+type PartsOptions = Omit<ImportTextPartOptions, "headerRow"> & {
   readonly headerRow: number | "discover";
 };
 
 export function createRowCollector<Row extends ImportTextRow>(
   requested: PartsOptions["headerRow"],
   target: ImportTargetProfile,
+  {
+    findingHeader = false,
+  }: { readonly findingHeader?: boolean | undefined } = {},
 ) {
   const headerRow = requested === "discover" ? 0 : requested;
 
   const maxRows =
     target.bounds.maxRows +
-    (requested === "discover" ? HEADER_ROWS_OFFERED : 0);
+    (requested === "discover" || (findingHeader && headerRow === 0)
+      ? HEADER_ROWS_OFFERED
+      : 0);
 
   const filled = new Set<number>();
   const above: (readonly string[])[] = [];
@@ -337,11 +342,11 @@ export function createRowCollector<Row extends ImportTextRow>(
 }
 
 function createRowReader(
-  { separator, headerRow }: PartsOptions,
+  { separator, headerRow, findingHeader }: PartsOptions,
   target: ImportTargetProfile,
 ) {
   const readRecords = createRecordReader(separator, target.bounds);
-  const collector = createRowCollector(headerRow, target);
+  const collector = createRowCollector(headerRow, target, { findingHeader });
 
   return {
     headerFails: collector.headerFails,

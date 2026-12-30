@@ -6,8 +6,8 @@ import {
 import type { KeySetWatch } from "@asym/auth/password-recovery-session";
 import { appBasePath } from "@asym/database/app-base-path";
 import { sessionCookieClears } from "@asym/database/session-cookie";
+import { createAnonymousClient } from "@asym/database/supabase/anonymous";
 import {
-  createAnonymousClient,
   createClient,
   requestSessionCookiePolicy,
 } from "@asym/database/supabase/server";

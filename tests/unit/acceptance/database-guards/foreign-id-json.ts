@@ -176,6 +176,11 @@ const jsonArguments = {
   },
   "confirm_accounting_policy.choices": accountingChoices,
   "confirm_data_import.left_out_fields": importFields,
+  "confirm_data_import.omitted_rows": {
+    namesNoRow:
+      "Line numbers within the current plan. They cannot name another import or tenant.",
+    value: [],
+  },
   "count_data_import_people.left_out_fields": importFields,
   "correct_posted_gift.proposal": { names: fundCorrection },
   "create_crm_table_named_view.settings": tableLayout,
@@ -381,6 +386,11 @@ const jsonArguments = {
   "stage_data_import_rows.rows": {
     namesNoRow: "Checked file rows: stored by their number, nothing looked up",
     value: [],
+  },
+  "start_cms_media_upload.details": {
+    namesNoRow:
+      "Alt text, credit and folder are descriptive text on the receipt",
+    value: { alt: "River crossing", credit: null, folder: null },
   },
   "submit_ministry_update.media": { names: uploadedImage },
   "support_send_reply.attachments": {

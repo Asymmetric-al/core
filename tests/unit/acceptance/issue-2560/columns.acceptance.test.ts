@@ -59,7 +59,6 @@ describe("the proposals", () => {
       ["cf_blood_type", "suggested"],
       null,
       null,
-      null,
     ]);
   });
 
@@ -502,7 +501,6 @@ describe("the example values", () => {
       ["A", "O", "B"],
       ["38", "41", "44"],
       ["Sings"],
-      [],
     ]);
   });
 
@@ -614,7 +612,6 @@ describe("the decisions", () => {
       ["no_mail", "chosen", undefined],
       [null, undefined, "not_needed"],
       [null, undefined, "not_sure"],
-      [null, undefined, undefined],
     ]);
   });
 
@@ -624,7 +621,7 @@ describe("the decisions", () => {
 
     expect(
       (await preparedOf(world, id)).columns.map(({ field }) => field),
-    ).toEqual(Array.from({ length: 7 }, () => null));
+    ).toEqual(Array.from({ length: 6 }, () => null));
   });
 
   it("names every column nobody decided about, and never an empty one", async () => {
@@ -867,9 +864,9 @@ describe("columns after they were confirmed or read again", () => {
         ({ examples: shown }) => shown?.length ?? 0,
       );
 
-    await expect(examples()).resolves.toEqual([3, 3, 3, 3, 3, 1, 0]);
+    await expect(examples()).resolves.toEqual([3, 3, 3, 3, 3, 1]);
     saved(await confirmWith(world, record));
-    await expect(examples()).resolves.toEqual([3, 3, 3, 3, 0, 0, 0]);
+    await expect(examples()).resolves.toEqual([3, 3, 3, 3, 0, 0]);
   });
 
   it("keeps date counts but no date examples on reread after omission", async () => {
