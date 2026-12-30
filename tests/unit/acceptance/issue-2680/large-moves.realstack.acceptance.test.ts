@@ -282,7 +282,7 @@ describe.skipIf(!ADMIN_URL)("Large page moves", () => {
             proacl: string;
           }>(`select pg_get_functiondef(oid) as body,proacl::text from pg_proc
         where proname in ('prepare_site_page_branch','review_site_page_branch','request_site_publish','fulfil_site_publish',
-        'site_page_branch','move_site_page_branch','stage_site_branch','take_site_branch','branch_review_position','check_branch_size')
+        'site_page_branch','move_site_page_branch','stage_site_branch','take_site_branch','copy_branch_pictures','branch_review_position','check_branch_size')
         union all
         select pg_get_indexdef(indexrelid),'' from pg_index where indrelid='private.site_branch_preparations'::regclass
         union all
@@ -427,26 +427,35 @@ describe.skipIf(!ADMIN_URL)("Large page moves", () => {
       await writer.query("commit");
       expect(again.rows[0]).toMatchObject({ res: { path: "/work" } });
 
+      await db.query(
+        "analyze public.site_releases, public.site_release_heads, public.media_uses, private.site_page_addresses, private.cms_media_release_answers",
+      );
+
+      const trails = await db.query(
+        `select count(distinct r.id)::int as trails from public.site_releases r
+          cross join lateral public.read_public_page_trail($2,r.path) t
+         where r.intent_id=$1 and t.title='work' and t.path='/work'
+           and t.path=regexp_replace(r.path,'/[^/]+$','')`,
+        [move.intentId, host],
+      );
+
+      expect(trails.rows).toEqual([{ trails: 2000 }]);
+
       const checks = await db.query(
-        `with moved as materialized (select * from public.site_releases where intent_id=$1::uuid),
-        trails as materialized (
-          select r.id, t.path,t.title from moved r cross join lateral public.read_public_page_trail($3,r.path) t
-        )
-        select count(*)::int as moved,
+        `select count(*)::int as moved,
         bool_and(r.path='/work/'||split_part(old.path,'/',3) and h.path=r.path and h.head_revision=2
           and r.body->>'path'=r.path and r.body->>'slug'=substr(r.path,2)
           and r.screened_text=private.extract_release_screened_text(r.path,r.body)
-          and r.content_digest=encode(sha256(convert_to(r.body::text,'UTF8')),'hex')
-          and trail.path=regexp_replace(r.path,'/[^/]+$','') and trail.path='/work' and trail.title='work') as correct,
+          and r.content_digest=encode(sha256(convert_to(r.body::text,'UTF8')),'hex')) as correct,
         (select count(*)::int from public.audit_logs where tenant_id=$2 and details->>'intent_id'=$1::text) as audits
-        from moved r join public.site_releases old on old.id=r.moved_from_release_id and old.doc_id=r.doc_id
-        join public.site_release_heads h on h.release_id=r.id and h.doc_id=r.doc_id
-        join public.media_uses u on u.release_id=r.id
-        join private.cms_media_release_answers a on a.release_id=r.id and a.asset_id=u.asset_id and a.revision=1
-        join private.site_page_addresses prev on prev.page_id=r.doc_id and prev.path=old.path and prev.left_at is not null
-        join private.site_page_addresses cur on cur.page_id=r.doc_id and cur.path=r.path and cur.left_at is null
-        join trails trail on trail.id=r.id`,
-        [move.intentId, f.tenant, host],
+        from public.site_releases r join public.site_releases old on old.id=r.moved_from_release_id and old.doc_id=r.doc_id
+        join public.site_release_heads h on h.tenant_id=r.tenant_id and h.release_id=r.id and h.doc_id=r.doc_id
+        join public.media_uses u on u.tenant_id=r.tenant_id and u.release_id=r.id
+        join private.cms_media_release_answers a on a.tenant_id=r.tenant_id and a.release_id=r.id and a.asset_id=u.asset_id and a.revision=1
+        join private.site_page_addresses prev on prev.tenant_id=r.tenant_id and prev.site_id=r.site_id and prev.locale=r.locale and prev.page_id=r.doc_id and prev.path=old.path and prev.left_at is not null
+        join private.site_page_addresses cur on cur.tenant_id=r.tenant_id and cur.site_id=r.site_id and cur.locale=r.locale and cur.page_id=r.doc_id and cur.path=r.path and cur.left_at is null
+        where r.intent_id=$1::uuid`,
+        [move.intentId, f.tenant],
       );
 
       expect(checks.rows).toEqual([{ moved: 2000, correct: true, audits: 1 }]);

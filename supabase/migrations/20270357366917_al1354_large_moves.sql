@@ -202,13 +202,51 @@ BEGIN
 END;
 $take$;
 
+-- Use the same admission command as bind_cms_picture_answer. The website lock
+-- serializes permission changes. Bind every new use to the checked revision,
+-- including repeated uses of a picture on different pages.
+CREATE FUNCTION private.copy_branch_pictures(p_intent_id uuid)
+RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $pictures$
+DECLARE
+  intent public.publish_intents;
+  moved jsonb;
+BEGIN
+  SELECT * INTO STRICT intent FROM public.publish_intents
+   WHERE id=p_intent_id AND tenant_id=nullif(current_setting('app.current_tenant_id',true),'')::uuid
+     AND status='fulfilled' AND locale='en' AND branch_digest IS NOT NULL;
+  SELECT jsonb_object_agg(moved_from_release_id,id) INTO moved
+    FROM public.site_releases
+   WHERE tenant_id=intent.tenant_id AND site_id=intent.site_id AND locale=intent.locale
+     AND intent_id=intent.id AND doc_kind='page' AND moved_from_release_id IS NOT NULL;
+  WITH copies AS (
+    INSERT INTO public.media_uses (tenant_id,asset_id,release_id,created_by)
+    SELECT u.tenant_id,u.asset_id,(moved->>u.release_id::text)::uuid,intent.requested_by
+      FROM public.media_uses u
+     WHERE u.tenant_id=intent.tenant_id
+       AND u.release_id=ANY(ARRAY(SELECT jsonb_object_keys(moved)::uuid))
+    RETURNING asset_id,release_id
+  ), decisions AS MATERIALIZED (
+    SELECT asset_id,private.require_cms_picture(intent.tenant_id,intent.site_id,intent.locale,asset_id) AS revision
+      FROM (SELECT DISTINCT asset_id FROM copies) pictures
+  )
+  INSERT INTO private.cms_media_release_answers(tenant_id,site_id,locale,asset_id,release_id,revision)
+  SELECT intent.tenant_id,intent.site_id,intent.locale,c.asset_id,c.release_id,d.revision
+    FROM copies c JOIN decisions d USING (asset_id);
+EXCEPTION WHEN insufficient_privilege THEN
+  RAISE EXCEPTION 'The website changed while you were looking. Check the list again.'
+    USING ERRCODE='40001',HINT='branch_changed';
+END;
+$pictures$;
+
 REVOKE ALL ON FUNCTION private.check_branch_size(uuid,uuid,uuid,text),
  private.branch_review_position(tenant_guard.command_context,uuid,uuid,jsonb),
  private.stage_site_branch(tenant_guard.command_context,uuid,uuid,text,text,integer,text,integer),
+ private.copy_branch_pictures(uuid),
  private.take_site_branch(public.publish_intents,integer) FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION private.check_branch_size(uuid,uuid,uuid,text),
  private.branch_review_position(tenant_guard.command_context,uuid,uuid,jsonb),
  private.stage_site_branch(tenant_guard.command_context,uuid,uuid,text,text,integer,text,integer),
+ private.copy_branch_pictures(uuid),
  private.take_site_branch(public.publish_intents,integer) TO tenant_guard;
 
 GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
@@ -260,6 +298,15 @@ BEGIN
      $old$ORDER BY h.path LIMIT 1001$old$,
      $new$ORDER BY h.path LIMIT 2001$new$),
     ('site_page_branch',
+     $old$      SELECT h.id FROM public.site_release_heads h
+       WHERE h.tenant_id=p_tenant_id AND h.site_id=p_site_id AND h.doc_kind='page'
+         AND h.status='live' AND h.locale='en' AND h.path=c.destination LIMIT 1
+    ) taken ON true$old$,
+     $new$      SELECT h.id,h.tenant_id FROM public.site_release_heads h
+       WHERE h.site_id=p_site_id AND h.doc_kind='page' AND h.status='live'
+         AND h.locale='en' AND h.path=c.destination LIMIT 1
+    ) taken ON taken.tenant_id=p_tenant_id$new$),
+    ('site_page_branch',
      $old$SELECT r.subject_kind,r.body FROM public.site_releases r$old$,
      $new$SELECT r.subject_kind,r.body,r.referenced_worker_ids,r.referenced_fund_ids,r.reach,r.screened_text FROM public.site_releases r$new$),
     ('site_page_branch',
@@ -280,8 +327,10 @@ BEGIN
      $old$  RETURN v_result;$old$,
      $new$  IF (v_result->>'count')::integer BETWEEN 251 AND 2000 THEN
     WITH uses AS MATERIALIZED (
-      SELECT u.release_id,u.asset_id FROM jsonb_to_recordset(v_result->'rows') m("releaseId" uuid)
-        JOIN public.media_uses u ON u.tenant_id=p_tenant_id AND u.release_id=m."releaseId"
+      SELECT u.release_id,u.asset_id FROM public.media_uses u
+       WHERE u.tenant_id=p_tenant_id AND u.release_id=ANY(ARRAY(
+         SELECT (item->>'releaseId')::uuid FROM jsonb_array_elements(v_result->'rows') item
+       ))
     ), decisions AS MATERIALIZED (
       SELECT asset_id,private.cms_picture_decision(p_tenant_id,p_site_id,'en',asset_id) AS answer
         FROM (SELECT DISTINCT asset_id FROM uses) assets
@@ -295,18 +344,23 @@ BEGIN
   END IF;
   RETURN v_result;$new$),
     ('move_site_page_branch',
-     $old$    FROM moved r JOIN public.media_uses u
-      ON u.tenant_id=r.tenant_id AND u.release_id=r.moved_from_release_id;$old$,
-     $new$    FROM moved r CROSS JOIN LATERAL (
-      SELECT asset_id FROM public.media_uses WHERE tenant_id=p_intent.tenant_id AND release_id=r.moved_from_release_id
-      OFFSET 0
-    ) u;$new$),
-    ('move_site_page_branch',
      $old$  v_blockers text;$old$,
      $new$  v_blockers text;
-  v_moved jsonb;$new$),
+  v_moved jsonb;
+  v_prepared jsonb;$new$),
     ('move_site_page_branch',
-     $old$  WITH moved AS MATERIALIZED (
+     $old$  -- Keep the batch on the outer side of each lookup even when the
+  -- statistics still describe one release per intent.
+  WITH moved AS MATERIALIZED (
+    SELECT tenant_id,id,moved_from_release_id FROM public.site_releases
+     WHERE tenant_id=p_intent.tenant_id AND intent_id=p_intent.id AND doc_kind='page'
+  )
+  INSERT INTO public.media_uses (tenant_id,asset_id,release_id,created_by)
+  SELECT r.tenant_id,u.asset_id,r.id,p_intent.requested_by
+    FROM moved r JOIN public.media_uses u
+      ON u.tenant_id=r.tenant_id AND u.release_id=r.moved_from_release_id;
+
+  WITH moved AS MATERIALIZED (
     SELECT tenant_id,site_id,locale,doc_id,path,id,moved_from_release_id FROM public.site_releases
      WHERE tenant_id=p_intent.tenant_id AND intent_id=p_intent.id AND doc_kind='page'
   )
@@ -316,10 +370,21 @@ BEGIN
    WHERE h.tenant_id=r.tenant_id AND h.site_id=r.site_id AND h.locale=r.locale
      AND h.doc_kind='page' AND h.doc_id=r.doc_id AND h.status='live' AND h.release_id=r.moved_from_release_id;
 $old$,
-     $new$  SELECT jsonb_object_agg(moved_from_release_id,jsonb_build_array(id,path,doc_id)) INTO v_moved
+     $new$  -- Read the batch once even when statistics still describe one release per intent.
+  SELECT jsonb_object_agg(moved_from_release_id,jsonb_build_array(id,path,doc_id)) INTO v_moved
     FROM public.site_releases
    WHERE tenant_id=p_intent.tenant_id AND site_id=p_intent.site_id AND locale='en'
      AND intent_id=p_intent.id AND doc_kind='page' AND moved_from_release_id IS NOT NULL;
+  IF v_count>250 THEN
+    PERFORM private.copy_branch_pictures(p_intent.id);
+  ELSE
+    INSERT INTO public.media_uses (tenant_id,asset_id,release_id,created_by)
+    SELECT u.tenant_id,u.asset_id,(v_moved->u.release_id::text->>0)::uuid,p_intent.requested_by
+      FROM public.media_uses u
+     WHERE u.tenant_id=p_intent.tenant_id
+       AND u.release_id=ANY(ARRAY(SELECT jsonb_object_keys(v_moved)::uuid));
+  END IF;
+
   UPDATE public.site_release_heads h
      SET path=v_moved->h.release_id::text->>1,release_id=(v_moved->h.release_id::text->>0)::uuid,
          head_revision=h.head_revision+1,updated_at=p_now
@@ -344,6 +409,8 @@ $new$),
     ('move_site_page_branch',
      $old$  WITH copies AS MATERIALIZED ($old$,
      $new$  IF v_count>250 THEN
+    SELECT jsonb_object_agg(entry->>'source',entry) INTO v_prepared
+      FROM jsonb_array_elements(private.take_site_branch(p_intent,v_count)) entry;
     INSERT INTO public.site_releases (
       tenant_id,site_id,intent_id,doc_kind,doc_id,doc_version_id,doc_updated_at,locale,path,
       subject_kind,ministry_assignment_id,fund_id,referenced_worker_ids,referenced_fund_ids,referenced_page_paths,
@@ -353,10 +420,10 @@ $new$),
            r.subject_kind,r.ministry_assignment_id,r.fund_id,r.referenced_worker_ids,r.referenced_fund_ids,r.referenced_page_paths,
            r.reach,c.digest,r.body || jsonb_build_object('path',c.path,'slug',substr(c.path,2)),c.screened,
            p_intent.requested_by,p_intent.assignment_id,p_now,r.id
-      FROM jsonb_to_recordset(private.take_site_branch(p_intent,v_count)) c(source uuid,path text,digest text,screened text)
-      CROSS JOIN LATERAL (
-        SELECT r.* FROM public.site_releases r WHERE r.id=c.source LIMIT 1
-      ) r WHERE r.tenant_id=p_intent.tenant_id AND r.site_id=p_intent.site_id AND r.locale='en'
+      FROM public.site_releases r
+      CROSS JOIN LATERAL jsonb_to_record(v_prepared->r.id::text) c(path text,digest text,screened text)
+     WHERE r.id=ANY(ARRAY(SELECT jsonb_object_keys(v_prepared)::uuid))
+            AND r.tenant_id=p_intent.tenant_id AND r.site_id=p_intent.site_id AND r.locale='en'
             AND r.doc_kind='page' AND r.subject_kind IN ('standard','article');
     GET DIAGNOSTICS v_written = ROW_COUNT;
   ELSE
