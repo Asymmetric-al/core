@@ -6,6 +6,7 @@ import {
   MAPPING_WORDS,
 } from "../../../../packages/api/src/admin/imports-migration/data-tools-words";
 import {
+  DONE_WITH_REPLACE,
   DONE_WORDS,
   HISTORY_WORDS,
   latestChangeIn,
@@ -101,6 +102,7 @@ import {
   REFUSAL_WORDS,
   problemWords,
   refusedColumn,
+  REPLACE_WORDS,
   RESULT_WORDS,
   REVIEW_WORDS,
   reviewEndedOn,
@@ -125,10 +127,12 @@ import {
   sizeLimit,
   somebodySaid,
   STATUS_WORDS,
+  startReplacing,
   startWords,
   STEP_WORDS,
   updatePeople,
   valuesIn,
+  valuesWillChange,
 } from "../../../../packages/api/src/admin/imports-migration/import-words";
 import {
   OUTCOMES,
@@ -203,6 +207,7 @@ export const DATA_TOOLS_STRINGS: readonly DataToolsString[] = [
     MODE_NAMES,
     MODE_NOTES,
     MODE_WORDS,
+    REPLACE_WORDS,
     REVIEW_WORDS,
     CORRECTION_WORDS,
     RESULT_WORDS,
@@ -223,6 +228,7 @@ export const DATA_TOOLS_STRINGS: readonly DataToolsString[] = [
     ARRIVED_BEFORE_CANCEL,
     HISTORY_WORDS,
     DONE_WORDS,
+    DONE_WITH_REPLACE,
     REBUILT_WORDS,
   ].flatMap((words) => Object.values(words).map((text) => ({ text }))),
   ...[
@@ -383,9 +389,11 @@ export const DATA_TOOLS_STRINGS: readonly DataToolsString[] = [
     reasonDecided({ decided: 1200, others: 3, notPossible: 2 }),
   ].map((text) => ({ text })),
   { text: groupChanged("New", 1980, 1975) },
-  ...["America/New_York", "Asia/Bangkok", "UTC"].map((zone) => ({
-    text: accessEnds(new Date("2026-12-03T22:00:00.000Z"), zone),
-  })),
+  ...["America/New_York", "Asia/Bangkok", "UTC"].flatMap((zone) =>
+    (["imports.run", "imports.replace_values"] as const).map((key) => ({
+      text: accessEnds(new Date("2026-12-03T22:00:00.000Z"), zone, key),
+    })),
+  ),
   ...["Grace Field", null].map((person) => ({
     text: permissionLost(person, new Date("2026-12-03T22:00:00.000Z"), "UTC"),
   })),
@@ -395,6 +403,11 @@ export const DATA_TOOLS_STRINGS: readonly DataToolsString[] = [
   { text: updatePeople(1200) },
   { text: startWords(1, 1) },
   { text: startWords(1200, 1200) },
+  ...[0, 1, 1200].flatMap((count) => [
+    { text: valuesWillChange(count) },
+    { text: startReplacing(startWords(2, 3), count, false) },
+    { text: startReplacing(IMPORT_WORDS.writeAccessible, count, true) },
+  ]),
   ...[
     navigation.title,
     ...(navigation.keywords ?? []),
