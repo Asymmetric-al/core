@@ -376,6 +376,27 @@ describe("AL-2141: the private check-in's routes", () => {
     expect(database).not.toHaveBeenCalled();
   });
 
+  it("keeps an interrupted upload retryable without reporting a server failure", async () => {
+    const logged = vi.spyOn(console, "error").mockReturnValue(undefined);
+
+    const upload = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(new TextEncoder().encode('{"text":"Tired'));
+      },
+      pull(controller) {
+        controller.error(new Error("Connection lost"));
+      },
+    });
+
+    const answer = await send(upload);
+
+    expect(answer.status).toBe(408);
+    expect(answer.headers.get("cache-control")).toContain("no-store");
+    await expect(answer.text()).resolves.not.toContain("Tired");
+    expect(database).not.toHaveBeenCalled();
+    expect(logged).not.toHaveBeenCalled();
+  });
+
   it("stops a request over 256 KiB, declared or not (AC28-C33-02)", async () => {
     const padded = (bytes: number) =>
       JSON.stringify({

@@ -2,15 +2,10 @@ import { ApiHttpError, ensureJsonBody } from "./http-errors";
 
 import type { Json } from "@asym/database/types";
 
-const TOO_LARGE_HEADERS = { "Cache-Control": "private, no-store" };
+const NO_STORE = { "Cache-Control": "private, no-store" };
 
 const tooLarge = () =>
-  new ApiHttpError(
-    413,
-    "This request is too large.",
-    TOO_LARGE_HEADERS,
-    "too_large",
-  );
+  new ApiHttpError(413, "This request is too large.", NO_STORE, "too_large");
 
 export async function readJsonWithin(
   request: Request,
@@ -30,22 +25,28 @@ export async function readJsonWithin(
   const reader = request.body.getReader();
   let size = 0;
 
-  for (;;) {
-    const { done, value } = await reader.read();
+  try {
+    for (;;) {
+      const { done, value } = await reader.read().catch(() => {
+        throw new ApiHttpError(408, "The upload was interrupted.", NO_STORE);
+      });
 
-    if (done) {
-      break;
+      if (done) {
+        break;
+      }
+
+      size += value.byteLength;
+
+      if (size > maxBytes) {
+        await reader.cancel().catch(() => undefined);
+
+        throw tooLarge();
+      }
+
+      chunks.push(value);
     }
-
-    size += value.byteLength;
-
-    if (size > maxBytes) {
-      await reader.cancel().catch(() => undefined);
-
-      throw tooLarge();
-    }
-
-    chunks.push(value);
+  } finally {
+    reader.releaseLock();
   }
 
   return await ensureJsonBody(
