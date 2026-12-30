@@ -37,9 +37,12 @@ const statusSchema = z.enum([
   "ready_to_review",
   "waiting_to_start",
   "importing",
+  "stopping",
   "done",
   "needs_attention",
   "stopped",
+  "failed",
+  "discarded",
 ]);
 
 export const kindsAnswer = z.object({
@@ -244,6 +247,15 @@ export const importAnswer = z.object({
   accessEnds: z.string().nullable(),
   notice: z.string().nullable(),
   filing: z.boolean().optional(),
+  rowsUnsure: z.boolean().optional(),
+  endUnchecked: z.boolean().optional(),
+  end: z
+    .object({
+      wish: z.enum(["cancel", "stop"]),
+      label: z.string(),
+      note: z.string(),
+    })
+    .nullable(),
   prepared: z
     .object({
       file: fileSchema.nullable(),

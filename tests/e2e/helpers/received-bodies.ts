@@ -147,6 +147,73 @@ export function copyFetchBodies() {
   };
 }
 
+export async function takeCopies(limit: number): Promise<PageCopy[]> {
+  const end = Date.now() + limit;
+
+  const isLoading = () =>
+    (window.__asymAwaiting ?? 0) > 0 ||
+    (window.__asymReceived ?? []).some((copy) => !copy.done);
+
+  while (isLoading() && Date.now() < end) {
+    await new Promise((resolve) => {
+      setTimeout(resolve, 50);
+    });
+  }
+
+  const copies = window.__asymReceived ?? [];
+  window.__asymReceived = [];
+
+  return copies;
+}
+
+type AnsweredCall = { key: string; url: string; status: number };
+
+export async function pairAnswers({
+  answered,
+  copies,
+  limit,
+}: {
+  answered: () => AnsweredCall[];
+  copies: () => Promise<PageCopy[]>;
+  limit: number;
+}): Promise<{ bodies: ReceivedBody[]; unclaimed: PageCopy[] }> {
+  const bodies: ReceivedBody[] = [];
+  const unclaimed = await copies();
+  let unpaired = answered();
+  const end = Date.now() + limit;
+
+  for (;;) {
+    unpaired = unpaired.filter(({ key, status, url }) => {
+      const at = unclaimed.findIndex(
+        (copy) => `${copy.method} ${copy.url}` === key,
+      );
+
+      if (at !== -1) {
+        const [copy] = unclaimed.splice(at, 1);
+        bodies.push(bodyFromPageCopy({ status, url }, copy));
+      }
+
+      return at === -1;
+    });
+
+    if (unpaired.length === 0 || Date.now() >= end) {
+      break;
+    }
+
+    await new Promise((resolve) => {
+      setTimeout(resolve, 50);
+    });
+    unclaimed.push(...(await copies()));
+    unpaired.push(...answered());
+  }
+
+  for (const { status, url } of unpaired) {
+    bodies.push(bodyFromPageCopy({ status, url }, undefined));
+  }
+
+  return { bodies, unclaimed };
+}
+
 export function trackOpenDocument<Call>() {
   const callerOf = new Map<Call, number>();
   let callingDocument = 0;

@@ -114,6 +114,7 @@ const importWith = (
   },
   whatChanged: null,
   accessEnds: null,
+  end: null,
   confirmUnchecked: false,
   leftOut: [],
   notWritten: [],

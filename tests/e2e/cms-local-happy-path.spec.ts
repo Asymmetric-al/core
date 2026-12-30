@@ -7,10 +7,13 @@ import type {
   Page,
   Request,
 } from "@playwright/test";
+import { Client } from "pg";
+import { isLoopbackDatabaseUrl } from "../../packages/env/src/database-url.mjs";
 import sharp from "sharp";
 import { z } from "zod";
 
 import { adminBaseURL, donorBaseURL } from "./base-urls";
+import { waitForHydratedControl } from "./helpers/auth-mail";
 import { localLogin } from "./helpers/cms-local-login";
 import {
   createDraftPage,
@@ -25,6 +28,8 @@ import { textMatchesPayloadDbFailure } from "./lib/payload-db-failure";
 const tenantHeaders = {
   "x-forwarded-host": "localhost:3000",
 };
+
+const COLD_ROUTE_LIMIT_MS = 240_000;
 
 const payloadIdSchema = z.union([z.string(), z.number()]);
 
@@ -58,6 +63,12 @@ const registeredMediaSchema = z.object({
   id: z.string(),
 });
 
+const uploadStatusSchema = z.object({
+  uploads: z.array(
+    z.looseObject({ operationId: z.string().nullable(), next: z.string() }),
+  ),
+});
+
 const reactionResultSchema = z.object({
   success: z.boolean(),
   applied: z.boolean(),
@@ -82,6 +93,17 @@ type CollectionRouteExpectation =
       };
     };
 
+function pictureDatabase() {
+  const connectionString =
+    process.env.E2E_AUTH_MAIL_DB_URL || process.env.PAYLOAD_DATABASE_URI;
+
+  if (!connectionString || !isLoopbackDatabaseUrl(connectionString)) {
+    throw new Error("A local picture fixture is required");
+  }
+
+  return new Client({ connectionString });
+}
+
 async function expectNoPayloadFailure(page: Page) {
   const bodyText =
     (await page
@@ -104,7 +126,9 @@ async function signInToStudio(
   { email, password } = localLogin(),
 ) {
   await page.goto(`${adminBaseURL}/login?next=${encodeURIComponent(next)}`);
-  await page.getByRole("textbox", { name: "Email" }).fill(email);
+  const emailInput = page.getByRole("textbox", { name: "Email" });
+  await waitForHydratedControl(emailInput);
+  await emailInput.fill(email);
   await page.getByLabel("Password", { exact: true }).fill(password);
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
   await page.waitForURL(new RegExp(next.replaceAll("/", "\\/")));
@@ -112,6 +136,82 @@ async function signInToStudio(
     page.getByTestId("web-studio-native-shell").filter({ visible: true }),
   ).toBeVisible();
   await expectNoPayloadFailure(page);
+}
+
+const UPLOAD_ADDRESSES = [
+  "/api/cms/media/start",
+  "/api/cms/media/finalize",
+  "/web-studio/api/web-studio/media/register",
+];
+
+async function readUploadStatus(page: Page) {
+  const answer = await page.request.get(
+    `${adminBaseURL}/api/cms/media/status`,
+    {
+      headers: {
+        ...(await writeHeaders(page, adminBaseURL)),
+        ...NO_IDLE_CONNECTION,
+      },
+      timeout: COLD_ROUTE_LIMIT_MS,
+    },
+  );
+
+  const text = await answer.text();
+  expect(answer.ok(), text).toBe(true);
+
+  return text;
+}
+
+async function stopUnfinishedUploads(page: Page) {
+  const { uploads } = uploadStatusSchema.parse(
+    JSON.parse(await readUploadStatus(page)),
+  );
+
+  const headers = {
+    ...(await writeHeaders(page, adminBaseURL)),
+    ...NO_IDLE_CONNECTION,
+  };
+
+  for (const { operationId, next } of uploads) {
+    if (operationId === null || next === "library" || next === "none") {
+      continue;
+    }
+
+    const stopped = await page.request.post(
+      `${adminBaseURL}/api/cms/media/abandon`,
+      { headers, data: { operationId }, timeout: COLD_ROUTE_LIMIT_MS },
+    );
+
+    expect(stopped.ok(), await stopped.text()).toBe(true);
+  }
+}
+
+async function beginUpload(
+  page: Page,
+  image: { name: string; mimeType: string; buffer: Buffer },
+  alt: string,
+) {
+  const control = page.getByRole("button", { name: /^Upload image/ });
+  const dialog = page.getByRole("dialog", { name: "Upload image" });
+  const another = dialog.getByRole("button", { name: "Upload another image" });
+
+  await waitForHydratedControl(control);
+  await control.click();
+  await expect(async () => {
+    if (await another.isVisible()) {
+      await another.click();
+    }
+
+    await dialog
+      .getByLabel("Image file")
+      .setInputFiles(image, { timeout: 5000 });
+  }).toPass({ timeout: 120_000 });
+  await dialog.getByLabel("Alt text").fill(alt);
+  await dialog
+    .getByRole("button", { name: "Upload", exact: true })
+    .press("Enter");
+
+  return dialog;
 }
 
 async function expectRetiredPublicCms404(
@@ -883,11 +983,314 @@ test.describe("@cms-local strict local CMS happy path", () => {
     }
   });
 
+  test("an editor watches preparation across a reload and retries the same picture by keyboard", async ({
+    page,
+  }, info) => {
+    test.setTimeout(600_000);
+
+    const db = pictureDatabase();
+    await db.connect();
+    const release = Promise.withResolvers<boolean>();
+
+    try {
+      const environment = await db.query(
+        "select kind from platform.environment",
+      );
+
+      expect(environment.rows).toEqual([{ kind: "disposable" }]);
+      await signInToStudio(page, "/web-studio/collections/media");
+      await stopUnfinishedUploads(page);
+      await page.setViewportSize({ width: 320, height: 740 });
+
+      const advance = async (assetId: string, action: string, attempt = 1) => {
+        const result = await db.query(
+          "select public.cms_media_preparation(tenant_id,asset_id,actor_id,assignment_id,$2,$4,$3) as result from private.cms_media_intakes where asset_id=$1",
+          [assetId, action, { reason: "service" }, attempt],
+        );
+
+        return z
+          .object({
+            result: z.object({
+              outcome: z.string(),
+              status: z.string().optional(),
+            }),
+          })
+          .parse(result.rows[0]).result;
+      };
+
+      const asset = Promise.withResolvers<string>();
+
+      await page.route(
+        "**/api/cms/media/finalize",
+        async (route) => {
+          const { assetId } = z
+            .object({ assetId: z.guid() })
+            .parse(route.request().postDataJSON());
+
+          const started = await advance(assetId, "begin");
+          expect(started.outcome).toBe("started");
+          asset.resolve(assetId);
+          await release.promise;
+          await route.continue();
+        },
+        { times: 1 },
+      );
+
+      const image = {
+        name: "river.jpg",
+        mimeType: "image/jpeg",
+        buffer: await sharp({
+          create: {
+            width: 1800,
+            height: 960,
+            channels: 3,
+            background: "#117470",
+          },
+        })
+          .jpeg()
+          .toBuffer(),
+      };
+
+      const alt = `River crossing ${Date.now()}`;
+      const dialog = await beginUpload(page, image, alt);
+      const id = await asset.promise;
+      await expect(
+        dialog.getByText(/Preparing your picture since/),
+      ).toBeVisible();
+      await page.screenshot({ path: info.outputPath("watching.png") });
+      release.resolve(true);
+
+      const heading = dialog.getByRole("heading", {
+        name: /Preparing your picture since/,
+      });
+
+      await expect(heading).toBeVisible();
+      await expect(
+        dialog.getByRole("button", { name: "Check again" }),
+      ).toBeFocused();
+      await page.reload();
+
+      const control = page.getByRole("button", {
+        name: /Upload image .*unfinished/,
+      });
+
+      await waitForHydratedControl(control);
+      await control.focus();
+      await page.keyboard.press("Enter");
+      await expect(heading).toBeVisible();
+
+      const status = dialog
+        .getByRole("region")
+        .filter({ hasText: alt })
+        .getByRole("status");
+
+      await expect(status).toContainText("Preparing your picture since");
+      await expect(dialog.getByText(alt)).toBeVisible();
+      await expect(
+        dialog.getByRole("button", { name: "Try again" }),
+      ).toHaveCount(0);
+      await page.screenshot({ path: info.outputPath("reloaded.png") });
+      const failed = await advance(id, "fail");
+      expect(failed.status).toBe("retry");
+      const retry = dialog.getByRole("button", { name: "Try again" });
+      await expect(retry).toBeFocused();
+      await expect(status).toContainText("on our side");
+      expect(
+        await dialog.evaluate(
+          (element) => element.scrollWidth <= element.clientWidth + 1,
+        ),
+      ).toBe(true);
+      await page.screenshot({ path: info.outputPath("retry.png") });
+
+      await page.route(
+        "**/api/cms/media/finalize",
+        async (route) => {
+          expect(route.request().postDataJSON()).toEqual({ assetId: id });
+          await advance(id, "begin", 2);
+          const second = await advance(id, "fail", 2);
+          expect(second.status).toBe("retry");
+          await route.fulfill({
+            status: 409,
+            json: {
+              asset: {
+                id,
+                status: "retry",
+                reason: "service",
+                since: new Date().toISOString(),
+                next: "finish",
+              },
+            },
+          });
+        },
+        { times: 1 },
+      );
+
+      const refreshed = page.waitForResponse((response) =>
+        response.url().endsWith("/api/cms/media/status"),
+      );
+
+      await page.keyboard.press("Enter");
+      await refreshed;
+      await expect(retry).toBeFocused({ timeout: 5000 });
+
+      const registration = page.waitForResponse((response) =>
+        response.url().endsWith("/web-studio/api/web-studio/media/register"),
+      );
+
+      await page.keyboard.press("Enter");
+      const added = await registration;
+      expect(added.ok()).toBe(true);
+      expect(registeredMediaSchema.parse(await added.json()).id).toBe(id);
+      await expect(dialog).toBeHidden();
+
+      const proof = await db.query(
+        "select attempt_no::integer, verified_at is not null as verified from private.cms_media_intakes where asset_id=$1",
+        [id],
+      );
+
+      expect(proof.rows).toEqual([{ attempt_no: 3, verified: true }]);
+    } finally {
+      release.resolve(true);
+      await db.end();
+    }
+  });
+
+  test("an editor recovers one picture across lost replies and reloads at all four steps", async ({
+    browser,
+    page,
+  }) => {
+    test.setTimeout(600_000);
+    const path = "/web-studio/collections/media";
+    await signInToStudio(page, path);
+    await stopUnfinishedUploads(page);
+
+    for (const address of UPLOAD_ADDRESSES) {
+      const answer = await page.request.get(`${adminBaseURL}${address}`, {
+        headers: NO_IDLE_CONNECTION,
+        timeout: COLD_ROUTE_LIMIT_MS,
+      });
+
+      expect(answer.status(), address).toBeLessThan(500);
+    }
+
+    const alt = `Recovering ${Date.now()}`;
+
+    const image = {
+      name: "outreach.jpg",
+      mimeType: "image/jpeg",
+      buffer: await sharp({
+        create: { width: 240, height: 320, channels: 3, background: "#764712" },
+      })
+        .jpeg()
+        .toBuffer(),
+    };
+
+    const dialog = page.getByRole("dialog", { name: "Upload image" });
+
+    const lost: string[] = [];
+    const starts: string[] = [];
+
+    const lose = async (pattern: string) => {
+      await page.route(
+        pattern,
+        async (route) => {
+          const reply = await route.fetch();
+          expect(reply.ok()).toBe(true);
+
+          if (pattern.endsWith("/start")) {
+            const body = z
+              .object({ assetId: z.guid() })
+              .parse(await reply.json());
+
+            starts.push(body.assetId);
+          }
+
+          lost.push(pattern);
+          await route.abort("failed");
+        },
+        { times: 1 },
+      );
+    };
+
+    const recover = async (
+      title: string,
+      name = "Upload image (1 unfinished)",
+    ) => {
+      const heading = dialog.getByRole("heading", { name: title });
+      const found = page.getByRole("button", { name, exact: true });
+      await expect(heading).toBeVisible();
+      await expect(async () => {
+        await page.reload();
+        await waitForHydratedControl(
+          page.getByRole("button", { name: /^Upload image/u }),
+        );
+      }).toPass({ timeout: 300_000 });
+      await expect(found).toBeVisible({ timeout: 60_000 });
+      await found.click();
+      await expect(heading).toBeVisible();
+      await expect(dialog.getByText(alt, { exact: true })).toBeVisible();
+    };
+
+    await lose("**/api/cms/media/start");
+    await beginUpload(page, image, alt);
+    await recover("Waiting for your image");
+    const reviewer = await browser.newPage();
+
+    try {
+      await signInToStudio(reviewer, path, localLogin("reviewer"));
+
+      const control = reviewer.getByRole("button", {
+        name: "Upload image",
+        exact: true,
+      });
+
+      await waitForHydratedControl(control);
+      const checked = reviewer.waitForResponse("**/api/cms/media/status");
+      await reviewer.evaluate(() => window.dispatchEvent(new Event("focus")));
+      const response = await checked;
+      expect(response.ok()).toBe(true);
+      expect(await response.text()).not.toContain(alt);
+      await control.click();
+      await expect(reviewer.getByLabel("Image file")).toBeVisible();
+      await expect(reviewer.getByText(alt)).toHaveCount(0);
+    } finally {
+      await reviewer.close();
+    }
+
+    await lose("**/storage/v1/object/upload/sign/**");
+    await dialog.getByLabel("Choose the original image").setInputFiles(image);
+    await dialog.getByRole("button", { name: "Send again" }).click();
+    await recover("Your image arrived");
+
+    await lose("**/api/cms/media/finalize");
+    await dialog.getByRole("button", { name: "Finish adding" }).click();
+    await recover("Ready to add to the library");
+
+    await lose("**/web-studio/api/web-studio/media/register");
+    await dialog.getByRole("button", { name: "Finish adding" }).click();
+    await recover("Added to the library", "Upload image · Recent uploads");
+    expect(lost).toHaveLength(4);
+
+    const query = new URLSearchParams({ "where[alt][equals]": alt });
+
+    const result = await page.request.get(
+      `${adminBaseURL}/web-studio/api/media?${query}`,
+      {
+        headers: await writeHeaders(page, adminBaseURL),
+      },
+    );
+
+    expect(result.ok()).toBe(true);
+    const { docs } = payloadListResponseSchema.parse(await result.json());
+    expect(docs?.map((entry) => entry.id)).toEqual(starts);
+  });
+
   test("an editor uploads an image to the media library, sees its thumbnail from /api/media, previews it in a draft, edits its alt text and deletes it; signed out, its address is refused (WP6 rest, pull request 2)", async ({
     page,
     browser,
   }) => {
     await signInToStudio(page, "/web-studio/collections/media");
+    await stopUnfinishedUploads(page);
     const stamp = `Uploaded ${Date.now()}`;
 
     const jpeg = await sharp({
@@ -903,15 +1306,12 @@ test.describe("@cms-local strict local CMS happy path", () => {
         response.request().method() === "POST",
     );
 
-    await page.getByRole("button", { name: "Upload image" }).click();
-    const dialog = page.getByRole("dialog", { name: "Upload image" });
-    await dialog.getByLabel("Image file").setInputFiles({
-      name: "well.jpg",
-      mimeType: "image/jpeg",
-      buffer: jpeg,
-    });
-    await dialog.getByLabel("Alt text").fill(stamp);
-    await dialog.getByRole("button", { name: "Upload" }).click();
+    const dialog = await beginUpload(
+      page,
+      { name: "well.jpg", mimeType: "image/jpeg", buffer: jpeg },
+      stamp,
+    );
+
     const registration = await registered;
     expect(registration.status()).toBe(200);
     expect(registration.request().headers()["x-asym-tenant"]).toBeTruthy();

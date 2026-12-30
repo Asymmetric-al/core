@@ -15,6 +15,7 @@ import {
 import {
   ADMIN_URL,
   IN_MIGRATE_JOB,
+  laterWorkflowReaders,
   migrationBody,
 } from "../issue-2674/harness";
 import {
@@ -1523,6 +1524,7 @@ describe.skipIf(!ADMIN_URL)(
       await db.query("begin");
 
       try {
+        await db.query(laterWorkflowReaders.back);
         await db.query(
           migrationBody(`supabase/migrations/rollback_${HANDOVER}`),
         );
@@ -1543,6 +1545,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(readInteger(readColumn(left.rows[0], "n"))).toBe(0);
         await db.query(migrationBody(MIGRATION));
         await db.query(migrationBody(`supabase/migrations/${HANDOVER}`));
+        await db.query(laterWorkflowReaders.forward);
         await startCaseWithCounselor();
       } finally {
         await db.query("rollback");

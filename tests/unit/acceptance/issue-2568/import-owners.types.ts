@@ -37,7 +37,7 @@ expectTypeOf<PersonAddition["add"]>().toEqualTypeOf<
   "address" | "contact" | "empty_field" | "list" | "tag"
 >();
 
-type Write = "actingPerson" | "identity" | "origin";
+type Write = "actingPerson" | "fence" | "identity" | "origin";
 
 expectTypeOf<keyof PersonFilledIn>().toEqualTypeOf<
   Write | "additions" | "binding" | "chosen" | "record"

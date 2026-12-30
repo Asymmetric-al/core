@@ -1,8 +1,9 @@
 export const pendingDataTools = [
   "cancel_data_import_upload(uuid,uuid,uuid)",
-  "confirm_data_import(uuid,uuid,uuid,integer,integer,boolean,jsonb)",
+  "confirm_data_import(uuid,uuid,uuid,integer,integer,boolean,jsonb,jsonb)",
   "confirm_data_import_file_encoding(uuid,uuid,uuid)",
   "count_data_import_people(uuid,uuid,jsonb)",
+  "end_data_import(uuid,uuid,uuid,text)",
   "finish_data_import_plan(uuid,uuid,uuid,integer)",
   "finish_data_import_upload(uuid,uuid,uuid,text,text)",
   "list_import_legal_holds(uuid)",

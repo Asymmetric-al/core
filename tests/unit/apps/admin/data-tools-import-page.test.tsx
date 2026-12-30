@@ -82,6 +82,7 @@ const DRAFT: ImportAnswer = {
   whatChanged: null,
   confirm: null,
   accessEnds: null,
+  end: null,
   confirmUnchecked: false,
   leftOut: [],
   notWritten: [],
@@ -702,6 +703,9 @@ describe("#2557 the status of an import", () => {
     ["done", "Done", "text-success"],
     ["needs_attention", "Needs attention", "text-warning"],
     ["stopped", "Stopped", "text-warning"],
+    ["stopping", "Stopping", "text-info"],
+    ["failed", "Failed", "text-destructive"],
+    ["discarded", "Discarded", "bg-secondary"],
   ] as const)(
     "shows %s as words, an icon and a colour",
     async (code, label, colour) => {

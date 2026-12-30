@@ -23,6 +23,7 @@ import {
 import {
   ADMIN_URL,
   IN_MIGRATE_JOB,
+  laterWorkflowReaders,
   migrationBody,
 } from "../issue-2674/harness";
 import { removeTenantsAndLogins } from "../issue-2681/money-proofs-lane-harness";
@@ -2841,6 +2842,7 @@ describe.skipIf(!ADMIN_URL)(
           r: { outcome: "routed", created: true },
         });
         await db.query("SET CONSTRAINTS ALL IMMEDIATE");
+        await db.query(laterWorkflowReaders.back);
         await db.query(migrationBody(ROLLBACK));
 
         const { rows } = await db.query(
@@ -2873,6 +2875,7 @@ describe.skipIf(!ADMIN_URL)(
 
       try {
         const forward = await definitions();
+        await db.query(laterWorkflowReaders.back);
         await db.query(
           migrationBody(`supabase/migrations/rollback_${REPLY_PLANS}`),
         );
@@ -2897,6 +2900,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(JSON.stringify(earlier)).not.toContain("handover");
         await db.query(migrationBody(MIGRATION));
         await db.query(migrationBody(`supabase/migrations/${REPLY_PLANS}`));
+        await db.query(laterWorkflowReaders.forward);
         await expect(definitions()).resolves.toEqual(forward);
       } finally {
         await db.query("rollback");
