@@ -152,6 +152,13 @@ function show(
 
 const button = (name: string | RegExp) => screen.getByRole("button", { name });
 
+async function openBooksRights() {
+  show();
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Change rights of Books" }),
+  );
+}
+
 async function openBooksPrograms() {
   const client = getQueryClient();
   show(undefined, client);
@@ -270,6 +277,81 @@ test("keeps the same agent when a person has to confirm who they are first", asy
   expect(second).toEqual(first);
 });
 
+test("keeps the exact expiry when replacing a right without changing the last day", async () => {
+  const expiresAt = "2099-03-26T10:15:42.123456+05:30";
+  agents = [
+    {
+      ...BOOKS,
+      expiresAt,
+      rights: [
+        { capability: "retired.view", isOffered: false, isHeldByOwner: false },
+      ],
+    },
+  ];
+  await openBooksRights();
+  fireEvent.click(
+    screen.getByRole("checkbox", { name: "Read accounting reports" }),
+  );
+  fireEvent.click(button("Save rights"));
+
+  await waitFor(() => expect(sent).toHaveBeenCalledOnce());
+  expect(sent).toHaveBeenCalledWith("/rights", {
+    agentId: BOOKS.id,
+    capabilities: ["accounting.view"],
+    expiresAt,
+    updatedAt: BOOKS.updatedAt,
+  });
+});
+
+test.each([
+  ["2099-03-26", new Date(2099, 2, 26, 15)],
+  ["2099-03-27", new Date(2099, 2, 28)],
+] as const)(
+  "uses the next local midnight only for a different last day when entering %s",
+  async (day, expected) => {
+    agents = [{ ...BOOKS, expiresAt: new Date(2099, 2, 26, 15).toISOString() }];
+    await openBooksRights();
+    type(/^Last day/, "");
+    type(/^Last day/, day);
+    fireEvent.click(button("Save rights"));
+
+    await waitFor(() => expect(sent).toHaveBeenCalledOnce());
+    expect(sent.mock.lastCall?.[1]).toMatchObject({
+      expiresAt: expected.toISOString(),
+    });
+  },
+);
+
+test.each([
+  {
+    state: "expired rights",
+    agent: { ...BOOKS, expiresAt: "2001-01-01T00:00:00Z" },
+    day: "2027-04-01",
+  },
+  {
+    state: "no rights",
+    agent: { ...BOOKS, rights: [], expiresAt: null },
+    day: "2027-04-01",
+  },
+  {
+    state: "rights with no end",
+    agent: { ...BOOKS, expiresAt: null },
+    day: "",
+  },
+])("shows the right default last day for $state", async ({ agent, day }) => {
+  vi.useFakeTimers({ toFake: ["Date"], now: new Date(2027, 0, 1, 12) });
+
+  try {
+    agents = [agent];
+    await openBooksRights();
+    expect(screen.getByLabelText<HTMLInputElement>(/^Last day/).value).toBe(
+      day,
+    );
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 test("changes the rights of one's own agent against the version it showed", async () => {
   reply = () => {
     agents = [{ ...BOOKS, rights: [], expiresAt: null }];
@@ -277,10 +359,7 @@ test("changes the rights of one's own agent against the version it showed", asyn
     return SAVED();
   };
 
-  show();
-  fireEvent.click(
-    await screen.findByRole("button", { name: "Change rights of Books" }),
-  );
+  await openBooksRights();
 
   const right = screen.getByRole("checkbox", {
     name: "Read accounting reports",
@@ -314,10 +393,7 @@ test("reads the agents again when a change of rights is refused, and lets the pe
     );
   };
 
-  show();
-  fireEvent.click(
-    await screen.findByRole("button", { name: "Change rights of Books" }),
-  );
+  await openBooksRights();
   fireEvent.click(button("Save rights"));
   await expect(
     screen.findByText(
@@ -342,10 +418,7 @@ test("reads the agents again when a change of rights is refused, and lets the pe
 });
 
 test("never takes half a date for no end", async () => {
-  show();
-  fireEvent.click(
-    await screen.findByRole("button", { name: "Change rights of Books" }),
-  );
+  await openBooksRights();
 
   const lastDay = screen.getByLabelText<HTMLInputElement>(/^Last day/);
   const half = vi.spyOn(lastDay.validity, "badInput", "get");

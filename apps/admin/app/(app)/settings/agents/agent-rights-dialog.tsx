@@ -66,12 +66,13 @@ interface Draft {
   readonly agentId: string;
   readonly name: string;
   readonly chosen: readonly string[];
+  readonly originalLastDay: string | null;
   readonly lastDay: string;
 }
 
 function lastDayOf({ rights, expiresAt }: Agent) {
   if (rights.length === 0 || isPast(expiresAt)) {
-    return dateFieldValue(inDays(SUGGESTED_DAYS));
+    return null;
   }
 
   return expiresAt === null
@@ -80,22 +81,16 @@ function lastDayOf({ rights, expiresAt }: Agent) {
 }
 
 function draftOf(agent: Agent | null, lendable: readonly string[]): Draft {
-  if (agent === null) {
-    return {
-      agentId: crypto.randomUUID(),
-      name: "",
-      chosen: [],
-      lastDay: dateFieldValue(inDays(SUGGESTED_DAYS)),
-    };
-  }
+  const originalLastDay = agent === null ? null : lastDayOf(agent);
 
   return {
-    agentId: agent.id,
-    name: agent.name,
-    chosen: agent.rights
+    agentId: agent?.id ?? crypto.randomUUID(),
+    name: agent?.name ?? "",
+    chosen: (agent?.rights ?? [])
       .map(({ capability }) => capability)
       .filter((capability) => lendable.includes(capability)),
-    lastDay: lastDayOf(agent),
+    originalLastDay,
+    lastDay: originalLastDay ?? dateFieldValue(inDays(SUGGESTED_DAYS)),
   };
 }
 
@@ -120,8 +115,12 @@ export function AgentRightsDialog({
   const [endIsPartial, setEndIsPartial] = useState(false);
   const nameRef = useRef<HTMLInputElement>(null);
   const endRef = useRef<HTMLInputElement>(null);
-  const expiresAt = endOfDay(draft.lastDay);
   const nameMissing = draft.name.trim() === "";
+
+  const expiresAt =
+    agent !== null && draft.lastDay === draft.originalLastDay
+      ? agent.expiresAt
+      : endOfDay(draft.lastDay);
 
   const endWrong =
     endIsPartial || (draft.lastDay !== "" && isPast(expiresAt ?? ""));
