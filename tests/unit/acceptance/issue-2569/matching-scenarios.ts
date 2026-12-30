@@ -706,6 +706,84 @@ export function describeMatching(
         ]);
       });
 
+      it.each(["open", "shares", "holds"])(
+        "can choose a different match while the shared address is %s",
+        async (role) => {
+          const { s, known } = opened();
+          const first = known.add("Ana", "ana@example.org");
+          const second = known.add("Ben", "ben@example.org");
+          const office = "office@example.org";
+          s.answers.find = ({ values }) =>
+            values.some(({ value }) => value === "Asks")
+              ? {
+                  found: "several_people",
+                  records: [
+                    { id: first, revision: "r1", firstName: "differs" },
+                    { id: second, revision: "r2", firstName: "differs" },
+                  ],
+                }
+              : { found: "nobody" };
+          s.answers.validate = () => ({
+            outcome: "accepted",
+            changes: [{ field: "email", kept: false, result: office }],
+          });
+
+          const { id } = await review(
+            s,
+            fileOf(`Asks,Fields,${office},D-1`, `Rob,Fields,${office},D-2`),
+          );
+
+          const firstRow = async () =>
+            (await rowsIn(s, id, { group: "needs_decision" })).find(
+              ({ row }) => row === 2,
+            ) ??
+            (await rowsIn(s, id, { group: "fill_in" })).find(
+              ({ row }) => row === 2,
+            );
+
+          await decide(s, id, 2, "use_match", null, first);
+          const asked = await firstRow();
+          expect(asked?.sharedAddress?.role).toBe("open");
+
+          if (role !== "open") {
+            await expect(
+              s.commands.decideHolder(s.caller(), {
+                importId: id,
+                planRevision: 1,
+                row: role === "holds" ? 2 : 3,
+                seenAddress: asked?.sharedAddress?.seen,
+                keepsAddress: true,
+                operationId: randomUUID(),
+              }),
+            ).resolves.toMatchObject({ outcome: "recorded" });
+          }
+
+          const before = await firstRow();
+          expect(before?.sharedAddress?.role).toBe(role);
+          const seen = before?.decision?.id ?? null;
+          await decide(s, id, 2, "use_match", seen, second);
+          const after = await firstRow();
+          expect(after?.decision?.id).not.toBe(seen);
+          expect(after?.matches?.filter(({ chosen }) => chosen)).toMatchObject([
+            { id: second },
+          ]);
+          await expect(
+            s.commands.decideRow(s.caller(), {
+              importId: id,
+              planRevision: 1,
+              row: 2,
+              operationId: randomUUID(),
+              choice: "use_match",
+              seenDecision: seen,
+              recordId: first,
+            }),
+          ).resolves.toMatchObject({
+            outcome: "refused",
+            code: "changed_elsewhere",
+          });
+        },
+      );
+
       it("uses only the chosen person's changes and revision, including on a new check", async () => {
         const found = opened();
         const { s, known } = found;
