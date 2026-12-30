@@ -96,7 +96,7 @@ async function retryDuplicateForm(page: Page, db: Client, original: string) {
   );
 
   try {
-    const label = page.getByLabel(/^Label/).first();
+    const label = page.getByLabel(/Form title/);
     const before = await label.inputValue();
     await duplicate();
     await expect.poll(() => copies.length).toBe(1);
