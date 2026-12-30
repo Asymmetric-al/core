@@ -1944,7 +1944,8 @@ async function runDueRows(
 
           return reduced.data.outcome === "applied" ||
             (kind === "refund" &&
-              reduced.data.outcome === "awaiting_staff_posting")
+              (reduced.data.outcome === "awaiting_staff_posting" ||
+                reduced.data.outcome === "total_explained"))
             ? true
             : "deferred";
         }

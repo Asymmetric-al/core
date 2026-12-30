@@ -44,6 +44,7 @@ const PLACES = [
   "a policy of a table it writes",
   "a default of a table it writes",
   "a view it reads",
+  "a policy of a table it reads",
 ] as const;
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
@@ -81,6 +82,8 @@ describe.skipIf(!ADMIN_URL)(
       );
 
     const WRITE = "INSERT INTO public.al2898_written (id) VALUES (p);";
+
+    const READ = "PERFORM note FROM public.al2898_written;";
 
     const plant: Record<
       (typeof PLACES)[number],
@@ -125,6 +128,13 @@ describe.skipIf(!ADMIN_URL)(
         );
         await entry("PERFORM answer FROM public.al2898_seen;");
       },
+      "a policy of a table it reads": async (question) => {
+        await table();
+        await db.query(
+          `CREATE POLICY al2898_asks ON public.al2898_written FOR SELECT TO tenant_guard USING ((${question})::text IS NULL)`,
+        );
+        await entry(READ);
+      },
     };
 
     const SET_RETURNING = "authz.request_assignment()";
@@ -148,6 +158,45 @@ describe.skipIf(!ADMIN_URL)(
         const { asked } = await reachOf(db, entries);
         expect(asked).toContainEqual(expect.objectContaining({ meaning }));
       }),
+    );
+
+    it.each([
+      ["everybody's reads", "FOR SELECT TO PUBLIC", READ],
+      ["everybody's work", "FOR ALL TO PUBLIC", READ],
+      [
+        "changes, when the entry locks what it reads",
+        "FOR UPDATE TO tenant_guard",
+        "PERFORM note FROM public.al2898_written FOR UPDATE;",
+      ],
+    ])("follows a policy for %s", (_name, scope, text) =>
+      inTx(db, async () => {
+        await table();
+        await db.query(
+          `CREATE POLICY al2898_asks ON public.al2898_written ${scope} USING (auth.uid() IS NULL)`,
+        );
+        await entry(text);
+        await expect(reachOf(db, [ENTRY])).resolves.toMatchObject({
+          asked: [{ word: "auth.uid", path: ENTRY }],
+        });
+      }),
+    );
+
+    it.each([
+      ["another role", "FOR SELECT TO authenticated USING"],
+      ["new rows", "FOR INSERT TO tenant_guard WITH CHECK"],
+    ])(
+      "leaves a policy for %s alone when the entry only reads",
+      (_name, scope) =>
+        inTx(db, async () => {
+          await table();
+          await db.query(
+            `CREATE POLICY al2898_asks ON public.al2898_written ${scope} (auth.uid() IS NULL)`,
+          );
+          await entry(READ);
+          await expect(reachOf(db, [ENTRY])).resolves.toMatchObject({
+            asked: [],
+          });
+        }),
     );
 
     it("finds text that is made at run time, because it cannot be read", () =>

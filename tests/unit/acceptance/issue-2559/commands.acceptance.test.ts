@@ -21,6 +21,7 @@ import {
   READY,
   shownImport,
   STAMPED,
+  STAMPED_DAY,
   stagedImport,
   withoutIds,
 } from "./harness";
@@ -427,6 +428,7 @@ describe("doubtful columns", () => {
     expect(mapping.columns[6]?.rules?.override).toEqual({
       reason: REASON,
       at: STAMPED,
+      day: STAMPED_DAY,
       yours: true,
     });
     world.take("imports.prepare");
@@ -464,6 +466,7 @@ describe("doubtful columns", () => {
     expect(mapping.columns[6]?.rules?.override).toEqual({
       reason: REASON,
       at: STAMPED,
+      day: STAMPED_DAY,
       yours: true,
     });
   });

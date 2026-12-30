@@ -1639,6 +1639,65 @@ export function describeRights(
         ]);
       });
 
+      it.each(["phone", "phone_2"])(
+        "makes %s no main phone when the right to that mark ends just before the write",
+        async (key) => {
+          people.know("Ana", { phone: "555-0100" });
+          s.offer([
+            ...FIELDS,
+            {
+              key: "phone_2",
+              label: "Phone 2",
+              kind: "phone",
+              partOf: "phone",
+              cardinality: "multiple",
+              required: false,
+            },
+          ]);
+
+          const { file, columns } = csv([
+            {
+              first_name: "Ana",
+              phone: "555-0199",
+              phone_first: "yes",
+              no_mail: "yes",
+            },
+          ]);
+
+          const { id } = await checkRows(
+            s,
+            target(
+              saved(
+                await s.commands.confirmColumns(s.caller(), {
+                  ...target(await toColumns(s, file, 1)),
+                  columns: columns.map((column) =>
+                    column.field === "phone"
+                      ? { ...column, field: key, chosen: true }
+                      : column,
+                  ),
+                }),
+              ),
+            ),
+          );
+
+          s.answers.mayEdit = (field) =>
+            field !== "phone_first" || s.crm.asked.length < 1;
+          await run(id);
+
+          expect(s.crm.asked.map(({ port }) => port)).toEqual([
+            "restrictPerson",
+            "fillInPerson",
+          ]);
+          expect(s.crm.personOf(idOf("Ana")).details).toMatchObject([
+            { field: "phone", values: ["555-0100"], isPrimary: true },
+            { field: key, values: ["555-0199"], isPrimary: false },
+          ]);
+          await expect(view(id)).resolves.toMatchObject({
+            notWritten: [{ field: "phone_first" }],
+          });
+        },
+      );
+
       it("says nobody was left out who was written before the answer got lost", async () => {
         const { id } = await plan(MANY);
 

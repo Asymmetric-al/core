@@ -599,11 +599,11 @@ export type RawAnswer = {
   body: string;
 };
 
-export function rawGet(
+export function rawGetBytes(
   host: string,
   path: string,
   headers: Record<string, string> = {},
-): Promise<RawAnswer> {
+): Promise<Omit<RawAnswer, "body"> & { body: Buffer }> {
   return new Promise((resolve, reject) => {
     const request = http.request(
       {
@@ -614,16 +614,15 @@ export function rawGet(
         headers: { ...headers, host: `${host}:${PUBLIC_RELEASE_PORT}` },
       },
       (response) => {
-        let body = "";
-        response.setEncoding("utf-8");
-        response.on("data", (chunk: string) => {
-          body += chunk;
+        const chunks: Buffer[] = [];
+        response.on("data", (chunk: Buffer) => {
+          chunks.push(chunk);
         });
         response.on("end", () =>
           resolve({
             status: response.statusCode ?? 0,
             headers: response.headers,
-            body,
+            body: Buffer.concat(chunks),
           }),
         );
       },
@@ -632,4 +631,14 @@ export function rawGet(
     request.on("error", reject);
     request.end();
   });
+}
+
+export async function rawGet(
+  host: string,
+  path: string,
+  headers: Record<string, string> = {},
+): Promise<RawAnswer> {
+  const answer = await rawGetBytes(host, path, headers);
+
+  return { ...answer, body: answer.body.toString("utf-8") };
 }

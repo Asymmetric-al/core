@@ -377,6 +377,12 @@ export function additionFields(
       field.kind === kind && detailOf(field) === detail ? [field.key] : [],
     );
 
+  const groupOf = (key: string) => {
+    const field = use.fields.find((each) => each.key === key);
+
+    return field === undefined ? key : detailOf(field);
+  };
+
   return additions.flatMap((addition) => {
     if (addition.add === "address") {
       return [
@@ -388,7 +394,7 @@ export function additionFields(
     }
 
     return addition.add === "contact" && addition.primary
-      ? [addition.field, ...flagsOf("makes_primary", addition.field)]
+      ? [addition.field, ...flagsOf("makes_primary", groupOf(addition.field))]
       : [addition.field];
   });
 }

@@ -233,13 +233,16 @@ describe.skipIf(!ADMIN_URL)("#2559 overrides on a real database", () => {
 
     const raw = await read();
 
-    const columns = z
+    const { mapping, time_zone: timeZone } = z
       .object({
-        data: z.object({ mapping: z.object({ columns: z.array(z.json()) }) }),
+        data: z.object({
+          mapping: z.object({ columns: z.array(z.json()) }),
+          time_zone: z.string(),
+        }),
       })
-      .parse(raw).data.mapping.columns;
+      .parse(raw).data;
 
-    expect.soft(columns[6]).toEqual({
+    expect.soft(mapping.columns[6]).toEqual({
       field: "reference",
       override: { column: 7, yours: false, at: override?.at },
     });
@@ -254,6 +257,10 @@ describe.skipIf(!ADMIN_URL)("#2559 overrides on a real database", () => {
             reason: null,
             yours: false,
             at: override?.at,
+            day: new Date(override?.at ?? "").toLocaleDateString("en-US", {
+              dateStyle: "long",
+              timeZone,
+            }),
           },
         ],
       });

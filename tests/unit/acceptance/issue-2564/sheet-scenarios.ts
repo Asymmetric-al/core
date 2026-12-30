@@ -16,6 +16,7 @@ import { row, text, workbook } from "../issue-2087/harness";
 import type { Fixture } from "../issue-2087/harness";
 import {
   checkRows,
+  FILE,
   PEOPLE_FIELDS,
   pressConfirm,
   previewOf,
@@ -24,10 +25,12 @@ import {
   saved,
   sendFile,
   stage,
+  start as startImport,
   target,
   toColumns,
   toReview,
   turnOn,
+  upload,
 } from "../issue-2557/harness";
 import type { Stage, World } from "../issue-2557/harness";
 import {
@@ -1278,6 +1281,45 @@ export function describeSheets(
         requestsBefore.length,
       );
     });
+
+    it.each([
+      {
+        file: "a CSV file whose separator was found",
+        send: async () => saved(await upload(s, await startImport(s), FILE)),
+        kept: { separator: "," },
+      },
+      {
+        file: "a workbook whose sheet was chosen",
+        send: async () =>
+          saved(await readSheet(s, await uploadWorkbook(s, THREE_SHEETS), 3)),
+        kept: { sheet: 3 },
+      },
+    ])(
+      "answers a repeated request that names neither for $file, before its read and after it",
+      async ({ send, kept }) => {
+        const record = await send();
+
+        const again = {
+          ...target(record),
+          readRevision: (await fileOf(s, record.id)).readRevision,
+          uploadId: record.file?.id ?? "",
+        };
+
+        const first = await s.commands.readAgain(s.caller(), again);
+        expect(first.outcome).toBe("recorded");
+        await expect(
+          s.commands.readAgain(s.caller(), again),
+        ).resolves.toMatchObject({ outcome: "existing" });
+        await readSentFile(s, first);
+        await expect(fileOf(s, record.id)).resolves.toMatchObject({
+          state: "read",
+          ...kept,
+        });
+        await expect(
+          s.commands.readAgain(s.caller(), again),
+        ).resolves.toMatchObject({ outcome: "existing" });
+      },
+    );
 
     it("clears row decisions and What changed on another sheet name, while keeping them on the same sheet name or a replacing CSV", async () => {
       s.answers.match = (person) =>

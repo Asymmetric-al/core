@@ -391,6 +391,9 @@ ALTER FUNCTION tenant_guard.import_results(public.imports_migration_imports) OWN
 REVOKE ALL ON FUNCTION tenant_guard.import_results(public.imports_migration_imports) FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION tenant_guard.import_results(public.imports_migration_imports) TO tenant_guard;
 
+GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
+SET LOCAL ROLE tenant_guard;
+
 CREATE OR REPLACE FUNCTION tenant_guard.read_data_import(p_tenant_id uuid, p_import_id uuid)
  RETURNS jsonb
  LANGUAGE plpgsql
@@ -613,5 +616,8 @@ BEGIN
   RETURN v_answer;
 END;
 $function$;
+
+RESET ROLE;
+REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
 
 COMMIT;

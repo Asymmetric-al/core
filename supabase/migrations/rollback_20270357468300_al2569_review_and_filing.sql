@@ -13,6 +13,9 @@ BEGIN
 END;
 $$;
 
+GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
+SET LOCAL ROLE tenant_guard;
+
 CREATE OR REPLACE FUNCTION tenant_guard.read_import_chunk(p_tenant_id uuid, p_dispatch_request_id uuid, p_fencing_token bigint)
  RETURNS jsonb
  LANGUAGE plpgsql
@@ -749,6 +752,9 @@ BEGIN
 END;
 $function$;
 
+RESET ROLE;
+REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
+
 CREATE OR REPLACE FUNCTION private.guard_imports_migration_staged_row()
  RETURNS trigger
  LANGUAGE plpgsql
@@ -833,6 +839,9 @@ BEGIN
 END;
 $function$;
 
+GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
+SET LOCAL ROLE tenant_guard;
+
 CREATE OR REPLACE FUNCTION tenant_guard.read_import_duplicates(p_tenant_id uuid, p_membership_id uuid, p_actor_user_id uuid, p_import_id uuid, p_rows jsonb)
  RETURNS jsonb
  LANGUAGE plpgsql
@@ -911,6 +920,9 @@ BEGIN
          AND d.duplicate_id IS NOT NULL));
 END;
 $function$;
+
+RESET ROLE;
+REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
 
 CREATE OR REPLACE FUNCTION tenant_guard.hold_import(p_tenant_id uuid, p_dispatch_request_id uuid, p_fencing_token bigint, p_needs_lease boolean, OUT outcome text, OUT import public.imports_migration_imports, OUT lease public.workflow_chunk_leases)
  RETURNS record

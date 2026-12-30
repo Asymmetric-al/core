@@ -114,7 +114,7 @@ test("reports the oldest date covered when the gate query hits GitHub's cap", ()
   expect(result.stdout).toContain("2026-12-01");
 });
 
-test("times split browser rounds through the later finish only when both jobs succeed", () => {
+test("times split browser rounds through the last finish only when every job succeeds", () => {
   const fixture = [
     "import runpy,sys",
     "from datetime import date",
@@ -123,10 +123,14 @@ test("times split browser rounds through the later finish only when both jobs su
     "def job(name,minutes,conclusion='success'):",
     " finish=f'2026-12-01T00:{minutes:02}:00Z' if minutes else None",
     " return dict(name=name,created_at=start,started_at=start,completed_at=finish,conclusion=conclusion)",
-    "main,cms='test-e2e','test-e2e-cms'",
+    "main,cms,data='test-e2e','test-e2e-cms','test-e2e-data-tools'",
     "rounds=[",
     " [job(main,10),job(cms,20)],",
     " [job(cms,15),job(main,30)],",
+    " [job(main,10),job(cms,20),job(data,40)],",
+    " [job(main,10),job(cms,20),job(data,40,'failure')],",
+    " [job(main,10),job(cms,20),job(f'{data} (1)',40),job(f'{data} (2)',50),job(f'{data} (3)',45)],",
+    " [job(main,10),job(cms,20),job(f'{data} (1)',40),job(f'{data} (2)',50,'failure')],",
     " [job(main,10),job(cms,20,'failure')],",
     " [job(main,10),job(cms,None,'skipped')],",
     " [job(main,10),job(cms,None)],",
@@ -146,7 +150,7 @@ test("times split browser rounds through the later finish only when both jobs su
   });
 
   expect(result.status, result.stderr).toBe(0);
-  expect(result.stdout).toContain("25.0 minutes (2 runs)");
+  expect(result.stdout).toContain("35.0 minutes (4 runs)");
 });
 
 test("excludes rerun waits from the browser-round duration", () => {

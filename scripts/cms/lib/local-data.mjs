@@ -44,7 +44,6 @@ export const LOCAL_DATABASE_URL = loopbackDatabaseUrl(
   "postgresql://postgres:postgres@127.0.0.1:54322/postgres",
 );
 
-export const LOCAL_ADMIN_URL = "http://127.0.0.1:3030";
 export const LOCAL_DONOR_URL = "http://127.0.0.1:3000";
 
 export const LOCAL_PLAYWRIGHT_DONOR_URL = loopbackHttpUrl(
@@ -126,7 +125,6 @@ export const LOCAL_ENV_DEFAULTS = {
   PAYLOAD_DATABASE_URI: LOCAL_DATABASE_URL,
   PAYLOAD_DISABLE_SCHEMA_PUSH: "1",
   PAYLOAD_SECRET: LOCAL_PAYLOAD_SECRET,
-  CMS_BASE_URL: LOCAL_ADMIN_URL,
   NEXT_PUBLIC_DONOR_URL: LOCAL_DONOR_URL,
   DONOR_APP_URL: LOCAL_DONOR_URL,
   ALLOW_DEMO_ACCOUNTS: "true",
@@ -136,10 +134,6 @@ export const LOCAL_ENV_DEFAULTS = {
   E2E_AUTH_BYPASS: "false",
   PLAYWRIGHT_BASE_URL: LOCAL_PLAYWRIGHT_DONOR_URL,
   PLAYWRIGHT_ADMIN_BASE_URL: LOCAL_PLAYWRIGHT_ADMIN_URL,
-  CMS_WEB_STUDIO_NATIVE_PAGES: "true",
-  CMS_WEB_STUDIO_NATIVE_NAVIGATION: "true",
-  CMS_WEB_STUDIO_NATIVE_MEDIA: "true",
-  CMS_LOCAL_DEFAULT_TENANT_SLUG: DEMO_PUBLIC_TENANT_SLUG,
 };
 
 export const REQUIRED_LOCAL_ENV_KEYS = [
@@ -150,14 +144,12 @@ export const REQUIRED_LOCAL_ENV_KEYS = [
   "PAYLOAD_DATABASE_URI",
   "PAYLOAD_DISABLE_SCHEMA_PUSH",
   "PAYLOAD_SECRET",
-  "CMS_BASE_URL",
   "NEXT_PUBLIC_DONOR_URL",
   "DONOR_APP_URL",
   "ALLOW_DEMO_ACCOUNTS",
   "DEMO_ADMIN_EMAIL",
   "DEMO_PASSWORD",
   "E2E_AUTH_BYPASS",
-  "CMS_LOCAL_DEFAULT_TENANT_SLUG",
 ];
 
 export function createLexicalRichText(text) {
@@ -203,7 +195,7 @@ export function createLocalPageLayout({ headline, mediaId, variant }) {
       eyebrow: "Local Web Studio",
       headline,
       subheading:
-        "Seeded content that proves Payload CMS, public endpoints, preview, and donor rendering work without hosted services.",
+        "Use this sample page to try editing and previewing changes locally.",
       backgroundImage: mediaId,
       primaryCtaLabel: "Give locally",
       primaryCtaHref: "/#support-our-ministry",
@@ -218,7 +210,7 @@ export function createLocalPageLayout({ headline, mediaId, variant }) {
     {
       blockType: "call-to-action",
       headline: "Continue the local CMS proof",
-      copy: "This CTA is sanitized by the public CMS serializer and resolves through local routes.",
+      copy: "Open the editor to try a different headline or link.",
       buttonLabel: "Open Web Studio",
       buttonHref: "/web-studio",
       openInNewTab: false,
@@ -228,14 +220,14 @@ export function createLocalPageLayout({ headline, mediaId, variant }) {
       heading: "Local proof points",
       items: [
         {
-          label: "Seeded templates",
-          value: "4",
-          description: "Standard, giving, project, and ministry update.",
+          label: "Page starters",
+          value: "3",
+          description: "Standard, missionary giving, and project.",
         },
         {
           label: "Local tenant",
           value: "1",
-          description: "Loopback host resolution maps to give-hope-demo.",
+          description: "Each sample page belongs to one organization.",
         },
       ],
     },

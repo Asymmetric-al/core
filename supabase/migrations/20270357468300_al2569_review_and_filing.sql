@@ -394,6 +394,9 @@ BEGIN
 END;
 $function$;
 
+GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
+SET LOCAL ROLE tenant_guard;
+
 CREATE OR REPLACE FUNCTION tenant_guard.read_import_duplicates(p_tenant_id uuid, p_membership_id uuid, p_actor_user_id uuid, p_import_id uuid, p_rows jsonb)
  RETURNS jsonb
  LANGUAGE plpgsql
@@ -473,6 +476,9 @@ BEGIN
          AND d.duplicate_id IS NOT NULL));
 END;
 $function$;
+
+RESET ROLE;
+REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
 
 CREATE OR REPLACE FUNCTION private.guard_imports_migration_staged_row()
  RETURNS trigger
@@ -565,6 +571,9 @@ BEGIN
   RETURN NEW;
 END;
 $function$;
+
+GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
+SET LOCAL ROLE tenant_guard;
 
 CREATE OR REPLACE FUNCTION tenant_guard.record_import_plan_rows(p_tenant_id uuid, p_dispatch_request_id uuid, p_fencing_token bigint, p_rows jsonb)
  RETURNS jsonb
@@ -1368,5 +1377,8 @@ BEGIN
               AND o.row_number = s.row_number)));
 END;
 $function$;
+
+RESET ROLE;
+REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
 
 COMMIT;

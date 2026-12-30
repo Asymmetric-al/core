@@ -57,8 +57,6 @@ const openPolicy = [
 /** Exact external classes whose selectors are present in loaded stylesheets. */
 const externalClasses = [
   // payloadStyles.css is imported by apps/admin/app/(payload)/layout.tsx.
-  ["apps/admin", "src/cms-ui/root/Header.tsx", ["payload-admin-wrapper"]],
-  ["apps/admin", "src/cms-ui/root/Nav.tsx", ["payload-admin-wrapper"]],
   [
     "apps/admin",
     "src/cms-ui/web-studio/shell/studio-layout.tsx",

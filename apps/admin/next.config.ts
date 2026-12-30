@@ -47,13 +47,6 @@ type WebpackExtensionConfig = {
 const underPaths = underPathsSchema.parse(serveUnderPathsNextConfig("admin"));
 const basePath = underPaths.basePath ?? "";
 
-const webStudioSwitches = {
-  CMS_WEB_STUDIO_NATIVE_MEDIA: process.env.CMS_WEB_STUDIO_NATIVE_MEDIA ?? "",
-  CMS_WEB_STUDIO_NATIVE_NAVIGATION:
-    process.env.CMS_WEB_STUDIO_NATIVE_NAVIGATION ?? "",
-  CMS_WEB_STUDIO_NATIVE_PAGES: process.env.CMS_WEB_STUDIO_NATIVE_PAGES ?? "",
-};
-
 export const nextConfig: NextConfig & {
   cacheComponents: true;
   partialPrefetching: true;
@@ -64,7 +57,6 @@ export const nextConfig: NextConfig & {
   env: {
     ...migrationHeadsBuildEnv(WORKSPACE_ROOT),
     ...underPaths.env,
-    ...webStudioSwitches,
   },
   /** Dev HMR when opening the app via `http://127.0.0.1:3030` instead of `localhost`. */
   allowedDevOrigins: ["127.0.0.1"],
@@ -90,6 +82,13 @@ export const nextConfig: NextConfig & {
       {
         source: "/api/admin/workers/:assignmentId/invite",
         headers: [noReferrer],
+      },
+      {
+        source: "/web-studio/preview/:path*",
+        headers: [
+          ...protectedActionHeaders,
+          { key: "X-Robots-Tag", value: "noindex, nofollow" },
+        ],
       },
       { source: "/invite", headers: protectedActionHeaders },
       { source: "/invite/:path*", headers: protectedActionHeaders },
