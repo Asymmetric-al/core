@@ -14,10 +14,6 @@ import { ApiHttpError } from "../shared/api-http-error";
 
 sharp.cache(false);
 
-function openImage(bytes: Buffer): Sharp {
-  return sharp(bytes, { limitInputPixels: MEDIA_MAX_PIXELS, failOn: "error" });
-}
-
 async function encodeImageFormat(
   pipeline: Sharp,
   mimeType: MediaMimeType,
@@ -36,7 +32,36 @@ async function encodeImageFormat(
 
 export function createImageTransforms(
   formatToMime: ReadonlyMap<string, MediaMimeType>,
+  deadline?: number,
 ) {
+  function openImage(bytes: Buffer) {
+    const image = sharp(bytes, {
+      limitInputPixels: MEDIA_MAX_PIXELS,
+      failOn: "error",
+    });
+
+    if (deadline === undefined) {
+      return image;
+    }
+
+    const seconds = Math.ceil((deadline - performance.now()) / 1000);
+
+    if (seconds <= 0) {
+      throw new ApiHttpError(503, "Picture preparation timed out");
+    }
+
+    return image.timeout({ seconds });
+  }
+
+  function rethrowTimeout(message: string) {
+    if (
+      deadline !== undefined &&
+      (performance.now() >= deadline || /timeout/i.test(message))
+    ) {
+      throw new ApiHttpError(503, "Picture preparation timed out");
+    }
+  }
+
   async function assertZeroMetadata(bytes: Buffer): Promise<{
     width: number;
     height: number;
@@ -94,6 +119,7 @@ export function createImageTransforms(
       probe = await openImage(rawBytes).metadata();
     } catch (error) {
       const message = error instanceof Error ? error.message : "";
+      rethrowTimeout(message);
 
       if (/pixel limit/i.test(message)) {
         throw new ApiHttpError(422, "Image exceeds 25 megapixel limit");
@@ -132,7 +158,8 @@ export function createImageTransforms(
         mimeType,
         88,
       );
-    } catch {
+    } catch (error) {
+      rethrowTimeout(error instanceof Error ? error.message : "");
       throw new ApiHttpError(415, "Image could not be decoded safely");
     }
 
@@ -154,19 +181,15 @@ export function createImageTransforms(
       throw new ApiHttpError(
         413,
         "Sanitized master exceeds maximum byte limit",
+        undefined,
+        "output_size",
       );
     }
 
     const verified = await assertZeroMetadata(masterBytes);
     const contentHash = createHash("sha256").update(masterBytes).digest("hex");
 
-    return {
-      bytes: masterBytes,
-      width: verified.width,
-      height: verified.height,
-      mimeType: verified.mimeType,
-      contentHash,
-    };
+    return { bytes: masterBytes, ...verified, contentHash };
   }
 
   async function encodeBoundedVariant(
@@ -179,41 +202,26 @@ export function createImageTransforms(
     height: number;
     mimeType: MediaMimeType;
   }> {
-    let variantMime: MediaMimeType = sourceMimeType;
-
-    let bytes = await encodeImageFormat(
+    const resized = () =>
       openImage(masterBytes).resize({
         width: targetWidth,
         withoutEnlargement: true,
-      }),
-      variantMime,
-      85,
-    );
+      });
+
+    let bytes = await encodeImageFormat(resized(), sourceMimeType, 85);
 
     if (bytes.byteLength > MEDIA_MAX_VARIANT_BYTES) {
-      if (variantMime === "image/png") {
-        bytes = await openImage(masterBytes)
-          .resize({ width: targetWidth, withoutEnlargement: true })
+      if (sourceMimeType === "image/png") {
+        bytes = await resized()
           .png({ palette: true, quality: 85, compressionLevel: 9 })
           .toBuffer();
 
         if (bytes.byteLength > MEDIA_MAX_VARIANT_BYTES) {
-          variantMime = "image/webp";
-          bytes = await openImage(masterBytes)
-            .resize({ width: targetWidth, withoutEnlargement: true })
-            .webp({ quality: 82 })
-            .toBuffer();
+          bytes = await resized().webp({ quality: 82 }).toBuffer();
         }
       } else {
         for (const quality of [72, 58]) {
-          bytes = await encodeImageFormat(
-            openImage(masterBytes).resize({
-              width: targetWidth,
-              withoutEnlargement: true,
-            }),
-            variantMime,
-            quality,
-          );
+          bytes = await encodeImageFormat(resized(), sourceMimeType, quality);
 
           if (bytes.byteLength <= MEDIA_MAX_VARIANT_BYTES) {
             break;
@@ -223,17 +231,17 @@ export function createImageTransforms(
     }
 
     if (bytes.byteLength > MEDIA_MAX_VARIANT_BYTES) {
-      throw new ApiHttpError(413, "Bounded variant exceeds maximum byte limit");
+      throw new ApiHttpError(
+        413,
+        "Bounded variant exceeds maximum byte limit",
+        undefined,
+        "output_size",
+      );
     }
 
     const verified = await assertZeroMetadata(bytes);
 
-    return {
-      bytes,
-      width: verified.width,
-      height: verified.height,
-      mimeType: verified.mimeType,
-    };
+    return { bytes, ...verified };
   }
 
   return { assertZeroMetadata, sanitizeMasterImage, encodeBoundedVariant };

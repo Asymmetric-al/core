@@ -459,6 +459,19 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
       repeated_count: 0,
       accepts_changes: false,
     }),
+    "private.cms_media_intakes": ({ staff: uploader, rows, marker }) => {
+      const { started_at, expires_at } = dayFromNow();
+
+      return {
+        actor_id: uploader.user,
+        assignment_id: uploader.assignment,
+        asset_id: rows.get("website upload")?.id,
+        expected_source_sha256: hexDigest(),
+        details: { alt: marker, credit: null, folder: null },
+        started_at,
+        resume_until: expires_at,
+      };
+    },
     "private.crm_duplicate_filings": ({ rows }) => {
       const importId = rows.get("public.imports_migration_imports")?.id;
 
@@ -1495,6 +1508,16 @@ const NAMED_ROWS: [string, string, (organization: Organization) => Row][] = [
   ["donor photo", "public.media_assets", image],
   ["approved photo", "public.media_assets", image],
   ["unused photo", "public.media_assets", image],
+  [
+    "website upload",
+    "public.media_assets",
+    ({ staff: uploader }) => ({
+      created_by: uploader.user,
+      status: "uploading",
+      declared_byte_size: 1024,
+      declared_mime_type: "image/png",
+    }),
+  ],
   [
     "care image",
     "public.media_assets",
