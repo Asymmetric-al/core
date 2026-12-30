@@ -192,7 +192,8 @@ function storedRow({ staged, group, claims }: RecordedRow): Json {
 
   return {
     row_number: staged.row,
-    ...((claims?.length ?? 0) > 0 && { address_claims: [...claims] }),
+    ...(claims !== undefined &&
+      claims.length > 0 && { address_claims: [...claims] }),
     planned: group.planned,
     reason_code: group.planned === "needs_decision" ? group.reason : null,
     record_id: record?.id ?? null,

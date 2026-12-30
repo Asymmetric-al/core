@@ -1394,7 +1394,10 @@ function rowView(
   };
 
   const notice = noticeFor(decision);
-  const other = row.related && relatedNumber(row.related, fields, locked);
+
+  const other = row.related
+    ? relatedNumber(row.related, fields, locked)
+    : undefined;
 
   const planned =
     row.decision === "add_as_new" ? "new" : (row.match_planned ?? "new");
@@ -2170,7 +2173,10 @@ export function createImportQueries({
     const readSight = async () =>
       await (sight ??= readGroupSight(review, owners, subject, wanted));
 
-    const reasoned = isWhole && afterRow === 0 ? await readSight() : undefined;
+    const reasoned =
+      group === "needs_decision" && isWhole && afterRow === 0
+        ? await readSight()
+        : undefined;
 
     if (reasoned?.outcome === "refused") {
       return reasoned;
@@ -2216,22 +2222,26 @@ export function createImportQueries({
     }
 
     const isFull = listed.length === PAGE_ROWS;
-    const known = isFull || !isWhole ? undefined : await readSight();
+
+    const known =
+      (isFull && afterRow > 0) || !isWhole ? undefined : await readSight();
 
     if (known?.outcome === "refused") {
       return known;
     }
 
-    const notListed = known?.notListed ?? 0;
+    const notListed = isFull ? 0 : (known?.notListed ?? 0);
 
     return {
       outcome: "found",
       confirmed,
       listed,
-      reasoned: group === "needs_decision" ? reasoned?.visible : undefined,
+      reasoned: reasoned?.visible,
       related:
-        reasoned?.visible.reduce((n, r) => n + (r.related ? r.rows : 0), 0) ??
-        0,
+        afterRow === 0
+          ? (known?.visible.reduce((n, r) => n + (r.related ? r.rows : 0), 0) ??
+            0)
+          : 0,
       nextAfterRow: isFull ? listed.at(-1)?.row.row : undefined,
       notOpen:
         notListed === 0

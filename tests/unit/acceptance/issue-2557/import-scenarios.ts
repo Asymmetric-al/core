@@ -48,6 +48,7 @@ const PREPARE: readonly CommandName[] = [
   "downloadRows",
   "editRows",
   "decideRow",
+  "decideHolder",
   "decideReason",
 ];
 
@@ -77,6 +78,14 @@ const requestOf = (
     buildPlan: edit,
     downloadRows: { importId, planRevision: 1 },
     editRows: { ...edit, planRevision: 1, action: "exclude", row: 3 },
+    decideHolder: {
+      operationId,
+      importId,
+      planRevision: 1,
+      row: 3,
+      keepsAddress: true,
+      seenAddress: 1,
+    },
     decideRow: {
       operationId,
       importId,
