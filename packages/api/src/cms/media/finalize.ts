@@ -4,6 +4,7 @@ import { z } from "zod";
 
 import { ensureJsonBody } from "../../shared/http-errors";
 import { withOperation } from "../../shared/with-operation";
+import { PictureProgressError } from "../../storage/picture-preparation";
 import { finalizeMediaUpload } from "../../storage/media-store";
 
 const finalizeMediaUploadBodySchema = z
@@ -21,13 +22,37 @@ export function createFinalizeMediaPost(
       const rawBody = await ensureJsonBody(request);
       const parsed = finalizeMediaUploadBodySchema.parse(rawBody);
 
-      const asset = await finalize(auth, {
-        assetId: parsed.assetId,
-        lane: "cms",
-        signal: request.signal,
-      });
+      const headers = { "Cache-Control": "private, no-store" };
 
-      return NextResponse.json({ asset }, { status: 200 });
+      try {
+        const asset = await finalize(auth, {
+          assetId: parsed.assetId,
+          lane: "cms",
+          signal: request.signal,
+        });
+
+        return NextResponse.json(
+          {
+            asset: {
+              id: asset.id,
+              status: asset.status,
+              since: asset.preparationStartedAt ?? null,
+              reason: null,
+              next: "library",
+            },
+          },
+          { headers },
+        );
+      } catch (error) {
+        if (error instanceof PictureProgressError) {
+          return NextResponse.json(
+            { asset: error.progress },
+            { status: error.status, headers },
+          );
+        }
+
+        throw error;
+      }
     },
     {
       capability: "web_studio.edit",

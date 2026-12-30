@@ -19228,6 +19228,10 @@ export type Database = {
       };
     };
     Functions: {
+      abandon_cms_media_upload: {
+        Args: { p_operation_id: string | null; p_tenant_id: string };
+        Returns: string;
+      };
       abandon_eve_replay_artifact: {
         Args: { p_artifact_id: string | null };
         Returns: Json;
@@ -20224,6 +20228,18 @@ export type Database = {
         };
         Returns: Json;
       };
+      check_cms_media_source: {
+        Args: {
+          p_actor_id: string | null;
+          p_asset_id: string | null;
+          p_assignment_id: string | null;
+          p_byte_size: number | null;
+          p_mime_type: string | null;
+          p_sha256: string | null;
+          p_tenant_id: string;
+        };
+        Returns: string;
+      };
       check_correction_receipt_claim_current: {
         Args: {
           p_adjustment_id: string | null;
@@ -20509,6 +20525,26 @@ export type Database = {
         Args: { p_staged_gift_id: string | null; p_tenant_id: string };
         Returns: Json;
       };
+      cms_media_preparation: {
+        Args: {
+          p_action: string | null;
+          p_actor_id: string | null;
+          p_asset_id: string | null;
+          p_assignment_id: string | null;
+          p_attempt: number | null;
+          p_payload: Json | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
+      cms_media_uploads: {
+        Args: {
+          p_asset_id: string | null;
+          p_operation_id: string | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
       commit_import: {
         Args: {
           p_batch_id: string | null;
@@ -20617,6 +20653,15 @@ export type Database = {
           p_tenant_id: string;
         };
         Returns: Json;
+      };
+      confirm_cms_media_registration: {
+        Args: {
+          p_actor_id: string | null;
+          p_asset_id: string | null;
+          p_assignment_id: string | null;
+          p_tenant_id: string;
+        };
+        Returns: boolean;
       };
       confirm_data_import: {
         Args: {
@@ -27285,6 +27330,17 @@ export type Database = {
         };
         Returns: string;
       };
+      start_cms_media_upload: {
+        Args: {
+          p_byte_size: number | null;
+          p_details: Json | null;
+          p_mime_type: string | null;
+          p_operation_id: string | null;
+          p_sha256: string | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
       start_data_import: {
         Args: {
           p_kind: string | null;
@@ -27546,16 +27602,28 @@ export type Database = {
           profile_id: string;
         }[];
       };
-      support_move_conversation: {
-        Args: {
-          p_confirm_resolved?: boolean | null;
-          p_conversation_id: string | null;
-          p_destination_inbox_id: string | null;
-          p_reason: string | null;
-          p_tenant_id: string;
-        };
-        Returns: Json;
-      };
+      support_move_conversation:
+        | {
+            Args: {
+              p_confirm_resolved?: boolean | null;
+              p_conversation_id: string | null;
+              p_destination_inbox_id: string | null;
+              p_reason: string | null;
+              p_tenant_id: string;
+            };
+            Returns: Json;
+          }
+        | {
+            Args: {
+              p_confirm_resolved: boolean | null;
+              p_conversation_id: string | null;
+              p_destination_inbox_id: string | null;
+              p_reason: string | null;
+              p_source_inbox_id: string | null;
+              p_tenant_id: string;
+            };
+            Returns: Json;
+          };
       support_request_inbound_retry: {
         Args: {
           p_inbound_email_id: string | null;

@@ -227,6 +227,8 @@ export {
   supportTeamsCollection,
 } from "../collections/support-hub";
 
+export { useSupportInboxMoves } from "./support-hub";
+
 export type {
   SupportAssignee,
   SupportAutomationAction,
