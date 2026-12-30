@@ -2,6 +2,7 @@
 
 import { StudioStarterFamilies } from "../../../../apps/admin/src/cms-ui/web-studio/flows/studio-templates";
 import { PAGE_FAMILIES } from "../../../../apps/admin/src/cms/page-family";
+import type { PageFamily } from "../../../../apps/admin/src/cms/page-family";
 
 import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime";
 import {
@@ -94,7 +95,10 @@ beforeAll(() => {
 
 const unexpected: string[] = [];
 
+let offeredFamilies: readonly PageFamily[] = PAGE_FAMILIES;
+
 afterEach(() => {
+  offeredFamilies = PAGE_FAMILIES;
   cleanup();
   vi.unstubAllGlobals();
   vi.clearAllMocks();
@@ -111,7 +115,6 @@ function renderFlow(
   client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   }),
-  families: readonly (typeof PAGE_FAMILIES)[number][] = PAGE_FAMILIES,
 ) {
   const create = vi.fn<(url: string, init?: RequestInit) => Promise<Response>>(
     async () => Response.json({ id: "page-9", collectionSlug: "pages" }),
@@ -155,7 +158,7 @@ function renderFlow(
       <AppRouterContext value={router}>
         <PathnameContext value="/web-studio/pages/new-from-template">
           <SearchParamsContext value={new URLSearchParams(fixture.search)}>
-            <StudioStarterFamilies families={families}>
+            <StudioStarterFamilies families={offeredFamilies}>
               <StandardPageFromTemplateView />
             </StudioStarterFamilies>
           </SearchParamsContext>
@@ -291,11 +294,9 @@ describe("New page from a starter (D-18: WP6 part 2b replaces the page-templates
     "explains an unavailable %s link without loading people or funds",
     async (key) => {
       fixture.search = `template=${key}`;
+      offeredFamilies = ["standard", "article"];
 
-      const { fetchMock, create } = renderFlow(undefined, undefined, [
-        "standard",
-        "article",
-      ]);
+      const { fetchMock, create } = renderFlow();
 
       await expect(
         screen.findByText(/this template is unavailable/i),
