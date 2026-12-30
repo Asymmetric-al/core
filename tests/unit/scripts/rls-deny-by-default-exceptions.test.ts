@@ -104,6 +104,11 @@ const AL_2266_TABLES = new Set([
 const AL_570_TABLES = new Set(["private.party_kind_donor_exclusions"]);
 const AL_1355_BOOK_TABLES = new Set(["private.site_page_addresses"]);
 
+const AL_1390_TABLES = new Set([
+  "private.cms_media_release_answers",
+  "private.cms_media_site_uses",
+]);
+
 const AL_1140_TABLES = new Set([
   "private.field_account_coverage",
   "private.field_account_entries",
@@ -131,6 +136,10 @@ function reviewer(table: string) {
 
   if (AL_1355_BOOK_TABLES.has(table)) {
     return /^AL-1355 address book review, 2026-12-30$/;
+  }
+
+  if (AL_1390_TABLES.has(table)) {
+    return /^AL-1390 picture permission review, 2026-12-30$/;
   }
 
   if (AL_2266_TABLES.has(table)) {
