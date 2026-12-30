@@ -1123,7 +1123,24 @@ BEGIN
                             AND n.listed_for IS NOT DISTINCT FROM c.listed_for
                             AND (n.payment_intent_id IS NOT NULL OR n.source_id <> c.source_id
                               OR n.source_kind <> c.source_kind OR n.type <> c.type
-                              OR n.category <> c.category))
+                              OR n.category <> c.category
+                              -- A later Charge-only failure may keep an earlier
+                              -- expansion only if a complete read proved it.
+                              OR (c.independent AND c.category = 'charge_failure'
+                                AND c.payment_intent_id IS NOT NULL AND NOT EXISTS (
+                                  SELECT 1 FROM private.settlement_balance_pages AS page
+                                   WHERE page.settlement_account_id = p_account_id
+                                     AND page.tenant_id = p_tenant_id
+                                     AND (page.pins @> pg_catalog.jsonb_build_array(
+                                            pg_catalog.jsonb_build_object('id', r.component_id, 'revision', c.revision))
+                                       OR (page.requested_return = r.component_id
+                                         AND (page.checked_return ->> 'revision')::INTEGER = c.revision))
+                                     AND EXISTS (
+                                       SELECT FROM private.settlement_balance_pages AS last_page
+                                        WHERE last_page.settlement_account_id = page.settlement_account_id
+                                          AND last_page.tenant_id = page.tenant_id
+                                          AND last_page.read_started_at = page.read_started_at
+                                          AND NOT last_page.has_more AND last_page.chain_started_at IS NOT NULL)))))
                   ), candidates AS MATERIALIZED (
                     SELECT v.* FROM current_read AS v
                      WHERE NOT (v_debit_ids ? r.component_id)
