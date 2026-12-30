@@ -61,26 +61,29 @@ function broken({ cookies }: Session): Visitor {
   };
 }
 
-type RequestHeaders = {
-  "User-Agent": string;
-  Cookie?: string;
-  Authorization?: string;
-};
+type Credentials = { cookie?: string; authorization?: string };
 
-function publicHeaders({ agent = "Chrome", session }: Visitor) {
-  const headers: RequestHeaders = { "User-Agent": agent };
+function credentials({ session }: Visitor) {
+  const headers: Credentials = {};
 
   if (session) {
-    headers.Cookie = [
+    headers.cookie = [
       ...session.cookies.map(
         ({ name, value }) => `${HOST_PREFIX}${name}=${value}`,
       ),
       `${experiment.name}=${experiment.value}`,
     ].join("; ");
-    headers.Authorization = `Bearer ${session.token}`;
+    headers.authorization = `Bearer ${session.token}`;
   }
 
   return headers;
+}
+
+function publicHeaders(visitor: Visitor) {
+  return {
+    "User-Agent": visitor.agent ?? "Chrome",
+    ...credentials(visitor),
+  };
 }
 
 async function signIn(page: Page, identity: Identity) {
@@ -147,6 +150,17 @@ async function publicBrowser(browser: Browser, visitor: Visitor, site: Site) {
         })),
       );
     }
+
+    const sent = credentials(visitor);
+
+    await page.route(`${url}/**`, async (route) => {
+      const address = new URL(route.request().url());
+      const { host } = address;
+      const headers = { ...route.request().headers(), ...sent, host };
+      address.hostname = "127.0.0.1";
+      const response = await route.fetch({ url: address.href, headers });
+      await route.fulfill({ response });
+    });
 
     const checkRequests = watchSignIn(page);
     const rendered = await renderedPage(page, world, site);
