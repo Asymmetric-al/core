@@ -43,7 +43,7 @@ const ROLLBACK =
 const REPLY_PLANS = "20270357366583_al2671_support_reply_plans.sql";
 
 const DISPATCH_MIGRATIONS = [
-  "20270357366677_al3339_inbound_dispatch_order.sql",
+  "20270357366679_al3339_inbound_dispatch_order.sql",
   "20270357366680_al3339_inbound_staff_recovery.sql",
 ];
 

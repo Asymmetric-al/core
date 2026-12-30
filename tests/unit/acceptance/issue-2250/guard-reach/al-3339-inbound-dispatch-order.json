@@ -1,6 +1,6 @@
 {
   "reasons": [
-    "AL-3339 (ISM-27d, 20270357366677_al3339_inbound_dispatch_order.sql) lets the route save command distinguish a resolved review or changed inbox from a repeated save and the insert policy verify the corresponding review or audit record for this message and route. Both helpers run with the guard's existing table access. Only the guard can execute them besides their owner.",
+    "AL-3339 (ISM-27d, 20270357366679_al3339_inbound_dispatch_order.sql) lets the route save command distinguish a resolved review or changed inbox from a repeated save and the insert policy verify the corresponding review or audit record for this message and route. Both helpers run with the guard's existing table access. Only the guard can execute them besides their owner.",
     "AL-3339 lets the worker verify dispatch ownership after a Member Care handover so that a late attachment count can reach the sealed copy. The private helper returns only the dispatch link of withdrawn mail in the current tenant."
   ],
   "entries": [
