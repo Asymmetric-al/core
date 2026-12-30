@@ -266,14 +266,6 @@ const UNREVIEWED = "calls a helper that is not reviewed for it";
 const BROKEN_FUNCTIONS: readonly (readonly [string, string, string, string])[] =
   [
     [
-      "the statistics routine reading staged records",
-      "private.analyze_import_rows_once()",
-      `create or replace function private.analyze_import_rows_once() returns void
-         language plpgsql security definer set search_path = '' as
-         $$ begin perform 1 from public.imports_migration_staged_rows; end $$;`,
-      "does not run as tenant_guard",
-    ],
-    [
       "a worker wrapper that takes the tenant as an argument",
       "public.acc2546_tenant(p_tenant_id uuid, p_id uuid)",
       `create function public.acc2546_tenant(p_tenant_id uuid, p_id uuid) returns jsonb
@@ -328,6 +320,14 @@ const BROKEN_FUNCTIONS: readonly (readonly [string, string, string, string])[] =
          language sql security definer set search_path = '' as $$ ${count("fx_good")} $$;
        revoke all on function tenant_guard.acc2546_helper() from public, anon, authenticated, service_role;
        grant execute on function tenant_guard.acc2546_helper() to tenant_guard;`,
+      "does not run as tenant_guard",
+    ],
+    [
+      "the statistics routine reading staged records",
+      "private.analyze_import_rows_once()",
+      `create or replace function private.analyze_import_rows_once() returns void
+         language plpgsql security definer set search_path = '' as
+         $$ begin perform 1 from public.imports_migration_staged_rows; end $$;`,
       "does not run as tenant_guard",
     ],
     [
