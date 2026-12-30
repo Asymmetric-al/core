@@ -145,6 +145,46 @@ describe("#2584 what a note may say while values are hidden", () => {
     ]);
   });
 
+  it("hides the evidence for a shared address and household while keeping the row numbers", async () => {
+    Object.assign(s.owners, {
+      addressClaims: async () =>
+        await Promise.resolve([
+          { row: 2, claims: [] },
+          { row: 3, claims: ["legacy_payer"] },
+        ]),
+    });
+
+    const { id } = await run.planned(
+      [
+        {
+          first_name: "Ana",
+          last_name: "Li",
+          email: "x@e.org",
+          donor: "1",
+          household: "H1",
+        },
+        {
+          first_name: "Ana",
+          last_name: "Lee",
+          email: "x@e.org",
+          donor: "2",
+          household: "H1",
+        },
+      ],
+      "SiteStacker",
+    );
+
+    const shown = await review(id, "new", false);
+    expect(shown[1]?.related?.household).toContain("likely spouses");
+    expect(shown[1]?.sharedAddress?.evidence).toContain(
+      "active recurring gift",
+    );
+    const hidden = await review(id, "new", true);
+    expect(hidden[1]?.related?.row).toBe(2);
+    expect.soft(hidden[1]?.related?.household).toBeUndefined();
+    expect.soft(hidden[1]?.sharedAddress?.evidence).toBeUndefined();
+  });
+
   it("doesn't say that nobody shares the household ID", async () => {
     const { id } = await run.planned([{ first_name: "Ana", household: "H1" }]);
 

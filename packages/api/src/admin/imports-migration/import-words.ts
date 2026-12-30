@@ -1724,12 +1724,18 @@ export const SHARED_ADDRESS_WORDS = {
   explain: "The other people come in without it.",
   hidden:
     "This row shares an address with other rows. Ask a person who may edit Email.",
+  omitted: "Email was left out of this import.",
   source: "The source names this person for the address.",
   legacy_payer: "This person pays an active recurring gift.",
   source_primary: "This is the source's main person.",
   in_asym: "The email address stays with the person who has it now.",
   related: "Show these rows",
 };
+
+export const separateRows = (row: number, relation: string) =>
+  relation === "same_source_id"
+    ? `Same source ID as row ${row}.`
+    : `This row goes with row ${row}.`;
 
 export const relatedWords = (row: number, relation: string) =>
   ({

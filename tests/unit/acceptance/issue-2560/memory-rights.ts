@@ -65,6 +65,18 @@ export const sourceFieldsIn = (content: string) =>
     kind === "source_id" ? [key] : [],
   );
 
+export function omittedIdentifiers(
+  content: string,
+  leftOut: ReadonlyMap<string, LeftOutField>,
+) {
+  return contentOf(content).use.fields.flatMap(({ key, kind }) =>
+    (kind === "source_id" || kind === "email") &&
+    leftOut.get(key)?.reason_code === "confirmer_cannot_edit"
+      ? [kind]
+      : [],
+  );
+}
+
 export function sameFieldsAtConfirm(
   stored: ReadonlyMap<string, LeftOutField>,
   given: Json | undefined,
