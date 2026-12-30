@@ -320,7 +320,10 @@ async function approveSubmittedPostIfNeeded(
     const approved = await reviewer.request.post(
       `${adminBaseURL}/api/admin/posts/${postId}/review`,
       {
-        headers: await writeHeaders(reviewer, adminBaseURL),
+        headers: {
+          ...(await writeHeaders(reviewer, adminBaseURL)),
+          ...NO_IDLE_CONNECTION,
+        },
         data: { decision: "approve", version: 1 },
       },
     );
@@ -485,7 +488,10 @@ test.describe("@cms-local strict local CMS happy path", () => {
     const api = `${adminBaseURL}/web-studio/api/pages`;
 
     const created = await page.request.post(`${api}?draft=true`, {
-      headers: await writeHeaders(page, adminBaseURL),
+      headers: {
+        ...(await writeHeaders(page, adminBaseURL)),
+        ...NO_IDLE_CONNECTION,
+      },
       data: {
         title,
         summary,
@@ -574,7 +580,10 @@ test.describe("@cms-local strict local CMS happy path", () => {
       .parse(new URL(page.url()).pathname.split("/").at(-1));
 
     expect(received).toEqual([copyId, copyId]);
-    const read = await page.request.get(`${api}/${copyId}?depth=0&draft=true`);
+
+    const read = await page.request.get(`${api}/${copyId}?depth=0&draft=true`, {
+      headers: NO_IDLE_CONNECTION,
+    });
 
     const copy = z
       .object({ articleDate: z.iso.date() })
@@ -665,10 +674,10 @@ test.describe("@cms-local strict local CMS happy path", () => {
     ).toBeTruthy();
     await signInToStudio(page);
 
-    const headers = await writeHeaders(
-      page,
-      `${new URL(adminBaseURL).origin}/`,
-    );
+    const headers = {
+      ...(await writeHeaders(page, `${new URL(adminBaseURL).origin}/`)),
+      ...NO_IDLE_CONNECTION,
+    };
 
     const studio = await page.request.post(
       `${adminBaseURL}/web-studio/api/pages?draft=true`,
@@ -987,7 +996,10 @@ test.describe("@cms-local strict local CMS happy path", () => {
     const elsewhere = await page.request.patch(
       `${adminBaseURL}/web-studio/api/pages/${id}?draft=true`,
       {
-        headers: await writeHeaders(page, adminBaseURL),
+        headers: {
+          ...(await writeHeaders(page, adminBaseURL)),
+          ...NO_IDLE_CONNECTION,
+        },
         data: { title: newest, _status: "draft" },
       },
     );
@@ -1543,7 +1555,10 @@ test.describe("@cms-local strict local CMS happy path", () => {
     const result = await page.request.get(
       `${adminBaseURL}/web-studio/api/media?${query}`,
       {
-        headers: await writeHeaders(page, adminBaseURL),
+        headers: {
+          ...(await writeHeaders(page, adminBaseURL)),
+          ...NO_IDLE_CONNECTION,
+        },
       },
     );
 
@@ -1601,6 +1616,7 @@ test.describe("@cms-local strict local CMS happy path", () => {
     try {
       const refused = await anonymous.request.get(
         `${adminBaseURL}/api/media/${id}?variant=w320`,
+        { headers: NO_IDLE_CONNECTION },
       );
 
       expect(refused.status()).toBe(401);
@@ -1682,6 +1698,7 @@ test.describe("@cms-local strict local CMS happy path", () => {
 
     const gone = await page.request.get(
       `${adminBaseURL}/api/media/${id}?variant=w320`,
+      { headers: NO_IDLE_CONNECTION },
     );
 
     expect(gone.status()).toBe(404);
