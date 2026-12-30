@@ -30,6 +30,7 @@ export const checkInRevision = (saved: CheckInSaved | null) =>
   saved?.draft?.revision ?? saved?.blankRevision ?? null;
 
 const ENTRY_FRESH_MS = 5 * 60 * 1000;
+const SAVE_TIMEOUT_MS = 30_000;
 
 export type CheckInSaveOutcome =
   | { readonly kind: "ready"; readonly revision: string }
@@ -176,17 +177,33 @@ async function readSaveAnswer(
 export async function saveCheckIn(
   command: CheckInSave,
 ): Promise<CheckInSaveOutcome> {
+  const deadline = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+
+  const expired = new Promise<CheckInSaveOutcome>((resolve) => {
+    timer = setTimeout(() => {
+      deadline.abort();
+      resolve({ kind: "unreachable" });
+    }, SAVE_TIMEOUT_MS);
+  });
+
   try {
-    return await readSaveAnswer(
-      await ownApiFetch("/api/missionary/check-in", {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(command),
-        keepalive: true,
-      }),
-      command,
-    );
+    const answer = ownApiFetch("/api/missionary/check-in", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(command),
+      keepalive: true,
+      signal: deadline.signal,
+    }).then((response) => {
+      deadline.signal.throwIfAborted();
+
+      return readSaveAnswer(response, command);
+    });
+
+    return await Promise.race([answer, expired]);
   } catch {
     return { kind: "unreachable" };
+  } finally {
+    clearTimeout(timer);
   }
 }
