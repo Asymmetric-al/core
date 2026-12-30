@@ -40,6 +40,64 @@ describe.skipIf(!ADMIN_URL)("Atomic endpoint-only page orders", () => {
     }));
   }
 
+  it("refuses an article as the destination of a move or reorder and keeps the existing order", async () => {
+    const { id: siteId } = await s.site(tenant);
+    const editor = { ...user, selectedWebsite: siteId };
+    const page = await s.page(tenant, siteId);
+    const peer = await s.page(tenant, siteId);
+
+    const article = await s.page(tenant, siteId, {
+      family: "article",
+      articleDate: "2026-12-01",
+    });
+
+    const order = (parentPage: string | null, orderedPageIds: string[]) =>
+      s.restAs(editor, "POST", "/web-studio/api/web-studio/page-order", {
+        siteId,
+        parentPage,
+        orderedPageIds,
+      });
+
+    const ids = [page.id, peer.id, article.id];
+    await expect(order(null, ids)).resolves.toMatchObject({ status: 200 });
+
+    const snapshot = async () => {
+      const result = await s.admin.query(
+        `select p.parent_page_id, to_jsonb(v) as version from cms.pages p join cms._pages_v v on v.parent_id=p.id
+           where p.site_id=$1 order by p.id, v.id`,
+        [siteId],
+      );
+
+      return { pages: result.rows, positions: await readOrders(siteId, ids) };
+    };
+
+    const before = await snapshot();
+    expect(before.positions).toHaveLength(3);
+
+    const move = await s.restAs(
+      editor,
+      "PATCH",
+      `/web-studio/api/pages/${page.id}?draft=true&depth=0`,
+      { parentPage: article.id },
+      {
+        headers: {
+          "x-asym-web-studio-loaded-at": z.string().parse(page.updatedAt),
+        },
+      },
+    );
+
+    expect(move.status, JSON.stringify(move.json)).toBe(400);
+    expect(JSON.stringify(move.json)).toContain(
+      "Choose an ordinary page on this website",
+    );
+    await expect(snapshot()).resolves.toEqual(before);
+    await expect(order(article.id, [peer.id, page.id])).resolves.toMatchObject({
+      status: 400,
+      json: { error: "Choose pages at the same level on this website." },
+    });
+    await expect(snapshot()).resolves.toEqual(before);
+  });
+
   it("refuses direct REST create, update, and delete on page-orders and allows ordering only via the dedicated endpoint", async () => {
     const siteA = await s.site(tenant);
     const siteB = await s.site(tenant);
