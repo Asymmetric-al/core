@@ -384,6 +384,7 @@ describe("#2579 the held review job", () => {
     expect(s.settlements).toMatchObject([
       { p_code: "replace_not_held", p_result: null },
     ]);
+    expect(s.state.handedOut).toBe(false);
     expect(s.owner.locks).toHaveLength(0);
   });
 
