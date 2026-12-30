@@ -13171,6 +13171,16 @@
       }
     },
     "imports_migration_import_steps": {
+      "column_mapping_version": {
+        "type": "integer",
+        "nullable": true,
+        "category": "internal",
+        "mission_control": "---",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
+      },
       "column_mode_choice": {
         "type": "jsonb",
         "nullable": true,

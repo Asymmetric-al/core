@@ -9,8 +9,13 @@ export interface LeftOutField {
 
 const planSchema = z.object({
   requiredFields: z.array(z.string()),
+  columnModes: z
+    .array(z.object({ column: z.number(), mode: z.string() }))
+    .default([]),
   mapping: z.object({
-    columns: z.array(z.object({ field: z.string().nullable() })),
+    columns: z.array(
+      z.object({ column: z.number(), field: z.string().nullable() }),
+    ),
   }),
   use: z.object({
     fields: z.array(z.object({ key: z.string(), kind: z.string() })),
@@ -33,13 +38,23 @@ const stagedSchema = z.object({
 
 const contentOf = (content: string) => planSchema.parse(JSON.parse(content));
 
-export const mappedFieldsIn = (content: string) => [
-  ...new Set(
-    contentOf(content).mapping.columns.flatMap(({ field }) =>
-      field === null ? [] : [field],
+export const mappedFieldsIn = (content: string) => {
+  const { columnModes, mapping } = contentOf(content);
+
+  const ignored = new Set(
+    columnModes
+      .filter(({ mode }) => mode === "ignore")
+      .map(({ column }) => column),
+  );
+
+  return [
+    ...new Set(
+      mapping.columns.flatMap(({ column, field }) =>
+        field === null || ignored.has(column) ? [] : [field],
+      ),
     ),
-  ),
-];
+  ];
+};
 
 export const requiredIn = (content: string) =>
   contentOf(content).requiredFields;

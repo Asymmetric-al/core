@@ -23,6 +23,8 @@
 --
 -- Each recorded choice keeps the plan revision, column position and mode on
 -- its immutable step. A retry must also match the actor and import revision.
+-- Mapping receipts can point to the version they saved. Only the version number stays on the
+-- step. Its fields follow the mapping's usual deletion schedule.
 -- Locks of this file: ALTER TABLE takes ACCESS EXCLUSIVE on imports and steps until COMMIT, and waits
 -- at most five seconds. The field policy insert takes ROW EXCLUSIVE.
 --
@@ -41,6 +43,7 @@ ALTER TABLE public.imports_migration_imports
 
 ALTER TABLE public.imports_migration_import_steps
   ADD COLUMN column_mode_choice jsonb,
+  ADD COLUMN column_mapping_version integer,
   ADD CONSTRAINT imports_migration_step_mode_choice_check
     CHECK (column_mode_choice IS NULL OR (step = 'columns_confirmed'
       AND pg_catalog.jsonb_typeof(column_mode_choice) = 'object')) NOT VALID;
@@ -50,6 +53,7 @@ INSERT INTO public.field_policies
 SELECT f.record_type, f.field_key, s.surface, false, false, false,
        'internal'::public.field_sensitivity_category
   FROM (VALUES ('imports_migration_imports', 'column_modes'),
+               ('imports_migration_import_steps', 'column_mapping_version'),
                ('imports_migration_import_steps', 'column_mode_choice')) AS f(record_type, field_key)
  CROSS JOIN pg_catalog.unnest(ARRAY['mission_control', 'donor', 'missionary', 'public', 'export']) AS s (surface)
 ON CONFLICT ON CONSTRAINT field_policies_lookup_key DO NOTHING;

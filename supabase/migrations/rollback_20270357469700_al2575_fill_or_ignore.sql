@@ -324,12 +324,15 @@ $function$;
 RESET ROLE;
 REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
 
-ALTER TABLE public.imports_migration_import_steps DROP COLUMN column_mode_choice;
+ALTER TABLE public.imports_migration_import_steps
+  DROP COLUMN column_mapping_version,
+  DROP COLUMN column_mode_choice;
 ALTER TABLE public.imports_migration_imports DROP COLUMN column_modes;
 
 DELETE FROM public.field_policies
  WHERE tenant_id IS NULL
    AND (record_type, field_key) IN (('imports_migration_imports', 'column_modes'),
+                                    ('imports_migration_import_steps', 'column_mapping_version'),
                                     ('imports_migration_import_steps', 'column_mode_choice'));
 
 NOTIFY pgrst, 'reload schema';

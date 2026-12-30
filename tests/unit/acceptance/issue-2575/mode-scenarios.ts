@@ -753,6 +753,61 @@ export function describeModes(
         });
       });
 
+      it.each(["saveColumns", "confirmColumns"] as const)(
+        "keeps a mapping receipt with the original fields for %s",
+        async (command) => {
+          const { id } = await plan(two);
+          const request = target(await readImport(s, id));
+          const { columns } = csv(two);
+
+          const submit = async (
+            field: string,
+            expectedRevision = request.expectedRevision,
+          ) =>
+            await s.commands[command](s.caller(), {
+              ...request,
+              expectedRevision,
+              columns: columns.map((column) =>
+                column.field === "employer" ? { ...column, field } : column,
+              ),
+            });
+
+          const first = saved(await submit("tag"));
+          await expect(submit("tag")).resolves.toMatchObject({
+            outcome: "existing",
+          });
+
+          for (const revision of [request.expectedRevision, first.revision]) {
+            await expect
+              .soft(submit("employer", revision))
+              .resolves.toMatchObject({
+                outcome: "refused",
+                code: "request_refused",
+              });
+          }
+
+          expect((await readImport(s, id)).revision).toBe(first.revision);
+          expect(await columnOf(id, "tag")).toBe(2);
+
+          const latest = saved(
+            await s.commands.confirmColumns(s.caller(), {
+              ...target(first),
+              columns,
+            }),
+          );
+
+          await expect(submit("tag")).resolves.toMatchObject({
+            outcome: "existing",
+            import: { revision: latest.revision },
+          });
+          await expect(submit("employer")).resolves.toMatchObject({
+            outcome: "refused",
+            code: "request_refused",
+          });
+          expect(await columnOf(id, "employer")).toBe(2);
+        },
+      );
+
       it("refuses a mapping that reuses the receipt for Ignore", async () => {
         const { id } = await plan(two);
         const operationId = randomUUID();
@@ -980,52 +1035,67 @@ export function describeModes(
         expect(written()).not.toContain("Northside");
       });
 
-      it("resumes after losing edit access to an ignored column", async () => {
-        const { id } = await plan(
-          Array.from({ length: 102 }, (_, index) => ({
-            first_name: `New${index}`,
-            employer: "Northside",
-          })),
-        );
+      it.each(["employer", "email", "donor"] as const)(
+        "resumes after losing edit access to an ignored %s column",
+        async (key) => {
+          const source = key === "donor";
 
-        await ignoring(id, "employer");
-        const job = await start(id);
-        const box = s.planBox;
-        await deliver(world.work, job, box, nextEvent({ box }));
-        expect(s.asked).toHaveLength(100);
+          if (source) {
+            await open(true);
+          }
 
-        await expect(
-          s.commands.end(s.caller(), {
-            operationId: randomUUID(),
-            importId: id,
-            wish: "stop",
-          }),
-        ).resolves.toMatchObject({ outcome: "recorded" });
-
-        s.answers.mayEdit = (field) => field !== "employer";
-        await expect(view(id)).resolves.toMatchObject({
-          resume: { remaining: 2 },
-        });
-
-        const resumed = await s.commands.resume(
-          s.caller(),
-          target(await readImport(s, id)),
-        );
-
-        if (resumed.outcome === "refused" || resumed.job === undefined) {
-          throw new Error(
-            resumed.outcome === "refused" ? resumed.code : "No job",
+          const { id } = await plan(
+            Array.from({ length: 102 }, (_, index) => ({
+              first_name: `New${index}`,
+              phone: `555-${1000 + index}`,
+              [key]:
+                key === "email"
+                  ? `ignored-${index}@example.org`
+                  : `ignored-${index}`,
+            })),
+            source ? { more: { source: { name: "SiteStacker" } } } : {},
           );
-        }
 
-        await sendJob(resumed.job, box.dispatcher);
-        await drain(world.work, job, box);
-        expect(s.asked).toHaveLength(102);
-        expect(written()).not.toContain("Northside");
-        await expect(readImport(s, id)).resolves.toMatchObject({
-          status: "done",
-        });
-      });
+          await ignoring(id, key);
+          const job = await start(id);
+          const box = s.planBox;
+          await deliver(world.work, job, box, nextEvent({ box }));
+          expect(s.asked).toHaveLength(100);
+
+          await expect(
+            s.commands.end(s.caller(), {
+              operationId: randomUUID(),
+              importId: id,
+              wish: "stop",
+            }),
+          ).resolves.toMatchObject({ outcome: "recorded" });
+
+          s.answers.mayEdit = (field) => field !== key;
+          await expect.soft(view(id)).resolves.toMatchObject({
+            resume: { remaining: 2 },
+          });
+
+          const resumed = await s.commands.resume(
+            s.caller(),
+            target(await readImport(s, id)),
+          );
+
+          if (resumed.outcome === "refused" || resumed.job === undefined) {
+            throw new Error(
+              resumed.outcome === "refused" ? resumed.code : "No job",
+            );
+          }
+
+          await sendJob(resumed.job, box.dispatcher);
+          await drain(world.work, job, box);
+          expect(s.asked).toHaveLength(102);
+          expect(written()).not.toContain("ignored-");
+          expect(bindings?.saved() ?? []).toEqual([]);
+          await expect(readImport(s, id)).resolves.toMatchObject({
+            status: "done",
+          });
+        },
+      );
 
       it("writes as an import, and sends nothing", async () => {
         people.know("Ana");
