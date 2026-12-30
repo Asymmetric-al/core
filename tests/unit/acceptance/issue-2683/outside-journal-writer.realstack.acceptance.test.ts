@@ -267,6 +267,11 @@ describe.skipIf(!ADMIN_URL)(
         () => store.held.set(recordKey(7), late),
         () =>
           store.held.set(
+            recordKey(8),
+            late.replace('"position":7', '"position":8'),
+          ),
+        () =>
+          store.held.set(
             "head.json",
             head.replace(/"writer":"[^"]+"/, '"writer":"another"'),
           ),
@@ -289,6 +294,7 @@ describe.skipIf(!ADMIN_URL)(
           "The store changed during this run.",
         );
         store.held.delete(recordKey(7));
+        store.held.delete(recordKey(8));
         store.held.set("head.json", head);
         store.held.set("generation.json", generation);
         await expectRun([url, "write"], "refused", "has not applied");

@@ -8,6 +8,7 @@ import {
   KINDS,
   addRecord,
   findRecord,
+  matchesRecordRange,
   readGeneration,
   readHead,
   readRecords,
@@ -349,6 +350,10 @@ export async function replayJournal(
         { head, generation: expected },
         STILL_WRITTEN,
       );
+
+      if (!(await matchesRecordRange(store, head.first, next))) {
+        throw new Error(`The store changed during this run. ${STILL_WRITTEN}`);
+      }
 
       return { outcomes: found, verified: confirmed };
     },

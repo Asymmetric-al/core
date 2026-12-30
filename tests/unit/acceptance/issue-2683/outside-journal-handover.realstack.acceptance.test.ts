@@ -502,6 +502,45 @@ describe.skipIf(!ADMIN_URL)(
       ).resolves.toMatchObject({ status: "refused" });
     });
 
+    it("refuses replay and takeover when a handover survives a gap after the last checkpoint", async () => {
+      const ids = fixture();
+      const { url, store } = bench;
+      const { conversation } = await ordinary(bench.db, ids);
+      const gift = await newGift(bench.db);
+      await expect(journal([url, "start"])).resolves.toMatchObject({
+        status: 0,
+      });
+      const backup = await bench.copy();
+      await stop(bench.db, gift);
+      await committed(bench.db, () => transfer(bench.db, ids, conversation));
+      store.refuseOnce("PUT head.json");
+      await expect(journal([url, "write"])).resolves.toMatchObject({
+        status: "refused",
+      });
+      expect(bench.head().last).toBe(0);
+      expect(store.held.get(FIRST)).toContain(gift.group);
+      const second = "records/000000000002.json";
+      const handover = store.held.get(second) ?? "";
+      expect(handover).toContain(KIND);
+      store.held.delete(FIRST);
+      await expect(journal([url, "expect-restore"])).resolves.toMatchObject({
+        status: 0,
+      });
+      const replay = await journal([backup, "replay", "--apply"]);
+      expect(replay.status).toBe("refused");
+      expect(replay.output).toContain(FIRST);
+      store.held.delete(second);
+      await expect(
+        journal([backup, "replay", "--apply"]),
+      ).resolves.toMatchObject({
+        status: 0,
+      });
+      store.held.set(second, handover);
+      const takeover = await journal([backup, "write", "--take-over"]);
+      expect(takeover.status).toBe("refused");
+      expect(takeover.output).toContain(FIRST);
+    });
+
     it("requires the verified target and refuses a record beyond the last checkpoint", async () => {
       const ids = fixture();
       const { url, store } = bench;
