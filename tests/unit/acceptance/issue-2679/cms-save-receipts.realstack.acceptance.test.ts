@@ -288,6 +288,53 @@ describe("AL-1347 Web Studio save receipts", () => {
       },
     );
 
+    it.each(["page", "autosave", "menu"] as const)(
+      "answers a %s save with the row IDs and the text that the editor sent",
+      async (kind) => {
+        const id = () => randomUUID().replaceAll("-", "").slice(0, 24);
+
+        const links = ["One", "Two"].map((label) => ({
+          id: id(),
+          label,
+          href: `https://example.org/${label}`,
+        }));
+
+        const questions = ["One", "Two"].map((question) => ({
+          id: id(),
+          question,
+          answer: " Yes ",
+        }));
+
+        const rows =
+          kind === "menu"
+            ? { items: links }
+            : {
+                layout: [
+                  { id: id(), blockType: "faq", items: questions },
+                  { id: id(), blockType: "testimonial", quote: " Quoted " },
+                ],
+              };
+
+        const doc =
+          kind === "menu"
+            ? await s.navigation(tenant, site)
+            : await s.page(tenant, site);
+
+        const answer = await s.restAs(
+          ana,
+          "PATCH",
+          `/web-studio/api/${kind === "menu" ? "navigation" : "pages"}/${doc.id}?depth=0&draft=true&autosave=${kind === "autosave"}`,
+          rows,
+          {
+            headers: { [KEY]: randomUUID(), [LOADED]: readText(doc.updatedAt) },
+          },
+        );
+
+        expect(answer.status, JSON.stringify(answer.json)).toBe(200);
+        expect(answer.json?.doc).toMatchObject(rows);
+      },
+    );
+
     it.each(["autosave", "manual", "restore"])(
       "records one version for racing %s requests, even when the next replay meets a lock",
       async (mode) => {

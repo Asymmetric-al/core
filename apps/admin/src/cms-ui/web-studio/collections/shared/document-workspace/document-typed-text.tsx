@@ -1,5 +1,6 @@
 import {
   ServerFunctionsContext,
+  useDocumentInfo,
   useForm,
   useServerFunctions,
 } from "@payloadcms/ui";
@@ -10,7 +11,7 @@ import { isSaveCheckedCollection } from "../../../../../cms/stale-document";
 import { loadedSaveKey } from "../../../shell/web-studio-loaded-save";
 import {
   changedLists,
-  inList,
+  fieldsInLists,
   openForm,
   readForm,
   readSavedForm,
@@ -26,6 +27,9 @@ type Editor = {
   getFormState: GetFormState;
   formId: string;
 };
+
+const LOST_CHECKS_ALLOWED = 1;
+const RETRY_PAUSE_MS = 1000;
 
 const DocumentEditor = createContext<Editor | null>(null);
 
@@ -63,18 +67,17 @@ function keepingTypedText({ getFormState, formId }: Editor): GetFormState {
         ? readSavedForm(loadedSaveKey(collectionSlug, String(id)), data)
         : formState;
 
-    let state = answer.state;
+    let { state } = answer;
+    let lost = 0;
     let current = readForm(formId);
 
     while (current) {
       const lists = changedLists(sent, current);
-      state = withoutOlderText(state, sent, current, lists);
+      const kept = withoutOlderText(state, sent, current, lists);
 
-      if (!lists.length || signal?.aborted) {
-        break;
+      if (!lists.length || lost > LOST_CHECKS_ALLOWED || signal?.aborted) {
+        return { ...answer, state: kept };
       }
-
-      sent = current;
 
       const next = await getFormState({
         ...request,
@@ -90,28 +93,32 @@ function keepingTypedText({ getFormState, formId }: Editor): GetFormState {
         updateLastEdited: false,
       });
 
-      if (!next.state) {
-        return next;
-      }
+      if (next.state) {
+        state = { ...kept, ...fieldsInLists(next.state, lists) };
+        sent = current;
+      } else {
+        lost += 1;
 
-      for (const [path, field] of Object.entries(next.state)) {
-        if (inList(path, lists)) {
-          state[path] = field;
+        if (lost <= LOST_CHECKS_ALLOWED) {
+          await new Promise((resolve) => {
+            setTimeout(resolve, RETRY_PAUSE_MS);
+          });
         }
       }
 
       current = readForm(formId);
     }
 
-    return { ...answer, state };
+    return { message: "The document that asked is no longer open here." };
   };
 }
 
 export function DocumentTypedText({ children }: { children: ReactNode }) {
   const functions = useServerFunctions();
   const parent = use(DocumentEditor);
+  const { id } = useDocumentInfo();
   const getFormState = parent?.getFormState ?? functions.getFormState;
-  const formId = useId();
+  const formId = `${useId()}/${id ?? ""}`;
 
   const editor = useMemo(
     () => ({ getFormState, formId }),

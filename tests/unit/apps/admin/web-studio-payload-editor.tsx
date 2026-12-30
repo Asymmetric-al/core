@@ -20,6 +20,7 @@ import {
   RootProviders,
   RouterAdapterContext,
   useDocumentDrawer,
+  useDocumentDrawerContext,
   useForm,
   useFormModified,
   useServerFunctions,
@@ -438,7 +439,11 @@ export const formStatePace = { ms: 0 };
 type FormStateServer = {
   config?: typeof clientConfig;
   drawerFields?: FormState;
-  answer: ((args: unknown) => Promise<{ state: FormState }>) | null;
+  answer:
+    | ((
+        args: unknown,
+      ) => Promise<{ staleDataState?: { isStale: boolean }; state: FormState }>)
+    | null;
 };
 
 export const formStateServer: FormStateServer = { answer: null };
@@ -476,7 +481,11 @@ function Adapter({ children }: { children: ReactNode }) {
   );
 }
 
-type PayloadForm = Pick<ReturnType<typeof useServerFunctions>, "getFormState"> &
+type PayloadForm = Pick<
+  ReturnType<typeof useDocumentDrawerContext>,
+  "onDuplicate"
+> &
+  Pick<ReturnType<typeof useServerFunctions>, "getFormState"> &
   ReturnType<typeof useForm> & { modified: boolean };
 
 type OpenForm = { current: PayloadForm | null };
@@ -488,10 +497,11 @@ export const modifiedSeen: boolean[] = [];
 function FormReader() {
   const form = useForm();
   const modified = useFormModified();
+  const { onDuplicate } = useDocumentDrawerContext();
   const { getFormState } = useServerFunctions();
 
   useEffect(() => {
-    openForm.current = { ...form, getFormState, modified };
+    openForm.current = { ...form, getFormState, modified, onDuplicate };
   });
 
   useEffect(() => {

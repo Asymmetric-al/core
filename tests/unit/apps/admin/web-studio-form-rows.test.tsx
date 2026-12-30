@@ -1,6 +1,12 @@
 // @vitest-environment jsdom
 
-import { act, fireEvent, screen, within } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  screen,
+  within,
+} from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
@@ -95,6 +101,7 @@ const config = createClientConfig({
 
 const request = z.looseObject({
   collectionSlug: z.enum(["navigation", "pages"]),
+  checkForStaleData: z.boolean().optional(),
   data: z.record(z.string(), z.unknown()).optional(),
   formState: z.record(z.string(), z.looseObject({})).optional(),
   skipValidation: z.boolean().optional(),
@@ -126,6 +133,7 @@ const link = {
 };
 
 const checks: z.infer<typeof request>[] = [];
+let isStale = false;
 let network: ReturnType<typeof connectStudio>;
 const gates: PromiseWithResolvers<boolean>[] = [];
 
@@ -133,17 +141,21 @@ beforeEach(() => {
   network = connectStudio();
   checks.length = 0;
   gates.length = 0;
+  isStale = false;
   formStateServer.config = config;
   formStateServer.answer = async (args) => {
     const sent = request.parse(structuredClone(args));
     checks.push(sent);
     const gate = gates.shift();
 
-    if (gate) {
-      await gate.promise;
+    if (gate && !(await gate.promise)) {
+      throw new TypeError("Failed to fetch");
     }
 
-    return await fieldsFor(sent);
+    return {
+      ...(await fieldsFor(sent)),
+      staleDataState: { isStale: isStale && sent.checkForStaleData === true },
+    };
   };
 });
 
@@ -153,12 +165,20 @@ function holdCheck() {
   const gate = Promise.withResolvers<boolean>();
   gates.push(gate);
 
-  return async () => {
+  return async (isAnswered = true) => {
     await act(async () => {
-      gate.resolve(true);
+      gate.resolve(isAnswered);
       await gate.promise;
     });
   };
+}
+
+function loseChecks(count: number) {
+  for (let lost = 0; lost < count; lost += 1) {
+    const gate = Promise.withResolvers<boolean>();
+    gate.resolve(false);
+    gates.push(gate);
+  }
 }
 
 async function openMenu(isNew = false, items = [link]) {
@@ -519,4 +539,145 @@ describe("page questions", () => {
       );
     },
   );
+});
+
+describe("when the check about new rows gets no answer", () => {
+  it.each([1, 2])(
+    "still says that somebody else changed the menu (%s lost)",
+    async (lost) => {
+      await openMenu();
+      isStale = true;
+      const release = holdCheck();
+      type("label", "Main");
+      await pass(250);
+      add();
+      loseChecks(lost);
+      await release();
+      await pass(2000);
+
+      expect(
+        screen.getByRole("dialog", { name: "Document modified" }),
+      ).toBeDefined();
+      expect(checks.map((check) => check.checkForStaleData)).toEqual([
+        true,
+        false,
+        false,
+        false,
+      ]);
+    },
+  );
+
+  it.each([1, 2])(
+    "loads the new link without another change after %s lost",
+    async (lost) => {
+      await openMenu(true, []);
+      const release = holdCheck();
+      type("label", "Main");
+      await pass(250);
+      add();
+      loseChecks(lost);
+      await release();
+      expect(checks).toHaveLength(2);
+      expect(payloadForm().getField("items.0.label")).toBeUndefined();
+      await settle(4);
+      expect(payloadForm().getField("items.0.label")).toBeDefined();
+    },
+  );
+
+  it("stops after a third loss and loads the link with the next change", async () => {
+    await openMenu(true, []);
+    const release = holdCheck();
+    type("label", "Main");
+    await pass(250);
+    add();
+    loseChecks(3);
+    await release();
+    await settle(4);
+    expect(payloadForm().getField("items.0.label")).toBeUndefined();
+    type("label", "Main menu");
+    await settle(5);
+    expect(payloadForm().getField("items.0.label")).toBeDefined();
+  });
+
+  it("uses the first answer once the list is again as it was", async () => {
+    await openMenu(true, []);
+    const release = holdCheck();
+    add();
+    await pass(250);
+    add();
+    loseChecks(1);
+    await release();
+    expect(checks).toHaveLength(2);
+    act(() => {
+      payloadForm().removeFieldRow({ path: "items", rowIndex: 1 });
+    });
+    await pass(1000);
+    expect(checks).toHaveLength(2);
+    expect(payloadForm().getField("items.0.label")).toBeDefined();
+  });
+
+  it("asks nothing more for a menu that was closed in the meantime", async () => {
+    await openMenu(true, []);
+    const release = holdCheck();
+    type("label", "Main");
+    await pass(250);
+    add();
+    loseChecks(1);
+    await release();
+    cleanup();
+    await pass(60_000);
+    expect(checks).toHaveLength(2);
+  });
+});
+
+describe("a page in a drawer", () => {
+  it("keeps an answer about it away from the copy that took its place", async () => {
+    const pageId = "22222222-2222-4222-8222-222222222222";
+    const copyId = "22222222-2222-4222-8222-222222222223";
+
+    const faq = async (title: string, items: string[]) =>
+      (
+        await fieldsFor({
+          collectionSlug: "pages",
+          data: {
+            title,
+            layout: [
+              {
+                id: `${title} faq`,
+                blockType: "faq",
+                items: items.map((question) => ({ id: question, question })),
+              },
+            ],
+          },
+        })
+      ).state;
+
+    formStateServer.drawerFields = await faq("Original", ["One"]);
+    await openStudioEditor({
+      summaryField: <PageLink id={pageId} name="Open page" />,
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Open page" }));
+    await pass(500);
+    const drawer = within(screen.getByRole("dialog"));
+    const release = holdCheck();
+    add("layout.0.items");
+    await pass(250);
+    expect(checks.map(({ id }) => id)).toEqual([pageId]);
+
+    formStateServer.drawerFields = await faq("Copy", ["Two", "Three"]);
+    await act(async () => {
+      await payloadForm().onDuplicate?.({ doc: { id: copyId } });
+    });
+    await pass(500);
+    expect(drawer.getByRole("textbox", { name: /^Title/ })).toHaveProperty(
+      "value",
+      "Copy",
+    );
+
+    const copy = payloadForm().getFields();
+    await release();
+    await pass(1000);
+    expect(checks.map(({ id }) => id)).toEqual([pageId]);
+    expect(payloadForm().getFields()).toEqual(copy);
+  });
 });

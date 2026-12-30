@@ -48,9 +48,13 @@ export function changedLists(sent: FormState, current: FormState) {
   );
 }
 
-export function inList(path: string, lists: string[]) {
-  return lists.some((list) => path === list || path.startsWith(`${list}.`));
-}
+const inList = (path: string, lists: string[]) =>
+  lists.some((list) => path === list || path.startsWith(`${list}.`));
+
+export const fieldsInLists = (fields: FormState, lists: string[]): FormState =>
+  Object.fromEntries(
+    Object.entries(fields).filter(([path]) => inList(path, lists)),
+  );
 
 export function withoutOlderText(
   answer: FormState,
