@@ -11,7 +11,7 @@
 --    refuses it for a restriction. Which other fields hold one value is known to their owner, so the
 --    API, the check and the worker decide that. Taking Replace back needs no more than Prepare.
 -- 5. confirm_data_import and resume_data_import ask for the same rights. Confirm keeps them in
---    acting_needs, so they are frozen with the rest of the import and name the use of Replace.
+--    acting_needs, which no command changes afterwards, so they name the use of Replace.
 -- 6. read_data_import gives the rights and the numbers to people who prepare or run. After Confirm it
 --    gives no number, and count_data_import_people neither. For staff who can run but not prepare
 --    it shows Replace as it shows Ignore.
@@ -115,13 +115,9 @@ AS $function$
                        WHERE c.item -> 'kept' = 'false'::jsonb
                          AND NOT (c.item ->> 'field' = ANY (p_left_out_fields))
                          AND NOT (family.alone AND plan.households ? (c.item ->> 'field'))) END)) AS is_writable,
-           CASE WHEN plan.replaced IS NOT NULL AND r.planned <> 'new' THEN ARRAY(
-             SELECT c.item ->> 'field'
-               FROM pg_catalog.jsonb_array_elements(r.changes) AS c (item)
-              WHERE c.item -> 'kept' = 'false'::jsonb
-                AND c.item -> 'replaces' = 'true'::jsonb
-                AND plan.replaced ? (c.item ->> 'field')
-                AND NOT (c.item ->> 'field' = ANY (p_left_out_fields))) END AS replaced_fields
+           CASE WHEN plan.replaced IS NOT NULL AND r.planned <> 'new' THEN
+             pg_catalog.jsonb_path_query_array(
+               r.changes, '$[*] ? (@.kept == false && @.replaces == true).field') END AS replaced_fields
       FROM public.imports_migration_staged_rows AS r
      CROSS JOIN plan
      CROSS JOIN LATERAL (
@@ -169,13 +165,21 @@ AS $function$
          WHERE p.planned = 'new') AS f
   ), replaced AS (
     -- One person and one field are one existing value, also when two rows of the file bring it.
+    -- The rows are put together for each person first: a file has far more changes than people.
     SELECT pg_catalog.jsonb_object_agg(f.field, coalesce(n.people, 0)) AS counts
       FROM plan
      CROSS JOIN LATERAL pg_catalog.jsonb_array_elements_text(plan.replaced) AS f (field)
       LEFT JOIN (
-        SELECT u.field, pg_catalog.count(DISTINCT d.record_id) AS people
-          FROM planned AS d
-         CROSS JOIN LATERAL pg_catalog.unnest(d.replaced_fields) AS u (field)
+        SELECT u.field, pg_catalog.count(*) AS people
+          FROM (
+            SELECT pg_catalog.jsonb_agg(d.replaced_fields) AS of_rows
+              FROM planned AS d
+             WHERE d.replaced_fields <> '[]'::jsonb
+             GROUP BY d.record_id) AS p
+         CROSS JOIN LATERAL (
+           SELECT DISTINCT e.field
+             FROM pg_catalog.jsonb_array_elements(p.of_rows) AS r (fields)
+            CROSS JOIN LATERAL pg_catalog.jsonb_array_elements_text(r.fields) AS e (field)) AS u
          GROUP BY u.field) AS n ON n.field = f.field
      WHERE NOT (f.field = ANY (p_left_out_fields))
   )
