@@ -13,6 +13,12 @@ const moveFailureCodeSchema = z.enum([
   "move_failed",
 ]);
 
+const moveRefusalStatuses = new Map([
+  ["conversation_not_found", 404],
+  ["source_inbox_changed", 409],
+  ["resolved_confirmation_required", 409],
+]);
+
 const moveConversationResultSchema = z.discriminatedUnion("status", [
   z.object({
     status: z.literal("moved"),
@@ -24,7 +30,7 @@ const moveConversationResultSchema = z.discriminatedUnion("status", [
   z.object({
     status: z.literal("failed"),
     conversationId: z.string(),
-    code: moveFailureCodeSchema,
+    code: moveFailureCodeSchema.or(z.literal("source_inbox_changed")),
     message: z.string(),
   }),
 ]);
@@ -51,6 +57,7 @@ const retryFailedBulkMoveResultSchema = z.discriminatedUnion("status", [
 const moveSchema = z
   .object({
     conversationId: z.string().min(1),
+    sourceInboxId: z.string().regex(/\S/).optional(),
     destinationInboxId: z.string().min(1),
     reason: z.string(),
     confirmResolved: z.boolean().optional(),
@@ -100,33 +107,37 @@ export const POST = withOperation(
       );
     }
 
+    const args = {
+      p_tenant_id: auth.tenantId,
+      p_conversation_id: parsed.data.conversationId,
+      p_destination_inbox_id: parsed.data.destinationInboxId,
+      p_reason: parsed.data.reason,
+      p_confirm_resolved: parsed.data.confirmResolved ?? false,
+    };
+
     const { data, error } = await sessionClient.rpc(
       "support_move_conversation",
-      {
-        p_tenant_id: auth.tenantId,
-        p_conversation_id: parsed.data.conversationId,
-        p_destination_inbox_id: parsed.data.destinationInboxId,
-        p_reason: parsed.data.reason,
-        p_confirm_resolved: parsed.data.confirmResolved ?? false,
-      },
+      parsed.data.sourceInboxId === undefined
+        ? args
+        : { ...args, p_source_inbox_id: parsed.data.sourceInboxId },
     );
 
     assertMoveCommand(error);
     const parsedResult = moveConversationResultSchema.safeParse(data);
 
-    if (!parsedResult.success) {
+    if (
+      !parsedResult.success ||
+      parsedResult.data.conversationId !== parsed.data.conversationId
+    ) {
       throw new ApiHttpError(500, "Support move command failed.");
     }
 
     const result = parsedResult.data;
 
     if (result.status === "failed") {
-      const statusCode =
-        result.code === "resolved_confirmation_required" ? 409 : 400;
-
       return NextResponse.json(
         { status: result.status, code: result.code, error: result.message },
-        { status: statusCode },
+        { status: moveRefusalStatuses.get(result.code) ?? 400 },
       );
     }
 

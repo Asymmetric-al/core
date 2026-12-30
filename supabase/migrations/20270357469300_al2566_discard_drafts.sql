@@ -579,6 +579,9 @@ BEGIN
 END;
 $function$;
 
+GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
+SET LOCAL ROLE tenant_guard;
+
 CREATE OR REPLACE FUNCTION tenant_guard.rename_data_import(p_tenant_id uuid, p_operation_id uuid, p_import_id uuid, p_expected_name_version integer, p_name text)
  RETURNS jsonb
  LANGUAGE plpgsql
@@ -772,6 +775,9 @@ BEGIN
 END;
 $function$;
 
+RESET ROLE;
+REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
+
 CREATE OR REPLACE FUNCTION tenant_guard.import_history(p_import public.imports_migration_imports, p_viewer uuid)
  RETURNS jsonb
  LANGUAGE sql
@@ -833,6 +839,9 @@ AS $function$
         FROM (SELECT DISTINCT m.actor_id FROM newest AS m) AS a
     ) AS p ON p.actor_id IS NOT DISTINCT FROM n.actor_id;
 $function$;
+
+GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
+SET LOCAL ROLE tenant_guard;
 
 CREATE OR REPLACE FUNCTION tenant_guard.read_data_import(p_tenant_id uuid, p_import_id uuid)
  RETURNS jsonb
@@ -1088,6 +1097,9 @@ BEGIN
 END;
 $function$;
 
+RESET ROLE;
+REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
+
 CREATE OR REPLACE FUNCTION tenant_guard.list_sweep_artifacts(p_tenant_id uuid, p_source text, p_after uuid, p_limit integer, p_only uuid)
  RETURNS TABLE(artifact_id uuid, artifact_class public.imports_migration_retention_class, needed_classes text[], due_at timestamp with time zone, kept_because text)
  LANGUAGE plpgsql
@@ -1217,6 +1229,9 @@ AS $function$
     ) AS a ON true
    ORDER BY u.id;
 $function$;
+
+GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
+SET LOCAL ROLE tenant_guard;
 
 CREATE OR REPLACE FUNCTION tenant_guard.report_import_sweep_page(p_tenant_id uuid, p_dispatch_request_id uuid, p_fencing_token bigint)
  RETURNS jsonb
@@ -1376,6 +1391,9 @@ BEGIN
 END;
 $function$;
 
+RESET ROLE;
+REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
+
 -- The custody owner must delete this exact generation and verify its absence
 -- while the sweep holds the legal hold and settings locks. No live owner is connected.
 CREATE FUNCTION private.remove_discarded_import_file(
@@ -1390,6 +1408,9 @@ GRANT DELETE ON TABLE public.imports_migration_uploads TO tenant_guard;
 REVOKE DELETE ON TABLE public.imports_migration_imports FROM tenant_guard;
 COMMENT ON FUNCTION tenant_guard.delete_sweep_piece(uuid, text, uuid, integer) IS
   'The only function that deletes an artifact with a Retention class (AL-2555). tenant_guard grants: DELETE on public.imports_migration_held_rows. tenant_guard grants: DELETE on public.imports_migration_plan_decisions. tenant_guard grants: DELETE on public.imports_migration_staged_rows. tenant_guard grants: DELETE on public.imports_migration_plan_revisions. tenant_guard grants: DELETE on public.imports_migration_mapping_versions. tenant_guard grants: DELETE on public.imports_migration_uploads. tenant_guard grants: DELETE on public.imports_migration_plan_edit_values. tenant_guard grants: DELETE on public.imports_migration_plan_edits.';
+
+GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
+SET LOCAL ROLE tenant_guard;
 
 CREATE OR REPLACE FUNCTION tenant_guard.delete_import_sweep_artifact(p_tenant_id uuid, p_dispatch_request_id uuid, p_fencing_token bigint, p_source text, p_artifact_id uuid, p_piece integer)
  RETURNS jsonb
@@ -1522,6 +1543,9 @@ BEGIN
   RETURN pg_catalog.jsonb_build_object('outcome', 'deleted', 'tenant_id', p_tenant_id);
 END;
 $function$;
+
+RESET ROLE;
+REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
 
 CREATE OR REPLACE FUNCTION tenant_guard.delete_sweep_piece(p_tenant_id uuid, p_source text, p_artifact_id uuid, p_limit integer)
  RETURNS boolean

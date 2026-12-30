@@ -101,6 +101,7 @@ const dateFormatSchema = z.enum(DATE_FORMATS);
 const reasonSchema = z.object({
   reason: z.string().nullable(),
   at: z.string(),
+  day: z.string(),
   yours: z.boolean(),
 });
 

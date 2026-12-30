@@ -199,22 +199,7 @@ function throwIfDraftCleanupFailed(cleanupErrors: unknown[]) {
   }
 }
 
-const nativePagesUiDisabled =
-  process.env.CMS_WEB_STUDIO_NATIVE_PAGES === "false" ||
-  process.env.CMS_WEB_STUDIO_NATIVE_PAGES === "0";
-
 test.describe("@cms Web Studio native shell (D-18: WP6 part 2b keys a Web Studio login by its UUID, so the shell signs in a fixture person with a staff row, not Demo access's e2e-admin-user)", () => {
-  test.beforeEach(() => {
-    if (nativePagesUiDisabled) {
-      test
-        .info()
-        .skip(
-          true,
-          "CMS_WEB_STUDIO_NATIVE_PAGES disables native Pages UI; shell assertions do not apply. Smoke script sets CMS_WEB_STUDIO_NATIVE_PAGES=true — see docs/guides/development/site-studio-payload.md.",
-        );
-    }
-  });
-
   async function signInAsAdmin(page: Page) {
     const sawPayloadDbFailure = attachPayloadDbConsoleListener(page);
     await signInAs(page, "admin", "demoAdmin", adminBaseURL);
@@ -1154,6 +1139,81 @@ test.describe("@cms Web Studio native shell (D-18: WP6 part 2b keys a Web Studio
         }),
       ).toBe(true);
     });
+  });
+
+  test("a keyboard user checks an uncertain upload and can keep it at 320 pixels", async ({
+    page,
+  }) => {
+    await signInAsAdmin(page);
+    await page.setViewportSize({ width: 320, height: 720 });
+    let waiting = false;
+    const alt = "The community centre after the school opening";
+
+    await page.route("**/api/cms/media/status", (route) =>
+      route.fulfill({
+        json: {
+          uploads: [
+            {
+              operationId: "31cb03cc-2314-4a54-be9a-24c1514bf355",
+              assetId: "795dee8d-ebc3-4c1e-aec0-b247cea84894",
+              startedAt: new Date().toISOString(),
+              resumeUntil: new Date(Date.now() + 86_400_000).toISOString(),
+              details: { alt, credit: null, folder: null },
+              byteSize: 23_456,
+              mimeType: "image/jpeg",
+              registered: false,
+              status: waiting ? "waiting" : "unknown",
+              reason: null,
+              next: waiting ? "send" : "check",
+            },
+          ],
+        },
+      }),
+    );
+
+    await page.goto(`${adminBaseURL}/web-studio/collections/media`);
+
+    const trigger = page.getByRole("button", {
+      name: /Upload image .*unfinished/,
+    });
+
+    await trigger.focus();
+    await page.keyboard.press("Enter");
+    const dialog = page.getByRole("dialog", { name: "Upload image" });
+    await expect(dialog.getByText(alt)).toBeVisible();
+    await expect(
+      dialog.getByRole("button", { name: "Send again" }),
+    ).toHaveCount(0);
+    waiting = true;
+    const check = dialog.getByRole("button", { name: "Check again" });
+    await check.focus();
+    await page.keyboard.press("Enter");
+    await expect(dialog.getByRole("status")).toContainText(
+      "Waiting for your image",
+    );
+    await expect(dialog.getByLabel("Choose the original image")).toBeFocused();
+    await expect(
+      dialog.getByText(/starts again from the beginning/),
+    ).toBeVisible();
+    await expect(
+      dialog.getByRole("button", { name: "Send again" }),
+    ).toBeDisabled();
+    const stop = dialog.getByRole("button", { name: "Stop upload" });
+    await stop.focus();
+    await page.keyboard.press("Enter");
+    await expect(
+      dialog.getByRole("button", { name: "Keep upload" }),
+    ).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(stop).toBeFocused();
+
+    expect(
+      await dialog.evaluate(
+        (element) => element.scrollWidth <= element.clientWidth + 1,
+      ),
+    ).toBe(true);
+    await page.keyboard.press("Escape");
+    await expect(trigger).toBeFocused();
   });
 
   test("missing media previews preserve the record and its identifiers", async ({

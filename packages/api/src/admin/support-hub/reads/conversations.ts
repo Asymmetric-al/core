@@ -1,4 +1,5 @@
 import { supportHubAdapter } from "../adapter";
+import { listSupportMoves } from "../adapter/supabase";
 
 import type { SupportConversationFilter } from "../adapter";
 
@@ -24,7 +25,16 @@ export async function countSupportConversations() {
 }
 
 export async function getSupportConversation(id: string) {
-  return await supportHubAdapter.conversations.get(id);
+  const conversation = await supportHubAdapter.conversations.get(id);
+
+  if (!conversation) {
+    return null;
+  }
+
+  return {
+    ...conversation,
+    moves: await listSupportMoves({ conversationId: id }),
+  };
 }
 
 export async function listSupportConversationMessages(conversationId: string) {

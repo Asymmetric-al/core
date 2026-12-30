@@ -267,7 +267,7 @@ On the `admin` project only, also set `STRIPE_CONNECT_WEBHOOK_SECRET` once the C
 
 On the `admin` project only, set `STRIPE_PAYMENT_EVENTS_WEBHOOK_SECRET` once the connected accounts' payment-event destination exists (AL-2681, WP8a part 2 rest). It is a second event destination, of snapshot events from connected accounts, at `/api/webhooks/stripe-payment-events`; the endpoint answers `503` while the variable is unset. On the `donor` project, `TURNSTILE_SECRET_KEY` holds the secret of this environment's Cloudflare Turnstile key pair and `GUEST_GIVING_ENABLED` stays `false` until guest giving opens; while it is `false` the checkout's config read answers "giving unavailable".
 
-Set `NEXT_PUBLIC_APP_URL` and `NEXT_PUBLIC_SITE_URL` to the HTTPS development origin of the project (section 5.1). On admin and donor set `CMS_BASE_URL` to `https://development-admin.asymmetric.al`. The prototype public CMS HTTP read path was retired in WP6 part 2a (AL-2679); the donor server's CMS client makes no HTTP reads until WP7, and donor keeps `CMS_BASE_URL` only for public media remote patterns. On admin set `DONOR_APP_URL` and `NEXT_PUBLIC_DONOR_URL` to `https://development-donor.asymmetric.al`. Use the Inngest Development event and signing keys on all three projects in `core-development`; do not copy the Production pair here.
+Set `NEXT_PUBLIC_APP_URL` and `NEXT_PUBLIC_SITE_URL` to the HTTPS development origin of the project (section 5.1). On admin set `DONOR_APP_URL` and `NEXT_PUBLIC_DONOR_URL` to `https://development-donor.asymmetric.al`. Use the Inngest Development event and signing keys on all three projects in `core-development`; do not copy the Production pair here.
 
 Supabase-specific development values must resolve to project ref
 `pnmlrbgjiqzzsthsoikm`:
@@ -336,6 +336,10 @@ Create the `/api/webhooks/stripe-payment-events` destination in test mode with
 - disputes: `charge.dispute.created`, `charge.dispute.updated`,
   `charge.dispute.closed`, `charge.dispute.funds_withdrawn` and
   `charge.dispute.funds_reinstated`
+
+`charge.refunded` carries the total paid back for a charge, not the refunds that
+make it up. Those arrive in the other refund types. Giving checks one against
+the other, so it needs both.
 
 Stripe sends only the types a destination subscribes to, so a type left out
 causes no error in the app: its events never arrive. A monthly gift posts from
@@ -440,7 +444,6 @@ Set these Vercel variables in the **Production** scope before deploying:
 | `PAYLOAD_SECRET`                       | Yes                                 | No                          | No                        | Required by admin Web Studio outside local/test                                                                                                                                          |
 | `PAYLOAD_DATABASE_URI`                 | Yes                                 | No                          | No                        | Restricted `cms_runtime` login via the development session pooler; verify-full.                                                                                                          |
 | `PAYLOAD_DATABASE_SSL_CA`              | Yes                                 | No                          | No                        | Development database CA.                                                                                                                                                                 |
-| `CMS_BASE_URL`                         | Yes                                 | Yes                         | No                        | Admin origin: `https://admin.asymmetric.al`.                                                                                                                                             |
 | `INNGEST_EVENT_KEY`                    | Yes                                 | Yes                         | Yes                       | From Inngest Production; server-side event publishing.                                                                                                                                   |
 | `INNGEST_SIGNING_KEY`                  | Yes                                 | Yes                         | Yes                       | From Inngest Production; verifies signed requests.                                                                                                                                       |
 | `PAYLOAD_DATABASE_POOL_MAX`            | Optional                            | No                          | No                        | Optional Payload Postgres pool override; hosted runtime defaults to `2`                                                                                                                  |

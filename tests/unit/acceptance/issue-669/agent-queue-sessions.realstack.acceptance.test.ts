@@ -192,7 +192,12 @@ describe.skipIf(!ADMIN_URL)(
 
       for (const gone of worlds.splice(0)) {
         const { rows } = await admin.query(
-          "SELECT DISTINCT user_id FROM authz.memberships WHERE tenant_id = $1",
+          `SELECT user_id FROM authz.memberships WHERE tenant_id = $1
+            UNION
+           SELECT person.id FROM auth.users AS person
+             JOIN public.membership_invitations AS invitation
+               ON invitation.email_normalized = lower(person.email)
+            WHERE invitation.tenant_id = $1`,
           [gone.tenant],
         );
 

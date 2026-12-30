@@ -1,15 +1,9 @@
 import { describe, expect, it } from "vitest";
 
 import {
-  buildPublishedReadCacheTags,
   isValidPublicCacheTag,
   PUBLIC_CACHE_TAG_MAX_BYTES,
-  PUBLIC_CONTENT_CACHE_LIFE_PROFILE,
-  publicCollectionCacheTag,
-  publicDocumentCacheTag,
-  publicLocaleCacheTag,
-  publicSiteCacheTag,
-  publicTenantCacheTag,
+  publicSiteGenerationTag,
 } from "../../src/cms/public/cache-tags";
 import {
   buildCheckoutHandoff,
@@ -18,32 +12,12 @@ import {
   DEFAULT_CHECKOUT_PARTY_KIND,
   PUBLIC_CHECKOUT_ENTRY_METHOD,
 } from "../../src/cms/public/checkout-handoff";
-import { isResolvedPublicRequest } from "../../src/cms/public/context";
-import {
-  clampPublishedUpdatesLimit,
-  PUBLIC_PAGE_TYPES,
-  PUBLISHED_UPDATES_DEFAULT_LIMIT,
-  PUBLISHED_UPDATES_MAX_LIMIT,
-} from "../../src/cms/public/reader";
-
 import type {
   CheckoutHandoffDraft,
   CheckoutHandoffTargetDraft,
 } from "../../src/cms/public/checkout-handoff";
-import type { PublicRequestContext } from "../../src/cms/public/context";
 
-const context: PublicRequestContext = {
-  operationalTenantId: "tenant-op-1",
-  cmsTenantId: 7,
-  siteId: null,
-};
-
-describe("PublicRequestContext", () => {
-  it("narrows fail-closed resolutions", () => {
-    expect(isResolvedPublicRequest({ status: "site-not-found" })).toBe(false);
-    expect(isResolvedPublicRequest({ status: "resolved", context })).toBe(true);
-  });
-});
+const context = { siteId: null };
 
 describe("checkout handoff contract", () => {
   it("defaults party_kind to 'person' and entry_method to public_checkout", () => {
@@ -174,118 +148,27 @@ describe("checkout handoff contract", () => {
   });
 });
 
-describe("cache-tag scheme", () => {
-  it("derives tenant, collection, and document tags from the context argument", () => {
-    expect(publicTenantCacheTag(context)).toBe("public-cms:tenant:7");
-    expect(publicCollectionCacheTag(context, "pages")).toBe(
-      "public-cms:tenant:7:collection:pages",
+describe("release cache tags", () => {
+  it("bounds the site segment and keeps the generation distinct even with delimiters in the input", () => {
+    const tag = publicSiteGenerationTag("Site:Two,Three".repeat(50), 42);
+
+    expect(tag).toMatch(/^public-cms:site:[a-z0-9_-]+:gen:42$/);
+    expect(isValidPublicCacheTag(tag)).toBe(true);
+    expect(new TextEncoder().encode(tag).length).toBeLessThanOrEqual(
+      PUBLIC_CACHE_TAG_MAX_BYTES,
     );
-    expect(publicDocumentCacheTag(context, "pages", "abc")).toBe(
-      "public-cms:tenant:7:collection:pages:doc:abc",
+    expect(publicSiteGenerationTag("a:gen:2", 3)).toBe(
+      "public-cms:site:a-gen-2:gen:3",
     );
   });
 
-  it("keeps every produced tag comma-free, lowercase, and byte-bounded", () => {
-    const hostileContext: PublicRequestContext = {
-      operationalTenantId: "tenant-op-1",
-      cmsTenantId: "Tenant, With Spaces 💥".repeat(20),
-      siteId: "SITE, one",
-    };
-
-    const tags = buildPublishedReadCacheTags({
-      context: hostileContext,
-      collection: "Missionary, Giving Pages",
-      documentId: "DOC, 1",
-      locale: "EN, US",
-    });
-
-    for (const tag of tags) {
-      expect(isValidPublicCacheTag(tag)).toBe(true);
-      expect(new TextEncoder().encode(tag).length).toBeLessThanOrEqual(
-        PUBLIC_CACHE_TAG_MAX_BYTES,
-      );
-    }
-  });
-
-  it("neutralizes the ':' delimiter so no input can forge another tenant's tag structure", () => {
-    const forgingContext: PublicRequestContext = {
-      operationalTenantId: "tenant-op-1",
-      cmsTenantId: "7:collection:pages",
-      siteId: null,
-    };
-
-    const forgedAttempt = publicTenantCacheTag(forgingContext);
-
-    const legitimateCollectionTag = publicCollectionCacheTag(
-      { operationalTenantId: "tenant-op-2", cmsTenantId: 7, siteId: null },
-      "pages",
-    );
-
-    // The hostile tenant id collapses to a single segment — it can never
-    // equal the structured collection tag of the real tenant 7.
-    expect(forgedAttempt).toBe("public-cms:tenant:7-collection-pages");
-    expect(forgedAttempt).not.toBe(legitimateCollectionTag);
-    expect(isValidPublicCacheTag(forgedAttempt)).toBe(true);
-    expect(isValidPublicCacheTag("public-cms:tenant:se:cr:et")).toBe(true);
-    expect(isValidPublicCacheTag("public-cms:tenant:")).toBe(false);
-    expect(isValidPublicCacheTag("public-cms:tenant:UPPER")).toBe(false);
-    expect(isValidPublicCacheTag("public-cms:tenant:a,b")).toBe(false);
-  });
-
-  it("includes the reserved site/locale dimensions only when populated", () => {
-    const withoutReserved = buildPublishedReadCacheTags({
-      context,
-      collection: "pages",
-    });
-
-    expect(withoutReserved).toEqual([
-      "public-cms:tenant:7",
-      "public-cms:tenant:7:collection:pages",
-    ]);
-
-    const siteContext: PublicRequestContext = { ...context, siteId: "site1" };
-
-    const withReserved = buildPublishedReadCacheTags({
-      context: siteContext,
-      collection: "pages",
-      documentId: 5,
-      locale: "en-us",
-    });
-
-    expect(withReserved).toContain("public-cms:site:site1");
-    expect(withReserved).toContain("public-cms:locale:en-us");
-
-    expect(publicSiteCacheTag(context)).toBeNull();
-    expect(publicLocaleCacheTag(context, null)).toBeNull();
-  });
-
-  it("names a bounded cacheLife profile (never 'never')", () => {
-    expect(PUBLIC_CONTENT_CACHE_LIFE_PROFILE).toBe("public-content");
-  });
-});
-
-describe("reader contract", () => {
-  it("clamps the updates limit into [1, max] with a default", () => {
-    expect(clampPublishedUpdatesLimit(undefined)).toBe(5);
-    expect(clampPublishedUpdatesLimit(Number.NaN)).toBe(
-      PUBLISHED_UPDATES_DEFAULT_LIMIT,
-    );
-    expect(clampPublishedUpdatesLimit(0)).toBe(1);
-    expect(clampPublishedUpdatesLimit(-5)).toBe(1);
-    expect(clampPublishedUpdatesLimit(7.9)).toBe(7);
-    expect(clampPublishedUpdatesLimit(999)).toBe(PUBLISHED_UPDATES_MAX_LIMIT);
-  });
-
-  it("ships the three page types as configuration over shared primitives", () => {
-    expect(PUBLIC_PAGE_TYPES.page?.collection).toBe("pages");
-    expect(PUBLIC_PAGE_TYPES["missionary-giving-page"]).toEqual({
-      key: "missionary-giving-page",
-      collection: "missionary-giving-pages",
-      lookupField: "missionaryId",
-      operationalReferenceKind: "missionary",
-    });
-    expect(PUBLIC_PAGE_TYPES["project-page"]?.operationalReferenceKind).toBe(
-      "fund",
-    );
+  it.each([
+    "public-cms:site::gen:1",
+    "public-cms:site:UPPER:gen:1",
+    "public-cms:site:a,b:gen:1",
+    "other:site:a:gen:1",
+    `public-cms:site:${"a".repeat(256)}:gen:1`,
+  ])("rejects invalid cache tag %s", (tag) => {
+    expect(isValidPublicCacheTag(tag)).toBe(false);
   });
 });

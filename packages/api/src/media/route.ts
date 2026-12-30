@@ -34,7 +34,7 @@ import {
   sessionCookiePolicyForRequest,
 } from "@asym/database/session-cookie";
 import { getSupabasePublicConfig } from "@asym/database/supabase/config";
-import { createAnonymousClient } from "@asym/database/supabase/server";
+import { createAnonymousClient } from "@asym/database/supabase/anonymous";
 import type { Database, Json } from "@asym/database/types";
 import { captureError } from "@asym/lib/monitoring/sentry";
 import { createServerClient, parseCookieHeader } from "@supabase/ssr";

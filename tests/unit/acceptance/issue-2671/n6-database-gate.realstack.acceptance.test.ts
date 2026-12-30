@@ -13,6 +13,7 @@ import {
 
 const GUARDED_COMMANDS = [
   "activate_domain",
+  "allow_agent_connection",
   "approve_native_books",
   "begin_accounting_connection",
   "begin_payment_account_onboarding",

@@ -12,6 +12,9 @@ BEGIN
 END;
 $$;
 
+GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
+SET LOCAL ROLE tenant_guard;
+
 CREATE OR REPLACE FUNCTION tenant_guard.read_import_plan_chunk(p_tenant_id uuid, p_dispatch_request_id uuid, p_fencing_token bigint)
  RETURNS jsonb
  LANGUAGE plpgsql
@@ -113,6 +116,9 @@ BEGIN
          AND s.planned = 'checking'));
 END;
 $function$;
+
+RESET ROLE;
+REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
 
 DROP FUNCTION public.read_import_option_values(uuid, uuid, uuid, integer, integer, integer, text);
 SET LOCAL ROLE tenant_guard;

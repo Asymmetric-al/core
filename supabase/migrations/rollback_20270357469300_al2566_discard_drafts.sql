@@ -240,6 +240,9 @@ BEGIN
 END;
 $function$;
 
+GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
+SET LOCAL ROLE tenant_guard;
+
 CREATE OR REPLACE FUNCTION tenant_guard.delete_import_sweep_artifact(p_tenant_id uuid, p_dispatch_request_id uuid, p_fencing_token bigint, p_source text, p_artifact_id uuid, p_piece integer)
  RETURNS jsonb
  LANGUAGE plpgsql
@@ -359,11 +362,17 @@ BEGIN
 END;
 $function$;
 
+RESET ROLE;
+REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
+
 REVOKE DELETE ON TABLE public.imports_migration_uploads FROM tenant_guard;
 GRANT DELETE ON TABLE public.imports_migration_imports TO tenant_guard;
 COMMENT ON FUNCTION tenant_guard.delete_sweep_piece(uuid, text, uuid, integer) IS
   'The only function that deletes an artifact with a Retention class (AL-2555). tenant_guard grants: DELETE on public.imports_migration_held_rows. tenant_guard grants: DELETE on public.imports_migration_plan_decisions. tenant_guard grants: DELETE on public.imports_migration_staged_rows. tenant_guard grants: DELETE on public.imports_migration_plan_revisions. tenant_guard grants: DELETE on public.imports_migration_mapping_versions. tenant_guard grants: DELETE on public.imports_migration_imports. tenant_guard grants: DELETE on public.imports_migration_plan_edit_values. tenant_guard grants: DELETE on public.imports_migration_plan_edits.';
 DROP FUNCTION private.remove_discarded_import_file(uuid, text, uuid, text);
+
+GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
+SET LOCAL ROLE tenant_guard;
 
 CREATE OR REPLACE FUNCTION tenant_guard.report_import_sweep_page(p_tenant_id uuid, p_dispatch_request_id uuid, p_fencing_token bigint)
  RETURNS jsonb
@@ -500,6 +509,9 @@ BEGIN
     'last_page', v_run.to_place = 2147483647);
 END;
 $function$;
+
+RESET ROLE;
+REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
 
 CREATE OR REPLACE FUNCTION tenant_guard.list_upload_artifacts(p_tenant_id uuid, p_after uuid, p_limit integer, p_only uuid)
  RETURNS TABLE(artifact_id uuid, artifact_class public.imports_migration_retention_class, needed_classes text[], due_at timestamp with time zone, kept_because text)
@@ -638,6 +650,9 @@ BEGIN
    LIMIT p_limit;
 END;
 $function$;
+
+GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
+SET LOCAL ROLE tenant_guard;
 
 CREATE OR REPLACE FUNCTION tenant_guard.read_data_imports(p_tenant_id uuid, p_needs_attention boolean, p_kind text, p_status text, p_started_by uuid, p_from date, p_to date, p_page integer, p_page_size integer)
  RETURNS jsonb
@@ -879,6 +894,9 @@ BEGIN
 END;
 $function$;
 
+RESET ROLE;
+REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
+
 CREATE OR REPLACE FUNCTION tenant_guard.import_history(p_import public.imports_migration_imports, p_viewer uuid)
  RETURNS jsonb
  LANGUAGE sql
@@ -940,6 +958,9 @@ AS $function$
         FROM (SELECT DISTINCT m.actor_id FROM newest AS m) AS a
     ) AS p ON p.actor_id = n.actor_id;
 $function$;
+
+GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
+SET LOCAL ROLE tenant_guard;
 
 CREATE OR REPLACE FUNCTION tenant_guard.read_data_import_plan(p_tenant_id uuid, p_import_id uuid, p_plan_revision integer)
  RETURNS jsonb
@@ -1129,6 +1150,9 @@ BEGIN
     'import', tenant_guard.import_for_assignment(v_import, v_ctx.assignment_id));
 END;
 $function$;
+
+RESET ROLE;
+REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
 
 CREATE OR REPLACE FUNCTION tenant_guard.hold_import_upload(p_tenant_id uuid, p_import_id uuid, p_upload_id uuid, p_started_by uuid, OUT outcome text, OUT import public.imports_migration_imports, OUT upload public.imports_migration_uploads)
  RETURNS record

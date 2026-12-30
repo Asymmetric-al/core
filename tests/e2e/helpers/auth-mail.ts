@@ -1,5 +1,5 @@
 import { expect } from "@playwright/test";
-import type { Locator, Page } from "@playwright/test";
+import type { BrowserContext, Locator, Page } from "@playwright/test";
 import { Client } from "pg";
 import { z } from "zod";
 
@@ -7,9 +7,11 @@ import { DEMO_TENANT_ID } from "../../../packages/auth/constants";
 import { isLoopbackDatabaseUrl } from "../../../packages/env/src/database-url.mjs";
 import { readRowId } from "../../fixtures/pg-results";
 import { isLocalHostname } from "../playwright-shared";
+import { requireValue } from "./require-value";
 
 const createdUserSchema = z.object({ id: z.string() });
 const profileRowsSchema = z.array(z.object({ user_id: z.string() }));
+const sessionCookieSchema = z.object({ access_token: z.string().optional() });
 
 /**
  * Helpers for e2e journeys that need a real Supabase Auth email: a local
@@ -365,16 +367,65 @@ export async function findUserIdByEmail(
   return rows[0]?.user_id ?? null;
 }
 
-const SESSION_COOKIE = /^(?:asym-session|sb-.+-auth-token(?:\.\d+)?)$/;
+const SESSION_COOKIE =
+  /^(?:__Host-)?(?:asym-session|sb-.+-auth-token(?:\.\d+)?)$/;
 
-export async function liveSessionCookies(page: Page): Promise<string[]> {
+export async function sessionCookies(page: Page) {
   const cookies = await page.context().cookies();
 
+  return cookies.filter(({ name }) => SESSION_COOKIE.test(name));
+}
+
+export async function liveSessionCookies(page: Page): Promise<string[]> {
+  const cookies = await sessionCookies(page);
+
   return cookies.flatMap(({ name, expires }) =>
-    SESSION_COOKIE.test(name) && (expires === -1 || expires * 1000 > Date.now())
-      ? [name]
-      : [],
+    expires === -1 || expires * 1000 > Date.now() ? [name] : [],
   );
+}
+
+export function sessionAccessToken(
+  cookies: Awaited<ReturnType<BrowserContext["cookies"]>>,
+): string {
+  const chunks = new Map<string, [number, string][]>();
+
+  for (const cookie of cookies) {
+    const match = /^((?:__Host-)?sb-.+-auth-token)(?:\.(\d+))?$/.exec(
+      cookie.name,
+    );
+
+    if (!match) {
+      continue;
+    }
+
+    const cookieKey = requireValue(match[1], "auth cookie name");
+    const parts = chunks.get(cookieKey) ?? [];
+    parts.push([Number(match[2] ?? 0), cookie.value]);
+    chunks.set(cookieKey, parts);
+  }
+
+  const [parts] = [...chunks.values()];
+
+  if (!parts) {
+    throw new Error("the browser holds no Supabase session cookie");
+  }
+
+  const joined = parts
+    .sort(([a], [b]) => a - b)
+    .map(([, value]) => value)
+    .join("");
+
+  const text = joined.startsWith("base64-")
+    ? Buffer.from(joined.slice("base64-".length), "base64url").toString("utf-8")
+    : decodeURIComponent(joined);
+
+  const session = sessionCookieSchema.parse(JSON.parse(text));
+
+  if (!session.access_token) {
+    throw new Error("the session cookie holds no token");
+  }
+
+  return session.access_token;
 }
 
 export async function waitForHydratedControl(control: Locator) {
