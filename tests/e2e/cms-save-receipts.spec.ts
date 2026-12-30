@@ -553,6 +553,8 @@ test("@cms a menu item gets its fields when the answer to the name arrives after
   const name = "Main navigation";
   const row = page.locator('[id$="-row-0"]').first();
   const held = Promise.withResolvers<number>();
+  const added = Promise.withResolvers<boolean>();
+  const answered = Promise.withResolvers<boolean>();
 
   await page.route(
     (url) => url.pathname.endsWith("/web-studio/collections/navigation/create"),
@@ -573,14 +575,21 @@ test("@cms a menu item gets its fields when the answer to the name arrives after
 
       const response = await route.fetch();
       held.resolve(response.status());
-      await expect(row).toBeAttached();
+      await added.promise;
       await route.fulfill({ response });
+      answered.resolve(true);
     },
   );
 
+  await page.clock.install();
   await page.getByRole("textbox", { name: /^Label/ }).fill(name);
   expect(await held.promise).toBe(200);
+  await page.clock.pauseAt(Date.now() + 1000);
   await page.getByRole("button", { name: /Add Item/i }).click();
+  await expect(row).toBeAttached();
+  added.resolve(true);
+  await answered.promise;
+  await page.clock.resume();
   await expect(
     page.getByRole("textbox", { name: /^Label/ }).nth(1),
   ).toBeEditable({
