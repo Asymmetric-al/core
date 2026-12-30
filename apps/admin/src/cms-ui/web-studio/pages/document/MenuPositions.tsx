@@ -104,14 +104,16 @@ function Trail({
       <BreadcrumbSeparator />
       {group !== null && (
         <>
-          <BreadcrumbItem className="min-w-0 wrap-anywhere">
-            {group || "Untitled group"}
+          <BreadcrumbItem className="min-w-0">
+            <span className="wrap-anywhere">{group || "Untitled group"}</span>
           </BreadcrumbItem>
           <BreadcrumbSeparator />
         </>
       )}
-      <BreadcrumbItem className="min-w-0 text-foreground wrap-anywhere">
-        {label || "Untitled link"}
+      <BreadcrumbItem className="min-w-0">
+        <span className="text-foreground wrap-anywhere">
+          {label || "Untitled link"}
+        </span>
       </BreadcrumbItem>
     </BreadcrumbList>
   );
