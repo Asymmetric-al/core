@@ -50,11 +50,20 @@ the return a charge, the payout still includes its net once as unclassified
 money. The transaction keeps its raw amount, fee and net. It identifies no
 gift, Fund or processor cost.
 
-When a balance page replaces a return, a complete pass with distinct
-transaction IDs must confirm the replacement. Until then, the latest
-page carries the disputed ID in `pending_returns`. The payout and cost
-readers use the same hold, even if the next pass omits that ID. A complete
-pass clears only the holds for transactions it actually read.
+When two balance pages disagree about a return, the latest page carries
+the disputed ID in `pending_returns`. Both the payout and cost readers
+withhold attribution until a complete pass with distinct transaction IDs
+includes the movement. An omission leaves the hold in place.
+
+Once a disputed movement is older than the three-day overlap, the first
+balance page can request one separate lookup on the same connected account.
+The database chooses the next ID in turn, records the attempt in
+`requested_return` and checks the response against the locked account.
+An unanswered lookup leaves the hold in place and gives the next ID a turn.
+A valid answer outside the window pins the revision, digest and request
+ID in `checked_return` and clears just that pending ID. The lookup adds
+no list item and cannot prove window coverage. A current return claim or
+a disagreement with the payout list still prevents attribution.
 
 A matching balance confirmation leaves the listed member current. A
 disagreement pins both revisions so repeated reads preserve the same

@@ -9,6 +9,7 @@ import {
   it,
 } from "vitest";
 
+import { isRecord } from "../../../../packages/api/src/shared/json-coerce";
 import {
   accountId,
   answerOf,
@@ -778,6 +779,241 @@ describe.runIf(ADMIN_URL !== "" || IN_MIGRATE_JOB)(
         await expectReleased(paid.id, charge.id);
       },
     );
+
+    async function finishHistoricalPass(
+      id: string,
+      ticket: unknown,
+      page: Awaited<ReturnType<typeof record>>,
+      provider: Provider,
+    ) {
+      let answer = page;
+
+      while (answer.next !== null) {
+        expect(answer.outcome).toBe("kept");
+        const next = nextOf(answer);
+        const debit = provider.payouts.find((p) => p.id === next.payout);
+        const body = answerOf(A.account, next, provider);
+
+        answer = await record(
+          db,
+          id,
+          ticket,
+          debit && isRecord(answer.next) && "debit_id" in answer.next
+            ? { ...body, debit: { item: debitOf(debit), request_id: null } }
+            : body,
+        );
+      }
+
+      expect(answer.outcome).toBe("kept");
+    }
+
+    async function conflictingHistory(last: string) {
+      const created = nowSeconds() - 4 * DAY;
+      const charge = { ...(await chargedReturn()), created };
+      const paid = payout({ amount: 941, created });
+
+      const movement = {
+        ...payoutReturn("po_earlier", 59),
+        id: charge.id,
+        created,
+      };
+
+      const provider = {
+        components: [],
+        payouts: [paid],
+        members: { [paid.id]: [charge] },
+      };
+
+      const id = await accountId(db, A.account);
+      const initial = await start(db, id);
+
+      const items =
+        last === "charge"
+          ? [movement, debitOf(paid), charge]
+          : [charge, debitOf(paid), movement];
+
+      let answer = initial;
+
+      for (const [index, item] of items.entries()) {
+        answer = await record(
+          db,
+          id,
+          initial.ticket,
+          listed(A.account, nextOf(answer), [item], index < items.length - 1),
+        );
+      }
+
+      await finishHistoricalPass(id, initial.ticket, answer, provider);
+      await expectHeld(paid.id, charge.id);
+
+      return { charge, id, paid, provider };
+    }
+
+    it.each(["charge", "return"])(
+      "rechecks an older disputed return by ID outside the overlap after a final %s",
+      async (last) => {
+        const { charge, id, paid, provider } = await conflictingHistory(last);
+
+        await keep(provider);
+        await expectHeld(paid.id, charge.id);
+
+        const retry = await start(db, id);
+        const next = nextOf(retry);
+
+        expect(next.created_gte).toBeGreaterThan(charge.created);
+        expect(retry.next).toMatchObject({
+          stage: "balance",
+          starting_after: null,
+          return_id: charge.id,
+        });
+
+        const answer = await record(db, id, retry.ticket, {
+          ...listed(A.account, next, []),
+          return_check: { item: charge, request_id: "req_historical" },
+        });
+
+        await finishHistoricalPass(id, retry.ticket, answer, provider);
+        await expectReleased(paid.id, charge.id);
+
+        const later = await start(db, id);
+
+        expect(later.next).not.toHaveProperty("return_id");
+        await role(db, null);
+
+        const pins = await db.query(
+          `SELECT requested_return, checked_return, pins
+             FROM private.settlement_balance_pages
+            WHERE tenant_id = $1 AND requested_return = $2
+            ORDER BY read_started_at`,
+          [A.tenant, charge.id],
+        );
+
+        expect(pins.rows).toMatchObject([
+          { requested_return: charge.id, checked_return: null, pins: [] },
+          {
+            requested_return: charge.id,
+            checked_return: {
+              request_id: "req_historical",
+              sha256: charge.sha256,
+              revision: last === "charge" ? 2 : 4,
+            },
+            pins: [],
+          },
+        ]);
+      },
+    );
+
+    it("accepts only the requested historical lookup and holds both totals on bad arithmetic", async () => {
+      const { charge, id, paid } = await conflictingHistory("charge");
+      const retry = await start(db, id);
+      const { ticket } = retry;
+      const page = listed(A.account, nextOf(retry), []);
+      const lookup = { item: charge, request_id: null };
+
+      for (const [extra, message] of [
+        [{ return_id: charge.id }, "settlement_page_unasked"],
+        [{ debit: lookup }, "settlement_page_unasked"],
+        [{ return_check: null }, "settlement_page_malformed"],
+        [{ return_check: { item: charge } }, "settlement_page_malformed"],
+        [
+          { return_check: { ...lookup, request_id: "bad" } },
+          "settlement_page_malformed",
+        ],
+        [
+          { return_check: { ...lookup, item: { ...charge, id: "txn_other" } } },
+          "settlement_page_unasked",
+        ],
+        [
+          {
+            return_check: {
+              ...lookup,
+              item: { ...charge, source_livemode: true },
+            },
+          },
+          "live_mode_refused",
+        ],
+      ] as const) {
+        await expect(
+          record(db, id, ticket, { ...page, ...extra }),
+        ).resolves.toMatchObject({ refused: "22023", message });
+      }
+
+      await expect(
+        record(db, id, ticket, {
+          ...page,
+          return_check: { ...lookup, item: { ...charge, net: 940 } },
+        }),
+      ).resolves.toMatchObject({ outcome: "arithmetic", object_id: charge.id });
+      await expectHeld(paid.id, charge.id);
+      await expect(start(db, id)).resolves.toMatchObject({
+        next: { return_id: charge.id },
+      });
+    });
+
+    it("gives another old return a turn after an unanswered lookup", async () => {
+      const id = await accountId(db, A.account);
+      const initial = await start(db, id);
+      const created = nowSeconds() - 4 * DAY;
+      const first = component({ id: "txn_first", created });
+      const second = component({ id: "txn_second", created });
+      const provider = { components: [], payouts: [] };
+
+      const history = [
+        { ...payoutReturn("po_one", 59), created, id: first.id },
+        { ...payoutReturn("po_two", 59), created, id: second.id },
+        first,
+        second,
+      ];
+
+      let answer = initial;
+
+      for (const [index, item] of history.entries()) {
+        answer = await record(
+          db,
+          id,
+          initial.ticket,
+          listed(A.account, nextOf(answer), [item], index < history.length - 1),
+        );
+      }
+
+      await finishHistoricalPass(id, initial.ticket, answer, provider);
+
+      const skipped = await start(db, id);
+
+      expect(skipped.next).toHaveProperty("return_id", first.id);
+
+      const omitted = await record(
+        db,
+        id,
+        skipped.ticket,
+        listed(A.account, nextOf(skipped), []),
+      );
+
+      await expect(
+        record(db, id, skipped.ticket, {
+          ...answerOf(A.account, nextOf(omitted), provider),
+          return_check: { item: first, request_id: null },
+        }),
+      ).resolves.toMatchObject({
+        refused: "22023",
+        message: "settlement_page_unasked",
+      });
+      await finishHistoricalPass(id, skipped.ticket, omitted, provider);
+
+      const next = await start(db, id);
+
+      expect(next.next).toHaveProperty("return_id", second.id);
+
+      const checked = await record(db, id, next.ticket, {
+        ...listed(A.account, nextOf(next), []),
+        return_check: { item: second, request_id: null },
+      });
+
+      await finishHistoricalPass(id, next.ticket, checked, provider);
+      await expect(start(db, id)).resolves.toMatchObject({
+        next: { return_id: first.id },
+      });
+    });
 
     it("counts a fee-free return once as a transfer before and after claim withdrawal", async () => {
       const paid = payout({ amount: 941 });

@@ -57,6 +57,9 @@ CREATE TABLE private.settlement_balance_pages (
   pins JSONB NOT NULL CHECK (pg_catalog.jsonb_typeof(pins) = 'array'
     AND pg_catalog.jsonb_array_length(pins) <= 100),
   pending_returns JSONB CHECK (pg_catalog.jsonb_typeof(pending_returns) = 'object'),
+  requested_return TEXT CHECK (requested_return IS NULL OR page = 1),
+  checked_return JSONB CHECK (requested_return IS NOT NULL AND pg_catalog.jsonb_typeof(checked_return) = 'object'
+    OR checked_return IS NULL),
   chain_started_at TIMESTAMPTZ,
   interval_starts JSONB CHECK (pg_catalog.jsonb_typeof(interval_starts) = 'object'),
   earlier_pins JSONB CHECK (pg_catalog.jsonb_typeof(earlier_pins) = 'object'),
@@ -68,7 +71,11 @@ CREATE TABLE private.settlement_balance_pages (
 COMMENT ON TABLE private.settlement_balance_pages IS
   'Accepted balance pages, independent of any payout list. Each pin names a movement and immutable revision. Its digest is that revision’s evidence_sha256 unless the page observed a different digest.';
 COMMENT ON COLUMN private.settlement_balance_pages.pending_returns IS
-  'Returns whose replacement still needs a complete, distinct balance reading. An omission leaves the hold in place.';
+  'Conflicting returns awaiting a distinct balance reading or a separate check outside the overlap. Omission keeps the hold.';
+COMMENT ON COLUMN private.settlement_balance_pages.requested_return IS
+  'One pending ID older than this window. Record the attempt even without an answer, so other returns can take their turn.';
+COMMENT ON COLUMN private.settlement_balance_pages.checked_return IS
+  'Separate balance lookup for requested_return. Pins the component revision, response digest and its own request ID outside the list.';
 COMMENT ON COLUMN private.settlement_balance_pages.chain_started_at IS
   'Only on verified final pages. Identifies consecutive readings with no uncovered time between them.';
 COMMENT ON COLUMN private.settlement_balance_pages.interval_starts IS
@@ -79,6 +86,10 @@ COMMENT ON COLUMN private.settlement_balance_pages.earlier_pins IS
 CREATE INDEX settlement_balance_pages_completed_idx
   ON private.settlement_balance_pages (settlement_account_id, read_started_at DESC)
   WHERE NOT has_more;
+
+CREATE INDEX settlement_balance_pages_return_idx
+  ON private.settlement_balance_pages (settlement_account_id, read_started_at DESC)
+  WHERE requested_return IS NOT NULL;
 
 CREATE INDEX settlement_balance_pages_earlier_idx
   ON private.settlement_balance_pages (settlement_account_id, chain_started_at, read_from)
@@ -158,6 +169,9 @@ DECLARE
   v_pins JSONB;
   v_kept INTEGER;
   v_pending JSONB;
+  v_requested TEXT;
+  v_checked JSONB;
+  v_return JSONB := p_page -> 'return_check';
   v_confirmed TEXT[];
   v_complete BOOLEAN;
   v_prior RECORD;
@@ -168,6 +182,10 @@ BEGIN
   SELECT p.pending_returns INTO v_pending FROM private.settlement_balance_pages AS p
    WHERE p.tenant_id = p_account.tenant_id AND p.settlement_account_id = p_account.id
    ORDER BY p.read_started_at DESC, p.page DESC LIMIT 1;
+
+  IF v_page = 1 AND v_pending IS NOT NULL THEN
+    v_requested := private.settlement_next_read(p_account.id) ->> 'return_id';
+  END IF;
 
   -- Check the previous observation before recording its replacement. A
   -- page can be accepted even when the pass later repeats an ID or stops.
@@ -182,8 +200,8 @@ BEGIN
            AND c.component_id = i.id AND c.from_balance
          ORDER BY c.revision DESC LIMIT 1
       ) AS prior
-     WHERE private.settlement_component_class(prior.type, prior.reporting_category) = 'payout_reversal'
-       AND private.settlement_component_class(i.type, i.reporting_category) IS DISTINCT FROM 'payout_reversal';
+     WHERE ((private.settlement_component_class(prior.type, prior.reporting_category) = 'payout_reversal') IS TRUE)
+        <> ((private.settlement_component_class(i.type, i.reporting_category) = 'payout_reversal') IS TRUE);
   END IF;
 
   v_kept := private.keep_settlement_components(
@@ -202,6 +220,21 @@ BEGIN
     ) AS b;
   IF pg_catalog.jsonb_array_length(v_pins) <> pg_catalog.jsonb_array_length(p_page -> 'items') THEN
     RAISE EXCEPTION 'settlement_balance_observation_missing' USING ERRCODE = '22023';
+  END IF;
+
+  -- An ID lookup is independent evidence. It cannot fill a gap in the
+  -- window or count towards the page size. In-window IDs still need the list.
+  IF v_return IS NOT NULL AND pg_catalog.to_timestamp((v_return -> 'item' ->> 'created')::DOUBLE PRECISION)
+       < p_account.balance_from THEN
+    v_kept := v_kept + private.keep_settlement_components(
+      p_account.tenant_id, p_account.id, pg_catalog.jsonb_build_array(v_return -> 'item'), v_return ->> 'request_id');
+    SELECT pg_catalog.jsonb_build_object('revision', c.revision, 'request_id', v_return -> 'request_id',
+             'sha256', v_return -> 'item' ->> 'sha256')
+      INTO STRICT v_checked FROM private.settlement_components AS c
+     WHERE c.tenant_id = p_account.tenant_id AND c.settlement_account_id = p_account.id
+       AND c.component_id = v_requested AND c.from_balance
+     ORDER BY c.revision DESC LIMIT 1;
+    v_pending := v_pending - v_requested;
   END IF;
 
   IF NOT v_more THEN
@@ -265,10 +298,11 @@ BEGIN
 
   INSERT INTO private.settlement_balance_pages
     (tenant_id, settlement_account_id, read_started_at, page, read_from, read_until,
-     has_more, observed_at, pins, pending_returns, chain_started_at, interval_starts, earlier_pins)
+     has_more, observed_at, pins, pending_returns, requested_return, checked_return,
+     chain_started_at, interval_starts, earlier_pins)
   VALUES (p_account.tenant_id, p_account.id, p_account.pass_started_at, v_page,
           p_account.balance_from, p_account.pass_until, v_more, p_seen, v_pins,
-          NULLIF(v_pending, '{}'::JSONB), v_chain, v_starts, v_earlier);
+          NULLIF(v_pending, '{}'::JSONB), v_requested, v_checked, v_chain, v_starts, v_earlier);
   RETURN v_kept;
 END;
 $$;
@@ -750,6 +784,29 @@ AS $$
                WHEN 'balance' THEN s.balance_from ELSE s.payouts_from END)::BIGINT,
              'created_lt', EXTRACT(EPOCH FROM s.pass_until)::BIGINT,
              'starting_after', s.pass_cursor)
+           || CASE WHEN s.pass_stage = 'balance' AND s.pass_pages = 0 AND s.balance_from IS NOT NULL
+              THEN COALESCE((
+                SELECT pg_catalog.jsonb_build_object('return_id', i.id)
+                  FROM (
+                    SELECT p.pending_returns FROM private.settlement_balance_pages AS p
+                     WHERE p.tenant_id = s.tenant_id AND p.settlement_account_id = s.id
+                     ORDER BY p.read_started_at DESC, p.page DESC LIMIT 1
+                  ) AS latest
+                  CROSS JOIN LATERAL pg_catalog.jsonb_object_keys(latest.pending_returns) AS i(id)
+                  CROSS JOIN LATERAL (
+                    SELECT c.provider_created_at FROM private.settlement_components AS c
+                     WHERE c.tenant_id = s.tenant_id AND c.settlement_account_id = s.id
+                       AND c.component_id = i.id AND c.from_balance
+                     ORDER BY c.revision DESC LIMIT 1
+                  ) AS known
+                 WHERE known.provider_created_at < s.balance_from
+                 ORDER BY i.id COLLATE "C" <= (
+                   SELECT p.requested_return FROM private.settlement_balance_pages AS p
+                    WHERE p.tenant_id = s.tenant_id AND p.settlement_account_id = s.id
+                      AND p.requested_return IS NOT NULL
+                    ORDER BY p.read_started_at DESC LIMIT 1
+                 ), i.id COLLATE "C" LIMIT 1
+              ), '{}'::JSONB) ELSE '{}'::JSONB END
          END
     FROM private.settlement_accounts AS s
    WHERE s.id = p_account_id AND s.pass_stage IS NOT NULL
@@ -1297,7 +1354,8 @@ DECLARE
   v_now TIMESTAMPTZ;
   v_stage TEXT;
   v_items JSONB;
-  v_debit JSONB;
+  v_lookup JSONB;
+  v_requested TEXT;
   v_from TIMESTAMPTZ;
   v_last JSONB;
   v_bad TEXT;
@@ -1357,9 +1415,36 @@ BEGIN
     RAISE EXCEPTION 'settlement_page_unasked' USING ERRCODE = '22023',
       DETAIL = 'A page answers the read this pass asked for.';
   END IF;
-  IF p_page ? 'debit_id' OR (p_page ? 'debit' AND v_stage <> 'payout_members') THEN
+  IF p_page ?| ARRAY['debit_id', 'return_id']
+     OR (p_page ? 'debit' AND v_stage <> 'payout_members')
+     OR (p_page ? 'return_check' AND v_stage <> 'balance') THEN
     RAISE EXCEPTION 'settlement_page_unasked' USING ERRCODE = '22023',
-      DETAIL = 'Only the requested first page of members may include a separate debit.';
+      DETAIL = 'A separate lookup must answer the requested read at its own stage.';
+  END IF;
+  IF p_page ?| ARRAY['debit', 'return_check'] THEN
+    v_lookup := COALESCE(p_page -> 'debit', p_page -> 'return_check');
+    IF pg_catalog.jsonb_typeof(v_lookup) <> 'object' THEN
+      RAISE EXCEPTION 'settlement_page_malformed' USING ERRCODE = '22023';
+    END IF;
+    IF (v_lookup - ARRAY['item', 'request_id'] = '{}'::JSONB
+        AND private.settlement_component_ok(v_lookup -> 'item')
+        AND (pg_catalog.jsonb_typeof(v_lookup -> 'request_id') = 'null'
+          OR (pg_catalog.jsonb_typeof(v_lookup -> 'request_id') = 'string'
+            AND v_lookup ->> 'request_id' ~ '^req_[A-Za-z0-9_]{1,250}$'))) IS NOT TRUE THEN
+      RAISE EXCEPTION 'settlement_page_malformed' USING ERRCODE = '22023',
+        DETAIL = 'A lookup holds one balance transaction and its own request ID or null.';
+    END IF;
+    v_requested := private.settlement_next_read(v_state.id) ->>
+      CASE v_stage WHEN 'balance' THEN 'return_id' ELSE 'debit_id' END;
+    IF p_page ? 'unread' OR v_state.pass_cursor IS NOT NULL OR v_requested IS NULL
+       OR v_lookup -> 'item' ->> 'id' IS DISTINCT FROM v_requested THEN
+      RAISE EXCEPTION 'settlement_page_unasked' USING ERRCODE = '22023',
+        DETAIL = 'The lookup must identify the requested transaction on the first page.';
+    END IF;
+    IF v_lookup -> 'item' -> 'source_livemode' = 'true'::JSONB THEN
+      RAISE EXCEPTION 'live_mode_refused' USING ERRCODE = '22023',
+        DETAIL = 'Live-mode evidence is never kept.';
+    END IF;
   END IF;
   IF pg_catalog.jsonb_array_length(v_items) > 100 OR EXISTS (
     SELECT 1 FROM pg_catalog.jsonb_array_elements(v_items) AS i(item)
@@ -1428,30 +1513,6 @@ BEGIN
       RAISE EXCEPTION 'settlement_cursor_changed' USING ERRCODE = '22023',
         DETAIL = 'A page continues a pass only from the cursor this database holds.';
     END IF;
-    IF p_page ? 'debit' THEN
-      v_debit := p_page -> 'debit';
-      IF pg_catalog.jsonb_typeof(v_debit) <> 'object' THEN
-        RAISE EXCEPTION 'settlement_page_malformed' USING ERRCODE = '22023';
-      END IF;
-      IF (v_debit - ARRAY['item', 'request_id'] = '{}'::JSONB
-          AND private.settlement_component_ok(v_debit -> 'item')
-          AND (pg_catalog.jsonb_typeof(v_debit -> 'request_id') = 'null'
-            OR (pg_catalog.jsonb_typeof(v_debit -> 'request_id') = 'string'
-              AND v_debit ->> 'request_id' ~ '^req_[A-Za-z0-9_]{1,250}$'))) IS NOT TRUE THEN
-        RAISE EXCEPTION 'settlement_page_malformed' USING ERRCODE = '22023',
-          DETAIL = 'A separate debit holds one balance transaction and its own request ID or null.';
-      END IF;
-      IF p_page ? 'unread' OR v_state.pass_cursor IS NOT NULL
-         OR v_debit -> 'item' ->> 'id' IS DISTINCT FROM
-            (private.settlement_next_read(v_state.id) ->> 'debit_id') THEN
-        RAISE EXCEPTION 'settlement_page_unasked' USING ERRCODE = '22023',
-          DETAIL = 'The debit must answer the independent read requested for this payout.';
-      END IF;
-      IF v_debit -> 'item' -> 'source_livemode' = 'true'::JSONB THEN
-        RAISE EXCEPTION 'live_mode_refused' USING ERRCODE = '22023',
-          DETAIL = 'Live-mode evidence is never kept.';
-      END IF;
-    END IF;
   ELSE
     v_from := CASE v_stage WHEN 'balance' THEN v_state.balance_from ELSE v_state.payouts_from END;
     IF (pg_catalog.jsonb_typeof(p_page -> 'has_more') = 'boolean') IS NOT TRUE
@@ -1495,7 +1556,9 @@ BEGIN
 
   IF v_stage = 'balance' THEN
     SELECT i.item ->> 'id' INTO v_bad
-      FROM pg_catalog.jsonb_array_elements(v_items) WITH ORDINALITY AS i(item, place)
+      FROM pg_catalog.jsonb_array_elements(
+        CASE WHEN v_lookup IS NULL THEN v_items ELSE v_items || (v_lookup -> 'item') END
+      ) WITH ORDINALITY AS i(item, place)
      WHERE (i.item ->> 'amount')::BIGINT - (i.item ->> 'fee')::BIGINT <> (i.item ->> 'net')::BIGINT
      ORDER BY i.place LIMIT 1;
     IF FOUND THEN
