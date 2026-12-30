@@ -257,6 +257,17 @@ export const HELD_REVIEW_WORDS = {
   reviewed: "Reviewed",
 } as const;
 
+export const HELD_ROW_REFUSALS = {
+  held_row_has_closed_column: {
+    reason: "This row uses a field you can't edit.",
+    nextStep: "Ask someone who can edit it to review this row.",
+  },
+  held_row_cannot_be_used: {
+    reason: "We couldn't use this row.",
+    nextStep: "Compare the row with the person before trying again.",
+  },
+} as const;
+
 export const CLEARANCE_WORDS = {
   happened: "Nobody with Data Tools Manage access has clearance.",
   nextStep:

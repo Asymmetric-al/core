@@ -233,8 +233,11 @@ type ReviewArgs<
     | "edit_import_problem_rows"
     | "decide_import_address_holder"
     | "decide_import_review_rows"
+    | "bring_in_held_import_row"
     | "leave_out_held_import_row"
     | "read_held_import_rows"
+    | "read_held_review_status"
+    | "stop_held_review"
     | "read_import_option_values"
     | "read_import_duplicates"
     | "read_import_people"
@@ -352,6 +355,33 @@ export function openImportReview(
       return await database.rpc(
         "read_held_import_rows",
         rpcArgs("read_held_import_rows", { ...args, ...person }),
+      );
+    },
+
+    bringInHeld: async (args: ReviewArgs<"bring_in_held_import_row">) => {
+      const database: RpcClient = client ?? requireAdminClient();
+
+      return await database.rpc(
+        "bring_in_held_import_row",
+        rpcArgs("bring_in_held_import_row", { ...args, ...person }),
+      );
+    },
+
+    readHeldStatus: async (args: ReviewArgs<"read_held_review_status">) => {
+      const database: RpcClient = client ?? requireAdminClient();
+
+      return await database.rpc(
+        "read_held_review_status",
+        rpcArgs("read_held_review_status", { ...args, ...person }),
+      );
+    },
+
+    stopHeldReview: async (args: ReviewArgs<"stop_held_review">) => {
+      const database: RpcClient = client ?? requireAdminClient();
+
+      return await database.rpc(
+        "stop_held_review",
+        rpcArgs("stop_held_review", { ...args, ...person }),
       );
     },
 

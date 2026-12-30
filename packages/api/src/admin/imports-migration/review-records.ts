@@ -1,8 +1,11 @@
+import { toJson } from "@asym/database/types";
 import { z } from "zod";
 
 import type { ImportReview } from "../../identity/tenant-guard";
-import { changesSchema } from "./import-job-records";
+import { columnUseSchema } from "./column-use";
+import { changesSchema, valueSchema } from "./import-job-records";
 import { DUPLICATE_KINDS, MATCH_REASONS, ROW_REASONS } from "./import-owners";
+import type { FieldChange, PersonToValidate } from "./import-owners";
 import { answered, problemSchema, savedSchema } from "./import-records";
 import type { ProblemCode, RowOutcome, Saved } from "./import-records";
 import { REVIEW_GROUPS, ROW_CHOICES } from "./plan-groups";
@@ -198,19 +201,124 @@ const decidedSchema = ownSavedSchema.extend({
   decided: z.int().nonnegative(),
 });
 
+const reviewCode = z.enum([
+  "authority_lost",
+  "person_unavailable",
+  "organization_suspended",
+  "not_switched_on",
+  "replace_not_held",
+  "held_row_has_closed_column",
+  "repeated_failure",
+  "stopped_by_person",
+  "held_row_cannot_be_used",
+]);
+
+const heldRowSchema = z.object({
+  row: z.int32().positive(),
+  record_id: z.guid(),
+  state: z.enum(["held", "reviewed", "expired"]),
+  cells: cellsSchema,
+  open: z.boolean().optional(),
+  own: z.boolean().optional(),
+  review_code: reviewCode.nullish(),
+  prior_request_id: z.guid().nullable().optional(),
+});
+
+const freeHeldRowSchema = heldRowSchema.extend({
+  state: z.literal("held"),
+  open: z.literal(false),
+  record_revision: z.string().min(1),
+  prior_request_id: z.guid().nullable(),
+  effects: z.array(valueSchema),
+  household_rows: z.int().nonnegative(),
+  has_source_id: z.boolean(),
+  withheld: z.array(z.string()),
+  withheld_restrictions: z.array(z.string()),
+  address_from_service: z.boolean(),
+});
+
 const heldRowsSchema = z.object({
   outcome: z.literal("found"),
   tenant_id: z.guid(),
-  rows: z.array(
-    z.object({
-      row: z.int().positive(),
-      record_id: z.guid(),
-      cells: cellsSchema,
-    }),
-  ),
+  use: columnUseSchema.nullish(),
+  required_fields: z.array(z.string()).nullish(),
+  left_out_fields: z.array(z.string()).optional(),
+  rows: z.array(z.union([freeHeldRowSchema, heldRowSchema])),
 });
 
-export type HeldRow = z.output<typeof heldRowsSchema>["rows"][number];
+export type HeldRows = z.output<typeof heldRowsSchema>;
+
+export type HeldRow = HeldRows["rows"][number];
+
+const heldStatusSchema = z.object({
+  outcome: z.literal("found"),
+  tenant_id: z.guid(),
+  request_id: z.guid().nullable(),
+  rows: z
+    .array(
+      heldRowSchema.pick({ row: true, record_id: true, state: true }).extend({
+        code: reviewCode.nullable(),
+        outcome: z
+          .enum(["filled_in", "not_filled_in", "kept", "no_change"])
+          .nullable(),
+        reason_code: z.enum(ROW_REASONS).nullable(),
+        saved_with_kept: z.boolean(),
+      }),
+    )
+    .max(100),
+});
+
+export type HeldStatus = z.output<typeof heldStatusSchema>;
+
+const readySchema = z.object({
+  outcome: z.literal("ready"),
+  tenant_id: z.guid(),
+  pointers: z.record(z.string(), z.guid().nullable()),
+});
+
+const receiptSchema = ownSavedSchema.extend({
+  refused: z.array(z.int32().positive()).max(100),
+});
+
+const existingReview = receiptSchema.extend({
+  outcome: z.literal("existing"),
+  request_id: z.null(),
+  review_id: z.null(),
+});
+
+const recordedReview = receiptSchema.extend({
+  outcome: z.literal("recorded"),
+  request_id: z.guid(),
+  review_id: z.guid(),
+});
+
+const probeSchema = z.discriminatedUnion("outcome", [
+  readySchema,
+  existingReview,
+]);
+
+const admissionSchema = z.discriminatedUnion("outcome", [
+  recordedReview,
+  existingReview,
+]);
+
+export interface HeldTarget {
+  readonly row_number: number;
+  readonly record_id: string;
+}
+
+export interface HeldSubmission extends HeldTarget {
+  readonly prior_request_id: string | null;
+  readonly changes: readonly FieldChange[];
+  readonly household_rows: number;
+  readonly may_replace: boolean;
+  readonly email_match?: PersonToValidate["emailMatch"];
+}
+
+type HeldOperation = Pick<
+  HeldRowLeftOut,
+  "importId" | "operationId" | "planRevision"
+>;
 
 export interface RowsWanted {
   readonly importId: string;
@@ -273,6 +381,19 @@ export function createReviewRecords(review: ImportReview, tenantId: string) {
     "tenant_id" in answer && answer.tenant_id !== tenantId
       ? refuse("unexpected_failure")
       : answer;
+
+  const bringIn = async (
+    asked: HeldOperation,
+    items: readonly HeldTarget[],
+    probe: boolean,
+  ) =>
+    await review.bringInHeld({
+      p_operation_id: asked.operationId,
+      p_import_id: asked.importId,
+      p_plan_revision: asked.planRevision,
+      p_items: toJson(items),
+      p_probe: probe,
+    });
 
   return {
     readValues: async (
@@ -418,6 +539,63 @@ export function createReviewRecords(review: ImportReview, tenantId: string) {
           }),
         ),
       ),
+
+    readHeldStatus: async (
+      importId: string,
+      planRevision: number,
+    ): Promise<HeldStatus | Refused> => {
+      const reply = await review.readHeldStatus({
+        p_import_id: importId,
+        p_plan_revision: planRevision,
+      });
+
+      if (reply.error?.code === "PGRST202" || reply.error?.code === "42883") {
+        return {
+          outcome: "found",
+          tenant_id: tenantId,
+          request_id: null,
+          rows: [],
+        };
+      }
+
+      return own(answered(heldStatusSchema, reply));
+    },
+
+    stopHeldReview: async ({
+      importId,
+      planRevision,
+      requestId,
+    }: {
+      readonly importId: string;
+      readonly planRevision: number;
+      readonly requestId: string;
+    }): Promise<Saved | Refused> => {
+      const saved = own(
+        answered(
+          ownSavedSchema,
+          await review.stopHeldReview({
+            p_import_id: importId,
+            p_plan_revision: planRevision,
+            p_request_id: requestId,
+          }),
+        ),
+      );
+
+      return saved.outcome !== "refused" &&
+        (saved.import.tenantId !== tenantId ||
+          saved.import.id !== importId ||
+          saved.import.plan?.revision !== planRevision)
+        ? refuse("unexpected_failure")
+        : saved;
+    },
+
+    probeHeld: async (asked: HeldOperation, items: readonly HeldTarget[]) =>
+      own(answered(probeSchema, await bringIn(asked, items, true))),
+
+    bringInHeld: async (
+      asked: HeldOperation,
+      items: readonly HeldSubmission[],
+    ) => own(answered(admissionSchema, await bringIn(asked, items, false))),
 
     leaveOutHeld: async (asked: HeldRowLeftOut): Promise<Saved | Refused> =>
       own(

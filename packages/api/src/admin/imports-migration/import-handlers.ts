@@ -11,10 +11,11 @@ import type { ColumnView } from "./column-views";
 import type { AccessSubject } from "./data-tools-access";
 import { SEARCH_HEADER, separatorSchema } from "./import-answers";
 import type {
+  BroughtInAnswer,
   ConfirmedAnswer,
   DecidedAnswer,
   FileStartAnswer,
-  HeldRowsAnswer,
+  HeldRowsResponse,
   ImportAnswer,
   KindsAnswer,
   OutcomesAnswer,
@@ -822,17 +823,33 @@ export function createImportHandlers({
 
       const { outcome: _, ...shown } = page;
 
-      return answerWith(shown satisfies HeldRowsAnswer);
+      return answerWith(shown satisfies HeldRowsResponse);
     },
 
     async leaveOutHeldRow(asked: ReviewRequest): Promise<NextResponse> {
       const importId = foundImport(asked.request);
 
-      const saved = await review.leaveOut(
-        asked,
-        { ...(await givenIn(asked.request)), importId },
-        { hidden: await hidesValues(asked.request, asked.subject) },
-      );
+      const given: JsonObject = { ...(await givenIn(asked.request)), importId };
+
+      const options = {
+        hidden: await hidesValues(asked.request, asked.subject),
+      };
+
+      if (given.choice === "bring_in") {
+        const saved = await review.bringIn(asked, given, options);
+        requireAccepted(saved);
+        sendLater(saved);
+
+        return answerWith({
+          ...savedImport(saved),
+          refused: saved.refused,
+        } satisfies BroughtInAnswer);
+      }
+
+      const saved =
+        given.choice === "stop"
+          ? await review.stop(asked, given, options)
+          : await review.leaveOut(asked, given, options);
 
       requireAccepted(saved);
 

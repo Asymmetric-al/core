@@ -147,6 +147,7 @@ export async function columnRights(
   return {
     fields,
     hidden,
+    locked,
     closed: new Set([
       ...hidden,
       ...columns.flatMap(({ column, field }) =>
