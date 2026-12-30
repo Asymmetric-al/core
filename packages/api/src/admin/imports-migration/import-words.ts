@@ -663,6 +663,13 @@ export const COLUMN_WORDS = {
   saving: "Saving your choices…",
   allSaved: "Your choices are saved.",
   startAgain: "The file or its row of names changed. Choose again.",
+  keptApart:
+    "Your earlier choices aren't saved. They stay here until you close them.",
+  yourChoices: "Your choices",
+  fitAgain: "These still fit:",
+  fitNoMore: "This doesn't fit the columns there are now:",
+  takeBack: "Use my choices again",
+  closeKept: "Close my choices",
 } as const;
 
 export const REVIEW_WORDS = {

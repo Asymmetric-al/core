@@ -559,6 +559,168 @@ describe("#2566 two people on one draft", () => {
   });
 });
 
+describe("#2566 a colleague confirms another row of names", () => {
+  const KEPT =
+    "Your earlier choices aren't saved. They stay here until you close them.";
+
+  const remapped = (
+    columns: readonly ImportColumnAnswer[],
+    more: Partial<ImportAnswer> = {},
+  ): ImportAnswer => {
+    const { prepared } = view;
+
+    if (!prepared?.mapping) {
+      throw new Error("No columns to replace.");
+    }
+
+    return {
+      ...view,
+      ...more,
+      revision: view.revision + 1,
+      prepared: {
+        ...prepared,
+        mapping: {
+          ...prepared.mapping,
+          headerRow: (prepared.mapping.headerRow ?? 0) + 1,
+          version: 2,
+          columns: [...columns],
+        },
+      },
+    };
+  };
+
+  const giveReason = async () => {
+    await choose("Orders", "This is something else");
+    await write(REASON);
+  };
+
+  const kept = () => screen.queryByRole("region", { name: "Your choices" });
+
+  it("keeps the refused reason, and saves it when the person uses it again", async () => {
+    await open();
+    await giveReason();
+    view = remapped([
+      column(1, "First", "first_name"),
+      column(2, "Mail", "email"),
+      column(3, "Orders", "notes", { doubt: DOUBT }),
+    ]);
+    await leaveField();
+
+    expect(alertText()).toContain(TOO_LATE);
+    expect(alertText()).toContain(KEPT);
+    expect(kept()?.textContent).toContain("Orders");
+    expect(kept()?.textContent).toContain(REASON);
+    expect(sentIn()).toEqual([[3, [3]]]);
+
+    await press("Use my choices again");
+    expect(sentIn()).toEqual([
+      [3, [3]],
+      [4, [3]],
+    ]);
+    expect(view.prepared?.mapping?.columns[2]?.rules?.override?.reason).toBe(
+      REASON,
+    );
+    expect(kept()).toBeNull();
+    expect(alertText()).toBe("");
+    expect(status()).toContain(SAVED);
+    expect(document.activeElement).not.toBe(document.body);
+  });
+
+  it("shows a reason for reading when its column is gone, until the person closes it", async () => {
+    await open();
+    await giveReason();
+    view = remapped([
+      column(1, "Orders", "first_name"),
+      column(2, "Mail", "email"),
+      column(3, "Total", null),
+    ]);
+    await leaveField();
+
+    expect(kept()?.textContent).toContain(REASON);
+    expect(kept()?.textContent).toContain(
+      "This doesn't fit the columns there are now:",
+    );
+    expect(
+      screen.queryByRole("button", { name: "Use my choices again" }),
+    ).toBeNull();
+
+    await choose("Mail", "Use as Email");
+    await pass(20_000);
+    expect(kept()?.textContent).toContain(REASON);
+
+    view = remapped([column(1, "Orders", null), column(2, "Post", "email")]);
+    await pass(6000);
+    expect(kept()?.textContent).toContain(REASON);
+
+    await press("Close my choices");
+    expect(kept()).toBeNull();
+  });
+
+  it("uses again only what fits, and keeps the rest", async () => {
+    await open();
+    await choose("Orders", "This is something else");
+    await write(REASON);
+    await choose("Mail", "Leave out");
+    view = remapped([
+      column(1, "Given name", "first_name"),
+      column(2, "Mail", "email"),
+      column(3, "Total", null),
+    ]);
+    await pass(6000);
+
+    expect(kept()?.textContent).toContain("Mail: Leave out");
+    await press("Use my choices again");
+
+    expect(isChosen("Mail", "Leave out")).toBe(true);
+    expect(kept()?.textContent).not.toContain("Mail");
+    expect(kept()?.textContent).toContain(REASON);
+  });
+
+  it("does not offer a field that another column has now", async () => {
+    await open();
+    await choose("Mail", "Leave out");
+    await giveReason();
+    view = remapped([
+      column(1, "Given name", "notes", { field: "notes" }),
+      column(2, "Mail", "email"),
+      column(3, "Orders", "notes", { doubt: DOUBT }),
+    ]);
+    await pass(6000);
+    await press("Use my choices again");
+
+    expect(isChosen("Mail", "Leave out")).toBe(true);
+    expect(sentIn().flatMap(([, columns]) => columns)).not.toContain(3);
+    expect(kept()?.textContent).toContain(REASON);
+  });
+
+  it("keeps them on screen when the file was replaced", async () => {
+    await open();
+    await giveReason();
+    view = {
+      ...view,
+      revision: 4,
+      prepared: view.prepared && {
+        ...view.prepared,
+        file: readFile({ id: "3f0e8c1a-6c8d-4a77-9d3c-52f0f3a9b7d2" }),
+        mapping: null,
+      },
+    };
+    await pass(6000);
+
+    expect(kept()?.textContent).toContain(REASON);
+  });
+
+  it("does not show typed text while values are hidden", async () => {
+    await open();
+    await giveReason();
+    view = remapped([column(1, "Orders", null)], { hidden: true });
+    await pass(6000);
+
+    expect(kept()?.textContent).toContain("Orders");
+    expect(document.body.textContent).not.toContain(REASON);
+  });
+});
+
 describe("#2566 the row of names and the separator", () => {
   const picked = () =>
     saves("PATCH header-row").map((each) => [
@@ -586,6 +748,27 @@ describe("#2566 the row of names and the separator", () => {
 
     await reopen();
     expect(isRow("Semicolon")).toBe(true);
+  });
+
+  it("give way to a colleague's later pick on the next look", async () => {
+    await open(NO_COLUMNS);
+    fireEvent.click(screen.getByRole("radio", { name: "Row 2" }));
+    await pass();
+    expect(isRow("Row 2")).toBe(true);
+
+    view = {
+      ...view,
+      revision: view.revision + 1,
+      prepared: view.prepared && {
+        ...view.prepared,
+        picked: { headerRow: 1, separator: "," },
+      },
+    };
+    await pass(6000);
+
+    expect(isRow("Row 1")).toBe(true);
+    expect(isRow("Row 2")).toBe(false);
+    expect(picked()).toHaveLength(1);
   });
 
   it("stay on screen when they come too late", async () => {

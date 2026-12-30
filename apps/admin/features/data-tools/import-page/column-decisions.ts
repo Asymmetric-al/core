@@ -43,7 +43,10 @@ export interface DecidedColumn {
   readonly typed: string;
 }
 
-export const nameOf = ({ header, column }: MappedColumn): string =>
+export const nameOf = ({
+  header,
+  column,
+}: Pick<MappedColumn, "column" | "header">): string =>
   header.trim() || columnName(column);
 
 const isOutdated = (

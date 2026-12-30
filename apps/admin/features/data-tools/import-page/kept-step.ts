@@ -51,8 +51,24 @@ export interface OwnAnswer<Answer> extends Kept {
   readonly answer: Answer;
 }
 
+export interface ApartColumn {
+  readonly column: number;
+  readonly header: string;
+  readonly decision: Decision | undefined;
+  readonly rules: GivenRules | undefined;
+  readonly typed: string;
+}
+
+export interface ApartChoices {
+  readonly columns: readonly ApartColumn[];
+  readonly source: SourceAnswer | undefined;
+  readonly address: boolean | undefined;
+}
+
 interface KeptDraft {
   readonly fit: string;
+  readonly headers: ReadonlyMap<number, string>;
+  readonly apart?: ApartChoices | undefined;
   readonly columns: ReadonlyMap<number, OwnColumn>;
   readonly typed: ReadonlyMap<number, string>;
   readonly source?: OwnAnswer<SourceAnswer> | undefined;
@@ -192,13 +208,95 @@ const isHeld = (
 const heldAt = <Each extends Kept>(kept: Each | undefined, revision: number) =>
   kept !== undefined && isHeld(kept, revision) ? kept : undefined;
 
+const isUnsaved = (kept: Kept | undefined) =>
+  kept !== undefined && kept.savedIn === undefined;
+
+const orNone = (apart: ApartChoices): ApartChoices | undefined =>
+  apart.columns.length === 0 &&
+  apart.source === undefined &&
+  apart.address === undefined
+    ? undefined
+    : apart;
+
+function setApart({
+  headers,
+  columns: own,
+  typed,
+  source,
+  address,
+  apart: earlier,
+}: KeptDraft): ApartChoices | undefined {
+  const columns = [...headers].flatMap(
+    ([column, header]): readonly ApartColumn[] => {
+      const kept = own.get(column);
+      const text = typed.get(column) ?? "";
+
+      return isUnsaved(kept) || text.trim() !== ""
+        ? [
+            {
+              column,
+              header,
+              decision: kept?.decision,
+              rules: kept?.rules,
+              typed: text,
+            },
+          ]
+        : [];
+    },
+  );
+
+  const isNewer = (before: ApartColumn) =>
+    columns.some(
+      ({ column, header }) =>
+        column === before.column && header === before.header,
+    );
+
+  return orNone({
+    columns: [
+      ...columns,
+      ...(earlier?.columns ?? []).filter((each) => !isNewer(each)),
+    ],
+    source: isUnsaved(source) ? source?.answer : earlier?.source,
+    address: isUnsaved(address) ? address?.answer : earlier?.address,
+  });
+}
+
+export const leftAfter = (
+  all: ApartChoices,
+  used: ApartChoices,
+): ApartChoices => ({
+  columns: all.columns.filter(
+    (each) =>
+      !used.columns.some(
+        ({ column, header }) =>
+          column === each.column && header === each.header,
+      ),
+  ),
+  source: used.source === undefined ? all.source : undefined,
+  address: used.address === undefined ? all.address : undefined,
+});
+
+const newDraft = (
+  { columns }: Mapping,
+  fit: string,
+  apart: ApartChoices | undefined,
+): KeptDraft => ({
+  fit,
+  headers: new Map(columns.map(({ column, header }) => [column, header])),
+  apart,
+  columns: new Map(),
+  typed: new Map(),
+});
+
 function heldDraft(
   draft: KeptDraft | undefined,
-  fit: string,
+  mapping: Mapping,
   revision: number,
 ): KeptDraft {
+  const fit = fitOf(mapping);
+
   if (draft?.fit !== fit) {
-    return { fit, columns: new Map(), typed: new Map() };
+    return newDraft(mapping, fit, draft && setApart(draft));
   }
 
   return {
@@ -459,11 +557,11 @@ function useColumnDraft(view: ImportAnswer | undefined) {
 
   const change = useCallback(
     (update: (held: KeptDraft) => KeptDraft) => {
-      if (fit !== undefined) {
-        setDraft((before) => update(heldDraft(before, fit, revision)));
+      if (mapping !== undefined) {
+        setDraft((before) => update(heldDraft(before, mapping, revision)));
       }
     },
-    [fit, revision],
+    [mapping, revision],
   );
 
   const changeColumns = useCallback(
@@ -561,12 +659,23 @@ function useColumnDraft(view: ImportAnswer | undefined) {
     [change],
   );
 
+  const apart =
+    draft === undefined || draft.fit === fit ? draft?.apart : setApart(draft);
+
+  const closeApart = () => {
+    setDraft((before) =>
+      before?.fit === fit
+        ? before && { ...before, apart: undefined }
+        : undefined,
+    );
+  };
+
   if (view === undefined || mapping === undefined || fit === undefined) {
-    return null;
+    return { apart, closeApart, columns: null };
   }
 
   const { confirmed } = mapping;
-  const held = heldDraft(draft, fit, revision);
+  const held = heldDraft(draft, mapping, revision);
   const stored = new Map(mapping.columns.map((each) => [each.column, each]));
 
   const changed = new Map(
@@ -590,13 +699,7 @@ function useColumnDraft(view: ImportAnswer | undefined) {
   const source = ownSource?.savedIn === undefined ? ownSource : undefined;
   const address = ownAddress?.savedIn === undefined ? ownAddress : undefined;
 
-  const isLost =
-    draft !== undefined &&
-    draft.fit !== fit &&
-    ([...draft.columns.values()].some(({ savedIn }) => savedIn === undefined) ||
-      [...draft.typed.values()].some((text) => text !== ""));
-
-  return {
+  const shownDraft = {
     mapping,
     key: `${fit}/${shownSaved}`,
     partSavedIn: held.partSavedIn,
@@ -607,7 +710,6 @@ function useColumnDraft(view: ImportAnswer | undefined) {
     waiting: waitingAmong([...unsaved.values(), source, address]),
     hasDraft:
       changed.size > 0 || ownSource !== undefined || ownAddress !== undefined,
-    startsAgain: isLost,
     changedMeanwhile:
       [...changed].some(([column, own]) => {
         const now = stored.get(column);
@@ -647,8 +749,55 @@ function useColumnDraft(view: ImportAnswer | undefined) {
         },
       }));
     },
+    takeBack: (fitting: ApartChoices) => {
+      const act = Symbol("act");
+      const again = { act, baseIn: revision };
+
+      change((before) => {
+        const own = new Map(before.columns);
+        const typed = new Map(before.typed);
+
+        for (const each of fitting.columns) {
+          const now = stored.get(each.column);
+
+          own.set(each.column, {
+            ...again,
+            base: now && savedState(now, hidden),
+            decision: each.decision,
+            rules: each.rules,
+          });
+
+          if (each.typed !== "") {
+            typed.set(each.column, each.typed);
+          }
+        }
+
+        return {
+          ...before,
+          columns: own,
+          typed,
+          source:
+            fitting.source === undefined
+              ? before.source
+              : {
+                  ...again,
+                  answer: fitting.source,
+                  base: answerState(chosenSource),
+                },
+          address:
+            fitting.address === undefined
+              ? before.address
+              : {
+                  ...again,
+                  answer: fitting.address,
+                  base: answerState(addressOf(mapping)),
+                },
+          apart: before.apart && orNone(leftAfter(before.apart, fitting)),
+        };
+      });
+    },
     showSaved: () => {
-      setDraft(undefined);
+      setDraft(apart && newDraft(mapping, fit, apart));
       setShownSaved(shownSaved + 1);
     },
     takeNewest: () => {
@@ -755,9 +904,13 @@ function useColumnDraft(view: ImportAnswer | undefined) {
       setDraft((before) => before && { ...before, partSavedIn: undefined });
     },
   };
+
+  return { apart, closeApart, columns: shownDraft };
 }
 
-export type KeptColumns = NonNullable<ReturnType<typeof useColumnDraft>>;
+export type KeptColumns = NonNullable<
+  ReturnType<typeof useColumnDraft>["columns"]
+>;
 
 export function useKeptStep(view: ImportAnswer | undefined) {
   const [at, setAt] = useState<At>();
@@ -769,7 +922,7 @@ export function useKeptStep(view: ImportAnswer | undefined) {
     setAt({ place: "file", revision });
   });
 
-  const columns = useColumnDraft(view);
+  const { apart, closeApart, columns } = useColumnDraft(view);
 
   if (view === undefined) {
     return null;
@@ -805,6 +958,8 @@ export function useKeptStep(view: ImportAnswer | undefined) {
     },
     row,
     columns,
+    apart,
+    closeApart,
   };
 }
 

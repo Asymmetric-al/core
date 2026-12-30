@@ -5,6 +5,7 @@ import {
 import { useStatusAnnouncer } from "@asym/ui/components/primitives/status-announcer";
 import { Button } from "@asym/ui/components/shadcn/button";
 import { useEffect } from "react";
+import type { ReactNode } from "react";
 
 import { refusalOf } from "./import-api";
 import type { Advice } from "./kept-step";
@@ -24,7 +25,7 @@ function whatHappened(
 export function UnsavedNotice({
   error,
   changedMeanwhile,
-  startsAgain = false,
+  apart = null,
   hasUnsaved,
   busy,
   onSave,
@@ -32,19 +33,19 @@ export function UnsavedNotice({
 }: {
   error: Error | null;
   changedMeanwhile: boolean;
-  startsAgain?: boolean;
+  apart?: ReactNode;
   hasUnsaved: boolean;
   busy: boolean;
   onSave: () => void;
   onShowSaved: () => void;
 }) {
   const announce = useStatusAnnouncer();
-  const happened = whatHappened(error, changedMeanwhile);
-  const isKept = happened !== undefined && hasUnsaved;
-
-  const nextStep = isKept
-    ? COLUMN_WORDS.notSavedNextStep
-    : PAGE_WORDS.showsLatest;
+  const isApart = apart !== null;
+  const refused = whatHappened(error, changedMeanwhile);
+  const isKept = refused !== undefined && hasUnsaved;
+  const happened = refused ?? (isApart ? COLUMN_WORDS.startAgain : undefined);
+  const seesLatest = isApart ? COLUMN_WORDS.keptApart : PAGE_WORDS.showsLatest;
+  const nextStep = isKept ? COLUMN_WORDS.notSavedNextStep : seesLatest;
 
   useEffect(() => {
     if (happened !== undefined) {
@@ -54,9 +55,7 @@ export function UnsavedNotice({
   }, [announce, happened, nextStep]);
 
   if (happened === undefined) {
-    return startsAgain ? (
-      <Notice title={COLUMN_WORDS.startAgain} nextStep={undefined} />
-    ) : null;
+    return null;
   }
 
   return (
@@ -86,6 +85,7 @@ export function UnsavedNotice({
           </Button>
         </div>
       ) : null}
+      {apart}
     </Notice>
   );
 }

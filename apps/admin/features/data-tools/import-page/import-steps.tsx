@@ -38,6 +38,7 @@ import { RequestAccess } from "../components/request-access";
 import { GroupCounts } from "./group-counts";
 import { DownloadRows } from "./download-rows";
 import { EndedBanner } from "./ended-banner";
+import { ApartChoicesList } from "./apart-choices";
 import { CheckStatus } from "./check-status";
 import { ChooseFile } from "./choose-file";
 import { columnsSave, rowSave, useChoiceSaves } from "./choice-saves";
@@ -511,7 +512,7 @@ function OpenImport({
   countAgain: () => Promise<void>;
   onRowAccess: (current: boolean) => void;
 }) {
-  const { place, columns } = kept;
+  const { place, columns, apart } = kept;
 
   const [sending, setSending] = useState<Sending>();
   const [news, setNews] = useState<News>();
@@ -702,11 +703,39 @@ function OpenImport({
     }
   };
 
-  const unsavedNotice = isChoosing ? (
+  const goToHeading = () => {
+    heading.current?.focus();
+  };
+
+  const apartChoices =
+    apart === undefined || prepared === null ? null : (
+      <ApartChoicesList
+        apart={apart}
+        prepared={prepared}
+        decided={decided}
+        hidden={view.hidden}
+        busy={change.isPending || reading}
+        onTakeBack={
+          place === "columns" && columns !== null
+            ? (fitting) => {
+                columns.takeBack(fitting);
+                letGo();
+                goToHeading();
+              }
+            : undefined
+        }
+        onClose={() => {
+          kept.closeApart();
+          goToHeading();
+        }}
+      />
+    );
+
+  const unsavedNotice = (
     <UnsavedNotice
-      error={choiceError}
-      changedMeanwhile={changedMeanwhile}
-      startsAgain={place === "columns" && columns?.startsAgain === true}
+      error={isChoosing ? choiceError : null}
+      changedMeanwhile={isChoosing && changedMeanwhile}
+      apart={apartChoices}
       hasUnsaved={hasUnsaved}
       busy={change.isPending || reading}
       onSave={() => {
@@ -726,10 +755,10 @@ function OpenImport({
         columns?.showSaved();
         row?.showSaved();
         letGo();
-        heading.current?.focus();
+        goToHeading();
       }}
     />
-  ) : null;
+  );
 
   const waiting = place === "columns" ? columns?.waiting : row?.waiting;
 
@@ -849,6 +878,7 @@ function OpenImport({
         {shownNews === undefined ? null : (
           <Notice title={shownNews.happened} nextStep={shownNews.nextStep} />
         )}
+        {shown === undefined || view.confirmed ? null : unsavedNotice}
         {shown === "choose" && prepared !== null ? (
           <ChooseFile
             key={view.revision}
@@ -879,43 +909,37 @@ function OpenImport({
         prepared !== null &&
         file !== null &&
         row !== null ? (
-          <>
-            {unsavedNotice}
-            <FileStep
-              key={fileKeyOf(view)}
-              {...step}
-              prepared={prepared}
-              file={file}
-              reading={reading}
-              revalidate={() => revalidate("preview")}
-              newest={saves.newest}
-              row={row}
-              resetsEdits={resetsEdits}
-              onReset={kept.chooseReset}
-              onReplace={replace}
-              onRowAccess={onRowAccess}
-            >
-              {savedStatus}
-            </FileStep>
-          </>
+          <FileStep
+            key={fileKeyOf(view)}
+            {...step}
+            prepared={prepared}
+            file={file}
+            reading={reading}
+            revalidate={() => revalidate("preview")}
+            newest={saves.newest}
+            row={row}
+            resetsEdits={resetsEdits}
+            onReset={kept.chooseReset}
+            onReplace={replace}
+            onRowAccess={onRowAccess}
+          >
+            {savedStatus}
+          </FileStep>
         ) : null}
         {shown === "columns" && prepared !== null && columns !== null ? (
-          <>
-            {unsavedNotice}
-            <ColumnsStep
-              key={columns.key}
-              {...step}
-              prepared={prepared}
-              columns={columns}
-              decided={decided}
-              isHeld={isHeld}
-              resetEdits={resetsEdits}
-              onReset={kept.chooseReset}
-              newest={saves.newest}
-            >
-              {savedStatus}
-            </ColumnsStep>
-          </>
+          <ColumnsStep
+            key={columns.key}
+            {...step}
+            prepared={prepared}
+            columns={columns}
+            decided={decided}
+            isHeld={isHeld}
+            resetEdits={resetsEdits}
+            onReset={kept.chooseReset}
+            newest={saves.newest}
+          >
+            {savedStatus}
+          </ColumnsStep>
         ) : null}
         {shown === "review" && waitsForNewCheck(change.data, view) ? (
           <p className="text-sm font-medium">{REVIEW_WORDS.newCheck}</p>
