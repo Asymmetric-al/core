@@ -213,7 +213,7 @@ export type Person = {
 
 export async function person(
   db: pg.Client,
-  side: Side,
+  side: Pick<Side, "tenant" | "entity">,
   options: {
     confirmed?: boolean;
     link?: boolean;

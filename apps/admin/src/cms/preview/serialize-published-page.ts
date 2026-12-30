@@ -13,7 +13,6 @@ import { proseProblem } from "../page-prose";
 import { projectCards, repeaterProblem } from "../page-repeaters";
 import { sectionProblem, unsupportedSection } from "../section-rules";
 import type { JsonBodyObject, JsonBodyValue } from "../../../lib/value-guards";
-import type { SerializedPublicMedia } from "@asym/api/cms/public";
 import type { PublicCmsPage } from "@asym/lib/cms/public-page";
 
 const HEX_UUID =
@@ -30,6 +29,17 @@ export type WebStudioPreviewDocument = Pick<PublicCmsPage, "content"> & {
   title?: JsonBodyValue;
   legacyContentFallback?: JsonBodyValue;
   updatedAt?: JsonBodyValue;
+};
+
+type SerializedPublicMedia = {
+  id: string | null;
+  alt: string | null;
+  url: string | null;
+  thumbnailURL: string | null;
+  cardURL: string | null;
+  width: number | null;
+  height: number | null;
+  mimeType: string | null;
 };
 
 type PublicPageContext = {

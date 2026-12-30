@@ -238,7 +238,7 @@
   {
     "file": "apps/admin/src/cms/tenancy/page-rules.ts",
     "scope": "production",
-    "line": 356,
+    "line": 357,
     "column": 25,
     "kind": "call",
     "name": "openCoreSession",
@@ -6510,7 +6510,7 @@
   {
     "file": "tests/unit/acceptance/issue-1133/field-accounts-harness.ts",
     "scope": "test",
-    "line": 136,
+    "line": 152,
     "column": 20,
     "kind": "factory",
     "name": "createClient",
@@ -9120,7 +9120,16 @@
   {
     "file": "tests/unit/acceptance/issue-2560/rights-scenarios.ts",
     "scope": "test",
-    "line": 1639,
+    "line": 1665,
+    "column": 49,
+    "kind": "call",
+    "name": "caller",
+    "database": "structural"
+  },
+  {
+    "file": "tests/unit/acceptance/issue-2560/rights-scenarios.ts",
+    "scope": "test",
+    "line": 1698,
     "column": 24,
     "kind": "call",
     "name": "failingOnce",
@@ -9129,7 +9138,7 @@
   {
     "file": "tests/unit/acceptance/issue-2560/rights-scenarios.ts",
     "scope": "test",
-    "line": 2022,
+    "line": 2081,
     "column": 28,
     "kind": "call",
     "name": "caller",
@@ -16840,6 +16849,70 @@
     "column": 18,
     "kind": "call",
     "name": "receiptWorker",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/acceptance/issue-2682/busy-export-world.ts",
+    "scope": "test",
+    "line": 250,
+    "column": 22,
+    "kind": "call",
+    "name": "getAdminClient",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/acceptance/issue-2682/busy-export-world.ts",
+    "scope": "test",
+    "line": 344,
+    "column": 28,
+    "kind": "factory",
+    "name": "createClient",
+    "database": "generated",
+    "generic": "Database"
+  },
+  {
+    "file": "tests/unit/acceptance/issue-2682/busy-export-world.ts",
+    "scope": "test",
+    "line": 401,
+    "column": 3,
+    "kind": "wrapper",
+    "name": "sessionOf",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/acceptance/issue-2682/busy-export-world.ts",
+    "scope": "test",
+    "line": 402,
+    "column": 21,
+    "kind": "call",
+    "name": "createBearerSessionClient",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/acceptance/issue-2682/busy-export-world.ts",
+    "scope": "test",
+    "line": 413,
+    "column": 34,
+    "kind": "call",
+    "name": "sessionOf",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/acceptance/issue-2682/busy-export.postgrest.acceptance.test.ts",
+    "scope": "test",
+    "line": 160,
+    "column": 24,
+    "kind": "call",
+    "name": "receiptWorker",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/acceptance/issue-2682/busy-export.postgrest.acceptance.test.ts",
+    "scope": "test",
+    "line": 216,
+    "column": 23,
+    "kind": "call",
+    "name": "sessionOf",
     "database": "generated"
   },
   {

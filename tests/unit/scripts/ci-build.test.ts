@@ -121,7 +121,6 @@ describe("ci-build command planning", () => {
           "VERCEL_GIT_COMMIT_SHA",
           "GIT_SHA",
           "GITHUB_SHA",
-          ...(app.id === "donor" ? ["CMS_BASE_URL"] : []),
         ]),
       );
       expect(Object.keys(task.inputs), app.id).toEqual(
@@ -132,9 +131,6 @@ describe("ci-build command planning", () => {
           ...(app.id === "missionary"
             ? []
             : ["../../scripts/copy-maplibre-worker-assets.mjs"]),
-          ...(app.id === "donor"
-            ? ["../../scripts/cms/public-media-remote-pattern.mjs"]
-            : []),
         ]),
       );
       expect(task.resolvedTaskDefinition.outputs, app.id).toEqual(

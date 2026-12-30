@@ -50,22 +50,23 @@ website reads, caches, and previews content
 (`docs/prds/sitestacker-parity/phase-05-public-website-runtime-contract.md`;
 ADRs 0026–0030):
 
-- **One reader choke-point.** All public content reads go through the
-  published-content reader (server-only, under `packages/api`), which takes
-  the resolved tenant (and reserved site) as a required argument, always
-  applies tenant-and-published, runs Payload with `overrideAccess: false`
-  under the public-read policy, and returns empty on an unresolved tenant.
-  Raw Payload reads (`payload.find`/`findByID`) in public code paths are
-  forbidden by a hard-blocking lint; the prototype `/api/cms/public/*` routes
-  were retired in WP6 part 2a (AL-2679) and the sole-entry allowlist is empty
-  until WP7 implements `packages/api/src/cms/public`.
-- **Function-level caching only.** Published reads cache with `use cache` +
-  `cacheTag` + a bounded `cacheLife`; **cache-key isolation comes from
-  passing the tenant as a function argument** (tags are invalidation-only).
-  Publishing emits an HMAC-signed, constant-time-verified admin→public
-  signal that calls `revalidateTag(..., "max")` in the public app's route
-  handler. Request-specific values (host, headers, draft state) are read
-  outside `use cache` and passed as arguments.
+- **One reader choke-point.** The public site reads published pages, menus and
+  frames only through `packages/api/src/cms/public` (server-only).
+  `readPublicRelease` asks the address check first, then returns the live
+  release of that host and path, or nothing. It never opens Payload documents
+  or the `cms` schema: raw Payload reads (`payload.find`/`findByID`) in public
+  code paths are forbidden by a hard-blocking lint, and the sole-entry
+  allowlist is empty. The prototype `/api/cms/public/*` routes were retired in
+  WP6 part 2a (AL-2679).
+- **Function-level caching only.** A release never changes, so its body is
+  cached with `use cache` under its host, path, release ID, Site and
+  generation; **cache-key isolation comes from these arguments** (tags are
+  invalidation-only). Every request passes the address check before it, so
+  nothing has to expire on publish or withdrawal, and the planned cross-app
+  publish signal was not built (amendment to ADR-0030). A page that links to a
+  fund is the exception: it is read again on every request, because its buttons
+  follow the fund. Request-specific values (host, headers, draft state) are
+  read outside `use cache` and passed as arguments.
 - **No route-segment cache config.** The segment-config rule above is a hard
   contract for the public app: no `revalidate`/`dynamic`/etc. anywhere in
   public routes — a structural CI assertion enforces it. Draft Mode is a
@@ -205,6 +206,7 @@ a 4,000,000-byte file and at most 65,536 more bytes for multipart framing.
 | admin      | `/api/admin/contributions/review`                              | Node.js (no `runtime` segment export) | Caller-token staged gift allocation review (`withOperation`)            |
 | admin      | `/api/admin/contributions/summary`                             | Node.js (no `runtime` segment export) | Caller-session contribution summary (`withOperation`)                   |
 | admin      | `/api/admin/field-accounts`                                    | Node.js (no `runtime` segment export) | Caller-session Field Accounts start status, read only (`withOperation`) |
+| admin      | `/api/admin/field-accounts/people`                             | Node.js (no `runtime` segment export) | People on a Support Assignment and their access, caller session         |
 | admin      | `/api/admin/field-accounts/support-assignments`                | Node.js (no `runtime` segment export) | Caller-session Support Assignment list and create (`withOperation`)     |
 | admin      | `/api/admin/field-accounts/support-sources`                    | Node.js (no `runtime` segment export) | Caller-session Support Source list and change (`withOperation`)         |
 | admin      | `/api/admin/recurring`                                         | Node.js (no `runtime` segment export) | Caller-token monthly gift list (`withOperation`)                        |
@@ -509,6 +511,7 @@ a 4,000,000-byte file and at most 65,536 more bytes for multipart framing.
 | missionary | `/api/missionary/starting-guide`                               | Node.js (no `runtime` segment export) | Offered starting guide, caller session (`withOperation`)                |
 | missionary | `/api/missionary/starting-guide/entry`                         | Node.js (no `runtime` segment export) | Whether a guide is offered, and its title (`withOperation`)             |
 | missionary | `/api/missionary/starting-guide/invitation`                    | Node.js (no `runtime` segment export) | The caller's own choice to hide the guide on Home (`withOperation`)     |
+| missionary | `/api/missionary/support`                                      | Node.js (no `runtime` segment export) | A missionary's own support accounts, caller session (`withOperation`)   |
 | missionary | `/api/missionary/tasks`                                        | Node.js (no `runtime` segment export) | Missionary task CRUD, admin client                                      |
 | missionary | `/api/missionary/tasks/[taskId]`                               | Node.js (no `runtime` segment export) | Missionary-owned task mutation                                          |
 | missionary | `/api/missionary/tasks/counts`                                 | Node.js (no `runtime` segment export) | Missionary's own task totals, caller token                              |
@@ -591,10 +594,10 @@ rescan the cohort or lock Payload, Vercel, crawlers, or social providers.
 
 After that transition, the Phase 5/D18 gateway is the only public reader. Old
 deployments and cache namespaces must honor the current cohort head or fail
-closed; runtime rollback, collection flags, provider status, or cache purge
-cannot restore the pre-Phase-22 reader. A frozen compatible-legacy renderer may
-serve only an immutable D2 release normalized into the current gateway and may
-never perform request-time raw legacy reads or accept later legacy edits.
+closed; runtime rollback, provider status, or cache purge cannot restore the
+pre-Phase-22 reader. A frozen compatible-legacy renderer may serve only an
+immutable D2 release normalized into the current gateway and may never perform
+request-time raw legacy reads or accept later legacy edits.
 
 ## Phase 22 D22 Public Page operations projection split
 

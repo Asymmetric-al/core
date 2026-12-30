@@ -332,6 +332,19 @@ const jsonArguments = {
   },
   "save_crm_tenant_table_default.settings_patch": tableLayout,
   "save_crm_user_table_preference.settings_patch": tableLayout,
+  "save_field_support_person.request": {
+    names: (organization) => ({
+      action: "add",
+      support_assignment_id: idOf(
+        organization,
+        "private.field_support_assignments",
+      ),
+      worker_id: idOf(organization, "public.missionaries"),
+      associate: true,
+      give_access: false,
+      starts_at: null,
+    }),
+  },
   "save_ministry_update.media": { names: uploadedImage },
   "save_mission_control_automation_rule.actions": automationPart([]),
   "save_mission_control_automation_rule.conditions": automationPart([]),
