@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 import type { AccessSubject } from "./data-tools-access";
-import { protectedAmong } from "./hold-rule";
+import { protectionAmong } from "./hold-rule";
 import type { HoldOwners } from "./hold-rule";
 import { FIRST_NAMES } from "./import-owners";
 import type {
@@ -67,11 +67,15 @@ const versionOf = ({ id, revision }: RecordVersion): RecordVersion => ({
   revision,
 });
 
+type Protection = Awaited<ReturnType<typeof protectionAmong>>;
+
 const pick = (
   records: readonly RecordVersion[],
-  guarded: ReadonlySet<string>,
+  guarded: Protection,
 ): RecordVersion | undefined =>
-  records.find(({ id }) => guarded.has(id)) ?? records[0];
+  records.find(({ id }) => !guarded.isSeen(id)) ??
+  records.find(({ id }) => guarded.isProtected(id)) ??
+  records[0];
 
 const agreeingFirst = (records: readonly FoundRecord[]) => [
   ...records.filter(({ firstName }) => firstName === "agrees"),
@@ -81,7 +85,7 @@ const agreeingFirst = (records: readonly FoundRecord[]) => [
 function uncertain(
   reason: MatchReason,
   records: readonly RecordVersion[],
-  guarded: ReadonlySet<string>,
+  guarded: Protection,
 ) {
   const record = pick(records, guarded);
 
@@ -95,7 +99,7 @@ function uncertain(
 
 function byOwnerRule(
   found: PersonFound,
-  guarded: ReadonlySet<string>,
+  guarded: Protection,
   boundPeople: ReadonlySet<string>,
 ): MatchAnswer {
   if (found.found === "nobody") {
@@ -258,7 +262,7 @@ export function createImportMatcher({
       ),
     ];
 
-    const guarded = await protectedAmong(owners, actingPerson, [
+    const guarded = await protectionAmong(owners, actingPerson, [
       ...new Set(candidates),
     ]);
 

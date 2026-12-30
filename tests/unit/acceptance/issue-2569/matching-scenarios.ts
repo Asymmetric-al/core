@@ -1079,6 +1079,38 @@ export function describeMatching(
       );
 
       it.each(["first", "second"])(
+        "holds for the unseen person when the %s source target is on staff",
+        async (which) => {
+          const found = opened();
+          const { s, known } = found;
+          const staff = known.add("One", "one@example.org");
+          const hidden = known.add("Two", "two@example.org");
+          const { id } = await toSource(found);
+          await boundTo(found, id, "D-1", which === "first" ? staff : hidden);
+          await boundTo(
+            found,
+            id,
+            "D-1",
+            which === "first" ? hidden : staff,
+            "contact",
+          );
+          s.answers.staff = (person) => person === staff;
+          s.answers.sight = (person) =>
+            person === hidden
+              ? { sight: "hidden" }
+              : { sight: "seen", label: person, now: [] };
+
+          const reviewed = await review(s, THREE);
+
+          await expect(world.heldRows(reviewed.id)).resolves.toMatchObject([
+            { row_number: 2, record_id: hidden },
+          ]);
+          expect(s.reported).toMatchObject([{ row: 2, recordId: hidden }]);
+          expect(s.searched.map(({ row }) => row)).toEqual([3, 4]);
+        },
+      );
+
+      it.each(["first", "second"])(
         "holds a row that fits several people when the %s one is protected",
         async (which) => {
           const found = opened();
