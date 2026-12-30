@@ -19,6 +19,65 @@ Donor-facing access SHALL use the existing current Tenant Authorization Context 
 - **WHEN** a donor changes a permitted ordinary contact field
 - **THEN** the exact owner atomically records the current personal change and audit without mutating Auth, legal/public/billing/represented identity
 
+### Requirement: One Donor Account Address Per Organization
+
+Where a donor account zone is configured, each organization's donor account SHALL be served at its own address on a name Core controls. The address SHALL select the organization and SHALL NOT authorize. Donor access there MUST require a live donor membership in that organization, read on the server for the request.
+
+#### Scenario: A donor of two organizations opens one account
+
+- **GIVEN** a person with live donor memberships in two organizations
+- **WHEN** the person opens the address of the first organization while signed in there
+- **THEN** the donor account of the first organization opens and names nothing of the second
+- **AND** the address of the second organization is still signed out in that browser
+
+#### Scenario: An address without a donor account for the person
+
+- **WHEN** a signed-in person without a donor membership in the address's organization opens it
+- **THEN** access is refused with the same page whether or not the person gives to another organization
+
+#### Scenario: An unknown address
+
+- **WHEN** a request arrives at a name under the zone that belongs to no organization, or to a closed one
+- **THEN** it is answered as a page that does not exist, and never by the shared address
+
+#### Scenario: A gift to another organization
+
+- **WHEN** a checkout, a monthly gift or a restart at one organization's address names a fund, a worker or a gift of another organization
+- **THEN** it is refused exactly as an unknown one is
+
+#### Scenario: Mail from an organization's address
+
+- **GIVEN** a person with live donor memberships in two organizations
+- **WHEN** the person asks for a recovery link at the address of one of them
+- **THEN** that organization alone sends it, and the link opens at its own address
+- **AND** the page answers the same for an address that no organization knows
+
+#### Scenario: A person does not know the address of an account
+
+- **WHEN** a person asks at the shared address for the address of their account
+- **THEN** the page answers the same for every email address, before Core reads anything about it
+- **AND** each organization where that email address has a live donor account mails its own address from its own sender, and names no other organization
+
+#### Scenario: An earlier address of an organization
+
+- **WHEN** a page is opened at an address the organization had before
+- **THEN** the visitor is led to the same page at its current address, and never to another organization's
+
+#### Scenario: No zone is configured
+
+- **WHEN** the environment has no donor account zone
+- **THEN** every address in use answers as it did before this requirement
+- **AND** a name two or more labels below a Core name, unless the environment's own settings name it, is answered in the donor app as temporarily unavailable, and never by the shared address
+
+### Requirement: No Choice Between Organizations In The Donor Account
+
+No page, message or answer at one organization's donor account address SHALL depend on whether the person has a relationship with another organization. The donor account SHALL NOT offer a list, a chooser or a switch of organizations.
+
+#### Scenario: The shared address
+
+- **WHEN** a signed-in person who cannot use the shared donor address opens it while a zone is configured
+- **THEN** the page says the same words whether the person has no donor account or several
+
 ### Requirement: Phase25 Guest-Origin Newsletter Recipient Access
 
 Before the Q25 consumer is dispatched, P28 and P12 SHALL implement and qualify the already-ratified narrow guest-origin recipient-access extension.

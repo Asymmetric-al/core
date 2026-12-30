@@ -166,6 +166,7 @@ const NAMED_ROW = new Map<string, string | null>(
     "record_data_import_file.file_id": null,
     "read_data_imports.started_by":
       "public.imports_migration_imports:created_by",
+    "resolve_donor_account_name.label": "private.donor_account_names:label",
     "resume_recurring_gift.group": "paused gift",
     "sealed_care_case_log.before_id": "private.sealed_care_log",
     "search_support_tickets.after_id": "first ticket",

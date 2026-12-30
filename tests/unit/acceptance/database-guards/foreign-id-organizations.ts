@@ -2433,6 +2433,15 @@ async function seedOrganization(
     );
   }
 
+  await keepRow(
+    db,
+    organization,
+    "private.donor_account_names",
+    "private.donor_account_names",
+    "tenant_id",
+    side.tenant,
+  );
+
   await db.query("SET LOCAL session_replication_role = replica");
   await db.query(
     `UPDATE public.donors

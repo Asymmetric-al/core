@@ -35,7 +35,8 @@
     "RUN-037",
     "RUN-038",
     "RUN-039",
-    "RUN-040"
+    "RUN-040",
+    "RUN-041"
   ],
   "to_remove": ["RUN-015", "RUN-026"],
   "rows": [
@@ -901,6 +902,27 @@
         {
           "file": "packages/api/src/donor-portal/recurring-proof.ts",
           "symbol": "liveDependencies",
+          "kinds": ["gateway"]
+        }
+      ]
+    },
+    {
+      "id": "RUN-041",
+      "place": "Mail with the address of a person's donor account, from each organization where the person has one, on the person's own request.",
+      "owner": "Donor Portal",
+      "disposition": "target_live_candidate",
+      "closure": "open",
+      "commit": null,
+      "evidence": "specified",
+      "places": [
+        {
+          "file": "packages/api/src/auth/account-address-request.ts",
+          "symbol": "liveMail",
+          "kinds": ["gateway"]
+        },
+        {
+          "file": "packages/api/src/auth/account-address-request.ts",
+          "symbol": "mailPlace",
           "kinds": ["gateway"]
         }
       ]

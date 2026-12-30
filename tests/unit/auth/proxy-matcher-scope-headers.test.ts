@@ -45,6 +45,7 @@ const PATHNAME_HEADER = "x-asym-pathname";
 const RELEASE_ID_HEADER = "x-asym-release-id";
 const SITE_ID_HEADER = "x-asym-site-id";
 const NAME_GENERATION_HEADER = "x-asym-name-generation";
+const ACCOUNT_TENANT = "x-asym-account-tenant";
 
 const network = vi.hoisted(() => {
   const reached: string[] = [];
@@ -296,6 +297,7 @@ const FORGED = {
   [RELEASE_ID_HEADER]: FORGED_ROW,
   [SITE_ID_HEADER]: FORGED_ROW,
   [NAME_GENERATION_HEADER]: "999",
+  [ACCOUNT_TENANT]: TB,
 };
 
 describe.each([
@@ -363,6 +365,7 @@ describe.each([
           [RELEASE_ID_HEADER]: null,
           [SITE_ID_HEADER]: null,
           [NAME_GENERATION_HEADER]: null,
+          [ACCOUNT_TENANT]: null,
         };
 
         const decision = Object.entries(decided).find(
@@ -395,6 +398,36 @@ describe.each([
         expect(response.headers.get(`x-middleware-request-${header}`)).not.toBe(
           forged[1],
         );
+      },
+    );
+  },
+);
+
+describe.each(["admin", "missionary", "donor"] as const)(
+  "the %s proxy: a client-sent donor account organization",
+  (app) => {
+    it.each(["/login", "/api/session", "/api/x/y.json", "/auth/callback"])(
+      "reaches nothing on %s, signed in or not",
+      async (path) => {
+        const { proxy } = await PROXIES[app]();
+
+        for (const cookie of [undefined, "asym-session=x"]) {
+          state.userId = cookie ? USER : null;
+
+          const response = await proxy(
+            new NextRequest(new URL(path, "http://localhost:3330"), {
+              headers: { [ACCOUNT_TENANT]: TB, ...(cookie && { cookie }) },
+            }),
+          );
+
+          expect(
+            response.headers.get(`x-middleware-request-${ACCOUNT_TENANT}`),
+          ).toBeNull();
+          expect(
+            response.headers.get("x-middleware-override-headers")?.split(",") ??
+              [],
+          ).not.toContain(ACCOUNT_TENANT);
+        }
       },
     );
   },

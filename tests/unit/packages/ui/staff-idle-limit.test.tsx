@@ -382,6 +382,34 @@ describe("the staff idle limit on a page", () => {
     expect(h.reloadDocument).toHaveBeenCalledOnce();
   });
 
+  it.each([
+    [
+      "idle",
+      { idleEndsAt: at(30), endsAt: at(600) },
+      "For security, you are signed out after 60 minutes without activity.",
+    ],
+    [
+      "absolute",
+      { idleEndsAt: at(60), endsAt: at(30) },
+      "For security, you are signed out 12 hours after you sign in. Save what you are writing, then sign in again.",
+    ],
+  ])(
+    "names no app and no staff work in the %s warning when it is given no app name",
+    async (_kind, limit, words) => {
+      h.activity.mockImplementation(async () =>
+        answer(limit.idleEndsAt, limit.endsAt),
+      );
+      render(
+        <StaffIdleLimit
+          appName={null}
+          deadlines={{ ...limit, checkedAt: at(0) }}
+        />,
+      );
+      await advance(26 * MINUTE);
+      expect(screen.getByRole("alertdialog").textContent).toContain(words);
+    },
+  );
+
   it("successful sign-out requests the bounded reload even when its claim is already taken", async () => {
     render(
       <StaffIdleLimit

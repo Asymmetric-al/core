@@ -202,6 +202,7 @@ export const AUTHENTICATED_DEFINERS = Object.freeze([
   "public.admit_care_media_finalize(p_asset_id uuid)",
   "public.admit_donor_avatar_finalize(p_tenant_id uuid, p_asset_id uuid)",
   "public.caller_has_donor_history()",
+  "public.caller_has_donor_history_at(p_tenant_id uuid)",
   "public.caller_is_platform_operator()",
   "public.check_staff_session(p_tenant_id uuid, p_touch boolean)",
   "public.create_crm_table_named_view(p_tenant_id uuid, p_table_id text, p_name text, p_is_default boolean, p_schema_version integer, p_pinned_action_id text, p_settings jsonb)",

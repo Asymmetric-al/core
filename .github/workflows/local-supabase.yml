@@ -478,10 +478,12 @@ jobs:
         env:
           CI: "1"
           PLAYWRIGHT_REUSE_EXISTING_SERVER: "0"
+          AUTH_MAIL_DONOR_ACCOUNT_ADDRESSES: "1"
         run: >-
           bun run test:e2e:auth-mail
           tests/e2e/auth-accounting-doorway.spec.ts
           tests/e2e/auth-bank-evidence.spec.ts
+          tests/e2e/auth-donor-account-addresses.spec.ts
           tests/e2e/auth-field-accounts-doorway.spec.ts
           tests/e2e/auth-member-care.spec.ts
           tests/e2e/auth-sealed-care.spec.ts

@@ -53,6 +53,11 @@ export const PUBLIC_BY_DESIGN = new Map<
       address: "p_host",
       reason: "Returns the worker shown on a published worker page",
     },
+    "public.resolve_donor_account_name": {
+      address: "p_label",
+      reason:
+        "Tells the donor app whose donor account an address belongs to, and the name its sign-in page shows",
+    },
     "public.resolve_home_host": {
       address: "p_host",
       reason:
@@ -186,6 +191,7 @@ const UNREACHED_BY_REASON: [string, string[]][] = [
       "authz.has_staff_membership(uuid, authz.staff_role[])",
       "authz.staff_read()",
       "public.caller_has_donor_history()",
+      "public.caller_has_donor_history_at(uuid)",
       "public.caller_is_platform_operator()",
       "public.current_user_never_staff()",
       "public.donor_own_news_opt_out()",

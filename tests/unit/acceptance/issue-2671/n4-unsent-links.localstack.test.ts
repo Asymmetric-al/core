@@ -422,6 +422,7 @@ describe.skipIf(!READY)(
           surface: "staff",
           basePath: "",
           address,
+          addressTenantId: null,
           visitor: null,
           sender: SENDER,
         });

@@ -18,6 +18,7 @@ import {
   describe,
   expect,
   it,
+  test,
   vi,
 } from "vitest";
 
@@ -417,6 +418,38 @@ afterEach(() => {
     results.filter((result) => result.type !== "fulfilled"),
     [],
   );
+});
+
+test("names no app in the donor portal of an organization's own address, and keeps the limit there", async () => {
+  stubSupabasePublicEnv();
+  vi.stubEnv("CORE_SERVE_UNDER_PATHS", "");
+  vi.stubEnv("DONOR_ACCOUNT_ZONE", "account.localhost:3000");
+  vi.stubGlobal("fetch", vi.fn(sendFor("the donor portal")));
+  headers.set("host", "hope.account.localhost:3000");
+  headers.set("x-asym-role-class", "donor");
+  headers.set("x-asym-account-tenant", TENANT);
+  headers.set("x-asym-staff-deadlines", JSON.stringify(DEADLINES));
+
+  try {
+    const render = surfaces.find(([name]) => name === "the donor portal")?.[2];
+    assert.isDefined(render);
+
+    const mount = findElement(
+      await inRequest(render),
+      StaffIdleLimitFromRequest,
+    );
+
+    await expect(
+      inRequest(() => resolveAsyncElement(mount)),
+    ).resolves.toMatchObject({
+      type: StaffIdleLimit,
+      props: { deadlines: DEADLINES, appName: null, holdTypedWork: true },
+    });
+  } finally {
+    headers.delete("x-asym-account-tenant");
+    headers.delete("x-asym-role-class");
+    headers.delete("x-asym-staff-deadlines");
+  }
 });
 
 describe.each(surfaces)("%s", (surface, appName, render) => {

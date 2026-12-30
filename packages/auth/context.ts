@@ -20,6 +20,7 @@ import { resolveAssignmentCapabilities } from "./capabilities/effective-capabili
 import { CapabilityResolutionError } from "./capabilities/errors";
 import { CAPABILITY_REGISTRY } from "./capabilities/registry";
 import { DEMO_PROFILE_ID } from "./constants";
+import { isDonorAccountZoneSet } from "./donor-account-zone";
 import {
   assertSupabaseDatasourceAllowedForE2EBypass,
   e2eAuthCookieNamesToRead,
@@ -60,6 +61,8 @@ import {
   SessionUnavailableError,
 } from "./provider-answer";
 import {
+  ACCOUNT_TENANT_HEADER,
+  accountTenantIdOf,
   ASSIGNMENT_HEADER,
   isNameGenerationRefused,
   isNameTenantRefused,
@@ -67,6 +70,7 @@ import {
   NAME_TENANT_HEADER,
   nameTenantIdOf,
   parseRoleClass,
+  readAccountTenantState,
   readNameGeneration,
   readNameTenantState,
   ROLE_CLASS_HEADER,
@@ -74,7 +78,11 @@ import {
   SCOPE_REFUSED_HEADER,
   TENANT_HEADER,
 } from "./request-headers";
-import type { NameTenantState, RequestHeaderReader } from "./request-headers";
+import type {
+  AccountTenantState,
+  NameTenantState,
+  RequestHeaderReader,
+} from "./request-headers";
 import { SessionEndedError } from "./session-ended-error";
 import { endedByTimeLimit, readStaffSession } from "./staff-session";
 import type { StaffSessionState } from "./staff-session";
@@ -641,6 +649,36 @@ async function readNameTenant(
   });
 }
 
+async function readAccountTenant(
+  ports: AuthContextPorts,
+  request: Request | undefined,
+  options: AuthContextOptions,
+): Promise<AccountTenantState> {
+  if (options.nameTenant === "ignore" || !isDonorAccountZoneSet()) {
+    return { kind: "absent" };
+  }
+
+  const value = await readRequestHeader(ports, request, ACCOUNT_TENANT_HEADER);
+
+  return readAccountTenantState({ get: () => value });
+}
+
+function refusesAccountTenant(
+  account: AccountTenantState,
+  name: NameTenantState,
+  roleClass: RoleClass | null,
+): boolean {
+  if (account.kind === "absent") {
+    return false;
+  }
+
+  return (
+    account.kind === "invalid" ||
+    roleClass !== "donor" ||
+    (name.kind === "valid" && name.tenantId !== account.tenantId)
+  );
+}
+
 async function readGenerationClaim(
   ports: AuthContextPorts,
   request: Request | undefined,
@@ -701,7 +739,10 @@ async function readAssignmentNarrowing(
   )?.trim();
 
   const name = await readNameTenant(ports, request, options);
-  const nameTenantId = nameTenantIdOf(name);
+  const account = await readAccountTenant(ports, request, options);
+
+  const accountRefused = refusesAccountTenant(account, name, roleClass);
+  const nameTenantId = nameTenantIdOf(name) ?? accountTenantIdOf(account);
 
   if (nameTenantId === null) {
     const expectedTenantId = options.expectedTenantId ?? headerTenantId;
@@ -711,7 +752,7 @@ async function readAssignmentNarrowing(
       claimsTenant: isPresentText(expectedTenantId),
       tenantConflict: false,
       generationConflict: false,
-      nameRefused: isNameTenantRefused(name),
+      nameRefused: isNameTenantRefused(name) || accountRefused,
       nameTenantId: null,
     };
 
@@ -739,7 +780,8 @@ async function readAssignmentNarrowing(
     claimsTenant: claims.length > 0,
     tenantConflict: claims.some((claim) => claim !== nameTenantId),
     generationConflict: generation.conflict,
-    nameRefused: generation.refused,
+    nameRefused:
+      generation.refused || isNameTenantRefused(name) || accountRefused,
     nameTenantId,
   };
 

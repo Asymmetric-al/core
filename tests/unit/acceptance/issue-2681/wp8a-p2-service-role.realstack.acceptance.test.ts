@@ -930,6 +930,7 @@ describe.skipIf(!ADMIN_URL)(
               "public.list_public_organization_funds(p_host text)" ||
             f.function ===
               "public.check_website_hand_off(p_site_id uuid, p_host text)" ||
+            f.function === "public.resolve_donor_account_name(p_label text)" ||
             f.function ===
               "public.admit_public_request(p_host text, p_path text)" ||
             f.function ===

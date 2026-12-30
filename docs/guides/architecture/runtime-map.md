@@ -450,6 +450,7 @@ a 4,000,000-byte file and at most 65,536 more bytes for multipart framing.
 | donor      | `/api/auth/other-sessions`                                     | Node.js (no `runtime` segment export) | Signs out the person's other sessions on the server                     |
 | donor      | `/api/auth/password`                                           | Node.js (no `runtime` segment export) | Core's password change and recovery save                                |
 | donor      | `/api/auth/recovery`                                           | Node.js (no `runtime` segment export) | With the switch on, asks for a recovery link on the organization's name |
+| donor      | `/api/auth/account-address`                                    | Node.js (no `runtime` segment export) | On the shared address, mails a person their donor account addresses     |
 | donor      | `/api/auth/registration`                                       | Node.js (no `runtime` segment export) | With the switch on, asks for a registration link with the address alone |
 | donor      | `/auth/link/[selector]`                                        | Node.js (no `runtime` segment export) | The protected-action doorway (renders per request)                      |
 | donor      | `/auth/hand-off`                                               | Node.js (no `runtime` segment export) | Binds the website's entry Site on Core's donor name, anon client        |

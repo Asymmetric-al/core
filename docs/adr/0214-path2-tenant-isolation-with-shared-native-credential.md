@@ -56,7 +56,11 @@ SSO remain future scope, not new foundation requirements.
 
 ### 2026-12-02: Identity surfaces stay on Core's own names
 
-The [owner decision of 2 December 2026 on sign-in](../../openspec/changes/adopt-tenant-owned-domains/design.md#amendment-2026-12-02-owner-decision-sign-in-only-on-core-controlled-names) supersedes the 2026-11-24 wording of this record, which placed identity surfaces on the organization's designated verified home domain. Path 2 and its isolation rules are unchanged. How a person with donor memberships in several organizations reaches each donor account on Core's names is an open owner question.
+The [owner decision of 2 December 2026 on sign-in](../../openspec/changes/adopt-tenant-owned-domains/design.md#amendment-2026-12-02-owner-decision-sign-in-only-on-core-controlled-names) supersedes the 2026-11-24 wording of this record, which placed identity surfaces on the organization's designated verified home domain. Path 2 and its isolation rules are unchanged. How a person with donor memberships in several organizations reaches each donor account on Core's names was an open owner question until the next amendment.
+
+### 2026-12-28: Each organization's donor account has its own address
+
+The [owner decision of 28 December 2026](../../openspec/changes/adopt-tenant-owned-domains/design.md#amendment-2026-12-28-owner-decision-one-donor-account-address-per-organization) answers that question. Each organization's donor account is served at its own address on a name Core controls, and no page offers a choice between organizations. The address selects the organization; a live donor membership there authorizes. This amendment settles the address only. The owner decided on the same day that each organization's donor account also has its own login. That follows as an amendment of its own; until then the shared native credential of this record still applies, and nothing here confirms it.
 
 ## Related contracts
 

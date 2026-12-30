@@ -79,7 +79,7 @@
         19
       ],
       "path_ref": "P4-guest-intake",
-      "reason": "The guest intake route admitted under coordinator ruling W8-R17 (28 November 2026): it answers 503 giving_unavailable before the client is made while GUEST_GIVING_ENABLED is off, and its client calls exactly public.take_intake_attempt and public.begin_line_gift for a guest, and public.signed_in_gift_for_fund and public.signed_in_gift_for_worker for a signed-in gift on Core (AL-2671 N5 part 2 PR 2), whose config and guest_way steps the config route reaches through this same client, with public.signed_in_giver_starts_unnamed for where the signed-in giver's anonymity box starts (AL-2671 FR-36), and it reads or writes no table; the first send and the client secret go through the money schedule's own client (W8-R40).",
+      "reason": "The guest intake route (W8-R17, 28 November 2026) returns 503 giving_unavailable before creating the client when GUEST_GIVING_ENABLED is off. The route never reads or writes a table through this client. The client calls public.take_intake_attempt to limit attempts, public.begin_line_gift and public.begin_recurring_gift for guest gifts, and public.signed_in_gift_for_fund, public.signed_in_gift_for_worker, public.signed_in_recurring_gift_for_fund and public.signed_in_recurring_gift_for_worker for signed-in gifts. Checkout uses public.signed_in_giver_starts_unnamed for the initial anonymity choice, public.checkout_shown_terms and public.recurring_restart_terms for gift terms, and public.checkout_payment_state to check whether Core recorded the payment, scoped to the organization on an account address. The money schedule uses its own client for the first send and client secret (W8-R40).",
       "follow_up": "WP8a Part 2b"
     },
     {

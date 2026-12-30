@@ -21,7 +21,10 @@ import {
   openProtectedLanding,
   pressProtectedLink,
   ProtectedLinksUnavailableError,
+  readDonorAccountAddresses,
   readLoginLinkEpoch,
+  readOrganizationAccount,
+  readOrganizationAccountSite,
   readProtectedLanding,
   readProtectedLinkOrigin,
   readSoleRecoveryAssignment,
@@ -58,6 +61,9 @@ const procedures = new Set([
   "confirm_protected_landing",
   "consume_protected_landing",
   "sole_recovery_membership",
+  "organization_account_membership",
+  "organization_account_site",
+  "donor_account_addresses",
   "protected_link_origin",
   "take_link_issuance_lease",
   "release_link_issuance_lease",
@@ -307,6 +313,73 @@ describe("AL-2671 N4 2a fix round: every protected-link call names the selector 
     await expect(
       confirmProtectedLanding(KEY, "recovery", "user-1"),
     ).resolves.toBe(false);
+  });
+
+  it("reads the account an address has at one organization and that organization's Site, or none", async () => {
+    const tenant = "00000000-0000-4000-8000-00000000000b";
+    const found = "b0b0b0b0-0000-4000-8000-0000000000b1";
+
+    for (const [answer, expected] of [
+      [found, found],
+      [null, null],
+      ["not an id", null],
+    ] as const) {
+      admin.answer = answer;
+      await expect(
+        readOrganizationAccount(tenant, "ada@example.test"),
+      ).resolves.toBe(expected);
+      await expect(readOrganizationAccountSite(tenant)).resolves.toBe(expected);
+    }
+
+    expect(admin.calls.slice(0, 2)).toEqual([
+      [
+        "organization_account_membership",
+        { p_tenant_id: tenant, p_email: "ada@example.test" },
+      ],
+      ["organization_account_site", { p_tenant_id: tenant }],
+    ]);
+    admin.error = { message: "down" };
+    await expect(
+      readOrganizationAccount(tenant, "ada@example.test"),
+    ).rejects.toBeInstanceOf(ProtectedLinksUnavailableError);
+  });
+
+  it("reads the donor accounts of an address with the login's own address, or none, and fails closed on any other answer", async () => {
+    const row = {
+      tenant_id: "00000000-0000-4000-8000-00000000000b",
+      membership_id: "b0b0b0b0-0000-4000-8000-0000000000b1",
+      user_id: "6b2a1c0d-9e8f-4a7b-8c6d-5e4f3a2b1c0d",
+      email: "ada@example.test",
+      host: "hope.account.example.test",
+    };
+
+    admin.answer = [row];
+    await expect(
+      readDonorAccountAddresses("Ada@example.test"),
+    ).resolves.toEqual([
+      {
+        tenantId: row.tenant_id,
+        membershipId: row.membership_id,
+        userId: row.user_id,
+        email: row.email,
+        host: row.host,
+      },
+    ]);
+    expect(admin.calls).toEqual([
+      ["donor_account_addresses", { p_email: "Ada@example.test" }],
+    ]);
+
+    admin.answer = [];
+    await expect(readDonorAccountAddresses("x@example.test")).resolves.toEqual(
+      [],
+    );
+
+    for (const answer of [null, "x", [{ ...row, host: "" }]]) {
+      admin.answer = answer;
+      await expect(
+        readDonorAccountAddresses("ada@example.test"),
+      ).rejects.toBeInstanceOf(ProtectedLinksUnavailableError);
+    }
   });
 
   it("reads the sole recovery assignment of an address, or none, and fails closed on any other answer", async () => {
