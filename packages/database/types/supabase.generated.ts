@@ -8910,6 +8910,7 @@ export type Database = {
           resume_partly_saved_count: number;
           resumed_by: string | null;
           retention_class: Database["public"]["Enums"]["imports_migration_retention_class"];
+          reversal_deadline: string | null;
           review_filled_in_count: number;
           review_kept_count: number;
           review_left_out_count: number;
@@ -9003,6 +9004,7 @@ export type Database = {
           resume_partly_saved_count?: number;
           resumed_by?: string | null;
           retention_class: Database["public"]["Enums"]["imports_migration_retention_class"];
+          reversal_deadline?: string | null;
           review_filled_in_count?: number;
           review_kept_count?: number;
           review_left_out_count?: number;
@@ -9095,6 +9097,7 @@ export type Database = {
           resume_partly_saved_count?: number;
           resumed_by?: string | null;
           retention_class?: Database["public"]["Enums"]["imports_migration_retention_class"];
+          reversal_deadline?: string | null;
           review_filled_in_count?: number;
           review_kept_count?: number;
           review_left_out_count?: number;
@@ -23104,6 +23107,14 @@ export type Database = {
         Args: Record<PropertyKey, never>;
         Returns: Json;
       };
+      give_up_held_review: {
+        Args: {
+          p_dispatch_request_id: string | null;
+          p_expected_tenant_id: string;
+          p_held_token: number | null;
+        };
+        Returns: Json;
+      };
       give_up_import: {
         Args: {
           p_dispatch_request_id: string | null;
@@ -25625,6 +25636,24 @@ export type Database = {
         };
         Returns: Json;
       };
+      read_held_review: {
+        Args: {
+          p_dispatch_request_id: string | null;
+          p_expected_tenant_id: string;
+          p_fencing_token: number | null;
+          p_hand_out: boolean | null;
+        };
+        Returns: Json;
+      };
+      read_held_review_status: {
+        Args: {
+          p_actor_user_id: string | null;
+          p_import_id: string | null;
+          p_membership_id: string | null;
+          p_plan_revision: number | null;
+        };
+        Returns: Json;
+      };
       read_import_batch: {
         Args: { p_after: number | null; p_batch_id: string | null };
         Returns: Json;
@@ -27612,6 +27641,16 @@ export type Database = {
         };
         Returns: Json;
       };
+      settle_held_review: {
+        Args: {
+          p_code: string | null;
+          p_dispatch_request_id: string | null;
+          p_expected_tenant_id: string;
+          p_fencing_token: number | null;
+          p_result: Json | null;
+        };
+        Returns: Json;
+      };
       settle_import_stop: {
         Args: {
           p_dispatch_request_id: string | null;
@@ -28495,6 +28534,16 @@ export type Database = {
           p_dispatch_request_id: string | null;
           p_expected_tenant_id: string;
           p_fencing_token: number | null;
+        };
+        Returns: Json;
+      };
+      stop_held_review: {
+        Args: {
+          p_actor_user_id: string | null;
+          p_import_id: string | null;
+          p_membership_id: string | null;
+          p_plan_revision: number | null;
+          p_request_id: string | null;
         };
         Returns: Json;
       };
