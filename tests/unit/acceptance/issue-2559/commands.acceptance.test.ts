@@ -496,7 +496,7 @@ describe("doubtful columns", () => {
           column: 7,
           rules: { override: { reason: REASON } },
         }),
-      ]),
+      ]) as unknown,
     });
   });
 
