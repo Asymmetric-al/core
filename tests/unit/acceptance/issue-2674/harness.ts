@@ -62,7 +62,9 @@ const LATER_WORKFLOW_READERS_NEWEST_FIRST = [
   "20270357366646_al2567_plan_edits.sql",
   "20270357366645_al2564_xlsx_files.sql",
   "20270357366644_al2576_every_end.sql",
-];
+]
+  .toSorted()
+  .toReversed();
 
 const undoAndRedo = (newestFirst: readonly string[]) => ({
   back: newestFirst

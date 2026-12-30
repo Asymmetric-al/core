@@ -49,7 +49,12 @@ import { LEAVE_OUT, leavingOut } from "./held-review";
 import { describeHeldReview } from "./review-scenarios";
 
 const ADMIN_URL = process.env.TENANT_GUARD_IT_ADMIN_DATABASE_URL ?? "";
-const BEFORE = "20270357469800_al2579_held_expiry.sql";
+
+const BEFORE_NEWEST_FIRST = [
+  "20270357469900_al2575_replace_values.sql",
+  "20270357469800_al2579_held_expiry.sql",
+];
+
 const MIGRATION = "20270357469950_al2579_held_review.sql";
 const IMPORTS = T("imports");
 const HELD = T("held_rows");
@@ -729,8 +734,14 @@ describe.skipIf(!ADMIN_URL)("#2579 a review on a real database", () => {
         /held_reviews|reviewed_count|review_left_out|left_out_in_review|leave_out_held|read_held_import|held_rows_left_out/,
       );
 
-      await undo(BEFORE);
-      await redo(BEFORE);
+      for (const file of BEFORE_NEWEST_FIRST) {
+        await undo(file);
+      }
+
+      for (const file of BEFORE_NEWEST_FIRST.toReversed()) {
+        await redo(file);
+      }
+
       await expect(definitions()).resolves.toEqual(without);
 
       await redo(MIGRATION);

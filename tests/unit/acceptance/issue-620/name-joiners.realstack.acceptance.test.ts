@@ -79,7 +79,9 @@ const SEARCH_STACK = [
   "20270357366525_al2568_add_only.sql",
   "20270357366405_al2671_r36b_task_search_without_accents.sql",
   "20270357366401_al2671_search_without_accents.sql",
-] as const;
+]
+  .toSorted()
+  .toReversed();
 
 const PERSIAN = "علی\u200Cرضا رضایی";
 const PERSIAN_PLAIN = "علیرضا رضایی";
@@ -1263,7 +1265,7 @@ describe.skipIf(!ADMIN_URL)(
         ),
       ).resolves.toBe(true);
 
-      for (const file of [...SEARCH_STACK].toReversed()) {
+      for (const file of SEARCH_STACK.toReversed()) {
         await db.query(sqlBody(file));
       }
 
