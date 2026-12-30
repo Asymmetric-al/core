@@ -304,10 +304,16 @@ function delayEntryRefresh() {
     return original(route, init);
   });
 
-  return async (state: "offered" | "not_offered" = "offered") => {
+  return async (state: "offered" | "not_offered" | "offline" = "offered") => {
     expect(requested).toBe(true);
     vi.stubGlobal("fetch", original);
-    await act(async () => reply.resolve(Response.json({ state })));
+    await act(async () => {
+      if (state === "offline") {
+        reply.reject(new TypeError("Failed to fetch"));
+      } else {
+        reply.resolve(Response.json({ state }));
+      }
+    });
   };
 }
 
@@ -1772,15 +1778,16 @@ describe("AL-2141: a missionary's private check-in", () => {
     server.stored = written("Old", 1);
     server.offered = false;
     await openPage();
-    const original = globalThis.fetch;
-    vi.stubGlobal("fetch", (route: string, init?: RequestInit) =>
-      route === `${ROUTE}/entry` ? OFFLINE() : original(route, init),
-    );
+    const releaseEntry = delayEntryRefresh();
     press("Delete saved check-in");
     await wait(3000);
     expect(server.stored).toBeNull();
-    expect(screen.queryByLabelText(FIELD)).toBeNull();
+    expect(field().readOnly).toBe(true);
+    expect(field().value).toBe("");
+    await releaseEntry("offline");
     await screen.findByText("Check-ins aren’t available");
+    expect(screen.queryByLabelText(FIELD)).toBeNull();
+    expect(server.saves).toHaveLength(1);
   });
 
   it("allows copying or discarding over-limit local text when a fresh read withdraws writing", async () => {
