@@ -114,15 +114,7 @@ describe.skipIf(!ADMIN_URL)(
             p_confirm_currency: false,
           }),
         ).resolves.toBe("applied");
-        await expect(policiesOf(org.tenant)).resolves.toEqual([
-          {
-            id: expect.any(String),
-            legal_entity_id: org.entity,
-            version: 1,
-            method: "no_assessment",
-            command_id: first.p_command_id,
-          },
-        ]);
+        const policies = await policiesOf(org.tenant);
 
         const { rows } = await db.query(
           `SELECT id, effective_from = (
@@ -134,6 +126,15 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(rows).toHaveLength(1);
         expect(rows).toMatchObject([{ together: true }]);
+        expect(policies).toEqual([
+          {
+            id: readRow(rows[0]).id,
+            legal_entity_id: org.entity,
+            version: 1,
+            method: "no_assessment",
+            command_id: first.p_command_id,
+          },
+        ]);
         const audits = await auditsOf(db, org.tenant);
         expect(audits.map(({ action }) => action)).toEqual([
           "field_account_currency_confirmed",
