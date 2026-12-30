@@ -70,7 +70,7 @@ const PLAN_OF_ONE = {
   needs_fixing_count: "0",
 } as const;
 
-const XLSX_FILES = "20270357366669_al2564_xlsx_files.sql";
+const XLSX_FILES = "20270357366678_al2564_xlsx_files.sql";
 const LOG = `public.${PHASE_30_TABLE_PREFIX}deletion_log`;
 
 const A = randomUUID();
