@@ -26,6 +26,15 @@ export const POLICIES = "private.field_account_assessment_policies";
 
 export const MONEY_TABLES = [OCCURRENCES, ENTRIES, COVERAGE] as const;
 
+export const NONE = { occurrences: 0, entries: 0, coverage: 0 };
+
+export const ONE = { occurrences: 1, entries: 2, coverage: 1 };
+
+export const CLOSED = {
+  code: "23514",
+  message: "field_account_occurrence_closed",
+};
+
 export const APPEND = `SELECT private.append_field_account_occurrence(
   p_tenant_id => $1, p_legal_entity_id => $2, p_currency => $3, p_kind => $4,
   p_posted_gift_id => $5, p_occurred_on => $6, p_entries => $7, p_coverage => $8) AS id`;
@@ -39,6 +48,8 @@ export interface Gift {
   readonly id: string;
   readonly lines: readonly string[];
 }
+
+export const firstLine = ({ lines }: Gift) => readText(lines[0]);
 
 export interface Occurrence {
   readonly gift: string;
