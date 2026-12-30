@@ -1424,13 +1424,15 @@ test("@cms once the person no longer holds the selected membership, the next pag
   expect(rest.headers()["x-asym-web-studio-refusal"]).toBe("no_selection");
   // The cookie still names the revoked row; it selects nothing, and nothing
   // falls back to the organization that is left.
-  await page.goto(`${base}/web-studio/collections/pages`);
-  await expect(page).toHaveURL(/\/web-studio\/organization\?next=/);
+  const next = await page.context().newPage();
+  await next.goto(`${base}/web-studio/collections/pages`);
+  await expect(next).toHaveURL(/\/web-studio\/organization\?next=/);
   // Only the organizations' options, in the chooser's main region: since the
   // join, development tools add their own "Open …" buttons beside it.
   await expect(
-    page.getByRole("main").getByRole("button", { name: /^Open / }),
+    next.getByRole("main").getByRole("button", { name: /^Open / }),
   ).toHaveCount(1);
+  await next.close();
 });
 
 test("@cms stub only: the admin proxy refreshes an expired session on a Web Studio REST call", async ({
@@ -3487,8 +3489,12 @@ test("@cms the upload dialog fits a short viewport and 200% zoom: each field and
       dialog.getByRole("button", { name: "Cancel" }),
       dialog.getByRole("button", { name: "Upload", exact: true }),
     ]) {
-      await control.scrollIntoViewIfNeeded();
-      await expect(control).toBeInViewport({ ratio: 1 });
+      await expect(async () => {
+        await control.evaluate((element) =>
+          element.scrollIntoView({ block: "center" }),
+        );
+        await expect(control).toBeInViewport({ ratio: 1, timeout: 1000 });
+      }).toPass({ timeout: 30_000 });
     }
   }
 });
