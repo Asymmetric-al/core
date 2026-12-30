@@ -1,4 +1,5 @@
 import type {
+  ClearAction,
   ColumnMode,
   LeftOutReason,
 } from "@asym/api/admin/imports-migration/column-labels";
@@ -490,6 +491,16 @@ export const chooseMode = async (
     readonly mode: ColumnMode;
   },
 ) => await post(`${importRoute(importId)}/mode`, { ...edit, ...choice });
+
+export const clearColumn = async (
+  { importId, ...edit }: Edit,
+  choice: {
+    readonly planRevision: number;
+    readonly column: number;
+    readonly action: ClearAction;
+    readonly values?: number;
+  },
+) => await post(`${importRoute(importId)}/clear`, { ...edit, ...choice });
 
 export const checkRows = async ({ importId, ...edit }: Edit) =>
   await post(`${importRoute(importId)}/plan`, { ...edit });

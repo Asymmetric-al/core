@@ -6,12 +6,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ColumnMode } from "../../../../packages/api/src/admin/imports-migration/column-labels";
 import type { ImportAnswer } from "../../../../packages/api/src/admin/imports-migration/import-answers";
 import {
+  CLEAR_NOTES,
+  CLEAR_WORDS,
+  clearNotUsed,
   MODE_NAMES,
   MODE_NOTES,
   MODE_WORDS,
   REPLACE_WORDS,
   REVIEW_WORDS,
   STEP_WORDS,
+  valuesWillBeCleared,
   valuesWillChange,
 } from "../../../../packages/api/src/admin/imports-migration/import-words";
 import { OUTCOMES } from "../../../../packages/api/src/admin/imports-migration/outcome-codes";
@@ -669,5 +673,441 @@ describe("#2575 Replace, on the Review step", () => {
     await readAgain();
 
     expect(document.activeElement).toBe(radio(MOBILE, "Ignore"));
+  });
+});
+
+describe("#2575 Clear, on the Review step", () => {
+  type Clear = NonNullable<Columns[number]["clear"]>;
+
+  const OFFERED: Clear = {
+    isOn: false,
+    isConfirmed: false,
+    values: null,
+    words: null,
+    note: null,
+    may: ["add"],
+  };
+
+  const ADDED: Clear = {
+    ...OFFERED,
+    isOn: true,
+    words: CLEAR_WORDS.nextCheck,
+    may: ["take_back"],
+  };
+
+  const counted = (values: number, changes: Partial<Clear> = {}): Clear => ({
+    ...ADDED,
+    values,
+    words: `${valuesWillBeCleared(values)}.`,
+    may: values > 0 ? ["confirm", "take_back"] : ["take_back"],
+    ...changes,
+  });
+
+  const CONFIRMED = counted(2, {
+    isConfirmed: true,
+    note: CLEAR_NOTES.confirmed,
+    may: ["take_back"],
+  });
+
+  const company = (
+    clear: Clear | null,
+    changes: Partial<Columns[number]> = {},
+  ): Columns => [
+    column(2, "Company", "Employer", {
+      modes: clear?.isOn ? [] : ["fill_empty", "ignore"],
+      mayChoose: !clear?.isOn,
+      changes: null,
+      clear,
+      ...changes,
+    }),
+    column(3, "Mobile", "Phone", {
+      modes: ["fill_empty", "ignore"],
+      changes: null,
+      clear: null,
+    }),
+  ];
+
+  const shows = (
+    columnModes: Columns,
+    changes: Partial<ImportAnswer> = {},
+    needsCheck = false,
+  ) => {
+    const view = importWith(
+      { fill_in: 2 },
+      {
+        confirm: needsCheck ? null : "Update 2 people",
+        columnModes,
+        ...changes,
+      },
+    );
+
+    server.shows({ ...view, plan: view.plan && { ...view.plan, needsCheck } });
+  };
+
+  const waitsForAnswer = (settle: () => Response) => {
+    const answers: (() => void)[] = [];
+
+    server.on(
+      "POST clear",
+      async () =>
+        await new Promise<Response>((resolve) => {
+          answers.push(() => {
+            resolve(settle());
+          });
+        }),
+    );
+
+    return async () => {
+      answers.shift()?.();
+      await pass();
+    };
+  };
+
+  const clearButton = (words: string, more: { description?: string } = {}) =>
+    within(section()).getByRole("button", {
+      name: `${words} ${COMPANY}`,
+      ...more,
+    });
+
+  const buttonsIn = () =>
+    within(section())
+      .queryAllByRole("button")
+      .map((each) => each.textContent);
+
+  const pressFocused = async (target: HTMLElement) => {
+    act(() => {
+      target.focus();
+    });
+    await press(target);
+  };
+
+  const dialog = () => screen.getByRole("alertdialog");
+
+  const inDialog = (name: string) =>
+    within(dialog()).getByRole("button", { name });
+
+  it("offers Clear beside the choices of a column, and says what it does", async () => {
+    shows(company(OFFERED));
+    await openReview(server);
+
+    expect(chosenIn(COMPANY)).toEqual(["Fill empty only"]);
+    expect(buttonsIn()).toEqual(["Clear"]);
+    expect(clearButton("Clear")).toBeDefined();
+    expect(section().textContent).toContain(CLEAR_WORDS.hint);
+  });
+
+  it.each([
+    ["the person may not clear values", company(null)],
+    ["the answer comes from the release before", COLUMNS],
+  ])("says nothing of Clear when %s", async (_why, columns) => {
+    shows(columns);
+    await openReview(server);
+
+    expect(buttonsIn()).toEqual([]);
+    expect(section().textContent).not.toMatch(/clear/iu);
+  });
+
+  it("says when the right couldn't be read, without a button", async () => {
+    shows(company({ ...OFFERED, may: [], note: CLEAR_NOTES.unchecked }));
+    await openReview(server);
+
+    expect(buttonsIn()).toEqual([]);
+    expect(section().textContent).toContain(CLEAR_NOTES.unchecked);
+    expect(section().textContent).not.toContain(CLEAR_WORDS.hint);
+    expect(chosenIn(COMPANY)).toEqual(["Fill empty only"]);
+  });
+
+  it("adds a Clear, asks for a new check, and moves the focus to the way back", async () => {
+    shows(company(OFFERED));
+
+    const finish = waitsForAnswer(() => {
+      shows(company(ADDED), { revision: 8 }, true);
+
+      return answer(saved(8));
+    });
+
+    await openReview(server);
+    await pressFocused(clearButton("Clear"));
+
+    expect(clearButton("Clear").getAttribute("aria-disabled")).toBe("true");
+    expect(document.activeElement).toBe(clearButton("Clear"));
+    await press(clearButton("Clear"));
+    await finish();
+
+    expect(server.askedFor("POST clear")).toMatchObject([
+      {
+        sent: {
+          expectedRevision: 7,
+          planRevision: 2,
+          column: 2,
+          action: "add",
+        },
+      },
+    ]);
+    expect(within(section()).queryAllByRole("radiogroup")).toHaveLength(1);
+    expect(section().textContent).toContain(
+      `CompanyUse as EmployerClear${CLEAR_WORDS.nextCheck}Don't clear`,
+    );
+    expect(section().textContent).not.toContain("EmployerFill empty only");
+    expect(
+      clearButton("Don't clear", {
+        description: `Clear ${CLEAR_WORDS.nextCheck}`,
+      }),
+    ).toBe(document.activeElement);
+    expect(server.spoken).toContain(MODE_WORDS.saved);
+    expect(button(REVIEW_WORDS.checkAgain)).toBeDefined();
+  });
+
+  it.each([
+    [0, "0 stored values will be cleared.", undefined, undefined],
+    [
+      1,
+      "1 stored value will be cleared.",
+      "Clear 1 stored value",
+      "When this import starts, Employer is emptied for 1 person. A value that changed in Asym since the check stays.",
+    ],
+    [
+      1200,
+      "1,200 stored values will be cleared.",
+      "Clear 1,200 stored values",
+      "When this import starts, Employer is emptied for 1,200 people. A value that changed in Asym since the check stays.",
+    ],
+  ])(
+    "shows that %i values will be cleared, and asks before it is confirmed",
+    async (values, words, confirm, explained) => {
+      shows(company(counted(values)));
+      await openReview(server);
+
+      expect(buttonsIn()).toEqual(
+        confirm === undefined ? ["Don't clear"] : [confirm, "Don't clear"],
+      );
+      expect(
+        clearButton("Don't clear", { description: `Clear ${words}` }),
+      ).toBeDefined();
+
+      if (confirm === undefined) {
+        return;
+      }
+
+      await pressFocused(clearButton(confirm));
+      expect(within(dialog()).getByText(`${confirm}?`)).toBeDefined();
+      expect(within(dialog()).getByText(explained)).toBeDefined();
+      expect(inDialog(confirm).className).toContain("destructive");
+
+      await press(inDialog(CLEAR_WORDS.goBack));
+      await pass(1000);
+      expect(screen.queryByRole("alertdialog")).toBeNull();
+      expect(document.activeElement).toBe(clearButton(confirm));
+      expect(server.askedFor("POST clear")).toEqual([]);
+    },
+  );
+
+  it("sends the number that the person confirmed, once, and says so", async () => {
+    shows(company(counted(2)), { confirm: null });
+
+    const finish = waitsForAnswer(() => {
+      shows(company(CONFIRMED), { revision: 8 });
+
+      return answer(saved(8));
+    });
+
+    await openReview(server);
+    await pressFocused(clearButton("Clear 2 stored values"));
+    await press(inDialog("Clear 2 stored values"));
+    await pass(1000);
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(
+      clearButton("Clear 2 stored values").getAttribute("aria-disabled"),
+    ).toBe("true");
+    await finish();
+
+    expect(server.askedFor("POST clear")).toMatchObject([
+      { sent: { column: 2, action: "confirm", values: 2 } },
+    ]);
+    expect(buttonsIn()).toEqual(["Don't clear"]);
+    expect(section().textContent).toContain(CLEAR_NOTES.confirmed);
+    expect(document.activeElement).toBe(clearButton("Don't clear"));
+    expect(server.spoken).toContain(CLEAR_WORDS.saved);
+    expect(server.spoken).not.toContain(MODE_WORDS.saved);
+    expect(button("Update 2 people")).toBeDefined();
+  });
+
+  it("takes a Clear back, shows the choice from before, and moves the focus to Clear", async () => {
+    shows(company(CONFIRMED));
+    server.on("POST clear", () => {
+      shows(company(OFFERED, { mode: "ignore" }), { revision: 8 }, true);
+
+      return answer(saved(8));
+    });
+    await openReview(server);
+    await pressFocused(clearButton("Don't clear"));
+
+    expect(server.askedFor("POST clear")).toMatchObject([
+      { sent: { column: 2, action: "take_back" } },
+    ]);
+    expect(chosenIn(COMPANY)).toEqual(["Ignore"]);
+    expect(document.activeElement).toBe(clearButton("Clear"));
+    expect(server.spoken).toContain(MODE_WORDS.saved);
+  });
+
+  it("lets a person without the right take a colleague's Clear back, and keeps the focus in the block", async () => {
+    shows(
+      company(counted(2, { may: ["take_back"], note: CLEAR_NOTES.not_yours })),
+      { confirm: null },
+    );
+    server.on("POST clear", () => {
+      shows(company(null), { revision: 8 }, true);
+
+      return answer(saved(8));
+    });
+    await openReview(server);
+
+    expect(buttonsIn()).toEqual(["Don't clear"]);
+    expect(section().textContent).toContain(CLEAR_NOTES.not_yours);
+    expect(section().textContent).toContain(CLEAR_WORDS.hint);
+    await pressFocused(clearButton("Don't clear"));
+
+    expect(chosenIn(COMPANY)).toEqual(["Fill empty only"]);
+    expect(document.activeElement).toBe(radio(COMPANY, "Fill empty only"));
+    expect(section().textContent).not.toMatch(/clear/iu);
+  });
+
+  it.each([
+    [
+      "the number after it changed",
+      counted(3, { note: CLEAR_NOTES.changed }),
+      `Clear3 stored values will be cleared.${CLEAR_NOTES.changed}Clear 3 stored valuesDon't clear`,
+    ],
+    [
+      "a Clear that isn't used",
+      { ...ADDED, words: null, note: clearNotUsed("Employer") },
+      `Clear${clearNotUsed("Employer")}Don't clear`,
+    ],
+    [
+      "a Clear after Confirm, without a number and a button",
+      { ...ADDED, words: null, may: [] },
+      "Clear",
+    ],
+  ] as const)("shows %s in words", async (_what, clear, words) => {
+    shows(company(clear));
+    await openReview(server);
+
+    expect(section().textContent).toContain(
+      `CompanyUse as Employer${words}MobileUse as Phone`,
+    );
+  });
+
+  it("keeps the number and has no button while values are hidden", async () => {
+    shows(company(counted(2, { may: [] }), { header: null }), {
+      hidden: true,
+      name: null,
+    });
+    await openReview(server);
+
+    expect(buttonsIn()).toEqual([]);
+    expect(section().textContent).toContain(
+      "Column 2Use as EmployerClear2 stored values will be cleared.",
+    );
+  });
+
+  it("sends a Clear after the choice that is still being saved, with the newest revision", async () => {
+    const finish: (() => void)[] = [];
+
+    server.on(
+      "POST mode",
+      async () =>
+        await new Promise<Response>((resolve) => {
+          finish.push(() => {
+            shows(company(OFFERED), { revision: 8 }, true);
+            resolve(answer(saved(8)));
+          });
+        }),
+    );
+    server.on("POST clear", () => {
+      shows(company(ADDED), { revision: 9 }, true);
+
+      return answer(saved(9));
+    });
+    shows(company(OFFERED));
+    await openReview(server);
+    await choose(MOBILE, "Ignore");
+    await pressFocused(clearButton("Clear"));
+
+    expect(server.askedFor("POST clear")).toEqual([]);
+    expect(clearButton("Clear").getAttribute("aria-disabled")).toBe("true");
+    finish[0]?.();
+    await pass();
+
+    expect(server.askedFor("POST clear")).toMatchObject([
+      { sent: { column: 2, action: "add", expectedRevision: 8 } },
+    ]);
+    expect(document.activeElement).toBe(clearButton("Don't clear"));
+  });
+
+  it("drops a choice for a column that clears by the time its turn comes", async () => {
+    shows(company(OFFERED));
+
+    const finish = waitsForAnswer(() => {
+      shows(company(ADDED), { revision: 8 }, true);
+
+      return answer(saved(8));
+    });
+
+    await openReview(server);
+    await pressFocused(clearButton("Clear"));
+    await choose(COMPANY, "Ignore");
+    await finish();
+
+    expect(server.askedFor("POST mode")).toEqual([]);
+    expect(buttonsIn()).toEqual(["Don't clear"]);
+    expect(document.activeElement).toBe(clearButton("Don't clear"));
+  });
+
+  it("doesn't confirm a number that isn't offered any more when its turn comes", async () => {
+    const finish: (() => void)[] = [];
+
+    server.on(
+      "POST mode",
+      async () =>
+        await new Promise<Response>((resolve) => {
+          finish.push(() => {
+            shows(company(ADDED), { revision: 8 }, true);
+            resolve(answer(saved(8)));
+          });
+        }),
+    );
+    shows(company(counted(2)));
+    await openReview(server);
+    await choose(MOBILE, "Ignore");
+    await pressFocused(clearButton("Clear 2 stored values"));
+    await press(inDialog("Clear 2 stored values"));
+    await pass(1000);
+    finish[0]?.();
+    await pass();
+
+    expect(server.askedFor("POST clear")).toEqual([]);
+    expect(section().textContent).toContain(CLEAR_WORDS.nextCheck);
+    expect(clearButton("Don't clear").getAttribute("aria-disabled")).toBeNull();
+  });
+
+  it.each([
+    "clear_not_held",
+    "clear_not_confirmed",
+    "column_cannot_clear",
+    "changed_elsewhere",
+  ] as const)("reads the import again after %s", async (code) => {
+    shows(company(OFFERED));
+    server.on("POST clear", () => {
+      shows(company(null));
+
+      return refuse(code);
+    });
+    await openReview(server);
+    await pressFocused(clearButton("Clear"));
+
+    expect(screen.getByText(OUTCOMES[code].reason)).toBeDefined();
+    expect(buttonsIn()).toEqual([]);
+    expect(document.activeElement).toBe(radio(COMPANY, "Fill empty only"));
+    expect(server.askedFor("POST clear")).toHaveLength(1);
   });
 });
