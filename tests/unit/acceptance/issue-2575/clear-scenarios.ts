@@ -15,7 +15,7 @@ import {
 import type { World } from "../issue-2557/harness";
 import { failingOnce, recoverImport } from "../issue-2557/job-scenarios";
 import { shownImport } from "../issue-2559/harness";
-import { idOf } from "../issue-2568/known-people";
+import { FIELDS, idOf, SINGLE_FIELDS } from "../issue-2568/known-people";
 import { CLEAR, clearStage, EVERY_RIGHT, ORDINARY } from "./clear-stage";
 import type { ClearStage } from "./clear-stage";
 import { columnsOf, fileOf, REPLACE } from "./replace-stage";
@@ -1277,6 +1277,45 @@ export function describeClear(
           status: "done",
         });
       });
+
+      it.each(["locked", "required", "removed"] as const)(
+        "keeps the value if the field becomes %s at the owner call",
+        async (change) => {
+          const id = await twoConfirmed();
+          await r.start(id);
+
+          r.s.crm.hooks.before = ({ port }) => {
+            if (port !== "clearPersonField") {
+              return;
+            }
+
+            if (change === "locked") {
+              r.s.answers.mayEdit = (field) => field !== "employer";
+
+              return;
+            }
+
+            const fields = [...FIELDS, ...SINGLE_FIELDS];
+
+            r.s.offer(
+              change === "removed"
+                ? fields.filter(({ key }) => key !== "employer")
+                : fields.map((field) =>
+                    field.key === "employer"
+                      ? { ...field, required: true }
+                      : field,
+                  ),
+            );
+          };
+
+          await expect(r.work()).resolves.toMatchObject([
+            { outcome: "stopped", reason: "authority_lost" },
+          ]);
+          expect(r.clearedAsked()).toHaveLength(1);
+          expect(employers()).toEqual(["Southside", "Westside"]);
+          await expect(r.world.outcomes(id)).resolves.toEqual([]);
+        },
+      );
 
       it("clears nobody else in the same part", async () => {
         const id = await twoConfirmed();

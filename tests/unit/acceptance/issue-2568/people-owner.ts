@@ -159,7 +159,10 @@ async function bindsTo(
   return outcome === "recorded" ? outcome : "refused";
 }
 
-export function createPeopleOwner(bound?: BindingPorts) {
+export function createPeopleOwner(
+  bound: BindingPorts | undefined,
+  mayClear: (request: FieldToClear) => boolean,
+) {
   const people = new Map<string, Person>();
   const asked: Asked[] = [];
   const outbox: string[] = [];
@@ -366,7 +369,10 @@ export function createPeopleOwner(bound?: BindingPorts) {
 
     hooks.before?.(call);
 
-    if ((await hooks.mayWrite?.(request)) === false) {
+    if (
+      (await hooks.mayWrite?.(request)) === false ||
+      (call.port === "clearPersonField" && !mayClear(call.request))
+    ) {
       return { outcome: "authority_lost" };
     }
 
