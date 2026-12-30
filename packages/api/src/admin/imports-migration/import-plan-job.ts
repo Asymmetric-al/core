@@ -8,7 +8,14 @@ import { z } from "zod";
 import { createActingPersonCarrier } from "./acting-person";
 import type { ActingWork, ImportJob, JobAuthority } from "./acting-person";
 import type { ActivationRegistry } from "./activation-registry";
-import { columnUseOf, hasAddress, unclearFlags } from "./column-use";
+import { risksRestriction } from "./column-labels";
+import {
+  columnUseOf,
+  hasAddress,
+  restrictionFor,
+  restrictionKeys,
+  unclearFlags,
+} from "./column-use";
 import type { ColumnUse } from "./column-use";
 import { contentKey } from "./content-key";
 import type { AccessPorts, AccessSubject } from "./data-tools-access";
@@ -51,7 +58,7 @@ import {
   recordOf,
 } from "./plan-groups";
 import type { GroupedRow } from "./plan-groups";
-import { changesToMake } from "./row-writes";
+import { changesToMake, restrictionsOf } from "./row-writes";
 import { sourceFields } from "./source-names";
 import type { KnownSource } from "./source-namespaces";
 import { storedPlan } from "./stored-plan";
@@ -400,6 +407,23 @@ async function stageFile(
   }
 
   const catalog = await owners.peopleFields(actingPerson);
+  const restrictions = restrictionKeys(catalog.fields);
+
+  for (const column of source.mapping.columns) {
+    const key = restrictionFor(column, restrictions);
+
+    if (key !== undefined && (column.field !== key || !restrictions.has(key))) {
+      return { stopped: "restriction_required" };
+    }
+
+    if (
+      key !== undefined &&
+      column.rules?.blankTokens?.some(risksRestriction)
+    ) {
+      return { stopped: "restriction_blank" };
+    }
+  }
+
   const use = columnUseOf(source.mapping.columns, catalog.fields);
 
   if (use === undefined) {
@@ -474,6 +498,7 @@ async function stageFile(
       content,
       contentKey: contentKey(content, use),
       fromAddressService: bringsServiceAddress(use, content.effects),
+      restrictions: restrictionsOf(use, content.effects),
       sourceId: idIn(content, "source_id"),
       householdKey:
         householdId === undefined ? undefined : digestOf(householdId),

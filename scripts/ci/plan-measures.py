@@ -123,7 +123,7 @@ def job_measures(since, limit):
         for job in pages(f"actions/runs/{run['databaseId']}/attempts/{run['attempt']}/jobs", "jobs"):
             if job["conclusion"] != "skipped" and job["created_at"] and job["started_at"]:
                 waits.append((timestamp(job["started_at"]) - timestamp(job["created_at"])).total_seconds())
-            if job["name"] in ("test-e2e", "test-e2e-cms"):
+            if job["name"] in ("test-e2e", "test-e2e-cms", "test-e2e-data-tools"):
                 browser_jobs[job["name"]] = job
         if run["attempt"] != 1 or run["workflowName"] != "CI Integration" or "test-e2e" not in browser_jobs:
             continue

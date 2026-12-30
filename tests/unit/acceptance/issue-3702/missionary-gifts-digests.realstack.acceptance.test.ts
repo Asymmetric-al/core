@@ -176,6 +176,7 @@ const TOUCHES_ANOTHER_DIGEST = new Set([
   "resume_recurring_gift",
   "reverse_import",
   "review_staged_gift_allocations",
+  "save_field_support_person",
   "set_auto_posting_enabled",
   "set_contribution_approval_policy",
   "set_deductibility_default",

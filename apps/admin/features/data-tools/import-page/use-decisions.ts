@@ -152,7 +152,7 @@ export function useDecisions({
           const present =
             error instanceof Error ? refusalOf(error)?.present : undefined;
 
-          if (present !== undefined) {
+          if (present !== undefined && "choice" in present) {
             const { yours, ...decision } = present;
 
             setCollisions(({ at, rows }) => ({
