@@ -42,21 +42,25 @@ export function readSavedForm(key: string, { updatedAt }: Data): FormState {
 const rowIds = (field: FieldState | undefined): string =>
   JSON.stringify(field?.rows?.map(({ id }) => id) ?? []);
 
+export function changedLists(sent: FormState, current: FormState) {
+  return Object.keys({ ...sent, ...current }).filter(
+    (path) => rowIds(sent[path]) !== rowIds(current[path]),
+  );
+}
+
+export function inList(path: string, lists: string[]) {
+  return lists.some((list) => path === list || path.startsWith(`${list}.`));
+}
+
 export function withoutOlderText(
   answer: FormState,
   sent: FormState,
   current: FormState,
+  lists = changedLists(sent, current),
 ): FormState {
-  const changedLists = Object.keys({ ...sent, ...current }).filter(
-    (path) => rowIds(sent[path]) !== rowIds(current[path]),
-  );
-
-  const isInChangedList = (path: string) =>
-    changedLists.some((list) => path === list || path.startsWith(`${list}.`));
-
   return Object.fromEntries(
     Object.entries(answer)
-      .filter(([path]) => !isInChangedList(path))
+      .filter(([path]) => !inList(path, lists))
       .map(([path, field]) => {
         if (sent[path]?.value === current[path]?.value) {
           return [path, field];

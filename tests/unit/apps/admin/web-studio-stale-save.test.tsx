@@ -92,7 +92,12 @@ function openedPage(updatedAt: string, id = DOC) {
 // oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Payload's form, document and preference providers need an initialized admin. These cases hold the loaded document fixed and drive the saves Payload would send through the document's own fetch.
 vi.mock(
   "../../../../apps/admin/node_modules/@payloadcms/ui/dist/exports/client/index.js",
-  () => ({
+  async (original) => ({
+    ServerFunctionsContext: (
+      await original<
+        typeof import("../../../../apps/admin/node_modules/@payloadcms/ui/dist/exports/client/index.js")
+      >()
+    ).ServerFunctionsContext,
     DefaultEditView: ({
       BeforeDocumentControls,
     }: {

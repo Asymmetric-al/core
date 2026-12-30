@@ -48,7 +48,12 @@ const fixture = vi.hoisted(() => ({
 // oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2671: Payload's form, document, session and preference providers need an initialized admin. These cases hold the session's publish right and Payload's own flag fixed and drive the publication read through fetch.
 vi.mock(
   "../../../../apps/admin/node_modules/@payloadcms/ui/dist/exports/client/index.js",
-  () => ({
+  async (original) => ({
+    ServerFunctionsContext: (
+      await original<
+        typeof import("../../../../apps/admin/node_modules/@payloadcms/ui/dist/exports/client/index.js")
+      >()
+    ).ServerFunctionsContext,
     DefaultEditView: ({
       BeforeDocumentControls,
     }: {

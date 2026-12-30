@@ -24,7 +24,6 @@ import {
 
 import { runDetached } from "../../../../../../lib/detached";
 import { isTextUnsent, openText } from "../../../shell/web-studio-open-text";
-import { openForm } from "../../../shell/web-studio-sent-form";
 import {
   askForMissedText,
   hurryRetry,
@@ -75,7 +74,6 @@ export function useAutosaveRetry({
   status: SaveStatus;
 }): void {
   const form = useForm();
-  const { getFields } = form;
   const [fields] = useAllFormFields();
   const modified = useFormModified();
   const processing = useFormProcessing();
@@ -182,8 +180,6 @@ export function useAutosaveRetry({
   useEffect(() => registerSessionEndCleanup(stopForSessionEnd), []);
 
   useEffect(() => openText(saveKey, form.getData), [form, saveKey]);
-
-  useEffect(() => openForm(saveKey, getFields), [getFields, saveKey]);
 
   useEffect(() => {
     if (holdsOtherValues(lastFields.current, fields)) {

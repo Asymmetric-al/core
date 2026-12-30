@@ -373,6 +373,8 @@ export async function closeStudio() {
   openGates.clear();
   formStatePace.ms = 0;
   formStateServer.answer = null;
+  formStateServer.drawerFields = undefined;
+  formStateServer.config = undefined;
   refusedFields.clear();
   await vi.advanceTimersByTimeAsync(1000);
   vi.useRealTimers();
@@ -434,6 +436,8 @@ export const serverFunctions: { args: unknown; name: string }[] = [];
 export const formStatePace = { ms: 0 };
 
 type FormStateServer = {
+  config?: typeof clientConfig;
+  drawerFields?: FormState;
   answer: ((args: unknown) => Promise<{ state: FormState }>) | null;
 };
 
@@ -722,6 +726,7 @@ const serverFunction: ComponentProps<
       data: {},
       Document: (
         <Editor
+          fields={formStateServer.drawerFields}
           id={docID}
           isNew={docID === undefined}
           summaryField={<PageLink id={DOC} name="Back to the first page" />}
@@ -753,12 +758,21 @@ const serverFunction: ComponentProps<
 const nothing = () => undefined;
 
 class NoObserver {
+  constructor(
+    notify: (entries: { isIntersecting: boolean }[]) => void,
+    options?: IntersectionObserverInit,
+  ) {
+    if (formStateServer.config && options?.rootMargin) {
+      this.observe = () => notify([{ isIntersecting: true }]);
+    }
+  }
+
   readonly root = null;
   readonly rootMargin = "";
   readonly scrollMargin = "";
   readonly thresholds = [];
   disconnect = nothing;
-  observe = nothing;
+  observe: () => void = nothing;
   unobserve = nothing;
   takeRecords() {
     return [];
@@ -820,7 +834,7 @@ export async function openStudioEditor(options: EditorOptions = {}) {
       <QueryClientProvider client={queryClient}>
         <RootProviders
           data={{
-            clientConfig,
+            clientConfig: formStateServer.config ?? clientConfig,
             dateFNSKey: "en-US",
             dir: "ltr",
             fallbackLang: "en",

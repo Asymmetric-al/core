@@ -66,6 +66,7 @@ import {
 } from "./document-preview-links";
 import { DocumentSaveAnnouncer } from "./document-save-announcer";
 import { NativeDocumentSubtitle } from "./document-subtitle";
+import { DocumentTypedText, useDocumentFields } from "./document-typed-text";
 import { DocumentUndoneText } from "./document-undone-text";
 import {
   buildNativeDocumentStateItems,
@@ -986,6 +987,7 @@ function NativeDocumentFormBridge({
       ? loadedSaveKey(saveCheckedSlug, documentId)
       : null;
 
+  useDocumentFields(saveKey);
   const saveStatus = useOpenSaveStatus(saveKey);
 
   const loadedSave = useLoadedSave(
@@ -1446,7 +1448,9 @@ function NativeCollectionEditor({
 export function NativeCollectionEditView(props: NativeCollectionEditViewProps) {
   return (
     <DocumentOpenOnce studioCollection={props.studioCollection}>
-      <NativeCollectionEditor {...props} />
+      <DocumentTypedText>
+        <NativeCollectionEditor {...props} />
+      </DocumentTypedText>
     </DocumentOpenOnce>
   );
 }

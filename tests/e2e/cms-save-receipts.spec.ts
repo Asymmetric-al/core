@@ -405,6 +405,8 @@ async function exerciseCreate(
       .getByRole("textbox", { name: isPage ? /^Title/ : /^Label/ })
       .first();
 
+    await title.fill(name);
+
     if (!isPage) {
       await page.getByRole("button", { name: /Add Item/i }).click();
       await page
@@ -415,8 +417,6 @@ async function exerciseCreate(
         .getByRole("textbox", { name: /Web address/ })
         .fill("https://example.org");
     }
-
-    await title.fill(name);
 
     if (pause && !isPage && !edit) {
       await title.focus();
@@ -545,6 +545,152 @@ async function exerciseCreate(
     await db.end();
   }
 }
+
+test("@cms a menu item gets its fields when the answer to the name arrives after Add Item", async ({
+  page,
+}) => {
+  await openForm(page, "menu");
+  const name = "Main navigation";
+  const row = page.locator('[id$="-row-0"]').first();
+  const held = Promise.withResolvers<number>();
+
+  await page.route(
+    (url) => url.pathname.endsWith("/web-studio/collections/navigation/create"),
+    async (route) => {
+      const request = route.request();
+      const body = request.postData() ?? "";
+
+      if (
+        request.method() !== "POST" ||
+        !body.includes('"form-state"') ||
+        !body.includes(name) ||
+        !body.includes('"rows":[]')
+      ) {
+        await route.continue();
+
+        return;
+      }
+
+      const response = await route.fetch();
+      held.resolve(response.status());
+      await expect(row).toBeAttached();
+      await route.fulfill({ response });
+    },
+  );
+
+  await page.getByRole("textbox", { name: /^Label/ }).fill(name);
+  expect(await held.promise).toBe(200);
+  await page.getByRole("button", { name: /Add Item/i }).click();
+  await expect(
+    page.getByRole("textbox", { name: /^Label/ }).nth(1),
+  ).toBeEditable({
+    timeout: 20_000,
+  });
+  await expect(
+    page.getByRole("textbox", { name: /Web address/ }),
+  ).toBeEditable();
+});
+
+test("@cms a menu item added before the menu name keeps its fields", async ({
+  page,
+}) => {
+  await openForm(page, "menu");
+  const labels = page.getByRole("textbox", { name: /^Label/ });
+  await page.getByRole("button", { name: /Add Item/i }).click();
+  await labels.nth(1).fill("Home");
+  await labels.first().fill("Main navigation");
+  await expect(labels.nth(1)).toHaveValue("Home");
+  await expect(
+    page.getByRole("textbox", { name: /Web address/ }),
+  ).toBeEditable();
+});
+
+async function changeLoadingItem(page: Page, command: string) {
+  await openForm(page, "menu");
+  const labels = page.getByRole("textbox", { name: /^Label/ });
+  const address = page.getByRole("textbox", { name: /Web address/ });
+  const opened = page.getByRole("checkbox", { name: /Open in a new tab/i });
+  const add = page.getByRole("button", { name: /Add Item/i });
+  await add.click();
+  await labels.first().fill("Main navigation");
+  await labels.nth(1).fill("Keep");
+  await address.first().fill("https://example.org");
+  await opened.check();
+  await expect(opened).toBeChecked();
+  const held = Promise.withResolvers<number>();
+  const release = Promise.withResolvers<boolean>();
+  let caught = false;
+  await page.route(
+    (url) => url.pathname.endsWith("/web-studio/collections/navigation/create"),
+    async (route) => {
+      const request = route.request();
+      const body = request.postData() ?? "";
+
+      if (
+        caught ||
+        request.method() !== "POST" ||
+        !body.includes('"form-state"') ||
+        !body.includes("items.1.id")
+      ) {
+        await route.continue();
+
+        return;
+      }
+
+      caught = true;
+      const response = await route.fetch();
+      held.resolve(response.status());
+      await release.promise;
+      await route.fulfill({ response });
+    },
+  );
+  await add.click();
+  expect(await held.promise).toBe(200);
+  await page.getByRole("button", { name: /More options: Item 02/i }).click();
+  await page.getByRole("menuitem", { name: new RegExp(command, "i") }).click();
+
+  return { labels, address, opened, release };
+}
+
+test("@cms removing a loading item keeps it out of the next menu check", async ({
+  page,
+}) => {
+  const { labels, address, release } = await changeLoadingItem(page, "Remove");
+  await expect(
+    page.getByRole("button", { name: /More options: Item 02/i }),
+  ).toHaveCount(0);
+  await expect(labels).toHaveCount(2);
+
+  const checked = page.waitForRequest((request) => {
+    const body = request.postData() ?? "";
+
+    return body.includes('"form-state"') && body.includes("items.0.id");
+  });
+
+  release.resolve(true);
+  const request = await checked;
+  expect(request.postData()).not.toContain("items.1.");
+  expect((await request.response())?.status()).toBe(200);
+  await expect(labels).toHaveCount(2);
+  await expect(address).toHaveCount(1);
+  await expect(labels.nth(1)).toHaveValue("Keep");
+});
+
+test("@cms moving a loading item keeps Open in a new tab on the original link", async ({
+  page,
+}) => {
+  const { labels, address, opened, release } = await changeLoadingItem(
+    page,
+    "Move Up",
+  );
+
+  await expect(opened).toBeChecked();
+  release.resolve(true);
+  await expect(labels).toHaveCount(3, { timeout: 10_000 });
+  await expect(labels.nth(2)).toHaveValue("Keep");
+  await expect(address.nth(1)).toHaveValue("https://example.org");
+  await expect(opened).toBeChecked();
+});
 
 for (const kind of ["page", "menu"] as const) {
   for (const pause of [false, true]) {
