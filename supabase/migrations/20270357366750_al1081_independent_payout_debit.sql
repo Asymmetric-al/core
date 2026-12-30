@@ -43,7 +43,7 @@ COMMENT ON COLUMN private.settlement_snapshot_members.balance_revision IS
 COMMENT ON COLUMN private.settlement_snapshot_members.declared_debit IS
   'Another payout named this transaction as its debit. The ID excludes it from member totals without proving the transfer.';
 COMMENT ON COLUMN private.settlement_snapshot_members.declared_return IS
-  'A payout named this transaction as its return. Keep the movement in the equation but never attribute it to a gift or fee.';
+  'A payout names this return or an independent correction is still unverified. Count the net movement without attributing a gift or fee.';
 
 CREATE TABLE private.settlement_balance_pages (
   tenant_id UUID NOT NULL REFERENCES public.tenants (id) ON DELETE RESTRICT,
@@ -56,6 +56,7 @@ CREATE TABLE private.settlement_balance_pages (
   observed_at TIMESTAMPTZ NOT NULL,
   pins JSONB NOT NULL CHECK (pg_catalog.jsonb_typeof(pins) = 'array'
     AND pg_catalog.jsonb_array_length(pins) <= 100),
+  pending_returns JSONB CHECK (pg_catalog.jsonb_typeof(pending_returns) = 'object'),
   chain_started_at TIMESTAMPTZ,
   interval_starts JSONB CHECK (pg_catalog.jsonb_typeof(interval_starts) = 'object'),
   earlier_pins JSONB CHECK (pg_catalog.jsonb_typeof(earlier_pins) = 'object'),
@@ -66,6 +67,8 @@ CREATE TABLE private.settlement_balance_pages (
 
 COMMENT ON TABLE private.settlement_balance_pages IS
   'Accepted balance pages, independent of any payout list. Each pin names a movement and immutable revision. Its digest is that revision’s evidence_sha256 unless the page observed a different digest.';
+COMMENT ON COLUMN private.settlement_balance_pages.pending_returns IS
+  'Returns whose replacement still needs a complete, distinct balance reading. An omission leaves the hold in place.';
 COMMENT ON COLUMN private.settlement_balance_pages.chain_started_at IS
   'Only on verified final pages. Identifies consecutive readings with no uncovered time between them.';
 COMMENT ON COLUMN private.settlement_balance_pages.interval_starts IS
@@ -146,19 +149,45 @@ ALTER TABLE private.settlement_debit_reads ENABLE ALWAYS TRIGGER settlement_debi
 
 CREATE FUNCTION private.keep_settlement_balance_page(
   p_account private.settlement_accounts, p_page JSONB, p_seen TIMESTAMPTZ)
-RETURNS VOID
+RETURNS INTEGER
 LANGUAGE plpgsql VOLATILE PARALLEL UNSAFE SECURITY INVOKER SET search_path = ''
 AS $$
 DECLARE
   v_page INTEGER := p_account.pass_pages + 1;
   v_more BOOLEAN := (p_page ->> 'has_more')::BOOLEAN;
   v_pins JSONB;
+  v_kept INTEGER;
+  v_pending JSONB;
+  v_confirmed TEXT[];
   v_complete BOOLEAN;
   v_prior RECORD;
   v_chain TIMESTAMPTZ;
   v_starts JSONB;
   v_earlier JSONB;
 BEGIN
+  SELECT p.pending_returns INTO v_pending FROM private.settlement_balance_pages AS p
+   WHERE p.tenant_id = p_account.tenant_id AND p.settlement_account_id = p_account.id
+   ORDER BY p.read_started_at DESC, p.page DESC LIMIT 1;
+
+  -- Check the previous observation before recording its replacement. A
+  -- page can be accepted even when the pass later repeats an ID or stops.
+  IF v_more OR v_page > 1 THEN
+    SELECT COALESCE(v_pending, '{}'::JSONB) ||
+           COALESCE(pg_catalog.jsonb_object_agg(i.id, 'return'::TEXT), '{}'::JSONB)
+      INTO v_pending
+      FROM pg_catalog.jsonb_to_recordset(p_page -> 'items') AS i(id TEXT, type TEXT, reporting_category TEXT)
+      CROSS JOIN LATERAL (
+        SELECT c.type, c.reporting_category FROM private.settlement_components AS c
+         WHERE c.tenant_id = p_account.tenant_id AND c.settlement_account_id = p_account.id
+           AND c.component_id = i.id AND c.from_balance
+         ORDER BY c.revision DESC LIMIT 1
+      ) AS prior
+     WHERE private.settlement_component_class(prior.type, prior.reporting_category) = 'payout_reversal'
+       AND private.settlement_component_class(i.type, i.reporting_category) IS DISTINCT FROM 'payout_reversal';
+  END IF;
+
+  v_kept := private.keep_settlement_components(
+    p_account.tenant_id, p_account.id, p_page -> 'items', p_page ->> 'request_id');
   SELECT COALESCE(pg_catalog.jsonb_agg(
            pg_catalog.jsonb_strip_nulls(pg_catalog.jsonb_build_object(
              'id', i.id, 'revision', b.revision, 'sha256', NULLIF(i.sha256, b.evidence_sha256)))
@@ -184,12 +213,16 @@ BEGIN
       UNION ALL SELECT v_pins
     )
     SELECT (SELECT pg_catalog.count(*) FROM pages) = v_page
-       AND pg_catalog.count(*) = pg_catalog.count(DISTINCT i.id)
-      INTO v_complete
+       AND pg_catalog.count(*) = pg_catalog.count(DISTINCT i.id),
+           pg_catalog.array_agg(i.id) FILTER (WHERE v_pending ? i.id)
+      INTO v_complete, v_confirmed
       FROM pages AS p CROSS JOIN LATERAL pg_catalog.jsonb_to_recordset(p.pins) AS i(id TEXT);
   END IF;
 
   IF v_complete THEN
+    IF v_confirmed IS NOT NULL THEN
+      v_pending := v_pending - v_confirmed;
+    END IF;
     SELECT p.read_started_at, p.read_from, p.read_until, p.chain_started_at, p.interval_starts
       INTO v_prior FROM private.settlement_balance_pages AS p
      WHERE p.tenant_id = p_account.tenant_id AND p.settlement_account_id = p_account.id
@@ -232,10 +265,11 @@ BEGIN
 
   INSERT INTO private.settlement_balance_pages
     (tenant_id, settlement_account_id, read_started_at, page, read_from, read_until,
-     has_more, observed_at, pins, chain_started_at, interval_starts, earlier_pins)
+     has_more, observed_at, pins, pending_returns, chain_started_at, interval_starts, earlier_pins)
   VALUES (p_account.tenant_id, p_account.id, p_account.pass_started_at, v_page,
           p_account.balance_from, p_account.pass_until, v_more, p_seen, v_pins,
-          v_chain, v_starts, v_earlier);
+          NULLIF(v_pending, '{}'::JSONB), v_chain, v_starts, v_earlier);
+  RETURN v_kept;
 END;
 $$;
 
@@ -387,7 +421,12 @@ CREATE FUNCTION private.settlement_debit_ids(p_account_id UUID)
 RETURNS JSONB
 LANGUAGE sql STABLE PARALLEL UNSAFE SECURITY INVOKER SET search_path = ''
 AS $$
-  SELECT COALESCE(pg_catalog.jsonb_object_agg(p.failure_balance_transaction_id, 'return'::TEXT)
+  SELECT COALESCE((
+           SELECT b.pending_returns FROM private.settlement_balance_pages AS b
+            WHERE b.settlement_account_id = p_account_id
+            ORDER BY b.read_started_at DESC, b.page DESC LIMIT 1
+         ), '{}'::JSONB)
+      || COALESCE(pg_catalog.jsonb_object_agg(p.failure_balance_transaction_id, 'return'::TEXT)
            FILTER (WHERE p.failure_balance_transaction_id IS NOT NULL), '{}'::JSONB)
       || COALESCE(pg_catalog.jsonb_object_agg(p.balance_transaction_id, 'debit'::TEXT)
            FILTER (WHERE p.balance_transaction_id IS NOT NULL), '{}'::JSONB)
@@ -1466,9 +1505,7 @@ BEGIN
        WHERE s.id = v_state.id;
       RETURN pg_catalog.jsonb_build_object('outcome', 'arithmetic', 'object_id', v_bad);
     END IF;
-    v_kept := private.keep_settlement_components(
-      p_tenant_id, v_state.id, v_items, p_page ->> 'request_id');
-    PERFORM private.keep_settlement_balance_page(v_state, p_page, v_now);
+    v_kept := private.keep_settlement_balance_page(v_state, p_page, v_now);
   ELSIF v_stage = 'payout_members' THEN
     v_more := private.keep_payout_members(
       p_tenant_id, v_state.id, v_state.pass_payouts[1], p_page, v_now);

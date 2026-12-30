@@ -11,11 +11,16 @@ import {
 
 import {
   accountId,
+  answerOf,
   component,
   DAY,
+  listed,
+  nextOf,
   nowSeconds,
   payout,
   readAll,
+  record,
+  start,
 } from "../issue-1080/settlement-kit";
 import type { Provider } from "../issue-1080/settlement-kit";
 import {
@@ -669,11 +674,17 @@ describe.runIf(ADMIN_URL !== "" || IN_MIGRATE_JOB)(
       });
     });
 
-    it("holds a fee-bearing return after claim withdrawal until both reads identify a charge", async () => {
+    async function withdrawnReturn() {
       const charge = await chargedReturn();
-      const paid = payout({ amount: 941 });
+      const paid = payout({ amount: 941, created: charge.created });
       const { failed, original } = failedPayout(charge.id, paid.created - DAY);
-      const movement = { ...payoutReturn(failed.id, 59), id: charge.id };
+
+      const movement = {
+        ...payoutReturn(failed.id, 59),
+        id: charge.id,
+        created: charge.created,
+      };
+
       const components = [debitOf(failed), debitOf(paid), original, movement];
       const members = { [failed.id]: [original], [paid.id]: [movement] };
 
@@ -687,26 +698,86 @@ describe.runIf(ADMIN_URL !== "" || IN_MIGRATE_JOB)(
       ).resolves.toContain(paid.id);
       await expectHeld(paid.id, movement.id, "payout_failure");
 
-      await keep({
+      const corrected = {
         components: [charge],
         payouts: [cleared, paid],
         members: { ...members, [paid.id]: [charge] },
-      });
-      await expect(readCosts([charge.id])).resolves.toMatchObject([
+      };
+
+      return { charge, corrected, movement, paid };
+    }
+
+    async function expectReleased(payoutId: string, transactionId: string) {
+      await expect(readCosts([transactionId])).resolves.toMatchObject([
         { state: "cost", cost_minor: 59 },
       ]);
-      await expect(detail(paid.id)).resolves.toMatchObject({
+      await expect(detail(payoutId)).resolves.toMatchObject({
         payout: { state: "exact", transaction_count: 1, difference_minor: 0 },
         composition: {
           funds: [{ name: "Relief", gifts_minor: 1000 }],
           other: [],
           own_fees_minor: 0,
           transaction_fees_minor: 59,
-          transactions: [{ transaction_id: charge.id, class: "charge" }],
+          transactions: [{ transaction_id: transactionId, class: "charge" }],
         },
         cost_evidence: { cost_count: 1, total_minor: 59, unclassified: 0 },
       });
+    }
+
+    it("holds a fee-bearing return after claim withdrawal until both reads identify a charge", async () => {
+      const { charge, corrected, paid } = await withdrawnReturn();
+
+      await expect(keep(corrected)).resolves.toContain(paid.id);
+      await expectReleased(paid.id, charge.id);
     });
+
+    it.each(["charge", "return"])(
+      "does not release a gift or its fee when conflicting balance pages end with the %s",
+      async (last) => {
+        const { charge, corrected, movement, paid } = await withdrawnReturn();
+        const id = await accountId(db, A.account);
+        const initial = await start(db, id);
+
+        const pages =
+          last === "charge"
+            ? [movement, debitOf(paid), charge]
+            : [charge, debitOf(paid), movement];
+
+        let answer = initial;
+
+        for (const [index, item] of pages.entries()) {
+          answer = await record(
+            db,
+            id,
+            initial.ticket,
+            listed(A.account, nextOf(answer), [item], index < pages.length - 1),
+          );
+        }
+
+        while (answer.next !== null) {
+          expect(answer.outcome).toBe("kept");
+          expect(nextOf(answer).stage).not.toBe("balance");
+          answer = await record(
+            db,
+            id,
+            initial.ticket,
+            answerOf(A.account, nextOf(answer), corrected),
+          );
+        }
+
+        expect(answer.outcome).toBe("kept");
+        await expectHeld(paid.id, charge.id);
+        await keep({ ...corrected, components: [] });
+        await expectHeld(paid.id, charge.id);
+
+        await keep({
+          ...corrected,
+          components: [charge, debitOf(paid)],
+          pageSize: 1,
+        });
+        await expectReleased(paid.id, charge.id);
+      },
+    );
 
     it("counts a fee-free return once as a transfer before and after claim withdrawal", async () => {
       const paid = payout({ amount: 941 });

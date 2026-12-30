@@ -22,9 +22,9 @@ DECLARE
 BEGIN
   FOR part IN SELECT * FROM (VALUES
     ('tenant_guard.record_settlement_page(uuid,uuid,uuid,jsonb)',
-$before$    PERFORM private.keep_settlement_balance_page(v_state, p_page, v_now);
+$before$    v_kept := private.keep_settlement_balance_page(v_state, p_page, v_now);
     PERFORM private.keep_settlement_balance_windows(v_state);$before$,
-$after$    PERFORM private.keep_settlement_balance_page(v_state, p_page, v_now);$after$),
+$after$    v_kept := private.keep_settlement_balance_page(v_state, p_page, v_now);$after$),
     ('tenant_guard.read_payout(uuid,uuid,text,text,integer)',
 $before$             e.settlement_account_id, e.payout_id, e.snapshot_revision) END AS cost_evidence,
          CASE WHEN e.state IN ('not_attributable', 'waiting', 'not_read') THEN

@@ -50,6 +50,12 @@ the return a charge, the payout still includes its net once as unclassified
 money. The transaction keeps its raw amount, fee and net. It identifies no
 gift, Fund or processor cost.
 
+When a balance page replaces a return, a complete pass with distinct
+transaction IDs must confirm the replacement. Until then, the latest
+page carries the disputed ID in `pending_returns`. The payout and cost
+readers use the same hold, even if the next pass omits that ID. A complete
+pass clears only the holds for transactions it actually read.
+
 A matching balance confirmation leaves the listed member current. A
 disagreement pins both revisions so repeated reads preserve the same
 snapshot. Fund attribution uses completed lists and prefers independent
