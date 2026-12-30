@@ -657,6 +657,7 @@ async function uploadObjectIfAbsent(
 type StoredVariantDigestJson = StoredVariantJson & { sha256?: string };
 
 const CMS_READ_TIMEOUT_MS = 15_000;
+const STAGING_CLEANUP_TIMEOUT_MS = 5000;
 
 type MediaAdmin = ReturnType<typeof requireMediaAdminClient>;
 
@@ -765,6 +766,7 @@ export async function confirmCmsMediaRegistration(
 export async function probeCmsUpload(
   auth: AuthenticatedContext,
   id: string,
+  signal: AbortSignal = AbortSignal.timeout(CMS_READ_TIMEOUT_MS),
 ): Promise<"waiting" | "uploaded" | "unknown"> {
   const tenantId = requireAdmittedTenantId(auth);
   const assetId = requireValidUuid(id);
@@ -790,7 +792,6 @@ export async function probeCmsUpload(
       return "unknown";
     }
 
-    const signal = AbortSignal.timeout(CMS_READ_TIMEOUT_MS);
     const transport = bucket.fetch;
     bucket.fetch = async (url, init) => {
       const response = await transport(url, {
@@ -1179,10 +1180,15 @@ export async function finalizeMediaUpload(
   const stagingPath = buildMediaStagingKey(tenantId, assetId);
 
   const cleanStaging = async () => {
-    await admin.storage
-      .from(MEDIA_BUCKET)
-      .remove([stagingPath])
-      .catch(() => undefined);
+    const bucket = admin.storage.from(MEDIA_BUCKET);
+
+    if (hasStorageTransport(bucket)) {
+      const transport = bucket.fetch;
+      const signal = AbortSignal.timeout(STAGING_CLEANUP_TIMEOUT_MS);
+      bucket.fetch = (url, init) => transport(url, { ...init, signal });
+    }
+
+    await bucket.remove([stagingPath]).catch(() => undefined);
   };
 
   if (existing.status === "ready") {

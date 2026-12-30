@@ -1,8 +1,8 @@
 import {
   declaration,
+  libraryDetails,
   preparationAction,
   preparationState,
-  uploadDetails,
   uploadStatus,
 } from "@asym/api/cms/media/receipt";
 import type { UploadStatus } from "@asym/api/cms/media/receipt";
@@ -363,7 +363,7 @@ function describeDetails(details: MediaDetails) {
 
 async function uploadRefusal(response: Response, fallback: string) {
   if (response.status === 409) {
-    const side = z.union([declaration, uploadDetails]);
+    const side = z.union([declaration, libraryDetails]);
 
     const conflict = await parseAnswer(
       response.clone(),

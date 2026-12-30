@@ -13,27 +13,54 @@ import type { AuthenticatedContext } from "@asym/auth/context";
 
 const operation = z.guid().transform((value) => value.toLowerCase());
 
-async function currentStatus(
+type Receipt = z.infer<typeof uploadReceipt>;
+
+const PROBES_AT_ONCE = 4;
+const PROBE_BUDGET_MS = 12_000;
+
+const probeActions = {
+  waiting: "send",
+  uploaded: "finish",
+  unknown: "check",
+} as const;
+
+export async function uploadStatuses(
   auth: AuthenticatedContext,
-  entry: z.infer<typeof uploadReceipt>,
-): Promise<UploadStatus> {
-  if (entry.status !== "uploading") {
-    return {
-      ...entry,
-      status: entry.status,
-      next: preparationAction(entry.status),
-    };
+  entries: readonly Receipt[],
+  limit = AbortSignal.timeout(PROBE_BUDGET_MS),
+  probe = probeCmsUpload,
+): Promise<UploadStatus[]> {
+  const overdue = new Promise<"unknown">((resolve) => {
+    limit.addEventListener("abort", () => resolve("unknown"), { once: true });
+  });
+
+  const currentStatus = async (entry: Receipt): Promise<UploadStatus> => {
+    if (entry.status !== "uploading") {
+      return {
+        ...entry,
+        status: entry.status,
+        next: preparationAction(entry.status),
+      };
+    }
+
+    const status = limit.aborted
+      ? "unknown"
+      : await Promise.race([probe(auth, entry.assetId, limit), overdue]);
+
+    return { ...entry, status, next: probeActions[status] };
+  };
+
+  const uploads: UploadStatus[] = [];
+
+  for (let index = 0; index < entries.length; index += PROBES_AT_ONCE) {
+    const batch = entries.slice(index, index + PROBES_AT_ONCE);
+
+    uploads.push(
+      ...(await Promise.all(batch.map((entry) => currentStatus(entry)))),
+    );
   }
 
-  const status = await probeCmsUpload(auth, entry.assetId);
-
-  const actions = {
-    waiting: "send",
-    uploaded: "finish",
-    unknown: "check",
-  } as const;
-
-  return { ...entry, status, next: actions[status] };
+  return uploads;
 }
 
 export const GET = withOperation(
@@ -46,20 +73,8 @@ export const GET = withOperation(
       operationId,
     });
 
-    const uploads: UploadStatus[] = [];
-
-    for (let index = 0; index < entries.length; index += 4) {
-      const batch = entries.slice(index, index + 4);
-
-      uploads.push(
-        ...(await Promise.all(
-          batch.map((entry) => currentStatus(auth, entry)),
-        )),
-      );
-    }
-
     return NextResponse.json(
-      { uploads },
+      { uploads: await uploadStatuses(auth, entries) },
       { headers: { "Cache-Control": "private, no-store" } },
     );
   },

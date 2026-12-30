@@ -1136,6 +1136,31 @@ describe("media-store custody and Sharp sanitization", () => {
     }
   });
 
+  it("ends the check of an upload with the limit its caller gives", async () => {
+    const assetId = randomUUID();
+    fakeState.rows.set(assetId, makeRow({ id: assetId, tenant_id: tenantA }));
+    const given = new AbortController();
+
+    offlineFetch(async (url, request) => {
+      if (!url.pathname.includes("/object/info/")) {
+        return await serveMedia(url, request);
+      }
+
+      const stopped = new Promise((resolve) => {
+        request.signal.addEventListener("abort", resolve, { once: true });
+      });
+
+      given.abort();
+      await stopped;
+
+      return Response.json({ id: assetId });
+    });
+
+    await expect(probeCmsUpload(authA, assetId, given.signal)).resolves.toBe(
+      "unknown",
+    );
+  }, 5000);
+
   it("confirms registration only on an explicit positive answer for that assignment", async () => {
     const assetId = randomUUID();
 
@@ -1804,6 +1829,45 @@ describe("media-store custody and Sharp sanitization", () => {
       MEDIA_MAX_VARIANT_BYTES,
     );
   });
+
+  it("returns a ready picture although Storage never finishes removing its staged copy", async () => {
+    const assetId = randomUUID();
+    fakeState.rows.set(assetId, makeRow({ id: assetId, tenant_id: tenantA }));
+    fakeState.objects.set(buildMediaStagingKey(tenantA, assetId), {
+      bytes: await createDirtyJpeg(64, 48),
+      contentType: "image/jpeg",
+      version: 1,
+    });
+    const first = await finalizeMediaUpload(authA, { lane: "cms", assetId });
+    const timeout = new AbortController();
+
+    const limit = vi
+      .spyOn(AbortSignal, "timeout")
+      .mockReturnValue(timeout.signal);
+
+    offlineFetch(async (url, request) => {
+      if (request.method !== "DELETE") {
+        return await serveMedia(url, request);
+      }
+
+      const stopped = new Promise((resolve) => {
+        request.signal.addEventListener("abort", resolve, { once: true });
+      });
+
+      timeout.abort();
+      await stopped;
+
+      return Response.json({ message: "stopped" }, { status: 500 });
+    });
+
+    try {
+      await expect(
+        finalizeMediaUpload(authA, { lane: "cms", assetId }),
+      ).resolves.toMatchObject({ status: "ready", masterKey: first.masterKey });
+    } finally {
+      limit.mockRestore();
+    }
+  }, 5000);
 
   it("handles idempotent retries, concurrent finalize races, and refuses failed/deleted rows with zero Storage writes", async () => {
     const assetId = randomUUID();

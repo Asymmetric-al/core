@@ -20,6 +20,20 @@ export const uploadDetails = z
   })
   .strict();
 
+const libraryText = z
+  .string()
+  .trim()
+  .nullish()
+  .transform((value) => value || null);
+
+export const libraryDetails = z
+  .object({
+    alt: z.string().trim(),
+    credit: libraryText,
+    folder: libraryText,
+  })
+  .strict();
+
 export const declaration = z.object({
   byteSize: z.number().int().positive().max(MEDIA_MAX_BYTES),
   mimeType: z.enum(MEDIA_ALLOWED_MIME_TYPES),

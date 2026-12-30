@@ -519,6 +519,23 @@ describe("the media library's upload adapter (WP6 rest, pull request 2, invarian
     );
   });
 
+  it("shows the library's text also when it is longer than an upload may declare", async () => {
+    const longer = `The well ${"in Kisumu ".repeat(60)}`.trim();
+
+    documentFetch.mockResolvedValueOnce(
+      json(409, {
+        error: "The saved details are different.",
+        original: { ...details, alt: longer },
+        requested: details,
+      }),
+    );
+
+    const result = await registerUploadedMedia(ASSET, details);
+    assert.isFalse(result.ok);
+    expect(result.message).toContain(longer);
+    expect(result.message).toContain("Nothing was replaced");
+  });
+
   it("shows both versions when a different file or new details are sent under the same key", async () => {
     const original = { byteSize: 4, mimeType: "image/jpeg", details };
 

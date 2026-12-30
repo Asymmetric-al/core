@@ -1,4 +1,5 @@
 import { readCmsUploads } from "@asym/api/cms/media/reads";
+import { libraryDetails } from "@asym/api/cms/media/receipt";
 import { ApiHttpError } from "@asym/api/shared/http-errors";
 import { Forbidden } from "payload";
 import { z } from "zod";
@@ -38,7 +39,7 @@ const detailSchema = z
 
 const registerSchema = detailSchema.extend({
   assetId,
-  saved: detailSchema.optional(),
+  saved: libraryDetails.optional(),
 });
 
 const removeSchema = z.object({ assetId }).strict();
@@ -145,7 +146,7 @@ function registerHandler(
         folder: body.value.folder,
       });
 
-      const stored = detailSchema.safeParse({
+      const stored = libraryDetails.safeParse({
         alt: doc.alt,
         credit: doc.credit,
         folder: doc.folder,

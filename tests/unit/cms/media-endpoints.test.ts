@@ -266,6 +266,31 @@ describe("the media library's registration and removal under /web-studio/api (WP
     });
   });
 
+  it("confirms a picture whose library text was made longer than an upload may declare", async () => {
+    store.rows = [{ id: ASSET, tenant_id: TENANT_A, status: "ready" }];
+
+    const edited = {
+      alt: "a".repeat(501),
+      credit: "c".repeat(600),
+      folder: null,
+    };
+
+    const uploaded = { alt: "Original", credit: null, folder: null };
+    store.register.mockResolvedValue({ id: ASSET, ...edited });
+    await expect(
+      call(register, { assetId: ASSET, ...uploaded, saved: edited }),
+    ).resolves.toMatchObject({ status: 200 });
+    await expect(
+      call(register, { assetId: ASSET, ...uploaded }),
+    ).resolves.toMatchObject({
+      status: 409,
+      body: { original: edited, requested: uploaded },
+    });
+    await expect(
+      call(register, { assetId: ASSET, ...edited }),
+    ).resolves.toMatchObject({ status: 400 });
+  });
+
   it("shows containment or deletion in the editor only for the selected organization's own library asset", async () => {
     const { readMediaEditorStatus } =
       await import("../../../apps/admin/src/cms/tenancy/core-session");

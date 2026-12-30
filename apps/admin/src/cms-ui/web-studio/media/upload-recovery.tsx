@@ -79,7 +79,7 @@ export function UploadRecovery({
   const fileId = useId();
   const [chosen, setChosen] = useState<File | null>(null);
   const [alt, setAlt] = useState("");
-  const [confirm, setConfirm] = useState(false);
+  const [askedToStop, setAskedToStop] = useState(false);
   const file = chosen ?? retainedFile ?? null;
   const waiting = item.status === "waiting";
   const stopped = item.status === "deleted" && item.reason !== "abandoned";
@@ -88,6 +88,7 @@ export function UploadRecovery({
     waiting || item.next === "finish" || item.next === "library";
 
   const canStop = !!item.operationId && (waiting || item.status === "uploaded");
+  const confirm = askedToStop && canStop;
 
   const title = stopped ? "This image was deleted" : states[item.status];
 
@@ -236,12 +237,12 @@ export function UploadRecovery({
             variant="outline"
             disabled={busy}
             ref={stopButton}
-            onClick={() => setConfirm(true)}
+            onClick={() => setAskedToStop(true)}
           >
             Stop upload
           </Button>
         ) : null}
-        {confirm && canStop ? (
+        {confirm ? (
           <>
             <p>
               Stop this upload? You’ll need to start over to add this image.
@@ -251,7 +252,7 @@ export function UploadRecovery({
               variant="outline"
               disabled={busy}
               ref={keep}
-              onClick={() => setConfirm(false)}
+              onClick={() => setAskedToStop(false)}
             >
               Keep upload
             </Button>

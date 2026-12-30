@@ -88,6 +88,9 @@ const FIELDS: Field[] = ["file", "alt", "credit", "folder"];
 
 const NOT_UPLOADED = "We couldn’t confirm the upload. Check again.";
 
+const FIRST_TRY_ARRIVED =
+  "This upload already started with other details. Your changes are still in the form. Choose Upload to add them as a new image. To finish the first one instead, choose Cancel and open this window again.";
+
 const isResult = (entry: RecoveryEntry) =>
   entry.next === "choose" || entry.next === "support";
 
@@ -301,11 +304,19 @@ export function MediaUploadButton({
     ? undefined
     : entries.find((entry) => entry.operationId === key);
 
+  const isChangedSince = (declared: MediaDetails) =>
+    declared.alt !== alt.trim() ||
+    declared.credit !== trimmedOrNull(credit) ||
+    declared.folder !== trimmedOrNull(folder);
+
   if (key !== null && own) {
     setSent({ operationId: key, file });
 
     if (isResult(own) || (own.next === "none" && own.status !== "added")) {
       setKey(null);
+    } else if (own.details && isChangedSince(own.details)) {
+      setKey(null);
+      setFailure(FIRST_TRY_ARRIVED);
     } else {
       emptyForm();
     }

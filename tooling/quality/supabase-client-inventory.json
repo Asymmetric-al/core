@@ -84,7 +84,7 @@
   {
     "file": "apps/admin/src/cms/media-endpoints.ts",
     "scope": "production",
-    "line": 53,
+    "line": 54,
     "column": 1,
     "kind": "wrapper",
     "name": "openSession",
@@ -93,7 +93,7 @@
   {
     "file": "apps/admin/src/cms/media-endpoints.ts",
     "scope": "production",
-    "line": 54,
+    "line": 55,
     "column": 25,
     "kind": "call",
     "name": "openCoreSession",
@@ -102,7 +102,7 @@
   {
     "file": "apps/admin/src/cms/media-endpoints.ts",
     "scope": "production",
-    "line": 97,
+    "line": 98,
     "column": 27,
     "kind": "call",
     "name": "openSession",
@@ -111,7 +111,7 @@
   {
     "file": "apps/admin/src/cms/media-endpoints.ts",
     "scope": "production",
-    "line": 215,
+    "line": 216,
     "column": 27,
     "kind": "call",
     "name": "openSession",
@@ -3241,7 +3241,7 @@
   {
     "file": "packages/api/src/storage/media-store.ts",
     "scope": "production",
-    "line": 752,
+    "line": 753,
     "column": 33,
     "kind": "call",
     "name": "requireMediaAdminClient",
@@ -3250,7 +3250,7 @@
   {
     "file": "packages/api/src/storage/media-store.ts",
     "scope": "production",
-    "line": 773,
+    "line": 775,
     "column": 19,
     "kind": "call",
     "name": "requireMediaAdminClient",
@@ -3259,7 +3259,7 @@
   {
     "file": "packages/api/src/storage/media-store.ts",
     "scope": "production",
-    "line": 840,
+    "line": 841,
     "column": 17,
     "kind": "call",
     "name": "requireMediaAdminClient",
@@ -3268,7 +3268,7 @@
   {
     "file": "packages/api/src/storage/media-store.ts",
     "scope": "production",
-    "line": 1151,
+    "line": 1152,
     "column": 17,
     "kind": "call",
     "name": "requireMediaAdminClient",
@@ -3277,7 +3277,7 @@
   {
     "file": "packages/api/src/storage/media-store.ts",
     "scope": "production",
-    "line": 1804,
+    "line": 1810,
     "column": 17,
     "kind": "call",
     "name": "requireMediaAdminClient",
@@ -3286,7 +3286,7 @@
   {
     "file": "packages/api/src/storage/media-store.ts",
     "scope": "production",
-    "line": 2161,
+    "line": 2167,
     "column": 17,
     "kind": "call",
     "name": "requireMediaAdminClient",
@@ -3295,7 +3295,7 @@
   {
     "file": "packages/api/src/storage/media-store.ts",
     "scope": "production",
-    "line": 2354,
+    "line": 2360,
     "column": 45,
     "kind": "call",
     "name": "requireMediaAdminClient",
@@ -3304,7 +3304,7 @@
   {
     "file": "packages/api/src/storage/media-store.ts",
     "scope": "production",
-    "line": 2371,
+    "line": 2377,
     "column": 5,
     "kind": "call",
     "name": "requireMediaAdminClient",
@@ -3313,7 +3313,7 @@
   {
     "file": "packages/api/src/storage/media-store.ts",
     "scope": "production",
-    "line": 2389,
+    "line": 2395,
     "column": 5,
     "kind": "call",
     "name": "requireMediaAdminClient",
@@ -3322,7 +3322,7 @@
   {
     "file": "packages/api/src/storage/media-store.ts",
     "scope": "production",
-    "line": 2409,
+    "line": 2415,
     "column": 5,
     "kind": "call",
     "name": "requireMediaAdminClient",
@@ -3331,7 +3331,7 @@
   {
     "file": "packages/api/src/storage/media-store.ts",
     "scope": "production",
-    "line": 2423,
+    "line": 2429,
     "column": 5,
     "kind": "call",
     "name": "requireMediaAdminClient",
@@ -3340,7 +3340,7 @@
   {
     "file": "packages/api/src/storage/media-store.ts",
     "scope": "production",
-    "line": 2451,
+    "line": 2457,
     "column": 18,
     "kind": "call",
     "name": "requireMediaAdminClient",
@@ -3349,7 +3349,7 @@
   {
     "file": "packages/api/src/storage/media-store.ts",
     "scope": "production",
-    "line": 2484,
+    "line": 2490,
     "column": 5,
     "kind": "call",
     "name": "requireMediaAdminClient",
@@ -3358,7 +3358,7 @@
   {
     "file": "packages/api/src/storage/media-store.ts",
     "scope": "production",
-    "line": 2502,
+    "line": 2508,
     "column": 5,
     "kind": "call",
     "name": "requireMediaAdminClient",
@@ -3367,7 +3367,7 @@
   {
     "file": "packages/api/src/storage/media-store.ts",
     "scope": "production",
-    "line": 2519,
+    "line": 2525,
     "column": 5,
     "kind": "call",
     "name": "requireMediaAdminClient",
@@ -3376,7 +3376,7 @@
   {
     "file": "packages/api/src/storage/media-store.ts",
     "scope": "production",
-    "line": 2536,
+    "line": 2542,
     "column": 5,
     "kind": "call",
     "name": "requireMediaAdminClient",
@@ -3385,7 +3385,7 @@
   {
     "file": "packages/api/src/storage/media-store.ts",
     "scope": "production",
-    "line": 2546,
+    "line": 2552,
     "column": 39,
     "kind": "call",
     "name": "requireMediaAdminClient",

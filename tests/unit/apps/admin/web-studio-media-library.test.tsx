@@ -352,10 +352,11 @@ describe("the media library's upload control (WP6 rest, pull request 2)", () => 
     openUpload();
     await waitFor(() => expect(adapter.read).toHaveBeenCalledOnce());
     adapter.upload
-      .mockImplementationOnce(async (_file, _details, options) => {
+      .mockImplementationOnce(async (_file, details, options) => {
         adapter.read.mockResolvedValue([
           {
             ...receipt,
+            details,
             operationId: options?.operationId ?? null,
             status: "waiting",
             next: "send",
@@ -720,6 +721,79 @@ describe("the media library's upload control (WP6 rest, pull request 2)", () => 
     );
   });
 
+  const editAfterUnansweredTry = async () => {
+    const { uploaded, answer } = await openWhileChecking();
+    answer([]);
+    adapter.read.mockRejectedValueOnce(new Error("offline"));
+    adapter.upload.mockResolvedValueOnce({
+      ok: false,
+      stage: "start",
+      message: "The server could not be reached.",
+    });
+    fill({ alt: "A new well" });
+    fireEvent.click(screen.getByRole("button", { name: "Upload" }));
+    await screen.findByText(/can’t check your uploads right now/);
+    fireEvent.change(screen.getByLabelText("Alt text"), {
+      target: { value: "The new well in Kisumu" },
+    });
+    fireEvent.change(screen.getByLabelText("Credit"), {
+      target: { value: "Team" },
+    });
+    adapter.upload.mockImplementationOnce(async (_file, _details, options) => {
+      adapter.read.mockResolvedValue([
+        {
+          ...receipt,
+          details: { alt: "A new well", credit: null, folder: null },
+          operationId: options?.operationId ?? null,
+          status: "waiting",
+          next: "send",
+        },
+      ]);
+
+      return { ok: false, stage: "start", message: "Nothing was replaced." };
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Upload" }));
+    await screen.findByText(/Your changes are still in the form/);
+
+    return uploaded;
+  };
+
+  it("keeps changed details when the unanswered first try turns up, and adds them only as a new upload", async () => {
+    const uploaded = await editAfterUnansweredTry();
+    expect(screen.getByLabelText<HTMLInputElement>("Alt text").value).toBe(
+      "The new well in Kisumu",
+    );
+    expect(screen.getByLabelText<HTMLInputElement>("Credit").value).toBe(
+      "Team",
+    );
+    expect(screen.queryByRole("button", { name: "Stop upload" })).toBeNull();
+    adapter.upload.mockResolvedValueOnce({ ok: true, id: ASSET });
+    fireEvent.click(screen.getByRole("button", { name: "Upload" }));
+    await waitFor(() => expect(uploaded).toHaveBeenCalledWith(ASSET));
+
+    const [first, refused, added] = adapter.upload.mock.calls;
+    expect(refused?.[2]?.operationId).toBe(first?.[2]?.operationId);
+    expect(added?.[2]?.operationId).not.toBe(first?.[2]?.operationId);
+    expect(added?.[1]).toEqual({
+      alt: "The new well in Kisumu",
+      credit: "Team",
+      folder: null,
+    });
+  });
+
+  it("offers the unanswered first try with its own details once somebody cancels the changed form", async () => {
+    await editAfterUnansweredTry();
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    fireEvent.click(
+      await screen.findByRole("button", {
+        name: "Upload image (1 unfinished)",
+      }),
+    );
+    await screen.findByLabelText("Choose the original image");
+    expect(screen.getByText("A new well")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Stop upload" })).toBeTruthy();
+  });
+
   it("keeps showing the other uploads when a paused one is finished in another tab", async () => {
     openUpload();
     await waitFor(() => expect(adapter.read).toHaveBeenCalledOnce());
@@ -936,6 +1010,21 @@ describe("the media library's upload control (WP6 rest, pull request 2)", () => 
     expect(document.activeElement).toBe(
       screen.getByRole("button", { name: "Stop upload" }),
     );
+  });
+
+  it("still offers to finish a picture that became ready while somebody was asked about stopping it", async () => {
+    adapter.read
+      .mockResolvedValueOnce([
+        { ...receipt, status: "uploaded", next: "finish" },
+      ])
+      .mockResolvedValue([{ ...receipt, status: "ready", next: "library" }]);
+    openUpload();
+    fireEvent.click(await screen.findByRole("button", { name: "Stop upload" }));
+    screen.getByRole("button", { name: "Keep upload" });
+    fireEvent(window, new Event("focus"));
+    const finish = await screen.findByRole("button", { name: "Finish adding" });
+    expect(document.activeElement).toBe(finish);
+    expect(screen.queryByRole("button", { name: "Keep upload" })).toBeNull();
   });
 
   it("keeps an unavailable check distinct from an empty list", async () => {
