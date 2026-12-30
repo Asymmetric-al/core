@@ -803,6 +803,7 @@ const VALUES = new Map<string, Json>(
     "set_contribution_approval_policy.mode": "separation_of_duties",
     "set_data_import_column_clear.action": "take_back",
     "set_data_import_column_clear.column": 1,
+    "set_data_import_column_clear.values": null,
     "set_data_import_column_mode.column": 1,
     "set_data_import_column_mode.mode": "ignore",
     "set_deductibility_default.policy": "fully_deductible",
