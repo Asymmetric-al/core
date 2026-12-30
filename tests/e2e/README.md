@@ -93,8 +93,8 @@ is unset).
   that cover it by path (see "Running E2E tests locally"), `bun run test:a11y`
   or `bun run test:perf`, and run the broad `bun run test:e2e` inventory only
   on a machine you do not share.
-- After smoke passes, `test-e2e`, `test-e2e-cms` and `test-e2e-data-tools` run on separate runners. Smoke owns usability, donation and Support Hub. The CMS job runs the portable CMS suite and then Web Studio tenant tests. The Data Tools job runs the shell and the list of imports, and then the journeys of a people import. On `develop` each job can fail the post-merge push. On `production` the gate requires all three and `instant-nav`.
-- Failure artifacts are `playwright-smoke-report` for smoke, `playwright-report` and `test-e2e-dev-logs` for the extended app tests, `test-e2e-cms-report` for CMS and `test-e2e-data-tools-report` for Data Tools. The extended jobs upload on cancellation too.
+- After smoke passes, `test-e2e`, `test-e2e-cms` and `test-e2e-data-tools` run on separate runners. Smoke owns usability, donation and Support Hub. The CMS job runs the portable CMS suite and then Web Studio tenant tests. The Data Tools job splits the shell, the list of imports and the journeys of a people import over four runners. On `develop` each job can fail the post-merge push. On `production` the gate requires all three and `instant-nav`.
+- Failure artifacts are `playwright-smoke-report` for smoke, `playwright-report` and `test-e2e-dev-logs` for the extended app tests, `test-e2e-cms-report` for CMS and `test-e2e-data-tools-report-<shard>` for each runner of Data Tools. The extended jobs upload on cancellation too.
 
 ## Deterministic waits
 

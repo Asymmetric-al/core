@@ -208,11 +208,15 @@ describe("ci-integration workflow contract", () => {
   const browserJobs = ["test-e2e", "test-e2e-cms", "test-e2e-data-tools"];
 
   it.each([
-    ["test-e2e-cms", ["donor", "admin"]],
-    ["test-e2e-data-tools", ["admin"]],
+    ["test-e2e-cms", ["donor", "admin"], "test-e2e-cms-report"],
+    [
+      "test-e2e-data-tools",
+      ["admin"],
+      `test-e2e-data-tools-report-\${{ matrix.shard }}`,
+    ],
   ])(
     "runs %s beside the full browser job with matching setup and failure evidence",
-    (id, apps) => {
+    (id, apps, report) => {
       const main = browserJob("test-e2e");
       const split = browserJob(id);
       expect(W.ifExpression(split)).toBe(W.ifExpression(main));
@@ -224,7 +228,7 @@ describe("ci-integration workflow contract", () => {
       expect(tail?.if).toBe(`\${{ failure() || cancelled() }}`);
       expect(upload?.if).toBe(tail?.if);
       expect(upload?.uses).toMatch(/^actions\/upload-artifact@/);
-      expect(upload?.with?.name).toBe(`${id}-report`);
+      expect(upload?.with?.name).toBe(report);
       const paths = z.string().parse(upload?.with?.path).trim().split("\n");
       expect(paths).toContain("playwright-report/");
       expect(paths).toContain("test-results/");
@@ -452,41 +456,31 @@ describe("ci-integration workflow contract", () => {
     }
   });
 
-  it("runs the Data Tools journeys in a job of their own, the shell and then the people import, on the one server it starts (AL-2556, AL-2560)", () => {
-    const steps = W.allSteps(browserJob("test-e2e-data-tools"));
+  it("runs every Data Tools browser test in a job of its own, split by test over four runners with a server each (AL-2556, AL-2560)", () => {
+    const job = browserJob("test-e2e-data-tools");
+    const steps = W.allSteps(job);
     const names = steps.map((step) => step.name);
-    const first = names.indexOf("Wait for admin health endpoint") + 1;
 
+    expect(job.strategy).toEqual({
+      "fail-fast": false,
+      matrix: { shard: [1, 2, 3, 4] },
+    });
     expect(names.filter((name) => name?.startsWith("Start "))).toEqual([
       "Start admin app",
     ]);
-    expect(first).toBeGreaterThan(0);
 
-    for (const [index, [name, script, specs, output]] of (
-      [
-        [
-          "Data Tools shell (admin app)",
-          "test:e2e:data-tools:admin",
-          "tests/e2e/admin-data-tools.spec.ts tests/e2e/admin-imports-list.spec.ts",
-          "test-results/data-tools-admin",
-        ],
-        [
-          "People import (admin app)",
-          "test:e2e:people-import:admin",
-          "tests/e2e/motion-wait.spec.ts tests/e2e/admin-people-import.spec.ts",
-          "test-results/people-import-admin",
-        ],
-      ] as const
-    ).entries()) {
-      expect(steps[first + index]).toMatchObject({
-        name,
-        run: `bun run ${script}`,
-      });
-      expect(scripts[script]).toContain(
-        ` -c playwright.admin.config.ts ${specs} --project=admin-boneyard --retries=0 --output=${output}`,
-      );
-    }
-
+    expect(
+      steps[names.indexOf("Wait for admin health endpoint") + 1],
+    ).toMatchObject({
+      name: "Data Tools (admin app)",
+      run: `bun run test:e2e:data-tools:admin --shard=\${{ matrix.shard }}/\${{ strategy.job-total }}`,
+    });
+    expect(steps.filter(({ run }) => run?.includes("test:e2e:"))).toHaveLength(
+      1,
+    );
+    expect(scripts["test:e2e:data-tools:admin"]).toMatch(
+      / -c playwright\.admin\.config\.ts tests\/e2e\/admin-data-tools\.spec\.ts tests\/e2e\/admin-imports-list\.spec\.ts tests\/e2e\/motion-wait\.spec\.ts tests\/e2e\/admin-people-import\.spec\.ts --project=admin-boneyard --retries=0 --workers=1 --fully-parallel --output=test-results\/data-tools-admin$/,
+    );
     expect(jobBlock(workflow, "test-e2e")).not.toMatch(
       /data-tools|people-import/,
     );
@@ -616,8 +610,7 @@ describe("ci-integration workflow contract", () => {
   it.each([
     ["test-e2e-cms", "Run Playwright CMS E2E", 10],
     ["test-e2e-cms", "Web Studio tenant (admin app)", 20],
-    ["test-e2e-data-tools", "Data Tools shell (admin app)", 10],
-    ["test-e2e-data-tools", "People import (admin app)", 20],
+    ["test-e2e-data-tools", "Data Tools (admin app)", 20],
   ])("keeps the measured limit of %s / %s", (id, step, minutes) => {
     expect(
       W.allSteps(browserJob(id)).find(({ name }) => name === step)?.[
