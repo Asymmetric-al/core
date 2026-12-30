@@ -148,6 +148,12 @@ export function markStudioWebsitesUnavailable(
   }
 }
 
+export function isStudioWebsitesUnavailable(
+  req: RequestWithContext | null | undefined,
+): boolean {
+  return req?.context?.[WEBSITE_READ_FAILED] === true;
+}
+
 export function markWebStudioRefusal(
   req: RequestWithContext | null | undefined,
   refusal: WebStudioRefusal,
@@ -259,10 +265,7 @@ function buildAfterErrorResult(
 
 /** Payload `hooks.afterError`: the refusal's status and message for an anonymous `Forbidden`. */
 export const webStudioRefusalAfterError: AfterErrorHook = ({ error, req }) => {
-  if (
-    req.context?.[WEBSITE_READ_FAILED] === true &&
-    REFUSAL_ERROR_NAMES.has(error.name)
-  ) {
+  if (isStudioWebsitesUnavailable(req) && REFUSAL_ERROR_NAMES.has(error.name)) {
     const message = "Web Studio couldn't check your websites. Try again.";
 
     return {

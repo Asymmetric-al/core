@@ -743,6 +743,43 @@ describe("a REST call from a Web Studio document", () => {
     );
   });
 
+  it("answers /me with 503 when the website directory is unavailable", async () => {
+    const key = "studio-me-websites";
+    const config = (await import("../../../apps/admin/payload.config")).default;
+
+    const rest = await getPayload({
+      config,
+      key,
+      disableDBConnect: true,
+      disableOnInit: true,
+    });
+
+    const { strategy, cookie, readWebsites } = await setup();
+    readWebsites.mockResolvedValue(null);
+    rest.authStrategies = [strategy];
+
+    try {
+      const response = await handleEndpoints({
+        config,
+        payloadInstanceCacheKey: key,
+        request: new Request(
+          "https://admin.test/web-studio/api/principal-links/me",
+          {
+            headers: { cookie },
+          },
+        ),
+      });
+
+      expect(response.status).toBe(503);
+      expect(response.headers.has("x-asym-web-studio-refusal")).toBe(false);
+      await expect(response.json()).resolves.toMatchObject({
+        message: "Web Studio couldn't check your websites. Try again.",
+      });
+    } finally {
+      await rest.destroy();
+    }
+  });
+
   it("keeps the signed website with the authenticated actor", async () => {
     await expect(writeFromWebsite(TA)).resolves.toMatchObject({
       user: { tenantId: TB, siteId: TA },

@@ -8,7 +8,10 @@ import {
 } from "../access/tenant-context";
 import { createSupabaseAuthStrategy } from "../auth/supabase-strategy";
 import { clearWebStudioTenantOnLogout } from "../auth/web-studio-logout";
-import { isWebStudioUnavailable } from "../auth/web-studio-refusal";
+import {
+  isStudioWebsitesUnavailable,
+  isWebStudioUnavailable,
+} from "../auth/web-studio-refusal";
 import { discardSuppliedId } from "../tenancy/tenant-scoped";
 
 import type { Access, CollectionConfig, FieldHook, TypeWithID } from "payload";
@@ -52,7 +55,10 @@ export const PrincipalLinks: CollectionConfig = {
     afterLogout: [clearWebStudioTenantOnLogout],
     afterMe: [
       ({ req, response }) => {
-        if (!req.user && isWebStudioUnavailable(req)) {
+        if (
+          !req.user &&
+          (isWebStudioUnavailable(req) || isStudioWebsitesUnavailable(req))
+        ) {
           throw new Forbidden(req.t);
         }
 
