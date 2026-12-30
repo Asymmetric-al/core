@@ -9,7 +9,7 @@ import { useEffect, useState } from "react";
 import { z } from "zod";
 
 import { sameInstant } from "../../../../../cms/stale-document";
-import { hidePublishNotice } from "./publish-notice";
+import { createPublishNotice } from "./publish-notice";
 
 import type { WebStudioCollectionConfig } from "../../config";
 import type { PageVisibility } from "@asym/api/cms/publish/page-publication";
@@ -221,9 +221,11 @@ export function useDocumentReleaseHead(
   const siteId = documentReferenceId.parse(data?.site);
   const tenantId = documentReferenceId.parse(data?.tenant);
 
+  const [publishNotice] = useState(createPublishNotice);
+
   useEffect(
-    () => (documentId === null ? undefined : hidePublishNotice),
-    [documentId],
+    () => (docKind && documentId ? publishNotice.hide : undefined),
+    [docKind, documentId, publishNotice],
   );
 
   const enabled = Boolean(
@@ -380,6 +382,7 @@ export function useDocumentReleaseHead(
 
   return {
     apiRoute: api,
+    publishNotice,
     docKind,
     documentId,
     siteId,

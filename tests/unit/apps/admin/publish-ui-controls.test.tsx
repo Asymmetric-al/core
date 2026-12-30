@@ -10,7 +10,7 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { useState } from "react";
+import { createContext, useContext, useState } from "react";
 import { createPortal } from "react-dom";
 import { toast, Toaster } from "sonner";
 import {
@@ -33,6 +33,7 @@ import {
 } from "../../../../apps/admin/node_modules/@tanstack/react-query/build/modern/index.js";
 import { WEB_STUDIO_COLLECTION_CONFIGS } from "../../../../apps/admin/src/cms-ui/web-studio/collections/config";
 import { DocumentPublishControls } from "../../../../apps/admin/src/cms-ui/web-studio/collections/shared/document-workspace/publish-controls";
+import { createPublishNotice } from "../../../../apps/admin/src/cms-ui/web-studio/collections/shared/document-workspace/publish-notice";
 import { buildNativeDocumentStateItems } from "../../../../apps/admin/src/cms-ui/web-studio/collections/shared/document-workspace/editor-state";
 import {
   releaseHeadPayload,
@@ -51,6 +52,7 @@ import {
 } from "../../../../apps/admin/src/cms-ui/web-studio/shell/web-studio-save-status";
 
 import type { WebStudioRefusal } from "../../../../apps/admin/src/cms/auth/web-studio-refusal";
+import type { DocumentPublishControlsProps } from "../../../../apps/admin/src/cms-ui/web-studio/collections/shared/document-workspace/publish-controls";
 import type { JsonObject } from "../../../../apps/admin/lib/value-guards";
 
 type MockDocumentInfo = {
@@ -89,11 +91,18 @@ const payloadUiMocks = vi.hoisted(() => {
   return { docInfo };
 });
 
+const OpenDocumentId = createContext<string | null>(null);
+
 // oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The publish dialogs need the editor's changing document, locale and API root. Mounting Payload's full editor would fetch its own revisions during the controlled release-head race.
 vi.mock(
   "../../../../apps/admin/node_modules/@payloadcms/ui/dist/exports/client/index.js",
   () => ({
-    useDocumentInfo: () => payloadUiMocks.docInfo,
+    useDocumentInfo: () => {
+      const id = useContext(OpenDocumentId);
+      const info = payloadUiMocks.docInfo;
+
+      return id ? { ...info, id, data: { ...info.data, id } } : info;
+    },
     useConfig: () => ({ config: { routes: { api: "/web-studio/api" } } }),
     useLocale: () => ({ code: "en" }),
     useTranslation: () => ({ t: (key: string) => key }),
@@ -141,6 +150,7 @@ function releaseControls(
 
   return (
     <DocumentPublishControls
+      publishNotice={releaseHead.publishNotice}
       headAvailable={releaseHead.status === "ready"}
       apiRoute={releaseHead.apiRoute}
       docKind="page"
@@ -166,9 +176,17 @@ const ASSET_ID = "55555555-5555-4555-8555-555555555555";
 
 const fetchMock = vi.fn<typeof fetch>();
 
+function StandalonePublishControls(
+  props: Omit<DocumentPublishControlsProps, "publishNotice">,
+) {
+  const [publishNotice] = useState(createPublishNotice);
+
+  return <DocumentPublishControls {...props} publishNotice={publishNotice} />;
+}
+
 async function openPageWithMenu() {
   render(
-    <DocumentPublishControls
+    <StandalonePublishControls
       headAvailable
       apiRoute="/web-studio/api"
       docKind="page"
@@ -284,7 +302,7 @@ describe("Web Studio publish recovery", () => {
   };
 
   const editor = (scope = "first", current: string | null = null) => (
-    <DocumentPublishControls
+    <StandalonePublishControls
       headAvailable
       apiRoute="/web-studio/api"
       docKind="page"
@@ -922,12 +940,13 @@ describe("Web Studio publish recovery", () => {
           WEB_STUDIO_COLLECTION_CONFIGS.pages,
         );
 
-        return releaseHead.data?.canPublish ? (
+        return releaseHead.data?.canPublish && releaseHead.documentId ? (
           <controls.DocumentPublishControls
+            publishNotice={releaseHead.publishNotice}
             headAvailable={releaseHead.status === "ready"}
             apiRoute={releaseHead.apiRoute}
             docKind="page"
-            docId={DOC_ID}
+            docId={releaseHead.documentId}
             siteId={SITE_ID}
             locale={releaseHead.locale}
             latestVersionId={releaseHead.data.latestVersionId}
@@ -982,6 +1001,18 @@ describe("Web Studio publish recovery", () => {
       fireEvent.click(button);
       await tick(1);
       expect(window.sessionStorage).toHaveLength(1);
+
+      const client = new QueryClient();
+
+      return function reader(id: string) {
+        return (
+          <QueryClientProvider client={client}>
+            <OpenDocumentId value={id}>
+              <Editor />
+            </OpenDocumentId>
+          </QueryClientProvider>
+        );
+      };
     };
 
     it.each(["repeated publish", "publication state"])(
@@ -1115,11 +1146,52 @@ describe("Web Studio publish recovery", () => {
     );
 
     it("takes the explanation away with the page it is about", async () => {
-      await publishOnce();
+      const reader = await publishOnce();
       answers.publish = () => refused(403);
       answers.heads = () => Response.json({ ...head, canPublish: false });
       await tick(800);
       expect(screen.getByRole("listitem")).toBeTruthy();
+      const drawer = render(reader(ASSET_ID));
+      await tick(1000);
+      expect(screen.getByText(unchecked)).toBeTruthy();
+      drawer.unmount();
+      await tick(1000);
+      await tick(1000);
+      expect(screen.getByText(unchecked)).toBeTruthy();
+      fireEvent.click(screen.getByRole("button", { name: "All pages" }));
+      await tick(1000);
+      await tick(1000);
+      expect(screen.queryByRole("listitem")).toBeNull();
+    });
+
+    it("keeps both editors' explanations until each leaves its document", async () => {
+      const reader = await publishOnce();
+      answers.publish = () => refused(403);
+      answers.heads = () => Response.json({ ...head, canPublish: false });
+      await tick(800);
+      expect(screen.getByText(unchecked)).toBeTruthy();
+
+      window.sessionStorage.setItem(
+        `web-studio-confirmation:first:${SITE_ID}:page:${ASSET_ID}:en`,
+        JSON.stringify({
+          requestKey: VER_ID,
+          time: Date.now(),
+          withdrawal: false,
+        }),
+      );
+      answers.heads = () => Response.json(head);
+      answers.publish = () => refused(409);
+      const drawer = render(reader(ASSET_ID), { reactStrictMode: true });
+      await tick(1000);
+      await tick(1000);
+      expect(screen.getByText(/couldn't match this confirmation/)).toBeTruthy();
+      expect(screen.getByText(unchecked)).toBeTruthy();
+
+      drawer.rerender(reader(VER_ID));
+      await tick(1000);
+      await tick(1000);
+      expect(screen.queryByText(/couldn't match this confirmation/)).toBeNull();
+      expect(screen.getByText(unchecked)).toBeTruthy();
       fireEvent.click(screen.getByRole("button", { name: "All pages" }));
       await tick(1000);
       await tick(1000);
@@ -1295,7 +1367,7 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
     const onChanged = vi.fn<() => void>();
 
     const { rerender } = render(
-      <DocumentPublishControls
+      <StandalonePublishControls
         headAvailable
         apiRoute="/web-studio/api"
         docKind="page"
@@ -1320,7 +1392,7 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
     expect(screen.queryByRole("button", { name: "Publish" })).toBeNull();
 
     rerender(
-      <DocumentPublishControls
+      <StandalonePublishControls
         headAvailable
         apiRoute="/web-studio/api"
         docKind="page"
@@ -1540,7 +1612,7 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
       } = {},
     ) => {
       render(
-        <DocumentPublishControls
+        <StandalonePublishControls
           headAvailable
           apiRoute="/web-studio/api"
           docKind={docKind}
@@ -1800,7 +1872,7 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
     });
 
     const controls = (releaseId: string, headRevision: number) => (
-      <DocumentPublishControls
+      <StandalonePublishControls
         headAvailable
         apiRoute="/web-studio/api"
         docKind="page"
@@ -1857,7 +1929,7 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
 
   it("3b publish help: before a publish is confirmed, the dialog states what the name check refuses and what it does not catch, and the confirm button is described by it", async () => {
     render(
-      <DocumentPublishControls
+      <StandalonePublishControls
         headAvailable
         apiRoute="/web-studio/api"
         docKind="page"
@@ -1913,7 +1985,7 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
   it("B7: DocumentPublishControls omits visibility reach choice for navigation and publishes as listed even without an org default", async () => {
     const onChanged = vi.fn<() => void>();
     render(
-      <DocumentPublishControls
+      <StandalonePublishControls
         headAvailable
         apiRoute="/web-studio/api"
         docKind="navigation"
@@ -2917,6 +2989,8 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
     };
 
     function EditorWithPortaledControls({ modified }: { modified: boolean }) {
+      const [publishNotice] = useState(createPublishNotice);
+
       const [publishTarget, setPublishTarget] =
         useState<HTMLSpanElement | null>(null);
 
@@ -2932,6 +3006,7 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
             {publishTarget
               ? createPortal(
                   <DocumentPublishControls
+                    publishNotice={publishNotice}
                     headAvailable
                     apiRoute="/web-studio/api"
                     docKind="page"

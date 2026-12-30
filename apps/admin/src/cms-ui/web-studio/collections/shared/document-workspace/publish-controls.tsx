@@ -52,7 +52,7 @@ import {
 } from "../../../shell/web-studio-save-status";
 import { readInstant } from "../../../../../cms/stale-document";
 
-import { hidePublishNotice, showPublishNotice } from "./publish-notice";
+import type { createPublishNotice } from "./publish-notice";
 import {
   checkConfirmation,
   submitConfirmation,
@@ -80,6 +80,7 @@ export type DocumentPublishControlsProps = {
   modified: boolean;
   headState: DocumentReleaseHeadPayload;
   headAvailable: boolean;
+  publishNotice: ReturnType<typeof createPublishNotice>;
   onAccessDenied?: () => void;
   onChanged: () => void;
 };
@@ -303,6 +304,7 @@ function ScopedPublishControls({
   modified,
   headState,
   headAvailable,
+  publishNotice,
   onAccessDenied,
   onChanged,
 }: DocumentPublishControlsProps & { scope: string }) {
@@ -357,7 +359,7 @@ function ScopedPublishControls({
     saved: Question,
     fromRead = false,
   ) => {
-    hidePublishNotice();
+    publishNotice.hide();
     setBusy(false);
     setProgress("");
     setAnswerLost(result.kind === "unknown");
@@ -395,7 +397,7 @@ function ScopedPublishControls({
         setNotice(result.message);
         announce(result.message);
       } else if (result.message) {
-        showPublishNotice(result.message);
+        publishNotice.show(result.message);
       }
 
       return;
@@ -429,7 +431,7 @@ function ScopedPublishControls({
   useEffect(() => {
     const controller = new AbortController();
     lifetime.current = controller;
-    hidePublishNotice();
+    publishNotice.hide();
     const saved = recoverQuestion(scope);
 
     if (saved) {
@@ -444,7 +446,7 @@ function ScopedPublishControls({
       controller.abort();
       menuRead.current?.abort();
     };
-  }, [scope]);
+  }, [publishNotice, scope]);
 
   const focusRetry = useCallback(
     (button: HTMLButtonElement | null) => {
