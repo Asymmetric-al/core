@@ -13,4 +13,4 @@
 | `tenant_guard.read_data_import(uuid, uuid)`                                                     | DEFINER  | `tenant_guard` (owner), `authenticated` |
 | `tenant_guard.read_data_imports(uuid, boolean, text, text, uuid, date, date, integer, integer)` | DEFINER  | `tenant_guard` (owner), `authenticated` |
 
-Migration `20270357468400_al2543_long_files.sql` maintains totals for the checked revision under the import lock. The reader still checks the assignment and reads matches live. `shown_import_status` is new: it gives the list and the page of an import one status, and an import whose file can't be read any more is a draft that waits for another file. The other functions keep their signatures, owners and grants.
+Migration `20270357366699_al2543_long_files.sql` maintains totals for the checked revision under the import lock. The reader still checks the assignment and reads matches live. `shown_import_status` is new: it gives the list and the page of an import one status, and an import whose file can't be read any more is a draft that waits for another file. The other functions keep their signatures, owners and grants.

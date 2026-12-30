@@ -7,7 +7,7 @@
 --
 -- Recovery. A second run stops at CREATE TABLE (42P07). This check is true after commit:
 -- SELECT to_regclass('public.imports_migration_review_counts') IS NOT NULL;
--- Down: rollback_20270357468400_al2543_long_files.sql
+-- Down: rollback_20270357366699_al2543_long_files.sql
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 SET LOCAL search_path = '';

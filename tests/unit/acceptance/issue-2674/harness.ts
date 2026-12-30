@@ -41,12 +41,12 @@ export function migrationBody(file: string) {
 }
 
 const LATER_WORKFLOW_READERS_NEWEST_FIRST = [
-  "20270357468600_al2580_one_summary.sql",
-  "20270357468500_al2566_follow_only.sql",
-  "20270357468400_al2543_long_files.sql",
-  "20270357468300_al2569_review_and_filing.sql",
-  "20270357366682_al2543_import_rights.sql",
-  "20270357366681_al2567_plan_edits.sql",
+  "20270357366701_al2580_one_summary.sql",
+  "20270357366700_al2566_follow_only.sql",
+  "20270357366699_al2543_long_files.sql",
+  "20270357366698_al2569_review_and_filing.sql",
+  "20270357366697_al2543_import_rights.sql",
+  "20270357366696_al2567_plan_edits.sql",
   "20270357366679_al3339_inbound_dispatch_order.sql",
   "20270357366678_al2564_xlsx_files.sql",
   "20270357366677_al2576_every_end.sql",
