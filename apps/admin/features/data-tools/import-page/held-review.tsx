@@ -178,6 +178,9 @@ const allRows = ({ pages }: HeldPages) => {
   };
 };
 
+const stillHidden = (last: HeldPages | undefined) =>
+  last !== undefined && sightOf(last.pages) === "hidden" ? last : undefined;
+
 const without = (row: number) => (known: HeldPages | undefined) =>
   known && {
     ...known,
@@ -207,6 +210,7 @@ function useHeldRows(
     initialPageParam: 0,
     getNextPageParam: ({ nextAfterRow }) => nextAfterRow,
     select: allRows,
+    placeholderData: view.hidden ? stillHidden : undefined,
     enabled: isOpen,
     retry: askAgain,
     gcTime: 0,

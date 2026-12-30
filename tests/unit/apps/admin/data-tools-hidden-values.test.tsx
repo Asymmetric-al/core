@@ -317,8 +317,13 @@ describe("#2584 the results while values are hidden", () => {
           valuesHidden: true,
         }),
       );
-      await press(button(REVIEW_WORDS.showMore));
+      const more = button(REVIEW_WORDS.showMore);
+      more.focus();
+      await press(more);
 
+      expect(document.activeElement).toBe(
+        screen.getByRole("heading", { name: HELD_REVIEW_WORDS.title }),
+      );
       expectNothingTold();
       expect(document.body.textContent).not.toMatch(/(?:File|Asym) \d/);
       expect(remembered()).not.toMatch(/(?:File|Asym) \d/);
