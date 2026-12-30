@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { setTimeout as wait } from "node:timers/promises";
 
 import { Client } from "pg";
 import {
@@ -10,9 +11,11 @@ import {
   expect,
   it,
   test,
+  vi,
 } from "vitest";
 
 import { removeTenantsAndLogins } from "../issue-2681/money-proofs-lane-harness";
+import { readBlockingPids } from "../issue-2681/postgres-result";
 import {
   ADMIN_URL,
   IN_MIGRATE_JOB,
@@ -58,6 +61,7 @@ const STOPPED = { ok: false, code: "55000", hint: "AGENT_STOPPED" };
 const NOT_LIVE = { ok: false, code: "42501" };
 
 const STOP_LIMIT_MS = 3000;
+const QUEUE_SETUP_MS = 5000;
 
 const newWorld: Work<World> = async (db) => ({
   ...(await administrators(db)),
@@ -321,7 +325,8 @@ describe.skipIf(!ADMIN_URL)(
     it("stops an agent whose requests overlap without a gap, before any later request", async () => {
       const agent = await committed((db) => made(db, world().anna));
       const claim = claimOf(agent.id);
-      const stopPid = await pidOf(right);
+      const holder = new Client({ connectionString: ADMIN_URL });
+      const stopper = new Client({ connectionString: ADMIN_URL });
       const delayed = new Client({ connectionString: ADMIN_URL });
 
       const others = Array.from(
@@ -330,26 +335,46 @@ describe.skipIf(!ADMIN_URL)(
       );
 
       const workers = [delayed, ...others];
+      const lanes = [holder, stopper, ...workers];
       const queued: Promise<Attempt>[] = [];
-      let stopping: Promise<Attempt> | undefined;
+      const deadline = new AbortController();
 
-      const waitsFor = async (pid: number, blockers: number[]) => {
-        await expect
-          .poll(
-            async () =>
-              (await one(admin, "SELECT pg_blocking_pids($1) AS pids", [pid]))
-                .pids,
-            { timeout: STOP_LIMIT_MS },
-          )
-          .toEqual(expect.arrayContaining(blockers));
+      const waitsFor = async (
+        request: Promise<Attempt>,
+        pid: number,
+        blockers: number[],
+      ) => {
+        const seen = await vi.waitUntil(
+          async () => {
+            const answer = await Promise.race([
+              request,
+              one(admin, "SELECT pg_blocking_pids($1) AS pids", [pid]).then(
+                ({ pids }) => readBlockingPids(pids),
+              ),
+            ]);
+
+            if (!Array.isArray(answer)) {
+              throw new TypeError(
+                "The request finished before it joined the queue",
+              );
+            }
+
+            return answer.length > 0 && answer;
+          },
+          { timeout: QUEUE_SETUP_MS },
+        );
+
+        const byPid = (a: number, b: number) => a - b;
+        expect(seen.toSorted(byPid)).toEqual(blockers.toSorted(byPid));
       };
 
       try {
-        await expect(actAsAgent(left, claim)).resolves.toMatchObject(OK);
-
-        for (const db of workers) {
+        for (const db of lanes) {
           await db.connect();
           await db.query("BEGIN");
+        }
+
+        for (const db of [holder, ...workers]) {
           await expect(actAsAgent(db, claim)).resolves.toMatchObject(OK);
         }
 
@@ -358,25 +383,39 @@ describe.skipIf(!ADMIN_URL)(
         await enterAs(delayed, "tenant_guard", claim.tenant);
 
         const delayedPid = await pidOf(delayed);
-        const active = await Promise.all([left, ...others].map(pidOf));
-        const started = performance.now();
-        stopping = stopAgent(right, world().ben, agent.id);
-        await waitsFor(stopPid, active);
+        const active = await Promise.all([holder, ...others].map(pidOf));
+        const stopPid = await pidOf(stopper);
+        const stopping = stopAgent(stopper, world().ben, agent.id);
+        await waitsFor(stopping, stopPid, active);
 
-        queued.push(lockAgent(delayed, claim));
-        await waitsFor(delayedPid, [stopPid]);
+        const late = lockAgent(delayed, claim);
+        queued.push(late);
+        await waitsFor(late, delayedPid, [stopPid]);
 
         for (const db of others) {
           await db.query("COMMIT");
           await db.query("BEGIN");
           const pid = await pidOf(db);
-          queued.push(actAsAgent(db, claim));
-          await waitsFor(pid, [stopPid]);
+          const next = actAsAgent(db, claim);
+          queued.push(next);
+          await waitsFor(next, pid, [stopPid]);
         }
 
-        await left.query("COMMIT");
-        await expect(stopping).resolves.toMatchObject(OK);
-        await right.query("COMMIT");
+        const finishStop = async () => {
+          await holder.query("COMMIT");
+          const result = await stopping;
+          await stopper.query("COMMIT");
+
+          return result;
+        };
+
+        const started = performance.now();
+        await expect(
+          Promise.race([
+            finishStop(),
+            wait(STOP_LIMIT_MS, "stop timed out", { signal: deadline.signal }),
+          ]),
+        ).resolves.toMatchObject(OK);
         expect(performance.now() - started).toBeLessThan(STOP_LIMIT_MS);
 
         await expect(
@@ -393,12 +432,8 @@ describe.skipIf(!ADMIN_URL)(
           await expect(actAsAgent(db, claim)).resolves.toMatchObject(REFUSED);
         }
       } finally {
-        await Promise.all([
-          left.query("ROLLBACK"),
-          Promise.allSettled(queued),
-          ...workers.map((db) => db.end()),
-        ]);
-        await stopping;
+        deadline.abort();
+        await Promise.all(lanes.map((db) => db.end()));
       }
     }, 30_000);
 
