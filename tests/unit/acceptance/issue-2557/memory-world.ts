@@ -105,6 +105,20 @@ const NOBODY = { new: 0, updates: 0, replaces: undefined };
 
 const ONLY_RUN = [{ key: "imports.run" }];
 
+const placedSchema = z.array(
+  z.looseObject({ column: z.number(), field: z.string().nullish() }),
+);
+
+const modesFor = ({ column_modes: modes }: PlannedImport, columns: Json) => {
+  const placed = placedSchema.parse(columns);
+
+  const kept = (modes ?? []).filter(({ column, field }) =>
+    placed.some((each) => each.column === column && each.field === field),
+  );
+
+  return kept.length === 0 ? null : kept;
+};
+
 const needsOf = (plan: Plan) =>
   replacedIn(plan).length === 0
     ? ONLY_RUN
@@ -2984,6 +2998,7 @@ export function memoryWorld(
         ...planGone(row),
         ...NO_CHECK,
         ...(!isChoice && { file_choice: null }),
+        column_modes: known === undefined ? null : modesFor(row, columns),
         mapping_version: mappings.length,
         source_namespace_id: sent?.mappingOnly ? null : namespaceId,
         reviewed_plan_revision: nextReviewed,
@@ -3050,11 +3065,7 @@ export function memoryWorld(
       };
     }
 
-    const known = (row.column_modes ?? []).filter(({ column, field }) =>
-      columns.columns.some(
-        (each) => each.column === column && each.field === field,
-      ),
-    );
+    const known = modesFor(row, columns.columns) ?? [];
 
     const before = known.find(({ column }) => column === number)?.mode;
 

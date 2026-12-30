@@ -6,11 +6,31 @@ import {
   IMPORT_WORDS,
   WAITING_WORDS,
 } from "../../../../packages/api/src/admin/imports-migration/import-words";
-import { pressConfirm, readImport, target } from "../issue-2557/harness";
+import {
+  checkRows,
+  confirmHeader,
+  pressConfirm,
+  readImport,
+  saved,
+  target,
+  upload,
+} from "../issue-2557/harness";
 import type { World } from "../issue-2557/harness";
 import { failingOnce, recoverImport } from "../issue-2557/job-scenarios";
+import {
+  nameSheetRow,
+  readSheet,
+  rowsOf,
+  uploadWorkbook,
+} from "../issue-2564/harness";
 import { idOf } from "../issue-2568/known-people";
-import { REPLACE, replaceStage, WITHOUT_REPLACE } from "./replace-stage";
+import {
+  columnsOf,
+  fileOf,
+  REPLACE,
+  replaceStage,
+  WITHOUT_REPLACE,
+} from "./replace-stage";
 import type { ReplaceStage, Row } from "./replace-stage";
 
 const NEXT_CHECK = "The next check shows how many existing values will change.";
@@ -1196,6 +1216,153 @@ export function describeReplace(
         await r.work();
         expect(employers()).toEqual(["Northside", "Northside"]);
         await expect(r.world.outcomes(id)).resolves.toHaveLength(2);
+      });
+    });
+
+    describe("the columns the choice was made for", () => {
+      const rows: readonly Row[] = [
+        { first_name: "Ana", employer: "Northside", job: "Baker" },
+      ];
+
+      const modesOf = async (importId: string) => {
+        const { columnModes } = await r.view(importId);
+
+        return columnModes.map(({ label, mode }) => [label, mode]);
+      };
+
+      const confirmFields = async (
+        importId: string,
+        given = rows,
+        fields: Readonly<Record<string, string>> = {},
+      ) =>
+        await checkRows(
+          r.s,
+          target(
+            saved(
+              await r.s.commands.confirmColumns(r.s.caller(), {
+                ...target(await readImport(r.s, importId)),
+                columns: columnsOf(given, fields),
+              }),
+            ),
+          ),
+        );
+
+      const replacingAndIgnoring = async (importId: string) => {
+        await r.choose(importId, "employer");
+        await r.choose(importId, "job", "ignore");
+        await r.checkAgain(importId);
+      };
+
+      const NONE = [
+        ["First name", "fill_empty"],
+        ["Employer", "fill_empty"],
+        ["Job title", "fill_empty"],
+      ];
+
+      const CHOSEN = [
+        ["First name", "fill_empty"],
+        ["Employer", "replace"],
+        ["Job title", "ignore"],
+      ];
+
+      it("keeps every choice when the same columns are confirmed again", async () => {
+        const { id } = await r.plan(rows);
+        await replacingAndIgnoring(id);
+        await confirmFields(id);
+
+        await expect(modesOf(id)).resolves.toEqual(CHOSEN);
+      });
+
+      it("keeps the choice of a column that stays while another one changes", async () => {
+        const { id } = await r.plan(rows);
+        await replacingAndIgnoring(id);
+        await confirmFields(id, rows, { job: "phone" });
+
+        await expect(modesOf(id)).resolves.toEqual([
+          ["First name", "fill_empty"],
+          ["Employer", "replace"],
+          ["Phone", "fill_empty"],
+        ]);
+      });
+
+      it("forgets every choice with another file, also when its columns are the same", async () => {
+        const { id } = await r.plan(rows);
+        await replacingAndIgnoring(id);
+
+        const uploaded = saved(
+          await upload(
+            r.s,
+            await readImport(r.s, id),
+            fileOf([
+              { first_name: "Ana", employer: "Eastside", job: "Cook" },
+              { first_name: "Ben", employer: "Eastside", job: "Cook" },
+            ]),
+          ),
+        );
+
+        saved(await confirmHeader(r.s, uploaded, 1));
+        await confirmFields(id);
+
+        await expect(modesOf(id)).resolves.toEqual(NONE);
+      });
+
+      it("forgets every choice with another sheet of the same file", async () => {
+        const sheetOf = (name: string) => ({
+          name,
+          rows: rowsOf(
+            fileOf(rows)
+              .split("\n")
+              .map((line) => line.split(",")),
+          ),
+        });
+
+        const { id } = await uploadWorkbook(r.s, {
+          sheets: [sheetOf("May"), sheetOf("June")],
+        });
+
+        const openSheet = async (sheet: number) => {
+          saved(await readSheet(r.s, await readImport(r.s, id), sheet));
+          saved(await nameSheetRow(r.s, await readImport(r.s, id), sheet, 1));
+
+          await confirmFields(id);
+        };
+
+        await openSheet(1);
+        await replacingAndIgnoring(id);
+        await expect(modesOf(id)).resolves.toEqual(CHOSEN);
+        await openSheet(2);
+        await expect(modesOf(id)).resolves.toEqual(NONE);
+        await openSheet(1);
+        await expect(modesOf(id)).resolves.toEqual(NONE);
+      });
+
+      it("never brings a choice back after the column went to another field", async () => {
+        const { id } = await r.plan(rows);
+        await replacingAndIgnoring(id);
+        await confirmFields(id, rows, { employer: "job", job: "employer" });
+        await expect(modesOf(id)).resolves.toEqual([
+          ["First name", "fill_empty"],
+          ["Job title", "fill_empty"],
+          ["Employer", "fill_empty"],
+        ]);
+        await confirmFields(id);
+
+        await expect(modesOf(id)).resolves.toEqual(NONE);
+      });
+
+      it("never brings a choice back after a saved draft gave the column to another field", async () => {
+        const { id } = await r.plan(rows);
+        await replacingAndIgnoring(id);
+
+        saved(
+          await r.s.commands.saveColumns(r.s.caller(), {
+            ...target(await readImport(r.s, id)),
+            columns: columnsOf(rows, { employer: "tag", job: "phone" }),
+          }),
+        );
+        await confirmFields(id);
+
+        await expect(modesOf(id)).resolves.toEqual(NONE);
       });
     });
 

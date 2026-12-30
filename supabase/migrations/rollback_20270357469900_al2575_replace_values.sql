@@ -1397,6 +1397,340 @@ BEGIN
 END;
 $function$;
 
+CREATE OR REPLACE FUNCTION tenant_guard.record_data_import_columns(p_tenant_id uuid, p_operation_id uuid, p_import_id uuid, p_expected_revision integer, p_header_row integer, p_separator text, p_text_encoding text, p_columns jsonb, p_confirmed boolean, p_source_namespace_id uuid)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+DECLARE
+  v_ctx tenant_guard.command_context;
+  v_environment text;
+  v_on boolean;
+  v_import public.imports_migration_imports%ROWTYPE;
+  v_step public.imports_migration_import_steps%ROWTYPE;
+  v_version integer;
+  v_source_namespace_id uuid;
+  v_earlier jsonb;
+  v_columns jsonb;
+  v_person_id uuid;
+  v_now timestamptz;
+  v_sheet integer;
+  v_sheet_name text;
+  v_reviewed_sheet_name text;
+  v_sets_aside boolean;
+  v_name text;
+  v_file_choice jsonb;
+  v_review_first boolean;
+  v_choice_keys text[];
+  v_offer jsonb;
+BEGIN
+  v_ctx := tenant_guard.begin_human_command(p_tenant_id, 'imports.prepare');
+  PERFORM tenant_guard.lock_live_assignment(v_ctx, 'imports.prepare');
+
+  IF pg_catalog.current_setting('transaction_isolation') <> 'read committed' THEN
+    RAISE EXCEPTION 'read_committed_required' USING ERRCODE = '25001';
+  END IF;
+
+  v_environment := private.imports_environment();
+  v_columns := p_columns;
+  v_offer := p_columns -> 'remembered';
+  v_name := CASE
+    WHEN p_columns @> '{"fileChoice": true}' THEN 'file_choice_saved'
+    WHEN p_confirmed THEN 'columns_confirmed'
+    WHEN p_columns @> '{"choices": true}' THEN 'columns_saved'
+    ELSE 'header_confirmed'
+  END;
+  -- What Confirm of a header row does not decide.
+  v_choice_keys := ARRAY['field', 'chosen', 'reason', 'rules', 'fromAddressService', 'examples', 'found'];
+
+  SELECT i.*
+    INTO v_import
+    FROM public.imports_migration_imports AS i
+   WHERE i.tenant_id = v_ctx.tenant_id
+     AND i.environment = v_environment
+     AND i.id = p_import_id
+     FOR UPDATE OF i;
+
+  IF NOT FOUND THEN
+    RETURN pg_catalog.jsonb_build_object('outcome', 'not_found');
+  END IF;
+
+  SELECT s.is_on
+    INTO v_on
+    FROM public.imports_migration_switch_changes AS s
+   WHERE s.tenant_id = v_ctx.tenant_id
+     AND s.environment = v_environment
+     AND s.target = v_import.kind
+   ORDER BY s.revision DESC
+   LIMIT 1;
+
+  IF v_on IS NOT TRUE THEN
+    RETURN pg_catalog.jsonb_build_object('outcome', 'not_switched_on');
+  END IF;
+
+  SELECT s.*
+    INTO v_step
+    FROM public.imports_migration_import_steps AS s
+   WHERE s.tenant_id = v_ctx.tenant_id
+     AND s.environment = v_environment
+     AND s.operation_id = p_operation_id;
+
+  IF FOUND THEN
+    IF v_step.import_id <> v_import.id OR v_step.step <> v_name THEN
+      RAISE EXCEPTION 'operation_id_is_used' USING ERRCODE = '22023';
+    END IF;
+
+    RETURN pg_catalog.jsonb_build_object('outcome', 'existing', 'import', tenant_guard.import_for_assignment(v_import, v_ctx.assignment_id));
+  END IF;
+
+  IF v_import.revision IS DISTINCT FROM p_expected_revision
+     OR v_import.confirmed_at IS NOT NULL
+     OR v_import.file_id IS NULL THEN
+    RETURN pg_catalog.jsonb_build_object('outcome', 'changed_elsewhere');
+  END IF;
+
+  IF v_name = 'file_choice_saved' THEN
+    SELECT pg_catalog.jsonb_build_object(
+             'file_id', u.id, 'read_revision', u.read_revision, 'separator', p_separator, 'header_row', p_header_row)
+      INTO v_file_choice
+      FROM public.imports_migration_uploads AS u
+     WHERE u.tenant_id = v_import.tenant_id
+       AND u.environment = v_import.environment
+       AND u.id = v_import.file_id;
+
+    IF v_file_choice = v_import.file_choice THEN
+      RETURN pg_catalog.jsonb_build_object('outcome', 'existing', 'import', tenant_guard.import_for_assignment(v_import, v_ctx.assignment_id));
+    END IF;
+
+    UPDATE public.imports_migration_imports AS i
+       SET file_choice = v_file_choice,
+           revision = i.revision + 1,
+           updated_at = pg_catalog.clock_timestamp()
+     WHERE i.tenant_id = v_import.tenant_id
+       AND i.environment = v_import.environment
+       AND i.id = v_import.id
+    RETURNING i.* INTO v_import;
+
+    INSERT INTO public.imports_migration_import_steps (
+      tenant_id, environment, import_id, revision, operation_id, step, actor_id, retention_class
+    )
+    VALUES (
+      v_import.tenant_id, v_import.environment, v_import.id, v_import.revision, p_operation_id,
+      v_name, v_ctx.actor_id, 'run_evidence'
+    );
+
+    RETURN pg_catalog.jsonb_build_object('outcome', 'recorded', 'import', tenant_guard.import_for_assignment(v_import, v_ctx.assignment_id));
+  END IF;
+
+  v_source_namespace_id := CASE v_name
+    WHEN 'columns_confirmed' THEN CASE
+      WHEN (p_columns @> '{"mappingOnly":true}') IS NOT TRUE THEN p_source_namespace_id END
+    WHEN 'columns_saved' THEN coalesce(p_source_namespace_id, v_import.source_namespace_id)
+  END;
+
+  IF pg_catalog.jsonb_typeof(p_columns) = 'object'
+     AND (p_columns -> 'resetEdits' = 'true'::jsonb OR v_name = 'columns_saved' OR v_offer IS NOT NULL OR p_columns @> '{"mappingOnly":true}')
+     AND pg_catalog.jsonb_typeof(p_columns -> 'columns') = 'array' THEN
+    v_sets_aside := p_columns @> '{"resetEdits": true}';
+    p_columns := p_columns -> 'columns';
+    v_columns := p_columns;
+  END IF;
+
+  v_review_first := v_sets_aside IS NOT TRUE AND (EXISTS (
+      SELECT FROM private.import_mapped_edits AS e
+       WHERE e.tenant_id = v_import.tenant_id AND e.environment = v_import.environment
+         AND e.import_id = v_import.id AND e.file_id = v_import.file_id
+         AND e.mapping_version = v_import.mapping_version)
+      OR EXISTS (
+        SELECT FROM public.imports_migration_plan_revisions AS p
+         WHERE p.tenant_id = v_import.tenant_id AND p.environment = v_import.environment
+           AND p.import_id = v_import.id AND p.revision = v_import.plan_revision
+           AND p.mapping_version = v_import.mapping_version AND p.content::jsonb ->> 'hasEdits' = 'true'));
+
+  IF p_source_namespace_id IS NOT NULL AND NOT EXISTS (
+    SELECT FROM public.imports_migration_source_namespaces AS n
+     WHERE n.tenant_id = v_import.tenant_id
+       AND n.environment = v_import.environment
+       AND n.id = p_source_namespace_id) THEN
+    RETURN pg_catalog.jsonb_build_object('outcome', 'source_not_found');
+  END IF;
+
+  SELECT coalesce(pg_catalog.max(m.version), 0) + 1
+    INTO v_version
+    FROM public.imports_migration_mapping_versions AS m
+   WHERE m.tenant_id = v_import.tenant_id
+     AND m.environment = v_import.environment
+     AND m.import_id = v_import.id;
+
+  IF pg_catalog.jsonb_typeof(p_columns) = 'array' AND EXISTS (
+    SELECT
+      FROM pg_catalog.jsonb_array_elements(p_columns) AS c (item)
+     WHERE c.item #> '{rules,override}' IS NOT NULL
+  ) THEN
+    IF EXISTS (
+      SELECT
+        FROM pg_catalog.jsonb_array_elements(p_columns) AS c (item)
+       WHERE c.item #> '{rules,override}' IS NOT NULL
+         AND (pg_catalog.jsonb_typeof(c.item #> '{rules,override,reason}') = 'string'
+              AND pg_catalog.char_length(pg_catalog.btrim(c.item #>> '{rules,override,reason}', E' \t\r\n'))
+                  BETWEEN 1 AND 500) IS NOT TRUE
+    ) THEN
+      RAISE EXCEPTION 'override_reason_is_not_usable' USING ERRCODE = '22023';
+    END IF;
+
+    v_person_id := private.caller_profile_id();
+
+    IF v_person_id IS NULL THEN
+      RAISE EXCEPTION 'tenant_guard: the caller has no profile' USING ERRCODE = '42501';
+    END IF;
+
+    v_now := pg_catalog.clock_timestamp();
+
+    SELECT m.columns
+      INTO v_earlier
+      FROM public.imports_migration_mapping_versions AS m
+     WHERE m.tenant_id = v_import.tenant_id
+       AND m.environment = v_import.environment
+       AND m.import_id = v_import.id
+       AND m.version = v_import.mapping_version;
+
+    SELECT pg_catalog.jsonb_agg(
+             CASE
+               WHEN c.item #> '{rules,override}' IS NULL THEN c.item
+               ELSE pg_catalog.jsonb_set(
+                      c.item, '{rules,override}',
+                      coalesce(
+                        (SELECT e.item #> '{rules,override}'
+                           FROM pg_catalog.jsonb_array_elements(v_earlier) AS e (item)
+                          WHERE e.item -> 'column' = c.item -> 'column'
+                            AND e.item -> 'header' = c.item -> 'header'
+                            AND e.item #>> '{rules,override,reason}'
+                                = pg_catalog.btrim(c.item #>> '{rules,override,reason}', E' \t\r\n')
+                          LIMIT 1),
+                        pg_catalog.jsonb_build_object(
+                          'reason', pg_catalog.btrim(c.item #>> '{rules,override,reason}', E' \t\r\n'),
+                          'by', v_person_id,
+                          'at', v_now)))
+             END
+             ORDER BY c.place)
+      INTO v_columns
+      FROM pg_catalog.jsonb_array_elements(p_columns) WITH ORDINALITY AS c (item, place);
+  END IF;
+
+  -- The caller never names the sheet of an Excel file: it is the one the read has stored.
+  IF v_import.file_type = 'xlsx' THEN
+    SELECT u.sheet, s.sheet ->> 'name'
+      INTO v_sheet, v_sheet_name
+      FROM public.imports_migration_uploads AS u
+     CROSS JOIN LATERAL pg_catalog.jsonb_array_elements(u.sheets) AS s (sheet)
+     WHERE u.tenant_id = v_import.tenant_id
+       AND u.environment = v_import.environment
+       AND u.import_id = v_import.id
+       AND u.id = v_import.file_id
+       AND u.row_count IS NOT NULL
+       AND s.sheet ->> 'ordinal' = u.sheet::text;
+
+    IF NOT FOUND THEN
+      RETURN pg_catalog.jsonb_build_object('outcome', 'changed_elsewhere');
+    END IF;
+  END IF;
+
+  -- The same answer again changes nothing: no revision, no step and no new check.
+  IF v_sets_aside IS NOT TRUE AND EXISTS (
+    SELECT
+      FROM public.imports_migration_mapping_versions AS m
+     WHERE m.tenant_id = v_import.tenant_id
+       AND m.environment = v_import.environment
+       AND m.import_id = v_import.id
+       AND m.version = v_import.mapping_version
+       AND (m.header_row, m.separator, m.text_encoding, m.sheet)
+           IS NOT DISTINCT FROM (p_header_row, p_separator, p_text_encoding, v_sheet)
+       AND CASE
+             WHEN v_name = 'header_confirmed' THEN
+               (SELECT pg_catalog.jsonb_agg(c.item - v_choice_keys ORDER BY c.place)
+                  FROM pg_catalog.jsonb_array_elements(m.columns) WITH ORDINALITY AS c (item, place))
+               IS NOT DISTINCT FROM
+               (SELECT pg_catalog.jsonb_agg(c.item - v_choice_keys ORDER BY c.place)
+                  FROM pg_catalog.jsonb_array_elements(v_columns) WITH ORDINALITY AS c (item, place))
+             ELSE m.columns = v_columns
+                  AND (m.confirmed OR NOT p_confirmed)
+                  AND v_import.source_namespace_id IS NOT DISTINCT FROM v_source_namespace_id
+           END
+  ) THEN
+    RETURN pg_catalog.jsonb_build_object('outcome', 'existing', 'import', tenant_guard.import_for_assignment(v_import, v_ctx.assignment_id));
+  END IF;
+
+  IF v_review_first THEN
+    RAISE EXCEPTION 'review_existing_edits_first' USING ERRCODE = '22023';
+  END IF;
+
+  IF v_sheet_name IS NOT NULL AND v_import.reviewed_plan_revision IS NOT NULL THEN
+    SELECT m.sheet_name
+      INTO v_reviewed_sheet_name
+      FROM public.imports_migration_plan_revisions AS p
+      JOIN public.imports_migration_mapping_versions AS m
+        ON m.tenant_id = p.tenant_id
+       AND m.environment = p.environment
+       AND m.import_id = p.import_id
+       AND m.version = p.mapping_version
+     WHERE p.tenant_id = v_import.tenant_id
+       AND p.environment = v_import.environment
+       AND p.import_id = v_import.id
+       AND p.revision = v_import.reviewed_plan_revision;
+  END IF;
+
+  IF p_confirmed AND NOT tenant_guard.remember_import_mapping(
+       v_import, v_ctx.actor_id, p_source_namespace_id, v_version, v_columns, v_offer, NULL) THEN
+    RETURN pg_catalog.jsonb_build_object('outcome', 'changed_elsewhere');
+  END IF;
+
+  INSERT INTO public.imports_migration_mapping_versions (
+    tenant_id, environment, import_id, version, header_row, separator, text_encoding, columns,
+    confirmed, sheet, sheet_name, retention_class
+  )
+  VALUES (
+    v_import.tenant_id, v_import.environment, v_import.id, v_version, p_header_row, p_separator,
+    p_text_encoding, v_columns, p_confirmed, v_sheet, v_sheet_name, 'run_staging'
+  );
+
+  UPDATE public.imports_migration_imports AS i
+     SET mapping_version = v_version,
+         source_namespace_id = v_source_namespace_id,
+         file_choice = CASE WHEN v_name <> 'header_confirmed' THEN i.file_choice END,
+         reviewed_plan_revision = CASE
+           WHEN i.source_namespace_id IS NOT DISTINCT FROM v_source_namespace_id
+                AND (v_sheet_name IS NULL
+                     OR v_reviewed_sheet_name IS NULL
+                     OR v_sheet_name = v_reviewed_sheet_name)
+           THEN i.reviewed_plan_revision
+         END,
+         -- Decisions still carry from this plan. Its corrections never do again.
+         edits_set_aside_revision = CASE WHEN v_sets_aside THEN i.reviewed_plan_revision
+                                         ELSE i.edits_set_aside_revision END,
+         plan_revision = NULL,
+         row_count = NULL,
+         new_count = NULL,
+         needs_fixing_count = NULL,
+         revision = i.revision + 1,
+         updated_at = pg_catalog.clock_timestamp()
+   WHERE i.tenant_id = v_import.tenant_id
+     AND i.environment = v_import.environment
+     AND i.id = v_import.id
+  RETURNING i.* INTO v_import;
+
+  INSERT INTO public.imports_migration_import_steps (
+    tenant_id, environment, import_id, revision, operation_id, step, actor_id, retention_class
+  )
+  VALUES (
+    v_import.tenant_id, v_import.environment, v_import.id, v_import.revision, p_operation_id,
+    v_name, v_ctx.actor_id, 'run_evidence'
+  );
+
+  RETURN pg_catalog.jsonb_build_object('outcome', 'recorded', 'import', tenant_guard.import_for_assignment(v_import, v_ctx.assignment_id));
+END;
+$function$;
+
 RESET ROLE;
 REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
 
