@@ -1,6 +1,7 @@
 "use client";
 
 import { supportMessagesAnswerFor } from "@asym/api/admin/support-hub/answers";
+import { readRefusalKind } from "@asym/database/load-failure";
 import { useQuery } from "@tanstack/react-query";
 import * as React from "react";
 
@@ -25,6 +26,7 @@ interface UseSupportMessagesReturn {
   isLoading: boolean;
   isReady: boolean;
   isError: boolean;
+  isRefused: boolean;
   refetch: () => Promise<SupportReadOutcome>;
 }
 
@@ -117,6 +119,7 @@ export function useSupportMessages(
     isLoading: query.isLoading,
     isReady: query.isSuccess,
     isError: query.isError,
+    isRefused: readRefusalKind(query.error) !== null,
     refetch: query.refetch,
   };
 }

@@ -13,7 +13,7 @@ import {
   resolveDonorPortalContext,
 } from "./service";
 import { donorPortalPatchSchema } from "./settings-patch";
-import { readOrganizationGivingHost } from "../cms/public/site";
+import { readOrganizationGivingHost } from "../cms/organization-host";
 import { commandClient } from "../posts/command-client";
 import {
   ApiHttpError,

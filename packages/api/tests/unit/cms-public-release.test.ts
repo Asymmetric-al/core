@@ -196,6 +196,7 @@ describe("readPublicRelease", () => {
     await expect(
       readPublicRelease(HOST, "/about-us", R1, S1, GEN),
     ).resolves.toEqual({
+      audience: "public",
       family: "standard",
       title: "About our ministry",
       summary: "Who we are.",

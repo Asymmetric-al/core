@@ -70,11 +70,22 @@ describe("public-content contract package boundary", () => {
     }
   });
 
-  it("marks the entrypoint server-only", () => {
-    const index = sources.find(({ file }) => file === "index.ts");
+  const root = path.join(packageDir, "../../..");
 
-    expect(index).toBeDefined();
-    expect(index?.source).toContain('import "server-only";');
+  const manifest = packageManifestSchema.parse(
+    JSON.parse(readFileSync(path.join(root, "package.json"), "utf-8")),
+  );
+
+  it.each([
+    ...Object.entries(manifest.exports ?? {})
+      .filter(([name]) => /^\.\/cms\/public(?:\/|$)/.test(name))
+      .map(([, file]) => file),
+    "../database/supabase/anonymous.ts",
+    "./src/cms/public/website-links.ts",
+  ])("keeps %s on the server", (file) => {
+    expect(readFileSync(path.join(root, file), "utf-8")).toMatch(
+      /^import "server-only";/,
+    );
   });
 
   it("never imports Payload or app code from inside the package", () => {
@@ -118,15 +129,9 @@ describe("public-content contract package boundary", () => {
   });
 
   it("is exported as @asym/api/cms/public with the server-only dependency", () => {
-    const packageJsonPath = path.join(packageDir, "../../../package.json");
-
-    const packageJson = packageManifestSchema.parse(
-      JSON.parse(readFileSync(packageJsonPath, "utf-8")),
-    );
-
-    expect(packageJson.exports?.["./cms/public"]).toBe(
+    expect(manifest.exports?.["./cms/public"]).toBe(
       "./src/cms/public/index.ts",
     );
-    expect(packageJson.dependencies?.["server-only"]).toBeDefined();
+    expect(manifest.dependencies?.["server-only"]).toBeDefined();
   });
 });

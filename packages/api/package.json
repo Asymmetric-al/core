@@ -64,6 +64,7 @@
     "./stripe/connect": "./src/stripe/connect.ts",
     "./stripe/connect-webhook": "./src/stripe/connect-webhook.ts",
     "./stripe/payment-events-webhook": "./src/stripe/payment-events-webhook.ts",
+    "./admin/imports-migration/column-labels": "./src/admin/imports-migration/column-labels.ts",
     "./admin/imports-migration/data-tools-access": "./src/admin/imports-migration/data-tools-access.ts",
     "./admin/imports-migration/data-tools-area": "./src/admin/imports-migration/data-tools-area.ts",
     "./admin/imports-migration/data-tools-levels": "./src/admin/imports-migration/data-tools-levels.ts",

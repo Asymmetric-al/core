@@ -1,4 +1,4 @@
-import { createAnonymousClient } from "@asym/database/supabase/server";
+import { createAnonymousClient } from "@asym/database/supabase/anonymous";
 import { rpcArgs, toJson } from "@asym/database/types";
 import { clientEnv } from "@asym/env";
 import { z } from "zod";

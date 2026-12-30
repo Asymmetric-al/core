@@ -163,6 +163,10 @@ const CLIENT_MODULE = "packages/ui/components/example.tsx";
 const USE_CLIENT = '"use client";\n\n';
 
 const FOLLOWED = {
+  "the anonymous server client in a client module": {
+    file: CLIENT_MODULE,
+    source: `${USE_CLIENT}import { createAnonymousClient } from "@asym/database/supabase/anonymous";`,
+  },
   "createBrowserClient named on any line": {
     file: PACKAGE_FILE,
     source: "export const client = createBrowserClient(url, key);\n",

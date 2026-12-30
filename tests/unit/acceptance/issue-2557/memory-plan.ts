@@ -276,34 +276,91 @@ const emailFieldsSchema = z.object({
   fields: z.array(z.looseObject({ key: text, kind: text })),
 });
 
-export function peopleIn(plan: Plan) {
-  const rows = [...plan.rows.values()];
+export function peopleIn(
+  plan: Plan,
+  isWritable: (staged: StagedRow) => boolean = () => true,
+  isLeftOut: (key: string) => boolean = () => false,
+  bindsSource = true,
+) {
+  const rows = [...plan.rows.values()].filter(isWritable);
   const added = rows.filter(({ planned }) => planned === "new");
 
+  const { fields } = emailFieldsSchema.parse(columnUse(plan));
+
   const emails = new Set(
-    emailFieldsSchema
-      .parse(columnUse(plan))
-      .fields.flatMap(({ key, kind }) => (kind === "email" ? [key] : [])),
+    fields.flatMap(({ key, kind }) =>
+      kind === "email" && !isLeftOut(key) ? [key] : [],
+    ),
   );
 
-  const isKnownBy = ({ content }: StagedRow) =>
-    content.effects.some(({ field }) => emails.has(text.parse(field)));
+  const keysBySource = new Map<string, Set<string>>();
+  const withoutSource = new Set<string>();
+  const firstByKey = new Map<string, string | null>();
+
+  for (const {
+    content: { effects, ordinal },
+    source_id: id,
+  } of added) {
+    const first = effects.find(
+      ({ field }) => field === "first_name" && !isLeftOut(field),
+    );
+
+    const email = effects.find(({ field }) => emails.has(text.parse(field)));
+
+    const key =
+      first === undefined || email === undefined
+        ? String(ordinal)
+        : JSON.stringify([
+            first.value.trim().toLowerCase(),
+            email.value.trim().toLowerCase(),
+          ]);
+
+    const source = bindsSource ? id : null;
+
+    if (!firstByKey.has(key)) {
+      firstByKey.set(key, source);
+    }
+
+    if (source === null) {
+      withoutSource.add(key);
+    } else {
+      const keys = keysBySource.get(source) ?? new Set<string>();
+      keys.add(key);
+      keysBySource.set(source, keys);
+    }
+  }
+
+  const updates = rows.filter(writesToMatch);
+  const targets = new Map<string, string | null>();
+
+  for (const { source_id: source, record_id: target } of updates) {
+    if (!bindsSource || source === null) {
+      continue;
+    }
+
+    if (
+      keysBySource.has(source) ||
+      (targets.has(source) && targets.get(source) !== target)
+    ) {
+      return { new: 0, updates: 0, source_conflict: true };
+    }
+
+    targets.set(source, target);
+  }
+
+  const sources = [...keysBySource.values()];
+
+  const uncertain = sources.some(
+    (keys) => keys.size > 1 && [...keys].some((key) => withoutSource.has(key)),
+  );
 
   return {
-    new: new Set(
-      added.map((staged) =>
-        JSON.stringify(
-          staged.source_id === null
-            ? [isKnownBy(staged) ? staged.content_key : staged.content.ordinal]
-            : ["source", staged.source_id],
-        ),
-      ),
-    ).size,
-    updates: new Set(
-      rows.flatMap((staged) =>
-        writesToMatch(staged) ? [staged.record_id] : [],
-      ),
-    ).size,
+    new:
+      sources.filter((keys) =>
+        [...keys].some((key) => firstByKey.get(key) !== null),
+      ).length + [...firstByKey.values()].filter((id) => id === null).length,
+    ...(uncertain && { uncertain: true }),
+    updates: new Set(updates.map(({ record_id: id }) => id)).size,
   };
 }
 
