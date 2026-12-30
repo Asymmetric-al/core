@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 
+import type { JsonObject } from "@asym/database/types";
 import * as pg from "pg";
 import {
   afterAll,
@@ -15,6 +16,7 @@ import {
 import { z } from "zod";
 
 import { IN_MIGRATE_JOB } from "../../helpers/migrate-jobs";
+import { giveImportRights } from "../issue-2543/import-rights";
 import { asService } from "../issue-2547/database-world";
 import { turnOn } from "../issue-2557/harness";
 import {
@@ -77,7 +79,10 @@ describe.skipIf(!ADMIN_URL)(
       await db.end();
     });
 
-    const accepted = async (rows: readonly number[] = [3, 5]) => {
+    const accepted = async (
+      rows: readonly number[] = [3, 5],
+      changes: JsonObject[] = [],
+    ) => {
       const world = await makeWorld();
       await turnOn(world);
       const s = await finishedWithHeld(world);
@@ -94,7 +99,7 @@ describe.skipIf(!ADMIN_URL)(
           row_number: row,
           record_id: recordIdOf(`Held${row}x`),
           prior_request_id: null,
-          changes: [],
+          changes,
           household_rows: 0,
           may_replace: false,
         })),
@@ -258,6 +263,178 @@ describe.skipIf(!ADMIN_URL)(
           review_saved_at: null,
         },
       ]);
+    });
+
+    const settleWith = (
+      fence: Awaited<ReturnType<typeof claim>>,
+      result: JsonObject | null,
+      code: string | null = null,
+    ) => asService(db, SETTLE, { ...fence, p_result: result, p_code: code });
+
+    const filling = (row: number) => ({
+      row_number: row,
+      outcome: "filled_in",
+      changed: true,
+      reason_code: null,
+      added_record_id: null,
+    });
+
+    const editable = [{ field: "given_name", kept: false, result: "New" }];
+
+    const secondOf = (value: unknown, anchor: Review["anchor"]) => ({
+      ...anchor,
+      p_dispatch_request_id: z
+        .object({
+          data: z.object({
+            completion: z.object({ next_request: z.object({ id: z.guid() }) }),
+          }),
+        })
+        .parse(value).data.completion.next_request.id,
+    });
+
+    it("stores each write with its admission and replays the same successor without extending the reversal date", async () => {
+      const { anchor, s } = await accepted([3, 5], editable);
+      const first = await claim(anchor);
+      await read(first, true);
+
+      for (const wrong of [
+        { ...filling(3), changed: false, outcome: "no_change" },
+        { ...filling(3), outcome: "not_filled_in" },
+        { ...filling(3), added_record_id: randomUUID() },
+        { ...filling(3), saved_with_kept: true },
+        { ...filling(3), reason_code: "invented" },
+        filling(5),
+      ]) {
+        await expect(settleWith(first, wrong)).resolves.toMatchObject({
+          code: "22023",
+        });
+      }
+
+      const saved = await settleWith(first, filling(3));
+      expect(saved).toMatchObject({
+        data: { outcome: "recorded", code: null },
+      });
+      const next = secondOf(saved, anchor);
+
+      const date = async () =>
+        z
+          .object({ review_saved_at: z.date(), reversal_deadline: z.date() })
+          .parse(
+            (
+              await db.query(
+                "select review_saved_at, reversal_deadline from public.imports_migration_imports where id=$1",
+                [s.id],
+              )
+            ).rows[0],
+          );
+
+      const once = await date();
+      expect(once.reversal_deadline.getTime()).toBeGreaterThan(
+        once.review_saved_at.getTime(),
+      );
+      await expect(
+        asService(db, "claim_workflow_chunk", {
+          ...anchor,
+          p_chunk_size: 1,
+          p_lease_seconds: 60,
+        }),
+      ).resolves.toMatchObject({
+        data: {
+          outcome: "completed",
+          next_request: { id: next.p_dispatch_request_id },
+        },
+      });
+      const second = await claim(next);
+      await expect(read(second, true)).resolves.toMatchObject({
+        data: { row: { ordinal: 5 } },
+      });
+      await expect(
+        settleWith(second, {
+          ...filling(5),
+          outcome: "kept",
+          saved_with_kept: true,
+        }),
+      ).resolves.toMatchObject({
+        data: { outcome: "recorded", completion: { next_request: null } },
+      });
+      await expect(date()).resolves.toEqual(once);
+
+      const lines = await db.query(
+        `select r.row_number,r.outcome,r.changed,r.captured_effects,i.reviewed_count,i.review_filled_in_count,i.review_kept_count,
+        r.import_revision=q.import_revision as original_revision from public.imports_migration_held_reviews r
+        join public.imports_migration_held_review_requests q using(tenant_id,environment,import_id,operation_id)
+        join public.imports_migration_imports i on i.tenant_id=q.tenant_id and i.environment=q.environment and i.id=q.import_id
+        where r.import_id=$1 order by r.row_number`,
+        [s.id],
+      );
+
+      const common = {
+        reviewed_count: 2,
+        review_filled_in_count: 1,
+        review_kept_count: 1,
+        changed: true,
+        captured_effects: null,
+        original_revision: true,
+      };
+
+      expect(lines.rows).toEqual([
+        { ...common, row_number: 3, outcome: "filled_in" },
+        { ...common, row_number: 5, outcome: "kept" },
+      ]);
+    });
+
+    it("rejects a made-up write on a no-change plan and sends an individual refusal to the next row", async () => {
+      const { anchor } = await accepted();
+      const first = await claim(anchor);
+      await read(first, true);
+      await expect(settleWith(first, filling(3))).resolves.toMatchObject({
+        code: "22023",
+      });
+      await expect(settleWith(first, null, "invented")).resolves.toMatchObject({
+        code: "22023",
+      });
+
+      const refused = await settleWith(
+        first,
+        null,
+        "held_row_has_closed_column",
+      );
+
+      const next = secondOf(refused, anchor);
+      await expect(read(await claim(next))).resolves.toMatchObject({
+        data: { row: { ordinal: 5 } },
+      });
+    });
+
+    it("discards a handed-out result when the reviewer loses Manage and expires the late releases", async () => {
+      const { anchor, world, s, reviewer } = await accepted([3, 5], editable);
+      const first = await claim(anchor);
+      await read(first, true);
+      await world.finishAt(s.id, new Date(Date.now() - 731 * 3_600_000));
+      await giveImportRights(db, reviewer.userId, world.A, []);
+      const refused = await read(first);
+      expect(refused).toMatchObject({ data: { refusal: "authority_lost" } });
+      expect(refused).not.toHaveProperty("data.row");
+      await expect(settleWith(first, filling(3))).resolves.toMatchObject({
+        data: { code: "authority_lost", completion: { next_request: null } },
+      });
+
+      const rows = await db.query(
+        `select h.state,h.review_code,h.review_handed_out,i.expired_count,i.reviewed_count
+          from public.imports_migration_held_rows h join public.imports_migration_imports i on i.id=h.import_id
+          where h.import_id=$1 and h.review_request_id is not null`,
+        [s.id],
+      );
+
+      expect(rows.rows).toEqual(
+        Array.from({ length: 2 }, () => ({
+          state: "expired",
+          review_code: "authority_lost",
+          review_handed_out: false,
+          expired_count: 2,
+          reviewed_count: 0,
+        })),
+      );
     });
   },
 );
