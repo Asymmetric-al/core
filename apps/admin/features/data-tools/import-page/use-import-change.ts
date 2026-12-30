@@ -38,6 +38,7 @@ export interface ImportChange<Answer extends SavedAnswer = SavedAnswer> {
     readonly sheet?: number;
   };
   readonly requiresRun?: boolean;
+  readonly refreshOnRefusal?: boolean;
   readonly carryOut: (operationId: (step: number) => string) => Promise<Answer>;
 }
 
@@ -82,7 +83,7 @@ export function useImportChange<Answer extends SavedAnswer = SavedAnswer>({
     },
     retry: (count, error) => isUnknownOutcome(error) && count < REPEATS,
     retryDelay: (count) => FIRST_WAIT_MS * 2 ** count,
-    onError: async (error, { requiresRun }) => {
+    onError: async (error, { requiresRun, refreshOnRefusal }) => {
       const partlySaved = (known.current?.ids.length ?? 0) > 1;
 
       if (!isUnknownOutcome(error)) {
@@ -106,6 +107,7 @@ export function useImportChange<Answer extends SavedAnswer = SavedAnswer>({
       }
 
       if (
+        (refreshOnRefusal && refusalOf(error) !== undefined) ||
         changedAt(error) !== undefined ||
         partlySaved ||
         known.current?.request.resume ||

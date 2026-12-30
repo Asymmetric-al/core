@@ -30,10 +30,15 @@ export const askForImportAgain = (count: number, error: Error) =>
 export const pollEvery = (
   view: ImportAnswer | undefined,
   error: Error | null,
-): number | false =>
-  view === undefined || (error !== null && !isOutage(error))
-    ? false
+): number | false => {
+  if (view === undefined || (error !== null && !isOutage(error))) {
+    return false;
+  }
+
+  return view.ownReviews?.some(({ state }) => state === "open")
+    ? 2000
     : (POLL_MS[view.status.code] ?? false);
+};
 
 export const readOnReturn = (
   view: ImportAnswer | undefined,

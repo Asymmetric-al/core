@@ -249,12 +249,19 @@ export const EXPIRED_ROW_WORDS = "Left out: not reviewed in time";
 
 export const HELD_REVIEW_WORDS = {
   title: "Held rows you can review",
-  note: "These rows match people you can open. A row you leave out changes nothing for its person, and you can't take that back.",
+  note: "Check that each row is about the person beside it. Choose each row to bring in under your name, or leave it out. You can't change a finished decision.",
   nothingLeft: "There are no more rows for you to review.",
   hidden: "Values are hidden. Switch Hide values off to review these rows.",
   notLoaded: "We couldn't load the rows you can review.",
   leftOut: "Left out by a reviewer",
   reviewed: "Reviewed",
+  checking: "Checking rows…",
+  other: "Somebody is bringing in this row.",
+  leaving: "You can leave this page while rows are brought in.",
+  stop: "Stop bringing in rows",
+  stopping: "The current row may finish.",
+  changes: "Changes and notes",
+  limit: "Choose up to 100 rows at a time.",
 } as const;
 
 export const HELD_ROW_REFUSALS = {
@@ -267,6 +274,25 @@ export const HELD_ROW_REFUSALS = {
     nextStep: "Compare the row with the person before trying again.",
   },
 } as const;
+
+export const bringInChoice = (row: number) =>
+  `Bring in row ${row} for this person`;
+
+export const bringInCount = (rows: number) =>
+  rows === 1 ? "Bring in 1 row" : `Bring in ${rows} rows`;
+
+export const rowReplacements = (values: number) =>
+  values === 1
+    ? "Replaces 1 existing value."
+    : `Replaces ${values} existing values.`;
+
+export const replacesInReview = (values: number) =>
+  values === 1
+    ? "This will replace 1 existing value."
+    : `This will replace ${values} existing values.`;
+
+export const refusedInReview = (row: number) =>
+  `Row ${row} is still held. Ask someone who may replace values to bring it in.`;
 
 export const REVIEW_RETURNED = {
   authority_lost: "You no longer have permission.",

@@ -221,17 +221,18 @@ export function Results({
     "heading" | "onRowAccess" | "refresh"
   > & { readImportAgain: () => Promise<object> }) {
   const { outcomes, plan, status, notice, end } = view;
-  const updates = plan?.updates ?? 0;
+
+  const addsOnly =
+    (plan?.updates ?? 0) === 0 &&
+    outcomes.filledIn + outcomes.notFilledIn + outcomes.allKept === 0;
+
   const ended = isEnded(status.code);
   const { done, rows, words } = progressOf(view);
   const summary = view.summary ?? [];
 
   const others = summary.filter(
     ({ code }) =>
-      code === "no_change" ||
-      code === "left_out" ||
-      code === "held" ||
-      (updates === 0 && code === "kept"),
+      code === "no_change" || code === "left_out" || code === "held",
   );
 
   const pending = summary.filter(
@@ -275,7 +276,7 @@ export function Results({
           counts={[
             [RESULT_WORDS.added, outcomes.written],
             [RESULT_WORDS.notAdded, outcomes.notWritten, "attention"],
-            ...(updates === 0
+            ...(addsOnly
               ? []
               : ([
                   [RESULT_WORDS.filledIn, outcomes.filledIn],
@@ -311,7 +312,7 @@ export function Results({
           count={outcomes.written}
           refresh={refresh}
         />
-        {updates === 0 ? null : (
+        {addsOnly ? null : (
           <>
             <OutcomeRows
               view={view}
@@ -339,7 +340,7 @@ export function Results({
         <DownloadResults key={plan?.revision} view={view} />
         <OtherRows
           title={
-            updates === 0 ? RESULT_WORDS.others : RESULT_WORDS.othersWithUpdates
+            addsOnly ? RESULT_WORDS.others : RESULT_WORDS.othersWithUpdates
           }
           groups={others}
           view={view}

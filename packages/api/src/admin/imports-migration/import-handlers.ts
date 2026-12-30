@@ -316,6 +316,8 @@ function shownImport(
     notWritten,
     cannotConfirm,
     confirmNote,
+    ownReviews,
+    stopReviewId,
     ...view
   }: ImportView,
   hidden: boolean,
@@ -324,6 +326,7 @@ function shownImport(
 
   return {
     ...view,
+    ...(!hidden && ownReviews && { ownReviews: [...ownReviews], stopReviewId }),
     hidden,
     name: shown(view.name),
     kind: kind.label,

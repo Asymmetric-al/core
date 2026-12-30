@@ -4,6 +4,7 @@ import type {
   LeftOutReason,
 } from "@asym/api/admin/imports-migration/column-labels";
 import {
+  broughtInAnswer,
   confirmedAnswer,
   editedAnswer,
   editRefusalAnswer,
@@ -97,6 +98,7 @@ type Body = Readonly<
     | boolean
     | null
     | undefined
+    | readonly HeldChoice[]
     | readonly ColumnChoice[]
     | readonly string[]
     | ImportSource
@@ -305,6 +307,40 @@ export const readHeldRows = async (
     heldRowsAnswer,
     signal,
   );
+
+export interface HeldChoice {
+  readonly row: number;
+  readonly previewId: string;
+}
+
+export const bringInHeldRows = async (
+  importId: string,
+  asked: {
+    readonly operationId: string;
+    readonly planRevision: number;
+    readonly items: readonly HeldChoice[];
+  },
+) =>
+  await writeRoute(
+    () =>
+      ownApiFetch(`${importRoute(importId)}/held-rows`, {
+        ...jsonOf({ ...asked, choice: "bring_in" }),
+        method: "POST",
+      }),
+    broughtInAnswer,
+    CHANGE_FAILED,
+  );
+
+export const stopHeldReview = async (
+  importId: string,
+  planRevision: number,
+  requestId: string,
+) =>
+  await post(`${importRoute(importId)}/held-rows`, {
+    choice: "stop",
+    planRevision,
+    requestId,
+  });
 
 export const leaveOutHeldRow = async (
   importId: string,
