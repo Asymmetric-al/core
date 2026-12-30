@@ -803,7 +803,7 @@ describe.skipIf(!ADMIN_URL)("a refund total without a list of refunds", () => {
       expect(message.settle).toBeUndefined();
     }));
 
-  const migration = "20270357366611_al3702_refund_totals.sql";
+  const migration = "20270357366674_al3702_refund_totals.sql";
 
   async function beforeUpgrade(failures: number[]) {
     await db.query(`${sqlOf(`rollback_${migration}`)}\nRESET search_path;`);

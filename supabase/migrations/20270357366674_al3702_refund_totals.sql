@@ -37,10 +37,10 @@
 -- Check begins
 -- SELECT pg_catalog.to_regprocedure('private.refund_total_readings(uuid,uuid,uuid)') IS NOT NULL AS committed;
 -- Check ends
--- Version: 20270357366611.
+-- Version: 20270357366674.
 --
 -- Grants: docs/security/function-execute-grants/al-3702-refund-totals.md.
--- Down: rollback_20270357366611_al3702_refund_totals.sql
+-- Down: rollback_20270357366674_al3702_refund_totals.sql
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 SET LOCAL search_path = '';
