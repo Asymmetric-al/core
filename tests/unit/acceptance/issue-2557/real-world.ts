@@ -408,7 +408,10 @@ export async function finishAt(db: Client, importId: string, moment: Date) {
 
   await withoutTriggers(db, [imports], async () => {
     await db.query(
-      `update ${imports} set finished_at = $2 where id = $1 and finished_at is not null`,
+      `update ${imports} set finished_at = $2,
+          reversal_deadline = case when first_finished_at is null and reversal_deadline = finished_at + interval '720 hours'
+                                   then $2::timestamptz + interval '720 hours' else reversal_deadline end
+        where id = $1 and finished_at is not null`,
       [importId, moment.toISOString()],
     );
   });

@@ -55,6 +55,7 @@ const BEFORE_NEWEST_FIRST = [
   "20270357469800_al2579_held_expiry.sql",
 ];
 
+const BEFORE_BRING_IN = "20270357469975_al2575_clear_values.sql";
 const MIGRATION = "20270357469950_al2579_held_review.sql";
 const IMPORTS = T("imports");
 const HELD = T("held_rows");
@@ -1054,12 +1055,18 @@ describe.skipIf(!ADMIN_URL)("#2579 a review on a real database", () => {
     });
 
     it("is refused once a row was reviewed", async () => {
-      const { world, s, person } = await heldImport();
-      await endsIn(world, s.id, HOUR);
-      await expect(press(s.id, person)).resolves.toMatchObject(RECORDED);
       await db.query("begin");
-      await db.query(stepsAfter(MIGRATION).back);
+      await db.query(stepsAfter(BEFORE_BRING_IN).back);
 
+      const world = await realWorld(db);
+      await turnOn(world);
+      const s = await finishedWithHeld(world);
+
+      await expect(
+        leaveOut(s.id, world.assignmentOf(world.A))(db),
+      ).resolves.toMatchObject(RECORDED);
+
+      await db.query(stepsAfter(MIGRATION, BEFORE_BRING_IN).back);
       await expect(undo(MIGRATION)).rejects.toMatchObject({ code: "55000" });
     });
   });

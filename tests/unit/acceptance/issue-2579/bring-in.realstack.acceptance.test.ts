@@ -436,5 +436,410 @@ describe.skipIf(!ADMIN_URL)(
         })),
       );
     });
+
+    const stop = (review: Review, caller = review.reviewer) =>
+      asService(db, "stop_held_review", {
+        p_membership_id: caller.assignmentId,
+        p_actor_user_id: caller.userId,
+        p_import_id: review.s.id,
+        p_request_id: review.request,
+        p_plan_revision: 1,
+      });
+
+    const giveUp = (anchor: Review["anchor"], token: number | null) =>
+      asService(db, "give_up_held_review", { ...anchor, p_held_token: token });
+
+    it("only the reviewer can stop, and a row already handed out finishes without a successor", async () => {
+      const review = await accepted([3, 5], editable);
+      const { anchor, world } = review;
+      const first = await claim(anchor);
+      const other = await world.addColleague(world.A);
+
+      await expect(stop(review, other)).resolves.toMatchObject({
+        data: { outcome: "held_row_not_found" },
+      });
+      await expect(read(first, true)).resolves.toMatchObject({
+        data: { outcome: "found" },
+      });
+      await expect(stop(review)).resolves.toMatchObject({
+        data: { outcome: "recorded" },
+      });
+      await expect(stop(review)).resolves.toMatchObject({
+        data: { outcome: "existing" },
+      });
+      await expect(settleWith(first, filling(3))).resolves.toMatchObject({
+        data: { outcome: "recorded", completion: { next_request: null } },
+      });
+
+      const result = await db.query(
+        "select row_number, state, review_code from public.imports_migration_held_rows where import_id=$1 order by row_number",
+        [review.s.id],
+      );
+
+      expect(result.rows).toEqual([
+        { row_number: 3, state: "reviewed", review_code: null },
+        { row_number: 5, state: "held", review_code: "stopped_by_person" },
+      ]);
+    });
+
+    it("stopping before hand-out ends even claimed work", async () => {
+      const review = await accepted();
+      const first = await claim(review.anchor);
+
+      await expect(stop(review)).resolves.toMatchObject({
+        data: { outcome: "recorded" },
+      });
+      await expect(read(first, true)).resolves.toMatchObject({
+        data: { outcome: "ended" },
+      });
+      await expect(
+        giveUp(review.anchor, first.p_fencing_token),
+      ).resolves.toMatchObject({ data: { outcome: "unchanged" } });
+    });
+
+    it("only the last holder can give up the review, once", async () => {
+      const { anchor, s } = await accepted();
+      const first = await claim(anchor);
+
+      await read(first, true);
+      await expect(giveUp(anchor, null)).resolves.toMatchObject({
+        data: { outcome: "unchanged" },
+      });
+      await expect(
+        giveUp(anchor, first.p_fencing_token + 1),
+      ).resolves.toMatchObject({ data: { outcome: "unchanged" } });
+      await expect(
+        giveUp(anchor, first.p_fencing_token),
+      ).resolves.toMatchObject({
+        data: {
+          outcome: "given_up",
+          failure: { import_id: s.id, code: "repeated_failure" },
+        },
+      });
+      await expect(
+        giveUp(anchor, first.p_fencing_token),
+      ).resolves.toMatchObject({ data: { outcome: "unchanged" } });
+      await expect(read(first, true)).resolves.toMatchObject({ code: "55000" });
+
+      const result = await db.query(
+        "select review_code,review_handed_out from public.imports_migration_held_rows where import_id=$1",
+        [s.id],
+      );
+
+      expect(result.rows).toEqual(
+        Array.from({ length: 2 }, () => ({
+          review_code: "repeated_failure",
+          review_handed_out: false,
+        })),
+      );
+    });
+
+    it("the dead-letter scan gives up the exact review and reports one failure", async () => {
+      const { anchor, s, world } = await accepted();
+
+      await db.query(
+        "update public.workflow_dispatch_requests set status = 'dead_letter', dead_letter_at = now(), lease_expires_at = null where id=$1",
+        [anchor.p_dispatch_request_id],
+      );
+      await expect(
+        asService(db, "list_given_up_import_starts", { p_limit: 100 }),
+      ).resolves.toMatchObject({
+        data: [
+          { request_id: anchor.p_dispatch_request_id, tenant_id: world.A },
+        ],
+      });
+      await expect(
+        asService(db, "request_waiting_import", anchor),
+      ).resolves.toMatchObject({
+        data: {
+          outcome: "nothing_to_request",
+          failure: { import_id: s.id, code: "repeated_failure" },
+        },
+      });
+      await expect(
+        asService(db, "request_waiting_import", anchor),
+      ).resolves.toMatchObject({ data: { outcome: "nothing_to_request" } });
+
+      const replay = await asService(db, "request_waiting_import", anchor);
+
+      expect(replay).not.toHaveProperty("data.failure");
+    });
+
+    const identity = ({ s }: Review, caller: Review["reviewer"]) => ({
+      p_import_id: s.id,
+      p_membership_id: caller.assignmentId,
+      p_actor_user_id: caller.userId,
+      p_plan_revision: 1,
+    });
+
+    const progress = (review: Review, caller = review.reviewer) =>
+      asService(db, "read_held_review_status", identity(review, caller));
+
+    const listing = (
+      review: Review,
+      caller = review.reviewer,
+      row: number | null = null,
+    ) =>
+      asService(db, "read_held_import_rows", {
+        ...identity(review, caller),
+        p_row_number: row,
+        p_after_row: 0,
+        p_limit: 20,
+      });
+
+    it("only a free row gets preview data, and only its reviewer can read its work after the date", async () => {
+      const review = await accepted([3]);
+      const { anchor, world, request, s, reviewer } = review;
+      const other = await world.addColleague(world.A);
+      const listed = await listing(review);
+
+      expect(listed).toMatchObject({
+        data: {
+          outcome: "found",
+          rows: [
+            { row: 3, own: true, open: true },
+            {
+              row: 5,
+              own: false,
+              open: false,
+              prior_request_id: null,
+              household_rows: 0,
+              address_from_service: false,
+            },
+          ],
+        },
+      });
+      expect(listed).toHaveProperty("data.use.fields");
+      expect(listed).toHaveProperty("data.rows.1.effects");
+      expect(listed).not.toHaveProperty("data.rows.0.effects");
+      await expect(listing(review, other, 3)).resolves.toMatchObject({
+        data: { rows: [{ row: 3, own: false, open: true }] },
+      });
+      await expect(progress(review, other)).resolves.toMatchObject({
+        data: { request_id: null, rows: [] },
+      });
+
+      const fence = await claim(anchor);
+
+      await world.finishAt(s.id, new Date(Date.now() - 731 * 3_600_000));
+      await expect(listing(review)).resolves.toMatchObject({
+        data: { rows: [] },
+      });
+
+      const after = await listing(review, reviewer, 5);
+
+      expect(after).toMatchObject({
+        data: { rows: [{ row: 5, state: "held" }] },
+      });
+      expect(after).not.toHaveProperty("data.rows.0.effects");
+      await expect(progress(review)).resolves.toMatchObject({
+        data: {
+          request_id: request,
+          rows: [{ row: 3, state: "held", code: null, outcome: null }],
+        },
+      });
+      await read(fence, true);
+      await expect(
+        settleWith(fence, {
+          ...filling(3),
+          outcome: "no_change",
+          changed: false,
+        }),
+      ).resolves.toMatchObject({ data: { outcome: "recorded" } });
+      await expect(progress(review)).resolves.toMatchObject({
+        data: {
+          request_id: request,
+          rows: [
+            {
+              row: 3,
+              state: "reviewed",
+              code: null,
+              outcome: "no_change",
+              saved_with_kept: false,
+            },
+          ],
+        },
+      });
+    });
+
+    it("keeps returned rows free to review without attributing their refusal to a new reviewer", async () => {
+      const review = await accepted([3]);
+      const other = await review.world.addColleague(review.world.A);
+
+      await stop(review);
+      await expect(progress(review)).resolves.toMatchObject({
+        data: {
+          request_id: review.request,
+          rows: [{ row: 3, state: "held", code: "stopped_by_person" }],
+        },
+      });
+      await expect(listing(review, other, 3)).resolves.toMatchObject({
+        data: {
+          rows: [
+            {
+              row: 3,
+              prior_request_id: review.request,
+              open: false,
+              own: false,
+              review_code: null,
+            },
+          ],
+        },
+      });
+    });
+
+    const reportRows = (
+      review: Review,
+      group: string | null,
+      outcome: string | null = null,
+    ) =>
+      asService(db, "read_import_review_rows", {
+        ...identity(review, review.reviewer),
+        p_group: group,
+        p_outcome: outcome,
+        p_search: null,
+        p_reason_code: null,
+        p_problem_code: null,
+        p_after_row: 0,
+        p_limit: 100,
+      });
+
+    const reportRecords = (
+      review: Review,
+      group: string | null,
+      outcome: string | null = null,
+    ) =>
+      asService(db, "read_import_review_records", {
+        ...identity(review, review.reviewer),
+        p_group: group,
+        p_outcome: outcome,
+      });
+
+    const peopleSaved = ({ s, reviewer }: Review) =>
+      asService(db, "read_import_people", {
+        p_import_id: s.id,
+        p_membership_id: reviewer.assignmentId,
+        p_actor_user_id: reviewer.userId,
+        p_after: null,
+        p_limit: 100,
+      });
+
+    it.each(["filled_in", "kept"] as const)(
+      "counts %s once, keeps incomplete reviews in the download and lists only changed people",
+      async (outcome) => {
+        const review = await accepted([3, 5], editable);
+        const first = await claim(review.anchor);
+        const group = outcome === "kept" ? "kept" : "fill_in";
+        const id = recordIdOf("Held3x");
+
+        await read(first, true);
+
+        const saved = await settleWith(first, {
+          ...filling(3),
+          outcome,
+          ...(outcome === "kept" && { saved_with_kept: true }),
+        });
+
+        const second = await claim(secondOf(saved, review.anchor));
+
+        await read(second, true);
+        await expect(
+          settleWith(second, {
+            ...filling(5),
+            outcome: "not_filled_in",
+            reason_code: "restriction_partly_saved",
+            changed: false,
+          }),
+        ).resolves.toMatchObject({ data: { outcome: "recorded" } });
+        await expect(reportRows(review, group, outcome)).resolves.toMatchObject(
+          {
+            data: {
+              brought_in_count: 2,
+              rows: [
+                {
+                  row: 3,
+                  group,
+                  brought_in: true,
+                  record_id: id,
+                  changes: editable,
+                  left_out_in_review: false,
+                },
+              ],
+            },
+          },
+        );
+        await expect(
+          reportRecords(review, group, outcome),
+        ).resolves.toMatchObject({
+          data: {
+            brought_in_count: 2,
+            records: [{ record_id: id, brought_in: true, rows: 1 }],
+          },
+        });
+        await expect(reportRows(review, "held")).resolves.toMatchObject({
+          data: { rows: [] },
+        });
+        await expect(reportRecords(review, "held")).resolves.toMatchObject({
+          data: { records: [] },
+        });
+
+        const download = z
+          .object({
+            data: z.object({
+              rows: z.array(
+                z.object({
+                  row: z.number(),
+                  group: z.string(),
+                  brought_in: z.boolean(),
+                  outcome_code: z.string().nullable(),
+                }),
+              ),
+            }),
+          })
+          .parse(await reportRows(review, null, "did_not_come_in"));
+
+        expect(download.data.rows.filter((item) => item.brought_in)).toEqual([
+          {
+            row: 5,
+            group: "fill_in",
+            brought_in: true,
+            outcome_code: "restriction_partly_saved",
+          },
+        ]);
+
+        const { data } = z
+          .object({ data: z.object({ people: z.array(z.guid()) }) })
+          .parse(await peopleSaved(review));
+
+        expect(data.people).toContain(id);
+        expect(data.people).not.toContain(recordIdOf("Held5x"));
+      },
+    );
+
+    it("counts reviewed no-change rows without claiming a write or returning their match on the remaining hold", async () => {
+      const review = await accepted([3]);
+      const first = await claim(review.anchor);
+
+      await read(first, true);
+      await settleWith(first, {
+        ...filling(3),
+        outcome: "no_change",
+        changed: false,
+      });
+      await expect(
+        reportRows(review, "no_change", "no_change"),
+      ).resolves.toMatchObject({
+        data: {
+          brought_in_count: 1,
+          rows: [{ row: 3, brought_in: true, group: "no_change" }],
+        },
+      });
+      await expect(reportRows(review, "held")).resolves.toMatchObject({
+        data: { rows: [{ row: 5, brought_in: false, record_id: null }] },
+      });
+      await expect(reportRecords(review, "held")).resolves.toMatchObject({
+        data: { records: [{ record_id: null, brought_in: false, rows: 1 }] },
+      });
+    });
   },
 );

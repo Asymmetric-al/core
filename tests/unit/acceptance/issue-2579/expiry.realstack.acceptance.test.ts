@@ -27,6 +27,7 @@ import {
   inOrder,
   realWorld,
   removeWorld,
+  withoutTriggers,
 } from "../issue-2557/real-world";
 import type { RealWorld } from "../issue-2557/real-world";
 import { storageDouble } from "../issue-2555/storage-double";
@@ -55,6 +56,7 @@ import {
 import { giveLevel, LEAVE_OUT, leaveOutRow, leavingOut } from "./held-review";
 
 const ADMIN_URL = process.env.TENANT_GUARD_IT_ADMIN_DATABASE_URL ?? "";
+const BEFORE_BRING_IN = "20270357469975_al2575_clear_values.sql";
 const MIGRATION = "20270357469800_al2579_held_expiry.sql";
 const IMPORTS = T("imports");
 const HELD = T("held_rows");
@@ -803,28 +805,35 @@ describe.skipIf(!ADMIN_URL)("#2579 taking the step back", () => {
   });
 
   it("keeps the original finish after a resume even before expiry runs", async () => {
+    await own.query(stepsAfter(BEFORE_BRING_IN).back);
     const world = await realWorld(own);
     await turnOn(world);
     const s = await stoppedWithHeld(world);
     await resumeRemaining(s);
-    await own.query(stepsAfter(MIGRATION).back);
 
+    await own.query(stepsAfter(MIGRATION, BEFORE_BRING_IN).back);
     await expect(own.query(batch(`rollback_${MIGRATION}`))).rejects.toThrow(
       "a resumed import still needs its original deadlines",
     );
   });
 
   it("is refused once a row was left out", async () => {
+    await own.query(stepsAfter(BEFORE_BRING_IN).back);
     const world = await realWorld(own);
     await turnOn(world);
     const s = await finishedWithHeld(world);
-    await world.finishAt(s.id, new Date(Date.now() - REVIEW_TIME - 1000));
+    await withoutTriggers(own, [IMPORTS], async () => {
+      await own.query(`update ${IMPORTS} set finished_at = $2 where id = $1`, [
+        s.id,
+        new Date(Date.now() - REVIEW_TIME - 1000),
+      ]);
+    });
     await expect(expire(world)).resolves.toEqual({
       expired: 2,
       finished: true,
     });
-    await own.query(stepsAfter(MIGRATION).back);
 
+    await own.query(stepsAfter(MIGRATION, BEFORE_BRING_IN).back);
     await expect(own.query(batch(`rollback_${MIGRATION}`))).rejects.toThrow(
       expect.objectContaining({ code: "55000" }),
     );

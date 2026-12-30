@@ -86,14 +86,25 @@ export const laterWorkflowReaders = undoAndRedo(
   LATER_WORKFLOW_READERS_NEWEST_FIRST,
 );
 
-export function stepsAfter(file: string) {
+export function stepsAfter(file: string, through?: string) {
   const place = LATER_WORKFLOW_READERS_NEWEST_FIRST.indexOf(file);
 
   if (place === -1) {
     throw new Error(`${file} is not in the order of the import steps`);
   }
 
-  return undoAndRedo(LATER_WORKFLOW_READERS_NEWEST_FIRST.slice(0, place));
+  const start =
+    through === undefined
+      ? 0
+      : LATER_WORKFLOW_READERS_NEWEST_FIRST.indexOf(through);
+
+  if (start < 0 || start > place) {
+    throw new Error(
+      "The last installed step must be at or after the requested one",
+    );
+  }
+
+  return undoAndRedo(LATER_WORKFLOW_READERS_NEWEST_FIRST.slice(start, place));
 }
 
 /** A migration's `DO $$` block whose first line is `-- post-assert: <tag>`, verbatim. */
