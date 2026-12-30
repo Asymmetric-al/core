@@ -366,4 +366,37 @@ test.describe("AL-2141: a missionary's private check-in", () => {
     await desk.context().close();
     expect(hydrationErrors).toEqual([]);
   });
+
+  test("keeps a refused edit available to copy and lets the writer delete the retained check-in after withdrawal (AC28-C33-05)", async ({
+    browser,
+  }) => {
+    await setPeriod(90);
+    const page = await openAs(browser, writer);
+    const retained = "Saved before writing closed.";
+    const local = "Only in this tab.";
+    await openCheckIn(page);
+    await field(page).fill(retained);
+    await expect(said(page, /^Draft saved/)).toBeVisible();
+    await setPeriod(null);
+    await field(page).fill(local);
+    await expect(
+      said(page, /^Not saved\. Check-ins aren’t available any more/),
+    ).toBeVisible();
+    await expect(field(page)).toHaveValue(local);
+    await expect(field(page)).not.toBeEditable();
+    await page.getByRole("button", { name: "Discard my text" }).click();
+    await expect(field(page)).toHaveValue(retained);
+    await expect(field(page)).not.toBeEditable();
+    await look(page, "7-writing-closed");
+
+    await page.getByRole("button", { name: "Delete saved check-in" }).click();
+    await expect(said(page, "Check-ins aren’t available")).toBeVisible();
+    await expect(field(page)).toHaveCount(0);
+    await page.reload();
+    await expect(said(page, "Check-ins aren’t available")).toBeVisible();
+    await expect(
+      page.getByRole("link", { name: "Check-in", exact: true }),
+    ).toHaveCount(0);
+    await page.context().close();
+  });
 });
