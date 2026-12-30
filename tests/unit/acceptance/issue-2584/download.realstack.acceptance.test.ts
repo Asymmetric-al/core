@@ -225,6 +225,24 @@ describe.skipIf(!ADMIN_URL)(
       });
 
       const { user, assignment = "" } = world.staffOf(world.A);
+      await expect(
+        asService(db, "read_import_review_records", {
+          p_membership_id: assignment,
+          p_actor_user_id: user,
+          p_import_id: id,
+          p_plan_revision: 1,
+          p_group: "left_out",
+          p_outcome: null,
+        }),
+      ).resolves.toMatchObject({
+        data: {
+          outcome: "found",
+          records: [
+            { rows: 1, last_row: 6, left_out_in_review: true, expired: false },
+          ],
+        },
+      });
+
       const copies = 500;
       const rowCount = 6 * (copies + 1);
 
@@ -335,6 +353,43 @@ describe.skipIf(!ADMIN_URL)(
         expect(
           Object.entries(costs).filter(([, read]) => read > 6 * rowCount),
         ).toEqual([]);
+
+        const household = await db.query(
+          `update public.imports_migration_staged_rows
+              set household_key = repeat('0', 64)
+            where import_id = $1 and planned = 'new'`,
+          [id],
+        );
+
+        expect(household.rowCount).toBe(2 * (copies + 1));
+
+        const before = await rowsRead();
+
+        const added = await asServiceWithin(db, "read_import_review_rows", {
+          p_membership_id: assignment,
+          p_actor_user_id: user,
+          p_import_id: id,
+          p_plan_revision: 1,
+          p_group: "new",
+          p_reason_code: null,
+          p_problem_code: null,
+          p_search: null,
+          p_outcome: "added",
+          p_after_row: 0,
+          p_limit: 1000,
+        });
+
+        const read = (await rowsRead()) - before;
+
+        const { rows } = z
+          .object({ rows: z.array(z.object({ household_rows: z.number() })) })
+          .parse("data" in added ? added.data : null);
+
+        expect(rows).toHaveLength(copies + 1);
+        expect(new Set(rows.map((row) => row.household_rows))).toEqual(
+          new Set([household.rowCount]),
+        );
+        expect(read).toBeLessThanOrEqual(6 * rowCount);
       } finally {
         await db.query("rollback");
       }
