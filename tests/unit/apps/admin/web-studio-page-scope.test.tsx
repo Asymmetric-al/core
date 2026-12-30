@@ -389,7 +389,17 @@ describe("Web Studio page admission", () => {
     await generateMetadata(args);
     await CatchAllPage(args);
     expect(state.metadata).toBe(1);
-    expect(state.order).toEqual(["gate", "payload"]);
+
+    const starterReads = [
+      "",
+      "templates",
+      "pages/new-from-template",
+      "collections/pages/create",
+    ].includes(path)
+      ? ["payload"]
+      : [];
+
+    expect(state.order).toEqual(["gate", "payload", ...starterReads]);
   });
 
   it("uses the same page title for a direct visit to a missing address", async () => {
