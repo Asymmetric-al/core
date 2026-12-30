@@ -73,7 +73,7 @@ describe("AL-2141: check-in saves across navigation", () => {
         await pending.promise;
       }
 
-      return original(route, init);
+      return await original(route, init);
     });
     view.rerender(page());
     await wait(50);
