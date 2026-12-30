@@ -954,6 +954,9 @@ describe.skipIf(!ADMIN_URL)("#2561 the review plan on a real database", () => {
         p_received_bytes: 0,
         p_file_sha256: "0".repeat(64),
         p_generation: "1",
+        p_row: 2,
+        p_option_id: "west",
+        p_column: 1,
       }),
     );
 
@@ -962,6 +965,7 @@ describe.skipIf(!ADMIN_URL)("#2561 the review plan on a real database", () => {
       "confirm_data_import",
       "confirm_data_import_file_encoding",
       "count_data_import_people",
+      "discard_data_import",
       "end_data_import",
       "finish_data_import_plan",
       "finish_data_import_upload",
@@ -977,6 +981,7 @@ describe.skipIf(!ADMIN_URL)("#2561 the review plan on a real database", () => {
       "record_data_import_columns",
       "record_data_import_file",
       "record_data_import_upload_part",
+      "record_data_import_value",
       "rename_data_import",
       "request_data_import_file_read",
       "request_data_import_plan",
