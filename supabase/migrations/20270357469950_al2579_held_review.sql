@@ -13,7 +13,7 @@
 -- 3. read_held_import_rows gives the rows that can still be reviewed, with the matched person, to
 --    the server. leave_out_held_import_row stores one decision. It needs the person the server
 --    showed, so a row with another match is not found. The same person who sends the same decision
---    again gets the first result. Both need the rights to view, prepare and run together, which
+--    again gets the first result, with the revision the import had then. Both need the rights to view, prepare and run together, which
 --    only Manage gives. Whether that person may see the match is known to the server alone, so
 --    a signed-in person can't call either function.
 -- 4. A review is open while import_review_ends_at gives a date and import_review_ended says that
@@ -1136,6 +1136,7 @@ DECLARE
   v_environment text;
   v_import public.imports_migration_imports%ROWTYPE;
   v_repeated boolean;
+  v_revision integer;
   v_state text;
 BEGIN
   PERFORM tenant_guard.enter(p_tenant_id);
@@ -1190,8 +1191,9 @@ BEGIN
     pg_catalog.concat_ws(':', 'imports_held_review', v_import.tenant_id, v_import.environment, p_operation_id), 0));
 
   SELECT pg_catalog.bool_and((r.import_id, r.plan_revision, r.row_number, r.actor_id, r.decision)
-                             = (v_import.id, v_import.plan_revision, p_row_number, v_ctx.actor_id, 'leave_out'))
-    INTO v_repeated
+                             = (v_import.id, v_import.plan_revision, p_row_number, v_ctx.actor_id, 'leave_out')),
+         pg_catalog.max(r.import_revision)
+    INTO v_repeated, v_revision
     FROM public.imports_migration_held_reviews AS r
    WHERE r.tenant_id = v_import.tenant_id
      AND r.environment = v_import.environment
@@ -1218,24 +1220,32 @@ BEGIN
     END IF;
 
     -- A new operation of the same person with the same decision is the same review.
-    v_repeated := v_state = 'reviewed';
-
-    IF v_repeated AND NOT EXISTS (
-      SELECT FROM public.imports_migration_held_reviews AS r
+    IF v_state = 'reviewed' THEN
+      SELECT r.import_revision
+        INTO v_revision
+        FROM public.imports_migration_held_reviews AS r
        WHERE r.tenant_id = v_import.tenant_id
          AND r.environment = v_import.environment
          AND r.import_id = v_import.id
          AND r.plan_revision = v_import.plan_revision
          AND r.row_number = p_row_number
          AND r.actor_id = v_ctx.actor_id
-         AND r.decision = 'leave_out') THEN
-      RETURN pg_catalog.jsonb_build_object('outcome', 'already_reviewed');
+         AND r.decision = 'leave_out';
+
+      IF NOT FOUND THEN
+        RETURN pg_catalog.jsonb_build_object('outcome', 'already_reviewed');
+      END IF;
+
+      v_repeated := true;
     END IF;
   END IF;
 
+  -- The first answer named the revision the import had then, and Resume raises it.
   IF v_repeated THEN
     RETURN pg_catalog.jsonb_build_object(
-      'outcome', 'existing', 'import', pg_catalog.to_jsonb(v_import), 'tenant_id', v_import.tenant_id);
+      'outcome', 'existing',
+      'import', pg_catalog.to_jsonb(v_import) || pg_catalog.jsonb_build_object('revision', v_revision),
+      'tenant_id', v_import.tenant_id);
   END IF;
 
   IF v_state = 'expired' OR tenant_guard.import_review_ended(v_import, pg_catalog.clock_timestamp()) THEN

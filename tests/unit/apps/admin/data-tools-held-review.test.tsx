@@ -261,6 +261,33 @@ describe("#2579 the held rows a person can review", () => {
     expect(textBeside("Held for review")).toContain("Held for review1");
   });
 
+  it("leave a newer import as it is when a repeated decision names an older revision", async () => {
+    holding(server, held(5), held(9));
+    const changes = { revision: 9, resume: { remaining: 2 } };
+    server.shows(finished(2, 0, changes));
+    server.on("POST held-rows", () => {
+      server.shows(finished(1, 1, changes));
+      server.on("GET held-rows", () => answer(listOf([held(9)])));
+
+      return answer(saved(4));
+    });
+    server.on("POST resume", () => refuse("changed_elsewhere"));
+    await openReview(server);
+    await press(button("Leave out row 5"));
+
+    expect(leaveOutButtons()).toEqual([button("Leave out row 9")]);
+    expect(button("Leave out row 9").getAttribute("aria-disabled")).not.toBe(
+      "true",
+    );
+    expect(notices()).toEqual([]);
+    expect(textBeside("Held for review")).toContain("Held for review1");
+
+    await press(button(RESULT_WORDS.resume));
+    expect(server.askedFor("POST resume")).toMatchObject([
+      { sent: { expectedRevision: 9 } },
+    ]);
+  });
+
   it("give the focus to the row before when none follows", async () => {
     holding(server, held(5), held(9));
     await openReview(server);

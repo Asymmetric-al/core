@@ -787,6 +787,44 @@ export function describeHeldReview(
       });
     });
 
+    it("answers a repeated decision with the first result also after the import went on", async () => {
+      const s = await stoppedWithHeld(world);
+      giveLevel(s);
+      const { revision } = await viewOf(s, s.id);
+      const operationId = randomUUID();
+      const changes = { operationId };
+
+      const first = await leaveOutRow(s, s.id, 104, { changes });
+      expect(first).toMatchObject({
+        ...RECORDED,
+        import: { id: s.id, revision },
+      });
+
+      const askAgain = async () => {
+        const later = await viewOf(s, s.id);
+        expect(later.revision).toBeGreaterThan(revision);
+
+        for (const repeated of [operationId, randomUUID()]) {
+          await expect(
+            leaveOutRow(s, s.id, 104, { changes: { operationId: repeated } }),
+          ).resolves.toMatchObject({
+            outcome: "existing",
+            import: { id: s.id, revision },
+          });
+        }
+
+        await expect(viewOf(s, s.id)).resolves.toStrictEqual(later);
+      };
+
+      await resumeRemaining(s);
+      await askAgain();
+      await s.drain();
+      await askAgain();
+      await expect(world.heldReviews(s.id)).resolves.toMatchObject([
+        { row_number: 104, import_revision: revision },
+      ]);
+    });
+
     it("goes on while a stopped import runs again", async () => {
       const s = await stoppedWithHeld(world);
       giveLevel(s);

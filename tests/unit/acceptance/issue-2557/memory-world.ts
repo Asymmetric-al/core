@@ -15,7 +15,7 @@ import {
   isUploadCommand,
   memoryFiles,
 } from "../issue-2558/memory-files";
-import type { StoredActivity, StoredReview, World } from "./harness";
+import type { StoredActivity, World } from "./harness";
 import {
   columnUse,
   countsOf,
@@ -1340,19 +1340,21 @@ export function memoryWorld(
       return { data: { outcome: "changed_elsewhere" } };
     }
 
-    const reviewed = (outcome: string): Answer => ({
+    const reviewed = (outcome: string, reviewedAt: number): Answer => ({
       data: {
         outcome,
         tenant_id: row.tenant_id,
-        import: { ...stored.row },
+        import: { ...stored.row, revision: reviewedAt },
       },
     });
 
-    const isOwn = (made: StoredReview | undefined) =>
-      made?.plan_revision === revision &&
-      made.row_number === number &&
-      made.actor_id === user &&
-      made.decision === "leave_out";
+    const own = reviews.find(
+      (made) =>
+        made.plan_revision === revision &&
+        made.row_number === number &&
+        made.actor_id === user &&
+        made.decision === "leave_out",
+    );
 
     const owner = [...imports.values()].find(
       ({ row: { tenant_id: tenant }, reviews: made }) =>
@@ -1361,9 +1363,8 @@ export function memoryWorld(
     );
 
     if (owner !== undefined) {
-      return owner === stored &&
-        isOwn(reviews.find(({ operation_id: known }) => known === operation))
-        ? reviewed("existing")
+      return owner === stored && own?.operation_id === operation
+        ? reviewed("existing", own.import_revision)
         : { code: "22023", message: "refused" };
     }
 
@@ -1379,9 +1380,9 @@ export function memoryWorld(
     }
 
     if (hold.state === "reviewed") {
-      return reviews.some(isOwn)
-        ? reviewed("existing")
-        : { data: { outcome: "already_reviewed" } };
+      return own === undefined
+        ? { data: { outcome: "already_reviewed" } }
+        : reviewed("existing", own.import_revision);
     }
 
     const endsAt = reviewEndsAt(stored);
@@ -1411,7 +1412,7 @@ export function memoryWorld(
       review_left_out_count: row.review_left_out_count + 1,
     };
 
-    return reviewed("recorded");
+    return reviewed("recorded", row.revision);
   };
 
   const review = async (name: string, args: Arguments): Promise<Answer> => {
