@@ -248,7 +248,7 @@ export function MenuDestination({
                   </Button>
                 }
               />
-              <DialogContent className="max-h-11/12 overflow-y-auto">
+              <DialogContent scrollable>
                 <DialogHeader>
                   <DialogTitle>Choose a page</DialogTitle>
                   <DialogDescription>

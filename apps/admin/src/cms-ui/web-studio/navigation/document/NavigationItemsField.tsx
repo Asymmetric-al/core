@@ -101,9 +101,11 @@ function ConfirmChange({
         }
       }}
     >
-      <AlertDialogContent finalFocus={false}>
+      <AlertDialogContent scrollable finalFocus={false}>
         <AlertDialogHeader>
-          <AlertDialogTitle className="wrap-anywhere">{title}</AlertDialogTitle>
+          <AlertDialogTitle>
+            <span className="wrap-anywhere">{title}</span>
+          </AlertDialogTitle>
           <AlertDialogDescription>
             {group
               ? "Choose what happens to the links in this group."
@@ -514,8 +516,7 @@ function MenuEditor({ readOnly }: Pick<ArrayFieldClientProps, "readOnly">) {
                     <Button
                       type="button"
                       key={group.id}
-                      className="h-auto max-w-full whitespace-normal text-left wrap-anywhere"
-                      size="sm"
+                      size="multiline"
                       variant="outline"
                       disabled={
                         row.prominent || group.links.length >= GROUP_LIMIT
@@ -523,8 +524,10 @@ function MenuEditor({ readOnly }: Pick<ArrayFieldClientProps, "readOnly">) {
                       onClick={() => run(row.id, { into: group.id })}
                     >
                       <CornerDownRight aria-hidden />
-                      Move into{" "}
-                      {group.label || `group ${items.indexOf(group) + 1}`}
+                      <span className="min-w-0 text-left">
+                        Move into{" "}
+                        {group.label || `group ${items.indexOf(group) + 1}`}
+                      </span>
                     </Button>
                   ))}
                   {row.prominent && (
