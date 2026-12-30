@@ -35,6 +35,7 @@ import type { Side } from "../issue-2681/wp8a-rest2a-harness";
 import { askPayout, debitOf, providerOf } from "./payout-story";
 
 const instant = (second: number) => new Date(second * 1000).toISOString();
+const utc = (second: number) => instant(second).replace(".000Z", "+00:00");
 
 describe.runIf(ADMIN_URL !== "" || IN_MIGRATE_JOB)(
   "#1082: a complete balance window proves activity, never payout membership",
@@ -77,6 +78,21 @@ describe.runIf(ADMIN_URL !== "" || IN_MIGRATE_JOB)(
       const { answer } = await readAll(db, id, A.account, provider);
       expect(answer).toMatchObject({ outcome: "kept", next: null });
       await role(db, null);
+    }
+
+    async function keepUntil(provider: Provider, until: number) {
+      const first = await start(db, id);
+      expect(first).toMatchObject({ outcome: "read" });
+
+      const resumed = await db.query(
+        `UPDATE private.settlement_accounts
+            SET pass_until = to_timestamp($2), lease_until = now() - interval '1 second'
+          WHERE tenant_id = $1 AND ticket = $3 AND pass_pages = 0`,
+        [A.tenant, until, first.ticket],
+      );
+
+      expect(resumed.rowCount).toBe(1);
+      await keep(provider);
     }
 
     async function history() {
@@ -244,6 +260,187 @@ describe.runIf(ADMIN_URL !== "" || IN_MIGRATE_JOB)(
       });
     });
 
+    it("preserves the interval when the three-day overlap reaches only its last debit", async () => {
+      const transferAt = at - 2 * DAY;
+
+      const old = payout({
+        created: transferAt - 3 * DAY,
+        amount: 50_000,
+        automatic: false,
+      });
+
+      const charge = component({
+        created: transferAt - 2 * DAY - 7200,
+        amount: 100_000,
+        fee: 3200,
+      });
+
+      const paid = payout({
+        created: transferAt,
+        amount: 96_800,
+        automatic: false,
+      });
+
+      const provider = {
+        components: [debitOf(old), charge, debitOf(paid)],
+        payouts: [old, paid],
+        pageSize: 1,
+      };
+
+      const expected = {
+        composition: null,
+        balance_window: {
+          from_at: utc(old.created + 1),
+          until_at: utc(transferAt + 1),
+          movement_count: 2,
+          amount_minor: 3200,
+          fee_minor: 3200,
+          net_minor: 0,
+        },
+      };
+
+      await keepUntil(provider, transferAt + 3 * DAY - 3900);
+      await expect(detail(paid.id)).resolves.toMatchObject(expected);
+      const before = await history();
+      const { asked, answer } = await readAll(db, id, A.account, provider);
+      expect(answer).toMatchObject({ outcome: "kept", next: null });
+      expect(asked[0]?.created_gte).toBeGreaterThan(charge.created);
+      expect(asked[0]?.created_gte).toBe(transferAt - 3900);
+      await expect(detail(paid.id)).resolves.toMatchObject(expected);
+      const after = await history();
+      expect(after.slice(0, 2)).toEqual(before);
+      expect(after[2]?.evidence_sha256).toBe(before[1]?.evidence_sha256);
+      await keep(provider);
+      await expect(detail(paid.id)).resolves.toMatchObject(expected);
+      await expect(history()).resolves.toEqual(after);
+    });
+
+    it("joins consecutive reads before the first sight of a transfer, using the last observation in each overlap", async () => {
+      const previous = payout({ created: at - 10 * DAY, automatic: false });
+      const early = component({ created: at - 9 * DAY });
+      const revised = component({ created: at - 8 * DAY });
+      const omitted = component({ created: at - 7 * DAY });
+      const paid = payout({ created: at, automatic: false, amount: 1782 });
+      const debit = debitOf(paid);
+
+      await keepUntil(
+        {
+          components: [
+            debitOf(previous),
+            component({ created: previous.created }),
+            early,
+            revised,
+            omitted,
+            component({ created: early.created, balance_type: "issuing" }),
+            component({ created: early.created, currency: "cad", fee: 0 }),
+          ],
+          payouts: [previous],
+          pageSize: 2,
+        },
+        at - 5 * DAY,
+      );
+      await keepUntil(
+        {
+          components: [component({ ...revised, amount: 900, net: 841 })],
+          payouts: [previous],
+        },
+        at - 2 * DAY,
+      );
+      await keepUntil({ components: [], payouts: [previous] }, at - DAY);
+      await keep({ components: [debit], payouts: [previous, paid] });
+      await expect(detail(paid.id)).resolves.toMatchObject({
+        composition: null,
+        balance_window: {
+          from_at: utc(previous.created + 1),
+          until_at: utc(at + 1),
+          movement_count: 3,
+          amount_minor: 118,
+          fee_minor: 118,
+          net_minor: 0,
+        },
+      });
+    });
+
+    it("closes the earlier interval at a newly observed transfer and never carries its activity past that second", async () => {
+      const early = component({ created: at - 10 * DAY });
+      const previous = payout({ created: at - 5 * DAY, automatic: false });
+      const sameSecond = component({ created: previous.created });
+      const later = component({ created: previous.created + 1, amount: 1300 });
+      const paid = payout({ created: at, amount: 1241, automatic: false });
+
+      await keepUntil({ components: [early], payouts: [] }, at - 6 * DAY);
+      await keepUntil(
+        {
+          components: [early, debitOf(previous), sameSecond, later],
+          payouts: [previous],
+        },
+        at - DAY,
+      );
+
+      const provider = {
+        components: [debitOf(paid)],
+        payouts: [paid, previous],
+      };
+
+      await keep(provider);
+      await expect(detail(paid.id)).resolves.toMatchObject({
+        balance_window: {
+          from_at: utc(later.created),
+          movement_count: 2,
+          fee_minor: 59,
+          net_minor: 0,
+        },
+      });
+      const split = payout({ created: at - 1, automatic: false, amount: 350 });
+      await keep({
+        components: [...provider.components, debitOf(split)],
+        payouts: [...provider.payouts, split],
+      });
+      await expect(detail(split.id)).resolves.toMatchObject({
+        balance_window: { movement_count: 2, net_minor: 891 },
+      });
+      await expect(detail(paid.id)).resolves.toMatchObject({
+        balance_window: {
+          from_at: utc(at),
+          movement_count: 1,
+          fee_minor: 0,
+          net_minor: -1241,
+        },
+      });
+    });
+
+    it("keeps the earlier activity separate for identical IDs in two accounts and retires a missing debit", async () => {
+      const paid = payout({ created: at, automatic: false, amount: 941 });
+      const debit = debitOf(paid);
+      const credit = component({ created: at - 3 * DAY });
+      const bId = await accountId(db, B.account);
+
+      const other = {
+        components: [debit, component({ ...credit, amount: 1500, net: 1441 })],
+        payouts: [paid],
+      };
+
+      for (let pass = 0; pass < 2; pass += 1) {
+        await keep({ components: [debit, credit], payouts: [paid] });
+        const { answer } = await readAll(db, bId, B.account, other);
+        expect(answer).toMatchObject({ outcome: "kept", next: null });
+      }
+
+      await expect(detail(paid.id)).resolves.toMatchObject({
+        balance_window: { from_at: utc(credit.created), net_minor: 0 },
+      });
+      await expect(detail(paid.id, B)).resolves.toMatchObject({
+        balance_window: { from_at: utc(credit.created), net_minor: 500 },
+      });
+      await keep({ components: [], payouts: [paid] });
+      await expect(detail(paid.id)).resolves.toMatchObject({
+        balance_window: null,
+      });
+      await expect(detail(paid.id, B)).resolves.toMatchObject({
+        balance_window: { net_minor: 500 },
+      });
+    });
+
     it("never guesses a balance from an amount and date, an unrelated payout, or a listed-only movement", async () => {
       const paid = payout({ created: at, automatic: false });
 
@@ -317,11 +514,13 @@ describe.runIf(ADMIN_URL !== "" || IN_MIGRATE_JOB)(
       });
     });
 
-    it("withholds a window if one movement occurs again on a nonadjacent page", async () => {
-      const paid = payout({ created: at, automatic: false });
+    it("withholds duplicate pages and never bridges a gap through that reading", async () => {
+      const early = component({ created: at - 10 * DAY });
+      await keepUntil({ components: [early], payouts: [] }, at - 6 * DAY);
+      const paid = payout({ created: at - 5 * DAY, automatic: false });
       const initial = await start(db, id);
       const first = debitOf(paid);
-      const second = component({ created: at });
+      const second = component({ created: paid.created });
 
       const a = await record(
         db,
@@ -337,13 +536,24 @@ describe.runIf(ADMIN_URL !== "" || IN_MIGRATE_JOB)(
         listed(A.account, nextOf(a), [second], true),
       );
 
-      await record(
+      const last = await record(
         db,
         id,
         initial.ticket,
         listed(A.account, nextOf(b), [first]),
       );
+
+      expect(last).toMatchObject({
+        outcome: "kept",
+        next: { stage: "payouts" },
+      });
       await expect(history()).resolves.toEqual([]);
+      await record(db, id, initial.ticket, listed(A.account, nextOf(last), []));
+      const recent = payout({ created: at, automatic: false });
+      await keep({ components: [debitOf(recent)], payouts: [recent] });
+      await expect(detail(recent.id)).resolves.toMatchObject({
+        balance_window: { from_at: utc(at), movement_count: 1 },
+      });
     });
 
     it("shares one interval between simultaneous debits and gives repeated evidence the same digest", async () => {
@@ -445,13 +655,23 @@ describe.runIf(ADMIN_URL !== "" || IN_MIGRATE_JOB)(
       const paid = payout({ created: at, amount: 400, automatic: false });
 
       const credits = Array.from({ length: 2999 }, (_, index) =>
-        component({ created: at - index - 1, amount: 1, fee: 0 }),
+        component({ created: at - 3 * DAY - index, amount: 1, fee: 0 }),
       );
 
+      const provider = {
+        components: [debitOf(paid), ...credits],
+        payouts: [paid],
+      };
+
       await db.query("SET LOCAL statement_timeout = '5s'");
-      await keep({ components: [debitOf(paid), ...credits], payouts: [paid] });
+      await keep(provider);
       await expect(detail(paid.id)).resolves.toMatchObject({
         balance_window: { pages: 30, movement_count: 3000, net_minor: 2599 },
+        composition: null,
+      });
+      await keep(provider);
+      await expect(detail(paid.id)).resolves.toMatchObject({
+        balance_window: { pages: 1, movement_count: 3000, net_minor: 2599 },
         composition: null,
       });
     });

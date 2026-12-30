@@ -4,6 +4,9 @@
 -- ends just after the second of a transfer, within one balance and currency.
 -- All transfers in that second share the interval. No movement is assigned to
 -- a payout. No bank match, opening or closing balance, or sweep is inferred.
+-- An overlap replaces only the part it actually reads. As the lower bound
+-- advances, keep the pins that just left the overlap once, by balance.
+-- A gap starts a new chain. A partial or duplicate reading cannot extend one.
 --
 -- The two new tables start empty. A pass already in progress at upgrade
 -- cannot supply the missing pages. A fresh, complete read can.
@@ -29,6 +32,9 @@ CREATE TABLE private.settlement_balance_pages (
   observed_at TIMESTAMPTZ NOT NULL,
   pins JSONB NOT NULL CHECK (pg_catalog.jsonb_typeof(pins) = 'array'
     AND pg_catalog.jsonb_array_length(pins) <= 100),
+  chain_started_at TIMESTAMPTZ,
+  interval_starts JSONB CHECK (pg_catalog.jsonb_typeof(interval_starts) = 'object'),
+  earlier_pins JSONB CHECK (pg_catalog.jsonb_typeof(earlier_pins) = 'object'),
   PRIMARY KEY (settlement_account_id, read_started_at, page, tenant_id),
   FOREIGN KEY (tenant_id, settlement_account_id)
     REFERENCES private.settlement_accounts (tenant_id, id) ON DELETE RESTRICT
@@ -36,10 +42,20 @@ CREATE TABLE private.settlement_balance_pages (
 
 COMMENT ON TABLE private.settlement_balance_pages IS
   'Accepted balance pages, independent of any payout list. Each pin names a movement and immutable revision. Its digest is that revision’s evidence_sha256 unless the page observed a different digest.';
+COMMENT ON COLUMN private.settlement_balance_pages.chain_started_at IS
+  'Only on verified final pages. Identifies consecutive readings with no uncovered time between them.';
+COMMENT ON COLUMN private.settlement_balance_pages.interval_starts IS
+  'At read_from, the second after the preceding transfer or the first movement, per currency and balance type.';
+COMMENT ON COLUMN private.settlement_balance_pages.earlier_pins IS
+  'Pins leaving the overlap since the previous verified reading, after the last transfer in each balance. Older slices stay on their original pages.';
 
 CREATE INDEX settlement_balance_pages_completed_idx
   ON private.settlement_balance_pages (settlement_account_id, read_started_at DESC)
   WHERE NOT has_more;
+
+CREATE INDEX settlement_balance_pages_earlier_idx
+  ON private.settlement_balance_pages (settlement_account_id, chain_started_at, read_from)
+  WHERE earlier_pins IS NOT NULL;
 
 CREATE TABLE private.settlement_balance_windows (
   tenant_id UUID NOT NULL REFERENCES public.tenants (id) ON DELETE RESTRICT,
@@ -69,7 +85,7 @@ CREATE TABLE private.settlement_balance_windows (
 );
 
 COMMENT ON TABLE private.settlement_balance_windows IS
-  'One half-open interval of a completed balance reading. Transfers identifies only the debits at the ending boundary. No row proves the membership of a payout.';
+  'One half-open interval of consecutive verified readings. Pages counts the final reading. Transfers identifies only the debits at the ending boundary. No row proves the membership of a payout.';
 
 ALTER TABLE private.settlement_balance_pages OWNER TO postgres;
 ALTER TABLE private.settlement_balance_pages ENABLE ROW LEVEL SECURITY;
@@ -120,6 +136,11 @@ DECLARE
   v_page INTEGER := p_account.pass_pages + 1;
   v_more BOOLEAN := (p_page ->> 'has_more')::BOOLEAN;
   v_pins JSONB;
+  v_complete BOOLEAN;
+  v_prior RECORD;
+  v_chain TIMESTAMPTZ;
+  v_starts JSONB;
+  v_earlier JSONB;
 BEGIN
   SELECT COALESCE(pg_catalog.jsonb_agg(
            pg_catalog.jsonb_strip_nulls(pg_catalog.jsonb_build_object(
@@ -129,41 +150,112 @@ BEGIN
     FROM pg_catalog.jsonb_to_recordset(p_page -> 'items') AS i(id TEXT, sha256 TEXT)
     CROSS JOIN LATERAL (
       SELECT c.revision, c.evidence_sha256 FROM private.settlement_components AS c
-       WHERE c.settlement_account_id = p_account.id AND c.component_id = i.id
-         AND c.from_balance
+       WHERE c.tenant_id = p_account.tenant_id AND c.settlement_account_id = p_account.id
+         AND c.component_id = i.id AND c.from_balance
        ORDER BY c.revision DESC LIMIT 1
     ) AS b;
   IF pg_catalog.jsonb_array_length(v_pins) <> pg_catalog.jsonb_array_length(p_page -> 'items') THEN
     RAISE EXCEPTION 'settlement_balance_observation_missing' USING ERRCODE = '22023';
   END IF;
 
+  IF NOT v_more THEN
+    WITH pages AS MATERIALIZED (
+      SELECT p.pins FROM private.settlement_balance_pages AS p
+       WHERE p.tenant_id = p_account.tenant_id AND p.settlement_account_id = p_account.id
+         AND p.read_started_at = p_account.pass_started_at AND p.page < v_page AND p.has_more
+         AND p.read_from IS NOT DISTINCT FROM p_account.balance_from AND p.read_until = p_account.pass_until
+      UNION ALL SELECT v_pins
+    )
+    SELECT (SELECT pg_catalog.count(*) FROM pages) = v_page
+       AND pg_catalog.count(*) = pg_catalog.count(DISTINCT i.id)
+      INTO v_complete
+      FROM pages AS p CROSS JOIN LATERAL pg_catalog.jsonb_to_recordset(p.pins) AS i(id TEXT);
+  END IF;
+
+  IF v_complete THEN
+    SELECT p.read_started_at, p.read_from, p.read_until, p.chain_started_at, p.interval_starts
+      INTO v_prior FROM private.settlement_balance_pages AS p
+     WHERE p.tenant_id = p_account.tenant_id AND p.settlement_account_id = p_account.id
+       AND NOT p.has_more AND p.chain_started_at IS NOT NULL
+     ORDER BY p.read_started_at DESC LIMIT 1;
+
+    IF FOUND AND p_account.balance_from <= v_prior.read_until
+       AND (v_prior.read_from IS NULL OR v_prior.read_from <= p_account.balance_from) THEN
+      v_chain := v_prior.chain_started_at;
+      -- Only the preceding verified pass supplies [its read_from, this read_from).
+      -- A correction or omission in its overlap supersedes older observations.
+      WITH leaving AS (
+        SELECT pg_catalog.jsonb_build_array(c.currency, c.balance_type)::TEXT AS lane,
+               c.provider_created_at AS at, i.pin,
+               pg_catalog.max(c.provider_created_at) FILTER (
+                 WHERE private.settlement_component_class(c.type, c.reporting_category) = 'payout')
+                 OVER (PARTITION BY c.currency, c.balance_type) AS last_transfer
+          FROM private.settlement_balance_pages AS p
+          CROSS JOIN LATERAL pg_catalog.jsonb_array_elements(p.pins) AS i(pin)
+          JOIN private.settlement_components AS c
+            ON c.tenant_id = p.tenant_id AND c.settlement_account_id = p.settlement_account_id
+           AND c.component_id = i.pin ->> 'id' AND c.revision = (i.pin ->> 'revision')::INTEGER AND c.from_balance
+         WHERE p.tenant_id = p_account.tenant_id AND p.settlement_account_id = p_account.id
+           AND p.read_started_at = v_prior.read_started_at AND c.provider_created_at < p_account.balance_from
+           AND v_prior.read_from IS DISTINCT FROM p_account.balance_from
+      ), balances AS (
+        SELECT lane, COALESCE(last_transfer + INTERVAL '1 second',
+                 (v_prior.interval_starts ->> lane)::TIMESTAMPTZ, pg_catalog.min(at)) AS since,
+               pg_catalog.jsonb_agg(pin) FILTER (WHERE last_transfer IS NULL OR at > last_transfer) AS pins
+          FROM leaving GROUP BY lane, last_transfer
+      )
+      SELECT v_prior.interval_starts || COALESCE(pg_catalog.jsonb_object_agg(lane, since), '{}'::JSONB),
+             pg_catalog.jsonb_object_agg(lane, pins) FILTER (WHERE pins IS NOT NULL)
+        INTO v_starts, v_earlier FROM balances;
+    ELSE
+      v_chain := p_account.pass_started_at;
+      v_starts := '{}'::JSONB;
+    END IF;
+  END IF;
+
   INSERT INTO private.settlement_balance_pages
     (tenant_id, settlement_account_id, read_started_at, page, read_from, read_until,
-     has_more, observed_at, pins)
+     has_more, observed_at, pins, chain_started_at, interval_starts, earlier_pins)
   VALUES (p_account.tenant_id, p_account.id, p_account.pass_started_at, v_page,
-          p_account.balance_from, p_account.pass_until, v_more, p_seen, v_pins);
-  IF v_more THEN
+          p_account.balance_from, p_account.pass_until, v_more, p_seen, v_pins,
+          v_chain, v_starts, v_earlier);
+  IF v_chain IS NULL THEN
     RETURN;
   END IF;
 
-  WITH pages AS MATERIALIZED (
-    SELECT p.page, p.pins FROM private.settlement_balance_pages AS p
-     WHERE p.settlement_account_id = p_account.id AND p.read_started_at = p_account.pass_started_at
-       AND p.read_from IS NOT DISTINCT FROM p_account.balance_from AND p.read_until = p_account.pass_until
-       AND p.page <= v_page AND p.has_more = (p.page < v_page)
-  ), pins AS MATERIALIZED (
-    SELECT i.id, i.revision, i.sha256 FROM pages AS p
+  -- Only balances with a transfer in this reading need older pins. Their
+  -- first interval can reach back to its start, never past a transfer or gap.
+  WITH latest AS MATERIALIZED (
+    SELECT i.id, i.revision, i.sha256 FROM private.settlement_balance_pages AS p
     CROSS JOIN LATERAL pg_catalog.jsonb_to_recordset(p.pins) AS i(id TEXT, revision INTEGER, sha256 TEXT)
+     WHERE p.tenant_id = p_account.tenant_id AND p.settlement_account_id = p_account.id
+       AND p.read_started_at = p_account.pass_started_at
+  ), needed AS (
+    SELECT DISTINCT pg_catalog.jsonb_build_array(c.currency, c.balance_type)::TEXT AS lane
+      FROM latest AS i JOIN private.settlement_components AS c
+        ON c.tenant_id = p_account.tenant_id AND c.settlement_account_id = p_account.id
+       AND c.component_id = i.id AND c.revision = i.revision AND c.from_balance
+     WHERE v_starts <> '{}'::JSONB AND private.settlement_component_class(c.type, c.reporting_category) = 'payout'
+  ), pins AS MATERIALIZED (
+    SELECT * FROM latest
+    UNION ALL
+    SELECT i.id, i.revision, i.sha256 FROM needed AS n
+      JOIN private.settlement_balance_pages AS p
+        ON p.tenant_id = p_account.tenant_id AND p.settlement_account_id = p_account.id
+       AND p.chain_started_at = v_chain AND p.earlier_pins IS NOT NULL
+       AND p.read_from > (v_starts ->> n.lane)::TIMESTAMPTZ
+       AND p.read_from <= p_account.balance_from
+      CROSS JOIN LATERAL pg_catalog.jsonb_to_recordset(p.earlier_pins -> n.lane)
+        AS i(id TEXT, revision INTEGER, sha256 TEXT)
   ), movements AS MATERIALIZED (
     SELECT c.component_id, c.revision, c.amount, c.fee, c.net, c.currency, c.balance_type,
            c.provider_created_at AS at, COALESCE(i.sha256, c.evidence_sha256) AS sha256,
            c.type, c.reporting_category,
            private.settlement_component_class(c.type, c.reporting_category) AS class
       FROM pins AS i JOIN private.settlement_components AS c
-        ON c.settlement_account_id = p_account.id AND c.component_id = i.id
+        ON c.tenant_id = p_account.tenant_id AND c.settlement_account_id = p_account.id AND c.component_id = i.id
        AND c.revision = i.revision AND c.from_balance
-     WHERE (SELECT pg_catalog.count(*) FROM pages) = v_page
-       AND (SELECT pg_catalog.count(*) = pg_catalog.count(DISTINCT id) FROM pins)
+     WHERE (SELECT pg_catalog.count(*) = pg_catalog.count(DISTINCT id) FROM pins)
   -- Rank whole seconds in both directions. A moving tail frame or a join
   -- back to every second makes a long first pass rescan the same movements.
   ), seconds AS (
@@ -174,6 +266,7 @@ BEGIN
     SELECT s.*,
            COALESCE(pg_catalog.max(s.at) FILTER (WHERE s.transfer)
              OVER (lane GROUPS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING) + INTERVAL '1 second',
+             (v_starts ->> pg_catalog.jsonb_build_array(s.currency, s.balance_type)::TEXT)::TIMESTAMPTZ,
              pg_catalog.min(s.at) OVER lane) AS since,
            pg_catalog.min(s.at) FILTER (WHERE s.transfer)
              OVER (PARTITION BY s.currency, s.balance_type ORDER BY s.at DESC)
