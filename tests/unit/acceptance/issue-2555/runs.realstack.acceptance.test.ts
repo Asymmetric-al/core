@@ -27,6 +27,7 @@ import {
 } from "../issue-2557/harness";
 import { peopleFile } from "../issue-2557/job-scenarios";
 import { realWorld } from "../issue-2557/real-world";
+import { REVIEWED_RULES } from "./artifact-tables";
 import {
   age,
   answersOf,
@@ -698,7 +699,7 @@ describe.skipIf(!ADMIN_URL)("#2555 the runs of the sweep", () => {
 
         if (pages === 2) {
           await db.query(
-            "create or replace function private.imports_deletion_rule_version() returns integer language sql immutable set search_path = '' as 'select 3'",
+            `create or replace function private.imports_deletion_rule_version() returns integer language sql immutable set search_path = '' as 'select ${REVIEWED_RULES.version + 1}'`,
           );
         }
       }

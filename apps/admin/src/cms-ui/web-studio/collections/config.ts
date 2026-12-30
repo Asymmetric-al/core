@@ -2,14 +2,9 @@ import { FileText, ImageIcon, LayoutList } from "lucide-react";
 
 import { isString } from "../../../../lib/value-guards";
 import { buildDonorPreviewPathForPageSlug } from "../adapters/preview-url";
-import {
-  isNativeCollectionWebStudioEnabled,
-  readNativeWebStudioRollout,
-} from "../feature-flags";
 import { WEB_STUDIO_COLLECTION_PREFERENCE_MAP } from "../preferences/keys";
 
 import type { JsonBodyObject } from "../../../../lib/value-guards";
-import type { NativeWebStudioRollout } from "../feature-flags";
 
 export type WebStudioCollectionSlug = "media" | "navigation" | "pages";
 
@@ -29,7 +24,6 @@ export type WebStudioCollectionConfig = {
   createLabel: string;
   createHref?: string;
   description: string;
-  editDescription: string;
   hasDrafts: boolean;
   hasVersions: boolean;
   listPath: string;
@@ -51,8 +45,6 @@ export const WEB_STUDIO_COLLECTION_CONFIGS: Record<
     createLabel: "New media record",
     description:
       "Alt text, credit and folder for the images used across the public site.",
-    editDescription:
-      "Media records hold editorial details only; images are added through Core.",
     hasDrafts: false,
     hasVersions: false,
     icon: ImageIcon,
@@ -67,8 +59,6 @@ export const WEB_STUDIO_COLLECTION_CONFIGS: Record<
   navigation: {
     createLabel: "New navigation",
     description: "Menus and links for the public site.",
-    editDescription:
-      "Navigation arrays and row controls remain Payload form widgets inside the shared editor shell.",
     hasDrafts: false,
     hasVersions: false,
     icon: LayoutList,
@@ -84,8 +74,6 @@ export const WEB_STUDIO_COLLECTION_CONFIGS: Record<
     createLabel: "New page",
     createHref: "/web-studio/pages/new-from-template",
     description: "Site pages with drafts and publishing.",
-    editDescription:
-      "Pages keep Payload draft, publish, and Lexical form behavior while the shared document shell owns framing.",
     hasDrafts: true,
     hasVersions: true,
     icon: FileText,
@@ -131,33 +119,13 @@ export const WEB_STUDIO_COLLECTION_GROUPS: readonly {
   },
 ];
 
-export function getEnabledWebStudioCollections(
-  rollout: NativeWebStudioRollout = readNativeWebStudioRollout(),
-) {
-  return WEB_STUDIO_COLLECTION_SLUGS.flatMap((slug) =>
-    isNativeCollectionWebStudioEnabled(slug, rollout)
-      ? [WEB_STUDIO_COLLECTION_CONFIGS[slug]]
-      : [],
-  );
-}
+export const WEB_STUDIO_COLLECTIONS: readonly WebStudioCollectionConfig[] =
+  WEB_STUDIO_COLLECTION_SLUGS.map(getWebStudioCollectionConfig);
 
-export function getGroupedWebStudioCollections(
-  rollout: NativeWebStudioRollout = readNativeWebStudioRollout(),
-) {
-  const enabled = new Map(
-    getEnabledWebStudioCollections(rollout).map((config) => [
-      config.slug,
-      config,
-    ]),
-  );
-
-  return WEB_STUDIO_COLLECTION_GROUPS.flatMap((group) => {
-    const collections = group.slugs.flatMap((slug) => {
-      const config = enabled.get(slug);
-
-      return config ? [config] : [];
-    });
-
-    return collections.length > 0 ? [{ ...group, collections }] : [];
-  });
-}
+export const WEB_STUDIO_GROUPED_COLLECTIONS = WEB_STUDIO_COLLECTION_GROUPS.map(
+  ({ id, label, slugs }) => ({
+    id,
+    label,
+    collections: slugs.map(getWebStudioCollectionConfig),
+  }),
+);

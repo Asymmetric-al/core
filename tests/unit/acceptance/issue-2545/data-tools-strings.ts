@@ -10,6 +10,7 @@ import {
   startOf,
 } from "../../../../packages/api/src/admin/imports-migration/import-list-words";
 import {
+  accessEnds,
   ADDITION_WORDS,
   addPeople,
   allValues,
@@ -40,6 +41,7 @@ import {
   FILE_WORDS,
   FILING_WORDS,
   GROUP_WORDS,
+  groupChanged,
   idsWithoutZeros,
   IMPORT_WORDS,
   KEPT_WORDS,
@@ -240,6 +242,10 @@ export const DATA_TOOLS_STRINGS: readonly DataToolsString[] = [
     reasonDecided({ decided: 1, others: 1, notPossible: 1 }),
     reasonDecided({ decided: 1200, others: 3, notPossible: 2 }),
   ].map((text) => ({ text })),
+  { text: groupChanged("New", 1980, 1975) },
+  ...["America/New_York", "Asia/Bangkok", "UTC"].map((zone) => ({
+    text: accessEnds(new Date("2026-12-03T22:00:00.000Z"), zone),
+  })),
   { text: addPeople(1) },
   { text: addPeople(1200) },
   { text: updatePeople(1) },

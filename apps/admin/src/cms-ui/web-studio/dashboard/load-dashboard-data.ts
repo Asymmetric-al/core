@@ -9,9 +9,9 @@ import { isPlainObject, isString } from "../../../../lib/value-guards";
 import { payloadFieldValueSchema } from "../../../cms/ports/payload-doc-schema";
 import { openCoreSession } from "../../../cms/tenancy/core-session";
 import {
-  getEnabledWebStudioCollections,
-  getGroupedWebStudioCollections,
   WEB_STUDIO_COLLECTION_CONFIGS,
+  WEB_STUDIO_COLLECTIONS,
+  WEB_STUDIO_GROUPED_COLLECTIONS,
 } from "../collections/config";
 
 import type { JsonBodyObject } from "../../../../lib/value-guards";
@@ -385,7 +385,7 @@ async function loadRecent({
   failedCollections: number;
 }> {
   const perCollection = await Promise.all(
-    getEnabledWebStudioCollections().map(async (collection) => {
+    WEB_STUDIO_COLLECTIONS.map(async (collection) => {
       const titleField =
         payload.collections[collection.slug]?.config?.admin?.useAsTitle ?? "id";
 
@@ -452,7 +452,7 @@ export async function loadWebStudioDashboardData(
 
   const [groups, recent, pagesToCheck, takenDown] = await Promise.all([
     Promise.all(
-      getGroupedWebStudioCollections().map(async (group) => ({
+      WEB_STUDIO_GROUPED_COLLECTIONS.map(async (group) => ({
         id: group.id,
         label: group.label,
         collections: await Promise.all(

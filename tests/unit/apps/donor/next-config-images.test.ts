@@ -1,6 +1,7 @@
 import "../../helpers/isolated-next-config";
 import loadConfig, { normalizeConfig } from "next/dist/server/config";
 import { hasLocalMatch } from "next/dist/shared/lib/match-local-pattern";
+import { hasRemoteMatch } from "next/dist/shared/lib/match-remote-pattern";
 import { isObject } from "../../helpers/workflow-values";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
@@ -12,6 +13,16 @@ const configs = {
 };
 
 describe("apps/donor next.config images", () => {
+  it.each([
+    "http://127.0.0.1:3030/web-studio/api/media/file/photo.jpg",
+    "https://store.public.blob.vercel-storage.com/photo.jpg",
+  ])("refuses to optimize a retired Studio image from %s", async (src) => {
+    const mod = await configs.donor();
+    const patterns = mod.default.images?.remotePatterns ?? [];
+
+    expect(hasRemoteMatch([], patterns, new URL(src))).toBe(false);
+  });
+
   it("allows quality 85 for next/image (Next 16+ allowlist)", async () => {
     const mod = await configs.donor();
 

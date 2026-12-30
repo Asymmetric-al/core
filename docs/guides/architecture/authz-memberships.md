@@ -304,7 +304,7 @@ Four commands, each with a wrapper in `public` that signed-in people call (`2027
 
 ### Allow, refuse and end a program
 
-Eight commands, each with a wrapper in `public` that signed-in people call (`20270357366642`). All need `people.manage_members`. The admin app's handlers under `/api/admin/agents` call them for [the two pages](#the-pages-for-agents).
+Eight commands, each with a wrapper in `public` that signed-in people call (`20270357366659`). All need `people.manage_members`. The admin app's handlers under `/api/admin/agents` call them for [the two pages](#the-pages-for-agents).
 
 | Command                   | What it does                                                                                        | Fresh proof | Who                                                                 |
 | ------------------------- | --------------------------------------------------------------------------------------------------- | ----------- | ------------------------------------------------------------------- |
@@ -392,4 +392,4 @@ Only the trigger `audit_logs_fill_agent` writes them (`20270357366420`), so the 
 - `packages/auth/middleware.ts`
 - `packages/auth/principal/` (the resolver; `packages/api/src/principal/` re-exports it), `supabase/migrations/20261025120700_current_user_assignments_rpc.sql` and `supabase/migrations/20261117160000_membership_lifecycle_and_tenant_admin_flag.sql`
 - `packages/auth/capabilities/` and `supabase/migrations/20261117160100_assignment_capability_function.sql`
-- `packages/api/src/principal/service-account.ts`, `packages/auth/capabilities/agent-capabilities.ts`, `supabase/migrations/20270357363150_al2310_service_accounts.sql`, `supabase/migrations/20270357364365_al2311_live_agent.sql`, `supabase/migrations/20270357365578_al2310_make_limit_stop_agents.sql`, `supabase/migrations/20270357366430_al2898_begin_agent_command.sql`, `supabase/migrations/20270357366440_al2898_agent_reads.sql`, `supabase/migrations/20270357366450_al2898_agent_exchanges.sql`, `supabase/migrations/20270357366642_al2898_agent_consent_commands.sql` and `supabase/migrations/20270357521100_al2898_refusal_count.sql`
+- `packages/api/src/principal/service-account.ts`, `packages/auth/capabilities/agent-capabilities.ts`, `supabase/migrations/20270357363150_al2310_service_accounts.sql`, `supabase/migrations/20270357364365_al2311_live_agent.sql`, `supabase/migrations/20270357365578_al2310_make_limit_stop_agents.sql`, `supabase/migrations/20270357366430_al2898_begin_agent_command.sql`, `supabase/migrations/20270357366440_al2898_agent_reads.sql`, `supabase/migrations/20270357366450_al2898_agent_exchanges.sql`, `supabase/migrations/20270357366659_al2898_agent_consent_commands.sql` and `supabase/migrations/20270357521100_al2898_refusal_count.sql`

@@ -26,6 +26,29 @@ import { listMemoryWorld } from "./list-world";
 describe("#2562 the Imports list", () => {
   describeImportsList(async () => await Promise.resolve(listMemoryWorld()));
 
+  it("asks for another try if Prepare cannot be read after View admitted the list", async () => {
+    const { world } = listMemoryWorld();
+    const s = stage(world);
+    const access = s.permissions.ports;
+
+    const list = createImportsList({
+      ...s.ports,
+      access: {
+        ...access,
+        readAccess: async (subject) => {
+          const answer = await access.readAccess(subject);
+          s.permissions.setState("unavailable");
+
+          return answer;
+        },
+      },
+    });
+
+    await expect(
+      list.read(s.caller(), wantedIn(new URLSearchParams())),
+    ).resolves.toEqual({ outcome: "refused", code: "temporarily_unavailable" });
+  });
+
   it("accepts an older list without a filled-in count and preserves missing outcomes", async () => {
     const { world } = listMemoryWorld();
 

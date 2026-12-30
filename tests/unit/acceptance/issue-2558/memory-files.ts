@@ -569,6 +569,15 @@ export function memoryFiles(
   return {
     human,
     worker,
+    describe: (fileId: string | null) => {
+      const file = files.find(({ id }) => id === fileId);
+
+      return file === undefined ? null : { ...file, header_reads: undefined };
+    },
+    lose: (importId: string) => {
+      const kept = files.filter(({ import_id: owner }) => owner !== importId);
+      files.splice(0, files.length, ...kept);
+    },
     recorded: () => files.map((file) => ({ ...file })),
   };
 }

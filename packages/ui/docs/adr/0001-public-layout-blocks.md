@@ -24,8 +24,10 @@ delegate image resolution and action rendering to
 [`PublicBlockSurface`](../../components/public/blocks/surface.ts). This lets the
 preview control whether links work and how stored images are resolved.
 
-[`PublicCmsImage` and `PublicCmsMediaFigure`](../../components/public/cms-media.tsx)
-accept serialized media. A bare ID, missing URL or missing dimensions leaves
+Amended on 2026-12-29 ([#1422](https://github.com/Asymmetric-al/core/issues/1422)): the prototype's `PublicCmsImage` and `PublicCmsMediaFigure`, described below, are gone. A published picture is a [release image](../../../lib/cms/release-image.ts) drawn by [`PublishedImage`](../../../lib/cms/published-image.tsx).
+
+`PublicCmsImage` and `PublicCmsMediaFigure` accepted serialized media. A
+bare ID, missing URL or missing dimensions leaves
 the slot empty. A resolved image carries its alt text and dimensions to
 `next/image`. Reserve preloading for above-the-fold media, such as a hero
 or the first media block. See Phase 5 ruling A12 and

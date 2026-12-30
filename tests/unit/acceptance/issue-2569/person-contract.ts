@@ -49,6 +49,10 @@ export interface PersonWorld {
     sourceSystem?: string,
   ) => Promise<void>;
   readonly merge: (personId: string, survivorId: string) => Promise<void>;
+  readonly protect: (
+    personId: string,
+    how: "deceased" | "hidden" | "staff",
+  ) => Promise<void>;
   readonly eraseSource: (sourceId: string) => Promise<void>;
   readonly erasePerson: (personId: string) => Promise<void>;
   readonly breakNextBinding: () => void;
@@ -581,6 +585,32 @@ export function describePersonContract(
           },
         );
       });
+
+      describe.each(writes)(
+        "who became protected since the check: %s",
+        (_, write) => {
+          it.each([
+            ["a member of staff", "staff"],
+            ["deceased", "deceased"],
+            ["hidden from the acting person", "hidden"],
+          ] as const)(
+            "gets nothing and no binding as %s",
+            async (_who, how) => {
+              const ana = await world.addKnown("Ana", "ana@example.org");
+              await world.protect(ana, how);
+
+              for (const chosen of [false, true]) {
+                await expect(write(ana, "D-1", 2, chosen)).resolves.toEqual(
+                  CHANGED,
+                );
+              }
+
+              await expect(world.knownOf(ana)).resolves.toEqual(nothing);
+              await expect(boundPeople()).resolves.toEqual([]);
+            },
+          );
+        },
+      );
 
       describe.each(writes)(
         "who was merged away since the check: %s",

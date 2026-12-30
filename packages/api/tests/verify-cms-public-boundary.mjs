@@ -86,7 +86,12 @@ try {
 
   for (const file of [
     "oxlint.config.mts",
+    "package.json",
+    "packages/api/package.json",
+    "scripts/lib/invoked-directly.mjs",
+    "tooling/quality/compiler-identity.mjs",
     "tooling/quality/lint.mts",
+    "tooling/quality/targets.mts",
     "tooling/quality/parity-rules.json",
     "tooling/eslint-config/comment-baseline.json",
     "tooling/quality/tenant-navigation.mjs",

@@ -4,7 +4,7 @@ import type { Client } from "pg";
 
 import { addMember, realWorld } from "../issue-2557/real-world";
 import type { RealWorld } from "../issue-2557/real-world";
-import { CONFIRMED, NAMES } from "./list-world";
+import { NAMES, STARTED } from "./list-world";
 import type { ListWorld } from "./list-world";
 
 const IMPORTS = "public.imports_migration_imports";
@@ -101,7 +101,11 @@ export async function listRealWorld(
       } of imports) {
         const hasFile = status !== "draft";
         const hasPlan = rows > 0;
-        const confirmed = CONFIRMED.has(status);
+        const started = STARTED.has(status);
+
+        const confirmed =
+          started || status === "waiting_to_start" || status === "stopped";
+
         const starter = tenant === "B" ? other : starters[by];
         const updates = filledIn + notFilledIn;
 
@@ -150,7 +154,11 @@ export async function listRealWorld(
             profile_version: "1",
             mapped_fields: "[]",
           }),
-          ...(confirmed && status !== "importing" && { finished_at: at }),
+          ...(started && { started_at: at }),
+          ...(status === "stopped" && { importing_stopped: "authority_lost" }),
+          ...(confirmed &&
+            status !== "importing" &&
+            status !== "waiting_to_start" && { finished_at: at }),
         };
 
         const columns = Object.keys(row);

@@ -8,39 +8,62 @@ import type { ActivationRegistry } from "./activation-registry";
 import type { AccessPorts, AccessSubject } from "./data-tools-access";
 import { protectedAmong } from "./hold-rule";
 import type { ProtectionOwners } from "./hold-rule";
+import { openCleanFile } from "./import-files";
 import {
   duplicateAnswers,
+  isWaitingImport,
   openImportChunk,
   readImportJob,
+  startWaitingImport,
+  stopImport,
 } from "./import-job-records";
 import type {
   ImportChunkRecords,
   ImportChunkRows,
   RowOutcome,
+  WaitingImport,
 } from "./import-job-records";
 import { LIVE_IMPORT_OWNERS, PERSON_REFUSALS } from "./import-owners";
 import type { ImportOwners } from "./import-owners";
 import { LIVE_IMPORT_SOURCES, openSource } from "./import-sources";
 import type { ImportSources } from "./import-sources";
 import { runImportsStep } from "./job-step";
+import type { OutcomeCode } from "./outcome-codes";
+import { planRefusal } from "./plan-currency";
 import { fillInRow, finishAddedRow } from "./row-writer";
 import type { FillInOwners, WrittenRow } from "./row-writer";
 import { ownPortWrites, personValues } from "./row-writes";
-import { checkTarget, jobSwitchReader } from "./switch-state";
+import { checkTarget, jobSwitchReader, NO_SWITCH_PAUSE } from "./switch-state";
+import type { SwitchPause } from "./switch-state";
 import { createTelemetry, identifier } from "./telemetry";
 import type { SafeFacts, TelemetryPorts } from "./telemetry";
 
 export interface PeopleImportJobPorts {
   readonly owners?:
     | (FillInOwners &
-        Pick<ImportOwners, "addPerson" | "fileDuplicates"> &
+        Pick<
+          ImportOwners,
+          "addPerson" | "custody" | "fileDuplicates" | "peopleFields"
+        > &
         ProtectionOwners)
     | undefined;
   readonly sources?: ImportSources;
   readonly access?: AccessPorts;
   readonly registry?: ActivationRegistry;
   readonly telemetry?: TelemetryPorts;
+  readonly switchPause?: SwitchPause;
 }
+
+type Boundary = Awaited<ReturnType<ImportJob["boundaryCheck"]>>;
+
+type Checked = Parameters<ImportJob["boundaryCheck"]>;
+
+const PAUSED = { proceed: false, paused: true } as const satisfies Boundary;
+
+const refusedFor = (reason: OutcomeCode): Boundary => ({
+  proceed: false,
+  reason,
+});
 
 type ChunkRow = ImportChunkRows["rows"][number];
 
@@ -57,6 +80,19 @@ interface RowToWrite {
 
 const identityOf = (importId: string, row: number) =>
   `import/${importId}/row/${row}`;
+
+async function whyOutOfDate(
+  owners: Pick<ImportOwners, "custody" | "peopleFields">,
+  actingPerson: AccessSubject,
+  { upload, content, mappingVersion }: WaitingImport,
+): Promise<OutcomeCode | undefined> {
+  const catalog = await owners.peopleFields(actingPerson);
+  const file = await openCleanFile(owners, upload, catalog.fields);
+
+  return "outcome" in file
+    ? file.code
+    : planRefusal(content, file, catalog, { version: mappingVersion });
+}
 
 const personAnswer = z.discriminatedUnion("outcome", [
   z.object({ outcome: z.literal("added"), personId: z.guid() }),
@@ -120,6 +156,7 @@ export function createPeopleImportJob({
   access,
   registry,
   telemetry,
+  switchPause = NO_SWITCH_PAUSE,
 }: PeopleImportJobPorts = {}): ImportJob {
   const carrier = createActingPersonCarrier({
     readAuthority: async (ref, client) => await readImportJob(client, ref),
@@ -271,6 +308,91 @@ export function createPeopleImportJob({
     return { outcomes, isLost: false, failure: undefined };
   };
 
+  const step = async <Answer>(
+    [ref]: Checked,
+    task: () => Promise<Answer>,
+  ): Promise<Answer> =>
+    await runImportsStep(
+      {
+        tenantId: identifier(ref.tenantId),
+        requestId: identifier(ref.dispatchRequestId),
+      },
+      task,
+      telemetry,
+    );
+
+  const stopWith = async (
+    checked: Checked,
+    code: OutcomeCode,
+    isStartCheck = false,
+  ): Promise<Boundary> => {
+    const [ref, client] = checked;
+
+    const isStopped = await step(
+      checked,
+      async () => await stopImport(client, ref, code, isStartCheck),
+    );
+
+    return isStopped ? refusedFor(code) : PAUSED;
+  };
+
+  const whyNotStarted = async (
+    checked: Checked,
+    ports: NonNullable<typeof owners>,
+    checkAgain: () => Promise<Boundary>,
+  ): Promise<Boundary | undefined> => {
+    const [ref, client] = checked;
+
+    const code = await step(checked, async () => {
+      const job = await readImportJob(client, ref);
+
+      if (job === "authority_lost") {
+        return job;
+      }
+
+      if (job?.waiting?.isOutOfDate === true) {
+        return "check_out_of_date";
+      }
+
+      return job?.waiting === undefined
+        ? undefined
+        : await whyOutOfDate(ports, job.actingPerson, job.waiting);
+    });
+
+    if (code === "file_being_checked") {
+      return PAUSED;
+    }
+
+    if (code !== undefined) {
+      return await stopWith(checked, code, true);
+    }
+
+    const boundary = await checkAgain();
+
+    if (!boundary.proceed) {
+      return boundary;
+    }
+
+    const answer = await step(
+      checked,
+      async () => await startWaitingImport(client, ref),
+    );
+
+    if (answer === "started") {
+      return undefined;
+    }
+
+    if (answer === "not_switched_on" || answer === "other_import_running") {
+      return PAUSED;
+    }
+
+    return refusedFor(
+      answer === "lease_lost" || answer === "refused"
+        ? "job_request_refused"
+        : answer,
+    );
+  };
+
   const readSourcesOf = async (
     work: ActingWork,
     actingPerson: AccessSubject,
@@ -408,11 +530,19 @@ export function createPeopleImportJob({
   return {
     subjectType: "import",
     mismatchReason: carrier.mismatchReason,
+    sendsWaiting: true,
 
     boundaryCheck: async (ref, client) => {
       if (owners === undefined) {
-        return { proceed: false, paused: true };
+        return PAUSED;
       }
+
+      const checked: Checked = [ref, client];
+
+      const isWaiting = await step(
+        checked,
+        async () => await isWaitingImport(client, ref),
+      );
 
       const kind = await checkTarget(
         jobSwitchReader(client, ref.dispatchRequestId),
@@ -422,12 +552,33 @@ export function createPeopleImportJob({
       );
 
       if (!kind.on) {
-        return kind.code === "switch_unreadable"
-          ? { proceed: false, paused: true }
-          : { proceed: false, reason: kind.code };
+        return isWaiting || kind.code === "switch_unreadable"
+          ? PAUSED
+          : await stopWith(checked, kind.code);
       }
 
-      return await carrier.boundaryCheck(ref, client);
+      const checkPermissionAndPause = async (): Promise<Boundary> => {
+        if (isWaiting && (await switchPause(ref.tenantId))) {
+          return PAUSED;
+        }
+
+        const boundary = await carrier.boundaryCheck(ref, client);
+
+        if ("reason" in boundary && boundary.reason === "authority_lost") {
+          const stopped = await stopWith(checked, boundary.reason, isWaiting);
+
+          return "paused" in stopped ? stopped : boundary;
+        }
+
+        return boundary;
+      };
+
+      const boundary = await checkPermissionAndPause();
+
+      return boundary.proceed && isWaiting
+        ? ((await whyNotStarted(checked, owners, checkPermissionAndPause)) ??
+            boundary)
+        : boundary;
     },
 
     limits: async (ref, client) =>
@@ -520,6 +671,8 @@ export function createPeopleImportJob({
       }
 
       if (isLost) {
+        await records.stop(lost.stopped);
+
         return lost;
       }
 

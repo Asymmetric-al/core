@@ -11,7 +11,7 @@ import { createPeopleImportJob } from "../../../../packages/api/src/admin/import
 import { sendJob } from "../../../../packages/api/src/admin/imports-migration/telemetry";
 import { openImportReview } from "../../../../packages/api/src/identity/tenant-guard";
 import { recordedTelemetry } from "../issue-2545/harness";
-import { clientOf, drain, outbox, recover } from "../issue-2547/harness";
+import { clientOf, drain, recover } from "../issue-2547/harness";
 import type { World as WorkflowWorld } from "../issue-2547/harness";
 import { REGISTRY } from "../issue-2552/harness";
 import {
@@ -24,6 +24,7 @@ import {
   toColumns,
   toReview,
   turnOn,
+  pressConfirm,
 } from "../issue-2557/harness";
 import type { Stage, World } from "../issue-2557/harness";
 import { scan } from "../issue-2557/job-scenarios";
@@ -216,9 +217,7 @@ export function describeMatching(
     const confirm = async (s: Stage, importId: string, box = s.planBox) => {
       const record = await readImport(s, importId);
 
-      const confirmed = await s.commands.confirm(s.caller(), {
-        operationId: randomUUID(),
-        importId,
+      const confirmed = await pressConfirm(s, importId, {
         planRevision: record.plan?.revision ?? 1,
       });
 
@@ -535,11 +534,7 @@ export function describeMatching(
         expect(changed.sourceNamespaceId).not.toBe(reviewed.sourceNamespaceId);
         expect(changed.plan).toBeUndefined();
         await expect(
-          s.commands.confirm(s.caller(), {
-            operationId: randomUUID(),
-            importId: reviewed.id,
-            planRevision: 1,
-          }),
+          pressConfirm(s, reviewed.id, { planRevision: 1 }),
         ).resolves.toEqual({ outcome: "refused", code: "changed_elsewhere" });
       });
 
@@ -1138,11 +1133,7 @@ export function describeMatching(
           needs_decision: 0,
         });
         await expect(
-          s.commands.confirm(s.caller(), {
-            operationId: randomUUID(),
-            importId: id,
-            planRevision: 1,
-          }),
+          pressConfirm(s, id, { planRevision: 1 }),
         ).resolves.toMatchObject({ outcome: "refused" });
         expect(peopleCount(s)).toBe(3);
         expect(bindingsIn(found)).toEqual(bound);
@@ -1213,21 +1204,29 @@ export function describeMatching(
           const { s } = found;
           const one = await review(s, content);
           const two = await review(s, content);
-          const box = outbox();
-          const waiting = [true];
-          await confirm(s, two.id, box);
+          const pressed: { readonly outcome: string }[] = [];
+          await confirm(s, two.id);
 
-          await runImport(found, one.id, {
-            owners: {
-              addPerson: async (person) => {
-                if (waiting.pop() === true) {
-                  await drain(world.work, jobFor(found), box);
-                }
+          await drain(
+            world.work,
+            jobFor(found, {
+              owners: {
+                addPerson: async (person) => {
+                  if (pressed.length === 0) {
+                    pressed.push(await pressConfirm(s, one.id));
+                  }
 
-                return await s.owners.addPerson(person);
+                  return await s.owners.addPerson(person);
+                },
               },
-            },
-          });
+            }),
+            s.planBox,
+          );
+          await again(found);
+
+          expect(pressed).toMatchObject([
+            { outcome: "recorded", import: { status: "waiting_to_start" } },
+          ]);
 
           expect(peopleCount(s)).toBe(2);
           expect(bindingsIn(found)).toHaveLength(bound);
@@ -1431,6 +1430,24 @@ export function describeMatching(
           ]);
         },
       );
+
+      it("says on the button how many people come in when a source ID stands in two rows", async () => {
+        const { s } = opened();
+
+        const { id } = await review(
+          s,
+          fileOf(
+            "Ana,Reyes,ana@example.org,D-1",
+            "Ana,Okoro,second@example.org,D-1",
+            "Ben,Okoro,ben@example.org,D-2",
+          ),
+        );
+
+        await expect(view(s, id)).resolves.toMatchObject({
+          confirm: "Add 2 people",
+          plan: { rows: 3 },
+        });
+      });
 
       it("asks once for each chunk who is protected by now", async () => {
         const found = opened();

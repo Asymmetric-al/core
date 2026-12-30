@@ -62,6 +62,7 @@ const dispatchRecoveryScan = createDispatchRecoveryScan({
     abandoned: 0,
     skipped: 0,
   }),
+  requestWaiting: async () => ({ requested: 0, failed: 0 }),
 });
 
 beforeEach(() => {
