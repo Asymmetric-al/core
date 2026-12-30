@@ -432,6 +432,46 @@ export function describeReplace(
         await expect(now()).resolves.toEqual([valuesChange(0), undefined]);
       });
 
+      const marked = (field: string) =>
+        ({ field, kept: false, replaces: true, result: "Teacher" }) as const;
+
+      it.each([
+        ["of a field that nobody asked to replace", "Ana", [marked("job")]],
+        [
+          "of a field that it names twice",
+          "Ana",
+          [marked("employer"), marked("employer")],
+        ],
+        ["for a blank cell", "Ben", [marked("employer")]],
+        ["for a new person", "New", [marked("employer")]],
+      ] as const)(
+        "stages nothing when the owner marks a replacement %s",
+        async (_, name, changes) => {
+          r.people.know("Ana", { employer: "Southside", job: "Cook" });
+          r.people.know("Ben", { employer: "Westside" });
+
+          const { id } = await r.plan([
+            { first_name: "Ana", employer: "Northside", job: "Teacher" },
+            { first_name: "Ben", employer: "", job: "Teacher" },
+            { first_name: "New", employer: "Northside" },
+          ]);
+
+          await r.choose(id, "employer");
+          const { validate } = r.s.answers;
+
+          r.s.answers.validate = (person) =>
+            person.values.some(({ value }) => value === name)
+              ? { outcome: "accepted", changes }
+              : (validate?.(person) ?? { outcome: "accepted", changes: [] });
+
+          await expect(r.checkAgain(id)).rejects.toThrow("unexpected_failure");
+          await expect(r.view(id)).resolves.toMatchObject({
+            groups: [],
+            confirm: undefined,
+          });
+        },
+      );
+
       it("changes nothing for a blank cell", async () => {
         r.people.know("Ana", { employer: "Southside", job: "Cook" });
 
