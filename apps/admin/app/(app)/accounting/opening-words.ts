@@ -71,7 +71,7 @@ const FINDING_WORDS: Record<OpeningFinding["reason"], string> = {
   dispute_not_recorded:
     "The payment provider reported a dispute that Asym hasn’t finished recording. These books can open once it has.",
   dispute_without_program_fund:
-    "Part of this dispute is for a missionary who has no fund for their gifts yet, or whose fund is closed.",
+    "Part of this dispute is for missionary gifts with no open fund assigned.",
   gifts_on_one_line:
     "This line names more than one gift with an open dispute, so it counts for none of them. Name one gift on each line.",
   gift_change_unfinished:
@@ -141,7 +141,7 @@ export function findingWords(
   }
 
   if (reason === "dispute_without_program_fund" && amount !== null) {
-    return `${inDollars(amount)} of this dispute is for a missionary who has no fund for their gifts yet, or whose fund is closed.`;
+    return `${inDollars(amount)} of this dispute is for missionary gifts with no open fund assigned.`;
   }
 
   if (reason === "dispute_not_carried" && amount !== null) {

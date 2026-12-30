@@ -45,6 +45,7 @@ import { MCProvider } from "@asym/lib/mission-control/context";
 const URL_OF = "/api/admin/accounting";
 const GENERAL = "cccccccc-0000-4000-8000-000000000001";
 const WELLS = "cccccccc-0000-4000-8000-000000000002";
+const MISSIONARY = "b0000000-0000-4000-8000-000000000001";
 const LETTER = "dddddddd-0000-4000-8000-000000000001";
 const GIFT = "eeeeeeee-0000-4000-8000-000000000001";
 
@@ -173,6 +174,7 @@ interface World {
   fileKeeping: Response | null;
   fileKeptThenLost: boolean;
   mapping: FundMapping | null;
+  mappedReview?: Partial<OpeningReview>;
 }
 
 const usual = (): World => ({
@@ -444,8 +446,21 @@ function post(url: string, init: RequestInit) {
   }
 
   if (url === `${URL_OF}/mapping` && world.mapping) {
-    world.mapping = { ...world.mapping, version: 1 };
-    world.review = {};
+    expect(bodyOf(init)).toMatchObject({
+      legalEntityId: ENTITY,
+      expectedVersion: 0,
+      changes: [{ missionaryId: MISSIONARY, fundId: WELLS }],
+    });
+    world.mapping = {
+      ...world.mapping,
+      version: 1,
+      missionaries: world.mapping.missionaries.map((missionary) => ({
+        ...missionary,
+        fundId: WELLS,
+        needs: null,
+      })),
+    };
+    world.review = world.mappedReview ?? world.review;
 
     return Response.json({
       outcome: "applied",
@@ -2520,7 +2535,7 @@ describe("AL-3702: what the page says about an opening", () => {
   });
 
   const NO_FUND_YET =
-    "Gift of November 3, 2025. $30.00 of this dispute is for a missionary who has no fund for their gifts yet, or whose fund is closed.";
+    "Gift of November 3, 2025. $30.00 of this dispute is for missionary gifts with no open fund assigned.";
 
   it("keeps the earlier draft readable without asking for a fund the old books cannot use", async () => {
     keep(COMPLETE);
@@ -2636,17 +2651,36 @@ describe("AL-3702: what the page says about an opening", () => {
     );
   });
 
-  it("reads the opening again once a mapping is used, so that what was missing is gone", async () => {
+  it("reads the opening after choosing a fund and still asks for the missing balance", async () => {
     keep(COMPLETE);
     world.review = toMissionary;
+    world.mappedReview = {
+      findings: [{ ...notCarried, amount: 3000 }],
+      openDisputes: [disputeOn({ parts: [partOf({ carried: 4500 })] })],
+    };
     world.mapping = {
       legalEntityId: ENTITY,
       books: "being_prepared",
       openingDate: "2026-01-01",
       policyConfirmed: true,
       version: 0,
-      missionaries: [],
-      funds: [],
+      missionaries: [
+        {
+          id: MISSIONARY,
+          name: "Ada Field",
+          fundId: null,
+          needs: "not_assigned",
+          waiting: [],
+        },
+      ],
+      funds: [
+        {
+          id: WELLS,
+          name: "Wells",
+          restrictionClass: "purpose_restricted",
+          isActive: true,
+        },
+      ],
       versions: [],
     };
     const view = await opening();
@@ -2658,9 +2692,23 @@ describe("AL-3702: what the page says about an opening", () => {
       }),
     );
 
+    await act(async () => {
+      fireEvent.click(
+        funds.getByRole("combobox", { name: "Fund for Ada Field" }),
+      );
+    });
+
+    const option = await within(document.body).findByRole("option", {
+      name: /Wells/u,
+    });
+
+    await act(async () => {
+      fireEvent.click(option);
+    });
     click(funds, "Review and use this mapping");
     click(funds, "Use this mapping");
-    await view.findByText("The balances are complete");
+    await view.findByRole("link", { name: /Wells: .*\$30\.00 is missing/u });
+    expect(view.queryByText("The balances are complete")).toBeNull();
     expect(view.queryByRole("link", { name: NO_FUND_YET })).toBeNull();
     expect(view.queryByRole("link", { name: "Choose a fund" })).toBeNull();
   });
