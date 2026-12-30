@@ -1667,6 +1667,9 @@ export const startReplacing = (
 ): string =>
   `${start}: ${isUpTo && count > 0 ? "up to " : ""}${valuesWillChange(count)}`;
 
+export const emailLeftOutFrom = (row: number) =>
+  `Email was left out from row ${whole(row)} on.`;
+
 export const holderChosen = (row: number) =>
   `Row ${row} keeps the email address.`;
 

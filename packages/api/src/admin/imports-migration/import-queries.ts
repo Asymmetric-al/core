@@ -148,6 +148,7 @@ import {
   relatedWords,
   separateRows,
   relatedCount,
+  emailLeftOutFrom,
   sharingWords,
   householdWords,
   REFUSAL_WORDS,
@@ -181,7 +182,12 @@ import {
 } from "./record-sight";
 import type { DuplicateSight, Sights } from "./record-sight";
 import { choicesOf, createReviewRecords, groupChoices } from "./review-records";
-import type { ReviewRecord, ReviewRow, RowsWanted } from "./review-records";
+import type {
+  OmittedIdentifiers,
+  ReviewRecord,
+  ReviewRow,
+  RowsWanted,
+} from "./review-records";
 import {
   asksForNoContact,
   cellLabels,
@@ -1240,6 +1246,9 @@ const rowNotice = (
   return group === "held" ? HELD_ROW_WORDS : notice;
 };
 
+const omittedAt = (first: number | null | undefined, row: number) =>
+  first === null || (first !== undefined && first <= row);
+
 function sharedAddressView(
   {
     role,
@@ -1256,16 +1265,17 @@ function sharedAddressView(
   {
     mayDecide,
     locked,
-    omitted,
+    emailFrom,
     showsValues,
   }: {
     mayDecide: boolean;
     locked: boolean;
-    omitted: boolean;
+    emailFrom: number | null | undefined;
     showsValues: boolean;
   },
 ) {
   const words = SHARED_ADDRESS_WORDS;
+  const omitted = omittedAt(emailFrom, Math.max(row, holderRow ?? row));
   const canChoose = mayDecide && !locked && !omitted;
 
   const summary = () => {
@@ -1273,9 +1283,13 @@ function sharedAddressView(
       return words.hidden;
     }
 
-    return omitted
-      ? words.omitted
-      : sharingWords(row, role, firstRows, rows, holderRow);
+    if (omitted) {
+      return emailFrom !== null && emailFrom !== undefined
+        ? emailLeftOutFrom(emailFrom)
+        : words.omitted;
+    }
+
+    return sharingWords(row, role, firstRows, rows, holderRow);
   };
 
   return {
@@ -1303,11 +1317,14 @@ function sharedAddressView(
 
 function relatedNumber(
   related: NonNullable<ReviewRow["related"]>,
-  omitted: ReadonlySet<string>,
+  omitted: OmittedIdentifiers,
+  row: number,
 ) {
+  const at = related.first_repeat ?? row;
+
   const [first] = [
-    omitted.has("source_id") ? null : related.source_row,
-    omitted.has("email") ? null : related.email_row,
+    omittedAt(omitted.source_id, at) ? null : related.source_row,
+    omittedAt(omitted.email, at) ? null : related.email_row,
   ]
     .filter((n): n is number => typeof n === "number")
     .sort((a, b) => a - b);
@@ -1328,7 +1345,7 @@ function rowView(
     seesCells: boolean;
     mayDecide: boolean;
     showsValues: boolean;
-    omitted: ReadonlySet<string>;
+    omitted: OmittedIdentifiers;
     emailClosed: boolean;
   },
   fields: KnownFields,
@@ -1443,12 +1460,14 @@ function rowView(
   const notice = noticeFor(decision);
 
   const separate =
-    (row.related?.relation === "same_source_id" && omitted.has("source_id")) ||
-    (row.related?.relation === "same_person" && omitted.has("email"));
+    (row.related?.relation === "same_source_id" &&
+      omittedAt(omitted.source_id, row.row)) ||
+    (row.related?.relation === "same_person" &&
+      omittedAt(omitted.email, row.row));
 
   const other =
     row.related && !separate
-      ? relatedNumber(row.related, omitted)
+      ? relatedNumber(row.related, omitted, row.row)
       : row.related?.row;
 
   const planned =
@@ -1465,7 +1484,7 @@ function rowView(
         {
           mayDecide,
           locked: emailClosed,
-          omitted: omitted.has("email"),
+          emailFrom: omitted.email,
           showsValues,
         },
       ),
@@ -1621,7 +1640,7 @@ function outcomeRow(
     fields: KnownFields;
     seesCells: boolean;
     showsValues: boolean;
-    omitted: ReadonlySet<string>;
+    omitted: OmittedIdentifiers;
   },
 ): OutcomeView["rows"][number] {
   const { outcome_code: code } = row;
@@ -1649,7 +1668,7 @@ function outcomeRow(
     if (code === "same_person_in_file" && row.related) {
       return {
         row: row.row,
-        happened: cameFromRow(relatedNumber(row.related, omitted)),
+        happened: cameFromRow(relatedNumber(row.related, omitted, row.row)),
         notes,
       };
     }
@@ -2285,7 +2304,7 @@ export function createImportQueries({
 
     const listed: { readonly row: ReviewRow; readonly sights: Sights }[] = [];
     let confirmed = false;
-    let omittedIdentifiers: readonly string[] = [];
+    let omittedIdentifiers: OmittedIdentifiers = {};
 
     for await (const page of reviewPages(review, owners, subject, {
       ...wanted,
@@ -3336,8 +3355,13 @@ export function createImportQueries({
       );
 
       const omitted = found.confirmed
-        ? new Set(found.omittedIdentifiers)
-        : closedKinds;
+        ? found.omittedIdentifiers
+        : {
+            ...((!seesCells || closedKinds.has("source_id")) && {
+              source_id: null,
+            }),
+            ...((!seesCells || closedKinds.has("email")) && { email: null }),
+          };
 
       const emailClosed = !seesCells || closedKinds.has("email");
 
@@ -3438,7 +3462,7 @@ export function createImportQueries({
 
       const seesCells = prepare.isHeld && read.import.prepares;
       const listed = found?.listed ?? [];
-      const omitted = new Set(found?.omittedIdentifiers);
+      const omitted = found?.omittedIdentifiers ?? {};
 
       const duplicates =
         outcome === "added"
