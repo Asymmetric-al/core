@@ -100,6 +100,20 @@ describe("the public answer comparison", () => {
     },
   );
 
+  it.each([
+    ["HTML", documentMarkup],
+    ["browser", (tags: string) => browserAnswer("", tags)],
+  ] as const)("compares the order of the %s stylesheets", (_, compare) => {
+    const sheet = (name: string) =>
+      `<link rel="stylesheet" href="/_next/static/chunks/${name}.css" data-precedence="next">`;
+
+    const base = sheet("base");
+    const override = sheet("override");
+
+    expect(compare(base + override)).toEqual(compare(base + override));
+    expect(compare(base + override)).not.toEqual(compare(override + base));
+  });
+
   it("keeps every inline script that the server's answer doesn't contain", () => {
     const script = "<script>showBanner()</script>";
     const empty = browserAnswer("");
