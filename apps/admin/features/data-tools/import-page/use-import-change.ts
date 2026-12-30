@@ -15,7 +15,10 @@ const REPEATS = 3;
 const FIRST_WAIT_MS = 500;
 
 const CHANGES_THE_PAGE: ReadonlySet<string | undefined> = new Set([
+  "clear_not_confirmed",
+  "clear_not_held",
   "column_always_used",
+  "column_cannot_clear",
   "column_cannot_replace",
   "field_not_editable",
   "nothing_editable",

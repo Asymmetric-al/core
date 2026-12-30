@@ -2,6 +2,8 @@ import { expectTypeOf } from "vitest";
 
 import type {
   AboutPerson,
+  ClearAnswer,
+  FieldToClear,
   HouseholdMember,
   ImportedPerson,
   ImportOwners,
@@ -17,6 +19,7 @@ expectTypeOf<keyof ImportOwners>().toEqualTypeOf<
   | "addPerson"
   | "addToHousehold"
   | "auditRestrictedMatches"
+  | "clearPersonField"
   | "custody"
   | "deceasedAmong"
   | "duplicateLinks"
@@ -53,6 +56,36 @@ expectTypeOf<keyof PersonWithReplacements>().toEqualTypeOf<
 >();
 
 expectTypeOf<keyof AboutPerson>().toEqualTypeOf<Write | "personId">();
+
+expectTypeOf<keyof FieldToClear>().toEqualTypeOf<
+  Write | "confirmation" | "field" | "personId" | "revision"
+>();
+
+expectTypeOf<keyof FieldToClear["confirmation"]>().toEqualTypeOf<
+  "operationId" | "values"
+>();
+
+expectTypeOf<ClearAnswer["outcome"]>().toEqualTypeOf<
+  "authority_lost" | "cleared" | "kept" | "refused"
+>();
+
+type Did<Answer> =
+  Extract<Answer, { outcome: "answered" }> extends {
+    fields: readonly { did: infer Result }[];
+  }
+    ? Result
+    : never;
+
+expectTypeOf<
+  Extract<Did<Awaited<ReturnType<ImportOwners["fillInPerson"]>>>, "cleared">
+>().toBeNever();
+
+expectTypeOf<
+  Extract<
+    Did<Awaited<ReturnType<ImportOwners["replacePersonFields"]>>>,
+    "cleared"
+  >
+>().toBeNever();
 
 expectTypeOf<keyof PersonRestricted>().toEqualTypeOf<
   Write | "binding" | "chosen" | "personId" | "restriction"

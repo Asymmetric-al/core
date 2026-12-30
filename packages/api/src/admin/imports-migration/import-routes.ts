@@ -165,6 +165,16 @@ export const mode = withImportsOperation(
     }),
 );
 
+export const clear = withImportsOperation(
+  async ({ auth, request, sessionClient }) =>
+    await handlers().clear({
+      assignment: reviewPerson(auth),
+      subject: accessSubject(auth),
+      request,
+      client: sessionClient,
+    }),
+);
+
 export const plan = withImportsOperation(
   async ({ auth, request, sessionClient }) =>
     await handlers().plan({

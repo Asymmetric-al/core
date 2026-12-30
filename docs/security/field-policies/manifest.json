@@ -13273,6 +13273,16 @@
         "public": "---",
         "export": "---"
       },
+      "clear_choice": {
+        "type": "jsonb",
+        "nullable": true,
+        "category": "internal",
+        "mission_control": "---",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
+      },
       "tenant_id": {
         "type": "uuid",
         "nullable": false,
@@ -13366,6 +13376,16 @@
     },
     "imports_migration_imports": {
       "column_modes": {
+        "type": "jsonb",
+        "nullable": true,
+        "category": "internal",
+        "mission_control": "---",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
+      },
+      "column_clears": {
         "type": "jsonb",
         "nullable": true,
         "category": "internal",

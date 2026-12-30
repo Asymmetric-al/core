@@ -10,6 +10,7 @@ import {
   reasonOf,
 } from "./row-writer";
 import {
+  fieldsToClear,
   needsFillIn,
   ownPortWrites,
   partIdentity,
@@ -67,7 +68,17 @@ function earlierParts(
   identity: string,
   current: readonly Part[],
 ): readonly Part[] {
-  const missing = new Set(row.withheld.filter((key) => lost.includes(key)));
+  const cleared =
+    row.planned === "new"
+      ? []
+      : (use.clear ?? []).filter(
+          (key) => row.withheld_changes.includes(key) && lost.includes(key),
+        );
+
+  const missing = new Set([
+    ...row.withheld.filter((key) => lost.includes(key)),
+    ...cleared,
+  ]);
 
   if (missing.size === 0) {
     return current;
@@ -100,6 +111,10 @@ function earlierParts(
     } else if (row.planned !== "new" && row.withheld_changes.includes(key)) {
       include(identity);
     }
+  }
+
+  for (const field of cleared) {
+    include(partIdentity.clear(identity, field));
   }
 
   return [...parts.values()];
@@ -154,6 +169,11 @@ function partsOf(
           },
         ]
       : []),
+    ...fieldsToClear(row.changes).map((field) => ({
+      identity: partIdentity.clear(identity, field),
+      answers: 1,
+      isNeeded: true,
+    })),
     ...evidenceAndHousehold(identity, writes),
   ]);
 }

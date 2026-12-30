@@ -117,7 +117,12 @@ export function knownPeople(
         };
   };
 
-  answers.validate = ({ values, record, replace = [] }): ValidationAnswer => {
+  answers.validate = ({
+    values,
+    record,
+    replace = [],
+    clear = [],
+  }): ValidationAnswer => {
     if (record === undefined) {
       return { outcome: "accepted", changes: [] };
     }
@@ -133,22 +138,29 @@ export function knownPeople(
     return {
       outcome: "accepted",
       existingRestrictions: [...person.restrictions],
-      changes: values.flatMap(({ field: key, value }): FieldChange[] => {
-        const { kind, cardinality } = fieldOf.get(key) ?? {};
-        const now = person.fields.get(key)?.value ?? "";
+      changes: [
+        ...values.flatMap(({ field: key, value }): FieldChange[] => {
+          const { kind, cardinality } = fieldOf.get(key) ?? {};
+          const now = person.fields.get(key)?.value ?? "";
 
-        if (key === "first_name" || NOT_SHOWN.has(kind) || has(key, value)) {
-          return [];
-        }
+          if (key === "first_name" || NOT_SHOWN.has(kind) || has(key, value)) {
+            return [];
+          }
 
-        if (cardinality !== "single" || now === "") {
-          return [{ field: key, kept: false, result: value }];
-        }
+          if (cardinality !== "single" || now === "") {
+            return [{ field: key, kept: false, result: value }];
+          }
 
-        return replace.includes(key)
-          ? [{ field: key, kept: false, replaces: true, result: value }]
-          : [{ field: key, kept: true }];
-      }),
+          return replace.includes(key)
+            ? [{ field: key, kept: false, replaces: true, result: value }]
+            : [{ field: key, kept: true }];
+        }),
+        ...clear.flatMap((key): FieldChange[] =>
+          person.fields.get(key)?.value.trim()
+            ? [{ field: key, kept: false, clears: true, result: "" }]
+            : [],
+        ),
+      ],
     };
   };
 

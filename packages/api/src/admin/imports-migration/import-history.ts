@@ -23,6 +23,9 @@ const HISTORY_KINDS = [
   "import_cancelled",
   "import_stop_asked",
   "import_resumed",
+  "clear_add",
+  "clear_confirm",
+  "clear_take_back",
   "held_rows_left_out",
   "held_rows_brought_in",
   "rows_downloaded",
@@ -52,6 +55,9 @@ export const DONE_WORDS: Readonly<Record<HistoryKind, string>> = {
   import_cancelled: "Canceled the import",
   import_stop_asked: "Stopped the import",
   import_resumed: "Continued the import",
+  clear_add: "Added a Clear",
+  clear_confirm: "Confirmed a Clear",
+  clear_take_back: "Took a Clear back",
   held_rows_left_out: "Left out held rows",
   held_rows_brought_in: "Brought in held rows",
   rows_downloaded: "Downloaded rows of the file",
@@ -59,10 +65,27 @@ export const DONE_WORDS: Readonly<Record<HistoryKind, string>> = {
   changed: "Changed this import",
 };
 
-export const DONE_WITH_REPLACE = {
-  import_confirmed: "Confirmed the import with Replace",
-  import_resumed: "Continued the import with Replace",
-} as const satisfies Partial<Record<HistoryKind, string>>;
+const doneWith = (what: string) =>
+  ({
+    import_confirmed: `${DONE_WORDS.import_confirmed} with ${what}`,
+    import_resumed: `${DONE_WORDS.import_resumed} with ${what}`,
+  }) satisfies Partial<Record<HistoryKind, string>>;
+
+export const DONE_WITH_REPLACE = doneWith("Replace");
+export const DONE_WITH_CLEAR = doneWith("Clear");
+export const DONE_WITH_BOTH = doneWith("Replace and Clear");
+
+function wordsWith(
+  needs: readonly DataToolsKey[],
+): Partial<Record<HistoryKind, string>> {
+  const clears = needs.includes("imports.clear_values");
+
+  if (!needs.includes("imports.replace_values")) {
+    return clears ? DONE_WITH_CLEAR : {};
+  }
+
+  return clears ? DONE_WITH_BOTH : DONE_WITH_REPLACE;
+}
 
 const builtAgain = (because: string) =>
   `Asym built this review again because ${because}.`;
@@ -76,6 +99,8 @@ export const REBUILT_WORDS = {
   columns_saved: COLUMNS_CHANGED,
   value_saved: builtAgain("a value choice changed"),
   columns_confirmed: COLUMNS_CHANGED,
+  clear_add: COLUMNS_CHANGED,
+  clear_take_back: COLUMNS_CHANGED,
   rows_corrected: builtAgain("cells were corrected"),
 } as const satisfies Partial<Record<HistoryKind, string>>;
 
@@ -85,6 +110,8 @@ const CAUSES = [
   "header_confirmed",
   "columns_saved",
   "columns_confirmed",
+  "clear_add",
+  "clear_take_back",
   "value_saved",
   "rows_corrected",
 ] as const satisfies readonly (keyof typeof REBUILT_WORDS)[];
@@ -131,9 +158,7 @@ export function historyView(
   timeZone: string,
   needs: readonly DataToolsKey[],
 ): readonly HistoryEntry[] {
-  const words = needs.includes("imports.replace_values")
-    ? { ...DONE_WORDS, ...DONE_WITH_REPLACE }
-    : DONE_WORDS;
+  const words = { ...DONE_WORDS, ...wordsWith(needs) };
 
   return newestFirst(rows).map(({ kind, name, last_at: at, revision }) => ({
     revision,

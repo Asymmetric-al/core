@@ -19,6 +19,10 @@ export const COLUMN_MODES = ["fill_empty", "replace", "ignore"] as const;
 
 export type ColumnMode = (typeof COLUMN_MODES)[number];
 
+export const CLEAR_ACTIONS = ["add", "confirm", "take_back"] as const;
+
+export type ClearAction = (typeof CLEAR_ACTIONS)[number];
+
 const YES = new Set(["yes", "y", "true", "1", "x"]);
 
 export const isYes = (value: string): boolean =>

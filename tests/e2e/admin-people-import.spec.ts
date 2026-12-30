@@ -1561,6 +1561,227 @@ test("#2575 shows a colleague's Replace to a person who can only take it back", 
   expect(own.failures).toEqual([]);
 });
 
+async function expectWholeWithLargeText(page: Page, dialog: Locator) {
+  const root = page.locator("html");
+  await page.setViewportSize({ width: 320, height: 800 });
+  await root.evaluate((html) => {
+    html.style.fontSize = "200%";
+  });
+  await waitForMotionToEnd(dialog);
+
+  const place = await dialog.boundingBox();
+  expect(place?.y).toBeGreaterThanOrEqual(0);
+  expect((place?.y ?? 0) + (place?.height ?? 0)).toBeLessThanOrEqual(800);
+
+  await root.evaluate((html) => {
+    html.style.fontSize = "";
+  });
+}
+
+const clearForEmployer = (page: Page, name: string) =>
+  button(page, `${name} Employer Use as Employer`);
+
+for (const width of [1280, 390]) {
+  test(`#2575 clears what is in Asym after its own confirmation, with the keyboard at ${width} px`, async ({
+    page,
+  }) => {
+    test.setTimeout(480_000);
+    await page.setViewportSize({ width, height: 800 });
+    await openAsAdmin(page);
+    const people = peopleInAsym(imports());
+    const ana = people.know("Ana", { employer: "Staff entry" });
+    const ben = people.know("Ben");
+    const dee = people.know("Dee", { employer: "Eastside" });
+
+    await startImport(page);
+    await giveFile(
+      page,
+      "people.csv",
+      addressFile([
+        { first_name: "Ana", employer: "Northside", tag: "", no_mail: "" },
+        {
+          first_name: "Ben",
+          employer: "Northside",
+          tag: "Spring",
+          no_mail: "",
+        },
+        { first_name: "Cy", employer: "Southside", tag: "", no_mail: "yes" },
+        { first_name: "Dee", employer: "", tag: "", no_mail: "" },
+      ]).file,
+    );
+    await confirmEach(page);
+
+    const add = clearForEmployer(page, "Clear");
+    const takeBack = clearForEmployer(page, "Don't clear");
+    const confirm = clearForEmployer(page, "Clear 2 stored values");
+    const question = page.getByRole("alertdialog");
+
+    const start = button(
+      page,
+      "Add 1 person and update 3: 2 stored values will be cleared",
+    );
+
+    await expect(choiceForEmployer(page)).toBeVisible();
+    await press(page, add);
+    await expect(takeBack).toBeFocused();
+    await expect(choiceForEmployer(page)).toHaveCount(0);
+    await expect(
+      page.getByText(
+        "The next check shows how many stored values will be cleared.",
+      ),
+    ).toBeVisible();
+    await expect(page.getByRole("button", { name: /^Add/ })).toHaveCount(0);
+    await picture(page, "clear-chosen");
+    await page.setViewportSize({ width, height: 800 });
+
+    await press(page, button(page, "Check the rows again"));
+    await expect(heading(page, "Review and import")).toBeFocused();
+    await expect(confirm).toBeVisible();
+    await expect(page.getByText("A Clear isn't confirmed yet.")).toBeVisible();
+    await expect(page.getByRole("button", { name: /^Add/ })).toHaveCount(0);
+    await press(page, page.getByRole("link", { name: /^Will be filled in/ }));
+    await expect(heading(page, "Row 2")).toBeVisible();
+    await expect(page.getByText("Not used").first()).toBeVisible();
+    await expect(page.getByText("Removed").first()).toBeVisible();
+    await picture(page, "clear-counted");
+    await page.setViewportSize({ width, height: 800 });
+
+    await press(page, confirm);
+    await expect(question).toBeVisible();
+    await expect(question).toHaveAccessibleDescription(
+      "When this import starts, Employer is emptied for 2 people. A value that changed in Asym since the check stays.",
+    );
+    await expectWholeWithLargeText(page, question);
+    await picture(page, "clear-question");
+    await page.setViewportSize({ width, height: 800 });
+    await page.keyboard.press("Escape");
+    await expect(question).toHaveCount(0);
+    await expect(confirm).toBeFocused();
+
+    await page.keyboard.press("Enter");
+    await press(page, button(page, "Clear 2 stored values"));
+    await expect(question).toHaveCount(0);
+    await expect(page.getByText("This Clear is confirmed.")).toBeVisible();
+    await expect(takeBack).toBeFocused();
+    await expect(start).toBeVisible();
+    await expect(start).not.toHaveClass(WARNS);
+    await picture(page, "clear-confirmed");
+    await page.setViewportSize({ width, height: 800 });
+
+    await press(page, start);
+    await expect(page.getByText("You can leave this page.")).toBeVisible();
+    await imports().finish();
+    await expect(
+      page.getByText("4 of 4 rows finished", { exact: true }),
+    ).toBeVisible();
+
+    await press(page, button(page, "Earlier steps"));
+
+    const done = page.getByRole("region", { name: "Who did what" });
+
+    for (const did of [
+      "Added a Clear",
+      "Confirmed a Clear",
+      "Confirmed the import with Clear",
+    ]) {
+      await expect(done.getByText(`${FIRST_PERSON}: ${did}`)).toBeVisible();
+    }
+
+    await picture(page, "clear-done");
+
+    const { crm, permissions } = imports();
+
+    const employerOf = (person: string) =>
+      crm.personOf(person).fields.get("employer")?.value;
+
+    expect([ana, ben, dee].map((person) => employerOf(person))).toEqual([
+      "",
+      undefined,
+      "",
+    ]);
+    expect(permissions.uses.map(({ key }) => key)).toEqual([
+      "imports.clear_values",
+    ]);
+    expect(crm.outbox).toEqual([]);
+    expect(imports().failures).toEqual([]);
+  });
+}
+
+test("#2575 shows a colleague's Clear to a person who can only take it back", async ({
+  browser,
+  page,
+}) => {
+  test.setTimeout(480_000);
+  const own = imports();
+  await openAsAdmin(page);
+  const ana = peopleInAsym(own).know("Ana", { employer: "Staff entry" });
+
+  await startImport(page);
+  await giveFile(
+    page,
+    "people.csv",
+    addressFile([{ first_name: "Ana", employer: "Northside", tag: "Spring" }])
+      .file,
+  );
+  await confirmEach(page);
+  await clearForEmployer(page, "Clear").click();
+  await button(page, "Check the rows again").click();
+  await clearForEmployer(page, "Clear 1 stored value").click();
+  await button(page, "Clear 1 stored value").click();
+
+  const start = button(page, "Update 1 person: 1 stored value will be cleared");
+  await expect(start).toBeVisible();
+
+  const context = await browser.newContext();
+
+  try {
+    await hideNextDevOverlay(context);
+    const second = await context.newPage();
+    await openAs(second, baseURL(), "manage", {
+      startedImport: own.startedImport(),
+    });
+    await own.seatAt(second, SECOND_PERSON);
+    await second.goto(page.url());
+
+    const takeBack = clearForEmployer(second, "Don't clear");
+
+    await expect(takeBack).toBeVisible();
+    await expect(takeBack).toHaveAccessibleDescription(
+      /1 stored value will be cleared/,
+    );
+    await expect(second.getByRole("button", { name: /^Clear/ })).toHaveCount(0);
+    await expect(
+      second.getByText("You don't have permission to clear stored values."),
+    ).toBeVisible();
+    await expect(second.getByRole("button", { name: /^Update/ })).toHaveCount(
+      0,
+    );
+    await picture(second, "colleague-clear");
+
+    await press(second, takeBack);
+    await expect(
+      choiceForEmployer(second).getByRole("radio", {
+        name: "Fill empty only",
+      }),
+    ).toBeFocused();
+    await expect(second.getByRole("button", { name: /^Clear/ })).toHaveCount(0);
+    await press(second, button(second, "Check the rows again"));
+    await expect(button(second, "Update 1 person")).toBeVisible();
+  } finally {
+    await context.close();
+  }
+
+  await start.click();
+  await expect(changedByMaria(page)).toBeVisible();
+  await expect(clearForEmployer(page, "Clear")).toBeVisible();
+  await expect(start).toHaveCount(0);
+  expect(own.crm.personOf(ana).fields.get("employer")?.value).toBe(
+    "Staff entry",
+  );
+  expect(own.crm.asked).toEqual([]);
+  expect(own.failures).toEqual([]);
+});
+
 test("#2575 refuses Replace after the right has ended, and keeps the focus in the choice", async ({
   page,
 }) => {

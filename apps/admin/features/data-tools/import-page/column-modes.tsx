@@ -1,6 +1,7 @@
 import type { ColumnMode } from "@asym/api/admin/imports-migration/column-labels";
 import type { ImportAnswer } from "@asym/api/admin/imports-migration/import-answers";
 import {
+  CLEAR_WORDS,
   columnName,
   fieldUse,
   MODE_NAMES,
@@ -10,16 +11,24 @@ import { useStatusAnnouncer } from "@asym/ui/components/primitives/status-announ
 import { RadioGroup } from "@asym/ui/components/shadcn/radio-group";
 import { useEffect, useEffectEvent, useId, useRef, useState } from "react";
 
-import { chooseMode } from "./import-api";
+import { ColumnClear } from "./column-clear";
+import type { ClearPress } from "./column-clear";
+import { chooseMode, clearColumn } from "./import-api";
 import { Choice } from "./parts";
 import type { StepProps } from "./step-props";
 
 type Column = NonNullable<ImportAnswer["columnModes"]>[number];
 
-interface Wish {
+interface ModeWish {
   readonly column: number;
   readonly mode: ColumnMode;
 }
+
+interface ClearWish extends ClearPress {
+  readonly column: number;
+}
+
+type Wish = ClearWish | ModeWish;
 
 const NONE: readonly Wish[] = [];
 const NO_MODES: readonly ColumnMode[] = [];
@@ -28,22 +37,46 @@ const MODES_BEFORE_REPLACE: readonly ColumnMode[] = ["fill_empty", "ignore"];
 const modesOf = ({ mayChoose, modes }: Column): readonly ColumnMode[] =>
   modes ?? (mayChoose ? MODES_BEFORE_REPLACE : NO_MODES);
 
-const requestFor = (planRevision: number, { column, mode }: Wish) =>
+const requestFor = (planRevision: number, { column, mode }: ModeWish) =>
   `mode/${planRevision}/${column}/${mode}`;
+
+const clearFor = (
+  revision: number,
+  { column, action }: Pick<ClearWish, "action" | "column">,
+) => `clear/${revision}/${column}/${action}`;
+
+const canSend = (columns: readonly Column[], wish: Wish) => {
+  const clear = columns.find(({ column }) => column === wish.column)?.clear;
+
+  if ("mode" in wish) {
+    return !clear?.isOn;
+  }
+
+  return (
+    clear?.may.includes(wish.action) === true &&
+    (wish.values === undefined || clear.values === wish.values)
+  );
+};
+
+const A_MODE = '[role="radio"]';
 
 function ColumnChoice({
   id,
   column,
   mode,
+  isClearSent,
   onChoose,
+  onClear,
 }: {
   id: string;
   column: Column;
   mode: ColumnMode;
+  isClearSent: boolean;
   onChoose: ((mode: ColumnMode) => void) | undefined;
+  onClear: ((press: ClearPress) => void) | undefined;
 }) {
-  const group = useRef<HTMLDivElement>(null);
-  const hasFocus = useRef(false);
+  const block = useRef<HTMLDivElement>(null);
+  const focus = useRef<"clear" | "modes">(null);
   const [hasChosen, setHasChosen] = useState(false);
 
   const modes =
@@ -51,15 +84,33 @@ function ColumnChoice({
       ? modesOf(column)
       : NO_MODES;
 
+  const clear = column.clear ?? undefined;
+  const takesBack = clear?.may.includes("take_back") === true;
+  const adds = clear?.may.includes("add") === true;
+  const confirms = clear?.may.includes("confirm") === true;
+
   useEffect(() => {
-    if (
-      modes.length > 0 &&
-      hasFocus.current &&
-      document.activeElement === document.body
-    ) {
-      group.current?.querySelector<HTMLElement>('[role="radio"]')?.focus();
+    if (focus.current === null || document.activeElement !== document.body) {
+      return;
     }
-  }, [modes]);
+
+    const clears = [
+      ...(takesBack ? ["take_back"] : []),
+      ...(adds ? ["add"] : []),
+      ...(confirms ? ["confirm"] : []),
+    ].map((action) => `[data-clear="${action}"]`);
+
+    const choices = modes.length > 0 ? [A_MODE] : [];
+
+    const [place] =
+      focus.current === "modes"
+        ? [...choices, ...clears]
+        : [...clears, ...choices];
+
+    if (place !== undefined) {
+      block.current?.querySelector<HTMLElement>(place)?.focus();
+    }
+  }, [adds, confirms, modes, takesBack]);
 
   const isOffered = modes.includes(mode);
   const isSaved = mode === column.mode;
@@ -93,8 +144,17 @@ function ColumnChoice({
           {fieldUse(column.label)}
         </p>
       </div>
-      <div className="flex min-w-0 flex-col gap-2 sm:w-72 sm:shrink-0">
-        {isOffered ? null : (
+      <div
+        ref={block}
+        className="flex min-w-0 flex-col gap-2 sm:w-72 sm:shrink-0"
+        onFocus={({ target }) => {
+          focus.current = target.role === "radio" ? "modes" : "clear";
+        }}
+        onBlur={() => {
+          focus.current = null;
+        }}
+      >
+        {isOffered || clear?.isOn ? null : (
           <>
             <p id={`${id}-mode`}>{MODE_NAMES[mode]}</p>
             {facts}
@@ -102,16 +162,9 @@ function ColumnChoice({
         )}
         {modes.length === 0 ? null : (
           <RadioGroup
-            ref={group}
             aria-labelledby={`${id}-name ${id}-field`}
             aria-describedby={describedBy || undefined}
             value={isOffered ? mode : ""}
-            onFocus={() => {
-              hasFocus.current = true;
-            }}
-            onBlur={() => {
-              hasFocus.current = false;
-            }}
             onValueChange={(value: string) => {
               const chosen = modes.find((each) => each === value);
 
@@ -129,6 +182,15 @@ function ColumnChoice({
           </RadioGroup>
         )}
         {isOffered ? facts : null}
+        {clear === undefined ? null : (
+          <ColumnClear
+            id={id}
+            label={column.label}
+            clear={clear}
+            isSending={isClearSent}
+            onPress={onClear}
+          />
+        )}
       </div>
     </li>
   );
@@ -154,27 +216,38 @@ export function ColumnModes({
   const [waiting, setWaiting] = useState(NONE);
   const columns = view.columnModes ?? [];
 
-  if (failed && waiting.length > 0) {
-    setWaiting(NONE);
+  const due = failed ? NONE : waiting.filter((wish) => canSend(columns, wish));
+
+  if (due.length < waiting.length) {
+    setWaiting(due);
   }
 
   const send = (wish: Wish) => {
+    const isClear = "action" in wish;
+
     change({
-      same: requestFor(planRevision, wish),
+      same: isClear
+        ? clearFor(view.revision, wish)
+        : requestFor(planRevision, wish),
       carryOut: async (operationId) => {
         setWaiting((before) => before.filter((each) => each !== wish));
 
-        const saved = await chooseMode(
-          {
-            importId: view.id,
-            operationId: operationId(0),
-            expectedRevision: view.revision,
-          },
-          { ...wish, planRevision },
-        );
+        const edit = {
+          importId: view.id,
+          operationId: operationId(0),
+          expectedRevision: view.revision,
+        };
+
+        const saved = isClear
+          ? await clearColumn(edit, { ...wish, planRevision })
+          : await chooseMode(edit, { ...wish, planRevision });
 
         announce("");
-        announce(MODE_WORDS.saved);
+        announce(
+          isClear && wish.action === "confirm"
+            ? CLEAR_WORDS.saved
+            : MODE_WORDS.saved,
+        );
 
         return saved;
       },
@@ -198,7 +271,10 @@ export function ColumnModes({
   const modeShown = (each: Column): ColumnMode => {
     const { column, mode } = each;
     const modes = modesOf(each);
-    const wish = waiting.find((other) => other.column === column);
+
+    const wish = waiting.find(
+      (other): other is ModeWish => other.column === column && "mode" in other,
+    );
 
     return (
       modes.find((other) => other === wish?.mode) ??
@@ -209,6 +285,12 @@ export function ColumnModes({
       mode
     );
   };
+
+  const isClearSent = ({ column, clear }: Column) =>
+    waiting.some((other) => other.column === column && "action" in other) ||
+    (clear?.may ?? []).some(
+      (action) => sending === clearFor(view.revision, { column, action }),
+    );
 
   const choose = (wish: Wish) => {
     if (waits) {
@@ -235,6 +317,11 @@ export function ColumnModes({
       ) ? (
         <p className="text-muted-foreground">{MODE_WORDS.replaceHint}</p>
       ) : null}
+      {columns.some(
+        ({ clear }) => clear?.isOn || clear?.may.includes("add"),
+      ) ? (
+        <p className="text-muted-foreground">{CLEAR_WORDS.hint}</p>
+      ) : null}
       <ul className="flex flex-col">
         {columns.map((each) => (
           <ColumnChoice
@@ -242,10 +329,18 @@ export function ColumnModes({
             id={`${id}-${each.column}`}
             column={each}
             mode={modeShown(each)}
+            isClearSent={isClearSent(each)}
             onChoose={
               isOpen
                 ? (mode) => {
                     choose({ column: each.column, mode });
+                  }
+                : undefined
+            }
+            onClear={
+              isOpen
+                ? (press) => {
+                    choose({ ...press, column: each.column });
                   }
                 : undefined
             }

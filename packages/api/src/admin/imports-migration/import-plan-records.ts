@@ -4,7 +4,7 @@ import type { ImportPlanRow } from "@asym/lib/import/text";
 import { z } from "zod";
 
 import type { JobAuthority } from "./acting-person";
-import { columnModesSchema } from "./column-modes";
+import { columnClearsSchema, columnModesSchema } from "./column-modes";
 import { columnUseSchema } from "./column-use";
 import { readJobFile } from "./import-file-records";
 import {
@@ -51,6 +51,7 @@ const sourceSchema = z.object({
     .optional(),
   mapping: mappingSchema,
   column_modes: columnModesSchema.nullable(),
+  column_clears: columnClearsSchema.nullable(),
 });
 
 const editsSchema = z.object({

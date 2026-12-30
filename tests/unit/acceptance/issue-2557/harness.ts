@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 
 import type { Json, JsonObject } from "@asym/database/types";
 
+import { canReplace } from "../../../../packages/api/src/admin/imports-migration/column-modes";
 import { createImportCommands } from "../../../../packages/api/src/admin/imports-migration/import-commands";
 import type {
   ImportCommandPorts,
@@ -305,7 +306,17 @@ export function ownerDoubles(
   const counted = new Map<string, RestrictedMatch>();
 
   const answers: OwnerAnswers = {};
-  const crm = createPeopleOwner(bound);
+
+  const crm = createPeopleOwner(bound, ({ field, actingPerson }) => {
+    const current = fields.find(({ key }) => key === field);
+
+    return (
+      current !== undefined &&
+      !current.required &&
+      canReplace(current) &&
+      (answers.mayEdit?.(field, actingPerson.personId) ?? true)
+    );
+  });
 
   crm.hooks.isProtected = (id, viewer) =>
     !cameFrom.has(id) &&

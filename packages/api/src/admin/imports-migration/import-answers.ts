@@ -1,7 +1,12 @@
 import { DATE_FORMATS } from "@asym/lib/import/cells";
 import { z } from "zod";
 
-import { COLUMN_MODES, LEFT_OUT_REASONS, PROPOSED_AS } from "./column-labels";
+import {
+  CLEAR_ACTIONS,
+  COLUMN_MODES,
+  LEFT_OUT_REASONS,
+  PROPOSED_AS,
+} from "./column-labels";
 import { discardAnswer, renamedAnswer } from "./import-list-answer";
 
 export { matchesSourceLabel } from "./source-names";
@@ -280,6 +285,17 @@ export const importAnswer = z.object({
         mayChoose: z.boolean(),
         changes: z.string().nullable().optional(),
         note: z.string().nullable(),
+        clear: z
+          .object({
+            isOn: z.boolean(),
+            isConfirmed: z.boolean(),
+            values: count.nullable(),
+            words: z.string().nullable(),
+            note: z.string().nullable(),
+            may: z.array(z.enum(CLEAR_ACTIONS)),
+          })
+          .nullable()
+          .optional(),
       }),
     )
     .optional(),
@@ -428,6 +444,7 @@ const rowChanges = z
       inYourFile: z.string().nullable(),
       result: z.string().nullable(),
       note: z.string().nullable(),
+      clears: z.literal(true).optional(),
     }),
   )
   .nullable();

@@ -12,8 +12,16 @@ import type {
 } from "@asym/lib/import/cells";
 
 import { rememberedColumns } from "./remembered-columns";
-import type { ColumnMode } from "./column-labels";
-import { alwaysUsed, findsPeople, modeOf, whyNotReplace } from "./column-modes";
+import type { ClearAction, ColumnMode } from "./column-labels";
+import {
+  alwaysUsed,
+  findsPeople,
+  isClearing,
+  modeOf,
+  whyNotClear,
+  whyNotReplace,
+} from "./column-modes";
+import type { NotClearable } from "./column-modes";
 import { findingsOf } from "./column-rules";
 import {
   hiddenColumns,
@@ -22,6 +30,7 @@ import {
   restrictionKeys,
 } from "./column-use";
 import type { PeopleField } from "./import-owners";
+import { isClearConfirmed } from "./import-records";
 import type {
   FoundImport,
   ImportColumn,
@@ -30,6 +39,9 @@ import type {
   RememberedVersion,
 } from "./import-records";
 import {
+  CLEAR_NOTES,
+  CLEAR_WORDS,
+  clearNotUsed,
   columnName,
   DATE_FORMAT_WORDS,
   dayIn,
@@ -44,6 +56,8 @@ import {
   REPLACE_WORDS,
   shortenedIds,
   valuesToChange,
+  valuesToClear,
+  valuesWillBeCleared,
   valuesWillChange,
 } from "./import-words";
 import type { Advice, ProtectedColumn } from "./import-words";
@@ -87,7 +101,7 @@ export interface RulesView {
 
 export interface ColumnView extends Omit<
   ImportColumn,
-  "found" | "mode" | "refused" | "rules" | "restrictionField"
+  "clears" | "found" | "mode" | "refused" | "rules" | "restrictionField"
 > {
   readonly restriction?: string | null | undefined;
   readonly refused?: Advice | undefined;
@@ -176,14 +190,26 @@ export const leftOutView = (
         ];
   });
 
-export type ReplaceRight = "held" | "not_held" | "unreadable";
+export type ValuesRight = "held" | "not_held" | "unreadable";
 
 export interface ModesViewer {
   readonly seesFile: boolean;
   readonly isOpen: boolean;
   readonly isChecked: boolean;
   readonly replaces: Readonly<Record<string, number>> | undefined;
-  readonly mayReplace: ReplaceRight | undefined;
+  readonly mayReplace: ValuesRight | undefined;
+  readonly clears: Readonly<Record<string, number>> | undefined;
+  readonly clearsConfirmed: FoundImport["clears_confirmed"];
+  readonly mayClear: ValuesRight | undefined;
+}
+
+export interface ColumnClearView {
+  readonly isOn: boolean;
+  readonly isConfirmed: boolean;
+  readonly values: number | null;
+  readonly words: string | null;
+  readonly note: string | null;
+  readonly may: readonly ClearAction[];
 }
 
 export interface ColumnModeView {
@@ -195,14 +221,105 @@ export interface ColumnModeView {
   readonly mayChoose: boolean;
   readonly changes: string | null;
   readonly note: string | null;
+  readonly clear: ColumnClearView | null;
+}
+
+interface ClearShown {
+  readonly key: string;
+  readonly label: string;
+  readonly isOn: boolean;
+  readonly isEditable: boolean;
+  readonly isOffered: boolean;
+  readonly notCleared: NotClearable | undefined;
+}
+
+function clearView(
+  { key, label, isOn, isEditable, isOffered, notCleared }: ClearShown,
+  { isChecked, clears, clearsConfirmed, mayClear }: ModesViewer,
+): ColumnClearView | null {
+  const nothing = {
+    isOn,
+    isConfirmed: false,
+    values: null,
+    words: null,
+    note: null,
+    may: [],
+  };
+
+  if (!isOn) {
+    if (!isOffered || notCleared !== undefined || mayClear === "not_held") {
+      return null;
+    }
+
+    return mayClear === "held"
+      ? { ...nothing, may: ["add"] }
+      : { ...nothing, note: CLEAR_NOTES.unchecked };
+  }
+
+  const takesBack: readonly ClearAction[] = isOffered ? ["take_back"] : [];
+
+  if (notCleared !== undefined) {
+    return {
+      ...nothing,
+      note: isEditable ? clearNotUsed(label) : null,
+      may: takesBack,
+    };
+  }
+
+  if (!isEditable) {
+    return nothing;
+  }
+
+  const values = isChecked ? clears?.[key] : undefined;
+  const confirmed = isChecked ? clearsConfirmed?.[key] : undefined;
+  const isConfirmed = isClearConfirmed(confirmed, values);
+  const isDue = values !== undefined && values > 0 && !isConfirmed;
+
+  const noteOf = (): keyof typeof CLEAR_NOTES | undefined => {
+    if (isConfirmed) {
+      return "confirmed";
+    }
+
+    if (isOffered && mayClear === "unreadable") {
+      return "unchecked";
+    }
+
+    if (isOffered && mayClear === "not_held") {
+      return "not_yours";
+    }
+
+    if (!isDue || confirmed === undefined) {
+      return undefined;
+    }
+
+    return confirmed.values === values ? "matchesChanged" : "changed";
+  };
+
+  const note = noteOf();
+
+  return {
+    isOn,
+    isConfirmed,
+    values: values ?? null,
+    words:
+      values === undefined
+        ? CLEAR_WORDS.nextCheck
+        : `${valuesWillBeCleared(values)}.`,
+    note: note === undefined ? null : CLEAR_NOTES[note],
+    may:
+      isOffered && isDue && mayClear === "held"
+        ? ["confirm", ...takesBack]
+        : takesBack,
+  };
 }
 
 export function columnModesView(
   { columns, confirmed }: Pick<ImportMapping, "columns" | "confirmed">,
   fields: readonly PeopleField[],
   locked: readonly Pick<PeopleField, "key">[],
-  { seesFile, isOpen, isChecked, replaces, mayReplace }: ModesViewer,
+  viewer: ModesViewer,
 ): readonly ColumnModeView[] {
+  const { seesFile, isOpen, isChecked, replaces, mayReplace } = viewer;
   const closed = new Set(locked.map(({ key }) => key));
   const hidden = hiddenColumns(columns, fields, closed);
 
@@ -219,6 +336,7 @@ export function columnModesView(
     const notReplaced = whyNotReplace(stored, columns, fields);
     const isEditable = isOpen && !closed.has(field.key);
     const isOffered = isEditable && seesFile && always !== "restriction";
+    const isCleared = isClearing(stored, fields);
 
     const offered: ColumnMode[] = [
       "fill_empty",
@@ -228,9 +346,13 @@ export function columnModesView(
       ...(always === undefined ? (["ignore"] as const) : []),
     ];
 
-    const modes = isOffered ? offered : [];
+    const modes = isOffered && !isCleared ? offered : [];
 
     const noteOf = (): keyof typeof MODE_NOTES | undefined => {
+      if (isCleared) {
+        return undefined;
+      }
+
       if (mode === "replace" && mayReplace === "not_held") {
         return modes.length > 0 ? "replace_not_yours" : "replace_set";
       }
@@ -279,6 +401,17 @@ export function columnModesView(
         mayChoose: modes.some((each) => each !== mode),
         changes: mode === "replace" && isEditable ? promised : null,
         note: note === undefined ? null : MODE_NOTES[note],
+        clear: clearView(
+          {
+            key: field.key,
+            label: field.label,
+            isOn: isCleared,
+            isEditable,
+            isOffered,
+            notCleared: whyNotClear(stored, columns, fields),
+          },
+          viewer,
+        ),
       },
     ];
   });
@@ -294,12 +427,22 @@ export interface ValuesChanged {
 export function valuesChangedView(
   views: readonly ColumnModeView[],
   columns: ImportMapping["columns"],
-  last: ModesViewer["replaces"],
+  last: ImportRecord["replaced"],
   { isChecked, replaces }: Pick<ModesViewer, "isChecked" | "replaces">,
 ): readonly ValuesChanged[] | undefined {
-  const changed = views.flatMap(({ column, label, changes }) => {
+  const changed = views.flatMap(({ column, label, changes, clear }) => {
     const key = columns.find((each) => each.column === column)?.field ?? "";
-    const before = last?.[key];
+
+    if (clear?.isOn) {
+      const before = last?.clears?.[key];
+      const now = clear.values;
+
+      return before === undefined || now === null || before === now
+        ? []
+        : [{ column, label: valuesToClear(label), before, now }];
+    }
+
+    const before = last?.replaces?.[key];
     const now = replaces?.[key];
 
     return changes === null ||
@@ -425,6 +568,7 @@ export function mappingView(
         rules: __,
         restrictionField: ___,
         mode: ____,
+        clears: _____,
         refused,
         ...column
       } = stored;

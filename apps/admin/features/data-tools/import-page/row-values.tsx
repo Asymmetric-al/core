@@ -25,6 +25,14 @@ export function Value({ children }: { children: string | null }) {
   );
 }
 
+function InYourFile({ clears, inYourFile }: Change) {
+  return clears ? (
+    <span className="text-muted-foreground italic">{CHANGE_WORDS.notUsed}</span>
+  ) : (
+    <Value>{inYourFile}</Value>
+  );
+}
+
 function Result({ now, result, note }: Change) {
   return (
     <>
@@ -118,7 +126,7 @@ const COLUMNS: ColumnDef<Change>[] = [
     meta: QUARTER,
     cell: ({ row: { original } }) => (
       <Wrapped>
-        <Value>{original.inYourFile}</Value>
+        <InYourFile {...original} />
       </Wrapped>
     ),
   },
@@ -154,7 +162,7 @@ const NARROW = {
         {CHANGE_WORDS.now}: <Value>{original.now}</Value>
       </span>
       <span>
-        {CHANGE_WORDS.inYourFile}: <Value>{original.inYourFile}</Value>
+        {CHANGE_WORDS.inYourFile}: <InYourFile {...original} />
       </span>
       <span>
         {CHANGE_WORDS.result}: <Result {...original} />

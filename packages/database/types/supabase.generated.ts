@@ -8683,6 +8683,7 @@ export type Database = {
       imports_migration_import_steps: {
         Row: {
           actor_id: string | null;
+          clear_choice: Json | null;
           column_mapping_version: number | null;
           column_mode_choice: Json | null;
           environment: string;
@@ -8697,6 +8698,7 @@ export type Database = {
         ComputedFields: never;
         Insert: {
           actor_id?: string | null;
+          clear_choice?: Json | null;
           column_mapping_version?: number | null;
           column_mode_choice?: Json | null;
           environment: string;
@@ -8710,6 +8712,7 @@ export type Database = {
         };
         Update: {
           actor_id?: string | null;
+          clear_choice?: Json | null;
           column_mapping_version?: number | null;
           column_mode_choice?: Json | null;
           environment?: string;
@@ -8743,6 +8746,7 @@ export type Database = {
           checking_revision: number | null;
           checking_started_at: string | null;
           checking_stopped: string | null;
+          column_clears: Json | null;
           column_modes: Json | null;
           confirmed_at: string | null;
           confirmed_by: string | null;
@@ -8830,6 +8834,7 @@ export type Database = {
           checking_revision?: number | null;
           checking_started_at?: string | null;
           checking_stopped?: string | null;
+          column_clears?: Json | null;
           column_modes?: Json | null;
           confirmed_at?: string | null;
           confirmed_by?: string | null;
@@ -8916,6 +8921,7 @@ export type Database = {
           checking_revision?: number | null;
           checking_started_at?: string | null;
           checking_stopped?: string | null;
+          column_clears?: Json | null;
           column_modes?: Json | null;
           confirmed_at?: string | null;
           confirmed_by?: string | null;
@@ -27137,6 +27143,19 @@ export type Database = {
             };
             Returns: Json;
           };
+      set_data_import_column_clear: {
+        Args: {
+          p_action: string | null;
+          p_column: number | null;
+          p_expected_revision: number | null;
+          p_import_id: string | null;
+          p_operation_id: string | null;
+          p_plan_revision: number | null;
+          p_tenant_id: string;
+          p_values?: number | null;
+        };
+        Returns: Json;
+      };
       set_data_import_column_mode: {
         Args: {
           p_column: number | null;
