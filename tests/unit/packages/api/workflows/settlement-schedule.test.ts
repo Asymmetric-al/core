@@ -838,6 +838,263 @@ const window = {
 
 const digestText: unknown = expect.stringMatching(/^[0-9a-f]{64}$/);
 
+function readPages(
+  next: JsonObject,
+  account = "acct_1",
+  ...following: JsonObject[]
+) {
+  const { call, calls } = rpc({
+    settlement_due_work: () => due(1),
+    start_settlement_read: () => ok({ ...reading(account), next }),
+    record_settlement_page: () =>
+      ok({ outcome: "kept", unread: null, next: following.shift() ?? null }),
+    record_settlement_failure: () => ok({ outcome: "recorded" }),
+  });
+
+  return {
+    calls,
+    result: runSettlementSchedule({
+      rpc: call,
+      reader: () => settlementReaderFor("sk_test_1"),
+    }),
+  };
+}
+
+describe("a historical return outside the balance window", () => {
+  const first = readOf({ created_gte: 1_699_740_800 });
+  const request = { ...first, return_id: "txn_old" };
+  const older = { ...transaction, id: "txn_old", created: 1_699_654_400 };
+
+  const withReturn = (retrieve: () => Promise<JsonObject>) =>
+    stripeRequest.mockImplementation(async (_method, path) =>
+      path === "/v1/balance_transactions/txn_old"
+        ? await retrieve()
+        : {
+            data: [transaction],
+            has_more: false,
+            lastResponse: { requestId: "req_list" },
+          },
+    );
+
+  it.each(["req_return", null])(
+    "keeps the check and its request ID (%s) separate from the balance page",
+    async (requestId) => {
+      withReturn(async () =>
+        requestId ? { ...older, lastResponse: { requestId } } : older,
+      );
+      const { calls, result } = readPages(request);
+      await expect(result).resolves.toMatchObject({
+        accounts: [{ pages: 1, state: "complete" }],
+        failed: [],
+      });
+      expect(stripeRequest.mock.calls.map((args) => args.slice(0, 4))).toEqual([
+        [
+          "GET",
+          "/v1/balance_transactions",
+          {
+            limit: 100,
+            created: { gte: 1_699_740_800, lt: 1_700_000_000 },
+            expand: ["data.source"],
+          },
+          { stripeAccount: "acct_1" },
+        ],
+        [
+          "GET",
+          "/v1/balance_transactions/txn_old",
+          { expand: ["source"] },
+          { stripeAccount: "acct_1" },
+        ],
+      ]);
+      expect(calls.at(-1)?.args.p_page).toStrictEqual({
+        ...first,
+        account: "acct_1",
+        request_id: "req_list",
+        items: [expect.objectContaining({ id: "txn_1", sha256: digestText })],
+        has_more: false,
+        return_check: {
+          item: {
+            id: "txn_old",
+            amount: 1000,
+            fee: 59,
+            net: 941,
+            currency: "usd",
+            balance_type: "payments",
+            type: "charge",
+            reporting_category: "charge",
+            status: "pending",
+            created: 1_699_654_400,
+            available_on: 1_700_000_100,
+            exchange_rate: "0.0067",
+            source_id: "ch_1",
+            source_kind: "charge",
+            source_livemode: false,
+            payment_intent: "pi_1",
+            fee_parts: [{ amount: 59, currency: "usd", type: "stripe_fee" }],
+            sha256: digestText,
+          },
+          request_id: requestId,
+        },
+      });
+      expect(JSON.stringify(calls)).not.toContain("Ann Donor");
+    },
+  );
+
+  it.each([
+    [404, "complete", []],
+    [500, "read_failed", ["read_failed"]],
+    [null, "no_answer", ["no_answer"]],
+  ])(
+    "keeps both balance pages without proof when the check gets %s",
+    async (status, state, failed) => {
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+
+      try {
+        stripeRequest.mockImplementation(async (_method, path, params) => {
+          if (path === "/v1/balance_transactions/txn_old") {
+            if (status === null) {
+              return await Promise.withResolvers<never>().promise;
+            }
+
+            throw refusal(
+              status,
+              status === 404 ? "resource_missing" : undefined,
+            );
+          }
+
+          return params?.starting_after === "txn_1"
+            ? { data: [], has_more: false }
+            : { data: [transaction], has_more: true };
+        });
+
+        const next = { ...first, starting_after: "txn_1" };
+        const { calls, result } = readPages(request, "acct_1", next);
+        await vi.advanceTimersByTimeAsync(10_000);
+        await expect(result).resolves.toStrictEqual({
+          enabled: true,
+          accounts: [{ id: idOf(1), pages: 2, state }],
+          failed,
+        });
+        expect(calls.slice(2).map(({ args }) => args.p_page)).toStrictEqual([
+          {
+            ...first,
+            account: "acct_1",
+            request_id: null,
+            items: [expect.objectContaining({ id: "txn_1" })],
+            has_more: true,
+          },
+          {
+            ...next,
+            account: "acct_1",
+            request_id: null,
+            items: [],
+            has_more: false,
+          },
+        ]);
+        expect(stripeRequest).toHaveBeenCalledTimes(3);
+        expect(JSON.stringify(calls)).not.toContain("Ann Donor");
+      } finally {
+        vi.useRealTimers();
+      }
+    },
+  );
+
+  it.each([
+    ["access_lost", refusal(403, "account_invalid"), []],
+    ["access_refused", refusal(403), ["access_refused"]],
+    ["key_refused", refusal(401), ["key_refused"]],
+    ["rate_limited", refusal(429), ["rate_limited"]],
+  ])(
+    "stops the balance read when the check gets %s",
+    async (state, error, failed) => {
+      withReturn(async () => {
+        throw error;
+      });
+      const { calls, result } = readPages(request);
+      await expect(result).resolves.toMatchObject({
+        accounts: [{ pages: 0, state }],
+        failed,
+      });
+      expect(calls.slice(2)).toStrictEqual([
+        {
+          fn: "record_settlement_failure",
+          args: {
+            p_account_id: idOf(1),
+            p_ticket: TICKET,
+            p_class: state,
+            p_object_id: null,
+          },
+        },
+      ]);
+      expect(stripeRequest).toHaveBeenCalledTimes(2);
+    },
+  );
+
+  it.each([
+    ["a different ID", { ...older, id: "txn_other" }],
+    [
+      "a live source",
+      { ...older, source: { ...older.source, livemode: true } },
+    ],
+    ["an unreadable amount", { ...older, amount: null }],
+  ])("rejects a check with %s", async (_reason, item) => {
+    withReturn(async () => item);
+    const { calls, result } = readPages(request);
+    await expect(result).resolves.toMatchObject({
+      accounts: [{ pages: 0, state: "malformed" }],
+      failed: ["malformed"],
+    });
+    expect(calls.slice(2)).toMatchObject([
+      {
+        fn: "record_settlement_failure",
+        args: { p_class: "malformed", p_object_id: "txn_old" },
+      },
+    ]);
+  });
+
+  it("refuses a check without a connected account", async () => {
+    const { result } = readPages(request, "");
+    await expect(result).resolves.toMatchObject({
+      failed: ["database_failed"],
+    });
+    expect(stripeRequest).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { stage: "payouts" },
+    { stage: "payout_reads", payouts: ["po_1"] },
+    { stage: "payout_members", payout: "po_1", debit_id: "txn_2" },
+    { starting_after: "txn_1" },
+    { starting_after: "" },
+    { return_id: "po_1" },
+    { return_id: "txn_" },
+    { return_id: "txn_1/txn_2" },
+    { return_id: null },
+  ])(
+    "refuses an invalid return request before reading Stripe (%j)",
+    async (over) => {
+      stripeRequest.mockResolvedValue({ data: [], has_more: false });
+      const { result } = readPages({ ...request, ...over });
+      await expect(result).resolves.toMatchObject({
+        failed: ["database_failed"],
+      });
+      expect(stripeRequest).not.toHaveBeenCalled();
+    },
+  );
+
+  it("refuses a second check even if a continuation repeats the empty cursor", async () => {
+    stripeRequest.mockImplementation(async (_method, path) =>
+      path === "/v1/balance_transactions/txn_old"
+        ? older
+        : { data: [transaction], has_more: true },
+    );
+    const { result } = readPages(request, "acct_1", request);
+    await expect(result).resolves.toMatchObject({
+      failed: ["database_failed"],
+    });
+    expect(stripeRequest).toHaveBeenCalledTimes(2);
+  });
+});
+
 describe("a historical payout awaiting independent debit evidence", () => {
   const members = {
     stage: "payout_members",
@@ -849,27 +1106,12 @@ describe("a historical payout awaiting independent debit evidence", () => {
     request: JsonObject = {},
     account = "acct_1",
     ...following: JsonObject[]
-  ) => {
-    const { call, calls } = rpc({
-      settlement_due_work: () => due(1),
-      start_settlement_read: () =>
-        ok({
-          ...reading(account),
-          next: { ...members, debit_id: "txn_2", ...request },
-        }),
-      record_settlement_page: () =>
-        ok({ outcome: "kept", unread: null, next: following.shift() ?? null }),
-      record_settlement_failure: () => ok({ outcome: "recorded" }),
-    });
-
-    return {
-      calls,
-      result: runSettlementSchedule({
-        rpc: call,
-        reader: () => settlementReaderFor("sk_test_1"),
-      }),
-    };
-  };
+  ) =>
+    readPages(
+      { ...members, debit_id: "txn_2", ...request },
+      account,
+      ...following,
+    );
 
   const debit = {
     ...transaction,
