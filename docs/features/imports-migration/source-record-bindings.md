@@ -111,8 +111,12 @@ The types are in `import-owners.ts`. `LIVE_IMPORT_OWNERS` is `undefined`.
 - **Duplicate links** (`duplicateLinks`). The page of a filed duplicate inside this
   app, or `hidden` for a person who may not see it.
 
-Filing runs in the last part of the import, after the people are saved. If it
-fails, the people stay added and the job tries again.
+Filing starts when row writes close, even after a stop, a switch-off or a worker
+failure. The people stay added. Each retry uses the same row identities and files
+only the rows that still need an answer. The next import waits while a filing
+request is open. If the acting person loses permission or recovery gives up, the
+next import can start. The results page then marks the list as unfinished and
+shows which added rows still lack an answer.
 
 ### Adding a person
 

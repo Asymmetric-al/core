@@ -293,6 +293,8 @@ function shownImport(
     accessEnds: view.accessEnds ?? null,
     confirmUnchecked: view.confirmUnchecked,
     notice: view.notice ?? null,
+    end: view.end ?? null,
+    endUnchecked: view.endUnchecked,
     prepared:
       prepared === undefined
         ? null
@@ -632,6 +634,15 @@ export function createImportHandlers({
         ...savedImport(confirmed),
         started: confirmed.started,
       } satisfies ConfirmedAnswer);
+    },
+
+    async end(asked: ImportRequest): Promise<NextResponse> {
+      return savedAs(
+        await startJob(
+          asked.request,
+          async (given) => await commands.end(asked, given),
+        ),
+      );
     },
 
     async outcomes(asked: ReviewRequest): Promise<NextResponse> {

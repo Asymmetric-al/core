@@ -16,6 +16,8 @@ import {
 } from "../../../../packages/api/src/admin/imports-migration/import-answers";
 import { runWithImportPorts } from "../../../../packages/api/src/admin/imports-migration/import-bindings";
 import type { ImportHandlerPorts } from "../../../../packages/api/src/admin/imports-migration/import-handlers";
+import { createPeopleImportJob } from "../../../../packages/api/src/admin/imports-migration/people-import-job";
+import type { ChunkJob } from "../../../../packages/api/src/workflows/chunk-job";
 import {
   assignmentId,
   callerHeaders,
@@ -162,7 +164,7 @@ describe("#2557 import routes", () => {
     );
   });
 
-  const jobEnds = async (job: Stage["planJob"]) => {
+  const jobEnds = async <Reason extends string>(job: ChunkJob<Reason>) => {
     dispatch.mockImplementation(
       async (event) => await s.planBox.dispatcher(event),
     );
@@ -489,6 +491,37 @@ describe("#2557 import routes", () => {
 
     hidden = false;
     expect((await view(second)).notice).toBe(notice);
+  });
+
+  it("says that a permission ended but not whose while values are hidden", async () => {
+    const id = await checked();
+    await answered(confirmImport, confirmation(id), confirmedAnswer);
+    s.take("imports.run");
+    await jobEnds(
+      createPeopleImportJob({
+        owners: s.owners,
+        access: s.ports.access,
+        registry: s.ports.registry,
+        telemetry: recordedTelemetry().ports,
+      }),
+    );
+
+    const { notice } = await view(id);
+    expect(notice).toMatch(
+      /^Stopped: Grace Field no longer has permission \(/u,
+    );
+
+    hidden = true;
+    const response = await ask(readImport, get(`imports/${id}`));
+    const body: unknown = await response.json();
+    expect(JSON.stringify(body)).not.toContain("Grace Field");
+    expect(importAnswer.parse(body)).toMatchObject({
+      hidden: true,
+      notice: notice?.replace("Grace Field", "the person who started it"),
+    });
+
+    hidden = false;
+    expect((await view(id)).notice).toBe(notice);
   });
 
   it("gives no cell of a data row that was taken as the header row while values are hidden", async () => {

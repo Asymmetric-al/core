@@ -1,5 +1,7 @@
 import { z } from "zod";
 
+import { giveUpChunk } from "./chunk-job";
+import type { ChunkJob, ChunkJobClient } from "./chunk-job";
 import { claimChunk, isWaiting } from "./chunk-lease";
 import { dispatchWorkflowEvent } from "./dispatch";
 import type { WorkflowDispatchInput, WorkflowDispatchResult } from "./dispatch";
@@ -11,13 +13,11 @@ import {
 } from "./ledger";
 import type { WorkflowDispatchRequestRow } from "./ledger";
 
-import type { ChunkRecoveryClient } from "./ledger-client";
-
 const HAND_OVER_SECONDS = 300;
 const MAX_SENDS = 10;
 
 export interface ChunkRecoveryDeps {
-  client: ChunkRecoveryClient;
+  client: ChunkJobClient;
   dispatcher?: (
     input: WorkflowDispatchInput,
   ) => Promise<WorkflowDispatchResult>;
@@ -36,6 +36,7 @@ async function recoverChunk(
   row: WorkflowDispatchRequestRow,
   handOverSeconds: number,
   maxSends: number,
+  jobs: readonly ChunkJob[],
 ): Promise<"dispatched" | "failed" | "abandoned" | "skipped"> {
   const claim = await claimChunk(
     client,
@@ -44,6 +45,16 @@ async function recoverChunk(
   );
 
   if (claim.outcome === "abandoned") {
+    await giveUpChunk(
+      { client, dispatcher },
+      jobs.find(({ subjectType }) => subjectType === row.subject_type),
+      {
+        tenantId: row.tenant_id,
+        dispatchRequestId: row.id,
+        subject: { type: row.subject_type, id: row.subject_id },
+      },
+    );
+
     return "abandoned";
   }
 
@@ -91,11 +102,13 @@ export async function recoverStaleChunks(
     now = new Date(),
     handOverSeconds = HAND_OVER_SECONDS,
     maxSends = MAX_SENDS,
+    jobs = [],
   }: {
     limit?: number;
     now?: Date;
     handOverSeconds?: number;
     maxSends?: number;
+    jobs?: readonly ChunkJob[];
   } = {},
 ): Promise<ChunkRecoverySummary> {
   const { data, error } = await deps.client
@@ -124,7 +137,8 @@ export async function recoverStaleChunks(
 
   for (const row of rows) {
     try {
-      summary[await recoverChunk(deps, row, handOverSeconds, maxSends)] += 1;
+      summary[await recoverChunk(deps, row, handOverSeconds, maxSends, jobs)] +=
+        1;
     } catch {
       summary.failed += 1;
       console.error("[workflows] chunk_recovery_failed", { requestId: row.id });

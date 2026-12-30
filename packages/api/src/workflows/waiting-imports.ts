@@ -1,44 +1,37 @@
 import { rpcArgs } from "@asym/database/types";
-import {
-  captureError,
-  captureWithoutRequest,
-} from "@asym/lib/monitoring/sentry";
 import { z } from "zod";
 
-import type { requireWorkflowAdminClient } from "./admin-client";
 import {
-  dispatchLedgerRequest,
-  mapWorkflowDispatchRequestRow,
-  workflowDispatchRequestRowSchema,
-} from "./ledger";
-import type { RequestWorkflowDispatchDeps } from "./ledger";
+  importFailure,
+  sendWaitingImport,
+  signalImportFailure,
+  waitingImportRequest,
+} from "../admin/imports-migration/telemetry";
+import type {
+  JobDispatcher,
+  TelemetryPorts,
+} from "../admin/imports-migration/telemetry";
+import type { WaitingImportClient } from "./ledger-client";
+
+export { reportWaitingImportFailure } from "../admin/imports-migration/telemetry";
 
 const MINISTRIES_PER_SCAN = 100;
 const ASKED_AT_ONCE = 5;
 
 interface WaitingImportDeps {
-  readonly client: ReturnType<typeof requireWorkflowAdminClient>;
-  readonly dispatcher?: RequestWorkflowDispatchDeps["dispatcher"];
+  readonly telemetry?: TelemetryPorts;
+  readonly client: WaitingImportClient;
+  readonly dispatcher?: JobDispatcher;
 }
 
 const startSchema = z.object({ tenant_id: z.guid(), request_id: z.guid() });
 
 const answerSchema = z.object({
   outcome: z.enum(["requested", "nothing_to_request", "not_found"]),
-  request: workflowDispatchRequestRowSchema.optional(),
+  request: waitingImportRequest.optional(),
+  tenant_id: z.guid().optional(),
+  failure: importFailure.optional(),
 });
-
-export function reportWaitingImportFailure(capture = captureError): void {
-  console.error("[imports-migration] waiting_import_request_failed");
-
-  try {
-    captureWithoutRequest(() => {
-      capture(new Error("waiting_import_request_failed"));
-    });
-  } catch {
-    console.error("[imports-migration] error_tracker_unavailable");
-  }
-}
 
 async function requestAgain(
   deps: WaitingImportDeps,
@@ -56,18 +49,22 @@ async function requestAgain(
     throw new Error("waiting_import_request_failed");
   }
 
-  const { request } = answerSchema.parse(data);
+  const { request, tenant_id: tenantId, failure } = answerSchema.parse(data);
+
+  if (failure !== undefined && tenantId !== undefined) {
+    signalImportFailure(
+      deps.telemetry,
+      tenantId,
+      failure.import_id,
+      failure.code,
+    );
+  }
 
   if (request === undefined) {
     return "nothing_to_request";
   }
 
-  const { outcome } = await dispatchLedgerRequest(
-    deps,
-    mapWorkflowDispatchRequestRow(request),
-  );
-
-  return outcome === "failed" ? "failed" : "requested";
+  return await sendWaitingImport(deps, request);
 }
 
 export async function requestWaitingImports(
