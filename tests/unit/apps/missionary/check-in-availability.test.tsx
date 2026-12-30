@@ -273,6 +273,36 @@ describe("AL-2141: check-in availability and menu updates", () => {
     expect(server.stored).toBeNull();
   });
 
+  it("clears retained writing after a refused edit without waiting for the menu refresh", async () => {
+    server.stored = written("From before", 1);
+    render(
+      page(
+        OWNER,
+        <AppShell role="missionary">
+          <CheckInPage />
+        </AppShell>,
+      ),
+    );
+    await screen.findByRole("link", { name: "Check-in" });
+    await screen.findByLabelText(FIELD);
+    const releaseEntry = delayEntryRefresh();
+    const releaseSave = delayAnswer();
+    server.offered = false;
+    write("Changed");
+    await wait(3000);
+    expect(server.saves).toHaveLength(1);
+    write("");
+    await releaseSave();
+    await wait(5000);
+    expect(server.saves).toMatchObject([
+      { text: "Changed", expectedRevision: revision(1) },
+      { text: "", expectedRevision: revision(1) },
+    ]);
+    expect(server.stored).toBeNull();
+    await releaseEntry("not_offered");
+    await screen.findByText("Check-ins aren’t available");
+  });
+
   it.each(["on the page", "away"])(
     "still clears retained writing %s when an earlier edit was refused after withdrawal",
     async (where) => {

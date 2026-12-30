@@ -125,6 +125,27 @@ describe("AL-2141: check-in conflicts and competing reads", () => {
     },
   );
 
+  it("recognizes a saved draft when the read after a failed refresh confirms its revision (REQ28-Q14)", async () => {
+    server.stored = written("First", 1);
+    await openPage();
+    const release = delayAnswer();
+    write("Mine");
+    await wait(3000);
+    expect(server.stored.text).toBe("Mine");
+    server.readFailure = new Response(null, { status: 503 });
+    await refresh();
+    await screen.findByText("We couldn’t load this");
+    await release();
+    expect(screen.getByRole("main").textContent).not.toMatch(/Draft saved/);
+
+    server.readFailure = null;
+    press("Try again");
+    await says(/Draft saved/);
+    noNotice();
+    expect(field().value).toBe("Mine");
+    expect(server.saves).toHaveLength(1);
+  });
+
   it.each(["before", "after"])(
     "accepts a current save when a refresh reads the revision %s it commits",
     async (order) => {

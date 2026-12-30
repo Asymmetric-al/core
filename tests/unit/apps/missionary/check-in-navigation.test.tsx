@@ -1,10 +1,11 @@
 // @vitest-environment jsdom
 
-import { act, fireEvent, waitFor } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import { checkInSaveSchema } from "../../../../packages/api/src/check-in/answer";
 import {
+  FIELD,
   OFFLINE,
   OWNER,
   field,
@@ -17,7 +18,7 @@ import {
 } from "./check-in-harness";
 
 describe("AL-2141: check-in saves across navigation", () => {
-  const { getClient, openPage, page, server } = setupCheckIn();
+  const { delayAnswer, getClient, openPage, page, server } = setupCheckIn();
 
   it("keeps unsaved text while the person looks at another page", async () => {
     server.before = OFFLINE;
@@ -51,6 +52,39 @@ describe("AL-2141: check-in saves across navigation", () => {
     ]);
     await wait(60_000);
     expect(server.saves).toHaveLength(3);
+  });
+
+  it("recovers over-limit writing when a late save arrives during the first read back on the page", async () => {
+    server.emptyRevision = revision(1);
+    const view = await openPage();
+    const releaseSave = delayAnswer();
+    write("First");
+    await wait(3000);
+    expect(server.stored?.text).toBe("First");
+    const local = "x".repeat(4001);
+    write(local);
+    view.rerender(page(OWNER, <p>Elsewhere</p>));
+    await wait(50);
+
+    const pending = Promise.withResolvers<null>();
+    const original = globalThis.fetch;
+    vi.stubGlobal("fetch", async (route: string, init?: RequestInit) => {
+      if (init?.method === "GET") {
+        await pending.promise;
+      }
+
+      return original(route, init);
+    });
+    view.rerender(page());
+    await wait(50);
+    expect(getClient().isFetching()).toBe(1);
+    await releaseSave();
+    expect(screen.queryByLabelText(FIELD)).toBeNull();
+    await act(async () => pending.resolve(null));
+    await screen.findByLabelText(FIELD);
+    expect(field().value).toBe(local);
+    await says(/1 character over the limit/);
+    expect(server.saves).toHaveLength(1);
   });
 
   it("keeps one pending save across repeated navigation and clears only its acknowledged revision", async () => {
