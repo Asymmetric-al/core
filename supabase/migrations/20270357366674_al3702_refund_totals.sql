@@ -49,7 +49,10 @@ SET LOCAL search_path = '';
 -- A new duplicate can reopen a decision, but can't prove when that old refund first failed.
 ALTER TABLE private.gift_refunds ADD COLUMN earliest_failure_event_id uuid,
   ADD COLUMN total_success_event_id uuid,
+  ADD COLUMN success_witness_ids uuid[],
   ADD COLUMN failure_tracked_from_start boolean NOT NULL DEFAULT false;
+COMMENT ON COLUMN private.gift_refunds.success_witness_ids IS
+  'Up to two distinct charges and two distinct creation times, by direct success message ID. A replacement cannot erase a contradiction (AL-3702).';
 COMMENT ON COLUMN private.gift_refunds.total_success_event_id IS
   'Earliest retained success for explaining charge totals, including list members. Never a posting or receipt instruction (AL-3702).';
 COMMENT ON COLUMN private.gift_refunds.earliest_failure_event_id IS
@@ -76,7 +79,8 @@ AS $$
    SELECT coalesce(bool_or(m.item->>'status'='succeeded' AND (l.event_created_at<=t.event_created_at
        OR (l.event_created_at<=t.event_created_at+interval '1 second' AND m.created_at<=t.event_created_at))),false) AS paid,
      least(min(l.event_created_at),min(m.created_at)) AS made_at,
-     bool_and(m.charge=t.raw_payload#>>'{data,object,id}') AS same_charge,
+     bool_and(m.charge=t.raw_payload#>>'{data,object,id}') AND
+       count(DISTINCT m.created_at) FILTER (WHERE m.item->>'status'='succeeded')<=1 AS same_charge,
      -- Older staff decisions did not name the refunds they counted. A
      -- success reduced only after the decision cannot justify keeping it.
      -- processed_at can precede reduction because the first deferral sets it.
@@ -107,7 +111,7 @@ AS $$
      AND (l.event_type<>'charge.refunded' OR (
        (NOT m.item?'charge' OR m.item->>'charge'=l.raw_payload#>>'{data,object,id}')
        AND (l.processing_status='processed' OR l.id IN (f.first_event_id,f.last_event_id,f.total_success_event_id,f.earliest_failure_event_id))))
-     AND l.id=ANY(ARRAY(SELECT u.id FROM unnest(ARRAY[f.first_event_id,f.last_event_id,f.signed_success_event_id,f.total_success_event_id,f.earliest_failure_event_id]) u(id)
+     AND l.id=ANY(ARRAY(SELECT u.id FROM unnest(f.success_witness_ids || ARRAY[f.first_event_id,f.last_event_id,f.signed_success_event_id,f.total_success_event_id,f.earliest_failure_event_id]) u(id)
        UNION SELECT o.event_id FROM public.payment_observations o
         WHERE o.tenant_id=f.tenant_id AND o.donation_id=f.donation_id AND o.effect_kind='refund_confirmed'))) told
  WHERE t.tenant_id=p_tenant_id AND t.id=p_event_id AND t.event_type='charge.refunded'
@@ -193,7 +197,7 @@ AS $$
         CROSS JOIN LATERAL (SELECT kept.raw_payload#>'{data,object}' AS refund) direct
         WHERE kept.tenant_id=f.tenant_id AND kept.provider_account_id=f.account AND kept.livemode=f.livemode
           AND kept.id=ANY(ARRAY(
-            SELECT unnest(ARRAY[f.first_event_id,f.last_event_id,f.signed_success_event_id,f.total_success_event_id])
+            SELECT unnest(f.success_witness_ids || ARRAY[f.first_event_id,f.last_event_id,f.signed_success_event_id,f.total_success_event_id])
             UNION SELECT o.event_id FROM public.payment_observations o
              WHERE o.tenant_id=f.tenant_id AND o.donation_id=f.donation_id AND o.effect_kind='refund_confirmed'))
           AND kept.event_type IN ('refund.created','refund.updated','charge.refund.updated')
@@ -240,6 +244,30 @@ LANGUAGE sql SET search_path = ''
 AS $$
  WITH choice AS MATERIALIZED (
   SELECT f.account,f.livemode,f.refund_id,
+    -- The best identified success and the earliest success can both change.
+    -- Keep a bounded sample of the signed facts before replacing either one.
+    -- Missing values may complement a different delivery, never contradict it.
+    CASE WHEN p_object->>'status'='succeeded' AND f.state IN ('confirmed','failed')
+      AND e.event_type IN ('refund.created','refund.updated','charge.refund.updated')
+      AND e.raw_payload#>'{data,object}'=p_object AND e.raw_payload->>'id'=e.stripe_event_id
+      AND (NOT p_object?'charge' OR p_object->>'charge' ~ '^ch_[A-Za-z0-9]+$')
+      AND (NOT p_object?'created' OR CASE WHEN jsonb_typeof(p_object->'created')='number'
+        AND p_object->>'created' ~ '^[0-9]{1,12}$'
+        THEN (p_object->>'created')::bigint<=extract(epoch FROM e.event_created_at) ELSE false END)
+    THEN ARRAY(
+      WITH direct AS MATERIALIZED (
+        SELECT s.id,s.raw_payload#>>'{data,object,charge}' AS charge,s.raw_payload#>>'{data,object,created}' AS created
+        FROM public.stripe_connect_events s
+        WHERE s.tenant_id=f.tenant_id AND s.provider_account_id=f.account AND s.livemode=f.livemode
+          AND s.id=ANY(f.success_witness_ids || ARRAY[f.signed_success_event_id,f.total_success_event_id,p_event_id])
+          AND s.event_type IN ('refund.created','refund.updated','charge.refund.updated')
+          AND s.raw_payload#>>'{data,object,id}'=f.refund_id AND s.raw_payload#>>'{data,object,status}'='succeeded'
+      )
+      (SELECT min(id::text)::uuid AS witness FROM direct WHERE charge IS NOT NULL GROUP BY charge ORDER BY charge LIMIT 2)
+      UNION
+      (SELECT min(id::text)::uuid AS witness FROM direct WHERE created IS NOT NULL GROUP BY created ORDER BY created LIMIT 2)
+      ORDER BY witness
+    ) ELSE f.success_witness_ids END AS witnesses,
     p_object->>'status' IN ('failed','canceled') AND f.state='failed'
       AND (coalesce(f.earliest_failure_event_id,f.last_event_id) IS NULL
         OR private.message_told_earlier(p_tenant_id,p_event_id,coalesce(f.earliest_failure_event_id,f.last_event_id),p_object)) AS failed,
@@ -275,6 +303,7 @@ AS $$
           AND v.operation_id::text=p_object#>>'{metadata,asym_operation}' AND v.amount=f.amount)))
  )
  UPDATE private.gift_refunds f SET
+   success_witness_ids=c.witnesses,
    earliest_failure_event_id=CASE WHEN c.failed THEN p_event_id ELSE f.earliest_failure_event_id END,
    total_success_event_id=CASE WHEN c.paid THEN p_event_id
      WHEN c.identified THEN coalesce(f.total_success_event_id,f.signed_success_event_id)
@@ -283,7 +312,7 @@ AS $$
  FROM choice c
  WHERE f.tenant_id=p_tenant_id AND f.donation_id=p_donation_id
    AND f.account=c.account AND f.livemode=c.livemode AND f.refund_id=c.refund_id
-   AND (c.failed OR c.paid OR c.identified)
+   AND (c.failed OR c.paid OR c.identified OR f.success_witness_ids IS DISTINCT FROM c.witnesses)
 $$;
 
 -- The open and ended totals of the same charge from the same second or later that aren't
@@ -413,7 +442,8 @@ BEGIN
  -- may change several. Report a failure only when this message identifies it.
  IF p_event_id IS NOT NULL AND NOT EXISTS (
     SELECT 1 FROM private.gift_refunds f WHERE f.tenant_id=p_tenant_id AND f.donation_id=p_donation_id
-      AND p_event_id IN (f.first_event_id,f.last_event_id,f.signed_success_event_id,f.total_success_event_id,f.earliest_failure_event_id)
+      AND (p_event_id IN (f.first_event_id,f.last_event_id,f.signed_success_event_id,f.total_success_event_id,f.earliest_failure_event_id)
+           OR p_event_id=ANY(f.success_witness_ids))
  ) THEN RETURN; END IF;
  -- Narrow to this observation before looking up its date. Otherwise a plan
  -- ordered by event time can walk the account's entire message history.

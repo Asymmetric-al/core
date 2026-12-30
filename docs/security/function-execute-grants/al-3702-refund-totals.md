@@ -43,6 +43,8 @@ The trigger `follow_refund_totals` on `private.gift_refunds` runs with the right
 
 For duplicate successes, one message can give the creation time and another the charge. Both the reducer and staff settlement keep the earliest success and the direct success identifying the charge separately. A success already retained at upgrade participates in that comparison. Both facts inform the cash limit.
 
+`private.gift_refunds.success_witness_ids` preserves direct success messages for up to two distinct charges and two distinct creation times per refund. Two values for either field establish a contradiction even if an earlier message later replaces the preferred success. The refund then cannot explain the total. If it had already done so, Giving checks the decision again. An omitted field does not contradict a known value.
+
 `private.refund_list_stands` rechecks accepted lists before they can release cash held for earlier evidence. A later delivery can show that a listed success had already failed by the time of the list. In that case the older hold applies again. This check does not reverse a posting or change the list’s recorded processing history.
 
 `private.record_parked_refund_read` keeps its signature and grants. The worker sends an explicit null when a refund has no charge ID. The database preserves the charge and creation time for each observed success from this worker. An absent charge key identifies a worker that discarded charge IDs. Neither its answers nor earlier stored reads can establish a match.

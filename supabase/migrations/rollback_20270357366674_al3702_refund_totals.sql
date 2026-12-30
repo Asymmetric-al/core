@@ -432,6 +432,7 @@ DROP FUNCTION private.refund_total_readings(uuid,uuid,uuid);
 DROP FUNCTION private.refund_total_known(uuid,uuid,uuid);
 ALTER TABLE private.gift_refunds DROP COLUMN earliest_failure_event_id,
   DROP COLUMN total_success_event_id,
+  DROP COLUMN success_witness_ids,
   DROP COLUMN failure_tracked_from_start;
 
 COMMIT;
