@@ -418,6 +418,24 @@ describe("Web Studio editor state adapter", () => {
       ]);
     });
 
+    it.each(["connection", "server"] as const)(
+      "promises nothing once the tries are used up and the page waits for its editor (%s)",
+      (cause) => {
+        const paused = {
+          modified: true,
+          saveOutcome: { cause, kind: "paused" },
+        } as const;
+
+        expect(labels(paused)).toEqual(["Not saved", "Not saved"]);
+        expect(
+          resolveNativeDocumentPrimaryState({ ...baseInput, ...paused })
+            .description,
+        ).toBe(
+          "We couldn’t confirm your save. Autosave is paused. Keep this page open.",
+        );
+      },
+    );
+
     it("names the lock, the trash and a running save first, and a stopped save before them all", () => {
       const others = [
         { documentIsLocked: true },

@@ -52,6 +52,7 @@ const refusals = [
   ["401", failed(401), "Your session has ended."],
   ["403", failed(403), "You don't have access to save this."],
   ["404", failed(404), "This is no longer here."],
+  ["410", failed(410), "This is no longer here."],
   ["413", failed(413), "This is too large to save."],
   ["423", failed(423), "Someone else is editing this."],
 ] as const;
@@ -111,10 +112,12 @@ function expectStopped(reason: string) {
 describe("FR-88: only an accepted save or a reload starts autosave again", () => {
   it.each(matrix)(
     "stays stopped after a %s when Save Draft gets %s",
-    async (_refusal, _draft, refused, answer, reason) => {
+    async (_refusal, draft, refused, answer, reason) => {
       await stopWith(refused);
       network.answers.push(answer);
       await saveDraft();
+      const isOpen = draft === "no connection" || draft === "a 503";
+      const sent = ["One", "Two", ...(isOpen ? ["Two"] : []), "Three"];
       expect(titles()).toEqual(["One", "Two"]);
       expect(toasts()).not.toEqual([]);
       expectStopped(reason);
@@ -128,10 +131,10 @@ describe("FR-88: only an accepted save or a reload starts autosave again", () =>
       expectStopped(reason);
 
       await saveDraft();
-      expect(titles()).toEqual(["One", "Two", "Three"]);
+      expect(titles()).toEqual(sent);
       expect(state().autosave[0]).not.toBe("Stopped");
       await typeUntilSaved(network, "Four");
-      expect(titles()).toEqual(["One", "Two", "Three", "Four"]);
+      expect(titles()).toEqual([...sent, "Four"]);
       expect(state().autosave[0]).toBe("Saved");
     },
   );

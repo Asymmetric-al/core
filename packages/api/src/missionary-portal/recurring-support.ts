@@ -12,7 +12,7 @@ import { toApiHttpError, toErrorResponse } from "../shared/http-errors";
 import { withOperation } from "../shared/with-operation";
 
 export function supportArgs(tenantId: string, donorIds: string[] | null) {
-  return rpcArgs("missionary_recurring_support", {
+  return rpcArgs("missionary_supporter_recurring", {
     p_tenant: tenantId,
     p_donor_ids: donorIds,
     p_limit: SUPPORT_LIMIT + 1,
@@ -36,7 +36,7 @@ export const GET = withOperation(
 
     try {
       const { data, error } = await sessionClient.rpc(
-        "missionary_recurring_support",
+        "missionary_supporter_recurring",
         supportArgs(auth.tenantId, donor.data ? [donor.data] : null),
       );
 

@@ -1,21 +1,22 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 
 import { runDetached } from "../../../../lib/detached";
-import { readInstant } from "../../../cms/stale-document";
 import {
-  resetSaveStatus,
-  settleSave,
-  startSave,
-} from "./web-studio-save-status";
+  readInstant,
+  WEB_STUDIO_LOADED_AT_HEADER,
+} from "../../../cms/stale-document";
+import { resetSaveStatus, settleSave } from "./web-studio-save-status";
 
 import type {
   SaveCheckedCollection,
   StaleDocument,
 } from "../../../cms/stale-document";
+import type { EditorRequests } from "./web-studio-document-save";
 import type { SaveResult } from "./web-studio-save-status";
 import type { RefObject } from "react";
 
 type DelayedAnswer = {
+  attempt: number;
   key: string;
   result: SaveResult;
   savedAt: string | null;
@@ -28,6 +29,7 @@ export type LoadedSave = {
   readonly loadedAt: string | null;
   readonly owner: symbol | null;
   readonly seen: ReadonlySet<number>;
+  readonly requests?: EditorRequests;
   readonly whileAway?: RefObject<DelayedAnswer | null>;
 };
 
@@ -71,11 +73,43 @@ export function readLoadedSave(key: string): LoadedSave | null {
   return loadedSaves.get(key) ?? null;
 }
 
+const isAwaitedSince = (
+  requests: EditorRequests | undefined,
+  instant: number,
+): boolean => {
+  const sentFrom = readInstant(
+    requests?.unconfirmed?.request.headers.get(WEB_STUDIO_LOADED_AT_HEADER),
+  );
+
+  return sentFrom !== null && sentFrom >= instant;
+};
+
+export function isAnswerAwaited(key: string, savedAt: string): boolean {
+  const instant = readInstant(savedAt);
+
+  return (
+    instant !== null && isAwaitedSince(readLoadedSave(key)?.requests, instant)
+  );
+}
+
+export function isOutdatedRestore(
+  { method, headers }: Request,
+  shownAt: string | null | undefined,
+): boolean {
+  const sentFrom = readInstant(headers.get(WEB_STUDIO_LOADED_AT_HEADER));
+  const shown = readInstant(shownAt);
+
+  return (
+    method === "POST" && sentFrom !== null && shown !== null && shown > sentFrom
+  );
+}
+
 function openLoadedSave(
   key: string,
   owner: symbol,
   savedAt: string,
   whileAway: RefObject<DelayedAnswer | null>,
+  requests: EditorRequests,
 ) {
   const instant = readInstant(savedAt);
 
@@ -86,8 +120,16 @@ function openLoadedSave(
   const current = readLoadedSave(key);
   const isSameForm = current?.owner === owner;
 
-  if (isSameForm && current.seen.has(instant)) {
+  const mustAsk =
+    requests.unconfirmed !== null &&
+    !isOutdatedRestore(requests.unconfirmed.request, savedAt);
+
+  if (isSameForm && (current.seen.has(instant) || mustAsk)) {
     return;
+  }
+
+  if (!isAwaitedSince(requests, instant)) {
+    requests.unconfirmed = null;
   }
 
   publish(key, {
@@ -96,8 +138,9 @@ function openLoadedSave(
     owner,
     seen: new Set([...(isSameForm ? current.seen : []), instant]),
     whileAway,
+    requests,
   });
-  resetSaveStatus(key);
+  resetSaveStatus(key, Boolean(requests.unconfirmed));
 }
 
 function closeLoadedSave(key: string, owner: symbol) {
@@ -131,11 +174,16 @@ export function takePageData(key: string, savedAt: string): void {
   const current = readLoadedSave(key);
   const instant = readInstant(savedAt);
 
+  if (!current || instant === null) {
+    return;
+  }
+
   if (
-    !current ||
-    instant === null ||
-    instant === readInstant(current.loadedAt)
+    current.requests?.unconfirmed &&
+    !isAwaitedSince(current.requests, instant)
   ) {
+    current.requests.unconfirmed = null;
+  } else if (instant === readInstant(current.loadedAt)) {
     return;
   }
 
@@ -174,11 +222,12 @@ export function refuseLoadedSave(key: string, conflict: StaleDocument): void {
     owner: current?.owner ?? null,
     seen: current?.seen ?? new Set(),
     whileAway: current?.whileAway,
+    requests: current?.requests,
   });
 }
 
 export function resumeSave(key: string, hasTypedText: boolean): string | null {
-  const away = readLoadedSave(key)?.whileAway;
+  const { whileAway: away, requests } = readLoadedSave(key) ?? {};
 
   if (!away?.current) {
     return null;
@@ -195,7 +244,13 @@ export function resumeSave(key: string, hasTypedText: boolean): string | null {
     refuseLoadedSave(key, answer.stale);
   }
 
-  settleSave(key, startSave(key, answer.sentText), answer.result);
+  settleSave(
+    key,
+    answer.attempt,
+    answer.result,
+    answer.sentText,
+    Boolean(requests?.unconfirmed),
+  );
 
   return readInstant(answer.savedAt) === null ? null : answer.savedAt;
 }
@@ -226,6 +281,16 @@ export function afterPendingSave<Result>(
   return answer;
 }
 
+type OpenRequests = {
+  readonly key: string | null;
+  readonly requests: EditorRequests;
+};
+
+const openRequests = (key: string | null): OpenRequests => ({
+  key,
+  requests: { active: null, unconfirmed: null },
+});
+
 export function useLoadedSave(
   collection: SaveCheckedCollection | null,
   id: string | null,
@@ -234,12 +299,18 @@ export function useLoadedSave(
   const [owner] = useState(() => Symbol("loaded save"));
   const whileAway = useRef<DelayedAnswer | null>(null);
   const key = collection && id ? loadedSaveKey(collection, id) : null;
+  const [opened, setOpened] = useState(() => openRequests(key));
+  const { requests } = opened;
+
+  if (opened.key !== key) {
+    setOpened(openRequests(key));
+  }
 
   useEffect(() => {
     if (key && savedAt) {
-      openLoadedSave(key, owner, savedAt, whileAway);
+      openLoadedSave(key, owner, savedAt, whileAway, requests);
     }
-  }, [key, owner, savedAt]);
+  }, [key, owner, savedAt, requests]);
 
   useEffect(
     () => () => {

@@ -78,7 +78,7 @@ const send = callerFetch(
         return Response.json(fake.row === null ? [] : [fake.row]);
       }
 
-      case "/rest/v1/rpc/missionary_own_follower_requests": {
+      case "/rest/v1/rpc/missionary_supporter_requests": {
         return Response.json(fake.rows, {
           headers: {
             "content-range":
@@ -143,7 +143,7 @@ const requestRow = (naming: Fields) => ({
   updated_at: "2026-12-04",
   donor_name: "Donor Wren",
   donor_avatar_url: "https://example.test/wren.png",
-  donor_total_given: 4200,
+  donor_has_given: true,
   ...naming,
 });
 
@@ -262,7 +262,7 @@ describe("AL-2671 lane A4b: a follower request names its donor only when the rea
   it("GET reads the flag and neither the preferences nor the restricted-party mark", async () => {
     fake.rows = [requestRow({ donor_named_to_worker: true })];
     await listRequests();
-    const columns = selectOf("missionary_own_follower_requests");
+    const columns = selectOf("missionary_supporter_requests");
     expect(columns).toMatch(/\bdonor_named_to_worker\b/);
     expect(columns).not.toMatch(
       /donor_giving_preferences|donor_is_restricted_party/,

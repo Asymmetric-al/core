@@ -182,6 +182,11 @@ describe("a return page that Core cannot check", () => {
       "&fund_id=10000000-0000-4000-8000-000000000001&amount=25.00&frequency=monthly&coverFees=1",
       `/checkout?fund_id=10000000-0000-4000-8000-000000000001&amount=25.00&frequency=monthly&coverFees=1&sourceSiteId=${SITE_A}`,
     ],
+    [
+      "checkout",
+      "&fund_id=10000000-0000-4000-8000-000000000001&coverFees=0&anonymous=1",
+      `/checkout?fund_id=10000000-0000-4000-8000-000000000001&coverFees=0&anonymous=1&sourceSiteId=${SITE_A}`,
+    ],
   ])(
     "says so, never that the link is unavailable, and Continue goes on to %s",
     async (to, terms, location) => {
@@ -721,6 +726,50 @@ describe("AL-2671 N5 part 2 PR 2, invariant 1: GET /auth/hand-off?to=checkout ca
       ],
     });
     expect(entryCookie(response)).not.toBeNull();
+  });
+
+  it.each([
+    ["1", ["anonymous", "1"]],
+    ["0", null],
+    ["true", null],
+  ])(
+    "with a choice to give without a name of %s, the checkout is told %s",
+    async (anonymous, term) => {
+      const response = await handOff.handOffGET(
+        get(CORE, giftPath({ fund_id: FUND, coverFees: "0", anonymous })),
+      );
+
+      expect(destination(response).terms).toEqual([
+        ["fund_id", FUND],
+        ["coverFees", "0"],
+        ...(term ? [term] : []),
+        ["sourceSiteId", SITE_A],
+      ]);
+    },
+  );
+
+  it("the choice to give without a name stays with the gift a registration keeps, for the checkout and for the website", async () => {
+    const gift = `/checkout?fund_id=${FUND}&coverFees=0&anonymous=1`;
+
+    const handedOff = await handOff.handOffGET(
+      get(CORE, giftPath({ return: BACK })),
+    );
+
+    const kept = handOff.keepEntryGift(gift)?.split(";")[0];
+
+    const arrived = get(
+      CORE,
+      "/auth/claim",
+      `${cookiePair(handedOff)}; ${kept}`,
+    );
+
+    const checkout = handOff.entryGiftCheckout(arrived);
+    assert.isNotNull(checkout);
+    expect(checkout.startsWith(`${gift}&`)).toBe(true);
+    await expect(handOff.readEntryGiving(arrived)).resolves.toEqual({
+      host: A_NAME,
+      href: `https://${A_NAME}${gift}`,
+    });
   });
 
   it("an unknown destination falls back on sign-in, also one that names a property every object has", async () => {
