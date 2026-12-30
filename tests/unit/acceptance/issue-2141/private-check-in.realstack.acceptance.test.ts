@@ -18,6 +18,7 @@ import {
 import { registerConcurrencyTests } from "./private-check-in-concurrency";
 import {
   DAYS,
+  OPERATIONS,
   TABLE,
   age,
   first,
@@ -69,6 +70,9 @@ describe.skipIf(!ADMIN_URL)(
       } finally {
         await Promise.all([one.end(), two.end()]);
         await setPeriod(db, null);
+        await db.query(`delete from ${OPERATIONS} where tenant_id = $1`, [
+          org.tenant,
+        ]);
         await db.query(`delete from ${TABLE} where tenant_id = $1`, [
           org.tenant,
         ]);
