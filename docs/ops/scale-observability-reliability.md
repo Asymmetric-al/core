@@ -421,9 +421,11 @@ in the confidential review. General operators get no case lookup.
    any donor stops through cutover. Finish the write, take a confidential
    backup after it, and keep its time and the outside generation. A changed
    handover, case link, participant, receiver, emergency grant, review or
-   reply can require another write and backup. Keep backups through the retention
-   window. A record past the head can mean an interrupted write. Finish on
-   the original writer before raising the generation if possible.
+   reply can require another write and backup. Repeat both if a login with
+   access becomes linked to the worker on the case or that link ends.
+   Keep backups through the retention window. A record past the head can
+   mean an interrupted write. Finish on the original writer before raising
+   the generation if possible.
 2. **Keep every restored target isolated.** Deny all ordinary reads and writes,
    including search, exports, previews, caches, mail and jobs. Check that the
    old credentials cannot reach it. Run `expect-restore` for each attempt

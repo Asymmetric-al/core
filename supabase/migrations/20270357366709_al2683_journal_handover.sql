@@ -107,7 +107,7 @@ RETURNS bytea LANGUAGE sql STABLE SECURITY INVOKER SET search_path = '' SET time
        AND i.source = 'support' AND i.transferred_at = r.recorded_at
        AND i.support_record #>> '{conversation,id}' = i.conversation_id
        AND i.support_record #>> '{conversation,tenant_id}' = i.tenant_id::text
-       AND (i.case_id IS NULL OR c.id IS NOT NULL)
+       AND (i.case_id IS NULL OR worker.id IS NOT NULL)
        AND EXISTS (SELECT FROM private.sealed_care_log l
                     WHERE l.tenant_id = i.tenant_id AND l.intake_id = i.id
                       AND l.actor_user_id = i.transferred_by AND l.action = 'intake_transferred')
@@ -153,9 +153,19 @@ RETURNS bytea LANGUAGE sql STABLE SECURITY INVOKER SET search_path = '' SET time
         (SELECT jsonb_agg(m ORDER BY m.message_no) FROM private.sealed_care_intake_messages m
           WHERE (m.tenant_id, m.intake_id) = (i.tenant_id, i.id)),
         tenant_guard.sealed_care_live_receivers(i.tenant_id),
-        (SELECT jsonb_agg(jsonb_build_array(p, tenant_guard.holds_care_access(p.tenant_id, p.user_id)) ORDER BY p.id)
+        -- The owner checks every organization at once, without a request tenant.
+        -- Match care_worker_is_user for the case without exporting the link.
+        (SELECT jsonb_agg(jsonb_build_array(
+                  p, tenant_guard.holds_care_access(p.tenant_id, p.user_id),
+                  EXISTS (SELECT FROM public.account_links a
+                           WHERE (a.tenant_id, a.party_id, a.user_id) = (worker.tenant_id, worker.party_id, p.user_id))
+                ) ORDER BY p.id)
            FROM private.sealed_care_participants p WHERE (p.tenant_id, p.case_id) = (i.tenant_id, i.case_id)),
-        (SELECT jsonb_agg(jsonb_build_array(e, tenant_guard.holds_care_access(e.tenant_id, e.user_id)) ORDER BY e.id)
+        (SELECT jsonb_agg(jsonb_build_array(
+                  e, tenant_guard.holds_care_access(e.tenant_id, e.user_id),
+                  EXISTS (SELECT FROM public.account_links a
+                           WHERE (a.tenant_id, a.party_id, a.user_id) = (worker.tenant_id, worker.party_id, e.user_id))
+                ) ORDER BY e.id)
            FROM private.sealed_care_emergencies e WHERE (e.tenant_id, e.missionary_id) = (i.tenant_id, c.missionary_id)),
         (SELECT jsonb_agg(review ORDER BY review.id)
            FROM private.sealed_care_emergency_reviews review
@@ -165,6 +175,7 @@ RETURNS bytea LANGUAGE sql STABLE SECURITY INVOKER SET search_path = '' SET time
     LEFT JOIN public.tenants t ON t.id = r.organization_id
     LEFT JOIN private.sealed_care_intakes i ON (i.tenant_id, i.id) = (s.tenant_id, s.intake_id)
     LEFT JOIN private.sealed_care_cases c ON (c.tenant_id, c.id) = (i.tenant_id, i.case_id)
+    LEFT JOIN public.missionaries worker ON (worker.tenant_id, worker.id) = (c.tenant_id, c.missionary_id)
   )
   SELECT CASE WHEN count(*) = 0 THEN ''::bytea
               WHEN bool_and(contained) THEN sha256(string_agg(stamp, ''::bytea ORDER BY subject_id))

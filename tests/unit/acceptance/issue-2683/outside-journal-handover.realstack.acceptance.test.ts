@@ -244,11 +244,11 @@ describe.skipIf(!ADMIN_URL)(
       }
     });
 
-    it("rejects an old permission to take over after the emergency review", async () => {
+    async function caseWithEmergency() {
       const { ids, conversation } = await startThread();
-      const { db, url, store } = bench;
+      const { db } = bench;
 
-      const caseId = await committed(db, async () => {
+      return await committed(db, async () => {
         const intake = await transfer(db, ids, conversation);
         const id = await linkCase(db, ids, intake);
         await command(db, ids, "CARER", "set_sealed_care_participant", [
@@ -266,9 +266,75 @@ describe.skipIf(!ADMIN_URL)(
           "The lead cannot be reached and help is needed now.",
         ]);
 
-        return id;
+        return { ids, caseId: id, intake };
       });
+    }
 
+    it.each(["SECOND", "OUTSIDE"] as const)(
+      "refuses a copy from before %s became linked to the worker",
+      async (who) => {
+        const { ids, caseId, intake } = await caseWithEmergency();
+        const { db, url, store } = bench;
+        await committed(db, async () => {
+          await command(db, ids, who, "sealed_care_case", [caseId, null]);
+        });
+        await expect(journal([url, "write"])).resolves.toMatchObject({
+          status: 0,
+        });
+        const previous = await bench.copy();
+        await bench.db.query(
+          `insert into public.account_links (tenant_id, user_id, party_id, linked_via)
+           values ($1, $2, $3, 'account_claim')`,
+          [ids.TA, ids[who], ids.WORKER],
+        );
+        await expect(journal([url, "write"])).resolves.toMatchObject({
+          status: 0,
+        });
+        const linked = await bench.copy();
+        await bench.db.end();
+
+        await expect(journal([url, "expect-restore"])).resolves.toMatchObject({
+          status: 0,
+        });
+        const replay = await journal([previous, "replay", "--apply"]);
+        const takeover = await journal([previous, "write", "--take-over"]);
+        expect([replay.status, takeover.status]).toEqual([1, "refused"]);
+
+        const outside =
+          replay.output + takeover.output + JSON.stringify([...store.held]);
+
+        expect(outside).not.toContain(ids[who]);
+        expect(outside).not.toContain(ids.WORKER);
+
+        await expect(journal([url, "expect-restore"])).resolves.toMatchObject({
+          status: 0,
+        });
+        await expect(
+          journal([linked, "replay", "--apply"]),
+        ).resolves.toMatchObject({ status: 0 });
+        await expect(
+          journal([linked, "write", "--take-over"]),
+        ).resolves.toMatchObject({ status: 0 });
+        const current = await connected(linked);
+
+        try {
+          await committed(current, async () => {
+            await expect(
+              run(current, ids, who, "sealed_care_case", [caseId, null]),
+            ).resolves.toMatchObject({ code: "P0002", r: null });
+            await expect(
+              run(current, ids, who, "sealed_care_intake", [intake, null]),
+            ).resolves.toMatchObject({ code: "P0002", r: null });
+          });
+        } finally {
+          await current.end();
+        }
+      },
+    );
+
+    it("rejects an old permission to take over after the emergency review", async () => {
+      const { ids, caseId } = await caseWithEmergency();
+      const { url, store } = bench;
       await expect(journal([url, "write"])).resolves.toMatchObject({
         status: 0,
       });
