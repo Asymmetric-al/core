@@ -718,9 +718,9 @@ const budgets = {
   "publish.branchPages": {
     lane: "staff",
     unit: "pages",
-    limit: 1000,
+    limit: 2000,
     owner: "database function private.move_site_page_branch",
-    basis: inherited("AL-1354"),
+    basis: decided("AL-1354, Phase 23 D2 proof 5"),
   },
   "publish.branchReviewRows": {
     lane: "staff",
@@ -1138,7 +1138,7 @@ export const REQUIRED_CELLS: Readonly<Record<Lane, readonly string[]>> = {
 };
 
 export const CAPACITY_PROFILE = {
-  version: 1,
+  version: 2,
   budgets,
   cohorts: {
     minimum: unmeasured,

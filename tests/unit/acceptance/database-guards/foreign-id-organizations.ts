@@ -616,6 +616,15 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
         content_sha256: createHash("sha256").update(content).digest("hex"),
       };
     },
+    "private.site_branch_preparations": ({ staff: publisher, marker }) => ({
+      actor_id: publisher.user,
+      assignment_id: publisher.assignment,
+      locale: "en",
+      page_id: randomUUID(),
+      destination: "/work",
+      digest: marker,
+      members: [],
+    }),
     "private.cms_media_site_uses": () => ({
       action: "save",
       continuous_from_revision: 0,
