@@ -39,7 +39,7 @@ export interface Donor {
   id: string;
   name: string;
   initials: string;
-  type: "Individual" | "Organization" | "Church" | null;
+  type: "Person" | "Household" | "Organization" | "Church" | null;
   status: "Active" | "Lapsed" | "New" | "At Risk";
   total_given: number | null;
   last_gift_date: string | null;
@@ -57,12 +57,12 @@ export interface Donor {
   address: Address;
   work_address?: Address;
   website?: string;
-  organization?: string;
+  legal_name?: string;
+  org_type?: string;
   title?: string;
   joined_date: string;
   birthday?: string;
   anniversary?: string;
-  spouse?: string;
   notes?: string;
   tags: string[];
   score: number;

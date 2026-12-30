@@ -253,6 +253,7 @@ describe.skipIf(!ADMIN_URL)("#2256 person anchor on the real stack", () => {
     ).toEqual(
       [
         "FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON DELETE RESTRICT",
+        "FOREIGN KEY (tenant_id, merged_into_party_id, party_kind) REFERENCES parties(tenant_id, id, party_kind)",
         "PRIMARY KEY (id)",
         "UNIQUE (tenant_id, id)",
         "UNIQUE (tenant_id, id, party_kind)",
@@ -263,6 +264,33 @@ describe.skipIf(!ADMIN_URL)("#2256 person anchor on the real stack", () => {
         "SELECT relrowsecurity AND relforcerowsecurity FROM pg_class WHERE oid = 'public.parties'::regclass",
       ),
     ).resolves.toBe(true);
+  });
+
+  it("keeps party references from attaching to withdrawn imports, including the survivor", async () => {
+    await expect(
+      rows(
+        `select t.tgrelid::regclass::text || '.' || a.attname as reference
+       from pg_trigger t join pg_attribute a on a.attrelid=t.tgrelid and a.attnum::text=t.tgattr::text
+       where t.tgfoid='private.import_person_touch()'::regprocedure and t.tgenabled='O' and t.tgtype=29
+         and t.tgname='import_person_touch_' || a.attname
+         and t.tgargs=convert_to('party','UTF8') || decode('00','hex') || convert_to(a.attname::text,'UTF8')
+           || decode('00','hex') || convert_to('refuse','UTF8') || decode('00','hex')
+       order by 1`,
+      ),
+    ).resolves.toEqual(
+      [
+        "account_links.party_id",
+        "crm_relationships.from_party_id",
+        "crm_relationships.to_party_id",
+        "household_members.member_party_id",
+        "households.head_party_id",
+        "households.id",
+        "membership_invitations.party_id",
+        "org_contacts.contact_party_id",
+        "org_contacts.org_party_id",
+        "parties.merged_into_party_id",
+      ].map((reference) => ({ reference })),
+    );
   });
 
   it("2: staff see only their tenant's parties; inactive staff and non-members see 0", () =>

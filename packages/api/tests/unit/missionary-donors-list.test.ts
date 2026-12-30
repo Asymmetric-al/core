@@ -401,7 +401,8 @@ describe("buildMissionaryDonorRows", () => {
     expect(row.avatar_url).toBeUndefined();
     expect(row.location).toBe("");
     expect(row.address).toEqual({});
-    expect(row.organization).toBeUndefined();
+    expect(row.legal_name).toBeUndefined();
+    expect(row.org_type).toBeUndefined();
     expect(row.notes).toBeUndefined();
     expect(row.tags).toEqual([]);
     expect(row.activities).toEqual([]);
@@ -525,7 +526,7 @@ describe("buildMissionaryDonorRows", () => {
     expect(JSON.stringify(rows)).not.toMatch(/payment_method|ACH|4242/);
   });
 
-  it("normalizes persisted donor type and status values for presentation", () => {
+  it("uses documented kind and status values for presentation", () => {
     const normalizationRows = buildMissionaryDonorRows({
       workerId: missionaryProfileId,
       monthlyDonorIds: [],
@@ -534,42 +535,45 @@ describe("buildMissionaryDonorRows", () => {
           ...namedDonor,
           id: "donor-church",
           name: "Church Partner",
-          type: "church",
+          party_kind: "org",
+          org_type: "church",
           status: "lapsed",
         },
         {
           ...namedDonor,
           id: "donor-organization",
           name: "Organization Partner",
-          type: "organization",
+          party_kind: "org",
           status: "new",
         },
         {
           ...namedDonor,
           id: "donor-foundation",
           name: "Foundation Partner",
-          type: "foundation",
+          party_kind: "org",
+          org_type: "foundation",
+          legal_name: "The Foundation",
           status: "at_risk",
         },
         {
           ...namedDonor,
           id: "donor-at-risk",
           name: "At Risk Partner",
-          type: "individual",
+          party_kind: "person",
           status: "at risk",
         },
         {
           ...namedDonor,
           id: "donor-unknown",
           name: "Unknown Partner",
-          type: "corporate",
+          party_kind: "household",
           status: "paused",
         },
         {
           ...namedDonor,
           id: "donor-missing",
           name: "Missing Partner",
-          type: null,
+          party_kind: null,
           status: null,
         },
       ],
@@ -589,14 +593,16 @@ describe("buildMissionaryDonorRows", () => {
     });
     expect(rowsById.get("donor-foundation")).toMatchObject({
       type: "Organization",
+      org_type: "foundation",
+      legal_name: "The Foundation",
       status: "At Risk",
     });
     expect(rowsById.get("donor-at-risk")).toMatchObject({
-      type: "Individual",
+      type: "Person",
       status: "At Risk",
     });
     expect(rowsById.get("donor-unknown")).toMatchObject({
-      type: null,
+      type: "Household",
       status: "Active",
     });
     expect(rowsById.get("donor-missing")).toMatchObject({
@@ -702,6 +708,17 @@ describe("getMissionaryDonorRows", () => {
   it("returns a redacted donor page and scopes related rows to page donor ids", async () => {
     const fake = createFakeSupabaseAdmin(
       {
+        kinds: {
+          data: [
+            {
+              donor_id: "donor-C",
+              party_kind: "org",
+              org_type: "school",
+              legal_name: "The School",
+            },
+          ],
+          error: null,
+        },
         donors: {
           data: [
             namedDonor,
@@ -770,6 +787,12 @@ describe("getMissionaryDonorRows", () => {
     expect(page.nextOffset).toBe(2);
 
     const donorB = defined(page.donors.find((donor) => donor.id === "donor-B"));
+    expect(donorB.type).toBeNull();
+    expect(page.donors.find((row) => row.id === "donor-C")).toMatchObject({
+      type: "Organization",
+      org_type: "school",
+      legal_name: "The School",
+    });
     expect(donorB.activities).toEqual([
       expect.objectContaining({
         id: "act-B",
@@ -860,6 +883,26 @@ describe("getMissionaryDonorRows", () => {
     expect(
       entryAt(page.donors, 0).recurring_donations.map(({ id }) => id),
     ).toEqual(["d-undated", "b-newest", "c-newest", "a-oldest"]);
+  });
+
+  it("throws a sanitized 500 error when the partner kind reader fails", async () => {
+    const fake = createFakeSupabaseAdmin({
+      donors: { data: [namedDonor], error: null },
+      donor_activities: { data: [], error: null },
+      donor_pledges: { data: [], error: null },
+      kinds: { data: null, error: { message: "kind query failed" } },
+    });
+
+    await expect(
+      getMissionaryDonorRows({
+        sessionClient: fake.client,
+        assignmentId: "assignment-1",
+        profileId: missionaryProfileId,
+        tenantId: "tenant-1",
+        limit: 25,
+        offset: 0,
+      }),
+    ).rejects.toMatchObject({ status: 500, message: "Internal error" });
   });
 
   it("throws a sanitized 500 error when the pledge reader fails", async () => {

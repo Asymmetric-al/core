@@ -182,6 +182,8 @@ export const LARGE_TABLES = Object.freeze({
     "one row per file row that is held for review in a checked import plan",
   "public.imports_migration_uploads":
     "one row per file that somebody starts to send for an import",
+  "public.crm_relationships":
+    "every stored relationship and assignment, including ended rows",
   "public.crm_audit_events":
     "one row per change to a CRM record, kept as its history",
   "private.crm_audit_values":

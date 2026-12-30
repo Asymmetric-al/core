@@ -132,7 +132,7 @@ describe("the missionary partner cache", () => {
       id: "partner",
       name: "Anonymous",
       initials: "A",
-      type: "Individual",
+      type: "Person",
       status: "Active",
       total_given: null,
       last_gift_date: null,

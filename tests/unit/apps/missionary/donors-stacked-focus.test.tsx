@@ -29,7 +29,7 @@ function partner(id: string, name: string): Donor {
     id,
     name,
     initials: name.slice(0, 2).toUpperCase(),
-    type: "Individual",
+    type: "Person",
     status: "Active",
     total_given: 20_400,
     last_gift_date: null,

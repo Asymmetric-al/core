@@ -26,6 +26,7 @@ const PRINCIPAL_IMPORT_GUARD =
 
 export const SOURCE_GUARDS = [
   PRINCIPAL_IMPORT_GUARD,
+  "tests/unit/acceptance/issue-2279/readers.acceptance.test.ts",
   "tests/unit/acceptance/issue-2303/frozen-tables.acceptance.test.ts",
   "tests/unit/acceptance/issue-2676/money-embeds.realstack.acceptance.test.ts",
   "tests/unit/apps/client-graph-server-only.test.ts",

@@ -18,7 +18,6 @@ import {
   Globe,
   Star,
   Home,
-  Heart,
 } from "lucide-react";
 import * as React from "react";
 
@@ -341,7 +340,7 @@ function DonorPersonalDetails({
 }) {
   return (
     <>
-      {selectedDonor.organization || selectedDonor.title ? (
+      {selectedDonor.legal_name || selectedDonor.title ? (
         <motion.div
           variants={fadeInUp}
           whileHover={{ y: -2 }}
@@ -351,47 +350,28 @@ function DonorPersonalDetails({
             <div className="size-10 rounded-xl bg-muted text-muted-foreground flex items-center justify-center shrink-0">
               <Building2 className="size-4" />
             </div>
-            <div>
-              <p className="text-xs font-semibold uppercase tracking-widest text-muted-foreground mb-1">
-                Organization
-              </p>
-              {selectedDonor.organization ? (
-                <p className="text-sm font-medium text-foreground">
-                  {selectedDonor.organization}
-                </p>
-              ) : null}
-              {selectedDonor.title ? (
-                <p className="text-sm text-muted-foreground">
-                  {selectedDonor.title}
-                </p>
-              ) : null}
+            <div className="space-y-3">
+              {[
+                ["Legal name", selectedDonor.legal_name],
+                ["Title", selectedDonor.title],
+              ].map(([label, value]) =>
+                value ? (
+                  <div key={label}>
+                    <p className="text-xs font-semibold uppercase tracking-widest text-muted-foreground mb-1">
+                      {label}
+                    </p>
+                    <p className="text-sm font-medium text-foreground">
+                      {value}
+                    </p>
+                  </div>
+                ) : null,
+              )}
             </div>
           </div>
         </motion.div>
       ) : null}
 
       <div className="grid grid-cols-1 gap-3 @md/partner:grid-cols-2">
-        {selectedDonor.spouse ? (
-          <motion.div
-            variants={fadeInUp}
-            whileHover={{ y: -2 }}
-            className="p-4 bg-muted rounded-2xl border border-border"
-          >
-            <div className="flex items-center gap-3">
-              <div className="size-10 rounded-xl bg-destructive/10 text-destructive flex items-center justify-center shrink-0">
-                <Heart className="size-4" />
-              </div>
-              <div>
-                <p className="text-xs font-semibold uppercase tracking-widest text-muted-foreground">
-                  Spouse
-                </p>
-                <p className="text-sm font-medium text-foreground">
-                  {selectedDonor.spouse}
-                </p>
-              </div>
-            </div>
-          </motion.div>
-        ) : null}
         {selectedDonor.birthday ? (
           <motion.div
             variants={fadeInUp}

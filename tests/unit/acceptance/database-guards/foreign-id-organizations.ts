@@ -2255,6 +2255,17 @@ async function seedOrganization(
 
   const { event } = await pay(db, intake);
 
+  await db.query(
+    `INSERT INTO public.crm_relationships
+       (tenant_id, from_party_id, to_party_id, relationship_type_id, relationship_role, staff_from)
+     SELECT tenant_id, $2, $3, id, role_vocabulary[1], requires_staff_from
+       FROM public.crm_relationship_types
+      WHERE tenant_id = $1 AND NOT requires_staff_from
+        AND 'person' = ANY(from_party_kinds) AND 'person' = ANY(to_party_kinds)
+      ORDER BY key LIMIT 1`,
+    [side.tenant, field.party, recruit.party],
+  );
+
   for (const table of tables.keys()) {
     if (table === "public.crm_command_logs") {
       continue;

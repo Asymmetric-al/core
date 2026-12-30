@@ -516,6 +516,11 @@ export function crmKeptGivingKit(db: Client) {
     await post(A, books, ids.merged, "2026-04-20", [{ amount: 410 }]);
     await post(A, books, ids.survivor, "2026-04-21", [{ amount: 420 }]);
     await db.query(
+      `update public.parties set party_kind = 'person', party_kind_source = 'staff'
+        where tenant_id = $1 and id in (select party_id from donors where id in ($2, $3)) and party_kind is null`,
+      [A.tenant, ids.merged, ids.survivor],
+    );
+    await db.query(
       "INSERT INTO public.donor_merge_redirects (tenant_id, merged_donor_id, surviving_donor_id) VALUES ($1, $2, $3)",
       [A.tenant, ids.merged, ids.survivor],
     );

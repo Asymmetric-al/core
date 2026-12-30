@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 
 import * as pg from "pg";
 import {
@@ -13,6 +13,7 @@ import {
 } from "vitest";
 import { z } from "zod";
 
+import { CRM_PEOPLE_RULES } from "../../../../packages/api/src/admin/crm/import-people";
 import type { PersonFound } from "../../../../packages/api/src/admin/imports-migration/import-owners";
 import { readColumn } from "../../../fixtures/pg-results";
 import { IN_MIGRATE_JOB } from "../../helpers/migrate-jobs";
@@ -88,6 +89,51 @@ describe.skipIf(!ADMIN_URL)("#2569 live matching on a real database", () => {
 
   afterAll(async () => {
     await db.end();
+  });
+
+  it("changes the policy revision when a live matching rule changes, including in-place replacements", async () => {
+    const rules = [
+      "public.normalize_email",
+      "private.normalize_safety_text",
+      "private.crm_folded_text",
+      "private.crm_present_name",
+      "private.crm_first_name_agrees",
+      "private.crm_match_kind",
+      "private.donor_organization_evidence",
+      "private.import_donor_type",
+      "private.crm_person_revision",
+      "private.crm_surviving_donor",
+      "private.crm_people_by_email",
+      "private.crm_people_at_email",
+      "private.crm_surviving_people",
+      "private.crm_name_text",
+      "private.crm_phone_text",
+      "private.crm_email_key",
+      "private.crm_person_values",
+      "private.crm_typed_email",
+      "private.find_crm_people",
+      "private.check_crm_people",
+    ];
+
+    const { rows } = await db.query<{ name: string; body: string }>(
+      `select r.name, coalesce(pg_get_function_sqlbody(p.oid), p.prosrc) as body
+         from unnest($1::text[]) with ordinality as r(name, i)
+         join pg_namespace n on n.nspname = split_part(r.name, '.', 1)
+         join pg_proc p on p.pronamespace = n.oid and p.proname = split_part(r.name, '.', 2)
+        order by r.i`,
+      [rules],
+    );
+
+    expect(rows.map((rule) => rule.name)).toEqual(rules);
+
+    const digest = createHash("sha256")
+      .update(JSON.stringify(rows))
+      .digest("hex")
+      .slice(0, 16);
+
+    expect({ [CRM_PEOPLE_RULES]: digest }).toEqual({
+      "crm-people-rules-5": "1b7fd3121a5e01ee",
+    });
   });
 
   describeMatchOwnerContract(
@@ -464,14 +510,24 @@ describe.skipIf(!ADMIN_URL)("#2569 live matching on a real database", () => {
       expect(revisionIn(found)).toBe(await revision(id));
     });
 
-    it("stops instead of guessing when merges run in a circle", async () => {
+    it("refuses a new circle and stops instead of guessing on a pre-existing circle", async () => {
       const [first, second] = [
         await add({ name: "Mary Smith", email: "a@example.org" }),
         await add({ name: "Mary Smith", email: "b@example.org" }),
       ];
 
       await mergeInto(db, live.tenant, first, second);
+      await expect(
+        refusal(() => mergeInto(db, live.tenant, second, first)),
+      ).resolves.toBe("23514");
+
+      await db.query(
+        "alter table public.donor_merge_redirects disable trigger donor_merge_redirects_guard_kind",
+      );
       await mergeInto(db, live.tenant, second, first);
+      await db.query(
+        "alter table public.donor_merge_redirects enable trigger donor_merge_redirects_guard_kind",
+      );
 
       await expect(
         find([{ first_name: "Mary", email: "a@example.org" }]),
@@ -1288,6 +1344,12 @@ describe.skipIf(!ADMIN_URL)("#2569 live matching on a real database", () => {
       }
 
       const anna = await add({ name: "Anna Smith" });
+      await db.query("savepoint same");
+      await mergeInto(db, live.tenant, mary, john);
+      await mergeInto(db, live.tenant, john, anna);
+      await expect(links()).resolves.toEqual(hidden);
+      await db.query("rollback to savepoint same");
+
       await mergeInto(db, live.tenant, john, anna);
       await expect(links()).resolves.toEqual([
         { sight: "hidden" },
@@ -1308,15 +1370,10 @@ describe.skipIf(!ADMIN_URL)("#2569 live matching on a real database", () => {
 
       await db.query("rollback to savepoint merged");
 
-      for (const [person, survivor] of [
-        [mary, john],
-        [anna, mary],
-      ] as const) {
-        await db.query("savepoint same");
-        await mergeInto(db, live.tenant, person, survivor);
-        await expect(links()).resolves.toEqual(hidden);
-        await db.query("rollback to savepoint same");
-      }
+      await db.query("savepoint same");
+      await mergeInto(db, live.tenant, anna, mary);
+      await expect(links()).resolves.toEqual(hidden);
+      await db.query("rollback to savepoint same");
 
       for (const [person, set] of [
         [

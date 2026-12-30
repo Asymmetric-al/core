@@ -1,0 +1,2 @@
+-- AL-2278. Recovery. Validation adds no object. Keep enforcing the constraints
+-- until rollback_20270357472000_al2278_party_lifecycle.sql can safely remove them.
