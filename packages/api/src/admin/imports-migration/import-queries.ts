@@ -2319,6 +2319,13 @@ export function createImportQueries({
           end > 0 ? [index + 1] : [],
         ) ?? [];
 
+      const header =
+        sheet !== undefined && found.mapping?.sheet?.ordinal === sheet
+          ? start.rows.find(({ row }) => row === found.mapping?.headerRow)
+          : undefined;
+
+      const possibleHeaders = header === undefined ? start.rows : [header];
+
       const { hidden, all } = fileVisibility(
         found.mapping,
         found.restrictions,
@@ -2328,7 +2335,7 @@ export function createImportQueries({
           separator: start.separator,
           sheet: sheet ?? null,
           columnsNamed: (heading) =>
-            start.rows.flatMap(({ cells }) =>
+            possibleHeaders.flatMap(({ cells }) =>
               cells.flatMap((cell, index) => {
                 const column = active[index];
 

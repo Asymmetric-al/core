@@ -203,6 +203,51 @@ export function describeSheets(
       });
     });
 
+    it("uses the selected header to distinguish a locked heading from a first name on another sheet", async () => {
+      s.offer(PERSON);
+
+      const { id } = await uploadWorkbook(
+        s,
+        twoSheets(
+          rowsOf([
+            ["First name", "Last name", "May"],
+            ["Ana", "Reyes", "yes"],
+          ]),
+          rowsOf([
+            ["New members"],
+            [...NAMES, " May "],
+            ["May", "Okoro", "may@example.org", "no"],
+          ]),
+        ),
+      );
+
+      saved(await readSheet(s, await readImport(s, id), 1));
+      saved(
+        await s.commands.confirmColumns(s.caller(), {
+          ...target(
+            saved(await nameSheetRow(s, await readImport(s, id), 1, 1)),
+          ),
+          columns: [
+            ...THREE_COLUMNS.slice(0, 2),
+            { column: 3, field: "no_mail" },
+          ],
+        }),
+      );
+      s.answers.mayEdit = (key) => key !== "no_mail";
+      saved(await readSheet(s, await readImport(s, id), 2));
+      const named = saved(await nameSheetRow(s, await readImport(s, id), 2, 2));
+
+      await expect(
+        s.queries.readFileStart(s.caller(), { ...previewOf(named), sheet: 2 }),
+      ).resolves.toMatchObject({
+        rows: [
+          { row: 1 },
+          { row: 2, cells: [...NAMES, ""] },
+          { row: 3, cells: ["May", "Okoro", "may@example.org", ""] },
+        ],
+      });
+    });
+
     it("keeps the names of the columns after Confirm when an earlier sheet held a restriction", async () => {
       s.offer(PERSON);
 
