@@ -165,6 +165,7 @@ const TOUCHES_ANOTHER_DIGEST = new Set([
   "read_accounting_policy",
   "read_contribution_approval_policy",
   "read_import_batch",
+  "read_payout",
   "read_tenant_domain_onboarding",
   "record_missionary_partner_activity",
   "redeem_account_claim",
