@@ -2854,11 +2854,25 @@ export function describeEveryEnd(
         );
       });
 
-      const halfSaved = async (unknown: boolean) => {
+      const halfSaved = async (
+        unknown: boolean,
+        firstBatch?: "unchanged" | "added",
+      ) => {
         const all = setting();
         const ana = all.people.know("Ana");
+        const earlier = firstBatch ? named("Earlier", 100) : [];
+
+        if (firstBatch === "unchanged") {
+          for (const name of earlier) {
+            all.people.know(name, { employer: "Northside" });
+          }
+        }
 
         const { file, columns } = csv([
+          ...earlier.map((name) => ({
+            first_name: name,
+            employer: "Northside",
+          })),
           { first_name: "Ana", employer: "Northside", no_mail: "yes" },
         ]);
 
@@ -2882,9 +2896,15 @@ export function describeEveryEnd(
           await sendJob(answer.job, all.box.dispatcher);
         }
 
+        if (firstBatch) {
+          await run(all);
+        }
+
         if (unknown) {
           all.s.answers.wrote = (identity) =>
-            identity.endsWith("/row/2") ? { outcome: "unknown" } : undefined;
+            identity.endsWith(`/row/${earlier.length + 2}`)
+              ? { outcome: "unknown" }
+              : undefined;
         }
 
         all.s.crm.hooks.answer = ({ port }) => {
@@ -2966,6 +2986,67 @@ export function describeEveryEnd(
           expect(view).toHaveProperty("resume.remaining", 1);
         }
       });
+
+      it.each([
+        ["unchanged", "stop"],
+        ["added", "stop"],
+        ["unchanged", "assignment ends"],
+        ["unchanged", "stop then last attempt fails"],
+      ] as const)(
+        "retains the partial second batch when the resumed worker dies before reading it (%s, %s)",
+        async (firstBatch, interruption) => {
+          const { all, id, ana } = await halfSaved(false, firstBatch);
+          const { s } = all;
+          const before = await resultsOf(all, id);
+          expect(before.counts.partly_saved).toBe(1);
+          expect(before.deadline).toBeTruthy();
+
+          await goOn(all, target(await readImport(s, id)));
+          await expect(
+            run(all, firstEvent(all), failingAt("read_import_chunk")),
+          ).rejects.toThrow();
+
+          if (interruption === "assignment ends") {
+            await world.endAssignment(world.A);
+            await s.handToColleague();
+          } else {
+            await press(all, id, "stop");
+          }
+
+          await takeUpAgain(all);
+
+          if (interruption === "stop then last attempt fails") {
+            await expect(
+              run(
+                all,
+                firstEvent(all),
+                failingAt("read_import_chunk"),
+                LAST_ATTEMPT,
+              ),
+            ).rejects.toThrow();
+          }
+
+          await drainAll(all);
+          await expect(endOf(all, id)).resolves.toMatchObject({
+            status: "needs_attention",
+            reason:
+              interruption === "assignment ends"
+                ? "authority_lost"
+                : "stopped_by_person",
+          });
+
+          const { counts, deadline } = await resultsOf(all, id);
+          expect(counts).toEqual(before.counts);
+          expect(deadline).toBeTruthy();
+          expect(s.crm.personOf(ana).restrictions).toContain("no_mail");
+          const view = await s.queries.readImport(s.caller(), id);
+          expect(view).toHaveProperty(
+            "notice",
+            expect.stringContaining("A part of at least one row was saved."),
+          );
+          expect(view).toHaveProperty("resume.remaining", 1);
+        },
+      );
 
       it.each([false, true])(
         "keeps proof of a saved restriction with an open employer (unknown: %s)",

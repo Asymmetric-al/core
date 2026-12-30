@@ -1023,10 +1023,7 @@ export function memoryWorld(
     handedOutTo = stored.row.handed_out_to,
     { unsureRows = 0, partRows = 0 } = {},
   ) => {
-    const priorParts =
-      stored.row.status === "importing" ? stored.resumePartRows : undefined;
-
-    const openParts = priorParts ?? partRows;
+    const openParts = stored.resumePartRows ?? partRows;
     const partSaved = openParts > 0 || savedPart(stored);
 
     stored.row = {
