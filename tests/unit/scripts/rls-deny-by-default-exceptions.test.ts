@@ -103,7 +103,17 @@ const AL_2266_TABLES = new Set([
 
 const AL_570_TABLES = new Set(["private.party_kind_donor_exclusions"]);
 
+const AL_1140_TABLES = new Set([
+  "private.field_account_coverage",
+  "private.field_account_entries",
+  "private.field_account_occurrences",
+]);
+
 function reviewer(table: string) {
+  if (AL_1140_TABLES.has(table)) {
+    return /^AL-1140 Field Accounts access review, 2026-12-30$/;
+  }
+
   if (AL_570_TABLES.has(table)) {
     return /^AL-570 party-kind fill review, 2026-12-29$/;
   }
@@ -258,6 +268,7 @@ describe(LIST, () => {
           routine &&
           (routine[3] === "DEFINER" ||
             AL_2266_TABLES.has(e.table) ||
+            AL_1140_TABLES.has(e.table) ||
             AL_570_TABLES.has(e.table))
         ) {
           ok = new RegExp(

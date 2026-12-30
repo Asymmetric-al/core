@@ -39,6 +39,12 @@ import {
   staff,
 } from "../issue-2681/wp8a-rest2a-harness";
 import type { Side } from "../issue-2681/wp8a-rest2a-harness";
+import {
+  append,
+  giftWithLines,
+  openAccount,
+  received,
+} from "../issue-1140/occurrences-harness";
 import { foreignKeyOrphans } from "../shared/foreign-key-orphans";
 import {
   AFTER_NEXT_OPENING,
@@ -62,6 +68,7 @@ import {
   bookEffects,
   booksOf,
   booksParams,
+  booksServiceFor,
   booksSql,
   callBooks,
   callWithProof,
@@ -901,46 +908,139 @@ describe.skipIf(!ADMIN_URL)(
       });
     });
 
-    it("has no table yet for the activity it reports as none: a field account is only a name and a currency", async () => {
+    it("has no table yet for the deposits it reports as none", async () => {
       await inTx(db, async () => {
         const { rows } = await db.query(
-          `SELECT c.relname,
-                  (SELECT array_agg(a.attname::text ORDER BY a.attnum)
-                     FROM pg_attribute a
-                    WHERE a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped) AS columns
-             FROM pg_class c
+          `SELECT c.relname FROM pg_class c
             WHERE c.relkind IN ('r', 'p')
               AND c.relnamespace IN ('public'::regnamespace, 'private'::regnamespace)
-              AND c.relname ~ '(deposit|field_account)'
-            ORDER BY c.relname`,
+              AND c.relname ~ 'deposit'`,
         );
 
-        expect(rows).toEqual([
-          {
-            relname: "field_account_default_currencies",
-            columns: [
-              "tenant_id",
-              "legal_entity_id",
-              "version",
-              "currency",
-              "effective_from",
-              "confirmed_by",
-              "confirmed_by_assignment_id",
-              "command_id",
-            ],
-          },
-          {
-            relname: "field_accounts",
-            columns: [
-              "id",
-              "tenant_id",
-              "legal_entity_id",
-              "support_assignment_id",
-              "currency",
-              "currency_version",
-            ],
-          },
+        expect(rows).toEqual([]);
+      });
+    });
+
+    it.each([
+      ["the day before the opening", -1, true],
+      ["on the day of the opening", 0, false],
+      ["after the opening", 40, false],
+    ])(
+      "finds field account activity dated %s, and never opens at zero beside it",
+      async (_when, days, earlier) => {
+        await inTx(db, async () => {
+          const org = await preparedOrg(db);
+          const other = await startedOrg(db);
+          const account = await openAccount(db, org, "Ana and Bo, Tirana");
+          const gift = await giftWithLines(db, org, [100], { date: OPENING });
+
+          const dated = readText(
+            readRow(
+              (
+                await db.query("SELECT ($1::date + $2::int)::text AS day", [
+                  OPENING,
+                  days,
+                ])
+              ).rows[0],
+            ).day,
+          );
+
+          const heldBefore = async (
+            { tenant, entity }: typeof org,
+            day: string | null,
+          ) => {
+            await role(db, null);
+            await db.query(
+              "SELECT set_config('app.current_tenant_id', $1, true)",
+              [tenant],
+            );
+
+            return readRow(
+              (
+                await db.query(
+                  "SELECT private.accounting_earlier_activity($1, $2, $3) AS kinds",
+                  [tenant, entity, day],
+                )
+              ).rows[0],
+            ).kinds;
+          };
+
+          await expect(heldBefore(org, OPENING)).resolves.toEqual([]);
+          await expect(heldBefore(org, null)).resolves.toEqual(["gifts"]);
+          await db.query(
+            `CREATE OR REPLACE FUNCTION private.accounting_gifts_held(
+               p_tenant_id uuid, p_legal_entity_id uuid, p_dated_from date, p_dated_before date)
+             RETURNS boolean LANGUAGE sql AS 'SELECT false'`,
+          );
+          await expect(booksOf(db, org)).resolves.toMatchObject({
+            refusal: null,
+            preparations: [{ waiting_for: ["books_not_usable_yet"] }],
+          });
+          await append(db, org, {
+            ...received(account, gift, 100),
+            on: dated,
+          });
+          await db.query("SET CONSTRAINTS ALL IMMEDIATE");
+          await expect(heldBefore(org, OPENING)).resolves.toEqual(
+            earlier ? ["field_accounts"] : [],
+          );
+          await expect(heldBefore(org, null)).resolves.toEqual([
+            "field_accounts",
+          ]);
+          await expect(heldBefore(other, null)).resolves.toEqual([]);
+
+          await expect(
+            booksServiceFor(db, org.finance).getBooks({
+              legalEntityId: org.entity,
+            }),
+          ).resolves.toMatchObject({
+            outcome: "found",
+            books: {
+              refusal: "earlier_activity",
+              earlierActivity: ["field_accounts"],
+              preparations: [
+                { waitingFor: ["earlier_activity", "books_not_usable_yet"] },
+              ],
+            },
+          });
+          expect((await start(db, org)).data).toEqual(
+            refused("earlier_activity"),
+          );
+          const second = await addEntity(db, org.tenant);
+          await expect(
+            heldBefore({ ...org, entity: second }, null),
+          ).resolves.toEqual([]);
+        });
+      },
+    );
+
+    it("finds field account activity through its index, not by reading every occurrence", async () => {
+      await inTx(db, async () => {
+        const org = await startedOrg(db);
+        await role(db, null);
+
+        const { rows } = await db.query(
+          `SELECT indexdef FROM pg_indexes
+            WHERE schemaname = 'private' AND indexname = 'field_account_occurrences_entity_date_idx'`,
+        );
+
+        expect(readText(readRow(rows[0]).indexdef)).toContain(
+          "(tenant_id, legal_entity_id, occurred_on)",
+        );
+        await db.query("SELECT set_config('app.current_tenant_id', $1, true)", [
+          org.tenant,
         ]);
+        await db.query("SET LOCAL enable_seqscan = off");
+
+        const plan = await db.query(
+          `EXPLAIN SELECT 1 FROM private.field_account_occurrences AS o
+            WHERE o.tenant_id = $1 AND o.legal_entity_id = $2 AND o.occurred_on < '2026-01-01'`,
+          [org.tenant, org.entity],
+        );
+
+        expect(JSON.stringify(plan.rows)).toContain(
+          "field_account_occurrences_entity_date_idx",
+        );
       });
     });
 
