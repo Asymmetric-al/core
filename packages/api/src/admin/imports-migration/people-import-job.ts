@@ -1131,7 +1131,7 @@ export function createPeopleImportJob({
             telemetry,
           );
 
-          if (!prior.isSure || prior.partRows > 0) {
+          if (!prior.isSure) {
             return await stopNow(
               ...acting,
               "write_not_confirmed",

@@ -2662,8 +2662,44 @@ export function describeEveryEnd(
 
         expect(all.s.crm.personOf(ana).restrictions).toContain("no_mail");
 
-        return { all, id };
+        return { all, id, ana };
       };
+
+      it.each([false, true])(
+        "finishes a known partial row on resume without repeating its restriction (lost answer: %s)",
+        async (unknown) => {
+          const { all, id, ana } = await halfSaved(unknown);
+          const { s } = all;
+          s.answers.wrote = undefined;
+          await goOn(all, target(await readImport(s, id)));
+
+          if (!unknown) {
+            await expect(run(all)).rejects.toThrow();
+            await takeUpAgain(all);
+          }
+
+          const writes: string[] = [];
+          s.crm.hooks.before = ({ port }) => {
+            writes.push(port);
+          };
+
+          s.crm.hooks.answer = undefined;
+          await drainAll(all);
+          expect(writes).toEqual(["fillInPerson"]);
+          await expect(endOf(all, id)).resolves.toMatchObject({
+            status: "done",
+            written: 1,
+            recorded: 1,
+          });
+          expect(s.crm.personOf(ana).fields.get("employer")?.value).toBe(
+            "Northside",
+          );
+          expect([...s.crm.personOf(ana).restrictions]).toEqual(["no_mail"]);
+          await expect(resultsOf(all, id)).resolves.toMatchObject({
+            counts: { filled_in: 1 },
+          });
+        },
+      );
 
       it("retains a partly saved row and its reversal date through another stop before handout", async () => {
         const { all, id } = await halfSaved(false);
