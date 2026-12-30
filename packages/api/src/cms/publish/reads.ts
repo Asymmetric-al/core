@@ -341,6 +341,10 @@ export async function readSitePageLinks(
 }
 
 const branchReview = z.object({
+  prepared: z.int().nonnegative().optional(),
+  changed: z.boolean().optional(),
+  search: z.string().optional(),
+  offset: z.int().nonnegative().optional(),
   count: z.number().int(),
   matches: z.number().int(),
   tooLarge: z.boolean(),
@@ -359,6 +363,35 @@ const branchReview = z.object({
   ),
 });
 
+const branchProgress = z.object({ prepared: z.int().nonnegative() });
+
+export async function prepareSitePageBranch(
+  client: PublishReadClient,
+  input: {
+    tenantId: string;
+    siteId: string;
+    docId: string;
+    path: string;
+    digest: string;
+    prepared: number;
+    search: string;
+    offset: number;
+  },
+) {
+  const { data, error } = await client.rpc("prepare_site_page_branch", {
+    p_tenant_id: input.tenantId,
+    p_site_id: input.siteId,
+    p_page_doc_id: input.docId,
+    p_path: input.path,
+    p_digest: input.digest,
+    p_prepared: input.prepared,
+    p_search: input.search,
+    p_offset: input.offset,
+  });
+
+  return error ? { error } : { progress: branchProgress.parse(data) };
+}
+
 export async function readSitePageBranch(
   client: PublishReadClient,
   input: {
@@ -366,6 +399,7 @@ export async function readSitePageBranch(
     siteId: string;
     docId: string;
     path: string;
+    resume: boolean;
     search: string;
     offset: number;
   },
@@ -375,7 +409,7 @@ export async function readSitePageBranch(
     p_site_id: input.siteId,
     p_page_doc_id: input.docId,
     p_path: input.path,
-    p_search: input.search,
+    p_search: input.resume ? null : input.search,
     p_offset: input.offset,
   });
 

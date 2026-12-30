@@ -171,7 +171,7 @@ describe("the endpoints under Web Studio's REST route, derived from the pinned P
     );
 
     expect(config).toMatch(
-      /endpoints: \[\s*webStudioCreateFromTemplateEndpoint,\s*webStudioMediaRegisterEndpoint,\s*webStudioMediaRemoveEndpoint,\s*pictureEndpoint,\s*webStudioPublishEndpoint,\s*webStudioPublishResultEndpoint,\s*webStudioWithdrawEndpoint,\s*webStudioAddressesEndpoint,\s*webStudioAddressTargetsEndpoint,\s*webStudioRepairEndpoint,\s*webStudioHeadsEndpoint,\s*webStudioPageBranchEndpoint,\s*webStudioPageOrderEndpoint,\s*webStudioPagePublicationEndpoint,\s*webStudioSitesEndpoint,\s*webStudioMenuPlacementsEndpoint,\s*webStudioFoldersReadEndpoint,\s*webStudioFoldersCommandEndpoint,\s*pageHistoryEndpoint,\s*\]/,
+      /endpoints: \[\s*webStudioCreateFromTemplateEndpoint,\s*webStudioMediaRegisterEndpoint,\s*webStudioMediaRemoveEndpoint,\s*pictureEndpoint,\s*webStudioPublishEndpoint,\s*webStudioPublishResultEndpoint,\s*webStudioWithdrawEndpoint,\s*webStudioAddressesEndpoint,\s*webStudioAddressTargetsEndpoint,\s*webStudioRepairEndpoint,\s*webStudioHeadsEndpoint,\s*webStudioPageBranchEndpoint,\s*webStudioPrepareBranchEndpoint,\s*webStudioPageOrderEndpoint,\s*webStudioPagePublicationEndpoint,\s*webStudioSitesEndpoint,\s*webStudioMenuPlacementsEndpoint,\s*webStudioFoldersReadEndpoint,\s*webStudioFoldersCommandEndpoint,\s*pageHistoryEndpoint,\s*\]/,
     );
 
     const media = readFileSync(
@@ -199,6 +199,7 @@ describe("the endpoints under Web Studio's REST route, derived from the pinned P
     expect(publish).toContain('path: "/web-studio/withdraw"');
     expect(publish).toContain('path: "/web-studio/heads"');
     expect(publish).toContain('path: "/web-studio/page-branch"');
+    expect(publish).toContain('path: "/web-studio/prepare-branch"');
     expect(publish).toContain('path: "/web-studio/page-publication"');
 
     const pageOrder = readFileSync(

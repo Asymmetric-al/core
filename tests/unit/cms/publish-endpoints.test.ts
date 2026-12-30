@@ -55,6 +55,7 @@ const DOWN = () =>
 const {
   webStudioHeadsEndpoint,
   webStudioPageBranchEndpoint,
+  webStudioPrepareBranchEndpoint,
   webStudioAddressesEndpoint,
   webStudioAddressTargetsEndpoint,
   webStudioRepairEndpoint,
@@ -153,6 +154,7 @@ const transport = vi.fn<typeof fetch>(async (input, init) => {
     if (
       [
         "review_site_page_branch",
+        "prepare_site_page_branch",
         "read_cms_picture_uses",
         "record_cms_picture_use",
         "request_site_publish",
@@ -1589,6 +1591,42 @@ describe("AL-2680 Web Studio publish, withdraw and heads endpoints", () => {
     await expect(reply.json()).resolves.toEqual({
       error: "Publish “East” first.",
     });
+  });
+
+  it("advances one private batch for the signed-in publisher without opening a confirmation", async () => {
+    mocks.rpc.mockResolvedValueOnce({ data: { prepared: 500 }, error: null });
+
+    const input = {
+      siteId: SITE,
+      docId: PAGE_DOC,
+      path: "/work",
+      digest: "a".repeat(64),
+      prepared: 250,
+      search: "stories",
+      offset: 100,
+    };
+
+    const reply = await webStudioPrepareBranchEndpoint.handler(
+      await makeReq(
+        "https://admin.test/web-studio/api/web-studio/prepare-branch",
+        "POST",
+        input,
+      ),
+    );
+
+    expect(reply.status).toBe(200);
+    await expect(reply.json()).resolves.toEqual({ prepared: 500 });
+    expect(mocks.rpc).toHaveBeenCalledWith("prepare_site_page_branch", {
+      p_tenant_id: TENANT,
+      p_site_id: SITE,
+      p_page_doc_id: PAGE_DOC,
+      p_path: input.path,
+      p_digest: input.digest,
+      p_prepared: 250,
+      p_search: input.search,
+      p_offset: 100,
+    });
+    expect(mocks.fulfilSitePublish).not.toHaveBeenCalled();
   });
 
   it("rejects a branch offset past the 2,001 rows available for review", async () => {
