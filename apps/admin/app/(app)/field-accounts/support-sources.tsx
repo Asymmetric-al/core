@@ -19,7 +19,7 @@ import { ChevronDown, ChevronUp, Plus } from "lucide-react";
 import { useId, useRef, useState } from "react";
 
 import { AddSupportSourcesForm } from "./add-support-sources-form";
-import { SaveProblem } from "./save-problem";
+import { ProblemSummary } from "./problem-summary";
 import { SourceList } from "./support-source-list";
 import { NOT_COUNTED_YET } from "./support-source-words";
 import { useSetSources, useSupportSources } from "./use-support-sources";
@@ -79,7 +79,7 @@ function StopCounting({
             </span>
           </AlertDialogDescription>
         </AlertDialogHeader>
-        <SaveProblem failure={error} />
+        <ProblemSummary failure={error} />
         <AlertDialogFooter>
           <AlertDialogCancel disabled={isPending}>Cancel</AlertDialogCancel>
           <Button
@@ -158,7 +158,7 @@ function CountedHere({
         Gifts that count for {label}
       </h3>
       <p role="status">{notice}</p>
-      <SaveProblem failure={refusal} />
+      <ProblemSummary failure={refusal} />
       <SourceList
         reading={reading}
         labelledBy={id}

@@ -1,5 +1,4 @@
 import {
-  matchQuery,
   useInfiniteQuery,
   useMutation,
   useQueryClient,
@@ -11,9 +10,10 @@ import type {
 } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 
-import { runDetached } from "../_lib/route-guards";
 import { useSingleFlight } from "../contributions/single-flight";
 import { FIELD_ACCOUNTS_QUERY_KEY } from "./field-accounts-api";
+import { readOwnListAgain } from "./read-again";
+import { useShowMore } from "./show-more";
 import { loadSupportSources, setSupportSources } from "./support-sources-api";
 
 import { isUnknownOutcome } from "@/features/mission-control/route-answer";
@@ -66,20 +66,6 @@ export function useSupportSources(
   const sources = visibleIn(query.data?.pages);
   const shown = sources.length;
   const items = useRef<HTMLDivElement>(null);
-  const firstNew = useRef<number | null>(null);
-
-  useEffect(() => {
-    if (firstNew.current === null || firstNew.current >= shown) {
-      return;
-    }
-
-    const added = items.current?.children.item(firstNew.current);
-    firstNew.current = null;
-
-    if (added instanceof HTMLElement) {
-      added.focus();
-    }
-  }, [shown]);
 
   const lastRead = () => {
     const state = queryClient.getQueryState<InfiniteData<SupportSourcesAnswer>>(
@@ -89,8 +75,7 @@ export function useSupportSources(
     return state?.status === "success" ? visibleIn(state.data?.pages) : [];
   };
 
-  const showMore = async () => {
-    firstNew.current = shown;
+  const showMore = useShowMore(items, shown, async () => {
     setEndedFor("");
 
     let read = await query.fetchNextPage();
@@ -103,15 +88,15 @@ export function useSupportSources(
       read = await read.fetchNextPage();
     }
 
-    if (visibleIn(read.data?.pages).length === shown) {
-      firstNew.current = null;
+    const grew = visibleIn(read.data?.pages).length !== shown;
 
-      if (!read.hasNextPage && !read.isFetchNextPageError) {
-        setEndedFor(queryHash);
-        items.current?.focus();
-      }
+    if (!grew && !read.hasNextPage && !read.isFetchNextPageError) {
+      setEndedFor(queryHash);
+      items.current?.focus();
     }
-  };
+
+    return grew;
+  });
 
   return {
     query,
@@ -146,21 +131,6 @@ export function useSetSources({
   const readAgain = () =>
     queryClient.invalidateQueries({ queryKey: FIELD_ACCOUNTS_QUERY_KEY });
 
-  const readOwnListAgain = () => {
-    const own = {
-      queryKey: [...SOURCES_KEY, { list: "assignment", supportAssignmentId }],
-    };
-
-    runDetached(
-      queryClient.invalidateQueries({
-        queryKey: FIELD_ACCOUNTS_QUERY_KEY,
-        predicate: (query) => !matchQuery(own, query),
-      }),
-    );
-
-    return queryClient.invalidateQueries(own);
-  };
-
   const { mutate, reset, error, isPending } = useMutation({
     mutationFn: (draft: Draft) => {
       const last = unanswered.current;
@@ -176,7 +146,10 @@ export function useSetSources({
     },
     onSuccess: async (_saved, draft) => {
       unanswered.current = null;
-      await readOwnListAgain();
+      await readOwnListAgain(queryClient, [
+        ...SOURCES_KEY,
+        { list: "assignment", supportAssignmentId },
+      ]);
       onSaved(draft);
     },
     onError: async (failure) => {

@@ -24532,6 +24532,14 @@ export type Database = {
         Args: { p_before: string | null; p_tenant_id: string };
         Returns: Json;
       };
+      read_field_support_people: {
+        Args: {
+          p_before: string | null;
+          p_support_id: string | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
       read_field_support_sources: {
         Args: {
           p_after_id: string | null;
@@ -24669,6 +24677,10 @@ export type Database = {
         Returns: Json;
       };
       read_operator_domain_onboarding: {
+        Args: { p_tenant_id: string };
+        Returns: Json;
+      };
+      read_own_support_accounts: {
         Args: { p_tenant_id: string };
         Returns: Json;
       };
@@ -25857,6 +25869,15 @@ export type Database = {
           isOneToOne: true;
           isSetofReturn: false;
         };
+      };
+      save_field_support_person: {
+        Args: {
+          p_command_id: string | null;
+          p_correlation_id: string | null;
+          p_request: Json | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
       };
       save_ministry_update: {
         Args: {
