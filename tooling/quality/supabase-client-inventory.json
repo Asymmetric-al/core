@@ -3673,7 +3673,7 @@
   {
     "file": "packages/api/src/workflows/functions/settlement-schedule.ts",
     "scope": "production",
-    "line": 263,
+    "line": 287,
     "column": 18,
     "kind": "call",
     "name": "requireWorkflowAdminClient",
@@ -6509,7 +6509,7 @@
   {
     "file": "tests/unit/acceptance/issue-1080/settlement-worker.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 201,
+    "line": 224,
     "column": 30,
     "kind": "call",
     "name": "serviceClient",

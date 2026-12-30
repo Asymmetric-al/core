@@ -1,0 +1,11 @@
+{
+  "reasons": [
+    "AL-1081 (20270357366750). The settlement page command records a balance observation independently of payout membership. Its snapshot and stale checks need the listed revision and any different balance revision for the same account and transaction. The scheduler shares the account’s declared debits across those checks. All four helpers run as the caller under tenant isolation with an empty search path. They grant no application role direct access to the tables or the helpers."
+  ],
+  "entries": [
+    "private.keep_settlement_observations(uuid,uuid,jsonb,text,boolean) EXECUTE",
+    "private.settlement_debit_ids(uuid) EXECUTE",
+    "private.settlement_listed_component(uuid,text,text) EXECUTE",
+    "private.settlement_snapshot_stale(uuid,text,jsonb) EXECUTE"
+  ]
+}

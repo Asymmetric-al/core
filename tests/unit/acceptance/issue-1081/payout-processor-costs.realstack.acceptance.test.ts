@@ -1,0 +1,454 @@
+import { Client } from "pg";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+} from "vitest";
+
+import {
+  accountId,
+  component,
+  DAY,
+  nowSeconds,
+  payout,
+  readAll,
+} from "../issue-1080/settlement-kit";
+import type { Provider } from "../issue-1080/settlement-kit";
+import {
+  askPayout,
+  debitOf,
+  ownFee,
+  providerOf,
+  twoPayouts,
+} from "./payout-story";
+import { readRow, readRows } from "../issue-2681/postgres-result";
+import {
+  ADMIN_URL,
+  IN_MIGRATE_JOB,
+  role,
+  seedTwoTenants,
+  staff,
+} from "../issue-2681/wp8a-rest2a-harness";
+import type { Side } from "../issue-2681/wp8a-rest2a-harness";
+
+describe.runIf(ADMIN_URL !== "" || IN_MIGRATE_JOB)(
+  "#1081 and #1099: a fee is a cost once, separate from the gross gift and the payout",
+  () => {
+    const db = new Client({ connectionString: ADMIN_URL });
+    let A: Side;
+    let B: Side;
+
+    beforeAll(async () => {
+      await db.connect();
+    });
+
+    beforeEach(async () => {
+      await db.query("BEGIN");
+      ({ A, B } = await seedTwoTenants(db));
+    });
+
+    afterEach(async () => {
+      await db.query("ROLLBACK");
+    });
+
+    afterAll(async () => {
+      await db.end();
+    });
+
+    async function keep(provider: Provider, side = A) {
+      const { answer } = await readAll(
+        db,
+        await accountId(db, side.account),
+        side.account,
+        provider,
+      );
+
+      expect(answer).toMatchObject({ outcome: "kept", next: null });
+    }
+
+    async function readCosts(ids: string[], owner = A, caller = A) {
+      await role(db, null);
+
+      const account = await db.query<{ id: string }>(
+        "SELECT id FROM private.settlement_accounts WHERE tenant_id = $1 AND provider_account_id = $2",
+        [owner.tenant, owner.account],
+      );
+
+      expect(account.rows).toHaveLength(1);
+      await db.query("SELECT set_config('app.current_tenant_id', '', true)");
+      await role(db, "tenant_guard");
+      await db.query("SELECT tenant_guard.enter($1)", [caller.tenant]);
+
+      const result = await db.query(
+        `SELECT component_id, revision, state, class, amount::int, fee::int, net::int,
+                currency, cost_minor::int, cost_role, ordinary_fee_minor::int,
+                provider_account_id, livemode, legal_entity_id, source_id
+           FROM private.settlement_processor_costs($1, $2::text[])
+           ORDER BY array_position($2::text[], component_id)`,
+        [account.rows[0]?.id, ids],
+      );
+
+      await role(db, null);
+
+      return readRows(result.rows);
+    }
+
+    async function detail(payoutId: string, side = A) {
+      const finance = await staff(db, side, "finance");
+      await db.query(
+        `INSERT INTO authz.assignment_legal_entity_grants
+           (tenant_id, assignment_id, scope, legal_entity_id)
+         VALUES ($1, $2, 'legal_entity', $3)`,
+        [side.tenant, finance.assignment, side.entity],
+      );
+
+      return await askPayout(db, finance, payoutId, {
+        entity: side.entity,
+        limit: 1,
+      });
+    }
+
+    it("shows a whole-payout fee check on the first page without exposing references from the independent read", async () => {
+      const { first, second } = await twoPayouts(db, A);
+      await keep(providerOf(first, second));
+      const told = await detail(first.paid.id);
+
+      expect(told).toMatchObject({
+        payout: { state: "exact", amount_minor: 16_702 },
+        cost_evidence: {
+          cost_count: 4,
+          total_minor: 798,
+          missing: 0,
+          differs: 0,
+          unclassified: 0,
+        },
+      });
+      expect(Object.keys(readRow(told.cost_evidence)).toSorted()).toStrictEqual(
+        ["cost_count", "differs", "missing", "total_minor", "unclassified"],
+      );
+      await expect(detail(second.paid.id)).resolves.toMatchObject({
+        payout: { state: "exact", amount_minor: 6592 },
+        cost_evidence: {
+          cost_count: 3,
+          total_minor: 1908,
+          missing: 0,
+          differs: 0,
+          unclassified: 0,
+        },
+      });
+      await expect(detail(first.paid.id, B)).resolves.toStrictEqual({
+        outcome: "not_found",
+      });
+    });
+
+    it("a one-cent discrepancy withholds the transfer proof but never hides independent fees", async () => {
+      const { second } = await twoPayouts(db, A);
+      const off = { ...second, paid: { ...second.paid, amount: 6593 } };
+      await keep(providerOf(off));
+      await expect(detail(second.paid.id)).resolves.toMatchObject({
+        payout: { state: "differs", difference_minor: 1 },
+        cost_evidence: null,
+      });
+      await expect(
+        readCosts(second.members.map((item) => item.id)),
+      ).resolves.toMatchObject([
+        { cost_minor: 146 },
+        { cost_minor: 262 },
+        { cost_minor: null },
+        { cost_minor: 1500 },
+      ]);
+    });
+
+    it("distinguishes missing, conflicting and unclassified cost evidence even when the list adds up", async () => {
+      const absent = component();
+      const changed = component();
+
+      const unsupported = component({
+        fee_parts: [{ amount: 59, currency: "usd", type: "future" }],
+      });
+
+      const ordinary = component();
+      const paid = payout({ amount: 3764 });
+      const members = [absent, changed, unsupported, ordinary];
+      const provider = providerOf({ paid, members });
+
+      const corrected = component({
+        ...changed,
+        amount: 1001,
+        fee: 60,
+        fee_parts: [{ amount: 60, currency: "usd", type: "stripe_fee" }],
+      });
+
+      await keep({
+        ...provider,
+        components: [debitOf(paid), corrected, unsupported, ordinary],
+      });
+
+      await expect(detail(paid.id)).resolves.toMatchObject({
+        payout: { state: "exact", amount_minor: 3764 },
+        cost_evidence: {
+          cost_count: 1,
+          total_minor: null,
+          missing: 1,
+          differs: 1,
+          unclassified: 1,
+        },
+      });
+      await expect(readCosts([absent.id, changed.id])).resolves.toMatchObject([
+        { state: "not_read", cost_minor: null },
+        { state: "cost", cost_minor: 60 },
+      ]);
+    });
+
+    it("never books a component declared as a transfer under a contradictory provider classification", async () => {
+      const incorrect = component();
+      const failure = component();
+
+      const paid = payout({
+        amount: 941,
+        balance_transaction: incorrect.id,
+        failure_balance_transaction: failure.id,
+      });
+
+      await keep({
+        components: [incorrect, failure],
+        payouts: [paid],
+        members: { [paid.id]: [] },
+      });
+
+      await expect(
+        readCosts([incorrect.id, failure.id]),
+      ).resolves.toMatchObject([
+        { state: "transfer_conflict", cost_minor: null },
+        { state: "transfer_conflict", cost_minor: null },
+      ]);
+    });
+
+    it("holds an embedded cost on a payout for review without counting the debit as a fee", async () => {
+      const paid = payout({ amount: 1000 });
+
+      const debit = component({
+        ...debitOf(paid),
+        amount: -950,
+        fee: 50,
+        fee_parts: [{ amount: 50, currency: "usd", type: "stripe_fee" }],
+      });
+
+      await keep({ components: [debit], payouts: [] });
+
+      await expect(readCosts([debit.id])).resolves.toMatchObject([
+        { state: "transfer_conflict", cost_minor: null },
+      ]);
+    });
+
+    it("replaces the current cost on a provider correction while retaining both source observations", async () => {
+      const first = component();
+
+      const revised = component({
+        id: first.id,
+        created: first.created,
+        available_on: first.available_on,
+        amount: first.amount,
+        source_id: first.source_id,
+        payment_intent: first.payment_intent,
+        fee: 60,
+      });
+
+      await keep({ components: [first], payouts: [] });
+      await keep({ components: [revised], payouts: [] });
+      await keep({ components: [revised], payouts: [] });
+      await expect(readCosts([first.id])).resolves.toMatchObject([
+        { revision: 2, amount: 1000, net: 940, cost_minor: 60 },
+      ]);
+
+      const saved = await db.query(
+        "SELECT revision, fee::int FROM private.settlement_components WHERE tenant_id = $1 AND component_id = $2 ORDER BY revision",
+        [A.tenant, first.id],
+      );
+
+      expect(readRows(saved.rows)).toStrictEqual([
+        { revision: 1, fee: 59 },
+        { revision: 2, fee: 60 },
+      ]);
+    });
+
+    it("leaves no cost on an ordinary zero-fee payment and keeps standalone tax and unlinked charges off supported funds", async () => {
+      const free = component({ fee: 0 });
+
+      const tax = {
+        ...ownFee(125, nowSeconds() - DAY),
+        type: "tax_fee",
+        reporting_category: "tax",
+      };
+
+      const unlinked = component({
+        source_kind: null,
+        source_id: null,
+        source_livemode: null,
+        payment_intent: null,
+      });
+
+      const items = [free, tax, unlinked];
+      await keep({ components: items, payouts: [] });
+      await expect(
+        readCosts(items.map((item) => item.id)),
+      ).resolves.toMatchObject([
+        { state: "no_cost", cost_minor: null },
+        { state: "cost", class: "tax", cost_minor: 125, ordinary_fee_minor: 0 },
+        { state: "cost", cost_minor: 59, ordinary_fee_minor: 0 },
+      ]);
+    });
+
+    it("does not let a credit hide an unclassified charge that happens to add to zero", async () => {
+      const netted = component({
+        fee: 0,
+        fee_parts: [
+          { amount: 59, currency: "usd", type: "stripe_fee" },
+          { amount: -59, currency: "usd", type: "tax" },
+        ],
+      });
+
+      await keep({ components: [netted], payouts: [] });
+      await expect(readCosts([netted.id])).resolves.toMatchObject([
+        { state: "mixed_signs", cost_minor: null, ordinary_fee_minor: null },
+      ]);
+    });
+
+    it("finds 27.06 of costs in the two printed payouts without treating either debit or the refund as a cost", async () => {
+      const { first, second } = await twoPayouts(db, A);
+      const provider = providerOf(first, second);
+      await keep(provider);
+      const ids = provider.components.map((item) => item.id);
+      const costs = await readCosts([...ids, ...ids]);
+      expect(costs).toMatchObject([
+        { state: "transfer", cost_minor: null },
+        {
+          state: "cost",
+          amount: 10_000,
+          fee: 320,
+          net: 9680,
+          cost_minor: 320,
+          ordinary_fee_minor: 320,
+        },
+        { state: "cost", cost_minor: 175 },
+        { state: "cost", cost_minor: 103 },
+        {
+          state: "cost",
+          class: "provider_fee",
+          fee: 0,
+          amount: -200,
+          cost_minor: 200,
+          ordinary_fee_minor: 0,
+        },
+        { state: "transfer", cost_minor: null },
+        { state: "cost", cost_minor: 146 },
+        { state: "cost", cost_minor: 262 },
+        { state: "no_cost", class: "refund", cost_minor: null },
+        {
+          state: "cost",
+          cost_role: "dispute_fee",
+          cost_minor: 1500,
+          ordinary_fee_minor: 0,
+        },
+      ]);
+      expect(
+        costs
+          .filter((c) => c.state === "cost")
+          .reduce((sum, c) => sum + Number(c.cost_minor), 0),
+      ).toBe(2706);
+    });
+
+    it("holds only the unsupported, repeated, contradictory or mismatched occurrences", async () => {
+      const at = nowSeconds() - DAY;
+
+      const fee = (amount: number, type = "stripe_fee", currency = "usd") => ({
+        amount,
+        currency,
+        type,
+      });
+
+      const items = [
+        component({ reporting_category: "future" }),
+        component({ fee_parts: [fee(59, "future")] }),
+        component({ fee_parts: [fee(59, "stripe_fee", "eur")] }),
+        component({ fee_parts: [fee(58)] }),
+        component({ fee_parts: [] }),
+        component({ fee: 60, fee_parts: [fee(30), fee(30)] }),
+        component({
+          ...ownFee(100, at),
+          fee: 25,
+          net: -125,
+          fee_parts: [fee(25)],
+        }),
+        component({
+          fee_parts: [fee(40), fee(14, "tax"), fee(5, "application_fee")],
+        }),
+      ];
+
+      await keep({ components: items, payouts: [] });
+      const results = await readCosts(items.map((item) => item.id));
+      expect(results.map((row) => row.state)).toStrictEqual([
+        "unknown_kind",
+        "unknown_part",
+        "other_currency",
+        "fee_differs",
+        "fee_differs",
+        "repeated_part",
+        "two_costs",
+        "cost",
+      ]);
+
+      for (const row of results.slice(0, -1)) {
+        expect(row).toMatchObject({
+          cost_minor: null,
+          ordinary_fee_minor: null,
+          cost_role: null,
+        });
+      }
+
+      expect(results.at(-1)).toMatchObject({
+        cost_minor: 59,
+        ordinary_fee_minor: 40,
+      });
+    });
+
+    it("uses one independent balance fact even without a payout and never crosses accounts", async () => {
+      const payment = component();
+      const other = component({ id: payment.id, fee: 77 });
+      await keep({ components: [payment], payouts: [] });
+      await keep({ components: [other], payouts: [] }, B);
+      await expect(readCosts([payment.id])).resolves.toMatchObject([
+        {
+          revision: 1,
+          cost_minor: 59,
+          provider_account_id: A.account,
+          currency: "usd",
+          livemode: false,
+          legal_entity_id: A.entity,
+          source_id: payment.source_id,
+          cost_role: "processor_fee",
+        },
+      ]);
+      await expect(readCosts([payment.id], B, A)).resolves.toStrictEqual([]);
+      await expect(readCosts([payment.id], B, B)).resolves.toMatchObject([
+        { cost_minor: 77 },
+      ]);
+    });
+
+    it("returns the signs of standalone and embedded fee credits without inventing a negative expense on a gift", async () => {
+      const separate = ownFee(-55, nowSeconds() - DAY);
+      const embedded = component({ fee: -25 });
+      await keep({ components: [separate, embedded], payouts: [] });
+      await expect(
+        readCosts([separate.id, embedded.id]),
+      ).resolves.toMatchObject([
+        { state: "cost", cost_minor: -55, ordinary_fee_minor: 0 },
+        { state: "cost", cost_minor: -25, ordinary_fee_minor: 0 },
+      ]);
+    });
+  },
+);

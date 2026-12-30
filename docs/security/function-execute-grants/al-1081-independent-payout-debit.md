@@ -1,0 +1,52 @@
+## AL-1081 independent payout debit
+
+| Function                                                                           | Security | EXECUTE grantees (exact)                |
+| ---------------------------------------------------------------------------------- | -------- | --------------------------------------- |
+| `private.keep_payout_members(uuid, uuid, text, jsonb, timestamptz)`                | INVOKER  | `postgres` (owner), `tenant_guard`      |
+| `private.keep_settlement_components(uuid, uuid, jsonb, text)`                      | INVOKER  | `postgres` (owner), `tenant_guard`      |
+| `private.keep_settlement_observations(uuid, uuid, jsonb, text, boolean)`           | INVOKER  | `postgres` (owner), `tenant_guard`      |
+| `private.keep_settlement_snapshot(uuid, uuid, text, text[], integer, timestamptz)` | INVOKER  | `postgres` (owner), `tenant_guard`      |
+| `private.settlement_debit_ids(uuid)`                                               | INVOKER  | `postgres` (owner), `tenant_guard`      |
+| `private.settlement_listed_component(uuid, text, text)`                            | INVOKER  | `postgres` (owner), `tenant_guard`      |
+| `private.settlement_next_read(uuid)`                                               | INVOKER  | `postgres` (owner), `tenant_guard`      |
+| `private.settlement_payout_composition(uuid, uuid, text, integer, text, integer)`  | DEFINER  | `postgres` (owner), `tenant_guard`      |
+| `private.settlement_payouts_to_list(uuid, jsonb)`                                  | INVOKER  | `postgres` (owner), `tenant_guard`      |
+| `private.settlement_snapshot_stale(uuid, text)`                                    | INVOKER  | `postgres` (owner), `tenant_guard`      |
+| `private.settlement_snapshot_stale(uuid, text, jsonb)`                             | INVOKER  | `postgres` (owner), `tenant_guard`      |
+| `tenant_guard.read_payout(uuid, uuid, text, text, integer)`                        | DEFINER  | `tenant_guard` (owner), `authenticated` |
+| `tenant_guard.record_settlement_page(uuid, uuid, uuid, jsonb)`                     | DEFINER  | `tenant_guard` (owner), `service_role`  |
+
+Migration `20270357366750_al1081_independent_payout_debit.sql` adds
+`keep_settlement_observations`, `settlement_listed_component`, `settlement_debit_ids`
+and a three-argument `settlement_snapshot_stale`. The scheduler collects the
+account’s currently named debits once and passes them to each snapshot check.
+The other nine functions retain their owners and grants. Only the latest independent
+balance observation can prove the debit. For an older missing debit, the worker
+can retrieve the named transaction separately on the first page. The page
+command checks the request against the locked account before storing evidence.
+
+Each payout list retains its own corrections under `listed_for`. A payout
+that names a transaction as its transfer keeps that transaction out of other
+payouts’ totals, even if a list calls it a fee. The snapshot records this
+exclusion in `declared_debit`. Confirmation still requires an independent
+observation. An unchanged mismatch remains visible through a status update
+when a subsequent lookup returns no debit.
+
+A matching balance confirmation leaves the listed member current. A
+disagreement pins both revisions so repeated reads preserve the same
+snapshot. Fund attribution uses completed lists and prefers independent
+evidence. Each historical list revision used as evidence must belong to a
+completed snapshot. A partial retry cannot replace a reversal. If two current
+lists name different payments for one movement, both claims count when
+checking for repeat credits. Read order cannot decide which gift receives
+credit. While the lists disagree on the identity of a reversal, it has no
+contribution link and neither candidate receives a Fund credit. A partial
+copy that omits one identifier adds no claim of its own.
+
+`read_payout` checks the continuation against the same snapshot and per-transaction
+Fund shares it returns. A change to attribution or a legacy cursor returns
+`list_changed` so the reader starts again. Bank observations remain independent.
+
+Migration `20270357366751_al1081_validate_snapshot_balance.sql` validates the
+same-tenant key for that balance revision in a separate transaction. It changes
+no grants.

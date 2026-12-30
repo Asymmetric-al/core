@@ -19,8 +19,10 @@ import {
   accountId,
   answerOf,
   component,
+  countOf,
   failedList,
   hint,
+  memberPage,
   nextOf,
   nowSeconds,
   payout,
@@ -41,6 +43,7 @@ import {
   asCaller,
   attempt,
   role,
+  secondEntityBinding,
   seedTwoTenants,
   staff,
 } from "../issue-2681/wp8a-rest2a-harness";
@@ -60,6 +63,11 @@ import {
 
 const ROLLBACK = new URL(
   "../../../../supabase/migrations/rollback_20270357366523_al1081_payout_composition.sql",
+  import.meta.url,
+);
+
+const DEBIT_ROLLBACK = new URL(
+  "../../../../supabase/migrations/rollback_20270357366750_al1081_independent_payout_debit.sql",
   import.meta.url,
 );
 
@@ -243,6 +251,276 @@ describe.runIf(ADMIN_URL !== "" || IN_MIGRATE_JOB)(
       ]);
     });
 
+    const unexpanded = (movement: ComponentFacts) => ({
+      ...movement,
+      source_kind: null,
+      source_livemode: null,
+      payment_intent: null,
+    });
+
+    it("keeps the list's failure evidence when the balance has an unexpanded source", async () => {
+      const { failed, returned } = await retried();
+      const first = paying([failed], nowSeconds() - 2 * DAY);
+      const reversal = { ...returned, created: nowSeconds() - 2 * DAY };
+      const later = paying([reversal, component({ amount: 4000, fee: 0 })]);
+      const provider = providerOf(first, later);
+
+      const components = provider.components.map((item) =>
+        item.id === reversal.id ? unexpanded(item) : item,
+      );
+
+      await pass({ ...provider, components });
+      const result = await told(first.paid.id);
+      expect(shares(result)).toStrictEqual({});
+      expect(result.composition?.unattributed).toStrictEqual([
+        { reason: "payment_failed", count: 1, amount_minor: 3000 },
+      ]);
+
+      const corrected = provider.components.map((item) =>
+        item.id === reversal.id
+          ? { ...item, payment_intent: "pi_another_payment" }
+          : item,
+      );
+
+      await pass({ ...provider, components: corrected });
+      expect(shares(await told(first.paid.id))).toMatchObject({
+        "R1a fund": { total: 3000 },
+      });
+    });
+
+    it("uses the listed reversal for a corrected charge even after the balance named another charge", async () => {
+      const { failed, returned } = await retried();
+      const other = await giving.cardGift([{ amount: 3000 }]);
+      const paid = charge(other, 3000, 0, at);
+      const first = paying([paid, failed], nowSeconds() - 2 * DAY);
+      const reversal = { ...returned, created: nowSeconds() - 2 * DAY };
+      const later = paying([reversal, component({ amount: 4000, fee: 0 })]);
+      const provider = providerOf(first, later);
+
+      const obsolete = {
+        ...reversal,
+        source_id: paid.source_id,
+        payment_intent: paid.payment_intent,
+      };
+
+      await pass({ components: [obsolete], payouts: [] });
+      await pass({
+        ...provider,
+        components: provider.components.map((item) =>
+          item.id === reversal.id ? unexpanded(item) : item,
+        ),
+      });
+
+      const result = await told(first.paid.id);
+      expect(shares(result)).toMatchObject({ "R1a fund": { total: 3000 } });
+      expect(result.composition?.unattributed).toStrictEqual([
+        { reason: "payment_failed", count: 1, amount_minor: 3000 },
+      ]);
+
+      const debit = result.composition?.transactions.find(
+        (item) => item.transaction_id === failed.id,
+      );
+
+      expect(debit).toMatchObject({ reason: "payment_failed", parts: [] });
+      expect(debit?.contribution_id).toBeTypeOf("string");
+      const reversed = await told(later.paid.id);
+      expect(
+        reversed.composition?.transactions.find(
+          (item) => item.transaction_id === reversal.id,
+        ),
+      ).toMatchObject({
+        contribution_id: debit?.contribution_id,
+        reason: "payment_failed",
+        parts: [],
+      });
+      expect(wholeOf(result)).toBe(6000);
+    });
+
+    it("uses a reversal's charge ID alone to exclude the failed attempt and keep its paid retry", async () => {
+      const { failed, returned, second } = await retried();
+      const reversal = unexpanded(returned);
+      const first = paying([failed], nowSeconds() - 3 * DAY);
+      const later = paying([reversal, second]);
+      await pass({
+        ...providerOf(first),
+        components: [debitOf(first.paid), failed, reversal],
+      });
+      const before = await told(first.paid.id);
+      expect(before.composition).toMatchObject({
+        funds: [],
+        unattributed: [
+          { reason: "payment_failed", count: 1, amount_minor: 3000 },
+        ],
+      });
+
+      await pass(providerOf(first, later));
+      await expect(told(first.paid.id)).resolves.toStrictEqual(before);
+      const retry = await told(later.paid.id);
+      expect(shares(retry)).toMatchObject({ "R1a fund": { total: 3000 } });
+      expect(retry.composition?.unattributed).toStrictEqual([
+        { reason: "payment_failed", count: 1, amount_minor: -3000 },
+      ]);
+      expect(
+        retry.composition?.transactions.find(
+          (item) => item.transaction_id === reversal.id,
+        ),
+      ).toMatchObject({
+        contribution_id: null,
+        reason: "payment_failed",
+        parts: [],
+      });
+      expect(wholeOf(retry)).toBe(0);
+    });
+
+    async function firstMemberPage(provider: Parameters<typeof pass>[0]) {
+      let answer = await start(db, id);
+      const { ticket } = answer;
+
+      while (nextOf(answer).stage !== "payout_members") {
+        answer = await record(
+          db,
+          id,
+          ticket,
+          answerOf(A.account, nextOf(answer), provider),
+        );
+      }
+
+      return { ticket, next: nextOf(answer), requested: answer.next };
+    }
+
+    async function failAfterFirstPage(
+      provider: Parameters<typeof pass>[0],
+      payoutId: string,
+      partial: ComponentFacts,
+    ) {
+      const { next, ticket } = await firstMemberPage(provider);
+      expect(next.payout).toBe(payoutId);
+
+      const more = await record(
+        db,
+        id,
+        ticket,
+        memberPage(A.account, next, [partial], true),
+      );
+
+      expect(more.next).toMatchObject({
+        payout: payoutId,
+        starting_after: partial.id,
+      });
+      await expect(
+        record(
+          db,
+          id,
+          ticket,
+          failedList(A.account, nextOf(more), "no_answer"),
+        ),
+      ).resolves.toMatchObject({
+        outcome: "kept",
+        unread: "no_answer",
+        next: null,
+      });
+    }
+
+    it("keeps a failed payment out of Funds when an unfinished list omits the reversal's PaymentIntent", async () => {
+      const pi = await giving.cardGift([{ amount: 3000 }]);
+      const failed = charge(pi, 3000, 0, nowSeconds() - 2 * DAY);
+
+      const reversal = opposite(
+        failed,
+        "charge_failure",
+        "payment_failure_refund",
+      );
+
+      const first = paying([failed], nowSeconds() - 2 * DAY);
+      const later = paying([reversal, component({ amount: 4000, fee: 0 })]);
+      const provider = providerOf(first, later);
+
+      await pass({ ...providerOf(first), components: provider.components });
+      expect(shares(await told(first.paid.id))).toStrictEqual({});
+      await failAfterFirstPage(provider, later.paid.id, unexpanded(reversal));
+
+      const incomplete = await told(first.paid.id);
+      expect(listsAsked(await pass(provider))).toStrictEqual([]);
+      const reread = await told(first.paid.id);
+
+      for (const result of [reread, incomplete]) {
+        expect(shares(result)).toStrictEqual({});
+        expect(result.composition?.unattributed).toStrictEqual([
+          { reason: "payment_failed", count: 1, amount_minor: 3000 },
+        ]);
+      }
+    });
+
+    it("keeps a pre-upgrade reversal when a failed list omits its source and PaymentIntent", async () => {
+      const { failed, returned } = await retried();
+      const first = paying([failed], at);
+      const debit = debitOf(first.paid);
+      await pass({ components: [], payouts: [] });
+      await expect(
+        countOf(
+          db,
+          `SELECT private.keep_settlement_observations(
+             a.tenant_id, a.id, $3::jsonb, NULL, NULL) AS n
+             FROM private.settlement_accounts AS a
+            WHERE a.tenant_id = $1 AND a.provider_account_id = $2`,
+          [A.tenant, A.account, JSON.stringify([debit, failed, returned])],
+        ),
+      ).resolves.toBe(3);
+
+      const { ticket, next, requested } = await firstMemberPage(
+        providerOf(first),
+      );
+
+      expect(requested).toMatchObject({
+        payout: first.paid.id,
+        debit_id: debit.id,
+      });
+      await expect(
+        record(db, id, ticket, {
+          ...memberPage(A.account, next, [failed]),
+          debit: { item: debit, request_id: "req_recovered" },
+        }),
+      ).resolves.toMatchObject({ outcome: "kept", next: null });
+
+      const before = await told(first.paid.id);
+      expect(before.payout?.state).toBe("exact");
+      expect(before.composition).toMatchObject({
+        funds: [],
+        unattributed: [
+          { reason: "payment_failed", count: 1, amount_minor: 3000 },
+        ],
+      });
+
+      const partial = {
+        ...returned,
+        source_id: null,
+        source_kind: null,
+        source_livemode: null,
+        payment_intent: null,
+      };
+
+      const later = paying([partial, component({ amount: 4000, fee: 0 })]);
+      const provider = providerOf(first, later);
+      await failAfterFirstPage(provider, later.paid.id, partial);
+      await expect(told(first.paid.id)).resolves.toStrictEqual(before);
+      expect(listsAsked(await pass(provider))).toStrictEqual([]);
+      await expect(told(first.paid.id)).resolves.toStrictEqual(before);
+
+      await waitFor(1);
+      expect(listsAsked(await pass(provider))).toStrictEqual([later.paid.id]);
+      const retriedList = await told(later.paid.id);
+      expect(
+        retriedList.composition?.transactions.find(
+          (item) => item.transaction_id === returned.id,
+        ),
+      ).toMatchObject({
+        contribution_id: null,
+        reason: "payment_failed",
+        parts: [],
+      });
+      await expect(told(first.paid.id)).resolves.toStrictEqual(before);
+    });
+
     it("credits no debit when it can't tell which one failed", async () => {
       const { failed, returned, second } = await retried();
       const unnamed = { ...returned, source_id: "ch_nothing1known" };
@@ -253,6 +531,138 @@ describe.runIf(ADMIN_URL !== "" || IN_MIGRATE_JOB)(
       expect(answer.composition?.unattributed).toStrictEqual([
         { reason: "payment_failed", count: 3, amount_minor: 3000 },
       ]);
+    });
+
+    it("leaves a charge unlinked when the list gives it another charge's PaymentIntent", async () => {
+      const first = await giving.cardGift([{ amount: 3000 }]);
+      const second = await giving.cardGift([{ amount: 3000 }]);
+      const agreed = charge(first, 3000, 0, at);
+      const conflict = charge(second, 3000, 0, at - 1);
+      const one = paying([agreed, { ...conflict, payment_intent: first }]);
+
+      await pass({
+        ...providerOf(one),
+        components: [debitOf(one.paid), agreed, conflict],
+      });
+
+      const answer = await told(one.paid.id);
+      expect(answer.payout).toMatchObject({
+        state: "exact",
+        amount_minor: 6000,
+      });
+      expect(shares(answer)).toStrictEqual({
+        "R1a fund": { gifts: 3000, refunds: 0, disputes: 0, total: 3000 },
+      });
+      expect(answer.composition).toMatchObject({
+        transactions: [
+          { transaction_id: agreed.id, reason: null },
+          {
+            transaction_id: conflict.id,
+            contribution_id: null,
+            reason: "identity_differs",
+            parts: [],
+          },
+        ],
+        unattributed: [
+          { reason: "identity_differs", count: 1, amount_minor: 3000 },
+        ],
+      });
+      expect(wholeOf(answer)).toBe(6000);
+    });
+
+    it("distinguishes a missing source from a conflicting one without guessing a gift", async () => {
+      const first = await giving.cardGift([{ amount: 3000 }]);
+      const second = await giving.cardGift([{ amount: 2000 }]);
+      const listed = charge(first, 3000, 0, at);
+      const conflict = charge(second, 2000, 0, at - 1);
+
+      const missing = {
+        source_id: null,
+        source_kind: null,
+        source_livemode: null,
+        payment_intent: null,
+      };
+
+      const unknown = component({
+        ...missing,
+        amount: 3000,
+        fee: 0,
+        created: at - 2,
+      });
+
+      const one = paying([listed, conflict, unknown]);
+      await pass({
+        ...providerOf(one),
+        components: [
+          debitOf(one.paid),
+          { ...listed, ...missing },
+          { ...conflict, source_id: listed.source_id },
+          unknown,
+        ],
+      });
+      const answer = await told(one.paid.id);
+      expect(shares(answer)).toMatchObject({ "R1a fund": { total: 3000 } });
+      expect(answer.composition?.transactions).toMatchObject([
+        { transaction_id: listed.id, reason: null },
+        {
+          transaction_id: conflict.id,
+          contribution_id: null,
+          reason: "identity_differs",
+          parts: [],
+        },
+        {
+          transaction_id: unknown.id,
+          contribution_id: null,
+          reason: "not_in_giving",
+          parts: [],
+        },
+      ]);
+      expect(wholeOf(answer)).toBe(8000);
+    });
+
+    it("keeps a refund unassigned when only the other entity has the referenced payment", async () => {
+      const other = {
+        ...A,
+        entity: A.otherEntity,
+        otherEntity: A.entity,
+        ...(await secondEntityBinding(db, A)),
+      };
+
+      const otherGiving = await givingFor(db, other);
+      const pi = await otherGiving.cardGift([{ amount: 3000 }]);
+      const refund = await otherGiving.refund(pi, 400);
+      const own = await giving.cardGift([{ amount: 5000 }]);
+
+      await role(db, null);
+
+      const observation = await db.query(
+        `INSERT INTO private.gift_refunds
+           (tenant_id, donation_id, account, livemode, refund_id, amount, currency, state, posted)
+         SELECT tenant_id, donation_id, $1, livemode, refund_id, amount, currency, state, posted
+           FROM private.gift_refunds
+          WHERE tenant_id = $2 AND refund_id = $3 AND account = $4`,
+        [A.account, A.tenant, refund, other.account],
+      );
+
+      expect(observation.rowCount).toBe(1);
+
+      const out = refunded(refund, pi, 400, at);
+      const one = paying([charge(own, 5000, 0, at - 1), out]);
+      await pass(providerOf(one));
+      const answer = await told(one.paid.id);
+      expect(answer.composition?.transactions).toMatchObject([
+        {
+          transaction_id: out.id,
+          reason: "not_in_giving",
+          contribution_id: null,
+          parts: [],
+        },
+        { reason: null },
+      ]);
+      expect(shares(answer)).toStrictEqual({
+        "R1a fund": { gifts: 5000, refunds: 0, disputes: 0, total: 5000 },
+      });
+      expect(wholeOf(answer)).toBe(4600);
     });
 
     it("credits neither of two debits that both stand for one gift", async () => {
@@ -296,7 +706,10 @@ describe.runIf(ADMIN_URL !== "" || IN_MIGRATE_JOB)(
         out,
         opposite(out, "refund_failure", "refund_failure"),
         taken,
-        opposite(taken, "dispute_reversal", "adjustment", -1500),
+        {
+          ...opposite(taken, "dispute_reversal", "adjustment", -1500),
+          created: at + 1,
+        },
       ]);
 
       await pass(providerOf(one));
@@ -387,25 +800,51 @@ describe.runIf(ADMIN_URL !== "" || IN_MIGRATE_JOB)(
     });
 
     it("proves neither of two payouts that list the same movement, until the provider corrects one", async () => {
-      const same = component({ amount: 3000, fee: 0 });
-      const own = component({ amount: 3000, fee: 0 });
-      const first = paying([same], nowSeconds() - 3 * DAY);
+      const sharedGift = await giving.cardGift([{ amount: 3000 }]);
+      const replacement = await giving.cardGift([{ amount: 3000 }]);
+      const separate = await giving.cardGift([{ amount: 1100 }]);
+      const same = charge(sharedGift, 3000, 0, at);
+      const own = charge(replacement, 3000, 0, at);
+      const unrelated = charge(separate, 1100, 0, at - 1);
+      const first = paying([same, unrelated], nowSeconds() - 3 * DAY);
       const second = paying([same]);
 
       const provider = {
         ...providerOf(first, second),
-        components: [debitOf(first.paid), debitOf(second.paid), same, own],
+        components: [
+          debitOf(first.paid),
+          debitOf(second.paid),
+          same,
+          own,
+          unrelated,
+        ],
       };
 
       await pass(provider);
 
       for (const { paid } of [first, second]) {
-        expect((await told(paid.id)).payout).toMatchObject({
+        const result = await told(paid.id);
+        expect(result.payout).toMatchObject({
           state: "differs",
           problems: ["in_another_payout"],
           difference_minor: 0,
         });
+        expect(result.composition?.unattributed).toStrictEqual([
+          { reason: "repeated", count: 1, amount_minor: 3000 },
+        ]);
+        expect(result.composition?.transactions[0]).toMatchObject({
+          transaction_id: same.id,
+          amount_minor: 3000,
+          reason: "repeated",
+          parts: [],
+        });
+        expect(wholeOf(result)).toBe(paid.amount);
       }
+
+      expect(shares(await told(first.paid.id))).toMatchObject({
+        "R1a fund": { total: 1100 },
+      });
+      expect(shares(await told(second.paid.id))).toStrictEqual({});
 
       await waitFor(24);
       await pass(provider);
@@ -415,7 +854,7 @@ describe.runIf(ADMIN_URL !== "" || IN_MIGRATE_JOB)(
         ...provider,
         members: {
           ...provider.members,
-          [first.paid.id]: [debitOf(first.paid), own],
+          [first.paid.id]: [debitOf(first.paid), own, unrelated],
         },
       };
 
@@ -424,6 +863,12 @@ describe.runIf(ADMIN_URL !== "" || IN_MIGRATE_JOB)(
         first.paid.id,
       ]);
       expect((await told(first.paid.id)).payout?.state).toBe("exact");
+      expect(shares(await told(first.paid.id))).toMatchObject({
+        "R1a fund": { total: 4100 },
+      });
+      expect(shares(await told(second.paid.id))).toMatchObject({
+        "R1a fund": { total: 3000 },
+      });
       await waitFor(24);
       expect(listsAsked(await pass(corrected))).toStrictEqual([second.paid.id]);
       expect((await told(second.paid.id)).payout).toMatchObject({
@@ -432,6 +877,139 @@ describe.runIf(ADMIN_URL !== "" || IN_MIGRATE_JOB)(
       });
       await waitFor(24);
       expect(listsAsked(await pass(corrected))).toStrictEqual([]);
+    });
+
+    it("restarts paging when a separate reversal removes a Fund share already shown", async () => {
+      const { failed, returned } = await retried();
+
+      const one = paying([
+        failed,
+        component({ amount: 1200, fee: 0, created: at - 1 }),
+        component({ amount: 700, fee: 0, created: at - 2 }),
+      ]);
+
+      const provider = providerOf(one);
+      await pass(provider);
+      const first = await told(one.paid.id, { limit: 2 });
+      const after = first.composition?.next_after ?? null;
+      expect(after).toMatch(/^\d{1,9}\/txn_[A-Za-z0-9_]{1,250}$/);
+      expect(first.composition?.transactions[0]).toMatchObject({
+        transaction_id: failed.id,
+        reason: null,
+        parts: [{ name: "R1a fund", amount_minor: 3000 }],
+      });
+
+      await pass({
+        ...provider,
+        components: [
+          ...provider.components,
+          { ...returned, created: nowSeconds() - 3600 },
+        ],
+      });
+      const fresh = await told(one.paid.id);
+      expect(fresh.payout).toMatchObject({
+        state: "exact",
+        transaction_count: 3,
+      });
+      expect(fresh.composition?.funds).toStrictEqual([]);
+      expect(fresh.composition?.transactions[0]).toMatchObject({
+        transaction_id: failed.id,
+        reason: "payment_failed",
+        parts: [],
+      });
+      await expect(
+        countOf(
+          db,
+          "SELECT count(*)::int AS n FROM private.settlement_snapshots WHERE tenant_id = $1 AND payout_id = $2",
+          [A.tenant, one.paid.id],
+        ),
+      ).resolves.toBe(1);
+      await expect(told(one.paid.id, { after })).resolves.toStrictEqual({
+        outcome: "list_changed",
+      });
+    });
+
+    it("restarts paging when equal gifts swap Funds without changing the totals", async () => {
+      const water = await fundNamed(db, A, "Clean water");
+      const meals = await fundNamed(db, A, "School meals");
+      const first = await giving.cardGift([{ amount: 1751, fund: water }]);
+      const second = await giving.cardGift([{ amount: 1751, fund: meals }]);
+
+      const one = paying([
+        charge(first, 1751, 0, at),
+        charge(second, 1751, 0, at - 1),
+      ]);
+
+      await pass(providerOf(one));
+      const before = await told(one.paid.id, { limit: 1 });
+      const after = before.composition?.next_after ?? null;
+      expect(after).not.toBeNull();
+      expect(before.composition?.transactions[0]?.parts).toMatchObject([
+        { fund_id: water, amount_minor: 1751 },
+      ]);
+
+      await correct(first, "fund_correction", { fundId: meals });
+      await correct(second, "fund_correction", { fundId: water });
+      const fresh = await told(one.paid.id);
+      expect(fresh.composition?.funds).toStrictEqual(before.composition?.funds);
+      expect(fresh.composition?.transactions).toMatchObject([
+        { parts: [{ fund_id: meals, amount_minor: 1751 }] },
+        { parts: [{ fund_id: water, amount_minor: 1751 }] },
+      ]);
+      await expect(told(one.paid.id, { after })).resolves.toStrictEqual({
+        outcome: "list_changed",
+      });
+    });
+
+    it("continues through tied transaction times when only the bank evidence changes", async () => {
+      const firstId = `txn_${"z".repeat(250)}`;
+
+      const one = paying([
+        component({ id: "txn_A", amount: 201, fee: 0, created: at }),
+        component({ id: firstId, amount: 1900, fee: 0, created: at }),
+        component({ id: "txn_a", amount: 340, fee: 0, created: at }),
+      ]);
+
+      await pass(providerOf(one));
+      const first = await told(one.paid.id, { limit: 1 });
+      const after = first.composition?.next_after ?? null;
+      expect(after).toMatch(/^\d{1,9}\/txn_[A-Za-z0-9_]{1,250}$/);
+      expect(first.composition?.transactions).toMatchObject([
+        { transaction_id: firstId },
+      ]);
+      expect(first.bank_lines).toStrictEqual([]);
+
+      const org = { tenant: A.tenant, entity: A.entity, finance };
+
+      await send(
+        db,
+        org,
+        "confirm_bank_evidence",
+        confirming(org, await addAccount(db, org), {
+          p_bank_date: new Date(one.paid.arrival_date * 1000)
+            .toISOString()
+            .slice(0, 10),
+          p_direction: "money_in",
+          p_amount_minor: 2441,
+        }),
+      );
+      await expect(told(one.paid.id, { limit: 1 })).resolves.toMatchObject({
+        composition: { next_after: after },
+      });
+      await expect(
+        told(one.paid.id, { after, limit: 2 }),
+      ).resolves.toMatchObject({
+        outcome: "found",
+        payout: { bank_difference_minor: 0 },
+        bank_lines: [{ amount_minor: 2441 }],
+        composition: {
+          next_after: null,
+          transactions: [
+            { transaction_id: "txn_a" },
+            { transaction_id: "txn_A" },
+          ],
+        },
+      });
     });
 
     it("says that the list changed instead of ending a page early", async () => {
@@ -451,6 +1029,7 @@ describe.runIf(ADMIN_URL !== "" || IN_MIGRATE_JOB)(
       ).resolves.toMatchObject({ outcome: "found" });
 
       for (const unknown of [
+        `1/${members[2]?.id}`,
         `1/${other.members[0]?.id}`,
         "1/txn_nothing",
         "txn_nothing",
@@ -478,7 +1057,7 @@ describe.runIf(ADMIN_URL !== "" || IN_MIGRATE_JOB)(
       ).resolves.toStrictEqual({ outcome: "list_changed" });
     });
 
-    it("reads the list again when a payout from long ago changed", async () => {
+    it("reads a changed old payout again and waits for its new debit in the balance", async () => {
       const members = [component({ amount: 3000, fee: 0 })];
       const old = paying(members, nowSeconds() - 60 * DAY);
       await pass(providerOf(old));
@@ -494,7 +1073,30 @@ describe.runIf(ADMIN_URL !== "" || IN_MIGRATE_JOB)(
       expect(listsAsked(await pass(providerOf(changed)))).toStrictEqual([
         old.paid.id,
       ]);
+      expect((await told(old.paid.id)).payout).toMatchObject({
+        state: "differs",
+        problems: ["debit_missing"],
+      });
+      await waitFor(1);
+      const debit = { ...debitOf(changed.paid), created: nowSeconds() - DAY };
+      await pass({
+        ...providerOf(changed),
+        components: [debit, ...members],
+      });
       expect((await told(old.paid.id)).payout?.state).toBe("exact");
+
+      const short = { ...debit, amount: -2999, net: -2999 };
+
+      const reread = await pass({
+        ...providerOf(changed),
+        components: [short, ...members],
+      });
+
+      expect(listsAsked(reread)).toStrictEqual([old.paid.id]);
+      expect((await told(old.paid.id)).payout).toMatchObject({
+        state: "differs",
+        problems: ["debit_differs"],
+      });
     });
 
     it("calls a list unread only when the read that ended it failed", async () => {
@@ -615,11 +1217,14 @@ describe.runIf(ADMIN_URL !== "" || IN_MIGRATE_JOB)(
       },
     );
 
-    it("can't be rolled back while a snapshot is kept", async () => {
+    it.each([
+      ["payout composition", ROLLBACK],
+      ["independent payout debit", DEBIT_ROLLBACK],
+    ])("can't roll back %s while a snapshot is kept", async (_change, file) => {
       const one = paying([component()]);
       await pass(providerOf(one));
 
-      const statements = readFileSync(ROLLBACK, "utf-8")
+      const statements = readFileSync(file, "utf-8")
         .replace(/^BEGIN;$/m, "")
         .replace(/^COMMIT;[\s\S]*$/m, "");
 
