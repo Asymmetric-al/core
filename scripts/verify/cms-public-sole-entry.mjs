@@ -590,6 +590,21 @@ function constantValue(node, declarationOf) {
     : undefined;
 }
 
+function importedName(node, declarationOf) {
+  const declaration = declarationOf(node);
+
+  if (!declaration || !ts.isImportSpecifier(declaration)) {
+    return null;
+  }
+
+  return {
+    name: (declaration.propertyName ?? declaration.name).text,
+    from: declaration.parent.parent.parent.moduleSpecifier.text,
+  };
+}
+
+const REQUEST_HEADERS = "@asym/auth/request-headers";
+
 function requestHeaderMisuse(file, source, declarationOf) {
   const readers = new Set(
     source.statements
@@ -610,12 +625,13 @@ function requestHeaderMisuse(file, source, declarationOf) {
     ts.isCallExpression(node) &&
     readers.has(declarationOf(node.expression));
 
-  const fields = PUBLIC_EDGES.get("@asym/auth/request-headers").callers[file];
+  const fields = PUBLIC_EDGES.get(REQUEST_HEADERS).callers[file];
 
   function readsListedField(value) {
     if (
       ts.isCallExpression(value.parent) &&
-      value.parent.expression.getText(source) === "publicRequestHost"
+      importedName(value.parent.expression, declarationOf)?.name ===
+        "publicRequestHost"
     ) {
       return true;
     }
@@ -626,9 +642,15 @@ function requestHeaderMisuse(file, source, declarationOf) {
       return false;
     }
 
-    return ts.isStringLiteralLike(read.key)
-      ? read.key.text.toLowerCase() === "host"
-      : Boolean(fields?.includes(read.key.text));
+    if (ts.isStringLiteralLike(read.key)) {
+      return read.key.text.toLowerCase() === "host";
+    }
+
+    const field = importedName(read.key, declarationOf);
+
+    return (
+      field?.from === REQUEST_HEADERS && Boolean(fields?.includes(field.name))
+    );
   }
 
   return (node) => {
@@ -710,6 +732,39 @@ const VISITOR_PROPERTIES = new Set([
 
 const VISITOR_GLOBALS = new Set(["localStorage", "sessionStorage"]);
 
+const DOCUMENT_ADDRESSES = new Set(["URL", "baseURI", "documentURI"]);
+
+function readsBrowserAddress(node, declarationOf, seen = new Set()) {
+  if (!node || seen.has(node)) {
+    return false;
+  }
+
+  seen.add(node);
+  const property = accessedProperty(node);
+
+  if (
+    property?.name === "location" ||
+    (DOCUMENT_ADDRESSES.has(property?.name) &&
+      expressionName(property.receiver) === "document")
+  ) {
+    return true;
+  }
+
+  if (isReference(node)) {
+    const value = constantValue(node, declarationOf);
+
+    return value
+      ? readsBrowserAddress(value, declarationOf, seen)
+      : node.text === "location" && !declarationOf(node);
+  }
+
+  return Boolean(
+    ts.forEachChild(node, (child) =>
+      readsBrowserAddress(child, declarationOf, seen),
+    ),
+  );
+}
+
 function readsVisitorProperty(file, source, node, declarationOf) {
   const property = readProperty(node);
 
@@ -734,7 +789,8 @@ function readsVisitorProperty(file, source, node, declarationOf) {
     return !(
       address &&
       ts.isNewExpression(address) &&
-      address.expression.getText(source) === "URL"
+      address.expression.getText(source) === "URL" &&
+      !readsBrowserAddress(address, declarationOf)
     );
   }
 
@@ -750,7 +806,9 @@ function readsVisitorProperty(file, source, node, declarationOf) {
     VISITOR_PROPERTIES.has(property.name) ||
     (["language", "languages"].includes(property.name) &&
       /(?:^|\.)navigator$/.test(receiver)) ||
-    (property.name === "search" && /(?:^|\.)location$/.test(receiver));
+    (property.name === "search" &&
+      (/(?:^|\.)location$/.test(receiver) ||
+        readsBrowserAddress(property.receiver, declarationOf)));
 
   const value = visitor && constantValue(property.receiver, declarationOf);
 

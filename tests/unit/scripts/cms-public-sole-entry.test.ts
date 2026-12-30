@@ -430,6 +430,9 @@ describe("one audience for ordinary website content", () => {
   const request =
     'import { headers } from "next/headers"; const values = await headers();';
 
+  const releaseField =
+    'import { RELEASE_ID_HEADER } from "@asym/auth/request-headers";';
+
   it.each([
     [page, 'import h = require("next/headers");'],
     [page, 'import { QueryProvider } from "@asym/database/providers";'],
@@ -487,6 +490,33 @@ describe("one audience for ordinary website content", () => {
       'const labels = { cookies: "Policy" }; function Page(labels) { return labels.cookies; }',
     ],
     [page, "new URLSearchParams(window.location.search)"],
+    [page, 'new URL(window.location.href).searchParams.get("campaign")'],
+    [page, "const { searchParams } = new URL(document.URL);"],
+    [page, 'new URL("", location.href).searchParams.get("campaign")'],
+    [
+      page,
+      `const address = new URL(\`\${window.location}\`); show(address.search);`,
+    ],
+    [
+      page,
+      'const here = window.location.href; const link = new URL(here); link.searchParams.get("campaign");',
+    ],
+    [
+      page,
+      `${request} const RELEASE_ID_HEADER = "cookie"; values.get(RELEASE_ID_HEADER);`,
+    ],
+    [
+      page,
+      `${request} ${releaseField} function read(RELEASE_ID_HEADER) { return values.get(RELEASE_ID_HEADER); }`,
+    ],
+    [
+      page,
+      `${request} import { RELEASE_ID_HEADER } from "./fields"; values.get(RELEASE_ID_HEADER);`,
+    ],
+    [
+      page,
+      `${request} const publicRequestHost = (list) => list.get("x-group"); publicRequestHost(values);`,
+    ],
     [page, "const { search } = location;"],
     [page, "const { cookie: state } = document;"],
     [page, "const { languages } = window.navigator;"],
@@ -642,7 +672,7 @@ describe("one audience for ordinary website content", () => {
   });
 
   it("accepts the host adapter, the listed release fields, a type-only reference and an ordinary map", () => {
-    const source = `${request} import type { User } from "./users"; (await headers()).get("host"); publicRequestHost(values); values.get(RELEASE_ID_HEADER); sections.get("about"); new URL(link).searchParams.get("fund");`;
+    const source = `${request} ${releaseField} import { publicRequestHost } from "@/lib/public-release-request"; import type { User } from "./users"; (await headers()).get("host"); publicRequestHost(values); values.get(RELEASE_ID_HEADER); sections.get("about"); new URL(link).searchParams.get("fund");`;
 
     expect(
       collectCmsPublicSoleEntryViolationsFromSources(
@@ -655,6 +685,9 @@ describe("one audience for ordinary website content", () => {
   it.each([
     `${request} values.get("host"); function Items(values: string[]) { return values.join(", "); }`,
     `${request} function Items(headers) { return headers.map(render); }`,
+    `${request} import { RELEASE_ID_HEADER as release } from "@asym/auth/request-headers"; values.get(release);`,
+    'function Venue({ location }) { return new URL(location.map).searchParams.get("place"); }',
+    'const link = new URL(path, origin); link.searchParams.get("fund");',
     'const labels = { cookies: "Cookie policy" }; const { cookies } = labels; const link = <a href="/cookies">{cookies}</a>;',
     'const labels = { cookie: "Policy", language: "English" } as const; show(labels.cookie, labels.language);',
     'const link = new URL(path); link.searchParams.get("fund");',
