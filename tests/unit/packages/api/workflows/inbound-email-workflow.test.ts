@@ -1426,6 +1426,54 @@ describe("inbound email workflow adapter (#294)", () => {
     expect(command).not.toHaveBeenCalled();
   });
 
+  it("compares a body retry with the failed dispatch on the caller's session", async () => {
+    const command = vi.fn(async (url: URL, request: Request) => {
+      expect(url.pathname).toBe("/rest/v1/rpc/support_retry_inbound_body");
+      await expect(request.json()).resolves.toEqual({
+        p_tenant_id: TENANT_ID,
+        p_inbound_email_id: ROW_ID,
+        p_expected_dispatch_id: CLAIM_ID,
+      });
+
+      return Response.json({ status: "active_retry_in_progress" });
+    });
+
+    const transport = vi.fn(callerFetch(administrator, command));
+    handlers.push(transport);
+    vi.stubGlobal("fetch", transport);
+
+    const send = (kind: string, failedDispatchRequestId: string) =>
+      retryInbound(
+        new NextRequest(
+          "http://localhost/api/admin/support-hub/inbound/retry",
+          {
+            method: "POST",
+            headers: {
+              ...callerHeaders(administrator),
+              "content-type": "application/json",
+            },
+            body: JSON.stringify({
+              inboundEmailRowId: ROW_ID,
+              kind,
+              failedDispatchRequestId,
+            }),
+          },
+        ),
+        {},
+      );
+
+    expect((await send("attachments", CLAIM_ID)).status).toBe(400);
+    expect((await send("body", "malformed")).status).toBe(400);
+    expect(command).not.toHaveBeenCalled();
+    const response = await send("body", CLAIM_ID);
+    expect(response.status).toBe(200);
+    await expect(response.json()).resolves.toMatchObject({
+      status: "active_retry_in_progress",
+      dispatch: null,
+    });
+    expect(command).toHaveBeenCalledOnce();
+  });
+
   it("queues a routing retry on the caller's session without sending a provider or workflow request", async () => {
     const command = vi.fn(async (url: URL, request: Request) => {
       expect(url.pathname).toBe("/rest/v1/rpc/support_retry_inbound_routing");

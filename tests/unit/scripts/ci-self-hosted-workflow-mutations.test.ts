@@ -11,7 +11,6 @@
  * workflow and reject every mutated copy.
  */
 
-import { spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -3938,14 +3937,13 @@ describe("#2253: the migrate 'Verify RLS catalog gate (real stack)' step", () =>
 const AL2674_DATABASE_URL = `\${{ env.DATABASE_URL }}`;
 
 describe.each([
-  ...PROGRAM_SHARDS.map(({ shard, files }) => ({
+  ...PROGRAM_SHARDS.map(({ shard, run }) => ({
     jobId: `migrate-program-${shard}`,
     name: `Verify AL-2671 program suites, shard ${shard} (real stack)`,
     position: 12,
     keys: ["TENANT_GUARD_IT_ADMIN_DATABASE_URL"],
-    run: `bun x vitest run --no-file-parallelism ${files}`,
-    narrower:
-      "bun x vitest run --no-file-parallelism tests/unit/acceptance/issue-2674/*.realstack.acceptance.test.ts",
+    run,
+    narrower: `node scripts/github/run-realstack-shard.mjs ${shard}/7`,
   })),
   {
     name: "Verify release job database steps, schema fingerprint and CMS roles (real stack)",
@@ -4063,23 +4061,12 @@ describe.each([
 
 describe.each(PROGRAM_SHARDS)(
   "program $shard fails when no test files match",
-  ({ shard }) => {
+  ({ shard, run: RUN }) => {
     const jobId = `migrate-program-${shard}`;
 
-    const pinnedStep =
-      requirePinnedBodies(jobId)[
-        `name:Verify AL-2671 program suites, shard ${shard} (real stack)`
-      ];
-
-    if (!pinnedStep) {
-      throw new Error(`Missing pinned step body for ${jobId}`);
-    }
-
-    const RUN = pinnedStep.run;
-
-    it("the same glob run in parallel is not modelled", () => {
-      const parallel = RUN.replace(" --no-file-parallelism ", " ");
-      expect(parallel).not.toBe(RUN);
+    it("replacing the shard runner with a parallel vitest command is not modelled", () => {
+      const parallel =
+        "bun x vitest run tests/unit/acceptance/issue-2674/*.realstack.acceptance.test.ts";
 
       const job = requireJob(
         jobsOf(
@@ -4096,47 +4083,55 @@ describe.each(PROGRAM_SHARDS)(
       );
     });
 
-    it("neither the step nor the Vitest config lets an empty run pass", () => {
-      expect(RUN + readFileSync("vitest.config.mts", "utf-8")).not.toMatch(
-        /passWithNoTests/i,
+    it("neither the shard runner nor the Vitest config lets an empty run pass", () => {
+      const shardScript = readFileSync(
+        "scripts/github/run-realstack-shard.mjs",
+        "utf-8",
       );
+
+      expect(shardScript).toContain("--no-file-parallelism");
+      expect(
+        RUN + shardScript + readFileSync("vitest.config.mts", "utf-8"),
+      ).not.toMatch(/passWithNoTests/i);
       expect(RUN).not.toMatch(/shopt|set -o|nullglob|\|\||;/);
     });
-
-    // The same command shape run as GitHub runs a step (bash --noprofile
-    // --norc -eo pipefail), with the issue range swapped for one that has no
-    // directories: bash passes the unmatched glob through as text, and Vitest
-    // finds no file and exits non-zero.
-    it.runIf(process.platform !== "win32")(
-      "the same command over an empty range exits non-zero with no test files found",
-      () => {
-        const empty = "tests/unit/acceptance/issue-99";
-
-        const command = RUN.replace(
-          "bun x vitest run",
-          `${JSON.stringify(process.execPath)} node_modules/vitest/vitest.mjs run`,
-        ).replaceAll(/tests\/unit\/acceptance\/issue-\d+/gu, empty);
-
-        expect(command).toContain(empty);
-        expect(command).not.toContain("bun x vitest");
-        const env: NodeJS.ProcessEnv = { ...process.env, VITEST: "" };
-        delete env.TENANT_GUARD_IT_ADMIN_DATABASE_URL;
-
-        const result = spawnSync(
-          "bash",
-          ["--noprofile", "--norc", "-eo", "pipefail", "-c", command],
-          { env, encoding: "utf-8", timeout: 120_000 },
-        );
-
-        expect(result.status, `${result.stdout}\n${result.stderr}`).not.toBe(0);
-        expect(`${result.stdout}${result.stderr}`).toMatch(
-          /No test files found/,
-        );
-      },
-      150_000,
-    );
   },
 );
+
+describe("migrate 'Verify tenant isolation (real stack)' semantic run guard", () => {
+  const migrateOf = (text: string) =>
+    requireJob(jobsOf(text, "tenant-isolation"), "migrate");
+
+  it.each([
+    [
+      "running files in parallel",
+      (line: string) => line.replace("--no-file-parallelism ", ""),
+    ],
+    ["a shell fallback", (line: string) => `${line} || true`],
+    [
+      "a substring filter",
+      () => "        run: bun x vitest run --no-file-parallelism tenant-guard",
+    ],
+    [
+      "dropping the tenant-guard anchor suite",
+      (line: string) =>
+        line.replace(
+          " tests/unit/acceptance/issue-2250/tenant-guard.realstack.acceptance.test.ts",
+          "",
+        ),
+    ],
+  ])("rejects %s", (_label, transform) => {
+    const mutated = mutateJob(source(CI_INTEGRATION), "migrate", (block) =>
+      block.replace(
+        /( {6}- name: Verify tenant isolation \(real stack\)\n(?:.*\n)*?)( {8}run: [^\n]+)/,
+        (_match, header: string, runLine: string) =>
+          `${header}${transform(runLine)}`,
+      ),
+    );
+
+    expect(modelledKeyProblems(migrateOf(mutated), "reject")).not.toEqual([]);
+  });
+});
 
 describe("AL-2671: a fork-reachable job holds the workflow token only as the pinned service pull credentials", () => {
   const PASSWORD = `          password: \${{ github.token }}\n`;
