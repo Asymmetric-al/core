@@ -28,7 +28,7 @@
 -- Check ends
 --
 -- Grants: docs/security/function-execute-grants/al-3339-inbound-dispatch-order.md.
--- Down: rollback_20270357366677_al3339_inbound_dispatch_order.sql.
+-- Down: rollback_20270357366679_al3339_inbound_dispatch_order.sql.
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';
