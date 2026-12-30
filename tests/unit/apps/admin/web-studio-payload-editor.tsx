@@ -46,6 +46,7 @@ import { WebStudioDocument } from "../../../../apps/admin/src/cms-ui/web-studio/
 import { AssignmentWatch } from "../../../../packages/database/assignment-watch";
 import { StaffIdleLimit } from "../../../../packages/ui/components/staff-idle-limit";
 import { PathnameContext } from "next/dist/shared/lib/hooks-client-context.shared-runtime";
+import { installStudioBrowser } from "./web-studio-browser";
 
 import type { FormState } from "../../../../apps/admin/node_modules/payload/dist/index.js";
 import type { ComponentProps, ReactNode } from "react";
@@ -786,45 +787,6 @@ const serverFunction: ComponentProps<
   };
 };
 
-const nothing = () => undefined;
-
-class NoObserver {
-  constructor(
-    notify: (entries: { isIntersecting: boolean }[]) => void,
-    options?: IntersectionObserverInit,
-  ) {
-    if (formStateServer.config && options?.rootMargin) {
-      this.observe = () => notify([{ isIntersecting: true }]);
-    }
-  }
-
-  readonly root = null;
-  readonly rootMargin = "";
-  readonly scrollMargin = "";
-  readonly thresholds = [];
-  disconnect = nothing;
-  observe: () => void = nothing;
-  unobserve = nothing;
-  takeRecords() {
-    return [];
-  }
-}
-
-function installBrowser() {
-  vi.stubGlobal("ResizeObserver", NoObserver);
-  vi.stubGlobal("IntersectionObserver", NoObserver);
-  vi.stubGlobal("matchMedia", (media: string) => ({
-    addEventListener: nothing,
-    addListener: nothing,
-    dispatchEvent: () => false,
-    matches: false,
-    media,
-    onchange: null,
-    removeEventListener: nothing,
-    removeListener: nothing,
-  }));
-}
-
 export async function pass(ms: number) {
   const slice = ms > 60_000 ? 1000 : 250;
 
@@ -836,7 +798,7 @@ export async function pass(ms: number) {
 }
 
 export async function openStudioEditor(options: EditorOptions = {}) {
-  installBrowser();
+  installStudioBrowser(() => Boolean(formStateServer.config));
   clock.savedAt = Date.parse(OPENED);
   serverFunctions.length = 0;
   modifiedSeen.length = 0;
