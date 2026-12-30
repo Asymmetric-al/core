@@ -36,7 +36,7 @@ const TABLE = "private.check_in_drafts";
 const OPERATIONS = "private.check_in_draft_operations";
 
 const ROLLBACK =
-  "supabase/migrations/rollback_20270357366688_al2141_private_check_in.sql";
+  "supabase/migrations/rollback_20270357366691_al2141_private_check_in.sql";
 
 const DAYS = 90;
 const PERSON = "👩🏽‍⚕️";
