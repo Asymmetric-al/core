@@ -1,5 +1,8 @@
 // @vitest-environment jsdom
 
+import { StudioStarterFamilies } from "../../../../apps/admin/src/cms-ui/web-studio/flows/studio-templates";
+import { PAGE_FAMILIES } from "../../../../apps/admin/src/cms/page-family";
+
 import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime";
 import {
   PathnameContext,
@@ -108,6 +111,7 @@ function renderFlow(
   client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   }),
+  families: readonly (typeof PAGE_FAMILIES)[number][] = PAGE_FAMILIES,
 ) {
   const create = vi.fn<(url: string, init?: RequestInit) => Promise<Response>>(
     async () => Response.json({ id: "page-9", collectionSlug: "pages" }),
@@ -151,7 +155,9 @@ function renderFlow(
       <AppRouterContext value={router}>
         <PathnameContext value="/web-studio/pages/new-from-template">
           <SearchParamsContext value={new URLSearchParams(fixture.search)}>
-            <StandardPageFromTemplateView />
+            <StudioStarterFamilies families={families}>
+              <StandardPageFromTemplateView />
+            </StudioStarterFamilies>
           </SearchParamsContext>
         </PathnameContext>
       </AppRouterContext>
@@ -280,6 +286,33 @@ describe("New page from a starter (D-18: WP6 part 2b replaces the page-templates
     await expect(again.text()).resolves.toBe(original);
     client.clear();
   });
+
+  it.each(["missionary-giving", "project"])(
+    "explains an unavailable %s link without loading people or funds",
+    async (key) => {
+      fixture.search = `template=${key}`;
+
+      const { fetchMock, create } = renderFlow(undefined, undefined, [
+        "standard",
+        "article",
+      ]);
+
+      await expect(
+        screen.findByText(/this template is unavailable/i),
+      ).resolves.toBeTruthy();
+
+      fireEvent.click(screen.getByRole("combobox", { name: "Template" }));
+      expect(
+        (await screen.findAllByRole("option")).map(
+          (option) => option.textContent,
+        ),
+      ).toEqual(["Page"]);
+      expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
+        "/api/cms/web-studio/sites",
+      ]);
+      expect(create).not.toHaveBeenCalled();
+    },
+  );
 
   it("offers the three starters without loading a template list, and creates from the one chosen", async () => {
     const { create, fetchMock, form, client } = renderFlow();
@@ -763,7 +796,9 @@ describe("New page from a starter (D-18: WP6 part 2b replaces the page-templates
         <AppRouterContext value={router}>
           <PathnameContext value="/web-studio/pages/new-from-template">
             <SearchParamsContext value={new URLSearchParams("")}>
-              <StandardPageFromTemplateView />
+              <StudioStarterFamilies families={PAGE_FAMILIES}>
+                <StandardPageFromTemplateView />
+              </StudioStarterFamilies>
             </SearchParamsContext>
           </PathnameContext>
         </AppRouterContext>
@@ -1336,7 +1371,9 @@ describe("New page from a starter (D-18: WP6 part 2b replaces the page-templates
               <SearchParamsContext
                 value={new URLSearchParams("template=missionary-giving")}
               >
-                <StandardPageFromTemplateView />
+                <StudioStarterFamilies families={PAGE_FAMILIES}>
+                  <StandardPageFromTemplateView />
+                </StudioStarterFamilies>
               </SearchParamsContext>
             </PathnameContext>
           </AppRouterContext>

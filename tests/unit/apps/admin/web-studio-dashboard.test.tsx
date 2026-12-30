@@ -1,5 +1,8 @@
 // @vitest-environment jsdom
 
+import { StudioStarterFamilies } from "../../../../apps/admin/src/cms-ui/web-studio/flows/studio-templates";
+import { PAGE_FAMILIES } from "../../../../apps/admin/src/cms/page-family";
+
 import { cleanup, render, screen, within } from "@testing-library/react";
 import {
   afterEach,
@@ -60,7 +63,9 @@ const readDocuments = async () => ({ items: [], page: 1, totalDocs: 0 });
 function renderDashboard(data: WebStudioDashboardData) {
   return render(
     <QueryProvider>
-      <WebStudioDashboard data={data} />
+      <StudioStarterFamilies families={PAGE_FAMILIES}>
+        <WebStudioDashboard data={data} />
+      </StudioStarterFamilies>
     </QueryProvider>,
   );
 }

@@ -1125,7 +1125,22 @@ describe("AL-1347 Web Studio save receipts", () => {
 
         const subjectRead = vi.fn(async () =>
           Response.json([
-            { id: subject, public_name: "Welcome", is_active: true },
+            starterKey === "missionary-giving"
+              ? {
+                  id: subject,
+                  public_name: "Welcome",
+                  security_level: "standard",
+                  security_level_source: "confirmed",
+                }
+              : {
+                  id: subject,
+                  public_name: "Welcome",
+                  public_description: null,
+                  is_active: true,
+                  missionary_id: null,
+                  worker_security_level: null,
+                  worker_security_level_source: null,
+                },
           ]),
         );
 

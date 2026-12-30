@@ -21,6 +21,8 @@ const FUND = "21000000-0000-0000-0000-000000000001";
 const RESTRICTED_FUND = "21000000-0000-0000-0000-000000000002";
 
 interface SessionFixture {
+  fault?: "missing" | "incompatible" | "hidden";
+  available: boolean;
   session: boolean | "unavailable";
   rpc: { fn: string; args: unknown }[];
   headers: Record<string, string>;
@@ -28,6 +30,7 @@ interface SessionFixture {
 
 const supabase = vi.hoisted((): SessionFixture => ({
   session: true,
+  available: true,
   rpc: [],
   headers: {},
 }));
@@ -62,6 +65,23 @@ vi.mock("@supabase/ssr", () => ({
           },
         ) => {
           supabase.rpc.push({ fn, args });
+
+          if (supabase.fault === "missing") {
+            return { data: null, error: { code: "PGRST202" } };
+          }
+
+          if (supabase.fault === "incompatible") {
+            return {
+              data: [
+                { id: args.p_missionary_id ?? args.p_fund_id, name: "Private" },
+              ],
+              error: null,
+            };
+          }
+
+          if (supabase.fault === "hidden") {
+            return { data: [], error: null };
+          }
 
           if (fn === "web_studio_missionary_subject") {
             if (
@@ -164,6 +184,8 @@ beforeAll(async () => {
 }, 60_000);
 
 beforeEach(() => {
+  delete supabase.fault;
+  supabase.available = true;
   supabase.session = true;
   supabase.rpc = [];
 });
@@ -194,6 +216,18 @@ async function makeReq({
   payload.config = await (
     await import("../../../apps/admin/payload.config")
   ).default;
+
+  Object.assign(payload, {
+    db: {
+      pool: {
+        query: async () => ({
+          rows: [
+            { missionary: supabase.available, project: supabase.available },
+          ],
+        }),
+      },
+    },
+  });
 
   const find = vi
     .spyOn(payload, "find")
@@ -355,6 +389,48 @@ describe("test 10: starters in code and the create-from-template endpoint", () =
       },
     });
     expect(create.mock.calls[0]?.[0]).not.toHaveProperty("data.tenant");
+  });
+
+  describe.each([
+    { starterKey: "missionary-giving", missionaryId: MISSIONARY },
+    { starterKey: "project", fundId: FUND },
+  ])("$starterKey", (input) => {
+    it.each(["missing", "incompatible"] as const)(
+      "refuses the %s owner response even after a successful gallery check",
+      async (fault) => {
+        supabase.fault = fault;
+        const result = await respond({ body: input });
+        expect(result.status).toBe(503);
+        expect(result.body.error).toMatch(/template.*unavailable/i);
+        expect(result.create).not.toHaveBeenCalled();
+      },
+    );
+
+    it("checks the contract again on direct submission and leaves ordinary starts working", async () => {
+      supabase.available = false;
+      const result = await respond({ body: input });
+      expect(result.status).toBe(503);
+      expect(result.create).not.toHaveBeenCalled();
+
+      for (const starterKey of ["standard", "article"]) {
+        const ordinary = await respond({
+          body: { starterKey, title: "News", slug: "news" },
+        });
+
+        expect(ordinary.status).toBe(200);
+        expect(ordinary.create).toHaveBeenCalledOnce();
+      }
+
+      expect(supabase.rpc).toEqual([]);
+    });
+
+    it("does not disclose whether an unavailable record exists", async () => {
+      supabase.fault = "hidden";
+      const result = await respond({ body: input });
+      expect(result.status).toBe(404);
+      expect(result.body.error).toMatch(/missionary|fund/i);
+      expect(result.create).not.toHaveBeenCalled();
+    });
   });
 
   it("names a missionary page from web_studio_missionary_subject public_name on the caller's own session", async () => {

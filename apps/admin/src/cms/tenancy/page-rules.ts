@@ -10,7 +10,13 @@ import {
 import { isWebStudioUnavailable } from "../auth/web-studio-refusal";
 import { articleRefusals, isPageFamily } from "../page-family";
 import { isServicePortRequest } from "../ports/service-port";
-import { openCoreSession, readFund, readMissionary } from "./core-session";
+import { availableStarterFamilies } from "../starters";
+import {
+  TEMPLATE_UNAVAILABLE,
+  openCoreSession,
+  readFund,
+  readMissionary,
+} from "./core-session";
 import { CANONICAL_UUID, idOf } from "./reference-guard";
 
 import type { JsonBodyValue } from "../../../lib/value-guards";
@@ -380,6 +386,10 @@ export const pageFamilyRule: DocumentRule = async ({
     }
 
     return checks.map((path) => ({ path, message: NO_SESSION }));
+  }
+
+  if (!(await availableStarterFamilies(req.payload)).includes(family)) {
+    return checks.map((path) => ({ path, message: TEMPLATE_UNAVAILABLE }));
   }
 
   if (checks.includes("missionaryId") && isString(missionaryId)) {

@@ -201,12 +201,23 @@ async function judge(
   {
     user = actor,
     cookie = "sb-token=1",
-  }: { user?: typeof actor | null; cookie?: string } = {},
+    available = true,
+  }: { user?: typeof actor | null; cookie?: string; available?: boolean } = {},
 ) {
   const payload = new BasePayload();
   payload.config = await (
     await import("../../../apps/admin/payload.config")
   ).default;
+
+  Object.assign(payload, {
+    db: {
+      pool: {
+        query: async () => ({
+          rows: [{ missionary: available, project: available }],
+        }),
+      },
+    },
+  });
 
   const req = await createPayloadRequest({
     payload,
@@ -315,6 +326,18 @@ describe("test 6: each page family's rule, checked on the caller's own session",
   it("keeps a standard page with neither reference", async () => {
     await expect(judge({ family: "standard" })).resolves.toEqual([]);
   });
+
+  it.each([
+    { family: "missionary", missionaryId: MISSIONARY },
+    { family: "project", fundId: FUND },
+  ])(
+    "refuses a direct $family create without a compatible owner",
+    async (data) => {
+      const refusals = await judge(data, { available: false });
+      expect(refusals).toHaveLength(1);
+      expect(refusals[0]?.message).toMatch(/template.*unavailable/i);
+    },
+  );
 
   it("keeps the organization's own missionary and fund, read with both scope headers", async () => {
     await expect(

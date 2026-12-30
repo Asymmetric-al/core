@@ -1,5 +1,7 @@
 import { createHash } from "node:crypto";
 
+import { PAGE_FAMILIES } from "../page-family";
+import { readStarterContracts } from "../ports/service-port";
 import { STARTER_SEEDS } from "./catalog";
 import type { DocumentRule } from "../tenancy/tenant-scoped";
 import type { StarterSeed } from "./catalog";
@@ -30,6 +32,17 @@ export const PAGE_STARTERS: readonly PageStarter[] = Object.freeze(
     });
   }),
 );
+
+export async function availableStarterFamilies(
+  payload: PayloadRequest["payload"],
+) {
+  const contracts = await readStarterContracts(payload);
+
+  return PAGE_FAMILIES.filter(
+    (family) =>
+      family === "standard" || family === "article" || contracts[family],
+  );
+}
 
 export function findPageStarter(key: string): PageStarter | null {
   return PAGE_STARTERS.find((starter) => starter.key === key) ?? null;

@@ -1,5 +1,8 @@
 // @vitest-environment jsdom
 
+import { StudioStarterFamilies } from "../../../../apps/admin/src/cms-ui/web-studio/flows/studio-templates";
+import { PAGE_FAMILIES } from "../../../../apps/admin/src/cms/page-family";
+
 import { isDeepStrictEqual } from "node:util";
 import NextLink from "next/link";
 import {
@@ -80,7 +83,9 @@ const recentDocs = vi.fn(async (call: unknown) => {
   return { items: [], page: 1, totalDocs: 0 };
 });
 
-async function renderGallery() {
+async function renderGallery(
+  families: readonly (typeof PAGE_FAMILIES)[number][] = PAGE_FAMILIES,
+) {
   const searchParams = new URLSearchParams(fixture.search);
 
   const session = vi.fn(async (url: string, init?: RequestInit) => {
@@ -151,7 +156,9 @@ async function renderGallery() {
   rerender(
     <PathnameContext value={pathname}>
       <SearchParamsContext value={searchParams}>
-        <TemplateGalleryView />
+        <StudioStarterFamilies families={families}>
+          <TemplateGalleryView />
+        </StudioStarterFamilies>
       </SearchParamsContext>
     </PathnameContext>,
   );
@@ -164,7 +171,19 @@ afterEach(() => {
 });
 
 describe("the starter gallery (D-18: WP6 part 2b replaces the page-templates collection, its thumbnails and New template with four starters in code)", () => {
-  it("lists the three starters as cards that start New page with the matching starter, loading nothing", async () => {
+  it("offers only Page and Article without confirmed owner contracts", async () => {
+    await renderGallery(["standard", "article"]);
+    expect(
+      screen
+        .getAllByRole("article")
+        .map((card) => within(card).getByRole("heading").textContent),
+    ).toEqual(["Page", "Article"]);
+    expect(
+      screen.queryByRole("link", { name: /giving page|project page/i }),
+    ).toBeNull();
+  });
+
+  it("lists the four starters as cards that start New page with the matching starter, loading nothing", async () => {
     await renderGallery();
     const cards = screen.getAllByRole("article");
     expect(

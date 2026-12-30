@@ -170,5 +170,24 @@ test.describe("@cms Web Studio templates gallery (D-18: WP6 part 2b keys a Web S
     await expect(
       page.getByRole("heading", { name: /template/i }).first(),
     ).toBeVisible();
+
+    const cards = page.getByRole("article");
+
+    await expect(cards.getByRole("heading")).toHaveText([
+      "Page",
+      "Article",
+      "Missionary giving page",
+      "Project page",
+    ]);
+
+    await cards
+      .filter({
+        has: page.getByRole("heading", { name: "Article", exact: true }),
+      })
+      .getByRole("link", { name: /Use template/ })
+      .click();
+    await expect(
+      page.getByRole("heading", { name: "New article" }),
+    ).toBeVisible();
   });
 });

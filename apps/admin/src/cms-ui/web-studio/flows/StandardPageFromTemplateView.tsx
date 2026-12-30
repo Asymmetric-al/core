@@ -58,7 +58,7 @@ import {
 import {
   STUDIO_TEMPLATES,
   StudioTemplateField,
-  findStudioTemplate,
+  useStudioTemplates,
 } from "./studio-templates";
 import { buildWebStudioCreateFromTemplateUrl } from "./web-studio-create-api";
 
@@ -293,17 +293,19 @@ function StandardPageFromTemplateViewContent() {
   const [slugEdited, setSlugEdited] = useState(false);
   const [isCreated, setIsCreated] = useState(false);
   const fieldErrors = useStudioFieldErrors(FIELD_IDS);
-  const [onlyTemplate] = STUDIO_TEMPLATES;
+  const templates = useStudioTemplates();
+  const preselected = templates.find((item) => item.id === templateParam);
 
-  const defaultTemplateId =
-    STUDIO_TEMPLATES.length === 1 && onlyTemplate ? onlyTemplate.id : "";
+  const template =
+    preselected ?? templates.find((item) => item.id === chosenTemplateId);
 
-  const templateId =
-    (findStudioTemplate(templateParam) ? templateParam : "") ||
-    chosenTemplateId ||
-    defaultTemplateId;
+  const templateId = template?.id ?? "";
 
-  const template = findStudioTemplate(templateId);
+  const unavailable =
+    !template && STUDIO_TEMPLATES.some((item) => item.id === templateParam)
+      ? "This template is unavailable right now. Choose another template or try again later."
+      : null;
+
   const family = template?.family ?? "standard";
   const article = family === "article";
   const ordinary = family === "standard" || article;
@@ -583,7 +585,7 @@ function StandardPageFromTemplateViewContent() {
           : "A template is copied once. Later changes to it don't change your page."
       }
       cancelHref="/web-studio/collections/pages"
-      error={retryMessage ?? submitError}
+      error={retryMessage ?? submitError ?? unavailable}
       submitRef={submitButton}
       submitLabel={retry ? "Try again" : "Create draft"}
       isSubmitting={isSubmitting || isCreated}

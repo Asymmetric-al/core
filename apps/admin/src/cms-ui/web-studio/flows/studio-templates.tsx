@@ -3,7 +3,7 @@
 import { buttonVariants } from "@asym/ui/components/shadcn/button";
 import { FieldTitle } from "@asym/ui/components/shadcn/field";
 import { LayoutTemplate } from "lucide-react";
-import { useId } from "react";
+import { createContext, useContext, useId } from "react";
 
 import { StudioSelectField } from "./studio-flow-frame";
 import { STARTER_SEEDS } from "../../../cms/starters/catalog";
@@ -40,7 +40,28 @@ export const STUDIO_PAGE_FAMILIES: Record<
   },
 };
 
-export { PAGE_FAMILIES as STUDIO_PAGE_FAMILY_LIST } from "../../../cms/page-family";
+const StarterFamilies = createContext<readonly PageFamily[]>([
+  "standard",
+  "article",
+]);
+
+export function StudioStarterFamilies({
+  families,
+  children,
+}: {
+  families: readonly PageFamily[];
+  children: React.ReactNode;
+}) {
+  return <StarterFamilies value={families}>{children}</StarterFamilies>;
+}
+
+export function useStudioTemplates() {
+  const families = useContext(StarterFamilies);
+
+  return STUDIO_TEMPLATES.filter((template) =>
+    families.includes(template.family),
+  );
+}
 
 export function pageFamilyLabel(family: string | undefined): string | null {
   if (!family) {
@@ -60,10 +81,6 @@ export const STUDIO_TEMPLATES: readonly StudioTemplateDoc[] = STARTER_SEEDS.map(
   }),
 );
 
-export function findStudioTemplate(id: string): StudioTemplateDoc | null {
-  return STUDIO_TEMPLATES.find((template) => template.id === id) ?? null;
-}
-
 export function StudioTemplateField({
   id,
   preselectedTemplateId,
@@ -82,7 +99,8 @@ export function StudioTemplateField({
   error?: string;
 }) {
   const titleId = useId();
-  const chosen = findStudioTemplate(preselectedTemplateId);
+  const templates = useStudioTemplates();
+  const chosen = templates.find((item) => item.id === preselectedTemplateId);
 
   if (chosen) {
     return (
@@ -126,7 +144,7 @@ export function StudioTemplateField({
       id={id}
       label="Template"
       disabled={disabled}
-      items={STUDIO_TEMPLATES.flatMap((template) =>
+      items={templates.flatMap((template) =>
         template.family === "article"
           ? []
           : [

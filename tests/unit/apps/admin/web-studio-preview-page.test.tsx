@@ -212,7 +212,17 @@ async function installSession() {
 
           return Response.json(
             openFunds.has(fund)
-              ? [{ id: fund, public_name: "Fund", is_active: true }]
+              ? [
+                  {
+                    id: fund,
+                    public_name: "Fund",
+                    is_active: true,
+                    public_description: null,
+                    missionary_id: null,
+                    worker_security_level: null,
+                    worker_security_level_source: null,
+                  },
+                ]
               : [],
           );
         }

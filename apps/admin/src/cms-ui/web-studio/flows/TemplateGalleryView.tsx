@@ -31,8 +31,7 @@ import { Suspense } from "react";
 import { StudioFlowLoading } from "./studio-flow-loading";
 import {
   STUDIO_PAGE_FAMILIES,
-  STUDIO_PAGE_FAMILY_LIST,
-  STUDIO_TEMPLATES,
+  useStudioTemplates,
   pageFamilyLabel,
 } from "./studio-templates";
 import { Link, useSearchParams } from "../routing";
@@ -82,7 +81,7 @@ function FamilyFilter({
 }) {
   const options = [
     { value: "", label: "All" },
-    ...STUDIO_PAGE_FAMILY_LIST.map((value) => ({
+    ...useStudioTemplates().map(({ family: value }) => ({
       value,
       label: STUDIO_PAGE_FAMILIES[value].label,
     })),
@@ -173,7 +172,7 @@ function TemplateGalleryViewContent() {
   const familyFilter = searchParams.get("family") ?? "";
   const missionaryContext = searchParams.get("missionaryId");
 
-  const filtered = STUDIO_TEMPLATES.filter(
+  const filtered = useStudioTemplates().filter(
     (template) => !familyFilter || template.family === familyFilter,
   );
 

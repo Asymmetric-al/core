@@ -1,6 +1,6 @@
 import { ApiHttpError } from "@asym/api/shared/http-errors";
 import { defaultRichTextValue } from "@payloadcms/richtext-lexical";
-import { ValidationError } from "payload";
+import { APIError, ValidationError } from "payload";
 import { z } from "zod";
 
 import { isJsonBodyArray, isJsonBodyRecord } from "../../lib/value-guards";
@@ -18,8 +18,13 @@ import {
   actorFindOne,
   requireEditingActor,
 } from "./ports/actor-port";
-import { findPageStarter, startingTemplateByRequest } from "./starters";
 import {
+  availableStarterFamilies,
+  findPageStarter,
+  startingTemplateByRequest,
+} from "./starters";
+import {
+  TEMPLATE_UNAVAILABLE,
   openCoreSession,
   readFund,
   readMissionary,
@@ -179,6 +184,13 @@ async function resolveTarget(
       response: isWebStudioUnavailable(req)
         ? webStudioUnavailableResponse()
         : jsonResponse({ error: NO_SESSION_MESSAGE }, 403),
+    };
+  }
+
+  if (!(await availableStarterFamilies(req.payload)).includes(family)) {
+    return {
+      ok: false,
+      response: jsonResponse({ error: TEMPLATE_UNAVAILABLE }, 503),
     };
   }
 
@@ -497,8 +509,20 @@ export const webStudioCreateFromTemplateEndpoint: Endpoint = {
       return jsonResponse({ error: "Invalid request body" }, 400);
     }
 
-    return await createWithReceipt(req, parsed, () =>
-      createFromTemplate(req, parsed),
-    );
+    try {
+      return await createWithReceipt(req, parsed, () =>
+        createFromTemplate(req, parsed),
+      );
+    } catch (error) {
+      if (
+        error instanceof APIError &&
+        error.status === 503 &&
+        error.message === TEMPLATE_UNAVAILABLE
+      ) {
+        return jsonResponse({ error: TEMPLATE_UNAVAILABLE }, 503);
+      }
+
+      throw error;
+    }
   },
 };

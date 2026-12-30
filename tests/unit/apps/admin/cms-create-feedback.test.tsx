@@ -1,5 +1,8 @@
 // @vitest-environment jsdom
 
+import { StudioStarterFamilies } from "../../../../apps/admin/src/cms-ui/web-studio/flows/studio-templates";
+import { PAGE_FAMILIES } from "../../../../apps/admin/src/cms/page-family";
+
 import {
   act,
   cleanup,
@@ -188,7 +191,9 @@ function renderFlow() {
         <PathnameContext.Provider value="/web-studio/new">
           <SearchParamsContext.Provider value={adapter.searchParams}>
             <RouterAdapterContext.Provider value={adapter}>
-              <StandardPageFromTemplateView />
+              <StudioStarterFamilies families={PAGE_FAMILIES}>
+                <StandardPageFromTemplateView />
+              </StudioStarterFamilies>
             </RouterAdapterContext.Provider>
           </SearchParamsContext.Provider>
         </PathnameContext.Provider>
