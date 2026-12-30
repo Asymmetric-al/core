@@ -1,8 +1,10 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   bodyFromPageCopy,
   copyFetchBodies,
+  pairAnswers,
+  takeCopies,
   trackOpenDocument,
 } from "../../e2e/helpers/received-bodies";
 
@@ -181,6 +183,131 @@ describe("the copies a page keeps of what it fetched", () => {
     expect(server.asked).toEqual([]);
     expect(window.__asymReceived).toEqual([]);
     expect(window.__asymAwaiting).toBe(0);
+  });
+});
+
+describe("taking the copies out of the page", () => {
+  const LIMIT = 5000;
+  const POLL = "http://127.0.0.1/api/assignment";
+  const ADDRESS = "POST http://127.0.0.1/web-studio";
+  let page: Pick<Window, "__asymReceived" | "__asymAwaiting">;
+
+  const takeAsThePageHandsThemOver = async () =>
+    structuredClone(await takeCopies(LIMIT));
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    page = { __asymAwaiting: 0, __asymReceived: [] };
+    vi.stubGlobal("window", page);
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  it("leaves a poll whole that answers right after the last look", async () => {
+    const first = copy({ text: "first" });
+    const poll = copy({ url: POLL, done: false });
+    page.__asymReceived = [first];
+
+    const taken = takeAsThePageHandsThemOver();
+    page.__asymReceived.push(poll);
+
+    await expect(taken).resolves.toEqual([first]);
+
+    const next = takeAsThePageHandsThemOver();
+    Object.assign(poll, { text: "poll", done: true });
+    await vi.advanceTimersByTimeAsync(LIMIT);
+
+    await expect(next).resolves.toEqual([copy({ url: POLL, text: "poll" })]);
+  });
+
+  it("waits for a poll that began while an earlier answer was still being read", async () => {
+    const first = copy({ done: false });
+    const poll = copy({ url: POLL, done: false });
+    page.__asymReceived = [first];
+
+    const taken = takeAsThePageHandsThemOver();
+    page.__asymAwaiting = 1;
+    Object.assign(first, { text: "first", done: true });
+    await vi.advanceTimersByTimeAsync(1000);
+
+    page.__asymAwaiting = 0;
+    page.__asymReceived.push(poll);
+    await vi.advanceTimersByTimeAsync(1000);
+    Object.assign(poll, { text: "poll", done: true });
+    await vi.advanceTimersByTimeAsync(1000);
+
+    await expect(taken).resolves.toEqual([
+      copy({ text: "first" }),
+      copy({ url: POLL, text: "poll" }),
+    ]);
+  });
+
+  it("hands over an answer that never came whole, and the audit calls it unread", async () => {
+    page.__asymReceived = [copy({ text: "half", done: false })];
+
+    const taken = takeAsThePageHandsThemOver();
+    await vi.advanceTimersByTimeAsync(LIMIT);
+    const [half] = await taken;
+
+    expect(bodyFromPageCopy(response, half)).toEqual({
+      ...response,
+      unread: "the page had not received it whole",
+    });
+  });
+
+  it("looks again for the copy of an answer that was reported after the page handed over", async () => {
+    const reported = [{ ...response, key: ADDRESS }];
+    page.__asymReceived = [copy({ text: "first" })];
+
+    const copies = vi.fn(async () => {
+      const taken = await takeAsThePageHandsThemOver();
+
+      if (copies.mock.calls.length === 1) {
+        reported.push({ key: `GET ${POLL}`, status: 200, url: POLL });
+        page.__asymReceived = [
+          copy({ method: "GET", url: POLL, text: "poll" }),
+        ];
+      }
+
+      return taken;
+    });
+
+    const paired = pairAnswers({
+      answered: () => reported.splice(0),
+      copies,
+      limit: LIMIT,
+    });
+
+    await vi.advanceTimersByTimeAsync(LIMIT);
+
+    await expect(paired).resolves.toEqual({
+      bodies: [
+        { ...response, text: "first" },
+        { status: 200, text: "poll", url: POLL },
+      ],
+      unclaimed: [],
+    });
+  });
+
+  it("calls an answer unread whose copy never comes, and keeps the copies nobody reported", async () => {
+    const reported = [{ ...response, key: ADDRESS }];
+    page.__asymReceived = [copy({ url: POLL, text: "poll" })];
+
+    const paired = pairAnswers({
+      answered: () => reported.splice(0),
+      copies: takeAsThePageHandsThemOver,
+      limit: LIMIT,
+    });
+
+    await vi.advanceTimersByTimeAsync(LIMIT);
+
+    await expect(paired).resolves.toEqual({
+      bodies: [{ ...response, unread: "no copy of it in the page" }],
+      unclaimed: [copy({ url: POLL, text: "poll" })],
+    });
   });
 });
 

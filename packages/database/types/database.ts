@@ -507,9 +507,16 @@ export interface ParkedProviderResolution {
 
 export type ParkedMessageSettlement =
   | "already_recorded"
+  | "refunds_fit"
   | "outside_core"
   | "no_money_moved"
   | "superseded";
+
+export interface KnownRefundOfMessage {
+  amount?: MoneyCents;
+  on?: string;
+  state: string;
+}
 
 export interface ParkedProviderMessage {
   what: "refund" | "refund_total" | "dispute";
@@ -540,6 +547,9 @@ export interface ParkedProviderMessage {
   giftAmount?: MoneyCents;
   giftCurrency?: string;
   giftLowered?: boolean;
+  countedRefunds?: KnownRefundOfMessage[];
+  otherRefunds?: KnownRefundOfMessage[];
+  returnedBy?: { amount?: MoneyCents; failedAt?: string };
   contributionId?: string;
   seen: string;
 }
