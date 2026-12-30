@@ -15,6 +15,7 @@ import {
   refuseServiceWorker,
   STAFF_EXEMPT_PATHS,
   STAFF_READ_ONLY_EXEMPT_PREFIXES,
+  withoutCookies,
   withoutFrontHeaders,
 } from "@asym/auth/front";
 import { answerAdmittedRedirect } from "@asym/auth/legacy-redirects";
@@ -63,6 +64,12 @@ export async function dataToolsPage(
   });
 }
 
+const PROGRAM_PATHS = [
+  "/.well-known/oauth-authorization-server",
+  "/oauth/token",
+  "/oauth/revoke",
+];
+
 const authProxy = createAuthMiddleware({
   publicRoutes: [
     "/auth/callback",
@@ -74,6 +81,7 @@ const authProxy = createAuthMiddleware({
     "/api/auth/demo-account",
     "/no-access",
     "/boneyard",
+    ...PROGRAM_PATHS,
   ],
   protectedRoutePrefixes: ["/"],
   loginPath: "/login",
@@ -84,6 +92,7 @@ const authProxy = createAuthMiddleware({
   allowedRoles: ["staff", "admin"],
   resolveUserRole: resolveUserRoleFromDatabase,
   tenantAddress: true,
+  organizationChoicePaths: ["/oauth/authorize"],
   webStudio: { readCookie: readWebStudioTenantCookie },
   resolvePage: async (page) => await dataToolsPage(page),
 });
@@ -92,7 +101,13 @@ async function authorize(
   request: NextRequest,
   parseAddress: typeof parseTenantAddress,
 ) {
-  const response = await authProxy(request, undefined, parseAddress);
+  const response = await authProxy(
+    PROGRAM_PATHS.includes(request.nextUrl.pathname)
+      ? withoutCookies(request)
+      : request,
+    undefined,
+    parseAddress,
+  );
 
   const provider = returningFrom(request);
 

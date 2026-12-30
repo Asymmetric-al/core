@@ -18,6 +18,7 @@ import {
   reportResultOf,
 } from "../admin/accounting/reports-results";
 import type { ReadAnswer } from "../admin/accounting/reports-results";
+import type { CodeExchange, Renewal } from "../agent-access";
 import {
   ACCOUNTING_REPORT_GAPS_READ,
   ACCOUNTING_REPORT_READ,
@@ -58,7 +59,7 @@ const ERROR_CODE = /^(?:[0-9A-Z]{5}|PGRST[0-9X]\d{2})$/;
 
 const MOST_PATHS = 10;
 
-export class AgentReadsUnavailableError extends Error {
+export class AgentAccessUnavailableError extends Error {
   readonly reason:
     | "no_client"
     | "no_answer"
@@ -68,11 +69,11 @@ export class AgentReadsUnavailableError extends Error {
   readonly paths: readonly string[];
 
   constructor(
-    reason: AgentReadsUnavailableError["reason"],
+    reason: AgentAccessUnavailableError["reason"],
     { code = null, cause }: { code?: string | null; cause?: unknown } = {},
   ) {
-    super("Core's reads for agents are unavailable.");
-    this.name = "AgentReadsUnavailableError";
+    super("Core's access for agents is unavailable.");
+    this.name = "AgentAccessUnavailableError";
     this.reason = reason;
     this.code = code !== null && ERROR_CODE.test(code) ? code : null;
     this.paths =
@@ -82,10 +83,21 @@ export class AgentReadsUnavailableError extends Error {
   }
 }
 
-type AgentRpcName =
-  | "take_agent_request"
-  | "agent_read_accounting_report"
-  | "agent_read_accounting_report_gaps";
+const READ_LIMIT_MS = 6000;
+
+const EXCHANGE_LIMIT_MS = 9000;
+
+const CALL_LIMIT_MS = {
+  take_agent_request: READ_LIMIT_MS,
+  agent_read_accounting_report: READ_LIMIT_MS,
+  agent_read_accounting_report_gaps: READ_LIMIT_MS,
+  exchange_agent_code: EXCHANGE_LIMIT_MS,
+  exchange_agent_refresh: EXCHANGE_LIMIT_MS,
+  end_agent_connection_by_token: EXCHANGE_LIMIT_MS,
+  trim_agent_credentials: EXCHANGE_LIMIT_MS,
+} as const;
+
+type AgentRpcName = keyof typeof CALL_LIMIT_MS;
 
 interface AbortableRpcClient {
   rpc: <FnName extends RpcFunctionName>(
@@ -98,11 +110,7 @@ interface AbortableRpcClient {
   };
 }
 
-const CALL_LIMIT_MS = 6000;
-
 const NOBODY_ANSWERED = 0;
-
-const signalForCall = () => AbortSignal.timeout(CALL_LIMIT_MS);
 
 interface Returned {
   readonly data: Json;
@@ -116,7 +124,7 @@ async function callDatabase<FnName extends AgentRpcName>(
   const { client } = getAdminClient();
 
   if (!client) {
-    throw new AgentReadsUnavailableError("no_client");
+    throw new AgentAccessUnavailableError("no_client");
   }
 
   const functions: AbortableRpcClient = client;
@@ -124,21 +132,23 @@ async function callDatabase<FnName extends AgentRpcName>(
   try {
     const { data, error, status } = await functions
       .rpc(name, args)
-      .abortSignal(signalForCall());
+      .abortSignal(AbortSignal.timeout(CALL_LIMIT_MS[name]));
 
     if (status !== NOBODY_ANSWERED) {
       return { data, code: error ? error.code : null };
     }
   } catch {
-    throw new AgentReadsUnavailableError("no_answer");
+    throw new AgentAccessUnavailableError("no_answer");
   }
 
-  throw new AgentReadsUnavailableError("no_answer");
+  throw new AgentAccessUnavailableError("no_answer");
 }
 
 const LOCK_NOT_AVAILABLE = "55P03";
 
 const QUERY_CANCELED = "57014";
+
+const DEADLOCK_DETECTED = "40P01";
 
 const refusedRow = z.strictObject({
   outcome: z.literal("agent_refused"),
@@ -154,8 +164,12 @@ const admissionRow = z.discriminatedUnion("outcome", [
   refusedRow,
 ]);
 
+const byteaOf = (digest: Buffer) => `\\x${digest.toString("hex")}`;
+
 const callerOf = ({ token, address }: AgentRequest) => ({
-  p_access_digest: `\\x${createHash("sha256").update(token, "utf-8").digest("hex")}`,
+  p_access_digest: byteaOf(
+    createHash("sha256").update(token, "utf-8").digest(),
+  ),
   p_address: address,
 });
 
@@ -169,13 +183,13 @@ async function stoppedByLimit(caller: Caller): Promise<AgentStopped | null> {
   }
 
   if (code !== null) {
-    throw new AgentReadsUnavailableError("database_error", { code });
+    throw new AgentAccessUnavailableError("database_error", { code });
   }
 
   const admission = admissionRow.safeParse(data);
 
   if (!admission.success) {
-    throw new AgentReadsUnavailableError("unknown_answer", {
+    throw new AgentAccessUnavailableError("unknown_answer", {
       cause: admission.error,
     });
   }
@@ -242,7 +256,7 @@ async function readForAgent<Named extends OpenRead>(
   }
 
   if (code !== null) {
-    throw new AgentReadsUnavailableError("database_error", { code });
+    throw new AgentAccessUnavailableError("database_error", { code });
   }
 
   const refused = refusedRow.safeParse(data);
@@ -254,14 +268,14 @@ async function readForAgent<Named extends OpenRead>(
   const result = answerOf(data);
 
   if (result.outcome === "unavailable") {
-    throw new AgentReadsUnavailableError("unknown_answer", result);
+    throw new AgentAccessUnavailableError("unknown_answer", result);
   }
 
   if (result.outcome === "answered") {
     const promised = entry.answer.safeParse(result.answer);
 
     if (!promised.success) {
-      throw new AgentReadsUnavailableError("unknown_answer", {
+      throw new AgentAccessUnavailableError("unknown_answer", {
         cause: promised.error,
       });
     }
@@ -317,4 +331,179 @@ export async function readReportGapsForAgent(
       }),
     answerOf: (data) => gapsAnswerOf(gapsResultOf({ data, error: null })),
   });
+}
+
+export interface NewTokenDigests {
+  readonly access: Buffer;
+  readonly refresh: Buffer;
+}
+
+export type AgentExchange =
+  | {
+      readonly outcome: "issued";
+      readonly scope: readonly string[];
+      readonly accessExpiresAt: string;
+    }
+  | { readonly outcome: "credential" }
+  | { readonly outcome: "right" }
+  | { readonly outcome: "busy" }
+  | {
+      readonly outcome: "wait";
+      readonly because: "limit" | "paused";
+      readonly retryAfterSeconds: number;
+    };
+
+const exchangeRow = z.discriminatedUnion("outcome", [
+  z.strictObject({
+    outcome: z.literal("issued"),
+    scope: z.array(z.string()).min(1),
+    access_expires_at: z.iso.datetime({ offset: true }),
+  }),
+  z.strictObject({
+    outcome: z.literal("wait"),
+    because: z.enum(["limit", "paused"]),
+    retry_after_seconds: z.number().int().positive(),
+  }),
+  z.strictObject({
+    outcome: z.literal("agent_refused"),
+    reason: z.enum(["credential", "right"]),
+  }),
+]);
+
+const PASSES_BY_ITSELF = new Set<string | null>([
+  LOCK_NOT_AVAILABLE,
+  QUERY_CANCELED,
+  DEADLOCK_DETECTED,
+]);
+
+const isBusy = (code: string | null) => PASSES_BY_ITSELF.has(code);
+
+function exchangeOf({ data, code }: Returned): AgentExchange {
+  if (isBusy(code)) {
+    return { outcome: "busy" };
+  }
+
+  if (code !== null) {
+    throw new AgentAccessUnavailableError("database_error", { code });
+  }
+
+  const answer = exchangeRow.safeParse(data);
+
+  if (!answer.success) {
+    throw new AgentAccessUnavailableError("unknown_answer", {
+      cause: answer.error,
+    });
+  }
+
+  switch (answer.data.outcome) {
+    case "issued": {
+      return {
+        outcome: "issued",
+        scope: answer.data.scope,
+        accessExpiresAt: answer.data.access_expires_at,
+      };
+    }
+
+    case "wait": {
+      return {
+        outcome: "wait",
+        because: answer.data.because,
+        retryAfterSeconds: answer.data.retry_after_seconds,
+      };
+    }
+
+    case "agent_refused": {
+      return { outcome: answer.data.reason };
+    }
+
+    default: {
+      return answer.data satisfies never;
+    }
+  }
+}
+
+export async function exchangeAgentCode(
+  digest: Buffer,
+  asked: Omit<CodeExchange, "grant" | "digest"> | null,
+  issue: NewTokenDigests | null,
+): Promise<AgentExchange> {
+  return exchangeOf(
+    await callDatabase("exchange_agent_code", {
+      p_code_digest: byteaOf(digest),
+      p_client_id: asked?.clientId ?? null,
+      p_redirect_uri: asked?.redirectUri ?? null,
+      p_challenge: asked?.challenge ?? null,
+      p_address: asked?.host ?? null,
+      p_access_digest: issue && byteaOf(issue.access),
+      p_refresh_digest: issue && byteaOf(issue.refresh),
+    }),
+  );
+}
+
+export async function exchangeAgentRefresh(
+  digest: Buffer,
+  asked: Pick<Renewal, "clientId" | "host"> | null,
+  issue: NewTokenDigests | null,
+): Promise<AgentExchange> {
+  return exchangeOf(
+    await callDatabase("exchange_agent_refresh", {
+      p_refresh_digest: byteaOf(digest),
+      p_client_id: asked?.clientId ?? null,
+      p_address: asked?.host ?? null,
+      p_access_digest: issue && byteaOf(issue.access),
+      p_new_refresh_digest: issue && byteaOf(issue.refresh),
+    }),
+  );
+}
+
+const doneRow = z.strictObject({ outcome: z.literal("done") });
+
+export async function endAgentConnectionByToken(
+  digest: Buffer,
+  clientId: string,
+): Promise<"done" | "busy"> {
+  const { data, code } = await callDatabase("end_agent_connection_by_token", {
+    p_digest: byteaOf(digest),
+    p_client_id: clientId,
+  });
+
+  if (isBusy(code)) {
+    return "busy";
+  }
+
+  if (code !== null) {
+    throw new AgentAccessUnavailableError("database_error", { code });
+  }
+
+  const answer = doneRow.safeParse(data);
+
+  if (!answer.success) {
+    throw new AgentAccessUnavailableError("unknown_answer", {
+      cause: answer.error,
+    });
+  }
+
+  return answer.data.outcome;
+}
+
+const TRIMMED_AT_ONCE = 500;
+
+export async function trimAgentCredentials(): Promise<number> {
+  const { data, code } = await callDatabase("trim_agent_credentials", {
+    p_limit: TRIMMED_AT_ONCE,
+  });
+
+  if (code !== null) {
+    throw new AgentAccessUnavailableError("database_error", { code });
+  }
+
+  const removed = z.number().int().nonnegative().safeParse(data);
+
+  if (!removed.success) {
+    throw new AgentAccessUnavailableError("unknown_answer", {
+      cause: removed.error,
+    });
+  }
+
+  return removed.data;
 }
