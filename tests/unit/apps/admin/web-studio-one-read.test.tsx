@@ -1,6 +1,14 @@
 // @vitest-environment jsdom
 import { cleanup, render } from "@testing-library/react";
-import { afterAll, beforeAll, expect, test, vi } from "vitest";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  expect,
+  test,
+  vi,
+} from "vitest";
 
 const signalOf = (person: string) => `session-of-${person}`;
 
@@ -56,8 +64,17 @@ beforeAll(() => {
   window.sessionStorage.clear();
 });
 
-afterAll(() => {
+beforeEach(() => {
+  reads.length = 0;
+  sent.length = 0;
+  underlyingFetch.mockClear();
+});
+
+afterEach(() => {
   cleanup();
+});
+
+afterAll(() => {
   vi.restoreAllMocks();
   jsdom.cookieJar.setCookieSync(
     "asym-session=; max-age=0; path=/",
@@ -66,7 +83,7 @@ afterAll(() => {
   vi.unstubAllGlobals();
 });
 
-test("a session that changes between two cookie reads never sends a REST call without the document's claims (D-18, AL-2671 N6 PR 1: the reads are of the tab signal)", async () => {
+async function openDocument() {
   const { WebStudioDocument } =
     await import("../../../../apps/admin/src/cms-ui/web-studio/shell/web-studio-document");
 
@@ -82,6 +99,10 @@ test("a session that changes between two cookie reads never sends a REST call wi
       <p>pages</p>
     </WebStudioDocument>,
   );
+}
+
+test("a session that changes between two cookie reads never sends a REST call without the document's claims (D-18, AL-2671 N6 PR 1: the reads are of the tab signal)", async () => {
+  await openDocument();
 
   reads.push(
     signalOf(PERSON_A),
@@ -89,14 +110,11 @@ test("a session that changes between two cookie reads never sends a REST call wi
     signalOf(PERSON_B),
     signalOf(PERSON_B),
   );
-  await window.fetch("/web-studio/api/pages/7?draft=true", {
-    method: "PATCH",
-    body: "{}",
-  });
+  await window.fetch("/web-studio/api/pages/7?draft=true");
 
   expect(underlyingFetch).toHaveBeenCalledExactlyOnceWith(
     "/web-studio/api/pages/7?draft=true",
-    expect.objectContaining({ method: "PATCH", body: "{}" }),
+    expect.anything(),
   );
   expect(reads).toHaveLength(3);
 
@@ -104,4 +122,18 @@ test("a session that changes between two cookie reads never sends a REST call wi
     expect(headers.get("x-asym-assignment")).toBe(SCOPE.assignmentId);
     expect(headers.get("x-asym-tenant")).toBe(SCOPE.tenantId);
   }
+});
+
+test("a save waits for its turn, so it isn't sent at all once somebody else is signed in", async () => {
+  await openDocument();
+
+  reads.push(signalOf(PERSON_A), signalOf(PERSON_B), signalOf(PERSON_B));
+
+  const answer = await window.fetch("/web-studio/api/pages/7?draft=true", {
+    method: "PATCH",
+    body: "{}",
+  });
+
+  expect(answer.ok).toBe(false);
+  expect(underlyingFetch).not.toHaveBeenCalled();
 });

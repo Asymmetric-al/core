@@ -37,8 +37,15 @@ import { useId, useState } from "react";
 import { z } from "zod";
 
 import { runDetached } from "../../../../../../lib/detached";
+import { loadedSaveKey } from "../../../shell/web-studio-loaded-save";
+import {
+  isAnswerMissing,
+  isSaveUnsettled,
+  useSaveStatus,
+} from "../../../shell/web-studio-save-status";
 import { readInstant } from "../../../../../cms/stale-document";
 
+import type { SaveStatus } from "../../../shell/web-studio-save-status";
 import type { DocumentReleaseHeadPayload } from "./use-document-release-head";
 
 export type DocumentPublishControlsProps = {
@@ -269,6 +276,33 @@ function compareLatestSave(
   return latestInstant > openInstant ? "newer" : "older";
 }
 
+const describeWait = (
+  status: SaveStatus | null,
+  save: string,
+  publishing: string,
+): string =>
+  isAnswerMissing(status)
+    ? `We need to confirm ${save} before ${publishing}.`
+    : `Wait for ${save} to finish before ${publishing}.`;
+
+function describeHold(
+  status: SaveStatus | null,
+  isModified: boolean,
+  menu: { label: string; status: SaveStatus | null } | null,
+): string | null {
+  if (isSaveUnsettled(status)) {
+    return describeWait(status, "the save", "publishing");
+  }
+
+  if (isModified) {
+    return "Save your latest draft changes before publishing.";
+  }
+
+  return menu && isSaveUnsettled(menu.status)
+    ? describeWait(menu.status, `the save of “${menu.label}”`, "publishing it")
+    : null;
+}
+
 export function DocumentPublishControls({
   apiRoute,
   docKind,
@@ -284,6 +318,10 @@ export function DocumentPublishControls({
   onAccessDenied,
   onChanged,
 }: DocumentPublishControlsProps) {
+  const saveStatus = useSaveStatus(
+    loadedSaveKey(docKind === "page" ? "pages" : "navigation", docId),
+  );
+
   const [publishOpen, setPublishOpen] = useState(false);
   const [withdrawOpen, setWithdrawOpen] = useState(false);
 
@@ -311,9 +349,24 @@ export function DocumentPublishControls({
   const reasonErrorId = useId();
   const nameCheckHelpId = useId();
 
+  const pairedNav =
+    docKind === "page"
+      ? (headState.siteNavigations.find(({ id }) => id === pairedNavId) ?? null)
+      : null;
+
+  const menuStatus = useSaveStatus(
+    pairedNav ? loadedSaveKey("navigation", pairedNav.id) : null,
+  );
+
   if (!headState.canPublish) {
     return null;
   }
+
+  const hold = describeHold(
+    saveStatus,
+    modified,
+    pairedNav && { label: pairedNav.label, status: menuStatus },
+  );
 
   const isLive = headState.head?.status === "live";
   const liveReleaseId = isLive ? (headState.head?.releaseId ?? null) : null;
@@ -349,7 +402,7 @@ export function DocumentPublishControls({
   };
 
   const handlePublish = async () => {
-    if (busy || modified || missingTarget) {
+    if (busy || hold !== null || missingTarget) {
       return;
     }
 
@@ -364,12 +417,6 @@ export function DocumentPublishControls({
 
       resolvedReach = reach === "default" ? null : reach;
     }
-
-    const pairedNav =
-      docKind === "page" && pairedNavId !== "none"
-        ? (headState.siteNavigations.find((nav) => nav.id === pairedNavId) ??
-          null)
-        : null;
 
     const payload: PublishRequestPayload = {
       siteId,
@@ -549,14 +596,14 @@ export function DocumentPublishControls({
                   : "Make the latest saved navigation menu live on this Site."}
               </DialogDescription>
             </DialogHeader>
-            {modified ? (
+            {hold === null ? null : (
               <Alert>
                 <AlertTitle>Unsaved changes</AlertTitle>
                 <AlertDescription>
-                  Save your latest draft changes before publishing.
+                  <span className="wrap-anywhere">{hold}</span>
                 </AlertDescription>
               </Alert>
-            ) : null}
+            )}
             {latestSave === "newer" ? (
               <Alert>
                 <AlertTitle>A newer version was saved</AlertTitle>
@@ -710,7 +757,7 @@ export function DocumentPublishControls({
               <Button
                 type="submit"
                 aria-describedby={nameCheckHelpId}
-                disabled={busy || modified || missingTarget}
+                disabled={busy || hold !== null || missingTarget}
               >
                 {busy ? <Spinner aria-hidden="true" /> : null}
                 {busy ? "Publishing…" : "Publish now"}

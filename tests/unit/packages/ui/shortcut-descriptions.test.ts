@@ -155,6 +155,8 @@ const ALLOWED_KEY_LISTENERS = [
   // Stops following a confirmation's focus target once the person presses
   // any key; it never handles a key.
   'apps/admin/features/support-hub/components/workspace/confirm-provider.tsx: document.addEventListener("keydown", stop, true);',
+  'apps/admin/src/cms-ui/web-studio/collections/shared/document-workspace/document-leave-guard.tsx: document.documentElement.addEventListener("keydown", askBeforeEscape);',
+  'apps/admin/src/cms-ui/web-studio/shell/web-studio-leave-question.tsx: window.addEventListener("keydown", stay, true);',
 ].sort();
 
 describe("shortcut descriptions", () => {

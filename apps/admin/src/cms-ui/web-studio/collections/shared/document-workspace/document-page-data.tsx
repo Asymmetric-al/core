@@ -9,6 +9,7 @@ import { z } from "zod";
 
 import { readInstant } from "../../../../../cms/stale-document";
 import {
+  isAnswerAwaited,
   passOverPageData,
   resumeSave,
   takePageData,
@@ -133,10 +134,15 @@ export function DocumentPageData({
     const isSameDocument = last.documentId === id;
     const isOnScreen = isSameDocument && !hasLeft;
 
+    const isAwaited =
+      saveKey !== null &&
+      pageSavedAt !== null &&
+      isAnswerAwaited(saveKey, pageSavedAt);
+
     const typed =
       isSameDocument &&
       !hasAgreedToReload &&
-      (!hasLeft || last.typed?.isSending)
+      (!hasLeft || last.typed?.isSending || isAwaited)
         ? last.typed
         : null;
 

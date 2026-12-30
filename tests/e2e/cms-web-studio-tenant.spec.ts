@@ -494,29 +494,36 @@ function requestSeen(page: Page, pathname: string) {
   return () => seen;
 }
 
-function refusedAutosaves(page: Page, collection: string, id: string) {
-  const bodies: string[] = [];
-  page.on("requestfailed", (request) => {
-    const url = new URL(request.url());
+function autosaveOf(collection: string, id: string) {
+  return (url: URL) =>
+    url.pathname === `/web-studio/api/${collection}/${id}` &&
+    url.searchParams.get("autosave") === "true";
+}
 
-    if (
-      url.pathname === `/web-studio/api/${collection}/${id}` &&
-      url.searchParams.get("autosave") === "true"
-    ) {
-      bodies.push(request.postData() ?? "");
+function refusedAutosaves(page: Page, collection: string, id: string) {
+  const isAutosave = autosaveOf(collection, id);
+  const failed: Request[] = [];
+  page.on("requestfailed", (request) => {
+    if (isAutosave(new URL(request.url()))) {
+      failed.push(request);
     }
   });
 
-  return bodies;
+  return failed;
 }
 
 async function holdOwnCalls(page: Page) {
+  let holdAutosaves = true;
+
   await page.route(
     (url) => url.pathname.startsWith("/web-studio/api/"),
     async (route) => {
       const request = route.request();
 
-      if (new URL(request.url()).searchParams.get("autosave") === "true") {
+      if (
+        holdAutosaves &&
+        new URL(request.url()).searchParams.get("autosave") === "true"
+      ) {
         await route.abort();
 
         return;
@@ -529,6 +536,10 @@ async function holdOwnCalls(page: Page) {
       await route.continue();
     },
   );
+
+  return () => {
+    holdAutosaves = false;
+  };
 }
 
 function excerptAround(text: string, title: string) {
@@ -1578,7 +1589,7 @@ test("@cms Save in a page opened for one organization, after another tab switche
     const title = page.getByRole("textbox", { name: /^Title/ }).first();
     await expect(title).toHaveValue(`Form ${stamp}`);
     // Tab two switches Web Studio to the second organization.
-    await holdOwnCalls(page);
+    const allowSaveRetry = await holdOwnCalls(page);
     const other = await page.context().newPage();
     await switchOrganization(other, base, SECOND);
 
@@ -1588,22 +1599,33 @@ test("@cms Save in a page opened for one organization, after another tab switche
     await title.fill(`Retargeted ${stamp}`);
     await expect
       .poll(() =>
-        autosaves.some((body) => body.includes(`Retargeted ${stamp}`)),
+        autosaves.some((request) =>
+          request.postData()?.includes(`Retargeted ${stamp}`),
+        ),
       )
       .toBe(true);
     await expect(staleNotice(page)).toHaveCount(0);
     const saveDraft = page.getByRole("button", { name: /^Save Draft$/i });
     await expect(saveDraft).toBeEnabled();
 
+    const key = "x-asym-web-studio-save-key";
+
+    const autosave = autosaves.find((request) =>
+      request.postData()?.includes(`Retargeted ${stamp}`),
+    );
+
+    const originalKey = z.guid().parse(autosave?.headers()[key]);
+
     const saved = page.waitForResponse(
       (r) =>
         new URL(r.url()).pathname === `/web-studio/api/pages/${id}` &&
-        r.request().method() === "PATCH" &&
-        !r.url().includes("autosave=true"),
+        r.request().method() === "PATCH",
     );
 
+    allowSaveRetry();
     await saveDraft.click();
     const save = await saved;
+    expect(save.request().headers()[key]).toBe(originalKey);
     expect(save.status()).toBe(409);
     expect(save.headers()["x-asym-web-studio-refusal"]).toBe("scope_mismatch");
     await expect(staleNotice(page)).toBeVisible();
@@ -3093,12 +3115,8 @@ test("@cms an editor's own lock never says another editor is active; a restore o
       "page version",
     );
 
-    await page.route(
-      (url) =>
-        url.pathname === `/web-studio/api/pages/${id}` &&
-        url.searchParams.get("autosave") === "true",
-      (route) => route.abort(),
-    );
+    const autosave = autosaveOf("pages", id);
+    await page.route(autosave, (route) => route.abort());
     await page.goto(`${base}/web-studio/collections/pages/${id}`);
     const title = page.getByRole("textbox", { name: /^Title/ }).first();
     await expect(title).toHaveValue(`Third ${stamp}`);
@@ -3139,6 +3157,7 @@ test("@cms an editor's own lock never says another editor is active; a restore o
 
     expect(stored.title).not.toBe(`Restore ${stamp}`);
 
+    await page.unroute(autosave);
     expect(await restoreFrom(page, version)).toBe(200);
   } finally {
     await closeLoaded(second, "second");
