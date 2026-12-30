@@ -1,8 +1,3 @@
-import {
-  buildTenantPrefix,
-  withTenantAddress,
-} from "@asym/auth/tenant-address";
-import { withAppBasePath } from "@asym/database/app-base-path";
 import { CSV_RECORD_SEPARATOR, CSV_UTF8_BOM, csvSafeCell } from "@asym/lib/csv";
 import { writeWorkbook } from "@asym/lib/xlsx";
 import { randomUUID } from "node:crypto";
@@ -12,7 +7,7 @@ import type { FieldPolicySet } from "../../field-policies/reader";
 import type { ImportReview } from "../../identity/tenant-guard";
 import { resolveProjection } from "../../projection";
 import { admits } from "../../projection/policy";
-import { coreSurfaceOrigin } from "../../shared/core-surface-origin";
+import { adminPageAddresses } from "../../shared/admin-page-address";
 import type {
   AccessSubject,
   BudgetAnswer,
@@ -328,20 +323,13 @@ function exportPolicy(
   return { columns, cellsOf };
 }
 
-function personAddresses(
-  { owners, viewer, assignment }: ResultsPorts,
-  origin = coreSurfaceOrigin("admin"),
-) {
+function personAddresses({ owners, viewer, assignment }: ResultsPorts) {
   const { personLinks } = owners;
+  const addressOf = adminPageAddresses(assignment);
 
-  if (origin === null || personLinks === undefined) {
+  if (addressOf === null || personLinks === undefined) {
     return null;
   }
-
-  const prefix = buildTenantPrefix(
-    assignment.tenantId,
-    assignment.staffRole ?? null,
-  );
 
   return async (
     rows: readonly ResultRow[],
@@ -362,12 +350,7 @@ function personAddresses(
 
         return id === undefined || link.sight === "hidden"
           ? []
-          : [
-              [
-                id,
-                `${origin}${withAppBasePath(withTenantAddress(prefix, link.path))}`,
-              ] as const,
-            ];
+          : [[id, addressOf(link.path)] as const];
       }),
     );
   };
