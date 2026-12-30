@@ -23,6 +23,7 @@ import type { ImportColumn, ImportMapping } from "./import-records";
 import {
   columnName,
   DATE_FORMAT_WORDS,
+  dayIn,
   decimalIds,
   doubtfulColumn,
   idsWithoutZeros,
@@ -50,7 +51,13 @@ export interface DatesView {
 export interface ReasonView {
   readonly reason: string | null;
   readonly at: string;
+  readonly day: string;
   readonly yours: boolean;
+}
+
+interface Reader {
+  readonly personId: string;
+  readonly timeZone: string;
 }
 
 export interface OverrideView extends ReasonView {
@@ -109,11 +116,12 @@ const withoutIdentifier = (text: string): string | null =>
 
 const reasonView = (
   { reason, by, at }: ColumnOverride,
-  viewer: string,
+  { personId, timeZone }: Reader,
 ): ReasonView => ({
   reason: withoutIdentifier(reason),
   at,
-  yours: by === viewer,
+  day: dayIn(at, timeZone),
+  yours: by === personId,
 });
 
 export interface LeftOutView {
@@ -151,7 +159,7 @@ export const leftOutView = (
 
 export const overridesView = (
   { columns, confirmed }: ImportMapping,
-  viewer: string,
+  reader: Reader,
   visible: MappingView | undefined,
 ): readonly OverrideView[] =>
   columns.flatMap(({ column, field, rules }, index) => {
@@ -172,14 +180,15 @@ export const overridesView = (
         header: visibleColumn?.header ?? null,
         reason: visibleColumn?.rules?.override?.reason ?? null,
         at: rules.override.at,
-        yours: rules.override.by === viewer,
+        day: dayIn(rules.override.at, reader.timeZone),
+        yours: rules.override.by === reader.personId,
       },
     ];
   });
 
 function rulesView(
   { rules }: ImportColumn,
-  viewer: string,
+  reader: Reader,
 ): RulesView | undefined {
   if (rules === undefined) {
     return undefined;
@@ -192,7 +201,7 @@ function rulesView(
     blankTokens: blankTokens?.filter(
       (token) => withoutIdentifier(token) !== null,
     ),
-    override: override && reasonView(override, viewer),
+    override: override && reasonView(override, reader),
   };
 }
 
@@ -200,7 +209,7 @@ export function mappingView(
   { columns, ...mapping }: ImportMapping,
   fileId: string | undefined,
   fields: readonly Pick<PeopleField, "key" | "kind">[],
-  viewer: string,
+  reader: Reader,
   locked: readonly Pick<PeopleField, "key">[],
 ): MappingView {
   const kinds = new Map(fields.map(({ key, kind }) => [key, readAs(kind)]));
@@ -259,7 +268,7 @@ export function mappingView(
         refused: refused && refusedColumn(refused),
         doubt: doubt && doubtfulColumn(doubt),
         dates: isDate || dates.readable > 0 ? dates : undefined,
-        rules: rulesView(stored, viewer),
+        rules: rulesView(stored, reader),
       };
     }),
   };

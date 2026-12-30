@@ -28,6 +28,7 @@ import {
   READY,
   shownImport,
   STAMPED,
+  STAMPED_DAY,
   stagedImport,
 } from "./harness";
 import type { Rules } from "./harness";
@@ -498,6 +499,7 @@ describe("who sees the reason for a doubtful column", () => {
         header: "Reference",
         reason: REASON,
         at: STAMPED,
+        day: STAMPED_DAY,
         yours: true,
       },
     ]);
@@ -510,7 +512,14 @@ describe("who sees the reason for a doubtful column", () => {
     world.take("imports.prepare");
 
     await expect(overridesOf(world, id)).resolves.toEqual([
-      { column: 7, header: null, reason: null, at: STAMPED, yours: true },
+      {
+        column: 7,
+        header: null,
+        reason: null,
+        at: STAMPED,
+        day: STAMPED_DAY,
+        yours: true,
+      },
     ]);
   });
 
