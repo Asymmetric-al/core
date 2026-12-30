@@ -2359,7 +2359,11 @@ BEGIN
          profile_version = v_plan.profile_version,
          mapped_fields = (
            SELECT pg_catalog.jsonb_agg(
-                    pg_catalog.jsonb_build_object('column', c.item -> 'column', 'field', c.item -> 'field')
+                    pg_catalog.jsonb_build_object('column', c.item -> 'column', 'field',
+                      -- Email and source ID may still find people when the checked plan ignores them for writing.
+                      CASE WHEN v_content -> 'columnModes' @> pg_catalog.jsonb_build_array(
+                             pg_catalog.jsonb_build_object('column', c.item -> 'column', 'mode', 'ignore'))
+                           THEN NULL ELSE c.item -> 'field' END)
                     ORDER BY c.place)
              FROM pg_catalog.jsonb_array_elements(v_content #> '{mapping,columns}')
                     WITH ORDINALITY AS c (item, place)),

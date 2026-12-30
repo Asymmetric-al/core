@@ -1061,6 +1061,7 @@ export function memoryWorld(
   const files = memoryFiles(workflows);
   const imports = new Map<string, Stored>();
   const audits: (StoredAudit & { readonly importId: string })[] = [];
+  const columnVersions = new Map<string, number>();
   const steps = new Map<string, string>();
 
   const remembered = new Map<
@@ -3756,6 +3757,10 @@ export function memoryWorld(
       ...(sent?.mappingOnly && { rememberedSource: source }),
     });
 
+    if (isChoice) {
+      columnVersions.set(operation, mappings.length);
+    }
+
     const reviewedSheetName = (record: Stored): string | null => {
       const plan = record.plans.get(record.row.reviewed_plan_revision ?? 0);
 
@@ -4451,8 +4456,43 @@ export function memoryWorld(
       return setMode(args, stored, operation);
     }
 
-    if (name === "record_data_import_columns" && modeReceipts.has(operation)) {
-      return undefined;
+    if (name === "record_data_import_columns" && steps.has(operation)) {
+      const sent = sentChoices.safeParse(args.p_columns).data;
+      const version = columnVersions.get(operation);
+      const confirmed = args.p_confirmed === true;
+      const mapping = confirmed || sent?.choices === true;
+
+      if (modeReceipts.has(operation) || mapping !== (version !== undefined)) {
+        return undefined;
+      }
+
+      if (version !== undefined) {
+        const previous = stored.history.find(
+          (step) => step.operation === operation,
+        );
+
+        const original = stored.mappings[version - 1];
+
+        const fields = (columns: unknown) =>
+          mappedSchema.shape.columns
+            .parse(columns)
+            .map(({ column, field }) => [column, field]);
+
+        if (
+          !original ||
+          !previous ||
+          previous.actor !== userOf(tenant) ||
+          previous.revision - 1 !== args.p_expected_revision ||
+          previous.step !==
+            (confirmed ? "columns_confirmed" : "columns_saved") ||
+          !isDeepStrictEqual(
+            fields(original.columns),
+            fields(sent?.columns ?? args.p_columns),
+          )
+        ) {
+          return undefined;
+        }
+      }
     }
 
     if (name !== "confirm_data_import" && steps.get(operation) !== undefined) {
