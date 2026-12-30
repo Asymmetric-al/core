@@ -222,7 +222,7 @@ export function describeFiling(makeWorld: () => Promise<World>, db: Client) {
         );
         await run();
         await expect(world.duplicates(first)).resolves.toHaveLength(
-          lost ? 0 : 1,
+          lost ? 0 : 2,
         );
 
         await (lost ? s.handToColleague() : turnOn(world));

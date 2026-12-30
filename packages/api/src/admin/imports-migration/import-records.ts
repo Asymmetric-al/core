@@ -27,14 +27,17 @@ const IMPORT_STATUSES = [
   "ready_to_review",
   "waiting_to_start",
   "importing",
+  "stopping",
   "done",
   "needs_attention",
   "stopped",
+  "failed",
+  "discarded",
 ] as const;
 
 export type ImportStatus = (typeof IMPORT_STATUSES)[number];
 
-export const FILE_TYPES = ["csv", "tsv", "txt"] as const;
+export const FILE_TYPES = ["csv", "tsv", "txt", "xlsx"] as const;
 
 export const SEPARATORS = [",", ";", "\t"] as const;
 
@@ -85,7 +88,11 @@ const importSchema = z
     filled_in_count: count,
     not_filled_in_count: count,
     kept_outcome_count: count,
+    kept_saved_count: count,
     moved_to_kept_count: count,
+    handed_out_to: count,
+    part_saved: z.boolean(),
+    finished_at: z.string().nullable(),
     confirmed_at: z.string().nullable(),
     acting_profile_id: z.guid().nullable(),
     importing_stopped: outcomeCode.catch("unexpected_failure").nullable(),
@@ -140,7 +147,11 @@ const importSchema = z
     filledIn: row.filled_in_count,
     notFilledIn: row.not_filled_in_count,
     keptOutcomes: row.kept_outcome_count,
+    keptSaved: row.kept_saved_count,
     confirmed: row.confirmed_at !== null,
+    hasStartedSaving: row.handed_out_to > 0,
+    partSaved: row.part_saved,
+    endedAt: row.finished_at ?? undefined,
     actingPersonId: row.acting_profile_id ?? undefined,
     stopped: row.importing_stopped ?? undefined,
     sourceNamespaceId: row.source_namespace_id ?? undefined,
@@ -171,19 +182,45 @@ export const mappingSchema = z
   .object({
     version: z.int().positive(),
     header_row: z.int().positive(),
-    separator: z.enum(SEPARATORS),
+    separator: z.enum(SEPARATORS).nullable(),
     text_encoding: z.literal("windows-1252").nullable(),
+    sheet: z.int().positive().nullish(),
+    sheet_name: z.string().nullish(),
     columns: z.array(columnSchema),
     confirmed: z.boolean(),
   })
-  .transform((row) => ({
-    version: row.version,
-    headerRow: row.header_row,
-    separator: row.separator,
-    encoding: row.text_encoding ?? undefined,
-    columns: row.columns,
-    confirmed: row.confirmed,
-  }));
+  .transform((row, context) => {
+    const { version, header_row: headerRow, columns, confirmed } = row;
+    const shared = { version, headerRow, columns, confirmed };
+
+    if (row.separator !== null) {
+      return {
+        ...shared,
+        separator: row.separator,
+        encoding: row.text_encoding ?? undefined,
+        sheet: undefined,
+      };
+    }
+
+    const ordinal = row.sheet ?? undefined;
+    const name = row.sheet_name ?? undefined;
+
+    if (ordinal === undefined || name === undefined) {
+      context.addIssue({
+        code: "custom",
+        message: "A mapping has a separator or a sheet",
+      });
+
+      return z.NEVER;
+    }
+
+    return {
+      ...shared,
+      separator: undefined,
+      encoding: undefined,
+      sheet: { ordinal, name },
+    };
+  });
 
 export interface GivenColumn extends Omit<ImportColumn, "rules"> {
   readonly rules?: SentRules | undefined;
@@ -206,6 +243,7 @@ export const PROBLEM_CODES = [
   "scientific_id",
   "scientific_number",
   "shifted_row",
+  "spreadsheet_error",
   "totals_row",
   "unusable_id",
   "value_not_accepted",
@@ -244,6 +282,8 @@ const REFUSALS = {
   nothing_editable: "nothing_editable",
   other_import_running: "other_import_running",
   source_not_found: "source_not_named",
+  has_started_saving: "import_has_started_saving",
+  already_ended: "import_ended",
 } as const satisfies Readonly<Record<string, OutcomeCode>>;
 
 const refusedSchema = z.object({
@@ -258,6 +298,8 @@ const refusedSchema = z.object({
     "nothing_editable",
     "other_import_running",
     "source_not_found",
+    "has_started_saving",
+    "already_ended",
   ]),
 });
 
@@ -269,6 +311,22 @@ export const savedSchema = z.object({
 const requestedSchema = savedSchema.extend({
   request_id: z.guid().nullable(),
 });
+
+const endedSchema = savedSchema.extend({
+  request: z
+    .object({
+      id: z.guid(),
+      import_id: z.guid(),
+      context: z.object({
+        planRevision: z.int().positive(),
+        chunk: z.int().positive(),
+        actorId: z.guid(),
+      }),
+    })
+    .nullable(),
+});
+
+export type EndWish = "cancel" | "stop";
 
 const waitsForSchema = z.object({
   job: z.enum(["import", "first_importer", "older_import"]),
@@ -290,6 +348,7 @@ const foundSchema = z.object({
   outcome: z.literal("found"),
   import: importSchema,
   time_zone: z.string(),
+  stopped_for: z.string().nullable(),
   waits_for: waitsForSchema.nullable(),
   people: peopleSchema.nullable(),
   check_opened: z.boolean(),
@@ -404,7 +463,10 @@ export function createImportRecords(client: RpcClient, tenantId: string) {
       {
         columns,
         ...mapping
-      }: Omit<ImportMapping, "columns" | "version"> & {
+      }: Pick<
+        ImportMapping,
+        "confirmed" | "encoding" | "headerRow" | "separator"
+      > & {
         readonly columns: readonly GivenColumn[];
       },
       sourceNamespaceId?: string,
@@ -417,7 +479,7 @@ export function createImportRecords(client: RpcClient, tenantId: string) {
             rpcArgs("record_data_import_columns", {
               ...edit(target),
               p_header_row: mapping.headerRow,
-              p_separator: mapping.separator,
+              p_separator: mapping.separator ?? null,
               p_text_encoding: mapping.encoding ?? null,
               p_columns: sentColumns(columns),
               p_confirmed: mapping.confirmed,
@@ -443,6 +505,7 @@ export function createImportRecords(client: RpcClient, tenantId: string) {
       planRevision: number,
       mayWait: boolean,
       leftOutFields: readonly string[],
+      omittedRows: readonly number[],
     ) =>
       own(
         answered(
@@ -454,6 +517,23 @@ export function createImportRecords(client: RpcClient, tenantId: string) {
               p_plan_revision: planRevision,
               p_may_wait: mayWait,
               p_left_out_fields: [...leftOutFields],
+              p_omitted_rows: [...omittedRows],
+            }),
+          ),
+        ),
+      ),
+
+    end: async (operationId: string, importId: string, wish: EndWish) =>
+      own(
+        answered(
+          endedSchema,
+          await client.rpc(
+            "end_data_import",
+            rpcArgs("end_data_import", {
+              p_tenant_id: tenantId,
+              p_operation_id: operationId,
+              p_import_id: importId,
+              p_wish: wish,
             }),
           ),
         ),

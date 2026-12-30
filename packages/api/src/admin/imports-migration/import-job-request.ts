@@ -20,6 +20,40 @@ export interface JobSubject {
   readonly personId: string;
 }
 
+interface Ended extends Saved {
+  readonly request: {
+    readonly id: string;
+    readonly import_id: string;
+    readonly context: {
+      readonly planRevision: number;
+      readonly chunk: number;
+      readonly actorId: string;
+    };
+  } | null;
+}
+
+export const withNextJob = ({
+  import: record,
+  outcome,
+  request,
+}: Ended): Exclude<JobResult, Refused> => ({
+  outcome,
+  import: record,
+  job:
+    request === null
+      ? undefined
+      : {
+          workflowName: "workflows/chunk.requested",
+          tenantId: identifier(record.tenantId),
+          subject: { type: "import", id: identifier(request.import_id) },
+          dispatchRequestId: identifier(request.id),
+          facts: {
+            ...request.context,
+            actorId: identifier(request.context.actorId),
+          },
+        },
+});
+
 export function withJob(
   { import: record, outcome, request_id: requestId }: Requested,
   subject: JobSubject | undefined,

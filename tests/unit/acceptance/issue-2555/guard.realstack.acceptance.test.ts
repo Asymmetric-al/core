@@ -586,6 +586,8 @@ describe.skipIf(!ADMIN_URL)("#2555 the guard of the sweep", () => {
                     where p.oid in (
                       'private.imports_deletion_date(public.imports_migration_retention_class, jsonb)'::regprocedure,
                       'private.imports_tenant_closed_at(uuid)'::regprocedure,
+                      'private.guard_imports_migration_upload()'::regprocedure,
+                      'private.forget_imports_migration_file_content()'::regprocedure,
                       'tenant_guard.import_file_read_open(uuid, uuid, integer)'::regprocedure,
                       'tenant_guard.import_draft_file_in_use(uuid, uuid, uuid)'::regprocedure,
                       'tenant_guard.list_upload_artifacts(uuid, uuid, integer, uuid)'::regprocedure,

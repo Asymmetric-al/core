@@ -482,6 +482,7 @@ describe.skipIf(!ADMIN_URL)("#2571 Confirm on a real database", () => {
       "p_expected_revision",
       "p_may_wait",
       "p_left_out_fields",
+      "p_omitted_rows",
     ];
 
     expect(rows).toEqual([

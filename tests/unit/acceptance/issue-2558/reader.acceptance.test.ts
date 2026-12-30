@@ -26,7 +26,8 @@ const once = (bytes: Uint8Array) => {
 };
 
 const staff: ImportTargetProfile = {
-  ...importProfiles.current("staff-import"),
+  ...importProfiles.exact("staff-import", "2"),
+  workbook: undefined,
   fields: [],
 };
 
@@ -62,7 +63,12 @@ describe("#2558 the limit of one row", () => {
   it.each(["opening-lines", "bank-statement"] as const)(
     "holds a headerless %s file to the same limit in parts",
     async (name) => {
-      const profile = { ...importProfiles.current(name), fields: [] };
+      const profile: ImportTargetProfile = {
+        ...importProfiles.current(name),
+        workbook: undefined,
+        fields: [],
+      };
+
       const options = { ...comma, headerRow: 0 };
       const content = sourceOf("x\n".repeat(profile.bounds.maxRows + 10));
       const refusal = { ok: false, code: "rows_exceeded" };
@@ -286,6 +292,5 @@ describe("#2558 staff-import version 2", () => {
     expect(change.changedValues).toEqual([
       { setting: "bounds.maxRowBytes", from: null, to: 1_048_576 },
     ]);
-    expect(importProfiles.current("staff-import").version).toBe("2");
   });
 });

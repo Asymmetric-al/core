@@ -176,6 +176,11 @@ const jsonArguments = {
   },
   "confirm_accounting_policy.choices": accountingChoices,
   "confirm_data_import.left_out_fields": importFields,
+  "confirm_data_import.omitted_rows": {
+    namesNoRow:
+      "Line numbers within the current plan. They cannot name another import or tenant.",
+    value: [],
+  },
   "count_data_import_people.left_out_fields": importFields,
   "correct_posted_gift.proposal": { names: fundCorrection },
   "create_crm_table_named_view.settings": tableLayout,

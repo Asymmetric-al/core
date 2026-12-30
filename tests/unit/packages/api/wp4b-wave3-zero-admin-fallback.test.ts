@@ -29,15 +29,14 @@ const JSON_AUTH_HEADERS = {
   "content-type": "application/json",
 };
 
+type SessionRpc = (
+  name: string,
+  args: unknown,
+) => Promise<{ data: unknown; error: unknown }>;
+
 const mocks = {
   sessionFrom: vi.fn<(table: string, columns: string) => void>(),
-  sessionRpc:
-    vi.fn<
-      (
-        name: string,
-        args: unknown,
-      ) => Promise<{ data: unknown; error: unknown }>
-    >(),
+  sessionRpc: vi.fn<SessionRpc>(),
 };
 
 type Role = "admin" | "staff" | "donor";
@@ -50,7 +49,8 @@ async function sessionRequest(url: URL, incoming: Request) {
 
   if (incoming.method === "POST" && pathname.startsWith("/rest/v1/rpc/")) {
     const name = pathname.slice("/rest/v1/rpc/".length);
-    const { data, error } = await mocks.sessionRpc(name, await incoming.json());
+    const answerRpc: SessionRpc = mocks.sessionRpc;
+    const { data, error } = await answerRpc(name, await incoming.json());
 
     return Response.json(error ?? data, { status: error === null ? 200 : 400 });
   }
@@ -168,6 +168,7 @@ function rpcAnswer(fn: string) {
       return { data: { deleted: true }, error: null };
     }
 
+    case "admin_inbound_processing_issues":
     case "admin_workflow_run_summaries": {
       return { data: [], error: null };
     }
@@ -409,6 +410,7 @@ describe("AL-2677 WP4b Wave 3 staff settings and ops handlers run on the session
       200,
     );
     expect(rpcCalls("admin_workflow_run_summaries")).toHaveLength(1);
+    expect(rpcCalls("admin_inbound_processing_issues")).toHaveLength(1);
 
     const policy =
       await import("../../../../packages/api/src/admin/workflows/notification-policy");

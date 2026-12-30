@@ -32,6 +32,7 @@ type ChunkRequest = ReturnType<typeof chunkDispatchRequest>;
 export interface JobAuthority {
   readonly actingPerson: AccessSubject;
   readonly needs: readonly [AccessNeed, ...AccessNeed[]];
+  readonly isStopping?: boolean;
 }
 
 export type AuthorityAnswer =
@@ -192,6 +193,10 @@ export function createActingPersonCarrier<Records>({
         recorded.actingPerson.personId !== ref.actorId
       ) {
         return { proceed: false, reason: REQUEST_REFUSED };
+      }
+
+      if (recorded.isStopping === true) {
+        return { proceed: true };
       }
 
       const { authority } = await checkAuthority(ref.tenantId, recorded);

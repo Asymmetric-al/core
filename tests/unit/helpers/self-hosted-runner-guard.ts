@@ -143,6 +143,7 @@ const windowsToolchainTriggers = {
       "scripts/git/**",
       "scripts/github/local-stack-suite-profiles.mjs",
       "scripts/github/run-local-stack-suites.mjs",
+      "scripts/github/run-realstack-shard.mjs",
       "scripts/lib/**",
       "scripts/oracles/lib/oracle-source.mjs",
       "scripts/verify/bun-version.mjs",

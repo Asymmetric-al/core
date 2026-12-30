@@ -26,6 +26,7 @@ export type {
   ImportProfileChangedValue,
   ImportProfiles,
   ImportValueWithReason,
+  ImportWorkbookLimits,
   QueuedImportProfile,
   SelfImportProfile,
 } from "./types";

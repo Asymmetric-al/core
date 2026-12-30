@@ -1709,6 +1709,39 @@ const openingFile = (organization: Organization): Row => ({
 });
 
 const LATE_ROWS: typeof NAMED_ROWS = [
+  [
+    "first inbound email",
+    "public.email_inbound_messages",
+    () => ({ id: sortsFirst(), resend_email_id: randomUUID() }),
+  ],
+  [
+    "inbound body dispatch",
+    "public.workflow_dispatch_requests",
+    () => {
+      const message = `f${randomUUID().slice(1)}`;
+
+      return {
+        product_area: "email",
+        workflow_name: "email/inbound-email.process.requested",
+        subject_type: "email_inbound_message",
+        subject_id: message,
+        idempotency_key: `inbound-email-row/${message}`,
+        status: "dispatched",
+        created_at: minutesFromNow(-5),
+      };
+    },
+  ],
+  [
+    "failed inbound body",
+    "public.email_inbound_messages",
+    ({ rows }) => ({
+      id: rows.get("inbound body dispatch")?.subject_id,
+      initial_dispatch_request_id: rows.get("inbound body dispatch")?.id,
+      resend_email_id: randomUUID(),
+      body_retrieval_status: "failed",
+      body_retrieval_attempts: 1,
+    }),
+  ],
   ["opening file to keep", "private.stored_files", openingFile],
   [
     "kept opening file",

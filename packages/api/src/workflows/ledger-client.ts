@@ -254,6 +254,12 @@ export interface WorkflowLedgerClient extends WorkflowReader<
     Command<"record_workflow_dispatch_outcome">;
 }
 
+export interface WaitingImportClient extends WorkflowLedgerClient {
+  rpc: WorkflowLedgerClient["rpc"] &
+    Command<"list_given_up_import_starts"> &
+    Command<"request_waiting_import">;
+}
+
 export interface ChunkRecoveryClient extends WorkflowLedgerClient {
   rpc: WorkflowLedgerClient["rpc"] & ChunkClaimClient["rpc"];
 }

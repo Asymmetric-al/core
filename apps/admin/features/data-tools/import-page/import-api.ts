@@ -15,6 +15,7 @@ import {
   uploadAnswer,
 } from "@asym/api/admin/imports-migration/import-answers";
 import type {
+  ImportAnswer,
   ImportColumnAnswer,
   RefusalAnswer,
   RowsAnswer,
@@ -147,7 +148,13 @@ export async function readFileStart(
     importId,
     fileId,
     expectedRevision,
-  }: { importId: string; fileId: string; expectedRevision: number },
+    sheet,
+  }: {
+    importId: string;
+    fileId: string;
+    expectedRevision: number;
+    sheet: number | null;
+  },
   separator: Separator | null,
   signal: AbortSignal,
 ) {
@@ -156,7 +163,9 @@ export async function readFileStart(
     expectedRevision: String(expectedRevision),
   });
 
-  if (separator !== null) {
+  if (sheet !== null) {
+    query.set("sheet", String(sheet));
+  } else if (separator !== null) {
     query.set("separator", separator);
   }
 
@@ -318,18 +327,20 @@ export const cancelUpload = async (importId: string, uploadId: string) =>
     CHANGE_FAILED,
   );
 
+export type ReadPlace =
+  | { readonly separator: Separator }
+  | { readonly sheet: number };
+
 export const readFileAgain = async (
   { importId, ...edit }: Edit & { readonly readRevision: number },
   uploadId: string,
-  separator?: Separator,
-) => {
-  const again = { ...edit, uploadId };
-
-  return await post(
-    `${importRoute(importId)}/file/read`,
-    separator === undefined ? again : { ...again, separator },
-  );
-};
+  place?: ReadPlace,
+) =>
+  await post(`${importRoute(importId)}/file/read`, {
+    ...edit,
+    uploadId,
+    ...place,
+  });
 
 export const confirmLetters = async (importId: string, uploadId: string) =>
   await post(`${importRoute(importId)}/file/letters`, { uploadId });
@@ -337,12 +348,12 @@ export const confirmLetters = async (importId: string, uploadId: string) =>
 export const confirmHeaderRow = async (
   { importId, ...edit }: Edit,
   headerRow: number,
-  separator: Separator,
+  place: ReadPlace,
 ) =>
   await post(`${importRoute(importId)}/header-row`, {
     ...edit,
     headerRow,
-    separator,
+    ...place,
   });
 
 export const confirmColumns = async (
@@ -376,6 +387,12 @@ export const confirmImport = async (
     CHANGE_FAILED,
   );
 
+export const endImport = async (
+  importId: string,
+  wish: NonNullable<ImportAnswer["end"]>["wish"],
+  operationId: string,
+) => await post(`${importRoute(importId)}/end`, { operationId, wish });
+
 export const isOutage = (error: Error): boolean =>
   !(error instanceof RefusedWriteError) || error.status >= 500;
 
@@ -403,3 +420,12 @@ const ENDING: ReadonlySet<string | undefined> = new Set([
 
 export const endsTheUpload = (error: Error): boolean =>
   ENDING.has(refusalOf(error)?.code);
+
+const OUT_OF_DATE: ReadonlySet<string | undefined> = new Set([
+  "changed_elsewhere",
+  "import_ended",
+  "import_has_started_saving",
+]);
+
+export const isOutOfDate = (error: Error | null): boolean =>
+  OUT_OF_DATE.has(refusalOf(error)?.code);

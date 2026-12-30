@@ -419,7 +419,7 @@ describe("B3 immutable plan", () => {
     expect(assertPlanCurrent(stored, current).ok).toBe(true);
   });
 
-  const changes: [string, Partial<ImportPlanInputs>][] = [
+  const changes: [string, Partial<Omit<ImportPlanInputs, "sheet">>][] = [
     ["the digest", { sourceDigest: "digest-2" }],
     ["the encoding", { encoding: "windows-1252" }],
     ["the separator", { separator: ";" }],

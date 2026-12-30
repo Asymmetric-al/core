@@ -10,11 +10,14 @@ export {
   readTextInParts,
 } from "./reader";
 
+export { toWidth } from "./row";
+
 export type {
   ImportColumnDecision,
   ImportPlan,
   ImportPlanCell,
   ImportPlanEffect,
+  ImportPlanFormat,
   ImportPlanInParts,
   ImportPlanInputs,
   ImportPlanMapping,
@@ -23,6 +26,9 @@ export type {
   ImportPlanRow,
   ImportPlanWarning,
   ImportProtectedColumns,
+  ImportRowGroup,
+  ImportSheet,
+  ImportSheetSummary,
   ImportStagedPlan,
   ImportStagedPlanReview,
   ImportTargetField,
@@ -36,6 +42,7 @@ export type {
   ImportTextFileType,
   ImportTextGroup,
   ImportTextOptions,
+  ImportTextPartOptions,
   ImportTextPartsSource,
   ImportTextResult,
   ImportTextRow,

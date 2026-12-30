@@ -37,8 +37,8 @@ export interface RowDraft {
   readonly tried: Mapping["separator"] | null;
 }
 
-const fitOf = ({ fileId, headerRow, separator }: Mapping) =>
-  JSON.stringify([fileId, headerRow, separator]);
+const fitOf = ({ fileId, headerRow, separator, sheet }: Mapping) =>
+  JSON.stringify([fileId, headerRow, separator, sheet]);
 
 const savedChoices = (
   { confirmed, columns }: Mapping,
