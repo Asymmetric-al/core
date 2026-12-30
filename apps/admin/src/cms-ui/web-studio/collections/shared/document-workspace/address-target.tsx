@@ -173,10 +173,10 @@ export function AddressTarget({
           type="button"
           disabled={disabled}
           variant="outline"
-          className="h-auto justify-start whitespace-normal text-left"
+          size="multiline"
           onClick={() => onChoose(page)}
         >
-          <span className="min-w-0 wrap-anywhere">
+          <span className="w-full text-left text-pretty">
             {page.title}{" "}
             <span className="text-muted-foreground">{page.path}</span>
           </span>
