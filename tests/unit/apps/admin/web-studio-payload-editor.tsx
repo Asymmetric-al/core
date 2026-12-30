@@ -397,6 +397,7 @@ export async function closeStudio() {
 
   openGates.clear();
   formStatePace.ms = 0;
+  formStatePace.failNextDrawer = false;
   formStateServer.answer = null;
   formStateServer.drawerFields = undefined;
   formStateServer.config = undefined;
@@ -458,7 +459,7 @@ function fieldAnswer(
 
 export const serverFunctions: { args: unknown; name: string }[] = [];
 
-export const formStatePace = { ms: 0 };
+export const formStatePace = { ms: 0, failNextDrawer: false };
 
 type FormStateServer = {
   config?: typeof clientConfig;
@@ -793,6 +794,11 @@ const serverFunction: ComponentProps<
   }
 
   if (name === "render-document") {
+    if (formStatePace.failNextDrawer) {
+      formStatePace.failNextDrawer = false;
+      throw new TypeError("Could not open the saved document");
+    }
+
     return await renderDocument(documentRequestSchema.parse(args));
   }
 

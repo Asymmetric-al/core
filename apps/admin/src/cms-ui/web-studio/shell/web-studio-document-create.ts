@@ -12,6 +12,7 @@ import {
 } from "../../../cms/auth/web-studio-refusal";
 import { isJsonBodyRecord } from "../../../../lib/value-guards";
 import { useOpenEditor } from "./web-studio-open-editors";
+import { rememberEditorFocus } from "./web-studio-open-created";
 import { content } from "./web-studio-save-request";
 import { SAVED_DOCUMENT_GONE } from "../../../cms/save-key";
 import {
@@ -209,6 +210,10 @@ export function createRequests() {
         if (doc && path.endsWith("/duplicate")) {
           form.copied = true;
         } else {
+          if (doc && (path === "/pages" || path === "/navigation")) {
+            rememberEditorFocus(doc.id);
+          }
+
           forms.delete(path);
         }
 

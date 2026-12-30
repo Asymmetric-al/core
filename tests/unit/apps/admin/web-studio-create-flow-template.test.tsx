@@ -388,6 +388,14 @@ describe("New page from a starter (D-18: WP6 part 2b replaces the page-templates
         "/web-studio/collections/pages/page-9",
       ),
     );
+
+    for (const name of ["Title", "URL slug"]) {
+      expect(screen.getByRole("textbox", { name })).toHaveProperty(
+        "readOnly",
+        true,
+      );
+    }
+
     client.clear();
   });
 

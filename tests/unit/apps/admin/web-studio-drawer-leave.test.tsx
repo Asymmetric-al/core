@@ -536,3 +536,72 @@ describe("closing a drawer", () => {
     },
   );
 });
+
+describe("opening the first save", () => {
+  it.each([
+    ["pages", "title", "Save Draft"],
+    ["navigation", "label", "Save"],
+  ] as const)(
+    "holds the new %s form until the new editor arrives",
+    async (collection, field, button) => {
+      await openStudioEditor({ collection, isNew: true });
+      type(field, "Keep these words");
+      await pass(3000);
+      expect(network.saves).toHaveLength(0);
+
+      const name = screen.getByRole("textbox", {
+        name: field === "title" ? /^Title/ : /^Label/,
+      });
+
+      fireEvent.click(screen.getByRole("button", { name: button }));
+      await pass(1500);
+      expect(network.saves).toHaveLength(1);
+      expect(name.closest("[inert]")).not.toBeNull();
+    },
+  );
+
+  it("holds a new drawer only until its saved page opens", async () => {
+    await openStudioEditor({ summaryField: <PageLink name="Add a page" /> });
+    fireEvent.click(screen.getByRole("button", { name: "Add a page" }));
+    await pass(500);
+    const drawer = within(screen.getByRole("dialog"));
+    const before = title(drawer);
+    fireEvent.change(before, { target: { value: "Keep these words" } });
+    await pass(500);
+    formStatePace.ms = 2000;
+    network.answers.push((save) => saved({ ...save, url: `/pages/${copy}` }));
+    fireEvent.click(drawer.getByRole("button", { name: "Save Draft" }));
+    await pass(500);
+    expect(network.saves).toHaveLength(1);
+    expect(before.closest("[inert]")).not.toBeNull();
+    await pass(2500);
+    expect(title(drawer).closest("[inert]")).toBeNull();
+    expect(document.activeElement).toBe(title(drawer));
+  });
+
+  it("opens a saved drawer again without repeating the create after a failed read", async () => {
+    await openStudioEditor({ summaryField: <PageLink name="Add a page" /> });
+    fireEvent.click(screen.getByRole("button", { name: "Add a page" }));
+    await pass(500);
+    const drawer = within(screen.getByRole("dialog"));
+    fireEvent.change(title(drawer), { target: { value: "Saved once" } });
+    await pass(500);
+    formStatePace.failNextDrawer = true;
+    network.answers.push((save) => saved({ ...save, url: `/pages/${copy}` }));
+    fireEvent.click(drawer.getByRole("button", { name: "Save Draft" }));
+    await pass(1500);
+    const retry = drawer.getByRole("button", { name: "Open saved draft" });
+    expect(document.activeElement).toBe(retry);
+    fireEvent.click(retry);
+    await pass(1000);
+    expect(title(drawer).closest("[inert]")).toBeNull();
+    expect(document.activeElement).toBe(title(drawer));
+    fireEvent.change(title(drawer), { target: { value: "More words" } });
+    await pass(3000);
+    expect(network.saves.map(({ method }) => method)).toEqual([
+      "POST",
+      "PATCH",
+    ]);
+    expect(network.saves.at(-1)?.url).toContain(copy);
+  });
+});

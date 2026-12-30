@@ -288,9 +288,38 @@ describe("FR-88: a save whose answer was lost", () => {
 });
 
 describe("FR-88: what a screen reader hears", () => {
+  it("asks for a correction instead of blaming the connection for a rejected menu field", async () => {
+    await openStudioEditor({ collection: "navigation" });
+    type("label", "Bad menu");
+    network.answers.push(invalid);
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await pass(1000);
+    expect(statusRegion()?.textContent).toBe(
+      "Fix the marked fields and save the menu again.",
+    );
+  });
+
+  it("asks the editor to save the menu again, without promising automatic retries", async () => {
+    await openStudioEditor({ collection: "navigation" });
+    type("label", "Offline menu");
+    const save = screen.getByRole("button", { name: "Save" });
+    network.answers.push(disconnected, saved);
+    fireEvent.click(save);
+    await pass(1000);
+    const region = statusRegion();
+    expect(region?.getAttribute("aria-live")).toBe("polite");
+    expect(region?.textContent).toBe(
+      "We couldn’t confirm your changes. Check your connection and save the menu again.",
+    );
+    fireEvent.click(save);
+    await pass(1000);
+    expect(region?.textContent).toBe("Your changes are saved.");
+  });
+
   it("speaks once on failure and once on recovery, and is silent for each retry and each ordinary save", async () => {
     await openStudioEditor();
     const region = statusRegion();
+    expect(region?.getAttribute("aria-live")).toBe("polite");
     const spoken: string[] = [];
 
     const observer = new MutationObserver(() => {

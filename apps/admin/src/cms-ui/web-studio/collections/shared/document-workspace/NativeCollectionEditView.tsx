@@ -60,6 +60,7 @@ import {
 
 import { canPublishDocument } from "./document-access";
 import { DocumentLeaveGuard } from "./document-leave-guard";
+import { useFirstSave } from "./document-first-save";
 import { DocumentOpenOnce } from "./document-open-once";
 import { OldAddresses } from "./old-addresses";
 import {
@@ -1111,13 +1112,13 @@ function NativeDocumentFormBridge({
         payloadAsksOnLinks={!studioConfig.hasDrafts}
       />
       {studioConfig.hasDrafts ? (
-        <>
-          <DocumentUndoneText status={saveStatus} />
-          <DocumentSaveAnnouncer
-            isPaused={needsFixes(saveState)}
-            status={saveStatus}
-          />
-        </>
+        <DocumentUndoneText status={saveStatus} />
+      ) : null}
+      {studioConfig.hasDrafts || saveCheckedSlug === "navigation" ? (
+        <DocumentSaveAnnouncer
+          isPaused={needsFixes(saveState)}
+          status={saveStatus}
+        />
       ) : null}
       {studioConfig.hasDrafts && documentId && saveKey && saveStatus ? (
         <AutosaveRetry
@@ -1239,6 +1240,14 @@ function NativeCollectionEditor({
   const documentTextRef = useRef(NO_DOCUMENT_TEXT);
   const isStale = useStaleDocument() !== null;
   const documentId = documentIdFromData(documentData);
+
+  const opening = useFirstSave(
+    studioCollection,
+    id,
+    documentId,
+    payloadEditRoot,
+  );
+
   const copying = useOpenCreate(`/${studioCollection}`, id);
   const restoreFocus = useRef(false);
 
@@ -1324,6 +1333,7 @@ function NativeCollectionEditor({
   return (
     <div
       data-web-studio-native-document="true"
+      inert={opening}
       className="flex flex-1 flex-col"
     >
       <StudioLayout
@@ -1442,7 +1452,7 @@ function NativeCollectionEditor({
               inert={copying}
               className={cn(
                 "payload-native-edit min-w-0 flex-1 overflow-clip rounded-xl border bg-card shadow-sm",
-                copying && "opacity-50",
+                (copying || opening) && "opacity-50",
                 isStale && "[&_.autosave]:hidden",
               )}
             >

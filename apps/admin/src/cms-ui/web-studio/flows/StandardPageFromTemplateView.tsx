@@ -35,6 +35,7 @@ import { pageAddressFromParts } from "../../../cms/page-address";
 import { FOLDER_UUID_PATTERN } from "../../../cms/folders/name-rules";
 import { normalizeWebAddressSegment } from "../../../cms/web-address";
 import { WEB_STUDIO_COLLECTION_CONFIGS } from "../collections/config";
+import { rememberEditorFocus } from "../shell/web-studio-open-created";
 import { DocumentLeaveGuard } from "../collections/shared/document-workspace/document-leave-guard";
 import { usePagePublication } from "../collections/shared/list-workspace/page-publication";
 import { ArticleDateInput } from "../pages/document/ArticleDateField";
@@ -617,6 +618,7 @@ function StandardPageFromTemplateViewContent() {
       const draft = draftResponseSchema.safeParse(body).data;
 
       if (draft && draft.id !== 0 && draft.id !== "" && draft.collectionSlug) {
+        rememberEditorFocus(draft.id);
         setIsCreated(true);
         router.push(
           appPathname(
@@ -630,7 +632,8 @@ function StandardPageFromTemplateViewContent() {
     },
   });
 
-  const isSubmitting = useSelector(form.store, (state) => state.isSubmitting);
+  const submitting = useSelector(form.store, (state) => state.isSubmitting);
+  const isSubmitting = submitting || isCreated;
 
   const hasTypedText = useSelector(form.store, ({ values }) =>
     Boolean(values.title.trim() || values.slug.trim()),
@@ -687,7 +690,7 @@ function StandardPageFromTemplateViewContent() {
       error={retryMessage ?? submitError ?? unavailable}
       submitRef={submitButton}
       submitLabel={retry ? "Try again" : "Create draft"}
-      isSubmitting={isSubmitting || isCreated}
+      isSubmitting={isSubmitting}
       canSubmit={
         retry ||
         (Boolean(template) &&
