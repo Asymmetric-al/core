@@ -555,6 +555,137 @@ describe.skipIf(!ADMIN_URL)("#2569 matching on a real database", () => {
     await expect(pick(world.A)).resolves.toMatchObject({ code: "42501" });
   });
 
+  it("gives every row the same role across four checking chunk sizes", async () => {
+    const { s } = await started();
+    const { limits } = s.planJob;
+
+    const content = fileOf(
+      "Ana,Reyes,x@e.org,A",
+      "Ben,Liu,x@e.org,B",
+      "Ana,Reyes,y@e.org,A",
+      "Ana,Liu,x@e.org,C",
+      "Ana,Reyes,x@e.org,",
+    );
+
+    for (const chunkSize of [1, 2, 3, 5]) {
+      const planJob = {
+        ...s.planJob,
+        limits: async (...asked: Parameters<typeof limits>) => ({
+          ...(await limits(...asked)),
+          chunkSize,
+        }),
+      };
+
+      const { id } = await toReview(
+        { ...s, planJob },
+        content,
+        1,
+        COLUMNS,
+        SOURCE,
+      );
+
+      const { rows } = await db.query(
+        `select row_number, address_role, relation, related_row from ${STAGED} where import_id=$1 order by row_number`,
+        [id],
+      );
+
+      expect(rows).toEqual([
+        {
+          row_number: 2,
+          address_role: "open",
+          relation: null,
+          related_row: null,
+        },
+        {
+          row_number: 3,
+          address_role: "open",
+          relation: null,
+          related_row: null,
+        },
+        {
+          row_number: 4,
+          address_role: null,
+          relation: "same_source_id",
+          related_row: 2,
+        },
+        {
+          row_number: 5,
+          address_role: "open",
+          relation: "possible_duplicate",
+          related_row: 2,
+        },
+        {
+          row_number: 6,
+          address_role: null,
+          relation: "same_person",
+          related_row: 2,
+        },
+      ]);
+    }
+  }, 60_000);
+
+  it("keeps the first word filter in agreement with People across random names", async () => {
+    const { s } = await started();
+    let seed = 571;
+
+    const pick = (words: string[]) => {
+      seed = (seed * 48_271) % 2_147_483_647;
+
+      return words[seed % words.length] ?? "";
+    };
+
+    const given = [
+      "Ana",
+      "Ana María",
+      "ANA",
+      "Anabel",
+      "Jo",
+      "Jo Ann",
+      "Zoé",
+      "Zoé",
+      "Ming",
+      "Li",
+      "李",
+    ];
+
+    const families = ["Liu", "de Jesús", "Ann Lee", "María", "Lee", "O'Neil"];
+
+    const names = Array.from({ length: 120 }, (_, i) => {
+      const first = pick(given);
+      const family = pick(families);
+      const other = i % 4 === 0 ? first : pick(given);
+
+      return { first, family, other, last: pick(families) };
+    });
+
+    const content = fileOf(
+      ...names.flatMap(({ first, family, other, last }, i) => [
+        [first, family, `name${i}@e.org`, `A${i}`].join(","),
+        [other, last, `name${i}@e.org`, `B${i}`].join(","),
+      ]),
+    );
+
+    const { id } = await toReview(s, content, 1, COLUMNS, SOURCE);
+
+    const { rows } = await db.query(
+      `select s.row_number, s.relation from jsonb_array_elements($2::jsonb) with ordinality n(item,i)
+      join ${STAGED} s on s.import_id=$1 and s.row_number=2*n.i+1
+      where (s.relation is not null) is distinct from private.crm_first_name_agrees('individual',concat_ws(' ',n.item->>'first',n.item->>'family'),n.item->>'other',n.item->>'last')`,
+      [id, JSON.stringify(names)],
+    );
+
+    expect(rows).toEqual([]);
+
+    const counts = await db.query(
+      `select count(*) as total, count(relation) as linked from ${STAGED} where import_id=$1`,
+      [id],
+    );
+
+    expect(counts.rows).toMatchObject([
+      { total: "240", linked: expect.stringMatching(/^[1-9]/) as unknown },
+    ]);
+  }, 60_000);
+
   it("links 2100 rows in two slices and tolerates repeating the first step", async () => {
     const { s, world } = await started();
 
@@ -580,9 +711,15 @@ describe.skipIf(!ADMIN_URL)("#2569 matching on a real database", () => {
 
     const checks: boolean[] = [];
 
-    const snapshot = async (): Promise<unknown[]> =>
+    const snapshot = async () =>
       (
-        await db.query(
+        await db.query<{
+          row_number: number;
+          address_role: string;
+          address_revision: number;
+          relation: string | null;
+          related_row: number | null;
+        }>(
           `select row_number,address_role,address_revision,relation,related_row from ${STAGED} where import_id=$1 and address_role is not null order by row_number`,
           [id],
         )

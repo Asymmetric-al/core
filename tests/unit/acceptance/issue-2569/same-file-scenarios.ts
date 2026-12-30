@@ -12,6 +12,9 @@ import { describe, it, expect } from "vitest";
 
 import {
   checkRows,
+  saved,
+  confirmHeader,
+  upload,
   target,
   readImport,
   stage,
@@ -84,6 +87,15 @@ export function describeSameFile(
           choice: "add_as_new",
         });
 
+        await expect(
+          s.commands.decideReason(s.caller(), {
+            ...request,
+            operationId: randomUUID(),
+            reason: "same_address",
+            choice: "add_as_new",
+            seenRevision: (await readImport(s, id)).revision,
+          }),
+        ).resolves.toMatchObject({ outcome: "refused" });
         const confirm = await pressConfirm(s, id);
         expect(s.asked).toEqual([]);
         expect(bindings.saved()).toEqual([]);
@@ -235,6 +247,15 @@ export function describeSameFile(
 
         if (count === 501) {
           expect(plan).toBeUndefined();
+          await expect(
+            s.queries.readImport(s.caller(), id),
+          ).resolves.toMatchObject({
+            check: {
+              happened: "More than 500 rows have the same email address.",
+              nextStep:
+                "Remove it from those rows in your file, or ignore the Email column. Then check the rows again.",
+            },
+          });
           await expect(readImport(s, id)).resolves.toMatchObject({
             check: { stopped: "address_in_too_many_rows" },
           });
@@ -610,6 +631,193 @@ export function describeSameFile(
         ]);
       },
     );
+
+    it("reopens the set when another row decision changes who comes in", async () => {
+      const found = await prepared([...address, "Cia,Li,x@e.org,3"], (s) => {
+        const record = randomUUID();
+        s.answers.find = ({ row }) =>
+          row === 4
+            ? {
+                found: "one_person",
+                record: { id: record, revision: "r1", firstName: "differs" },
+              }
+            : { found: "nobody" };
+      });
+
+      const { s, request } = found;
+      expect(found.plan?.groups.needs_decision).toBe(1);
+
+      const decide = async (choice: string, seenDecision: number | null) =>
+        await s.commands.decideRow(s.caller(), {
+          ...request,
+          operationId: randomUUID(),
+          row: 4,
+          choice,
+          seenDecision,
+        });
+
+      const first = saved(await decide("add_as_new", null));
+      expect(first.plan?.groups.needs_decision).toBe(3);
+      const settled = saved(await choose(found, 2));
+      expect(settled.plan?.new).toBe(3);
+      const changed = saved(await decide("leave_out", first.revision));
+      expect(changed.plan?.groups).toMatchObject({
+        needs_decision: 2,
+        left_out: 1,
+      });
+      await expect(pressConfirm(s, found.id)).resolves.toMatchObject({
+        outcome: "refused",
+      });
+      await expect(choose(found, 3)).resolves.toMatchObject({
+        outcome: "recorded",
+      });
+    });
+
+    it("names likely spouses only for a shared household ID", async () => {
+      const world = await makeWorld();
+      await turnOn(world);
+      const s = stage(world, undefined, boundSources());
+      s.offer([
+        ...FIELDS,
+        {
+          key: "household",
+          label: "Household ID",
+          kind: "household_id",
+          cardinality: "single",
+          required: false,
+        },
+      ]);
+      directory(s);
+
+      const content = [
+        "First name,Last name,Email,Donor ID,Household ID",
+        "Ana,Li,x@e.org,1,H1",
+        "Ana,Lee,x@e.org,2,H1",
+        "Ana,Liu,x@e.org,3,H2",
+      ].join("\n");
+
+      const { id } = await toReview(
+        s,
+        content,
+        1,
+        [...COLUMNS, { column: 5, field: "household" }],
+        { name: "SiteStacker" },
+      );
+
+      const page = await s.queries.readRows(s.caller(), {
+        importId: id,
+        planRevision: 1,
+        group: "needs_decision",
+      });
+
+      if (page.outcome === "refused") {
+        throw new Error(page.code);
+      }
+
+      expect(page.rows[1]?.related?.household).toContain("likely spouses");
+      expect(page.rows[2]?.related?.household).toBeUndefined();
+    });
+
+    it.each(["another match", "another file", "an edited cell"])(
+      "asks again after %s",
+      async (what) => {
+        const opened = await prepared(
+          what === "an edited cell" ? [...address, "Cam,,x@e.org,3"] : address,
+          what === "another match" ? withMatch : undefined,
+        );
+
+        await expect(choose(opened, 2)).resolves.toMatchObject({
+          outcome: "recorded",
+        });
+        const { s, id } = opened;
+        let record = await readImport(s, id);
+
+        if (what === "another match") {
+          withMatch(s);
+        } else if (what === "another file") {
+          const file = saved(
+            await upload(s, record, `${fileOf(...address)}\n`),
+          );
+
+          const columns = saved(await confirmHeader(s, file, 1));
+          record = saved(
+            await s.commands.confirmColumns(s.caller(), {
+              ...target(columns),
+              columns: COLUMNS,
+              source: { name: "SiteStacker" },
+            }),
+          );
+        } else {
+          record = saved(
+            await s.commands.editRows(s.caller(), {
+              ...target(record),
+              planRevision: 1,
+              action: "fix",
+              row: 4,
+              column: 2,
+              seen: "",
+              value: "Mei",
+            }),
+          );
+        }
+
+        const checked = await checkRows(s, target(record));
+        expect(checked.plan?.groups.needs_decision).toBe(
+          what === "an edited cell" ? 3 : 2,
+        );
+      },
+    );
+
+    it("keeps held and left-out people out of the decision", async () => {
+      const found = await prepared(
+        [...address, "Cam,Li,x@e.org,3", "Dan,Li,x@e.org,4"],
+        (s) => {
+          const staff = randomUUID();
+          const other = randomUUID();
+          s.answers.staff = (id) => id === staff;
+          s.answers.find = ({ row }) =>
+            row >= 4
+              ? {
+                  found: "one_person",
+                  record: {
+                    id: row === 4 ? staff : other,
+                    revision: "r1",
+                    firstName: "differs",
+                  },
+                }
+              : { found: "nobody" };
+        },
+      );
+
+      const { s, request } = found;
+      expect(found.plan?.groups.held).toBe(1);
+      await expect(
+        s.commands.decideRow(s.caller(), {
+          ...request,
+          operationId: randomUUID(),
+          row: 5,
+          choice: "leave_out",
+          seenDecision: null,
+        }),
+      ).resolves.toMatchObject({ outcome: "recorded" });
+
+      const page = await s.queries.readRows(s.caller(), {
+        ...request,
+        group: "needs_decision",
+      });
+
+      if (page.outcome === "refused") {
+        throw new Error(page.code);
+      }
+
+      expect(page.rows.map((r) => r.row)).toEqual([2, 3]);
+      expect(page.rows[0]?.sharedAddress?.summary).toBe(
+        "Rows 2 and 3 have the same email address.",
+      );
+      await expect(choose(found, 2)).resolves.toMatchObject({
+        outcome: "recorded",
+      });
+    });
 
     it("hides a matched person's whole set including repeats and omits it at Confirm", async () => {
       const opened = await prepared(

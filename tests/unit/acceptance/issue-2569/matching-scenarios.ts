@@ -2264,6 +2264,54 @@ export function describeMatching(
         await expect(results(s, id)).rejects.toThrow();
       });
 
+      it.each(["record_import_outcomes", "record_import_duplicates"])(
+        "keeps a single holder and a single filing after losing %s",
+        async (name) => {
+          const found = opened();
+          const { s } = found;
+
+          const { id } = await review(
+            s,
+            fileOf("Ana,Lee,x@e.org,1", "Ana,Liu,x@e.org,2"),
+          );
+
+          const request = { importId: id, planRevision: 1 };
+
+          const page = await s.queries.readRows(s.caller(), {
+            ...request,
+            group: "needs_decision",
+          });
+
+          if (page.outcome === "refused") {
+            throw new Error(page.code);
+          }
+
+          await expect(
+            s.commands.decideHolder(s.caller(), {
+              ...request,
+              row: 3,
+              operationId: randomUUID(),
+              keepsAddress: true,
+              seenAddress: page.rows[0]?.sharedAddress?.seen,
+            }),
+          ).resolves.toMatchObject({ outcome: "recorded" });
+          await expect(
+            runImport(found, id, {
+              work: failingOnce(world.work, name, "after"),
+            }),
+          ).rejects.toThrow("unexpected_failure");
+          await again(found);
+          expect(peopleCount(s)).toBe(2);
+          expect(s.addedWithout.size).toBe(1);
+          expect(s.duplicates.size).toBe(1);
+          await expect(world.duplicates(id)).resolves.toHaveLength(1);
+          await expect(world.outcomes(id)).resolves.toMatchObject([
+            { outcome: "added", left_out_fields: ["email"] },
+            { outcome: "added", left_out_fields: null },
+          ]);
+        },
+      );
+
       it("keeps the added people, shows the filing as unfinished and tries again", async () => {
         const found = await undecided();
         const { s, id } = found;
