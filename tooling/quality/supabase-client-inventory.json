@@ -5126,7 +5126,7 @@
   {
     "file": "tests/e2e/admin-people-import.spec.ts",
     "scope": "test",
-    "line": 1710,
+    "line": 1932,
     "column": 17,
     "kind": "call",
     "name": "caller",
@@ -5135,7 +5135,7 @@
   {
     "file": "tests/e2e/admin-people-import.spec.ts",
     "scope": "test",
-    "line": 1712,
+    "line": 1934,
     "column": 10,
     "kind": "call",
     "name": "caller",
@@ -5144,7 +5144,7 @@
   {
     "file": "tests/e2e/admin-people-import.spec.ts",
     "scope": "test",
-    "line": 1808,
+    "line": 2030,
     "column": 26,
     "kind": "call",
     "name": "clientOf",
@@ -8292,7 +8292,7 @@
   {
     "file": "tests/unit/acceptance/issue-2557/memory-world.ts",
     "scope": "test",
-    "line": 548,
+    "line": 559,
     "column": 21,
     "kind": "call",
     "name": "memoryWorld",
@@ -13809,7 +13809,7 @@
   {
     "file": "tests/unit/acceptance/issue-2575/modes.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 104,
+    "line": 108,
     "column": 43,
     "kind": "call",
     "name": "caller",
@@ -13818,8 +13818,134 @@
   {
     "file": "tests/unit/acceptance/issue-2575/modes.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 115,
+    "line": 119,
     "column": 20,
+    "kind": "call",
+    "name": "caller",
+    "database": "structural"
+  },
+  {
+    "file": "tests/unit/acceptance/issue-2575/replace-scenarios.ts",
+    "scope": "test",
+    "line": 203,
+    "column": 54,
+    "kind": "call",
+    "name": "caller",
+    "database": "structural"
+  },
+  {
+    "file": "tests/unit/acceptance/issue-2575/replace-scenarios.ts",
+    "scope": "test",
+    "line": 751,
+    "column": 31,
+    "kind": "call",
+    "name": "caller",
+    "database": "structural"
+  },
+  {
+    "file": "tests/unit/acceptance/issue-2575/replace-scenarios.ts",
+    "scope": "test",
+    "line": 825,
+    "column": 31,
+    "kind": "call",
+    "name": "caller",
+    "database": "structural"
+  },
+  {
+    "file": "tests/unit/acceptance/issue-2575/replace-scenarios.ts",
+    "scope": "test",
+    "line": 1070,
+    "column": 15,
+    "kind": "call",
+    "name": "failingOnce",
+    "database": "structural"
+  },
+  {
+    "file": "tests/unit/acceptance/issue-2575/replace-stage.ts",
+    "scope": "test",
+    "line": 68,
+    "column": 43,
+    "kind": "call",
+    "name": "caller",
+    "database": "structural"
+  },
+  {
+    "file": "tests/unit/acceptance/issue-2575/replace-stage.ts",
+    "scope": "test",
+    "line": 79,
+    "column": 33,
+    "kind": "call",
+    "name": "caller",
+    "database": "structural"
+  },
+  {
+    "file": "tests/unit/acceptance/issue-2575/replace-stage.ts",
+    "scope": "test",
+    "line": 98,
+    "column": 14,
+    "kind": "call",
+    "name": "caller",
+    "database": "structural"
+  },
+  {
+    "file": "tests/unit/acceptance/issue-2575/replace-stage.ts",
+    "scope": "test",
+    "line": 155,
+    "column": 46,
+    "kind": "call",
+    "name": "caller",
+    "database": "structural"
+  },
+  {
+    "file": "tests/unit/acceptance/issue-2575/replace-stage.ts",
+    "scope": "test",
+    "line": 163,
+    "column": 38,
+    "kind": "call",
+    "name": "caller",
+    "database": "structural"
+  },
+  {
+    "file": "tests/unit/acceptance/issue-2575/replace-stage.ts",
+    "scope": "test",
+    "line": 184,
+    "column": 34,
+    "kind": "call",
+    "name": "caller",
+    "database": "structural"
+  },
+  {
+    "file": "tests/unit/acceptance/issue-2575/replace-stage.ts",
+    "scope": "test",
+    "line": 245,
+    "column": 7,
+    "kind": "call",
+    "name": "caller",
+    "database": "structural"
+  },
+  {
+    "file": "tests/unit/acceptance/issue-2575/replace-stage.ts",
+    "scope": "test",
+    "line": 256,
+    "column": 50,
+    "kind": "call",
+    "name": "caller",
+    "database": "structural"
+  },
+  {
+    "file": "tests/unit/acceptance/issue-2575/replace-stage.ts",
+    "scope": "test",
+    "line": 296,
+    "column": 59,
+    "kind": "call",
+    "name": "caller",
+    "database": "structural"
+  },
+  {
+    "file": "tests/unit/acceptance/issue-2575/replace-stage.ts",
+    "scope": "test",
+    "line": 309,
+    "column": 46,
     "kind": "call",
     "name": "caller",
     "database": "structural"
@@ -13827,7 +13953,16 @@
   {
     "file": "tests/unit/acceptance/issue-2575/replace-worker.acceptance.test.ts",
     "scope": "test",
-    "line": 125,
+    "line": 39,
+    "column": 18,
+    "kind": "wrapper",
+    "name": "tampered",
+    "database": "structural"
+  },
+  {
+    "file": "tests/unit/acceptance/issue-2575/replace-worker.acceptance.test.ts",
+    "scope": "test",
+    "line": 70,
     "column": 25,
     "kind": "call",
     "name": "caller",
@@ -13836,7 +13971,7 @@
   {
     "file": "tests/unit/acceptance/issue-2575/replace-worker.acceptance.test.ts",
     "scope": "test",
-    "line": 141,
+    "line": 86,
     "column": 36,
     "kind": "call",
     "name": "caller",
@@ -13845,8 +13980,17 @@
   {
     "file": "tests/unit/acceptance/issue-2575/replace-worker.acceptance.test.ts",
     "scope": "test",
-    "line": 235,
-    "column": 11,
+    "line": 126,
+    "column": 27,
+    "kind": "call",
+    "name": "tampered",
+    "database": "structural"
+  },
+  {
+    "file": "tests/unit/acceptance/issue-2575/replace-worker.acceptance.test.ts",
+    "scope": "test",
+    "line": 186,
+    "column": 12,
     "kind": "call",
     "name": "failingOnce",
     "database": "structural"
@@ -13854,8 +13998,8 @@
   {
     "file": "tests/unit/acceptance/issue-2575/replace-worker.acceptance.test.ts",
     "scope": "test",
-    "line": 258,
-    "column": 11,
+    "line": 209,
+    "column": 12,
     "kind": "call",
     "name": "failingOnce",
     "database": "structural"
@@ -13863,16 +14007,25 @@
   {
     "file": "tests/unit/acceptance/issue-2575/replace-worker.acceptance.test.ts",
     "scope": "test",
-    "line": 292,
-    "column": 13,
+    "line": 231,
+    "column": 14,
     "kind": "call",
     "name": "failingOnce",
+    "database": "structural"
+  },
+  {
+    "file": "tests/unit/acceptance/issue-2575/replace-worker.acceptance.test.ts",
+    "scope": "test",
+    "line": 272,
+    "column": 28,
+    "kind": "call",
+    "name": "tampered",
     "database": "structural"
   },
   {
     "file": "tests/unit/acceptance/issue-2575/routes.acceptance.test.ts",
     "scope": "test",
-    "line": 56,
+    "line": 64,
     "column": 43,
     "kind": "call",
     "name": "caller",
