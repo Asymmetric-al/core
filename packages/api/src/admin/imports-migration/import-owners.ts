@@ -330,6 +330,7 @@ export type RecordSight =
       readonly label: string;
       readonly now: readonly PersonValue[];
       readonly doNotContact?: boolean | undefined;
+      readonly restricted?: boolean | undefined;
     }
   | { readonly sight: "alias"; readonly alias: string }
   | { readonly sight: "hidden" };
@@ -386,7 +387,7 @@ export type DuplicateAnswer =
     }
   | { readonly outcome: "nothing_to_file" };
 
-export type DuplicateLink =
+export type SeenLink =
   | { readonly sight: "seen"; readonly path: string }
   | { readonly sight: "hidden" };
 
@@ -478,7 +479,15 @@ export interface ImportOwners {
   readonly duplicateLinks: (
     viewer: AccessSubject,
     duplicateIds: readonly string[],
-  ) => Promise<readonly DuplicateLink[]>;
+  ) => Promise<readonly SeenLink[]>;
+  readonly peopleOf?: (
+    viewer: AccessSubject,
+    importId: string,
+  ) => Promise<SeenLink>;
+  readonly personLinks?: (
+    viewer: AccessSubject,
+    personIds: readonly string[],
+  ) => Promise<readonly SeenLink[]>;
 }
 
 export const LIVE_IMPORT_OWNERS: ImportOwners | undefined = undefined;

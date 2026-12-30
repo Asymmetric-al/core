@@ -341,10 +341,14 @@ export function matchedOutcome(
   const { wrote, kept, bindingSaved } = progress.now();
 
   if (kept || (wrote && planned === "kept")) {
-    return { matched: "kept", savedWithKept: wrote || bindingSaved };
+    return {
+      matched: "kept",
+      savedWithKept: wrote || bindingSaved,
+      changed: wrote,
+    };
   }
 
-  return { matched: wrote ? "filled_in" : "not_filled_in" };
+  return { matched: wrote ? "filled_in" : "not_filled_in", changed: wrote };
 }
 
 const answerFor = (
@@ -497,6 +501,7 @@ export async function fillInRow(
       outcome: {
         row: ordinal,
         matched: "not_filled_in",
+        changed: stops.wrote,
         reasonCode: refusedStop(stops),
       },
       isLost: false,

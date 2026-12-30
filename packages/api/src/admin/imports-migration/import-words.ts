@@ -21,6 +21,7 @@ import type {
   ImportStatus,
   Problem,
   ProblemCode,
+  RowOutcome,
 } from "./import-records";
 import type { ReviewGroup, RowChoice } from "./plan-groups";
 
@@ -490,6 +491,29 @@ export const REFUSAL_WORDS: Readonly<
   },
 };
 
+const NOT_SAVED_IN_FILE =
+  "This row wasn't saved, or only a part of it was. Check it in a new import.";
+
+export const FILE_REASONS: Readonly<Record<RowReason, string>> = {
+  value_not_accepted: "A value in this row can't be used.",
+  fields_not_editable:
+    "The person who confirmed this import can't edit the fields this row needs, so nothing was written.",
+  restriction_not_saved:
+    "This row wasn't saved, because we couldn't save that this person doesn't want to be contacted.",
+  changed_since_check: NOT_SAVED_IN_FILE,
+  restriction_partly_saved: NOT_SAVED_IN_FILE,
+  owner_refused: NOT_SAVED_IN_FILE,
+  email_taken: NOT_SAVED_IN_FILE,
+  row_unfinished: NOT_SAVED_IN_FILE,
+  nothing_written: NOT_SAVED_IN_FILE,
+};
+
+export const OPEN_ROW_REASONS = {
+  unsure:
+    "This row may have been saved, or a part of it. Check this person in the People list before you send the row again.",
+  stopped: "The import stopped before this row.",
+} as const;
+
 export const NOT_WRITTEN_WORDS = REFUSAL_WORDS.row_unfinished;
 
 export const NOT_RESTRICTED_WORDS = {
@@ -873,6 +897,10 @@ export const CORRECTION_WORDS = {
   onlyThisGroup: "Only rows in this group.",
   everyDownloadGroup:
     "Includes rows that need fixing, were left out or are held for review.",
+  rowsAfterEnd:
+    "Includes rows that weren't saved, were left out or are held for review.",
+  goOnFirst: "Go on with this import to bring in the rows it didn't reach.",
+  sendAgain: "Send these rows in a new import.",
   downloadHolds:
     "The spreadsheet contains only file values and a reason for each row.",
   preparingDownload: "Preparing download…",
@@ -961,6 +989,38 @@ export const RESULT_WORDS = {
   seeResults: "See the results below.",
   lookAgain: "Look again",
   duplicatesListed: "The list of possible duplicates is finished.",
+  viewPeople: "View these people",
+} as const;
+
+export const OUTCOME_TITLES = {
+  added: RESULT_WORDS.added,
+  not_added: RESULT_WORDS.notAdded,
+  filled_in: RESULT_WORDS.filledIn,
+  not_filled_in: RESULT_WORDS.notFilledIn,
+  kept: GROUP_WORDS.kept,
+} as const satisfies Readonly<Record<RowOutcome, string>>;
+
+export const RESULTS_DOWNLOAD_WORDS = {
+  title: "Download the results",
+  about: "The file lists the results you can export.",
+  which: "Which results?",
+  all: "All results",
+  excel: "Download for Excel",
+  csv: "Download as CSV",
+  preparing: "Preparing download…",
+  notDownloaded: "The results couldn't be downloaded.",
+  again: "Try the download again.",
+} as const;
+
+export const RESULTS_FILE_WORDS = {
+  sheet: "Import results",
+  row: "Row",
+  result: "Result",
+  details: "Details",
+  person: "Person",
+  link: "Link",
+  notComplete:
+    "We couldn't write everything in this row. Check this person in the People list.",
 } as const;
 
 export const ENDED_TITLES = {

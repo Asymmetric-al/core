@@ -63,6 +63,8 @@ const reviewRowSchema = matchSchema.extend({
   decision_id: z.int().positive().nullable(),
   decided_by_viewer: z.boolean().nullable(),
   outcome_code: z.enum(ROW_REASONS).catch("changed_since_check").nullable(),
+  unsure: z.boolean().default(false),
+  added_record_id: z.guid().nullable().default(null),
   household_rows: z.int().nonnegative(),
 });
 
@@ -89,6 +91,7 @@ const reviewRowsSchema = z.object({
   tenant_id: z.guid(),
   confirmed: z.boolean(),
   revision: z.int().positive().optional(),
+  complete: z.boolean().optional(),
   rows: z.array(reviewRowSchema),
 });
 
@@ -140,6 +143,13 @@ const duplicatesSchema = z.object({
 
 export type FiledDuplicate = z.output<typeof duplicatesSchema>["rows"][number];
 
+const peopleSchema = z.object({
+  outcome: z.literal("found"),
+  tenant_id: z.guid(),
+  people: z.array(z.guid()),
+  next_after: z.guid().nullable(),
+});
+
 const ownSavedSchema = savedSchema.extend({ tenant_id: z.guid() });
 
 const decidedSchema = ownSavedSchema.extend({
@@ -167,7 +177,7 @@ export interface RowsWanted {
   readonly reason?: string | undefined;
   readonly problem?: ProblemCode | undefined;
   readonly search?: string | undefined;
-  readonly outcome?: RowOutcome | undefined;
+  readonly outcome?: RowOutcome | "did_not_come_in" | undefined;
   readonly afterRow: number;
   readonly limit: number;
 }
@@ -296,6 +306,18 @@ export function createReviewRecords(review: ImportReview, tenantId: string) {
           await review.readDuplicates({
             p_import_id: importId,
             p_rows: [...rows],
+          }),
+        ),
+      ),
+
+    readPeople: async (importId: string, after?: string) =>
+      own(
+        answered(
+          peopleSchema,
+          await review.readPeople({
+            p_import_id: importId,
+            p_after: after ?? null,
+            p_limit: ROWS_AT_ONCE,
           }),
         ),
       ),

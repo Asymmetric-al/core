@@ -249,6 +249,7 @@ export interface Reviewed {
     number,
     {
       readonly outcome: string;
+      readonly added_record_id: string | null;
       readonly reason_code: string | null;
       readonly left_out_fields: readonly string[] | null;
     }
@@ -616,11 +617,18 @@ const endedAs = (
 ) => {
   const ended = outcomes.get(staged.content.ordinal)?.outcome;
 
+  const isOpen =
+    ended === undefined && (staged.planned === "new" || writesToMatch(staged));
+
   return (
     wanted === null ||
-    (wanted === "awaiting_resume" &&
-      ended === undefined &&
-      (staged.planned === "new" || writesToMatch(staged))) ||
+    (wanted === "awaiting_resume" && isOpen) ||
+    (wanted === "did_not_come_in" &&
+      (isOpen ||
+        ended === "not_added" ||
+        ended === "not_filled_in" ||
+        staged.planned === "left_out" ||
+        staged.planned === "held")) ||
     ended === wanted ||
     (wanted === "kept" && staged.planned === "kept" && !writesToMatch(staged))
   );
@@ -792,10 +800,16 @@ const searched = (value: string) =>
     .toLowerCase()
     .replaceAll("ł", "l");
 
+export interface RowsInDoubt {
+  readonly after: number;
+  readonly upTo: number;
+}
+
 export function rowsOf(
   reviewed: Reviewed,
   args: Arguments,
   viewer: string,
+  doubt: RowsInDoubt | null = null,
 ): Json {
   const { row, plans, outcomes } = reviewed;
   const revision = row.plan_revision;
@@ -838,6 +852,8 @@ export function rowsOf(
 
   return z.json().parse({
     outcome: "found",
+    ...(args.p_outcome === "did_not_come_in" &&
+      args.p_after_row === 0 && { complete: rows.size === row.row_count }),
     tenant_id: row.tenant_id,
     confirmed: row.confirmed_at !== null,
     revision: row.revision,
@@ -857,10 +873,16 @@ export function rowsOf(
         left_out_in_review: isLeftOutInReview(reviewed, staged),
         ...visible(staged, reviewed.edits),
         found_in: search === undefined ? null : foundIn(staged),
-        ...((staged.planned === "held" || staged.planned === "left_out") &&
-          staged.content.file_cells && {
-            file_cells: staged.content.file_cells,
-          }),
+        ...(staged.content.file_cells && {
+          file_cells: staged.content.file_cells,
+        }),
+        unsure:
+          doubt !== null &&
+          outcome === undefined &&
+          (staged.planned === "new" || writesToMatch(staged)) &&
+          staged.position > doubt.after &&
+          staged.position <= doubt.upTo,
+        added_record_id: outcome?.added_record_id ?? null,
         excluded: reviewed.excluded.has(staged.content.ordinal),
         problems: staged.content.problems,
         reason_code: staged.reason_code,

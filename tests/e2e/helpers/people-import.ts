@@ -11,6 +11,7 @@ import {
 } from "../../../apps/admin/app/api/admin/data-tools/remembered-mappings/route";
 import { POST as editRows } from "../../../apps/admin/app/api/admin/data-tools/imports/[importId]/edits/route";
 import { POST as downloadRows } from "../../../apps/admin/app/api/admin/data-tools/imports/[importId]/download/route";
+import { POST as downloadResults } from "../../../apps/admin/app/api/admin/data-tools/imports/[importId]/download-results/route";
 import {
   PATCH as keepColumns,
   POST as sendColumns,
@@ -78,6 +79,10 @@ import {
   turnOn,
 } from "../../unit/acceptance/issue-2557/harness";
 import type { Stage } from "../../unit/acceptance/issue-2557/harness";
+import {
+  ORIGIN,
+  rowsOfManifest,
+} from "../../unit/acceptance/issue-2584/file-parts";
 import { cellWorld } from "../../unit/acceptance/issue-2559/harness";
 import { listWorldOn } from "../../unit/acceptance/issue-2562/list-world";
 import { boundSources } from "../../unit/acceptance/issue-2569/people";
@@ -120,6 +125,7 @@ const ROUTES = {
   "POST decisions": decideRows,
   "POST edits": editRows,
   "POST download": downloadRows,
+  "POST download-results": downloadResults,
   "GET problems": readProblems,
   "POST confirm": confirmImport,
   "POST end": endImport,
@@ -160,6 +166,7 @@ const routeName = z.enum([
   "POST decisions",
   "POST edits",
   "POST download",
+  "POST download-results",
   "GET problems",
   "POST confirm",
   "POST end",
@@ -223,6 +230,10 @@ function answerFrom(world: World): typeof fetch {
             updated_at: "2026-11-01T00:00:00Z",
           },
         ]);
+      }
+
+      case "/rest/v1/field_policies": {
+        return Response.json(rowsOfManifest());
       }
 
       default: {
@@ -400,7 +411,7 @@ export async function serveImports(
     const run = () =>
       runWithImportPorts(ports, async () => await route(request));
 
-    if (route !== downloadRows) {
+    if (route !== downloadRows && route !== downloadResults) {
       return await run();
     }
 
@@ -420,7 +431,7 @@ export async function serveImports(
           },
         }),
         getAdminClient: () => {
-          throw new Error("The workbook must use the request's access.");
+          throw new Error("The file must use the request's access.");
         },
       },
       run,
@@ -449,6 +460,8 @@ export async function serveImports(
   const stopExcelReader = serveExcelReader();
   const usual = globalThis.fetch;
   globalThis.fetch = answerFrom(s.world);
+  const usualOrigin = process.env.NEXT_PUBLIC_APP_URL;
+  process.env.NEXT_PUBLIC_APP_URL = ORIGIN;
 
   const nameOf = async (request: NextRequest, id: string, seat: string) => {
     const response = await ask(
@@ -633,6 +646,13 @@ export async function serveImports(
     ...s,
     downloadAudits,
     limit,
+    mayExport: () => {
+      s.permissions.grant(
+        s.world.personOf(TENANTS.demo),
+        "export_records",
+        terms,
+      );
+    },
     asColleague: async () => {
       revoke();
       await s.handToColleague();
@@ -768,6 +788,13 @@ export async function serveImports(
         server.close(resolve);
       });
       globalThis.fetch = usual;
+
+      if (usualOrigin === undefined) {
+        delete process.env.NEXT_PUBLIC_APP_URL;
+      } else {
+        process.env.NEXT_PUBLIC_APP_URL = usualOrigin;
+      }
+
       stopExcelReader();
     },
   };

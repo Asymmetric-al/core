@@ -24,6 +24,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { RefObject } from "react";
 
+import { saysHidden } from "./hidden-values";
 import { useValueSearch } from "./use-value-search";
 import { readRows, rowsKey, importKey, refusalOf } from "./import-api";
 import type { ReviewRow, RowGroup, RowsWanted } from "./import-api";
@@ -228,7 +229,7 @@ export function GroupRows({
   const wanted = { planRevision: decisions.planRevision, group };
 
   const restricted = (page: RowsAnswer) =>
-    page.hidden !== hidden ||
+    saysHidden(page) !== hidden ||
     (view.prepared !== null &&
       (page.cellsWithheld === true ||
         (!hidden && page.rows.some((row) => row.cells === null))));

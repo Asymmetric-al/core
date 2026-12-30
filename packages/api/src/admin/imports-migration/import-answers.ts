@@ -300,6 +300,9 @@ export const importAnswer = z.object({
   notReviewedInTime: count.optional(),
   leftOutInReview: count.optional(),
   reviewsHeld: z.literal(true).optional(),
+  peopleLink: z.object({ path: z.string() }).optional(),
+  resultsDownload: z.literal(true).optional(),
+  didNotComeIn: z.object({ rows: z.number(), open: z.number() }).optional(),
   outcomes: z.object({
     written: count,
     notWritten: count,
@@ -476,6 +479,7 @@ export type HeldRowsAnswer = z.output<typeof heldRowsAnswer>;
 export const rowsAnswer = z.object({
   cellsWithheld: z.literal(true).optional(),
   hidden: z.boolean(),
+  valuesHidden: z.literal(true).optional(),
   rows: z.array(
     z.object({
       row,
@@ -555,6 +559,7 @@ export const outcomesAnswer = z.object({
   ),
   nextAfterRow: row.nullable(),
   notOpen: notOpenSchema.nullable(),
+  valuesHidden: z.literal(true).optional(),
 });
 
 export type OutcomesAnswer = z.output<typeof outcomesAnswer>;

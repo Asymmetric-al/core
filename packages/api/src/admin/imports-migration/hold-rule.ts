@@ -3,11 +3,13 @@ import { z } from "zod";
 import type { AccessSubject } from "./data-tools-access";
 import type {
   ImportOwners,
+  RecordSight,
   RecordVersion,
   RestrictedMatch,
 } from "./import-owners";
 import type { PlanSource } from "./import-plan-records";
 import { readSights, seesMatch } from "./record-sight";
+import type { Sights } from "./record-sight";
 import { identifier } from "./telemetry";
 
 export type HoldOwners = Pick<
@@ -80,15 +82,20 @@ export async function protectionAmong(
 ): Promise<{
   readonly isSeen: (id: string) => boolean;
   readonly isProtected: (id: string) => boolean;
+  readonly sights: Sights;
 }> {
   const { sights, guarded } =
     recordIds.length === 0
-      ? { sights: new Map(), guarded: new Set<string>() }
+      ? { sights: new Map<string, RecordSight>(), guarded: new Set<string>() }
       : await readProtection(owners, actingPerson, recordIds);
 
   const isSeen = (id: string) => seesMatch({ record_id: id }, sights);
 
-  return { isSeen, isProtected: (id) => guarded.has(id) || !isSeen(id) };
+  return {
+    isSeen,
+    isProtected: (id) => guarded.has(id) || !isSeen(id),
+    sights,
+  };
 }
 
 export async function protectedAmong(

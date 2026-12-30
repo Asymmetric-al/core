@@ -347,6 +347,8 @@ const batch = async (count: number, address = "aa@BB@file") => {
               record_id: null,
               expired: false,
               left_out_in_review: false,
+              unsure: false,
+              added_record_id: null,
               household_rows: 0,
               address_from_service: false,
               matched_by: null,

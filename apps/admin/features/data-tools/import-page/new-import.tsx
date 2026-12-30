@@ -18,7 +18,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useQueryState } from "nuqs";
 import { useId, useRef, useState } from "react";
 
-import { IMPORTS_ADDRESS } from "../tabs";
+import { importAddress } from "../tabs";
 import { kindsKey, readKinds, startImport } from "./import-api";
 import { Choice, Notice, Problem, SubmitButton, TryAgain } from "./parts";
 import { changeProblem, useImportChange } from "./use-import-change";
@@ -60,7 +60,7 @@ export function NewImport() {
 
   const start = useImportChange({
     onSaved: ({ importId }) => {
-      router.push(`${IMPORTS_ADDRESS}/${importId}`);
+      router.push(importAddress(importId));
     },
   });
 

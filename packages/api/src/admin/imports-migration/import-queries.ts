@@ -85,6 +85,7 @@ import type {
 } from "./import-owners";
 import {
   createImportRecords,
+  didNotComeIn,
   needsBesideRun,
   PROBLEM_CODES,
   ROW_OUTCOMES,
@@ -96,6 +97,7 @@ import type {
   ImportMapping,
   ImportRecord,
   RowOutcome,
+  RowsThatDidNotComeIn,
   WaitsFor,
 } from "./import-records";
 import {
@@ -164,6 +166,7 @@ import { REVIEW_GROUPS, ROW_CHOICES } from "./plan-groups";
 import type { ReviewGroup, RowChoice } from "./plan-groups";
 import {
   isListed,
+  linkSchema,
   readDuplicateSights,
   readGroupSight,
   reviewPages,
@@ -510,6 +513,9 @@ export interface ImportView {
   readonly notReviewedInTime: number;
   readonly leftOutInReview: number;
   readonly reviewsHeld?: true;
+  readonly peopleLink?: { readonly path: string };
+  readonly resultsDownload?: true;
+  readonly didNotComeIn?: RowsThatDidNotComeIn;
   readonly outcomes: {
     readonly written: number;
     readonly notWritten: number;
@@ -1196,7 +1202,11 @@ const rowNotice = (
 function rowView(
   row: ReviewRow,
   sights: Sights,
-  { seesCells, mayDecide }: { seesCells: boolean; mayDecide: boolean },
+  {
+    seesCells,
+    mayDecide,
+    showsValues,
+  }: { seesCells: boolean; mayDecide: boolean; showsValues: boolean },
   fields: KnownFields,
   protectedColumns: readonly ProtectedColumn[],
   fitting: ReadonlyMap<number, number>,
@@ -1264,10 +1274,15 @@ function rowView(
     ? [WITHHELD_ROW_WORDS]
     : [
         ...(without === undefined ? [] : [without]),
-        ...(comparesMatch && !matches && isRestricted(row, sights)
+        ...(showsValues &&
+        comparesMatch &&
+        !matches &&
+        isRestricted(row, sights)
           ? [ADDITION_WORDS.doNotContact]
           : []),
-        ...(COUNTED_IN_HOUSEHOLD.has(row.group) && isAlone(row, fields, locked)
+        ...(showsValues &&
+        COUNTED_IN_HOUSEHOLD.has(row.group) &&
+        isAlone(row, fields, locked)
           ? [ADDITION_WORDS.householdAlone]
           : []),
       ];
@@ -1370,7 +1385,7 @@ function rowView(
   };
 }
 
-const LISTED_UNDER: Readonly<
+export const LISTED_UNDER: Readonly<
   Record<RowOutcome, Pick<RowsWanted, "group" | "outcome">>
 > = {
   added: { group: "new", outcome: "added" },
@@ -1428,18 +1443,25 @@ function outcomeRow(
   row: ReviewRow,
   outcome: RowOutcome,
   sights: Sights,
-  { fields, seesCells }: { fields: KnownFields; seesCells: boolean },
+  {
+    fields,
+    seesCells,
+    showsValues,
+  }: { fields: KnownFields; seesCells: boolean; showsValues: boolean },
 ): OutcomeView["rows"][number] {
   const { outcome_code: code } = row;
   const reason = code === null ? null : reasonWords(code, outcome);
+  const tellsCells = seesCells && showsValues;
 
   const notes = [
     ...(leavesEmailOut(row) ? [EMAIL_LEFT_OUT_WORDS.inResults] : []),
-    ...(seesCells ? unsavedRestrictions(row, outcome, fields) : []),
-    ...(seesCells && isAlone(row, fields)
+    ...(tellsCells ? unsavedRestrictions(row, outcome, fields) : []),
+    ...(tellsCells && isAlone(row, fields)
       ? [ADDITION_WORDS.householdAlone]
       : []),
-    ...(isRestricted(row, sights) ? [ADDITION_WORDS.doNotContact] : []),
+    ...(showsValues && isRestricted(row, sights)
+      ? [ADDITION_WORDS.doNotContact]
+      : []),
   ];
 
   if (outcome === "not_added" || outcome === "not_filled_in") {
@@ -1501,7 +1523,8 @@ export function createImportQueries({
   openReview = openImportReview,
   switchPause = NO_SWITCH_PAUSE,
 }: ImportCommandPorts = {}) {
-  const { decide, decideManage, decideNeeds } = createDataToolsAccess(access);
+  const { decide, decideManage, decideNeeds, decideResultsDownload } =
+    createDataToolsAccess(access);
 
   const refusedFor = async (
     subject: AccessSubject,
@@ -2204,6 +2227,34 @@ export function createImportQueries({
       )
     ).on;
 
+  const peopleLinkFor = async (
+    { subject }: ImportCaller,
+    { import: { id }, people_saved: saved }: FoundImport,
+  ): Promise<{ readonly path: string } | undefined> => {
+    if (!saved || owners?.peopleOf === undefined) {
+      return undefined;
+    }
+
+    try {
+      const link = linkSchema.parse(await owners.peopleOf(subject, id));
+
+      return link.sight === "seen" ? { path: link.path } : undefined;
+    } catch {
+      return undefined;
+    }
+  };
+
+  const offersResults = async (
+    subject: AccessSubject,
+    { people_saved: saved, rows_kept: kept }: FoundImport,
+    hidden: boolean,
+  ) =>
+    owners !== undefined &&
+    saved &&
+    kept &&
+    !hidden &&
+    (await decideResultsDownload(subject)).allowed;
+
   const snapshot = async (
     caller: ReviewCaller,
     importId: string,
@@ -2428,6 +2479,9 @@ export function createImportQueries({
       mayPrepare: prepares,
     });
 
+    const peopleLink = await peopleLinkFor(caller, found);
+    const missing = didNotComeIn(found.outcomes);
+
     return {
       outcome: "found",
       id: record.id,
@@ -2487,6 +2541,14 @@ export function createImportQueries({
       leftOutInReview: record.leftOutInReview,
       ...(manage.allowed &&
         (await mayReviewHeld(caller, found)) && { reviewsHeld: true as const }),
+      ...(peopleLink !== undefined && { peopleLink }),
+      ...(prepares &&
+        !hidden &&
+        found.rows_kept &&
+        missing.rows > 0 && { didNotComeIn: missing }),
+      ...((await offersResults(subject, found, hidden)) && {
+        resultsDownload: true as const,
+      }),
       outcomes: {
         ...outcomesOf(found),
         allKept:
@@ -3068,7 +3130,7 @@ export function createImportQueries({
           rowView(
             row,
             sights,
-            { seesCells, mayDecide },
+            { seesCells, mayDecide, showsValues: !hidden },
             known,
             protectedColumns,
             fitting,
@@ -3085,6 +3147,7 @@ export function createImportQueries({
     async readOutcomes(
       caller: ReviewCaller,
       given: Json,
+      { hidden = false }: { readonly hidden?: boolean } = {},
     ): Promise<OutcomeView | Refused> {
       const { subject, client } = caller;
       const refused = await refusedOneImport(subject);
@@ -3163,6 +3226,7 @@ export function createImportQueries({
           const result = outcomeRow(row, outcome, sights, {
             fields,
             seesCells,
+            showsValues: !hidden,
           });
 
           if (duplicate === "unfinished") {

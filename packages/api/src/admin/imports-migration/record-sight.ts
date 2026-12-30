@@ -1,7 +1,16 @@
+import {
+  decodedOnce,
+  startsWithOrganizationId,
+} from "@asym/auth/tenant-address";
 import { z } from "zod";
 
 import type { AccessSubject } from "./data-tools-access";
-import type { DuplicateKind, ImportOwners, RecordSight } from "./import-owners";
+import type {
+  DuplicateKind,
+  ImportOwners,
+  RecordSight,
+  SeenLink,
+} from "./import-owners";
 import type {
   createReviewRecords,
   FiledDuplicate,
@@ -56,15 +65,41 @@ export const seesMatch = (
   sights: Sights,
 ): boolean => id === null || sights.get(id)?.sight === "seen";
 
-const linksSchema = z.array(
-  z.discriminatedUnion("sight", [
-    z.object({
-      sight: z.literal("seen"),
-      path: z.string().regex(/^\/(?![/\\])/),
-    }),
-    z.object({ sight: z.literal("hidden") }),
-  ]),
-);
+const LEADS_ELSEWHERE = /^\/[/~]|\/\.{1,2}(?:\/|$)|[\\\t\n\r]/;
+
+function isPathInAsym(path: string): boolean {
+  const [pathname = ""] = path.split(/[?#]/, 1);
+
+  return (
+    pathname.startsWith("/") &&
+    [pathname, decodedOnce(pathname)].every(
+      (form) => !LEADS_ELSEWHERE.test(form) && !startsWithOrganizationId(form),
+    )
+  );
+}
+
+export const linkSchema = z.discriminatedUnion("sight", [
+  z.object({
+    sight: z.literal("seen"),
+    path: z.string().refine(isPathInAsym),
+  }),
+  z.object({ sight: z.literal("hidden") }),
+]);
+
+const linksSchema = z.array(linkSchema);
+
+export async function readLinks(
+  asked: readonly string[],
+  ask: (ids: readonly string[]) => Promise<readonly SeenLink[]>,
+): Promise<readonly SeenLink[]> {
+  const links = linksSchema.parse(await ask(asked));
+
+  if (links.length !== asked.length) {
+    throw new Error("unexpected_failure");
+  }
+
+  return links;
+}
 
 export interface DuplicateSight {
   readonly kind: DuplicateKind;
@@ -99,16 +134,10 @@ export async function readDuplicateSights(
     return new Map();
   }
 
-  const links = linksSchema.parse(
-    await owners.duplicateLinks(
-      viewer,
-      seen.map(({ duplicate_id: id }) => id),
-    ),
+  const links = await readLinks(
+    seen.map(({ duplicate_id: id }) => id),
+    async (ids) => await owners.duplicateLinks(viewer, ids),
   );
-
-  if (links.length !== seen.length) {
-    throw new Error("unexpected_failure");
-  }
 
   return new Map(
     seen.flatMap(({ row, duplicate_kind: kind }, index) => {
@@ -177,6 +206,7 @@ export async function readGroupSight(
 interface ReviewPage {
   readonly outcome: "found";
   readonly confirmed: boolean;
+  readonly revision: number | undefined;
   readonly rows: readonly ReviewRow[];
   readonly sights: Sights;
   readonly isLast: boolean;
@@ -211,6 +241,7 @@ export async function* reviewPages(
     yield {
       outcome: "found",
       confirmed: read.confirmed,
+      revision: read.revision,
       rows: read.rows,
       sights: await readSights(owners, viewer, read.rows),
       isLast,

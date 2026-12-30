@@ -48,6 +48,7 @@ import type { FileStart } from "./import-files";
 import type { Saved } from "./import-records";
 import { refusal } from "./outcome-codes";
 import type { EditResult } from "./plan-edits";
+import type { ResultsExport } from "./results-download";
 import type { Refused } from "./source-binding-ports";
 import type { ImportsOperationContext } from "./with-imports-operation";
 import { sendJob } from "./telemetry";
@@ -68,6 +69,25 @@ export interface ImportRequest extends ImportCaller {
 export interface ReviewRequest extends ReviewCaller {
   readonly request: NextRequest;
 }
+
+const CONTENT_TYPES = {
+  xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  csv: "text/csv; charset=utf-8",
+} as const;
+
+const fileAnswer = (
+  stream: ReadableStream<Uint8Array<ArrayBuffer>>,
+  name: string,
+  form: keyof typeof CONTENT_TYPES,
+) =>
+  new NextResponse(stream, {
+    headers: {
+      "cache-control": "private, no-store",
+      "content-type": CONTENT_TYPES[form],
+      "content-disposition": `attachment; filename="${name}.${form}"`,
+      "x-content-type-options": "nosniff",
+    },
+  });
 
 const IMPORT_ADDRESS = /^\/api\/admin\/data-tools\/imports\/([^/]+)/;
 
@@ -400,6 +420,9 @@ const shownChanges = (changes: RowsView["rows"][number]["changes"]) =>
     result: result ?? null,
     note: note ?? null,
   })) ?? null;
+
+const hiddenFlag = (hidden: boolean) =>
+  hidden ? { valuesHidden: true as const } : {};
 
 const shownRow =
   (hidden: boolean) =>
@@ -762,6 +785,7 @@ export function createImportHandlers({
 
       return answerWith({
         hidden,
+        ...hiddenFlag(hidden),
         ...(!page.seesCells && { cellsWithheld: true as const }),
         rows: page.rows.map(shownRow(hidden)),
         nextAfterRow: page.nextAfterRow ?? null,
@@ -831,15 +855,36 @@ export function createImportHandlers({
         throw refusal(result.code);
       }
 
-      return new NextResponse(result.stream, {
-        headers: {
-          "cache-control": "private, no-store",
-          "content-type":
-            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-          "content-disposition": 'attachment; filename="import-rows.xlsx"',
-          "x-content-type-options": "nosniff",
-        },
-      });
+      return fileAnswer(result.stream, "import-rows", "xlsx");
+    },
+
+    async downloadResults(
+      asked: ReviewRequest,
+      exporting: ResultsExport,
+    ): Promise<NextResponse> {
+      const { request, subject } = asked;
+
+      if (await hidesValues(request, subject)) {
+        throw refusal("access_refused");
+      }
+
+      const given = {
+        ...(await givenIn(request)),
+        importId: foundImport(request),
+      };
+
+      const result = await commands.downloadResults(
+        asked,
+        given,
+        exporting,
+        request.signal,
+      );
+
+      if (result.outcome === "refused") {
+        throw refusal(result.code);
+      }
+
+      return fileAnswer(result.stream, "import-results", result.form);
     },
 
     async editRows(asked: ReviewRequest): Promise<NextResponse> {
@@ -960,15 +1005,22 @@ export function createImportHandlers({
     },
 
     async outcomes(asked: ReviewRequest): Promise<NextResponse> {
-      const page = await queries.readOutcomes(asked, {
-        importId: foundImport(asked.request),
-        outcome: asked.request.nextUrl.searchParams.get("outcome"),
-        afterRow: afterRowOf(asked.request),
-      });
+      const hidden = await hidesValues(asked.request, asked.subject);
+
+      const page = await queries.readOutcomes(
+        asked,
+        {
+          importId: foundImport(asked.request),
+          outcome: asked.request.nextUrl.searchParams.get("outcome"),
+          afterRow: afterRowOf(asked.request),
+        },
+        { hidden },
+      );
 
       requireAccepted(page);
 
       return answerWith({
+        ...hiddenFlag(hidden),
         rows: page.rows.map(
           ({ row, happened, nextStep, notes, duplicate }) => ({
             row,

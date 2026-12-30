@@ -511,6 +511,8 @@ const foundSchema = z
     reversal_deadline: z.string().nullable(),
     review_deadline: z.string().nullable(),
     review_ended: z.boolean(),
+    people_saved: z.boolean().default(false),
+    rows_kept: z.boolean().default(false),
     started_by_name: z.string().nullable(),
     ...discardFields,
     last_rename: renameSchema,
@@ -591,6 +593,30 @@ export const ROW_OUTCOMES = [
 ] as const;
 
 export type RowOutcome = (typeof ROW_OUTCOMES)[number];
+
+const OPEN_OUTCOMES = ["partly_saved", "no_result", "not_reached"] as const;
+
+const MISSING_OUTCOMES = [
+  ...OPEN_OUTCOMES,
+  "not_added",
+  "not_filled_in",
+  "left_out",
+  "held",
+] as const;
+
+export interface RowsThatDidNotComeIn {
+  readonly rows: number;
+  readonly open: number;
+}
+
+export function didNotComeIn(
+  outcomes: FoundImport["outcomes"],
+): RowsThatDidNotComeIn {
+  const countOf = (codes: readonly string[]) =>
+    codes.reduce((sum, code) => sum + (outcomes?.[code] ?? 0), 0);
+
+  return { rows: countOf(MISSING_OUTCOMES), open: countOf(OPEN_OUTCOMES) };
+}
 
 export function answered<Answer>(
   schema: z.ZodType<Answer>,

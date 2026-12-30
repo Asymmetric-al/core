@@ -30,7 +30,7 @@ import type { Stage, World } from "./harness";
 
 const refused = (code: OutcomeCode) => ({ outcome: "refused", code });
 
-type CommandName = keyof Stage["commands"];
+type CommandName = Exclude<keyof Stage["commands"], "downloadResults">;
 
 const PREPARE: readonly CommandName[] = [
   "start",

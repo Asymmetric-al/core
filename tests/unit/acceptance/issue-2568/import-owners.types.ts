@@ -26,6 +26,8 @@ expectTypeOf<keyof ImportOwners>().toEqualTypeOf<
   | "mayEditFields"
   | "ministryCountry"
   | "peopleFields"
+  | "peopleOf"
+  | "personLinks"
   | "replacePersonFields"
   | "restrictPerson"
   | "revisionsOf"

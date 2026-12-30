@@ -44,6 +44,7 @@ import {
   writeRouteWithRefusal,
   writeRouteNoContent,
 } from "@/features/mission-control/route-answer";
+import type { DownloadForm } from "./use-download";
 
 const ROUTE = "/api/admin/data-tools";
 
@@ -601,14 +602,14 @@ export const changedAt = (error: Error | null) =>
     ? editRefusalAnswer.safeParse(error.payload).data?.present?.changedAt
     : undefined;
 
-export async function downloadRows(
-  importId: string,
-  planRevision: number,
-  group: string | undefined,
+async function downloadFile(
+  address: string,
+  body: Body,
+  fileName: string,
   signal: AbortSignal,
 ) {
-  const response = await ownApiFetch(`${importRoute(importId)}/download`, {
-    ...jsonOf({ planRevision, group }),
+  const response = await ownApiFetch(address, {
+    ...jsonOf(body),
     method: "POST",
     cache: "no-store",
     signal,
@@ -630,9 +631,40 @@ export async function downloadRows(
   try {
     const link = document.createElement("a");
     link.href = url;
-    link.download = "import-rows.xlsx";
+    link.download = fileName;
     link.click();
   } finally {
     URL.revokeObjectURL(url);
   }
 }
+
+export const downloadRows = async (
+  importId: string,
+  planRevision: number,
+  group: string | undefined,
+  signal: AbortSignal,
+) => {
+  await downloadFile(
+    `${importRoute(importId)}/download`,
+    { planRevision, group },
+    "import-rows.xlsx",
+    signal,
+  );
+};
+
+export const downloadResults = async (
+  importId: string,
+  wanted: {
+    readonly planRevision: number;
+    readonly results: RowOutcome | undefined;
+    readonly form: DownloadForm;
+  },
+  signal: AbortSignal,
+) => {
+  await downloadFile(
+    `${importRoute(importId)}/download-results`,
+    wanted,
+    `import-results.${wanted.form}`,
+    signal,
+  );
+};

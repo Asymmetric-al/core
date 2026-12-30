@@ -17,46 +17,55 @@ import { useId, useState } from "react";
 import type { ComponentProps } from "react";
 
 import { Counts } from "./counts";
+import { DownloadResults } from "./download-results";
 import { isEnded } from "./ended-banner";
 import { RunAction } from "./end-import";
 import { HeldReview } from "./held-review";
+import { sightOf, useSight } from "./hidden-values";
 import { importKey, readOutcomes } from "./import-api";
 import type { RowOutcome } from "./import-api";
 import { TryAgain } from "./parts";
 import { RowList, useRowPages } from "./row-list";
 import type { StepProps } from "./step-props";
 
-function OutcomeList({
-  view,
-  outcome,
-  title,
-  count,
-}: {
-  view: ImportAnswer;
-  outcome: RowOutcome;
-  title: string;
-  count: number;
-}) {
+const LINK =
+  "rounded-sm font-medium underline underline-offset-4 outline-none focus-visible:ring-3 focus-visible:ring-ring/50";
+
+interface OutcomeProps {
+  readonly view: ImportAnswer;
+  readonly outcome: RowOutcome;
+  readonly title: string;
+  readonly count: number;
+  readonly refresh: () => Promise<void>;
+}
+
+function OutcomeList({ view, outcome, title, count, refresh }: OutcomeProps) {
   const id = useId();
 
+  const queryKey = [
+    ...importKey(view.id, view.hidden),
+    "outcomes",
+    outcome,
+    count,
+    view.filing === true,
+  ];
+
   const pages = useRowPages({
-    queryKey: [
-      ...importKey(view.id, view.hidden),
-      "outcomes",
-      outcome,
-      count,
-      view.filing === true,
-    ],
+    queryKey,
     hidden: view.hidden,
     read: async (afterRow, signal) =>
       await readOutcomes(view.id, outcome, afterRow, signal),
   });
 
+  const known = pages.data?.pages ?? [];
+  const sight = sightOf(known);
+  useSight({ queryKey, sight, hidden: view.hidden, refresh });
+
   return (
     <RowList
       label={title}
       pages={pages}
-      rows={pages.data?.pages.flatMap(({ rows }) => rows) ?? []}
+      rows={sight === "mixed" ? [] : known.flatMap(({ rows }) => rows)}
     >
       {({ row, happened, nextStep, notes, duplicate }) => (
         <>
@@ -77,7 +86,7 @@ function OutcomeList({
               <TenantLink
                 href={duplicate.path}
                 aria-describedby={`${id}-${row}`}
-                className="rounded-sm font-medium underline underline-offset-4 outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+                className={LINK}
               >
                 {duplicate.nextStep}
               </TenantLink>
@@ -89,17 +98,7 @@ function OutcomeList({
   );
 }
 
-function OutcomeRows({
-  view,
-  outcome,
-  title,
-  count,
-}: {
-  view: ImportAnswer;
-  outcome: RowOutcome;
-  title: string;
-  count: number;
-}) {
+function OutcomeRows({ view, outcome, title, count, refresh }: OutcomeProps) {
   const id = useId();
 
   const [open, setOpen] = useState(
@@ -135,6 +134,7 @@ function OutcomeRows({
           outcome={outcome}
           title={title}
           count={count}
+          refresh={refresh}
         />
       ) : null}
     </section>
@@ -290,17 +290,27 @@ export function Results({
             ),
           ]}
         />
+        {view.peopleLink === undefined ? null : (
+          <TenantLink
+            href={view.peopleLink.path}
+            className={`self-start ${LINK}`}
+          >
+            {RESULT_WORDS.viewPeople}
+          </TenantLink>
+        )}
         <OutcomeRows
           view={view}
           outcome="not_added"
           title={RESULT_WORDS.notAdded}
           count={outcomes.notWritten}
+          refresh={refresh}
         />
         <OutcomeRows
           view={view}
           outcome="added"
           title={RESULT_WORDS.added}
           count={outcomes.written}
+          refresh={refresh}
         />
         {updates === 0 ? null : (
           <>
@@ -309,21 +319,25 @@ export function Results({
               outcome="not_filled_in"
               title={RESULT_WORDS.notFilledIn}
               count={outcomes.notFilledIn}
+              refresh={refresh}
             />
             <OutcomeRows
               view={view}
               outcome="filled_in"
               title={RESULT_WORDS.filledIn}
               count={outcomes.filledIn}
+              refresh={refresh}
             />
             <OutcomeRows
               view={view}
               outcome="kept"
               title={GROUP_WORDS.kept}
               count={outcomes.allKept}
+              refresh={refresh}
             />
           </>
         )}
+        <DownloadResults key={plan?.revision} view={view} />
         <OtherRows
           title={
             updates === 0 ? RESULT_WORDS.others : RESULT_WORDS.othersWithUpdates
