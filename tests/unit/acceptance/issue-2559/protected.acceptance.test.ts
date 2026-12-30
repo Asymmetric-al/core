@@ -5,6 +5,7 @@ import type { Json } from "@asym/database/types";
 
 import { OUTCOMES } from "../../../../packages/api/src/admin/imports-migration/outcome-codes";
 
+import type { Backend } from "../issue-2552/harness";
 import {
   checkRows,
   confirmHeader,
@@ -28,6 +29,7 @@ import {
   READY,
   shownImport,
   STAMPED,
+  STAMPED_DAY,
   stagedImport,
 } from "./harness";
 import type { Rules } from "./harness";
@@ -472,6 +474,44 @@ describe("rule 1: a column that the headings around it refuse", () => {
   });
 });
 
+const choicesSchema = z.object({
+  data: z
+    .object({
+      mapping: z.object({
+        confirmed: z.boolean(),
+        columns: z.array(
+          z.object({
+            column: z.number(),
+            field: z.string().nullable(),
+            rules: z
+              .object({ override: z.object({ at: z.string() }).optional() })
+              .optional(),
+          }),
+        ),
+      }),
+    })
+    .catchall(z.json()),
+});
+
+const withoutFile = (answer: Awaited<ReturnType<Backend>>) => {
+  const { data } = choicesSchema.parse(answer);
+
+  return {
+    data: {
+      ...data,
+      mapping: {
+        confirmed: data.mapping.confirmed,
+        columns: data.mapping.columns.map(({ column, field, rules }) => ({
+          field,
+          ...(rules?.override && {
+            override: { column, at: rules.override.at, yours: true },
+          }),
+        })),
+      },
+    },
+  };
+};
+
 describe("who sees the reason for a doubtful column", () => {
   const overridden = matchedWith({
     ...READY,
@@ -498,6 +538,7 @@ describe("who sees the reason for a doubtful column", () => {
         header: "Reference",
         reason: REASON,
         at: STAMPED,
+        day: STAMPED_DAY,
         yours: true,
       },
     ]);
@@ -510,7 +551,46 @@ describe("who sees the reason for a doubtful column", () => {
     world.take("imports.prepare");
 
     await expect(overridesOf(world, id)).resolves.toEqual([
-      { column: 7, header: null, reason: null, at: STAMPED, yours: true },
+      {
+        column: 7,
+        header: null,
+        reason: null,
+        at: STAMPED,
+        day: STAMPED_DAY,
+        yours: true,
+      },
+    ]);
+  });
+
+  it("tells the same to somebody whose answer holds the choices and no column of the file", async () => {
+    const cells = cellWorld();
+    let holdsFile = true;
+
+    const world = await stagedImport({
+      ...cells,
+      backend: async (caller, name, args) => {
+        const answer = await cells.backend(caller, name, args);
+
+        return name === "read_data_import" && !holdsFile
+          ? withoutFile(answer)
+          : answer;
+      },
+    });
+
+    const { id } = await checkedWith(world, DOUBTFUL, overridden);
+
+    world.take("imports.prepare");
+    holdsFile = false;
+
+    await expect(overridesOf(world, id)).resolves.toEqual([
+      {
+        column: 7,
+        header: null,
+        reason: null,
+        at: STAMPED,
+        day: STAMPED_DAY,
+        yours: true,
+      },
     ]);
   });
 

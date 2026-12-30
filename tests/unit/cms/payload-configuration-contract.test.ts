@@ -1,3 +1,5 @@
+import { execFileSync } from "node:child_process";
+import { createRequire } from "node:module";
 import { assert, afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { isObjectValue, isString } from "../../../apps/admin/lib/value-guards";
@@ -16,7 +18,6 @@ let config: PayloadConfig;
 
 beforeAll(async () => {
   vi.stubEnv("PAYLOAD_DISABLE_SCHEMA_PUSH", "1");
-  vi.stubEnv("BLOB_READ_WRITE_TOKEN", undefined);
   vi.stubEnv("RESEND_API_KEY", undefined);
 
   const { default: configured } =
@@ -399,6 +400,27 @@ describe("Payload's document locks stay inside the organization (AL-2675, counci
 });
 
 describe("Postgres adapter settings", () => {
+  it("loads the migration configuration in plain Node with Payload’s TypeScript loader", () => {
+    const admin = createRequire(
+      new URL("../../../apps/admin/package.json", import.meta.url),
+    );
+
+    const loader = createRequire(admin.resolve("payload")).resolve("tsx");
+
+    expect(() =>
+      execFileSync(
+        process.execPath,
+        [
+          "--import",
+          loader,
+          "--eval",
+          'import("./apps/admin/payload.config.ts").then(config => config.default)',
+        ],
+        { stdio: "pipe", timeout: 30_000 },
+      ),
+    ).not.toThrow();
+  });
+
   it("never lets Payload create a missing database or schema", () => {
     // The adapter keeps its options on the instance that init returns; init
     // only records the Payload reference and opens no connection.

@@ -1,3 +1,6 @@
+import { readCmsUploads } from "@asym/api/cms/media/reads";
+import { libraryDetails } from "@asym/api/cms/media/receipt";
+import { ApiHttpError } from "@asym/api/shared/http-errors";
 import { Forbidden } from "payload";
 import { z } from "zod";
 
@@ -26,14 +29,18 @@ const optionalText = z
   .nullish()
   .transform((value) => value || null);
 
-const registerSchema = z
+const detailSchema = z
   .object({
-    assetId,
     alt: z.string().trim().min(1).max(500),
     credit: optionalText,
     folder: optionalText,
   })
   .strict();
+
+const registerSchema = detailSchema.extend({
+  assetId,
+  saved: libraryDetails.optional(),
+});
 
 const removeSchema = z.object({ assetId }).strict();
 
@@ -53,6 +60,28 @@ async function openSession(req: PayloadRequest) {
 
   markWebStudioRefusal(req, "no_session");
   throw new Forbidden(req.t);
+}
+
+type Details = z.infer<typeof detailSchema>;
+
+function detailConflict(original: Details, requested: Details) {
+  if (
+    original.alt === requested.alt &&
+    original.credit === requested.credit &&
+    original.folder === requested.folder
+  ) {
+    return null;
+  }
+
+  return json(
+    {
+      error:
+        "The saved details are different. Your changes haven’t replaced them.",
+      original,
+      requested,
+    },
+    409,
+  );
 }
 
 function registerHandler(
@@ -91,7 +120,24 @@ function registerHandler(
       );
     }
 
+    const { assetId: id, saved, ...requested } = body.value;
+
     try {
+      const [receipt] = await readCmsUploads(session.client, session.tenantId, {
+        assetId: id,
+      });
+
+      if (receipt?.assetId !== id || receipt.status !== "ready") {
+        return json({ error: "This upload isn’t available." }, 404);
+      }
+
+      const changed =
+        receipt.details && detailConflict(receipt.details, requested);
+
+      if (changed) {
+        return changed;
+      }
+
       const doc = await registerRecord(req.payload, {
         id: custody.asset.id,
         tenantId: actor.tenantId,
@@ -100,8 +146,50 @@ function registerHandler(
         folder: body.value.folder,
       });
 
-      return json({ id: doc.id });
+      const stored = libraryDetails.safeParse({
+        alt: doc.alt,
+        credit: doc.credit,
+        folder: doc.folder,
+      });
+
+      if (!stored.success || doc.id !== id) {
+        return json({ error: UNREADABLE_MESSAGE }, 503);
+      }
+
+      const current = await readMediaCustody(session, id);
+
+      if (current.kind === "unreadable") {
+        return json({ error: UNREADABLE_MESSAGE }, 503);
+      }
+
+      if (current.kind !== "found" || current.asset.status !== "ready") {
+        return json(
+          { error: "The image is no longer available. Check the library." },
+          409,
+        );
+      }
+
+      const conflict = detailConflict(stored.data, saved ?? requested);
+
+      if (conflict) {
+        return conflict;
+      }
+
+      if (receipt.operationId && !receipt.registered) {
+        const { confirmCmsMediaRegistration } =
+          await import("@asym/api/storage/media-store");
+
+        if (!(await confirmCmsMediaRegistration(actor, id))) {
+          return json({ error: UNREADABLE_MESSAGE }, 503);
+        }
+      }
+
+      return json({ id });
     } catch (error) {
+      if (error instanceof ApiHttpError) {
+        return json({ error: error.message }, error.status);
+      }
+
       if (isAnotherOrganizationRefusal(error)) {
         return json(
           { error: "This file is in another organization's library." },

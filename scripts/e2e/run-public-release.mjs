@@ -21,6 +21,24 @@ export function publicReleaseEnvFromStatus(output) {
 
 export { testRunEnv as publicReleaseRunEnv } from "./server-env.mjs";
 
+export function runPublicSuites(run) {
+  let failure = 0;
+
+  for (const config of [
+    "playwright.public-release.config.ts",
+    "playwright.public-visitors.config.ts",
+  ]) {
+    const start = performance.now();
+    const status = run(config);
+    failure ||= status;
+    console.log(
+      `${config} took ${((performance.now() - start) / 60_000).toFixed(2)} min (exit ${status}).`,
+    );
+  }
+
+  return failure;
+}
+
 function main(args) {
   const status = spawnSync(
     process.execPath,
@@ -46,24 +64,19 @@ function main(args) {
     return 1;
   }
 
-  const run = spawnSync(
-    process.execPath,
-    [
-      "node_modules/@playwright/test/cli.js",
-      "test",
-      "-c",
-      "playwright.public-release.config.ts",
-      ...args,
-    ],
-    {
-      cwd: repoRoot,
-      env: testRunEnv(suiteEnv),
-      stdio: "inherit",
-      shell: false,
-    },
-  );
+  const env = {
+    ...testRunEnv(suiteEnv),
+    PUBLIC_RELEASE_STARTED_AT: String(Date.now()),
+  };
 
-  return run.status ?? 1;
+  return runPublicSuites(
+    (config) =>
+      spawnSync(
+        process.execPath,
+        ["node_modules/@playwright/test/cli.js", "test", "-c", config, ...args],
+        { cwd: repoRoot, env, stdio: "inherit", shell: false },
+      ).status ?? 1,
+  );
 }
 
 if (invokedDirectly(import.meta.url)) {

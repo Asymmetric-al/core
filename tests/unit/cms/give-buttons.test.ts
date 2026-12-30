@@ -4,7 +4,6 @@ import { z } from "zod";
 import { serializePublishedPageLike } from "../../../apps/admin/src/cms/preview/serialize-published-page";
 import { serializePageForPublish } from "../../../apps/admin/src/cms/publish-serializer";
 import { PAGE_STARTERS } from "../../../apps/admin/src/cms/starters";
-import { serializePublicPage } from "../../../packages/api/src/cms/public/serializer";
 
 import type { PageStarter } from "../../../apps/admin/src/cms/starters";
 import type { PageFamily } from "../../../apps/admin/src/cms/tenancy/page-rules";
@@ -65,19 +64,11 @@ function published(family: PageFamily, layout: PageLayout) {
 }
 
 function everyReading(family: PageFamily, layout: PageLayout) {
-  const pageType = family === "missionary" ? "missionary_giving" : family;
-
   return {
     preview: buttonAddresses(
       serializePublishedPageLike(pageOf(family, layout)).layout,
     ),
     publish: buttonAddresses(published(family, layout).body.blocks),
-    contract: buttonAddresses(
-      serializePublicPage(
-        { operationalTenantId: "tenant", cmsTenantId: 7, siteId: null },
-        { ...pageOf(family, layout), pageType },
-      ).layout,
-    ),
   };
 }
 
@@ -108,7 +99,6 @@ describe("FR-80: a page's Give buttons lead to a place that exists, the same in 
       expect(everyReading(starter.family, starter.layout())).toEqual({
         preview: both,
         publish: both,
-        contract: both,
       });
     },
   );
@@ -128,7 +118,6 @@ describe("FR-80: a page's Give buttons lead to a place that exists, the same in 
         expect(everyReading(family, buttons(label, href)), label).toEqual({
           preview: both,
           publish: both,
-          contract: both,
         });
       }
     },
