@@ -24,9 +24,12 @@
 --    one line for each reviewer, decision and revision. expire_held_import_rows passes over an
 --    import whose held rows were all reviewed or expired.
 --
--- Lock order: the assignment, the own import, then its held row. The expiry step takes its request,
--- the import, then the held rows. Both meet at the import, so they never wait for each other in a
--- circle and never count a row twice.
+-- Lock order: the assignment, the own import, the operation, then the held row. The operation is
+-- locked for its ministry and environment, because the lookup reads the reviews of every import
+-- there: of two imports that are sent the same operation at one moment, the second sees the line of
+-- the first and is refused. Nothing that holds an operation waits for another import. The expiry
+-- step takes its request, the import, then the held rows. Both meet at the import, so they never
+-- wait for each other in a circle and never count a row twice.
 --
 -- Locks of this file: ADD COLUMN and ADD CONSTRAINT take ACCESS EXCLUSIVE on the imports until
 -- COMMIT. Both columns start at 0, so every stored row meets the constraint. The foreign keys of
@@ -1182,6 +1185,9 @@ BEGIN
       AND p_row_number > 0 AND p_record_id IS NOT NULL) IS NOT TRUE THEN
     RAISE EXCEPTION 'imports: a review has an operation, a row and the matched person' USING ERRCODE = '22023';
   END IF;
+
+  PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended(
+    pg_catalog.concat_ws(':', 'imports_held_review', v_import.tenant_id, v_import.environment, p_operation_id), 0));
 
   SELECT pg_catalog.bool_and((r.import_id, r.plan_revision, r.row_number, r.actor_id, r.decision)
                              = (v_import.id, v_import.plan_revision, p_row_number, v_ctx.actor_id, 'leave_out'))

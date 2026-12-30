@@ -203,6 +203,36 @@ describe.skipIf(!ADMIN_URL)("#2579 a review on a real database", () => {
       await expect(countsOf(s.id)).resolves.toEqual(counts(1));
     });
 
+    it.each(["first", "second"] as const)(
+      "take one operation for one row, also when two imports are asked at the same moment and the %s comes first",
+      async (leading) => {
+        const { world, s, person } = await heldImport();
+        const later = await finishedWithHeld(world);
+
+        const [winner, loser] =
+          leading === "first" ? [s.id, later.id] : [later.id, s.id];
+
+        const operation = { p_operation_id: randomUUID() };
+
+        const answers = await race(
+          leaveOut(winner, person, operation),
+          leaveOut(loser, person, operation),
+        );
+
+        expect(answers).toMatchObject([
+          RECORDED,
+          { code: "22023", message: "operation_id_is_used" },
+        ]);
+        await expect(reviewsOf(winner)).resolves.toEqual([line(3, person)]);
+        await expect(reviewsOf(loser)).resolves.toEqual([]);
+        await expect(countsOf(loser)).resolves.toEqual(counts(0));
+        await expect(press(winner, person, operation)).resolves.toMatchObject({
+          data: { outcome: "existing" },
+        });
+        await expect(press(loser, person)).resolves.toMatchObject(RECORDED);
+      },
+    );
+
     it("refuse the review that waited for the expiry step", async () => {
       const { world, s, person } = await heldImport();
       const request = await requestOf(world);
