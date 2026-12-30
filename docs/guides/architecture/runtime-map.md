@@ -390,10 +390,12 @@ a 4,000,000-byte file and at most 65,536 more bytes for multipart framing.
 | admin      | `/api/auth/session`                                            | Node.js (no `runtime` segment export) | Signed-in user and own profile for the browser, no token                |
 | admin      | `/api/auth/sign-in`                                            | Node.js (no `runtime` segment export) | Core's sign-in, with its limits                                         |
 | admin      | `/api/auth/signout`                                            | Node.js (no `runtime` segment export) | Auth/session cleanup                                                    |
+| admin      | `/api/cms/media/abandon`                                       | Node.js (no `runtime` segment export) | Uploader stops a pending library image                                  |
 | admin      | `/api/cms/media/contain`                                       | Node.js (no `runtime` segment export) | Staff media asset safety containment command                            |
 | admin      | `/api/cms/media/delete`                                        | Node.js (no `runtime` segment export) | Staff media asset tombstone command                                     |
 | admin      | `/api/cms/media/finalize`                                      | Node.js (no `runtime` segment export) | Staff media sanitization and custody finalize                           |
-| admin      | `/api/cms/media/start`                                         | Node.js (no `runtime` segment export) | Staff media upload-start and signed upload token                        |
+| admin      | `/api/cms/media/start`                                         | Node.js (no `runtime` segment export) | Start or resume a library image with the same upload key                |
+| admin      | `/api/cms/media/status`                                        | Node.js (no `runtime` segment export) | Read the uploader’s own receipts and check for staged files             |
 | admin      | `/api/csp-report`                                              | Node.js (no `runtime` segment export) | Content policy reports: one bounded log line, stores nothing            |
 | admin      | `/api/email/connect`                                           | Node.js (no `runtime` segment export) | Resend admin integration                                                |
 | admin      | `/api/email/assets/upload`                                     | Node.js (no `runtime` segment export) | Email Studio asset upload                                               |
