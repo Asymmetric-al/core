@@ -83,22 +83,13 @@ async function onServer(sql: string) {
 const RELEASED_ELSEWHERE = `
 ALTER TABLE ${INTENTS} DISABLE TRIGGER accounting_posting_intents_released`;
 
-const COPIES_LEFT_BEHIND = `
-SELECT d.datname AS name
-  FROM pg_catalog.pg_database AS d
- WHERE d.datname ~ '^al1053_[0-9a-f]{12}$'
-   AND (pg_catalog.pg_stat_file('base/' || d.oid::text || '/PG_VERSION', true)).modification
-       < pg_catalog.now() - INTERVAL '1 day'`;
-
-async function removeCopiesLeftBehind() {
-  const db = new Client({ connectionString: databaseOn("template1") });
+async function installOwners(url: string, owners: string[]) {
+  const db = new Client({ connectionString: url });
   await db.connect();
 
   try {
-    for (const { name } of readRows(
-      (await db.query(COPIES_LEFT_BEHIND)).rows,
-    )) {
-      await db.query(`DROP DATABASE IF EXISTS ${readText(name)} WITH (FORCE)`);
+    for (const owner of owners) {
+      await db.query(owner);
     }
   } finally {
     await db.end();
@@ -106,22 +97,22 @@ async function removeCopiesLeftBehind() {
 }
 
 async function copyWith(...owners: string[]) {
-  await removeCopiesLeftBehind();
   const name = `al1053_${randomBytes(6).toString("hex")}`;
+  const url = databaseOn(name);
+  const drop = () => onServer(`DROP DATABASE ${name} WITH (FORCE)`);
+
   await onServer(
     `CREATE DATABASE ${name} TEMPLATE "${new URL(ADMIN_URL).pathname.slice(1)}"`,
   );
-  const url = databaseOn(name);
-  const db = new Client({ connectionString: url });
-  await db.connect();
 
-  for (const owner of owners) {
-    await db.query(owner);
+  try {
+    await installOwners(url, owners);
+
+    return { url, drop };
+  } catch (error) {
+    await drop();
+    throw error;
   }
-
-  await db.end();
-
-  return { url, drop: () => onServer(`DROP DATABASE ${name} WITH (FORCE)`) };
 }
 
 export const copyWithSourceOwners = () =>
