@@ -864,6 +864,21 @@ describe.skipIf(!ADMIN_URL)("#2579 a review on a real database", () => {
         [3, 5].map((row) => ({
           row,
           record_id: recordIdOf(`Held${row}x`),
+          record_revision: "r1",
+          prior_request_id: null,
+          open: false,
+          own: false,
+          review_code: null,
+          effects: [
+            { field: "first_name", value: `Held${row}x` },
+            { field: "last_name", value: "Reyes" },
+            { field: "email", value: `held${row}x@file.example.org` },
+          ],
+          has_source_id: false,
+          household_rows: 0,
+          address_from_service: false,
+          withheld: [],
+          withheld_restrictions: [],
           state: "held",
           cells: [
             { column: 1, value: `Held${row}x` },

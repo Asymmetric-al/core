@@ -107,9 +107,10 @@ describe("#2579 leaving out held rows", () => {
     expect(EXPIRED_ROW_WORDS).toBe("Left out: not reviewed in time");
   });
 
-  it("runs both real-database suites in the integration job", () => {
+  it("runs the held row database suites in the integration job", () => {
     expect(discoverProgramSuites()).toEqual(
       expect.arrayContaining([
+        "tests/unit/acceptance/issue-2579/bring-in.realstack.acceptance.test.ts",
         "tests/unit/acceptance/issue-2579/expiry.realstack.acceptance.test.ts",
         "tests/unit/acceptance/issue-2579/review.realstack.acceptance.test.ts",
       ]),

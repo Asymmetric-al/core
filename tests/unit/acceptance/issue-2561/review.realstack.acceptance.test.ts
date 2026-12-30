@@ -80,6 +80,12 @@ const WORKER_FUNCTIONS = [
 ];
 
 const REVIEW_FUNCTIONS = [
+  "bring_in_held_import_row",
+  "read_held_review_status",
+  "stop_held_review",
+  "give_up_held_review",
+  "read_held_review",
+  "settle_held_review",
   "decide_import_address_holder",
   "decide_import_review_rows",
   "leave_out_held_import_row",

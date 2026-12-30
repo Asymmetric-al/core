@@ -847,6 +847,23 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
       gate_id: "sweep_gate",
       evidence_reference: `${marker}/evidence`,
     }),
+    "public.imports_migration_held_review_requests": ({
+      rows,
+      staff: reviewer,
+    }) => ({
+      ...runEvidence,
+      import_id: rows.get("public.imports_migration_imports")?.id,
+      plan_revision: 1,
+      import_revision: 1,
+      actor_id: reviewer.user,
+      assignment_id: reviewer.assignment,
+      profile_id: randomUUID(),
+      operation_id: randomUUID(),
+      request_id: randomUUID(),
+      asked_at: new Date().toISOString(),
+      rows: [1],
+      refused: [],
+    }),
     "public.imports_migration_held_reviews": ({ rows }) => ({
       ...runEvidence,
       import_id: rows.get("public.imports_migration_imports")?.id,

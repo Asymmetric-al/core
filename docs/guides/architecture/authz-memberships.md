@@ -166,6 +166,8 @@ The one check is `tenant_guard.lock_live_assignment`. The assignment must be of 
 
 A People import whose assignment is no longer live pauses with the reason `authority_lost`. The people already added stay and are recorded, also when the assignment ended while they were being added. A check can be started again by a person with the permission. The command that resumes a paused import is #2576.
 
+For a held row, the reviewer supplies the authority (#2579). Each `import_review` chunk checks the original review assignment for View, Prepare and Run. Replacing an existing value also requires Replace. Losing that right releases the affected row. Losing Manage releases the remaining rows in the request. A different reviewer needs a fresh request and a new permission check.
+
 Every event is sent from `packages/api/src/workflows/dispatch.ts`. The same test fails when product source names `client.send`, `inngest.send` or `step.sendEvent(` anywhere else, or destructures the sending function from one of them. It reads text, so a client or step under another name can pass it.
 
 An agent's work needs a class of its own. No agent action is queued today, so the list has none. The first one adds the class, and adds to this test the rule that every function named under it reaches `tenant_guard.lock_live_agent` ([below](#may-this-agent-act-now)). Until then the test does not check a new class. `proves_assignment` is not enough: a function that proves only the owner would pass, and forget the agent. The work stores the agent's context reference in the row that its event points to, as a member's work stores the assignment.

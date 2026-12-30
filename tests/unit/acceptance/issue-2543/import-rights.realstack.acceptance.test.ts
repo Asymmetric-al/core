@@ -93,6 +93,9 @@ const commands = {
   rename_data_import: keysOfLevel("manage"),
   read_held_import_rows: keysOfLevel("manage"),
   leave_out_held_import_row: keysOfLevel("manage"),
+  bring_in_held_import_row: keysOfLevel("manage"),
+  read_held_review_status: keysOfLevel("manage"),
+  stop_held_review: keysOfLevel("manage"),
   read_data_import: read,
   read_data_import_file: read,
   read_data_import_plan: read,
@@ -117,6 +120,9 @@ const needsEveryRight = new Set([
   "change_remembered_mapping",
   "read_held_import_rows",
   "leave_out_held_import_row",
+  "bring_in_held_import_row",
+  "read_held_review_status",
+  "stop_held_review",
 ]);
 
 const jobs = [
@@ -155,6 +161,9 @@ const delegatedNames = new Set([
   "decide_import_address_holder",
   "read_held_import_rows",
   "leave_out_held_import_row",
+  "bring_in_held_import_row",
+  "read_held_review_status",
+  "stop_held_review",
   "read_import_option_values",
   "read_import_people",
   "read_import_file_values",
@@ -275,7 +284,8 @@ const catalog = async (db: Client) => {
            has_function_privilege('service_role',p.oid,'execute') as worker
       from pg_proc p join pg_proc g on g.proname = p.proname
      where p.pronamespace = 'public'::regnamespace and g.pronamespace = 'tenant_guard'::regnamespace
-       and (p.proname like '%import%' or p.proname like '%remembered_mapping%')
+       and (p.proname like '%import%' or p.proname like '%remembered_mapping%'
+            or p.proname in ('read_held_review_status','stop_held_review'))
        and (p.proargnames && array['p_tenant_id','p_membership_id','p_actor_user_id']::text[] or g.prosrc like '%imports.%')
        and p.proname not in ('commit_import','confirm_import_addresses','issue_import_upload','read_active_import',
            'read_import_batch','resume_import','reverse_import','start_import_dry_run','create_imported_person',
