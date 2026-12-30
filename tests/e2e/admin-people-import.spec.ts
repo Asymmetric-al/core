@@ -1663,9 +1663,9 @@ for (const width of [1280, 390]) {
       crm.personOf(person).fields.get("employer")?.value;
 
     expect([ana, ben, dee].map((person) => employerOf(person))).toEqual([
+      "",
       undefined,
-      undefined,
-      undefined,
+      "",
     ]);
     expect(permissions.uses.map(({ key }) => key)).toEqual([
       "imports.clear_values",
