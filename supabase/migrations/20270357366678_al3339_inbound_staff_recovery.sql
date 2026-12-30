@@ -17,7 +17,7 @@
 --  );
 -- Check ends
 -- Grants: docs/security/function-execute-grants/al-3339-inbound-staff-recovery.md.
--- Down: rollback_20270357366667_al3339_inbound_staff_recovery.sql.
+-- Down: rollback_20270357366678_al3339_inbound_staff_recovery.sql.
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';
