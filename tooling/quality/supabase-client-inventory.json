@@ -19765,7 +19765,7 @@
   {
     "file": "tests/unit/acceptance/issue-620/button-and-result.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 106,
+    "line": 107,
     "column": 49,
     "kind": "call",
     "name": "caller",
@@ -19774,7 +19774,7 @@
   {
     "file": "tests/unit/acceptance/issue-620/button-and-result.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 185,
+    "line": 186,
     "column": 49,
     "kind": "call",
     "name": "caller",
@@ -19783,7 +19783,7 @@
   {
     "file": "tests/unit/acceptance/issue-620/button-and-result.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 202,
+    "line": 203,
     "column": 37,
     "kind": "call",
     "name": "caller",
