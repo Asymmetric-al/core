@@ -259,6 +259,7 @@ test.describe("AL-2141: a missionary's private check-in", () => {
     browser,
   }) => {
     test.setTimeout(600_000);
+    await setPeriod(90);
     const page = await openAs(browser, writer);
     await openCheckIn(page);
     await page.context().setOffline(true);
@@ -272,10 +273,16 @@ test.describe("AL-2141: a missionary's private check-in", () => {
     await page.reload();
     await expect(field(page)).toHaveValue("Written on a slow line.");
 
-    await field(page).fill("🙂".repeat(4001));
+    await page.setViewportSize({ width: 390, height: 844 });
+    const long = "🙂".repeat(4001);
+    await field(page).fill(long);
+    await expect(field(page)).toHaveValue(long);
+    await field(page).evaluate((node) =>
+      node.scrollIntoView({ block: "center" }),
+    );
     await expect(
       said(page, /This is 1 character over the limit of 4,000/),
-    ).toBeVisible();
+    ).toBeInViewport();
     await look(page, "6-too-long");
     await page.context().close();
   });
@@ -300,12 +307,14 @@ test.describe("AL-2141: a missionary's private check-in", () => {
     browser,
   }) => {
     test.setTimeout(600_000);
+    await setPeriod(90);
     const desk = await openAs(browser, peer);
     const phone = await openAs(browser, peer);
     const hydrationErrors = watchHydrationErrors(desk, phone);
     await openCheckIn(desk);
     const writes: unknown[] = [];
     const lost: unknown[] = [];
+    const phoneCleared: PromiseWithResolvers<void> = Promise.withResolvers();
     await desk.route("**/api/missionary/check-in", async (route) => {
       if (route.request().method() !== "PUT") {
         await route.continue();
@@ -323,6 +332,7 @@ test.describe("AL-2141: a missionary's private check-in", () => {
         return;
       }
 
+      await phoneCleared.promise;
       await route.continue();
     });
     await field(desk).fill("Only on this computer.");
@@ -332,13 +342,16 @@ test.describe("AL-2141: a missionary's private check-in", () => {
       { text: "", expectedRevision: null, operationId: expect.any(String) },
     ]);
 
-    await openCheckIn(phone);
-    await field(phone).fill("I changed my mind.");
-    await expect(said(phone, /^Draft saved/)).toBeVisible();
-    await field(phone).fill("");
-    await expect(said(phone, "Nothing is saved.")).toBeVisible();
+    try {
+      await openCheckIn(phone);
+      await field(phone).fill("I changed my mind.");
+      await expect(said(phone, /^Draft saved/)).toBeVisible();
+      await field(phone).fill("");
+      await expect(said(phone, "Nothing is saved.")).toBeVisible();
+    } finally {
+      phoneCleared.resolve();
+    }
 
-    await desk.getByRole("button", { name: "Try again" }).click();
     await expect(said(desk, "There’s no saved check-in")).toBeVisible();
     await expect(field(desk)).toHaveValue("Only on this computer.");
     expect(writes).toEqual([writes[0], writes[0]]);

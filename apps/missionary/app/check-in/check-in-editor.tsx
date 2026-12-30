@@ -191,6 +191,7 @@ export function CheckInEditor({
     writing.text === "" ? "Try deleting again" : "Try saving again";
 
   const retryLabel = readFailed ? retryChange : "Try again";
+  const maximum = CHECK_IN_MAX_CHARACTERS.toLocaleString("en-US");
 
   const offersAction = choice !== null || canTryAgain;
 
@@ -238,7 +239,7 @@ export function CheckInEditor({
         <FieldDescription id={`${id}-help`}>
           {conflict && !saved
             ? "Changes here won’t be saved."
-            : "Write as much or as little as you like. It saves as you write. To delete it, clear the text."}
+            : `Write up to ${maximum} characters. It saves as you write. To delete it, clear the text.`}
         </FieldDescription>
         <div className="flex min-h-64 flex-col">
           <Textarea
@@ -253,7 +254,7 @@ export function CheckInEditor({
                 : `${id}-status ${id}-help`
             }
             aria-invalid={writing.storable ? undefined : true}
-            className="grow"
+            className="max-h-80 grow sm:max-h-112"
             onChange={(event) => writing.write(event.target.value)}
             onCompositionStart={writing.startComposing}
             onCompositionEnd={writing.endComposing}
@@ -264,8 +265,7 @@ export function CheckInEditor({
           <SaveStatus id={`${id}-status`} status={writing.status} />
           {writing.nearLimit ? (
             <p className="shrink-0 text-sm text-muted-foreground tabular-nums">
-              {writing.length.toLocaleString("en-US")} of{" "}
-              {CHECK_IN_MAX_CHARACTERS.toLocaleString("en-US")} characters
+              {writing.length.toLocaleString("en-US")} of {maximum} characters
             </p>
           ) : null}
         </div>

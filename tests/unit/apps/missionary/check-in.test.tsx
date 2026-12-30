@@ -1153,6 +1153,12 @@ describe("AL-2141: a missionary's private check-in", () => {
 
   it("counts like Core, never cuts the text and says how much is too much (AC28-C33-03)", async () => {
     await openPage();
+    expect(
+      screen.getByRole("textbox", {
+        name: "Your check-in",
+        description: /Write up to 4,000 characters/,
+      }),
+    ).toBe(field());
     expect(field().hasAttribute("maxlength")).toBe(false);
     write("🙂".repeat(3599));
     expect(document.body.textContent).not.toMatch(/of 4,000 characters/);
