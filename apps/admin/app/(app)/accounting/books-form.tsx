@@ -104,6 +104,21 @@ export const focusField = (id: string) =>
     document.querySelector<HTMLElement>(`[id="${id}"]`)?.focus(),
   );
 
+export function FieldLink({ id, message }: ShownProblem) {
+  return (
+    <a
+      href={`#${id}`}
+      className="inline-block py-0.5 align-top underline underline-offset-4"
+      onClick={(event) => {
+        event.preventDefault();
+        document.querySelector<HTMLElement>(`[id="${id}"]`)?.focus();
+      }}
+    >
+      {message}
+    </a>
+  );
+}
+
 export function ProblemLinks({
   problems,
 }: {
@@ -113,16 +128,7 @@ export function ProblemLinks({
     <ul className="flex list-disc flex-col gap-1 pl-5">
       {problems.map(({ id, message }) => (
         <li key={`${id}-${message}`}>
-          <a
-            href={`#${id}`}
-            className="inline-block py-0.5 align-top underline underline-offset-4"
-            onClick={(event) => {
-              event.preventDefault();
-              document.querySelector<HTMLElement>(`[id="${id}"]`)?.focus();
-            }}
-          >
-            {message}
-          </a>
+          <FieldLink id={id} message={message} />
         </li>
       ))}
     </ul>

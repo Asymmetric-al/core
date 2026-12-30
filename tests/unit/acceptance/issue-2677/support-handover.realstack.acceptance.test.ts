@@ -43,6 +43,8 @@ const ROLLBACK =
 
 const REPLY_PLANS = "20270357366583_al2671_support_reply_plans.sql";
 
+const CASE_FILES = "20270357366686_al2899_case_files.sql";
+
 const DISPATCH_MIGRATIONS = [
   "20270357366679_al3339_inbound_dispatch_order.sql",
   "20270357366680_al3339_inbound_staff_recovery.sql",
@@ -58,6 +60,12 @@ async function reapplyDispatch(db: Client) {
   for (const file of DISPATCH_MIGRATIONS) {
     await db.query(migrationBody(`supabase/migrations/${file}`));
   }
+}
+
+async function rollBackLaterMigrations(db: Client) {
+  await db.query(migrationBody(`supabase/migrations/rollback_${CASE_FILES}`));
+  await db.query(laterWorkflowReaders.back);
+  await db.query(migrationBody(`supabase/migrations/rollback_${REPLY_PLANS}`));
 }
 
 const PEOPLE = {
@@ -100,6 +108,7 @@ const REPLACED_GUARD_FUNCTIONS = [
   "inbound_email_record_attachments",
   "inbound_email_record_body",
   "inbound_email_route_to_support_hub",
+  "sealed_care_case_log",
   "set_sealed_care_case_closed",
   "support_retry_bulk_move",
 ];
@@ -2957,7 +2966,7 @@ describe.skipIf(!ADMIN_URL)(
           r: { outcome: "routed", created: true },
         });
         await db.query("SET CONSTRAINTS ALL IMMEDIATE");
-        await db.query(laterWorkflowReaders.back);
+        await rollBackLaterMigrations(db);
         await db.query(migrationBody(ROLLBACK));
 
         const { rows } = await db.query(
@@ -3098,10 +3107,7 @@ describe.skipIf(!ADMIN_URL)(
 
       try {
         const forward = await definitions();
-        await db.query(laterWorkflowReaders.back);
-        await db.query(
-          migrationBody(`supabase/migrations/rollback_${REPLY_PLANS}`),
-        );
+        await rollBackLaterMigrations(db);
         await db.query(
           "delete from private.sealed_care_log where intake_id is not null or action like 'receiver%'",
         );
@@ -3124,6 +3130,7 @@ describe.skipIf(!ADMIN_URL)(
         await db.query(migrationBody(MIGRATION));
         await db.query(migrationBody(`supabase/migrations/${REPLY_PLANS}`));
         await db.query(laterWorkflowReaders.forward);
+        await db.query(migrationBody(`supabase/migrations/${CASE_FILES}`));
         await expect(definitions()).resolves.toEqual(forward);
       } finally {
         await db.query("rollback");

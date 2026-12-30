@@ -1048,6 +1048,7 @@ describe("a sealed case that began with a conversation", () => {
         actor_name: "Ada",
         person_name: null,
         care_role: null,
+        file_name: null,
         logged_at: AT,
       }),
     ).toBe(words);

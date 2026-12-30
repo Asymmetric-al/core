@@ -6,6 +6,7 @@ import { useState } from "react";
 
 import { useSealedCareLog } from "../../hooks/use-care";
 import { CaseCard } from "./case-card";
+import { LoadMore } from "./load-more";
 import { logSentence } from "./sealed-care-words";
 
 function LogEntries({ caseId }: { caseId: string }) {
@@ -36,28 +37,7 @@ function LogEntries({ caseId }: { caseId: string }) {
           </li>
         ))}
       </ol>
-      {log.isError ? (
-        <p role="alert" className="text-sm">
-          Couldn’t load the log. Try again.
-        </p>
-      ) : null}
-      {log.isError || log.hasNextPage ? (
-        <div>
-          <Button
-            variant="outline"
-            size="sm"
-            disabled={log.isFetching}
-            focusableWhenDisabled
-            onClick={() => {
-              (log.data ? log.fetchNextPage() : log.refetch()).catch(
-                globalThis.reportError,
-              );
-            }}
-          >
-            {log.isFetching ? "Loading…" : "Load more"}
-          </Button>
-        </div>
-      ) : null}
+      <LoadMore query={log} failure="Couldn’t load the log." more="Load more" />
     </div>
   );
 }
@@ -68,7 +48,7 @@ export function CaseLog({ caseId }: { caseId: string }) {
   return (
     <CaseCard
       title="Log"
-      description="Who opened or changed this case, and when. Only leads see it. It holds no text from the notes."
+      description="Who opened or changed this case, and when. Only leads see it. It holds no text from the notes or the files."
     >
       {shown ? (
         <LogEntries caseId={caseId} />

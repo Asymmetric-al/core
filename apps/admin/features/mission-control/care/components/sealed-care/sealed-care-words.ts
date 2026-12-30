@@ -15,7 +15,7 @@ export const CARE_ROLE_HINT =
 
 const LOG_WORDS: Record<
   SealedCareLogItem["action"],
-  (person: string, careRole: string) => string
+  (person: string, careRole: string, file: string) => string
 > = {
   case_started: () => "started this case",
   case_opened: () => "opened this case",
@@ -38,6 +38,10 @@ const LOG_WORDS: Record<
   intake_closed: () => "closed the conversation from Support",
   intake_reopened: () => "reopened the conversation from Support",
   intake_linked: () => "started this case from the conversation",
+  file_added: (person, careRole, file) => `added ${file}`,
+  file_opened: (person, careRole, file) => `opened ${file}`,
+  file_opened_in_emergency: (person, careRole, file) =>
+    `opened ${file} with emergency access`,
 };
 
 export function logSentence(item: SealedCareLogItem): string {
@@ -45,7 +49,9 @@ export function logSentence(item: SealedCareLogItem): string {
     ? ` as ${CARE_ROLE_LABELS[item.care_role].toLowerCase()}`
     : "";
 
-  return `${item.actor_name} ${LOG_WORDS[item.action](item.person_name ?? "somebody", careRole)}`;
+  const file = item.file_name ? `the file “${item.file_name}”` : "a file";
+
+  return `${item.actor_name} ${LOG_WORDS[item.action](item.person_name ?? "somebody", careRole, file)}`;
 }
 
 export function problemIn<Input>(

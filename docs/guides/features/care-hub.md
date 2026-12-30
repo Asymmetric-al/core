@@ -7,13 +7,13 @@ participants may read.
 
 ## Where it lives
 
-| Layer               | Path                                                                                                                                                                     |
-| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Routes              | `apps/admin/app/(app)/care` (`/care`, `/care/directory`, `/care/directory/[id]`, `/care/cases/[id]`, `/care/intakes/[id]`, `/care/settings`)                             |
-| UI, hooks, types    | `apps/admin/features/mission-control/care/` (`components/`, `hooks/use-care.ts`, `member-care.*.ts`)                                                                     |
-| API routes          | `apps/admin/app/api/admin/member-care/{activity,attention,dashboard,directory,goals,private-notes,requirements,thread,sealed-cases,emergency-access,intakes,receiving}`  |
-| Reads               | `packages/api/src/reads/member-care.ts` (cached; directory capped at `MEMBER_CARE_DIRECTORY_LIMIT`, 250)                                                                 |
-| Commands and access | `packages/api/src/admin/member-care/` (`mutations.ts`, `private-notes.ts`, `route-helpers.ts`, `sealed-cases.ts`, `sealed-case.ts`, `emergency-access.ts`, `intakes.ts`) |
+| Layer               | Path                                                                                                                                                                                      |
+| ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Routes              | `apps/admin/app/(app)/care` (`/care`, `/care/directory`, `/care/directory/[id]`, `/care/cases/[id]`, `/care/intakes/[id]`, `/care/settings`)                                              |
+| UI, hooks, types    | `apps/admin/features/mission-control/care/` (`components/`, `hooks/use-care.ts`, `member-care.*.ts`)                                                                                      |
+| API routes          | `apps/admin/app/api/admin/member-care/{activity,attention,dashboard,directory,goals,private-notes,requirements,thread,sealed-cases,case-files,emergency-access,intakes,receiving}`        |
+| Reads               | `packages/api/src/reads/member-care.ts` (cached; directory capped at `MEMBER_CARE_DIRECTORY_LIMIT`, 250)                                                                                  |
+| Commands and access | `packages/api/src/admin/member-care/` (`mutations.ts`, `private-notes.ts`, `route-helpers.ts`, `sealed-cases.ts`, `sealed-case.ts`, `emergency-access.ts`, `intakes.ts`, `case-files.ts`) |
 
 ## Rules that apply here
 
@@ -89,6 +89,24 @@ lists them. The request and answer schemas are in
   `packages/lib/monitoring/sentry-policy.ts` keeps the care addresses out of
   error reports. The one event for emergency access names the organization and
   nothing else.
+
+## Files of a sealed case
+
+The people on a sealed case can keep files with it. The records and the guarded
+functions are in `20270357366686_al2899_case_files.sql`; the bytes are in the
+private file store (`docs/security/private-files.md`).
+
+- **Adding** is closed by default until Core can scan files for viruses. The
+  page explains why to someone who could otherwise add a file. When adding
+  is enabled, a participant can add a PDF, JPEG or PNG of at most 15 MB to an
+  open case. Core currently checks only the type and size.
+- **Opening:** the participants, and somebody with emergency access that covers
+  the case. A file is always a download. Each opening is a line in the log of the
+  case and nowhere else.
+- **No removal:** nobody can change or remove a file once it is added. The dialog
+  says so before the file is sent.
+- **Names:** the name of a file stands on the case and in its log, which only
+  its leads read. The file store does not know it.
 
 ## Conversations from Support
 

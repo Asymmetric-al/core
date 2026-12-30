@@ -178,6 +178,10 @@ export function setupSealedCare() {
       people: [{ user_id: USE, name: "Sol Second" }],
     });
     answer(`GET ${API}/sealed-cases/${CASE}/intakes`, { items: [] });
+    answer(`GET ${API}/sealed-cases/${CASE}/files`, {
+      items: [],
+      has_more: false,
+    });
     answer(`GET ${API}/emergency-access/reviews`, { reviews: [] });
     answer(`GET ${API}/directory/${WORKER}`, { error: "Not found" }, 404);
     vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
