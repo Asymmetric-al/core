@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 export const connectionRequestSchema = z.object({
-  requestId: z.uuid(),
+  requestId: z.guid(),
   isOpen: z.boolean(),
   expiresAt: z.string(),
   program: z.object({ host: z.string(), name: z.string().nullable() }),

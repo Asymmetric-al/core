@@ -13,7 +13,7 @@ import { answerAddress } from "../../agent-access";
 import { coreSurfaceOrigin } from "../../shared/core-surface-origin";
 import { withOperation } from "../../shared/with-operation";
 
-const bodySchema = z.strictObject({ requestId: z.uuid() });
+const bodySchema = z.strictObject({ requestId: z.guid() });
 
 const refusedSchema = z.object({
   redirect_uri: z.string().nullable(),

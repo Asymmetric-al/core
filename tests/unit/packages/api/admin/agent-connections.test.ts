@@ -4,7 +4,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
 import { POST as allow } from "../../../../../packages/api/src/admin/agents/allow-connection";
-import { agentConnectionsSchema } from "../../../../../packages/api/src/admin/agents/answers";
+import {
+  agentConnectionsSchema,
+  connectionRequestSchema,
+} from "../../../../../packages/api/src/admin/agents/answers";
 import { GET as list } from "../../../../../packages/api/src/admin/agents/connections";
 import { POST as endConnection } from "../../../../../packages/api/src/admin/agents/end-connection";
 import { POST as endProgram } from "../../../../../packages/api/src/admin/agents/end-program";
@@ -27,7 +30,7 @@ import {
 } from "./organization-funds-fixture";
 import type { Caller } from "./organization-funds-fixture";
 
-const REQUEST_ID = "61000000-0000-4000-8000-000000000001";
+const REQUEST_ID = "61000000-0000-4000-3000-000000000001";
 const AGENT_ID = "5d0c1a37-9b1e-0f62-3c41-7be2a90d4e15";
 const ENTITY_ID = "2832f71c-72c3-4ead-6a2b-81ac6c2814d2";
 const CONNECTION_ID = "a41b7e05-33d8-cf19-5e02-90c7d1f6b83a";
@@ -222,7 +225,9 @@ describe("AL-2898: a person allows, refuses and ends the connections of an agent
 
     expect(answer.status).toBe(200);
     expect(answer.headers.get("cache-control")).toBe("no-store");
-    await expect(answer.json()).resolves.toEqual({
+    const body: unknown = await answer.json();
+    expect(connectionRequestSchema.parse(body)).toEqual(body);
+    expect(body).toEqual({
       requestId: REQUEST_ID,
       isOpen: true,
       expiresAt: started.expires_at,
@@ -580,12 +585,20 @@ describe("AL-2898: a person allows, refuses and ends the connections of an agent
     const bodies = [
       allow(call("connections/allow", { ...consent, tenantId: AGENT_ID })),
       allow(call("connections/allow", { ...consent, capabilities: [] })),
+      allow(call("connections/allow", { ...consent, requestId: "1" })),
+      refuse(call("connections/refuse", { requestId: "1" })),
       refuse(call("connections/refuse", {})),
       endConnection(call("connections/end", { connectionId: "1" })),
       endProgram(call("programs/end", { clientId: "" })),
       stopAll(call("stop-all", {})),
       stopAll(call("stop-all", { reason: "x".repeat(501) })),
       start(call("connections/start", { requestId: REQUEST_ID })),
+      start(
+        call("connections/start", {
+          requestId: "1",
+          query: `?${new URLSearchParams(QUERY)}`,
+        }),
+      ),
     ];
 
     for (const answer of await Promise.all(bodies)) {

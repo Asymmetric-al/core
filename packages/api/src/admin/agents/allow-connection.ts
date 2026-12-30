@@ -15,7 +15,7 @@ import { agentConnectionsIssuer } from "../../agent-access/connections-open";
 import { withOperation } from "../../shared/with-operation";
 
 const bodySchema = z.strictObject({
-  requestId: z.uuid(),
+  requestId: z.guid(),
   agentId: z.guid(),
   legalEntityId: z.guid(),
   capabilities: z.array(z.string().max(100)).min(1).max(50),

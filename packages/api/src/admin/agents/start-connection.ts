@@ -20,12 +20,12 @@ import { agentConnectionsIssuer } from "../../agent-access/connections-open";
 import { withOperation } from "../../shared/with-operation";
 
 const bodySchema = z.strictObject({
-  requestId: z.uuid(),
+  requestId: z.guid(),
   query: z.string().max(8192),
 });
 
 const startedSchema = z.object({
-  request_id: z.uuid(),
+  request_id: z.guid(),
   is_open: z.boolean(),
   expires_at: z.string(),
   client_host: z.string(),
