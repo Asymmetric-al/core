@@ -614,7 +614,7 @@ describe("ci-integration workflow contract", () => {
   });
 
   it.each([
-    ["test-e2e-cms", "Run Playwright CMS E2E", 10],
+    ["test-e2e-cms", "Run Playwright CMS E2E", 15],
     ["test-e2e-cms", "Web Studio tenant (admin app)", 20],
     ["test-e2e-data-tools", "Data Tools shell (admin app)", 10],
     ["test-e2e-data-tools", "People import (admin app)", 20],
