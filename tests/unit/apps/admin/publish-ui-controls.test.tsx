@@ -4297,7 +4297,58 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
       );
     });
 
-    it("resumes preparation and the saved search without moving focus or allowing an early confirmation", async () => {
+    it("announces a changed review and keeps the new list open after an interrupted batch", async () => {
+      const review = {
+        path: "/who-we-are",
+        count: 251,
+        matches: 251,
+        blockerCount: 0,
+        tooLarge: false,
+        digest: DIGEST_B,
+        search: "",
+        offset: 0,
+        rows: [
+          {
+            pageId: DOC_ID,
+            title: "New story",
+            oldPath: "/about/new",
+            newPath: "/who-we-are/new",
+            blocker: null,
+          },
+        ],
+      };
+
+      fetchMock
+        .mockResolvedValueOnce(
+          Response.json({ ...review, changed: true, prepared: 0 }),
+        )
+        .mockRejectedValueOnce(new TypeError("Interrupted"))
+        .mockResolvedValueOnce(Response.json({ ...review, prepared: 250 }))
+        .mockResolvedValueOnce(Response.json({ prepared: 251 }));
+
+      render(livePageProps());
+      fireEvent.click(screen.getByRole("button", { name: "Publish" }));
+      const dialog = within(await screen.findByRole("dialog"));
+      const retry = await dialog.findByRole("button", { name: "Check again" });
+      expect(dialog.getByText("Review the updated addresses")).toBeTruthy();
+      expect(
+        dialog.getByRole<HTMLButtonElement>("button", {
+          name: /Publish and change|Publish now/,
+        }).disabled,
+      ).toBe(true);
+      fireEvent.click(retry);
+      await dialog.findByText("All pages are ready to publish.");
+      expect(dialog.getByRole("link", { name: "New story" })).toBeTruthy();
+      expect(fetchMock).toHaveBeenCalledTimes(4);
+      expect(fetchMock.mock.calls[3]?.[1]?.body).toContain('"prepared":250');
+    });
+
+    it("resumes preparation and the saved search without moving focus or allowing an early confirmation", async ({
+      onTestFinished,
+    }) => {
+      setLimitForTest("publish.branchRequestTime", 8675);
+      const timeouts = vi.spyOn(AbortSignal, "timeout");
+      onTestFinished(() => timeouts.mockRestore());
       const finish = Promise.withResolvers<Response>();
 
       fetchMock
@@ -4330,6 +4381,7 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
       fireEvent.click(screen.getByRole("button", { name: "Publish" }));
       const dialog = within(await screen.findByRole("dialog"));
       await dialog.findByText(/Preparing 1,750 of 2,000 pages/);
+      expect(timeouts).toHaveBeenLastCalledWith(8675);
 
       const search = dialog.getByRole<HTMLInputElement>("textbox", {
         name: "Search affected pages",

@@ -61,6 +61,8 @@ import { WithdrawalChoice } from "./address-target";
 import {
   BranchReviewPanel,
   fetchPageBranchReview,
+  prepareBranchBatch,
+  preparationMessage,
 } from "./BranchReviewSection";
 import { DocumentParentBlocker } from "./document-subtitle";
 
@@ -389,7 +391,7 @@ function ScopedPublishControls({
 
   const [branchChange, setBranchChange] = useState<string | null>(null);
   const [branchShowAll, setBranchShowAll] = useState(false);
-  const [branchSearch, setBranchSearch] = useState("");
+  const [branchSearch, setBranchSearch] = useState<string | null>(null);
   const [branchOffset, setBranchOffset] = useState(0);
   const [branchRefreshKey, setBranchRefreshKey] = useState(0);
   const [notice, setNotice] = useState("");
@@ -414,7 +416,7 @@ function ScopedPublishControls({
     setBranchChange(message);
     setBranchState(null);
     setBranchShowAll(false);
-    setBranchSearch("");
+    setBranchSearch(null);
     setBranchOffset(0);
     setBranchRefreshKey((current) => current + 1);
   }
@@ -765,6 +767,7 @@ function ScopedPublishControls({
     (isAddressChangingLive || isReturningWithdrawn);
 
   const branchTarget = JSON.stringify([
+    headState.confirmationScope,
     apiRoute,
     siteId,
     docId,
@@ -785,7 +788,7 @@ function ScopedPublishControls({
   const acceptBranchAnswer = useEffectEvent(
     (key: string, outcome: BranchReviewOutcome) => {
       if (key !== branchQueryKey) {
-        return;
+        return false;
       }
 
       const digest = branchState?.digest;
@@ -795,17 +798,28 @@ function ScopedPublishControls({
           "The website changed while you were looking. Check the list again.",
         );
 
-        return;
+        return false;
+      }
+
+      if (outcome.ok && outcome.review.changed) {
+        setBranchChange(
+          "The website changed or your review ended. Check the updated list before publishing.",
+        );
       }
 
       setBranchState({
         key,
         target: branchTarget,
-        offset: branchOffset,
+        offset:
+          outcome.ok && branchSearch === null
+            ? (outcome.review.offset ?? 0)
+            : branchOffset,
         digest: outcome.ok ? outcome.review.digest : (digest ?? null),
         review: outcome.ok ? outcome.review : null,
         error: outcome.ok ? null : outcome.error,
       });
+
+      return true;
     },
   );
 
@@ -817,7 +831,7 @@ function ScopedPublishControls({
     const controller = new AbortController();
 
     async function load(key: string) {
-      const outcome = await fetchPageBranchReview({
+      let outcome = await fetchPageBranchReview({
         apiRoute,
         siteId,
         docId,
@@ -829,8 +843,60 @@ function ScopedPublishControls({
         ]),
       });
 
-      if (!controller.signal.aborted) {
-        acceptBranchAnswer(key, outcome);
+      if (
+        controller.signal.aborted ||
+        !acceptBranchAnswer(key, outcome) ||
+        !outcome.ok
+      ) {
+        return;
+      }
+
+      const search = branchSearch ?? outcome.review.search ?? "";
+
+      const offset =
+        branchSearch === null ? (outcome.review.offset ?? 0) : branchOffset;
+
+      let preparing = false;
+
+      while (
+        outcome.ok &&
+        outcome.review.prepared !== undefined &&
+        !outcome.review.rootBlocker &&
+        !outcome.review.blockerCount &&
+        !outcome.review.tooLarge
+      ) {
+        const { prepared, count } = outcome.review;
+
+        if (
+          (!preparing && branchSearch === null) ||
+          (preparing && prepared === count)
+        ) {
+          announce(preparationMessage(prepared, count), controller.signal);
+        }
+
+        preparing = prepared < count;
+
+        if (
+          prepared === count &&
+          search === outcome.review.search &&
+          offset === outcome.review.offset
+        ) {
+          return;
+        }
+
+        outcome = await prepareBranchBatch({
+          apiRoute,
+          siteId,
+          docId,
+          search,
+          offset,
+          review: outcome.review,
+          signal: controller.signal,
+        });
+
+        if (controller.signal.aborted || !acceptBranchAnswer(key, outcome)) {
+          return;
+        }
       }
     }
 
@@ -847,6 +913,7 @@ function ScopedPublishControls({
       controller.abort();
     };
   }, [
+    announce,
     apiRoute,
     branchOffset,
     branchQueryKey,
@@ -874,6 +941,8 @@ function ScopedPublishControls({
       Boolean(branchError) ||
       !branchReview ||
       Boolean(branchReview.rootBlocker) ||
+      (branchReview.prepared !== undefined &&
+        branchReview.prepared !== branchReview.count) ||
       branchReview.blockerCount > 0 ||
       branchReview.tooLarge);
 
@@ -897,7 +966,7 @@ function ScopedPublishControls({
     setBranchState(null);
     setBranchChange(null);
     setBranchShowAll(false);
-    setBranchSearch("");
+    setBranchSearch(null);
     setBranchOffset(0);
     setError(null);
   };
@@ -1177,8 +1246,8 @@ function ScopedPublishControls({
                 loading={branchLoading}
                 error={branchError}
                 review={branchReview}
-                showAll={branchShowAll}
-                search={branchSearch}
+                showAll={branchShowAll || branchReview?.prepared !== undefined}
+                search={branchSearch ?? branchReview?.search ?? ""}
                 offset={branchState?.offset ?? 0}
                 disabled={busy || Boolean(uncertain)}
                 onSearchChange={(next) => {
@@ -1186,7 +1255,10 @@ function ScopedPublishControls({
                   setBranchRefreshKey((current) => current + 1);
                   setBranchOffset(0);
                 }}
-                onOffsetChange={setBranchOffset}
+                onOffsetChange={(next) => {
+                  setBranchSearch(branchSearch ?? branchReview?.search ?? "");
+                  setBranchOffset(next);
+                }}
                 onShowAll={() => {
                   setBranchShowAll(true);
                   setBranchOffset(0);

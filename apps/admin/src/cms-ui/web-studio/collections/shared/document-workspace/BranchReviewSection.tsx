@@ -30,6 +30,10 @@ const branchRowSchema = z.object({
 });
 
 const branchReviewSchema = z.object({
+  prepared: z.int().nonnegative().optional(),
+  changed: z.boolean().optional(),
+  search: z.string().optional(),
+  offset: z.int().nonnegative().optional(),
   path: z.string(),
   rootBlocker: z.string().nullable().catch(null),
   count: z.number().int().nonnegative(),
@@ -60,14 +64,14 @@ export async function fetchPageBranchReview({
   apiRoute,
   siteId,
   docId,
-  search = "",
+  search = null,
   offset = 0,
   signal,
 }: {
   apiRoute: string;
   siteId: string;
   docId: string;
-  search?: string;
+  search?: string | null;
   offset?: number;
   signal?: AbortSignal;
 }): Promise<BranchReviewOutcome> {
@@ -77,7 +81,9 @@ export async function fetchPageBranchReview({
     offset: String(offset),
   });
 
-  if (search) {
+  if (search === null) {
+    params.set("resume", "1");
+  } else if (search) {
     params.set("search", search);
   }
 
@@ -128,6 +134,82 @@ export async function fetchPageBranchReview({
       error: "We couldn’t check which pages move with this one. Try again.",
     };
   }
+}
+
+const progressSchema = z.object({ prepared: z.int().nonnegative() });
+
+export async function prepareBranchBatch({
+  apiRoute,
+  siteId,
+  docId,
+  search,
+  offset,
+  review,
+  signal,
+}: {
+  apiRoute: string;
+  siteId: string;
+  docId: string;
+  search: string;
+  offset: number;
+  review: BranchReviewData;
+  signal: AbortSignal;
+}): Promise<BranchReviewOutcome> {
+  const error =
+    "We couldn’t finish preparing these pages. Try again to continue.";
+
+  try {
+    const response = await fetch(
+      formatAdminURL({ apiRoute, path: "/web-studio/prepare-branch" }),
+      {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          siteId,
+          docId,
+          path: review.path,
+          digest: review.digest,
+          prepared: review.prepared,
+          search,
+          offset,
+        }),
+        signal: AbortSignal.any([
+          signal,
+          AbortSignal.timeout(budgetLimit("publish.branchRequestTime")),
+        ]),
+      },
+    );
+
+    const raw: unknown = await response.json();
+
+    if (!response.ok) {
+      return {
+        ok: false,
+        status: response.status,
+        error: branchErrorSchema.safeParse(raw).data?.error ?? error,
+      };
+    }
+
+    const { prepared } = progressSchema.parse(raw);
+
+    if (
+      prepared > review.count ||
+      (prepared < review.count && prepared <= (review.prepared ?? 0))
+    ) {
+      return { ok: false, status: 503, error };
+    }
+
+    return { ok: true, review: { ...review, prepared, search, offset } };
+  } catch {
+    return { ok: false, status: 0, error };
+  }
+}
+
+export function preparationMessage(prepared: number, count: number) {
+  return prepared === count
+    ? "All pages are ready to publish."
+    : `Preparing ${prepared.toLocaleString("en-US")} of ${count.toLocaleString("en-US")} pages. You can close this window and come back.`;
 }
 
 function focusSearch(input: HTMLInputElement | null) {
@@ -253,7 +335,7 @@ export function BranchReviewPanel({
       {review.count > 0 ? (
         <section
           aria-label="Pages below this page"
-          className="flex flex-col gap-2"
+          className="flex min-w-0 flex-col gap-2"
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
             <p className="text-sm font-medium text-foreground">{headline}</p>
@@ -269,6 +351,13 @@ export function BranchReviewPanel({
               </Button>
             ) : null}
           </div>
+          {review.prepared !== undefined &&
+          !review.blockerCount &&
+          !review.rootBlocker ? (
+            <p className="text-sm text-muted-foreground">
+              {preparationMessage(review.prepared, review.count)}
+            </p>
+          ) : null}
           {review.blockerCount > 0 ? (
             <p className="text-xs font-medium text-destructive">
               {review.blockerCount === 1
@@ -282,7 +371,7 @@ export function BranchReviewPanel({
                 <SearchIcon aria-hidden="true" />
               </InputGroupAddon>
               <InputGroupInput
-                ref={focusSearch}
+                ref={review.prepared === undefined ? focusSearch : undefined}
                 maxLength={budgetLimit("publish.branchSearchCharacters")}
                 value={search}
                 disabled={disabled}
@@ -307,7 +396,7 @@ export function BranchReviewPanel({
             </div>
           ) : null}
           {shownRows.length > 0 ? (
-            <ul className="m-0 flex max-h-60 list-none flex-col gap-2 overflow-y-auto p-0">
+            <ul className="m-0 flex min-w-0 max-h-60 list-none flex-col gap-2 overflow-y-auto p-0">
               {shownRows.map((row) => (
                 <li key={row.pageId}>
                   <Item variant="outline" size="sm" render={<div />}>
