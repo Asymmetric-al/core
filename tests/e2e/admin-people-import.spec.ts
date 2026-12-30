@@ -2172,6 +2172,86 @@ for (const { width, role } of [
   });
 }
 
+test("#2579 goes on with the first new held row, and shows none once values are hidden in another tab", async ({
+  context,
+  page,
+}) => {
+  test.setTimeout(480_000);
+  knownPeople(imports());
+  await startImport(page);
+  await giveFile(
+    page,
+    "people.csv",
+    fileOf(["Fresh", ...Array.from({ length: 203 }, () => "Held" as const)]),
+  );
+  await confirmEach(page);
+  await button(page, "Add 1 person").click();
+  await expect(page.getByText("You can leave this page.")).toBeVisible();
+  await imports().finish();
+
+  const review = page.getByRole("region", { name: "Held rows you can review" });
+  const more = review.getByRole("button", { name: "Show more rows" });
+
+  const leaveOut = (row: number) =>
+    review.getByRole("button", { name: `Leave out row ${row}`, exact: true });
+
+  const everyRow = review.getByRole("button", { name: /^Leave out row/ });
+
+  const showMoreAfter = async (row: number) => {
+    await leaveOut(row).focus();
+    await page.keyboard.press("Tab");
+    await expect(more).toBeFocused();
+    await page.keyboard.press("Enter");
+  };
+
+  const switchIn = (tab: Page) =>
+    tab.getByRole("switch", { name: "Hide values" });
+
+  await expect(everyRow).toHaveCount(100, { timeout: 30_000 });
+  await showMoreAfter(102);
+  await expect(everyRow).toHaveCount(200);
+  await expect(leaveOut(103)).toBeFocused();
+  await expect(leaveOut(103)).toBeInViewport();
+  await expect(more).toBeVisible();
+  await page.keyboard.press("Tab");
+  await expect(leaveOut(104)).toBeFocused();
+
+  const second = await context.newPage();
+  await second.goto(page.url());
+  await switchIn(second).click();
+  await expect(switchIn(second)).toBeChecked();
+  await expect(second.locator("main")).toContainText(
+    "Values are hidden on every Data Tools page",
+  );
+  await expect(everyRow).toHaveCount(200);
+
+  await page.bringToFront();
+  await showMoreAfter(202);
+  await expect(
+    review.getByText(
+      "Values are hidden. Switch Hide values off to review these rows.",
+    ),
+  ).toBeVisible();
+  await expect(everyRow).toHaveCount(0);
+  await expect(more).toHaveCount(0);
+  await expect(page.locator("main")).not.toContainText(/Held\d|now-only@/);
+  await expect(heading(page, "Held rows you can review")).toBeFocused();
+  await check(page);
+  await picture(page, "held-rows-hidden-in-another-tab");
+
+  await switchIn(second).click();
+  await expect(switchIn(second)).not.toBeChecked();
+  await switchIn(page).click();
+  await expect(switchIn(page)).toBeChecked();
+  await expect(heading(page, "Import name hidden")).toBeVisible();
+  await expect(everyRow).toHaveCount(0);
+  await switchIn(page).click();
+  await expect(switchIn(page)).not.toBeChecked();
+  await expect(everyRow).toHaveCount(100);
+  await expect(leaveOut(3)).toBeVisible();
+  expect(imports().failures).toEqual([]);
+});
+
 test("lets a second import wait for the first, and starts it by itself", async ({
   page,
 }) => {
