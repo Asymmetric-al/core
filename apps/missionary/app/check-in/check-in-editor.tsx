@@ -246,7 +246,7 @@ export function CheckInEditor({
             ? closedHelp
             : `Write up to ${maximum} characters. It saves as you write. To delete it, clear the text.`}
         </FieldDescription>
-        <div className="flex min-h-64 flex-col">
+        <div className="flex max-h-80 min-h-64 flex-col sm:max-h-112">
           <Textarea
             ref={field}
             id={id}
@@ -259,7 +259,7 @@ export function CheckInEditor({
                 : `${id}-status ${id}-help`
             }
             aria-invalid={writing.storable ? undefined : true}
-            className="max-h-80 grow sm:max-h-112"
+            className="grow"
             onChange={(event) => writing.write(event.target.value)}
             onCompositionStart={writing.startComposing}
             onCompositionEnd={writing.endComposing}
