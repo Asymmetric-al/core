@@ -57,6 +57,7 @@ import {
   isOutOfDate,
   refusalOf,
 } from "./import-api";
+import { ApartFileChoice } from "./header-row";
 import { ImportHistory } from "./import-history";
 import { nextTurn, readInTurn } from "./import-turns";
 import { checkOf, isReady, useKeptStep } from "./kept-step";
@@ -734,11 +735,48 @@ function OpenImport({
       />
     );
 
+  const takeBack = place === "file" ? row?.takeBack : undefined;
+
+  const apartFile =
+    row?.apart === undefined ? null : (
+      <ApartFileChoice
+        choice={row.apart}
+        busy={change.isPending || reading || saves.isSaving}
+        onTakeBack={
+          takeBack === undefined
+            ? undefined
+            : () => {
+                takeBack();
+                letGo();
+                goToHeading();
+              }
+        }
+        onClose={() => {
+          row.closeApart();
+
+          if (!hasUnsaved && apart === undefined) {
+            letGo();
+          }
+
+          goToHeading();
+        }}
+      />
+    );
+
   const unsavedNotice = (
     <UnsavedNotice
       error={isChoosing ? choiceError : null}
       changedMeanwhile={isChoosing && changedMeanwhile}
-      apart={apartChoices}
+      apart={
+        apartFile === null ? (
+          apartChoices
+        ) : (
+          <>
+            {apartFile}
+            {apartChoices}
+          </>
+        )
+      }
       hasUnsaved={hasUnsaved}
       busy={change.isPending || reading}
       onSave={() => {

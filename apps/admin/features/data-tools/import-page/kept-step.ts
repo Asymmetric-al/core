@@ -85,6 +85,8 @@ export interface RowDraft {
 
 export interface OwnRow extends RowDraft, Kept {
   readonly fit: string;
+  readonly fileId: string;
+  readonly sheet: PreparedFile["sheet"];
 }
 
 export interface SentChoices {
@@ -456,6 +458,7 @@ function placeOf(
 
 function useRowPick(view: ImportAnswer | undefined, onPick: () => void) {
   const [own, setOwn] = useState<OwnRow>();
+  const [earlier, setEarlier] = useState<OwnRow>();
   const prepared = view?.prepared ?? undefined;
   const file = prepared?.file ?? undefined;
 
@@ -482,6 +485,38 @@ function useRowPick(view: ImportAnswer | undefined, onPick: () => void) {
       ? held
       : undefined;
 
+  const apart =
+    own !== undefined &&
+    own.fit !== fit &&
+    own.savedIn === undefined &&
+    isNew(own)
+      ? own
+      : earlier;
+
+  const keep = (next: RowDraft) => {
+    onPick();
+    setOwn({
+      headerRow: next.headerRow,
+      separator: next.separator,
+      tried: next.tried,
+      fileId: file.id,
+      sheet: file.sheet,
+      fit,
+      act: Symbol("act"),
+      base: held?.base ?? now,
+      baseIn: held?.baseIn ?? 0,
+    });
+  };
+
+  const canUse =
+    apart !== undefined &&
+    isReady(prepared) &&
+    apart.fileId === file.id &&
+    apart.sheet === file.sheet &&
+    (apart.headerRow === undefined || apart.separator === file.separator) &&
+    unsaved === undefined &&
+    isNew(apart);
+
   return {
     shown: held ?? saved,
     isHeld: held !== undefined,
@@ -489,15 +524,23 @@ function useRowPick(view: ImportAnswer | undefined, onPick: () => void) {
     waiting: waitingAmong([unsaved]),
     changedMeanwhile:
       unsaved !== undefined && isReplaced(unsaved, now, revision),
+    apart,
+    closeApart: () => {
+      setEarlier(undefined);
+
+      if (own === apart) {
+        setOwn(undefined);
+      }
+    },
+    takeBack: canUse
+      ? () => {
+          setEarlier(undefined);
+          keep({ ...apart, tried: file.separator });
+        }
+      : undefined,
     keep: (next: RowDraft) => {
-      onPick();
-      setOwn({
-        ...next,
-        fit,
-        act: Symbol("act"),
-        base: held?.base ?? now,
-        baseIn: held?.baseIn ?? 0,
-      });
+      setEarlier(apart);
+      keep(next);
     },
     saved: (sent: OwnRow, savedIn: number) => {
       setOwn(

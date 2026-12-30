@@ -2497,6 +2497,71 @@ async function fromTop(page: Page, name: string) {
 }
 
 for (const width of [1280, 768, 390]) {
+  test(`keeps a refused separator after another read at ${width} px`, async ({
+    browser,
+    page,
+  }) => {
+    test.setTimeout(420_000);
+    const own = imports();
+    await own.seatAt(page, FIRST_PERSON);
+    await page.setViewportSize({ width, height: 800 });
+    await startImport(page);
+    await giveFile(
+      page,
+      "people.csv",
+      "First name,Last name,Email\nAna,Reyes,ana@example.org",
+    );
+
+    const context = await browser.newContext({
+      viewport: { width, height: 800 },
+    });
+
+    await hideNextDevOverlay(context);
+    const second = await context.newPage();
+    await openAs(second, baseURL(), "manage", {
+      startedImport: own.startedImport(),
+    });
+    await own.seatAt(second, SECOND_PERSON);
+    await second.goto(page.url());
+
+    const tab = (visit: Page) =>
+      visit.getByRole("radio", { name: "Tab", exact: true });
+
+    await expect(tab(second)).toBeVisible();
+    const mine = page.getByRole("radio", { name: "Semicolon", exact: true });
+    const letGo = own.holdNext("PATCH header-row");
+
+    try {
+      await pressRadio(page, mine);
+      await expect.poll(() => askedFor("PATCH header-row")).toBe(1);
+      await tab(second).click();
+      await expect(saysSaved(second)).toBeVisible();
+      const read = button(second, "Read the file with this separator");
+      await read.click();
+      await expect(read).toHaveCount(0);
+      await expect(tab(second)).toBeChecked();
+    } finally {
+      letGo();
+      await context.close();
+    }
+
+    const earlier = page.getByRole("region", {
+      name: "Your earlier file choice",
+    });
+
+    await expect(earlier).toContainText("Semicolon");
+    await expect(tab(page)).toBeChecked();
+    await expect(mine).not.toBeChecked();
+    await check(page);
+    await fromTop(page, `2566-earlier-file-${width}`);
+    await press(page, button(page, "Use my file choice again"));
+    await expect(saysSaved(page)).toBeVisible();
+    await expect(mine).toBeChecked();
+    await expect(earlier).toHaveCount(0);
+    await page.reload();
+    await expect(mine).toBeChecked();
+  });
+
   test(`keeps the choices of two people on one draft at ${width} px`, async ({
     browser,
     page,

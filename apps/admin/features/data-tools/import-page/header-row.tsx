@@ -16,6 +16,7 @@ import {
   FieldLegend,
   FieldSet,
 } from "@asym/ui/components/shadcn/field";
+import { Button } from "@asym/ui/components/shadcn/button";
 import { RadioGroup } from "@asym/ui/components/shadcn/radio-group";
 import { Skeleton } from "@asym/ui/components/shadcn/skeleton";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -31,7 +32,7 @@ import {
   refusalOf,
 } from "./import-api";
 import type { readInTurn } from "./import-turns";
-import type { KeptRow } from "./kept-step";
+import type { KeptRow, RowDraft } from "./kept-step";
 import {
   ResetEdits,
   Choice,
@@ -52,6 +53,63 @@ const SEPARATORS: readonly (readonly [Separator, string])[] = [
   [";", FILE_WORDS.semicolon],
   ["\t", FILE_WORDS.tab],
 ];
+
+export function ApartFileChoice({
+  choice,
+  busy,
+  onTakeBack,
+  onClose,
+}: {
+  choice: RowDraft;
+  busy: boolean;
+  onTakeBack: (() => void) | undefined;
+  onClose: () => void;
+}) {
+  const id = useId();
+  const { headerRow, separator } = choice;
+  const label = SEPARATORS.find(([value]) => value === separator)?.[1];
+
+  return (
+    <section
+      aria-labelledby={id}
+      className="mt-2 flex flex-col gap-2 text-foreground"
+    >
+      <h4 id={id} className="font-medium">
+        {FILE_WORDS.earlierChoice}
+      </h4>
+      <p>
+        {[headerRow === undefined ? undefined : rowName(headerRow), label]
+          .filter(Boolean)
+          .join(" · ")}
+      </p>
+      <div className="flex flex-wrap gap-2">
+        {onTakeBack === undefined ? null : (
+          <Button
+            type="button"
+            variant="outline"
+            size="multiline"
+            aria-disabled={busy || undefined}
+            onClick={() => {
+              if (!busy) {
+                onTakeBack();
+              }
+            }}
+          >
+            {FILE_WORDS.takeBackChoice}
+          </Button>
+        )}
+        <Button
+          type="button"
+          variant="outline"
+          size="multiline"
+          onClick={onClose}
+        >
+          {FILE_WORDS.closeChoice}
+        </Button>
+      </div>
+    </section>
+  );
+}
 
 const isBeingChecked = (error: Error | null) =>
   refusalOf(error)?.code === "file_being_checked";

@@ -796,6 +796,73 @@ describe("#2566 the row of names and the separator", () => {
     expect(alertText()).toBe("");
   });
 
+  const afterAnotherRead = async (
+    choice: string,
+    changes: Parameters<typeof readFile>[0] = {},
+  ) => {
+    await open(NO_COLUMNS);
+    view = {
+      ...view,
+      revision: 4,
+      prepared: view.prepared && {
+        ...view.prepared,
+        file: readFile({ readRevision: 2, ...changes }),
+        picked: { headerRow: 1, separator: changes.separator ?? "," },
+      },
+    };
+    fireEvent.click(screen.getByRole("radio", { name: choice }));
+    await pass();
+  };
+
+  const earlier = () =>
+    screen.queryByRole("region", { name: "Your earlier file choice" });
+
+  it.each([
+    ["Row 2", { headerRow: 2, separator: "," }],
+    ["Semicolon", { separator: ";" }],
+  ] as const)(
+    "keeps a refused %s apart after another read until it is used again",
+    async (choice, saved) => {
+      await afterAnotherRead(choice);
+      expect(alertText()).toContain(TOO_LATE);
+      expect(earlier()?.textContent).toContain(choice);
+      expect(isRow("Row 1")).toBe(true);
+      expect(isRow("Comma")).toBe(true);
+      await pass(6000);
+      expect(picked()).toEqual([[3, saved]]);
+      await press("Use my file choice again");
+      expect(picked()).toEqual([
+        [3, saved],
+        [4, saved],
+      ]);
+      expect(isRow(choice)).toBe(true);
+      expect(earlier()).toBeNull();
+      expect(alertText()).toBe("");
+      expect(document.activeElement).not.toBe(document.body);
+    },
+  );
+
+  it.each([
+    ["a different file", { id: "3f0e8c1a-6c8d-4a77-9d3c-52f0f3a9b7d2" }],
+    ["a different separator", { separator: ";" }],
+  ] as const)(
+    "keeps a refused row for reading only with %s",
+    async (_, changes) => {
+      await afterAnotherRead("Row 2", changes);
+      expect(earlier()?.textContent).toContain("Row 2");
+      expect(earlier()?.textContent).toContain("Comma");
+      expect(
+        screen.queryByRole("button", { name: "Use my file choice again" }),
+      ).toBeNull();
+      await press("Close my file choice");
+      expect(earlier()).toBeNull();
+      expect(alertText()).toBe("");
+      expect(document.activeElement).not.toBe(document.body);
+      expect(isRow("Row 1")).toBe(true);
+      expect(picked()).toHaveLength(1);
+    },
+  );
+
   it("give way to the saved ones when the person takes them", async () => {
     await open(NO_COLUMNS);
 

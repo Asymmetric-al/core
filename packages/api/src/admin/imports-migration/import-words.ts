@@ -490,6 +490,9 @@ export const FILE_WORDS = {
   otherSpreadsheet:
     "We can't read this kind of spreadsheet file. Save it as .xlsx.",
   yourFile: "Your file",
+  earlierChoice: "Your earlier file choice",
+  takeBackChoice: "Use my file choice again",
+  closeChoice: "Close my file choice",
   whichSheet: "Which sheet holds the rows to import?",
   sheetNote: "Another sheet means you confirm your columns again.",
   hiddenInFile: "Hidden in the file",
