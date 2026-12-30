@@ -297,10 +297,15 @@ test("distinguishes a failed inbox read from having no other inbox", async () =>
   expect(move).not.toHaveBeenCalled();
 });
 
-test("keeps the reason and requires confirmation when the server reports a newly resolved conversation", async () => {
-  const { move, state } = mount();
+test("keeps the reason and allows confirmation after the detail refresh while inbox names are pending", async () => {
+  const { move, state, reads } = mount();
   const { dialog, reason, submit } = await chooseDestination();
   state.conversation = { ...conversation, status: "resolved" };
+  const names = pendingSupportResponse();
+  const refresh = pendingSupportResponse();
+  reads.set("/api/admin/support/inboxes", () => names.promise);
+  const path = "/api/admin/support/conversations/conv-1";
+  reads.set(path, () => refresh.promise);
   move.mockResolvedValueOnce(
     markRouteRefusal(
       Response.json(
@@ -323,10 +328,23 @@ test("keeps the reason and requires confirmation when the server reports a newly
   fireEvent.click(
     await dialog.findByRole("checkbox", { name: /keep it resolved/i }),
   );
-  fireEvent.click(submit);
-  await expect(screen.findByText("List inbox inbox-2")).resolves.toBeTruthy();
-  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-  expect(move).toHaveBeenCalledTimes(2);
+
+  try {
+    expect(submit).toHaveProperty("disabled", true);
+    reads.set(path, () => Response.json({ conversation: state.conversation }));
+    refresh.resolve(Response.json({ conversation: state.conversation }));
+    await waitFor(() => expect(submit).toHaveProperty("disabled", false));
+    fireEvent.click(submit);
+    await screen.findByText("List inbox inbox-2");
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(move).toHaveBeenCalledTimes(2);
+  } finally {
+    await act(async () => {
+      refresh.resolve(Response.json({ conversation: state.conversation }));
+      names.resolve(Response.json({ inboxes: state.inboxes }));
+    });
+  }
+
   expect(move).toHaveBeenLastCalledWith(
     "POST",
     expect.objectContaining({ confirmResolved: true }),
@@ -579,8 +597,9 @@ test("cancelling a stale detail read cannot restore the old source before the re
   expect(move).toHaveBeenCalledOnce();
 });
 
-test("a second click during dismissal cannot repeat a confirmed move", async () => {
+test("dismissal prevents a second move and reopening during exit checks the inbox again", async () => {
   const { reads, move, state } = mount();
+  const trigger = await screen.findByRole("button", { name: "Move to inbox" });
   const { reason, submit } = await chooseDestination();
   const detail = pendingSupportResponse();
   reads.set("/api/admin/support/conversations/conv-1", () => detail.promise);
@@ -599,10 +618,51 @@ test("a second click during dismissal cannot repeat a confirmed move", async () 
     await waitFor(() => expect(popup.hasAttribute("data-closed")).toBe(true));
     await act(async () => submit.click());
     expect(move).toHaveBeenCalledOnce();
+    fireEvent.click(trigger);
+
+    const reopened = within(
+      await screen.findByRole("dialog", { name: "Move to inbox" }),
+    );
+
+    await reopened.findByText("Checking the current inbox…");
+    expect(reopened.queryByText(/Current inbox: Donor care/)).toBeNull();
+    expect(
+      reopened.queryByRole("button", { name: "Move conversation" }),
+    ).toBeNull();
   } finally {
     await act(async () => {
       exit.resolve(true);
       detail.resolve(Response.json({ conversation: state.conversation }));
     });
   }
+
+  await screen.findByText(/Current inbox: Receipts/);
+  expect(move).toHaveBeenCalledOnce();
+});
+
+test("a message outage preserves move history but an access refusal withdraws it", async () => {
+  const initial = {
+    ...conversation,
+    moves: [
+      {
+        id: "move-1",
+        conversationId: conversation.id,
+        source: destination.name,
+        destination: source.name,
+        postedAt: conversation.createdAt,
+        reason: "Review receipt",
+      },
+    ],
+  };
+
+  const { reads } = mount({ initial });
+  const path = "/api/admin/support/conversations/conv-1/messages";
+  reads.set(path, () => Response.json({ error: "Busy" }, { status: 503 }));
+  await screen.findByText("Couldn’t load messages");
+  expect(screen.getByText("Review receipt")).toBeTruthy();
+  reads.set(path, () => Response.json({ error: "Denied" }, { status: 403 }));
+  fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+  await waitFor(() => expect(screen.queryByText("Review receipt")).toBeNull());
+  await screen.findByText("Couldn’t load messages");
+  expect(screen.queryByText("Review receipt")).toBeNull();
 });
