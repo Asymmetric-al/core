@@ -596,12 +596,11 @@ const WORKER_UNREACHED_BY_REASON: [string, string[]][] = [
     ],
   ],
   [
-    "Import chunk, storage-hold, purge, and duplicate-donor commands under tenant_guard row security that require an active phase lease, purge-execute mode, or hold work item",
+    "Import chunk, storage-hold and purge commands under tenant_guard row security that require an active phase lease, purge-execute mode, or hold work item",
     [
       "public.apply_import_chunk(uuid, bigint)",
       "public.plan_import_storage_holds(uuid, bigint, integer, integer)",
       "public.purge_import_chunk(uuid, bigint, text)",
-      "public.read_crm_duplicate_donors(uuid, uuid, uuid[])",
       "public.record_import_storage_hold(uuid, bigint, uuid, text)",
       "public.stage_import_chunk(uuid, bigint, bigint, bigint, jsonb, boolean)",
       "tenant_guard.apply_import_chunk(uuid, uuid, bigint)",
@@ -609,7 +608,6 @@ const WORKER_UNREACHED_BY_REASON: [string, string[]][] = [
       "tenant_guard.claim_import_purge(uuid, uuid)",
       "tenant_guard.plan_import_storage_holds(uuid, uuid, bigint, integer, integer)",
       "tenant_guard.purge_import_chunk(uuid, uuid, bigint, text)",
-      "tenant_guard.read_crm_duplicate_donors(uuid, uuid, uuid[])",
       "tenant_guard.record_import_storage_hold(uuid, uuid, bigint, uuid, text)",
       "tenant_guard.stage_import_chunk(uuid, uuid, bigint, bigint, bigint, jsonb, boolean)",
     ],

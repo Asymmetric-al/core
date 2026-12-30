@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { describe, it, expect, vi } from "vitest";
+import { afterEach, describe, it, expect, vi } from "vitest";
 import { scan } from "../../../../packages/api/src/identity/dedupe";
 import type { Step } from "../../../../packages/api/src/identity/dedupe";
 import { NextRequest } from "next/server";
@@ -12,6 +12,8 @@ import {
   runDuplicateScan,
 } from "../../../../packages/api/src/workflows/functions/duplicate-scan";
 import { functions } from "../../../../packages/api/src/workflows/serve";
+import { administrator } from "./admin/organization-funds-fixture";
+import { staffRequests } from "./admin/staff-requests";
 
 const batch = {
   filed: { high: 1, possible: 2, low: 3 },
@@ -32,7 +34,7 @@ describe("AL-513 duplicate scan", () => {
     expect(open).not.toHaveBeenCalled();
     expect(step).not.toHaveBeenCalled();
     const request = vi.fn();
-    const answer = await searchNow(randomUUID(), request, vi.fn());
+    const answer = await searchNow(randomUUID(), request, vi.fn<() => void>());
     expect(answer.status).toBe(503);
     expect(request).not.toHaveBeenCalled();
   });
@@ -245,7 +247,7 @@ describe("AL-513 duplicate scan", () => {
   );
 
   it("does not wake the schedule for a finished search", async () => {
-    const wake = vi.fn();
+    const wake = vi.fn<() => void>();
 
     const response = await searchNow(
       randomUUID(),
@@ -261,7 +263,7 @@ describe("AL-513 duplicate scan", () => {
   it("searches the current organization, returning counts only and waking the schedule on overflow", async () => {
     const tenant = randomUUID();
     const next = vi.fn().mockResolvedValue(result({ ...batch, more: true }));
-    const wake = vi.fn();
+    const wake = vi.fn<() => void>();
     const response = await searchNow(tenant, next, wake, true);
     expect(response.status).toBe(200);
     await expect(response.json()).resolves.toEqual({ ...batch, more: true });
@@ -274,18 +276,124 @@ describe("AL-513 duplicate scan", () => {
     result({ ...batch, name: "unwanted" }),
     result({ filed: { high: -1 } }),
     { data: null, error: { message: "unwanted", code: "XX000" } },
-  ])("refuses unsafe database answers", async (answer) => {
-    const wake = vi.fn();
+    {
+      data: null,
+      error: {
+        message: "canceling statement due to statement timeout",
+        code: "57014",
+      },
+    },
+  ])(
+    "throws on unsafe database answers instead of returning 503",
+    async (answer) => {
+      const wake = vi.fn<() => void>();
 
-    const response = await searchNow(
-      randomUUID(),
-      async () => answer,
-      wake,
-      true,
+      await expect(
+        searchNow(randomUUID(), async () => answer, wake, true),
+      ).rejects.toThrow("duplicate_scan_unavailable");
+      expect(wake).not.toHaveBeenCalled();
+    },
+  );
+});
+
+describe("AL-513 duplicate search route error reporting", () => {
+  let rpcResponse: () => Response = () => Response.json(batch);
+
+  const staff = staffRequests("duplicate-scan-route-token", async (url) => {
+    if (url.pathname === "/rest/v1/rpc/scan_crm_duplicates_now") {
+      return rpcResponse();
+    }
+
+    throw new Error(`Unexpected RPC path: ${url.pathname}`);
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.resetModules();
+  });
+
+  it("returns 503 duplicate_scan_unavailable without reporting when the switch is off", async () => {
+    vi.stubEnv("CRM_DUPLICATE_SCAN_ENABLED", "false");
+    vi.resetModules();
+
+    const [{ getAuthContext }, { createDuplicateSearch: makeSearchRoute }] =
+      await Promise.all([
+        import("@asym/auth/context"),
+        import("../../../../packages/api/src/identity/dedupe/route"),
+      ]);
+
+    const captureError =
+      vi.fn<typeof import("@asym/lib/monitoring/sentry").captureError>();
+
+    staff.select(administrator);
+
+    const post = makeSearchRoute({
+      readAuth: getAuthContext,
+      captureError,
+    });
+
+    const response = await post(
+      new NextRequest(
+        "https://admin.example.test/api/admin/crm/duplicates/scan",
+        {
+          method: "POST",
+          headers: staff.headers(),
+        },
+      ),
     );
 
     expect(response.status).toBe(503);
-    await expect(response.text()).resolves.not.toContain("unwanted");
-    expect(wake).not.toHaveBeenCalled();
+    await expect(response.json()).resolves.toMatchObject({
+      error: "duplicate_scan_unavailable",
+    });
+    expect(captureError).not.toHaveBeenCalled();
+  });
+
+  it("returns 500 Internal error and reports on database timeout (57014)", async () => {
+    vi.stubEnv("CRM_DUPLICATE_SCAN_ENABLED", "true");
+    vi.resetModules();
+
+    const [{ getAuthContext }, { createDuplicateSearch: makeSearchRoute }] =
+      await Promise.all([
+        import("@asym/auth/context"),
+        import("../../../../packages/api/src/identity/dedupe/route"),
+      ]);
+
+    rpcResponse = () =>
+      Response.json(
+        {
+          code: "57014",
+          message: "canceling statement due to statement timeout",
+        },
+        { status: 500 },
+      );
+
+    const captureError =
+      vi.fn<typeof import("@asym/lib/monitoring/sentry").captureError>();
+
+    staff.select(administrator);
+
+    const post = makeSearchRoute({
+      readAuth: getAuthContext,
+      captureError,
+    });
+
+    const response = await post(
+      new NextRequest(
+        "https://admin.example.test/api/admin/crm/duplicates/scan",
+        {
+          method: "POST",
+          headers: staff.headers(),
+        },
+      ),
+    );
+
+    expect(response.status).toBe(500);
+    const body = await response.text();
+    expect(body).not.toContain("57014");
+    expect(body).not.toContain("statement timeout");
+    expect(body).not.toContain("duplicate_scan_unavailable");
+    expect(JSON.parse(body)).toMatchObject({ error: "Internal error" });
+    expect(captureError).toHaveBeenCalledOnce();
   });
 });

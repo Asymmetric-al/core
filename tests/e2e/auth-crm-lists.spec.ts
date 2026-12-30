@@ -266,6 +266,51 @@ test.describe("CRM lists on the caller’s session", () => {
     ).toBeVisible();
   });
 
+  test("shows the list kind on the record and opens the matching comparison", async ({
+    page,
+  }) => {
+    await owner(page);
+
+    for (const [suffix, name, label, status] of [
+      ["005", "Reese Carter", "Church", "Active"],
+      ["007", "Quinn Kim", "Person", "Deceased"],
+      ["013", "Cameron Price", "Kind not known", "Active"],
+      ["004", "Casey Brooks", "Person", "Active"],
+    ] as const) {
+      await page.goto(
+        `/${DEMO}/crm?donor=30000000-0000-0000-0000-000000000${suffix}`,
+      );
+      const dialog = page.getByRole("dialog", { name });
+
+      for (const width of [390, 820, 1440]) {
+        await page.setViewportSize({ width, height: 900 });
+        await expect(dialog.getByText(label, { exact: true })).toBeVisible();
+
+        await expect(dialog.getByText(status, { exact: true })).toBeVisible();
+        await expect(
+          dialog.getByText("Individual", { exact: true }),
+        ).toHaveCount(0);
+        await page.screenshot({
+          path: test.info().outputPath(`record-${suffix}-${width}.png`),
+          animations: "disabled",
+        });
+      }
+    }
+
+    const warning = page.getByRole("link", {
+      name: "Possible duplicate of Casey J. Brooks",
+    });
+
+    await warning.focus();
+    await page.keyboard.press("Enter");
+    await expect(page).toHaveURL(
+      `/${DEMO}/crm/duplicates/a6060000-0000-0000-0000-0000000000c1`,
+    );
+    await expect(
+      page.getByRole("switch", { name: "Only differences" }),
+    ).toBeVisible();
+  });
+
   test("shares a filtered, sorted page with another staff member, goes back and switches organization", async ({
     page,
     browser,
@@ -1226,6 +1271,717 @@ test.describe("CRM lists on the caller’s session", () => {
         await db.query(
           "delete from public.mission_control_tasks where id = $1",
           [a11yTaskId],
+        );
+      });
+    }
+  });
+});
+
+async function scrollList(page: Page, width: number, top: number) {
+  await page.evaluate(
+    ({ narrow, offset }) => {
+      if (narrow) {
+        window.scrollTo(0, offset < 0 ? document.body.scrollHeight : offset);
+
+        return;
+      }
+
+      const viewport = document.querySelector<HTMLElement>(
+        '[data-slot="data-grid-table-viewport"]',
+      );
+
+      if (viewport) {
+        viewport.scrollTop = offset < 0 ? viewport.scrollHeight : offset;
+      }
+    },
+    { narrow: width === 390, offset: top },
+  );
+}
+
+async function loadNextCrmPage(page: Page, width: number) {
+  if (width === 390) {
+    await list(page).getByRole("button", { name: "Load more" }).click();
+
+    return;
+  }
+
+  await scrollList(page, width, -1);
+}
+
+const capture = {
+  animations: "disabled",
+  style:
+    '[aria-label^="Open Tanstack" i], .tsqd-parent-container { display: none !important }',
+} as const;
+
+test.describe("Recording kinds in All records", () => {
+  test.beforeEach(async ({ page, context }) => {
+    test.skip(
+      test.info().project.name !== "auth-mail-admin",
+      "Only staff use these lists.",
+    );
+    await hideNextDevOverlay(context);
+    await owner(page);
+    await page.goto(`/${DEMO}/crm`);
+    await filters(page).click();
+    await page
+      .getByRole("group", { name: "Kind" })
+      .getByRole("checkbox", { name: "Kind not known" })
+      .check();
+    await filters(page).click();
+    await expect(
+      list(page).getByRole("checkbox", { name: "Select Riley Okafor" }),
+    ).toBeVisible();
+  });
+
+  test("selects demo records by keyboard and cancels the final choice on a phone, tablet and desktop", async ({
+    page,
+  }, info) => {
+    const records = list(page);
+
+    const first = records.getByRole("checkbox", {
+      name: "Select Cameron Price",
+    });
+
+    const second = records.getByRole("checkbox", {
+      name: "Select Riley Okafor",
+    });
+
+    const mark = records.getByRole("button", { name: "Mark as churches" });
+    const writes: string[] = [];
+    page.on("request", (req) => {
+      if (req.url().endsWith("/parties/kind") && req.method() === "POST") {
+        writes.push(req.url());
+      }
+    });
+
+    for (const width of [390, 820, 1440]) {
+      await page.setViewportSize({ width, height: 900 });
+      await expect(
+        records.getByRole(width === 390 ? "list" : "table"),
+      ).toBeVisible();
+      await first.press("Space");
+      await expect(first).toBeChecked();
+      await expect(second).not.toBeChecked();
+      await second.press("Space");
+      await expect(records.getByText("2 records selected")).toBeVisible();
+      await expect(records.getByText("Mark as", { exact: true })).toBeVisible();
+      await expect(mark).toBeVisible();
+      await page.screenshot({
+        ...capture,
+        path: info.outputPath(`selected-${width}.png`),
+      });
+      await mark.press("Enter");
+
+      const dialog = page.getByRole("alertdialog", {
+        name: "Mark 2 records as churches?",
+      });
+
+      await expect(dialog).toHaveAccessibleDescription(
+        "This can't be changed later.",
+      );
+      await expect(
+        dialog.getByRole("button", { name: "Cancel" }),
+      ).toBeFocused();
+      await expect(
+        dialog.getByRole("button", { name: "Mark 2 as churches" }),
+      ).toBeVisible();
+      await page.screenshot({
+        ...capture,
+        path: info.outputPath(`confirm-${width}.png`),
+      });
+
+      const results = await new AxeBuilder({ page })
+        .include('[role="alertdialog"]')
+        .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
+        .analyze();
+
+      expect(results.violations.map((v) => v.id)).toEqual([]);
+      await page.keyboard.press("Escape");
+      await expect(mark).toBeFocused();
+      await expect(second).toBeChecked();
+
+      const grid = await new AxeBuilder({ page })
+        .include('section[aria-label="CRM records"]')
+        .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
+        .analyze();
+
+      expect(
+        grid.violations.map((v) => ({
+          id: v.id,
+          nodes: v.nodes.map((node) => node.target),
+        })),
+      ).toEqual([]);
+      expect(
+        await page.evaluate(() => document.documentElement.scrollWidth),
+      ).toBeLessThanOrEqual(width);
+      await records.getByRole("button", { name: "Clear selection" }).click();
+      await expect(first).not.toBeChecked();
+      await expect(second).not.toBeChecked();
+    }
+
+    expect(writes).toEqual([]);
+  });
+
+  test("a single-row action wins a race and the remaining refusal stays checked", async ({
+    page,
+    context,
+  }, info) => {
+    const env = localStack();
+    const ids = [randomUUID(), randomUUID()];
+    const term = `Outreach ${randomUUID().slice(0, 8)}`;
+    const colleague = await context.newPage();
+
+    try {
+      await withOwner(env, (db) =>
+        db.query(
+          "insert into public.parties(tenant_id,id,display_name) values ($1,$2,$3), ($1,$4,$5)",
+          [DEMO, ids[0], `${term} East`, ids[1], `${term} West`],
+        ),
+      );
+      await search(page).fill(term);
+
+      const east = list(page).getByRole("checkbox", {
+        name: `Select ${term} East`,
+      });
+
+      const west = list(page).getByRole("checkbox", {
+        name: `Select ${term} West`,
+      });
+
+      await expect(east).toBeVisible();
+      await expect(west).toBeVisible();
+      await list(page).getByRole("checkbox", { name: "Select all" }).check();
+      await list(page).getByRole("button", { name: "Mark as people" }).click();
+      await expect(
+        page.getByRole("alertdialog", { name: "Mark 2 records as people?" }),
+      ).toBeVisible();
+
+      await colleague.setViewportSize({ width: 390, height: 900 });
+      await colleague.goto(page.url());
+      await list(colleague)
+        .getByRole("button", { name: `CRM actions for ${term} East` })
+        .click();
+      await colleague
+        .getByRole("menuitem", { name: "Mark as an organization" })
+        .press("ArrowRight");
+      await expect(
+        colleague.getByRole("menuitem", { name: "Type not known" }),
+      ).toBeVisible();
+      await colleague.screenshot({
+        ...capture,
+        path: info.outputPath("organization-390.png"),
+      });
+      await colleague
+        .getByRole("menuitem", { name: "School", exact: true })
+        .click();
+      await expect(
+        colleague.getByRole("alertdialog", {
+          name: `Mark ${term} East as a school?`,
+        }),
+      ).toBeVisible();
+      await colleague.getByRole("button", { name: "Mark as a school" }).click();
+      await expect(
+        list(colleague).getByText("1 record is a school now."),
+      ).toBeVisible();
+
+      await page.getByRole("button", { name: "Mark 2 as people" }).click();
+
+      const results = list(page).getByRole("region", {
+        name: "Record kind results",
+      });
+
+      await expect(results).toContainText("1 record is a person now.");
+      await expect(results).toContainText(
+        "This record was already marked as something else. Refresh the list to see it.",
+      );
+      await expect(results).toContainText(`${term} East`);
+      await expect(
+        results.getByRole("button", { name: "Refresh the list" }),
+      ).toBeVisible();
+      await expect(east).toBeChecked();
+      await expect(west).toHaveCount(0);
+      await expect(results).toBeFocused();
+      await page.screenshot({
+        ...capture,
+        path: info.outputPath("refusal.png"),
+      });
+      await page.reload();
+      await expect(list(page).getByText("No matching records")).toBeVisible();
+    } finally {
+      await colleague.close();
+      await withOwner(env, async (db) => {
+        await db.query(
+          "delete from public.org_profiles where tenant_id=$1 and id=any($2::uuid[])",
+          [DEMO, ids],
+        );
+        await db.query(
+          "delete from public.parties where tenant_id=$1 and id=any($2::uuid[])",
+          [DEMO, ids],
+        );
+      });
+    }
+  });
+
+  test("keeps selection and refusal across page boundaries and emptying the first page on desktop and phone", async ({
+    page,
+  }) => {
+    test.setTimeout(360_000);
+    const env = localStack();
+
+    const cases = [
+      [
+        1440,
+        "table",
+        "Select up to 100 records at a time. The box at the top selects the first 100 in the list.",
+        130,
+      ],
+      [390, "list", "Select up to 100 records at a time.", 300],
+    ] as const;
+
+    for (const [width, role, hint, scrollOffset] of cases) {
+      const ids = Array.from({ length: 130 }, () => randomUUID());
+      const term = `Window ${width} ${randomUUID().slice(0, 6)}`;
+
+      try {
+        await withOwner(env, (db) =>
+          db.query(
+            `insert into public.parties(tenant_id,id,display_name)
+             select $1, id, $2::text || ' ' || lpad(n::text, 4, '0')
+             from unnest($3::uuid[]) with ordinality as f(id, n)`,
+            [DEMO, term, ids],
+          ),
+        );
+        await page.setViewportSize({ width, height: 900 });
+        await page.goto(
+          `/${DEMO}/crm?q=${encodeURIComponent(term)}&filter=${encodeURIComponent(JSON.stringify({ and: [{ field: "kind", op: "in", value: [null] }] }))}`,
+        );
+
+        const records = list(page);
+        await expect(records.getByRole(role)).toBeVisible();
+        await expect(
+          records.getByRole("checkbox", { name: `Select ${term} 0001` }),
+        ).toBeVisible();
+
+        await records
+          .getByRole("checkbox", { name: `Select ${term} 0001` })
+          .click();
+        await expect(records.getByText("1 record selected")).toBeVisible();
+
+        await loadNextCrmPage(page, width);
+        await expect(records.getByText(/100\+ records/)).toBeVisible();
+        await loadNextCrmPage(page, width);
+        await expect(records.getByText("130 records")).toBeVisible();
+        await expect(records.getByText("1 record selected")).toBeVisible();
+
+        await scrollList(page, width, 0);
+        await expect(records.getByText(hint, { exact: true })).toBeVisible();
+
+        await records.getByRole("button", { name: "Clear selection" }).click();
+        await records
+          .getByRole("checkbox", { name: "Select first 100" })
+          .click();
+        await expect(records.getByText("100 records selected")).toBeVisible();
+
+        await withOwner(env, async (db) => {
+          await db.query(
+            "update public.parties set party_kind='org', party_kind_source='staff' where tenant_id=$1 and id=$2",
+            [DEMO, ids[59]],
+          );
+          await db.query(
+            "insert into public.org_profiles(tenant_id,id) values ($1,$2) on conflict do nothing",
+            [DEMO, ids[59]],
+          );
+        });
+
+        await records.getByRole("button", { name: "Mark as people" }).click();
+        await page.getByRole("button", { name: "Mark 100 as people" }).click();
+
+        const results = records.getByRole("region", {
+          name: "Record kind results",
+        });
+
+        await expect(results).toContainText(
+          "99 records are people now. 1 record needs attention.",
+        );
+        await expect(results).toContainText(`${term} 0060`);
+        await expect(results).toContainText(
+          "This record was already marked as something else. Refresh the list to see it.",
+        );
+        await expect(records.getByText("1 record selected")).toBeVisible();
+
+        await scrollList(page, width, scrollOffset);
+        await expect(page).toHaveURL((url) => url.searchParams.has("after"));
+        await expect(results).toContainText(
+          "99 records are people now. 1 record needs attention.",
+        );
+        await expect(results).toContainText(`${term} 0060`);
+        await expect(records.getByText("1 record selected")).toBeVisible();
+
+        await scrollList(page, width, 0);
+        await expect(
+          records.getByRole("checkbox", { name: `Select ${term} 0060` }),
+        ).toBeChecked();
+      } finally {
+        await withOwner(env, async (db) => {
+          await db.query(
+            "delete from public.org_profiles where tenant_id=$1 and id=any($2::uuid[])",
+            [DEMO, ids],
+          );
+          await db.query(
+            "delete from public.parties where tenant_id=$1 and id=any($2::uuid[])",
+            [DEMO, ids],
+          );
+        });
+      }
+    }
+  });
+
+  test("keeps a scrollable refusal box accessible to keyboard and axe at 390 and 1440 px", async ({
+    page,
+  }) => {
+    const env = localStack();
+    const ids = Array.from({ length: 12 }, () => randomUUID());
+    const term = `Refused ${randomUUID().slice(0, 8)}`;
+
+    try {
+      await withOwner(env, (db) =>
+        db.query(
+          `insert into public.parties(tenant_id,id,display_name)
+           select $1, id, $2::text || ' ' || lpad(n::text, 2, '0')
+           from unnest($3::uuid[]) with ordinality as f(id, n)`,
+          [DEMO, term, ids],
+        ),
+      );
+      await search(page).fill(term);
+      await expect(
+        list(page).getByRole("checkbox", { name: `Select ${term} 01` }),
+      ).toBeVisible();
+      await list(page).getByRole("checkbox", { name: "Select all" }).click();
+
+      await withOwner(env, async (db) => {
+        await db.query(
+          "update public.parties set party_kind='org', party_kind_source='staff' where tenant_id=$1 and id=any($2::uuid[])",
+          [DEMO, ids],
+        );
+        await db.query(
+          "insert into public.org_profiles(tenant_id,id) select $1, id from unnest($2::uuid[]) as id on conflict do nothing",
+          [DEMO, ids],
+        );
+      });
+
+      await list(page).getByRole("button", { name: "Mark as people" }).click();
+      await page.getByRole("button", { name: "Mark 12 as people" }).click();
+
+      const results = list(page).getByRole("region", {
+        name: "Record kind results",
+      });
+
+      await expect(results).toContainText("12 records need attention.");
+      await expect(results).toHaveAttribute("tabindex", "0");
+
+      for (const [width, role, options] of [
+        [1440, "table", {}],
+        [390, "list", { name: "CRM records" }],
+      ] as const) {
+        await page.setViewportSize({ width, height: 900 });
+        await expect(list(page).getByRole(role, options)).toBeVisible();
+
+        const scrollable = await results.evaluate(
+          (node) => node.scrollHeight > node.clientHeight,
+        );
+
+        expect(scrollable).toBe(true);
+
+        const { violations } = await new AxeBuilder({ page })
+          .include("main")
+          .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
+          .analyze();
+
+        expect(
+          violations.map((v) => ({
+            id: v.id,
+            targets: v.nodes.map((n) => n.target),
+          })),
+          `scrollable refusal box at ${width}px`,
+        ).toEqual([]);
+      }
+    } finally {
+      await withOwner(env, async (db) => {
+        await db.query(
+          "delete from public.org_profiles where tenant_id=$1 and id=any($2::uuid[])",
+          [DEMO, ids],
+        );
+        await db.query(
+          "delete from public.parties where tenant_id=$1 and id=any($2::uuid[])",
+          [DEMO, ids],
+        );
+      });
+    }
+  });
+
+  test("fails immediately offline and never sends the write after Back and reconnecting", async ({
+    page,
+    context,
+  }) => {
+    const env = localStack();
+    const ids = Array.from({ length: 3 }, () => randomUUID());
+    const term = `Offline ${randomUUID().slice(0, 8)}`;
+
+    try {
+      await withOwner(env, (db) =>
+        db.query(
+          `insert into public.parties(tenant_id,id,display_name)
+           select $1, id, $2::text || ' ' || n::text
+           from unnest($3::uuid[]) with ordinality as f(id, n)`,
+          [DEMO, term, ids],
+        ),
+      );
+      await page.goto(`/${DEMO}/crm?q=${encodeURIComponent(term)}`);
+      await expect(
+        list(page).getByRole("button", { name: `${term} 1` }),
+      ).toBeVisible();
+      await filters(page).click();
+      await page
+        .getByRole("group", { name: "Kind" })
+        .getByRole("checkbox", { name: "Kind not known" })
+        .check();
+      await filters(page).click();
+      await list(page).getByRole("checkbox", { name: "Select all" }).click();
+      await list(page)
+        .getByRole("button", { name: "Mark as churches" })
+        .click();
+      await expect(
+        page.getByRole("button", { name: "Mark 3 as churches" }),
+      ).toBeVisible();
+
+      const responses: number[] = [];
+      const writesAfterOnline: string[] = [];
+      let backOnline = false;
+
+      page.on("response", (res) => {
+        if (
+          res.url().endsWith("/parties/kind") &&
+          res.request().method() === "POST"
+        ) {
+          responses.push(res.status());
+        }
+      });
+      page.on("request", (req) => {
+        if (
+          backOnline &&
+          req.url().endsWith("/parties/kind") &&
+          req.method() === "POST"
+        ) {
+          writesAfterOnline.push(req.url());
+        }
+      });
+
+      await context.setOffline(true);
+      await page.getByRole("button", { name: "Mark 3 as churches" }).click();
+      await expect(
+        list(page).getByRole("region", { name: "Record kind results" }),
+      ).toContainText(
+        "We couldn’t confirm what was saved. Check the records or try again.",
+      );
+      await page.goBack();
+      await expect(
+        list(page).getByRole("button", { name: `${term} 1` }),
+      ).toBeVisible();
+      backOnline = true;
+      await context.setOffline(false);
+
+      const refreshed = page.waitForResponse(
+        (res) =>
+          res.url().includes("/api/admin/crm/parties?") &&
+          res.request().method() === "GET" &&
+          res.ok(),
+      );
+
+      await list(page).getByRole("button", { name: "Refresh" }).click();
+      await refreshed;
+      await expect(
+        list(page).getByRole("row", { name: new RegExp(`${term} 1`) }),
+      ).toContainText("Kind not known");
+
+      expect(responses).toEqual([]);
+      expect(writesAfterOnline).toEqual([]);
+
+      const stored = await withOwner(env, (db) =>
+        db.query<{ party_kind: string | null }>(
+          "select party_kind from public.parties where tenant_id=$1 and id=any($2::uuid[])",
+          [DEMO, ids],
+        ),
+      );
+
+      expect(stored.rows.every((row) => row.party_kind === null)).toBe(true);
+    } finally {
+      await context.setOffline(false);
+      await withOwner(env, async (db) => {
+        await db.query(
+          "delete from public.org_profiles where tenant_id=$1 and id=any($2::uuid[])",
+          [DEMO, ids],
+        );
+        await db.query(
+          "delete from public.parties where tenant_id=$1 and id=any($2::uuid[])",
+          [DEMO, ids],
+        );
+      });
+    }
+  });
+
+  test("announces a late save in a toast after leaving via Back and reloads the open list", async ({
+    page,
+  }) => {
+    const env = localStack();
+    const ids = [randomUUID(), randomUUID()];
+    const term = `Late ${randomUUID().slice(0, 8)}`;
+
+    try {
+      await withOwner(env, (db) =>
+        db.query(
+          "insert into public.parties(tenant_id,id,display_name) values ($1,$2,$3), ($1,$4,$5)",
+          [DEMO, ids[0], `${term} First`, ids[1], `${term} Second`],
+        ),
+      );
+      await page.goto(`/${DEMO}/crm?q=${encodeURIComponent(term)}`);
+      await expect(
+        list(page).getByRole("button", { name: `${term} First` }),
+      ).toBeVisible();
+      await filters(page).click();
+      await page
+        .getByRole("group", { name: "Kind" })
+        .getByRole("checkbox", { name: "Kind not known" })
+        .check();
+      await filters(page).click();
+      await list(page)
+        .getByRole("checkbox", { name: `Select ${term} First` })
+        .click();
+
+      const release = Promise.withResolvers<undefined>();
+
+      await page.route("**/api/admin/crm/parties/kind", async (route) => {
+        const answer = await route.fetch();
+        await release.promise;
+        await route.fulfill({ response: answer });
+      });
+
+      await list(page).getByRole("button", { name: "Mark as people" }).click();
+      await page.getByRole("button", { name: "Mark as a person" }).click();
+      await expect(page.getByRole("button", { name: "Saving…" })).toBeVisible();
+
+      await page.goBack();
+      await expect(
+        list(page).getByRole("row", { name: new RegExp(`${term} First`) }),
+      ).toContainText("Kind not known");
+
+      release.resolve(undefined);
+      await expect(page.getByText("1 record is a person now.")).toBeVisible();
+      await expect(
+        list(page).getByRole("row", { name: new RegExp(`${term} First`) }),
+      ).toContainText("Person");
+    } finally {
+      await withOwner(env, async (db) => {
+        await db.query(
+          "delete from public.parties where tenant_id=$1 and id=any($2::uuid[])",
+          [DEMO, ids],
+        );
+      });
+    }
+  });
+
+  test("closes the question and keeps the result after leaving while saving and returning via Back", async ({
+    page,
+  }) => {
+    const env = localStack();
+    const firstId = randomUUID();
+    const secondId = randomUUID();
+    const thirdId = randomUUID();
+    const ids = [firstId, secondId, thirdId];
+    const term = `Return ${randomUUID().slice(0, 8)}`;
+
+    try {
+      await withOwner(env, (db) =>
+        db.query(
+          `insert into public.parties(tenant_id,id,display_name)
+           select $1, id, $2::text || ' ' || lpad(n::text, 2, '0')
+           from unnest($3::uuid[]) with ordinality as f(id, n)`,
+          [DEMO, term, ids],
+        ),
+      );
+      await page.goto(
+        `/${DEMO}/crm?q=${encodeURIComponent(term)}&filter=${encodeURIComponent(JSON.stringify({ and: [{ field: "kind", op: "in", value: [null] }] }))}`,
+      );
+      await expect(
+        list(page).getByRole("checkbox", { name: `Select ${term} 01` }),
+      ).toBeVisible();
+
+      await list(page)
+        .getByRole("button", { name: `CRM actions for ${term} 03` })
+        .click();
+      await page.getByRole("menuitem", { name: "Show relationships" }).click();
+      await expect(page).toHaveURL(/\/crm\/relationships/);
+
+      await page.goBack();
+      await expect(
+        list(page).getByRole("checkbox", { name: `Select ${term} 01` }),
+      ).toBeVisible();
+
+      const release = Promise.withResolvers<undefined>();
+
+      await page.route("**/api/admin/crm/parties/kind", async (route) => {
+        const answer = await route.fetch();
+        await release.promise;
+        await route.fulfill({ response: answer });
+      });
+
+      await list(page)
+        .getByRole("checkbox", { name: `Select ${term} 01` })
+        .click();
+      await list(page)
+        .getByRole("checkbox", { name: `Select ${term} 02` })
+        .click();
+      await list(page).getByRole("button", { name: "Mark as people" }).click();
+      await page.getByRole("button", { name: "Mark 2 as people" }).click();
+      await expect(page.getByRole("button", { name: "Saving…" })).toBeVisible();
+
+      await page.goForward();
+      await expect(page).toHaveURL(/\/crm\/relationships/);
+
+      release.resolve(undefined);
+      await expect(page.getByText("2 records are people now.")).toBeVisible();
+
+      await page.goBack();
+      await expect(
+        list(page).getByRole("checkbox", { name: `Select ${term} 03` }),
+      ).toBeVisible();
+      await expect(page.getByRole("alertdialog")).toHaveCount(0);
+      await expect(
+        list(page).getByRole("region", { name: "Record kind results" }),
+      ).toContainText("2 records are people now.");
+      await expect(
+        list(page).getByRole("checkbox", { name: `Select ${term} 01` }),
+      ).toHaveCount(0);
+      await expect(
+        list(page).getByRole("checkbox", { name: `Select ${term} 02` }),
+      ).toHaveCount(0);
+
+      const stored = await withOwner(env, (db) =>
+        db.query<{ id: string; party_kind: string | null }>(
+          "select id, party_kind from public.parties where tenant_id=$1 and id=any($2::uuid[])",
+          [DEMO, ids],
+        ),
+      );
+
+      const byId = new Map(stored.rows.map((row) => [row.id, row.party_kind]));
+      expect(byId.get(firstId)).toBe("person");
+      expect(byId.get(secondId)).toBe("person");
+      expect(byId.get(thirdId)).toBeNull();
+    } finally {
+      await withOwner(env, async (db) => {
+        await db.query(
+          "delete from public.parties where tenant_id=$1 and id=any($2::uuid[])",
+          [DEMO, ids],
         );
       });
     }

@@ -385,6 +385,21 @@ describe.skipIf(!ADMIN_URL)(
       await db.end();
     });
 
+    it("seeds an open pair of distinct donors in each organization", () => {
+      for (const { rows, side } of Object.values(sweep.organizations)) {
+        const existing = rows.get("public.donors")?.id;
+        const incoming = rows.get("duplicate partner donor")?.id;
+        expect(existing).not.toEqual(incoming);
+        expect(rows.get("public.donor_merge_candidates")).toMatchObject({
+          tenant_id: side.tenant,
+          existing_donor_id: existing,
+          incoming_donor_id: incoming,
+          status: "open",
+          signals: ["people_search", "same_phone"],
+        });
+      }
+    });
+
     it("knows what to send in every argument, and both organizations hold every row it sends", () => {
       const { north, south } = sweep.organizations;
       const routines = [...signedIn, ...anonymous];

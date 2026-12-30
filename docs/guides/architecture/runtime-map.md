@@ -213,11 +213,14 @@ a 4,000,000-byte file and at most 65,536 more bytes for multipart framing.
 | admin      | `/api/admin/recurring/[groupId]/cancel`                        | Node.js (no `runtime` segment export) | Caller-token monthly gift staff cancel (`withOperation`)                |
 | admin      | `/api/admin/recurring/invoice-cases/[caseId]/adopt`            | Node.js (no `runtime` segment export) | Caller-token invoice case adoption (`withOperation`)                    |
 | admin      | `/api/admin/recurring/follow-ups/[itemId]/close`               | Node.js (no `runtime` segment export) | Caller-token monthly gift follow-up closing (`withOperation`)           |
+| admin      | `/api/admin/crm/duplicates`                                    | Node.js (no `runtime` segment export) | Staff-only visible open duplicate pairs list                            |
+| admin      | `/api/admin/crm/duplicates/[pairId]`                           | Node.js (no `runtime` segment export) | Staff-only read-only duplicate pair comparison                          |
 | admin      | `/api/admin/crm/duplicates/scan`                               | Node.js (no `runtime` segment export) | Staff-only duplicate search with counts only                            |
 | admin      | `/api/admin/crm/imports`                                       | Node.js (no `runtime` segment export) | Caller-session first-import commands and batch reads                    |
 | admin      | `/api/admin/crm/notes`                                         | Node.js (no `runtime` segment export) | Staff-only native CRM notes                                             |
 | admin      | `/api/admin/crm/parties`                                       | Node.js (no `runtime` segment export) | Staff party list under the selected assignment                          |
 | admin      | `/api/admin/crm/parties/facets`                                | Node.js (no `runtime` segment export) | Staff party filter options in the selected scope                        |
+| admin      | `/api/admin/crm/parties/kind`                                  | Node.js (no `runtime` segment export) | Staff record final party kinds under the selected assignment            |
 | admin      | `/api/admin/crm/search`                                        | Node.js (no `runtime` segment export) | Staff record search and recent records in the selected scope            |
 | admin      | `/api/admin/crm/records`                                       | Node.js (no `runtime` segment export) | Admin client                                                            |
 | admin      | `/api/admin/crm/records/[recordId]`                            | Node.js (no `runtime` segment export) | Staff-only donor CRM detail                                             |

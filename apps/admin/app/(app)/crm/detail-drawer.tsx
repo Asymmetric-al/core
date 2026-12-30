@@ -74,7 +74,6 @@ import {
   crmRecordOwner,
   formatCrmDate,
   formatCrmMoneyCents,
-  crmRecordTypeLabel,
 } from "./crm-display";
 import { GiftHistorySection } from "./gift-history-section";
 import { GivingByYearChart } from "./giving-by-year-chart";
@@ -83,6 +82,7 @@ import { isFiniteNumber, runDetached } from "../_lib/route-guards";
 import { RecurringCommitmentsPanel } from "../contributions/recurring-commitments-panel";
 
 import type { CrmRecordOwner } from "./crm-display";
+import { partyKind, organizationType } from "./columns";
 import type { CrmRecord } from "./types";
 import type { CrmDonorDetailResponse } from "@asym/database/types";
 import type { ReactNode, RefObject, SubmitEvent } from "react";
@@ -107,32 +107,25 @@ type DrawerTimelineEntry = {
   visibility: CrmDonorDetailResponse["timeline"][number]["visibility"];
 };
 
-function DetailDrawerTitleLine({
-  organization,
-  title,
-}: {
-  organization: string | null | undefined;
-  title: string | null | undefined;
-}) {
-  if (title) {
-    return (
-      <>
-        {title}
-        {organization ? (
-          <>
-            {" "}
-            at <span className="text-foreground">{organization}</span>
-          </>
-        ) : null}
-      </>
-    );
+function DetailDrawerTitleLine({ contact }: { contact: CrmRecord }) {
+  if (contact.detailsWithheld) {
+    return null;
   }
 
-  if (organization) {
-    return <span className="text-foreground">{organization}</span>;
+  if (contact.recordType === "org") {
+    return contact.primaryOrganization ? (
+      <p className="text-sm text-muted-foreground">
+        <span>Legal name</span>{" "}
+        <span className="text-foreground">{contact.primaryOrganization}</span>
+      </p>
+    ) : null;
   }
 
-  return <>No title set</>;
+  return (
+    <p className="text-sm text-muted-foreground">
+      {contact.title || "No title set"}
+    </p>
+  );
 }
 
 function DetailDrawerHeader({
@@ -314,17 +307,15 @@ function DetailDrawerIdentity({
         </SharedNamedViewTransition>
         {/* wrap-break-word: long names wrap in the title (it inherits). */}
         <div className="flex min-w-0 flex-col gap-1.5 wrap-break-word">
-          <p className="text-sm text-muted-foreground">
-            <DetailDrawerTitleLine
-              organization={contact.primaryOrganization}
-              title={contact.title}
-            />
-          </p>
+          <DetailDrawerTitleLine contact={contact} />
           <div className="flex flex-wrap items-center gap-1.5">
             <CrmStatusBadge status={contact.lifecycleStatus} />
-            <Badge variant="outline">
-              {crmRecordTypeLabel(contact.recordType)}
-            </Badge>
+            <Badge variant="outline">{partyKind(contact.recordType)}</Badge>
+            {contact.recordType === "org" ? (
+              <Badge variant="outline">
+                {organizationType(contact.orgType)}
+              </Badge>
+            ) : null}
             <Badge variant="outline">
               {contact.portalAccessLabel === "linked" ? (
                 <>
@@ -338,6 +329,12 @@ function DetailDrawerIdentity({
           </div>
         </div>
       </div>
+      {contact.detailsWithheld ? (
+        <p className="text-sm text-muted-foreground">
+          Contact details, title, photo, tags, notes, other activity and
+          duplicate warnings are withheld for this record.
+        </p>
+      ) : null}
       {/* Two columns on phones, so the owner gets its own full-width line. */}
       <dl className="grid grid-cols-2 gap-4 rounded-lg border px-4 py-3 sm:grid-cols-3">
         <DetailDrawerLifetimeGiving
@@ -830,33 +827,37 @@ function DetailDrawerProperties({
   return (
     <TabsContent value="properties" className="pt-4">
       <dl className="grid grid-cols-1 gap-x-6 gap-y-5 sm:grid-cols-2">
-        <DetailDrawerProperty label="Email">
-          {contact.email ? (
-            <a
-              href={`mailto:${contact.email}`}
-              className="break-all font-medium underline-offset-4 hover:underline"
-            >
-              {contact.email}
-            </a>
-          ) : (
-            <CrmEmptyValue />
-          )}
-        </DetailDrawerProperty>
-        <DetailDrawerProperty label="Phone">
-          {contact.phone ? (
-            <a
-              href={`tel:${contact.phone}`}
-              className="font-medium underline-offset-4 hover:underline"
-            >
-              {contact.phone}
-            </a>
-          ) : (
-            <CrmEmptyValue />
-          )}
-        </DetailDrawerProperty>
-        <DetailDrawerProperty label="Location">
-          {contact.location ?? <CrmEmptyValue />}
-        </DetailDrawerProperty>
+        {contact.detailsWithheld ? null : (
+          <>
+            <DetailDrawerProperty label="Email">
+              {contact.email ? (
+                <a
+                  href={`mailto:${contact.email}`}
+                  className="break-all font-medium underline-offset-4 hover:underline"
+                >
+                  {contact.email}
+                </a>
+              ) : (
+                <CrmEmptyValue />
+              )}
+            </DetailDrawerProperty>
+            <DetailDrawerProperty label="Phone">
+              {contact.phone ? (
+                <a
+                  href={`tel:${contact.phone}`}
+                  className="font-medium underline-offset-4 hover:underline"
+                >
+                  {contact.phone}
+                </a>
+              ) : (
+                <CrmEmptyValue />
+              )}
+            </DetailDrawerProperty>
+            <DetailDrawerProperty label="Location">
+              {contact.location ?? <CrmEmptyValue />}
+            </DetailDrawerProperty>
+          </>
+        )}
         <DetailDrawerProperty label="Privacy">
           <span className="text-muted-foreground">
             Missionary users do not receive restricted donor contact data.
@@ -874,22 +875,24 @@ function DetailDrawerProperties({
             detailState={detailState}
           />
         </DetailDrawerProperty>
-        <DetailDrawerProperty
-          label="Tags"
-          className="flex min-w-0 flex-col gap-1 sm:col-span-2"
-        >
-          {tags.length === 0 ? (
-            <CrmEmptyValue />
-          ) : (
-            <span className="flex flex-wrap gap-1">
-              {tags.map((tag) => (
-                <Badge key={tag} variant="outline">
-                  {tag}
-                </Badge>
-              ))}
-            </span>
-          )}
-        </DetailDrawerProperty>
+        {contact.detailsWithheld ? null : (
+          <DetailDrawerProperty
+            label="Tags"
+            className="flex min-w-0 flex-col gap-1 sm:col-span-2"
+          >
+            {tags.length === 0 ? (
+              <CrmEmptyValue />
+            ) : (
+              <span className="flex flex-wrap gap-1">
+                {tags.map((tag) => (
+                  <Badge key={tag} variant="outline">
+                    {tag}
+                  </Badge>
+                ))}
+              </span>
+            )}
+          </DetailDrawerProperty>
+        )}
       </dl>
     </TabsContent>
   );
@@ -949,12 +952,20 @@ function DetailDrawerActivityTab({
           <AlertTitle>Possible duplicate record</AlertTitle>
           <AlertDescription>
             <ul className="flex flex-col gap-1">
-              {duplicateWarnings.map((warning) => (
+              {duplicateWarnings.map((warning, index) => (
                 <li key={warning.id}>
-                  {warning.reason}
-                  {warning.score === null || warning.score === undefined
-                    ? ""
-                    : ` (${warning.score})`}
+                  <Link
+                    href={`/crm/duplicates/${warning.id}`}
+                    className="inline-block min-h-6 underline underline-offset-4"
+                  >
+                    {warning.reason}
+                    {warning.score === null || warning.score === undefined
+                      ? ""
+                      : ` (${warning.score})`}
+                    {duplicateWarnings.length > 1
+                      ? ` (comparison ${index + 1} of ${duplicateWarnings.length})`
+                      : ""}
+                  </Link>
                 </li>
               ))}
             </ul>

@@ -1017,6 +1017,13 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
       user_id: donor.user,
     }),
     "public.donor_merge_audit": () => ({ merged_donor_id: randomUUID() }),
+    "public.donor_merge_candidates": ({ rows }) => ({
+      existing_donor_id: rows.get("public.donors")?.id,
+      incoming_donor_id: rows.get("duplicate partner donor")?.id,
+      confidence: "possible",
+      status: "open",
+      signals: JSON.stringify(["people_search", "same_phone"]),
+    }),
     "public.donor_merge_redirects": () => ({ merged_donor_id: randomUUID() }),
     "public.eve_action_approvals": ({ marker }) => ({ target_key: marker }),
     "public.eve_admin_memory_entries": ({ marker, operator }) => ({
@@ -1537,6 +1544,26 @@ const NAMED_ROWS: [string, string, (organization: Organization) => Row][] = [
     }),
   ],
   ["standing legal hold", "public.imports_migration_legal_holds", ministryHold],
+  [
+    "duplicate partner party",
+    "public.parties",
+    ({ marker }) => ({
+      display_name: `${marker} duplicate partner`,
+      party_kind: "person",
+      party_kind_source: "staff",
+      security_level: "standard",
+      security_level_source: "manual",
+    }),
+  ],
+  [
+    "duplicate partner donor",
+    "public.donors",
+    ({ rows, marker }) => ({
+      party_id: rows.get("duplicate partner party")?.id,
+      name: `${marker} duplicate partner`,
+      type: "individual",
+    }),
+  ],
   ["missionary photo", "public.media_assets", image],
   ["donor photo", "public.media_assets", image],
   ["approved photo", "public.media_assets", image],

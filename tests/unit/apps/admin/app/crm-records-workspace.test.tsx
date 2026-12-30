@@ -1,6 +1,9 @@
 // @vitest-environment jsdom
 // @vitest-environment-options {"url": "http://localhost/crm"}
-import { useSyncExternalStore } from "react";
+import { Activity, useSyncExternalStore } from "react";
+import { MCProvider } from "@asym/lib/mission-control/context";
+import { Toaster } from "@asym/ui/components/shadcn/sonner";
+import { toast } from "sonner";
 import { RecordDrawerHost } from "../../../../../apps/admin/app/(app)/crm/record-drawer-host";
 import { getQueryClient, QueryProvider } from "@asym/database/providers";
 import {
@@ -18,6 +21,7 @@ import { z } from "zod";
 import { NuqsTestingAdapter } from "../../../../../apps/admin/node_modules/nuqs/dist/adapters/testing.js";
 import type { OnUrlUpdateFunction } from "../../../../../apps/admin/node_modules/nuqs/dist/adapters/testing.js";
 import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime";
+import type { ReactNode } from "react";
 import CrmLoading from "../../../../../apps/admin/app/(app)/crm/loading";
 import { buildCrmLinks } from "../../../../../apps/admin/features/support-hub/components/detail/conversation-crm-links";
 import {
@@ -29,6 +33,7 @@ import {
   PartyGrid,
   usePartyList,
 } from "../../../../../apps/admin/app/(app)/crm/party-grid";
+import { useKindSelection } from "../../../../../apps/admin/app/(app)/crm/use-kind-selection";
 
 const open = vi.fn<(id: string) => void>();
 const changed = vi.fn<OnUrlUpdateFunction>();
@@ -78,14 +83,32 @@ function show(
   rows: PartyListRow[],
   searchParams = "",
   scope: PartyScope = "all",
-  read?: (params: URLSearchParams) => Promise<Response>,
-  lifecycleStatuses: string[] = ["active", "archived"],
-  preferences: (init?: RequestInit) => Promise<Response> = async () =>
-    Response.json({}, { status: 503 }),
+  {
+    manage = true,
+    post,
+    read,
+    lifecycleStatuses = ["active", "archived"],
+    preferences = async () => Response.json({}, { status: 503 }),
+  }: {
+    manage?: boolean;
+    post?: (body: string) => Response | Promise<Response>;
+    read?: (params: URLSearchParams) => Promise<Response>;
+    lifecycleStatuses?: string[];
+    preferences?: (init?: RequestInit) => Promise<Response>;
+  } = {},
 ) {
   const request = vi.fn(async (path: string, init?: RequestInit) => {
     if (path.includes("/table-preferences")) {
       return await preferences(init);
+    }
+
+    if (
+      path.endsWith("/kind") &&
+      post &&
+      init?.body !== undefined &&
+      init.method === "POST"
+    ) {
+      return await post(z.string().parse(init.body));
     }
 
     if (path.includes("/facets?")) {
@@ -104,7 +127,11 @@ function show(
     return Response.json({ rows, hasMore: false, nextCursor: null, limit: 50 });
   });
 
-  vi.stubGlobal("fetch", request);
+  vi.stubGlobal("fetch", (path: string, init?: RequestInit) =>
+    path === "/api/auth/session" && init?.method === "GET"
+      ? Response.json({ user: { id: "crm-staff", email: null } })
+      : request(path, init),
+  );
   render(
     <AppRouterContext.Provider value={router}>
       <QueryProvider>
@@ -113,7 +140,16 @@ function show(
           searchParams={searchParams}
           onUrlUpdate={changed}
         >
-          <List scope={scope} />
+          <MCProvider
+            initialState={{
+              user: null,
+              tenant: null,
+              role: "staff",
+              capabilities: manage ? ["admin.crm.manage"] : [],
+            }}
+          >
+            <List scope={scope} />
+          </MCProvider>
         </NuqsTestingAdapter>
       </QueryProvider>
     </AppRouterContext.Provider>,
@@ -143,7 +179,13 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  toast.dismiss();
   cleanup();
+
+  for (const region of document.querySelectorAll("[data-ui-sdk-announcer]")) {
+    region.remove();
+  }
+
   getQueryClient().clear();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
@@ -528,11 +570,8 @@ test("Find in CRM finds an archived person even with an active personal default"
   );
 
   const archived = { ...partyRow, email, lifecycleStatus: "archived" };
-  show(
-    [],
-    address.search,
-    "all",
-    async (params) =>
+  show([], address.search, "all", {
+    read: async (params) =>
       Response.json({
         rows:
           params.get("q") === email && params.get("filter") === '{"and":[]}'
@@ -542,8 +581,7 @@ test("Find in CRM finds an archived person even with an active personal default"
         nextCursor: null,
         limit: 50,
       }),
-    undefined,
-    async () =>
+    preferences: async () =>
       Response.json({
         ...choices,
         tableId: "crm.records",
@@ -552,21 +590,16 @@ test("Find in CRM finds an archived person even with an active personal default"
           { ...privateView, definition: builtIn.definition },
         ],
       }),
-  );
+  });
   await screen.findByRole("button", { name: /List views/ });
   await expect(screen.findByText(archived.displayName)).resolves.toBeTruthy();
   expect(screen.getByRole("searchbox")).toHaveProperty("value", email);
 });
 
 test("applies only the caller's default within the church scope, including order and columns", async () => {
-  const request = show(
-    [partyRow],
-    "",
-    "churches",
-    undefined,
-    undefined,
-    async () => Response.json(choices),
-  );
+  const request = show([partyRow], "", "churches", {
+    preferences: async () => Response.json(choices),
+  });
 
   await screen.findByRole("button", { name: /List views.*My district/ });
   await screen.findByRole("columnheader", { name: /Phone/ });
@@ -600,19 +633,14 @@ test("applies only the caller's default within the church scope, including order
 });
 
 test("marks changed filters, restores the view and only offers organization defaults to managers on built-ins", async () => {
-  show(
-    [partyRow],
-    `?view=${builtIn.id}`,
-    "churches",
-    undefined,
-    undefined,
-    async () =>
+  show([partyRow], `?view=${builtIn.id}`, "churches", {
+    preferences: async () =>
       Response.json({
         ...choices,
         canManageTenantDefaults: true,
         tenantDefaultViewId: null,
       }),
-  );
+  });
   await screen.findByRole("button", { name: /List views.*Active churches/ });
   fireEvent.click(screen.getByRole("button", { name: /Remove .*Active/ }));
   await screen.findByText("Changed");
@@ -627,7 +655,7 @@ test("marks changed filters, restores the view and only offers organization defa
 
 test("keeps the list usable while views load and after a failure", async () => {
   const pending = Promise.withResolvers<Response>();
-  show([partyRow], "", "all", undefined, undefined, () => pending.promise);
+  show([partyRow], "", "all", { preferences: () => pending.promise });
   await screen.findByRole("button", { name: "Ada" });
   fireEvent.click(screen.getByRole("button", { name: "Filters" }));
   expect(screen.getByRole("group", { name: "Tags" })).toBeTruthy();
@@ -645,15 +673,15 @@ test("keeps an inaccessible link's nested filters without revealing the private 
     [partyRow],
     `?${new URLSearchParams({ view: privateView.id, filter, sort: "createdAt:desc" })}`,
     "churches",
-    undefined,
-    undefined,
-    async () =>
-      Response.json({
-        ...choices,
-        views: [builtIn],
-        defaultViewId: builtIn.id,
-        userDefaultViewId: null,
-      }),
+    {
+      preferences: async () =>
+        Response.json({
+          ...choices,
+          views: [builtIn],
+          defaultViewId: builtIn.id,
+          userDefaultViewId: null,
+        }),
+    },
   );
 
   await screen.findByText(/filters from the link/i);
@@ -687,14 +715,9 @@ test.each(["deleted", "unusable"])(
             },
           ];
 
-    const request = show(
-      [partyRow],
-      `?view=${id}`,
-      "churches",
-      undefined,
-      undefined,
-      async () => Response.json({ ...choices, views }),
-    );
+    const request = show([partyRow], `?view=${id}`, "churches", {
+      preferences: async () => Response.json({ ...choices, views }),
+    });
 
     await screen.findByText(
       reason === "deleted" ? /deleted/i : /can't be used/i,
@@ -712,14 +735,9 @@ test.each(["deleted", "unusable"])(
 );
 
 test("allows a column edit on the first built-in after following a deleted link", async () => {
-  show(
-    [partyRow],
-    "?view=bbe194f6-aa0c-4719-96bf-bd7fb97698f5",
-    "churches",
-    undefined,
-    undefined,
-    async () => Response.json(choices),
-  );
+  show([partyRow], "?view=bbe194f6-aa0c-4719-96bf-bd7fb97698f5", "churches", {
+    preferences: async () => Response.json(choices),
+  });
   await screen.findByText(/deleted/i);
   fireEvent.click(screen.getByRole("button", { name: "Columns" }));
   fireEvent.click(
@@ -747,13 +765,8 @@ test("saves column edits with the exact revision and keeps nested predicates", a
 
   let stored = view;
 
-  const request = show(
-    [partyRow],
-    "",
-    "churches",
-    undefined,
-    undefined,
-    async (init) => {
+  const request = show([partyRow], "", "churches", {
+    preferences: async (init) => {
       if (init?.method === "PUT") {
         stored = updated;
 
@@ -762,7 +775,7 @@ test("saves column edits with the exact revision and keeps nested predicates", a
 
       return Response.json({ ...choices, views: [builtIn, stored] });
     },
-  );
+  });
 
   await screen.findByRole("button", { name: /List views.*My district/ });
   fireEvent.click(screen.getByRole("button", { name: "Columns" }));
@@ -794,13 +807,8 @@ test("preserves a name, refreshes the revision and lets a second rename succeed 
   let puts = 0;
   let reads = 0;
 
-  const request = show(
-    [partyRow],
-    "",
-    "churches",
-    undefined,
-    undefined,
-    async (init) => {
+  const request = show([partyRow], "", "churches", {
+    preferences: async (init) => {
       if (init?.method === "PUT") {
         puts += 1;
 
@@ -819,7 +827,7 @@ test("preserves a name, refreshes the revision and lets a second rename succeed 
         views: [builtIn, reads === 1 ? privateView : refreshed],
       });
     },
-  );
+  });
 
   fireEvent.click(
     await screen.findByRole("button", { name: /List views.*My district/ }),
@@ -861,6 +869,2261 @@ test("preserves a name, refreshes the revision and lets a second rename succeed 
     expectedUpdatedAt: refreshed.updatedAt,
     name: "New district",
   });
+});
+
+const unclassified = [
+  { ...partyRow, kind: null, id: "57000000-0000-4000-8000-000000000001" },
+  {
+    ...partyRow,
+    kind: null,
+    id: "57000000-0000-4000-8000-000000000002",
+    displayName: "River",
+  },
+] satisfies [PartyListRow, PartyListRow];
+
+const unknownKind = { field: "kind", op: "in", value: [null] };
+const kindAddress = `?filter=${JSON.stringify({ and: [unknownKind] })}`;
+
+test("announces every answer even when two consecutive single-record saves read the same", async () => {
+  show(unclassified, kindAddress, "all", {
+    post: (body) => {
+      const { partyIds } = z
+        .object({ partyIds: z.array(z.string()) })
+        .parse(JSON.parse(body));
+
+      return Response.json({
+        outcome: "done",
+        records: partyIds.map((partyId) => ({ partyId, outcome: "changed" })),
+      });
+    },
+  });
+
+  await screen.findByRole("checkbox", { name: "Select Ada" });
+
+  const announcer = document.querySelector('[data-ui-sdk-announcer=""]');
+
+  if (!announcer) {
+    throw new Error("Missing polite status announcer");
+  }
+
+  const spoken: string[] = [];
+
+  const observer = new MutationObserver(() => {
+    const text = announcer.textContent?.trim();
+
+    if (text) {
+      spoken.push(text);
+    }
+  });
+
+  observer.observe(announcer, {
+    childList: true,
+    characterData: true,
+    subtree: true,
+  });
+
+  try {
+    fireEvent.click(
+      screen.getByRole("button", { name: "CRM actions for Ada" }),
+    );
+    fireEvent.click(
+      await screen.findByRole("menuitem", { name: "Mark as a person" }),
+    );
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Mark as a person" }),
+    );
+    await waitFor(
+      () =>
+        expect(
+          spoken.filter((entry) => entry === "1 record is a person now."),
+        ).toHaveLength(1),
+      { timeout: 3000 },
+    );
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "CRM actions for River" }),
+    );
+    fireEvent.click(
+      await screen.findByRole("menuitem", { name: "Mark as a person" }),
+    );
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Mark as a person" }),
+    );
+    await waitFor(
+      () =>
+        expect(
+          spoken.filter((entry) => entry === "1 record is a person now."),
+        ).toHaveLength(2),
+      { timeout: 4000 },
+    );
+  } finally {
+    observer.disconnect();
+  }
+});
+
+test("closes an unsent bulk or row-menu question when one of its records leaves the list, while keeping a saving question open", async () => {
+  const sage = {
+    ...unclassified[0],
+    id: crypto.randomUUID(),
+    displayName: "Sage",
+  };
+
+  let currentRows = [unclassified[0], unclassified[1], sage];
+  const held = Promise.withResolvers<Response>();
+  const post = vi.fn(() => held.promise);
+  const spoken: string[] = [];
+
+  const observer = new MutationObserver(() => {
+    const region = document.querySelector('[data-ui-sdk-announcer=""]');
+    const text = region?.textContent?.trim();
+
+    if (text && spoken.at(-1) !== text) {
+      spoken.push(text);
+    }
+  });
+
+  observer.observe(document.body, {
+    childList: true,
+    subtree: true,
+    characterData: true,
+  });
+
+  try {
+    show([], kindAddress, "all", {
+      post,
+      read: async () =>
+        Response.json({
+          rows: currentRows,
+          hasMore: false,
+          nextCursor: null,
+          limit: 50,
+        }),
+    });
+
+    fireEvent.click(
+      await screen.findByRole("checkbox", { name: "Select Ada" }),
+    );
+    fireEvent.click(screen.getByRole("checkbox", { name: "Select River" }));
+    fireEvent.click(screen.getByRole("button", { name: "Mark as people" }));
+    await screen.findByRole("alertdialog", {
+      name: "Mark 2 records as people?",
+    });
+
+    currentRows = [unclassified[0], sage];
+    await act(async () => {
+      await getQueryClient().refetchQueries();
+    });
+
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+
+    const firstBox = await screen.findByRole("region", {
+      name: "Record kind results",
+    });
+
+    expect(
+      within(firstBox).getByText(
+        "The list changed before you confirmed. Nothing was marked.",
+      ),
+    ).toBeTruthy();
+    await waitFor(() => expect(document.activeElement).toBe(firstBox));
+    await waitFor(
+      () =>
+        expect(
+          spoken.filter(
+            (text) =>
+              text ===
+              "The list changed before you confirmed. Nothing was marked.",
+          ),
+        ).toHaveLength(1),
+      { timeout: 3000 },
+    );
+    expect(screen.getByText("1 record selected")).toBeTruthy();
+    expect(
+      screen
+        .getByRole("checkbox", { name: "Select Ada" })
+        .getAttribute("aria-checked"),
+    ).toBe("true");
+    expect(post).not.toHaveBeenCalled();
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "CRM actions for Sage" }),
+    );
+    fireEvent.click(
+      await screen.findByRole("menuitem", { name: "Mark as a church" }),
+    );
+    await screen.findByRole("alertdialog", { name: "Mark Sage as a church?" });
+
+    currentRows = [unclassified[0]];
+    await act(async () => {
+      await getQueryClient().refetchQueries();
+    });
+
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+
+    const secondBox = await screen.findByRole("region", {
+      name: "Record kind results",
+    });
+
+    expect(
+      within(secondBox).getByText(
+        "The list changed before you confirmed. Nothing was marked.",
+      ),
+    ).toBeTruthy();
+    await waitFor(() => expect(document.activeElement).toBe(secondBox));
+    expect(screen.getByText("1 record selected")).toBeTruthy();
+    expect(post).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("button", { name: "Mark as people" }));
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Mark as a person" }),
+    );
+
+    const savingDialog = await screen.findByRole("alertdialog");
+    await waitFor(() =>
+      expect(within(savingDialog).getByText("Saving…")).toBeTruthy(),
+    );
+
+    currentRows = [];
+    await act(async () => {
+      await getQueryClient().refetchQueries();
+    });
+
+    expect(screen.getByRole("alertdialog")).toBeTruthy();
+    expect(within(savingDialog).getByText("Saving…")).toBeTruthy();
+    expect(
+      screen.queryByRole("region", { name: "Record kind results" }),
+    ).toBeNull();
+
+    await act(async () => {
+      held.resolve(
+        Response.json({
+          outcome: "done",
+          records: [{ partyId: unclassified[0].id, outcome: "changed" }],
+        }),
+      );
+      await held.promise;
+    });
+
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    await screen.findByText("1 record is a person now.");
+  } finally {
+    observer.disconnect();
+  }
+});
+
+test("requires confirmation, removes only completed rows and keeps the conflicting record selected", async () => {
+  const [first, last] = unclassified;
+
+  const post = vi.fn(() =>
+    Response.json({
+      outcome: "done",
+      records: [
+        { partyId: first.id, outcome: "changed" },
+        { partyId: last.id, outcome: "refused", code: "kind_is_set" },
+      ],
+    }),
+  );
+
+  show(unclassified, kindAddress, "all", { post });
+  await screen.findByRole("checkbox", { name: "Select Ada" });
+  fireEvent.click(screen.getByRole("checkbox", { name: "Select all" }));
+  const mark = screen.getByRole("button", { name: "Mark as churches" });
+  fireEvent.click(mark);
+
+  const question = await screen.findByRole("alertdialog", {
+    name: "Mark 2 records as churches?",
+  });
+
+  expect(question.textContent).toContain("This can't be changed later.");
+  expect(post).not.toHaveBeenCalled();
+  fireEvent.click(within(question).getByRole("button", { name: "Cancel" }));
+  await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+  expect(post).not.toHaveBeenCalled();
+  fireEvent.click(mark);
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Mark 2 as churches" }),
+  );
+  await screen.findByText(
+    /This record was already marked as something else\. Refresh the list to see it\./,
+  );
+  expect(post).toHaveBeenCalledExactlyOnceWith(
+    JSON.stringify({
+      partyIds: [first.id, last.id],
+      kind: "org",
+      orgType: "church",
+    }),
+  );
+  const list = screen.getByRole("region", { name: "CRM records" });
+  expect(within(list).getByText(/1 record is a church now/)).toBeTruthy();
+  expect(screen.queryByRole("checkbox", { name: "Select Ada" })).toBeNull();
+  expect(
+    screen
+      .getByRole("checkbox", { name: "Select River" })
+      .getAttribute("aria-checked"),
+  ).toBe("true");
+  expect(open).not.toHaveBeenCalled();
+});
+
+test.each([
+  ["nested", { and: [{ and: [unknownKind] }] }],
+  ["mixed", { and: [{ ...unknownKind, value: [null, "person"] }] }],
+  ["union", { or: [unknownKind] }],
+  ["excluded", { and: [{ ...unknownKind, op: "notIn" }] }],
+  ["no permission", { and: [unknownKind] }],
+  ["another route", { and: [unknownKind] }],
+] as const)("hides selection with %s", async (reason, filters) => {
+  show(
+    unclassified,
+    `?filter=${JSON.stringify(filters)}`,
+    reason === "another route" ? "people" : "all",
+    { manage: reason !== "no permission" },
+  );
+  await screen.findByRole("button", { name: /CRM actions for Ada/ });
+  expect(screen.queryByRole("checkbox")).toBeNull();
+});
+
+test("allows other filters but clears selection on search, order and leaving the unknown kind filter", async () => {
+  const filter = {
+    and: [unknownKind, { field: "tags", op: "any", value: ["Across pages"] }],
+  };
+
+  show(unclassified, `?filter=${JSON.stringify(filter)}`);
+
+  const select = async () =>
+    fireEvent.click(
+      await screen.findByRole("checkbox", { name: "Select Ada" }),
+    );
+
+  await select();
+  expect(screen.getByText("1 record selected")).toBeTruthy();
+  fireEvent.change(screen.getByRole("searchbox"), { target: { value: "Ada" } });
+  await waitFor(() =>
+    expect(changed.mock.lastCall?.[0].searchParams.get("q")).toBe("Ada"),
+  );
+  await waitFor(() =>
+    expect(screen.queryByText("1 record selected")).toBeNull(),
+  );
+  await select();
+  expect(screen.getByText("1 record selected")).toBeTruthy();
+  fireEvent.click(
+    within(screen.getByRole("columnheader", { name: /Name/ })).getByRole(
+      "button",
+    ),
+  );
+  await waitFor(() =>
+    expect(screen.queryByText("1 record selected")).toBeNull(),
+  );
+  await select();
+  fireEvent.click(screen.getByRole("button", { name: /Remove Kind/ }));
+  await waitFor(() =>
+    expect(screen.queryByRole("checkbox", { name: "Select Ada" })).toBeNull(),
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Filters" }));
+  fireEvent.click(
+    within(screen.getByRole("group", { name: "Kind" })).getByText(
+      "Kind not known",
+    ),
+  );
+  expect(
+    (await screen.findByRole("checkbox", { name: "Select Ada" })).getAttribute(
+      "aria-checked",
+    ),
+  ).toBe("false");
+});
+
+test("keeps a failed batch for a deliberate retry and never counts unchanged records as changes", async () => {
+  const post = vi
+    .fn(() =>
+      Response.json({
+        outcome: "done",
+        records: unclassified.map(({ id }) => ({
+          partyId: id,
+          outcome: "unchanged",
+        })),
+      }),
+    )
+    .mockReturnValueOnce(new Response(null, { status: 503 }));
+
+  show(unclassified, kindAddress, "all", { post });
+  await screen.findByRole("checkbox", { name: "Select Ada" });
+  fireEvent.click(screen.getByRole("checkbox", { name: "Select all" }));
+
+  async function choose() {
+    fireEvent.click(screen.getByRole("button", { name: "Mark as people" }));
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Mark 2 as people" }),
+    );
+  }
+
+  await choose();
+  await screen.findByText(/couldn’t confirm/i);
+  expect(post).toHaveBeenCalledOnce();
+  expect(screen.getByText("2 records selected")).toBeTruthy();
+  await choose();
+  await screen.findByText(/2 records were already people/);
+  expect(screen.queryByText(/people now/i)).toBeNull();
+  expect(screen.queryByRole("checkbox", { name: "Select Ada" })).toBeNull();
+});
+
+test("caps all loaded records at 100 and clears the choice on a different page", async () => {
+  vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(400);
+
+  const rows = Array.from({ length: 101 }, (_, index) => ({
+    ...partyRow,
+    kind: null,
+    id: crypto.randomUUID(),
+    displayName: `Record ${index}`,
+  }));
+
+  const after = Buffer.from(
+    JSON.stringify({
+      direction: "asc",
+      field: "name",
+      scope: "all",
+      id: crypto.randomUUID(),
+      value: "A",
+    }),
+  ).toString("base64url");
+
+  show(rows, `${kindAddress}&after=${after}`);
+  await screen.findByText("Record 0");
+  fireEvent.click(screen.getByRole("checkbox", { name: "Select first 100" }));
+  expect(screen.getByText("100 records selected")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Mark as people" }));
+  await screen.findByRole("alertdialog", {
+    name: "Mark 100 records as people?",
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+  await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+  fireEvent.click(screen.getByRole("button", { name: "Show earlier records" }));
+  await waitFor(() =>
+    expect(screen.queryByText("100 records selected")).toBeNull(),
+  );
+  await screen.findByText("Record 0");
+  expect(
+    screen
+      .getByRole("checkbox", { name: "Select Record 0" })
+      .getAttribute("aria-checked"),
+  ).toBe("false");
+});
+
+test("omits an unknown organization type and explains each refusal by its safe name", async () => {
+  const rows = [
+    { ...unclassified[0], isWorker: true, displayName: "Name withheld" },
+    unclassified[1],
+    { ...unclassified[1], id: crypto.randomUUID(), displayName: "Closed" },
+  ];
+
+  const codes = ["kind_is_set", "not_found", "record_closed"];
+
+  const post = vi.fn(() =>
+    Response.json({
+      outcome: "done",
+      records: rows.map(({ id }, index) => ({
+        partyId: id,
+        outcome: "refused",
+        code: codes[index],
+      })),
+    }),
+  );
+
+  show(rows, kindAddress, "all", { post });
+  await screen.findByText("Name withheld");
+  fireEvent.click(screen.getByRole("checkbox", { name: "Select all" }));
+  fireEvent.click(
+    screen.getByRole("button", { name: "Mark as organizations" }),
+  );
+  fireEvent.click(
+    await screen.findByRole("menuitem", { name: "Type not known" }),
+  );
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Mark 3 as organizations" }),
+  );
+  expect(
+    (await screen.findByText(/can only be a person/)).textContent,
+  ).toContain("Name withheld");
+  expect(screen.getByText(/no longer available/).textContent).toContain(
+    "River",
+  );
+  expect(screen.getByText(/record is closed/).textContent).toContain("Closed");
+  expect(screen.getByText("3 records selected")).toBeTruthy();
+  expect(post).toHaveBeenCalledExactlyOnceWith(
+    JSON.stringify({ partyIds: rows.map(({ id }) => id), kind: "org" }),
+  );
+});
+
+test.each([
+  [
+    "short",
+    (ids: [string, string]) => [{ partyId: ids[0], outcome: "changed" }],
+  ],
+  [
+    "long",
+    (ids: [string, string]) => [
+      { partyId: ids[0], outcome: "changed" },
+      { partyId: ids[1], outcome: "changed" },
+      { partyId: crypto.randomUUID(), outcome: "changed" },
+    ],
+  ],
+  [
+    "reordered",
+    (ids: [string, string]) => [
+      { partyId: ids[1], outcome: "changed" },
+      { partyId: ids[0], outcome: "changed" },
+    ],
+  ],
+  [
+    "wrong",
+    (ids: [string, string]) => [
+      { partyId: ids[0], outcome: "changed" },
+      { partyId: crypto.randomUUID(), outcome: "changed" },
+    ],
+  ],
+])(
+  "refuses a %s kind answer and leaves every row in the list",
+  async (_kind, build) => {
+    const ids: [string, string] = [unclassified[0].id, unclassified[1].id];
+
+    const post = vi.fn(() =>
+      Response.json({
+        outcome: "done",
+        records: build(ids),
+      }),
+    );
+
+    show(unclassified, kindAddress, "all", { post });
+    await screen.findByRole("checkbox", { name: "Select Ada" });
+    fireEvent.click(screen.getByRole("checkbox", { name: "Select all" }));
+    fireEvent.click(screen.getByRole("button", { name: "Mark as people" }));
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Mark 2 as people" }),
+    );
+    await screen.findByText(/couldn’t confirm/i);
+    expect(screen.getByRole("checkbox", { name: "Select Ada" })).toBeTruthy();
+    expect(screen.getByRole("checkbox", { name: "Select River" })).toBeTruthy();
+    expect(screen.getByText("2 records selected")).toBeTruthy();
+  },
+);
+
+test("keeps selection and result when scrolling across a page boundary or emptying the first loaded page", async () => {
+  vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(400);
+
+  const page1 = Array.from({ length: 50 }, (_, index) => ({
+    ...partyRow,
+    kind: null,
+    id: crypto.randomUUID(),
+    displayName: `Page1 ${String(index + 1).padStart(2, "0")}`,
+  }));
+
+  const page2 = Array.from({ length: 20 }, (_, index) => ({
+    ...partyRow,
+    kind: null,
+    id: crypto.randomUUID(),
+    displayName: `Page2 ${String(index + 1).padStart(2, "0")}`,
+  }));
+
+  const page2Cursor = cursor(1);
+
+  const query = {
+    ...partyQuery,
+    filters: { and: [unknownKind] },
+  };
+
+  getQueryClient().setQueryData(["admin", "crm", "records", "listing", query], {
+    pages: [
+      { rows: page1, limit: 50, hasMore: true, nextCursor: page2Cursor },
+      { rows: page2, limit: 50, hasMore: false, nextCursor: null },
+    ],
+    pageParams: [
+      { after: null, earlier: [] },
+      { after: page2Cursor, earlier: [] },
+    ],
+  });
+
+  const post = vi.fn(() =>
+    Response.json({
+      outcome: "done",
+      records: [
+        ...page1.map(({ id }) => ({ partyId: id, outcome: "changed" })),
+        ...page2.map(({ id }, index) =>
+          index === 0
+            ? { partyId: id, outcome: "refused", code: "kind_is_set" }
+            : { partyId: id, outcome: "refused", code: "record_closed" },
+        ),
+      ],
+    }),
+  );
+
+  show([], kindAddress, "all", { post });
+  await screen.findByText("Page1 01");
+  fireEvent.click(screen.getByRole("checkbox", { name: "Select Page1 01" }));
+  expect(screen.getByText("1 record selected")).toBeTruthy();
+
+  const viewport = document.querySelector<HTMLElement>(
+    '[data-slot="data-grid-table-viewport"]',
+  );
+
+  if (!viewport) {
+    throw new Error("Missing virtual viewport");
+  }
+
+  viewport.scrollTop = 52 * 61;
+  fireEvent.scroll(viewport);
+
+  await waitFor(() =>
+    expect(changed.mock.lastCall?.[0].searchParams.get("after")).toBe(
+      page2Cursor,
+    ),
+  );
+  expect(screen.getByText("1 record selected")).toBeTruthy();
+
+  viewport.scrollTop = 0;
+  fireEvent.scroll(viewport);
+  await waitFor(() =>
+    expect(changed.mock.lastCall?.[0].searchParams.get("after")).toBeNull(),
+  );
+  await screen.findByText("Page1 01");
+  fireEvent.click(screen.getByRole("checkbox", { name: "Select all" }));
+  expect(screen.getByText("70 records selected")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Mark as people" }));
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Mark 70 as people" }),
+  );
+  await screen.findByText(/Page2 01/);
+  viewport.scrollTop = 2 * 61;
+  fireEvent.scroll(viewport);
+
+  await waitFor(() =>
+    expect(changed.mock.lastCall?.[0].searchParams.get("after")).toBe(
+      page2Cursor,
+    ),
+  );
+  expect(screen.getByText("20 records selected")).toBeTruthy();
+  const list = screen.getByRole("region", { name: "CRM records" });
+  expect(within(list).getByText(/50 records are people now/)).toBeTruthy();
+});
+
+test("keeps selection when Show earlier records prepends inside the same window", async () => {
+  const after = cursor(2);
+
+  const query = {
+    ...partyQuery,
+    filters: { and: [unknownKind] },
+    after,
+  };
+
+  getQueryClient().setQueryData(["admin", "crm", "records", "listing", query], {
+    pages: [
+      {
+        rows: [unclassified[1]],
+        limit: 50,
+        hasMore: false,
+        nextCursor: null,
+      },
+    ],
+    pageParams: [{ after, earlier: [cursor(1)] }],
+  });
+
+  show([], `${kindAddress}&after=${after}`, "all", {
+    read: async () =>
+      Response.json({
+        rows: [unclassified[0]],
+        limit: 50,
+        hasMore: true,
+        nextCursor: after,
+      }),
+  });
+
+  await screen.findByRole("checkbox", { name: "Select River" });
+  fireEvent.click(screen.getByRole("checkbox", { name: "Select River" }));
+  expect(screen.getByText("1 record selected")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Show earlier records" }));
+  await screen.findByRole("checkbox", { name: "Select Ada" });
+  await waitFor(() =>
+    expect(changed.mock.lastCall?.[0].searchParams.get("after")).toBe(
+      cursor(1),
+    ),
+  );
+  expect(screen.getByText("1 record selected")).toBeTruthy();
+  expect(
+    screen
+      .getByRole("checkbox", { name: "Select River" })
+      .getAttribute("aria-checked"),
+  ).toBe("true");
+});
+
+test("clears selection when moving to the next window or switching scope", async () => {
+  const pages = Array.from({ length: 20 }, (_, index) => ({
+    rows: [
+      {
+        ...partyRow,
+        kind: null,
+        id: index === 0 ? unclassified[0].id : `win-row-${index}`,
+        displayName: index === 0 ? "Ada" : `Row ${index}`,
+      },
+    ],
+    limit: 50,
+    hasMore: true,
+    nextCursor: cursor(index + 1),
+  }));
+
+  const query = {
+    ...partyQuery,
+    filters: { and: [unknownKind] },
+  };
+
+  getQueryClient().setQueryData(["admin", "crm", "records", "listing", query], {
+    pages,
+    pageParams: pages.map((_, index) => ({
+      after: index === 0 ? null : cursor(index),
+      earlier: [],
+    })),
+  });
+
+  const request = vi.fn(async (path: string) => {
+    if (path.includes("/facets?")) {
+      return Response.json({
+        tags: [],
+        lifecycleStatuses: ["active"],
+        kinds: [null],
+        orgTypes: [],
+      });
+    }
+
+    return Response.json({
+      rows: [unclassified[1]],
+      limit: 50,
+      hasMore: false,
+      nextCursor: null,
+    });
+  });
+
+  vi.stubGlobal("fetch", (path: string, init?: RequestInit) =>
+    path === "/api/auth/session" && init?.method === "GET"
+      ? Response.json({ user: { id: "crm-staff", email: null } })
+      : request(path),
+  );
+
+  const view = render(
+    <AppRouterContext.Provider value={router}>
+      <QueryProvider>
+        <NuqsTestingAdapter
+          hasMemory
+          searchParams={kindAddress}
+          onUrlUpdate={changed}
+        >
+          <MCProvider
+            initialState={{
+              user: null,
+              tenant: null,
+              role: "staff",
+              capabilities: ["admin.crm.manage"],
+            }}
+          >
+            <List scope="all" />
+          </MCProvider>
+        </NuqsTestingAdapter>
+      </QueryProvider>
+    </AppRouterContext.Provider>,
+  );
+
+  await screen.findByRole("checkbox", { name: "Select Ada" });
+  fireEvent.click(screen.getByRole("checkbox", { name: "Select Ada" }));
+  expect(screen.getByText("1 record selected")).toBeTruthy();
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Show the next records" }),
+  );
+  await screen.findByRole("checkbox", { name: "Select River" });
+  expect(screen.queryByText("1 record selected")).toBeNull();
+
+  fireEvent.click(screen.getByRole("checkbox", { name: "Select River" }));
+  expect(screen.getByText("1 record selected")).toBeTruthy();
+
+  view.rerender(
+    <AppRouterContext.Provider value={router}>
+      <QueryProvider>
+        <NuqsTestingAdapter
+          hasMemory
+          searchParams={kindAddress}
+          onUrlUpdate={changed}
+        >
+          <MCProvider
+            initialState={{
+              user: null,
+              tenant: null,
+              role: "staff",
+              capabilities: ["admin.crm.manage"],
+            }}
+          >
+            <List scope="people" />
+          </MCProvider>
+        </NuqsTestingAdapter>
+      </QueryProvider>
+    </AppRouterContext.Provider>,
+  );
+
+  await waitFor(() =>
+    expect(screen.queryByRole("checkbox", { name: "Select River" })).toBeNull(),
+  );
+
+  view.rerender(
+    <AppRouterContext.Provider value={router}>
+      <QueryProvider>
+        <NuqsTestingAdapter
+          hasMemory
+          searchParams={kindAddress}
+          onUrlUpdate={changed}
+        >
+          <MCProvider
+            initialState={{
+              user: null,
+              tenant: null,
+              role: "staff",
+              capabilities: ["admin.crm.manage"],
+            }}
+          >
+            <List scope="all" />
+          </MCProvider>
+        </NuqsTestingAdapter>
+      </QueryProvider>
+    </AppRouterContext.Provider>,
+  );
+
+  expect(
+    (
+      await screen.findByRole("checkbox", { name: "Select River" })
+    ).getAttribute("aria-checked"),
+  ).toBe("false");
+});
+
+test("forgets a tick when its row is no longer loaded and does not re-tick it if it returns", async () => {
+  let step = 0;
+
+  show([], kindAddress, "all", {
+    read: async () => {
+      step += 1;
+
+      return Response.json({
+        rows: step === 2 ? [unclassified[1]] : unclassified,
+        limit: 50,
+        hasMore: false,
+        nextCursor: null,
+      });
+    },
+  });
+
+  fireEvent.click(await screen.findByRole("checkbox", { name: "Select Ada" }));
+  expect(screen.getByText("1 record selected")).toBeTruthy();
+
+  fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
+  await waitFor(() =>
+    expect(screen.queryByRole("checkbox", { name: "Select Ada" })).toBeNull(),
+  );
+  expect(screen.queryByText("1 record selected")).toBeNull();
+
+  fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
+  const ada = await screen.findByRole("checkbox", { name: "Select Ada" });
+  expect(ada.getAttribute("aria-checked")).toBe("false");
+  expect(screen.queryByText("1 record selected")).toBeNull();
+});
+
+test("sends only one request when confirm is triggered twice before the page redraws", async () => {
+  const held = Promise.withResolvers<Response>();
+  const post = vi.fn(() => held.promise);
+
+  show(unclassified, kindAddress, "all", { post });
+  fireEvent.click(await screen.findByRole("checkbox", { name: "Select Ada" }));
+  fireEvent.click(screen.getByRole("button", { name: "Mark as people" }));
+
+  const confirmButton = await screen.findByRole("button", {
+    name: "Mark as a person",
+  });
+
+  fireEvent.click(confirmButton);
+  fireEvent.click(confirmButton);
+  await waitFor(() => expect(post).toHaveBeenCalledOnce());
+
+  await act(async () => {
+    held.resolve(
+      Response.json({
+        outcome: "done",
+        records: [{ partyId: unclassified[0].id, outcome: "changed" }],
+      }),
+    );
+    await held.promise;
+  });
+
+  await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+  expect(post).toHaveBeenCalledOnce();
+});
+
+test("shows a toast when an answer arrives after leaving the question and never touches a newer question", async () => {
+  const held = Promise.withResolvers<Response>();
+  const post = vi.fn(() => held.promise);
+
+  const request = vi.fn(async (path: string, init?: RequestInit) => {
+    if (path.endsWith("/kind") && init?.method === "POST") {
+      return await post();
+    }
+
+    if (path.includes("/facets?")) {
+      return Response.json({
+        tags: [],
+        lifecycleStatuses: ["active"],
+        kinds: ["person", null],
+        orgTypes: ["school", null],
+      });
+    }
+
+    return Response.json({
+      rows: unclassified,
+      hasMore: false,
+      nextCursor: null,
+      limit: 50,
+    });
+  });
+
+  vi.stubGlobal("fetch", (path: string, init?: RequestInit) =>
+    path === "/api/auth/session" && init?.method === "GET"
+      ? Response.json({ user: { id: "crm-staff", email: null } })
+      : request(path, init),
+  );
+
+  const tree = (scope: PartyScope) => (
+    <AppRouterContext.Provider value={router}>
+      <QueryProvider>
+        <NuqsTestingAdapter
+          hasMemory
+          searchParams={kindAddress}
+          onUrlUpdate={changed}
+        >
+          <MCProvider
+            initialState={{
+              user: null,
+              tenant: null,
+              role: "staff",
+              capabilities: ["admin.crm.manage"],
+            }}
+          >
+            <Toaster />
+            <List scope={scope} />
+          </MCProvider>
+        </NuqsTestingAdapter>
+      </QueryProvider>
+    </AppRouterContext.Provider>
+  );
+
+  const view = render(tree("all"));
+  fireEvent.click(await screen.findByRole("checkbox", { name: "Select Ada" }));
+  fireEvent.click(screen.getByRole("button", { name: "Mark as people" }));
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Mark as a person" }),
+  );
+  await waitFor(() => expect(post).toHaveBeenCalledOnce());
+
+  view.rerender(tree("people"));
+  await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+
+  view.rerender(tree("all"));
+  fireEvent.click(
+    await screen.findByRole("checkbox", { name: "Select River" }),
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Mark as churches" }));
+  await screen.findByRole("alertdialog");
+
+  await act(async () => {
+    held.resolve(
+      Response.json({
+        outcome: "done",
+        records: [{ partyId: unclassified[0].id, outcome: "changed" }],
+      }),
+    );
+    await held.promise;
+  });
+
+  await screen.findByText("1 record is a person now.");
+  expect(screen.getByRole("alertdialog")).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Mark as a church" })).toBeTruthy();
+});
+
+test("shows a toast and reloads another open list when an answer arrives after leaving the list page", async () => {
+  const held = Promise.withResolvers<Response>();
+  const post = vi.fn(() => held.promise);
+  let peopleReads = 0;
+
+  const request = vi.fn(async (path: string, init?: RequestInit) => {
+    if (path.endsWith("/kind") && init?.method === "POST") {
+      return await post();
+    }
+
+    if (path.includes("/facets?")) {
+      return Response.json({
+        tags: [],
+        lifecycleStatuses: ["active"],
+        kinds: ["person", null],
+        orgTypes: ["school", null],
+      });
+    }
+
+    if (path.includes("scope=people")) {
+      peopleReads += 1;
+
+      return Response.json({
+        rows:
+          peopleReads === 1
+            ? [{ ...unclassified[1], kind: "person" }]
+            : [
+                { ...unclassified[1], kind: "person" },
+                { ...unclassified[0], kind: "person" },
+              ],
+        hasMore: false,
+        nextCursor: null,
+        limit: 50,
+      });
+    }
+
+    return Response.json({
+      rows: unclassified,
+      hasMore: false,
+      nextCursor: null,
+      limit: 50,
+    });
+  });
+
+  vi.stubGlobal("fetch", (path: string, init?: RequestInit) =>
+    path === "/api/auth/session" && init?.method === "GET"
+      ? Response.json({ user: { id: "crm-staff", email: null } })
+      : request(path, init),
+  );
+
+  const tree = (viewScope: "all" | "people") => (
+    <AppRouterContext.Provider value={router}>
+      <QueryProvider>
+        <NuqsTestingAdapter
+          key={viewScope}
+          hasMemory
+          searchParams={viewScope === "all" ? kindAddress : ""}
+          onUrlUpdate={changed}
+        >
+          <MCProvider
+            initialState={{
+              user: null,
+              tenant: null,
+              role: "staff",
+              capabilities: ["admin.crm.manage"],
+            }}
+          >
+            <Toaster />
+            <List key={viewScope} scope={viewScope} />
+          </MCProvider>
+        </NuqsTestingAdapter>
+      </QueryProvider>
+    </AppRouterContext.Provider>
+  );
+
+  const view = render(tree("all"));
+  fireEvent.click(await screen.findByRole("checkbox", { name: "Select Ada" }));
+  fireEvent.click(screen.getByRole("button", { name: "Mark as people" }));
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Mark as a person" }),
+  );
+  await waitFor(() => expect(post).toHaveBeenCalledOnce());
+
+  view.rerender(tree("people"));
+  await screen.findByRole("button", { name: "River" });
+  expect(screen.queryByRole("button", { name: "Ada" })).toBeNull();
+  expect(peopleReads).toBe(1);
+
+  await act(async () => {
+    held.resolve(
+      Response.json({
+        outcome: "done",
+        records: [{ partyId: unclassified[0].id, outcome: "changed" }],
+      }),
+    );
+    await held.promise;
+  });
+
+  await screen.findByText("1 record is a person now.");
+  await screen.findByRole("button", { name: "Ada" });
+  expect(peopleReads).toBe(2);
+});
+
+test("closes the question and keeps the result when an answer arrives while the page is hidden", async () => {
+  const third = {
+    ...unclassified[0],
+    id: crypto.randomUUID(),
+    displayName: "Sage",
+  };
+
+  const rows = [unclassified[0], unclassified[1], third];
+  let held = Promise.withResolvers<Response>();
+  const post = vi.fn(() => held.promise);
+
+  const request = vi.fn(async (path: string, init?: RequestInit) => {
+    if (path.endsWith("/kind") && init?.method === "POST") {
+      return await post();
+    }
+
+    if (path.includes("/facets?")) {
+      return Response.json({
+        tags: [],
+        lifecycleStatuses: ["active"],
+        kinds: ["person", null],
+        orgTypes: ["school", null],
+      });
+    }
+
+    return Response.json({ rows, hasMore: false, nextCursor: null, limit: 50 });
+  });
+
+  vi.stubGlobal("fetch", (path: string, init?: RequestInit) =>
+    path === "/api/auth/session" && init?.method === "GET"
+      ? Response.json({ user: { id: "crm-staff", email: null } })
+      : request(path, init),
+  );
+
+  const tree = (visible: boolean) => (
+    <AppRouterContext.Provider value={router}>
+      <QueryProvider>
+        <NuqsTestingAdapter
+          hasMemory
+          searchParams={kindAddress}
+          onUrlUpdate={changed}
+        >
+          <MCProvider
+            initialState={{
+              user: null,
+              tenant: null,
+              role: "staff",
+              capabilities: ["admin.crm.manage"],
+            }}
+          >
+            <Toaster />
+            <Activity mode={visible ? "visible" : "hidden"}>
+              <List scope="all" />
+            </Activity>
+          </MCProvider>
+        </NuqsTestingAdapter>
+      </QueryProvider>
+    </AppRouterContext.Provider>
+  );
+
+  const view = render(tree(true));
+  fireEvent.click(await screen.findByRole("checkbox", { name: "Select Ada" }));
+  fireEvent.click(screen.getByRole("checkbox", { name: "Select River" }));
+  fireEvent.click(screen.getByRole("button", { name: "Mark as people" }));
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Mark 2 as people" }),
+  );
+  await waitFor(() => expect(post).toHaveBeenCalledOnce());
+
+  view.rerender(tree(false));
+
+  await act(async () => {
+    held.resolve(
+      Response.json({
+        outcome: "done",
+        records: [
+          { partyId: unclassified[0].id, outcome: "changed" },
+          { partyId: unclassified[1].id, outcome: "changed" },
+        ],
+      }),
+    );
+    await held.promise;
+  });
+
+  await waitFor(() => {
+    const toastNode = document.querySelector("[data-sonner-toast]");
+    expect(toastNode?.getAttribute("data-type")).toBe("success");
+    expect(toastNode?.textContent).toContain("2 records are people now.");
+  });
+
+  view.rerender(tree(true));
+  await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+
+  const box = await screen.findByRole("region", {
+    name: "Record kind results",
+  });
+
+  expect(within(box).getByText("2 records are people now.")).toBeTruthy();
+
+  toast.dismiss();
+  held = Promise.withResolvers<Response>();
+  fireEvent.click(screen.getByRole("checkbox", { name: "Select Sage" }));
+  fireEvent.click(screen.getByRole("button", { name: "Mark as churches" }));
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Mark as a church" }),
+  );
+  await waitFor(() => expect(post).toHaveBeenCalledTimes(2));
+
+  view.rerender(tree(false));
+
+  await act(async () => {
+    held.resolve(new Response(null, { status: 503 }));
+    await held.promise;
+  });
+
+  await waitFor(() => {
+    const errorToasts = [
+      ...document.querySelectorAll('[data-sonner-toast][data-type="error"]'),
+    ];
+
+    expect(
+      errorToasts.some((node) =>
+        node.textContent?.includes("We couldn’t confirm what was saved."),
+      ),
+    ).toBe(true);
+  });
+
+  view.rerender(tree(true));
+  await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+
+  const errorBox = await screen.findByRole("region", {
+    name: "Record kind results",
+  });
+
+  expect(
+    within(errorBox).getByText(
+      "We couldn’t confirm what was saved. Check the records or try again.",
+    ),
+  ).toBeTruthy();
+});
+
+test("reports late failures as error toasts and late refusals as warning toasts with names and overflow count", async () => {
+  const rows = Array.from({ length: 5 }, (_, index) => ({
+    ...partyRow,
+    kind: null,
+    id: crypto.randomUUID(),
+    displayName: `Late Row ${index + 1}`,
+  }));
+
+  let held = Promise.withResolvers<Response>();
+  const post = vi.fn(() => held.promise);
+
+  const request = vi.fn(async (path: string, init?: RequestInit) => {
+    if (path.endsWith("/kind") && init?.method === "POST") {
+      return await post();
+    }
+
+    if (path.includes("/facets?")) {
+      return Response.json({
+        tags: [],
+        lifecycleStatuses: ["active"],
+        kinds: ["person", null],
+        orgTypes: ["school", null],
+      });
+    }
+
+    return Response.json({ rows, hasMore: false, nextCursor: null, limit: 50 });
+  });
+
+  vi.stubGlobal("fetch", (path: string, init?: RequestInit) =>
+    path === "/api/auth/session" && init?.method === "GET"
+      ? Response.json({ user: { id: "crm-staff", email: null } })
+      : request(path, init),
+  );
+
+  const tree = (viewScope: "all" | "people") => (
+    <AppRouterContext.Provider value={router}>
+      <QueryProvider>
+        <NuqsTestingAdapter
+          key={viewScope}
+          hasMemory
+          searchParams={viewScope === "all" ? kindAddress : ""}
+          onUrlUpdate={changed}
+        >
+          <MCProvider
+            initialState={{
+              user: null,
+              tenant: null,
+              role: "staff",
+              capabilities: ["admin.crm.manage"],
+            }}
+          >
+            <Toaster />
+            <List key={viewScope} scope={viewScope} />
+          </MCProvider>
+        </NuqsTestingAdapter>
+      </QueryProvider>
+    </AppRouterContext.Provider>
+  );
+
+  const view = render(tree("all"));
+  fireEvent.click(
+    await screen.findByRole("checkbox", { name: "Select Late Row 1" }),
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Mark as people" }));
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Mark as a person" }),
+  );
+  await waitFor(() => expect(post).toHaveBeenCalledOnce());
+
+  view.rerender(tree("people"));
+
+  await act(async () => {
+    held.resolve(new Response(null, { status: 503 }));
+    await held.promise;
+  });
+
+  await waitFor(() => {
+    const errorToast = document.querySelector(
+      '[data-sonner-toast][data-type="error"]',
+    );
+
+    expect(errorToast?.textContent).toContain(
+      "We couldn’t confirm what was saved.",
+    );
+  });
+
+  toast.dismiss();
+  held = Promise.withResolvers<Response>();
+  view.rerender(tree("all"));
+  fireEvent.click(await screen.findByRole("checkbox", { name: "Select all" }));
+  fireEvent.click(screen.getByRole("button", { name: "Mark as people" }));
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Mark 5 as people" }),
+  );
+  await waitFor(() => expect(post).toHaveBeenCalledTimes(2));
+
+  view.rerender(tree("people"));
+
+  await act(async () => {
+    held.resolve(
+      Response.json({
+        outcome: "done",
+        records: rows.map(({ id }) => ({
+          partyId: id,
+          outcome: "refused",
+          code: "record_closed",
+        })),
+      }),
+    );
+    await held.promise;
+  });
+
+  await waitFor(() => {
+    const warningToast = document.querySelector(
+      '[data-sonner-toast][data-type="warning"]',
+    );
+
+    expect(warningToast?.textContent).toContain("5 records need attention.");
+    expect(warningToast?.textContent).toContain("Late Row 1");
+    expect(warningToast?.textContent).toContain("Late Row 2");
+    expect(warningToast?.textContent).toContain("Late Row 3");
+    expect(warningToast?.textContent).toContain("(+2 more)");
+  });
+});
+
+test("keeps a question open on Escape and Cancel while saving", async () => {
+  const held = Promise.withResolvers<Response>();
+  const post = vi.fn(() => held.promise);
+
+  show(unclassified, kindAddress, "all", { post });
+  fireEvent.click(await screen.findByRole("checkbox", { name: "Select Ada" }));
+  fireEvent.click(screen.getByRole("button", { name: "Mark as people" }));
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Mark as a person" }),
+  );
+
+  const dialog = await screen.findByRole("alertdialog");
+  await waitFor(() => expect(within(dialog).getByText("Saving…")).toBeTruthy());
+
+  const cancelButton = within(dialog).getByRole("button", { name: "Cancel" });
+  expect(cancelButton).toHaveProperty("disabled", true);
+  fireEvent.click(cancelButton);
+  fireEvent.keyDown(dialog, { key: "Escape" });
+  fireEvent.keyDown(document.body, { key: "Escape" });
+
+  expect(screen.getByRole("alertdialog")).toBeTruthy();
+  expect(within(dialog).getByText("Saving…")).toBeTruthy();
+
+  await act(async () => {
+    held.resolve(
+      Response.json({
+        outcome: "done",
+        records: [{ partyId: unclassified[0].id, outcome: "changed" }],
+      }),
+    );
+    await held.promise;
+  });
+
+  await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+});
+
+test("reads the list again after an unconfirmed save so saved rows leave while the error message stays", async () => {
+  let reads = 0;
+
+  show([], kindAddress, "all", {
+    post: () => new Response(null, { status: 503 }),
+    read: async () => {
+      reads += 1;
+
+      return Response.json({
+        rows: reads === 1 ? unclassified : [unclassified[1]],
+        hasMore: false,
+        nextCursor: null,
+        limit: 50,
+      });
+    },
+  });
+
+  fireEvent.click(await screen.findByRole("checkbox", { name: "Select Ada" }));
+  fireEvent.click(screen.getByRole("checkbox", { name: "Select River" }));
+  fireEvent.click(screen.getByRole("button", { name: "Mark as people" }));
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Mark 2 as people" }),
+  );
+
+  const list = screen.getByRole("region", { name: "CRM records" });
+  await within(list).findByText(/couldn’t confirm/i);
+  await waitFor(() =>
+    expect(screen.queryByRole("checkbox", { name: "Select Ada" })).toBeNull(),
+  );
+  expect(
+    screen
+      .getByRole("checkbox", { name: "Select River" })
+      .getAttribute("aria-checked"),
+  ).toBe("true");
+  expect(screen.getByText("1 record selected")).toBeTruthy();
+  expect(within(list).getByText(/couldn’t confirm/i)).toBeTruthy();
+});
+
+test("makes the result box a keyboard-reachable named region with a visible focus ring", async () => {
+  show(unclassified, kindAddress, "all", {
+    post: () =>
+      Response.json({
+        outcome: "done",
+        records: [
+          {
+            partyId: unclassified[0].id,
+            outcome: "refused",
+            code: "not_found",
+          },
+        ],
+      }),
+  });
+
+  fireEvent.click(await screen.findByRole("checkbox", { name: "Select Ada" }));
+  fireEvent.click(screen.getByRole("button", { name: "Mark as people" }));
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Mark as a person" }),
+  );
+
+  const box = await screen.findByRole("region", {
+    name: "Record kind results",
+  });
+
+  expect(box.tabIndex).toBe(0);
+  expect(box.className).toMatch(/focus-visible:ring/);
+});
+
+test("keeps an earlier result while a new question is open and returns focus to the opener on Cancel or Escape", async () => {
+  const held = Promise.withResolvers<Response>();
+  let calls = 0;
+
+  show(unclassified, kindAddress, "all", {
+    post: () => {
+      calls += 1;
+
+      if (calls === 1) {
+        return Response.json({
+          outcome: "done",
+          records: [{ partyId: unclassified[0].id, outcome: "changed" }],
+        });
+      }
+
+      return held.promise;
+    },
+  });
+
+  fireEvent.click(
+    await screen.findByRole("button", { name: "CRM actions for Ada" }),
+  );
+  fireEvent.click(
+    await screen.findByRole("menuitem", { name: "Mark as a person" }),
+  );
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Mark as a person" }),
+  );
+
+  const firstBox = await screen.findByRole("region", {
+    name: "Record kind results",
+  });
+
+  expect(within(firstBox).getByText("1 record is a person now.")).toBeTruthy();
+  await waitFor(() => expect(document.activeElement).toBe(firstBox));
+
+  fireEvent.click(screen.getByRole("checkbox", { name: "Select River" }));
+  const opener = screen.getByRole("button", { name: "Mark as churches" });
+  opener.focus();
+  fireEvent.click(opener);
+  await screen.findByRole("alertdialog");
+  expect(firstBox.isConnected).toBe(true);
+  expect(within(firstBox).getByText("1 record is a person now.")).toBeTruthy();
+
+  fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+  await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+  expect(
+    within(
+      screen.getByRole("region", { name: "Record kind results" }),
+    ).getByText("1 record is a person now."),
+  ).toBeTruthy();
+  expect(document.activeElement).not.toBe(firstBox);
+
+  opener.focus();
+  fireEvent.click(opener);
+  const dialog = await screen.findByRole("alertdialog");
+  fireEvent.keyDown(dialog, { key: "Escape" });
+  await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+  expect(
+    within(
+      screen.getByRole("region", { name: "Record kind results" }),
+    ).getByText("1 record is a person now."),
+  ).toBeTruthy();
+  expect(document.activeElement).not.toBe(firstBox);
+
+  opener.focus();
+  fireEvent.click(opener);
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Mark as a church" }),
+  );
+  expect(
+    screen.queryByRole("region", { name: "Record kind results" }),
+  ).toBeNull();
+
+  await act(async () => {
+    held.resolve(
+      Response.json({
+        outcome: "done",
+        records: [{ partyId: unclassified[1].id, outcome: "changed" }],
+      }),
+    );
+    await held.promise;
+  });
+
+  const secondBox = await screen.findByRole("region", {
+    name: "Record kind results",
+  });
+
+  expect(within(secondBox).getByText("1 record is a church now.")).toBeTruthy();
+  await waitFor(() => expect(document.activeElement).toBe(secondBox));
+});
+
+test("marks only the row menu's own record while others or 100 rows are ticked without re-ticking an unticked refusal", async () => {
+  const rows = Array.from({ length: 101 }, (_, index) => ({
+    ...partyRow,
+    kind: null,
+    id: crypto.randomUUID(),
+    displayName: `Record ${index}`,
+  }));
+
+  const post = vi.fn((body: string) => {
+    const { partyIds } = z
+      .object({ partyIds: z.array(z.string()) })
+      .parse(JSON.parse(body));
+
+    return Response.json({
+      outcome: "done",
+      records: partyIds.map((partyId) => ({
+        partyId,
+        outcome: "refused",
+        code: "record_closed",
+      })),
+    });
+  });
+
+  show(rows, kindAddress, "all", { post });
+  await screen.findByText("Record 0");
+  fireEvent.click(screen.getByRole("checkbox", { name: "Select Record 0" }));
+  fireEvent.click(screen.getByRole("checkbox", { name: "Select Record 1" }));
+  expect(screen.getByText("2 records selected")).toBeTruthy();
+
+  fireEvent.click(
+    screen.getByRole("button", { name: "CRM actions for Record 2" }),
+  );
+  fireEvent.click(
+    await screen.findByRole("menuitem", { name: "Mark as a person" }),
+  );
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Mark as a person" }),
+  );
+
+  const firstBox = await screen.findByRole("region", {
+    name: "Record kind results",
+  });
+
+  expect(within(firstBox).getByText(/Record 2/)).toBeTruthy();
+  expect(post).toHaveBeenLastCalledWith(
+    JSON.stringify({ partyIds: [rows[2]?.id], kind: "person" }),
+  );
+  expect(screen.getByText("2 records selected")).toBeTruthy();
+  expect(
+    screen
+      .getByRole("checkbox", { name: "Select Record 2" })
+      .getAttribute("aria-checked"),
+  ).toBe("false");
+
+  fireEvent.click(screen.getByRole("button", { name: "Clear selection" }));
+  fireEvent.click(
+    screen.getByRole("checkbox", { name: /^Select (all|first 100)$/ }),
+  );
+  expect(screen.getByText("100 records selected")).toBeTruthy();
+
+  fireEvent.click(
+    screen.getByRole("button", { name: "CRM actions for Record 100" }),
+  );
+  fireEvent.click(
+    await screen.findByRole("menuitem", { name: "Mark as a person" }),
+  );
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Mark as a person" }),
+  );
+
+  const secondBox = await screen.findByRole("region", {
+    name: "Record kind results",
+  });
+
+  await waitFor(() =>
+    expect(within(secondBox).getByText(/Record 100/)).toBeTruthy(),
+  );
+  expect(post).toHaveBeenLastCalledWith(
+    JSON.stringify({ partyIds: [rows[100]?.id], kind: "person" }),
+  );
+  expect(screen.getByText("100 records selected")).toBeTruthy();
+  expect(
+    screen
+      .getByRole("checkbox", { name: "Select Record 100" })
+      .getAttribute("aria-checked"),
+  ).toBe("false");
+});
+
+test("keeps the Mark as label visible without responsive hiding classes", async () => {
+  show(unclassified, kindAddress, "all");
+  fireEvent.click(await screen.findByRole("checkbox", { name: "Select Ada" }));
+  const label = screen.getByText("Mark as");
+  expect(label.className).not.toMatch(/\b(?:[a-z]+:)?hidden\b/);
+});
+
+test("explains refusals with next steps and shows Refresh the list only when refreshing helps", async () => {
+  const workerRow = {
+    ...unclassified[0],
+    isWorker: true,
+    displayName: "Worker Row",
+  };
+
+  const closedRow = { ...unclassified[1], displayName: "Closed Row" };
+
+  const goneRow = {
+    ...unclassified[1],
+    id: crypto.randomUUID(),
+    displayName: "Gone Row",
+  };
+
+  const markedRow = {
+    ...unclassified[1],
+    id: crypto.randomUUID(),
+    displayName: "Marked Row",
+  };
+
+  const rows = [workerRow, closedRow, goneRow, markedRow];
+
+  let reads = 0;
+
+  const post = vi.fn((body: string) => {
+    const { partyIds } = z
+      .object({ partyIds: z.array(z.string()) })
+      .parse(JSON.parse(body));
+
+    const codes = new Map([
+      [workerRow.id, "kind_is_set"],
+      [closedRow.id, "record_closed"],
+      [goneRow.id, "not_found"],
+      [markedRow.id, "kind_is_set"],
+    ]);
+
+    return Response.json({
+      outcome: "done",
+      records: partyIds.map((partyId) => ({
+        partyId,
+        outcome: "refused",
+        code: codes.get(partyId) ?? "not_found",
+      })),
+    });
+  });
+
+  show([], kindAddress, "all", {
+    post,
+    read: async () => {
+      reads += 1;
+
+      return Response.json({
+        rows,
+        hasMore: false,
+        nextCursor: null,
+        limit: 50,
+      });
+    },
+  });
+
+  fireEvent.click(
+    await screen.findByRole("checkbox", { name: "Select Worker Row" }),
+  );
+  fireEvent.click(screen.getByRole("checkbox", { name: "Select Closed Row" }));
+  fireEvent.click(screen.getByRole("button", { name: "Mark as churches" }));
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Mark 2 as churches" }),
+  );
+
+  const firstBox = await screen.findByRole("region", {
+    name: "Record kind results",
+  });
+
+  expect(firstBox.textContent).toContain(
+    "This is a worker, so it can only be a person.",
+  );
+  expect(firstBox.textContent).toContain(
+    "This record is closed, so it can't be marked here.",
+  );
+  expect(
+    within(firstBox).queryByRole("button", { name: "Refresh the list" }),
+  ).toBeNull();
+
+  fireEvent.click(screen.getByRole("button", { name: "Clear selection" }));
+  fireEvent.click(screen.getByRole("checkbox", { name: "Select Gone Row" }));
+  fireEvent.click(screen.getByRole("checkbox", { name: "Select Marked Row" }));
+  fireEvent.click(screen.getByRole("button", { name: "Mark as people" }));
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Mark 2 as people" }),
+  );
+
+  const secondBox = await screen.findByRole("region", {
+    name: "Record kind results",
+  });
+
+  expect(secondBox.textContent).toContain(
+    "This record is no longer available. Refresh the list.",
+  );
+  expect(secondBox.textContent).toContain(
+    "This record was already marked as something else. Refresh the list to see it.",
+  );
+
+  const refresh = within(secondBox).getByRole("button", {
+    name: "Refresh the list",
+  });
+
+  const readsBefore = reads;
+  fireEvent.click(refresh);
+  await waitFor(() => expect(reads).toBe(readsBefore + 1));
+});
+
+test("keeps focus on Refresh the list while refreshing", async () => {
+  const heldRead = Promise.withResolvers<Response>();
+  let reads = 0;
+
+  show([], kindAddress, "all", {
+    post: () =>
+      Response.json({
+        outcome: "done",
+        records: [
+          {
+            partyId: unclassified[0].id,
+            outcome: "refused",
+            code: "not_found",
+          },
+        ],
+      }),
+    read: async () => {
+      reads += 1;
+
+      if (reads === 2) {
+        return await heldRead.promise;
+      }
+
+      return Response.json({
+        rows: unclassified,
+        hasMore: false,
+        nextCursor: null,
+        limit: 50,
+      });
+    },
+  });
+
+  fireEvent.click(await screen.findByRole("checkbox", { name: "Select Ada" }));
+  fireEvent.click(screen.getByRole("button", { name: "Mark as people" }));
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Mark as a person" }),
+  );
+
+  const box = await screen.findByRole("region", {
+    name: "Record kind results",
+  });
+
+  await waitFor(() => expect(document.activeElement).toBe(box));
+
+  const refresh = within(box).getByRole("button", { name: "Refresh the list" });
+  refresh.focus();
+  expect(document.activeElement).toBe(refresh);
+
+  fireEvent.click(refresh);
+  await waitFor(() => expect(reads).toBe(2));
+  await waitFor(() =>
+    expect(refresh.getAttribute("aria-disabled")).toBe("true"),
+  );
+  expect(refresh.hasAttribute("disabled")).toBe(false);
+  expect(document.activeElement).toBe(refresh);
+
+  await act(async () => {
+    heldRead.resolve(
+      Response.json({
+        rows: unclassified,
+        hasMore: false,
+        nextCursor: null,
+        limit: 50,
+      }),
+    );
+    await heldRead.promise;
+  });
+
+  await waitFor(() =>
+    expect(refresh.getAttribute("aria-disabled")).toBe("false"),
+  );
+  expect(document.activeElement).toBe(refresh);
+});
+
+test("reports unchanged organizations without claiming their type matched", async () => {
+  const rows = [
+    unclassified[0],
+    unclassified[1],
+    { ...unclassified[0], id: crypto.randomUUID(), displayName: "Third" },
+  ];
+
+  const post = vi.fn((body: string) => {
+    const { partyIds } = z
+      .object({ partyIds: z.array(z.string()) })
+      .parse(JSON.parse(body));
+
+    return Response.json({
+      outcome: "done",
+      records: partyIds.map((partyId) => ({ partyId, outcome: "unchanged" })),
+    });
+  });
+
+  show(rows, kindAddress, "all", { post });
+  fireEvent.click(await screen.findByRole("checkbox", { name: "Select Ada" }));
+  fireEvent.click(screen.getByRole("button", { name: "Mark as churches" }));
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Mark as a church" }),
+  );
+  await expect(
+    screen.findByText(
+      "1 record was already an organization. Its type was not changed.",
+    ),
+  ).resolves.toBeTruthy();
+
+  fireEvent.click(screen.getByRole("checkbox", { name: "Select River" }));
+  fireEvent.click(screen.getByRole("checkbox", { name: "Select Third" }));
+  fireEvent.click(
+    screen.getByRole("button", { name: "Mark as organizations" }),
+  );
+  fireEvent.click(await screen.findByRole("menuitem", { name: "School" }));
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Mark 2 as schools" }),
+  );
+  await expect(
+    screen.findByText(
+      "2 records were already organizations. Their types were not changed.",
+    ),
+  ).resolves.toBeTruthy();
+});
+
+test("reports unchanged people in singular and plural", async () => {
+  const rows = [
+    unclassified[0],
+    unclassified[1],
+    { ...unclassified[0], id: crypto.randomUUID(), displayName: "Third" },
+  ];
+
+  show(rows, kindAddress, "all", {
+    post: (body) => {
+      const { partyIds } = z
+        .object({ partyIds: z.array(z.string()) })
+        .parse(JSON.parse(body));
+
+      return Response.json({
+        outcome: "done",
+        records: partyIds.map((partyId) => ({ partyId, outcome: "unchanged" })),
+      });
+    },
+  });
+
+  fireEvent.click(await screen.findByRole("checkbox", { name: "Select Ada" }));
+  fireEvent.click(screen.getByRole("button", { name: "Mark as people" }));
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Mark as a person" }),
+  );
+  await expect(
+    screen.findByText("1 record was already a person."),
+  ).resolves.toBeTruthy();
+
+  fireEvent.click(screen.getByRole("checkbox", { name: "Select River" }));
+  fireEvent.click(screen.getByRole("checkbox", { name: "Select Third" }));
+  fireEvent.click(screen.getByRole("button", { name: "Mark as people" }));
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Mark 2 as people" }),
+  );
+  await expect(
+    screen.findByText("2 records were already people."),
+  ).resolves.toBeTruthy();
+});
+
+test("names a single chosen record in the question, capped at 200 characters and truncated visually", async () => {
+  const longName = "X".repeat(230);
+
+  show(
+    [
+      { ...unclassified[0], displayName: "Cameron Price" },
+      { ...unclassified[1], displayName: longName },
+    ],
+    kindAddress,
+    "all",
+  );
+
+  fireEvent.click(
+    await screen.findByRole("checkbox", { name: "Select Cameron Price" }),
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Mark as people" }));
+
+  const personDialog = await screen.findByRole("alertdialog", {
+    name: "Mark Cameron Price as a person?",
+  });
+
+  expect(
+    within(personDialog).getByRole("button", { name: "Mark as a person" })
+      .textContent,
+  ).toBe("Mark as a person");
+  fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+  await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+
+  fireEvent.click(screen.getByRole("button", { name: "Clear selection" }));
+  fireEvent.click(screen.getByRole("checkbox", { name: `Select ${longName}` }));
+  fireEvent.click(screen.getByRole("button", { name: "Mark as churches" }));
+
+  const dialog = await screen.findByRole("alertdialog", {
+    name: `Mark ${"X".repeat(200)} as a church?`,
+  });
+
+  expect(
+    within(dialog).getByRole("button", { name: "Mark as a church" })
+      .textContent,
+  ).toBe("Mark as a church");
+  const nameSpan = within(dialog).getByText("X".repeat(200));
+  expect(nameSpan.className).toContain("truncate");
+  expect(nameSpan.className).toContain("max-w-full");
+
+  fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+  await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+  fireEvent.click(
+    screen.getByRole("checkbox", { name: "Select Cameron Price" }),
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Mark as churches" }));
+
+  const bulkDialog = await screen.findByRole("alertdialog", {
+    name: "Mark 2 records as churches?",
+  });
+
+  expect(
+    within(bulkDialog).getByRole("button", { name: "Mark 2 as churches" })
+      .textContent,
+  ).toBe("Mark 2 as churches");
+});
+
+test.each([
+  [401, "Your session has ended. Sign in again, then try once more.", false],
+  [403, "You no longer have access to these records.", false],
+  [404, "This record couldn't be found. Refresh the list.", true],
+  [410, "This record is no longer available. Refresh the list.", true],
+] as const)(
+  "shows specific error guidance for HTTP %s",
+  async (status, message, refreshable) => {
+    show(unclassified, kindAddress, "all", {
+      post: () => new Response(null, { status }),
+    });
+
+    fireEvent.click(
+      await screen.findByRole("checkbox", { name: "Select Ada" }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Mark as people" }));
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Mark as a person" }),
+    );
+
+    const box = await screen.findByRole("region", {
+      name: "Record kind results",
+    });
+
+    expect(within(box).getByText(message)).toBeTruthy();
+    expect(
+      Boolean(within(box).queryByRole("button", { name: "Refresh the list" })),
+    ).toBe(refreshable);
+  },
+);
+
+test("never opens a question when no matching unknown-kind rows remain", () => {
+  const wrapper = ({ children }: { children: ReactNode }) => (
+    <QueryProvider>
+      <MCProvider
+        initialState={{
+          user: null,
+          tenant: null,
+          role: "staff",
+          capabilities: ["admin.crm.manage"],
+        }}
+      >
+        {children}
+      </MCProvider>
+    </QueryProvider>
+  );
+
+  const { result } = renderHook(
+    () =>
+      useKindSelection(
+        {
+          scope: "all",
+          search: "",
+          filters: { and: [{ field: "kind", op: "in", value: [null] }] },
+          sort: { field: "name", dir: "asc" },
+          after: null,
+        },
+        null,
+        [unclassified[0]],
+      ),
+    { wrapper },
+  );
+
+  act(() => {
+    result.current.ask("person");
+  });
+  expect(result.current.question).toBeUndefined();
+
+  act(() => {
+    result.current.ask("person", unclassified[1]);
+  });
+  expect(result.current.question).toBeUndefined();
+});
+
+test("names the desktop header box Select first 100 and explains the cap on desktop and phone", async () => {
+  vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(400);
+
+  const rows = Array.from({ length: 101 }, (_, index) => ({
+    ...partyRow,
+    kind: null,
+    id: crypto.randomUUID(),
+    displayName: `Record ${index}`,
+  }));
+
+  vi.stubGlobal("innerWidth", 1440);
+  show(rows, kindAddress, "all");
+  await screen.findByText("Record 0");
+  expect(
+    screen.getByRole("checkbox", { name: "Select first 100" }),
+  ).toBeTruthy();
+  expect(screen.queryByRole("checkbox", { name: "Select all" })).toBeNull();
+  expect(
+    screen.getByText(
+      "Select up to 100 records at a time. The box at the top selects the first 100 in the list.",
+    ),
+  ).toBeTruthy();
+  fireEvent.click(screen.getByRole("checkbox", { name: "Select first 100" }));
+  expect(screen.getByText("100 records selected")).toBeTruthy();
+  fireEvent.click(screen.getByRole("checkbox", { name: "Select first 100" }));
+  expect(screen.queryByText("100 records selected")).toBeNull();
+
+  cleanup();
+  vi.stubGlobal("innerWidth", 390);
+  show(rows, kindAddress, "all");
+  await screen.findByText("Record 0");
+  expect(
+    screen.getByRole("checkbox", { name: "Select first 100" }),
+  ).toBeTruthy();
+  expect(screen.getByText("Select up to 100 records at a time.")).toBeTruthy();
+  expect(
+    screen.queryByText(/The box at the top selects the first 100/),
+  ).toBeNull();
+});
+
+test("selects exactly the first 100 rows and drops ticks further down on desktop and phone", async () => {
+  vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(
+    12_000,
+  );
+
+  const rows = Array.from({ length: 105 }, (_, index) => ({
+    ...partyRow,
+    kind: null,
+    id: crypto.randomUUID(),
+    displayName: `Cap Row ${String(index + 1).padStart(3, "0")}`,
+  }));
+
+  for (const width of [1440, 390]) {
+    cleanup();
+    getQueryClient().clear();
+    vi.stubGlobal("innerWidth", width);
+
+    const post = vi.fn(() =>
+      Response.json({
+        outcome: "done",
+        records: rows.slice(0, 100).map(({ id }) => ({
+          partyId: id,
+          outcome: "refused",
+          code: "record_closed",
+        })),
+      }),
+    );
+
+    show(rows, kindAddress, "all", { post });
+
+    const row105 = await screen.findByRole("checkbox", {
+      name: "Select Cap Row 105",
+    });
+
+    const selectFirst = screen.getByRole("checkbox", {
+      name: "Select first 100",
+    });
+
+    fireEvent.click(row105);
+    expect(selectFirst.getAttribute("aria-checked")).toBe("mixed");
+
+    fireEvent.click(selectFirst);
+    expect(screen.getByText("100 records selected")).toBeTruthy();
+    expect(selectFirst.getAttribute("aria-checked")).toBe("true");
+    expect(
+      screen
+        .getByRole("checkbox", { name: "Select Cap Row 100" })
+        .getAttribute("aria-checked"),
+    ).toBe("true");
+    expect(row105.getAttribute("aria-checked")).toBe("false");
+
+    fireEvent.click(
+      screen.getByRole("checkbox", { name: "Select Cap Row 100" }),
+    );
+    fireEvent.click(row105);
+    expect(screen.getByText("100 records selected")).toBeTruthy();
+    expect(selectFirst.getAttribute("aria-checked")).toBe("mixed");
+
+    fireEvent.click(selectFirst);
+    expect(selectFirst.getAttribute("aria-checked")).toBe("true");
+    expect(
+      screen
+        .getByRole("checkbox", { name: "Select Cap Row 100" })
+        .getAttribute("aria-checked"),
+    ).toBe("true");
+    expect(row105.getAttribute("aria-checked")).toBe("false");
+
+    fireEvent.click(screen.getByRole("button", { name: "Mark as people" }));
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Mark 100 as people" }),
+    );
+    await waitFor(() => expect(post).toHaveBeenCalledOnce());
+    expect(post).toHaveBeenCalledWith(
+      JSON.stringify({
+        partyIds: rows.slice(0, 100).map(({ id }) => id),
+        kind: "person",
+      }),
+    );
+
+    fireEvent.click(selectFirst);
+    expect(selectFirst.getAttribute("aria-checked")).toBe("false");
+    expect(screen.queryByText("100 records selected")).toBeNull();
+  }
+
+  cleanup();
+  getQueryClient().clear();
+  vi.stubGlobal("innerWidth", 1440);
+  show(unclassified, kindAddress, "all");
+
+  fireEvent.click(await screen.findByRole("checkbox", { name: "Select Ada" }));
+  const selectAll = screen.getByRole("checkbox", { name: "Select all" });
+  expect(selectAll.getAttribute("aria-checked")).toBe("mixed");
+  fireEvent.click(selectAll);
+  expect(selectAll.getAttribute("aria-checked")).toBe("true");
+  expect(screen.getByText("2 records selected")).toBeTruthy();
+  fireEvent.click(selectAll);
+  expect(selectAll.getAttribute("aria-checked")).toBe("false");
+  expect(screen.queryByText("2 records selected")).toBeNull();
+});
+
+test("keeps the question words while the dialog is closing after Cancel and after success", async () => {
+  const originalGetAnimations = Object.getOwnPropertyDescriptor(
+    Element.prototype,
+    "getAnimations",
+  );
+
+  let closing = Promise.withResolvers<undefined>();
+
+  Object.defineProperty(Element.prototype, "getAnimations", {
+    configurable: true,
+    value: () => [
+      {
+        finished: closing.promise,
+        effect: { getTiming: () => ({ iterations: 1 }) },
+      },
+    ],
+  });
+
+  try {
+    show(unclassified, kindAddress, "all", {
+      post: () =>
+        Response.json({
+          outcome: "done",
+          records: [{ partyId: unclassified[0].id, outcome: "changed" }],
+        }),
+    });
+
+    fireEvent.click(
+      await screen.findByRole("checkbox", { name: "Select Ada" }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Mark as people" }));
+
+    const dialog = await screen.findByRole("alertdialog");
+    expect(dialog.textContent).toContain("Mark Ada as a person?");
+
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(dialog.textContent).toContain("Mark Ada as a person?");
+    expect(dialog.textContent).toContain("Mark as a person");
+    expect(dialog.textContent).not.toContain("Mark 0");
+
+    await act(async () => {
+      closing.resolve(undefined);
+      await closing.promise;
+    });
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+
+    closing = Promise.withResolvers<undefined>();
+    fireEvent.click(screen.getByRole("button", { name: "Mark as people" }));
+    const confirmDialog = await screen.findByRole("alertdialog");
+    fireEvent.click(
+      within(confirmDialog).getByRole("button", { name: "Mark as a person" }),
+    );
+    await screen.findByText("1 record is a person now.");
+    expect(confirmDialog.textContent).toContain("Mark Ada as a person?");
+    expect(confirmDialog.textContent).not.toContain("Mark 0");
+
+    await act(async () => {
+      closing.resolve(undefined);
+      await closing.promise;
+    });
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+  } finally {
+    if (originalGetAnimations) {
+      Object.defineProperty(
+        Element.prototype,
+        "getAnimations",
+        originalGetAnimations,
+      );
+    } else {
+      Reflect.deleteProperty(Element.prototype, "getAnimations");
+    }
+  }
 });
 
 test("the shared loading screen never calls another list All records", () => {
@@ -974,9 +3237,10 @@ test("clearing a failed search never announces an empty organization during the 
   const page = (rows: PartyListRow[]) =>
     Response.json({ rows, hasMore: false, nextCursor: null, limit: 50 });
 
-  show([], "?q=missing", "all", async (params) =>
-    params.has("q") ? page([]) : await pending.promise,
-  );
+  show([], "?q=missing", "all", {
+    read: async (params) =>
+      params.has("q") ? page([]) : await pending.promise,
+  });
   fireEvent.click(
     await screen.findByRole("button", { name: "Clear search and filters" }),
   );
@@ -1171,15 +3435,17 @@ test("a full window starts again at the preceding page when moving earlier", asy
     },
   );
 
-  const request = show([], `?after=${after}`, "all", async (params) => {
-    const page = params.get("after") === cursor(19) ? 19 : 18;
+  const request = show([], `?after=${after}`, "all", {
+    read: async (params) => {
+      const page = params.get("after") === cursor(19) ? 19 : 18;
 
-    return Response.json({
-      rows: [{ ...partyRow, displayName: `Row ${page}`, id: `p-${page}` }],
-      limit: 50,
-      hasMore: page === 18,
-      nextCursor: page === 18 ? cursor(19) : null,
-    });
+      return Response.json({
+        rows: [{ ...partyRow, displayName: `Row ${page}`, id: `p-${page}` }],
+        limit: 50,
+        hasMore: page === 18,
+        nextCursor: page === 18 ? cursor(19) : null,
+      });
+    },
   });
 
   const earlier = () =>
@@ -1224,19 +3490,21 @@ test.each([1440, 390])(
       },
     );
 
-    const request = show([partyRow], "", "all", async (params) => {
-      const nextWindow = params.get("after") === cursor(20);
+    const request = show([partyRow], "", "all", {
+      read: async (params) => {
+        const nextWindow = params.get("after") === cursor(20);
 
-      const row = nextWindow
-        ? partyRow
-        : { ...partyRow, id: "preceding", displayName: "Previous" };
+        const row = nextWindow
+          ? partyRow
+          : { ...partyRow, id: "preceding", displayName: "Previous" };
 
-      return Response.json({
-        rows: [row],
-        limit: 50,
-        hasMore: !nextWindow,
-        nextCursor: nextWindow ? null : cursor(20),
-      });
+        return Response.json({
+          rows: [row],
+          limit: 50,
+          hasMore: !nextWindow,
+          nextCursor: nextWindow ? null : cursor(20),
+        });
+      },
     });
 
     const next = await screen.findByRole("button", {
@@ -1304,7 +3572,7 @@ test.each([
 ] as const)(
   "distinguishes an empty %s list from a user filter",
   async (scope, noun) => {
-    show([], "", scope, undefined, []);
+    show([], "", scope, { lifecycleStatuses: [] });
     await screen.findByText(`No ${noun} yet`);
     expect(
       screen.queryByRole("button", {
@@ -1316,7 +3584,7 @@ test.each([
 );
 
 test("offers all churches when the only records are archived", async () => {
-  const request = show([], "", "churches", undefined, ["archived"]);
+  const request = show([], "", "churches", { lifecycleStatuses: ["archived"] });
   await screen.findByText("No active churches");
   fireEvent.click(screen.getByRole("button", { name: "Show all churches" }));
   await waitFor(() =>
@@ -1335,7 +3603,7 @@ test("offers all churches when the only records are archived", async () => {
 });
 
 test("still offers to clear a typed search when the scope has no records", async () => {
-  show([], "?q=Park", "churches", undefined, []);
+  show([], "?q=Park", "churches", { lifecycleStatuses: [] });
   await screen.findByText("No matching records");
   expect(
     screen.getByRole("button", { name: "Clear search and filters" }),
@@ -1365,32 +3633,34 @@ test.each([
     try {
       let shouldFail = fail;
 
-      show([], `?after=${cursor(1)}`, "all", async (params) => {
-        if (params.get("after") === cursor(1)) {
+      show([], `?after=${cursor(1)}`, "all", {
+        read: async (params) => {
+          if (params.get("after") === cursor(1)) {
+            return Response.json({
+              rows: [{ ...partyRow, id: "second", displayName: "Second" }],
+              limit: 50,
+              hasMore: false,
+              nextCursor: null,
+            });
+          }
+
+          if (shouldFail) {
+            return Response.json({ error: "Unavailable" }, { status: 500 });
+          }
+
+          if (delay && !params.get("q")) {
+            await pause(delay);
+          }
+
+          const label = params.get("q") || "First";
+
           return Response.json({
-            rows: [{ ...partyRow, id: "second", displayName: "Second" }],
+            rows: [{ ...partyRow, id: `row-${label}`, displayName: label }],
             limit: 50,
             hasMore: false,
             nextCursor: null,
           });
-        }
-
-        if (shouldFail) {
-          return Response.json({ error: "Unavailable" }, { status: 500 });
-        }
-
-        if (delay && !params.get("q")) {
-          await pause(delay);
-        }
-
-        const label = params.get("q") || "First";
-
-        return Response.json({
-          rows: [{ ...partyRow, id: `row-${label}`, displayName: label }],
-          limit: 50,
-          hasMore: false,
-          nextCursor: null,
-        });
+        },
       });
 
       await screen.findByRole("button", { name: "Second" });
@@ -1443,17 +3713,19 @@ test("drops the focus target when focus moves elsewhere, a filter changes, or th
   try {
     const late = Promise.withResolvers<Response>();
 
-    show([], `?after=${cursor(1)}`, "all", async (params) => {
-      if (params.get("after") === cursor(1)) {
-        return Response.json({
-          rows: [{ ...partyRow, id: "second", displayName: "Second" }],
-          limit: 50,
-          hasMore: false,
-          nextCursor: null,
-        });
-      }
+    show([], `?after=${cursor(1)}`, "all", {
+      read: async (params) => {
+        if (params.get("after") === cursor(1)) {
+          return Response.json({
+            rows: [{ ...partyRow, id: "second", displayName: "Second" }],
+            limit: 50,
+            hasMore: false,
+            nextCursor: null,
+          });
+        }
 
-      return await late.promise;
+        return await late.promise;
+      },
     });
 
     await screen.findByRole("button", { name: "Second" });
@@ -1483,26 +3755,28 @@ test("drops the focus target when focus moves elsewhere, a filter changes, or th
 
     let failFirst = true;
 
-    show([], `?after=${cursor(1)}`, "all", async (params) => {
-      if (params.get("after") === cursor(1)) {
+    show([], `?after=${cursor(1)}`, "all", {
+      read: async (params) => {
+        if (params.get("after") === cursor(1)) {
+          return Response.json({
+            rows: [{ ...partyRow, id: "second", displayName: "Second" }],
+            limit: 50,
+            hasMore: false,
+            nextCursor: null,
+          });
+        }
+
+        if (failFirst) {
+          return Response.json({ error: "Unavailable" }, { status: 500 });
+        }
+
         return Response.json({
-          rows: [{ ...partyRow, id: "second", displayName: "Second" }],
+          rows: [{ ...partyRow, id: "first", displayName: "First" }],
           limit: 50,
           hasMore: false,
           nextCursor: null,
         });
-      }
-
-      if (failFirst) {
-        return Response.json({ error: "Unavailable" }, { status: 500 });
-      }
-
-      return Response.json({
-        rows: [{ ...partyRow, id: "first", displayName: "First" }],
-        limit: 50,
-        hasMore: false,
-        nextCursor: null,
-      });
+      },
     });
 
     await screen.findByRole("button", { name: "Second" });
@@ -1526,26 +3800,28 @@ test("drops the focus target when focus moves elsewhere, a filter changes, or th
 
     const slow = Promise.withResolvers<Response>();
 
-    show([], `?after=${cursor(1)}`, "all", async (params) => {
-      if (params.get("after") === cursor(1)) {
-        return Response.json({
-          rows: [{ ...partyRow, id: "second", displayName: "Second" }],
-          limit: 50,
-          hasMore: false,
-          nextCursor: null,
-        });
-      }
+    show([], `?after=${cursor(1)}`, "all", {
+      read: async (params) => {
+        if (params.get("after") === cursor(1)) {
+          return Response.json({
+            rows: [{ ...partyRow, id: "second", displayName: "Second" }],
+            limit: 50,
+            hasMore: false,
+            nextCursor: null,
+          });
+        }
 
-      if (params.get("filter")?.includes("Across pages")) {
-        return Response.json({
-          rows: [{ ...partyRow, id: "filtered", displayName: "Filtered" }],
-          limit: 50,
-          hasMore: false,
-          nextCursor: null,
-        });
-      }
+        if (params.get("filter")?.includes("Across pages")) {
+          return Response.json({
+            rows: [{ ...partyRow, id: "filtered", displayName: "Filtered" }],
+            limit: 50,
+            hasMore: false,
+            nextCursor: null,
+          });
+        }
 
-      return await slow.promise;
+        return await slow.promise;
+      },
     });
 
     await screen.findByRole("button", { name: "Second" });
@@ -1604,7 +3880,11 @@ function showWithHistory(
     return await read(new URL(path, location.origin).searchParams);
   });
 
-  vi.stubGlobal("fetch", request);
+  vi.stubGlobal("fetch", (path: string, init?: RequestInit) =>
+    path === "/api/auth/session" && init?.method === "GET"
+      ? Response.json({ user: { id: "crm-staff", email: null } })
+      : request(path),
+  );
 
   function Navigated() {
     const address = useSyncExternalStore(
@@ -1634,7 +3914,16 @@ function showWithHistory(
               notify();
             }}
           >
-            <List scope={scope} />
+            <MCProvider
+              initialState={{
+                user: null,
+                tenant: null,
+                role: "staff",
+                capabilities: ["admin.crm.manage"],
+              }}
+            >
+              <List scope={scope} />
+            </MCProvider>
           </NuqsTestingAdapter>
         </QueryProvider>
       </AppRouterContext.Provider>
@@ -1780,14 +4069,15 @@ test.each(["a deleted link", "an unusable default"])(
         ? "?view=11111111-2222-4333-8444-555555555555&columns=-email"
         : "",
       "all",
-      async (params) => pageByCursor(params, 20),
-      undefined,
-      async () =>
-        Response.json({
-          ...choices,
-          tableId: "crm.records",
-          views: [builtIn, unavailable],
-        }),
+      {
+        read: async (params) => pageByCursor(params, 20),
+        preferences: async () =>
+          Response.json({
+            ...choices,
+            tableId: "crm.records",
+            views: [builtIn, unavailable],
+          }),
+      },
     );
     await screen.findByText(
       reason === "a deleted link" ? /deleted/i : /can't be used/i,
@@ -1920,12 +4210,14 @@ test("disables Show the next records while the list is updating", async () => {
 
   const pendingRefresh = Promise.withResolvers<Response>();
 
-  const request = show([], "", "all", async (params) => {
-    if (params.get("after") === null) {
-      return await pendingRefresh.promise;
-    }
+  const request = show([], "", "all", {
+    read: async (params) => {
+      if (params.get("after") === null) {
+        return await pendingRefresh.promise;
+      }
 
-    return pageByCursor(params);
+      return pageByCursor(params);
+    },
   });
 
   const next = await screen.findByRole("button", {
@@ -1956,4 +4248,131 @@ test("disables Show the next records while the list is updating", async () => {
   expect(
     screen.getByRole("button", { name: "Show the next records" }),
   ).toHaveProperty("disabled", false);
+});
+
+test("enables kind selection for the built-in Kind not known view, clears it on another view and keeps the view chosen after saving", async () => {
+  const activeRecordsView = {
+    ...builtIn,
+    id: "90d39da8-cd85-43cd-97af-751f84d77ab5",
+    name: "Active records",
+    systemKey: "active",
+    position: 1,
+    definition: {
+      version: 1,
+      viewType: "table",
+      filters: {
+        and: [{ field: "lifecycleStatus", op: "in", value: ["active"] }],
+      },
+      sort: [{ field: "name", dir: "asc" }],
+      columns: [
+        "name",
+        "kind",
+        "lifecycleStatus",
+        "email",
+        "phone",
+        "lastTouchAt",
+      ],
+    },
+  };
+
+  const unknownKindView = {
+    ...activeRecordsView,
+    id: "57039da8-cd85-43cd-97af-751f84d77ab5",
+    name: "Kind not known",
+    systemKey: "unknown",
+    position: 3,
+    definition: {
+      ...activeRecordsView.definition,
+      filters: { and: [unknownKind] },
+    },
+  };
+
+  const post = vi.fn(() =>
+    Response.json({
+      outcome: "done",
+      records: unclassified.map(({ id }) => ({
+        partyId: id,
+        outcome: "changed",
+      })),
+    }),
+  );
+
+  show(unclassified, "", "all", {
+    post,
+    preferences: async () =>
+      Response.json({
+        tableId: "crm.records",
+        views: [activeRecordsView, unknownKindView],
+        defaultViewId: activeRecordsView.id,
+        userDefaultViewId: null,
+        tenantDefaultViewId: null,
+        canManageTenantDefaults: false,
+      }),
+  });
+
+  await screen.findByRole("button", { name: /List views.*Active records/ });
+  expect(screen.queryByRole("checkbox", { name: "Select Ada" })).toBeNull();
+
+  fireEvent.click(switcher());
+  fireEvent.click(
+    await screen.findByRole("menuitemradio", { name: /Kind not known/ }),
+  );
+  await waitFor(() =>
+    expect(switcher().textContent).toContain("Kind not known"),
+  );
+  expect(changed.mock.lastCall?.[0].searchParams.get("view")).toBe(
+    unknownKindView.id,
+  );
+  expect(changed.mock.lastCall?.[0].searchParams.has("filter")).toBe(false);
+
+  const selectAda = await screen.findByRole("checkbox", { name: "Select Ada" });
+  fireEvent.click(selectAda);
+  expect(selectAda.getAttribute("aria-checked")).toBe("true");
+  expect(screen.getByText("1 record selected")).toBeTruthy();
+
+  fireEvent.click(switcher());
+  fireEvent.click(
+    await screen.findByRole("menuitemradio", { name: /Active records/ }),
+  );
+  await waitFor(() =>
+    expect(switcher().textContent).toContain("Active records"),
+  );
+  expect(screen.queryByRole("checkbox", { name: "Select Ada" })).toBeNull();
+  expect(screen.queryByText("1 record selected")).toBeNull();
+
+  fireEvent.click(switcher());
+  fireEvent.click(
+    await screen.findByRole("menuitemradio", { name: /Kind not known/ }),
+  );
+
+  const reloadedAda = await screen.findByRole("checkbox", {
+    name: "Select Ada",
+  });
+
+  expect(reloadedAda.getAttribute("aria-checked")).toBe("false");
+  expect(screen.queryByText("1 record selected")).toBeNull();
+
+  fireEvent.click(screen.getByRole("checkbox", { name: "Select all" }));
+  fireEvent.click(screen.getByRole("button", { name: "Mark as churches" }));
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Mark 2 as churches" }),
+  );
+
+  await screen.findByText("2 records are churches now.");
+  expect(post).toHaveBeenCalledExactlyOnceWith(
+    JSON.stringify({
+      partyIds: unclassified.map(({ id }) => id),
+      kind: "org",
+      orgType: "church",
+    }),
+  );
+  expect(screen.queryByRole("checkbox", { name: "Select Ada" })).toBeNull();
+  expect(screen.queryByRole("checkbox", { name: "Select River" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Ada" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "River" })).toBeNull();
+  expect(switcher().textContent).toContain("Kind not known");
+  expect(screen.queryByText("Changed")).toBeNull();
+  expect(changed.mock.lastCall?.[0].searchParams.get("view")).toBe(
+    unknownKindView.id,
+  );
 });

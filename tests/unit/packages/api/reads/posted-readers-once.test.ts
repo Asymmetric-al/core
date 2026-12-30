@@ -636,6 +636,46 @@ function createFakeClient(
       return staffReportAnswer(tables, await request.json());
     }
 
+    if (name === "crm_duplicate_pairs") {
+      return Response.json([]);
+    }
+
+    if (
+      name === "missionaries" &&
+      url.searchParams.get("select") === "id,party_id"
+    ) {
+      return Response.json([{ id: WORKER_1, party_id: WORKER_1 }]);
+    }
+
+    if (name === "crm_party_rows") {
+      if (url.searchParams.get("party_id")?.startsWith("in.")) {
+        return Response.json([
+          {
+            worker_id: WORKER_1,
+            display_name: "Mina",
+            lifecycle_status: "active",
+          },
+        ]);
+      }
+
+      return Response.json([
+        {
+          tenant_id: TENANT,
+          party_id: "party-1",
+          donor_id: DONOR,
+          display_name: "Ada",
+          party_kind: "person",
+          lifecycle_status: "active",
+          has_login: false,
+          org_type: null,
+          email: null,
+          phone: null,
+          location: null,
+          tags: [],
+        },
+      ]);
+    }
+
     if (name === "staff_crm_person_record") {
       return Response.json(
         crmPersonRecordDocument(tables, await request.json()),
@@ -1578,6 +1618,7 @@ describe("AL-2681 WP8b PR 2b never line 6: every surface reader counts posted gi
             id: DONOR,
             tenant_id: TENANT,
             name: "Ada",
+            party_id: "party-1",
             email: "ada@example.test",
             status: "active",
             total_given: 2500,
@@ -1594,7 +1635,6 @@ describe("AL-2681 WP8b PR 2b never line 6: every surface reader counts posted gi
         staged_gifts: [],
         donor_activities: [],
         donor_pledges: [],
-        donor_merge_candidates: [],
         contribution_adjustments: [],
         funds: [
           { id: FUND_A, tenant_id: TENANT, name: "General Fund" },
@@ -1636,6 +1676,7 @@ describe("AL-2681 WP8b PR 2b never line 6: every surface reader counts posted gi
           id: DONOR,
           tenant_id: TENANT,
           name: "Ada",
+          party_id: "party-1",
           email: "ada@example.test",
           status: "active",
           total_given: 0,
@@ -1693,7 +1734,6 @@ describe("AL-2681 WP8b PR 2b never line 6: every surface reader counts posted gi
       staged_gifts: [],
       donor_activities: [],
       donor_pledges: [],
-      donor_merge_candidates: [],
       contribution_adjustments: [],
       funds: [{ id: FUND_A, tenant_id: TENANT, name: "General Fund" }],
       missionaries: [],

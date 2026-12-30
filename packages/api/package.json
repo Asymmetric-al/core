@@ -201,6 +201,8 @@
     "./admin/contributions/answers": "./src/admin/contributions/answers.ts",
     "./crm": "./src/crm/index.ts",
     "./admin/crm": "./src/admin/crm/index.ts",
+    "./admin/crm/duplicates": "./src/admin/crm/duplicates/index.ts",
+    "./admin/crm/duplicates/pair": "./src/admin/crm/duplicates/pair.ts",
     "./admin/crm/parties": "./src/admin/crm/parties/index.ts",
     "./admin/crm/tasks": "./src/admin/crm/tasks/index.ts",
     "./admin/crm/search": "./src/admin/crm/search/index.ts",

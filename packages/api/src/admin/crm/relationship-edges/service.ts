@@ -1,75 +1,14 @@
-import { rpcArgs } from "@asym/database/types";
+import { rpcArgs, relationshipEdgeSchema } from "@asym/database/types";
 import { z } from "zod";
 import { edgeCursor } from "./query";
 import type { EdgeQuery } from "./query";
 import { ApiHttpError } from "../../../shared/api-http-error";
 import type { RequestSessionClient } from "../../../shared/request-session-client";
 
-export const DERIVED_RELATIONSHIP_KINDS = [
-  "supports",
-  "household_member",
-  "org_contact",
-] as const;
-
-export const RELATIONSHIP_PROVENANCE = [
-  "stored",
-  "derived_supports",
-  "derived_household",
-  "derived_org_contact",
-] as const;
-
-const kind = z.enum(["person", "household", "org"]).nullable();
-const timestamp = z.iso.datetime({ offset: true }).nullable();
-
-const edge = z
-  .strictObject({
-    tenant_id: z.guid(),
-    edge_key: z.string().min(1),
-    from_party_id: z.guid(),
-    to_party_id: z.guid(),
-    type_key: z.string(),
-    type_label: z.string(),
-    relationship_role: z.string().nullable(),
-    started_at: timestamp,
-    ended_at: timestamp,
-    provenance: z.enum(RELATIONSHIP_PROVENANCE),
-    policy_id: z.literal("supports_policy_v1").nullable(),
-    inverse_label: z.string(),
-    is_primary: z.boolean(),
-    from_name: z.string(),
-    from_kind: kind,
-    from_org_type: z.string().nullable(),
-    to_name: z.string(),
-    to_kind: kind,
-    to_org_type: z.string().nullable(),
-  })
-  .refine((row) => {
-    if (row.provenance === "stored") {
-      return (
-        row.policy_id === null &&
-        row.edge_key.startsWith("stored:") &&
-        !DERIVED_RELATIONSHIP_KINDS.some((k) => k === row.type_key)
-      );
-    }
-
-    if (row.provenance === "derived_supports") {
-      return (
-        row.type_key === "supports" &&
-        row.policy_id === "supports_policy_v1" &&
-        row.edge_key === `supports:${row.from_party_id}:${row.to_party_id}`
-      );
-    }
-
-    if (row.policy_id !== null) {
-      return false;
-    }
-
-    return row.provenance === "derived_household"
-      ? row.type_key === "household_member" &&
-          row.edge_key.startsWith("household:")
-      : row.type_key === "org_contact" &&
-          row.edge_key.startsWith("org_contact:");
-  });
+export {
+  DERIVED_RELATIONSHIP_KINDS,
+  RELATIONSHIP_PROVENANCE,
+} from "@asym/database/types";
 
 export async function listPartyEdges({
   tenantId,
@@ -117,7 +56,7 @@ export async function listPartyEdges({
   }
 
   const parsed = z
-    .array(edge)
+    .array(relationshipEdgeSchema)
     .max(limit + 1)
     .safeParse(data);
 

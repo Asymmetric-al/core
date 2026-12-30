@@ -37,3 +37,5 @@ export const GET_FACETS = withOperation(
   },
   { capability: "admin.crm.manage" },
 );
+
+export { POST_KIND } from "./kind";
