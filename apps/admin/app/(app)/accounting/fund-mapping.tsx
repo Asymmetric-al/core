@@ -25,6 +25,7 @@ import { MAPPING_QUERY_KEY, loadFundMapping } from "./fund-mapping-api";
 import { MissionaryList } from "./fund-mapping-list";
 import { MappingReview } from "./fund-mapping-review";
 import {
+  CHOOSE_A_FUND,
   changesOf,
   fateOf,
   isSameReview,
@@ -344,7 +345,6 @@ function MappingBadge({ mapping }: { mapping: FundMapping }) {
 }
 
 export function FundMappingSection({ canManage }: { canManage: boolean }) {
-  const headingId = useId();
   const heading = useRef<HTMLHeadingElement>(null);
 
   const answer = useQuery({
@@ -361,14 +361,14 @@ export function FundMappingSection({ canManage }: { canManage: boolean }) {
 
   return (
     <section
-      aria-labelledby={headingId}
+      aria-labelledby={CHOOSE_A_FUND.id}
       aria-busy={answer.isPending}
       className="flex flex-col gap-4"
     >
       <div className="flex flex-col gap-1">
         <div className="flex flex-wrap items-center gap-2">
           <h2
-            id={headingId}
+            id={CHOOSE_A_FUND.id}
             ref={heading}
             tabIndex={-1}
             className="text-lg font-semibold tracking-tight outline-none"
@@ -407,7 +407,7 @@ export function FundMappingSection({ canManage }: { canManage: boolean }) {
             mapping={data.mapping}
             canManage={canManage}
             heading={heading}
-            headingId={headingId}
+            headingId={CHOOSE_A_FUND.id}
           />
         </div>
       ) : null}

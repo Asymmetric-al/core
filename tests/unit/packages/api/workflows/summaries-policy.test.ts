@@ -71,16 +71,15 @@ describe("workflow notification policy (#298)", () => {
     expect(decision.level).toBe("urgent");
   });
 
-  it("keeps review-held email visible, not urgent: staff can't route it", () => {
-    // No staff screen routes a held email; only an administrator can, so
-    // counting it as urgent staff work would ask staff for the impossible.
+  it("keeps held email visible and identifies who can save a route", () => {
     const decision = evaluateWorkflowNotification({
       productArea: "email",
       state: "action_required",
     });
 
     expect(decision.level).toBe("visible");
-    expect(decision.reason).toMatch(/administrator/i);
+    expect(decision.reason).toMatch(/active Support agent/i);
+    expect(decision.reason).not.toMatch(/administrator/i);
     expect(decision.reason).not.toMatch(/staff action/i);
   });
 

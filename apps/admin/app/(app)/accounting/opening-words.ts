@@ -36,7 +36,7 @@ const FINDING_WORDS: Record<OpeningFinding["reason"], string> = {
   fund_missing: "Choose a fund.",
   fund_unknown: "This fund isn’t one of this legal entity’s funds.",
   fund_of_one_worker:
-    "This fund serves one worker. Asym can’t keep books for such a fund yet, so these books can’t open with it.",
+    "This fund serves one worker. These books can’t open with a balance in that fund.",
   balance_missing: "Enter the balance.",
   balance_on_wrong_side: "The balance is on the wrong side for this account.",
   closing_not_expected:
@@ -70,6 +70,8 @@ const FINDING_WORDS: Record<OpeningFinding["reason"], string> = {
     "The money the payment provider keeps back in an open dispute has to be on a line that names the gift.",
   dispute_not_recorded:
     "The payment provider reported a dispute that Asym hasn’t finished recording. These books can open once it has.",
+  dispute_without_program_fund:
+    "Part of this dispute is for missionary gifts with no open fund assigned.",
   gifts_on_one_line:
     "This line names more than one gift with an open dispute, so it counts for none of them. Name one gift on each line.",
   gift_change_unfinished:
@@ -138,6 +140,10 @@ export function findingWords(
     return `${inDollars(amount)} of an open dispute is money for individual workers. Opening balances can’t hold such money yet, so these books can’t open with it.`;
   }
 
+  if (reason === "dispute_without_program_fund" && amount !== null) {
+    return `${inDollars(amount)} of this dispute is for missionary gifts with no open fund assigned.`;
+  }
+
   if (reason === "dispute_not_carried" && amount !== null) {
     const missing = `${words} ${
       amount > 0
@@ -184,11 +190,15 @@ export function disputePartWords({
 }
 
 export function disputePartName(
-  { fundId, ofOneWorker }: DisputePart,
+  { fundId, withoutProgramFund, ofOneWorker }: DisputePart,
   fundNameOf: (fundId: string) => string,
 ) {
   if (ofOneWorker) {
     return "For individual workers";
+  }
+
+  if (withoutProgramFund) {
+    return "No open fund chosen";
   }
 
   return fundId === null ? "Any funds, together" : fundNameOf(fundId);
