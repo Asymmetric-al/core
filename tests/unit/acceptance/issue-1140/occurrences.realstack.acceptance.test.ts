@@ -65,7 +65,7 @@ const MIGRATIONS = path.resolve(
   "../../../../supabase/migrations",
 );
 
-const MIGRATION = "20270357366666_al1140_field_account_occurrences.sql";
+const MIGRATION = "20270357366686_al1140_field_account_occurrences.sql";
 
 const NONE = { occurrences: 0, entries: 0, coverage: 0 };
 
