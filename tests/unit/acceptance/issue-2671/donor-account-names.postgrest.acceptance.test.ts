@@ -30,7 +30,7 @@ describe.skipIf(!ready)("donor account addresses at the Data API", () => {
   const [open, suspended, closed] = [randomUUID(), randomUUID(), randomUUID()];
   const tenants = [open, suspended, closed];
   const options = { auth: { persistSession: false, autoRefreshToken: false } };
-  const admin = createClient<Database>(api, service, options);
+  let admin: ReturnType<typeof createClient<Database>>;
   let person: string | undefined;
   let signedIn = "";
 
@@ -55,6 +55,7 @@ describe.skipIf(!ready)("donor account addresses at the Data API", () => {
     );
 
   beforeAll(async () => {
+    admin = createClient<Database>(api, service, options);
     await db.connect();
 
     for (const [id, name, status] of [
