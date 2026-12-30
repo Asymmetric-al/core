@@ -22744,6 +22744,16 @@ export type Database = {
         };
         Returns: Json;
       };
+      mail_frozen_due: {
+        Args: {
+          p_environment: string | null;
+          p_key_ids: string[] | null;
+          p_limit: number | null;
+          p_purpose: string | null;
+          p_source_kind: string | null;
+        };
+        Returns: Json;
+      };
       mail_frozen_settle: {
         Args: {
           p_answer: string | null;
@@ -22753,6 +22763,19 @@ export type Database = {
           p_id: string | null;
           p_message: string | null;
           p_message_id: string | null;
+        };
+        Returns: Json;
+      };
+      mail_frozen_settle_after: {
+        Args: {
+          p_answer: string | null;
+          p_call: number | null;
+          p_code: string | null;
+          p_expected_tenant_id: string;
+          p_id: string | null;
+          p_message: string | null;
+          p_message_id: string | null;
+          p_retry_after_seconds: number | null;
         };
         Returns: Json;
       };
