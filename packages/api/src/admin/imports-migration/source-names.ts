@@ -29,6 +29,18 @@ export function sourceSystemOf(name: string): string | undefined {
 const lettersOf = (system: string) =>
   system.replaceAll(/(?<=[a-z])_|_(?=[a-z])/g, "");
 
+export function matchesSourceLabel(name: string, label: string): boolean {
+  const wanted = sourceSystemOf(name);
+  const saved = sourceSystemOf(label);
+
+  return (
+    wanted !== undefined &&
+    saved !== undefined &&
+    !label.includes("(") &&
+    lettersOf(wanted) === lettersOf(saved)
+  );
+}
+
 export function sameSystem(
   sources: readonly KnownSource[],
   sourceSystem: string,

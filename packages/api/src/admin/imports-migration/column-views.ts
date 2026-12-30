@@ -4,7 +4,6 @@ import {
   doubtOf,
   holdsIdentifier,
   namesIdColumn,
-  offeredBlankTokens,
 } from "@asym/lib/import/cells";
 import type {
   ColumnFindings,
@@ -13,7 +12,7 @@ import type {
 } from "@asym/lib/import/cells";
 
 import { findingsOf } from "./column-rules";
-import { readAs } from "./column-use";
+import { readAs, restrictionFor, restrictionKeys } from "./column-use";
 import type { PeopleField } from "./import-owners";
 import type { ImportColumn, ImportMapping } from "./import-records";
 import {
@@ -22,6 +21,7 @@ import {
   decimalIds,
   doubtfulColumn,
   idsWithoutZeros,
+  LEFT_OUT_WORDS,
   refusedColumn,
   REPAIR_WORDS,
   shortenedIds,
@@ -61,13 +61,12 @@ export interface RulesView {
 
 export interface ColumnView extends Omit<
   ImportColumn,
-  "found" | "refused" | "rules"
+  "found" | "refused" | "rules" | "restrictionField"
 > {
-  readonly kind?: string | undefined;
+  readonly restriction?: string | null | undefined;
   readonly refused?: Advice | undefined;
   readonly doubt?: Advice | undefined;
   readonly dates?: DatesView | undefined;
-  readonly blankTokens?: readonly string[] | undefined;
   readonly rules?: RulesView | undefined;
 }
 
@@ -111,24 +110,63 @@ const reasonView = (
   yours: by === viewer,
 });
 
+export interface LeftOutView {
+  readonly column: number;
+  readonly header: string | null;
+  readonly reason: string;
+}
+
+const leftOutBecause = ({ refused, empty, reason }: ImportColumn) => {
+  if (refused !== undefined) {
+    return "refused";
+  }
+
+  return empty ? "empty" : reason;
+};
+
+export const leftOutView = (
+  { columns, confirmed }: ImportMapping,
+  seesFile: boolean,
+): readonly LeftOutView[] =>
+  columns.flatMap((stored) => {
+    const { column, header, field } = stored;
+    const because = leftOutBecause(stored);
+
+    return !confirmed || field !== null || because === undefined
+      ? []
+      : [
+          {
+            column,
+            header: seesFile ? header : null,
+            reason: LEFT_OUT_WORDS[because],
+          },
+        ];
+  });
+
 export const overridesView = (
   { columns, confirmed }: ImportMapping,
   viewer: string,
-  seesFile: boolean,
+  visible: MappingView | undefined,
 ): readonly OverrideView[] =>
-  columns.flatMap(({ column, header, field, rules }) => {
+  columns.flatMap(({ column, field, rules }, index) => {
     if (!confirmed || field === null || rules?.override === undefined) {
       return [];
     }
 
-    const { reason, ...given } = reasonView(rules.override, viewer);
+    const shown = visible?.columns[index];
+
+    const visibleColumn =
+      shown?.column === column && shown.rules?.override !== undefined
+        ? shown
+        : undefined;
 
     return [
       {
         column,
-        header: seesFile ? header : null,
-        reason: seesFile ? reason : null,
-        ...given,
+        header: visibleColumn?.header ?? null,
+        reason: visibleColumn?.rules?.override?.reason ?? null,
+        at: rules.override.at,
+        yours: rules.override.by === viewer,
       },
     ];
   });
@@ -157,29 +195,66 @@ export function mappingView(
   fileId: string | undefined,
   fields: readonly Pick<PeopleField, "key" | "kind">[],
   viewer: string,
+  locked: readonly Pick<PeopleField, "key">[],
 ): MappingView {
   const kinds = new Map(fields.map(({ key, kind }) => [key, readAs(kind)]));
+  const restrictions = restrictionKeys(fields);
+  const unavailable = new Set(locked.map(({ key }) => key));
 
   return {
     ...mapping,
     fileId,
     columns: columns.map((stored) => {
-      const { found: _, rules: __, refused, ...column } = stored;
+      const restriction = restrictionFor(stored, restrictions);
+
+      if (
+        restriction !== undefined &&
+        (!restrictions.has(restriction) || unavailable.has(restriction))
+      ) {
+        return {
+          column: stored.column,
+          header: columnName(stored.column),
+          empty: false,
+          restriction: null,
+          proposed: null,
+          field: null,
+          examples: [],
+        };
+      }
+
+      const {
+        found: _,
+        rules: __,
+        restrictionField: ___,
+        refused,
+        ...column
+      } = stored;
+
       const found = findingsOf(stored);
 
       const doubt =
         refused === undefined ? (found.doubt ?? undefined) : undefined;
 
-      const kind =
-        column.proposed === null ? undefined : kinds.get(column.proposed);
+      const proposed =
+        column.proposed !== null &&
+        !unavailable.has(column.proposed) &&
+        (restriction === undefined || restriction === column.proposed)
+          ? column.proposed
+          : null;
+
+      const matched = column.field ?? proposed;
+      const isDate = matched !== null && kinds.get(matched) === "date";
+      const dates = datesView(found);
 
       return {
         ...column,
-        kind,
+        restriction,
+        proposed,
+        proposedAs:
+          proposed === null ? undefined : (column.proposedAs ?? "same_name"),
         refused: refused && refusedColumn(refused),
         doubt: doubt && doubtfulColumn(doubt),
-        dates: kind === "date" ? datesView(found) : undefined,
-        blankTokens: kind === undefined ? undefined : offeredBlankTokens(kind),
+        dates: isDate || dates.readable > 0 ? dates : undefined,
         rules: rulesView(stored, viewer),
       };
     }),

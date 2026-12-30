@@ -762,7 +762,7 @@ describe("ci-integration hosted gates require success from each heavy need (#215
   });
 });
 
-describe("ci-integration e2e-gate requires both browser jobs and instant-nav on production", () => {
+describe("ci-integration e2e-gate requires the three extended browser jobs and instant-nav on production", () => {
   const jobs = loadWorkflowJobs(".github/workflows/ci-integration.yml");
   const e2eGate = jobs["e2e-gate"];
 
@@ -773,7 +773,13 @@ describe("ci-integration e2e-gate requires both browser jobs and instant-nav on 
   }
 
   const job = e2eGate;
-  const heavyNeeds = ["test-e2e", "test-e2e-cms", "instant-nav"] as const;
+
+  const heavyNeeds = [
+    "test-e2e",
+    "test-e2e-cms",
+    "test-e2e-data-tools",
+    "instant-nav",
+  ] as const;
 
   const productionEvents = EVENT_SCENARIOS.filter((scenario) =>
     evaluateIfCondition(
@@ -781,6 +787,7 @@ describe("ci-integration e2e-gate requires both browser jobs and instant-nav on 
       scenarioContext(scenario, {
         "test-e2e": { result: "failure", outputs: {} },
         "test-e2e-cms": { result: "failure", outputs: {} },
+        "test-e2e-data-tools": { result: "failure", outputs: {} },
         "instant-nav": { result: "failure", outputs: {} },
       }),
     ),
