@@ -1,0 +1,311 @@
+import type { AccessSubject } from "./data-tools-access";
+import type { ImportChunkRows, RowOutcome } from "./import-job-records";
+import type { FoundWrite, ImportOwners } from "./import-owners";
+import {
+  createProgress,
+  didAll,
+  isAddition,
+  isResult,
+  matchedOutcome,
+  reasonOf,
+} from "./row-writer";
+import {
+  needsFillIn,
+  ownPortWrites,
+  partIdentity,
+  personAdditions,
+  personIdentity,
+  planIdentity,
+} from "./row-writes";
+import type { RowWrites } from "./row-writes";
+
+import { foundWrites } from "./write-gate";
+
+type ChunkRow = ImportChunkRows["rows"][number];
+
+interface Part {
+  readonly identity: string;
+  readonly answers: number;
+  readonly isNeeded: boolean;
+  readonly checksBinding?: boolean;
+  readonly priorOnly?: boolean;
+}
+
+interface RowParts {
+  readonly row: ChunkRow;
+  readonly parts: readonly Part[];
+}
+
+interface Known {
+  readonly part: Part;
+  readonly found: FoundWrite;
+}
+
+const evidenceAndHousehold = (
+  identity: string,
+  { optIns, household }: RowWrites,
+): readonly Part[] => [
+  ...optIns.map(({ field }) => ({
+    identity: partIdentity.optIn(identity, field),
+    answers: 1,
+    isNeeded: false,
+  })),
+  ...(household === undefined
+    ? []
+    : [
+        {
+          identity: partIdentity.household(identity),
+          answers: 1,
+          isNeeded: false,
+        },
+      ]),
+];
+
+function earlierParts(
+  { use, lost_fields: lost }: ImportChunkRows,
+  row: ChunkRow,
+  identity: string,
+  current: readonly Part[],
+): readonly Part[] {
+  const missing = new Set(row.withheld.filter((key) => lost.includes(key)));
+
+  if (missing.size === 0) {
+    return current;
+  }
+
+  const parts = new Map(current.map((part) => [part.identity, part]));
+
+  const include = (name: string, required = false) => {
+    if (!parts.has(name)) {
+      parts.set(name, {
+        identity: name,
+        answers: 1,
+        isNeeded: required,
+        priorOnly: !required,
+      });
+    }
+  };
+
+  for (const { key, kind } of use.fields) {
+    if (!missing.has(key)) {
+      continue;
+    }
+
+    if (row.planned !== "new" && row.withheld_restrictions.includes(key)) {
+      include(partIdentity.restriction(identity, key), true);
+    } else if (kind === "household_id" || kind === "household_person") {
+      include(partIdentity.household(identity));
+    } else if (kind === "opt_in_date") {
+      include(partIdentity.optIn(identity, key));
+    } else if (row.planned !== "new" && row.withheld_changes.includes(key)) {
+      include(identity);
+    }
+  }
+
+  return [...parts.values()];
+}
+
+function partsOf(
+  importId: string,
+  chunk: ImportChunkRows,
+  row: ChunkRow,
+): readonly Part[] {
+  const { use, plan_revision: revision, confirmed_on: today } = chunk;
+  const { ordinal, effects, household_rows: householdRows } = row;
+  const identity = planIdentity(importId, revision, ordinal);
+  const given = { effects, householdRows };
+
+  if (row.planned === "new") {
+    return earlierParts(chunk, row, identity, [
+      {
+        identity: personIdentity(importId, ordinal),
+        answers: 1,
+        isNeeded: true,
+      },
+      ...evidenceAndHousehold(identity, ownPortWrites(use, given)),
+    ]);
+  }
+
+  const writes = ownPortWrites(use, given, row.changes);
+  const additions = personAdditions(use, effects, row.changes, today);
+
+  const mayHaveBinding =
+    row.has_source_id &&
+    !use.fields.some(
+      ({ key, kind }) =>
+        kind === "source_id" &&
+        row.withheld.includes(key) &&
+        !chunk.lost_fields.includes(key),
+    );
+
+  return earlierParts(chunk, row, identity, [
+    ...writes.restrictions.map((restriction) => ({
+      identity: partIdentity.restriction(identity, restriction),
+      answers: 1,
+      isNeeded: true,
+    })),
+    ...(needsFillIn(additions, writes, mayHaveBinding)
+      ? [
+          {
+            identity,
+            answers: additions.length,
+            isNeeded: true,
+            checksBinding: mayHaveBinding,
+          },
+        ]
+      : []),
+    ...evidenceAndHousehold(identity, writes),
+  ]);
+}
+
+const savedEffect = ({ part, found }: Known) =>
+  found.outcome === "written" &&
+  ((part.checksBinding === true && found.bindingSaved === true) ||
+    found.did.some((did) => isResult(did) && isAddition(did)));
+
+const uncertain = ({ part, found }: Known) =>
+  found.outcome === "unknown" ||
+  (found.outcome === "written" && found.did.length !== found.requested) ||
+  (part.checksBinding === true &&
+    found.outcome === "written" &&
+    found.bindingSaved === undefined);
+
+const isWhole = ({ part, found }: Known) =>
+  found.outcome === "written" && found.did.length >= part.answers;
+
+function foundOutcome(
+  { ordinal, planned }: ChunkRow,
+  known: readonly Known[],
+): RowOutcome | undefined {
+  if (
+    known.some(
+      ({ part, found }) => part.isNeeded && found.outcome !== "written",
+    )
+  ) {
+    return undefined;
+  }
+
+  const progress = createProgress();
+
+  for (const { part, found } of known) {
+    if (found.outcome === "written") {
+      if (part.checksBinding && found.bindingSaved) {
+        progress.savedBinding();
+      }
+
+      didAll(progress, found.did);
+    }
+  }
+
+  if (planned === "new") {
+    const person = known[0]?.found;
+
+    return person?.outcome === "written"
+      ? {
+          row: ordinal,
+          addedRecordId: person.personId,
+          reasonCode: known.every(isWhole)
+            ? reasonOf(progress)
+            : "row_unfinished",
+        }
+      : undefined;
+  }
+
+  const result = matchedOutcome(progress, planned);
+
+  return result.matched === "not_filled_in"
+    ? undefined
+    : {
+        row: ordinal,
+        ...result,
+        reasonCode: known.every(isWhole)
+          ? reasonOf(progress, result.matched)
+          : "row_unfinished",
+      };
+}
+
+export async function lookUpRows(
+  owners: Pick<ImportOwners, "writesOf">,
+  actingPerson: AccessSubject,
+  importId: string,
+  chunk: ImportChunkRows,
+): Promise<{
+  readonly outcomes: readonly RowOutcome[];
+  readonly isSure: boolean;
+  readonly wrotePart: boolean;
+}> {
+  const rows = chunk.rows.map((row): RowParts => ({
+    row,
+    parts: partsOf(importId, chunk, row),
+  }));
+
+  const identities = rows.flatMap(({ parts }) =>
+    parts.map(({ identity }) => identity),
+  );
+
+  const answers =
+    identities.length === 0
+      ? []
+      : foundWrites.parse(
+          await owners.writesOf({ actingPerson, importId, identities }),
+        );
+
+  if (answers.length !== identities.length) {
+    throw new Error("unexpected_failure");
+  }
+
+  const answerOf = new Map(
+    identities.map((identity, index) => [identity, answers[index]]),
+  );
+
+  const outcomes: RowOutcome[] = [];
+  let isSure = true;
+  let wrotePart = false;
+
+  for (const { row, parts } of rows) {
+    const added =
+      row.planned === "new"
+        ? answerOf.get(personIdentity(importId, row.ordinal))
+        : undefined;
+
+    const addedId = added?.outcome === "written" ? added.personId : undefined;
+    const person = row.planned === "new" ? addedId : row.record_id;
+
+    const known = parts.flatMap((part) => {
+      const found = answerOf.get(part.identity);
+
+      if (
+        found === undefined ||
+        (found.outcome === "written" && found.personId !== person)
+      ) {
+        return [{ part, found: { outcome: "unknown" as const } }];
+      }
+
+      return part.priorOnly === true && found.outcome === "not_written"
+        ? []
+        : [{ part, found }];
+    });
+
+    const isUnknown = known.some(uncertain);
+    isSure &&= !isUnknown;
+
+    if (added?.outcome !== "written" && !known.some(savedEffect)) {
+      continue;
+    }
+
+    if (isUnknown) {
+      wrotePart = true;
+      continue;
+    }
+
+    const outcome = foundOutcome(row, known);
+
+    if (outcome === undefined) {
+      wrotePart = true;
+    } else {
+      outcomes.push(outcome);
+    }
+  }
+
+  return { outcomes, isSure, wrotePart };
+}

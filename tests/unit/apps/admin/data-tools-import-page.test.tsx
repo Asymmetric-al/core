@@ -82,6 +82,7 @@ const DRAFT: ImportAnswer = {
   whatChanged: null,
   confirm: null,
   accessEnds: null,
+  end: null,
   confirmUnchecked: false,
   leftOut: [],
   notWritten: [],
@@ -110,6 +111,7 @@ const WITH_COLUMNS: ImportAnswer = {
     mapping: {
       headerRow: 1,
       separator: ",",
+      sheet: null,
       confirmed: false,
       columns: FIELDS.map(({ key, label }, index) => ({
         column: index + 1,
@@ -458,6 +460,7 @@ describe("#2568 where the addresses of a file come from", () => {
       mapping: {
         headerRow: 1,
         separator: ",",
+        sheet: null,
         confirmed: saved !== undefined,
         columns: ["first_name", "street"].map((key, index) => ({
           column: index + 1,
@@ -702,6 +705,9 @@ describe("#2557 the status of an import", () => {
     ["done", "Done", "text-success"],
     ["needs_attention", "Needs attention", "text-warning"],
     ["stopped", "Stopped", "text-warning"],
+    ["stopping", "Stopping", "text-info"],
+    ["failed", "Failed", "text-destructive"],
+    ["discarded", "Discarded", "bg-secondary"],
   ] as const)(
     "shows %s as words, an icon and a colour",
     async (code, label, colour) => {

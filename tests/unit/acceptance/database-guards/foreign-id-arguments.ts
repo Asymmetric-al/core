@@ -250,6 +250,8 @@ const NAMED_ROW = new Map<string, string | null>(
     "admit_donor_avatar_finalize.asset_id": "donor photo",
     "read_data_import_header.import_id": "import with a read file",
     "read_data_import_header.upload_id": "read import file",
+    "read_data_import_first_rows.import_id": "import with a read file",
+    "read_data_import_first_rows.upload_id": "read import file",
     "admit_own_media_finalize.asset_id": "missionary photo",
     "confirm_bank_evidence.bank_account_id": "private.tenant_bank_accounts:id",
     "confirm_bank_evidence.replaces_observation_id":
@@ -427,6 +429,8 @@ const NEW_ROW_ID = new Map(
     "request_data_import_plan.operation_id":
       "public.imports_migration_import_steps:operation_id",
     "confirm_data_import.operation_id":
+      "public.imports_migration_import_steps:operation_id",
+    "end_data_import.operation_id":
       "public.imports_migration_import_steps:operation_id",
     "place_import_legal_hold.operation_id":
       "public.imports_migration_legal_holds:id",
@@ -729,6 +733,7 @@ const VALUES = new Map<string, Json>(
       target: { id: "staff-import", version: "1" },
       rowCount: 1,
     }),
+    "end_data_import.wish": "cancel",
     "parked_allocation_destinations.kind": "event_case",
     "parked_provider_work.before": "2100-01-01",
     "pause_recurring_gift.resumes_on": null,

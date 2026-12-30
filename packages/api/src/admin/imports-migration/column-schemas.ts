@@ -79,11 +79,13 @@ export const refusedSchema: z.ZodType<RefusedColumn> = z.object({
 export const findingsSchema: z.ZodType<ColumnFindings> = z.object({
   dates: z.object({
     readable: count,
+    iso: count.default(0),
     fits: z.partialRecord(z.enum(DATE_FORMATS), z.object({ count, example })),
     differs: z.boolean(),
     differing: z.string().nullable(),
   }),
   ids: z.object({
+    padded: foundRows.optional(),
     scientific: foundRows.nullable(),
     decimal: foundRows.nullable(),
     lostZeros: foundRows.extend({ length: count }).nullable(),
@@ -95,15 +97,19 @@ export const findingsSchema: z.ZodType<ColumnFindings> = z.object({
     .nullable(),
 });
 
+const shownCells = z.array(z.string()).optional();
+
 export const headerReadSchema: z.ZodType<HeaderRead> = z.union([
-  z.object({ row: count, code: outcomeCode }),
+  z.object({ row: count, cells: shownCells, code: outcomeCode }),
   z.object({
     row: count,
+    cells: shownCells,
     rowCount: count,
     columns: z.array(
       z.object({
         column: z.int().positive(),
         header: z.string(),
+        headingDigest: z.string().length(64).optional(),
         empty: z.boolean(),
         refused: refusedSchema.optional(),
         found: findingsSchema,

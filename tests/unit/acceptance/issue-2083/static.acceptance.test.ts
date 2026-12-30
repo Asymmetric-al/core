@@ -49,6 +49,7 @@ describe("B5 purity", () => {
       "readRowsInOrder",
       "readText",
       "readTextInParts",
+      "toWidth",
     ]);
     expect(reader.readText).toHaveLength(3);
     expect(reader.readTextInParts).toHaveLength(3);

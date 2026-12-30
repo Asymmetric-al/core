@@ -4,6 +4,7 @@ import path from "node:path";
 import { isDeepStrictEqual } from "node:util";
 
 import type { JsonObject } from "@asym/database/types";
+import { importProfiles } from "@asym/lib/import/profiles";
 import * as pg from "pg";
 import {
   afterAll,
@@ -50,6 +51,7 @@ const ADMIN_URL = process.env.TENANT_GUARD_IT_ADMIN_DATABASE_URL ?? "";
 const UPLOADS = "public.imports_migration_uploads";
 const ROLLBACK = "rollback_20270357366599_al2558_import_files.sql";
 const FORWARD = "20270357366599_al2558_import_files.sql";
+const LATER = "20270357366678_al2564_xlsx_files.sql";
 
 const DIGEST = "a".repeat(64);
 const OTHER_DIGEST = "b".repeat(64);
@@ -1138,6 +1140,7 @@ describe.skipIf(!ADMIN_URL)(
 
       const open = await startIn(ask, member, draft.id, {
         p_expected_revision: draft.revision,
+        p_profile_version: importProfiles.current("staff-import").version,
       });
 
       const pending = await s.commands.nextPart(s.caller(), {
@@ -1634,9 +1637,10 @@ describe.skipIf(!ADMIN_URL)(
 
       const before = await names();
       expect(before.length).toBeGreaterThan(100);
+      await db.query(withoutTransaction(inMigration(`rollback_${LATER}`)));
       await db.query(rollback);
 
-      await expectClosed(pendingDataTools.length - 8);
+      await expectClosed(pendingDataTools.length - 9);
       const kept = await names();
 
       expect(
@@ -1648,6 +1652,7 @@ describe.skipIf(!ADMIN_URL)(
         "tenant_guard.record_data_import_file(uuid,uuid,uuid,integer,uuid,text,text,bigint)",
       ]);
       await db.query(withoutTransaction(inMigration(FORWARD)));
+      await db.query(withoutTransaction(inMigration(LATER)));
       await expect(names()).resolves.toHaveLength(before.length);
       await expectClosed(pendingDataTools.length);
     });

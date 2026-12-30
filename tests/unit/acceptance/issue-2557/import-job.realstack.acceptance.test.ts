@@ -384,6 +384,19 @@ describe.skipIf(!ADMIN_URL)("#2557 the import job on a real database", () => {
       });
 
       const secondToken = await claim(world, second?.id ?? "", 2);
+
+      for (const [id, fence] of [
+        [request, token],
+        [second?.id ?? "", secondToken],
+      ] as const) {
+        await expect(
+          asService(db, "read_import_chunk", {
+            p_dispatch_request_id: id,
+            p_fencing_token: fence,
+          }),
+        ).resolves.toMatchObject({ data: { outcome: "found" } });
+      }
+
       const isWaiting = await waitsFor(other);
 
       await holder.query("begin");

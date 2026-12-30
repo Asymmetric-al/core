@@ -28,12 +28,13 @@ export type WriteGate = <Answer>(
   write: GatedWrite<Answer>,
 ) => Promise<Passed<Answer>>;
 
-const foundWrites: z.ZodType<readonly FoundWrite[]> = z.array(
+export const foundWrites: z.ZodType<readonly FoundWrite[]> = z.array(
   z.discriminatedUnion("outcome", [
     z.object({
       outcome: z.literal("written"),
       personId: z.guid(),
       requested: z.int().nonnegative(),
+      bindingSaved: z.boolean().optional(),
       did: z.array(z.enum([...ADDITION_RESULTS, ...PERSON_REFUSALS])),
     }),
     z.object({ outcome: z.literal("not_written") }),

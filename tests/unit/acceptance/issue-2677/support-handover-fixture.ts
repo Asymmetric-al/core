@@ -230,43 +230,60 @@ export const readBody = (
   tenant: string,
   inbound: string,
   mail: Mail,
+  request?: string,
+  status = "available",
 ) =>
-  work(db, "inbound_email_record_body", [
-    tenant,
-    inbound,
-    "available",
-    1,
-    mail.text ?? `${SECRET} again`,
-    mail.html ?? null,
-    mail.messageId ?? `<${inbound}@field.example.test>`,
-    mail.answers ?? null,
-    mail.references ?? [],
-    null,
-  ]);
+  work(
+    db,
+    request
+      ? "inbound_email_record_dispatch_body"
+      : "inbound_email_record_body",
+    [
+      tenant,
+      inbound,
+      ...(request ? [request] : []),
+      status,
+      1,
+      mail.text ?? `${SECRET} again`,
+      mail.html ?? null,
+      mail.messageId ?? `<${inbound}@field.example.test>`,
+      mail.answers ?? null,
+      mail.references ?? [],
+      null,
+    ],
+  );
 
 export const routeMail = (
   db: Client,
   tenant: string,
   inbound: string,
   mail: Mail,
+  request?: string,
 ) =>
-  work(db, "inbound_email_route_to_support_hub", [
-    tenant,
-    inbound,
-    "inbox",
-    mail.from ?? SENDER,
-    null,
-    ["help@org.example.test"],
-    [],
-    [],
-    mail.subject ?? `Re: ${SUBJECT}`,
-    mail.messageId ?? `<${inbound}@field.example.test>`,
-    mail.answers ?? null,
-    mail.references ?? [],
-    mail.text ?? `${SECRET} again`,
-    mail.html ?? null,
-    "2026-12-26T09:00:00Z",
-  ]);
+  work(
+    db,
+    request
+      ? "inbound_email_route_dispatch"
+      : "inbound_email_route_to_support_hub",
+    [
+      tenant,
+      inbound,
+      ...(request ? [request] : []),
+      "inbox",
+      mail.from ?? SENDER,
+      null,
+      ["help@org.example.test"],
+      [],
+      [],
+      mail.subject ?? `Re: ${SUBJECT}`,
+      mail.messageId ?? `<${inbound}@field.example.test>`,
+      mail.answers ?? null,
+      mail.references ?? [],
+      mail.text ?? `${SECRET} again`,
+      mail.html ?? null,
+      "2026-12-26T09:00:00Z",
+    ],
+  );
 
 export async function deliver(db: Client, tenant: string, mail: Mail = {}) {
   const inbound = await receive(db, tenant, mail);
