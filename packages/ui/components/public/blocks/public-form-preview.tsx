@@ -124,7 +124,7 @@ function Question({
       ) : (
         <Input
           {...props}
-          className="min-h-11"
+          touchSize="comfortable"
           type={item.type === "date" ? "date" : "text"}
           autoComplete={email || item.id === "name" ? item.id : "off"}
           autoCapitalize={email ? "none" : undefined}

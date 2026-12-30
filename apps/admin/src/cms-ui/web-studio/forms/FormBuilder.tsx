@@ -19,6 +19,7 @@ import {
   TabsTrigger,
 } from "@asym/ui/components/shadcn/tabs";
 import { useField, useDocumentInfo, useFormModified } from "@payloadcms/ui";
+import { Check } from "lucide-react";
 import { useState } from "react";
 import type { ReactNode } from "react";
 
@@ -81,11 +82,11 @@ export function FormBuilder({ readOnly }: { readOnly?: boolean }) {
       <Tabs defaultValue="Purpose" className="min-w-0 gap-5">
         <TabsList
           aria-label="Prepare your form"
-          className="max-w-full flex-wrap group-data-[orientation=horizontal]/tabs:h-auto"
-          touchSize="comfortable"
+          className="max-w-full"
+          touchSize="wrapped"
         >
           {tabs.map((tab) => (
-            <TabsTrigger className="h-auto min-h-11" key={tab} value={tab}>
+            <TabsTrigger key={tab} value={tab}>
               {tab}
             </TabsTrigger>
           ))}
@@ -100,14 +101,19 @@ export function FormBuilder({ readOnly }: { readOnly?: boolean }) {
                 variant="outline"
                 aria-pressed={value.purpose === purpose}
                 disabled={locked}
-                className="h-auto flex-col items-start gap-2 p-4 text-left whitespace-normal aria-pressed:ring-2 aria-pressed:ring-ring"
+                size="multiline"
                 onClick={() =>
                   setNext(purpose === value.purpose ? null : purpose)
                 }
               >
-                <span>{formPurposes[purpose].title}</span>
-                <span className="font-normal text-muted-foreground">
-                  {formPurposes[purpose].description}
+                <span className="grid w-full gap-2 py-2 text-left text-pretty">
+                  <span className="flex items-center justify-between gap-2">
+                    {formPurposes[purpose].title}
+                    {value.purpose === purpose && <Check aria-hidden />}
+                  </span>
+                  <span className="font-normal text-muted-foreground">
+                    {formPurposes[purpose].description}
+                  </span>
                 </span>
               </Button>
             ))}
