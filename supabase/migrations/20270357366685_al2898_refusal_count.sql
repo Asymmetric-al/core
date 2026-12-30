@@ -1,3 +1,4 @@
+-- LOCK-REVIEWED: issue=AL-2898 The pre-rebuild credential tables need one consistent history check under the ADD COLUMN locks so a refusal cannot slip between the check and the switch. One second for both scans together, then abort the transaction without changing a counter.
 -- AL-2898 (ADR-0224, amendment of 2026-12-26): count refused credential
 -- exchange and revocation tries separately from the all-tries rate-limit
 -- counter so allowed exchanges and revocations never consume the 21-refusal
@@ -33,8 +34,11 @@
 -- authz.agent_tokens (matching runtime lock order) for ADD COLUMN / ADD
 -- CONSTRAINT NOT VALID, the fail-closed read-only EXISTS check (which scans
 -- both tables when populated until the first disqualified row with zero TOCTOU
--- gap), and GRANT, bounded by SET LOCAL lock_timeout = '5s'. Retry the whole
--- file on 55P03.
+-- gap), and GRANT. Each lock wait is limited to one second. The entire DO
+-- block has one statement timeout of at most one second, including connection
+-- lookups. On 55P03 or 57014 roll back before retrying the file with exchanges
+-- idle. If the check still times out, stop for an online transition. Never
+-- lengthen the timeout or discard prior attempts to force this cutover.
 --
 -- Recovery. One transaction. After commit a second run stops with 42701 at
 -- ADD COLUMN and changes nothing. This read-only check is true only after commit:
@@ -53,7 +57,18 @@
 -- Down: rollback_20270357366685_al2898_refusal_count.sql.
 
 BEGIN;
-SET LOCAL lock_timeout = '5s';
+SET LOCAL lock_timeout = '1s';
+
+-- One statement checks both histories. Keep a shorter operator timeout.
+SELECT pg_catalog.set_config(
+  'al2898.previous_statement_timeout',
+  pg_catalog.current_setting('statement_timeout'),
+  TRUE
+);
+SELECT pg_catalog.set_config('statement_timeout', '1s', TRUE)
+  FROM pg_catalog.pg_settings
+ WHERE name = 'statement_timeout'
+   AND (setting::INTEGER = 0 OR setting::INTEGER > 1000);
 
 ALTER TABLE authz.agent_authorization_requests
   ADD COLUMN refused_tries INTEGER NOT NULL DEFAULT 0,
@@ -125,6 +140,12 @@ BEGIN
   END IF;
 END;
 $$;
+
+SELECT pg_catalog.set_config(
+  'statement_timeout',
+  pg_catalog.current_setting('al2898.previous_statement_timeout'),
+  TRUE
+);
 
 GRANT UPDATE (refused_tries) ON authz.agent_authorization_requests TO tenant_guard;
 GRANT UPDATE (refused_tries, refused_tries_since) ON authz.agent_tokens TO tenant_guard;

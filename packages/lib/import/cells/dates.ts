@@ -28,6 +28,7 @@ interface DateExample {
 
 export interface DateFindings {
   readonly readable: number;
+  readonly iso: number;
   readonly fits: Readonly<
     Partial<
       Record<
@@ -84,6 +85,8 @@ const TIME =
 const HOURS = { inHalf: 12, inDay: 23 };
 
 const YEAR_FIRST = /^(\d{4})\s*([/.\- ])\s*(\d{1,2})\s*\2\s*(\d{1,2})(\.?)$/u;
+
+const ISO_DATE = /^(\d{4})-(\d{2})-(\d{2})$/u;
 
 const YEAR_FIRST_CLOSED = /^(\d{4})(\d{2})(\d{2})$/u;
 
@@ -274,10 +277,20 @@ function dateIn(cell: string): string | undefined {
   return found?.dependsOnPlace === false ? found.written : undefined;
 }
 
+function isoDate(written: string): string | undefined {
+  const [, year, month, day] = ISO_DATE.exec(written) ?? [];
+
+  return year === undefined || day === undefined
+    ? undefined
+    : realDate(year, Number(month), day);
+}
+
 export function readDate(cell: string, format: DateFormat): string | undefined {
   const written = dateIn(cell);
 
-  return written === undefined ? undefined : READERS[format](written);
+  return written === undefined
+    ? undefined
+    : (isoDate(written) ?? READERS[format](written));
 }
 
 const isPartial = (typed: string) =>
@@ -325,6 +338,7 @@ export function dateInWords(date: string): string {
 export function createDateFindings() {
   const fits = new Map<DateFormat, { count: number; example: DateExample }>();
   let readable = 0;
+  let iso = 0;
   let differing: string | null = null;
 
   return {
@@ -352,6 +366,7 @@ export function createDateFindings() {
       }
 
       readable += readings.length === 0 ? 0 : 1;
+      iso += isoDate(written) === undefined ? 0 : 1;
 
       if (new Set(readings.map(({ reads }) => reads)).size > 1) {
         differing ??= cell.trim();
@@ -359,6 +374,7 @@ export function createDateFindings() {
     },
     found: (): DateFindings => ({
       readable,
+      iso,
       fits: Object.fromEntries(fits),
       differs: differing !== null,
       differing,
@@ -368,6 +384,7 @@ export function createDateFindings() {
 
 export const withoutCells = ({
   readable,
+  iso,
   fits,
   differs,
 }: DateFindings): DateFindings => {
@@ -381,11 +398,12 @@ export const withoutCells = ({
     }
   }
 
-  return { readable, fits: counted, differs, differing: null };
+  return { readable, iso, fits: counted, differs, differing: null };
 };
 
 export function dateProposal({
   readable,
+  iso,
   fits,
   differs,
   differing,
@@ -393,7 +411,15 @@ export function dateProposal({
   const fitting = DATE_FORMATS.flatMap((format) => {
     const fit = fits[format];
 
-    return fit === undefined ? [] : [{ format, ...fit }];
+    return fit === undefined
+      ? []
+      : [
+          {
+            format,
+            example: fit.example,
+            count: fit.count + (format === "year_first" ? 0 : iso),
+          },
+        ];
   });
 
   const whole = fitting.filter(({ count }) => count === readable);

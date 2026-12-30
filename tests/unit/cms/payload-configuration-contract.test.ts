@@ -1,3 +1,5 @@
+import { execFileSync } from "node:child_process";
+import { createRequire } from "node:module";
 import { assert, afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { isObjectValue, isString } from "../../../apps/admin/lib/value-guards";
@@ -344,7 +346,7 @@ describe("Payload's document locks stay inside the organization (AL-2675, counci
     expect(config.onInit).toBeUndefined();
   });
 
-  it("dispatches form-state through Web Studio's lock rule from the Payload layout", async () => {
+  it("dispatches form-state and render-document through Web Studio's own rules from the Payload layout", async () => {
     const { readFileSync } = await import("node:fs");
     const layout = readFileSync("apps/admin/app/(payload)/layout.tsx", "utf-8");
     expect(layout).toContain("serverFunctions: webStudioServerFunctions");
@@ -354,7 +356,10 @@ describe("Payload's document locks stay inside the organization (AL-2675, counci
     const { webStudioServerFunctions } =
       await import("../../../apps/admin/src/cms/web-studio-server-functions");
 
-    expect(Object.keys(webStudioServerFunctions)).toEqual(["form-state"]);
+    expect(Object.keys(webStudioServerFunctions)).toEqual([
+      "form-state",
+      "render-document",
+    ]);
   });
 
   it("uses every server function of the provider but those for scheduling and a second language", async () => {
@@ -398,6 +403,27 @@ describe("Payload's document locks stay inside the organization (AL-2675, counci
 });
 
 describe("Postgres adapter settings", () => {
+  it("loads the migration configuration in plain Node with Payload’s TypeScript loader", () => {
+    const admin = createRequire(
+      new URL("../../../apps/admin/package.json", import.meta.url),
+    );
+
+    const loader = createRequire(admin.resolve("payload")).resolve("tsx");
+
+    expect(() =>
+      execFileSync(
+        process.execPath,
+        [
+          "--import",
+          loader,
+          "--eval",
+          'import("./apps/admin/payload.config.ts").then(config => config.default)',
+        ],
+        { stdio: "pipe", timeout: 30_000 },
+      ),
+    ).not.toThrow();
+  });
+
   it("never lets Payload create a missing database or schema", () => {
     // The adapter keeps its options on the instance that init returns; init
     // only records the Payload reference and opens no connection.

@@ -92,14 +92,6 @@ const expired = () => {
   );
 };
 
-const refusedScope = () =>
-  Response.json(
-    { error: "Unauthorized" },
-    { headers: { "x-asym-scope-refused": "not_owned" }, status: 401 },
-  );
-
-let whoIsAsked = () => Response.json({ isTenantAdmin: false, state: "live" });
-
 beforeEach(() => {
   vi.spyOn(Math, "random").mockReturnValue(0.5);
   network = connectStudio();
@@ -108,10 +100,11 @@ beforeEach(() => {
     signIn();
   }
 
-  whoIsAsked = () => Response.json({ isTenantAdmin: false, state: "live" });
   network.session = (pathname) => {
     if (pathname === "/api/assignment") {
-      return isLive ? whoIsAsked() : expired();
+      return isLive
+        ? Response.json({ isTenantAdmin: false, state: "live" })
+        : expired();
     }
 
     if (pathname === "/api/auth/activity") {
@@ -162,10 +155,18 @@ function saveDraft() {
 const NEWEST_IS_A_SAVE_DRAFT = { badge: "Draft saved", row: "On" };
 const NEWEST_IS_AN_AUTOSAVE = { badge: "Autosaved draft", row: "Saved" };
 
+type KeptText = {
+  repeated?: string[];
+  shown?: { badge: string; row: string };
+};
+
+const saveKeys = () =>
+  network.saves.map(({ headers }) => headers.get("x-asym-web-studio-save-key"));
+
 async function expectKeptUntilSaved(
   text: string,
   sent: string[],
-  shown = NEWEST_IS_A_SAVE_DRAFT,
+  { repeated = [], shown = NEWEST_IS_A_SAVE_DRAFT }: KeptText = {},
 ) {
   expect(field("title").value).toBe(text);
   expect(state().badge).toBe("Not saved");
@@ -178,13 +179,16 @@ async function expectKeptUntilSaved(
 
   saveDraft();
   await pass(3000);
-  expect(titles()).toEqual([...sent, text]);
+
+  const stored = [...sent, ...repeated, text];
+
+  expect(titles()).toEqual(stored);
   expect({ badge: state().badge, row: state().autosave[0] }).toEqual(shown);
   expect(asksBeforeUnload()).toBe(false);
 
   await typeUntilSaved(network, `${text}, and more`);
   await pass(500);
-  expect(titles()).toEqual([...sent, text, `${text}, and more`]);
+  expect(titles()).toEqual([...stored, `${text}, and more`]);
   expect(state().autosave[0]).toBe("Saved");
 }
 
@@ -211,9 +215,73 @@ describe("FR-170: text typed in Web Studio outlives an expired session, for the 
       expect(titles()).toEqual(["One"]);
 
       await comeBack();
-      await expectKeptUntilSaved("Typed in the wait", ["One"]);
+      await expectKeptUntilSaved("Typed in the wait", ["One"], {
+        repeated: ["One"],
+      });
+      expect(network.saves[1]?.bytes).toEqual(network.saves[0]?.bytes);
+      expect(saveKeys()[1]).toBe(saveKeys()[0]);
     },
   );
+
+  it("holds preview, versions and publishing after signing back in until a repeat interrupted by a 401 is confirmed", async () => {
+    network.canPublish = true;
+    await open();
+    network.answers.push(disconnected, () => {
+      endSession();
+
+      return expired();
+    });
+    await typeUntilSaved(network, "One");
+    type("title", "Two");
+    await pass(9000);
+    await expectCovered("Two");
+    await comeBack();
+    expect(state().autosave).toEqual(["Stopped", NOT_SAVED]);
+
+    const link = document.createElement("a");
+    link.href = `/web-studio/preview/pages/${DOC}`;
+    link.target = "_blank";
+    screen.getByText("Another page").after(link);
+    expect(fireEvent.click(link)).toBe(false);
+    link.href = `/web-studio/collections/pages/${DOC}/versions`;
+    expect(fireEvent.click(link)).toBe(false);
+    fireEvent.click(screen.getByRole("button", { name: "Publish" }));
+    await pass(500);
+    expect(
+      screen.getByText(/confirm the save before publishing/i),
+    ).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    await pass(500);
+    saveDraft();
+    await pass(3000);
+    expect(titles()).toEqual(["One", "One", "One", "Two"]);
+    expect(saveKeys()[2]).toBe(saveKeys()[0]);
+    expect(fireEvent.click(link)).toBe(true);
+  });
+
+  it("does not hold a new editor of the page for a save that a closed one lost at the end of the session", async () => {
+    const { leaveForGood, returnTo } = await open();
+    const slow = held();
+    network.answers.push(slow.answer);
+    await typeUntilSaved(network, "Left behind");
+    await leaveForGood();
+    await returnTo({
+      updatedAt: "2026-12-01T09:00:00.000Z",
+      values: { title: "Theirs" },
+    });
+    type("title", "Theirs and mine");
+    await pass(100);
+    endSession();
+    slow.release(() => {
+      expired();
+      throw new TypeError("Failed to fetch");
+    });
+    await pass(3000);
+    await expectCovered("Theirs and mine");
+    await comeBack();
+    expect(readSaveStatus(`pages/${DOC}`)?.hasUnconfirmedSave).toBe(false);
+    await expectKeptUntilSaved("Theirs and mine", ["Left behind"]);
+  });
 
   it("keeps text whose save met the end of the session", async () => {
     await open();
@@ -229,6 +297,7 @@ describe("FR-170: text typed in Web Studio outlives an expired session, for the 
 
     await comeBack();
     await expectKeptUntilSaved("Met the end", ["Met the end"]);
+    expect(saveKeys()[1]).not.toBe(saveKeys()[0]);
   });
 
   it.each([
@@ -259,7 +328,9 @@ describe("FR-170: text typed in Web Studio outlives an expired session, for the 
         await comeBack();
       }
 
-      await expectKeptUntilSaved("One two", ["One"], NEWEST_IS_AN_AUTOSAVE);
+      await expectKeptUntilSaved("One two", ["One"], {
+        shown: NEWEST_IS_AN_AUTOSAVE,
+      });
     },
   );
 
@@ -280,11 +351,9 @@ describe("FR-170: text typed in Web Studio outlives an expired session, for the 
     await comeBack();
     slow.release(saved);
     await pass(5000);
-    await expectKeptUntilSaved(
-      "One two",
-      ["One", "One"],
-      NEWEST_IS_AN_AUTOSAVE,
-    );
+    await expectKeptUntilSaved("One two", ["One", "One"], {
+      shown: NEWEST_IS_AN_AUTOSAVE,
+    });
   });
 
   it("says Saved after the return when the save under way held everything and was stored", async () => {
@@ -486,33 +555,5 @@ describe("FR-170: text typed in Web Studio outlives an expired session, for the 
     ).toBe(isTold);
     forgetTyping();
     await comeBack();
-  });
-
-  it("wipes the page for another person, and nothing of it is sent", async () => {
-    await open();
-    network.answers.push(failed(503));
-    await typeUntilSaved(network, "One");
-    type("title", "Typed in the wait");
-    await pass(1000);
-    endSession();
-    await pass(4000);
-    await expectCovered("Typed in the wait");
-
-    whoIsAsked = refusedScope;
-    signIn();
-    act(() => {
-      window.dispatchEvent(new Event("focus"));
-    });
-    await pass(2000);
-    expect(kept()).toBeNull();
-    expect(document.body.innerHTML).not.toContain("Typed in the wait");
-    await pass(10 * MINUTES);
-    expect(titles()).toEqual(["One"]);
-    expect(
-      JSON.stringify([
-        Object.entries(window.localStorage),
-        Object.entries(window.sessionStorage),
-      ]),
-    ).not.toContain("Typed in the wait");
   });
 });

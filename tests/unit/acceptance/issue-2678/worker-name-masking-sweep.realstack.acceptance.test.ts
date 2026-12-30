@@ -896,15 +896,21 @@ const NOT_CALLED = {
   "tenant_guard.running_heavy_job(uuid)":
     "needs a running import; names the person who started it, or nobody when that person is restricted or high risk; issue-2571/one-heavy-job.realstack covers both",
   "tenant_guard.read_data_import(uuid,uuid)":
-    "needs an import that waits for a running one; names a person only through tenant_guard.running_heavy_job, covered in the same suite",
+    "needs an import that waits for a running one, or one that stopped because a right is gone; names a person only through tenant_guard.running_heavy_job and tenant_guard.import_person_name, covered in issue-2571/one-heavy-job.realstack and issue-2576/every-end.realstack",
+  "tenant_guard.import_person_name(uuid,uuid)":
+    "names the person for whom an import ran, or nobody when that person is restricted or high risk; issue-2576/every-end.realstack covers both",
   "authz.post_comment_author_names(uuid)":
     "reached through post_comments_for_reader, swept here",
 } satisfies Record<string, string>;
 
 const SERVES_NO_WORKER_NAME = {
+  "public.checkout_payment_state(text,text,uuid,uuid,boolean,uuid,uuid,uuid,text)":
+    "returns only the payment state for an individual checkout, with no names",
   "tenant_guard.count_data_import_people(uuid,uuid,jsonb)":
     "Confirm counts the people a plan can write with the selected fields omitted. It returns counts and uncertainty, with no names.",
-  "tenant_guard.confirm_data_import(uuid,uuid,uuid,integer,integer,boolean,jsonb)":
+  "tenant_guard.confirm_data_import(uuid,uuid,uuid,integer,integer,boolean,jsonb,jsonb)":
+    "the import's own record; asks tenant_guard.running_heavy_job only whether an import runs",
+  "tenant_guard.end_data_import(uuid,uuid,uuid,text)":
     "the import's own record; asks tenant_guard.running_heavy_job only whether an import runs",
   "public.worker_public_display_name(text,text,text)":
     "a pure function of the names it is given",
@@ -954,8 +960,25 @@ const SERVES_NO_WORKER_NAME = {
     "counts, dates and amounts; no name or id of anyone",
   "public.missionary_monthly_support(uuid[])":
     "counts, amounts and donor ids; no name of anyone",
+  "public.missionary_supporters(integer,integer)": "donors' names",
+  "public.missionary_supporter_names(uuid[])": "donors' names",
+  "public.missionary_supporter_requests()": "donors' names",
+  "public.missionary_supporter_gifts(uuid)":
+    "gift ids, dates and amounts; no name of anyone",
+  "public.missionary_supporter_recent_gifts()":
+    "gift and donor ids, dates and amounts; no name of anyone",
+  "public.missionary_supporter_summary(timestamp with time zone,date)":
+    "counts, dates and amounts; no name or id of anyone",
+  "public.missionary_supporter_monthly(uuid[])":
+    "counts, amounts and donor ids; no name of anyone",
+  "private.worker_named_givers(uuid,uuid,uuid[])":
+    "donor ids and dates; no name of anyone",
+  "private.worker_seen_donors(uuid,uuid,uuid[])":
+    "the donor ids it was asked about; no name of anyone",
   "private.worker_recurring_lines(uuid,uuid)":
     "line and commitment ids; no name of anyone",
+  "private.worker_monthly_support_lines(uuid,uuid)":
+    "donor and commitment ids, amounts, standings and currencies; only its owner runs it",
   "private.worker_monthly_lines(uuid,uuid)":
     "donor and commitment ids, amounts, standings and currencies; only its owner runs it",
   "public.missionary_own_tasks()": "donors' names",
@@ -1055,6 +1078,12 @@ const SERVES_NO_WORKER_NAME = {
     "the worker's id, and the login names of the care staff on the case and of the authors of its notes, as every care note names its author",
   "tenant_guard.sealed_care_case_log(uuid,uuid,timestamp with time zone,uuid)":
     "the login names of the care staff who opened or changed the case",
+  "tenant_guard.add_sealed_care_file(uuid,uuid,uuid,text)":
+    "an id; it stores the login name of who added the file",
+  "tenant_guard.sealed_care_case_files(uuid,uuid,timestamp with time zone,uuid)":
+    "the names of the files of a sealed case, as the care staff on it added them, and the login names of who added them",
+  "tenant_guard.open_sealed_care_file(uuid,uuid)":
+    "the name of one file of a sealed case, for the care staff who can open it",
   "tenant_guard.sealed_care_intake(uuid,uuid,integer)":
     "a sealed conversation as its sender and Support wrote it, and the login names of the staff member who handed it over and of the care staff who can open it",
   "tenant_guard.sealed_care_intakes(uuid,boolean,timestamp with time zone,uuid)":

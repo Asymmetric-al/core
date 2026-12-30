@@ -412,11 +412,11 @@ production-targeting push always select full mode:
 10. `verify:down-sql-ownership`
 11. `verify:migration-expand-only`
 12. `verify:migration-file-rules` (each migration newer than its cut-off that runs its own transaction carries the runbook's "Recovery." paragraph, and each bounds its lock waits with a `lock_timeout` of at most five seconds)
-13. `verify:supabase-client-inventory` (the full scan compares every Supabase client factory, wrapper, call site and tracked read assertion with the committed inventory)
+13. `verify:supabase-client-inventory` (stateless full scan verifying every Supabase client factory, wrapper, call site and tracked read assertion against the four client-typing invariants)
 14. `verify:module-mocks` (design L6; what it reads and refuses, with the lint rule and the `verify:eslint` refusal beside it, is under the [`integrity` job](#integrity))
 15. `verify:typescript-programs` compares native compiler membership with `tooling/quality/program-inventory.json`. Every tracked config and file must be accounted for. Each uncompiled scope records exact paths so even an equal-count replacement requires review. Active central tests have one checked root each. It also fails for a tracked test file that no runner collects, and for a test that [every CI run skips](ai/rules/testing.md#a-test-that-every-ci-run-skips). The [integrity job](#integrity) describes the checks and how to refresh the inventory.
 16. `lint` (typed Oxlint with unused directive errors, then the three ESLint bridges in parallel)
-17. `verify:comments` (no new source comment text or additional copies of an existing comment in a file, and `tooling/eslint-config/comment-baseline.json` matches the tree)
+17. `verify:comments` (git-diff ratchet: no new source comment text or additional copies of an existing comment in any changed or untracked file since the base)
 18. `verify:ui-suppressions` (the shadcn allowance for each file and rule cannot grow)
 19. `verify:service-role-clients` (the service-role client gate, with its ceiling compared to `origin/develop` when that ref is present)
 20. `verify:data-boundary`
@@ -518,21 +518,11 @@ inside the lint stage before full lint. A push that changes no JavaScript or Typ
 bridge input skips lint. Required CI's `lint` job runs the whole-repository
 lint on every pull request.
 
-Five verification records under `tooling/quality/` do not configure lint.
-Changing `manual-tests.json`, `message-census.json`, `module-mock-inventory.json`,
-`program-inventory.json` or `supabase-client-inventory.json` leaves the fast
-profile's lint scope up to the other changed files. Formatting still checks
-the records. Other files under that directory still trigger full lint.
-
-The fast profile keeps lint scoped when the only shared lint input that
-changed is `tooling/eslint-config/comment-baseline.json` and every change
-lowers a positive count to another positive count. Each affected source must
-be modified in place since the unique merge base with `origin/develop` and
-still be in the files sent to typed lint. The generated baseline must match
-in `HEAD`, the index and the working tree. A missing or ambiguous base, a
-shallow checkout, invalid data, a new, removed or renamed entry, or any
-uncertainty runs full lint. Formatting still checks the baseline. The full
-profile and CI still run whole-repository lint and `verify:comments`.
+Four verification records under `tooling/quality/` do not configure lint.
+Changing `manual-tests.json`, `message-census.json`, `module-mock-inventory.json`
+or `program-inventory.json` leaves the fast profile's lint scope up to the other
+changed files. Formatting still checks the records. Other files under that
+directory still trigger full lint.
 
 It leaves out the stages that are slow. Required CI covers each of them before
 the merge, the unit, acceptance and oracle tests in the merge queue:
@@ -542,7 +532,7 @@ the merge, the unit, acceptance and oracle tests in the merge queue:
 | `skills:verify`                    | 183 s alone on a loaded Windows host            | `integrity` job (required through `ci-gate`)        |
 | `verify:supabase-client-inventory` | Type-checks client use across the repository    | `format` job (required through `ci-gate`)           |
 | Standalone `verify:eslint`         | Runs inside lint on ignore or suppression edits | `lint` job (required through `ci-gate`)             |
-| `verify:comments`                  | Scans every tracked source file in scope        | `lint` job (required through `ci-gate`)             |
+| `verify:comments`                  | Compares changed and untracked files with base  | `lint` job (required through `ci-gate`)             |
 | Compilation                        | Minutes per app                                 | `build` job when the compilation plan selects apps  |
 | `test:unit`                        | The longest stage                               | `test-unit` job (required through `ci-gate`)        |
 | `test:acceptance`                  | Runs after the unit suite in the full profile   | `acceptance-tests` job (required through `ci-gate`) |
@@ -691,39 +681,26 @@ bun run openspec:validate
 
 ### `format`
 
-- _What it checks:_ Runs `bun run format:check` (Oxfmt from the root, with nested configs disabled), then `bun run verify:supabase-client-inventory`. The full inventory compares every Supabase client factory, wrapper, call site and tracked read assertion in `apps/`, `packages/`, `scripts/` and `tests/` with `tooling/quality/supabase-client-inventory.json`.
-- _Why they share a job:_ Both checks need the same checkout and dependencies. The inventory runs in parallel with `integrity` without starting another runner. Either failure blocks `ci-gate`.
-- _Debug locally:_ Run the command from the failing step. To repair formatting use `bun run format -- <paths>`. Follow the [Supabase client inventory instructions](#supabase-client-inventory) to refresh the record and review the diff.
+- _What it checks:_ Runs `bun run format:check` (Oxfmt from the root, with nested configs disabled), then `bun run verify:supabase-client-inventory`. The stateless check verifies every Supabase client factory, wrapper, call site and tracked read assertion in `apps/`, `packages/`, `scripts/` and `tests/`: zero non-generated production clients, zero untyped clients anywhere, alternate schemas restricted to `ALTERNATE_SCHEMA_ALLOWLIST` in `scripts/verify/supabase-client-inventory.mts`, and zero database read assertions.
+- _Why they share a job:_ Both checks need the same checkout and dependencies. The client check runs in parallel with `integrity` without starting another runner. Either failure blocks `ci-gate`.
+- _Debug locally:_ Run the command from the failing step. To repair formatting use `bun run format -- <paths>`. Follow the [Supabase client inventory instructions](#supabase-client-inventory) to check changed files locally.
 
 #### Supabase client inventory
 
 Use `bun run verify:supabase-client-inventory` for the same full check as CI.
-To regenerate the record, run
-`node --max-old-space-size=8192 scripts/verify/supabase-client-inventory.mts --write`
-and review the diff. Stage source additions, deletions and renames first.
-Both modes list sources from Git's index and read their contents from the
-working tree, including unstaged edits.
+No manifest file is committed.
 
-For quicker local feedback, append `--changed` to the script's `--check` or
-`--write` command.
+For quicker local feedback, append `--changed`:
 
 ```sh
 node --max-old-space-size=8192 scripts/verify/supabase-client-inventory.mts --check --changed
-node --max-old-space-size=8192 scripts/verify/supabase-client-inventory.mts --write --changed
 ```
 
-This mode starts with the record at the merge base with `origin/develop`.
-It follows imports and re-exports, including `export * as db from "./open"`,
-then inspects changed sources, their transitive importers and files with
-recorded read assertions. It reuses the other entries from that base,
-even when the local record has conflicts.
-CI always runs the full scan. The script also falls back to it for an
-unavailable base or record, deleted or renamed sources, shared types,
-manifests, the lockfile, TypeScript configs or the verifier itself.
-The local result depends on the imports the scanner can resolve. A stale
-entry in the base record can pass the format checks and be reused for an
-unchanged file. The full CI scan is authoritative. If you suspect drift,
-run the full check and regenerate without `--changed` if needed.
+This mode checks changed and untracked sources since the merge base with
+`origin/develop` plus their transitive importers (including namespace
+re-exports). CI always runs the full scan, and `--changed` falls back to a
+full scan when shared types, manifests, the lockfile, TypeScript configs, or
+the verifier itself changed, or when no merge base is available.
 
 ### `integrity`
 
@@ -830,9 +807,9 @@ run the full check and regenerate without `--changed` if needed.
 
 ### `lint`
 
-- _What it checks:_ Runs `bun run lint` (typed Oxlint + TSRS via `tooling/quality/lint.mts`, then `node tooling/quality/eslint-bridge.mjs all` runs the residual, Query and UI passes in parallel, checking one Query workspace at a time), then `bun run verify:comments` (the source comment ban compares parsed comment text and multiplicity per file against the base. Replacing old prose or adding a duplicate fails even at the same or a lower count. `tooling/eslint-config/comment-baseline.json` must also match the tree), then `node scripts/verify/ui-suppressions.mjs --require-base` (no new or increased shadcn allowance by file and rule, compared to the pull request base SHA, merge group base SHA or previous push SHA), then `bun run verify:service-role-clients -- --require-base` (the service-role client gate; its ceiling is compared with the base branch, and a row added, or a count raised, without a new `ruling:<ID>` token fails, as does a base that cannot be resolved; see `docs/security/tenant-guard.md`), then `bun run verify:data-boundary` (architecture/data-access boundary contract over live source; gitignored Eve `.eve`, `.nitro`, and `.output` generated trees are excluded), then `bun run verify:cms-public-sole-entry` (public CMS reads confined to the published-content reader choke-point — no raw Payload reads or `overrideAccess: true` in public code paths), then `bun run verify:message-census` (every place that can send, prepare or receive mail has a row in the message inventory, and `tooling/quality/message-census.json` matches the code), then `bun run verify:cms-override-inventory` (`overrideAccess: true` and direct `payload.db.*` calls only in the CMS service port, `apps/admin/src/cms/ports/service-port.ts`, the lock-access read and the release's pool verdict; WP6 part 2b), then `bun run verify:workspace-contract` (workspace dependency contract), then `bun run verify:bun-lock-drift` (every workspace `package.json` dependency key and range is recorded in the matching `bun.lock` `workspaces` block), then `bun run verify:eslint` (lint config contract — no legacy `.eslintrc.*` and no retired `eslint.config.*`, `.prettierrc*`, `prettier.config.*` or `biome.json[c]` file anywhere, workspace `lint` scripts call `tooling/quality/lint.mts` with `--typed`, the Query and residual commands use `tooling/quality/eslint-bridge.mjs` to reject alternative policies and implicit suppressions, and those of the five UI workspaces also call `tooling/eslint-config/lint.mjs`, `oxlint.config.mts` cross-app boundaries are active, disable directives carry tracking invariants/references, an `eslint-disable` or `eslint-enable` comment appears only where the UI bridge reads it (a `shadcn/*` rule in a UI workspace, or the vendored ReUI grid), no folder it checks holds an `.eslintignore` file (Oxlint reads one at every level), no tracked JavaScript or TypeScript file is matched by a `.gitignore` or the repository's `info/exclude` (Oxlint skips what git ignores), no source file it checks holds a block comment whose first word is `eslint`, such as `/* eslint shadcn/no-restyle: "off" */` (in a UI workspace the UI bridge would apply it as rule settings), and design-system health passes), then `bun run verify:shadcn-config` (shared shadcn config guardrails).
+- _What it checks:_ Runs `bun run lint` (typed Oxlint + TSRS via `tooling/quality/lint.mts`, then `node tooling/quality/eslint-bridge.mjs all` runs the residual, Query and UI passes in parallel, checking one Query workspace at a time), then `bun run verify:comments -- --require-base` (the git-diff source comment ban compares parsed comment text and multiplicity per changed or untracked file against the base. Replacing old prose or adding a duplicate fails even at the same or a lower count; deleting comments passes with no baseline file to regenerate), then `node scripts/verify/ui-suppressions.mjs --require-base` (no new or increased shadcn allowance by file and rule, compared to the pull request base SHA, merge group base SHA or previous push SHA), then `bun run verify:service-role-clients -- --require-base` (the service-role client gate; its ceiling is compared with the base branch, and a row added, or a count raised, without a new `ruling:<ID>` token fails, as does a base that cannot be resolved; see `docs/security/tenant-guard.md`), then `bun run verify:data-boundary` (architecture/data-access boundary contract over live source; gitignored Eve `.eve`, `.nitro`, and `.output` generated trees are excluded), then `bun run verify:cms-public-sole-entry` (public CMS reads confined to the published-content reader choke-point — no raw Payload reads or `overrideAccess: true` in public code paths), then `bun run verify:message-census` (every place that can send, prepare or receive mail has a row in the message inventory, and `tooling/quality/message-census.json` matches the code), then `bun run verify:cms-override-inventory` (`overrideAccess: true` and direct `payload.db.*` calls only in the CMS service port, `apps/admin/src/cms/ports/service-port.ts`, the lock-access read and the release's pool verdict; WP6 part 2b), then `bun run verify:workspace-contract` (workspace dependency contract), then `bun run verify:bun-lock-drift` (every workspace `package.json` dependency key and range is recorded in the matching `bun.lock` `workspaces` block), then `bun run verify:eslint` (lint config contract — no legacy `.eslintrc.*` and no retired `eslint.config.*`, `.prettierrc*`, `prettier.config.*` or `biome.json[c]` file anywhere, workspace `lint` scripts call `tooling/quality/lint.mts` with `--typed`, the Query and residual commands use `tooling/quality/eslint-bridge.mjs` to reject alternative policies and implicit suppressions, and those of the five UI workspaces also call `tooling/eslint-config/lint.mjs`, `oxlint.config.mts` cross-app boundaries are active, disable directives carry tracking invariants/references, an `eslint-disable` or `eslint-enable` comment appears only where the UI bridge reads it (a `shadcn/*` rule in a UI workspace, or the vendored ReUI grid), no folder it checks holds an `.eslintignore` file (Oxlint reads one at every level), no tracked JavaScript or TypeScript file is matched by a `.gitignore` or the repository's `info/exclude` (Oxlint skips what git ignores), no source file it checks holds a block comment whose first word is `eslint`, such as `/* eslint shadcn/no-restyle: "off" */` (in a UI workspace the UI bridge would apply it as rule settings), and design-system health passes), then `bun run verify:shadcn-config` (shared shadcn config guardrails).
 - _Why it exists:_ Enforces consistent code quality and prevents architecture, workspace, and ESLint config drift.
-- _Debug locally:_ Run each command individually: `bun run lint`, `bun run verify:comments` (after deleting comments, `bun run verify:comments -- --write` lowers the baseline), `bun run verify:ui-suppressions`, `bun run verify:service-role-clients -- --require-base` (on a branch without `origin/develop`, pass `--base <ref>`), `bun run verify:data-boundary`, `bun run verify:cms-public-sole-entry`, `bun run verify:message-census`, `bun run verify:workspace-contract`, `bun run verify:bun-lock-drift`, `bun run verify:eslint`, and `bun run verify:shadcn-config`.
+- _Debug locally:_ Run each command individually: `bun run lint`, `bun run verify:comments -- --require-base` (on a branch without `origin/develop`, pass `--base <ref>`), `bun run verify:ui-suppressions`, `bun run verify:service-role-clients -- --require-base` (on a branch without `origin/develop`, pass `--base <ref>`), `bun run verify:data-boundary`, `bun run verify:cms-public-sole-entry`, `bun run verify:message-census`, `bun run verify:workspace-contract`, `bun run verify:bun-lock-drift`, `bun run verify:eslint`, and `bun run verify:shadcn-config`.
 
 ### `typecheck`
 
@@ -870,13 +847,14 @@ workspace.
 
 ### `affected-database`
 
-- _What it checks:_ Prepares the same database as the `migrate` jobs (every migration, the Payload migrations, the seed and its counts), then runs `node scripts/verify/database-suites-for-change.mjs` on the pull request's own commits: first the real-stack suites the pull request edits, then the suites that read the whole schema (`SCHEMA_WIDE_SUITES` in the script).
+- _What it checks:_ Prepares the same database as the `migrate` jobs (every migration, the Payload migrations, the seed and its counts), replays migrations with `node scripts/verify/supabase-migrations.mjs --hosted-defaults --nosuperuser` on a disposable database on the same server (catching missing `SET LOCAL ROLE tenant_guard` ownership brackets on the PR instead of the merge queue), then runs `node scripts/verify/database-suites-for-change.mjs` on the pull request's own commits: first the real-stack suites the pull request edits, then the suites that read the whole schema (`SCHEMA_WIDE_SUITES` in the script, including the `n6-database-gate` pre-admission wrapper catalog check).
+- _Migration numbering helper:_ Before pushing or queueing a branch with new SQL migrations after `develop` advances, run `bun run db:bump-migrations` (optionally with `--after <14-digit>` or `--dry-run`) to mechanically renumber branch forward and rollback migrations above `origin/develop` and rewrite references in branch-touched files in a single pass.
 - _When it runs:_ On a same-repository pull request that leaves the long tests to the merge queue and changes `supabase/migrations/`, `supabase/seed.sql`, the Payload migrations in `apps/admin/src/migrations/` or a `*.realstack*.test.ts` file. `compilation-plan` decides, and asks for the job when it cannot read the change; the job then runs the schema-wide suites only. The job is skipped everywhere else.
 - _Gate:_ `ci-gate` needs it. When the plan asked for it, or gave no clear answer, any result but `success` fails `ci-gate`, so the change cannot join the queue.
 - _Why it exists:_ In the week to 23 December 2026, all 29 failed merge queue runs of `ci-integration.yml` failed in a database job. This check would have stopped 18 of them on the pull request. Most came from a new function or table missing from a list that a schema-wide suite keeps (AL-3450).
-- _Time:_ Preparing the database takes about two minutes and the 27 schema-wide suites a little over a minute on GitHub (estimated from their times in the merge queue). In its first ten hours, 78 runs took a median of 3.7 minutes. The longest took 24, of which one edited suite, `schema-fingerprint.realstack`, took 12. That suite is in `SLOW_SUITES` and is left to the merge queue. So are the edited suites of a change that edits more than 40.
+- _Time:_ Preparing the database takes about two minutes and the 29 schema-wide suites a little over a minute on GitHub (estimated from their times in the merge queue). In its first ten hours, 78 runs took a median of 3.7 minutes. The longest took 24, of which one edited suite, `schema-fingerprint.realstack`, took 12. That suite is in `SLOW_SUITES` and is left to the merge queue. So are the edited suites of a change that edits more than 40.
 - _What it does not cover:_ Suites the change does not edit, a change only to a helper or script that a suite reads, and one suite that leaves rows for another. The merge queue runs every suite.
-- _Keeping the list:_ Add a suite when it reads the whole catalog, needs no other suite to run first and takes a few seconds. A slower one must earn its place: `wp8a-part1` takes about 20 seconds and is listed because it failed in the queue for a migration that had not edited it. `al695-signup-terms` and `do-not-publish-targets` each undo a migration, apply it again and compare every function in three schemas, so a later migration that changes one of those functions fails them. They take about six seconds each and are listed because both failed in the queue on 26 December 2026 for a migration that had not edited them. A suite missing from the list is still run by the merge queue. `tests/unit/scripts/database-suites-for-change.test.ts` fails when a listed suite is gone or no queue job runs it.
+- _Keeping the list:_ Add a suite when it reads the whole catalog, needs no other suite to run first and takes a few seconds. A slower one must earn its place: `wp8a-part1` takes about 20 seconds and is listed because it failed in the queue for a migration that had not edited it. `al695-signup-terms` and `do-not-publish-targets` each undo a migration, apply it again and compare every function in three schemas, so a later migration that changes one of those functions fails them. They take about six seconds each and are listed because both failed in the queue on 26 December 2026 for a migration that had not edited them. `missionary-gifts-digests` takes about eight seconds and is listed because it failed in the queue on 29 December 2026 for a new function that touches a checksum and was not on its list. A suite missing from the list is still run by the merge queue. `tests/unit/scripts/database-suites-for-change.test.ts` fails when a listed suite is gone or no queue job runs it.
 - _Debug locally:_ Commit the change, set `DATABASE_URL`, `TENANT_GUARD_IT_ADMIN_DATABASE_URL` and `RELEASE_IT_ADMIN_DATABASE_URL` to a migrated and seeded throwaway database, and run `node scripts/verify/database-suites-for-change.mjs --base origin/develop`. It refuses a database that is not marked `disposable`, because the suites change rows outside their own fixtures. It compares commits, so it does not see an edit you have not committed.
 
 ### `affected-cms`
@@ -885,7 +863,7 @@ workspace.
 - _When it runs:_ On a same-repository pull request that leaves the long tests to the merge queue and changes a file in `CMS_BROWSER_INPUTS` (`scripts/verify/cms-browser-scope.mjs`): Web Studio and its Payload configuration, patches and migrations, the CMS code in `packages/`, the donor pages that show CMS content, the specs with their helpers and seeds, what starts the servers and the browser, and this job. `compilation-plan` decides, and asks for the job when it cannot read the change. The job is skipped everywhere else.
 - _Gate:_ `ci-gate` needs it. When the plan asked for it, or gave no clear answer, any result but `success` fails `ci-gate`, so the change cannot join the queue.
 - _Why it exists:_ The merge queue skips `test-e2e-cms`, so these specs ran only after a merge. Between 11 and 25 December 2026, 36 of about 43 red `CI Integration` runs on `develop` came from two pull requests that broke them, #3371 and #3731 (AL-3618). Both change files on the list.
-- _Share and time:_ 32 of the 200 merges up to 25 December 2026 change a file on the list, about one in six. Its first run, on 25 December 2026, took 17 minutes: 2.5 for the setup, 3.5 for the first step and 11 for the second, and no test needed a retry. On `develop` the same two steps take 4 to 5 and 12 to 15 minutes. The limit is 45 minutes.
+- _Share and time:_ 32 of the 200 merges up to 25 December 2026 change a file on the list, about one in six. Its first run, on 25 December 2026, took 17 minutes: 2.5 for the setup, 3.5 for the first step and 11 for the second, and no test needed a retry. On `develop` the same two steps take 7 to 10 and 11 to 17 minutes. The limit is 45 minutes.
 - _What it does not cover:_ Code that Web Studio shares with the rest of Mission Control: `proxy.ts`, the tenant and session code in `packages/auth` and `packages/database`, `next.config.ts` and `bun.lock`. Listing the proxy, tenant and session files would run the job on 6 more of those 200 merges. The push to `develop` still runs both steps on every merge.
 - _Keeping it right:_ `tests/unit/scripts/cms-browser-scope.test.ts` fails when a `@cms` spec, or a test file it loads, is not on the list. When you add code outside the listed folders that only Web Studio or the CMS pages use, add it to the list. `tests/unit/workflows/tests-once-in-merge-queue.test.ts` fails when a step here differs from the step of the same name in `test-e2e-cms`.
 - _On failure:_ Also when the job is cancelled or reaches its limit, it prints the end of both server logs and uploads `affected-cms-report` (the Playwright reports, `test-results/` and the logs), kept 7 days.
@@ -965,20 +943,7 @@ Coverage uses `@vitest/coverage-v8` matching the exact Vitest release and runs u
 All eight jobs start independently. Each rejects forks, builds the same Postgres service, applies SQL and Payload migrations, verifies their status and seeds its own database. After a successful seed every verification step runs even if an earlier proof failed. A failed proof fails its job. A failed setup or cancellation skips subsequent proofs.
 
 - `migrate-release` runs the release database, schema fingerprint and CMS roles suites. It also runs `cms:qualify --transaction-pooler` on a disposable database on the same server. The job installs PgBouncer from Ubuntu's archive, the script starts it in transaction mode for the pooling check, and with that flag a skipped check fails the run. The hosted pooler (Supavisor) is not exercised.
-- Six `migrate-program-*` jobs run the program suites. Each runs Vitest with `--no-file-parallelism`. The disk inventory test requires exactly one blocking step for each real-database file. Issue 2683 also restores the job's migrated and seeded database into a separate Postgres container.
-
-The last character **before** `.realstack.acceptance.test.ts` splits issue 2681 across four of the jobs. A new file in a listed directory joins its shard automatically.
-
-| Job                 | Whole issue directories                                                                                        | Issue 2681 ending                 |
-| ------------------- | -------------------------------------------------------------------------------------------------------------- | --------------------------------- |
-| `migrate-program-1` | 620, 2676                                                                                                      | `a` through `e`                   |
-| `migrate-program-2` | 2670–2674, 2677, 2678                                                                                          | —                                 |
-| `migrate-program-3` | 2562, 2680                                                                                                     | `f` through `r`                   |
-| `migrate-program-4` | 2675 and feature issues 669, 694, 1041, 1047, 1055, 1080, 1086, 1090, 1133, 1144, 2070, 2145, 2147, 3581, 3702 | —                                 |
-| `migrate-program-5` | 2679, 2686–2689                                                                                                | `s`                               |
-| `migrate-program-6` | 2682–2685                                                                                                      | Everything else, including digits |
-
-Replaying 14 successful merge groups from 26 December 2026 projects a drop from 20:24 to 13:08 for the median slowest program job, excluding runner wait. The extra two databases cost about 5:12 of runner time per group. See [the comparison with eight shards](../openspec/changes/rebalance-ci-test-scope/design.md#six-isolated-databases-26-december-2026). If one job starts taking much longer, measure per-file times again and move a whole pattern.
+- Six `migrate-program-*` jobs run the remaining real-database suites through `node scripts/github/run-realstack-shard.mjs <shard>/6`. The script discovers every `*.realstack*.test.ts` and `*.integration.acceptance.test.ts` file under `tests/unit/`, excludes suites already run explicitly by `migrate` and `migrate-release`, sorts them lexicographically, and partitions them deterministically across the six shards with `--no-file-parallelism` (failing closed if any shard matches zero files). New real-database suites join a shard automatically without editing workflow globs or shard pin tables. Issue 2683 also restores the job's migrated and seeded database into a separate Postgres container.
 
 ### `smoke` (needs: `migrate`)
 
@@ -1008,8 +973,8 @@ Replaying 14 successful merge groups from 26 December 2026 projects a drop from 
 The three jobs start together after browser smoke. Each has a fresh Postgres service, SQL and Payload migrations, the demo seed, CMS fixtures, and its own servers: donor on port 3005 and admin on 3030, or admin alone in `test-e2e-data-tools`. All use the hermetic Supabase placeholder and the seeded demo organization. The donor server reads published pages through Supabase, never from the admin server, so no job here covers a live release; `bun run test:e2e:public-release` does, on a real local stack. Playwright reuses the running servers.
 
 - `test-e2e` runs the demo auth preflight and `bun run test:e2e:production-gate` with a ten-minute limit. Usability, donation and Support Hub already run in Chromium in the prerequisite smoke job. The extended job covers layout, accessibility, shared controls, tenant addresses, request scope, the admin and missionary boneyards, and the missionary account frame. It uploads `playwright-report` and `test-e2e-dev-logs` on failure or cancellation.
-- `test-e2e-cms` runs `bun run test:e2e:cms --project=chromium` before `bun run test:e2e:web-studio-tenant`. The first step warms the Web Studio views. The second runs the tenant race cases with zero retries. The steps have ten and twenty minutes respectively. On failure or cancellation, `test-e2e-cms-report` contains the reports, test results and both server logs.
-- `test-e2e-data-tools` runs `bun run test:e2e:data-tools:admin`, the shell and the list of imports, before `bun run test:e2e:people-import:admin`, the journeys of a people import. The steps have ten and twenty minutes respectively, no retries, and the second runs after a failure of the first. Until 29 December 2026 they were one step of `test-e2e`, limited to fifteen minutes. That day the step stopped after 64 of its 65 tests (AL-3618): the first group had taken 5 minutes and the second more than 10. Give a new group of journeys its own step here, and split the job before its steps can add up to its limit. On failure or cancellation, `test-e2e-data-tools-report` contains the test results and the server log.
+- `test-e2e-cms` runs `bun run test:e2e:cms --project=chromium` before `bun run test:e2e:web-studio-tenant`. The first step warms the Web Studio views. The second runs the tenant race cases with zero retries. The steps have fifteen and twenty minutes respectively. The first had ten until 30 December 2026, when a slow runner stopped it after 27 of its 32 tests. On failure or cancellation, `test-e2e-cms-report` contains the reports, test results and both server logs.
+- `test-e2e-data-tools` runs `bun run test:e2e:data-tools:admin`, the shell and the list of imports, before `bun run test:e2e:people-import:admin`, a check of the shared wait for motion (`waitForMotionToEnd`) and the journeys of a people import. The steps have ten and twenty minutes respectively, no retries, and the second runs after a failure of the first. Until 29 December 2026 they were one step of `test-e2e`, limited to fifteen minutes. That day the step stopped after 64 of its 65 tests (AL-3618): the first group had taken 5 minutes and the second more than 10. Give a new group of journeys its own step here, and split the job before its steps can add up to its limit. On failure or cancellation, `test-e2e-data-tools-report` contains the test results and the server log.
 - Each job has a 45-minute limit and seven-day artifact retention. None can cancel another on a test failure.
 
 - _Artifacts:_ Auth preflight, production gate, and CMS invocations use distinct

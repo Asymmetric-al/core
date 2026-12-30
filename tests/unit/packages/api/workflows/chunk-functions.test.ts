@@ -99,6 +99,36 @@ describe("chunk recovery inside the dispatch recovery scan (AL-2547)", () => {
     expect(reportWaitingFailure).not.toHaveBeenCalled();
   });
 
+  it.each(["finishes", "fails"])(
+    "asks for waiting imports only after chunk recovery %s",
+    async (outcome) => {
+      const calls: string[] = [];
+      recoverChunks.mockImplementation(async () => {
+        await Promise.resolve();
+        calls.push("chunks settled");
+
+        if (outcome === "fails") {
+          throw new Error("lease read failed");
+        }
+
+        return chunks;
+      });
+      requestWaiting.mockImplementation(async () => {
+        calls.push("waiting");
+
+        return { requested: 0, failed: 0 };
+      });
+
+      const { error } = await execute(
+        new InngestTestEngine({ function: scanFunction }),
+      );
+
+      expect(calls).toEqual(["chunks settled", "waiting"]);
+
+      expect(error !== undefined).toBe(outcome === "fails");
+    },
+  );
+
   it.each([
     ["can't be asked for", new Error("database unavailable")],
     ["can't be sent", { requested: 0, failed: 1 }],

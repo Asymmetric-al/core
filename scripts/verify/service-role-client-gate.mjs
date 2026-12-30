@@ -958,6 +958,7 @@ export const CALLER_GUARD_MODULES = Object.freeze(
 
 export const CALLER_MEDIA_STORE_ALLOWED_EXPORTS = Object.freeze([
   "issueSignedUpload",
+  "probeCmsUpload",
   "finalizeMediaUpload",
   "readMediaVariant",
   "uploadEveReplayArtifactObject",

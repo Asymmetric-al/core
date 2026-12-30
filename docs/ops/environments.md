@@ -337,6 +337,10 @@ Create the `/api/webhooks/stripe-payment-events` destination in test mode with
   `charge.dispute.closed`, `charge.dispute.funds_withdrawn` and
   `charge.dispute.funds_reinstated`
 
+`charge.refunded` carries the total paid back for a charge, not the refunds that
+make it up. Those arrive in the other refund types. Giving checks one against
+the other, so it needs both.
+
 Stripe sends only the types a destination subscribes to, so a type left out
 causes no error in the app: its events never arrive. A monthly gift posts from
 `invoice.paid`, not from the payment intent of its invoice. The endpoint

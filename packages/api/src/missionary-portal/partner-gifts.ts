@@ -55,7 +55,7 @@ export const GET = withOperation<{ params: Promise<{ donorId: string }> }>(
 
     const [shown, { data, error }] = await Promise.all([
       giftsAreShown(sessionClient, auth.assignment, donorId),
-      sessionClient.rpc("missionary_partner_gifts", { p_donor_id: donorId }),
+      sessionClient.rpc("missionary_supporter_gifts", { p_donor_id: donorId }),
     ]);
 
     if (error) {

@@ -120,7 +120,10 @@ export {
 
 export {
   isSealedCareRefused,
+  sealedCareFileAddress,
+  sealedCareFileProblem,
   useAddSealedCareEntry,
+  useAddSealedCareFile,
   useEmergencyReviews,
   useEndEmergencyAccess,
   useHasEmergencyReviews,
@@ -134,6 +137,7 @@ export {
   useSetSealedCaseClosed,
   useStartEmergencyAccess,
   useStartSealedCase,
+  useSealedCareCaseFiles,
   useSealedCareCaseIntakes,
   useSealedCareIntake,
   useSealedCareIntakes,
@@ -305,4 +309,5 @@ export type {
   MissionaryDonorAddress,
   MissionaryDonorRow,
   MissionaryRecurringDonation,
+  UpdateRemovalMessage,
 } from "./missionary-donors";

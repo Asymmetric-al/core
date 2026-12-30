@@ -23,15 +23,6 @@ export interface WorkflowNotificationOverrides {
 
 const MONEY_AREAS = new Set(["donations", "giving"]);
 
-/**
- * Workflow Notification Policy Evaluator. Defaults prioritize donor trust,
- * money integrity, tenant-wide sync health, and stuck infrastructure:
- *
- * - dead-letter anywhere is urgent (stuck infrastructure / exhausted work)
- * - failed money workflows (donations, giving) are urgent (donor trust)
- * - everything else, including routine retryable failures and inbound email
- *   held for an administrator's routing review, stays visible
- */
 export function evaluateWorkflowNotification(
   input: {
     productArea: string;
@@ -46,14 +37,19 @@ export function evaluateWorkflowNotification(
     };
   }
 
-  // A held inbound email waits on an administrator: no staff screen routes
-  // it, so it stays visible (with who resolves it) and never counts as
-  // urgent staff work.
   if (input.state === "action_required") {
     return {
       level: "visible",
-      reason: "Held for routing review until an administrator routes it.",
+      reason: "An active Support agent can save a route for this email.",
     };
+  }
+
+  if (input.state === "needs_attention") {
+    return { level: "visible", reason: "Review the results of this import." };
+  }
+
+  if (input.state === "stopped") {
+    return { level: "visible", reason: "This import was stopped." };
   }
 
   if (input.state === "unconfirmed") {

@@ -86,6 +86,11 @@ export function dispatchTransport(
                 "mail_inbound_store",
                 "mail_delivery_apply_event",
                 "mark_tenant_email_settings_inbound_proven",
+                "inbound_email_dispatch_state",
+                "inbound_email_record_dispatch_body",
+                "inbound_email_review_dispatch",
+                "inbound_email_route_dispatch",
+                "inbound_email_ensure_routing_review",
                 "inbound_email_record_body",
                 "inbound_email_record_routing_failure",
                 "inbound_email_record_attachments",
@@ -295,6 +300,22 @@ function summaryTransport(
 
     if (origin !== FAKE_SUPABASE_URL) {
       throw new Error("Unexpected summary origin");
+    }
+
+    if (
+      pathname === "/rest/v1/rpc/admin_inbound_processing_issues" &&
+      init?.method === "POST"
+    ) {
+      const params = z
+        .object({ p_tenant_id: z.guid(), p_after_id: z.guid().nullable() })
+        .parse(await new Response(init.body).json());
+
+      const { data, error } = await session.rpc(
+        "admin_inbound_processing_issues",
+        params,
+      );
+
+      return Response.json(error ?? data, { status: error ? 400 : 200 });
     }
 
     if (pathname === "/rest/v1/rpc/admin_workflow_run_summaries") {

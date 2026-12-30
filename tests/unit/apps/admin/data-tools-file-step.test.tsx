@@ -64,6 +64,7 @@ const DRAFT: ImportAnswer = {
   outcomes: NO_OUTCOMES,
   whatChanged: null,
   accessEnds: null,
+  end: null,
   confirmUnchecked: false,
   leftOut: [],
   notWritten: [],
@@ -330,40 +331,72 @@ describe("#2558 before a file is chosen", () => {
   it("says which types it takes, and the limit of the published profile", async () => {
     await open();
 
-    expect(screen.getByText("CSV, TSV or text files")).toBeDefined();
-    expect(screen.getByText("Up to 2 GB")).toBeDefined();
+    expect(
+      screen.getByText("CSV, TSV, text or Excel (.xlsx) files"),
+    ).toBeDefined();
+    expect(
+      screen.getByText("Up to 2 GB. Excel files up to 50 MB."),
+    ).toBeDefined();
   });
 
-  it.each(["people.xlsx", "people.pdf"])(
-    "refuses %s with the types it takes, and sends nothing",
-    async (name) => {
+  it.each([
+    [
+      "people.pdf",
+      "We can't read this type of file. Choose a CSV, TSV, text or Excel (.xlsx) file.",
+    ],
+    ...["people.xls", "People.XLSM", "people.ods"].map(
+      (name) =>
+        [
+          name,
+          "We can't read this kind of spreadsheet file. Save it as .xlsx.",
+        ] as const,
+    ),
+  ] as const)(
+    "refuses %s with its own next step, and sends nothing",
+    async (name, sentence) => {
       await open();
       await give(10, name);
 
-      expect(
-        screen.getByText(
-          "We can't read this type of file. Choose a CSV, TSV or text file.",
-        ),
-      ).toBeDefined();
+      expect(screen.getByText(sentence)).toBeDefined();
       expect(requests("POST file")).toEqual([]);
     },
   );
 
-  it("refuses a file over the limit with both sizes, and sends nothing", async () => {
+  it.each([
+    ["gifts.csv", 2_400_000_000, /^This file is 2\.4 GB\. The limit is 2 GB\./],
+    ["gifts.xlsx", 50_000_001, /^This file is 50\.1 MB\. The limit is 50 MB\./],
+  ])(
+    "refuses %s over its limit with both sizes, and sends nothing",
+    async (name, size, sentence) => {
+      await open();
+
+      const file = new File(["a"], name);
+      Object.defineProperty(file, "size", { value: size });
+      fireEvent.change(
+        document.querySelector('input[type="file"]') ?? document.body,
+        { target: { files: [file] } },
+      );
+      await pass();
+
+      expect(screen.getByText(sentence)).toBeDefined();
+      expect(requests("POST file")).toEqual([]);
+    },
+  );
+
+  it("sends an Excel file of exactly 50 MB", async () => {
     await open();
 
-    const file = new File(["a"], "gifts.csv");
-    Object.defineProperty(file, "size", { value: 2_400_000_000 });
-    fireEvent.change(
-      document.querySelector('input[type="file"]') ?? document.body,
-      { target: { files: [file] } },
-    );
-    await pass();
+    const file = new File(["a"], "gifts.xlsx");
+    Object.defineProperty(file, "size", { value: 50_000_000 });
+    await giveFile(file);
 
-    expect(
-      screen.getByText(/^This file is 2\.4 GB\. The limit is 2 GB\./),
-    ).toBeDefined();
-    expect(requests("POST file")).toEqual([]);
+    const [sent, ...others] = requests("POST file");
+
+    expect(others).toEqual([]);
+    expect(JSON.parse(sent?.body ?? "{}")).toMatchObject({
+      fileName: "gifts.xlsx",
+      sizeBytes: 50_000_000,
+    });
   });
 });
 
@@ -381,9 +414,7 @@ describe("#2558 two files at once", () => {
     );
     await pass();
 
-    expect(
-      screen.getByText("We take one CSV, TSV or text file at a time."),
-    ).toBeDefined();
+    expect(screen.getByText("We take one file at a time.")).toBeDefined();
     expect(screen.queryByText(/^We can't read this type/)).toBeNull();
   });
 });
@@ -1012,6 +1043,7 @@ describe("#2558 sending a file", () => {
     const columns = {
       headerRow: 1,
       separator: "," as const,
+      sheet: null,
       confirmed: false,
       columns: [],
     };
@@ -1263,6 +1295,7 @@ describe("#2558 a file that is there", () => {
                   mapping: {
                     headerRow: 2,
                     separator: ",",
+                    sheet: null,
                     confirmed: false,
                     columns: [],
                   },
@@ -1331,6 +1364,7 @@ describe("#2558 a file that is there", () => {
             rows: 2,
             columns: 2,
             sheet: "One",
+            formulas: null,
             text: "Unicode (UTF-8)",
           },
         },
@@ -1402,6 +1436,7 @@ describe("#2558 a file that is there", () => {
             lockedFields: [],
             mapping: {
               headerRow: 1,
+              sheet: null,
               confirmed: false,
               columns: [],
               separator: ",",

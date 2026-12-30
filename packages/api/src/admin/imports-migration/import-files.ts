@@ -18,12 +18,17 @@ import type {
   ImportTextErrorCode,
   ImportTextOptions,
   ImportTextResult,
+  ImportTextRow,
   ImportTextSeparator,
 } from "@asym/lib/import/text";
 
 import { readAs } from "./column-use";
-import { createHeaderReads } from "./header-reads";
-import type { FileFacts, StoredFile } from "./import-file-records";
+import type {
+  FileFacts,
+  FileSheet,
+  FirstRow,
+  StoredFile,
+} from "./import-file-records";
 import type {
   ImportOwners,
   PeopleField,
@@ -31,14 +36,23 @@ import type {
   SealedFile,
 } from "./import-owners";
 import type { ImportMapping } from "./import-records";
+import { listSheets, readSheet, readSheetFacts } from "./import-workbook";
+import type { SheetOptions, WorkbookCode } from "./import-workbook";
 import type { OutcomeCode } from "./outcome-codes";
+import { readRowFacts } from "./row-facts";
+import type { Read } from "./row-facts";
 import { refuse } from "./source-binding-ports";
 import type { Refused } from "./source-binding-ports";
 
 export const PROFILE = "staff-import";
 
+type ReaderCode = ImportTextErrorCode | WorkbookCode | "first_rows_too_large";
+
+type Keep = (() => Promise<void>) | undefined;
+
 const READER_CODES = {
   encoding_unknown: "file_not_readable",
+  first_rows_too_large: "first_rows_too_large",
   rows_exceeded: "file_over_limits",
   slots_exceeded: "file_over_limits",
   cell_exceeded: "file_over_limits",
@@ -46,9 +60,26 @@ const READER_CODES = {
   row_exceeded: "file_over_limits",
   columns_unresolved: "columns_not_confirmed",
   review_stale: "changed_elsewhere",
-} as const satisfies Readonly<Record<ImportTextErrorCode, OutcomeCode>>;
+  archive_damaged: "excel_file_damaged",
+  archive_unsafe: "excel_file_damaged",
+  archive_unsupported: "excel_format_not_readable",
+  expansion_exceeded: "excel_file_unpacks_too_large",
+  file_too_large: "excel_file_too_large",
+  members_exceeded: "excel_file_has_too_many_parts",
+  not_a_workbook: "not_an_excel_file",
+  ratio_exceeded: "excel_file_packed_too_tightly",
+  sheet_unknown: "changed_elsewhere",
+  tables_exceeded: "file_over_limits",
+  text_exceeded: "file_over_limits",
+  workbook_binary: "excel_format_not_readable",
+  workbook_damaged: "excel_file_damaged",
+  workbook_macros: "excel_format_not_readable",
+  workbook_old_or_encrypted: "excel_format_not_readable",
+  workbook_strict: "excel_format_not_readable",
+  xml_unsafe: "excel_file_damaged",
+} as const satisfies Readonly<Record<ReaderCode, OutcomeCode>>;
 
-export const readerRefusal = (code: ImportTextErrorCode): Refused =>
+export const readerRefusal = (code: ReaderCode): Refused =>
   refuse(READER_CODES[code]);
 
 const targetFields = (fields: readonly PeopleField[]) =>
@@ -70,8 +101,15 @@ export interface CleanFile {
     readonly sourceDigest: string;
     readonly parts: AsyncIterable<Uint8Array>;
   };
+  readonly bytes: () => Promise<Uint8Array | undefined>;
   readonly isChanged: () => boolean;
+  readonly isWorkbook: () => boolean;
+  readonly keep: Keep;
 }
+
+export type UnreadFile = Refused & {
+  readonly sheets?: readonly FileSheet[] | undefined;
+};
 
 export function acceptFile(
   type: ImportFileType,
@@ -101,11 +139,11 @@ export function acceptFile(
     return check;
   }
 
-  return refuse(
-    check.code === "file_too_large"
-      ? "file_too_large"
-      : "file_type_not_readable",
-  );
+  if (check.code !== "file_too_large") {
+    return refuse("file_type_not_readable");
+  }
+
+  return refuse(type === "xlsx" ? "excel_file_too_large" : "file_too_large");
 }
 
 export function brokenRule(
@@ -162,10 +200,84 @@ async function* comparedParts(
   }
 }
 
+const SIGNATURE_BYTES = 8;
+
+const WORKBOOK_SIGNATURES = [
+  [0x50, 0x4b, 0x03, 0x04],
+  [0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1],
+];
+
+const startsAsWorkbook = (start: Uint8Array) =>
+  WORKBOOK_SIGNATURES.some((signature) =>
+    signature.every((byte, index) => start[index] === byte),
+  );
+
+async function* textOnly(
+  parts: AsyncIterable<Uint8Array>,
+  report: () => void,
+): AsyncGenerator<Uint8Array, void> {
+  let start: Uint8Array | undefined = new Uint8Array(0);
+
+  for await (const part of parts) {
+    if (start === undefined) {
+      yield part;
+
+      continue;
+    }
+
+    start = Buffer.concat([start, part]);
+
+    if (start.byteLength < SIGNATURE_BYTES) {
+      continue;
+    }
+
+    if (startsAsWorkbook(start)) {
+      report();
+
+      return;
+    }
+
+    yield start;
+
+    start = undefined;
+  }
+
+  if (start !== undefined && start.byteLength > 0) {
+    yield start;
+  }
+}
+
+async function* keptAlive(
+  parts: AsyncIterable<Uint8Array>,
+  keep: Keep,
+): AsyncGenerator<Uint8Array, void> {
+  for await (const part of parts) {
+    await keep?.();
+
+    yield part;
+  }
+}
+
+async function gathered(
+  parts: AsyncIterable<Uint8Array>,
+  sizeBytes: number,
+): Promise<Uint8Array> {
+  const whole = new Uint8Array(sizeBytes);
+  let from = 0;
+
+  for await (const part of parts) {
+    whole.set(part, from);
+    from += part.byteLength;
+  }
+
+  return whole;
+}
+
 export async function openCleanFile(
   { custody }: Pick<ImportOwners, "custody">,
   stored: StoredFile | undefined,
   fields: readonly PeopleField[],
+  keep?: Keep,
 ): Promise<CleanFile | Refused> {
   if (
     stored === undefined ||
@@ -202,6 +314,19 @@ export async function openCleanFile(
   }
 
   let changed = false;
+  let workbook = false;
+  let whole: Promise<Uint8Array | undefined> | undefined;
+
+  const compared = () =>
+    comparedParts(keptAlive(custody.read(held), keep), stored, () => {
+      changed = true;
+    });
+
+  const readWhole = async () => {
+    const bytes = await gathered(compared(), stored.sizeBytes);
+
+    return changed ? undefined : bytes;
+  };
 
   return {
     digest: verdict.digest,
@@ -211,11 +336,18 @@ export async function openCleanFile(
       sourceRef: stored.id,
       sizeBytes: stored.sizeBytes,
       sourceDigest: verdict.digest,
-      parts: comparedParts(custody.read(held), stored, () => {
-        changed = true;
+      parts: textOnly(compared(), () => {
+        workbook = true;
       }),
     }),
+    bytes: async () => {
+      whole ??= readWhole();
+
+      return await whole;
+    },
     isChanged: () => changed,
+    isWorkbook: () => workbook,
+    keep,
   };
 }
 
@@ -230,19 +362,18 @@ export const chosenEncoding = ({
 }: Pick<StoredFile, "encoding">): ImportTextOptions["encoding"] =>
   encoding === "windows-1252" ? encoding : undefined;
 
-async function inItsEncoding<Value>(
-  { stored, isChanged }: CleanFile,
-  read: (
-    encoding: ImportTextOptions["encoding"],
-  ) => Promise<ImportTextResult<Value>>,
-): Promise<ImportTextResult<Value>> {
+async function inItsEncoding<Value, Code extends string>(
+  { stored, isChanged, isWorkbook }: CleanFile,
+  read: (encoding: ImportTextOptions["encoding"]) => Promise<Read<Value, Code>>,
+): Promise<Read<Value, Code>> {
   const known = chosenEncoding(stored);
   const first = await read(known);
 
   return known === undefined &&
     !first.ok &&
     first.code === "encoding_unknown" &&
-    !isChanged()
+    !isChanged() &&
+    !isWorkbook()
     ? await read("windows-1252")
     : first;
 }
@@ -261,71 +392,22 @@ function sampleOf(cell: string): string {
 }
 
 async function readAll(
-  { accepted, source }: CleanFile,
+  { accepted, source, keep }: CleanFile,
   separator: ImportTextSeparator,
   encoding: ImportTextOptions["encoding"],
-  keep?: () => Promise<void>,
-): Promise<ImportTextResult<FileFacts>> {
-  const columnEnds: number[] = [];
-  const headers = createHeaderReads(accepted.target.bounds.maxRows);
+): Promise<Read<FileFacts, ImportTextErrorCode | "first_rows_too_large">> {
   const samples = new Map<string, string>();
 
-  for await (const group of readFrom(accepted, source, {
-    separator,
-    headerRow: "discover",
-    encoding,
-  })) {
-    if (!group.ok) {
-      return group;
-    }
-
-    if (group.value.kind === "end") {
-      const { rowCount, encoding: read } = group.value.text;
-      const headerReads = await headers.found(rowCount, columnEnds, keep);
-
-      if (
-        headerReads.some(
-          (header) => "code" in header && header.code === "file_over_limits",
-        ) &&
-        !headerReads.some(
-          (header) => "rowCount" in header && header.rowCount > 0,
-        )
-      ) {
-        return { ok: false, code: "rows_exceeded" };
-      }
-
-      return {
-        ok: true,
-        value: {
-          separator,
-          encoding: read,
-          rowCount,
-          columnEnds,
-          headerReads,
-          samples: hideLongNumbers([
-            ...headers.offered(),
-            [...samples.values()],
-          ])
-            .slice(-1)
-            .flatMap((cells) => cells.map(sampleOf)),
-        },
-      };
-    }
-
-    headers.add(group.value.rows);
-
-    for (const { ordinal, cells } of group.value.rows) {
-      for (const [index, cell] of cells.entries()) {
-        if (cell.trim() === "") {
-          continue;
-        }
-
-        while (columnEnds.length <= index) {
-          columnEnds.push(0);
-        }
-
-        columnEnds[index] = ordinal;
-
+  const read = await readRowFacts(
+    readFrom(accepted, source, {
+      separator,
+      headerRow: "discover",
+      encoding,
+    }),
+    {
+      accepted,
+      keep,
+      seen: (cell) => {
         if (
           encoding !== undefined &&
           samples.size < SAMPLES &&
@@ -333,18 +415,35 @@ async function readAll(
         ) {
           samples.set(sampleOf(cell), cell);
         }
-      }
-    }
+      },
+    },
+  );
+
+  if (!read.ok) {
+    return read;
   }
 
-  return { ok: false, code: "encoding_unknown" };
+  const { end, offered, ...facts } = read.value;
+
+  return {
+    ok: true,
+    value: {
+      ...facts,
+      separator,
+      encoding: end.encoding,
+      samples: hideLongNumbers([...offered, [...samples.values()]])
+        .slice(-1)
+        .flatMap((cells) => cells.map(sampleOf)),
+    },
+  };
 }
 
 async function readWith(
   file: CleanFile,
   encoding: ImportTextOptions["encoding"],
-  keep?: () => Promise<void>,
-): Promise<ImportTextResult<FileFacts | null>> {
+): Promise<
+  Read<FileFacts | null, ImportTextErrorCode | "first_rows_too_large">
+> {
   const { accepted, source, stored } = file;
 
   const separator =
@@ -358,17 +457,90 @@ async function readWith(
 
   return separator.value === null
     ? { ok: true, value: null }
-    : await readAll(file, separator.value, encoding, keep);
+    : await readAll(file, separator.value, encoding);
+}
+
+const onlySheet = (sheets: readonly FileSheet[]): number | undefined => {
+  const [sheet, ...others] = sheets;
+
+  return others.length === 0 && sheet?.hidden === false
+    ? sheet.ordinal
+    : undefined;
+};
+
+const ANOTHER_SHEET_MAY_FIT: ReadonlySet<ReaderCode> = new Set([
+  "first_rows_too_large",
+  "rows_exceeded",
+  "slots_exceeded",
+  "text_exceeded",
+] as const);
+
+async function readWorkbook({
+  accepted,
+  stored,
+  source,
+  bytes,
+  keep,
+}: CleanFile): Promise<FileFacts | UnreadFile> {
+  const whole = await bytes();
+
+  if (whole === undefined) {
+    return refuse("file_not_safe");
+  }
+
+  const { sourceRef, sourceDigest } = source();
+  const workbook = { sourceRef, sourceDigest, bytes: whole };
+  const listed = await listSheets(accepted, workbook, keep);
+
+  if (!listed.ok) {
+    return readerRefusal(listed.code);
+  }
+
+  const sheets = listed.value;
+
+  if (sheets.length === 0) {
+    return refuse("nothing_to_add");
+  }
+
+  const chosen = stored.sheet ?? onlySheet(sheets);
+
+  if (!sheets.some(({ ordinal }) => ordinal === chosen)) {
+    return { ...refuse("sheet_needed"), sheets };
+  }
+
+  const sheet = chosen ?? 0;
+  const read = await readSheetFacts(accepted, workbook, sheet, keep);
+
+  if (read.ok) {
+    return read.value.rowCount === 0
+      ? { ...refuse("nothing_to_add"), sheets }
+      : { ...read.value, sheet, sheets };
+  }
+
+  if (read.code === "columns_unresolved") {
+    return { ...refuse("nothing_to_add"), sheets };
+  }
+
+  return ANOTHER_SHEET_MAY_FIT.has(read.code)
+    ? { ...readerRefusal(read.code), sheets }
+    : readerRefusal(read.code);
 }
 
 export async function readFacts(
   file: CleanFile,
-  keep?: () => Promise<void>,
-): Promise<FileFacts | Refused> {
+): Promise<FileFacts | UnreadFile> {
+  if (file.accepted.type === "xlsx") {
+    return await readWorkbook(file);
+  }
+
   const read = await inItsEncoding(
     file,
-    async (encoding) => await readWith(file, encoding, keep),
+    async (encoding) => await readWith(file, encoding),
   );
+
+  if (file.isWorkbook()) {
+    return refuse("excel_file_named_as_text");
+  }
 
   if (file.isChanged()) {
     return refuse("file_not_safe");
@@ -421,24 +593,53 @@ export async function readHeadings(
 
   const names = read.value.find(({ ordinal }) => ordinal === headerRow)?.cells;
 
-  return names?.length === width ? names : refuse("file_not_safe");
+  return names !== undefined &&
+    names.length >= width &&
+    names.slice(width).every((cell) => cell.trim() === "")
+    ? names
+    : refuse("file_not_safe");
+}
+
+async function* sheetOf(
+  { accepted, source, bytes, keep }: CleanFile,
+  options: SheetOptions,
+) {
+  const whole = await bytes();
+
+  if (whole === undefined) {
+    yield { ok: false, code: "archive_damaged" } as const;
+
+    return;
+  }
+
+  const { sourceRef, sourceDigest } = source();
+
+  yield* readSheet(
+    accepted,
+    { sourceRef, sourceDigest, bytes: whole },
+    options,
+    keep,
+  );
 }
 
 export const planFile = async (
-  { accepted, source }: CleanFile,
-  options: ImportTextOptions,
+  file: CleanFile,
+  { headerRow, sheet, separator, encoding }: ImportMapping,
   review: ImportStagedPlanReview,
-) => await planInParts(() => readFrom(accepted, source, options), review);
+) => {
+  if (sheet !== undefined) {
+    return await planInParts<ReaderCode>(
+      () => sheetOf(file, { sheet: sheet.ordinal, headerRow }),
+      review,
+    );
+  }
 
-export const optionsOf = ({
-  separator,
-  headerRow,
-  encoding,
-}: Omit<ImportMapping, "version">): ImportTextOptions => ({
-  separator,
-  headerRow,
-  encoding,
-});
+  return await planInParts<ReaderCode>(
+    () =>
+      readFrom(file.accepted, file.source, { separator, headerRow, encoding }),
+    review,
+  );
+};
 
 export const requiredKeys = ({ fields }: PeopleFieldCatalog) =>
   fields.flatMap(({ key, required }) => (required ? [key] : []));
@@ -469,21 +670,23 @@ export const reviewOf = (
 
 export interface FileStart {
   readonly separator: ImportTextSeparator | null;
-  readonly rows: readonly {
-    readonly row: number;
-    readonly cells: readonly string[];
-  }[];
+  readonly rows: readonly FirstRow[];
 }
+
+export const holdsSheets = ({ accepted }: CleanFile): boolean =>
+  accepted.type === "xlsx";
 
 const proposed = async (
   accepted: ImportFileAccepted,
   source: CleanFile["source"],
   encoding: ImportTextOptions["encoding"],
-) =>
-  await proposeSeparatorInParts(source(), {
-    fileType: accepted.type,
-    encoding,
-  });
+): Promise<ImportTextResult<ImportTextSeparator | null>> =>
+  accepted.type === "xlsx"
+    ? { ok: true, value: null }
+    : await proposeSeparatorInParts(source(), {
+        fileType: accepted.type,
+        encoding,
+      });
 
 const firstRows = async (
   accepted: ImportFileAccepted,
@@ -496,6 +699,35 @@ const firstRows = async (
     ? ({ ok: true, value: read.value.slice(0, HEADER_ROWS_OFFERED) } as const)
     : read;
 };
+
+function activeStartColumns(
+  rows: readonly ImportTextRow[],
+  columnEnds: readonly number[] | undefined,
+): readonly number[] {
+  if (columnEnds !== undefined) {
+    const active: number[] = [];
+
+    for (const [index, end] of columnEnds.entries()) {
+      if (end > 0) {
+        active.push(index);
+      }
+    }
+
+    return active;
+  }
+
+  const seen = new Set<number>();
+
+  for (const { cells } of rows) {
+    for (const [index, cell] of cells.entries()) {
+      if (cell.trim() !== "") {
+        seen.add(index);
+      }
+    }
+  }
+
+  return [...seen].sort((left, right) => left - right);
+}
 
 async function readStart(
   { accepted, source, stored }: CleanFile,
@@ -526,7 +758,26 @@ async function readStart(
     return read;
   }
 
-  const shown = hideLongNumbers(read.value.map(({ cells }) => cells));
+  const active = activeStartColumns(
+    read.value,
+    proposal.value === stored.separator ? stored.columnEnds : undefined,
+  );
+
+  const shown = hideLongNumbers(
+    read.value.map(({ cells }) => {
+      const kept: string[] = [];
+
+      for (const index of active) {
+        if (index >= cells.length) {
+          break;
+        }
+
+        kept.push(cells[index] ?? "");
+      }
+
+      return kept;
+    }),
+  );
 
   return {
     ok: true,
@@ -551,6 +802,10 @@ export async function readFileStart(
 
   if (file.isChanged()) {
     return refuse("file_not_safe");
+  }
+
+  if (file.isWorkbook()) {
+    return refuse("excel_file_named_as_text");
   }
 
   return read.ok ? read.value : readerRefusal(read.code);

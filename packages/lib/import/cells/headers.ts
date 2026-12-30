@@ -345,7 +345,18 @@ export interface Heading {
   readonly isCardName: boolean;
 }
 
+const BLANK_HEADING: Heading = {
+  kind: undefined,
+  bare: "other",
+  isBankName: false,
+  isCardName: false,
+};
+
 export function readHeading(cell: string): Heading {
+  if (cell.trim() === "") {
+    return BLANK_HEADING;
+  }
+
   const header = cell
     .replaceAll(/\s+/gu, " ")
     .replaceAll(/([()])(?: ?\1)+/gu, "$1")

@@ -73,26 +73,36 @@ async function readProtection(
   };
 }
 
+export async function protectionAmong(
+  owners: ProtectionOwners,
+  actingPerson: AccessSubject,
+  recordIds: readonly string[],
+): Promise<{
+  readonly isSeen: (id: string) => boolean;
+  readonly isProtected: (id: string) => boolean;
+}> {
+  const { sights, guarded } =
+    recordIds.length === 0
+      ? { sights: new Map(), guarded: new Set<string>() }
+      : await readProtection(owners, actingPerson, recordIds);
+
+  const isSeen = (id: string) => seesMatch({ record_id: id }, sights);
+
+  return { isSeen, isProtected: (id) => guarded.has(id) || !isSeen(id) };
+}
+
 export async function protectedAmong(
   owners: ProtectionOwners,
   actingPerson: AccessSubject,
   recordIds: readonly string[],
 ): Promise<ReadonlySet<string>> {
-  if (recordIds.length === 0) {
-    return new Set();
-  }
-
-  const { sights, guarded } = await readProtection(
+  const { isProtected } = await protectionAmong(
     owners,
     actingPerson,
     recordIds,
   );
 
-  return new Set(
-    recordIds.filter(
-      (id) => guarded.has(id) || !seesMatch({ record_id: id }, sights),
-    ),
-  );
+  return new Set(recordIds.filter(isProtected));
 }
 
 export async function holdRows(

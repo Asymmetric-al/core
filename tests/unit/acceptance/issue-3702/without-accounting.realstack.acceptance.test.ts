@@ -2,6 +2,8 @@ import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { copyOfDatabase } from "../issue-1041/accounting-effects-harness";
+import { backendPid, waitsOrSettles } from "../issue-2678/harness";
+import { readRowId } from "../issue-2681/postgres-result";
 import { ledgerKit } from "../issue-2681/void-order-line-names-harness";
 import {
   callEntries,
@@ -124,6 +126,61 @@ describe.runIf(enabled)(
         });
       },
     );
+
+    it("waits for the table lock before changing the accounting root's grants", async () => {
+      const holder = new Client({ connectionString: copy.url });
+      await holder.connect();
+
+      try {
+        const waiter = await backendPid(db);
+        const blocker = await backendPid(holder);
+        await holder.query(`
+          BEGIN;
+          LOCK TABLE public.accounting_roots IN SHARE UPDATE EXCLUSIVE MODE;
+          LOCK TABLE public.accounting_roots IN ACCESS SHARE MODE`);
+
+        const root = readRowId(
+          (
+            await holder.query(`
+              SELECT oid::text AS id FROM pg_class
+               WHERE oid = 'public.accounting_roots'::regclass
+                 AND has_table_privilege('tenant_guard', oid, 'SELECT')`)
+          ).rows[0],
+        );
+
+        const removal = rolledBack(db, async () => {
+          await gone();
+          await expect(
+            db.query(
+              "SELECT has_table_privilege('tenant_guard', $1::oid, 'SELECT, INSERT') AS allowed",
+              [root],
+            ),
+          ).resolves.toMatchObject({ rows: [{ allowed: false }] });
+        });
+
+        try {
+          await expect(
+            waitsOrSettles(holder, removal, waiter, blocker),
+          ).resolves.toBe("waiting");
+          await expect(
+            holder.query(
+              `SELECT 1 FROM pg_locks
+                WHERE pid = $1 AND relation = $2 AND NOT granted
+                  AND mode = 'AccessExclusiveLock'`,
+              [waiter, root],
+            ),
+          ).resolves.toMatchObject({ rowCount: 1 });
+          await holder.query(
+            "REVOKE SELECT ON public.accounting_roots FROM tenant_guard",
+          );
+        } finally {
+          await holder.query("ROLLBACK");
+          await removal;
+        }
+      } finally {
+        await holder.end();
+      }
+    });
 
     it("posts a gift without waiting while an entry for the same entity is being posted", async () => {
       const giving = new Client({ connectionString: copy.url });

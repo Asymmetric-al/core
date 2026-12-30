@@ -1,144 +1,30 @@
-import { readFileSync, realpathSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { readFileSync, realpathSync, statSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { reuiDataGridFiles } from "./reui-data-grid-exceptions.mjs";
-import { uiWorkspaces } from "./ui-workspaces.mjs";
+import {
+  git,
+  parseNameStatus,
+  resolveQualityBase,
+} from "../../scripts/lib/quality-base.mjs";
+import { commentsIn } from "../../scripts/lib/read-comments.mjs";
+import {
+  bannedComments,
+  commentKey,
+  inCommentBanScope,
+} from "./comment-classification.mjs";
+
+export {
+  ESLINT_DIRECTIVE,
+  bannedComments,
+  commentKey,
+  eslintDirectiveIsRead,
+  eslintDirectiveRules,
+  inCommentBanScope,
+} from "./comment-classification.mjs";
 
 const repositoryRoot = fileURLToPath(new URL("../../", import.meta.url));
-
-export const commentBaselineFile =
-  "tooling/eslint-config/comment-baseline.json";
-
-const SOURCE_FILE = /\.(?:[cm]?[jt]s|[jt]sx)$/;
-const JAVASCRIPT_FILE = /\.(?:[cm]?js|jsx)$/;
-const BANNED_TREES = /^(?:(?:apps|packages|scripts|tooling|tests)\/|[^/]+$)/;
-
-const GENERATED_OR_DATA = [
-  /(?:^|\/)fixtures\//,
-  /^apps\/[^/]+\/public\//,
-  /\.generated\.[^/]+$/,
-  /(?:^|\/)next-env\.d\.ts$/,
-  /^apps\/admin\/payload-types\.ts$/,
-  /^apps\/admin\/app\/\(payload\)\/web-studio\/importMap\.js$/,
-  /^apps\/admin\/src\/migrations\//,
-  /^apps\/[^/]+\/bones\//,
-];
-
-export const ESLINT_DIRECTIVE =
-  /^\s*eslint-(?:disable(?:-next-line|-line)?|enable)(?=\s|$)/;
-
-const ESLINT_LINE_DIRECTIVE = /^\s*eslint-disable(?:-next-line|-line)(?=\s|$)/;
-
-const SHADCN_RULE = /^shadcn\/[\w-]+$/;
-
-const vendoredGrid = new Set(
-  reuiDataGridFiles.map((file) => `packages/ui/${file}`),
-);
-
-const DIRECTIVES = [
-  /^\s*(?:oxlint|react-doctor)-(?:disable|enable)(?:-next-line|-line)?(?:\s|$)/,
-  /^\s*@ts-(?:expect-error|ignore|nocheck|check)\b/,
-  /^\/\s*<(?:reference|amd-module|amd-dependency)\s/,
-  /^\s*(?:prettier|oxfmt)-ignore\b/,
-  /^\s*\*?\s*@(?:vitest|jest)-environment(?:-options)?\s/,
-  /^\s*@vite-ignore\s*$/,
-  /^\s*(?:webpack|turbopack)[A-Z]\w*:/,
-  /^\s*(?:v8|c8|istanbul)\s+ignore\b/,
-  /^\s*[@#]__(?:PURE|NO_SIDE_EFFECTS)__\s*$/,
-  /^\s*\*?\s*@jsx(?:ImportSource|Runtime|Frag)?\s/,
-];
-
-const BLOCK_DIRECTIVES = [
-  /^\s*eslint(?:-env)?\s/,
-  /^\s*globals?\s/,
-  /^\s*exported\s/,
-  /^!/,
-  /^\*?[\s*]*@(?:license|preserve)\b/,
-];
-
-const DEPRECATION = /^\*[^]*@deprecated\b/;
-
-const JSDOC_TYPE =
-  /^\*[^]*@(?:type|typedef|import|satisfies|template|callback|overload|param|arg|argument|returns?|this|enum|extends|augments|implements|property|prop)\b\s*\{|^\*[^]*@(?:typedef|import|template|overload|readonly|override)\b/;
-
-export function inCommentBanScope(file) {
-  return (
-    !file.startsWith("../") &&
-    SOURCE_FILE.test(file) &&
-    BANNED_TREES.test(file) &&
-    !GENERATED_OR_DATA.some((pattern) => pattern.test(file))
-  );
-}
-
-export function eslintDirectiveRules(value) {
-  const match = ESLINT_DIRECTIVE.exec(value);
-
-  if (!match) {
-    return [];
-  }
-
-  const [names] = value.slice(match[0].length).split(/\s-{2,}\s|\s-{2,}$/u);
-
-  return names
-    .split(",")
-    .map((name) => name.trim())
-    .filter((name) => name !== "");
-}
-
-export function eslintDirectiveIsRead(value, file, type = "Block") {
-  if (!ESLINT_DIRECTIVE.test(value)) {
-    return false;
-  }
-
-  if (type !== "Block" && !ESLINT_LINE_DIRECTIVE.test(value)) {
-    return false;
-  }
-
-  const normalized = file.replaceAll("\\", "/");
-
-  if (vendoredGrid.has(normalized)) {
-    return true;
-  }
-
-  if (
-    !uiWorkspaces.some((workspace) => normalized.startsWith(`${workspace}/`))
-  ) {
-    return false;
-  }
-
-  const rules = eslintDirectiveRules(value);
-
-  return rules.length > 0 && rules.every((rule) => SHADCN_RULE.test(rule));
-}
-
-function isMachineRead(comment, file) {
-  if (comment.type === "Shebang") {
-    return true;
-  }
-
-  if (ESLINT_DIRECTIVE.test(comment.value)) {
-    return eslintDirectiveIsRead(comment.value, file, comment.type);
-  }
-
-  if (DIRECTIVES.some((pattern) => pattern.test(comment.value))) {
-    return true;
-  }
-
-  if (comment.type !== "Block") {
-    return false;
-  }
-
-  return (
-    BLOCK_DIRECTIVES.some((pattern) => pattern.test(comment.value)) ||
-    DEPRECATION.test(comment.value) ||
-    (JAVASCRIPT_FILE.test(file) && JSDOC_TYPE.test(comment.value))
-  );
-}
-
-export function bannedComments(comments, file) {
-  return comments.filter((comment) => !isMachineRead(comment, file));
-}
 
 function repositoryFile(root, filename) {
   const relative = path.relative(root, path.resolve(root, filename));
@@ -156,20 +42,281 @@ function repositoryFile(root, filename) {
   }
 }
 
-export function readCommentBaseline(root = repositoryRoot) {
-  return JSON.parse(
-    readFileSync(path.join(root, commentBaselineFile), "utf-8"),
+function resolveGitDirs(root) {
+  try {
+    const lines = git(root, [
+      "rev-parse",
+      "--is-inside-work-tree",
+      "--git-dir",
+      "--git-common-dir",
+    ])
+      .trim()
+      .split("\n");
+
+    if (lines[0] !== "true" || !lines[1] || !lines[2]) {
+      return null;
+    }
+
+    return {
+      gitDir: path.resolve(root, lines[1]),
+      commonDir: path.resolve(root, lines[2]),
+    };
+  } catch {
+    return null;
+  }
+}
+
+function fileStamp(filePath) {
+  try {
+    const stat = statSync(filePath);
+
+    return `${stat.mtimeMs}:${stat.ctimeMs}:${stat.size}:${stat.ino}`;
+  } catch {
+    return "0";
+  }
+}
+
+function refStamp(dirs) {
+  const headPath = path.join(dirs.gitDir, "HEAD");
+  const headStamp = fileStamp(headPath);
+  let branchRefStamp = "0";
+
+  try {
+    const headText = readFileSync(headPath, "utf-8").trim();
+
+    if (headText.startsWith("ref: ")) {
+      const ref = headText.slice(5).trim();
+      branchRefStamp = fileStamp(path.join(dirs.commonDir, ref));
+    }
+  } catch {
+    branchRefStamp = "0";
+  }
+
+  return [
+    headStamp,
+    branchRefStamp,
+    fileStamp(path.join(dirs.commonDir, "refs/remotes/origin/develop")),
+    fileStamp(path.join(dirs.commonDir, "packed-refs")),
+  ].join("|");
+}
+
+function gitBlobOid(text) {
+  const buffer = Buffer.from(text, "utf-8");
+
+  return createHash("sha1")
+    .update(`blob ${buffer.length}\0`)
+    .update(buffer)
+    .digest("hex");
+}
+
+function listBaseBlobs(root, base) {
+  const blobs = new Map();
+  const output = git(root, ["ls-tree", "-r", "-z", base]);
+
+  for (const entry of output.split("\0")) {
+    if (entry === "") {
+      continue;
+    }
+
+    const tab = entry.indexOf("\t");
+
+    if (tab === -1) {
+      continue;
+    }
+
+    const [mode, type, oid] = entry.slice(0, tab).split(" ");
+    const file = entry.slice(tab + 1);
+
+    if (type === "blob" && mode !== "120000" && oid && file) {
+      blobs.set(file, oid);
+    }
+  }
+
+  return blobs;
+}
+
+function listRenames(root, base) {
+  const renames = new Map();
+
+  for (const change of parseNameStatus(
+    git(root, [
+      "diff",
+      "--name-status",
+      "--diff-filter=R",
+      "-M",
+      "-l0",
+      "-z",
+      base,
+      "--",
+    ]),
+  )) {
+    if (change.from) {
+      renames.set(change.file, change.from);
+    }
+  }
+
+  return renames;
+}
+
+function resolveBase(root, env) {
+  return (
+    resolveQualityBase(root, {
+      requested: env.COMMENT_RATCHET_BASE || undefined,
+      pushedFrom: env.COMMENT_RATCHET_PUSHED_FROM,
+      eventSha: env.QUALITY_RATCHET_BASE_SHA,
+      requireBase: false,
+    }) ??
+    (() => {
+      try {
+        return git(root, ["rev-parse", "HEAD"]).trim() || null;
+      } catch {
+        return null;
+      }
+    })()
   );
 }
 
-export function createNoCommentsRule({ root = repositoryRoot, allowance }) {
+function baseCommentsFor(root, state, source) {
+  const oid = state.baseBlobs.get(source);
+
+  if (!oid || !inCommentBanScope(source)) {
+    return [];
+  }
+
+  const cacheKey = `${state.base}\0${oid}\0${source}`;
+  const cached = state.previousByBlob.get(cacheKey);
+
+  if (cached !== undefined) {
+    return cached;
+  }
+
+  const previous = commentsIn(
+    git(root, ["show", `${state.base}:${source}`]),
+    source,
+    {
+      root,
+      base: state.base,
+    },
+  );
+
+  state.previousByBlob.set(cacheKey, previous);
+
+  return previous;
+}
+
+function previousCommentsFor(root, state, file, text) {
+  const baseOid = state.baseBlobs.get(file);
+
+  if (baseOid !== undefined) {
+    if (gitBlobOid(text) === baseOid) {
+      return null;
+    }
+
+    return baseCommentsFor(root, state, file);
+  }
+
+  const indexStamp = fileStamp(path.join(state.dirs.gitDir, "index"));
+
+  if (state.renames === null || state.renamesIndexStamp !== indexStamp) {
+    state.renames = listRenames(root, state.base);
+    state.renamesIndexStamp = indexStamp;
+  }
+
+  const renamedFrom = state.renames.get(file);
+
+  if (renamedFrom !== undefined) {
+    return baseCommentsFor(root, state, renamedFrom);
+  }
+
+  return [];
+}
+
+function addedOrReplacedComments(comments, previous) {
+  const remaining = new Map();
+
+  for (const comment of previous) {
+    const key = commentKey(comment);
+    remaining.set(key, (remaining.get(key) ?? 0) + 1);
+  }
+
+  const offending = [];
+
+  for (const comment of comments) {
+    const key = commentKey(comment);
+    const available = remaining.get(key) ?? 0;
+
+    if (available > 0) {
+      remaining.set(key, available - 1);
+    } else {
+      offending.push(comment);
+    }
+  }
+
+  return offending;
+}
+
+/**
+ * @param {{ root?: string, allowance?: (file: string) => number, env?: NodeJS.ProcessEnv }} [options] - Rule options.
+ */
+export function createNoCommentsRule({
+  root = repositoryRoot,
+  allowance,
+  env = process.env,
+} = {}) {
+  let dirs;
+  let gitState;
+  const previousByBlob = new Map();
+
+  const getGitState = () => {
+    if (dirs === undefined) {
+      dirs = resolveGitDirs(root);
+    }
+
+    if (dirs === null) {
+      return null;
+    }
+
+    const stamp = refStamp(dirs);
+
+    if (gitState !== undefined && gitState.stamp === stamp) {
+      return gitState.state;
+    }
+
+    const base = resolveBase(root, env);
+
+    if (base === null) {
+      gitState = { stamp, state: null };
+
+      return null;
+    }
+
+    if (gitState?.state?.base === base) {
+      gitState.stamp = stamp;
+
+      return gitState.state;
+    }
+
+    const state = {
+      dirs,
+      base,
+      baseBlobs: listBaseBlobs(root, base),
+      renames: null,
+      renamesIndexStamp: "",
+      previousByBlob,
+    };
+
+    gitState = { stamp, state };
+
+    return state;
+  };
+
   /** @satisfies {import("eslint").Rule.RuleModule} */
   const rule = {
     meta: {
       type: "suggestion",
       docs: {
         description:
-          "Bans comments in first-party source; a file may keep at most the comments its baseline records.",
+          "Bans new or replaced comments in first-party source compared against the git base.",
       },
       schema: [],
       messages: {
@@ -177,6 +324,8 @@ export function createNoCommentsRule({ root = repositoryRoot, allowance }) {
           "Comments are banned in source. Delete it: a decision goes in an ADR, a workaround in an issue, and a restatement nowhere (docs/ai/skills/delete-comment/SKILL.md).",
         overBaseline:
           "This file has {{count}} comments and its baseline allows {{allowed}}. Comments are banned, so the count only goes down: delete the new one (docs/ai/skills/delete-comment/SKILL.md).",
+        newOrReplaced:
+          "New or replaced comment since the base revision. Comments are banned in source; delete it instead of adding or rewording comments (docs/ai/skills/delete-comment/SKILL.md).",
       },
     },
     create(context) {
@@ -193,17 +342,55 @@ export function createNoCommentsRule({ root = repositoryRoot, allowance }) {
             file,
           );
 
-          const allowed = allowance(file);
-
-          if (comments.length <= allowed) {
+          if (comments.length === 0) {
             return;
           }
 
-          for (const comment of comments) {
+          if (allowance) {
+            const allowed = allowance(file);
+
+            if (comments.length <= allowed) {
+              return;
+            }
+
+            for (const comment of comments) {
+              context.report({
+                loc: comment.loc,
+                messageId: allowed > 0 ? "overBaseline" : "banned",
+                data: { count: comments.length, allowed },
+              });
+            }
+
+            return;
+          }
+
+          const state = getGitState();
+
+          if (state === null) {
+            for (const comment of comments) {
+              context.report({ loc: comment.loc, messageId: "banned" });
+            }
+
+            return;
+          }
+
+          const previous = previousCommentsFor(
+            root,
+            state,
+            file,
+            context.sourceCode.text,
+          );
+
+          if (previous === null) {
+            return;
+          }
+
+          const offending = addedOrReplacedComments(comments, previous);
+
+          for (const comment of offending) {
             context.report({
               loc: comment.loc,
-              messageId: allowed > 0 ? "overBaseline" : "banned",
-              data: { count: comments.length, allowed },
+              messageId: previous.length > 0 ? "newOrReplaced" : "banned",
             });
           }
         },
@@ -214,17 +401,7 @@ export function createNoCommentsRule({ root = repositoryRoot, allowance }) {
   return rule;
 }
 
-let baseline;
-
-const baselineAllowance = (file) => {
-  baseline ??= readCommentBaseline();
-
-  return baseline[file] ?? 0;
-};
-
-export const noComments = createNoCommentsRule({
-  allowance: baselineAllowance,
-});
+export const noComments = createNoCommentsRule();
 
 export const noCommentsPlugin = {
   meta: { name: "core" },

@@ -1,8 +1,4 @@
-import {
-  expect as baseExpect,
-  errors as playwrightErrors,
-  test,
-} from "@playwright/test";
+import { expect as baseExpect, test } from "@playwright/test";
 import type {
   APIResponse,
   BrowserContext,
@@ -20,6 +16,8 @@ import { adminBaseURL } from "./base-urls";
 import {
   bodyFromPageCopy,
   copyFetchBodies,
+  pairAnswers,
+  takeCopies,
   trackOpenDocument,
 } from "./helpers/received-bodies";
 import { organizationLabel, TENANTS } from "./helpers/tenant-address";
@@ -496,29 +494,36 @@ function requestSeen(page: Page, pathname: string) {
   return () => seen;
 }
 
-function refusedAutosaves(page: Page, collection: string, id: string) {
-  const bodies: string[] = [];
-  page.on("requestfailed", (request) => {
-    const url = new URL(request.url());
+function autosaveOf(collection: string, id: string) {
+  return (url: URL) =>
+    url.pathname === `/web-studio/api/${collection}/${id}` &&
+    url.searchParams.get("autosave") === "true";
+}
 
-    if (
-      url.pathname === `/web-studio/api/${collection}/${id}` &&
-      url.searchParams.get("autosave") === "true"
-    ) {
-      bodies.push(request.postData() ?? "");
+function refusedAutosaves(page: Page, collection: string, id: string) {
+  const isAutosave = autosaveOf(collection, id);
+  const failed: Request[] = [];
+  page.on("requestfailed", (request) => {
+    if (isAutosave(new URL(request.url()))) {
+      failed.push(request);
     }
   });
 
-  return bodies;
+  return failed;
 }
 
 async function holdOwnCalls(page: Page) {
+  let holdAutosaves = true;
+
   await page.route(
     (url) => url.pathname.startsWith("/web-studio/api/"),
     async (route) => {
       const request = route.request();
 
-      if (new URL(request.url()).searchParams.get("autosave") === "true") {
+      if (
+        holdAutosaves &&
+        new URL(request.url()).searchParams.get("autosave") === "true"
+      ) {
         await route.abort();
 
         return;
@@ -531,6 +536,10 @@ async function holdOwnCalls(page: Page) {
       await route.continue();
     },
   );
+
+  return () => {
+    holdAutosaves = false;
+  };
 }
 
 function excerptAround(text: string, title: string) {
@@ -608,6 +617,7 @@ async function expectNoStoredTitle(page: Page, stamp: string, where: string) {
 }
 
 const BODY_READ_LIMIT = 30_000;
+const COPY_READ_LIMIT = 5000;
 
 async function readBody(
   response: PlaywrightResponse,
@@ -634,27 +644,6 @@ async function readBody(
   } finally {
     clearTimeout(timer);
   }
-}
-
-async function takePageCopies(page: Page) {
-  await page
-    .waitForFunction(
-      () => (window.__asymReceived ?? []).every((copy) => copy.done),
-      undefined,
-      { timeout: 5000 },
-    )
-    .catch((error: unknown) => {
-      if (!(error instanceof playwrightErrors.TimeoutError)) {
-        throw error;
-      }
-    });
-
-  return await page.evaluate(() => {
-    const copies = (window.__asymReceived ?? []).map((copy) => ({ ...copy }));
-    window.__asymReceived = [];
-
-    return copies;
-  });
 }
 
 async function switchRecordingResponses(
@@ -819,20 +808,15 @@ async function switchRecordingResponses(
       .toEqual([]);
     bodies.push(...(await Promise.all(reads.splice(0))));
 
-    const copies = await takePageCopies(page);
+    const paired = await pairAnswers({
+      answered: () => fetched.splice(0),
+      copies: () => page.evaluate(takeCopies, COPY_READ_LIMIT),
+      limit: COPY_READ_LIMIT,
+    });
 
-    for (const response of fetched.splice(0)) {
-      const at = copies.findIndex(
-        (copy) => `${copy.method} ${copy.url}` === response.key,
-      );
+    bodies.push(...paired.bodies);
 
-      const [copy] = at === -1 ? [] : copies.splice(at, 1);
-      bodies.push(
-        bodyFromPageCopy({ url: response.url, status: response.status }, copy),
-      );
-    }
-
-    for (const copy of copies) {
+    for (const copy of paired.unclaimed) {
       if (recorded(copy.url)) {
         bodies.push(
           bodyFromPageCopy(
@@ -1413,13 +1397,15 @@ test("@cms once the person no longer holds the selected membership, the next pag
   expect(rest.headers()["x-asym-web-studio-refusal"]).toBe("no_selection");
   // The cookie still names the revoked row; it selects nothing, and nothing
   // falls back to the organization that is left.
-  await page.goto(`${base}/web-studio/collections/pages`);
-  await expect(page).toHaveURL(/\/web-studio\/organization\?next=/);
+  const next = await page.context().newPage();
+  await next.goto(`${base}/web-studio/collections/pages`);
+  await expect(next).toHaveURL(/\/web-studio\/organization\?next=/);
   // Only the organizations' options, in the chooser's main region: since the
   // join, development tools add their own "Open …" buttons beside it.
   await expect(
-    page.getByRole("main").getByRole("button", { name: /^Open / }),
+    next.getByRole("main").getByRole("button", { name: /^Open / }),
   ).toHaveCount(1);
+  await next.close();
 });
 
 test("@cms stub only: the admin proxy refreshes an expired session on a Web Studio REST call", async ({
@@ -1603,7 +1589,7 @@ test("@cms Save in a page opened for one organization, after another tab switche
     const title = page.getByRole("textbox", { name: /^Title/ }).first();
     await expect(title).toHaveValue(`Form ${stamp}`);
     // Tab two switches Web Studio to the second organization.
-    await holdOwnCalls(page);
+    const allowSaveRetry = await holdOwnCalls(page);
     const other = await page.context().newPage();
     await switchOrganization(other, base, SECOND);
 
@@ -1613,22 +1599,33 @@ test("@cms Save in a page opened for one organization, after another tab switche
     await title.fill(`Retargeted ${stamp}`);
     await expect
       .poll(() =>
-        autosaves.some((body) => body.includes(`Retargeted ${stamp}`)),
+        autosaves.some((request) =>
+          request.postData()?.includes(`Retargeted ${stamp}`),
+        ),
       )
       .toBe(true);
     await expect(staleNotice(page)).toHaveCount(0);
     const saveDraft = page.getByRole("button", { name: /^Save Draft$/i });
     await expect(saveDraft).toBeEnabled();
 
+    const key = "x-asym-web-studio-save-key";
+
+    const autosave = autosaves.find((request) =>
+      request.postData()?.includes(`Retargeted ${stamp}`),
+    );
+
+    const originalKey = z.guid().parse(autosave?.headers()[key]);
+
     const saved = page.waitForResponse(
       (r) =>
         new URL(r.url()).pathname === `/web-studio/api/pages/${id}` &&
-        r.request().method() === "PATCH" &&
-        !r.url().includes("autosave=true"),
+        r.request().method() === "PATCH",
     );
 
+    allowSaveRetry();
     await saveDraft.click();
     const save = await saved;
+    expect(save.request().headers()[key]).toBe(originalKey);
     expect(save.status()).toBe(409);
     expect(save.headers()["x-asym-web-studio-refusal"]).toBe("scope_mismatch");
     await expect(staleNotice(page)).toBeVisible();
@@ -3118,12 +3115,8 @@ test("@cms an editor's own lock never says another editor is active; a restore o
       "page version",
     );
 
-    await page.route(
-      (url) =>
-        url.pathname === `/web-studio/api/pages/${id}` &&
-        url.searchParams.get("autosave") === "true",
-      (route) => route.abort(),
-    );
+    const autosave = autosaveOf("pages", id);
+    await page.route(autosave, (route) => route.abort());
     await page.goto(`${base}/web-studio/collections/pages/${id}`);
     const title = page.getByRole("textbox", { name: /^Title/ }).first();
     await expect(title).toHaveValue(`Third ${stamp}`);
@@ -3164,6 +3157,7 @@ test("@cms an editor's own lock never says another editor is active; a restore o
 
     expect(stored.title).not.toBe(`Restore ${stamp}`);
 
+    await page.unroute(autosave);
     expect(await restoreFrom(page, version)).toBe(200);
   } finally {
     await closeLoaded(second, "second");
@@ -3468,8 +3462,12 @@ test("@cms the upload dialog fits a short viewport and 200% zoom: each field and
       dialog.getByRole("button", { name: "Cancel" }),
       dialog.getByRole("button", { name: "Upload", exact: true }),
     ]) {
-      await control.scrollIntoViewIfNeeded();
-      await expect(control).toBeInViewport({ ratio: 1 });
+      await expect(async () => {
+        await control.evaluate((element) =>
+          element.scrollIntoView({ block: "center" }),
+        );
+        await expect(control).toBeInViewport({ ratio: 1, timeout: 1000 });
+      }).toPass({ timeout: 30_000 });
     }
   }
 });

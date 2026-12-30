@@ -42,8 +42,21 @@ const LeaveQuestionContext = createContext<AskBeforeLeaving>((leave) =>
 
 export const useAskBeforeLeaving = () => useContext(LeaveQuestionContext);
 
-function PayloadQuestionCloser({ onClosed }: { onClosed: () => void }): null {
-  const { closeModal, isModalOpen } = useModal();
+export function topModalSlug(
+  modalState: ReturnType<typeof useModal>["modalState"],
+) {
+  return Object.values(modalState)
+    .filter((modal) => modal.isOpen)
+    .sort((a, b) => (b.openedOn ?? 0) - (a.openedOn ?? 0))[0]?.slug;
+}
+
+function PayloadQuestionCloser({
+  onClosed,
+}: {
+  onClosed: (slug?: string) => void;
+}): null {
+  const { closeModal, isModalOpen, modalState } = useModal();
+  const top = topModalSlug(modalState);
   const question = PAYLOAD_LEAVE_QUESTIONS.find((slug) => isModalOpen(slug));
   const [hadQuestion] = useState(question !== undefined);
 
@@ -55,15 +68,15 @@ function PayloadQuestionCloser({ onClosed }: { onClosed: () => void }): null {
     }
 
     if (!hadQuestion) {
-      onClosed();
+      onClosed(top);
 
       return () => undefined;
     }
 
-    const focusReturned = setTimeout(onClosed, FOCUS_RETURN_MS);
+    const focusReturned = setTimeout(() => onClosed(top), FOCUS_RETURN_MS);
 
     return () => clearTimeout(focusReturned);
-  }, [closeModal, hadQuestion, onClosed, question]);
+  }, [closeModal, hadQuestion, onClosed, question, top]);
 
   return null;
 }
@@ -71,6 +84,7 @@ function PayloadQuestionCloser({ onClosed }: { onClosed: () => void }): null {
 export function WebStudioLeaveQuestion({ children }: { children: ReactNode }) {
   const { t } = useTranslation();
   const [leave, setLeave] = useState<(() => void) | null>(null);
+  const [container, setContainer] = useState<HTMLElement>();
   const [isAlone, setIsAlone] = useState(false);
   const isAsking = leave !== null;
 
@@ -82,19 +96,51 @@ export function WebStudioLeaveQuestion({ children }: { children: ReactNode }) {
     }
   }, []);
 
-  const askAlone = useCallback(() => setIsAlone(true), []);
+  const askAlone = useCallback((slug?: string) => {
+    const modal = slug
+      ? document.querySelector<HTMLElement>(`[id="${slug}"]`)
+      : null;
 
-  const endQuestion = () => {
+    setContainer(modal ?? undefined);
+    setIsAlone(true);
+  }, []);
+
+  const endQuestion = useCallback(() => {
     setLeave(null);
     setIsAlone(false);
-  };
+  }, []);
+
+  useLayoutEffect(() => {
+    if (!isAsking) {
+      return () => undefined;
+    }
+
+    const stay = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") {
+        return;
+      }
+
+      event.stopImmediatePropagation();
+
+      if (!event.isComposing) {
+        event.preventDefault();
+        endQuestion();
+      }
+    };
+
+    window.addEventListener("keydown", stay, true);
+
+    return () => window.removeEventListener("keydown", stay, true);
+  }, [endQuestion, isAsking]);
 
   useBackGuard(hasUnsavedForm, ask, letRouterLoad);
 
   return (
     <LeaveQuestionContext.Provider value={ask}>
       {children}
-      {isAsking ? <PayloadQuestionCloser onClosed={askAlone} /> : null}
+      {isAsking && !isAlone ? (
+        <PayloadQuestionCloser onClosed={askAlone} />
+      ) : null}
       <AlertDialog
         open={isAsking && isAlone}
         onOpenChange={(open) => {
@@ -103,7 +149,7 @@ export function WebStudioLeaveQuestion({ children }: { children: ReactNode }) {
           }
         }}
       >
-        <AlertDialogContent>
+        <AlertDialogContent portalProps={{ container }}>
           <AlertDialogHeader>
             <AlertDialogTitle>
               {t("general:leaveWithoutSaving")}

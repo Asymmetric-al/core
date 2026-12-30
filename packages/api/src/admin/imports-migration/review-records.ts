@@ -68,6 +68,8 @@ const duplicatesSchema = z.object({
   tenant_id: z.guid(),
   plan_revision: z.int().positive().nullable(),
   waiting: z.boolean(),
+  unfinished: z.boolean(),
+  unfiled: z.array(z.int().positive()),
   fitted: z.array(
     z.object({ row: z.int().positive(), record_ids: z.array(z.guid()) }),
   ),

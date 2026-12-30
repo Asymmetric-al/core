@@ -360,6 +360,19 @@ export const FUNCTION_READS: FunctionRead[] = [
   read("missionary_recent_gifts", "", ["worker"]),
   read("missionary_recurring_support", organization, ["worker"]),
   read("missionary_removed_update_readers", list("donorRecord"), ["worker"]),
+  read("missionary_supporter_gifts", id("donorRecord"), ["worker"]),
+  read("missionary_supporter_monthly", "", ["worker"], NOT_ZERO),
+  read("missionary_supporter_names", list("donorRecord"), ["worker"]),
+  read("missionary_supporter_recent_gifts", "", ["worker"]),
+  read("missionary_supporter_recurring", organization, ["worker"]),
+  read("missionary_supporter_requests", "", ["worker"]),
+  read(
+    "missionary_supporter_summary",
+    "now() - interval '25 months', current_date",
+    ["worker"],
+    NOT_ZERO,
+  ),
+  read("missionary_supporters", "", ["worker"]),
   read("posted_gift_anonymity_for_staff", list("posted"), STAFF),
   read("posted_gift_effective_lines_for_staff", "", STAFF),
   read(
@@ -509,8 +522,9 @@ export const FUNCTION_READS: FunctionRead[] = [
 ];
 
 export const NO_MONEY_OR_MEDIA_ANSWER = {
+  cms_media_uploads:
+    "the uploader’s own recovery details and status, never the image, object address or digest",
   admin_comment_authors: "names of people who comment on updates",
-  admin_workflow_run_summaries: "background work of the organization",
   admit_care_media_finalize: "whether an upload may finish, never the image",
   caller_has_donor_history: "whether the caller's own login is a donor's",
   crm_notes_page:
@@ -615,6 +629,7 @@ const UPLOAD = "starts, finishes or removes an upload";
 const REPLAY = "writes or clears an assistant replay";
 
 export const CHANGES_SOMETHING = {
+  abandon_cms_media_upload: UPLOAD,
   abandon_eve_replay_artifact: REPLAY,
   abandon_native_books: "ends a preparation of a legal entity's books in Asym",
   admit_donor_avatar_finalize: UPLOAD,
@@ -724,6 +739,7 @@ export const CHANGES_SOMETHING = {
     "ends or restores a person's reading of a missionary's partners-only updates",
   start_accounting_setup: "begins a legal entity's accounting setup",
   start_care_media_upload: UPLOAD,
+  start_cms_media_upload: UPLOAD,
   start_donor_avatar_upload: UPLOAD,
   start_media_upload: UPLOAD,
   start_own_media_upload: UPLOAD,

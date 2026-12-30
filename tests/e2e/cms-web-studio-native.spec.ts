@@ -1,4 +1,7 @@
-import { existingPageText } from "../fixtures/existing-page-text";
+import {
+  existingPageText,
+  textWithPageLink,
+} from "../fixtures/existing-page-text";
 import { AxeBuilder } from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
 import type { ConsoleMessage, Locator, Page } from "@playwright/test";
@@ -388,6 +391,55 @@ test.describe("@cms Web Studio native shell (D-18: WP6 part 2b keys a Web Studio
           ],
         },
       ]);
+    } finally {
+      await deleteNativeDraftIfCreated(page, id);
+    }
+  });
+
+  test("a page that links to itself is opened for editing once", async ({
+    page,
+  }, info) => {
+    test.setTimeout(180_000);
+    await signInAsAdmin(page);
+    const title = `Read again ${Date.now()}`;
+    const id = await createDraftPage(page, adminBaseURL, title);
+
+    try {
+      const linked = await page.request.patch(
+        `${adminBaseURL}/web-studio/api/pages/${id}?draft=true&depth=0`,
+        {
+          headers: {
+            ...(await writeHeaders(page, adminBaseURL)),
+            ...NO_IDLE_CONNECTION,
+          },
+          data: { content: textWithPageLink(id, "Back to the start") },
+        },
+      );
+
+      expect(linked.ok()).toBe(true);
+      await page.goto(`${adminBaseURL}/web-studio/collections/pages/${id}`);
+
+      const text = page.getByRole("textbox", { name: "Body text" });
+      await expect(text.getByText("Back to the start")).toBeVisible();
+      await text.getByRole("paragraph").click({ position: { x: 24, y: 8 } });
+      await page.getByRole("button", { name: "Edit link" }).click();
+      await page.getByRole("button", { name: `Edit ${title}` }).click();
+
+      const notice = page.getByRole("heading", {
+        name: `“${title}” is already open`,
+      });
+
+      const close = page.getByRole("button", { name: "Close window" });
+      await expect(notice).toBeVisible();
+      await expect(close).toBeFocused();
+      await expect(close).toHaveAccessibleDescription(/behind this window/);
+      await expect(
+        page.locator("[data-web-studio-native-document]"),
+      ).toHaveCount(1);
+
+      await page.screenshot({ path: info.outputPath("open-once.png") });
+      await close.click();
+      await expect(notice).toBeHidden();
     } finally {
       await deleteNativeDraftIfCreated(page, id);
     }
@@ -1139,6 +1191,81 @@ test.describe("@cms Web Studio native shell (D-18: WP6 part 2b keys a Web Studio
         }),
       ).toBe(true);
     });
+  });
+
+  test("a keyboard user checks an uncertain upload and can keep it at 320 pixels", async ({
+    page,
+  }) => {
+    await signInAsAdmin(page);
+    await page.setViewportSize({ width: 320, height: 720 });
+    let waiting = false;
+    const alt = "The community centre after the school opening";
+
+    await page.route("**/api/cms/media/status", (route) =>
+      route.fulfill({
+        json: {
+          uploads: [
+            {
+              operationId: "31cb03cc-2314-4a54-be9a-24c1514bf355",
+              assetId: "795dee8d-ebc3-4c1e-aec0-b247cea84894",
+              startedAt: new Date().toISOString(),
+              resumeUntil: new Date(Date.now() + 86_400_000).toISOString(),
+              details: { alt, credit: null, folder: null },
+              byteSize: 23_456,
+              mimeType: "image/jpeg",
+              registered: false,
+              status: waiting ? "waiting" : "unknown",
+              reason: null,
+              next: waiting ? "send" : "check",
+            },
+          ],
+        },
+      }),
+    );
+
+    await page.goto(`${adminBaseURL}/web-studio/collections/media`);
+
+    const trigger = page.getByRole("button", {
+      name: /Upload image .*unfinished/,
+    });
+
+    await trigger.focus();
+    await page.keyboard.press("Enter");
+    const dialog = page.getByRole("dialog", { name: "Upload image" });
+    await expect(dialog.getByText(alt)).toBeVisible();
+    await expect(
+      dialog.getByRole("button", { name: "Send again" }),
+    ).toHaveCount(0);
+    waiting = true;
+    const check = dialog.getByRole("button", { name: "Check again" });
+    await check.focus();
+    await page.keyboard.press("Enter");
+    await expect(dialog.getByRole("status")).toContainText(
+      "Waiting for your image",
+    );
+    await expect(dialog.getByLabel("Choose the original image")).toBeFocused();
+    await expect(
+      dialog.getByText(/starts again from the beginning/),
+    ).toBeVisible();
+    await expect(
+      dialog.getByRole("button", { name: "Send again" }),
+    ).toBeDisabled();
+    const stop = dialog.getByRole("button", { name: "Stop upload" });
+    await stop.focus();
+    await page.keyboard.press("Enter");
+    await expect(
+      dialog.getByRole("button", { name: "Keep upload" }),
+    ).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(stop).toBeFocused();
+
+    expect(
+      await dialog.evaluate(
+        (element) => element.scrollWidth <= element.clientWidth + 1,
+      ),
+    ).toBe(true);
+    await page.keyboard.press("Escape");
+    await expect(trigger).toBeFocused();
   });
 
   test("missing media previews preserve the record and its identifiers", async ({
