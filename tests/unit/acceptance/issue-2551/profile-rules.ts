@@ -1,5 +1,7 @@
 import type {
+  ImportArchiveLimits,
   ImportProfile,
+  ImportSwitchTotals,
   ImportWorkbookLimits,
 } from "@asym/lib/import/profiles";
 
@@ -46,6 +48,18 @@ const WORKBOOK_LIMITS = [
   "maxXmlPrefixes",
 ] as const satisfies readonly (keyof ImportWorkbookLimits)[];
 
+const ARCHIVE_LIMITS = [
+  "maxExpandedBytes",
+  "maxExpansionRatio",
+  "maxMembers",
+  "maxNameLength",
+] as const satisfies readonly (keyof ImportArchiveLimits)[];
+
+const SWITCH_TOTALS_LIMITS = [
+  "maxTotalBytes",
+  "maxTotalRows",
+] as const satisfies readonly (keyof ImportSwitchTotals)[];
+
 const SELF_IMPORT_ONLY = new Set(["backupWindow", "cleanUp", "holdReviewDays"]);
 
 const OPTIONAL = new Set(["bounds.maxRowBytes"]);
@@ -90,12 +104,25 @@ function versionProblems(profile: ImportProfile): string[] {
   const settings = settingsOf(profile);
   const { change } = profile;
   const refuses = profile.secondHeavyJob === "refused";
+  const hasZip = settings.has("maxFileBytes.zip");
+
+  const switchTotals =
+    profile.secondHeavyJob === "waiting_to_start"
+      ? profile.switchTotals
+      : undefined;
 
   const needed = [
     ...COMMON.filter((path) => refuses || !SELF_IMPORT_ONLY.has(path)),
+    ...(hasZip ? ["maxFileBytes.zip"] : []),
     ...(profile.workbook === undefined
       ? []
       : WORKBOOK_LIMITS.map((name) => `workbook.${name}`)),
+    ...(profile.archive === undefined
+      ? []
+      : ARCHIVE_LIMITS.map((name) => `archive.${name}`)),
+    ...(switchTotals === undefined
+      ? []
+      : SWITCH_TOTALS_LIMITS.map((name) => `switchTotals.${name}`)),
   ];
 
   return [
@@ -116,11 +143,28 @@ function versionProblems(profile: ImportProfile): string[] {
     isBlank(change.valueReasons.maxRowBytes ?? "")
       ? ["has no reason for maxRowBytes"]
       : []),
+    ...(hasZip && isBlank(change.valueReasons.zipFileBytes ?? "")
+      ? ["has no reason for zipFileBytes"]
+      : []),
     ...(profile.workbook === undefined
       ? []
       : WORKBOOK_LIMITS.flatMap((name) =>
           isBlank(change.valueReasons.workbook?.[name] ?? "")
             ? [`has no reason for workbook.${name}`]
+            : [],
+        )),
+    ...(profile.archive === undefined
+      ? []
+      : ARCHIVE_LIMITS.flatMap((name) =>
+          isBlank(change.valueReasons.archive?.[name] ?? "")
+            ? [`has no reason for archive.${name}`]
+            : [],
+        )),
+    ...(switchTotals === undefined
+      ? []
+      : SWITCH_TOTALS_LIMITS.flatMap((name) =>
+          isBlank(change.valueReasons.switchTotals?.[name] ?? "")
+            ? [`has no reason for switchTotals.${name}`]
             : [],
         )),
     ...VALUE_REASONS.flatMap((name) =>

@@ -1187,13 +1187,21 @@ export const valuesIn = (count: number): string =>
 
 export const columnName = (column: number): string => `Column ${whole(column)}`;
 
-const UNITS = [
-  [1_000_000_000, "GB"],
-  [1_000_000, "MB"],
-] as const;
+const SI_STEP = 1000;
+const UNITS = ["KB", "MB", "GB"] as const;
 
 const fileSize = (bytes: number): string => {
-  const [unit, name] = UNITS.find(([least]) => bytes >= least) ?? [1000, "KB"];
+  let unit = SI_STEP;
+  let name: (typeof UNITS)[number] = "KB";
+
+  for (const next of UNITS.slice(1)) {
+    if (bytes < unit * SI_STEP) {
+      break;
+    }
+
+    unit *= SI_STEP;
+    name = next;
+  }
 
   return `${(bytes / unit).toLocaleString("en-US", { maximumFractionDigits: 1 })} ${name}`;
 };
