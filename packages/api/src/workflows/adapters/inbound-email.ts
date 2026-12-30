@@ -12,11 +12,10 @@ import type { InboundRouterResult } from "../../admin/support-hub/inbound-router
 import { isInboundTenantActive } from "../../email/inbound-tenant";
 import { getHeaderValue } from "../../email/webhooks/resend";
 import { EMAIL_INBOUND_PROCESS_EVENT } from "../events";
-import { isInboundResumeKey, isInitialInboundKey } from "../ledger";
 
 import type { getAdminClient } from "@asym/database/supabase/admin";
 import { rpcArgs } from "@asym/database/types";
-import type { Json } from "@asym/database/types";
+import type { Json, RpcArgs } from "@asym/database/types";
 import { z } from "zod";
 
 type InboundWorkflowClient = NonNullable<
@@ -112,53 +111,31 @@ export async function holdInboundForInactiveTenant(
   return true;
 }
 
+const dispatchState = z.object({
+  outcome: z.enum(["current", "superseded"]),
+});
+
 export async function claimInboundRun(
   client: InboundWorkflowClient,
-  input: {
-    tenantId: string;
-    inboundEmailRowId: string;
-    dispatchRequestId?: string;
-  },
+  input: InboundRun,
 ): Promise<boolean> {
-  if (!input.dispatchRequestId) {
+  if (!input.dispatchRequestId || input.attachmentRetry) {
     return true;
   }
 
-  const request = await client
-    .from("workflow_dispatch_requests")
-    .select("idempotency_key")
-    .eq("tenant_id", input.tenantId)
-    .eq("id", input.dispatchRequestId)
-    .maybeSingle();
+  const { data, error } = await client.rpc("inbound_email_dispatch_state", {
+    p_expected_tenant_id: input.tenantId,
+    p_inbound_email_id: input.inboundEmailRowId,
+    p_dispatch_request_id: input.dispatchRequestId,
+  });
 
-  if (request.error) {
-    throw new Error(`inbound_email_run_claim_failed: ${request.error.message}`);
+  const reply = dispatchState.safeParse(data);
+
+  if (error || !reply.success) {
+    throw new Error("inbound_email_run_claim_failed");
   }
 
-  const key = request.data?.idempotency_key;
-
-  if (
-    !key ||
-    !(
-      isInboundResumeKey(input.inboundEmailRowId, key) ||
-      isInitialInboundKey(input.inboundEmailRowId, key)
-    )
-  ) {
-    return true;
-  }
-
-  const current = await client
-    .from(INBOUND_TABLE)
-    .select("initial_dispatch_request_id")
-    .eq("id", input.inboundEmailRowId)
-    .eq("tenant_id", input.tenantId)
-    .maybeSingle();
-
-  if (current.error) {
-    throw new Error(`inbound_email_run_claim_failed: ${current.error.message}`);
-  }
-
-  return current.data?.initial_dispatch_request_id === input.dispatchRequestId;
+  return reply.data.outcome === "current";
 }
 
 export async function loadInboundEmailForWorkflow(
@@ -250,7 +227,7 @@ async function inboundKey(
 }
 
 export interface RetrieveInboundBodyResult {
-  status: "available" | "already_available" | "held";
+  status: "available" | "already_available" | "held" | "superseded";
   attempts: number;
 }
 
@@ -323,6 +300,76 @@ function classifyProviderErrorCode(
   const trimmed = (raw ?? "").trim();
 
   return ALLOWED_PROVIDER_ERROR_CODES.has(trimmed) ? trimmed : fallback;
+}
+
+function sendBodyRecord(
+  client: InboundWorkflowClient,
+  input: InboundRun,
+  args: RpcArgs<"inbound_email_record_body">,
+) {
+  return input.dispatchRequestId
+    ? client.rpc("inbound_email_record_dispatch_body", {
+        ...args,
+        p_dispatch_request_id: input.dispatchRequestId,
+      })
+    : client.rpc("inbound_email_record_body", args);
+}
+
+async function recordBody(
+  client: InboundWorkflowClient,
+  input: InboundRun,
+  args: RpcArgs<"inbound_email_record_body">,
+  errorCode:
+    | "inbound_body_persist_failed"
+    | "inbound_body_failure_record_failed" = "inbound_body_persist_failed",
+  fallbackStatus?: string,
+) {
+  let result = await sendBodyRecord(client, input, args);
+
+  if (
+    fallbackStatus &&
+    result.error?.code === "22023" &&
+    result.error.message === "Invalid body retrieval status."
+  ) {
+    result = await sendBodyRecord(client, input, {
+      ...args,
+      p_status: fallbackStatus,
+    });
+  }
+
+  if (result.error) {
+    throw new Error(errorCode);
+  }
+
+  return !z.object({ outcome: z.literal("superseded") }).safeParse(result.data)
+    .success;
+}
+
+async function recordBodyFailure(
+  client: InboundWorkflowClient,
+  input: InboundRun,
+  attempts: number | null,
+  error: string | null,
+) {
+  return await recordBody(
+    client,
+    input,
+    {
+      p_expected_tenant_id: input.tenantId,
+      p_inbound_email_id: input.inboundEmailRowId,
+      p_status: attempts === null ? "failed" : "attempt_failed",
+      p_attempts: attempts,
+      p_parsed_text: null,
+      p_parsed_html: null,
+      p_message_id_header: null,
+      p_in_reply_to_header: null,
+      p_references_headers: null,
+      p_error: error,
+    },
+    attempts === null
+      ? "inbound_body_failure_record_failed"
+      : "inbound_body_persist_failed",
+  );
 }
 
 const receivedHeaders = z.union([
@@ -462,6 +509,10 @@ export async function retrieveInboundBody(
     };
   }
 
+  if (input.attachmentRetry) {
+    return { status: "superseded", attempts: row.body_retrieval_attempts };
+  }
+
   const attempts = row.body_retrieval_attempts + 1;
 
   const provider = resolveProvider(source, row);
@@ -484,21 +535,9 @@ export async function retrieveInboundBody(
       "inbound_body_provider_error",
     );
 
-    await client.rpc(
-      "inbound_email_record_body",
-      rpcArgs("inbound_email_record_body", {
-        p_expected_tenant_id: row.tenant_id,
-        p_inbound_email_id: row.id,
-        p_status: "attempt_failed",
-        p_attempts: attempts,
-        p_parsed_text: null,
-        p_parsed_html: null,
-        p_message_id_header: null,
-        p_in_reply_to_header: null,
-        p_references_headers: null,
-        p_error: errorCode,
-      }),
-    );
+    if (!(await recordBodyFailure(client, input, attempts, errorCode))) {
+      return { status: "superseded", attempts: row.body_retrieval_attempts };
+    }
 
     throw new Error(`inbound_body_retrieval_failed: ${errorCode}`);
   }
@@ -527,35 +566,27 @@ export async function retrieveInboundBody(
   const status = empty ? "attempt_failed" : "available";
   const kind = replyKind(headers);
 
-  const save = (bodyStatus: string) =>
-    client.rpc(
-      "inbound_email_record_body",
-      rpcArgs("inbound_email_record_body", {
-        p_expected_tenant_id: row.tenant_id,
-        p_inbound_email_id: row.id,
-        p_status: bodyStatus,
-        p_attempts: attempts,
-        p_parsed_text: empty ? null : parsedText,
-        p_parsed_html: empty ? null : parsedHtml,
-        p_message_id_header: messageIdHeader,
-        p_in_reply_to_header: inReplyToHeader,
-        p_references_headers: referencesHeaders,
-        p_error: empty ? "provider returned empty body" : null,
-      }),
-    );
+  const updated = await recordBody(
+    client,
+    input,
+    {
+      p_expected_tenant_id: row.tenant_id,
+      p_inbound_email_id: row.id,
+      p_status: kind ? `${kind}:${status}` : status,
+      p_attempts: attempts,
+      p_parsed_text: empty ? null : parsedText,
+      p_parsed_html: empty ? null : parsedHtml,
+      p_message_id_header: messageIdHeader,
+      p_in_reply_to_header: inReplyToHeader,
+      p_references_headers: referencesHeaders,
+      p_error: empty ? "provider returned empty body" : null,
+    },
+    "inbound_body_persist_failed",
+    kind ? status : undefined,
+  );
 
-  let updated = await save(kind ? `${kind}:${status}` : status);
-
-  if (
-    kind &&
-    updated.error?.code === "22023" &&
-    updated.error.message === "Invalid body retrieval status."
-  ) {
-    updated = await save(status);
-  }
-
-  if (updated.error) {
-    throw new Error("inbound_body_persist_failed");
+  if (!updated) {
+    return { status: "superseded", attempts: row.body_retrieval_attempts };
   }
 
   if (empty) {
@@ -795,6 +826,7 @@ export interface RouteReadyInboundEmailResult {
     | "skipped"
     | "skipped_no_body"
     | "review_pending"
+    | "superseded"
     | "held";
   conversationId: string | null;
   messageId: string | null;
@@ -916,7 +948,21 @@ export async function routeReadyInboundEmail(
   }
 
   if (decision.kind === "review") {
-    await ensureRoutingReview(client, row, decision);
+    const review = await ensureRoutingReview(
+      client,
+      row,
+      decision,
+      input.dispatchRequestId,
+    );
+
+    if (review === "superseded") {
+      return {
+        status: "superseded",
+        conversationId: null,
+        messageId: null,
+        reason: "A newer inbound request owns the routing decision.",
+      };
+    }
 
     return {
       status: "review_pending",
@@ -939,7 +985,11 @@ export async function routeReadyInboundEmail(
           tenantId: row.tenant_id,
           resendEmailId: row.resend_email_id,
           inboundEmailRowId: row.id,
+          dispatchRequestId: input.dispatchRequestId,
           inboxId: decision.inboxId,
+          checkSavedRoute:
+            decision.source === "saved_route" ||
+            decision.source === "domain_default",
           fromAddress: row.from_email,
           fromName: null,
           toAddresses: row.to_recipients,
@@ -964,6 +1014,10 @@ export async function routeReadyInboundEmail(
     }
 
     throw error;
+  }
+
+  if (routing.status === "superseded") {
+    return { ...routing, status: "superseded" };
   }
 
   if (
@@ -1002,27 +1056,9 @@ export async function routeReadyInboundEmail(
 
 export async function markInboundBodyRetrievalFailed(
   client: InboundWorkflowClient,
-  input: { tenantId: string; inboundEmailRowId: string },
+  input: InboundRun,
 ): Promise<void> {
-  const { error } = await client.rpc(
-    "inbound_email_record_body",
-    rpcArgs("inbound_email_record_body", {
-      p_expected_tenant_id: input.tenantId,
-      p_inbound_email_id: input.inboundEmailRowId,
-      p_status: "failed",
-      p_attempts: null,
-      p_parsed_text: null,
-      p_parsed_html: null,
-      p_message_id_header: null,
-      p_in_reply_to_header: null,
-      p_references_headers: null,
-      p_error: null,
-    }),
-  );
-
-  if (error) {
-    throw new Error("inbound_body_failure_record_failed");
-  }
+  await recordBodyFailure(client, input, null, null);
 }
 
 export const INBOUND_ROUTING_FAILED = "inbound_routing_failed";
@@ -1138,6 +1174,7 @@ export async function recordInboundProcessingFailure(
 
   await markInboundBodyRetrievalFailed(client, {
     tenantId: input.tenantId,
+    dispatchRequestId: input.dispatchRequestId,
     inboundEmailRowId: input.inboundEmailRowId,
   });
 }
