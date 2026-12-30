@@ -236,8 +236,15 @@ WP8a closed (#2774–#2939) and WP8d organization-level funds closed (#2900, #29
 - [ ] 13.1 The provider proof first (plan section 15.2).
 - [ ] 13.2 Monthly gifts by card on the accepted recurring model; renewals as one
       gift per paid invoice; failed renewals without automatic retry; the
-      donor's controls; stops, disconnection and subscription state; customers
-      per binding. Exit: the WP9 journey gains a monthly gift with one renewal.
+      donor's amount, payment-method and cancel controls; stops, disconnection
+      and subscription state; customers per binding. Exit: the WP9 journey gains
+      a monthly gift with one renewal.
+- [ ] 13.3 Complete the donor controls for monthly gifts (#812, #813), including
+      changing a line's destination, the next date and an optional last date,
+      and ending one line. After WP12, skip (#3696), pause and resume (#3719)
+      were built for the whole gift. Restart (#3810) creates a new gift.
+
+The first slice shipped in #3275 (17 December 2026) with the amount, payment-method and cancel controls, and #2685 is closed. Giving is not open on any hosted site.
 
 ## 14. WP13 — First import (#2686)
 
@@ -245,6 +252,12 @@ WP8a closed (#2774–#2939) and WP8d organization-level funds closed (#2900, #29
       the stored assignment; workers and funds before gifts; imported gifts
       posted and immutable. Exit: the fixture and large-tenant files import
       cleanly.
+- [x] 14.2 An administrator confirms, for a whole import, that its addresses
+      came from the donors; a donor of that import then claims their record
+      with a one-time link. A withdrawal and a reversal end it at once
+      (AL-2671 FR-114).
+- [x] 14.3 The link that finishes a new donor account also adds the giving
+      history its address may claim, with one message (AL-2671 FR-114).
 
 ## 15. WP14 — Rest of the restricted-worker foundation (#2687)
 

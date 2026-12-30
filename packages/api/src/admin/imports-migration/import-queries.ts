@@ -3,6 +3,7 @@ import type { Json } from "@asym/database/types";
 import { z } from "zod";
 
 import { openImportReview } from "../../identity/tenant-guard";
+import { detailOf, isAddressKind, isYes } from "./column-use";
 import {
   idReport,
   mappingView,
@@ -19,24 +20,46 @@ import type {
   MadeDecision,
   ReviewCaller,
 } from "./import-commands";
+import { createFileRecords } from "./import-file-records";
+import type { StoredFile } from "./import-file-records";
 import { openCleanFile, readFileStart } from "./import-files";
 import type { FileStart } from "./import-files";
 import { LIVE_IMPORT_OWNERS, MATCH_REASONS } from "./import-owners";
-import type { PeopleField } from "./import-owners";
+import type {
+  MatchReason,
+  PeopleField,
+  PeopleFieldKind,
+  PersonValue,
+  RowReason,
+} from "./import-owners";
 import {
   createImportRecords,
   PROBLEM_CODES,
   ROW_OUTCOMES,
   SEPARATORS,
 } from "./import-records";
-import type { ImportKind, ImportMapping, ImportRecord } from "./import-records";
+import type {
+  FoundImport,
+  ImportKind,
+  ImportMapping,
+  ImportRecord,
+  RowOutcome,
+  WaitsFor,
+} from "./import-records";
 import {
-  addPeople,
+  accessEnds,
+  ADDITION_WORDS,
+  alsoFromService,
   CHECK_STOPPED_WORDS,
   CHOICE_WORDS,
   choiceNotPossible,
   columnName,
   CORRECT_FOR_CHOICE,
+  ENCODING_WORDS,
+  FILE_STATE_WORDS,
+  FILE_STOPPED_WORDS,
+  DUPLICATE_WORDS,
+  FILING_WORDS,
   GROUP_WORDS,
   HELD_ROW_WORDS,
   IMPORT_WORDS,
@@ -44,11 +67,20 @@ import {
   KEPT_WORDS,
   KIND_WORDS,
   MATCHED_BY_WORDS,
+  NOT_RESTRICTED_WORDS,
+  notStarted,
+  NOT_WRITTEN_WORDS,
   notOpenRows,
+  ONE_SHEET,
+  peopleFit,
   problemWords,
   REASON_WORDS,
   REFUSAL_WORDS,
+  restrictionsNotSaved,
+  startWords,
   STATUS_WORDS,
+  WAITING_WORDS,
+  waitingAfter,
 } from "./import-words";
 import type { ProtectedColumn } from "./import-words";
 import { OUTCOMES } from "./outcome-codes";
@@ -57,16 +89,26 @@ import { REVIEW_GROUPS, ROW_CHOICES } from "./plan-groups";
 import type { ReviewGroup, RowChoice } from "./plan-groups";
 import {
   isListed,
+  readDuplicateSights,
   readGroupSight,
+  readSights,
   reviewPages,
   seesMatch,
 } from "./record-sight";
-import type { Sights } from "./record-sight";
+import type { DuplicateSight, Sights } from "./record-sight";
 import { choicesOf, createReviewRecords } from "./review-records";
 import type { ReviewRecord, ReviewRow, RowsWanted } from "./review-records";
+import { newMainValues } from "./row-writes";
 import { refuse } from "./source-binding-ports";
 import type { Refused } from "./source-binding-ports";
-import { checkTarget, staffSwitchReader } from "./switch-state";
+import { sourceFields, sourceLabel } from "./source-names";
+import { listSourceNamespaces } from "./source-namespaces";
+import {
+  checkTarget,
+  NO_SWITCH_PAUSE,
+  staffSwitchReader,
+} from "./switch-state";
+import { identifier } from "./telemetry";
 
 const PAGE_ROWS = 100;
 
@@ -95,8 +137,9 @@ const rowsSchema = problemsSchema.extend({
 
 const fileStartSchema = z.strictObject({
   importId: z.guid(),
+  fileId: z.guid(),
+  expectedRevision: z.int().positive(),
   separator: z.enum(SEPARATORS).optional(),
-  encoding: z.literal("windows-1252").optional(),
 });
 
 export interface OfferedKind {
@@ -116,12 +159,54 @@ export type CheckView =
       readonly nextStep: string;
     };
 
+interface Advice {
+  readonly happened: string;
+  readonly nextStep: string;
+}
+
+export interface FileView {
+  readonly readRevision: number;
+  readonly id: string;
+  readonly state:
+    | "waiting"
+    | "reading"
+    | "read"
+    | "separator_needed"
+    | "stopped"
+    | "refused"
+    | "infected";
+  readonly advice: Advice | undefined;
+  readonly readAgain: boolean;
+  readonly otherSeparator: boolean;
+  readonly separator: StoredFile["separator"];
+  readonly summary:
+    | {
+        readonly rows: number;
+        readonly allRows?: number | undefined;
+        readonly columns: number;
+        readonly sheet: string;
+        readonly text: string;
+      }
+    | undefined;
+  readonly letters: { readonly samples: readonly string[] } | undefined;
+}
+
+const unnamed = (found: FoundImport): FoundImport => ({
+  ...found,
+  waits_for: found.waits_for && { ...found.waits_for, started_by: null },
+});
+
 function noticeOf(
   { status, stopped }: ImportRecord,
+  mayPrepare: boolean,
   rowsAreDeleted: boolean,
 ): string | undefined {
   if (stopped !== undefined) {
     const { reason, nextStep } = OUTCOMES[stopped];
+
+    if (status === "stopped") {
+      return notStarted(stopped, OUTCOMES[stopped], mayPrepare);
+    }
 
     return `${reason} ${nextStep}`;
   }
@@ -131,6 +216,12 @@ function noticeOf(
   }
 
   return rowsAreDeleted ? IMPORT_WORDS.rowsDeleted : undefined;
+}
+
+interface SourcesView {
+  readonly fields: readonly string[];
+  readonly known: readonly { readonly id: string; readonly label: string }[];
+  readonly chosen: string | undefined;
 }
 
 export interface ImportView {
@@ -151,19 +242,38 @@ export interface ImportView {
     readonly label: string;
     readonly rows: number;
   }[];
-  readonly outcomes: { readonly written: number; readonly notWritten: number };
+  readonly outcomes: {
+    readonly written: number;
+    readonly notWritten: number;
+    readonly filledIn: number;
+    readonly notFilledIn: number;
+    readonly kept: number;
+    readonly allKept: number;
+  };
+  readonly whatChanged:
+    | readonly {
+        readonly group: ReviewGroup;
+        readonly label: string;
+        readonly before: number;
+        readonly now: number;
+      }[]
+    | undefined;
   readonly confirm: string | undefined;
+  readonly accessEnds: string | undefined;
+  readonly confirmUnchecked: boolean;
   readonly notice: string | undefined;
+  readonly filing: boolean;
   readonly overrides: readonly OverrideView[];
   readonly prepared:
     | {
-        readonly hasFile: boolean;
+        readonly file: FileView | undefined;
         readonly fileName: string | null | undefined;
         readonly mapping: MappingView | undefined;
-        readonly fields: readonly Pick<
+        readonly fields: readonly (Pick<
           PeopleField,
           "key" | "label" | "required"
-        >[];
+        > & { readonly address: boolean })[];
+        readonly sources?: SourcesView | undefined;
         readonly idReport: readonly IdReportView[];
         readonly country: string | undefined;
       }
@@ -209,10 +319,14 @@ export interface RowView {
         readonly nextStep: string;
       }
     | undefined;
+  readonly address:
+    | { readonly happened: string; readonly nextStep: string }
+    | undefined;
   readonly notice: string | undefined;
   readonly match:
     | { readonly record: string; readonly how: string | undefined }
     | undefined;
+  readonly fits: string | undefined;
   readonly changes:
     | readonly {
         readonly label: string;
@@ -242,6 +356,7 @@ interface ReasonView {
   readonly happened: string;
   readonly nextStep: string;
   readonly rows: number;
+  readonly address: string | undefined;
   readonly choices:
     | readonly (Offered & { readonly rows: number })[]
     | undefined;
@@ -261,6 +376,12 @@ export interface OutcomeView {
     readonly row: number;
     readonly happened: string;
     readonly nextStep?: string;
+    readonly notes: readonly string[];
+    readonly duplicate?: {
+      readonly happened: string;
+      readonly nextStep: string;
+      readonly path: string;
+    };
   }[];
   readonly nextAfterRow: number | undefined;
   readonly notOpen: NotOpen | undefined;
@@ -298,6 +419,134 @@ function checkOf(
   };
 }
 
+function changedIn({
+  plan,
+  replaced,
+  confirmed,
+}: ImportRecord): ImportView["whatChanged"] {
+  if (plan === undefined || replaced === undefined || confirmed) {
+    return undefined;
+  }
+
+  const changed = REVIEW_GROUPS.flatMap((group) => {
+    const before = replaced[group];
+    const now = plan.groups[group];
+
+    return before === now
+      ? []
+      : [{ group, label: GROUP_WORDS[group], before, now }];
+  });
+
+  return changed.length === 0 ? undefined : changed;
+}
+
+const outcomeAdvice = (code: OutcomeCode): Advice => ({
+  happened: OUTCOMES[code].reason,
+  nextStep: OUTCOMES[code].nextStep,
+});
+
+function stateOf(
+  { state, stopped, rowCount }: StoredFile,
+  isReading: boolean,
+): Pick<FileView, "state" | "advice" | "readAgain" | "otherSeparator"> {
+  const nothing = { readAgain: false, otherSeparator: false };
+
+  if (state === "infected" || state === "refused") {
+    return {
+      ...nothing,
+      state,
+      advice: outcomeAdvice(
+        state === "infected" ? "file_infected" : "file_not_safe",
+      ),
+    };
+  }
+
+  if (stopped === "separator_needed") {
+    return {
+      state: stopped,
+      advice: outcomeAdvice(stopped),
+      readAgain: false,
+      otherSeparator: true,
+    };
+  }
+
+  if (stopped === "file_over_limits") {
+    return {
+      state: "stopped",
+      advice: FILE_STATE_WORDS.tooMuch,
+      readAgain: false,
+      otherSeparator: true,
+    };
+  }
+
+  if (stopped !== undefined) {
+    const own: Partial<Record<OutcomeCode, Advice>> = FILE_STOPPED_WORDS;
+
+    return {
+      ...nothing,
+      state: "stopped",
+      advice: own[stopped] ?? outcomeAdvice(stopped),
+      readAgain: own[stopped] !== undefined,
+    };
+  }
+
+  if (rowCount !== undefined) {
+    return { ...nothing, state: "read", advice: undefined };
+  }
+
+  if (!isReading) {
+    return {
+      ...nothing,
+      state: "stopped",
+      advice:
+        state === "clean"
+          ? FILE_STATE_WORDS.asleep
+          : FILE_STATE_WORDS.notChecked,
+      readAgain: true,
+    };
+  }
+
+  const now = state === "clean" ? "reading" : "waiting";
+
+  return { ...nothing, state: now, advice: FILE_STATE_WORDS[now] };
+}
+
+function fileView(
+  file: StoredFile,
+  isReading: boolean,
+  dataRows: number | undefined,
+): FileView {
+  const { id, separator, rowCount, columnEnds, encoding } = file;
+
+  return {
+    id,
+    readRevision: z.int().positive().parse(file.readRevision),
+    ...stateOf(file, isReading),
+    separator,
+    summary:
+      rowCount === undefined ||
+      columnEnds === undefined ||
+      encoding === undefined
+        ? undefined
+        : {
+            rows: dataRows ?? rowCount,
+            ...(dataRows !== undefined && { allRows: rowCount }),
+            columns: columnEnds.length,
+            sheet: ONE_SHEET,
+            text: ENCODING_WORDS[encoding],
+          },
+    letters:
+      rowCount === undefined || file.encodingConfirmed
+        ? undefined
+        : { samples: file.samples ?? [] },
+  };
+}
+
+const keptRows = ({ plan, keptOutcomes }: ImportRecord): number =>
+  plan === undefined
+    ? 0
+    : plan.groups.kept - (plan.updates - plan.groups.fill_in) + keptOutcomes;
+
 const shownStatus = ({ status, plan }: ImportRecord): ImportRecord["status"] =>
   status === "ready_to_review" && plan === undefined ? "checking_file" : status;
 
@@ -326,26 +575,144 @@ const joined = (
   return found.length === 0 ? undefined : found.join(", ");
 };
 
+const BESIDE: ReadonlySet<PeopleFieldKind> = new Set([
+  "address",
+  "email",
+  "list",
+  "phone",
+  "postal_code",
+  "tag",
+] as const);
+
+type KnownFields = ReadonlyMap<string, PeopleField>;
+
+const COUNTED_IN_HOUSEHOLD: ReadonlySet<ReviewGroup> = new Set([
+  "needs_decision",
+  "new",
+  "fill_in",
+  "no_change",
+  "kept",
+]);
+
+const isAlone = (
+  { cells, household_rows: rows }: ReviewRow,
+  fields: KnownFields,
+) => {
+  const has = (wanted: PeopleFieldKind) =>
+    cells.some(
+      ({ field, value }) =>
+        field !== null &&
+        fields.get(field)?.kind === wanted &&
+        value.trim() !== "",
+    );
+
+  return rows === 1 && has("household_id") && !has("household_person");
+};
+
+const makesCurrent = (
+  { cells }: ReviewRow,
+  address: PeopleField,
+  fields: KnownFields,
+) =>
+  cells.some(({ field, value }) => {
+    const known = field === null ? undefined : fields.get(field);
+
+    return (
+      known?.kind === "makes_current" &&
+      detailOf(known) === detailOf(address) &&
+      isYes(value)
+    );
+  });
+
+const mainFields = (
+  { cells, changes }: ReviewRow,
+  now: readonly PersonValue[],
+  fields: KnownFields,
+): ReadonlySet<string> => {
+  const brought = cells.flatMap(({ field, value }) =>
+    field === null ? [] : [{ field, value }],
+  );
+
+  const partOf = (key: string) => {
+    const known = fields.get(key);
+
+    return known === undefined ? key : detailOf(known);
+  };
+
+  return new Set(
+    newMainValues({ fields: [...fields.values()] }, brought, changes ?? [])
+      .filter(({ field, value }) => {
+        const present = now.filter(
+          (detail) => partOf(detail.field) === partOf(field),
+        );
+
+        return (
+          present.length > 0 &&
+          present.every((detail) => detail.value.trim() !== value.trim())
+        );
+      })
+      .map(({ field }) => field),
+  );
+};
+
+const besideNote = (row: ReviewRow, field: PeopleField, fields: KnownFields) =>
+  isAddressKind(field.kind) && makesCurrent(row, field, fields)
+    ? ADDITION_WORDS.movedHere
+    : ADDITION_WORDS.beside;
+
+const isRestricted = ({ record_id: id }: ReviewRow, sights: Sights) => {
+  const sight = id === null ? undefined : sights.get(id);
+
+  return sight?.sight === "seen" && sight.doNotContact === true;
+};
+
 function changesOf(
-  { record_id: id, changes, cells }: ReviewRow,
+  row: ReviewRow,
   sights: Sights,
-  labelOf: (field: string) => string,
+  fields: KnownFields,
 ): RowView["changes"] {
+  const { record_id: id, changes, cells } = row;
   const sight = id === null ? undefined : sights.get(id);
 
   if (changes === null || sight?.sight !== "seen") {
     return undefined;
   }
 
+  const main = mainFields(row, sight.now, fields);
+
   return changes.map((change) => {
     const now = joined(sight.now, change.field);
+    const known = fields.get(change.field);
 
-    return {
-      label: labelOf(change.field),
+    const shown = {
+      label: known?.label ?? change.field,
       now,
       inYourFile: joined(cells, change.field),
-      result: change.kept ? now : change.result,
-      note: change.kept ? KEPT_WORDS : undefined,
+    };
+
+    if (change.kept) {
+      return { ...shown, result: now, note: KEPT_WORDS };
+    }
+
+    if (known?.kind === "household_id" && isAlone(row, fields)) {
+      return { ...shown, result: now, note: undefined };
+    }
+
+    if (main.has(change.field)) {
+      return {
+        ...shown,
+        result: change.result,
+        note: ADDITION_WORDS.becomesMain,
+      };
+    }
+
+    return {
+      ...shown,
+      result: change.result,
+      note:
+        now !== undefined && known !== undefined && BESIDE.has(known.kind)
+          ? besideNote(row, known, fields)
+          : undefined,
     };
   });
 }
@@ -356,20 +723,27 @@ const offered = (choice: RowChoice): Offered => ({
 });
 
 const notPossibleIn = (
-  { refused_choice: choice, refused_fields: fields }: ReviewRow,
-  labels: ReadonlyMap<string, string>,
+  {
+    reason_code: reason,
+    refused_choice: choice,
+    refused_fields: fields,
+  }: ReviewRow,
+  labels: KnownFields,
 ): NonNullable<RowView["notPossible"]> =>
-  choice === null
+  choice === null || reason === "address_from_service"
     ? []
     : [
         {
           ...offered(choice),
           happened: choiceNotPossible(
-            (fields ?? []).flatMap((field) => labels.get(field) ?? []),
+            (fields ?? []).flatMap((field) => labels.get(field)?.label ?? []),
           ),
           nextStep: CORRECT_FOR_CHOICE,
         },
       ];
+
+const isOtherReason = (reason: MatchReason) =>
+  reason !== "address_from_service";
 
 function reasonsOf(
   records: readonly ReviewRecord[],
@@ -381,6 +755,10 @@ function reasonsOf(
     const count = (counted: readonly ReviewRecord[]) =>
       counted.reduce((sum, { rows }) => sum + rows, 0);
 
+    const alsoAddress = isOtherReason(code)
+      ? count(found.filter((record) => record.address_from_service))
+      : 0;
+
     return found.length === 0
       ? []
       : [
@@ -388,6 +766,8 @@ function reasonsOf(
             code,
             ...REASON_WORDS[code],
             rows: count(found),
+            address:
+              alsoAddress === 0 ? undefined : alsoFromService(alsoAddress),
             choices: mayDecide
               ? ROW_CHOICES.map((choice) => ({
                   ...offered(choice),
@@ -407,15 +787,27 @@ function rowView(
   row: ReviewRow,
   sights: Sights,
   { seesCells, mayDecide }: { seesCells: boolean; mayDecide: boolean },
-  labels: ReadonlyMap<string, string>,
+  fields: KnownFields,
   protectedColumns: readonly ProtectedColumn[],
+  fitting: ReadonlyMap<number, number>,
 ): RowView {
   const { decision, decision_id: decisionId } = row;
   const reason = seesMatch(row, sights) ? row.reason_code : null;
   const offers = reason !== null && mayDecide;
+  const people = reason === null ? 0 : (fitting.get(row.row) ?? 0);
 
   const labelOf = (field: string | null, column: number) =>
-    (field === null ? undefined : labels.get(field)) ?? columnName(column);
+    (field === null ? undefined : fields.get(field)?.label) ??
+    columnName(column);
+
+  const notices = [
+    ...(isRestricted(row, sights) ? [ADDITION_WORDS.doNotContact] : []),
+    ...(COUNTED_IN_HOUSEHOLD.has(row.group) && isAlone(row, fields)
+      ? [ADDITION_WORDS.householdAlone]
+      : []),
+  ];
+
+  const notice = notices.length === 0 ? undefined : notices.join(" ");
 
   return {
     row: row.row,
@@ -436,17 +828,111 @@ function rowView(
       : [],
     reason:
       reason === null ? undefined : { code: reason, ...REASON_WORDS[reason] },
-    notice: row.group === "held" ? HELD_ROW_WORDS : undefined,
+    address:
+      reason !== null && isOtherReason(reason) && row.address_from_service
+        ? REASON_WORDS.address_from_service
+        : undefined,
+    notice: row.group === "held" ? HELD_ROW_WORDS : notice,
     match: matchOf(row, sights),
-    changes: seesCells
-      ? changesOf(row, sights, (field) => labels.get(field) ?? field)
-      : undefined,
+    fits: people > 1 ? peopleFit(people) : undefined,
+    changes: seesCells ? changesOf(row, sights, fields) : undefined,
     decision:
       reason !== null && decision !== null && decisionId !== null
         ? { id: decisionId, ...offered(decision) }
         : undefined,
     choices: offers ? choicesOf(row).map(offered) : undefined,
-    notPossible: offers ? notPossibleIn(row, labels) : undefined,
+    notPossible: offers ? notPossibleIn(row, fields) : undefined,
+  };
+}
+
+const LISTED_UNDER: Readonly<
+  Record<RowOutcome, Pick<RowsWanted, "group" | "outcome">>
+> = {
+  added: { group: "new", outcome: "added" },
+  not_added: { group: "new", outcome: "not_added" },
+  filled_in: { group: "fill_in", outcome: "filled_in" },
+  not_filled_in: { outcome: "not_filled_in" },
+  kept: { group: "kept", outcome: "kept" },
+};
+
+const ABOUT_ADDING: ReadonlySet<RowReason> = new Set([
+  "owner_refused",
+  "changed_since_check",
+  "restriction_not_saved",
+]);
+
+const FOUND_IN_ASYM: ReadonlySet<RowReason | null> = new Set([
+  "email_taken",
+  "changed_since_check",
+] as const);
+
+const reasonWords = (code: RowReason, outcome: RowOutcome) => {
+  if (outcome === "not_added" || !ABOUT_ADDING.has(code)) {
+    return REFUSAL_WORDS[code];
+  }
+
+  return outcome === "not_filled_in" && code === "restriction_not_saved"
+    ? NOT_RESTRICTED_WORDS
+    : NOT_WRITTEN_WORDS;
+};
+
+const unsavedRestrictions = (
+  { cells, outcome_code: code }: ReviewRow,
+  outcome: RowOutcome,
+  fields: KnownFields,
+) => {
+  const isUnwritten =
+    outcome === "not_added"
+      ? FOUND_IN_ASYM.has(code)
+      : outcome === "not_filled_in" && code === "changed_since_check";
+
+  if (!isUnwritten) {
+    return [];
+  }
+
+  const labels = cells.flatMap(({ field, value }) => {
+    const known = field === null ? undefined : fields.get(field);
+
+    return known?.kind === "restriction" && isYes(value) ? [known.label] : [];
+  });
+
+  return labels.length === 0 ? [] : [restrictionsNotSaved(labels)];
+};
+
+function outcomeRow(
+  row: ReviewRow,
+  outcome: RowOutcome,
+  sights: Sights,
+  { fields, seesCells }: { fields: KnownFields; seesCells: boolean },
+): OutcomeView["rows"][number] {
+  const { outcome_code: code } = row;
+  const reason = code === null ? null : reasonWords(code, outcome);
+
+  const notes = [
+    ...(seesCells ? unsavedRestrictions(row, outcome, fields) : []),
+    ...(seesCells && isAlone(row, fields)
+      ? [ADDITION_WORDS.householdAlone]
+      : []),
+    ...(isRestricted(row, sights) ? [ADDITION_WORDS.doNotContact] : []),
+  ];
+
+  if (outcome === "not_added" || outcome === "not_filled_in") {
+    return { row: row.row, ...(reason ?? NOT_WRITTEN_WORDS), notes };
+  }
+
+  const done = {
+    added: IMPORT_WORDS.added,
+    filled_in: IMPORT_WORDS.filledIn,
+    kept: GROUP_WORDS.kept,
+  };
+
+  return {
+    row: row.row,
+    happened: done[outcome],
+    notes:
+      reason === null
+        ? notes
+        : [`${reason.happened} ${reason.nextStep}`, ...notes],
   };
 }
 
@@ -455,14 +941,9 @@ export function createImportQueries({
   access,
   registry,
   openReview = openImportReview,
+  switchPause = NO_SWITCH_PAUSE,
 }: ImportCommandPorts = {}) {
   const { decide } = createDataToolsAccess(access);
-
-  const holds = async (subject: AccessSubject, key: DataToolsKey) => {
-    const { allowed } = await decide(subject, { key });
-
-    return allowed;
-  };
 
   const refusedFor = async (
     subject: AccessSubject,
@@ -481,10 +962,221 @@ export function createImportQueries({
     );
   };
 
-  const refusedOneImport = async (subject: AccessSubject) =>
-    (await holds(subject, "imports.prepare"))
-      ? undefined
-      : await refusedFor(subject, "imports.view");
+  const refusedOneImport = async (subject: AccessSubject) => {
+    const denied = await refusedFor(subject, "imports.prepare");
+
+    return denied?.code === "access_refused"
+      ? await refusedFor(subject, "imports.view")
+      : denied;
+  };
+
+  const readRight = async (
+    subject: AccessSubject,
+    key: DataToolsKey,
+  ): Promise<
+    { readonly outcome: "read"; readonly isHeld: boolean } | Refused
+  > => {
+    const refused = await refusedFor(subject, key);
+
+    return refused?.code === "temporarily_unavailable"
+      ? refused
+      : { outcome: "read", isHeld: refused === undefined };
+  };
+
+  const whyWaiting = async (
+    { subject: { tenantId }, client }: ImportCaller,
+    { kind, actingPersonId }: ImportRecord,
+    waitsFor: WaitsFor | null,
+    timeZone: string,
+  ): Promise<string> => {
+    const target = await checkTarget(
+      staffSwitchReader(client),
+      tenantId,
+      kind,
+      registry,
+    );
+
+    if (!target.on) {
+      return target.code === "switch_unreadable"
+        ? WAITING_WORDS.kindUnreadable
+        : WAITING_WORDS.kindOff;
+    }
+
+    if (await switchPause(tenantId)) {
+      return WAITING_WORDS.switchPause;
+    }
+
+    if (waitsFor !== null) {
+      const { kind: running, started_at: startedAt } = waitsFor;
+
+      return running === null || startedAt === null
+        ? WAITING_WORDS.afterAnother
+        : waitingAfter(
+            {
+              person: waitsFor.started_by,
+              kind: running,
+              startedAt: new Date(startedAt),
+            },
+            timeZone,
+          );
+    }
+
+    const right =
+      actingPersonId === undefined
+        ? undefined
+        : await refusedFor(
+            {
+              tenantId: identifier(tenantId),
+              personId: identifier(actingPersonId),
+            },
+            "imports.run",
+          );
+
+    return right?.code === "temporarily_unavailable"
+      ? WAITING_WORDS.rightsUnreadable
+      : WAITING_WORDS.soon;
+  };
+
+  const noticeFor = async (
+    caller: ImportCaller,
+    {
+      import: record,
+      mapping,
+      waits_for: waitsFor,
+      time_zone: zone,
+    }: FoundImport,
+    asked: { readonly isFiling: boolean; readonly mayPrepare: boolean },
+  ): Promise<string | undefined> => {
+    if (record.status === "waiting_to_start") {
+      return `${await whyWaiting(caller, record, waitsFor, zone)} ${IMPORT_WORDS.canLeave}`;
+    }
+
+    return asked.isFiling
+      ? FILING_WORDS
+      : noticeOf(
+          record,
+          asked.mayPrepare,
+          record.confirmed && mapping === null,
+        );
+  };
+
+  const sourcesFor = async (
+    { subject, client }: ImportCaller,
+    { sourceNamespaceId }: ImportRecord,
+    { columns }: ImportMapping,
+  ): Promise<SourcesView | Refused | undefined> => {
+    const fields =
+      owners === undefined
+        ? []
+        : sourceFields(await owners.peopleFields(subject));
+
+    if (
+      !columns.some(
+        ({ proposed }) => proposed !== null && fields.includes(proposed),
+      )
+    ) {
+      return undefined;
+    }
+
+    const listed = await listSourceNamespaces(client, subject.tenantId);
+
+    return listed.outcome === "refused"
+      ? listed
+      : {
+          fields,
+          known: listed.sources.map(({ id, namespace }) => ({
+            id,
+            label: sourceLabel(namespace),
+          })),
+          chosen: sourceNamespaceId,
+        };
+  };
+
+  const isFiling = async (
+    { subject, assignment }: ReviewCaller,
+    { id, status }: ImportRecord,
+  ): Promise<boolean | Refused> => {
+    if (status !== "done" && status !== "needs_attention") {
+      return false;
+    }
+
+    const found = await createReviewRecords(
+      openReview(assignment),
+      subject.tenantId,
+    ).readDuplicates(id, []);
+
+    return found.outcome === "refused" ? found : found.waiting;
+  };
+
+  const fittingIn = async (
+    { subject, assignment }: ReviewCaller,
+    { importId, planRevision }: Pick<RowsWanted, "importId" | "planRevision">,
+    listed: readonly { readonly row: ReviewRow }[],
+  ): Promise<ReadonlyMap<number, number> | Refused> => {
+    const rows = listed.flatMap(({ row: { row, reason_code: reason } }) =>
+      reason === null ? [] : [row],
+    );
+
+    if (rows.length === 0) {
+      return new Map();
+    }
+
+    const found = await createReviewRecords(
+      openReview(assignment),
+      subject.tenantId,
+    ).readDuplicates(importId, rows);
+
+    if (found.outcome === "refused") {
+      return found;
+    }
+
+    if (found.plan_revision !== planRevision) {
+      return refuse("changed_elsewhere");
+    }
+
+    const several = found.fitted.filter(
+      ({ record_ids: ids }) => ids.length > 1,
+    );
+
+    const sights = await readSights(
+      owners,
+      subject,
+      several.flatMap(({ record_ids: ids }) =>
+        ids.map((id) => ({ record_id: id })),
+      ),
+    );
+
+    return new Map(
+      several.flatMap(({ row, record_ids: ids }) =>
+        ids.every((id) => seesMatch({ record_id: id }, sights))
+          ? [[row, ids.length] as const]
+          : [],
+      ),
+    );
+  };
+
+  const duplicatesOf = async (
+    { subject, assignment }: ReviewCaller,
+    importId: string,
+    listed: readonly { readonly row: ReviewRow }[],
+  ): Promise<ReadonlyMap<number, DuplicateSight> | Refused> => {
+    const rows = listed.flatMap(({ row: { row, reason_code: reason } }) =>
+      reason === null ? [] : [row],
+    );
+
+    if (rows.length === 0) {
+      return new Map();
+    }
+
+    const found = await createReviewRecords(
+      openReview(assignment),
+      subject.tenantId,
+    ).readDuplicates(importId, rows);
+
+    return found.outcome === "refused"
+      ? found
+      : await readDuplicateSights(owners, subject, found.rows);
+  };
 
   const fieldsFor = async (subject: AccessSubject) =>
     (await owners?.peopleFields(subject))?.fields ?? [];
@@ -493,7 +1185,7 @@ export function createImportQueries({
     subject: AccessSubject,
     { file, confirmed }: ImportRecord,
     mapping: ImportMapping | null,
-  ): Promise<NonNullable<ImportView["prepared"]>> => {
+  ): Promise<Omit<NonNullable<ImportView["prepared"]>, "file" | "sources">> => {
     const isOpen = mapping !== null && !confirmed;
     const fields = isOpen ? await fieldsFor(subject) : [];
 
@@ -502,16 +1194,16 @@ export function createImportQueries({
       : undefined;
 
     return {
-      hasFile: file !== undefined,
       fileName: file?.name,
       mapping:
         mapping === null
           ? undefined
           : mappingView(mapping, file?.id, fields, subject.personId),
-      fields: fields.map(({ key, label, required }) => ({
+      fields: fields.map(({ key, label, required, kind }) => ({
         key,
         label,
         required,
+        address: isAddressKind(kind),
       })),
       idReport: isOpen ? idReport(mapping, fields) : [],
       country:
@@ -521,7 +1213,7 @@ export function createImportQueries({
 
   const readListed = async (
     { subject, assignment }: ReviewCaller,
-    wanted: Omit<RowsWanted, "limit"> & { readonly group: ReviewGroup },
+    wanted: Omit<RowsWanted, "limit">,
   ) => {
     const review = createReviewRecords(
       openReview(assignment),
@@ -602,16 +1294,172 @@ export function createImportQueries({
       notOpen:
         notListed === 0
           ? undefined
-          : { rows: notListed, label: notOpenRows(group, notListed) },
+          : { rows: notListed, label: notOpenRows(group ?? "new", notListed) },
     } as const;
+  };
+
+  const snapshot = async (
+    caller: ReviewCaller,
+    importId: string,
+    { hidden = false }: { readonly hidden?: boolean },
+  ): Promise<ImportView | Refused | undefined> => {
+    const { subject, client } = caller;
+    const refused = await refusedOneImport(subject);
+
+    if (refused !== undefined) {
+      return refused;
+    }
+
+    if (!z.guid().safeParse(importId).success) {
+      return refuse("import_not_found");
+    }
+
+    const found = await createImportRecords(client, subject.tenantId).read(
+      importId,
+    );
+
+    if (found.outcome === "refused") {
+      return found;
+    }
+
+    const { import: record, mapping } = found;
+    const { plan, kind, confirmed } = record;
+    const status = shownStatus(record);
+    const prepare = await readRight(subject, "imports.prepare");
+
+    if (prepare.outcome === "refused") {
+      return prepare;
+    }
+
+    const prepares = prepare.isHeld;
+
+    const file =
+      prepares && record.file !== undefined
+        ? await createFileRecords(client, subject.tenantId).read(record.id)
+        : undefined;
+
+    if (file?.outcome === "refused") {
+      return file;
+    }
+
+    if (
+      file !== undefined &&
+      (file.importRevision !== record.revision ||
+        file.fileId !== record.file?.id ||
+        (file.file !== undefined && file.file.id !== file.fileId))
+    ) {
+      return undefined;
+    }
+
+    const ready =
+      !confirmed &&
+      plan !== undefined &&
+      plan.new + plan.updates > 0 &&
+      plan.needsFixing === 0 &&
+      plan.groups.needs_decision === 0;
+
+    const mayRun = ready
+      ? await decide(subject, { key: "imports.run" })
+      : undefined;
+
+    const mayStart = mayRun?.allowed === true;
+
+    const sources =
+      prepares && mapping !== null && !confirmed
+        ? await sourcesFor(caller, record, mapping)
+        : undefined;
+
+    if (sources !== undefined && "outcome" in sources) {
+      return sources;
+    }
+
+    const filing = await isFiling(caller, record);
+
+    if (filing !== true && filing !== false) {
+      return filing;
+    }
+
+    return {
+      outcome: "found",
+      id: record.id,
+      name: record.name,
+      kind: { kind, label: KIND_WORDS[kind] },
+      status: { code: status, label: STATUS_WORDS[status] },
+      revision: record.revision,
+      confirmed,
+      check: checkOf(record, found.check_opened),
+      plan,
+      groups:
+        plan === undefined
+          ? []
+          : REVIEW_GROUPS.map((group) => ({
+              group,
+              label: GROUP_WORDS[group],
+              rows: plan.groups[group],
+            })),
+      outcomes: {
+        written: record.written,
+        notWritten: record.notWritten,
+        filledIn: record.filledIn,
+        notFilledIn: record.notFilledIn,
+        kept: record.keptOutcomes,
+        allKept: keptRows(record),
+      },
+      whatChanged: changedIn(record),
+      confirm:
+        mayStart && found.people !== null
+          ? startWords(found.people.new, found.people.updates)
+          : undefined,
+      accessEnds:
+        mayStart && mayRun.endsAt !== null
+          ? accessEnds(mayRun.endsAt, found.time_zone)
+          : undefined,
+      confirmUnchecked:
+        mayRun?.allowed === false && mayRun.reason !== "not_held",
+      notice: await noticeFor(caller, hidden ? unnamed(found) : found, {
+        isFiling: filing,
+        mayPrepare: prepares,
+      }),
+      filing,
+      overrides:
+        mapping === null
+          ? []
+          : overridesView(mapping, subject.personId, prepares),
+      prepared: prepares
+        ? {
+            ...(await preparedFor(subject, record, mapping)),
+            file:
+              file?.file &&
+              fileView(
+                file.file,
+                file.reading,
+                plan?.rows ??
+                  (mapping === null
+                    ? undefined
+                    : file.headerCounts[mapping.headerRow]),
+              ),
+            sources,
+          }
+        : undefined,
+    };
   };
 
   return {
     async offeredKinds({
       subject,
       client,
-    }: ImportCaller): Promise<readonly OfferedKind[]> {
-      if (owners === undefined || !(await holds(subject, "imports.prepare"))) {
+    }: ImportCaller): Promise<readonly OfferedKind[] | Refused> {
+      if (owners === undefined) {
+        return [];
+      }
+
+      const prepare = await readRight(subject, "imports.prepare");
+
+      if (prepare.outcome === "refused") {
+        return prepare;
+      }
+
+      if (!prepare.isHeld) {
         return [];
       }
 
@@ -628,69 +1476,19 @@ export function createImportQueries({
     },
 
     async readImport(
-      { subject, client }: ImportCaller,
+      caller: ReviewCaller,
       importId: string,
+      shown: { readonly hidden?: boolean } = {},
     ): Promise<ImportView | Refused> {
-      const refused = await refusedOneImport(subject);
+      for (let attempt = 0; attempt < 3; attempt += 1) {
+        const view = await snapshot(caller, importId, shown);
 
-      if (refused !== undefined) {
-        return refused;
+        if (view !== undefined) {
+          return view;
+        }
       }
 
-      if (!z.guid().safeParse(importId).success) {
-        return refuse("import_not_found");
-      }
-
-      const found = await createImportRecords(client, subject.tenantId).read(
-        importId,
-      );
-
-      if (found.outcome === "refused") {
-        return found;
-      }
-
-      const { import: record, mapping } = found;
-      const { plan, kind, confirmed } = record;
-      const status = shownStatus(record);
-      const prepares = await holds(subject, "imports.prepare");
-
-      const ready =
-        !confirmed &&
-        plan !== undefined &&
-        plan.new > 0 &&
-        plan.needsFixing === 0 &&
-        plan.groups.needs_decision === 0 &&
-        (await holds(subject, "imports.run"));
-
-      return {
-        outcome: "found",
-        id: record.id,
-        name: record.name,
-        kind: { kind, label: KIND_WORDS[kind] },
-        status: { code: status, label: STATUS_WORDS[status] },
-        revision: record.revision,
-        confirmed,
-        check: checkOf(record, found.check_opened),
-        plan,
-        groups:
-          plan === undefined
-            ? []
-            : REVIEW_GROUPS.map((group) => ({
-                group,
-                label: GROUP_WORDS[group],
-                rows: plan.groups[group],
-              })),
-        outcomes: { written: record.written, notWritten: record.notWritten },
-        confirm: ready ? addPeople(plan.new) : undefined,
-        notice: noticeOf(record, confirmed && mapping === null),
-        overrides:
-          mapping === null
-            ? []
-            : overridesView(mapping, subject.personId, prepares),
-        prepared: prepares
-          ? await preparedFor(subject, record, mapping)
-          : undefined,
-      };
+      return refuse("unexpected_failure");
     },
 
     async readFileStart(
@@ -713,9 +1511,9 @@ export function createImportQueries({
         return refuse("people_import_not_ready");
       }
 
-      const { importId, ...options } = request.data;
+      const { importId, fileId, expectedRevision, separator } = request.data;
 
-      const found = await createImportRecords(client, subject.tenantId).read(
+      const found = await createFileRecords(client, subject.tenantId).read(
         importId,
       );
 
@@ -723,9 +1521,16 @@ export function createImportQueries({
         return found;
       }
 
-      const file = await openCleanFile(owners, found.import, []);
+      if (
+        found.fileId !== fileId ||
+        found.importRevision !== expectedRevision
+      ) {
+        return refuse("changed_elsewhere");
+      }
 
-      return "outcome" in file ? file : await readFileStart(file, options);
+      const file = await openCleanFile(owners, found.file, []);
+
+      return "outcome" in file ? file : await readFileStart(file, separator);
     },
 
     async readProblems(
@@ -788,7 +1593,13 @@ export function createImportQueries({
         return refuse("request_refused");
       }
 
-      const seesCells = await holds(subject, "imports.prepare");
+      const prepare = await readRight(subject, "imports.prepare");
+
+      if (prepare.outcome === "refused") {
+        return prepare;
+      }
+
+      const { isHeld: seesCells } = prepare;
       const { search, problem } = request.data;
 
       if (!seesCells && (search !== undefined || problem !== undefined)) {
@@ -820,8 +1631,14 @@ export function createImportQueries({
       const protectedColumns =
         mapping === null ? [] : protectedIn(mapping, hidden);
 
+      const fitting = await fittingIn(caller, request.data, found.listed);
+
+      if ("outcome" in fitting) {
+        return fitting;
+      }
+
       const fields = seesCells ? await fieldsFor(subject) : [];
-      const labels = new Map(fields.map(({ key, label }) => [key, label]));
+      const known = new Map(fields.map((field) => [field.key, field]));
       const mayDecide = seesCells && !found.confirmed;
 
       return {
@@ -831,8 +1648,9 @@ export function createImportQueries({
             row,
             sights,
             { seesCells, mayDecide },
-            labels,
+            known,
             protectedColumns,
+            fitting,
           ),
         ),
         nextAfterRow: found.nextAfterRow,
@@ -876,8 +1694,7 @@ export function createImportQueries({
           : await readListed(caller, {
               importId,
               planRevision: plan.revision,
-              group: "new",
-              outcome,
+              ...LISTED_UNDER[outcome],
               afterRow,
             });
 
@@ -885,16 +1702,44 @@ export function createImportQueries({
         return found;
       }
 
+      const fields = new Map(
+        (await fieldsFor(subject)).map((field) => [field.key, field]),
+      );
+
+      const prepare = await readRight(subject, "imports.prepare");
+
+      if (prepare.outcome === "refused") {
+        return prepare;
+      }
+
+      const { isHeld: seesCells } = prepare;
+
+      const listed = found?.listed ?? [];
+
+      const duplicates =
+        outcome === "added"
+          ? await duplicatesOf(caller, importId, listed)
+          : new Map<number, DuplicateSight>();
+
+      if ("outcome" in duplicates) {
+        return duplicates;
+      }
+
       return {
         outcome: "found",
-        rows: (found?.listed ?? []).map(
-          ({ row: { row, outcome_code: code } }) => ({
-            row,
-            ...(code === null
-              ? { happened: IMPORT_WORDS.added }
-              : REFUSAL_WORDS[code]),
-          }),
-        ),
+        rows: listed.map(({ row, sights }) => {
+          const duplicate = duplicates.get(row.row);
+
+          return {
+            ...outcomeRow(row, outcome, sights, { fields, seesCells }),
+            ...(duplicate !== undefined && {
+              duplicate: {
+                ...DUPLICATE_WORDS[duplicate.kind],
+                path: duplicate.path,
+              },
+            }),
+          };
+        }),
         nextAfterRow: found?.nextAfterRow,
         notOpen: found?.notOpen,
       };

@@ -1,7 +1,7 @@
 # Web Studio — operations runbook
 
 **Audience:** engineers running or debugging Web Studio locally or in CI.  
-**Canonical architecture:** [`docs/guides/architecture/web-studio-living-spec.md`](../architecture/web-studio-living-spec.md)
+**Canonical architecture:** [`docs/guides/architecture/cms-runtime.md`](../architecture/cms-runtime.md)
 **Deterministic local CMS path:** [`site-studio-local.md`](./site-studio-local.md)
 
 ---
@@ -21,26 +21,17 @@
 
 Minimum for Payload + admin (from `.env.local` symlinked per app if needed):
 
-| Variable                         | Purpose                                                                                                                                            |
-| -------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `NEXT_PUBLIC_SUPABASE_URL`       | Supabase project URL                                                                                                                               |
-| `NEXT_PUBLIC_SUPABASE_ANON_KEY`  | Anon key                                                                                                                                           |
-| `PAYLOAD_SECRET`                 | Payload signing (**required** in prod; dev/test may use defaults — see `payload.config.ts`)                                                        |
-| `PAYLOAD_DATABASE_URI`           | Payload's run-time Postgres; hosted: the `cms_runtime` pooler login. No `SUPABASE_DB_URL` fallback                                                 |
-| `PAYLOAD_MIGRATION_DATABASE_URI` | Release job only: the `cms_owner` login that runs Payload migrations. Never in an app environment                                                  |
-| `PAYLOAD_DATABASE_POOL_MAX`      | Optional hosted Payload Postgres pool cap; defaults to `2` on Vercel/protected deployments                                                         |
-| `PAYLOAD_DISABLE_SCHEMA_PUSH`    | Set to `1` for deterministic local CMS migrations                                                                                                  |
-| `NEXT_PUBLIC_DONOR_URL`          | Origin for published public links from admin (optional; defaults in preview helper)                                                                |
-| `CMS_BASE_URL`                   | On **donor**: admin origin kept for media remote patterns (`public-media-remote-pattern.mjs`; prototype public CMS fetches retired in WP6 part 2a) |
-| `RESEND_API_KEY`                 | Payload auth email adapter in production                                                                                                           |
-
-**Per-collection rollback** (optional, default = native on):
-
-```bash
-CMS_WEB_STUDIO_NATIVE_PAGES=false
-CMS_WEB_STUDIO_NATIVE_NAVIGATION=false
-# … see apps/admin/src/cms-ui/web-studio/feature-flags.ts for full list
-```
+| Variable                         | Purpose                                                                                            |
+| -------------------------------- | -------------------------------------------------------------------------------------------------- |
+| `NEXT_PUBLIC_SUPABASE_URL`       | Supabase project URL                                                                               |
+| `NEXT_PUBLIC_SUPABASE_ANON_KEY`  | Anon key                                                                                           |
+| `PAYLOAD_SECRET`                 | Payload signing (**required** in prod; dev/test may use defaults — see `payload.config.ts`)        |
+| `PAYLOAD_DATABASE_URI`           | Payload's run-time Postgres; hosted: the `cms_runtime` pooler login. No `SUPABASE_DB_URL` fallback |
+| `PAYLOAD_MIGRATION_DATABASE_URI` | Release job only: the `cms_owner` login that runs Payload migrations. Never in an app environment  |
+| `PAYLOAD_DATABASE_POOL_MAX`      | Optional hosted Payload Postgres pool cap; defaults to `2` on Vercel/protected deployments         |
+| `PAYLOAD_DISABLE_SCHEMA_PUSH`    | Set to `1` for deterministic local CMS migrations                                                  |
+| `NEXT_PUBLIC_DONOR_URL`          | Origin for published public links from admin (optional; defaults in preview helper)                |
+| `RESEND_API_KEY`                 | Payload auth email adapter in production                                                           |
 
 ---
 
@@ -113,6 +104,21 @@ statement it sends, checks Local API access defaults and version-read access,
 and confirms that a start with push on, or against a missing database, fails
 and changes nothing. It drops the database unless `--keep` is given.
 
+The pooling check sends authenticated REST autosaves for eight distinct pages
+at once through a transaction-mode pooler. Two editors then autosave different
+titles on a ninth page from the same loaded timestamp. One must succeed and
+the other must receive a `409 stale_document` response. Each page must have
+exactly one latest version, an autosave with the winning title.
+Without a pooler the run stays on direct Postgres and reports that check as
+SKIPPED. Add `--transaction-pooler` to run it as CI does: the script starts its
+own PgBouncer on a free loopback port and stops it after the check, and any
+skipped check then fails the run. It needs `pgbouncer` on the `PATH`. To test
+another pooler on this machine, set `PAYLOAD_QUALIFICATION_POOLER_URL` instead.
+A run that is killed before it ends leaves what it created: the database,
+that PgBouncer, and a `cms-qualify-pooler-*` folder in the system's temporary
+folder that holds the run's `cms_runtime` password. Stop the PgBouncer and
+delete the folder. The next run gives both roles new passwords.
+
 1. Verify the actual database/project and its migration status. On a hosted
    database, that is the release job's `preflight`, the first step of every
    release: its ledger check reads Payload's ledger over the verified
@@ -153,9 +159,8 @@ runner runs `migrate:down` only on a database marked `disposable`, and on a
 hosted database it reads the marker as `cms_owner`, which holds nothing outside
 `cms`, so it refuses. After the boundary is crossed, use a reviewed forward fix,
 shipped through the release job, or the verified pre-cutover restore with an
-explicit reconciliation of writes after that backup. Changing a UI feature flag
-does not roll back this schema. No production application is part of the
-modernization rehearsal.
+explicit reconciliation of writes after that backup. No production application
+is part of the modernization rehearsal.
 
 Core authenticates the CMS through Supabase cookie sessions with Payload's local
 strategy disabled. Those sessions need no reauthentication solely for the token
@@ -211,17 +216,16 @@ Unauthenticated visit to `/web-studio` should redirect to login.
   unauthenticated users to `/login`; signed-in staff/admin can inspect the
   mutable Payload draft through Payload access control. This verifies current
   infrastructure only and is not Phase 22 D10 certification.
-- Public: retired `/api/cms/public/*` paths answer `404` on admin port (checked by `cms:local:verify`); donor unmatched CMS routes render not-found until WP7
+- Public: retired `/api/cms/public/*` paths answer `404` on admin port (checked by `cms:local:verify`); the donor catch-all reads admitted releases and returns 404 for missing pages
 - Template gallery: `/web-studio/templates`
 
 ---
 
 ## 7. Preview / live preview gotchas
 
-- **Interim draft preview URL** for page-like collections and ministry updates
-  is built in
+- **Interim draft preview URL** for pages is built in
   `apps/admin/src/cms-ui/web-studio/adapters/preview-url.ts` and opens
-  `/web-studio/preview/:collection/:id`.
+  `/web-studio/preview/pages/:id`.
 - The interim route reads mutable drafts with Payload Local API,
   `overrideAccess: false`, and the current Web Studio user. Do not convert it
   to a public route or expose/share its URL as a review capability. Successful
@@ -239,9 +243,7 @@ Unauthenticated visit to `/web-studio` should redirect to login.
 
 ### Phase 22 D14 public search-and-sharing certification note
 
-The current public CMS endpoints, global metadata helpers, public URL builders,
-raw media serializer, Update list endpoint, and Share UI are not D14
-certification. For each exact current release, verify the real public URL,
+Public release reads, metadata helpers, URL builders and sharing controls alone cannot establish D14 certification. For each exact current release, verify the real public URL,
 complete initial body/head, `GET`/`HEAD` parity, canonical and reciprocal
 admitted locales, crawler directive, exact-host sitemap disposition, visible-
 fact JSON-LD, D9-certified card image and contextual alt, and native Share plus
@@ -289,7 +291,7 @@ state.
 
 - **Docker is required** for `supabase start` locally (`npx supabase start` talks to Docker). Sandboxes without Docker cannot bring up `127.0.0.1:54322` automatically.
 - **IPv4-only runners** often cannot open Supabase **direct** DB URLs (`db.<ref>.supabase.co` resolves to **IPv6**). Use a **Supavisor session pooler** connection string in `PAYLOAD_DATABASE_URI` (see root `.env.example` notes).
-- **`test:e2e:smoke:cms` / `test:e2e:cms`:** Web Studio specs skip when Payload cannot reach Postgres (see `tests/e2e/cms-skip-if-no-payload.ts`). With a working `PAYLOAD_DATABASE_URI`, the admin `E2E_AUTH_BYPASS` cookie is mirrored into a normal Payload CMS user/tenant in the local CMS database, so shell tests should **run** and still go through Payload access control.
+- **`test:e2e:smoke:cms` / `test:e2e:cms`:** Web Studio specs skip when Payload cannot reach Postgres (see `tests/e2e/cms-skip-if-no-payload.ts`). With a working `PAYLOAD_DATABASE_URI` they sign in a fixture staff person (`signInAs` in `tests/e2e/helpers/tenant-address.ts`) and go through Payload access control like any other login. If the Mission Control sign-in answers in place of the shell, the test fails: either access is broken, or the server runs with `E2E_AUTH_BYPASS=false`.
 
 ### Production Web Studio load failure
 
@@ -300,7 +302,9 @@ contain `getFromImportMap: PayloadComponent not found`, the generated Payload
 import map is stale for the current `payload.config.ts` or plugin set. Run
 `bun run cms:importmap`, commit
 `apps/admin/app/(payload)/web-studio/importMap.js`, and run
-`bun run test:unit:cms` before redeploying.
+`bun run test:unit:cms` before redeploying. Since AL-1343
+`tests/unit/cms/payload-generated-files.test.ts` fails on a stale map before a
+change can merge.
 
 **Cause:** Payload initializes before Web Studio renders. In protected Vercel deployments, Payload must not use Supabase's direct `db.<ref>.supabase.co` database host because that host is often IPv6-only and Vercel functions cannot reliably resolve or reach it. Hosted Payload also needs a bounded Postgres pool because the default node-postgres pool can open up to 10 clients per Vercel worker while the Supavisor session pool is finite.
 
@@ -313,7 +317,7 @@ import map is stale for the current `payload.config.ts` or plugin set. Run
 5. Keep `RESEND_API_KEY` configured in production. Payload auth email uses Payload's official Resend adapter and defaults to `Mission Control <noreply@asymmetric.al>` unless `PAYLOAD_EMAIL_FROM_ADDRESS` / `PAYLOAD_EMAIL_FROM_NAME` override it.
 6. Redeploy the admin app from the current production branch/commit.
 7. Verify `https://admin.asymmetric.al/web-studio` while signed in, then run `vercel logs --environment production --since 30m --query web-studio --level fatal` and confirm no new Web Studio fatal entries appear.
-8. Run `vercel logs --environment production --since 30m --query "No email adapter" --limit 20`; it should return no new Payload startup warnings. Since WP6 part 2b Payload has no storage adapter: media records hold no file until part 2c.
+8. Run `vercel logs --environment production --since 30m --query "No email adapter" --limit 20`; it should return no new Payload startup warnings. Payload has no storage adapter: Web Studio uploads pictures straight to the Supabase Storage bucket `cms-media`.
 
 ### Admin dev: Contributions live query + stderr noise
 
@@ -323,12 +327,14 @@ import map is stale for the current `payload.config.ts` or plugin set. Run
 
 ---
 
-## 9. Collection UI fallback
+## 9. When an editor screen fails
 
-1. Set `CMS_WEB_STUDIO_NATIVE_*=false` for affected collections; redeploy.
+1. Pages, navigation and media have one editor each. Go back with the admin
+   app's previous release or forward with a fix; no setting brings back
+   Payload's own list and editor.
 2. Emergency: remove `endpoints: [webStudioCreateFromTemplateEndpoint]` from `payload.config.ts` disables template instantiation only.
-3. This changes UI routing only. For schema rollback, follow the public-v4
-   migration boundary in section 3; do not drop `cms` data.
+3. Neither rolls back the schema. For that, follow the public-v4 migration
+   boundary in section 3; do not drop `cms` data.
 
 ---
 
@@ -345,11 +351,32 @@ Route files under `apps/admin/app/api/**/*.ts` must be **thin re-exports** to `@
 | `PAYLOAD_SECRET must be configured`                       | Set secret or `NODE_ENV=test` for importmap                                                                                                       |
 | `.env.local` still points at hosted DB during local setup | Run `bun run cms:local:reset -- --force-env` to rewrite local CMS values                                                                          |
 | Import map wrong paths                                    | Re-run `cms:importmap` + check postprocess script                                                                                                 |
-| 404 on `/api/cms/public/*`                                | Expected after WP6 part 2a retired the prototype public CMS routes ahead of WP7                                                                   |
+| 404 on `/api/cms/public/*`                                | Expected after WP6 part 2a retired the prototype public CMS routes                                                                                |
 | 403 on `/web-studio/api/*` write with `overrideLock`      | Writes refuse any query where `overrideLock` appears in any decoded key or value unless it appears once as the whole key with exact value `false` |
 | Wizard POST 403                                           | Not staff / wrong session                                                                                                                         |
 | `verify:data-boundary` fails                              | Direct `@asym/database` import in `app/api`                                                                                                       |
 | Nested `<html>` / hydration warning                       | `(payload)/layout.tsx` must embed public `RootProviders` with `getRootLayoutData`; do not use Payload `RootLayout` under the admin root layout    |
+
+### Did my page get saved?
+
+If Web Studio could not confirm a new page or menu, keep the same form open
+in the same organization. Check the connection and choose **Try again**.
+Web Studio checks the original request first. It opens the draft if it was
+created. If the form has closed, look in Pages or Menus for the title and
+check the latest saved time before starting again. A later edit or deletion
+can explain why the original change is no longer visible.
+
+A save receipt records that one request committed for that editor and
+organization. It holds a fingerprint of the request, the document ID and
+the saved time, never the text. A receipt confirms a save, not publication.
+New saves clear up to 50 expired receipts at a time. Creates expire after
+30 days and updates and restores after two days. A missing receipt alone
+cannot tell you whether a save failed. Older tabs and ordinary edits can
+still submit without a key.
+
+**28 December 2026 · #1347.** Receipt keys include the language (English,
+`en`, only). The general page kind called `general_page` in the issue is
+stored as `standard`. The page address is its slug.
 
 ### Phase 22 D17 certification note
 
@@ -399,16 +426,16 @@ editor exception rather than silently dropping a block.
 
 ### Phase 22 D21 complete-surface adoption certification note
 
-Do not treat a Payload publish, native/stock collection toggle, successful
-shadow render, cache warm, deployment, or provider response as public-reader
-authority. Certification must prove: the smallest complete host/locale/shared-
+Do not treat a Payload publish, successful shadow render, cache warm,
+deployment, or provider response as public-reader authority. Certification must
+prove: the smallest complete host/locale/shared-
 artifact dependency closure; an immutable successor plan and complete one-
 disposition manifest; private side-effect-dark full-surface shadowing distinct
 from D10 human preview; exact Phase 12 adoption authority; precomputed digest/
 epoch reproof inside one CAS; an atomic local receipt plus D18 outbox cause;
 old-code fail-closed behavior; and no raw Payload, mock `/workers`, old cache, or
-legacy reader after cutover. UI rollback may restore an editor view only. It
-must never reverse the D21 authority head or bypass D1-D20 owners. See
+legacy reader after cutover. No editor or deployment rollback may reverse the
+D21 authority head or bypass D1-D20 owners. See
 [ADR-0138](../../adr/0138-complete-public-ministry-surface-authority-cutover.md).
 
 ### Phase 22 D22 Public Pages operations certification note

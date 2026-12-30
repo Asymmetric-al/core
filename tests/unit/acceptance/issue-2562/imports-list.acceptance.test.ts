@@ -26,6 +26,76 @@ import { listMemoryWorld } from "./list-world";
 describe("#2562 the Imports list", () => {
   describeImportsList(async () => await Promise.resolve(listMemoryWorld()));
 
+  it("asks for another try if Prepare cannot be read after View admitted the list", async () => {
+    const { world } = listMemoryWorld();
+    const s = stage(world);
+    const access = s.permissions.ports;
+
+    const list = createImportsList({
+      ...s.ports,
+      access: {
+        ...access,
+        readAccess: async (subject) => {
+          const answer = await access.readAccess(subject);
+          s.permissions.setState("unavailable");
+
+          return answer;
+        },
+      },
+    });
+
+    await expect(
+      list.read(s.caller(), wantedIn(new URLSearchParams())),
+    ).resolves.toEqual({ outcome: "refused", code: "temporarily_unavailable" });
+  });
+
+  it("accepts an older list without a filled-in count and preserves missing outcomes", async () => {
+    const { world } = listMemoryWorld();
+
+    const backend: typeof world.backend = async (caller, name, args) =>
+      name === "read_data_imports"
+        ? {
+            data: {
+              outcome: "found",
+              tenant_id: world.A,
+              time_zone: "Asia/Bangkok",
+              any: true,
+              total: 1,
+              page: 1,
+              kinds: ["people_import"],
+              statuses: ["needs_attention"],
+              people: [],
+              imports: [
+                {
+                  id: "00000000-0000-4000-8000-000000000012",
+                  kind: "people_import",
+                  name: "Earlier import",
+                  status: "needs_attention",
+                  started_by_name: null,
+                  created_at: "2026-11-04T03:42:00Z",
+                  row_count: 2,
+                  outcomes: { added: 1, not_added: 0, not_filled_in: 1 },
+                  reversal_deadline: null,
+                },
+              ],
+            },
+          }
+        : await world.backend(caller, name, args);
+
+    const s = stage({ ...world, backend });
+
+    const answer = await createImportsList(s.ports).read(
+      s.caller(),
+      wantedIn(new URLSearchParams()),
+    );
+
+    expect(listAnswer.parse(answer).imports[0]?.outcomes).toEqual([
+      { code: "added", label: "Added", count: 1 },
+      { code: "not_added", label: "Not added", count: 0 },
+      { code: "not_filled_in", label: "Not filled in", count: 1 },
+    ]);
+  });
+
   it("keeps a status it doesn't know on the list, and offers no filter for it", async () => {
     const list = listMemoryWorld();
     await list.seed({ status: "waiting_for_the_moon", rows: 3 });

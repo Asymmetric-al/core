@@ -1,11 +1,18 @@
 "use client";
 
-import type { ImportAnswer } from "@asym/api/admin/imports-migration/import-answers";
+import type {
+  ConfirmedAnswer,
+  ImportAnswer,
+} from "@asym/api/admin/imports-migration/import-answers";
 import {
+  ARRIVED_BEFORE_CANCEL,
   COLUMN_WORDS,
   FILE_WORDS,
   PAGE_WORDS,
   REVIEW_WORDS,
+  SECOND_STOPPED,
+  SENDING_STOPPED,
+  STATUS_WORDS,
   STEP_WORDS,
 } from "@asym/api/admin/imports-migration/import-words";
 import { Stepper } from "@asym/ui/components/primitives/stepper";
@@ -21,23 +28,39 @@ import { CheckStatus } from "./check-status";
 import { ChooseFile } from "./choose-file";
 import { ColumnsNotice } from "./columns-notice";
 import { ColumnsStep } from "./columns-step";
-import { HeaderRow } from "./header-row";
+import { FileStep } from "./file-step";
+import type { FileUploads } from "./file-uploads";
 import { checkRows, importKey, importScope, refusalOf } from "./import-api";
 import { nextTurn, readInTurn } from "./import-turns";
-import { checkOf, useKeptStep } from "./kept-step";
+import { checkOf, isReady, useKeptStep } from "./kept-step";
 import type { KeptStep, Place } from "./kept-step";
-import { Notice, Problem, TryAgain } from "./parts";
-import { askAgain, isWithdrawn, pollEvery } from "./polling";
+import { latestShown, Notice, Problem, TryAgain } from "./parts";
+import { askForImportAgain, isWithdrawn, pollEvery } from "./polling";
 import { Results } from "./results";
 import { useReviewAddress } from "./review-address";
 import { ReviewStep } from "./review-step";
 import { StatusBadge } from "./status-badge";
 import { useDecisions } from "./use-decisions";
+import type { Prepared, StepAnswer, StepProps } from "./step-props";
 import { changeProblem, useImportChange } from "./use-import-change";
+
+import { isUnknownOutcome } from "@/features/mission-control/route-answer";
+import { runDetached } from "@/lib/detached";
+
+interface Sending {
+  readonly at: number;
+  readonly uploads: FileUploads;
+  readonly uploadId: string | undefined;
+}
+
+interface News {
+  readonly happened: string;
+  readonly nextStep?: string;
+}
 
 const STEP_OF = {
   choose: "file",
-  row: "file",
+  file: "file",
   columns: "columns",
   review: "review",
   results: "review",
@@ -45,15 +68,23 @@ const STEP_OF = {
 
 const STATE_OF: Partial<
   Record<ImportAnswer["status"]["code"], "complete" | "attention">
-> = { done: "complete", needs_attention: "attention" };
+> = { done: "complete", needs_attention: "attention", stopped: "attention" };
 
 const HEADINGS: Record<Place, string> = {
   choose: FILE_WORDS.choose,
-  row: FILE_WORDS.nameRow,
+  file: FILE_WORDS.nameRow,
   columns: COLUMN_WORDS.confirm,
   review: STEP_WORDS.review,
   results: STEP_WORDS.review,
 };
+
+const headingOf = (place: Place, { prepared }: ImportAnswer) =>
+  place === "file" &&
+  prepared !== null &&
+  !isReady(prepared) &&
+  prepared.file?.state !== "separator_needed"
+    ? FILE_WORDS.yourFile
+    : HEADINGS[place];
 
 const toDo = (key: string, title: string): StepperStep => ({
   key,
@@ -91,8 +122,8 @@ const closed = (key: string, title: string, reason: string): StepperStep => ({
 
 function startedSteps({ status }: ImportAnswer): StepperStep[] {
   return [
-    closed("file", STEP_WORDS.file, STEP_WORDS.started),
-    closed("columns", STEP_WORDS.columns, STEP_WORDS.started),
+    closed("file", STEP_WORDS.file, STEP_WORDS.confirmed),
+    closed("columns", STEP_WORDS.columns, STEP_WORDS.confirmed),
     {
       key: "review",
       title: STEP_WORDS.review,
@@ -114,6 +145,36 @@ function reviewStep(view: ImportAnswer, reason: string): StepperStep {
     : toFix("review", STEP_WORDS.review);
 }
 
+function fileStep({ file }: Prepared): StepperStep {
+  if (file === null || file.state === "read") {
+    return toDo("file", STEP_WORDS.file);
+  }
+
+  if (file.state === "waiting" || file.state === "reading") {
+    return {
+      ...toDo("file", STEP_WORDS.file),
+      stateText: STATUS_WORDS.checking_file,
+    };
+  }
+
+  return {
+    key: "file",
+    title: STEP_WORDS.file,
+    state: "attention",
+    stateText: STEP_WORDS.needsFixing,
+  };
+}
+
+function reasonOf({ file }: Prepared): string {
+  if (file !== null && file.state !== "read") {
+    return STEP_WORDS.fileFirst;
+  }
+
+  return file === null || file.letters === null
+    ? STEP_WORDS.rowFirst
+    : STEP_WORDS.lettersFirst;
+}
+
 function preparingSteps(view: ImportAnswer): StepperStep[] {
   const { plan, prepared } = view;
   const { file, columns } = STEP_WORDS;
@@ -126,11 +187,13 @@ function preparingSteps(view: ImportAnswer): StepperStep[] {
     ];
   }
 
-  if (!prepared.mapping) {
+  if (!prepared.mapping || !isReady(prepared)) {
+    const reason = reasonOf(prepared);
+
     return [
-      toDo("file", file),
-      notYet("columns", columns, STEP_WORDS.rowFirst),
-      reviewStep(view, STEP_WORDS.rowFirst),
+      fileStep(prepared),
+      notYet("columns", columns, reason),
+      reviewStep(view, reason),
     ];
   }
 
@@ -147,7 +210,7 @@ function preparingSteps(view: ImportAnswer): StepperStep[] {
 
 function placeOfStep(step: string, { prepared }: ImportAnswer): Place {
   if (step === "file") {
-    return prepared?.file ? "row" : "choose";
+    return prepared?.file ? "file" : "choose";
   }
 
   return step === "columns" ? "columns" : "review";
@@ -155,15 +218,20 @@ function placeOfStep(step: string, { prepared }: ImportAnswer): Place {
 
 function Section({
   heading,
+  title,
   place,
+  picked,
   built,
   children,
 }: {
   heading: RefObject<HTMLHeadingElement | null>;
+  title: string;
   place: Place;
+  picked: boolean;
   built: string;
   children: ReactNode;
 }) {
+  const section = useRef<HTMLElement>(null);
   const hasFocus = useRef(false);
 
   const shown = useRef<{ readonly place: Place; readonly built: string }>(null);
@@ -176,18 +244,27 @@ function Section({
       return;
     }
 
+    const { activeElement, body } = document;
+
     const rebuilt =
       before.built !== built &&
-      (place !== "review" || hasFocus.current) &&
-      document.activeElement === document.body;
+      ((place !== "review" && place !== "file") || hasFocus.current) &&
+      activeElement === body;
 
-    if (before.place !== place || rebuilt) {
+    const moved =
+      before.place !== place &&
+      (picked ||
+        activeElement === body ||
+        section.current?.contains(activeElement) === true);
+
+    if (moved || rebuilt) {
       heading.current?.focus();
     }
-  }, [built, heading, place]);
+  }, [built, heading, picked, place]);
 
   return (
     <section
+      ref={section}
       className="flex flex-col gap-4"
       onFocusCapture={() => {
         hasFocus.current = true;
@@ -201,14 +278,39 @@ function Section({
         tabIndex={-1}
         className="w-fit rounded-sm text-lg font-semibold outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
       >
-        {HEADINGS[place]}
+        {title}
       </h3>
       {children}
     </section>
   );
 }
 
-function builtFrom(view: ImportAnswer, { place, columns }: KeptStep): string {
+const isBehind = (
+  answer: StepAnswer | undefined,
+  { revision }: ImportAnswer,
+): boolean => answer !== undefined && revision < answer.revision;
+
+const startedCheck = (
+  answer: StepAnswer | undefined,
+): answer is ConfirmedAnswer =>
+  answer !== undefined && "started" in answer && !answer.started;
+
+function waitsForNewCheck(
+  answer: StepAnswer | undefined,
+  view: ImportAnswer,
+): boolean {
+  if (!startedCheck(answer) || view.revision > answer.revision) {
+    return false;
+  }
+
+  return view.plan === null || isBehind(answer, view);
+}
+
+function builtFrom(
+  view: ImportAnswer,
+  { place, columns }: KeptStep,
+  behind: boolean,
+): string {
   if (view.confirmed) {
     return place;
   }
@@ -217,9 +319,32 @@ function builtFrom(view: ImportAnswer, { place, columns }: KeptStep): string {
     return `${columns.key}/${columns.partSavedIn}`;
   }
 
-  return place === "review"
-    ? `${view.plan?.revision}/${view.hidden}`
+  if (place === "review") {
+    return JSON.stringify([
+      view.plan?.revision,
+      view.hidden,
+      view.confirm !== null && !behind,
+      view.confirmUnchecked,
+      view.prepared !== null,
+    ]);
+  }
+
+  const file = view.prepared?.file;
+
+  return place === "file"
+    ? `${view.revision}/${file?.state}/${file?.letters === null}`
     : `${view.revision}`;
+}
+
+function useSayStarted(started: boolean) {
+  const announce = useStatusAnnouncer();
+
+  useEffect(() => {
+    if (started) {
+      announce("");
+      announce(STEP_WORDS.confirmed);
+    }
+  }, [announce, started]);
 }
 
 function useNewPlan({ check, plan }: ImportAnswer, onReplaced: () => void) {
@@ -264,7 +389,10 @@ function useNewPlan({ check, plan }: ImportAnswer, onReplaced: () => void) {
 
 function OpenImport({
   view,
+  turn,
   kept,
+  heading,
+  isRefreshed,
   counted,
   hold,
   refresh,
@@ -272,7 +400,10 @@ function OpenImport({
   readImportAgain,
 }: {
   view: ImportAnswer;
+  turn: number;
   kept: KeptStep;
+  heading: RefObject<HTMLHeadingElement | null>;
+  isRefreshed: boolean;
   counted: boolean;
   hold: () => void;
   refresh: () => Promise<void>;
@@ -281,34 +412,122 @@ function OpenImport({
 }) {
   const { place, columns } = kept;
 
-  const change = useImportChange({
-    onSaved: async ({ revision }) => {
-      kept.ownSave(revision);
-      await refresh();
+  const [sending, setSending] = useState<Sending>();
+  const [news, setNews] = useState<News>();
+  const [savedTurn, setSavedTurn] = useState(0);
+  const isUnread = turn < savedTurn;
+
+  const loadSaved = async () => {
+    const next = nextTurn();
+    await readImportAgain();
+    setSavedTurn(next);
+  };
+
+  if (
+    sending?.uploadId !== undefined &&
+    sending.uploadId === view.prepared?.file?.id
+  ) {
+    setSending(undefined);
+  }
+
+  const endSending = () => {
+    setSending(undefined);
+  };
+
+  const forgetNews = () => {
+    setNews(undefined);
+    setSending(undefined);
+  };
+
+  const announce = useStatusAnnouncer();
+
+  const change = useImportChange<StepAnswer>({
+    onSaved: async (answer) => {
+      kept.ownSave(answer.revision);
+
+      if (startedCheck(answer)) {
+        announce("");
+        announce(REVIEW_WORDS.newCheck);
+      }
+
+      await ("started" in answer ? refresh() : loadSaved());
     },
     onOutOfDate: refresh,
   });
 
-  const heading = useRef<HTMLHeadingElement>(null);
   const address = useReviewAddress();
   const { replaced, checkedAgain } = useNewPlan(view, address.clear);
-  const decisions = useDecisions({ view, hold, refresh, countAgain });
+
+  const decisions = useDecisions({
+    view,
+    hold: () => {
+      forgetNews();
+      hold();
+    },
+    refresh,
+    countAgain,
+    onDecide: () => {
+      if (change.isError) {
+        change.reset();
+      }
+    },
+  });
+
+  const { prepared, plan } = view;
+  const behind = isBehind(change.data, view);
+
+  const started =
+    behind &&
+    change.data !== undefined &&
+    "started" in change.data &&
+    change.data.started;
+
+  useSayStarted(started);
 
   const pick = (next: Place) => {
-    change.reset();
+    if (!behind) {
+      change.reset();
+    }
+
+    forgetNews();
     decisions.leave();
+
+    if (sending?.uploads.isSending() === true) {
+      sending.uploads.keepOnly(null);
+      setNews({ happened: FILE_WORDS.cancelled });
+    }
+
     kept.pick(next);
   };
 
-  const { prepared, plan } = view;
   const refused = refusalOf(change.error)?.code;
   const outOfDate = refused === "check_out_of_date";
-  const keepsChoices = place === "columns" && refused === "changed_elsewhere";
 
-  const step = {
+  const keepsChoices =
+    place === "columns" &&
+    columns?.hasDraft === true &&
+    refused === "changed_elsewhere" &&
+    change.variables?.same.startsWith("columns/") === true;
+
+  const requested = change.variables?.requestedRead;
+
+  const readRefreshed =
+    refused === "changed_elsewhere" &&
+    requested !== undefined &&
+    prepared?.file?.state === "read" &&
+    prepared.file.id === requested.fileId &&
+    (requested.separator === undefined ||
+      prepared.file.separator === requested.separator);
+
+  const confirmedSince = view.confirmed && isUnknownOutcome(change.error);
+
+  const step: StepProps = {
     view,
     busy: change.isPending,
-    change: change.mutate,
+    change: (asked) => {
+      forgetNews();
+      change.mutate(asked);
+    },
   };
 
   const replace = () => {
@@ -331,32 +550,74 @@ function OpenImport({
   };
 
   const check = checkOf(view);
+  const file = prepared?.file ?? null;
+  const shown = isUnread ? undefined : place;
+  const beingPrepared = prepared === null && plan === null;
+
+  const wasStopped = sending !== undefined && sending.at !== view.revision;
+  const shownNews = news ?? (wasStopped ? SENDING_STOPPED : undefined);
 
   return (
     <>
-      <Stepper
-        aria-label={STEP_WORDS.steps}
-        steps={view.confirmed ? startedSteps(view) : preparingSteps(view)}
-        value={STEP_OF[place]}
-        onStepSelect={(key) => {
-          pick(placeOfStep(key, view));
-        }}
-      />
-      <Section heading={heading} place={place} built={builtFrom(view, kept)}>
-        {place === "choose" && prepared !== null ? (
-          <ChooseFile key={view.revision} {...step} />
+      {isUnread || beingPrepared ? null : (
+        <Stepper
+          aria-label={STEP_WORDS.steps}
+          steps={view.confirmed ? startedSteps(view) : preparingSteps(view)}
+          value={STEP_OF[place]}
+          onStepSelect={(key) => {
+            pick(placeOfStep(key, view));
+          }}
+        />
+      )}
+      <Section
+        heading={heading}
+        title={headingOf(place, view)}
+        place={place}
+        picked={kept.isPicked}
+        built={isUnread ? PAGE_WORDS.saved : builtFrom(view, kept, behind)}
+      >
+        {isUnread ? <p role="status">{PAGE_WORDS.saved}</p> : null}
+        {beingPrepared ? <p>{PAGE_WORDS.beingPrepared}</p> : null}
+        {shownNews === undefined ? null : (
+          <Notice title={shownNews.happened} nextStep={shownNews.nextStep} />
+        )}
+        {shown === "choose" && prepared !== null ? (
+          <ChooseFile
+            key={view.revision}
+            view={view}
+            onSending={(uploads, uploadId) => {
+              setSending({ at: view.revision, uploads, uploadId });
+            }}
+            onEnded={endSending}
+            onArrived={() => {
+              endSending();
+              runDetached(loadSaved());
+            }}
+            onArrivedBeforeCancel={(isAnotherStopped) => {
+              setNews(
+                isAnotherStopped ? SECOND_STOPPED : ARRIVED_BEFORE_CANCEL,
+              );
+              runDetached(refresh());
+            }}
+            onRefused={(error) => {
+              if (refusalOf(error)?.code === "changed_elsewhere") {
+                runDetached(refresh());
+              }
+            }}
+          />
         ) : null}
-        {place === "row" && prepared !== null ? (
-          <HeaderRow
+        {shown === "file" && prepared !== null && file !== null ? (
+          <FileStep
             key={view.revision}
             {...step}
             prepared={prepared}
+            file={file}
             kept={kept.row}
             onKeep={kept.keepRow}
             onReplace={replace}
           />
         ) : null}
-        {place === "columns" && prepared !== null && columns !== undefined ? (
+        {shown === "columns" && prepared !== null && columns !== undefined ? (
           <>
             <ColumnsNotice columns={columns} notSaved={keepsChoices} />
             <ColumnsStep
@@ -367,7 +628,13 @@ function OpenImport({
             />
           </>
         ) : null}
-        {place === "review" && check !== null ? (
+        {shown === "review" && waitsForNewCheck(change.data, view) ? (
+          <p className="text-sm font-medium">{REVIEW_WORDS.newCheck}</p>
+        ) : null}
+        {shown === "review" && started ? (
+          <p className="text-sm font-medium">{STEP_WORDS.confirmed}</p>
+        ) : null}
+        {shown === "review" && check !== null ? (
           <CheckStatus
             check={check}
             busy={step.busy}
@@ -375,7 +642,7 @@ function OpenImport({
             onReplace={replace}
           />
         ) : null}
-        {place === "review" && plan !== null ? (
+        {shown === "review" && plan !== null ? (
           <ReviewStep
             key={plan.revision}
             {...step}
@@ -387,17 +654,25 @@ function OpenImport({
             decisions={decisions}
             refresh={refresh}
             readImportAgain={readImportAgain}
+            isRefreshed={isRefreshed}
+            behind={behind}
             outOfDate={outOfDate}
             onCheck={checkAgain}
             onReplace={replace}
           />
         ) : null}
-        {place === "results" && plan !== null ? <Results view={view} /> : null}
+        {shown === "results" && plan !== null ? <Results view={view} /> : null}
         <Problem
-          error={keepsChoices ? null : change.error}
+          error={
+            keepsChoices || readRefreshed || confirmedSince
+              ? null
+              : change.error
+          }
           otherwise={changeProblem(change.error)}
           nextStep={
-            outOfDate && prepared === null ? REVIEW_WORDS.askToCheck : undefined
+            outOfDate && prepared === null
+              ? REVIEW_WORDS.askToCheck
+              : latestShown(change.error, isRefreshed)
           }
         />
       </Section>
@@ -414,14 +689,35 @@ export function ImportSteps({
 }) {
   const client = useQueryClient();
   const [needed, setNeeded] = useState(0);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const asked = useRef(false);
 
   const found = useQuery({
     queryKey: importKey(importId, hidden),
     queryFn: async ({ signal }) => await readInTurn(importId, signal),
-    retry: askAgain,
+    retry: askForImportAgain,
     gcTime: 0,
     refetchInterval: ({ state }) => pollEvery(state.data?.view, state.error),
   });
+
+  const isLoaded = found.data !== undefined && found.error === null;
+
+  const askOnce = {
+    refetch: async () => {
+      asked.current = true;
+      await found.refetch();
+    },
+  };
+
+  useEffect(() => {
+    if (isLoaded && asked.current) {
+      asked.current = false;
+
+      if (document.activeElement === document.body) {
+        heading.current?.focus();
+      }
+    }
+  }, [isLoaded]);
 
   const kept = useKeptStep(found.data?.view);
 
@@ -436,7 +732,7 @@ export function ImportSteps({
   if (found.data === undefined || kept === null || isWithdrawn(found.error)) {
     return (
       <Problem error={found.error} otherwise={PAGE_WORDS.notLoaded}>
-        <TryAgain query={found} />
+        <TryAgain query={askOnce} />
       </Problem>
     );
   }
@@ -458,27 +754,26 @@ export function ImportSteps({
           title={PAGE_WORDS.notRefreshed}
           nextStep={PAGE_WORDS.notRefreshedNote}
         >
-          <TryAgain query={found} />
+          <TryAgain query={askOnce} />
         </Notice>
       )}
-      {view.prepared === null && view.plan === null ? (
-        <p>{PAGE_WORDS.beingPrepared}</p>
-      ) : (
-        <OpenImport
-          view={view}
-          kept={kept}
-          counted={turn >= needed}
-          hold={() => {
-            setNeeded(Number.POSITIVE_INFINITY);
-          }}
-          refresh={refresh}
-          countAgain={async () => {
-            setNeeded(nextTurn());
-            await refresh();
-          }}
-          readImportAgain={found.refetch}
-        />
-      )}
+      <OpenImport
+        view={view}
+        turn={turn}
+        kept={kept}
+        heading={heading}
+        isRefreshed={found.error === null}
+        counted={turn >= needed}
+        hold={() => {
+          setNeeded(Number.POSITIVE_INFINITY);
+        }}
+        refresh={refresh}
+        countAgain={async () => {
+          setNeeded(nextTurn());
+          await refresh();
+        }}
+        readImportAgain={found.refetch}
+      />
     </div>
   );
 }

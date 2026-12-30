@@ -262,6 +262,8 @@ function setup({
   trash = false,
   trashEnabled = false,
   bulk,
+  title = "Pages",
+  createHref = "/web-studio/pages/new-from-template",
   publication = {
     status: "ready",
     states: { "1": "public", "2": "older_version_public" },
@@ -269,6 +271,8 @@ function setup({
   },
 }: {
   bulk?: NativeCollectionGridProps["bulk"];
+  title?: string;
+  createHref?: string | null;
   publication?: PagePublication | null;
   docs?: JsonBodyObject[];
   totalDocs?: number;
@@ -307,11 +311,11 @@ function setup({
   return render(
     <PagePublicationContext value={publication}>
       <NativeCollectionGrid
-        title="Pages"
+        title={title}
         useAsTitle="title"
         hasDrafts
         listPath="/web-studio/collections/pages"
-        createHref="/web-studio/pages/new-from-template"
+        createHref={createHref}
         createLabel="New page"
         fields={fields}
         groupedTable={groupedTable}
@@ -1332,7 +1336,6 @@ describe("NativeCollectionGrid", () => {
           sort: "title",
           page: 1,
           limit: 10,
-          // (title AND slug) OR (title AND slug)
           where: {
             or: [
               { and: [{ title: { like: "a" } }, { slug: { equals: "a" } }] },
@@ -1428,6 +1431,13 @@ describe("NativeCollectionGrid", () => {
     expect(
       screen.getByRole("link", { name: "New page" }).getAttribute("href"),
     ).toBe("/web-studio/pages/new-from-template");
+  });
+
+  it("says what an empty list will hold when nothing can be created from it (AL-1343)", () => {
+    setup({ title: "Media", createHref: null, docs: [], totalDocs: 0 });
+    expect(screen.getByText("No media yet")).toBeTruthy();
+    expect(screen.getByText("Media will appear here once added.")).toBeTruthy();
+    expect(screen.queryByRole("link")).toBeNull();
   });
 
   it("clears search and filters when they hide every document", () => {

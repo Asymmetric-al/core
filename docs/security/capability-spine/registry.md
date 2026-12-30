@@ -151,6 +151,10 @@ bank account, import or withdraw a bank statement and confirm bank activity by
 hand, for any Legal Entity they may act in. That records what a statement or a
 person says and never proves it, matches it or posts it. The same people may open
 the file of a statement of such a Legal Entity, and each opening is recorded.
+Since AL-1081 (`20270357366523_al1081_payout_composition.sql`) it also lets them
+read the payouts of such a Legal Entity, the gifts, refunds, disputes and fees each
+is made of by Fund, and the bank lines of about the same amount. That reads only,
+and never matches a payout to a bank line.
 `accounting.view` reads the activity, not the file.
 
 AL-1052 added `accounting.confirm_policy` (confirm how a Legal Entity's gifts
@@ -200,7 +204,7 @@ neither asks for a fresh sign-in proof.
 AL-1137 added `field_accounts.manage_people` (record who takes part in a
 support assignment, and give or withdraw a missionary's access to it) and
 `field_accounts.view_own` (open the support accounts of your own grants), with
-`20270357366580_al1137_people_and_access.sql`. Finance staff hold the first and
+`20270357366653_al1137_people_and_access.sql`. Finance staff hold the first and
 missionaries the second. Taking part and having access are two facts: neither
 is read from the other. The right opens the missionary's page and a live grant
 opens the account; both are needed. Giving and withdrawing access ask for a

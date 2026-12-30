@@ -8,7 +8,7 @@ import {
   ItemTitle,
 } from "@asym/ui/components/shadcn/item";
 import { Skeleton } from "@asym/ui/components/shadcn/skeleton";
-import { useInfiniteQuery } from "@tanstack/react-query";
+import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
 import type { QueryFunctionContext, QueryKey } from "@tanstack/react-query";
 import { UserPlus } from "lucide-react";
 import { useId, useRef, useState } from "react";
@@ -32,6 +32,7 @@ import {
   NO_ACCESS,
   associationsOf,
 } from "./support-person-words";
+import type { ObservedPerson } from "./support-person-words";
 
 import type { SupportPerson } from "@asym/api/field-accounts/answer";
 
@@ -39,14 +40,8 @@ const FIRST_PAGE: string | null = null;
 
 type OpenForm = (event: MouseEvent, form: PersonForm) => void;
 
-function AssociationFacts({
-  person,
-  observedAt,
-}: {
-  person: SupportPerson;
-  observedAt: string;
-}) {
-  const { present, later } = associationsOf(person, observedAt);
+function AssociationFacts({ person }: { person: ObservedPerson }) {
+  const { present, later } = associationsOf(person, person.observedAt);
 
   let state = "Not associated with this support balance";
 
@@ -118,16 +113,14 @@ function RowAction({
 
 function PersonActions({
   person,
-  observedAt,
   disabled,
   onOpen,
 }: {
-  person: SupportPerson;
-  observedAt: string;
+  person: ObservedPerson;
   disabled: boolean;
   onOpen: OpenForm;
 }) {
-  const { name, workerId, access } = person;
+  const { name, workerId, access, observedAt } = person;
   const { open, unended } = associationsOf(person, observedAt);
   const plannedEnds = open.filter(({ endsAt }) => endsAt !== null).length;
 
@@ -167,14 +160,19 @@ function PersonActions({
           }
         />
       ) : null}
-      {access.map(({ membershipId }) => (
+      {access.map(({ membershipId, grantVersion }) => (
         <RowAction
           key={membershipId}
           text="Withdraw access"
           name={`of ${name}`}
           disabled={disabled}
           onClick={(event) =>
-            onOpen(event, { kind: "withdraw", name, membershipId })
+            onOpen(event, {
+              kind: "withdraw",
+              name,
+              membershipId,
+              grantVersion,
+            })
           }
         />
       ))}
@@ -194,18 +192,16 @@ function PersonActions({
 
 function PersonItem({
   person,
-  observedAt,
   children,
 }: {
-  person: SupportPerson;
-  observedAt: string;
+  person: ObservedPerson;
   children: ReactNode;
 }) {
   return (
     <Item variant="muted" size="sm" tabIndex={-1}>
       <ItemContent className="min-w-0 basis-full gap-2 sm:basis-0">
         <ItemTitle>{person.name}</ItemTitle>
-        <AssociationFacts person={person} observedAt={observedAt} />
+        <AssociationFacts person={person} />
         <AccessFacts access={person.access} />
       </ItemContent>
       {children}
@@ -213,50 +209,91 @@ function PersonItem({
   );
 }
 
-function usePeople(supportAssignmentId: string) {
+function usePeople(supportAssignmentId: string, onPageDenied: () => void) {
+  const client = useQueryClient();
   const items = useRef<HTMLDivElement>(null);
   const [askingForMore, setAskingForMore] = useState(false);
 
   const query = useInfiniteQuery({
     queryKey: supportPeopleQueryKey(supportAssignmentId),
     initialPageParam: FIRST_PAGE,
-    queryFn: ({
+    queryFn: async ({
       pageParam,
       signal,
-    }: QueryFunctionContext<QueryKey, typeof FIRST_PAGE>) =>
-      loadSupportPeople(supportAssignmentId, pageParam, signal),
+    }: QueryFunctionContext<QueryKey, typeof FIRST_PAGE>) => {
+      try {
+        return await loadSupportPeople(supportAssignmentId, pageParam, signal);
+      } catch (error) {
+        if (
+          error instanceof Error &&
+          isNoAccess(error) &&
+          (pageParam === FIRST_PAGE ||
+            ("status" in error && error.status === 403))
+        ) {
+          return null;
+        }
+
+        throw error;
+      }
+    },
     getNextPageParam: (page) =>
-      page.hasMore ? page.people.at(-1)?.personId : undefined,
+      page?.hasMore ? page.people.at(-1)?.personId : undefined,
     gcTime: 0,
     retry: false,
   });
 
-  const noAccess = !askingForMore && isNoAccess(query.error);
+  const noAccess =
+    query.data?.pages.includes(null) ||
+    (!askingForMore && isNoAccess(query.error));
 
-  const people = noAccess
+  const moreDisabled =
+    query.isFetching || askingForMore || query.isRefetchError;
+
+  const people: ObservedPerson[] = noAccess
     ? []
-    : (query.data?.pages.flatMap((page) => page.people) ?? []);
+    : (query.data?.pages.flatMap(
+        (page) =>
+          page?.people.map((person) => ({
+            ...person,
+            observedAt: page.observedAt,
+          })) ?? [],
+      ) ?? []);
 
   const askForMore = async () => {
-    setAskingForMore(true);
-    const more = await query.fetchNextPage();
+    if (moreDisabled) {
+      return false;
+    }
 
-    if (isNoAccess(more.error)) {
+    setAskingForMore(true);
+    const more = await query.fetchNextPage({ cancelRefetch: false });
+
+    const denied = more.data?.pages.at(-1) === null;
+
+    if (denied) {
+      onPageDenied();
+      client.setQueryData(supportPeopleQueryKey(supportAssignmentId), {
+        pageParams: [FIRST_PAGE],
+        pages: [null],
+      });
+    }
+
+    if (denied || isNoAccess(more.error)) {
       await query.refetch();
     }
 
     setAskingForMore(false);
 
-    return !more.isFetchNextPageError;
+    return !denied && !more.isFetchNextPageError;
   };
 
   return {
     items,
     query,
     people,
-    observedAt: query.data?.pages[0]?.observedAt,
+    readable: query.data !== undefined && !noAccess,
     noAccess,
     askingForMore,
+    moreDisabled,
     showMore: useShowMore(items, people.length, askForMore),
   };
 }
@@ -326,17 +363,25 @@ export function SupportPeople({
   const [form, setForm] = useState<PersonForm | null>(null);
   const [notice, setNotice] = useState("");
 
+  const discardDetails = () => {
+    setForm(null);
+    setNotice("");
+  };
+
   const {
     items,
     query,
     people,
-    observedAt,
+    readable,
     noAccess,
     askingForMore,
+    moreDisabled,
     showMore,
-  } = usePeople(supportAssignmentId);
+  } = usePeople(supportAssignmentId, discardDetails);
 
-  const readable = observedAt !== undefined && !noAccess;
+  if (noAccess && (form || notice)) {
+    discardDetails();
+  }
 
   const openForm: OpenForm = (event, next) => {
     if (event.currentTarget instanceof HTMLElement) {
@@ -383,7 +428,7 @@ export function SupportPeople({
           Taking part and being able to look are two separate answers. Changing
           one never changes the other.
         </p>
-        <p role="status">{notice}</p>
+        <p role="status">{readable ? notice : null}</p>
       </div>
       <ReadState
         query={query}
@@ -408,6 +453,7 @@ export function SupportPeople({
           key={form.kind}
           form={form}
           supportAssignmentId={supportAssignmentId}
+          readFailed={query.isRefetchError}
           listed={people}
           onSaved={saved}
           onCancel={cancel}
@@ -425,15 +471,10 @@ export function SupportPeople({
       {readable && people.length > 0 ? (
         <ItemGroup ref={items} aria-labelledby={headingId} className="gap-2">
           {people.map((person) => (
-            <PersonItem
-              key={person.personId}
-              person={person}
-              observedAt={observedAt}
-            >
+            <PersonItem key={person.personId} person={person}>
               {canManage ? (
                 <PersonActions
                   person={person}
-                  observedAt={observedAt}
                   disabled={form !== null || query.isRefetchError}
                   onOpen={openForm}
                 />
@@ -453,7 +494,7 @@ export function SupportPeople({
           variant="outline"
           size="sm"
           className="self-start"
-          disabled={query.isFetching || askingForMore}
+          disabled={moreDisabled}
           focusableWhenDisabled
           onClick={() => runDetached(showMore())}
         >

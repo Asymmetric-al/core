@@ -7,10 +7,7 @@ import {
   LIVE_RETENTION_PORTS,
   settleStoredHold,
 } from "../../../../packages/api/src/admin/imports-migration/retention-ports";
-import type {
-  HostingRecord,
-  StoredFile,
-} from "../../../../packages/api/src/admin/imports-migration/retention-ports";
+import type { StoredFile } from "../../../../packages/api/src/admin/imports-migration/retention-ports";
 import { storageDouble } from "./storage-double";
 
 const file: StoredFile = { tenantId: randomUUID(), fileId: randomUUID() };
@@ -135,20 +132,5 @@ describe("#2555 the hold on a stored file", () => {
 
     await settleStoredHold(storage, file, { holdId: second, wanted: false });
     await expect(deleteStoredFile(storage, file)).resolves.toBe("gone");
-  });
-});
-
-describe("#2555 the backup window", () => {
-  it("is what the hosting record says, or unknown", async () => {
-    const recorded = { days: 7 as number | undefined };
-
-    const hosting: HostingRecord = {
-      region: async () => await Promise.resolve("eu-central-1"),
-      backupWindowDays: async () => await Promise.resolve(recorded.days),
-    };
-
-    await expect(hosting.backupWindowDays()).resolves.toBe(7);
-    recorded.days = undefined;
-    await expect(hosting.backupWindowDays()).resolves.toBeUndefined();
   });
 });

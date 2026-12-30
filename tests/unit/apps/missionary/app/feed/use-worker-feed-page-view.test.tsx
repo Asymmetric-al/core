@@ -49,16 +49,6 @@ function jsonResponse(status: number, body: unknown): Response {
 const fetchMock =
   vi.fn<(url: string, init?: RequestInit) => Promise<Response>>();
 
-function pendingResponse() {
-  let deliver: (response: Response) => void;
-
-  const promise = new Promise<Response>((resolve) => {
-    deliver = resolve;
-  });
-
-  return { promise, resolve: (response: Response) => deliver(response) };
-}
-
 function currentHandler() {
   const handler = fetchMock.getMockImplementation();
   assert.isDefined(handler);
@@ -292,7 +282,7 @@ describe("useWorkerFeedPageView initial loads", () => {
   );
 
   it("stops asking for pages after the page is left", async () => {
-    const firstPage = pendingResponse();
+    const firstPage = Promise.withResolvers<Response>();
 
     fetchMock.mockImplementation(async (url) => {
       if (url.startsWith("/api/follower-requests?")) {
@@ -437,7 +427,7 @@ describe("useWorkerFeedPageView initial loads", () => {
     expect(toast.error).not.toHaveBeenCalled();
   });
 
-  it("keeps last-good posts and records feedError when a refetch fails", async () => {
+  it("clears stale posts and records feedError when a refetch fails (REQ28-Q08)", async () => {
     const publishedPost = {
       id: "post-1",
       content: "Hello partners",
@@ -467,7 +457,7 @@ describe("useWorkerFeedPageView initial loads", () => {
       await result.current.reloadPosts();
     });
 
-    expect(result.current.posts).toEqual([publishedPost]);
+    expect(result.current.posts).toEqual([]);
     expect(result.current.feedError).toBe("Couldn’t load published updates");
     expect(toast.error).toHaveBeenCalledWith("Could not load feed", {
       id: "worker-feed-load-error",
@@ -575,8 +565,8 @@ describe("useWorkerFeedPageView initial loads", () => {
   });
 
   it("keeps published loading visible when a pending draft request finishes during reload", async () => {
-    const draft = pendingResponse();
-    const publishedRetry = pendingResponse();
+    const draft = Promise.withResolvers<Response>();
+    const publishedRetry = Promise.withResolvers<Response>();
     let publishedCalls = 0;
 
     fetchMock.mockImplementation(async (url) => {
@@ -628,7 +618,7 @@ describe("useWorkerFeedPageView initial loads", () => {
   });
 
   it("does not clear published loading when the initial draft request finishes first", async () => {
-    const published = pendingResponse();
+    const published = Promise.withResolvers<Response>();
 
     fetchMock.mockImplementation(async (url) => {
       if (url.startsWith("/api/posts?status=published")) {
@@ -680,7 +670,7 @@ describe("useWorkerFeedPageView initial loads", () => {
 
 describe("published request ownership", () => {
   it("ignores a failed reload after the feed unmounts", async () => {
-    const reloadResponse = pendingResponse();
+    const reloadResponse = Promise.withResolvers<Response>();
     let publishedCalls = 0;
     fetchMock.mockImplementation(async (url) => {
       if (url.includes("status=published")) {
@@ -713,8 +703,8 @@ describe("published request ownership", () => {
   });
 
   it("ignores an older published response and its loading completion after a newer reload starts", async () => {
-    const older = pendingResponse();
-    const newer = pendingResponse();
+    const older = Promise.withResolvers<Response>();
+    const newer = Promise.withResolvers<Response>();
     let calls = 0;
     fetchMock.mockImplementation(async (url) => {
       if (url.includes("status=published")) {
@@ -747,8 +737,8 @@ describe("published request ownership", () => {
   });
 
   it("keeps the latest successful posts when an older reload finishes afterward", async () => {
-    const older = pendingResponse();
-    const newer = pendingResponse();
+    const older = Promise.withResolvers<Response>();
+    const newer = Promise.withResolvers<Response>();
     let calls = 0;
     fetchMock.mockImplementation(async (url) => {
       if (url.includes("status=published")) {
@@ -1294,7 +1284,7 @@ describe("follower requests", () => {
 
   it("AL-3339 ISM-11: the list read after one failed decision does not offer a request whose own decision is still on its way", async () => {
     const other = { ...request, id: "req-2", name: "Ada Quist" };
-    const answer = pendingResponse();
+    const answer = Promise.withResolvers<Response>();
 
     serveDecision(
       async (id) =>
@@ -1533,9 +1523,69 @@ describe("withdrawing one's own update (AL-2680, WP7 pull request 1)", () => {
     expect(result.current.posts[0]?.review_state).toBe("withdrawn");
   });
 
+  it("shows loading when overlapping withdrawals refresh a failed published feed (REQ28-Q08)", async () => {
+    const posts = [published, { ...published, id: "post-2" }];
+    const firstRefresh = Promise.withResolvers<Response>();
+    const secondWithdrawal = Promise.withResolvers<Response>();
+    const recovery = Promise.withResolvers<Response>();
+    feed(() => jsonResponse(200, { success: true }));
+    const base = currentHandler();
+    let publishedRead = Promise.resolve(jsonResponse(200, { posts }));
+    fetchMock.mockImplementation(async (url, init) => {
+      if (url === "/api/posts/post-2/withdraw") {
+        return await secondWithdrawal.promise;
+      }
+
+      if (url.startsWith("/api/posts?status=published")) {
+        return await publishedRead;
+      }
+
+      return await base(url, init);
+    });
+    const { result } = renderHook(() => useWorkerFeedPageView());
+    await waitFor(() => expect(result.current.posts).toHaveLength(2));
+
+    publishedRead = firstRefresh.promise;
+    let first: Promise<void>;
+    let second: Promise<void>;
+    await act(async () => {
+      first = result.current.withdrawPost("post-1");
+      second = result.current.withdrawPost("post-2");
+    });
+    expect(result.current.posts[0]?.review_state).toBe("withdrawn");
+    expect(result.current.isLoading).toBe(false);
+
+    await act(async () => {
+      firstRefresh.resolve(jsonResponse(500, { error: "unavailable" }));
+      await first;
+    });
+    expect(result.current.posts).toEqual([]);
+    expect(result.current.feedError).not.toBeNull();
+
+    publishedRead = recovery.promise;
+    await act(async () => {
+      secondWithdrawal.resolve(jsonResponse(200, { success: true }));
+    });
+    expect(result.current.posts).toEqual([]);
+    expect(result.current.feedError).toBeNull();
+    expect(result.current.isLoading).toBe(true);
+
+    const withdrawn = posts.map((post) => ({
+      ...post,
+      review_state: "withdrawn",
+    }));
+
+    await act(async () => {
+      recovery.resolve(jsonResponse(200, { posts: withdrawn }));
+      await second;
+    });
+    expect(result.current.isLoading).toBe(false);
+    expect(result.current.posts).toEqual(withdrawn);
+  });
+
   it("starts a newer read of the published list on a withdrawal, so a Retry still in flight cannot show the update published again (WP7 1b, item 13)", async () => {
     const stored = { ...published };
-    const retry = pendingResponse();
+    const retry = Promise.withResolvers<Response>();
     let reads = 0;
     fetchMock.mockImplementation(async (url, init) => {
       if (url === "/api/posts" && init?.method === "POST") {
@@ -1776,7 +1826,7 @@ describe("saving a new update again after an unconfirmed save (AL-3339 ISM-06)",
   ])(
     "takes a fresh key when the composer was emptied during a save that failed, and new words were typed %s",
     async (_name, typedDuringSave) => {
-      const saving = pendingResponse();
+      const saving = Promise.withResolvers<Response>();
       const keys = serveCreates([() => saving.promise, lost]);
       const result = await openPage();
       act(() => result.current.setPostContent("<p>First words</p>"));
@@ -1833,7 +1883,7 @@ describe("saving a new update again after an unconfirmed save (AL-3339 ISM-06)",
   });
 
   it("keeps words typed while the changed answer was on its way", async () => {
-    const saving = pendingResponse();
+    const saving = Promise.withResolvers<Response>();
     serveCreates([() => saving.promise]);
     const result = await openPage();
     act(() => result.current.setPostContent("<p>Sent words</p>"));
@@ -1853,7 +1903,7 @@ describe("saving a new update again after an unconfirmed save (AL-3339 ISM-06)",
   });
 
   it("leaves an emptied composer alone when the changed answer arrives", async () => {
-    const saving = pendingResponse();
+    const saving = Promise.withResolvers<Response>();
     serveCreates([() => saving.promise]);
     const result = await openPage();
     act(() => result.current.setPostContent("<p>Sent words</p>"));
@@ -3801,7 +3851,7 @@ describe("a save whose read-back failed (WP7 1b, item 4)", () => {
         it("item 38: an obsolete initial follower refusal cannot replace the result of Retry", async () => {
           server();
           const base = currentHandler();
-          const first = pendingResponse();
+          const first = Promise.withResolvers<Response>();
           let calls = 0;
           fetchMock.mockImplementation((input, init) => {
             if (input.startsWith("/api/follower-requests") && ++calls === 1) {
@@ -3831,7 +3881,7 @@ describe("a save whose read-back failed (WP7 1b, item 4)", () => {
           await waitFor(() => expect(view.result.current.notSetUp).toBe(true));
           control.setMode("repaired");
           const base = currentHandler();
-          const delayed = pendingResponse();
+          const delayed = Promise.withResolvers<Response>();
           let calls = 0;
           fetchMock.mockImplementation((input, init) => {
             if (input.startsWith("/api/follower-requests")) {
@@ -3855,8 +3905,8 @@ describe("a save whose read-back failed (WP7 1b, item 4)", () => {
         it("item 39: recovery retries Published when its initial response failed during the probe", async () => {
           const control = probeServer();
           const base = currentHandler();
-          const published = pendingResponse();
-          const follower = pendingResponse();
+          const published = Promise.withResolvers<Response>();
+          const follower = Promise.withResolvers<Response>();
           let publishedCalls = 0;
           let followerCalls = 0;
           fetchMock.mockImplementation((input, init) => {
@@ -3888,6 +3938,39 @@ describe("a save whose read-back failed (WP7 1b, item 4)", () => {
           await waitFor(() => expect(view.result.current.notSetUp).toBe(false));
           expect(publishedCalls).toBe(2);
           expect(view.result.current.feedError).toBeNull();
+        });
+
+        it("shows loading after a failed refresh until Published recovers, without restoring stale posts (REQ28-Q08)", async () => {
+          const control = probeServer();
+          control.setMode("repaired");
+          control.srv.otherTab("draft-1", { status: "published" });
+          const { view } = watched();
+          const { result } = view;
+          await waitFor(() => expect(result.current.posts).toHaveLength(1));
+
+          control.failPublished(true);
+          await act(() => result.current.reloadPosts());
+          expect(result.current.feedError).not.toBeNull();
+          expect(result.current.posts).toEqual([]);
+          control.setMode("refused");
+          await act(() => result.current.reloadRequests());
+          expect(result.current.notSetUp).toBe(true);
+
+          control.setMode("repaired");
+          control.failPublished(false);
+          control.srv.remove("draft-1");
+          control.srv.deferNextRead("published");
+          await probe();
+          expect(result.current.notSetUp).toBe(false);
+          expect(result.current.isLoading).toBe(true);
+          expect(result.current.posts).toEqual([]);
+
+          await act(async () =>
+            requiredItem(control.srv.deferred, 0).release(),
+          );
+          expect(result.current.isLoading).toBe(false);
+          expect(result.current.feedError).toBeNull();
+          expect(result.current.posts).toEqual([]);
         });
 
         it("R1: a published read that answers before the refused ones never lifts the notice, not even for a moment", async () => {
@@ -4054,6 +4137,81 @@ describe("a save whose read-back failed (WP7 1b, item 4)", () => {
           view.result.current.posts.find((post) => post.id === "draft-1")
             ?.status,
         ).toBe("published");
+      });
+
+      it("clears stale published posts and follow requests when a reload fails while preserving typed composer text (REQ28-Q08)", async () => {
+        let failReads = false;
+
+        fetchMock.mockImplementation(async (url) => {
+          if (failReads) {
+            return jsonResponse(503, { error: "Unavailable" });
+          }
+
+          if (url.startsWith("/api/posts?status=published")) {
+            return jsonResponse(200, {
+              posts: [
+                {
+                  id: "pub-1",
+                  title: "Field note",
+                  content: "<p>Published body</p>",
+                  status: "published",
+                  visibility: "public",
+                  post_type: "ministry_update",
+                  created_at: "2026-11-01T10:00:00.000Z",
+                },
+              ],
+            });
+          }
+
+          if (url.startsWith("/api/posts?status=draft")) {
+            return jsonResponse(200, { posts: [] });
+          }
+
+          if (url.startsWith("/api/follower-requests")) {
+            return jsonResponse(200, {
+              requests: [
+                {
+                  id: "req-1",
+                  donor_id: "donor-1",
+                  name: "Logan Rivera",
+                  avatar_url: null,
+                  is_donor: true,
+                  access_level: "public",
+                  status: "pending",
+                  created_at: "2026-11-02T12:00:00.000Z",
+                },
+              ],
+            });
+          }
+
+          unexpected.push(url);
+
+          return jsonResponse(404, { error: "Unexpected" });
+        });
+
+        const { result } = renderHook(() => useWorkerFeedPageView());
+        await waitFor(() => expect(result.current.posts).toHaveLength(1));
+        await waitFor(() =>
+          expect(result.current.pendingRequests).toHaveLength(1),
+        );
+
+        act(() => {
+          result.current.setPostContent("<p>Unfinished update draft</p>");
+        });
+
+        failReads = true;
+        await act(async () => {
+          await result.current.reloadPosts();
+          await result.current.reloadRequests();
+        });
+
+        expect(result.current.posts).toEqual([]);
+        expect(result.current.feedError).not.toBeNull();
+        expect(result.current.pendingRequests).toEqual([]);
+        expect(result.current.requestsError).toBe(true);
+        expect(result.current.postContent).toBe(
+          "<p>Unfinished update draft</p>",
+        );
       });
     });
   });

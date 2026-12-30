@@ -29,6 +29,10 @@ const requestBody = z.record(z.string(), z.json());
 
 type Statement = { text: string; values: unknown[] };
 
+export type StatementRunner = {
+  query: (text: string, values: unknown[]) => Promise<{ rows: unknown[] }>;
+};
+
 export const stripeId = (prefix: string) =>
   `${prefix}_${randomUUID().replaceAll("-", "").slice(0, 20)}`;
 
@@ -46,7 +50,10 @@ const targetOf = (input: RequestInfo | URL) =>
 export const serviceRolePool = (connectionString: string) =>
   new Pool({ connectionString, max: 20, options: "-c role=service_role" });
 
-export async function runStatement(pool: Pool, { text, values }: Statement) {
+export async function runStatement(
+  pool: StatementRunner,
+  { text, values }: Statement,
+) {
   return readRows((await pool.query(text, values)).rows);
 }
 
@@ -95,15 +102,15 @@ async function statementFor(
 }
 
 export function serviceClient(
-  pool: Pool,
-  seen: (target: string) => void = () => undefined,
+  pool: StatementRunner,
+  seen: (target: string) => void | Promise<void> = () => undefined,
 ) {
   return createFakeSupabaseClient(async (input, init) => {
     const target = targetOf(input);
 
     try {
       const rows = await runStatement(pool, await statementFor(input, init));
-      seen(target);
+      await seen(target);
 
       if (init?.method === "GET") {
         return Response.json(rows);
@@ -171,8 +178,10 @@ export function providerEvent(
   return { id: stripeId("evt"), type, created, account: side.account, object };
 }
 
-export type Renewal = {
-  gift: Gift;
+type Billed = Pick<Gift, "side" | "sub" | "customer" | "lines">;
+
+export type Renewal<Kind extends Billed = Gift> = {
+  gift: Kind;
   invoice: ReturnType<typeof invoiceFor>;
   pi: string;
   paidAt: number;
@@ -180,11 +189,11 @@ export type Renewal = {
   paid: ProviderEvent;
 };
 
-export function renewalOf(
-  gift: Gift,
+export function renewalOf<Kind extends Billed>(
+  gift: Kind,
   date: string,
   secondsToPay: number,
-): Renewal {
+): Renewal<Kind> {
   const invoice = invoiceFor(gift, date);
   const paidAt = invoice.created + secondsToPay;
 

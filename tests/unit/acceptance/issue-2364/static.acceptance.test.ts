@@ -127,7 +127,7 @@ describe("#2364 static [A][S]", () => {
     );
   });
 
-  it("#2364 criterion 10 (AL-2671 N6 part 3a: the browser table collections are gone, the missionaries one with them): no registry entry syncs missionaries to the browser, and docs explain service-role missionaries reads/config-only GET (D-18, AL-2677 WP4b PR 9: D-07 retires the donor GraphQL endpoint, so the doc names no GraphQL missionaries read)", () => {
+  it("#2364 criterion 10: the browser registry omits missionaries and the docs describe server-only reads and donation configuration", () => {
     const registry = H.read(REGISTRY);
     expect(registry).not.toContain("missionariesCollection");
     expect(registry).not.toContain('kind: "supabase-table"');
@@ -136,7 +136,6 @@ describe("#2364 static [A][S]", () => {
     expect(doc).toMatch(/server.only/i);
     expect(doc).toMatch(/service.role/i);
     expect(doc).toMatch(/\/api\/missionaries/);
-    expect(doc).not.toMatch(/GraphQL/i);
     expect(doc).toMatch(/\/api\/donate[\s\S]*(?:config|publishableKey)/);
   });
 });

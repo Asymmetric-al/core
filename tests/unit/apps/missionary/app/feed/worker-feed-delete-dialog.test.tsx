@@ -167,6 +167,64 @@ test("keeps the dialog open while deleting, then focuses the next update’s act
   );
 });
 
+test("keeps delete progress and retry available without private details when the withdrawal refresh fails (REQ28-Q08)", async () => {
+  const approved = {
+    ...post("post-1", "Team news", "published", "partners_only"),
+    review_state: "approved",
+  };
+
+  published = [approved];
+  const refresh = Promise.withResolvers<Response>();
+  const deletion = Promise.withResolvers<Response>();
+  deleteResponse = () => deletion.promise;
+  renderWithDrafts(<WorkerFeed />);
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Update actions for Team news" }),
+  );
+  fetchMock
+    .mockResolvedValueOnce(json(200, {}))
+    .mockReturnValueOnce(refresh.promise);
+  fireEvent.click(await screen.findByRole("menuitem", { name: "Withdraw" }));
+  await screen.findByText("Withdrawn");
+
+  const { dialog } = await openDeleteFor("Team news");
+  const confirm = within(dialog).getByRole("button", { name: "Delete" });
+  fireEvent.click(confirm);
+  await act(async () => refresh.resolve(json(500, {})));
+  expect(
+    screen.getByRole("alertdialog", {
+      name: "Delete this update?",
+      description: "Deleting an update is permanent.",
+    }),
+  ).toBe(dialog);
+  expect(dialog.textContent).not.toContain("Team news");
+  expect(dialog.textContent).not.toContain("approved followers");
+  expect(within(dialog).getByRole("status").textContent).toBe(
+    "Deleting this update…",
+  );
+  expect(document.activeElement).toBe(confirm);
+
+  await act(async () => deletion.resolve(json(500, {})));
+  expect(within(dialog).getByRole("alert").textContent).toBe(
+    "Couldn’t delete that update. Try again.",
+  );
+
+  const retry = Promise.withResolvers<Response>();
+  deleteResponse = () => retry.promise;
+  fireEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
+  expect(
+    fetchMock.mock.calls
+      .filter(([, init]) => init?.method === "DELETE")
+      .map(([url]) => url),
+  ).toEqual(["/api/posts/post-1", "/api/posts/post-1"]);
+  expect(within(dialog).getByRole("status").textContent).toBe(
+    "Deleting this update…",
+  );
+  await act(async () => retry.resolve(json(200, {})));
+  await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+  expect(screen.getByText("Couldn’t load published updates")).toBeTruthy();
+});
+
 test("reports a failed delete inside the dialog and deletes on retry", async () => {
   deleteResponse = async () => json(500, {});
   renderWithDrafts(<WorkerFeed />);
@@ -244,14 +302,14 @@ test("names supporters as the readers who lose a public update", async () => {
   ).toBeTruthy();
 });
 
-test("names approved followers as the readers who lose a partners-only update", async () => {
+test("names givers and approved followers as the readers who lose a partners-only update", async () => {
   published = [post("post-3", "Team news", "published", "partners_only")];
   renderWithDrafts(<WorkerFeed />);
   const { dialog } = await openDeleteFor("Team news");
 
   expect(
     within(dialog).getByText(
-      "Approved followers will no longer see it, and its reactions and comments will be lost.",
+      "People who have given to you and approved followers will no longer see it, and its reactions and comments will be lost.",
     ),
   ).toBeTruthy();
 });

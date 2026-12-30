@@ -118,7 +118,11 @@ const supportPersonSchema = z.object({
     }),
   ),
   access: z.array(
-    z.object({ membershipId: z.string(), grantedAt: z.string() }),
+    z.object({
+      membershipId: z.string(),
+      grantVersion: z.guid(),
+      grantedAt: z.string(),
+    }),
   ),
 });
 
@@ -144,6 +148,7 @@ export const supportPersonConflictSchema = z.enum([
   "command_reused",
   "already_associated",
   "already_ended",
+  "grant_changed",
 ]);
 
 export type SupportPersonConflict = z.infer<typeof supportPersonConflictSchema>;

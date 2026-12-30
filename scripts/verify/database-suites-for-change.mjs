@@ -8,6 +8,7 @@ import { requireDisposableDatabase } from "../lib/environment-marker.mjs";
 import { invokedDirectly } from "../lib/invoked-directly.mjs";
 
 export const SCHEMA_WIDE_SUITES = Object.freeze([
+  "tests/unit/acceptance/database-guards/tenant-table-sweep.realstack.acceptance.test.ts",
   "tests/unit/acceptance/issue-2250/tenant-guard.realstack.acceptance.test.ts",
   "tests/unit/acceptance/issue-2251/rls-posture.realstack.acceptance.test.ts",
   "tests/unit/acceptance/issue-2256/person-anchor.realstack.acceptance.test.ts",
@@ -30,8 +31,10 @@ export const SCHEMA_WIDE_SUITES = Object.freeze([
   "tests/unit/acceptance/issue-2681/wp8a-rest2a-tenant-gate.realstack.acceptance.test.ts",
   "tests/unit/acceptance/issue-2681/wp8c2-foreign-key-orphans.realstack.acceptance.test.ts",
   "tests/unit/acceptance/issue-2681/wp8d-1-allocation-writers.realstack.acceptance.test.ts",
+  "tests/unit/acceptance/issue-2685/al695-signup-terms.realstack.acceptance.test.ts",
   "tests/unit/acceptance/issue-669/agent-entries.realstack.acceptance.test.ts",
   "tests/unit/acceptance/issue-669/agent-queue-order.realstack.acceptance.test.ts",
+  "tests/unit/acceptance/issue-694/do-not-publish-targets.realstack.acceptance.test.ts",
   "tests/unit/cms/cms-database-roles.realstack.test.ts",
 ]);
 

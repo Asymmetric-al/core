@@ -50,22 +50,23 @@ website reads, caches, and previews content
 (`docs/prds/sitestacker-parity/phase-05-public-website-runtime-contract.md`;
 ADRs 0026–0030):
 
-- **One reader choke-point.** All public content reads go through the
-  published-content reader (server-only, under `packages/api`), which takes
-  the resolved tenant (and reserved site) as a required argument, always
-  applies tenant-and-published, runs Payload with `overrideAccess: false`
-  under the public-read policy, and returns empty on an unresolved tenant.
-  Raw Payload reads (`payload.find`/`findByID`) in public code paths are
-  forbidden by a hard-blocking lint; the prototype `/api/cms/public/*` routes
-  were retired in WP6 part 2a (AL-2679) and the sole-entry allowlist is empty
-  until WP7 implements `packages/api/src/cms/public`.
-- **Function-level caching only.** Published reads cache with `use cache` +
-  `cacheTag` + a bounded `cacheLife`; **cache-key isolation comes from
-  passing the tenant as a function argument** (tags are invalidation-only).
-  Publishing emits an HMAC-signed, constant-time-verified admin→public
-  signal that calls `revalidateTag(..., "max")` in the public app's route
-  handler. Request-specific values (host, headers, draft state) are read
-  outside `use cache` and passed as arguments.
+- **One reader choke-point.** The public site reads published pages, menus and
+  frames only through `packages/api/src/cms/public` (server-only).
+  `readPublicRelease` asks the address check first, then returns the live
+  release of that host and path, or nothing. It never opens Payload documents
+  or the `cms` schema: raw Payload reads (`payload.find`/`findByID`) in public
+  code paths are forbidden by a hard-blocking lint, and the sole-entry
+  allowlist is empty. The prototype `/api/cms/public/*` routes were retired in
+  WP6 part 2a (AL-2679).
+- **Function-level caching only.** A release never changes, so its body is
+  cached with `use cache` under its host, path, release ID, Site and
+  generation; **cache-key isolation comes from these arguments** (tags are
+  invalidation-only). Every request passes the address check before it, so
+  nothing has to expire on publish or withdrawal, and the planned cross-app
+  publish signal was not built (amendment to ADR-0030). A page that links to a
+  fund is the exception: it is read again on every request, because its buttons
+  follow the fund. Request-specific values (host, headers, draft state) are
+  read outside `use cache` and passed as arguments.
 - **No route-segment cache config.** The segment-config rule above is a hard
   contract for the public app: no `revalidate`/`dynamic`/etc. anywhere in
   public routes — a structural CI assertion enforces it. Draft Mode is a
@@ -183,6 +184,8 @@ a 4,000,000-byte file and at most 65,536 more bytes for multipart framing.
 | admin      | `/api/admin/accounting/reports`                                | Node.js (no `runtime` segment export) | Caller-session figures of the reports (`withOperation`)                 |
 | admin      | `/api/admin/accounting/reports/gaps`                           | Node.js (no `runtime` segment export) | Caller-session counts of what the books wait for (`withOperation`)      |
 | admin      | `/api/admin/accounting/reports/lines`                          | Node.js (no `runtime` segment export) | Caller-session lines behind one figure (`withOperation`)                |
+| admin      | `/api/admin/accounting/payouts`                                | Node.js (no `runtime` segment export) | Caller-session payouts of the processor, list (`withOperation`)         |
+| admin      | `/api/admin/accounting/payouts/[payoutId]`                     | Node.js (no `runtime` segment export) | Caller-session read of what one payout is made of (`withOperation`)     |
 | admin      | `/api/admin/accounting/periods`                                | Node.js (no `runtime` segment export) | Caller-session months of the books, read and change (`withOperation`)   |
 | admin      | `/api/admin/accounting/connection`                             | Node.js (no `runtime` segment export) | Caller-session outside company, read (`withOperation`)                  |
 | admin      | `/api/admin/accounting/connection/begin`                       | Node.js (no `runtime` segment export) | Caller-session start of a provider sign-in (`withOperation`)            |
@@ -225,7 +228,9 @@ a 4,000,000-byte file and at most 65,536 more bytes for multipart framing.
 | admin      | `/api/admin/data-tools/import-kinds`                           | Node.js (no `runtime` segment export) | Caller-session offered import kinds (`withImportsOperation`)            |
 | admin      | `/api/admin/data-tools/imports`                                | Node.js (no `runtime` segment export) | Caller-session list and start of imports (`withImportsOperation`)       |
 | admin      | `/api/admin/data-tools/imports/[importId]`                     | Node.js (no `runtime` segment export) | Caller-session view of one import (`withImportsOperation`)              |
-| admin      | `/api/admin/data-tools/imports/[importId]/file`                | Node.js (no `runtime` segment export) | Caller-session file of an import, streamed (`withImportsOperation`)     |
+| admin      | `/api/admin/data-tools/imports/[importId]/file`                | Node.js (no `runtime` segment export) | Caller-session file of an import, in parts (`withImportsOperation`)     |
+| admin      | `/api/admin/data-tools/imports/[importId]/file/letters`        | Node.js (no `runtime` segment export) | Caller-session answer on a file's letters (`withImportsOperation`)      |
+| admin      | `/api/admin/data-tools/imports/[importId]/file/read`           | Node.js (no `runtime` segment export) | Caller-session new read of a file (`withImportsOperation`)              |
 | admin      | `/api/admin/data-tools/imports/[importId]/header-row`          | Node.js (no `runtime` segment export) | Caller-session header row of an import (`withImportsOperation`)         |
 | admin      | `/api/admin/data-tools/imports/[importId]/columns`             | Node.js (no `runtime` segment export) | Caller-session column choices (`withImportsOperation`)                  |
 | admin      | `/api/admin/data-tools/imports/[importId]/plan`                | Node.js (no `runtime` segment export) | Caller-session check of the rows (`withImportsOperation`)               |
@@ -263,10 +268,15 @@ a 4,000,000-byte file and at most 65,536 more bytes for multipart framing.
 | admin      | `/api/admin/member-care/emergency-access/reviews`              | Node.js (no `runtime` segment export) | Caller token (`withOperation`, `care.access`)                           |
 | admin      | `/api/admin/member-care/emergency-access/reviews/[id]`         | Node.js (no `runtime` segment export) | Caller token (`withOperation`, `care.access`)                           |
 | admin      | `/api/admin/member-care/goals`                                 | Node.js (no `runtime` segment export) | Caller token (`withOperation`, `care.access`)                           |
+| admin      | `/api/admin/member-care/intakes`                               | Node.js (no `runtime` segment export) | Caller token (`withOperation`, `care.access`)                           |
+| admin      | `/api/admin/member-care/intakes/[id]`                          | Node.js (no `runtime` segment export) | Caller token (`withOperation`, `care.access`)                           |
+| admin      | `/api/admin/member-care/intakes/[id]/case`                     | Node.js (no `runtime` segment export) | Caller token (`withOperation`, `care.access`)                           |
 | admin      | `/api/admin/member-care/private-notes`                         | Node.js (no `runtime` segment export) | Caller token (`withOperation`, `care.access`)                           |
+| admin      | `/api/admin/member-care/receiving`                             | Node.js (no `runtime` segment export) | Caller token (`withOperation`, `care.access`)                           |
 | admin      | `/api/admin/member-care/requirements`                          | Node.js (no `runtime` segment export) | Caller token (`withOperation`, `care.access`)                           |
 | admin      | `/api/admin/member-care/sealed-cases/[id]`                     | Node.js (no `runtime` segment export) | Caller token (`withOperation`, `care.access`)                           |
 | admin      | `/api/admin/member-care/sealed-cases/[id]/entries`             | Node.js (no `runtime` segment export) | Caller token (`withOperation`, `care.access`)                           |
+| admin      | `/api/admin/member-care/sealed-cases/[id]/intakes`             | Node.js (no `runtime` segment export) | Caller token (`withOperation`, `care.access`)                           |
 | admin      | `/api/admin/member-care/sealed-cases/[id]/log`                 | Node.js (no `runtime` segment export) | Caller token (`withOperation`, `care.access`)                           |
 | admin      | `/api/admin/member-care/sealed-cases/[id]/people`              | Node.js (no `runtime` segment export) | Caller token (`withOperation`, `care.access`)                           |
 | admin      | `/api/admin/member-care/sealed-cases/[id]/take-over`           | Node.js (no `runtime` segment export) | Caller token (`withOperation`, `care.access`)                           |
@@ -325,6 +335,7 @@ a 4,000,000-byte file and at most 65,536 more bytes for multipart framing.
 | admin      | `/api/admin/support/conversations/[id]/run-macro`              | Node.js (no `runtime` segment export) | Support hub adapter                                                     |
 | admin      | `/api/admin/support/conversations/[id]/snooze`                 | Node.js (no `runtime` segment export) | Support hub adapter                                                     |
 | admin      | `/api/admin/support/conversations/[id]/status`                 | Node.js (no `runtime` segment export) | Support hub adapter                                                     |
+| admin      | `/api/admin/support/conversations/[id]/transfer`               | Node.js (no `runtime` segment export) | Support hub adapter                                                     |
 | admin      | `/api/admin/support/counts`                                    | Node.js (no `runtime` segment export) | Support hub adapter                                                     |
 | admin      | `/api/admin/support/inbox-settings`                            | Node.js (no `runtime` segment export) | Support hub adapter                                                     |
 | admin      | `/api/admin/support/inboxes`                                   | Node.js (no `runtime` segment export) | Support hub adapter                                                     |
@@ -359,6 +370,7 @@ a 4,000,000-byte file and at most 65,536 more bytes for multipart framing.
 | admin      | `/api/admin/workers/[assignmentId]/restrict`                   | Node.js (no `runtime` segment export) | Request-scoped worker safety command                                    |
 | admin      | `/api/admin/workers/[assignmentId]/restrict/preview`           | Node.js (no `runtime` segment export) | Request-scoped list of live pages a restriction would take down         |
 | admin      | `/api/admin/workers/[assignmentId]/reveal`                     | Node.js (no `runtime` segment export) | Request-scoped audited legal-identity reveal                            |
+| admin      | `/api/admin/workers/[assignmentId]/update-readers`             | Node.js (no `runtime` segment export) | Request-scoped readers of a worker's partners-only updates, and removal |
 | admin      | `/api/admin/workers/[assignmentId]/withdrawn-pages`            | Node.js (no `runtime` segment export) | Request-scoped list of pages a restriction took down                    |
 | admin      | `/api/admin/workers/alias-warnings`                            | Node.js (no `runtime` segment export) | Request-scoped alias warnings (Restrict publication)                    |
 | admin      | `/api/admin/workers/fund-names`                                | Node.js (no `runtime` segment export) | Request-scoped fund names to review (Restrict publication)              |
@@ -454,6 +466,7 @@ a 4,000,000-byte file and at most 65,536 more bytes for multipart framing.
 | donor      | `/api/donor/recurring/[groupId]/pause`                         | Node.js (no `runtime` segment export) | Own monthly gift pause and its review, session client                   |
 | donor      | `/api/donor/recurring/[groupId]/payment-method/confirm`        | Node.js (no `runtime` segment export) | Own monthly gift card change, Stripe SetupIntent, session client        |
 | donor      | `/api/donor/recurring/[groupId]/payment-method/setup`          | Node.js (no `runtime` segment export) | Own monthly gift card setup, Stripe SetupIntent, session client         |
+| donor      | `/api/donor/recurring/[groupId]/proof`                         | Node.js (no `runtime` segment export) | Own monthly gift mailbox proof request, session client                  |
 | donor      | `/api/donor/recurring/[groupId]/resume`                        | Node.js (no `runtime` segment export) | Own monthly gift resume and its review, session client                  |
 | donor      | `/api/donor/recurring/[groupId]/skip`                          | Node.js (no `runtime` segment export) | Own monthly gift skip, session client                                   |
 | donor      | `/api/donor/statements/[year]`                                 | Node.js (no `runtime` segment export) | Owned donor statement download                                          |
@@ -494,6 +507,7 @@ a 4,000,000-byte file and at most 65,536 more bytes for multipart framing.
 | missionary | `/api/missionary/resources/entry`                              | Node.js (no `runtime` segment export) | Whether any resource is offered (`withOperation`)                       |
 | missionary | `/api/missionary/starting-guide`                               | Node.js (no `runtime` segment export) | Offered starting guide, caller session (`withOperation`)                |
 | missionary | `/api/missionary/starting-guide/entry`                         | Node.js (no `runtime` segment export) | Whether a guide is offered, and its title (`withOperation`)             |
+| missionary | `/api/missionary/starting-guide/invitation`                    | Node.js (no `runtime` segment export) | The caller's own choice to hide the guide on Home (`withOperation`)     |
 | missionary | `/api/missionary/support`                                      | Node.js (no `runtime` segment export) | A missionary's own support accounts, caller session (`withOperation`)   |
 | missionary | `/api/missionary/tasks`                                        | Node.js (no `runtime` segment export) | Missionary task CRUD, admin client                                      |
 | missionary | `/api/missionary/tasks/[taskId]`                               | Node.js (no `runtime` segment export) | Missionary-owned task mutation                                          |
@@ -503,6 +517,7 @@ a 4,000,000-byte file and at most 65,536 more bytes for multipart framing.
 | missionary | `/api/missionary/donors/[donorId]`                             | Node.js (no `runtime` segment export) | Missionary partner edit, `@asym/api`                                    |
 | missionary | `/api/missionary/donors/[donorId]/activities`                  | Node.js (no `runtime` segment export) | Missionary donor activity log, `@asym/api`                              |
 | missionary | `/api/missionary/donors/[donorId]/gifts`                       | Node.js (no `runtime` segment export) | One partner's gifts to the missionary, masked, `@asym/api`              |
+| missionary | `/api/missionary/donors/[donorId]/update-access`               | Node.js (no `runtime` segment export) | Remove a partner from partners-only updates, `@asym/api`                |
 | missionary | `/api/missionary/recurring`                                    | Node.js (no `runtime` segment export) | Missionary monthly support, masked donors, `@asym/api`                  |
 | missionary | `/api/missionaries`                                            | Node.js (no `runtime` segment export) | Admin client                                                            |
 | missionary | `/api/missionaries/[id]/metrics`                               | Node.js (no `runtime` segment export) | Admin client                                                            |
@@ -576,10 +591,10 @@ rescan the cohort or lock Payload, Vercel, crawlers, or social providers.
 
 After that transition, the Phase 5/D18 gateway is the only public reader. Old
 deployments and cache namespaces must honor the current cohort head or fail
-closed; runtime rollback, collection flags, provider status, or cache purge
-cannot restore the pre-Phase-22 reader. A frozen compatible-legacy renderer may
-serve only an immutable D2 release normalized into the current gateway and may
-never perform request-time raw legacy reads or accept later legacy edits.
+closed; runtime rollback, provider status, or cache purge cannot restore the
+pre-Phase-22 reader. A frozen compatible-legacy renderer may serve only an
+immutable D2 release normalized into the current gateway and may never perform
+request-time raw legacy reads or accept later legacy edits.
 
 ## Phase 22 D22 Public Page operations projection split
 

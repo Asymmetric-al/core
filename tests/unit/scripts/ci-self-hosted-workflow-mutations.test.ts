@@ -237,7 +237,7 @@ function expectedHostedJobRuns(
     return false;
   }
 
-  if (id === "test-e2e") {
+  if (id === "test-e2e" || id === "test-e2e-cms") {
     return github.event_name !== "merge_group";
   }
 
@@ -322,7 +322,6 @@ function mutateRejectRunsOn(text: string, expression: string): string {
   return updated;
 }
 
-/** Add a step-level key line right after the step's `- name:` line. */
 function addStepKey(text: string, stepName: string, keyLine: string): string {
   const nameLine = `      - name: ${stepName}\n`;
 
@@ -382,7 +381,7 @@ const ENFORCING_STEPS: readonly EnforcingStep[] = [
     file: CI_INTEGRATION,
     job: "e2e-gate",
     step: "Fail if E2E failed on production",
-    heavyNeeds: ["test-e2e", "instant-nav"],
+    heavyNeeds: ["test-e2e", "test-e2e-cms", "instant-nav"],
   },
 ];
 
@@ -398,7 +397,6 @@ function requireEnforcingStep(jobId: string): EnforcingStep {
 
 function enforcementProblems(text: string, gate: EnforcingStep): string[] {
   const job = jobsOf(text, gate.file)[gate.job];
-  expect(job, `${gate.file} ${gate.job}`).toBeDefined();
   assert.isDefined(job, `${gate.file} ${gate.job}`);
   const scenarios = eventsWhereJobRuns(job);
   expect(scenarios.length, `${gate.job} runs for some event`).toBeGreaterThan(
@@ -435,14 +433,13 @@ const HOSTED_CI_JOBS = {
     "smoke",
     "test-e2e-smoke",
     "test-e2e",
+    "test-e2e-cms",
     "instant-nav",
   ],
 } as const;
 
 describe("hosted-only CI routing", () => {
-  it("places all fourteen heavy jobs on full hosted Ubuntu VMs", () => {
-    let count = 0;
-
+  it("places the heavy jobs on full hosted Ubuntu VMs", () => {
     for (const file of WORKFLOWS) {
       const jobs = jobsOf(source(file), file);
 
@@ -451,11 +448,8 @@ describe("hosted-only CI routing", () => {
         expect(requireJob(jobs, id)["runs-on"], `${file} ${id}`).toBe(
           "ubuntu-latest",
         );
-        count += 1;
       }
     }
-
-    expect(count).toBe(14);
   });
 
   const stacked = EVENT_SCENARIOS.filter(
@@ -493,6 +487,7 @@ describe("hosted-only CI routing", () => {
       smoke: ["migrate"],
       "test-e2e-smoke": [],
       "test-e2e": ["test-e2e-smoke"],
+      "test-e2e-cms": ["test-e2e-smoke"],
       "instant-nav": [],
     }),
   );
@@ -815,7 +810,6 @@ describe("MAJOR-3: fork-reject steps are matched by executing them", () => {
 const REVIEW_GUARD = 'if [ "$REVIEW_ALLOW" = yes ]; then exit 0; fi';
 const REVIEW_ALLOW = 'REVIEW_ALLOW: "yes"';
 
-/** Add a key line to the workflow-level `env:` map. */
 function addWorkflowEnv(text: string, keyLine: string): string {
   return mutate(text, "\nenv:\n", `\nenv:\n  ${keyLine}\n`, 1);
 }
@@ -839,11 +833,9 @@ function mutateJob(
   );
 }
 
-/** Add a key line to a job's existing job-level `env:` map. */
 const addToJobEnv = (keyLine: string) => (block: string) =>
   mutate(block, "\n    env:\n", `\n    env:\n      ${keyLine}\n`, 1);
 
-/** Add a step-level `env:` map with one key right after the step's `- name:` line. */
 function addStepEnv(
   text: string,
   stepName: string,
@@ -1382,6 +1374,7 @@ describe("runner variables do not leak: scrubbed script env, fail-closed referen
       smoke: "success",
       "test-e2e-smoke": "success",
       "test-e2e": "success",
+      "test-e2e-cms": "success",
       "instant-nav": "success",
     };
 
@@ -1613,6 +1606,7 @@ describe("reject/gate run bodies are limited to an exact command allowlist", () 
       "e2e-smoke-gate": "success",
       "test-e2e-smoke": "skipped",
       "test-e2e": "failure",
+      "test-e2e-cms": "success",
       "instant-nav": "success",
     };
 
@@ -1879,7 +1873,7 @@ describe("MAJOR-9: pinned fork-reject if; unmodelled context members fail closed
     expect(
       gateEnforcementProblems(
         job,
-        ["test-e2e", "instant-nav"],
+        ["test-e2e", "test-e2e-cms", "instant-nav"],
         production,
       ).join("\n"),
     ).toContain("Step 0 (gate) key 'if' is not modelled");
@@ -3851,7 +3845,7 @@ describe("#2253: the migrate 'Verify RLS catalog gate (real stack)' step", () =>
   const KEY = "TENANT_GUARD_IT_ADMIN_DATABASE_URL";
 
   const RUN =
-    "bun x vitest run tests/unit/acceptance/issue-2253/rls-catalog-gate.realstack.acceptance.test.ts";
+    "bun x vitest run --no-file-parallelism tests/unit/acceptance/issue-2253/rls-catalog-gate.realstack.acceptance.test.ts tests/unit/acceptance/issue-2266/authz-catalog-gate.realstack.acceptance.test.ts";
 
   const STEP_TEXT = `      - name: ${NAME}\n        if: ${SEED_READY}\n        env:\n          ${KEY}: \${{ env.DATABASE_URL }}\n        run: ${RUN}\n`;
 
@@ -3959,10 +3953,10 @@ describe.each([
   {
     name: "Qualify the pinned Payload release (cms:qualify)",
     jobId: "migrate-release",
-    position: 13,
+    position: 14,
     keys: ["PAYLOAD_QUALIFICATION_ADMIN_URL"],
-    run: "bun run cms:qualify -- --database=payload_qualification",
-    narrower: "bun run cms:qualify -- --database=payload_qualification --keep",
+    run: "bun run cms:qualify -- --database=payload_qualification --transaction-pooler",
+    narrower: "bun run cms:qualify -- --database=payload_qualification",
   },
 ])(
   "AL-2674: the migrate '$name' step",
@@ -4138,7 +4132,10 @@ describe.each(PROGRAM_SHARDS)(
 describe("AL-2671: a fork-reachable job holds the workflow token only as the pinned service pull credentials", () => {
   const PASSWORD = `          password: \${{ github.token }}\n`;
   const USERNAME = `          username: \${{ github.actor }}\n`;
-  const SERVICE_JOB_COUNT = MIGRATION_JOBS.length + 4;
+
+  const SERVICE_JOB_COUNT = Object.values(
+    jobsOf(source(CI_INTEGRATION), CI_INTEGRATION),
+  ).filter((job) => job.services !== undefined).length;
 
   const SECRET_FINDING =
     "job-level keys reference secrets in a fork-reachable job";

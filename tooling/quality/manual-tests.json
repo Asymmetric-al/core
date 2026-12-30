@@ -18,15 +18,9 @@
   "tests/e2e/giving-page-preview.spec.ts": "Giving Page preview at each width: run it by path when the preview changes",
   "tests/e2e/guest-giving.spec.ts @manual": "The eight Level 2 cases, which pay through the real Payment Element on Stripe test accounts: GIVING_STRIPE_TEST_PROOF=1 bun run proof:giving:stripe-test, beside a running local Supabase stack, with a Stripe test key pair in STRIPE_SECRET_KEY and NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY and three test connected accounts in GIVING_PROOF_ACCOUNT_A1, _A2 and _B1",
   "tests/e2e/mission-control-touch.spec.ts": "Mission Control layout and tap targets on phones: run it by path when those screens change",
-  "tests/e2e/n2-on-addresses.spec.ts": "Proof of organization names switched on: bun run test:e2e:n2-on",
   "tests/e2e/n2-on-operations-sign-in.spec.ts": "Proof of organization names switched on: bun run test:e2e:n2-on",
-  "tests/e2e/n2-on-recovery.spec.ts": "Proof of organization names switched on: bun run test:e2e:n2-on",
-  "tests/e2e/n2-on-registration-and-invitations.spec.ts": "Proof of organization names switched on: bun run test:e2e:n2-on",
+  "tests/e2e/n2-on-organization-names.spec.ts": "Proof of organization names switched on: bun run test:e2e:n2-on",
   "tests/e2e/n2-on-reserved-addresses.spec.ts": "Proof of organization names switched on: bun run test:e2e:n2-on",
-  "tests/e2e/n2-on-shared-origin.spec.ts": "Proof of organization names switched on: bun run test:e2e:n2-on",
-  "tests/e2e/n2-on-staff-session.spec.ts": "Proof of organization names switched on: bun run test:e2e:n2-on",
-  "tests/e2e/n2-on-stale-tab.spec.ts": "Proof of organization names switched on: bun run test:e2e:n2-on",
-  "tests/e2e/n2-on-web-studio.spec.ts": "Proof of organization names switched on: bun run test:e2e:n2-on",
   "tests/e2e/performance.spec.ts": "Page weight and timing measurements: bun run test:perf",
   "tests/e2e/public-not-found.spec.ts": "Not-found pages on public and Core names: run it by path when those pages change",
   "tests/e2e/public-policy-navigation.spec.ts": "Moving between policy pages: run it by path when the policy pages change",
@@ -34,7 +28,6 @@
   "tests/e2e/react-cleanup-grid.spec.ts": "Measures renders and leaks for a React change: bun run test:react-cleanup",
   "tests/e2e/react-cleanup-memory.spec.ts": "Measures renders and leaks for a React change: bun run test:react-cleanup",
   "tests/e2e/sign-in-layout.spec.ts": "Sign-in and account page layout at each width: run it by path when those pages change",
-  "tests/e2e/site-studio-video-tour.spec.ts": "Records the Site Studio tour video; it proves nothing: run it by path",
   "tests/e2e/ui-sdk-real-apps-mission-control.spec.ts": "UI SDK components in the real apps; CI runs only the portals' @layout-stability cases: bun run test:e2e:ui-sdk-real-apps",
   "tests/e2e/ui-sdk-real-apps-portals.spec.ts": "Keyboard, focus and touch cases of both portals; CI runs only the two @layout-stability cases: bun run test:e2e:ui-sdk-real-apps",
   "tests/e2e/ui-sdk-real-apps.spec.ts": "UI SDK components in the real apps; CI runs only the portals' @layout-stability cases: bun run test:e2e:ui-sdk-real-apps",
@@ -42,5 +35,6 @@
   "tests/fixtures/vitest-coverage/*.test.ts": "Inputs that tests/unit/vitest-coverage-provider.test.ts runs in a Vitest of its own",
   "tests/perf/local.spec.ts": "Load and query measurements against a local release build: tests/perf/playwright.config.ts",
   "tests/unit/acceptance/issue-2681/bulk-receipt-resend-timing.realstack.acceptance.test.ts": "Times one resend of 1,000 receipts and asserts no duration: set AL2681_MEASURE_BULK_RESEND=1 and TENANT_GUARD_IT_ADMIN_DATABASE_URL to a local migrated database, then run it by path",
-  "tests/unit/acceptance/issue-2681/giving-month-backfill.realstack.acceptance.test.ts @manual": "Times a backfill of 3,000 gifts and asserts no duration: set MEASURE_GIVING_MONTH_BACKFILL_TIME=1 and TENANT_GUARD_IT_ADMIN_DATABASE_URL to a local migrated database, then run it by path"
+  "tests/unit/acceptance/issue-2681/giving-month-backfill.realstack.acceptance.test.ts @manual": "Times a backfill of 3,000 gifts and asserts no duration: set MEASURE_GIVING_MONTH_BACKFILL_TIME=1 and TENANT_GUARD_IT_ADMIN_DATABASE_URL to a local migrated database, then run it by path",
+  "tests/unit/acceptance/issue-2682/busy-export-times.acceptance.test.ts": "Times our export beside a busy neighbour and sets no limit for it: set BUSY_EXPORT_TIMES to a file for the times, then run it by path on a local Supabase stack that may be thrown away, as busy-export.md beside it says"
 }

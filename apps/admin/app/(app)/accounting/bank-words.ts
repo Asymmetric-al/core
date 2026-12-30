@@ -45,6 +45,9 @@ export const CHANGE_TITLES: Record<BankChange["kind"], ChangeTitles> = {
   },
 };
 
+export const FILES_NOT_SCANNED =
+  "Files are type checked, not scanned for viruses.";
+
 export const counted = (count: number, one = "row", many = `${one}s`) =>
   `${count.toLocaleString("en-US")} ${count === 1 ? one : many}`;
 
@@ -69,12 +72,16 @@ export const rowsInWords = (
   }`;
 };
 
-export function changedWords(changed: BankChanged) {
+export function changedWords(changed: BankChanged, filesCanBeAdded: boolean) {
   switch (changed.kind) {
     case "account": {
       return {
         title: "The account was added",
-        details: ["You can import a statement for it now."],
+        details: [
+          filesCanBeAdded
+            ? "You can import a statement for it now."
+            : "You can confirm by hand what it shows.",
+        ],
       };
     }
 
@@ -200,6 +207,24 @@ export function minorOf(text: string, currency: string) {
   } catch {
     return null;
   }
+}
+
+const ONE_COMMA = /^(\d{1,3}),(\d{3})$/u;
+
+export function amountProblem(text: string, currency: string | undefined) {
+  if (currency === undefined) {
+    return text.trim() === "" ? BANK_REFUSED.amount_invalid : undefined;
+  }
+
+  const [, before, after] = ONE_COMMA.exec(text.trim()) ?? [];
+
+  if (before && after && minorUnitExponent(currency) === after.length) {
+    return `Enter ${before}.${after} or ${Number(before + after)}. A comma can mean either one.`;
+  }
+
+  return minorOf(text, currency) === null
+    ? BANK_REFUSED.amount_invalid
+    : undefined;
 }
 
 export const accountName = ({ label, last4 }: BankAccount) =>

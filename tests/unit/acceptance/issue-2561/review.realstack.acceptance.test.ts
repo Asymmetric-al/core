@@ -22,7 +22,6 @@ import {
   LEDGER,
 } from "../issue-2547/database-world";
 import { claimArgs, dataOf, deliver, drain } from "../issue-2547/harness";
-import type { Answer } from "../issue-2547/harness";
 import { change } from "../issue-2552/harness";
 import type { Arguments } from "../issue-2552/harness";
 import {
@@ -44,10 +43,11 @@ import {
   callAs,
   codeOf,
   committedRows,
+  inOrder,
   realWorld,
   removeWorld,
 } from "../issue-2557/real-world";
-import type { Member, RealWorld } from "../issue-2557/real-world";
+import type { Member, RealWorld, Step } from "../issue-2557/real-world";
 import {
   fileOf,
   KIND_NAMES,
@@ -85,8 +85,6 @@ const REVIEW_FUNCTIONS = [
 const CHANGED = { data: { outcome: "changed_elsewhere" } };
 const REPLACED = { data: { outcome: "replaced" } };
 const RECORDED = { data: { outcome: "recorded" } };
-
-type Step = (client: pg.Client) => Promise<Answer>;
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "#2561: the migrate job supplies the admin database URL",
@@ -226,33 +224,8 @@ describe.skipIf(!ADMIN_URL)("#2561 the review plan on a real database", () => {
     };
   };
 
-  const race = async (one: Step, other: Step) => {
-    const { rows } = await second.query("select pg_backend_pid() as pid");
-    const { pid } = z.object({ pid: z.number() }).parse(rows[0]);
-
-    await first.query("begin");
-    const answer = await one(first);
-    await second.query("begin");
-    const waiting = other(second);
-
-    await expect
-      .poll(async () => {
-        const blocked = await db.query(
-          "select cardinality(pg_blocking_pids($1)) as blockers",
-          [pid],
-        );
-
-        return z.object({ blockers: z.number() }).parse(blocked.rows[0])
-          .blockers;
-      })
-      .toBeGreaterThan(0);
-
-    await first.query("commit");
-    const late = await waiting;
-    await second.query("commit");
-
-    return [answer, late];
-  };
+  const race = async (one: Step, other: Step) =>
+    await inOrder({ first, second, watcher: db }, one, other);
 
   const human =
     (member: Member, name: string, args: Arguments): Step =>
@@ -274,10 +247,12 @@ describe.skipIf(!ADMIN_URL)("#2561 the review plan on a real database", () => {
       p_expected_revision: revision,
     });
 
-  const confirm = (member: Member, id: string) =>
+  const confirm = (member: Member, id: string, revision: number) =>
     human(member, "confirm_data_import", {
       p_import_id: id,
       p_plan_revision: 1,
+      p_expected_revision: revision,
+      p_may_wait: true,
     });
 
   const actingAs = (member: Member) => {
@@ -373,7 +348,7 @@ describe.skipIf(!ADMIN_URL)("#2561 the review plan on a real database", () => {
         const { s, id, member } = await reviewed(["Fresh"]);
         const { revision } = await readImport(s, id);
         const check = request(member, id, revision);
-        const press = confirm(member, id);
+        const press = confirm(member, id, revision);
 
         await expect(
           confirmFirst ? race(press, check) : race(check, press),
@@ -386,21 +361,26 @@ describe.skipIf(!ADMIN_URL)("#2561 the review plan on a real database", () => {
       }
     });
 
-    it("Confirm and a decision: Confirm takes only what was decided before it", async () => {
+    it("Confirm and a decision: Confirm starts nothing that its page didn't show", async () => {
       const { s, id, member } = await reviewed(["Mailbox", "Fresh"]);
+      const { revision } = await readImport(s, id);
 
       await expect(
-        race(decide(member, id), confirm(member, id)),
-      ).resolves.toMatchObject([RECORDED, RECORDED]);
+        race(decide(member, id), confirm(member, id, revision)),
+      ).resolves.toMatchObject([RECORDED, CHANGED]);
       await expect(readImport(s, id)).resolves.toMatchObject({
-        status: "importing",
+        status: "ready_to_review",
         plan: { new: 1, groups: { left_out: 1 } },
       });
 
       const other = await reviewed(["Mailbox", "Fresh"]);
+      const seen = await readImport(other.s, other.id);
 
       await expect(
-        race(confirm(other.member, other.id), decide(other.member, other.id)),
+        race(
+          confirm(other.member, other.id, seen.revision),
+          decide(other.member, other.id),
+        ),
       ).resolves.toMatchObject([
         { data: { outcome: "needs_decision" } },
         RECORDED,
@@ -507,14 +487,22 @@ describe.skipIf(!ADMIN_URL)("#2561 the review plan on a real database", () => {
       },
     );
 
-    it.each(["decision", "check"])(
+    it.each([
+      ["decision", "Mailbox"],
+      ["check", "Mailbox"],
+      ["Confirm", "Fresh"],
+    ] as const)(
       "a person whose access ends before or after their %s: it is refused, or it was theirs",
-      async (kind) => {
-        const { world, s, id } = await reviewed(["Mailbox"]);
+      async (kind, row) => {
+        const { world, s, id } = await reviewed([row]);
         const { revision } = await readImport(s, id);
 
         const commandOf = (member: Member) =>
-          kind === "check" ? request(member, id, revision) : decide(member, id);
+          ({
+            decision: () => decide(member, id),
+            check: () => request(member, id, revision),
+            Confirm: () => confirm(member, id, revision),
+          })[kind]();
 
         const gone = await addMember(db, world.A, { admin: true });
         const before = await world.recorded();
@@ -696,7 +684,7 @@ describe.skipIf(!ADMIN_URL)("#2561 the review plan on a real database", () => {
       `select p.proname as name,
               array(select a from unnest(p.proargnames[1:p.pronargs]) as a) as args
          from pg_proc p join pg_namespace n on n.oid = p.pronamespace
-        where n.nspname = 'public' and p.proname ~ 'import'
+        where n.nspname in ('public', 'tenant_guard') and p.proname ~ 'import'
           and (p.proname ~ 'data_import|import_plan|import_review' or exists (
                 select from pg_proc g join pg_namespace o on o.oid = g.pronamespace
                  where o.nspname = 'tenant_guard' and g.proname = p.proname
@@ -718,6 +706,7 @@ describe.skipIf(!ADMIN_URL)("#2561 the review plan on a real database", () => {
         p_import_id: id,
         p_expected_revision: revision,
         p_plan_revision: 1,
+        p_may_wait: true,
         p_after_row: 0,
         p_limit: 1000,
         p_kind: "people_import",
@@ -726,6 +715,7 @@ describe.skipIf(!ADMIN_URL)("#2561 the review plan on a real database", () => {
         p_text_encoding: null,
         p_columns: [],
         p_confirmed: false,
+        p_source_namespace_id: null,
         p_file_id: randomUUID(),
         p_file_name: "people.csv",
         p_file_type: "csv",
@@ -740,23 +730,39 @@ describe.skipIf(!ADMIN_URL)("#2561 the review plan on a real database", () => {
         p_to: null,
         p_page: 1,
         p_page_size: 100,
+        p_upload_id: randomUUID(),
+        p_read_revision: 1,
+        p_profile_id: "staff-import",
+        p_profile_version: "2",
+        p_from_byte: 0,
+        p_received_bytes: 0,
+        p_file_sha256: "0".repeat(64),
+        p_generation: "1",
       }),
     );
 
     expect(functions.map(({ name }) => name)).toEqual([
+      "cancel_data_import_upload",
       "confirm_data_import",
+      "confirm_data_import_file_encoding",
       "finish_data_import_plan",
+      "finish_data_import_upload",
       "open_data_import_plan",
       "read_data_import",
+      "read_data_import_file",
+      "read_data_import_header",
       "read_data_import_outcomes",
       "read_data_import_plan",
       "read_data_import_problems",
       "read_data_imports",
       "record_data_import_columns",
       "record_data_import_file",
+      "record_data_import_upload_part",
+      "request_data_import_file_read",
       "request_data_import_plan",
       "stage_data_import_rows",
       "start_data_import",
+      "start_data_import_upload",
     ]);
 
     for (const { name, args } of functions) {
@@ -880,6 +886,7 @@ describe.skipIf(!ADMIN_URL)("#2561 the review plan on a real database", () => {
             record_id: recordIdOf("Mailbox2x"),
             reason_code: "shared_mailbox",
             refused_choice: null,
+            address_from_service: false,
             rows: 1,
             last_row: 2,
           },
@@ -1068,6 +1075,7 @@ describe.skipIf(!ADMIN_URL)("#2561 the review plan on a real database", () => {
           reason_code: "shared_mailbox",
           record_id: recordIdOf("Mailbox2x"),
           record_revision: "r1",
+          fitted_record_ids: [recordIdOf("Mailbox2x")],
           match_planned: "fill_in",
           changes: [],
         })),
@@ -1126,7 +1134,7 @@ describe.skipIf(!ADMIN_URL)("#2561 the review plan on a real database", () => {
   });
 
   it("changes no row of the plan after Confirm", async () => {
-    const { id, member } = await reviewed(["Mailbox", "Fresh"]);
+    const { s, id, member } = await reviewed(["Mailbox", "Fresh"]);
     const rewrite = `update ${ROWS} set planned = 'new', decision = 'add_as_new' where import_id = $1 and row_number = 2`;
 
     await expect(committed(decide(member, id))).resolves.toMatchObject(
@@ -1134,9 +1142,11 @@ describe.skipIf(!ADMIN_URL)("#2561 the review plan on a real database", () => {
     );
     await expect(attempt(rewrite, [id])).resolves.toBe("");
 
-    await expect(committed(confirm(member, id))).resolves.toMatchObject(
-      RECORDED,
-    );
+    const { revision } = await readImport(s, id);
+
+    await expect(
+      committed(confirm(member, id, revision)),
+    ).resolves.toMatchObject(RECORDED);
     await expect(attempt(rewrite, [id])).resolves.toBe("23514");
   });
 

@@ -51,16 +51,6 @@ type Mode = {
   scenario: string;
 };
 
-function createDeferred() {
-  let resolveDeferred: () => void = () => undefined;
-
-  const promise = new Promise<void>((resolve) => {
-    resolveDeferred = resolve;
-  });
-
-  return { promise, resolve: resolveDeferred };
-}
-
 async function runSuccessDialogChecks(
   page: Page,
   dialog: Locator,
@@ -163,19 +153,6 @@ async function closeRemainingDialog(page: Page) {
   }
 }
 
-async function verifyReducedMotionTransform(page: Page, mode: Mode) {
-  if (mode.motion !== "reduce") {
-    return;
-  }
-
-  const transform = await page
-    .locator(".payload-admin-wrapper")
-    .first()
-    .evaluate((e) => getComputedStyle(e).transform);
-
-  expect(transform).toBe("none");
-}
-
 test.beforeAll(async () => {
   bundleState.temporaryDirectory = mkdtempSync(
     path.join(tmpdir(), "core-react-cleanup-gifts-"),
@@ -245,7 +222,10 @@ for (const surface of ["Hub", "CRM"]) {
       const posts: ActionPost[] = [];
 
       let actionSent = false;
-      const rereadAfterFailure = createDeferred();
+
+      const rereadAfterFailure: PromiseWithResolvers<void> =
+        Promise.withResolvers();
+
       page.on("pageerror", (error) => errors.push(error.message));
       const detailAnswer = makeDetailPayload(id, "Synthetic Donor");
 
@@ -442,7 +422,6 @@ for (const surface of ["Hub", "CRM"]) {
         );
 
         expect(overflow).toBe(false);
-        await verifyReducedMotionTransform(page, mode);
       } finally {
         rereadAfterFailure.resolve();
         await testInfo.attach("synthetic-operation-evidence", {

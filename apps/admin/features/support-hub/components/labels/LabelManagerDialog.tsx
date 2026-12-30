@@ -12,28 +12,19 @@ import {
 import { cn } from "@asym/ui/lib/utils";
 import { Pencil, Plus, Tag, Trash2 } from "lucide-react";
 import * as React from "react";
-import { toast } from "sonner";
 
+import { TONE_DOT_CLASSES } from "./label-badge-variants";
 import { LabelForm } from "./LabelForm";
 import { useSupportLabels } from "../../hooks/use-support-labels";
 import { useDeleteSupportLabel } from "../../hooks/use-support-mutations";
-import { useConfirm } from "../workspace/confirm-provider";
+import { useConfirmLabelDelete } from "./use-confirm-label-delete";
 
-import type { SupportLabel, SupportLabelTone } from "../../types";
+import type { SupportLabel } from "../../types";
 
 interface LabelManagerDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }
-
-const TONE_DOT_CLASSES: Record<SupportLabelTone, string> = {
-  zinc: "bg-muted-foreground",
-  blue: "bg-info",
-  amber: "bg-warning",
-  rose: "bg-destructive",
-  emerald: "bg-success",
-  violet: "bg-chart-3",
-};
 
 function LabelManagerDialogBody({ onDone }: { onDone: () => void }) {
   const { data: labels } = useSupportLabels();
@@ -43,28 +34,7 @@ function LabelManagerDialogBody({ onDone }: { onDone: () => void }) {
     null,
   );
 
-  const confirm = useConfirm();
-
-  const handleDelete = async (label: SupportLabel) => {
-    await confirm({
-      title: `Delete the ${label.name} label?`,
-      description: "It is removed from every conversation that still has it.",
-      confirmLabel: "Delete label",
-      action: async () => {
-        try {
-          await deleteLabel.mutateAsync({ id: label.id });
-          toast.success("Label deleted.");
-        } catch (error) {
-          toast.error(
-            error instanceof Error
-              ? error.message
-              : "Could not delete the label.",
-          );
-          throw error;
-        }
-      },
-    });
-  };
+  const handleDelete = useConfirmLabelDelete(deleteLabel);
 
   const editingLabel = editing === "new" ? null : editing;
   const isFormOpen = editing !== null;

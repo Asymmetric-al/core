@@ -33,8 +33,11 @@ const SEEDS: readonly Seed[] = [
     at: "2026-11-30T03:42:00Z",
     status: "needs_attention",
     rows: 1200,
-    added: 1197,
+    added: 1187,
     notAdded: 3,
+    filledIn: 7,
+    notFilledIn: 1,
+    kept: 2,
     deadline: "2026-12-30T03:42:00Z",
   },
   {
@@ -186,6 +189,40 @@ const inTable = (page: Page, name: string) =>
 const onCard = (page: Page, name: string) =>
   main(page).getByRole("term").filter({ hasText: name }).first();
 
+const headingFits = (heading: Locator) =>
+  heading.evaluate(
+    (node) =>
+      new Promise<boolean>((resolve) => {
+        const observer = new IntersectionObserver(([entry]) => {
+          observer.disconnect();
+
+          if (!entry) {
+            resolve(false);
+
+            return;
+          }
+
+          const { boundingClientRect: cell, intersectionRect: visible } = entry;
+          const range = document.createRange();
+          range.selectNodeContents(node);
+          const text = range.getBoundingClientRect();
+
+          resolve(
+            Math.round(cell.width - visible.width) === 0 &&
+              Math.round(cell.height - visible.height) === 0 &&
+              text.width > 0 &&
+              text.height > 0 &&
+              text.left >= visible.left &&
+              text.right <= visible.right &&
+              text.top >= visible.top &&
+              text.bottom <= visible.bottom,
+          );
+        });
+
+        observer.observe(node);
+      }),
+  );
+
 for (const [width, size, columnOf] of [
   [1280, "100%", inTable],
   [768, "100%", inTable],
@@ -204,10 +241,25 @@ for (const [width, size, columnOf] of [
     await expect(count(page, "25 imports")).toBeVisible();
     await expect(link(page, LONG_NAME)).toBeVisible();
 
+    const listed = main(page)
+      .getByRole("row")
+      .or(main(page).getByRole("article"))
+      .filter({ has: page.getByRole("link", { name: LONG_NAME }) });
+
+    await expect(listed.getByRole("listitem")).toHaveText([
+      "Added: 1,187",
+      "Not added: 3",
+      "Filled in: 7",
+      "Not filled in: 1",
+      "Changed in Asym since: kept: 2",
+    ]);
+
     for (const name of COLUMNS) {
       const column = columnOf(page, name);
       await column.scrollIntoViewIfNeeded();
-      await expect(column).toBeInViewport({ ratio: 1 });
+      await expect
+        .poll(() => headingFits(column), { message: name })
+        .toBe(true);
     }
 
     expect(await squeezed(page)).toBe(0);

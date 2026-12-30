@@ -21,11 +21,13 @@ export const END_REASONS: Record<SupportAssociationEndReason, string> = {
 
 const BLOCKED: Record<SupportAccessBlock, string> = {
   no_login:
-    "This person has no active missionary sign-in here, so access wasn’t given.",
+    "Access wasn’t given because this person had no active missionary sign-in here.",
   several_logins:
-    "This person has more than one missionary sign-in here, so access wasn’t given. Ask an administrator to revoke the one they don’t use in Members, then give access.",
+    "Access wasn’t given because this person had more than one missionary sign-in here. Ask an administrator to revoke the one they don’t use in Members, then give access.",
   own_access: "You can’t give yourself access. Ask another finance user.",
 };
+
+export type ObservedPerson = SupportPerson & { observedAt: string };
 
 export type Association = SupportPerson["associations"][number];
 
@@ -46,35 +48,58 @@ export function associationsOf(person: SupportPerson, observedAt: string) {
   };
 }
 
-export type SavedTime = "now" | "chosen" | "never";
+export type SavedTime = "now" | "chosen" | "never" | "recorded";
+
+export function endTime(
+  start: number,
+  observedAt: string,
+  endsAt?: Date,
+): SavedTime {
+  if (endsAt) {
+    return endsAt.getTime() === start ? "never" : "chosen";
+  }
+
+  return start < Date.parse(observedAt) ? "now" : "recorded";
+}
 
 const ENDED: Record<SavedTime, (name: string) => string> = {
+  recorded: (name) => `The end of ${name}’s association was recorded.`,
   now: (name) => `The association of ${name} has ended.`,
-  chosen: (name) => `The association of ${name} ends at the time you chose.`,
+  chosen: (name) =>
+    `The end of ${name}’s association was set to the time you chose.`,
   never: (name) => `The planned association of ${name} won’t start.`,
 };
 
 export function savedWords(
   name: string,
-  { association, access, accessProblem }: SupportPersonSaved,
+  { outcome, association, access, accessProblem }: SupportPersonSaved,
   time: SavedTime,
 ) {
+  if (outcome === "exact_replay") {
+    const previous =
+      access === "blocked"
+        ? `Your earlier request recorded the association for ${name} without granting workspace access.`
+        : `Your earlier request for ${name} was recorded.`;
+
+    return `${previous} Check the latest People & access list for current details.`;
+  }
+
   const words: string[] = [];
 
   if (association === "started") {
     words.push(
       time === "chosen"
-        ? `${name} will be associated with this support balance from the time you chose.`
-        : `${name} is associated with this support balance.`,
+        ? `The start of ${name}’s association was set to the time you chose.`
+        : `An association was recorded for ${name}.`,
     );
   } else if (association === "ended") {
     words.push(ENDED[time](name));
   }
 
   if (access === "given") {
-    words.push(`${name} can use the Support Workspace.`);
+    words.push(`${name} was given access to the Support Workspace.`);
   } else if (access === "withdrawn") {
-    words.push(`${name} can’t use the Support Workspace any more.`);
+    words.push(`Access to the Support Workspace was withdrawn from ${name}.`);
   }
 
   if (accessProblem) {

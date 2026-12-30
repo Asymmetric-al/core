@@ -1,12 +1,13 @@
 import type { ImportAnswer } from "@asym/api/admin/imports-migration/import-answers";
 import {
   FILE_WORDS,
+  groupChanged,
   REVIEW_WORDS,
   rowsToDecide,
   rowsToFix,
 } from "@asym/api/admin/imports-migration/import-words";
 import { Button } from "@asym/ui/components/shadcn/button";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 
 import { CheckedColumns } from "./checked-columns";
 import { GroupCounts } from "./group-counts";
@@ -14,7 +15,7 @@ import { GroupLink } from "./group-link";
 import { GroupRows } from "./group-rows";
 import { confirmImport } from "./import-api";
 import type { RowGroup } from "./import-api";
-import { SubmitButton } from "./parts";
+import { SubmitButton, TryAgain } from "./parts";
 import type { ReviewAddress } from "./review-address";
 import type { StepProps } from "./step-props";
 import type { Decisions } from "./use-decisions";
@@ -30,10 +31,12 @@ function NoConfirm({
   view,
   plan,
   onOpen,
+  readImportAgain,
 }: {
   view: ImportAnswer;
   plan: Plan;
   onOpen: ((group: RowGroup) => void) | undefined;
+  readImportAgain: () => Promise<object>;
 }) {
   const inTheWay = IN_THE_WAY.flatMap(([group, words]) => {
     const rows = view.groups.find((each) => each.group === group)?.rows ?? 0;
@@ -67,18 +70,48 @@ function NoConfirm({
     );
   }
 
+  if (view.confirmUnchecked) {
+    return (
+      <div className="text-sm">
+        <p className="font-medium">{REVIEW_WORDS.runUnchecked}</p>
+        <TryAgain query={{ refetch: readImportAgain }} />
+      </div>
+    );
+  }
+
+  const hasNoRows = plan.new + plan.updates === 0;
+
   return (
     <div className="text-sm">
       <p className="font-medium">
-        {plan.new === 0 ? FILE_WORDS.noRows : REVIEW_WORDS.noRun}
+        {hasNoRows ? FILE_WORDS.noRows : REVIEW_WORDS.noRun}
       </p>
-      {plan.new === 0 && onOpen === undefined ? null : (
+      {hasNoRows && onOpen === undefined ? null : (
         <p className="text-muted-foreground">
-          {plan.new === 0
-            ? FILE_WORDS.noRowsNextStep
-            : REVIEW_WORDS.noRunNextStep}
+          {hasNoRows ? FILE_WORDS.noRowsNextStep : REVIEW_WORDS.noRunNextStep}
         </p>
       )}
+    </div>
+  );
+}
+
+function WhatChanged({
+  groups,
+}: {
+  groups: NonNullable<ImportAnswer["whatChanged"]>;
+}) {
+  const heading = useId();
+
+  return (
+    <div className="text-sm">
+      <p id={heading} className="font-medium">
+        {REVIEW_WORDS.whatChanged}
+      </p>
+      <ul aria-labelledby={heading} className="text-muted-foreground">
+        {groups.map(({ group, label, before, now }) => (
+          <li key={group}>{groupChanged(label, before, now)}</li>
+        ))}
+      </ul>
     </div>
   );
 }
@@ -95,6 +128,8 @@ export function ReviewStep({
   decisions,
   refresh,
   readImportAgain,
+  isRefreshed,
+  behind,
   outOfDate,
   onCheck,
   onReplace,
@@ -107,10 +142,13 @@ export function ReviewStep({
   decisions: Decisions;
   refresh: () => Promise<void>;
   readImportAgain: () => Promise<object>;
+  isRefreshed: boolean;
+  behind: boolean;
   outOfDate: boolean;
   onCheck: () => void;
   onReplace: () => void;
 }) {
+  const ends = useId();
   const heading = useRef<HTMLHeadingElement>(null);
   const [opened, setOpened] = useState<RowGroup | null>(null);
   const mayOpen = view.prepared !== null;
@@ -151,6 +189,9 @@ export function ReviewStep({
       {checkedAgain && group === null ? (
         <p className="text-sm font-medium">{REVIEW_WORDS.checkedAgain}</p>
       ) : null}
+      {view.whatChanged === null ? null : (
+        <WhatChanged groups={view.whatChanged} />
+      )}
       <GroupCounts
         groups={view.groups}
         rows={plan.rows}
@@ -159,19 +200,36 @@ export function ReviewStep({
       />
       <CheckedColumns overrides={view.overrides ?? []} />
       {view.confirm === null ? (
-        <NoConfirm view={view} plan={plan} onOpen={open} />
+        <NoConfirm
+          view={view}
+          plan={plan}
+          onOpen={open}
+          readImportAgain={readImportAgain}
+        />
       ) : null}
+      {view.accessEnds === null || behind ? null : (
+        <p id={ends} className="text-sm">
+          {view.accessEnds}
+        </p>
+      )}
       <div className="flex flex-wrap gap-3">
-        {view.confirm === null ? null : (
+        {view.confirm === null || behind ? null : (
           <form
             onSubmit={(event) => {
               event.preventDefault();
 
               if (!waits) {
                 change({
-                  same: `confirm/${plan.revision}`,
+                  same: `confirm/${plan.revision}/${view.revision}`,
                   carryOut: async (operationId) =>
-                    await confirmImport(view.id, operationId(0), plan.revision),
+                    await confirmImport(
+                      {
+                        importId: view.id,
+                        operationId: operationId(0),
+                        expectedRevision: view.revision,
+                      },
+                      plan.revision,
+                    ),
                 });
               }
             }}
@@ -179,18 +237,29 @@ export function ReviewStep({
             <SubmitButton
               busy={waits}
               busyText={busy ? REVIEW_WORDS.starting : undefined}
+              describedBy={view.accessEnds === null ? undefined : ends}
             >
               {view.confirm}
             </SubmitButton>
           </form>
         )}
         {outOfDate && mayOpen ? (
-          <Button type="button" variant="outline" onClick={onCheck}>
+          <Button
+            type="button"
+            variant="outline"
+            size="multiline"
+            onClick={onCheck}
+          >
             {REVIEW_WORDS.checkAgain}
           </Button>
         ) : null}
         {mayOpen ? (
-          <Button type="button" variant="outline" onClick={onReplace}>
+          <Button
+            type="button"
+            variant="outline"
+            size="multiline"
+            onClick={onReplace}
+          >
             {FILE_WORDS.replace}
           </Button>
         ) : null}
@@ -207,6 +276,7 @@ export function ReviewStep({
           decisions={decisions}
           refresh={refresh}
           readImportAgain={readImportAgain}
+          isRefreshed={isRefreshed}
         />
       )}
     </div>

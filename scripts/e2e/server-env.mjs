@@ -57,11 +57,6 @@ const APP_SETTING_NAMES = new Set([
   "NEXT_PUBLIC_DONOR_URL",
   "NEXT_PUBLIC_SITE_URL",
   "DONOR_APP_URL",
-  "CMS_BASE_URL",
-  "CMS_LOCAL_DEFAULT_TENANT_SLUG",
-  "CMS_WEB_STUDIO_NATIVE_MEDIA",
-  "CMS_WEB_STUDIO_NATIVE_NAVIGATION",
-  "CMS_WEB_STUDIO_NATIVE_PAGES",
   "PAYLOAD_SECRET",
   "PAYLOAD_DISABLE_SCHEMA_PUSH",
   "PAYLOAD_DATABASE_POOL_MAX",
@@ -157,6 +152,10 @@ export function localStackKeys(ambient = process.env) {
   return loopbackHttpUrl(ambient.NEXT_PUBLIC_SUPABASE_URL, "")
     ? withoutUnset(admitted(ambient, (name) => LOCAL_STACK_KEYS.has(name)))
     : {};
+}
+
+export function localStackStorageKey(ambient = process.env) {
+  return localStackKeys(ambient).SUPABASE_SERVICE_ROLE_KEY;
 }
 
 /**

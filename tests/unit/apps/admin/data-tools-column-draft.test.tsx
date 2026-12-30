@@ -26,6 +26,7 @@ import type {
   SavedAnswer,
 } from "../../../../packages/api/src/admin/imports-migration/import-answers";
 import { OUTCOMES } from "../../../../packages/api/src/admin/imports-migration/outcome-codes";
+import { readFile } from "./file-fixture";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
@@ -98,14 +99,24 @@ const importAt = (
   check: null,
   groups: [],
   plan: null,
-  outcomes: { written: 0, notWritten: 0 },
+  outcomes: {
+    written: 0,
+    notWritten: 0,
+    filledIn: 0,
+    notFilledIn: 0,
+    kept: 0,
+    allKept: 0,
+  },
+  whatChanged: null,
+  accessEnds: null,
+  confirmUnchecked: false,
   confirm: null,
   notice: null,
   prepared: {
-    file: { name: "people.csv" },
+    file: readFile(),
     fields: [
-      { key: "notes", label: "Notes", required: false },
-      { key: "born", label: "Birthday", required: false },
+      { key: "notes", label: "Notes", required: false, address: false },
+      { key: "born", label: "Birthday", required: false, address: false },
     ],
     mapping: {
       headerRow: 1,
@@ -119,7 +130,7 @@ const importAt = (
   ...more,
 });
 
-const PLAN = { revision: 1, rows: 1, new: 1, needsFixing: 0 };
+const PLAN = { revision: 1, rows: 1, new: 1, updates: 0, needsFixing: 0 };
 
 const answer = (
   body: FileStartAnswer | ImportAnswer | RefusalAnswer | SavedAnswer,
@@ -315,6 +326,23 @@ describe("#2559 unsaved choices on the Columns step", () => {
     ).toEqual(["true", "true"]);
     expect(document.activeElement).not.toBe(document.body);
   });
+
+  it.each([1, 2])(
+    "promises no unedited choices after a refusal on row %i",
+    async (headerRow) => {
+      await open(importAt(3, { confirmed: true }));
+      replies.set("POST columns", () => {
+        shows(importAt(4, { headerRow, confirmed: true }));
+
+        return refuse("changed_elsewhere");
+      });
+      await click("button", "Check the rows");
+
+      expect(sentTo("POST columns")).toHaveLength(1);
+      expect(screen.queryByText(/Your choices are still here/)).toBeNull();
+      expect(screen.getByText(OUTCOMES.changed_elsewhere.reason)).toBeDefined();
+    },
+  );
 
   it("say that nothing was saved when something else changed meanwhile", async () => {
     await open(importAt(3));

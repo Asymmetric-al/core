@@ -1,12 +1,17 @@
 import { z } from "zod";
 
 import { provesRollback } from "../shared/command-outcome";
-import { guideContentSchema, guideStandingSchema } from "./answer";
+import {
+  guideContentSchema,
+  guideInvitationSchema,
+  guideStandingSchema,
+} from "./answer";
 
 import type { Json } from "@asym/database/types";
 import type { RequestSessionClient } from "../shared/request-session-client";
 import type {
   GuideChanged,
+  GuideInvitation,
   GuideStanding,
   OfferedGuideAnswer,
   StaffGuideAnswer,
@@ -40,6 +45,12 @@ export type OfferedGuideResult =
   | NotPermitted
   | Unavailable;
 
+export type GuideInvitationResult =
+  | { readonly outcome: "found"; readonly answer: GuideInvitation }
+  | { readonly outcome: "invalid" }
+  | NotPermitted
+  | Unavailable;
+
 export type GuideChangeResult =
   | GuideChanged
   | Refused
@@ -58,19 +69,19 @@ const NOT_PERMITTED: NotPermitted = { outcome: "not_permitted" };
 const saveSchema = z.strictObject({
   draft: guideContentSchema,
   expectedRevision: z.number().int().nonnegative(),
-  commandId: z.uuid(),
+  commandId: z.guid(),
 });
 
 const changeSchema = z.discriminatedUnion("action", [
   z.strictObject({
     action: z.literal("publish"),
     expectedRevision: z.number().int().nonnegative(),
-    commandId: z.uuid(),
+    commandId: z.guid(),
   }),
   z.strictObject({
     action: z.literal("disable"),
     releaseNumber: z.number().int().positive(),
-    commandId: z.uuid(),
+    commandId: z.guid(),
   }),
 ]);
 
@@ -132,6 +143,20 @@ function changed({ data, error }: DatabaseAnswer): GuideChangeResult {
   return row.success
     ? { outcome: row.data.outcome, standing: row.data.current }
     : { outcome: "unconfirmed", cause: row.error };
+}
+
+function invitation({ data, error }: DatabaseAnswer): GuideInvitationResult {
+  if (error) {
+    return isNotPermitted(error)
+      ? NOT_PERMITTED
+      : { outcome: "unavailable", cause: error };
+  }
+
+  const answer = guideInvitationSchema.safeParse({ hidden: data });
+
+  return answer.success
+    ? { outcome: "found", answer: answer.data }
+    : { outcome: "unavailable", cause: answer.error };
 }
 
 export function createStartingGuideService(
@@ -234,6 +259,29 @@ export function createStartingGuideService(
             ? { state: "offered", guide: row.data.guide }
             : { state: "not_offered" },
       };
+    },
+
+    async readInvitation(): Promise<GuideInvitationResult> {
+      return invitation(
+        await database.rpc("starting_guide_invitation_hidden", {
+          p_tenant_id: context.tenantId,
+        }),
+      );
+    },
+
+    async setInvitation(input: Json): Promise<GuideInvitationResult> {
+      const choice = guideInvitationSchema.safeParse(input);
+
+      if (!choice.success) {
+        return { outcome: "invalid" };
+      }
+
+      return invitation(
+        await database.rpc("set_starting_guide_invitation_hidden", {
+          p_tenant_id: context.tenantId,
+          p_hidden: choice.data.hidden,
+        }),
+      );
     },
   };
 }

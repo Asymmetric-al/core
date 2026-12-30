@@ -43,9 +43,9 @@ Provider acceptance never implies reconciliation.
 **Amendment, 2026-12-22 ([ADR-0246](./0246-native-nonprofit-fund-accounting-ledger.md)).**
 The delivery lanes above are the rule for a Legal Entity whose books are
 External. A Legal Entity whose books are Native uses the same Accounting Release,
-but the release is posted to Core's ledger as a balanced journal entry. It has no
-delivery lane, no Delivery Operation and no External Provider Record. No release
-is ever both posted and delivered.
+but the release is posted to Core's ledger as a balanced journal entry, one for each
+source fact it holds. It has no delivery lane, no Delivery Operation and no External
+Provider Record. No release is ever both posted and delivered.
 
 Delivery is operation-granular. A response that may have committed but lacks
 proof becomes **Outcome unknown**. Asym quarantines that operation and reads

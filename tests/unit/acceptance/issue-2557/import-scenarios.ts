@@ -7,13 +7,16 @@ import { createImportQueries } from "../../../../packages/api/src/admin/imports-
 import type { OutcomeCode } from "../../../../packages/api/src/admin/imports-migration/outcome-codes";
 import { change } from "../issue-2552/harness";
 import {
-  bodyOf,
   checkRows,
   confirmHeader,
   FILE,
   MATCHES,
   PEOPLE_FIELDS,
+  pressConfirm,
+  previewOf,
+  readSentFile,
   saved,
+  sendFile,
   stage,
   start,
   target,
@@ -30,7 +33,11 @@ type CommandName = keyof Stage["commands"];
 
 const PREPARE: readonly CommandName[] = [
   "start",
-  "recordUpload",
+  "startUpload",
+  "nextPart",
+  "cancelUpload",
+  "readAgain",
+  "confirmLetters",
   "confirmHeader",
   "confirmColumns",
   "buildPlan",
@@ -47,10 +54,15 @@ const requestOf = (
 ) => {
   const operationId = randomUUID();
   const edit = { operationId, importId, expectedRevision };
+  const file = { importId, uploadId: randomUUID() };
 
   const requests = {
     start: { operationId, kind: "people_import" },
-    recordUpload: { ...edit, fileName: "a.csv", fileType: "csv", sizeBytes: 8 },
+    startUpload: { ...edit, fileName: "a.csv", fileType: "csv", sizeBytes: 8 },
+    nextPart: file,
+    cancelUpload: file,
+    readAgain: { ...edit, readRevision: 1, uploadId: file.uploadId },
+    confirmLetters: file,
     confirmHeader: { ...edit, headerRow: 2, separator: "," },
     confirmColumns: { ...edit, columns: MATCHES },
     buildPlan: edit,
@@ -70,7 +82,7 @@ const requestOf = (
       choice: "leave_out",
       seenRevision: 1,
     },
-    confirm: { operationId, importId, planRevision: 1 },
+    confirm: { ...edit, planRevision: 1 },
   };
 
   return requests[name];
@@ -80,10 +92,7 @@ const run = async (
   { commands, caller }: Stage,
   name: CommandName,
   request: ReturnType<typeof requestOf>,
-) =>
-  name === "recordUpload"
-    ? await commands.recordUpload(caller(), request, bodyOf(FILE))
-    : await commands[name](caller(), request);
+) => await commands[name](caller(), request);
 
 export function describeImports(
   title: string,
@@ -117,7 +126,7 @@ export function describeImports(
 
       expect(uploaded.status).toBe("checking_file");
       await expect(
-        queries.readFileStart(caller(), { importId: draft.id }),
+        queries.readFileStart(caller(), previewOf(uploaded)),
       ).resolves.toMatchObject({
         separator: ",",
         rows: [
@@ -187,13 +196,7 @@ export function describeImports(
         notice: undefined,
       });
 
-      const running = saved(
-        await commands.confirm(caller(), {
-          operationId: randomUUID(),
-          importId: draft.id,
-          planRevision: 1,
-        }),
-      );
+      const running = saved(await pressConfirm(s, draft.id));
 
       expect(running.status).toBe("importing");
       await expect(
@@ -300,7 +303,11 @@ export function describeImports(
           s.queries.readProblems(outsider, { importId }),
         ).resolves.toEqual(refused("import_not_found"));
         await expect(
-          s.queries.readFileStart(outsider, { importId }),
+          s.queries.readFileStart(outsider, {
+            importId,
+            fileId: randomUUID(),
+            expectedRevision: 1,
+          }),
         ).resolves.toEqual(refused("import_not_found"));
       }
     });
@@ -336,7 +343,7 @@ export function describeImports(
       s.say(verdict);
       await expect(confirmHeader(s, uploaded)).resolves.toEqual(refused(code));
       await expect(
-        s.queries.readFileStart(s.caller(), { importId: uploaded.id }),
+        s.queries.readFileStart(s.caller(), previewOf(uploaded)),
       ).resolves.toEqual(refused(code));
 
       s.say("clean");
@@ -366,11 +373,12 @@ export function describeImports(
         ["xlsx", 10, "file_type_not_readable"],
       ] as const) {
         await expect(
-          s.commands.recordUpload(
-            s.caller(),
-            { ...target(draft), fileName: "a", fileType, sizeBytes },
-            bodyOf(FILE),
-          ),
+          s.commands.startUpload(s.caller(), {
+            ...target(draft),
+            fileName: "a",
+            fileType,
+            sizeBytes,
+          }),
         ).resolves.toEqual(refused(code));
       }
 
@@ -510,13 +518,9 @@ export function describeImports(
         ],
         nextAfterRow: undefined,
       });
-      await expect(
-        s.commands.confirm(s.caller(), {
-          operationId: randomUUID(),
-          importId: planned.id,
-          planRevision: 1,
-        }),
-      ).resolves.toEqual(refused("rows_need_fixing"));
+      await expect(pressConfirm(s, planned.id)).resolves.toEqual(
+        refused("rows_need_fixing"),
+      );
     });
 
     it("goes no further with a file that has no rows", async () => {
@@ -534,59 +538,6 @@ export function describeImports(
       await expect(world.recorded()).resolves.toEqual(before);
     });
 
-    it.each([
-      ["less", FILE.slice(0, 40)],
-      ["more", `${FILE}\nDi,Marsh,,40,`],
-    ])(
-      "records no file that arrived with %s than it holds",
-      async (_, sent) => {
-        const s = stage(world);
-        const draft = await start(s);
-        const before = await world.recorded();
-
-        await expect(
-          s.commands.recordUpload(
-            s.caller(),
-            {
-              ...target(draft),
-              fileName: "a.csv",
-              fileType: "csv",
-              sizeBytes: Buffer.byteLength(FILE),
-            },
-            bodyOf(sent),
-          ),
-        ).resolves.toEqual({ outcome: "refused", code: "file_incomplete" });
-        await expect(world.recorded()).resolves.toEqual(before);
-      },
-    );
-
-    it("records no file that is larger than it was said to be", async () => {
-      const s = stage(world);
-      const mapped = await toColumns(s);
-      const { custody } = s.owners;
-
-      const commands = createImportCommands({
-        ...s.ports,
-        owners: {
-          ...s.owners,
-          custody: {
-            ...custody,
-            store: async (file) => ({
-              ...(await custody.store(file)),
-              sizeBytes: 3_000_000_000,
-            }),
-          },
-        },
-      });
-
-      const before = await world.recorded();
-
-      await expect(upload({ ...s, commands }, mapped)).resolves.toEqual(
-        refused("file_too_large"),
-      );
-      await expect(world.recorded()).resolves.toEqual(before);
-    });
-
     it("returns the same import for a repeated request of each step", async () => {
       const s = stage(world);
       const { commands, caller } = s;
@@ -598,20 +549,20 @@ export function describeImports(
         import: draft,
       });
 
-      const file = {
-        ...target(draft),
-        fileName: "a.csv",
-        fileType: "csv",
-        sizeBytes: Buffer.byteLength(FILE),
-      };
+      const file = target(draft);
+      const sent = await sendFile(s, file, FILE);
+      const uploaded = saved(sent);
 
-      const uploaded = saved(
-        await commands.recordUpload(caller(), file, bodyOf(FILE)),
-      );
-
-      await expect(
-        commands.recordUpload(caller(), file, bodyOf(FILE)),
-      ).resolves.toEqual({ outcome: "existing", import: uploaded });
+      await expect(sendFile(s, file, FILE)).resolves.toEqual({
+        ...sent,
+        outcome: "existing",
+      });
+      await readSentFile(s, sent);
+      await expect(sendFile(s, file, FILE)).resolves.toMatchObject({
+        outcome: "existing",
+        import: uploaded,
+        job: undefined,
+      });
 
       const header = { ...target(uploaded), headerRow: 2, separator: "," };
       const mapped = saved(await commands.confirmHeader(caller(), header));
@@ -640,12 +591,13 @@ export function describeImports(
 
     it("confirms a plan once, whoever presses and however often", async () => {
       const s = stage(world);
-      const { id } = await toReview(s);
+      const { id, revision } = await toReview(s);
 
       const press = {
         operationId: randomUUID(),
         importId: id,
         planRevision: 1,
+        expectedRevision: revision,
       };
 
       const confirmed = await s.commands.confirm(s.caller(), press);
@@ -688,13 +640,7 @@ export function describeImports(
       const build = target(confirmed);
       await checkRows(s, build);
 
-      const running = saved(
-        await s.commands.confirm(s.caller(), {
-          operationId: randomUUID(),
-          importId: uploaded.id,
-          planRevision: 1,
-        }),
-      );
+      const running = saved(await pressConfirm(s, uploaded.id));
 
       s.say("refused");
       s.calls.length = 0;
@@ -737,13 +683,9 @@ export function describeImports(
         status: "ready_to_review",
         plan: undefined,
       });
-      await expect(
-        s.commands.confirm(s.caller(), {
-          operationId: randomUUID(),
-          importId: planned.id,
-          planRevision: 1,
-        }),
-      ).resolves.toEqual(refused("changed_elsewhere"));
+      await expect(pressConfirm(s, planned.id)).resolves.toEqual(
+        refused("changed_elsewhere"),
+      );
 
       const confirmed = saved(
         await s.commands.confirmColumns(s.caller(), {
@@ -770,37 +712,31 @@ export function describeImports(
       const s = stage(world);
       const { id } = await toReview(s);
 
-      const press = () =>
-        s.commands.confirm(s.caller(), {
-          operationId: randomUUID(),
-          importId: id,
-          planRevision: 1,
-        });
-
+      s.take("imports.prepare");
       s.offer(PEOPLE_FIELDS.map((field) => ({ ...field, required: true })));
-      await expect(press()).resolves.toEqual(refused("check_out_of_date"));
+      await expect(pressConfirm(s, id)).resolves.toEqual(
+        refused("check_out_of_date"),
+      );
 
       s.offer(PEOPLE_FIELDS);
       s.changePolicy();
-      await expect(press()).resolves.toEqual(refused("check_out_of_date"));
+      await expect(pressConfirm(s, id)).resolves.toEqual(
+        refused("check_out_of_date"),
+      );
     });
 
     it("does not start beside the first importer", async () => {
       const s = stage(world);
       const { id } = await toReview(s);
-      const before = await world.recorded();
-
-      const press = {
-        operationId: randomUUID(),
-        importId: id,
-        planRevision: 1,
-      };
 
       await world.startFirstImporter(world.A);
-      await expect(s.commands.confirm(s.caller(), press)).resolves.toEqual(
-        refused("other_import_running"),
-      );
-      await expect(world.recorded()).resolves.toEqual(before);
+      await expect(pressConfirm(s, id)).resolves.toMatchObject({
+        outcome: "recorded",
+        import: { status: "waiting_to_start" },
+        job: undefined,
+      });
+      await expect(world.outcomes(id)).resolves.toEqual([]);
+      expect(s.asked).toEqual([]);
     });
 
     it("starts while only another ministry uses the first importer", async () => {
@@ -808,13 +744,9 @@ export function describeImports(
       const { id } = await toReview(s);
 
       await world.startFirstImporter(world.B);
-      await expect(
-        s.commands.confirm(s.caller(), {
-          operationId: randomUUID(),
-          importId: id,
-          planRevision: 1,
-        }),
-      ).resolves.toMatchObject({ outcome: "recorded" });
+      await expect(pressConfirm(s, id)).resolves.toMatchObject({
+        outcome: "recorded",
+      });
     });
 
     it("writes nothing and says so while the owners have no adapter", async () => {

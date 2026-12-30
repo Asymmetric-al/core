@@ -75,7 +75,6 @@ const t = (org: Org) => `'${ids[org].tenant}'::uuid`;
 const list = (values: string[]) =>
   `array[${values.map((v) => `'${v}'`).join(",")}]::uuid[]`;
 
-const workerIdsOf = (org: Org) => LEVELS.map((l) => w(org, l).worker);
 const postsOf = (org: Org) => LEVELS.map((l) => w(org, l).post);
 const loginsOf = (org: Org) => LEVELS.map((l) => w(org, l).user);
 const publicNames = (org: Org) => LEVELS.map((l) => names(org, l).publicName);
@@ -112,6 +111,17 @@ const staffWorkerNames = (org: Org) => [
 
 const unmaskedLoginNames = (org: Org) =>
   unmasked(org, (n) => [n.loginFirst, n.loginLast]);
+
+const noteAuthorNames = (org: Org) => [
+  ...unmaskedLoginDisplay(org),
+  ...maskedPublic(org),
+];
+
+const notesOnRecord = (donor: string) =>
+  `with asked as materialized (
+     select set_config('request.headers', (current_setting('request.headers')::jsonb || '{"x-asym-crm-notes":"1"}')::text, true) as headers
+   )
+   select r.* from asked, lateral public.staff_donor_activities(case when asked.headers is not null then '${donor}'::uuid end, 50) as r`;
 
 const own = (org: Org, level: Level) => [names(org, level).publicName];
 const ownLabel = (org: Org, level: Level) => [labelOf(org, level)];
@@ -643,20 +653,6 @@ const READERS = {
         `select public.staff_crm_person_record('${ids[x].donor}') as r`,
     ),
   },
-  "public.crm_missionary_labels(uuid,uuid[])": {
-    audience: "staff",
-    calls: asStaff(
-      (o) =>
-        `select * from public.crm_missionary_labels(${t(o)}, ${list(workerIdsOf(o))})`,
-      "any staff",
-      unmaskedLoginDisplay,
-    ),
-    cross: crossAs(
-      ADMIN,
-      (_o, x) =>
-        `select * from public.crm_missionary_labels(${t(x)}, ${list(workerIdsOf(x))})`,
-    ),
-  },
   "tenant_guard.gift_deductibility_inputs(uuid,uuid)": {
     audience: "public",
     showsStoredFundNames: true,
@@ -740,6 +736,61 @@ const READERS = {
           `select public.crm_relationships_page(${t(x)}, null, null, null, false, 0, 200, now()) as r`,
       ),
     },
+  "private.crm_note_author_names(uuid,uuid[])": {
+    audience: "staff_directory",
+    calls: once(
+      OWNER,
+      (o) =>
+        `select * from private.crm_note_author_names(${t(o)}, ${list(loginsOf(o))})`,
+      noteAuthorNames,
+    ),
+  },
+  "authz.crm_note_author_names()": {
+    audience: "staff_directory",
+    calls: (org) => [
+      ...asStaff(
+        () => "select * from authz.crm_note_author_names()",
+        "any staff",
+        noteAuthorNames,
+      )(org),
+      ...asWorkers("select * from authz.crm_note_author_names()", () => [])(
+        org,
+      ),
+      ...asDonor(
+        () => "select * from authz.crm_note_author_names()",
+        () => [],
+      )(org),
+    ],
+  },
+  "public.staff_donor_activities(uuid,integer)": {
+    audience: "staff_directory",
+    calls: asStaff(
+      (o) => notesOnRecord(ids[o].donor),
+      "any staff",
+      noteAuthorNames,
+    ),
+    cross: crossAs(ADMIN, (_o, x) => notesOnRecord(ids[x].donor)),
+  },
+  "public.crm_notes_page(uuid,text,text,boolean,integer,integer)": {
+    audience: "staff_directory",
+    calls: (org) => [
+      ...asStaff(
+        (o) =>
+          `select public.crm_notes_page(${t(o)}, null, 'createdAt', true, 0, 100) as r`,
+        "any staff",
+        noteAuthorNames,
+      )(org),
+      ...asWorkers(
+        `select public.crm_notes_page(${t(org)}, null, 'createdAt', true, 0, 100) as r`,
+        () => [],
+      )(org),
+    ],
+    cross: crossAs(
+      ADMIN,
+      (_o, x) =>
+        `select public.crm_notes_page(${t(x)}, null, 'createdAt', true, 0, 100) as r`,
+    ),
+  },
   "tenant_guard.read_accounting_fund_mapping(uuid,uuid)": {
     audience: "public",
     calls: asStaff(
@@ -820,8 +871,6 @@ const NOT_CALLED = {
     "claims from the receipt queue of every tenant",
   "private.receipt_file_projection_proof(uuid,jsonb)":
     "needs a rendered receipt file",
-  "private.giving_report_rows(uuid,text,date,date,text,boolean,boolean,boolean)":
-    "a report aggregate reached through staff_giving_report",
   "private.tenant_posted_lines_page(uuid,uuid,uuid,uuid,date,date,date,uuid,integer,integer)":
     "reached through the posted-line pages swept here",
   "private.tenant_posted_lines_page_rows(uuid,uuid,uuid,uuid,date,date,date,uuid,integer,integer,boolean)":
@@ -836,8 +885,6 @@ const NOT_CALLED = {
     "reached through public.staff_recurring_commitments, swept here",
   "public.staff_posted_contribution_rows(uuid,uuid[])":
     "serves staff the rows of public.line_based_gift_lines, swept here",
-  "public.staff_giving_report(text,date,date,jsonb,text,integer)":
-    "a staff report aggregate; names a worker through public.crm_missionary_labels, swept here",
   "tenant_guard.read_contribution_change_approvals(uuid,uuid,boolean)":
     "lists the funds a correction can move a gift to, by stored name, for staff who request or apply corrections",
   "tenant_guard.reveal_worker_identity(uuid,uuid,text)":
@@ -846,11 +893,17 @@ const NOT_CALLED = {
     "the withheld names themselves; only its owner may run it, and issue-2671/fund-names.realstack covers what its two callers answer",
   "public.fund_names_to_review()":
     "lists organization funds whose typed name or note holds a withheld name, on purpose, to staff holding safety.restrict_publication; issue-2671/fund-names.realstack covers it",
+  "tenant_guard.running_heavy_job(uuid)":
+    "needs a running import; names the person who started it, or nobody when that person is restricted or high risk; issue-2571/one-heavy-job.realstack covers both",
+  "tenant_guard.read_data_import(uuid,uuid)":
+    "needs an import that waits for a running one; names a person only through tenant_guard.running_heavy_job, covered in the same suite",
   "authz.post_comment_author_names(uuid)":
     "reached through post_comments_for_reader, swept here",
 } satisfies Record<string, string>;
 
 const SERVES_NO_WORKER_NAME = {
+  "tenant_guard.confirm_data_import(uuid,uuid,uuid,integer,integer,boolean)":
+    "the import's own record; asks tenant_guard.running_heavy_job only whether an import runs",
   "public.worker_public_display_name(text,text,text)":
     "a pure function of the names it is given",
   "public.worker_public_profile(public.missionaries)":
@@ -884,6 +937,12 @@ const SERVES_NO_WORKER_NAME = {
     "donor and commitment ids, amounts and statuses; no name of anyone",
   "public.missionary_partners_with_gifts(uuid[])":
     "the donor ids it was asked about; no name of anyone",
+  "public.missionary_removed_update_readers(uuid[])":
+    "the donor ids it was asked about; no name of anyone",
+  "public.staff_update_readers(uuid,text,text,uuid,integer)":
+    "donors' names; the worker is the id it was asked about",
+  "private.staff_update_readers(uuid,uuid,boolean,uuid,text,text,uuid,integer)":
+    "donors' names; the worker is the id it was asked about",
   "public.missionary_named_partners(uuid[])": "donors' names",
   "public.missionary_recent_gifts()":
     "gift and donor ids, dates and amounts; no name of anyone",
@@ -936,6 +995,8 @@ const SERVES_NO_WORKER_NAME = {
     "accounts, board designations with the login name of the staff member who recorded each, and the names of funds that have no worker (funds_missionary_kind_check) (AL-3702, to be decided with FR-124)",
   "tenant_guard.read_bank_evidence(uuid,uuid,uuid,uuid,boolean,date,uuid,integer)":
     "a bank's own words about each payment, what staff wrote about the ones confirmed by hand, and the login names of the staff members who recorded each; staff who may open Accounting only (AL-1086, to be decided with FR-124)",
+  "tenant_guard.read_payout(uuid,uuid,text,text,integer)":
+    "a payout's movements by provider id and gift id, the names of funds that have no worker (funds_missionary_kind_check), and a bank's own words about payments of about the same amount; a worker's lines come back as one sum without a name; staff who may open Accounting only (AL-1081, to be decided with FR-124)",
   "tenant_guard.check_bank_statement(uuid,uuid,uuid,uuid,text,jsonb,integer[],uuid)":
     "rows of the bank statement the caller just gave it",
   "tenant_guard.read_accounting_entries(uuid,uuid,date,uuid,uuid,uuid,text)":
@@ -992,6 +1053,12 @@ const SERVES_NO_WORKER_NAME = {
     "the worker's id, and the login names of the care staff on the case and of the authors of its notes, as every care note names its author",
   "tenant_guard.sealed_care_case_log(uuid,uuid,timestamp with time zone,uuid)":
     "the login names of the care staff who opened or changed the case",
+  "tenant_guard.sealed_care_intake(uuid,uuid,integer)":
+    "a sealed conversation as its sender and Support wrote it, and the login names of the staff member who handed it over and of the care staff who can open it",
+  "tenant_guard.sealed_care_intakes(uuid,boolean,timestamp with time zone,uuid)":
+    "the name and address the sender of a sealed conversation gave, for the care staff who receive it",
+  "tenant_guard.sealed_care_receiving(uuid)":
+    "the login names of the care staff who can receive conversations from Support and of who chose them",
   "tenant_guard.sealed_care_people(uuid,uuid)":
     "the login names of the care staff a lead can add to the case",
   "tenant_guard.sealed_care_reviews(uuid)":
@@ -1020,8 +1087,6 @@ const SERVES_NO_WORKER_NAME = {
     "a receipt file's state, storage key and digests",
   "public.staff_receipt_delivery_states(uuid[],boolean)":
     "receipt deliveries' states",
-  "public.staff_giving_report_members(text,text,text,date,date,jsonb,text,uuid,integer)":
-    "gift ids, dates and amounts",
   "tenant_guard.add_partner(uuid,uuid,text,text,text,text,text,uuid)": "ids",
   "tenant_guard.create_worker(uuid,text,text,text,text,text,text,uuid,text)":
     "ids and the security level",

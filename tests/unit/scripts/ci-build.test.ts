@@ -71,7 +71,7 @@ describe("ci-build command planning", () => {
     },
   );
 
-  it("hashes the build inputs and keeps saved analyzer reports out of each product app's Turbo cache", () => {
+  it("hashes the build inputs and excludes development and analyzer output from each app's build cache", () => {
     const apps = getRequestedApps();
 
     const output = execFileSync(
@@ -121,7 +121,6 @@ describe("ci-build command planning", () => {
           "VERCEL_GIT_COMMIT_SHA",
           "GIT_SHA",
           "GITHUB_SHA",
-          ...(app.id === "donor" ? ["CMS_BASE_URL"] : []),
         ]),
       );
       expect(Object.keys(task.inputs), app.id).toEqual(
@@ -132,13 +131,15 @@ describe("ci-build command planning", () => {
           ...(app.id === "missionary"
             ? []
             : ["../../scripts/copy-maplibre-worker-assets.mjs"]),
-          ...(app.id === "donor"
-            ? ["../../scripts/cms/public-media-remote-pattern.mjs"]
-            : []),
         ]),
       );
       expect(task.resolvedTaskDefinition.outputs, app.id).toEqual(
-        expect.arrayContaining([".next/**", "!.next/diagnostics/analyze/**"]),
+        expect.arrayContaining([
+          ".next/**",
+          "!.next/cache/**",
+          "!.next/dev/**",
+          "!.next/diagnostics/analyze/**",
+        ]),
       );
     }
   });

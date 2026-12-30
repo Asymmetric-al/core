@@ -27,7 +27,9 @@ import {
   checkRows,
   confirmHeader,
   MATCHES,
+  pressConfirm,
   readImport,
+  readWith,
   saved,
   stage,
   startCheck,
@@ -225,8 +227,7 @@ export function describeReview(
       assignment: await world.addColleague(world.A),
     });
 
-    const confirm = async (s: Stage, importId: string, planRevision = 1) =>
-      await s.commands.confirm(s.caller(), decision(importId, planRevision));
+    const confirm = pressConfirm;
 
     const runImport = async (
       s: Stage,
@@ -337,6 +338,7 @@ export function describeReview(
             { column: 2, field: "last_name" },
             { column: 3, field: id },
           ],
+          { name: "Old donor system" },
         );
 
         expect(
@@ -454,6 +456,7 @@ export function describeReview(
 
         const job = createImportPlanJob({
           owners: s.owners,
+          match: s.match,
           access: s.ports.access,
           registry: REGISTRY,
           telemetry: telemetry.ports,
@@ -592,6 +595,78 @@ export function describeReview(
           status: { code: "checking_file" },
         });
       });
+
+      it("ends without effect when the file is read with another separator while it runs", async () => {
+        const { s, confirmed, id } = await mapped(["Fresh"]);
+        await startCheck(s, target(confirmed));
+        saved(await readWith(s, await readImport(s, id), ";"));
+
+        await expect(
+          drain(world.work, s.planJob, s.planBox),
+        ).resolves.toMatchObject([{ outcome: "stopped" }]);
+        await expect(view(s, id)).resolves.toMatchObject({
+          check: undefined,
+          plan: undefined,
+          status: { code: "checking_file" },
+        });
+      });
+
+      it.each([
+        [
+          "a read with another separator and back",
+          async (s: Stage, id: string) => {
+            for (const separator of [";", ","]) {
+              saved(await readWith(s, await readImport(s, id), separator));
+              await expect(
+                s.commands.decideRow(s.caller(), oneRow(id, 2, "leave_out")),
+              ).resolves.toEqual(refused("changed_elsewhere"));
+              await expect(confirm(s, id)).resolves.toEqual(
+                refused("changed_elsewhere"),
+              );
+            }
+          },
+        ],
+        [
+          "a new file with the same rows",
+          async (s: Stage, id: string, content: string) => {
+            saved(await upload(s, await readImport(s, id), content));
+          },
+        ],
+      ])(
+        "brings a decision back for the same row after %s, in a new plan only",
+        async (_, replace) => {
+          const kinds = ["Mailbox", "Loose", "Fresh"] as const;
+          const { s, id } = await reviewed(kinds);
+
+          saved(
+            await s.commands.decideRow(s.caller(), oneRow(id, 2, "add_as_new")),
+          );
+          await replace(s, id, fileOf(kinds));
+
+          const columns = saved(
+            await confirmHeader(s, await readImport(s, id), 1),
+          );
+
+          const confirmed = saved(
+            await s.commands.confirmColumns(s.caller(), {
+              ...target(columns),
+              columns: MATCHES,
+            }),
+          );
+
+          await checkRows(s, target(confirmed));
+          await expect(numbersIn(s, id, "new", 2)).resolves.toEqual([2, 4]);
+          await expect(numbersIn(s, id, "needs_decision", 2)).resolves.toEqual([
+            3,
+          ]);
+          await expect(confirm(s, id, { planRevision: 1 })).resolves.toEqual(
+            refused("changed_elsewhere"),
+          );
+          await expect(confirm(s, id, { planRevision: 2 })).resolves.toEqual(
+            refused("rows_need_decision"),
+          );
+        },
+      );
 
       it.each([
         [
@@ -732,7 +807,7 @@ export function describeReview(
         );
 
         await expect(view(s, id)).resolves.toMatchObject({
-          confirm: "Add 2 people",
+          confirm: "Add 2 people and update 1",
           plan: {
             rows: 5,
             groups: { new: 2, fill_in: 1, left_out: 2, needs_decision: 0 },
@@ -1234,7 +1309,7 @@ export function describeReview(
                 now: NOW_VALUE,
                 inYourFile: "filled2x@file.example.org",
                 result: "result@asym.example.org",
-                note: undefined,
+                note: "Will be added beside what is in Asym now.",
               },
             ],
             decision: undefined,
@@ -1467,7 +1542,7 @@ export function describeReview(
 
         s.answers.next = ({ origin }) =>
           [3, 5].includes(origin.row)
-            ? { outcome: "refused", code: "person_exists" }
+            ? { outcome: "refused", code: "changed_since_check" }
             : undefined;
 
         await runImport(s, await confirm(s, id));

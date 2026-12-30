@@ -83,7 +83,8 @@ export const refusePublishedStatus: DocumentRule = ({ data, req }) =>
     ? [
         {
           path: "_status",
-          message: "Publishing is not available in Web Studio yet.",
+          message:
+            "Web Studio saves changes to a page as a draft. Use Publish to make them public.",
         },
       ]
     : [];
@@ -261,6 +262,22 @@ export const refuseLiveWrite: DocumentRule = ({ operation, req }) =>
           path: "_status",
           message:
             "Web Studio saves changes to a page as a draft. Use Publish to make them public.",
+        },
+      ]
+    : [];
+
+export const pageKeepsFamilyRule: DocumentRule = ({
+  data,
+  operation,
+  originalDoc,
+}) =>
+  operation === "update" &&
+  data.family !== undefined &&
+  data.family !== originalDoc?.family
+    ? [
+        {
+          path: "family",
+          message: "A page keeps the kind it was created with.",
         },
       ]
     : [];

@@ -215,6 +215,27 @@ export function settlementReaderFor(secretKey: string): SettlementReader {
         requestId: answeredRequest.parse(listed),
       };
     },
+    listPayoutMembers: async (account, payoutId, startingAfter) => {
+      const params: Stripe.BalanceTransactionListParams = {
+        limit: 100,
+        payout: payoutId,
+        expand: ["data.source"],
+      };
+
+      if (startingAfter) {
+        params.starting_after = startingAfter;
+      }
+
+      const listed = await stripe.balanceTransactions.list(params, {
+        stripeAccount: account,
+      });
+
+      return {
+        items: await Promise.all(listed.data.map(component)),
+        hasMore: listed.has_more,
+        requestId: answeredRequest.parse(listed),
+      };
+    },
     retrievePayout: async (account, payoutId) => {
       let received;
 

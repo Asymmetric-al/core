@@ -20,7 +20,7 @@ Widths: D = 1440x1000, I = 1024x900, T = 640x900, M = 390x844.
 | `crm-records`            | `/crm` (table, full page)                                           | D I T M |
 | `crm-kanban`             | `/crm` → kanban view                                                | D M     |
 | `crm-search`             | `/crm` → search for a donor's first name                            | D M     |
-| `crm-view-options`       | `/crm` → "View" column menu                                         | D       |
+| `crm-view-options`       | `/crm` → Columns menu (formerly View or Toggle columns)             | D       |
 | `crm-row-menu`           | `/crm` → first row's actions menu                                   | D       |
 | `crm-drawer`             | `/crm?donor=` record drawer                                         | D M     |
 | `crm-drawer-properties`  | drawer → Properties tab                                             | D       |

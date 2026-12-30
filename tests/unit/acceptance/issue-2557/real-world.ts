@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 
 import type { Client } from "pg";
+import { expect } from "vitest";
 import { z } from "zod";
 
 import {
@@ -9,6 +10,8 @@ import {
   LEDGER,
   TABLE,
 } from "../issue-2547/database-world";
+import type { Answer } from "../issue-2547/harness";
+import { dataToolsTestSchema } from "../shared/data-tools-commands";
 import { staffTenant } from "../issue-2552/harness";
 import type { Arguments, Caller } from "../issue-2552/harness";
 import {
@@ -19,6 +22,7 @@ import type { World } from "./harness";
 
 export const RECORDS = [
   "imports",
+  "uploads",
   "import_steps",
   "mapping_versions",
   "plan_revisions",
@@ -26,6 +30,7 @@ export const RECORDS = [
   "plan_decisions",
   "held_rows",
   "row_outcomes",
+  "row_duplicates",
 ].map((name) => `public.imports_migration_${name}`);
 
 const SWEEP_RECORDS = [
@@ -124,7 +129,7 @@ export async function callAs(
       .join(", ");
 
     const { rows } = await db.query(
-      `select public.${name}(${names}) as data`,
+      `select ${dataToolsTestSchema(name)}.${name}(${names}) as data`,
       Object.values(args).map((value) =>
         Array.isArray(value) ? JSON.stringify(value) : value,
       ),
@@ -139,6 +144,47 @@ export async function callAs(
 
     return refusalOf(error);
   }
+}
+
+export type Step = (client: Client) => Promise<Answer>;
+
+export async function inOrder(
+  {
+    first,
+    second,
+    watcher,
+  }: {
+    readonly first: Client;
+    readonly second: Client;
+    readonly watcher: Client;
+  },
+  one: Step,
+  other: Step,
+): Promise<readonly [Answer, Answer]> {
+  const { rows } = await second.query("select pg_backend_pid() as pid");
+  const { pid } = z.object({ pid: z.number() }).parse(rows[0]);
+
+  await first.query("begin");
+  const answer = await one(first);
+  await second.query("begin");
+  const waiting = other(second);
+
+  await expect
+    .poll(async () => {
+      const blocked = await watcher.query(
+        "select cardinality(pg_blocking_pids($1)) as blockers",
+        [pid],
+      );
+
+      return z.object({ blockers: z.number() }).parse(blocked.rows[0]).blockers;
+    })
+    .toBeGreaterThan(0);
+
+  await first.query("commit");
+  const late = await waiting;
+  await second.query("commit");
+
+  return [answer, late];
 }
 
 const trailSchema = z.array(
@@ -207,14 +253,70 @@ const holdsSchema = z.array(
   }),
 );
 
+const duplicatesSchema = z.array(
+  z.object({
+    row_number: z.number(),
+    duplicate_id: z.string().nullable(),
+    duplicate_kind: z.string().nullable(),
+    other_record_id: z.string().nullable(),
+  }),
+);
+
 const outcomesSchema = z.array(
   z.object({
     row_number: z.number(),
-    outcome: z.enum(["added", "not_added"]),
+    outcome: z.enum([
+      "added",
+      "not_added",
+      "filled_in",
+      "not_filled_in",
+      "kept",
+    ]),
     reason_code: z.string().nullable(),
     added_record_id: z.string().nullable(),
   }),
 );
+
+export async function withoutTriggers(
+  db: Client,
+  tables: readonly string[],
+  task: () => Promise<void>,
+) {
+  const { rows } = await db.query(
+    `select tgrelid::regclass::text as table, quote_ident(tgname) as name, tgenabled = 'A' as always
+       from pg_trigger where not tgisinternal and tgrelid = any ($1::regclass[])`,
+    [tables],
+  );
+
+  const triggers = z
+    .array(
+      z.object({ table: z.string(), name: z.string(), always: z.boolean() }),
+    )
+    .parse(rows);
+
+  for (const { table, name } of triggers) {
+    await db.query(`alter table ${table} disable trigger ${name}`);
+  }
+
+  await task();
+
+  for (const { table, name, always } of triggers) {
+    await db.query(
+      `alter table ${table} enable ${always ? "always " : ""}trigger ${name}`,
+    );
+  }
+}
+
+export async function agePlan(db: Client, importId: string, hours: number) {
+  const imports = "public.imports_migration_imports";
+
+  await withoutTriggers(db, [imports], async () => {
+    await db.query(
+      `update ${imports} set plan_started_at = plan_started_at - make_interval(hours => $2) where id = $1`,
+      [importId, hours],
+    );
+  });
+}
 
 export async function realWorld(
   db: Client,
@@ -311,6 +413,19 @@ export async function realWorld(
       return outcomesSchema.parse(rows);
     },
     staffOf,
+    receiving: async ({ tenantId, importId, fileId, from }) => {
+      const { rowCount } = await db.query(
+        `select 1 from public.imports_migration_uploads u
+           join public.imports_migration_imports i
+             on (i.tenant_id, i.environment, i.id) = (u.tenant_id, u.environment, u.import_id)
+          where u.tenant_id = $1 and u.import_id = $2 and u.id = $3
+            and u.state = 'receiving' and u.received_bytes = $4
+            and i.revision = u.import_revision and i.confirmed_at is null`,
+        [tenantId, importId, fileId, from],
+      );
+
+      return rowCount === 1;
+    },
     personOf: (tenant) => people.get(staffOf(tenant).user) ?? "",
     assignmentOf: (tenant) => assignmentOf(staffOf(tenant)),
     addColleague: async (tenant) =>
@@ -345,6 +460,16 @@ export async function realWorld(
 
       return holdsSchema.parse(rows);
     },
+    duplicates: async (importId) => {
+      const { rows } = await db.query(
+        `select row_number, duplicate_id, duplicate_kind, other_record_id
+           from public.imports_migration_row_duplicates
+          where import_id = $1 order by row_number`,
+        [importId],
+      );
+
+      return duplicatesSchema.parse(rows);
+    },
     trail: async () => {
       const { rows } = await db.query(
         `select tenant_id, target, revision, was_on, is_on, operator_id, monitor_id, checked_gates
@@ -356,6 +481,26 @@ export async function realWorld(
       return trailSchema.parse(rows);
     },
     evidence: async () => await Promise.resolve([]),
+    loseUpload: async (importId) => {
+      const uploads = "public.imports_migration_uploads";
+
+      await withoutTriggers(db, [uploads], async () => {
+        await db.query(`delete from ${uploads} where import_id = $1`, [
+          importId,
+        ]);
+      });
+    },
+    agePlan: async (importId, hours) => {
+      if (commits) {
+        await db.query("begin");
+      }
+
+      await agePlan(db, importId, hours);
+
+      if (commits) {
+        await db.query("commit");
+      }
+    },
     recorded: async () => {
       const tables = [];
 
@@ -373,6 +518,12 @@ export async function realWorld(
     startFirstImporter: async (tenant) => {
       await addBatch(db, staffOf(tenant));
     },
+    endFirstImporter: async (tenant) => {
+      await db.query(
+        "update private.import_batches set state = 'committed', phase = null, committed_at = now(), reverse_until = now() + interval '30 days' where tenant_id = $1",
+        [tenant],
+      );
+    },
     backend: async (caller, name, args) => {
       const turn = last.then(async () => await rpc(caller, name, args));
       last = turn;
@@ -385,6 +536,8 @@ export async function realWorld(
 const FIRST_IMPORTER = ["private.import_batches", "public.audit_logs"];
 const WORKFLOWS = [TABLE, LEDGER, "public.workflow_work_claims"];
 
+const NAMESPACES = "public.imports_migration_source_namespaces";
+
 const GLOBAL_EVIDENCE = "public.imports_migration_global_gate_evidence";
 const SWEEP_SETTINGS = "public.imports_migration_sweep_settings";
 
@@ -396,6 +549,7 @@ export async function committedRows(db: Client) {
     ...SWEEP_RECORDS,
     ...FIRST_IMPORTER,
     ...WORKFLOWS,
+    NAMESPACES,
     "public.imports_migration_switch_changes",
     "public.imports_migration_gate_evidence",
     GLOBAL_EVIDENCE,
@@ -419,6 +573,7 @@ export async function removeWorld(db: Client, { A, B, operatorId }: RealWorld) {
   const tables = [
     ...SWEEP_RECORDS,
     ...RECORDS.toReversed(),
+    NAMESPACES,
     ...FIRST_IMPORTER,
     "public.imports_migration_switch_changes",
     "public.imports_migration_gate_evidence",
@@ -431,18 +586,6 @@ export async function removeWorld(db: Client, { A, B, operatorId }: RealWorld) {
       tenants,
     ]);
   }
-
-  const { rows } = await db.query(
-    `select tgrelid::regclass::text as table, quote_ident(tgname) as name, tgenabled = 'A' as always
-       from pg_trigger where not tgisinternal and tgrelid = any ($1::regclass[])`,
-    [[...tables, GLOBAL_EVIDENCE, SWEEP_SETTINGS]],
-  );
-
-  const triggers = z
-    .array(
-      z.object({ table: z.string(), name: z.string(), always: z.boolean() }),
-    )
-    .parse(rows);
 
   const { rows: members } = await db.query(
     "select user_id from authz.memberships where tenant_id = any ($1::uuid[])",
@@ -459,25 +602,26 @@ export async function removeWorld(db: Client, { A, B, operatorId }: RealWorld) {
 
   await db.query("begin");
 
-  for (const { table, name } of triggers) {
-    await db.query(`alter table ${table} disable trigger ${name}`);
-  }
+  await withoutTriggers(
+    db,
+    [...tables, GLOBAL_EVIDENCE, SWEEP_SETTINGS],
+    async () => {
+      for (const table of tables) {
+        await db.query(
+          `delete from ${table} where tenant_id = any ($1::uuid[])`,
+          [tenants],
+        );
+      }
 
-  for (const table of tables) {
-    await db.query(`delete from ${table} where tenant_id = any ($1::uuid[])`, [
-      tenants,
-    ]);
-  }
+      await db.query(`delete from ${GLOBAL_EVIDENCE} where operator_id = $1`, [
+        operatorId,
+      ]);
 
-  for (const table of [GLOBAL_EVIDENCE, SWEEP_SETTINGS]) {
-    await db.query(`delete from ${table} where operator_id = $1`, [operatorId]);
-  }
-
-  for (const { table, name, always } of triggers) {
-    await db.query(
-      `alter table ${table} enable ${always ? "always " : ""}trigger ${name}`,
-    );
-  }
+      await db.query(`delete from ${SWEEP_SETTINGS} where operator_id = $1`, [
+        operatorId,
+      ]);
+    },
+  );
 
   await db.query("delete from authz.platform_operators where user_id = $1", [
     operatorId,

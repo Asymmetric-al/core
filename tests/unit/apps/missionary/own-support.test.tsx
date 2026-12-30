@@ -194,25 +194,41 @@ describe("AL-1137: a missionary's own support account", () => {
     expect(document.title).toBe(TITLE);
   });
 
-  it("shows each of several accounts", async () => {
-    own = () =>
-      Response.json({
-        ...FOUND,
-        accounts: [
-          ...FOUND.accounts,
-          {
-            ...FOUND.accounts[0],
-            fieldAccountId: "f2",
-            legalEntityName: "Quiet Org Canada",
-            currency: "cad",
-          },
-        ],
-      });
+  it("replaces the single account with a notice for several and restores it after a fresh read", async () => {
     const view = show();
-    await expect(view.findAllByText(NOT_STARTED)).resolves.toHaveLength(2);
-    expect(
-      view.getByRole("listitem", { name: "Quiet Org Canada" }).textContent,
-    ).toContain("Kept in CAD");
+    await view.findByText(NOT_STARTED);
+    const next = Promise.withResolvers<Response>();
+    own = () => next.promise;
+    const reading = client.invalidateQueries();
+    await waitFor(() => expect(view.queryByText(NOT_STARTED)).toBeNull());
+    expect(view.queryByText("Quiet Org Inc.")).toBeNull();
+    next.resolve(Response.json({ state: "multiple" }));
+    await reading;
+
+    const notice = await view.findByText(
+      "This page can’t show your support accounts separately yet. Contact the finance team at your organization for details.",
+    );
+
+    expect(notice.closest('[role="status"]')).toBeTruthy();
+    expect(view.queryByText(NOT_STARTED)).toBeNull();
+    expect(view.queryByRole("list", { name: "Support accounts" })).toBeNull();
+    expect(view.container.textContent).not.toMatch(/Quiet Org Inc|USD|f1/u);
+    expect(view.getByRole("link", entry)).toBeTruthy();
+    own = () => Response.json(FOUND);
+    await client.invalidateQueries();
+    await view.findByText(NOT_STARTED);
+    expect(notice.isConnected).toBe(false);
+  });
+
+  it("discards the previous account when the new authorization check fails", async () => {
+    const view = show();
+    await view.findByText(NOT_STARTED);
+    own = broken;
+    await client.invalidateQueries();
+    await view.findByText("We couldn’t load this");
+    expect(view.queryByText("Quiet Org Inc.")).toBeNull();
+    expect(view.queryByRole("link", entry)).toBeNull();
+    expect(document.title).toBe(TITLE);
   });
 
   it("answers as any unknown page, with no menu entry and no hint, without access", async () => {

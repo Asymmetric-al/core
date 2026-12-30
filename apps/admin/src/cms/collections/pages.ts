@@ -9,8 +9,8 @@ import {
 } from "./page-builders";
 import { siteField } from "./site-field";
 import { pagesGeneratePreviewURL } from "../../cms-ui/web-studio/adapters/preview-url";
-import { isNativePagesWebStudioEnabled } from "../../cms-ui/web-studio/feature-flags";
 import { studioDocumentEditViews } from "../../cms-ui/web-studio/shell/document-tabs";
+import { pageEditor } from "../page-editor";
 import {
   coreRichTextDocumentSchema,
   prepareDraftEditor,
@@ -18,34 +18,18 @@ import {
 import {
   coerceRestoreAsDraft,
   pageFamilyRule,
+  pageKeepsFamilyRule,
   pageKeepsSiteRule,
   recordPageWriteMode,
   refuseLiveWrite,
   refusePublishedStatus,
   refuseRestoreUnderLock,
 } from "../tenancy/page-rules";
+import { pageProseRule } from "../page-prose";
+import { sectionRule } from "../section-rules";
 import { tenantScoped } from "../tenancy/tenant-scoped";
 
 import type { CollectionConfig } from "payload";
-
-const nativePagesAdmin = isNativePagesWebStudioEnabled()
-  ? {
-      components: {
-        views: {
-          list: {
-            Component:
-              "/src/cms-ui/web-studio/pages/list/PagesNativeListView.tsx#PagesNativeListView",
-          },
-          edit: studioDocumentEditViews(
-            "/src/cms-ui/web-studio/pages/document/PagesNativeEditView.tsx#PagesNativeEditView",
-          ),
-          ...webStudioCreateFlowView(
-            "/src/cms-ui/web-studio/flows/StandardPageFromTemplateView.tsx#StandardPageFromTemplateView",
-          ),
-        },
-      },
-    }
-  : {};
 
 export const Pages: CollectionConfig = tenantScoped(
   {
@@ -60,7 +44,20 @@ export const Pages: CollectionConfig = tenantScoped(
       useAsTitle: "title",
       preview: pagesGeneratePreviewURL,
       enableRichTextRelationship: false,
-      ...nativePagesAdmin,
+      components: {
+        views: {
+          list: {
+            Component:
+              "/src/cms-ui/web-studio/pages/list/PagesNativeListView.tsx#PagesNativeListView",
+          },
+          edit: studioDocumentEditViews(
+            "/src/cms-ui/web-studio/pages/document/PagesNativeEditView.tsx#PagesNativeEditView",
+          ),
+          ...webStudioCreateFlowView(
+            "/src/cms-ui/web-studio/flows/StandardPageFromTemplateView.tsx#StandardPageFromTemplateView",
+          ),
+        },
+      },
     },
     versions: {
       maxPerDoc: 50,
@@ -79,7 +76,7 @@ export const Pages: CollectionConfig = tenantScoped(
         type: "select",
         required: true,
         defaultValue: "standard",
-        admin: { isClearable: false },
+        admin: { isClearable: false, readOnly: true },
         options: [...PAGE_FAMILY_OPTIONS],
       },
       {
@@ -142,6 +139,7 @@ export const Pages: CollectionConfig = tenantScoped(
       {
         name: "content",
         type: "richText",
+        editor: pageEditor,
         jsonSchema: [coreRichTextDocumentSchema],
         hooks: { afterRead: [prepareDraftEditor] },
         label: "Body text",
@@ -173,6 +171,9 @@ export const Pages: CollectionConfig = tenantScoped(
               },
             ]
           : [],
+      sectionRule,
+      pageProseRule,
+      pageKeepsFamilyRule,
       pageKeepsSiteRule,
       pageFamilyRule,
     ],

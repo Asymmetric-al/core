@@ -1,10 +1,6 @@
 import { z } from "zod";
 
-import {
-  isNonZeroNumber,
-  isNumber,
-  isString,
-} from "../../../../../../lib/value-guards";
+import { isNumber, isString } from "../../../../../../lib/value-guards";
 import { LOST_ANSWER_MESSAGE } from "../../../../../cms/stale-document";
 import {
   givingOffLabel,
@@ -688,14 +684,6 @@ export function glanceNativeDocumentStateItems(
 
     return item.tone === "warning" || item.tone === "danger";
   });
-}
-
-export function describeUnpublishedVersions(count: number | undefined): string {
-  if (!isNonZeroNumber(count)) {
-    return "None";
-  }
-
-  return count === 1 ? "1 saved version" : `${count} saved versions`;
 }
 
 export function documentHeading({

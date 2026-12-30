@@ -12,6 +12,7 @@ import { useId, useState } from "react";
 import { runDetached } from "../_lib/route-guards";
 import { statementFilePath } from "./bank-api";
 import {
+  FILES_NOT_SCANNED,
   STATEMENT_STANDINGS,
   accountName,
   counted,
@@ -134,6 +135,7 @@ export function Statements({
   accounts,
   canManage,
   changeable,
+  filesCanBeAdded,
   onReplace,
   onWithdraw,
 }: {
@@ -141,6 +143,7 @@ export function Statements({
   accounts: readonly BankAccount[];
   canManage: boolean;
   changeable: boolean;
+  filesCanBeAdded: boolean;
   onReplace: (statement: BankStatement) => void;
   onWithdraw: (statement: BankStatement) => void;
 }) {
@@ -157,6 +160,9 @@ export function Statements({
       <h3 id={headingId} className="text-sm font-medium">
         Statements
       </h3>
+      {canManage ? (
+        <p className="text-sm text-muted-foreground">{FILES_NOT_SCANNED}</p>
+      ) : null}
       <ul
         aria-labelledby={headingId}
         className="flex flex-col divide-y divide-border"
@@ -172,7 +178,9 @@ export function Statements({
                 (one) => one.bankAccountId === statement.bankAccountId,
               )}
               canManage={canManage}
-              onReplace={offered ? () => onReplace(statement) : null}
+              onReplace={
+                offered && filesCanBeAdded ? () => onReplace(statement) : null
+              }
               onWithdraw={offered ? () => onWithdraw(statement) : null}
             />
           );

@@ -2,16 +2,19 @@ import type { ImportAnswer } from "@asym/api/admin/imports-migration/import-answ
 import { useState } from "react";
 
 import type { GivenRules } from "./import-api";
+import type { SourceAnswer } from "./source-question";
 import type { Prepared } from "./step-props";
 
 export type Mapping = NonNullable<Prepared["mapping"]>;
 
-export type Place = "choose" | "row" | "columns" | "review" | "results";
+export type Place = "choose" | "file" | "columns" | "review" | "results";
 
 export interface ColumnDraft {
   readonly used: ReadonlyMap<number, boolean>;
   readonly rules: ReadonlyMap<number, GivenRules>;
   readonly typed: ReadonlyMap<number, string>;
+  readonly source?: SourceAnswer | undefined;
+  readonly addressService?: boolean | undefined;
 }
 
 interface KeptDraft extends ColumnDraft {
@@ -24,17 +27,23 @@ interface KeptDraft extends ColumnDraft {
 export interface RowDraft {
   readonly headerRow: number | undefined;
   readonly separator: Mapping["separator"] | null;
+  readonly tried: Mapping["separator"] | null;
 }
 
 const fitOf = ({ fileId, headerRow, separator }: Mapping) =>
   JSON.stringify([fileId, headerRow, separator]);
 
-const savedChoices = ({ confirmed, columns }: Mapping) =>
+const savedChoices = (
+  { confirmed, columns }: Mapping,
+  source: string | null | undefined,
+) =>
   JSON.stringify([
     confirmed,
-    columns.map(({ column, field, rules }) => [
+    source,
+    columns.map(({ column, field, fromAddressService, rules }) => [
       column,
       field,
+      fromAddressService,
       rules?.dateFormat,
       rules?.country,
       rules?.blankTokens,
@@ -63,6 +72,10 @@ const savedDraft = (
     ]),
   ),
   typed: new Map(),
+  addressService: confirmed
+    ? columns.find(({ fromAddressService: given }) => given !== undefined)
+        ?.fromAddressService
+    : undefined,
 });
 
 function furthestPlace(
@@ -73,16 +86,19 @@ function furthestPlace(
     return "results";
   }
 
-  if (plan !== null || isChecking) {
+  if (plan !== null || prepared === null || isChecking) {
     return "review";
   }
 
-  if (prepared?.mapping) {
+  if (prepared.mapping && isReady(prepared)) {
     return "columns";
   }
 
-  return prepared?.file ? "row" : "choose";
+  return prepared.file ? "file" : "choose";
 }
+
+export const isReady = ({ file }: Prepared) =>
+  file?.state === "read" && file.letters === null;
 
 export const checkOf = ({ check, plan, prepared }: ImportAnswer) =>
   plan === null && prepared?.mapping?.confirmed === true ? check : null;
@@ -90,6 +106,7 @@ export const checkOf = ({ check, plan, prepared }: ImportAnswer) =>
 interface At {
   readonly place: Place;
   readonly revision: number;
+  readonly picked?: boolean;
 }
 
 function placeOf(
@@ -99,15 +116,18 @@ function placeOf(
 ): Place {
   const furthest = furthestPlace(view, checkOf(view) !== null);
 
-  if (at === undefined || view.confirmed) {
+  const { prepared } = view;
+
+  if (at === undefined || view.confirmed || prepared === null) {
     return furthest;
   }
 
   const movesOn = at.revision < savedIn && savedIn <= view.revision;
+  const hasColumns = Boolean(prepared.mapping) && isReady(prepared);
 
   const stays =
     at.revision === view.revision ||
-    (at.place === "columns" && !movesOn && Boolean(view.prepared?.mapping));
+    (at.place === "columns" && !movesOn && hasColumns);
 
   return stays ? at.place : furthest;
 }
@@ -135,14 +155,14 @@ export function useKeptStep(view: ImportAnswer | undefined) {
   }
 
   const fit = mapping && fitOf(mapping);
-  const saved = mapping && savedChoices(mapping);
+  const saved = mapping && savedChoices(mapping, prepared?.sources?.chosen);
 
   if (
     draft?.partSavedIn === revision &&
     saved !== undefined &&
     draft.base !== saved
   ) {
-    setDraft({ ...draft, base: saved });
+    setDraft({ ...draft, base: saved, source: undefined });
   }
 
   const open =
@@ -151,15 +171,16 @@ export function useKeptStep(view: ImportAnswer | undefined) {
       : draft;
 
   const fitting = open?.fit === fit ? open : undefined;
+  const ownSave: (after: number) => void = setSavedIn;
 
   return {
     place,
+    isPicked:
+      at?.picked === true && at.place === place && at.revision === revision,
     pick: (next: Place) => {
-      setAt({ place: next, revision });
+      setAt({ place: next, revision, picked: true });
     },
-    ownSave: (after: number) => {
-      setSavedIn(after);
-    },
+    ownSave,
     row: row?.revision === revision ? row : undefined,
     keepRow: (next: RowDraft) => {
       setRow({ ...next, revision });
@@ -172,6 +193,7 @@ export function useKeptStep(view: ImportAnswer | undefined) {
             key: `${fit}/${shownSaved}`,
             partSavedIn: open?.partSavedIn,
             draft: fitting ?? savedDraft(mapping, prepared?.country),
+            hasDraft: fitting !== undefined,
             startsAgain: open !== undefined && fitting === undefined,
             changedMeanwhile: fitting !== undefined && fitting.base !== saved,
             keep: (next: ColumnDraft) => {

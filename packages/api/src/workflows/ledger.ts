@@ -338,7 +338,7 @@ export interface DispatchLedgerRequestResult {
 export async function dispatchLedgerRequest(
   deps: RequestWorkflowDispatchDeps,
   request: WorkflowDispatchRequest,
-  options?: { attemptCounted?: boolean },
+  options?: { attemptCounted?: boolean; afterRequestId?: string },
 ): Promise<DispatchLedgerRequestResult> {
   const dispatcher = deps.dispatcher ?? dispatchWorkflowEvent;
 
@@ -372,10 +372,14 @@ export async function dispatchLedgerRequest(
     return { outcome: "failed", request: failed, error };
   }
 
+  const eventId = workflowDispatchEventId(request.workflowName, request.id);
+
   const result = await dispatcher({
     name: request.workflowName,
     envelope: parsedEnvelope.data,
-    dedupeId: workflowDispatchEventId(request.workflowName, request.id),
+    dedupeId: options?.afterRequestId
+      ? `${eventId}:${options.afterRequestId}`
+      : eventId,
   });
 
   const updated = await recordDispatchOutcome(deps.client, {
@@ -625,7 +629,7 @@ export class HandoffAndReleaseError extends Error {
   }
 }
 
-async function releaseHeldClaim(
+export async function releaseHeldClaim(
   client: WorkflowLedgerClient,
   tenantId: string,
   claimId: string,

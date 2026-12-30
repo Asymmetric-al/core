@@ -26,7 +26,6 @@ import type {
   SupportAssignmentsAnswer,
   SupportPeopleAnswer,
 } from "./answer";
-import type { OwnSupportAccounts } from "./own-answer";
 
 export interface FieldAccountsContext {
   readonly tenantId: string;
@@ -68,7 +67,10 @@ export type SaveSupportPersonResult =
   | Unconfirmed;
 
 export type OwnSupportAccountsResult =
-  | { readonly outcome: "found"; readonly answer: OwnSupportAccounts }
+  | {
+      readonly outcome: "found";
+      readonly answer: z.infer<typeof ownSupportAccountsRow>;
+    }
   | NotFound
   | Unavailable;
 
@@ -93,7 +95,7 @@ const creationSchema = z
     currency: z.string().regex(/^[a-z]{3}$/u),
     currencyVersion: z.number().int().nonnegative(),
     confirmCurrency: z.boolean(),
-    commandId: z.uuid(),
+    commandId: z.guid(),
   })
   .refine(
     (command) => !command.confirmCurrency || command.currencyVersion === 0,
@@ -131,7 +133,7 @@ const personCommandSchema = z.discriminatedUnion("action", [
       associate: z.boolean(),
       giveAccess: z.boolean(),
       startsAt: z.iso.datetime({ offset: true }).optional(),
-      commandId: z.uuid(),
+      commandId: z.guid(),
     })
     .refine(
       ({ associate, giveAccess, startsAt }) =>
@@ -143,13 +145,14 @@ const personCommandSchema = z.discriminatedUnion("action", [
     participantId: z.guid(),
     reason: supportAssociationEndReasonSchema,
     endsAt: z.iso.datetime({ offset: true }).optional(),
-    commandId: z.uuid(),
+    commandId: z.guid(),
   }),
   z.strictObject({
     action: z.literal("withdraw_access"),
     supportAssignmentId: z.guid(),
     membershipId: z.guid(),
-    commandId: z.uuid(),
+    grantVersion: z.guid(),
+    commandId: z.guid(),
   }),
 ]);
 
@@ -176,7 +179,11 @@ function personRequest(command: z.infer<typeof personCommandSchema>) {
         reason: command.reason,
         ends_at: command.endsAt ?? null,
       }
-    : { ...scope, membership_id: command.membershipId };
+    : {
+        ...scope,
+        membership_id: command.membershipId,
+        grant_version: command.grantVersion,
+      };
 }
 
 const isRefused = (error: { code: string; hint: string }) =>
@@ -390,6 +397,7 @@ export function createFieldAccountOperationsService(
 
       const {
         commandId: _commandId,
+        grantVersion: _grantVersion,
         associate: _associate,
         giveAccess: _giveAccess,
         startsAt: _startsAt,

@@ -82,6 +82,29 @@ const REFUSALS = new Map<string, Refusal>([
     { status: 409, error: SEALED_CARE_REVIEW_FIRST },
   ],
   [
+    "SEALED_CARE_RECEIVER",
+    {
+      status: 409,
+      error:
+        "This person can’t receive conversations. Only somebody with Member Care access can.",
+    },
+  ],
+  [
+    "SEALED_CARE_INTAKE_LINKED",
+    {
+      status: 409,
+      error:
+        "This conversation already belongs to a sealed case. Only the people on that case can open it.",
+    },
+  ],
+  [
+    "SEALED_CARE_INTAKE_NEW_REPLY",
+    {
+      status: 409,
+      error: "A new reply came. Read it before you close the conversation.",
+    },
+  ],
+  [
     "SEALED_CARE_REQUEST_REUSED",
     {
       status: 409,

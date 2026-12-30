@@ -6,8 +6,11 @@ const RETRIES = 2;
 
 const POLL_MS: Partial<Record<ImportAnswer["status"]["code"], number>> = {
   checking_file: 5000,
+  waiting_to_start: 5000,
   importing: 2000,
 };
+
+const FILING_MS = 5000;
 
 const NO_LONGER_SHOWN: ReadonlySet<string | undefined> = new Set([
   "access_refused",
@@ -21,10 +24,14 @@ export const isWithdrawn = (error: Error | null) =>
 export const askAgain = (count: number, error: Error) =>
   refusalOf(error) === undefined && count < RETRIES;
 
+export const askForImportAgain = (count: number, error: Error) =>
+  askAgain(count, error) ||
+  (refusalOf(error)?.code === "unexpected_failure" && count < RETRIES);
+
 export const pollEvery = (
   view: ImportAnswer | undefined,
   error: Error | null,
 ): number | false =>
   view === undefined || (error !== null && !isOutage(error))
     ? false
-    : (POLL_MS[view.status.code] ?? false);
+    : (POLL_MS[view.status.code] ?? (view.filing === true && FILING_MS));

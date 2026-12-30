@@ -117,6 +117,14 @@ const DYNAMIC_SQL_ROUTINES = new Map<
     },
   ],
   [
+    "private.frozen_mail_state(uuid, text, uuid, uuid)",
+    {
+      digest: "10cef91adc4ce702a0453b97a2a194e6",
+      reason:
+        "After locking and checking the organization, it accepts five fixed purposes and quotes the name of the corresponding private.mail_source_<purpose> function. It binds the organization, source and recipient IDs as values. The query reads only that function’s result fields. This test checks each source function separately (AL-2113, AL-897).",
+    },
+  ],
+  [
     "public.crm_donor_giving_keys(uuid, text, boolean, integer, text, uuid)",
     {
       digest: "a66aa19311343b7e67475eee41c27f5a",

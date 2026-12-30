@@ -4,7 +4,7 @@ export const PROGRAM_SHARDS = [
   {
     shard: "1",
     files:
-      "tests/unit/acceptance/issue-620/*.realstack.acceptance.test.ts tests/unit/acceptance/issue-2676/*.realstack.acceptance.test.ts tests/unit/acceptance/issue-2681/*[a-e].realstack.acceptance.test.ts",
+      "tests/unit/acceptance/issue-570/*.realstack.acceptance.test.ts tests/unit/acceptance/issue-620/*.realstack.acceptance.test.ts tests/unit/acceptance/issue-2676/*.realstack.acceptance.test.ts tests/unit/acceptance/issue-2681/*[a-e].realstack.acceptance.test.ts",
   },
   {
     shard: "2",
@@ -19,7 +19,7 @@ export const PROGRAM_SHARDS = [
   {
     shard: "4",
     files:
-      "tests/unit/acceptance/issue-2675/*.realstack.acceptance.test.ts tests/unit/acceptance/issue-694/*.realstack.acceptance.test.ts tests/unit/acceptance/issue-1041/*.realstack.acceptance.test.ts tests/unit/acceptance/issue-1047/*.realstack.acceptance.test.ts tests/unit/acceptance/issue-1055/*.realstack.acceptance.test.ts tests/unit/acceptance/issue-1080/*.realstack.acceptance.test.ts tests/unit/acceptance/issue-1086/*.realstack.acceptance.test.ts tests/unit/acceptance/issue-1090/*.realstack.acceptance.test.ts tests/unit/acceptance/issue-3702/*.realstack.acceptance.test.ts tests/unit/acceptance/issue-2145/*.realstack.acceptance.test.ts tests/unit/acceptance/issue-2147/*.realstack.acceptance.test.ts tests/unit/acceptance/issue-3581/*.realstack.acceptance.test.ts tests/unit/acceptance/issue-1133/*.realstack.acceptance.test.ts tests/unit/acceptance/issue-1140/*.realstack.acceptance.test.ts tests/unit/acceptance/issue-1144/*.realstack.acceptance.test.ts tests/unit/acceptance/issue-2070/*.realstack.acceptance.test.ts tests/unit/acceptance/issue-669/*.realstack.acceptance.test.ts",
+      "tests/unit/acceptance/issue-2675/*.realstack.acceptance.test.ts tests/unit/acceptance/issue-694/*.realstack.acceptance.test.ts tests/unit/acceptance/issue-1041/*.realstack.acceptance.test.ts tests/unit/acceptance/issue-1047/*.realstack.acceptance.test.ts tests/unit/acceptance/issue-1055/*.realstack.acceptance.test.ts tests/unit/acceptance/issue-1080/*.realstack.acceptance.test.ts tests/unit/acceptance/issue-1081/*.realstack.acceptance.test.ts tests/unit/acceptance/issue-1086/*.realstack.acceptance.test.ts tests/unit/acceptance/issue-1090/*.realstack.acceptance.test.ts tests/unit/acceptance/issue-3702/*.realstack.acceptance.test.ts tests/unit/acceptance/issue-2145/*.realstack.acceptance.test.ts tests/unit/acceptance/issue-2147/*.realstack.acceptance.test.ts tests/unit/acceptance/issue-3581/*.realstack.acceptance.test.ts tests/unit/acceptance/issue-1133/*.realstack.acceptance.test.ts tests/unit/acceptance/issue-1140/*.realstack.acceptance.test.ts tests/unit/acceptance/issue-1144/*.realstack.acceptance.test.ts tests/unit/acceptance/issue-2070/*.realstack.acceptance.test.ts tests/unit/acceptance/issue-669/*.realstack.acceptance.test.ts",
   },
   {
     shard: "5",

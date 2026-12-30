@@ -28,7 +28,9 @@ import {
   supportSlaPolicyWriteAnswer,
   supportTeamsAnswer,
   supportTeamWriteAnswer,
+  supportTransferAnswer,
 } from "@asym/api/admin/support-hub/answers";
+import { readRefusalKind } from "@asym/database/load-failure";
 import {
   notifyManager,
   useMutation,
@@ -44,9 +46,13 @@ import { useEffect, useEffectEvent } from "react";
 
 import { useSupportAgents } from "./use-support-agents";
 import { useSupportCannedResponses } from "./use-support-canned-responses";
+import { markSupportConversationTransferred } from "./use-support-conversation";
 import { useSupportConversations } from "./use-support-conversations";
+import { useForgetSupportConversation } from "./use-support-failure-recovery";
 import { useSupportMacros } from "./use-support-macros";
 import {
+  confirmedSupportTransfer,
+  isSupportNotFoundError,
   isSupportWriteHeld,
   supportApiGet,
   supportApiWrite,
@@ -118,6 +124,7 @@ interface SupportRead {
   path: string;
   schema: z.ZodType;
   shownBy: QueryKey[];
+  requireInbox?: boolean;
 }
 
 interface SupportTarget {
@@ -168,10 +175,29 @@ type SupportHolds = ReturnType<
 >;
 
 const watchedClients = new WeakSet<QueryClient>();
+const refusalStarted = new WeakMap<Query, number>();
 
-function shownViews(cache: QueryCache, read: SupportRead): Query[] {
+function inboxView(cache: QueryCache) {
+  return cache.find({
+    queryKey: supportHubQueryKeys.conversations,
+    exact: true,
+  });
+}
+
+function shownViews(cache: QueryCache, { read, since }: HeldRead): Query[] {
   return read.shownBy.flatMap((queryKey) => {
     const query = cache.find({ queryKey, exact: true });
+
+    if (
+      read.requireInbox &&
+      query &&
+      query !== inboxView(cache) &&
+      query.state.data === undefined &&
+      readRefusalKind(query.state.error) &&
+      (refusalStarted.get(query) ?? 0) > since
+    ) {
+      return [];
+    }
 
     return query?.isActive() ? [query] : [];
   });
@@ -181,7 +207,7 @@ function dropClosedViews(cache: QueryCache, read: SupportRead) {
   for (const queryKey of read.shownBy) {
     const query = cache.find({ queryKey, exact: true });
 
-    if (query && !query.isActive()) {
+    if (query && query.getObserversCount() === 0) {
       cache.remove(query);
     }
   }
@@ -197,15 +223,16 @@ function watchShownReads(
 
   watchedClients.add(queryClient);
   const cache = queryClient.getQueryCache();
-  const started = new Map<string, number>();
-  const shown = new Map<string, number>();
+  const started = new WeakMap<Query, number>();
+  const shown = new WeakMap<Query, number>();
 
   const readSince = (held: HeldRead) => {
-    const views = shownViews(cache, held.read);
+    const views = shownViews(cache, held);
 
     return (
       views.length > 0 &&
-      views.every((view) => (shown.get(view.queryHash) ?? 0) > held.since)
+      (!held.read.requireInbox || inboxView(cache)?.isActive()) &&
+      views.every((view) => (shown.get(view) ?? 0) > held.since)
     );
   };
 
@@ -236,14 +263,19 @@ function watchShownReads(
       return;
     }
 
-    const { query } = event;
+    const query = cache.get(event.query.queryHash);
+
+    if (!query || query !== event.query) {
+      return;
+    }
+
+    const concernsView = (held: HeldRead) =>
+      held.read.shownBy.some(
+        (queryKey) => cache.find({ queryKey, exact: true }) === query,
+      );
 
     if (event.type === "observerRemoved") {
-      releaseRead((held) =>
-        held.read.shownBy.some(
-          (queryKey) => cache.find({ queryKey, exact: true }) === query,
-        ),
-      );
+      releaseRead(concernsView);
 
       return;
     }
@@ -255,31 +287,47 @@ function watchShownReads(
     const { action } = event;
 
     if (action.type === "fetch") {
-      started.set(query.queryHash, reads.readStarted());
+      started.set(query, reads.readStarted());
 
       return;
     }
 
     if (action.type === "error") {
-      started.delete(query.queryHash);
+      const ticket = started.get(query);
+      started.delete(query);
+
+      if (ticket !== undefined && readRefusalKind(query.state.error)) {
+        refusalStarted.set(query, ticket);
+        releaseRead(
+          (held) => Boolean(held.read.requireInbox) && concernsView(held),
+        );
+      } else {
+        refusalStarted.delete(query);
+      }
 
       return;
     }
 
-    if (action.type !== "success" || action.manual) {
+    if (action.type !== "success") {
       return;
     }
 
-    const ticket = started.get(query.queryHash);
-    started.delete(query.queryHash);
+    refusalStarted.delete(query);
+
+    if (action.manual) {
+      return;
+    }
+
+    const ticket = started.get(query);
+    started.delete(query);
 
     if (ticket === undefined) {
       return;
     }
 
-    shown.set(query.queryHash, ticket);
+    shown.set(query, ticket);
     releaseRead((held) =>
-      shownViews(cache, held.read).some((view) => view === query),
+      shownViews(cache, held).some((view) => view === query),
     );
   });
 }
@@ -288,6 +336,10 @@ function invalidateSupportHubCaches(queryClient: QueryClient): Promise<void> {
   return queryClient.invalidateQueries({
     queryKey: [...supportHubQueryKeys.root],
   });
+}
+
+function readSupportAgain(queryClient: QueryClient) {
+  invalidateSupportHubCaches(queryClient).catch(globalThis.reportError);
 }
 
 function conversationPath(conversationId: string, action: string): string {
@@ -371,13 +423,24 @@ async function readHeld(
   queryClient: QueryClient,
 ): Promise<ReadResult<ReadonlySet<string>>> {
   const cache = queryClient.getQueryCache();
-  const refetches = new Map<string, Promise<boolean>>();
+  const refetches = new Map<Query, Promise<boolean>>();
   const directReads = new Map<string, Promise<boolean>>();
 
-  const readOf = (read: SupportRead): Promise<boolean> => {
-    const shown = shownViews(cache, read);
+  const readOf = async (held: HeldRead): Promise<boolean> => {
+    const { read } = held;
+    const shown = shownViews(cache, held);
 
-    if (shown.length === 0) {
+    const views = shown.map((query) => {
+      const refetch = refetches.get(query) ?? refetchShown(queryClient, query);
+
+      refetches.set(query, refetch);
+
+      return refetch;
+    });
+
+    const inbox = read.requireInbox ? inboxView(cache) : undefined;
+
+    if (shown.length === 0 || (read.requireInbox && !inbox?.isActive())) {
       const direct =
         directReads.get(read.path) ??
         supportApiGet(read.path, read.schema)
@@ -386,24 +449,23 @@ async function readHeld(
 
       directReads.set(read.path, direct);
 
-      return direct;
+      await Promise.all(views);
+
+      return await direct;
     }
 
-    return Promise.all(
-      shown.map((query) => {
-        const refetch =
-          refetches.get(query.queryHash) ?? refetchShown(queryClient, query);
+    const results = await Promise.all(views);
 
-        refetches.set(query.queryHash, refetch);
+    if (inbox) {
+      return results[shown.indexOf(inbox)] ?? false;
+    }
 
-        return refetch;
-      }),
-    ).then((results) => results.some(Boolean));
+    return results.some(Boolean);
   };
 
   const reads = Array.from(
     heldReads,
-    ([thing, held]) => [thing, held.read, readOf(held.read)] as const,
+    ([thing, held]) => [thing, held, readOf(held)] as const,
   );
 
   const answered = new Set<string>();
@@ -418,25 +480,25 @@ async function readHeld(
     notifyManager.schedule(resolve);
   });
 
-  for (const [thing, read] of reads) {
+  for (const [thing, held] of reads) {
     if (!answered.has(thing)) {
       continue;
     }
 
     const views = await Promise.all(
-      shownViews(cache, read).map(
-        (view) => refetches.get(view.queryHash) ?? Promise.resolve(false),
+      shownViews(cache, held).map(
+        (view) => refetches.get(view) ?? Promise.resolve(false),
       ),
     );
 
     if (views.every(Boolean)) {
-      dropClosedViews(cache, read);
+      dropClosedViews(cache, held.read);
     } else {
       answered.delete(thing);
     }
   }
 
-  invalidateSupportHubCaches(queryClient).catch(globalThis.reportError);
+  readSupportAgain(queryClient);
 
   return { isSuccess: answered.size > 0, data: answered };
 }
@@ -450,6 +512,11 @@ function releaseHeld(things: string[]) {
 function useSupportWrite<Input, Output>(
   target: (input: Input) => SupportTarget,
   send: (input: Input) => Promise<Output>,
+  onNotFound: (client: QueryClient, input: Input) => void = readSupportAgain,
+  onSuccess: (
+    client: QueryClient,
+    input: Input,
+  ) => void | Promise<void> = invalidateSupportHubCaches,
 ) {
   const queryClient = useQueryClient();
 
@@ -470,10 +537,16 @@ function useSupportWrite<Input, Output>(
       heldReads.has(target(input).thing)
         ? Promise.reject(new SupportWriteHeldError(SUPPORT_WRITE_HELD))
         : send(input),
-    onSuccess: () => invalidateSupportHubCaches(queryClient),
+    onSuccess: (_answer, input) => onSuccess(queryClient, input),
     onError: (error, input) => {
       if (isSupportWriteHeld(error)) {
         holds.readAgain();
+
+        return;
+      }
+
+      if (isSupportNotFoundError(error)) {
+        onNotFound(queryClient, input);
 
         return;
       }
@@ -574,73 +647,134 @@ function useSetDefaultRow<Input extends { id: string }>(
   );
 }
 
-export function useAssignSupportConversation() {
+function useMissingConversationHandler() {
+  const forget = useForgetSupportConversation();
+
+  return (
+    client: QueryClient,
+    { conversationId }: { conversationId: string },
+  ) => {
+    forget(conversationId);
+    client
+      .refetchQueries({
+        queryKey: supportHubQueryKeys.conversation(conversationId),
+        exact: true,
+        type: "active",
+      })
+      .catch(globalThis.reportError);
+  };
+}
+
+function useConversationWrite<Input extends { conversationId: string }, Output>(
+  send: (input: Input) => Promise<Output>,
+) {
+  const onNotFound = useMissingConversationHandler();
+
   return useSupportWrite(
-    (input: AssignConversationInput) =>
-      conversationTarget(input.conversationId),
-    (input: AssignConversationInput) =>
-      writeConversation(input.conversationId, "assign", "PATCH", input),
+    (input: Input) => conversationTarget(input.conversationId),
+    send,
+    onNotFound,
+  );
+}
+
+export function useAssignSupportConversation() {
+  return useConversationWrite((input: AssignConversationInput) =>
+    writeConversation(input.conversationId, "assign", "PATCH", input),
   );
 }
 
 export function useSetSupportConversationStatus() {
-  return useSupportWrite(
-    (input: SetConversationStatusInput) =>
-      conversationTarget(input.conversationId),
-    (input: SetConversationStatusInput) =>
-      writeConversation(input.conversationId, "status", "PATCH", input),
+  return useConversationWrite((input: SetConversationStatusInput) =>
+    writeConversation(input.conversationId, "status", "PATCH", input),
   );
 }
 
 export function useSnoozeSupportConversation() {
-  return useSupportWrite(
-    (input: SnoozeConversationInput) =>
-      conversationTarget(input.conversationId),
-    (input: SnoozeConversationInput) =>
-      writeConversation(input.conversationId, "snooze", "PATCH", input),
+  return useConversationWrite((input: SnoozeConversationInput) =>
+    writeConversation(input.conversationId, "snooze", "PATCH", input),
   );
 }
 
 export function useUnsnoozeSupportConversation() {
-  return useSupportWrite(
-    (input: UnsnoozeConversationInput) =>
-      conversationTarget(input.conversationId),
-    (input: UnsnoozeConversationInput) =>
-      writeConversation(input.conversationId, "snooze", "DELETE", undefined),
+  return useConversationWrite((input: UnsnoozeConversationInput) =>
+    writeConversation(input.conversationId, "snooze", "DELETE", undefined),
   );
 }
 
 export function useSetSupportConversationPriority() {
-  return useSupportWrite(
-    (input: SetConversationPriorityInput) =>
-      conversationTarget(input.conversationId),
-    (input: SetConversationPriorityInput) =>
-      writeConversation(input.conversationId, "priority", "PATCH", input),
+  return useConversationWrite((input: SetConversationPriorityInput) =>
+    writeConversation(input.conversationId, "priority", "PATCH", input),
   );
 }
 
 export function useToggleSupportLabel() {
+  return useConversationWrite((input: ToggleConversationLabelInput) =>
+    writeConversation(input.conversationId, "labels", "PATCH", input),
+  );
+}
+
+export function useTransferSupportConversation() {
+  const forget = useForgetSupportConversation();
+  const onNotFound = useMissingConversationHandler();
+
   return useSupportWrite(
-    (input: ToggleConversationLabelInput) =>
-      conversationTarget(input.conversationId),
-    (input: ToggleConversationLabelInput) =>
-      writeConversation(input.conversationId, "labels", "PATCH", input),
+    ({ conversationId }: { conversationId: string }): SupportTarget => ({
+      thing: `transfer:${conversationId}`,
+      read: {
+        ...conversationTarget(conversationId).read,
+        requireInbox: true,
+      },
+    }),
+    ({ conversationId }: { conversationId: string }) =>
+      supportApiWrite(
+        conversationPath(conversationId, "transfer"),
+        "POST",
+        {},
+        supportTransferAnswer,
+      ),
+    onNotFound,
+    (client, { conversationId }) => {
+      const detail = client.getQueryCache().find({
+        queryKey: supportHubQueryKeys.conversation(conversationId),
+        exact: true,
+      });
+
+      if (detail) {
+        markSupportConversationTransferred(detail);
+      }
+
+      const canShowNotice =
+        detail?.state.data !== undefined &&
+        !readRefusalKind(detail.state.error);
+
+      forget(conversationId, canShowNotice ? undefined : detail?.queryKey);
+
+      if (canShowNotice) {
+        detail.setState({ status: "error", error: confirmedSupportTransfer });
+      }
+    },
   );
 }
 
 export function useAddSupportPrivateNote() {
+  const onNotFound = useMissingConversationHandler();
+
   return useSupportWrite(
     (input: AddPrivateNoteInput) => messagesTarget(input.conversationId),
     (input: AddPrivateNoteInput) =>
       writeMessage(input.conversationId, "notes", input),
+    onNotFound,
   );
 }
 
 export function useSendSupportReply() {
+  const onNotFound = useMissingConversationHandler();
+
   return useSupportWrite(
     (input: SendReplyInput) => messagesTarget(input.conversationId),
     (input: SendReplyInput) =>
       writeMessage(input.conversationId, "replies", input),
+    onNotFound,
   );
 }
 
@@ -824,9 +958,7 @@ export function useApplyRoundRobinAssignment() {
   const conversations = useSupportConversations();
   const agents = useSupportAgents();
 
-  return useSupportWrite(
-    (input: ApplyRoundRobinAssignmentInput) =>
-      conversationTarget(input.conversationId),
+  return useConversationWrite(
     async (input: ApplyRoundRobinAssignmentInput): Promise<string | null> => {
       const conversation = conversations.data.find(
         (row) => row.id === input.conversationId,

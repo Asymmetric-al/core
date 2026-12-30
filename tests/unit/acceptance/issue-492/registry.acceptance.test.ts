@@ -190,9 +190,6 @@ describe("#492 criterion 12: capabilityRegistryRows()", () => {
     const { capabilityRegistryRows } = await H.loadRows();
     const { capabilities } = capabilityRegistryRows();
     expect(capabilities).toHaveLength(49);
-    expect(capabilities.map((r: { key: string }) => r.key)).not.toContain(
-      "contributions.retry_crm_post",
-    );
     expect(capabilities.map((r: { key: string }) => r.key)).toEqual(
       H.sorted(H.ALL),
     );

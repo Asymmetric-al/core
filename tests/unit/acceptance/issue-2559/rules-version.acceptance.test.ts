@@ -5,7 +5,13 @@ import { z } from "zod";
 
 import { contentKey } from "../../../../packages/api/src/admin/imports-migration/content-key";
 
-import { checkRows, readImport, saved, target } from "../issue-2557/harness";
+import {
+  checkRows,
+  readImport,
+  saved,
+  target,
+  pressConfirm,
+} from "../issue-2557/harness";
 import type { Stage } from "../issue-2557/harness";
 import {
   cellWorld,
@@ -21,11 +27,7 @@ const DATED = "Name,Birthday\nAna Reyes,03/04/2019";
 const PHONED = "Name,Phone\nAna Reyes,555 010 0199";
 
 const confirm = async (world: Stage, importId: string, planRevision = 1) =>
-  await world.commands.confirm(world.caller(), {
-    operationId: randomUUID(),
-    importId,
-    planRevision,
-  });
+  await pressConfirm(world, importId, { planRevision });
 
 const answerSchema = z.object({ data: z.json() });
 
@@ -61,8 +63,9 @@ describe("a plan and the version of the rules", () => {
     ["no version", ""],
   ])("is out of date when it was stored with %s", async (_, version) => {
     await expect(confirmedWith(version)).resolves.toMatchObject({
-      outcome: "refused",
-      code: "check_out_of_date",
+      outcome: "recorded",
+      started: false,
+      import: { confirmed: false, check: { revision: 2 } },
     });
   });
 });
@@ -73,7 +76,11 @@ describe("the content of a row", () => {
 
   const underBoth = (effect: { readonly date?: string }) =>
     ["1", "2"].map((version) =>
-      contentKey({ effects: [name, { ...born, ...effect }] }, version),
+      contentKey(
+        { effects: [name, { ...born, ...effect }] },
+        { fromAddressService: false, fields: [] },
+        version,
+      ),
     );
 
   it("changes with the rules only where they read a cell", () => {

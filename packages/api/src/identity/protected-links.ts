@@ -58,17 +58,21 @@ const base64Bytes = (value: Json | undefined): Buffer | null =>
 const text = (value: Json | undefined): string | null =>
   isString(value) && value !== "" ? value : null;
 
-async function callLinks<FnName extends RpcFunctionName>(
-  name: FnName,
-  args: RpcArgs<FnName>,
-): Promise<Database["public"]["Functions"][FnName]["Returns"]> {
+function linksClient() {
   const { client } = getAdminClient();
 
   if (!client) {
     throw new ProtectedLinksUnavailableError();
   }
 
-  const functions: RpcClient = client;
+  return client;
+}
+
+async function callLinks<FnName extends RpcFunctionName>(
+  name: FnName,
+  args: RpcArgs<FnName>,
+): Promise<Database["public"]["Functions"][FnName]["Returns"]> {
+  const functions: RpcClient = linksClient();
 
   try {
     const { data, error } = await functions.rpc(name, rpcArgs(name, args));
@@ -144,6 +148,85 @@ export async function issueProtectedLink(link: {
   return { host, expiresAt };
 }
 
+export async function issueRegistrationLink(link: {
+  site: string;
+  recipientUserId: string | null;
+  recipientEmail: string;
+  selector: string;
+  verifierDigest: Buffer;
+  sealedCredential: Buffer;
+  lifetimeSeconds: number;
+}): Promise<{ host: string; expiresAt: string } | null> {
+  const answer = await answerOf("issue_registration_link", {
+    p_site_id: link.site,
+    p_recipient_user_id: link.recipientUserId,
+    p_recipient_email: link.recipientEmail,
+    p_selector: link.selector,
+    p_verifier_digest: bytea(link.verifierDigest),
+    p_sealed_credential: bytea(link.sealedCredential),
+    p_lifetime_seconds: link.lifetimeSeconds,
+  });
+
+  if (answer.issued !== true) {
+    return null;
+  }
+
+  const host = text(answer.host);
+  const expiresAt = text(answer.expires_at);
+
+  if (!host || !expiresAt) {
+    throw new ProtectedLinksUnavailableError();
+  }
+
+  return { host, expiresAt };
+}
+
+export async function linkNamesGivingHistory(
+  selector: string,
+): Promise<boolean> {
+  const named = z
+    .boolean()
+    .safeParse(
+      await callLinks("link_names_giving_history", { p_selector: selector }),
+    );
+
+  if (!named.success) {
+    throw new ProtectedLinksUnavailableError();
+  }
+
+  return named.data;
+}
+
+export async function readTenantName(tenantId: string): Promise<string | null> {
+  const { data, error } = await linksClient()
+    .from("tenants")
+    .select("name")
+    .eq("id", tenantId)
+    .maybeSingle();
+
+  return error ? null : data?.name.trim() || null;
+}
+
+const loginResetSchema = z.discriminatedUnion("state", [
+  z.strictObject({ state: z.literal("waiting"), email: z.string().min(1) }),
+  z.strictObject({ state: z.literal("confirmed") }),
+  z.strictObject({ state: z.literal("unknown") }),
+]);
+
+export async function resetUnconfirmedLogin(
+  userId: string,
+): Promise<z.infer<typeof loginResetSchema>> {
+  const answer = loginResetSchema.safeParse(
+    await callLinks("reset_unconfirmed_login", { p_user_id: userId }),
+  );
+
+  if (!answer.success) {
+    throw new ProtectedLinksUnavailableError();
+  }
+
+  return answer.data;
+}
+
 export async function issueInvitationLink(link: {
   surface: ProtectedSurface;
   recipientUserId: string | null;
@@ -194,6 +277,61 @@ export async function issueAccountClaimLink(link: {
     p_verifier_digest: bytea(link.verifierDigest),
     p_sealed_credential: bytea(link.sealedCredential),
     p_token_sha256: bytea(link.tokenSha256),
+  });
+
+  if (answer.issued !== true) {
+    return null;
+  }
+
+  const host = text(answer.host);
+  const expiresAt = text(answer.expires_at);
+  const email = text(answer.email);
+
+  if (!host || !expiresAt || !email) {
+    throw new ProtectedLinksUnavailableError();
+  }
+
+  return { host, expiresAt, email };
+}
+
+export async function issueAccountClaimAfterLink(
+  link: LandingKey & { recipientUserId: string; tokenSha256: Buffer },
+): Promise<boolean> {
+  const answer = await answerOf("issue_account_claim_after_link", {
+    p_selector: link.selector,
+    p_landing_digest: bytea(link.landingDigest),
+    p_name_generation: link.nameGeneration,
+    p_recipient_user_id: link.recipientUserId,
+    p_token_sha256: bytea(link.tokenSha256),
+  });
+
+  if (
+    !isBoolean(answer.issued) ||
+    (answer.retry !== undefined && answer.retry !== false)
+  ) {
+    throw new ProtectedLinksUnavailableError();
+  }
+
+  return answer.issued;
+}
+
+export async function issueRecurringProofLink(link: {
+  tenantId: string;
+  userId: string;
+  groupId: string;
+  selector: string;
+  verifierDigest: Buffer;
+  sealedCredential: Buffer;
+  tokenSha256: Buffer;
+}): Promise<{ host: string; expiresAt: string; email: string } | null> {
+  const answer = await answerOf("issue_recurring_proof_link", {
+    p_group_id: link.groupId,
+    p_user_id: link.userId,
+    p_selector: link.selector,
+    p_verifier_digest: bytea(link.verifierDigest),
+    p_sealed_credential: bytea(link.sealedCredential),
+    p_token_sha256: bytea(link.tokenSha256),
+    p_expected_tenant_id: link.tenantId,
   });
 
   if (answer.issued !== true) {
@@ -384,6 +522,7 @@ export interface LandingKey {
   surface: ProtectedSurface;
   landingDigest: Buffer;
   nameGeneration: number;
+  resumingConfirmation?: boolean;
 }
 
 const landingArgs = (key: LandingKey) => ({
@@ -435,7 +574,53 @@ export async function readProtectedLanding(
   return { status: "refused" };
 }
 
+export async function beginLoginConfirmation(
+  key: LandingKey,
+  recipientUserId: string,
+  leaseToken: string,
+): Promise<boolean> {
+  const prepared = await callLinks("begin_login_confirmation", {
+    ...landingArgs(key),
+    p_recipient_user_id: recipientUserId,
+    p_lease_token: leaseToken,
+  });
+
+  return z.literal(true).safeParse(prepared).success;
+}
+
+export async function openLoginConfirmation(key: LandingKey) {
+  const answer = await answerOf("open_login_confirmation", landingArgs(key));
+
+  if (answer.status === "refused") {
+    return null;
+  }
+
+  const { kind, surface } = answer;
+
+  if (
+    (kind !== "registration" && kind !== "invitation") ||
+    surface !== key.surface
+  ) {
+    throw new ProtectedLinksUnavailableError();
+  }
+
+  if (answer.status === "busy") {
+    return { status: "busy" as const, kind, surface };
+  }
+
+  const recipientUserId = text(answer.recipient_user_id);
+  const sealed = base64Bytes(answer.sealed_credential);
+
+  if (answer.status !== "retry" || !recipientUserId || !sealed) {
+    throw new ProtectedLinksUnavailableError();
+  }
+
+  return { status: "retry" as const, recipientUserId, sealed, kind, surface };
+}
+
 export type LandingOpening =
+  | { status: "busy" }
+  | { status: "retry"; recipientUserId: string; sealed: Buffer }
   | {
       status: "sealed";
       recipientUserId: string;
@@ -449,13 +634,50 @@ export type LandingOpening =
 export async function openProtectedLanding(
   key: LandingKey,
   kind: string,
+  press?: "fresh" | "resumed",
 ): Promise<LandingOpening> {
-  const answer = await answerOf("open_protected_landing", {
-    ...landingArgs(key),
-    p_kind: kind,
-  });
+  if (key.resumingConfirmation) {
+    const retry = await openLoginConfirmation(key);
+
+    if (retry) {
+      return retry.kind === kind ? retry : { status: "refused" };
+    }
+  }
+
+  const read = () =>
+    answerOf("open_protected_landing", {
+      ...landingArgs(key),
+      p_kind: kind,
+    });
+
+  let answer = await read();
+
+  const confirmationMayHaveFinished =
+    (kind === "registration" && answer.status === "refused") ||
+    (kind === "invitation" &&
+      press !== "fresh" &&
+      answer.status === "sealed" &&
+      answer.awaits_confirmation === false);
+
+  if (!key.resumingConfirmation && confirmationMayHaveFinished) {
+    const retry = await openLoginConfirmation(key);
+
+    if (retry) {
+      return retry.kind === kind ? retry : { status: "refused" };
+    }
+
+    const current = await read();
+
+    if (current.status !== "sealed") {
+      answer = current;
+    }
+  }
 
   const recipientUserId = text(answer.recipient_user_id);
+
+  if (key.resumingConfirmation && answer.status === "sealed") {
+    return { status: "refused" };
+  }
 
   if (answer.status === "sealed" || answer.status === "session") {
     const sealed = base64Bytes(answer.sealed_credential);
@@ -770,6 +992,26 @@ export async function takeLinkIssuanceLease(
   }
 
   return parsed.data;
+}
+
+const loginLeaseSchema = z.strictObject({
+  account: z.string().min(1),
+  token: z.string().regex(LEASE_TOKEN),
+  passwordChosen: z.boolean().nullable(),
+});
+
+export async function reserveLoginFinish(
+  userId: string,
+): Promise<z.infer<typeof loginLeaseSchema> | null> {
+  const lease = loginLeaseSchema
+    .nullable()
+    .safeParse(await callLinks("reserve_login_finish", { p_user_id: userId }));
+
+  if (!lease.success) {
+    throw new ProtectedLinksUnavailableError();
+  }
+
+  return lease.data;
 }
 
 export async function extendLinkIssuanceLease(

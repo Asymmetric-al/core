@@ -19,7 +19,8 @@ import {
   AuthRetryableFetchError,
   AuthSessionMissingError,
 } from "@supabase/supabase-js";
-import { NextRequest } from "next/server";
+import { NextRequest, NextResponse } from "next/server";
+import { applyProxyForwardedHeaders } from "../../../helpers/proxy-forwarded-request";
 import {
   afterEach,
   aroundEach,
@@ -892,42 +893,6 @@ describe("JSON media command routes (/api/cms/media/{start,finalize,delete})", (
   });
 });
 
-function applyProxyForwardedHeaders(
-  originalRequest: NextRequest,
-  proxyResponse: Response,
-): NextRequest {
-  const forwarded = new Headers(originalRequest.headers);
-
-  const overrideList = proxyResponse.headers.get(
-    "x-middleware-override-headers",
-  );
-
-  if (overrideList) {
-    for (const name of overrideList.split(",")) {
-      const trimmed = name.trim();
-
-      if (!trimmed) {
-        continue;
-      }
-
-      const value = proxyResponse.headers.get(
-        `x-middleware-request-${trimmed}`,
-      );
-
-      if (value === null) {
-        forwarded.delete(trimmed);
-      } else {
-        forwarded.set(trimmed, value);
-      }
-    }
-  }
-
-  return new NextRequest(originalRequest.url, {
-    method: originalRequest.method,
-    headers: forwarded,
-  });
-}
-
 describe("surface proxy + /api/media/[assetId] route mount end-to-end", () => {
   const tenantA = randomUUID();
   const assignmentA = randomUUID();
@@ -935,6 +900,20 @@ describe("surface proxy + /api/media/[assetId] route mount end-to-end", () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+  });
+
+  it("forwards only the request headers selected by the proxy", () => {
+    const request = new NextRequest("http://localhost/api/media/preview", {
+      headers: { "x-kept": "original", "x-removed": "dropped" },
+    });
+
+    const response = NextResponse.next({
+      request: { headers: new Headers({ "x-kept": "updated" }) },
+    });
+
+    const forwarded = applyProxyForwardedHeaders(request, response);
+    expect(forwarded.headers.get("x-kept")).toBe("updated");
+    expect(forwarded.headers.has("x-removed")).toBe(false);
   });
 
   it("runs missionary, donor and admin proxies before their mounted /api/media/[assetId] handlers, denying missionary/donor sessions with 404 and admitting staff with 200", async () => {

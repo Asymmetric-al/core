@@ -24,7 +24,7 @@ export const DEFAULTS = Object.freeze({
   batchSize: 200,
   lockTimeout: 2000,
   maxRetries: 5,
-  checkTimeout: 300_000,
+  checkTimeout: 600_000,
   clientTimeout: 900,
 });
 

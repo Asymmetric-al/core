@@ -1,3 +1,5 @@
+import { pageVideo, prose } from "../../../fixtures/existing-page-text";
+import { serializePageForPublish } from "../../../../apps/admin/src/cms/publish-serializer";
 import type { JsonBodyObject } from "../../../../apps/admin/lib/value-guards";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 
@@ -15,6 +17,7 @@ import {
   who,
 } from "./harness";
 import type { Ids, Who } from "./harness";
+import { claimSql } from "../issue-2676/site-fixture";
 import {
   createProviderSession,
   fixtureSessionId,
@@ -267,6 +270,7 @@ describe.skipIf(!ADMIN_URL)(
     const resOf = (outcome: Outcome) => outcome.row?.res ?? {};
 
     const request = async (input: PublishInput): Promise<Requested> => {
+      const { reach = "listed" } = input;
       const page = input.page;
       const nav = input.nav;
       const pageDoc = page ? (page.doc ?? randomUUID()) : null;
@@ -288,7 +292,7 @@ describe.skipIf(!ADMIN_URL)(
         page?.funds ?? [],
         navDoc,
         navUpdatedAt,
-        page ? (input.reach ?? "listed") : null,
+        page ? reach : null,
         nav?.workers ?? [],
         nav?.funds ?? [],
         page?.paths ?? [],
@@ -533,6 +537,19 @@ describe.skipIf(!ADMIN_URL)(
       buttonHref: href,
     });
 
+    const cardTo = (href: string) => ({
+      blockType: "cards",
+      schemaVersion: 1,
+      items: [
+        {
+          title: "Library",
+          text: "Our reading list",
+          buttonLabel: "Read",
+          buttonHref: href,
+        },
+      ],
+    });
+
     const linkTo = (url: string) => ({
       type: "paragraph",
       version: 1,
@@ -722,6 +739,87 @@ describe.skipIf(!ADMIN_URL)(
         await db.end().catch(() => undefined);
       }
     }, 60_000);
+
+    it("screens the visible title of a video before the page goes live", async () => {
+      const site = await newSite("video");
+      const slug = "video";
+      await newWorker({ name: "Maple Ridge", level: "restricted" });
+
+      const submit = async (title: string) => {
+        const { body } = serializePageForPublish(
+          {
+            title: "A visit",
+            slug,
+            layout: [
+              {
+                blockType: "rich-text",
+                body: prose(pageVideo(title)),
+              },
+            ],
+          },
+          { mediaAltById: new Map(), sitePagePaths: new Map() },
+        );
+
+        return await publish({ site, page: { slug, body } });
+      };
+
+      const blocked = await submit("Interview with Maple Ridge");
+      expect(blocked.result.ok).toBe(false);
+      expect(blocked.result.code).toBe("42501");
+      expect(blocked.result.message).not.toMatch(/Maple|Ridge/i);
+      const accepted = await submit("A visit to the library");
+      expect(accepted.result.ok, accepted.result.message).toBe(true);
+    });
+
+    it("refuses a protected name anywhere in a card and a closed fund even without client reference hints", async () => {
+      const site = await newSite("cards");
+      const slug = "cards";
+      const fund = randomUUID();
+      await newWorker({ name: "Briar Raven", level: "restricted" });
+      await db.query(
+        "insert into public.funds (id, tenant_id, legal_entity_id, name, is_active) values ($1, $2, $2, 'Reading', false)",
+        [fund, id.TA],
+      );
+
+      const submit = async (item: JsonBodyObject) => {
+        const { body } = serializePageForPublish(
+          {
+            title: "Library",
+            slug,
+            layout: [
+              {
+                blockType: "cards",
+                items: [{ title: "Books", text: "Our library", ...item }],
+              },
+            ],
+          },
+          { mediaAltById: new Map(), sitePagePaths: new Map() },
+        );
+
+        return await publish({ site, page: { slug, body } });
+      };
+
+      for (const item of [
+        { title: "Briar Raven" },
+        { text: "By Briar Raven" },
+        { buttonLabel: "Visit Briar Raven", buttonHref: "https://example.org" },
+      ]) {
+        const { result } = await submit(item);
+        expect(result.ok).toBe(false);
+        expect(result.code).toBe("42501");
+        expect(result.message).not.toMatch(/Briar|Raven/i);
+      }
+
+      const closed = await submit({
+        buttonLabel: "Support",
+        buttonHref: `/checkout?fund_id=${fund}`,
+      });
+
+      expect(closed.result.ok).toBe(false);
+      expect(closed.result.message).toMatch(/fund/i);
+      const safe = await submit({});
+      expect(safe.result.ok, safe.result.message).toBe(true);
+    });
 
     describe("the fold: vertical tab, form feed and next line delimit words (Unicode White_Space)", () => {
       it.each([
@@ -1151,6 +1249,162 @@ describe.skipIf(!ADMIN_URL)(
 
       expect(direct.result.ok).toBe(false);
       expect(direct.result.hint).toBe("worker_listed_restricted");
+    });
+
+    it("refuses a paired menu under the intent's Shared by link default and leaves both Listed heads intact", async () => {
+      const site = await newSite("paired reach");
+      const page = { doc: randomUUID(), slug: "letters" };
+
+      const nav = {
+        doc: randomUUID(),
+        body: navBody([{ label: "Letters", href: "/letters" }]),
+      };
+
+      const live = await published({ site, page, nav });
+
+      const setDefault = async (reach: "listed" | "link_only") => {
+        const change = await runAs(
+          admin,
+          "select public.set_publication_reach_default($1, $2, 'Menu reach test')",
+          [id.TA, reach],
+        );
+
+        expect(change.ok, change.message).toBe(true);
+      };
+
+      await setDefault("link_only");
+      const pending = await request({ site, page, nav, reach: null });
+      expect(resOf(pending.outcome).resolved_reach).toBe("link_only");
+      await setDefault("listed");
+      const outcome = await runAs("service", FULFIL_SQL, fulfilParams(pending));
+
+      expect(outcome).toMatchObject({
+        ok: false,
+        code: "22023",
+        hint: "navigation_page_link_only",
+      });
+      await expect(headOf(page.doc)).resolves.toMatchObject({
+        release_id: live.pageReleaseId,
+      });
+      await expect(headOf(nav.doc)).resolves.toMatchObject({
+        release_id: live.navReleaseId,
+      });
+    });
+
+    it("allows a Listed menu destination whose language-shaped prefix also gives a shorter safety reference", async () => {
+      const site = await newSite("menu paths");
+      await published({ site, page: { slug: "letters" }, reach: "link_only" });
+      const listed = { label: "Letters from Asia", href: "/in-asia/letters" };
+      const paths = ["/in-asia/letters", "/letters"];
+      const doc = randomUUID();
+
+      await published({
+        site,
+        page: { slug: "in-asia/letters" },
+        nav: { doc, paths, body: navBody([listed]) },
+      });
+
+      const both = await publish({
+        site,
+        nav: {
+          doc,
+          paths,
+          body: navBody([listed, { label: "Letters", href: "/letters" }]),
+        },
+      });
+
+      expect(both.result.hint).toBe("navigation_page_link_only");
+    });
+
+    it("allows another Site's Listed address when this Site shares the same path by link", async () => {
+      const site = await newSite("menu source");
+      const other = await newSite("menu destination");
+      const host = `other-${randomUUID().slice(0, 8)}.example.test`;
+      await db.query(claimSql({ host, tenant: id.TA, site: other }));
+      await published({ site, page: { slug: "letters" }, reach: "link_only" });
+      await published({ site: other, page: { slug: "letters" } });
+
+      const body = navBody([
+        { label: "Letters", href: `https://${host}/letters` },
+      ]);
+
+      const live = await published({
+        site,
+        nav: { paths: ["/letters"], body },
+      });
+
+      const menu = await db.query(
+        "select body from public.site_releases where tenant_id = $1 and id = $2",
+        [id.TA, live.navReleaseId],
+      );
+
+      expect(menu.rows).toEqual([{ body }]);
+    });
+
+    it("rechecks menu destinations after the Site lock, leaving a separately published menu in place", async () => {
+      const site = await newSite("menu reach race");
+      const host = `reach-${randomUUID().slice(0, 8)}.example.test`;
+      await db.query(claimSql({ host, tenant: id.TA, site }));
+      await published({ site, page: { slug: "home" } });
+      const page = { doc: randomUUID(), slug: "letters" };
+
+      const nav = {
+        doc: randomUUID(),
+        body: navBody([{ label: "Letters", href: "/letters" }]),
+      };
+
+      await published({ site, page, nav });
+      const narrow = await request({ site, page, reach: "link_only" });
+
+      const menu = await request({
+        site,
+        nav: {
+          doc: nav.doc,
+          body: navBody([
+            { label: "New", href: `https://${host}/letters?new#top` },
+          ]),
+        },
+      });
+
+      expect(narrow.outcome.ok, narrow.outcome.message).toBe(true);
+      expect(menu.outcome.ok, menu.outcome.message).toBe(true);
+
+      await race([sessA, sessB], async () => {
+        await begin(sessA, "service");
+        const held = await attempt(sessA, FULFIL_SQL, fulfilParams(narrow));
+        expect(held.ok, held.message).toBe(true);
+        await begin(sessB, "service");
+        const pid = await pidOf(sessB);
+        const waiting = tracked(attempt(sessB, FULFIL_SQL, fulfilParams(menu)));
+        await expect(blockedOrDone(pid, waiting.isDone)).resolves.toBe(
+          "blocked",
+        );
+        await sessA.query("commit");
+        const result = await finish(sessB, await waiting.promise);
+        await sessB.query("begin; set local role anon");
+
+        const read = await sessB.query(
+          "select s.navigation, p.listed from public.read_public_site($1) s cross join public.admit_public_request($1, '/letters') p",
+          [host],
+        );
+
+        expect(read.rows).toEqual([{ navigation: nav.body, listed: false }]);
+        expect(result.hint).toBe("navigation_page_link_only");
+      });
+
+      await published({
+        site,
+        page: {
+          slug: "news",
+          body: pageBody("news", { blocks: [cta("/letters")] }),
+        },
+        nav: {
+          doc: nav.doc,
+          body: navBody([
+            { label: "Partner", href: "https://partner.example/letters" },
+          ]),
+        },
+      });
     });
 
     it("item 7: a first publish that waits on a Party past its intent's expiry and grace is refused when it resumes, so a deletion the hold allowed leaves no live head", async () => {
@@ -2015,6 +2269,16 @@ describe.skipIf(!ADMIN_URL)(
             field: /link address/,
             page: [cta(`/people/${encodeURIComponent(`${c} ${d}`)}`)],
           },
+          {
+            label: "a card that links to a file",
+            field: /link address/,
+            page: [cardTo(`https://files.example/${a}%20${b}.pdf`)],
+          },
+          {
+            label: "a card that links to a name written in UTF-8 escapes",
+            field: /link address/,
+            page: [cardTo(`/people/${encodeURIComponent(`${c} ${d}`)}`)],
+          },
         ];
       };
 
@@ -2060,6 +2324,10 @@ describe.skipIf(!ADMIN_URL)(
             page: [cta(`/search?q=${a}%2520${b}`)],
           },
           { label: "a lone lead byte", page: [cta(`/search?q=${a}%C3`)] },
+          {
+            label: "a card with one of the two words",
+            page: [cardTo(`/search?q=${a}%20books`)],
+          },
           { label: "an escape of no hex", menu: `/${a.toLowerCase()}%zz` },
           {
             label: "a lead byte with no continuation",

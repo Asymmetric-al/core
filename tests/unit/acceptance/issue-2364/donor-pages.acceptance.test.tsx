@@ -61,7 +61,7 @@ const page = (signedIn: boolean) => {
     siteId: null,
     accountOrigin: null,
     websiteHost: null,
-    websiteHome: null,
+    websiteHomeName: null,
     accountLinks: true,
     turnstileSiteKey: "1x00000000000000000000AA",
   };

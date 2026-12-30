@@ -520,6 +520,7 @@ type EditorOptions = {
   isLeft?: boolean;
   isTakenOut?: boolean;
   isNew?: boolean;
+  isPublished?: boolean;
   pageData?: PageData;
   payloadOnly?: boolean;
   sessionSignal?: string;
@@ -556,6 +557,7 @@ function Editor({
   collection = "pages",
   fields,
   isNew = false,
+  isPublished = false,
   pageData = FIRST_PAGE_DATA,
   payloadOnly = false,
   summaryField,
@@ -612,7 +614,7 @@ function Editor({
           collectionSlug={collection}
           currentEditor={studioUser()}
           docPermissions={ALL_ALLOWED}
-          hasPublishedDoc={false}
+          hasPublishedDoc={isPublished}
           hasPublishPermission
           hasSavePermission
           initialData={isNew ? {} : document}

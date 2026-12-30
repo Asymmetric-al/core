@@ -29,23 +29,23 @@ const evaluationSchema = z.object({
 });
 
 const policyRowSchema = z.object({
-  id: z.uuid(),
+  id: z.guid(),
   version: z.number().int().positive(),
   status: z.enum(EVE_MODEL_POLICY_STATUSES),
-  previous_policy_id: z.uuid().nullable(),
+  previous_policy_id: z.guid().nullable(),
   policy: eveModelPolicyDocumentSchema,
   policy_hash: z.string().length(64),
   eval_status: z.enum(EVE_MODEL_POLICY_EVAL_STATUSES),
   eval_summary: evaluationSchema.nullable(),
   evaluated_at: z.string().nullable(),
   activated_at: z.string().nullable(),
-  created_by_profile_id: z.uuid(),
+  created_by_profile_id: z.guid(),
   created_at: z.string(),
 });
 
 const budgetOverrideRowSchema = z.object({
-  id: z.uuid(),
-  policy_id: z.uuid(),
+  id: z.guid(),
+  policy_id: z.guid(),
   scope_type: z.enum(["role", "subagent"]),
   scope_id: z.string(),
   additional_usd_micros: z.number().int().nonnegative(),

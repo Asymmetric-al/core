@@ -9,6 +9,7 @@ import {
   within,
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 
 import { ImportSteps } from "../../../../apps/admin/features/data-tools/import-page/import-steps";
 import {
@@ -22,9 +23,16 @@ import type {
   RefusalAnswer,
   SavedAnswer,
 } from "../../../../packages/api/src/admin/imports-migration/import-answers";
-import { rowsFinished } from "../../../../packages/api/src/admin/imports-migration/import-words";
+import {
+  COLUMN_WORDS,
+  GROUP_WORDS,
+  RESULT_WORDS,
+  rowsFinished,
+  notStarted,
+} from "../../../../packages/api/src/admin/imports-migration/import-words";
 import type { OutcomeCode } from "../../../../packages/api/src/admin/imports-migration/outcome-codes";
 import { OUTCOMES } from "../../../../packages/api/src/admin/imports-migration/outcome-codes";
+import { openUploadScope, readFile } from "./file-fixture";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
@@ -32,9 +40,18 @@ const ID = "7b1f7f0e-5a55-4f0a-9d0e-0c8b6c1f2a11";
 const FILE_NAME = "Families of the north.csv";
 
 const FIELDS = [
-  { key: "first_name", label: "First name", required: true },
-  { key: "email", label: "Email", required: false },
+  { key: "first_name", label: "First name", required: true, address: false },
+  { key: "email", label: "Email", required: false, address: false },
 ];
+
+const NO_OUTCOMES: ImportAnswer["outcomes"] = {
+  written: 0,
+  notWritten: 0,
+  filledIn: 0,
+  notFilledIn: 0,
+  kept: 0,
+  allKept: 0,
+};
 
 const DRAFT: ImportAnswer = {
   id: ID,
@@ -47,21 +64,28 @@ const DRAFT: ImportAnswer = {
   check: null,
   groups: [],
   plan: null,
-  outcomes: { written: 0, notWritten: 0 },
+  outcomes: NO_OUTCOMES,
+  whatChanged: null,
   confirm: null,
+  accessEnds: null,
+  confirmUnchecked: false,
   notice: null,
   prepared: { file: null, mapping: null, fields: FIELDS },
 };
 
 const WITH_FILE: ImportAnswer = {
   ...DRAFT,
-  prepared: { file: { name: FILE_NAME }, mapping: null, fields: FIELDS },
+  prepared: {
+    file: readFile({ name: FILE_NAME }),
+    mapping: null,
+    fields: FIELDS,
+  },
 };
 
 const WITH_COLUMNS: ImportAnswer = {
   ...DRAFT,
   prepared: {
-    file: { name: FILE_NAME },
+    file: readFile({ name: FILE_NAME }),
     fields: FIELDS,
     mapping: {
       headerRow: 1,
@@ -82,10 +106,28 @@ const importing = (written: number, rows = 150): ImportAnswer => ({
   ...DRAFT,
   status: { code: "importing", label: "Importing" },
   confirmed: true,
-  plan: { revision: 1, rows, new: rows, needsFixing: 0 },
-  outcomes: { written, notWritten: 0 },
+  plan: { revision: 1, rows, new: rows, updates: 0, needsFixing: 0 },
+  outcomes: { ...NO_OUTCOMES, written, notWritten: 0 },
   notice: "You can leave this page.",
 });
+
+const AFTER_ANOTHER =
+  "Waiting to start, after Dana Reyes's People import (started 3 December 2026, 5:00 PM Eastern Standard Time).";
+
+const WAITING: ImportAnswer = {
+  ...importing(0),
+  status: { code: "waiting_to_start", label: "Waiting to start" },
+  notice: AFTER_ANOTHER,
+};
+
+const NOT_STARTED =
+  "The check of these rows was out of date when this import could start. Nothing was added. Start a new import with your file.";
+
+const STOPPED: ImportAnswer = {
+  ...WAITING,
+  status: { code: "stopped", label: "Stopped" },
+  notice: NOT_STARTED,
+};
 
 const answer = (
   body: ImportAnswer | FileStartAnswer | SavedAnswer | RefusalAnswer,
@@ -101,7 +143,15 @@ const refuse = (code: OutcomeCode) => {
 type Reply = () => Response | Promise<Response>;
 
 let replies: Map<string, Reply>;
-let asked: { readonly address: string; readonly body: unknown }[];
+
+let asked: {
+  readonly address: string;
+  readonly body: {
+    readonly query: Readonly<Record<string, string>>;
+    readonly sent: BodyInit | null | undefined;
+  };
+}[];
+
 let spoken: string[];
 let observer: MutationObserver;
 
@@ -153,7 +203,8 @@ const giveFile = async () => {
   await pass();
 };
 
-beforeEach(() => {
+beforeEach(async () => {
+  await openUploadScope();
   vi.useFakeTimers();
   replies = new Map();
   asked = [];
@@ -200,7 +251,6 @@ describe("#2557 Hide values on the File step", () => {
     await giveFile();
 
     expect(screen.getByText("File name hidden")).toBeDefined();
-    expect(screen.getByRole("button", { name: "Use this file" })).toBeDefined();
     expect(document.documentElement.outerHTML).not.toContain("Families");
     expect(spoken.join(" ")).not.toContain("Families");
   });
@@ -301,7 +351,7 @@ describe("#2557 a person who may look but not prepare", () => {
       ...DRAFT,
       prepared: null,
       status: { code: "ready_to_review", label: "Ready to review" },
-      plan: { revision: 1, rows: 3, new: 3, needsFixing: 0 },
+      plan: { revision: 1, rows: 3, new: 3, updates: 0, needsFixing: 0 },
     });
     await open();
 
@@ -340,11 +390,10 @@ describe("#2557 the Columns step", () => {
     await pass();
     await press("Choose another file");
     await giveFile();
-    await press("Use this file");
 
-    expect(asked.find(({ address }) => address === "POST file")).toMatchObject({
-      body: { query: { expectedRevision: "4" } },
-    });
+    const started = asked.find(({ address }) => address === "POST file");
+
+    expect(started?.body.sent).toContain('"expectedRevision":4');
   });
 
   it("ties the error to each column without a choice", async () => {
@@ -363,17 +412,222 @@ describe("#2557 the Columns step", () => {
   });
 });
 
+describe("#2568 where the addresses of a file come from", () => {
+  const QUESTION = COLUMN_WORDS.addressSource;
+
+  const STREET = {
+    key: "street",
+    label: "Street",
+    required: false,
+    address: true,
+  };
+
+  const withAddress = (
+    saved?: boolean,
+  ): Omit<ImportAnswer, "prepared"> & {
+    prepared: NonNullable<ImportAnswer["prepared"]>;
+  } => ({
+    ...DRAFT,
+    prepared: {
+      file: readFile({ name: FILE_NAME }),
+      fields: [...FIELDS.slice(0, 1), STREET],
+      mapping: {
+        headerRow: 1,
+        separator: ",",
+        confirmed: saved !== undefined,
+        columns: ["first_name", "street"].map((key, index) => ({
+          column: index + 1,
+          header: key,
+          empty: false,
+          proposed: key,
+          field: saved === undefined ? null : key,
+          fromAddressService: key === "street" ? saved : undefined,
+        })),
+      },
+    },
+  });
+
+  const question = () => screen.queryByRole("radiogroup", { name: QUESTION });
+
+  const sentColumns = () => {
+    const { sent } = z
+      .object({ sent: z.string() })
+      .parse(asked.find(({ address }) => address === "POST columns")?.body);
+
+    return z.record(z.string(), z.json()).parse(JSON.parse(sent));
+  };
+
+  it("is asked only when an address column is used", async () => {
+    shows(withAddress());
+    await open();
+    expect(question()).toBeNull();
+
+    await choose("Use as Street");
+    expect(question()).not.toBeNull();
+  });
+
+  it("has no answer chosen, and stops without one", async () => {
+    shows(withAddress());
+    await open();
+    await choose("Use as First name");
+    await choose("Use as Street");
+
+    const choices = within(question() ?? document.body).getAllByRole("radio");
+
+    expect(
+      choices.map((choice) => choice.getAttribute("aria-checked")),
+    ).toEqual(["false", "false"]);
+
+    await press("Check the rows");
+
+    const error = screen.getByText(COLUMN_WORDS.answerFirst);
+
+    expect(asked.some(({ address }) => address === "POST columns")).toBe(false);
+    expect(question()?.getAttribute("aria-invalid")).toBe("true");
+    expect(question()?.getAttribute("aria-describedby")).toContain(error.id);
+    expect(document.activeElement).toBe(choices[0]);
+
+    await choose(COLUMN_WORDS.notFromService);
+    expect(screen.queryByText(COLUMN_WORDS.answerFirst)).toBeNull();
+  });
+
+  it.each([
+    [COLUMN_WORDS.fromService, true],
+    [COLUMN_WORDS.notFromService, false],
+  ])("sends the answer %s with the columns", async (label, expected) => {
+    shows(withAddress());
+    await open();
+    await choose("Use as First name");
+    await choose("Use as Street");
+    await choose(label);
+    await press("Check the rows");
+
+    expect(sentColumns()).toMatchObject({ addressService: expected });
+  });
+
+  it("sends no answer when the address column is left out", async () => {
+    shows(withAddress());
+    await open();
+    await choose("Use as First name");
+    await choose(COLUMN_WORDS.leaveOut, 1);
+    await press("Check the rows");
+
+    expect(sentColumns()).not.toHaveProperty("addressService");
+  });
+
+  it("shows the answer that was saved", async () => {
+    shows(withAddress(true));
+    await open();
+
+    expect(
+      screen
+        .getByRole("radio", { name: COLUMN_WORDS.fromService })
+        .getAttribute("aria-checked"),
+    ).toBe("true");
+  });
+});
+
+describe("#2568 the results of an import that updates people", () => {
+  const done: ImportAnswer = {
+    ...importing(1, 4),
+    status: { code: "done", label: "Done" },
+    plan: { revision: 1, rows: 4, new: 1, updates: 3, needsFixing: 0 },
+    outcomes: {
+      written: 1,
+      notWritten: 0,
+      filledIn: 1,
+      notFilledIn: 1,
+      kept: 1,
+      allKept: 7,
+    },
+    groups: [
+      { group: "new", label: "New", rows: 1 },
+      { group: "fill_in", label: "Will be filled in", rows: 2 },
+      { group: "kept", label: GROUP_WORDS.kept, rows: 1 },
+    ],
+  };
+
+  it("counts each outcome, and lists no group twice", async () => {
+    shows(done);
+    await open();
+
+    expect(screen.getAllByText(RESULT_WORDS.filledIn).length).toBeGreaterThan(
+      0,
+    );
+    expect(
+      screen.getAllByText(RESULT_WORDS.notFilledIn).length,
+    ).toBeGreaterThan(0);
+    expect(
+      screen
+        .getAllByText(GROUP_WORDS.kept)
+        .map(
+          (name) =>
+            name
+              .closest('[data-slot="metric-card"]')
+              ?.querySelector('[data-slot="card-title"]')?.textContent,
+        ),
+    ).toContain("7");
+    expect(screen.queryByText(GROUP_WORDS.fill_in)).toBeNull();
+  });
+
+  it("shows what stays open on a row below what happened to it", async () => {
+    replies.set("GET outcomes", () =>
+      Response.json({
+        rows: [
+          { row: 3, happened: "Filled in", nextStep: null, notes: ["A note."] },
+        ],
+        nextAfterRow: null,
+        notOpen: null,
+      }),
+    );
+    shows(done);
+    await open();
+    await pass();
+
+    expect(screen.getAllByText("A note.").length).toBeGreaterThan(0);
+  });
+
+  it("counts the rows of both kinds while it runs", async () => {
+    shows({
+      ...done,
+      status: { code: "importing", label: "Importing" },
+      outcomes: { ...done.outcomes, notFilledIn: 0, kept: 0, allKept: 0 },
+    });
+    await open();
+
+    expect(screen.getAllByText(/2 of 4 rows finished/).length).toBeGreaterThan(
+      0,
+    );
+  });
+});
+
 describe("#2557 the rows of the file", () => {
   it("offers no row to use before the separator is known", async () => {
-    shows(WITH_FILE);
+    shows({
+      ...WITH_FILE,
+      prepared: {
+        file: readFile({
+          state: "separator_needed",
+          otherSeparator: true,
+          separator: null,
+          summary: null,
+          advice: {
+            happened: OUTCOMES.separator_needed.reason,
+            nextStep: OUTCOMES.separator_needed.nextStep,
+          },
+        }),
+        mapping: null,
+        fields: FIELDS,
+      },
+    });
     showsFile({ separator: null, rows: [] });
     await open();
 
     expect(
-      screen.getByText(
+      screen.getAllByText(
         "We couldn't tell what separates the values in this file.",
       ),
-    ).toBeDefined();
+    ).toHaveLength(1);
     expect(screen.queryByRole("button", { name: "Use this row" })).toBeNull();
     expect(screen.queryByText("This file has no rows to add.")).toBeNull();
   });
@@ -406,7 +660,7 @@ describe("#2557 the rows of the file", () => {
 
     showsFile({ separator: ";", rows: [{ row: 1, cells: ["b"], count: 1 }] });
     await press("Try again");
-    expect(screen.getByRole("radio", { name: "Row 1" })).toBeDefined();
+    expect(screen.getByText("b")).toBeDefined();
     expect(asked.at(-1)).toMatchObject({ body: { query: { separator: ";" } } });
   });
 });
@@ -416,9 +670,11 @@ describe("#2557 the status of an import", () => {
     ["draft", "Draft", "bg-secondary"],
     ["checking_file", "Checking file", "text-info"],
     ["ready_to_review", "Ready to review", "text-info"],
+    ["waiting_to_start", "Waiting to start", "text-info"],
     ["importing", "Importing", "text-info"],
     ["done", "Done", "text-success"],
     ["needs_attention", "Needs attention", "text-warning"],
+    ["stopped", "Stopped", "text-warning"],
   ] as const)(
     "shows %s as words, an icon and a colour",
     async (code, label, colour) => {
@@ -455,4 +711,66 @@ describe("#2557 the status of an import", () => {
     expect(rowsFinished(1, 1)).toBe("1 of 1 row finished");
     expect(rowsFinished(1, 2)).toBe("1 of 2 rows finished");
   });
+});
+
+describe("#2571 an import that waits for its turn", () => {
+  it("says what it waits for, and goes on by itself when it starts", async () => {
+    shows(WAITING);
+    await open();
+
+    expect(screen.getByText(AFTER_ANOTHER)).toBeDefined();
+    expect(screen.queryByRole("button", { name: /^Add / })).toBeNull();
+
+    shows(importing(100));
+    await pass(5000);
+
+    expect(screen.queryByText(AFTER_ANOTHER)).toBeNull();
+    expect(screen.getByText("100 of 150 rows finished")).toBeDefined();
+    expect(screen.getByText("You can leave this page.")).toBeDefined();
+  });
+
+  it("asks every five seconds while it waits", async () => {
+    shows(WAITING);
+    await open();
+    const before = timesAsked("GET");
+    await pass(4000);
+
+    expect(timesAsked("GET")).toBe(before);
+
+    await pass(11_000);
+
+    expect(timesAsked("GET")).toBe(before + 3);
+  });
+
+  it("asks nothing more, and shows no count, when it stopped before it began", async () => {
+    shows(WAITING);
+    await open();
+    await pass(1500);
+    spoken = [];
+    shows(STOPPED);
+    await pass(5000);
+
+    expect(screen.getByText(NOT_STARTED)).toBeDefined();
+    expect(document.body.textContent).not.toContain("rows finished");
+    expect(spoken).toEqual([`Stopped. ${NOT_STARTED}`]);
+
+    const before = timesAsked("GET");
+    await pass(30_000);
+
+    expect(timesAsked("GET")).toBe(before);
+  });
+
+  it.each(["file_infected", "upload_out_of_date"] as const)(
+    "names only a way on that it has when it stopped for %s",
+    async (code) => {
+      const notice = notStarted(code, OUTCOMES[code], true);
+      shows({ ...STOPPED, notice });
+      await open();
+
+      expect(screen.getByText(notice)).toBeDefined();
+      expect(notice).toContain("Start a new import with another file.");
+      expect(screen.queryByText(/choose another file/iu)).toBeNull();
+      expect(screen.queryByText(/choose the file again/iu)).toBeNull();
+    },
+  );
 });

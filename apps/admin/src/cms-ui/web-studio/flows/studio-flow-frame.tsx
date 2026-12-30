@@ -40,6 +40,7 @@ export function StudioFlowFrame({
   children,
   error,
   cancelHref,
+  submitRef,
   submitLabel = "Create draft",
   pendingLabel = "Creating draft…",
   isSubmitting,
@@ -53,6 +54,7 @@ export function StudioFlowFrame({
   children: ReactNode;
   error: string | null;
   cancelHref: string;
+  submitRef?: React.Ref<HTMLButtonElement>;
   submitLabel?: string;
   pendingLabel?: string;
   isSubmitting: boolean;
@@ -101,6 +103,7 @@ export function StudioFlowFrame({
                   </Link>
                   <Button
                     type="submit"
+                    ref={submitRef}
                     disabled={!canSubmit || isSubmitting}
                     aria-busy={isSubmitting || undefined}
                   >
@@ -220,6 +223,7 @@ export function useStudioFieldErrors<K extends string>(
  * it, as the text fields' descriptions do.
  */
 export function StudioSelectField({
+  ref,
   id: idProp,
   label,
   items,
@@ -231,6 +235,7 @@ export function StudioSelectField({
   error,
   children,
 }: {
+  ref?: React.Ref<HTMLDivElement>;
   /** The control's id, for focusing it when invalid. */
   id?: string;
   label: string;
@@ -255,6 +260,7 @@ export function StudioSelectField({
 
   return (
     <div
+      ref={ref}
       className="flex flex-col gap-2"
       data-invalid={error ? "true" : undefined}
     >

@@ -59,6 +59,14 @@ export function Problem({
   );
 }
 
+export const latestShown = (
+  error: Error | null,
+  isRefreshed: boolean,
+): string | undefined =>
+  isRefreshed && refusalOf(error)?.code === "changed_elsewhere"
+    ? PAGE_WORDS.showsLatest
+    : undefined;
+
 export function TryAgain({
   query,
 }: {
@@ -123,17 +131,21 @@ export function Choice({
 export function SubmitButton({
   busy,
   busyText,
+  describedBy,
   children,
 }: {
   busy: boolean;
   busyText?: string;
+  describedBy?: string;
   children: string;
 }) {
   return (
     <Button
       type="submit"
+      size="multiline"
       className="self-start"
       aria-disabled={busy ? true : undefined}
+      aria-describedby={describedBy}
     >
       {busy ? (busyText ?? children) : children}
     </Button>

@@ -25,7 +25,7 @@ import type {
   World as WorkflowWorld,
 } from "../issue-2547/harness";
 import { change, REGISTRY } from "../issue-2552/harness";
-import { FILE, saved, stage, toReview, turnOn } from "./harness";
+import { FILE, pressConfirm, saved, stage, toReview, turnOn } from "./harness";
 import type { Stage, World } from "./harness";
 
 const CHUNK_ROWS = 100;
@@ -105,10 +105,19 @@ const scanClient = (work: WorkflowWorld) =>
     },
   });
 
-const scan = async (
+export const scan = async (
   { work }: World,
   { dispatcher }: ReturnType<typeof outbox>,
 ) => await runDispatchRecoveryScan({ client: scanClient(work), dispatcher });
+
+export const recoverImport = async (
+  world: World,
+  box: ReturnType<typeof outbox>,
+) => {
+  await scan(world, box);
+  await world.work.expireLeases();
+  await recover(world.work, box);
+};
 
 export async function confirmedImport(
   world: World,
@@ -129,11 +138,7 @@ export async function confirmedImport(
     telemetry: telemetry.ports,
   });
 
-  const confirmed = await s.commands.confirm(s.caller(), {
-    operationId: randomUUID(),
-    importId: reviewed.id,
-    planRevision: 1,
-  });
+  const confirmed = await pressConfirm(s, reviewed.id);
 
   if (confirmed.outcome === "refused") {
     throw new Error(confirmed.code);
@@ -161,9 +166,7 @@ export async function confirmedImport(
     run: async (event: SentEvent, attempt = 0) =>
       await deliver(world.work, job, box, event, attempt),
     recover: async () => {
-      await scan(world, box);
-      await world.work.expireLeases();
-      await recover(world.work, box);
+      await recoverImport(world, box);
     },
     scan: async () => await scan(world, box),
   };
@@ -308,6 +311,9 @@ export function describeImportJob(
             .array(z.tuple([z.string(), z.string()]))
             .parse(values)
             .map(([field, value]) => ({ field, value })),
+          restrictions: [],
+          binding: undefined,
+          separateFrom: [],
         })),
       );
 
@@ -372,7 +378,7 @@ export function describeImportJob(
       expect(s.box.events).toEqual([]);
 
       s.box.state.down = false;
-      await expect(s.scan()).resolves.toMatchObject({ dispatched: 2 });
+      await expect(s.scan()).resolves.toMatchObject({ dispatched: 3 });
       await s.drain();
 
       await expect(s.view()).resolves.toMatchObject({
@@ -384,11 +390,8 @@ export function describeImportJob(
     it("gives a repeated Confirm the same request, and starts one job", async () => {
       const s = await confirmedImport(world);
 
-      const again = await s.commands.confirm(s.caller(), {
-        operationId: randomUUID(),
-        importId: s.id,
-        planRevision: 1,
-      });
+      const seen = { expectedRevision: s.confirmed.import.revision - 1 };
+      const again = await pressConfirm(s, s.id, seen);
 
       expect(again).toEqual({ ...s.confirmed, outcome: "existing" });
 
@@ -396,6 +399,10 @@ export function describeImportJob(
       await s.start();
       await s.drain();
 
+      await expect(pressConfirm(s, s.id, seen)).resolves.toMatchObject({
+        outcome: "existing",
+        import: { id: s.id, status: "done" },
+      });
       expect(s.asked).toHaveLength(3);
 
       const requests = await world.work.requests();
@@ -409,7 +416,7 @@ export function describeImportJob(
       const s = await confirmedImport(world);
 
       const answers = new Map<number, PersonAnswer>([
-        [4, { outcome: "refused", code: "person_exists" }],
+        [4, { outcome: "refused", code: "owner_refused" }],
         [
           6,
           z.custom<PersonAnswer>().parse({
@@ -432,8 +439,8 @@ export function describeImportJob(
 
       expect(outcomes.map(({ reason_code: code }) => code)).toEqual([
         null,
-        "person_exists",
         "owner_refused",
+        "changed_since_check",
       ]);
     });
 
@@ -442,7 +449,7 @@ export function describeImportJob(
 
       s.answers.next = ({ origin }) =>
         origin.row === 3
-          ? { outcome: "refused", code: "person_exists" }
+          ? { outcome: "refused", code: "changed_since_check" }
           : undefined;
 
       const read = async (outcome: string, afterRow = 0) =>
@@ -466,8 +473,10 @@ export function describeImportJob(
         rows: [
           {
             row: 3,
-            happened: "This person is already in Asym.",
-            nextStep: "Check their record in the People list.",
+            happened:
+              "Something changed after the check, so this row wasn't added.",
+            nextStep: "Start a new import with the rows that weren't added.",
+            notes: [],
           },
         ],
         nextAfterRow: undefined,
@@ -479,8 +488,8 @@ export function describeImportJob(
         .parse(await read("added"));
 
       expect(first.rows).toHaveLength(100);
-      expect(first.rows[0]).toEqual({ row: 2, happened: "Added" });
-      expect(first.rows[1]).toEqual({ row: 4, happened: "Added" });
+      expect(first.rows[0]).toEqual({ row: 2, happened: "Added", notes: [] });
+      expect(first.rows[1]).toEqual({ row: 4, happened: "Added", notes: [] });
 
       await expect(read("added", first.nextAfterRow)).resolves.toMatchObject({
         rows: { length: 29 },
@@ -811,11 +820,7 @@ export function describeImportJob(
           telemetry: telemetry.ports,
         });
 
-        const confirmed = await s.commands.confirm(s.caller(), {
-          operationId: randomUUID(),
-          importId: reviewed.id,
-          planRevision: 1,
-        });
+        const confirmed = await pressConfirm(s, reviewed.id);
 
         if (confirmed.outcome === "refused" || confirmed.job === undefined) {
           throw new Error("not confirmed");
@@ -909,8 +914,11 @@ export function describeImportJob(
         "claim_workflow_chunk",
         "complete_workflow_chunk",
         "read_import_chunk",
+        "read_import_chunk_sources",
         "read_import_job",
+        "read_import_unfiled_duplicates",
         "read_job_imports_switches",
+        "read_waiting_import",
         "record_import_outcomes",
       ]);
       expect(outside).not.toHaveBeenCalled();

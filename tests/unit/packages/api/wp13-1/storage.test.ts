@@ -67,6 +67,7 @@ const session = (): HumanImports => ({
   reverse_import: vi.fn(),
   start_import_dry_run: vi.fn(),
   resume_import: vi.fn(),
+  confirm_import_addresses: vi.fn(),
 });
 
 afterEach(() => {

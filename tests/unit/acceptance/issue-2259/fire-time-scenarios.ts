@@ -18,6 +18,7 @@ import {
   MATCHES,
   readImport,
   saved,
+  sendFile,
   stage,
   startCheck,
   target,
@@ -129,6 +130,19 @@ export function describeFireTime(
       });
     });
 
+    const requestOf = async (importId: string) => {
+      const requests = await world.work.requests();
+
+      return z
+        .object({ id: z.string() })
+        .parse(
+          requests.find(
+            ({ subject_id: subject, subject_type: type }) =>
+              type === "import" && subject === importId,
+          ),
+        ).id;
+    };
+
     const endedBeforeRecording = () =>
       before(world.work, "record_import_outcomes", async () => {
         await world.endAssignment(world.A);
@@ -143,7 +157,11 @@ export function describeFireTime(
     const askedRows = ({ asked }: Confirmed) =>
       asked.map(({ origin }) => origin.row);
 
-    const REFUSED: PersonAnswer = { outcome: "refused", code: "person_exists" };
+    const REFUSED: PersonAnswer = {
+      outcome: "refused",
+      code: "changed_since_check",
+    };
+
     const GONE: PersonAnswer = { outcome: "authority_lost" };
 
     it("records exactly the people who were added when the assignment ends during a part, then pauses", async () => {
@@ -259,16 +277,7 @@ export function describeFireTime(
 
     it("stores nothing for a lease that another worker took, also when the assignment ended", async () => {
       const s = await confirmedImport(world, peopleFile(3), 1);
-      const requests = await world.work.requests();
-
-      const request = z
-        .object({ id: z.string() })
-        .parse(
-          requests.find(
-            ({ subject_id: subject, subject_type: type }) =>
-              type === "import" && subject === s.id,
-          ),
-        ).id;
+      const request = await requestOf(s.id);
 
       const claim = async () =>
         z.object({ fencing_token: z.number() }).parse(
@@ -368,21 +377,95 @@ export function describeFireTime(
       );
     });
 
-    it("stores no match when the assignment ends while the rows are being matched", async () => {
-      const { s, id } = await checked(2);
+    it.each([
+      ["before the first part reads its file", "read_import_plan_chunk", 0],
+      ["before the plan is opened", "open_import_plan", 0],
+      ["while the file is staged", "stage_import_plan_rows", 0],
+      ["before a part reads its rows", "read_import_plan_chunk", 1],
+      ["while the rows are being matched", "record_import_plan_rows", 1],
+      ["before the check is finished", "finish_import_plan", 1],
+    ] as const)(
+      "stops a check and says why when the assignment ends %s",
+      async (_when, command, partsBefore) => {
+        const { s, confirmed, id } =
+          partsBefore === 0 ? await mapped(2) : await checked(2);
 
-      await drain(
-        before(world.work, "record_import_plan_rows", async () => {
-          await world.endAssignment(world.A);
-        }),
-        s.planJob,
-        s.planBox,
-      );
+        if (partsBefore === 0) {
+          await startCheck(s, target(confirmed));
+        }
+
+        const expected = stopped();
+
+        await expect(
+          drain(
+            before(world.work, command, async () => {
+              await world.endAssignment(world.A);
+            }),
+            s.planJob,
+            s.planBox,
+          ),
+        ).resolves.toEqual(expected);
+
+        await s.handToColleague();
+        const { check, plan } = await readImport(s, id);
+        expect(plan).toBeUndefined();
+        expect(check).toMatchObject({ stopped: "authority_lost" });
+      },
+    );
+
+    it("says that the assignment ended, not what was wrong with the file, when both are true", async () => {
+      const { s, confirmed, id } = await mapped(2);
+      await startCheck(s, target(confirmed));
+      s.say("refused");
+      const expected = stopped();
+
+      await expect(
+        drain(
+          before(world.work, "stop_import_plan", async () => {
+            await world.endAssignment(world.A);
+          }),
+          s.planJob,
+          s.planBox,
+        ),
+      ).resolves.toEqual(expected);
 
       await s.handToColleague();
-      const { check, plan } = await readImport(s, id);
-      expect(plan).toBeUndefined();
-      expect(check).toMatchObject({ stopped: "authority_lost" });
+      await expect(readImport(s, id)).resolves.toMatchObject({
+        check: { stopped: "authority_lost" },
+      });
+    });
+
+    it("completes a part of a check that a newer one replaced, and says nothing about permission", async () => {
+      const { s, id } = await checked(2);
+      const replaced = target(await readImport(s, id));
+
+      await expect(
+        drain(
+          before(world.work, "record_import_plan_rows", async () => {
+            await sendFile(
+              s,
+              { ...replaced, fileName: "another.csv" },
+              peopleFile(1),
+            );
+          }),
+          s.planJob,
+          s.planBox,
+        ),
+      ).resolves.toMatchObject([{ outcome: "completed", next: "none" }]);
+    });
+
+    it("stores no reason to pause on an import that is already finished", async () => {
+      const s = await confirmedImport(world, peopleFile(2), 1);
+      await s.start();
+      await s.drain();
+      const request = await requestOf(s.id);
+      await world.endAssignment(world.A);
+      const finished = await world.recorded();
+
+      await expect(
+        world.work.rpc("read_import_job", { p_dispatch_request_id: request }),
+      ).resolves.toMatchObject({ data: { outcome: "authority_lost" } });
+      await expect(world.recorded()).resolves.toEqual(finished);
     });
 
     it("lets a colleague check the rows again under their own assignment", async () => {

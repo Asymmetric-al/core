@@ -13,6 +13,9 @@ The code is in `packages/api/src/admin/imports-migration`:
 | `source-namespaces.ts`    | Registers a source namespace and reads one, for a person with `imports.commit` |
 | `source-binding-ports.ts` | The types of the ports below                                                   |
 | `source-bindings.ts`      | Writes a binding, looks a source ID up, and reads where a record came from     |
+| `import-sources.ts`       | Looks up the source IDs of one People import and prepares their bindings       |
+| `import-matcher.ts`       | Decides which person a row of a People import matches                          |
+| `row-writer.ts`           | Asks the owner to write one row, and says what became of it                    |
 
 ## Source namespace
 
@@ -57,6 +60,158 @@ would then create the record a second time.
 The real adapters must pass `describeOwnerContract` in
 `tests/unit/acceptance/issue-2554/owner-contract.ts`, which the doubles pass
 today.
+
+## How a People import uses a source ID
+
+The Columns step asks which system the IDs come from when a used column holds
+source IDs. A name becomes a `live` namespace with the installation `main`. A name
+that differs from a known system only in the separators beside a letter, such as
+"Site Stacker" and "SiteStacker", means the known system. A separator between two
+digits counts: "Access 1.1" and "Access 11" are two systems. The import keeps the
+namespace, and another namespace makes an earlier plan out of date.
+
+The check looks a source ID up first. One person is a match. An erased source ID
+leaves the row out, and the page does not say why. Several people need a decision,
+and "Add as a new person" is not offered, because a bound ID can't get a second
+person. When the bound record no longer exists, the row needs fixing. An ID that no
+binding can take needs fixing in the file. A lookup that is refused stops the check.
+
+Only a row without a binding is matched by its values. If the person who matches is
+already bound to another ID of the same system (`findBoundPeople`), the row needs a
+decision, because two IDs in one system speak for two people.
+
+For a row that needs a decision the check stores every record it fitted, as IDs. A
+decision is carried to a later check only while this list is the same.
+
+After Confirm, the import asks no owner for a match and binds nothing itself. It gives
+the owner of People each person together with the prepared binding of the row's source
+ID, in the role `person_1` (`prepareSourceBinding`). For a person who is already in Asym
+the binding travels with the first write of the row. A row that writes nothing is not
+sent, so its ID stays unbound. For each part of the import it asks once whether one of
+the people is staff, deceased or hidden from the acting person by now: the person whom a
+row writes to, and every person a decided row fitted. Nothing is written for such a row.
+
+### Ports of the owner of possible duplicates
+
+The types are in `import-owners.ts`. `LIVE_IMPORT_OWNERS` is `undefined`.
+
+- **Find people** (`findPeople`, O47). The owner answers for the values of each
+  row: nobody, one person, several people, or a Shared mailbox. It names every record
+  it found and says of each whether its first name agrees or differs. Core compares no
+  names and splits none. For a Shared mailbox there may be no record. Core holds the
+  row when one of them is staff, deceased or not visible to the acting person.
+  Otherwise it shows a record whose first name agrees before one whose first name
+  differs, and says how many people fit when the viewer may see all of them.
+- **Record revisions** (`revisionsOf`). The revision of each record, or `null` for
+  a record that no longer exists.
+- **File possible duplicates** (`fileDuplicates`, O95). It gets each person the
+  import added after an uncertain match, with the import's ID. It answers with the
+  possible duplicate, with likely spouses when both share a household, or with
+  nothing to file. The same identity must give the same answer. It never merges.
+- **Duplicate links** (`duplicateLinks`). The page of a filed duplicate inside this
+  app, or `hidden` for a person who may not see it.
+
+Filing runs in the last part of the import, after the people are saved. If it
+fails, the people stay added and the job tries again.
+
+### Adding a person
+
+`addPerson` belongs to the owner of People (Phase 9). It writes the person and the
+binding in **one transaction**, the binding through the binding command above. If one
+of them fails, neither stays. Its other rules:
+
+- **One identity, one person.** The same `identity` adds at most one person, for ever.
+  A retry gets the same person back. If that person was erased since, the answer is
+  `changed_since_check` and nobody is added.
+- **A source ID that is taken.** If the source ID is bound to somebody or erased,
+  nobody is added. The answer is `changed_since_check` for both.
+- **Somebody who matches now.** Under its own lock the owner asks its matching rule for
+  the values again. If a person has the same email and an agreeing first name, alone
+  or among several, nobody is added and the answer is `changed_since_check`. A person
+  with another first name is no match. Two kinds of people don't count:
+  - the people in `separateFrom`. A member decided to add the row beside exactly these.
+    Anybody else still counts.
+  - a person whom the same import (`origin.importId`) added from a row with another
+    source ID. Real duplicates in one file come in as separate people. If one of the two
+    rows has no source ID, the person counts.
+- **Two people of one file.** Only the owner knows at that moment that such a pair exists,
+  so filing it as a possible duplicate is the owner's work. Core files only rows that
+  needed a decision.
+- **A person who lost the right.** The answer is `authority_lost`, and nothing is
+  written.
+
+`changed_since_check` is the only answer that may come from a person who is already in
+Asym or was erased. The owner must not use `owner_refused` or `value_not_accepted` for
+such a person. An answer Core does not know is stored as `changed_since_check`.
+
+The real owner must pass `describePersonContract` in
+`tests/unit/acceptance/issue-2569/person-contract.ts`, which the double passes today, for
+adding, filling in and restricting. It must run the cases in which two imports ask at the
+same time on two separate database connections. The rules for details, main details and
+households are proven only for the double, in `tests/unit/acceptance/issue-2568`.
+
+### Filling in and restricting a person
+
+These ports belong to the owner of People too. They only add. The import asks in this
+order: each restriction, the fields, the opt-in evidence, the household.
+
+**The binding.** `fillInPerson` and `restrictPerson` take the row's `binding` and save it
+in the same transaction as what they write. If one of them fails, neither stays.
+`fillInPerson` may come without an addition, only to bind.
+
+- **An ID that is already bound to this person passes**, in whatever role, and nothing is
+  bound again. People may rightly have two IDs, by a member's choice or by a merge.
+- **A binding counts for the survivor.** If its target and the person now have the same
+  last survivor, the ID is theirs, as for `different_target` above.
+- **An ID that belongs to somebody else, or is erased,** is refused as
+  `changed_since_check`, and nothing of the call is saved. It belongs to somebody else
+  when it has a target in any role and no target is this person.
+- **No second ID without a decision.** Here "the person" is the last survivor of the
+  record that the call names. If the binding would be new and the person, or a record that
+  was merged into them, already has another ID of the same namespace and
+  record family, the answer is `changed_since_check` and nothing is saved. An ID that the
+  same import bound counts too. `chosen` lifts this rule and no other. It is true only when a member
+  chose this person in Review, and not when the row waited only for its address.
+- **Two IDs at the same time.** The owner looks and binds under one lock on the person, so
+  that of two calls with different IDs only one is saved.
+
+**The writes.**
+
+- `addPerson` saves the person and their `restrictions` in one transaction. If a
+  restriction can't be saved, the answer is `restriction_not_saved` and nobody is added.
+- `restrictPerson` answers `added` whenever the restriction is in place, also when it was
+  there before.
+- `fillInPerson` gives one answer for each field. An empty field that has a value by now,
+  or that staff changed since the revision, is `kept`. A detail that is there already is
+  `already_there`. A main detail or a current address that staff changed since stays, and
+  the new one is added beside it: `added_not_main` or `added_not_current`.
+- `addToHousehold` answers `kept` for a person whom staff moved to another household since
+  the revision. It may come for one person only. The household is made once there are two.
+- What this import wrote is never newer work by staff, for the same row or another one.
+- A record that was merged away or archived gets nothing, no value and no binding. For a
+  merged record the owner either writes and binds everything on the last survivor, or
+  answers `changed_since_check` and saves nothing. This holds without a source ID too.
+- Somebody who became a member of staff, was marked deceased or is no longer visible to the
+  acting person gets nothing, no value and no binding, and the answer is
+  `changed_since_check`. The import asks who is protected once for each part, so only the
+  owner, under its own lock, sees a change between that question and the write. This does
+  not count for a person whom the same import added.
+- The same `identity` writes nothing again and gives the same answer as the first time.
+- An erased person gets nothing. The answer is `changed_since_check`.
+- All four ports check the right inside the write. When the acting person has lost it, the
+  answer is `authority_lost` and nothing is saved.
+
+**What the import does with a refusal.** A refused restriction or a refused `fillInPerson`
+ends the row. So does `changed_since_check` for one field or for the evidence, because it
+can mean an erased person. `kept` never does.
+
+**What `validate` answers before that.** It lists a field only when the write would change
+something. A tag, a list, evidence of the same opt-in, or a household that the person has
+already is left out. An address is there already only when all its parts agree. Otherwise
+the same file reads "Will be filled in" each time.
+
+A file without source IDs and without emails has nothing to match. Imported twice, it
+adds its people twice.
 
 ## Source IDs the first importer saved
 

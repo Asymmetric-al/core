@@ -9,6 +9,7 @@ export const ATTENTION_DESTINATIONS = [
   "payment_settings",
   "monthly_gifts",
   "stopping_monthly_gifts",
+  "parked_payments",
 ] as const;
 
 export type AttentionDestination = (typeof ATTENTION_DESTINATIONS)[number];
@@ -105,7 +106,7 @@ const ISSUE_LABELS = new Map<string, string>(
     recurring_skip_paid: "Paid on a skipped date",
     recurring_pause_paid: "Paid while paused",
     recurring_subscription_conflict: "Monthly gift status",
-    recurring_resume_blocked: "Monthly gift still paused",
+    recurring_resume_blocked: "Monthly gift restart",
     recurring_collection_changed: "Monthly gift changed outside Core",
     recurring_pause_overran: "Monthly gift not taken",
     receipt_failed: "Receipt",
@@ -123,6 +124,22 @@ const ISSUE_LABELS = new Map<string, string>(
     recurring_gift_issue: "Recurring gift",
   } satisfies Partial<Record<AttentionIssueType, string>>),
 );
+
+const PARKED_PAYMENT_ISSUE_TYPES = new Set<string>([
+  "payment_event_deferred",
+  "payment_unmatched",
+  "payment_refund_review",
+  "payment_dispute",
+] satisfies AttentionIssueType[]);
+
+function destinationWithoutGift(
+  issueType: string,
+  contributionId: string | null,
+): AttentionDestination | null {
+  return contributionId === null && PARKED_PAYMENT_ISSUE_TYPES.has(issueType)
+    ? "parked_payments"
+    : null;
+}
 
 /**
  * Issue kinds from retired integrations. CRM posting to the old CRM is
@@ -163,6 +180,7 @@ export function mapNeedsAttentionRow(
   const issueType = row.issue_type;
   const parsedDetails = attentionDetailsSchema.safeParse(row.details);
   const details = parsedDetails.success ? parsedDetails.data : {};
+  const contributionId = nonEmptyString(details.contributionId);
 
   return {
     id: row.id,
@@ -172,9 +190,10 @@ export function mapNeedsAttentionRow(
     urgency: normalizeUrgency(row.urgency),
     status: row.status,
     summary: row.summary,
-    contributionId: nonEmptyString(details.contributionId),
+    contributionId,
     donorId: nonEmptyString(details.donorId),
-    destination: details.destination ?? null,
+    destination:
+      details.destination ?? destinationWithoutGift(issueType, contributionId),
     answers: details.answers ?? [],
     firstSeenAt: row.first_seen_at,
     lastSeenAt: row.last_seen_at,

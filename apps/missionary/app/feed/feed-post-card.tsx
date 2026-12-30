@@ -285,6 +285,7 @@ export function PublishedPostCard({
             reactions={["love", "prayer"]}
             appearance="quiet"
             comments="read"
+            retainCommentsOnRefreshFailure={false}
             describedBy={headline ? headlineId : `${typeId} ${dateId}`}
           />
         </div>

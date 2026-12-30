@@ -1,3 +1,5 @@
+import { setTimeout as wait } from "node:timers/promises";
+
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
@@ -16,6 +18,7 @@ import {
   unknownJsonParameters,
   unmappedParameters,
   unusedEntries,
+  waitForOneDay,
 } from "./foreign-id-arguments";
 import {
   executableBy,
@@ -77,6 +80,11 @@ const listedEntries = () => [
     ),
   ),
 ];
+
+beforeAll(
+  () => wait(waitForOneDay(Date.now(), SWEEP_TIMEOUT)),
+  SWEEP_TIMEOUT + 10_000,
+);
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",

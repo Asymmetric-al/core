@@ -4,7 +4,14 @@ import type { ImportPlanRow } from "@asym/lib/import/text";
 import { z } from "zod";
 
 import type { JobAuthority } from "./acting-person";
-import { answered, valueSchema } from "./import-job-records";
+import { columnUseSchema } from "./column-use";
+import { readJobFile } from "./import-file-records";
+import {
+  answered,
+  readChunkSources,
+  sourcesSchema,
+  valueSchema,
+} from "./import-job-records";
 import type { Anchor, Reply } from "./import-job-records";
 import { FILE_TYPES, mappingSchema } from "./import-records";
 import type { OutcomeCode } from "./outcome-codes";
@@ -40,11 +47,13 @@ const rowsSchema = z.object({
     mapping_version: row,
     catalog_revision: z.string(),
     policy_revision: z.string(),
+    use: columnUseSchema,
   }),
   rows: z.array(
     z.object({
       row,
       source_id: z.string().nullable(),
+      household_rows: count,
       effects: z.array(valueSchema.extend({ column: row })),
     }),
   ),
@@ -85,6 +94,8 @@ export interface FileRow {
   readonly content: ImportPlanRow;
   readonly sourceId: string | undefined;
   readonly contentKey: string;
+  readonly fromAddressService: boolean;
+  readonly householdKey: string | undefined;
 }
 
 export interface RecordedRow {
@@ -120,6 +131,7 @@ function storedRow({ staged, group }: RecordedRow): Json {
     reason_code: group.planned === "needs_decision" ? group.reason : null,
     record_id: record?.id ?? null,
     record_revision: record?.revision ?? null,
+    fitted_record_ids: "fitted" in group ? [...group.fitted] : null,
     matched_by: "by" in group ? group.by : null,
     match_planned: matched?.matchPlanned ?? null,
     changes: matched?.changes.map((change) => ({ ...change })) ?? null,
@@ -202,7 +214,16 @@ export function openPlanChunk(
     readSource: async () =>
       planAnswer(sourceSchema, await readChunk(), tenantId),
 
+    readFile: async () => await readJobFile(client, anchor),
+
     readRows: async () => planAnswer(rowsSchema, await readChunk(), tenantId),
+
+    readSources: async () =>
+      planAnswer(
+        sourcesSchema,
+        await readChunkSources(client, anchor),
+        tenantId,
+      ),
 
     open: async (content: string) =>
       planAnswer(
@@ -223,10 +244,13 @@ export function openPlanChunk(
             ...held,
             p_first_position: firstPosition,
             p_rows: z.json().parse(
-              rows.map(({ content, sourceId, contentKey }) => ({
-                content,
-                source_id: sourceId ?? null,
-                content_key: contentKey,
+              rows.map((staged) => ({
+                content: staged.fromAddressService
+                  ? { ...staged.content, address_from_service: true }
+                  : staged.content,
+                source_id: staged.sourceId ?? null,
+                content_key: staged.contentKey,
+                household_key: staged.householdKey ?? null,
               })),
             ),
           }),

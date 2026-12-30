@@ -19,12 +19,20 @@ import {
   wantedIn,
 } from "../../../../packages/api/src/admin/imports-migration/import-list-answer";
 import { IN_MIGRATE_JOB } from "../../helpers/migrate-jobs";
+import { requiredItem } from "../../helpers/required-item";
+import { claimArgs, dataOf } from "../issue-2547/harness";
 import { stage, toReview, turnOn } from "../issue-2557/harness";
 import type { Stage } from "../issue-2557/harness";
-import { confirmedImport, peopleFile } from "../issue-2557/job-scenarios";
+import {
+  confirmedImport,
+  peopleFile,
+  recordArgs,
+} from "../issue-2557/job-scenarios";
 import { addMember, callAs, realWorld } from "../issue-2557/real-world";
 import type { Member } from "../issue-2557/real-world";
 import type { Arguments } from "../issue-2552/harness";
+import { fileOf, knownPeople } from "../issue-2561/people";
+import { csv, knownPeople as matchedPeople } from "../issue-2568/known-people";
 import { FILE_NAME, listRealWorld } from "./list-real-world";
 import { describeImportsList } from "./list-scenarios";
 import { STATUS_NEEDS_ATTENTION } from "./list-world";
@@ -112,6 +120,158 @@ describe.skipIf(!ADMIN_URL)("#2562 the Imports list on a real database", () => {
   };
 
   describeImportsList(async () => await listRealWorld(db));
+
+  it("lists one saved fill-in as Filled in, including after its rows expire", async () => {
+    const world = await realWorld(db);
+    await turnOn(world);
+
+    const s = await confirmedImport(
+      world,
+      fileOf(["Filled"]),
+      1,
+      (prepared) => {
+        knownPeople(prepared);
+      },
+    );
+
+    await s.start();
+    await s.drain();
+
+    await expect(s.view()).resolves.toMatchObject({
+      status: { code: "done" },
+      outcomes: { filledIn: 1, notFilledIn: 0 },
+    });
+    await expect(list(world.staffOf(world.A), world.A)).resolves.toMatchObject({
+      data: {
+        imports: [{ id: s.id, outcomes: { filled_in: 1, not_filled_in: 0 } }],
+      },
+    });
+
+    const before = await shown(s);
+    expect(before).toMatchObject({
+      imports: [
+        {
+          id: s.id,
+          rows: 1,
+          outcomes: [
+            { code: "added", label: "Added", count: 0 },
+            { code: "not_added", label: "Not added", count: 0 },
+            { code: "filled_in", label: "Filled in", count: 1 },
+          ],
+        },
+      ],
+    });
+
+    await expect(deleteContent(s.id)).resolves.toMatchObject({
+      "public.imports_migration_staged_rows": 1,
+    });
+    await expect(shown(s)).resolves.toEqual(before);
+  });
+
+  it("counts settled rows once while writes are pending, moved, partially saved or refused", async () => {
+    const world = await realWorld(db);
+    await turnOn(world);
+    const s = stage(world);
+    const people = matchedPeople(s);
+    people.know("Moved");
+    people.know("Filled");
+    people.know("Part", { employer: "South" });
+    people.know("Kept", { employer: "South" });
+
+    const { file, columns } = csv([
+      { first_name: "Moved", employer: "North" },
+      { first_name: "Filled", employer: "North", email: "f@example.org" },
+      { first_name: "Part", employer: "North", email: "p@example.org" },
+      { first_name: "Kept", employer: "North" },
+      { first_name: "New" },
+    ]);
+
+    const { id, revision } = await toReview(s, file, 1, columns);
+    await expect(shown(s)).resolves.toMatchObject({
+      imports: [{ id, status: { code: "ready_to_review" }, outcomes: [] }],
+    });
+
+    const confirmed = await s.commands.confirm(s.caller(), {
+      operationId: randomUUID(),
+      importId: id,
+      expectedRevision: revision,
+      planRevision: 1,
+    });
+
+    if (confirmed.outcome === "refused" || confirmed.job === undefined) {
+      throw new Error("Confirm gave no job");
+    }
+
+    const request = confirmed.job.dispatchRequestId;
+
+    const claimed = await world.work.rpc("claim_workflow_chunk", {
+      ...claimArgs(world.A, request),
+      p_chunk_size: 100,
+    });
+
+    const { fencing_token: token } = z
+      .object({ fencing_token: z.number() })
+      .parse(dataOf(claimed));
+
+    const results = async () => {
+      const answer = await shown(s);
+
+      if ("outcome" in answer) {
+        throw new Error(answer.code);
+      }
+
+      const row = requiredItem(answer.imports, 0);
+
+      return {
+        status: row.status.code,
+        outcomes: row.outcomes.map(({ code, count }) => [code, count]),
+      };
+    };
+
+    await expect(results()).resolves.toEqual({
+      status: "importing",
+      outcomes: [
+        ["added", 0],
+        ["not_added", 0],
+        ["kept", 1],
+      ],
+    });
+
+    await world.work.rpc(
+      "record_import_outcomes",
+      recordArgs(request, token, [
+        { row_number: 2, outcome: "kept" },
+        { row_number: 3, outcome: "filled_in", reason_code: "email_taken" },
+      ]),
+    );
+    await expect(results()).resolves.toEqual({
+      status: "importing",
+      outcomes: [
+        ["added", 0],
+        ["not_added", 0],
+        ["filled_in", 1],
+        ["kept", 2],
+      ],
+    });
+
+    await world.work.rpc(
+      "record_import_outcomes",
+      recordArgs(request, token, [
+        { row_number: 4, outcome: "not_filled_in", reason_code: "email_taken" },
+        { row_number: 6, outcome: "not_added", reason_code: "owner_refused" },
+      ]),
+    );
+    await expect(results()).resolves.toEqual({
+      status: "needs_attention",
+      outcomes: [
+        ["added", 0],
+        ["not_added", 1],
+        ["filled_in", 1],
+        ["not_filled_in", 1],
+        ["kept", 2],
+      ],
+    });
+  });
 
   it("gives a finished import the same row after its content was deleted", async () => {
     const world = await realWorld(db);
@@ -323,7 +483,7 @@ describe.skipIf(!ADMIN_URL)("#2562 the Imports list on a real database", () => {
     });
   });
 
-  it("is owned by the guard, and only signed-in callers may run it", async () => {
+  it("keeps the guard signed-in only and the public read closed until Phase 12", async () => {
     const { rows } = await db.query(
       `select p.oid::regprocedure::text as name, pg_get_userbyid(p.proowner) as owner, p.prosecdef as definer,
               array(select r from unnest(array['anon', 'authenticated', 'service_role']) as r
@@ -335,7 +495,7 @@ describe.skipIf(!ADMIN_URL)("#2562 the Imports list on a real database", () => {
     );
 
     expect(rows).toMatchObject([
-      { owner: "postgres", definer: false, callers: ["authenticated"] },
+      { owner: "postgres", definer: false, callers: [] },
       { owner: "tenant_guard", definer: true, callers: ["authenticated"] },
     ]);
   });

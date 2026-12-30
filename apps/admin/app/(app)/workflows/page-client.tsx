@@ -5,6 +5,7 @@ import {
   useRoutePathname as usePathname,
   useTenantRouter as useRouter,
 } from "@asym/auth/tenant-navigation";
+import { isTransientLoadFailure } from "@asym/database/load-failure";
 import { ownApiFetch } from "@asym/database/own-api";
 import {
   MetricCard,
@@ -49,6 +50,7 @@ const WORKFLOW_RUNS_UNREAD = "The workflow runs couldn’t be read.";
 export default function WorkflowsPageClient() {
   const [data, setData] = useState<WorkflowSummariesAnswer | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [retrying, setRetrying] = useState(false);
   const requestIdRef = useRef(0);
   const contentRef = useRef<HTMLDivElement>(null);
   const loadingRef = useRef<HTMLDivElement>(null);
@@ -75,20 +77,29 @@ export default function WorkflowsPageClient() {
       (async () => {
         try {
           const payload = await readRoute(
-            () => ownApiFetch("/api/admin/workflows/summaries"),
+            () => ownApiFetch("/api/admin/workflows/summaries?allowPartial=1"),
             workflowSummariesAnswerSchema,
             {
               refused: WORKFLOW_RUNS_UNAVAILABLE,
               unread: WORKFLOW_RUNS_UNREAD,
             },
-            () => null,
+            null,
           );
 
           if (requestIdRef.current === requestId) {
             setData(payload);
+            setError(null);
+            setRetrying(false);
           }
         } catch (error_) {
           if (requestIdRef.current === requestId) {
+            const transient =
+              error_ instanceof Error && isTransientLoadFailure(error_);
+
+            setData((previous) =>
+              previous?.routingUnavailable && transient ? previous : null,
+            );
+            setRetrying(false);
             setError(
               error_ instanceof Error
                 ? error_.message
@@ -119,7 +130,7 @@ export default function WorkflowsPageClient() {
       return;
     }
 
-    if (data || error) {
+    if (!retrying) {
       focusAfterRetry.current = false;
     }
 
@@ -131,14 +142,14 @@ export default function WorkflowsPageClient() {
 
     let targetRef: React.RefObject<HTMLElement | null> = loadingRef;
 
-    if (data) {
-      targetRef = summaryRef;
-    } else if (error) {
+    if (error || data?.routingUnavailable) {
       targetRef = retryRef;
+    } else if (data) {
+      targetRef = summaryRef;
     }
 
     targetRef.current?.focus();
-  }, [data, error]);
+  }, [data, error, retrying]);
 
   // Focus the filter only once it shows Urgent, so it is announced with the
   // new value rather than the old one.
@@ -162,40 +173,73 @@ export default function WorkflowsPageClient() {
   const counts = summarizeWorkflowRuns(data?.summaries ?? []);
 
   function retry() {
+    if (focusAfterRetry.current) {
+      return;
+    }
+
     focusAfterRetry.current = true;
+    setRetrying(true);
     setError(null);
-    setData(null);
     loadSummaries();
   }
 
-  let body: ReactNode;
+  const partial = data?.routingUnavailable;
+  let notice: ReactNode = null;
 
-  if (error) {
-    body = (
+  if (error || partial) {
+    notice = (
       <Alert variant="warning">
         <AlertTriangle aria-hidden="true" />
-        <AlertTitle>Couldn&apos;t load workflow runs</AlertTitle>
+        <AlertTitle>
+          {partial ? "Incomplete results" : "Couldn't load workflow runs"}
+        </AlertTitle>
         <AlertDescription>
-          <p>{error}</p>
-          <Button ref={retryRef} variant="outline" size="sm" onClick={retry}>
+          {partial ? (
+            <p>
+              Some inbound email routing details are unavailable. Runs that need
+              those details are hidden. Counts cover only the runs shown before
+              filters.
+            </p>
+          ) : null}
+          {error ? (
+            <p>
+              {partial
+                ? "Refresh failed. Showing the previous results."
+                : error}
+            </p>
+          ) : null}
+          <Button
+            ref={retryRef}
+            variant="outline"
+            size="sm"
+            onClick={retry}
+            disabled={retrying}
+            focusableWhenDisabled
+          >
             <RotateCw aria-hidden="true" />
-            Retry
+            {retrying ? "Retrying…" : "Retry"}
           </Button>
         </AlertDescription>
       </Alert>
     );
-  } else if (data) {
+  }
+
+  let body: ReactNode;
+
+  if (data && (!partial || data.summaries.length > 0)) {
     body = (
       <>
-        <p
-          ref={summaryRef}
-          tabIndex={-1}
-          className="text-sm text-muted-foreground outline-none"
-        >
-          Showing the latest {data.summaries.length}{" "}
-          {data.summaries.length === 1 ? "run" : "runs"}, up to 50. Figures
-          cover these runs before list filters, not all workflow history.
-        </p>
+        {notice ?? (
+          <p
+            ref={summaryRef}
+            tabIndex={-1}
+            className="text-sm text-muted-foreground outline-none"
+          >
+            Showing the latest {data.summaries.length}{" "}
+            {data.summaries.length === 1 ? "run" : "runs"}, up to 50. Figures
+            cover these runs before list filters, not all workflow history.
+          </p>
+        )}
         {data.counts.urgent > 0 ? (
           <Alert variant="warning">
             <CircleAlert aria-hidden="true" />
@@ -276,6 +320,8 @@ export default function WorkflowsPageClient() {
         />
       </>
     );
+  } else if (notice) {
+    body = notice;
   } else {
     body = (
       <div

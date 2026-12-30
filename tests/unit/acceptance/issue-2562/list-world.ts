@@ -18,6 +18,7 @@ export interface Seed {
   readonly rows?: number;
   readonly added?: number;
   readonly notAdded?: number;
+  readonly filledIn?: number;
   readonly notFilledIn?: number;
   readonly noChange?: number;
   readonly kept?: number;
@@ -44,15 +45,17 @@ export const STATUS_NEEDS_ATTENTION = {
   draft: false,
   checking_file: false,
   ready_to_review: false,
+  waiting_to_start: false,
   importing: false,
   done: false,
   needs_attention: true,
+  stopped: true,
 } as const;
 
-export const CONFIRMED = new Set(["importing", "done", "needs_attention"]);
+export const STARTED = new Set(["importing", "done", "needs_attention"]);
 
 const LISTED = new Set(["people_import", "gift_file", "switch_run"]);
-const ATTENTION = new Set(["needs_attention"]);
+const ATTENTION = new Set(["needs_attention", "stopped"]);
 const HOUR = 3_600_000;
 
 const wantedSchema = z.object({
@@ -160,10 +163,11 @@ export function listWorldOn(base: World): ListWorld {
           started_by_name: nameOf(startedBy),
           created_at: at,
           row_count: counts.rows === 0 ? null : counts.rows,
-          outcomes: CONFIRMED.has(status)
+          outcomes: STARTED.has(status)
             ? {
                 added: counts.added,
                 not_added: counts.notAdded,
+                filled_in: counts.filledIn,
                 not_filled_in: counts.notFilledIn,
                 no_change: counts.noChange,
                 kept: counts.kept,
@@ -206,6 +210,7 @@ export function listWorldOn(base: World): ListWorld {
             rows: each.rows ?? 0,
             added: each.added ?? 0,
             notAdded: each.notAdded ?? 0,
+            filledIn: each.filledIn ?? 0,
             notFilledIn: each.notFilledIn ?? 0,
             noChange: each.noChange ?? 0,
             kept: each.kept ?? 0,

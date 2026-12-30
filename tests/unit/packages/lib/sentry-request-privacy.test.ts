@@ -228,6 +228,8 @@ describe("Sentry request collection with Core's compatibility policy", () => {
 
   it.each([
     "/care/cases/",
+    "/care/intakes/",
+    "/api/admin/member-care/intakes/",
     "/api/admin/member-care/sealed-cases/",
     "/api/admin/member-care/directory/",
     "/api/admin/member-care/emergency-access/",
@@ -249,6 +251,42 @@ describe("Sentry request collection with Core's compatibility policy", () => {
       expect(fetch).not.toHaveBeenCalled();
     },
   );
+
+  it("takes a sealed conversation's id out of the address of the next page of its list (AL-2899)", async () => {
+    const record = randomUUID();
+    const next = `closed=false&before=2026-12-24T10%3A00%3A00.000Z&intake_id=${record}`;
+    Sentry.captureRequestError(
+      new Error("local sealed care list fixture"),
+      {
+        method: "GET",
+        path: `/api/admin/member-care/intakes?${next}`,
+        headers: {},
+      },
+      {
+        routerKind: "App Router",
+        routePath: "/api/admin/member-care/intakes",
+        routeType: "route",
+      },
+    );
+    Sentry.captureEvent({
+      message: "local sealed care list fixture",
+      sdkProcessingMetadata: {
+        normalizedRequest: {
+          method: "GET",
+          url: `https://core.example.test/api/admin/member-care/intakes?${next}`,
+          query_string: next,
+          headers: {},
+        },
+      },
+    });
+    await Sentry.flush(1000);
+
+    const delivered = JSON.stringify(envelopes);
+    expect(delivered).toContain("closed=false");
+    expect(delivered).toContain("intake_id=[Filtered]");
+    expect(delivered).not.toContain(record);
+    expect(fetch).not.toHaveBeenCalled();
+  });
 
   it("takes the QuickBooks code, state and company out of every address of the return (AL-1047)", async () => {
     const [code, state, company] = [randomUUID(), randomUUID(), randomUUID()];

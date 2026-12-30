@@ -21,6 +21,7 @@ import type {
   ImportAnswer,
   ImportColumnAnswer,
 } from "../../../../packages/api/src/admin/imports-migration/import-answers";
+import { readFile } from "./file-fixture";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
@@ -101,15 +102,26 @@ const importWith = (
   check: null,
   groups: [],
   plan: null,
-  outcomes: { written: 0, notWritten: 0 },
+  outcomes: {
+    written: 0,
+    notWritten: 0,
+    filledIn: 0,
+    notFilledIn: 0,
+    kept: 0,
+    allKept: 0,
+  },
+  whatChanged: null,
+  accessEnds: null,
+  confirmUnchecked: false,
   confirm: null,
   notice: null,
   prepared: {
-    file: { name: "people.csv" },
+    file: readFile(),
     fields: columns.map(({ header }) => ({
       key: header,
       label: header,
       required: false,
+      address: false,
     })),
     mapping: {
       headerRow: 1,
@@ -687,7 +699,7 @@ describe("#2559 an override on the Review step", () => {
     overrides: [
       { column: 7, header, reason, yours, at: "2027-05-01T12:00:00Z" },
     ],
-    plan: { revision: 1, rows: 1, new: 1, needsFixing: 0 },
+    plan: { revision: 1, rows: 1, new: 1, updates: 0, needsFixing: 0 },
   });
 
   it.each([

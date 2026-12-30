@@ -6,7 +6,7 @@ import type {
   RefusedColumn,
 } from "@asym/lib/import/cells";
 
-import type { MatchReason, PersonRefusal } from "./import-owners";
+import type { DuplicateKind, MatchReason, RowReason } from "./import-owners";
 import type {
   ImportKind,
   ImportStatus,
@@ -23,10 +23,14 @@ export const STATUS_WORDS: Readonly<Record<ImportStatus, string>> = {
   draft: "Draft",
   checking_file: "Checking file",
   ready_to_review: "Ready to review",
+  waiting_to_start: "Waiting to start",
   importing: "Importing",
   done: "Done",
   needs_attention: "Needs attention",
+  stopped: "Stopped",
 };
+
+export { SIGNED_OUT } from "./data-tools-words";
 
 export const IMPORT_WORDS = {
   sameName: "Same name",
@@ -34,6 +38,7 @@ export const IMPORT_WORDS = {
   canLeave: "You can leave this page.",
   rowsDeleted: "The rows of this import are no longer stored. The counts stay.",
   added: "Added",
+  filledIn: "Filled in",
 } as const;
 
 const movedNextStep = (step: string) =>
@@ -110,6 +115,11 @@ export const PROBLEM_WORDS: Readonly<
     happened: "This row looks like a total, not a person.",
     nextStep: "Remove this row from your file.",
   },
+  unusable_id: {
+    happened:
+      "This ID is longer than 200 characters or has a hidden character in it.",
+    nextStep: "Correct the ID in your file.",
+  },
   value_not_accepted: {
     happened: "This value can't be used in Asym.",
     nextStep: "Correct the value in your file.",
@@ -149,6 +159,10 @@ export const REASON_WORDS: Readonly<
     happened: "This person may already be in Asym.",
     nextStep: "Decide if this is the same person.",
   },
+  address_from_service: {
+    happened: "This address comes from a change-of-address service.",
+    nextStep: "Decide if this person really moved there.",
+  },
 };
 
 export const CHOICE_WORDS: Readonly<Record<RowChoice, string>> = {
@@ -158,6 +172,15 @@ export const CHOICE_WORDS: Readonly<Record<RowChoice, string>> = {
 };
 
 export const KEPT_WORDS = "The value in Asym stays.";
+
+export const ADDITION_WORDS = {
+  beside: "Will be added beside what is in Asym now.",
+  movedHere: "The address in Asym now gets an end date.",
+  becomesMain: "Becomes the main one. What is in Asym now stays beside it.",
+  householdAlone:
+    "This import brings no second person with this household ID, so it makes no household.",
+  doNotContact: "This person asked not to be contacted. That stays as it is.",
+} as const;
 
 export const CORRECT_FOR_CHOICE =
   "To use this choice, correct the row in your file.";
@@ -188,31 +211,106 @@ export const CHECK_STOPPED_WORDS = {
   },
 } as const;
 
+const CHECKED_AGAIN =
+  "It starts by itself if its check is less than a day old. Otherwise a new import is needed.";
+
+export const WAITING_WORDS = {
+  kindOff: `This kind of import is switched off for your ministry. When it's switched on again, we check this import once more. ${CHECKED_AGAIN}`,
+  kindUnreadable: `We can't check right now if this kind of import is switched on. When we can, we check this import once more. ${CHECKED_AGAIN}`,
+  switchPause: `Imports are paused while your ministry moves to Asym. When imports go on again, we check this import once more. ${CHECKED_AGAIN}`,
+  afterAnother: "Waiting to start, after another import.",
+  rightsUnreadable: `We can't check right now if the person who confirmed this import still has permission. When we can, we check this import once more. ${CHECKED_AGAIN}`,
+  soon: "This import starts by itself when its turn comes.",
+} as const;
+
+export const NOT_STARTED_WORDS = {
+  happened: {
+    authority_lost:
+      "This import could no longer be started with the permission it was confirmed with.",
+    changed_elsewhere: "The file or its columns changed after Confirm.",
+    check_out_of_date:
+      "The check of these rows was out of date when this import could start.",
+  },
+  nothingAdded: "Nothing was added.",
+  nextStep: "Start a new import with your file.",
+  otherFile: "Start a new import with another file.",
+  askForNew: "Ask a person who prepares imports to start a new one.",
+} as const;
+
+const NEEDS_OTHER_FILE: ReadonlySet<string> = new Set([
+  "file_not_safe",
+  "file_infected",
+  "upload_out_of_date",
+]);
+
+export function notStarted(
+  code: string,
+  { reason, nextStep }: { readonly reason: string; readonly nextStep: string },
+  mayPrepare: boolean,
+): string {
+  const { happened, nothingAdded, askForNew, otherFile } = NOT_STARTED_WORDS;
+  const own = new Map<string, string>(Object.entries(happened)).get(code);
+  let next = own === undefined ? nextStep : NOT_STARTED_WORDS.nextStep;
+
+  if (NEEDS_OTHER_FILE.has(code)) {
+    next = otherFile;
+  }
+
+  return `${own ?? reason} ${nothingAdded} ${mayPrepare ? next : askForNew}`;
+}
+
 export const REFUSAL_WORDS: Readonly<
-  Record<
-    PersonRefusal,
-    { readonly happened: string; readonly nextStep: string }
-  >
+  Record<RowReason, { readonly happened: string; readonly nextStep: string }>
 > = {
   value_not_accepted: {
     happened: "A value in this row can't be used.",
     nextStep: "Correct the row in your file.",
   },
-  person_exists: {
-    happened: "This person is already in Asym.",
-    nextStep: "Check their record in the People list.",
+  changed_since_check: {
+    happened: "Something changed after the check, so this row wasn't added.",
+    nextStep: "Start a new import with the rows that weren't added.",
+  },
+  restriction_not_saved: {
+    happened:
+      "We didn't add this person, because we couldn't save that they don't want to be contacted.",
+    nextStep: "Add them in the People list.",
+  },
+  restriction_partly_saved: {
+    happened:
+      "We could save only a part of how this person doesn't want to be contacted. We changed nothing else.",
+    nextStep: "Save the rest on their record in the People list.",
   },
   owner_refused: {
     happened: "This person couldn't be added.",
     nextStep: "Add them in the People list.",
   },
+  email_taken: {
+    happened: "Another person in Asym now uses this email address.",
+    nextStep: "Check both people in the People list.",
+  },
+  row_unfinished: {
+    happened: "We couldn't write everything in this row.",
+    nextStep: "Check this person in the People list.",
+  },
+  nothing_written: {
+    happened: "Nothing to fill in.",
+    nextStep: "Check this person in the People list.",
+  },
 };
+
+export const NOT_WRITTEN_WORDS = REFUSAL_WORDS.row_unfinished;
+
+export const NOT_RESTRICTED_WORDS = {
+  happened:
+    "We couldn't save that this person doesn't want to be contacted, so we changed nothing.",
+  nextStep: "Save it on their record in the People list.",
+} as const;
 
 export const NEW_IMPORT_WORDS = {
   title: "New import",
   choose: "What do you want to import?",
   peopleImport:
-    "Adds new people from a file. It sends no messages and gives nobody access.",
+    "Adds new people from a file and fills in what is missing for people in Asym. It sends no messages and gives nobody access.",
   start: "Start this import",
   chooseFirst: "Choose what you want to import.",
   noKinds: "No kind of import is switched on for you.",
@@ -228,9 +326,11 @@ export const STEP_WORDS = {
   finished: "Finished",
   needsFixing: "Needs fixing",
   notYet: "Not yet",
+  fileFirst: "First we need to read your file.",
+  lettersFirst: "First confirm the letters in your file.",
   rowFirst: "First confirm the row that names your columns.",
   columnsFirst: "First confirm your columns.",
-  started: "This import has started.",
+  confirmed: "This import is confirmed.",
   noPrepare: "You don't have permission to change this.",
 } as const;
 
@@ -243,10 +343,25 @@ export const FILE_WORDS = {
   remove: "Remove",
   chosen: "File chosen",
   removed: "File removed",
-  use: "Use this file",
-  sending: "Sending your file…",
-  tooLarge: "This file is larger than we can take here.",
-  notReadable: "We can't read this type of file. Save it as CSV.",
+  cancel: "Cancel",
+  cancelled: "We stopped sending your file.",
+  sending: "Sending your file",
+  continue: "Continue sending",
+  stayHere: "Stay on this step until your file has arrived.",
+  connectionLost:
+    "We lost the connection. Sending goes on by itself when it's back.",
+  cantSendNow:
+    "We can't send right now. Sending goes on by itself as soon as it can.",
+  goesOn: "Sending goes on.",
+  arrived: "Your file has arrived.",
+  notSent: "We couldn't send your file for a while. Continue in a few minutes.",
+  notSentOffline:
+    "We lost the connection for too long. Continue when you're online again.",
+  sendAgain: "Send it again from the start",
+  notReadAnyMore: "We can't read this file any more. Choose it again.",
+  oneFile: "We take one CSV, TSV or text file at a time.",
+  notReadable:
+    "We can't read this type of file. Choose a CSV, TSV or text file.",
   yourFile: "Your file",
   hiddenName: "File name hidden",
   checking: "We're checking your file. This page will show it soon.",
@@ -255,14 +370,110 @@ export const FILE_WORDS = {
   chooseRow: "Choose the row that names your columns.",
   separator: "What separates the values?",
   separatorUnknown: "We couldn't tell what separates the values in this file.",
+  separatorNote:
+    "We read the whole file again when you choose another separator.",
+  otherSeparator: "Read the file with this separator",
+  separatorWrong: "We can't read this file with this separator.",
+  separatorWrongNextStep: "Choose another separator.",
+  firstRows: "First rows",
   comma: "Comma",
   semicolon: "Semicolon",
   tab: "Tab",
   takeRow: "Use this row",
   noRows: "This file has no rows to add.",
   noRowsNextStep: "Choose another file.",
+  readAgain: "Read the file again",
+  wasRead: "We have read your file.",
+  found: "What we found in your file",
+  allRows: "All rows in the file",
+  dataRows: "Data rows",
+  columns: "Columns",
+  sheet: "Sheet",
+  text: "Letters",
+  letters: "Do these letters look right?",
+  lettersNote:
+    "This file doesn't say how its letters are stored. These are some of the values we weren't sure about.",
+  lettersWrong:
+    "If they look wrong, save the file again as CSV UTF-8. Then choose it here.",
+  lettersHidden:
+    "You can't check letters while values are hidden. Switch Hide values off to see them.",
+  lettersRight: "Yes, they look right",
   idsToRepair: "IDs that need fixing",
 } as const;
+
+export const SENDING_STOPPED = {
+  happened: "This import changed, so we stopped sending your file.",
+  nextStep: "Look at what is here now before you choose a file again.",
+} as const;
+
+export const ARRIVED_BEFORE_CANCEL = {
+  happened: "Your file had already arrived when you stopped it.",
+  nextStep: "Choose another file if you don't want to use this one.",
+} as const;
+
+export const SECOND_STOPPED = {
+  happened:
+    "Your first file had already arrived, so we stopped sending the second one.",
+  nextStep: ARRIVED_BEFORE_CANCEL.nextStep,
+} as const;
+
+export const FILE_STATE_WORDS = {
+  waiting: {
+    happened: "This file is waiting for the File safety check.",
+    nextStep: "You can leave this page.",
+  },
+  reading: {
+    happened: "We're reading your file.",
+    nextStep: "You can leave this page.",
+  },
+  asleep: {
+    happened: "We stopped before we had read your whole file.",
+    nextStep: "Read the file again.",
+  },
+  notChecked: {
+    happened: "We stopped before the File safety check was finished.",
+    nextStep: "Read the file again.",
+  },
+  tooMuch: {
+    happened:
+      "This file has too many rows or columns, or one value or row is too long.",
+    nextStep:
+      "Choose another separator, or look for a quotation mark that never closes.",
+  },
+} as const;
+
+export const FILE_STOPPED_WORDS = {
+  file_being_checked: {
+    happened: "The File safety check looked at this file again.",
+    nextStep: "Read the file again.",
+  },
+  authority_lost: {
+    happened:
+      "The person who asked us to read this file no longer has permission.",
+    nextStep: "Read the file again.",
+  },
+  changed_elsewhere: {
+    happened: "Something changed while we read your file.",
+    nextStep: "Read the file again.",
+  },
+  not_switched_on: {
+    happened: "People import was switched off before we had read your file.",
+    nextStep: "Ask Asym about switching this on.",
+  },
+  unexpected_failure: {
+    happened: "We couldn't read your file because of a problem on our side.",
+    nextStep: "Read the file again.",
+  },
+} as const;
+
+export const ENCODING_WORDS = {
+  "utf-8": "Unicode (UTF-8)",
+  "utf-16le": "Unicode (UTF-16)",
+  "utf-16be": "Unicode (UTF-16)",
+  "windows-1252": "Western European (Windows-1252)",
+} as const;
+
+export const ONE_SHEET = "This type of file has one sheet.";
 
 export const COLUMN_WORDS = {
   confirm: "Confirm your columns",
@@ -274,12 +485,24 @@ export const COLUMN_WORDS = {
   required: "Your file needs a column for each of these:",
   noMatches: "No column has the name of a field in Asym.",
   confirmEach: "Confirm each column first.",
+  addressSource: "Do these addresses come from a change-of-address service?",
+  addressSourceNote: "If they do, you decide about each person yourself.",
+  fromService: "Yes",
+  notFromService: "No",
+  answerFirst: "Answer this question first.",
   next: "Check the rows",
   checking: "Checking the rows…",
   inBackground: "We're checking your rows. You can leave this page.",
   notStarted:
     "This check hasn't started yet. You can leave this page, or ask for the check again.",
   finished: "Your rows are checked.",
+  whichSource: "Which system do these IDs come from?",
+  whichSourceNote:
+    "The same ID can belong to different people in different systems.",
+  anotherSource: "Another system",
+  sourceName: "Name of the system",
+  chooseSource: "Choose the system these IDs come from.",
+  nameSource: "Enter the name of the system.",
   changedMeanwhile: "Somebody changed these choices meanwhile.",
   changedMeanwhileNote: "Your choices aren't saved yet.",
   showSaved: "Show the saved choices",
@@ -293,8 +516,9 @@ export const REVIEW_WORDS = {
   rows: "Rows in your file",
   fixInFile: "Fix these rows in your file. Then choose the file again.",
   notYet: "You can't start this import yet.",
-  noRun: "You can't start this import.",
+  noRun: "You don't have permission to start this import.",
   noRunNextStep: "Ask a person who may start imports.",
+  runUnchecked: "We couldn't check if you may start this import.",
   starting: "Starting this import…",
   checkAgain: "Check the rows again",
   showMore: "Show more rows",
@@ -326,14 +550,37 @@ export const REVIEW_WORDS = {
   askToCheck: "Ask a person who prepares imports to check the rows again.",
   fewerValues: "Show fewer values",
   back: "Go back",
+  whatChanged: "What changed since the last check",
+  newCheck: "This import hasn't started. Your rows need a new check first.",
   changeLater: "You can change each decision until you start the import.",
 } as const;
+
+export const DUPLICATE_WORDS: Readonly<
+  Record<
+    DuplicateKind,
+    { readonly happened: string; readonly nextStep: string }
+  >
+> = {
+  possible_duplicate: {
+    happened: "This may be a person who was already in Asym.",
+    nextStep: "Look at both records",
+  },
+  likely_spouses: {
+    happened: "This person and a person in Asym are likely spouses.",
+    nextStep: "Look at both records",
+  },
+};
+
+export const FILING_WORDS =
+  "The list of possible duplicates isn't finished yet. The people you added stay added.";
 
 export const RESULT_WORDS = {
   progress: "Progress",
   results: "Results",
   added: "Added",
   notAdded: "Not added",
+  filledIn: "Filled in",
+  notFilledIn: "Not filled in",
   waiting: "Still to do",
   others: "Rows this import didn't add",
   showEach: "Show each row",
@@ -350,6 +597,9 @@ export const PAGE_WORDS = {
   tryAgain: "Try again",
   notKnown: "We didn't get an answer. Try again: nothing happens twice.",
   notDone: "We couldn't do this.",
+  showsLatest:
+    "This page now shows the latest version. Look at it before you go on.",
+  saved: "Your change is saved. This page will show what comes next.",
   beingPrepared: "Someone in your ministry is preparing this import.",
 } as const;
 
@@ -566,8 +816,21 @@ export const valuesIn = (count: number): string =>
 
 export const columnName = (column: number): string => `Column ${whole(column)}`;
 
-export const sizeLimit = (bytes: number): string =>
-  `Up to ${whole(bytes / 1_000_000)} MB`;
+const UNITS = [
+  [1_000_000_000, "GB"],
+  [1_000_000, "MB"],
+] as const;
+
+const fileSize = (bytes: number): string => {
+  const [unit, name] = UNITS.find(([least]) => bytes >= least) ?? [1000, "KB"];
+
+  return `${(bytes / unit).toLocaleString("en-US", { maximumFractionDigits: 1 })} ${name}`;
+};
+
+export const sizeLimit = (bytes: number): string => `Up to ${fileSize(bytes)}`;
+
+export const sentOf = (received: number, total: number): string =>
+  `${fileSize(received)} of ${fileSize(total)} sent.`;
 
 export const rowsFinished = (done: number, rows: number): string =>
   `${whole(done)} of ${whole(rows)} ${rows === 1 ? "row" : "rows"} finished`;
@@ -587,6 +850,9 @@ export const notOpenRows = (group: ReviewGroup, count: number): string => {
 const rowsIn = (count: number): string =>
   `${whole(count)} ${count === 1 ? "row" : "rows"}`;
 
+export const rowsToAdd = (count: number): string =>
+  `${rowsIn(count)} to add below this row.`;
+
 export const rowsShown = (count: number, more: boolean): string => {
   const shown = count === 0 ? "No rows shown." : `${rowsIn(count)} shown.`;
 
@@ -598,6 +864,11 @@ export const rowsToFix = (count: number): string =>
 
 export const rowsToDecide = (count: number): string =>
   `${rowsIn(count)} ${count === 1 ? "needs" : "need"} your decision`;
+
+export const alsoFromService = (count: number): string =>
+  count === 1
+    ? "1 of these rows also has an address from a change-of-address service."
+    : `${whole(count)} of these rows also have an address from a change-of-address service.`;
 
 export const allValues = (count: number): string =>
   `Show all ${whole(count)} values`;
@@ -645,5 +916,84 @@ export const choiceNotPossible = (fields: readonly string[]): string => {
     : `The values for ${inWords.format(fields)} can't be used for this choice.`;
 };
 
+export const restrictionsNotSaved = (fields: readonly string[]): string =>
+  `Your file says yes under ${inWords.format(fields)}. We didn't save that.`;
+
+export const peopleFit = (count: number): string =>
+  `${whole(count)} people in Asym fit this row.`;
+
 export const addPeople = (count: number): string =>
   count === 1 ? "Add 1 person" : `Add ${count.toLocaleString("en-US")} people`;
+
+export const groupChanged = (
+  label: string,
+  before: number,
+  now: number,
+): string => `${label}: ${whole(before)} before, ${whole(now)} now`;
+
+function zoneNamed(timeZone: string): string {
+  try {
+    return new Intl.DateTimeFormat("en-US", { timeZone }).resolvedOptions()
+      .timeZone;
+  } catch {
+    return "UTC";
+  }
+}
+
+function zoneName(moment: Date, timeZone: string): string {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone,
+    timeZoneName: "long",
+  }).formatToParts(moment);
+
+  return parts.find(({ type }) => type === "timeZoneName")?.value ?? timeZone;
+}
+
+function momentIn(moment: Date, timeZone: string): string {
+  const date = moment.toLocaleDateString("en-GB", {
+    day: "numeric",
+    month: "long",
+    year: "numeric",
+    timeZone,
+  });
+
+  const time = moment
+    .toLocaleTimeString("en-US", {
+      hour: "numeric",
+      minute: "2-digit",
+      timeZone,
+    })
+    .replaceAll(/\s/gu, " ");
+
+  return `${date}, ${time} ${zoneName(moment, timeZone)}`;
+}
+
+export const accessEnds = (moment: Date, timeZone: string): string =>
+  `Your access to start imports ends on ${momentIn(moment, zoneNamed(timeZone))}.`;
+
+export const waitingAfter = (
+  {
+    person,
+    kind,
+    startedAt,
+  }: {
+    readonly person: string | null;
+    readonly kind: ImportKind;
+    readonly startedAt: Date;
+  },
+  timeZone: string,
+): string =>
+  `Waiting to start, after ${person ?? "another person"}'s ${KIND_WORDS[kind]} (started ${momentIn(startedAt, zoneNamed(timeZone))}).`;
+
+export const updatePeople = (count: number): string =>
+  count === 1 ? "Update 1 person" : `Update ${whole(count)} people`;
+
+export const startWords = (added: number, updated: number): string => {
+  if (updated === 0) {
+    return addPeople(added);
+  }
+
+  return added === 0
+    ? updatePeople(updated)
+    : `${addPeople(added)} and update ${whole(updated)}`;
+};

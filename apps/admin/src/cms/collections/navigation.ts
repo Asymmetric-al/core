@@ -2,7 +2,6 @@ import { MAX_LABEL, MAX_MENU_ITEMS } from "@asym/lib/cms/public-menu";
 
 import { sameSitePageOptions } from "./page-builders";
 import { siteField } from "./site-field";
-import { isNativeCollectionWebStudioEnabled } from "../../cms-ui/web-studio/feature-flags";
 import { studioDocumentEditViews } from "../../cms-ui/web-studio/shell/document-tabs";
 import {
   blankAsNull,
@@ -17,33 +16,28 @@ import { isString } from "../../../lib/value-guards";
 import type { JsonBodyValue } from "../../../lib/value-guards";
 import type { CollectionConfig, FieldHookArgs, TypeWithID } from "payload";
 
-const navigationAdmin: NonNullable<CollectionConfig["admin"]> = {
-  defaultColumns: ["label", "updatedAt"],
-  useAsTitle: "label",
-  enableRichTextLink: false,
-  enableRichTextRelationship: false,
-};
-
-if (isNativeCollectionWebStudioEnabled("navigation")) {
-  navigationAdmin.components = {
-    views: {
-      list: {
-        Component:
-          "/src/cms-ui/web-studio/navigation/list/NavigationNativeListView.tsx#NavigationNativeListView",
-      },
-      edit: studioDocumentEditViews(
-        "/src/cms-ui/web-studio/navigation/document/NavigationNativeEditView.tsx#NavigationNativeEditView",
-      ),
-    },
-  };
-}
-
 export const Navigation: CollectionConfig = tenantScoped(
   {
     slug: "navigation",
     authorship: true,
     versions: false,
-    admin: navigationAdmin,
+    admin: {
+      defaultColumns: ["label", "updatedAt"],
+      useAsTitle: "label",
+      enableRichTextLink: false,
+      enableRichTextRelationship: false,
+      components: {
+        views: {
+          list: {
+            Component:
+              "/src/cms-ui/web-studio/navigation/list/NavigationNativeListView.tsx#NavigationNativeListView",
+          },
+          edit: studioDocumentEditViews(
+            "/src/cms-ui/web-studio/navigation/document/NavigationNativeEditView.tsx#NavigationNativeEditView",
+          ),
+        },
+      },
+    },
     fields: [
       siteField(),
       {

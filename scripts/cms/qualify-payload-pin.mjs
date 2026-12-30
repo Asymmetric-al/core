@@ -49,12 +49,15 @@ import { HOSTED_LIKE_CREATE_DATABASE } from "../lib/database-locale.mjs";
 import { isLoopbackDatabaseUrl } from "../lib/psql.mjs";
 import { adminAppDir, cmsScriptsDir, repoRoot } from "./lib/paths.mjs";
 import {
+  cmsNameCollisions,
   judgeLedgerKey,
   judgePoolingProbe,
   judgeSuppliedMediaIds,
   poolingPlan,
   summarizeQualification,
 } from "./lib/qualify-checks.mjs";
+import { startTransactionPooler } from "./lib/transaction-pooler.mjs";
+import { payloadReviewMessage } from "./payload-cohort.mjs";
 import { invokedDirectly } from "../lib/invoked-directly.mjs";
 
 const RESULT_PREFIX = "PAYLOAD_QUALIFICATION_RESULT ";
@@ -62,11 +65,18 @@ const DATABASE_NAME = /^[a-z][a-z0-9_]{0,62}$/;
 const PUSH_PROBE_COLUMN = { table: "pages", column: "summary" };
 
 function parseArgs(argv) {
-  const options = { keep: false, database: null, report: null };
+  const options = {
+    keep: false,
+    database: null,
+    report: null,
+    transactionPooler: false,
+  };
 
   for (const arg of argv) {
     if (arg === "--keep") {
       options.keep = true;
+    } else if (arg === "--transaction-pooler") {
+      options.transactionPooler = true;
     } else if (arg.startsWith("--database=")) {
       options.database = arg.slice(11);
     } else if (arg.startsWith("--report=")) {
@@ -141,7 +151,8 @@ const results = [];
 function record(name, pass, detail = {}) {
   const outcome = pass ? "PASS" : "FAIL";
   results.push({ name, pass: Boolean(pass), outcome, detail });
-  process.stdout.write(`${outcome}  ${name}\n`);
+  const reason = !pass && detail.reason ? ` (${detail.reason})` : "";
+  process.stdout.write(`${outcome}  ${name}${reason}\n`);
 }
 
 function skip(name, reason) {
@@ -253,7 +264,6 @@ const FINGERPRINT_SQL = `
     FROM pg_type WHERE typnamespace = 'cms'::regnamespace
   ) items`;
 
-/** Every source file under `dir`, recursively. */
 function sourceFiles(dir) {
   if (!existsSync(dir)) {
     return [];
@@ -483,11 +493,56 @@ async function constraintProblems(admin, expected) {
 }
 
 const POOLING_CHECK =
-  "Pooling mode: eight concurrent draft saves of one page through the pooler, every one answered and the stored draft one of them (plan 9.3: session mode until this passes)";
+  "Pooling mode: eight concurrent editor autosaves and one same-page race through a transaction-mode pooler, each page keeping only its winning autosave as latest (plan 9.3)";
 
-async function poolingCheck({ admin, runtimeLogin, database }) {
+async function openClientsShareServer(url) {
+  const clients = [0, 1].map(() => new Client({ connectionString: url }));
+  const servers = clients.map(() => new Set());
+
+  try {
+    for (const client of clients) {
+      await client.connect();
+    }
+
+    for (let round = 0; round < 10; round += 1) {
+      for (const [index, client] of clients.entries()) {
+        const { rows } = await client.query("SELECT pg_backend_pid() AS pid");
+        servers[index].add(rows[0].pid);
+      }
+    }
+  } finally {
+    await Promise.allSettled(clients.map((client) => client.end()));
+  }
+
+  return !servers[0].isDisjointFrom(servers[1]);
+}
+
+async function readPoolingVersions(admin, { pages, race }) {
+  const { rows } = await admin.query(
+    `SELECT parent_id AS id, version_title AS title, latest, autosave
+       FROM cms._pages_v WHERE parent_id = ANY($1)`,
+    [[...pages, race].map(({ id }) => id)],
+  );
+
+  const verified = (page) => {
+    const versions = rows.filter(({ id }) => id === page.id);
+    const latest = versions.filter((row) => row.latest);
+
+    return {
+      ...page,
+      versions: versions.length,
+      latest: latest.length,
+      stored: latest[0]?.title,
+      autosave: latest[0]?.autosave,
+    };
+  };
+
+  return { pages: pages.map(verified), race: verified(race) };
+}
+
+async function probePooler({ admin, runtimeLogin, database, poolerUrl }) {
   const plan = poolingPlan({
-    poolerUrl: process.env.PAYLOAD_QUALIFICATION_POOLER_URL,
+    poolerUrl,
     directUrl: adminServerUrl().toString(),
   });
 
@@ -510,6 +565,8 @@ async function poolingCheck({ admin, runtimeLogin, database }) {
   pooled.password = runtimeLogin.password;
   pooled.pathname = `/${database}`;
 
+  const sharedServer = await openClientsShareServer(pooled.toString());
+
   const probe = await runtimeMode("pooling-probe", {
     NODE_ENV: "development",
     PAYLOAD_DATABASE_URI: pooled.toString(),
@@ -519,22 +576,36 @@ async function poolingCheck({ admin, runtimeLogin, database }) {
     NEXT_PUBLIC_SUPABASE_ANON_KEY: "example-anon-key",
   });
 
-  const versions = probe.result?.pageId
-    ? Number(
-        (
-          await admin.query(
-            "SELECT count(*)::int AS n FROM cms._pages_v WHERE parent_id = $1",
-            [probe.result.pageId],
-          )
-        ).rows[0].n,
-      )
-    : 0;
+  const outcome = probe.result
+    ? { ...(await readPoolingVersions(admin, probe.result)), sharedServer }
+    : null;
 
-  const outcome = probe.result ? { ...probe.result, versions } : null;
   record(POOLING_CHECK, judgePoolingProbe(outcome), {
     probe: outcome,
-    tail: outcome ? undefined : tail(probe.run.output, 30),
+    reason: outcome ? JSON.stringify(outcome) : tail(probe.run.output, 30),
   });
+}
+
+async function poolingCheck({ admin, server, runtimeLogin, options }) {
+  let pooler = null;
+
+  try {
+    if (options.transactionPooler) {
+      pooler = await startTransactionPooler({ server, login: runtimeLogin });
+      process.stdout.write(`${pooler.version} started in transaction mode\n`);
+    }
+
+    await probePooler({
+      admin,
+      runtimeLogin,
+      database: options.database,
+      poolerUrl: pooler?.url ?? process.env.PAYLOAD_QUALIFICATION_POOLER_URL,
+    });
+  } catch (error) {
+    record(POOLING_CHECK, false, { reason: error.message });
+  } finally {
+    await pooler?.stop();
+  }
 }
 
 async function baselineChecks({ admin, ownerUrl, runtimeUrl }) {
@@ -743,9 +814,7 @@ async function baselineChecks({ admin, ownerUrl, runtimeUrl }) {
   );
 }
 
-/** Runs the qualification with the command-line arguments `argv`. */
-export async function main(argv = process.argv.slice(2)) {
-  const options = parseArgs(argv);
+async function runChecks(options) {
   const server = adminServerUrl();
   const maintenance = new Client({ connectionString: server.toString() });
 
@@ -874,6 +943,25 @@ export async function main(argv = process.argv.slice(2)) {
       },
     );
 
+    const catalog = await admin.query(`
+      SELECT n.nspname AS schema, c.relname AS name, 'table' AS kind
+        FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+       WHERE c.relkind IN ('r', 'p', 'f')
+      UNION ALL
+      SELECT n.nspname, t.typname, 'enum'
+        FROM pg_type t JOIN pg_namespace n ON n.oid = t.typnamespace
+       WHERE t.typtype = 'e'
+    `);
+
+    const collisions = cmsNameCollisions(catalog.rows);
+
+    record(
+      "No CMS table or enum shares a name with a table or enum in another schema",
+      collisions.length === 0 &&
+        catalog.rows.some(({ schema }) => schema === "cms"),
+      { collisions },
+    );
+
     const status = runSync(
       "status",
       process.execPath,
@@ -923,11 +1011,15 @@ export async function main(argv = process.argv.slice(2)) {
            AND relkind IN ('r', 'p')) AS tables,
         (SELECT count(*)::int FROM pg_class WHERE relnamespace = 'cms'::regnamespace
            AND relkind IN ('r', 'p')
-           AND oid <> 'cms.payload_migrations'::regclass
+           AND oid NOT IN ('cms.payload_migrations'::regclass, 'cms.save_receipts'::regclass)
            AND has_table_privilege('cms_runtime', oid, 'SELECT')
            AND has_table_privilege('cms_runtime', oid, 'INSERT')
            AND has_table_privilege('cms_runtime', oid, 'UPDATE')
            AND has_table_privilege('cms_runtime', oid, 'DELETE')) AS runtime_rw_tables,
+        (has_table_privilege('cms_runtime', 'cms.save_receipts', 'SELECT')
+          AND has_table_privilege('cms_runtime', 'cms.save_receipts', 'INSERT')
+          AND has_table_privilege('cms_runtime', 'cms.save_receipts', 'DELETE')
+          AND NOT has_table_privilege('cms_runtime', 'cms.save_receipts', 'UPDATE')) AS receipt_grants,
         has_table_privilege('cms_runtime', 'cms.payload_migrations', 'SELECT') AS ledger_select,
         (has_table_privilege('cms_runtime', 'cms.payload_migrations', 'INSERT')
           OR has_table_privilege('cms_runtime', 'cms.payload_migrations', 'UPDATE')
@@ -958,10 +1050,10 @@ export async function main(argv = process.argv.slice(2)) {
       own,
     );
     record(
-      "cms_runtime holds row privileges on every cms table and nothing more; the migration ledger is read-only",
+      "cms_runtime holds row privileges on every cms table and nothing more; the migration ledger is read-only and receipts cannot be updated",
       own.tables > 0 &&
-        // Every table but Payload's migration ledger, which it may only read.
-        own.runtime_rw_tables === own.tables - 1 &&
+        own.runtime_rw_tables === own.tables - 2 &&
+        own.receipt_grants &&
         own.ledger_select &&
         !own.ledger_write &&
         own.runtime_extra_tables === 0 &&
@@ -1069,6 +1161,7 @@ export async function main(argv = process.argv.slice(2)) {
         // The sentinel shows the recorder sees the adapter's statements; the
         // pinned release may issue none at all while starting.
         proof.identity?.current_user === "cms_runtime" &&
+          proof.identity.receipts &&
           proof.sentinelRecorded &&
           proof.schemaChangesAtStartup.length === 0 &&
           proof.schemaChanges.length === 0 &&
@@ -1137,7 +1230,7 @@ export async function main(argv = process.argv.slice(2)) {
 
     try {
       await baselineChecks({ admin, ownerUrl, runtimeUrl });
-      await poolingCheck({ admin, runtimeLogin, database: options.database });
+      await poolingCheck({ admin, server, runtimeLogin, options });
     } finally {
       rmSync(qualificationConfig.dir, { recursive: true, force: true });
       qualificationConfig = null;
@@ -1273,6 +1366,13 @@ export async function main(argv = process.argv.slice(2)) {
 
     await maintenance.end();
   }
+}
+
+/** Runs the qualification with the command-line arguments `argv`. */
+export async function main(argv = process.argv.slice(2)) {
+  const options = parseArgs(argv);
+
+  await runChecks(options);
 
   if (options.report) {
     writeFileSync(
@@ -1281,7 +1381,11 @@ export async function main(argv = process.argv.slice(2)) {
     );
   }
 
-  const summary = summarizeQualification(results);
+  const summary = summarizeQualification(results, {
+    allowSkips: !options.transactionPooler,
+  });
+
+  process.stdout.write(`${payloadReviewMessage()}\n`);
   process.stdout.write(
     `\n${summary.passed} passed, ${summary.failed} failed, ${summary.skipped} skipped\n`,
   );

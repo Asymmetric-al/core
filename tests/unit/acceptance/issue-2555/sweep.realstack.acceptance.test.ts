@@ -1,5 +1,3 @@
-import { randomUUID } from "node:crypto";
-
 import * as pg from "pg";
 import {
   afterAll,
@@ -25,10 +23,12 @@ import {
   toColumns,
   toReview,
   turnOn,
+  pressConfirm,
 } from "../issue-2557/harness";
 import { confirmedImport, peopleFile } from "../issue-2557/job-scenarios";
 import { codeOf, realWorld } from "../issue-2557/real-world";
 import { fileOf, knownPeople } from "../issue-2561/people";
+import { REVIEWED_RULES } from "./artifact-tables";
 import {
   age,
   answersOf,
@@ -118,6 +118,11 @@ describe.skipIf(!ADMIN_URL)("#2555 the sweep on a real database", () => {
         await rpc(name, "p_piece" in args ? { ...args, p_piece: 2 } : args),
     });
     await sweeps.run(event);
+
+    for (const page of sweeps.eventsOf(world.A)) {
+      await sweeps.run(page);
+    }
+
     expect(pieces).toBe(2);
   };
 
@@ -149,7 +154,7 @@ describe.skipIf(!ADMIN_URL)("#2555 the sweep on a real database", () => {
       expect(finding).toMatchObject({
         artifact_class: "run_staging",
         answer: "would_delete",
-        rule_version: 1,
+        rule_version: REVIEWED_RULES.version,
       });
       expect(finding?.size_bytes).toBeGreaterThan(100);
       await expect(stagingOf(id)).resolves.toBe(before);
@@ -157,8 +162,8 @@ describe.skipIf(!ADMIN_URL)("#2555 the sweep on a real database", () => {
       await expect(runsOf(db, world.A)).resolves.toEqual([
         {
           state: "finished",
-          seen_count: 1,
-          due_count: 1,
+          seen_count: 2,
+          due_count: 2,
           kept_count: 0,
           deleted_count: 0,
           failed_count: 0,
@@ -238,7 +243,7 @@ describe.skipIf(!ADMIN_URL)("#2555 the sweep on a real database", () => {
       expect(entry).toEqual({
         artifact_retention_class: "run_staging",
         size_bytes: finding?.size_bytes,
-        rule_version: 1,
+        rule_version: REVIEWED_RULES.version,
         verification_result: "confirmed_absent",
       });
       await expect(world.outcomes(s.id)).resolves.toHaveLength(3);
@@ -263,7 +268,7 @@ describe.skipIf(!ADMIN_URL)("#2555 the sweep on a real database", () => {
       await expect(runsOf(db, world.A)).resolves.toMatchObject([
         { deleted_count: 0 },
         { deleted_count: 1 },
-        { deleted_count: 0, due_count: 0 },
+        { deleted_count: 0, due_count: 1 },
       ]);
     });
 
@@ -319,11 +324,7 @@ describe.skipIf(!ADMIN_URL)("#2555 the sweep on a real database", () => {
       await expect(stagingOf(ready.id)).resolves.toBeGreaterThan(0);
       await expect(logOf(db, ready.id)).resolves.toEqual([]);
       await expect(
-        s.commands.confirm(s.caller(), {
-          operationId: randomUUID(),
-          importId: ready.id,
-          planRevision: 1,
-        }),
+        pressConfirm(s, ready.id, { planRevision: 1 }),
       ).resolves.toMatchObject({
         outcome: "refused",
         code: "changed_elsewhere",
@@ -426,6 +427,54 @@ describe.skipIf(!ADMIN_URL)("#2555 the sweep on a real database", () => {
       await expect(logOf(db, id)).resolves.toEqual([]);
     });
 
+    it("keeps an import that waits to start, and deletes its rows and its held rows 30 days after it stopped", async () => {
+      const { world, sweeps } = await setup();
+      await confirmedImport(world, peopleFile(3), 1);
+      const s = stage(world);
+      const people = knownPeople(s);
+      const mapped = await toColumns(s, fileOf(["Filled", "Fresh"]), 1);
+
+      const columns = saved(
+        await s.commands.confirmColumns(s.caller(), {
+          ...target(mapped),
+          columns: MATCHES,
+        }),
+      );
+
+      people.hide("Filled2x");
+      await checkRows(s, target(columns));
+      const { id } = mapped;
+
+      await expect(
+        pressConfirm(s, id, { planRevision: 1 }),
+      ).resolves.toMatchObject({ import: { status: "waiting_to_start" } });
+
+      await age(db, id, 400);
+      await sweeps.startDeleting("run_staging");
+      await sweeps.sweep();
+      await expect(stagingOf(id)).resolves.toBeGreaterThan(0);
+      await expect(logOf(db, id)).resolves.toEqual([]);
+
+      await expect(
+        countOf(db, T("held_rows"), "import_id = $1 and state = 'held'", [id]),
+      ).resolves.toBe(1);
+
+      await db.query(
+        `select tenant_guard.stop_import(i, 'check_out_of_date') from ${T("imports")} i where i.id = $1`,
+        [id],
+      );
+      await age(db, id, 29);
+      await sweeps.nextDay();
+      await sweeps.sweep();
+      await expect(stagingOf(id)).resolves.toBeGreaterThan(0);
+
+      await age(db, id, 2);
+      await sweeps.nextDay();
+      await sweeps.sweep();
+      await expect(stagingOf(id)).resolves.toBe(0);
+      await expect(logOf(db, id)).resolves.toHaveLength(1);
+    });
+
     it("keeps a draft whose check is running", async () => {
       const { world, sweeps } = await setup();
       const s = stage(world);
@@ -444,6 +493,9 @@ describe.skipIf(!ADMIN_URL)("#2555 the sweep on a real database", () => {
       await sweeps.sweep();
 
       await expect(answersOf(db, mapped.id)).resolves.toEqual(["in_use"]);
+      await expect(answersOf(db, mapped.file?.id ?? "")).resolves.toEqual([
+        "in_use",
+      ]);
       await expect(
         countOf(db, T("imports"), "id = $1", [mapped.id]),
       ).resolves.toBe(1);
@@ -467,11 +519,7 @@ describe.skipIf(!ADMIN_URL)("#2555 the sweep on a real database", () => {
       await checkRows(s, target(columns));
       const { id } = mapped;
 
-      const confirmed = await s.commands.confirm(s.caller(), {
-        operationId: randomUUID(),
-        importId: id,
-        planRevision: 1,
-      });
+      const confirmed = await pressConfirm(s, id, { planRevision: 1 });
 
       expect(confirmed.outcome).toBe("recorded");
 
@@ -491,6 +539,9 @@ describe.skipIf(!ADMIN_URL)("#2555 the sweep on a real database", () => {
       await sweeps.sweep();
 
       await expect(answersOf(db, id)).resolves.toEqual(["waiting_for_review"]);
+      await expect(answersOf(db, mapped.file?.id ?? "")).resolves.toEqual([
+        "waiting_for_review",
+      ]);
       await expect(stagingOf(id)).resolves.toBeGreaterThan(0);
 
       await db.query(
@@ -570,7 +621,7 @@ describe.skipIf(!ADMIN_URL)("#2555 the sweep on a real database", () => {
       await age(db, id, 31);
       await sweeps.startDeleting("run_staging");
       await db.query(
-        "create or replace function private.imports_deletion_rule_version() returns integer language sql immutable set search_path = '' as 'select 2'",
+        `create or replace function private.imports_deletion_rule_version() returns integer language sql immutable set search_path = '' as 'select ${REVIEWED_RULES.version + 1}'`,
       );
       const staging = async () => (await sweeps.settings()).get("run_staging");
 
@@ -586,8 +637,11 @@ describe.skipIf(!ADMIN_URL)("#2555 the sweep on a real database", () => {
 
       await expect(stagingOf(id)).resolves.toBeGreaterThan(0);
       await expect(findingsOf(db, id)).resolves.toMatchObject([
-        { answer: "would_delete", rule_version: 1 },
-        { answer: "would_delete", rule_version: 2 },
+        { answer: "would_delete", rule_version: REVIEWED_RULES.version },
+        {
+          answer: "would_delete",
+          rule_version: REVIEWED_RULES.version + 1,
+        },
       ]);
 
       await expect(staging()).resolves.toMatchObject({
@@ -644,7 +698,7 @@ describe.skipIf(!ADMIN_URL)("#2555 the sweep on a real database", () => {
       ]);
       await expect(runsOf(db, world.A)).resolves.toMatchObject([
         {},
-        { state: "finished", due_count: 1, deleted_count: 0 },
+        { state: "finished", due_count: 2, deleted_count: 0 },
       ]);
     });
 

@@ -57,6 +57,7 @@ export type GiftOptions = {
   anchorDay?: number;
   timeZone?: string;
   status?: string;
+  startedDaysAgo?: number;
 };
 
 export async function rowsOf(db: Client, sql: string, params: unknown[] = []) {
@@ -118,6 +119,7 @@ export async function skippableGift(
 ): Promise<Gift> {
   const { A, B } = options.sides ?? (await seedTwoTenants(db));
   const timeZone = options.timeZone ?? "UTC";
+  const startedDaysAgo = options.startedDaysAgo ?? 40;
 
   const anchorDay =
     options.anchorDay ?? Math.min(Number(dayFrom(10).slice(8)), 28);
@@ -164,8 +166,8 @@ export async function skippableGift(
   await rowsOf(
     db,
     `INSERT INTO public.recurring_schedule_epochs(tenant_id,cohort_id,epoch_num,cadence,giving_tz,anchor_date,anchor_day,effective_date)
-     VALUES ($1,$2,1,'monthly',$4,current_date-40,$3,current_date-40)`,
-    [A.tenant, cohort, anchorDay, timeZone],
+     VALUES ($1,$2,1,'monthly',$4,(now() at time zone 'UTC')::date-$5::integer,$3,(now() at time zone 'UTC')::date-$5::integer)`,
+    [A.tenant, cohort, anchorDay, timeZone, startedDaysAgo],
   );
   await rowsOf(
     db,
@@ -190,8 +192,8 @@ export async function skippableGift(
     await rowsOf(
       db,
       `INSERT INTO public.recurring_line_terms(tenant_id,group_id,line_id,term_rev,version_num,fund_id,missionary_id,is_fee_cover,amount_cents,effective_date,by_kind,created_at)
-       VALUES ($1,$2,$3,1,1,$4,$5,false,$6,current_date-40,'intake',now()-interval '40 days')`,
-      [A.tenant, group, id, fund, worker, cents],
+       VALUES ($1,$2,$3,1,1,$4,$5,false,$6,(now() at time zone 'UTC')::date-$7::integer,'intake',now()-pg_catalog.make_interval(days => $7::integer))`,
+      [A.tenant, group, id, fund, worker, cents, startedDaysAgo],
     );
     await rowsOf(
       db,
@@ -324,7 +326,7 @@ export async function answerSkip(
 }
 
 export function invoiceFor(
-  gift: Gift,
+  gift: Pick<Gift, "customer" | "sub" | "lines">,
   date: string,
   id = sid("in"),
   lines = gift.lines,
@@ -502,13 +504,13 @@ export async function dateSkip(
   await rowsOf(
     db,
     `UPDATE public.recurring_provider_ops
-        SET req_params=jsonb_set(req_params,'{change,date}',to_jsonb((current_date-$2::integer)::text))
+        SET req_params=jsonb_set(req_params,'{change,date}',to_jsonb(((now() at time zone 'UTC')::date-$2::integer)::text))
       WHERE id=$1`,
     [op, daysAgo],
   );
   await rowsOf(
     db,
-    `UPDATE public.recurring_occurrences SET scheduled_date=current_date-$3::integer
+    `UPDATE public.recurring_occurrences SET scheduled_date=(now() at time zone 'UTC')::date-$3::integer
       WHERE tenant_id=$1 AND id=(SELECT (req_params->>'occurrence_id')::uuid FROM public.recurring_provider_ops WHERE id=$2)`,
     [gift.side.tenant, op, daysAgo],
   );

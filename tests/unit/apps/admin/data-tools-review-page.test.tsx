@@ -3,7 +3,10 @@
 import { cleanup, fireEvent, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { REASON_WORDS } from "../../../../packages/api/src/admin/imports-migration/import-words";
+import {
+  alsoFromService,
+  REASON_WORDS,
+} from "../../../../packages/api/src/admin/imports-migration/import-words";
 import {
   answer,
   button,
@@ -28,6 +31,7 @@ import {
   startReadingAgain,
   waiting,
   waitingRow,
+  NO_OUTCOMES,
 } from "./review-page-fixture";
 import type { ReviewServer } from "./review-page-fixture";
 
@@ -339,7 +343,7 @@ describe("#2561 the rows of one group", () => {
     const newer = importWith({ new: 1 }, { revision: 9 });
     server.shows({
       ...newer,
-      plan: { revision: 3, rows: 1, new: 1, needsFixing: 0 },
+      plan: { revision: 3, rows: 1, new: 1, updates: 0, needsFixing: 0 },
     });
     await press(button("Try again"));
     await press(link(/^New/));
@@ -565,6 +569,60 @@ describe("#2561 a decision for one row", () => {
         .map(({ textContent }) => textContent),
     ).toEqual(["Add as a new person", "Leave out"]);
   });
+
+  it("names the address from a change-of-address service beside another reason", async () => {
+    waiting(
+      server,
+      waitingRow(5, { address: REASON_WORDS.address_from_service }),
+      waitingRow(6),
+    );
+    server.on("GET rows", () =>
+      answer(
+        pageOf(
+          [
+            waitingRow(5, { address: REASON_WORDS.address_from_service }),
+            waitingRow(6),
+          ],
+          {
+            reasons: REASONS.map((reason, index) =>
+              index === 0
+                ? { ...reason, address: alsoFromService(12) }
+                : reason,
+            ),
+          },
+        ),
+      ),
+    );
+    await openReview(server, "?group=needs_decision");
+
+    const { happened } = REASON_WORDS.address_from_service;
+    const both = rowNamed(5).textContent;
+    expect(both).toContain(REASON_WORDS.email_in_use.happened);
+    expect(both).toContain(happened);
+    expect(both.indexOf(happened)).toBeLessThan(
+      both.indexOf("Add as a new person"),
+    );
+    expect(rowNamed(6).textContent).not.toContain(happened);
+
+    const said =
+      "12 of these rows also have an address from a change-of-address service.";
+
+    expect(screen.getAllByText(said)).toHaveLength(1);
+    await press(button("Add as a new person: 240 rows"));
+    expect(screen.getByRole("alertdialog").textContent).toContain(said);
+  });
+
+  it.each([false, true])(
+    "says how many people fit a row, and nothing about one person (values hidden: %s)",
+    async (hidden) => {
+      const fits = "2 people in Asym fit this row.";
+      waiting(server, waitingRow(5, { fits }), waitingRow(9));
+      await openReview(server, "?group=needs_decision", hidden);
+
+      expect(within(rowNamed(5)).getByText(fits)).toBeDefined();
+      expect(within(rowNamed(9)).queryByText(/fit this row/)).toBeNull();
+    },
+  );
 
   it("sends the decision the page showed, then goes to the next row, and to the heading after the last", async () => {
     waiting(server, waitingRow(5), waitingRow(9));
@@ -905,7 +963,7 @@ describe("#2561 Confirm on the review", () => {
       ),
     );
     await press(button("Try again"));
-    server.on("POST confirm", () => answer(saved(9)));
+    server.on("POST confirm", () => answer({ ...saved(9), started: true }));
     await press(button("Add 1 person"));
     expect(server.askedFor("POST confirm")).toMatchObject([
       { sent: { planRevision: 2 } },
@@ -922,7 +980,7 @@ describe("#2561 the results", () => {
         {
           status: { code: "done", label: "Done" },
           confirmed: true,
-          outcomes: { written: 1, notWritten: 2 },
+          outcomes: { ...NO_OUTCOMES, written: 1, notWritten: 2 },
           prepared: { ...PREPARED, fields: [] },
         },
       ),
@@ -934,6 +992,7 @@ describe("#2561 the results", () => {
             row: 4,
             happened: "This person couldn't be added.",
             nextStep: "Add them in the People list.",
+            notes: [],
           },
         ],
         nextAfterRow: null,
