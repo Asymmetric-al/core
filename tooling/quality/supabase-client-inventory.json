@@ -12542,7 +12542,16 @@
   {
     "file": "tests/unit/acceptance/issue-2671/n6-staff-session.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 476,
+    "line": 454,
+    "column": 27,
+    "kind": "call",
+    "name": "as",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/acceptance/issue-2671/n6-staff-session.postgrest.acceptance.test.ts",
+    "scope": "test",
+    "line": 480,
     "column": 31,
     "kind": "call",
     "name": "as",
@@ -12551,7 +12560,16 @@
   {
     "file": "tests/unit/acceptance/issue-2671/n6-staff-session.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 499,
+    "line": 493,
+    "column": 27,
+    "kind": "call",
+    "name": "as",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/acceptance/issue-2671/n6-staff-session.postgrest.acceptance.test.ts",
+    "scope": "test",
+    "line": 515,
     "column": 22,
     "kind": "call",
     "name": "as",
