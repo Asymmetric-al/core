@@ -15,6 +15,8 @@ import { useId } from "react";
 
 import { inDollars } from "./amounts";
 import { counted } from "./bank-words";
+import { FieldLink } from "./books-form";
+import { CHOOSE_A_FUND } from "./fund-mapping-words";
 import { Day } from "./moment";
 import { disputeId, disputesId } from "./opening-missing";
 import {
@@ -271,6 +273,10 @@ export function OpenDisputes({
     return null;
   }
 
+  const usesProgramFunds = openDisputes.some(({ parts }) =>
+    parts.some((part) => part.withoutProgramFund !== undefined),
+  );
+
   return (
     <section aria-labelledby={headingId} className="flex flex-col gap-2">
       <div className="flex flex-col gap-1">
@@ -284,8 +290,12 @@ export function OpenDisputes({
         <p className="text-sm text-muted-foreground">
           The payment provider keeps this money back until each dispute is
           decided. For each fund, add a line with the account for disputed
-          gifts, exactly this amount as a debit, and the gift. If your old books
-          don’t show it, its closing balance is 0. Asym doesn’t add it for you.
+          gifts, exactly this amount as a debit, and the gift.{" "}
+          {usesProgramFunds
+            ? "Money toward a missionary counts for the fund you chose for them. "
+            : null}
+          If your old books don’t show it, its closing balance is 0. Asym
+          doesn’t add it for you.
         </p>
       </div>
       <ul
@@ -332,10 +342,21 @@ export function OpenDisputes({
               <ul className="flex flex-col gap-1 pl-4">
                 {dispute.parts.map((part) => (
                   <li
-                    key={part.fundId ?? String(part.ofOneWorker)}
+                    key={
+                      part.fundId ??
+                      String(part.withoutProgramFund ?? part.ofOneWorker)
+                    }
                     className="wrap-anywhere tabular-nums"
                   >
-                    {disputePartName(part, nameOf)}: {disputePartWords(part)}
+                    <span>
+                      {disputePartName(part, nameOf)}: {disputePartWords(part)}
+                    </span>
+                    {part.withoutProgramFund ? (
+                      <>
+                        {" "}
+                        <FieldLink {...CHOOSE_A_FUND} />
+                      </>
+                    ) : null}
                   </li>
                 ))}
               </ul>

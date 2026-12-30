@@ -28,6 +28,7 @@ import type {
   BooksPreparation,
 } from "../../../../../packages/api/src/admin/accounting/answer";
 import type { AccountKind } from "../../../../../packages/api/src/admin/accounting/chart-answer";
+import type { FundMapping } from "../../../../../packages/api/src/admin/accounting/mapping-answer";
 import type { ChartEntry } from "../../../../../packages/api/src/admin/accounting/native-choices";
 import type { OpeningReview } from "../../../../../packages/api/src/admin/accounting/opening-answer";
 import type {
@@ -171,6 +172,7 @@ interface World {
   fileStarting: Response | null;
   fileKeeping: Response | null;
   fileKeptThenLost: boolean;
+  mapping: FundMapping | null;
 }
 
 const usual = (): World => ({
@@ -184,6 +186,7 @@ const usual = (): World => ({
   fileStarting: null,
   fileKeeping: null,
   fileKeptThenLost: false,
+  mapping: null,
 });
 
 let world = usual();
@@ -440,6 +443,18 @@ function post(url: string, init: RequestInit) {
     throw new Error(JSON.stringify(parsed.error.issues));
   }
 
+  if (url === `${URL_OF}/mapping` && world.mapping) {
+    world.mapping = { ...world.mapping, version: 1 };
+    world.review = {};
+
+    return Response.json({
+      outcome: "applied",
+      legalEntityId: ENTITY,
+      version: 1,
+      effectiveFrom: "2026-12-24T10:00:00Z",
+    });
+  }
+
   decide(url, decisionSchema.parse(bodyOf(init)));
 
   return Response.json({
@@ -468,6 +483,10 @@ function answer(url: string, init?: RequestInit) {
 
   if (url === `${URL_OF}/policy`) {
     return Response.json({ state: "blocked", reason: "setup_not_started" });
+  }
+
+  if (url === `${URL_OF}/mapping` && world.mapping) {
+    return Response.json({ state: "found", mapping: world.mapping });
   }
 
   if (url === `${URL_OF}/chart`) {
@@ -2394,12 +2413,15 @@ describe("AL-3702: what the page says about an opening", () => {
 
   type Dispute = OpeningReview["openDisputes"][number];
 
-  const partOf = (
-    given: Partial<Dispute["parts"][number]> = {},
-  ): Dispute["parts"][number] => ({
+  type ProgramPart = Extract<
+    Dispute["parts"][number],
+    { withoutProgramFund: boolean }
+  >;
+
+  const partOf = (given: Partial<ProgramPart> = {}): ProgramPart => ({
     fundId: WELLS,
     fundName: "Wells",
-    ofOneWorker: false,
+    withoutProgramFund: false,
     amount: 7500,
     carried: 0,
     ...given,
@@ -2497,7 +2519,10 @@ describe("AL-3702: what the page says about an opening", () => {
     expect(view.getByText(LETTER)).toBeTruthy();
   });
 
-  it("says that money for individual workers can't open, without the fund or the worker", async () => {
+  const NO_FUND_YET =
+    "Gift of November 3, 2025. $30.00 of this dispute is for a missionary who has no fund for their gifts yet, or whose fund is closed.";
+
+  it("keeps the earlier draft readable without asking for a fund the old books cannot use", async () => {
     keep(COMPLETE);
     world.review = {
       findings: [
@@ -2506,28 +2531,167 @@ describe("AL-3702: what the page says about an opening", () => {
       openDisputes: [
         disputeOn({
           parts: [
-            partOf({ amount: 4500, carried: 4500 }),
-            partOf({
+            {
+              fundId: WELLS,
+              fundName: "Wells",
+              ofOneWorker: false,
+              amount: 4500,
+              carried: 4500,
+            },
+            {
               fundId: null,
               fundName: null,
               ofOneWorker: true,
               amount: 3000,
-            }),
+              carried: 0,
+            },
           ],
         }),
       ],
     };
+
     const view = await opening();
-    expect(
-      view.getByRole("link", {
-        name: "Gift of November 3, 2025. $30.00 of an open dispute is money for individual workers. Opening balances can’t hold such money yet, so these books can’t open with it.",
-      }),
-    ).toBeTruthy();
+
     expect(view.getByText("Wells: $45.00, all on your lines")).toBeTruthy();
     expect(
       view.getByText(
         "For individual workers: $30.00, which opening balances can’t hold yet",
       ),
+    ).toBeTruthy();
+    expect(
+      view.getByRole("link", {
+        name: /\$30\.00 of an open dispute is money for individual workers/u,
+      }),
+    ).toBeTruthy();
+    expect(
+      view.queryByText(/Money toward a missionary counts for the fund/u),
+    ).toBeNull();
+    expect(view.queryByRole("link", { name: "Choose a fund" })).toBeNull();
+  });
+
+  const toMissionary = {
+    findings: [
+      finding("dispute_without_program_fund", {
+        amount: 3000,
+        reference: LETTER,
+      }),
+    ],
+    openDisputes: [
+      disputeOn({
+        parts: [
+          partOf({ amount: 4500, carried: 4500 }),
+          partOf({
+            fundId: null,
+            fundName: null,
+            withoutProgramFund: true,
+            amount: 3000,
+          }),
+        ],
+      }),
+    ],
+  };
+
+  it("asks for a fund for a missionary's share of a dispute, without saying whose it is", async () => {
+    keep(COMPLETE);
+    world.review = toMissionary;
+    const view = await opening();
+    expect(view.getByRole("link", { name: NO_FUND_YET })).toBeTruthy();
+    expect(view.getByText("Wells: $45.00, all on your lines")).toBeTruthy();
+    expect(
+      view.getByText("No open fund chosen: $30.00, on no line yet"),
+    ).toBeTruthy();
+    expect(
+      view.getByText(/Money toward a missionary counts for the fund/u),
+    ).toBeTruthy();
+    expect(view.queryByText(/can’t hold/u)).toBeNull();
+  });
+
+  it("leads from the missing thing and from the dispute to the funds for missionaries", async () => {
+    keep(COMPLETE);
+    world.review = toMissionary;
+    const view = await opening();
+    const links = view.getAllByRole("link", { name: "Choose a fund" });
+    expect(links).toHaveLength(2);
+
+    for (const link of links) {
+      link.focus();
+      expect(document.activeElement).toBe(link);
+      fireEvent.click(link);
+      expect(document.activeElement?.tagName).toBe("H2");
+      expect(document.activeElement?.textContent).toBe(
+        "Funds for your missionaries",
+      );
+    }
+  });
+
+  it("offers the way to the funds once, however many disputes need one", async () => {
+    keep(COMPLETE);
+    world.review = {
+      findings: Array.from({ length: 12 }, () => toMissionary.findings).flat(),
+      openDisputes: [],
+    };
+    const view = await opening();
+    expect(view.getAllByRole("link", { name: "Choose a fund" })).toHaveLength(
+      1,
+    );
+  });
+
+  it("reads the opening again once a mapping is used, so that what was missing is gone", async () => {
+    keep(COMPLETE);
+    world.review = toMissionary;
+    world.mapping = {
+      legalEntityId: ENTITY,
+      books: "being_prepared",
+      openingDate: "2026-01-01",
+      policyConfirmed: true,
+      version: 0,
+      missionaries: [],
+      funds: [],
+      versions: [],
+    };
+    const view = await opening();
+    expect(view.getByRole("link", { name: NO_FUND_YET })).toBeTruthy();
+
+    const funds = within(
+      await within(document.body).findByRole("region", {
+        name: "Funds for your missionaries",
+      }),
+    );
+
+    click(funds, "Review and use this mapping");
+    click(funds, "Use this mapping");
+    await view.findByText("The balances are complete");
+    expect(view.queryByRole("link", { name: NO_FUND_YET })).toBeNull();
+    expect(view.queryByRole("link", { name: "Choose a fund" })).toBeNull();
+  });
+
+  it("offers no way to the funds when no dispute needs one", async () => {
+    keep(COMPLETE);
+    world.review = { findings: [notCarried], openDisputes: [disputeOn()] };
+    const view = await opening();
+    expect(view.queryByRole("link", { name: "Choose a fund" })).toBeNull();
+  });
+
+  it("does not suggest changing the mapping for an unrelated fund", async () => {
+    keep(COMPLETE);
+    world.review = { findings: [finding("gift_of_other_fund", { line: 1 })] };
+    const view = await opening();
+    expect(
+      view.getByRole("link", {
+        name: "Line 1: This gift didn’t go to this fund.",
+      }),
+    ).toBeTruthy();
+    expect(view.queryByRole("link", { name: "Choose a fund" })).toBeNull();
+  });
+
+  it("explains why the line on a missionary’s own fund cannot open", async () => {
+    keep(COMPLETE);
+    world.review = { findings: [finding("fund_of_one_worker", { line: 1 })] };
+    const view = await opening();
+    expect(
+      view.getByRole("link", {
+        name: "Line 1: This fund serves one worker. These books can’t open with a balance in that fund.",
+      }),
     ).toBeTruthy();
   });
 
