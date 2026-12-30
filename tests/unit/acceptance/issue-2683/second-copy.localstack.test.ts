@@ -37,6 +37,7 @@ import {
 import { storeReceiptFileIfAbsent } from "../../../../packages/api/src/storage/receipt-file-store";
 import { isLoopbackDatabaseUrl } from "../../../../packages/env/src/database-url.mjs";
 import { endClean, seeded } from "../issue-2681/wp8a-p2r1a-harness";
+import { staff } from "../issue-2681/wp8a-rest1-harness";
 import { receiptFiles } from "../issue-2681/wp8b-3-mail-file-fixture";
 
 const API = process.env.STORED_FILES_IT_URL ?? "";
@@ -378,39 +379,40 @@ describe.skipIf(!READY)(
       assert.isNull(error);
     }
 
-    const authOf = (tenantId: string): AuthenticatedContext => {
-      const userId = randomUUID();
-
-      return {
-        userId,
-        email: "al2683@example.test",
-        tenantId,
-        role: "admin",
-        profileId: userId,
-        isAuthenticated: true,
-        memberships: [
-          {
-            tenantId,
-            role: "staff",
-            staffRole: "development",
-            isActive: true,
-            isTenantAdmin: false,
-          },
-        ],
-        assignment: {
-          assignmentId: randomUUID(),
-          userId,
+    const authOf = (
+      tenantId: string,
+      userId: string = randomUUID(),
+      assignmentId: string = randomUUID(),
+    ): AuthenticatedContext => ({
+      userId,
+      email: "al2683@example.test",
+      tenantId,
+      role: "admin",
+      profileId: userId,
+      isAuthenticated: true,
+      memberships: [
+        {
           tenantId,
-          revision: "rev-1",
-          membershipRole: "staff",
+          role: "staff",
           staffRole: "development",
+          isActive: true,
           isTenantAdmin: false,
         },
-      };
-    };
+      ],
+      assignment: {
+        assignmentId,
+        userId,
+        tenantId,
+        revision: "rev-1",
+        membershipRole: "staff",
+        staffRole: "development",
+        isTenantAdmin: false,
+      },
+    });
 
     async function uploadImage(tenantId: string, green: number) {
-      const auth = authOf(tenantId);
+      const editor = await staff(db, { tenant: tenantId }, "development");
+      const auth = authOf(tenantId, editor.user, editor.assignment);
       const assetId = randomUUID();
 
       const image = await sharp({
@@ -438,7 +440,7 @@ describe.skipIf(!READY)(
         });
 
       expect(error).toBeNull();
-      const asset = await finalizeMediaUpload(auth, { assetId });
+      const asset = await finalizeMediaUpload(auth, { assetId, lane: "cms" });
       expect(asset.status).toBe("ready");
       assert.isNotNull(asset.masterKey);
       media.set(assetId, asset.masterKey);

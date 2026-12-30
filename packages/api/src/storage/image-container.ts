@@ -20,11 +20,18 @@ const PNG_ANIMATION_CHUNKS = new Set(["acTL", "fcTL", "fdAT"]);
 const WEBP_ANIMATION_CHUNKS = new Set(["ANIM", "ANMF"]);
 const WEBP_ANIMATION_FLAG = 0x02;
 
+export class AnimatedImageError extends ApiHttpError {
+  constructor() {
+    super(
+      415,
+      "Animated images are not allowed; upload a still JPEG, PNG or WebP",
+    );
+    this.name = "AnimatedImageError";
+  }
+}
+
 function refuseAnimation(): never {
-  throw new ApiHttpError(
-    415,
-    "Animated images are not allowed; upload a still JPEG, PNG or WebP",
-  );
+  throw new AnimatedImageError();
 }
 
 function isAsciiLetter(byte: number): boolean {
@@ -298,27 +305,32 @@ function parseStrictJpeg(rawBytes: Buffer): VerifiedImageContainer {
   return { mimeType: "image/jpeg", width, height };
 }
 
-export function validateStrictImageContainer(
-  rawBytes: Buffer,
-): VerifiedImageContainer {
-  let container: VerifiedImageContainer;
+export function imageHeaderType(rawBytes: Buffer): MediaMimeType | null {
+  if (rawBytes.subarray(0, 8).equals(PNG_SIGNATURE)) {
+    return "image/png";
+  }
 
   if (
-    rawBytes.byteLength >= 8 &&
-    rawBytes.subarray(0, 8).equals(PNG_SIGNATURE)
-  ) {
-    container = parseStrictPng(rawBytes);
-  } else if (
-    rawBytes.byteLength >= 12 &&
     rawBytes.toString("ascii", 0, 4) === "RIFF" &&
     rawBytes.toString("ascii", 8, 12) === "WEBP"
   ) {
+    return "image/webp";
+  }
+
+  return rawBytes[0] === 0xff && rawBytes[1] === 0xd8 ? "image/jpeg" : null;
+}
+
+export function validateStrictImageContainer(
+  rawBytes: Buffer,
+): VerifiedImageContainer {
+  const type = imageHeaderType(rawBytes);
+  let container: VerifiedImageContainer;
+
+  if (type === "image/png") {
+    container = parseStrictPng(rawBytes);
+  } else if (type === "image/webp") {
     container = parseStrictWebp(rawBytes);
-  } else if (
-    rawBytes.byteLength >= 2 &&
-    rawBytes[0] === 0xff &&
-    rawBytes[1] === 0xd8
-  ) {
+  } else if (type === "image/jpeg") {
     container = parseStrictJpeg(rawBytes);
   } else {
     throw new ApiHttpError(

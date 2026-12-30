@@ -13,6 +13,7 @@ export const CONNECTED_ACCOUNT = /^acct_[A-Za-z0-9]+$/;
 export const PAYMENT_INTENT_ID = /^pi_[A-Za-z0-9]+$/;
 export const REFUND_ID = /^re_[A-Za-z0-9]+$/;
 export const ERROR_CODE = /^[a-z][a-z0-9_]{0,63}$/;
+const CHARGE_ID = /^ch_[A-Za-z0-9]+$/;
 const CENTS = /^(0|[1-9][0-9]*)$/;
 
 export function retryDelaySeconds(attempt: number): number {
@@ -119,6 +120,7 @@ export const listedRefund = z.object({
   id: z.string().regex(REFUND_ID),
   object: z.literal("refund"),
   payment_intent: z.string().regex(PAYMENT_INTENT_ID),
+  charge: z.string().regex(CHARGE_ID).nullable().default(null),
   currency: z.string().regex(/^[a-z]{3}$/),
   amount: positiveInteger,
   status: z.enum([

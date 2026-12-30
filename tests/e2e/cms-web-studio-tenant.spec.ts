@@ -1,8 +1,4 @@
-import {
-  expect as baseExpect,
-  errors as playwrightErrors,
-  test,
-} from "@playwright/test";
+import { expect as baseExpect, test } from "@playwright/test";
 import type {
   APIResponse,
   BrowserContext,
@@ -20,6 +16,8 @@ import { adminBaseURL } from "./base-urls";
 import {
   bodyFromPageCopy,
   copyFetchBodies,
+  pairAnswers,
+  takeCopies,
   trackOpenDocument,
 } from "./helpers/received-bodies";
 import { organizationLabel, TENANTS } from "./helpers/tenant-address";
@@ -608,6 +606,7 @@ async function expectNoStoredTitle(page: Page, stamp: string, where: string) {
 }
 
 const BODY_READ_LIMIT = 30_000;
+const COPY_READ_LIMIT = 5000;
 
 async function readBody(
   response: PlaywrightResponse,
@@ -634,27 +633,6 @@ async function readBody(
   } finally {
     clearTimeout(timer);
   }
-}
-
-async function takePageCopies(page: Page) {
-  await page
-    .waitForFunction(
-      () => (window.__asymReceived ?? []).every((copy) => copy.done),
-      undefined,
-      { timeout: 5000 },
-    )
-    .catch((error: unknown) => {
-      if (!(error instanceof playwrightErrors.TimeoutError)) {
-        throw error;
-      }
-    });
-
-  return await page.evaluate(() => {
-    const copies = (window.__asymReceived ?? []).map((copy) => ({ ...copy }));
-    window.__asymReceived = [];
-
-    return copies;
-  });
 }
 
 async function switchRecordingResponses(
@@ -819,20 +797,15 @@ async function switchRecordingResponses(
       .toEqual([]);
     bodies.push(...(await Promise.all(reads.splice(0))));
 
-    const copies = await takePageCopies(page);
+    const paired = await pairAnswers({
+      answered: () => fetched.splice(0),
+      copies: () => page.evaluate(takeCopies, COPY_READ_LIMIT),
+      limit: COPY_READ_LIMIT,
+    });
 
-    for (const response of fetched.splice(0)) {
-      const at = copies.findIndex(
-        (copy) => `${copy.method} ${copy.url}` === response.key,
-      );
+    bodies.push(...paired.bodies);
 
-      const [copy] = at === -1 ? [] : copies.splice(at, 1);
-      bodies.push(
-        bodyFromPageCopy({ url: response.url, status: response.status }, copy),
-      );
-    }
-
-    for (const copy of copies) {
+    for (const copy of paired.unclaimed) {
       if (recorded(copy.url)) {
         bodies.push(
           bodyFromPageCopy(
@@ -1413,13 +1386,15 @@ test("@cms once the person no longer holds the selected membership, the next pag
   expect(rest.headers()["x-asym-web-studio-refusal"]).toBe("no_selection");
   // The cookie still names the revoked row; it selects nothing, and nothing
   // falls back to the organization that is left.
-  await page.goto(`${base}/web-studio/collections/pages`);
-  await expect(page).toHaveURL(/\/web-studio\/organization\?next=/);
+  const next = await page.context().newPage();
+  await next.goto(`${base}/web-studio/collections/pages`);
+  await expect(next).toHaveURL(/\/web-studio\/organization\?next=/);
   // Only the organizations' options, in the chooser's main region: since the
   // join, development tools add their own "Open …" buttons beside it.
   await expect(
-    page.getByRole("main").getByRole("button", { name: /^Open / }),
+    next.getByRole("main").getByRole("button", { name: /^Open / }),
   ).toHaveCount(1);
+  await next.close();
 });
 
 test("@cms stub only: the admin proxy refreshes an expired session on a Web Studio REST call", async ({
@@ -3468,8 +3443,12 @@ test("@cms the upload dialog fits a short viewport and 200% zoom: each field and
       dialog.getByRole("button", { name: "Cancel" }),
       dialog.getByRole("button", { name: "Upload", exact: true }),
     ]) {
-      await control.scrollIntoViewIfNeeded();
-      await expect(control).toBeInViewport({ ratio: 1 });
+      await expect(async () => {
+        await control.evaluate((element) =>
+          element.scrollIntoView({ block: "center" }),
+        );
+        await expect(control).toBeInViewport({ ratio: 1, timeout: 1000 });
+      }).toPass({ timeout: 30_000 });
     }
   }
 });

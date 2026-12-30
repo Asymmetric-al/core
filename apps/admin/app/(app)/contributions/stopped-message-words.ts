@@ -1,4 +1,7 @@
-import type { ParkedProviderMessage } from "@asym/database/types";
+import type {
+  KnownRefundOfMessage,
+  ParkedProviderMessage,
+} from "@asym/database/types";
 
 import { parkedMoney } from "./parked-money";
 
@@ -52,7 +55,7 @@ const causes = new Map<string, string>([
   ["refund_in_flight", "Core is still making a refund on this gift."],
   [
     "total_incomplete",
-    "The refunds Core holds for this payment don't add up to this total.",
+    "The refunds Core holds that were paid back by then don't add up to this total.",
   ],
   [
     "settled_otherwise",
@@ -79,12 +82,12 @@ const steps = new Map<string, string>([
   ["refund_in_flight", "Wait until that refund is done, then try again."],
   [
     "total_incomplete",
-    `Check which refund is missing on the gift. Once Core holds it, try again. If none is missing, support has to look at it.`,
+    "Compare the gift with Stripe. If a refund is missing, wait for Core to record it. If none is missing or you can't tell which refunds make up this total, ask support to review it.",
   ],
 ]);
 
 const settleSteps: Record<
-  NonNullable<ParkedProviderMessage["settle"]>,
+  Exclude<NonNullable<ParkedProviderMessage["settle"]>, "refunds_fit">,
   string
 > = {
   already_recorded: "Settle it. Nothing changes on the gift.",
@@ -126,7 +129,7 @@ const nouns: Record<ParkedProviderMessage["what"], string> = {
 const refundStates = new Map([
   ["confirmed", "paid back"],
   ["pending", "on its way"],
-  ["failed", "failed"],
+  ["failed", "failed or canceled"],
 ]);
 
 const disputeStates = new Map([
@@ -144,7 +147,9 @@ function held(message: ParkedProviderMessage): string {
   const { core } = message;
 
   if (!core) {
-    return "Core holds nothing of it.";
+    return message.what === "refund_total"
+      ? "None of the refunds Core recorded for this payment counts as paid back."
+      : "Core holds nothing of it.";
   }
 
   const amount = parkedMoney(core.amount, core.currency);
@@ -166,11 +171,13 @@ function held(message: ParkedProviderMessage): string {
   }
 
   if (message.what === "refund_total" && core.state === "failed") {
-    return `Core holds these refunds. One of them failed after this message.${amount ? ` Still paid back: ${amount}.` : ""}`;
+    return `Core holds these refunds. One of them failed or was canceled after this message.${amount ? ` Still paid back today: ${amount}.` : ""}`;
   }
 
   if (message.what === "refund_total") {
-    return `Core holds as paid back for this payment${sum}.`;
+    return amount
+      ? `Core holds as paid back for this payment today: ${amount}.`
+      : "Core holds refunds of this payment as paid back today.";
   }
 
   const [noun, states] =
@@ -183,9 +190,72 @@ function held(message: ParkedProviderMessage): string {
   return `Core holds this ${noun}${state ? ` as ${state}` : ""}${sum}.${elsewhere(message)}`;
 }
 
-function nextStep(message: ParkedProviderMessage): string {
+type DayWords = (at: string) => string;
+
+function namedRefunds(
+  refunds: KnownRefundOfMessage[],
+  currency: string | undefined,
+  day: DayWords,
+) {
+  const named = refunds.map((one) => {
+    const amount = parkedMoney(one.amount, currency);
+    const state = refundStates.get(one.state) ?? "in a state Core can't name";
+
+    return `${amount ? `of ${amount} ` : ""}${one.on ? `on ${day(one.on)} ` : ""}(${state})`;
+  });
+
+  const list = [named.slice(0, -1).join(", "), named.at(-1)]
+    .filter(Boolean)
+    .join(" and ");
+
+  return `${named.length === 1 ? "refund" : "refunds"} ${list}`;
+}
+
+function fittingRefunds(message: ParkedProviderMessage, day: DayWords) {
+  const { countedRefunds = [], otherRefunds = [], currency } = message;
+  const fits = `This total fits the ${namedRefunds(countedRefunds, currency, day)}.`;
+
+  const others =
+    otherRefunds.length > 0
+      ? ` Core also knows the ${namedRefunds(otherRefunds, currency, day)}, which this total doesn't count.`
+      : "";
+
+  return `${fits}${others} Check in Stripe that each refund on this payment matches exactly one shown here by amount and status. Compare the dates where shown. Settle only if both lists match in full. Nothing changes on the gift.`;
+}
+
+function causeOf(message: ParkedProviderMessage, day: DayWords) {
+  const cause = causes.get(message.cause) ?? UNKNOWN_CAUSE;
+
+  if (message.returnedBy && message.cause === "total_incomplete") {
+    const { amount, failedAt } = message.returnedBy;
+    const money = parkedMoney(amount, message.currency);
+
+    return `A refund ${money ? `of ${money} ` : ""}failed or was canceled${failedAt ? ` on ${day(failedAt)}` : ""}. ${cause}`;
+  }
+
+  return cause;
+}
+
+function nextStep(message: ParkedProviderMessage, day: DayWords): string {
+  if (message.settle === "refunds_fit") {
+    return fittingRefunds(message, day);
+  }
+
   if (message.settle) {
     return settleSteps[message.settle];
+  }
+
+  if (
+    message.cause === "total_incomplete" &&
+    message.countedRefunds &&
+    message.countedRefunds.length > 0
+  ) {
+    const refunds = [
+      ...message.countedRefunds,
+      ...(message.otherRefunds ?? []),
+    ];
+
+    return `Core knows the ${namedRefunds(refunds, message.currency, day)}. You need the amounts and currency to check this total. Leave this message open and ask support to review it.`;
   }
 
   if (message.canIdentify) {
@@ -209,7 +279,10 @@ function nextStep(message: ParkedProviderMessage): string {
   return steps.get(message.cause) ?? SUPPORT;
 }
 
-export function stoppedMessageWords(message: ParkedProviderMessage) {
+export function stoppedMessageWords(
+  message: ParkedProviderMessage,
+  day: DayWords,
+) {
   const amount = parkedMoney(message.amount, message.currency);
   const paid = parkedMoney(message.giftAmount, message.giftCurrency);
   const noun = nouns[message.what];
@@ -218,9 +291,9 @@ export function stoppedMessageWords(message: ParkedProviderMessage) {
   return {
     title: amount ? `${noun}${joined}${amount}` : noun,
     told: message.told ? (told[message.what][message.told] ?? null) : null,
-    cause: causes.get(message.cause) ?? UNKNOWN_CAUSE,
+    cause: causeOf(message, day),
     held: held(message),
     paid: paid ? `${paid} was paid for the gift.` : null,
-    next: nextStep(message),
+    next: nextStep(message, day),
   };
 }
