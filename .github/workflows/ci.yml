@@ -179,6 +179,8 @@ jobs:
       - name: Verify installed canvas prebuild
         run: bash scripts/github/canvas-prebuild.sh verify
       - name: Run repository lint
+        env:
+          QUALITY_RATCHET_BASE_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event_name == 'merge_group' && github.event.merge_group.base_sha || github.event_name == 'push' && github.event.before || github.event_name != 'workflow_dispatch' && 'missing-base' || '' }}
         run: bun run lint
       - name: Check the comment ratchet
         env:
@@ -385,6 +387,12 @@ jobs:
         run: psql "$DATABASE_URL" -f supabase/seed.sql -v ON_ERROR_STOP=1
       - name: Verify seed counts
         run: node scripts/verify/seed-counts.mjs
+      - name: Verify hosted non-superuser migration replay (--nosuperuser)
+        run: |
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c "DROP DATABASE IF EXISTS hosted_nosuperuser_replay WITH (FORCE);"
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c "CREATE DATABASE hosted_nosuperuser_replay;"
+          trap 'psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c "DROP DATABASE IF EXISTS hosted_nosuperuser_replay WITH (FORCE);"' EXIT
+          DATABASE_URL="postgresql://postgres:postgres@localhost:5432/hosted_nosuperuser_replay" node scripts/verify/supabase-migrations.mjs --hosted-defaults --nosuperuser
       - name: Run the database suites this change can break
         env:
           CI_BASE_SHA: ${{ github.event.pull_request.base.sha }}
@@ -453,7 +461,7 @@ jobs:
         run: bash scripts/github/e2e-dev-server.sh admin wait 3030
       - name: Run Playwright CMS E2E
         if: ${{ !cancelled() && steps.donor-ready.outcome == 'success' && steps.admin-ready.outcome == 'success' }}
-        timeout-minutes: 10
+        timeout-minutes: 15
         env:
           PLAYWRIGHT_REPORT_DIR: "playwright-report/cms"
           CI: "1"

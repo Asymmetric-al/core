@@ -8,7 +8,8 @@ import {
 import { AlertCircle, CircleCheck } from "lucide-react";
 
 import { counted } from "./bank-words";
-import { ProblemLinks } from "./books-form";
+import { FieldLink, ProblemLinks } from "./books-form";
+import { CHOOSE_A_FUND } from "./fund-mapping-words";
 import { Moment, useDayName } from "./moment";
 import { lineId } from "./opening-lines";
 import {
@@ -181,6 +182,11 @@ export function StillMissing({
         />
         {waitsForFile(findings, review.filesCanBeAdded) ? (
           <p>{FILE_HAS_TO_WAIT}</p>
+        ) : null}
+        {findings.some(
+          ({ reason }) => reason === "dispute_without_program_fund",
+        ) ? (
+          <FieldLink {...CHOOSE_A_FUND} />
         ) : null}
         {others > 0 ? (
           <p>

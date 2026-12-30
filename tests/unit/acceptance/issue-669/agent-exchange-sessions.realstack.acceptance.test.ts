@@ -404,5 +404,92 @@ describe.skipIf(!ADMIN_URL)(
         ),
       ).resolves.toEqual({ total: 0 });
     });
+
+    it("serializes concurrent refusals around the 21st limit and leaves rolled-back or timed-out waits uncounted", async () => {
+      await firstIssue();
+      await admin.query(
+        "UPDATE authz.agent_tokens SET tries=20, refused_tries=19, refused_tries_since=now() WHERE connection_id=$1",
+        [world.id],
+      );
+
+      const finish = async (session: Client) => {
+        const answer = await rotate(session, world, { client: "other" });
+        await session.query("COMMIT");
+
+        return answer;
+      };
+
+      await start(left);
+      await expect(rotate(left, world, { client: "other" })).resolves.toEqual(
+        credential,
+      );
+      const secondPid = await start(rightSide);
+      const second = finish(rightSide);
+      await expect(blockedBy(admin, secondPid)).resolves.toBe(true);
+      const thirdPid = await start(late);
+      const third = finish(late);
+      await expect(blockedBy(admin, thirdPid)).resolves.toBe(true);
+
+      await left.query("COMMIT");
+      await expect(Promise.all([second, third])).resolves.toEqual([
+        credential,
+        credential,
+      ]);
+
+      const { rows } = await admin.query<{ action: string }>(
+        `SELECT action FROM public.audit_logs
+          WHERE tenant_id=$1 AND acted_by_agent=$2 AND action IN ('agent_request_refused', 'agent_refresh_limit_reached')
+          ORDER BY created_at, id`,
+        [world.tenant, world.agent.id],
+      );
+
+      expect(rows.map(({ action }) => action)).toEqual([
+        "agent_request_refused",
+        "agent_refresh_limit_reached",
+      ]);
+      await expect(
+        one(
+          admin,
+          "SELECT tries, refused_tries FROM authz.agent_tokens WHERE connection_id=$1",
+          [world.id],
+        ),
+      ).resolves.toEqual({ tries: 23, refused_tries: 22 });
+
+      await admin.query(
+        "UPDATE authz.agent_tokens SET refused_tries_since=now()-interval '1 hour' WHERE connection_id=$1",
+        [world.id],
+      );
+
+      await start(left);
+      await expect(rotate(left, world, { client: "other" })).resolves.toEqual(
+        credential,
+      );
+      await rightSide.query("BEGIN");
+      await rightSide.query("SET LOCAL ROLE service_role");
+      await rightSide.query("SET LOCAL lock_timeout='100ms'");
+      await expect(
+        rightSide.query(
+          "SELECT tenant_guard.exchange_agent_refresh($1,$2,$3,$4,$5,$6)",
+          [
+            world.tenant,
+            world.first.refresh,
+            "other",
+            world.website.host,
+            world.next.access,
+            world.next.refresh,
+          ],
+        ),
+      ).rejects.toMatchObject({ code: "55P03" });
+      await rightSide.query("ROLLBACK");
+      await left.query("ROLLBACK");
+
+      await expect(
+        one(
+          admin,
+          "SELECT tries, refused_tries FROM authz.agent_tokens WHERE connection_id=$1",
+          [world.id],
+        ),
+      ).resolves.toEqual({ tries: 23, refused_tries: 22 });
+    });
   },
 );

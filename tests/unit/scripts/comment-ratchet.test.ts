@@ -1,25 +1,15 @@
 import { execFileSync } from "node:child_process";
-import {
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
 import { afterEach, describe, expect, it } from "vitest";
-import { z } from "zod";
 
 import {
-  compareToBaseline,
   measureComments,
   parseNameStatus,
   runCommentRatchet,
 } from "../../../scripts/verify/comment-ratchet.mjs";
-import { commentBaselineFile } from "../../../tooling/eslint-config/no-comments.mjs";
 
 const COMMENTED = "// one\nexport const a = 1;\n// two\nexport const b = 2;\n";
 const repositories: string[] = [];
@@ -80,13 +70,6 @@ function run(root: string, ...args: string[]) {
   return { status, output: output.join("\n") };
 }
 
-const baselineOf = (root: string): Record<string, number> =>
-  z
-    .record(z.string(), z.number())
-    .parse(
-      JSON.parse(readFileSync(path.join(root, commentBaselineFile), "utf-8")),
-    );
-
 afterEach(() => {
   for (const root of repositories.splice(0)) {
     rmSync(root, { recursive: true, force: true });
@@ -122,21 +105,6 @@ describe("measureComments", () => {
   });
 });
 
-describe("compareToBaseline", () => {
-  it("lists every file whose count differs from its record", () => {
-    expect(
-      compareToBaseline(
-        { "a.ts": 1, "b.ts": 2, "d.ts": 4 },
-        { "a.ts": 1, "b.ts": 3, "c.ts": 1 },
-      ),
-    ).toEqual([
-      { file: "b.ts", count: 2, recorded: 3 },
-      { file: "c.ts", count: 0, recorded: 1 },
-      { file: "d.ts", count: 4, recorded: 0 },
-    ]);
-  });
-});
-
 describe("parseNameStatus", () => {
   it("reads changes and renames from NUL-separated output", () => {
     expect(
@@ -156,10 +124,10 @@ describe("the comment ratchet", () => {
     const root = repository({ [file]: "if (a<!--b) {} // note" });
 
     write(root, file, "if (a<!--b) return; // note");
-    expect(run(root, "--write").status).toBe(0);
-    expect(baselineOf(root)).toEqual({ [file]: 1 });
+    expect(run(root).status).toBe(0);
 
     write(root, file, "if (a<!--b) return; // changed");
+    expect(run(root).status).toBe(1);
     expect(run(root).output).toContain("new or replaced comment");
   });
 
@@ -173,15 +141,17 @@ describe("the comment ratchet", () => {
     });
 
     write(root, manifest, '{"type":"module"}');
+    write(root, file, "if (!module.parent) { return; } // note");
     expect(() => run(root)).toThrow(`Cannot parse ${file}:`);
 
     write(root, file, "export const ready = true; // note");
-    expect(run(root, "--write").status).toBe(0);
+    expect(run(root).status).toBe(0);
     write(root, file, "export const ready = true; // replaced");
+    expect(run(root).status).toBe(1);
     expect(run(root).output).toContain("new or replaced comment");
   });
 
-  it("writes a baseline that mirrors the tree, then passes", () => {
+  it("passes cleanly without any committed baseline file when no comments are added", () => {
     const root = repository({
       "packages/api/src/a.ts": COMMENTED,
       "packages/api/src/clean.ts": "export const c = 3;\n",
@@ -189,18 +159,14 @@ describe("the comment ratchet", () => {
       "tests/fixtures/input.ts": "// fixture data\n",
     });
 
-    expect(run(root).status).toBe(1);
-    expect(run(root, "--write").status).toBe(0);
-    expect(baselineOf(root)).toEqual({ "packages/api/src/a.ts": 2 });
-    expect(run(root)).toEqual({
-      status: 0,
-      output: "comment ratchet: 1 files, 2 comments, none new.",
-    });
+    const result = run(root);
+    expect(result.status).toBe(0);
+    expect(result.output).toContain("checked 0 changed file(s)");
+    expect(result.output).toContain("none new");
   });
 
   it("refuses a new comment in a file that already has some", () => {
     const root = repository({ "packages/api/src/a.ts": COMMENTED });
-    run(root, "--write");
     write(root, "packages/api/src/a.ts", `${COMMENTED}// three\n`);
 
     const result = run(root);
@@ -214,10 +180,9 @@ describe("the comment ratchet", () => {
     ["false exemption", COMMENTED.replace("// one", "// SAFETY: ?")],
     ["lower count", "// new\nexport const a = 1;\n"],
     ["block", COMMENTED.replace("// one", "/* one */")],
-  ])("refuses %s even without count growth, including on write", (_, text) => {
+  ])("refuses %s even without count growth", (_, text) => {
     const file = "packages/api/src/a.ts";
     const root = repository({ [file]: COMMENTED });
-    expect(run(root, "--write").status).toBe(0);
     write(root, file, text);
 
     const result = run(root);
@@ -225,14 +190,11 @@ describe("the comment ratchet", () => {
     expect(result.output).toContain(
       `${file}:${text.startsWith("// two") ? 3 : 1}`,
     );
-    expect(run(root, "--write").status).toBe(1);
-    expect(baselineOf(root)).toEqual({ [file]: 2 });
   });
 
   it("allows reordered old comments, relocation and preserved directives", () => {
     const file = "scripts/épreuve.mts";
     const root = repository({ [file]: COMMENTED });
-    expect(run(root, "--write").status).toBe(0);
     write(
       root,
       file,
@@ -248,7 +210,7 @@ describe("the comment ratchet", () => {
     git(root, "mv", file, moved);
     write(root, moved, COMMENTED.replace("// two", "// xxx"));
 
-    expect(run(root, "--write").status).toBe(1);
+    expect(run(root).status).toBe(1);
   });
 
   it("refuses to silently skip a required comparison", () => {
@@ -262,7 +224,6 @@ describe("the comment ratchet", () => {
     const file = "scripts/tool.ts";
     const root = repository({ [file]: COMMENTED });
     const base = git(root, "rev-parse", "HEAD").trim();
-    expect(run(root, "--write").status).toBe(0);
     write(root, file, COMMENTED.replace("// two", "// changed"));
     git(root, "add", "--all");
     git(root, "commit", "--quiet", "--message=change");
@@ -279,75 +240,41 @@ describe("the comment ratchet", () => {
     expect(status).toBe(1);
   });
 
-  it("refuses a comment in a new file", () => {
+  it("refuses a comment in a new staged or untracked file", () => {
     const root = repository({ "packages/api/src/a.ts": COMMENTED });
-    run(root, "--write");
     write(root, "scripts/new.mjs", "// new\nexport const n = 1;\n");
+
+    const untracked = run(root);
+    expect(untracked.status).toBe(1);
+    expect(untracked.output).toContain("scripts/new.mjs: 0 -> 1");
+
     git(root, "add", "--all");
-
-    const result = run(root);
-    expect(result.status).toBe(1);
-    expect(result.output).toContain("scripts/new.mjs: 0 -> 1");
+    const staged = run(root);
+    expect(staged.status).toBe(1);
+    expect(staged.output).toContain("scripts/new.mjs: 0 -> 1");
   });
 
-  it("does not let a hand-edited baseline hide a new comment", () => {
-    const root = repository({ "packages/api/src/a.ts": COMMENTED });
-    run(root, "--write");
-    write(root, "packages/api/src/a.ts", `${COMMENTED}// three\n`);
-    write(
-      root,
-      commentBaselineFile,
-      `${JSON.stringify({ "packages/api/src/a.ts": 3 }, null, 2)}\n`,
-    );
-
-    expect(run(root).status).toBe(1);
-  });
-
-  it("does not write a baseline over a new comment", () => {
-    const root = repository({ "packages/api/src/a.ts": COMMENTED });
-    run(root, "--write");
-    write(root, "packages/api/src/a.ts", `${COMMENTED}// three\n`);
-
-    expect(run(root, "--write").status).toBe(1);
-    expect(baselineOf(root)).toEqual({ "packages/api/src/a.ts": 2 });
-  });
-
-  it("asks for a rewrite after a deletion, and the rewrite lowers the record", () => {
+  it("accepts comment deletions immediately without any baseline rewrite", () => {
     const root = repository({
       "packages/api/src/a.ts": COMMENTED,
       "packages/api/src/b.ts": "// only\nexport const b = 1;\n",
     });
 
-    run(root, "--write");
     write(root, "packages/api/src/a.ts", "// one\nexport const a = 1;\n");
     write(root, "packages/api/src/b.ts", "export const b = 1;\n");
 
-    const stale = run(root);
-    expect(stale.status).toBe(1);
-    expect(stale.output).toContain("packages/api/src/a.ts: baseline 2, now 1");
-    expect(stale.output).toContain("packages/api/src/b.ts: baseline 1, now 0");
-    expect(stale.output).toContain("bun run verify:comments -- --write");
-
-    expect(run(root, "--write").status).toBe(0);
-    expect(baselineOf(root)).toEqual({ "packages/api/src/a.ts": 1 });
     expect(run(root).status).toBe(0);
   });
 
-  it("lets a renamed file keep its comments", () => {
+  it("lets a renamed file keep its comments without any baseline rewrite", () => {
     const root = repository({ "packages/api/src/a.ts": COMMENTED });
-    run(root, "--write");
     git(root, "mv", "packages/api/src/a.ts", "packages/api/src/renamed.ts");
 
-    expect(run(root, "--write").status).toBe(0);
-    expect(baselineOf(root)).toEqual({ "packages/api/src/renamed.ts": 2 });
     expect(run(root).status).toBe(0);
   });
 
   it("counts comments that committed work added since the base", () => {
     const root = repository({ "packages/api/src/a.ts": COMMENTED });
-    run(root, "--write");
-    git(root, "add", "--all");
-    git(root, "commit", "--quiet", "--message=baseline");
     git(root, "switch", "--quiet", "--create", "feature");
     write(root, "packages/api/src/a.ts", `${COMMENTED}// three\n`);
     git(root, "commit", "--quiet", "--all", "--message=more");
@@ -384,32 +311,14 @@ describe("the comment ratchet", () => {
     ).toThrow(/missing-branch/);
   });
 
-  it("checks the mirror alone when the default base is absent", () => {
-    const root = repository({ "packages/api/src/a.ts": COMMENTED });
-    const output: string[] = [];
-
-    const options = {
-      root,
-      env: {},
-      log: (line: string) => output.push(line),
-      error: (line: string) => output.push(line),
-    };
-
-    expect(
-      runCommentRatchet({ ...options, args: ["--base", "develop", "--write"] }),
-    ).toBe(0);
-    expect(runCommentRatchet({ ...options, args: [] })).toBe(0);
-    expect(output.join("\n")).toContain("origin/develop is not available");
-  });
-
-  it("does not write a baseline without a base to compare with", () => {
+  it("warns and succeeds without --require-base when the default base is absent", () => {
     const root = repository({ "packages/api/src/a.ts": COMMENTED });
     const output: string[] = [];
 
     expect(
       runCommentRatchet({
         root,
-        args: ["--write"],
+        args: [],
         env: {},
         log: (line: string) => {
           output.push(line);
@@ -418,23 +327,14 @@ describe("the comment ratchet", () => {
           output.push(line);
         },
       }),
-    ).toBe(1);
-    expect(output.join("\n")).toContain("--base");
-    expect(existsSync(path.join(root, commentBaselineFile))).toBe(false);
+    ).toBe(0);
+    expect(output.join("\n")).toContain("origin/develop is not available");
   });
 
   it("compares a pushed branch with the revision before the push", () => {
     const root = repository({ "packages/api/src/a.ts": COMMENTED });
-    run(root, "--write");
-    git(root, "add", "--all");
-    git(root, "commit", "--quiet", "--message=baseline");
     const before = git(root, "rev-parse", "HEAD").trim();
     write(root, "packages/api/src/a.ts", `${COMMENTED}// three\n`);
-    write(
-      root,
-      commentBaselineFile,
-      `${JSON.stringify({ "packages/api/src/a.ts": 3 }, null, 2)}\n`,
-    );
     git(root, "commit", "--quiet", "--all", "--message=pushed");
 
     const check = (pushedFrom: string) => {
@@ -468,26 +368,18 @@ describe("the comment ratchet", () => {
   it("compares a force-push with the tip it replaced, not their common ancestor", () => {
     const three = `${COMMENTED}// three\n`;
     const root = repository({ "packages/api/src/a.ts": three });
-    run(root, "--write");
-    git(root, "add", "--all");
-    git(root, "commit", "--quiet", "--message=ancestor");
     const ancestor = git(root, "rev-parse", "HEAD").trim();
 
-    const commitWith = (text: string, count: number, message: string) => {
+    const commitWith = (text: string, message: string) => {
       write(root, "packages/api/src/a.ts", text);
-      write(
-        root,
-        commentBaselineFile,
-        `${JSON.stringify({ "packages/api/src/a.ts": count }, null, 2)}\n`,
-      );
       git(root, "commit", "--quiet", "--all", `--message=${message}`);
 
       return git(root, "rev-parse", "HEAD").trim();
     };
 
-    const replaced = commitWith("// one\nexport const a = 1;\n", 1, "tip");
+    const replaced = commitWith("// one\nexport const a = 1;\n", "tip");
     git(root, "reset", "--quiet", "--hard", ancestor);
-    commitWith(COMMENTED, 2, "forced");
+    commitWith(COMMENTED, "forced");
 
     const output: string[] = [];
 
@@ -510,16 +402,8 @@ describe("the comment ratchet", () => {
   it("fails when the tip a push replaced is not in the checkout", () => {
     const three = `${COMMENTED}// three\n`;
     const root = repository({ "packages/api/src/a.ts": three });
-    run(root, "--write");
-    git(root, "add", "--all");
-    git(root, "commit", "--quiet", "--message=ancestor");
     git(root, "update-ref", "refs/remotes/origin/develop", "HEAD");
     write(root, "packages/api/src/a.ts", COMMENTED);
-    write(
-      root,
-      commentBaselineFile,
-      `${JSON.stringify({ "packages/api/src/a.ts": 2 }, null, 2)}\n`,
-    );
     git(root, "commit", "--quiet", "--all", "--message=forced");
 
     const check = (pushedFrom: string) =>
@@ -537,9 +421,6 @@ describe("the comment ratchet", () => {
 
   it("refuses a push it has no earlier revision to compare with", () => {
     const root = repository({ "packages/api/src/a.ts": COMMENTED });
-    run(root, "--write");
-    git(root, "add", "--all");
-    git(root, "commit", "--quiet", "--message=baseline");
 
     const check = (env: Record<string, string>) =>
       runCommentRatchet({

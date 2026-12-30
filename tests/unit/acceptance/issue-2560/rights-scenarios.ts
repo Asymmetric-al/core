@@ -802,7 +802,7 @@ export function describeRights(
                 }
               : { found: "nobody" };
 
-          const rows = Array.from({ length: 101 }, (_, index) => {
+          const rows = Array.from({ length: 102 }, (_, index) => {
             const name =
               firstOutcome === "filled_in" && index === 0
                 ? "Ana"
@@ -832,9 +832,10 @@ export function describeRights(
               null,
             ]),
           );
-          expect(bindings.saved().map(({ sourceId }) => sourceId)).toEqual(
-            Array.from({ length: 100 }, (_, index) => `D-${index}`),
-          );
+          expect(bindings.saved().map(({ sourceId }) => sourceId)).toEqual([
+            ...Array.from({ length: 100 }, (_, index) => `D-${index}`),
+            "D-101",
+          ]);
           await expect(view(id)).resolves.toMatchObject({
             status: { code: "done" },
             notWritten: [
@@ -1158,6 +1159,35 @@ export function describeRights(
           }
         },
       );
+
+      it("keeps an unseen match out even if the confirmer gains sight before the batch", async () => {
+        people.know("Ana", { employer: "" });
+
+        const { id } = await plan([
+          { first_name: "Ana", employer: "Northside" },
+          { first_name: "Ben" },
+        ]);
+
+        await s.handToColleague();
+        const { sight } = s.answers;
+        s.answers.sight = () => ({ sight: "hidden" });
+        const confirmed = await confirm(id);
+
+        if (confirmed.outcome === "refused" || confirmed.job === undefined) {
+          throw new Error("Confirm gave no job");
+        }
+
+        s.answers.sight = sight;
+        await sendJob(confirmed.job, s.planBox.dispatcher);
+        await goOn();
+
+        expect(written()).toEqual([["first_name"]]);
+        expect(s.crm.asked).toEqual([]);
+        await expect(stored(id)).resolves.toEqual([
+          [2, "not_filled_in", "changed_since_check"],
+          [3, "added", null],
+        ]);
+      });
 
       it.each([true, false])(
         "does not promise a lone household after omitting Person 2 (another row %s)",

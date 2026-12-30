@@ -525,7 +525,6 @@ export const NO_MONEY_OR_MEDIA_ANSWER = {
   cms_media_uploads:
     "the uploader’s own recovery details and status, never the image, object address or digest",
   admin_comment_authors: "names of people who comment on updates",
-  admin_workflow_run_summaries: "background work of the organization",
   admit_care_media_finalize: "whether an upload may finish, never the image",
   caller_has_donor_history: "whether the caller's own login is a donor's",
   crm_notes_page:

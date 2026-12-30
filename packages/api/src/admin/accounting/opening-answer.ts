@@ -55,6 +55,7 @@ export const OPENING_FINDINGS = [
   "gifts_on_one_line",
   "dispute_not_carried",
   "dispute_not_recorded",
+  "dispute_without_program_fund",
   "lines_missing",
   "fund_unbalanced",
   "closing_unbalanced",
@@ -74,6 +75,24 @@ const openingFindingSchema = z.object({
 export type OpeningFinding = z.infer<typeof openingFindingSchema>;
 
 const cents = z.number().int().nonnegative();
+
+const disputePart = z.object({
+  fundId: z.string().nullable(),
+  fundName: z.string().nullable(),
+  amount: cents,
+  carried: z.number().int(),
+});
+
+const disputePartSchema = z.union([
+  disputePart.extend({
+    withoutProgramFund: z.boolean(),
+    ofOneWorker: z.never().optional(),
+  }),
+  disputePart.extend({
+    ofOneWorker: z.boolean(),
+    withoutProgramFund: z.never().optional(),
+  }),
+]);
 
 export const openingReviewSchema = z.object({
   legalEntityId: z.string(),
@@ -130,15 +149,7 @@ export const openingReviewSchema = z.object({
       amount: cents.nullable(),
       beyond: cents,
       unrecorded: z.boolean(),
-      parts: z.array(
-        z.object({
-          fundId: z.string().nullable(),
-          fundName: z.string().nullable(),
-          ofOneWorker: z.boolean(),
-          amount: cents,
-          carried: z.number().int(),
-        }),
-      ),
+      parts: z.array(disputePartSchema),
     }),
   ),
   version: z.number().int().positive(),

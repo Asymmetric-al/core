@@ -27,8 +27,8 @@ import type {
   ReviewCaller,
 } from "./import-commands";
 import { createFileRecords } from "./import-file-records";
-import type { StoredFile } from "./import-file-records";
-import { openCleanFile, readFileStart } from "./import-files";
+import type { FileSheet, StoredFile } from "./import-file-records";
+import { holdsSheets, openCleanFile, readFileStart } from "./import-files";
 import type { FileStart } from "./import-files";
 import {
   blockingFields,
@@ -70,9 +70,13 @@ import {
   columnName,
   CORRECT_FOR_CHOICE,
   ENCODING_WORDS,
+  END_WORDS,
+  ENDED_WORDS,
   FILE_STATE_WORDS,
   FILE_STOPPED_WORDS,
   DUPLICATE_WORDS,
+  DUPLICATE_UNFINISHED,
+  FILING_UNFINISHED,
   FILING_WORDS,
   GROUP_WORDS,
   HELD_ROW_WORDS,
@@ -83,11 +87,14 @@ import {
   lockedColumnLabel,
   MATCHED_BY_WORDS,
   NOT_RESTRICTED_WORDS,
-  notStarted,
+  NOT_STARTED_WORDS,
+  nextAfterStop,
   NOT_WRITTEN_WORDS,
   notOpenRows,
   ONE_SHEET,
+  sheetNumber,
   peopleFit,
+  permissionLost,
   problemWords,
   REASON_WORDS,
   REFUSAL_WORDS,
@@ -134,7 +141,7 @@ const PAGE_ROWS = 100;
 
 const problemsSchema = z.strictObject({
   importId: z.guid(),
-  afterRow: z.int().nonnegative().default(0),
+  afterRow: z.int32().nonnegative().default(0),
 });
 
 const outcomesSchema = problemsSchema.extend({
@@ -142,7 +149,7 @@ const outcomesSchema = problemsSchema.extend({
 });
 
 const rowsSchema = problemsSchema.extend({
-  planRevision: z.int().positive(),
+  planRevision: z.int32().positive(),
   group: z.enum(REVIEW_GROUPS),
   reason: z.enum(MATCH_REASONS).optional(),
   problem: z.enum(PROBLEM_CODES).optional(),
@@ -158,8 +165,9 @@ const rowsSchema = problemsSchema.extend({
 const fileStartSchema = z.strictObject({
   importId: z.guid(),
   fileId: z.guid(),
-  expectedRevision: z.int().positive(),
+  expectedRevision: z.int32().positive(),
   separator: z.enum(SEPARATORS).optional(),
+  sheet: z.int32().positive().optional(),
 });
 
 export interface OfferedKind {
@@ -192,6 +200,7 @@ export interface FileView {
     | "reading"
     | "read"
     | "separator_needed"
+    | "sheet_needed"
     | "stopped"
     | "refused"
     | "infected";
@@ -199,43 +208,179 @@ export interface FileView {
   readonly readAgain: boolean;
   readonly otherSeparator: boolean;
   readonly separator: StoredFile["separator"];
+  readonly sheets: readonly FileSheet[];
+  readonly sheet: number | undefined;
   readonly summary:
     | {
         readonly rows: number;
         readonly allRows?: number | undefined;
         readonly columns: number;
         readonly sheet: string;
-        readonly text: string;
+        readonly text: string | undefined;
+        readonly formulas: number | undefined;
       }
     | undefined;
   readonly letters: { readonly samples: readonly string[] } | undefined;
 }
 
+const isEveryRowDecided = ({
+  plan,
+  written,
+  notWritten,
+  filledIn,
+  notFilledIn,
+  keptOutcomes,
+}: ImportRecord): boolean =>
+  plan !== undefined &&
+  written + notWritten + filledIn + notFilledIn + keptOutcomes >=
+    plan.new + plan.updates;
+
+const ENDED_BEFORE_SAVING: ReadonlySet<ImportRecord["status"]> = new Set([
+  "stopped",
+  "failed",
+]);
+
+const WHY_ENDED: Readonly<Partial<Record<OutcomeCode, string>>> = {
+  ...NOT_STARTED_WORDS.happened,
+  cancelled_by_person: ENDED_WORDS.cancelled,
+  stopped_by_person: ENDED_WORDS.byPerson,
+  not_switched_on: ENDED_WORDS.kindOff,
+  repeated_failure: ENDED_WORDS.failure,
+  write_not_confirmed: ENDED_WORDS.notConfirmed,
+};
+
+function whyEnded(
+  { status, endedAt }: ImportRecord,
+  stopped: OutcomeCode,
+  person: string | null,
+  timeZone: string,
+): string {
+  if (stopped === "authority_lost" && status !== "stopped") {
+    return permissionLost(
+      person,
+      endedAt === undefined ? undefined : new Date(endedAt),
+      timeZone,
+    );
+  }
+
+  return WHY_ENDED[stopped] ?? OUTCOMES[stopped].reason;
+}
+
+const HAS_OWN_NEXT_STEP: ReadonlySet<OutcomeCode> = new Set([
+  "authority_lost",
+  "cancelled_by_person",
+  "changed_elsewhere",
+  "check_out_of_date",
+  "repeated_failure",
+  "stopped_by_person",
+]);
+
+const mayHaveSavedMore = ({
+  status,
+  stopped,
+  partSaved,
+}: ImportRecord): boolean =>
+  status === "needs_attention" &&
+  (partSaved || stopped === "write_not_confirmed");
+
+function endedNotice(
+  record: ImportRecord,
+  stopped: OutcomeCode,
+  mayPrepare: boolean,
+  person: string | null,
+  timeZone: string,
+): string {
+  const { status, written, filledIn, keptSaved, partSaved } = record;
+  const why = whyEnded(record, stopped, person, timeZone);
+
+  if (ENDED_BEFORE_SAVING.has(status)) {
+    const nothing =
+      stopped === "cancelled_by_person"
+        ? []
+        : [
+            status === "failed"
+              ? ENDED_WORDS.nothingSaved
+              : NOT_STARTED_WORDS.nothingAdded,
+          ];
+
+    return [
+      why,
+      ...nothing,
+      nextAfterStop(
+        stopped,
+        HAS_OWN_NEXT_STEP.has(stopped)
+          ? NOT_STARTED_WORDS.nextStep
+          : OUTCOMES[stopped].nextStep,
+        mayPrepare,
+      ),
+    ].join(" ");
+  }
+
+  const part = partSaved ? [ENDED_WORDS.partSaved] : [];
+
+  const stays =
+    written + filledIn + keptSaved > 0 || mayHaveSavedMore(record)
+      ? [ENDED_WORDS.savedStay]
+      : [];
+
+  return [why, ...part, ...stays].join(" ");
+}
+
 const unnamed = (found: FoundImport): FoundImport => ({
   ...found,
+  stopped_for: null,
   waits_for: found.waits_for && { ...found.waits_for, started_by: null },
 });
 
 function noticeOf(
-  { status, stopped }: ImportRecord,
+  record: ImportRecord,
   mayPrepare: boolean,
   rowsAreDeleted: boolean,
+  person: string | null,
+  timeZone: string,
 ): string | undefined {
-  if (stopped !== undefined) {
-    const { reason, nextStep } = OUTCOMES[stopped];
-
-    if (status === "stopped") {
-      return notStarted(stopped, OUTCOMES[stopped], mayPrepare);
-    }
-
-    return `${reason} ${nextStep}`;
-  }
+  const { status, stopped } = record;
 
   if (status === "importing") {
     return IMPORT_WORDS.canLeave;
   }
 
-  return rowsAreDeleted ? IMPORT_WORDS.rowsDeleted : undefined;
+  if (status === "stopping") {
+    return ENDED_WORDS.stopping;
+  }
+
+  const said = [
+    stopped === undefined || isEveryRowDecided(record)
+      ? undefined
+      : endedNotice(record, stopped, mayPrepare, person, timeZone),
+    rowsAreDeleted ? IMPORT_WORDS.rowsDeleted : undefined,
+  ].filter((sentence) => sentence !== undefined);
+
+  return said.length === 0 ? undefined : said.join(" ");
+}
+
+export interface OfferedEnd {
+  readonly wish: "cancel" | "stop";
+  readonly label: string;
+  readonly note: string;
+}
+
+const RUNNING: ReadonlySet<ImportRecord["status"]> = new Set([
+  "waiting_to_start",
+  "importing",
+]);
+
+function endFor({
+  status,
+  hasStartedSaving,
+}: ImportRecord): OfferedEnd | undefined {
+  if (!RUNNING.has(status)) {
+    return undefined;
+  }
+
+  const wish = hasStartedSaving ? "stop" : "cancel";
+
+  return { wish, ...END_WORDS[wish] };
 }
 
 interface SourcesView {
@@ -281,8 +426,11 @@ export interface ImportView {
   readonly confirm: string | undefined;
   readonly accessEnds: string | undefined;
   readonly confirmUnchecked: boolean;
+  readonly end: OfferedEnd | undefined;
+  readonly endUnchecked: boolean;
   readonly notice: string | undefined;
   readonly filing: boolean;
+  readonly rowsUnsure: boolean;
   readonly overrides: readonly OverrideView[];
   readonly leftOut: readonly LeftOutView[];
   readonly notWritten: readonly {
@@ -478,7 +626,7 @@ const outcomeAdvice = (code: OutcomeCode): Advice => ({
 });
 
 function stateOf(
-  { state, stopped, rowCount }: StoredFile,
+  { state, type, sheets, stopped, rowCount }: StoredFile,
   isReading: boolean,
 ): Pick<FileView, "state" | "advice" | "readAgain" | "otherSeparator"> {
   const nothing = { readAgain: false, otherSeparator: false };
@@ -502,7 +650,26 @@ function stateOf(
     };
   }
 
-  if (stopped === "file_over_limits") {
+  if (stopped === "sheet_needed") {
+    return {
+      ...nothing,
+      state: stopped,
+      advice:
+        sheets?.length === 1
+          ? FILE_STATE_WORDS.hiddenSheet
+          : outcomeAdvice(stopped),
+    };
+  }
+
+  if (stopped === "nothing_to_add" && (sheets ?? []).length > 1) {
+    return {
+      ...nothing,
+      state: "stopped",
+      advice: FILE_STATE_WORDS.emptySheet,
+    };
+  }
+
+  if (stopped === "file_over_limits" && type !== "xlsx") {
     return {
       state: "stopped",
       advice: FILE_STATE_WORDS.tooMuch,
@@ -543,30 +710,59 @@ function stateOf(
   return { ...nothing, state: now, advice: FILE_STATE_WORDS[now] };
 }
 
+function summaryOf(
+  { rowCount, columnEnds, encoding, sheets, sheet, formulaCells }: StoredFile,
+  mapping: ImportMapping | null,
+  dataRows: number | undefined,
+): FileView["summary"] {
+  if (rowCount === undefined || columnEnds === undefined) {
+    return undefined;
+  }
+
+  const counts = {
+    rows: dataRows ?? rowCount,
+    ...(dataRows !== undefined && { allRows: rowCount }),
+    columns: columnEnds.length,
+  };
+
+  if (sheet !== undefined) {
+    return {
+      ...counts,
+      sheet:
+        sheets?.find(({ ordinal }) => ordinal === sheet)?.name ??
+        mapping?.sheet?.name ??
+        sheetNumber(sheet),
+      text: undefined,
+      formulas: formulaCells,
+    };
+  }
+
+  return encoding === undefined
+    ? undefined
+    : {
+        ...counts,
+        sheet: ONE_SHEET,
+        text: ENCODING_WORDS[encoding],
+        formulas: undefined,
+      };
+}
+
 function fileView(
   file: StoredFile,
   isReading: boolean,
+  mapping: ImportMapping | null,
   dataRows: number | undefined,
 ): FileView {
-  const { id, separator, rowCount, columnEnds, encoding } = file;
+  const { id, separator, sheets, sheet, rowCount } = file;
 
   return {
     id,
     readRevision: z.int().positive().parse(file.readRevision),
     ...stateOf(file, isReading),
     separator,
-    summary:
-      rowCount === undefined ||
-      columnEnds === undefined ||
-      encoding === undefined
-        ? undefined
-        : {
-            rows: dataRows ?? rowCount,
-            ...(dataRows !== undefined && { allRows: rowCount }),
-            columns: columnEnds.length,
-            sheet: ONE_SHEET,
-            text: ENCODING_WORDS[encoding],
-          },
+    sheets: sheets ?? [],
+    sheet,
+    summary: summaryOf(file, mapping, dataRows),
     letters:
       rowCount === undefined || file.encodingConfirmed
         ? undefined
@@ -1121,21 +1317,34 @@ export function createImportQueries({
       import: record,
       mapping,
       waits_for: waitsFor,
+      stopped_for: person,
       time_zone: zone,
     }: FoundImport,
-    asked: { readonly isFiling: boolean; readonly mayPrepare: boolean },
+    asked: {
+      readonly filing: boolean | "unfinished";
+      readonly mayPrepare: boolean;
+    },
   ): Promise<string | undefined> => {
     if (record.status === "waiting_to_start") {
       return `${await whyWaiting(caller, record, waitsFor, zone)} ${IMPORT_WORDS.canLeave}`;
     }
 
-    return asked.isFiling
-      ? FILING_WORDS
-      : noticeOf(
-          record,
-          asked.mayPrepare,
-          record.confirmed && mapping === null,
-        );
+    const notice = noticeOf(
+      record,
+      asked.mayPrepare,
+      record.confirmed && mapping === null,
+      person,
+      zone,
+    );
+
+    if (asked.filing === false) {
+      return notice;
+    }
+
+    const words =
+      asked.filing === "unfinished" ? FILING_UNFINISHED : FILING_WORDS;
+
+    return notice === undefined ? words : `${notice} ${words}`;
   };
 
   const sourcesFor = async (
@@ -1165,11 +1374,14 @@ export function createImportQueries({
         };
   };
 
-  const isFiling = async (
+  const filingState = async (
     { subject, assignment }: ReviewCaller,
-    { id, status }: ImportRecord,
-  ): Promise<boolean | Refused> => {
-    if (status !== "done" && status !== "needs_attention") {
+    { id, status, written }: ImportRecord,
+  ): Promise<boolean | "unfinished" | Refused> => {
+    if (
+      written === 0 ||
+      !["done", "needs_attention", "stopped", "failed"].includes(status)
+    ) {
       return false;
     }
 
@@ -1178,14 +1390,18 @@ export function createImportQueries({
       subject.tenantId,
     ).readDuplicates(id, []);
 
-    return found.outcome === "refused" ? found : found.waiting;
+    if (found.outcome === "refused") {
+      return found;
+    }
+
+    return found.unfinished ? "unfinished" : found.waiting;
   };
 
   const duplicatesOf = async (
     { subject, assignment }: ReviewCaller,
     importId: string,
     listed: readonly { readonly row: ReviewRow }[],
-  ): Promise<ReadonlyMap<number, DuplicateSight> | Refused> => {
+  ): Promise<ReadonlyMap<number, DuplicateSight | "unfinished"> | Refused> => {
     const rows = listed.flatMap(({ row: { row, reason_code: reason } }) =>
       reason === null ? [] : [row],
     );
@@ -1199,9 +1415,19 @@ export function createImportQueries({
       subject.tenantId,
     ).readDuplicates(importId, rows);
 
-    return found.outcome === "refused"
-      ? found
-      : await readDuplicateSights(owners, subject, found.rows);
+    if (found.outcome === "refused") {
+      return found;
+    }
+
+    const shown = new Map<number, DuplicateSight | "unfinished">(
+      await readDuplicateSights(owners, subject, found.rows),
+    );
+
+    for (const row of found.unfiled) {
+      shown.set(row, "unfinished");
+    }
+
+    return shown;
   };
 
   const fieldsFor = async (subject: AccessSubject) =>
@@ -1582,9 +1808,15 @@ export function createImportQueries({
       return sources;
     }
 
-    const filing = await isFiling(caller, record);
+    const filing = await filingState(caller, record);
+    const possibleEnd = endFor(record);
 
-    if (filing !== true && filing !== false) {
+    const mayEnd =
+      possibleEnd === undefined
+        ? undefined
+        : await decide(subject, { key: "imports.run" });
+
+    if (filing !== true && filing !== false && filing !== "unfinished") {
       return filing;
     }
 
@@ -1596,6 +1828,7 @@ export function createImportQueries({
             fileView(
               file.file,
               file.reading,
+              mapping,
               plan?.rows ??
                 (mapping === null
                   ? undefined
@@ -1641,10 +1874,13 @@ export function createImportQueries({
       confirmUnchecked:
         mayRun?.allowed === false && mayRun.reason !== "not_held",
       notice: await noticeFor(caller, hidden ? unnamed(found) : found, {
-        isFiling: filing,
+        filing,
         mayPrepare: prepares,
       }),
-      filing,
+      filing: filing === true,
+      rowsUnsure: mayHaveSavedMore(record) && !isEveryRowDecided(record),
+      end: mayEnd?.allowed === true ? possibleEnd : undefined,
+      endUnchecked: mayEnd?.allowed === false && mayEnd.reason !== "not_held",
       overrides:
         mapping === null
           ? []
@@ -1723,11 +1959,11 @@ export function createImportQueries({
         return refuse("people_import_not_ready");
       }
 
-      const { importId, fileId, expectedRevision, separator } = request.data;
+      const { importId, fileId, expectedRevision, separator, sheet } =
+        request.data;
 
-      const found = await createFileRecords(client, subject.tenantId).read(
-        importId,
-      );
+      const files = createFileRecords(client, subject.tenantId);
+      const found = await files.read(importId);
 
       if (found.outcome === "refused") {
         return found;
@@ -1735,14 +1971,29 @@ export function createImportQueries({
 
       if (
         found.fileId !== fileId ||
-        found.importRevision !== expectedRevision
+        found.importRevision !== expectedRevision ||
+        sheet !== found.file?.sheet ||
+        (found.file?.type === "xlsx" && separator !== undefined) ||
+        (sheet !== undefined && separator !== undefined)
       ) {
         return refuse("changed_elsewhere");
       }
 
       const file = await openCleanFile(owners, found.file, []);
 
-      return "outcome" in file ? file : await readFileStart(file, separator);
+      if ("outcome" in file) {
+        return file;
+      }
+
+      if (!holdsSheets(file)) {
+        return await readFileStart(file, separator);
+      }
+
+      const first = await files.firstRows(importId, file.stored);
+
+      return first.outcome === "refused"
+        ? first
+        : { separator: null, rows: first.rows };
     },
 
     async readProblems(
@@ -1956,8 +2207,20 @@ export function createImportQueries({
         rows: listed.map(({ row, sights }) => {
           const duplicate = duplicates.get(row.row);
 
+          const result = outcomeRow(row, outcome, sights, {
+            fields,
+            seesCells,
+          });
+
+          if (duplicate === "unfinished") {
+            return {
+              ...result,
+              notes: [...result.notes, DUPLICATE_UNFINISHED],
+            };
+          }
+
           return {
-            ...outcomeRow(row, outcome, sights, { fields, seesCells }),
+            ...result,
             ...(duplicate !== undefined && {
               duplicate: {
                 ...DUPLICATE_WORDS[duplicate.kind],

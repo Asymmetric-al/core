@@ -85,7 +85,25 @@ export function refusedColumns(
     isNames: filledCells(cells) >= NAMES_IN_A_ROW,
   }));
 
-  const around = [...names, ...rows.flatMap(({ headings }) => headings)];
+  const around: Heading[] = [];
+
+  for (const [index, heading] of names.entries()) {
+    if ((header[index] ?? "").trim() !== "") {
+      around.push(heading);
+    }
+  }
+
+  for (const { headings } of rows) {
+    for (const heading of headings) {
+      if (
+        heading.kind !== undefined ||
+        heading.isBankName ||
+        heading.isCardName
+      ) {
+        around.push(heading);
+      }
+    }
+  }
 
   const nearestFor = (bare: NonNullable<Heading["bare"]>) =>
     around.map(GIVES[bare]).find((kind) => kind !== undefined);
@@ -121,20 +139,37 @@ export function refusedColumns(
 type Hide = (cell: string) => string;
 
 function createHide(rows: Rows): Hide {
-  const headings = rows.flatMap((cells) => cells.map(readHeading));
-  const hasPassport = headings.some(({ kind }) => kind === "passport");
+  let hasPassport = false;
+  let hasBank = false;
+  let hasKind = false;
+  let hasCardCode = false;
+  let hasCardName = false;
 
-  const hasBank = headings.some(({ isBankName }) => isBankName);
+  for (const cells of rows) {
+    for (const cell of cells) {
+      if (cell.trim() === "") {
+        continue;
+      }
 
-  const isNamed =
-    hasBank ||
-    headings.some(({ kind }) => kind !== undefined) ||
-    (headings.some(({ bare }) => bare === "card_code") &&
-      headings.some(({ isCardName }) => isCardName));
+      const heading = readHeading(cell);
+
+      hasPassport ||= heading.kind === "passport";
+      hasBank ||= heading.isBankName;
+      hasKind ||= heading.kind !== undefined;
+      hasCardCode ||= heading.bare === "card_code";
+      hasCardName ||= heading.isCardName;
+    }
+  }
+
+  const isNamed = hasBank || hasKind || (hasCardCode && hasCardName);
 
   const fewest = isNamed ? LONG_NUMBER_NEAR_A_NAME : LONG_NUMBER;
 
   return (cell) => {
+    if (cell.trim() === "") {
+      return cell;
+    }
+
     if ((hasPassport && isPassportNumber(cell)) || (hasBank && isIban(cell))) {
       return plainText(cell).replaceAll(/[\p{L}\d]/gu, "•");
     }

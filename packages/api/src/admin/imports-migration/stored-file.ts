@@ -21,6 +21,14 @@ const TEXT_ENCODINGS = [
 
 const count = z.int().nonnegative();
 
+const sheetSchema = z.object({
+  ordinal: z.int().positive(),
+  name: z.string(),
+  hidden: z.boolean(),
+});
+
+export type FileSheet = Readonly<z.output<typeof sheetSchema>>;
+
 export const fileSchema = z
   .object({
     tenant_id: z.guid(),
@@ -42,6 +50,9 @@ export const fileSchema = z
     encoding_confirmed: z.boolean(),
     row_count: count.nullable(),
     column_ends: z.array(count).nullable(),
+    sheets: z.array(sheetSchema).nullable(),
+    sheet: z.int().positive().nullable(),
+    formula_cells: count.nullable(),
     samples: z.array(z.string()).nullable(),
   })
   .transform((row) => ({
@@ -63,6 +74,9 @@ export const fileSchema = z
     encodingConfirmed: row.encoding_confirmed,
     rowCount: row.row_count ?? undefined,
     columnEnds: row.column_ends ?? undefined,
+    sheets: row.sheets ?? undefined,
+    sheet: row.sheet ?? undefined,
+    formulaCells: row.formula_cells ?? undefined,
     samples: row.samples ?? undefined,
   }));
 

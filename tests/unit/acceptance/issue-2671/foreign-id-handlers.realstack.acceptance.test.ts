@@ -21,6 +21,7 @@ import { GET as readPerson } from "../../../../packages/api/src/admin/crm/detail
 import { DELETE_NAMED_VIEW as deleteNamedView } from "../../../../packages/api/src/admin/crm/table-preferences/route";
 import { DELETE as deleteLocation } from "../../../../packages/api/src/admin/locations/index";
 import { GET as readCareProfile } from "../../../../packages/api/src/admin/member-care/directory-detail";
+import { GET_OF_CASE as readCaseFiles } from "../../../../packages/api/src/admin/member-care/case-files";
 import {
   DELETE as endCareEmergency,
   POST as startCareEmergency,
@@ -565,6 +566,19 @@ const ROUTES: RouteCase[] = [
 
       return readCaseIntakes(
         send("GET", `/admin/member-care/sealed-cases/${id}/intakes`),
+        { params: Promise.resolve({ id }) },
+      );
+    },
+  },
+  {
+    family: "Mission Control sealed care",
+    act: "list a case's files",
+    kind: "staff",
+    call: (target, send) => {
+      const id = valueOf(target, "private.sealed_care_cases");
+
+      return readCaseFiles(
+        send("GET", `/admin/member-care/sealed-cases/${id}/files`),
         { params: Promise.resolve({ id }) },
       );
     },

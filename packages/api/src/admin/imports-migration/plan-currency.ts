@@ -9,15 +9,24 @@ import { currentStoredPlan } from "./stored-plan";
 
 export function planRefusal(
   content: string,
-  file: Pick<CleanFile, "accepted" | "digest">,
+  file: Pick<CleanFile, "accepted" | "digest" | "stored">,
   catalog: PeopleFieldCatalog,
   mapping: Pick<ImportMapping, "version"> & {
     readonly columns?: ImportMapping["columns"];
+    readonly sheet?: ImportMapping["sheet"];
+    readonly headerRow?: number;
   },
 ): OutcomeCode | undefined {
   const plan = currentStoredPlan(content);
 
-  if (plan === undefined) {
+  if (
+    plan === undefined ||
+    plan.sheet?.ordinal !== file.stored.sheet ||
+    (mapping.headerRow !== undefined &&
+      (mapping.headerRow !== plan.headerRow ||
+        mapping.sheet?.ordinal !== plan.sheet?.ordinal ||
+        mapping.sheet?.name !== plan.sheet?.name))
+  ) {
     return "check_out_of_date";
   }
 

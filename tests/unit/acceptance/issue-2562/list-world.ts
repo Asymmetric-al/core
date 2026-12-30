@@ -47,15 +47,23 @@ export const STATUS_NEEDS_ATTENTION = {
   ready_to_review: false,
   waiting_to_start: false,
   importing: false,
+  stopping: false,
   done: false,
   needs_attention: true,
   stopped: true,
+  failed: true,
 } as const;
 
-export const STARTED = new Set(["importing", "done", "needs_attention"]);
+export const STARTED = new Set([
+  "importing",
+  "stopping",
+  "done",
+  "needs_attention",
+  "failed",
+]);
 
 const LISTED = new Set(["people_import", "gift_file", "switch_run"]);
-const ATTENTION = new Set(["needs_attention", "stopped"]);
+const ATTENTION = new Set(["needs_attention", "stopped", "failed"]);
 const HOUR = 3_600_000;
 
 const wantedSchema = z.object({

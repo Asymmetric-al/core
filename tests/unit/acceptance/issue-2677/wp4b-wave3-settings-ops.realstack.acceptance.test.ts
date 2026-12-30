@@ -235,11 +235,11 @@ describe("AL-2677 WP4b Wave 3: settings and ops leave the service-role allowlist
       );
     }
 
-    expect(AUTHENTICATED_DEFINERS).toEqual(
-      expect.arrayContaining([
-        "public.admin_comment_authors(p_user_ids uuid[])",
-        "public.admin_workflow_run_summaries()",
-      ]),
+    expect(AUTHENTICATED_DEFINERS).toContain(
+      "public.admin_comment_authors(p_user_ids uuid[])",
+    );
+    expect(AUTHENTICATED_DEFINERS).not.toContain(
+      "public.admin_workflow_run_summaries()",
     );
   });
 

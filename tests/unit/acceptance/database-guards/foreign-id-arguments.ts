@@ -126,6 +126,7 @@ const NAMED_ROW = new Map<string, string | null>(
     view_id: "public.crm_table_named_views",
     worker_id: "public.missionaries",
     "admin_comment_authors.user_ids": "public.profiles",
+    "admin_inbound_processing_issues.after_id": "first inbound email",
     "confirm_accounting_connection.attempt_id":
       "private.accounting_connection_attempts",
     "consume_accounting_connection.state_sha256":
@@ -244,12 +245,17 @@ const NAMED_ROW = new Map<string, string | null>(
     "run_local_giving_reconciliation.after": "public.donations",
     "support_finish_inbound_dispatch.request_id":
       "public.workflow_dispatch_requests",
+    "support_retry_inbound_body.inbound_email_id": "failed inbound body",
+    "support_retry_inbound_body.expected_dispatch_id":
+      "failed inbound body:initial_dispatch_request_id",
     "update_pdf_template.template_id": "public.pdf_templates",
     "archive_pdf_template.template_id": "public.pdf_templates",
     "worker_records.assignment_id": "public.missionaries",
     "admit_donor_avatar_finalize.asset_id": "donor photo",
     "read_data_import_header.import_id": "import with a read file",
     "read_data_import_header.upload_id": "read import file",
+    "read_data_import_first_rows.import_id": "import with a read file",
+    "read_data_import_first_rows.upload_id": "read import file",
     "admit_own_media_finalize.asset_id": "missionary photo",
     "confirm_bank_evidence.bank_account_id": "private.tenant_bank_accounts:id",
     "confirm_bank_evidence.replaces_observation_id":
@@ -266,6 +272,10 @@ const NAMED_ROW = new Map<string, string | null>(
     "open_opening_file.file_id": "kept opening file",
     "pending_opening_file.file_id": "opening file to keep",
     "open_bank_statement_file.file_id": "kept bank file",
+    "add_sealed_care_file.file_id": "case file to add",
+    "open_sealed_care_file.file_id": "private.sealed_care_files:file_id",
+    "pending_sealed_care_file.file_id": "case file to add",
+    "sealed_care_case_files.before_id": "private.sealed_care_files:file_id",
     "pending_bank_statement_file.file_id": "bank file to import",
     "read_bank_evidence.bank_account_id": "private.tenant_bank_accounts:id",
     "read_bank_evidence.before_observation_id":
@@ -427,6 +437,8 @@ const NEW_ROW_ID = new Map(
     "request_data_import_plan.operation_id":
       "public.imports_migration_import_steps:operation_id",
     "confirm_data_import.operation_id":
+      "public.imports_migration_import_steps:operation_id",
+    "end_data_import.operation_id":
       "public.imports_migration_import_steps:operation_id",
     "place_import_legal_hold.operation_id":
       "public.imports_migration_legal_holds:id",
@@ -640,6 +652,10 @@ const VALUES = new Map<string, Json>(
     "start_bank_statement_file.byte_size": 1024,
     "start_bank_statement_file.content_type": "text/csv",
     "start_bank_statement_file.file_name": "bank-statement.csv",
+    "add_sealed_care_file.file_name": "letter.pdf",
+    "start_sealed_care_file.byte_size": 1024,
+    "start_sealed_care_file.content_type": "application/pdf",
+    "start_sealed_care_file.file_name": "case-file",
     "confirm_bank_evidence.amount_minor": 5000,
     "confirm_bank_evidence.bank_date": "2026-02-15",
     "confirm_bank_evidence.direction": "money_in",
@@ -731,6 +747,7 @@ const VALUES = new Map<string, Json>(
       target: { id: "staff-import", version: "1" },
       rowCount: 1,
     }),
+    "end_data_import.wish": "cancel",
     "parked_allocation_destinations.kind": "event_case",
     "parked_provider_work.before": "2100-01-01",
     "pause_recurring_gift.resumes_on": null,
@@ -791,6 +808,7 @@ const VALUES = new Map<string, Json>(
     "save_ministry_update.expected_draft": false,
     "submit_ministry_update.expected_draft": false,
     "sealed_care_case.before_no": 2,
+    "sealed_care_case_files.before": "2100-01-01",
     "sealed_care_case_log.before": "2100-01-01",
     "sealed_care_intake.before_no": 2,
     "sealed_care_intakes.before": "2100-01-01",

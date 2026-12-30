@@ -22,9 +22,24 @@ export const workflowSummaryRowSchema = z.object({
   }),
 });
 
+const inboundProcessingIssue = z.object({
+  inboundEmailRowId: z.guid(),
+  failedDispatchRequestId: z.guid(),
+  kind: z.enum(["body", "routing"]),
+});
+
+export type InboundProcessingIssue = z.infer<typeof inboundProcessingIssue>;
+
 export const workflowSummariesAnswerSchema = z.object({
+  inboundRecovery: z
+    .object({
+      tenantId: z.string().min(1),
+      issues: z.array(inboundProcessingIssue),
+    })
+    .optional(),
   summaries: z.array(workflowSummaryRowSchema),
   routingUnavailable: z.literal(true).optional(),
+  recoveryUnavailable: z.literal(true).optional(),
   counts: z.object({ urgent: count, visible: count }),
 });
 

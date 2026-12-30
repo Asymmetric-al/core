@@ -38,7 +38,7 @@ const REFUSALS = new Map<string, Refusal>([
     "SEALED_CARE_CLOSED",
     {
       status: 409,
-      error: "This case is closed. A lead can reopen it to add a note.",
+      error: "This case is closed. A lead can reopen it to add to it.",
     },
   ],
   [
@@ -109,7 +109,7 @@ const REFUSALS = new Map<string, Refusal>([
     {
       status: 409,
       error:
-        "This was already sent with other words. Reload the page and check what is saved before you try again.",
+        "This was already sent with something else in it. Reload the page and check what is saved before you try again.",
     },
   ],
 ]);
