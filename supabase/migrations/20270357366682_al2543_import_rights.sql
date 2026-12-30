@@ -11,7 +11,7 @@
 --    AND pg_catalog.to_regprocedure('tenant_guard.require_import_reader(tenant_guard.command_context)') IS NOT NULL AS committed;
 -- Check ends
 -- Follow docs/ops/release-job.md, "If the migration committed but its ledger row is missing".
--- Down: rollback_20270357366647_al2543_import_rights.sql
+-- Down: rollback_20270357366682_al2543_import_rights.sql
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 SET LOCAL search_path = '';

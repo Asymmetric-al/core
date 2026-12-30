@@ -21,7 +21,7 @@
 | `tenant_guard.record_data_import_columns(uuid, uuid, uuid, integer, integer, text, text, jsonb, boolean, uuid)` | DEFINER  | `tenant_guard` (owner), `authenticated` |
 | `tenant_guard.request_data_import_plan(uuid, uuid, uuid, integer)`                                              | DEFINER  | `tenant_guard` (owner), `authenticated` |
 
-Migration `20270357366650_al2566_follow_only.sql` adds `import_for_assignment` and preserves every other grant. The import reader resolves the starter through the existing protected-name policy.
+Migration `20270357468500_al2566_follow_only.sql` adds `import_for_assignment` and preserves every other grant. The import reader resolves the starter through the existing protected-name policy.
 
 `import_for_assignment` decides which fields of an import the selected assignment gets. The import reader and every import command a signed-in person can call answer with it, first and repeated.
 
