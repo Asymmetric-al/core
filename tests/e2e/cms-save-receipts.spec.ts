@@ -405,8 +405,6 @@ async function exerciseCreate(
       .getByRole("textbox", { name: isPage ? /^Title/ : /^Label/ })
       .first();
 
-    await title.fill(name);
-
     if (!isPage) {
       await page.getByRole("button", { name: /Add Item/i }).click();
       await page
@@ -417,6 +415,8 @@ async function exerciseCreate(
         .getByRole("textbox", { name: /Web address/ })
         .fill("https://example.org");
     }
+
+    await title.fill(name);
 
     if (pause && !isPage && !edit) {
       await title.focus();
