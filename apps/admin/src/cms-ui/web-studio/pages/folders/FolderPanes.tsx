@@ -59,7 +59,7 @@ export function FolderColumn() {
       id={column.id}
       aria-label="Folders"
       data-folder-rail=""
-      className="hidden w-60 shrink-0 overflow-y-auto rounded-lg border bg-card p-3 lg:sticky lg:top-18 lg:block lg:max-h-80 lg:[@media(min-height:48rem)]:max-h-128 lg:[@media(min-height:56rem)]:max-h-160"
+      className="hidden w-60 shrink-0 overflow-y-auto rounded-lg border bg-card p-3 lg:sticky lg:top-18 lg:block lg:max-h-80 lg:[@media(min-height:48rem)]:max-h-128 lg:[@media(min-height:56rem)]:max-h-160 lg:[@media(min-height:72rem)]:max-h-224"
     >
       <FolderTreeNav onOpen={openView} />
     </aside>

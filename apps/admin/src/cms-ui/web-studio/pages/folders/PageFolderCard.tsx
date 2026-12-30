@@ -10,6 +10,7 @@ import {
   CardTitle,
 } from "@asym/ui/components/shadcn/card";
 import { Skeleton } from "@asym/ui/components/shadcn/skeleton";
+import { cn } from "@asym/ui/lib/utils";
 import { useDocumentInfo } from "@payloadcms/ui";
 import { Folder } from "lucide-react";
 import { useRef, useState } from "react";
@@ -112,40 +113,53 @@ export function PageFolderCard({
   const canMove =
     hasSavePermission === true && library.placeOf(pageId) !== undefined;
 
+  const content = (
+    <>
+      <CardHeader>
+        <CardTitle>
+          <h2>Folder</h2>
+        </CardTitle>
+        <CardDescription>Staff organization only</CardDescription>
+      </CardHeader>
+      <CardContent className="flex flex-col items-start gap-3">
+        <CurrentFolder library={library} pageId={pageId} />
+        {canMove ? (
+          <Button
+            ref={button}
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => setIsChoosing(true)}
+          >
+            Move to folder
+          </Button>
+        ) : null}
+        <p
+          role="status"
+          className="text-xs text-muted-foreground empty:sr-only"
+        >
+          {resultText}
+        </p>
+      </CardContent>
+    </>
+  );
+
   return (
     <section
       aria-label="Folder"
       data-page-folder=""
-      className={isBelowText ? "xl:in-data-[inspector=open]:hidden" : undefined}
+      className={cn(
+        "relative",
+        isBelowText && "xl:in-data-[inspector=open]:hidden",
+      )}
     >
-      <Card>
-        <CardHeader>
-          <CardTitle>
-            <h2>Folder</h2>
-          </CardTitle>
-          <CardDescription>Staff organization only</CardDescription>
-        </CardHeader>
-        <CardContent className="flex flex-col items-start gap-3">
-          <CurrentFolder library={library} pageId={pageId} />
-          {canMove ? (
-            <Button
-              ref={button}
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={() => setIsChoosing(true)}
-            >
-              Move to folder
-            </Button>
-          ) : null}
-          <p
-            role="status"
-            className="text-xs text-muted-foreground empty:sr-only"
-          >
-            {resultText}
-          </p>
-        </CardContent>
-      </Card>
+      {isBelowText ? (
+        <div className="flex flex-col gap-4 border-t bg-card py-4 text-card-foreground">
+          {content}
+        </div>
+      ) : (
+        <Card>{content}</Card>
+      )}
       {isChoosing && library.siteId !== null ? (
         <FolderPickerDialog
           siteId={library.siteId}
