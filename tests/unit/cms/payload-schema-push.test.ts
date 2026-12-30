@@ -44,7 +44,6 @@ afterEach(() => {
 
 /** Loads the admin Payload config afresh under the given environment. */
 async function loadConfig(env: Record<string, string | undefined>) {
-  vi.stubEnv("BLOB_READ_WRITE_TOKEN", undefined);
   vi.stubEnv("RESEND_API_KEY", undefined);
   vi.stubEnv("SUPABASE_DB_URL", undefined);
   vi.stubEnv("PAYLOAD_DISABLE_SCHEMA_PUSH", undefined);

@@ -12,7 +12,7 @@ export const DEMO_AUTH_CONTRACT: FixtureContract = {
 export const CMS_FIXTURE_CONTRACT: FixtureContract = {
   flag: "ASYM_E2E_REQUIRE_CMS_FIXTURES",
   promises:
-    "a reachable, migrated Payload database seeded with the CMS fixtures and their Web Studio proof user",
+    "a reachable, migrated Payload database seeded with the CMS fixtures",
 };
 
 type SetupSkipper = { skip: (condition: boolean, description: string) => void };

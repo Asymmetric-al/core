@@ -56,7 +56,7 @@
 -- An earlier paused import fails imports_migration_imports_pause_check (23514) and rolls back the transaction.
 -- This file has committed when this read-only check is true:
 --   SELECT to_regprocedure('public.give_up_import(uuid, uuid, bigint)') IS NOT NULL;
--- Down: rollback_20270357366652_al2576_every_end.sql, only while no import runs, is stopping or
+-- Down: rollback_20270357366657_al2576_every_end.sql, only while no import runs, is stopping or
 -- ended early, and no waiting import has omitted rows.
 
 BEGIN;

@@ -28,7 +28,6 @@
   "tests/e2e/react-cleanup-grid.spec.ts": "Measures renders and leaks for a React change: bun run test:react-cleanup",
   "tests/e2e/react-cleanup-memory.spec.ts": "Measures renders and leaks for a React change: bun run test:react-cleanup",
   "tests/e2e/sign-in-layout.spec.ts": "Sign-in and account page layout at each width: run it by path when those pages change",
-  "tests/e2e/site-studio-video-tour.spec.ts": "Records the Site Studio tour video; it proves nothing: run it by path",
   "tests/e2e/ui-sdk-real-apps-mission-control.spec.ts": "UI SDK components in the real apps; CI runs only the portals' @layout-stability cases: bun run test:e2e:ui-sdk-real-apps",
   "tests/e2e/ui-sdk-real-apps-portals.spec.ts": "Keyboard, focus and touch cases of both portals; CI runs only the two @layout-stability cases: bun run test:e2e:ui-sdk-real-apps",
   "tests/e2e/ui-sdk-real-apps.spec.ts": "UI SDK components in the real apps; CI runs only the portals' @layout-stability cases: bun run test:e2e:ui-sdk-real-apps",
