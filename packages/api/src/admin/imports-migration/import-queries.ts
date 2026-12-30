@@ -1236,6 +1236,7 @@ function sharedAddressView(
     holder_row: holderRow,
     yours,
   }: NonNullable<ReviewRow["address"]>,
+  ownGroup: ReviewGroup,
   row: number,
   mayDecide: boolean,
   locked: boolean,
@@ -1245,6 +1246,7 @@ function sharedAddressView(
 
   return {
     role,
+    ownGroup,
     seen,
     firstRows,
     ...(firstGroups && { firstGroups }),
@@ -1394,12 +1396,16 @@ function rowView(
   const notice = noticeFor(decision);
   const other = row.related && relatedNumber(row.related, fields, locked);
 
+  const planned =
+    row.decision === "add_as_new" ? "new" : (row.match_planned ?? "new");
+
   return {
     row: row.row,
     group: row.group,
     ...(row.address && {
       sharedAddress: sharedAddressView(
         row.address,
+        row.address.role === "open" ? planned : row.group,
         row.row,
         mayDecide,
         [...fields.values()].some(

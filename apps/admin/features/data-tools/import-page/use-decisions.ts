@@ -218,10 +218,7 @@ export function useDecisions({
             error instanceof Error &&
             refusalOf(error)?.code === "changed_elsewhere"
           ) {
-            const group =
-              row.match && row.decision?.choice !== "add_as_new"
-                ? "fill_in"
-                : "new";
+            const group = address.ownGroup;
 
             const page = await readRows(
               view.id,

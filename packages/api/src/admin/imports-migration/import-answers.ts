@@ -471,6 +471,7 @@ export const heldRowsAnswer = z.object({
 export type HeldRowsAnswer = z.output<typeof heldRowsAnswer>;
 
 export const sharedAddressSchema = z.object({
+  ownGroup: groupSchema,
   role: z.enum(["open", "holds", "shares"]),
   summary: z.string(),
   seen: row,

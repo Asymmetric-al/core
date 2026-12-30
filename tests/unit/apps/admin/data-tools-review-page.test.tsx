@@ -2333,6 +2333,7 @@ describe("#2569 one address in a file", () => {
     role: "open" as const,
     summary: "Rows 2 and 3 have the same email address.",
     seen: 7,
+    ownGroup: "new" as const,
     firstRows: [2, 3],
     holderRow: null,
     yours: false,
@@ -2340,12 +2341,14 @@ describe("#2569 one address in a file", () => {
     explain: "The other people come in without it.",
   };
 
-  const showOpen = () => {
+  const showOpen = (ownGroup: "new" | "kept" = "new") => {
     server.shows(importWith({ needs_decision: 3 }));
     server.on("GET rows", () =>
       answer(
         pageOf([
-          plainRow(2, "needs_decision", { sharedAddress: shared }),
+          plainRow(2, "needs_decision", {
+            sharedAddress: { ...shared, ownGroup },
+          }),
           plainRow(3, "needs_decision", { sharedAddress: shared }),
           waitingRow(4),
         ]),
@@ -2374,50 +2377,55 @@ describe("#2569 one address in a file", () => {
     expect(server.spoken).toContain("Row 2 keeps the email address.");
   });
 
-  it("shows a colleague's choice on a stale card and lets staff change it", async () => {
-    showOpen();
-    await openReview(server, "?group=needs_decision");
-    const taken = "Comes in without the email address. Row 3 keeps it.";
-    server.on("POST decisions", () => {
-      server.shows(importWith({ new: 2, needs_decision: 1 }, { revision: 8 }));
-      server.on("GET rows", ({ query }) =>
-        answer(
-          pageOf(
-            query.group === "new"
-              ? [
-                  plainRow(2, "new", {
-                    sharedAddress: {
-                      ...shared,
-                      seen: 8,
-                      summary: taken,
-                      role: "shares",
-                      holderRow: 3,
-                      action: change,
-                    },
-                  }),
-                ]
-              : [waitingRow(4)],
+  it.each(["new", "kept"] as const)(
+    "shows a colleague's choice on a stale %s card and lets staff change it",
+    async (group) => {
+      showOpen(group);
+      await openReview(server, "?group=needs_decision");
+      const taken = "Comes in without the email address. Row 3 keeps it.";
+      server.on("POST decisions", () => {
+        server.shows(
+          importWith({ new: 2, needs_decision: 1 }, { revision: 8 }),
+        );
+        server.on("GET rows", ({ query }) =>
+          answer(
+            pageOf(
+              query.group === group
+                ? [
+                    plainRow(2, group, {
+                      sharedAddress: {
+                        ...shared,
+                        seen: 8,
+                        summary: taken,
+                        role: "shares",
+                        holderRow: 3,
+                        action: change,
+                      },
+                    }),
+                  ]
+                : [waitingRow(4)],
+            ),
           ),
-        ),
-      );
+        );
 
-      return refuse("changed_elsewhere");
-    });
-    await press(choiceIn(2, keep));
-    await pass(1000);
-    expect(
-      screen.getByText(/Somebody changed this in the meantime/),
-    ).toBeDefined();
-    expect(rowNamed(2).textContent).toContain(taken);
-    expect(rowNamed(2).contains(document.activeElement)).toBe(true);
-    server.on("POST decisions", () => answer(decided({ revision: 9 })));
-    await press(choiceIn(2, change));
-    expect(server.askedFor("POST decisions").at(-1)?.sent).toMatchObject({
-      row: 2,
-      keepsAddress: true,
-      seenAddress: 8,
-    });
-  });
+        return refuse("changed_elsewhere");
+      });
+      await press(choiceIn(2, keep));
+      await pass(1000);
+      expect(
+        screen.getByText(/Somebody changed this in the meantime/),
+      ).toBeDefined();
+      expect(rowNamed(2).textContent).toContain(taken);
+      expect(rowNamed(2).contains(document.activeElement)).toBe(true);
+      server.on("POST decisions", () => answer(decided({ revision: 9 })));
+      await press(choiceIn(2, change));
+      expect(server.askedFor("POST decisions").at(-1)?.sent).toMatchObject({
+        row: 2,
+        keepsAddress: true,
+        seenAddress: 8,
+      });
+    },
+  );
 
   it("shows a related row and searches for its number", async () => {
     server.shows(importWith({ new: 2 }));
