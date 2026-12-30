@@ -237,8 +237,12 @@ function placeholder(column: Column, organization: Organization) {
   return column.type === "boolean" ? false : 1;
 }
 
-async function uploadBankFile(db: pg.Client, { rows, side }: Organization) {
-  const file = readText(rows.get("bank file to import")?.id);
+async function uploadFile(
+  db: pg.Client,
+  { rows, side }: Organization,
+  name: string,
+) {
+  const file = readText(rows.get(name)?.id);
 
   await db.query(
     "INSERT INTO storage.objects (id, bucket_id, name) VALUES ($1, 'private-files', $2)",
@@ -1183,6 +1187,15 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
       author_name_snapshot: `${marker} person`,
       content: `${marker} sealed note`,
     }),
+    "private.sealed_care_files": ({ rows, staff: lead, marker }) => ({
+      file_id: rows.get("kept case file")?.id,
+      case_id: rows.get("private.sealed_care_cases")?.id,
+      file_name: `${marker} letter.pdf`,
+      content_type: "application/pdf",
+      byte_size: 1024,
+      added_by: lead.user,
+      added_by_name_snapshot: `${marker} person`,
+    }),
     "private.sealed_care_intake_messages": ({ rows, marker }) => ({
       intake_id: rows.get("private.sealed_care_intakes")?.id,
       message_no: 1,
@@ -1487,7 +1500,31 @@ const releaseHead = ({ rows }: Organization, name: string): Row => {
   return { release_id: id, doc_kind, doc_id, path, status: "live" };
 };
 
+const caseFile = ({ staff: actor }: Organization): Row => ({
+  id: randomUUID(),
+  kind: "sealed_care_file",
+  bucket: "private-files",
+  file_name: "case-file",
+  content_type: "application/pdf",
+  byte_size: 1024,
+  retention_class: "sealed_care_case",
+  created_by: actor.user,
+  upload_ends_at: minutesFromNow(60),
+});
+
+const kept = (): Row => ({
+  status: "ready",
+  sha256: hexDigest(),
+  object_generation: "1",
+  ready_at: minutesFromNow(0),
+});
+
 const NAMED_ROWS: [string, string, (organization: Organization) => Row][] = [
+  [
+    "kept case file",
+    "private.stored_files",
+    (organization) => ({ ...caseFile(organization), ...kept() }),
+  ],
   [
     "people import switch",
     "public.imports_migration_switch_changes",
@@ -1781,16 +1818,11 @@ const LATE_ROWS: typeof NAMED_ROWS = [
     }),
   ],
   ["bank file to import", "private.stored_files", bankFile],
+  ["case file to add", "private.stored_files", caseFile],
   [
     "kept bank file",
     "private.stored_files",
-    (organization) => ({
-      ...bankFile(organization),
-      status: "ready",
-      sha256: hexDigest(),
-      object_generation: "1",
-      ready_at: minutesFromNow(0),
-    }),
+    (organization) => ({ ...bankFile(organization), ...kept() }),
   ],
   [
     "live bank statement",
@@ -2480,7 +2512,8 @@ async function seedOrganization(
   }
 
   await insertNamed(LATE_ROWS);
-  await uploadBankFile(db, organization);
+  await uploadFile(db, organization, "bank file to import");
+  await uploadFile(db, organization, "case file to add");
   await readImportFile(db, organization);
   await db.query(
     `INSERT INTO private.accounting_accounts

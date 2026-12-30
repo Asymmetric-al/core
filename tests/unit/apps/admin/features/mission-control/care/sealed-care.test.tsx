@@ -47,6 +47,7 @@ const log = {
       actor_name: "Lee Lead",
       person_name: null,
       care_role: null,
+      file_name: null,
       logged_at: AT,
     },
   ],
@@ -458,6 +459,21 @@ describe("a sealed case page (AL-2899)", () => {
       );
     },
   );
+
+  it("asks for the log again after a refresh failed", async () => {
+    answer(`GET ${API}/sealed-cases/${CASE}/log`, log);
+    show(<SealedCaseView caseId={CASE} />);
+    await screen.findByText(NOTE);
+    press("Show the log");
+    const line = await screen.findByText("Lee Lead started this case");
+    answer(`GET ${API}/sealed-cases/${CASE}/log`, { error: "x" }, 500);
+    comeBack();
+    await screen.findByText("Couldn’t load the log. Try again.");
+    answer(`GET ${API}/sealed-cases/${CASE}/log`, { ...log, items: [] });
+    press("Try again");
+    await waitFor(() => expect(line.isConnected).toBe(false));
+    expect(screen.queryByText("Couldn’t load the log. Try again.")).toBeNull();
+  });
 
   it.each([
     { left: "the case too", status: 404, standing: "lead", shown: 0 },
