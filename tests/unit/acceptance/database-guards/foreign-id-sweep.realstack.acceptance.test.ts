@@ -21,13 +21,27 @@ import {
   waitForOneDay,
 } from "./foreign-id-arguments";
 import {
-  executableBy,
+  executableCatalog,
   foreignCalls,
   ghostOf,
   openSweep,
   uniqueValuesOf,
   withCaller,
 } from "./foreign-id-sweep";
+import {
+  WORKER_ANSWER_DIFF_ONLY_CEILING,
+  WORKER_UNREACHED_OWN_CALLS,
+  anchorOf,
+  emptyWorkerRows,
+  prepareWorkerRows,
+  staleWorkerEntries,
+  sweepServiceWorkers,
+  sweptWorkerRoutines,
+  unexpectedCrossOrganizationArguments,
+  unknownWorkerJsonParameters,
+  unmappedWorkerParameters,
+  workerSetupGuidance,
+} from "./foreign-id-workers";
 
 import type { Parameter } from "./foreign-id-arguments";
 import type { Organization } from "./foreign-id-organizations";
@@ -38,6 +52,7 @@ import type {
   Sweep,
   SweptRoutine,
 } from "./foreign-id-sweep";
+import type { WorkerRoutine } from "./foreign-id-workers";
 
 const CALLERS = [
   "staff",
@@ -101,6 +116,13 @@ describe.skipIf(!ADMIN_URL)(
     let sweep: Sweep;
     let signedIn: SweptRoutine[];
     let anonymous: SweptRoutine[];
+    let serviceOnly: WorkerRoutine[];
+    let ownRowsChecked = false;
+    const foreignChecked = new Set<CallerKind>();
+
+    let workerResult:
+      | Awaited<ReturnType<typeof sweepServiceWorkers>>
+      | undefined;
 
     const sweptBy = (kind: CallerKind) => {
       if (kind === "anon") {
@@ -300,27 +322,62 @@ describe.skipIf(!ADMIN_URL)(
       return found;
     }
 
+    async function ensureOwnRows() {
+      if (ownRowsChecked) {
+        return;
+      }
+
+      for (const kind of CALLERS) {
+        await callWithOwnRows(kind);
+      }
+
+      ownRowsChecked = true;
+    }
+
+    async function ensureForeignSweep(kind: CallerKind) {
+      if (foreignChecked.has(kind)) {
+        return;
+      }
+
+      for (const [own, foreign] of DIRECTIONS) {
+        problems.set(
+          `${kind} ${own} ${foreign}`,
+          await callWithForeignRows(
+            kind,
+            sweep.organizations[own],
+            sweep.organizations[foreign],
+          ),
+        );
+      }
+
+      foreignChecked.add(kind);
+    }
+
+    async function ensureWorkerSweep() {
+      if (workerResult) {
+        return workerResult;
+      }
+
+      await db.query("SAVEPOINT before_workers");
+
+      try {
+        await prepareWorkerRows(sweep);
+        workerResult = await sweepServiceWorkers(sweep, serviceOnly);
+      } finally {
+        await db.query("ROLLBACK TO SAVEPOINT before_workers");
+      }
+
+      return workerResult;
+    }
+
     beforeAll(async () => {
       await db.connect();
       await db.query("BEGIN");
       sweep = await openSweep(db);
-      signedIn = await executableBy(db, "authenticated");
-      anonymous = await executableBy(db, "anon");
-
-      for (const kind of CALLERS) {
-        await callWithOwnRows(kind);
-
-        for (const [own, foreign] of DIRECTIONS) {
-          problems.set(
-            `${kind} ${own} ${foreign}`,
-            await callWithForeignRows(
-              kind,
-              sweep.organizations[own],
-              sweep.organizations[foreign],
-            ),
-          );
-        }
-      }
+      const catalog = await executableCatalog(db);
+      signedIn = catalog.signedIn;
+      anonymous = catalog.anonymous;
+      serviceOnly = catalog.serviceOnly;
     }, SWEEP_TIMEOUT);
 
     afterAll(async () => {
@@ -373,47 +430,192 @@ describe.skipIf(!ADMIN_URL)(
       });
     });
 
-    it("reaches the caller's own rows with every function that UNREACHED_OWN_CALLS does not list", () => {
-      const swept = new Set(
-        [...signedIn, ...anonymous].map(({ signature }) => signature),
-      );
+    it(
+      "reaches the caller's own rows with every function that UNREACHED_OWN_CALLS does not list",
+      async () => {
+        await ensureOwnRows();
 
-      const listed = [...UNREACHED_OWN_CALLS.keys()];
+        const swept = new Set(
+          [...signedIn, ...anonymous].map(({ signature }) => signature),
+        );
 
-      expect({
-        "reach nothing of the caller's own and are not listed": [
-          ...swept,
-        ].filter(
-          (signature) =>
-            !reached.has(signature) && !UNREACHED_OWN_CALLS.has(signature),
-        ),
-        "are listed and now reach the caller's own rows": listed.filter(
-          (signature) => reached.has(signature),
-        ),
-        "are listed and no longer exist": listed.filter(
-          (signature) => !swept.has(signature),
-        ),
-      }).toEqual({
-        "reach nothing of the caller's own and are not listed": [],
-        "are listed and now reach the caller's own rows": [],
-        "are listed and no longer exist": [],
-      });
-    });
+        const listed = [...UNREACHED_OWN_CALLS.keys()];
+
+        expect({
+          "reach nothing of the caller's own and are not listed": [
+            ...swept,
+          ].filter(
+            (signature) =>
+              !reached.has(signature) && !UNREACHED_OWN_CALLS.has(signature),
+          ),
+          "are listed and now reach the caller's own rows": listed.filter(
+            (signature) => reached.has(signature),
+          ),
+          "are listed and no longer exist": listed.filter(
+            (signature) => !swept.has(signature),
+          ),
+        }).toEqual({
+          "reach nothing of the caller's own and are not listed": [],
+          "are listed and now reach the caller's own rows": [],
+          "are listed and no longer exist": [],
+        });
+      },
+      SWEEP_TIMEOUT,
+    );
 
     it.each(CALLERS)(
       "gives %s nothing of another organization's, not even that a row exists",
-      (kind) => {
+      async (kind) => {
+        await ensureForeignSweep(kind);
+
         expect({
           "north against south": problems.get(`${kind} north south`),
           "south against north": problems.get(`${kind} south north`),
         }).toEqual({ "north against south": [], "south against north": [] });
       },
+      SWEEP_TIMEOUT,
     );
 
-    it("still sees every exception it allows, down to each table and answer", () => {
-      expect(listedEntries().filter((entry) => !exercised.has(entry))).toEqual(
-        [],
-      );
-    });
+    it(
+      "still sees every exception it allows, down to each table and answer",
+      async () => {
+        for (const kind of CALLERS) {
+          await ensureForeignSweep(kind);
+        }
+
+        expect(
+          listedEntries().filter((entry) => !exercised.has(entry)),
+        ).toEqual([]);
+      },
+      SWEEP_TIMEOUT,
+    );
+
+    it(
+      "knows every service-role worker argument, anchor, and cross-organization exception without stale entries",
+      async () => {
+        const workers = await ensureWorkerSweep();
+        const { north, south } = sweep.organizations;
+        const swept = sweptWorkerRoutines(serviceOnly);
+        const stale = staleWorkerEntries(serviceOnly);
+
+        const unmappedIds = swept.flatMap((routine) =>
+          unmappedWorkerParameters(routine).map(
+            ({ name }) => `${routine.signature} ${name}`,
+          ),
+        );
+
+        const unknownJson = swept.flatMap((routine) =>
+          unknownWorkerJsonParameters(routine).map(
+            ({ name }) => `${routine.signature} ${name}`,
+          ),
+        );
+
+        const missingAnchors = swept
+          .filter((routine) => anchorOf(routine) === null)
+          .map(({ signature }) => signature);
+
+        const missingValues = [north, south].flatMap((organization) => [
+          ...new Set(
+            swept.flatMap((routine) => emptyWorkerRows(routine, organization)),
+          ),
+        ]);
+
+        const crossOrgArgumentViolations =
+          unexpectedCrossOrganizationArguments(serviceOnly);
+
+        const guidance = workerSetupGuidance({
+          unmappedIds,
+          unknownJson,
+          missingAnchors,
+          emptyRows: missingValues,
+          crossOrgArgumentViolations,
+          staleEntries: Object.values(stale).flat(),
+          unexercisedWrites: workers.unexercisedWrites,
+        });
+
+        expect(
+          {
+            "worker ID arguments with no table": unmappedIds,
+            "worker JSON arguments with no mapping": unknownJson,
+            "worker functions with no anchor": missingAnchors,
+            "worker values missing from a seeded row": missingValues,
+            "CROSS_ORGANIZATION_BY_DESIGN entries taking unexpected ID or organization arguments":
+              crossOrgArgumentViolations,
+            ...stale,
+            "WORKER_WRITES_BY_DESIGN entries no longer exercised":
+              workers.unexercisedWrites,
+          },
+          guidance || undefined,
+        ).toEqual({
+          "worker ID arguments with no table": [],
+          "worker JSON arguments with no mapping": [],
+          "worker functions with no anchor": [],
+          "worker values missing from a seeded row": [],
+          "CROSS_ORGANIZATION_BY_DESIGN entries taking unexpected ID or organization arguments":
+            [],
+          "CROSS_ORGANIZATION_BY_DESIGN entries no longer present": [],
+          "DOCUMENTED_PRE_ANCHOR_WORKERS entries no longer present": [],
+          "TENANT_ANCHORED_WORKERS entries no longer swept": [],
+          "swept workers anchored on an organization parameter without a TENANT_ANCHORED_WORKERS caller entry":
+            [],
+          "WORKER_ANCHOR_OVERRIDES entries no longer swept": [],
+          "WORKER_NAMED_ROW entries no longer used": [],
+          "WORKER_JSON_ANCHOR entries no longer used": [],
+          "WORKER_JSON_ARGUMENTS entries no longer used": [],
+          "WORKER_CALL_SETUP entries no longer swept": [],
+          "WORKER_WRITES_BY_DESIGN entries no longer exercised": [],
+        });
+      },
+      SWEEP_TIMEOUT,
+    );
+
+    it(
+      "reaches the organization's own rows with every service-role worker that WORKER_UNREACHED_OWN_CALLS does not list",
+      async () => {
+        const workers = await ensureWorkerSweep();
+
+        const swept = new Set(
+          sweptWorkerRoutines(serviceOnly).map(({ signature }) => signature),
+        );
+
+        const listed = [...WORKER_UNREACHED_OWN_CALLS.keys()];
+
+        process.stdout.write(
+          `worker sweep own reach: ${workers.ownReached.size}/${swept.size} reached (${workers.ownReachedByEffect.size} wrote or returned own rows, ${workers.ownReachedByAnswerDiff.size} answer-diff only, ceiling ${WORKER_ANSWER_DIFF_ONLY_CEILING}), ${listed.length} unreached\n`,
+        );
+
+        expect({
+          "reach no own rows and are not listed": [...swept].filter(
+            (signature) =>
+              !workers.ownReached.has(signature) &&
+              !WORKER_UNREACHED_OWN_CALLS.has(signature),
+          ),
+          "are listed and now reach own rows": listed.filter((signature) =>
+            workers.ownReached.has(signature),
+          ),
+          "are listed and no longer swept": listed.filter(
+            (signature) => !swept.has(signature),
+          ),
+        }).toEqual({
+          "reach no own rows and are not listed": [],
+          "are listed and now reach own rows": [],
+          "are listed and no longer swept": [],
+        });
+        expect(
+          workers.ownReachedByAnswerDiff.size,
+          `answer-diff-only reached count (${workers.ownReachedByAnswerDiff.size}) exceeded ceiling (${WORKER_ANSWER_DIFF_ONLY_CEILING})`,
+        ).toBeLessThanOrEqual(WORKER_ANSWER_DIFF_ONLY_CEILING);
+      },
+      SWEEP_TIMEOUT,
+    );
+
+    it(
+      "gives a service-role worker nothing of another organization's, and changes nothing on a missing or unknown anchor",
+      async () => {
+        const workers = await ensureWorkerSweep();
+        expect(workers.findings).toEqual([]);
+      },
+      SWEEP_TIMEOUT,
+    );
   },
 );

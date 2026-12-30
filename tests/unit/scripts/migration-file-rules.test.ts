@@ -742,6 +742,145 @@ describe("the migration file rules over a migrations directory", () => {
     return { result, errors: errors.join("\n"), logs: logs.join("\n") };
   }
 
+  const contacts = (sql: string, version = "20270358000000") =>
+    repo({ [`${version}_people.sql`]: sql }).result.problems.filter((p) =>
+      p.detail.includes("No new inline contact columns, ever"),
+    );
+
+  it.each([
+    "parties",
+    "households",
+    "household_members",
+    "org_profiles",
+    "org_contacts",
+    "donors",
+    "missionaries",
+  ])("rejects new contact fields on %s even with a marker", (table) => {
+    const sql = `-- EXPAND-EXCEPTION: issue=AL-609 reason=contact
+      ALTER TABLE IF EXISTS ONLY "public"."${table}"
+      ADD COLUMN note text DEFAULT 'email', ADD IF NOT EXISTS "workEmail" text,
+      ADD COLUMN /* nested /* comment */ */ fax_number varchar(19);`;
+
+    expect(contacts(sql).map((p) => p.detail)).toEqual([
+      expect.stringContaining(`${table}.workEmail`),
+      expect.stringContaining(`${table}.fax_number`),
+    ]);
+  });
+
+  it("rejects CREATE TABLE contact columns including postal parts", () => {
+    const sql = `CREATE TABLE IF NOT EXISTS donors (
+        id uuid primary key, note numeric(8,2), check (note in (1,2)),
+        email_normalized text, work_phone text, mobile text, address1 text, street text,
+        city text, state text, postal_code text, zip4 text, country_code text, website text,
+        constraint email unique (id));`;
+
+    expect(contacts(sql)).toHaveLength(11);
+  });
+
+  it("checks static DDL in a migration block and has its own cut-off", () => {
+    const sql = `do $ddl$ begin if true then alter table parties add home_address jsonb; end if; end $ddl$;`;
+    expect(contacts(sql, "20270357474060")).toEqual([]);
+    expect(contacts(sql)).toHaveLength(1);
+  });
+
+  it.each([
+    '"EMAILAddress"',
+    '"HOMEPhone"',
+    '"SMSNumber"',
+    "emailaddress",
+    "phonenumber",
+    "streetaddress",
+    "line_1",
+    "addressline1",
+    "work_url",
+    "personal_url",
+    "company_url",
+    "address_state",
+    "mailing_state",
+    "billing_state",
+    "home_state",
+    "work_state",
+    "state_code",
+    "state_province",
+    "state",
+  ])(
+    "rejects inline contact column %s including both rename forms",
+    (column) => {
+      const sql = `alter table parties add column ${column} text;
+      alter table public.donors rename column "Prior Name" to ${column};
+      alter table only households rename previous to ${column};`;
+
+      expect(contacts(sql)).toHaveLength(3);
+    },
+  );
+
+  it("rejects copied columns and reads single-quoted migration blocks", () => {
+    const sql = `create table org_profiles (id uuid, like old_org including all);
+      do language plpgsql 'begin alter table donors add email text default ''x''; end';
+      do $$ begin create table households (like other); end $$;`;
+
+    expect(contacts(sql)).toHaveLength(3);
+  });
+
+  it("checks declared columns only, leaving CREATE TABLE AS SELECT and runtime SQL for review", () => {
+    expect(
+      contacts(`create table donors as select email from old_donors;
+      do $$ begin execute 'alter table parties add ' || field_name || ' text'; end $$;`),
+    ).toEqual([]);
+  });
+
+  it("allows workflow state and renaming a contact field away", () => {
+    expect(
+      contacts(`alter table parties add workflow_state text, add import_state text, add verification_state text;
+      alter table donors rename column phone to reference_key;
+      alter table households rename constraint old to work_phone;
+      alter table org_contacts rename to company_url;`),
+    ).toEqual([]);
+  });
+
+  it("permits event times, preferences, non-contact words and other tables", () => {
+    expect(
+      contacts(`-- alter table donors add email text;
+      create table mailing_list(email text);
+      create table parties(emailed_at timestamptz, do_not_email boolean, address_verified_at timestamptz,
+        receipt_email_frequency text, avatar_url text, telephonebook_id uuid, citizenship text);
+      alter table missionaries add constraint fax check (true), add note text default 'alter table donors add phone text';
+      create function sample() returns text language sql as $$ select 'create table org_contacts(phone text)' $$;`),
+    ).toEqual([]);
+  });
+
+  it("permits metadata suffixes while still rejecting actual contact fields", () => {
+    expect(
+      contacts(`alter table parties
+        add column email_opt_in boolean,
+        add column sms_opt_in boolean,
+        add column email_status text,
+        add column email_bounced_at timestamptz,
+        add column phone_type text,
+        add column country_id uuid,
+        add column mobile_app_seen_at timestamptz;`),
+    ).toEqual([]);
+
+    const blocked = [
+      "email",
+      "home_phone",
+      "city",
+      "postal_code",
+      "billing_state",
+      "address_line_1",
+    ];
+
+    const details = contacts(
+      `alter table parties ${blocked.map((name) => `add column ${name} text`).join(", ")};`,
+    ).map((p) => p.detail);
+
+    expect(details).toHaveLength(blocked.length);
+
+    for (const [index, name] of blocked.entries()) {
+      expect(details[index]).toContain(`parties.${name}`);
+    }
+  });
+
   it("judges only forward files newer than the cut-off", () => {
     const bare =
       "BEGIN;\nALTER TABLE public.gifts ADD COLUMN note text;\nCOMMIT;\n";

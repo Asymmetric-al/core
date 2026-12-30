@@ -38,6 +38,7 @@ const INVOKER_FUNCTIONS_ON_THESE_TABLES = {
   crm_donor_rows: "crm_donor_rows($1, 'a')",
   crm_donors_list: "crm_donors_list($1)",
   crm_notes_page: "crm_notes_page($1, NULL, 'createdAt', true, 0, 100)",
+  crm_party_rows: "crm_party_rows($1)",
   crm_relationships_page:
     "crm_relationships_page($1, NULL, NULL, 'displayName', false, 0, 100, now())",
   search_crm_donors: "search_crm_donors($1, 'a')",

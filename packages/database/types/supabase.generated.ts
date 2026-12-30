@@ -2474,6 +2474,7 @@ export type Database = {
           email_normalized: string;
           identity: string;
           party_id: string;
+          separate_from: string[];
           tenant_id: string;
         };
         ComputedFields: never;
@@ -2482,6 +2483,7 @@ export type Database = {
           email_normalized: string;
           identity: string;
           party_id: string;
+          separate_from?: string[];
           tenant_id: string;
         };
         Update: {
@@ -2489,6 +2491,7 @@ export type Database = {
           email_normalized?: string;
           identity?: string;
           party_id?: string;
+          separate_from?: string[];
           tenant_id?: string;
         };
         Relationships: [
@@ -2513,41 +2516,56 @@ export type Database = {
           created_at: string;
           id: string;
           is_default: boolean;
+          is_system: boolean;
           name: string;
           pinned_action_id: string | null;
-          profile_id: string;
+          position: number | null;
+          profile_id: string | null;
           schema_version: number;
           settings: NonNullable<Json>;
+          system_key: string | null;
           table_id: string;
           tenant_id: string;
           updated_at: string;
+          view_type: string;
+          visibility: string;
         };
         ComputedFields: never;
         Insert: {
           created_at?: string;
           id?: string;
           is_default?: boolean;
+          is_system?: boolean;
           name: string;
           pinned_action_id?: string | null;
-          profile_id: string;
+          position?: number | null;
+          profile_id?: string | null;
           schema_version?: number;
           settings?: NonNullable<Json>;
+          system_key?: string | null;
           table_id: string;
           tenant_id: string;
           updated_at?: string;
+          view_type?: string;
+          visibility?: string;
         };
         Update: {
           created_at?: string;
           id?: string;
           is_default?: boolean;
+          is_system?: boolean;
           name?: string;
           pinned_action_id?: string | null;
-          profile_id?: string;
+          position?: number | null;
+          profile_id?: string | null;
           schema_version?: number;
           settings?: NonNullable<Json>;
+          system_key?: string | null;
           table_id?: string;
           tenant_id?: string;
           updated_at?: string;
+          view_type?: string;
+          visibility?: string;
         };
         Relationships: [
           {
@@ -19397,6 +19415,22 @@ export type Database = {
       };
     };
     Views: {
+      crm_duplicate_scan_anchors: {
+        Row: {
+          id: string | null;
+          tenant_id: string | null;
+        };
+        ComputedFields: never;
+        Insert: {
+          id?: string | null;
+          tenant_id?: string | null;
+        };
+        Update: {
+          id?: string | null;
+          tenant_id?: string | null;
+        };
+        Relationships: [];
+      };
       posted_gift_effective_lines: {
         Row: {
           currency: string | null;
@@ -19497,7 +19531,7 @@ export type Database = {
           p_initiator_id: string | null;
           p_initiator_type: string | null;
           p_policy_id: string | null;
-          p_tenant_id: string | null;
+          p_tenant_id: string;
         };
         Returns: boolean;
       };
@@ -19940,7 +19974,7 @@ export type Database = {
           p_reason: string | null;
           p_scope_id: string | null;
           p_scope_type: string | null;
-          p_tenant_id: string | null;
+          p_tenant_id: string;
         };
         Returns: string;
       };
@@ -21150,14 +21184,19 @@ export type Database = {
           created_at: string;
           id: string;
           is_default: boolean;
+          is_system: boolean;
           name: string;
           pinned_action_id: string | null;
-          profile_id: string;
+          position: number | null;
+          profile_id: string | null;
           schema_version: number;
           settings: NonNullable<Json>;
+          system_key: string | null;
           table_id: string;
           tenant_id: string;
           updated_at: string;
+          view_type: string;
+          visibility: string;
         };
         SetofOptions: {
           from: "*";
@@ -21242,7 +21281,7 @@ export type Database = {
           p_initiator_type: string | null;
           p_policy: Json | null;
           p_policy_hash: string | null;
-          p_tenant_id: string | null;
+          p_tenant_id: string;
         };
         Returns: string;
       };
@@ -21362,6 +21401,17 @@ export type Database = {
             };
             Returns: Json;
           };
+      crm_derived_roles: {
+        Args: { p_party_id: string | null; p_tenant_id: string };
+        Returns: {
+          party_id: string;
+          provenance: string;
+          role_key: string;
+          since: string;
+          tenant_id: string;
+          until: string;
+        }[];
+      };
       crm_donor_giving_keys: {
         Args: {
           p_after_id?: string | null;
@@ -21535,6 +21585,12 @@ export type Database = {
           updated_at: string;
         }[];
       };
+      crm_duplicate_scans_due: {
+        Args: { p_limit: number | null };
+        Returns: {
+          scan_id: string;
+        }[];
+      };
       crm_notes_page: {
         Args: {
           p_descending: boolean | null;
@@ -21545,6 +21601,78 @@ export type Database = {
           p_tenant_id: string;
         };
         Returns: Json;
+      };
+      crm_party_facets: {
+        Args: {
+          p_kind: string | null;
+          p_org_type: string | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
+      crm_party_rows: {
+        Args: {
+          p_join_touch?: boolean | null;
+          p_tenant_id: string;
+          p_term?: string | null;
+        };
+        Returns: {
+          contact_count: number;
+          created_at: string;
+          display_name: string;
+          donor_id: string;
+          email: string;
+          has_login: boolean;
+          household_name: string;
+          household_party_id: string;
+          is_worker: boolean;
+          last_touch_at: string;
+          lifecycle_status: string;
+          location: string;
+          member_count: number;
+          org_type: string;
+          party_id: string;
+          party_kind: string;
+          phone: string;
+          tags: string[];
+          tenant_id: string;
+          worker_id: string;
+        }[];
+      };
+      crm_relationship_list: {
+        Args: {
+          p_after_key?: string | null;
+          p_after_value?: string | null;
+          p_descending?: boolean | null;
+          p_limit?: number | null;
+          p_party_id?: string | null;
+          p_sort?: string | null;
+          p_state?: string | null;
+          p_tenant_id: string;
+          p_term?: string | null;
+          p_type_keys?: string[] | null;
+        };
+        Returns: {
+          edge_key: string;
+          ended_at: string;
+          from_kind: string;
+          from_name: string;
+          from_org_type: string;
+          from_party_id: string;
+          inverse_label: string;
+          is_primary: boolean;
+          policy_id: string;
+          provenance: string;
+          relationship_role: string;
+          started_at: string;
+          tenant_id: string;
+          to_kind: string;
+          to_name: string;
+          to_org_type: string;
+          to_party_id: string;
+          type_key: string;
+          type_label: string;
+        }[];
       };
       crm_relationships_page: {
         Args: {
@@ -22176,7 +22304,7 @@ export type Database = {
           p_initiator_type: string | null;
           p_policy_hash: string | null;
           p_policy_id: string | null;
-          p_tenant_id: string | null;
+          p_tenant_id: string;
         };
         Returns: boolean;
       };
@@ -26266,7 +26394,7 @@ export type Database = {
           p_expected_active_policy_id: string | null;
           p_initiator_id: string | null;
           p_initiator_type: string | null;
-          p_tenant_id: string | null;
+          p_tenant_id: string;
         };
         Returns: boolean;
       };
@@ -26392,6 +26520,14 @@ export type Database = {
           p_resource_id: string | null;
           p_tenant_id: string;
         };
+        Returns: Json;
+      };
+      scan_crm_duplicates: {
+        Args: { p_limit: number | null; p_scan_id: string | null };
+        Returns: Json;
+      };
+      scan_crm_duplicates_now: {
+        Args: { p_limit: number | null; p_tenant_id: string };
         Returns: Json;
       };
       seal_protected_landing: {
@@ -26635,7 +26771,7 @@ export type Database = {
           p_initiator_type: string | null;
           p_reason: string | null;
           p_switch_key: string | null;
-          p_tenant_id: string | null;
+          p_tenant_id: string;
         };
         Returns: Json;
       };
@@ -28180,14 +28316,19 @@ export type Database = {
           created_at: string;
           id: string;
           is_default: boolean;
+          is_system: boolean;
           name: string;
           pinned_action_id: string | null;
-          profile_id: string;
+          position: number | null;
+          profile_id: string | null;
           schema_version: number;
           settings: NonNullable<Json>;
+          system_key: string | null;
           table_id: string;
           tenant_id: string;
           updated_at: string;
+          view_type: string;
+          visibility: string;
         };
         SetofOptions: {
           from: "*";

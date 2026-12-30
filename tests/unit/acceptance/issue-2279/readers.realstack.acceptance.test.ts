@@ -15,6 +15,8 @@ const readers = {
     "Mailbox matching pairs each donor row with its sharing status.",
   "private.crm_people_by_email: whole row":
     "The import returns existing donors at a normalized address.",
+  "private.crm_record_separation: calls crm_people_at_email":
+    "A shared mailbox records the other parties at that address in the same organization.",
   "private.donor_is_restricted_by_id: whole row":
     "The restriction check passes the donor to the existing visibility rule.",
   "private.donor_organization_evidence: type, type":

@@ -2299,7 +2299,10 @@ async function seedOrganization(
   );
 
   for (const table of tables.keys()) {
-    if (table === "public.crm_command_logs") {
+    if (
+      table === "public.crm_command_logs" ||
+      table === "public.crm_table_named_views"
+    ) {
       continue;
     }
 
@@ -2421,8 +2424,11 @@ async function seedOrganization(
     [side.fund],
   );
   await db.query(
-    "UPDATE public.parties SET security_level = 'standard', security_level_source = 'manual' WHERE id = $1",
-    [field.party],
+    `UPDATE public.parties
+        SET security_level = 'standard', security_level_source = 'manual',
+            tags = array_append(tags, $2::text)
+      WHERE id = $1`,
+    [field.party, marker],
   );
   await db.query(
     "UPDATE public.parties SET security_level = 'restricted', security_level_source = 'manual', public_alias = display_name WHERE id = $1",
@@ -2531,6 +2537,20 @@ async function seedOrganization(
     [side.tenant],
   );
   await db.query("SET LOCAL session_replication_role = origin");
+  await db.query(
+    `UPDATE auth.users AS u
+        SET email = $2 || '-' || u.email
+       FROM authz.memberships AS m
+      WHERE m.tenant_id = $1 AND m.user_id = u.id`,
+    [side.tenant, marker.toLowerCase()],
+  );
+
+  await db.query(
+    `INSERT INTO public.parties
+       (tenant_id, display_name, party_kind, party_kind_source, merged_into_party_id)
+     VALUES ($1, $2, 'person', 'staff', $3)`,
+    [side.tenant, `${marker} merged person`, field.party],
+  );
 
   organization.unfilled = [...refusals, ...refusedRows].map(
     ([table, reason]) => `${table}: ${reason}`,
