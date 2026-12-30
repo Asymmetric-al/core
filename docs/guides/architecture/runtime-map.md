@@ -201,7 +201,6 @@ a 4,000,000-byte file and at most 65,536 more bytes for multipart framing.
 | admin      | `/api/admin/contributions/deductibility`                       | Node.js (no `runtime` segment export) | Caller-token answer for one gift line (`withOperation`)                 |
 | admin      | `/api/admin/contributions/large-gift-threshold`                | Node.js (no `runtime` segment export) | Caller-token large-gift threshold setting (`withOperation`)             |
 | admin      | `/api/admin/contributions/reconcile`                           | Node.js (no `runtime` segment export) | Paid-gift reconciliation, selected staff session (`withOperation`)      |
-| admin      | `/api/admin/contributions/relink`                              | Node.js (no `runtime` segment export) | Caller-token staged gift donor relink (`withOperation`)                 |
 | admin      | `/api/admin/contributions/resolve-hold`                        | Node.js (no `runtime` segment export) | Caller-token staged gift hold resolution (`withOperation`)              |
 | admin      | `/api/admin/contributions/review`                              | Node.js (no `runtime` segment export) | Caller-token staged gift allocation review (`withOperation`)            |
 | admin      | `/api/admin/contributions/summary`                             | Node.js (no `runtime` segment export) | Caller-session contribution summary (`withOperation`)                   |

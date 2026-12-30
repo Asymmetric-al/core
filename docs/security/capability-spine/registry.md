@@ -90,7 +90,7 @@ reproduces the incumbent tiers less the retired CRM posting atom (3 / 5 / 8 /
 | `finance_staff`         | `donor_care` + `apply_corrections`, `manage_receipts`                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | `finance_approver`      | `finance_staff` + `approve_corrections`, `run_refunds`, `use_provider_actions`                                                                                                                                                                                                                                                                                                                                                                                                          |
 | `contribution_admin`    | `finance_approver` + `manage_settings`, `crm.gift_history.manage_view_defaults`                                                                                                                                                                                                                                                                                                                                                                                                         |
-| `staff_finance`         | `web_studio.edit`, `updates.review` + `finance_staff` + `accounting.view`, `accounting.manage_setup`, `accounting.confirm_policy`, `accounting.release`, `accounting.adjust_closed_periods`, `field_accounts.view`, `field_accounts.view_assignments`, `field_accounts.manage_assignments`, `field_accounts.manage_people`                                                                                                                                                              |
+| `staff_finance`         | `web_studio.edit`, `updates.review` + `finance_staff` + `approve_corrections`, `run_refunds`, `accounting.view`, `accounting.manage_setup`, `accounting.confirm_policy`, `accounting.release`, `accounting.adjust_closed_periods`, `field_accounts.view`, `field_accounts.view_assignments`, `field_accounts.manage_assignments`, `field_accounts.manage_people`                                                                                                                        |
 | `staff_mobilizer`       | `web_studio.edit`, `updates.review` + `donor_care`                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | `staff_development`     | `web_studio.edit`, `updates.review` + `donor_care` + `web_studio.publish`                                                                                                                                                                                                                                                                                                                                                                                                               |
 | `staff_hr`              | `web_studio.edit`, `updates.review` + `donor_care`                                                                                                                                                                                                                                                                                                                                                                                                                                      |
@@ -127,6 +127,14 @@ and the only actions that asked for it, `retry_staged_gift` and `crm_repost`,
 are refused before any write. A stored batch of either is still closed without
 claiming its items, behind `contributions.apply_corrections`, which the same
 finance staff and tenant administrators hold.
+
+Under [ADR-0245, section 3](../../adr/0245-unified-supporter-portal-and-production-saas-readiness-seams.md),
+the starter Finance role and tenant administrators can both prepare and approve
+refunds and posted-gift corrections (AL-2983). Under the default policy, one
+approver can act directly. When a second person is required, another eligible
+person must decide. Refunds still require activation. Only the tenant
+administrator holds `contributions.use_provider_actions` and
+`contributions.manage_settings`.
 
 AL-1041 added `accounting.view` (open Accounting and read where setup stands)
 and `accounting.manage_setup` (start setup for one Legal Entity), with
@@ -203,10 +211,9 @@ neither asks for a fresh sign-in proof.
 
 AL-1137 added `field_accounts.manage_people` (record who takes part in a
 support assignment, and give or withdraw a missionary's access to it) and
-`field_accounts.view_own` (open the support accounts of your own grants), with
-`20270357366653_al1137_people_and_access.sql`. Finance staff hold the first and
-missionaries the second. Taking part and having access are two facts: neither
-is read from the other. The right opens the missionary's page and a live grant
+`field_accounts.view_own` (open the support accounts of your own grants). Finance
+staff hold the first and missionaries the second. Taking part and having
+access are two facts: neither is read from the other. The right opens the missionary's page and a live grant
 opens the account; both are needed. Giving and withdrawing access ask for a
 fresh sign-in proof, because they change what a person may see; recording who
 takes part does not.

@@ -204,8 +204,15 @@ describe.skipIf(!ADMIN_URL)("staff resolution of parked provider work", () => {
     const linked = await asCaller(
       db,
       admin,
-      "select public.relink_staged_gift_donor($1,$2,$3,$4,$5) r",
-      [side.tenant, stage, donor, await revision(), "Reviewed donor evidence"],
+      "select public.relink_staged_gift_donor($1,$2,$3,$4,$5,$6,true) r",
+      [
+        side.tenant,
+        stage,
+        donor,
+        await revision(),
+        "Reviewed donor evidence",
+        "contribution_hub",
+      ],
     );
 
     expect(linked.ok, linked.message).toBe(true);

@@ -558,8 +558,8 @@ const POSTED_GIFTS: Family[] = [
           confirmed: true,
         }),
       ),
+    member("staff", "development"),
     member("staff", "finance"),
-    member("staff", "finance", true),
     200,
   ],
 ];

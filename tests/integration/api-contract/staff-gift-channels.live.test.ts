@@ -218,6 +218,8 @@ describeLive(
         p_donor_id: z.string().parse(giver.donorId),
         p_expected_updated_at: staged.updated_at,
         p_reason: "R50a fixture",
+        p_source_surface: "contribution_hub",
+        p_confirmed: true,
       });
 
       expect(error).toBeNull();
