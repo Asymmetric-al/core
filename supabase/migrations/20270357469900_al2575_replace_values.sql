@@ -58,7 +58,9 @@ CREATE OR REPLACE FUNCTION tenant_guard.count_writable_import_people(p_import pu
  SET jit TO 'off'
 AS $function$
   WITH plan AS MATERIALIZED (
-    SELECT tenant_guard.import_fields_of_kinds(p.content::jsonb, ARRAY['email']) AS emails,
+    SELECT tenant_guard.import_fields_of_kinds(p.content::jsonb, ARRAY['email']) - p_left_out_fields AS emails,
+           ARRAY(SELECT pg_catalog.jsonb_array_elements_text(
+                   tenant_guard.import_fields_of_kinds(p.content::jsonb, ARRAY['email']) - p_left_out_fields)) AS email_keys,
            tenant_guard.import_fields_of_kinds(p.content::jsonb, ARRAY['restriction']) AS restrictions,
            tenant_guard.import_fields_of_kinds(p.content::jsonb, ARRAY['household_id']) AS households,
            tenant_guard.import_fields_of_kinds(p.content::jsonb, ARRAY['household_person']) AS seconds,
@@ -83,47 +85,50 @@ AS $function$
                           SELECT e.item ->> 'value'
                             FROM pg_catalog.jsonb_array_elements(r.content -> 'effects') WITH ORDINALITY AS e (item, place)
                            WHERE plan.emails ? (e.item ->> 'field')
-                             AND NOT (e.item ->> 'field' = ANY (p_left_out_fields))
                            ORDER BY e.place
                            LIMIT 1)
-                        ELSE (
-                          SELECT c.item ->> 'result'
-                            FROM pg_catalog.jsonb_array_elements(r.changes) AS c (item)
-                           WHERE c.item -> 'kept' = 'false'::jsonb
-                             AND plan.emails ? (c.item ->> 'field')
-                             AND NOT (c.item ->> 'field' = ANY (p_left_out_fields))
-                           LIMIT 1) END AS raw_email
+                        WHEN found.fields ?| plan.email_keys THEN
+                          pg_catalog.jsonb_path_query_first(
+                            r.changes, '$[*] ? (@.kept == false && @.field == $emails[*])',
+                            pg_catalog.jsonb_build_object('emails', plan.emails)) ->> 'result' END AS raw_email
                  OFFSET 0) AS m)
            END AS email,
            CASE WHEN NOT plan.lacks_source THEN r.file_source_id END AS file_source_id,
            (pg_catalog.cardinality(p_left_out_fields) = 0
-            OR NOT EXISTS (
-              SELECT FROM pg_catalog.jsonb_array_elements(r.content -> 'effects') AS e (item)
-               WHERE e.item ->> 'field' = ANY (p_left_out_fields))
-            OR (NOT coalesce(r.content -> 'restrictions',
-                             tenant_guard.import_row_restrictions(r.content, plan.restrictions)) ?| p_left_out_fields
-                AND CASE WHEN r.planned = 'new' THEN
-                      NOT EXISTS (
-                        SELECT FROM pg_catalog.jsonb_array_elements(r.content -> 'effects') AS e (item)
-                         WHERE e.item ->> 'field' = ANY (p_left_out_fields)
-                           AND plan.required ? (e.item ->> 'field'))
-                      AND (pg_catalog.jsonb_array_length(coalesce(r.content -> 'restrictions',
-                             tenant_guard.import_row_restrictions(r.content, plan.restrictions))) > 0
-                           OR EXISTS (
-                             SELECT FROM pg_catalog.jsonb_array_elements(r.content -> 'effects') AS e (item)
-                              WHERE NOT (e.item ->> 'field' = ANY (p_left_out_fields))
-                                AND NOT plan.not_alone ? (e.item ->> 'field')
-                                AND NOT (family.alone AND plan.households ? (e.item ->> 'field'))))
-                    ELSE EXISTS (
-                      SELECT FROM pg_catalog.jsonb_array_elements(r.changes) AS c (item)
-                       WHERE c.item -> 'kept' = 'false'::jsonb
-                         AND NOT (c.item ->> 'field' = ANY (p_left_out_fields))
-                         AND NOT (family.alone AND plan.households ? (c.item ->> 'field'))) END)) AS is_writable,
-           CASE WHEN plan.replaced IS NOT NULL AND r.planned <> 'new' THEN
-             pg_catalog.jsonb_path_query_array(
-               r.changes, '$[*] ? (@.kept == false && @.replaces == true).field') END AS replaced_fields
+            -- Most people keep at least one change. That is known sooner than which fields the row names.
+            OR (r.planned <> 'new'
+                AND NOT coalesce(r.content -> 'restrictions',
+                                 tenant_guard.import_row_restrictions(r.content, plan.restrictions)) ?| p_left_out_fields
+                AND coalesce(pg_catalog.jsonb_path_exists(
+                      r.changes, '$[*] ? (@.kept == false && !(@.field == $out[*]))',
+                      pg_catalog.jsonb_build_object(
+                        'out', pg_catalog.to_jsonb(p_left_out_fields)
+                               || CASE WHEN family.alone THEN plan.households ELSE '[]'::jsonb END)), false))
+            OR NOT pg_catalog.jsonb_path_query_array(r.content, '$.effects[*].field') ?| p_left_out_fields
+            OR (r.planned = 'new'
+                AND NOT coalesce(r.content -> 'restrictions',
+                                 tenant_guard.import_row_restrictions(r.content, plan.restrictions)) ?| p_left_out_fields
+                AND NOT EXISTS (
+                      SELECT FROM pg_catalog.jsonb_array_elements(r.content -> 'effects') AS e (item)
+                       WHERE e.item ->> 'field' = ANY (p_left_out_fields)
+                         AND plan.required ? (e.item ->> 'field'))
+                AND (pg_catalog.jsonb_array_length(coalesce(r.content -> 'restrictions',
+                       tenant_guard.import_row_restrictions(r.content, plan.restrictions))) > 0
+                     OR EXISTS (
+                       SELECT FROM pg_catalog.jsonb_array_elements(r.content -> 'effects') AS e (item)
+                        WHERE NOT (e.item ->> 'field' = ANY (p_left_out_fields))
+                          AND NOT plan.not_alone ? (e.item ->> 'field')
+                          AND NOT (family.alone AND plan.households ? (e.item ->> 'field')))))) AS is_writable,
+           CASE WHEN plan.replaced IS NOT NULL THEN found.fields END AS replaced_fields
       FROM public.imports_migration_staged_rows AS r
      CROSS JOIN plan
+     CROSS JOIN LATERAL (
+       -- The changes of a row are long, so they are read once for the address and the replaced fields.
+       SELECT CASE WHEN r.planned <> 'new' AND (plan.replaced IS NOT NULL OR plan.emails <> '[]'::jsonb)
+                   THEN pg_catalog.jsonb_path_query_array(
+                r.changes, '$[*] ? (@.kept == false && (@.replaces == true || @.field == $emails[*])).field',
+                pg_catalog.jsonb_build_object('emails', plan.emails)) END AS fields
+       OFFSET 0) AS found
      CROSS JOIN LATERAL (
        SELECT r.household_key IS NOT NULL
           AND pg_catalog.cardinality(p_left_out_fields) > 0
@@ -169,22 +174,26 @@ AS $function$
          WHERE p.planned = 'new') AS f
   ), replaced AS (
     -- One person and one field are one existing value, also when two rows of the file bring it.
-    -- The rows are put together for each person first: a file has far more changes than people.
+    -- The fields are put together for each person. Most people share one set of fields, so equal sets
+    -- are counted first, and each set is taken apart once.
     SELECT pg_catalog.jsonb_object_agg(f.field, coalesce(n.people, 0)) AS counts
       FROM plan
      CROSS JOIN LATERAL pg_catalog.jsonb_array_elements_text(plan.replaced) AS f (field)
       LEFT JOIN (
-        SELECT u.field, pg_catalog.count(*) AS people
+        SELECT e.field, pg_catalog.sum(p.people)::bigint AS people
           FROM (
-            SELECT pg_catalog.jsonb_agg(d.replaced_fields) AS of_rows
-              FROM planned AS d
-             WHERE d.replaced_fields <> '[]'::jsonb
-             GROUP BY d.record_id) AS p
+            SELECT o.of_rows, pg_catalog.count(*) AS people
+              FROM (
+                SELECT pg_catalog.array_agg(d.replaced_fields) AS of_rows
+                  FROM planned AS d
+                 WHERE d.replaced_fields <> '[]'::jsonb
+                 GROUP BY d.record_id) AS o
+             GROUP BY o.of_rows) AS p
          CROSS JOIN LATERAL (
-           SELECT DISTINCT e.field
-             FROM pg_catalog.jsonb_array_elements(p.of_rows) AS r (fields)
-            CROSS JOIN LATERAL pg_catalog.jsonb_array_elements_text(r.fields) AS e (field)) AS u
-         GROUP BY u.field) AS n ON n.field = f.field
+           SELECT DISTINCT k.field
+             FROM pg_catalog.unnest(p.of_rows) AS r (fields)
+            CROSS JOIN LATERAL pg_catalog.jsonb_array_elements_text(r.fields) AS k (field)) AS e
+         GROUP BY e.field) AS n ON n.field = f.field
      WHERE NOT (f.field = ANY (p_left_out_fields))
   )
   SELECT pg_catalog.jsonb_build_object(
