@@ -123,10 +123,10 @@ function roles(
   for (const r of rows) {
     const group = own(r);
     const id = person(plan, r);
-    r.role = undefined;
-    r.seen = undefined;
-    r.basis = undefined;
-    r.chosenBy = undefined;
+    delete r.role;
+    delete r.seen;
+    delete r.basis;
+    delete r.chosenBy;
     r.planned = group;
 
     if (id === null || people.size < 2 || (!taken && pending)) {
@@ -134,8 +134,15 @@ function roles(
     }
 
     r.seen = revision;
-    r.chosenBy = actor;
-    r.basis = taken ? "in_asym" : basis;
+
+    if (actor) {
+      r.chosenBy = actor;
+    }
+
+    if (taken || basis) {
+      r.basis = taken ? "in_asym" : basis;
+    }
+
     r.role = id === holder ? "holds" : "shares";
 
     if (taken) {

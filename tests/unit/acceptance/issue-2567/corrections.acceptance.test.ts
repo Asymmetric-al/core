@@ -251,7 +251,37 @@ test("Prepare alone can review and fix a known draft but cannot confirm or read 
   }
 
   const checked = await checkRows(s, target(rest.import));
-  expect(checked.plan).toMatchObject({ new: 4, needsFixing: 0 });
+  expect(checked.plan).toMatchObject({
+    new: 0,
+    groups: { needs_decision: 4 },
+    needsFixing: 0,
+  });
+
+  for (const row of [2, 4]) {
+    const page = await s.queries.readRows(s.caller(), {
+      importId,
+      planRevision: 2,
+      group: "needs_decision",
+    });
+
+    if (page.outcome === "refused") {
+      throw new Error(page.code);
+    }
+
+    const choice = saved(
+      await s.commands.decideHolder(s.caller(), {
+        importId,
+        planRevision: 2,
+        row,
+        operationId: randomUUID(),
+        keepsAddress: true,
+        seenAddress: page.rows.find((r) => r.row === row)?.sharedAddress?.seen,
+      }),
+    );
+
+    expect(choice.plan).toMatchObject({ new: row, needsFixing: 0 });
+  }
+
   await expect(
     s.queries.readImport(s.caller(), importId),
   ).resolves.toMatchObject({ outcome: "found", confirm: undefined });
@@ -349,6 +379,9 @@ const batch = async (count: number, address = "aa@BB@file") => {
               left_out_in_review: false,
               household_rows: 0,
               address_from_service: false,
+              address: null,
+              related: null,
+              set_records: null,
               matched_by: null,
               match_planned: null,
               changes: null,

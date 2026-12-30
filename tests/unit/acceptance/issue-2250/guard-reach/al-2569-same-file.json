@@ -1,0 +1,20 @@
+{
+  "reasons": [
+    "AL-2569 lets the import commands compare first names with the existing People rule, fold email addresses, link a file, keep unchanged decisions and count people. The maintenance function can only analyze the staged rows table. The review and filing helpers read records within the import passed by the caller. The decision command checks the assignment, the right to prepare, the plan and the last revision for the address before saving a holder."
+  ],
+  "entries": [
+    "private.analyze_import_rows_once() EXECUTE",
+    "private.crm_first_name_agrees(text,text,text,text) EXECUTE",
+    "private.import_address_key(text) EXECUTE",
+    "tenant_guard.address_people(uuid,text,uuid,integer,text[]) EXECUTE",
+    "tenant_guard.import_duplicate_pairs(public.imports_migration_imports) EXECUTE",
+    "tenant_guard.import_peer_records(uuid,text,uuid,integer,text,integer) EXECUTE",
+    "tenant_guard.import_row_own_group(public.imports_migration_staged_rows) EXECUTE",
+    "tenant_guard.import_row_wants_address(text,jsonb,jsonb,text) EXECUTE",
+    "tenant_guard.keep_address_holders(uuid,text,uuid,integer,integer,text[],integer,uuid) EXECUTE",
+    "tenant_guard.link_address_slice(uuid,text,uuid,integer,integer,text,text,integer,uuid) EXECUTE",
+    "tenant_guard.relate_address_rows(uuid,text,uuid,integer,text[]) EXECUTE",
+    "tenant_guard.relate_source_rows(uuid,text,uuid,integer,integer[]) EXECUTE",
+    "tenant_guard.set_address_roles(uuid,text,uuid,integer,text[],integer,boolean) EXECUTE"
+  ]
+}

@@ -70,6 +70,7 @@ const commands = {
   stage_data_import_rows: prepare,
   finish_data_import_plan: prepare,
   register_imports_source_namespace: prepare,
+  decide_import_address_holder: prepare,
   decide_import_review_rows: prepare,
   read_import_option_values: prepare,
   read_import_review_rows: read,

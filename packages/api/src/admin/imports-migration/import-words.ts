@@ -322,6 +322,11 @@ export const CHANGE_WORDS = {
 } as const;
 
 export const CHECK_STOPPED_WORDS = {
+  address_in_too_many_rows: {
+    happened: "More than 500 rows have the same email address.",
+    nextStep:
+      "Remove it from those rows in your file, or ignore the Email column. Then check the rows again.",
+  },
   authority_lost: {
     happened: "The person who started this check no longer has permission.",
     nextStep: "Check the rows again.",

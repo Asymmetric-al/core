@@ -338,8 +338,7 @@ export const OUTCOMES = {
   address_in_too_many_rows: {
     status: 422,
     reason: "More than 500 rows have the same email address.",
-    nextStep:
-      "Remove it from those rows in your file, or ignore the Email column. Then check the rows again.",
+    nextStep: "Remove it from those rows in your file.",
   },
   source_not_named: {
     status: 409,
