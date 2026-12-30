@@ -154,6 +154,9 @@ const NAMED_ROW = new Map<string, string | null>(
     "missionary_task_sort_key.before_id": "other task",
     "read_field_support_assignments.before":
       "private.field_support_assignments",
+    "read_field_support_people.before":
+      "private.field_support_participants:party_id",
+    "read_field_support_people.support_id": "private.field_support_assignments",
     "read_field_support_sources.after_id": "public.funds",
     "read_offered_resources.after_id": "public.workspace_resources",
     "read_workspace_resources.after_id": "public.workspace_resources",
@@ -387,6 +390,8 @@ const NEW_ROW_ID = new Map(
       "public.contribution_correction_requests:request_command_id",
     "request_gift_refund.command":
       "private.posted_refund_reservations:command_id",
+    "save_field_support_person.command_id":
+      "private.field_support_participants:command_id",
     "save_workspace_guide_draft.command_id":
       "public.workspace_guides:draft_command_id",
     "save_workspace_resource_draft.command_id":
