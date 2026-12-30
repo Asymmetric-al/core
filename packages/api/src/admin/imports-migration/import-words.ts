@@ -295,6 +295,7 @@ export const cameFromRow = (row: number) =>
   `This person came in from row ${row}.`;
 
 export const EMAIL_LEFT_OUT_WORDS = {
+  withoutEmail: "Added without the email address.",
   shared: "Added without the email address, which another person has.",
   beforeChoice:
     "If you add this person as new, the email address stays with the person who has it now.",

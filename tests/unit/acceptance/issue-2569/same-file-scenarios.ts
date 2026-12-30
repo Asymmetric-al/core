@@ -1071,6 +1071,57 @@ export function describeSameFile(
           { row: 4 },
         ],
       });
+      await expect(
+        s.queries.readOutcomes(s.caller(), {
+          importId: opened.id,
+          outcome: "added",
+        }),
+      ).resolves.toMatchObject({
+        rows: [
+          { row: 2 },
+          {
+            row: 3,
+            notes: [
+              "Added without the email address, which another person has.",
+            ],
+          },
+          { row: 4 },
+        ],
+      });
+    });
+
+    it("does not claim another person has Email when access ends before the holder", async () => {
+      const opened = await open(...address, "Cat,Lee,x@e.org,3");
+      const { s, id } = opened;
+      await choose(opened, 4);
+      await run(opened, [], () => {
+        s.answers.mayEdit = (field) => field !== "email" || s.asked.length < 1;
+      });
+      s.answers.mayEdit = () => true;
+
+      expect(s.asked[0]?.sharedAddress).toMatchObject({
+        keeps: false,
+        holder: { row: 4 },
+      });
+      expect(s.asked[2]?.values.some(({ field }) => field === "email")).toBe(
+        false,
+      );
+
+      for (const hidden of [false, true]) {
+        await expect(
+          s.queries.readOutcomes(
+            s.caller(),
+            { importId: id, outcome: "added" },
+            { hidden },
+          ),
+        ).resolves.toMatchObject({
+          rows: [
+            { row: 2, notes: ["Added without the email address."] },
+            { row: 3 },
+            { row: 4 },
+          ],
+        });
+      }
     });
 
     it("names the added row across a chain of repeats in Results", async () => {
