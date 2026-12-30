@@ -216,6 +216,9 @@ describe("#2579 the held rows a person can review", () => {
       });
       await openReview(server);
       expect(screen.getByText("Note for row 5")).toBeTruthy();
+      expect(screen.getAllByText("Result:")).toHaveLength(2);
+      expect(screen.getAllByText("Now:")).toHaveLength(2);
+      expect(screen.queryAllByRole("table")).toHaveLength(small ? 0 : 1);
       expect(screen.getAllByRole("checkbox")).toHaveLength(2);
       expect(choose(5).getAttribute("aria-checked")).toBe("false");
       await press(choose(9));

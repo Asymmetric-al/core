@@ -149,7 +149,7 @@ function Preview({ held }: { held: HeldRow }) {
 
   return (
     <Side title={HELD_REVIEW_WORDS.changes}>
-      <Changes label={bringInChoice(held.row)} changes={held.changes} />
+      <Changes inCell label={bringInChoice(held.row)} changes={held.changes} />
       {held.notes.map((note) => (
         <p className="wrap-anywhere" key={note}>
           {note}

@@ -171,12 +171,16 @@ const NARROW = {
   ),
 };
 
+const IN_CELL = { ...PLAIN_TABLE, defaultViewMode: "card" } as const;
+
 export function Changes({
   label,
   changes,
+  inCell = false,
 }: {
   label: string;
   changes: Change[];
+  inCell?: boolean;
 }) {
   if (changes.length === 0) {
     return <p>{REVIEW_WORDS.noChange}</p>;
@@ -187,7 +191,7 @@ export function Changes({
       label={label}
       columns={COLUMNS}
       data={changes}
-      config={PLAIN_TABLE}
+      config={inCell ? IN_CELL : PLAIN_TABLE}
       mobileCardConfig={NARROW}
     />
   );
