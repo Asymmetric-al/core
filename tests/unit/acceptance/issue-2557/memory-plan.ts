@@ -10,7 +10,7 @@ import type { LeftOutField } from "../issue-2560/memory-rights";
 import { linkRows, peers } from "./memory-addresses";
 import type { Link } from "./memory-addresses";
 import { optionChoices } from "./memory-values";
-import type { StoredHold, StoredReview } from "./harness";
+import type { MemoryHold, MemoryReview } from "./memory-reviews";
 
 const text = z.string();
 const whole = z.number().int();
@@ -145,7 +145,7 @@ export interface Plan {
   readonly content: string;
   readonly count: number;
   readonly rows: Map<number, StagedRow>;
-  readonly held: StoredHold[];
+  readonly held: MemoryHold[];
 }
 
 export interface Decision {
@@ -252,7 +252,7 @@ export interface Reviewed {
   readonly mappings: readonly JsonObject[];
   readonly plans: Map<number, Plan>;
   readonly decisions: Decision[];
-  readonly reviews: StoredReview[];
+  readonly reviews: MemoryReview[];
   readonly outcomes: ReadonlyMap<
     number,
     {
@@ -301,11 +301,19 @@ const COUNTED = new Set([
 export const householdRows = (
   { rows }: Pick<Plan, "rows">,
   { household_key: key }: StagedRow,
+  held: readonly MemoryHold[] = [],
 ) =>
   key === null
     ? 0
-    : new Set(
-        [...rows.values()].flatMap((other) =>
+    : new Set([
+        ...held.flatMap((hold) =>
+          rows.get(hold.row_number)?.household_key === key &&
+          (hold.state === "held" ||
+            (hold.state === "reviewed" && hold.review?.handedOut))
+            ? [hold.record_id]
+            : [],
+        ),
+        ...[...rows.values()].flatMap((other) =>
           other.household_key === key && COUNTED.has(other.planned)
             ? [
                 other.planned === "new" || other.record_id === null
@@ -314,7 +322,7 @@ export const householdRows = (
               ]
             : [],
         ),
-      ).size;
+      ]).size;
 
 const rowsInHousehold = (
   plan: Pick<Plan, "rows"> | undefined,
@@ -677,7 +685,25 @@ const isLeftOutInReview = (
       outcome === "left_out",
   );
 
+const broughtIn = ({ reviews, row }: Reviewed, staged: StagedRow) =>
+  staged.planned === "held"
+    ? reviews.find(
+        (line) =>
+          line.decision === "bring_in" &&
+          line.plan_revision === row.plan_revision &&
+          line.row_number === staged.content.ordinal,
+      )
+    : undefined;
+
 const groupOf = (reviewed: Reviewed, staged: StagedRow) => {
+  const line = broughtIn(reviewed, staged);
+
+  if (line) {
+    return line.outcome === "kept" || line.outcome === "no_change"
+      ? line.outcome
+      : "fill_in";
+  }
+
   if (reviewed.outcomes.get(staged.content.ordinal)?.outcome === "kept") {
     return "kept";
   }
@@ -688,11 +714,14 @@ const groupOf = (reviewed: Reviewed, staged: StagedRow) => {
 };
 
 const endedAs = (
-  { outcomes }: Pick<Reviewed, "outcomes">,
+  reviewed: Reviewed,
   staged: StagedRow,
   { p_outcome: wanted }: Arguments,
 ) => {
-  const ended = outcomes.get(staged.content.ordinal)?.outcome;
+  const line = broughtIn(reviewed, staged);
+
+  const ended =
+    line?.outcome ?? reviewed.outcomes.get(staged.content.ordinal)?.outcome;
 
   const isOpen =
     ended === undefined && (staged.planned === "new" || writesToMatch(staged));
@@ -705,7 +734,7 @@ const endedAs = (
         ended === "not_added" ||
         ended === "not_filled_in" ||
         staged.planned === "left_out" ||
-        staged.planned === "held")) ||
+        (staged.planned === "held" && !line))) ||
     ended === wanted ||
     (wanted === "kept" && staged.planned === "kept" && !writesToMatch(staged))
   );
@@ -948,6 +977,7 @@ export function rowsOf(
     tenant_id: row.tenant_id,
     confirmed: row.confirmed_at !== null,
     revision: row.revision,
+    brought_in_count: row.reviewed_count - row.review_left_out_count,
     omitted_identifiers:
       plan && reviewed.leftOut.size > 0
         ? omittedIdentifiers(plan.content, reviewed.leftOut)
@@ -960,10 +990,16 @@ export function rowsOf(
       );
 
       const outcome = outcomes.get(staged.content.ordinal);
+      const line = broughtIn(reviewed, staged);
+
+      const choice =
+        line &&
+        plan?.held.find((hold) => hold.row_number === line.row_number)?.review;
 
       return {
         row: staged.content.ordinal,
         group: groupOf(reviewed, staged),
+        brought_in: line !== undefined,
         ...peers(rows, staged, viewer, outcomes),
         expired: isExpired(reviewed, staged),
         left_out_in_review: isLeftOutInReview(reviewed, staged),
@@ -982,20 +1018,20 @@ export function rowsOf(
         excluded: reviewed.excluded.has(staged.content.ordinal),
         problems: staged.content.problems,
         reason_code: staged.reason_code,
-        record_id: staged.record_id,
+        record_id: line?.matched_record_id ?? staged.record_id,
         multiple: (staged.fitted_record_ids?.length ?? 0) > 1,
         match_options: staged.match_options ?? [],
         matched_by: staged.matched_by,
         match_planned: staged.match_planned,
-        changes: staged.changes,
+        changes: choice?.changes ?? staged.changes,
         refused_choice: staged.refused_choice,
         refused_fields: staged.refused_fields,
-        left_out_fields: (outcome ?? staged).left_out_fields,
+        left_out_fields: (line ?? outcome ?? staged).left_out_fields ?? null,
         address_from_service: staged.content.address_from_service,
         decision: staged.decision,
         decision_id: last?.revision ?? null,
         decided_by_viewer: last === undefined ? null : last.actor_id === viewer,
-        outcome_code: outcome?.reason_code ?? null,
+        outcome_code: line?.reason_code ?? outcome?.reason_code ?? null,
         household_rows: householdRows({ rows }, staged),
       };
     }),
@@ -1086,12 +1122,10 @@ export function recordsOf(
       ) &&
       endedAs(reviewed, staged, args)
     ) {
-      const {
-        record_id: id,
-        reason_code: reason,
-        refused_choice: refusedChoice,
-        left_out_fields: leftOut,
-      } = staged;
+      const line = broughtIn(reviewed, staged);
+      const id = line?.matched_record_id ?? staged.record_id;
+      const leftOut = (line ?? staged).left_out_fields ?? null;
+      const { reason_code: reason, refused_choice: refusedChoice } = staged;
 
       const excluded = reviewed.excluded.has(number);
       const expired = isExpired(reviewed, staged);
@@ -1117,6 +1151,7 @@ export function recordsOf(
         leftOut,
         expired,
         leftOutInReview,
+        line !== undefined,
       ]);
 
       records.set(key, {
@@ -1125,6 +1160,7 @@ export function recordsOf(
         excluded,
         expired,
         left_out_in_review: leftOutInReview,
+        brought_in: line !== undefined,
         record_id: id,
         reason_code: reason,
         refused_choice: refusedChoice,
@@ -1139,6 +1175,8 @@ export function recordsOf(
   return {
     outcome: "found",
     tenant_id: row.tenant_id,
+    revision: row.revision,
+    brought_in_count: row.reviewed_count - row.review_left_out_count,
     records: [...records.values()],
   };
 }
