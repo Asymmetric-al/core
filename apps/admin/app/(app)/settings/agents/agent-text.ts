@@ -52,7 +52,7 @@ export function endOfDay(value: string): string | null {
     return null;
   }
 
-  end.setDate(end.getDate() + 1);
+  end.setHours(24, 0, 0, 0);
 
   return end.toISOString();
 }
