@@ -84,6 +84,8 @@ import type {
   WaitsFor,
 } from "./import-records";
 import {
+  READING_CHANGED,
+  READING_WORDS,
   accessEnds,
   ADDITION_WORDS,
   cannotConfirmWithout,
@@ -486,6 +488,7 @@ export interface ImportView {
         readonly now: number;
       }[]
     | undefined;
+  readonly readingChanged: boolean;
   readonly confirm: string | undefined;
   readonly accessEnds: string | undefined;
   readonly confirmUnchecked: boolean;
@@ -2065,6 +2068,7 @@ export function createImportQueries({
 
     const { import: record, shown_status: status } = summary;
     const { plan, kind, confirmed } = record;
+    const readingChanged = summary.reading_changed;
 
     const prepare = await readRight(subject, "imports.prepare");
 
@@ -2109,6 +2113,7 @@ export function createImportQueries({
     const ready =
       !confirmed &&
       plan !== undefined &&
+      !readingChanged &&
       !plan.needsCheck &&
       plan.new + plan.updates > 0 &&
       plan.needsFixing === 0 &&
@@ -2248,6 +2253,7 @@ export function createImportQueries({
             : plan.groups.kept - (plan.updates - plan.groups.fill_in)),
       },
       whatChanged: changedIn(record),
+      readingChanged,
       confirm: start?.confirm,
       confirmNote: start?.confirmNote,
       accessEnds:
@@ -2278,7 +2284,12 @@ export function createImportQueries({
           ? []
           : leftOutView(mapping, prepared?.mapping),
       notWritten: left.notWritten,
-      cannotConfirm: left.cannotConfirm ?? start?.cannotConfirm,
+      cannotConfirm: readingChanged
+        ? {
+            happened: READING_CHANGED.happened,
+            nextStep: prepares ? READING_CHANGED.nextStep : READING_WORDS.ask,
+          }
+        : (left.cannotConfirm ?? start?.cannotConfirm),
       prepared,
     };
   };

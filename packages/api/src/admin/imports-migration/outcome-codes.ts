@@ -479,7 +479,7 @@ export function refusal(
   const { status, ...said } = OUTCOMES[code];
 
   const changed =
-    code === "changed_elsewhere"
+    code === "changed_elsewhere" || code === "check_out_of_date"
       ? changedSchema.safeParse(present).data
       : undefined;
 

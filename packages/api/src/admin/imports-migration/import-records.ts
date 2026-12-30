@@ -10,6 +10,7 @@ import {
 import type { SentRules } from "./column-schemas";
 import { LEFT_OUT_REASONS, PROPOSED_AS } from "./column-labels";
 import { historySchema } from "./import-history";
+import { READING_CHANGED } from "./import-words";
 import { outcomeCode } from "./outcome-codes";
 import type { OutcomeCode } from "./outcome-codes";
 import type { ReviewGroup } from "./plan-groups";
@@ -340,6 +341,7 @@ const refusedSchema = z.object({
     "column_closed",
     "name_needed",
   ]),
+  reading_changed: z.literal(true).optional(),
 });
 
 export const savedSchema = z.object({
@@ -435,6 +437,7 @@ const foundSchema = z
     waits_for: waitsForSchema.nullable(),
     people: peopleSchema.nullable(),
     check_opened: z.boolean(),
+    reading_changed: z.boolean().default(false),
     mapping: z.union([mappingSchema, confirmationMapping]).nullable(),
     left_out_fields: z.array(
       z.discriminatedUnion("reason_code", [
@@ -495,7 +498,11 @@ export function answered<Answer>(
   const refused = refusedSchema.safeParse(data).data;
 
   if (refused !== undefined) {
-    return refuse(REFUSALS[refused.outcome]);
+    const refusal = refuse(REFUSALS[refused.outcome]);
+
+    return refused.reading_changed
+      ? { ...refusal, advice: READING_CHANGED }
+      : refusal;
   }
 
   return schema.safeParse(data).data ?? refuse("unexpected_failure");

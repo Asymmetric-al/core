@@ -1445,6 +1445,8 @@ BEGIN
           AND i.status = 'waiting_to_start'
           AND (i.confirmed_at, i.id) < (v_import.confirmed_at, v_import.id)
         LIMIT 1)) END,
+    'reading_changed', v_rights && ARRAY['imports.prepare', 'imports.run']
+                       AND tenant_guard.import_reading_changed(v_import),
     'check_opened', EXISTS (
       SELECT FROM public.imports_migration_plan_revisions AS p
        WHERE p.tenant_id = v_import.tenant_id

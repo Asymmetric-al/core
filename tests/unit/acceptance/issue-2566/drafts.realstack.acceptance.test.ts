@@ -142,9 +142,12 @@ describe.skipIf(!ADMIN_URL)("#2566 one draft in one transaction", () => {
     ).resolves.toEqual({ data: { outcome: "not_found" } });
   });
 
-  it("lets nobody call the reader of the history past read_data_import", async () => {
+  it.each([
+    ["the history", `import_history(${IMPORTS}, uuid)`],
+    ["the changed reading", `import_reading_changed(${IMPORTS})`],
+  ])("lets nobody call the reader of %s past the guard", async (_, reader) => {
     const { rows } = await db.query(
-      `select r.role, has_function_privilege(r.role, 'tenant_guard.import_history(${IMPORTS}, uuid)', 'EXECUTE') as may
+      `select r.role, has_function_privilege(r.role, 'tenant_guard.${reader}', 'EXECUTE') as may
          from unnest(array['anon', 'authenticated', 'service_role', 'tenant_guard']) as r (role)`,
     );
 
@@ -447,7 +450,7 @@ describe.skipIf(!ADMIN_URL)("#2566 two connections on one draft", () => {
 
     const sources = async () =>
       (
-        await db.query(
+        await db.query<{ source_system: string }>(
           "select source_system from public.imports_migration_source_namespaces where tenant_id = $1",
           [maria.tenant],
         )

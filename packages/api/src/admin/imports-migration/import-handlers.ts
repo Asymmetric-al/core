@@ -116,7 +116,7 @@ function requireAccepted<Answer extends Refusable>(
   answer: Answer,
 ): asserts answer is Exclude<Answer, Refused> {
   if (isRefused(answer)) {
-    const present = "present" in answer ? answer.present : undefined;
+    const present = "present" in answer ? answer.present : answer.advice;
 
     throw refusal(
       answer.code,
@@ -330,6 +330,7 @@ function shownImport(
       whatChanged === undefined
         ? null
         : whatChanged.map((changed) => ({ ...changed })),
+    readingChanged: view.readingChanged,
     confirm: view.confirm ?? null,
     accessEnds: view.accessEnds ?? null,
     confirmUnchecked: view.confirmUnchecked,

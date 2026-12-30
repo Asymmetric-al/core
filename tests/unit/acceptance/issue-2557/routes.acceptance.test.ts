@@ -7,6 +7,7 @@ import type { z } from "zod";
 import {
   confirmedAnswer,
   editRefusalAnswer,
+  refusalAnswer,
   fileStartAnswer,
   importAnswer,
   kindsAnswer,
@@ -624,6 +625,52 @@ describe("#2557 import routes", () => {
     expect(stopped.unnamed).toBe(
       stopped.open?.replace("Grace Field", "the person running it"),
     );
+  });
+
+  it("#2566 says in Confirm and in a new check that the reading was changed, and how to go on", async () => {
+    const id = await checked();
+
+    const picked = await answered(
+      saveFileChoice,
+      post(
+        `imports/${id}/header-row`,
+        { ...edit(CHECKED_REVISION), headerRow: 3 },
+        "PATCH",
+      ),
+      savedAnswer,
+    );
+
+    await expect(view(id)).resolves.toMatchObject({
+      confirm: null,
+      readingChanged: true,
+    });
+
+    const requests: [Route, NextRequest][] = [
+      [
+        confirmImport,
+        post(`imports/${id}/confirm`, {
+          ...edit(picked.revision),
+          planRevision: 1,
+        }),
+      ],
+      [checkRows, post(`imports/${id}/plan`, edit(picked.revision))],
+    ];
+
+    const happened =
+      "The row of names or the separator was changed after this check.";
+
+    const nextStep = "Finish the File step, or go back to what was checked.";
+
+    for (const [route, request] of requests) {
+      const response = await ask(route, request);
+
+      expect(response.status).toBe(409);
+      expect(refusalAnswer.parse(await response.json())).toMatchObject({
+        error: happened,
+        code: "check_out_of_date",
+        nextStep,
+      });
+    }
   });
 
   it("#2566 saves choices on their way, and tells a later one who was first, when and what to do", async () => {

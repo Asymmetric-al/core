@@ -219,7 +219,7 @@ export function ReviewStep({
       <FieldsNotWritten fields={view.notWritten} />
       <ColumnsLeftOut columns={view.leftOut} />
       <CheckedColumns overrides={view.overrides ?? []} />
-      {view.cannotConfirm === null ? null : (
+      {view.cannotConfirm === null || view.readingChanged ? null : (
         <Notice
           title={view.cannotConfirm.happened}
           nextStep={view.cannotConfirm.nextStep}
@@ -276,7 +276,7 @@ export function ReviewStep({
             </SubmitButton>
           </form>
         )}
-        {(outOfDate || plan.needsCheck) && mayOpen ? (
+        {(outOfDate || (plan.needsCheck && !view.readingChanged)) && mayOpen ? (
           <Button
             type="button"
             variant="outline"

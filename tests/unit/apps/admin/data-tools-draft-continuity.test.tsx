@@ -817,6 +817,119 @@ describe("#2566 the row of names and the separator", () => {
   });
 });
 
+describe("#2566 a picked reading that differs from the checked one", () => {
+  const CHANGED =
+    "The row of names or the separator was changed after this check.";
+
+  const BACK = "Go back to what was checked";
+  const FINISH = "Finish the File step";
+  const CONFIRM = "Add 3 people";
+
+  const checked = (changes: Partial<ImportAnswer> = {}): ImportAnswer =>
+    importWith(
+      { new: 3 },
+      {
+        revision: 6,
+        confirm: CONFIRM,
+        prepared: DRAFT.prepared && {
+          ...DRAFT.prepared,
+          mapping: DRAFT.prepared.mapping && {
+            ...DRAFT.prepared.mapping,
+            headerRow: 2,
+            confirmed: true,
+          },
+        },
+        ...changes,
+      },
+    );
+
+  const pickedAnother = (changes: Partial<ImportAnswer> = {}) => {
+    const { prepared } = checked();
+
+    return checked({
+      revision: 7,
+      confirm: null,
+      readingChanged: true,
+      cannotConfirm: {
+        happened: CHANGED,
+        nextStep: "Finish the File step, or go back to what was checked.",
+      },
+      prepared: prepared && {
+        ...prepared,
+        picked: { headerRow: 1, separator: "," },
+      },
+      ...changes,
+    });
+  };
+
+  const button = (name: string) => screen.queryByRole("button", { name });
+
+  it("offers two ways on instead of Confirm", async () => {
+    await open(pickedAnother());
+
+    expect(alertText()).toContain(CHANGED);
+    expect(button(CONFIRM)).toBeNull();
+    expect(button("Check the rows again")).toBeNull();
+
+    await press(FINISH);
+    expect(
+      screen.getByRole("radio", { name: "Row 1" }).getAttribute("aria-checked"),
+    ).toBe("true");
+    expect(asked.filter(({ address }) => !address.startsWith("GET"))).toEqual(
+      [],
+    );
+  });
+
+  it("opens Confirm again when the person goes back to the checked reading", async () => {
+    await open(pickedAnother());
+    next.push(() => {
+      view = checked({ revision: 8 });
+
+      return Response.json({ importId: ID, revision: 8 });
+    });
+    await press(BACK);
+
+    expect(sentIn("PATCH header-row")).toEqual([
+      [7, { headerRow: 2, separator: "," }],
+    ]);
+    expect(button(CONFIRM)).not.toBeNull();
+    expect(alertText()).toBe("");
+    expect(document.activeElement).not.toBe(document.body);
+  });
+
+  it("shows the two ways when the server refuses a check because of it", async () => {
+    await open(checked());
+    vi.mocked(fetch).mockImplementationOnce(async () => {
+      await Promise.resolve();
+      view = pickedAnother();
+
+      return refuse("check_out_of_date");
+    });
+    await press(CONFIRM);
+
+    expect(alertText()).toContain(CHANGED);
+    expect(button(BACK)).not.toBeNull();
+    expect(button(CONFIRM)).toBeNull();
+    expect(button("Check the rows again")).toBeNull();
+  });
+
+  it("only says whom to ask to a person who can't prepare imports", async () => {
+    const nextStep = "Ask a person who prepares imports to finish it.";
+
+    await open(
+      pickedAnother({
+        cannotConfirm: { happened: CHANGED, nextStep },
+        prepared: null,
+      }),
+    );
+
+    expect(alertText()).toContain(`${CHANGED}${nextStep}`);
+    expect(button(BACK)).toBeNull();
+    expect(button(FINISH)).toBeNull();
+    expect(button(CONFIRM)).toBeNull();
+  });
+});
+
 describe("#2566 who did what", () => {
   const entry = (who: string, did: string, hour: number) => ({
     who,

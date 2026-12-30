@@ -355,6 +355,11 @@ const savedPart = (stored: Stored) =>
       (reason === "restriction_partly_saved" || reason === "row_unfinished"),
   );
 
+const READING_IS_CHANGED = {
+  outcome: "check_out_of_date",
+  reading_changed: true,
+};
+
 const summaryOf = (stored: Stored) => {
   const { row } = stored;
 
@@ -1165,6 +1170,22 @@ export function memoryWorld(
     return true;
   };
 
+  const isReadingChanged = ({ row, mappings }: Stored): boolean => {
+    const mapping = mappings[(row.mapping_version ?? 0) - 1];
+    const choice = row.file_choice;
+
+    return (
+      row.confirmed_at === null &&
+      mapping?.confirmed === true &&
+      choice !== null &&
+      choice.file_id === row.file_id &&
+      choice.read_revision === files.readRevisionOf(row.file_id) &&
+      ((choice.header_row !== null &&
+        choice.header_row !== mapping.header_row) ||
+        (choice.separator !== null && choice.separator !== mapping.separator))
+    );
+  };
+
   const request = async (
     tenant: string,
     args: Arguments,
@@ -1190,6 +1211,10 @@ export function memoryWorld(
       mappings[(row.mapping_version ?? 0) - 1]?.confirmed !== true
     ) {
       return { outcome: "changed_elsewhere" };
+    }
+
+    if (isReadingChanged(stored)) {
+      return READING_IS_CHANGED;
     }
 
     const actorId = people.get(tenant) ?? "";
@@ -1626,6 +1651,10 @@ export function memoryWorld(
 
     if (row.revision !== args.p_expected_revision) {
       return { outcome: "changed_elsewhere" };
+    }
+
+    if (isReadingChanged(stored)) {
+      return READING_IS_CHANGED;
     }
 
     if (isOutOfDate(row)) {
@@ -2963,6 +2992,7 @@ export function memoryWorld(
         stopped_for: row.importing_stopped === "authority_lost" ? GRACE : null,
         people: isCounted && plan !== undefined ? peopleIn(plan) : null,
         waits_for: waitsFor(stored),
+        reading_changed: isReadingChanged(stored),
         check_opened: plans.has(row.checking_revision ?? 0),
         mapping: mapping
           ? {

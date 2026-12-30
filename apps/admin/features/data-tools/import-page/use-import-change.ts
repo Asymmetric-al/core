@@ -14,12 +14,13 @@ import { isUnknownOutcome } from "@/features/mission-control/route-answer";
 const REPEATS = 3;
 const FIRST_WAIT_MS = 500;
 
-const FIELD_REFUSALS: ReadonlySet<string | undefined> = new Set([
+const CHANGES_THE_PAGE: ReadonlySet<string | undefined> = new Set([
   "field_not_editable",
   "nothing_editable",
   "required_field_not_editable",
   "restriction_required",
   "restriction_repeated",
+  "check_out_of_date",
 ]);
 
 export interface ImportChange<Answer extends SavedAnswer = SavedAnswer> {
@@ -104,7 +105,7 @@ export function useImportChange<Answer extends SavedAnswer = SavedAnswer>({
         known.current?.request.resume ||
         isWithdrawn(error) ||
         isOutOfDate(error) ||
-        FIELD_REFUSALS.has(refusalOf(error)?.code)
+        CHANGES_THE_PAGE.has(refusalOf(error)?.code)
       ) {
         await onOutOfDate?.();
       } else {

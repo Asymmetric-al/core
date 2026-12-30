@@ -72,6 +72,7 @@ import { FieldsNotWritten } from "./not-taken";
 import { RefusedNames } from "./refused-names";
 import { Results } from "./results";
 import { useReviewAddress } from "./review-address";
+import { ReadingChanged } from "./reading-changed";
 import { ReviewStep } from "./review-step";
 import { StatusBadge } from "./status-badge";
 import { useDecisions } from "./use-decisions";
@@ -644,7 +645,9 @@ function OpenImport({
     columnsAnswer || rowAnswer || applies ? change.error : null;
 
   const refused = refusalOf(currentError)?.code;
-  const outOfDate = refused === "check_out_of_date";
+  const readingChanged = view.readingChanged === true;
+
+  const outOfDate = refused === "check_out_of_date" && !readingChanged;
 
   const { row } = kept;
   const decided = decidedIn(view, columns);
@@ -838,7 +841,12 @@ function OpenImport({
   const problem = (
     <Problem
       error={
-        keepsChoices || readRefreshed || confirmedSince ? null : currentError
+        keepsChoices ||
+        readRefreshed ||
+        confirmedSince ||
+        (readingChanged && refused === "check_out_of_date")
+          ? null
+          : currentError
       }
       otherwise={changeProblem(currentError)}
       nextStep={
@@ -879,6 +887,19 @@ function OpenImport({
           <Notice title={shownNews.happened} nextStep={shownNews.nextStep} />
         )}
         {shown === undefined || view.confirmed ? null : unsavedNotice}
+        {readingChanged && (shown === "review" || shown === "columns") ? (
+          <ReadingChanged
+            {...step}
+            change={(asked) => {
+              goToHeading();
+              step.change(asked);
+            }}
+            mapping={prepared?.mapping}
+            onFinish={() => {
+              pick("file");
+            }}
+          />
+        ) : null}
         {shown === "choose" && prepared !== null ? (
           <ChooseFile
             key={view.revision}

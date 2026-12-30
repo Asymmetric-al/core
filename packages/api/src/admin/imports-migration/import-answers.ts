@@ -295,6 +295,7 @@ export const importAnswer = z.object({
       }),
     )
     .nullable(),
+  readingChanged: z.boolean().optional(),
   confirm: z.string().nullable(),
   confirmUnchecked: z.boolean(),
   accessEnds: z.string().nullable(),

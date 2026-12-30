@@ -268,6 +268,17 @@ export const CHECK_STOPPED_WORDS = {
 const CHECKED_AGAIN =
   "It starts by itself if its check is less than a day old. Otherwise a new import is needed.";
 
+export const READING_CHANGED = {
+  happened: "The row of names or the separator was changed after this check.",
+  nextStep: "Finish the File step, or go back to what was checked.",
+} as const;
+
+export const READING_WORDS = {
+  finish: "Finish the File step",
+  back: "Go back to what was checked",
+  ask: "Ask a person who prepares imports to finish it.",
+} as const;
+
 export const WAITING_WORDS = {
   kindOff: `This kind of import is switched off for your ministry. When it's switched on again, we check this import once more. ${CHECKED_AGAIN}`,
   kindUnreadable: `We can't check right now if this kind of import is switched on. When we can, we check this import once more. ${CHECKED_AGAIN}`,

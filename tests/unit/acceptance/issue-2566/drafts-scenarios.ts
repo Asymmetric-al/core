@@ -7,6 +7,7 @@ import { createImportsList } from "../../../../packages/api/src/admin/imports-mi
 import { wantedIn } from "../../../../packages/api/src/admin/imports-migration/import-list-answer";
 import type { PeopleField } from "../../../../packages/api/src/admin/imports-migration/import-owners";
 import type { Saved } from "../../../../packages/api/src/admin/imports-migration/import-records";
+import { READING_CHANGED } from "../../../../packages/api/src/admin/imports-migration/import-words";
 import type { OutcomeCode } from "../../../../packages/api/src/admin/imports-migration/outcome-codes";
 import {
   checkRows,
@@ -14,6 +15,7 @@ import {
   FILE,
   MATCHES,
   PEOPLE_FIELDS,
+  pressConfirm,
   readImport,
   readWith,
   saved,
@@ -730,17 +732,85 @@ export function describeDrafts(
       saved(await confirmHeader(s, confirmed, 1));
     });
 
-    it("leaves Review as it is when somebody only picks another header row", async () => {
-      const reviewed = await toReview(s);
-      const picked = saved(await pickRow(s, reviewed, { headerRow: 3 }));
+    it.each([
+      ["row of names", { headerRow: 3 }],
+      ["separator", { separator: ";" }],
+      ["row of names and separator", { headerRow: 2, separator: ";" }],
+    ])(
+      "closes Confirm while somebody has picked another %s, until it is taken back",
+      async (_what, other) => {
+        const reviewed = await toReview(s);
+        const picked = saved(await pickRow(s, reviewed, other));
 
-      expect(picked).toMatchObject({
-        status: "ready_to_review",
-        plan: { revision: 1, rows: 3 },
-      });
+        expect(picked).toMatchObject({
+          status: "ready_to_review",
+          plan: { revision: 1, rows: 3 },
+        });
+
+        const closed = await shown(s, reviewed.id);
+
+        expect(closed).toMatchObject({
+          readingChanged: true,
+          confirm: undefined,
+          cannotConfirm: {
+            happened:
+              "The row of names or the separator was changed after this check.",
+            nextStep: "Finish the File step, or go back to what was checked.",
+          },
+          prepared: { mapping: { headerRow: 2, confirmed: true } },
+        });
+
+        const outOfDate = {
+          ...refused("check_out_of_date"),
+          advice: READING_CHANGED,
+        };
+
+        await expect(pressConfirm(s, reviewed.id)).resolves.toEqual(outOfDate);
+        await expect(
+          s.commands.buildPlan(s.caller(), target(picked)),
+        ).resolves.toEqual(outOfDate);
+
+        const back = saved(
+          await pickRow(s, picked, { headerRow: 2, separator: "," }),
+        );
+
+        expect(back).toMatchObject({ plan: { revision: 1, rows: 3 } });
+
+        const open = await shown(s, reviewed.id);
+
+        expect(open).toMatchObject({
+          readingChanged: false,
+          confirm: "Add 3 people",
+          cannotConfirm: undefined,
+        });
+        saved(await pressConfirm(s, reviewed.id));
+      },
+    );
+
+    it("changes nothing in Review when somebody picks what was checked", async () => {
+      const reviewed = await toReview(s);
+
+      saved(await pickRow(s, reviewed, { headerRow: 2, separator: "," }));
       await expect(shown(s, reviewed.id)).resolves.toMatchObject({
+        readingChanged: false,
         confirm: "Add 3 people",
-        prepared: { mapping: { headerRow: 2, confirmed: true } },
+      });
+      saved(await pressConfirm(s, reviewed.id));
+    });
+
+    it("tells a person who may only start imports whom to ask", async () => {
+      const reviewed = await toReview(s);
+      saved(await pickRow(s, reviewed, { headerRow: 3 }));
+      s.take("imports.prepare");
+
+      await expect(shown(s, reviewed.id)).resolves.toMatchObject({
+        readingChanged: true,
+        confirm: undefined,
+        cannotConfirm: {
+          happened: READING_CHANGED.happened,
+          nextStep: "Ask a person who prepares imports to finish it.",
+        },
+        prepared: undefined,
       });
     });
 

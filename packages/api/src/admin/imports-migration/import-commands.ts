@@ -771,7 +771,9 @@ export function createImportCommands({
         : ((await checkAccess(caller.subject, "imports.run")) ??
           (await recordConfirm(opened, leftOut.fields, leftOut.omittedRows)));
 
-    return answer.outcome === "refused" && answer.code === "check_out_of_date"
+    return answer.outcome === "refused" &&
+      answer.code === "check_out_of_date" &&
+      answer.advice === undefined
       ? await requestCheck(caller, opened, answer.code)
       : answer;
   };
