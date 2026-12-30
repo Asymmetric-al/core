@@ -17,7 +17,7 @@ import {
 import { z } from "zod";
 
 import { IN_MIGRATE_JOB } from "../../helpers/migrate-jobs";
-import { asService } from "../issue-2547/database-world";
+import { asService, asServiceWithin } from "../issue-2547/database-world";
 import { stage, turnOn } from "../issue-2557/harness";
 import {
   committedRows,
@@ -25,13 +25,23 @@ import {
   removeWorld,
 } from "../issue-2557/real-world";
 import type { RealWorld } from "../issue-2557/real-world";
-import { knownPeople } from "../issue-2568/known-people";
+import { idOf, knownPeople } from "../issue-2568/known-people";
+import { giveLevel, leaveOutRow } from "../issue-2579/held-review";
 import { importRun } from "../issue-2580/import-run";
 import { describeResultsDownload } from "./download-scenarios";
 import { ORIGIN, policyRow } from "./file-parts";
 import { resultsOf, sightsOf } from "./results-file";
 
 const ADMIN_URL = process.env.TENANT_GUARD_IT_ADMIN_DATABASE_URL ?? "";
+
+const ROWS = "public.imports_migration_staged_rows";
+
+const LOOKED_UP = [
+  ROWS,
+  "public.imports_migration_row_outcomes",
+  "public.imports_migration_held_rows",
+  "public.imports_migration_held_reviews",
+] as const;
 
 const TEST_SIGN_IN: ReadonlySet<string> = new Set([
   "auth.sessions",
@@ -189,6 +199,145 @@ describe.skipIf(!ADMIN_URL)(
       await expect(world.audited(id)).resolves.toMatchObject([
         { facts, ip_address: null, user_agent: null },
       ]);
+    });
+
+    it("reads each row of a list about once, also in tables without statistics", async () => {
+      const { world, s, run } = await finished();
+      const people = knownPeople(s);
+      people.know("Filled");
+      people.know("Held");
+      people.know("Kept", { employer: "South" });
+      s.answers.staff = (id) => id === idOf("Held");
+      s.answers.next = ({ values }) =>
+        values.some(({ value }) => value === "Nobody")
+          ? { outcome: "refused", code: "owner_refused" }
+          : undefined;
+      giveLevel(s);
+
+      const id = await run.imported(
+        ["Ana", "Nobody", "Filled", "Kept", "Held", "Held"].map(
+          (first_name) => ({ first_name, employer: "North" }),
+        ),
+      );
+
+      await expect(leaveOutRow(s, id, 6)).resolves.toMatchObject({
+        outcome: "recorded",
+      });
+
+      const { user, assignment = "" } = world.staffOf(world.A);
+      const copies = 500;
+      const rowCount = 6 * (copies + 1);
+
+      const rowsRead = async () => {
+        const { rows } = await db.query(
+          `select sum(seq_tup_read + idx_tup_fetch)::int as n
+             from pg_stat_xact_user_tables where relid = any ($1::regclass[])`,
+          [LOOKED_UP],
+        );
+
+        return z.object({ n: z.number() }).parse(rows[0]).n;
+      };
+
+      const cost = async (name: string, wanted: JsonObject) => {
+        const before = await rowsRead();
+
+        const answer = await asServiceWithin(db, name, {
+          p_membership_id: assignment,
+          p_actor_user_id: user,
+          p_import_id: id,
+          p_plan_revision: 1,
+          ...wanted,
+        });
+
+        expect(answer).toMatchObject({ data: { outcome: "found" } });
+
+        return (await rowsRead()) - before;
+      };
+
+      await db.query("begin");
+
+      try {
+        await db.query(
+          "alter table public.imports_migration_imports disable trigger all",
+        );
+
+        for (const table of LOOKED_UP) {
+          const own =
+            table === ROWS
+              ? "'position', t.position + 6 * n, 'content', t.content || jsonb_build_object('ordinal', t.row_number + 6 * n),"
+              : "";
+
+          await db.query(`alter table ${table} disable trigger all`);
+          await db.query(
+            `insert into ${table}
+             select (jsonb_populate_record(t, jsonb_build_object(${own} 'row_number', t.row_number + 6 * n))).*
+               from ${table} t, generate_series(1, $2::int) n where t.import_id = $1`,
+            [id, copies],
+          );
+        }
+
+        await db.query(
+          "update public.imports_migration_held_rows set state = 'expired' where import_id = $1 and state = 'held'",
+          [id],
+        );
+        await db.query(
+          "update public.imports_migration_imports set expired_count = 1 where id = $1",
+          [id],
+        );
+        await db.query(
+          "delete from pg_statistic where starelid = any ($1::regclass[])",
+          [LOOKED_UP],
+        );
+        await db.query(
+          "update pg_class set reltuples = -1 where oid = any ($1::regclass[])",
+          [LOOKED_UP],
+        );
+
+        const lists: readonly JsonObject[] = [
+          { p_group: "new", p_outcome: "added" },
+          { p_group: "new", p_outcome: "not_added" },
+          { p_group: "fill_in", p_outcome: "filled_in" },
+          { p_group: "kept", p_outcome: "kept" },
+          { p_group: "left_out", p_outcome: null },
+          { p_group: null, p_outcome: null },
+        ];
+
+        const costs: Record<string, number> = {};
+
+        for (const list of lists) {
+          costs[`rows ${JSON.stringify(list)}`] = await cost(
+            "read_import_review_rows",
+            {
+              ...list,
+              p_reason_code: null,
+              p_problem_code: null,
+              p_search: null,
+              p_after_row: 0,
+              p_limit: 1000,
+            },
+          );
+          costs[`people ${JSON.stringify(list)}`] = await cost(
+            "read_import_review_records",
+            list,
+          );
+        }
+
+        costs["did not come in"] = await cost("read_import_review_rows", {
+          p_group: null,
+          p_reason_code: null,
+          p_problem_code: null,
+          p_search: null,
+          p_outcome: "did_not_come_in",
+          p_after_row: 0,
+          p_limit: 1000,
+        });
+
+        expect(
+          Object.entries(costs).filter(([, read]) => read > 6 * rowCount),
+        ).toEqual([]);
+      } finally {
+        await db.query("rollback");
+      }
     });
   },
 );

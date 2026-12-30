@@ -19,6 +19,13 @@
 -- 6. read_import_people and read_import_review_rows plan each call for its own values and don't compile.
 --    A general plan, which PostgreSQL takes from the sixth page on one connection, read a page of a
 --    large import so slowly that the call was canceled.
+--    read_import_review_rows and read_import_review_records read the rows in the order of the file and
+--    look up the result, the held state and the review of each row by its number. They run with
+--    enable_sort off, so only the index with that order can answer. A table that was never analysed looks
+--    to PostgreSQL as if a whole import were one row, and the joins that stood there compared every row
+--    with every result: at 100,000 rows most pages took longer than the eight seconds of a request.
+--    A search first looks at the stored values and only puts the cells of a row together when one matches.
+--    None of this changes an answer.
 -- 7. record_export_audit also writes a download into the import's own record, in the same transaction as
 --    the audit entry, and takes the new action import_results_downloaded. import_history shows one line
 --    for each person, kind of download and revision, the newest 20 beside the newest 200 steps. A download
@@ -551,6 +558,7 @@ CREATE OR REPLACE FUNCTION tenant_guard.read_import_review_rows(p_tenant_id uuid
  SET search_path TO ''
  SET plan_cache_mode TO 'force_custom_plan'
  SET jit TO 'off'
+ SET enable_sort TO 'off'
 AS $function$
 DECLARE
   v_ctx tenant_guard.command_context;
@@ -646,97 +654,316 @@ BEGIN
                  'household_rows', CASE WHEN page.household_key IS NULL THEN 0 ELSE (
                                      SELECT pg_catalog.count(DISTINCT coalesce(
                                               CASE WHEN h.planned <> 'new' THEN h.record_id::text END, h.row_number::text))
-                                       FROM public.imports_migration_staged_rows AS h
-                                      WHERE h.tenant_id = page.tenant_id
-                                        AND h.environment = page.environment
-                                        AND h.import_id = page.import_id
-                                        AND h.plan_revision = page.plan_revision
-                                        AND h.household_key = page.household_key
-                                        AND h.planned IN ('new', 'fill_in', 'no_change', 'kept', 'needs_decision')) END)
+                                       FROM (
+                                         SELECT s.planned, s.record_id, s.row_number
+                                           FROM public.imports_migration_staged_rows AS s
+                                          WHERE s.tenant_id = v_import.tenant_id
+                                            AND s.environment = v_import.environment
+                                            AND s.import_id = v_import.id
+                                            AND s.plan_revision = v_import.plan_revision
+                                            AND s.household_key BETWEEN page.household_key AND page.household_key
+                                            AND s.planned IN ('new', 'fill_in', 'no_change', 'kept', 'needs_decision')
+                                          ORDER BY s.household_key OFFSET 0) AS h) END)
                ORDER BY page.row_number), '[]'::jsonb)
         FROM (
           -- The columns that hold the search term, so the caller can leave out
           -- a row that only a column closed to the person matches.
-          SELECT s.*, o.outcome, o.reason_code AS outcome_code, o.left_out_fields AS outcome_left_out, h.state = 'expired' AS expired,
-                 r.row_number IS NOT NULL AS left_out_in_review, o.added_record_id,
-                 v_doubt AND o.row_number IS NULL
-                   AND s."position" > v_doubt_from AND s."position" <= v_doubt_to
-                   AND coalesce((s.planned IN ('new', 'fill_in')
-                                OR (s.planned = 'kept' AND s.changes @> '[{"kept": false}]'::jsonb)), false) AS unsure,
+          SELECT row.*, c.visible_cells, c.fixable_cells,
                  CASE WHEN p_search IS NOT NULL THEN (
                    SELECT pg_catalog.jsonb_agg(c.cell -> 'column')
-                     FROM pg_catalog.jsonb_array_elements(s.visible_cells) AS c (cell)
+                     FROM pg_catalog.jsonb_array_elements(c.visible_cells) AS c (cell)
                     WHERE authz.search_matches(c.cell ->> 'value', term.plain, term.pattern)) END AS found_in
-            FROM private.import_review_source AS s
+            FROM (
+              -- Row by row in the order of the file, so the page ends as soon as it is full. The result, the
+              -- held state and the review of a row are looked up by its number. Joins could start at the other
+              -- table: a table without statistics looks to PostgreSQL as if the whole import were one row, and
+              -- it then compared every row with every result. Every index of the staged rows costs the same for
+              -- it, too. With enable_sort off, only the index with the order of ORDER BY can answer, and a
+              -- number that is compared with "=" would drop out of that order.
+              SELECT s.*, o.outcome, o.outcome_code, o.outcome_left_out, o.added_record_id,
+                     h.state = 'expired' AS expired,
+                     r.row_number IS NOT NULL AS left_out_in_review,
+                     v_doubt AND o.row_number IS NULL
+                       AND s."position" > v_doubt_from AND s."position" <= v_doubt_to
+                       AND coalesce((s.planned IN ('new', 'fill_in')
+                                    OR (s.planned = 'kept' AND s.changes @> '[{"kept": false}]'::jsonb)), false) AS unsure
+                FROM (
+                  SELECT s.*
+                    FROM public.imports_migration_staged_rows AS s
+                   WHERE s.tenant_id = v_import.tenant_id
+                     AND s.environment = v_import.environment
+                     AND s.import_id = v_import.id
+                     AND s.plan_revision = v_import.plan_revision
+                     AND s.row_number > p_after_row
+                     AND (p_group IS NULL OR s.planned = ANY (v_planned))
+                     AND (p_reason_code IS NULL OR s.reason_code = p_reason_code)
+                     AND (p_problem_code IS NULL
+                          OR s.content -> 'problems' @> pg_catalog.jsonb_build_array(
+                               pg_catalog.jsonb_build_object('code', p_problem_code)))
+                   ORDER BY s.row_number OFFSET 0
+                ) AS s
+                LEFT JOIN LATERAL (
+                  SELECT o.row_number, o.outcome, o.reason_code AS outcome_code,
+                         o.left_out_fields AS outcome_left_out, o.added_record_id
+                    FROM public.imports_migration_row_outcomes AS o
+                   WHERE v_import.confirmed_at IS NOT NULL
+                     AND o.tenant_id = v_import.tenant_id
+                     AND o.environment = v_import.environment
+                     AND o.import_id = v_import.id
+                     AND o.row_number BETWEEN s.row_number AND s.row_number
+                   ORDER BY o.row_number
+                   LIMIT 1
+                ) AS o ON true
+                LEFT JOIN LATERAL (
+                  SELECT h.state
+                    FROM public.imports_migration_held_rows AS h
+                   WHERE v_import.expired_count > 0
+                     AND s.planned = 'held'
+                     AND h.tenant_id = v_import.tenant_id
+                     AND h.environment = v_import.environment
+                     AND h.import_id = v_import.id
+                     AND h.plan_revision = v_import.plan_revision
+                     AND h.row_number BETWEEN s.row_number AND s.row_number
+                     AND h.state = 'expired'
+                   ORDER BY h.row_number
+                   LIMIT 1
+                ) AS h ON true
+                LEFT JOIN LATERAL (
+                  SELECT r.row_number
+                    FROM public.imports_migration_held_reviews AS r
+                   WHERE v_import.review_left_out_count > 0
+                     AND s.planned = 'held'
+                     AND r.tenant_id = v_import.tenant_id
+                     AND r.environment = v_import.environment
+                     AND r.import_id = v_import.id
+                     AND r.plan_revision = v_import.plan_revision
+                     AND r.row_number BETWEEN s.row_number AND s.row_number
+                     AND r.outcome = 'left_out'
+                   ORDER BY r.row_number
+                   LIMIT 1
+                ) AS r ON true
+               WHERE (p_group IS NULL
+                      OR CASE WHEN o.outcome = 'kept' THEN 'kept'
+                              WHEN h.state = 'expired' OR r.row_number IS NOT NULL THEN 'left_out'
+                              ELSE s.planned END = p_group)
+                 AND (p_outcome IS NULL
+                      OR (p_outcome = 'awaiting_resume' AND o.row_number IS NULL
+                          AND (s.planned IN ('new', 'fill_in')
+                               OR (s.planned = 'kept' AND s.changes @> '[{"kept": false}]'::jsonb)))
+                      OR (p_outcome = 'did_not_come_in'
+                          AND (o.outcome IN ('not_added', 'not_filled_in')
+                               OR s.planned IN ('left_out', 'held')
+                               OR (o.row_number IS NULL
+                                   AND (s.planned IN ('new', 'fill_in')
+                                        OR (s.planned = 'kept' AND s.changes @> '[{"kept": false}]'::jsonb)))))
+                      OR o.outcome = p_outcome
+                      OR (p_outcome = 'kept'
+                          AND s.planned = 'kept'
+                          AND NOT s.changes @> '[{"kept": false}]'::jsonb))
+               ORDER BY s.row_number OFFSET 0
+            ) AS row
            CROSS JOIN (SELECT t.plain, t.pattern FROM authz.search_term(p_search) AS t OFFSET 0) AS term
-            LEFT JOIN public.imports_migration_row_outcomes AS o
-              ON o.tenant_id = s.tenant_id
-             AND o.environment = s.environment
-             AND o.import_id = s.import_id
-             AND o.row_number = s.row_number
-            LEFT JOIN public.imports_migration_held_rows AS h
-              ON v_import.expired_count > 0
-             AND s.planned = 'held'
-             AND h.tenant_id = s.tenant_id
-             AND h.environment = s.environment
-             AND h.import_id = s.import_id
-             AND h.plan_revision = s.plan_revision
-             AND h.row_number = s.row_number
-             AND h.state = 'expired'
-            LEFT JOIN public.imports_migration_held_reviews AS r
-              ON v_import.review_left_out_count > 0
-             AND s.planned = 'held'
-             AND r.tenant_id = s.tenant_id
-             AND r.environment = s.environment
-             AND r.import_id = s.import_id
-             AND r.plan_revision = s.plan_revision
-             AND r.row_number = s.row_number
-             AND r.outcome = 'left_out'
-           WHERE s.tenant_id = v_import.tenant_id
-             AND s.environment = v_import.environment
-             AND s.import_id = v_import.id
-             AND s.plan_revision = v_import.plan_revision
-             AND (p_group IS NULL
-                  OR (s.planned = ANY (v_planned)
-                      AND CASE WHEN o.outcome = 'kept' THEN 'kept'
-                               WHEN h.state = 'expired' OR r.row_number IS NOT NULL THEN 'left_out'
-                               ELSE s.planned END = p_group))
-             AND s.row_number > p_after_row
-             AND (p_reason_code IS NULL OR s.reason_code = p_reason_code)
-             AND (p_problem_code IS NULL
-                  OR s.content -> 'problems' @> pg_catalog.jsonb_build_array(
-                       pg_catalog.jsonb_build_object('code', p_problem_code)))
-             AND (p_search IS NULL OR EXISTS (
-               SELECT FROM pg_catalog.jsonb_array_elements(s.visible_cells) AS c (cell)
-                WHERE authz.search_matches(c.cell ->> 'value', term.plain, term.pattern)))
-             AND (p_outcome IS NULL
-                  OR (p_outcome = 'awaiting_resume' AND o.row_number IS NULL
-                      AND (s.planned IN ('new', 'fill_in')
-                           OR (s.planned = 'kept' AND s.changes @> '[{"kept": false}]'::jsonb)))
-                  OR (p_outcome = 'did_not_come_in'
-                      AND (o.outcome IN ('not_added', 'not_filled_in')
-                           OR s.planned IN ('left_out', 'held')
-                           OR (o.row_number IS NULL
-                               AND (s.planned IN ('new', 'fill_in')
-                                    OR (s.planned = 'kept' AND s.changes @> '[{"kept": false}]'::jsonb)))))
-                  OR o.outcome = p_outcome
-                  OR (p_outcome = 'kept'
-                      AND s.planned = 'kept'
-                      AND NOT s.changes @> '[{"kept": false}]'::jsonb))
-           ORDER BY s.row_number
+           -- Putting the cells together costs most, so a search first looks at the values as they are stored.
+           -- A row with corrected cells is always looked at, because its values stand elsewhere.
+           CROSS JOIN LATERAL (
+             SELECT s.visible_cells, s.fixable_cells
+               FROM private.import_review_source AS s
+              WHERE s.tenant_id = v_import.tenant_id
+                AND s.environment = v_import.environment
+                AND s.import_id = v_import.id
+                AND s.plan_revision = v_import.plan_revision
+                AND s.row_number BETWEEN row.row_number AND row.row_number
+                AND (p_search IS NULL
+                     OR EXISTS (
+                       SELECT FROM pg_catalog.jsonb_array_elements(
+                                     coalesce(row.content -> 'cells', '[]'::jsonb)
+                                     || coalesce(row.content -> 'effects', '[]'::jsonb)
+                                     || coalesce(row.content -> 'problems', '[]'::jsonb)) AS stored (cell)
+                        WHERE authz.search_matches(stored.cell ->> 'value', term.plain, term.pattern))
+                     OR EXISTS (
+                       SELECT FROM (
+                         SELECT FROM public.imports_migration_plan_edits AS e
+                          WHERE e.tenant_id = v_import.tenant_id
+                            AND e.environment = v_import.environment
+                            AND e.import_id = v_import.id
+                            AND e.row_number BETWEEN row.row_number AND row.row_number
+                          ORDER BY e.row_number
+                          LIMIT 1) AS edited))
+              ORDER BY s.row_number
+              LIMIT 1
+           ) AS c
+           WHERE p_search IS NULL OR EXISTS (
+             SELECT FROM pg_catalog.jsonb_array_elements(c.visible_cells) AS c (cell)
+              WHERE authz.search_matches(c.cell ->> 'value', term.plain, term.pattern))
+           ORDER BY row.row_number
            LIMIT least(greatest(p_limit, 1), 1000)
         ) AS page
         LEFT JOIN LATERAL (
           SELECT d.revision, d.actor_id
             FROM public.imports_migration_plan_decisions AS d
-           WHERE d.tenant_id = page.tenant_id
-             AND d.environment = page.environment
-             AND d.import_id = page.import_id
-             AND d.plan_revision = page.plan_revision
+           WHERE d.tenant_id = v_import.tenant_id
+             AND d.environment = v_import.environment
+             AND d.import_id = v_import.id
+             AND d.plan_revision = v_import.plan_revision
              AND d.row_number = page.row_number
            ORDER BY d.revision DESC
            LIMIT 1
         ) AS last ON true));
+END;
+$function$;
+
+CREATE OR REPLACE FUNCTION tenant_guard.read_import_review_records(p_tenant_id uuid, p_membership_id uuid, p_actor_user_id uuid, p_import_id uuid, p_plan_revision integer, p_group text, p_outcome text)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO ''
+ SET jit TO 'off'
+ SET enable_sort TO 'off'
+AS $function$
+DECLARE
+  v_ctx tenant_guard.command_context;
+  v_import public.imports_migration_imports%ROWTYPE;
+  v_planned text[];
+  v_records jsonb;
+BEGIN
+  PERFORM tenant_guard.enter(p_tenant_id);
+  v_ctx.actor_id := p_actor_user_id;
+  v_ctx.tenant_id := p_tenant_id;
+  v_ctx.assignment_id := p_membership_id;
+  PERFORM tenant_guard.lock_live_assignment(v_ctx,
+    CASE WHEN 'imports.prepare' = ANY (authz.assignment_capabilities(v_ctx.assignment_id))
+         THEN 'imports.prepare' ELSE 'imports.view' END);
+
+  SELECT i.*
+    INTO v_import
+    FROM public.imports_migration_imports AS i
+   WHERE i.tenant_id = v_ctx.tenant_id
+     AND i.environment = private.imports_environment()
+     AND i.id = p_import_id;
+
+  IF NOT FOUND THEN
+    RETURN pg_catalog.jsonb_build_object('outcome', 'not_found');
+  END IF;
+
+  IF v_import.plan_revision IS NULL OR v_import.plan_revision IS DISTINCT FROM p_plan_revision THEN
+    RETURN pg_catalog.jsonb_build_object('outcome', 'changed_elsewhere');
+  END IF;
+
+  IF v_import.confirmed_at IS NULL AND p_outcome IS NULL AND p_group IS DISTINCT FROM '*' THEN
+    SELECT coalesce(c.groups -> coalesce(p_group, '*'), '[]'::jsonb)
+      INTO v_records
+      FROM public.imports_migration_review_counts AS c
+     WHERE c.tenant_id = v_import.tenant_id AND c.environment = v_import.environment
+       AND c.import_id = v_import.id AND c.plan_revision = v_import.plan_revision
+       AND c.revision = v_import.revision
+       AND NOT EXISTS (
+         SELECT FROM public.imports_migration_staged_rows AS r
+          WHERE r.tenant_id = c.tenant_id AND r.environment = c.environment
+            AND r.import_id = c.import_id AND r.plan_revision = c.plan_revision
+            AND r.position > v_import.row_count);
+
+    IF v_records IS NOT NULL AND v_records <> 'null'::jsonb THEN
+      -- The cache is only used before confirmation, when no row can have expired or been reviewed.
+      RETURN pg_catalog.jsonb_build_object(
+        'outcome', 'found', 'tenant_id', v_import.tenant_id, 'records', (
+          SELECT coalesce(pg_catalog.jsonb_agg(r.item || '{"expired":false,"left_out_in_review":false}'::jsonb ORDER BY r.n), '[]'::jsonb)
+            FROM pg_catalog.jsonb_array_elements(v_records) WITH ORDINALITY AS r(item, n)));
+    END IF;
+  END IF;
+
+  v_planned := CASE WHEN p_group IN ('fill_in', 'kept') THEN ARRAY['fill_in', 'kept']
+                    WHEN p_group = 'left_out' AND v_import.expired_count + v_import.review_left_out_count > 0
+                      THEN ARRAY['left_out', 'held']
+                    ELSE ARRAY[p_group] END;
+
+  RETURN pg_catalog.jsonb_build_object(
+    'outcome', 'found',
+    'tenant_id', v_import.tenant_id,
+    'records', (
+      SELECT coalesce(pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object(
+               'record_id', r.record_id,
+               'multiple', r.multiple,
+               'reason_code', r.reason_code,
+               'refused_choice', r.refused_choice,
+               'left_out_fields', r.left_out_fields,
+               'excluded', r.excluded,
+               'expired', r.expired,
+               'left_out_in_review', r.left_out_in_review,
+               'address_from_service', r.address_from_service,
+               'rows', r.found,
+               'last_row', r.last_row)), '[]'::jsonb)
+        FROM (
+          SELECT coalesce(pg_catalog.cardinality(s.fitted_record_ids) > 1, false) AS multiple,
+                 s.record_id, s.reason_code, s.refused_choice, s.left_out_fields, s.content ? 'excluded' AS excluded, f.address_from_service,
+                 coalesce(h.state = 'expired', false) AS expired,
+                 review.row_number IS NOT NULL AS left_out_in_review,
+                 pg_catalog.count(*) AS found, pg_catalog.max(s.row_number) AS last_row
+            -- Each row looks up its result, held state and review by its number, as read_import_review_rows does.
+            FROM (
+              SELECT s.planned, s.record_id, s.reason_code, s.refused_choice, s.left_out_fields, s.fitted_record_ids,
+                     s.content, s.changes, s.row_number
+                FROM public.imports_migration_staged_rows AS s
+               WHERE s.tenant_id = v_import.tenant_id
+                 AND s.environment = v_import.environment
+                 AND s.import_id = v_import.id
+                 AND s.plan_revision = v_import.plan_revision
+                 AND (p_group IS NULL OR s.planned = ANY (v_planned))
+               ORDER BY s.row_number OFFSET 0
+            ) AS s
+            LEFT JOIN LATERAL (
+              SELECT o.outcome
+                FROM public.imports_migration_row_outcomes AS o
+               WHERE v_import.confirmed_at IS NOT NULL
+                 AND o.tenant_id = v_import.tenant_id
+                 AND o.environment = v_import.environment
+                 AND o.import_id = v_import.id
+                 AND o.row_number BETWEEN s.row_number AND s.row_number
+               ORDER BY o.row_number
+               LIMIT 1
+            ) AS o ON true
+            LEFT JOIN LATERAL (
+              SELECT h.state
+                FROM public.imports_migration_held_rows AS h
+               WHERE v_import.expired_count > 0
+                 AND s.planned = 'held'
+                 AND h.tenant_id = v_import.tenant_id
+                 AND h.environment = v_import.environment
+                 AND h.import_id = v_import.id
+                 AND h.plan_revision = v_import.plan_revision
+                 AND h.row_number BETWEEN s.row_number AND s.row_number
+                 AND h.state = 'expired'
+               ORDER BY h.row_number
+               LIMIT 1
+            ) AS h ON true
+            LEFT JOIN LATERAL (
+              SELECT r.row_number
+                FROM public.imports_migration_held_reviews AS r
+               WHERE v_import.review_left_out_count > 0
+                 AND s.planned = 'held'
+                 AND r.tenant_id = v_import.tenant_id
+                 AND r.environment = v_import.environment
+                 AND r.import_id = v_import.id
+                 AND r.plan_revision = v_import.plan_revision
+                 AND r.row_number BETWEEN s.row_number AND s.row_number
+                 AND r.outcome = 'left_out'
+               ORDER BY r.row_number
+               LIMIT 1
+            ) AS review ON true
+           CROSS JOIN LATERAL (
+             SELECT coalesce((s.content ->> 'address_from_service')::boolean, false)
+           ) AS f (address_from_service)
+           WHERE (p_group IS NULL
+                  OR CASE WHEN o.outcome = 'kept' THEN 'kept'
+                          WHEN h.state = 'expired' OR review.row_number IS NOT NULL THEN 'left_out'
+                          ELSE s.planned END = p_group)
+             AND (p_outcome IS NULL
+                  OR o.outcome = p_outcome
+                  OR (p_outcome = 'kept'
+                      AND s.planned = 'kept'
+                      AND NOT s.changes @> '[{"kept": false}]'::jsonb))
+           GROUP BY coalesce(pg_catalog.cardinality(s.fitted_record_ids) > 1, false), s.record_id, s.reason_code, s.refused_choice, s.left_out_fields, f.address_from_service, s.content ? 'excluded',
+                    coalesce(h.state = 'expired', false), review.row_number IS NOT NULL
+        ) AS r));
 END;
 $function$;
 

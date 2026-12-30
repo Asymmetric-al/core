@@ -582,6 +582,137 @@ BEGIN
 END;
 $function$;
 
+CREATE OR REPLACE FUNCTION tenant_guard.read_import_review_records(p_tenant_id uuid, p_membership_id uuid, p_actor_user_id uuid, p_import_id uuid, p_plan_revision integer, p_group text, p_outcome text)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+DECLARE
+  v_ctx tenant_guard.command_context;
+  v_import public.imports_migration_imports%ROWTYPE;
+  v_planned text[];
+  v_records jsonb;
+BEGIN
+  PERFORM tenant_guard.enter(p_tenant_id);
+  v_ctx.actor_id := p_actor_user_id;
+  v_ctx.tenant_id := p_tenant_id;
+  v_ctx.assignment_id := p_membership_id;
+  PERFORM tenant_guard.lock_live_assignment(v_ctx,
+    CASE WHEN 'imports.prepare' = ANY (authz.assignment_capabilities(v_ctx.assignment_id))
+         THEN 'imports.prepare' ELSE 'imports.view' END);
+
+  SELECT i.*
+    INTO v_import
+    FROM public.imports_migration_imports AS i
+   WHERE i.tenant_id = v_ctx.tenant_id
+     AND i.environment = private.imports_environment()
+     AND i.id = p_import_id;
+
+  IF NOT FOUND THEN
+    RETURN pg_catalog.jsonb_build_object('outcome', 'not_found');
+  END IF;
+
+  IF v_import.plan_revision IS NULL OR v_import.plan_revision IS DISTINCT FROM p_plan_revision THEN
+    RETURN pg_catalog.jsonb_build_object('outcome', 'changed_elsewhere');
+  END IF;
+
+  IF v_import.confirmed_at IS NULL AND p_outcome IS NULL AND p_group IS DISTINCT FROM '*' THEN
+    SELECT coalesce(c.groups -> coalesce(p_group, '*'), '[]'::jsonb)
+      INTO v_records
+      FROM public.imports_migration_review_counts AS c
+     WHERE c.tenant_id = v_import.tenant_id AND c.environment = v_import.environment
+       AND c.import_id = v_import.id AND c.plan_revision = v_import.plan_revision
+       AND c.revision = v_import.revision
+       AND NOT EXISTS (
+         SELECT FROM public.imports_migration_staged_rows AS r
+          WHERE r.tenant_id = c.tenant_id AND r.environment = c.environment
+            AND r.import_id = c.import_id AND r.plan_revision = c.plan_revision
+            AND r.position > v_import.row_count);
+
+    IF v_records IS NOT NULL AND v_records <> 'null'::jsonb THEN
+      -- The cache is only used before confirmation, when no row can have expired or been reviewed.
+      RETURN pg_catalog.jsonb_build_object(
+        'outcome', 'found', 'tenant_id', v_import.tenant_id, 'records', (
+          SELECT coalesce(pg_catalog.jsonb_agg(r.item || '{"expired":false,"left_out_in_review":false}'::jsonb ORDER BY r.n), '[]'::jsonb)
+            FROM pg_catalog.jsonb_array_elements(v_records) WITH ORDINALITY AS r(item, n)));
+    END IF;
+  END IF;
+
+  v_planned := CASE WHEN p_group IN ('fill_in', 'kept') THEN ARRAY['fill_in', 'kept']
+                    WHEN p_group = 'left_out' AND v_import.expired_count + v_import.review_left_out_count > 0
+                      THEN ARRAY['left_out', 'held']
+                    ELSE ARRAY[p_group] END;
+
+  RETURN pg_catalog.jsonb_build_object(
+    'outcome', 'found',
+    'tenant_id', v_import.tenant_id,
+    'records', (
+      SELECT coalesce(pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object(
+               'record_id', r.record_id,
+               'multiple', r.multiple,
+               'reason_code', r.reason_code,
+               'refused_choice', r.refused_choice,
+               'left_out_fields', r.left_out_fields,
+               'excluded', r.excluded,
+               'expired', r.expired,
+               'left_out_in_review', r.left_out_in_review,
+               'address_from_service', r.address_from_service,
+               'rows', r.found,
+               'last_row', r.last_row)), '[]'::jsonb)
+        FROM (
+          SELECT coalesce(pg_catalog.cardinality(s.fitted_record_ids) > 1, false) AS multiple,
+                 s.record_id, s.reason_code, s.refused_choice, s.left_out_fields, s.content ? 'excluded' AS excluded, f.address_from_service,
+                 coalesce(h.state = 'expired', false) AS expired,
+                 review.row_number IS NOT NULL AS left_out_in_review,
+                 pg_catalog.count(*) AS found, pg_catalog.max(s.row_number) AS last_row
+            FROM private.import_review_source AS s
+            LEFT JOIN public.imports_migration_row_outcomes AS o
+              ON o.tenant_id = s.tenant_id
+             AND o.environment = s.environment
+             AND o.import_id = s.import_id
+             AND o.row_number = s.row_number
+            LEFT JOIN public.imports_migration_held_rows AS h
+              ON v_import.expired_count > 0
+             AND s.planned = 'held'
+             AND h.tenant_id = s.tenant_id
+             AND h.environment = s.environment
+             AND h.import_id = s.import_id
+             AND h.plan_revision = s.plan_revision
+             AND h.row_number = s.row_number
+             AND h.state = 'expired'
+            LEFT JOIN public.imports_migration_held_reviews AS review
+              ON v_import.review_left_out_count > 0
+             AND s.planned = 'held'
+             AND review.tenant_id = s.tenant_id
+             AND review.environment = s.environment
+             AND review.import_id = s.import_id
+             AND review.plan_revision = s.plan_revision
+             AND review.row_number = s.row_number
+             AND review.outcome = 'left_out'
+           CROSS JOIN LATERAL (
+             SELECT coalesce((s.content ->> 'address_from_service')::boolean, false)
+           ) AS f (address_from_service)
+           WHERE s.tenant_id = v_import.tenant_id
+             AND s.environment = v_import.environment
+             AND s.import_id = v_import.id
+             AND s.plan_revision = v_import.plan_revision
+             AND (p_group IS NULL
+                  OR (s.planned = ANY (v_planned)
+                      AND CASE WHEN o.outcome = 'kept' THEN 'kept'
+                               WHEN h.state = 'expired' OR review.row_number IS NOT NULL THEN 'left_out'
+                               ELSE s.planned END = p_group))
+             AND (p_outcome IS NULL
+                  OR o.outcome = p_outcome
+                  OR (p_outcome = 'kept'
+                      AND s.planned = 'kept'
+                      AND NOT s.changes @> '[{"kept": false}]'::jsonb))
+           GROUP BY coalesce(pg_catalog.cardinality(s.fitted_record_ids) > 1, false), s.record_id, s.reason_code, s.refused_choice, s.left_out_fields, f.address_from_service, s.content ? 'excluded',
+                    coalesce(h.state = 'expired', false), review.row_number IS NOT NULL
+        ) AS r));
+END;
+$function$;
+
 CREATE OR REPLACE FUNCTION tenant_guard.record_export_audit(p_tenant_id uuid, p_membership_id uuid, p_actor_user_id uuid, p_action text, p_resource_type text, p_resource_id text, p_details jsonb, p_ip_address text, p_user_agent text)
  RETURNS uuid
  LANGUAGE plpgsql
