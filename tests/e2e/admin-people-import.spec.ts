@@ -1824,6 +1824,132 @@ for (const width of [1280, 390]) {
   });
 }
 
+for (const { width, role } of [
+  { width: 1280, role: "row" },
+  { width: 390, role: "article" },
+] as const) {
+  test(`#2579 leaves held rows out with the keyboard, and shows them to nobody who can't open the person, at ${width} px`, async ({
+    page,
+  }) => {
+    test.setTimeout(480_000);
+    await page.setViewportSize({ width, height: 800 });
+    const people = knownPeople(imports());
+
+    const showMara = () => {
+      people.hide("Held3x", {
+        sight: "seen",
+        label: "Mara Silva, called Mara of the long road to the north coast",
+        now: [
+          { field: "email", value: `mara.${"long".repeat(12)}@example.org` },
+          { field: "last_name", value: "Silva" },
+        ],
+        doNotContact: true,
+      });
+    };
+
+    showMara();
+    await startImport(page);
+    await giveFile(
+      page,
+      "people.csv",
+      fileOf(["Fresh", "Held", "Gone", "Held", "Held"]),
+    );
+    await confirmEach(page);
+    await button(page, "Add 1 person").click();
+    await expect(page.getByText("You can leave this page.")).toBeVisible();
+    await imports().finish();
+
+    const beside = (label: string) =>
+      page
+        .getByRole("region", { name: "Rows this import didn't add" })
+        .getByRole("listitem")
+        .filter({ has: page.getByText(label, { exact: true }) })
+        .first();
+
+    const review = page.getByRole("region", {
+      name: "Held rows you can review",
+    });
+
+    const leaveOut = (row: number) =>
+      review.getByRole("button", { name: `Leave out row ${row}`, exact: true });
+
+    await expect(
+      review.getByRole(role).filter({
+        has: button(page, "Leave out row 3"),
+      }),
+    ).toContainText(
+      /^Row 3.*First nameHeld3x.*Mara Silva, called Mara of the long road to the north coast.*First nameEmpty.*Last nameSilva/,
+    );
+    await expect(beside("Held for review")).toHaveText(
+      /^Held for review3These rows can be reviewed until/,
+    );
+    await tabTo(page, leaveOut(3));
+    await page.keyboard.press("Tab");
+    await expect(leaveOut(5)).toBeFocused();
+    await page.keyboard.press("Tab");
+    await expect(leaveOut(6)).toBeFocused();
+    await checkEachWidth(page, width);
+    await picture(page, "held-rows-to-review");
+    await page.setViewportSize({ width, height: 800 });
+
+    await listen(page);
+    await press(page, leaveOut(5));
+    await expect(leaveOut(6)).toBeFocused();
+    await expect(leaveOut(5)).toHaveCount(0);
+    await expect(beside("Left out")).toHaveText(
+      "Left out2Left out by a reviewer1",
+    );
+    await expect(beside("Held for review")).toHaveText(/^Held for review2/);
+    await page.keyboard.press("Space");
+    await expect(leaveOut(3)).toBeFocused();
+    await expect(beside("Left out")).toHaveText(
+      "Left out3Left out by a reviewer2",
+    );
+    await expect
+      .poll(async () => await heardOn(page))
+      .toEqual([
+        "Row 5 is left out. Nothing changed for this person.",
+        "Row 6 is left out. Nothing changed for this person.",
+      ]);
+    await check(page);
+
+    people.hide("Held3x");
+    await page.reload();
+    await expect(beside("Held for review")).toHaveText(/^Held for review1/);
+    await expect(beside("Left out")).toHaveText(
+      "Left out3Left out by a reviewer2",
+    );
+    await expect
+      .poll(() => imports().asked.at(-1), { timeout: 30_000 })
+      .toBe("GET held-rows");
+    await expect(review).toHaveCount(0);
+    await expect(page.locator("main")).not.toContainText(
+      /you can review|for you to review|Mara|Held3x/,
+    );
+    await checkEachWidth(page, width);
+    await picture(page, "held-row-of-somebody-else");
+    await page.setViewportSize({ width, height: 800 });
+
+    showMara();
+    await page.reload();
+    await listen(page);
+    await press(page, leaveOut(3));
+    await expect(heading(page, "Review and import")).toBeFocused();
+    await expect
+      .poll(async () => (await heardOn(page)).at(-1))
+      .toBe(
+        "Row 3 is left out. Nothing changed for this person. There are no more rows for you to review.",
+      );
+    await expect(review).toHaveCount(0);
+    await expect(beside("Held for review")).toHaveCount(0);
+    await expect(beside("Left out")).toHaveText(
+      "Left out4Left out by a reviewer3",
+    );
+    await checkEachWidth(page, width);
+    expect(imports().failures).toEqual([]);
+  });
+}
+
 test("lets a second import wait for the first, and starts it by itself", async ({
   page,
 }) => {

@@ -10,6 +10,7 @@ import {
   ENDS_THE_UPLOAD,
   FILE_BUCKET,
   fileStartAnswer,
+  heldRowsAnswer,
   importAnswer,
   kindsAnswer,
   outcomesAnswer,
@@ -280,6 +281,31 @@ export const readOutcomes = async (
     signal,
   );
 
+export const readHeldRows = async (
+  importId: string,
+  planRevision: number,
+  afterRow: number,
+  signal: AbortSignal,
+) =>
+  await read(
+    `${importRoute(importId)}/held-rows?planRevision=${planRevision}&afterRow=${afterRow}`,
+    heldRowsAnswer,
+    signal,
+  );
+
+export const leaveOutHeldRow = async (
+  importId: string,
+  asked: {
+    readonly operationId: string;
+    readonly planRevision: number;
+    readonly row: number;
+  },
+) =>
+  await post(`${importRoute(importId)}/held-rows`, {
+    ...asked,
+    choice: "leave_out",
+  });
+
 export const startImport = async (kind: string, operationId: string) =>
   await post(`${ROUTE}/imports`, { kind, operationId });
 
@@ -529,6 +555,10 @@ const OUT_OF_DATE: ReadonlySet<string | undefined> = new Set([
   "already_running",
   "rows_no_longer_kept",
   "import_has_started_saving",
+  "held_row_not_found",
+  "held_row_already_reviewed",
+  "not_reviewed_in_time",
+  "review_hidden",
 ]);
 
 export const isOutOfDate = (error: Error | null): boolean =>

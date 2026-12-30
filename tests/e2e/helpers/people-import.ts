@@ -17,6 +17,10 @@ import {
 } from "../../../apps/admin/app/api/admin/data-tools/imports/[importId]/columns/route";
 import { POST as confirmImport } from "../../../apps/admin/app/api/admin/data-tools/imports/[importId]/confirm/route";
 import { POST as endImport } from "../../../apps/admin/app/api/admin/data-tools/imports/[importId]/end/route";
+import {
+  GET as listHeldRows,
+  POST as leaveOutHeldRow,
+} from "../../../apps/admin/app/api/admin/data-tools/imports/[importId]/held-rows/route";
 import { POST as resumeImport } from "../../../apps/admin/app/api/admin/data-tools/imports/[importId]/resume/route";
 import { POST as confirmLetters } from "../../../apps/admin/app/api/admin/data-tools/imports/[importId]/file/letters/route";
 import { POST as readFileAgain } from "../../../apps/admin/app/api/admin/data-tools/imports/[importId]/file/read/route";
@@ -123,6 +127,8 @@ const ROUTES = {
   "POST discard": discardImport,
   "POST name": renameImport,
   "GET outcomes": readOutcomes,
+  "GET held-rows": listHeldRows,
+  "POST held-rows": leaveOutHeldRow,
 } satisfies Readonly<Record<string, Route>>;
 
 type RouteName = keyof typeof ROUTES;
@@ -161,6 +167,8 @@ const routeName = z.enum([
   "POST discard",
   "POST name",
   "GET outcomes",
+  "GET held-rows",
+  "POST held-rows",
 ]);
 
 interface SentPart {

@@ -1062,6 +1062,9 @@ function OpenImport({
               {...step}
               busy={step.busy || behind}
               readImportAgain={readImportAgain}
+              heading={heading}
+              refresh={refresh}
+              onRowAccess={onRowAccess}
             />
             <FieldsNotWritten fields={view.notWritten} />
           </>

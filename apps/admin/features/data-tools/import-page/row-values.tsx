@@ -17,7 +17,7 @@ const VALUES_AT_FIRST = 8;
 
 type Change = NonNullable<ReviewRow["changes"]>[number];
 
-function Value({ children }: { children: string | null }) {
+export function Value({ children }: { children: string | null }) {
   return children === null || children === "" ? (
     <span className="text-muted-foreground italic">{REVIEW_WORDS.empty}</span>
   ) : (
