@@ -199,10 +199,14 @@ export function createInboundEmailProcessing(deps?: {
           target,
         );
 
+        if (result.status === "superseded") {
+          return { superseded: true as const };
+        }
+
         return result.status === "held" ? { held: true as const } : result;
       });
 
-      if ("superseded" in body) {
+      if ("superseded" in body && !target.attachmentRetry) {
         return body;
       }
 
@@ -248,7 +252,7 @@ export function createInboundEmailProcessing(deps?: {
       const route = step.run("route-to-support-hub", async () => {
         const client = getWorkflowAdminClient();
 
-        if (!(await claimInboundRun(client, target))) {
+        if ("superseded" in body || !(await claimInboundRun(client, target))) {
           return { superseded: true as const };
         }
 
@@ -265,6 +269,10 @@ export function createInboundEmailProcessing(deps?: {
             getWorkflowAdminClient,
           );
 
+          if (result.status === "superseded") {
+            return { superseded: true as const };
+          }
+
           return result.status === "held" ? { held: true as const } : result;
         } catch (error) {
           if (
@@ -279,10 +287,6 @@ export function createInboundEmailProcessing(deps?: {
       });
 
       const routing = await captureStepFailure(route);
-
-      if ("superseded" in routing) {
-        return routing;
-      }
 
       if ("held" in routing) {
         return await endHeldRun();
@@ -313,12 +317,16 @@ export function createInboundEmailProcessing(deps?: {
         throw recorded;
       }
 
-      if ("superseded" in recorded) {
-        return recorded;
-      }
-
       if ("held" in recorded) {
         return await endHeldRun();
+      }
+
+      if ("superseded" in routing) {
+        return routing;
+      }
+
+      if ("superseded" in recorded) {
+        return recorded;
       }
 
       return {

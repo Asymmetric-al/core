@@ -709,6 +709,25 @@ describe("AL-1086: reading a bank statement file", () => {
       ).toEqual({ state: "unreadable", problem });
     });
 
+    it("holds headerless bank statements strictly to 50,000 rows", () => {
+      const line = "2026-03-02,10.00,Gift\n";
+      const atLimit = typed(line.repeat(50_000).trimEnd());
+      const overLimit = typed(line.repeat(50_001).trimEnd());
+
+      expect(
+        readBankColumns(atLimit, { separator: ",", headerRow: 0 }),
+      ).toMatchObject({
+        state: "read",
+        file: { rowCount: 50_000 },
+      });
+      expect(
+        readBankColumns(overLimit, { separator: ",", headerRow: 0 }),
+      ).toEqual({
+        state: "unreadable",
+        problem: "rows_exceeded",
+      });
+    });
+
     it("refuses one row more than the limit, and reads the limit", () => {
       const file = (rows: number) =>
         typed(

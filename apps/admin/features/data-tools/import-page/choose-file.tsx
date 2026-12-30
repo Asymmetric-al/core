@@ -3,7 +3,7 @@ import {
   FILE_WORDS,
   PAGE_WORDS,
   sentOf,
-  sizeLimit,
+  sizeLimits,
 } from "@asym/api/admin/imports-migration/import-words";
 import {
   checkImportFile,
@@ -27,19 +27,32 @@ import { endsTheUpload, refusalOf } from "./import-api";
 import { isUnknownOutcome } from "@/features/mission-control/route-answer";
 import type { StepProps } from "./step-props";
 
-const checkSize = (sizeBytes: number) =>
+const typeOf = (fileName: string) =>
+  fileName.toLowerCase().endsWith(".xlsx") ? "xlsx" : "csv";
+
+const checkSize = (type: "csv" | "xlsx", sizeBytes: number) =>
   checkImportFile(
     importProfiles.current("staff-import"),
-    { type: "csv", sizeBytes },
+    { type, sizeBytes },
     [],
   );
 
-const { limitBytes } = checkSize(0);
+const { limitBytes } = checkSize("csv", 0);
+
+const OTHER_SPREADSHEETS = /\.(?:ods|xls|xlsb|xlsm|xltm|xltx)$/iu;
 
 const isReadable = ({ fileName }: FileRefusal) =>
   FILE_EXTENSIONS.some((extension) =>
     fileName.toLowerCase().endsWith(extension),
   );
+
+const tooLarge = (fileName: string, sizeBytes: number) => {
+  const check = checkSize(typeOf(fileName), sizeBytes);
+
+  return !check.ok && check.code === "file_too_large"
+    ? importFileTooLargeText(check)
+    : null;
+};
 
 function refusedText(
   refusals: readonly FileRefusal[],
@@ -52,19 +65,17 @@ function refusedText(
   }
 
   if (refusal === undefined || !isReadable(refusal)) {
-    return FILE_WORDS.notReadable;
+    return refusal !== undefined && OTHER_SPREADSHEETS.test(refusal.fileName)
+      ? FILE_WORDS.otherSpreadsheet
+      : FILE_WORDS.notReadable;
   }
 
-  const check = checkSize(refusal.fileSize);
-
-  return !check.ok && check.code === "file_too_large"
-    ? importFileTooLargeText(check)
-    : FILE_WORDS.notReadable;
+  return tooLarge(refusal.fileName, refusal.fileSize) ?? FILE_WORDS.notReadable;
 }
 
 const WORDS: FileDropZoneWords = {
   accepted: FILE_WORDS.accepted,
-  limits: sizeLimit(limitBytes),
+  limits: sizeLimits(limitBytes, checkSize("xlsx", 0).limitBytes),
   drop: FILE_WORDS.drop,
   choose: FILE_WORDS.chooseFile,
   replace: FILE_WORDS.replace,
@@ -102,7 +113,11 @@ function resumeText(cause: unknown): string | null {
 
   const code = cause instanceof Error ? refusalOf(cause)?.code : undefined;
 
-  if (code === "file_too_large" || code === "import_not_found") {
+  if (
+    code === "excel_file_too_large" ||
+    code === "file_too_large" ||
+    code === "import_not_found"
+  ) {
     return null;
   }
 
@@ -160,7 +175,7 @@ export function ChooseFile({
         aria-label={FILE_WORDS.choose}
         words={WORDS}
         accept={FILE_EXTENSIONS}
-        maxSize={limitBytes}
+        validate={({ name, size }) => tooLarge(name, size)}
         transfer={{ port: uploads.port, words: TRANSFER_WORDS }}
         onFileChange={(file) => {
           uploads.keepOnly(file);

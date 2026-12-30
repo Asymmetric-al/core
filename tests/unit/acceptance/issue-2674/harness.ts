@@ -41,6 +41,8 @@ export function migrationBody(file: string) {
 }
 
 const LATER_WORKFLOW_READERS_NEWEST_FIRST = [
+  "20270357366679_al3339_inbound_dispatch_order.sql",
+  "20270357366678_al2564_xlsx_files.sql",
   "20270357366677_al2576_every_end.sql",
 ];
 

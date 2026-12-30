@@ -226,7 +226,7 @@ describe("#2087 A2 what an archive really holds", () => {
     ).resolves.toBe("file_too_large");
   });
 
-  const largeField = Buffer.from("0100080001000000000000", "hex");
+  const largeField = Buffer.from("010008000100000000000000", "hex");
 
   const lied: [string, Lies, string][] = [
     [
@@ -322,6 +322,26 @@ describe("#2087 A2 what an archive really holds", () => {
       "a ZIP64 field in the local header",
       { localExtra: largeField },
       "archive_unsupported",
+    ],
+    [
+      "a cut-off extra field in the local header",
+      { localExtra: Buffer.from([0x99, 0x99, 100, 0, 1, 2]) },
+      "archive_damaged",
+    ],
+    [
+      "a cut-off extra field in the directory",
+      { directoryExtra: Buffer.from([0x99, 0x99, 100, 0, 1, 2]) },
+      "archive_damaged",
+    ],
+    [
+      "a cut-off extra field header in the local header",
+      { localExtra: Buffer.from([0x99, 0x99]) },
+      "archive_damaged",
+    ],
+    [
+      "a cut-off extra field header in the directory",
+      { directoryExtra: Buffer.from([0x99, 0x99]) },
+      "archive_damaged",
     ],
     [
       "bytes after the packed data",

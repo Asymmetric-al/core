@@ -427,6 +427,9 @@ describe("one failed read on Home", () => {
       await expect(homeWith(failures, ASSIGNMENT)).rejects.toSatisfy(
         (error) => toApiHttpError(error).status === 403,
       );
+      await vi.waitFor(() => {
+        expect(logged).toHaveBeenCalledTimes(4);
+      });
     },
   );
 
@@ -649,6 +652,10 @@ function postedGift(day: number) {
 }
 
 describe("J-11: giftHistoryComplete says whether the newest 250 hold every gift", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
   it("is true when both gift reads answer short of 250 and together fit in 250", async () => {
     const snapshot = await homeWith(
       new Map([
@@ -709,9 +716,11 @@ describe("J-11: giftHistoryComplete says whether the newest 250 hold every gift"
   });
 
   it("is false when gifts could not be read", async () => {
+    const logged = vi.spyOn(console, "error").mockReturnValue(undefined);
     const snapshot = await home("missionary_own_legacy_gifts", timeout);
 
     expect(snapshot.giftHistoryComplete).toBe(false);
     expect(snapshot.recentGifts).toBeNull();
+    expect(logged).toHaveBeenCalledOnce();
   });
 });

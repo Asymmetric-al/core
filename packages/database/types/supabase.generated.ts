@@ -8997,7 +8997,9 @@ export type Database = {
           import_id: string;
           recorded_at: string;
           retention_class: Database["public"]["Enums"]["imports_migration_retention_class"];
-          separator: string;
+          separator: string | null;
+          sheet: number | null;
+          sheet_name: string | null;
           tenant_id: string;
           text_encoding: string | null;
           version: number;
@@ -9011,7 +9013,9 @@ export type Database = {
           import_id: string;
           recorded_at?: string;
           retention_class: Database["public"]["Enums"]["imports_migration_retention_class"];
-          separator: string;
+          separator?: string | null;
+          sheet?: number | null;
+          sheet_name?: string | null;
           tenant_id: string;
           text_encoding?: string | null;
           version: number;
@@ -9024,7 +9028,9 @@ export type Database = {
           import_id?: string;
           recorded_at?: string;
           retention_class?: Database["public"]["Enums"]["imports_migration_retention_class"];
-          separator?: string;
+          separator?: string | null;
+          sheet?: number | null;
+          sheet_name?: string | null;
           tenant_id?: string;
           text_encoding?: string | null;
           version?: number;
@@ -9765,6 +9771,7 @@ export type Database = {
           file_sha256: string | null;
           file_type: string;
           finished_at: string | null;
+          formula_cells: number | null;
           generation: string | null;
           header_counts: Json | null;
           header_reads: Json | null;
@@ -9786,6 +9793,8 @@ export type Database = {
           row_count: number | null;
           samples: Json | null;
           separator: string | null;
+          sheet: number | null;
+          sheets: Json | null;
           started_at: string;
           started_by: string;
           state: string;
@@ -9802,6 +9811,7 @@ export type Database = {
           file_sha256?: string | null;
           file_type: string;
           finished_at?: string | null;
+          formula_cells?: number | null;
           generation?: string | null;
           header_counts?: Json | null;
           header_reads?: Json | null;
@@ -9823,6 +9833,8 @@ export type Database = {
           row_count?: number | null;
           samples?: Json | null;
           separator?: string | null;
+          sheet?: number | null;
+          sheets?: Json | null;
           started_at?: string;
           started_by: string;
           state?: string;
@@ -9838,6 +9850,7 @@ export type Database = {
           file_sha256?: string | null;
           file_type?: string;
           finished_at?: string | null;
+          formula_cells?: number | null;
           generation?: string | null;
           header_counts?: Json | null;
           header_reads?: Json | null;
@@ -9859,6 +9872,8 @@ export type Database = {
           row_count?: number | null;
           samples?: Json | null;
           separator?: string | null;
+          sheet?: number | null;
+          sheets?: Json | null;
           started_at?: string;
           started_by?: string;
           state?: string;
@@ -22161,10 +22176,13 @@ export type Database = {
           p_column_ends: Json | null;
           p_dispatch_request_id: string | null;
           p_fencing_token: number | null;
+          p_formula_cells?: number | null;
           p_header_reads: Json | null;
           p_row_count: number | null;
           p_samples: Json | null;
           p_separator: string | null;
+          p_sheet?: number | null;
+          p_sheets?: Json | null;
           p_text_encoding: string | null;
         };
         Returns: Json;
@@ -22341,6 +22359,14 @@ export type Database = {
         Returns: Json;
       };
       imports_switches: { Args: { p_tenant_id: string }; Returns: Json };
+      inbound_email_dispatch_state: {
+        Args: {
+          p_dispatch_request_id: string | null;
+          p_expected_tenant_id: string;
+          p_inbound_email_id: string | null;
+        };
+        Returns: Json;
+      };
       inbound_email_ensure_routing_review: {
         Args: {
           p_candidate_inbox_ids: string[] | null;
@@ -22385,6 +22411,22 @@ export type Database = {
         };
         Returns: Json;
       };
+      inbound_email_record_dispatch_body: {
+        Args: {
+          p_attempts: number | null;
+          p_dispatch_request_id: string | null;
+          p_error: string | null;
+          p_expected_tenant_id: string;
+          p_in_reply_to_header: string | null;
+          p_inbound_email_id: string | null;
+          p_message_id_header: string | null;
+          p_parsed_html: string | null;
+          p_parsed_text: string | null;
+          p_references_headers: string[] | null;
+          p_status: string | null;
+        };
+        Returns: Json;
+      };
       inbound_email_record_routing_failure: {
         Args: {
           p_dispatch_request_id: string | null;
@@ -22398,6 +22440,38 @@ export type Database = {
           p_dispatch_request_id: string | null;
           p_expected_tenant_id: string;
           p_inbound_email_id: string | null;
+        };
+        Returns: Json;
+      };
+      inbound_email_review_dispatch: {
+        Args: {
+          p_candidate_inbox_ids: string[] | null;
+          p_dispatch_request_id: string | null;
+          p_expected_tenant_id: string;
+          p_inbound_email_id: string | null;
+          p_reason: string | null;
+        };
+        Returns: Json;
+      };
+      inbound_email_route_dispatch: {
+        Args: {
+          p_bcc_addresses: string[] | null;
+          p_body_html: string | null;
+          p_body_text: string | null;
+          p_cc_addresses: string[] | null;
+          p_check_saved_route?: boolean | null;
+          p_dispatch_request_id: string | null;
+          p_expected_tenant_id: string;
+          p_from_address: string | null;
+          p_from_name: string | null;
+          p_in_reply_to_header: string | null;
+          p_inbound_email_id: string | null;
+          p_inbox_id: string | null;
+          p_message_id_header: string | null;
+          p_received_at: string | null;
+          p_references_headers: string[] | null;
+          p_subject: string | null;
+          p_to_addresses: string[] | null;
         };
         Returns: Json;
       };
@@ -24580,6 +24654,15 @@ export type Database = {
         Args: { p_import_id: string | null; p_tenant_id: string };
         Returns: Json;
       };
+      read_data_import_first_rows: {
+        Args: {
+          p_import_id: string | null;
+          p_read_revision: number | null;
+          p_tenant_id: string;
+          p_upload_id: string | null;
+        };
+        Returns: Json;
+      };
       read_data_import_header: {
         Args: {
           p_header_row: number | null;
@@ -25572,6 +25655,7 @@ export type Database = {
           p_operation_id: string | null;
           p_read_revision: number | null;
           p_separator: string | null;
+          p_sheet?: number | null;
           p_tenant_id: string;
           p_upload_id: string | null;
         };
@@ -27450,6 +27534,7 @@ export type Database = {
           p_code: string | null;
           p_dispatch_request_id: string | null;
           p_fencing_token?: number | null;
+          p_sheets?: Json | null;
         };
         Returns: Json;
       };

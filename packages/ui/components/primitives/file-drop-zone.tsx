@@ -309,6 +309,7 @@ export type FileDropZoneProps = FileDropZoneName & {
   accept?: readonly string[];
   minSize?: number;
   maxSize?: number;
+  validate?: (file: File) => string | null;
   name?: string;
   transfer?: FileTransfer;
   onFileChange?: (file: File | null) => void;
@@ -321,6 +322,7 @@ export function FileDropZone({
   accept,
   minSize,
   maxSize,
+  validate,
   name,
   transfer,
   onFileChange,
@@ -363,6 +365,7 @@ export function FileDropZone({
       accept={accept}
       minSize={minSize}
       maxSize={maxSize}
+      validate={validate}
       name={name}
       announcement={() => null}
       onValueChange={([next]) => {

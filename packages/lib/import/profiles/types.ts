@@ -2,9 +2,12 @@ import type {
   ImportTargetProfile,
   ImportTextBounds,
   ImportTextFileType,
+  ImportWorkbookBounds,
 } from "../text";
 
 export type ImportFileType = ImportTextFileType | "xlsx";
+
+export type ImportWorkbookLimits = Omit<ImportWorkbookBounds, "maxFileBytes">;
 
 export type ImportLimitOperator =
   | `phase_${number}_owner`
@@ -28,11 +31,18 @@ export interface ImportProfileChange {
   readonly evidence: readonly string[];
   readonly valueReasons: Readonly<
     Record<Exclude<ImportValueWithReason, "maxRowBytes">, string>
-  > & { readonly maxRowBytes?: string };
+  > & {
+    readonly maxRowBytes?: string;
+    readonly workbook?: Readonly<Record<keyof ImportWorkbookLimits, string>>;
+  };
   readonly changedValues?: readonly ImportProfileChangedValue[];
 }
 
-interface SharedSettings extends Omit<ImportTargetProfile, "fields"> {
+interface SharedSettings extends Omit<
+  ImportTargetProfile,
+  "fields" | "workbook"
+> {
+  readonly workbook?: ImportWorkbookLimits;
   readonly maxFileBytes: Readonly<Record<ImportFileType, number>>;
   readonly chunkRows: number;
   readonly leaseSeconds: number;
@@ -59,20 +69,23 @@ export interface ImportProfiles {
   readonly exact: (id: string, version: string) => ImportProfile;
 }
 
-export interface ImportFileFacts {
-  readonly type: ImportFileType;
+export interface ImportFileFacts<Type extends ImportFileType = ImportFileType> {
+  readonly type: Type;
   readonly sizeBytes: number;
 }
 
-interface ImportFileCheckFacts extends ImportFileFacts {
+interface ImportFileCheckFacts<
+  Type extends ImportFileType = ImportFileType,
+> extends ImportFileFacts<Type> {
   readonly profileId: string;
   readonly profileVersion: string;
   readonly limitBytes: number;
 }
 
-export interface ImportFileAccepted extends ImportFileCheckFacts {
+export interface ImportFileAccepted<
+  Type extends ImportFileType = ImportFileType,
+> extends ImportFileCheckFacts<Type> {
   readonly ok: true;
-  readonly type: ImportTextFileType;
   readonly target: ImportTargetProfile;
 }
 
@@ -86,7 +99,7 @@ export interface ImportFormatNotReadable extends ImportFileCheckFacts {
   readonly code: "format_not_readable";
 }
 
-export type ImportFileCheck =
-  | ImportFileAccepted
+export type ImportFileCheck<Type extends ImportFileType = ImportFileType> =
+  | ImportFileAccepted<Type>
   | ImportFileTooLarge
   | ImportFormatNotReadable;
