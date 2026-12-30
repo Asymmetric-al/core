@@ -224,6 +224,11 @@ export function setupCheckIn() {
     cleanup();
     client.clear();
     await vi.advanceTimersByTimeAsync(60_000);
+
+    for (const region of document.querySelectorAll("[data-ui-sdk-announcer]")) {
+      region.remove();
+    }
+
     forgetUnconfirmedChange();
     vi.unstubAllGlobals();
     vi.useRealTimers();
