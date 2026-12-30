@@ -149,6 +149,7 @@ describe.skipIf(!ADMIN_URL)("#2571 one heavy job on a real database", () => {
         p_plan_revision: plan,
         p_expected_revision: revision,
         p_may_wait: true,
+        p_left_out_fields: [],
       });
 
   const requestsOf = async (id: string) => {

@@ -253,6 +253,7 @@ describe.skipIf(!ADMIN_URL)("#2561 the review plan on a real database", () => {
       p_plan_revision: 1,
       p_expected_revision: revision,
       p_may_wait: true,
+      p_left_out_fields: [],
     });
 
   const actingAs = (member: Member) => {
@@ -707,6 +708,7 @@ describe.skipIf(!ADMIN_URL)("#2561 the review plan on a real database", () => {
         p_expected_revision: revision,
         p_plan_revision: 1,
         p_may_wait: true,
+        p_left_out_fields: [],
         p_after_row: 0,
         p_limit: 1000,
         p_kind: "people_import",
@@ -745,6 +747,7 @@ describe.skipIf(!ADMIN_URL)("#2561 the review plan on a real database", () => {
       "cancel_data_import_upload",
       "confirm_data_import",
       "confirm_data_import_file_encoding",
+      "count_data_import_people",
       "finish_data_import_plan",
       "finish_data_import_upload",
       "open_data_import_plan",

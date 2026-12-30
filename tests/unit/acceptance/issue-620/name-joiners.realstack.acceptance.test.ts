@@ -46,6 +46,7 @@ const ROLLBACK = `rollback_${MIGRATION}`;
 
 const SEARCH_STACK = [
   "20270357366667_al2671_missionary_named_givers.sql",
+  "20270357366663_al2560_columns_step.sql",
   "20270357366639_al2571_one_heavy_job.sql",
   "20270357366638_al2571_confirm_what_was_seen.sql",
   MIGRATION,

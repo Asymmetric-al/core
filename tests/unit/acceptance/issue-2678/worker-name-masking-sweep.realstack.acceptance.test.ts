@@ -904,7 +904,9 @@ const NOT_CALLED = {
 const SERVES_NO_WORKER_NAME = {
   "public.checkout_payment_state(text,text,uuid,uuid,boolean,uuid,uuid,uuid,text)":
     "returns only the payment state for an individual checkout, with no names",
-  "tenant_guard.confirm_data_import(uuid,uuid,uuid,integer,integer,boolean)":
+  "tenant_guard.count_data_import_people(uuid,uuid,jsonb)":
+    "Confirm counts the people a plan can write with the selected fields omitted. It returns counts and uncertainty, with no names.",
+  "tenant_guard.confirm_data_import(uuid,uuid,uuid,integer,integer,boolean,jsonb)":
     "the import's own record; asks tenant_guard.running_heavy_job only whether an import runs",
   "public.worker_public_display_name(text,text,text)":
     "a pure function of the names it is given",
