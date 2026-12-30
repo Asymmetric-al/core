@@ -297,6 +297,7 @@ jobs:
         env:
           CI: "1"
           PLAYWRIGHT_REUSE_EXISTING_SERVER: "0"
+          PUBLIC_RELEASE_REPLAY_DB_URL: ${{ env.REPLAY_DATABASE_URL }}
         run: bun run test:e2e:public-release
       - &auth-logs
         name: Show Auth logs on failure

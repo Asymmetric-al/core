@@ -381,13 +381,22 @@ export async function registerMediaRecord(
   payload: PayloadStore,
   media: MediaRecordInput,
 ): Promise<ServiceDocument> {
-  return await createOwnedRow(payload, "media", {
+  await createOwnedRow(payload, "media", {
     id: media.id,
     tenant: media.tenantId,
     alt: media.alt,
     credit: media.credit ?? null,
     folder: media.folder ?? null,
   });
+
+  const id = media.id.toLowerCase();
+  const row = await findOne(payload, "media", { id: { equals: id } });
+
+  if (!row || row.id !== id || row.tenant !== media.tenantId.toLowerCase()) {
+    throw new Error("The library could not confirm the image.");
+  }
+
+  return row;
 }
 
 function isNotFound(cause: unknown): boolean {
