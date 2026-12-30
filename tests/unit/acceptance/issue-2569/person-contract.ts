@@ -460,6 +460,44 @@ export function describePersonContract(
         },
       );
 
+      it.each(["record", "binding", "different", "different namespace"])(
+        "checks the current holder by %s before adding a sharer",
+        async (how) => {
+          const holderId = await world.addKnown("Ana", email);
+
+          if (how === "binding" || how === "different namespace") {
+            await world.bind(
+              "D-1",
+              holderId,
+              "person_1",
+              how === "binding" ? SYSTEM : OTHER_SYSTEM,
+            );
+          }
+
+          const sharedAddress = {
+            keeps: false,
+            holder: {
+              row: 2,
+              identity: `import/${importId}/row/2`,
+              sourceId: "D-1",
+              ...(how === "record" && { recordId: holderId }),
+            },
+          };
+
+          const request = { email, row: 3, sourceId: "D-2", sharedAddress };
+
+          if (how === "different" || how === "different namespace") {
+            await addsNobody(request);
+
+            return;
+          }
+
+          const first = await add(request);
+          expect(first).toMatchObject({ outcome: "added", leftOut: ["email"] });
+          await expect(add(request)).resolves.toEqual(first);
+        },
+      );
+
       it("add nobody beside a person of another import, whatever their source IDs", async () => {
         await added({ email, sourceId: "D-1" });
 
