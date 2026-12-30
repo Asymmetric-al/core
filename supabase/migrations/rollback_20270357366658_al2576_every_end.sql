@@ -1,7 +1,7 @@
--- Rollback of 20270357366644_al2576_every_end.sql.
+-- Rollback of 20270357366658_al2576_every_end.sql.
 -- It refuses while an import runs or is stopping, and when one ended before all of its rows
 -- were finished: the earlier functions don't know these states. Roll the application back
--- first and run this before the rollback of 20270357366641_al2560_columns_step.sql.
+-- first and run this before the rollback of 20270357366657_al2560_columns_step.sql.
 -- A waiting import that omits rows needs this version until it ends.
 
 BEGIN;

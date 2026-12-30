@@ -39,7 +39,7 @@
 -- Recovery. A second run stops at CREATE TABLE (42P07) and changes nothing.
 -- This file has committed when this read-only check is true:
 --   SELECT to_regclass('public.imports_migration_left_out_fields') IS NOT NULL;
--- Down: rollback_20270357366641_al2560_columns_step.sql, only while no field was left out of an
+-- Down: rollback_20270357366657_al2560_columns_step.sql, only while no field was left out of an
 -- import. After the first one, repair forward.
 
 BEGIN;
