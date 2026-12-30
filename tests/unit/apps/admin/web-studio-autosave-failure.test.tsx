@@ -312,7 +312,7 @@ describe("FR-88: what a screen reader hears", () => {
 
     network.otherwise = failed(503);
     await typeAndWait("Two");
-    await pass(3 * MINUTES);
+    await pass(2 * MINUTES);
     expect(network.saves.length).toBeGreaterThan(5);
     expect(heard()).toEqual([FAILING]);
 
@@ -326,7 +326,7 @@ describe("FR-88: what a screen reader hears", () => {
   });
 
   it.each([
-    ["the server refuses a field on a later try", [invalid], "Two"],
+    ["the server refuses a field on a later try", [invalid, invalid], "Two"],
     ["a required field is emptied between tries", [], ""],
   ])(
     "says what the row says, Paused, when %s",

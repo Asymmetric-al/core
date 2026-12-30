@@ -223,8 +223,13 @@ describe("the missionary partner cache", () => {
     ]);
     expect(queryClient.getQueryData(key)).toStrictEqual({
       pages: [
-        { donors: [anonymous, partner], hasMore: true, nextOffset: 50 },
-        { donors: [], hasMore: false, nextOffset: null },
+        {
+          donors: [anonymous, partner],
+          hasMore: true,
+          nextOffset: 50,
+          listMark: undefined,
+        },
+        { donors: [], hasMore: false, nextOffset: null, listMark: undefined },
       ],
       pageParams: [0, 50],
     });
@@ -260,7 +265,9 @@ describe("the missionary partner cache", () => {
       expect(
         queryClient.getQueryData(["donors", "missionary", "m1", "redacted"]),
       ).toStrictEqual({
-        pages: [{ donors: [], hasMore: false, nextOffset: null }],
+        pages: [
+          { donors: [], hasMore: false, nextOffset: null, listMark: undefined },
+        ],
         pageParams: [0],
       }),
     );

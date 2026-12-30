@@ -89,15 +89,66 @@ export function toPartnerSafeDonor(donor: Donor): Donor {
     tags: [],
     activities: [],
     recurring_donations: [],
+    can_edit: false,
+    contact_wish: null,
     updates_removed: null,
     is_anonymous: true,
   };
 }
 
-export function getDonorCallHref(
-  donor: Pick<Donor, "phone" | "mobile" | "is_anonymous">,
+type PartnerAccess = Pick<Donor, "is_anonymous" | "own_partner" | "can_edit">;
+
+export function getActivityUnavailableReason(
+  donor: PartnerAccess,
 ): string | null {
   if (donor.is_anonymous) {
+    return "Activity can’t be logged for anonymous partners";
+  }
+
+  if (donor.can_edit !== false) {
+    return null;
+  }
+
+  return donor.own_partner === false
+    ? "Notes, calls and meetings are only for partners on your own list"
+    : "Activity can’t be logged for this partner";
+}
+
+export function getEditUnavailableReason(donor: PartnerAccess): string | null {
+  if (donor.is_anonymous) {
+    return "Anonymous partners’ details can’t be edited";
+  }
+
+  if (donor.can_edit !== false) {
+    return null;
+  }
+
+  return donor.own_partner === false
+    ? "Only partners on your own list can be edited here"
+    : "This partner’s details can’t be edited";
+}
+
+export function getContactWishLabel(
+  donor: Pick<Donor, "contact_wish" | "is_anonymous">,
+): string | null {
+  if (donor.is_anonymous || !donor.contact_wish) {
+    return null;
+  }
+
+  return donor.contact_wish === "no_contact"
+    ? "Asked not to be contacted"
+    : "Asked not to be emailed";
+}
+
+type CallableDonor = Pick<
+  Donor,
+  "phone" | "mobile" | "is_anonymous" | "contact_wish"
+>;
+
+type EmailableDonor = Pick<Donor, "email" | "is_anonymous" | "contact_wish">;
+
+export function getDonorCallHref(donor: CallableDonor): string | null {
+  if (donor.is_anonymous || donor.contact_wish === "no_contact") {
     return null;
   }
 
@@ -110,15 +161,12 @@ export function getDonorCallHref(
   return `tel:${number}`;
 }
 
-export function getDonorEmailHref(
-  email: string | null | undefined,
-  isAnonymous = false,
-): string | null {
-  if (isAnonymous) {
+export function getDonorEmailHref(donor: EmailableDonor): string | null {
+  if (donor.is_anonymous || donor.contact_wish) {
     return null;
   }
 
-  const value = email?.trim();
+  const value = donor.email?.trim();
 
   if (!value) {
     return null;
@@ -127,25 +175,36 @@ export function getDonorEmailHref(
   return `mailto:${value}`;
 }
 
+const NO_CONTACT_REASON = "This partner asked not to be contacted";
+
 export function getDonorCallUnavailableReason(
-  donor: Pick<Donor, "phone" | "mobile" | "is_anonymous">,
+  donor: CallableDonor,
 ): string | null {
   if (donor.is_anonymous) {
     return "Anonymous partners can’t be called";
+  }
+
+  if (donor.contact_wish === "no_contact") {
+    return NO_CONTACT_REASON;
   }
 
   return getDonorCallHref(donor) ? null : "No phone number on file";
 }
 
 export function getDonorEmailUnavailableReason(
-  email: string | null | undefined,
-  isAnonymous = false,
+  donor: EmailableDonor,
 ): string | null {
-  if (isAnonymous) {
+  if (donor.is_anonymous) {
     return "Anonymous partners can’t be emailed";
   }
 
-  return getDonorEmailHref(email) ? null : "No email address on file";
+  if (donor.contact_wish) {
+    return donor.contact_wish === "no_contact"
+      ? NO_CONTACT_REASON
+      : "This partner asked not to be emailed";
+  }
+
+  return getDonorEmailHref(donor) ? null : "No email address on file";
 }
 
 export function formatDonorAddress(address: Address): string[] {

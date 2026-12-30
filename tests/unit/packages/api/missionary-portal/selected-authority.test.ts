@@ -94,7 +94,7 @@ function taskReply(fn: string) {
     return query({ tasks: [], next: null });
   }
 
-  if (fn === "missionary_monthly_support") {
+  if (fn === "missionary_supporter_monthly") {
     return query(NO_MONTHLY_SUPPORT);
   }
 
@@ -243,19 +243,19 @@ const tables = new Set([
 const functions = new Set([
   "missionary_own_workspace_record",
   "missionary_own_legacy_gifts",
-  "missionary_own_partners",
+  "missionary_supporters",
   "missionary_own_tasks",
   "missionary_task_page",
   "missionary_task_command",
-  "missionary_own_follower_requests",
+  "missionary_supporter_requests",
   "missionary_own_donor_activities",
   "missionary_own_pledge_rows",
-  "missionary_monthly_support",
+  "missionary_supporter_monthly",
   "missionary_tenant_directory",
   "missionary_partners_with_gifts",
   "missionary_removed_update_readers",
   "missionary_partner_kinds",
-  "missionary_recent_gifts",
+  "missionary_supporter_recent_gifts",
   "decide_follower_request",
   "record_missionary_partner_activity",
   "update_own_profile",
@@ -399,7 +399,7 @@ const routes = [
   ],
   [
     "follower list",
-    "missionary_own_follower_requests",
+    "missionary_supporter_requests",
     () => followers.GET(request("GET")),
   ],
   [
@@ -635,7 +635,7 @@ beforeEach(() => {
         return query({ id });
       }
 
-      case "missionary_own_partners": {
+      case "missionary_supporters": {
         return query([{ id, ministry_assignment_id: id }]);
       }
 
@@ -644,14 +644,14 @@ beforeEach(() => {
       }
 
       case "missionary_own_tasks":
-      case "missionary_own_follower_requests":
+      case "missionary_supporter_requests":
       case "missionary_own_donor_activities":
       case "missionary_own_pledge_rows":
       case "missionary_tenant_directory":
       case "missionary_partners_with_gifts":
       case "missionary_partner_kinds":
       case "missionary_removed_update_readers":
-      case "missionary_recent_gifts": {
+      case "missionary_supporter_recent_gifts": {
         return query([]);
       }
 

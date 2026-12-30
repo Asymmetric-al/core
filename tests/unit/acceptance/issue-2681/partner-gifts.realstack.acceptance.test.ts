@@ -421,18 +421,23 @@ describe.skipIf(!ADMIN_URL)(
         expect(taken).toBeLessThanOrEqual(260);
       }));
 
-    it("answers an unnamed, restricted, foreign or unknown partner as one without gifts", () =>
+    it("answers an anonymous, restricted, foreign or unknown partner as one without gifts, and follows the gift's own choice over the setting and the list the partner is on", () =>
       inTx(db, async () => {
         const { A, B, admin, adminB, owner, other, abroad } = await world();
         const to = (who: Worker) => [{ amount: 5000, missionary: who.worker }];
-        const unnamed = await partnerOf(owner, false);
+        const anonymous = await partnerOf(owner, false);
+        const switchedOff = await partnerOf(owner, false);
         const restricted = await partnerOf(owner);
         const theirs = await partnerOf(other);
         const foreign = await partnerOf(abroad);
 
-        for (const giver of [unnamed, restricted, theirs]) {
+        for (const giver of [anonymous, switchedOff, restricted, theirs]) {
           await kit.approve(
-            await kit.stage(A, admin, { giver, lines: to(owner) }),
+            await kit.stage(A, admin, {
+              giver,
+              lines: to(owner),
+              anonymous: giver === anonymous,
+            }),
           );
         }
 
@@ -451,15 +456,19 @@ describe.skipIf(!ADMIN_URL)(
         const nothing = { status: 200, body: JSON.stringify({ gifts: [] }) };
 
         for (const id of [
-          unnamed.id,
+          anonymous.id,
           restricted.id,
-          theirs.id,
           foreign.id,
           randomUUID(),
         ]) {
           await expect(ask(owner, id)).resolves.toEqual(nothing);
         }
 
+        for (const id of [switchedOff.id, theirs.id]) {
+          await expect(cents(owner, id)).resolves.toEqual([5000]);
+        }
+
+        await expect(ask(other, theirs.id)).resolves.toEqual(nothing);
         await expect(cents(abroad, foreign.id)).resolves.toEqual([5000]);
       }));
 

@@ -2,8 +2,15 @@ import { givingConfigDeps } from "./config-deps";
 import { createGivingConfigHandler } from "./config-handler";
 import type { GivingConfigRpc } from "./config-handler";
 import { serviceGivingRpc, sessionGiver } from "./intake-route";
+import { createPaymentStateHandler } from "./payment-handler";
 
-export const POST = createGivingConfigHandler({
+const payment = createPaymentStateHandler({
+  enabled: givingConfigDeps.enabled,
+  rpc: serviceGivingRpc,
+  resolveActor: sessionGiver,
+});
+
+const config = createGivingConfigHandler({
   ...givingConfigDeps,
   rpc: () => {
     const anonymous = givingConfigDeps.rpc();
@@ -30,3 +37,9 @@ export const POST = createGivingConfigHandler({
   },
   resolveActor: sessionGiver,
 });
+
+export async function POST(request: Request) {
+  return new URL(request.url).searchParams.get("read") === "payment"
+    ? await payment(request)
+    : await config(request);
+}

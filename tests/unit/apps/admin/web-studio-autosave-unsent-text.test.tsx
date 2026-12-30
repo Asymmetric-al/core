@@ -81,7 +81,10 @@ describe("FR-88: Saved is never said over text that was not sent", () => {
       type("title", "One two three");
       await pass(secondMs + 300);
 
-      expect(titles()).toEqual(["One", "One two"]);
+      const sent =
+        firstAnswer === saved ? ["One", "One two"] : ["One", "One", "One two"];
+
+      expect(titles()).toEqual(sent);
       expect(state()).toEqual({
         autosave: ["Waiting", "Your latest changes will save in a moment."],
         badge: "Unsaved changes",
@@ -95,10 +98,10 @@ describe("FR-88: Saved is never said over text that was not sent", () => {
       );
 
       await pass(5000);
-      expect(titles()).toEqual(["One", "One two", "One two three"]);
+      expect(titles()).toEqual([...sent, "One two three"]);
       expectSaved();
       await pass(10 * MINUTES);
-      expect(network.saves).toHaveLength(3);
+      expect(network.saves).toHaveLength(sent.length + 1);
     },
   );
 

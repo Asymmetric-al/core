@@ -43,7 +43,7 @@ const literalUnion = (names: readonly string[]) =>
 const tenantKey = `
 type TenantKey<A> = Extract<
   keyof A,
-  \`\${string}_tenant_id\` | "p_tenant" | "target_tenant"
+  \`\${string}_tenant_id\` | "p_account_organization" | "p_tenant" | "target_tenant"
 >;
 `;
 
@@ -59,6 +59,7 @@ describe("SQL function arguments in the Database type the typed clients take", (
 
     expect(listed.map((entry) => entry.function)).toEqual([
       "check_staff_session",
+      "checkout_payment_state",
       "claim_media_generation_purges",
       "claim_media_staging_sweeps",
       "fail_abandoned_media_uploads",
@@ -206,7 +207,7 @@ export function rejected() {
         otherNames: tenantIds.otherNames.map((other) => other.name),
       }).toEqual({
         suffix: "_tenant_id",
-        otherNames: ["p_tenant", "target_tenant"],
+        otherNames: ["p_tenant", "target_tenant", "p_account_organization"],
       });
 
       const { source, errors } = compileProbe(`
@@ -306,6 +307,7 @@ export const everyOrganizationNameIsDecided: Same<
             "org",
             literalUnion([
               "add_crm_organization_contact.p_organization_id",
+              "checkout_payment_state.p_account_organization",
               "create_crm_organization.p_organization",
               "crm_party_facets.p_org_type",
               "set_crm_party_kind.p_org_type",

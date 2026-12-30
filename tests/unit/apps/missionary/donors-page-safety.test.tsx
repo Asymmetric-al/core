@@ -720,21 +720,20 @@ describe("Partners already loaded when a later read fails (AL-3339, ISM-04)", ()
     ["the answer is not JSON", () => new Response("<html>")],
     ["the answer has another shape", () => Response.json({ donors: "none" })],
   ])(
-    "keeps them beside a Retry that works when %s during a refresh",
+    "hides them behind a Try again that works when %s during a refresh",
     async (_case, failure) => {
       await renderRoster();
       readPartners = failure;
       await refresh();
 
       expect(screen.getByRole("alert").textContent).toContain(
-        "may be out of date",
+        "Couldn’t load partners",
       );
-      expect(screen.getByText("Partner 01")).toBeTruthy();
-      expect(screen.queryByText("Something went wrong")).toBeNull();
+      expect(screen.queryByText("Partner 01")).toBeNull();
 
       readPartners = null;
       rows = [donor(1), donor(2)];
-      const retry = screen.getByRole("button", { name: "Retry" });
+      const retry = screen.getByRole("button", { name: "Try again" });
       retry.focus();
       fireEvent.click(retry);
       await expect(screen.findByText("Partner 02")).resolves.toBeTruthy();
@@ -746,7 +745,7 @@ describe("Partners already loaded when a later read fails (AL-3339, ISM-04)", ()
   );
 
   it.each(["refresh", "load more"])(
-    "shares overlapping Retry clicks after a failed %s so a refusal is kept",
+    "shares overlapping retry clicks after a failed %s so a refusal is kept",
     async (source) => {
       readPartners = () => firstPage(true);
       await renderRoster();
@@ -761,7 +760,11 @@ describe("Partners already loaded when a later read fails (AL-3339, ISM-04)", ()
       }
 
       await screen.findByRole("alert");
-      const retry = screen.getByRole("button", { name: "Retry" });
+
+      const retry = screen.getByRole("button", {
+        name: source === "refresh" ? "Try again" : "Retry",
+      });
+
       const answer = vi.fn(unavailable).mockImplementationOnce(refused);
       readPartners = answer;
       act(() => {
@@ -778,7 +781,7 @@ describe("Partners already loaded when a later read fails (AL-3339, ISM-04)", ()
     },
   );
 
-  it("keeps them when the connection drops during a refresh", async () => {
+  it("hides them when the connection drops during a refresh", async () => {
     await renderRoster();
     vi.stubGlobal("fetch", () =>
       Promise.reject(new TypeError("Failed to fetch")),
@@ -786,9 +789,9 @@ describe("Partners already loaded when a later read fails (AL-3339, ISM-04)", ()
     await refresh();
 
     expect(screen.getByRole("alert").textContent).toContain(
-      "may be out of date",
+      "Your connection was lost.",
     );
-    expect(screen.getByText("Partner 01")).toBeTruthy();
+    expect(screen.queryByText("Partner 01")).toBeNull();
   });
 
   it("explains an unreadable first answer in plain words", async () => {

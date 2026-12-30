@@ -120,7 +120,10 @@ function parsePostgrestOperations(
   const range = parseRange(url, headers);
 
   if (url.searchParams.has("select")) {
-    operations.push({ method: "select" });
+    operations.push({
+      method: "select",
+      value: url.searchParams.get("select"),
+    });
   }
 
   const orderParam = url.searchParams.get("order");
@@ -224,7 +227,7 @@ export function createDonorListClient(
         );
       }
 
-      if (name === "missionary_own_partners") {
+      if (name === "missionary_supporters") {
         const parsedArgs = await parsePostgrestJsonBody(
           init,
           partnersRpcArgsSchema,
@@ -276,7 +279,7 @@ export function createDonorListClient(
         return respondWithResult({ data: rows, error }, null);
       }
 
-      if (name === "missionary_monthly_support") {
+      if (name === "missionary_supporter_monthly") {
         monthlySupportRpcArgs.push(
           await parsePostgrestJsonBody(init, monthlySupportRpcArgsSchema),
         );

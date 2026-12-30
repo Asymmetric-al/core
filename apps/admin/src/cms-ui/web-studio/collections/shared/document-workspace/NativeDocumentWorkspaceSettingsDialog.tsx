@@ -1,6 +1,7 @@
 "use client";
 
 import { useAsymForm } from "@asym/ui/components/primitives/tanstack-form";
+import { Alert, AlertDescription } from "@asym/ui/components/shadcn/alert";
 import { Button } from "@asym/ui/components/shadcn/button";
 import {
   Dialog,
@@ -130,6 +131,8 @@ function WorkspaceSettingsInner({
   onDismiss: () => void;
 }) {
   const { getPreference } = usePreferences();
+  const [attempt, setAttempt] = useState(1);
+  const [failedAttempt, setFailedAttempt] = useState(0);
 
   const [initialValues, setInitialValues] = useState<WorkspaceValues | null>(
     null,
@@ -138,36 +141,64 @@ function WorkspaceSettingsInner({
   useEffect(() => {
     let cancelled = false;
 
-    runDetached(
-      (async () => {
-        try {
-          const pref =
-            await getPreference<Partial<WorkspaceValues>>(preferenceKey);
+    const load = async () => {
+      const pref = await getPreference<Partial<WorkspaceValues> | null>(
+        preferenceKey,
+      ).catch(() => undefined);
 
-          if (cancelled) {
-            return;
-          }
+      if (cancelled) {
+        return;
+      }
 
-          setInitialValues({
-            inspectorOpen: isBoolean(pref?.inspectorOpen)
-              ? pref.inspectorOpen
-              : defaultWorkspace.inspectorOpen,
-            showSlugChip: isBoolean(pref?.showSlugChip)
-              ? pref.showSlugChip
-              : defaultWorkspace.showSlugChip,
-          });
-        } catch {
-          if (!cancelled) {
-            setInitialValues(defaultWorkspace);
-          }
-        }
-      })(),
-    );
+      if (pref === undefined) {
+        setFailedAttempt(attempt);
+
+        return;
+      }
+
+      setInitialValues({
+        inspectorOpen: isBoolean(pref?.inspectorOpen)
+          ? pref.inspectorOpen
+          : defaultWorkspace.inspectorOpen,
+        showSlugChip: isBoolean(pref?.showSlugChip)
+          ? pref.showSlugChip
+          : defaultWorkspace.showSlugChip,
+      });
+    };
+
+    runDetached(load());
 
     return () => {
       cancelled = true;
     };
-  }, [getPreference, preferenceKey]);
+  }, [attempt, getPreference, preferenceKey]);
+
+  if (!initialValues && failedAttempt > 0) {
+    const isTrying = attempt > failedAttempt;
+
+    return (
+      <div className="flex flex-col gap-6">
+        <Alert variant="destructive">
+          <AlertDescription>
+            Your preferences couldn’t load. Check your connection and try again.
+          </AlertDescription>
+        </Alert>
+        <DialogFooter>
+          <Button type="button" variant="outline" onClick={onDismiss}>
+            Cancel
+          </Button>
+          <Button
+            type="button"
+            disabled={isTrying}
+            focusableWhenDisabled
+            onClick={() => setAttempt(attempt + 1)}
+          >
+            {isTrying ? "Trying…" : "Try again"}
+          </Button>
+        </DialogFooter>
+      </div>
+    );
+  }
 
   if (!initialValues) {
     return (

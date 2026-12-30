@@ -634,4 +634,45 @@ describe("FR-143: what the server works out still arrives", () => {
     expect(valueOf("title")).toBe("Newer");
     await expectEverythingStored({ slug: "older", title: "Newer" });
   });
+
+  it.each([1, 2])(
+    "takes them although the check about a new question is lost (%s lost)",
+    async (lost) => {
+      await openPage();
+
+      const release = await savingSlowly(
+        () => edit("title", "Older"),
+        savedAs((body) => ({ ...body, slug: "older" })),
+      );
+
+      let asked = 0;
+
+      formStateServer.answer = async (args) => {
+        asked += 1;
+
+        if (asked > 1 && asked <= lost + 1) {
+          throw new TypeError("Failed to fetch");
+        }
+
+        return await answerFormState(args);
+      };
+
+      changeRows((form) =>
+        form.addFieldRow({
+          path: "layout.1.items",
+          schemaPath: "pages.layout",
+        }),
+      );
+      await release();
+      await pass(1000);
+
+      expect(asked).toBeGreaterThan(lost + 1);
+      expect(valueOf("slug")).toBe("older");
+      await expectEverythingStored({ slug: "older", title: "Older" });
+      expect(rowsOf("layout.1.items")).toHaveLength(3);
+      expect(Object.keys(payloadForm().getFields())).toContain(
+        "layout.1.items.2.question",
+      );
+    },
+  );
 });

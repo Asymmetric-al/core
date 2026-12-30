@@ -38,7 +38,14 @@ import {
 } from "@payloadcms/ui";
 import { useQueryClient } from "@tanstack/react-query";
 import { ChevronDown, ChevronUp, ExternalLink, Settings2 } from "lucide-react";
-import { useCallback, useEffect, useId, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { createPortal } from "react-dom";
 import { z } from "zod";
 
@@ -53,6 +60,7 @@ import {
 
 import { canPublishDocument } from "./document-access";
 import { DocumentLeaveGuard } from "./document-leave-guard";
+import { DocumentOpenOnce } from "./document-open-once";
 import {
   DocumentPageData,
   DocumentTextRecord,
@@ -65,9 +73,11 @@ import {
 } from "./document-preview-links";
 import { DocumentSaveAnnouncer } from "./document-save-announcer";
 import { NativeDocumentSubtitle } from "./document-subtitle";
+import { DocumentTypedText, useDocumentFields } from "./document-typed-text";
 import { DocumentUndoneText } from "./document-undone-text";
 import {
   buildNativeDocumentStateItems,
+  documentIdFromData,
   isLockedByAnotherEditor,
   documentHeading,
   glanceNativeDocumentStateItems,
@@ -92,6 +102,7 @@ import { buildWebStudioAuthenticatedPreviewPath } from "../../../adapters/previe
 import { mediaAddress } from "../../../media/media-upload";
 import { Link } from "../../../routing";
 import { StudioLayout } from "../../../shell/studio-layout";
+import { useOpenCreate } from "../../../shell/web-studio-document-create";
 import {
   loadedSaveKey,
   useLoadedSave,
@@ -137,12 +148,6 @@ export type NativeCollectionEditViewProps = DocumentViewClientProps & {
 };
 
 type InspectorItem = { label: string; value: string };
-
-function documentIdFromData(
-  data: JsonBodyObject | null | undefined,
-): string | null {
-  return isString(data?.id) || isNumber(data?.id) ? String(data.id) : null;
-}
 
 /** The tenant's name when the document carries it, else its ID. */
 function tenantItem(tenant: JsonBodyValue): InspectorItem | null {
@@ -984,24 +989,25 @@ function NativeDocumentFormBridge({
     ? studioConfig.slug
     : null;
 
+  const saveKey =
+    saveCheckedSlug && documentId
+      ? loadedSaveKey(saveCheckedSlug, documentId)
+      : null;
+
+  useDocumentFields(saveKey);
+  const saveStatus = useOpenSaveStatus(saveKey);
+
   const loadedSave = useLoadedSave(
     saveCheckedSlug,
     documentId,
     documentUpdatedAt,
   );
 
-  const saveKey =
-    saveCheckedSlug && documentId
-      ? loadedSaveKey(saveCheckedSlug, documentId)
-      : null;
-
-  const saveStatus = useOpenSaveStatus(saveKey);
-
   const updatedAt = loadedSave?.loadedAt ?? documentUpdatedAt;
 
   const isLockedByAnother = isLockedByAnotherEditor({
     currentEditor,
-    documentIsLocked: Boolean(documentIsLocked),
+    documentIsLocked: documentId !== null && Boolean(documentIsLocked),
     userId: user?.id,
   });
 
@@ -1054,7 +1060,9 @@ function NativeDocumentFormBridge({
   const publishHeadData = releaseHead.data;
 
   const onRetrySave =
-    studioConfig.hasDrafts && saveKey ? () => askForRetry(saveKey) : undefined;
+    studioConfig.hasDrafts && saveKey && saveStatus?.outcome.kind !== "paused"
+      ? () => askForRetry(saveKey)
+      : undefined;
 
   return (
     <>
@@ -1160,7 +1168,7 @@ function NativeDocumentFormBridge({
   );
 }
 
-export function NativeCollectionEditView({
+function NativeCollectionEditor({
   documentActions,
   hideMediaPreview,
   studioCollection,
@@ -1175,6 +1183,7 @@ export function NativeCollectionEditView({
     data,
     docPermissions,
     hasSavePermission,
+    id,
     versionCount,
   } = useDocumentInfo();
 
@@ -1209,6 +1218,27 @@ export function NativeCollectionEditView({
   const documentTextRef = useRef(NO_DOCUMENT_TEXT);
   const isStale = useStaleDocument() !== null;
   const documentId = documentIdFromData(documentData);
+  const copying = useOpenCreate(`/${studioCollection}`, id);
+  const restoreFocus = useRef(false);
+
+  useLayoutEffect(() => {
+    if (copying) {
+      restoreFocus.current = Boolean(
+        payloadEditRoot?.contains(document.activeElement),
+      );
+
+      return;
+    }
+
+    if (restoreFocus.current && document.activeElement === document.body) {
+      payloadEditRoot
+        ?.querySelector<HTMLButtonElement>(".doc-controls__popup-button")
+        ?.focus({ preventScroll: true });
+    }
+
+    restoreFocus.current = false;
+  }, [copying, payloadEditRoot]);
+
   const previewSupported = studioConfig.previewMode !== "none";
   const releaseHead = useDocumentReleaseHead(studioConfig);
 
@@ -1384,8 +1414,10 @@ export function NativeCollectionEditView({
           >
             <div
               ref={setPayloadEditRoot}
+              inert={copying}
               className={cn(
                 "payload-native-edit min-w-0 flex-1 overflow-clip rounded-xl border bg-card shadow-sm",
+                copying && "opacity-50",
                 isStale && "[&_.autosave]:hidden",
               )}
             >
@@ -1439,5 +1471,15 @@ export function NativeCollectionEditView({
         </div>
       </StudioLayout>
     </div>
+  );
+}
+
+export function NativeCollectionEditView(props: NativeCollectionEditViewProps) {
+  return (
+    <DocumentOpenOnce studioCollection={props.studioCollection}>
+      <DocumentTypedText>
+        <NativeCollectionEditor {...props} />
+      </DocumentTypedText>
+    </DocumentOpenOnce>
   );
 }
