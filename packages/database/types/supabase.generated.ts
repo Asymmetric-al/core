@@ -19403,6 +19403,14 @@ export type Database = {
         };
         Returns: Json;
       };
+      add_sealed_care_file: {
+        Args: {
+          p_case_id: string | null;
+          p_file_id: string | null;
+          p_file_name: string | null;
+        };
+        Returns: Json;
+      };
       admin_comment_authors: {
         Args: { p_user_ids: string[] | null };
         Returns: {
@@ -23984,6 +23992,10 @@ export type Database = {
         };
         Returns: Json;
       };
+      open_sealed_care_file: {
+        Args: { p_file_id: string | null };
+        Returns: Json;
+      };
       operator_handoff_target: {
         Args: {
           p_email: string | null;
@@ -24047,6 +24059,10 @@ export type Database = {
         Returns: Json;
       };
       pending_opening_file: {
+        Args: { p_file_id: string | null };
+        Returns: Json;
+      };
+      pending_sealed_care_file: {
         Args: { p_file_id: string | null };
         Returns: Json;
       };
@@ -26185,6 +26201,14 @@ export type Database = {
         Args: { p_before_no: number | null; p_case_id: string | null };
         Returns: Json;
       };
+      sealed_care_case_files: {
+        Args: {
+          p_before: string | null;
+          p_before_id: string | null;
+          p_case_id: string | null;
+        };
+        Returns: Json;
+      };
       sealed_care_case_intakes: {
         Args: { p_case_id: string | null };
         Returns: Json;
@@ -27486,6 +27510,14 @@ export type Database = {
           p_personnel_id: string | null;
           p_reason: string | null;
           p_request_id: string | null;
+        };
+        Returns: Json;
+      };
+      start_sealed_care_file: {
+        Args: {
+          p_byte_size: number | null;
+          p_content_type: string | null;
+          p_file_name: string | null;
         };
         Returns: Json;
       };

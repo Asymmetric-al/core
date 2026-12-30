@@ -49,6 +49,20 @@ export const FILE_KINDS = {
       open: "open_opening_file",
     },
   },
+  sealed_care_file: {
+    bucket: "private-files",
+    addBy: ["care.access"],
+    readBy: ["care.access"],
+    holdBy: [],
+    retentionClass: "sealed_care_case",
+    maxBytes: 15 * 1024 * 1024,
+    contentTypes: ["application/pdf", "image/jpeg", "image/png"],
+    commands: {
+      start: "start_sealed_care_file",
+      pending: "pending_sealed_care_file",
+      open: "open_sealed_care_file",
+    },
+  },
 } as const satisfies Readonly<Record<string, FileKindRule>>;
 
 export type FileKind = keyof typeof FILE_KINDS;
