@@ -2116,14 +2116,6 @@ export function createImportQueries({
       return {};
     }
 
-    const more = await decideNeeds(subject, needsBesideRun(found));
-
-    if (!more.allowed) {
-      return more.reason === "not_held"
-        ? { ask: REPLACE_WORDS.askToContinue }
-        : {};
-    }
-
     const checked = await checkResume(
       createReviewRecords(openReview(assignment), subject.tenantId),
       owners,
@@ -2131,8 +2123,18 @@ export function createImportQueries({
       found,
     );
 
-    return checked.outcome === "allowed"
-      ? { resume: { remaining: checked.remaining } }
+    if (checked.outcome === "refused") {
+      return {};
+    }
+
+    const more = await decideNeeds(subject, needsBesideRun(found));
+
+    if (more.allowed) {
+      return { resume: { remaining: checked.remaining } };
+    }
+
+    return more.reason === "not_held"
+      ? { ask: REPLACE_WORDS.askToContinue }
       : {};
   };
 

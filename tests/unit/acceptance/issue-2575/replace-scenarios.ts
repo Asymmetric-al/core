@@ -938,6 +938,55 @@ export function describeReplace(
         });
       });
 
+      it.each([
+        ["Replace", ["employer"], [false, true]],
+        ["Fill empty only", [], [true, false]],
+      ] as const)(
+        "asks nobody to go on with an import on %s whose rows are gone",
+        async (_, replaced, goesOn) => {
+          r.people.know("Ana", { employer: "Southside" });
+          r.people.know("Ben", { employer: "Westside" });
+
+          const { id } = await r.plan([
+            { first_name: "Ana", employer: "Northside", phone: "555-0101" },
+            { first_name: "Ben", employer: "Northside", phone: "555-0102" },
+          ]);
+
+          await r.replacing(id, ...replaced);
+          await r.start(id);
+          await r.writeOneRow();
+          r.s.take("imports.run");
+          await r.writeRowByRow();
+          r.s.permissions.grant(r.world.personOf(r.world.A), "imports.run", {
+            tenantId: r.world.A,
+          });
+
+          const seen = async () => {
+            const { notice, resume } = await r.view(id);
+
+            return [resume !== undefined, notice?.includes(ASK_TO_GO_ON)];
+          };
+
+          await expect(seen()).resolves.toEqual([true, false]);
+          r.s.take(REPLACE);
+          await expect(seen()).resolves.toEqual(goesOn);
+
+          await r.world.loseRows(id);
+          await expect(seen()).resolves.toEqual([false, false]);
+          r.giveReplace();
+          await expect(seen()).resolves.toEqual([false, false]);
+          await expect(
+            r.s.commands.resume(
+              r.s.caller(),
+              target(await readImport(r.s, id)),
+            ),
+          ).resolves.toEqual({
+            outcome: "refused",
+            code: "rows_no_longer_kept",
+          });
+        },
+      );
+
       it("writes no further row of the same part once the right ends", async () => {
         const id = await twoReplaced();
         await r.start(id);

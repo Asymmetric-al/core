@@ -152,6 +152,7 @@ export interface World extends SwitchWorld {
   readonly finishAt: (importId: string, moment: Date) => Promise<void>;
   readonly agePlan: (importId: string, hours: number) => Promise<void>;
   readonly loseUpload: (importId: string) => Promise<void>;
+  readonly loseRows: (importId: string) => Promise<void>;
   readonly duplicates: (
     importId: string,
   ) => Promise<readonly StoredDuplicate[]>;

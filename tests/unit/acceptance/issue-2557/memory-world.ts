@@ -3787,6 +3787,15 @@ export function memoryWorld(
       files.lose(importId);
       await Promise.resolve();
     },
+    loseRows: async (importId) => {
+      for (const { row, plans } of imports.values()) {
+        for (const plan of row.id === importId ? plans.values() : []) {
+          plan.rows.clear();
+        }
+      }
+
+      await Promise.resolve();
+    },
     agePlan: async (importId, hours) => {
       for (const stored of imports.values()) {
         const { row } = stored;

@@ -660,6 +660,15 @@ export async function realWorld(
         ]);
       });
     },
+    loseRows: async (importId) => {
+      const staged = "public.imports_migration_staged_rows";
+
+      await withoutTriggers(db, [staged], async () => {
+        await db.query(`delete from ${staged} where import_id = $1`, [
+          importId,
+        ]);
+      });
+    },
     reviewHeldRow: async (importId, row) => {
       await db.query(
         `update public.imports_migration_held_rows h set state = 'reviewed'
