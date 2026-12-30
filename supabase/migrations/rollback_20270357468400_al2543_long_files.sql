@@ -214,6 +214,9 @@ AS $function$
   SELECT tenant_guard.count_writable_import_people(p_import, '{}'::text[]) - 'not_writable';
 $function$;
 
+GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
+SET LOCAL ROLE tenant_guard;
+
 CREATE OR REPLACE FUNCTION tenant_guard.read_import_review_records(p_tenant_id uuid, p_membership_id uuid, p_actor_user_id uuid, p_import_id uuid, p_plan_revision integer, p_group text, p_outcome text)
  RETURNS jsonb
  LANGUAGE plpgsql
@@ -292,6 +295,9 @@ BEGIN
         ) AS r));
 END;
 $function$;
+
+RESET ROLE;
+REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
 
 CREATE OR REPLACE FUNCTION tenant_guard.count_writable_import_people(p_import public.imports_migration_imports, p_left_out_fields text[])
  RETURNS jsonb
@@ -512,6 +518,9 @@ AS $function$
   SELECT 6;
 $function$;
 
+GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
+SET LOCAL ROLE tenant_guard;
+
 CREATE OR REPLACE FUNCTION tenant_guard.read_data_import(p_tenant_id uuid, p_import_id uuid)
  RETURNS jsonb
  LANGUAGE plpgsql
@@ -714,6 +723,9 @@ BEGIN
   RETURN v_answer;
 END;
 $function$;
+
+RESET ROLE;
+REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
 
 DROP FUNCTION tenant_guard.shown_import_status(public.imports_migration_imports);
 
