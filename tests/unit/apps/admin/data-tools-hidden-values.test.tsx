@@ -194,6 +194,60 @@ describe("#2584 the results while values are hidden", () => {
     },
   );
 
+  it("drops old notes while one count changes and another list reports hidden values", async () => {
+    const withUpdates = (notFilledIn: number) => {
+      const view = finished({
+        outcomes: {
+          ...NO_OUTCOMES,
+          written: 1,
+          notWritten: 3,
+          filledIn: 1,
+          notFilledIn,
+        },
+      });
+
+      return { ...view, plan: view.plan && { ...view.plan, updates: 5 } };
+    };
+
+    const first = outcomesPage([notAdded(2, [])], { nextAfterRow: 2 });
+    server.shows(withUpdates(3));
+    server.on("GET outcomes", ({ query }) =>
+      answer(
+        query.outcome === "not_added" ? first : outcomesPage([notAdded(3)]),
+      ),
+    );
+    await openReview(server);
+    expect(document.body.textContent).toMatch(/yes under No mail/);
+
+    const pending = Promise.withResolvers<null>();
+
+    const wait = async () => {
+      await pending.promise;
+
+      return refuse("temporarily_unavailable");
+    };
+
+    try {
+      server.shows(withUpdates(4));
+      server.on("GET outcomes", async ({ query }) =>
+        query.outcome === "not_added" ? answer(first) : await wait(),
+      );
+      await readAgain();
+      server.on("GET", wait);
+      server.on("GET outcomes", async ({ query }) =>
+        query.outcome === "not_added" && query.afterRow === "2"
+          ? answer(outcomesPage([], { valuesHidden: true }))
+          : await wait(),
+      );
+      await press(button(REVIEW_WORDS.showMore));
+      expectNothingTold();
+      await pass(35_000);
+      expectNothingTold();
+    } finally {
+      pending.resolve(null);
+    }
+  });
+
   it("keeps no note that was read before, also before the new answer is there", async () => {
     server.shows(finished());
     server.on("GET outcomes", () => answer(outcomesPage([notAdded(2)])));

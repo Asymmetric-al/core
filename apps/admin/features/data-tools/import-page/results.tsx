@@ -52,7 +52,6 @@ function OutcomeList({ view, outcome, title, count, refresh }: OutcomeProps) {
 
   const pages = useRowPages({
     queryKey,
-    hidden: view.hidden,
     read: async (afterRow, signal) =>
       await readOutcomes(view.id, outcome, afterRow, signal),
   });
