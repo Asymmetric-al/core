@@ -1352,7 +1352,11 @@ BEGIN
          profile_version = v_plan.profile_version,
          mapped_fields = (
            SELECT pg_catalog.jsonb_agg(
-                    pg_catalog.jsonb_build_object('column', c.item -> 'column', 'field', c.item -> 'field')
+                    pg_catalog.jsonb_build_object('column', c.item -> 'column', 'field',
+                      -- Email and source ID may still find people when the checked plan ignores them for writing.
+                      CASE WHEN v_content -> 'columnModes' @> pg_catalog.jsonb_build_array(
+                             pg_catalog.jsonb_build_object('column', c.item -> 'column', 'mode', 'ignore'))
+                           THEN NULL ELSE c.item -> 'field' END)
                     ORDER BY c.place)
              FROM pg_catalog.jsonb_array_elements(v_content #> '{mapping,columns}')
                     WITH ORDINALITY AS c (item, place)),
@@ -1921,7 +1925,18 @@ BEGIN
 
   IF FOUND THEN
     IF v_step.import_id <> v_import.id OR v_step.step <> v_name
-       OR pg_catalog.to_jsonb(v_step) ->> 'column_mode_choice' IS NOT NULL THEN
+       OR v_step.column_mode_choice IS NOT NULL
+       OR (v_name IN ('columns_confirmed', 'columns_saved') AND (
+         (v_step.actor_id, v_step.revision - 1) IS DISTINCT FROM (v_ctx.actor_id, p_expected_revision)
+         OR NOT EXISTS (
+           SELECT FROM public.imports_migration_mapping_versions AS m
+            WHERE m.tenant_id = v_import.tenant_id AND m.environment = v_import.environment
+              AND m.import_id = v_import.id AND m.version = v_step.column_mapping_version
+              AND (SELECT pg_catalog.jsonb_agg(pg_catalog.jsonb_build_array(c.item -> 'column', c.item -> 'field') ORDER BY c.place)
+                     FROM pg_catalog.jsonb_array_elements(m.columns) WITH ORDINALITY AS c (item, place))
+                = (SELECT pg_catalog.jsonb_agg(pg_catalog.jsonb_build_array(c.item -> 'column', c.item -> 'field') ORDER BY c.place)
+                     FROM pg_catalog.jsonb_array_elements(coalesce(p_columns -> 'columns', p_columns))
+                       WITH ORDINALITY AS c (item, place))))) THEN
       RAISE EXCEPTION 'operation_id_is_used' USING ERRCODE = '22023';
     END IF;
 
@@ -2218,11 +2233,12 @@ BEGIN
   RETURNING i.* INTO v_import;
 
   INSERT INTO public.imports_migration_import_steps (
-    tenant_id, environment, import_id, revision, operation_id, step, actor_id, retention_class
+    tenant_id, environment, import_id, revision, operation_id, step, actor_id, retention_class, column_mapping_version
   )
   VALUES (
     v_import.tenant_id, v_import.environment, v_import.id, v_import.revision, p_operation_id,
-    v_name, v_ctx.actor_id, 'run_evidence'
+    v_name, v_ctx.actor_id, 'run_evidence',
+    CASE WHEN v_name IN ('columns_confirmed', 'columns_saved') THEN v_version END
   );
 
   RETURN pg_catalog.jsonb_build_object('outcome', 'recorded', 'import', tenant_guard.import_for_assignment(v_import, v_ctx.assignment_id));

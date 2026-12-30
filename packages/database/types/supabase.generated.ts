@@ -8683,6 +8683,7 @@ export type Database = {
       imports_migration_import_steps: {
         Row: {
           actor_id: string | null;
+          column_mapping_version: number | null;
           column_mode_choice: Json | null;
           environment: string;
           import_id: string;
@@ -8696,6 +8697,7 @@ export type Database = {
         ComputedFields: never;
         Insert: {
           actor_id?: string | null;
+          column_mapping_version?: number | null;
           column_mode_choice?: Json | null;
           environment: string;
           import_id: string;
@@ -8708,6 +8710,7 @@ export type Database = {
         };
         Update: {
           actor_id?: string | null;
+          column_mapping_version?: number | null;
           column_mode_choice?: Json | null;
           environment?: string;
           import_id?: string;
