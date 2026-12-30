@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { describe, expect, it, test } from "vitest";
+import { z } from "zod";
 import { asRole } from "../issue-2674/harness";
 import {
   callers,
@@ -526,5 +527,107 @@ describe.skipIf(!ADMIN_URL)("AL-612 CRM task queue reader", () => {
       );
 
       expect(tailMatch).toEqual([{ task_id: asciiTask }]);
+    }));
+
+  it("refuses expired staff sessions with SESSION_EXPIRED before tenant-header checks and preserves due_at microseconds", () =>
+    setup(async () => {
+      const microsecondDue = "2026-12-31T15:00:00.123456Z";
+
+      const taskId = await seedTask({
+        issueType: "receipt_failed",
+        dueAt: microsecondDue,
+        attention: { summary: "Microsecond due date task" },
+      });
+
+      const dueRows = await readAs(
+        "administrator",
+        `select task_id,
+                to_char(due_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as due_iso
+           from public.crm_task_rows('${id.organization}')
+          where task_id = '${taskId}'`,
+      );
+
+      expect(dueRows).toEqual([{ task_id: taskId, due_iso: microsecondDue }]);
+
+      const sessionId = randomUUID();
+
+      await db.query(
+        "insert into auth.sessions (id, user_id, created_at) values ($1, $2, clock_timestamp())",
+        [sessionId, id.administrator],
+      );
+      await db.query(
+        "insert into private.staff_sessions (session_id, last_seen_at, ended_at) values ($1, clock_timestamp(), clock_timestamp())",
+        [sessionId],
+      );
+
+      const pgErrorSchema = z.object({
+        code: z.string().optional(),
+        hint: z.string().optional(),
+        message: z.string().optional(),
+      });
+
+      let caught: z.infer<typeof pgErrorSchema> | null = null;
+
+      await db.query("savepoint al612_expired_session");
+
+      try {
+        await db.query("set local role authenticated");
+        await db.query(
+          `select set_config('request.jwt.claims', $1, true),
+                  set_config('request.jwt.claim.sub', '', true),
+                  set_config('request.headers', $2, true)`,
+          [
+            JSON.stringify({
+              session_id: sessionId,
+              sub: id.administrator,
+              role: "authenticated",
+            }),
+            JSON.stringify(callers.administrator.headers ?? {}),
+          ],
+        );
+
+        await db.query("select * from public.crm_task_rows($1)", [
+          id.organization,
+        ]);
+      } catch (error) {
+        caught = pgErrorSchema.parse(error);
+      } finally {
+        await db.query("rollback to savepoint al612_expired_session");
+        await db.query("release savepoint al612_expired_session");
+      }
+
+      expect(caught).toEqual({
+        code: "42501",
+        hint: "SESSION_EXPIRED",
+        message: "Staff verification required.",
+      });
+
+      const { rows: preAdmissionRows } = await db.query<{ proname: string }>(`
+        select p.proname
+          from pg_proc p
+         where p.pronamespace = 'public'::regnamespace
+           and p.proname = 'crm_task_rows'
+           and position('authz.current_tenant_id()' in lower(p.prosrc)) > 0
+           and exists (
+             select from pg_proc c
+              where c.pronamespace = 'tenant_guard'::regnamespace
+                and c.prosrc ilike '%tenant_guard.begin_human_command(%'
+                and strpos(lower(p.prosrc), 'tenant_guard.' || c.proname || '(')
+                  > strpos(lower(p.prosrc), 'authz.current_tenant_id()')
+           )
+      `);
+
+      expect(preAdmissionRows).toEqual([]);
+
+      await expect(
+        as(
+          "authenticated",
+          {
+            sub: "administrator",
+            headers: { "x-asym-tenant": id.otherOrganization },
+          },
+          `select * from public.crm_task_rows('${id.organization}')`,
+        ),
+      ).resolves.toMatchObject({ code: "42501" });
     }));
 });

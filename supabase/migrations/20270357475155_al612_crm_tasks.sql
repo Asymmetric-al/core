@@ -96,12 +96,21 @@ RETURNS TABLE (
 )
 LANGUAGE plpgsql VOLATILE SECURITY INVOKER SET search_path = ''
 AS $$
+DECLARE
+  v_tasks jsonb;
 BEGIN
-  IF p_tenant_id IS NULL
-     OR authz.current_tenant_id() IS DISTINCT FROM p_tenant_id
+  SELECT COALESCE(pg_catalog.jsonb_agg(pg_catalog.to_jsonb(m)), '[]'::jsonb)
+    INTO v_tasks
+    FROM tenant_guard.crm_task_assignments(p_tenant_id) AS m;
+
+  IF authz.current_tenant_id() IS DISTINCT FROM p_tenant_id
      OR authz.staff_read() IS NOT TRUE
      OR authz.assignment_holds('admin.crm.manage') IS NOT TRUE THEN
     RAISE EXCEPTION 'CRM staff access required' USING ERRCODE = '42501';
+  END IF;
+
+  IF pg_catalog.jsonb_array_length(v_tasks) = 0 THEN
+    RETURN;
   END IF;
 
   RETURN QUERY
@@ -147,7 +156,15 @@ BEGIN
            m.created_at,
            m.updated_at
       FROM visible_attention AS a
-      JOIN tenant_guard.crm_task_assignments(p_tenant_id) AS m
+      JOIN pg_catalog.jsonb_to_recordset(v_tasks) AS m(
+             task_id uuid,
+             status text,
+             due_at timestamptz,
+             assigned_to_me boolean,
+             is_assigned boolean,
+             created_at timestamptz,
+             updated_at timestamptz
+           )
         ON m.task_id = a.task_id
      WHERE p_term IS NULL
         OR pg_catalog.btrim(p_term) = ''
