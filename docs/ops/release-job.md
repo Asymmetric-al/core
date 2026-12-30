@@ -4613,7 +4613,7 @@ does not fail for it. A list that was read to its end is kept in
 same rhythm. `in_another_payout` means that Stripe listed the same movement for two
 payouts: neither is proved until one of the lists changes. Never edit a snapshot: every role is refused.
 
-From `20270357366750`, a verified balance pass or a separate retrieval of the named
+From `20270357366696`, a verified balance pass or a separate retrieval of the named
 balance transaction can prove a payout's debit. The payout list may repeat
 it, even on another page. `debit_missing` means
 there is no independent balance observation for that transaction.

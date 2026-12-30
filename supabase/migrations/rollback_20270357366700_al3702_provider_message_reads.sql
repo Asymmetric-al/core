@@ -1,4 +1,4 @@
--- Down for 20270357366754_al3702_provider_message_reads.sql.
+-- Down for 20270357366700_al3702_provider_message_reads.sql.
 -- Gives back the former texts. The answers were the same, so no row changes.
 BEGIN;
 SET LOCAL lock_timeout = '5s';

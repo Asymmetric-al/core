@@ -8,7 +8,7 @@
 | `tenant_guard.read_payout(uuid, uuid, text, text, integer)`            | DEFINER  | `tenant_guard` (owner), `authenticated` |
 | `tenant_guard.record_settlement_page(uuid, uuid, uuid, jsonb)`         | DEFINER  | `tenant_guard` (owner), `service_role`  |
 
-Migration `20270357366753_al1082_balance_windows.sql` keeps activity through the second of each transfer. The worker uses the balance pages recorded under the AL-1081 account lock. Only a complete set of pages with distinct movement IDs yields a window. The interval table keeps the same tenant isolation and append-only protections as the payout snapshots.
+Migration `20270357366699_al1082_balance_windows.sql` keeps activity through the second of each transfer. The worker uses the balance pages recorded under the AL-1081 account lock. Only a complete set of pages with distinct movement IDs yields a window. The interval table keeps the same tenant isolation and append-only protections as the payout snapshots.
 
 A new reading replaces observations within its own range. Its final page carries forward the pinned revisions that just left the overlap, separately for each currency and balance type on that account. The interval starts just after the previous transfer second or at the first observed movement. A gap breaks continuity. The page count and read time describe the latest reading. The digest covers all movements in the interval and the classification catalog version.
 

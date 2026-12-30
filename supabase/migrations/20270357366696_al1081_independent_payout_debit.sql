@@ -5,7 +5,7 @@
 --
 -- The nullable columns take ACCESS EXCLUSIVE without rewriting rows. The
 -- composite key is checked on new rows here and validated separately in
--- 20270357366751. Existing functions retain their owners, signatures and grants.
+-- 20270357366697. Existing functions retain their owners, signatures and grants.
 -- No public signature changes.
 --
 -- Recovery. One transaction. A second run after commit stops at ADD COLUMN
@@ -15,9 +15,9 @@
 --   WHERE attrelid = 'private.settlement_components'::regclass
 --     AND attname = 'from_balance' AND NOT attisdropped) AS committed;
 -- Check ends
--- Version: 20270357366750.
+-- Version: 20270357366696.
 -- Grants: docs/security/function-execute-grants/al-1081-independent-payout-debit.md.
--- Down: rollback_20270357366750_al1081_independent_payout_debit.sql.
+-- Down: rollback_20270357366696_al1081_independent_payout_debit.sql.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 

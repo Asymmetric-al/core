@@ -18,7 +18,7 @@
 | `tenant_guard.read_payout(uuid, uuid, text, text, integer)`                                          | DEFINER  | `tenant_guard` (owner), `authenticated` |
 | `tenant_guard.record_settlement_page(uuid, uuid, uuid, jsonb)`                                       | DEFINER  | `tenant_guard` (owner), `service_role`  |
 
-Migration `20270357366750_al1081_independent_payout_debit.sql` adds
+Migration `20270357366696_al1081_independent_payout_debit.sql` adds
 `keep_settlement_balance_page`, `settlement_debit_request`,
 `keep_settlement_observations`, `settlement_listed_component`, `settlement_debit_ids`
 and a three-argument `settlement_snapshot_stale`. The scheduler collects the
@@ -97,6 +97,6 @@ copy that omits one identifier adds no claim of its own.
 Fund shares it returns. A change to attribution or a legacy cursor returns
 `list_changed` so the reader starts again. Bank observations remain independent.
 
-Migration `20270357366751_al1081_validate_snapshot_balance.sql` validates the
+Migration `20270357366697_al1081_validate_snapshot_balance.sql` validates the
 same-tenant key for that balance revision in a separate transaction. It changes
 no grants.

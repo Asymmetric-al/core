@@ -67,7 +67,7 @@ const ROLLBACK = new URL(
 );
 
 const DEBIT_ROLLBACK = new URL(
-  "../../../../supabase/migrations/rollback_20270357366750_al1081_independent_payout_debit.sql",
+  "../../../../supabase/migrations/rollback_20270357366696_al1081_independent_payout_debit.sql",
   import.meta.url,
 );
 

@@ -14,9 +14,9 @@
 -- Check begins
 -- SELECT pg_catalog.to_regclass('private.settlement_balance_windows') IS NOT NULL AS committed;
 -- Check ends
--- Version: 20270357366753.
+-- Version: 20270357366699.
 -- Grants: docs/security/function-execute-grants/al-1082-balance-windows.md.
--- Down: rollback_20270357366753_al1082_balance_windows.sql.
+-- Down: rollback_20270357366699_al1082_balance_windows.sql.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 
