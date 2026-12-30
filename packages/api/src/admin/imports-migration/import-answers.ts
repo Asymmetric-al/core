@@ -299,6 +299,7 @@ export const importAnswer = z.object({
   notReviewedInTime: count.optional(),
   leftOutInReview: count.optional(),
   reviewsHeld: z.literal(true).optional(),
+  peopleLink: z.object({ path: z.string() }).optional(),
   outcomes: z.object({
     written: count,
     notWritten: count,

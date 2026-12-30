@@ -19,6 +19,7 @@ import { refuse } from "./source-binding-ports";
 import type { Refused } from "./source-binding-ports";
 import {
   hasSomethingToWrite,
+  ownPortWrites,
   partIdentity,
   restrictionsOf,
 } from "./row-writes";
@@ -100,6 +101,25 @@ export async function optionFieldFor(
     label: field.label,
     options: field.options.choices,
   };
+}
+
+export function whyUnfinished(
+  { use }: ImportChunkRows,
+  row: Exclude<ImportChunkRows["rows"][number], { planned: "new" }>,
+  known: KnownWrites,
+  identity: string,
+): RowReason {
+  const { restrictions } = ownPortWrites(
+    use,
+    { effects: row.effects, householdRows: row.household_rows },
+    row.changes,
+  );
+
+  return [...restrictions, ...row.withheld_restrictions].every((key) =>
+    known.has(partIdentity.restriction(identity, key)),
+  )
+    ? "row_unfinished"
+    : "restriction_partly_saved";
 }
 
 export function whyNotWritten(

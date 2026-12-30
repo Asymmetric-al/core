@@ -16,7 +16,7 @@ import type { ReactNode } from "react";
 import { DiscardDate } from "../components/discard-date";
 import { RenamedBy } from "../components/renamed-by";
 import { StatusBadge } from "../import-page/status-badge";
-import { IMPORTS_ADDRESS, SWITCH_ADDRESS } from "../tabs";
+import { importAddress, SWITCH_ADDRESS } from "../tabs";
 import type { Turn } from "./list-address";
 
 const inEnglish = (count: number) => count.toLocaleString("en-US");
@@ -27,7 +27,7 @@ function ImportLink({ listed }: { listed: ListedImport }) {
       href={
         listed.kind.code === "switch_run"
           ? SWITCH_ADDRESS
-          : `${IMPORTS_ADDRESS}/${listed.id}`
+          : importAddress(listed.id)
       }
       className="font-medium underline underline-offset-4 wrap-anywhere"
     >

@@ -386,7 +386,7 @@ export type DuplicateAnswer =
     }
   | { readonly outcome: "nothing_to_file" };
 
-export type DuplicateLink =
+export type SeenLink =
   | { readonly sight: "seen"; readonly path: string }
   | { readonly sight: "hidden" };
 
@@ -478,7 +478,11 @@ export interface ImportOwners {
   readonly duplicateLinks: (
     viewer: AccessSubject,
     duplicateIds: readonly string[],
-  ) => Promise<readonly DuplicateLink[]>;
+  ) => Promise<readonly SeenLink[]>;
+  readonly peopleOf?: (
+    viewer: AccessSubject,
+    importId: string,
+  ) => Promise<SeenLink>;
 }
 
 export const LIVE_IMPORT_OWNERS: ImportOwners | undefined = undefined;

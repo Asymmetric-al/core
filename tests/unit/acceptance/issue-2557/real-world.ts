@@ -382,6 +382,7 @@ const outcomesSchema = z.array(
     ]),
     reason_code: z.string().nullable(),
     added_record_id: z.string().nullable(),
+    changed_record_id: z.string().nullable(),
     left_out_fields: z.array(z.string()).nullable(),
   }),
 );
@@ -559,7 +560,7 @@ export async function realWorld(
     },
     outcomes: async (importId) => {
       const { rows } = await db.query(
-        `select row_number, outcome, reason_code, added_record_id, left_out_fields
+        `select row_number, outcome, reason_code, added_record_id, changed_record_id, left_out_fields
            from public.imports_migration_row_outcomes
           where import_id = $1 order by row_number`,
         [importId],
@@ -660,6 +661,26 @@ export async function realWorld(
         await db.query(`delete from ${uploads} where import_id = $1`, [
           importId,
         ]);
+      });
+    },
+    sweepRows: async (importId, upToRow) => {
+      const decided = [
+        "public.imports_migration_held_rows",
+        "public.imports_migration_plan_decisions",
+      ];
+
+      await inTransaction(async () => {
+        await withoutTriggers(db, decided, async () => {
+          for (const table of [
+            ...decided,
+            "public.imports_migration_staged_rows",
+          ]) {
+            await db.query(
+              `delete from ${table} where import_id = $1 and ($2::integer is null or row_number <= $2)`,
+              [importId, upToRow ?? null],
+            );
+          }
+        });
       });
     },
     heldReviews: async (importId) => {

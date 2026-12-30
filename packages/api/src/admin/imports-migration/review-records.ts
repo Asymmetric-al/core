@@ -133,6 +133,13 @@ const duplicatesSchema = z.object({
 
 export type FiledDuplicate = z.output<typeof duplicatesSchema>["rows"][number];
 
+const peopleSchema = z.object({
+  outcome: z.literal("found"),
+  tenant_id: z.guid(),
+  people: z.array(z.guid()),
+  next_after: z.guid().nullable(),
+});
+
 const ownSavedSchema = savedSchema.extend({ tenant_id: z.guid() });
 
 const decidedSchema = ownSavedSchema.extend({
@@ -276,6 +283,18 @@ export function createReviewRecords(review: ImportReview, tenantId: string) {
           await review.readDuplicates({
             p_import_id: importId,
             p_rows: [...rows],
+          }),
+        ),
+      ),
+
+    readPeople: async (importId: string, after?: string) =>
+      own(
+        answered(
+          peopleSchema,
+          await review.readPeople({
+            p_import_id: importId,
+            p_after: after ?? null,
+            p_limit: ROWS_AT_ONCE,
           }),
         ),
       ),

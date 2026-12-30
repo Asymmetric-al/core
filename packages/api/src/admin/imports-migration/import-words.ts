@@ -928,6 +928,7 @@ export const RESULT_WORDS = {
   seeResults: "See the results below.",
   lookAgain: "Look again",
   duplicatesListed: "The list of possible duplicates is finished.",
+  viewPeople: "View these people",
 } as const;
 
 export const ENDED_TITLES = {

@@ -12,7 +12,6 @@ import { createImportFileJob } from "../../../../packages/api/src/admin/imports-
 import type { JobResult } from "../../../../packages/api/src/admin/imports-migration/import-job-request";
 import type {
   DuplicateAnswer,
-  DuplicateLink,
   DuplicateQuestion,
   FilePart,
   FoundWrite,
@@ -27,6 +26,7 @@ import type {
   PeopleField,
   RecordSight,
   RestrictedMatch,
+  SeenLink,
   ValidationAnswer,
 } from "../../../../packages/api/src/admin/imports-migration/import-owners";
 import type { ImportMatch } from "../../../../packages/api/src/admin/imports-migration/import-matcher";
@@ -103,6 +103,7 @@ export interface StoredOutcome {
     | "kept";
   readonly reason_code: string | null;
   readonly added_record_id: string | null;
+  readonly changed_record_id: string | null;
   readonly left_out_fields: readonly string[] | null;
 }
 
@@ -161,6 +162,7 @@ export interface World extends SwitchWorld {
   readonly finishAt: (importId: string, moment: Date) => Promise<void>;
   readonly agePlan: (importId: string, hours: number) => Promise<void>;
   readonly loseUpload: (importId: string) => Promise<void>;
+  readonly sweepRows: (importId: string, upToRow?: number) => Promise<void>;
   readonly duplicates: (
     importId: string,
   ) => Promise<readonly StoredDuplicate[]>;
@@ -190,7 +192,8 @@ interface OwnerAnswers {
         person: DuplicateQuestion["people"][number],
       ) => DuplicateAnswer | undefined)
     | undefined;
-  link?: ((duplicateId: string, viewer: string) => DuplicateLink) | undefined;
+  link?: ((duplicateId: string, viewer: string) => SeenLink) | undefined;
+  peopleOf?: ((importId: string, viewer: string) => SeenLink) | undefined;
   validate?: ((person: PersonToValidate) => ValidationAnswer) | undefined;
   sight?: ((recordId: string, viewer: string) => RecordSight) | undefined;
   staff?: ((recordId: string) => boolean) | undefined;
@@ -460,6 +463,13 @@ export function ownerDoubles(
           },
       );
     },
+    peopleOf: async ({ personId }, importId) =>
+      await Promise.resolve(
+        answers.peopleOf?.(importId, personId) ?? {
+          sight: "seen",
+          path: `/crm/people?import=${importId}`,
+        },
+      ),
     ...crm.ports,
     writesOf: async ({ actingPerson: { tenantId }, identities }) => {
       await Promise.resolve();

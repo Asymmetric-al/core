@@ -14955,6 +14955,16 @@
         "missionary": "---",
         "public": "---",
         "export": "---"
+      },
+      "changed_record_id": {
+        "type": "uuid",
+        "nullable": true,
+        "category": "internal",
+        "mission_control": "---",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
       }
     },
     "imports_migration_staged_rows": {

@@ -9824,6 +9824,7 @@ export type Database = {
       imports_migration_row_outcomes: {
         Row: {
           added_record_id: string | null;
+          changed_record_id: string | null;
           chunk_key: number | null;
           environment: string;
           import_id: string;
@@ -9839,6 +9840,7 @@ export type Database = {
         ComputedFields: never;
         Insert: {
           added_record_id?: string | null;
+          changed_record_id?: string | null;
           chunk_key?: number | null;
           environment: string;
           import_id: string;
@@ -9853,6 +9855,7 @@ export type Database = {
         };
         Update: {
           added_record_id?: string | null;
+          changed_record_id?: string | null;
           chunk_key?: number | null;
           environment?: string;
           import_id?: string;
@@ -25303,6 +25306,16 @@ export type Database = {
           p_limit: number | null;
           p_membership_id: string | null;
           p_search: string | null;
+        };
+        Returns: Json;
+      };
+      read_import_people: {
+        Args: {
+          p_actor_user_id: string | null;
+          p_after: string | null;
+          p_import_id: string | null;
+          p_limit: number | null;
+          p_membership_id: string | null;
         };
         Returns: Json;
       };

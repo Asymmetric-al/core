@@ -154,6 +154,7 @@ import { REVIEW_GROUPS, ROW_CHOICES } from "./plan-groups";
 import type { ReviewGroup, RowChoice } from "./plan-groups";
 import {
   isListed,
+  linkSchema,
   readDuplicateSights,
   readGroupSight,
   reviewPages,
@@ -500,6 +501,7 @@ export interface ImportView {
   readonly notReviewedInTime: number;
   readonly leftOutInReview: number;
   readonly reviewsHeld?: true;
+  readonly peopleLink?: { readonly path: string };
   readonly outcomes: {
     readonly written: number;
     readonly notWritten: number;
@@ -2139,6 +2141,23 @@ export function createImportQueries({
       )
     ).on;
 
+  const peopleLinkFor = async (
+    { subject }: ImportCaller,
+    { import: { id }, people_saved: saved }: FoundImport,
+  ): Promise<{ readonly path: string } | undefined> => {
+    if (!saved || owners?.peopleOf === undefined) {
+      return undefined;
+    }
+
+    try {
+      const link = linkSchema.parse(await owners.peopleOf(subject, id));
+
+      return link.sight === "seen" ? { path: link.path } : undefined;
+    } catch {
+      return undefined;
+    }
+  };
+
   const snapshot = async (
     caller: ReviewCaller,
     importId: string,
@@ -2327,6 +2346,8 @@ export function createImportQueries({
       mayPrepare: prepares,
     });
 
+    const peopleLink = await peopleLinkFor(caller, found);
+
     return {
       outcome: "found",
       id: record.id,
@@ -2386,6 +2407,7 @@ export function createImportQueries({
       leftOutInReview: record.leftOutInReview,
       ...(manage.allowed &&
         (await mayReviewHeld(caller, found)) && { reviewsHeld: true as const }),
+      ...(peopleLink !== undefined && { peopleLink }),
       outcomes: {
         ...outcomesOf(found),
         allKept:

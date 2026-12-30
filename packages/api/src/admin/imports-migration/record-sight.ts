@@ -56,15 +56,15 @@ export const seesMatch = (
   sights: Sights,
 ): boolean => id === null || sights.get(id)?.sight === "seen";
 
-const linksSchema = z.array(
-  z.discriminatedUnion("sight", [
-    z.object({
-      sight: z.literal("seen"),
-      path: z.string().regex(/^\/(?![/\\])/),
-    }),
-    z.object({ sight: z.literal("hidden") }),
-  ]),
-);
+export const linkSchema = z.discriminatedUnion("sight", [
+  z.object({
+    sight: z.literal("seen"),
+    path: z.string().regex(/^\/(?![/\\])/),
+  }),
+  z.object({ sight: z.literal("hidden") }),
+]);
+
+const linksSchema = z.array(linkSchema);
 
 export interface DuplicateSight {
   readonly kind: DuplicateKind;

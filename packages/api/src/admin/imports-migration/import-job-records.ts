@@ -270,9 +270,10 @@ const lostSchema = z.object({ outcome: z.literal("authority_lost") });
 
 const endedSchema = z.object({ outcome: z.literal("ended") });
 
-export type MatchedResult =
+export type MatchedResult = { readonly changed: boolean } & (
   | { readonly matched: "filled_in" | "not_filled_in" }
-  | { readonly matched: "kept"; readonly savedWithKept: boolean };
+  | { readonly matched: "kept"; readonly savedWithKept: boolean }
+);
 
 export type MatchedOutcome = MatchedResult["matched"];
 
@@ -300,6 +301,7 @@ const storedOutcome = (outcome: RowOutcome) => {
     return {
       ...stored,
       outcome: outcome.matched,
+      changed: outcome.changed,
       ...(outcome.matched === "kept" && {
         saved_with_kept: outcome.savedWithKept,
       }),

@@ -7,7 +7,7 @@ import type { ActingWork, ImportJob } from "./acting-person";
 import type { ActivationRegistry } from "./activation-registry";
 import { canReplace } from "./column-modes";
 import type { AccessPorts, AccessSubject } from "./data-tools-access";
-import { whyNotWritten } from "./field-rights";
+import { whyNotWritten, whyUnfinished } from "./field-rights";
 import { protectionAmong } from "./hold-rule";
 import type { ProtectionOwners } from "./hold-rule";
 import { openCleanFile } from "./import-files";
@@ -40,7 +40,7 @@ import { runImportsStep } from "./job-step";
 import type { OutcomeCode } from "./outcome-codes";
 import { planRefusal } from "./plan-currency";
 import { lookUpRows } from "./row-look-up";
-import { fillInRow, finishAddedRow } from "./row-writer";
+import { fillInRow, finishAddedRow, isResult, isWritten } from "./row-writer";
 import type { FillInOwners, WrittenRow } from "./row-writer";
 import {
   matchedIdentities,
@@ -137,10 +137,13 @@ const personAnswer = z.discriminatedUnion("outcome", [
   z.object({ outcome: z.literal("authority_lost") }),
 ]);
 
-const mayBeWritten = (
-  { lost_fields: lost }: ImportChunkRows,
+const mayHaveSaved = (
+  { lost_fields: lost, resuming = false }: ImportChunkRows,
   { row, isProtected }: RowToWrite,
-) => !isProtected && row.withheld.some((field) => lost.includes(field));
+) =>
+  isProtected
+    ? resuming && row.planned !== "new"
+    : row.withheld.some((field) => lost.includes(field));
 
 const factsOf = (work: ActingWork, { personId }: AccessSubject) =>
   ({
@@ -375,7 +378,7 @@ export function createPeopleImportJob({
 
         const reviewed = reviewedReplacements(chunk, row, identity);
 
-        const known = mayBeWritten(chunk, writing)
+        const known = mayHaveSaved(chunk, writing)
           ? await writtenAmong(
               owners,
               question,
@@ -389,8 +392,17 @@ export function createPeopleImportJob({
             )
           : NOTHING_KNOWN;
 
+        const changed = [...known.values()].some(({ did }) =>
+          did.some((result) => isResult(result) && isWritten(result)),
+        );
+
+        const afterProtection =
+          changed && row.planned !== "new"
+            ? whyUnfinished(chunk, row, known, identity)
+            : "changed_since_check";
+
         const reasonCode = isProtected
-          ? "changed_since_check"
+          ? afterProtection
           : whyNotWritten(chunk, row, known, identity);
 
         if (reasonCode !== undefined) {
@@ -398,7 +410,12 @@ export function createPeopleImportJob({
             outcome:
               row.planned === "new"
                 ? { row: ordinal, reasonCode }
-                : { row: ordinal, matched: "not_filled_in", reasonCode },
+                : {
+                    row: ordinal,
+                    matched: "not_filled_in",
+                    changed,
+                    reasonCode,
+                  },
             isLost: false,
           };
         }
@@ -444,6 +461,7 @@ export function createPeopleImportJob({
           : {
               row,
               matched: "not_filled_in",
+              changed: false,
               reasonCode: "changed_since_check",
             },
     );

@@ -26,6 +26,9 @@ import { TryAgain } from "./parts";
 import { RowList, useRowPages } from "./row-list";
 import type { StepProps } from "./step-props";
 
+const LINK =
+  "rounded-sm font-medium underline underline-offset-4 outline-none focus-visible:ring-3 focus-visible:ring-ring/50";
+
 function OutcomeList({
   view,
   outcome,
@@ -77,7 +80,7 @@ function OutcomeList({
               <TenantLink
                 href={duplicate.path}
                 aria-describedby={`${id}-${row}`}
-                className="rounded-sm font-medium underline underline-offset-4 outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+                className={LINK}
               >
                 {duplicate.nextStep}
               </TenantLink>
@@ -290,6 +293,14 @@ export function Results({
             ),
           ]}
         />
+        {view.peopleLink === undefined ? null : (
+          <TenantLink
+            href={view.peopleLink.path}
+            className={`self-start ${LINK}`}
+          >
+            {RESULT_WORDS.viewPeople}
+          </TenantLink>
+        )}
         <OutcomeRows
           view={view}
           outcome="not_added"

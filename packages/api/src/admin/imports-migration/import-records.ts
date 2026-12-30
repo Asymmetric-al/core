@@ -505,6 +505,8 @@ const foundSchema = z
     reversal_deadline: z.string().nullable(),
     review_deadline: z.string().nullable(),
     review_ended: z.boolean(),
+    people_saved: z.boolean(),
+    rows_kept: z.boolean(),
     started_by_name: z.string().nullable(),
     ...discardFields,
     last_rename: renameSchema,
