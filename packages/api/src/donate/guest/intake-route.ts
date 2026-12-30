@@ -91,10 +91,28 @@ const restartTermsArgsSchema = z.object({
   p_group: z.string(),
 });
 
+const checkoutPaymentArgsSchema = z.object({
+  p_account_organization: z.string().nullable(),
+  p_fund_id: z.string().nullable(),
+  p_host: z.string(),
+  p_intake_id: z.string().nullable(),
+  p_payment_intent: z.string().nullable(),
+  p_key: z.string(),
+  p_missionary_id: z.string().nullable(),
+  p_monthly: z.boolean(),
+  p_user_id: z.string().nullable(),
+});
+
 const checkoutShownTermsArgsSchema = z.object({
   p_host: z.string(),
   p_source_site: z.string().nullable(),
   p_targets: z.json(),
+});
+
+const nameStartArgsSchema = z.object({
+  p_fund_id: z.string().nullable(),
+  p_missionary_id: z.string().nullable(),
+  p_user_id: z.string(),
 });
 
 async function runGuestIntakeRpc(
@@ -141,6 +159,16 @@ async function runGuestIntakeRpc(
       );
     }
 
+    case "checkout_payment_state": {
+      return await client.rpc(
+        "checkout_payment_state",
+        rpcArgs(
+          "checkout_payment_state",
+          checkoutPaymentArgsSchema.parse(args),
+        ),
+      );
+    }
+
     case "checkout_shown_terms": {
       return await client.rpc(
         "checkout_shown_terms",
@@ -169,6 +197,16 @@ async function runGuestIntakeRpc(
       return await client.rpc(
         "recurring_restart_terms",
         restartTermsArgsSchema.parse(args),
+      );
+    }
+
+    case "signed_in_giver_starts_unnamed": {
+      return await client.rpc(
+        "signed_in_giver_starts_unnamed",
+        rpcArgs(
+          "signed_in_giver_starts_unnamed",
+          nameStartArgsSchema.parse(args),
+        ),
       );
     }
 

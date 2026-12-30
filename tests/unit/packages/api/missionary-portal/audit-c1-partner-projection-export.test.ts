@@ -117,7 +117,7 @@ function createCappedClient(tables: Record<string, Row[]>) {
       return strict.from("missionaries");
     }
 
-    if (name === "missionary_own_partners") {
+    if (name === "missionary_supporters") {
       const all = tables.donors ?? [];
       const offset = isNumeric(args?.p_offset) ? args.p_offset : 0;
 
@@ -126,7 +126,7 @@ function createCappedClient(tables: Record<string, Row[]>) {
       return answer(name, all.slice(offset, offset + limit));
     }
 
-    if (name === "missionary_recent_gifts") {
+    if (name === "missionary_supporter_recent_gifts") {
       return answer(
         name,
         (tables.donors ?? []).map(({ id }) => ({
@@ -140,7 +140,7 @@ function createCappedClient(tables: Record<string, Row[]>) {
       );
     }
 
-    if (name === "missionary_named_partners") {
+    if (name === "missionary_supporter_names") {
       return answer(name, tables.donors ?? []);
     }
 
@@ -200,7 +200,7 @@ function createCappedClient(tables: Record<string, Row[]>) {
       return Response.json({ tasks: [], next: null });
     }
 
-    if (name === "rpc/missionary_monthly_support") {
+    if (name === "rpc/missionary_supporter_monthly") {
       const { p_donor_ids } = await parsePostgrestJsonBody(
         init,
         z.object({ p_donor_ids: z.array(z.string()).optional() }),

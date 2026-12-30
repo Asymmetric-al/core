@@ -56,7 +56,7 @@ async function metrics(
   const names =
     role === "staff"
       ? "staff_donor_recipient_anonymity"
-      : "missionary_own_partners";
+      : "missionary_supporter_names";
 
   let lookups = 0;
 
@@ -78,18 +78,20 @@ async function metrics(
             .object({ p_donor_ids: z.array(z.string()) })
             .parse(await request.json());
 
-          const ids = p_donor_ids.filter((id) => id !== "missing").toReversed();
+          const ids = p_donor_ids
+            .filter(
+              (id) => id !== "missing" && (role === "staff" || id !== "hidden"),
+            )
+            .toReversed();
 
           return Response.json(
-            ids.slice(0, MAX_ROWS).map((id) =>
-              role === "staff"
-                ? { id, is_anonymous_to_recipient: id === "hidden" }
-                : {
-                    id,
-                    named_to_worker: id !== "hidden",
-                    donor_is_restricted_party: false,
-                  },
-            ),
+            ids
+              .slice(0, MAX_ROWS)
+              .map((id) =>
+                role === "staff"
+                  ? { id, is_anonymous_to_recipient: id === "hidden" }
+                  : { id },
+              ),
           );
         }
 

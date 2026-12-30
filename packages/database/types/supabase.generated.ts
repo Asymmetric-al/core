@@ -20343,6 +20343,20 @@ export type Database = {
           way_back_host: string;
         }[];
       };
+      checkout_payment_state: {
+        Args: {
+          p_account_organization: string | null;
+          p_fund_id: string | null;
+          p_host: string | null;
+          p_intake_id: string | null;
+          p_key: string | null;
+          p_missionary_id: string | null;
+          p_monthly: boolean | null;
+          p_payment_intent: string | null;
+          p_user_id: string | null;
+        };
+        Returns: string;
+      };
       checkout_shown_terms: {
         Args: {
           p_host: string | null;
@@ -23573,6 +23587,98 @@ export type Database = {
           donor_id: string;
         }[];
       };
+      missionary_supporter_gifts: {
+        Args: { p_donor_id: string | null };
+        Returns: {
+          amount_cents: number;
+          currency: string;
+          gift_date: string;
+          gift_id: string;
+          is_recurring: boolean;
+        }[];
+      };
+      missionary_supporter_monthly: {
+        Args: { p_donor_ids?: string[] | null };
+        Returns: Json;
+      };
+      missionary_supporter_names: {
+        Args: { p_donor_ids: string[] | null };
+        Returns: {
+          avatar_url: string;
+          email: string;
+          id: string;
+          name: string;
+        }[];
+      };
+      missionary_supporter_recent_gifts: {
+        Args: Record<PropertyKey, never>;
+        Returns: {
+          amount_cents: number;
+          currency: string;
+          donor_id: string;
+          gift_date: string;
+          is_recurring: boolean;
+          posted_gift_id: string;
+        }[];
+      };
+      missionary_supporter_recurring: {
+        Args: {
+          p_donor_ids?: string[] | null;
+          p_limit?: number | null;
+          p_tenant: string;
+        };
+        Returns: Json;
+      };
+      missionary_supporter_requests: {
+        Args: Record<PropertyKey, never>;
+        Returns: {
+          access_level: string;
+          created_at: string;
+          donor_avatar_url: string;
+          donor_has_given: boolean;
+          donor_id: string;
+          donor_name: string;
+          donor_named_to_worker: boolean;
+          id: string;
+          status: string;
+          updated_at: string;
+        }[];
+      };
+      missionary_supporter_summary: {
+        Args: { p_month: string | null; p_since: string | null };
+        Returns: Json;
+      };
+      missionary_supporters: {
+        Args: { p_limit?: number | null; p_offset?: number | null };
+        Returns: {
+          anniversary: string;
+          avatar_url: string;
+          birthday: string;
+          can_edit: boolean;
+          contact_wish: string;
+          created_at: string;
+          donor_is_restricted_party: boolean;
+          email: string;
+          first_gift_date: string;
+          frequency: string;
+          has_active_pledge: boolean;
+          id: string;
+          last_gift_date: string;
+          list_mark: string;
+          location: string;
+          mobile: string;
+          name: string;
+          named_to_worker: boolean;
+          organization: string;
+          own_partner: boolean;
+          phone: string;
+          place: number;
+          preferred_contact: string;
+          spouse: string;
+          website: string;
+          work_phone: string;
+        }[];
+      };
       missionary_task_command: {
         Args: {
           p_command_id: string | null;
@@ -26725,6 +26831,14 @@ export type Database = {
           p_step: string | null;
         };
         Returns: Json;
+      };
+      signed_in_giver_starts_unnamed: {
+        Args: {
+          p_fund_id: string | null;
+          p_missionary_id: string | null;
+          p_user_id: string | null;
+        };
+        Returns: boolean;
       };
       signed_in_recurring_gift_for_fund: {
         Args: { p_fund_id: string | null; p_req: Json | null };

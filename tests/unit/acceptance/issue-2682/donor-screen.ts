@@ -5,8 +5,8 @@ import { asCaller, role } from "../issue-2681/wp8a-rest2a-harness";
 import type { Staff } from "../issue-2681/wp8a-rest2a-harness";
 import { supabaseOver } from "./supabase-client";
 
-export async function donorScreen(db: Client, login: Staff) {
-  const { donations } = await getDonorPortalSnapshot({
+export async function donorPortal(db: Client, login: Staff) {
+  const snapshot = await getDonorPortalSnapshot({
     sessionClient: supabaseOver(
       async (sql, values) => await asCaller(db, login, sql, values),
     ),
@@ -25,6 +25,12 @@ export async function donorScreen(db: Client, login: Staff) {
   });
 
   await role(db, null);
+
+  return snapshot;
+}
+
+export async function donorScreen(db: Client, login: Staff) {
+  const { donations } = await donorPortal(db, login);
 
   return donations.map((gift) => ({
     given: gift.amountCents,
