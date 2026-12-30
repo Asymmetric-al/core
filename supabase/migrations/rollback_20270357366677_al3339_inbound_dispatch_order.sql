@@ -12,7 +12,7 @@ DECLARE
                    inbound.support_message_id IS NOT NULL OR (
                      inbound.body_retrieval_status = 'available' AND NOT inbound.review_held
                      AND mail.outcome IN ('attachments_retrieved', 'attachments_failed')
-                     -- Older workers could also own delivery on this exact request.
+                     -- An earlier release could also own delivery on this exact request.
                      AND NOT EXISTS (
                        SELECT 1 FROM public.support_audit_log AS a
                         WHERE a.tenant_id = r.tenant_id AND a.verb = 'inbound_routing_failed'

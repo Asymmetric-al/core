@@ -22,7 +22,7 @@
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 
--- The ownership query from 366666. The worker and both staff operations
+-- The ownership query from 366677. The worker and both staff operations
 -- must agree on the dispatch, including while handoff is unacknowledged.
 CREATE FUNCTION tenant_guard.inbound_processing_dispatch(
   p_tenant_id uuid, p_inbound_email_id uuid, p_linked_id uuid

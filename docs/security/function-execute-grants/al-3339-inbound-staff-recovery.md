@@ -16,4 +16,4 @@ Migration `20270357366678_al3339_inbound_staff_recovery.sql` shares the workerâ€
 
 A new route dispatch resets a failed body fetch to pending and clears its error without changing the attempt count. Reusing a saved route leaves its result intact. The earlier retry command keeps its grants, claims, audit path and attachment keys. It declines another body retry while a saved route or body retry is fetching the message. A retry after exhaustion gets a new dispatch ID even if the previous attempt failed before reaching the provider.
 
-Apply after `20270357366666`. Drain callers of the new functions before applying `rollback_20270357366678_al3339_inbound_staff_recovery.sql`. It restores the previous worker, retry and route-save commands and removes the new functions. No message, audit record, claim or dispatch is deleted.
+Apply after `20270357366677`. Drain callers of the new functions before applying `rollback_20270357366678_al3339_inbound_staff_recovery.sql`. It restores the previous worker, retry and route-save commands and removes the new functions. No message, audit record, claim or dispatch is deleted.
