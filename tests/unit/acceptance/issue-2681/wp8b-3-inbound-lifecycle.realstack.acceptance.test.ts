@@ -3430,7 +3430,7 @@ describe.skipIf(!ADMIN_URL)(
 
     const deliveredInboxes = async () =>
       (
-        await db.query(
+        await db.query<{ inbox_id: string }>(
           "SELECT inbox_id FROM public.support_conversations WHERE tenant_id = $1",
           [active],
         )
