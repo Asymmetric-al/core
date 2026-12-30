@@ -312,10 +312,11 @@ function accessOf(sender: FrozenMailSender | null): ProviderAccess | null {
   }
 
   try {
-    return {
-      apiKey: decryptResendApiKey(refs.storedKey),
-      credentialSha256: refs.credential_sha256,
-    };
+    const apiKey = decryptResendApiKey(refs.storedKey);
+
+    return apiKey.trim()
+      ? { apiKey, credentialSha256: refs.credential_sha256 }
+      : null;
   } catch {
     return null;
   }
@@ -376,6 +377,30 @@ async function submit(
   };
 }
 
+const dueSchema = z.object({
+  rows: z.array(z.object({ id: z.guid(), tenant_id: z.guid() })),
+});
+
+export async function listDueFrozenMail(
+  client: MailClient,
+  purpose: FrozenMailPurpose,
+  sourceKind: string,
+  limit: number,
+) {
+  const result = await callMailCommand(client, {
+    fn: "mail_frozen_due",
+    args: {
+      p_environment: deploymentEnvironment(),
+      p_key_ids: heldMailKeyIds(),
+      p_limit: limit,
+      p_purpose: purpose,
+      p_source_kind: sourceKind,
+    },
+  });
+
+  return dueSchema.parse(result).rows;
+}
+
 export async function deliverFrozenMail(
   client: MailClient,
   record: FrozenMailRecord,
@@ -428,18 +453,25 @@ export async function deliverFrozenMail(
 
   const accepted = answer.answer === "accepted";
 
-  const settled = await callMailCommand(client, {
-    fn: "mail_frozen_settle",
-    args: {
-      p_expected_tenant_id: tenantId,
-      p_id: recordId,
-      p_call: claim.call,
-      p_answer: answer.answer,
-      p_code: accepted ? null : answer.code,
-      p_message_id: accepted ? answer.messageId : null,
-      p_message: accepted ? null : withoutAddress(answer.message),
-    },
-  });
+  const args = {
+    p_expected_tenant_id: tenantId,
+    p_id: recordId,
+    p_call: claim.call,
+    p_answer: answer.answer,
+    p_code: accepted ? null : answer.code,
+    p_message_id: accepted ? answer.messageId : null,
+    p_message: accepted ? null : withoutAddress(answer.message),
+  };
+
+  const settled = await callMailCommand(
+    client,
+    answer.answer === "no_answer" && answer.retryAfterSeconds !== undefined
+      ? {
+          fn: "mail_frozen_settle_after",
+          args: { ...args, p_retry_after_seconds: answer.retryAfterSeconds },
+        }
+      : { fn: "mail_frozen_settle", args },
+  );
 
   return outcomeOf(recordSchema.parse(settled), called);
 }

@@ -16,6 +16,7 @@ const rlsPass = () => ({
   failures: [],
   counts: {
     tenant: 1,
+    bySchema: { public: 1, authz: 0, private: 0, platform: 0 },
     withPolicy: 1,
     listed: 0,
     stale: 0,
@@ -82,6 +83,7 @@ describe("the invalid-index gate", () => {
 
     expect(result.ok).toBe(false);
     expect(result.report).toContain("PASS: tenant RLS catalog gate");
+    expect(result.report).toContain("public 1, authz 0, private 0, platform 0");
     expect(result.report).toContain("PASS: name-collision gate");
     expect(result.report).toContain(
       "FAIL: invalid-index gate: 2 invalid indexes",

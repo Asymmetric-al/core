@@ -6,6 +6,7 @@ import { ImportSteps } from "../../../../apps/admin/features/data-tools/import-p
 import { QueryClientProvider } from "../../../../apps/admin/node_modules/@tanstack/react-query/build/modern/index.js";
 import { NuqsTestingAdapter } from "../../../../apps/admin/node_modules/nuqs/dist/adapters/testing.js";
 import type {
+  ConfirmedAnswer,
   DecidedAnswer,
   ImportAnswer,
   OutcomesAnswer,
@@ -37,7 +38,14 @@ export const CHOICES = {
 } as const;
 
 const FIELDS = [
-  { key: "email", label: "Email", required: false, address: false },
+  {
+    key: "email",
+    label: "Email",
+    required: false,
+    address: false,
+    kind: "email",
+    blankTokens: ["N/A"],
+  },
 ];
 
 export type Prepared = NonNullable<ImportAnswer["prepared"]>;
@@ -45,6 +53,7 @@ export type Prepared = NonNullable<ImportAnswer["prepared"]>;
 export const PREPARED: Prepared = {
   file: readFile(),
   fields: FIELDS,
+  lockedFields: [],
   mapping: {
     headerRow: 1,
     separator: ",",
@@ -55,6 +64,7 @@ export const PREPARED: Prepared = {
         header: "Email",
         empty: false,
         proposed: "email",
+        examples: [],
         field: "email",
       },
     ],
@@ -100,7 +110,14 @@ export const importWith = (
     needsFixing: counts.needs_fixing ?? 0,
   },
   outcomes: NO_OUTCOMES,
+  whatChanged: null,
   confirm: null,
+  confirmUnchecked: false,
+  leftOut: [],
+  notWritten: [],
+  cannotConfirm: null,
+  confirmNote: null,
+  accessEnds: null,
   notice: null,
   prepared: PREPARED,
   ...changes,
@@ -161,6 +178,7 @@ export const pageOf = (
 });
 
 type Body =
+  | ConfirmedAnswer
   | DecidedAnswer
   | ImportAnswer
   | OutcomesAnswer

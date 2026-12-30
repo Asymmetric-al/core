@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import type { Json } from "@asym/database/types";
+import type { Json, JsonObject } from "@asym/database/types";
 
 import { createImportCommands } from "../../../../packages/api/src/admin/imports-migration/import-commands";
 import type {
@@ -15,6 +15,7 @@ import type {
   DuplicateLink,
   DuplicateQuestion,
   FilePart,
+  FoundWrite,
   ImportedPerson,
   ImportOwners,
   MatchAnswer,
@@ -132,11 +133,14 @@ export interface World extends SwitchWorld {
   readonly replaceStaff: (tenantId: string) => Promise<void>;
   readonly endAssignment: (tenantId: string) => Promise<void>;
   readonly heldRows: (importId: string) => Promise<readonly StoredHold[]>;
+  readonly agePlan: (importId: string, hours: number) => Promise<void>;
+  readonly loseUpload: (importId: string) => Promise<void>;
   readonly duplicates: (
     importId: string,
   ) => Promise<readonly StoredDuplicate[]>;
   readonly recorded: () => Promise<Json>;
   readonly startFirstImporter: (tenantId: string) => Promise<void>;
+  readonly endFirstImporter: (tenantId: string) => Promise<void>;
 }
 
 export async function* bodyOf(content: string | Uint8Array) {
@@ -165,6 +169,8 @@ interface OwnerAnswers {
   staff?: ((recordId: string) => boolean) | undefined;
   deceased?: ((recordId: string) => boolean) | undefined;
   audit?: ((matches: readonly RestrictedMatch[]) => void) | undefined;
+  mayEdit?: ((field: string, person: string) => boolean) | undefined;
+  wrote?: ((identity: string) => FoundWrite | undefined) | undefined;
 }
 
 const CHANGED = {
@@ -202,6 +208,12 @@ export function ownerDoubles(
 
   const answers: OwnerAnswers = {};
   const crm = createPeopleOwner(bound);
+
+  crm.hooks.isProtected = (id, viewer) =>
+    !cameFrom.has(id) &&
+    (answers.staff?.(id) === true ||
+      answers.deceased?.(id) === true ||
+      answers.sight?.(id, viewer).sight === "hidden");
 
   const matchDouble: ImportMatch = async ({ people: wanted }) => {
     matched.push(...wanted);
@@ -293,6 +305,13 @@ export function ownerDoubles(
         policyRevision,
         fields,
       }),
+    mayEditFields: async ({ actingPerson, fields: wanted }) => {
+      await Promise.resolve();
+
+      return wanted.map(
+        (field) => answers.mayEdit?.(field, actingPerson.personId) ?? true,
+      );
+    },
     findPeople: async ({ people: wanted }) => {
       searched.push(...wanted);
       await Promise.resolve();
@@ -394,6 +413,25 @@ export function ownerDoubles(
       );
     },
     ...crm.ports,
+    writesOf: async ({ actingPerson: { tenantId }, identities }) => {
+      await Promise.resolve();
+
+      return identities.map((identity): FoundWrite => {
+        const added = people.get(`${tenantId}/${identity}`);
+
+        return (
+          answers.wrote?.(identity) ??
+          (added === undefined
+            ? crm.wrote(`${tenantId}/${identity}`)
+            : {
+                outcome: "written",
+                personId: added,
+                requested: 1,
+                did: ["added"],
+              })
+        );
+      });
+    },
   };
 
   return {
@@ -496,6 +534,18 @@ export function stage(
     }
   };
 
+  const limit = (key: DataToolsKey, endsAt: Date) => {
+    const tenantId = A;
+    take(key);
+    grants.push({
+      key,
+      grant: module12.grant(world.personOf(tenantId), key, {
+        tenantId,
+        endsAt,
+      }),
+    });
+  };
+
   const commands = createImportCommands(ports);
   const box = outbox();
 
@@ -526,6 +576,7 @@ export function stage(
     caller,
     permissions: module12,
     take,
+    limit,
     handToColleague,
   };
 }
@@ -724,7 +775,7 @@ export const MATCHES = [
   { column: 1, field: "first_name" },
   { column: 2, field: "last_name" },
   { column: 3, field: "email" },
-  { column: 4, field: null },
+  { column: 4, field: null, reason: "not_needed" },
 ];
 
 export async function toColumns(
@@ -769,3 +820,19 @@ export async function toReview(
 export const turnOn = async (world: World, tenantId = world.A) => {
   await switchOn(world, tenantId, "people_import");
 };
+
+export async function pressConfirm(
+  world: Stage,
+  importId: string,
+  changes: JsonObject = {},
+) {
+  const { plan, revision } = await readImport(world, importId);
+
+  return await world.commands.confirm(world.caller(), {
+    operationId: randomUUID(),
+    importId,
+    planRevision: plan?.revision ?? 1,
+    expectedRevision: revision,
+    ...changes,
+  });
+}

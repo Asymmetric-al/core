@@ -161,6 +161,7 @@ export const confirm = withImportsOperation(
   async ({ auth, request, sessionClient }) =>
     await handlers().confirm({
       subject: accessSubject(auth),
+      assignment: reviewPerson(auth),
       request,
       client: sessionClient,
     }),

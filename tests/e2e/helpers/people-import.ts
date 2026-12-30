@@ -112,6 +112,8 @@ interface SentPart {
   readonly headers: Readonly<Record<string, string>>;
 }
 
+const subjectOf = z.object({ subject: z.object({ type: z.string() }) });
+
 const boundAddress = z.object({ port: z.number() });
 
 const SENT_HEADERS = /^(?:accept|content-type|cookie|origin|x-import-.*)$/;
@@ -272,14 +274,24 @@ export async function serveImports(
     return importAnswer.parse(await response.json()).name ?? "";
   };
 
-  const finishFiles = async () => {
+  const finishOnly = async (own: typeof s.fileJob) => {
     await Promise.all(waiting.splice(0).map(async (task) => await task()));
-    await drain(s.world.work, s.fileJob, box);
+    const sent = box.events.splice(0);
+
+    const isOwn = ({ data }: (typeof sent)[number]) =>
+      subjectOf.parse(data).subject.type === own.subjectType;
+
+    box.events.push(...sent.filter((event) => isOwn(event)));
+    await drain(s.world.work, own, box);
+    box.events.push(...sent.filter((event) => !isOwn(event)));
+  };
+
+  const finishFiles = async () => {
+    await finishOnly(s.fileJob);
   };
 
   const finishChecks = async () => {
-    await Promise.all(waiting.splice(0).map(async (task) => await task()));
-    await drain(s.world.work, s.planJob, box);
+    await finishOnly(s.planJob);
   };
 
   const arrives = async (name: Request) => {

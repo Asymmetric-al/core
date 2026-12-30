@@ -1,5 +1,3 @@
-import { randomUUID } from "node:crypto";
-
 import type { JsonObject } from "@asym/database/types";
 import { beforeEach, describe, expect, it } from "vitest";
 
@@ -17,6 +15,7 @@ import {
   target,
   toColumns,
   turnOn,
+  pressConfirm,
 } from "../issue-2557/harness";
 import type { Stage, World } from "../issue-2557/harness";
 import {
@@ -130,7 +129,7 @@ export function describeTogether(
           ...target(mapped),
           columns: [
             { column: 1, field: "first_name" },
-            { column: 2, field: null },
+            { column: 2, field: null, reason: "not_needed" },
             {
               column: 3,
               field: "tested",
@@ -142,7 +141,7 @@ export function describeTogether(
                 ...given,
               },
             },
-            { column: 4, field: null },
+            { column: 4, field: null, reason: "not_needed" },
           ],
           ...(kind === "source_id" && { source: { name: "Sitestacker" } }),
           ...(["address", "postal_code"].includes(kind) && {
@@ -161,7 +160,9 @@ export function describeTogether(
 
       return {
         parts: Math.ceil(content.length / PART_BYTES),
-        columns: view.prepared?.mapping?.columns,
+        columns: view.prepared?.mapping?.columns.map((column) =>
+          column.header === "Note" ? { ...column, examples: [] } : column,
+        ),
         waits: first.outcome === "refused" ? first.code : null,
         plan,
         problems: await s.queries.readProblems(s.caller(), { importId: id }),
@@ -257,7 +258,7 @@ export function describeTogether(
                 field: "opted_in",
                 rules: { dateFormat: "year_first" },
               },
-              { column: 6, field: null },
+              { column: 6, field: null, reason: "not_needed" },
             ],
             source: { name: "Sitestacker" },
           }),
@@ -265,11 +266,7 @@ export function describeTogether(
 
         const { id } = await checkRows(s, target(confirmed));
 
-        const sent = await s.commands.confirm(s.caller(), {
-          operationId: randomUUID(),
-          importId: id,
-          planRevision: 1,
-        });
+        const sent = await pressConfirm(s, id, { planRevision: 1 });
 
         if (sent.outcome === "refused" || sent.job === undefined) {
           throw new Error("Confirm gave no job");

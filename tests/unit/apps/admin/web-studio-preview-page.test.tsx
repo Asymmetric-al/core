@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import { pageVideo } from "../../../fixtures/existing-page-text";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import {
   afterEach,
@@ -318,6 +319,28 @@ const FILLED_BLOCKS = {
     },
     expectText: ["Call headline", "Call copy", "Call button"],
   },
+  cards: {
+    block: {
+      blockType: "cards",
+      heading: "Our partners",
+      introduction: "Find a project",
+      items: [
+        {
+          title: "Together",
+          text: "Read our story",
+          buttonLabel: "Learn more",
+          buttonHref: "/story",
+        },
+      ],
+    },
+    expectText: [
+      "Our partners",
+      "Find a project",
+      "Together",
+      "Read our story",
+      "Learn more",
+    ],
+  },
   faq: {
     block: {
       blockType: "faq",
@@ -421,6 +444,14 @@ describe("Web Studio private preview page", () => {
     await renderPreview();
     expect(previewPage).toHaveProperty("metadata.title", "Draft preview");
     expect(screen.getByText("Private preview")).toBeTruthy();
+    expect(previewPage).toHaveProperty("metadata.robots", {
+      index: false,
+      follow: false,
+    });
+    expect(screen.getByRole("note").textContent).toContain("not public");
+    expect(screen.getByRole("note").textContent).toContain(
+      "what anyone will see",
+    );
     expect(screen.getByRole("note").textContent).toContain(
       "latest saved version",
     );
@@ -537,6 +568,37 @@ describe("Web Studio private preview page", () => {
       expect(screen.queryByRole("button", { name: "Closed" })).toBeNull();
       expect(screen.getByRole("button", { name: "Partner" })).toBeTruthy();
       expect(screen.queryByText(note)).toBeNull();
+    });
+
+    it("removes only the closed card link and keeps the neighboring card", async () => {
+      openFunds = new Set([OTHER_FUND]);
+      fixture.findByID.mockResolvedValue({
+        ...draft(),
+        layout: [
+          {
+            blockType: "cards",
+            items: [
+              {
+                title: "Closed",
+                text: "A",
+                buttonLabel: "Give",
+                buttonHref: "/give",
+              },
+              {
+                title: "Open",
+                text: "B",
+                buttonLabel: "Help",
+                buttonHref: `/checkout?fund_id=${OTHER_FUND}`,
+              },
+            ],
+          },
+        ],
+      });
+      await renderPreview();
+      expect(screen.getByText("Closed")).toBeTruthy();
+      expect(screen.queryByRole("button", { name: "Give" })).toBeNull();
+      expect(screen.getByRole("button", { name: "Help" })).toBeTruthy();
+      expect([...fundReads].sort()).toEqual([FUND, OTHER_FUND].sort());
     });
 
     it("hides every button to a closed fund, however it is written, and keeps the block and the other buttons", async () => {
@@ -823,6 +885,8 @@ describe("Web Studio private preview page", () => {
     // types included: it filters and dispatches nothing itself.
     await renderPreview(registry);
     expect(registry).toHaveBeenCalledOnce();
+    expect(screen.getByText(/cannot show.*carousel/i)).toBeTruthy();
+    expect(screen.queryByText("Unknown type")).toBeNull();
 
     const handed = z
       .array(z.object({ blockType: z.string() }))
@@ -854,7 +918,128 @@ describe("Web Studio private preview page", () => {
     ).toBeTruthy();
   });
 
-  it("says so when a draft has no previewable content", async () => {
+  const video = pageVideo("A library visit");
+
+  it("does not warn about an empty Body text editor under a section", async () => {
+    fixture.findByID.mockResolvedValue({
+      id: "page-1",
+      title: "Library",
+      legacyContentFallback: true,
+      content: {
+        root: {
+          type: "root",
+          children: [
+            { type: "paragraph", children: [{ type: "text", text: "" }] },
+          ],
+        },
+      },
+      layout: [{ blockType: "hero", headline: "Our reading group" }],
+    });
+    await renderPreview();
+    expect(screen.getByText("Our reading group")).toBeTruthy();
+    expect(screen.queryByText(/Body text/i)).toBeNull();
+  });
+
+  it.each([true, false])(
+    "explains why sections replace Body text with fallback=%s",
+    async (legacyContentFallback) => {
+      fixture.findByID.mockResolvedValue({
+        id: "page-1",
+        title: "Library",
+        legacyContentFallback,
+        content: { root: { type: "root", children: [video] } },
+        layout: [
+          {
+            blockType: "rich-text",
+            body: {
+              root: {
+                type: "root",
+                children: [pageVideo("In a section", "vimeo")],
+              },
+            },
+          },
+        ],
+      });
+      await renderPreview();
+      expect(screen.getByText("In a section")).toBeTruthy();
+      expect(screen.queryByText("A library visit")).toBeNull();
+      expect(
+        screen.getByText(/copy.*Body text.*Rich Text section/i),
+      ).toBeTruthy();
+      expect(
+        screen.getAllByRole("button", { name: /Play video/ }),
+      ).toHaveLength(1);
+    },
+  );
+
+  it("explains how to include Body text when the setting is off and there are no sections", async () => {
+    fixture.findByID.mockResolvedValue({
+      id: "page-1",
+      title: "Library",
+      legacyContentFallback: false,
+      content: { root: { type: "root", children: [video] } },
+      layout: [],
+    });
+    await renderPreview();
+    expect(
+      screen.getByText(/Use body text when there are no sections/),
+    ).toBeTruthy();
+    expect(screen.queryByText("A library visit")).toBeNull();
+    expect(screen.queryByText(/no previewable/)).toBeNull();
+  });
+
+  describe.each(["body", "section"])("video in the %s", (placement) => {
+    async function show(...children: object[]) {
+      const content = { root: { type: "root", version: 1, children } };
+
+      fixture.findByID.mockResolvedValue({
+        id: "page-1",
+        title: "Library",
+        _status: "draft",
+        ...(placement === "body"
+          ? { content, legacyContentFallback: true }
+          : { layout: [{ blockType: "rich-text", body: content }] }),
+      });
+
+      await renderPreview();
+    }
+
+    it("describes the video without enabling the player or a provider link", async () => {
+      await show(video);
+      expect(screen.getByText("A library visit")).toBeTruthy();
+      expect(
+        screen.getByText(
+          "Plays from YouTube: https://www.youtube.com/watch?v=Qx9_rBdf-H0",
+        ),
+      ).toBeTruthy();
+      const play = screen.getByRole("button", { name: /Play video/ });
+      expect(play.getAttribute("aria-disabled")).toBe("true");
+      play.focus();
+      expect(document.activeElement).toBe(play);
+      fireEvent.click(play);
+      expect(
+        document.querySelector("article iframe, article a[href*=youtube]"),
+      ).toBeNull();
+    });
+
+    it("shows the repair in place of text with a broken video", async () => {
+      await show({ ...video, start: -1 });
+      expect(screen.getByText(/Add the video again/)).toBeTruthy();
+      expect(screen.queryByRole("button", { name: /Play video/ })).toBeNull();
+    });
+
+    it("explains where to put a second video", async () => {
+      await show(video, video);
+      expect(
+        screen.getByText(
+          "Use one video here. For more videos, put one in each Rich Text section and copy any Body text into those sections before publishing.",
+        ),
+      ).toBeTruthy();
+      expect(screen.queryByText("A library visit")).toBeNull();
+    });
+  });
+
+  it("distinguishes an unsupported section from an empty draft", async () => {
     fixture.findByID.mockResolvedValue({
       id: "page-1",
       title: "Empty",
@@ -863,6 +1048,15 @@ describe("Web Studio private preview page", () => {
     });
     await renderPreview();
     expect(screen.queryByText("Unknown")).toBeNull();
+    expect(screen.getByText(/cannot show.*carousel/i)).toBeTruthy();
+    cleanup();
+    fixture.findByID.mockResolvedValue({
+      id: "page-1",
+      title: "Empty",
+      _status: "draft",
+      layout: [],
+    });
+    await renderPreview();
     expect(
       screen.getByText(
         "This draft has no previewable rich-text or layout content yet.",

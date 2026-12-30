@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 
 import type { Client } from "pg";
+import { expect } from "vitest";
 import { z } from "zod";
 
 import {
@@ -9,6 +10,7 @@ import {
   LEDGER,
   TABLE,
 } from "../issue-2547/database-world";
+import type { Answer } from "../issue-2547/harness";
 import { dataToolsTestSchema } from "../shared/data-tools-commands";
 import { staffTenant } from "../issue-2552/harness";
 import type { Arguments, Caller } from "../issue-2552/harness";
@@ -29,6 +31,7 @@ export const RECORDS = [
   "held_rows",
   "row_outcomes",
   "row_duplicates",
+  "left_out_fields",
 ].map((name) => `public.imports_migration_${name}`);
 
 const SWEEP_RECORDS = [
@@ -144,6 +147,47 @@ export async function callAs(
   }
 }
 
+export type Step = (client: Client) => Promise<Answer>;
+
+export async function inOrder(
+  {
+    first,
+    second,
+    watcher,
+  }: {
+    readonly first: Client;
+    readonly second: Client;
+    readonly watcher: Client;
+  },
+  one: Step,
+  other: Step,
+): Promise<readonly [Answer, Answer]> {
+  const { rows } = await second.query("select pg_backend_pid() as pid");
+  const { pid } = z.object({ pid: z.number() }).parse(rows[0]);
+
+  await first.query("begin");
+  const answer = await one(first);
+  await second.query("begin");
+  const waiting = other(second);
+
+  await expect
+    .poll(async () => {
+      const blocked = await watcher.query(
+        "select cardinality(pg_blocking_pids($1)) as blockers",
+        [pid],
+      );
+
+      return z.object({ blockers: z.number() }).parse(blocked.rows[0]).blockers;
+    })
+    .toBeGreaterThan(0);
+
+  await first.query("commit");
+  const late = await waiting;
+  await second.query("commit");
+
+  return [answer, late];
+}
+
 const trailSchema = z.array(
   z.object({
     tenant_id: z.string(),
@@ -234,6 +278,47 @@ const outcomesSchema = z.array(
   }),
 );
 
+export async function withoutTriggers(
+  db: Client,
+  tables: readonly string[],
+  task: () => Promise<void>,
+) {
+  const { rows } = await db.query(
+    `select tgrelid::regclass::text as table, quote_ident(tgname) as name, tgenabled = 'A' as always
+       from pg_trigger where not tgisinternal and tgrelid = any ($1::regclass[])`,
+    [tables],
+  );
+
+  const triggers = z
+    .array(
+      z.object({ table: z.string(), name: z.string(), always: z.boolean() }),
+    )
+    .parse(rows);
+
+  for (const { table, name } of triggers) {
+    await db.query(`alter table ${table} disable trigger ${name}`);
+  }
+
+  await task();
+
+  for (const { table, name, always } of triggers) {
+    await db.query(
+      `alter table ${table} enable ${always ? "always " : ""}trigger ${name}`,
+    );
+  }
+}
+
+export async function agePlan(db: Client, importId: string, hours: number) {
+  const imports = "public.imports_migration_imports";
+
+  await withoutTriggers(db, [imports], async () => {
+    await db.query(
+      `update ${imports} set plan_started_at = plan_started_at - make_interval(hours => $2) where id = $1`,
+      [importId, hours],
+    );
+  });
+}
+
 export async function realWorld(
   db: Client,
   { commits = false }: { readonly commits?: boolean } = {},
@@ -307,17 +392,25 @@ export async function realWorld(
   const { world: work } = databaseWorld(db, A, B);
   let last: Promise<unknown> = Promise.resolve();
 
+  const onConnection = <T>(query: () => Promise<T>) => {
+    const turn = last.then(query);
+    last = turn;
+
+    return turn;
+  };
+
   return {
     A,
     B,
     operatorId,
     requests: new Map(),
-    work: commits
-      ? work
-      : {
-          ...work,
-          rpc: async (name, args) => await asServiceWithin(db, name, args),
-        },
+    work: {
+      ...work,
+      rpc: (name, args) =>
+        onConnection(() =>
+          commits ? work.rpc(name, args) : asServiceWithin(db, name, args),
+        ),
+    },
     outcomes: async (importId) => {
       const { rows } = await db.query(
         `select row_number, outcome, reason_code, added_record_id
@@ -397,6 +490,26 @@ export async function realWorld(
       return trailSchema.parse(rows);
     },
     evidence: async () => await Promise.resolve([]),
+    loseUpload: async (importId) => {
+      const uploads = "public.imports_migration_uploads";
+
+      await withoutTriggers(db, [uploads], async () => {
+        await db.query(`delete from ${uploads} where import_id = $1`, [
+          importId,
+        ]);
+      });
+    },
+    agePlan: async (importId, hours) => {
+      if (commits) {
+        await db.query("begin");
+      }
+
+      await agePlan(db, importId, hours);
+
+      if (commits) {
+        await db.query("commit");
+      }
+    },
     recorded: async () => {
       const tables = [];
 
@@ -414,12 +527,14 @@ export async function realWorld(
     startFirstImporter: async (tenant) => {
       await addBatch(db, staffOf(tenant));
     },
-    backend: async (caller, name, args) => {
-      const turn = last.then(async () => await rpc(caller, name, args));
-      last = turn;
-
-      return await turn;
+    endFirstImporter: async (tenant) => {
+      await db.query(
+        "update private.import_batches set state = 'committed', phase = null, committed_at = now(), reverse_until = now() + interval '30 days' where tenant_id = $1",
+        [tenant],
+      );
     },
+    backend: (caller, name, args) =>
+      onConnection(() => rpc(caller, name, args)),
   };
 }
 
@@ -477,18 +592,6 @@ export async function removeWorld(db: Client, { A, B, operatorId }: RealWorld) {
     ]);
   }
 
-  const { rows } = await db.query(
-    `select tgrelid::regclass::text as table, quote_ident(tgname) as name, tgenabled = 'A' as always
-       from pg_trigger where not tgisinternal and tgrelid = any ($1::regclass[])`,
-    [[...tables, GLOBAL_EVIDENCE, SWEEP_SETTINGS]],
-  );
-
-  const triggers = z
-    .array(
-      z.object({ table: z.string(), name: z.string(), always: z.boolean() }),
-    )
-    .parse(rows);
-
   const { rows: members } = await db.query(
     "select user_id from authz.memberships where tenant_id = any ($1::uuid[])",
     [tenants],
@@ -504,25 +607,26 @@ export async function removeWorld(db: Client, { A, B, operatorId }: RealWorld) {
 
   await db.query("begin");
 
-  for (const { table, name } of triggers) {
-    await db.query(`alter table ${table} disable trigger ${name}`);
-  }
+  await withoutTriggers(
+    db,
+    [...tables, GLOBAL_EVIDENCE, SWEEP_SETTINGS],
+    async () => {
+      for (const table of tables) {
+        await db.query(
+          `delete from ${table} where tenant_id = any ($1::uuid[])`,
+          [tenants],
+        );
+      }
 
-  for (const table of tables) {
-    await db.query(`delete from ${table} where tenant_id = any ($1::uuid[])`, [
-      tenants,
-    ]);
-  }
+      await db.query(`delete from ${GLOBAL_EVIDENCE} where operator_id = $1`, [
+        operatorId,
+      ]);
 
-  for (const table of [GLOBAL_EVIDENCE, SWEEP_SETTINGS]) {
-    await db.query(`delete from ${table} where operator_id = $1`, [operatorId]);
-  }
-
-  for (const { table, name, always } of triggers) {
-    await db.query(
-      `alter table ${table} enable ${always ? "always " : ""}trigger ${name}`,
-    );
-  }
+      await db.query(`delete from ${SWEEP_SETTINGS} where operator_id = $1`, [
+        operatorId,
+      ]);
+    },
+  );
 
   await db.query("delete from authz.platform_operators where user_id = $1", [
     operatorId,

@@ -297,6 +297,7 @@ jobs:
         env:
           CI: "1"
           PLAYWRIGHT_REUSE_EXISTING_SERVER: "0"
+          PUBLIC_RELEASE_REPLAY_DB_URL: ${{ env.REPLAY_DATABASE_URL }}
         run: bun run test:e2e:public-release
       - &auth-logs
         name: Show Auth logs on failure
@@ -342,10 +343,13 @@ jobs:
         env:
           CI: "1"
           CMS_LOCAL_STRICT: "1"
+          DEMO_ADMIN_EMAIL: "demo-owner@givehope.test"
+          DEMO_PASSWORD: "demo-password"
           PLAYWRIGHT_REUSE_EXISTING_SERVER: "0"
         run: >-
           bun run test:e2e:auth-mail
           tests/e2e/cms-local-happy-path.spec.ts
+          tests/e2e/cms-scope.local.spec.ts
           tests/e2e/auth-sign-in-through-core.spec.ts
           tests/e2e/auth-signup-confirmation.spec.ts
           tests/e2e/auth-worker-not-set-up.spec.ts

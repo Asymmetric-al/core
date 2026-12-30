@@ -8,6 +8,7 @@ const repoRoot = path.resolve(__dirname, "..", "..");
 const bannedApiRouteImports = [
   "@asym/database/supabase/admin",
   "@asym/database/supabase/server",
+  "@asym/database/supabase/anonymous",
   "@asym/database/supabase/client",
   "@supabase/ssr",
   "@supabase/supabase-js",
@@ -29,6 +30,7 @@ const PRODUCT_SCAN_ROOTS = ["apps", "packages"];
 export const BROWSER_CLIENT_LOADS = Object.freeze({
   followed: Object.freeze([
     "createBrowserClient named on any line",
+    "the anonymous server client in a client module",
     "the former client module, @asym/database/supabase or /client, named on any line in any quotes",
     "a value import of @supabase/* in a client module, over one line or several, comments before from included",
     "a side-effect import of @supabase/* in a client module",
@@ -48,8 +50,10 @@ export const BROWSER_CLIENT_LOADS = Object.freeze({
 const CLIENT_DIRECTIVE =
   /^(?:\s|\/\/[^\n]*\n|\/\*[\s\S]*?\*\/)*["']use client["']/;
 
-const BROWSER_CLIENT_LINE =
+const RETIRED_CLIENT_LINE =
   /\bcreateBrowserClient\b|@asym\/database\/supabase(?:\/client|["'`])/;
+
+const BROWSER_CLIENT_LINE = /@asym\/database\/supabase\/anonymous\b/;
 
 const UP_TO_FROM = String.raw`(?:[^;/]|\/(?![/*])|\/\/[^\n]*\n|\/\*[\s\S]*?\*\/)*?\bfrom`;
 const SUPABASE_SPECIFIER = String.raw`\s*["'\x60]@supabase\/`;
@@ -313,13 +317,18 @@ export function collectAppSupabaseViolationsFromSource(relativePath, source) {
 export function collectBrowserClientViolationsFromSource(relativePath, source) {
   const lines = source.split(/\r?\n/);
 
+  const client = CLIENT_DIRECTIVE.test(source);
+
   const flagged = new Set(
     lines.flatMap((line, index) =>
-      BROWSER_CLIENT_LINE.test(line) ? [index] : [],
+      RETIRED_CLIENT_LINE.test(line) ||
+      (client && BROWSER_CLIENT_LINE.test(line))
+        ? [index]
+        : [],
     ),
   );
 
-  if (CLIENT_DIRECTIVE.test(source)) {
+  if (client) {
     for (const pattern of CLIENT_MODULE_SUPABASE_LOADS) {
       for (const match of source.matchAll(pattern)) {
         flagged.add(source.slice(0, match.index).split("\n").length - 1);

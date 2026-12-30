@@ -8,85 +8,16 @@ import type { HeaderRead } from "./header-reads";
 import { answered as answeredToJob } from "./import-job-records";
 import type { Anchor, Reply } from "./import-job-records";
 import type { SealedFile } from "./import-owners";
-import {
-  answered,
-  FILE_TYPES,
-  savedSchema,
-  SEPARATORS,
-} from "./import-records";
+import { answered, savedSchema } from "./import-records";
 import type { EditTarget } from "./import-records";
-import { outcomeCode } from "./outcome-codes";
 import type { OutcomeCode } from "./outcome-codes";
 import { refuse } from "./source-binding-ports";
 import type { Refused } from "./source-binding-ports";
+import { FILE_STATES, fileSchema } from "./stored-file";
+import type { ReadEncoding, StoredFile } from "./stored-file";
 import { identifier } from "./telemetry";
 
-const FILE_STATES = [
-  "receiving",
-  "cancelled",
-  "waiting",
-  "clean",
-  "refused",
-  "infected",
-] as const;
-
-const TEXT_ENCODINGS = [
-  "utf-8",
-  "utf-16le",
-  "utf-16be",
-  "windows-1252",
-] as const;
-
-const count = z.int().nonnegative();
-
-const fileSchema = z
-  .object({
-    tenant_id: z.guid(),
-    id: z.guid(),
-    import_revision: z.int().positive(),
-    state: z.enum(FILE_STATES),
-    file_type: z.enum(FILE_TYPES),
-    file_bytes: count,
-    received_bytes: count,
-    profile_id: z.string(),
-    profile_version: z.string(),
-    file_sha256: z.string().nullable(),
-    generation: z.string().nullable(),
-    read_revision: z.int().positive().nullable(),
-    read_for: z.guid().nullable(),
-    read_stopped: outcomeCode.catch("unexpected_failure").nullable(),
-    separator: z.enum(SEPARATORS).nullable(),
-    text_encoding: z.enum(TEXT_ENCODINGS).nullable(),
-    encoding_confirmed: z.boolean(),
-    row_count: count.nullable(),
-    column_ends: z.array(count).nullable(),
-    samples: z.array(z.string()).nullable(),
-  })
-  .transform((row) => ({
-    tenantId: row.tenant_id,
-    id: row.id,
-    importRevision: row.import_revision,
-    state: row.state,
-    type: row.file_type,
-    sizeBytes: row.file_bytes,
-    receivedBytes: row.received_bytes,
-    profile: { id: row.profile_id, version: row.profile_version },
-    digest: row.file_sha256,
-    generation: row.generation,
-    readRevision: row.read_revision,
-    readFor: row.read_for,
-    stopped: row.read_stopped ?? undefined,
-    separator: row.separator ?? undefined,
-    encoding: row.text_encoding ?? undefined,
-    encodingConfirmed: row.encoding_confirmed,
-    rowCount: row.row_count ?? undefined,
-    columnEnds: row.column_ends ?? undefined,
-    samples: row.samples ?? undefined,
-  }));
-
-export type StoredFile = Readonly<z.output<typeof fileSchema>>;
-
-export type ReadEncoding = (typeof TEXT_ENCODINGS)[number];
+export type { StoredFile } from "./stored-file";
 
 const uploadSchema = savedSchema.extend({ upload: fileSchema });
 
@@ -99,7 +30,7 @@ const foundSchema = z.object({
   tenant_id: z.guid(),
   import_revision: z.int().positive(),
   file_id: z.guid().nullable(),
-  header_counts: z.record(z.string(), count),
+  header_counts: z.record(z.string(), z.int().nonnegative()),
   file: fileSchema.nullable(),
   reading: z.boolean(),
 });
@@ -109,6 +40,14 @@ const headerSchema = z.object({
   tenant_id: z.guid(),
   judged: z.literal(true),
   header: headerReadSchema.nullable(),
+  previous: z.array(
+    z.object({
+      column: z.int().positive(),
+      header: z.string(),
+      field: z.string().nullable(),
+      restrictionField: z.string().optional(),
+    }),
+  ),
 });
 
 export interface NewFile {
@@ -257,7 +196,11 @@ export function createFileRecords(client: RpcClient, tenantId: string) {
       { id, readRevision }: Pick<StoredFile, "id" | "readRevision">,
       headerRow: number,
     ): Promise<
-      | { readonly outcome: "found"; readonly header: HeaderRead | null }
+      | {
+          readonly outcome: "found";
+          readonly header: HeaderRead | null;
+          readonly previous: z.output<typeof headerSchema>["previous"];
+        }
       | Refused
     > => {
       const found = answered(
@@ -277,7 +220,7 @@ export function createFileRecords(client: RpcClient, tenantId: string) {
       }
 
       return found.tenant_id === tenantId
-        ? { outcome: "found", header: found.header }
+        ? { outcome: "found", header: found.header, previous: found.previous }
         : refuse("unexpected_failure");
     },
 

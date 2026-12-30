@@ -1,4 +1,6 @@
+import type { LeftOutReason } from "@asym/api/admin/imports-migration/column-labels";
 import {
+  confirmedAnswer,
   decidedAnswer,
   ENDS_THE_UPLOAD,
   FILE_BUCKET,
@@ -82,6 +84,7 @@ type Body = Readonly<
     | null
     | undefined
     | readonly ColumnChoice[]
+    | readonly string[]
     | ImportSource
   >
 >;
@@ -117,6 +120,8 @@ export interface ColumnChoice {
   readonly column: number;
   readonly field: string | null;
   readonly rules?: GivenRules;
+  readonly chosen?: true;
+  readonly reason?: LeftOutReason;
 }
 
 export const readKinds = async (signal: AbortSignal) =>
@@ -357,11 +362,19 @@ export const checkRows = async ({ importId, ...edit }: Edit) =>
   await post(`${importRoute(importId)}/plan`, { ...edit });
 
 export const confirmImport = async (
-  importId: string,
-  operationId: string,
+  { importId, ...edit }: Edit,
   planRevision: number,
+  notWritten: readonly string[],
 ) =>
-  await post(`${importRoute(importId)}/confirm`, { operationId, planRevision });
+  await writeRoute(
+    () =>
+      ownApiFetch(`${importRoute(importId)}/confirm`, {
+        ...jsonOf({ ...edit, planRevision, notWritten }),
+        method: "POST",
+      }),
+    confirmedAnswer,
+    CHANGE_FAILED,
+  );
 
 export const isOutage = (error: Error): boolean =>
   !(error instanceof RefusedWriteError) || error.status >= 500;

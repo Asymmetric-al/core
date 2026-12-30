@@ -173,7 +173,7 @@ test("the donor portal renders in the donor membership's scope and its own-API c
  * hydrated that link. The portal's own read carries its scope, as the first
  * case proves, and so does this page's, a moment before the click.
  */
-test("leaving the portal for the public checkout loads one new document, whose own-API requests carry no scope", async ({
+test("leaving the scoped portal opens one checkout document without scope markers or a sign-in read", async ({
   page,
 }) => {
   const { ok, status } = await installDemoSessionInBrowser(page, "donor");
@@ -226,20 +226,6 @@ test("leaving the portal for the public checkout loads one new document, whose o
     await route.fulfill({ response, json: snapshot });
   });
 
-  // Every config read the checkout makes, with every header it carried:
-  // none in this state, one with a real login (two under StrictMode).
-  const configHeaders: Record<string, string>[] = [];
-  await page.route("**/api/checkout/config", async (route) => {
-    if (route.request().method() !== "POST") {
-      await route.continue();
-
-      return;
-    }
-
-    configHeaders.push(await route.request().allHeaders());
-    await route.fulfill({ json: {} });
-  });
-
   const log = logRequests(page, ["/checkout", "/api/checkout/config"]);
   const ownApi = logOwnApiCallsOfMainDocument(page);
 
@@ -264,7 +250,7 @@ test("leaving the portal for the public checkout loads one new document, whose o
     (entry) => entry.method === "POST",
   ).length;
 
-  expect(directConfigRequests).toBeLessThanOrEqual(2);
+  expect(directConfigRequests).toBe(0);
 
   await page.goto("/donor-dashboard", {
     waitUntil: "domcontentloaded",
@@ -287,20 +273,7 @@ test("leaving the portal for the public checkout loads one new document, whose o
     current.__portalDocument = true;
   });
   from = log.length;
-  const configFrom = configHeaders.length;
   const ownApiFrom = ownApi.length;
-
-  // Every document reads its session through the same wrapper
-  // (`SessionRetainedDraftProvider`, in the root layout): in this state it is
-  // what the checkout's document sends to its own API. A checkout rendered on
-  // the portal's document would not send it again.
-  const checkoutSessionRead = page.waitForRequest(
-    (request) =>
-      request.frame() === page.mainFrame() &&
-      new URL(request.url()).pathname === "/api/auth/session" &&
-      new URL(request.frame().url()).pathname === "/checkout",
-    { timeout: 60_000 },
-  );
 
   await giveAgain.click();
 
@@ -316,7 +289,9 @@ test("leaving the portal for the public checkout loads one new document, whose o
     { timeout: 60_000 },
   );
   await checkoutHydrated();
-  await checkoutSessionRead;
+  await expect(
+    page.locator("[data-tenant-assignment], [data-tenant-scope]"),
+  ).toHaveCount(0);
   const leaving = log.slice(from);
   // Once, as a document, and first: the checkout never rendered on the
   // portal's document (which would have asked for it as a router request,
@@ -336,29 +311,14 @@ test("leaving the portal for the public checkout loads one new document, whose o
       (entry) => entry.method === "POST",
     ),
   ).toHaveLength(directConfigRequests);
-  // None of them named a tenant or an assignment.
-  const leavingHeaders = configHeaders.slice(configFrom);
-  expect(leavingHeaders).toHaveLength(directConfigRequests);
 
-  for (const headers of leavingHeaders) {
-    expect(headers["x-asym-tenant"]).toBeUndefined();
-    expect(headers["x-asym-assignment"]).toBeUndefined();
-  }
-
-  // The checkout's document had no scope to send. Its session read went
-  // through the wrapper that sent both headers from the portal's document a
-  // moment earlier: had any scope been in force on the checkout's document,
-  // that read would name its tenant and assignment.
   const checkoutCalls = ownApi
     .slice(ownApiFrom)
     .filter((call) => call.sentFromPath === "/checkout");
 
-  expect(checkoutCalls.map((call) => call.path)).toContain("/api/auth/session");
-
-  for (const call of checkoutCalls) {
-    expect(call.headers["x-asym-tenant"], call.path).toBeUndefined();
-    expect(call.headers["x-asym-assignment"], call.path).toBeUndefined();
-  }
+  expect(checkoutCalls.map((call) => call.path)).not.toContain(
+    "/api/auth/session",
+  );
 });
 
 /**

@@ -8,6 +8,7 @@ import {
   Info,
   ListChecks,
   Newspaper,
+  NotebookTabs,
   Settings,
   UserRoundPen,
   Users,
@@ -98,24 +99,33 @@ const resourcesNavGroup: NavGroup = {
   items: [{ title: "Resources", href: "/resources", icon: BookOpen }],
 };
 
+const supportNavGroup: NavGroup = {
+  label: "Your support",
+  items: [{ title: "Support account", href: "/support", icon: NotebookTabs }],
+};
+
+export interface NavOffer {
+  resources?: boolean;
+  support?: boolean;
+}
+
 export function getNavGroups(
   role: UserRole,
-  { resources = false }: { resources?: boolean } = {},
+  { resources = false, support = false }: NavOffer = {},
 ): NavGroup[] {
   if (role !== "missionary") {
     return [{ items: donorNavItems }];
   }
 
-  return resources
-    ? [...missionaryNavGroups, resourcesNavGroup]
-    : missionaryNavGroups;
+  return [
+    ...missionaryNavGroups,
+    ...(support ? [supportNavGroup] : []),
+    ...(resources ? [resourcesNavGroup] : []),
+  ];
 }
 
 /** Every destination, flat (search and the current-section label). */
-export function getNavItems(
-  role: UserRole,
-  offer: { resources?: boolean } = {},
-): NavItem[] {
+export function getNavItems(role: UserRole, offer: NavOffer = {}): NavItem[] {
   const items = getNavGroups(role, offer).flatMap((group) => group.items);
 
   return role === "missionary"

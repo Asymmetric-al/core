@@ -1,12 +1,13 @@
 import type { ImportAnswer } from "@asym/api/admin/imports-migration/import-answers";
 import {
   FILE_WORDS,
+  groupChanged,
   REVIEW_WORDS,
   rowsToDecide,
   rowsToFix,
 } from "@asym/api/admin/imports-migration/import-words";
 import { Button } from "@asym/ui/components/shadcn/button";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 
 import { CheckedColumns } from "./checked-columns";
 import { GroupCounts } from "./group-counts";
@@ -14,7 +15,8 @@ import { GroupLink } from "./group-link";
 import { GroupRows } from "./group-rows";
 import { confirmImport } from "./import-api";
 import type { RowGroup } from "./import-api";
-import { SubmitButton } from "./parts";
+import { ColumnsLeftOut, FieldsNotWritten } from "./not-taken";
+import { Notice, SubmitButton, TryAgain } from "./parts";
 import type { ReviewAddress } from "./review-address";
 import type { StepProps } from "./step-props";
 import type { Decisions } from "./use-decisions";
@@ -30,10 +32,12 @@ function NoConfirm({
   view,
   plan,
   onOpen,
+  readImportAgain,
 }: {
   view: ImportAnswer;
   plan: Plan;
   onOpen: ((group: RowGroup) => void) | undefined;
+  readImportAgain: () => Promise<object>;
 }) {
   const inTheWay = IN_THE_WAY.flatMap(([group, words]) => {
     const rows = view.groups.find((each) => each.group === group)?.rows ?? 0;
@@ -55,7 +59,7 @@ function NoConfirm({
                   group={group}
                   onOpen={onOpen}
                   variant="outline"
-                  size="sm"
+                  size="multiline"
                 >
                   {words}
                 </GroupLink>
@@ -63,6 +67,19 @@ function NoConfirm({
             </li>
           ))}
         </ul>
+      </div>
+    );
+  }
+
+  if (view.cannotConfirm !== null) {
+    return null;
+  }
+
+  if (view.confirmUnchecked) {
+    return (
+      <div className="text-sm">
+        <p className="font-medium">{REVIEW_WORDS.runUnchecked}</p>
+        <TryAgain query={{ refetch: readImportAgain }} />
       </div>
     );
   }
@@ -83,6 +100,27 @@ function NoConfirm({
   );
 }
 
+function WhatChanged({
+  groups,
+}: {
+  groups: NonNullable<ImportAnswer["whatChanged"]>;
+}) {
+  const heading = useId();
+
+  return (
+    <div className="text-sm">
+      <p id={heading} className="font-medium">
+        {REVIEW_WORDS.whatChanged}
+      </p>
+      <ul aria-labelledby={heading} className="text-muted-foreground">
+        {groups.map(({ group, label, before, now }) => (
+          <li key={group}>{groupChanged(label, before, now)}</li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
 export function ReviewStep({
   view,
   plan,
@@ -95,6 +133,8 @@ export function ReviewStep({
   decisions,
   refresh,
   readImportAgain,
+  isRefreshed,
+  behind,
   outOfDate,
   onCheck,
   onReplace,
@@ -107,10 +147,14 @@ export function ReviewStep({
   decisions: Decisions;
   refresh: () => Promise<void>;
   readImportAgain: () => Promise<object>;
+  isRefreshed: boolean;
+  behind: boolean;
   outOfDate: boolean;
   onCheck: () => void;
   onReplace: () => void;
 }) {
+  const ends = useId();
+  const note = useId();
   const heading = useRef<HTMLHeadingElement>(null);
   const [opened, setOpened] = useState<RowGroup | null>(null);
   const mayOpen = view.prepared !== null;
@@ -146,32 +190,71 @@ export function ReviewStep({
 
   const waits = busy || decisions.busy || !counted;
 
+  const besideConfirm = [
+    ...(view.confirmNote === null ? [] : [note]),
+    ...(view.accessEnds === null ? [] : [ends]),
+  ];
+
   return (
     <div className="flex max-w-4xl flex-col gap-6">
       {checkedAgain && group === null ? (
         <p className="text-sm font-medium">{REVIEW_WORDS.checkedAgain}</p>
       ) : null}
+      {view.whatChanged === null ? null : (
+        <WhatChanged groups={view.whatChanged} />
+      )}
       <GroupCounts
         groups={view.groups}
         rows={plan.rows}
         current={group}
         onOpen={open}
       />
+      <FieldsNotWritten fields={view.notWritten} />
+      <ColumnsLeftOut columns={view.leftOut} />
       <CheckedColumns overrides={view.overrides ?? []} />
+      {view.cannotConfirm === null ? null : (
+        <Notice
+          title={view.cannotConfirm.happened}
+          nextStep={view.cannotConfirm.nextStep}
+        />
+      )}
       {view.confirm === null ? (
-        <NoConfirm view={view} plan={plan} onOpen={open} />
+        <NoConfirm
+          view={view}
+          plan={plan}
+          onOpen={open}
+          readImportAgain={readImportAgain}
+        />
       ) : null}
+      {view.confirm === null || view.confirmNote === null || behind ? null : (
+        <p id={note} className="text-sm">
+          {view.confirmNote}
+        </p>
+      )}
+      {view.accessEnds === null || behind ? null : (
+        <p id={ends} className="text-sm">
+          {view.accessEnds}
+        </p>
+      )}
       <div className="flex flex-wrap gap-3">
-        {view.confirm === null ? null : (
+        {view.confirm === null || behind ? null : (
           <form
             onSubmit={(event) => {
               event.preventDefault();
 
               if (!waits) {
                 change({
-                  same: `confirm/${plan.revision}`,
+                  same: `confirm/${plan.revision}/${view.revision}`,
                   carryOut: async (operationId) =>
-                    await confirmImport(view.id, operationId(0), plan.revision),
+                    await confirmImport(
+                      {
+                        importId: view.id,
+                        operationId: operationId(0),
+                        expectedRevision: view.revision,
+                      },
+                      plan.revision,
+                      view.notWritten.map(({ field }) => field),
+                    ),
                 });
               }
             }}
@@ -179,6 +262,7 @@ export function ReviewStep({
             <SubmitButton
               busy={waits}
               busyText={busy ? REVIEW_WORDS.starting : undefined}
+              describedBy={besideConfirm.join(" ") || undefined}
             >
               {view.confirm}
             </SubmitButton>
@@ -217,6 +301,7 @@ export function ReviewStep({
           decisions={decisions}
           refresh={refresh}
           readImportAgain={readImportAgain}
+          isRefreshed={isRefreshed}
         />
       )}
     </div>

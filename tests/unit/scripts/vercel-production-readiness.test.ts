@@ -848,7 +848,6 @@ PAYLOAD_SECRET="[sensitive]"
         realEntry("PAYLOAD_SECRET", "sensitive"),
         realEntry("NEXT_PUBLIC_DONOR_URL", "encrypted"),
         realEntry("DONOR_APP_URL", "encrypted"),
-        realEntry("CMS_BASE_URL", "encrypted"),
       ],
     });
 
@@ -877,7 +876,6 @@ PAYLOAD_DATABASE_URI="[SENSITIVE]"
 PAYLOAD_SECRET="[SENSITIVE]"
 NEXT_PUBLIC_DONOR_URL="https://donor.asymmetric.al"
 DONOR_APP_URL="https://donor.asymmetric.al"
-CMS_BASE_URL="https://admin.asymmetric.al"
 `);
 
     const readyDeployment = [
@@ -937,7 +935,7 @@ CMS_BASE_URL="https://admin.asymmetric.al"
       envValues: {
         ...pulled,
         NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY: "[SENSITIVE]",
-        CMS_BASE_URL: "[sensitive]",
+        DONOR_APP_URL: "[sensitive]",
         STRIPE_SECRET_KEY: "[SENSITIVE] ",
       },
       deployments: readyDeployment,
@@ -954,12 +952,12 @@ CMS_BASE_URL="https://admin.asymmetric.al"
         key: "NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY",
         reason: literalPlaceholderReason,
       },
-      { key: "CMS_BASE_URL", reason: literalPlaceholderReason },
+      { key: "DONOR_APP_URL", reason: literalPlaceholderReason },
     ]);
     expect(encryptedLiteralReport.unreadableEnv).not.toContain(
       "NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY",
     );
-    expect(encryptedLiteralReport.unreadableEnv).not.toContain("CMS_BASE_URL");
+    expect(encryptedLiteralReport.unreadableEnv).not.toContain("DONOR_APP_URL");
     expect(encryptedLiteralReport.unreadableEnv).not.toContain(
       "STRIPE_SECRET_KEY",
     );

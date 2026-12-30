@@ -1,5 +1,6 @@
+import type { LeftOutReason } from "@asym/api/admin/imports-migration/column-labels";
 import type { ImportAnswer } from "@asym/api/admin/imports-migration/import-answers";
-import { useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 
 import type { GivenRules } from "./import-api";
 import type { SourceAnswer } from "./source-question";
@@ -9,8 +10,13 @@ export type Mapping = NonNullable<Prepared["mapping"]>;
 
 export type Place = "choose" | "file" | "columns" | "review" | "results";
 
+export type Decision =
+  | { readonly way: "proposed"; readonly field: string }
+  | { readonly way: "field"; readonly field: string | null }
+  | { readonly way: "leave"; readonly reason: LeftOutReason | null };
+
 export interface ColumnDraft {
-  readonly used: ReadonlyMap<number, boolean>;
+  readonly decisions: ReadonlyMap<number, Decision>;
   readonly rules: ReadonlyMap<number, GivenRules>;
   readonly typed: ReadonlyMap<number, string>;
   readonly source?: SourceAnswer | undefined;
@@ -21,6 +27,7 @@ interface KeptDraft extends ColumnDraft {
   readonly fit: string;
   readonly base: string;
   readonly partSavedIn?: number;
+  readonly sourceBeforeSave?: SourceAnswer | undefined;
   readonly savedIn?: number;
 }
 
@@ -40,36 +47,51 @@ const savedChoices = (
   JSON.stringify([
     confirmed,
     source,
-    columns.map(({ column, field, fromAddressService, rules }) => [
-      column,
-      field,
-      fromAddressService,
-      rules?.dateFormat,
-      rules?.country,
-      rules?.blankTokens,
-      rules?.override && [rules.override.at, rules.override.yours],
-    ]),
+    columns.map(
+      ({ column, field, chosen, reason, fromAddressService, rules }) => [
+        column,
+        field,
+        chosen,
+        reason,
+        fromAddressService,
+        rules?.dateFormat,
+        rules?.country,
+        rules?.blankTokens,
+        rules?.override && [rules.override.at, rules.override.yours],
+      ],
+    ),
   ]);
 
-const savedDraft = (
-  { confirmed, columns }: Mapping,
-  country: string | undefined,
-): ColumnDraft => ({
-  used: new Map(
-    confirmed
-      ? columns.map(({ column, field }) => [column, field !== null])
-      : [],
+function savedDecision({
+  field,
+  proposed,
+  chosen,
+  reason,
+}: Mapping["columns"][number]): Decision {
+  if (field === null) {
+    return { way: "leave", reason: reason ?? null };
+  }
+
+  return field === proposed && chosen !== true
+    ? { way: "proposed", field }
+    : { way: "field", field };
+}
+
+const savedDraft = ({ confirmed, columns }: Mapping): ColumnDraft => ({
+  decisions: new Map(
+    confirmed ? columns.map((each) => [each.column, savedDecision(each)]) : [],
   ),
   rules: new Map(
-    columns.map(({ column, kind, dates, rules }) => [
-      column,
-      {
-        dateFormat: rules?.dateFormat ?? dates?.proposed ?? undefined,
-        country: rules?.country ?? (kind === "phone" ? country : undefined),
-        blankTokens: rules?.blankTokens,
-        override: rules?.override && { kept: true },
-      },
-    ]),
+    columns.flatMap(({ column, rules }) =>
+      rules === undefined
+        ? []
+        : [
+            [
+              column,
+              { ...rules, override: rules.override && { kept: true } },
+            ] as const,
+          ],
+    ),
   ),
   typed: new Map(),
   addressService: confirmed
@@ -86,15 +108,15 @@ function furthestPlace(
     return "results";
   }
 
-  if (plan !== null || isChecking) {
+  if (plan !== null || prepared === null || isChecking) {
     return "review";
   }
 
-  if (prepared?.mapping && isReady(prepared)) {
+  if (prepared.mapping && isReady(prepared)) {
     return "columns";
   }
 
-  return prepared?.file ? "file" : "choose";
+  return prepared.file ? "file" : "choose";
 }
 
 export const isReady = ({ file }: Prepared) =>
@@ -116,16 +138,14 @@ function placeOf(
 ): Place {
   const furthest = furthestPlace(view, checkOf(view) !== null);
 
-  if (at === undefined || view.confirmed) {
+  const { prepared } = view;
+
+  if (at === undefined || view.confirmed || prepared === null) {
     return furthest;
   }
 
   const movesOn = at.revision < savedIn && savedIn <= view.revision;
-
-  const { prepared } = view;
-
-  const hasColumns =
-    prepared !== null && Boolean(prepared.mapping) && isReady(prepared);
+  const hasColumns = Boolean(prepared.mapping) && isReady(prepared);
 
   const stays =
     at.revision === view.revision ||
@@ -141,12 +161,53 @@ export function useKeptStep(view: ImportAnswer | undefined) {
   const [row, setRow] = useState<RowDraft & { readonly revision: number }>();
   const [shownSaved, setShownSaved] = useState(0);
 
+  const mapping = view?.prepared?.mapping ?? undefined;
+  const source = view?.prepared?.sources?.chosen;
+  const fit = mapping && fitOf(mapping);
+
+  const saved = useMemo(
+    () => mapping && savedChoices(mapping, source),
+    [mapping, source],
+  );
+
+  const current = view?.revision;
+
+  const keep = useCallback(
+    (update: (before: ColumnDraft) => ColumnDraft) => {
+      if (
+        mapping === undefined ||
+        fit === undefined ||
+        saved === undefined ||
+        current === undefined
+      ) {
+        return;
+      }
+
+      setDraft((before) => {
+        const matching =
+          before?.fit === fit &&
+          !(before.savedIn !== undefined && before.savedIn <= current)
+            ? before
+            : undefined;
+
+        const updated = update(matching ?? savedDraft(mapping));
+
+        return {
+          ...updated,
+          fit,
+          base: matching?.base ?? saved,
+          partSavedIn: matching?.partSavedIn,
+        };
+      });
+    },
+    [mapping, fit, saved, current],
+  );
+
   if (view === undefined) {
     return null;
   }
 
-  const { revision, prepared } = view;
-  const mapping = prepared?.mapping ?? undefined;
+  const { revision } = view;
   const place = placeOf(view, at, savedIn);
 
   if (
@@ -156,15 +217,17 @@ export function useKeptStep(view: ImportAnswer | undefined) {
     setAt({ place, revision });
   }
 
-  const fit = mapping && fitOf(mapping);
-  const saved = mapping && savedChoices(mapping, prepared?.sources?.chosen);
-
   if (
     draft?.partSavedIn === revision &&
     saved !== undefined &&
     draft.base !== saved
   ) {
-    setDraft({ ...draft, base: saved, source: undefined });
+    setDraft({
+      ...draft,
+      base: saved,
+      sourceBeforeSave: draft.source,
+      source: undefined,
+    });
   }
 
   const open =
@@ -177,7 +240,8 @@ export function useKeptStep(view: ImportAnswer | undefined) {
 
   return {
     place,
-    isPicked: at?.picked === true && at.revision === revision,
+    isPicked:
+      at?.picked === true && at.place === place && at.revision === revision,
     pick: (next: Place) => {
       setAt({ place: next, revision, picked: true });
     },
@@ -193,18 +257,15 @@ export function useKeptStep(view: ImportAnswer | undefined) {
             mapping,
             key: `${fit}/${shownSaved}`,
             partSavedIn: open?.partSavedIn,
-            draft: fitting ?? savedDraft(mapping, prepared?.country),
+            sourceBeforeSave:
+              fitting?.source === undefined
+                ? fitting?.sourceBeforeSave
+                : undefined,
+            draft: fitting ?? savedDraft(mapping),
             hasDraft: fitting !== undefined,
             startsAgain: open !== undefined && fitting === undefined,
             changedMeanwhile: fitting !== undefined && fitting.base !== saved,
-            keep: (next: ColumnDraft) => {
-              setDraft({
-                fit,
-                base: fitting?.base ?? saved,
-                partSavedIn: fitting?.partSavedIn,
-                ...next,
-              });
-            },
+            keep,
             showSaved: () => {
               setDraft(undefined);
               setShownSaved(shownSaved + 1);

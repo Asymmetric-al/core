@@ -8,6 +8,7 @@ import {
   rulesSchema,
 } from "./column-schemas";
 import type { SentRules } from "./column-schemas";
+import { LEFT_OUT_REASONS, PROPOSED_AS } from "./column-labels";
 import { outcomeCode } from "./outcome-codes";
 import type { OutcomeCode } from "./outcome-codes";
 import type { ReviewGroup } from "./plan-groups";
@@ -24,9 +25,11 @@ const IMPORT_STATUSES = [
   "draft",
   "checking_file",
   "ready_to_review",
+  "waiting_to_start",
   "importing",
   "done",
   "needs_attention",
+  "stopped",
 ] as const;
 
 export type ImportStatus = (typeof IMPORT_STATUSES)[number];
@@ -36,6 +39,17 @@ export const FILE_TYPES = ["csv", "tsv", "txt"] as const;
 export const SEPARATORS = [",", ";", "\t"] as const;
 
 const count = z.int().nonnegative();
+
+const replacedSchema = z.object({
+  needs_fixing: count,
+  needs_decision: count,
+  new: count,
+  fill_in: count,
+  no_change: count,
+  kept: count,
+  left_out: count,
+  held: count,
+} satisfies Record<ReviewGroup, typeof count>);
 
 const importSchema = z
   .object({
@@ -60,6 +74,7 @@ const importSchema = z
     kept_count: count.nullable(),
     left_out_count: count.nullable(),
     held_count: count.nullable(),
+    replaced_counts: replacedSchema.nullable(),
     update_count: count.nullable(),
     checking_started_at: z.string().nullable(),
     checking_stopped: outcomeCode.catch("unexpected_failure").nullable(),
@@ -108,6 +123,7 @@ const importSchema = z
               held: row.held_count ?? 0,
             } satisfies Record<ReviewGroup, number>,
           },
+    replaced: row.replaced_counts ?? undefined,
     check:
       row.checking_revision === null ||
       row.checking_started_at === null ||
@@ -138,7 +154,12 @@ const columnSchema = z.object({
   empty: z.boolean(),
   refused: refusedColumnSchema.optional(),
   proposed: z.string().nullable(),
+  proposedAs: z.enum(PROPOSED_AS).optional(),
+  restrictionField: z.string().optional(),
+  examples: z.array(z.string()).readonly().optional(),
   field: z.string().nullable(),
+  chosen: z.boolean().optional(),
+  reason: z.enum(LEFT_OUT_REASONS).optional(),
   fromAddressService: z.boolean().optional(),
   rules: rulesSchema.optional(),
   found: findingsSchema.optional(),
@@ -216,9 +237,11 @@ const REFUSALS = {
   not_found: "import_not_found",
   not_switched_on: "not_switched_on",
   changed_elsewhere: "changed_elsewhere",
+  check_out_of_date: "check_out_of_date",
   needs_fixing: "rows_need_fixing",
   needs_decision: "rows_need_decision",
   nothing_to_add: "nothing_to_add",
+  nothing_editable: "nothing_editable",
   other_import_running: "other_import_running",
   source_not_found: "source_not_named",
 } as const satisfies Readonly<Record<string, OutcomeCode>>;
@@ -228,9 +251,11 @@ const refusedSchema = z.object({
     "not_found",
     "not_switched_on",
     "changed_elsewhere",
+    "check_out_of_date",
     "needs_fixing",
     "needs_decision",
     "nothing_to_add",
+    "nothing_editable",
     "other_import_running",
     "source_not_found",
   ]),
@@ -245,11 +270,51 @@ const requestedSchema = savedSchema.extend({
   request_id: z.guid().nullable(),
 });
 
+const waitsForSchema = z.object({
+  job: z.enum(["import", "first_importer", "older_import"]),
+  kind: z.enum(IMPORT_KINDS).nullable(),
+  started_at: z.string().nullable(),
+  started_by: z.string().nullable(),
+});
+
+export type WaitsFor = Readonly<z.output<typeof waitsForSchema>>;
+
+const peopleSchema = z.object({
+  new: count,
+  updates: count,
+  uncertain: z.boolean().optional(),
+  source_conflict: z.boolean().optional(),
+});
+
 const foundSchema = z.object({
   outcome: z.literal("found"),
   import: importSchema,
+  time_zone: z.string(),
+  waits_for: waitsForSchema.nullable(),
+  people: peopleSchema.nullable(),
   check_opened: z.boolean(),
   mapping: mappingSchema.nullable(),
+  left_out_fields: z.array(
+    z.discriminatedUnion("reason_code", [
+      z.object({
+        field_key: z.string(),
+        reason_code: z.literal("confirmer_cannot_edit"),
+      }),
+      z.object({
+        field_key: z.string(),
+        reason_code: z.literal("right_ended"),
+        first_row: z.int().positive(),
+      }),
+    ]),
+  ),
+});
+
+export type FoundImport = Readonly<z.output<typeof foundSchema>>;
+
+const writableSchema = z.object({
+  outcome: z.literal("found"),
+  tenant_id: z.guid(),
+  people: peopleSchema.extend({ not_writable: count }),
 });
 
 const contentSchema = z.object({
@@ -374,9 +439,10 @@ export function createImportRecords(client: RpcClient, tenantId: string) {
       ),
 
     confirm: async (
-      operationId: string,
-      importId: string,
+      target: EditTarget,
       planRevision: number,
+      mayWait: boolean,
+      leftOutFields: readonly string[],
     ) =>
       own(
         answered(
@@ -384,10 +450,10 @@ export function createImportRecords(client: RpcClient, tenantId: string) {
           await client.rpc(
             "confirm_data_import",
             rpcArgs("confirm_data_import", {
-              p_tenant_id: tenantId,
-              p_operation_id: operationId,
-              p_import_id: importId,
+              ...edit(target),
               p_plan_revision: planRevision,
+              p_may_wait: mayWait,
+              p_left_out_fields: [...leftOutFields],
             }),
           ),
         ),
@@ -406,6 +472,27 @@ export function createImportRecords(client: RpcClient, tenantId: string) {
           ),
         ),
       ),
+
+    countWritable: async (
+      importId: string,
+      leftOutFields: readonly string[],
+    ): Promise<z.output<typeof writableSchema> | Refused> => {
+      const answer = answered(
+        writableSchema,
+        await client.rpc(
+          "count_data_import_people",
+          rpcArgs("count_data_import_people", {
+            p_tenant_id: tenantId,
+            p_import_id: importId,
+            p_left_out_fields: [...leftOutFields],
+          }),
+        ),
+      );
+
+      return answer.outcome === "found" && answer.tenant_id !== tenantId
+        ? refuse("unexpected_failure")
+        : answer;
+    },
 
     readPlan: async (importId: string, planRevision: number) =>
       answered(

@@ -32,6 +32,7 @@ import {
   toReview,
   turnOn,
   upload as sendWhole,
+  pressConfirm,
 } from "../issue-2557/harness";
 import {
   addMember,
@@ -961,6 +962,7 @@ describe.skipIf(!ADMIN_URL)(
           outcome: "found",
           tenant_id: world.A,
           judged: true,
+          previous: [],
           header,
         });
       }
@@ -1027,11 +1029,7 @@ describe.skipIf(!ADMIN_URL)(
       const before = await rowOf(fileId);
       expect(before.header_reads).toHaveLength(5);
 
-      const confirmed = await s.commands.confirm(s.caller(), {
-        operationId: randomUUID(),
-        importId: record.id,
-        planRevision: 1,
-      });
+      const confirmed = await pressConfirm(s, record.id, { planRevision: 1 });
 
       expect(confirmed.outcome).toBe("recorded");
       await expect(rowOf(fileId)).resolves.toMatchObject({
@@ -1066,6 +1064,9 @@ describe.skipIf(!ADMIN_URL)(
                 p_operation_id: randomUUID(),
                 p_import_id: record.id,
                 p_plan_revision: 1,
+                p_expected_revision: record.revision,
+                p_may_wait: true,
+                p_left_out_fields: [],
               })
             : finishedIn(ask, member, record.id, {
                 p_expected_revision: record.revision,
@@ -1449,6 +1450,9 @@ describe.skipIf(!ADMIN_URL)(
           p_operation_id: randomUUID(),
           p_import_id: record.id,
           p_plan_revision: 1,
+          p_expected_revision: record.revision,
+          p_may_wait: true,
+          p_left_out_fields: [],
         }),
       ).resolves.toMatchObject({ outcome: "recorded" });
       await askForTheRead();
@@ -1791,6 +1795,9 @@ describe.skipIf(!ADMIN_URL)("#2558 two at the same moment", () => {
         p_operation_id: randomUUID(),
         p_import_id: record.id,
         p_plan_revision: 1,
+        p_expected_revision: record.revision,
+        p_may_wait: true,
+        p_left_out_fields: [],
       };
 
       const again = {

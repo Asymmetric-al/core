@@ -53,6 +53,8 @@ const DEFAULT_PROJECT_TEST_IGNORE = Object.freeze([
   "**/n2-on-*.spec.ts",
   "**/public-release.spec.ts",
   "**/public-site-frames.spec.ts",
+  "**/cms-scope.local.spec.ts",
+  "**/public-visitors.spec.ts",
 ]);
 
 const DONOR_ONLY_ADDITIONAL_TEST_IGNORE = Object.freeze([
@@ -62,7 +64,6 @@ const DONOR_ONLY_ADDITIONAL_TEST_IGNORE = Object.freeze([
   "**/boneyard-smoke.spec.ts",
   "**/cms-*.spec.ts",
   "**/cms-local-happy-path.spec.ts",
-  "**/site-studio-video-tour.spec.ts",
   "**/support-hub.smoke.spec.ts",
 ]);
 

@@ -135,6 +135,8 @@ export const NO_PLAN = {
   update_count: null,
 };
 
+export const NOT_PLANNED = { plan_started_at: null, replaced_counts: null };
+
 export const NO_CHECK = {
   checking_revision: null,
   checking_operation_id: null,
@@ -162,7 +164,27 @@ export interface PlannedImport extends Nullable<typeof NO_PLAN, number> {
   readonly checking_assignment_id: string | null;
   readonly checking_started_at: string | null;
   readonly checking_stopped: string | null;
+  readonly plan_started_at: string | null;
+  readonly replaced_counts: JsonObject | null;
 }
+
+export const planGone = (row: PlannedImport): Partial<PlannedImport> =>
+  row.plan_revision === null
+    ? NO_PLAN
+    : {
+        ...NO_PLAN,
+        plan_started_at: null,
+        replaced_counts: {
+          needs_fixing: row.needs_fixing_count,
+          needs_decision: row.needs_decision_count,
+          new: row.new_count,
+          fill_in: row.fill_in_count,
+          no_change: row.no_change_count,
+          kept: row.kept_count,
+          left_out: row.left_out_count,
+          held: row.held_count,
+        },
+      };
 
 export interface Reviewed {
   readonly row: PlannedImport;
@@ -247,6 +269,98 @@ export function countsOf({ rows }: Plan) {
     left_out_count: count("left_out"),
     held_count: count("held"),
     update_count: [...rows.values()].filter(writesToMatch).length,
+  };
+}
+
+const emailFieldsSchema = z.object({
+  fields: z.array(z.looseObject({ key: text, kind: text })),
+});
+
+export function peopleIn(
+  plan: Plan,
+  isWritable: (staged: StagedRow) => boolean = () => true,
+  isLeftOut: (key: string) => boolean = () => false,
+  bindsSource = true,
+) {
+  const rows = [...plan.rows.values()].filter(isWritable);
+  const added = rows.filter(({ planned }) => planned === "new");
+
+  const { fields } = emailFieldsSchema.parse(columnUse(plan));
+
+  const emails = new Set(
+    fields.flatMap(({ key, kind }) =>
+      kind === "email" && !isLeftOut(key) ? [key] : [],
+    ),
+  );
+
+  const keysBySource = new Map<string, Set<string>>();
+  const withoutSource = new Set<string>();
+  const firstByKey = new Map<string, string | null>();
+
+  for (const {
+    content: { effects, ordinal },
+    source_id: id,
+  } of added) {
+    const first = effects.find(
+      ({ field }) => field === "first_name" && !isLeftOut(field),
+    );
+
+    const email = effects.find(({ field }) => emails.has(text.parse(field)));
+
+    const key =
+      first === undefined || email === undefined
+        ? String(ordinal)
+        : JSON.stringify([
+            first.value.trim().toLowerCase(),
+            email.value.trim().toLowerCase(),
+          ]);
+
+    const source = bindsSource ? id : null;
+
+    if (!firstByKey.has(key)) {
+      firstByKey.set(key, source);
+    }
+
+    if (source === null) {
+      withoutSource.add(key);
+    } else {
+      const keys = keysBySource.get(source) ?? new Set<string>();
+      keys.add(key);
+      keysBySource.set(source, keys);
+    }
+  }
+
+  const updates = rows.filter(writesToMatch);
+  const targets = new Map<string, string | null>();
+
+  for (const { source_id: source, record_id: target } of updates) {
+    if (!bindsSource || source === null) {
+      continue;
+    }
+
+    if (
+      keysBySource.has(source) ||
+      (targets.has(source) && targets.get(source) !== target)
+    ) {
+      return { new: 0, updates: 0, source_conflict: true };
+    }
+
+    targets.set(source, target);
+  }
+
+  const sources = [...keysBySource.values()];
+
+  const uncertain = sources.some(
+    (keys) => keys.size > 1 && [...keys].some((key) => withoutSource.has(key)),
+  );
+
+  return {
+    new:
+      sources.filter((keys) =>
+        [...keys].some((key) => firstByKey.get(key) !== null),
+      ).length + [...firstByKey.values()].filter((id) => id === null).length,
+    ...(uncertain && { uncertain: true }),
+    updates: new Set(updates.map(({ record_id: id }) => id)).size,
   };
 }
 

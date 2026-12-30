@@ -237,7 +237,7 @@ function expectedHostedJobRuns(
     return false;
   }
 
-  if (id === "test-e2e" || id === "test-e2e-cms") {
+  if (["test-e2e", "test-e2e-cms", "test-e2e-data-tools"].includes(id)) {
     return github.event_name !== "merge_group";
   }
 
@@ -381,7 +381,12 @@ const ENFORCING_STEPS: readonly EnforcingStep[] = [
     file: CI_INTEGRATION,
     job: "e2e-gate",
     step: "Fail if E2E failed on production",
-    heavyNeeds: ["test-e2e", "test-e2e-cms", "instant-nav"],
+    heavyNeeds: [
+      "test-e2e",
+      "test-e2e-cms",
+      "test-e2e-data-tools",
+      "instant-nav",
+    ],
   },
 ];
 
@@ -434,6 +439,7 @@ const HOSTED_CI_JOBS = {
     "test-e2e-smoke",
     "test-e2e",
     "test-e2e-cms",
+    "test-e2e-data-tools",
     "instant-nav",
   ],
 } as const;
@@ -488,6 +494,7 @@ describe("hosted-only CI routing", () => {
       "test-e2e-smoke": [],
       "test-e2e": ["test-e2e-smoke"],
       "test-e2e-cms": ["test-e2e-smoke"],
+      "test-e2e-data-tools": ["test-e2e-smoke"],
       "instant-nav": [],
     }),
   );
@@ -1375,6 +1382,7 @@ describe("runner variables do not leak: scrubbed script env, fail-closed referen
       "test-e2e-smoke": "success",
       "test-e2e": "success",
       "test-e2e-cms": "success",
+      "test-e2e-data-tools": "success",
       "instant-nav": "success",
     };
 
@@ -1607,6 +1615,7 @@ describe("reject/gate run bodies are limited to an exact command allowlist", () 
       "test-e2e-smoke": "skipped",
       "test-e2e": "failure",
       "test-e2e-cms": "success",
+      "test-e2e-data-tools": "success",
       "instant-nav": "success",
     };
 
@@ -1873,7 +1882,7 @@ describe("MAJOR-9: pinned fork-reject if; unmodelled context members fail closed
     expect(
       gateEnforcementProblems(
         job,
-        ["test-e2e", "test-e2e-cms", "instant-nav"],
+        ["test-e2e", "test-e2e-cms", "test-e2e-data-tools", "instant-nav"],
         production,
       ).join("\n"),
     ).toContain("Step 0 (gate) key 'if' is not modelled");
@@ -3845,7 +3854,7 @@ describe("#2253: the migrate 'Verify RLS catalog gate (real stack)' step", () =>
   const KEY = "TENANT_GUARD_IT_ADMIN_DATABASE_URL";
 
   const RUN =
-    "bun x vitest run tests/unit/acceptance/issue-2253/rls-catalog-gate.realstack.acceptance.test.ts";
+    "bun x vitest run --no-file-parallelism tests/unit/acceptance/issue-2253/rls-catalog-gate.realstack.acceptance.test.ts tests/unit/acceptance/issue-2266/authz-catalog-gate.realstack.acceptance.test.ts";
 
   const STEP_TEXT = `      - name: ${NAME}\n        if: ${SEED_READY}\n        env:\n          ${KEY}: \${{ env.DATABASE_URL }}\n        run: ${RUN}\n`;
 

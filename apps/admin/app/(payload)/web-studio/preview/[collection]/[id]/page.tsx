@@ -1,5 +1,6 @@
 import { TenantLink as Link } from "@asym/auth/tenant-navigation";
 import { redirectInTenant } from "@asym/auth/tenant-server";
+import { videoUrls } from "@asym/database/cms-video";
 import { renderPublicBlocks } from "@asym/ui/components/public/blocks";
 import type { PublicBlockSurface } from "@asym/ui/components/public/blocks";
 import {
@@ -106,6 +107,32 @@ async function readPreviewPublication(req: PayloadRequest, id: string) {
  * written beside each one.
  */
 const previewSurface: PublicBlockSurface = {
+  renderVideo: (video, key) => {
+    const { name, watch } = videoUrls(video);
+    const title = video.children[0].text;
+
+    return (
+      <figure
+        key={key}
+        className="not-prose flex flex-col items-start gap-3 rounded-lg border border-border bg-card p-4 wrap-anywhere"
+      >
+        <figcaption className="text-lg font-semibold" dir="auto">
+          {title}
+        </figcaption>
+        <Button
+          type="button"
+          aria-label={`Play video: ${title}`}
+          disabled
+          focusableWhenDisabled
+        >
+          Play video
+        </Button>
+        <p className="text-sm text-muted-foreground">
+          Plays from {name}: {watch}
+        </p>
+      </figure>
+    );
+  },
   renderAction: ({ label, href, emphasis, openInNewTab }) => (
     <div className="min-w-0 space-y-2">
       <Button
@@ -161,7 +188,10 @@ const previewSurface: PublicBlockSurface = {
  */
 export const instant = false;
 
-export const metadata: Metadata = { title: "Draft preview" };
+export const metadata: Metadata = {
+  title: "Draft preview",
+  robots: { index: false, follow: false },
+};
 
 export default async function WebStudioAuthenticatedPreviewPage({
   params,
@@ -259,10 +289,10 @@ export default async function WebStudioAuthenticatedPreviewPage({
           <Alert role="note" variant="info">
             <AlertTitle>Private preview</AlertTitle>
             <AlertDescription>
-              Only signed-in editors with access to this document can see this
-              preview. It shows the latest saved version, which may be a draft.
-              Unsaved changes are not included. Preview buttons do not navigate;
-              their destinations are shown below them.
+              This preview is not public. It shows what anyone will see if you
+              publish the latest saved version. Unsaved changes are not
+              included. Preview buttons do not navigate. Their destinations are
+              shown below them.
             </AlertDescription>
           </Alert>
           {fundsChecked ? null : (

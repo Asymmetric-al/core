@@ -1,6 +1,9 @@
 "use client";
 
-import type { ImportAnswer } from "@asym/api/admin/imports-migration/import-answers";
+import type {
+  ConfirmedAnswer,
+  ImportAnswer,
+} from "@asym/api/admin/imports-migration/import-answers";
 import {
   ARRIVED_BEFORE_CANCEL,
   COLUMN_WORDS,
@@ -31,16 +34,19 @@ import { checkRows, importKey, importScope, refusalOf } from "./import-api";
 import { nextTurn, readInTurn } from "./import-turns";
 import { checkOf, isReady, useKeptStep } from "./kept-step";
 import type { KeptStep, Place } from "./kept-step";
-import { Notice, Problem, TryAgain } from "./parts";
+import { latestShown, Notice, Problem, TryAgain } from "./parts";
 import { askForImportAgain, isWithdrawn, pollEvery } from "./polling";
+import { FieldsNotWritten } from "./not-taken";
+import { RefusedNames } from "./refused-names";
 import { Results } from "./results";
 import { useReviewAddress } from "./review-address";
 import { ReviewStep } from "./review-step";
 import { StatusBadge } from "./status-badge";
 import { useDecisions } from "./use-decisions";
-import type { Prepared, StepProps } from "./step-props";
+import type { Prepared, StepAnswer, StepProps } from "./step-props";
 import { changeProblem, useImportChange } from "./use-import-change";
 
+import { isUnknownOutcome } from "@/features/mission-control/route-answer";
 import { runDetached } from "@/lib/detached";
 
 interface Sending {
@@ -64,7 +70,7 @@ const STEP_OF = {
 
 const STATE_OF: Partial<
   Record<ImportAnswer["status"]["code"], "complete" | "attention">
-> = { done: "complete", needs_attention: "attention" };
+> = { done: "complete", needs_attention: "attention", stopped: "attention" };
 
 const HEADINGS: Record<Place, string> = {
   choose: FILE_WORDS.choose,
@@ -118,8 +124,8 @@ const closed = (key: string, title: string, reason: string): StepperStep => ({
 
 function startedSteps({ status }: ImportAnswer): StepperStep[] {
   return [
-    closed("file", STEP_WORDS.file, STEP_WORDS.started),
-    closed("columns", STEP_WORDS.columns, STEP_WORDS.started),
+    closed("file", STEP_WORDS.file, STEP_WORDS.confirmed),
+    closed("columns", STEP_WORDS.columns, STEP_WORDS.confirmed),
     {
       key: "review",
       title: STEP_WORDS.review,
@@ -281,7 +287,32 @@ function Section({
   );
 }
 
-function builtFrom(view: ImportAnswer, { place, columns }: KeptStep): string {
+const isBehind = (
+  answer: StepAnswer | undefined,
+  { revision }: ImportAnswer,
+): boolean => answer !== undefined && revision < answer.revision;
+
+const startedCheck = (
+  answer: StepAnswer | undefined,
+): answer is ConfirmedAnswer =>
+  answer !== undefined && "started" in answer && !answer.started;
+
+function waitsForNewCheck(
+  answer: StepAnswer | undefined,
+  view: ImportAnswer,
+): boolean {
+  if (!startedCheck(answer) || view.revision > answer.revision) {
+    return false;
+  }
+
+  return view.plan === null || isBehind(answer, view);
+}
+
+function builtFrom(
+  view: ImportAnswer,
+  { place, columns }: KeptStep,
+  behind: boolean,
+): string {
   if (view.confirmed) {
     return place;
   }
@@ -291,7 +322,13 @@ function builtFrom(view: ImportAnswer, { place, columns }: KeptStep): string {
   }
 
   if (place === "review") {
-    return `${view.plan?.revision}/${view.hidden}`;
+    return JSON.stringify([
+      view.plan?.revision,
+      view.hidden,
+      view.confirm !== null && !behind,
+      view.confirmUnchecked,
+      view.prepared !== null,
+    ]);
   }
 
   const file = view.prepared?.file;
@@ -299,6 +336,17 @@ function builtFrom(view: ImportAnswer, { place, columns }: KeptStep): string {
   return place === "file"
     ? `${view.revision}/${file?.state}/${file?.letters === null}`
     : `${view.revision}`;
+}
+
+function useSayStarted(started: boolean) {
+  const announce = useStatusAnnouncer();
+
+  useEffect(() => {
+    if (started) {
+      announce("");
+      announce(STEP_WORDS.confirmed);
+    }
+  }, [announce, started]);
 }
 
 function useNewPlan({ check, plan }: ImportAnswer, onReplaced: () => void) {
@@ -345,6 +393,8 @@ function OpenImport({
   view,
   turn,
   kept,
+  heading,
+  isRefreshed,
   counted,
   hold,
   refresh,
@@ -354,6 +404,8 @@ function OpenImport({
   view: ImportAnswer;
   turn: number;
   kept: KeptStep;
+  heading: RefObject<HTMLHeadingElement | null>;
+  isRefreshed: boolean;
   counted: boolean;
   hold: () => void;
   refresh: () => Promise<void>;
@@ -365,7 +417,7 @@ function OpenImport({
   const [sending, setSending] = useState<Sending>();
   const [news, setNews] = useState<News>();
   const [savedTurn, setSavedTurn] = useState(0);
-  const isBehind = turn < savedTurn;
+  const isUnread = turn < savedTurn;
 
   const loadSaved = async () => {
     const next = nextTurn();
@@ -389,15 +441,22 @@ function OpenImport({
     setSending(undefined);
   };
 
-  const change = useImportChange({
-    onSaved: async ({ revision }) => {
-      kept.ownSave(revision);
-      await loadSaved();
+  const announce = useStatusAnnouncer();
+
+  const change = useImportChange<StepAnswer>({
+    onSaved: async (answer) => {
+      kept.ownSave(answer.revision);
+
+      if (startedCheck(answer)) {
+        announce("");
+        announce(REVIEW_WORDS.newCheck);
+      }
+
+      await ("started" in answer ? refresh() : loadSaved());
     },
     onOutOfDate: refresh,
   });
 
-  const heading = useRef<HTMLHeadingElement>(null);
   const address = useReviewAddress();
   const { replaced, checkedAgain } = useNewPlan(view, address.clear);
 
@@ -409,10 +468,29 @@ function OpenImport({
     },
     refresh,
     countAgain,
+    onDecide: () => {
+      if (change.isError) {
+        change.reset();
+      }
+    },
   });
 
+  const { prepared, plan } = view;
+  const behind = isBehind(change.data, view);
+
+  const started =
+    behind &&
+    change.data !== undefined &&
+    "started" in change.data &&
+    change.data.started;
+
+  useSayStarted(started);
+
   const pick = (next: Place) => {
-    change.reset();
+    if (!behind) {
+      change.reset();
+    }
+
     forgetNews();
     decisions.leave();
 
@@ -424,7 +502,6 @@ function OpenImport({
     kept.pick(next);
   };
 
-  const { prepared, plan } = view;
   const refused = refusalOf(change.error)?.code;
   const outOfDate = refused === "check_out_of_date";
 
@@ -443,6 +520,11 @@ function OpenImport({
     prepared.file.id === requested.fileId &&
     (requested.separator === undefined ||
       prepared.file.separator === requested.separator);
+
+  const confirmedSince =
+    view.confirmed &&
+    change.variables?.same.startsWith("confirm/") === true &&
+    isUnknownOutcome(change.error);
 
   const step: StepProps = {
     view,
@@ -474,14 +556,15 @@ function OpenImport({
 
   const check = checkOf(view);
   const file = prepared?.file ?? null;
-  const shown = isBehind ? undefined : place;
+  const shown = isUnread ? undefined : place;
+  const beingPrepared = prepared === null && plan === null;
 
   const wasStopped = sending !== undefined && sending.at !== view.revision;
   const shownNews = news ?? (wasStopped ? SENDING_STOPPED : undefined);
 
   return (
     <>
-      {isBehind ? null : (
+      {isUnread || beingPrepared ? null : (
         <Stepper
           aria-label={STEP_WORDS.steps}
           steps={view.confirmed ? startedSteps(view) : preparingSteps(view)}
@@ -496,9 +579,10 @@ function OpenImport({
         title={headingOf(place, view)}
         place={place}
         picked={kept.isPicked}
-        built={isBehind ? PAGE_WORDS.saved : builtFrom(view, kept)}
+        built={isUnread ? PAGE_WORDS.saved : builtFrom(view, kept, behind)}
       >
-        {isBehind ? <p role="status">{PAGE_WORDS.saved}</p> : null}
+        {isUnread ? <p role="status">{PAGE_WORDS.saved}</p> : null}
+        {beingPrepared ? <p>{PAGE_WORDS.beingPrepared}</p> : null}
         {shownNews === undefined ? null : (
           <Notice title={shownNews.happened} nextStep={shownNews.nextStep} />
         )}
@@ -549,6 +633,12 @@ function OpenImport({
             />
           </>
         ) : null}
+        {shown === "review" && waitsForNewCheck(change.data, view) ? (
+          <p className="text-sm font-medium">{REVIEW_WORDS.newCheck}</p>
+        ) : null}
+        {shown === "review" && started ? (
+          <p className="text-sm font-medium">{STEP_WORDS.confirmed}</p>
+        ) : null}
         {shown === "review" && check !== null ? (
           <CheckStatus
             check={check}
@@ -569,19 +659,34 @@ function OpenImport({
             decisions={decisions}
             refresh={refresh}
             readImportAgain={readImportAgain}
+            isRefreshed={isRefreshed}
+            behind={behind}
             outOfDate={outOfDate}
             onCheck={checkAgain}
             onReplace={replace}
           />
         ) : null}
-        {shown === "results" && plan !== null ? <Results view={view} /> : null}
+        {shown === "results" && plan !== null ? (
+          <>
+            <Results view={view} />
+            <FieldsNotWritten fields={view.notWritten} />
+          </>
+        ) : null}
         <Problem
-          error={keepsChoices || readRefreshed ? null : change.error}
+          error={
+            keepsChoices || readRefreshed || confirmedSince
+              ? null
+              : change.error
+          }
           otherwise={changeProblem(change.error)}
           nextStep={
-            outOfDate && prepared === null ? REVIEW_WORDS.askToCheck : undefined
+            outOfDate && prepared === null
+              ? REVIEW_WORDS.askToCheck
+              : latestShown(change.error, isRefreshed)
           }
-        />
+        >
+          <RefusedNames error={change.error} mapping={prepared?.mapping} />
+        </Problem>
       </Section>
     </>
   );
@@ -596,7 +701,7 @@ export function ImportSteps({
 }) {
   const client = useQueryClient();
   const [needed, setNeeded] = useState(0);
-  const page = useRef<HTMLDivElement>(null);
+  const heading = useRef<HTMLHeadingElement>(null);
   const asked = useRef(false);
 
   const found = useQuery({
@@ -621,7 +726,7 @@ export function ImportSteps({
       asked.current = false;
 
       if (document.activeElement === document.body) {
-        page.current?.querySelector<HTMLElement>("h3")?.focus();
+        heading.current?.focus();
       }
     }
   }, [isLoaded]);
@@ -651,7 +756,7 @@ export function ImportSteps({
   };
 
   return (
-    <div ref={page} className="flex flex-col gap-6">
+    <div className="flex flex-col gap-6">
       <div className="flex flex-wrap gap-2">
         <Badge variant="outline">{view.kind}</Badge>
         <StatusBadge status={view.status} />
@@ -664,25 +769,23 @@ export function ImportSteps({
           <TryAgain query={askOnce} />
         </Notice>
       )}
-      {view.prepared === null && view.plan === null ? (
-        <p>{PAGE_WORDS.beingPrepared}</p>
-      ) : (
-        <OpenImport
-          view={view}
-          turn={turn}
-          kept={kept}
-          counted={turn >= needed}
-          hold={() => {
-            setNeeded(Number.POSITIVE_INFINITY);
-          }}
-          refresh={refresh}
-          countAgain={async () => {
-            setNeeded(nextTurn());
-            await refresh();
-          }}
-          readImportAgain={found.refetch}
-        />
-      )}
+      <OpenImport
+        view={view}
+        turn={turn}
+        kept={kept}
+        heading={heading}
+        isRefreshed={found.error === null}
+        counted={turn >= needed}
+        hold={() => {
+          setNeeded(Number.POSITIVE_INFINITY);
+        }}
+        refresh={refresh}
+        countAgain={async () => {
+          setNeeded(nextTurn());
+          await refresh();
+        }}
+        readImportAgain={found.refetch}
+      />
     </div>
   );
 }

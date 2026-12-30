@@ -4,6 +4,10 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./supabase/anonymous": {
+      "types": "./supabase/anonymous.ts",
+      "default": "./supabase/anonymous.ts"
+    },
     "./supabase/server": {
       "types": "./supabase/server.ts",
       "default": "./supabase/server.ts"
@@ -80,6 +84,7 @@
       "types": "./app-base-path.ts",
       "default": "./app-base-path.ts"
     },
+    "./cms-video": "./cms-video.ts",
     "./media-address": {
       "types": "./media-address.ts",
       "default": "./media-address.ts"
@@ -152,6 +157,10 @@
       "types": "./types/index.ts",
       "default": "./types/index.ts"
     },
+    "./cms-text": {
+      "types": "./cms-text.ts",
+      "default": "./cms-text.ts"
+    },
     "./sealed-care": {
       "types": "./sealed-care.ts",
       "default": "./sealed-care.ts"
@@ -185,6 +194,7 @@
     "@tanstack/react-table": "9.3.1",
     "next": "16.5.0",
     "react": "19.3.1",
+    "server-only": "0.0.1",
     "zod": "4.6.7"
   },
   "devDependencies": {

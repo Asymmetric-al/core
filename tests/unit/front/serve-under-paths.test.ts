@@ -675,6 +675,20 @@ describe("the enabled rewrites of the dashboards' static files, on raw paths", (
 });
 
 describe("the three next.config.ts files in off and on modes", () => {
+  it("marks preview responses private even when development replaces Cache-Control", async () => {
+    const { nextConfig } = await import("../../../apps/admin/next.config");
+    const rules = await nextConfig.headers?.();
+
+    const preview = rules?.find(
+      (rule) => rule.source === "/web-studio/preview/:path*",
+    );
+
+    expect(preview?.headers).toContainEqual({
+      key: "Cache-Control",
+      value: "private, no-store, no-transform, max-age=0",
+    });
+  });
+
   it("keeps security headers and asset rules and lets the donor proxy handle /home after admission when serve-under-paths is off", async () => {
     vi.stubEnv("CORE_SERVE_UNDER_PATHS", "");
     vi.stubEnv("VERCEL_ENV", "");
@@ -692,6 +706,7 @@ describe("the three next.config.ts files in off and on modes", () => {
       ...securityHeaderRules("admin").map((rule) => rule.source),
       "/api/admin/members/invitations",
       "/api/admin/workers/:assignmentId/invite",
+      "/web-studio/preview/:path*",
       "/invite",
       "/invite/:path*",
       "/auth/link/:path*",
@@ -729,6 +744,7 @@ describe("the three next.config.ts files in off and on modes", () => {
     expect(donorCfg.env?.CORE_SERVE_UNDER_PATHS).toBe("0");
     expect((await donorCfg.headers?.())?.map((h) => h.source)).toEqual([
       "/(.*)",
+      "/((?!(?:admin|api|auth|care|checkout|choose-organization|cookies|donor-dashboard|forgot-password|funds|help|home|index|invite|lang|login|maplibre|missionary|no-access|operator|privacy|projects|register|sign|terms|web-studio|workers)(?:/|$)|(?:give|missionaries)/.+)[a-z0-9/-]*)",
       "/checkout/:rest*",
       "/((?!(?:api|auth)(?:/|$)).*[.](?:svg|jpg|jpeg|png|gif|ico|webp|avif))",
       "/((?!(?:api|auth)(?:/|$)).*[.](?:mjs|js|css))",
@@ -775,6 +791,7 @@ describe("the three next.config.ts files in off and on modes", () => {
       ...securityHeaderRules("admin").map((rule) => rule.source),
       "/api/admin/members/invitations",
       "/api/admin/workers/:assignmentId/invite",
+      "/web-studio/preview/:path*",
       "/invite",
       "/invite/:path*",
       "/auth/link/:path*",
@@ -864,13 +881,11 @@ describe("the three next.config.ts files in off and on modes", () => {
       "VERCEL_GIT_COMMIT_SHA",
       "GIT_SHA",
       "GITHUB_SHA",
-      "CMS_BASE_URL",
       "FRONT_ADMIN_ORIGIN",
       "FRONT_MISSIONARY_ORIGIN",
     ]);
     expect(donorTurbo.tasks.build.inputs).toEqual([
       "$TURBO_EXTENDS$",
-      "$TURBO_ROOT$/scripts/cms/public-media-remote-pattern.mjs",
       "$TURBO_ROOT$/scripts/copy-maplibre-worker-assets.mjs",
       "$TURBO_ROOT$/scripts/resolve-monorepo-root.mjs",
       "$TURBO_ROOT$/scripts/sentry/next-config.mjs",
