@@ -1819,6 +1819,7 @@ describe("AL-1347 Web Studio save receipts", () => {
       const save = (saveKey: string) =>
         s.restAs(ana, "POST", "/web-studio/api/navigation", data, {
           headers: { [KEY]: saveKey },
+          selectedWebsite: data.site,
         });
 
       const original = await save(key);
