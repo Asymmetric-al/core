@@ -42,7 +42,10 @@ CREATE TABLE private.outside_journal_sources (
 );
 ALTER TABLE private.outside_journal_sources ENABLE ROW LEVEL SECURITY;
 ALTER TABLE private.outside_journal_sources FORCE ROW LEVEL SECURITY;
-CREATE POLICY journal_owner ON private.outside_journal_sources TO postgres USING (true) WITH CHECK (true);
+-- Only the journal owner and its triggers write here. Like the records
+-- table, the source map must stay closed to every role subject to RLS.
+CREATE POLICY journal_sources_closed ON private.outside_journal_sources
+  AS RESTRICTIVE FOR ALL USING (false) WITH CHECK (false);
 REVOKE ALL ON private.outside_journal_sources FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
 
 CREATE FUNCTION private.outside_journal_source()
