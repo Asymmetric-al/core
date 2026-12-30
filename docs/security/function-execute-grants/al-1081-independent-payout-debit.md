@@ -65,7 +65,10 @@ observation cannot prove a transfer on its own.
 A possible payment failure still withholds the matching gift while its
 transaction is in dispute. This includes a failed charge that only a
 completed payout list identifies. A partial list cannot establish that
-identity. A dispute shares the payment reference but
+identity. If a failure first names only the charge, a conflicting page
+that names another payment for the same charge cannot release the gift.
+The reader counts that failure once per charge until a clean balance
+pass resolves it. A dispute shares the payment reference but
 cannot establish a failed charge. An unresolved failure cannot clear
 the way for a paid retry. A payout declaring the transaction as its return
 does not settle the disagreement. A current debit still excludes it from

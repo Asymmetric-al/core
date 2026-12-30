@@ -1145,10 +1145,11 @@ BEGIN
                        AND (f.source_kind IS NULL OR f.source_kind = 'charge')
                   )
                   -- Keep competing identities until a balance read resolves them.
-                  -- A partial copy of the same identity is not a second claim.
+                  -- A disputed return cannot turn a Charge-only failure into
+                  -- proof that a different payment failed instead.
                   SELECT DISTINCT ON (v.category, v.source_id, v.payment_intent_id) v.*
                     FROM candidates AS v
-                   WHERE NOT EXISTS (
+                   WHERE v_debit_ids ->> r.component_id = 'pending' OR NOT EXISTS (
                      SELECT 1 FROM candidates AS b
                       WHERE b.category = v.category
                         AND b.payment_intent_id IS NOT NULL AND b.source_id IS NOT NULL
@@ -1176,7 +1177,7 @@ BEGIN
                          AND (k.source_id <> m.source_id OR k.source_kind <> m.source_kind)
                            IS NOT TRUE) AS includes_member,
                        pg_catalog.count(*) FILTER (WHERE k.category = 'charge') AS charges,
-                       pg_catalog.count(*) FILTER (WHERE k.category = 'charge_failure') AS failures,
+                       pg_catalog.count(DISTINCT k.component_id) FILTER (WHERE k.category = 'charge_failure') AS failures,
                        -- A disputed reversal withholds every candidate Charge,
                        -- but cannot clear any of them to justify a paid retry.
                        pg_catalog.count(*) FILTER (WHERE k.category = 'charge_failure'

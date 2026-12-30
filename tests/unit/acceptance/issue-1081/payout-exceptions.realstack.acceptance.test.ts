@@ -260,6 +260,85 @@ describe.runIf(ADMIN_URL !== "" || IN_MIGRATE_JOB)(
       payment_intent: null,
     });
 
+    it("keeps a charge-only failure when a disputed return names another payment for that charge", async () => {
+      const { failed, returned } = await retried();
+      const first = paying([failed], nowSeconds() - 3 * DAY);
+      const reversal = { ...unexpanded(returned), created: nowSeconds() - DAY };
+
+      await pass({
+        ...providerOf(first),
+        components: [debitOf(first.paid), failed, reversal],
+      });
+      const before = await told(first.paid.id);
+      expect(before.composition).toMatchObject({
+        funds: [],
+        unattributed: [
+          { reason: "payment_failed", count: 1, amount_minor: 3000 },
+        ],
+      });
+
+      const refresh = await start(db, id);
+
+      const disputedReturn = {
+        ...payoutReturn(first.paid.id),
+        id: reversal.id,
+        created: reversal.created,
+      };
+
+      const unrelated = component({ created: reversal.created });
+
+      const page = await record(
+        db,
+        id,
+        refresh.ticket,
+        balancePage(
+          A.account,
+          nextOf(refresh),
+          [disputedReturn, unrelated],
+          true,
+        ),
+      );
+
+      expect(page.outcome).toBe("kept");
+
+      const conflicting = {
+        ...returned,
+        created: reversal.created,
+        payment_intent: "pi_another_payment",
+      };
+
+      let next = await record(
+        db,
+        id,
+        refresh.ticket,
+        balancePage(A.account, nextOf(page), [conflicting], false),
+      );
+
+      expect(next.outcome).toBe("kept");
+      await expect(told(first.paid.id)).resolves.toStrictEqual(before);
+
+      const corrected = {
+        ...providerOf(first),
+        components: [debitOf(first.paid), failed, conflicting],
+      };
+
+      while (isRecord(next.next)) {
+        next = await record(
+          db,
+          id,
+          refresh.ticket,
+          answerOf(A.account, nextOf(next), corrected),
+        );
+      }
+
+      await expect(told(first.paid.id)).resolves.toStrictEqual(before);
+
+      await pass(corrected);
+      expect(shares(await told(first.paid.id))).toMatchObject({
+        "R1a fund": { total: 3000 },
+      });
+    });
+
     it("holds the failed charge identified only by a completed list during a disputed return", async () => {
       const { failed, returned } = await retried();
       const first = paying([failed], nowSeconds() - 2 * DAY);
