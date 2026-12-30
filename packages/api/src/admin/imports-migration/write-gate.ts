@@ -89,7 +89,7 @@ export function reviewedReplacements(
 
     withdrawn.set(
       address ? detailOf(field) : field.key,
-      replace.includes(field.key),
+      row.withheld_replacements.includes(field.key),
     );
   }
 
@@ -107,6 +107,19 @@ export function reviewedReplacements(
     withdrawn,
   };
 }
+
+const ADDED: ReadonlySet<Written["did"][number]> = new Set([
+  "added",
+  "added_not_main",
+  "added_not_current",
+]);
+
+const mayAnswer = (
+  isReplacement: boolean,
+  result: Written["did"][number] | undefined,
+) =>
+  result !== undefined &&
+  (isReplacement ? !ADDED.has(result) : result !== "replaced");
 
 export function matchesRequest(
   { additions, replacements }: RequestedFields,
@@ -127,33 +140,19 @@ export function matchesRequest(
   const replacing = new Set(replacements.map(({ field }) => field));
 
   for (const [index, field] of fieldKeys.entries()) {
-    const result = did[index];
     const count = due.get(field);
 
-    if (count === undefined) {
-      if (
-        !withdrawn?.has(field) ||
-        (result === "replaced" && !withdrawn.get(field))
-      ) {
-        return false;
-      }
+    const isReplacement =
+      count === undefined ? withdrawn?.get(field) : replacing.has(field);
 
-      continue;
-    }
-
-    const added =
-      result === "added" ||
-      result === "added_not_main" ||
-      result === "added_not_current";
-
-    if (replacing.has(field) ? added : result === "replaced") {
+    if (isReplacement === undefined || !mayAnswer(isReplacement, did[index])) {
       return false;
     }
 
-    if (count === 1) {
-      due.delete(field);
-    } else {
+    if (count !== undefined && count > 1) {
       due.set(field, count - 1);
+    } else {
+      due.delete(field);
     }
   }
 

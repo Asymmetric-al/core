@@ -156,6 +156,7 @@ const chunkSchema = z.object({
           fitted_record_ids: z.array(z.guid()).min(1).nullable(),
           changes: changesSchema,
           withheld_changes: z.array(z.string()),
+          withheld_replacements: z.array(z.string()).default([]),
         }),
       ]),
     ]),

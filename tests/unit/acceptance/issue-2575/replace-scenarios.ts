@@ -8,7 +8,7 @@ import {
 } from "../../../../packages/api/src/admin/imports-migration/import-words";
 import { pressConfirm, readImport, target } from "../issue-2557/harness";
 import type { World } from "../issue-2557/harness";
-import { recoverImport } from "../issue-2557/job-scenarios";
+import { failingOnce, recoverImport } from "../issue-2557/job-scenarios";
 import { idOf } from "../issue-2568/known-people";
 import { REPLACE, replaceStage, WITHOUT_REPLACE } from "./replace-stage";
 import type { ReplaceStage, Row } from "./replace-stage";
@@ -1043,6 +1043,60 @@ export function describeReplace(
           { row_number: 3, outcome: "filled_in" },
         ]);
       });
+
+      it.each([
+        ["a replacement", "Southside", "replaced", true],
+        ["a replacement", "Southside", "added", false],
+        ["an added value", "", "added", true],
+        ["an added value", "", "replaced", false],
+      ] as const)(
+        "after the field became locked, recovers a lost reply about %s (now %j) that says %s only when that was asked",
+        async (_, employer, did, counts) => {
+          r.people.know("Ana", { employer });
+
+          const { id } = await r.plan([
+            { first_name: "New", employer: "Northside" },
+            { first_name: "Ana", employer: "Northside" },
+          ]);
+
+          await r.replacing(id, "employer");
+          await r.start(id);
+          r.s.answers.next = () => ({
+            outcome: "refused",
+            code: "email_taken",
+          });
+          await expect(
+            r.work(
+              failingOnce(r.world.work, "record_import_outcomes", "before"),
+            ),
+          ).rejects.toThrow("unexpected_failure");
+          await expect(r.world.outcomes(id)).resolves.toEqual([]);
+
+          const lost = r.s.crm.asked[0]?.request.identity;
+          r.s.answers.next = undefined;
+          r.s.answers.mayEdit = (field) => field !== "employer";
+          r.s.answers.wrote = (identity) =>
+            identity === lost
+              ? {
+                  outcome: "written",
+                  personId: idOf("Ana"),
+                  requested: 1,
+                  fieldKeys: ["employer"],
+                  did: [did],
+                }
+              : undefined;
+          await recoverImport(r.world, r.s.planBox);
+          const again = r.work();
+          await (counts ? again : expect(again).rejects.toThrow());
+
+          const outcomes = await r.world.outcomes(id);
+
+          expect(
+            outcomes.filter(({ row_number: row }) => row === 3),
+          ).toMatchObject(counts ? [{ outcome: "filled_in" }] : []);
+          expect(r.s.crm.asked).toHaveLength(1);
+        },
+      );
 
       it("says that an import wrote it, and sends nothing", async () => {
         const id = await twoReplaced({ phone: "555-0199" });
