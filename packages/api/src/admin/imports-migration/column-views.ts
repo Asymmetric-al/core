@@ -55,6 +55,7 @@ import {
   REPLACE_WORDS,
   shortenedIds,
   valuesToChange,
+  valuesToClear,
   valuesWillBeCleared,
   valuesWillChange,
 } from "./import-words";
@@ -416,12 +417,22 @@ export interface ValuesChanged {
 export function valuesChangedView(
   views: readonly ColumnModeView[],
   columns: ImportMapping["columns"],
-  last: ModesViewer["replaces"],
+  last: ImportRecord["replaced"],
   { isChecked, replaces }: Pick<ModesViewer, "isChecked" | "replaces">,
 ): readonly ValuesChanged[] | undefined {
-  const changed = views.flatMap(({ column, label, changes }) => {
+  const changed = views.flatMap(({ column, label, changes, clear }) => {
     const key = columns.find((each) => each.column === column)?.field ?? "";
-    const before = last?.[key];
+
+    if (clear?.isOn) {
+      const before = last?.clears?.[key];
+      const now = clear.values;
+
+      return before === undefined || now === null || before === now
+        ? []
+        : [{ column, label: valuesToClear(label), before, now }];
+    }
+
+    const before = last?.replaces?.[key];
     const now = replaces?.[key];
 
     return changes === null ||

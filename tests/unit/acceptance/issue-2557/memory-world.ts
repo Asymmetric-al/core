@@ -151,7 +151,7 @@ const HOUR_MS = 3_600_000;
 const withoutPlan = ({ row, plans }: Pick<Stored, "row" | "plans">) => {
   const plan = plans.get(row.plan_revision ?? 0);
 
-  return planGone(row, plan && peopleIn(plan).replaces);
+  return planGone(row, plan && peopleIn(plan));
 };
 
 const isOutOfDate = ({ plan_started_at: startedAt }: PlannedImport) =>

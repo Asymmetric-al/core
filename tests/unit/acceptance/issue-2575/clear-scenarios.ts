@@ -985,6 +985,45 @@ export function describeClear(
         });
       });
 
+      it("shows how the Clear total changed on a stale check even when the row groups stayed the same", async () => {
+        r.people.know("Ana", { employer: "Southside" });
+        r.people.know("Ben");
+
+        const { id } = await r.plan([
+          { first_name: "Ana", employer: "", phone: "555-0101" },
+          { first_name: "Ben", employer: "", phone: "555-0102" },
+        ]);
+
+        await r.adding(id, "employer");
+        await r.confirming(id, "employer", 1);
+        r.people.know("Ben", { employer: "Westside" });
+        await r.world.agePlan(id, 25);
+        await expect(pressConfirm(r.s, id)).resolves.toMatchObject({
+          outcome: "recorded",
+          started: false,
+        });
+        await r.checkAgain(id);
+        await expect(r.clearOf(id, "employer")).resolves.toMatchObject({
+          isConfirmed: false,
+          values: 2,
+        });
+        await expect(r.view(id)).resolves.toMatchObject({
+          whatChanged: undefined,
+          valuesChanged: [
+            {
+              column: 2,
+              label: "Stored values that will be cleared in Employer",
+              before: 1,
+              now: 2,
+            },
+          ],
+        });
+        r.s.answers.mayEdit = (field) => field !== "employer";
+        await expect(r.view(id)).resolves.toMatchObject({
+          valuesChanged: undefined,
+        });
+      });
+
       it("ends when a day passed and the rows were checked again", async () => {
         const id = await twoConfirmed();
         await r.world.agePlan(id, 25);

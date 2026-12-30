@@ -46,6 +46,7 @@ import {
   usedTwice,
   wasNotWritten,
   valuesToChange,
+  valuesToClear,
   willNotBeWritten,
   columnParts,
   moreColumns,
@@ -437,6 +438,7 @@ export const DATA_TOOLS_STRINGS: readonly DataToolsString[] = [
   ].map((text) => ({ text })),
   { text: groupChanged("New", 1980, 1975) },
   { text: groupChanged(valuesToChange("Employer"), 1, 1200) },
+  { text: groupChanged(valuesToClear("Employer"), 1, 1200) },
   ...["America/New_York", "Asia/Bangkok", "UTC"].flatMap((zone) =>
     (
       ["imports.run", "imports.replace_values", "imports.clear_values"] as const

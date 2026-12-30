@@ -829,6 +829,22 @@ export function describeStoredClear(
       expect(JSON.stringify(await count([]))).not.toContain("clears");
     });
 
+    it("only shows the previous Clear totals to readers of the current ones", async () => {
+      const { world, r, id, hold, clear, confirm, read } = await open();
+      const viewer = await addMember(db, world.A, { admin: true });
+      await hold(viewer, "imports.view");
+      await r.adding(id, "employer");
+      await r.checkAgain(id);
+      await expect(read()).resolves.toMatchObject({
+        import: { replaced_counts: { clears: { employer: 2 } } },
+      });
+      expect(JSON.stringify(await read(viewer))).not.toContain("clears");
+
+      await clear("confirm", 2);
+      await expect(confirm()).resolves.toMatchObject(RECORDED);
+      expect(await read()).not.toHaveProperty("import.replaced_counts.clears");
+    });
+
     it("counts a person in a held and in a written row through the written one", async () => {
       const { world, r } = await open();
 

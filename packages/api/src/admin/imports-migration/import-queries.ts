@@ -1979,7 +1979,7 @@ export function createImportQueries({
       valuesChanged: valuesChangedView(
         columnModes,
         mapping.columns,
-        record.replaced?.replaces,
+        record.replaced,
         viewer,
       ),
     };

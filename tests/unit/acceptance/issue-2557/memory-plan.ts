@@ -217,7 +217,7 @@ export interface PlannedImport extends Nullable<typeof NO_PLAN, number> {
 
 export const planGone = (
   row: PlannedImport,
-  replaces?: Readonly<Record<string, number>>,
+  { replaces, clears }: Marked = {},
 ): Partial<PlannedImport> =>
   row.plan_revision === null
     ? NO_PLAN
@@ -234,6 +234,7 @@ export const planGone = (
           left_out: row.left_out_count,
           held: row.held_count,
           ...(replaces && { replaces }),
+          ...(clears && { clears }),
         },
       };
 

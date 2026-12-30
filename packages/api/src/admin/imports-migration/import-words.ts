@@ -1478,6 +1478,9 @@ export const peopleFit = (count: number): string =>
 export const addPeople = (count: number): string =>
   count === 1 ? "Add 1 person" : `Add ${count.toLocaleString("en-US")} people`;
 
+export const valuesToClear = (field: string): string =>
+  `Stored values that will be cleared in ${field}`;
+
 export const valuesToChange = (field: string): string =>
   `Existing values that will change in ${field}`;
 

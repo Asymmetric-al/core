@@ -62,7 +62,9 @@ const replacedSchema = z.object({
   left_out: count,
   held: count,
   replaces: z.record(z.string(), count).optional(),
-} satisfies Record<ReviewGroup, typeof count> & { replaces: z.ZodType });
+  clears: z.record(z.string(), count).optional(),
+} satisfies Record<ReviewGroup, typeof count> &
+  Record<"clears" | "replaces", z.ZodType>);
 
 const fileChoiceSchema = z
   .object({
