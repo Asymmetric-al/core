@@ -6,11 +6,16 @@ import {
   IN_MIGRATE_JOB,
   inTx,
 } from "../issue-2681/wp8a-rest1-harness";
-import { AGENT_ENTRIES, BEGIN_AGENT_COMMAND } from "./agent-proof-harness";
+import {
+  AGENT_ENTRIES,
+  BEGIN_AGENT_COMMAND,
+  TAKE_REQUEST,
+} from "./agent-proof-harness";
 import {
   EXCHANGE_ENTRIES,
   END_LIVE,
   CLOSE_CONNECTION,
+  OWN_ASSIGNMENTS,
   agentEntries,
   reachOf,
 } from "./agent-reach";
@@ -46,6 +51,7 @@ describe.skipIf(!ADMIN_URL)(
           expect.arrayContaining([
             END_LIVE,
             CLOSE_CONNECTION,
+            OWN_ASSIGNMENTS,
             "tenant_guard.lock_live_agent(uuid,uuid,uuid,bigint,text)",
             "tenant_guard.lock_live_assignment(tenant_guard.command_context,text)",
             "authz.assignment_capabilities(uuid)",
@@ -62,6 +68,36 @@ describe.skipIf(!ADMIN_URL)(
           "private.agent_request_counts",
           "public.audit_logs",
         ]);
+      }));
+
+    it("names the organization, or one membership of it, wherever an entry without the opening reads memberships, so a person in the request adds no row", () =>
+      inTx(db, async () => {
+        const { texts: opened } = await reachOf(db, await agentEntries(db));
+
+        const entries = (await agentEntries(db)).filter(
+          (entry) =>
+            entry !== BEGIN_AGENT_COMMAND &&
+            !opened.get(entry)?.includes("begin_agent_command"),
+        );
+
+        const { texts } = await reachOf(db, entries);
+
+        const reads = [...texts].flatMap(([place, text]) =>
+          [...text.matchAll(/\bauthz\.memberships(?:\s+as)?\s+(\w+)/g)].map(
+            ([, alias]) => ({
+              place,
+              isNamed: new RegExp(
+                `\\b${alias}\\.(?:tenant_id = (?:p_tenant_id|\\w+\\.tenant_id)|id = p_assignment_id)\\b`,
+              ).test(text),
+            }),
+          ),
+        );
+
+        expect(entries).toEqual([...EXCHANGE_ENTRIES, TAKE_REQUEST].toSorted());
+        expect(reads.filter(({ isNamed }) => !isNamed)).toEqual([]);
+        expect(reads.map(({ place }) => place)).toEqual(
+          expect.arrayContaining(entries),
+        );
       }));
 
     it("takes a token's digest, an address and months from a request, and no id of any row", () =>
