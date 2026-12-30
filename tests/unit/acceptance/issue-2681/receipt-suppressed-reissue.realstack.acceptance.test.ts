@@ -18,6 +18,7 @@ import {
   requiredFixture,
   IN_MIGRATE_JOB,
   asCaller,
+  endClean,
   existingDonor,
   inTx,
   outcomeOf,
@@ -66,8 +67,11 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     afterAll(async () => {
-      await db.end();
-      vi.unstubAllGlobals();
+      try {
+        await endClean(db);
+      } finally {
+        vi.unstubAllGlobals();
+      }
     });
 
     async function commit<T>(action: () => Promise<T>) {
