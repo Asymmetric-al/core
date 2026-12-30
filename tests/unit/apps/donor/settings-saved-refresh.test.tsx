@@ -689,7 +689,7 @@ describe("donor settings committed save when portal refresh fails", () => {
     });
 
     const showName = within(panel).getByRole("switch", {
-      name: "Show my name to the missionaries I support",
+      name: "Show my name on new gifts",
     });
 
     expect(news.getAttribute("aria-checked")).toBe("true");
@@ -727,7 +727,7 @@ describe("donor settings committed save when portal refresh fails", () => {
 
     fireEvent.click(
       within(panel).getByRole("switch", {
-        name: "Show my name to the missionaries I support",
+        name: "Show my name on new gifts",
       }),
     );
 
@@ -736,7 +736,7 @@ describe("donor settings committed save when portal refresh fails", () => {
       expect(
         within(panel)
           .getByRole("switch", {
-            name: "Show my name to the missionaries I support",
+            name: "Show my name on new gifts",
           })
           .getAttribute("aria-checked"),
       ).toBe("true"),

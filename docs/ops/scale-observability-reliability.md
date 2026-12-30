@@ -754,6 +754,29 @@ until somebody responsible has decided.
   back and names every file it could not. Both commands print the manifest they
   used: it must be the same one, and no copy may run in between. Without a second copy,
   Core has no tool for this check.
+- **Keep restored agents from working.** A backup can bring back a program
+  that someone disconnected or an agent they stopped. Keep
+  `AGENT_CONNECTIONS_ENABLED=false` on the isolated admin app and on every
+  deployment in step 6. The switch leaves earlier grants in the database.
+  Record the result for each organization after step 4.
+  - **Active.** In the isolated app, have an administrator with
+    `people.manage_members` open **Administration → Agents**. Go directly to
+    `/settings/agents` if the entry is hidden. If any agent is working, choose
+    **Stop all agents** and confirm. This runs `stop_all_agents` for that
+    organization alone and permanently ends its agents, their connections and
+    unused approval codes. Reload and record **No agent works now** or
+    **No agents yet**. Either message on the first read also passes. A failed
+    read or missing permission leaves this check open.
+  - **Closed.** Verify and record the closure. Leave the organization closed.
+  - **Suspended.** Keep the suspension in place. Administrators cannot list or
+    stop agents while it holds. Record the outstanding stop with the suspension.
+    If the organization is later approved to return, first keep access isolated
+    and connections disabled. Once active, complete the administrator check
+    above before anyone else can use it.
+
+  Repeat these checks after every restore. Enabling connections again requires
+  a separate decision. New access requires new agents and fresh consent.
+
 - End every session, so a session that was revoked after the restore point does
   not come back.
 - Have a second person read the list from step 4 and confirm each line.

@@ -1,15 +1,21 @@
 // @vitest-environment jsdom
 
-import { fireEvent, screen } from "@testing-library/react";
+import { act, fireEvent, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { shownAlerts } from "../../helpers/shown-alerts";
 import {
   closeStudio,
   connectStudio,
   disconnected,
+  DOC,
+  OPENED,
+  field,
+  asksBeforeUnload,
   failed,
   held,
   openStudioEditor,
+  payloadForm,
   pass,
   saved,
   savedTitles,
@@ -19,6 +25,8 @@ import {
   typeUntilSaved,
 } from "./web-studio-payload-editor";
 
+const KEY = "x-asym-web-studio-save-key";
+const BASE = "x-asym-web-studio-loaded-at";
 const MINUTES = 60_000;
 
 let network: ReturnType<typeof connectStudio>;
@@ -33,6 +41,41 @@ beforeEach(() => {
 
 afterEach(closeStudio);
 
+const stale = (more?: { acknowledgedAt: string }) =>
+  failed(409, {
+    errors: [
+      {
+        message: "Stale",
+        data: {
+          code: "stale_document",
+          collection: "pages",
+          id: DOC,
+          loadedAt: OPENED,
+          savedAt: "2026-12-01T08:02:00.000Z",
+          ...more,
+        },
+      },
+    ],
+  });
+
+const invalid = failed(400, {
+  errors: [
+    {
+      message: "Too long.",
+      data: { errors: [{ message: "", path: "title" }] },
+    },
+  ],
+});
+
+function previewLink() {
+  const link = document.createElement("a");
+  link.href = `/web-studio/preview/pages/${DOC}`;
+  link.target = "_blank";
+  screen.getByText("Another page").after(link);
+
+  return link;
+}
+
 const titles = () => savedTitles(network);
 const typeAndWait = (title: string) => typeUntilSaved(network, title);
 
@@ -43,36 +86,128 @@ async function goOnline() {
 }
 
 const tryNow = () =>
-  screen.getAllByRole("button", { name: "Try now", hidden: true }).at(0);
+  screen.queryAllByRole("button", { name: "Try now", hidden: true }).at(0);
 
 describe("FR-88: when a retry is sent", () => {
-  it("waits 5, 10, 20, 40 and then 60 seconds, and starts again from 5 after a save", async () => {
+  it("pauses after five retries, tries once when the connection returns or the person asks, and starts again from 5 after a save", async () => {
     await openStudioEditor();
     network.otherwise = failed(503);
     await typeAndWait("One");
-    const waits: number[] = [];
 
-    for (const expected of [5, 10, 20, 40, 60, 60]) {
+    for (const expected of [5, 10, 20, 40, 60]) {
       const before = network.saves.length;
       await pass(expected * 1000 - 400);
       expect(network.saves).toHaveLength(before);
       await pass(400);
       expect(network.saves).toHaveLength(before + 1);
-      waits.push(expected);
     }
 
+    fireEvent(document, new Event("visibilitychange"));
+    await pass(5 * MINUTES);
+    expect(network.saves).toHaveLength(6);
+    expect(asksBeforeUnload()).toBe(true);
+
+    await goOnline();
+    expect(network.saves).toHaveLength(7);
+    await pass(5 * MINUTES);
+    expect(network.saves).toHaveLength(7);
+
     network.otherwise = saved;
-    await pass(61_000);
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await pass(1000);
+    expect(network.saves).toHaveLength(8);
     expect(state().autosave[0]).toBe("Saved");
 
-    const before = network.saves.length;
     network.answers.push(failed(503));
     await typeAndWait("Two");
     await pass(4500);
-    expect(network.saves).toHaveLength(before + 1);
+    expect(network.saves).toHaveLength(9);
     await pass(800);
-    expect(network.saves).toHaveLength(before + 2);
-    expect(waits).toHaveLength(6);
+    expect(network.saves).toHaveLength(10);
+  });
+
+  it("keeps the keyboard on Try again while it tries, and gives it back once the text is saved", async () => {
+    await openStudioEditor();
+    network.otherwise = failed(503);
+    await typeAndWait("One");
+    await pass(3 * MINUTES);
+    const button = screen.getByRole("button", { name: "Try again" });
+    expect(tryNow()).toBeUndefined();
+    const slow = held();
+    network.answers.push(slow.answer);
+    field("title").focus();
+    button.focus();
+    fireEvent.click(button);
+    await pass(300);
+    expect(network.saves).toHaveLength(7);
+    expect(document.activeElement).toBe(button);
+
+    slow.release(failed(503));
+    await pass(300);
+    expect(document.activeElement).toBe(button);
+    expect(button.textContent).toBe("Try again");
+
+    network.otherwise = saved;
+    fireEvent.click(button);
+    await pass(300);
+    expect(button.isConnected).toBe(false);
+    expect(document.activeElement).toBe(field("title"));
+  });
+
+  it("tries once after the last marked field is corrected during a pause, then pauses again on failure", async () => {
+    await openStudioEditor();
+    network.otherwise = failed(503);
+    await typeAndWait("One");
+    await pass(3 * MINUTES);
+    type("title", "");
+    await pass(5000);
+    expect(state().autosave[0]).toBe("Paused");
+    expect(titles()).toHaveLength(6);
+    type("title", "Two");
+    await pass(2300);
+    expect(titles()).toHaveLength(6);
+    await pass(500);
+    expect(titles().slice(6)).toEqual(["One"]);
+    await pass(3 * MINUTES);
+    expect(titles()).toHaveLength(7);
+    expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
+  });
+
+  it("saves the corrected field after the server's delay during a pause", async () => {
+    await openStudioEditor();
+    network.otherwise = failed(503, undefined, { "retry-after": "90" });
+    await typeAndWait("One");
+    await pass(8 * MINUTES);
+    type("title", "");
+    await pass(5000);
+    expect(state().autosave[0]).toBe("Paused");
+    network.otherwise = saved;
+    type("title", "Two");
+    await pass(54_000);
+    expect(titles()).toHaveLength(6);
+    await pass(2000);
+    expect(titles().slice(6)).toEqual(["One", "Two"]);
+    expect(state().autosave[0]).toBe("Saved");
+  });
+
+  it("gives a busy server the time it asks for in the pause too, unless the person asks", async () => {
+    await openStudioEditor();
+    network.otherwise = failed(503, undefined, { "retry-after": "90" });
+    await typeAndWait("One");
+    await pass(8 * MINUTES);
+    expect(network.saves).toHaveLength(6);
+    await goOnline();
+    type("title", "Two");
+    await pass(30_000);
+    expect(network.saves).toHaveLength(6);
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await pass(300);
+    expect(network.saves).toHaveLength(7);
+    await goOnline();
+    await pass(80_000);
+    expect(network.saves).toHaveLength(7);
+    await pass(10_000);
+    expect(network.saves).toHaveLength(8);
   });
 
   it.each([
@@ -161,7 +296,7 @@ describe("FR-88: when a retry is sent", () => {
     expect(network.saves).toHaveLength(4);
   });
 
-  it("carries the newest text, and never sends within 2.5 seconds of typing", async () => {
+  it("confirms the exact unanswered request before sending newer typing after 2.5 quiet seconds", async () => {
     await openStudioEditor();
     network.answers.push(failed(503));
     await typeAndWait("One");
@@ -182,9 +317,23 @@ describe("FR-88: when a retry is sent", () => {
     expect(titles()).toEqual(["One"]);
     network.answers.push(failed(503));
     await pass(2800);
-    expect(titles()).toEqual(["One", "Two typed"]);
+    expect(titles()).toEqual(["One", "One"]);
     await pass(10_100);
-    expect(titles()).toEqual(["One", "Two typed", "Two typed"]);
+    expect(titles()).toEqual(["One", "One", "One", "Two typed"]);
+    const [first, retry, confirmed, next] = network.saves;
+    const key = first?.headers.get(KEY);
+    expect(key).toMatch(/^[a-f0-9-]{36}$/);
+
+    for (const repeat of [retry, confirmed]) {
+      expect(repeat?.headers.get(KEY)).toBe(key);
+      expect(repeat?.headers.get(BASE)).toBe(OPENED);
+      expect(repeat?.bytes).toBe(first?.bytes);
+    }
+
+    expect(next?.headers.get(KEY)).toBeTruthy();
+    expect(next?.headers.get(KEY)).not.toBe(key);
+    expect(next?.headers.get(BASE)).toBe("2026-12-01T08:01:00.000Z");
+    expect(field("title").value).toBe("Two typed");
   });
 
   it("holds while a field is invalid, without a toast for each try, and goes on once it is fixed", async () => {
@@ -202,9 +351,294 @@ describe("FR-88: when a retry is sent", () => {
     expect(titles()).toEqual(["One"]);
     network.otherwise = saved;
     await typeAndWait("Two");
-    expect(titles()).toEqual(["One", "Two"]);
+    expect(titles()).toEqual(["One", "One", "Two"]);
     expect(state().autosave[0]).toBe("Saved");
   });
+
+  it.each(["{", "{}", '{"doc":{"updatedAt":"yesterday"}}'])(
+    "waits for a real save time after a success containing %s",
+    async (reply) => {
+      await openStudioEditor();
+      network.answers.push(() => new Response(reply));
+      await typeAndWait("One");
+      expect(state().badge).toBe("Not saved");
+      expect(asksBeforeUnload()).toBe(true);
+      await pass(5500);
+      expect(titles()).toEqual(["One", "One"]);
+      expect(network.saves[1]?.headers.get(KEY)).toBeTruthy();
+      expect(network.saves[1]?.headers.get(KEY)).toBe(
+        network.saves[0]?.headers.get(KEY),
+      );
+      expect(state().autosave[0]).toBe("Saved");
+    },
+  );
+
+  it("repeats an autosave before a deliberate save even when the words match", async () => {
+    await openStudioEditor();
+    network.answers.push(disconnected);
+    await typeAndWait("One");
+    fireEvent.click(screen.getByRole("button", { name: "Save Draft" }));
+    await pass(1000);
+    expect(titles()).toEqual(["One", "One", "One"]);
+
+    expect(
+      network.saves.map(({ url }) => url.includes("autosave=true")),
+    ).toEqual([true, true, false]);
+
+    expect(network.saves[2]?.headers.get(KEY)).not.toBe(
+      network.saves[0]?.headers.get(KEY),
+    );
+    expect(network.saves[1]?.bytes).toBe(network.saves[0]?.bytes);
+  });
+
+  it("keeps the sent bytes even if a late answer arrives after the next save", async () => {
+    await openStudioEditor();
+    const slow = Promise.withResolvers<Response>();
+    network.answers.push(() => slow.promise);
+    await typeAndWait("One");
+    type("title", "Two");
+    await pass(38_000);
+    expect(titles()).toEqual(["One", "One", "Two"]);
+    slow.resolve(Response.json({ doc: { id: DOC, updatedAt: OPENED } }));
+    await pass(200);
+    await typeAndWait("Three");
+    expect(network.saves.at(-1)?.headers.get(BASE)).toBe(
+      "2026-12-01T08:02:00.000Z",
+    );
+    expect(field("title").value).toBe("Three");
+  });
+
+  it("checks a lost answer before releasing the words kept by a hidden editor", async () => {
+    const { leave, returnTo } = await openStudioEditor();
+    const waiting = held();
+    network.answers.push(waiting.answer);
+    await typeAndWait("One");
+    type("title", "Two");
+    await pass(3000);
+    await leave();
+    waiting.release(failed(503));
+    await pass(1000);
+    await returnTo({});
+    expect(field("title").value).toBe("Two");
+    await pass(10_000);
+    expect(titles()).toEqual(["One", "One", "Two"]);
+    const [first, retry, next] = network.saves;
+    expect(retry?.bytes).toBe(first?.bytes);
+    expect(retry?.headers.get(KEY)).toBe(first?.headers.get(KEY));
+    expect(next?.headers.get(BASE)).toBe("2026-12-01T08:01:00.000Z");
+  });
+
+  it("forgets a lost request when another editor opens the same page", async () => {
+    const view = await openStudioEditor();
+    network.answers.push(disconnected);
+    await typeAndWait("One");
+    view.unmount();
+    await openStudioEditor();
+    await typeAndWait("Two");
+    expect(titles()).toEqual(["One", "Two"]);
+    expect(network.saves[1]?.headers.get(KEY)).not.toBe(
+      network.saves[0]?.headers.get(KEY),
+    );
+  });
+
+  it("checks the save before a restore requested from the editor", async () => {
+    await openStudioEditor();
+    network.answers.push(disconnected, disconnected);
+    await typeAndWait("One");
+
+    const restore = () =>
+      window.fetch(
+        "/web-studio/api/pages/versions/77777777-7777-4777-8777-777777777777?draft=true",
+        { method: "POST" },
+      );
+
+    await act(async () => {
+      expect((await restore()).ok).toBe(false);
+    });
+    expect(network.saves.map(({ method }) => method)).toEqual([
+      "PATCH",
+      "PATCH",
+    ]);
+    expect(network.saves[1]?.bytes).toBe(network.saves[0]?.bytes);
+
+    await act(async () => {
+      expect((await restore()).ok).toBe(true);
+    });
+    expect(network.saves.map(({ method }) => method)).toEqual([
+      "PATCH",
+      "PATCH",
+      "PATCH",
+      "POST",
+    ]);
+    expect(network.saves.at(-1)?.headers.get(KEY)).toBeTruthy();
+    expect(network.saves.at(-1)?.headers.get(BASE)).toBe(
+      "2026-12-01T08:01:00.000Z",
+    );
+  });
+
+  it("guards an unanswered save with no newer typing and blocks preview and publication", async () => {
+    network.canPublish = true;
+    await openStudioEditor();
+    network.answers.push(disconnected);
+
+    await act(async () => {
+      await window.fetch(`/web-studio/api/pages/${DOC}?draft=true`, {
+        method: "PATCH",
+        body: "{}",
+      });
+    });
+
+    expect(asksBeforeUnload()).toBe(true);
+    const link = previewLink();
+    expect(fireEvent.click(link)).toBe(false);
+    await pass(100);
+    expect(toasts()).toEqual([
+      "We need to confirm the save before previewing this page.",
+    ]);
+    link.href = `/web-studio/collections/pages/${DOC}/versions`;
+    expect(fireEvent.click(link)).toBe(false);
+    await pass(100);
+    expect(toasts()).toEqual([
+      "We need to confirm the save before restoring this page.",
+    ]);
+    fireEvent.click(screen.getByRole("button", { name: "Publish" }));
+    await pass(500);
+    expect(
+      screen.getByText(/confirm the save before publishing/i),
+    ).toBeTruthy();
+  });
+
+  it("opens the preview during an ordinary save, and holds it while an answer is missing", async () => {
+    await openStudioEditor();
+    const link = previewLink();
+    const slow = held();
+    const again = held();
+    network.answers.push(slow.answer, again.answer);
+    await typeAndWait("One");
+    expect(state().autosave[0]).toBe("Saving");
+    expect(fireEvent.click(link)).toBe(true);
+    expect(toasts()).toEqual([]);
+
+    slow.release(disconnected);
+    await pass(300);
+    expect(fireEvent.click(link)).toBe(false);
+    await pass(5100);
+    expect(network.saves).toHaveLength(2);
+    expect(fireEvent.click(link)).toBe(false);
+
+    again.release(saved);
+    await pass(300);
+    expect(fireEvent.click(link)).toBe(true);
+  });
+
+  it.each([
+    ["a 400 that names a field", invalid],
+    ["a 400 without a field", failed(400)],
+    ["a 403", failed(403)],
+    ["a 404", failed(404)],
+    ["a 409 for a newer save", stale()],
+    ["a 410", failed(410)],
+    ["a 413", failed(413)],
+    ["a 423", failed(423)],
+  ])(
+    "holds nothing back once the missing answer turned out to be %s",
+    async (_name, answer) => {
+      await openStudioEditor();
+      network.answers.push(disconnected, answer);
+      await typeAndWait("One");
+      await pass(5100);
+      expect(titles()).toEqual(["One", "One"]);
+      expect(fireEvent.click(previewLink())).toBe(true);
+      expect(asksBeforeUnload()).toBe(true);
+    },
+  );
+
+  it("credits a confirmed save when a later edit makes the receipt stale", async () => {
+    await openStudioEditor();
+    network.answers.push(
+      disconnected,
+      stale({ acknowledgedAt: "2026-12-01T08:01:00.000Z" }),
+    );
+    await typeAndWait("One");
+    type("title", "Two");
+    await pass(12_000);
+    expect(titles()).toEqual(["One", "One"]);
+    expect(shownAlerts().map((alert) => alert.textContent)).toEqual([
+      expect.stringContaining(
+        "Your last change was saved. After that, somebody else saved this page.",
+      ),
+    ]);
+    expect(state().autosave[1]).not.toContain("may have gone through");
+    expect(field("title").value).toBe("Two");
+  });
+
+  it("counts the tries for newer words from the start once the earlier save is confirmed", async () => {
+    await openStudioEditor();
+    network.otherwise = failed(503);
+    await typeAndWait("One");
+    await pass(76_000);
+    expect(network.saves).toHaveLength(5);
+
+    network.answers.push(saved, failed(503));
+    network.otherwise = saved;
+    type("title", "Two");
+    await pass(61_000);
+    expect(titles().slice(5)).toEqual(["One", "Two"]);
+    await pass(5100);
+    expect(titles().slice(5)).toEqual(["One", "Two", "Two"]);
+    expect(state().autosave[0]).toBe("Saved");
+  });
+
+  it("speaks of no lost answer when only the newer words are refused", async () => {
+    await openStudioEditor();
+    network.answers.push(disconnected, saved, stale());
+    await typeAndWait("One");
+    type("title", "Two");
+    await pass(12_000);
+    expect(titles()).toEqual(["One", "One", "Two"]);
+    const alerts = shownAlerts().map((alert) => alert.textContent);
+    expect(alerts).toEqual([expect.stringContaining("saved somewhere else")]);
+    expect(alerts.join(" ")).not.toContain("may have gone through");
+  });
+
+  it("sends the corrected words once the server refuses the unanswered ones for a field", async () => {
+    await openStudioEditor();
+    network.answers.push(disconnected, invalid);
+    await typeAndWait("One too long");
+    type("title", "One");
+    await pass(12_000);
+    expect(titles()).toEqual(["One too long", "One too long", "One"]);
+    expect(network.saves[2]?.headers.get(BASE)).toBe(OPENED);
+    expect(network.saves[2]?.headers.get(KEY)).not.toBe(
+      network.saves[0]?.headers.get(KEY),
+    );
+    expect(state().autosave[0]).toBe("Saved");
+  });
+
+  it.each([403, 409, 410])(
+    "stops after a definite %i during replay and gives a later correction a new key",
+    async (status) => {
+      await openStudioEditor();
+      network.answers.push(
+        disconnected,
+        failed(status, {
+          errors: [{ message: "Refused", data: { code: "save_key_used" } }],
+        }),
+      );
+      await typeAndWait("One");
+      type("title", "Two");
+      await pass(30_000);
+      expect(titles()).toEqual(["One", "One"]);
+      expect(state().autosave[0]).toBe("Stopped");
+      expect(field("title").value).toBe("Two");
+      fireEvent.click(screen.getByRole("button", { name: "Save Draft" }));
+      await pass(1000);
+      expect(titles()).toEqual(["One", "One", "Two"]);
+      expect(network.saves[2]?.headers.get(KEY)).not.toBe(
+        network.saves[0]?.headers.get(KEY),
+      );
+    },
+  );
 
   it("sends nothing while a save is in flight", async () => {
     await openStudioEditor();
@@ -237,6 +671,26 @@ describe("FR-88: when a retry is sent", () => {
     expect(state().autosave[0]).toBe("Saved");
   });
 
+  it("waits for a Save Draft as long as it takes, and gives each repeat of it 30 seconds", async () => {
+    await openStudioEditor();
+    const slow = held();
+    network.answers.push(slow.answer, held().answer);
+    type("title", "One");
+    await pass(100);
+    fireEvent.click(screen.getByRole("button", { name: "Save Draft" }));
+    await pass(MINUTES);
+    expect(network.saves).toHaveLength(1);
+
+    slow.release(disconnected);
+    await pass(5600);
+    expect(network.saves).toHaveLength(2);
+    await pass(30_500);
+    expect(state().badge).toBe("Not saved");
+    await pass(10_500);
+    expect(state().autosave[0]).toBe("Saved");
+    expect(new Set(titles())).toEqual(new Set(["One"]));
+  });
+
   it("repeats the request Payload's own Autosave sends: same method, address, language and text", async () => {
     await openStudioEditor();
     network.answers.push(failed(503));
@@ -265,9 +719,54 @@ describe("FR-88: when a retry is sent", () => {
     expect(state()).toMatchObject({ badge: "Not saved" });
     expect(state().autosave[0]).toBe("Off");
   });
+
+  it("keeps saying that a menu is not saved, however often Save fails", async () => {
+    await openStudioEditor({ collection: "navigation" });
+    network.otherwise = failed(503);
+    type("label", "Main menu");
+    await pass(100);
+
+    for (let tries = 1; tries <= 7; tries += 1) {
+      fireEvent.click(screen.getByRole("button", { name: "Save" }));
+      await pass(1000);
+      expect(network.saves).toHaveLength(tries);
+      expect(state().badge).toBe("Not saved");
+    }
+  });
 });
 
 describe("FR-88: text typed while saves overlap is not lost", () => {
+  it("uses one save when the browser and the retry timer send the same newer typing together", async () => {
+    await openStudioEditor();
+    const repeat = held();
+    network.answers.push(disconnected, repeat.answer);
+    await typeAndWait("One");
+    type("title", "Two");
+    await pass(3500);
+    expect(titles()).toEqual(["One"]);
+    await pass(1600);
+    expect(titles()).toEqual(["One", "One"]);
+
+    await act(async () => {
+      const body = new FormData();
+      body.set(
+        "_payload",
+        JSON.stringify({ ...payloadForm().getData(), _status: "draft" }),
+      );
+
+      const browser = window.fetch(
+        `/web-studio/api/pages/${DOC}?draft=true&autosave=true`,
+        { method: "PATCH", body },
+      );
+
+      repeat.release(saved);
+      expect((await browser).ok).toBe(true);
+    });
+
+    await pass(500);
+    expect(titles()).toEqual(["One", "One", "Two"]);
+  });
+
   it("still sends the last text when Payload's own Autosave starts during a retry", async () => {
     await openStudioEditor();
     const retry = held();

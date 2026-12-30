@@ -263,6 +263,10 @@ function checkoutTerms(params: URLSearchParams): URLSearchParams {
 
   gift.set("coverFees", params.get("coverFees")?.trim() === "1" ? "1" : "0");
 
+  if (params.get("anonymous")?.trim() === "1") {
+    gift.set("anonymous", "1");
+  }
+
   return gift;
 }
 

@@ -406,9 +406,39 @@ test.each([false, true])(
   },
 );
 
-// With no choice saved, missionaries see "Anonymous partner" (the server
-// fails closed), so the switch starts off and turning it on names the donor.
-test("starts the name switch off until the donor chooses to be named", async () => {
+test.each([
+  ["no choice is saved", undefined, true],
+  ["the donor chose to be named", false, true],
+  ["the donor chose not to be named", true, false],
+])(
+  "the name switch shows how a new gift starts when %s, and says so",
+  async (_label, defaultAnonymousToRecipient, shown) => {
+    fixture.givingPreferences = {
+      causes: ["water"],
+      defaultAnonymousToRecipient,
+    };
+    client.setQueryData(key, snapshot());
+    render(<DonorSettingsPage />);
+    fireEvent.click(screen.getByRole("tab", { name: "Email & privacy" }));
+
+    const showName = await screen.findByRole("switch", {
+      name: "Show my name on new gifts",
+    });
+
+    expect(showName.getAttribute("aria-checked")).toBe(String(shown));
+
+    for (const words of [
+      /while signed in starts with this choice, and you can change it at checkout/,
+      /Gifts you already gave, and monthly gifts you already started, keep their own choice/,
+      /on an earlier gift, ask your organization’s staff/,
+      /also applies to missionaries who added you as a partner before you gave to them, and to missionaries whose updates you ask to follow\.$/,
+    ]) {
+      expect(screen.getByText(words)).toBeTruthy();
+    }
+  },
+);
+
+test("turning the name switch off starts new gifts without the name", async () => {
   fixture.mutateAsync.mockResolvedValue(undefined);
   fixture.givingPreferences = { causes: ["water"] };
   client.setQueryData(key, snapshot());
@@ -420,15 +450,15 @@ test("starts the name switch off until the donor chooses to be named", async () 
   });
 
   const showName = within(panel).getByRole("switch", {
-    name: "Show my name to the missionaries I support",
+    name: "Show my name on new gifts",
   });
 
-  expect(showName.getAttribute("aria-checked")).toBe("false");
+  expect(showName.getAttribute("aria-checked")).toBe("true");
   fireEvent.click(showName);
   await waitFor(() =>
     expect(fixture.mutateAsync).toHaveBeenCalledWith({
       givingPreferences: {
-        defaultAnonymousToRecipient: false,
+        defaultAnonymousToRecipient: true,
       },
     }),
   );
@@ -515,7 +545,7 @@ test("preserves privacy save order when the donor leaves and reopens the tab", a
 
   const nameSwitch = () =>
     screen.getByRole("switch", {
-      name: "Show my name to the missionaries I support",
+      name: "Show my name on new gifts",
     });
 
   fireEvent.click(nameSwitch());
@@ -563,7 +593,7 @@ test("saves email and privacy choices as soon as they change", async () => {
 
   fireEvent.click(
     within(panel).getByRole("switch", {
-      name: "Show my name to the missionaries I support",
+      name: "Show my name on new gifts",
     }),
   );
   await waitFor(() =>

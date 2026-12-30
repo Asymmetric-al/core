@@ -27,6 +27,7 @@ export type CheckoutLink = {
   amountCents: number | null;
   monthly: boolean;
   coverFees: boolean;
+  anonymous?: boolean;
   sourceSiteId: string | null;
   returnUrl: string | null;
   restart?: Restart;
@@ -37,6 +38,7 @@ export type CheckoutTerms = {
   amountCents: number | null;
   monthly?: boolean;
   coverFees: boolean;
+  anonymous?: boolean;
   sourceSiteId: string | null;
   returnUrl?: string | null;
   restart?: Restart;
@@ -70,6 +72,7 @@ export function readCheckoutLink(
   publicReturn: (raw: string | null) => string | null = () => null,
 ): CheckoutLink {
   const restarted = first(params.restart);
+  const anonymous = first(params.anonymous) === "1";
 
   if (restarted && UUID.test(restarted)) {
     return {
@@ -77,6 +80,7 @@ export function readCheckoutLink(
       amountCents: null,
       monthly: true,
       coverFees: false,
+      anonymous,
       sourceSiteId: null,
       returnUrl: null,
       restart: { groupId: restarted.toLowerCase(), known: [] },
@@ -91,6 +95,7 @@ export function readCheckoutLink(
     amountCents: parseCheckoutAmountCents(first(params.amount)),
     monthly: first(params.frequency)?.toLowerCase() === "monthly",
     coverFees: first(params.coverFees) === "1",
+    anonymous,
     sourceSiteId: source && UUID.test(source) ? source.toLowerCase() : null,
     returnUrl: publicReturn(first(params.return)),
   };
@@ -123,14 +128,25 @@ function setGiftTerms(params: URLSearchParams, input: CheckoutTerms) {
   }
 
   params.set("coverFees", input.coverFees ? "1" : "0");
+
+  if (input.anonymous) {
+    params.set("anonymous", "1");
+  }
 }
 
-export const restartPath = (groupId: string) =>
-  `/checkout?restart=${encodeURIComponent(groupId)}`;
+export function restartPath(groupId: string, anonymous = false): string {
+  const params = new URLSearchParams({ restart: groupId });
+
+  if (anonymous) {
+    params.set("anonymous", "1");
+  }
+
+  return `/checkout?${params.toString()}`;
+}
 
 export function checkoutPath(input: CheckoutTerms): string {
   if (input.restart) {
-    return restartPath(input.restart.groupId);
+    return restartPath(input.restart.groupId, input.anonymous);
   }
 
   const params = new URLSearchParams();
@@ -154,6 +170,7 @@ export function giftHandOffHref(input: {
   amountCents: number | null;
   monthly: boolean;
   coverFees: boolean;
+  anonymous?: boolean;
   returnUrl: string | null;
 }): string {
   const params = new URLSearchParams({ site: input.siteId, to: "checkout" });

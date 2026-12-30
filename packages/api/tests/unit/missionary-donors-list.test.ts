@@ -704,7 +704,7 @@ describe("getMissionaryDonorRows", () => {
       {
         donors: {
           data: [
-            namedDonor,
+            { ...namedDonor, list_mark: "mark-1" },
             { ...namedDonor, id: "donor-C", name: "Charles Babbage" },
             { ...namedDonor, id: "donor-D", name: "Dorothy Vaughan" },
           ],
@@ -768,6 +768,8 @@ describe("getMissionaryDonorRows", () => {
     ]);
     expect(page.hasMore).toBe(true);
     expect(page.nextOffset).toBe(2);
+    expect(page).toHaveProperty("listMark", "mark-1");
+    expect(JSON.stringify(page.donors)).not.toContain("mark-1");
 
     const donorB = defined(page.donors.find((donor) => donor.id === "donor-B"));
     expect(donorB.activities).toEqual([
@@ -789,12 +791,7 @@ describe("getMissionaryDonorRows", () => {
     expectNoOperation(defined(fake.queries.donors), { method: "range" });
     expect(defined(fake.queries.donors).operations).toEqual(
       expect.arrayContaining([
-        {
-          method: "order",
-          column: "created_at",
-          value: { ascending: false, nullsFirst: false },
-        },
-        { method: "order", column: "id", value: { ascending: true } },
+        { method: "order", column: "place", value: { ascending: true } },
       ]),
     );
     expectNoOperation(defined(fake.queries.donor_activities), {
@@ -881,7 +878,7 @@ describe("getMissionaryDonorRows", () => {
     ).rejects.toMatchObject({ status: 500, message: "Internal error" });
   });
 
-  it("pages partners newest first by when each was added, then by id, never by the stored name, so a hidden partner's page and place do not follow its real name (D-18, AL-2678 r2b1, R2B-Q2; ADR 0008 row 4 closed)", async () => {
+  it("pages partners by the place the database gave each, never by the stored name, so a hidden partner's page and place do not follow its real name (D-18, AL-2678 r2b1, R2B-Q2; ADR 0008 row 4 closed)", async () => {
     const fake = createFakeSupabaseAdmin({
       donors: { data: [], error: null },
     });
@@ -900,12 +897,7 @@ describe("getMissionaryDonorRows", () => {
         (operation) => operation.method === "order",
       ),
     ).toEqual([
-      {
-        method: "order",
-        column: "created_at",
-        value: { ascending: false, nullsFirst: false },
-      },
-      { method: "order", column: "id", value: { ascending: true } },
+      { method: "order", column: "place", value: { ascending: true } },
     ]);
   });
 

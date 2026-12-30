@@ -127,7 +127,7 @@ describe("a missionary's monthly support", () => {
       support: LINES,
       truncated: false,
     });
-    expect(rpc).toHaveBeenCalledWith("missionary_recurring_support", {
+    expect(rpc).toHaveBeenCalledWith("missionary_supporter_recurring", {
       p_tenant: TENANT,
       p_donor_ids: null,
       p_limit: 101,
@@ -141,7 +141,7 @@ describe("a missionary's monthly support", () => {
     const response = await recurringSupportGET(get(`?donorId=${DONOR}`));
 
     expect(response.status).toBe(200);
-    expect(rpc).toHaveBeenCalledWith("missionary_recurring_support", {
+    expect(rpc).toHaveBeenCalledWith("missionary_supporter_recurring", {
       p_tenant: TENANT,
       p_donor_ids: [DONOR],
       p_limit: 101,
