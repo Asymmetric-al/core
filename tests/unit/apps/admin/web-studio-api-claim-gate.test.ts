@@ -295,7 +295,9 @@ function provideSession() {
         if (operation === "GET https://example.supabase.co/auth/v1/user") {
           unexpected.pop();
 
-          return Response.json({ id: USER, email: "staff@example.org" });
+          return signInDown
+            ? new Response("upstream is down", { status: 503 })
+            : Response.json({ id: USER, email: "staff@example.org" });
         }
 
         if (
@@ -319,6 +321,7 @@ function provideSession() {
 }
 
 let readFails = false;
+let signInDown = false;
 
 beforeEach(async () => {
   vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://example.supabase.co");
@@ -330,6 +333,7 @@ beforeEach(async () => {
   signedIn = true;
   provideSession();
   readFails = false;
+  signInDown = false;
 
   for (const handler of Object.values(routeHandlers)) {
     handler.mockClear();
@@ -465,6 +469,19 @@ describe("on: no Web Studio REST handler runs for a call the claim check refuses
     "answers a %s whose membership read failed 503 no-store with no refusal header, and runs no handler (#2858 item 1; base: 403 no_selection, as if the person had to choose again)",
     async (method) => {
       readFails = true;
+      const { handler, gate } = gated();
+      const response = await gate(requestFor(method, "/pages", RIGHT), {});
+      expect(response.status).toBe(503);
+      expect(response.headers.get(WEB_STUDIO_REFUSAL_HEADER)).toBeNull();
+      expect(response.headers.get("cache-control")).toBe("no-store");
+      expect(handler).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(["GET", "POST", "OPTIONS"] as const)(
+    "answers a %s while the sign-in service is down 503 no-store with no refusal header, and runs no handler (AL-1351; base: 401 no_session, as if the person had to sign in again)",
+    async (method) => {
+      signInDown = true;
       const { handler, gate } = gated();
       const response = await gate(requestFor(method, "/pages", RIGHT), {});
       expect(response.status).toBe(503);

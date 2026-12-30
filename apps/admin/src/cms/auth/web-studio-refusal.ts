@@ -150,6 +150,38 @@ export function readWebStudioRefusal(
   return isWebStudioRefusal(value) ? value : null;
 }
 
+const UNAVAILABLE_KEY = "asymWebStudioUnavailable";
+
+export function markWebStudioUnavailable(
+  req: RequestWithContext | null | undefined,
+): void {
+  if (!req) {
+    return;
+  }
+
+  req.context ??= {};
+  req.context[UNAVAILABLE_KEY] = true;
+}
+
+const UNAVAILABLE_MESSAGE =
+  "Web Studio could not check your organization just now. Try again.";
+
+const unavailableAnswer = {
+  status: 503,
+  response: {
+    message: UNAVAILABLE_MESSAGE,
+    errors: [{ message: UNAVAILABLE_MESSAGE }],
+    docs: [],
+  },
+};
+
+export function webStudioUnavailableResponse(): Response {
+  return Response.json(unavailableAnswer.response, {
+    status: unavailableAnswer.status,
+    headers: { "cache-control": "no-store" },
+  });
+}
+
 export const WEB_STUDIO_REFUSAL_MESSAGES: Record<WebStudioRefusal, string> = {
   no_session: "Your session has ended. Sign in again to continue.",
   no_selection:
@@ -201,8 +233,11 @@ function buildAfterErrorResult(
 /** Payload `hooks.afterError`: the refusal's status and message for an anonymous `Forbidden`. */
 export const webStudioRefusalAfterError: AfterErrorHook = ({ error, req }) => {
   const refusal = readWebStudioRefusal(req);
+  const isRefused = REFUSAL_ERROR_NAMES.has(error.name);
 
-  return refusal && REFUSAL_ERROR_NAMES.has(error.name)
-    ? buildAfterErrorResult(refusal, req)
-    : undefined;
+  if (isRefused && req.context[UNAVAILABLE_KEY] === true) {
+    return unavailableAnswer;
+  }
+
+  return refusal && isRefused ? buildAfterErrorResult(refusal, req) : undefined;
 };
