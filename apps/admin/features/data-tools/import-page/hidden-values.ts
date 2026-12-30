@@ -1,6 +1,8 @@
 import type { InfiniteData } from "@tanstack/react-query";
 import { useQueryClient } from "@tanstack/react-query";
-import { useEffectEvent, useLayoutEffect } from "react";
+import { useEffectEvent, useLayoutEffect, useRef } from "react";
+
+import { resultRowsKey } from "./import-api";
 
 import { runDetached } from "@/lib/detached";
 
@@ -29,10 +31,14 @@ export function sightOf(pages: readonly HideablePage[]): Sight {
 const withoutRows = <Page extends HideablePage>(
   known: Pages<Page> | undefined,
 ): Pages<Page> | undefined => {
-  const page = known?.pages.find(saysHidden);
+  if (known === undefined || known.pages.every(saysHidden)) {
+    return known;
+  }
+
+  const page = known.pages.find(saysHidden);
 
   return page === undefined
-    ? known
+    ? { pages: [], pageParams: [] }
     : {
         pages: [{ ...page, rows: [], nextAfterRow: null }],
         pageParams: [0],
@@ -40,37 +46,35 @@ const withoutRows = <Page extends HideablePage>(
 };
 
 export function useSight({
-  queryKey,
+  importId,
   sight,
   hidden,
   refresh,
 }: {
-  queryKey: readonly unknown[];
+  importId: string;
   sight: Sight;
   hidden: boolean;
   refresh: () => Promise<void>;
 }) {
   const client = useQueryClient();
-  const isMixed = sight === "mixed";
-  const isNews = isMixed || (sight === "hidden" && !hidden);
+  const asked = useRef(false);
 
-  const drop = useEffectEvent(() => {
-    client.setQueryData<Pages<HideablePage>>(queryKey, withoutRows);
-  });
+  const clearAndRefresh = useEffectEvent(() => {
+    const lists = { queryKey: resultRowsKey(importId, hidden) };
 
-  const readImportAgain = useEffectEvent(() => {
+    runDetached(client.cancelQueries(lists));
+    client.setQueriesData<Pages<HideablePage>>(lists, withoutRows);
     runDetached(refresh());
   });
 
   useLayoutEffect(() => {
-    if (isMixed) {
-      drop();
-    }
-  }, [isMixed]);
+    const changed = sight === "hidden" && !hidden;
+    const mixed = sight === "mixed";
+    const shouldRefresh = mixed || (changed && !asked.current);
+    asked.current = mixed || changed;
 
-  useLayoutEffect(() => {
-    if (isNews) {
-      readImportAgain();
+    if (shouldRefresh) {
+      clearAndRefresh();
     }
-  }, [isNews]);
+  }, [sight, hidden]);
 }

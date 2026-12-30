@@ -57,6 +57,9 @@ export const importScope = (importId: string) =>
 export const importKey = (importId: string, hidden: boolean) =>
   [...importScope(importId), { hidden }] as const;
 
+export const resultRowsKey = (importId: string, hidden: boolean) =>
+  [...importKey(importId, hidden), "results"] as const;
+
 export const rowsKey = (importId: string, hidden: boolean) =>
   [...importKey(importId, hidden), "rows"] as const;
 

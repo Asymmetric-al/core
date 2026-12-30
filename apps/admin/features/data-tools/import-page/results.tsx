@@ -22,7 +22,7 @@ import { isEnded } from "./ended-banner";
 import { RunAction } from "./end-import";
 import { HeldReview } from "./held-review";
 import { sightOf, useSight } from "./hidden-values";
-import { importKey, readOutcomes } from "./import-api";
+import { readOutcomes, resultRowsKey } from "./import-api";
 import type { RowOutcome } from "./import-api";
 import { TryAgain } from "./parts";
 import { RowList, useRowPages } from "./row-list";
@@ -43,7 +43,7 @@ function OutcomeList({ view, outcome, title, count, refresh }: OutcomeProps) {
   const id = useId();
 
   const queryKey = [
-    ...importKey(view.id, view.hidden),
+    ...resultRowsKey(view.id, view.hidden),
     "outcomes",
     outcome,
     count,
@@ -59,7 +59,7 @@ function OutcomeList({ view, outcome, title, count, refresh }: OutcomeProps) {
 
   const known = pages.data?.pages ?? [];
   const sight = sightOf(known);
-  useSight({ queryKey, sight, hidden: view.hidden, refresh });
+  useSight({ importId: view.id, sight, hidden: view.hidden, refresh });
 
   return (
     <RowList

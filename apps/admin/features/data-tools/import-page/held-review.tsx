@@ -33,10 +33,10 @@ import type { RefObject } from "react";
 
 import { sightOf, useSight } from "./hidden-values";
 import {
-  importKey,
   leaveOutHeldRow,
   readHeldRows,
   refusalOf,
+  resultRowsKey,
 } from "./import-api";
 import { Notice, TryAgain } from "./parts";
 import { askAgain, isWithdrawn } from "./polling";
@@ -167,7 +167,7 @@ const CARDS = {
 };
 
 const keyOf = ({ id, hidden, plan }: ImportAnswer) =>
-  [...importKey(id, hidden), "held", plan?.revision ?? 0] as const;
+  [...resultRowsKey(id, hidden), "held", plan?.revision ?? 0] as const;
 
 const allRows = ({ pages }: HeldPages) => {
   const sight = sightOf(pages);
@@ -238,7 +238,7 @@ function useHeldRows(
 
   const sight = shown?.sight ?? "open";
   const valuesHidden = sight !== "open";
-  useSight({ queryKey: keyOf(view), sight, hidden: view.hidden, refresh });
+  useSight({ importId: view.id, sight, hidden: view.hidden, refresh });
 
   return {
     pages,

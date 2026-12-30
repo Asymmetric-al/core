@@ -28,6 +28,7 @@ import {
   plainRow,
   press,
   readAgain,
+  refuse,
   reviewServer,
 } from "./review-page-fixture";
 import type { ReviewServer } from "./review-page-fixture";
@@ -127,6 +128,71 @@ describe("#2584 the results while values are hidden", () => {
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
   });
+
+  it.each([
+    ["outcomes", false],
+    ["outcomes", true],
+    ["held-rows", false],
+    ["held-rows", true],
+  ] as const)(
+    "hides the other list while refreshing after Show more on %s (refresh fails: %s)",
+    async (source, fails) => {
+      server.shows(finished({ reviewsHeld: true }));
+      server.on("GET outcomes", () =>
+        answer(
+          outcomesPage([notAdded(2)], {
+            nextAfterRow: source === "outcomes" ? 2 : null,
+          }),
+        ),
+      );
+      server.on("GET held-rows", () =>
+        answer({
+          rows: [held(5)],
+          nextAfterRow: source === "held-rows" ? 5 : null,
+        }),
+      );
+      await openReview(server);
+      expect(document.body.textContent).toMatch(/yes under No mail/);
+      expect(document.body.textContent).toContain("File 5");
+
+      const waiting = Promise.withResolvers<null>();
+
+      const refresh = async () => {
+        if (!fails) {
+          await waiting.promise;
+        }
+
+        return refuse("temporarily_unavailable");
+      };
+
+      server.on("GET", refresh);
+      server.on("GET held-rows", refresh);
+      server.on("GET outcomes", refresh);
+      server.on(`GET ${source}`, async ({ query }) =>
+        query.afterRow === "0"
+          ? await refresh()
+          : answer({
+              rows: [],
+              nextAfterRow: null,
+              notOpen: null,
+              valuesHidden: true,
+            }),
+      );
+      await press(button(REVIEW_WORDS.showMore));
+
+      try {
+        expectNothingTold();
+        expect(document.body.textContent).not.toMatch(/(?:File|Asym) 5/);
+        expect(remembered()).not.toMatch(/(?:File|Asym) 5/);
+        await pass(fails ? 35_000 : 5000);
+        expectNothingTold();
+        expect(document.body.textContent).not.toMatch(/(?:File|Asym) 5/);
+        expect(remembered()).not.toMatch(/(?:File|Asym) 5/);
+      } finally {
+        waiting.resolve(null);
+      }
+    },
+  );
 
   it("keeps no note that was read before, also before the new answer is there", async () => {
     server.shows(finished());
@@ -231,6 +297,25 @@ describe("#2584 the results while values are hidden", () => {
       expect(screen.queryByRole("heading", { name: "Row 12" })).toBeNull();
     },
   );
+
+  it("drops a newly visible page even when the import never confirmed the hidden page", async () => {
+    server.shows(finished());
+    server.on("GET outcomes", ({ query }) =>
+      answer(
+        query.afterRow === "0"
+          ? outcomesPage([notAdded(2, [])], {
+              valuesHidden: true,
+              nextAfterRow: 2,
+            })
+          : outcomesPage([notAdded(5)]),
+      ),
+    );
+    await openReview(server);
+    await press(button(REVIEW_WORDS.showMore));
+
+    expectNothingTold();
+    expect(screen.queryByRole("heading", { name: "Row 5" })).toBeNull();
+  });
 
   it("ask for the import again only once when the import still says that values are shown", async () => {
     server.shows(finished());
