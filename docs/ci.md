@@ -161,6 +161,7 @@ Current workflow semantics:
 
 - `ci.yml` is the always-on correctness gate for all PRs, including automation-created stacked PRs. `compilation-plan` selects affected apps only for dependency/build-configuration changes on PRs to `develop`; ordinary source/docs changes skip compilation. Missing diff context, production PRs/pushes, other PR bases, and explicit manual CI request full compilation.
 - `compilation-plan` and `ci-gate` check out only the policy script's directories (`scripts/verify`, `scripts/lib` and `packages/env/src`) and the files Git includes above them. Planning still fetches full history. Its name-only diff reads the trees of both commits, including paths outside the sparse checkout. If the policy gains an import elsewhere, update both checkouts and the isolated policy test.
+- In the merge queue, `compilation-plan` first runs `scripts/verify/review-gate.mjs`. It fails, and so does `ci-gate`, when no AI review finished on the exact head, a review thread is open, or a review bot's thread has no reply. On every other event the step does nothing. The rule and the way past a failed Codex review are in `docs/ai/rules/review-bots.md`.
 - A push to `develop` does not run `ci.yml`, compiles nothing and triggers no Vercel deployment. Superseded PR runs are canceled; production push runs are not canceled.
 - `ci-gate` accepts `build: skipped` only after a successful plan explicitly requests no build and all correctness prerequisites pass. A failed/canceled requested build or failed plan still blocks merging.
 - `acceptance-tests` runs `bun run test:acceptance` on a GitHub-hosted runner, with no `needs`. It is skipped only on a pull request that leaves the long tests to the merge queue; on every other event `ci-gate` fails unless it succeeded. It is the only job in `ci.yml` that runs `tests/unit/acceptance/`: `bun run test:unit` excludes that directory unless it is given test filters, in which case Vitest's own filter matching decides which files run. The database jobs also run the real-database acceptance files. After the acceptance suite the same job runs `bun run test:oracles`, the laws of the behavior oracles with the repository's fixed seed, as a second unconditional step.
@@ -205,6 +206,28 @@ migration heads, then stages, health-checks and promotes each affected app; see
 [Release workflow](#release-workflow-releaseyml).
 
 The exact live required-check sets are recorded only in § Branch protection.
+
+### A stalled checkout
+
+`actions/checkout` tries a failed fetch three times, but it waits without
+end for one that is only slow. A checkout with the full history normally takes
+under a minute. Between 25 and 29 December 2026 some took 19 to 50 minutes,
+until the job reached its time limit: seven runs on `develop` and in the merge
+queue, and one pull request (AL-3618). The log shows `git fetch` running with
+no output, so it does not show whether the server or the download was slow.
+
+Each job that fetches the full history therefore sets
+`GIT_HTTP_LOW_SPEED_LIMIT` and `GIT_HTTP_LOW_SPEED_TIME`. Git ends a transfer
+that stays below 1 MB/s for two minutes, and the action tries again on a new
+connection. When all three attempts are that slow, the job fails within about
+seven minutes, or at its own time limit, and the log names the reason.
+
+The `migrate` jobs do not set them and can still stall, because
+`tests/unit/helpers/workflow-yaml.ts` pins the names their environment may
+hold. Neither does `affected-database`, which must prepare its database with
+the same steps. `release.yml` does not set them either.
+`tests/unit/workflows/stalled-checkout.test.ts` finds the jobs by their
+checkout and fails when another one leaves the limits out.
 
 ### Bun toolchain
 
@@ -982,7 +1005,7 @@ Replaying 14 successful merge groups from 26 December 2026 projects a drop from 
 
 ### `test-e2e` and `test-e2e-cms` (needs: `test-e2e-smoke`)
 
-The two jobs start together after browser smoke. Each has a fresh Postgres service, SQL and Payload migrations, the demo seed, CMS fixtures, and its own donor and admin servers on ports 3005 and 3030. Both use the hermetic Supabase placeholder and the seeded demo organization. Donor CMS reads go to the local admin server. Playwright reuses the running servers.
+The two jobs start together after browser smoke. Each has a fresh Postgres service, SQL and Payload migrations, the demo seed, CMS fixtures, and its own donor and admin servers on ports 3005 and 3030. Both use the hermetic Supabase placeholder and the seeded demo organization. The donor server reads published pages through Supabase, never from the admin server, so neither job covers a live release; `bun run test:e2e:public-release` does, on a real local stack. Playwright reuses the running servers.
 
 - `test-e2e` runs the demo auth preflight and `bun run test:e2e:production-gate` with a ten-minute limit. Usability, donation and Support Hub already run in Chromium in the prerequisite smoke job. The extended job covers layout, accessibility, shared controls, tenant addresses, request scope, Data Tools, the admin and missionary boneyards, and the missionary account frame. It uploads `playwright-report` and `test-e2e-dev-logs` on failure or cancellation.
 - `test-e2e-cms` runs `bun run test:e2e:cms --project=chromium` before `bun run test:e2e:web-studio-tenant`. The first step warms the Web Studio views. The second runs the tenant race cases with zero retries. The steps have ten and twenty minutes respectively. On failure or cancellation, `test-e2e-cms-report` contains the reports, test results and both server logs.
@@ -1227,7 +1250,7 @@ the secrets it needs by name and the owner's steps to switch it on, is
 
 The workflow runs on every pull request, every merge group and manual dispatch, with no path filter (AL-2671), so its three required checks, `local-supabase`, `local-supabase-auth-mail-a` and `local-supabase-auth-mail-b`, report on every change (see [Branch protection](#branch-protection)). On a same-repository pull request they report `skipped` and run in the merge queue instead. A newer push to a pull request cancels its older run; a manual run or one in a merge group is never cancelled.
 
-Six jobs start in parallel on independent stacks. `local-supabase` runs the release replay, fingerprint comparison, database proofs and guest giving. Five jobs divide the auth-mail Playwright specs between them, each with one worker and zero retries. `local-supabase-auth-mail-a` includes the seeded CMS journey with `CMS_LOCAL_STRICT=1`. `local-supabase-auth-mail-b-1` runs the session-cookie spec alone. Jobs `-b-2` through `-b-4` share the remaining specs. Each failed job records its own artifacts.
+Six jobs start in parallel on independent stacks. `local-supabase` runs the release replay, fingerprint comparison, database proofs and guest giving. Five jobs divide the auth-mail Playwright specs between them, each with one worker and zero retries. `local-supabase-auth-mail-a` runs both `cms-local-happy-path.spec.ts` and `cms-scope.local.spec.ts` once in `auth-mail-admin` with `CMS_LOCAL_STRICT=1` and the disposable seed login. The latter uses the public-release donor server on that same stack. Before a browser opens, verification checks the services, sign-ins, migration ledgers and A1/A2/B1 fixtures. The runner fails if a required CMS case is missing, skipped or filtered out. `local-supabase-auth-mail-b-1` runs the session-cookie spec alone. Jobs `-b-2` through `-b-4` share the remaining specs. Each failed job records its own artifacts.
 
 `local-supabase-auth-mail-b` runs no test. It is the required check for `-b-1` through `-b-4` (AL-3450). It fails unless all four succeeded. Its log lists every result and names the first failed, cancelled or skipped job on a `Root cause:` line. Use "Re-run failed jobs" to retry the failed mail job and then the gate.
 
@@ -1513,9 +1536,8 @@ variables, the preview testing flag and their Next.js configuration helpers.
 For the compile-only job, the build dispatcher omits `GITHUB_SHA` and sets
 `SENTRY_RELEASE=ci-compile` so unchanged apps can reuse a prior result.
 An explicit Sentry release or upload token preserves the original environment.
-Deployments run the app build scripts directly. Donor also hashes
-`CMS_BASE_URL` because it controls image origins. Package builds that run
-TSRS hash its launcher and invocation helper.
+Deployments run the app build scripts directly. Package builds that run TSRS
+hash its launcher and invocation helper.
 
 ### Workspace package resolution in unit tests
 

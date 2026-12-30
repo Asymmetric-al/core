@@ -37,7 +37,7 @@ import {
 import type { AuthenticatedUser } from "payload";
 import { formatAdminURL } from "payload/shared";
 
-import { getEnabledWebStudioCollections } from "../collections/config";
+import { WEB_STUDIO_COLLECTIONS } from "../collections/config";
 import { Link } from "../routing";
 import { MissionControlLink } from "./mission-control-link";
 import { clearPayloadClipboard } from "./payload-clipboard";
@@ -180,11 +180,9 @@ export function StudioTopBar({
   document,
   className,
 }: StudioTopBarProps) {
-  const enabledCollections = getEnabledWebStudioCollections();
-
   const sectionHref =
     sectionHrefOverride ??
-    enabledCollections.find((entry) => entry.sectionLabel === sectionLabel)
+    WEB_STUDIO_COLLECTIONS.find((entry) => entry.sectionLabel === sectionLabel)
       ?.listPath ??
     "/web-studio";
 

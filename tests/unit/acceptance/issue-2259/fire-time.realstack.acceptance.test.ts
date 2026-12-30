@@ -696,6 +696,7 @@ describe.skipIf(!ADMIN_URL)("#2259 the stored assignment", () => {
       operationId: randomUUID(),
       importId: reviewed.id,
       planRevision: 1,
+      expectedRevision: reviewed.revision,
     };
 
     await expect(
@@ -712,7 +713,9 @@ describe.skipIf(!ADMIN_URL)("#2259 the stored assignment", () => {
         p_tenant_id: world.A,
         p_operation_id: asked.operationId,
         p_import_id: asked.importId,
-        p_plan_revision: 1,
+        p_plan_revision: asked.planRevision,
+        p_expected_revision: asked.expectedRevision,
+        p_may_wait: true,
       });
 
       await db.query("commit");

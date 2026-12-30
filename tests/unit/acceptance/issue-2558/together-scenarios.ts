@@ -1,5 +1,3 @@
-import { randomUUID } from "node:crypto";
-
 import type { JsonObject } from "@asym/database/types";
 import { beforeEach, describe, expect, it } from "vitest";
 
@@ -17,6 +15,7 @@ import {
   target,
   toColumns,
   turnOn,
+  pressConfirm,
 } from "../issue-2557/harness";
 import type { Stage, World } from "../issue-2557/harness";
 import {
@@ -265,11 +264,7 @@ export function describeTogether(
 
         const { id } = await checkRows(s, target(confirmed));
 
-        const sent = await s.commands.confirm(s.caller(), {
-          operationId: randomUUID(),
-          importId: id,
-          planRevision: 1,
-        });
+        const sent = await pressConfirm(s, id, { planRevision: 1 });
 
         if (sent.outcome === "refused" || sent.job === undefined) {
           throw new Error("Confirm gave no job");

@@ -1,4 +1,5 @@
 import type { Database } from "@asym/database/types";
+import type { AuthError } from "@supabase/supabase-js";
 import {
   ExpectedOutageError,
   stubIdentityRequests,
@@ -10,6 +11,7 @@ import { createWorkStore } from "next/dist/server/async-storage/work-store";
 import { createRequestStoreForAPI } from "next/dist/server/async-storage/request-store";
 import { NextRequest } from "next/server";
 import { z } from "zod";
+import { readPasswordForm } from "./doorway-password-form";
 import { stubSupabasePublicEnv } from "../helpers/supabase-public-env";
 import {
   assert,
@@ -46,8 +48,12 @@ const h = vi.hoisted(() => ({
   open: vi.fn(),
   confirm: vi.fn(),
   consume: vi.fn(),
-  stash: vi.fn(),
+  stash: vi.fn<typeof Links.stashProtectedLandingSession>(),
   advance: vi.fn(),
+  take: vi.fn<() => Promise<string | null>>(),
+  reset: vi.fn<typeof Links.resetUnconfirmedLogin>(),
+  keep: vi.fn<typeof Links.extendLinkIssuanceLease>(),
+  release: vi.fn<typeof Links.releaseLinkIssuanceLease>(),
   token:
     vi.fn<
       (
@@ -79,11 +85,14 @@ const h = vi.hoisted(() => ({
   >(),
   clear: vi.fn(),
   order: new Array<string>(),
+  endOthers: vi.fn(),
   verified: {
+    getSession: vi.fn(),
     setSession: vi.fn(),
     getUser: vi.fn(),
     updateUser: vi.fn(),
     signOut: vi.fn(),
+    signInWithPassword: vi.fn(),
   },
   auth: {
     setSession: vi.fn(),
@@ -179,7 +188,10 @@ vi.mock("@supabase/supabase-js", async (importOriginal) => {
         ? sdk.createClient<Database>(url, key, {
             auth: { autoRefreshToken: false, persistSession: false },
           })
-        : { auth: h.verified, rpc: invitationRpc },
+        : {
+            auth: { ...h.verified, admin: { signOut: h.endOthers } },
+            rpc: invitationRpc,
+          },
   };
 });
 
@@ -196,6 +208,7 @@ const SOMEONE = {
 };
 
 const HASH = "pkce_5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a6b7c8d9e0f1a2b";
+const LEASE = "6f1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d";
 const SELECTOR = "s".repeat(43);
 const CSRF = "c".repeat(43);
 const LANDING = newLandingId();
@@ -318,6 +331,23 @@ beforeEach(() => {
       consumeProtectedLanding: h.consume,
       stashProtectedLandingSession: h.stash,
       advanceLoginLinkEpoch: h.advance,
+      reserveLoginFinish: async (userId) => {
+        assert.equal(userId, USER.id);
+        const token = await h.take();
+
+        return token
+          ? {
+              account: `login-password:${userId}`,
+              token,
+              passwordChosen: h.verified.updateUser.mock.calls.length > 0,
+            }
+          : null;
+      },
+      extendLinkIssuanceLease: h.keep,
+      releaseLinkIssuanceLease: h.release,
+      beginLoginConfirmation: async (key, userId, token) =>
+        key.selector === SELECTOR && userId === USER.id && token === LEASE,
+      resetUnconfirmedLogin: h.reset,
     },
     async (input: RequestInfo | URL, init?: RequestInit) => {
       const request = new Request(input, init);
@@ -399,10 +429,15 @@ beforeEach(() => {
     h.consume,
     h.stash,
     h.advance,
+    h.take,
+    h.reset,
+    h.keep,
+    h.release,
     h.token,
     h.redeem,
     h.accept,
     h.clear,
+    h.endOthers,
     ...Object.values(h.auth),
     ...Object.values(h.verified),
   ]) {
@@ -420,6 +455,28 @@ beforeEach(() => {
     },
   );
   h.verified.signOut.mockResolvedValue({ error: null });
+  h.verified.getSession.mockResolvedValue({
+    data: { session: { access_token: "access" } },
+    error: null,
+  });
+  h.endOthers.mockImplementation(async () => {
+    h.order.push("others");
+
+    return { error: null };
+  });
+  h.verified.signInWithPassword.mockImplementation(
+    async ({ password }: { password: string }) => {
+      h.order.push("sign-in");
+
+      return password === "a long new phrase"
+        ? { data: { user: USER }, error: null }
+        : {
+            data: { user: null },
+            error: { status: 400, code: "invalid_credentials" },
+          };
+    },
+  );
+  h.login.mockReturnValue(Response.json({ id: USER.id }));
   sessionUser = null;
   h.auth.getUser.mockImplementation(async () => ({
     data: { user: sessionUser },
@@ -446,6 +503,14 @@ beforeEach(() => {
     h.order.push("use");
 
     return true;
+  });
+  h.take.mockResolvedValue(LEASE);
+  h.keep.mockResolvedValue(true);
+  h.reset.mockImplementation(async (userId) => {
+    assert.equal(userId, USER.id);
+    h.order.push("reset");
+
+    return { state: "waiting", email: USER.email };
   });
   h.stash.mockResolvedValue(true);
   h.clear.mockResolvedValue(undefined);
@@ -482,6 +547,19 @@ describe("AL-2671 N4 2b (invariant 12): the invitation's landing step", () => {
       button: "Accept invitation",
       password: { label: "Password" },
     });
+  });
+
+  it("asks a new person who sends no password to enter a new one", async () => {
+    h.open.mockResolvedValue(opening(true));
+
+    const response = await producer().act(
+      context(),
+      form({ step: "password", password: "" }),
+    );
+
+    expect(response.status).toBe(400);
+    await expect(response.text()).resolves.toContain("Enter a new password.");
+    expect(h.take).not.toHaveBeenCalled();
   });
 
   it("asks an existing login signed in in this browser only to accept, a signed-out browser to sign in with it first, and anyone else to sign out and continue, never for a password", async () => {
@@ -523,7 +601,7 @@ describe("AL-2671 N4 2b (invariant 12): the invitation's landing step", () => {
     expect(view.form).toBeUndefined();
   });
 
-  it("for a new person, mints the provider token only at the landing step and keeps the verified session out of the browser; the unkept password and then the typed one are saved before the invitation is accepted, and only then is the landing confirmed and used and the person signed in (fix round F1)", async () => {
+  it("for a new person, mints the provider token only at the landing step and keeps the verified session out of the browser; an earlier password and earlier names are replaced before the address is confirmed, the typed password is saved before the invitation is accepted, and only then is the landing confirmed and used and the person signed in (fix round F1)", async () => {
     h.open.mockResolvedValue(opening(true));
 
     const response = await producer().act(
@@ -540,9 +618,11 @@ describe("AL-2671 N4 2b (invariant 12): the invitation's landing step", () => {
       INVITATION.verifier,
       TENANT,
     );
+    expect(h.endOthers).toHaveBeenCalledWith("access", "others");
     expect(h.order).toEqual([
-      "save:unkept",
+      "reset",
       "save:a long new phrase",
+      "others",
       "accept",
       "confirm",
       "use",
@@ -555,20 +635,80 @@ describe("AL-2671 N4 2b (invariant 12): the invitation's landing step", () => {
     expect(response.headers.get("location")).toBe("/admin");
   });
 
+  it("offers a new invitee the saved-password form after the other sessions could not be ended", async () => {
+    h.open.mockResolvedValue(opening(true));
+    h.endOthers.mockResolvedValue({ error: { status: 403 } });
+    const ctx = context();
+    const password = "a long new phrase";
+
+    const stopped = await producer().act(
+      ctx,
+      form({ step: "password", password }),
+    );
+
+    expect(stopped.status).toBe(503);
+    expect(h.accept).not.toHaveBeenCalled();
+    expect(h.auth.signInWithPassword).not.toHaveBeenCalled();
+    const saved = h.stash.mock.calls[0];
+    assert.isDefined(saved);
+    h.open.mockResolvedValue({
+      status: "session",
+      recipientUserId: USER.id,
+      sealed: saved[3],
+    });
+    h.endOthers.mockResolvedValue({ error: null });
+
+    const wrong = await producer().act(
+      ctx,
+      await readPasswordForm(stopped, ctx.path, CSRF, "a different phrase"),
+    );
+
+    expect(wrong.status).toBe(422);
+    expect(h.accept).not.toHaveBeenCalled();
+    expect(h.consume).not.toHaveBeenCalled();
+    expect(h.auth.signInWithPassword).not.toHaveBeenCalled();
+
+    const finished = await producer().act(
+      ctx,
+      await readPasswordForm(wrong, ctx.path, CSRF, password),
+    );
+
+    expect(finished.status).toBe(303);
+    expect(h.verified.updateUser).toHaveBeenCalledOnce();
+    expect(h.accept).toHaveBeenCalledOnce();
+    expect(h.consume).toHaveBeenCalledOnce();
+    expect(h.redeem).toHaveBeenCalledOnce();
+  });
+
+  it("leaves an invitation open when the verified session has no access token", async () => {
+    h.open.mockResolvedValue(opening(true));
+    h.verified.getSession.mockResolvedValue({
+      data: { session: null },
+      error: null,
+    });
+
+    const response = await producer().act(
+      context(),
+      form({ step: "password", password: "a long new phrase" }),
+    );
+
+    expect(response.status).toBe(503);
+    expect(h.endOthers).not.toHaveBeenCalled();
+    expect(h.accept).not.toHaveBeenCalled();
+    expect(h.confirm).not.toHaveBeenCalled();
+    expect(h.consume).not.toHaveBeenCalled();
+    expect(h.auth.signInWithPassword).not.toHaveBeenCalled();
+  });
+
   it("for a new person, a password the provider refuses accepts nothing and confirms nothing, signs no one in, and has already replaced any earlier password (fix round F1)", async () => {
     h.open.mockResolvedValue(opening(true));
-    h.verified.updateUser.mockImplementation(
-      async ({ password }: { password: string }) =>
-        password.length === 64
-          ? { data: { user: { id: USER.id } }, error: null }
-          : {
-              data: { user: null },
-              error: Object.assign(new Error("weak"), {
-                status: 422,
-                code: "weak_password",
-              }),
-            },
-    );
+    h.verified.updateUser.mockResolvedValue({
+      data: { user: null },
+      error: Object.assign(new Error("weak"), {
+        status: 422,
+        code: "weak_password",
+      }),
+    });
 
     const response = await producer().act(
       context(),
@@ -576,7 +716,8 @@ describe("AL-2671 N4 2b (invariant 12): the invitation's landing step", () => {
     );
 
     expect(response.status).toBe(422);
-    expect(h.verified.updateUser).toHaveBeenCalledTimes(2);
+    expect(h.order).toEqual(["reset"]);
+    expect(h.verified.updateUser).toHaveBeenCalledOnce();
     expect(h.accept).not.toHaveBeenCalled();
     expect(h.confirm).not.toHaveBeenCalled();
     expect(h.auth.setSession).not.toHaveBeenCalled();
@@ -692,6 +833,97 @@ describe("AL-2671 N4 2b (invariant 12): the invitation's landing step", () => {
     expect(h.accept).not.toHaveBeenCalled();
   });
 
+  it("asks a new person to try again, and uses nothing, while another page is finishing the same login", async () => {
+    h.open.mockResolvedValue(opening(true));
+
+    const submit = () =>
+      producer().act(
+        context(),
+        form({ step: "password", password: "a long new phrase" }),
+      );
+
+    const unchanged = async (response: Response) => {
+      expect(response.status).toBe(409);
+      expect(response.headers.getSetCookie()).toEqual([]);
+      await expect(response.text()).resolves.toContain(
+        "We’re still finishing your account. Try again in a moment.",
+      );
+      expect(h.redeem).not.toHaveBeenCalled();
+      expect(h.token).not.toHaveBeenCalled();
+    };
+
+    h.take.mockResolvedValueOnce(null);
+    await unchanged(await submit());
+    expect(h.release).not.toHaveBeenCalled();
+
+    h.keep.mockResolvedValueOnce(false);
+    await unchanged(await submit());
+
+    h.open
+      .mockResolvedValueOnce(opening(true))
+      .mockResolvedValueOnce(opening(true))
+      .mockResolvedValueOnce(opening(false));
+    await unchanged(await submit());
+
+    h.release.mockClear();
+    expect((await submit()).status).toBe(303);
+    expect(h.release).toHaveBeenCalledWith(`login-password:${USER.id}`, LEASE);
+  });
+
+  it("gives the login back when the provider refuses the password, and keeps it reserved when the result isn't known", async () => {
+    h.open.mockResolvedValue(opening(true));
+
+    const answer = (error: Partial<AuthError>) =>
+      h.verified.updateUser.mockResolvedValueOnce({
+        data: { user: null },
+        error,
+      });
+
+    const submit = async () => {
+      h.release.mockClear();
+
+      const { status: code } = await producer().act(
+        context(),
+        form({ step: "password", password: "a long new phrase" }),
+      );
+
+      return { code, releases: h.release.mock.calls.length };
+    };
+
+    answer({ status: 422, code: "weak_password" });
+    await expect(submit()).resolves.toEqual({ code: 422, releases: 1 });
+    answer({ status: 0, name: "AuthRetryableFetchError" });
+    await expect(submit()).resolves.toEqual({ code: 503, releases: 0 });
+  });
+
+  it("asks a login that another page has finished meanwhile to accept, or to sign in first, and keeps the invitation", async () => {
+    h.open.mockResolvedValue(opening(false));
+
+    const submit = () =>
+      producer().act(
+        context(),
+        form({ step: "password", password: "a long new phrase" }),
+      );
+
+    const signedOut = await submit();
+    expect(signedOut.status).toBe(401);
+    await expect(signedOut.text()).resolves.toContain(
+      "Sign in to accept your invitation",
+    );
+    sessionUser = USER;
+    const signedIn = await submit();
+    expect(signedIn.status).toBe(200);
+    await expect(signedIn.text()).resolves.toContain(
+      'name="step" value="accept"',
+    );
+
+    for (const response of [signedOut, signedIn]) {
+      expect(response.headers.getSetCookie()).toEqual([]);
+    }
+
+    expect(h.order).toEqual([]);
+  });
+
   it("for an existing login signed in here, accepts with no provider token and no password, confirms and uses the landing, and goes home", async () => {
     h.open.mockResolvedValue(opening(false));
     sessionUser = USER;
@@ -772,6 +1004,180 @@ describe("AL-2671 N4 2b (invariant 12): the invitation's landing step", () => {
     expect(down.headers.getSetCookie()).toEqual([]);
     expect(h.accept).not.toHaveBeenCalled();
     expect(h.confirm).not.toHaveBeenCalled();
+  });
+
+  describe("when the answer was lost and the same form is sent again", () => {
+    const opened = { status: "open", recipientUserId: USER.id };
+
+    const again = (fields: Record<string, string>) =>
+      producer().act(context(), form(fields));
+
+    beforeEach(() => {
+      h.open.mockResolvedValue(opened);
+      h.login.mockReturnValue(
+        Response.json({
+          id: USER.id,
+          email: USER.email,
+          email_confirmed_at: "2026-11-01T00:00:00Z",
+        }),
+      );
+    });
+
+    afterEach(() => {
+      for (const change of [
+        h.accept,
+        h.confirm,
+        h.auth.updateUser,
+        h.verified.updateUser,
+      ]) {
+        assert.equal(change.mock.calls.length, 0);
+      }
+    });
+
+    it.each([
+      ["no session", null],
+      ["the session of the invited person", USER],
+      ["someone else's session", SOMEONE],
+    ])(
+      "signs a new person in with the password they chose and goes on, in a browser with %s",
+      async (_what, someone) => {
+        sessionUser = someone;
+
+        const response = await again({
+          step: "password",
+          password: "a long new phrase",
+        });
+
+        expect(response.status).toBe(303);
+        expect(response.headers.get("location")).toBe("/admin");
+        expect(h.order).toEqual(["sign-in", "others", "use"]);
+        expect(h.auth.signInWithPassword).toHaveBeenCalledWith({
+          email: USER.email,
+          password: "a long new phrase",
+        });
+      },
+    );
+
+    it("asks for the chosen password when another one is sent, and keeps the landing", async () => {
+      sessionUser = USER;
+
+      const response = await again({
+        step: "password",
+        password: "another long phrase",
+      });
+
+      expect(response.status).toBe(422);
+      await expect(response.text()).resolves.toContain(
+        "That password didn’t work. Enter the one you chose for this account.",
+      );
+      expect(response.headers.getSetCookie()).toEqual([]);
+      expect(h.order).toEqual(["sign-in"]);
+      expect(h.auth.signInWithPassword).not.toHaveBeenCalled();
+    });
+
+    it("says that the invitation is already accepted, also beside a password that is missing, too short or wrong", async () => {
+      for (const [password, status, error] of [
+        ["", 400, "Enter the password you chose for this account."],
+        ["short", 400, "Use at least 8 characters."],
+        [
+          "another long phrase",
+          422,
+          "That password didn’t work. Enter the one you chose for this account.",
+        ],
+      ] as const) {
+        const response = await again({ step: "password", password });
+        expect(response.status).toBe(status);
+        const page = await response.text();
+        expect(page).toContain(error);
+        expect(page).toContain(
+          "You’ve already accepted this invitation. Enter your password to continue.",
+        );
+        expect(page).not.toMatch(
+          /accept your invitation|choose the password|join the organization/i,
+        );
+      }
+    });
+
+    it.each([
+      ["was used by the first try", { status: "refused" }, 0],
+      ["is still open", opened, 1],
+    ])(
+      "ends the login's earlier links only when needed: the landing %s",
+      async (_what, reread, advances) => {
+        sessionUser = USER;
+        h.consume.mockResolvedValue(false);
+        h.open.mockResolvedValueOnce(opened).mockResolvedValueOnce(reread);
+
+        const response = await again({ step: "accept" });
+
+        expect(response.status).toBe(303);
+        expect(h.advance).toHaveBeenCalledTimes(advances);
+      },
+    );
+
+    it("ends the login's earlier links when the use of the landing or the second look at it gets no answer", async () => {
+      sessionUser = USER;
+      h.consume.mockRejectedValueOnce(new ExpectedOutageError("down"));
+      expect((await again({ step: "accept" })).status).toBe(303);
+      expect(h.advance).toHaveBeenCalledOnce();
+
+      h.advance.mockClear();
+      h.consume.mockResolvedValue(false);
+      h.open
+        .mockResolvedValueOnce(opened)
+        .mockRejectedValueOnce(new ExpectedOutageError("down"));
+      expect((await again({ step: "accept" })).status).toBe(303);
+      expect(h.advance).toHaveBeenCalledOnce();
+    });
+
+    it("takes an existing login signed in here on to the workspace", async () => {
+      sessionUser = USER;
+
+      const response = await again({ step: "accept" });
+
+      expect(response.status).toBe(303);
+      expect(response.headers.get("location")).toBe("/admin");
+      expect(h.order).toEqual(["use"]);
+    });
+
+    it.each([
+      ["nobody", null, "Sign in to accept your invitation"],
+      ["someone else", SOMEONE, OTHER_ACCOUNT_TITLE],
+    ])(
+      "asks an existing login to sign in first when %s is signed in here, and shows it the button when it is back",
+      async (_what, someone, title) => {
+        sessionUser = someone;
+        const response = await again({ step: "accept" });
+
+        expect(response.status).toBe(401);
+        await expect(response.text()).resolves.toContain(title);
+        expect(response.headers.getSetCookie()).toEqual([]);
+        expect(h.order).toEqual([]);
+
+        sessionUser = USER;
+        const back = await producer().landing(context());
+        expect(back).toMatchObject({
+          title: "You’ve joined the organization",
+          message: "You’ve already accepted this invitation.",
+          form: { step: "accept", button: "Continue" },
+        });
+      },
+    );
+
+    it("asks for the password on the opened page while nobody is signed in, and says so when the session cannot be read", async () => {
+      const page = await producer().landing(context());
+      expect(page).toMatchObject({
+        title: "You’ve joined the organization",
+        message:
+          "You’ve already accepted this invitation. Enter your password to continue.",
+        form: { step: "password", button: "Continue" },
+      });
+
+      h.auth.getUser.mockResolvedValue(SESSION_DOWN);
+      const down = await producer().landing(context());
+      expect(down.title).toBe("We can’t open this link right now");
+      expect((await again({ step: "accept" })).status).toBe(503);
+    });
   });
 
   it("refuses a landing the store refuses", async () => {

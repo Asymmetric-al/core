@@ -82,6 +82,16 @@ BEGIN
   END IF;
 END
 $donor_giving$;
+DO $relationships$
+BEGIN
+  IF to_regclass('public.households') IS NOT NULL THEN
+    DELETE FROM public.org_contacts;
+    DELETE FROM public.household_members;
+    DELETE FROM public.org_profiles;
+    DELETE FROM public.households;
+  END IF;
+END;
+$relationships$;
 DELETE FROM public.donors;
 DELETE FROM public.missionaries;
 DELETE FROM public.parties;
@@ -940,6 +950,50 @@ VALUES
   ('00000000-0000-0000-0000-000000000001', '57000000-0000-4000-8000-000000000001', '22000000-0000-0000-0000-000000000201', 'profile_backfill', '2026-11-23T09:00:00Z', '2026-11-23T09:00:00Z'),
   ('00000000-0000-0000-0000-000000000002', '57000000-0000-4000-8000-000000000001', '22000000-0000-0000-0000-000000000202', 'profile_backfill', '2026-11-23T09:00:00Z', '2026-11-23T09:00:00Z'),
   ('00000000-0000-0000-0000-000000000001', '44444444-4444-4444-4444-444444444444', '23000000-0000-0000-0000-000000000016', 'account_claim', '2026-11-17T09:00:00Z', '2026-11-17T09:00:00Z');
+
+-- The worker who also gives already has a documented kind. Two individual
+-- donors remain unknown. A household name is entered independently of its members.
+DO $relationships$
+DECLARE
+  demo constant uuid := '00000000-0000-0000-0000-000000000001';
+  harbor constant uuid := '00000000-0000-0000-0000-000000000002';
+  first_home constant uuid := '24000000-0000-0000-0000-000000000001';
+  second_home constant uuid := '24000000-0000-0000-0000-000000000002';
+  association constant uuid := '24000000-0000-0000-0000-000000000003';
+  first_head constant uuid := '23000000-0000-0000-0000-000000000004';
+  partner constant uuid := '23000000-0000-0000-0000-000000000007';
+  former constant uuid := '23000000-0000-0000-0000-000000000010';
+  second_head constant uuid := '22000000-0000-0000-0000-000000000202';
+  stamp constant timestamptz := '2026-11-23T09:00:00Z';
+BEGIN
+  IF to_regclass('public.households') IS NOT NULL THEN
+    UPDATE public.parties SET party_kind = 'person', party_kind_source = 'staff'
+     WHERE tenant_id = demo AND id IN (first_head, partner, former);
+
+    INSERT INTO public.parties (tenant_id, id, display_name, party_kind, party_kind_source, created_at, updated_at)
+    VALUES (demo, first_home, 'Oak Street Household', 'household', 'staff', stamp, stamp),
+           (harbor, second_home, 'Harbor Household', 'household', 'staff', stamp, stamp),
+           (harbor, association, 'Harbor Association', 'org', 'staff', stamp, stamp);
+
+    INSERT INTO public.households (tenant_id, id, head_party_id, created_at, updated_at)
+    VALUES (demo, first_home, first_head, stamp, stamp),
+           (harbor, second_home, second_head, stamp, stamp);
+    INSERT INTO public.household_members
+      (tenant_id, id, household_id, member_party_id, role, started_at, ended_at, created_at, updated_at)
+    VALUES (demo, '25000000-0000-0000-0000-000000000001', first_home, first_head, NULL, stamp, NULL, stamp, stamp),
+           (demo, '25000000-0000-0000-0000-000000000002', first_home, partner, 'partner', stamp, NULL, stamp, stamp),
+           (demo, '25000000-0000-0000-0000-000000000003', first_home, former, 'child', stamp, '2026-12-01T00:00:00Z', stamp, '2026-12-01T00:00:00Z'),
+           (harbor, '25000000-0000-0000-0000-000000000004', second_home, second_head, NULL, stamp, NULL, stamp, stamp);
+
+    INSERT INTO public.org_profiles (tenant_id, id, org_type, legal_name, created_at, updated_at)
+    VALUES (harbor, association, 'partner', 'Harbor Association', stamp, stamp);
+    INSERT INTO public.org_contacts (tenant_id, id, org_party_id, contact_party_id, started_at, created_at, updated_at)
+    VALUES (demo, '26000000-0000-0000-0000-000000000001', '23000000-0000-0000-0000-000000000002', first_head, stamp, stamp, stamp),
+           (demo, '26000000-0000-0000-0000-000000000002', '23000000-0000-0000-0000-000000000003', partner, stamp, stamp, stamp),
+           (harbor, '26000000-0000-0000-0000-000000000003', association, second_head, stamp, stamp, stamp);
+  END IF;
+END;
+$relationships$;
 
 WITH fund_seed AS (
   SELECT
