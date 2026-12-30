@@ -23,8 +23,6 @@ const planFields = {
   parserVersion: z.string(),
   sourceRef: z.string(),
   sourceDigest: z.string(),
-  encoding: z.enum(["utf-8", "utf-16le", "utf-16be", "windows-1252"]),
-  separator: z.enum(SEPARATORS),
   headerRow: z.int().positive(),
   target: z.custom<ImportStagedPlan["target"]>(
     (value) => targetSchema.safeParse(value).success,
@@ -45,6 +43,19 @@ const planFields = {
   rowCount: z.int().nonnegative(),
 };
 
+const formatSchema = z.union([
+  z.object({
+    encoding: z.enum(["utf-8", "utf-16le", "utf-16be", "windows-1252"]),
+    separator: z.enum(SEPARATORS),
+    sheet: z.undefined().optional(),
+  }),
+  z.object({
+    encoding: z.undefined().optional(),
+    separator: z.undefined().optional(),
+    sheet: z.object({ ordinal: z.int().positive(), name: z.string() }),
+  }),
+]);
+
 const planSchema = z
   .object({
     schemaVersion: z.literal(3),
@@ -52,6 +63,7 @@ const planSchema = z
     ...planFields,
     decisionsFrom: z.int().positive().nullable(),
   })
+  .and(formatSchema)
   .transform(({ decisionsFrom: _, rulesVersion: __, ...plan }) => ({
     ...plan,
     schemaVersion: 2 as const,

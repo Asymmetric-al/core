@@ -19,13 +19,7 @@ import {
 } from "./import-files";
 import { LIVE_IMPORT_OWNERS } from "./import-owners";
 import type { CustodyVerdict, ImportOwners } from "./import-owners";
-import {
-  endedPart,
-  isOver,
-  keptAlive,
-  leaseKeeper,
-  usable,
-} from "./import-plan-job";
+import { endedPart, isOver, leaseKeeper, usable } from "./import-plan-job";
 import { runImportsStep } from "./job-step";
 import type { OutcomeCode } from "./outcome-codes";
 import { checkTarget, jobSwitchReader } from "./switch-state";
@@ -89,10 +83,10 @@ export function createImportFileJob({
     heldToken?: number,
   ) => {
     if (reason !== carrier.mismatchReason) {
-      const stop = await stopFileRead(client, ref, reason, heldToken);
+      const stop = await stopFileRead(client, ref, { code: reason }, heldToken);
 
       if (heldToken !== undefined && stop === "lease_lost") {
-        await stopFileRead(client, ref, reason);
+        await stopFileRead(client, ref, { code: reason });
       }
     }
 
@@ -232,34 +226,23 @@ export function createImportFileJob({
               throw new Error("people_import_not_ready");
             }
 
-            const { custody } = owners;
             const stored = await usable(work, await records.readFile());
 
             if (isOver(stored)) {
               return endedPart(stored, actingPerson);
             }
 
-            const keep = leaseKeeper(work);
-
             const file = await openCleanFile(
-              {
-                custody: {
-                  ...custody,
-                  read: (held) => keptAlive(custody.read(held), keep),
-                },
-              },
+              owners,
               stored,
               [],
+              leaseKeeper(work),
             );
 
-            const facts =
-              "outcome" in file ? file : await readFacts(file, keep);
+            const facts = "outcome" in file ? file : await readFacts(file);
 
             if ("outcome" in facts) {
-              const recorded = await usable(
-                work,
-                await records.stop(facts.code),
-              );
+              const recorded = await usable(work, await records.stop(facts));
 
               return isOver(recorded)
                 ? endedPart(recorded, actingPerson)

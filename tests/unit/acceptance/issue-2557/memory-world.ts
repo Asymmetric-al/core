@@ -1085,6 +1085,7 @@ export function memoryWorld(
       acting_profile_id: actorId,
       acting_assignment_id: staff.get(tenant)?.assignmentId ?? null,
     });
+    files.forget(row.id);
     turns.push(stored);
 
     if (waits) {
@@ -1966,27 +1967,57 @@ export function memoryWorld(
       return { outcome: "source_not_found" };
     }
 
+    const sheet = files.sheetOf(row.file_id);
+
+    if ((sheet === null) === ((args.p_separator ?? null) === null)) {
+      throw new Error("A mapping has a separator or a sheet");
+    }
+
     mappings.push({
       file_id: row.file_id,
       version: mappings.length + 1,
       header_row: args.p_header_row ?? null,
       separator: args.p_separator ?? null,
       text_encoding: args.p_text_encoding ?? null,
+      sheet: sheet?.ordinal ?? null,
+      sheet_name: sheet?.name ?? null,
       columns: args.p_columns ?? null,
       confirmed: args.p_confirmed ?? null,
     });
 
     const namespaceId = args.p_confirmed === true ? source : null;
 
+    const reviewedSheetName = (record: Stored): string | null => {
+      const plan = record.plans.get(record.row.reviewed_plan_revision ?? 0);
+
+      const mapping =
+        plan?.mapping === null || plan?.mapping === undefined
+          ? undefined
+          : record.mappings[plan.mapping - 1];
+
+      return text.nullable().catch(null).parse(mapping?.sheet_name);
+    };
+
+    const previousSheet = reviewedSheetName(stored);
+    const currentSheet = sheet?.name ?? null;
+
+    const differentSheet =
+      currentSheet !== null &&
+      previousSheet !== null &&
+      currentSheet !== previousSheet;
+
+    const nextReviewed =
+      row.source_namespace_id === namespaceId && !differentSheet
+        ? row.reviewed_plan_revision
+        : null;
+
     return change(stored, operation, {
       ...planGone(row),
       ...NO_CHECK,
       mapping_version: mappings.length,
       source_namespace_id: namespaceId,
-      reviewed_plan_revision:
-        row.source_namespace_id === namespaceId
-          ? row.reviewed_plan_revision
-          : null,
+      reviewed_plan_revision: nextReviewed,
+      ...(nextReviewed === null && { replaced_counts: null }),
     });
   };
 
@@ -2121,7 +2152,11 @@ export function memoryWorld(
     const fileCall = {
       previous: () =>
         stored.mappings
-          .filter((m) => m.file_id === stored.row.file_id)
+          .filter(
+            (m) =>
+              m.file_id === stored.row.file_id &&
+              m.sheet === (files.sheetOf(stored.row.file_id)?.ordinal ?? null),
+          )
           .flatMap((m) => z.array(z.json()).parse(m.columns)),
       row: () => stored.row,
       person: people.get(tenant) ?? "",
@@ -2129,16 +2164,48 @@ export function memoryWorld(
         user: staff.get(tenant)?.userId ?? "",
         assignment: staff.get(tenant)?.assignmentId ?? "",
       },
-      recordFile: (file: Arguments) =>
-        edit(
+      recordFile: (file: Arguments) => {
+        const chosenSheet = text
+          .nullable()
+          .catch(null)
+          .parse(file.p_sheet_name);
+
+        const plan = stored.plans.get(stored.row.reviewed_plan_revision ?? 0);
+
+        const mapping =
+          plan?.mapping === null || plan?.mapping === undefined
+            ? undefined
+            : stored.mappings[plan.mapping - 1];
+
+        const previousSheet = text
+          .nullable()
+          .catch(null)
+          .parse(mapping?.sheet_name);
+
+        const savedFile = edit(
           "record_data_import_file",
           { ...file, p_expected_revision: stored.row.revision },
           stored,
           text.parse(file.p_operation_id),
-        ),
+        );
+
+        if (
+          chosenSheet !== null &&
+          previousSheet !== null &&
+          chosenSheet !== previousSheet
+        ) {
+          stored.row = {
+            ...stored.row,
+            reviewed_plan_revision: null,
+            replaced_counts: null,
+          };
+        }
+
+        return savedFile;
+      },
     };
 
-    if (["read_data_import_file", "read_data_import_header"].includes(name)) {
+    if (isUploadCommand(name) && name.startsWith("read_")) {
       return await files.human(name, args, fileCall);
     }
 

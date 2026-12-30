@@ -238,14 +238,14 @@ describe("dates", () => {
     dateProposal(readingOf(cells).dates);
 
   it("offers the formats that fit when the cells are written in two ways", () => {
-    expect(proposalOf(["2019-04-03", "25/12/2019"])).toEqual({
+    expect(proposalOf(["2019/04/03", "25/12/2019"])).toEqual({
       proposed: undefined,
       readable: 2,
       differs: false,
       choices: [
         {
           format: "year_first",
-          cell: "2019-04-03",
+          cell: "2019/04/03",
           reads: "2019-04-03",
           unread: 1,
         },
@@ -1307,9 +1307,9 @@ describe("the version of the rules", () => {
       { version: CELL_RULES_VERSION, digest: digest.digest("hex") },
       "A rule file changed. Raise CELL_RULES_VERSION, so that plans made with the old reading are checked again, and write the new digest here.",
     ).toEqual({
-      version: "3",
+      version: "6",
       digest:
-        "6bfe803bb9195fceaf3db5cddb399a30fbac6c8a62582d1cf870b4ed4b7c2003",
+        "6b7c8a9c9f9fd08e8c34f060dd68e086b14503f29c86bf19b9edc75f3e228a4a",
     });
   });
 });
