@@ -160,7 +160,9 @@ export function createHeldReview({
         outcome: "found",
         rows: [],
         nextAfterRow: null,
-        ...(seen.length > 0 && { valuesHidden: true as const }),
+        ...((afterRow > 0 || seen.length > 0) && {
+          valuesHidden: true as const,
+        }),
       };
     }
 

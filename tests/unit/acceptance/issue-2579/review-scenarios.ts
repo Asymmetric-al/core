@@ -978,6 +978,27 @@ export function describeHeldReview(
       await expect(world.recorded()).resolves.toEqual(before);
     });
 
+    it("says on every later page that values are hidden, also when no row is left there", async () => {
+      const { s } = await setting();
+
+      const pageAfter = async (afterRow: number) =>
+        await listHeld(s, s.id, { hidden: true, changes: { afterRow } });
+
+      const hidden = { ...NOTHING_TO_REVIEW, valuesHidden: true };
+
+      await expect(pageAfter(3)).resolves.toStrictEqual(hidden);
+      await expect(pageAfter(5)).resolves.toStrictEqual(hidden);
+
+      for (const row of [3, 5]) {
+        await expect(leaveOutRow(s, s.id, row)).resolves.toMatchObject(
+          RECORDED,
+        );
+      }
+
+      await expect(pageAfter(0)).resolves.toStrictEqual(NOTHING_TO_REVIEW);
+      await expect(pageAfter(3)).resolves.toStrictEqual(hidden);
+    });
+
     it("refuses a request it can't use", async () => {
       const { s } = await setting();
       const before = await world.recorded();
