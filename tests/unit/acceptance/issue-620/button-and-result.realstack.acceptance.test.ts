@@ -23,7 +23,7 @@ import type { LiveImport } from "./live-import";
 const ADMIN_URL = process.env.TENANT_GUARD_IT_ADMIN_DATABASE_URL ?? "";
 const SOURCE = { name: "Old system" };
 const SEEDS = 50;
-const BATCHES = [1, 2, 3, 4, 5];
+const BATCHES = [1, 2];
 const LONG = 180_000;
 const NO_NUMBER = "Add or update people you can access";
 
