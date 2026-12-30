@@ -30,6 +30,7 @@ import {
   NOT_PLANNED,
   planChunk,
   peopleIn,
+  clearedIn,
   replacedIn,
   planGone,
   recordsOf,
@@ -102,7 +103,12 @@ const writableIn = (plan: Plan, keys: readonly string[]) => {
   };
 };
 
-const NOBODY = { new: 0, updates: 0, replaces: undefined };
+const NOBODY = {
+  new: 0,
+  updates: 0,
+  replaces: undefined,
+  clears: undefined,
+};
 
 const ONLY_RUN = [{ key: "imports.run" }];
 
@@ -110,23 +116,31 @@ const placedSchema = z.array(
   z.looseObject({ column: z.number(), field: z.string().nullish() }),
 );
 
-const modesFor = (
-  { column_modes: modes }: PlannedImport,
+const stillPlaced = <
+  Item extends { readonly column: number; readonly field: string },
+>(
+  items: readonly Item[] | null,
   columns: z.input<typeof placedSchema> | Json,
 ) => {
   const placed = placedSchema.parse(columns);
 
-  const kept = (modes ?? []).filter(({ column, field }) =>
+  const kept = (items ?? []).filter(({ column, field }) =>
     placed.some((each) => each.column === column && each.field === field),
   );
 
   return kept.length === 0 ? null : kept;
 };
 
-const needsOf = (plan: Plan) =>
-  replacedIn(plan).length === 0
-    ? ONLY_RUN
-    : [...ONLY_RUN, { key: "imports.replace_values" }];
+const modesFor = (
+  { column_modes: modes }: PlannedImport,
+  columns: z.input<typeof placedSchema> | Json,
+) => stillPlaced(modes, columns);
+
+const needsOf = (plan: Plan) => [
+  ...ONLY_RUN,
+  ...(replacedIn(plan).length === 0 ? [] : [{ key: "imports.replace_values" }]),
+  ...(clearedIn(plan).length === 0 ? [] : [{ key: "imports.clear_values" }]),
+];
 
 const HOUR_MS = 3_600_000;
 
@@ -258,13 +272,40 @@ interface Row extends PlannedImport {
   } | null;
 }
 
+interface ClearStep {
+  readonly planRevision: number;
+  readonly column: number;
+  readonly field: string;
+  readonly action: "add" | "confirm" | "take_back";
+  readonly values?: number;
+}
+
 interface StoredStep {
   readonly step: string;
   readonly actor: string;
   readonly at: string;
   readonly revision: number;
   readonly operation: string;
+  readonly clear?: ClearStep | undefined;
 }
+
+const clearsConfirmed = ({ row, history }: Pick<Stored, "history" | "row">) => {
+  const newest = new Map(
+    history.flatMap(({ clear, operation }) =>
+      clear?.planRevision === row.plan_revision
+        ? [[clear.field, { ...clear, operation }] as const]
+        : [],
+    ),
+  );
+
+  return Object.fromEntries(
+    [...newest].flatMap(([field, { action, values, operation }]) =>
+      action === "confirm"
+        ? [[field, { values: values ?? 0, operation_id: operation }] as const]
+        : [],
+    ),
+  );
+};
 
 const savedPart = (stored: Stored) =>
   [...stored.outcomes.values()].some(
@@ -1742,10 +1783,7 @@ export function memoryWorld(
     }
 
     for (const key of z.array(text).parse(args.p_left_out_fields)) {
-      const from = firstRowWith(
-        pending.map(({ content }) => content),
-        key,
-      );
+      const from = firstRowWith(pending, key);
 
       if (from !== undefined && !stored.leftOut.has(key)) {
         stored.leftOut.set(key, {
@@ -1880,6 +1918,19 @@ export function memoryWorld(
     }
 
     const planned = stored.plans.get(row.plan_revision ?? 0);
+    const confirmed = clearsConfirmed(stored);
+
+    if (
+      planned !== undefined &&
+      Object.entries(peopleIn(planned).clears ?? {}).some(
+        ([field, values]) =>
+          values !== 0 &&
+          !leftOut.has(field) &&
+          confirmed[field]?.values !== values,
+      )
+    ) {
+      return { outcome: "clear_not_confirmed" };
+    }
 
     const checkBindings =
       row.source_namespace_id !== null && (row.update_count ?? 0) > 0;
@@ -2648,6 +2699,8 @@ export function memoryWorld(
           plan_revision: row.plan_revision,
           confirmed_on: row.confirmed_at?.slice(0, 10) ?? null,
           use: columnUse(plan),
+          clears_confirmed:
+            clearedIn(plan).length === 0 ? null : clearsConfirmed(stored),
           left_out_fields: [...stored.leftOut.keys()],
           lost_fields: [...stored.leftOut.values()].flatMap((left) =>
             left.reason_code === "right_ended" ? [left.field_key] : [],
@@ -2740,8 +2793,8 @@ export function memoryWorld(
     }
 
     if (!isLost && name === "record_import_lost_fields") {
-      const due = planned.flatMap(({ content }) =>
-        outcomes.has(content.ordinal) ? [] : [content],
+      const due = planned.filter(
+        ({ content }) => !outcomes.has(content.ordinal),
       );
 
       for (const key of z.array(text).parse(args.p_fields)) {
@@ -3276,10 +3329,136 @@ export function memoryWorld(
     });
   };
 
+  const clearReceipts = new Map<string, string>();
+
+  const setClear = (
+    args: Arguments,
+    stored: Stored,
+    operation: string,
+  ): Json | undefined => {
+    const { row, mappings, plans } = stored;
+
+    const choice = JSON.stringify([
+      row.id,
+      userOf(row.tenant_id),
+      args.p_expected_revision,
+      args.p_plan_revision,
+      args.p_column,
+      args.p_action,
+      args.p_values ?? null,
+    ]);
+
+    if (steps.has(operation)) {
+      return clearReceipts.get(operation) === choice
+        ? answer("existing", stored)
+        : undefined;
+    }
+
+    const number = whole.parse(args.p_column);
+    const action = z.enum(["add", "confirm", "take_back"]).parse(args.p_action);
+    const values = whole.positive().nullish().parse(args.p_values) ?? undefined;
+
+    if ((action === "confirm") !== (values !== undefined)) {
+      return undefined;
+    }
+
+    const columns = mappedSchema.parse(
+      mappings[(row.mapping_version ?? 0) - 1] ?? NOT_MAPPED,
+    );
+
+    const chosen = columns.confirmed
+      ? columns.columns.find(({ column }) => column === number)
+      : undefined;
+
+    if (
+      row.revision !== args.p_expected_revision ||
+      row.plan_revision === null ||
+      row.plan_revision !== args.p_plan_revision ||
+      row.checking_revision !== null ||
+      row.confirmed_at !== null ||
+      chosen === undefined ||
+      chosen.field === null
+    ) {
+      return { outcome: "changed_elsewhere" };
+    }
+
+    const { field } = chosen;
+
+    if (action !== "take_back" && chosen.restrictionField !== undefined) {
+      return { outcome: "column_cannot_clear" };
+    }
+
+    const known = stillPlaced(row.column_clears, columns.columns) ?? [];
+    const clears = known.some(({ column }) => column === number);
+    const plan = plans.get(row.plan_revision);
+
+    if (
+      action === "confirm" &&
+      (!clears ||
+        row.edited_plan_revision === row.plan_revision ||
+        plan === undefined ||
+        peopleIn(plan).clears?.[field] !== values)
+    ) {
+      return { outcome: "changed_elsewhere" };
+    }
+
+    const isSo = {
+      add: clears,
+      take_back: !clears,
+      confirm: clearsConfirmed(stored)[field]?.values === values,
+    }[action];
+
+    if (isSo) {
+      return answer("existing", stored);
+    }
+
+    const next = [
+      ...known.filter((each) => each.column !== number && each.field !== field),
+      ...(action === "add" ? [{ column: number, field }] : []),
+    ].toSorted((one, other) => one.column - other.column);
+
+    clearReceipts.set(operation, choice);
+
+    const saved = change(
+      stored,
+      operation,
+      "columns_confirmed",
+      action === "confirm"
+        ? {}
+        : {
+            column_clears: next.length === 0 ? null : next,
+            edited_plan_revision: row.plan_revision,
+          },
+    );
+
+    const last = stored.history.pop();
+
+    if (last === undefined) {
+      throw new Error("The step was not recorded");
+    }
+
+    stored.history.push({
+      ...last,
+      clear: {
+        planRevision: row.plan_revision,
+        column: number,
+        field,
+        action,
+        ...(values !== undefined && { values }),
+      },
+    });
+
+    return saved;
+  };
+
   const historyOf = (stored: Stored, viewer: string): Json => {
     const { row } = stored;
 
-    const kindOf = ({ step, operation }: StoredStep) => {
+    const kindOf = ({ step, operation, clear }: StoredStep) => {
+      if (clear !== undefined) {
+        return `clear_${clear.action}`;
+      }
+
       if (
         step === "file_recorded" &&
         files.isReadAgain(row.file_id, operation)
@@ -3379,8 +3558,11 @@ export function memoryWorld(
 
       const mapping = mappings[(row.mapping_version ?? 0) - 1];
 
-      const { replaces = null, ...counted } =
-        plan === undefined ? NOBODY : peopleIn(plan);
+      const {
+        replaces = null,
+        clears = null,
+        ...counted
+      } = plan === undefined ? NOBODY : peopleIn(plan);
 
       const planNeeds = plan === undefined ? null : needsOf(plan);
 
@@ -3398,6 +3580,11 @@ export function memoryWorld(
         people: isCounted && plan !== undefined ? counted : null,
         needs: row.confirmed_at === null ? planNeeds : row.acting_needs,
         replaces: row.confirmed_at === null ? replaces : null,
+        clears: row.confirmed_at === null ? clears : null,
+        clears_confirmed:
+          row.confirmed_at === null && clears !== null
+            ? clearsConfirmed(stored)
+            : null,
         waits_for: waitsFor(stored),
         check_opened: plans.has(row.checking_revision ?? 0),
         mapping: mapping
@@ -3606,6 +3793,7 @@ export function memoryWorld(
           mapping_version: null,
           source_namespace_id: null,
           column_modes: null,
+          column_clears: null,
           ...NO_PLAN,
           ...NOT_PLANNED,
           ...NO_CHECK,
@@ -3729,7 +3917,7 @@ export function memoryWorld(
     if (name === "count_data_import_people") {
       const plan = stored.plans.get(stored.row.plan_revision ?? 0);
 
-      const { replaces, ...counted } =
+      const { replaces, clears, ...counted } =
         plan === undefined
           ? { ...NOBODY, not_writable: 0 }
           : writableIn(plan, z.array(text).parse(args.p_left_out_fields));
@@ -3741,6 +3929,8 @@ export function memoryWorld(
           ...counted,
           ...(replaces !== undefined &&
             stored.row.confirmed_at === null && { replaces }),
+          ...(clears !== undefined &&
+            stored.row.confirmed_at === null && { clears }),
         },
       };
     }
@@ -3819,6 +4009,10 @@ export function memoryWorld(
 
     if (name === "set_data_import_column_mode") {
       return setMode(args, stored, operation);
+    }
+
+    if (name === "set_data_import_column_clear") {
+      return setClear(args, stored, operation);
     }
 
     if (name !== "confirm_data_import" && steps.get(operation) !== undefined) {

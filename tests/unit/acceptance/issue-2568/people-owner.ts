@@ -1,7 +1,8 @@
 import type {
   AdditionAnswer,
   BoundWrite,
-  FieldResult,
+  ClearAnswer,
+  FieldToClear,
   FillInAnswer,
   FoundWrite,
   HouseholdAnswer,
@@ -15,8 +16,9 @@ import type {
   PersonRestricted,
   PersonValue,
   PersonWithReplacements,
+  ReplaceResult,
 } from "../../../../packages/api/src/admin/imports-migration/import-owners";
-import { ADDITION_RESULTS } from "../../../../packages/api/src/admin/imports-migration/import-owners";
+import { FIELD_RESULTS } from "../../../../packages/api/src/admin/imports-migration/import-owners";
 import type {
   BindingTarget,
   OwnerPorts,
@@ -50,6 +52,7 @@ export type Asked =
       readonly request: PersonWithReplacements;
     }
   | { readonly port: "fillInPerson"; readonly request: PersonFilledIn }
+  | { readonly port: "clearPersonField"; readonly request: FieldToClear }
   | { readonly port: "restrictPerson"; readonly request: PersonRestricted }
   | { readonly port: "addToHousehold"; readonly request: HouseholdMember }
   | { readonly port: "keepOptInEvidence"; readonly request: OptInEvidence };
@@ -164,9 +167,11 @@ export function createPeopleOwner(bound?: BindingPorts) {
   const gone = new Set<string>();
 
   const filledIn = new Map<string, FillInAnswer>();
-  const replaced = new Map<string, FillInAnswer<FieldResult>>();
+  const replaced = new Map<string, FillInAnswer<ReplaceResult>>();
   const added = new Map<string, AdditionAnswer>();
   const grouped = new Map<string, HouseholdAnswer>();
+  const cleared = new Map<string, ClearAnswer>();
+  const clearedUnder = new Map<string, number>();
 
   const holders = new Map<string, { personId: string; requested: number }>();
   const hooks: Hooks = {};
@@ -401,7 +406,7 @@ export function createPeopleOwner(bound?: BindingPorts) {
 
   const ports: Pick<ImportOwners, Port> = {
     replacePersonFields: async (request) =>
-      await once<FillInAnswer<FieldResult>>(
+      await once<FillInAnswer<ReplaceResult>>(
         replaced,
         { port: "replacePersonFields", request },
         (bindingSaved) => {
@@ -459,6 +464,32 @@ export function createPeopleOwner(bound?: BindingPorts) {
 
       return answer;
     },
+    clearPersonField: async (request) =>
+      await once<ClearAnswer>(
+        cleared,
+        { port: "clearPersonField", request },
+        () => {
+          const { personId, field, revision, confirmation } = request;
+          const person = personOf(personId);
+          const now = person.fields.get(field);
+          const key = `${confirmation.operationId}/${field}`;
+          const already = clearedUnder.get(key) ?? 0;
+
+          if (
+            !now?.value.trim() ||
+            now.changedIn > versionOf(revision) ||
+            already >= confirmation.values
+          ) {
+            return { outcome: "kept" };
+          }
+
+          clearedUnder.set(key, already + 1);
+          person.version += 1;
+          person.fields.set(field, { value: "", changedIn: person.version });
+
+          return { outcome: "cleared" };
+        },
+      ),
     restrictPerson: async (request) =>
       await once<AdditionAnswer>(
         added,
@@ -519,7 +550,7 @@ export function createPeopleOwner(bound?: BindingPorts) {
     wrote: (key: string): FoundWrite => {
       const recorded = holders.get(key);
       const filled = replaced.get(key) ?? filledIn.get(key);
-      const answer = added.get(key) ?? grouped.get(key);
+      const answer = added.get(key) ?? grouped.get(key) ?? cleared.get(key);
 
       if (recorded === undefined) {
         return { outcome: "not_written" };
@@ -535,7 +566,7 @@ export function createPeopleOwner(bound?: BindingPorts) {
         };
       }
 
-      const did = ADDITION_RESULTS.find((result) => result === answer?.outcome);
+      const did = FIELD_RESULTS.find((result) => result === answer?.outcome);
 
       return did === undefined
         ? { outcome: "unknown" }

@@ -36,6 +36,7 @@ import {
 } from "../../../apps/admin/app/api/admin/data-tools/imports/[importId]/header-row/route";
 import { POST as discardImport } from "../../../apps/admin/app/api/admin/data-tools/imports/[importId]/discard/route";
 import { POST as renameImport } from "../../../apps/admin/app/api/admin/data-tools/imports/[importId]/name/route";
+import { POST as clearColumn } from "../../../apps/admin/app/api/admin/data-tools/imports/[importId]/clear/route";
 import { POST as chooseMode } from "../../../apps/admin/app/api/admin/data-tools/imports/[importId]/mode/route";
 import { GET as readOutcomes } from "../../../apps/admin/app/api/admin/data-tools/imports/[importId]/outcomes/route";
 import {
@@ -113,6 +114,7 @@ const ROUTES = {
   "PATCH columns": keepColumns,
   "POST columns": sendColumns,
   "POST mode": chooseMode,
+  "POST clear": clearColumn,
   "POST plan": checkRows,
   "GET values": readValues,
   "PATCH values": chooseValue,

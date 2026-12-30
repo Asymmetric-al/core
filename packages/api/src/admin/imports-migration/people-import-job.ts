@@ -140,7 +140,12 @@ const personAnswer = z.discriminatedUnion("outcome", [
 const mayBeWritten = (
   { lost_fields: lost }: ImportChunkRows,
   { row, isProtected }: RowToWrite,
-) => !isProtected && row.withheld.some((field) => lost.includes(field));
+) =>
+  !isProtected &&
+  [
+    ...row.withheld,
+    ...(row.planned === "new" ? [] : row.withheld_changes),
+  ].some((field) => lost.includes(field));
 
 const factsOf = (work: ActingWork, { personId }: AccessSubject) =>
   ({
@@ -628,12 +633,14 @@ export function createPeopleImportJob({
     );
   };
 
-  const checkReplacements = async (
+  const checkValueChanges = async (
     facts: ReturnType<typeof factsOf>,
     actingPerson: AccessSubject,
-    { rows, use }: ImportChunkRows,
+    { rows, use, clears_confirmed: confirmed }: ImportChunkRows,
   ) => {
     const chosen = new Set(use.replace);
+    const cleared = new Set(use.clear);
+    const clearing = new Set<string>();
 
     for (const row of rows) {
       if (row.planned === "new") {
@@ -641,32 +648,49 @@ export function createPeopleImportJob({
       }
 
       for (const change of row.changes) {
-        if (change.kept || !change.replaces) {
+        if (change.kept || (!change.replaces && !change.clears)) {
           continue;
         }
 
-        const { field } = change;
+        const { field, clears } = change;
         const values = row.effects.filter((effect) => effect.field === field);
 
+        const isAsAsked = clears
+          ? cleared.has(field) &&
+            !change.replaces &&
+            (confirmed[field]?.values ?? 0) > 0 &&
+            values.length === 0
+          : chosen.has(field) &&
+            values.length === 1 &&
+            Boolean(values[0]?.value.trim());
+
         if (
-          !chosen.has(field) ||
+          !isAsAsked ||
           row.withheld.includes(field) ||
-          row.changes.filter((item) => item.field === field).length !== 1 ||
-          values.length !== 1 ||
-          !values[0]?.value.trim()
+          row.changes.filter((item) => item.field === field).length !== 1
         ) {
           throw new NonRetriableError("job_request_refused");
+        }
+
+        if (clears) {
+          clearing.add(field);
         }
       }
     }
 
-    if (chosen.size === 0) {
+    if (chosen.size === 0 && cleared.size === 0) {
       return "intact";
     }
 
     const { authority } = await carrier.checkAuthority(facts.tenantId, {
       actingPerson,
-      needs: [{ key: "imports.run" }, { key: "imports.replace_values" }],
+      needs: [
+        { key: "imports.run" },
+        ...(chosen.size > 0
+          ? [{ key: "imports.replace_values" } as const]
+          : []),
+        ...(cleared.size > 0 ? [{ key: "imports.clear_values" } as const] : []),
+      ],
     });
 
     if (authority === "unknown") {
@@ -693,6 +717,14 @@ export function createPeopleImportJob({
         field.kind !== planned?.kind ||
         planned.partOf !== undefined
       ) {
+        throw new NonRetriableError("job_request_refused");
+      }
+    }
+
+    for (const key of clearing) {
+      const field = fields.find((entry) => entry.key === key);
+
+      if (!field || !canReplace(field) || field.required) {
         throw new NonRetriableError("job_request_refused");
       }
     }
@@ -1241,7 +1273,7 @@ export function createPeopleImportJob({
           }
         }
 
-        if ((await checkReplacements(facts, actingPerson, chunk)) === "lost") {
+        if ((await checkValueChanges(facts, actingPerson, chunk)) === "lost") {
           return await stopNow(...acting, "authority_lost");
         }
 

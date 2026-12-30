@@ -190,6 +190,9 @@ export interface PlannedImport extends Nullable<typeof NO_PLAN, number> {
         readonly mode: string;
       }[]
     | null;
+  readonly column_clears:
+    | { readonly column: number; readonly field: string }[]
+    | null;
   readonly tenant_id: string;
   readonly file_id: string | null;
   readonly file_type: string | null;
@@ -271,6 +274,7 @@ const changeSchema = z.looseObject({
   kept: z.boolean(),
   field: text,
   replaces: z.boolean().optional(),
+  clears: z.boolean().optional(),
   result: text.optional(),
 });
 
@@ -357,19 +361,30 @@ const addressIn = (
   return email?.normalize("NFKC").trim().toLowerCase();
 };
 
-const replaceSchema = z.object({ replace: z.array(text).default([]) });
+const markedSchema = z.object({
+  replace: z.array(text).default([]),
+  clear: z.array(text).default([]),
+});
 
 export const replacedIn = (plan: Pick<Plan, "content">) =>
-  replaceSchema.parse(columnUse(plan)).replace;
+  markedSchema.parse(columnUse(plan)).replace;
 
-const replacingIn = (
+export const clearedIn = (plan: Pick<Plan, "content">) =>
+  markedSchema.parse(columnUse(plan)).clear;
+
+type Counted = Readonly<Record<string, number>>;
+
+interface Marked {
+  readonly replaces?: Counted;
+  readonly clears?: Counted;
+}
+
+const markedIn = (
   plan: Plan,
   written: readonly StagedRow[],
   isLeftOut: (key: string) => boolean,
-): { readonly replaces?: Readonly<Record<string, number>> } => {
-  const replaced = replacedIn(plan);
-
-  const peopleWith = (key: string) =>
+): Marked => {
+  const peopleWith = (key: string, mark: "clears" | "replaces") =>
     new Set(
       written.flatMap(({ planned, record_id: person, changes }) =>
         planned !== "new" &&
@@ -377,23 +392,27 @@ const replacingIn = (
           .array()
           .parse(changes ?? [])
           .some(
-            ({ field, kept, replaces }) =>
-              field === key && !kept && replaces === true,
+            (change) =>
+              change.field === key && !change.kept && change[mark] === true,
           )
           ? [person]
           : [],
       ),
     ).size;
 
-  return replaced.length === 0
-    ? {}
-    : {
-        replaces: Object.fromEntries(
-          replaced.flatMap((key) =>
-            isLeftOut(key) ? [] : [[key, peopleWith(key)]],
+  const counted = (keys: readonly string[], mark: "clears" | "replaces") =>
+    keys.length === 0
+      ? undefined
+      : Object.fromEntries(
+          keys.flatMap((key) =>
+            isLeftOut(key) ? [] : [[key, peopleWith(key, mark)]],
           ),
-        ),
-      };
+        );
+
+  const replaces = counted(replacedIn(plan), "replaces");
+  const clears = counted(clearedIn(plan), "clears");
+
+  return { ...(replaces && { replaces }), ...(clears && { clears }) };
 };
 
 export function peopleIn(
@@ -415,7 +434,7 @@ export function peopleIn(
     (staged) => staged.planned === "new" || writesToMatch(staged),
   );
 
-  const replacing = replacingIn(plan, written, isLeftOut);
+  const marked = markedIn(plan, written, isLeftOut);
 
   const people = written
     .toSorted((one, other) => one.content.ordinal - other.content.ordinal)
@@ -438,7 +457,7 @@ export function peopleIn(
   };
 
   if (sharedBy("source").length > 0) {
-    return { new: 0, updates: 0, source_conflict: true, ...replacing };
+    return { new: 0, updates: 0, source_conflict: true, ...marked };
   }
 
   const additions = people.filter(({ person }) => person === undefined);
@@ -486,7 +505,7 @@ export function peopleIn(
     updates: new Set(
       people.flatMap(({ person }) => (person === undefined ? [] : [person])),
     ).size,
-    ...replacing,
+    ...marked,
   };
 }
 
@@ -1153,6 +1172,7 @@ function sourceOf({ row, mappings, plans }: Reviewed): Json {
     option_choices: optionChoices(mappings[(row.mapping_version ?? 0) - 1]),
     mapping: mappings[(row.mapping_version ?? 0) - 1] ?? null,
     column_modes: row.column_modes,
+    column_clears: row.column_clears,
   };
 }
 

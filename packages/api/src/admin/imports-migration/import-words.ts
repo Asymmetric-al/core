@@ -96,6 +96,33 @@ export const REPLACE_WORDS = {
     "Ask a person who may replace values to go on with this import.",
 } as const;
 
+export const CLEAR_NOTES = {
+  confirmed: "This Clear is confirmed.",
+  changed:
+    "The number changed after this Clear was confirmed. Confirm it again.",
+  not_yours: "You can take this Clear back, but you can't confirm it.",
+  unchecked: "We couldn't check if you may clear values.",
+} as const;
+
+export const CLEAR_WORDS = {
+  name: "Clear",
+  hint: "“Clear” empties a field for the people in your file who have a value there. It doesn't use the column of your file.",
+  takeBack: "Don't clear",
+  goBack: "Go back",
+  saved: "Clear confirmed.",
+  nextCheck: "The next check shows how many stored values will be cleared.",
+  notHeld: "You don't have permission to clear stored values.",
+  chooseOrAsk:
+    "Choose “Don't clear” for these columns, or ask a person who may clear values to start this import.",
+  ask: "Ask a person who may clear values to start this import.",
+  askToContinue: "Ask a person who may clear values to go on with this import.",
+  notConfirmed: "A Clear isn't confirmed yet.",
+  confirmIt: "Confirm the Clear, or choose “Don't clear”.",
+} as const;
+
+export const clearNotUsed = (field: string): string =>
+  `This Clear isn't used, because another column fills ${field}.`;
+
 export const LEFT_OUT_WORDS: Readonly<
   Record<LeftOutReason | "empty" | "refused", string>
 > = {
@@ -314,6 +341,7 @@ export const MATCHED_BY_WORDS = {
 export const CHANGE_WORDS = {
   now: "Now",
   inYourFile: "In your file",
+  notUsed: "Not used",
   result: "Result",
 } as const;
 
@@ -1494,12 +1522,17 @@ function momentIn(moment: Date, timeZone: string): string {
   return `${date}, ${time} ${zoneName(moment, timeZone)}`;
 }
 
+const ACCESS_TO: Readonly<Partial<Record<DataToolsKey, string>>> = {
+  "imports.replace_values": "replace existing values",
+  "imports.clear_values": "clear stored values",
+};
+
 export const accessEnds = (
   moment: Date,
   timeZone: string,
   key: DataToolsKey = "imports.run",
 ): string =>
-  `Your access to ${key === "imports.replace_values" ? "replace existing values" : "start imports"} ends on ${momentIn(moment, zoneNamed(timeZone))}.`;
+  `Your access to ${ACCESS_TO[key] ?? "start imports"} ends on ${momentIn(moment, zoneNamed(timeZone))}.`;
 
 export const waitingAfter = (
   {
@@ -1543,9 +1576,32 @@ export const startWords = (added: number, updated: number): string => {
 export const valuesWillChange = (count: number): string =>
   `${whole(count)} existing ${count === 1 ? "value" : "values"} will change`;
 
+const storedValues = (count: number) =>
+  `${whole(count)} stored ${count === 1 ? "value" : "values"}`;
+
+export const valuesWillBeCleared = (count: number): string =>
+  `${storedValues(count)} will be cleared`;
+
 export const startReplacing = (
   start: string,
   count: number,
   isUpTo: boolean,
 ): string =>
   `${start}: ${isUpTo && count > 0 ? "up to " : ""}${valuesWillChange(count)}`;
+
+export const startClearing = (
+  start: string,
+  count: number,
+  isUpTo: boolean,
+  alsoReplaces: boolean,
+): string =>
+  `${start}${alsoReplaces ? "," : ":"} ${isUpTo && count > 0 ? "up to " : ""}${valuesWillBeCleared(count)}`;
+
+export const clearValues = (count: number): string =>
+  `Clear ${storedValues(count)}`;
+
+export const clearQuestion = (count: number): string =>
+  `${clearValues(count)}?`;
+
+export const clearExplained = (field: string, count: number): string =>
+  `When this import starts, ${field} is emptied for ${count === 1 ? "1 person" : `${whole(count)} people`}. A value that changed in Asym since the check stays.`;

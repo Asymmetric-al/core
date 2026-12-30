@@ -6,7 +6,7 @@ import { columnUseSchema } from "./column-use";
 import type { JobAuthority } from "./acting-person";
 import { DUPLICATE_KINDS, MATCH_REASONS } from "./import-owners";
 import type { DuplicateAnswer, RowReason } from "./import-owners";
-import { needSchema } from "./import-records";
+import { clearsConfirmedSchema, needSchema } from "./import-records";
 import { namespaceOf, namespaceSchema } from "./source-namespaces";
 import { outcomeCode } from "./outcome-codes";
 import type { OutcomeCode } from "./outcome-codes";
@@ -111,6 +111,7 @@ export const changesSchema = z.array(
       field: z.string(),
       kept: z.literal(false),
       replaces: z.literal(true).optional(),
+      clears: z.literal(true).optional(),
       result: z.string(),
     }),
   ]),
@@ -137,6 +138,9 @@ const chunkSchema = z.object({
   plan_revision: row,
   confirmed_on: z.iso.date(),
   use: columnUseSchema,
+  clears_confirmed: clearsConfirmedSchema
+    .nullish()
+    .transform((confirmed) => confirmed ?? {}),
   left_out_fields: z.array(z.string()),
   lost_fields: z.array(z.string()),
   required_fields: z.array(z.string()),

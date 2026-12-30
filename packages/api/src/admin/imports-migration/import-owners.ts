@@ -185,11 +185,17 @@ export const ADDITION_RESULTS = [
 
 export type AdditionResult = (typeof ADDITION_RESULTS)[number];
 
-export const FIELD_RESULTS = [...ADDITION_RESULTS, "replaced"] as const;
+export const FIELD_RESULTS = [
+  ...ADDITION_RESULTS,
+  "replaced",
+  "cleared",
+] as const;
 
 export type FieldResult = (typeof FIELD_RESULTS)[number];
 
-export type FillInAnswer<Result extends FieldResult = AdditionResult> =
+export type ReplaceResult = Exclude<FieldResult, "cleared">;
+
+export type FillInAnswer<Result extends ReplaceResult = AdditionResult> =
   | {
       readonly outcome: "answered";
       readonly bindingSaved: boolean;
@@ -225,6 +231,15 @@ export interface HouseholdMember extends AboutPerson {
   readonly household: HouseholdNamed;
 }
 
+export interface FieldToClear extends AboutPerson {
+  readonly revision: string;
+  readonly field: string;
+  readonly confirmation: {
+    readonly operationId: string;
+    readonly values: number;
+  };
+}
+
 export type AdditionAnswer =
   | { readonly outcome: "added" }
   | { readonly outcome: "refused"; readonly code: PersonRefusal }
@@ -234,6 +249,12 @@ export type HouseholdAnswer =
   | AdditionAnswer
   | { readonly outcome: "already_there" }
   | { readonly outcome: "kept" };
+
+export type ClearAnswer =
+  | { readonly outcome: "cleared" }
+  | { readonly outcome: "kept" }
+  | { readonly outcome: "refused"; readonly code: PersonRefusal }
+  | { readonly outcome: "authority_lost" };
 
 export const FIRST_NAMES = ["agrees", "differs"] as const;
 
@@ -299,6 +320,7 @@ export interface PersonToValidate {
   readonly values: readonly PersonValue[];
   readonly record?: RecordVersion | undefined;
   readonly replace?: readonly string[] | undefined;
+  readonly clear?: readonly string[] | undefined;
   readonly separateFrom?: readonly string[] | undefined;
 }
 
@@ -312,6 +334,7 @@ export type FieldChange =
       readonly field: string;
       readonly kept: false;
       readonly replaces?: true | undefined;
+      readonly clears?: true | undefined;
       readonly result: string;
     };
 
@@ -458,8 +481,9 @@ export interface ImportOwners {
   readonly addPerson: (person: ImportedPerson) => Promise<PersonAnswer>;
   readonly replacePersonFields: (
     person: PersonWithReplacements,
-  ) => Promise<FillInAnswer<FieldResult>>;
+  ) => Promise<FillInAnswer<ReplaceResult>>;
   readonly fillInPerson: (person: PersonFilledIn) => Promise<FillInAnswer>;
+  readonly clearPersonField: (field: FieldToClear) => Promise<ClearAnswer>;
   readonly restrictPerson: (
     person: PersonRestricted,
   ) => Promise<AdditionAnswer>;

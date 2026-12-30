@@ -9,6 +9,8 @@ import {
   MAPPING_WORDS,
 } from "../../../../packages/api/src/admin/imports-migration/data-tools-words";
 import {
+  DONE_WITH_BOTH,
+  DONE_WITH_CLEAR,
   DONE_WITH_REPLACE,
   DONE_WORDS,
   HISTORY_WORDS,
@@ -50,6 +52,12 @@ import {
   CHANGE_WORDS,
   CHECK_STOPPED_WORDS,
   CHOICE_WORDS,
+  CLEAR_NOTES,
+  CLEAR_WORDS,
+  clearExplained,
+  clearNotUsed,
+  clearQuestion,
+  clearValues,
   CLEARANCE_WORDS,
   CORRECTION_WORDS,
   choiceForRows,
@@ -134,11 +142,13 @@ import {
   sizeLimit,
   somebodySaid,
   STATUS_WORDS,
+  startClearing,
   startReplacing,
   startWords,
   STEP_WORDS,
   updatePeople,
   valuesIn,
+  valuesWillBeCleared,
   valuesWillChange,
 } from "../../../../packages/api/src/admin/imports-migration/import-words";
 import {
@@ -237,6 +247,8 @@ export const DATA_TOOLS_STRINGS: readonly DataToolsString[] = [
     MODE_NOTES,
     MODE_WORDS,
     REPLACE_WORDS,
+    CLEAR_NOTES,
+    CLEAR_WORDS,
     REVIEW_WORDS,
     HELD_REVIEW_WORDS,
     CLEARANCE_WORDS,
@@ -259,6 +271,8 @@ export const DATA_TOOLS_STRINGS: readonly DataToolsString[] = [
     ARRIVED_BEFORE_CANCEL,
     HISTORY_WORDS,
     DONE_WORDS,
+    DONE_WITH_BOTH,
+    DONE_WITH_CLEAR,
     DONE_WITH_REPLACE,
     REBUILT_WORDS,
   ].flatMap((words) => Object.values(words).map((text) => ({ text }))),
@@ -424,10 +438,13 @@ export const DATA_TOOLS_STRINGS: readonly DataToolsString[] = [
   { text: groupChanged("New", 1980, 1975) },
   { text: groupChanged(valuesToChange("Employer"), 1, 1200) },
   ...["America/New_York", "Asia/Bangkok", "UTC"].flatMap((zone) =>
-    (["imports.run", "imports.replace_values"] as const).map((key) => ({
+    (
+      ["imports.run", "imports.replace_values", "imports.clear_values"] as const
+    ).map((key) => ({
       text: accessEnds(new Date("2026-12-03T22:00:00.000Z"), zone, key),
     })),
   ),
+  { text: clearNotUsed("Employer") },
   ...["Grace Field", null].map((person) => ({
     text: permissionLost(person, new Date("2026-12-03T22:00:00.000Z"), "UTC"),
   })),
@@ -441,6 +458,19 @@ export const DATA_TOOLS_STRINGS: readonly DataToolsString[] = [
     { text: valuesWillChange(count) },
     { text: startReplacing(startWords(2, 3), count, false) },
     { text: startReplacing(IMPORT_WORDS.writeAccessible, count, true) },
+    { text: `${valuesWillBeCleared(count)}.` },
+    { text: startClearing(startWords(2, 3), count, false, false) },
+    {
+      text: startClearing(
+        startReplacing(IMPORT_WORDS.writeAccessible, count, true),
+        count,
+        true,
+        true,
+      ),
+    },
+    { text: clearValues(count) },
+    { text: clearQuestion(count) },
+    { text: clearExplained("Employer", count) },
   ]),
   ...[
     navigation.title,

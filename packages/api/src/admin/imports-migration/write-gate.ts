@@ -12,7 +12,7 @@ import type {
   PersonFilledIn,
   PersonValue,
 } from "./import-owners";
-import { personChanges } from "./row-writes";
+import { fieldClearedBy, personChanges } from "./row-writes";
 
 export type GateOwners = FieldRights & Pick<ImportOwners, "writesOf">;
 
@@ -119,6 +119,7 @@ const mayAnswer = (
   result: Written["did"][number] | undefined,
 ) =>
   result !== undefined &&
+  result !== "cleared" &&
   (isReplacement ? !ADDED.has(result) : result !== "replaced");
 
 export function matchesRequest(
@@ -166,11 +167,33 @@ export function matchesRequest(
   return due.size === 0;
 }
 
+const REFUSED: ReadonlySet<string> = new Set(PERSON_REFUSALS);
+
+const answersClear = ({ did, fieldKeys }: Written, cleared: string) =>
+  did.length === 1 &&
+  did.every(
+    (result) =>
+      result === "cleared" || result === "kept" || REFUSED.has(result),
+  ) &&
+  (fieldKeys === undefined ||
+    (fieldKeys.length === 1 && fieldKeys[0] === cleared));
+
 export function receiptFits(
-  { did, fieldKeys }: Written,
+  written: Written,
   identity: string,
   reviewed?: ReviewedReplacements,
 ): boolean {
+  const { did, fieldKeys } = written;
+  const cleared = fieldClearedBy(identity);
+
+  if (cleared !== undefined) {
+    return answersClear(written, cleared);
+  }
+
+  if (did.includes("cleared")) {
+    return false;
+  }
+
   if (!reviewed || reviewed.identity !== identity) {
     return !did.includes("replaced");
   }

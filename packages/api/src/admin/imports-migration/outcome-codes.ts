@@ -325,6 +325,21 @@ export const OUTCOMES = {
     reason: "You don't have permission to replace existing values.",
     nextStep: "Ask a person who may replace values to do this.",
   },
+  column_cannot_clear: {
+    status: 409,
+    reason: "Asym can't clear the values of this column.",
+    nextStep: "Keep this column on Fill empty only.",
+  },
+  clear_not_held: {
+    status: 403,
+    reason: "You don't have permission to clear stored values.",
+    nextStep: "Ask a person who may clear values to do this.",
+  },
+  clear_not_confirmed: {
+    status: 409,
+    reason: "A Clear isn't confirmed for this number.",
+    nextStep: "Confirm the Clear again.",
+  },
   restriction_blank: {
     status: 409,
     reason: "Treating this text as blank could hide a restriction.",

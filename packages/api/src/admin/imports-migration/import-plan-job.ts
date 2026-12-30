@@ -12,6 +12,7 @@ import type { ActivationRegistry } from "./activation-registry";
 import { risksRestriction } from "./column-labels";
 import {
   chosenModes,
+  clearedFields,
   columnsToRead,
   columnsToWrite,
   replacedFields,
@@ -135,6 +136,7 @@ const validationAnswers = z.array(
             field: z.string(),
             kept: z.literal(false),
             replaces: z.literal(true).optional(),
+            clears: z.literal(true).optional(),
             result: z.string(),
           }),
         ]),
@@ -229,24 +231,36 @@ const inOrder = <Answer>(
 const valuesOf = (effects: ChunkRow["effects"]) =>
   effects.map(({ column: _, ...value }) => value);
 
-const replacesAsAsked = (
-  { values, replace = [] }: PersonToValidate,
+const marksAsAsked = (
+  { values, replace = [], clear = [] }: PersonToValidate,
   answer: ValidationAnswer,
 ) =>
   answer.outcome === "refused" ||
   answer.changes.every((change) => {
-    if (change.kept || change.replaces === undefined) {
-      return true;
-    }
-
     const isSame = ({ field }: { readonly field: string }) =>
       field === change.field;
 
+    const isAlone = answer.changes.filter(isSame).length === 1;
+
+    if (clear.includes(change.field) || (!change.kept && change.clears)) {
+      return (
+        !change.kept &&
+        change.clears === true &&
+        change.replaces === undefined &&
+        change.result === "" &&
+        clear.includes(change.field) &&
+        isAlone &&
+        !values.some(isSame)
+      );
+    }
+
     return (
-      replace.includes(change.field) &&
-      answer.changes.filter(isSame).length === 1 &&
-      values.filter((each) => isSame(each) && each.value.trim() !== "")
-        .length === 1
+      change.kept ||
+      change.replaces === undefined ||
+      (replace.includes(change.field) &&
+        isAlone &&
+        values.filter((each) => isSame(each) && each.value.trim() !== "")
+          .length === 1)
     );
   });
 
@@ -325,7 +339,7 @@ async function groupRows(
     for (const person of people) {
       const answer = checked.get(person.row);
 
-      if (answer !== undefined && !replacesAsAsked(person, answer)) {
+      if (answer !== undefined && !marksAsAsked(person, answer)) {
         throw new Error("unexpected_failure");
       }
     }
@@ -367,7 +381,7 @@ async function groupRows(
 
   await keep();
 
-  const { replace = [] } = source.use;
+  const { replace = [], clear = [] } = source.use;
 
   const candidates = free.map(({ staged, match }) => ({
     staged,
@@ -392,6 +406,7 @@ async function groupRows(
               values: valuesOf(staged.effects),
               record,
               ...(replace.length > 0 && { replace }),
+              ...(clear.length > 0 && { clear }),
               ...emailMatch,
             },
           ];
@@ -578,16 +593,27 @@ async function stageFile(
   }
 
   const { fields } = catalog;
-  const columns = withModes(source.mapping.columns, source.column_modes ?? []);
+
+  const columns = withModes(
+    source.mapping.columns,
+    source.column_modes ?? [],
+    source.column_clears ?? [],
+  );
+
   const modes = chosenModes(columns, fields);
   const replace = replacedFields(columns, fields);
+  const clear = clearedFields(columns, fields);
   const written = columnUseOf(columnsToWrite(columns, fields), fields);
 
   if (written === undefined) {
     return { stopped: "address_source_needed" };
   }
 
-  const use = { ...written, ...(replace.length > 0 && { replace }) };
+  const use = {
+    ...written,
+    ...(replace.length > 0 && { replace }),
+    ...(clear.length > 0 && { clear }),
+  };
 
   const ignored = new Set(
     modes.flatMap(({ column, mode }) => (mode === "ignore" ? [column] : [])),

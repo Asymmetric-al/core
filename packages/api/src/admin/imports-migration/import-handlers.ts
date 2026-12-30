@@ -323,6 +323,7 @@ function shownImport(
       ...column,
       header: shown(column.header),
       modes: [...column.modes],
+      clear: column.clear && { ...column.clear, may: [...column.clear.may] },
     })),
     notWritten: [...notWritten],
     cannotConfirm: cannotConfirm ?? null,
@@ -392,12 +393,13 @@ function shownImport(
 }
 
 const shownChanges = (changes: RowsView["rows"][number]["changes"]) =>
-  changes?.map(({ label, now, inYourFile, result, note }) => ({
+  changes?.map(({ label, now, inYourFile, result, note, clears }) => ({
     label,
     now: now ?? null,
     inYourFile: inYourFile ?? null,
     result: result ?? null,
     note: note ?? null,
+    ...(clears && { clears }),
   })) ?? null;
 
 const shownRow =
@@ -516,6 +518,7 @@ export function createImportHandlers({
       command:
         | "chooseMode"
         | "chooseValue"
+        | "clearColumn"
         | "confirmColumns"
         | "confirmHeader"
         | "confirmLetters"
@@ -683,6 +686,7 @@ export function createImportHandlers({
     saveColumns: change("saveColumns"),
     saveFileChoice: change("saveFileChoice"),
     mode: change("chooseMode"),
+    clear: change("clearColumn"),
 
     async problems(asked: ImportRequest): Promise<NextResponse> {
       const page = await queries.readProblems(asked, {

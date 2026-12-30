@@ -13,8 +13,14 @@ import {
   restrictionFor,
   restrictionKeys,
 } from "./column-use";
-import { COLUMN_MODES, LEFT_OUT_REASONS } from "./column-labels";
-import { alwaysUsed, columnsToWrite, whyNotReplace } from "./column-modes";
+import { CLEAR_ACTIONS, COLUMN_MODES, LEFT_OUT_REASONS } from "./column-labels";
+import {
+  alwaysUsed,
+  clearedFields,
+  columnsToWrite,
+  whyNotClear,
+  whyNotReplace,
+} from "./column-modes";
 import { rememberedColumns } from "./remembered-columns";
 import { matchHeaders, templateKey } from "./column-matcher";
 import { decidedColumns } from "./column-rules";
@@ -54,6 +60,7 @@ import type { ImportOwners, PeopleField } from "./import-owners";
 import {
   createImportRecords,
   IMPORT_KINDS,
+  isClearOpen,
   needsBesideRun,
   SEPARATORS,
 } from "./import-records";
@@ -245,6 +252,24 @@ const modeSchema = z.strictObject({
   mode: z.enum(COLUMN_MODES),
 });
 
+const clearFields = {
+  ...edit,
+  planRevision: z.int32().positive(),
+  column: z.int32().positive(),
+};
+
+const clearSchema = z.discriminatedUnion("action", [
+  z.strictObject({
+    ...clearFields,
+    action: z.enum(CLEAR_ACTIONS).exclude(["confirm"]),
+  }),
+  z.strictObject({
+    ...clearFields,
+    action: z.literal("confirm"),
+    values: z.int32().positive(),
+  }),
+]);
+
 const decisionFields = {
   operationId: z.guid(),
   importId: z.guid(),
@@ -371,7 +396,10 @@ export interface Opened<Request> extends Omit<Admitted<Request>, "outcome"> {
   readonly owners: ImportOwners;
 }
 
-export interface Found {
+export interface Found extends Pick<
+  FoundImport,
+  "clears" | "clears_confirmed"
+> {
   readonly confirmationMapping: FoundImport["confirmationMapping"];
   readonly needs: FoundImport["needs"];
   readonly outcome: "found";
@@ -403,6 +431,11 @@ const renameSchema = z.strictObject({
     .transform(tidyName)
     .refine((name) => !isTooLong(name)),
 });
+
+const NOT_HELD: Readonly<Partial<Record<DataToolsKey, OutcomeCode>>> = {
+  "imports.replace_values": "replace_not_held",
+  "imports.clear_values": "clear_not_held",
+};
 
 export const refusedBy = (
   decision: AccessDecision,
@@ -444,6 +477,14 @@ export function createImportCommands({
   ): Promise<Refused | undefined> =>
     refusedBy(await dataTools.use(subject, { key }));
 
+  const mayClear = async (
+    subject: AccessSubject,
+  ): Promise<Refused | undefined> =>
+    refusedBy(
+      await dataTools.decide(subject, { key: "imports.clear_values" }),
+      "clear_not_held",
+    );
+
   const checkBesideRun = async (
     subject: AccessSubject,
     found: Pick<Found, "needs">,
@@ -457,7 +498,7 @@ export function createImportCommands({
     for (const key of needsBesideRun(found)) {
       const denied = refusedBy(
         await dataTools.use(subject, { key }, about),
-        "replace_not_held",
+        NOT_HELD[key],
       );
 
       if (denied !== undefined) {
@@ -639,11 +680,12 @@ export function createImportCommands({
   > => {
     const { fields } = await ports.peopleFields(subject);
 
-    const mapped = new Set(
-      columnsToWrite(found.confirmationMapping?.columns ?? [], fields).map(
-        ({ field }) => field,
-      ),
-    );
+    const columns = found.confirmationMapping?.columns ?? [];
+
+    const mapped = new Set([
+      ...columnsToWrite(columns, fields).map(({ field }) => field),
+      ...clearedFields(columns, fields),
+    ]);
 
     const used = fields.filter(({ key }) => mapped.has(key));
     const locked = await lockedAmong(ports, subject, used);
@@ -727,6 +769,15 @@ export function createImportCommands({
     };
   };
 
+  const refuseUnconfirmed = async (
+    { subject }: ImportCaller,
+    found: Found,
+    leftOut: readonly string[],
+  ): Promise<Refused | undefined> =>
+    isClearOpen(found, leftOut)
+      ? ((await mayClear(subject)) ?? refuse("clear_not_confirmed"))
+      : undefined;
+
   const confirmSeen = async (
     caller: ReviewCaller,
     admitted: Admitted<ConfirmRequest>,
@@ -772,6 +823,7 @@ export function createImportCommands({
       leftOut.outcome === "refused"
         ? leftOut
         : ((await checkAccess(caller.subject, "imports.run")) ??
+          (await refuseUnconfirmed(caller, found, leftOut.fields)) ??
           (await checkBesideRun(caller.subject, found, opened.request)) ??
           (await recordConfirm(opened, leftOut.fields, leftOut.omittedRows)));
 
@@ -1261,6 +1313,50 @@ export function createImportCommands({
       }
 
       return await records.chooseMode(request, request);
+    },
+
+    async clearColumn(
+      caller: ImportCaller,
+      given: Json,
+    ): Promise<CommandResult> {
+      const opened = await openImport(
+        caller,
+        "imports.prepare",
+        clearSchema,
+        given,
+      );
+
+      if (opened.outcome === "refused") {
+        return opened;
+      }
+
+      const { request, records, found } = opened;
+      const { closed, fields } = await columnRights(opened, caller.subject);
+
+      if (closed.has(request.column)) {
+        return refuse("access_refused");
+      }
+
+      if (request.action !== "take_back") {
+        const denied = await mayClear(caller.subject);
+
+        if (denied !== undefined) {
+          return denied;
+        }
+
+        const columns = found.mapping?.columns ?? [];
+        const chosen = columns.find(({ column }) => column === request.column);
+
+        if (
+          chosen !== undefined &&
+          chosen.field !== null &&
+          whyNotClear(chosen, columns, fields) !== undefined
+        ) {
+          return refuse("column_cannot_clear");
+        }
+      }
+
+      return await records.clearColumn(request, request);
     },
 
     async buildPlan(caller: ImportCaller, given: Json): Promise<JobResult> {

@@ -5,7 +5,7 @@ import type { Json } from "@asym/database/types";
 import { z } from "zod";
 
 import { openImportReview } from "../../identity/tenant-guard";
-import { columnsToWrite } from "./column-modes";
+import { clearedFields, columnsToWrite } from "./column-modes";
 import {
   detailOf,
   hiddenColumns,
@@ -80,6 +80,7 @@ import type {
 } from "./import-owners";
 import {
   createImportRecords,
+  isClearOpen,
   needsBesideRun,
   PROBLEM_CODES,
   ROW_OUTCOMES,
@@ -97,6 +98,7 @@ import {
   accessEnds,
   ADDITION_WORDS,
   cannotConfirmWithout,
+  CLEAR_WORDS,
   alsoFromService,
   CHECK_STOPPED_WORDS,
   CHOICE_WORDS,
@@ -140,6 +142,7 @@ import {
   rowNotWritten,
   rowsNotWritten,
   SOURCE_CONFLICT_WORDS,
+  startClearing,
   startReplacing,
   startWords,
   stepWithoutEmail,
@@ -632,6 +635,7 @@ export interface RowView {
         readonly inYourFile: string | undefined;
         readonly result: string | undefined;
         readonly note: string | undefined;
+        readonly clears?: true;
       }[]
     | undefined;
   readonly decision: MadeDecision | undefined;
@@ -719,6 +723,12 @@ function checkOf(
     ...(own[stopped] ?? { happened: reason, nextStep }),
   };
 }
+
+const totalOf = (values: Readonly<Record<string, number>> | undefined) =>
+  values && Object.values(values).reduce((total, people) => total + people, 0);
+
+const wordsFor = (key: DataToolsKey) =>
+  key === "imports.clear_values" ? CLEAR_WORDS : REPLACE_WORDS;
 
 const NO_MODES: Pick<ImportView, "columnModes" | "valuesChanged"> = {
   columnModes: [],
@@ -1045,7 +1055,9 @@ function changesOf(
     const shown = {
       label: field?.label ?? change.field,
       now,
-      inYourFile: joined(cells, change.field),
+      inYourFile:
+        !change.kept && change.clears ? undefined : joined(cells, change.field),
+      ...(!change.kept && change.clears && { clears: true as const }),
     };
 
     if (change.kept) {
@@ -1058,6 +1070,10 @@ function changesOf(
 
     if (blocked || (field?.kind === "household_id" && isAlone(row, fields))) {
       return { ...shown, result: now, note: undefined };
+    }
+
+    if (change.clears === true) {
+      return { ...shown, result: undefined, note: undefined };
     }
 
     if (main.has(change.field)) {
@@ -1730,7 +1746,7 @@ export function createImportQueries({
 
   const startOf = async (
     { client, subject, assignment }: ReviewCaller,
-    { import: record, people, replaces }: FoundImport,
+    { import: record, people, replaces, clears }: FoundImport,
     locked: readonly PeopleField[],
     fields: readonly PeopleField[],
     prepares: boolean,
@@ -1771,6 +1787,7 @@ export function createImportQueries({
     let writable: typeof people & { readonly not_writable: number } = {
       ...people,
       replaces,
+      clears,
       not_writable: 0,
     };
 
@@ -1778,7 +1795,8 @@ export function createImportQueries({
       locked.length > 0 &&
       (visible.outcome === "all" ||
         people.source_conflict ||
-        replaces !== undefined)
+        replaces !== undefined ||
+        clears !== undefined)
     ) {
       const counted = await createImportRecords(
         client,
@@ -1807,20 +1825,23 @@ export function createImportQueries({
       };
     }
 
-    const replacing = (start: string) =>
-      writable.replaces === undefined
-        ? start
-        : startReplacing(
-            start,
-            Object.values(writable.replaces).reduce(
-              (total, count) => total + count,
-              0,
-            ),
-            visible.outcome === "some",
-          );
+    const changing = (start: string) => {
+      const isUpTo = visible.outcome === "some";
+      const replaced = totalOf(writable.replaces);
+      const cleared = totalOf(writable.clears);
+
+      const replacing =
+        replaced === undefined
+          ? start
+          : startReplacing(start, replaced, isUpTo);
+
+      return cleared === undefined
+        ? replacing
+        : startClearing(replacing, cleared, isUpTo, replaced !== undefined);
+    };
 
     if (visible.outcome === "some") {
-      return { ...nothing, confirm: replacing(IMPORT_WORDS.writeAccessible) };
+      return { ...nothing, confirm: changing(IMPORT_WORDS.writeAccessible) };
     }
 
     const { new: added, updates, not_writable: left } = writable;
@@ -1832,7 +1853,7 @@ export function createImportQueries({
         }
       : {
           ...nothing,
-          confirm: replacing(confirmWords(writable)),
+          confirm: changing(confirmWords(writable)),
           confirmNote: left === 0 ? undefined : rowsNotWritten(left),
         };
   };
@@ -1880,9 +1901,10 @@ export function createImportQueries({
       };
     }
 
-    const mapped = new Set(
-      columnsToWrite(mapping.columns, fields).map(({ field }) => field),
-    );
+    const mapped = new Set([
+      ...columnsToWrite(mapping.columns, fields).map(({ field }) => field),
+      ...clearedFields(mapping.columns, fields),
+    ]);
 
     const used = fields.filter(({ key }) => mapped.has(key));
     const locked = await lockedAmong(owners, subject, used);
@@ -1905,8 +1927,8 @@ export function createImportQueries({
     };
   };
 
-  const mayReplace = async (subject: AccessSubject) => {
-    const right = await decide(subject, { key: "imports.replace_values" });
+  const valuesRight = async (subject: AccessSubject, key: DataToolsKey) => {
+    const right = await decide(subject, { key });
 
     if (right.allowed) {
       return "held";
@@ -1917,7 +1939,13 @@ export function createImportQueries({
 
   const modesFor = async (
     subject: AccessSubject,
-    { import: record, confirmationMapping: mapping, replaces }: FoundImport,
+    {
+      import: record,
+      confirmationMapping: mapping,
+      replaces,
+      clears,
+      clears_confirmed: clearsConfirmed,
+    }: FoundImport,
     prepares: boolean,
     seesFile: boolean,
   ) => {
@@ -1928,13 +1956,20 @@ export function createImportQueries({
     const { fields } = await owners.peopleFields(subject);
     const locked = await lockedAmong(owners, subject, fields);
 
+    const rightTo = async (key: DataToolsKey) =>
+      prepares && !record.confirmed
+        ? await valuesRight(subject, key)
+        : undefined;
+
     const viewer: ModesViewer = {
       seesFile,
       isOpen: !record.confirmed,
       isChecked: record.plan?.needsCheck !== true,
       replaces,
-      mayReplace:
-        prepares && !record.confirmed ? await mayReplace(subject) : undefined,
+      mayReplace: await rightTo("imports.replace_values"),
+      clears,
+      clearsConfirmed,
+      mayClear: await rightTo("imports.clear_values"),
     };
 
     const columnModes = columnModesView(mapping, fields, locked, viewer);
@@ -2138,7 +2173,7 @@ export function createImportQueries({
     }
 
     return more.reason === "not_held"
-      ? { ask: REPLACE_WORDS.askToContinue }
+      ? { ask: wordsFor(more.key).askToContinue }
       : {};
   };
 
@@ -2222,8 +2257,22 @@ export function createImportQueries({
 
     const { fields, locked, ...left } = await notWrittenFor(subject, found);
 
+    const unconfirmed =
+      extraRights?.allowed === true &&
+      isClearOpen(
+        found,
+        locked.map(({ key }) => key),
+      )
+        ? {
+            happened: CLEAR_WORDS.notConfirmed,
+            nextStep: CLEAR_WORDS.confirmIt,
+          }
+        : undefined;
+
     const start =
-      extraRights?.allowed === true && left.cannotConfirm === undefined
+      extraRights?.allowed === true &&
+      left.cannotConfirm === undefined &&
+      unconfirmed === undefined
         ? await startOf(caller, found, locked, fields, prepares)
         : undefined;
 
@@ -2235,6 +2284,7 @@ export function createImportQueries({
       mayRun?.allowed === true &&
       extraRights?.allowed === true &&
       left.cannotConfirm === undefined &&
+      unconfirmed === undefined &&
       start?.cannotConfirm === undefined
         ? firstEnd(mayRun.endsAt, extraRights.ends)
         : null;
@@ -2326,20 +2376,22 @@ export function createImportQueries({
         ? NO_MODES
         : await modesFor(subject, found, prepares, prepares && !hidden);
 
-    const mayTakeBack =
+    const mayTakeBack = (key: DataToolsKey) =>
       prepares &&
       !hidden &&
-      columnModes.every(
-        ({ mode, mayChoose }) => mode !== "replace" || mayChoose,
+      columnModes.every(({ mode, mayChoose, clear }) =>
+        key === "imports.clear_values"
+          ? clear?.isOn !== true || clear.may.includes("take_back")
+          : mode !== "replace" || mayChoose,
       );
 
     const notHeld =
       extraRights?.allowed === false && extraRights.reason === "not_held"
         ? {
-            happened: REPLACE_WORDS.notHeld,
-            nextStep: mayTakeBack
-              ? REPLACE_WORDS.chooseOrAsk
-              : REPLACE_WORDS.ask,
+            happened: wordsFor(extraRights.key).notHeld,
+            nextStep: mayTakeBack(extraRights.key)
+              ? wordsFor(extraRights.key).chooseOrAsk
+              : wordsFor(extraRights.key).ask,
           }
         : undefined;
 
@@ -2420,7 +2472,9 @@ export function createImportQueries({
       whatChanged: changedIn(record),
       valuesChanged,
       confirm: start?.confirm,
-      confirmWarns: start?.confirm !== undefined && extraNeeds.length > 0,
+      confirmWarns:
+        start?.confirm !== undefined &&
+        extraNeeds.includes("imports.replace_values"),
       confirmNote: start?.confirmNote,
       accessEnds:
         ends === null
@@ -2447,7 +2501,8 @@ export function createImportQueries({
         mapping === null || !prepares ? [] : leftOutView(mapping, prepares),
       columnModes,
       notWritten: left.notWritten,
-      cannotConfirm: left.cannotConfirm ?? notHeld ?? start?.cannotConfirm,
+      cannotConfirm:
+        left.cannotConfirm ?? notHeld ?? unconfirmed ?? start?.cannotConfirm,
       prepared,
     };
   };
