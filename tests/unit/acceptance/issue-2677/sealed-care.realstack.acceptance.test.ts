@@ -45,7 +45,7 @@ const ROLLBACK =
 const LATER = [
   "20270357366577_al2899_support_handover.sql",
   "20270357366583_al2671_support_reply_plans.sql",
-  "20270357366665_al2899_case_files.sql",
+  "20270357366669_al2899_case_files.sql",
 ];
 
 const TABLES = [
