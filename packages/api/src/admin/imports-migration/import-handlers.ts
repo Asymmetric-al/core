@@ -6,6 +6,7 @@ import { z } from "zod";
 
 import { ensureJsonBody } from "../../shared/http-errors";
 import { hasToken } from "./column-labels";
+import { isText } from "../../shared/json-coerce";
 import type { ColumnView } from "./column-views";
 import type { AccessSubject } from "./data-tools-access";
 import { SEARCH_HEADER, separatorSchema } from "./import-answers";
@@ -80,6 +81,18 @@ const fileTypeSchema = z
   .string()
   .transform((name) => name.split(".").at(-1)?.toLowerCase())
   .pipe(z.enum(["csv", "tsv", "txt", "xlsx"]));
+
+const OTHER_SPREADSHEETS = /\.(?:ods|xls|xlsb|xlsm|xltm|xltx)$/i;
+
+const wrongName = (fileName: Json | undefined) => {
+  if (!isText(fileName)) {
+    return "request_refused";
+  }
+
+  return OTHER_SPREADSHEETS.test(fileName.trim())
+    ? "excel_format_not_readable"
+    : "file_type_not_readable";
+};
 
 type Refusable =
   | CommandResult
@@ -207,6 +220,8 @@ const shownMapping = (
 
   return {
     ...mapping,
+    separator: mapping.separator ?? null,
+    sheet: mapping.sheet?.ordinal ?? null,
     columns: mapping.columns.map((column) =>
       shownColumn(
         column,
@@ -228,7 +243,23 @@ function shownFile(
         name: hidden ? null : (fileName ?? null),
         advice: file.advice ?? null,
         separator: file.separator ?? null,
-        summary: file.summary ?? null,
+        sheets: file.sheets.map((sheet) => ({
+          ...sheet,
+          name: hidden ? null : sheet.name,
+        })),
+        sheet: file.sheet ?? null,
+        summary:
+          file.summary === undefined
+            ? null
+            : {
+                ...file.summary,
+                sheet:
+                  hidden && file.sheet !== undefined
+                    ? null
+                    : file.summary.sheet,
+                text: file.summary.text ?? null,
+                formulas: file.summary.formulas ?? null,
+              },
         letters:
           file.letters === undefined
             ? null
@@ -293,6 +324,8 @@ function shownImport(
     accessEnds: view.accessEnds ?? null,
     confirmUnchecked: view.confirmUnchecked,
     notice: view.notice ?? null,
+    end: view.end ?? null,
+    endUnchecked: view.endUnchecked,
     prepared:
       prepared === undefined
         ? null
@@ -454,11 +487,7 @@ export function createImportHandlers({
       const type = fileTypeSchema.safeParse(given.fileName);
 
       if (!type.success) {
-        throw refusal(
-          given.fileName === undefined
-            ? "request_refused"
-            : "file_type_not_readable",
-        );
+        throw refusal(wrongName(given.fileName));
       }
 
       return uploadedAs(
@@ -497,6 +526,8 @@ export function createImportHandlers({
         .nullable()
         .safeParse(searchParams.get("separator"));
 
+      const sheet = searchParams.get("sheet");
+
       if (!separator.success) {
         throw refusal("request_refused");
       }
@@ -506,6 +537,7 @@ export function createImportHandlers({
         fileId: searchParams.get("fileId"),
         expectedRevision: Number(searchParams.get("expectedRevision")),
         ...(separator.data !== null && { separator: separator.data }),
+        ...(sheet !== null && { sheet: Number(sheet) }),
       });
 
       requireAccepted(start);
@@ -632,6 +664,15 @@ export function createImportHandlers({
         ...savedImport(confirmed),
         started: confirmed.started,
       } satisfies ConfirmedAnswer);
+    },
+
+    async end(asked: ImportRequest): Promise<NextResponse> {
+      return savedAs(
+        await startJob(
+          asked.request,
+          async (given) => await commands.end(asked, given),
+        ),
+      );
     },
 
     async outcomes(asked: ReviewRequest): Promise<NextResponse> {

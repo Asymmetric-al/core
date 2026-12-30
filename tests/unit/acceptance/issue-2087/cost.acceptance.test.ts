@@ -300,7 +300,7 @@ describe("#2087 the cost of a hostile file", () => {
     const bytes = workbook({
       relations: `<Relationship Id="chart" Type="${OFFICE}/chartsheet" Target="c.xml"/>`,
       replaced: {
-        "xl/workbook.xml": `<workbook xmlns="${MAIN}" xmlns:r="${OFFICE}"${prefixes}><sheets>${'<sheet name="" r:id="chart"/>'.repeat(count)}</sheets></workbook>`,
+        "xl/workbook.xml": `<workbook xmlns="${MAIN}" xmlns:r="${OFFICE}"${prefixes}><sheets>${'<sheet name="S" r:id="chart"/>'.repeat(count)}</sheets></workbook>`,
       },
     });
 

@@ -44,6 +44,14 @@ export function evaluateWorkflowNotification(
     };
   }
 
+  if (input.state === "needs_attention") {
+    return { level: "visible", reason: "Review the results of this import." };
+  }
+
+  if (input.state === "stopped") {
+    return { level: "visible", reason: "This import was stopped." };
+  }
+
   if (input.state === "unconfirmed") {
     return {
       level: "visible",

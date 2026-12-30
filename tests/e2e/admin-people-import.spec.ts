@@ -15,6 +15,13 @@ import {
   knownPeople as peopleInAsym,
 } from "../unit/acceptance/issue-2568/known-people";
 import {
+  THREE_SHEETS,
+  NAMES as SHEET_NAMES,
+  people as sheetPeople,
+  rowsOf as sheetRows,
+} from "../unit/acceptance/issue-2564/harness";
+import { workbook } from "../unit/acceptance/issue-2087/harness";
+import {
   FIELDS as FIELDS_WITH_ID,
   fileOf as fileWithIds,
 } from "../unit/acceptance/issue-2569/people";
@@ -892,6 +899,84 @@ test("repeats a Confirm whose answer was lost, and shows each finished part", as
   expect(imports().people.size).toBe(150);
 });
 
+for (const width of [1280, 320]) {
+  test(`cancels an import, and stops another after its batch, with the keyboard at ${width} px`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 800 });
+    await startImport(page);
+    await giveFile(page, "first.csv", manyPeople(150));
+    await confirmEach(page);
+    await button(page, "Add 150 people").click();
+
+    await expect(
+      page.getByText("Nothing has been saved yet, and nothing will be."),
+    ).toBeVisible();
+    await checkEachWidth(page, width);
+    await press(page, button(page, "Cancel import"));
+    await expect(
+      page.getByText(/^This import was canceled before it saved anything\./),
+    ).toBeVisible();
+    await expect(heading(page, "Review and import")).toBeFocused();
+    await expect(button(page, "Cancel import")).toHaveCount(0);
+    await check(page);
+    await imports().finish();
+    expect(imports().people.size).toBe(0);
+
+    await startImport(page);
+    await giveFile(page, "second.csv", manyPeople(250));
+    await confirmEach(page);
+    await button(page, "Add 250 people").click();
+    await expect(page.getByText("You can leave this page.")).toBeVisible();
+    await imports().finishPart();
+
+    const stop = page.getByRole("button", {
+      name: "Stop after this batch",
+      description:
+        "Rows that are already saved stay. Prepare reversal is the way to take them back.",
+    });
+
+    await expect(stop).toBeVisible();
+    await expect(button(page, "Cancel import")).toHaveCount(0);
+    await checkEachWidth(page, width);
+    await press(page, stop);
+    await expect(
+      page.getByText(
+        "A person stopped this import. Rows that are already saved stay. Prepare reversal is the way to take them back.",
+      ),
+    ).toBeVisible();
+    await expect(heading(page, "Review and import")).toBeFocused();
+    await expect(stop).toHaveCount(0);
+    await expect(counted(page, "Added")).toHaveText("100");
+    await expect(counted(page, "Not reached")).toHaveText("150");
+    await checkEachWidth(page, width);
+    await imports().finish();
+    expect(imports().people.size).toBe(100);
+    expect(imports().failures).toEqual([]);
+  });
+}
+
+test("says who lost the right to import, and keeps what was saved", async ({
+  page,
+}) => {
+  await startImport(page);
+  await giveFile(page, "people.csv", manyPeople(150));
+  await confirmEach(page);
+  await button(page, "Add 150 people").click();
+  await expect(page.getByText("You can leave this page.")).toBeVisible();
+  await imports().finishPart();
+  imports().answers.next = () => ({ outcome: "authority_lost" });
+  await imports().finish();
+
+  await expect(
+    page.getByText(
+      /^Stopped: .+ no longer has permission \(.+\)\. Rows that are already saved stay\. Prepare reversal is the way to take them back\.$/,
+    ),
+  ).toBeVisible();
+  await expect(counted(page, "Added")).toHaveText("100");
+  expect(imports().people.size).toBe(100);
+});
+
 test("lets a second import wait for the first, and starts it by itself", async ({
   page,
 }) => {
@@ -1023,7 +1108,7 @@ test("hides the values of the file, its name and the name of the import", async 
   await expect(heading(page, "Import name hidden")).toBeVisible();
   await expect(page.getByText("File name hidden")).toBeVisible();
   await expect(
-    page.getByText("5 values. Values hidden.").first(),
+    page.getByText("4 values. Values hidden.").first(),
   ).toBeVisible();
 
   const shown = await page.content();
@@ -1719,3 +1804,127 @@ for (const { width, look } of [
     expect(imports().failures).toEqual([]);
   });
 }
+
+const excel = (name: string, content: Uint8Array) => ({
+  name,
+  mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  buffer: Buffer.from(content),
+});
+
+const WHICH_SHEET = "Which sheet holds the rows to import?";
+
+const sheetChoice = (page: Page, name: string | RegExp) =>
+  page
+    .getByRole("radiogroup", { name: WHICH_SHEET })
+    .getByRole("radio", { name });
+
+for (const width of [1280, 768, 390, 320]) {
+  test(`imports the chosen sheet of an Excel file with the keyboard at ${width} px`, async ({
+    page,
+  }) => {
+    test.setTimeout(360_000);
+    await page.setViewportSize({ width, height: 800 });
+    await startImport(page);
+    await tabTo(page, button(page, "Choose a file"));
+    const chooser = page.waitForEvent("filechooser");
+    await page.keyboard.press("Enter");
+    await (
+      await chooser
+    ).setFiles(excel("members.xlsx", workbook(THREE_SHEETS)));
+
+    const sheets = page.getByRole("radiogroup", { name: WHICH_SHEET });
+
+    const rowQuestion = page.getByRole("radiogroup", {
+      name: "Which row names your columns?",
+    });
+
+    await expect(sheets.getByRole("radio")).toHaveCount(3);
+    await expect(sheets.getByRole("radio", { checked: true })).toHaveCount(0);
+    await expect(sheets).toContainText("Hidden in the file");
+    await expect(rowQuestion).toHaveCount(0);
+    await expect(page.getByText("Nothing to import here")).toHaveCount(0);
+    await check(page);
+
+    await press(page, button(page, "Read this sheet"));
+    await expect(page.getByText("Choose a sheet.").first()).toBeVisible();
+    await expect(sheetChoice(page, "Read me")).toBeFocused();
+    await page.keyboard.press("ArrowUp");
+    await expect(sheetChoice(page, "Members 😀 2027")).toBeChecked();
+    await press(page, button(page, "Read this sheet"));
+
+    await expect(rowQuestion).toBeVisible();
+    await expect(
+      page.getByRole("region", { name: "What we found" }),
+    ).toContainText("Members 😀 2027");
+    await check(page);
+    await page.reload();
+    await expect(sheetChoice(page, "Members 😀 2027")).toBeChecked();
+    await tabTo(page, page.getByRole("radio", { name: "Row 1", exact: true }));
+    await page.keyboard.press("ArrowDown");
+    await expect(
+      page.getByRole("radio", { name: "Row 3", exact: true }),
+    ).toBeChecked();
+    await press(page, button(page, "Use this row"));
+    await expect(heading(page, "Confirm your columns")).toBeFocused();
+
+    await press(page, step(page, "Columns").getByRole("button"), "ArrowLeft");
+    await page.keyboard.press("Enter");
+    await expect(
+      page.getByText("Another sheet means you confirm your columns again."),
+    ).toBeVisible();
+    await expect(button(page, "Read this sheet")).toHaveCount(0);
+    await tabTo(page, sheetChoice(page, "Members 😀 2027"));
+    await page.keyboard.press("ArrowUp");
+    await expect(sheetChoice(page, /^Old list/)).toBeChecked();
+    await expect(rowQuestion).toHaveCount(0);
+    await press(page, button(page, "Read this sheet"));
+    await expect(
+      page.getByRole("region", { name: "What we found" }),
+    ).toContainText("Old list");
+    await expect(step(page, "Columns")).toContainText(
+      "First confirm the row that names your columns.",
+    );
+
+    await tabTo(page, sheetChoice(page, /^Old list/));
+    await page.keyboard.press("ArrowDown");
+    await press(page, button(page, "Read this sheet"));
+    await expect(
+      page.getByRole("region", { name: "What we found" }),
+    ).toContainText("Members 😀 2027");
+    await confirmEach(page, "Row 3");
+    await expect(groupCount(page, "New")).toHaveText("New98");
+    await check(page);
+    expect(imports().failures).toEqual([]);
+  });
+}
+
+test("shows the sheets and what an Excel file holds at every width", async ({
+  page,
+}) => {
+  test.setTimeout(480_000);
+  await startImport(page);
+  await page.mouse.move(0, 0);
+  await checkEachLook(page, "excel-choose");
+  await input(page).setInputFiles(
+    excel(
+      "members.xlsx",
+      workbook({
+        sheets: [
+          {
+            name: "AVeryLongNameWithoutAnySpace123",
+            rows: `${sheetRows([SHEET_NAMES, ...sheetPeople(2)])}<row r="4"><c r="A4"><f>B2</f><v>1</v></c></row>`,
+          },
+          { name: "Old list", state: "hidden", rows: sheetRows([["Old"]]) },
+        ],
+      }),
+    ),
+  );
+  await expect(sheetChoice(page, /^AVery/)).toBeVisible();
+  await checkEachLook(page, "excel-sheets");
+  await sheetChoice(page, /^AVery/).click();
+  await button(page, "Read this sheet").click();
+  await page.mouse.move(0, 0);
+  await expect(page.getByText(/^1 cell holds a formula/)).toBeVisible();
+  await checkEachLook(page, "excel-read");
+  expect(imports().failures).toEqual([]);
+});

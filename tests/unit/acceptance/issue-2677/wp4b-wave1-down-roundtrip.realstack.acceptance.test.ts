@@ -81,6 +81,8 @@ const LATER_SUPPORT_MIGRATIONS = [
   "20270357366577_al2899_support_handover.sql",
   "20270357366583_al2671_support_reply_plans.sql",
   "20270357366671_al3339_support_move_source.sql",
+  "20270357366677_al2576_every_end.sql",
+  "20270357366678_al2564_xlsx_files.sql",
   "20270357366679_al3339_inbound_dispatch_order.sql",
   "20270357366680_al3339_inbound_staff_recovery.sql",
 ];

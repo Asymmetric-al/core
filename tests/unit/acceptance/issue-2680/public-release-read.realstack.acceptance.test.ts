@@ -91,6 +91,41 @@ describe.skipIf(!ADMIN_URL)(
       }
     }
 
+    it("assigns every page and menu to the public audience", async () => {
+      await expect(
+        read(
+          "select doc_kind, audience from public.site_releases where id = any($1::uuid[]) order by doc_kind",
+          [
+            [
+              seeded.navigationRelease,
+              releaseFor(seeded.releases, "/about-us"),
+            ],
+          ],
+        ),
+      ).resolves.toEqual([
+        { doc_kind: "navigation", audience: "public" },
+        { doc_kind: "page", audience: "public" },
+      ]);
+    });
+
+    it.each([null, "", "Public", "staff", "public,donor"])(
+      "refuses an audience of %s when storing a release",
+      async (audience) => {
+        await expect(
+          read(
+            `insert into public.site_releases
+           select (jsonb_populate_record(r, jsonb_build_object('audience', $2::text))).*
+             from public.site_releases r where id = $1`,
+            [seeded.navigationRelease, audience],
+          ),
+        ).rejects.toMatchObject(
+          audience === null
+            ? { code: "23502", column: "audience" }
+            : { code: "23514", constraint: "site_releases_audience_check" },
+        );
+      },
+    );
+
     const body = (
       host: string | null,
       path: string | null,

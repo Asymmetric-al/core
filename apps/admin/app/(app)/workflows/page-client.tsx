@@ -401,6 +401,14 @@ export default function WorkflowsPageClient() {
             detail="Did not finish"
             tone={counts.failedOrStopped > 0 ? "critical" : "default"}
           />
+          {counts.needsAttention > 0 ? (
+            <MetricCard
+              label="Needs attention"
+              value={counts.needsAttention}
+              detail="Review the results of these imports"
+              tone="attention"
+            />
+          ) : null}
           {counts.notConfirmed > 0 ? (
             <MetricCard
               label="Not confirmed"

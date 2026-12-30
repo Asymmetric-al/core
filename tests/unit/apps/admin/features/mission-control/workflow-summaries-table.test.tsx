@@ -847,6 +847,8 @@ describe("summarizeWorkflowRuns", () => {
       summary({ state: "completed" }),
       summary({ state: "failed" }),
       summary({ state: "dead_letter" }),
+      summary({ state: "needs_attention" }),
+      summary({ state: "stopped" }),
       summary({ state: "unconfirmed" }),
     ]);
 
@@ -855,7 +857,8 @@ describe("summarizeWorkflowRuns", () => {
       waitingOnStaff: 1,
       handedOff: 1,
       completed: 1,
-      failedOrStopped: 2,
+      failedOrStopped: 3,
+      needsAttention: 1,
       notConfirmed: 1,
       stateNotKnown: 0,
     });
@@ -874,6 +877,7 @@ describe("summarizeWorkflowRuns", () => {
       handedOff: 0,
       completed: 1,
       failedOrStopped: 0,
+      needsAttention: 0,
       notConfirmed: 0,
       stateNotKnown: 2,
     });

@@ -36,6 +36,8 @@ const summaryRowSchema = z.object({
     "processing",
     "retrying",
     "action_required",
+    "needs_attention",
+    "stopped",
     "completed",
     "failed",
     "dead_letter",
@@ -47,6 +49,7 @@ const summaryRowSchema = z.object({
 });
 
 const SUBJECTS_WITH_A_RECORDED_OUTCOME = new Set([
+  "import",
   "donation_saga_outbox",
   "stripe_raw_event",
   "email_inbound_message",

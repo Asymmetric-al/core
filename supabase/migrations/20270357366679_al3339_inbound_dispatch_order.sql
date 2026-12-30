@@ -37,7 +37,7 @@ SET LOCAL lock_timeout = '5s';
 -- The outcome belongs to the listing even if another worker failed to route.
 DO $listing$
 DECLARE
-  definition text := pg_catalog.pg_get_functiondef('public.admin_workflow_run_summaries()'::regprocedure);
+  definition text := pg_catalog.pg_get_functiondef('private.workflow_dispatch_summaries()'::regprocedure);
   needle text := $from$                 WHEN r.retry_kind = 'attachments' AND inbound.support_message_id IS NOT NULL THEN$from$;
   replacement text := $to$                 WHEN r.retry_kind = 'attachments' AND (
                    inbound.support_message_id IS NOT NULL OR (

@@ -31,9 +31,12 @@ export const STATUS_WORDS: Readonly<Record<ImportStatus, string>> = {
   ready_to_review: "Ready to review",
   waiting_to_start: "Waiting to start",
   importing: "Importing",
+  stopping: "Stopping",
   done: "Done",
   needs_attention: "Needs attention",
   stopped: "Stopped",
+  failed: "Failed",
+  discarded: "Discarded",
 };
 
 export { SIGNED_OUT } from "./data-tools-words";
@@ -103,6 +106,10 @@ export const PROBLEM_WORDS: Readonly<
   shifted_row: {
     happened: "This row has more or fewer cells than the row of names.",
     nextStep: MOVED_NEXT_STEP,
+  },
+  spreadsheet_error: {
+    happened: "This cell holds a spreadsheet problem, like #N/A or #REF!.",
+    nextStep: "Replace it with the real value in your file.",
   },
   number_for_word: {
     happened: "A number stands where words should be.",
@@ -269,26 +276,72 @@ export const NOT_STARTED_WORDS = {
   askForNew: "Ask a person who prepares imports to start a new one.",
 } as const;
 
+const SAVED_STAY =
+  "Rows that are already saved stay. Prepare reversal is the way to take them back.";
+
+export const END_WORDS = {
+  cancel: {
+    label: "Cancel import",
+    note: "Nothing has been saved yet, and nothing will be.",
+  },
+  stop: {
+    label: "Stop after this batch",
+    note: SAVED_STAY,
+  },
+} as const;
+
+export const END_BUSY = {
+  cancel: "Canceling…",
+  stop: "Stopping…",
+} as const;
+
+export const ENDED_WORDS = {
+  stopping:
+    "This import is stopping. We finish the rows that had started, and start no others.",
+  cancelled: "This import was canceled before it saved anything.",
+  byPerson: "A person stopped this import.",
+  kindOff:
+    "This import stopped, because this kind of import was switched off for your ministry.",
+  failure: "This import stopped because of a problem on our side.",
+  notConfirmed:
+    "We couldn't confirm whether some rows were saved. If this import goes on, no row is added twice.",
+  partSaved: "A part of at least one row was saved.",
+  savedStay: SAVED_STAY,
+  nothingSaved: "Nothing was saved.",
+} as const;
+
 const NEEDS_OTHER_FILE: ReadonlySet<string> = new Set([
   "file_not_safe",
   "file_infected",
   "upload_out_of_date",
 ]);
 
+export function nextAfterStop(
+  code: string,
+  next: string,
+  mayPrepare: boolean,
+): string {
+  if (!mayPrepare) {
+    return NOT_STARTED_WORDS.askForNew;
+  }
+
+  return NEEDS_OTHER_FILE.has(code) ? NOT_STARTED_WORDS.otherFile : next;
+}
+
 export function notStarted(
   code: string,
   { reason, nextStep }: { readonly reason: string; readonly nextStep: string },
   mayPrepare: boolean,
 ): string {
-  const { happened, nothingAdded, askForNew, otherFile } = NOT_STARTED_WORDS;
+  const { happened, nothingAdded } = NOT_STARTED_WORDS;
   const own = new Map<string, string>(Object.entries(happened)).get(code);
-  let next = own === undefined ? nextStep : NOT_STARTED_WORDS.nextStep;
+  const next = own === undefined ? nextStep : NOT_STARTED_WORDS.nextStep;
 
-  if (NEEDS_OTHER_FILE.has(code)) {
-    next = otherFile;
-  }
-
-  return `${own ?? reason} ${nothingAdded} ${mayPrepare ? next : askForNew}`;
+  return [
+    own ?? reason,
+    nothingAdded,
+    nextAfterStop(code, next, mayPrepare),
+  ].join(" ");
 }
 
 export const REFUSAL_WORDS: Readonly<
@@ -374,7 +427,7 @@ export const STEP_WORDS = {
 export const FILE_WORDS = {
   choose: "Choose your file",
   drop: "Drop your file here",
-  accepted: "CSV, TSV or text files",
+  accepted: "CSV, TSV, text or Excel (.xlsx) files",
   chooseFile: "Choose a file",
   replace: "Choose another file",
   remove: "Remove",
@@ -396,10 +449,19 @@ export const FILE_WORDS = {
     "We lost the connection for too long. Continue when you're online again.",
   sendAgain: "Send it again from the start",
   notReadAnyMore: "We can't read this file any more. Choose it again.",
-  oneFile: "We take one CSV, TSV or text file at a time.",
+  oneFile: "We take one file at a time.",
   notReadable:
-    "We can't read this type of file. Choose a CSV, TSV or text file.",
+    "We can't read this type of file. Choose a CSV, TSV, text or Excel (.xlsx) file.",
+  otherSpreadsheet:
+    "We can't read this kind of spreadsheet file. Save it as .xlsx.",
   yourFile: "Your file",
+  whichSheet: "Which sheet holds the rows to import?",
+  sheetNote: "Another sheet means you confirm your columns again.",
+  hiddenInFile: "Hidden in the file",
+  chooseSheet: "Choose a sheet.",
+  readSheet: "Read this sheet",
+  formulasNextStep:
+    "To import the results, copy the column in Excel and paste it as values.",
   hiddenName: "File name hidden",
   checking: "We're checking your file. This page will show it soon.",
   nameRow: "Which row names your columns?",
@@ -436,6 +498,7 @@ export const FILE_WORDS = {
     "You can't check letters while values are hidden. Switch Hide values off to see them.",
   lettersRight: "Yes, they look right",
   idsToRepair: "IDs that need fixing",
+  workbookValues: "IDs and postal codes to check",
 } as const;
 
 export const SENDING_STOPPED = {
@@ -470,6 +533,14 @@ export const FILE_STATE_WORDS = {
   notChecked: {
     happened: "We stopped before the File safety check was finished.",
     nextStep: "Read the file again.",
+  },
+  hiddenSheet: {
+    happened: "The only sheet in this file with rows is hidden.",
+    nextStep: "Choose the sheet to import.",
+  },
+  emptySheet: {
+    happened: "This sheet has no rows to add.",
+    nextStep: "Choose another sheet.",
   },
   tooMuch: {
     happened:
@@ -509,6 +580,8 @@ export const ENCODING_WORDS = {
   "utf-16be": "Unicode (UTF-16)",
   "windows-1252": "Western European (Windows-1252)",
 } as const;
+
+export const sheetNumber = (ordinal: number) => `Sheet ${ordinal}`;
 
 export const ONE_SHEET = "This type of file has one sheet.";
 
@@ -577,6 +650,7 @@ export const REVIEW_WORDS = {
   notYet: "You can't start this import yet.",
   noRun: "You don't have permission to start this import.",
   noRunNextStep: "Ask a person who may start imports.",
+  endUnchecked: "We couldn't check if you may cancel or stop this import.",
   runUnchecked: "We couldn't check if you may start this import.",
   starting: "Starting this import…",
   checkAgain: "Check the rows again",
@@ -630,6 +704,12 @@ export const DUPLICATE_WORDS: Readonly<
   },
 };
 
+export const FILING_UNFINISHED =
+  "The list of possible duplicates wasn't finished. The people you added stay added.";
+
+export const DUPLICATE_UNFINISHED =
+  "The check for a possible duplicate wasn't finished for this person.";
+
 export const FILING_WORDS =
   "The list of possible duplicates isn't finished yet. The people you added stay added.";
 
@@ -641,6 +721,8 @@ export const RESULT_WORDS = {
   filledIn: "Filled in",
   notFilledIn: "Not filled in",
   waiting: "Still to do",
+  notReached: "Not reached",
+  noResult: "No result",
   others: "Rows this import didn't add",
   showEach: "Show each row",
   hideEach: "Hide the rows",
@@ -837,6 +919,12 @@ export const shortenedIds = (found: FoundRows): string =>
 export const decimalIds = (found: FoundRows): string =>
   `${namedRows(found)} ${found.count === 1 ? "holds an ID" : "hold IDs"} saved with decimals, like 1001.0.`;
 
+export const paddedNumbers = (found: FoundRows, postal: boolean): Advice => ({
+  happened: `${namedRows(found)} ${found.count === 1 ? "has" : "have"} ${postal ? "a postal code" : "an ID"} with leading zeros that Excel shows but did not save.`,
+  nextStep:
+    "Format the column as text in Excel and put the zeros back before saving the file.",
+});
+
 export const idsWithoutZeros = ({
   length,
   ...found
@@ -889,6 +977,12 @@ const fileSize = (bytes: number): string => {
 };
 
 export const sizeLimit = (bytes: number): string => `Up to ${fileSize(bytes)}`;
+
+export const sizeLimits = (bytes: number, excelBytes: number): string =>
+  `${sizeLimit(bytes)}. Excel files up to ${fileSize(excelBytes)}.`;
+
+export const formulasFound = (count: number): string =>
+  `${count === 1 ? "1 cell holds" : `${whole(count)} cells hold`} a formula. We import the formula, not its result.`;
 
 export const sentOf = (received: number, total: number): string =>
   `${fileSize(received)} of ${fileSize(total)} sent.`;
@@ -1121,6 +1215,18 @@ export const waitingAfter = (
   timeZone: string,
 ): string =>
   `Waiting to start, after ${person ?? "another person"}'s ${KIND_WORDS[kind]} (started ${momentIn(startedAt, zoneNamed(timeZone))}).`;
+
+export const permissionLost = (
+  person: string | null,
+  endedAt: Date | undefined,
+  timeZone: string,
+): string => {
+  const said = `Stopped: ${person ?? "the person who started it"} no longer has permission`;
+
+  return endedAt === undefined
+    ? `${said}.`
+    : `${said} (${momentIn(endedAt, zoneNamed(timeZone))}).`;
+};
 
 export const updatePeople = (count: number): string =>
   count === 1 ? "Update 1 person" : `Update ${whole(count)} people`;

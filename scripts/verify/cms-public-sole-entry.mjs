@@ -37,6 +37,8 @@ const PAYLOAD_READ_METHODS = new Set([
 const ALIASED_READ_METHODS = new Set(["find", "findByID", "count"]);
 
 const RULE_MESSAGES = {
+  "visitor-input":
+    "Use the published release for public content. Move visitor-dependent work to the private destination.",
   "payload-local-api-read":
     "Raw Payload Local API read in a public code path. Public content must go through the published-content reader (packages/api/src/cms/public).",
   "aliased-collection-read":
@@ -51,7 +53,16 @@ const RULE_MESSAGES = {
 
 const CMS_ADDRESS_MARKERS = ["CMS_BASE_URL", "/api/cms"];
 
-const CODE_EXTENSIONS = [".ts", ".tsx", ".mts", ".cts", ".js", ".mjs", ".cjs"];
+const CODE_EXTENSIONS = [
+  ".ts",
+  ".tsx",
+  ".mts",
+  ".cts",
+  ".js",
+  ".jsx",
+  ".mjs",
+  ".cjs",
+];
 
 export function normalizeRepoPath(filePath) {
   return filePath.replaceAll("\\", "/").replace(/^\.\//, "");
@@ -74,15 +85,17 @@ export function isSoleEntryAllowlisted(relativePath) {
 }
 
 function propertyNameText(name) {
-  if (
-    ts.isIdentifier(name) ||
-    ts.isStringLiteral(name) ||
-    ts.isNumericLiteral(name)
-  ) {
-    return name.text;
+  if (ts.isComputedPropertyName(name)) {
+    return ts.isStringLiteralLike(name.expression)
+      ? name.expression.text
+      : null;
   }
 
-  return null;
+  return ts.isIdentifier(name) ||
+    ts.isStringLiteralLike(name) ||
+    ts.isNumericLiteral(name)
+    ? name.text
+    : null;
 }
 
 function accessedProperty(expression) {
@@ -93,7 +106,7 @@ function accessedProperty(expression) {
   if (
     ts.isElementAccessExpression(expression) &&
     expression.argumentExpression &&
-    ts.isStringLiteral(expression.argumentExpression)
+    ts.isStringLiteralLike(expression.argumentExpression)
   ) {
     return {
       receiver: expression.expression,
@@ -104,90 +117,71 @@ function accessedProperty(expression) {
   return null;
 }
 
-function isPayloadReceiver(expression) {
-  if (ts.isIdentifier(expression)) {
-    return expression.text === "payload";
-  }
-
-  const property = accessedProperty(expression);
-
-  return property?.name === "payload";
+function expressionName(expression) {
+  return ts.isIdentifier(expression)
+    ? expression.text
+    : accessedProperty(expression)?.name;
 }
 
 function objectMayHaveCollectionProperty(expression) {
-  if (!ts.isObjectLiteralExpression(expression)) {
-    return false;
-  }
-
-  return expression.properties.some((property) => {
-    if (ts.isSpreadAssignment(property)) {
-      return true;
-    }
-
-    if (
-      !ts.isPropertyAssignment(property) &&
-      !ts.isShorthandPropertyAssignment(property)
-    ) {
-      return false;
-    }
-
-    return propertyNameText(property.name) === "collection";
-  });
-}
-
-function collectIdentifierInitializers(sourceFile) {
-  const initializers = new Map();
-
-  function visit(node) {
-    if (
-      ts.isVariableDeclaration(node) &&
-      ts.isIdentifier(node.name) &&
-      node.initializer
-    ) {
-      initializers.set(node.name.text, node.initializer);
-    }
-
-    ts.forEachChild(node, visit);
-  }
-
-  visit(sourceFile);
-
-  return initializers;
-}
-
-function isCallbackArgument(argument, identifierInitializers) {
-  if (ts.isArrowFunction(argument) || ts.isFunctionExpression(argument)) {
-    return true;
-  }
-
-  if (!ts.isIdentifier(argument)) {
-    return false;
-  }
-
-  const initializer = identifierInitializers.get(argument.text);
-
-  return Boolean(
-    initializer &&
-    (ts.isArrowFunction(initializer) || ts.isFunctionExpression(initializer)),
+  return expression.properties.some(
+    (property) =>
+      ts.isSpreadAssignment(property) ||
+      ((ts.isPropertyAssignment(property) ||
+        ts.isShorthandPropertyAssignment(property)) &&
+        propertyNameText(property.name) === "collection"),
   );
 }
 
-function shouldFlagAliasedRead(call, identifierInitializers) {
+function bindingChecker(source) {
+  const options = {
+    allowJs: true,
+    noEmit: true,
+    noLib: true,
+    noResolve: true,
+    types: [],
+  };
+
+  const host = {
+    ...ts.createCompilerHost(options),
+    getSourceFile: (name) => (name === source.fileName ? source : undefined),
+  };
+
+  return ts.createProgram([source.fileName], options, host).getTypeChecker();
+}
+
+function bindingsOf(source) {
+  let checker;
+
+  return (node) => {
+    if (!node || !ts.isIdentifier(node)) {
+      return;
+    }
+
+    checker ??= bindingChecker(source);
+
+    const symbol = ts.isShorthandPropertyAssignment(node.parent)
+      ? checker.getShorthandAssignmentValueSymbol(node.parent)
+      : checker.getSymbolAtLocation(node);
+
+    return symbol?.declarations?.[0];
+  };
+}
+
+function shouldFlagAliasedRead(call, declarationOf) {
   const firstArgument = call.arguments[0];
 
   if (!firstArgument) {
     return false;
   }
 
-  if (objectMayHaveCollectionProperty(firstArgument)) {
-    return true;
-  }
-
   if (ts.isObjectLiteralExpression(firstArgument)) {
-    return false;
+    return objectMayHaveCollectionProperty(firstArgument);
   }
 
-  return !isCallbackArgument(firstArgument, identifierInitializers);
+  const callback = declarationOf(firstArgument)?.initializer ?? firstArgument;
+
+  return !ts.isArrowFunction(callback) && !ts.isFunctionExpression(callback);
 }
 
 function createViolationCollector(normalized, sourceFile) {
@@ -206,30 +200,34 @@ function createViolationCollector(normalized, sourceFile) {
     }
 
     seen.add(key);
-    violations.push(`${normalized}:${line}: ${RULE_MESSAGES[id]} [${id}]`);
+
+    const detail =
+      id === "visitor-input" ? `${node.getText(sourceFile)}. ` : "";
+
+    violations.push(
+      `${normalized}:${line}: ${detail}${RULE_MESSAGES[id]} [${id}]`,
+    );
   }
 
   return { violations, addViolation };
 }
 
-function collectRawReadViolations(normalized, sourceFile) {
+function collectRawReadViolations(normalized, sourceFile, declarationOf) {
   const { violations, addViolation } = createViolationCollector(
     normalized,
     sourceFile,
   );
-
-  const identifierInitializers = collectIdentifierInitializers(sourceFile);
 
   function visit(node) {
     if (ts.isCallExpression(node)) {
       const property = accessedProperty(node.expression);
 
       if (property && PAYLOAD_READ_METHODS.has(property.name)) {
-        if (isPayloadReceiver(property.receiver)) {
+        if (expressionName(property.receiver) === "payload") {
           addViolation(node, "payload-local-api-read");
         } else if (
           ALIASED_READ_METHODS.has(property.name) &&
-          shouldFlagAliasedRead(node, identifierInitializers)
+          shouldFlagAliasedRead(node, declarationOf)
         ) {
           addViolation(node, "aliased-collection-read");
         }
@@ -238,7 +236,10 @@ function collectRawReadViolations(normalized, sourceFile) {
 
     const property = accessedProperty(node);
 
-    if (property?.name === "db" && isPayloadReceiver(property.receiver)) {
+    if (
+      property?.name === "db" &&
+      expressionName(property.receiver) === "payload"
+    ) {
       addViolation(node, "payload-local-api-read");
     }
 
@@ -285,30 +286,19 @@ function isRuntimeEnvMapping(node) {
 }
 
 function isFetchCall(node) {
-  if (!ts.isCallExpression(node)) {
-    return false;
-  }
-
-  if (ts.isIdentifier(node.expression)) {
-    return node.expression.text === "fetch";
-  }
-
-  return accessedProperty(node.expression)?.name === "fetch";
+  return (
+    ts.isCallExpression(node) && expressionName(node.expression) === "fetch"
+  );
 }
 
 function isCmsSchemaCall(node) {
-  if (!ts.isCallExpression(node)) {
-    return false;
-  }
-
-  const property = accessedProperty(node.expression);
-  const firstArgument = node.arguments[0];
+  const key = ts.isCallExpression(node) && node.arguments[0];
 
   return (
-    property?.name === "schema" &&
-    firstArgument !== undefined &&
-    ts.isStringLiteralLike(firstArgument) &&
-    firstArgument.text === "cms"
+    key &&
+    ts.isStringLiteralLike(key) &&
+    key.text === "cms" &&
+    accessedProperty(node.expression)?.name === "schema"
   );
 }
 
@@ -342,97 +332,496 @@ function collectRouteReadViolations(normalized, sourceFile) {
   return violations;
 }
 
-/**
- * Pure per-file checker (unit-tested): returns one violation string per
- * offending line, empty when the file is clean, allowlisted, or outside the
- * public code paths.
- */
-export function collectCmsPublicSoleEntryViolationsFromSource(
-  relativePath,
-  source,
-) {
-  const normalized = normalizeRepoPath(relativePath);
+const PUBLIC_RENDERERS = [
+  /^apps\/admin\/src\/cms\/publish-serializer\.ts$/,
+  /^apps\/donor\/app\/layout\.tsx$/,
+  /^apps\/donor\/app\/\(public\)\/(?!\(solid\)\/checkout\/)/,
+  /^packages\/api\/src\/cms\/public\//,
+  /^packages\/lib\/cms\/(?:public-|release-)/,
+  /^packages\/ui\/components\/public\//,
+];
 
-  if (!isPublicCodePath(normalized) || isSoleEntryAllowlisted(normalized)) {
-    return [];
-  }
-
-  return collectRawReadViolations(
-    normalized,
-    ts.createSourceFile(normalized, source, ts.ScriptTarget.Latest, true),
+function isPublicRenderer(file) {
+  return PUBLIC_RENDERERS.some((pattern) =>
+    pattern.test(normalizeRepoPath(file)),
   );
 }
 
-function collectModuleSpecifiers(sourceFile) {
-  const specifiers = [];
+const shell = "apps/donor/app/layout.tsx";
+const website = "apps/donor/app/(public)";
+const slug = `${website}/(solid)/[[...cmsSlug]]`;
+const page = `${slug}/page.tsx`;
+const chrome = `${website}/site-chrome.tsx`;
+const guest = "packages/api/src/donate/guest/config-handler.ts";
+const metadata = "apps/donor/lib/core-metadata.ts";
+const portal = `${website}/website-portal-link.tsx`;
+const links = "packages/api/src/cms/public/website-links.ts";
+const commonFields = ["NAME_GENERATION_HEADER", "SITE_ID_HEADER"];
 
-  for (const statement of sourceFile.statements) {
-    if (
-      ts.isImportDeclaration(statement) &&
-      !statement.importClause?.isTypeOnly &&
-      ts.isStringLiteral(statement.moduleSpecifier)
-    ) {
-      specifiers.push(statement.moduleSpecifier.text);
-    }
+const PUBLIC_EDGES = new Map([
+  [
+    "@asym/auth/core-names",
+    {
+      follow: true,
+      reason: "Keep the public website and Core on their respective hosts.",
+      callers: {
+        [links]: ["coreHostText", "isCoreDevelopmentHost", "isCoreName"],
+        [metadata]: ["isCoreName"],
+        [portal]: ["isCoreName"],
+        [chrome]: ["isCoreName"],
+      },
+    },
+  ],
+  [
+    "@asym/auth/release-admission",
+    {
+      follow: true,
+      reason: "Check the release and bound the time spent reading it.",
+      callers: {
+        [page]: ["isPublicReleaseAdmissionOn"],
+        [chrome]: ["isPublicReleaseAdmissionOn", "verifySiteChromeProof"],
+        [links]: ["isPublicReleaseAdmissionOn"],
+        [guest]: ["withinPublicReadDeadline"],
+        "packages/api/src/donate/guest/giving-accepted.ts": [
+          "withinPublicReadDeadline",
+        ],
+        "packages/api/src/cms/public/site.ts": ["withinPublicReadDeadline"],
+        "packages/api/src/cms/public/frames.ts": ["withinPublicReadDeadline"],
+        "packages/api/src/cms/public/release.ts": [
+          "admitPublicRequest",
+          "withinPublicReadDeadline",
+        ],
+      },
+    },
+  ],
+  [
+    "@asym/auth/policy-pages",
+    {
+      follow: true,
+      reason: "The root distinguishes policy pages from other destinations.",
+      callers: { [shell]: ["POLICY_PAGE_PATHS"] },
+    },
+  ],
+  [
+    "next/headers",
+    {
+      reason:
+        "Only the host and verified release fields select the page and its links.",
+      callers: {
+        [page]: ["headers"],
+        [chrome]: ["headers"],
+        [portal]: ["headers"],
+        [metadata]: ["headers"],
+      },
+    },
+  ],
+  [
+    "@asym/auth/request-headers",
+    {
+      reason: "The proxy selects the live release and signs the menu.",
+      callers: {
+        [page]: [...commonFields, "RELEASE_ID_HEADER"],
+        [chrome]: [
+          ...commonFields,
+          "PATHNAME_HEADER",
+          "SITE_CHROME_STAMP_HEADER",
+        ],
+      },
+    },
+  ],
+  [
+    "@asym/auth/tenant-navigation",
+    {
+      reason: "Links respect document crossings and the application base path.",
+      callers: {
+        [shell]: ["DocumentPolicyBoundary"],
+        [`${slug}/missionaries-link.tsx`]: ["TenantLink", "useTenantHref"],
+        [`${slug}/release-frames.tsx`]: ["TenantLink"],
+        [`${slug}/release-surface.tsx`]: ["TenantLink", "TenantFragmentLink"],
+        [`${slug}/support-our-ministry.tsx`]: ["TenantLink"],
+        "packages/ui/components/public/footer.tsx": ["TenantLink"],
+        "packages/ui/components/public/navbar-client.tsx": [
+          "isPlainClick",
+          "TenantFragmentLink",
+          "TenantLink",
+          "useRoutePathname",
+        ],
+        "packages/ui/components/view-transitions/route-main-boundary.tsx": [
+          "useRoutePathname",
+        ],
+      },
+    },
+  ],
+  [
+    "@asym/database/providers",
+    {
+      reason: "The root clears cached queries on document changes.",
+      callers: { [shell]: ["QueryProvider"] },
+    },
+  ],
+  [
+    "@asym/auth/portal-document",
+    {
+      reason: "The root separates the two document trees.",
+      callers: { [shell]: ["PortalSegmentBoundary"] },
+    },
+  ],
+  [
+    "@asym/ui/components/scope-reload-notices",
+    {
+      reason: "The shared shell handles document changes.",
+      callers: { [shell]: ["ScopeReloadNotices"] },
+    },
+  ],
+  [
+    "@asym/auth/organization-name",
+    {
+      reason:
+        "Exclude private return paths and classify the guest giving host.",
+      callers: {
+        [links]: ["isSessionRootPath"],
+        [guest]: ["isOrganizationNameRequest"],
+      },
+    },
+  ],
+  [
+    "@asym/auth/front",
+    {
+      reason: "Path checks keep dashboard addresses reserved.",
+      callers: {
+        "apps/donor/lib/route-policy.ts": [
+          "hasDotOrBackslashSegment",
+          "matchesDashboardPrefix",
+        ],
+      },
+    },
+  ],
+  [
+    "packages/api/src/admin/sites/contract.ts",
+    {
+      reason: "The public menu uses the Site name length limit.",
+      callers: {
+        "packages/api/src/cms/public/site.ts": ["NAME_MAX_CODE_POINTS"],
+      },
+    },
+  ],
+  [
+    "packages/api/src/donate/guest/intake-handler.ts",
+    {
+      reason: "Guest giving shares a refusal response with checkout.",
+      callers: { [guest]: ["noDonorAccount"] },
+    },
+  ],
+]);
 
-    if (
-      ts.isExportDeclaration(statement) &&
-      !statement.isTypeOnly &&
-      statement.moduleSpecifier &&
-      ts.isStringLiteral(statement.moduleSpecifier)
-    ) {
-      specifiers.push(statement.moduleSpecifier.text);
-    }
-  }
+const VISITOR_MODULE =
+  /(?:^|[/_.-])(?:auth|cookies?|sessions?|users?|roles?|permissions?|capabilities|(?<!url-)segments?|geo(?:graphy|location)?|experiments?|personalization|targeting)(?:$|[/_.-])|supabase\/(?:server|admin)|@supabase\/ssr|@vercel\/functions|^flags(?:\/|$)/i;
 
-  function visit(node) {
-    if (
-      ts.isCallExpression(node) &&
-      node.arguments.length === 1 &&
-      ts.isStringLiteral(node.arguments[0]) &&
-      (node.expression.kind === ts.SyntaxKind.ImportKeyword ||
-        (ts.isIdentifier(node.expression) &&
-          node.expression.text === "require"))
-    ) {
-      specifiers.push(node.arguments[0].text);
-    }
+const VISITOR_BINDING =
+  /cookies?|session|useSearchParams|(?:get|read|current|use|require|has|check|can)(?:actor|user|auth|role|permission|segment|geo|experiment)|capabilit|geolocation|personaliz|experiment|authorization/i;
 
-    ts.forEachChild(node, visit);
-  }
+const VISITOR_HEADER =
+  /^(?:cookie|authorization|referer|user-agent|accept-language|forwarded|x-forwarded-for|x-real-ip|x-vercel-ip-.+|cf-ipcountry|x-country(?:-code)?|cloudfront-viewer-country(?:-.+)?|x-experiment.*|x-asym-.+|sec-ch-.+)$/i;
 
-  visit(sourceFile);
-
-  return specifiers;
+function visitorDependency(specifier, names) {
+  return (
+    VISITOR_MODULE.test(specifier.replace(/cookie-policy$/, "")) ||
+    names.some(
+      (name) => !name.startsWith("CookiePolicy") && VISITOR_BINDING.test(name),
+    )
+  );
 }
 
-function appRootForFile(relativePath) {
-  if (relativePath.startsWith("apps/admin/")) {
-    return "apps/admin";
-  }
+function headerRead(node) {
+  const property = ts.isCallExpression(node)
+    ? accessedProperty(node.expression)
+    : null;
 
-  if (relativePath.startsWith("apps/donor/")) {
-    return "apps/donor";
-  }
-
-  return null;
+  return property?.name === "get" || property?.name === "has"
+    ? { receiver: property.receiver, key: node.arguments[0] }
+    : null;
 }
 
-function sourceRootForFile(relativePath) {
-  const appRoot = appRootForFile(relativePath);
+function readsVisitorHeader(node) {
+  const key = headerRead(node)?.key;
 
-  if (appRoot) {
-    return appRoot;
+  return key && ts.isStringLiteralLike(key) && VISITOR_HEADER.test(key.text);
+}
+
+function isWrapper(node) {
+  return (
+    ts.isAwaitExpression(node) ||
+    ts.isParenthesizedExpression(node) ||
+    ts.isAsExpression(node) ||
+    ts.isSatisfiesExpression(node)
+  );
+}
+
+function unwrapped(node) {
+  return node && isWrapper(node) ? unwrapped(node.expression) : node;
+}
+
+function wrapped(node) {
+  return isWrapper(node.parent) ? wrapped(node.parent) : node;
+}
+
+function isReference(node) {
+  return (
+    ts.isIdentifier(node) &&
+    node.parent.propertyName !== node &&
+    (node.parent.name !== node || ts.isShorthandPropertyAssignment(node.parent))
+  );
+}
+
+function isConstant(node) {
+  return (
+    node &&
+    ts.isVariableDeclaration(node) &&
+    ts.isIdentifier(node.name) &&
+    (node.parent.flags & ts.NodeFlags.Const) !== 0
+  );
+}
+
+function constantValue(node, declarationOf) {
+  const declaration = declarationOf(unwrapped(node));
+
+  return isConstant(declaration)
+    ? unwrapped(declaration.initializer)
+    : undefined;
+}
+
+function importedName(node, declarationOf) {
+  const declaration = declarationOf(node);
+
+  if (!declaration || !ts.isImportSpecifier(declaration)) {
+    return null;
   }
 
-  const packageMatch = relativePath.match(/^(packages\/[^/]+)\//);
+  return {
+    name: (declaration.propertyName ?? declaration.name).text,
+    from: declaration.parent.parent.parent.moduleSpecifier.text,
+  };
+}
 
-  return packageMatch?.[1] ?? null;
+const REQUEST_HEADERS = "@asym/auth/request-headers";
+
+function requestHeaderMisuse(file, source, declarationOf) {
+  const readers = new Set(
+    source.statements
+      .filter(
+        (node) =>
+          ts.isImportDeclaration(node) &&
+          node.moduleSpecifier.text === "next/headers",
+      )
+      .flatMap((node) => node.importClause?.namedBindings?.elements ?? []),
+  );
+
+  if (!readers.size) {
+    return () => false;
+  }
+
+  const callsReader = (node) =>
+    node &&
+    ts.isCallExpression(node) &&
+    readers.has(declarationOf(node.expression));
+
+  const fields = PUBLIC_EDGES.get(REQUEST_HEADERS).callers[file];
+
+  function readsListedField(value) {
+    if (
+      ts.isCallExpression(value.parent) &&
+      importedName(value.parent.expression, declarationOf)?.name ===
+        "publicRequestHost"
+    ) {
+      return true;
+    }
+
+    const read = value.parent.parent && headerRead(value.parent.parent);
+
+    if (read?.receiver !== value || !read.key) {
+      return false;
+    }
+
+    if (ts.isStringLiteralLike(read.key)) {
+      return read.key.text.toLowerCase() === "host";
+    }
+
+    const field = importedName(read.key, declarationOf);
+
+    return (
+      field?.from === REQUEST_HEADERS && Boolean(fields?.includes(field.name))
+    );
+  }
+
+  return (node) => {
+    if (callsReader(node)) {
+      const value = wrapped(node);
+
+      return !readsListedField(value) && !isConstant(value.parent);
+    }
+
+    if (!isReference(node)) {
+      return false;
+    }
+
+    return readers.has(declarationOf(node))
+      ? !callsReader(node.parent)
+      : callsReader(constantValue(node, declarationOf)) &&
+          !readsListedField(wrapped(node));
+  };
+}
+
+function readProperty(node) {
+  if (ts.isBindingElement(node) && ts.isObjectBindingPattern(node.parent)) {
+    const holder = node.parent.parent;
+
+    return {
+      name: propertyNameText(node.propertyName ?? node.name),
+      receiver: ts.isVariableDeclaration(holder) ? holder.initializer : null,
+    };
+  }
+
+  if (ts.isPropertyAssignment(node) || ts.isShorthandPropertyAssignment(node)) {
+    const assignment = node.parent.parent;
+
+    if (ts.isBinaryExpression(assignment) && assignment.left === node.parent) {
+      return { name: propertyNameText(node.name), receiver: assignment.right };
+    }
+  }
+
+  return accessedProperty(node);
+}
+
+function isCoreApiAddress(file, node) {
+  if (
+    !(ts.isStringLiteralLike(node) || ts.isTemplateHead(node)) ||
+    !/^\/api\/(?!cms(?:\/|$)|media\/)/.test(node.text)
+  ) {
+    return false;
+  }
+
+  const parent = ts.isTemplateHead(node) ? node.parent.parent : node.parent;
+
+  if (
+    node.text === "/api/" &&
+    ts.isCallExpression(parent) &&
+    accessedProperty(parent.expression)?.name === "startsWith"
+  ) {
+    return false;
+  }
+
+  return (
+    isPublicRenderer(file) ||
+    isFetchCall(parent) ||
+    node.text.startsWith("/api/auth/session")
+  );
+}
+
+const VISITOR_PROPERTIES = new Set([
+  "cookie",
+  "cookies",
+  "geolocation",
+  "getSession",
+  "getUser",
+  "localStorage",
+  "referrer",
+  "sessionStorage",
+  "userAgent",
+  "useSearchParams",
+]);
+
+const VISITOR_GLOBALS = new Set(["localStorage", "sessionStorage"]);
+
+const DOCUMENT_ADDRESSES = new Set(["URL", "baseURI", "documentURI"]);
+
+function readsBrowserAddress(node, declarationOf, seen = new Set()) {
+  if (!node || seen.has(node)) {
+    return false;
+  }
+
+  seen.add(node);
+  const property = accessedProperty(node);
+
+  if (
+    property?.name === "location" ||
+    (DOCUMENT_ADDRESSES.has(property?.name) &&
+      expressionName(property.receiver) === "document")
+  ) {
+    return true;
+  }
+
+  if (isReference(node)) {
+    const value = constantValue(node, declarationOf);
+
+    return value
+      ? readsBrowserAddress(value, declarationOf, seen)
+      : node.text === "location" && !declarationOf(node);
+  }
+
+  return Boolean(
+    ts.forEachChild(node, (child) =>
+      readsBrowserAddress(child, declarationOf, seen),
+    ),
+  );
+}
+
+function readsVisitorProperty(file, source, node, declarationOf) {
+  const property = readProperty(node);
+
+  if (!property) {
+    return isReference(node) && VISITOR_GLOBALS.has(node.text);
+  }
+
+  const receiver = property.receiver?.getText(source) ?? "";
+
+  if (property.name === "searchParams") {
+    if (
+      !isPublicRenderer(file) &&
+      declarationOf(property.receiver)?.type?.getText(source) === "URL"
+    ) {
+      return false;
+    }
+
+    const address =
+      constantValue(property.receiver, declarationOf) ??
+      unwrapped(property.receiver);
+
+    return !(
+      address &&
+      ts.isNewExpression(address) &&
+      address.expression.getText(source) === "URL" &&
+      !readsBrowserAddress(address, declarationOf)
+    );
+  }
+
+  if (
+    property.name === "cookie" &&
+    receiver === "openPolicyConfig" &&
+    file === `${website}/(solid)/cookies/page.tsx`
+  ) {
+    return false;
+  }
+
+  const visitor =
+    VISITOR_PROPERTIES.has(property.name) ||
+    (["language", "languages"].includes(property.name) &&
+      /(?:^|\.)navigator$/.test(receiver)) ||
+    (property.name === "search" &&
+      (/(?:^|\.)location$/.test(receiver) ||
+        readsBrowserAddress(property.receiver, declarationOf)));
+
+  const value = visitor && constantValue(property.receiver, declarationOf);
+
+  return visitor && !(value && ts.isObjectLiteralExpression(value));
 }
 
 function resolveCodeFile(unresolvedPath, sourceRoot, availableFiles) {
   const normalized = path.posix.normalize(unresolvedPath);
 
-  if (!normalized.startsWith(`${sourceRoot}/`)) {
+  if (
+    !normalized.startsWith(`${sourceRoot}/`) &&
+    !/^(?:apps|packages)\//.test(normalized)
+  ) {
     return null;
   }
 
@@ -477,10 +866,19 @@ function resolveWorkspaceImport(specifier, availableFiles) {
 
 function resolveReachableImport(importer, specifier, availableFiles) {
   if (specifier.startsWith("@asym/")) {
-    return resolveWorkspaceImport(specifier, availableFiles);
+    const [, workspace, ...rest] = specifier.split("/");
+    const root = `packages/${workspace}`;
+
+    return (
+      resolveWorkspaceImport(specifier, availableFiles) ??
+      resolveCodeFile([root, ...rest].join("/"), root, availableFiles) ??
+      resolveCodeFile([root, "src", ...rest].join("/"), root, availableFiles)
+    );
   }
 
-  const sourceRoot = sourceRootForFile(importer);
+  const sourceRoot = /^(apps\/(?:admin|donor)|packages\/[^/]+)\//.exec(
+    importer,
+  )?.[1];
 
   if (!sourceRoot) {
     return null;
@@ -490,13 +888,156 @@ function resolveReachableImport(importer, specifier, availableFiles) {
 
   if (specifier.startsWith("./") || specifier.startsWith("../")) {
     unresolvedPath = path.posix.join(path.posix.dirname(importer), specifier);
-  } else if (specifier.startsWith("@/") && appRootForFile(importer)) {
+  } else if (
+    specifier.startsWith("@/") &&
+    (sourceRoot.startsWith("apps/") || sourceRoot === "packages/ui")
+  ) {
     unresolvedPath = path.posix.join(sourceRoot, specifier.slice(2));
   } else {
     return null;
   }
 
   return resolveCodeFile(unresolvedPath, sourceRoot, availableFiles);
+}
+
+function inspectImports(file, source, sources, declarationOf) {
+  const { violations, addViolation } = createViolationCollector(file, source);
+  const imports = [];
+  const rendering = [];
+
+  const misusesHeaders = requestHeaderMisuse(file, source, declarationOf);
+
+  function check(node, specifier, names = []) {
+    if (!specifier || !ts.isStringLiteralLike(specifier)) {
+      addViolation(node, "visitor-input");
+
+      return;
+    }
+
+    const target = resolveReachableImport(file, specifier.text, sources);
+    const edge = PUBLIC_EDGES.get(specifier.text) ?? PUBLIC_EDGES.get(target);
+
+    if (target) {
+      imports.push(target);
+
+      if (!edge || edge.follow) {
+        rendering.push(target);
+      }
+    }
+
+    const allowed = edge?.callers[file];
+
+    if (
+      edge
+        ? !names.length || names.some((name) => !allowed?.includes(name))
+        : visitorDependency(specifier.text, names)
+    ) {
+      addViolation(node, "visitor-input");
+    }
+  }
+
+  function visit(node) {
+    if (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) {
+      const clause = ts.isImportDeclaration(node) ? node.importClause : node;
+
+      const bindings = ts.isImportDeclaration(node)
+        ? clause?.namedBindings
+        : node.exportClause;
+
+      if (node.moduleSpecifier && !clause?.isTypeOnly) {
+        const names =
+          bindings && "elements" in bindings
+            ? bindings.elements
+                .filter((item) => !item.isTypeOnly)
+                .map((item) => (item.propertyName ?? item.name).text)
+            : [];
+
+        if (ts.isImportDeclaration(node) && clause?.name) {
+          names.push("default", clause.name.text);
+        }
+
+        if (names.length || !bindings?.elements?.length) {
+          check(node, node.moduleSpecifier, names);
+        }
+      }
+    }
+
+    if (
+      ts.isImportEqualsDeclaration(node) &&
+      !node.isTypeOnly &&
+      ts.isExternalModuleReference(node.moduleReference)
+    ) {
+      check(node, node.moduleReference.expression);
+    }
+
+    if (
+      misusesHeaders(node) ||
+      readsVisitorHeader(node) ||
+      readsVisitorProperty(file, source, node, declarationOf) ||
+      isCoreApiAddress(file, node) ||
+      (ts.isCallExpression(node) &&
+        ts.isIdentifier(node.expression) &&
+        node.expression.text === "useSearchParams")
+    ) {
+      addViolation(node, "visitor-input");
+    }
+
+    if (
+      ts.isCallExpression(node) &&
+      (node.expression.kind === ts.SyntaxKind.ImportKeyword ||
+        (ts.isIdentifier(node.expression) &&
+          node.expression.text === "require"))
+    ) {
+      check(node, node.arguments[0]);
+    }
+
+    ts.forEachChild(node, visit);
+  }
+
+  visit(source);
+
+  return { imports, rendering, visitor: violations };
+}
+
+function inspectSource(file, source, sources) {
+  const target = ts.ScriptTarget.Latest;
+  const parsed = ts.createSourceFile(file, source, target, true);
+
+  const declarationOf = bindingsOf(parsed);
+
+  return {
+    ...inspectImports(file, parsed, sources, declarationOf),
+    raw: isSoleEntryAllowlisted(file)
+      ? []
+      : collectRawReadViolations(file, parsed, declarationOf),
+    route: collectRouteReadViolations(file, parsed),
+  };
+}
+
+/**
+ * Pure per-file checker (unit-tested): returns one violation string per
+ * offending line, empty when the file is clean, allowlisted, or outside the
+ * public code paths.
+ */
+export function collectCmsPublicSoleEntryViolationsFromSource(
+  relativePath,
+  source,
+) {
+  const normalized = normalizeRepoPath(relativePath);
+
+  if (
+    (!isPublicCodePath(normalized) && !isPublicRenderer(normalized)) ||
+    isSoleEntryAllowlisted(normalized)
+  ) {
+    return [];
+  }
+
+  const result = inspectSource(normalized, source, new Map());
+
+  return [
+    ...(isPublicCodePath(normalized) ? result.raw : []),
+    ...(isPublicRenderer(normalized) ? result.visitor : []),
+  ];
 }
 
 export function collectCmsPublicSoleEntryViolationsFromSources(
@@ -510,61 +1051,36 @@ export function collectCmsPublicSoleEntryViolationsFromSources(
   const modules = new Map();
 
   function scan(file) {
-    const cached = modules.get(file);
-
-    if (cached) {
-      return cached;
+    if (!modules.has(file) && normalizedSources.has(file)) {
+      const text = normalizedSources.get(file);
+      modules.set(file, inspectSource(file, text, normalizedSources));
     }
 
-    const source = normalizedSources.get(file);
-
-    if (source === undefined) {
-      return null;
-    }
-
-    const parsed = ts.createSourceFile(
-      file,
-      source,
-      ts.ScriptTarget.Latest,
-      true,
-    );
-
-    const imports = [];
-
-    for (const specifier of collectModuleSpecifiers(parsed)) {
-      const target = resolveReachableImport(file, specifier, normalizedSources);
-
-      if (target) {
-        imports.push(target);
-      }
-    }
-
-    const result = {
-      imports,
-      raw: isSoleEntryAllowlisted(file)
-        ? []
-        : collectRawReadViolations(file, parsed),
-      route: collectRouteReadViolations(file, parsed),
-    };
-
-    modules.set(file, result);
-
-    return result;
+    return modules.get(file);
   }
 
   function walk(entries, rule) {
-    const queue = new Set(entries.map(normalizeRepoPath));
+    const queue = new Map(
+      entries.map(normalizeRepoPath).map((file) => [file, file]),
+    );
+
     const violations = [];
 
-    for (const file of queue) {
+    for (const [file, chain] of queue) {
       const result = scan(file);
 
       if (result) {
-        for (const target of result.imports) {
-          queue.add(target);
+        for (const target of rule === "visitor"
+          ? result.rendering
+          : result.imports) {
+          if (!queue.has(target)) {
+            queue.set(target, `${chain} -> ${target}`);
+          }
         }
 
-        violations.push(...result[rule]);
+        violations.push(
+          ...result[rule].map((message) => `${message} (${chain})`),
+        );
       }
     }
 
@@ -572,7 +1088,8 @@ export function collectCmsPublicSoleEntryViolationsFromSources(
   }
 
   return [
-    ...walk(entryFiles, "raw"),
+    ...walk(entryFiles.filter(isPublicCodePath), "raw"),
+    ...walk(entryFiles.filter(isPublicRenderer), "visitor"),
     ...walk(entryFiles.filter(isPublicRoutePath), "route"),
   ];
 }
@@ -592,7 +1109,7 @@ function listReachableSourceFiles() {
   return result.stdout
     .split(/\r?\n/)
     .filter(Boolean)
-    .filter((file) => /\.(ts|tsx|mts|cts|js|mjs|cjs)$/.test(file));
+    .filter((file) => CODE_EXTENSIONS.includes(path.posix.extname(file)));
 }
 
 function main() {
@@ -605,7 +1122,9 @@ function main() {
     ]),
   );
 
-  const publicEntryFiles = files.filter(isPublicCodePath);
+  const publicEntryFiles = files.filter(
+    (file) => isPublicCodePath(file) || isPublicRenderer(file),
+  );
 
   const violations = collectCmsPublicSoleEntryViolationsFromSources(
     publicEntryFiles,
@@ -614,7 +1133,7 @@ function main() {
 
   if (violations.length > 0) {
     console.error(
-      "CMS public sole-entry check failed. Public code paths must read content only through the published-content reader:",
+      "Public content must use the published reader and be the same for every visitor.",
     );
     console.error(violations.join("\n"));
     process.exit(1);
@@ -625,8 +1144,6 @@ function main() {
   );
 }
 
-const isDirectRun = invokedDirectly(import.meta.url);
-
-if (isDirectRun) {
+if (invokedDirectly(import.meta.url)) {
   main();
 }

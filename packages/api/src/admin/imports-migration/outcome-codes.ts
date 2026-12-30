@@ -160,6 +160,52 @@ export const OUTCOMES = {
     reason: "We can't read this type of file yet.",
     nextStep: "Save the file as CSV.",
   },
+  excel_file_too_large: {
+    status: 413,
+    reason: "This Excel file is larger than 50 MB.",
+    nextStep: "Split the file into smaller files.",
+  },
+  excel_file_unpacks_too_large: {
+    status: 422,
+    reason: "This Excel file unpacks to more than 1 GB.",
+    nextStep: "Split the file into smaller files.",
+  },
+  excel_file_packed_too_tightly: {
+    status: 422,
+    reason: "This Excel file unpacks to more than 100 times its size.",
+    nextStep: "Copy the sheet you need into a new Excel file.",
+  },
+  excel_file_has_too_many_parts: {
+    status: 422,
+    reason: "This Excel file holds more than 4,096 parts.",
+    nextStep: "Copy the sheet you need into a new Excel file.",
+  },
+  excel_file_damaged: {
+    status: 422,
+    reason: "We couldn't read this Excel file.",
+    nextStep: "Save it again as .xlsx in Excel.",
+  },
+  excel_format_not_readable: {
+    status: 415,
+    reason:
+      "We can't read this kind of spreadsheet file, such as an older Excel file or one with a password.",
+    nextStep: "Save it as .xlsx without a password.",
+  },
+  excel_file_named_as_text: {
+    status: 415,
+    reason: "This is an Excel file, but its name says that it's a text file.",
+    nextStep: "Save it as .xlsx.",
+  },
+  not_an_excel_file: {
+    status: 415,
+    reason: "This file's name ends in .xlsx, but it isn't an Excel file.",
+    nextStep: "Save it as .xlsx in Excel.",
+  },
+  sheet_needed: {
+    status: 409,
+    reason: "This file has more than one sheet.",
+    nextStep: "Choose the sheet to import.",
+  },
   file_being_checked: {
     status: 409,
     reason: "We're still checking this file.",
@@ -184,6 +230,11 @@ export const OUTCOMES = {
     status: 422,
     reason: "This file holds more than we can take at once.",
     nextStep: "Split the file into smaller files.",
+  },
+  first_rows_too_large: {
+    status: 422,
+    reason: "The first rows of this file hold too much to read at once.",
+    nextStep: "Delete the columns you don't need.",
   },
   separator_needed: {
     status: 409,
@@ -325,6 +376,36 @@ export const OUTCOMES = {
     status: 409,
     reason: "Another import is running for your ministry.",
     nextStep: "Try again when it has finished.",
+  },
+  import_ended: {
+    status: 409,
+    reason: "This import is already over.",
+    nextStep: "Refresh the page to see what happened.",
+  },
+  import_has_started_saving: {
+    status: 409,
+    reason: "This import has started saving rows.",
+    nextStep: "You can still stop it.",
+  },
+  cancelled_by_person: {
+    status: 409,
+    reason: "This import was canceled before it saved anything.",
+    nextStep: "Start a new import.",
+  },
+  stopped_by_person: {
+    status: 409,
+    reason: "A person stopped this import.",
+    nextStep: "See the rows below for what was saved.",
+  },
+  repeated_failure: {
+    status: 500,
+    reason: "This import stopped because of a problem on our side.",
+    nextStep: "See the rows below for what was saved.",
+  },
+  write_not_confirmed: {
+    status: 500,
+    reason: "We couldn't confirm whether some rows were saved.",
+    nextStep: "See the rows below for what was saved.",
   },
   unexpected_failure: {
     status: 500,

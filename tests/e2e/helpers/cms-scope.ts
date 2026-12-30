@@ -19,6 +19,7 @@ import { adminBaseURL, donorBaseURL } from "../base-urls";
 import { waitForEditableField } from "./auth-mail";
 import { classifyEditorStall } from "./cms-editor-stall";
 import { localLogin } from "./cms-local-login";
+import { lateInPlace } from "./late-parts";
 import { rawGet } from "./public-release";
 import {
   chooseNamedOrganization,
@@ -527,7 +528,7 @@ export async function expectVisitorSees(
   expect(expectVisitorArticle(complete, site, title, absent)).toBe(article);
   const nextFlightChunks = /<script>self\.__next_f\.push\([\s\S]*?<\/script>/g;
 
-  return complete.body.replaceAll(nextFlightChunks, "");
+  return lateInPlace(complete.body.replaceAll(nextFlightChunks, ""));
 }
 
 const headRows = z.array(z.json());
