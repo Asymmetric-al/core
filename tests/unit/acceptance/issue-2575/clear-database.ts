@@ -43,6 +43,10 @@ const PLANS = "public.imports_migration_plan_revisions";
 
 const ROWS = "public.imports_migration_staged_rows";
 
+const COUNTS = "public.imports_migration_review_counts";
+
+const COUNTED_BEFORE = { counted_before: true };
+
 const CLEAR_NEEDS = [{ key: "imports.run" }, { key: CLEAR }];
 
 const STATE =
@@ -585,6 +589,55 @@ export function describeStoredClear(
           constraint: "imports_migration_step_clear_choice_check",
         });
       }
+    });
+  });
+
+  describe("what a step of a Clear counts again", () => {
+    it("takes the counts of the check along, because no row moves, and counts again after a decision", async () => {
+      const { r, id, clear } = await open([
+        { first_name: "Asks", email: "office@example.org" },
+      ]);
+
+      const kept = async (step: () => Promise<void>) => {
+        await db.query(
+          `update ${COUNTS} set people = people || $2 where import_id = $1`,
+          [id, COUNTED_BEFORE],
+        );
+        await step();
+
+        const { rows } = await db.query(
+          `select c.people @> $2 as kept, c.revision = i.revision as current,
+                  c.people - 'counted_before' = tenant_guard.count_writable_import_people(i, '{}') as right
+             from ${COUNTS} c join ${IMPORTS} i on i.id = c.import_id where c.import_id = $1`,
+          [id, COUNTED_BEFORE],
+        );
+
+        return rows[0] as unknown;
+      };
+
+      const along = { kept: true, current: true, right: true };
+
+      await expect(
+        kept(async () => {
+          await clear("add");
+        }),
+      ).resolves.toEqual(along);
+      await r.checkAgain(id);
+      await expect(
+        kept(async () => {
+          await clear("confirm", 2);
+        }),
+      ).resolves.toEqual(along);
+      await expect(
+        kept(async () => {
+          await r.decide(id, 6, "use_match");
+        }),
+      ).resolves.toEqual({ ...along, kept: false });
+      await expect(
+        kept(async () => {
+          await clear("take_back");
+        }),
+      ).resolves.toEqual(along);
     });
   });
 

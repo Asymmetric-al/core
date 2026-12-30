@@ -212,6 +212,12 @@ describe("#2575 migration and CI", () => {
 
     expect(functionsIn(down)).toEqual([...early, ...late]);
 
+    for (const each of [sql, down]) {
+      expect(each).toContain(
+        "CREATE OR REPLACE FUNCTION private.guard_imports_migration_import()",
+      );
+    }
+
     for (const gone of [
       "DROP FUNCTION public.set_data_import_column_clear(",
       "DROP FUNCTION tenant_guard.set_data_import_column_clear(",
