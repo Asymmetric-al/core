@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 
 import { createPeopleImportJob } from "../../../../packages/api/src/admin/imports-migration/people-import-job";
 import { sendJob } from "../../../../packages/api/src/admin/imports-migration/telemetry";
-import { drain } from "../issue-2547/harness";
+import { deliver, drain } from "../issue-2547/harness";
 import { REGISTRY } from "../issue-2552/harness";
 import {
   checkRows,
@@ -20,6 +20,7 @@ import {
   turnOn,
 } from "../issue-2557/harness";
 import type { Stage, World } from "../issue-2557/harness";
+import { nextEvent } from "../issue-2557/job-scenarios";
 import {
   readSheet,
   rowsOf,
@@ -150,7 +151,7 @@ export function describeModes(
       return await checkAgain(importId);
     };
 
-    const run = async (importId: string) => {
+    const start = async (importId: string) => {
       const confirmed = await pressConfirm(s, importId);
 
       if (confirmed.outcome === "refused" || confirmed.job === undefined) {
@@ -159,17 +160,16 @@ export function describeModes(
 
       await sendJob(confirmed.job, s.planBox.dispatcher);
 
-      return await drain(
-        world.work,
-        createPeopleImportJob({
-          owners: s.owners,
-          ...(bindings !== undefined && { sources: bindings.sources }),
-          access: s.ports.access,
-          registry: REGISTRY,
-        }),
-        s.planBox,
-      );
+      return createPeopleImportJob({
+        owners: s.owners,
+        ...(bindings !== undefined && { sources: bindings.sources }),
+        access: s.ports.access,
+        registry: REGISTRY,
+      });
     };
+
+    const run = async (importId: string) =>
+      await drain(world.work, await start(importId), s.planBox);
 
     const view = async (importId: string, caller = s.caller()) => {
       const found = await s.queries.readImport(caller, importId);
@@ -978,6 +978,53 @@ export function describeModes(
         await run(id);
         expect(s.asked).toHaveLength(1);
         expect(written()).not.toContain("Northside");
+      });
+
+      it("resumes after losing edit access to an ignored column", async () => {
+        const { id } = await plan(
+          Array.from({ length: 102 }, (_, index) => ({
+            first_name: `New${index}`,
+            employer: "Northside",
+          })),
+        );
+
+        await ignoring(id, "employer");
+        const job = await start(id);
+        const box = s.planBox;
+        await deliver(world.work, job, box, nextEvent({ box }));
+        expect(s.asked).toHaveLength(100);
+
+        await expect(
+          s.commands.end(s.caller(), {
+            operationId: randomUUID(),
+            importId: id,
+            wish: "stop",
+          }),
+        ).resolves.toMatchObject({ outcome: "recorded" });
+
+        s.answers.mayEdit = (field) => field !== "employer";
+        await expect(view(id)).resolves.toMatchObject({
+          resume: { remaining: 2 },
+        });
+
+        const resumed = await s.commands.resume(
+          s.caller(),
+          target(await readImport(s, id)),
+        );
+
+        if (resumed.outcome === "refused" || resumed.job === undefined) {
+          throw new Error(
+            resumed.outcome === "refused" ? resumed.code : "No job",
+          );
+        }
+
+        await sendJob(resumed.job, box.dispatcher);
+        await drain(world.work, job, box);
+        expect(s.asked).toHaveLength(102);
+        expect(written()).not.toContain("Northside");
+        await expect(readImport(s, id)).resolves.toMatchObject({
+          status: "done",
+        });
       });
 
       it("writes as an import, and sends nothing", async () => {
