@@ -66,6 +66,7 @@ function savedRules(
               reason: override.reason,
               yours: true,
               at: "2027-05-01T12:00:00Z",
+              day: "May 1, 2027",
             }
           : before?.override,
     }),
