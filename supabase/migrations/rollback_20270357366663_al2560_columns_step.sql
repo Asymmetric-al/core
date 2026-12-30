@@ -1,4 +1,4 @@
--- Takes 20270357366662_al2560_columns_step.sql back. Only while no import left a field out: it stops otherwise.
+-- Takes 20270357366663_al2560_columns_step.sql back. Only while no import left a field out: it stops otherwise.
 -- Roll the application back first.
 
 BEGIN;
