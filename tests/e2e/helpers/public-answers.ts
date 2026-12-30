@@ -581,6 +581,7 @@ async function readAboutPage(page: Page, world: Visitors, site: Site) {
     .getByRole("link", { name: "Privacy Policy", exact: true });
 
   await waitForHydratedControl(privacy);
+  await expect(page.locator('body > div[hidden][id^="S:"]')).toHaveCount(0);
   scan(world, site, await page.content(), "browser document");
 
   return renderedMarkup(await page.evaluate(renderedRegions));

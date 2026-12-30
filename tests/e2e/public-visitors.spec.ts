@@ -338,6 +338,7 @@ test("the website and portal link stay available through a sign-in outage", asyn
   const checkRequests = watchSignIn(page);
   await releaseAbout(world, a);
   const before = await renderedPage(page, world, a);
+  const released = await documentAnswer(world, a, publicHeaders(signedOut));
   await page.route(session, (route) =>
     route.fulfill({ status: 503, json: { error: "Unavailable" } }),
   );
@@ -345,7 +346,9 @@ test("the website and portal link stay available through a sign-in outage", asyn
 
   try {
     await releaseAbout(world, a);
-    expect(await publicBrowser(browser, visitor, a)).toEqual(before);
+    expect(await documentAnswer(world, a, publicHeaders(visitor))).toEqual(
+      released,
+    );
     expect(await readFile(outage, "utf-8")).toBe("pending");
 
     const unavailable = requireValue(
