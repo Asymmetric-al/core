@@ -1135,9 +1135,12 @@ describe.skipIf(!ADMIN_URL)("#2561 the review plan on a real database", () => {
       data: {
         outcome: "found",
         tenant_id: world.A,
+        revision: 6,
+        brought_in_count: 0,
         records: [
           {
             record_id: recordIdOf("Mailbox2x"),
+            brought_in: false,
             address_open: false,
             related: false,
             set_records: null,
