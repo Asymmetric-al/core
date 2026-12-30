@@ -71,7 +71,7 @@ const PLAN_OF_ONE = {
   needs_fixing_count: "0",
 } as const;
 
-const PLAN_EDITS = "20270357366681_al2567_plan_edits.sql";
+const PLAN_EDITS = "20270357366696_al2567_plan_edits.sql";
 const XLSX_FILES = "20270357366678_al2564_xlsx_files.sql";
 const LOG = `public.${PHASE_30_TABLE_PREFIX}deletion_log`;
 
