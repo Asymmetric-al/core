@@ -698,6 +698,19 @@ function OpenImport({
   const currentError =
     columnsAnswer || rowAnswer || applies ? change.error : null;
 
+  const reason = useRef<HTMLDivElement>(null);
+
+  const resumeGone =
+    change.isError &&
+    lastAsked?.startsWith("run/resume/") === true &&
+    !view.resume;
+
+  useEffect(() => {
+    if (resumeGone && document.activeElement === document.body) {
+      (reason.current ?? heading.current)?.focus();
+    }
+  }, [heading, resumeGone]);
+
   const refused = refusalOf(currentError)?.code;
   const outOfDate = refused === "check_out_of_date";
 
@@ -874,6 +887,7 @@ function OpenImport({
 
   const problem = (
     <Problem
+      ref={reason}
       error={
         keepsChoices ||
         readRefreshed ||
@@ -1295,6 +1309,7 @@ function CurrentImport({
         onRowAccess={onRowAccess}
         revalidate={(source) => {
           if (source === "confirm") {
+            asked.current = true;
             clearImport(client, importId, "recheck");
 
             return;
