@@ -2,14 +2,13 @@ import { randomUUID } from "node:crypto";
 
 import type { JsonObject } from "@asym/database/types";
 import * as pg from "pg";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
 import type { DataToolsKey } from "../../../../packages/api/src/admin/imports-migration/data-tools-levels";
-import { sendJob } from "../../../../packages/api/src/admin/imports-migration/telemetry";
 import { giveImportRights } from "../issue-2543/import-rights";
 import type { Arguments } from "../issue-2552/harness";
-import { readImport, target } from "../issue-2557/harness";
+import { readImport } from "../issue-2557/harness";
 import { recoverImport } from "../issue-2557/job-scenarios";
 import {
   addMember,
@@ -18,6 +17,7 @@ import {
   withoutTriggers,
 } from "../issue-2557/real-world";
 import type { Member, RealWorld, Step } from "../issue-2557/real-world";
+import { idOf } from "../issue-2568/known-people";
 import { migrationBody } from "../issue-2674/harness";
 import { REPLACE, replaceStage, WITHOUT_REPLACE } from "./replace-stage";
 
@@ -256,16 +256,7 @@ export function describeStoredReplace(
 
       await hold(owner, ...WITHOUT_REPLACE, REPLACE);
 
-      const resumed = await r.s.commands.resume(
-        r.s.caller(),
-        target(await readImport(r.s, id)),
-      );
-
-      if (resumed.outcome === "refused" || resumed.job === undefined) {
-        throw new Error("The import did not continue");
-      }
-
-      await sendJob(resumed.job, r.s.planBox.dispatcher);
+      await r.goOn(id);
       await r.work();
       expect(r.valueOf("Ana", "employer")).toBe("Northside");
       expect(r.valueOf("Ben", "employer")).toBe("Northside");
@@ -292,6 +283,41 @@ export function describeStoredReplace(
         importing_stopped: "authority_lost",
       });
       expect(r.valueOf("Ana", "employer")).toBe("Southside");
+    });
+
+    it("files possible duplicates after the end although the right is gone since", async () => {
+      const { world, r, owner, hold } = await open();
+      r.s.crm.emails.set("office@example.org", idOf("Holder"));
+
+      const { id } = await r.plan([
+        { first_name: "Ana", employer: "Northside", email: "" },
+        {
+          first_name: "New",
+          employer: "Northside",
+          email: "office@example.org",
+        },
+      ]);
+
+      await r.decide(id, 3, "add_as_new");
+      await r.replacing(id, "employer");
+      await r.start(id);
+
+      vi.spyOn(r.s.owners, "fileDuplicates").mockImplementationOnce(
+        async () => {
+          await hold(owner, ...WITHOUT_REPLACE);
+
+          throw new Error("The review of duplicates is unavailable.");
+        },
+      );
+      await expect(r.work()).rejects.toThrow();
+      await expect(world.duplicates(id)).resolves.toEqual([]);
+
+      await recoverImport(world, r.s.planBox);
+      await r.work();
+      await expect(world.duplicates(id)).resolves.toMatchObject([
+        { row_number: 3, duplicate_kind: "possible_duplicate" },
+      ]);
+      expect(r.valueOf("Ana", "employer")).toBe("Northside");
     });
 
     it("stores the choice, the replaced fields, their numbers and the rights of the import", async () => {

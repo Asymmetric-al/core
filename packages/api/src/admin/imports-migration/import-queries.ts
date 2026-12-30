@@ -2329,7 +2329,7 @@ export function createImportQueries({
       id: record.id,
       name: record.name,
       startedBy: named.started_by_name ?? LIST_WORDS.noStarterName,
-      history: historyView(history, found.time_zone),
+      history: historyView(history, found.time_zone, found.needs),
       rebuilt: plan && whyBuiltAgain(history),
       discard: discardOf(
         { ...found, row_count: record.discardedRows },

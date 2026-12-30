@@ -1566,23 +1566,17 @@ export function memoryWorld(
     stored.filingGivenUp = false;
     delete stored.filingStopped;
     resumptions.set(operation, { actorId, revision: row.revision });
-    change(
-      stored,
-      operation,
-      "import_resumed",
-      {
-        status: "importing",
-        finished_at: null,
-        importing_stopped: null,
-        acting_profile_id: actorId,
-        acting_assignment_id: staff.get(tenant)?.assignmentId ?? null,
-        look_up_requested: false,
-        no_result_count: 0,
-        partly_saved_count: 0,
-        part_saved: false,
-      },
-      actorId,
-    );
+    change(stored, operation, "import_resumed", {
+      status: "importing",
+      finished_at: null,
+      importing_stopped: null,
+      acting_profile_id: actorId,
+      acting_assignment_id: staff.get(tenant)?.assignmentId ?? null,
+      look_up_requested: false,
+      no_result_count: 0,
+      partly_saved_count: 0,
+      part_saved: false,
+    });
     const context = { planRevision: row.plan_revision, chunk, actorId };
 
     const added = await workflows.create({

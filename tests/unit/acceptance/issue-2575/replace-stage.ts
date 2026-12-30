@@ -6,7 +6,7 @@ import type { DataToolsKey } from "../../../../packages/api/src/admin/imports-mi
 import { createImportRecords } from "../../../../packages/api/src/admin/imports-migration/import-records";
 import { createPeopleImportJob } from "../../../../packages/api/src/admin/imports-migration/people-import-job";
 import { sendJob } from "../../../../packages/api/src/admin/imports-migration/telemetry";
-import { drain } from "../issue-2547/harness";
+import { deliver, drain } from "../issue-2547/harness";
 import type { World as Workflow } from "../issue-2547/harness";
 import { REGISTRY } from "../issue-2552/harness";
 import {
@@ -75,12 +75,14 @@ export async function replaceStage<Given extends World>(
     );
   };
 
-  const columnOf = async (importId: string, key: string) => {
+  const records = () => {
     const { client, subject } = s.caller();
 
-    const found = await createImportRecords(client, subject.tenantId).read(
-      importId,
-    );
+    return createImportRecords(client, subject.tenantId);
+  };
+
+  const columnOf = async (importId: string, key: string) => {
+    const found = await records().read(importId);
 
     return found.outcome === "refused"
       ? 0
@@ -113,6 +115,27 @@ export async function replaceStage<Given extends World>(
 
   const checkAgain = async (importId: string) =>
     await checkRows(s, target(await readImport(s, importId)));
+
+  const storeField = async (importId: string, column: number, key: string) => {
+    const found = await records().read(importId);
+
+    if (found.outcome === "refused" || found.mapping === null) {
+      throw new Error("No columns to store");
+    }
+
+    const { columns, ...mapping } = found.mapping;
+
+    saved(
+      await records().recordColumns(target(found.import), {
+        ...mapping,
+        columns: columns.map((each) =>
+          each.column === column ? { ...each, field: key } : each,
+        ),
+      }),
+    );
+
+    return await checkAgain(importId);
+  };
 
   const replacing = async (importId: string, ...keys: readonly string[]) => {
     for (const key of keys) {
@@ -171,8 +194,13 @@ export async function replaceStage<Given extends World>(
     return revision;
   };
 
-  const start = async (importId: string) => {
-    const confirmed = await pressConfirm(s, importId);
+  const start = async (
+    importId: string,
+    notWritten: readonly string[] = [],
+  ) => {
+    const confirmed = await pressConfirm(s, importId, {
+      notWritten: [...notWritten],
+    });
 
     if (confirmed.outcome === "refused" || confirmed.job === undefined) {
       throw new Error(
@@ -185,17 +213,45 @@ export async function replaceStage<Given extends World>(
     return confirmed;
   };
 
+  const jobOf = (owners = s.owners) =>
+    createPeopleImportJob({
+      owners,
+      ...(bindings !== undefined && { sources: bindings.sources }),
+      access: s.ports.access,
+      registry: REGISTRY,
+    });
+
+  const oneRowJob = {
+    ...jobOf(),
+    limits: async () =>
+      await Promise.resolve({ chunkSize: 1, leaseSeconds: 60 }),
+  };
+
   const work = async (source: Workflow = world.work, owners = s.owners) =>
-    await drain(
-      source,
-      createPeopleImportJob({
-        owners,
-        ...(bindings !== undefined && { sources: bindings.sources }),
-        access: s.ports.access,
-        registry: REGISTRY,
-      }),
-      s.planBox,
+    await drain(source, jobOf(owners), s.planBox);
+
+  const writeOneRow = async () => {
+    const event = s.planBox.events.shift();
+
+    if (event === undefined) {
+      throw new Error("No event was sent");
+    }
+
+    return await deliver(world.work, oneRowJob, s.planBox, event, 0);
+  };
+
+  const goOn = async (importId: string) => {
+    const resumed = await s.commands.resume(
+      s.caller(),
+      target(await readImport(s, importId)),
     );
+
+    if (resumed.outcome === "refused" || resumed.job === undefined) {
+      throw new Error(resumed.outcome === "refused" ? resumed.code : "No job");
+    }
+
+    await sendJob(resumed.job, s.planBox.dispatcher);
+  };
 
   const view = async (importId: string, caller = s.caller()) => {
     const found = await s.queries.readImport(caller, importId);
@@ -213,7 +269,9 @@ export async function replaceStage<Given extends World>(
     people,
     bindings,
     plan,
+    records,
     columnOf,
+    storeField,
     press,
     choose,
     checkAgain,
@@ -222,8 +280,15 @@ export async function replaceStage<Given extends World>(
     decide,
     start,
     work,
-    run: async (importId: string) => {
-      await start(importId);
+    writeOneRow,
+    writeRowByRow: async () => await drain(world.work, oneRowJob, s.planBox),
+    goOn,
+    giveReplace: () =>
+      s.permissions.grant(world.personOf(world.A), REPLACE, {
+        tenantId: world.A,
+      }),
+    run: async (importId: string, notWritten: readonly string[] = []) => {
+      await start(importId, notWritten);
 
       return await work();
     },

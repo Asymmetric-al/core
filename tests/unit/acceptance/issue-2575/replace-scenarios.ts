@@ -1,7 +1,14 @@
+import { randomUUID } from "node:crypto";
+
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { readImport } from "../issue-2557/harness";
+import {
+  IMPORT_WORDS,
+  WAITING_WORDS,
+} from "../../../../packages/api/src/admin/imports-migration/import-words";
+import { pressConfirm, readImport, target } from "../issue-2557/harness";
 import type { World } from "../issue-2557/harness";
+import { recoverImport } from "../issue-2557/job-scenarios";
 import { idOf } from "../issue-2568/known-people";
 import { REPLACE, replaceStage, WITHOUT_REPLACE } from "./replace-stage";
 import type { ReplaceStage, Row } from "./replace-stage";
@@ -9,6 +16,18 @@ import type { ReplaceStage, Row } from "./replace-stage";
 const NEXT_CHECK = "The next check shows how many existing values will change.";
 
 const UNCHECKED = "We couldn't check if you may choose Replace.";
+
+const NOT_HELD = "You don't have permission to replace existing values.";
+
+const CHOOSE_OR_ASK =
+  "Choose Fill empty only or Ignore for these columns, or ask a person who may replace values to start this import.";
+
+const ASK = "Ask a person who may replace values to start this import.";
+
+const ASK_TO_GO_ON =
+  "Ask a person who may replace values to go on with this import.";
+
+const SET_TO_REPLACE = "This column is set to Replace.";
 
 const ALL_MODES = ["fill_empty", "replace", "ignore"];
 
@@ -34,9 +53,65 @@ export function describeReplace(
       await open();
     });
 
+    const unreadable = () => {
+      const { access } = r.s.ports;
+
+      if (access === undefined) {
+        throw new Error("No decision point");
+      }
+
+      const readAccess = access.readAccess.bind(access);
+      const reads = vi.spyOn(access, "readAccess");
+
+      return {
+        reads,
+        failAt: (failing: number, person?: string) => {
+          let call = 0;
+          reads.mockImplementation(async (subject) => {
+            const isCounted =
+              person === undefined || subject.personId === person;
+
+            call += isCounted ? 1 : 0;
+
+            if (isCounted && call === failing) {
+              throw new Error("The permission service is unavailable.");
+            }
+
+            return await readAccess(subject);
+          });
+        },
+      };
+    };
+
     const northside: readonly Row[] = [
       { first_name: "Ana", employer: "Northside" },
     ];
+
+    const twoReplaced = async (more: Row = {}) => {
+      r.people.know("Ana", { employer: "Southside" });
+      r.people.know("Ben", { employer: "Westside" });
+
+      const { id } = await r.plan([
+        { first_name: "Ana", employer: "Northside", ...more },
+        { first_name: "Ben", employer: "Northside", ...more },
+      ]);
+
+      await r.replacing(id, "employer");
+
+      return id;
+    };
+
+    const employers = () =>
+      ["Ana", "Ben"].map((name) => r.valueOf(name, "employer"));
+
+    const requestsOf = async (importId: string) => {
+      const requests = await r.world.work.requests();
+
+      return requests.filter(
+        ({ subject_type: type, subject_id: subject }) =>
+          type === "import" && subject === importId,
+      );
+    };
 
     describe("the choice", () => {
       it("starts every column on Fill empty only, also for a person who may replace", async () => {
@@ -118,30 +193,13 @@ export function describeReplace(
 
       it("offers no Replace while the right can't be read, and says so", async () => {
         const { id } = await r.plan(northside);
-        const { access } = r.s.ports;
-
-        if (access === undefined) {
-          throw new Error("No decision point");
-        }
-
-        const readAccess = access.readAccess.bind(access);
-        const reads = vi.spyOn(access, "readAccess");
+        const { reads, failAt } = unreadable();
         await r.view(id);
         const asked = reads.mock.calls.length;
         const unchecked: unknown[] = [];
 
         for (let failing = 1; failing <= asked; failing += 1) {
-          let call = 0;
-          reads.mockImplementation(async (subject) => {
-            call += 1;
-
-            if (call === failing) {
-              throw new Error("The permission service is unavailable.");
-            }
-
-            return await readAccess(subject);
-          });
-
+          failAt(failing);
           const found = await r.s.queries.readImport(r.s.caller(), id);
 
           const shown =
@@ -501,6 +559,539 @@ export function describeReplace(
         await expect(r.shown(id, "job")).resolves.toMatchObject({
           changes: NEXT_CHECK,
         });
+      });
+
+      it("leaves a field the confirmer can't edit out of the total, and still warns when no other field is left", async () => {
+        r.people.know("Ana", { employer: "Southside", job: "Cook" });
+        r.people.know("Ben", { employer: "Westside", job: "Cook" });
+
+        const { id } = await r.plan([
+          {
+            first_name: "Ana",
+            employer: "Northside",
+            phone: "555-0101",
+            job: "Teacher",
+          },
+          {
+            first_name: "Ben",
+            employer: "Northside",
+            phone: "555-0102",
+            job: "Cook",
+          },
+        ]);
+
+        await r.replacing(id, "employer", "job");
+        await expect(r.view(id)).resolves.toMatchObject({
+          confirm: `Update 2 people: ${valuesChange(3)}`,
+        });
+
+        r.s.answers.mayEdit = (field) => field !== "employer";
+        await expect(r.view(id)).resolves.toMatchObject({
+          confirm: `Update 2 people: ${valuesChange(1)}`,
+          confirmWarns: true,
+        });
+        await expect(r.shown(id, "employer")).resolves.toMatchObject({
+          mode: "replace",
+          modes: [],
+          mayChoose: false,
+          changes: null,
+        });
+
+        r.s.answers.mayEdit = (field) =>
+          field !== "employer" && field !== "job";
+        await expect(r.view(id)).resolves.toMatchObject({
+          confirm: `Update 2 people: ${valuesChange(0)}`,
+          confirmWarns: true,
+        });
+
+        r.s.take(REPLACE);
+        await expect(r.view(id)).resolves.toMatchObject({
+          confirm: undefined,
+          confirmWarns: false,
+          cannotConfirm: { happened: NOT_HELD, nextStep: ASK },
+        });
+        await expect(
+          pressConfirm(r.s, id, { notWritten: ["employer", "job"] }),
+        ).resolves.toEqual({ outcome: "refused", code: "replace_not_held" });
+
+        r.giveReplace();
+        await r.run(id, ["employer", "job"]);
+
+        expect(employers()).toEqual(["Southside", "Westside"]);
+        expect(r.valueOf("Ana", "job")).toBe("Cook");
+        expect(r.detailsOf("Ana")).toEqual([["phone", "555-0101"]]);
+        expect(r.detailsOf("Ben")).toEqual([["phone", "555-0102"]]);
+      });
+
+      it("says up to how many when the confirmer can't see some of the people, and names no smaller number after it", async () => {
+        const id = await twoReplaced();
+        r.people.hide("Ben");
+
+        await expect(r.view(id)).resolves.toMatchObject({
+          confirm: `Add or update people you can access: up to ${valuesChange(2)}`,
+          confirmWarns: true,
+        });
+        await expect(r.shown(id, "employer")).resolves.toMatchObject({
+          changes: valuesChange(2),
+        });
+
+        for (const answer of [
+          await r.start(id),
+          await r.view(id),
+          await r.records().read(id),
+          await r.records().countWritable(id, ["phone"]),
+        ]) {
+          expect(JSON.stringify(answer)).not.toMatch(
+            /existing values?|"replaces"/u,
+          );
+        }
+
+        await r.work();
+        expect(employers()).toEqual(["Northside", "Westside"]);
+      });
+    });
+
+    describe("the right to replace", () => {
+      it("refuses Confirm after the right ended: it writes nothing and asks for nothing", async () => {
+        const id = await twoReplaced();
+        r.s.take(REPLACE);
+        const before = await r.world.recorded();
+
+        await expect(r.view(id)).resolves.toMatchObject({
+          confirm: undefined,
+          confirmWarns: false,
+          confirmUnchecked: false,
+          cannotConfirm: { happened: NOT_HELD, nextStep: CHOOSE_OR_ASK },
+        });
+        await expect(pressConfirm(r.s, id)).resolves.toEqual({
+          outcome: "refused",
+          code: "replace_not_held",
+        });
+        await expect(r.world.recorded()).resolves.toEqual(before);
+        await expect(requestsOf(id)).resolves.toEqual([]);
+        expect(r.s.permissions.uses).toEqual([]);
+
+        r.s.take("imports.prepare");
+        await expect(r.view(id)).resolves.toMatchObject({
+          cannotConfirm: { happened: NOT_HELD, nextStep: ASK },
+        });
+      });
+
+      it("starts nothing while a right can't be read, whichever it is", async () => {
+        const id = await twoReplaced();
+        const { failAt } = unreadable();
+        const before = await r.world.recorded();
+        const refused: unknown[] = [];
+
+        for (let failing = 1; failing < 20; failing += 1) {
+          failAt(failing);
+          const answer = await pressConfirm(r.s, id);
+
+          if (answer.outcome !== "refused") {
+            break;
+          }
+
+          refused.push(answer.code);
+          await expect(r.world.recorded()).resolves.toEqual(before);
+        }
+
+        expect(refused.length).toBeGreaterThanOrEqual(2);
+        expect(new Set(refused)).toEqual(new Set(["temporarily_unavailable"]));
+        await expect(requestsOf(id)).resolves.toHaveLength(1);
+      });
+
+      it("says when the access that ends first ends", async () => {
+        const id = await twoReplaced();
+        const { ports } = r.s.permissions;
+        r.s.limit(REPLACE, new Date(ports.now().getTime() + 3_600_000));
+
+        await expect(r.view(id)).resolves.toMatchObject({
+          accessEnds: expect.stringMatching(
+            /^Your access to replace existing values ends on /u,
+          ) as unknown,
+        });
+
+        r.s.limit("imports.run", new Date(ports.now().getTime() + 1_800_000));
+        await expect(r.view(id)).resolves.toMatchObject({
+          accessEnds: expect.stringMatching(
+            /^Your access to start imports ends on /u,
+          ) as unknown,
+        });
+      });
+
+      it("records one use of the right for each start, with the import and the request", async () => {
+        const id = await twoReplaced();
+        const operationId = randomUUID();
+        const { revision } = await readImport(r.s, id);
+        const { permissions } = r.s;
+
+        const use = (about: string) => ({
+          tenantId: r.world.A,
+          personId: r.world.personOf(r.world.A),
+          key: REPLACE,
+          usedAt: permissions.ports.now(),
+          about: { importId: id, operationId: about },
+        });
+
+        for (const outcome of ["recorded", "existing"]) {
+          await expect(
+            pressConfirm(r.s, id, { operationId, expectedRevision: revision }),
+          ).resolves.toMatchObject({ outcome });
+          expect(permissions.uses).toEqual([use(operationId)]);
+        }
+
+        await recoverImport(r.world, r.s.planBox);
+        await r.writeOneRow();
+        r.s.take(REPLACE);
+        await r.writeRowByRow();
+        r.giveReplace();
+
+        const again = target(await readImport(r.s, id));
+        await expect(
+          r.s.commands.resume(r.s.caller(), again),
+        ).resolves.toMatchObject({ outcome: "recorded" });
+        expect(permissions.uses).toEqual([
+          use(operationId),
+          use(again.operationId),
+        ]);
+      });
+
+      it("writes nothing when the use can't be recorded", async () => {
+        const id = await twoReplaced();
+        const before = await r.world.recorded();
+        r.s.permissions.breakAudit();
+
+        await expect(pressConfirm(r.s, id)).resolves.toEqual({
+          outcome: "refused",
+          code: "temporarily_unavailable",
+        });
+        await expect(r.world.recorded()).resolves.toEqual(before);
+        await expect(requestsOf(id)).resolves.toEqual([]);
+      });
+
+      it("says in the history who confirmed with Replace, and who continued it", async () => {
+        await r.s.seat("Kim Confirms");
+        const id = await twoReplaced();
+        await r.start(id);
+        await r.writeOneRow();
+        r.s.take(REPLACE);
+        await r.writeRowByRow();
+        await r.s.seat("Lee Continues");
+        await r.goOn(id);
+        await r.writeRowByRow();
+
+        const { history } = await r.view(id);
+        const told = history.map(({ who, did }) => `${who}: ${did}`);
+
+        expect(told).toContain(
+          "Kim Confirms: Confirmed the import with Replace",
+        );
+        expect(told).toContain(
+          "Lee Continues: Continued the import with Replace",
+        );
+        expect(told.join(" ")).not.toMatch(/existing value/u);
+
+        const { id: plain } = await r.plan([
+          { first_name: "Ana", phone: "555-0199" },
+        ]);
+
+        await r.start(plain);
+        const { history: other } = await r.view(plain);
+        expect(other.map(({ did }) => did)).toContain("Confirmed the import");
+      });
+
+      it("stops between two parts when the right ends, and goes on only for a person who holds it", async () => {
+        const id = await twoReplaced();
+        await r.start(id);
+        await r.writeOneRow();
+        r.s.take(REPLACE);
+        await r.writeRowByRow();
+
+        expect(employers()).toEqual(["Northside", "Westside"]);
+        await expect(readImport(r.s, id)).resolves.toMatchObject({
+          status: "needs_attention",
+        });
+
+        r.s.take("imports.prepare");
+        const stopped = await r.view(id);
+        expect(stopped.resume).toBeUndefined();
+        expect(stopped.notice).toMatch(
+          /^This import stopped because [^()]+ no longer had permission \([^()]+\)\./u,
+        );
+        expect(stopped.notice).toMatch(new RegExp(`${ASK_TO_GO_ON}$`, "u"));
+
+        const requests = await requestsOf(id);
+        await expect(
+          r.s.commands.resume(r.s.caller(), target(await readImport(r.s, id))),
+        ).resolves.toEqual({ outcome: "refused", code: "replace_not_held" });
+        await expect(requestsOf(id)).resolves.toEqual(requests);
+
+        await r.s.handToColleague();
+        const taken = await r.view(id);
+        expect(taken).toMatchObject({ resume: { remaining: 1 } });
+        expect(taken.notice).not.toContain(ASK_TO_GO_ON);
+
+        await r.goOn(id);
+        await r.writeRowByRow();
+        expect(employers()).toEqual(["Northside", "Northside"]);
+        await expect(readImport(r.s, id)).resolves.toMatchObject({
+          status: "done",
+        });
+      });
+
+      const waiting = async () => {
+        const id = await twoReplaced();
+        await r.world.startFirstImporter(r.world.A);
+        await expect(pressConfirm(r.s, id)).resolves.toMatchObject({
+          outcome: "recorded",
+          import: { status: "waiting_to_start" },
+        });
+        await r.world.endFirstImporter(r.world.A);
+
+        return id;
+      };
+
+      it("says why it waits while one of the rights of the person who confirmed can't be read", async () => {
+        const id = await waiting();
+        const person = r.world.personOf(r.world.A);
+        await r.s.handToColleague();
+        const { failAt } = unreadable();
+
+        await expect(r.view(id)).resolves.toMatchObject({
+          notice: `${WAITING_WORDS.soon} ${IMPORT_WORDS.canLeave}`,
+        });
+
+        for (const failing of [1, 2]) {
+          failAt(failing, person);
+          await expect(r.view(id)).resolves.toMatchObject({
+            notice: `${WAITING_WORDS.rightsUnreadable} ${IMPORT_WORDS.canLeave}`,
+          });
+        }
+      });
+
+      it("never starts an import whose right ended while it waited", async () => {
+        const id = await waiting();
+        r.s.take(REPLACE);
+        await recoverImport(r.world, r.s.planBox);
+        await r.work();
+
+        expect(employers()).toEqual(["Southside", "Westside"]);
+        await expect(readImport(r.s, id)).resolves.toMatchObject({
+          status: "stopped",
+        });
+      });
+
+      it("shows a colleague's Replace to a person without the right, who can take it back but not choose it", async () => {
+        await open({ held: WITHOUT_REPLACE });
+        r.giveReplace();
+        const id = await twoReplaced({ phone: "555-0199" });
+        await r.s.handToColleague();
+
+        await expect(r.shown(id, "employer")).resolves.toMatchObject({
+          mode: "replace",
+          modes: LOWER_MODES,
+          mayChoose: true,
+          changes: valuesChange(2),
+          note: `${SET_TO_REPLACE} You can change that, but you can't choose Replace yourself.`,
+        });
+        await expect(r.view(id)).resolves.toMatchObject({
+          confirm: undefined,
+          cannotConfirm: { happened: NOT_HELD, nextStep: CHOOSE_OR_ASK },
+        });
+
+        r.s.answers.mayEdit = (field) => field !== "employer";
+        await expect(r.shown(id, "employer")).resolves.toMatchObject({
+          mode: "replace",
+          modes: [],
+          mayChoose: false,
+          changes: null,
+          note: SET_TO_REPLACE,
+        });
+        await expect(r.press(id, "employer", "fill_empty")).resolves.toEqual({
+          outcome: "refused",
+          code: "access_refused",
+        });
+        await expect(r.view(id)).resolves.toMatchObject({
+          cannotConfirm: { happened: NOT_HELD, nextStep: ASK },
+        });
+
+        r.s.answers.mayEdit = undefined;
+        await r.choose(id, "employer", "fill_empty");
+        await expect(r.press(id, "employer", "replace")).resolves.toEqual({
+          outcome: "refused",
+          code: "replace_not_held",
+        });
+        await r.checkAgain(id);
+        await r.run(id);
+        expect(employers()).toEqual(["Southside", "Westside"]);
+      });
+
+      it("gives a person who may only view no number and no mode", async () => {
+        const id = await twoReplaced();
+        r.s.take("imports.prepare");
+        r.s.take("imports.run");
+        const seen = await r.view(id);
+
+        expect(seen).toMatchObject({
+          columnModes: [],
+          confirm: undefined,
+          confirmWarns: false,
+          cannotConfirm: undefined,
+        });
+        expect(JSON.stringify(seen)).not.toMatch(/existing value|replace/iu);
+      });
+    });
+
+    describe("two people and two columns", () => {
+      it("refuses a late choice and keeps the colleague's", async () => {
+        const { id } = await r.plan(northside);
+        const { revision } = await readImport(r.s, id);
+
+        await expect(r.press(id, "employer", "replace")).resolves.toMatchObject(
+          { outcome: "recorded" },
+        );
+        await expect(
+          r.press(id, "employer", "ignore", { expectedRevision: revision }),
+        ).resolves.toMatchObject({
+          outcome: "refused",
+          code: "changed_elsewhere",
+        });
+        await expect(r.shown(id, "employer")).resolves.toMatchObject({
+          mode: "replace",
+        });
+      });
+
+      it("ends Replace when a second column gives the same field, and never brings it back", async () => {
+        const { id } = await r.plan([
+          { first_name: "Ana", employer: "Northside", job: "Eastside" },
+        ]);
+
+        await r.storeField(id, 3, "employer");
+
+        const both = async () => {
+          const { columnModes } = await r.view(id);
+
+          return columnModes.flatMap(({ column, mode, modes, note }) =>
+            column === 1 ? [] : [[mode, modes.includes("replace"), note]],
+          );
+        };
+
+        const second = { column: 3 };
+
+        const waits = [
+          "fill_empty",
+          false,
+          "Two columns give values for this field. Ignore one of them to choose Replace for the other.",
+        ];
+
+        const alone = ["fill_empty", true, null];
+        const ignored = ["ignore", false, null];
+
+        await expect(both()).resolves.toEqual([waits, waits]);
+        await expect(r.press(id, "employer", "replace")).resolves.toEqual({
+          outcome: "refused",
+          code: "column_cannot_replace",
+        });
+
+        await r.press(id, "employer", "ignore", second);
+        await expect(both()).resolves.toEqual([alone, ignored]);
+        await r.choose(id, "employer");
+        await expect(both()).resolves.toEqual([
+          ["replace", true, null],
+          ignored,
+        ]);
+
+        await r.press(id, "employer", "fill_empty", second);
+        await expect(both()).resolves.toEqual([waits, waits]);
+        await r.press(id, "employer", "ignore", second);
+        await expect(both()).resolves.toEqual([alone, ignored]);
+      });
+
+      it("starts one import when Confirm is pressed twice", async () => {
+        const id = await twoReplaced();
+        const { revision: expectedRevision } = await readImport(r.s, id);
+        const operationId = randomUUID();
+
+        for (const [outcome, changes] of [
+          ["recorded", { operationId }],
+          ["existing", { operationId }],
+          ["existing", { operationId: randomUUID() }],
+        ] as const) {
+          await expect(
+            pressConfirm(r.s, id, { ...changes, expectedRevision }),
+          ).resolves.toMatchObject({ outcome });
+        }
+
+        await expect(requestsOf(id)).resolves.toHaveLength(1);
+        expect(r.s.permissions.uses).toHaveLength(1);
+        await recoverImport(r.world, r.s.planBox);
+        await r.work();
+        expect(employers()).toEqual(["Northside", "Northside"]);
+        await expect(r.world.outcomes(id)).resolves.toHaveLength(2);
+      });
+    });
+
+    describe("what is written", () => {
+      it("keeps a value that was changed in Asym since the check", async () => {
+        const id = await twoReplaced();
+        r.s.crm.edit(idOf("Ana"), "employer", "Eastside");
+        await r.run(id);
+
+        expect(employers()).toEqual(["Eastside", "Northside"]);
+        await expect(r.world.outcomes(id)).resolves.toMatchObject([
+          { row_number: 2, outcome: "kept" },
+          { row_number: 3, outcome: "filled_in" },
+        ]);
+      });
+
+      it("says that an import wrote it, and sends nothing", async () => {
+        const id = await twoReplaced({ phone: "555-0199" });
+        await r.run(id);
+
+        const written = r.s.crm.asked.map(({ request }) => request);
+        expect(written.length).toBeGreaterThan(0);
+
+        for (const { origin } of written) {
+          expect(origin).toMatchObject({ kind: "import", importId: id });
+        }
+
+        expect(r.s.crm.outbox).toEqual([]);
+      });
+
+      it("files possible duplicates after the end although the right ended since", async () => {
+        r.people.know("Ana", { employer: "Southside" });
+        r.s.crm.emails.set("office@example.org", idOf("Holder"));
+
+        const { id } = await r.plan([
+          { first_name: "Ana", employer: "Northside", email: "" },
+          {
+            first_name: "New",
+            employer: "Northside",
+            email: "office@example.org",
+          },
+        ]);
+
+        await r.decide(id, 3, "add_as_new");
+        await r.replacing(id, "employer");
+        await r.start(id);
+
+        const file = vi.spyOn(r.s.owners, "fileDuplicates");
+        file.mockImplementationOnce(async () => {
+          r.s.take(REPLACE);
+          await Promise.resolve();
+
+          throw new Error("The review of duplicates is unavailable.");
+        });
+
+        await expect(r.work()).rejects.toThrow();
+        await expect(r.world.duplicates(id)).resolves.toEqual([]);
+
+        await recoverImport(r.world, r.s.planBox);
+        await r.work();
+        await expect(r.world.duplicates(id)).resolves.toMatchObject([
+          { row_number: 3, duplicate_kind: "possible_duplicate" },
+        ]);
+        expect(r.valueOf("Ana", "employer")).toBe("Northside");
       });
     });
   });
