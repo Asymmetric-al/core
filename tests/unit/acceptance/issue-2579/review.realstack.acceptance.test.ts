@@ -30,6 +30,7 @@ import { turnOn } from "../issue-2557/harness";
 import {
   addMember,
   assignmentOf,
+  callAs,
   committedRows,
   inOrder,
   realWorld,
@@ -48,7 +49,12 @@ import { LEAVE_OUT, leavingOut } from "./held-review";
 import { describeHeldReview } from "./review-scenarios";
 
 const ADMIN_URL = process.env.TENANT_GUARD_IT_ADMIN_DATABASE_URL ?? "";
-const BEFORE = "20270357469800_al2579_held_expiry.sql";
+
+const BEFORE_NEWEST_FIRST = [
+  "20270357469900_al2575_replace_values.sql",
+  "20270357469800_al2579_held_expiry.sql",
+];
+
 const MIGRATION = "20270357469950_al2579_held_review.sql";
 const IMPORTS = T("imports");
 const HELD = T("held_rows");
@@ -202,6 +208,36 @@ describe.skipIf(!ADMIN_URL)("#2579 a review on a real database", () => {
       await expect(reviewsOf(s.id)).resolves.toEqual([line(3, person)]);
       await expect(countsOf(s.id)).resolves.toEqual(counts(1));
     });
+
+    it.each(["first", "second"] as const)(
+      "take one operation for one row, also when two imports are asked at the same moment and the %s comes first",
+      async (leading) => {
+        const { world, s, person } = await heldImport();
+        const later = await finishedWithHeld(world);
+
+        const [winner, loser] =
+          leading === "first" ? [s.id, later.id] : [later.id, s.id];
+
+        const operation = { p_operation_id: randomUUID() };
+
+        const answers = await race(
+          leaveOut(winner, person, operation),
+          leaveOut(loser, person, operation),
+        );
+
+        expect(answers).toMatchObject([
+          RECORDED,
+          { code: "22023", message: "operation_id_is_used" },
+        ]);
+        await expect(reviewsOf(winner)).resolves.toEqual([line(3, person)]);
+        await expect(reviewsOf(loser)).resolves.toEqual([]);
+        await expect(countsOf(loser)).resolves.toEqual(counts(0));
+        await expect(press(winner, person, operation)).resolves.toMatchObject({
+          data: { outcome: "existing" },
+        });
+        await expect(press(loser, person)).resolves.toMatchObject(RECORDED);
+      },
+    );
 
     it("refuse the review that waited for the expiry step", async () => {
       const { world, s, person } = await heldImport();
@@ -554,6 +590,36 @@ describe.skipIf(!ADMIN_URL)("#2579 a review on a real database", () => {
       );
     });
 
+    it("gives a person whose assignment holds View alone both counts and no row", async () => {
+      const { world, s, person } = await heldImport();
+      await expect(press(s.id, person)).resolves.toMatchObject(RECORDED);
+      const viewer = await addMember(db, world.A);
+      await giveImportRights(db, viewer.user, world.A, ["imports.view"]);
+
+      for (const ask of [list, press]) {
+        await expect(ask(s.id, assignmentOf(viewer))).resolves.toMatchObject({
+          code: "42501",
+        });
+      }
+
+      await db.query("begin");
+      await expect(
+        callAs(db, viewer, "read_data_import", {
+          p_tenant_id: world.A,
+          p_import_id: s.id,
+        }),
+      ).resolves.toMatchObject({
+        data: {
+          import: {
+            held_count: 2,
+            expired_count: 0,
+            reviewed_count: 1,
+            review_left_out_count: 1,
+          },
+        },
+      });
+    });
+
     it("needs the confirmed plan and usable arguments", async () => {
       const { s, person } = await heldImport();
       const changed = { data: { outcome: "changed_elsewhere" } };
@@ -668,8 +734,14 @@ describe.skipIf(!ADMIN_URL)("#2579 a review on a real database", () => {
         /held_reviews|reviewed_count|review_left_out|left_out_in_review|leave_out_held|read_held_import|held_rows_left_out/,
       );
 
-      await undo(BEFORE);
-      await redo(BEFORE);
+      for (const file of BEFORE_NEWEST_FIRST) {
+        await undo(file);
+      }
+
+      for (const file of BEFORE_NEWEST_FIRST.toReversed()) {
+        await redo(file);
+      }
+
       await expect(definitions()).resolves.toEqual(without);
 
       await redo(MIGRATION);

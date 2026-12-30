@@ -151,6 +151,7 @@ describe("#2579 the held rows a person can review", () => {
   });
 
   afterEach(async () => {
+    globalThis.dispatchEvent(new Event("online"));
     cleanup();
     await pass(60_000);
     server.observer.disconnect();
@@ -259,6 +260,33 @@ describe("#2579 the held rows a person can review", () => {
     expect(server.messages.slice(-1)).toEqual([LEFT_OUT]);
     expect(textBeside("Left out")).toBe("Left out1Left out by a reviewer1");
     expect(textBeside("Held for review")).toContain("Held for review1");
+  });
+
+  it("leave a newer import as it is when a repeated decision names an older revision", async () => {
+    holding(server, held(5), held(9));
+    const changes = { revision: 9, resume: { remaining: 2 } };
+    server.shows(finished(2, 0, changes));
+    server.on("POST held-rows", () => {
+      server.shows(finished(1, 1, changes));
+      server.on("GET held-rows", () => answer(listOf([held(9)])));
+
+      return answer(saved(4));
+    });
+    server.on("POST resume", () => refuse("changed_elsewhere"));
+    await openReview(server);
+    await press(button("Leave out row 5"));
+
+    expect(leaveOutButtons()).toEqual([button("Leave out row 9")]);
+    expect(button("Leave out row 9").getAttribute("aria-disabled")).not.toBe(
+      "true",
+    );
+    expect(notices()).toEqual([]);
+    expect(textBeside("Held for review")).toContain("Held for review1");
+
+    await press(button(RESULT_WORDS.resume));
+    expect(server.askedFor("POST resume")).toMatchObject([
+      { sent: { expectedRevision: 9 } },
+    ]);
   });
 
   it("give the focus to the row before when none follows", async () => {
@@ -377,6 +405,87 @@ describe("#2579 the held rows a person can review", () => {
       expect(document.activeElement).toBe(pageHeading());
     },
   );
+
+  describe("when a colleague was faster", () => {
+    const { reason, nextStep } = OUTCOMES.held_row_already_reviewed;
+
+    const pressAfterAColleague = async (then: () => void) => {
+      const { takeOut } = holding(server, held(5), held(9));
+      server.on("POST held-rows", () => {
+        takeOut(5);
+        then();
+
+        return refuse("held_row_already_reviewed");
+      });
+      await openReview(server);
+      await press(button("Leave out row 5"));
+      await pass(10_000);
+
+      return { takeOut };
+    };
+
+    it("say that no row is left when the colleague took the last ones too", async () => {
+      await pressAfterAColleague(() => {
+        server.shows(finished(0, 2));
+        server.on("GET held-rows", () => answer(listOf([])));
+      });
+
+      const said = `${reason}${HELD_REVIEW_WORDS.nothingLeft}`;
+      expect(notices()).toEqual([said]);
+      expect(document.activeElement?.textContent).toBe(said);
+      expect(leaveOutButtons()).toEqual([]);
+    });
+
+    it("say that no row is left when only rows of others are still held", async () => {
+      await pressAfterAColleague(() => {
+        server.on("GET held-rows", () => answer(listOf([])));
+      });
+
+      expect(notices()).toEqual([`${reason}${HELD_REVIEW_WORDS.nothingLeft}`]);
+    });
+
+    it("say only the reason when they can't be read again, and what is true after Try again", async () => {
+      await pressAfterAColleague(() => {
+        server.on("GET held-rows", () => refuse("temporarily_unavailable"));
+      });
+
+      expect(notices()).toEqual([reason, NOT_LOADED]);
+      expect(document.activeElement?.textContent).toBe(
+        `${reason}${NOT_LOADED}`,
+      );
+
+      server.on("GET held-rows", () => answer(listOf([held(9)])));
+      await press(button(PAGE_WORDS.tryAgain));
+
+      expect(notices()).toEqual([`${reason}${nextStep}`]);
+      expect(leaveOutButtons()).toEqual([button("Leave out row 9")]);
+    });
+
+    it("say only the reason while the connection is gone, and what is true once they are read again", async () => {
+      await pressAfterAColleague(() => {
+        globalThis.dispatchEvent(new Event("offline"));
+      });
+
+      expect(notices()).toEqual([reason]);
+
+      globalThis.dispatchEvent(new Event("online"));
+      await pass(1000);
+
+      expect(notices()).toEqual([`${reason}${nextStep}`]);
+      expect(leaveOutButtons()).toEqual([button("Leave out row 9")]);
+    });
+
+    it("say only the reason when values were hidden meanwhile", async () => {
+      await pressAfterAColleague(() => {
+        server.on("GET held-rows", () =>
+          answer(listOf([], { valuesHidden: true })),
+        );
+      });
+
+      expect(notices()).toEqual([reason]);
+      expect(screen.getByText(HELD_REVIEW_WORDS.hidden)).toBeDefined();
+    });
+  });
 
   it("keep the reason on the page when the time ran out under the press", async () => {
     holding(server, held(5), held(9));
@@ -535,6 +644,100 @@ describe("#2579 the held rows a person can review", () => {
     expect(leaveOutButtons()).toHaveLength(2);
     expect(screen.queryByRole("button", { name: "Show more rows" })).toBeNull();
     expect(document.activeElement).toBe(button("Leave out row 9"));
+  });
+
+  const inPagesOf = (size: number, rows: readonly number[]) => {
+    server.shows(finished(rows.length, 0));
+    server.on("GET held-rows", ({ query }) => {
+      const after = Number(query.afterRow);
+      const left = rows.filter((row) => row > after);
+      const shown = left.slice(0, size);
+
+      return answer(
+        listOf(shown.map(held), {
+          nextAfterRow: left.length > size ? (shown.at(-1) ?? null) : null,
+        }),
+      );
+    });
+  };
+
+  it("go on with the first new row also while more rows remain", async () => {
+    inPagesOf(2, [3, 4, 6, 7, 9]);
+    await openReview(server);
+    await press(button("Show more rows"));
+
+    expect(leaveOutButtons()).toHaveLength(4);
+    expect(document.activeElement).toBe(button("Leave out row 6"));
+
+    await press(button("Show more rows"));
+
+    expect(leaveOutButtons()).toHaveLength(5);
+    expect(document.activeElement).toBe(button("Leave out row 9"));
+  });
+
+  it("wait with the focus on the button until the new rows are there, and leave it to a person who went on", async () => {
+    inPagesOf(2, [3, 4, 6, 7, 9]);
+    await openReview(server);
+    const waiting = Promise.withResolvers<Response>();
+    server.on("GET held-rows", async () => await waiting.promise);
+    await press(button("Show more rows"));
+    await pass(1000);
+    expect(document.activeElement).toBe(button("Show more rows"));
+
+    button("Leave out row 3").focus();
+    waiting.resolve(answer(listOf([held(6), held(7)], { nextAfterRow: 7 })));
+    await pass();
+
+    expect(leaveOutButtons()).toHaveLength(4);
+    expect(document.activeElement).toBe(button("Leave out row 3"));
+  });
+
+  it("take no focus from the button when they are only read again", async () => {
+    inPagesOf(2, [3, 4, 6, 7, 9]);
+    await openReview(server);
+    await press(button("Show more rows"));
+    button("Show more rows").focus();
+    await readAgain();
+
+    expect(leaveOutButtons()).toHaveLength(4);
+    expect(document.activeElement).toBe(button("Show more rows"));
+  });
+
+  it("leave the page and the memory when a later page comes back with values hidden, and are read from the start afterwards", async () => {
+    inPagesOf(2, [3, 4, 6, 7, 9]);
+    await openReview(server);
+    await press(button("Show more rows"));
+    expect(leaveOutButtons()).toHaveLength(4);
+
+    server.on("GET held-rows", () =>
+      answer(listOf([], { valuesHidden: true })),
+    );
+    await press(button("Show more rows"));
+
+    expect(screen.getAllByText(HELD_REVIEW_WORDS.hidden)).toHaveLength(1);
+    expect(leaveOutButtons()).toEqual([]);
+    expect(screen.queryByText(HELD_REVIEW_WORDS.note)).toBeNull();
+    expect(screen.queryByRole("button", { name: "Show more rows" })).toBeNull();
+    expect(document.body.textContent).not.toMatch(/Person|Asym \d|File \d/);
+    expect(remembered()).not.toMatch(/Person|Asym \d|File \d/);
+    expect(document.activeElement).toBe(heading());
+
+    inPagesOf(2, [3, 4, 6]);
+    const before = server.askedFor("GET held-rows").length;
+    await readAgain();
+
+    expect(
+      server
+        .askedFor("GET held-rows")
+        .slice(before)
+        .map(({ query }) => query.afterRow),
+    ).toEqual(["0"]);
+    expect(screen.queryByText(HELD_REVIEW_WORDS.hidden)).toBeNull();
+    expect(leaveOutButtons()).toEqual([
+      button("Leave out row 3"),
+      button("Leave out row 4"),
+    ]);
+    expect(button("Show more rows")).toBeDefined();
   });
 
   it("give the focus back to nobody who has gone on", async () => {

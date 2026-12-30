@@ -37,7 +37,7 @@ import {
   readHeldRows,
   refusalOf,
 } from "./import-api";
-import { Notice, Problem, TryAgain } from "./parts";
+import { Notice, TryAgain } from "./parts";
 import { askAgain, isWithdrawn } from "./polling";
 import { Side } from "./review-row";
 import { Cells, PLAIN_TABLE, Value } from "./row-values";
@@ -141,17 +141,19 @@ function HeldCard({ held: { row, cells, person } }: { held: HeldRow }) {
 
   return (
     <Item variant="outline" size="sm" aria-labelledby={id} render={<article />}>
-      <ItemContent className="@container min-w-0 gap-4">
-        <h5 id={id} className="font-medium">
-          {rowName(row)}
-        </h5>
-        <Side title={CHANGE_WORDS.inYourFile}>
-          <Cells row={row} cells={cells} />
-        </Side>
-        <Side title={REVIEW_WORDS.inAsym}>
-          <InAsym person={person} />
-        </Side>
-        <LeaveOut row={row} className="w-full" />
+      <ItemContent className="min-w-0">
+        <div className="@container flex flex-col gap-4">
+          <h5 id={id} className="font-medium">
+            {rowName(row)}
+          </h5>
+          <Side title={CHANGE_WORDS.inYourFile}>
+            <Cells row={row} cells={cells} />
+          </Side>
+          <Side title={REVIEW_WORDS.inAsym}>
+            <InAsym person={person} />
+          </Side>
+          <LeaveOut row={row} className="w-full" />
+        </div>
       </ItemContent>
     </Item>
   );
@@ -166,10 +168,23 @@ const CARDS = {
 const keyOf = ({ id, hidden, plan }: ImportAnswer) =>
   [...importKey(id, hidden), "held", plan?.revision ?? 0] as const;
 
-const allRows = ({ pages }: HeldPages) => ({
-  rows: pages.flatMap(({ rows }) => rows),
-  valuesHidden: pages.some(({ valuesHidden }) => valuesHidden),
-});
+const hiddenIn = ({ pages }: HeldPages) =>
+  pages.find(({ valuesHidden }) => valuesHidden);
+
+const allRows = (known: HeldPages) => {
+  const valuesHidden = hiddenIn(known) !== undefined;
+
+  return {
+    rows: valuesHidden ? NO_ROWS : known.pages.flatMap(({ rows }) => rows),
+    valuesHidden,
+  };
+};
+
+const onlyHidden = (known: HeldPages | undefined): HeldPages | undefined => {
+  const page = known && known.pages.length > 1 ? hiddenIn(known) : undefined;
+
+  return page && { pages: [page], pageParams: [0] };
+};
 
 const without = (row: number) => (known: HeldPages | undefined) =>
   known && {
@@ -224,11 +239,19 @@ function useHeldRows(
     }
   }, [client, isGone, view]);
 
+  const valuesHidden = shown?.valuesHidden === true;
+
+  useLayoutEffect(() => {
+    if (valuesHidden) {
+      client.setQueryData<HeldPages>(keyOf(view), onlyHidden);
+    }
+  }, [client, valuesHidden, view]);
+
   return {
     pages,
     rows: shown?.rows ?? NO_ROWS,
-    hasMore: shown !== undefined && pages.hasNextPage,
-    valuesHidden: shown?.valuesHidden === true,
+    hasMore: shown !== undefined && !valuesHidden && pages.hasNextPage,
+    valuesHidden,
     failed: isOpen && (isError || errorUpdatedAt > dataUpdatedAt),
   };
 }
@@ -269,6 +292,8 @@ export function HeldReview({
   const title = useRef<HTMLHeadingElement>(null);
   const message = useRef<HTMLDivElement>(null);
   const place = useRef<number>(null);
+  const more = useRef<HTMLButtonElement>(null);
+  const firstNew = useRef<number>(null);
 
   const { pages, rows, hasMore, valuesHidden, failed } = useHeldRows(
     view,
@@ -317,6 +342,19 @@ export function HeldReview({
     [announce, client, mutate, refresh, view],
   );
 
+  const refused = refusalOf(error);
+
+  const whatIsLeft =
+    rows.length === 0 ? HELD_REVIEW_WORDS.nothingLeft : refused?.nextStep;
+
+  const isReadAgain = !failed && !valuesHidden && !pages.isPaused;
+  const sinceThen = isReadAgain ? whatIsLeft : undefined;
+
+  const nextStep =
+    refused?.code === "held_row_already_reviewed"
+      ? sinceThen
+      : refused?.nextStep;
+
   const waits = busy || isPending;
   const reviewing = useMemo(() => ({ waits, leaveOut }), [leaveOut, waits]);
 
@@ -327,13 +365,22 @@ export function HeldReview({
   }, [error]);
 
   useEffect(() => {
+    const first = firstNew.current;
+    const { activeElement, body } = document;
+
+    if (first !== null && (rows.at(-1)?.row ?? 0) >= first) {
+      firstNew.current = null;
+
+      if (activeElement === body || activeElement === more.current) {
+        buttonAt(section.current, first)?.focus();
+
+        return;
+      }
+    }
+
     const row = place.current;
 
-    if (
-      row !== null &&
-      !isPending &&
-      document.activeElement === document.body
-    ) {
+    if (row !== null && !isPending && activeElement === body) {
       (
         buttonAt(section.current, row) ??
         message.current ??
@@ -381,7 +428,12 @@ export function HeldReview({
           tabIndex={-1}
           className="flex flex-col gap-3 rounded-lg outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
         >
-          <Problem error={error} otherwise={changeProblem(error)} />
+          {error === null ? null : (
+            <Notice
+              title={refused?.error ?? changeProblem(error)}
+              nextStep={nextStep}
+            />
+          )}
           {failed ? (
             <Notice title={HELD_REVIEW_WORDS.notLoaded} nextStep={undefined}>
               <TryAgain query={pages} />
@@ -403,6 +455,7 @@ export function HeldReview({
       )}
       {hasMore ? (
         <Button
+          ref={more}
           type="button"
           variant="outline"
           size="sm"
@@ -410,7 +463,8 @@ export function HeldReview({
           disabled={pages.isFetching}
           focusableWhenDisabled
           onClick={() => {
-            place.current = (rows.at(-1)?.row ?? 0) + 1;
+            place.current = 0;
+            firstNew.current = (rows.at(-1)?.row ?? 0) + 1;
             runDetached(pages.fetchNextPage());
           }}
         >

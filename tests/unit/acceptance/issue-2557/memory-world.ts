@@ -4,6 +4,7 @@ import { isDeepStrictEqual } from "node:util";
 import type { Json, JsonObject } from "@asym/database/types";
 import { z } from "zod";
 
+import { needSchema } from "../../../../packages/api/src/admin/imports-migration/import-records";
 import { LEASE_LOST } from "../issue-2547/harness";
 import type { Answer, RequestRow } from "../issue-2547/harness";
 import { memoryWorld as workflowWorld } from "../issue-2547/memory-world";
@@ -15,12 +16,7 @@ import {
   isUploadCommand,
   memoryFiles,
 } from "../issue-2558/memory-files";
-import type {
-  StoredActivity,
-  StoredAudit,
-  StoredReview,
-  World,
-} from "./harness";
+import type { StoredActivity, StoredAudit, World } from "./harness";
 import {
   columnUse,
   countsOf,
@@ -117,12 +113,35 @@ const NOBODY = { new: 0, updates: 0, replaces: undefined };
 
 const ONLY_RUN = [{ key: "imports.run" }];
 
+const placedSchema = z.array(
+  z.looseObject({ column: z.number(), field: z.string().nullish() }),
+);
+
+const modesFor = (
+  { column_modes: modes }: PlannedImport,
+  columns: z.input<typeof placedSchema> | Json,
+) => {
+  const placed = placedSchema.parse(columns);
+
+  const kept = (modes ?? []).filter(({ column, field }) =>
+    placed.some((each) => each.column === column && each.field === field),
+  );
+
+  return kept.length === 0 ? null : kept;
+};
+
 const needsOf = (plan: Plan) =>
   replacedIn(plan).length === 0
     ? ONLY_RUN
     : [...ONLY_RUN, { key: "imports.replace_values" }];
 
 const HOUR_MS = 3_600_000;
+
+const withoutPlan = ({ row, plans }: Pick<Stored, "row" | "plans">) => {
+  const plan = plans.get(row.plan_revision ?? 0);
+
+  return planGone(row, plan && peopleIn(plan).replaces);
+};
 
 const isOutOfDate = ({ plan_started_at: startedAt }: PlannedImport) =>
   Date.parse(startedAt ?? "") < Date.now() - 24 * HOUR_MS;
@@ -437,6 +456,8 @@ const heldIn = (stored: Stored, args: Arguments): Json => {
     }),
   });
 };
+
+const NEWEST_LINES = 200;
 
 const reviewLines = ({ reviews }: Stored) => {
   const lines = new Map<string, StoredStep & { readonly kind: string }>();
@@ -1393,7 +1414,7 @@ export function memoryWorld(
 
     stored.row = {
       ...row,
-      ...planGone(row),
+      ...withoutPlan(stored),
       last_plan_revision: revision,
       checking_revision: revision,
       checking_operation_id: operation,
@@ -1438,19 +1459,21 @@ export function memoryWorld(
       return { data: { outcome: "changed_elsewhere" } };
     }
 
-    const reviewed = (outcome: string): Answer => ({
+    const reviewed = (outcome: string, reviewedAt: number): Answer => ({
       data: {
         outcome,
         tenant_id: row.tenant_id,
-        import: { ...stored.row },
+        import: { ...stored.row, revision: reviewedAt },
       },
     });
 
-    const isOwn = (made: StoredReview | undefined) =>
-      made?.plan_revision === revision &&
-      made.row_number === number &&
-      made.actor_id === user &&
-      made.decision === "leave_out";
+    const own = reviews.find(
+      (made) =>
+        made.plan_revision === revision &&
+        made.row_number === number &&
+        made.actor_id === user &&
+        made.decision === "leave_out",
+    );
 
     const owner = [...imports.values()].find(
       ({ row: { tenant_id: tenant }, reviews: made }) =>
@@ -1459,9 +1482,8 @@ export function memoryWorld(
     );
 
     if (owner !== undefined) {
-      return owner === stored &&
-        isOwn(reviews.find(({ operation_id: known }) => known === operation))
-        ? reviewed("existing")
+      return owner === stored && own?.operation_id === operation
+        ? reviewed("existing", own.import_revision)
         : { code: "22023", message: "refused" };
     }
 
@@ -1477,9 +1499,9 @@ export function memoryWorld(
     }
 
     if (hold.state === "reviewed") {
-      return reviews.some(isOwn)
-        ? reviewed("existing")
-        : { data: { outcome: "already_reviewed" } };
+      return own === undefined
+        ? { data: { outcome: "already_reviewed" } }
+        : reviewed("existing", own.import_revision);
     }
 
     const endsAt = reviewEndsAt(stored);
@@ -1509,7 +1531,7 @@ export function memoryWorld(
       review_left_out_count: row.review_left_out_count + 1,
     };
 
-    return reviewed("recorded");
+    return reviewed("recorded", row.revision);
   };
 
   const recordExport = (args: Arguments): Answer => {
@@ -2082,6 +2104,8 @@ export function memoryWorld(
         Date.parse(each.lease_expires_at ?? "") > Date.now(),
     );
   };
+
+  let lastCommand: Promise<unknown> = Promise.resolve();
 
   const AUTHORITY_LOST: Answer = { data: { outcome: "authority_lost" } };
 
@@ -3122,7 +3146,7 @@ export function memoryWorld(
       stored.excluded.clear();
 
       return change(stored, operation, "file_recorded", {
-        ...planGone(row),
+        ...withoutPlan(stored),
         ...NO_CHECK,
         status: row.status === "draft" ? "checking_file" : row.status,
         file_id: text.parse(args.p_file_id),
@@ -3165,7 +3189,7 @@ export function memoryWorld(
       mappings.push(next);
 
       return change(stored, operation, "value_saved", {
-        ...planGone(row),
+        ...withoutPlan(stored),
         mapping_version: mappings.length,
       });
     }
@@ -3330,9 +3354,10 @@ export function memoryWorld(
       operation,
       isConfirmed ? "columns_confirmed" : unconfirmedStep,
       {
-        ...planGone(row),
+        ...withoutPlan(stored),
         ...NO_CHECK,
         ...(!isChoice && { file_choice: null }),
+        column_modes: known === undefined ? null : modesFor(row, columns),
         mapping_version: mappings.length,
         source_namespace_id: sent?.mappingOnly ? null : namespaceId,
         reviewed_plan_revision: nextReviewed,
@@ -3399,11 +3424,7 @@ export function memoryWorld(
       };
     }
 
-    const known = (row.column_modes ?? []).filter(({ column, field }) =>
-      columns.columns.some(
-        (each) => each.column === column && each.field === field,
-      ),
-    );
+    const known = modesFor(row, columns.columns) ?? [];
 
     const before = known.find(({ column }) => column === number)?.mode;
 
@@ -3490,14 +3511,16 @@ export function memoryWorld(
       }
     }
 
-    return merged.map(({ kind, actor, at, firstAt, revision }) => ({
-      kind,
-      name: names.get(actor) ?? null,
-      yours: actor === viewer,
-      first_at: firstAt,
-      last_at: at,
-      revision,
-    }));
+    return merged
+      .slice(-NEWEST_LINES)
+      .map(({ kind, actor, at, firstAt, revision }) => ({
+        kind,
+        name: names.get(actor) ?? null,
+        yours: actor === viewer,
+        first_at: firstAt,
+        last_at: at,
+        revision,
+      }));
   };
 
   const shownStatus = async ({ row }: Stored) => {
@@ -4064,6 +4087,18 @@ export function memoryWorld(
           id === importId ? [entry] : [],
         ),
       ),
+    needsOf: async (importId) => {
+      await Promise.resolve();
+
+      const stored = [...imports.values()].find(
+        ({ row }) => row.id === importId,
+      );
+
+      return needSchema
+        .array()
+        .parse(stored?.row.acting_needs ?? [])
+        .map(({ key }) => key);
+    },
     outcomes: async (importId) =>
       await Promise.resolve(
         [...imports.values()]
@@ -4153,6 +4188,15 @@ export function memoryWorld(
       files.lose(importId);
       await Promise.resolve();
     },
+    loseRows: async (importId) => {
+      for (const { row, plans } of imports.values()) {
+        for (const plan of row.id === importId ? plans.values() : []) {
+          plan.rows.clear();
+        }
+      }
+
+      await Promise.resolve();
+    },
     agePlan: async (importId, hours) => {
       for (const stored of imports.values()) {
         const { row } = stored;
@@ -4233,7 +4277,9 @@ export function memoryWorld(
         return { code: "42501" };
       }
 
-      const data = await run(name, args);
+      const answered = lastCommand.then(async () => await run(name, args));
+      lastCommand = answered.catch(() => undefined);
+      const data = await answered;
 
       return data === undefined ? { code: "22023" } : { data };
     },

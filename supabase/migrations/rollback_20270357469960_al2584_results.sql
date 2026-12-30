@@ -297,6 +297,11 @@ BEGIN
     v_people := tenant_guard.count_import_people(v_import);
   END IF;
 
+  -- The numbers of the last check go to the same people, for as long as those of this one.
+  IF NOT v_replaces THEN
+    v_import.replaced_counts := v_import.replaced_counts - 'replaces';
+  END IF;
+
   RETURN tenant_guard.import_results(v_import) || tenant_guard.import_last_rename(v_import)
     || pg_catalog.jsonb_build_object(
       'discard_at', CASE WHEN v_import.discarded_at IS NULL THEN tenant_guard.draft_discard_due(v_import) END,

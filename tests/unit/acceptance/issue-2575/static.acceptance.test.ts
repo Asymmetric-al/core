@@ -82,15 +82,23 @@ describe("#2575 migration and CI", () => {
       "resume_data_import",
       "read_import_job",
       "read_import_chunk",
+      "record_data_import_columns",
     ];
 
     expect(sql).toContain(`Down: rollback_${REPLACE_MIGRATION}`);
-    expect(sql.match(/SET column_modes =/gu)).toHaveLength(1);
+    expect(sql.match(/ column_modes = /gu)).toHaveLength(2);
     expect(functionsIn(sql)).toEqual(["import_plan_needs", ...replaced]);
 
     const down = read(`supabase/migrations/rollback_${REPLACE_MIGRATION}`);
 
     expect(functionsIn(down)).toEqual(replaced);
+
+    for (const each of [sql, down]) {
+      expect(each).toContain(
+        "CREATE OR REPLACE FUNCTION private.guard_imports_migration_import()",
+      );
+    }
+
     expect(down).toContain(
       "DROP FUNCTION tenant_guard.import_plan_needs(jsonb);",
     );

@@ -308,6 +308,7 @@ function shownImport(
     groups,
     check,
     whatChanged,
+    valuesChanged,
     overrides,
     leftOut,
     columnModes,
@@ -361,6 +362,9 @@ function shownImport(
       whatChanged === undefined
         ? null
         : whatChanged.map((changed) => ({ ...changed })),
+    ...(valuesChanged && {
+      valuesChanged: valuesChanged.map((changed) => ({ ...changed })),
+    }),
     confirm: view.confirm ?? null,
     confirmWarns: view.confirmWarns,
     accessEnds: view.accessEnds ?? null,

@@ -1508,6 +1508,9 @@ export const peopleFit = (count: number): string =>
 export const addPeople = (count: number): string =>
   count === 1 ? "Add 1 person" : `Add ${count.toLocaleString("en-US")} people`;
 
+export const valuesToChange = (field: string): string =>
+  `Existing values that will change in ${field}`;
+
 export const groupChanged = (
   label: string,
   before: number,

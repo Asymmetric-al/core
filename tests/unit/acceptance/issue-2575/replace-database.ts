@@ -476,6 +476,65 @@ export function describeStoredReplace(
       });
     });
 
+    it("keeps the numbers of the last check, for the same people and as long as those of this one", async () => {
+      const { world, r, id, hold, read, confirm, stored } = await open();
+
+      const [viewer, starter] = await Promise.all([
+        addMember(db, world.A, { admin: true }),
+        addMember(db, world.A, { admin: true }),
+      ]);
+
+      await hold(viewer, "imports.view");
+      await hold(starter, "imports.view", "imports.run");
+      await r.replacing(id, "employer");
+
+      expect(JSON.stringify(await stored("replaced_counts"))).not.toContain(
+        "replaces",
+      );
+
+      r.people.know("Ana", { employer: "Northside" });
+      await r.checkAgain(id);
+
+      const last = { replaces: { employer: 2 } };
+      const one = { replaces: { employer: 1 } };
+
+      await expect(stored("replaced_counts")).resolves.toMatchObject({
+        replaced_counts: last,
+      });
+
+      for (const member of [undefined, starter]) {
+        await expect(read(member)).resolves.toMatchObject({
+          import: { replaced_counts: last },
+          ...one,
+        });
+      }
+
+      expect(JSON.stringify(await read(viewer))).not.toContain("replaces");
+
+      await r.choose(id, "employer", "fill_empty");
+      await expect(read()).resolves.toMatchObject({
+        import: { replaced_counts: last },
+      });
+      await r.checkAgain(id);
+      await expect(stored("replaced_counts")).resolves.toMatchObject({
+        replaced_counts: one,
+      });
+      expect(JSON.stringify((await read()).import)).not.toContain("replaces");
+
+      await r.replacing(id, "employer");
+      await r.checkAgain(id);
+      await expect(read()).resolves.toMatchObject({
+        import: { replaced_counts: one },
+        ...one,
+      });
+      await confirm();
+      await expect(stored("replaced_counts")).resolves.toMatchObject({
+        replaced_counts: one,
+      });
+      await expect(read()).resolves.toMatchObject({ replaces: null });
+      expect(JSON.stringify((await read()).import)).not.toContain("replaces");
+    });
+
     it("gives nobody the number after a Confirm that left out rows", async () => {
       const { r, id, confirm, read, count } = await open();
       await r.replacing(id, "employer");

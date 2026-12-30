@@ -63,6 +63,7 @@ interface Hooks {
   after?: ((asked: Asked) => void) | undefined;
   answer?: ((asked: Asked) => Refused | undefined) | undefined;
   isProtected?: ((id: string, viewer: string) => boolean) | undefined;
+  mayWrite?: ((write: ImportWrite) => Promise<boolean>) | undefined;
 }
 
 type Did = Extract<
@@ -359,6 +360,10 @@ export function createPeopleOwner(bound?: BindingPorts) {
     }
 
     hooks.before?.(call);
+
+    if ((await hooks.mayWrite?.(request)) === false) {
+      return { outcome: "authority_lost" };
+    }
 
     const isProtected = hooks.isProtected?.(id, actingPerson.personId) ?? false;
 

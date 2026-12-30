@@ -247,6 +247,25 @@ export function describeHeldReview(
       );
     });
 
+    it("goes on after more than a thousand rows that a person doesn't see", async () => {
+      const { s, people } = await setting([
+        "Fresh",
+        ...Array.from({ length: 1002 }, () => "Held" as const),
+      ]);
+
+      for (let row = 3; row < 1004; row += 1) {
+        people.hide(`Held${row}x`);
+      }
+
+      await expect(listHeld(s, s.id)).resolves.toStrictEqual({
+        outcome: "found",
+        rows: [shownRow(1004)],
+        nextAfterRow: null,
+      });
+      await expect(leaveOutRow(s, s.id, 1004)).resolves.toMatchObject(RECORDED);
+      await expect(listHeld(s, s.id)).resolves.toStrictEqual(NOTHING_TO_REVIEW);
+    });
+
     it("refuses a person without Manage, and offers them nothing", async () => {
       const { s } = await setting();
       const before = await world.recorded();
@@ -388,6 +407,19 @@ export function describeHeldReview(
       people.hide("Held3x");
       people.hide("Held5x");
       await expect(viewOf(s, s.id)).resolves.toStrictEqual(view);
+    });
+
+    it("tells a person with View how many rows were reviewed", async () => {
+      const { s } = await setting();
+      await expect(leaveOutRow(s, s.id, 3)).resolves.toMatchObject(RECORDED);
+      const { summary } = await viewOf(s, s.id);
+      const reader = stage(world, ["imports.view"]);
+
+      await expect(viewOf(reader, s.id)).resolves.toMatchObject({
+        summary,
+        leftOutInReview: 1,
+        notReviewedInTime: 0,
+      });
     });
 
     it("gives the same person the first result again for the same row, and stores it once", async () => {
@@ -761,6 +793,30 @@ export function describeHeldReview(
       ]);
     });
 
+    it("keeps the newest two hundred reviewers in the history", async () => {
+      const rows = Array.from({ length: 202 }, (_, index) => index + 3);
+
+      const { s } = await setting([
+        "Fresh",
+        ...rows.map(() => "Held" as const),
+      ]);
+
+      for (const row of rows) {
+        await seatReviewer(s, `Reviewer ${row}`);
+        await expect(leaveOutRow(s, s.id, row)).resolves.toMatchObject(
+          RECORDED,
+        );
+      }
+
+      const { history } = await viewOf(s, s.id);
+      expect(history.map(({ did, who }) => `${who}: ${did}`)).toEqual(
+        rows
+          .slice(2)
+          .reverse()
+          .map((row) => `Reviewer ${row}: Left out held rows`),
+      );
+    });
+
     it("works on a stopped import, and leaves Resume the revision the page has", async () => {
       const s = await stoppedWithHeld(world);
       giveLevel(s);
@@ -785,6 +841,44 @@ export function describeHeldReview(
         ],
         leftOutInReview: 1,
       });
+    });
+
+    it("answers a repeated decision with the first result also after the import went on", async () => {
+      const s = await stoppedWithHeld(world);
+      giveLevel(s);
+      const { revision } = await viewOf(s, s.id);
+      const operationId = randomUUID();
+      const changes = { operationId };
+
+      const first = await leaveOutRow(s, s.id, 104, { changes });
+      expect(first).toMatchObject({
+        ...RECORDED,
+        import: { id: s.id, revision },
+      });
+
+      const askAgain = async () => {
+        const later = await viewOf(s, s.id);
+        expect(later.revision).toBeGreaterThan(revision);
+
+        for (const repeated of [operationId, randomUUID()]) {
+          await expect(
+            leaveOutRow(s, s.id, 104, { changes: { operationId: repeated } }),
+          ).resolves.toMatchObject({
+            outcome: "existing",
+            import: { id: s.id, revision },
+          });
+        }
+
+        await expect(viewOf(s, s.id)).resolves.toStrictEqual(later);
+      };
+
+      await resumeRemaining(s);
+      await askAgain();
+      await s.drain();
+      await askAgain();
+      await expect(world.heldReviews(s.id)).resolves.toMatchObject([
+        { row_number: 104, import_revision: revision },
+      ]);
     });
 
     it("goes on while a stopped import runs again", async () => {
@@ -882,6 +976,27 @@ export function describeHeldReview(
         refused("review_hidden"),
       );
       await expect(world.recorded()).resolves.toEqual(before);
+    });
+
+    it("says on every later page that values are hidden, also when no row is left there", async () => {
+      const { s } = await setting();
+
+      const pageAfter = async (afterRow: number) =>
+        await listHeld(s, s.id, { hidden: true, changes: { afterRow } });
+
+      const hidden = { ...NOTHING_TO_REVIEW, valuesHidden: true };
+
+      await expect(pageAfter(3)).resolves.toStrictEqual(hidden);
+      await expect(pageAfter(5)).resolves.toStrictEqual(hidden);
+
+      for (const row of [3, 5]) {
+        await expect(leaveOutRow(s, s.id, row)).resolves.toMatchObject(
+          RECORDED,
+        );
+      }
+
+      await expect(pageAfter(0)).resolves.toStrictEqual(NOTHING_TO_REVIEW);
+      await expect(pageAfter(3)).resolves.toStrictEqual(hidden);
     });
 
     it("refuses a request it can't use", async () => {

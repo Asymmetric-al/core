@@ -120,10 +120,16 @@ function NoConfirm({
 
 function WhatChanged({
   groups,
+  values,
 }: {
   groups: NonNullable<ImportAnswer["whatChanged"]>;
+  values: NonNullable<ImportAnswer["valuesChanged"]>;
 }) {
   const heading = useId();
+
+  if (groups.length + values.length === 0) {
+    return null;
+  }
 
   return (
     <div className="text-sm">
@@ -133,6 +139,9 @@ function WhatChanged({
       <ul aria-labelledby={heading} className="text-muted-foreground">
         {groups.map(({ group, label, before, now }) => (
           <li key={group}>{groupChanged(label, before, now)}</li>
+        ))}
+        {values.map(({ column, label, before, now }) => (
+          <li key={column}>{groupChanged(label, before, now)}</li>
         ))}
       </ul>
     </div>
@@ -228,9 +237,10 @@ export function ReviewStep({
       {checkedAgain && group === null ? (
         <p className="text-sm font-medium">{REVIEW_WORDS.checkedAgain}</p>
       ) : null}
-      {view.whatChanged === null ? null : (
-        <WhatChanged groups={view.whatChanged} />
-      )}
+      <WhatChanged
+        groups={view.whatChanged ?? []}
+        values={view.valuesChanged ?? []}
+      />
       <GroupCounts
         groups={view.groups}
         rows={plan.rows}

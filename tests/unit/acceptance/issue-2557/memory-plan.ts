@@ -212,7 +212,10 @@ export interface PlannedImport extends Nullable<typeof NO_PLAN, number> {
   readonly replaced_counts: JsonObject | null;
 }
 
-export const planGone = (row: PlannedImport): Partial<PlannedImport> =>
+export const planGone = (
+  row: PlannedImport,
+  replaces?: Readonly<Record<string, number>>,
+): Partial<PlannedImport> =>
   row.plan_revision === null
     ? NO_PLAN
     : {
@@ -227,6 +230,7 @@ export const planGone = (row: PlannedImport): Partial<PlannedImport> =>
           kept: row.kept_count,
           left_out: row.left_out_count,
           held: row.held_count,
+          ...(replaces && { replaces }),
         },
       };
 

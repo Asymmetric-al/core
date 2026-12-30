@@ -42,6 +42,7 @@ import {
   REPAIR_WORDS,
   REPLACE_WORDS,
   shortenedIds,
+  valuesToChange,
   valuesWillChange,
 } from "./import-words";
 import type { Advice, ProtectedColumn } from "./import-words";
@@ -271,6 +272,35 @@ export function columnModesView(
       },
     ];
   });
+}
+
+export interface ValuesChanged {
+  readonly column: number;
+  readonly label: string;
+  readonly before: number;
+  readonly now: number;
+}
+
+export function valuesChangedView(
+  views: readonly ColumnModeView[],
+  columns: ImportMapping["columns"],
+  last: ModesViewer["replaces"],
+  { isChecked, replaces }: Pick<ModesViewer, "isChecked" | "replaces">,
+): readonly ValuesChanged[] | undefined {
+  const changed = views.flatMap(({ column, label, changes }) => {
+    const key = columns.find((each) => each.column === column)?.field ?? "";
+    const before = last?.[key];
+    const now = replaces?.[key];
+
+    return changes === null ||
+      before === undefined ||
+      now === undefined ||
+      before === now
+      ? []
+      : [{ column, label: valuesToChange(label), before, now }];
+  });
+
+  return isChecked && changed.length > 0 ? changed : undefined;
 }
 
 export const overridesView = (

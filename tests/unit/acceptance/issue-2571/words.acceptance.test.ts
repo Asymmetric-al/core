@@ -7,6 +7,7 @@ import {
   NOT_STARTED_WORDS,
   notStarted,
   WAITING_WORDS,
+  valuesToChange,
   waitingAfter,
 } from "../../../../packages/api/src/admin/imports-migration/import-words";
 
@@ -61,6 +62,9 @@ describe("#2571 the words", () => {
   it("give both counts of a group", () => {
     expect(groupChanged("New", 1980, 1975)).toBe(
       "New: 1,980 before, 1,975 now",
+    );
+    expect(groupChanged(valuesToChange("Employer"), 1, 1200)).toBe(
+      "Existing values that will change in Employer: 1 before, 1,200 now",
     );
   });
 
