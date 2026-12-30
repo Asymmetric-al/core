@@ -385,6 +385,8 @@ const heldIn = (stored: Stored, args: Arguments): Json => {
   });
 };
 
+const NEWEST_LINES = 200;
+
 const reviewLines = ({ reviews }: Stored) => {
   const lines = new Map<string, StoredStep & { readonly kind: string }>();
 
@@ -3309,14 +3311,16 @@ export function memoryWorld(
       }
     }
 
-    return merged.map(({ kind, actor, at, firstAt, revision }) => ({
-      kind,
-      name: names.get(actor) ?? null,
-      yours: actor === viewer,
-      first_at: firstAt,
-      last_at: at,
-      revision,
-    }));
+    return merged
+      .slice(-NEWEST_LINES)
+      .map(({ kind, actor, at, firstAt, revision }) => ({
+        kind,
+        name: names.get(actor) ?? null,
+        yours: actor === viewer,
+        first_at: firstAt,
+        last_at: at,
+        revision,
+      }));
   };
 
   const shownStatus = async ({ row }: Stored) => {
