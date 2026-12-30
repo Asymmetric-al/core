@@ -22,11 +22,9 @@ DECLARE
 BEGIN
   FOR part IN SELECT * FROM (VALUES
     ('tenant_guard.record_settlement_page(uuid,uuid,uuid,jsonb)',
-$before$    v_kept := private.keep_settlement_components(
-      p_tenant_id, v_state.id, v_items, p_page ->> 'request_id');
-    PERFORM private.keep_settlement_balance_page(v_state, p_page, v_now);$before$,
-$after$    v_kept := private.keep_settlement_components(
-      p_tenant_id, v_state.id, v_items, p_page ->> 'request_id');$after$),
+$before$    PERFORM private.keep_settlement_balance_page(v_state, p_page, v_now);
+    PERFORM private.keep_settlement_balance_windows(v_state);$before$,
+$after$    PERFORM private.keep_settlement_balance_page(v_state, p_page, v_now);$after$),
     ('tenant_guard.read_payout(uuid,uuid,text,text,integer)',
 $before$             e.settlement_account_id, e.payout_id, e.snapshot_revision) END AS cost_evidence,
          CASE WHEN e.state IN ('not_attributable', 'waiting', 'not_read') THEN
@@ -49,8 +47,7 @@ RESET ROLE;
 REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
 
 DROP FUNCTION private.settlement_balance_window(UUID, TEXT);
-DROP FUNCTION private.keep_settlement_balance_page(private.settlement_accounts, JSONB, TIMESTAMPTZ);
+DROP FUNCTION private.keep_settlement_balance_windows(private.settlement_accounts);
 REVOKE EXECUTE ON FUNCTION private.settlement_catalog_version() FROM tenant_guard;
 DROP TABLE private.settlement_balance_windows;
-DROP TABLE private.settlement_balance_pages;
 COMMIT;

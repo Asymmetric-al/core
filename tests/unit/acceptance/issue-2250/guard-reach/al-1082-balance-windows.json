@@ -1,9 +1,9 @@
 {
   "reasons": [
-    "AL-1082. The settlement worker records a page of balance activity and pins the classification version that was used to interpret it. The payout reader needs the interval for that account and payout. All three helpers run with the guard’s rights and grant no direct access to application roles."
+    "AL-1082. The worker builds a window from verified balance pages and records the classification version. The payout reader needs the interval for that account and payout. The three helpers run with the guard’s rights and grant no direct access to application roles."
   ],
   "entries": [
-    "private.keep_settlement_balance_page(private.settlement_accounts,jsonb,timestamp with time zone) EXECUTE",
+    "private.keep_settlement_balance_windows(private.settlement_accounts) EXECUTE",
     "private.settlement_balance_window(uuid,text) EXECUTE",
     "private.settlement_catalog_version() EXECUTE"
   ]

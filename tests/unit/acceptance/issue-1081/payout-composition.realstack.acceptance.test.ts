@@ -22,6 +22,7 @@ import {
   failedList,
   hint,
   kept as settlementFacts,
+  listed as balancePage,
   memberPage,
   nextOf,
   nowSeconds,
@@ -46,6 +47,7 @@ import {
   ADMIN_URL,
   IN_MIGRATE_JOB,
   attempt,
+  role,
   seedTwoTenants,
   staff,
   worker,
@@ -234,6 +236,27 @@ describe.runIf(ADMIN_URL !== "" || IN_MIGRATE_JOB)(
           )
         ).rows,
       );
+    }
+
+    async function debitReads(payoutId: string) {
+      const result = await db.query(
+        `SELECT r.provider_request_id, r.evidence_sha256, s.revision AS snapshot,
+                r.component_revision, c.first_status
+           FROM private.settlement_debit_reads AS r
+           JOIN private.settlement_accounts AS a
+             ON (a.tenant_id, a.id) = (r.tenant_id, r.settlement_account_id)
+           JOIN private.settlement_components AS c
+             ON (c.tenant_id, c.settlement_account_id, c.component_id, c.revision)
+              = (r.tenant_id, r.settlement_account_id, r.component_id, r.component_revision)
+           LEFT JOIN private.settlement_snapshots AS s
+             ON (s.tenant_id, s.settlement_account_id, s.payout_id, s.list_started_at)
+              = (r.tenant_id, r.settlement_account_id, r.payout_id, r.list_started_at)
+          WHERE r.tenant_id = $1 AND a.provider_account_id = $2 AND r.payout_id = $3
+          ORDER BY r.list_started_at`,
+        [A.tenant, A.account, payoutId],
+      );
+
+      return readRows(result.rows);
     }
 
     const plain = (amount: number, members: ComponentFacts[]) => ({
@@ -2760,6 +2783,247 @@ describe.runIf(ADMIN_URL !== "" || IN_MIGRATE_JOB)(
       await expect(snapshotsOf(one.paid.id)).resolves.toHaveLength(0);
     });
 
+    it("keeps the separate response on a failed list private and immutable without proving settlement", async () => {
+      const paid = payout({ created: nowSeconds() - 60 * DAY, amount: 941 });
+      const member = component();
+      const debit = debitOf(paid);
+
+      const provider = {
+        components: [member],
+        payouts: [paid],
+        members: { [paid.id]: [member] },
+      };
+
+      await pass(provider);
+      await waitFor(1);
+      const list = await firstMemberPage(provider);
+      expect(list.requested).toHaveProperty("debit_id", debit.id);
+
+      const more = await record(db, id, list.ticket, {
+        ...memberPage(A.account, list.next, [member], true),
+        debit: { item: debit, request_id: null },
+      });
+
+      await record(
+        db,
+        id,
+        list.ticket,
+        failedList(A.account, nextOf(more), "no_answer"),
+      );
+      await expect(debitReads(paid.id)).resolves.toStrictEqual([
+        {
+          provider_request_id: null,
+          evidence_sha256: debit.sha256,
+          snapshot: null,
+          component_revision: 1,
+          first_status: debit.status,
+        },
+      ]);
+      await expect(told(paid.id)).resolves.toMatchObject({
+        payout: { state: "not_read", unread_class: "no_answer" },
+        composition: null,
+      });
+
+      await role(db, "tenant_guard");
+      await db.query("SELECT tenant_guard.enter($1)", [B.tenant]);
+      await expect(
+        db.query(
+          "SELECT count(*)::int AS n FROM private.settlement_debit_reads",
+        ),
+      ).resolves.toMatchObject({ rows: [{ n: 0 }] });
+      await role(db, null);
+
+      for (const statement of [
+        "UPDATE private.settlement_debit_reads SET provider_request_id = NULL",
+        "DELETE FROM private.settlement_debit_reads",
+        "TRUNCATE private.settlement_debit_reads",
+      ]) {
+        await db.query("SAVEPOINT change");
+        await expect(db.query(statement)).rejects.toThrow(
+          "posted_fact_immutable",
+        );
+        await db.query("ROLLBACK TO SAVEPOINT change");
+      }
+    });
+
+    it("requires a fresh debit when a failed list left a newer revision outside the last snapshot", async () => {
+      const created = nowSeconds() - DAY;
+      const paid = payout({ created, amount: 941 });
+      const member = component({ created: created - 1 });
+      const debit = debitOf(paid);
+      const members = { [paid.id]: [member] };
+      await pass({ components: [debit, member], payouts: [paid], members });
+      const original = await snapshotsOf(paid.id);
+      expect(original).toMatchObject([
+        { revision: 1, debit_net: -941, problems: [] },
+      ]);
+
+      const revised = component({
+        ...member,
+        fee: 60,
+        net: 940,
+        fee_parts: [{ amount: 60, currency: "usd", type: "stripe_fee" }],
+        sha256: sha("revised_fee"),
+      });
+
+      const nextDebit = debitOf(paid, -940);
+      const revisedMembers = { [paid.id]: [revised] };
+
+      const failed = await firstMemberPage({
+        components: [nextDebit, revised],
+        payouts: [paid],
+        members: revisedMembers,
+      });
+
+      await record(
+        db,
+        id,
+        failed.ticket,
+        failedList(A.account, failed.next, "no_answer"),
+      );
+      await expect(snapshotsOf(paid.id)).resolves.toStrictEqual(original);
+      expect((await told(paid.id)).payout?.state).toBe("not_read");
+
+      const corrected = { ...paid, amount: 940, sha256: sha("corrected") };
+
+      const provider = {
+        components: [revised],
+        payouts: [corrected],
+        members: revisedMembers,
+      };
+
+      await waitFor(1);
+      const retry = await firstMemberPage(provider);
+      expect.soft(retry.requested).toHaveProperty("debit_id", debit.id);
+      await record(
+        db,
+        id,
+        retry.ticket,
+        memberPage(A.account, retry.next, [revised]),
+      );
+      await expect(
+        askPayout(db, finance, paid.id, { entity: A.entity }),
+      ).resolves.toMatchObject({
+        payout: { state: "not_read", unread_class: "read_failed" },
+        composition: null,
+        cost_evidence: null,
+      });
+      await expect(snapshotsOf(paid.id)).resolves.toStrictEqual(original);
+
+      await waitFor(2);
+
+      const repair = await firstMemberPage({
+        ...provider,
+        components: [nextDebit, revised],
+      });
+
+      expect(repair.requested).not.toHaveProperty("debit_id");
+      await record(
+        db,
+        id,
+        repair.ticket,
+        memberPage(A.account, repair.next, [revised]),
+      );
+      await expect(
+        askPayout(db, finance, paid.id, { entity: A.entity }),
+      ).resolves.toMatchObject({
+        payout: { state: "exact", difference_minor: 0 },
+        cost_evidence: { total_minor: 60 },
+      });
+      await expect(snapshotsOf(paid.id)).resolves.toMatchObject([
+        ...original,
+        { revision: 2, debit_net: -940, problems: [] },
+      ]);
+    });
+
+    it.each([
+      [-940, -941],
+      [-941, -940],
+    ])(
+      "requires a fresh debit after conflicting balance pages report %i then %i",
+      async (first, last) => {
+        const created = nowSeconds() - DAY;
+        const paid = payout({ created, amount: 941 });
+        const member = component({ created });
+        const short = debitOf(paid, -940);
+
+        const provider = {
+          components: [short, member],
+          payouts: [paid],
+          members: { [paid.id]: [member] },
+        };
+
+        await pass(provider);
+        const before = await snapshotsOf(paid.id);
+        expect(before).toMatchObject([{ problems: ["debit_differs"] }]);
+
+        await waitFor(1);
+        const initial = await start(db, id);
+        const { ticket } = initial;
+        let answer = initial;
+
+        for (const item of [debitOf(paid, first), member]) {
+          answer = await record(
+            db,
+            id,
+            ticket,
+            balancePage(A.account, nextOf(answer), [item], true),
+          );
+        }
+
+        answer = await record(
+          db,
+          id,
+          ticket,
+          balancePage(A.account, nextOf(answer), [debitOf(paid, last)]),
+        );
+
+        while (nextOf(answer).stage !== "payout_members") {
+          answer = await record(
+            db,
+            id,
+            ticket,
+            answerOf(A.account, nextOf(answer), provider),
+          );
+        }
+
+        expect.soft(answer.next).toHaveProperty("debit_id", short.id);
+        await record(
+          db,
+          id,
+          ticket,
+          memberPage(A.account, nextOf(answer), [member]),
+        );
+        await expect(
+          askPayout(db, finance, paid.id, { entity: A.entity }),
+        ).resolves.toMatchObject({
+          payout: { state: "not_read", unread_class: "read_failed" },
+          composition: null,
+          cost_evidence: null,
+        });
+        await expect(snapshotsOf(paid.id)).resolves.toStrictEqual(before);
+
+        await waitFor(2);
+
+        const repair = await firstMemberPage({
+          ...provider,
+          components: [member],
+        });
+
+        expect(repair.requested).toHaveProperty("debit_id", short.id);
+        await record(db, id, repair.ticket, {
+          ...memberPage(A.account, repair.next, [member]),
+          debit: { item: debitOf(paid), request_id: "req_after_conflict" },
+        });
+        await expect(
+          askPayout(db, finance, paid.id, { entity: A.entity }),
+        ).resolves.toMatchObject({
+          payout: { state: "exact", difference_minor: 0 },
+          cost_evidence: { total_minor: 59 },
+        });
+      },
+    );
+
     it("does not settle a corrected payout on a disputed debit omitted from the latest balance", async () => {
       const created = nowSeconds() - DAY;
       const pending = payout({ amount: 941, created, status: "pending" });
@@ -2800,11 +3064,23 @@ describe.runIf(ADMIN_URL !== "" || IN_MIGRATE_JOB)(
       await waitFor(2);
       const repair = await firstMemberPage(provider);
       expect(repair.requested).toHaveProperty("debit_id", debit.id);
+      const confirmed = { ...debit, status: "available", sha256: sha("again") };
+
       await record(db, id, repair.ticket, {
         ...memberPage(A.account, repair.next, [member]),
-        debit: { item: debit, request_id: "req_reconfirmed" },
+        debit: { item: confirmed, request_id: "req_reconfirmed" },
       });
       expect((await told(paid.id)).payout?.state).toBe("exact");
+      await expect(observationsOf(debit.id)).resolves.toHaveLength(1);
+      await expect(debitReads(paid.id)).resolves.toStrictEqual([
+        {
+          provider_request_id: "req_reconfirmed",
+          evidence_sha256: confirmed.sha256,
+          snapshot: 2,
+          component_revision: 1,
+          first_status: debit.status,
+        },
+      ]);
     });
 
     it.each([
@@ -2910,12 +3186,23 @@ describe.runIf(ADMIN_URL !== "" || IN_MIGRATE_JOB)(
         await waitFor(2);
         const repair = await firstMemberPage(provider);
         expect(repair.requested).toHaveProperty("debit_id", debit.id);
+        const confirmed = debitOf(paid);
+
         await expect(
           record(db, id, repair.ticket, {
             ...memberPage(A.account, repair.next, [member]),
-            debit: { item: debitOf(paid), request_id: "req_confirmed" },
+            debit: { item: confirmed, request_id: "req_confirmed" },
           }),
         ).resolves.toMatchObject({ outcome: "kept", unread: null, next: null });
+        await expect(debitReads(paid.id)).resolves.toStrictEqual([
+          {
+            provider_request_id: "req_confirmed",
+            evidence_sha256: confirmed.sha256,
+            snapshot: 2,
+            component_revision: paidAmount === 940 ? 1 : 2,
+            first_status: debit.status,
+          },
+        ]);
         expect((await told(paid.id)).payout).toMatchObject({
           status: "paid",
           state: "exact",

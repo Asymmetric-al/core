@@ -5,10 +5,15 @@ BEGIN;
 SET LOCAL lock_timeout = '5s';
 
 LOCK TABLE private.settlement_accounts, private.settlement_components,
-  private.settlement_snapshots IN ACCESS EXCLUSIVE MODE;
+  private.settlement_snapshots, private.settlement_debit_reads,
+  private.settlement_balance_pages IN ACCESS EXCLUSIVE MODE;
 DO $$
 BEGIN
-  IF EXISTS (SELECT 1 FROM private.settlement_components)
+  IF pg_catalog.row_security_active('private.settlement_balance_pages'::regclass)
+     OR pg_catalog.row_security_active('private.settlement_debit_reads'::regclass)
+     OR EXISTS (SELECT FROM private.settlement_balance_pages)
+     OR EXISTS (SELECT FROM private.settlement_debit_reads)
+     OR EXISTS (SELECT 1 FROM private.settlement_components)
      OR EXISTS (SELECT 1 FROM private.settlement_snapshots) THEN
     RAISE EXCEPTION 'settlement evidence is kept; repair forward instead'
       USING ERRCODE = '23514';
@@ -948,6 +953,10 @@ REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
 DROP FUNCTION private.settlement_snapshot_stale(UUID, TEXT, JSONB);
 DROP FUNCTION private.settlement_debit_ids(UUID);
 DROP FUNCTION private.settlement_listed_component(UUID, TEXT, TEXT);
+DROP FUNCTION private.settlement_debit_request(UUID);
+DROP FUNCTION private.keep_settlement_balance_page(private.settlement_accounts, JSONB, TIMESTAMPTZ);
+DROP TABLE private.settlement_debit_reads;
+DROP TABLE private.settlement_balance_pages;
 DROP FUNCTION private.keep_settlement_observations(UUID, UUID, JSONB, TEXT, BOOLEAN);
 ALTER TABLE private.settlement_snapshot_members DROP COLUMN balance_revision, DROP COLUMN declared_debit, DROP COLUMN declared_return;
 ALTER TABLE private.settlement_components DROP COLUMN from_balance, DROP COLUMN listed_for;

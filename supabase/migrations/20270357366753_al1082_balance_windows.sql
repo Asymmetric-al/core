@@ -8,8 +8,7 @@
 -- advances, keep the pins that just left the overlap once, by balance.
 -- A gap starts a new chain. A partial or duplicate reading cannot extend one.
 --
--- The two new tables start empty. A pass already in progress at upgrade
--- cannot supply the missing pages. A fresh, complete read can.
+-- The interval table starts empty. Only pages verified by AL-1081 can supply it.
 -- Recovery. One transaction. A second run after commit stops at CREATE TABLE
 -- (42P07) and changes nothing. Retry after failure. Down refuses to erase evidence.
 -- Check begins
@@ -20,42 +19,6 @@
 -- Down: rollback_20270357366753_al1082_balance_windows.sql.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
-
-CREATE TABLE private.settlement_balance_pages (
-  tenant_id UUID NOT NULL REFERENCES public.tenants (id) ON DELETE RESTRICT,
-  settlement_account_id UUID NOT NULL,
-  read_started_at TIMESTAMPTZ NOT NULL,
-  page INTEGER NOT NULL CHECK (page > 0),
-  read_from TIMESTAMPTZ,
-  read_until TIMESTAMPTZ NOT NULL,
-  has_more BOOLEAN NOT NULL,
-  observed_at TIMESTAMPTZ NOT NULL,
-  pins JSONB NOT NULL CHECK (pg_catalog.jsonb_typeof(pins) = 'array'
-    AND pg_catalog.jsonb_array_length(pins) <= 100),
-  chain_started_at TIMESTAMPTZ,
-  interval_starts JSONB CHECK (pg_catalog.jsonb_typeof(interval_starts) = 'object'),
-  earlier_pins JSONB CHECK (pg_catalog.jsonb_typeof(earlier_pins) = 'object'),
-  PRIMARY KEY (settlement_account_id, read_started_at, page, tenant_id),
-  FOREIGN KEY (tenant_id, settlement_account_id)
-    REFERENCES private.settlement_accounts (tenant_id, id) ON DELETE RESTRICT
-);
-
-COMMENT ON TABLE private.settlement_balance_pages IS
-  'Accepted balance pages, independent of any payout list. Each pin names a movement and immutable revision. Its digest is that revision’s evidence_sha256 unless the page observed a different digest.';
-COMMENT ON COLUMN private.settlement_balance_pages.chain_started_at IS
-  'Only on verified final pages. Identifies consecutive readings with no uncovered time between them.';
-COMMENT ON COLUMN private.settlement_balance_pages.interval_starts IS
-  'At read_from, the second after the preceding transfer or the first movement, per currency and balance type.';
-COMMENT ON COLUMN private.settlement_balance_pages.earlier_pins IS
-  'Pins leaving the overlap since the previous verified reading, after the last transfer in each balance. Older slices stay on their original pages.';
-
-CREATE INDEX settlement_balance_pages_completed_idx
-  ON private.settlement_balance_pages (settlement_account_id, read_started_at DESC)
-  WHERE NOT has_more;
-
-CREATE INDEX settlement_balance_pages_earlier_idx
-  ON private.settlement_balance_pages (settlement_account_id, chain_started_at, read_from)
-  WHERE earlier_pins IS NOT NULL;
 
 CREATE TABLE private.settlement_balance_windows (
   tenant_id UUID NOT NULL REFERENCES public.tenants (id) ON DELETE RESTRICT,
@@ -87,25 +50,6 @@ CREATE TABLE private.settlement_balance_windows (
 COMMENT ON TABLE private.settlement_balance_windows IS
   'One half-open interval of consecutive verified readings. Pages counts the final reading. Transfers identifies only the debits at the ending boundary. No row proves the membership of a payout.';
 
-ALTER TABLE private.settlement_balance_pages OWNER TO postgres;
-ALTER TABLE private.settlement_balance_pages ENABLE ROW LEVEL SECURITY;
-ALTER TABLE private.settlement_balance_pages FORCE ROW LEVEL SECURITY;
-REVOKE ALL ON TABLE private.settlement_balance_pages
-  FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
-GRANT SELECT, INSERT ON TABLE private.settlement_balance_pages TO tenant_guard;
-CREATE POLICY tenant_guard_isolation ON private.settlement_balance_pages
-  FOR ALL TO tenant_guard
-  USING (tenant_id = (SELECT tenant_guard.current_tenant_id()))
-  WITH CHECK (tenant_id = (SELECT tenant_guard.current_tenant_id()));
-CREATE TRIGGER settlement_balance_pages_no_mutate
-  BEFORE UPDATE OR DELETE ON private.settlement_balance_pages
-  FOR EACH ROW EXECUTE FUNCTION private.refuse_posted_fact_mutation();
-ALTER TABLE private.settlement_balance_pages ENABLE ALWAYS TRIGGER settlement_balance_pages_no_mutate;
-CREATE TRIGGER settlement_balance_pages_no_truncate
-  BEFORE TRUNCATE ON private.settlement_balance_pages
-  FOR EACH STATEMENT EXECUTE FUNCTION private.refuse_posted_fact_mutation();
-ALTER TABLE private.settlement_balance_pages ENABLE ALWAYS TRIGGER settlement_balance_pages_no_truncate;
-
 ALTER TABLE private.settlement_balance_windows OWNER TO postgres;
 ALTER TABLE private.settlement_balance_windows ENABLE ROW LEVEL SECURITY;
 ALTER TABLE private.settlement_balance_windows FORCE ROW LEVEL SECURITY;
@@ -127,98 +71,19 @@ ALTER TABLE private.settlement_balance_windows ENABLE ALWAYS TRIGGER settlement_
 
 GRANT EXECUTE ON FUNCTION private.settlement_catalog_version() TO tenant_guard;
 
-CREATE FUNCTION private.keep_settlement_balance_page(
-  p_account private.settlement_accounts, p_page JSONB, p_seen TIMESTAMPTZ)
+CREATE FUNCTION private.keep_settlement_balance_windows(p_account private.settlement_accounts)
 RETURNS VOID
 LANGUAGE plpgsql VOLATILE PARALLEL UNSAFE SECURITY INVOKER SET search_path = ''
 AS $$
 DECLARE
   v_page INTEGER := p_account.pass_pages + 1;
-  v_more BOOLEAN := (p_page ->> 'has_more')::BOOLEAN;
-  v_pins JSONB;
-  v_complete BOOLEAN;
-  v_prior RECORD;
   v_chain TIMESTAMPTZ;
   v_starts JSONB;
-  v_earlier JSONB;
 BEGIN
-  SELECT COALESCE(pg_catalog.jsonb_agg(
-           pg_catalog.jsonb_strip_nulls(pg_catalog.jsonb_build_object(
-             'id', i.id, 'revision', b.revision, 'sha256', NULLIF(i.sha256, b.evidence_sha256)))
-           ORDER BY i.id COLLATE "C"), '[]'::JSONB)
-    INTO v_pins
-    FROM pg_catalog.jsonb_to_recordset(p_page -> 'items') AS i(id TEXT, sha256 TEXT)
-    CROSS JOIN LATERAL (
-      SELECT c.revision, c.evidence_sha256 FROM private.settlement_components AS c
-       WHERE c.tenant_id = p_account.tenant_id AND c.settlement_account_id = p_account.id
-         AND c.component_id = i.id AND c.from_balance
-       ORDER BY c.revision DESC LIMIT 1
-    ) AS b;
-  IF pg_catalog.jsonb_array_length(v_pins) <> pg_catalog.jsonb_array_length(p_page -> 'items') THEN
-    RAISE EXCEPTION 'settlement_balance_observation_missing' USING ERRCODE = '22023';
-  END IF;
-
-  IF NOT v_more THEN
-    WITH pages AS MATERIALIZED (
-      SELECT p.pins FROM private.settlement_balance_pages AS p
-       WHERE p.tenant_id = p_account.tenant_id AND p.settlement_account_id = p_account.id
-         AND p.read_started_at = p_account.pass_started_at AND p.page < v_page AND p.has_more
-         AND p.read_from IS NOT DISTINCT FROM p_account.balance_from AND p.read_until = p_account.pass_until
-      UNION ALL SELECT v_pins
-    )
-    SELECT (SELECT pg_catalog.count(*) FROM pages) = v_page
-       AND pg_catalog.count(*) = pg_catalog.count(DISTINCT i.id)
-      INTO v_complete
-      FROM pages AS p CROSS JOIN LATERAL pg_catalog.jsonb_to_recordset(p.pins) AS i(id TEXT);
-  END IF;
-
-  IF v_complete THEN
-    SELECT p.read_started_at, p.read_from, p.read_until, p.chain_started_at, p.interval_starts
-      INTO v_prior FROM private.settlement_balance_pages AS p
-     WHERE p.tenant_id = p_account.tenant_id AND p.settlement_account_id = p_account.id
-       AND NOT p.has_more AND p.chain_started_at IS NOT NULL
-     ORDER BY p.read_started_at DESC LIMIT 1;
-
-    IF FOUND AND p_account.balance_from <= v_prior.read_until
-       AND (v_prior.read_from IS NULL OR v_prior.read_from <= p_account.balance_from) THEN
-      v_chain := v_prior.chain_started_at;
-      -- Only the preceding verified pass supplies [its read_from, this read_from).
-      -- A correction or omission in its overlap supersedes older observations.
-      WITH leaving AS (
-        SELECT pg_catalog.jsonb_build_array(c.currency, c.balance_type)::TEXT AS lane,
-               c.provider_created_at AS at, i.pin,
-               pg_catalog.max(c.provider_created_at) FILTER (
-                 WHERE private.settlement_component_class(c.type, c.reporting_category) = 'payout')
-                 OVER (PARTITION BY c.currency, c.balance_type) AS last_transfer
-          FROM private.settlement_balance_pages AS p
-          CROSS JOIN LATERAL pg_catalog.jsonb_array_elements(p.pins) AS i(pin)
-          JOIN private.settlement_components AS c
-            ON c.tenant_id = p.tenant_id AND c.settlement_account_id = p.settlement_account_id
-           AND c.component_id = i.pin ->> 'id' AND c.revision = (i.pin ->> 'revision')::INTEGER AND c.from_balance
-         WHERE p.tenant_id = p_account.tenant_id AND p.settlement_account_id = p_account.id
-           AND p.read_started_at = v_prior.read_started_at AND c.provider_created_at < p_account.balance_from
-           AND v_prior.read_from IS DISTINCT FROM p_account.balance_from
-      ), balances AS (
-        SELECT lane, COALESCE(last_transfer + INTERVAL '1 second',
-                 (v_prior.interval_starts ->> lane)::TIMESTAMPTZ, pg_catalog.min(at)) AS since,
-               pg_catalog.jsonb_agg(pin) FILTER (WHERE last_transfer IS NULL OR at > last_transfer) AS pins
-          FROM leaving GROUP BY lane, last_transfer
-      )
-      SELECT v_prior.interval_starts || COALESCE(pg_catalog.jsonb_object_agg(lane, since), '{}'::JSONB),
-             pg_catalog.jsonb_object_agg(lane, pins) FILTER (WHERE pins IS NOT NULL)
-        INTO v_starts, v_earlier FROM balances;
-    ELSE
-      v_chain := p_account.pass_started_at;
-      v_starts := '{}'::JSONB;
-    END IF;
-  END IF;
-
-  INSERT INTO private.settlement_balance_pages
-    (tenant_id, settlement_account_id, read_started_at, page, read_from, read_until,
-     has_more, observed_at, pins, chain_started_at, interval_starts, earlier_pins)
-  VALUES (p_account.tenant_id, p_account.id, p_account.pass_started_at, v_page,
-          p_account.balance_from, p_account.pass_until, v_more, p_seen, v_pins,
-          v_chain, v_starts, v_earlier);
+  SELECT p.chain_started_at, p.interval_starts INTO STRICT v_chain, v_starts
+    FROM private.settlement_balance_pages AS p
+   WHERE p.tenant_id = p_account.tenant_id AND p.settlement_account_id = p_account.id
+     AND p.read_started_at = p_account.pass_started_at AND p.page = v_page;
   IF v_chain IS NULL THEN
     RETURN;
   END IF;
@@ -314,9 +179,9 @@ BEGIN
 END;
 $$;
 
-REVOKE ALL ON FUNCTION private.keep_settlement_balance_page(private.settlement_accounts, JSONB, TIMESTAMPTZ)
+REVOKE ALL ON FUNCTION private.keep_settlement_balance_windows(private.settlement_accounts)
   FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION private.keep_settlement_balance_page(private.settlement_accounts, JSONB, TIMESTAMPTZ)
+GRANT EXECUTE ON FUNCTION private.keep_settlement_balance_windows(private.settlement_accounts)
   TO tenant_guard;
 
 CREATE FUNCTION private.settlement_balance_window(p_account_id UUID, p_payout_id TEXT)
@@ -381,11 +246,9 @@ DECLARE
 BEGIN
   FOR part IN SELECT * FROM (VALUES
     ('tenant_guard.record_settlement_page(uuid,uuid,uuid,jsonb)',
-$before$    v_kept := private.keep_settlement_components(
-      p_tenant_id, v_state.id, v_items, p_page ->> 'request_id');$before$,
-$after$    v_kept := private.keep_settlement_components(
-      p_tenant_id, v_state.id, v_items, p_page ->> 'request_id');
-    PERFORM private.keep_settlement_balance_page(v_state, p_page, v_now);$after$),
+$before$    PERFORM private.keep_settlement_balance_page(v_state, p_page, v_now);$before$,
+$after$    PERFORM private.keep_settlement_balance_page(v_state, p_page, v_now);
+    PERFORM private.keep_settlement_balance_windows(v_state);$after$),
     ('tenant_guard.read_payout(uuid,uuid,text,text,integer)',
 $before$             e.settlement_account_id, e.payout_id, e.snapshot_revision) END AS cost_evidence$before$,
 $after$             e.settlement_account_id, e.payout_id, e.snapshot_revision) END AS cost_evidence,

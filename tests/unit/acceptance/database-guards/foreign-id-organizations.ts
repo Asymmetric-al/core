@@ -1440,6 +1440,14 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
       fee_parts: "[]",
       evidence_sha256: hexDigest(),
     }),
+    "private.settlement_debit_reads": ({ rows }) => ({
+      settlement_account_id: rows.get("private.settlement_accounts")?.id,
+      payout_id: rows.get("private.processor_payouts")?.payout_id,
+      payout_revision: 1,
+      component_id: rows.get("private.settlement_components")?.component_id,
+      component_revision: 1,
+      evidence_sha256: hexDigest(),
+    }),
     "private.settlement_balance_pages": ({ rows }) => ({
       settlement_account_id: rows.get("private.settlement_accounts")?.id,
       page: 1,

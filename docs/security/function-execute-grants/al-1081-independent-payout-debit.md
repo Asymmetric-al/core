@@ -1,29 +1,40 @@
 ## AL-1081 independent payout debit
 
-| Function                                                                           | Security | EXECUTE grantees (exact)                |
-| ---------------------------------------------------------------------------------- | -------- | --------------------------------------- |
-| `private.keep_payout_members(uuid, uuid, text, jsonb, timestamptz)`                | INVOKER  | `postgres` (owner), `tenant_guard`      |
-| `private.keep_settlement_components(uuid, uuid, jsonb, text)`                      | INVOKER  | `postgres` (owner), `tenant_guard`      |
-| `private.keep_settlement_observations(uuid, uuid, jsonb, text, boolean)`           | INVOKER  | `postgres` (owner), `tenant_guard`      |
-| `private.keep_settlement_snapshot(uuid, uuid, text, text[], integer, timestamptz)` | INVOKER  | `postgres` (owner), `tenant_guard`      |
-| `private.settlement_debit_ids(uuid)`                                               | INVOKER  | `postgres` (owner), `tenant_guard`      |
-| `private.settlement_listed_component(uuid, text, text)`                            | INVOKER  | `postgres` (owner), `tenant_guard`      |
-| `private.settlement_next_read(uuid)`                                               | INVOKER  | `postgres` (owner), `tenant_guard`      |
-| `private.settlement_payout_composition(uuid, uuid, text, integer, text, integer)`  | DEFINER  | `postgres` (owner), `tenant_guard`      |
-| `private.settlement_payouts_to_list(uuid, jsonb)`                                  | INVOKER  | `postgres` (owner), `tenant_guard`      |
-| `private.settlement_snapshot_stale(uuid, text)`                                    | INVOKER  | `postgres` (owner), `tenant_guard`      |
-| `private.settlement_snapshot_stale(uuid, text, jsonb)`                             | INVOKER  | `postgres` (owner), `tenant_guard`      |
-| `tenant_guard.read_payout(uuid, uuid, text, text, integer)`                        | DEFINER  | `tenant_guard` (owner), `authenticated` |
-| `tenant_guard.record_settlement_page(uuid, uuid, uuid, jsonb)`                     | DEFINER  | `tenant_guard` (owner), `service_role`  |
+| Function                                                                                             | Security | EXECUTE grantees (exact)                |
+| ---------------------------------------------------------------------------------------------------- | -------- | --------------------------------------- |
+| `private.keep_payout_members(uuid, uuid, text, jsonb, timestamptz)`                                  | INVOKER  | `postgres` (owner), `tenant_guard`      |
+| `private.keep_settlement_balance_page(private.settlement_accounts, jsonb, timestamp with time zone)` | INVOKER  | `postgres` (owner), `tenant_guard`      |
+| `private.keep_settlement_components(uuid, uuid, jsonb, text)`                                        | INVOKER  | `postgres` (owner), `tenant_guard`      |
+| `private.keep_settlement_observations(uuid, uuid, jsonb, text, boolean)`                             | INVOKER  | `postgres` (owner), `tenant_guard`      |
+| `private.keep_settlement_snapshot(uuid, uuid, text, text[], integer, timestamptz)`                   | INVOKER  | `postgres` (owner), `tenant_guard`      |
+| `private.settlement_debit_ids(uuid)`                                                                 | INVOKER  | `postgres` (owner), `tenant_guard`      |
+| `private.settlement_debit_request(uuid)`                                                             | INVOKER  | `postgres` (owner), `tenant_guard`      |
+| `private.settlement_listed_component(uuid, text, text)`                                              | INVOKER  | `postgres` (owner), `tenant_guard`      |
+| `private.settlement_next_read(uuid)`                                                                 | INVOKER  | `postgres` (owner), `tenant_guard`      |
+| `private.settlement_payout_composition(uuid, uuid, text, integer, text, integer)`                    | DEFINER  | `postgres` (owner), `tenant_guard`      |
+| `private.settlement_payouts_to_list(uuid, jsonb)`                                                    | INVOKER  | `postgres` (owner), `tenant_guard`      |
+| `private.settlement_snapshot_stale(uuid, text)`                                                      | INVOKER  | `postgres` (owner), `tenant_guard`      |
+| `private.settlement_snapshot_stale(uuid, text, jsonb)`                                               | INVOKER  | `postgres` (owner), `tenant_guard`      |
+| `tenant_guard.read_payout(uuid, uuid, text, text, integer)`                                          | DEFINER  | `tenant_guard` (owner), `authenticated` |
+| `tenant_guard.record_settlement_page(uuid, uuid, uuid, jsonb)`                                       | DEFINER  | `tenant_guard` (owner), `service_role`  |
 
 Migration `20270357366750_al1081_independent_payout_debit.sql` adds
+`keep_settlement_balance_page`, `settlement_debit_request`,
 `keep_settlement_observations`, `settlement_listed_component`, `settlement_debit_ids`
 and a three-argument `settlement_snapshot_stale`. The scheduler collects the
 account’s currently named debits once and passes them to each snapshot check.
-The other nine functions retain their owners and grants. Only the latest independent
+The existing functions retain their owners and grants. Only the latest independent
 balance observation can prove the debit. For an older missing debit, the worker
 can retrieve the named transaction separately on the first page. The page
 command checks the request against the locked account before storing evidence.
+
+The worker records immutable balance pages. A pass with repeated movements
+cannot confirm a new or disputed debit. The list writer checks the same
+request as the scheduler and records each separate response in
+`private.settlement_debit_reads`, including an unchanged component.
+The receipt records the request ID when available, the observed digest
+and the payout and component revisions for the attempt. It can exist
+without a complete list. It grants no authority to settle the payout.
 
 Each payout list retains its own corrections under `listed_for`. A payout
 that names a transaction as its transfer keeps that transaction out of other

@@ -45,6 +45,205 @@ COMMENT ON COLUMN private.settlement_snapshot_members.declared_debit IS
 COMMENT ON COLUMN private.settlement_snapshot_members.declared_return IS
   'A payout named this transaction as its return. Keep the movement in the equation but never attribute it to a gift or fee.';
 
+CREATE TABLE private.settlement_balance_pages (
+  tenant_id UUID NOT NULL REFERENCES public.tenants (id) ON DELETE RESTRICT,
+  settlement_account_id UUID NOT NULL,
+  read_started_at TIMESTAMPTZ NOT NULL,
+  page INTEGER NOT NULL CHECK (page > 0),
+  read_from TIMESTAMPTZ,
+  read_until TIMESTAMPTZ NOT NULL,
+  has_more BOOLEAN NOT NULL,
+  observed_at TIMESTAMPTZ NOT NULL,
+  pins JSONB NOT NULL CHECK (pg_catalog.jsonb_typeof(pins) = 'array'
+    AND pg_catalog.jsonb_array_length(pins) <= 100),
+  chain_started_at TIMESTAMPTZ,
+  interval_starts JSONB CHECK (pg_catalog.jsonb_typeof(interval_starts) = 'object'),
+  earlier_pins JSONB CHECK (pg_catalog.jsonb_typeof(earlier_pins) = 'object'),
+  PRIMARY KEY (settlement_account_id, read_started_at, page, tenant_id),
+  FOREIGN KEY (tenant_id, settlement_account_id)
+    REFERENCES private.settlement_accounts (tenant_id, id) ON DELETE RESTRICT
+);
+
+COMMENT ON TABLE private.settlement_balance_pages IS
+  'Accepted balance pages, independent of any payout list. Each pin names a movement and immutable revision. Its digest is that revision’s evidence_sha256 unless the page observed a different digest.';
+COMMENT ON COLUMN private.settlement_balance_pages.chain_started_at IS
+  'Only on verified final pages. Identifies consecutive readings with no uncovered time between them.';
+COMMENT ON COLUMN private.settlement_balance_pages.interval_starts IS
+  'At read_from, the second after the preceding transfer or the first movement, per currency and balance type.';
+COMMENT ON COLUMN private.settlement_balance_pages.earlier_pins IS
+  'Pins leaving the overlap since the previous verified reading, after the last transfer in each balance. Older slices stay on their original pages.';
+
+CREATE INDEX settlement_balance_pages_completed_idx
+  ON private.settlement_balance_pages (settlement_account_id, read_started_at DESC)
+  WHERE NOT has_more;
+
+CREATE INDEX settlement_balance_pages_earlier_idx
+  ON private.settlement_balance_pages (settlement_account_id, chain_started_at, read_from)
+  WHERE earlier_pins IS NOT NULL;
+
+ALTER TABLE private.settlement_balance_pages OWNER TO postgres;
+ALTER TABLE private.settlement_balance_pages ENABLE ROW LEVEL SECURITY;
+ALTER TABLE private.settlement_balance_pages FORCE ROW LEVEL SECURITY;
+REVOKE ALL ON TABLE private.settlement_balance_pages
+  FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
+GRANT SELECT, INSERT ON TABLE private.settlement_balance_pages TO tenant_guard;
+CREATE POLICY tenant_guard_isolation ON private.settlement_balance_pages
+  FOR ALL TO tenant_guard
+  USING (tenant_id = (SELECT tenant_guard.current_tenant_id()))
+  WITH CHECK (tenant_id = (SELECT tenant_guard.current_tenant_id()));
+CREATE TRIGGER settlement_balance_pages_no_mutate
+  BEFORE UPDATE OR DELETE ON private.settlement_balance_pages
+  FOR EACH ROW EXECUTE FUNCTION private.refuse_posted_fact_mutation();
+ALTER TABLE private.settlement_balance_pages ENABLE ALWAYS TRIGGER settlement_balance_pages_no_mutate;
+CREATE TRIGGER settlement_balance_pages_no_truncate
+  BEFORE TRUNCATE ON private.settlement_balance_pages
+  FOR EACH STATEMENT EXECUTE FUNCTION private.refuse_posted_fact_mutation();
+ALTER TABLE private.settlement_balance_pages ENABLE ALWAYS TRIGGER settlement_balance_pages_no_truncate;
+
+-- Keep an independent retrieval even when its monetary facts already have
+-- a revision. The request and response digest belong to this list attempt.
+CREATE TABLE private.settlement_debit_reads (
+  tenant_id UUID NOT NULL REFERENCES public.tenants (id) ON DELETE RESTRICT,
+  settlement_account_id UUID NOT NULL,
+  payout_id TEXT NOT NULL,
+  payout_revision INTEGER NOT NULL,
+  list_started_at TIMESTAMPTZ NOT NULL,
+  component_id TEXT NOT NULL,
+  component_revision INTEGER NOT NULL,
+  observed_at TIMESTAMPTZ NOT NULL,
+  provider_request_id TEXT CHECK (provider_request_id ~ '^req_[A-Za-z0-9_]{1,250}$'),
+  evidence_sha256 TEXT NOT NULL CHECK (evidence_sha256 ~ '^[0-9a-f]{64}$'),
+  PRIMARY KEY (settlement_account_id, payout_id, list_started_at, tenant_id),
+  FOREIGN KEY (settlement_account_id, payout_id, payout_revision, tenant_id)
+    REFERENCES private.processor_payouts (settlement_account_id, payout_id, revision, tenant_id)
+    ON DELETE RESTRICT,
+  FOREIGN KEY (settlement_account_id, component_id, component_revision, tenant_id)
+    REFERENCES private.settlement_components (settlement_account_id, component_id, revision, tenant_id)
+    ON DELETE RESTRICT
+);
+
+COMMENT ON TABLE private.settlement_debit_reads IS
+  'One separate balance transaction response to a payout list attempt. The response alone proves neither list completion nor settlement.';
+
+ALTER TABLE private.settlement_debit_reads OWNER TO postgres;
+ALTER TABLE private.settlement_debit_reads ENABLE ROW LEVEL SECURITY;
+ALTER TABLE private.settlement_debit_reads FORCE ROW LEVEL SECURITY;
+REVOKE ALL ON TABLE private.settlement_debit_reads
+  FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
+GRANT SELECT, INSERT ON TABLE private.settlement_debit_reads TO tenant_guard;
+CREATE POLICY tenant_guard_isolation ON private.settlement_debit_reads
+  FOR ALL TO tenant_guard
+  USING (tenant_id = (SELECT tenant_guard.current_tenant_id()))
+  WITH CHECK (tenant_id = (SELECT tenant_guard.current_tenant_id()));
+CREATE TRIGGER settlement_debit_reads_no_mutate
+  BEFORE UPDATE OR DELETE ON private.settlement_debit_reads
+  FOR EACH ROW EXECUTE FUNCTION private.refuse_posted_fact_mutation();
+ALTER TABLE private.settlement_debit_reads ENABLE ALWAYS TRIGGER settlement_debit_reads_no_mutate;
+CREATE TRIGGER settlement_debit_reads_no_truncate
+  BEFORE TRUNCATE ON private.settlement_debit_reads
+  FOR EACH STATEMENT EXECUTE FUNCTION private.refuse_posted_fact_mutation();
+ALTER TABLE private.settlement_debit_reads ENABLE ALWAYS TRIGGER settlement_debit_reads_no_truncate;
+
+CREATE FUNCTION private.keep_settlement_balance_page(
+  p_account private.settlement_accounts, p_page JSONB, p_seen TIMESTAMPTZ)
+RETURNS VOID
+LANGUAGE plpgsql VOLATILE PARALLEL UNSAFE SECURITY INVOKER SET search_path = ''
+AS $$
+DECLARE
+  v_page INTEGER := p_account.pass_pages + 1;
+  v_more BOOLEAN := (p_page ->> 'has_more')::BOOLEAN;
+  v_pins JSONB;
+  v_complete BOOLEAN;
+  v_prior RECORD;
+  v_chain TIMESTAMPTZ;
+  v_starts JSONB;
+  v_earlier JSONB;
+BEGIN
+  SELECT COALESCE(pg_catalog.jsonb_agg(
+           pg_catalog.jsonb_strip_nulls(pg_catalog.jsonb_build_object(
+             'id', i.id, 'revision', b.revision, 'sha256', NULLIF(i.sha256, b.evidence_sha256)))
+           ORDER BY i.id COLLATE "C"), '[]'::JSONB)
+    INTO v_pins
+    FROM pg_catalog.jsonb_to_recordset(p_page -> 'items') AS i(id TEXT, sha256 TEXT)
+    CROSS JOIN LATERAL (
+      SELECT c.revision, c.evidence_sha256 FROM private.settlement_components AS c
+       WHERE c.tenant_id = p_account.tenant_id AND c.settlement_account_id = p_account.id
+         AND c.component_id = i.id AND c.from_balance
+       ORDER BY c.revision DESC LIMIT 1
+    ) AS b;
+  IF pg_catalog.jsonb_array_length(v_pins) <> pg_catalog.jsonb_array_length(p_page -> 'items') THEN
+    RAISE EXCEPTION 'settlement_balance_observation_missing' USING ERRCODE = '22023';
+  END IF;
+
+  IF NOT v_more THEN
+    WITH pages AS MATERIALIZED (
+      SELECT p.pins FROM private.settlement_balance_pages AS p
+       WHERE p.tenant_id = p_account.tenant_id AND p.settlement_account_id = p_account.id
+         AND p.read_started_at = p_account.pass_started_at AND p.page < v_page AND p.has_more
+         AND p.read_from IS NOT DISTINCT FROM p_account.balance_from AND p.read_until = p_account.pass_until
+      UNION ALL SELECT v_pins
+    )
+    SELECT (SELECT pg_catalog.count(*) FROM pages) = v_page
+       AND pg_catalog.count(*) = pg_catalog.count(DISTINCT i.id)
+      INTO v_complete
+      FROM pages AS p CROSS JOIN LATERAL pg_catalog.jsonb_to_recordset(p.pins) AS i(id TEXT);
+  END IF;
+
+  IF v_complete THEN
+    SELECT p.read_started_at, p.read_from, p.read_until, p.chain_started_at, p.interval_starts
+      INTO v_prior FROM private.settlement_balance_pages AS p
+     WHERE p.tenant_id = p_account.tenant_id AND p.settlement_account_id = p_account.id
+       AND NOT p.has_more AND p.chain_started_at IS NOT NULL
+     ORDER BY p.read_started_at DESC LIMIT 1;
+
+    IF FOUND AND p_account.balance_from <= v_prior.read_until
+       AND (v_prior.read_from IS NULL OR v_prior.read_from <= p_account.balance_from) THEN
+      v_chain := v_prior.chain_started_at;
+      -- Only the preceding verified pass supplies [its read_from, this read_from).
+      -- A correction or omission in its overlap supersedes older observations.
+      WITH leaving AS (
+        SELECT pg_catalog.jsonb_build_array(c.currency, c.balance_type)::TEXT AS lane,
+               c.provider_created_at AS at, i.pin,
+               pg_catalog.max(c.provider_created_at) FILTER (
+                 WHERE private.settlement_component_class(c.type, c.reporting_category) = 'payout')
+                 OVER (PARTITION BY c.currency, c.balance_type) AS last_transfer
+          FROM private.settlement_balance_pages AS p
+          CROSS JOIN LATERAL pg_catalog.jsonb_array_elements(p.pins) AS i(pin)
+          JOIN private.settlement_components AS c
+            ON c.tenant_id = p.tenant_id AND c.settlement_account_id = p.settlement_account_id
+           AND c.component_id = i.pin ->> 'id' AND c.revision = (i.pin ->> 'revision')::INTEGER AND c.from_balance
+         WHERE p.tenant_id = p_account.tenant_id AND p.settlement_account_id = p_account.id
+           AND p.read_started_at = v_prior.read_started_at AND c.provider_created_at < p_account.balance_from
+           AND v_prior.read_from IS DISTINCT FROM p_account.balance_from
+      ), balances AS (
+        SELECT lane, COALESCE(last_transfer + INTERVAL '1 second',
+                 (v_prior.interval_starts ->> lane)::TIMESTAMPTZ, pg_catalog.min(at)) AS since,
+               pg_catalog.jsonb_agg(pin) FILTER (WHERE last_transfer IS NULL OR at > last_transfer) AS pins
+          FROM leaving GROUP BY lane, last_transfer
+      )
+      SELECT v_prior.interval_starts || COALESCE(pg_catalog.jsonb_object_agg(lane, since), '{}'::JSONB),
+             pg_catalog.jsonb_object_agg(lane, pins) FILTER (WHERE pins IS NOT NULL)
+        INTO v_starts, v_earlier FROM balances;
+    ELSE
+      v_chain := p_account.pass_started_at;
+      v_starts := '{}'::JSONB;
+    END IF;
+  END IF;
+
+  INSERT INTO private.settlement_balance_pages
+    (tenant_id, settlement_account_id, read_started_at, page, read_from, read_until,
+     has_more, observed_at, pins, chain_started_at, interval_starts, earlier_pins)
+  VALUES (p_account.tenant_id, p_account.id, p_account.pass_started_at, v_page,
+          p_account.balance_from, p_account.pass_until, v_more, p_seen, v_pins,
+          v_chain, v_starts, v_earlier);
+END;
+$$;
+
+REVOKE ALL ON FUNCTION private.keep_settlement_balance_page(private.settlement_accounts, JSONB, TIMESTAMPTZ)
+  FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION private.keep_settlement_balance_page(private.settlement_accounts, JSONB, TIMESTAMPTZ)
+  TO tenant_guard;
+
 -- Each source compares with its own last observation. For a first list the
 -- matching balance row already describes the member. The converse still needs
 -- a labelled independent observation, even for identical facts.
@@ -434,9 +633,63 @@ AS $$
     ) AS d
 $$;
 
--- Ask for missing debits outside the overlap. A disputed debit also needs
--- confirmation inside it: an omitted debit may match a corrected payout
--- only by coincidence. A new independent revision this pass already suffices.
+-- Only a complete balance read with distinct transaction IDs can confirm
+-- a debit in this pass. A failed list can leave a newer debit than the last
+-- snapshot. Do not reuse it on a retry unless this pass confirms that revision.
+CREATE FUNCTION private.settlement_debit_request(p_account_id UUID)
+RETURNS TABLE (component_id TEXT, must_confirm BOOLEAN)
+LANGUAGE sql STABLE PARALLEL UNSAFE SECURITY INVOKER ROWS 1 SET search_path = ''
+AS $$
+  SELECT p.balance_transaction_id,
+         c.from_balance IS TRUE AND (
+           (n.debit_component_id, n.debit_revision) IS DISTINCT FROM (c.component_id, c.revision)
+           OR (p.amount, p.currency) IS DISTINCT FROM (n.amount, n.currency))
+    FROM private.settlement_accounts AS s
+    CROSS JOIN LATERAL (
+      SELECT k.balance_transaction_id, k.provider_created_at, k.amount, k.currency
+        FROM private.processor_payouts AS k
+       WHERE k.settlement_account_id = s.id AND k.payout_id = s.pass_payouts[1]
+       ORDER BY k.revision DESC LIMIT 1
+    ) AS p
+    LEFT JOIN LATERAL (
+      SELECT k.component_id, k.revision, k.provider_created_at, k.from_balance
+        FROM private.settlement_components AS k
+       WHERE k.settlement_account_id = s.id AND k.component_id = p.balance_transaction_id
+       ORDER BY (k.from_balance IS TRUE) DESC, k.revision DESC LIMIT 1
+    ) AS c ON TRUE
+    LEFT JOIN LATERAL (
+      SELECT k.debit_component_id, k.debit_revision, k.problems, used.amount, used.currency
+        FROM private.settlement_snapshots AS k
+        JOIN private.processor_payouts AS used
+          ON used.settlement_account_id = k.settlement_account_id
+         AND used.payout_id = k.payout_id AND used.revision = k.payout_revision
+       WHERE k.settlement_account_id = s.id AND k.payout_id = s.pass_payouts[1]
+       ORDER BY k.revision DESC LIMIT 1
+    ) AS n ON TRUE
+   WHERE s.id = p_account_id AND s.pass_stage = 'payout_members' AND s.pass_cursor IS NULL
+     AND p.balance_transaction_id ~ '^txn_[A-Za-z0-9_]{1,250}$'
+     AND CASE WHEN c.from_balance IS NOT TRUE THEN
+                COALESCE(c.provider_created_at, p.provider_created_at) < s.balance_from
+              WHEN (n.debit_component_id, n.debit_revision) IS DISTINCT FROM (c.component_id, c.revision)
+                OR 'debit_differs' = ANY(n.problems) THEN
+                NOT EXISTS (
+                  SELECT FROM private.settlement_balance_pages AS last_page
+                   WHERE last_page.settlement_account_id = s.id
+                     AND last_page.read_started_at = s.pass_started_at
+                     AND last_page.chain_started_at IS NOT NULL AND NOT last_page.has_more
+                     AND EXISTS (
+                       SELECT FROM private.settlement_balance_pages AS page
+                        WHERE page.settlement_account_id = s.id
+                          AND page.read_started_at = s.pass_started_at
+                          AND page.pins @> pg_catalog.jsonb_build_array(
+                            pg_catalog.jsonb_build_object('id', c.component_id, 'revision', c.revision))))
+              ELSE FALSE END
+$$;
+
+REVOKE ALL ON FUNCTION private.settlement_debit_request(UUID)
+  FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION private.settlement_debit_request(UUID) TO tenant_guard;
+
 CREATE OR REPLACE FUNCTION private.settlement_next_read(p_account_id UUID)
 RETURNS JSONB
 LANGUAGE sql STABLE PARALLEL UNSAFE SECURITY INVOKER SET search_path = ''
@@ -448,29 +701,8 @@ AS $$
            pg_catalog.jsonb_build_object('stage', s.pass_stage, 'payout', s.pass_payouts[1],
              'starting_after', s.pass_cursor)
            || COALESCE((
-             SELECT pg_catalog.jsonb_build_object('debit_id', p.balance_transaction_id)
-               FROM (
-                 SELECT k.balance_transaction_id, k.provider_created_at
-                   FROM private.processor_payouts AS k
-                  WHERE k.settlement_account_id = s.id AND k.payout_id = s.pass_payouts[1]
-                  ORDER BY k.revision DESC LIMIT 1
-               ) AS p
-               LEFT JOIN LATERAL (
-                 SELECT k.provider_created_at, k.from_balance, k.recorded_at
-                   FROM private.settlement_components AS k
-                  WHERE k.settlement_account_id = s.id AND k.component_id = p.balance_transaction_id
-                  ORDER BY (k.from_balance IS TRUE) DESC, k.revision DESC LIMIT 1
-               ) AS known ON TRUE
-              WHERE s.pass_cursor IS NULL
-                AND p.balance_transaction_id ~ '^txn_[A-Za-z0-9_]{1,250}$'
-                AND ((known.from_balance IS NOT TRUE
-                      AND COALESCE(known.provider_created_at, p.provider_created_at) < s.balance_from)
-                  OR (known.from_balance AND known.recorded_at < s.pass_started_at AND (
-                    SELECT n.debit_component_id = p.balance_transaction_id
-                       AND 'debit_differs' = ANY (n.problems)
-                      FROM private.settlement_snapshots AS n
-                     WHERE n.settlement_account_id = s.id AND n.payout_id = s.pass_payouts[1]
-                     ORDER BY n.revision DESC LIMIT 1)))
+             SELECT pg_catalog.jsonb_build_object('debit_id', d.component_id)
+               FROM private.settlement_debit_request(s.id) AS d
            ), '{}'::JSONB)
          ELSE
            pg_catalog.jsonb_build_object(
@@ -513,35 +745,9 @@ BEGIN
              WITH ORDINALITY AS i(item, place) ORDER BY i.place);
   v_class := CASE
     WHEN p_page ? 'unread' THEN p_page ->> 'unread'
-    -- Neither a changed payout nor a debit from an interrupted list can
-    -- resolve a disputed snapshot if the requested read returned no debit.
-    -- Keep an unchanged mismatch visible.
+    -- An unchanged mismatch can stay visible after a missing response.
     WHEN v_debit IS NULL AND p_page ->> 'starting_after' IS NULL AND EXISTS (
-      SELECT 1 FROM private.settlement_snapshots AS n
-       WHERE n.settlement_account_id = p_account_id AND n.payout_id = p_payout_id
-         AND n.debit_component_id = private.settlement_next_read(p_account_id) ->> 'debit_id'
-         AND 'debit_differs' = ANY(n.problems)
-         AND (EXISTS (
-           SELECT FROM private.processor_payouts AS used
-             CROSS JOIN LATERAL (
-               SELECT p.amount, p.currency, p.balance_transaction_id
-                 FROM private.processor_payouts AS p
-                WHERE p.settlement_account_id = n.settlement_account_id AND p.payout_id = n.payout_id
-                ORDER BY p.revision DESC LIMIT 1
-             ) AS current_payout
-            WHERE used.settlement_account_id = n.settlement_account_id
-              AND used.payout_id = n.payout_id AND used.revision = n.payout_revision
-              AND (current_payout.amount, current_payout.currency, current_payout.balance_transaction_id)
-                  IS DISTINCT FROM (used.amount, used.currency, used.balance_transaction_id))
-           OR EXISTS (
-             SELECT FROM private.settlement_components AS c
-              WHERE c.settlement_account_id = n.settlement_account_id
-                AND c.component_id = n.debit_component_id AND c.from_balance
-                AND c.revision > n.debit_revision))
-         AND NOT EXISTS (
-           SELECT FROM private.settlement_snapshots AS newer
-            WHERE newer.settlement_account_id = n.settlement_account_id
-              AND newer.payout_id = n.payout_id AND newer.revision > n.revision))
+      SELECT FROM private.settlement_debit_request(p_account_id) AS d WHERE d.must_confirm)
       THEN 'read_failed'
     WHEN v_ids && v_list.component_ids THEN 'changed'
     WHEN (v_debit ->> 'amount')::BIGINT - (v_debit ->> 'fee')::BIGINT
@@ -555,6 +761,21 @@ BEGIN
     IF v_debit IS NOT NULL THEN
       PERFORM private.keep_settlement_observations(p_tenant_id, p_account_id,
         pg_catalog.jsonb_build_array(v_debit), p_page -> 'debit' ->> 'request_id', TRUE);
+      INSERT INTO private.settlement_debit_reads
+        (tenant_id, settlement_account_id, payout_id, payout_revision, list_started_at,
+         component_id, component_revision, observed_at, provider_request_id, evidence_sha256)
+        SELECT p_tenant_id, p_account_id, p_payout_id, p.revision, v_list.started_at,
+               c.component_id, c.revision, p_now, p_page -> 'debit' ->> 'request_id', v_debit ->> 'sha256'
+          FROM private.processor_payouts AS p
+          JOIN private.settlement_components AS c
+            ON c.tenant_id = p.tenant_id AND c.settlement_account_id = p.settlement_account_id
+           AND c.component_id = p.balance_transaction_id AND c.from_balance
+         WHERE p.tenant_id = p_tenant_id AND p.settlement_account_id = p_account_id
+           AND p.payout_id = p_payout_id AND c.component_id = v_debit ->> 'id'
+         ORDER BY p.revision DESC, c.revision DESC LIMIT 1;
+      IF NOT FOUND THEN
+        RAISE EXCEPTION 'settlement_debit_observation_missing' USING ERRCODE = '22023';
+      END IF;
     END IF;
     PERFORM private.keep_settlement_components(
       p_tenant_id, p_account_id, p_page -> 'items', p_page ->> 'request_id');
@@ -1245,6 +1466,7 @@ BEGIN
     END IF;
     v_kept := private.keep_settlement_components(
       p_tenant_id, v_state.id, v_items, p_page ->> 'request_id');
+    PERFORM private.keep_settlement_balance_page(v_state, p_page, v_now);
   ELSIF v_stage = 'payout_members' THEN
     v_more := private.keep_payout_members(
       p_tenant_id, v_state.id, v_state.pass_payouts[1], p_page, v_now);
