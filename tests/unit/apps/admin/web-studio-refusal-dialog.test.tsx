@@ -6,18 +6,9 @@ import {
   fireEvent,
   render,
   screen,
-  waitFor,
   within,
 } from "@testing-library/react";
-import {
-  afterAll,
-  afterEach,
-  beforeAll,
-  assert,
-  expect,
-  test,
-  vi,
-} from "vitest";
+import { afterEach, beforeEach, assert, expect, test, vi } from "vitest";
 
 /**
  * A Web Studio REST call the server refuses (an ended session, no usable
@@ -42,17 +33,27 @@ const SCOPE = {
 const MESSAGE =
   "This page was opened for a different organization. Reload the page to continue; nothing was saved.";
 
+const saves: { address: string; body: string }[] = [];
+
 const underlyingFetch = vi.fn(
   async (input: RequestInfo | URL, init?: RequestInit) => {
-    const url = input instanceof Request ? input.url : input.toString();
+    const request = new Request(
+      input instanceof Request ? input : new URL(input, window.location.href),
+      init,
+    );
+
+    const { pathname, search } = new URL(request.url);
+    const address = `${pathname}${search}`;
 
     if (
       [
         "/web-studio/api/pages/7",
         "/web-studio/api/pages/7?autosave=true&depth=0&draft=true",
-      ].includes(url) &&
-      init?.method === "PATCH"
+      ].includes(address) &&
+      request.method === "PATCH"
     ) {
+      saves.push({ address, body: await request.text() });
+
       return Response.json(
         { message: MESSAGE, errors: [{ message: MESSAGE }] },
         {
@@ -63,14 +64,14 @@ const underlyingFetch = vi.fn(
     }
 
     if (
-      url === "/web-studio/api/pages?limit=10" &&
-      (init?.method ?? "GET") === "GET"
+      address === "/web-studio/api/pages?limit=10" &&
+      request.method === "GET"
     ) {
       return Response.json({ docs: [] });
     }
 
-    unexpected.push(url);
-    throw new Error(url);
+    unexpected.push(address);
+    throw new Error(address);
   },
 );
 
@@ -78,7 +79,10 @@ const originalFetch = window.fetch;
 
 let WebStudioDocument: typeof import("../../../../apps/admin/src/cms-ui/web-studio/shell/web-studio-document").WebStudioDocument;
 
-beforeAll(async () => {
+beforeEach(async () => {
+  vi.resetModules();
+  saves.length = 0;
+  reload.mockClear();
   // A Web Studio page: the document's scope, which the fetch wrapper reads,
   // is valid inside `/web-studio` only (slice B's segment, at the join).
   window.history.replaceState(null, "", "/web-studio/collections/pages/7");
@@ -93,15 +97,13 @@ beforeAll(async () => {
 
 afterEach(() => {
   cleanup();
+  Reflect.deleteProperty(window, Symbol.for("asym.webStudio.documentFetch"));
+  window.fetch = originalFetch;
+  vi.unstubAllGlobals();
 
   if (unexpected.length > 0) {
     throw new Error(unexpected.splice(0).join(", "));
   }
-});
-
-afterAll(() => {
-  window.fetch = originalFetch;
-  vi.unstubAllGlobals();
 });
 
 function openDocument() {
@@ -153,41 +155,41 @@ test("opens one dialog with a Reload action when a call is refused, and leaves t
 
   // A second refusal, as from a bulk action, opens no second dialog.
   await save();
+  expect(saves).toHaveLength(2);
   expect(screen.getAllByRole("alertdialog")).toHaveLength(1);
 
   fireEvent.click(screen.getByRole("button", { name: "Reload" }));
   expect(reload).toHaveBeenCalledOnce();
 });
 
-test("opens it only once in a document", async () => {
+async function dismissFirstRefusal() {
   openDocument();
   await save();
-  await waitFor(() =>
-    expect(underlyingFetch).toHaveBeenCalledWith(
-      "/web-studio/api/pages/7",
-      expect.objectContaining({
-        method: "PATCH",
-        body: "{}",
-      }),
-    ),
-  );
+  fireEvent.click(await screen.findByRole("button", { name: "Not now" }));
+  expect(screen.queryByRole("alertdialog")).toBeNull();
+}
+
+test("opens it only once in a document", async () => {
+  await dismissFirstRefusal();
+  await save();
+  const request = { address: "/web-studio/api/pages/7", body: "{}" };
+  expect(saves).toEqual([request, request]);
   expect(screen.queryByRole("alertdialog")).toBeNull();
 });
 
 // Council round 2, CR5: once the person has closed the dialog, one notice
 // stays, and refused autosaves raise no toast on every pause.
 
-test("keeps one notice with a Reload action once the dialog is closed", () => {
-  openDocument();
+test("keeps one notice with a Reload action once the dialog is closed", async () => {
+  await dismissFirstRefusal();
   const notice = screen.getByRole("status");
   expect(notice.textContent).toContain(MESSAGE);
-  reload.mockClear();
   fireEvent.click(within(notice).getByRole("button", { name: "Reload" }));
   expect(reload).toHaveBeenCalledOnce();
 });
 
 test("hands Payload a refused autosave without a message, so it raises no toast per pause; an explicit save keeps it", async () => {
-  openDocument();
+  await dismissFirstRefusal();
   let autosave: Response | undefined;
   await act(async () => {
     autosave = await window.fetch(

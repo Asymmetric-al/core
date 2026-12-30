@@ -50,6 +50,8 @@ export function openText(key: string, read: ReadText): () => void {
   };
 }
 
+export const hasOpenText = (key: string): boolean => readers.has(key);
+
 const sentTextSchema = z.looseObject({});
 
 export const comparableText = (data: Data): string =>

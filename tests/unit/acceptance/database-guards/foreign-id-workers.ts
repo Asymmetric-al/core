@@ -787,6 +787,9 @@ const WORKER_NAMED_ROW = new Map<string, string | null>(
     "check_cms_media_source.actor_id": "staff membership:user_id",
     "check_cms_media_source.asset_id": "website upload",
     "check_cms_media_source.assignment_id": "staff membership",
+    "checkout_payment_state.intake_id": "public.donations",
+    "checkout_payment_state.missionary_id": null,
+    "checkout_payment_state.user_id": "public.account_links:user_id",
     "claim_contribution_refund_attempt_locked.correction_request_id":
       "pending refund request",
     "claim_contribution_refund_attempt_locked.donation_id": "legacy donation",
@@ -895,6 +898,8 @@ const WORKER_NAMED_ROW = new Map<string, string | null>(
     "request_waiting_import.dispatch_request_id": "import waiting dispatch",
     "selected_missionary.profile_id": "missionary profile",
     "settle_import_stop.dispatch_request_id": "import chunk dispatch",
+    "signed_in_giver_starts_unnamed.missionary_id": null,
+    "signed_in_giver_starts_unnamed.user_id": "public.account_links:user_id",
     "start_backfill_donor_avatar.user_id": "public.account_links:user_id",
     "start_waiting_import.dispatch_request_id": "import waiting dispatch",
     "stop_claimed_import.dispatch_request_id": "import chunk dispatch",
@@ -960,6 +965,7 @@ const WORKER_ANCHOR_OVERRIDES = new Map<string, string>([
     "authz.selected_missionary": "p_assignment_id",
     "public.append_eve_shared_context_claim": "p_claim",
     "public.atomic_create_post_with_audit": "p_missionary_id",
+    "public.checkout_payment_state": "p_fund_id",
     "public.confirm_payment_account_onboarding": "p_snapshot",
     "public.consult_eve_approval_budget_policy": "p_actor_profile_id",
     "public.consult_eve_runtime_budget_policy": "p_session_id",
@@ -1580,9 +1586,13 @@ const bare = (parameter: Parameter) =>
   unprefixed(parameter).replace(/_ids$/, "_id");
 
 const isTenantParameter = (parameter: Parameter) =>
-  ["tenant", "tenant_id", "expected_tenant_id", "target_tenant"].includes(
-    bare(parameter),
-  );
+  [
+    "tenant",
+    "tenant_id",
+    "expected_tenant_id",
+    "target_tenant",
+    "account_organization",
+  ].includes(bare(parameter));
 
 const isGuardParameter = (parameter: Parameter) =>
   isTenantParameter(parameter) ||
@@ -1920,8 +1930,11 @@ type WorkerArgument = {
 function plainWorkerScalar(routine: Routine, parameter: Parameter) {
   if (parameter.type === "uuid") {
     if (
-      routine.name === "tenant_member_profiles" &&
-      parameter.name === "p_after_membership_id"
+      (routine.name === "tenant_member_profiles" &&
+        parameter.name === "p_after_membership_id") ||
+      ((routine.name === "checkout_payment_state" ||
+        routine.name === "signed_in_giver_starts_unnamed") &&
+        parameter.name === "p_missionary_id")
     ) {
       return null;
     }
@@ -1943,6 +1956,13 @@ function plainWorkerScalar(routine: Routine, parameter: Parameter) {
       parameter.name === "p_tenant_admin"
     ) {
       return null;
+    }
+
+    if (
+      routine.name === "checkout_payment_state" &&
+      parameter.name === "p_monthly"
+    ) {
+      return false;
     }
 
     if (
@@ -2006,6 +2026,13 @@ function plainWorkerScalar(routine: Routine, parameter: Parameter) {
   }
 
   if (parameter.type.startsWith("timestamp") || parameter.type === "date") {
+    if (
+      routine.name === "record_domain_check" &&
+      parameter.name === "p_observed_at"
+    ) {
+      return null;
+    }
+
     if (parameter.name === "p_observed_at") {
       return new Date(Date.now() - 5000);
     }
@@ -2024,6 +2051,8 @@ function plainWorkerScalar(routine: Routine, parameter: Parameter) {
       "attach_backfilled_donor_avatar.expected_legacy_url":
         "https://legacy.example.test/avatar.png",
       "check_cms_media_source.mime_type": "image/png",
+      "checkout_payment_state.key": "11111111-1111-4111-8111-111111111111",
+      "checkout_payment_state.payment_intent": null,
       "claim_correction_receipt_snapshot.kind": "email",
       "claim_import_chunk.phase": "validate",
       "cms_media_preparation.action": "begin",
@@ -3499,6 +3528,62 @@ const WORKER_CALL_SETUP = new Map<string, WorkerRoutineSetup>(
         );
       }
     },
+    "public.checkout_payment_state": async (db, organizations) => {
+      await db.query("SET LOCAL session_replication_role = replica");
+
+      try {
+        for (const organization of [organizations.north, organizations.south]) {
+          const donationId = idOf(organization, "public.donations");
+          const userId = idOf(organization, "public.account_links", "user_id");
+          const fundId = idOf(organization, "public.funds");
+
+          await db.query(
+            `UPDATE public.donations
+                SET status = 'completed',
+                    entry_surface = 'donor_account'
+              WHERE tenant_id = $1 AND id = $2`,
+            [organization.side.tenant, donationId],
+          );
+          await db.query(
+            `UPDATE public.donation_intake_requests
+                SET key_digest = encode(
+                  sha256(
+                    convert_to(
+                      'login:' || $3::text || ':' || encode(
+                        sha256(convert_to('11111111-1111-4111-8111-111111111111', 'UTF8')),
+                        'hex'
+                      ),
+                      'UTF8'
+                    )
+                  ),
+                  'hex'
+                )
+              WHERE tenant_id = $1 AND donation_id = $2`,
+            [organization.side.tenant, donationId, userId],
+          );
+          await db.query(
+            `UPDATE public.donation_intake_lines
+                SET line_number = 1,
+                    fund_id = $3,
+                    missionary_id = NULL
+              WHERE tenant_id = $1 AND donation_id = $2`,
+            [organization.side.tenant, donationId, fundId],
+          );
+        }
+      } finally {
+        await db.query("SET LOCAL session_replication_role = origin");
+      }
+    },
+    "public.signed_in_giver_starts_unnamed": async (db, organizations) => {
+      for (const organization of [organizations.north, organizations.south]) {
+        await db.query(
+          `UPDATE public.donors
+              SET giving_preferences = '{"defaultAnonymousToRecipient": true}'::jsonb
+            WHERE tenant_id = $1 AND id = $2`,
+          [organization.side.tenant, idOf(organization, "public.donors")],
+        );
+      }
+    },
     "public.claim_due_eve_engineering_monitors": async (db) => {
       await db.query(
         `UPDATE public.eve_engineering_monitor_configs
@@ -3653,6 +3738,60 @@ const WORKER_CALL_SETUP = new Map<string, WorkerRoutineSetup>(
     "public.reverse_import_chunk": setupReverseImportChunk,
     "public.settle_import_stop": setupSettleImportStop,
     "public.start_waiting_import": setupStartWaitingImport,
+    "tenant_guard.claim_eve_notification_record": async (db) => {
+      await db.query(
+        `UPDATE public.eve_notification_records
+            SET status = 'pending',
+                next_attempt_at = now() - interval '1 hour',
+                delivery_expires_at = now() + interval '1 hour',
+                lease_token = NULL,
+                lease_expires_at = NULL`,
+      );
+      await db.query(
+        `UPDATE public.eve_notification_channel_configs
+            SET enabled = true,
+                paused = false`,
+      );
+    },
+    "tenant_guard.expire_eve_audit_event": async (db) => {
+      await db.query("SET LOCAL session_replication_role = replica");
+
+      try {
+        await db.query(
+          "UPDATE public.eve_audit_events SET created_at = now() - interval '2 hours', expires_at = now() - interval '1 hour'",
+        );
+        await db.query("DELETE FROM public.eve_retention_holds");
+      } finally {
+        await db.query("SET LOCAL session_replication_role = origin");
+      }
+    },
+    "tenant_guard.expire_eve_notification_record": async (db) => {
+      await db.query("SET LOCAL session_replication_role = replica");
+
+      try {
+        await db.query(
+          `UPDATE public.eve_notification_records
+              SET status = 'delivered',
+                  created_at = now() - interval '2 hours',
+                  retention_expires_at = now() - interval '1 hour'`,
+        );
+        await db.query("DELETE FROM public.eve_retention_holds");
+      } finally {
+        await db.query("SET LOCAL session_replication_role = origin");
+      }
+    },
+    "tenant_guard.expire_eve_run_summary": async (db) => {
+      await db.query("SET LOCAL session_replication_role = replica");
+
+      try {
+        await db.query(
+          "UPDATE public.eve_run_summaries SET created_at = now() - interval '2 hours', expires_at = now() - interval '1 hour'",
+        );
+        await db.query("DELETE FROM public.eve_retention_holds");
+      } finally {
+        await db.query("SET LOCAL session_replication_role = origin");
+      }
+    },
     "tenant_guard.finish_import_file_read": async (db) => {
       await db.query(
         "UPDATE public.imports_migration_uploads SET state = 'clean' WHERE state = 'waiting'",

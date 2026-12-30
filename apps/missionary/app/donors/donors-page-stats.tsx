@@ -126,6 +126,8 @@ export function PartnerStats({
   const { pledgeFilter, setPledgeFilter } = view.filters;
   const { showMonthlyPartners } = view.actions;
   const rosterLoading = view.status.isLoading;
+  const rosterFailed = Boolean(view.status.error);
+  const loadedCount = hasMoreDonors ? `${donorRows.length}+` : donorRows.length;
   const monthlyActive = pledgeFilter === "Active";
   // Committed support comes from the same source as Home, so the two agree
   // and anonymous partners' gifts are counted.
@@ -171,7 +173,7 @@ export function PartnerStats({
     >
       <StatCard
         label="Partners"
-        value={hasMoreDonors ? `${donorRows.length}+` : donorRows.length}
+        value={rosterFailed ? "Unavailable" : loadedCount}
         detail={hasMoreDonors ? "Loaded so far" : undefined}
         loading={rosterLoading}
       />

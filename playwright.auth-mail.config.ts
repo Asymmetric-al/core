@@ -175,6 +175,7 @@ export default defineConfig({
     "**/auth-without-accounting.spec.ts",
     "**/auth-worker-not-set-up.spec.ts",
     "**/auth-members-invitations.spec.ts",
+    "**/auth-named-givers.spec.ts",
     "**/auth-sites-settings.spec.ts",
     "**/auth-resource-library.spec.ts",
     "**/auth-starting-guide.spec.ts",

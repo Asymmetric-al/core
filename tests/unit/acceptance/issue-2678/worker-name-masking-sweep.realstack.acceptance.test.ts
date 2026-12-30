@@ -945,6 +945,8 @@ const NOT_CALLED = {
 } satisfies Record<string, string>;
 
 const SERVES_NO_WORKER_NAME = {
+  "public.checkout_payment_state(text,text,uuid,uuid,boolean,uuid,uuid,uuid,text)":
+    "returns only the payment state for an individual checkout, with no names",
   "tenant_guard.count_data_import_people(uuid,uuid,jsonb)":
     "Confirm counts the people a plan can write with the selected fields omitted. It returns counts and uncertainty, with no names.",
   "tenant_guard.confirm_data_import(uuid,uuid,uuid,integer,integer,boolean,jsonb,jsonb)":
@@ -1005,8 +1007,25 @@ const SERVES_NO_WORKER_NAME = {
     "counts, dates and amounts; no name or id of anyone",
   "public.missionary_monthly_support(uuid[])":
     "counts, amounts and donor ids; no name of anyone",
+  "public.missionary_supporters(integer,integer)": "donors' names",
+  "public.missionary_supporter_names(uuid[])": "donors' names",
+  "public.missionary_supporter_requests()": "donors' names",
+  "public.missionary_supporter_gifts(uuid)":
+    "gift ids, dates and amounts; no name of anyone",
+  "public.missionary_supporter_recent_gifts()":
+    "gift and donor ids, dates and amounts; no name of anyone",
+  "public.missionary_supporter_summary(timestamp with time zone,date)":
+    "counts, dates and amounts; no name or id of anyone",
+  "public.missionary_supporter_monthly(uuid[])":
+    "counts, amounts and donor ids; no name of anyone",
+  "private.worker_named_givers(uuid,uuid,uuid[])":
+    "donor ids and dates; no name of anyone",
+  "private.worker_seen_donors(uuid,uuid,uuid[])":
+    "the donor ids it was asked about; no name of anyone",
   "private.worker_recurring_lines(uuid,uuid)":
     "line and commitment ids; no name of anyone",
+  "private.worker_monthly_support_lines(uuid,uuid)":
+    "donor and commitment ids, amounts, standings and currencies; only its owner runs it",
   "private.worker_monthly_lines(uuid,uuid)":
     "donor and commitment ids, amounts, standings and currencies; only its owner runs it",
   "public.missionary_own_tasks()": "donors' names",
