@@ -1073,6 +1073,19 @@ const SERVES_NO_WORKER_NAME = {
     "ids and rights; its audit row carries the agent's name",
   "tenant_guard.stop_agent(uuid,uuid,text)":
     "ids, a time and a cause; its audit row carries the agent's name",
+  "tenant_guard.start_agent_connection(uuid,uuid,text,text,text,text,text[],text)":
+    "ids, a program's address and name, and the names of the organization's Legal Entities",
+  "tenant_guard.check_agent_client(uuid,uuid,text)":
+    "the name a program gives itself",
+  "tenant_guard.allow_agent_connection(uuid,uuid,uuid,uuid,text[],bytea)":
+    "a program's address and a time; its audit row carries the agent's name",
+  "tenant_guard.refuse_agent_connection(uuid,uuid)": "a program's address",
+  "tenant_guard.end_agent_connection(uuid,uuid)": "an id, a time and a cause",
+  "tenant_guard.end_program_connections(uuid,text)": "two numbers",
+  "tenant_guard.stop_all_agents(uuid,text)":
+    "a number; the audit rows carry the agents' names",
+  "tenant_guard.list_agent_connections(uuid,uuid)":
+    "programs' names, and the login name of the staff member who allowed each; staff who manage members only (AL-2898, to be decided with FR-124)",
   "tenant_guard.set_account_brand(uuid,text)": "the organization's brand name",
   "tenant_guard.tenant_site_settings(uuid)": "the organization's brand name",
   "tenant_guard.tenant_site_settings_v2(uuid)": "the organization's brand name",
