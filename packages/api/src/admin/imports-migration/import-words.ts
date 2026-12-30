@@ -1129,16 +1129,14 @@ export const idsWithoutZeros = ({
 }: FoundRows & { readonly length: number }): string =>
   `${namedRows(found)} ${found.count === 1 ? "holds an ID that lost its" : "hold IDs that lost their"} leading zeros: the full IDs have ${length} digits.`;
 
-const day = new Intl.DateTimeFormat("en-US", { dateStyle: "long" });
-
 export const somebodySaid = ({
   yours,
-  at,
+  day,
 }: {
   readonly yours: boolean;
-  readonly at: string;
+  readonly day: string;
 }): string =>
-  `${yours ? "You" : "A colleague"} said on ${day.format(new Date(at))} that this is something else.`;
+  `${yours ? "You" : "A colleague"} said on ${day} that this is something else.`;
 
 export const savedChoiceIs = (saved: readonly string[]): string =>
   `Saved choice: ${saved.join(", ") || "none"}.`;
@@ -1423,6 +1421,12 @@ function zoneNamed(timeZone: string): string {
     return "UTC";
   }
 }
+
+export const dayIn = (moment: string, timeZone: string): string =>
+  new Date(moment).toLocaleDateString("en-US", {
+    dateStyle: "long",
+    timeZone: zoneNamed(timeZone),
+  });
 
 function zoneName(moment: Date, timeZone: string): string {
   const parts = new Intl.DateTimeFormat("en-US", {

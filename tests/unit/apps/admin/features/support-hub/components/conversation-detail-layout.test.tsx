@@ -134,6 +134,46 @@ afterEach(() => {
 });
 
 describe("ConversationDetail layouts", () => {
+  it("interleaves each move and its reason with the live thread without counting it as mail", async () => {
+    const { client, fetchSupport } = mountDetail("inline");
+
+    const moves = [
+      {
+        id: "move-1",
+        conversationId: conversation.id,
+        postedAt: "2026-04-15T07:00:00.000Z",
+        source: "General",
+        destination: "Finance",
+        reason: "Review payment",
+      },
+      {
+        id: "move-2",
+        conversationId: conversation.id,
+        postedAt: "2026-04-15T09:00:00.000Z",
+        source: "Finance",
+        destination: "Care",
+        reason: "Requires follow-up",
+      },
+    ];
+
+    fetchSupport.mockResolvedValueOnce(
+      Response.json({ conversation: { ...conversation, moves } }),
+    );
+    await act(() =>
+      client.refetchQueries({ queryKey: keys.conversation(conversation.id) }),
+    );
+    await screen.findByText("Requires follow-up");
+
+    const entries = screen.getAllByLabelText("Activity entry");
+    expect(entries).toHaveLength(3);
+    expect(entries[0]?.textContent).toContain("Moved from General to Finance");
+    expect(entries[0]?.textContent).toContain("Review payment");
+    expect(entries[1]?.textContent).toContain("Thread messages");
+    expect(entries[2]?.textContent).toContain("Moved from Finance to Care");
+    expect(screen.getAllByRole("button", { name: "Reply" })).toHaveLength(1);
+    expect(fetchSupport).toHaveBeenCalledOnce();
+  });
+
   it("catches up a reopened timeline when its cached header already includes the new message", async () => {
     const { client, fetchSupport, message, unmount, open } =
       mountDetail("inline");

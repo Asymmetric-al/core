@@ -127,6 +127,20 @@ export const CAPABILITY_REGISTRY = deepFreeze({
     domain: "field_accounts",
     source: "code",
   },
+  "field_accounts.manage_people": {
+    label: "Manage people on support assignments",
+    description:
+      "Record who takes part in a support assignment, and give or withdraw a missionary’s access to it.",
+    domain: "field_accounts",
+    source: "code",
+  },
+  "field_accounts.view_own": {
+    label: "View your own support account",
+    description:
+      "Open the support accounts a finance user gave this missionary access to.",
+    domain: "field_accounts",
+    source: "code",
+  },
   "crm.gift_history.manage_view_defaults": {
     label: "Manage gift history view defaults",
     description: "Set the tenant-wide default gift history views.",

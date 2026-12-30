@@ -1897,6 +1897,7 @@ export function createImportQueries({
     record: ImportRecord,
     mapping: ImportMapping | null,
     showFileName: boolean,
+    timeZone: string,
   ): Promise<
     Omit<NonNullable<ImportView["prepared"]>, "file" | "picked" | "sources">
   > => {
@@ -1918,7 +1919,13 @@ export function createImportQueries({
       mapping:
         mapping === null
           ? undefined
-          : mappingView(mapping, record, fields, subject.personId, locked),
+          : mappingView(
+              mapping,
+              record,
+              fields,
+              { personId: subject.personId, timeZone },
+              locked,
+            ),
       fields: fields.flatMap((field) =>
         locked.includes(field)
           ? []
@@ -2191,7 +2198,13 @@ export function createImportQueries({
               latestMapping?.kind === "value_saved" && {
                 hasValueChoices: true as const,
               }),
-            ...(await preparedFor(subject, record, mapping, manage.allowed)),
+            ...(await preparedFor(
+              subject,
+              record,
+              mapping,
+              manage.allowed,
+              found.time_zone,
+            )),
             file:
               file?.file &&
               fileView(
@@ -2307,7 +2320,7 @@ export function createImportQueries({
         prepares || run.allowed
           ? overridesView(
               found.confirmationMapping,
-              subject.personId,
+              { personId: subject.personId, timeZone: found.time_zone },
               prepared?.mapping,
             )
           : [],

@@ -115,6 +115,7 @@ const NAMED_ROW = new Map<string, string | null>(
     setup_intent_id: "public.recurring_pm_setups:setup_intent_id",
     site_id: "public.sites",
     source_code_id: "public.giving_source_codes",
+    source_inbox_id: "public.support_inboxes",
     source_site: "public.sites",
     staged_gift_id: "public.staged_gifts",
     target_id: "public.eve_replay_artifacts",
@@ -154,6 +155,9 @@ const NAMED_ROW = new Map<string, string | null>(
     "missionary_task_sort_key.before_id": "other task",
     "read_field_support_assignments.before":
       "private.field_support_assignments",
+    "read_field_support_people.before":
+      "private.field_support_participants:party_id",
+    "read_field_support_people.support_id": "private.field_support_assignments",
     "read_field_support_sources.after_id": "public.funds",
     "read_offered_resources.after_id": "public.workspace_resources",
     "read_workspace_resources.after_id": "public.workspace_resources",
@@ -194,6 +198,10 @@ const NAMED_ROW = new Map<string, string | null>(
     "take_over_sealed_care_case.case_id": "care case without a lead",
     "web_studio_release_fund_unavailable.release_id": "closed fund page",
     "withdraw_ministry_update.post_id": "approved update",
+    "abandon_cms_media_upload.operation_id":
+      "private.cms_media_intakes:operation_id",
+    "cms_media_uploads.operation_id": "private.cms_media_intakes:operation_id",
+    "cms_media_uploads.asset_id": "website upload",
     "admit_care_media_finalize.asset_id": "care image",
     "admit_public_media.asset_id": "approved photo",
     "approved_profile_photo_uses.asset_id": "approved photo",
@@ -225,6 +233,13 @@ const NAMED_ROW = new Map<string, string | null>(
     "decide_contribution_change_request.request_id":
       "public.contribution_correction_requests",
     "decide_follower_request.request_id": "public.follower_requests",
+    "allow_agent_connection.request_id": "authz.agent_authorization_requests",
+    "check_agent_client.request_id": "authz.agent_authorization_requests",
+    "end_agent_connection.connection_id": "authz.agent_connections",
+    "refuse_agent_connection.request_id": "authz.agent_authorization_requests",
+    "start_agent_connection.address": "public.sites:primary_domain",
+    "start_agent_connection.client_id": null,
+    "end_program_connections.client_id": "authz.agent_connections:client_id",
     "issue_operator_handoff.target_id": "public.membership_invitations",
     "operator_handoff_target.target_id": "public.membership_invitations",
     "run_local_giving_reconciliation.after": "public.donations",
@@ -372,6 +387,7 @@ const NEW_ROW_ID = new Map(
       "public.workspace_guide_disables:command_id",
     "issue_import_upload.request_id": "private.import_batches:request_id",
     "make_agent.agent_id": "authz.service_accounts",
+    "start_agent_connection.request_id": "authz.agent_authorization_requests",
     "missionary_task_command.command_id":
       "public.crm_command_logs:idempotency_key",
     "missionary_task_command.request_id": "public.crm_command_logs:request_id",
@@ -389,6 +405,8 @@ const NEW_ROW_ID = new Map(
       "public.contribution_correction_requests:request_command_id",
     "request_gift_refund.command":
       "private.posted_refund_reservations:command_id",
+    "save_field_support_person.command_id":
+      "private.field_support_participants:command_id",
     "save_workspace_guide_draft.command_id":
       "public.workspace_guides:draft_command_id",
     "save_workspace_resource_draft.command_id":
@@ -397,6 +415,8 @@ const NEW_ROW_ID = new Map(
       "public.accounting_roots:start_command_id",
     "withdraw_workspace_resource.command_id":
       "public.workspace_resource_withdrawals:command_id",
+    "start_cms_media_upload.operation_id":
+      "private.cms_media_intakes:operation_id",
     "start_data_import.operation_id": "public.imports_migration_imports:id",
     "start_data_import_upload.operation_id":
       "public.imports_migration_uploads:operation_id",
@@ -610,6 +630,10 @@ const VALUES = new Map<string, Json>(
     "list_agents.after_made_at": "2100-01-01",
     "make_agent.capabilities": ["accounting.view"],
     "make_agent.expires_at": "2100-01-01",
+    "start_agent_connection.capabilities": ["accounting.view"],
+    "start_agent_connection.challenge": "A".repeat(43),
+    "start_agent_connection.client_id": "https://client.example/metadata",
+    "start_agent_connection.redirect_uri": "https://client.example/callback",
     "set_agent_rights.capabilities": ["accounting.view"],
     "set_agent_rights.expires_at": "2100-01-01",
     "apply_posted_gift_item.action": "fund_correction",
@@ -628,6 +652,7 @@ const VALUES = new Map<string, Json>(
     "check_bank_statement.left_out": [],
     "keep_opening_file.label": "Schedule of restrictions",
     "keep_opening_file.shows": "accountant_schedule",
+    "start_cms_media_upload.sha256": "a".repeat(64),
     "start_opening_file.byte_size": 1024,
     "start_opening_file.content_type": "application/pdf",
     "start_opening_file.file_name": "opening-evidence.pdf",

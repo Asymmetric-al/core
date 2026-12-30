@@ -67,6 +67,9 @@ $function$;
 REVOKE ALL ON FUNCTION tenant_guard.import_for_assignment(public.imports_migration_imports, uuid) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION tenant_guard.import_for_assignment(public.imports_migration_imports, uuid) TO tenant_guard;
 
+GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
+SET LOCAL ROLE tenant_guard;
+
 CREATE OR REPLACE FUNCTION tenant_guard.read_data_import(p_tenant_id uuid, p_import_id uuid)
  RETURNS jsonb
  LANGUAGE plpgsql
@@ -781,6 +784,9 @@ BEGIN
          AND r.tenant_id = v_ctx.tenant_id));
 END;
 $function$;
+
+RESET ROLE;
+REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
 
 -- No reply about a file needs its name.
 CREATE OR REPLACE FUNCTION tenant_guard.describe_import_upload(p_tenant_id uuid, p_upload_id uuid)

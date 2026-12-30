@@ -304,7 +304,10 @@ export function memoryFiles(
     }
 
     if (file.read_operation_id === operation) {
-      if (sheet !== file.sheet || separator !== file.separator) {
+      if (
+        (sheet ?? file.sheet) !== file.sheet ||
+        (separator ?? file.separator) !== file.separator
+      ) {
         return undefined;
       }
 

@@ -10610,6 +10610,17 @@
       }
     },
     "site_releases": {
+      "audience": {
+        "type": "text",
+        "nullable": false,
+        "default": "'public'::text",
+        "category": "public",
+        "mission_control": "v--",
+        "donor": "---",
+        "missionary": "---",
+        "public": "v--",
+        "export": "---"
+      },
       "id": {
         "type": "uuid",
         "nullable": false,

@@ -2,7 +2,7 @@ import {
   readWebsiteSiteId,
   websiteAccountHref,
   websiteHomeName,
-} from "@asym/api/auth/website-hand-off";
+} from "@asym/api/cms/public";
 import { isCoreName } from "@asym/auth/core-names";
 import { FooterLinkSection } from "@asym/ui/components/public/footer";
 import { buttonVariants } from "@asym/ui/components/shadcn/button";

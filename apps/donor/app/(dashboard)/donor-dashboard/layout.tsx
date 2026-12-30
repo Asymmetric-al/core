@@ -14,6 +14,7 @@ import { siteConfig } from "@asym/config/site-client";
 import { SkipLink } from "@asym/ui/components/primitives/skip-link";
 import { StaffIdleLimitFromRequest } from "@asym/ui/components/staff-idle-limit-from-request";
 import { RouteMainViewTransitionBoundary } from "@asym/ui/components/view-transitions";
+import { SessionRetainedDraftProvider } from "@asym/ui/hooks";
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
 
@@ -107,8 +108,10 @@ async function DonorPortalDocument({
 
   return (
     <PortalDocument scope={scope}>
-      <StaffIdleLimitFromRequest appName={siteConfig.name} holdTypedWork />
-      {children}
+      <SessionRetainedDraftProvider>
+        <StaffIdleLimitFromRequest appName={siteConfig.name} holdTypedWork />
+        {children}
+      </SessionRetainedDraftProvider>
     </PortalDocument>
   );
 }
