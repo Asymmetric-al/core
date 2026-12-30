@@ -44,7 +44,9 @@ Each release records the version in force when it was made. An empty version mea
 
 During a deployment the database can be some minutes ahead of the application. A release made in that time carries the version of the database.
 
-To find the version of one publication, start from its `site_release.published` audit event. Its details name the publication and its releases. Visitors and signed-in browser sessions cannot read the version.
+For a completed publication, match the tenant and `intent_id` in the `site_release.published` audit event to the publication intent. Use the event’s `page_release_id` and `navigation_release_id` to read `capacity_profile` on each corresponding release with the same tenant and intent. Use those immutable releases even if a newer version is live. Visitors and signed-in browser sessions cannot read the version.
+
+When recording any operation as capacity evidence, include the exact build and its `CAPACITY_PROFILE.version` from `packages/lib/cms/capacity-profile.ts`. Keep the qualification attachment digest with the deployment evidence. During a rollout record the database version separately. A refusal or an unfinished operation has no release to look up. If the serving build is unknown, mark the application version unknown. The current profile and a later successful retry cannot establish which limits ran.
 
 ### Take the migration back
 
