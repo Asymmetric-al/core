@@ -6,9 +6,10 @@ import { clientOf } from "../issue-2552/harness";
 import { stage, turnOn } from "../issue-2557/harness";
 import type { Stage, World } from "../issue-2557/harness";
 import { memoryWorld } from "../issue-2557/memory-world";
-import { REASONS } from "../issue-2567/after-confirm-scenarios";
+import { askForRows, REASONS } from "../issue-2567/after-confirm-scenarios";
 import { knownPeople } from "../issue-2568/known-people";
 import { importRun } from "../issue-2580/import-run";
+import { viewOf } from "../issue-2580/rename-scenarios";
 import { describeResultsDownload } from "./download-scenarios";
 import { ORIGIN, rowsOfManifest } from "./file-parts";
 import { resultsOf } from "./results-file";
@@ -141,3 +142,93 @@ test("AC 8: gives 1,000,000 rows and refuses one more before anything is charged
     { facts: { rowCount: 1_000_000 } },
   ]);
 }, 120_000);
+
+const NEW_IN_ANSWERS = new Set([
+  "people_saved",
+  "rows_kept",
+  "complete",
+  "unsure",
+  "added_record_id",
+]);
+
+const asBefore = <Answer extends object>(name: string, answer: Answer) =>
+  "data" in answer && name.startsWith("read_")
+    ? {
+        ...answer,
+        data: z
+          .json()
+          .parse(
+            JSON.parse(
+              JSON.stringify(answer.data, (key, value: unknown) =>
+                NEW_IN_ANSWERS.has(key) ? undefined : value,
+              ),
+            ),
+          ),
+      }
+    : answer;
+
+const withoutThisMigration = (world: World): World => ({
+  ...world,
+  backend: async (caller, name, args) =>
+    asBefore(name, await world.backend(caller, name, args)),
+  work: {
+    ...world.work,
+    rpc: async (name, args) => asBefore(name, await world.work.rpc(name, args)),
+  },
+});
+
+test("shows a finished import from a database without this migration, with no link and no download", async () => {
+  const world = withoutThisMigration(memoryWorld());
+  await turnOn(world);
+  const s = stage(world);
+  knownPeople(s);
+  s.permissions.grant(world.personOf(world.A), "export_records", {
+    tenantId: world.A,
+  });
+  s.answers.next = ({ values }) =>
+    values.some(({ value }) => value === "Nobody")
+      ? { outcome: "refused", code: "owner_refused" }
+      : undefined;
+
+  const id = await importRun(world, s).imported([
+    { first_name: "Ana" },
+    { first_name: "Nobody" },
+  ]);
+
+  const view = await viewOf(s, id);
+  expect(view).toMatchObject({
+    summary: [
+      { code: "added", count: 1 },
+      { code: "not_added", count: 1 },
+    ],
+  });
+
+  for (const offer of ["peopleLink", "didNotComeIn", "resultsDownload"]) {
+    expect(view).not.toHaveProperty(offer);
+  }
+
+  await expect(
+    s.queries.readOutcomes(s.caller(), {
+      importId: id,
+      outcome: "added",
+      afterRow: 0,
+    }),
+  ).resolves.toMatchObject({ outcome: "found", rows: [{ row: 2 }] });
+  await expect(
+    s.queries.readRows(s.caller(), {
+      importId: id,
+      planRevision: 1,
+      group: "new",
+      afterRow: 0,
+    }),
+  ).resolves.toMatchObject({
+    outcome: "found",
+    rows: [{ row: 2 }, { row: 3 }],
+  });
+
+  const refused = { outcome: "refused", code: "rows_no_longer_kept" };
+  await expect(askForRows(world, s, id)).resolves.toMatchObject(refused);
+  await expect(
+    resultsOf(world, readPolicies).ask(s, id),
+  ).resolves.toMatchObject(refused);
+});

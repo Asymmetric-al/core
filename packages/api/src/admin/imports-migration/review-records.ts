@@ -63,8 +63,8 @@ const reviewRowSchema = matchSchema.extend({
   decision_id: z.int().positive().nullable(),
   decided_by_viewer: z.boolean().nullable(),
   outcome_code: z.enum(ROW_REASONS).catch("changed_since_check").nullable(),
-  unsure: z.boolean(),
-  added_record_id: z.guid().nullable(),
+  unsure: z.boolean().default(false),
+  added_record_id: z.guid().nullable().default(null),
   household_rows: z.int().nonnegative(),
 });
 
