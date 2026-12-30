@@ -11,6 +11,7 @@ import {
 } from "./agent-exchange-harness";
 import type { Allowed } from "./agent-exchange-harness";
 import { request } from "./agent-proof-harness";
+import { requireLocalStack } from "./local-stack";
 import { one } from "./nhi-harness";
 
 const url = process.env.WP3_TENANT_IT_URL;
@@ -23,6 +24,31 @@ test.runIf(present || process.env.GITHUB_JOB === "local-supabase")(
   () => expect(present).toBe(true),
 );
 
+test.each([
+  ["another address", "https://db.example.com", "postgres://127.0.0.1/app"],
+  ["another database", "http://127.0.0.1", "postgres://db.example.com/app"],
+  [
+    "another host behind a local address",
+    "http://127.0.0.1",
+    "postgres://127.0.0.1/app?host=db.example.com",
+  ],
+  ["a socket", "http://127.0.0.1", "postgres://127.0.0.1/app?host=%2Ftmp"],
+  ["no address", undefined, "postgres://127.0.0.1/app"],
+])("refuses %s before it connects", (_name, address, connectionString) => {
+  expect(() =>
+    requireLocalStack(address, new Client({ connectionString })),
+  ).toThrow("A disposable local Supabase stack is required");
+});
+
+test.each(["localhost", "127.0.0.1", "[::1]"])("takes %s", (host) => {
+  expect(() =>
+    requireLocalStack(
+      `http://${host}:54321`,
+      new Client({ connectionString: `postgres://${host}:54322/app` }),
+    ),
+  ).not.toThrow();
+});
+
 const digest = (bytes: Buffer) => `\\x${bytes.toString("hex")}`;
 
 describe.skipIf(!present)(
@@ -33,16 +59,7 @@ describe.skipIf(!present)(
     let fixture: Allowed | undefined;
 
     beforeAll(async () => {
-      if (
-        !url ||
-        !database ||
-        ![url, database].every((value) =>
-          ["localhost", "127.0.0.1", "[::1]"].includes(new URL(value).hostname),
-        )
-      ) {
-        throw new Error("A disposable local Supabase stack is required");
-      }
-
+      requireLocalStack(url, db);
       await db.connect();
       await db.query("BEGIN");
       fixture = await allowed(db);

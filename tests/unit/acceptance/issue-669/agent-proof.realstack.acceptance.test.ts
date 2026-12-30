@@ -41,6 +41,7 @@ import {
   refusedWith,
   renameWebsite,
   request,
+  switchOffAddressTriggers,
   websiteOf,
 } from "./agent-proof-harness";
 import type { Connected, World } from "./agent-proof-harness";
@@ -81,6 +82,7 @@ const onConnection =
 const onName =
   (set: string): Change =>
   async (db, { website }) => {
+    await switchOffAddressTriggers(db);
     await db.query(`UPDATE public.site_domains SET ${set} WHERE host = $1`, [
       website.host,
     ]);
@@ -182,6 +184,7 @@ const REFUSALS: readonly Refusal[] = [
     "credential",
     "address",
     async (db, { tenant, website }) => {
+      await switchOffAddressTriggers(db);
       const host = `b-${randomUUID()}.example`;
       await claimName(db, { tenant, site: website.site }, host);
       await db.query(
@@ -201,6 +204,7 @@ const REFUSALS: readonly Refusal[] = [
     "credential",
     "address",
     async (db, { website }) => {
+      await switchOffAddressTriggers(db);
       await db.query(
         "UPDATE public.sites SET primary_domain = NULL WHERE id = $1",
         [website.site],
@@ -212,6 +216,7 @@ const REFUSALS: readonly Refusal[] = [
     "credential",
     "address",
     async (db, { tenant, website }) => {
+      await switchOffAddressTriggers(db);
       await db.query("DELETE FROM public.site_domains WHERE host = $1", [
         website.host,
       ]);
