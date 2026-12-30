@@ -16,6 +16,9 @@ AS $$
 DECLARE
   v_tenant_id uuid;
   v_worker_id uuid;
+  v_show_party_kind boolean;
+  v_show_org_type boolean;
+  v_show_legal_name boolean;
 BEGIN
   SELECT s.out_tenant_id, s.out_worker_id
     INTO v_tenant_id, v_worker_id
@@ -25,8 +28,26 @@ BEGIN
     RAISE EXCEPTION 'Request at most 250 partners.' USING ERRCODE = '22023';
   END IF;
 
+  SELECT
+    coalesce(pg_catalog.bool_or(fp.record_type = 'parties' AND fp.field_key = 'party_kind'), false),
+    coalesce(pg_catalog.bool_or(fp.record_type = 'org_profiles' AND fp.field_key = 'org_type'), false),
+    coalesce(pg_catalog.bool_or(fp.record_type = 'org_profiles' AND fp.field_key = 'legal_name'), false)
+    INTO v_show_party_kind, v_show_org_type, v_show_legal_name
+    FROM public.field_policies AS fp
+   WHERE fp.tenant_id IS NULL
+     AND fp.surface = 'missionary'
+     AND fp.visible
+     AND fp.sensitivity_category NOT IN ('internal', 'care', 'security')
+     AND (
+       (fp.record_type = 'parties' AND fp.field_key = 'party_kind')
+       OR (fp.record_type = 'org_profiles' AND fp.field_key IN ('org_type', 'legal_name'))
+     );
+
   RETURN QUERY
-  SELECT d.id, p.party_kind, o.org_type, o.legal_name
+  SELECT d.id,
+         CASE WHEN v_show_party_kind THEN p.party_kind END,
+         CASE WHEN v_show_org_type THEN o.org_type END,
+         CASE WHEN v_show_legal_name THEN o.legal_name END
     FROM public.donors AS d
     JOIN public.parties AS p
       ON p.tenant_id = d.tenant_id AND p.id = d.party_id
@@ -130,5 +151,38 @@ REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
 
 COMMENT ON FUNCTION private.crm_first_name_agrees(text,text,text,text) IS
   'p_type takes a party kind or NULL from private.crm_match_kind. Only person or NULL can match a first name.';
+
+CREATE OR REPLACE FUNCTION private.crm_person_revision(p_donor public.donors)
+RETURNS text
+LANGUAGE sql
+STABLE
+SECURITY INVOKER
+SET search_path = ''
+AS $$
+  SELECT pg_catalog.encode(pg_catalog.sha256(pg_catalog.convert_to(
+    pg_catalog.jsonb_build_array(
+      p_donor.party_id, private.crm_present_name(p_donor), p_donor.email, p_donor.phone,
+      p_donor.address ->> 'street', p_donor.address ->> 'street2', p_donor.address ->> 'city',
+      p_donor.address ->> 'state', p_donor.address ->> 'zip', p_donor.address ->> 'country',
+      private.crm_match_kind(p_donor))::text,
+    'UTF8')), 'hex');
+$$;
+
+UPDATE public.field_policies
+   SET sensitivity_category = 'contact'
+ WHERE tenant_id IS NULL
+   AND (
+     (record_type IN ('parties', 'households', 'org_profiles') AND field_key = 'party_kind')
+     OR (record_type = 'org_profiles' AND field_key = 'org_type')
+   );
+
+UPDATE public.field_policies
+   SET visible = true
+ WHERE tenant_id IS NULL
+   AND surface = 'missionary'
+   AND (
+     (record_type = 'parties' AND field_key = 'party_kind')
+     OR (record_type = 'org_profiles' AND field_key IN ('org_type', 'legal_name'))
+   );
 
 COMMIT;

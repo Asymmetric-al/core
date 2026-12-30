@@ -703,4 +703,35 @@ describe.skipIf(!ADMIN_URL)("AL-607 relationship history", () => {
         ).rows,
       ).toEqual([{ advanced: true }]);
     }));
+
+  it.each(["repeatable read", "serializable"] as const)(
+    "refuses staff assignment eligibility checks under %s isolation",
+    async (level) => {
+      const target = await party(db, "person");
+
+      const fresh = await import("pg").then(
+        ({ Client }) => new Client({ connectionString: ADMIN_URL }),
+      );
+
+      await fresh.connect();
+
+      try {
+        await fresh.query(`begin isolation level ${level}`);
+        await fresh.query(
+          "select set_config('app.current_tenant_id',$1,true)",
+          [A],
+        );
+        await expect(
+          commands(fresh).add("staff_assignment", staff, target, "owner", true),
+        ).rejects.toMatchObject({ code: "25001" });
+        await fresh.query("rollback");
+      } finally {
+        await fresh.query("delete from parties where tenant_id=$1 and id=$2", [
+          A,
+          target,
+        ]);
+        await fresh.end();
+      }
+    },
+  );
 });

@@ -240,4 +240,78 @@ describe.skipIf(!ADMIN_URL)("AL-2279 partner facts", () => {
         ],
       });
     }));
+
+  it("enforces missionary field_policies on party_kind, org_type, and legal_name in the RPC", () =>
+    tx(async (id) => {
+      const who = caller(id, "UM", "mM", "TA");
+
+      const { donorId, partyId } = created.parse(
+        (
+          await attempt(
+            id,
+            who,
+            partner(id.TA, randomUUID(), { type: "Church" }),
+          )
+        ).r,
+      );
+
+      await db.query(
+        "update public.org_profiles set legal_name = 'Grace Chapel Legal' where tenant_id = $1 and id = $2",
+        [id.TA, partyId],
+      );
+
+      await expect(attempt(id, who, read([donorId]))).resolves.toMatchObject({
+        code: null,
+        r: [
+          {
+            donor_id: donorId,
+            party_kind: "org",
+            org_type: "church",
+            legal_name: "Grace Chapel Legal",
+          },
+        ],
+      });
+
+      await db.query(
+        `update public.field_policies
+            set visible = false
+          where tenant_id is null
+            and surface = 'missionary'
+            and record_type = 'org_profiles'
+            and field_key = 'legal_name'`,
+      );
+
+      await expect(attempt(id, who, read([donorId]))).resolves.toMatchObject({
+        code: null,
+        r: [
+          {
+            donor_id: donorId,
+            party_kind: "org",
+            org_type: "church",
+            legal_name: null,
+          },
+        ],
+      });
+
+      await db.query(
+        `update public.field_policies
+            set sensitivity_category = 'internal'
+          where tenant_id is null
+            and surface = 'missionary'
+            and ((record_type = 'parties' and field_key = 'party_kind')
+                 or (record_type = 'org_profiles' and field_key = 'org_type'))`,
+      );
+
+      await expect(attempt(id, who, read([donorId]))).resolves.toMatchObject({
+        code: null,
+        r: [
+          {
+            donor_id: donorId,
+            party_kind: null,
+            org_type: null,
+            legal_name: null,
+          },
+        ],
+      });
+    }));
 });

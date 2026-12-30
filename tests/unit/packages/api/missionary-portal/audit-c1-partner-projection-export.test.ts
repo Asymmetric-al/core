@@ -35,6 +35,8 @@ const manifest = z
     record_types: z.object({
       donors: fieldPolicies,
       missionaries: fieldPolicies,
+      parties: fieldPolicies,
+      org_profiles: fieldPolicies,
     }),
   })
   .parse(
@@ -75,6 +77,32 @@ const MISSIONARY_POLICIES = Object.entries(
   sensitivity_category: entry.category,
 }));
 
+const PARTY_POLICIES = Object.entries(manifest.record_types.parties).map(
+  ([fieldKey, entry]) => ({
+    record_type: "parties",
+    field_key: fieldKey,
+    surface: "missionary",
+    tenant_id: null,
+    visible: entry.missionary.includes("v"),
+    editable: entry.missionary.includes("e"),
+    exportable: entry.missionary.includes("x"),
+    sensitivity_category: entry.category,
+  }),
+);
+
+const ORG_PROFILE_POLICIES = Object.entries(
+  manifest.record_types.org_profiles,
+).map(([fieldKey, entry]) => ({
+  record_type: "org_profiles",
+  field_key: fieldKey,
+  surface: "missionary",
+  tenant_id: null,
+  visible: entry.missionary.includes("v"),
+  editable: entry.missionary.includes("e"),
+  exportable: entry.missionary.includes("x"),
+  sensitivity_category: entry.category,
+}));
+
 const TENANT = "11111111-1111-4111-8111-111111111111";
 const WORKER = "22222222-2222-4222-8222-222222222222";
 const PROFILE = "33333333-3333-4333-8333-333333333333";
@@ -101,7 +129,12 @@ function createCappedClient(tables: Record<string, Row[]>) {
   const strict = strictTableClient(
     {
       ...tables,
-      field_policies: [...DONOR_POLICIES, ...MISSIONARY_POLICIES],
+      field_policies: [
+        ...DONOR_POLICIES,
+        ...MISSIONARY_POLICIES,
+        ...PARTY_POLICIES,
+        ...ORG_PROFILE_POLICIES,
+      ],
     },
     { cap: POSTGREST_MAX_ROWS },
   );
