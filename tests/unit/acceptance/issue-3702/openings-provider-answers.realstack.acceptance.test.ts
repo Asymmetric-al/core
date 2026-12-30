@@ -286,6 +286,73 @@ describe.skipIf(!ADMIN_URL)(
       });
     });
 
+    it("includes a reinstatement before the opening when a charge list dates the failure earlier", async () => {
+      await inTx(db, async () => {
+        const { org, stage, gift, giftsBefore } = await withGift();
+
+        const day = (n: number) =>
+          new Date(
+            Date.parse(FIRST_MOMENT) + (n - 3) * 86_400_000,
+          ).toISOString();
+
+        const refund = {
+          object: "refund",
+          id: newId("re"),
+          charge: `ch_${randomUUID().replaceAll("-", "")}`,
+          payment_intent: stage.pi,
+          created: secondsAt(day(1)),
+          currency: "usd",
+          amount: 3123,
+        };
+
+        await told(org, "refund", "refund.updated", day(1), {
+          ...refund,
+          status: "succeeded",
+        });
+        const failed = { ...refund, status: "failed" };
+        await told(org, "refund", "refund.failed", day(5), failed);
+        await expect(giftsBefore()).resolves.toEqual([6877]);
+        await db.query("SAVEPOINT before_list");
+        await expect(opening(org)).resolves.toMatchObject(CHANGED);
+        await db.query("ROLLBACK TO SAVEPOINT before_list");
+
+        const list = await told(org, "refund", "charge.refunded", day(2), {
+          object: "charge",
+          id: refund.charge,
+          payment_intent: stage.pi,
+          amount_refunded: 0,
+          refunds: { has_more: false, data: [failed] },
+        });
+
+        expect(list.outcome).toBe("applied");
+        await role(db, null);
+
+        const { rows } = await db.query(
+          `SELECT e.entry_kind, e.amount_delta_cents::int AS cents,
+                  private.gift_change_happened_at(e) AS happened
+             FROM public.posted_gift_entries AS e
+            WHERE e.tenant_id = $1 AND e.posted_gift_id = $2
+            ORDER BY e.amount_delta_cents`,
+          [org.tenant, gift],
+        );
+
+        expect.soft(rows).toEqual([
+          {
+            entry_kind: "refund_reversal",
+            cents: -3123,
+            happened: new Date(day(1)),
+          },
+          {
+            entry_kind: "refund_reinstatement",
+            cents: 3123,
+            happened: new Date(day(2)),
+          },
+        ]);
+        await expect.soft(giftsBefore()).resolves.toEqual([10_000]);
+        await expect(opening(org)).resolves.toMatchObject(APPLIED);
+      });
+    });
+
     describe("a refund whose only message says that it succeeded", () => {
       it.each([
         [

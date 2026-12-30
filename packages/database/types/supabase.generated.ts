@@ -16425,6 +16425,7 @@ export type Database = {
       };
       site_releases: {
         Row: {
+          audience: string;
           body: NonNullable<Json>;
           content_digest: string;
           doc_id: string;
@@ -16451,6 +16452,7 @@ export type Database = {
         };
         ComputedFields: never;
         Insert: {
+          audience?: string;
           body: NonNullable<Json>;
           content_digest: string;
           doc_id: string;
@@ -16476,6 +16478,7 @@ export type Database = {
           tenant_id: string;
         };
         Update: {
+          audience?: string;
           body?: NonNullable<Json>;
           content_digest?: string;
           doc_id?: string;
@@ -19409,6 +19412,10 @@ export type Database = {
       };
     };
     Functions: {
+      abandon_cms_media_upload: {
+        Args: { p_operation_id: string | null; p_tenant_id: string };
+        Returns: string;
+      };
       abandon_eve_replay_artifact: {
         Args: { p_artifact_id: string | null };
         Returns: Json;
@@ -19709,6 +19716,17 @@ export type Database = {
           p_access_digest: string | null;
           p_address: string | null;
           p_last_month: string | null;
+        };
+        Returns: Json;
+      };
+      allow_agent_connection: {
+        Args: {
+          p_agent_id: string | null;
+          p_capabilities: string[] | null;
+          p_code_digest: string | null;
+          p_legal_entity_id: string | null;
+          p_request_id: string | null;
+          p_tenant_id: string;
         };
         Returns: Json;
       };
@@ -20373,6 +20391,14 @@ export type Database = {
         };
         Returns: Json;
       };
+      check_agent_client: {
+        Args: {
+          p_client_name: string | null;
+          p_request_id: string | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
       check_bank_statement: {
         Args: {
           p_bank_account_id: string | null;
@@ -20385,6 +20411,18 @@ export type Database = {
           p_tenant_id: string;
         };
         Returns: Json;
+      };
+      check_cms_media_source: {
+        Args: {
+          p_actor_id: string | null;
+          p_asset_id: string | null;
+          p_assignment_id: string | null;
+          p_byte_size: number | null;
+          p_mime_type: string | null;
+          p_sha256: string | null;
+          p_tenant_id: string;
+        };
+        Returns: string;
       };
       check_correction_receipt_claim_current: {
         Args: {
@@ -20657,6 +20695,26 @@ export type Database = {
         Args: { p_staged_gift_id: string | null; p_tenant_id: string };
         Returns: Json;
       };
+      cms_media_preparation: {
+        Args: {
+          p_action: string | null;
+          p_actor_id: string | null;
+          p_asset_id: string | null;
+          p_assignment_id: string | null;
+          p_attempt: number | null;
+          p_payload: Json | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
+      cms_media_uploads: {
+        Args: {
+          p_asset_id: string | null;
+          p_operation_id: string | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
       commit_import: {
         Args: {
           p_batch_id: string | null;
@@ -20765,6 +20823,15 @@ export type Database = {
           p_tenant_id: string;
         };
         Returns: Json;
+      };
+      confirm_cms_media_registration: {
+        Args: {
+          p_actor_id: string | null;
+          p_asset_id: string | null;
+          p_assignment_id: string | null;
+          p_tenant_id: string;
+        };
+        Returns: boolean;
       };
       confirm_data_import: {
         Args: {
@@ -21967,6 +22034,10 @@ export type Database = {
         };
         Returns: Json;
       };
+      end_agent_connection: {
+        Args: { p_connection_id: string | null; p_tenant_id: string };
+        Returns: Json;
+      };
       end_agent_connection_by_token: {
         Args: { p_client_id: string | null; p_digest: string | null };
         Returns: Json;
@@ -21978,6 +22049,10 @@ export type Database = {
           p_tenant_id: string;
           p_wish: string | null;
         };
+        Returns: Json;
+      };
+      end_program_connections: {
+        Args: { p_client_id: string | null; p_tenant_id: string };
         Returns: Json;
       };
       end_sealed_care_emergency: {
@@ -22725,6 +22800,10 @@ export type Database = {
       link_names_giving_history: {
         Args: { p_selector: string | null };
         Returns: boolean;
+      };
+      list_agent_connections: {
+        Args: { p_agent_id: string | null; p_tenant_id: string };
+        Returns: Json;
       };
       list_agents: {
         Args: {
@@ -25518,6 +25597,10 @@ export type Database = {
         Args: { p_attempt: number | null; p_event_id: string | null };
         Returns: Json;
       };
+      refuse_agent_connection: {
+        Args: { p_request_id: string | null; p_tenant_id: string };
+        Returns: Json;
+      };
       register_imports_source_namespace: {
         Args: {
           p_installation: string | null;
@@ -27340,6 +27423,19 @@ export type Database = {
         };
         Returns: Json;
       };
+      start_agent_connection: {
+        Args: {
+          p_address: string | null;
+          p_capabilities: string[] | null;
+          p_challenge: string | null;
+          p_client_id: string | null;
+          p_redirect_uri: string | null;
+          p_request_id: string | null;
+          p_state: string | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
       start_backfill_donor_avatar: {
         Args: {
           p_byte_size: number | null;
@@ -27366,6 +27462,17 @@ export type Database = {
           p_tenant_id: string;
         };
         Returns: string;
+      };
+      start_cms_media_upload: {
+        Args: {
+          p_byte_size: number | null;
+          p_details: Json | null;
+          p_mime_type: string | null;
+          p_operation_id: string | null;
+          p_sha256: string | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
       };
       start_data_import: {
         Args: {
@@ -27517,6 +27624,10 @@ export type Database = {
         };
         Returns: Json;
       };
+      stop_all_agents: {
+        Args: { p_reason: string | null; p_tenant_id: string };
+        Returns: Json;
+      };
       stop_claimed_import: {
         Args: {
           p_code: string | null;
@@ -27634,16 +27745,28 @@ export type Database = {
           profile_id: string;
         }[];
       };
-      support_move_conversation: {
-        Args: {
-          p_confirm_resolved?: boolean | null;
-          p_conversation_id: string | null;
-          p_destination_inbox_id: string | null;
-          p_reason: string | null;
-          p_tenant_id: string;
-        };
-        Returns: Json;
-      };
+      support_move_conversation:
+        | {
+            Args: {
+              p_confirm_resolved?: boolean | null;
+              p_conversation_id: string | null;
+              p_destination_inbox_id: string | null;
+              p_reason: string | null;
+              p_tenant_id: string;
+            };
+            Returns: Json;
+          }
+        | {
+            Args: {
+              p_confirm_resolved: boolean | null;
+              p_conversation_id: string | null;
+              p_destination_inbox_id: string | null;
+              p_reason: string | null;
+              p_source_inbox_id: string | null;
+              p_tenant_id: string;
+            };
+            Returns: Json;
+          };
       support_request_inbound_retry: {
         Args: {
           p_inbound_email_id: string | null;

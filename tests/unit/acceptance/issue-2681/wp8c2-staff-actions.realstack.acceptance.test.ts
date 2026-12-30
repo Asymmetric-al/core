@@ -3077,6 +3077,23 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
 
   type Outside = ReturnType<typeof providerRefund>;
 
+  async function releaseRead(f: PostedFixture, id: string, count: number) {
+    const item = await committed(() => queuedRefund(f, id));
+    expect(readRow(item).refundCanAbandon).toBe(true);
+
+    const decision = await committed(() =>
+      abandon(f.admin, id, parkedGeneration(item)),
+    );
+
+    expect(decision.ok, decision.message).toBe(true);
+    await expect(evidence(id)).resolves.toMatchObject({
+      state: "released",
+      status: "abandoned",
+      provider_object_id: null,
+      proof: { complete: true, count },
+    });
+  }
+
   async function releaseAfterRead(
     f: PostedFixture,
     id: string,
@@ -3090,20 +3107,27 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
       data: { outcome: "refund_read", operation_id: id },
     });
     expect(fake.requests().map((r) => r.method)).toEqual(["GET"]);
-    const item = await committed(() => queuedRefund(f, id));
-    expect(readRow(item).refundCanAbandon).toBe(true);
 
-    const decision = await committed(() =>
-      abandon(f.admin, id, parkedGeneration(item)),
+    await releaseRead(f, id, items.length);
+  }
+
+  async function releaseAfterLegacyRead(
+    f: PostedFixture,
+    id: string,
+    observed: Outside & { created: number },
+  ) {
+    const read = await committed(() => claim(db, id, 900));
+    expect(read.outcome).toBe("refund_read");
+    await committed(() =>
+      report(db, id, Number(read.attempt), {
+        result: "refund_read",
+        account: f.A.account,
+        payment_intent: f.pi,
+        complete: true,
+        refunds: [observed],
+      }),
     );
-
-    expect(decision.ok, decision.message).toBe(true);
-    await expect(evidence(id)).resolves.toMatchObject({
-      state: "released",
-      status: "abandoned",
-      provider_object_id: null,
-      proof: { complete: true, count: items.length },
-    });
+    await releaseRead(f, id, 1);
   }
 
   async function panelRefund(f: PostedFixture, amountCents: number) {
@@ -3523,7 +3547,7 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
       livemode: false,
     });
 
-    const page = (data: Outside[], total = 7000, more = true) => ({
+    const chargeTotal = (total: number) => ({
       id: charge,
       object: "charge",
       payment_intent: f.pi,
@@ -3531,6 +3555,10 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
       livemode: false,
       amount: 10_000,
       amount_refunded: total,
+    });
+
+    const page = (data: Outside[], total = 7000, more = true) => ({
+      ...chargeTotal(total),
       refunds: { data, has_more: more },
     });
 
@@ -3545,7 +3573,13 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
       return event;
     };
 
-    return { member, page, store, apply };
+    const unresolvedTotal = async (total: number, second: number) => {
+      const event = await store("charge.refunded", chargeTotal(total), second);
+      await deferRefund(event);
+      await expect(reduceRefund(event)).resolves.toBe("waiting_for_evidence");
+    };
+
+    return { member, page, store, apply, unresolvedTotal };
   }
 
   async function refundLines(f: PostedFixture, id: string) {
@@ -3568,6 +3602,251 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
     });
     await expect(refundWrites(f)).resolves.toEqual(before);
   }
+
+  async function refundableGift() {
+    return await committed(async () => {
+      const f = await fixture();
+      await enable(f.A.tenant);
+      await setPolicy(f.admin, "one_approver");
+
+      return f;
+    });
+  }
+
+  it("AL-3702: a duplicate without a date cannot make a later refund explain an older total", async () => {
+    const f = await refundableGift();
+    const { member, apply, unresolvedTotal } = chargeTimeline(f);
+    const { charge, created, ...ref } = member(4000, 3);
+
+    await unresolvedTotal(4000, 2);
+    await apply("refund.updated", { ...ref, charge }, 5);
+    await apply("refund.created", { ...ref, created }, 3);
+    await expect(refundRoom(f)).resolves.toBe(2000);
+
+    await apply("refund.updated", { ...ref, charge }, 4);
+    await expect(booked(f)).resolves.toMatchObject({
+      confirmed: 1,
+      refunded: 4000,
+    });
+    await checkLimit(f, 2000, 2001);
+  });
+
+  it("AL-3702: a later charge-only confirmation cannot erase a refund's creation time", async () => {
+    const f = await refundableGift();
+    const { member, apply, unresolvedTotal } = chargeTimeline(f);
+    const { charge, created, ...ref } = member(4000, 3);
+
+    await unresolvedTotal(4000, 2);
+    await apply("refund.updated", { ...ref, charge }, 4);
+    await expect.soft(refundRoom(f)).resolves.toBe(6000);
+    await apply("refund.updated", { ...ref, created }, 5);
+    await expect.soft(refundRoom(f)).resolves.toBe(2000);
+    await apply("refund.updated", { ...ref, charge }, 6);
+    await expect(booked(f)).resolves.toMatchObject({
+      confirmed: 1,
+      refunded: 4000,
+    });
+    await checkLimit(f, 2000, 2001);
+  });
+
+  async function failSparseRefund(f: PostedFixture, ref: Outside) {
+    const failure = await deliver(
+      f,
+      "refund.failed",
+      { ...ref, status: "failed" },
+      Math.floor(Date.now() / 1000),
+    );
+
+    await deferRefund(failure);
+    await expect(reduceRefund(failure)).resolves.toBe("applied");
+    await expect(booked(f)).resolves.toMatchObject({ refunded: 0 });
+  }
+
+  it.each([
+    ["a later creation time", 2000, 6000],
+    ["another charge", 2000, 6000],
+    ["an older worker that discarded charge IDs", 6000, 6000],
+    ["a matching charge but no date", 6000, 10_000],
+    ["a matching charge and date", 6000, 10_000],
+  ] as const)(
+    "AL-3702: a sparse refund and a provider read with %s",
+    async (conflict, beforeFailure, room) => {
+      const f = await committed(() => fixture());
+      const op = await committed(() => parkRefund(f, 3000));
+      const { member, apply, unresolvedTotal } = chargeTimeline(f);
+
+      const { charge, created, ...ref } = member(
+        4000,
+        conflict === "a later creation time" ? 3 : 1,
+      );
+
+      const observed = {
+        ...ref,
+        ...(conflict !== "a matching charge but no date" && { created }),
+        charge:
+          conflict === "another charge"
+            ? `ch_${randomUUID().replaceAll("-", "")}`
+            : charge,
+      };
+
+      await unresolvedTotal(4000, 2);
+
+      await (conflict === "an older worker that discarded charge IDs"
+        ? releaseAfterLegacyRead(f, op, { ...ref, created })
+        : releaseAfterRead(f, op, [observed]));
+
+      await apply("refund.updated", ref, 5);
+      await expect(booked(f)).resolves.toMatchObject({ refunded: 4000 });
+      await expect.soft(refundRoom(f)).resolves.toBe(beforeFailure);
+
+      await failSparseRefund(f, ref);
+      await checkLimit(f, room, room + 1);
+    },
+  );
+
+  it.each(["with", "without"] as const)(
+    "AL-3702: a complete read can corroborate the single refund it adopted after a sparse success fails (%s a creation time)",
+    async (timing) => {
+      const f = await committed(() => fixture());
+      const op = await committed(() => parkRefund(f, 4000));
+      const { member, apply, unresolvedTotal } = chargeTimeline(f);
+      const { charge, created, ...ref } = member(4000, 1, op);
+      const details = timing === "with" ? { charge, created } : { charge };
+      await unresolvedTotal(4000, 2);
+
+      const fake = createStripeProviderFake();
+      fake.script(refundPage([{ ...ref, ...details }]));
+      await committed(() => runWorker(db, op, fake));
+      await expect(evidence(op)).resolves.toMatchObject({
+        state: "confirmed",
+        status: "linked",
+        proof: {
+          complete: true,
+          count: 1,
+          refund: { id: ref.id, ...details },
+        },
+      });
+
+      await apply("refund.updated", ref, 5);
+      await expect(refundRoom(f)).resolves.toBe(6000);
+      await failSparseRefund(f, ref);
+      await expect(refundRoom(f)).resolves.toBe(10_000);
+    },
+  );
+
+  it.each([
+    [6, 2],
+    [2, 6],
+  ] as const)(
+    "AL-3702: a complete list cannot override an earlier failure (failure order %i then %i)",
+    async (first, second) => {
+      const f = await refundableGift();
+      const { member, page, apply, store, unresolvedTotal } = chargeTimeline(f);
+      const paid = member(4000, 1);
+      const failed = { ...paid, status: "failed" };
+      await apply("refund.created", paid, 1);
+      await apply("refund.failed", failed, first);
+      await apply("refund.failed", failed, second);
+      await unresolvedTotal(7000, 3);
+      await expect(refundRoom(f)).resolves.toBe(3000);
+
+      const list = await store("charge.refunded", page([paid], 4000, false), 4);
+      await deferRefund(list);
+      await expect
+        .soft(reduceRefund(list))
+        .resolves.toBe("waiting_for_evidence");
+      await expect(booked(f)).resolves.toMatchObject({ refunded: 0 });
+      await checkLimit(f, 3000, 3001);
+    },
+  );
+
+  it("AL-3702: restores the older hold when a delayed failure invalidates an accepted complete list", async () => {
+    const f = await refundableGift();
+    const { member, page, apply, unresolvedTotal } = chargeTimeline(f);
+    const paid = member(4000, 1);
+    const failed = { ...paid, status: "failed" };
+    await apply("refund.created", paid, 1);
+    await apply("refund.failed", failed, 6);
+    await unresolvedTotal(7000, 3);
+    await expect(refundRoom(f)).resolves.toBe(7000);
+
+    await apply("charge.refunded", page([paid], 4000, false), 4);
+    await expect(refundRoom(f)).resolves.toBe(10_000);
+
+    await apply("refund.failed", failed, 2);
+    await expect(booked(f)).resolves.toMatchObject({
+      refunded: 0,
+      facts: [10_000, 6000, 10_000],
+    });
+    await checkLimit(f, 3000, 3001);
+  });
+
+  it.each([
+    "other charge",
+    "later creation",
+    "other status",
+    "different sum",
+  ] as const)(
+    "keeps the cash hold when a sparse success has a conflicting read or failure: %s",
+    async (variant) => {
+      const f = await committed(() => fixture());
+      const op = await committed(() => parkRefund(f, 3000));
+      const ref = providerRefund(f, null, 4000);
+      const charge = `ch_${randomUUID().replaceAll("-", "")}`;
+      const second = 1_700_000_000;
+
+      const snapshot = await deliver(
+        f,
+        "charge.refunded",
+        {
+          object: "charge",
+          id: charge,
+          payment_intent: f.pi,
+          currency: "usd",
+          amount_refunded: variant === "different sum" ? 5000 : 4000,
+        },
+        second,
+      );
+
+      await deferRefund(snapshot);
+      await expect(reduceRefund(snapshot)).resolves.toBe(
+        "waiting_for_evidence",
+      );
+      await releaseAfterRead(
+        f,
+        op,
+        variant === "other status"
+          ? [ref, { ...providerRefund(f, null, 1000), status: "failed" }]
+          : [ref],
+      );
+
+      await committed(() =>
+        signed(f, "refund", ref.id, "succeeded", ref.amount),
+      );
+      await expect(booked(f)).resolves.toMatchObject({ refunded: 4000 });
+
+      const failure = await deliver(
+        f,
+        "refund.failed",
+        {
+          ...ref,
+          status: "failed",
+          ...(variant === "other charge" && {
+            charge: `ch_${randomUUID().replaceAll("-", "")}`,
+          }),
+          ...(variant === "later creation" && { created: second + 1 }),
+        },
+        second + 10,
+      );
+
+      await deferRefund(failure);
+      await expect(reduceRefund(failure)).resolves.toBe("applied");
+      await expect(booked(f)).resolves.toMatchObject({ refunded: 0 });
+      const room = variant === "different sum" ? 5000 : 6000;
+      await expect.soft(refundRoom(f)).resolves.toBe(room);
+      await refuseWithoutWork(f, room + 1);
+    },
+  );
 
   it.each([
     ["on page", "failed", 0],

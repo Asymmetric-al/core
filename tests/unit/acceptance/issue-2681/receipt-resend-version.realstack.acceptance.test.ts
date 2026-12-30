@@ -29,6 +29,7 @@ import {
   asCaller,
   attempt,
   claimEvent,
+  endClean,
   outcomeOf,
   person,
   requiredFixture,
@@ -142,8 +143,11 @@ describe.skipIf(!ADMIN_URL)(
     afterEach(verifyTransport);
 
     afterAll(async () => {
-      await db.end();
-      vi.unstubAllGlobals();
+      try {
+        await endClean(db);
+      } finally {
+        vi.unstubAllGlobals();
+      }
     });
 
     async function commit<T>(action: () => Promise<T>) {

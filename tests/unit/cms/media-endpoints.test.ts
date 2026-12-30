@@ -62,6 +62,7 @@ const store = vi.hoisted(() => {
 
   return {
     ...custody,
+    receiptError: "",
     register:
       vi.fn<
         typeof import("../../../apps/admin/src/cms/ports/service-port").registerMediaRecord
@@ -89,7 +90,23 @@ vi.mock("@supabase/ssr", () => ({
             data: { session: store.session ? { user: { id: USER } } : null },
           }),
         },
-        rpc: async () => ({ data: null, error: null }),
+        rpc: async () => ({
+          data: store.rows
+            .filter((row) => row.id === ASSET && row.tenant_id === TENANT_A)
+            .map((row) => ({
+              assetId: row.id,
+              status: row.status,
+              reason: null,
+              operationId: null,
+              registered: false,
+              startedAt: new Date().toISOString(),
+              resumeUntil: null,
+              details: null,
+              byteSize: 1024,
+              mimeType: "image/jpeg",
+            })),
+          error: store.receiptError ? { code: store.receiptError } : null,
+        }),
         from: (table: string) => {
           const filters: CustodyRead = { table };
 
@@ -162,15 +179,14 @@ beforeAll(async () => {
 }, 60_000);
 
 beforeEach(() => {
+  store.receiptError = "";
   store.session = true;
   store.rows = [];
   store.readError = null;
   store.headers = {};
   store.reads = [];
   store.register.mockReset();
-  store.register.mockImplementation(
-    async (_payload: unknown, input: { id: string }) => ({ id: input.id }),
-  );
+  store.register.mockImplementation(async (_payload, input) => ({ ...input }));
   store.remove.mockReset();
   store.remove.mockResolvedValue(undefined);
 });
@@ -213,6 +229,68 @@ async function call(handler: Handler, ...args: Parameters<typeof makeReq>) {
 }
 
 describe("the media library's registration and removal under /web-studio/api (WP6 rest, pull request 2)", () => {
+  it.each([
+    ["42501", 403],
+    ["08006", 503],
+  ] as const)(
+    "returns the upload check refusal for %s before writing",
+    async (code, status) => {
+      store.rows = [{ id: ASSET, tenant_id: TENANT_A, status: "ready" }];
+      store.receiptError = code;
+      await expect(
+        call(register, { assetId: ASSET, alt: "Photo" }),
+      ).resolves.toEqual({
+        status,
+        body: { error: "We can’t check your uploads right now." },
+      });
+      expect(store.register).not.toHaveBeenCalled();
+    },
+  );
+
+  it("acknowledges the library details only if the record still matches what the editor saw", async () => {
+    store.rows = [{ id: ASSET, tenant_id: TENANT_A, status: "ready" }];
+    const saved = { alt: "Edited", credit: null, folder: null };
+    const choice = { assetId: ASSET, alt: "Original", saved };
+    store.register.mockResolvedValueOnce({ id: ASSET, ...saved });
+    await expect(call(register, choice)).resolves.toMatchObject({
+      status: 200,
+    });
+    store.register.mockResolvedValueOnce({
+      id: ASSET,
+      ...saved,
+      alt: "Newer edit",
+    });
+    await expect(call(register, choice)).resolves.toMatchObject({
+      status: 409,
+      body: { original: { alt: "Newer edit" }, requested: saved },
+    });
+  });
+
+  it("confirms a picture whose library text was made longer than an upload may declare", async () => {
+    store.rows = [{ id: ASSET, tenant_id: TENANT_A, status: "ready" }];
+
+    const edited = {
+      alt: "a".repeat(501),
+      credit: "c".repeat(600),
+      folder: null,
+    };
+
+    const uploaded = { alt: "Original", credit: null, folder: null };
+    store.register.mockResolvedValue({ id: ASSET, ...edited });
+    await expect(
+      call(register, { assetId: ASSET, ...uploaded, saved: edited }),
+    ).resolves.toMatchObject({ status: 200 });
+    await expect(
+      call(register, { assetId: ASSET, ...uploaded }),
+    ).resolves.toMatchObject({
+      status: 409,
+      body: { original: edited, requested: uploaded },
+    });
+    await expect(
+      call(register, { assetId: ASSET, ...edited }),
+    ).resolves.toMatchObject({ status: 400 });
+  });
+
   it("shows containment or deletion in the editor only for the selected organization's own library asset", async () => {
     const { readMediaEditorStatus } =
       await import("../../../apps/admin/src/cms/tenancy/core-session");
@@ -295,6 +373,11 @@ describe("the media library's registration and removal under /web-studio/api (WP
         id: ASSET,
         tenant_id: TENANT_A,
       }),
+      expect.objectContaining({
+        table: "media_assets",
+        id: ASSET,
+        tenant_id: TENANT_A,
+      }),
     ]);
     expect(store.headers).toMatchObject({
       "x-asym-tenant": TENANT_A,
@@ -357,6 +440,30 @@ describe("the media library's registration and removal under /web-studio/api (WP
       503,
     );
     expect(store.register).not.toHaveBeenCalled();
+  });
+
+  it("shows the saved and submitted details when another edit won, without replacing either", async () => {
+    store.rows = [{ id: ASSET, tenant_id: TENANT_A, status: "ready" }];
+    const original = { alt: "Saved", credit: "Editor", folder: null };
+    const requested = { alt: "Typed", credit: null, folder: "Village" };
+
+    store.register.mockResolvedValueOnce({ id: ASSET, ...original });
+    await expect(
+      call(register, { assetId: ASSET, ...requested }),
+    ).resolves.toMatchObject({ status: 409, body: { original, requested } });
+  });
+
+  it("never confirms a library write if deletion won during registration", async () => {
+    store.rows = [{ id: ASSET, tenant_id: TENANT_A, status: "ready" }];
+    store.register.mockImplementationOnce(async (_payload, input) => {
+      store.rows = [{ id: ASSET, tenant_id: TENANT_A, status: "deleted" }];
+
+      return { ...input };
+    });
+
+    await expect(
+      call(register, { assetId: ASSET, alt: "Image" }),
+    ).resolves.toMatchObject({ status: 409 });
   });
 
   it("answers a registration the service port refuses without claiming success", async () => {

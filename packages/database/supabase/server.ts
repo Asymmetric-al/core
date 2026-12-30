@@ -1,5 +1,4 @@
 import { createServerClient } from "@supabase/ssr";
-import { createClient as createSessionlessClient } from "@supabase/supabase-js";
 import { cookies, headers } from "next/headers";
 
 import { requestScopeHeaders } from "../request-scope-headers";
@@ -110,24 +109,4 @@ export async function readSessionSignal(): Promise<string | null> {
   }
 
   return await sessionSignalOfCookies(policy, (await cookies()).getAll());
-}
-
-export function createAnonymousClient(
-  transport: { fetch?: typeof fetch } = {},
-) {
-  const { url, key } = getSupabasePublicConfig();
-
-  if (!url || !key) {
-    return null;
-  }
-
-  const options: SupabaseClientOptions<"public"> = {
-    auth: { autoRefreshToken: false, persistSession: false },
-  };
-
-  if (transport.fetch !== undefined) {
-    options.global = { fetch: transport.fetch };
-  }
-
-  return createSessionlessClient<Database>(url, key, options);
 }
