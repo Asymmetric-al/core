@@ -8,6 +8,7 @@ import {
   rulesSchema,
 } from "./column-schemas";
 import type { SentRules } from "./column-schemas";
+import { LEFT_OUT_REASONS, PROPOSED_AS } from "./column-labels";
 import { outcomeCode } from "./outcome-codes";
 import type { OutcomeCode } from "./outcome-codes";
 import type { ReviewGroup } from "./plan-groups";
@@ -153,7 +154,12 @@ const columnSchema = z.object({
   empty: z.boolean(),
   refused: refusedColumnSchema.optional(),
   proposed: z.string().nullable(),
+  proposedAs: z.enum(PROPOSED_AS).optional(),
+  restrictionField: z.string().optional(),
+  examples: z.array(z.string()).readonly().optional(),
   field: z.string().nullable(),
+  chosen: z.boolean().optional(),
+  reason: z.enum(LEFT_OUT_REASONS).optional(),
   fromAddressService: z.boolean().optional(),
   rules: rulesSchema.optional(),
   found: findingsSchema.optional(),
@@ -235,6 +241,7 @@ const REFUSALS = {
   needs_fixing: "rows_need_fixing",
   needs_decision: "rows_need_decision",
   nothing_to_add: "nothing_to_add",
+  nothing_editable: "nothing_editable",
   other_import_running: "other_import_running",
   source_not_found: "source_not_named",
 } as const satisfies Readonly<Record<string, OutcomeCode>>;
@@ -248,6 +255,7 @@ const refusedSchema = z.object({
     "needs_fixing",
     "needs_decision",
     "nothing_to_add",
+    "nothing_editable",
     "other_import_running",
     "source_not_found",
   ]),
@@ -271,17 +279,43 @@ const waitsForSchema = z.object({
 
 export type WaitsFor = Readonly<z.output<typeof waitsForSchema>>;
 
+const peopleSchema = z.object({
+  new: count,
+  updates: count,
+  uncertain: z.boolean().optional(),
+  source_conflict: z.boolean().optional(),
+});
+
 const foundSchema = z.object({
   outcome: z.literal("found"),
   import: importSchema,
   time_zone: z.string(),
   waits_for: waitsForSchema.nullable(),
-  people: z.object({ new: count, updates: count }).nullable(),
+  people: peopleSchema.nullable(),
   check_opened: z.boolean(),
   mapping: mappingSchema.nullable(),
+  left_out_fields: z.array(
+    z.discriminatedUnion("reason_code", [
+      z.object({
+        field_key: z.string(),
+        reason_code: z.literal("confirmer_cannot_edit"),
+      }),
+      z.object({
+        field_key: z.string(),
+        reason_code: z.literal("right_ended"),
+        first_row: z.int().positive(),
+      }),
+    ]),
+  ),
 });
 
 export type FoundImport = Readonly<z.output<typeof foundSchema>>;
+
+const writableSchema = z.object({
+  outcome: z.literal("found"),
+  tenant_id: z.guid(),
+  people: peopleSchema.extend({ not_writable: count }),
+});
 
 const contentSchema = z.object({
   outcome: z.literal("found"),
@@ -408,6 +442,7 @@ export function createImportRecords(client: RpcClient, tenantId: string) {
       target: EditTarget,
       planRevision: number,
       mayWait: boolean,
+      leftOutFields: readonly string[],
     ) =>
       own(
         answered(
@@ -418,6 +453,7 @@ export function createImportRecords(client: RpcClient, tenantId: string) {
               ...edit(target),
               p_plan_revision: planRevision,
               p_may_wait: mayWait,
+              p_left_out_fields: [...leftOutFields],
             }),
           ),
         ),
@@ -436,6 +472,27 @@ export function createImportRecords(client: RpcClient, tenantId: string) {
           ),
         ),
       ),
+
+    countWritable: async (
+      importId: string,
+      leftOutFields: readonly string[],
+    ): Promise<z.output<typeof writableSchema> | Refused> => {
+      const answer = answered(
+        writableSchema,
+        await client.rpc(
+          "count_data_import_people",
+          rpcArgs("count_data_import_people", {
+            p_tenant_id: tenantId,
+            p_import_id: importId,
+            p_left_out_fields: [...leftOutFields],
+          }),
+        ),
+      );
+
+      return answer.outcome === "found" && answer.tenant_id !== tenantId
+        ? refuse("unexpected_failure")
+        : answer;
+    },
 
     readPlan: async (importId: string, planRevision: number) =>
       answered(

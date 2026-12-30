@@ -40,6 +40,7 @@ export {
   NOT_PERMITTED_TEXT,
   OUTCOME_UNKNOWN_TEXT,
   SECURITY_LEVELS,
+  workerSchema,
   type AliasSource,
   type AliasWarning,
   type FundName,

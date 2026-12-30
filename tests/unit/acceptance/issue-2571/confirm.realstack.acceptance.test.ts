@@ -122,6 +122,7 @@ describe.skipIf(!ADMIN_URL)("#2571 Confirm on a real database", () => {
         p_plan_revision: plan,
         p_expected_revision: revision,
         p_may_wait: true,
+        p_left_out_fields: [],
       });
 
   const check =
@@ -201,6 +202,66 @@ describe.skipIf(!ADMIN_URL)("#2571 Confirm on a real database", () => {
       await expect(runsOf(id)).resolves.toEqual([{ plan: "1" }]);
     });
 
+    it("two people confirm with different fields left out on two connections", async () => {
+      const { world, s, id, revision, member } = await reviewed(["Fresh"]);
+      const colleague = await addMember(db, world.A, { admin: true });
+      const firstId = randomUUID();
+
+      const press =
+        (who: Member, fields: string[], operationId = randomUUID()): Step =>
+        async (client) =>
+          await callAs(client, who, "confirm_data_import", {
+            p_tenant_id: world.A,
+            p_operation_id: operationId,
+            p_import_id: id,
+            p_plan_revision: 1,
+            p_expected_revision: revision,
+            p_may_wait: true,
+            p_left_out_fields: fields,
+          });
+
+      const both = await race(
+        press(colleague, ["email"], firstId),
+        press(member, []),
+      );
+
+      expect.soft(both).toMatchObject([RECORDED, CHANGED]);
+      await db.query("begin");
+
+      try {
+        for (const other of [["not_in_plan_at_all"], ["email", "email"]]) {
+          const result = await press(member, other)(db);
+          expect.soft(result).toEqual(CHANGED);
+        }
+
+        for (const ask of [
+          press(member, ["email"]),
+          press(colleague, ["email"], firstId),
+        ]) {
+          await expect(ask(db)).resolves.toMatchObject({
+            data: { outcome: "existing" },
+          });
+        }
+      } finally {
+        await db.query("rollback");
+      }
+
+      s.answers.mayEdit = (field) => field !== "last_name";
+
+      const secondPress = await s.commands.confirm(s.caller(), {
+        importId: id,
+        operationId: randomUUID(),
+        expectedRevision: revision,
+        planRevision: 1,
+        notWritten: [],
+      });
+
+      expect
+        .soft(secondPress)
+        .toMatchObject({ outcome: "refused", code: "changed_elsewhere" });
+      await expect(runsOf(id)).resolves.toEqual([{ plan: "1" }]);
+    });
+
     it("a decision and Confirm: a decision that the page didn't show is never carried out", async () => {
       const { s, id, member, world } = await reviewed(["Mailbox", "Fresh"]);
       const colleague = await addMember(db, world.A, { admin: true });
@@ -260,6 +321,7 @@ describe.skipIf(!ADMIN_URL)("#2571 Confirm on a real database", () => {
           p_plan_revision: 1,
           p_expected_revision: now.revision,
           p_may_wait: true,
+          p_left_out_fields: [],
         }),
       ).resolves.toEqual({ code: "22023", message: "operation_id_is_used" });
       await db.query("commit");
@@ -419,6 +481,7 @@ describe.skipIf(!ADMIN_URL)("#2571 Confirm on a real database", () => {
       "p_plan_revision",
       "p_expected_revision",
       "p_may_wait",
+      "p_left_out_fields",
     ];
 
     expect(rows).toEqual([

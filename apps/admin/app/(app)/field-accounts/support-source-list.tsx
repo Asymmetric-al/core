@@ -1,10 +1,5 @@
 "use client";
 
-import {
-  Alert,
-  AlertDescription,
-  AlertTitle,
-} from "@asym/ui/components/shadcn/alert";
 import { Button } from "@asym/ui/components/shadcn/button";
 import {
   Item,
@@ -15,34 +10,16 @@ import {
   ItemTitle,
 } from "@asym/ui/components/shadcn/item";
 import { Skeleton } from "@asym/ui/components/shadcn/skeleton";
-import { AlertCircle } from "lucide-react";
 import type { ReactNode } from "react";
 
 import { runDetached } from "../_lib/route-guards";
 import { tellApart } from "../_lib/tell-apart";
 import { isNoAccess } from "./field-accounts-api";
+import { ReadProblem } from "./read-problem";
 import { kindInWords } from "./support-source-words";
 
 import type { SupportSourcesReading } from "./use-support-sources";
 import type { SupportSource } from "@asym/api/field-accounts/support-source-answer";
-
-function ReadProblem({
-  title,
-  description,
-  warning = false,
-}: {
-  title: string;
-  description: string;
-  warning?: boolean;
-}) {
-  return (
-    <Alert variant={warning ? "warning" : "destructive"}>
-      <AlertCircle aria-hidden="true" />
-      <AlertTitle>{title}</AlertTitle>
-      <AlertDescription>{description}</AlertDescription>
-    </Alert>
-  );
-}
 
 export function SourcesReading({
   reading: { query, sources, showMore, ended },

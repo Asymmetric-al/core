@@ -43,6 +43,15 @@ const MIXED: readonly Row[] = [
 
 const HIDDEN = "hidden from the person who started it";
 
+const hide = ({ answers }: Stage, id: string) => {
+  const { sight } = answers;
+
+  answers.sight = (person, viewer) =>
+    person === id
+      ? { sight: "hidden" }
+      : (sight?.(person, viewer) ?? { sight: "hidden" });
+};
+
 const guards = [
   [
     "a member of staff",
@@ -56,17 +65,7 @@ const guards = [
       answers.deceased = (person) => person === id;
     },
   ],
-  [
-    HIDDEN,
-    ({ answers }: Stage, id: string) => {
-      const { sight } = answers;
-
-      answers.sight = (person, viewer) =>
-        person === id
-          ? { sight: "hidden" }
-          : (sight?.(person, viewer) ?? { sight: "hidden" });
-    },
-  ],
+  [HIDDEN, hide],
 ] as const;
 
 export function describeBound(
@@ -589,14 +588,36 @@ export function describeBound(
         return id;
       };
 
+      it("starts no job when the only chosen person is hidden before Confirm", async () => {
+        const id = await chooseAna();
+        const requests = await world.work.requests();
+        hide(s, idOf("Ana"));
+
+        await expect(pressConfirm(s, id)).resolves.toEqual({
+          outcome: "refused",
+          code: "no_writable_rows",
+        });
+        await expect(world.work.requests()).resolves.toEqual(requests);
+        expect(s.crm.asked).toEqual([]);
+        expect(bindings.saved()).toEqual([]);
+        await expect(stored(id)).resolves.toEqual([]);
+      });
+
       it.each(
         guards.flatMap(([who, protect]) =>
           ["Ana", "Anna"].map((name) => [name, who, protect] as const),
         ),
       )("writes nothing when %s becomes %s", async (name, who, protect) => {
         const id = await chooseAna();
+        const confirmed = await pressConfirm(s, id);
+
+        if (confirmed.outcome === "refused" || confirmed.job === undefined) {
+          throw new Error("Confirm gave no job");
+        }
+
         protect(s, idOf(name));
-        await run(id);
+        await sendJob(confirmed.job, s.planBox.dispatcher);
+        await drain(world.work, importJob(), s.planBox);
 
         expect(s.crm.asked).toEqual([]);
         expect(bindings.saved()).toEqual([]);

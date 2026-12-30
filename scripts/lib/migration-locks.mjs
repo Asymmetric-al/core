@@ -198,6 +198,8 @@ export const LARGE_TABLES = Object.freeze({
     "one row per organization and day, kept as evidence of the retention sweep",
   "public.imports_migration_sweep_findings":
     "one row per change of what the retention sweep answers for an import, kept as evidence",
+  "public.imports_migration_left_out_fields":
+    "at most one row per field of an import, kept as run evidence",
   "public.imports_migration_row_duplicates":
     "one row per person an import added after an uncertain match, kept as run evidence",
 });

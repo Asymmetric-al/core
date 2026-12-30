@@ -52,6 +52,19 @@ const FIELD_ACCOUNT_CALLS = {
       "p_correlation_id",
     ],
   },
+  read_field_support_people: {
+    sql: "SELECT public.read_field_support_people(p_tenant_id => $1, p_support_id => $2, p_before => $3) AS r",
+    names: ["p_tenant_id", "p_support_id", "p_before"],
+  },
+  save_field_support_person: {
+    sql: `SELECT public.save_field_support_person(
+            p_tenant_id => $1, p_request => $2, p_command_id => $3, p_correlation_id => $4) AS r`,
+    names: ["p_tenant_id", "p_request", "p_command_id", "p_correlation_id"],
+  },
+  read_own_support_accounts: {
+    sql: "SELECT public.read_own_support_accounts(p_tenant_id => $1) AS r",
+    names: ["p_tenant_id"],
+  },
   read_field_support_sources: {
     sql: `SELECT public.read_field_support_sources(
             p_tenant_id => $1, p_legal_entity_id => $2, p_list => $3,
@@ -86,6 +99,9 @@ const fieldAccountCall = z.enum([
   "read_field_accounts_doorway",
   "read_field_support_assignments",
   "create_field_support_assignment",
+  "read_field_support_people",
+  "save_field_support_person",
+  "read_own_support_accounts",
   "read_field_support_sources",
   "set_field_support_source",
 ]);

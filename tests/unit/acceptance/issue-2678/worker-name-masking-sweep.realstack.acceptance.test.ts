@@ -26,6 +26,7 @@ import {
   maskedWords,
   organizationFundName,
   recurringSql,
+  supportSql,
   sweepFixtureSql,
   sweepIds,
   workerNames,
@@ -807,6 +808,23 @@ const READERS = {
           )(org, x),
       ),
   },
+  "tenant_guard.read_field_support_people(uuid,uuid,uuid)": {
+    audience: "public",
+    calls: asStaff(
+      (o) =>
+        `select public.read_field_support_people(${t(o)}, '${ids[o].supportAssignment}', null) as r`,
+      { capability: "field_accounts.view_assignments" },
+      staffWorkerNames,
+    ),
+    cross: (org, x) =>
+      [t(x), t(org)].flatMap((tenant) =>
+        crossAs(
+          { kind: "staff", role: "finance" },
+          () =>
+            `select public.read_field_support_people(${tenant}, '${ids[x].supportAssignment}', null) as r`,
+        )(org, x),
+      ),
+  },
   "tenant_guard.read_field_support_sources(uuid,uuid,text,uuid,text,text,uuid)":
     {
       audience: "public",
@@ -884,7 +902,9 @@ const NOT_CALLED = {
 } satisfies Record<string, string>;
 
 const SERVES_NO_WORKER_NAME = {
-  "tenant_guard.confirm_data_import(uuid,uuid,uuid,integer,integer,boolean)":
+  "tenant_guard.count_data_import_people(uuid,uuid,jsonb)":
+    "Confirm counts the people a plan can write with the selected fields omitted. It returns counts and uncertainty, with no names.",
+  "tenant_guard.confirm_data_import(uuid,uuid,uuid,integer,integer,boolean,jsonb)":
     "the import's own record; asks tenant_guard.running_heavy_job only whether an import runs",
   "public.worker_public_display_name(text,text,text)":
     "a pure function of the names it is given",
@@ -1021,6 +1041,8 @@ const SERVES_NO_WORKER_NAME = {
     "a legal entity's name",
   "tenant_guard.read_field_support_assignments(uuid,uuid)":
     "the names finance staff gave support assignments, for finance staff and administrators only, and legal entities' names",
+  "tenant_guard.read_own_support_accounts(uuid)":
+    "legal entities' names and currencies of the caller's own support accounts; no name of anyone",
   "tenant_guard.create_field_support_assignment(uuid,uuid,text,text,bigint,boolean,uuid,uuid)":
     "ids and a currency, never the name it was given",
   "tenant_guard.set_field_support_source(uuid,uuid,uuid,jsonb,uuid,uuid)":
@@ -1053,6 +1075,19 @@ const SERVES_NO_WORKER_NAME = {
     "ids and rights; its audit row carries the agent's name",
   "tenant_guard.stop_agent(uuid,uuid,text)":
     "ids, a time and a cause; its audit row carries the agent's name",
+  "tenant_guard.start_agent_connection(uuid,uuid,text,text,text,text,text[],text)":
+    "ids, a program's address and name, and the names of the organization's Legal Entities",
+  "tenant_guard.check_agent_client(uuid,uuid,text)":
+    "the name a program gives itself",
+  "tenant_guard.allow_agent_connection(uuid,uuid,uuid,uuid,text[],bytea)":
+    "a program's address and a time; its audit row carries the agent's name",
+  "tenant_guard.refuse_agent_connection(uuid,uuid)": "a program's address",
+  "tenant_guard.end_agent_connection(uuid,uuid)": "an id, a time and a cause",
+  "tenant_guard.end_program_connections(uuid,text)": "two numbers",
+  "tenant_guard.stop_all_agents(uuid,text)":
+    "a number; the audit rows carry the agents' names",
+  "tenant_guard.list_agent_connections(uuid,uuid)":
+    "programs' names, and the login name of the staff member who allowed each; staff who manage members only (AL-2898, to be decided with FR-124)",
   "tenant_guard.set_account_brand(uuid,text)": "the organization's brand name",
   "tenant_guard.tenant_site_settings(uuid)": "the organization's brand name",
   "tenant_guard.tenant_site_settings_v2(uuid)": "the organization's brand name",
@@ -1202,6 +1237,7 @@ describe.skipIf(!ADMIN_URL)(
           ...recurringSql(o),
           ...commentSql(o),
           ...booksSql(o),
+          ...supportSql(o),
         ]) {
           await db.query(sql);
         }
