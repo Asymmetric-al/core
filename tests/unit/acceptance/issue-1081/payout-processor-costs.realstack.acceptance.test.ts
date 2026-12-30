@@ -359,12 +359,20 @@ describe.runIf(ADMIN_URL !== "" || IN_MIGRATE_JOB)(
         });
 
         const before = await detail(paid.id);
+        await role(db, null);
 
+        const gift = await db.query<{ id: string }>(
+          `SELECT id FROM public.donations
+           WHERE tenant_id = $1 AND stripe_payment_intent_id = $2`,
+          [A.tenant, movement.payment_intent],
+        );
+
+        expect(gift.rows).toHaveLength(1);
         expect(before).toMatchObject({
           composition: {
             funds: [{ name: "Relief", gifts_minor: 1000 }],
             transaction_fees_minor: 59,
-            transactions: [{ contribution_id: expect.any(String) }],
+            transactions: [{ contribution_id: gift.rows[0]?.id }],
           },
           cost_evidence: { total_minor: 59 },
         });
@@ -621,6 +629,39 @@ describe.runIf(ADMIN_URL !== "" || IN_MIGRATE_JOB)(
           transaction_fees_minor: 59,
         },
         cost_evidence: { total_minor: 59 },
+      });
+    });
+
+    it("keeps a pinned payout return out of fees after a payout stops naming it", async () => {
+      const paid = payout({ amount: 941 });
+
+      const { failed, original } = failedPayout(
+        "txn_return",
+        paid.created - DAY,
+      );
+
+      const movement = { ...payoutReturn(failed.id), id: "txn_return" };
+      const fee = { ...ownFee(-941, movement.created), id: movement.id };
+      const components = [debitOf(failed), debitOf(paid), original, movement];
+      const members = { [failed.id]: [original], [paid.id]: [fee] };
+      await keep({ components, payouts: [failed, paid], members });
+      await keep({
+        components,
+        payouts: [{ ...failed, failure_balance_transaction: null }, paid],
+        members,
+      });
+      await expect(readCosts([movement.id])).resolves.toMatchObject([
+        { state: "transfer", cost_minor: null },
+      ]);
+      await expect(detail(paid.id)).resolves.toMatchObject({
+        payout: { state: "exact", transaction_count: 1, difference_minor: 0 },
+        composition: {
+          funds: [],
+          own_fees_minor: 0,
+          transaction_fees_minor: 0,
+          other: [{ class: null, count: 1, amount_minor: 941 }],
+          transactions: [{ class: null, reason: "identity_differs" }],
+        },
       });
     });
 

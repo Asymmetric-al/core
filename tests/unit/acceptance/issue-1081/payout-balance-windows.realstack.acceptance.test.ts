@@ -581,6 +581,49 @@ describe.runIf(ADMIN_URL !== "" || IN_MIGRATE_JOB)(
       }
     });
 
+    it("keeps a manual balance window when the provider gives only the same payout ID", async () => {
+      const paid = payout({ created: at, automatic: false, amount: 941 });
+      const debit = debitOf(paid);
+      const credit = component({ created: at - 1 });
+      await keep({ components: [debit, credit], payouts: [paid] });
+
+      const unexpanded = {
+        ...debit,
+        source_kind: null,
+        source_livemode: null,
+        sha256: "d".repeat(64),
+      };
+
+      await keep({ components: [unexpanded, credit], payouts: [paid] });
+      await expect(history()).resolves.toHaveLength(2);
+      await expect(detail(paid.id)).resolves.toMatchObject({
+        balance_window: { movement_count: 2, net_minor: 0 },
+      });
+    });
+
+    it.each([
+      ["a different payout", { source_id: "po_other", source_kind: null }],
+      ["no payout ID", { source_id: null, source_kind: null }],
+      ["a conflicting source type", { source_kind: "charge" }],
+    ])(
+      "hides a manual window when its latest debit names %s",
+      async (_why, change) => {
+        const paid = payout({ created: at, automatic: false });
+        const debit = debitOf(paid);
+        await keep({ components: [debit], payouts: [paid] });
+        await expect(detail(paid.id)).resolves.toMatchObject({
+          balance_window: { movement_count: 1 },
+        });
+        await keep({
+          components: [{ ...debit, ...change }],
+          payouts: [paid],
+        });
+        await expect(detail(paid.id)).resolves.toMatchObject({
+          balance_window: null,
+        });
+      },
+    );
+
     it("retires the displayed interval when a later complete reading omits the same debit", async () => {
       const paid = payout({ created: at, automatic: false });
       const activity = component({ created: at - 1 });

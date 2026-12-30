@@ -337,7 +337,8 @@ AS $$
        ORDER BY c.revision DESC LIMIT 1
     ) AS b
     WHERE b.currency = p.currency AND b.source_id = p_payout_id
-      AND b.source_kind = 'payout' AND private.settlement_component_class(b.type, b.reporting_category) = 'payout'
+      AND (b.source_kind IS NULL OR b.source_kind = 'payout')
+      AND private.settlement_component_class(b.type, b.reporting_category) = 'payout'
   )
   SELECT pg_catalog.jsonb_build_object(
            'mode', w.mode, 'currency', w.currency, 'balance_type', w.balance_type,

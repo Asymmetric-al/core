@@ -434,9 +434,9 @@ AS $$
     ) AS d
 $$;
 
--- Outside the overlap, ask once on the first page for a missing debit or one
--- the latest snapshot still disputes. Its independent date outranks a list
--- date, which outranks the payout date. Legacy IDs may name other objects.
+-- Ask for missing debits outside the overlap. A disputed debit also needs
+-- confirmation inside it: an omitted debit may match a corrected payout
+-- only by coincidence. A new independent revision this pass already suffices.
 CREATE OR REPLACE FUNCTION private.settlement_next_read(p_account_id UUID)
 RETURNS JSONB
 LANGUAGE sql STABLE PARALLEL UNSAFE SECURITY INVOKER SET search_path = ''
@@ -456,20 +456,21 @@ AS $$
                   ORDER BY k.revision DESC LIMIT 1
                ) AS p
                LEFT JOIN LATERAL (
-                 SELECT k.provider_created_at, k.from_balance
+                 SELECT k.provider_created_at, k.from_balance, k.recorded_at
                    FROM private.settlement_components AS k
                   WHERE k.settlement_account_id = s.id AND k.component_id = p.balance_transaction_id
                   ORDER BY (k.from_balance IS TRUE) DESC, k.revision DESC LIMIT 1
                ) AS known ON TRUE
               WHERE s.pass_cursor IS NULL
                 AND p.balance_transaction_id ~ '^txn_[A-Za-z0-9_]{1,250}$'
-                AND COALESCE(known.provider_created_at, p.provider_created_at) < s.balance_from
-                AND (known.from_balance IS NOT TRUE OR (
-                  SELECT n.debit_component_id = p.balance_transaction_id
-                     AND 'debit_differs' = ANY (n.problems)
-                    FROM private.settlement_snapshots AS n
-                   WHERE n.settlement_account_id = s.id AND n.payout_id = s.pass_payouts[1]
-                   ORDER BY n.revision DESC LIMIT 1))
+                AND ((known.from_balance IS NOT TRUE
+                      AND COALESCE(known.provider_created_at, p.provider_created_at) < s.balance_from)
+                  OR (known.from_balance AND known.recorded_at < s.pass_started_at AND (
+                    SELECT n.debit_component_id = p.balance_transaction_id
+                       AND 'debit_differs' = ANY (n.problems)
+                      FROM private.settlement_snapshots AS n
+                     WHERE n.settlement_account_id = s.id AND n.payout_id = s.pass_payouts[1]
+                     ORDER BY n.revision DESC LIMIT 1)))
            ), '{}'::JSONB)
          ELSE
            pg_catalog.jsonb_build_object(
@@ -602,7 +603,11 @@ BEGIN
     WITH listed AS MATERIALIZED (
       SELECT c.component_id, c.provider_created_at, c.type, c.reporting_category, c.currency,
              c.amount, c.fee, c.net, c.source_id, c.source_kind,
-             m.declared_return IS TRUE AS declared_return,
+             -- A corrected payout can withdraw its claim, but cannot turn
+             -- an independently observed return into a listed fee or gift.
+             (m.declared_return IS TRUE OR
+               private.settlement_component_class(b.type, b.reporting_category)
+                 IS NOT DISTINCT FROM 'payout_reversal') AS declared_return,
              -- Only the independent revision pinned by this snapshot may
              -- expand the same Charge. Never replace a listed PaymentIntent.
              COALESCE(c.payment_intent_id, CASE
