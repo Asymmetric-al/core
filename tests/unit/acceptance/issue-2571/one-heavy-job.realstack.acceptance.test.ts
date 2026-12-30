@@ -240,6 +240,14 @@ describe.skipIf(!ADMIN_URL)("#2571 one heavy job on a real database", () => {
         }),
       );
 
+    await committed(
+      db,
+      service("read_import_chunk", {
+        p_dispatch_request_id: request,
+        p_fencing_token: claimed.data.fencing_token,
+      }),
+    );
+
     return service(
       "record_import_outcomes",
       recordArgs(
@@ -460,29 +468,29 @@ describe.skipIf(!ADMIN_URL)("#2571 one heavy job on a real database", () => {
     );
 
     it.each([true, false])(
-      "the pause of an import and a new Confirm (pause first: %s)",
-      async (pauseFirst) => {
+      "the stop of an import and a new Confirm (stop first: %s)",
+      async (stopFirst) => {
         const { world, one, two } = await ministry(2);
         await committed(db, one.press);
 
-        const pause = service("stop_import_job", {
+        const stop = service("stop_import_job", {
           p_expected_tenant_id: world.A,
           p_dispatch_request_id: await requestOf(one.id),
           p_code: "not_switched_on",
           p_only_waiting: false,
         });
 
-        await expect(
-          inTurn(pauseFirst, pause, two.press),
-        ).resolves.toMatchObject([
-          { data: { outcome: "stopped" } },
-          recorded(pauseFirst ? "importing" : "waiting_to_start"),
-        ]);
+        await expect(inTurn(stopFirst, stop, two.press)).resolves.toMatchObject(
+          [
+            { data: { outcome: "stopped" } },
+            recorded(stopFirst ? "importing" : "waiting_to_start"),
+          ],
+        );
         await expect(requestsOf(two.id)).resolves.toHaveLength(1);
         await expect(storedImport(one.id)).resolves.toMatchObject({
-          status: "importing",
+          status: "needs_attention",
           importing_stopped: "not_switched_on",
-          finished: false,
+          finished: true,
         });
       },
     );
@@ -609,19 +617,23 @@ describe.skipIf(!ADMIN_URL)("#2571 one heavy job on a real database", () => {
       });
     });
 
-    it("keeps the first importer out while a paused import may still write", async () => {
+    it("keeps the first importer out while a stopping import may still write", async () => {
       const { world, member, one } = await ministry(1);
       await committed(db, one.press);
       await lastRows(world, one.id);
-      await committed(
-        db,
-        service("stop_import_job", {
-          p_expected_tenant_id: world.A,
-          p_dispatch_request_id: await requestOf(one.id),
-          p_code: "not_switched_on",
-          p_only_waiting: false,
-        }),
-      );
+      await expect(
+        committed(
+          db,
+          service("stop_import_job", {
+            p_expected_tenant_id: world.A,
+            p_dispatch_request_id: await requestOf(one.id),
+            p_code: "not_switched_on",
+            p_only_waiting: false,
+          }),
+        ),
+      ).resolves.toEqual({
+        data: { outcome: "stopping", tenant_id: world.A },
+      });
 
       await expect(addBatch(db, member)).rejects.toMatchObject({
         code: "55000",
@@ -629,6 +641,14 @@ describe.skipIf(!ADMIN_URL)("#2571 one heavy job on a real database", () => {
       });
 
       await world.work.expireLeases();
+      await expect(addBatch(db, member)).rejects.toMatchObject({
+        code: "55000",
+        message: "people_import_running",
+      });
+      await db.query(
+        `select tenant_guard.end_import(i, null, 0, false) from ${IMPORTS} i where id = $1`,
+        [one.id],
+      );
       await expect(addBatch(db, member)).resolves.toBeDefined();
     });
 
@@ -787,13 +807,13 @@ describe.skipIf(!ADMIN_URL)("#2571 one heavy job on a real database", () => {
           [
             "import_still_files_duplicates",
             "list_given_up_import_starts",
-            "paused_import_still_writes",
+            "ask_import_to_stop",
+            "end_import",
             "read_waiting_import",
             "request_next_import",
             "request_waiting_import",
             "running_heavy_job",
             "start_waiting_import",
-            "stop_import",
             "stop_import_job",
           ],
         ],
@@ -807,14 +827,14 @@ describe.skipIf(!ADMIN_URL)("#2571 one heavy job on a real database", () => {
         { name: "public.request_waiting_import", ...REQUEST_ONLY },
         { name: "public.start_waiting_import", ...REQUEST_ONLY },
         { name: "public.stop_import_job", ...REQUEST_ONLY },
+        { name: "tenant_guard.ask_import_to_stop", ...nobody },
+        { name: "tenant_guard.end_import", ...nobody },
         { name: "tenant_guard.import_still_files_duplicates", ...nobody },
-        { name: "tenant_guard.paused_import_still_writes", ...nobody },
         { name: "tenant_guard.read_waiting_import", ...REQUEST_ONLY },
         { name: "tenant_guard.request_next_import", ...nobody },
         { name: "tenant_guard.request_waiting_import", ...REQUEST_ONLY },
         { name: "tenant_guard.running_heavy_job", ...nobody },
         { name: "tenant_guard.start_waiting_import", ...REQUEST_ONLY },
-        { name: "tenant_guard.stop_import", ...nobody },
         { name: "tenant_guard.stop_import_job", ...REQUEST_ONLY },
       ]);
     });
@@ -839,7 +859,7 @@ describe.skipIf(!ADMIN_URL)("#2571 one heavy job on a real database", () => {
 
       await expect
         .soft(stopImport(clientOf(world.work), anchor, "authority_lost"))
-        .resolves.toBe(true);
+        .resolves.toBe("stopped");
       await expect(storedImport(one.id)).resolves.toEqual(before);
     });
 

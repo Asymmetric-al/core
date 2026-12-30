@@ -57,6 +57,7 @@ export const PREPARED: Prepared = {
   mapping: {
     headerRow: 1,
     separator: ",",
+    sheet: null,
     confirmed: true,
     columns: [
       {
@@ -118,6 +119,7 @@ export const importWith = (
   cannotConfirm: null,
   confirmNote: null,
   accessEnds: null,
+  end: null,
   notice: null,
   prepared: PREPARED,
   ...changes,

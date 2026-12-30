@@ -13,6 +13,12 @@ import {
   SUITE_GLOBS,
 } from "../github/run-local-stack-suites.mjs";
 import {
+  REAL_DATABASE_TEST,
+  discoverProgramSuitesFromTree,
+  parseShardSpec,
+  selectShardFiles,
+} from "../github/run-realstack-shard.mjs";
+import {
   ORACLE_DIRECTORY,
   ORACLE_SUFFIX,
   WORKSPACE_PARENTS,
@@ -20,8 +26,7 @@ import {
 
 export const manualTestsFile = "tooling/quality/manual-tests.json";
 
-export const REAL_DATABASE_TEST =
-  /^tests\/unit\/.*\.(?:realstack(?:\.acceptance)?|integration\.acceptance)\.test\.tsx?$/;
+export { REAL_DATABASE_TEST } from "../github/run-realstack-shard.mjs";
 
 const SKIPS_WITHOUT_A_SERVICE =
   /\.(?:realstack|integration|postgrest|localstack|stripe-live)\./;
@@ -120,6 +125,11 @@ const ROOT_SUITE_SETTINGS = [
 ];
 
 const LOCAL_STACK_RUNNER = "scripts/github/run-local-stack-suites.mjs";
+
+const REALSTACK_SHARD_RUNNER = "scripts/github/run-realstack-shard.mjs";
+
+const REALSTACK_SHARD_ARG =
+  /scripts\/github\/run-realstack-shard\.mjs\s+(\d+\/\d+)\b/;
 
 const SETTING =
   /(?<![\w.$]|\$\{)[A-Z][A-Z0-9_]+\b|(?<=\.)[A-Z][A-Z0-9_]+(?= *(?:\?\?|\|\|)?=(?!=))/g;
@@ -330,6 +340,23 @@ function ciCollectors(
 
           if (file === LOCAL_STACK_RUNNER) {
             collect(localStackFiles(files, read), settings.inFile(file));
+          }
+
+          if (file === REALSTACK_SHARD_RUNNER) {
+            const spec = REALSTACK_SHARD_ARG.exec(command)?.[1];
+
+            if (spec) {
+              const { shard, total } = parseShardSpec(spec);
+
+              collect(
+                selectShardFiles(
+                  discoverProgramSuitesFromTree(files, read),
+                  shard,
+                  total,
+                ),
+                settings.inFile(file),
+              );
+            }
           }
         }
       }

@@ -22,6 +22,7 @@ import {
   doubtfulColumn,
   idsWithoutZeros,
   LEFT_OUT_WORDS,
+  paddedNumbers,
   refusedColumn,
   REPAIR_WORDS,
   shortenedIds,
@@ -315,21 +316,28 @@ export function idReport(
   { columns, confirmed }: ImportMapping,
   fields: readonly Pick<PeopleField, "key" | "kind">[],
 ): readonly IdReportView[] {
-  const idFields = new Set(
-    fields.flatMap(({ key, kind }) =>
-      readAs(kind) === "source_id" ? [key] : [],
-    ),
-  );
+  const kinds = new Map(fields.map(({ key, kind }) => [key, readAs(kind)]));
 
   return columns.flatMap((stored) => {
     const { column, header, field, proposed } = stored;
     const matched = confirmed ? field : proposed;
 
+    const kind = matched === null ? undefined : kinds.get(matched);
+
     const holdsIds =
-      (matched !== null && idFields.has(matched)) ||
+      kind === "source_id" ||
       (!confirmed && matched === null && namesIdColumn(header));
 
-    const problems = holdsIds ? idProblems(findingsOf(stored)) : [];
+    const postal = kind === "postal_code";
+    const found = findingsOf(stored);
+    const { padded } = found.ids;
+
+    const problems = [
+      ...(holdsIds ? idProblems(found) : []),
+      ...(padded && (holdsIds || postal)
+        ? [paddedNumbers(padded, postal)]
+        : []),
+    ];
 
     return problems.length === 0 ? [] : [{ column, header, problems }];
   });

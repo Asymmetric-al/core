@@ -17,6 +17,10 @@ import path from "node:path";
 
 import ts from "typescript";
 import { discoverSuites } from "../../../../scripts/github/run-local-stack-suites.mjs";
+import {
+  discoverProgramSuites,
+  selectShardFiles,
+} from "../../../../scripts/github/run-realstack-shard.mjs";
 import { REAL_DATABASE_TEST } from "../../../../scripts/verify/test-runners.mts";
 import { describe, expect, it, test } from "vitest";
 
@@ -28,6 +32,10 @@ import {
   stepTestPaths,
 } from "./realstack-step";
 import { SETUP_READY } from "../../helpers/local-supabase-steps";
+import {
+  PROGRAM_SHARD_COUNT,
+  PROGRAM_SHARDS,
+} from "../../helpers/migrate-jobs";
 import { loadWorkflowJobs } from "../../helpers/workflow-yaml";
 import type { WorkflowStep } from "../../helpers/workflow-yaml";
 
@@ -299,6 +307,45 @@ describe("realstackStepProblems (fixtures)", () => {
     it("rejects VITEST_MAX_WORKERS on the step, which overrides the flag", () => {
       expect(
         serialProblems(SERIAL, { env: { ...ENV, VITEST_MAX_WORKERS: "4" } }),
+      ).toEqual([expect.stringMatching(/sets VITEST_MAX_WORKERS/)]);
+    });
+  });
+
+  describe("a shard-runner step", () => {
+    const SHARD_RUN = "node scripts/github/run-realstack-shard.mjs 1/6";
+    const shardOneFiles = selectShardFiles(discoverProgramSuites(), 1, 6);
+
+    const shardProblems = (run: string, extra?: Partial<WorkflowStep>) =>
+      realstackStepProblems(
+        stepsWith(run, extra),
+        STEP,
+        shardOneFiles.slice(0, 1),
+        ENV,
+        { oneFileAtATime: true },
+      );
+
+    it("accepts a valid shard runner command and resolves its files", () => {
+      expect(shardProblems(SHARD_RUN)).toEqual([]);
+      expect(stepTestPaths({ run: SHARD_RUN })).toEqual(shardOneFiles);
+    });
+
+    it.each([
+      `${SHARD_RUN} || true`,
+      "node scripts/github/run-realstack-shard.mjs 0/6",
+      "node scripts/github/run-realstack-shard.mjs 7/6",
+      "node scripts/github/run-realstack-shard.mjs 1/6 extra",
+      "node scripts/github/run-realstack-shard.mjs",
+    ])("rejects %j", (run) => {
+      expect(shardProblems(run)).toContainEqual(
+        expect.stringMatching(/<shard>\/<total>/),
+      );
+    });
+
+    it("rejects VITEST_MAX_WORKERS on a shard step", () => {
+      expect(
+        shardProblems(SHARD_RUN, {
+          env: { ...ENV, VITEST_MAX_WORKERS: "4" },
+        }),
       ).toEqual([expect.stringMatching(/sets VITEST_MAX_WORKERS/)]);
     });
   });
@@ -584,24 +631,18 @@ describe("required PostgREST suites run on the local Supabase stack (#2706)", ()
 
 describe("#2714's real-stack steps (AL-2671 stage 1)", () => {
   const MIGRATED = `\${{ env.DATABASE_URL }}`;
+  const programSuites = discoverProgramSuites();
 
-  it.each([
-    ["1", /\/issue-(?:570|620|2676)\/|\/issue-2681\/[^/]*[a-e]\.realstack\./],
-    ["2", /\/issue-267(?:[0-4]|7|8)\//],
-    ["3", /\/issue-(?:2562|2680)\/|\/issue-2681\/[^/]*[f-r]\.realstack\./],
-    [
-      "4",
-      /\/issue-(?:669|694|1041|1047|1055|1080|1081|1086|1090|1133|1140|1144|2070|2145|2147|2675|3581|3702)\//,
-    ],
-    [
-      "5",
-      /\/issue-2679\/|\/issue-268[6-9]\/|\/issue-2681\/[^/]*s\.realstack\./,
-    ],
-    ["6", /\/issue-268[2-5]\/|\/issue-2681\/[^/]*[^a-s/]\.realstack\./],
-  ] as const)(
-    "shard %s runs exactly its files, one at a time",
-    (shard, pattern) => {
-      const files = requiredDatabaseFiles().filter((f) => pattern.test(f));
+  it.each(PROGRAM_SHARDS)(
+    "shard $shard runs its auto-discovered slice, one at a time",
+    ({ shard, run }) => {
+      const files = selectShardFiles(
+        programSuites,
+        Number(shard),
+        PROGRAM_SHARD_COUNT,
+      );
+
+      expect(files.length).toBeGreaterThan(0);
 
       const step = expectRealstackStep(
         `Verify AL-2671 program suites, shard ${shard} (real stack)`,
@@ -610,9 +651,19 @@ describe("#2714's real-stack steps (AL-2671 stage 1)", () => {
         { oneFileAtATime: true },
       );
 
-      expect(stepTestPaths(step).sort()).toEqual(files.sort());
+      expect(step.run?.trim()).toBe(run);
+      expect(stepTestPaths(step).sort()).toEqual([...files].sort());
     },
   );
+
+  it("the six program shards partition every non-explicit real-database suite with no overlaps", () => {
+    const allShardFiles = PROGRAM_SHARDS.flatMap(({ shard }) =>
+      selectShardFiles(programSuites, Number(shard), PROGRAM_SHARD_COUNT),
+    );
+
+    expect(new Set(allShardFiles).size).toBe(allShardFiles.length);
+    expect([...allShardFiles].sort()).toEqual(programSuites);
+  });
 
   it("the release step runs the release database and CMS role suites", () => {
     const files = requiredDatabaseFiles().filter((f) => !f.startsWith(`${A}/`));

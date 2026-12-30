@@ -11,7 +11,12 @@ import type { RequestSessionClient } from "../../shared/request-session-client";
 const retryRequestSchema = z.discriminatedUnion("kind", [
   z.strictObject({
     inboundEmailRowId: z.guid(),
-    kind: z.enum(["body", "attachments"]),
+    kind: z.literal("body"),
+    failedDispatchRequestId: z.guid().optional(),
+  }),
+  z.strictObject({
+    inboundEmailRowId: z.guid(),
+    kind: z.literal("attachments"),
   }),
   z.strictObject({
     inboundEmailRowId: z.guid(),
@@ -19,6 +24,36 @@ const retryRequestSchema = z.discriminatedUnion("kind", [
     failedDispatchRequestId: z.guid(),
   }),
 ]);
+
+function requestInboundRetry(
+  client: RequestSessionClient,
+  tenantId: string,
+  retry: z.infer<typeof retryRequestSchema>,
+) {
+  const target = {
+    p_tenant_id: tenantId,
+    p_inbound_email_id: retry.inboundEmailRowId,
+  };
+
+  if (retry.kind === "routing") {
+    return client.rpc("support_retry_inbound_routing", {
+      ...target,
+      p_expected_dispatch_id: retry.failedDispatchRequestId,
+    });
+  }
+
+  if (retry.kind === "body" && retry.failedDispatchRequestId) {
+    return client.rpc("support_retry_inbound_body", {
+      ...target,
+      p_expected_dispatch_id: retry.failedDispatchRequestId,
+    });
+  }
+
+  return client.rpc("support_request_inbound_retry", {
+    ...target,
+    p_kind: retry.kind,
+  });
+}
 
 const retryCommandPayloadSchema = z.object({
   status: z.enum([
@@ -190,23 +225,13 @@ export const POST = withOperation(
       );
     }
 
-    const target = {
-      p_tenant_id: auth.tenantId,
-      p_inbound_email_id: parsed.data.inboundEmailRowId,
-    };
-
     const { kind } = parsed.data;
 
-    const { data, error } =
-      kind === "routing"
-        ? await sessionClient.rpc("support_retry_inbound_routing", {
-            ...target,
-            p_expected_dispatch_id: parsed.data.failedDispatchRequestId,
-          })
-        : await sessionClient.rpc("support_request_inbound_retry", {
-            ...target,
-            p_kind: kind,
-          });
+    const { data, error } = await requestInboundRetry(
+      sessionClient,
+      auth.tenantId,
+      parsed.data,
+    );
 
     if (error) {
       if (error.code === "P0002") {

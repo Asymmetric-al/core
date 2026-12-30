@@ -7,7 +7,7 @@ writer or library gets its own section here.
 | Code                    | Use                                     | Choice                              | State                                      |
 | ----------------------- | --------------------------------------- | ----------------------------------- | ------------------------------------------ |
 | `@asym/lib/import/text` | Reads CSV, TSV and TXT                  | Own code                            | In use                                     |
-| `@asym/lib/import/xlsx` | Reads XLSX                              | Own ZIP code, `saxes` 6.0.0 for XML | No caller yet                              |
+| `@asym/lib/import/xlsx` | Reads XLSX                              | Own ZIP code, `saxes` 6.0.0 for XML | The People import (#2564)                  |
 | `@asym/lib/xlsx`        | Writes XLSX for templates and downloads | Own code                            | Two programs still to check, no caller yet |
 
 `packages/lib/import/xlsx` is the one place that may expand an archive or parse XML. A
@@ -90,14 +90,35 @@ parser. Only `packages/lib/import/xlsx/xml.ts` imports it.
   held, so memory grows with them up to `maxHeldBytes`. The peak of the last line includes
   making the workbook.
 
+### The read job of a People import
+
+`tests/unit/acceptance/issue-2564/read-large-workbook.mts`, with the limits of
+`staff-import` version 3, Node 24.22.3, 26 December 2026, on the same busy machine (load
+about 200 on 22 threads). It covers the digest, the list of sheets and all rows. The check
+of the rows reads the file twice more. The table counts the rows after the first
+row of headings. The reader includes that first row in its count.
+
+| Workbook                  | File    | Unpacked | Clock       | Processor time | Peak of the process | Longest gap between lease checks |
+| ------------------------- | ------- | -------- | ----------- | -------------- | ------------------- | -------------------------------- |
+| 100,000 rows × 20 columns | 9.6 MB  | 192 MB   | 84 seconds  | 40 seconds     | 275 MB              | 1.6 seconds                      |
+| 233,893 rows × 20 columns | 13.8 MB | 995 MB   | 211 seconds | 102 seconds    | 277 MB              | 1.5 seconds                      |
+| 235,066 rows × 20 columns | 13.9 MB | 1,000 MB | 237 seconds | 107 seconds    | 321 MB              | 1.5 seconds                      |
+
+The 235,066-row workbook expands to exactly 1,000,000,000 bytes. When the expanded
+size exceeded that limit by one byte, the reader refused the file in five seconds
+before reading a cell.
+
+The callback measures how often the job checks whether renewal is due. The production
+keeper renews after 60 seconds of the 120-second lease. The first measurement showed a
+136-second gap for the larger file, so the job now checks after each group of rows too. Nothing blocked
+other work in the process for longer than 1.2 seconds. The reader stays in the thread of
+the job and has no worker thread.
+
 ### Still open
 
 - **Samples of the four programs.** We have not saved a workbook in Excel, Google Sheets,
   LibreOffice or Numbers ourselves and read it. #2087 asks for one small sample of each under
   `tests/fixtures/xlsx/`.
-- **Worker thread.** The reader runs in the thread of its caller and gives other work a turn
-  after every 64 KB of XML. Whether it runs in a worker thread is decided with the page
-  (#2564).
 - **Capacity.** The figures come from one busy machine and one kind of file. #2352
   measures the worst admitted files, cancellation and other organizations' work before
   XLSX is switched on.

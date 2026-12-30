@@ -1,4 +1,7 @@
-import type { ImportProfile } from "@asym/lib/import/profiles";
+import type {
+  ImportProfile,
+  ImportWorkbookLimits,
+} from "@asym/lib/import/profiles";
 
 import { settingsIn } from "./fixtures";
 
@@ -25,6 +28,23 @@ const COMMON = [
   "secondHeavyJob",
   "version",
 ];
+
+const WORKBOOK_LIMITS = [
+  "maxExpandedBytes",
+  "maxExpansionRatio",
+  "maxFilledSlots",
+  "maxFormatLength",
+  "maxFormulaAreas",
+  "maxHeldBytes",
+  "maxMembers",
+  "maxMergedAreas",
+  "maxNameLength",
+  "maxRowBytes",
+  "maxTextBytes",
+  "maxXmlAttributes",
+  "maxXmlDepth",
+  "maxXmlPrefixes",
+] as const satisfies readonly (keyof ImportWorkbookLimits)[];
 
 const SELF_IMPORT_ONLY = new Set(["backupWindow", "cleanUp", "holdReviewDays"]);
 
@@ -71,9 +91,12 @@ function versionProblems(profile: ImportProfile): string[] {
   const { change } = profile;
   const refuses = profile.secondHeavyJob === "refused";
 
-  const needed = COMMON.filter(
-    (path) => refuses || !SELF_IMPORT_ONLY.has(path),
-  );
+  const needed = [
+    ...COMMON.filter((path) => refuses || !SELF_IMPORT_ONLY.has(path)),
+    ...(profile.workbook === undefined
+      ? []
+      : WORKBOOK_LIMITS.map((name) => `workbook.${name}`)),
+  ];
 
   return [
     ...[...settings.keys()].flatMap((path) =>
@@ -93,6 +116,13 @@ function versionProblems(profile: ImportProfile): string[] {
     isBlank(change.valueReasons.maxRowBytes ?? "")
       ? ["has no reason for maxRowBytes"]
       : []),
+    ...(profile.workbook === undefined
+      ? []
+      : WORKBOOK_LIMITS.flatMap((name) =>
+          isBlank(change.valueReasons.workbook?.[name] ?? "")
+            ? [`has no reason for workbook.${name}`]
+            : [],
+        )),
     ...VALUE_REASONS.flatMap((name) =>
       isBlank(change.valueReasons[name]) ? [`has no reason for ${name}`] : [],
     ),

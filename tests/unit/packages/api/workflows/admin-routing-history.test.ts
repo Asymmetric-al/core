@@ -4,61 +4,8 @@ import {
 } from "../../../../../packages/api/tests/fixtures/fake-supabase-client";
 import type { JsonObject } from "@asym/database/types";
 import { workflowSummariesAnswerSchema } from "../../../../../packages/api/src/admin/workflows/summaries-answers";
-import { z } from "zod";
 import { describe, expect, it } from "vitest";
-import { strictReadFetch } from "../admin/organization-funds-fixture";
-import { rows, summaries } from "./workflow-summary-fixture";
-
-function summaryReadFetch(
-  ...args: Parameters<typeof strictReadFetch>
-): typeof fetch {
-  const [tables, select, rpc] = args;
-
-  const email = z.object({ inboundEmailId: z.string() });
-
-  const audits = tables.support_audit_log?.map((row, index) => ({
-    ...row,
-    id: `00000000-0000-4000-8000-${(index + 1).toString(16).padStart(12, "0")}`,
-    inbound_email_id:
-      email.safeParse(row.metadata).data?.inboundEmailId ?? null,
-  }));
-
-  const read = strictReadFetch(
-    { ...tables, support_audit_log: audits ?? [] },
-    select,
-    rpc,
-  );
-
-  return (input, init) => {
-    const url = postgrestRequestUrl(input);
-
-    if (url.pathname === "/rest/v1/support_audit_log") {
-      const path = "metadata->>inboundEmailId";
-      const filter = url.searchParams.get(path);
-
-      if (!filter?.startsWith("in.(") || !url.searchParams.has("created_at")) {
-        throw new Error(
-          "Expected an email and time bound on the routing audit",
-        );
-      }
-
-      url.searchParams.delete(path);
-      url.searchParams.set("inbound_email_id", filter);
-    }
-
-    if (
-      url.pathname === "/rest/v1/support_audit_log" ||
-      url.pathname === "/rest/v1/support_messages"
-    ) {
-      url.searchParams.set(
-        "limit",
-        String(Math.min(1000, Number(url.searchParams.get("limit") ?? 1000))),
-      );
-    }
-
-    return read(url, init);
-  };
-}
+import { rows, summaries, summaryReadFetch } from "./workflow-summary-fixture";
 
 describe("inbound routing history in workflow summaries", () => {
   const at = (hour: number) => `2026-12-02T0${hour}:00:00.000Z`;
