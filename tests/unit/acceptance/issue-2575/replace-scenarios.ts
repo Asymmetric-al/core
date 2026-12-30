@@ -472,6 +472,28 @@ export function describeReplace(
         },
       );
 
+      it("says in the row that the value replaces the one in Asym", async () => {
+        const id = await twoReplaced({ phone: "555-0199" });
+        const [row] = await r.rowsIn(id, "fill_in");
+
+        expect(row?.changes).toEqual([
+          {
+            label: "Employer",
+            now: "Southside",
+            inYourFile: "Northside",
+            result: "Northside",
+            note: "Replaces what is in Asym now.",
+          },
+          {
+            label: "Phone",
+            now: undefined,
+            inYourFile: "555-0199",
+            result: "555-0199",
+            note: undefined,
+          },
+        ]);
+      });
+
       it("changes nothing for a blank cell", async () => {
         r.people.know("Ana", { employer: "Southside", job: "Cook" });
 

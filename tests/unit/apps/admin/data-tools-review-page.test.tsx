@@ -453,6 +453,13 @@ describe("#2561 the differences", () => {
                 result: "old@example.org",
                 note: "The value in Asym stays.",
               },
+              {
+                label: "Employer",
+                now: "Southside",
+                inYourFile: "Northside",
+                result: "Northside",
+                note: "Replaces what is in Asym now.",
+              },
             ],
           }),
         ]),
@@ -473,6 +480,7 @@ describe("#2561 the differences", () => {
       "Phone | Empty | 555 | 555",
       "City | Oslo | Empty | Removed",
       "Email | old@example.org | new@example.org | old@example.org The value in Asym stays.",
+      "Employer | Southside | Northside | Northside Replaces what is in Asym now.",
     ]);
     expect(rowNamed(2).textContent).toContain("Ana Reyes");
     expect(rowNamed(2).textContent).toContain("Same details");
