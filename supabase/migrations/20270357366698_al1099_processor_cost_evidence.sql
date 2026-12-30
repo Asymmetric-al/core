@@ -31,7 +31,7 @@ AS $$
   ), facts AS (
     SELECT a.legal_entity_id, a.provider_account_id, a.livemode, b.*,
            private.settlement_component_class(b.type, b.reporting_category) AS class,
-           a.transfers ? b.component_id AS transfer
+           a.transfers ->> b.component_id AS transfer_claim
       FROM account AS a
       CROSS JOIN (SELECT DISTINCT i.id FROM pg_catalog.unnest(p_component_ids) AS i(id)) AS wanted
       CROSS JOIN LATERAL (
@@ -45,10 +45,11 @@ AS $$
            CASE
              WHEN f.from_balance IS NOT TRUE THEN 'not_read'
              WHEN f.class IS NULL THEN 'unknown_kind'
+             WHEN f.transfer_claim = 'pending' THEN 'transfer_conflict'
              WHEN f.class IN ('payout', 'payout_reversal') THEN
                CASE WHEN f.fee = 0 AND f.fee_parts = '[]'::JSONB THEN 'transfer'
                     ELSE 'transfer_conflict' END
-             WHEN f.transfer OR f.source_kind = 'payout' THEN 'transfer_conflict'
+             WHEN f.transfer_claim IS NOT NULL OR f.source_kind = 'payout' THEN 'transfer_conflict'
              WHEN f.class IN ('provider_fee', 'tax') AND f.fee <> 0 THEN 'two_costs'
              WHEN parts.unknown THEN 'unknown_part'
              WHEN parts.mixed THEN 'other_currency'
