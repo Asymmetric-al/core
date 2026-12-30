@@ -495,6 +495,12 @@ export function renderedRegions(sent = "") {
   }
 
   const metadata = 'title, meta, link[rel="canonical"]';
+  const inline = "script:not([src]):not([type])";
+  const served = new view.DOMParser().parseFromString(sent, "text/html").body;
+
+  const servedScripts = [...served.querySelectorAll(inline)].map(
+    (script) => script.textContent,
+  );
 
   return [document.head, document.body].map((node) => {
     const copy = node.cloneNode(true);
@@ -508,10 +514,11 @@ export function renderedRegions(sent = "") {
         moved.remove();
       }
 
-      for (const script of copy.querySelectorAll(
-        "script:not([src]):not([type])",
-      )) {
-        if (sent.includes(script.textContent)) {
+      for (const script of copy.querySelectorAll(inline)) {
+        const place = servedScripts.indexOf(script.textContent);
+
+        if (place !== -1) {
+          servedScripts.splice(place, 1);
           script.remove();
         }
       }

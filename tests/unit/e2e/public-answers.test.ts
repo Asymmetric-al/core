@@ -104,8 +104,12 @@ describe("the public answer comparison", () => {
     const script = "<script>showBanner()</script>";
     const empty = browserAnswer("");
 
+    const served = `<body>${script}</body>`;
+
     expect(browserAnswer(script)).not.toEqual(empty);
-    expect(browserAnswer(script, "", `<body>${script}</body>`)).toEqual(empty);
+    expect(browserAnswer(script, "", served)).toEqual(empty);
+    expect(browserAnswer(script + script, "", served)).not.toEqual(empty);
+    expect(browserAnswer(script, "", "<p>showBanner()</p>")).not.toEqual(empty);
   });
 
   it("compares browser chunks across the head and body together", () => {
