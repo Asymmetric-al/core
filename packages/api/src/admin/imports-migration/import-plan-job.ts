@@ -18,14 +18,7 @@ import {
   replacedFields,
   withModes,
 } from "./column-modes";
-import {
-  columnUseOf,
-  hasAddress,
-  restrictionFor,
-  restrictionKeys,
-  unclearFlags,
-} from "./column-use";
-import type { ColumnUse } from "./column-use";
+import { columnUseOf, restrictionFor, restrictionKeys } from "./column-use";
 import { contentKey } from "./content-key";
 import type { AccessPorts, AccessSubject } from "./data-tools-access";
 import { holdRows } from "./hold-rule";
@@ -67,6 +60,12 @@ import type {
 import { LIVE_IMPORT_SOURCES } from "./import-sources";
 import type { ImportSources } from "./import-sources";
 import { runImportsStep } from "./job-step";
+import {
+  bringsServiceAddress,
+  inOrder,
+  planForRow,
+  validated,
+} from "./matched-plan";
 import { outcomeCode } from "./outcome-codes";
 import type { OutcomeCode } from "./outcome-codes";
 import {
@@ -78,7 +77,7 @@ import {
   recordOf,
 } from "./plan-groups";
 import type { GroupedRow } from "./plan-groups";
-import { changesToMake, restrictionsOf } from "./row-writes";
+import { restrictionsOf } from "./row-writes";
 import { sourceFields } from "./source-names";
 import type { KnownSource } from "./source-namespaces";
 import { editedStoredPlan, storedPlan } from "./stored-plan";
@@ -128,32 +127,6 @@ const matchAnswers = z.array(
       fitted: z.array(recordSchema).optional(),
     }),
     z.object({ match: z.literal("left_out") }),
-  ]),
-);
-
-const validationAnswers = z.array(
-  z.discriminatedUnion("outcome", [
-    z.object({
-      outcome: z.literal("accepted"),
-      existingRestrictions: z.array(z.string()).optional(),
-      changes: z.array(
-        z.discriminatedUnion("kept", [
-          z.object({ field: z.string(), kept: z.literal(true) }),
-          z.object({
-            field: z.string(),
-            kept: z.literal(false),
-            replaces: z.literal(true).optional(),
-            clears: z.literal(true).optional(),
-            result: z.string(),
-          }),
-        ]),
-      ),
-      leftOut: z.tuple([z.literal("email")]).optional(),
-    }),
-    z.object({
-      outcome: z.literal("refused"),
-      fields: z.array(z.string()),
-    }),
   ]),
 );
 
@@ -213,63 +186,8 @@ export function leaseKeeper({ leaseSeconds, renew }: ActingWork) {
 const digestOf = (text: string) =>
   createHash("sha256").update(text).digest("hex");
 
-const bringsServiceAddress = (
-  use: ColumnUse,
-  effects: Parameters<typeof hasAddress>[1],
-) => use.fromAddressService && hasAddress(use, effects);
-
-const inOrder = <Answer>(
-  people: readonly { readonly row: number }[],
-  answers: readonly Answer[],
-): ReadonlyMap<number, Answer> => {
-  if (answers.length !== people.length) {
-    throw new Error("unexpected_failure");
-  }
-
-  return new Map(
-    people.flatMap(({ row }, index) => {
-      const answer = answers[index];
-
-      return answer === undefined ? [] : [[row, answer] as const];
-    }),
-  );
-};
-
 const valuesOf = (effects: ChunkRow["effects"]) =>
   effects.map(({ column: _, ...value }) => value);
-
-const marksAsAsked = (
-  { values, replace = [], clear = [] }: PersonToValidate,
-  answer: ValidationAnswer,
-) =>
-  answer.outcome === "refused" ||
-  answer.changes.every((change) => {
-    const isSame = ({ field }: { readonly field: string }) =>
-      field === change.field;
-
-    const isAlone = answer.changes.filter(isSame).length === 1;
-
-    if (clear.includes(change.field) || (!change.kept && change.clears)) {
-      return (
-        !change.kept &&
-        change.clears === true &&
-        change.replaces === undefined &&
-        change.result === "" &&
-        clear.includes(change.field) &&
-        isAlone &&
-        !values.some(isSame)
-      );
-    }
-
-    return (
-      change.kept ||
-      change.replaces === undefined ||
-      (replace.includes(change.field) &&
-        isAlone &&
-        values.filter((each) => isSame(each) && each.value.trim() !== "")
-          .length === 1)
-    );
-  });
 
 interface ChunkToGroup {
   readonly source: PlanSource;
@@ -331,29 +249,6 @@ async function groupRows(
 
   const free = found.filter(({ staged }) => !held.has(staged.row));
 
-  const validated = async (
-    people: readonly PersonToValidate[],
-  ): Promise<ReadonlyMap<number, ValidationAnswer>> => {
-    const checked = inOrder(
-      people,
-      people.length === 0
-        ? []
-        : validationAnswers.parse(
-            await owners.validate({ ...question, people }),
-          ),
-    );
-
-    for (const person of people) {
-      const answer = checked.get(person.row);
-
-      if (answer !== undefined && !marksAsAsked(person, answer)) {
-        throw new Error("unexpected_failure");
-      }
-    }
-
-    return checked;
-  };
-
   const idFields = free.some(({ match }) => hasBoundId(match))
     ? sourceFields(await owners.peopleFields(question.actingPerson))
     : [];
@@ -371,8 +266,9 @@ async function groupRows(
           },
         };
 
-  const asNew = await validated(
-    free.flatMap(({ staged, match }) =>
+  const asNew = await validated(owners, {
+    ...question,
+    people: free.flatMap(({ staged, match }) =>
       isWrittenAsNew(match) && !hasBoundId(match)
         ? [
             {
@@ -384,7 +280,7 @@ async function groupRows(
           ]
         : [],
     ),
-  );
+  });
 
   await keep();
 
@@ -423,7 +319,10 @@ async function groupRows(
       break;
     }
 
-    const checkedBatch = await validated(batch);
+    const checkedBatch = await validated(owners, {
+      ...question,
+      people: batch,
+    });
 
     for (const { row, record } of batch) {
       const answer = checkedBatch.get(row);
@@ -441,41 +340,12 @@ async function groupRows(
   }
 
   const groupOf = (staged: ChunkRow, match: MatchAnswer): GroupedRow => {
-    const unclear = unclearFlags(source.use, staged.effects);
+    const plan = planForRow(source.use, {
+      effects: staged.effects,
+      householdRows: staged.household_rows,
+    });
 
-    const checked = (
-      answer: ValidationAnswer | undefined,
-    ): ValidationAnswer | undefined => {
-      if (answer === undefined || unclear.length === 0) {
-        return answer;
-      }
-
-      return {
-        outcome: "refused",
-        fields:
-          answer.outcome === "refused"
-            ? [...answer.fields, ...unclear]
-            : unclear,
-      };
-    };
-
-    const toMake = (
-      { effects, household_rows: householdRows }: ChunkRow,
-      answer: ValidationAnswer | undefined,
-    ): ValidationAnswer | undefined =>
-      answer?.outcome === "accepted"
-        ? {
-            ...answer,
-            changes: changesToMake(
-              source.use,
-              { effects, householdRows },
-              answer.changes,
-              answer.existingRestrictions,
-            ),
-          }
-        : answer;
-
-    const adding = checked(
+    const adding = plan.asNew(
       hasBoundId(match)
         ? { outcome: "refused", fields: idFields }
         : asNew.get(staged.row),
@@ -485,7 +355,7 @@ async function groupRows(
       ({ record, answer }) =>
         groupRow(match.match === "uncertain" ? { ...match, record } : match, {
           asNew: adding,
-          asMatch: toMake(staged, checked(answer)),
+          asMatch: plan.asMatch(answer),
         }),
     );
 
