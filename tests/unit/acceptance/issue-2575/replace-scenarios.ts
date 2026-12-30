@@ -756,6 +756,43 @@ export function describeReplace(
         ]);
       });
 
+      it("records one use when the same start is sent twice at the same time", async () => {
+        const id = await twoReplaced();
+        const { permissions, commands } = r.s;
+
+        const sentTwice = async (
+          send: () => Promise<{ readonly outcome: string }>,
+        ) => {
+          const answers = await Promise.all([send(), send()]);
+
+          return answers.map(({ outcome }) => outcome).toSorted();
+        };
+
+        const { revision: expectedRevision } = await readImport(r.s, id);
+        const confirming = { operationId: randomUUID(), expectedRevision };
+
+        await expect(
+          sentTwice(async () => await pressConfirm(r.s, id, confirming)),
+        ).resolves.toEqual(["existing", "recorded"]);
+        expect(permissions.uses).toHaveLength(1);
+
+        await recoverImport(r.world, r.s.planBox);
+        await r.writeOneRow();
+        r.s.take(REPLACE);
+        await r.writeRowByRow();
+        r.giveReplace();
+
+        const again = target(await readImport(r.s, id));
+
+        await expect(
+          sentTwice(async () => await commands.resume(r.s.caller(), again)),
+        ).resolves.toEqual(["existing", "recorded"]);
+        expect(permissions.uses.map(({ about }) => about)).toEqual([
+          { importId: id, operationId: confirming.operationId },
+          { importId: id, operationId: again.operationId },
+        ]);
+      });
+
       it("writes nothing when the use can't be recorded", async () => {
         const id = await twoReplaced();
         const before = await r.world.recorded();

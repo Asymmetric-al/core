@@ -1762,6 +1762,8 @@ export function memoryWorld(
     );
   };
 
+  let lastCommand: Promise<unknown> = Promise.resolve();
+
   const AUTHORITY_LOST: Answer = { data: { outcome: "authority_lost" } };
 
   const isProved = (assignmentId: string | null) =>
@@ -3863,7 +3865,9 @@ export function memoryWorld(
         return { code: "42501" };
       }
 
-      const data = await run(name, args);
+      const answered = lastCommand.then(async () => await run(name, args));
+      lastCommand = answered.catch(() => undefined);
+      const data = await answered;
 
       return data === undefined ? { code: "22023" } : { data };
     },
