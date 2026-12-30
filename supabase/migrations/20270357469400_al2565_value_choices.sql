@@ -115,6 +115,9 @@ ALTER FUNCTION tenant_guard.import_option_choices(public.imports_migration_impor
 REVOKE ALL ON FUNCTION tenant_guard.import_option_choices(public.imports_migration_imports) FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION tenant_guard.import_option_choices(public.imports_migration_imports) TO tenant_guard;
 
+GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
+SET LOCAL ROLE tenant_guard;
+
 CREATE OR REPLACE FUNCTION tenant_guard.read_import_plan_chunk(p_tenant_id uuid, p_dispatch_request_id uuid, p_fencing_token bigint)
  RETURNS jsonb
  LANGUAGE plpgsql
@@ -227,9 +230,6 @@ BEGIN
          AND s.planned = 'checking'));
 END;
 $function$;
-
-GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
-SET LOCAL ROLE tenant_guard;
 
 CREATE FUNCTION tenant_guard.read_import_option_values(p_tenant_id uuid, p_membership_id uuid, p_actor_user_id uuid, p_import_id uuid, p_column integer, p_after_row integer, p_limit integer, p_search text)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = ''

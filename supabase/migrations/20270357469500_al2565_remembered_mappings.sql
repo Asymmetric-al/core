@@ -242,6 +242,9 @@ ALTER FUNCTION tenant_guard.remember_import_mapping(public.imports_migration_imp
 REVOKE ALL ON FUNCTION tenant_guard.remember_import_mapping(public.imports_migration_imports, uuid, uuid, integer, jsonb, jsonb, jsonb) FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION tenant_guard.remember_import_mapping(public.imports_migration_imports, uuid, uuid, integer, jsonb, jsonb, jsonb) TO tenant_guard;
 
+GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
+SET LOCAL ROLE tenant_guard;
+
 CREATE OR REPLACE FUNCTION tenant_guard.read_data_import(p_tenant_id uuid, p_import_id uuid)
  RETURNS jsonb
  LANGUAGE plpgsql
@@ -846,6 +849,9 @@ IF v_import.confirmed_at IS NOT NULL OR v_import.status = 'discarded'
     'import', tenant_guard.import_for_assignment(v_import, v_ctx.assignment_id));
 END;
 $function$;
+
+RESET ROLE;
+REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
 
 CREATE OR REPLACE FUNCTION tenant_guard.import_option_choices(i public.imports_migration_imports)
  RETURNS TABLE(choice jsonb)
