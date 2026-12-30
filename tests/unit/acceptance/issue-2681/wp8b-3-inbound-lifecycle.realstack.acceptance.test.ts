@@ -891,6 +891,133 @@ describe.skipIf(!ADMIN_URL)(
       return readRowId(result.rows[0]);
     };
 
+    const inboundRecords = async () =>
+      readRows(
+        (
+          await db.query(
+            `SELECT 'mail' AS kind, pg_catalog.to_jsonb(m) AS record FROM public.email_inbound_messages AS m WHERE m.tenant_id = ANY($1)
+             UNION ALL SELECT 'dispatch', pg_catalog.to_jsonb(r) FROM public.workflow_dispatch_requests AS r WHERE r.tenant_id = ANY($1)
+             UNION ALL SELECT 'review', pg_catalog.to_jsonb(v) FROM public.support_inbound_routing_reviews AS v WHERE v.tenant_id = ANY($1)
+             UNION ALL SELECT 'message', pg_catalog.to_jsonb(s) FROM public.support_messages AS s WHERE s.tenant_id = ANY($1)
+             UNION ALL SELECT 'audit', pg_catalog.to_jsonb(a) FROM public.support_audit_log AS a WHERE a.tenant_id = ANY($1)
+             ORDER BY 1, 2`,
+            [[active, held]],
+          )
+        ).rows,
+      );
+
+    async function mailInTwoOrganizations() {
+      const { mail } = await routable(active);
+      const { mail: foreignMail } = await routable(held);
+      await webhook(mail);
+      await webhook(foreignMail);
+
+      const requestFor = (id: string) =>
+        requiredFixture(sent().find((event) => event.subject.id === id))
+          .dispatchRequestId;
+
+      return {
+        target: {
+          p_expected_tenant_id: active,
+          p_inbound_email_id: mail.id,
+          p_dispatch_request_id: requestFor(mail.id),
+        },
+        foreignRequest: requestFor(foreignMail.id),
+      };
+    }
+
+    const deliveryArguments = {
+      p_inbox_id: `inbox-${active}`,
+      p_from_address: "donor@example.org",
+      p_from_name: null,
+      p_to_addresses: [`reply@${active}.example`],
+      p_cc_addresses: [],
+      p_bcc_addresses: [],
+      p_subject: "Hello",
+      p_message_id_header: null,
+      p_in_reply_to_header: null,
+      p_references_headers: [],
+      p_body_text: "Hello",
+      p_body_html: null,
+      p_received_at: new Date().toISOString(),
+    };
+
+    it.each([
+      ["inbound_email_dispatch_state", {}, { outcome: "current" }],
+      [
+        "inbound_email_record_dispatch_body",
+        {
+          p_status: "available",
+          p_attempts: 1,
+          p_parsed_text: "Hello",
+          p_parsed_html: null,
+          p_message_id_header: null,
+          p_in_reply_to_header: null,
+          p_references_headers: [],
+          p_error: null,
+        },
+        { status: "available", updated: true },
+      ],
+      [
+        "inbound_email_review_dispatch",
+        { p_reason: "no_route", p_candidate_inbox_ids: [] },
+        { created: true },
+      ],
+      [
+        "inbound_email_route_dispatch",
+        deliveryArguments,
+        { outcome: "routed" },
+      ],
+    ])(
+      "%s changes nothing for another organization's email or request",
+      tracked(async (command, values, accepted) => {
+        const { target, foreignRequest } = await mailInTwoOrganizations();
+
+        const call = (ids: Partial<typeof target>) =>
+          client.rpc(command, { ...values, ...target, ...ids });
+
+        try {
+          const before = await inboundRecords();
+
+          await expect(
+            call({ p_expected_tenant_id: held }),
+          ).resolves.toMatchObject({
+            error: { code: "42501", message: "inbound_email_anchor_not_found" },
+          });
+          await expect(
+            call({ p_dispatch_request_id: foreignRequest }),
+          ).resolves.toMatchObject({
+            data: { outcome: "superseded" },
+            error: null,
+          });
+          await expect(inboundRecords()).resolves.toEqual(before);
+          await expect(call({})).resolves.toMatchObject({
+            data: accepted,
+            error: null,
+          });
+        } finally {
+          await clearSupport(active);
+        }
+      }),
+    );
+
+    it(
+      "a delivery cannot reach another organization's inbox",
+      tracked(async () => {
+        const { target } = await mailInTwoOrganizations();
+        const before = await inboundRecords();
+
+        await expect(
+          client.rpc("inbound_email_route_dispatch", {
+            ...deliveryArguments,
+            ...target,
+            p_inbox_id: `inbox-${held}`,
+          }),
+        ).resolves.toMatchObject({ error: { code: "P0002" } });
+        await expect(inboundRecords()).resolves.toEqual(before);
+      }),
+    );
+
     it.each([false, true])(
       "releases only the current suspended staff resume with prior failure %s",
       tracked(async (prior: boolean) => {
