@@ -45,7 +45,10 @@ import { VersionsLoadedSave } from "../../../../apps/admin/src/cms-ui/web-studio
 import { WebStudioDocument } from "../../../../apps/admin/src/cms-ui/web-studio/shell/web-studio-document";
 import { AssignmentWatch } from "../../../../packages/database/assignment-watch";
 import { StaffIdleLimit } from "../../../../packages/ui/components/staff-idle-limit";
-import { PathnameContext } from "next/dist/shared/lib/hooks-client-context.shared-runtime";
+import {
+  PathnameContext,
+  SearchParamsContext,
+} from "next/dist/shared/lib/hooks-client-context.shared-runtime";
 import { installStudioBrowser } from "./web-studio-browser";
 
 import type { FormState } from "../../../../apps/admin/node_modules/payload/dist/index.js";
@@ -487,6 +490,8 @@ function StudioLink({
 }
 
 function Adapter({ children }: { children: ReactNode }) {
+  const searchParams = new URLSearchParams(window.location.search);
+
   return (
     <RouterAdapterContext
       value={{
@@ -494,10 +499,10 @@ function Adapter({ children }: { children: ReactNode }) {
         params: {},
         pathname: window.location.pathname,
         router,
-        searchParams: new URLSearchParams(),
+        searchParams,
       }}
     >
-      {children}
+      <SearchParamsContext value={searchParams}>{children}</SearchParamsContext>
     </RouterAdapterContext>
   );
 }

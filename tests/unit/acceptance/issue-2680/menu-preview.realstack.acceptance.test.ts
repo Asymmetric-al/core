@@ -1,0 +1,647 @@
+import { randomUUID } from "node:crypto";
+
+import { Client } from "pg";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  test,
+  vi,
+} from "vitest";
+import { z } from "zod";
+
+import { serializeNavigationForPublish } from "../../../../apps/admin/src/cms/publish-serializer";
+import { isString } from "../../../../apps/admin/lib/value-guards";
+import type { JsonBodyObject } from "../../../../apps/admin/lib/value-guards";
+import { readPublicSite } from "../../../../packages/api/src/cms/public";
+import { readMenuPreview } from "../../../../packages/api/src/cms/publish/reads";
+import {
+  createFakeSupabaseClient,
+  FAKE_SUPABASE_URL,
+  parsePostgrestJsonBody,
+  postgrestRequestUrl,
+} from "../../../../packages/api/tests/fixtures/fake-supabase-client";
+import { readColumn, readText } from "../../../fixtures/pg-results";
+import { claimSql } from "../issue-2676/site-fixture";
+import {
+  ADMIN_URL,
+  IN_MIGRATE_JOB,
+  fixtureIds,
+  fixtureSql,
+  keepAs,
+  lit,
+  who,
+} from "./harness";
+import type { Who } from "./harness";
+import { insertRelease, releaseState } from "./public-admission-fixture";
+
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
+  expect(ADMIN_URL).toBeTruthy(),
+);
+
+type PageChange = Partial<Parameters<typeof insertRelease>[2]>;
+
+type Menu = ReturnType<typeof serializeNavigationForPublish>;
+
+type Purpose = "primary" | "footer";
+
+describe.skipIf(!ADMIN_URL)("Previewing a saved menu", () => {
+  const db = new Client({ connectionString: ADMIN_URL });
+  const id = fixtureIds();
+  const run = keepAs(db, id);
+  const editor = who(id, "UST", "mST", "TA");
+  const site = randomUUID();
+  const host = `menu-${site}.example.test`;
+  const siteName = "Harbor Light Mission";
+  let about = "";
+  let team = "";
+  let story = "";
+
+  async function addSite(
+    name: string,
+    tenant = id.TA,
+    website: string = randomUUID(),
+  ) {
+    await db.query(
+      "insert into public.sites (id, tenant_id, name, status) values ($1, $2, $3, 'active')",
+      [website, tenant, name],
+    );
+
+    return website;
+  }
+
+  async function addFund(tenant = id.TA) {
+    const fund = randomUUID();
+    await db.query(
+      `insert into public.funds (id, tenant_id, legal_entity_id, name, is_active, fund_kind, public_visibility)
+       values ($1, $2, $2, 'Wells', true, 'organization', 'listed')`,
+      [fund, tenant],
+    );
+
+    return fund;
+  }
+
+  async function showPage(path: string, change: PageChange = {}) {
+    const release = await insertRelease(
+      db,
+      change.tenant === id.TB
+        ? { user: id.UBS, assignment: id.mBS }
+        : { user: id.UST, assignment: id.mST },
+      { tenant: id.TA, site, kind: "page", path, ...change },
+    );
+
+    const { rows } = await db.query(
+      "select doc_id from public.site_releases where id = $1",
+      [release],
+    );
+
+    return readText(readColumn(rows[0], "doc_id"));
+  }
+
+  const json = (value: unknown) => lit(JSON.stringify(value));
+
+  const overPostgres =
+    (role: "anon" | "authenticated", person: Partial<Who>): typeof fetch =>
+    async (input, init) => {
+      const command = postgrestRequestUrl(input).pathname.split("/").at(-1);
+
+      const values = Object.entries(
+        await parsePostgrestJsonBody(init, z.record(z.string(), z.json())),
+      ).map(
+        ([name, value]) =>
+          `${name}=>${isString(value) ? lit(value) : json(value)}`,
+      );
+
+      const call = `public.${command}(${values.join(",")})`;
+
+      const reply = await run(
+        role,
+        person,
+        command === "read_public_site"
+          ? `select jsonb_agg(answer) as answer from ${call} answer`
+          : `select ${call} as answer`,
+      );
+
+      return reply.code === null
+        ? Response.json(readColumn(reply.rows[0], "answer"))
+        : Response.json(
+            { code: reply.code, message: reply.message },
+            { status: 400 },
+          );
+    };
+
+  async function save(items: JsonBodyObject[], purpose: Purpose = "primary") {
+    const live = await run(
+      "authenticated",
+      editor,
+      `select doc_id, path from public.web_studio_live_site_pages(${lit(id.TA)},${lit(site)},'en')`,
+    );
+
+    expect(live.code, live.message).toBeNull();
+
+    return serializeNavigationForPublish(
+      { label: "Saved menu", purpose, items },
+      new Map(
+        live.rows.map((page) => [
+          readText(readColumn(page, "doc_id")),
+          readText(readColumn(page, "path")),
+        ]),
+      ),
+      undefined,
+      new Set([host]),
+    );
+  }
+
+  async function publish({ body }: Menu) {
+    const menu = lit(randomUUID());
+
+    const requested = await run(
+      "authenticated",
+      editor,
+      `select public.request_site_publish(${lit(id.TA)},${lit(site)},null,null,null,null,null,null,'{}','{}',${menu},now(),null,'en',p_navigation_body=>${json(body)}) as receipt`,
+    );
+
+    expect(requested.code, requested.message).toBeNull();
+
+    const intent = readText(
+      readColumn(requested.rows[0], "receipt", "intent_id"),
+    );
+
+    const released = await run(
+      "service_role",
+      {},
+      `select public.fulfil_site_publish(${lit(intent)},null,null,null,null,'{}','{}','{}',${menu},now(),${json(body)},repeat('a',64)) as receipt`,
+    );
+
+    expect(released.code, released.message).toBeNull();
+  }
+
+  const preview = (
+    { body }: { body: unknown },
+    purpose: Purpose = "primary",
+    siteId: string = site,
+  ) =>
+    readMenuPreview(
+      createFakeSupabaseClient(overPostgres("authenticated", editor)),
+      { tenantId: id.TA, siteId, body, purpose },
+    );
+
+  async function visitorsSee(purpose: Purpose = "primary") {
+    const shown = await readPublicSite(host);
+
+    return {
+      siteName: shown?.name,
+      items: (purpose === "footer" ? shown?.footerMenu : shown?.menu) ?? [],
+    };
+  }
+
+  beforeAll(async () => {
+    vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", FAKE_SUPABASE_URL);
+    vi.stubEnv("NEXT_PUBLIC_SUPABASE_ANON_KEY", "anon-key");
+    vi.stubEnv("NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY", undefined);
+    vi.stubGlobal("fetch", overPostgres("anon", {}));
+    await db.connect();
+    await db.query("begin");
+    await db.query(fixtureSql(id));
+    await addSite(siteName, id.TA, site);
+    await db.query(claimSql({ host, tenant: id.TA, site }));
+    await db.query(
+      "update public.sites set primary_domain = $2 where id = $1",
+      [site, host],
+    );
+    await showPage("/");
+    about = await showPage("/about");
+    team = await showPage("/about/team");
+    story = await showPage("/about/story");
+  }, 60_000);
+
+  beforeEach(async () => {
+    await db.query("savepoint scenario");
+  });
+
+  afterEach(async () => {
+    await db.query("rollback to savepoint scenario");
+  });
+
+  afterAll(async () => {
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+    await db.query("rollback");
+    await db.end();
+  });
+
+  const grouped = (label = "Meet the team") => [
+    { label: "Home", sitePath: "/" },
+    { kind: "group", label: "About", links: [{ label, page: team }] },
+    { label: "Partner", href: "https://partner.example/", openInNewTab: true },
+  ];
+
+  it.each<[Purpose, string]>([
+    ["primary", "Meet the team"],
+    ["footer", "Our people"],
+  ])(
+    "follows a renamed page to its parent's new address in a group of the %s menu and keeps its saved label, saved before the move or after it",
+    async (purpose, label) => {
+      const before = await save(grouped(label), purpose);
+      await publish(before);
+      await showPage("/who-we-are", { pageId: about });
+      await showPage("/who-we-are/team", {
+        pageId: team,
+        body: { title: "Our staff" },
+      });
+
+      const shown = {
+        siteName,
+        items: [
+          { label: "Home", href: "/" },
+          { label: "About", items: [{ label, href: "/who-we-are/team" }] },
+          {
+            label: "Partner",
+            href: "https://partner.example/",
+            opensInNewTab: true,
+          },
+        ],
+      };
+
+      const after = await save(grouped(label), purpose);
+
+      await expect(visitorsSee(purpose)).resolves.toEqual(shown);
+      await expect(preview(before, purpose)).resolves.toEqual(shown);
+      await expect(preview(after, purpose)).resolves.toEqual(shown);
+    },
+  );
+
+  const protect = "security_level_source = 'unreviewed_default'";
+  const release = "security_level_source = 'manual', do_not_publish = false";
+
+  const setWorker = (change: string) =>
+    db.query(`update public.parties set ${change} where id = $1`, [id.pMA]);
+
+  it.each<[string, (page: string, path: string) => Promise<void>]>([
+    [
+      "is only shared by link",
+      async (page, path) => {
+        await showPage(path, { pageId: page, reach: "link_only" });
+      },
+    ],
+    [
+      "is taken down",
+      async (page) => {
+        await db.query(
+          "update public.site_release_heads set status = 'withdrawn', withdrawal_cause = 'manual', release_id = null, path = null where doc_id = $1",
+          [page],
+        );
+      },
+    ],
+    [
+      "shows a worker who may not be shown now",
+      async (page, path) => {
+        await showPage(path, { pageId: page, workers: [id.mA] });
+        await setWorker(protect);
+      },
+    ],
+  ])(
+    "leaves out a page that %s, then its group once nothing is left in it, exactly as the public site does",
+    async (_reason, hide) => {
+      await setWorker(release);
+
+      const footer = await save(
+        [
+          {
+            kind: "group",
+            label: "About",
+            links: [
+              { label: "Meet the team", page: team },
+              { label: "Our story", page: story },
+            ],
+          },
+          { label: "Privacy", sitePath: "/privacy" },
+        ],
+        "footer",
+      );
+
+      await publish(footer);
+
+      const privacy = { label: "Privacy", href: "/privacy" };
+
+      const oneLeft = {
+        siteName,
+        items: [
+          {
+            label: "About",
+            items: [{ label: "Our story", href: "/about/story" }],
+          },
+          privacy,
+        ],
+      };
+
+      await hide(team, "/about/team");
+      await expect(visitorsSee("footer")).resolves.toEqual(oneLeft);
+      await expect(preview(footer, "footer")).resolves.toEqual(oneLeft);
+
+      await hide(story, "/about/story");
+      await expect(visitorsSee("footer")).resolves.toEqual({
+        siteName,
+        items: [privacy],
+      });
+      await expect(preview(footer, "footer")).resolves.toEqual({
+        siteName,
+        items: [privacy],
+      });
+    },
+  );
+
+  const workerAddress = `https://${host}/workers/${id.mA}`;
+
+  it.each<[string, string, string, () => Promise<JsonBodyObject>]>([
+    [
+      "leads to the page of a worker who may not be shown now",
+      protect,
+      "/field-worker",
+      async () => ({
+        page: await showPage("/field-worker", {
+          subject: { kind: "missionary", worker: id.mA },
+        }),
+      }),
+    ],
+    [
+      "leads straight to a worker who has become restricted",
+      "security_level = 'restricted', public_alias = 'A friend'",
+      workerAddress,
+      () => Promise.resolve({ href: workerAddress }),
+    ],
+  ])(
+    "confirms an empty menu when the public site withholds the whole menu, because it %s",
+    async (_reason, change, href, destination) => {
+      await setWorker(release);
+
+      const menu = await save([
+        { label: "Home", sitePath: "/" },
+        { label: "Our worker", ...(await destination()) },
+      ]);
+
+      await publish(menu);
+
+      const shown = {
+        siteName,
+        items: [
+          { label: "Home", href: "/" },
+          { label: "Our worker", href },
+        ],
+      };
+
+      await expect(visitorsSee()).resolves.toEqual(shown);
+      await expect(preview(menu)).resolves.toEqual(shown);
+
+      await setWorker(change);
+      await expect(visitorsSee()).resolves.toEqual({ siteName, items: [] });
+      await expect(preview(menu)).resolves.toEqual({ siteName, items: [] });
+    },
+  );
+
+  it("leaves out only the link that gives to a fund which has closed, as the public site does", async () => {
+    const fund = await addFund();
+    const give = `https://${host}/checkout?fund_id=${fund}`;
+
+    const menu = await save([
+      { label: "Give to wells", href: give },
+      { label: "Meet the team", page: team },
+    ]);
+
+    await publish(menu);
+
+    const open = {
+      siteName,
+      items: [
+        { label: "Give to wells", href: give },
+        { label: "Meet the team", href: "/about/team" },
+      ],
+    };
+
+    await expect(visitorsSee()).resolves.toEqual(open);
+    await expect(preview(menu)).resolves.toEqual(open);
+
+    await db.query("update public.funds set is_active = false where id = $1", [
+      fund,
+    ]);
+    await expect(visitorsSee()).resolves.toEqual({
+      siteName,
+      items: open.items.slice(1),
+    });
+    await expect(preview(menu)).resolves.toEqual({
+      siteName,
+      items: open.items.slice(1),
+    });
+  });
+
+  it("keeps a link to this website in the same tab, and knows no address of its own before the website is live", async () => {
+    const own = `https://${host}/privacy`;
+
+    const menu = await save([
+      { label: "Privacy", href: own, openInNewTab: true },
+      { label: "Meet the team", page: team },
+    ]);
+
+    await publish(menu);
+
+    const [privacy, people] = [
+      { label: "Privacy", href: own },
+      { label: "Meet the team", href: "/about/team" },
+    ];
+
+    await expect(visitorsSee()).resolves.toEqual({
+      siteName,
+      items: [privacy, people],
+    });
+    await expect(preview(menu)).resolves.toEqual({
+      siteName,
+      items: [privacy, people],
+    });
+
+    await db.query(
+      "update public.sites set primary_domain = null where id = $1",
+      [site],
+    );
+    await expect(preview(menu)).resolves.toEqual({
+      siteName,
+      items: [{ ...privacy, opensInNewTab: true }, people],
+    });
+  });
+
+  it("never shows a page of another website of the same organization", async () => {
+    const other = await addSite("Second website");
+    await showPage("/about/team", { site: other });
+
+    await expect(
+      preview(await save(grouped()), "primary", other),
+    ).resolves.toEqual({
+      siteName: "Second website",
+      items: [
+        { label: "Home", href: "/" },
+        {
+          label: "Partner",
+          href: "https://partner.example/",
+          opensInNewTab: true,
+        },
+      ],
+    });
+  });
+
+  const ask = (
+    body: unknown,
+    {
+      role = "authenticated",
+      person = editor,
+      tenant = id.TA,
+      website = site,
+    }: {
+      role?: string;
+      person?: Partial<Who>;
+      tenant?: string;
+      website?: string;
+    } = {},
+  ) =>
+    run(
+      role,
+      person,
+      `select public.web_studio_menu_preview(${lit(tenant)},${lit(website)},${json(body)}) as answer`,
+    );
+
+  const nothing = { code: null, rows: [{ answer: null }] };
+
+  it.each([
+    ["a missionary", "UM", "mM", "TA"],
+    ["a donor", "UDA", "mDA", "TA"],
+    ["an editor of another organization", "UBS", "mBS", "TB"],
+    ["a colleague who left", "U_hr", "m_hr", "TA"],
+  ] as const)(
+    "confirms nothing to %s",
+    async (_person, user, assignment, tenant) => {
+      const { body } = await save(grouped());
+      const person = who(id, user, assignment, tenant);
+
+      await db.query(
+        "update authz.memberships set is_active = false, revoked_at = now() where id = $1",
+        [id.m_hr],
+      );
+      await expect(ask(body, { person })).resolves.toMatchObject(nothing);
+      await expect(
+        ask(body, { person, tenant: id[tenant] }),
+      ).resolves.toMatchObject(nothing);
+    },
+  );
+
+  it("answers the same about another organization's website and one that does not exist, and refuses visitors", async () => {
+    const foreign = await addSite("Not yours", id.TB);
+    const { body } = await save(grouped());
+
+    await expect(ask(body)).resolves.toMatchObject({
+      code: null,
+      rows: [{ answer: { name: siteName } }],
+    });
+
+    for (const scope of [
+      { website: foreign },
+      { website: randomUUID() },
+      { tenant: id.TB, website: foreign },
+      { tenant: id.TB },
+      { tenant: randomUUID() },
+    ]) {
+      await expect(ask(body, scope)).resolves.toMatchObject(nothing);
+    }
+
+    await expect(
+      ask(body, { role: "anon", person: {} }),
+    ).resolves.toMatchObject({ code: "42501" });
+  });
+
+  it("answers the same about another organization's page, worker and fund as about ones that do not exist", async () => {
+    await setWorker(release);
+
+    const theirPage = await showPage("/about/team", {
+      tenant: id.TB,
+      site: await addSite("Not yours", id.TB),
+    });
+
+    const linkTo = {
+      page: (pageId: string) => ({ href: "/about/team", pageId }),
+      worker: (worker: string) => ({ href: `/workers/${worker}` }),
+      fund: (fund: string) => ({ href: `/checkout?fund_id=${fund}` }),
+    };
+
+    for (const [kind, own, theirs] of [
+      ["page", team, theirPage],
+      ["worker", id.mA, id.mB],
+      ["fund", await addFund(), await addFund(id.TB)],
+    ] as const) {
+      const linked = (value: string) =>
+        ask({ items: [{ label: "Link", ...linkTo[kind](value) }] });
+
+      const unlinked = {
+        code: null,
+        rows: [{ answer: { menu: { items: [] } } }],
+      };
+
+      await expect(linked(own), kind).resolves.toMatchObject({
+        code: null,
+        rows: [{ answer: { menu: { items: [{ label: "Link" }] } } }],
+      });
+      await expect(linked(theirs), kind).resolves.toMatchObject(unlinked);
+      await expect(linked(randomUUID()), kind).resolves.toMatchObject(unlinked);
+    }
+  });
+
+  const link = { label: "Privacy", href: "/privacy" };
+
+  const group = (count: number) => ({
+    label: "Group",
+    items: Array.from({ length: count }, () => link),
+  });
+
+  it("takes the largest menu Web Studio can save", async () => {
+    await expect(
+      ask({ items: Array.from({ length: 12 }, () => group(8)) }),
+    ).resolves.toMatchObject({
+      code: null,
+      rows: [{ answer: { name: siteName } }],
+    });
+  });
+
+  it.each<[string, unknown]>([
+    ["that is not a menu", [link]],
+    ["without a list of links", { items: link }],
+    [
+      "with a thirteenth item",
+      { items: Array.from({ length: 13 }, () => link) },
+    ],
+    ["with a ninth link in a group", { items: [group(9)] }],
+    [
+      "with a group inside a group",
+      { items: [{ label: "Group", items: [group(1)] }] },
+    ],
+    [
+      "that brings a second menu along",
+      { items: [link], footer: { items: [] } },
+    ],
+    ["for another place on the page", { items: [link], purpose: "sidebar" }],
+    [
+      "of more than 64 KB",
+      { items: [{ ...link, href: `/privacy?${"a".repeat(65_536)}` }] },
+    ],
+  ])("confirms nothing about a body %s", async (_reason, body) => {
+    await expect(ask(body)).resolves.toMatchObject(nothing);
+  });
+
+  it("publishes and stores nothing", async () => {
+    const menu = await save(grouped());
+    const before = await releaseState(db, id.TA);
+
+    await expect(preview(menu)).resolves.not.toBeNull();
+    await expect(releaseState(db, id.TA)).resolves.toEqual(before);
+    await expect(visitorsSee()).resolves.toEqual({ siteName, items: [] });
+  });
+});

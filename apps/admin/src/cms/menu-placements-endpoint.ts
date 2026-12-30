@@ -13,8 +13,22 @@ import type { PayloadRequest, Endpoint } from "payload";
 const id = z.guid().toLowerCase();
 const query = z.object({ siteId: id, pageId: id, menuId: id.optional() });
 
-const link = z.object({ page: z.guid().nullish() });
+const label = z
+  .string()
+  .nullish()
+  .transform((value) => value?.trim() ?? "");
+
+const link = z.object({ label, page: z.guid().nullish() });
 const items = z.array(link.extend({ links: z.array(link).nullish() }));
+
+function placesOf(rows: z.output<typeof items>, pageId: string) {
+  return rows.flatMap((row) => [
+    ...(row.page === pageId ? [{ group: null, label: row.label }] : []),
+    ...(row.links ?? [])
+      .filter((child) => child.page === pageId)
+      .map((child) => ({ group: row.label, label: child.label })),
+  ]);
+}
 
 const menu = z.object({
   id: z.guid(),
@@ -108,21 +122,24 @@ export function createMenuPlacementsEndpoint({
         return answer({ error: "This menu is unavailable." }, 404);
       }
 
-      const liveIds = menuId
+      const liveMenus = menuId
         ? null
         : await readLive(req, siteId, pageId).catch(() => null);
 
       const menus = readable.map((doc) => {
         const { items: rows, ...summary } = menu.parse(doc);
+        const draftPlaces = placesOf(rows, pageId);
+
+        const livePlaces = liveMenus
+          ? (liveMenus.find((item) => item.menuId === doc.id)?.places ?? [])
+          : null;
 
         return {
           ...summary,
-          draft: rows.some(
-            (row) =>
-              row.page === pageId ||
-              row.links?.some((child) => child.page === pageId),
-          ),
-          live: liveIds?.includes(doc.id) ?? null,
+          draft: draftPlaces.length > 0,
+          live: livePlaces && livePlaces.length > 0,
+          draftPlaces,
+          livePlaces,
         };
       });
 

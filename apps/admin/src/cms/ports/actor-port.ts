@@ -1,7 +1,8 @@
 import { Forbidden } from "payload";
 
 import { isString } from "../../../lib/value-guards";
-import { readEditingActor } from "../access/tenant-context";
+import { outsideWebsite, readEditingActor } from "../access/tenant-context";
+import { idOf } from "../tenancy/reference-id";
 import { payloadDocumentSchema } from "./payload-doc-schema";
 
 import type { JsonBodyObject } from "../../../lib/value-guards";
@@ -130,6 +131,34 @@ export async function actorPreviewPage(req: PayloadRequest, id: string) {
   }
 
   return doc.tenant === actor.tenantId ? doc : null;
+}
+
+export async function actorPreviewMenu(
+  req: PayloadRequest,
+  id: string,
+): Promise<ActorDocument | null> {
+  const actor = requireEditingActor(req);
+
+  const doc = await req.payload.findByID({
+    collection: "navigation",
+    depth: 0,
+    disableErrors: true,
+    draft: true,
+    id,
+    overrideAccess: false,
+    req,
+    user: req.user,
+  });
+
+  const menu = actorDocumentSchema.nullish().parse(doc);
+
+  if (menu?.id !== id || idOf(menu.tenant) !== actor.tenantId) {
+    return null;
+  }
+
+  const siteId = idOf(menu.site);
+
+  return siteId && outsideWebsite(actor, siteId) ? null : menu;
 }
 
 export async function actorPageVersion(req: PayloadRequest, id: string) {

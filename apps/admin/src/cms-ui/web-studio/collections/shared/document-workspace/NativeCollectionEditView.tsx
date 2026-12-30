@@ -245,9 +245,11 @@ function resolveNativeCollectionEditModel({
   versionCount: number | undefined;
 }) {
   const authenticatedPreviewURL =
-    previewSupported && documentId
+    previewSupported &&
+    documentId &&
+    (studioCollection === "navigation" || studioCollection === "pages")
       ? buildWebStudioAuthenticatedPreviewPath({
-          collectionSlug: "pages",
+          collectionSlug: studioCollection,
           id: documentId,
         })
       : null;
@@ -1300,7 +1302,7 @@ function NativeCollectionEditor({
 
   const headerPreviewLinks = resolvePreviewLinks({
     previewSupported,
-    previewURL,
+    previewURL: model.authenticatedPreviewURL ?? undefined,
     publicPreviewURL: model.publicPreviewURL,
   });
 
@@ -1485,7 +1487,7 @@ function NativeCollectionEditor({
                   hideMediaPreview ? null : model.mediaPreviewUrl
                 }
                 previewSupported={previewSupported}
-                previewURL={previewURL}
+                previewURL={model.authenticatedPreviewURL ?? undefined}
                 publicPreviewURL={model.publicPreviewURL}
                 setStateTarget={setStateTarget}
               />

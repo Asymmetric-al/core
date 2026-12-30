@@ -19,92 +19,107 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@asym/ui/components/shadcn/select";
-import { useConfig } from "@payloadcms/ui";
-import { useQuery } from "@tanstack/react-query";
-import { useState } from "react";
-
 import {
-  applyPageTitle,
-  changeDestination,
-  pageWarning,
-  sitePageChoices,
-} from "./menu-editor";
+  InputGroup,
+  InputGroupAddon,
+  InputGroupInput,
+} from "@asym/ui/components/shadcn/input-group";
+import { SearchIcon } from "lucide-react";
+import { useMemo, useState } from "react";
+
+import { runDetached } from "../../../../../lib/detached";
+import { buildPageAddressMap } from "../../../../cms/page-address";
+import { useSitePages } from "../../pages/shared/use-site-pages";
+import { applyPageTitle, changeDestination, pageWarning } from "./menu-editor";
 
 import type { PagePublication } from "../../collections/shared/list-workspace/page-publication";
 import type { MenuLink, MenuPage } from "./menu-editor";
 
-export function useSitePages(
-  site: string | null,
-  selection: number | string[],
-) {
-  const {
-    config: {
-      routes: { api },
-    },
-  } = useConfig();
+const PAGE_LIMIT = 100;
 
-  return useQuery({
-    queryKey: ["web-studio", "menu-pages", api, site, selection],
-    enabled: Boolean(site && (!Array.isArray(selection) || selection.length)),
-    retry: false,
-    gcTime: 0,
-    queryFn: async ({ signal }) => {
-      const options = new URLSearchParams({
-        "where[site][equals]": site ?? "",
-        "select[title]": "true",
-        "select[slug]": "true",
-        "select[site]": "true",
-        depth: "0",
-        draft: "true",
-        sort: "title,id",
-      });
+type PageChoice = MenuPage & { name: string; address: string | null };
 
-      if (Array.isArray(selection)) {
-        options.set("where[id][in]", selection.join(","));
-        options.set("limit", String(selection.length));
-      } else {
-        options.set("page", String(selection));
-        options.set("limit", "10");
-      }
+export function useMenuPages(site: string | null) {
+  const { data, isError, isPending, refetch } = useSitePages(site);
 
-      const response = await fetch(`${api}/pages?${options}`, {
-        signal,
-        cache: "no-store",
-        credentials: "include",
-      });
+  const choices = useMemo<PageChoice[] | null>(() => {
+    if (!data) {
+      return null;
+    }
 
-      if (!response.ok) {
-        throw new Error("We couldn’t load the pages.");
-      }
+    const addresses = buildPageAddressMap(data);
 
-      return sitePageChoices(site).parse(await response.json());
-    },
-  });
+    return data
+      .map(({ id, title, untitled }) => ({
+        id,
+        title: untitled ? "" : title,
+        name: untitled ? "Untitled page" : title,
+        address: addresses.get(id.toLowerCase()) ?? null,
+      }))
+      .sort(
+        (first, second) =>
+          first.name.localeCompare(second.name) ||
+          (first.address ?? "").localeCompare(second.address ?? ""),
+      );
+  }, [data]);
+
+  return { choices, isError, isPending, refetch };
 }
 
+type MenuPages = ReturnType<typeof useMenuPages>;
+
+const addressText = (page: PageChoice) => page.address ?? "Address unavailable";
+
 function PageChoices({
-  site,
+  pages: { choices, isError, isPending },
   choose,
 }: {
-  site: string;
+  pages: MenuPages;
   choose: (page: MenuPage) => void;
 }) {
-  const [number, setNumber] = useState(1);
-  const pages = useSitePages(site, number);
+  const [search, setSearch] = useState("");
+  const [limit, setLimit] = useState(PAGE_LIMIT);
+  const wanted = search.trim().toLowerCase();
+
+  const found = (choices ?? []).filter(
+    (page) =>
+      page.name.toLowerCase().includes(wanted) ||
+      page.address?.toLowerCase().includes(wanted),
+  );
+
+  const count = found.length === 1 ? "1 page" : `${found.length} pages`;
+
+  const empty = wanted
+    ? "No pages match this search."
+    : "This website has no pages yet.";
 
   return (
     <>
-      {pages.isError && (
+      <InputGroup>
+        <InputGroupAddon align="inline-start">
+          <SearchIcon aria-hidden />
+        </InputGroupAddon>
+        <InputGroupInput
+          value={search}
+          aria-label="Search by title or address"
+          placeholder="Search by title or address"
+          onChange={(event) => {
+            setSearch(event.target.value);
+            setLimit(PAGE_LIMIT);
+          }}
+        />
+      </InputGroup>
+      {isError && (
         <p role="alert">
           We couldn’t load the pages. Close this window and try again.
         </p>
       )}
-      {pages.isPending && <p>Loading pages…</p>}
-      {pages.data?.docs.length === 0 && (
-        <p>There are no available pages in this list.</p>
-      )}
+      {isPending && <p>Loading pages…</p>}
+      <p role="status" className="text-sm text-muted-foreground">
+        {choices && (found.length > 0 ? count : empty)}
+      </p>
       <div className="grid gap-1 overflow-y-auto">
-        {pages.data?.docs.map((page) => (
+        {found.slice(0, limit).map((page) => (
           <Button
             type="button"
             key={page.id}
@@ -113,32 +128,21 @@ function PageChoices({
             onClick={() => choose(page)}
           >
             <span className="grid w-full min-w-0 text-left text-pretty">
-              <span>{page.title || "Untitled page"}</span>{" "}
-              <span className="text-muted-foreground">{page.slug}</span>
+              <span>{page.name}</span>{" "}
+              <span className="text-muted-foreground">{addressText(page)}</span>
             </span>
           </Button>
         ))}
+        {found.length > limit && (
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => setLimit(limit + PAGE_LIMIT)}
+          >
+            Show more pages
+          </Button>
+        )}
       </div>
-      {(number > 1 || pages.data?.hasNextPage) && (
-        <div className="flex gap-2">
-          <Button
-            type="button"
-            variant="outline"
-            disabled={number === 1}
-            onClick={() => setNumber(number - 1)}
-          >
-            Previous
-          </Button>
-          <Button
-            type="button"
-            variant="outline"
-            disabled={!pages.data?.hasNextPage}
-            onClick={() => setNumber(number + 1)}
-          >
-            Next
-          </Button>
-        </div>
-      )}
     </>
   );
 }
@@ -160,15 +164,16 @@ export function MenuDestination({
   link: MenuLink;
   site: string | null;
   change: (link: MenuLink) => void;
-  pages: ReturnType<typeof useSitePages>;
+  pages: MenuPages;
   publication: PagePublication;
   disabled: boolean;
 }) {
   const [open, setOpen] = useState(false);
-  const current = pages.data?.docs.find((page) => page.id === link.page);
+  const current = pages.choices?.find((page) => page.id === link.page);
   const value = link.sitePath ?? (link.href === null ? "page" : "web");
   const id = `destination-${link.id}`;
   const warning = link.page ? pageWarning(publication, link.page) : null;
+  const visited = link.page ? publication.paths?.[link.page] : null;
 
   return (
     <>
@@ -234,11 +239,25 @@ export function MenuDestination({
         <div className="grid min-w-0 gap-2 text-sm">
           {current && (
             <p className="wrap-anywhere">
-              {current.title} · {current.slug}
+              {current.name} · {addressText(current)}
+            </p>
+          )}
+          {current?.address && visited && visited !== current.address && (
+            <p className="text-muted-foreground wrap-anywhere">
+              Visitors get {visited} until the new address is published.
             </p>
           )}
           <div className="flex flex-wrap gap-2">
-            <Dialog open={open} onOpenChange={setOpen}>
+            <Dialog
+              open={open}
+              onOpenChange={(next) => {
+                setOpen(next);
+
+                if (next) {
+                  runDetached(pages.refetch());
+                }
+              }}
+            >
               <DialogTrigger
                 render={
                   <Button
@@ -259,7 +278,7 @@ export function MenuDestination({
                 </DialogHeader>
                 {site && open && (
                   <PageChoices
-                    site={site}
+                    pages={pages}
                     choose={(page) => {
                       change(changeDestination(link, { page }));
                       setOpen(false);
@@ -268,7 +287,7 @@ export function MenuDestination({
                 )}
               </DialogContent>
             </Dialog>
-            {current && link.label !== current.title && (
+            {current?.title && link.label !== current.title && (
               <Button
                 type="button"
                 variant="outline"
@@ -279,14 +298,20 @@ export function MenuDestination({
             )}
           </div>
           {!site && <p>Choose a website first.</p>}
-          {link.page && pages.data && !current && (
+          {link.page && pages.isPending && (
+            <p>Loading the page’s title and address…</p>
+          )}
+          {link.page && pages.choices && !current && (
             <p>
               This page is unavailable on this website. Choose another page or
               remove this link.
             </p>
           )}
           {link.page && pages.isError && (
-            <p>We couldn’t load the page title. Reload to try again.</p>
+            <p>
+              We couldn’t load the page’s title and address. Reload to try
+              again.
+            </p>
           )}
           {warning && <p className="text-muted-foreground">{warning}</p>}
         </div>

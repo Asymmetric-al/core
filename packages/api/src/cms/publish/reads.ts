@@ -3,10 +3,13 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
 
 import { readPictureUses } from "../media/reads";
+import { menuOf } from "../public/menu";
 import type { PictureUse } from "../media/picture-use";
 import { isAddressSource } from "./addresses";
 import { readReleaseStandings } from "./page-publication";
 import type { PageVisibility } from "./page-publication";
+
+export { readMenuPreview } from "./menu-preview";
 
 export type PublishReadClient = SupabaseClient<Database>;
 
@@ -473,10 +476,22 @@ export async function readBlockedPagePictures(
   return problems;
 }
 
+export type MenuPlace = { group: string | null; label: string };
+
+const liveMenuAnswer = z.array(
+  z.object({
+    menuId: z.guid(),
+    purpose: z.enum(["primary", "footer"]),
+    body: z.json(),
+  }),
+);
+
+const linkToThePage = z.object({ placement: z.literal(true) });
+
 export async function readLiveMenuPlacements(
   client: PublishReadClient,
   input: { tenantId: string; siteId: string; pageId: string },
-) {
+): Promise<{ menuId: string; places: MenuPlace[] }[] | null> {
   const { data, error } = await client
     .rpc("web_studio_menu_placements", {
       p_tenant_id: input.tenantId,
@@ -485,7 +500,23 @@ export async function readLiveMenuPlacements(
     })
     .setHeader("x-asym-live-fund-links", "1");
 
-  return error ? null : (z.array(z.guid()).safeParse(data).data ?? null);
+  const answer = liveMenuAnswer.safeParse(data);
+
+  if (error || !answer.success) {
+    return null;
+  }
+
+  return answer.data.map(({ menuId, purpose, body }) => {
+    const places: MenuPlace[] = [];
+
+    menuOf(body, "", purpose, (source, place) => {
+      if (linkToThePage.safeParse(source).success) {
+        places.push(place);
+      }
+    });
+
+    return { menuId, places };
+  });
 }
 
 export {

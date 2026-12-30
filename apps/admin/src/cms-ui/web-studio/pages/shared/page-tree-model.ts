@@ -13,6 +13,7 @@ import {
 export type SitePageSummary = {
   id: string;
   title: string;
+  untitled?: true;
   slug: string;
   family: string;
   parentPage: string | null;

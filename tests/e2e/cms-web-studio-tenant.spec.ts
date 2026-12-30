@@ -2259,8 +2259,18 @@ test("@cms Switch website keeps unsaved menu text on Stay, then discards it on L
     expect((await saved).ok()).toBe(true);
     await requestWebsiteSwitch(page);
     await chooseNamedOrganization(page, "Site 2");
-    await page.goto(url);
+    const preview = `${base}/web-studio/preview/navigation/${id}`;
+    await page.goto(preview);
+    await expect(
+      page.getByRole("heading", {
+        name: /This menu belongs to another website/,
+      }),
+    ).toBeVisible();
+    await expect(page.getByText("Private preview")).toHaveCount(0);
     await page.getByRole("button", { name: "Switch to it" }).click();
+    await expect(page).toHaveURL(preview);
+    await expect(page.getByText("Private preview")).toBeVisible();
+    await page.goto(url);
     await expect(label).toHaveValue(`Saved ${name}`);
     expect(dialogs).toEqual([]);
   } finally {

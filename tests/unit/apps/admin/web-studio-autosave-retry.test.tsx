@@ -813,6 +813,27 @@ describe("FR-88: when a retry is sent", () => {
     expect([...(retry?.headers ?? [])]).toEqual([...(autosave?.headers ?? [])]);
   });
 
+  it("holds the menu preview while a menu save is unconfirmed", async () => {
+    await openStudioEditor({ collection: "navigation" });
+    const link = previewLink();
+    link.href = `/web-studio/preview/navigation/${DOC}`;
+    expect(fireEvent.click(link)).toBe(true);
+    network.answers.push(disconnected);
+    type("label", "Main menu");
+    await pass(100);
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await pass(500);
+    expect(fireEvent.click(link)).toBe(false);
+    await pass(100);
+    expect(toasts()).toContain(
+      "We need to confirm the save before previewing this menu.",
+    );
+    network.answers.push(saved);
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await pass(500);
+    expect(fireEvent.click(link)).toBe(true);
+  });
+
   it("does not retry a menu, which has no autosave, and says it is not saved", async () => {
     await openStudioEditor({ collection: "navigation" });
     network.answers.push(failed(503));

@@ -1971,10 +1971,11 @@ describe.skipIf(!ADMIN_URL)(
         return result.row?.res;
       };
 
-      await expect(read()).resolves.toEqual([footer.doc]);
+      const footerMenu = [{ menuId: footer.doc, purpose: "footer" }];
+      await expect(read()).resolves.toMatchObject(footerMenu);
       await expect(
         read(id.TA, site, page.doc, who(id, "U_finance", "m_finance", "TA")),
-      ).resolves.toEqual([footer.doc]);
+      ).resolves.toMatchObject(footerMenu);
       await expect(
         read(id.TA, site, page.doc, who(id, "UMR", "mMRD", "TA")),
       ).resolves.toBeNull();
@@ -2103,7 +2104,8 @@ describe.skipIf(!ADMIN_URL)(
         return result.row?.res;
       };
 
-      await expect(placements(dev)).resolves.toEqual([navDoc]);
+      const mainMenu = [{ menuId: navDoc, purpose: "primary" }];
+      await expect(placements(dev)).resolves.toMatchObject(mainMenu);
       await db.query(
         "update public.funds set is_active = false where id = $1",
         [fund],
@@ -2121,7 +2123,7 @@ describe.skipIf(!ADMIN_URL)(
           ...dev,
           headers: { ...dev.headers, "x-asym-live-fund-links": "1" },
         }),
-      ).resolves.toEqual([navDoc]);
+      ).resolves.toMatchObject(mainMenu);
     });
 
     it("leaves out a menu while its only link to the page names a closed fund", async () => {

@@ -1078,7 +1078,9 @@ const SERVES_NO_WORKER_NAME = {
   "public.site_pages_withdrawn_for_safety()":
     "document ids, a date and whether worker safety still holds the document back",
   "public.web_studio_menu_placements(uuid,uuid,uuid)":
-    "only the IDs of menus that link to the page",
+    "the visitor menus that link to the page, with every link to a withheld or unlisted page removed, covered by issue-2680/menu-placements.realstack",
+  "public.web_studio_menu_preview(uuid,uuid,jsonb)":
+    "a Site's name and address and the menu it was given, with only links the public site would show, covered by issue-2680/menu-preview.realstack",
   "public.web_studio_release_standing(uuid,uuid[])":
     "a release's id and yes or no answers about it; asks private.giving_config_for only whether it answers",
   "public.crm_donor_rows(uuid,text)": "donors' names",

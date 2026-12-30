@@ -10,6 +10,8 @@ import {
 import { createMenuPlacementsEndpoint } from "../../../apps/admin/src/cms/menu-placements-endpoint";
 import { createFakeSupabaseClient } from "../../../packages/api/tests/fixtures/fake-supabase-client";
 
+import type { JsonBodyObject } from "../../../apps/admin/lib/value-guards";
+
 const tenantId = randomUUID();
 const siteId = randomUUID();
 const pageId = randomUUID();
@@ -35,7 +37,10 @@ const main = {
   label: "Top",
   purpose: "primary",
   updatedAt: "2026-12-29T12:30:00Z",
-  items: [{ sitePath: "/" }, { page: otherPage }],
+  items: [
+    { label: "Home", sitePath: "/" },
+    { label: "Partners", page: otherPage },
+  ],
 };
 
 const footer = {
@@ -43,7 +48,16 @@ const footer = {
   id: otherMenu,
   label: "Below",
   purpose: "footer",
-  items: [{ kind: "group", links: [{ page: pageId }] }],
+  items: [
+    {
+      kind: "group",
+      label: " About us ",
+      links: [
+        { label: "Partners", page: otherPage },
+        { label: "Our team ", page: pageId },
+      ],
+    },
+  ],
 };
 
 type Ports = Parameters<typeof createMenuPlacementsEndpoint>[0];
@@ -82,7 +96,10 @@ beforeEach(() => {
     .mockImplementation(async (_req, options) =>
       options.collection === "pages" ? [page] : [main, footer],
     );
-  ports.live.mockReset().mockResolvedValue([menuId, randomUUID()]);
+  ports.live.mockReset().mockResolvedValue([
+    { menuId, places: [{ group: "Who we are", label: "Team" }] },
+    { menuId: randomUUID(), places: [{ group: null, label: "Elsewhere" }] },
+  ]);
 });
 
 test("compares the two readable menu drafts with live links by page identity, including an unpublished removal", async () => {
@@ -99,6 +116,8 @@ test("compares the two readable menu drafts with live links by page identity, in
         updatedAt: main.updatedAt,
         live: true,
         draft: false,
+        livePlaces: [{ group: "Who we are", label: "Team" }],
+        draftPlaces: [],
       },
       {
         id: otherMenu,
@@ -107,6 +126,8 @@ test("compares the two readable menu drafts with live links by page identity, in
         updatedAt: main.updatedAt,
         live: false,
         draft: true,
+        livePlaces: [],
+        draftPlaces: [{ group: "About us", label: "Our team" }],
       },
     ],
   });
@@ -129,18 +150,91 @@ test("compares the two readable menu drafts with live links by page identity, in
   );
 });
 
-test("keeps a live menu link visible when a fund on the linked page closes", async () => {
+const shown = (label: string, href: string, placement = false) => ({
+  label,
+  href,
+  placement,
+});
+
+const liveMenu = (
+  items: JsonBodyObject[],
+  purpose: "primary" | "footer" = "primary",
+) => ({ menuId, purpose, body: { label: "Top", purpose, items } });
+
+async function livePlaces(answer: unknown, header = "1") {
   const client = createFakeSupabaseClient(async (_input, init) =>
     Response.json(
-      new Headers(init?.headers).get("x-asym-live-fund-links") === "1"
-        ? [menuId]
+      new Headers(init?.headers).get("x-asym-live-fund-links") === header
+        ? answer
         : [],
     ),
   );
 
+  return await readLiveMenuPlacements(client, { tenantId, siteId, pageId });
+}
+
+test("names the group and label of every live link to the page and no other link, even after a fund on that page closes", async () => {
   await expect(
-    readLiveMenuPlacements(client, { tenantId, siteId, pageId }),
-  ).resolves.toEqual([menuId]);
+    livePlaces([
+      liveMenu([
+        shown("Give", "/about/team?from=button", true),
+        shown("Contact", "/contact"),
+        {
+          label: " About us ",
+          items: [
+            shown("History", "/about/history"),
+            shown(" Our team ", "/about/team", true),
+          ],
+        },
+      ]),
+    ]),
+  ).resolves.toEqual([
+    {
+      menuId,
+      places: [
+        { group: null, label: "Give" },
+        { group: "About us", label: "Our team" },
+      ],
+    },
+  ]);
+});
+
+test("reports only the places the public website draws, after its limits, repeats and label checks", async () => {
+  const full = Array.from({ length: 4 }, (_, index) =>
+    shown(`Page ${index}`, `/page-${index}`),
+  );
+
+  for (const [items, purpose] of [
+    [[...full, shown("Fifth", "/about/team", true)], "footer"],
+    [
+      [shown("Team", "/about/team"), shown("Again", "/about/team", true)],
+      "primary",
+    ],
+    [[shown("Turned\u202Earound", "/about/team", true)], "primary"],
+    [
+      [{ label: "Bell\u0007", items: [shown("Team", "/about/team", true)] }],
+      "primary",
+    ],
+  ] as const) {
+    await expect(livePlaces([liveMenu([...items], purpose)])).resolves.toEqual([
+      { menuId, places: [] },
+    ]);
+  }
+
+  await expect(
+    livePlaces([
+      {
+        ...liveMenu([shown("Team", "/about/team", true)]),
+        purpose: "footer",
+      },
+    ]),
+  ).resolves.toEqual([{ menuId, places: [] }]);
+});
+
+test("treats a refused answer and one without places as a failed check, never as an empty menu", async () => {
+  await expect(livePlaces(null)).resolves.toBeNull();
+  await expect(livePlaces([menuId])).resolves.toBeNull();
+  await expect(livePlaces([])).resolves.toEqual([]);
 });
 
 test("requires an editor and allows staff who can edit without publishing", async () => {
@@ -179,8 +273,34 @@ test("keeps a failed live read distinct from an absent link", async () => {
   ports.live.mockResolvedValue(null);
   await expect((await read()).json()).resolves.toMatchObject({
     menus: [
-      { live: null, draft: false },
-      { live: null, draft: true },
+      { live: null, livePlaces: null, draft: false },
+      { live: null, livePlaces: null, draft: true },
+    ],
+  });
+  ports.live.mockRejectedValue(new Error("offline"));
+  await expect((await read()).json()).resolves.toMatchObject({
+    menus: [{ live: null }, { live: null }],
+  });
+});
+
+test("lists each saved draft link to the page, so a button and a grouped link both show", async () => {
+  ports.find.mockResolvedValueOnce([page]).mockResolvedValueOnce([
+    {
+      ...main,
+      items: [
+        { label: "Join us", page: pageId, prominent: true },
+        ...footer.items,
+      ],
+    },
+  ]);
+  await expect((await read()).json()).resolves.toMatchObject({
+    menus: [
+      {
+        draftPlaces: [
+          { group: null, label: "Join us" },
+          { group: "About us", label: "Our team" },
+        ],
+      },
     ],
   });
 });

@@ -8,6 +8,10 @@ export const MENU_PLACEMENTS_QUERY_KEY = [
   "menu-placements",
 ] as const;
 
+export const FROM_MENU = "fromMenu";
+
+const place = z.object({ group: z.string().nullable(), label: z.string() });
+
 const menu = z.object({
   id: z.guid(),
   label: z.string(),
@@ -15,7 +19,11 @@ const menu = z.object({
   updatedAt: z.string(),
   draft: z.boolean(),
   live: z.boolean().nullable(),
+  draftPlaces: z.array(place),
+  livePlaces: z.array(place).nullable(),
 });
+
+export type MenuPlace = z.output<typeof place>;
 
 export type MenuPosition = z.output<typeof menu>;
 

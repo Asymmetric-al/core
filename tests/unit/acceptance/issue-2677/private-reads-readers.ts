@@ -673,7 +673,9 @@ export const NO_MONEY_OR_MEDIA_ANSWER = {
   tenant_member_directory:
     "member names, email addresses and roles for the organization's staff",
   web_studio_menu_placements:
-    "which menus show visitors a link to the selected page",
+    "the labels and addresses visitors see in each live menu that links to the selected page, never a hidden link or a page ID",
+  web_studio_menu_preview:
+    "a website’s name, its live address and the links visitors would get from the menu an editor handed over",
   web_studio_organization_giving_fund:
     "whether visitors can give to the organization itself",
   web_studio_page_links:

@@ -43,14 +43,25 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+import type { PagePublication } from "../../../../apps/admin/src/cms-ui/web-studio/collections/shared/list-workspace/page-publication";
+import type { MenuPosition } from "../../../../apps/admin/src/cms-ui/web-studio/navigation/document/menu-placements";
+
+const publication = {
+  status: "ready",
+  states: { page: "public" },
+  visibility: { page: "shown" },
+} satisfies PagePublication;
+
 const main = {
   id: "a",
   label: "Header",
   purpose: "primary",
   live: true,
   draft: false,
+  livePlaces: [{ group: "About us", label: "Our team" }],
+  draftPlaces: [],
   updatedAt: "today",
-} as const;
+} satisfies MenuPosition;
 
 const footer = {
   ...main,
@@ -59,7 +70,9 @@ const footer = {
   purpose: "footer",
   live: false,
   draft: true,
-} as const;
+  livePlaces: [],
+  draftPlaces: [{ group: null, label: "Team" }],
+} satisfies MenuPosition;
 
 function inStudio(children: ReactNode) {
   return (
@@ -87,7 +100,11 @@ const renderCard = (children: ReactNode) =>
 
 test("offers the same menu document for an unpublished addition or removal without putting the title in a URL", () => {
   const html = renderCard(
-    <MenuPositions pageId="page" menus={[main, footer]} />,
+    <MenuPositions
+      pageId="page"
+      publication={publication}
+      menus={[main, footer]}
+    />,
   );
 
   expect(html).toContain("Main menu");
@@ -100,10 +117,16 @@ test("offers the same menu document for an unpublished addition or removal witho
 });
 
 test("shows absence only when every placement was checked", () => {
-  const checked = { ...main, live: false };
+  const checked = { ...main, live: false, livePlaces: [] };
 
   const show = (live: boolean | null) =>
-    renderCard(<MenuPositions pageId="page" menus={[{ ...checked, live }]} />);
+    renderCard(
+      <MenuPositions
+        pageId="page"
+        publication={publication}
+        menus={[{ ...checked, live, livePlaces: live === null ? null : [] }]}
+      />,
+    );
 
   expect(show(false)).toContain("Not in a menu");
   expect(show(null)).not.toContain("Not in a menu");

@@ -1,4 +1,9 @@
 import { MENU_NAMES } from "@asym/lib/cms/public-menu";
+import {
+  BreadcrumbItem,
+  BreadcrumbList,
+  BreadcrumbSeparator,
+} from "@asym/ui/components/shadcn/breadcrumb";
 import { Button, buttonVariants } from "@asym/ui/components/shadcn/button";
 import {
   Card,
@@ -7,40 +12,141 @@ import {
   CardTitle,
 } from "@asym/ui/components/shadcn/card";
 import { focusOn, useFocusHandoff, useLoadRetry } from "@asym/ui/hooks";
-import { useRef } from "react";
+import { useEffect, useRef } from "react";
 
-import { Link } from "../../routing";
-import { useMenuPlacements } from "../../navigation/document/menu-placements";
+import { usePagePublication } from "../../collections/shared/list-workspace/page-publication";
+import {
+  isHiddenFromVisitors,
+  pageWarning,
+} from "../../navigation/document/menu-editor";
+import {
+  FROM_MENU,
+  useMenuPlacements,
+} from "../../navigation/document/menu-placements";
+import { Link, useSearchParams } from "../../routing";
 
-import type { MenuPosition } from "../../navigation/document/menu-placements";
+import type { PagePublication } from "../../collections/shared/list-workspace/page-publication";
+import type {
+  MenuPlace,
+  MenuPosition,
+} from "../../navigation/document/menu-placements";
+import type { RefObject } from "react";
 
-function placementText({ live, draft }: MenuPosition) {
+const actionId = (menuId: string) => `menu-action-${menuId}`;
+
+function samePlaces(first: readonly MenuPlace[], second: readonly MenuPlace[]) {
+  return (
+    first.length === second.length &&
+    first.every(
+      ({ group, label }, index) =>
+        group === second[index]?.group && label === second[index].label,
+    )
+  );
+}
+
+function readPosition(position: MenuPosition, hidden: boolean) {
+  const { live, draft, livePlaces, draftPlaces } = position;
+
+  if (live && draft && (!livePlaces || samePlaces(livePlaces, draftPlaces))) {
+    return {
+      text: "Live",
+      trails: [{ name: "Live and draft", places: draftPlaces }],
+    };
+  }
+
+  const trails = [
+    { name: "Live", places: livePlaces ?? [] },
+    { name: "Draft", places: draftPlaces },
+  ];
+
   if (live === null) {
-    return draft
-      ? "In the draft. We couldn’t check the live menu."
-      : "Outside the draft. We couldn’t check the live menu.";
+    return {
+      text: draft
+        ? "In the draft. We couldn’t check the live menu."
+        : "Outside the draft. We couldn’t check the live menu.",
+      trails,
+    };
   }
 
   if (live) {
-    return draft ? "Live" : "Live, removed from the draft";
+    return {
+      text: draft
+        ? "Live, changed in the draft"
+        : "Live, removed from the draft",
+      trails,
+    };
   }
 
-  return draft ? "In the draft, not published yet" : "Not included";
+  if (!draft) {
+    return { text: "Not included", trails };
+  }
+
+  return {
+    text: hidden
+      ? "In the draft, hidden from visitors"
+      : "In the draft, not published yet",
+    trails,
+  };
+}
+
+function Trail({
+  menu,
+  name,
+  place: { group, label },
+}: {
+  menu: string;
+  name: string;
+  place: MenuPlace;
+}) {
+  return (
+    <BreadcrumbList aria-label={`${menu}, ${name.toLowerCase()}`}>
+      <BreadcrumbItem>{menu}</BreadcrumbItem>
+      <BreadcrumbSeparator />
+      {group !== null && (
+        <>
+          <BreadcrumbItem className="min-w-0 wrap-anywhere">
+            {group || "Untitled group"}
+          </BreadcrumbItem>
+          <BreadcrumbSeparator />
+        </>
+      )}
+      <BreadcrumbItem className="min-w-0 text-foreground wrap-anywhere">
+        {label || "Untitled link"}
+      </BreadcrumbItem>
+    </BreadcrumbList>
+  );
+}
+
+function rememberMenu(menuId: string) {
+  const url = new URL(window.location.href);
+
+  url.searchParams.set(FROM_MENU, menuId);
+  window.history.replaceState(window.history.state, "", url);
 }
 
 export function MenuPositions({
   menus,
   pageId,
+  publication,
 }: {
   menus: MenuPosition[];
   pageId: string;
+  publication: PagePublication;
 }) {
   const absent = menus.every(
     (position) => position.live === false && !position.draft,
   );
 
+  const hidden = isHiddenFromVisitors(publication, pageId);
+
+  const warning =
+    publication.status !== "loading" &&
+    menus.some((position) => position.draft && !position.live)
+      ? pageWarning(publication, pageId)
+      : null;
+
   return (
-    <div className="grid gap-2 text-sm">
+    <div className="grid gap-4 text-sm">
       {absent && <p>Not in a menu</p>}
       {menus.map((position) => {
         const { id, purpose, draft, label } = position;
@@ -52,26 +158,50 @@ export function MenuPositions({
         );
 
         const title = duplicate ? `${name} — ${label}` : name;
+        const { text, trails } = readPosition(position, hidden);
 
         return (
-          <div
-            key={id}
-            className="flex flex-wrap items-center justify-between gap-2"
-          >
-            <span className="min-w-0 wrap-anywhere">
-              <strong>{title}</strong>
-              {absent ? null : <> · {placementText(position)}</>}
-            </span>
-            <Link
-              className={buttonVariants({ size: "sm", variant: "outline" })}
-              href={`/web-studio/collections/navigation/${id}?${draft ? "showPage" : "addPage"}=${pageId}`}
-              aria-label={`${action} — ${title}`}
-            >
-              {action}
-            </Link>
+          <div key={id} className="grid gap-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="min-w-0 wrap-anywhere">
+                <strong>{title}</strong>
+                {!absent && (
+                  <>
+                    {" · "}
+                    <span>{text}</span>
+                  </>
+                )}
+              </p>
+              <Link
+                id={actionId(id)}
+                className={buttonVariants({ size: "sm", variant: "outline" })}
+                href={`/web-studio/collections/navigation/${id}?${draft ? "showPage" : "addPage"}=${pageId}`}
+                aria-label={`${action} — ${title}`}
+                onClick={() => rememberMenu(id)}
+              >
+                {action}
+              </Link>
+            </div>
+            {trails.map(
+              (trail) =>
+                trail.places.length > 0 && (
+                  <div key={trail.name} className="grid gap-1">
+                    <p className="font-medium">{trail.name}</p>
+                    {trail.places.map((place, index) => (
+                      <Trail
+                        key={`${index}-${place.label}`}
+                        menu={title}
+                        name={trail.name}
+                        place={place}
+                      />
+                    ))}
+                  </div>
+                ),
+            )}
           </div>
         );
       })}
+      {warning && <p className="text-muted-foreground">{warning}</p>}
       {menus.length === 0 && (
         <Link
           className="underline"
@@ -82,6 +212,33 @@ export function MenuPositions({
       )}
     </div>
   );
+}
+
+function useReturnFocus(card: RefObject<HTMLElement | null>, ready: boolean) {
+  const from = useSearchParams().get(FROM_MENU);
+
+  useEffect(() => {
+    const frame = requestAnimationFrame(() => {
+      const url = new URL(window.location.href);
+
+      if (!ready || !from || url.searchParams.get(FROM_MENU) !== from) {
+        return;
+      }
+
+      url.searchParams.delete(FROM_MENU);
+      window.history.replaceState(window.history.state, "", url);
+
+      if (document.activeElement === document.body) {
+        const action = card.current?.querySelector<HTMLElement>(
+          `#${CSS.escape(actionId(from))}`,
+        );
+
+        (action ?? card.current)?.focus();
+      }
+    });
+
+    return () => cancelAnimationFrame(frame);
+  }, [card, from, ready]);
 }
 
 export function PageMenus({
@@ -95,6 +252,14 @@ export function PageMenus({
   const retryButton = useRef<HTMLButtonElement>(null);
   const positionsView = useFocusHandoff(() => focusOn(card.current));
   const query = useMenuPlacements(siteId, pageId);
+  const publication = usePagePublication([{ id: pageId, updatedAt: null }]);
+  const isChecking = query.isFetching || publication.status === "loading";
+
+  const isPublicationKnown =
+    publication.status !== "loading" ||
+    publication.states[pageId] !== undefined;
+
+  useReturnFocus(card, !isChecking);
 
   const isPartlyUnchecked =
     query.data?.menus.some(({ live }) => live === null) ?? false;
@@ -109,6 +274,7 @@ export function PageMenus({
 
   const hasFailed = readAgain.error !== null;
   const checked = query.error ? undefined : query.data;
+  const hasPositions = checked !== undefined && isPublicationKnown;
 
   return (
     <Card
@@ -116,17 +282,22 @@ export function PageMenus({
       role="region"
       tabIndex={-1}
       aria-label="Where visitors find this page"
+      aria-busy={isChecking}
     >
       <CardHeader>
         <CardTitle>Where visitors find this page</CardTitle>
       </CardHeader>
       <CardContent className="grid gap-4">
-        {!checked && !hasFailed && <p>Checking menus…</p>}
-        {checked && (
+        {hasPositions && (
           <div ref={positionsView}>
-            <MenuPositions pageId={pageId} menus={checked.menus} />
+            <MenuPositions
+              pageId={pageId}
+              menus={checked.menus}
+              publication={publication}
+            />
           </div>
         )}
+        {!hasPositions && !hasFailed && <p>Checking menus…</p>}
         {hasFailed && (
           <div
             ref={failureView}

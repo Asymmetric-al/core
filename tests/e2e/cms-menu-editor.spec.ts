@@ -331,8 +331,19 @@ async function checkLockedShortcut(
     await expect(locked).toHaveAttribute("disabled", "");
     await expect(savedLabel).toBeDisabled();
     await expect(savedLabel).toHaveValue("Home");
+    await expect(
+      locked.getByRole("link", { name: `Back to “${title}”`, exact: true }),
+    ).toBeVisible();
+    await other.evaluate(
+      () =>
+        new Promise<void>((resolve) => {
+          requestAnimationFrame(() => {
+            requestAnimationFrame(() => resolve());
+          });
+        }),
+    );
     await expect(locked.locator("fieldset")).toHaveCount(1);
-    await expect(locked).not.toContainText(title);
+    await expect(locked.locator("fieldset")).not.toContainText(title);
     await label(row(page, "Home page")).fill("Home");
     await button(page, "Save").press("Enter");
     await expect(button(page, "Save")).toBeDisabled();
