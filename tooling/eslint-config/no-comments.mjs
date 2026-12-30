@@ -1,4 +1,5 @@
-import { realpathSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { readFileSync, realpathSync, statSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -41,20 +42,124 @@ function repositoryFile(root, filename) {
   }
 }
 
-function inGitWorkTree(root) {
+function resolveGitDirs(root) {
   try {
-    return git(root, ["rev-parse", "--is-inside-work-tree"]).trim() === "true";
+    const lines = git(root, [
+      "rev-parse",
+      "--is-inside-work-tree",
+      "--git-dir",
+      "--git-common-dir",
+    ])
+      .trim()
+      .split("\n");
+
+    if (lines[0] !== "true" || !lines[1] || !lines[2]) {
+      return null;
+    }
+
+    return {
+      gitDir: path.resolve(root, lines[1]),
+      commonDir: path.resolve(root, lines[2]),
+    };
   } catch {
-    return false;
+    return null;
   }
 }
 
-function resolveGitDiffState(root, env) {
-  if (!inGitWorkTree(root)) {
-    return null;
+function fileStamp(filePath) {
+  try {
+    const stat = statSync(filePath);
+
+    return `${stat.mtimeMs}:${stat.ctimeMs}:${stat.size}:${stat.ino}`;
+  } catch {
+    return "0";
+  }
+}
+
+function refStamp(dirs) {
+  const headPath = path.join(dirs.gitDir, "HEAD");
+  const headStamp = fileStamp(headPath);
+  let branchRefStamp = "0";
+
+  try {
+    const headText = readFileSync(headPath, "utf-8").trim();
+
+    if (headText.startsWith("ref: ")) {
+      const ref = headText.slice(5).trim();
+      branchRefStamp = fileStamp(path.join(dirs.commonDir, ref));
+    }
+  } catch {
+    branchRefStamp = "0";
   }
 
-  const base =
+  return [
+    headStamp,
+    branchRefStamp,
+    fileStamp(path.join(dirs.commonDir, "refs/remotes/origin/develop")),
+    fileStamp(path.join(dirs.commonDir, "packed-refs")),
+  ].join("|");
+}
+
+function gitBlobOid(text) {
+  const buffer = Buffer.from(text, "utf-8");
+
+  return createHash("sha1")
+    .update(`blob ${buffer.length}\0`)
+    .update(buffer)
+    .digest("hex");
+}
+
+function listBaseBlobs(root, base) {
+  const blobs = new Map();
+  const output = git(root, ["ls-tree", "-r", "-z", base]);
+
+  for (const entry of output.split("\0")) {
+    if (entry === "") {
+      continue;
+    }
+
+    const tab = entry.indexOf("\t");
+
+    if (tab === -1) {
+      continue;
+    }
+
+    const [mode, type, oid] = entry.slice(0, tab).split(" ");
+    const file = entry.slice(tab + 1);
+
+    if (type === "blob" && mode !== "120000" && oid && file) {
+      blobs.set(file, oid);
+    }
+  }
+
+  return blobs;
+}
+
+function listRenames(root, base) {
+  const renames = new Map();
+
+  for (const change of parseNameStatus(
+    git(root, [
+      "diff",
+      "--name-status",
+      "--diff-filter=R",
+      "-M",
+      "-l0",
+      "-z",
+      base,
+      "--",
+    ]),
+  )) {
+    if (change.from) {
+      renames.set(change.file, change.from);
+    }
+  }
+
+  return renames;
+}
+
+function resolveBase(root, env) {
+  return (
     resolveQualityBase(root, {
       requested: env.COMMENT_RATCHET_BASE || undefined,
       pushedFrom: env.COMMENT_RATCHET_PUSHED_FROM,
@@ -67,58 +172,63 @@ function resolveGitDiffState(root, env) {
       } catch {
         return null;
       }
-    })();
-
-  if (base === null) {
-    return null;
-  }
-
-  const changed = new Map();
-
-  for (const change of parseNameStatus(
-    git(root, ["diff", "--name-status", "-M", "-l0", "-z", base, "--"]),
-  )) {
-    changed.set(change.file, change);
-  }
-
-  for (const file of git(root, [
-    "ls-files",
-    "--others",
-    "--exclude-standard",
-    "-z",
-  ]).split("\0")) {
-    if (file !== "" && !changed.has(file)) {
-      changed.set(file, { status: "A", file });
-    }
-  }
-
-  return { base, changed, previousByFile: new Map() };
+    })()
+  );
 }
 
-function previousCommentsFor(root, state, file) {
-  if (state.previousByFile.has(file)) {
-    return state.previousByFile.get(file);
+function baseCommentsFor(root, state, source) {
+  const oid = state.baseBlobs.get(source);
+
+  if (!oid || !inCommentBanScope(source)) {
+    return [];
   }
 
-  const change = state.changed.get(file);
+  const cacheKey = `${state.base}\0${oid}\0${source}`;
+  const cached = state.previousByBlob.get(cacheKey);
 
-  if (!change) {
-    return null;
+  if (cached !== undefined) {
+    return cached;
   }
 
-  const source = change.from ?? file;
+  const previous = commentsIn(
+    git(root, ["show", `${state.base}:${source}`]),
+    source,
+    {
+      root,
+      base: state.base,
+    },
+  );
 
-  const previous =
-    change.status === "A" || change.status === "C" || !inCommentBanScope(source)
-      ? []
-      : commentsIn(git(root, ["show", `${state.base}:${source}`]), source, {
-          root,
-          base: state.base,
-        });
-
-  state.previousByFile.set(file, previous);
+  state.previousByBlob.set(cacheKey, previous);
 
   return previous;
+}
+
+function previousCommentsFor(root, state, file, text) {
+  const baseOid = state.baseBlobs.get(file);
+
+  if (baseOid !== undefined) {
+    if (gitBlobOid(text) === baseOid) {
+      return null;
+    }
+
+    return baseCommentsFor(root, state, file);
+  }
+
+  const indexStamp = fileStamp(path.join(state.dirs.gitDir, "index"));
+
+  if (state.renames === null || state.renamesIndexStamp !== indexStamp) {
+    state.renames = listRenames(root, state.base);
+    state.renamesIndexStamp = indexStamp;
+  }
+
+  const renamedFrom = state.renames.get(file);
+
+  if (renamedFrom !== undefined) {
+    return baseCommentsFor(root, state, renamedFrom);
+  }
+
+  return [];
 }
 
 function addedOrReplacedComments(comments, previous) {
@@ -153,14 +263,51 @@ export function createNoCommentsRule({
   allowance,
   env = process.env,
 } = {}) {
+  let dirs;
   let gitState;
+  const previousByBlob = new Map();
 
   const getGitState = () => {
-    if (gitState === undefined) {
-      gitState = resolveGitDiffState(root, env);
+    if (dirs === undefined) {
+      dirs = resolveGitDirs(root);
     }
 
-    return gitState;
+    if (dirs === null) {
+      return null;
+    }
+
+    const stamp = refStamp(dirs);
+
+    if (gitState !== undefined && gitState.stamp === stamp) {
+      return gitState.state;
+    }
+
+    const base = resolveBase(root, env);
+
+    if (base === null) {
+      gitState = { stamp, state: null };
+
+      return null;
+    }
+
+    if (gitState?.state?.base === base) {
+      gitState.stamp = stamp;
+
+      return gitState.state;
+    }
+
+    const state = {
+      dirs,
+      base,
+      baseBlobs: listBaseBlobs(root, base),
+      renames: null,
+      renamesIndexStamp: "",
+      previousByBlob,
+    };
+
+    gitState = { stamp, state };
+
+    return state;
   };
 
   /** @satisfies {import("eslint").Rule.RuleModule} */
@@ -227,7 +374,12 @@ export function createNoCommentsRule({
             return;
           }
 
-          const previous = previousCommentsFor(root, state, file);
+          const previous = previousCommentsFor(
+            root,
+            state,
+            file,
+            context.sourceCode.text,
+          );
 
           if (previous === null) {
             return;
