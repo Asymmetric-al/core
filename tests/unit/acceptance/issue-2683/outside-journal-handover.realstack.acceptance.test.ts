@@ -22,6 +22,7 @@ import {
   insertFixture,
   run,
   seedConversation,
+  work,
 } from "../issue-2677/support-handover-fixture";
 import type {
   FixtureIds,
@@ -148,6 +149,345 @@ describe.skipIf(!ADMIN_URL)(
       bench = await openJournalBench();
     }, LONG);
     afterEach(() => bench?.close(), LONG);
+
+    async function startThread() {
+      const ids = fixture();
+      const thread = await ordinary(bench.db, ids);
+      await expect(journal([bench.url, "start"])).resolves.toMatchObject({
+        status: 0,
+      });
+
+      return { ids, ...thread };
+    }
+
+    async function link(db: Client, ids: FixtureIds, intake: string) {
+      const result = await command(
+        db,
+        ids,
+        "CARER",
+        "start_sealed_care_case_from_intake",
+        [intake, ids.WORKER, randomUUID(), "Private reason"],
+      );
+
+      return z.object({ id: z.uuid() }).parse(result).id;
+    }
+
+    it("matches the withdrawn provider ID before replay and again before takeover", async () => {
+      const { ids, conversation, inbound } = await startThread();
+      const { db, url, store } = bench;
+      await committed(db, () => transfer(db, ids, conversation));
+
+      const reply = await committed(db, () =>
+        deliver(db, readText(ids.TA), { answers: OUR_REPLY }),
+      );
+
+      await expect(journal([url, "write"])).resolves.toMatchObject({
+        status: 0,
+      });
+      const target = await bench.copy();
+      const copy = await connected(target);
+
+      try {
+        await expect(journal([url, "expect-restore"])).resolves.toMatchObject({
+          status: 0,
+        });
+
+        const provider = z
+          .object({ resend_email_id: z.string() })
+          .parse(
+            (
+              await rowsOf(
+                copy,
+                "select resend_email_id from public.email_inbound_messages where id=$1",
+                [inbound],
+              )
+            )[0],
+          ).resend_email_id;
+
+        const changeProvider = (message: string) =>
+          copy.query(
+            "update public.email_inbound_messages set resend_email_id=gen_random_uuid()::text where tenant_id=$1 and id=$2",
+            [ids.TA, message],
+          );
+
+        await changeProvider(inbound);
+        const replay = await journal([target, "replay", "--apply"]);
+        const takeover = await journal([target, "write", "--take-over"]);
+        expect([replay.status, takeover.status]).toEqual([1, "refused"]);
+        expect(
+          replay.output + takeover.output + JSON.stringify([...store.held]),
+        ).not.toContain(provider);
+
+        await expect(
+          journal([url, "replay", "--apply"]),
+        ).resolves.toMatchObject({ status: 0 });
+        await committed(bench.db, async () => {
+          await expect(
+            work(bench.db, "mail_inbound_store", [
+              {
+                tenant_id: ids.TA,
+                resend_email_id: provider,
+                event_id: randomUUID(),
+              },
+            ]),
+          ).resolves.toMatchObject({
+            code: null,
+            r: { created: false, id: inbound },
+          });
+        });
+        await bench.db.query(
+          "update public.email_inbound_messages set resend_email_id=gen_random_uuid()::text where tenant_id=$1 and id=$2",
+          [ids.TA, reply.inbound],
+        );
+        await expect(journal([url, "replay"])).resolves.toMatchObject({
+          status: 1,
+        });
+        await expect(
+          journal([url, "write", "--take-over"]),
+        ).resolves.toMatchObject({ status: "refused" });
+      } finally {
+        await copy.end();
+      }
+    });
+
+    it("rejects an old permission to take over after the emergency review", async () => {
+      const { ids, conversation } = await startThread();
+      const { db, url, store } = bench;
+
+      const caseId = await committed(db, async () => {
+        const intake = await transfer(db, ids, conversation);
+        const id = await link(db, ids, intake);
+        await command(db, ids, "CARER", "set_sealed_care_participant", [
+          id,
+          ids.SECOND,
+          "counselor",
+        ]);
+        await db.query(
+          "update authz.memberships set is_active=false where id=$1",
+          [ids.mCARER],
+        );
+        await command(db, ids, "OUTSIDE", "start_sealed_care_emergency", [
+          ids.WORKER,
+          randomUUID(),
+          "The lead cannot be reached and help is needed now.",
+        ]);
+
+        return id;
+      });
+
+      await expect(journal([url, "write"])).resolves.toMatchObject({
+        status: 0,
+      });
+      const pending = await bench.copy();
+      const reviewNote = "Confirmed privately with the participant.";
+      await committed(bench.db, async () => {
+        const result = await command(
+          bench.db,
+          ids,
+          "SECOND",
+          "sealed_care_reviews",
+          [],
+        );
+
+        const { reviews } = z
+          .object({
+            reviews: z.tuple([
+              z.object({ id: z.uuid(), case_id: z.literal(caseId) }),
+            ]),
+          })
+          .parse(result);
+
+        await command(bench.db, ids, "SECOND", "review_sealed_care_emergency", [
+          reviews[0].id,
+          reviewNote,
+          false,
+        ]);
+      });
+      await expect(journal([url, "write"])).resolves.toMatchObject({
+        status: 0,
+      });
+      const reviewed = await bench.copy();
+      await bench.db.end();
+      const old = await connected(pending);
+
+      try {
+        await committed(old, async () => {
+          await expect(
+            command(old, ids, "OUTSIDE", "sealed_care_case", [caseId, null]),
+          ).resolves.toMatchObject({ can_take_over: true });
+        });
+        await expect(journal([url, "expect-restore"])).resolves.toMatchObject({
+          status: 0,
+        });
+        const result = await journal([pending, "replay", "--apply"]);
+        const takeover = await journal([pending, "write", "--take-over"]);
+        expect([result.status, takeover.status]).toEqual([1, "refused"]);
+        expect(
+          result.output + takeover.output + JSON.stringify([...store.held]),
+        ).not.toContain(reviewNote);
+      } finally {
+        await old.end();
+      }
+
+      await expect(journal([url, "expect-restore"])).resolves.toMatchObject({
+        status: 0,
+      });
+      await expect(
+        journal([reviewed, "replay", "--apply"]),
+      ).resolves.toMatchObject({ status: 0 });
+      await expect(
+        journal([reviewed, "write", "--take-over"]),
+      ).resolves.toMatchObject({ status: 0 });
+      const current = await connected(reviewed);
+
+      try {
+        await committed(current, async () => {
+          await expect(
+            run(current, ids, "OUTSIDE", "take_over_sealed_care_case", [
+              caseId,
+            ]),
+          ).resolves.toMatchObject({
+            code: "55000",
+            hint: "SEALED_CARE_USE_REVIEWED",
+          });
+        });
+      } finally {
+        await current.end();
+      }
+    });
+
+    it("refuses an impossible closure before effects or disclosure", async () => {
+      const { ids, conversation } = await startThread();
+      const target = await bench.copy();
+      const { db, url, store } = bench;
+      await committed(db, () => transfer(db, ids, conversation));
+      await expect(journal([url, "write"])).resolves.toMatchObject({
+        status: 0,
+      });
+
+      const record = store.held.get(FIRST) ?? "";
+
+      const { subject } = z
+        .object({ subject: z.uuid(), kind: z.literal(KIND) })
+        .parse(JSON.parse(record));
+
+      store.held.set(FIRST, record.replace(KIND, "organization_closed"));
+      await expect(journal([url, "expect-restore"])).resolves.toMatchObject({
+        status: 0,
+      });
+      const copy = await connected(target);
+
+      try {
+        const dry = await journal([target, "replay"]);
+        const applied = await journal([target, "replay", "--apply"]);
+        const report = dry.output + applied.output;
+
+        const state = await rowsOf(
+          copy,
+          `select status, (select count(*)::int from public.audit_logs where tenant_id=$1 and action='tenant_status_changed') as changes from public.tenants where id=$1`,
+          [ids.TA],
+        );
+
+        expect({
+          state,
+          dry: dry.status,
+          applied: applied.status,
+          disclosed:
+            report.includes(subject) || report.includes(readText(ids.TA)),
+        }).toEqual({
+          state: [{ status: "active", changes: 0 }],
+          dry: "refused",
+          applied: "refused",
+          disclosed: false,
+        });
+        await expect(
+          journal([target, "write", "--take-over"]),
+        ).resolves.toMatchObject({ status: "refused" });
+      } finally {
+        await copy.end();
+      }
+    });
+
+    it("preserves an unread reply through authorized review of a separate restore", async ({
+      onTestFinished,
+    }) => {
+      const { ids, conversation } = await startThread();
+      const { db, url } = bench;
+
+      const intake = await committed(db, async () => {
+        const id = await transfer(db, ids, conversation);
+        await link(db, ids, id);
+        await deliver(db, readText(ids.TA), { answers: OUR_REPLY });
+
+        return id;
+      });
+
+      await expect(journal([url, "write"])).resolves.toMatchObject({
+        status: 0,
+      });
+      const dump = dumpDatabase(url);
+      onTestFinished(() => dump.remove());
+      await db.end();
+      await expect(journal([url, "expect-restore"])).resolves.toMatchObject({
+        status: 0,
+      });
+
+      const checkRead = (copy: Client) =>
+        rowsOf(
+          copy,
+          `select reply_waiting_since is not null as unread,
+        (select count(*)::int from private.sealed_care_log
+          where tenant_id=$1 and intake_id=$2 and actor_user_id=$3 and action='intake_opened') as openings
+        from private.sealed_care_intakes where tenant_id=$1 and id=$2`,
+          [ids.TA, intake, ids.CARER],
+        );
+
+      await withCopy(dump, async (review, address) => {
+        await expect(journal([address, "replay"])).resolves.toMatchObject({
+          status: 0,
+        });
+        await expect(checkRead(review)).resolves.toEqual([
+          { unread: true, openings: 0 },
+        ]);
+        await committed(review, async () => {
+          await expect(
+            run(review, ids, "OUTSIDE", "sealed_care_intake", [intake, null]),
+          ).resolves.toMatchObject({ r: null });
+          await expect(
+            command(review, ids, "CARER", "sealed_care_intake", [intake, null]),
+          ).resolves.toMatchObject({
+            standing: "lead",
+            messages: expect.any(Array),
+          });
+        });
+        await expect(checkRead(review)).resolves.toEqual([
+          { unread: false, openings: 1 },
+        ]);
+        await expect(journal([address, "replay"])).resolves.toMatchObject({
+          status: 1,
+        });
+      });
+
+      await withCopy(dump, async (copy, target) => {
+        const dry = await journal([target, "replay"]);
+        expect(dry.status, dry.output).toBe(0);
+        await expect(
+          journal([target, "replay", "--apply"]),
+        ).resolves.toMatchObject({ status: 0 });
+        await expect(journal([target, "replay"])).resolves.toMatchObject({
+          status: 0,
+        });
+        await expect(
+          journal([target, "write", "--take-over"]),
+        ).resolves.toMatchObject({ status: 0 });
+        await expect(checkRead(copy)).resolves.toEqual([
+          { unread: true, openings: 0 },
+        ]);
+        expect(dry.output).toContain(
+          "separate isolated copy of the same backup",
+        );
+      });
+    });
 
     it("records only a committed human transfer and never reuses the source key", async () => {
       const { db, url, store } = bench;
