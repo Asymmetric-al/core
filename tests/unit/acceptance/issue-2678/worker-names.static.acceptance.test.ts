@@ -129,7 +129,13 @@ function workerSelectProblems(items: Item[]): string[] {
   return [...problems, ...nestedProfileProblems(items)];
 }
 
-type Literal = { start: number; end: number; text: string; whole: boolean };
+type Literal = {
+  start: number;
+  end: number;
+  text: string;
+  whole: boolean;
+  policyRecordType: boolean;
+};
 
 type Imports = Map<string, { specifier: string; importedName: string }>;
 
@@ -177,6 +183,41 @@ function unwrap(expr: ts.Expression): ts.Expression {
       return cur;
     }
   }
+}
+
+function isPortalPolicyRecordType(node: ts.Node): boolean {
+  const parent = node.parent;
+
+  if (ts.isCallExpression(parent)) {
+    const callee = unwrap(parent.expression);
+
+    return (
+      ts.isIdentifier(callee) &&
+      callee.text === "loadPortalFieldPolicy" &&
+      parent.arguments[2] === node
+    );
+  }
+
+  if (
+    ts.isPropertyAssignment(parent) &&
+    parent.initializer === node &&
+    ((ts.isIdentifier(parent.name) && parent.name.text === "recordType") ||
+      (ts.isStringLiteral(parent.name) && parent.name.text === "recordType"))
+  ) {
+    const obj = parent.parent;
+
+    if (
+      ts.isObjectLiteralExpression(obj) &&
+      ts.isCallExpression(obj.parent) &&
+      obj.parent.arguments[0] === obj
+    ) {
+      const callee = unwrap(obj.parent.expression);
+
+      return ts.isIdentifier(callee) && callee.text === "projectPortalRow";
+    }
+  }
+
+  return false;
 }
 
 function assignedString(
@@ -524,6 +565,7 @@ function factsOf(
         text: node.text,
         whole:
           ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node),
+        policyRecordType: isPortalPolicyRecordType(node),
       });
     }
 
@@ -886,7 +928,7 @@ function scanSources(sources: Map<string, string>): Violation[] {
     }
 
     for (const lit of f.literals) {
-      if (lit.text.trim() === "parties") {
+      if (lit.text.trim() === "parties" && !lit.policyRecordType) {
         push("a parties read", lit.text);
       }
 
@@ -1129,6 +1171,10 @@ const FAILS: [string, string][] = [
     "a parties read by a single-quoted name",
     "export const go = (db) => db.from('parties');",
   ],
+  [
+    "a parties literal in the wrong argument of loadPortalFieldPolicy",
+    'export const go = (db) => loadPortalFieldPolicy(db, "parties", "donors");',
+  ],
   ["a parties embed", 'const s = "parties(display_name)";'],
   [
     "a worker's whole profile from a missionaries root",
@@ -1200,6 +1246,10 @@ const PASSES: [string, string][] = [
   [
     "a donor's own profile by id",
     'export const go = (db) => db.from("profiles").select("id, display_name, first_name, last_name");',
+  ],
+  [
+    "field-policy lookup and projection for the parties record type",
+    'export const go = (db, p, a, r) => [loadPortalFieldPolicy(db, "missionary", "parties"), projectPortalRow({ surface: "missionary", recordType: "parties", purpose: "p", policies: p, assignment: a, readableFields: ["party_kind"], row: r })];',
   ],
   [
     "a donor's own profile under donors",
