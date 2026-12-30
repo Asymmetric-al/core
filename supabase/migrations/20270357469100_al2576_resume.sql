@@ -1787,6 +1787,11 @@ BEGIN
     -- requires sight of all candidates, even when the choice was Add as new.
     RETURN pg_catalog.jsonb_build_object(
       'outcome', 'found', 'tenant_id', v_import.tenant_id,
+      'left_out_fields', ARRAY(
+        SELECT l.field_key FROM public.imports_migration_left_out_fields AS l
+         WHERE l.tenant_id = v_import.tenant_id AND l.environment = v_import.environment
+           AND l.import_id = v_import.id AND l.reason_code = 'confirmer_cannot_edit'
+         ORDER BY l.field_key),
       'match_ids', ARRAY(
         SELECT pg_catalog.unnest(CASE WHEN s.decision IN ('add_as_new', 'use_match')
                                     THEN coalesce(s.fitted_record_ids, ARRAY[NULL::uuid])
@@ -1993,11 +1998,18 @@ BEGIN
     RAISE EXCEPTION 'tenant_guard: the caller has no profile' USING ERRCODE = '42501';
   END IF;
 
-  IF pg_catalog.jsonb_typeof(p_left_out_fields) IS DISTINCT FROM 'array'
-     OR EXISTS (SELECT FROM pg_catalog.jsonb_array_elements_text(p_left_out_fields) AS f (key)
-                 WHERE NOT EXISTS (SELECT FROM pg_catalog.jsonb_array_elements(v_import.mapped_fields) AS m (item)
-                                    WHERE m.item ->> 'field' = f.key)) THEN
-    RAISE EXCEPTION 'imports: fields must belong to the plan' USING ERRCODE = '22023';
+  IF pg_catalog.jsonb_typeof(p_left_out_fields) IS DISTINCT FROM 'array' THEN
+    RAISE EXCEPTION 'imports: expected the fields left out at confirmation' USING ERRCODE = '22023';
+  END IF;
+
+  IF NOT (
+    SELECT pg_catalog.count(*) = pg_catalog.jsonb_array_length(p_left_out_fields)
+       AND coalesce(pg_catalog.bool_and(p_left_out_fields ? l.field_key), true)
+      FROM public.imports_migration_left_out_fields AS l
+     WHERE l.tenant_id = v_import.tenant_id AND l.environment = v_import.environment
+       AND l.import_id = v_import.id AND l.reason_code = 'confirmer_cannot_edit'
+  ) THEN
+    RETURN pg_catalog.jsonb_build_object('outcome', 'changed_elsewhere');
   END IF;
 
   -- A previous delivery may still finish and ask for its successor. Skip that
@@ -2028,34 +2040,6 @@ BEGIN
          revision = i.revision + 1, updated_at = pg_catalog.clock_timestamp()
    WHERE i.tenant_id = v_import.tenant_id AND i.environment = v_import.environment AND i.id = v_import.id
   RETURNING i.* INTO v_import;
-
-  IF pg_catalog.jsonb_array_length(p_left_out_fields) > 0 THEN
-    INSERT INTO public.imports_migration_left_out_fields (
-      tenant_id, environment, import_id, field_key, reason_code, first_row, retention_class
-    )
-    SELECT v_import.tenant_id, v_import.environment, v_import.id,
-           f.field_key, 'right_ended', pg_catalog.min(s.row_number), 'run_evidence'
-      FROM pg_catalog.jsonb_array_elements_text(p_left_out_fields) AS f (field_key)
-      JOIN public.imports_migration_staged_rows AS s
-        ON s.tenant_id = v_import.tenant_id
-       AND s.environment = v_import.environment
-       AND s.import_id = v_import.id
-       AND s.plan_revision = v_import.plan_revision
-       AND s.position >= v_first
-       AND (s.planned IN ('new', 'fill_in')
-            OR (s.planned = 'kept' AND s.changes @> '[{"kept": false}]'::jsonb))
-       AND EXISTS (
-         SELECT FROM pg_catalog.jsonb_array_elements(s.content -> 'effects') AS e (item)
-          WHERE e.item ->> 'field' = f.field_key)
-       AND NOT EXISTS (
-         SELECT FROM public.imports_migration_row_outcomes AS o
-          WHERE o.tenant_id = s.tenant_id
-            AND o.environment = s.environment
-            AND o.import_id = s.import_id
-            AND o.row_number = s.row_number)
-     GROUP BY f.field_key
-    ON CONFLICT (tenant_id, environment, import_id, field_key) DO NOTHING;
-  END IF;
 
   INSERT INTO public.workflow_dispatch_requests (
     tenant_id, product_area, workflow_name, subject_type, subject_id, idempotency_key, context

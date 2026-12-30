@@ -33,6 +33,14 @@ const stagedSchema = z.object({
 
 const contentOf = (content: string) => planSchema.parse(JSON.parse(content));
 
+export const mappedFieldsIn = (content: string) => [
+  ...new Set(
+    contentOf(content).mapping.columns.flatMap(({ field }) =>
+      field === null ? [] : [field],
+    ),
+  ),
+];
+
 export const requiredIn = (content: string) =>
   contentOf(content).requiredFields;
 

@@ -896,13 +896,132 @@ export function describeEveryEnd(
         await expect(requestsOf(request.importId)).resolves.toHaveLength(2);
       });
 
-      it("leaves optional fields out of remaining writes when a colleague cannot edit them", async () => {
+      it.each([
+        ["employer", "Employer"],
+        ["no_mail", "No mail"],
+      ])(
+        "leaves the remaining rows for a colleague who may edit %s",
+        async (key, label) => {
+          const all = setting();
+          const { s } = all;
+
+          const { file, columns } = csv(
+            named("New", 105).map((name) => ({
+              first_name: name,
+              employer: "Northside",
+              no_mail: "yes",
+            })),
+          );
+
+          const { id } = await toReview(s, file, 1, columns);
+          await confirmReview(all, id);
+          await run(all);
+          firstEvent(all);
+          await press(all, id, "stop");
+          await s.handToColleague();
+          s.answers.mayEdit = (field) => field !== key;
+          const request = target(await readImport(s, id));
+          const view = await s.queries.readImport(s.caller(), id);
+          const happened = `You can't edit ${label}, so you can't go on with this import.`;
+          const nextStep = "Ask someone who can.";
+          expect.soft(view).not.toHaveProperty("resume.remaining");
+          expect
+            .soft(view)
+            .toHaveProperty(
+              "notice",
+              expect.stringContaining(`${happened} ${nextStep}`),
+            );
+          await expect(
+            s.commands.resume(s.caller(), request),
+          ).resolves.toMatchObject({
+            ...refused("access_refused"),
+            advice: { happened, nextStep },
+          });
+          await expect(endOf(all, id)).resolves.toMatchObject({
+            status: "needs_attention",
+            recorded: 100,
+          });
+          await expect(requestsOf(id)).resolves.toHaveLength(2);
+          s.answers.mayEdit = undefined;
+          await goOn(all, request);
+          await drainAll(all);
+          await expect(endOf(all, id)).resolves.toMatchObject({
+            status: "done",
+            written: 105,
+          });
+        },
+      );
+
+      it.each([true, false])(
+        "keeps the field omitted at Confirm when another person goes on (Prepare: %s)",
+        async (prepares) => {
+          const calls: unknown[] = [];
+
+          const all = setting(
+            stage({
+              ...world,
+              backend: async (who, name, args) => {
+                if (name === "resume_data_import") {
+                  calls.push(args.p_left_out_fields);
+                }
+
+                return await world.backend(who, name, args);
+              },
+            }),
+          );
+
+          const { s } = all;
+
+          const { file, columns } = csv(
+            named("New", 102).map((name) => ({
+              first_name: name,
+              employer: "Northside",
+            })),
+          );
+
+          const { id } = await toReview(s, file, 1, columns);
+          s.answers.mayEdit = (field) => field !== "employer";
+
+          const answer = await pressConfirm(s, id, {
+            notWritten: ["employer"],
+          });
+
+          if (answer.outcome === "refused" || !answer.job) {
+            throw new Error("No work after Confirm");
+          }
+
+          await sendJob(answer.job, all.box.dispatcher);
+          await run(all);
+          firstEvent(all);
+          await press(all, id, "stop");
+          await s.handToColleague();
+
+          if (!prepares) {
+            s.take("imports.prepare");
+          }
+
+          const request = target(await readImport(s, id));
+          await expect(
+            s.queries.readImport(s.caller(), id),
+          ).resolves.toMatchObject({
+            resume: { remaining: 2 },
+          });
+          s.answers.mayEdit = undefined;
+          await goOn(all, request);
+          expect(calls).toEqual([["employer"]]);
+          await drainAll(all);
+          expect(s.asked).toHaveLength(102);
+          expect(JSON.stringify(s.asked)).not.toContain("Northside");
+        },
+      );
+
+      it("leaves an optional field out if the right ends after the colleague goes on", async () => {
         const all = setting();
         const { s } = all;
         const request = await stopped(all);
         await s.handToColleague();
-        s.answers.mayEdit = (field) => field !== "employer";
         await goOn(all, request);
+        s.answers.mayEdit = (field) => field !== "employer";
         await drainAll(all);
         expect(s.asked).toHaveLength(102);
         expect(JSON.stringify(s.asked.at(99))).toContain("Northside");
@@ -2752,14 +2871,12 @@ export function describeEveryEnd(
           const { counts, deadline } = await resultsOf(all, id);
           expect(counts).toEqual({ added: 0, not_added: 0, partly_saved: 1 });
           expect(deadline).toBeTruthy();
-          await expect(
-            s.queries.readImport(s.caller(), id),
-          ).resolves.toMatchObject({
-            notice: expect.stringContaining(
-              "A part of at least one row was saved.",
-            ),
-            resume: { remaining: 1 },
-          });
+          const view = await s.queries.readImport(s.caller(), id);
+          expect(view).toHaveProperty(
+            "notice",
+            expect.stringContaining("A part of at least one row was saved."),
+          );
+          expect(view).toHaveProperty("resume.remaining", 1);
         }
       });
 

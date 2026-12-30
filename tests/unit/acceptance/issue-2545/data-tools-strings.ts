@@ -29,6 +29,7 @@ import {
   ARRIVED_BEFORE_CANCEL,
   askForRows,
   cannotConfirmWithout,
+  cannotResumeWithout,
   chooseFields,
   columnsLeftOut,
   confirmFields,
@@ -287,6 +288,8 @@ export const DATA_TOOLS_STRINGS: readonly DataToolsString[] = [
     doubtfulColumn({ count: 1, rows: [2], kinds: ["ssn"] }),
     doubtfulColumn({ count: 9, rows: [2, 3], kinds: ["card_number", "ssn"] }),
     cannotConfirmWithout(["Last name"]),
+    cannotResumeWithout(["No mail"]),
+    cannotResumeWithout(["No mail", "Employer"]),
     cannotConfirmWithout(["First name", "Last name"]),
     ...changesSeen,
   ].flatMap(({ happened, nextStep }) => [

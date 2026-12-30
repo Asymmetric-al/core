@@ -91,6 +91,7 @@ const resumeMatchesSchema = z.object({
   outcome: z.literal("found"),
   tenant_id: z.guid(),
   match_ids: z.array(z.guid()),
+  left_out_fields: z.array(z.string()),
 });
 
 const duplicatesSchema = z.object({

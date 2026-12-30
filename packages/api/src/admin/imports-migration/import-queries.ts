@@ -2048,16 +2048,12 @@ export function createImportQueries({
       return null;
     }
 
-    const checked = await checkResume(
+    return await checkResume(
       createReviewRecords(openReview(assignment), subject.tenantId),
       owners,
       subject,
       found,
     );
-
-    return checked.outcome === "allowed"
-      ? { remaining: checked.remaining }
-      : null;
   };
 
   const snapshot = async (
@@ -2217,8 +2213,15 @@ export function createImportQueries({
       return undefined;
     }
 
+    const resume = await resumeFor(caller, found);
+    const advice = resume?.outcome === "refused" ? resume.advice : undefined;
     const named = hidden ? unnamed(found) : found;
     const history = prepares || run.allowed ? named.history : [];
+
+    const notice = await noticeFor(caller, named, {
+      filing,
+      mayPrepare: prepares,
+    });
 
     return {
       outcome: "found",
@@ -2268,13 +2271,15 @@ export function createImportQueries({
           : undefined,
       confirmUnchecked:
         mayRun?.allowed === false && mayRun.reason !== "not_held",
-      notice: await noticeFor(caller, named, {
-        filing,
-        mayPrepare: prepares,
-      }),
+      notice: advice
+        ? [notice, advice.happened, advice.nextStep].filter(Boolean).join(" ")
+        : notice,
       filing: filing === true,
       rowsUnsure: mayHaveSavedMore(record) && !isEveryRowDecided(record),
-      resume: (await resumeFor(caller, found)) ?? undefined,
+      resume:
+        resume?.outcome === "allowed"
+          ? { remaining: resume.remaining }
+          : undefined,
       end: mayEnd?.allowed === true ? possibleEnd : undefined,
       endUnchecked: mayEnd?.allowed === false && mayEnd.reason !== "not_held",
       overrides:

@@ -43,6 +43,7 @@ import {
   isWritable,
   leftOutAtConfirm,
   requiredIn,
+  mappedFieldsIn,
   sameFieldsAtConfirm,
   sourceFieldsIn,
   strippedChanges,
@@ -229,15 +230,6 @@ const shortMapping = (mapping: Json, person: string) => {
     }),
   };
 };
-
-const mappedFields = (columns: Json) => [
-  ...new Set(
-    z
-      .array(object)
-      .parse(columns)
-      .flatMap(({ field }) => text.safeParse(field).data ?? []),
-  ),
-];
 
 const CHECKED = ["file_id", "file_type", "mapping_version"];
 
@@ -1651,19 +1643,8 @@ export function memoryWorld(
       return { outcome: "other_import_running" };
     }
 
-    for (const key of z.array(text).parse(args.p_left_out_fields)) {
-      const from = firstRowWith(
-        pending.map(({ content }) => content),
-        key,
-      );
-
-      if (from !== undefined && !stored.leftOut.has(key)) {
-        stored.leftOut.set(key, {
-          field_key: key,
-          reason_code: "right_ended",
-          first_row: from,
-        });
-      }
+    if (!sameFieldsAtConfirm(stored.leftOut, args.p_left_out_fields)) {
+      return { outcome: "changed_elsewhere" };
     }
 
     stored.resumeFirst = chunk;
@@ -3119,7 +3100,7 @@ export function memoryWorld(
           ...left,
         })),
         ...(row.status === "needs_attention" && {
-          resume_fields: mappedFields(mapping?.columns ?? []),
+          resume_fields: plan ? mappedFieldsIn(plan.content) : [],
         }),
       };
     }

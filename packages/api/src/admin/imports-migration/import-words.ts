@@ -1324,6 +1324,11 @@ export const aboutColumns = (columns: readonly string[]): string =>
 export const aboutFields = (fields: readonly string[]): string =>
   `Fields: ${inWords.format(fields)}`;
 
+export const cannotResumeWithout = (fields: readonly string[]): Advice => ({
+  happened: `You can't edit ${inWords.format(fields)}, so you can't go on with this import.`,
+  nextStep: "Ask someone who can.",
+});
+
 export const cannotConfirmWithout = (fields: readonly string[]): Advice => ({
   happened: `You can't edit ${inWords.format(fields)}, so you can't start this import.`,
   nextStep: "Ask somebody who can edit it to start this import.",

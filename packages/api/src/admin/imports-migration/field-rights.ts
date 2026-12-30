@@ -4,6 +4,7 @@ import type { AccessSubject } from "./data-tools-access";
 import type { ImportChunkRows } from "./import-job-records";
 import type { ImportOwners, PeopleField, RowReason } from "./import-owners";
 import type { FoundImport, ImportRecord } from "./import-records";
+import { cannotResumeWithout } from "./import-words";
 import {
   readGroupSight,
   readSights,
@@ -248,9 +249,8 @@ export async function checkResume(
   subject: AccessSubject,
   {
     import: record,
-    mapping,
     resume_fields: resumeFields,
-  }: Pick<FoundImport, "mapping" | "import" | "resume_fields">,
+  }: Pick<FoundImport, "import" | "resume_fields">,
 ): Promise<
   Refused | { outcome: "allowed"; fields: string[]; remaining: number }
 > {
@@ -260,19 +260,7 @@ export async function checkResume(
     return refuse("import_ended");
   }
 
-  const { fields } = await owners.peopleFields(subject);
-
-  const mapped = new Set(
-    mapping?.columns.map(({ field }) => field) ?? resumeFields,
-  );
-
-  const used = fields.filter(({ key }) => mapped.has(key));
-  const locked = await lockedAmong(owners, subject, used);
-
-  if (
-    locked.some(({ required }) => required) ||
-    locked.length === used.length
-  ) {
+  if (resumeFields === undefined || resumeFields.length === 0) {
     return refuse("access_refused");
   }
 
@@ -283,6 +271,24 @@ export async function checkResume(
 
   if (matches.outcome === "refused") {
     return matches;
+  }
+
+  const { fields } = await owners.peopleFields(subject);
+  const omitted = new Set(matches.left_out_fields);
+  const needed = new Set(resumeFields.filter((key) => !omitted.has(key)));
+  const used = fields.filter(({ key }) => needed.has(key));
+
+  if (used.length === 0 || used.length !== needed.size) {
+    return refuse("access_refused");
+  }
+
+  const locked = await lockedAmong(owners, subject, used);
+
+  if (locked.length > 0) {
+    return {
+      ...refuse("access_refused"),
+      advice: cannotResumeWithout(locked.map(({ label }) => label)),
+    };
   }
 
   const ids = [...new Set(matches.match_ids)];
@@ -303,7 +309,7 @@ export async function checkResume(
   return {
     outcome: "allowed",
     remaining,
-    fields: locked.map(({ key }) => key),
+    fields: matches.left_out_fields,
   };
 }
 

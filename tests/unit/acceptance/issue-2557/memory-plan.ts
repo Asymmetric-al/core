@@ -5,6 +5,7 @@ import { z } from "zod";
 
 import type { Answer, RequestRow } from "../issue-2547/harness";
 import type { Arguments } from "../issue-2552/harness";
+import type { LeftOutField } from "../issue-2560/memory-rights";
 import type { StoredHold } from "./harness";
 
 const text = z.string();
@@ -796,7 +797,10 @@ export function rowsOf(
   });
 }
 
-export function recordsOf(reviewed: Reviewed, args: Arguments): Json {
+export function recordsOf(
+  reviewed: Reviewed & { readonly leftOut: ReadonlyMap<string, LeftOutField> },
+  args: Arguments,
+): Json {
   const { row, plans } = reviewed;
 
   if (
@@ -831,7 +835,14 @@ export function recordsOf(reviewed: Reviewed, args: Arguments): Json {
       }
     }
 
-    return { outcome: "found", tenant_id: row.tenant_id, match_ids: ids };
+    return {
+      outcome: "found",
+      tenant_id: row.tenant_id,
+      match_ids: ids,
+      left_out_fields: [...reviewed.leftOut.values()].flatMap((left) =>
+        left.reason_code === "confirmer_cannot_edit" ? [left.field_key] : [],
+      ),
+    };
   }
 
   const records = new Map<string, { [name: string]: Json; rows: number }>();
