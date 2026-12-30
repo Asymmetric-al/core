@@ -8,6 +8,7 @@ import {
   FIELD,
   OFFLINE,
   OWNER,
+  delayEntryRefresh,
   denied,
   field,
   listenToStatus,
@@ -45,16 +46,19 @@ function holdNextDraftAnswer() {
   };
 }
 
-async function holdFocusAnswer() {
+async function holdDraftRead(
+  start: () => void = () => fireEvent(window, new Event("visibilitychange")),
+) {
   const held = holdNextDraftAnswer();
-  fireEvent(window, new Event("visibilitychange"));
+  start();
   await held.captured;
 
   return held.release;
 }
 
 describe("AL-2141: overlapping check-in reads and save replies", () => {
-  const { delayAnswer, getClient, openPage, page, server } = setupCheckIn();
+  const { delayAnswer, getClient, openPage, page, refresh, server } =
+    setupCheckIn();
 
   async function startDraftSave() {
     server.stored = written("Original", 1);
@@ -68,6 +72,260 @@ describe("AL-2141: overlapping check-in reads and save replies", () => {
     return { releaseSave, spoken, view };
   }
 
+  async function startClear() {
+    server.stored = written("Deleted", 1);
+    await openPage();
+    const releaseClear = delayAnswer();
+    write("");
+    await wait(3000);
+    expect(server.stored).toBeNull();
+
+    return releaseClear;
+  }
+
+  it.each([
+    ["before", "before"],
+    ["before", "after"],
+    ["after", "before"],
+    ["after", "after"],
+  ])(
+    "stays blank when a replacement is erased %s the clear reply and the menu answers %s verification",
+    async (erase, order) => {
+      const releaseClear = await startClear();
+      write("Temporary");
+
+      if (erase === "before") {
+        write("");
+      }
+
+      const releaseMenu = delayEntryRefresh();
+      const releaseRead = await holdDraftRead();
+      const verification = holdNextDraftAnswer();
+      await releaseClear();
+      await verification.captured;
+
+      if (order === "before") {
+        await releaseMenu();
+      }
+
+      if (erase === "after") {
+        write("");
+      }
+
+      await wait(3500);
+      expect(field().value).toBe("");
+      expect(screen.getByRole("main").textContent).not.toMatch(/Draft saved/);
+      expect(server.saves).toHaveLength(1);
+      await verification.release();
+      await releaseRead();
+
+      if (order === "after") {
+        await releaseMenu();
+      }
+
+      await says(/Nothing is saved/);
+      expect(field().value).toBe("");
+      noNotice();
+    },
+  );
+
+  it("does not reveal the pre-clear draft when withdrawal lets the writer discard a replacement during verification", async () => {
+    const releaseClear = await startClear();
+    write("Only here");
+    const releaseRead = await holdDraftRead();
+    server.offered = false;
+    const verification = holdNextDraftAnswer();
+    await releaseClear();
+    await verification.captured;
+    await says(/Check-ins aren’t available any more/);
+    expect(field().value).toBe("Only here");
+    expect(field().readOnly).toBe(true);
+    press("Discard my text");
+    expect(screen.queryByLabelText(FIELD)).toBeNull();
+    expect(screen.getByRole("main").textContent).not.toMatch(/Draft saved/);
+    await releaseRead();
+    await verification.release();
+    await screen.findByText("Check-ins aren’t available");
+    expect(server.saves).toHaveLength(1);
+  });
+
+  it("asks before deleting a different revision verified after a clear and an erased replacement", async () => {
+    const releaseClear = await startClear();
+    write("Temporary");
+    write("");
+    server.stored = written("Newer writing", 102);
+    server.emptyRevision = null;
+    await refresh();
+    const verification = holdNextDraftAnswer();
+    await releaseClear();
+    await verification.captured;
+    await wait(3500);
+    expect(field().value).toBe("");
+    expect(server.saves).toHaveLength(1);
+    noNotice();
+    await verification.release();
+    await says(/Choose whether to keep or delete/);
+    press("Keep saved check-in");
+    expect(field().value).toBe("Newer writing");
+    expect(server.saves).toHaveLength(1);
+  });
+
+  it.each(["before", "after"])(
+    "rejects stale verification delivered %s the menu reports withdrawal",
+    async (order) => {
+      const releaseClear = await startClear();
+      write("Only here");
+      const releaseMenu = delayEntryRefresh();
+      const releaseRead = await holdDraftRead();
+      server.stored = written("Deleted on another device", 102);
+      server.emptyRevision = null;
+      const verification = holdNextDraftAnswer();
+      await releaseClear();
+      await verification.captured;
+      server.stored = null;
+      server.emptyRevision = revision(103);
+      server.offered = false;
+
+      if (order === "before") {
+        await verification.release();
+      }
+
+      await releaseMenu("not_offered");
+      await says(/Check-ins aren’t available any more/);
+      expect(field().value).toBe("Only here");
+      press("Discard my text");
+
+      if (order === "after") {
+        await verification.release();
+      }
+
+      await releaseRead();
+      await wait(100);
+      expect(screen.queryByLabelText(FIELD)).toBeNull();
+      await screen.findByText("Check-ins aren’t available");
+      expect(server.saves).toHaveLength(1);
+    },
+  );
+
+  it("accepts a new read-only draft verified after a delayed refusal to clear an expired draft", async () => {
+    server.stored = written("Expired", 1);
+    await openPage();
+    server.stored = null;
+    server.offered = false;
+    const releaseRefusal = delayAnswer();
+    write("");
+    await wait(3000);
+    server.stored = written("Newer retained copy", 2);
+    const verification = holdNextDraftAnswer();
+    await releaseRefusal();
+    await verification.captured;
+    expect(screen.queryByLabelText(FIELD)).toBeNull();
+    await verification.release();
+    await screen.findByLabelText(FIELD);
+    expect(field().value).toBe("Newer retained copy");
+    expect(field().readOnly).toBe(true);
+    expect(server.saves).toHaveLength(1);
+  });
+
+  it.each(["before", "after", "on return"])(
+    "hides an intermediate draft across a refused clear with GET delivery %s",
+    async (order) => {
+      server.stored = written("Original", 1);
+      const view = await openPage();
+      const delivery = Promise.withResolvers<null>();
+      server.before = () => delivery.promise;
+      write("");
+      await wait(3000);
+      expect(server.saves).toMatchObject([{ expectedRevision: revision(1) }]);
+      server.stored = written("Expired elsewhere", 2);
+
+      if (order === "on return") {
+        view.rerender(page(OWNER, <p>Elsewhere</p>));
+        await wait(50);
+      }
+
+      const releaseRead = await holdDraftRead(
+        order === "on return" ? () => view.rerender(page()) : undefined,
+      );
+
+      if (order === "before") {
+        await releaseRead();
+      }
+
+      expect(getClient().isFetching()).toBe(order === "before" ? 0 : 1);
+      server.stored = null;
+      server.emptyRevision = revision(3);
+      server.offered = false;
+      const verification = holdNextDraftAnswer();
+      await act(async () => delivery.resolve(null));
+
+      if (order !== "before") {
+        await releaseRead();
+      }
+
+      await wait(100);
+      expect(
+        screen.queryByLabelText<HTMLTextAreaElement>(FIELD)?.value,
+      ).toBeUndefined();
+      expect(screen.getByRole("main").textContent).not.toMatch(/Draft saved/);
+      await verification.captured;
+      await verification.release();
+      await screen.findByText("Check-ins aren’t available");
+      expect(server.saves).toHaveLength(1);
+    },
+  );
+
+  it.each([
+    ["stalled", ""],
+    ["finished", ""],
+    ["idle", ""],
+    ["stalled", "Replacement"],
+    ["idle", "Replacement"],
+  ])(
+    "delivers the queued edit after a failed focus read with the retry %s and text “%s”",
+    async (retry, next) => {
+      const { releaseSave, spoken } = await startDraftSave();
+      write(next);
+      server.readFailure = new Response(null, { status: 503 });
+      fireEvent(window, new Event("visibilitychange"));
+      await screen.findByText("We couldn’t load this");
+      server.readFailure = null;
+
+      const releaseRetry =
+        retry === "idle"
+          ? null
+          : await holdDraftRead(() => {
+              press("Try again");
+            });
+
+      if (retry === "finished") {
+        await releaseRetry?.();
+      }
+
+      const verification = retry === "stalled" ? holdNextDraftAnswer() : null;
+      await releaseSave();
+      await verification?.captured;
+      await wait(3500);
+      expect(server.saves).toMatchObject([
+        { text: "Still sending", expectedRevision: revision(1) },
+        { text: next, expectedRevision: revision(101) },
+      ]);
+      expect(server.stored).toEqual(next ? written(next, 102) : null);
+      await verification?.release();
+
+      if (retry === "stalled") {
+        await releaseRetry?.();
+      }
+
+      await says(next ? /Draft saved/ : /Nothing is saved/);
+      expect(field().value).toBe(next);
+      expect(spoken).toEqual([
+        next ? "Draft saved." : "Your check-in is deleted.",
+      ]);
+      noNotice();
+    },
+  );
+
   it.each(["before", "after"])(
     "withholds an intermediate draft when its GET finishes %s the blank conflict",
     async (order) => {
@@ -75,7 +333,7 @@ describe("AL-2141: overlapping check-in reads and save replies", () => {
       await openPage();
       const spoken = listenToStatus();
       server.stored = written("Deleted elsewhere", 2);
-      const releaseRead = await holdFocusAnswer();
+      const releaseRead = await holdDraftRead();
       server.stored = null;
       server.emptyRevision = revision(3);
       const releaseConflict = delayAnswer();
@@ -126,7 +384,7 @@ describe("AL-2141: overlapping check-in reads and save replies", () => {
         write("");
       }
 
-      const releaseRead = await holdFocusAnswer();
+      const releaseRead = await holdDraftRead();
       const verification = holdNextDraftAnswer();
 
       if (when === "after") {
@@ -172,7 +430,7 @@ describe("AL-2141: overlapping check-in reads and save replies", () => {
   it("requires a choice when another device replaces the acknowledged draft before the queued clear", async () => {
     const { releaseSave, spoken } = await startDraftSave();
     write("");
-    const releaseRead = await holdFocusAnswer();
+    const releaseRead = await holdDraftRead();
     const verification = holdNextDraftAnswer();
     await releaseSave();
     await verification.captured;
@@ -196,7 +454,7 @@ describe("AL-2141: overlapping check-in reads and save replies", () => {
   it("keeps the queued deletion retryable when verification and the first delete fail", async () => {
     const { releaseSave, spoken } = await startDraftSave();
     write("");
-    const releaseRead = await holdFocusAnswer();
+    const releaseRead = await holdDraftRead();
     server.readFailure = new Response(null, { status: 503 });
     await releaseSave();
     server.before = OFFLINE;
@@ -233,7 +491,7 @@ describe("AL-2141: overlapping check-in reads and save replies", () => {
       }
 
       await wait(3000);
-      const releaseRead = await holdFocusAnswer();
+      const releaseRead = await holdDraftRead();
       server.readFailure = new Response(null, { status: 503 });
       await releaseSave();
       await releaseRead();
@@ -263,7 +521,7 @@ describe("AL-2141: overlapping check-in reads and save replies", () => {
     async (change) => {
       const { releaseSave, spoken, view } = await startDraftSave();
       write("");
-      const releaseRead = await holdFocusAnswer();
+      const releaseRead = await holdDraftRead();
 
       if (change === "refusal") {
         server.readFailure = denied();
@@ -294,7 +552,7 @@ describe("AL-2141: overlapping check-in reads and save replies", () => {
 
   it("does not acknowledge a delayed verification across a session interruption", async () => {
     const { releaseSave, spoken } = await startDraftSave();
-    const releaseRead = await holdFocusAnswer();
+    const releaseRead = await holdDraftRead();
     const verification = holdNextDraftAnswer();
     await releaseSave();
     await verification.captured;
@@ -311,7 +569,7 @@ describe("AL-2141: overlapping check-in reads and save replies", () => {
   it("does not offer a draft captured before another device deleted it", async () => {
     server.stored = written("Original", 1);
     await openPage();
-    const releaseRead = await holdFocusAnswer();
+    const releaseRead = await holdDraftRead();
     const releaseConflict = delayAnswer();
     server.stored = null;
     server.emptyRevision = revision(2);
@@ -343,7 +601,7 @@ describe("AL-2141: overlapping check-in reads and save replies", () => {
     expect(server.stored.text).toBe("Keep this edit");
     server.stored = null;
     server.emptyRevision = revision(102);
-    const releaseRead = await holdFocusAnswer();
+    const releaseRead = await holdDraftRead();
     expect(getClient().isFetching()).toBe(1);
 
     await releaseSave();
@@ -360,7 +618,7 @@ describe("AL-2141: overlapping check-in reads and save replies", () => {
   it("confirms an unchanged save even if a focus read captured the previous revision", async () => {
     server.stored = written("Original", 1);
     await openPage();
-    const releaseRead = await holdFocusAnswer();
+    const releaseRead = await holdDraftRead();
     write("Current");
     await wait(3000);
     await releaseRead();
