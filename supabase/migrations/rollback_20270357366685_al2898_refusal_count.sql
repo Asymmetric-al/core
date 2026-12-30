@@ -1,4 +1,4 @@
--- Rollback of 20270357366670_al2898_refusal_count.sql. Operator use only; the
+-- Rollback of 20270357366685_al2898_refusal_count.sql. Operator use only; the
 -- migration runner never applies it. Locks authz.agent_authorization_requests
 -- and authz.agent_tokens in ACCESS EXCLUSIVE MODE and refuses with SQLSTATE
 -- 55000 if any authorization request holds refusal counts (or non-clean tries

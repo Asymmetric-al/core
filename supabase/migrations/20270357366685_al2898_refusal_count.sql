@@ -50,7 +50,7 @@
 -- ) IS NOT NULL AS committed;
 -- Check ends
 --
--- Down: rollback_20270357366670_al2898_refusal_count.sql.
+-- Down: rollback_20270357366685_al2898_refusal_count.sql.
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';
