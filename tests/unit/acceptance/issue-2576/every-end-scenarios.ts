@@ -574,6 +574,60 @@ export function describeEveryEnd(
       await sendJob(answer.job, box.dispatcher);
     };
 
+    const decided = async (
+      choice: "use_match" | "add_as_new",
+      decidedRow: 2 | 102,
+    ) => {
+      const all = setting();
+      const { s } = all;
+      const primary = all.people.know("Ben");
+      const other = all.people.know("Benedict");
+
+      s.answers.match = ({ row }) =>
+        row === decidedRow
+          ? {
+              match: "uncertain",
+              reason: "uncertain_match",
+              record: { id: primary, revision: "r1" },
+              fitted: [primary, other].map((id) => ({
+                id,
+                revision: "r1",
+              })),
+            }
+          : { match: "none" };
+
+      const names = named("Jane", 100);
+
+      if (decidedRow === 2) {
+        names.unshift("Ben");
+      } else {
+        names.push("Ben");
+      }
+
+      const { file, columns } = csv(
+        names.map((name) => ({
+          first_name: name,
+          employer: "Northside",
+        })),
+      );
+
+      const { id } = await toReview(s, file, 1, columns);
+      await expect(
+        s.commands.decideRow(s.caller(), {
+          operationId: randomUUID(),
+          importId: id,
+          planRevision: 1,
+          row: decidedRow,
+          seenDecision: null,
+          ...(choice === "use_match" && { recordId: primary }),
+          choice,
+        }),
+      ).resolves.toMatchObject({ outcome: "recorded" });
+      await confirmReview(all, id);
+
+      return { all, id, other };
+    };
+
     describe("staff resume", () => {
       const stopped = async (all: Setting, filledIn = 0) => {
         const id = await confirmFile(all, { added: 102, filledIn, same: 0 });
@@ -877,6 +931,36 @@ export function describeEveryEnd(
         },
       );
 
+      it.each([
+        ["use_match", "Ben"],
+        ["use_match", "Benedict"],
+        ["add_as_new", "Benedict"],
+      ] as const)(
+        "refuses a resume when the pending decision %s hides %s",
+        async (choice, hidden) => {
+          const { all, id } = await decided(choice, 102);
+          const { s } = all;
+          await run(all);
+          firstEvent(all);
+          await press(all, id, "stop");
+          await s.handToColleague();
+          const request = target(await readImport(s, id));
+          await expect(
+            s.queries.readImport(s.caller(), id),
+          ).resolves.toMatchObject({
+            resume: { remaining: 1 },
+          });
+          all.people.hide(hidden);
+          await expect
+            .soft(s.queries.readImport(s.caller(), id))
+            .resolves.not.toHaveProperty("resume.remaining");
+          await expect(
+            s.commands.resume(s.caller(), request),
+          ).resolves.toMatchObject(refused("access_refused"));
+          await expect(requestsOf(id)).resolves.toHaveLength(2);
+        },
+      );
+
       it("rechecks sight even for a match in a later batch and refuses a lost run right", async () => {
         const all = setting();
         const { s } = all;
@@ -1056,6 +1140,9 @@ export function describeEveryEnd(
           written: 100,
         });
         const request = target(await readImport(s, id));
+        await expect(
+          s.queries.readImport(s.caller(), id),
+        ).resolves.not.toHaveProperty("resume.remaining");
         await expect(
           s.commands.resume(s.caller(), request),
         ).resolves.toMatchObject(refused("not_switched_on"));
@@ -3626,44 +3713,8 @@ export function describeEveryEnd(
       ] as const)(
         "checks the other candidate before writing a decision to %s (%s)",
         async (choice, sight) => {
-          const all = setting();
+          const { all, id, other } = await decided(choice, 2);
           const { s } = all;
-          const primary = all.people.know("Ben");
-          const other = all.people.know("Benedict");
-
-          s.answers.match = ({ row }) =>
-            row === 2
-              ? {
-                  match: "uncertain",
-                  reason: "uncertain_match",
-                  record: { id: primary, revision: "r1" },
-                  fitted: [primary, other].map((id) => ({
-                    id,
-                    revision: "r1",
-                  })),
-                }
-              : { match: "none" };
-
-          const { file, columns } = csv(
-            ["Ben", ...named("Jane", 100)].map((name) => ({
-              first_name: name,
-              employer: "Northside",
-            })),
-          );
-
-          const { id } = await toReview(s, file, 1, columns);
-          await expect(
-            s.commands.decideRow(s.caller(), {
-              operationId: randomUUID(),
-              importId: id,
-              planRevision: 1,
-              row: 2,
-              seenDecision: null,
-              ...(choice === "use_match" && { recordId: primary }),
-              choice,
-            }),
-          ).resolves.toMatchObject({ outcome: "recorded" });
-          await confirmReview(all, id);
 
           if (sight === "hidden") {
             all.people.hide("Benedict");

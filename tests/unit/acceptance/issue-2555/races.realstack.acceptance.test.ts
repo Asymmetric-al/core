@@ -244,6 +244,28 @@ describe.skipIf(!ADMIN_URL)("#2555 two sessions at once", () => {
     return { world, s, args, request, stopped };
   };
 
+  it("refuses staff resume when just part of the staging rows were swept", async () => {
+    await withReports(async () => {
+      const { s, args, request } = await atRetention();
+      await asService(db, "delete_import_sweep_artifact", {
+        ...args,
+        p_piece: 40,
+      });
+      await expect(
+        countOf(db, T("staged_rows"), "import_id = $1", [s.id]),
+      ).resolves.toBe(61);
+      await expect(
+        s.commands.resume(s.caller(), request),
+      ).resolves.toMatchObject({
+        outcome: "refused",
+        code: "rows_no_longer_kept",
+      });
+      await expect(s.view()).resolves.toMatchObject({
+        status: { code: "needs_attention" },
+      });
+    });
+  });
+
   it("keeps the rows when staff resume wins the race at day 30", async () => {
     await withReports(async () => {
       const { s, args, world, request, stopped } = await atRetention();

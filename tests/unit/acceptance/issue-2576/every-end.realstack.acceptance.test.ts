@@ -231,6 +231,70 @@ describe.skipIf(!ADMIN_URL)("#2576 every end on a real database", () => {
     return { world, member, one, two };
   };
 
+  it("closes old deliveries even when the same person goes on", async () => {
+    const { world, one } = await running();
+    const s = stage(world);
+    const original = await requestOf(one);
+
+    await db.query(
+      `update ${IMPORTS} set status='needs_attention', finished_at=now(), importing_stopped='authority_lost' where id=$1`,
+      [one],
+    );
+
+    await expect(
+      s.commands.resume(s.caller(), target(await readImport(s, one))),
+    ).resolves.toMatchObject({ outcome: "recorded" });
+
+    const readJob = async (request: string) =>
+      await committed(
+        service("read_import_job", { p_dispatch_request_id: request }),
+      );
+
+    await expect(readJob(original)).resolves.toMatchObject(
+      answered("replaced"),
+    );
+    await expect(readJob(await requestOf(one, 2))).resolves.toMatchObject(
+      answered("found"),
+    );
+  });
+
+  it("names the colleague who went on when the second run loses permission", async () => {
+    const { world, one } = await running();
+    const s = stage(world);
+    await s.seat("Ben Moss");
+
+    await db.query(
+      `update ${IMPORTS} set status='needs_attention', finished_at=now(), importing_stopped='authority_lost' where id=$1`,
+      [one],
+    );
+
+    const answer = await s.commands.resume(
+      s.caller(),
+      target(await readImport(s, one)),
+    );
+
+    if (answer.outcome !== "recorded" || !answer.job) {
+      throw new Error("Missing the resumed import job");
+    }
+
+    const job = createPeopleImportJob({
+      owners: s.owners,
+      access: s.ports.access,
+      registry: REGISTRY,
+    });
+
+    const box = outbox();
+    await sendJob(answer.job, box.dispatcher);
+    s.take("imports.run");
+    await drain(world.work, job, box);
+    await s.seat("Cora Hill");
+    const view = await s.queries.readImport(s.caller(), one);
+    expect(view).toHaveProperty(
+      "notice",
+      expect.stringContaining("Ben Moss no longer had permission"),
+    );
+  });
+
   it("lets a runner without Prepare resume from field keys alone and keeps both replies reduced", async () => {
     const { world, one } = await running();
     const s = stage(world);
