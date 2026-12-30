@@ -15,7 +15,6 @@ import {
 
 import {
   bannedComments,
-  commentBaselineFile,
   createNoCommentsRule,
   inCommentBanScope,
   noCommentsPlugin,
@@ -450,10 +449,7 @@ describe("the rule in the shared configuration", () => {
 
   afterAll(() => removeFixture(tmpdir(), directory));
 
-  it("names the baseline it reads", () => {
-    expect(commentBaselineFile).toBe(
-      "tooling/eslint-config/comment-baseline.json",
-    );
+  it("exposes the no-comments rule without a committed baseline file", () => {
     expect(Object.keys(noCommentsPlugin.rules)).toEqual(["no-comments"]);
   });
 

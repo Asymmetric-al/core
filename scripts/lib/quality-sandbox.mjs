@@ -18,7 +18,10 @@ export const root = import.meta.url.startsWith("file:")
 export const policyFiles = [
   "oxlint.config.mts",
   "tooling/quality/parity-rules.json",
-  "tooling/eslint-config/comment-baseline.json",
+  "tooling/eslint-config/comment-classification.mjs",
+  "scripts/lib/quality-base.mjs",
+  "scripts/lib/read-comments.mjs",
+  "scripts/lib/source-comments.mjs",
   "tooling/quality/tenant-navigation.mjs",
   "tooling/eslint-config/tenant-navigation.mjs",
   "tooling/quality/own-api.mjs",
