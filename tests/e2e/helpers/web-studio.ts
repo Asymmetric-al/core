@@ -520,6 +520,12 @@ export async function createDraftPage(
   page: Page,
   baseURL: string,
   title: string,
+  fields: {
+    layout?: {
+      blockType: "cards";
+      items: { title: string; text: string }[];
+    }[];
+  } = {},
 ) {
   const created = await parseJson(
     await page.request.post(`${baseURL}/web-studio/api/pages?draft=true`, {
@@ -534,6 +540,7 @@ export async function createDraftPage(
         family: "standard",
         _status: "draft",
         content: EMPTY_RICH_TEXT,
+        ...fields,
       },
     }),
     createdDocSchema,
