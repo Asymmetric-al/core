@@ -126,6 +126,10 @@ const DONOR_MOVE_INVOKERS = new Set([
 
 const AL_1144_TABLES = new Set(["private.field_account_provider_dates"]);
 
+const AL_1354_LARGE_MOVES_TABLES = new Set([
+  "private.site_branch_preparations",
+]);
+
 function reviewer(table: string) {
   if (
     table === "private.donor_account_names" ||
@@ -156,6 +160,10 @@ function reviewer(table: string) {
 
   if (AL_1355_REPAIR_TABLES.has(table)) {
     return /^AL-1355 address repair review, 2026-12-30$/;
+  }
+
+  if (AL_1354_LARGE_MOVES_TABLES.has(table)) {
+    return /^AL-1354 large moves security review, 2026-12-31$/;
   }
 
   if (AL_2266_TABLES.has(table)) {
