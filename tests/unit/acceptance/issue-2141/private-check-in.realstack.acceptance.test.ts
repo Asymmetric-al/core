@@ -31,7 +31,7 @@ import { registerRetentionTests } from "./private-check-in-retention";
 import { registerWritingTests } from "./private-check-in-writing";
 
 const ROLLBACK =
-  "supabase/migrations/rollback_20270357366715_al2141_private_check_in.sql";
+  "supabase/migrations/rollback_20270357366716_al2141_private_check_in.sql";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "the migrate job sets TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
