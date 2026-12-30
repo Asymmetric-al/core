@@ -648,31 +648,46 @@ describe.skipIf(!ADMIN_URL)("#2555 the sweep on a real database", () => {
       ]);
     });
 
-    it("says that a draft is no longer due once somebody gives it another name", async () => {
-      const { world, sweeps } = await setup();
-      const s = stage(world);
-      const { id } = await toColumns(s, peopleFile(2), 1);
-      await age(db, id, 15);
-      await sweeps.sweep();
-      s.permissions.grantLevel(world.personOf(world.A), "manage", {
-        tenantId: world.A,
-      });
-      await expect(
-        s.commands.rename(s.caller(), {
-          operationId: randomUUID(),
-          importId: id,
-          expectedVersion: 0,
-          name: "Spring letter",
-        }),
-      ).resolves.toMatchObject({ outcome: "recorded" });
-      await sweeps.nextDay();
-      await sweeps.sweep();
+    it.each([
+      ["another name", []],
+      ["a second name 16 days after the first", ["Winter letter"]],
+    ])(
+      "says that a draft is no longer due once somebody gives it %s",
+      async (_name, earlier) => {
+        const { world, sweeps } = await setup();
+        const s = stage(world);
+        const { id } = await toColumns(s, peopleFile(2), 1);
+        s.permissions.grantLevel(world.personOf(world.A), "manage", {
+          tenantId: world.A,
+        });
 
-      await expect(answersOf(db, id)).resolves.toEqual([
-        "would_delete",
-        "no_longer_due",
-      ]);
-    });
+        const rename = async (name: string, expectedVersion: number) => {
+          await expect(
+            s.commands.rename(s.caller(), {
+              operationId: randomUUID(),
+              importId: id,
+              expectedVersion,
+              name,
+            }),
+          ).resolves.toMatchObject({ outcome: "recorded" });
+        };
+
+        for (const [version, name] of earlier.entries()) {
+          await rename(name, version);
+        }
+
+        await age(db, id, 16);
+        await sweeps.sweep();
+        await rename("Spring letter", earlier.length);
+        await sweeps.nextDay();
+        await sweeps.sweep();
+
+        await expect(answersOf(db, id)).resolves.toEqual([
+          "would_delete",
+          "no_longer_due",
+        ]);
+      },
+    );
   });
 
   describe("what is still needed stays, however old", () => {
