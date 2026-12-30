@@ -2276,8 +2276,29 @@ test("#2579 goes on with the first new held row, and shows none once values are 
 
   await switchIn(second).click();
   await expect(switchIn(second)).not.toBeChecked();
-  await switchIn(page).click();
-  await expect(switchIn(page)).toBeChecked();
+  await expect(switchIn(second)).toBeEnabled();
+
+  const release = Promise.withResolvers<null>();
+
+  await page.route(
+    page.url(),
+    async (route) => {
+      await release.promise;
+      await route.fallback();
+    },
+    { times: 1 },
+  );
+
+  try {
+    await switchIn(page).click();
+    await expect(switchIn(page)).toBeChecked();
+    await expect(switchIn(page)).toBeDisabled({ timeout: 5000 });
+    await expect(switchIn(page)).toBeFocused();
+  } finally {
+    release.resolve(null);
+  }
+
+  await expect(switchIn(page)).toBeEnabled();
   await expect(heading(page, "Import name hidden")).toBeVisible();
   await expect(everyRow).toHaveCount(0);
   await switchIn(page).click();

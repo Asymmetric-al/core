@@ -52,6 +52,7 @@ export function HideValuesSwitch({ hidden }: { hidden: boolean }) {
       <Switch
         id={id}
         checked={shown}
+        disabled={saving}
         onCheckedChange={change}
         aria-labelledby={`${id}-name`}
         aria-describedby={`${id}-state`}
