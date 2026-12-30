@@ -1716,6 +1716,7 @@ const LATE_ROWS: typeof NAMED_ROWS = [
         subject_id: message,
         idempotency_key: `inbound-email-row/${message}`,
         status: "dispatched",
+        created_at: minutesFromNow(-5),
       };
     },
   ],
