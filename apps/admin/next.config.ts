@@ -83,6 +83,13 @@ export const nextConfig: NextConfig & {
         source: "/api/admin/workers/:assignmentId/invite",
         headers: [noReferrer],
       },
+      {
+        source: "/web-studio/preview/:path*",
+        headers: [
+          ...protectedActionHeaders,
+          { key: "X-Robots-Tag", value: "noindex, nofollow" },
+        ],
+      },
       { source: "/invite", headers: protectedActionHeaders },
       { source: "/invite/:path*", headers: protectedActionHeaders },
       { source: "/auth/link/:path*", headers: protectedActionHeaders },

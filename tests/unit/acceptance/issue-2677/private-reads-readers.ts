@@ -623,6 +623,8 @@ export const CHANGES_SOMETHING = {
   adopt_recurring_invoice_case: RECURRING,
   add_bank_account:
     "names a bank account of a legal entity, by at most its last four digits",
+  allow_agent_connection:
+    "lets a program read as the caller's own agent for one legal entity",
   apply_posted_gift_item: "corrects a gift",
   approve_and_post_staged_gift: "posts a gift",
   approve_native_books: "starts a legal entity's books in Asym",
