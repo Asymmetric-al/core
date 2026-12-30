@@ -160,7 +160,7 @@ describe.skipIf(!ADMIN_URL)(
       return { ids, ...thread };
     }
 
-    async function link(db: Client, ids: FixtureIds, intake: string) {
+    async function linkCase(db: Client, ids: FixtureIds, intake: string) {
       const result = await command(
         db,
         ids,
@@ -192,25 +192,22 @@ describe.skipIf(!ADMIN_URL)(
           status: 0,
         });
 
-        const provider = z
-          .object({ resend_email_id: z.string() })
-          .parse(
-            (
-              await rowsOf(
-                copy,
-                "select resend_email_id from public.email_inbound_messages where id=$1",
-                [inbound],
-              )
-            )[0],
-          ).resend_email_id;
+        const [held] = await rowsOf(
+          copy,
+          "select resend_email_id from public.email_inbound_messages where tenant_id=$1 and id=$2",
+          [ids.TA, inbound],
+        );
 
-        const changeProvider = (message: string) =>
-          copy.query(
+        const provider = readText(held?.resend_email_id);
+
+        const changeProvider = (connection: Client, message: string) =>
+          connection.query(
             "update public.email_inbound_messages set resend_email_id=gen_random_uuid()::text where tenant_id=$1 and id=$2",
             [ids.TA, message],
           );
 
-        await changeProvider(inbound);
+        await changeProvider(copy, inbound);
+
         const replay = await journal([target, "replay", "--apply"]);
         const takeover = await journal([target, "write", "--take-over"]);
         expect([replay.status, takeover.status]).toEqual([1, "refused"]);
@@ -235,10 +232,7 @@ describe.skipIf(!ADMIN_URL)(
             r: { created: false, id: inbound },
           });
         });
-        await bench.db.query(
-          "update public.email_inbound_messages set resend_email_id=gen_random_uuid()::text where tenant_id=$1 and id=$2",
-          [ids.TA, reply.inbound],
-        );
+        await changeProvider(bench.db, reply.inbound);
         await expect(journal([url, "replay"])).resolves.toMatchObject({
           status: 1,
         });
@@ -256,7 +250,7 @@ describe.skipIf(!ADMIN_URL)(
 
       const caseId = await committed(db, async () => {
         const intake = await transfer(db, ids, conversation);
-        const id = await link(db, ids, intake);
+        const id = await linkCase(db, ids, intake);
         await command(db, ids, "CARER", "set_sealed_care_participant", [
           id,
           ids.SECOND,
@@ -416,7 +410,7 @@ describe.skipIf(!ADMIN_URL)(
 
       const intake = await committed(db, async () => {
         const id = await transfer(db, ids, conversation);
-        await link(db, ids, id);
+        await linkCase(db, ids, id);
         await deliver(db, readText(ids.TA), { answers: OUR_REPLY });
 
         return id;
@@ -453,12 +447,29 @@ describe.skipIf(!ADMIN_URL)(
           await expect(
             run(review, ids, "OUTSIDE", "sealed_care_intake", [intake, null]),
           ).resolves.toMatchObject({ r: null });
-          await expect(
-            command(review, ids, "CARER", "sealed_care_intake", [intake, null]),
-          ).resolves.toMatchObject({
-            standing: "lead",
-            messages: expect.any(Array),
-          });
+
+          const opened = await command(
+            review,
+            ids,
+            "CARER",
+            "sealed_care_intake",
+            [intake, null],
+          );
+
+          const { messages } = z
+            .object({
+              standing: z.literal("lead"),
+              messages: z.array(z.unknown()),
+            })
+            .parse(opened);
+
+          expect(messages).toContainEqual(
+            expect.objectContaining({
+              kind: "received",
+              arrived_after: true,
+              text: "Quokka again",
+            }),
+          );
         });
         await expect(checkRead(review)).resolves.toEqual([
           { unread: false, openings: 1 },
@@ -855,15 +866,7 @@ describe.skipIf(!ADMIN_URL)(
       const waiting = backup();
 
       const caseId = await committed(db, async () => {
-        const result = await command(
-          db,
-          ids,
-          "CARER",
-          "start_sealed_care_case_from_intake",
-          [intake, ids.WORKER, randomUUID(), "Private reason"],
-        );
-
-        const { id } = z.object({ id: z.uuid() }).parse(result);
+        const id = await linkCase(db, ids, intake);
 
         for (const role of ["counselor", null]) {
           await command(db, ids, "CARER", "set_sealed_care_participant", [

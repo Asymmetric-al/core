@@ -32,14 +32,19 @@ const headFile = z.strictObject({
   startedAt: z.iso.datetime(),
 });
 
-const recordFile = z.strictObject({
-  version,
-  position: z.int().positive(),
-  kind: z.enum(KINDS),
-  organization: z.guid(),
-  subject: z.guid(),
-  recordedAt: z.iso.datetime(),
-});
+const recordFile = z
+  .strictObject({
+    version,
+    position: z.int().positive(),
+    kind: z.enum(KINDS),
+    organization: z.guid(),
+    subject: z.guid(),
+    recordedAt: z.iso.datetime(),
+  })
+  .refine(
+    ({ kind, organization, subject }) =>
+      kind !== "organization_closed" || subject === organization,
+  );
 
 export type Generation = Omit<z.infer<typeof generationFile>, "version">;
 

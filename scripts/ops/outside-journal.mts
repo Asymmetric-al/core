@@ -164,6 +164,7 @@ function replayReport(
   const lines = [
     "# Replay of the outside journal",
     `Decisions: ${outcomes.size}, complete to ${completeTo}`,
+    "For authorized content checks, use a separate isolated copy of the same backup. Keep readers off the recovery target.",
     `Already held: ${records("held").length}`,
     ...listed(apply ? "Applied again" : "Would apply again", "applied"),
     ...listed(

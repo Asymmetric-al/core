@@ -139,6 +139,10 @@ RETURNS bytea LANGUAGE sql STABLE SECURITY INVOKER SET search_path = '' SET time
           LEFT JOIN public.email_inbound_messages e ON (e.tenant_id, e.id) = (m.tenant_id, m.inbound_email_id)
           WHERE m.tenant_id = i.tenant_id AND m.intake_id = i.id AND m.inbound_email_id IS NOT NULL
             AND (e.withdrawn_at IS NULL OR e.conversation_id IS NOT NULL OR e.support_message_id IS DISTINCT FROM 'withdrawn'
+              OR NULLIF(e.resend_email_id, '') IS NULL
+              OR e.resend_email_id IS DISTINCT FROM (m.original #>> '{mail,resend_email_id}')
+              OR e.id::text IS DISTINCT FROM (m.original #>> '{mail,id}')
+              OR e.tenant_id::text IS DISTINCT FROM (m.original #>> '{mail,tenant_id}')
               OR e.from_email <> 'unknown@example.invalid' OR e.subject IS NOT NULL OR e.payload <> '{}'::jsonb
               OR e.parsed_text IS NOT NULL OR e.parsed_html IS NOT NULL OR e.message_id_header IS NOT NULL
               OR e.in_reply_to_header IS NOT NULL OR e.references_headers <> '{}' OR e.to_recipients <> '{}'
@@ -152,7 +156,10 @@ RETURNS bytea LANGUAGE sql STABLE SECURITY INVOKER SET search_path = '' SET time
         (SELECT jsonb_agg(jsonb_build_array(p, tenant_guard.holds_care_access(p.tenant_id, p.user_id)) ORDER BY p.id)
            FROM private.sealed_care_participants p WHERE (p.tenant_id, p.case_id) = (i.tenant_id, i.case_id)),
         (SELECT jsonb_agg(jsonb_build_array(e, tenant_guard.holds_care_access(e.tenant_id, e.user_id)) ORDER BY e.id)
-           FROM private.sealed_care_emergencies e WHERE (e.tenant_id, e.missionary_id) = (i.tenant_id, c.missionary_id))
+           FROM private.sealed_care_emergencies e WHERE (e.tenant_id, e.missionary_id) = (i.tenant_id, c.missionary_id)),
+        (SELECT jsonb_agg(review ORDER BY review.id)
+           FROM private.sealed_care_emergency_reviews review
+          WHERE (review.tenant_id, review.case_id) = (i.tenant_id, i.case_id))
       )::text, 'UTF8')) AS stamp
     FROM decisions r FULL JOIN sources s ON (s.tenant_id, s.source_id) = (r.organization_id, r.subject_id)
     LEFT JOIN public.tenants t ON t.id = r.organization_id

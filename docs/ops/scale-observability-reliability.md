@@ -420,18 +420,23 @@ in the confidential review. General operators get no case lookup.
    and drain in-flight transfers and mail before the final `write`. Collect
    any donor stops through cutover. Finish the write, take a confidential
    backup after it, and keep its time and the outside generation. A changed
-   handover, case link, participant, receiver, emergency grant or reply can
-   require another write and backup. Keep backups through the retention
+   handover, case link, participant, receiver, emergency grant, review or
+   reply can require another write and backup. Keep backups through the retention
    window. A record past the head can mean an interrupted write. Finish on
    the original writer before raising the generation if possible.
 2. **Keep every restored target isolated.** Deny all ordinary reads and writes,
    including search, exports, previews, caches, mail and jobs. Check that the
-   old credentials cannot reach it. Run `expect-restore` for each attempt.
+   old credentials cannot reach it. Run `expect-restore` for each attempt
+   to put a candidate back in service.
    Match the intended database and bucket. Run `replay` first and read its
    report. A dry run rolls back. Applying can settle unrelated closures and
    donor stops while a restriction waits. Never use `--leave-out` for it.
+   A closure must name the same organization in both fields. The script
+   refuses a malformed record before applying anything. Preserve the
+   suspect store and locate an intact copy. Never relabel a record.
 3. **Reconcile privately.** If a public copy survives, the private original
-   or withdrawn mail is missing, access differs or coverage is uncertain,
+   or withdrawn mail is missing, a provider message ID differs from the
+   sealed original, access differs or coverage is uncertain,
    keep the target offline. Discard that isolated attempt and use a verified
    later backup. Even if the old writer is lost, a backup holding the last
    matching checkpoint can pass. The journal cannot reconstruct a body or
@@ -440,13 +445,24 @@ in the confidential review. General operators get no case lookup.
 4. **Confirm authority separately.** The authorized custodians must account
    for every change through cutover, including before start and after the
    complete-to time. Check access terminations, worker links, current
-   participants, emergency access, recipients, replies, file custody and
-   later withdrawals against independent evidence. Use only authorized
-   human routes for any content check. Confirm ordinary staff cannot find,
-   count or export the thread, and only the neutral notice remains at the
-   old address. A matching checkpoint proves the state at the cut only.
-   Without a trustworthy interval or matching copy, stay offline.
-5. **Verify the same target again.** Require successful `replay --apply` for
+   participants, emergency access and its reviews, recipients, replies,
+   file custody and later withdrawals against independent evidence.
+   A matching checkpoint proves the state at the cut only. Without a
+   trustworthy interval or matching copy, stay offline.
+5. **Keep readers off the candidate.** Opening the first page can mark a
+   reply read and invalidate the comparison. For authorized content checks,
+   restore a separate isolated copy of the same backup, even if the old
+   writer is gone. Use the same generation and intact journal. Require a
+   successful dry `replay` on the review copy before reading. Never run
+   `expect-restore`, `replay --apply` or `write` for that copy. Only a
+   currently authorized person using the normal human route may inspect
+   the thread. Confirm ordinary staff cannot find, count or export it
+   and only the neutral notice remains at the old address. Preserve the
+   private access log under restricted custody and retire the review copy
+   without carrying any changes back. If someone opened the candidate,
+   keep it offline and start again from the untouched backup with a fresh
+   generation. Never reset an unread flag or remove an opening log.
+6. **Verify the same target again.** Require successful `replay --apply` for
    the expected generation, a clean dry run and `write --take-over` before
    opening. Resolve the other rows of step 4 too. Keep isolation until then.
    Any change invalidates review. Re-establish the cut and check again.
