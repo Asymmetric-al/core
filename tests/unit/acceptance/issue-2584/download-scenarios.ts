@@ -444,7 +444,7 @@ export function describeResultsDownload(
         }
 
         if (!seen || !open) {
-          return "no_results_to_download";
+          return "changed_elsewhere";
         }
 
         return room ? "download" : "export_limit_reached";
@@ -708,13 +708,23 @@ export function describeResultsDownload(
     describe("when there is nothing to give", () => {
       it("answers alike for an empty list and for one in which everybody is left out", async () => {
         const id = await two();
-        await expectRefused(id, "no_results_to_download", {
+        await expectRefused(id, "changed_elsewhere", {
           changes: { results: "not_added" },
         });
         people.set(addedIn(id, 2), "hidden");
         people.set(addedIn(id, 3), { restricted: true });
-        await expectRefused(id, "no_results_to_download");
+        await expectRefused(id, "changed_elsewhere");
         expect(s.permissions.charges).toEqual([]);
+      });
+
+      it("asks the budget for nobody when the file has rows and no person", async () => {
+        refuseNew("owner_refused", "Bea");
+        const id = await two();
+
+        await expect(
+          results.csv(s, id, { changes: { results: "not_added" } }),
+        ).resolves.toHaveLength(2);
+        expect(s.permissions.charges).toMatchObject([{ people: 0 }]);
       });
 
       it("offers nothing when the import saved nothing for anybody", async () => {

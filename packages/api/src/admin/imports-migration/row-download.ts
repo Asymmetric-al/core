@@ -257,6 +257,11 @@ export async function streamFileRows(
 
   const { parts, held: heldCount } = selection;
   const rowCount = parts.reduce((sum, part) => sum + part.rows, 0);
+
+  if (rowCount === 0) {
+    return refuse("changed_elsewhere");
+  }
+
   const over = downloadLimit(rowCount);
 
   if (over) {

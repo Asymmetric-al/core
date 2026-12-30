@@ -656,6 +656,33 @@ export function describeRowsAfterConfirm(
       ]);
     });
 
+    it("refuses an old button when every row has come in since, and records nothing", async () => {
+      run = importRun(world, s, 2);
+
+      const { id } = await run.planned(
+        ["Ana", "Bea", "Cal", "Dan"].map((name) => named(name)),
+      );
+
+      await run.confirm(id);
+      await deliverOne();
+      await run.stop(id);
+      await run.drainAll();
+      await run.expectStopped(id);
+      await expect(rowsFor(world, s, id)).resolves.toHaveLength(3);
+      const written = [await world.audited(id), await world.activity(id)];
+
+      await run.goOn(id);
+      await run.drainAll();
+
+      await expect(askForRows(world, s, id)).resolves.toMatchObject({
+        outcome: "refused",
+        code: "changed_elsewhere",
+      });
+      await expect(
+        Promise.all([world.audited(id), world.activity(id)]),
+      ).resolves.toEqual(written);
+    });
+
     describe("who gets the rows", () => {
       const expectRefused = async (
         importId: string,
@@ -843,7 +870,7 @@ export function describeRowsAfterConfirm(
       expect(change).toMatchObject({ outcome: "recorded" });
       tom();
       await rowsFor(world, s, planned.id, {
-        changes: { group: "needs_fixing" },
+        changes: { group: "left_out" },
       });
 
       await expect(

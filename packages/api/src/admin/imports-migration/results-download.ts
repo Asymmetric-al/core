@@ -501,7 +501,7 @@ export async function streamResults(
   const rowCount = kept.size;
 
   if (rowCount === 0) {
-    return refuse("no_results_to_download");
+    return refuse("changed_elsewhere");
   }
 
   async function* rows() {
