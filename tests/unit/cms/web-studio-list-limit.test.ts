@@ -1,6 +1,19 @@
 import { budgetLimit } from "@asym/lib/cms/capacity-profile";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { randomUUID } from "node:crypto";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
+import {
+  fetchSitePageOrders,
+  fetchSitePages,
+} from "../../../apps/admin/src/cms-ui/web-studio/pages/shared/use-site-pages";
 import { boundedLists } from "../../../apps/admin/src/cms/web-studio-api-route";
 
 const ORIGIN = "https://admin.example.org";
@@ -102,6 +115,90 @@ describe("a Web Studio list", () => {
     });
 
     expect(response.status).toBe(200);
+  });
+});
+
+describe("the lists Studio reads for itself", () => {
+  const site = {
+    apiRoute: "/web-studio/api",
+    siteId: "11111111-1111-4111-8111-111111111111",
+  };
+
+  afterEach(() => vi.unstubAllGlobals());
+
+  function serve(rows: readonly { id: string }[]) {
+    const asked: string[] = [];
+
+    const list = boundedLists(async (request: Request) => {
+      const { searchParams } = new URL(request.url);
+      const page = Number(searchParams.get("page"));
+      const limit = Number(searchParams.get("limit"));
+      const sorts = searchParams.get("sort")?.split(",") ?? [];
+      const isFixed = sorts.includes("id") || page % 2 === 1;
+      const ordered = isFixed ? rows : [...rows].reverse();
+      const hasNextPage = page * limit < rows.length;
+      asked.push(`${page} of ${limit}`);
+
+      return Response.json({
+        docs: ordered.slice((page - 1) * limit, page * limit),
+        hasNextPage,
+        nextPage: hasNextPage ? page + 1 : null,
+      });
+    });
+
+    vi.stubGlobal("fetch", (address: string, init?: RequestInit) =>
+      list(new Request(new URL(address, ORIGIN), init), {}),
+    );
+
+    return asked;
+  }
+
+  const inBatches = [`1 of ${MOST}`, `2 of ${MOST}`, `3 of ${MOST}`];
+
+  it("finds every page of a website once, also when all were made at the same moment", async () => {
+    const pages = Array.from({ length: MOST * 2 + 1 }, (_, index) => ({
+      id: randomUUID(),
+      title: `Page ${index}`,
+    }));
+
+    const asked = serve(pages);
+    const found = await fetchSitePages(site);
+
+    expect(found.map(({ id }) => id)).toEqual(pages.map(({ id }) => id));
+    expect(asked).toEqual(inBatches);
+  });
+
+  it("finds the place of every page once", async () => {
+    const orders = Array.from({ length: MOST * 2 + 1 }, (_, position) => ({
+      id: randomUUID(),
+      page: randomUUID(),
+      position,
+    }));
+
+    const asked = serve(orders);
+
+    await expect(fetchSitePageOrders(site)).resolves.toEqual(
+      new Map(orders.map(({ page, position }) => [page, position])),
+    );
+    expect(asked).toEqual(inBatches);
+  });
+
+  it("still reads a website with 10,000 pages", async () => {
+    serve(
+      Array.from({ length: 10_000 }, (_, position) => ({
+        id: randomUUID(),
+        page: randomUUID(),
+        position,
+      })),
+    );
+
+    const [pages, places] = await Promise.all([
+      fetchSitePages(site),
+      fetchSitePageOrders(site),
+    ]);
+
+    expect(pages).toHaveLength(10_000);
+    expect(places.size).toBe(10_000);
   });
 });
 

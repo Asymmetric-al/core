@@ -1,5 +1,6 @@
 "use client";
 
+import { budgetLimit } from "@asym/lib/cms/capacity-profile";
 import { useConfig } from "@payloadcms/ui";
 import { useQuery } from "@tanstack/react-query";
 import { formatAdminURL } from "payload/shared";
@@ -19,7 +20,7 @@ export const SITE_PAGE_ORDERS_QUERY_KEY = [
   "site-page-orders",
 ] as const;
 
-const PAGE_BATCH_LIMIT = 500;
+const PAGE_BATCH_LIMIT = budgetLimit("studio.listRows");
 const MAX_BATCHES = MAX_SITE_PAGES / PAGE_BATCH_LIMIT;
 
 const rawPageSchema = z.object({

@@ -212,31 +212,42 @@ const recordSchema = z.object({
 });
 
 async function libraryEntries(ids: string[]) {
-  const query = new URLSearchParams({
-    "where[id][in]": ids.join(","),
-    depth: "0",
-    limit: String(ids.length),
-  });
+  const rows = budgetLimit("studio.listRows");
+  const entries = new Map<string, MediaDetails>();
+  let rest = ids;
 
-  const response = await fetch(
-    withAppBasePath(`/web-studio/api/media?${query}`),
-    { cache: "no-store", credentials: "same-origin" },
-  );
+  while (rest.length > 0) {
+    const query = new URLSearchParams({
+      "where[id][in]": rest.slice(0, rows).join(","),
+      depth: "0",
+      limit: String(Math.min(rest.length, rows)),
+    });
 
-  if (!response.ok) {
-    throw new Error("We can’t check the library right now.");
+    const response = await fetch(
+      withAppBasePath(`/web-studio/api/media?${query}`),
+      { cache: "no-store", credentials: "same-origin" },
+    );
+
+    if (!response.ok) {
+      throw new Error("We can’t check the library right now.");
+    }
+
+    const { docs } = z
+      .object({ docs: z.array(recordSchema) })
+      .parse(await response.json());
+
+    for (const doc of docs) {
+      entries.set(doc.id, {
+        alt: doc.alt,
+        credit: doc.credit ?? null,
+        folder: doc.folder ?? null,
+      });
+    }
+
+    rest = rest.slice(rows);
   }
 
-  const { docs } = z
-    .object({ docs: z.array(recordSchema) })
-    .parse(await response.json());
-
-  return new Map(
-    docs.map((doc) => [
-      doc.id,
-      { alt: doc.alt, credit: doc.credit ?? null, folder: doc.folder ?? null },
-    ]),
-  );
+  return entries;
 }
 
 async function readStatus(operationId?: string) {
