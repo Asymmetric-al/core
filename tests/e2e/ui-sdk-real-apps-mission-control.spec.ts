@@ -1793,7 +1793,10 @@ test.describe("UI SDK flows in the real Mission Control", () => {
       );
       await page.route("**/api/admin/support-hub/inbound/retry", (route) => {
         const request = route.request();
-        writes.push({ method: request.method(), body: request.postDataJSON() });
+        writes.push({
+          method: request.method(),
+          body: parseOptionalJsonObject(request.postDataJSON()),
+        });
 
         return route.fulfill({
           json: {

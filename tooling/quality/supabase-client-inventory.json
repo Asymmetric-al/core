@@ -13249,7 +13249,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-3-inbound-lifecycle.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 4225,
+    "line": 4382,
     "column": 11,
     "kind": "call",
     "name": "dispatchClient",
