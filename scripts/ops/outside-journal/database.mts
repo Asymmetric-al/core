@@ -240,6 +240,14 @@ export async function connectJournalDatabase(databaseUrl: string) {
         [first, HANDOVER],
       );
     },
+    async requeueUnpublishedTransfers(storedThrough: number) {
+      await db.query(
+        `UPDATE private.outside_journal_records SET "position" = NULL
+          WHERE "position" > $1 AND NOT left_out AND kind = $2`,
+        [storedThrough, HANDOVER],
+      );
+    },
+
     async recordsAfter(position: number): Promise<JournalRecord[]> {
       const { rows } = await db.query(
         `SELECT "position", kind, organization_id AS organization, subject_id AS subject,

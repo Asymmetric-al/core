@@ -514,9 +514,12 @@ everything offline and follow the confidential review above.
    omit. Run `replay --apply`. If it completes, run `write`.
 2. If only a restricted decision remains unsettled because the original
    has newer activity, run `resume-original` on that database. It checks
-   the previous cut, the retained decisions and current containment. It
-   advances the generation again so a previously cleared copy cannot take
-   over. It never restores former access. If it refuses, stay offline.
+   the previous cut, the retained decisions and current containment.
+   After an interrupted write, every uploaded record must still match,
+   including records beyond the last checkpoint. The original can finish
+   numbering and uploading the remaining decisions. It advances the
+   generation again so a previously cleared copy cannot take over. It
+   never restores former access. If it refuses, stay offline.
 3. The command runs `write` before reporting success. If interrupted, keep
    every copy offline. Check the generation and run a dry `replay` on the
    original. If the original has already resumed, finish with `write`.

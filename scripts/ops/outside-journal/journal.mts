@@ -186,9 +186,13 @@ export async function writeJournal(
       ? head.first
       : Math.max(head.first, await database.firstWithin(keepDays, last));
 
-  const checkpoint = takeOver ? head.checkpoint : await database.checkpoint();
+  await database.inTransaction(async () => {
+    if (takeOver) {
+      await database.lockSources();
+      await requireVerifiedCopy();
+    }
 
-  async function publish() {
+    const checkpoint = takeOver ? head.checkpoint : await database.checkpoint();
     await requireUnchanged(store, { head, generation }, "Run write again.");
     await writeHead(store, {
       writer,
@@ -198,15 +202,7 @@ export async function writeJournal(
       completeTo,
       startedAt: head.startedAt,
     });
-  }
-
-  async function takeOverWriter() {
-    await database.lockSources();
-    await requireVerifiedCopy();
-    await publish();
-  }
-
-  await (takeOver ? database.inTransaction(takeOverWriter) : publish());
+  });
 
   const removed =
     keepDays === undefined ? 0 : await removeRecordsBefore(store, first);
@@ -252,19 +248,22 @@ export async function resumeOriginal(
 
   await database.inTransaction(async () => {
     await database.lockSources();
+    const storedThrough = records.at(-1)?.position ?? head.last;
     const local = await database.recordsAfter(head.first - 1);
+    const retained = local.filter(({ position }) => position <= storedThrough);
 
     if (
-      (await database.heldUpTo(head.last)) !== head.last ||
-      records.length !== head.last - head.first + 1 ||
+      (await database.heldUpTo(storedThrough)) !== storedThrough ||
+      records.length !== storedThrough - head.first + 1 ||
       !isDeepStrictEqual(
         records,
-        local.map((record) => ({ version: 1, ...record })),
+        retained.map((record) => ({ version: 1, ...record })),
       )
     ) {
       throw new Error(LACKS_DECISIONS);
     }
 
+    await database.requeueUnpublishedTransfers(storedThrough);
     await database.giveNextPositions();
 
     if (!(await database.hasOriginalCut(head))) {

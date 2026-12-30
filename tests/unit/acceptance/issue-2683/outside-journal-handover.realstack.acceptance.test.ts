@@ -614,6 +614,105 @@ describe.skipIf(!ADMIN_URL)(
       ).resolves.toMatchObject({ status: "refused" });
     });
 
+    it.each([
+      { label: "a transfer", withStop: false, uploaded: 0 },
+      { label: "a stop before a transfer", withStop: true, uploaded: 0 },
+      {
+        label: "a transfer after an uploaded stop",
+        withStop: true,
+        uploaded: 1,
+      },
+    ])(
+      "resumes the original after numbering but failing to upload $label",
+      async ({ withStop, uploaded }) => {
+        const { db, url, store } = bench;
+        const { ids, conversation } = await startThread(bench);
+        const gift = withStop ? await newGift(db) : null;
+
+        if (gift) {
+          await stop(db, gift);
+        }
+
+        const intake = await committed(db, () =>
+          transfer(db, ids, conversation),
+        );
+
+        const second = "records/000000000002.json";
+        store.refuseOnce(`PUT ${uploaded ? second : FIRST}`);
+        expect((await journal([url, "write"])).status).toBe("refused");
+        expect(bench.head().last).toBe(0);
+        expect(store.held.has(FIRST)).toBe(uploaded === 1);
+        expect(store.held.has(second)).toBe(false);
+        const prefix = store.held.get(FIRST);
+        expect((await journal([url, "expect-restore"])).status).toBe(0);
+        expect((await journal([url, "replay", "--apply"])).status).toBe(1);
+        expect((await journal([url, "write"])).status).toBe("refused");
+        const resumed = await journal([url, "resume-original"]);
+        expect(resumed.status, resumed.output).toBe(0);
+        expect(bench.head().last).toBe(withStop ? 2 : 1);
+        expect(store.held.get(withStop ? second : FIRST)).toContain(KIND);
+        expect(store.held.get(withStop ? second : FIRST)).not.toContain(intake);
+
+        const firstDecision = store.held.get(FIRST);
+        expect(firstDecision).toContain(gift?.group ?? KIND);
+        expect(uploaded === 1 ? firstDecision : undefined).toBe(prefix);
+
+        expect((await journal([url, "replay"])).status).toBe(0);
+      },
+    );
+
+    it("keeps the original checkpoint if publishing its replacement fails", async () => {
+      const { db, url, store } = bench;
+      const { ids, conversation } = await startThread(bench);
+      await committed(db, () => transfer(db, ids, conversation));
+      expect((await journal([url, "write"])).status).toBe(0);
+      const prefix = store.held.get(FIRST);
+      const head = store.held.get("head.json");
+      await committed(db, () =>
+        command(db, ids, "SECOND", "set_sealed_care_receiver", [
+          ids.CARER,
+          false,
+        ]),
+      );
+      store.refuseOnce("PUT head.json");
+      expect((await journal([url, "write"])).status).toBe("refused");
+      expect(store.held.get("head.json")).toBe(head);
+      expect((await journal([url, "expect-restore"])).status).toBe(0);
+      expect((await journal([url, "replay", "--apply"])).status).toBe(1);
+      const resumed = await journal([url, "resume-original"]);
+      expect(resumed.status, resumed.output).toBe(0);
+      expect(store.held.get(FIRST)).toBe(prefix);
+      expect(store.held.get("head.json")).not.toBe(head);
+      expect((await journal([url, "replay"])).status).toBe(0);
+    });
+
+    it("refuses a different uploaded transfer past the last checkpoint", async () => {
+      const { db, url, store } = bench;
+      const { ids, conversation } = await startThread(bench);
+      await committed(db, () => transfer(db, ids, conversation));
+      store.refuseOnce("PUT head.json");
+      expect((await journal([url, "write"])).status).toBe("refused");
+      const transferFile = store.held.get(FIRST) ?? "";
+
+      const other = transferFile.replace(
+        /"subject":"[^"]+"/,
+        `"subject":"${randomUUID()}"`,
+      );
+
+      expect(other).not.toBe(transferFile);
+      store.held.set(FIRST, other);
+      expect((await journal([url, "expect-restore"])).status).toBe(0);
+      expect((await journal([url, "replay", "--apply"])).status).toBe(1);
+      const before = new Map(store.held);
+      expect((await journal([url, "resume-original"])).status).toBe("refused");
+      expect(store.held).toEqual(before);
+      store.held.set(FIRST, transferFile);
+      const resumed = await journal([url, "resume-original"]);
+      expect(resumed.status, resumed.output).toBe(0);
+      expect(store.held.get(FIRST)).toBe(transferFile);
+      expect((await journal([url, "replay"])).status).toBe(0);
+    });
+
     it("cannot resume with a lost checkpoint for an earlier transfer", async () => {
       const { db, url, store } = bench;
       const ids = fixture();
