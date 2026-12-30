@@ -99,6 +99,7 @@ export const ROW_REASONS = [
 export type RowReason = (typeof ROW_REASONS)[number];
 
 export interface ImportWrite {
+  readonly reviewedHeldRow?: true;
   readonly fence: {
     readonly dispatchRequestId: string;
     readonly fencingToken: number;

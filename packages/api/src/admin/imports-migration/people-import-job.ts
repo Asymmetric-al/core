@@ -33,6 +33,7 @@ import type {
   ImportedPerson,
   ImportOwners,
   ImportWrite,
+  PeopleField,
 } from "./import-owners";
 import { LIVE_IMPORT_SOURCES, openSource } from "./import-sources";
 import type { ImportSources } from "./import-sources";
@@ -54,7 +55,7 @@ import {
 import { checkTarget, jobSwitchReader, NO_SWITCH_PAUSE } from "./switch-state";
 import type { SwitchPause } from "./switch-state";
 import { createTelemetry, identifier, signalImportFailure } from "./telemetry";
-import type { SafeFacts, TelemetryPorts } from "./telemetry";
+import type { Identifier, SafeFacts, TelemetryPorts } from "./telemetry";
 import {
   createWriteGate,
   leftOutOnAdd,
@@ -222,6 +223,94 @@ function progressOf({
   };
 }
 
+export const bindingOf = async (
+  importId: Identifier,
+  { tenantId, personId: actorId }: AccessSubject,
+  source: OpenSource | undefined,
+  sourceId: string,
+) => {
+  const prepared = await source?.prepare(
+    { tenantId, actorId, runId: importId },
+    sourceId,
+  );
+
+  if (prepared?.outcome !== "prepared") {
+    throw new Error("unexpected_failure");
+  }
+
+  return prepared.binding;
+};
+
+export function reviewedChanges({
+  rows,
+  use,
+  clears_confirmed: confirmed,
+}: ImportChunkRows) {
+  const chosen = new Set(use.replace);
+  const cleared = new Set(use.clear);
+  const clearing = new Set<string>();
+
+  for (const row of rows) {
+    if (row.planned === "new") {
+      continue;
+    }
+
+    for (const change of row.changes) {
+      if (change.kept || (!change.replaces && !change.clears)) {
+        continue;
+      }
+
+      const { field, clears } = change;
+      const values = row.effects.filter((effect) => effect.field === field);
+
+      const isAsAsked = clears
+        ? cleared.has(field) &&
+          !change.replaces &&
+          (confirmed[field]?.values ?? 0) > 0 &&
+          values.length === 0
+        : chosen.has(field) &&
+          values.length === 1 &&
+          Boolean(values[0]?.value.trim());
+
+      if (
+        !isAsAsked ||
+        row.withheld.includes(field) ||
+        row.changes.filter((item) => item.field === field).length !== 1
+      ) {
+        return null;
+      }
+
+      if (clears) {
+        clearing.add(field);
+      }
+    }
+  }
+
+  return { chosen, cleared, clearing };
+}
+
+export function validReplacements(
+  use: ImportChunkRows["use"],
+  fields: readonly PeopleField[],
+  chosen: ReadonlySet<string>,
+) {
+  for (const key of chosen) {
+    const field = fields.find((entry) => entry.key === key);
+    const planned = use.fields.find((entry) => entry.key === key);
+
+    if (
+      !field ||
+      !canReplace(field) ||
+      field.kind !== planned?.kind ||
+      planned.partOf !== undefined
+    ) {
+      return false;
+    }
+  }
+
+  return true;
+}
+
 export function createPeopleImportJob({
   owners = LIVE_IMPORT_OWNERS,
   sources = LIVE_IMPORT_SOURCES,
@@ -242,24 +331,6 @@ export function createPeopleImportJob({
   });
 
   const reports = createTelemetry(telemetry);
-
-  const bindingOf = async (
-    { importId }: ReturnType<typeof factsOf>,
-    { tenantId, personId: actorId }: AccessSubject,
-    source: OpenSource | undefined,
-    sourceId: string,
-  ) => {
-    const prepared = await source?.prepare(
-      { tenantId, actorId, runId: importId },
-      sourceId,
-    );
-
-    if (prepared?.outcome !== "prepared") {
-      throw new Error("unexpected_failure");
-    }
-
-    return prepared.binding;
-  };
 
   const addPerson = async (
     ports: NonNullable<typeof owners>,
@@ -442,7 +513,7 @@ export function createPeopleImportJob({
           binding:
             sourceId === undefined
               ? undefined
-              : await bindingOf(facts, actingPerson, source, sourceId),
+              : await bindingOf(facts.importId, actingPerson, source, sourceId),
           separateFrom,
         });
 
@@ -693,47 +764,15 @@ export function createPeopleImportJob({
   const checkValueChanges = async (
     facts: ReturnType<typeof factsOf>,
     actingPerson: AccessSubject,
-    { rows, use, clears_confirmed: confirmed }: ImportChunkRows,
+    chunk: ImportChunkRows,
   ) => {
-    const chosen = new Set(use.replace);
-    const cleared = new Set(use.clear);
-    const clearing = new Set<string>();
+    const changes = reviewedChanges(chunk);
 
-    for (const row of rows) {
-      if (row.planned === "new") {
-        continue;
-      }
-
-      for (const change of row.changes) {
-        if (change.kept || (!change.replaces && !change.clears)) {
-          continue;
-        }
-
-        const { field, clears } = change;
-        const values = row.effects.filter((effect) => effect.field === field);
-
-        const isAsAsked = clears
-          ? cleared.has(field) &&
-            !change.replaces &&
-            (confirmed[field]?.values ?? 0) > 0 &&
-            values.length === 0
-          : chosen.has(field) &&
-            values.length === 1 &&
-            Boolean(values[0]?.value.trim());
-
-        if (
-          !isAsAsked ||
-          row.withheld.includes(field) ||
-          row.changes.filter((item) => item.field === field).length !== 1
-        ) {
-          throw new NonRetriableError("job_request_refused");
-        }
-
-        if (clears) {
-          clearing.add(field);
-        }
-      }
+    if (!changes) {
+      throw new NonRetriableError("job_request_refused");
     }
+
+    const { chosen, cleared, clearing } = changes;
 
     if (chosen.size === 0 && cleared.size === 0) {
       return "intact";
@@ -764,18 +803,8 @@ export function createPeopleImportJob({
       telemetry,
     );
 
-    for (const key of chosen) {
-      const field = fields.find((entry) => entry.key === key);
-      const planned = use.fields.find((entry) => entry.key === key);
-
-      if (
-        !field ||
-        !canReplace(field) ||
-        field.kind !== planned?.kind ||
-        planned.partOf !== undefined
-      ) {
-        throw new NonRetriableError("job_request_refused");
-      }
+    if (!validReplacements(chunk.use, fields, chosen)) {
+      throw new NonRetriableError("job_request_refused");
     }
 
     for (const key of clearing) {

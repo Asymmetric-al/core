@@ -126,6 +126,15 @@ const contentSchema = z.object({
   withheld_restrictions: z.array(z.string()),
 });
 
+export const matchedRowSchema = contentSchema.extend({
+  record_id: z.guid(),
+  record_revision: z.string().min(1),
+  fitted_record_ids: z.array(z.guid()).min(1).nullable(),
+  changes: changesSchema,
+  withheld_changes: z.array(z.string()),
+  withheld_replacements: z.array(z.string()).default([]),
+});
+
 const chunkSchema = z.object({
   outcome: z.literal("found"),
   tenant_id: z.guid(),
@@ -153,15 +162,7 @@ const chunkSchema = z.object({
       }),
       z.discriminatedUnion("planned", [
         contentSchema.extend({ planned: z.literal("new") }),
-        contentSchema.extend({
-          planned: z.enum(["fill_in", "kept"]),
-          record_id: z.guid(),
-          record_revision: z.string().min(1),
-          fitted_record_ids: z.array(z.guid()).min(1).nullable(),
-          changes: changesSchema,
-          withheld_changes: z.array(z.string()),
-          withheld_replacements: z.array(z.string()).default([]),
-        }),
+        matchedRowSchema.extend({ planned: z.enum(["fill_in", "kept"]) }),
       ]),
     ]),
   ),
@@ -308,7 +309,7 @@ export type RowOutcome =
       readonly reasonCode?: RowReason | undefined;
     });
 
-const storedOutcome = (outcome: RowOutcome) => {
+export const storedOutcome = (outcome: RowOutcome) => {
   const stored = {
     row_number: outcome.row,
     reason_code: outcome.reasonCode ?? null,
