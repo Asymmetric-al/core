@@ -274,6 +274,24 @@ function compareLatestSave(
   return latestInstant > openInstant ? "newer" : "older";
 }
 
+function describeHold(
+  isPending: boolean,
+  isModified: boolean,
+  pendingMenu: string | null,
+): string | null {
+  if (isPending) {
+    return "We need to confirm the save before publishing.";
+  }
+
+  if (isModified) {
+    return "Save your latest draft changes before publishing.";
+  }
+
+  return pendingMenu === null
+    ? null
+    : `We need to confirm the save of “${pendingMenu}” before publishing it.`;
+}
+
 export function DocumentPublishControls({
   apiRoute,
   docKind,
@@ -322,9 +340,24 @@ export function DocumentPublishControls({
   const reasonErrorId = useId();
   const nameCheckHelpId = useId();
 
+  const pairedNav =
+    docKind === "page"
+      ? (headState.siteNavigations.find(({ id }) => id === pairedNavId) ?? null)
+      : null;
+
+  const isMenuPending = isSaveUnsettled(
+    useSaveStatus(pairedNav ? loadedSaveKey("navigation", pairedNav.id) : null),
+  );
+
   if (!headState.canPublish) {
     return null;
   }
+
+  const hold = describeHold(
+    pending,
+    modified,
+    isMenuPending && pairedNav ? pairedNav.label : null,
+  );
 
   const isLive = headState.head?.status === "live";
   const liveReleaseId = isLive ? (headState.head?.releaseId ?? null) : null;
@@ -360,7 +393,7 @@ export function DocumentPublishControls({
   };
 
   const handlePublish = async () => {
-    if (busy || pending || modified || missingTarget) {
+    if (busy || hold !== null || missingTarget) {
       return;
     }
 
@@ -375,12 +408,6 @@ export function DocumentPublishControls({
 
       resolvedReach = reach === "default" ? null : reach;
     }
-
-    const pairedNav =
-      docKind === "page" && pairedNavId !== "none"
-        ? (headState.siteNavigations.find((nav) => nav.id === pairedNavId) ??
-          null)
-        : null;
 
     const payload: PublishRequestPayload = {
       siteId,
@@ -560,16 +587,14 @@ export function DocumentPublishControls({
                   : "Make the latest saved navigation menu live on this Site."}
               </DialogDescription>
             </DialogHeader>
-            {modified || pending ? (
+            {hold === null ? null : (
               <Alert>
                 <AlertTitle>Unsaved changes</AlertTitle>
                 <AlertDescription>
-                  {pending
-                    ? "We need to confirm the save before publishing."
-                    : "Save your latest draft changes before publishing."}
+                  <span className="wrap-anywhere">{hold}</span>
                 </AlertDescription>
               </Alert>
-            ) : null}
+            )}
             {latestSave === "newer" ? (
               <Alert>
                 <AlertTitle>A newer version was saved</AlertTitle>
@@ -723,7 +748,7 @@ export function DocumentPublishControls({
               <Button
                 type="submit"
                 aria-describedby={nameCheckHelpId}
-                disabled={busy || pending || modified || missingTarget}
+                disabled={busy || hold !== null || missingTarget}
               >
                 {busy ? <Spinner aria-hidden="true" /> : null}
                 {busy ? "Publishing…" : "Publish now"}
