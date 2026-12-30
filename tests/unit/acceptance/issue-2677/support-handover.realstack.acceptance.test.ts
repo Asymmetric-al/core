@@ -1690,7 +1690,7 @@ describe.skipIf(!ADMIN_URL)(
           });
           await db.query(
             migrationBody(
-              "supabase/migrations/rollback_20270357366666_al3339_inbound_dispatch_order.sql",
+              "supabase/migrations/rollback_20270357366677_al3339_inbound_dispatch_order.sql",
             ),
           );
           await expect(failRouting()).resolves.toMatchObject({
@@ -1699,7 +1699,7 @@ describe.skipIf(!ADMIN_URL)(
           });
           await db.query(
             migrationBody(
-              "supabase/migrations/20270357366666_al3339_inbound_dispatch_order.sql",
+              "supabase/migrations/20270357366677_al3339_inbound_dispatch_order.sql",
             ),
           );
 
@@ -3089,7 +3089,7 @@ describe.skipIf(!ADMIN_URL)(
         const forward = await definitions();
         await db.query(
           migrationBody(
-            "supabase/migrations/rollback_20270357366666_al3339_inbound_dispatch_order.sql",
+            "supabase/migrations/rollback_20270357366677_al3339_inbound_dispatch_order.sql",
           ),
         );
         await db.query(
@@ -3118,7 +3118,7 @@ describe.skipIf(!ADMIN_URL)(
         await db.query(migrationBody(`supabase/migrations/${REPLY_PLANS}`));
         await db.query(
           migrationBody(
-            "supabase/migrations/20270357366666_al3339_inbound_dispatch_order.sql",
+            "supabase/migrations/20270357366677_al3339_inbound_dispatch_order.sql",
           ),
         );
         await expect(definitions()).resolves.toEqual(forward);
