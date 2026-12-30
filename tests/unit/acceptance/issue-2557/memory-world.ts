@@ -458,6 +458,7 @@ const heldIn = (stored: Stored, args: Arguments): Json => {
 };
 
 const NEWEST_LINES = 200;
+const NEWEST_DOWNLOADS = 20;
 
 const reviewLines = ({ reviews }: Stored) => {
   const lines = new Map<string, StoredStep & { readonly kind: string }>();
@@ -484,25 +485,36 @@ const reviewLines = ({ reviews }: Stored) => {
 const isRename = ({ activity }: StoredActivity) => activity === "renamed";
 
 const downloadLines = ({ activity }: Stored) => {
-  const lines = new Map<string, StoredStep & { readonly kind: string }>();
+  const lines = new Map<
+    string,
+    Pick<StoredStep, "actor" | "at" | "revision"> & {
+      readonly kind: string;
+      readonly firstAt: string;
+    }
+  >();
 
   for (const made of activity) {
     if (made.import_revision !== null) {
-      lines.set(
-        JSON.stringify([made.import_revision, made.actor_id, made.activity]),
-        {
-          step: made.activity,
-          kind: made.activity,
-          actor: made.actor_id,
-          at: made.recorded_at,
-          revision: made.import_revision,
-          operation: "",
-        },
-      );
+      const key = JSON.stringify([
+        made.import_revision,
+        made.actor_id,
+        made.activity,
+      ]);
+
+      const firstAt = lines.get(key)?.firstAt ?? made.recorded_at;
+
+      lines.delete(key);
+      lines.set(key, {
+        kind: made.activity,
+        actor: made.actor_id,
+        at: made.recorded_at,
+        firstAt,
+        revision: made.import_revision,
+      });
     }
   }
 
-  return [...lines.values()];
+  return [...lines.values()].slice(-NEWEST_DOWNLOADS);
 };
 
 const exportFacts = z.object({ planRevision: z.number() }).catchall(z.json());
@@ -3489,7 +3501,7 @@ export function memoryWorld(
       });
     }
 
-    for (const line of [...reviewLines(stored), ...downloadLines(stored)]) {
+    for (const line of reviewLines(stored)) {
       const before = done.findLastIndex(
         ({ revision, at }) =>
           revision < line.revision ||
@@ -3511,8 +3523,11 @@ export function memoryWorld(
       }
     }
 
-    return merged
-      .slice(-NEWEST_LINES)
+    return [...merged.slice(-NEWEST_LINES), ...downloadLines(stored)]
+      .toSorted(
+        (one, other) =>
+          one.revision - other.revision || one.at.localeCompare(other.at),
+      )
       .map(({ kind, actor, at, firstAt, revision }) => ({
         kind,
         name: names.get(actor) ?? null,

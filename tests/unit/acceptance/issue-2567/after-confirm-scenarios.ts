@@ -4,6 +4,7 @@ import type { JsonObject } from "@asym/database/types";
 import { beforeEach, describe, expect, it } from "vitest";
 import { z } from "zod";
 
+import { identifier } from "../../../../packages/api/src/admin/imports-migration/telemetry";
 import type { ImportsOperationContext } from "../../../../packages/api/src/admin/imports-migration/with-imports-operation";
 import { deliver } from "../issue-2547/harness";
 import { collectUntilFailure, inspect } from "../issue-2550/harness";
@@ -888,5 +889,43 @@ export function describeRowsAfterConfirm(
       const latest = await s.queries.changedSince(s.caller(), target(planned));
       expect(latest?.happened).toMatch(/^Maria Lopez changed this at /u);
     });
+
+    it("keeps every step when 200 people download the rows afterwards, and names the newest 20 of them", async () => {
+      const id = await withHeld();
+      const { history: steps } = await viewOf(s, id);
+      expect(steps.length).toBeGreaterThanOrEqual(6);
+
+      for (let count = 0; count < 200; count += 1) {
+        const colleague = await world.addColleague(world.A);
+
+        await auditOf(world, colleague).record({
+          action: "import_rows_downloaded",
+          resource: "import",
+          resourceId: identifier(id),
+          facts: { rowCount: 2, heldCount: 1, planRevision: 1 },
+        });
+      }
+
+      const { history } = await viewOf(s, id);
+
+      const isDownload = ({ did }: (typeof history)[number]) =>
+        did === "Downloaded rows of the file";
+
+      expect(history.filter((line) => !isDownload(line))).toEqual(steps);
+      expect(history.slice(0, 20).every(isDownload)).toBe(true);
+      expect(history).toHaveLength(steps.length + 20);
+      expect(history.map(({ at }) => at)).toEqual(
+        history
+          .map(({ at }) => at)
+          .toSorted((one, other) => (one < other ? 1 : -1)),
+      );
+
+      const latest = await s.queries.changedSince(s.caller(), {
+        importId: id,
+        expectedRevision: (steps[0]?.revision ?? 0) - 1,
+      });
+
+      expect(latest?.happened).toMatch(/^You changed this /u);
+    }, 60_000);
   });
 }

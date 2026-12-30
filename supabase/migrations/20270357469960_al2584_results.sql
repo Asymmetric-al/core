@@ -21,8 +21,8 @@
 --    large import so slowly that the call was canceled.
 -- 7. record_export_audit also writes a download into the import's own record, in the same transaction as
 --    the audit entry, and takes the new action import_results_downloaded. import_history shows one line
---    for each person, kind of download and revision. A download changes nothing: it is no new name and
---    doesn't prolong a draft.
+--    for each person, kind of download and revision, the newest 20 beside the newest 200 steps. A download
+--    changes nothing: it is no new name, pushes no step out and doesn't prolong a draft.
 --    The results name people, so they also need the ministry's right to export records. No such
 --    capability exists in this database: the server asks for that right a moment before this call.
 -- 8. Field policies for import_result_rows, the rows of that file. They are read from the plan and the
@@ -1001,29 +1001,35 @@ AS $function$
        AND r.environment = p_import.environment
        AND r.import_id = p_import.id
      GROUP BY r.import_revision, r.actor_id, r.decision
-    UNION ALL
-    -- A download changes nothing. Its lines are grouped in the same way.
-    SELECT a.import_revision, a.actor_id, pg_catalog.max(a.recorded_at), a.activity
-      FROM public.imports_migration_import_activity AS a
-     WHERE a.tenant_id = p_import.tenant_id
-       AND a.environment = p_import.environment
-       AND a.import_id = p_import.id
-       AND a.activity IN ('rows_downloaded', 'results_downloaded')
-     GROUP BY a.import_revision, a.actor_id, a.activity
   ), runs AS (
     SELECT d.*,
            pg_catalog.row_number() OVER (ORDER BY d.revision, d.recorded_at)
            - pg_catalog.row_number() OVER (PARTITION BY d.kind, d.actor_id ORDER BY d.revision, d.recorded_at) AS run
       FROM done AS d
   ), newest AS (
-    SELECT r.kind, r.actor_id,
-           pg_catalog.min(r.recorded_at) AS first_at,
-           pg_catalog.max(r.recorded_at) AS last_at,
-           pg_catalog.max(r.revision) AS revision
-      FROM runs AS r
-     GROUP BY r.kind, r.actor_id, r.run
-     ORDER BY pg_catalog.max(r.revision) DESC, pg_catalog.max(r.recorded_at) DESC
-     LIMIT 200
+    (SELECT r.kind, r.actor_id,
+            pg_catalog.min(r.recorded_at) AS first_at,
+            pg_catalog.max(r.recorded_at) AS last_at,
+            pg_catalog.max(r.revision) AS revision
+       FROM runs AS r
+      GROUP BY r.kind, r.actor_id, r.run
+      ORDER BY pg_catalog.max(r.revision) DESC, pg_catalog.max(r.recorded_at) DESC
+      LIMIT 200)
+    UNION ALL
+    -- A download changes nothing, so it has a limit of its own and pushes no step out. One line for each
+    -- person, kind of download and revision.
+    (SELECT a.activity, a.actor_id,
+            pg_catalog.min(a.recorded_at),
+            pg_catalog.max(a.recorded_at),
+            a.import_revision
+       FROM public.imports_migration_import_activity AS a
+      WHERE a.tenant_id = p_import.tenant_id
+        AND a.environment = p_import.environment
+        AND a.import_id = p_import.id
+        AND a.activity IN ('rows_downloaded', 'results_downloaded')
+      GROUP BY a.import_revision, a.actor_id, a.activity
+      ORDER BY a.import_revision DESC, pg_catalog.max(a.recorded_at) DESC
+      LIMIT 20)
   )
   SELECT coalesce(pg_catalog.jsonb_agg(
            pg_catalog.jsonb_build_object(
