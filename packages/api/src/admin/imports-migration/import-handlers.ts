@@ -48,6 +48,7 @@ import type { FileStart } from "./import-files";
 import type { Saved } from "./import-records";
 import { refusal } from "./outcome-codes";
 import type { EditResult } from "./plan-edits";
+import type { ResultsExport } from "./results-download";
 import type { Refused } from "./source-binding-ports";
 import type { ImportsOperationContext } from "./with-imports-operation";
 import { sendJob } from "./telemetry";
@@ -68,6 +69,25 @@ export interface ImportRequest extends ImportCaller {
 export interface ReviewRequest extends ReviewCaller {
   readonly request: NextRequest;
 }
+
+const CONTENT_TYPES = {
+  xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  csv: "text/csv; charset=utf-8",
+} as const;
+
+const fileAnswer = (
+  stream: ReadableStream<Uint8Array<ArrayBuffer>>,
+  name: string,
+  form: keyof typeof CONTENT_TYPES,
+) =>
+  new NextResponse(stream, {
+    headers: {
+      "cache-control": "private, no-store",
+      "content-type": CONTENT_TYPES[form],
+      "content-disposition": `attachment; filename="${name}.${form}"`,
+      "x-content-type-options": "nosniff",
+    },
+  });
 
 const IMPORT_ADDRESS = /^\/api\/admin\/data-tools\/imports\/([^/]+)/;
 
@@ -825,15 +845,36 @@ export function createImportHandlers({
         throw refusal(result.code);
       }
 
-      return new NextResponse(result.stream, {
-        headers: {
-          "cache-control": "private, no-store",
-          "content-type":
-            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-          "content-disposition": 'attachment; filename="import-rows.xlsx"',
-          "x-content-type-options": "nosniff",
-        },
-      });
+      return fileAnswer(result.stream, "import-rows", "xlsx");
+    },
+
+    async downloadResults(
+      asked: ReviewRequest,
+      exporting: ResultsExport,
+    ): Promise<NextResponse> {
+      const { request, subject } = asked;
+
+      if (await hidesValues(request, subject)) {
+        throw refusal("access_refused");
+      }
+
+      const given = {
+        ...(await givenIn(request)),
+        importId: foundImport(request),
+      };
+
+      const result = await commands.downloadResults(
+        asked,
+        given,
+        exporting,
+        request.signal,
+      );
+
+      if (result.outcome === "refused") {
+        throw refusal(result.code);
+      }
+
+      return fileAnswer(result.stream, "import-results", result.form);
     },
 
     async editRows(asked: ReviewRequest): Promise<NextResponse> {

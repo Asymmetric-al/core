@@ -504,6 +504,7 @@ export interface ImportView {
   readonly leftOutInReview: number;
   readonly reviewsHeld?: true;
   readonly peopleLink?: { readonly path: string };
+  readonly resultsDownload?: true;
   readonly didNotComeIn?: RowsThatDidNotComeIn;
   readonly outcomes: {
     readonly written: number;
@@ -1358,7 +1359,7 @@ function rowView(
   };
 }
 
-const LISTED_UNDER: Readonly<
+export const LISTED_UNDER: Readonly<
   Record<RowOutcome, Pick<RowsWanted, "group" | "outcome">>
 > = {
   added: { group: "new", outcome: "added" },
@@ -1489,7 +1490,8 @@ export function createImportQueries({
   openReview = openImportReview,
   switchPause = NO_SWITCH_PAUSE,
 }: ImportCommandPorts = {}) {
-  const { decide, decideManage, decideNeeds } = createDataToolsAccess(access);
+  const { decide, decideManage, decideNeeds, decideResultsDownload } =
+    createDataToolsAccess(access);
 
   const refusedFor = async (
     subject: AccessSubject,
@@ -2161,6 +2163,17 @@ export function createImportQueries({
     }
   };
 
+  const offersResults = async (
+    subject: AccessSubject,
+    { people_saved: saved, rows_kept: kept }: FoundImport,
+    hidden: boolean,
+  ) =>
+    owners !== undefined &&
+    saved &&
+    kept &&
+    !hidden &&
+    (await decideResultsDownload(subject)).allowed;
+
   const snapshot = async (
     caller: ReviewCaller,
     importId: string,
@@ -2416,6 +2429,9 @@ export function createImportQueries({
         !hidden &&
         found.rows_kept &&
         missing.rows > 0 && { didNotComeIn: missing }),
+      ...((await offersResults(subject, found, hidden)) && {
+        resultsDownload: true as const,
+      }),
       outcomes: {
         ...outcomesOf(found),
         allKept:

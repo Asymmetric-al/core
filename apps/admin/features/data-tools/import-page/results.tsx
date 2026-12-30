@@ -17,6 +17,7 @@ import { useId, useState } from "react";
 import type { ComponentProps } from "react";
 
 import { Counts } from "./counts";
+import { DownloadResults } from "./download-results";
 import { isEnded } from "./ended-banner";
 import { RunAction } from "./end-import";
 import { HeldReview } from "./held-review";
@@ -335,6 +336,7 @@ export function Results({
             />
           </>
         )}
+        <DownloadResults key={plan?.revision} view={view} />
         <OtherRows
           title={
             updates === 0 ? RESULT_WORDS.others : RESULT_WORDS.othersWithUpdates

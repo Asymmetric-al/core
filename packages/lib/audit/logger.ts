@@ -17,6 +17,7 @@ export type AuditAction =
   | "donation_refunded"
   | "donation_initiated"
   | "import_rows_downloaded"
+  | "import_results_downloaded"
   | "crm_export_created"
   | "support_report_exported"
   | "receipt_file_downloaded"
@@ -40,10 +41,16 @@ export type AuditAction =
 export type ExportAuditAction = Extract<
   AuditAction,
   | "import_rows_downloaded"
+  | "import_results_downloaded"
   | "crm_export_created"
   | "support_report_exported"
   | "receipt_file_downloaded"
 >;
+
+const NAMES_NO_BROWSER: ReadonlySet<ExportAuditAction> = new Set([
+  "import_rows_downloaded",
+  "import_results_downloaded",
+] as const);
 
 export type AuditDetailValue =
   | string
@@ -93,8 +100,8 @@ export function createAuditLogger(
           p_resource_type: resourceType,
           p_resource_id: resourceId ?? null,
           p_details: toJson(details ?? {}),
-          p_ip_address: action === "import_rows_downloaded" ? null : ipAddress,
-          p_user_agent: action === "import_rows_downloaded" ? null : userAgent,
+          p_ip_address: NAMES_NO_BROWSER.has(action) ? null : ipAddress,
+          p_user_agent: NAMES_NO_BROWSER.has(action) ? null : userAgent,
         }),
       );
 

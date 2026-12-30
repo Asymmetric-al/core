@@ -205,6 +205,7 @@ interface OwnerAnswers {
     | undefined;
   link?: ((duplicateId: string, viewer: string) => SeenLink) | undefined;
   peopleOf?: ((importId: string, viewer: string) => SeenLink) | undefined;
+  personLink?: ((personId: string, viewer: string) => SeenLink) | undefined;
   validate?: ((person: PersonToValidate) => ValidationAnswer) | undefined;
   sight?: ((recordId: string, viewer: string) => RecordSight) | undefined;
   staff?: ((recordId: string) => boolean) | undefined;
@@ -481,6 +482,17 @@ export function ownerDoubles(
           path: `/crm/people?import=${importId}`,
         },
       ),
+    personLinks: async ({ personId }, personIds) => {
+      await Promise.resolve();
+
+      return personIds.map(
+        (id) =>
+          answers.personLink?.(id, personId) ?? {
+            sight: "seen",
+            path: `/crm/people/${id}`,
+          },
+      );
+    },
     ...crm.ports,
     writesOf: async ({ actingPerson: { tenantId }, identities }) => {
       await Promise.resolve();

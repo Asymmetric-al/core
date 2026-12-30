@@ -330,6 +330,7 @@ export type RecordSight =
       readonly label: string;
       readonly now: readonly PersonValue[];
       readonly doNotContact?: boolean | undefined;
+      readonly restricted?: boolean | undefined;
     }
   | { readonly sight: "alias"; readonly alias: string }
   | { readonly sight: "hidden" };
@@ -483,6 +484,10 @@ export interface ImportOwners {
     viewer: AccessSubject,
     importId: string,
   ) => Promise<SeenLink>;
+  readonly personLinks?: (
+    viewer: AccessSubject,
+    personIds: readonly string[],
+  ) => Promise<readonly SeenLink[]>;
 }
 
 export const LIVE_IMPORT_OWNERS: ImportOwners | undefined = undefined;

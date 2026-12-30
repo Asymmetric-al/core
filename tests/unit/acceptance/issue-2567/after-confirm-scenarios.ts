@@ -94,10 +94,10 @@ export const askForRows = async (
   );
 };
 
-const bytesOf = async (stream: ReadableStream<Uint8Array>) =>
+export const bytesOf = async (stream: ReadableStream<Uint8Array>) =>
   Buffer.from(await new Response(stream).arrayBuffer());
 
-const sheetIn = (bytes: Buffer) => {
+export const sheetIn = (bytes: Buffer) => {
   const rows: string[][] = [];
 
   for (const [address, { value }] of inspect(bytes).cells()) {

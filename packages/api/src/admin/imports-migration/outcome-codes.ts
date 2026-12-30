@@ -451,6 +451,17 @@ export const OUTCOMES = {
     reason: "Someone has already continued this import.",
     nextStep: "Refresh the page to follow its progress.",
   },
+  export_limit_reached: {
+    status: 403,
+    reason:
+      "This download goes over your limit for downloads with data from Asym.",
+    nextStep: "Choose fewer results.",
+  },
+  no_results_to_download: {
+    status: 409,
+    reason: "There are no results to download.",
+    nextStep: "Look at the results on this page.",
+  },
   rows_no_longer_kept: {
     status: 409,
     reason: "The rows left in this import are no longer available.",

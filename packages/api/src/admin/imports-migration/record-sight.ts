@@ -1,7 +1,12 @@
 import { z } from "zod";
 
 import type { AccessSubject } from "./data-tools-access";
-import type { DuplicateKind, ImportOwners, RecordSight } from "./import-owners";
+import type {
+  DuplicateKind,
+  ImportOwners,
+  RecordSight,
+  SeenLink,
+} from "./import-owners";
 import type {
   createReviewRecords,
   FiledDuplicate,
@@ -66,6 +71,19 @@ export const linkSchema = z.discriminatedUnion("sight", [
 
 const linksSchema = z.array(linkSchema);
 
+export async function readLinks(
+  asked: readonly string[],
+  ask: (ids: readonly string[]) => Promise<readonly SeenLink[]>,
+): Promise<readonly SeenLink[]> {
+  const links = linksSchema.parse(await ask(asked));
+
+  if (links.length !== asked.length) {
+    throw new Error("unexpected_failure");
+  }
+
+  return links;
+}
+
 export interface DuplicateSight {
   readonly kind: DuplicateKind;
   readonly path: string;
@@ -99,16 +117,10 @@ export async function readDuplicateSights(
     return new Map();
   }
 
-  const links = linksSchema.parse(
-    await owners.duplicateLinks(
-      viewer,
-      seen.map(({ duplicate_id: id }) => id),
-    ),
+  const links = await readLinks(
+    seen.map(({ duplicate_id: id }) => id),
+    async (ids) => await owners.duplicateLinks(viewer, ids),
   );
-
-  if (links.length !== seen.length) {
-    throw new Error("unexpected_failure");
-  }
 
   return new Map(
     seen.flatMap(({ row, duplicate_kind: kind }, index) => {
@@ -177,6 +189,7 @@ export async function readGroupSight(
 interface ReviewPage {
   readonly outcome: "found";
   readonly confirmed: boolean;
+  readonly revision: number | undefined;
   readonly rows: readonly ReviewRow[];
   readonly sights: Sights;
   readonly isLast: boolean;
@@ -211,6 +224,7 @@ export async function* reviewPages(
     yield {
       outcome: "found",
       confirmed: read.confirmed,
+      revision: read.revision,
       rows: read.rows,
       sights: await readSights(owners, viewer, read.rows),
       isLast,

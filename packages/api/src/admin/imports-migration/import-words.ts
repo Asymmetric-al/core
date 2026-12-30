@@ -20,6 +20,7 @@ import type {
   ImportStatus,
   Problem,
   ProblemCode,
+  RowOutcome,
 } from "./import-records";
 import type { ReviewGroup, RowChoice } from "./plan-groups";
 
@@ -956,6 +957,37 @@ export const RESULT_WORDS = {
   lookAgain: "Look again",
   duplicatesListed: "The list of possible duplicates is finished.",
   viewPeople: "View these people",
+} as const;
+
+export const OUTCOME_TITLES = {
+  added: RESULT_WORDS.added,
+  not_added: RESULT_WORDS.notAdded,
+  filled_in: RESULT_WORDS.filledIn,
+  not_filled_in: RESULT_WORDS.notFilledIn,
+  kept: GROUP_WORDS.kept,
+} as const satisfies Readonly<Record<RowOutcome, string>>;
+
+export const RESULTS_DOWNLOAD_WORDS = {
+  title: "Download the results",
+  about: "The file says what happened to each row and names the person.",
+  which: "Which results?",
+  all: "All results",
+  excel: "Download for Excel",
+  csv: "Download as CSV",
+  preparing: "Preparing download…",
+  notDownloaded: "The results couldn't be downloaded.",
+  again: "Try the download again.",
+} as const;
+
+export const RESULTS_FILE_WORDS = {
+  sheet: "Import results",
+  row: "Row",
+  result: "Result",
+  details: "Details",
+  person: "Person",
+  link: "Link",
+  notComplete:
+    "We couldn't write everything in this row. Check this person in the People list.",
 } as const;
 
 export const ENDED_TITLES = {

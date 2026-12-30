@@ -4,10 +4,11 @@ import {
   rowsDownload,
 } from "@asym/api/admin/imports-migration/import-words";
 import { Button } from "@asym/ui/components/shadcn/button";
-import { useEffect, useRef, useState } from "react";
+
 import { downloadRows, refusalOf } from "./import-api";
 import { Notice } from "./parts";
 import { isWithdrawn } from "./polling";
+import { useDownload } from "./use-download";
 
 const FILE_GROUPS = ["held", "needs_fixing", "left_out"] as const;
 
@@ -59,46 +60,32 @@ export function DownloadRows({
   inResults: boolean;
   onRowAccess: (current: boolean) => void;
 }) {
-  const [problem, setProblem] = useState<Error>();
-  const [busy, setBusy] = useState(false);
-  const active = useRef<AbortController | null>(null);
-
   const { count, group, about, next } =
     inResults && view.finishedAt
       ? missingRows(view)
       : rowsOfGroups(view, chosen);
 
   const revision = view.plan?.revision;
-  useEffect(() => () => active.current?.abort(), []);
+
+  const { busy, problem, start } = useDownload(async (_form, signal) => {
+    if (revision === undefined) {
+      return;
+    }
+
+    try {
+      await downloadRows(view.id, revision, group, signal);
+    } catch (error) {
+      if (signal.aborted || !(error instanceof Error && isWithdrawn(error))) {
+        throw error;
+      }
+
+      onRowAccess(false);
+    }
+  });
 
   if (revision === undefined || count === 0 || view.hidden || !view.prepared) {
     return null;
   }
-
-  const begin = async () => {
-    const controller = new AbortController();
-    active.current = controller;
-    setBusy(true);
-    setProblem(undefined);
-
-    try {
-      await downloadRows(view.id, revision, group, controller.signal);
-    } catch (error) {
-      if (controller.signal.aborted) {
-        return;
-      }
-
-      if (error instanceof Error && isWithdrawn(error)) {
-        onRowAccess(false);
-      } else {
-        setProblem(
-          error instanceof Error ? error : new Error("Download failed"),
-        );
-      }
-    } finally {
-      setBusy(false);
-    }
-  };
 
   const refusal = refusalOf(problem ?? null);
 
@@ -108,12 +95,15 @@ export function DownloadRows({
         type="button"
         variant="outline"
         size="multiline"
-        disabled={busy}
+        disabled={busy !== undefined}
+        focusableWhenDisabled
         onClick={() => {
-          begin().catch(() => undefined);
+          start("xlsx");
         }}
       >
-        {busy ? CORRECTION_WORDS.preparingDownload : rowsDownload(count)}
+        {busy === "xlsx"
+          ? CORRECTION_WORDS.preparingDownload
+          : rowsDownload(count)}
       </Button>
       {next === undefined ? null : <p className="text-sm">{next}</p>}
       <p className="text-sm text-muted-foreground">

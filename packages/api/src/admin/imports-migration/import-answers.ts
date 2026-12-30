@@ -300,6 +300,7 @@ export const importAnswer = z.object({
   leftOutInReview: count.optional(),
   reviewsHeld: z.literal(true).optional(),
   peopleLink: z.object({ path: z.string() }).optional(),
+  resultsDownload: z.literal(true).optional(),
   didNotComeIn: z.object({ rows: z.number(), open: z.number() }).optional(),
   outcomes: z.object({
     written: count,

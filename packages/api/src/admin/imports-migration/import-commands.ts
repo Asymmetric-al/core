@@ -70,6 +70,7 @@ import type { OutcomeCode } from "./outcome-codes";
 import { CHOICE_WORDS, columnName, lockedColumnLabel } from "./import-words";
 import { editProblemRows, editRowsSchema } from "./plan-edits";
 import type { EditResult } from "./plan-edits";
+import type { ResultsExport } from "./results-download";
 import type { ImportsOperationContext } from "./with-imports-operation";
 import { ROW_CHOICES } from "./plan-groups";
 import type { RowChoice } from "./plan-groups";
@@ -378,6 +379,7 @@ export interface Found {
   readonly import: ImportRecord;
   readonly mapping: ImportMapping | null;
   readonly outcomes: FoundImport["outcomes"];
+  readonly people_saved: boolean;
   readonly rows_kept: boolean;
 }
 
@@ -1335,6 +1337,63 @@ export function createImportCommands({
         audit,
         async () => await checkAccess(caller.subject, "imports.prepare"),
         signal,
+      );
+    },
+
+    async downloadResults(
+      caller: ReviewCaller,
+      given: Json,
+      exporting: ResultsExport,
+      signal?: AbortSignal,
+    ) {
+      const { subject, client, assignment } = caller;
+
+      const check = async () =>
+        refusedBy(await dataTools.decideResultsDownload(subject));
+
+      const denied = await check();
+
+      if (denied) {
+        return denied;
+      }
+
+      const { resultsSchema, streamResults } =
+        await import("./results-download");
+
+      const request = resultsSchema.safeParse(given);
+
+      if (!request.success) {
+        return refuse("request_refused");
+      }
+
+      const opened = await begin(caller, {
+        outcome: "admitted",
+        records: createImportRecords(client, subject.tenantId),
+        request: request.data,
+      });
+
+      if (opened.outcome === "refused") {
+        return opened;
+      }
+
+      const found = await opened.records.read(request.data.importId);
+
+      if (found.outcome === "refused") {
+        return found;
+      }
+
+      return await streamResults(
+        {
+          ...exporting,
+          review: openReview(assignment),
+          owners: opened.owners,
+          viewer: subject,
+          check,
+          charge: dataTools.charge,
+          signal,
+        },
+        found,
+        request.data,
       );
     },
 
