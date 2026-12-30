@@ -73,7 +73,8 @@ export const planIdentity = (
   row: number,
 ) => `import/${importId}/plan/${planRevision}/row/${row}`;
 
-const CLEARED = /^import\/[^/]+\/plan\/\d+\/row\/\d+\/clear\/(?<field>.+)$/u;
+const CLEARED =
+  /^import\/[^/]+\/plan\/[^/]+\/row\/[^/]+\/clear\/(?<field>.+)$/u;
 
 export const fieldClearedBy = (identity: string): string | undefined =>
   CLEARED.exec(identity)?.groups?.field;
