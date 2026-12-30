@@ -20,6 +20,8 @@ import { useOwnApiDownload } from "../../../../packages/ui/hooks/use-own-api-dow
  * words, never as the route's text or an HTTP status.
  */
 const send = vi.fn<typeof fetch>();
+const onRefusal = vi.fn<(status: number) => void>();
+const onSuccess = vi.fn<() => void>();
 const toastId: unknown = expect.any(Number);
 const ASSIGNMENT_REFUSAL = "Your active assignment can’t open this file.";
 let beforeDownload: number;
@@ -83,7 +85,13 @@ function StatementButton({
     <Button
       {...buttonProps}
       onClick={() => {
-        downloads.push(download("/api/donor/statements/2026", { failures }));
+        downloads.push(
+          download("/api/donor/statements/2026", {
+            failures,
+            onRefusal,
+            onSuccess,
+          }),
+        );
       }}
     >
       2026 giving statement
@@ -194,6 +202,8 @@ describe("useOwnApiDownload", () => {
       await Promise.all(downloads);
       await waitFor(() => expect(downloadErrors()).toHaveLength(1));
       expectStatementRequest();
+      expect(onRefusal).toHaveBeenCalledExactlyOnceWith(status);
+      expect(onSuccess).not.toHaveBeenCalled();
       expect(downloadErrors()).toContainEqual({
         type: "error",
         id: toastId,
@@ -265,6 +275,8 @@ describe("useOwnApiDownload", () => {
     });
 
     expect(send.mock.calls).toEqual([STATEMENT_REQUEST, STATEMENT_REQUEST]);
+    expect(onSuccess).toHaveBeenCalledOnce();
+    expect(onRefusal).not.toHaveBeenCalled();
     expect(clicked).toHaveBeenCalledExactlyOnceWith(
       "blob:download",
       "download",
@@ -304,6 +316,8 @@ describe("useOwnApiDownload", () => {
       });
       expectStatementRequest();
       expect(clicked).not.toHaveBeenCalled();
+      expect(onRefusal).not.toHaveBeenCalled();
+      expect(onSuccess).not.toHaveBeenCalled();
       expect(downloadErrors()).toEqual([
         {
           type: "error",

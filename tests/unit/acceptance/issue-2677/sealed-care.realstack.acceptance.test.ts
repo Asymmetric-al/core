@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 
-import { Client, DatabaseError } from "pg";
+import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import {
@@ -23,7 +23,14 @@ import {
   removeTenantsAndLogins,
 } from "../issue-2681/money-proofs-lane-harness";
 import { foreignKeyOrphans } from "../shared/foreign-key-orphans";
-import { fixtureSessionId } from "../shared/provider-session";
+import {
+  actAs,
+  fixture,
+  insertFixture,
+  PEOPLE,
+  run,
+} from "./sealed-care-fixture";
+import type { Answer, Call, FixtureIds, Person } from "./sealed-care-fixture";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "the migrate job sets TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
@@ -36,13 +43,19 @@ const MIGRATION =
 const ROLLBACK =
   "supabase/migrations/rollback_20270357349000_al2899_sealed_care_cases.sql";
 
-const HANDOVER = "20270357366577_al2899_support_handover.sql";
+const LATER_SUPPORT = [
+  "20270357366577_al2899_support_handover.sql",
+  "20270357366583_al2671_support_reply_plans.sql",
+];
+
+const CASE_FILES = "20270357366686_al2899_case_files.sql";
 
 const TABLES = [
   "sealed_care_cases",
   "sealed_care_emergencies",
   "sealed_care_emergency_reviews",
   "sealed_care_entries",
+  "sealed_care_files",
   "sealed_care_intake_messages",
   "sealed_care_intakes",
   "sealed_care_log",
@@ -52,9 +65,13 @@ const TABLES = [
 
 const FUNCTIONS = [
   "add_sealed_care_entry",
+  "add_sealed_care_file",
   "end_sealed_care_emergency",
+  "open_sealed_care_file",
+  "pending_sealed_care_file",
   "review_sealed_care_emergency",
   "sealed_care_case",
+  "sealed_care_case_files",
   "sealed_care_case_intakes",
   "sealed_care_case_log",
   "sealed_care_cases",
@@ -70,205 +87,12 @@ const FUNCTIONS = [
   "start_sealed_care_case",
   "start_sealed_care_case_from_intake",
   "start_sealed_care_emergency",
+  "start_sealed_care_file",
   "take_over_sealed_care_case",
 ];
 
-const REQUESTED = new Set([
-  "add_sealed_care_entry",
-  "start_sealed_care_case",
-  "start_sealed_care_emergency",
-]);
-
 const REASON = "She called in tears and nobody on the team can be reached.";
 const NOTE = "Lantern-word: first conversation.";
-
-const PEOPLE = {
-  LEAD: ["TA", "member_care", false, "Lee Lead"],
-  COUN: ["TA", "member_care", false, "Cam Counselor"],
-  OUT: ["TA", "member_care", false, "Ode Outsider"],
-  SECOND: ["TA", "member_care", false, "Sol Second"],
-  SELF: ["TA", "member_care", false, "Wyn Worker"],
-  ADM: ["TA", "development", true, "Ari Admin"],
-  UB: ["TB", "member_care", false, "Bo Bravo"],
-} as const;
-
-type Person = keyof typeof PEOPLE;
-
-type FixtureIds = Record<string, string>;
-
-type Call = {
-  schema?: "public" | "tenant_guard";
-  proof?: boolean;
-  tenant?: "TA" | "TB";
-  assignment?: string;
-  request?: string | null;
-};
-
-type Answer = {
-  code: string | null;
-  message: string;
-  hint: unknown;
-  r: unknown;
-};
-
-function fixture(): FixtureIds {
-  const people = Object.keys(PEOPLE);
-
-  const names = [
-    "TA",
-    "TB",
-    "WORKER",
-    "PLAIN",
-    "WB",
-    ...people,
-    ...people.map((person) => `m${person}`),
-  ];
-
-  return Object.fromEntries(names.map((name) => [name, randomUUID()]));
-}
-
-async function insertFixture(db: Client, id: FixtureIds) {
-  for (const tenant of ["TA", "TB"]) {
-    await db.query(
-      "insert into public.tenants (id, name, slug) values ($1::uuid, 'acc2899', 'acc2899-' || $1::uuid::text)",
-      [id[tenant]],
-    );
-    await db.query(
-      `insert into public.legal_entities (id, tenant_id, name, country_code, currency, legal_name)
-       values ($1, $1, 'Entity', 'US', 'usd', 'Entity')`,
-      [id[tenant]],
-    );
-  }
-
-  for (const [person, [tenant, role, admin, name]] of Object.entries(PEOPLE)) {
-    await db.query("insert into auth.users (id) values ($1)", [id[person]]);
-    await db.query("delete from authz.memberships where user_id = $1", [
-      id[person],
-    ]);
-    await db.query(
-      "update public.profiles set display_name = $2 where user_id = $1",
-      [id[person], name],
-    );
-    await db.query(
-      `insert into authz.memberships (id, user_id, tenant_id, role, staff_role, is_tenant_admin)
-       values ($1, $2, $3, 'staff', $4, $5)`,
-      [id[`m${person}`], id[person], id[tenant], role, admin],
-    );
-  }
-
-  for (const [worker, tenant] of [
-    ["WORKER", "TA"],
-    ["PLAIN", "TA"],
-    ["WB", "TB"],
-  ] as const) {
-    await db.query(
-      "insert into public.parties (id, tenant_id, display_name) values ($1, $2, 'Fixture')",
-      [id[worker], id[tenant]],
-    );
-    await db.query(
-      `insert into public.missionaries (id, tenant_id, legal_entity_id, party_id)
-       values ($1, $2, $2, $1)`,
-      [id[worker], id[tenant]],
-    );
-  }
-
-  await db.query(
-    `insert into public.account_links (tenant_id, user_id, party_id, linked_via)
-     values ($1, $2, $3, 'account_claim')`,
-    [id.TA, id.SELF, id.WORKER],
-  );
-}
-
-async function actAs(db: Client, id: FixtureIds, who: Person, opts: Call) {
-  const user = readText(id[who]);
-  const tenant = readText(id[opts.tenant ?? PEOPLE[who][0]]);
-  const session = await fixtureSessionId(db, "authenticated", user, tenant);
-
-  if (opts.proof === false) {
-    await db.query(
-      "delete from private.staff_session_proofs where session_id = $1",
-      [session],
-    );
-  }
-
-  await db.query("set local role authenticated");
-  await db.query(
-    `select set_config('request.jwt.claims', $1, true),
-            set_config('request.jwt.claim.sub', '', true),
-            set_config('request.headers', $2, true)`,
-    [
-      JSON.stringify({
-        session_id: session,
-        sub: user,
-        role: "authenticated",
-        aal: "aal1",
-      }),
-      JSON.stringify({
-        "x-asym-tenant": tenant,
-        "x-asym-assignment": opts.assignment ?? id[`m${who}`],
-      }),
-    ],
-  );
-}
-
-async function run(
-  db: Client,
-  id: FixtureIds,
-  who: Person,
-  fn: string,
-  given: readonly unknown[],
-  opts: Call = {},
-): Promise<Answer> {
-  const { request = randomUUID() } = opts;
-
-  const args = REQUESTED.has(fn)
-    ? [given[0], request, ...given.slice(1)]
-    : given;
-
-  await db.query("savepoint call");
-
-  try {
-    await actAs(db, id, who, opts);
-
-    const all =
-      opts.schema === "tenant_guard"
-        ? [id[opts.tenant ?? PEOPLE[who][0]], ...args]
-        : [...args];
-
-    const result = await db.query(
-      `select ${opts.schema ?? "public"}.${fn}(${all.map((_, index) => `$${index + 1}`).join(", ")}) as r`,
-      all,
-    );
-
-    await db.query("reset role");
-    await db.query(
-      `select set_config('request.jwt.claims', '', true),
-              set_config('request.headers', '', true),
-              set_config('app.current_tenant_id', '', true)`,
-    );
-    await db.query("release savepoint call");
-
-    return {
-      code: null,
-      message: "",
-      hint: null,
-      r: readColumn(result.rows[0], "r"),
-    };
-  } catch (error) {
-    await db.query("rollback to savepoint call");
-
-    if (!(error instanceof DatabaseError)) {
-      throw error;
-    }
-
-    return {
-      code: error.code ?? "?",
-      message: error.message,
-      hint: error.hint ?? null,
-      r: null,
-    };
-  }
-}
 
 const NO_ASSIGNMENT = { code: "22004", r: null };
 
@@ -1524,10 +1348,15 @@ describe.skipIf(!ADMIN_URL)(
       await db.query("begin");
 
       try {
-        await db.query(laterWorkflowReaders.back);
         await db.query(
-          migrationBody(`supabase/migrations/rollback_${HANDOVER}`),
+          migrationBody(`supabase/migrations/rollback_${CASE_FILES}`),
         );
+        await db.query(laterWorkflowReaders.back);
+
+        for (const file of LATER_SUPPORT.toReversed()) {
+          await db.query(migrationBody(`supabase/migrations/rollback_${file}`));
+        }
+
         id = fixture();
         await insertFixture(db, id);
         await db.query("savepoint records");
@@ -1544,8 +1373,13 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(readInteger(readColumn(left.rows[0], "n"))).toBe(0);
         await db.query(migrationBody(MIGRATION));
-        await db.query(migrationBody(`supabase/migrations/${HANDOVER}`));
+
+        for (const file of LATER_SUPPORT) {
+          await db.query(migrationBody(`supabase/migrations/${file}`));
+        }
+
         await db.query(laterWorkflowReaders.forward);
+        await db.query(migrationBody(`supabase/migrations/${CASE_FILES}`));
         await startCaseWithCounselor();
       } finally {
         await db.query("rollback");
