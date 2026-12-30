@@ -12995,7 +12995,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/receipt-resend-version.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 359,
+    "line": 363,
     "column": 22,
     "kind": "call",
     "name": "receiptClient",
@@ -13004,7 +13004,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/receipt-resend-version.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 380,
+    "line": 384,
     "column": 27,
     "kind": "call",
     "name": "createFakeSupabaseClient",
@@ -13013,7 +13013,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/receipt-resend-version.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 521,
+    "line": 525,
     "column": 32,
     "kind": "call",
     "name": "receiptClient",
@@ -13022,7 +13022,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/receipt-resend-version.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 661,
+    "line": 665,
     "column": 9,
     "kind": "call",
     "name": "receiptClient",
@@ -13031,7 +13031,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/receipt-resend-version.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 1092,
+    "line": 1096,
     "column": 9,
     "kind": "call",
     "name": "receiptClient",
@@ -13040,7 +13040,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/receipt-resend-version.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 1261,
+    "line": 1265,
     "column": 24,
     "kind": "call",
     "name": "receiptClient",
@@ -13049,7 +13049,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/receipt-resend-version.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 2036,
+    "line": 2040,
     "column": 26,
     "kind": "call",
     "name": "receiptClient",
@@ -13058,7 +13058,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/receipt-resend-version.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 2081,
+    "line": 2085,
     "column": 26,
     "kind": "call",
     "name": "receiptClient",
@@ -13067,7 +13067,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/receipt-resend-version.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 2191,
+    "line": 2195,
     "column": 17,
     "kind": "call",
     "name": "receiptClient",
