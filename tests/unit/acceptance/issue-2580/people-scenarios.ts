@@ -649,6 +649,9 @@ export function describeImportPeople(
           `/${world.A}?import=${id}`,
           `/${world.B.toUpperCase()}/crm/people`,
           `/./${world.B}/crm/people`,
+          `/crm/../${world.B}/crm/people`,
+          `/crm/%2E%2E/${world.B}/crm/people`,
+          "/\t/example.org",
           `/%7Efinance/crm/people`,
           `/~finance/crm/people`,
         ]) {

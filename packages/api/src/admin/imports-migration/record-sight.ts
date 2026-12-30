@@ -65,19 +65,15 @@ export const seesMatch = (
   sights: Sights,
 ): boolean => id === null || sights.get(id)?.sight === "seen";
 
-const HERE = "https://asym.invalid";
+const LEADS_ELSEWHERE = /^\/[/~]|\/\.{1,2}(?:\/|$)|[\\\t\n\r]/;
 
 function isPathInAsym(path: string): boolean {
-  if (!path.startsWith("/") || !URL.canParse(path, HERE)) {
-    return false;
-  }
-
-  const { origin, pathname } = new URL(path, HERE);
+  const [pathname = ""] = path.split(/[?#]/, 1);
 
   return (
-    origin === HERE &&
+    pathname.startsWith("/") &&
     [pathname, decodedOnce(pathname)].every(
-      (form) => !/^\/[/\\~]/.test(form) && !startsWithOrganizationId(form),
+      (form) => !LEADS_ELSEWHERE.test(form) && !startsWithOrganizationId(form),
     )
   );
 }
