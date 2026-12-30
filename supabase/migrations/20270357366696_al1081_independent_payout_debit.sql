@@ -171,6 +171,7 @@ DECLARE
   v_pending JSONB;
   v_requested TEXT;
   v_checked JSONB;
+  v_checked_id TEXT;
   v_return JSONB := p_page -> 'return_check';
   v_confirmed TEXT[];
   v_complete BOOLEAN;
@@ -193,15 +194,22 @@ BEGIN
     SELECT COALESCE(v_pending, '{}'::JSONB) ||
            COALESCE(pg_catalog.jsonb_object_agg(i.id, 'pending'::TEXT), '{}'::JSONB)
       INTO v_pending
-      FROM pg_catalog.jsonb_to_recordset(p_page -> 'items') AS i(id TEXT, type TEXT, reporting_category TEXT)
+      FROM pg_catalog.jsonb_to_recordset(p_page -> 'items') AS i(
+        id TEXT, type TEXT, reporting_category TEXT, currency TEXT, balance_type TEXT,
+        amount BIGINT, fee BIGINT, net BIGINT, source_kind TEXT, source_id TEXT)
       CROSS JOIN LATERAL (
-        SELECT c.type, c.reporting_category FROM private.settlement_components AS c
+        SELECT c.* FROM private.settlement_components AS c
          WHERE c.tenant_id = p_account.tenant_id AND c.settlement_account_id = p_account.id
            AND c.component_id = i.id AND c.from_balance IS NOT FALSE
          ORDER BY c.revision DESC LIMIT 1
       ) AS prior
-     WHERE ((private.settlement_component_class(prior.type, prior.reporting_category) = 'payout_reversal') IS TRUE)
-        <> ((private.settlement_component_class(i.type, i.reporting_category) = 'payout_reversal') IS TRUE);
+     WHERE (private.settlement_component_class(prior.type, prior.reporting_category) = 'payout_reversal'
+         OR private.settlement_component_class(i.type, i.reporting_category) = 'payout_reversal')
+       AND (prior.type, prior.reporting_category, prior.currency, prior.balance_type,
+            prior.amount, prior.fee, prior.net, prior.source_kind, prior.source_id)
+           IS DISTINCT FROM
+           (i.type, i.reporting_category, i.currency, i.balance_type,
+            i.amount, i.fee, i.net, i.source_kind, i.source_id);
   END IF;
 
   v_kept := private.keep_settlement_components(
@@ -234,10 +242,20 @@ BEGIN
      WHERE c.tenant_id = p_account.tenant_id AND c.settlement_account_id = p_account.id
        AND c.component_id = v_requested AND c.from_balance
      ORDER BY c.revision DESC LIMIT 1;
-    v_pending := v_pending - v_requested;
   END IF;
 
   IF NOT v_more THEN
+    -- A historical answer and an in-window observation of the same ID
+    -- disagree about its date. Check every page before releasing the hold.
+    IF v_checked IS NOT NULL THEN
+      v_checked_id := v_requested;
+    ELSIF v_page > 1 THEN
+      SELECT p.requested_return INTO v_checked_id
+        FROM private.settlement_balance_pages AS p
+       WHERE p.tenant_id = p_account.tenant_id AND p.settlement_account_id = p_account.id
+         AND p.read_started_at = p_account.pass_started_at AND p.page = 1
+         AND p.checked_return IS NOT NULL;
+    END IF;
     WITH pages AS MATERIALIZED (
       SELECT p.pins FROM private.settlement_balance_pages AS p
        WHERE p.tenant_id = p_account.tenant_id AND p.settlement_account_id = p_account.id
@@ -246,13 +264,17 @@ BEGIN
       UNION ALL SELECT v_pins
     )
     SELECT (SELECT pg_catalog.count(*) FROM pages) = v_page
-       AND pg_catalog.count(*) = pg_catalog.count(DISTINCT i.id),
+       AND pg_catalog.count(*) = pg_catalog.count(DISTINCT i.id)
+       AND pg_catalog.count(*) FILTER (WHERE i.id = v_checked_id) = 0,
            pg_catalog.array_agg(i.id) FILTER (WHERE v_pending ? i.id)
       INTO v_complete, v_confirmed
       FROM pages AS p CROSS JOIN LATERAL pg_catalog.jsonb_to_recordset(p.pins) AS i(id TEXT);
   END IF;
 
   IF v_complete THEN
+    IF v_checked_id IS NOT NULL THEN
+      v_pending := v_pending - v_checked_id;
+    END IF;
     IF v_confirmed IS NOT NULL THEN
       v_pending := v_pending - v_confirmed;
     END IF;
@@ -983,8 +1005,8 @@ BEGIN
         FROM listed AS l
         JOIN kind AS k ON k.type = l.type AND k.reporting_category = l.reporting_category
         CROSS JOIN LATERAL (
-          -- When both reads agree, the member itself is the only pinned return.
-          SELECT CASE WHEN k.class = 'payout_reversal' THEN l.fee <> 0
+          SELECT CASE WHEN v_debit_ids ->> l.component_id = 'pending' THEN TRUE
+                      WHEN k.class = 'payout_reversal' THEN l.fee <> 0
                       WHEN k.class = 'charge' AND l.money_differs THEN TRUE
                       ELSE l.declared_return END AS conflict
         ) AS x

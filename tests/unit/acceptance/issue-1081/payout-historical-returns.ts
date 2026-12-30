@@ -57,7 +57,11 @@ export function registerHistoricalReturnTests({
     expect(answer.outcome).toBe("kept");
   }
 
-  async function recordConflict(last: string, member: "charge" | "return") {
+  async function recordConflict(
+    last: string,
+    member: "charge" | "return",
+    prior: "charge" | "fee-bearing return" = "charge",
+  ) {
     const { A } = tenants();
     const created = nowSeconds() - 4 * DAY;
     const charge = { ...(await chargedReturn()), created };
@@ -78,10 +82,15 @@ export function registerHistoricalReturnTests({
     const id = await accountId(db, A.account);
     const initial = await start(db, id);
 
+    const first =
+      prior === "charge"
+        ? charge
+        : { ...payoutReturn("po_earlier", 59), id: charge.id, created };
+
     const items =
       last === "charge"
         ? [movement, debitOf(paid), charge]
-        : [charge, debitOf(paid), movement];
+        : [first, debitOf(paid), movement];
 
     let answer = initial;
 
@@ -107,16 +116,22 @@ export function registerHistoricalReturnTests({
     return story;
   }
 
-  it("withholds even a zero cost until a disputed fee-free return is confirmed", async () => {
+  async function confirmFeeFreeReturn(prior: "charge" | "fee-bearing return") {
     const { A } = tenants();
 
     const { id, movement, paid, provider } = await recordConflict(
       "return",
       "return",
+      prior,
     );
 
     await expect(detail(paid.id)).resolves.toMatchObject({
       payout: { state: "exact", transaction_count: 1, difference_minor: 0 },
+      composition: {
+        funds: [],
+        other: [{ class: null, count: 1, amount_minor: 941 }],
+        transactions: [{ reason: "identity_differs", parts: [] }],
+      },
       cost_evidence: { total_minor: null, unclassified: 1 },
     });
     await expect(readCosts([movement.id])).resolves.toMatchObject([
@@ -138,9 +153,74 @@ export function registerHistoricalReturnTests({
     ]);
     await expect(detail(paid.id)).resolves.toMatchObject({
       payout: { state: "exact", transaction_count: 1, difference_minor: 0 },
+      composition: {
+        other: [{ class: "payout_reversal", count: 1, amount_minor: 941 }],
+      },
       cost_evidence: { cost_count: 0, total_minor: 0, unclassified: 0 },
     });
-  });
+  }
+
+  it.each(["charge", "fee-bearing return"] as const)(
+    "withholds even a zero cost until a fee-free return previously read as a %s is confirmed",
+    confirmFeeFreeReturn,
+  );
+
+  it.each(["first", "later"])(
+    "holds the cost when a historical lookup overlaps the %s balance page",
+    async (place) => {
+      const { A } = tenants();
+      const { charge, id, paid, provider } = await conflictingHistory("return");
+      const retry = await start(db, id);
+
+      const listedReturn = {
+        ...payoutReturn("po_earlier"),
+        id: charge.id,
+        created: nowSeconds() - DAY,
+      };
+
+      expect(retry.next).toHaveProperty("return_id", charge.id);
+      const later = place === "later";
+
+      const first = later
+        ? component({ created: listedReturn.created + 3600 })
+        : listedReturn;
+
+      let answer = await record(db, id, retry.ticket, {
+        ...listed(A.account, nextOf(retry), [first], later),
+        return_check: { item: charge, request_id: "req_conflicting" },
+      });
+
+      if (later) {
+        expect(answer.outcome).toBe("kept");
+        await expect(readCosts([charge.id])).resolves.toMatchObject([
+          { state: "transfer_conflict", cost_minor: null },
+        ]);
+        answer = await record(
+          db,
+          id,
+          retry.ticket,
+          listed(A.account, nextOf(answer), [listedReturn]),
+        );
+      }
+
+      await finishHistoricalPass(id, retry.ticket, answer, provider);
+      await expect(detail(paid.id)).resolves.toMatchObject({
+        cost_evidence: { total_minor: null, unclassified: 1 },
+        composition: { funds: [], transaction_fees_minor: 0 },
+      });
+      await expect(readCosts([charge.id])).resolves.toMatchObject([
+        { state: "transfer_conflict", cost_minor: null },
+      ]);
+
+      await keep({
+        ...provider,
+        components: [{ ...charge, created: listedReturn.created }],
+      });
+      await expect(readCosts([charge.id])).resolves.toMatchObject([
+        { state: "cost", cost_minor: 59 },
+      ]);
+    },
+  );
 
   it.each(["charge", "return"])(
     "rechecks an older disputed return by ID outside the overlap after a final %s",

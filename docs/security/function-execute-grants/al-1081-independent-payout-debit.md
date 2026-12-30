@@ -51,7 +51,8 @@ money. The transaction keeps its raw amount, fee and net. It identifies no
 gift, Fund or processor cost.
 
 When two balance pages disagree about a return, the latest page carries
-the disputed ID in `pending_returns`. Both the payout and cost readers
+the disputed ID in `pending_returns`. This includes two reports of a return
+with the same net but different amounts or fees. Both the payout and cost readers
 withhold attribution until a complete pass with distinct transaction IDs
 includes the movement. An omission leaves the hold in place. A balance
 read that started before the upgrade can leave an observation without a
@@ -70,8 +71,11 @@ The database chooses the next ID in turn, records the attempt in
 `requested_return` and checks the response against the locked account.
 An unanswered lookup leaves the hold in place and gives the next ID a turn.
 A valid answer outside the window pins the revision, digest and request
-ID in `checked_return` and clears just that pending ID. The lookup adds
-no list item and cannot prove window coverage. A current return claim or
+ID in `checked_return`. The hold clears when the complete list has distinct
+IDs and no page places the same transaction inside the window. If a page
+does, the two readings disagree on the transaction date. The hold remains
+and this pass cannot establish a balance window. The lookup adds no list
+item and cannot prove window coverage. A current return claim or
 a disagreement with the payout list still prevents attribution. In
 particular, a matching net does not resolve a disagreement over the
 gross gift or fee. The net stays in the payout once, outside the Fund
