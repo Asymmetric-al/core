@@ -1,104 +1,25 @@
 // @vitest-environment jsdom
 
-import { adaptForAppRouterInstance } from "next/dist/shared/lib/router/adapters";
-import pagesRouter from "next/router";
-import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime";
-import {
-  PathnameContext,
-  SearchParamsContext,
-} from "next/dist/shared/lib/hooks-client-context.shared-runtime";
 import {
   act,
-  cleanup,
   fireEvent,
   render,
   screen,
   waitFor,
 } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
-import WorkflowsPageClient from "../../../../../apps/admin/app/(app)/workflows/page-client";
+import {
+  failedEmail,
+  navigation,
+  respond,
+  run,
+  setupWorkflowPageDom,
+  workflowAnswer,
+  WorkflowsRoute,
+} from "./workflows-page-fixture";
 
-const navigation = { params: new URLSearchParams(), replace: vi.fn() };
-
-const router = {
-  ...adaptForAppRouterInstance(pagesRouter),
-  replace: navigation.replace,
-};
-
-function WorkflowsRoute() {
-  return (
-    <AppRouterContext value={router}>
-      <PathnameContext value="/workflows">
-        <SearchParamsContext value={navigation.params}>
-          <WorkflowsPageClient />
-        </SearchParamsContext>
-      </PathnameContext>
-    </AppRouterContext>
-  );
-}
-
-beforeEach(() => {
-  vi.spyOn(Element.prototype, "getBoundingClientRect").mockReturnValue(
-    new DOMRect(0, 0, 640, 224),
-  );
-  vi.stubGlobal("matchMedia", (media: string) => ({
-    media,
-    matches: false,
-    addEventListener() {},
-    removeEventListener() {},
-  }));
-  vi.stubGlobal(
-    "ResizeObserver",
-    class {
-      observe() {}
-      unobserve() {}
-      disconnect() {}
-    },
-  );
-});
-
-afterEach(() => {
-  cleanup();
-  vi.restoreAllMocks();
-  vi.unstubAllGlobals();
-  navigation.params = new URLSearchParams();
-  navigation.replace.mockReset();
-});
-
-function run(
-  id: string,
-  state: string,
-  level: "urgent" | "visible",
-  workflowName = id,
-) {
-  return {
-    dispatchRequestId: id,
-    productArea: "Giving",
-    workflowName,
-    subjectType: "donation_saga_outbox",
-    subjectId: `outbox-${id}`,
-    state,
-    attempts: 1,
-    lastErrorCode: null,
-    createdAt: "2026-11-09T00:00:00.000Z",
-    dispatchedAt: null,
-    notification: {
-      level,
-      reason: level === "urgent" ? "Needs review" : "Running",
-    },
-  };
-}
-
-function respond(summaries: unknown[], urgent: number) {
-  vi.stubGlobal(
-    "fetch",
-    vi.fn().mockResolvedValue({
-      ok: true,
-      json: async () => ({ summaries, counts: { urgent, visible: 0 } }),
-    }),
-  );
-}
+setupWorkflowPageDom();
 
 describe("Workflow runs page", () => {
   it("distinguishes loading and empty runs without a duplicate outcome chart", async () => {
@@ -165,8 +86,6 @@ describe("Workflow runs page", () => {
       [
         run("a", "retrying", "urgent", "Donation receipt"),
         run("d", "failed", "urgent", "Recurring payment"),
-        // A held inbound email waits for an administrator; the notification
-        // policy no longer counts it as urgent staff work.
         run("b", "action_required", "visible", "Inbound email routing"),
         run("c", "completed", "visible", "Year-end statement"),
       ],
@@ -447,12 +366,42 @@ describe("Workflow runs when inbound routing is unavailable", () => {
     expect(fetchMock.mock.calls.map(([path]) => path)).toEqual([url, url]);
   });
 
+  it("keeps the receipt and allows a fresh recovery read without claiming runs are hidden", async () => {
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        Response.json({
+          summaries: partial.summaries,
+          counts: partial.counts,
+          recoveryUnavailable: true,
+        }),
+      )
+      .mockResolvedValueOnce(workflowAnswer(failedEmail("body")));
+
+    vi.stubGlobal("fetch", fetchMock);
+    render(<WorkflowsRoute />);
+    await screen.findByText("Donation receipt");
+    expect(
+      screen.getByText(/email recovery actions are unavailable/i),
+    ).toBeTruthy();
+    expect(
+      screen.queryByText(/runs that need those details are hidden/i),
+    ).toBeNull();
+    expect(
+      screen.queryByRole("region", { name: "Inbound email recovery" }),
+    ).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    await screen.findByRole("region", { name: "Inbound email recovery" });
+    expect(screen.queryByText("Incomplete results")).toBeNull();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
   it("warns about missing routing details and counts only the available runs", async () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json(partial)));
     render(<WorkflowsRoute />);
     await screen.findByText("Donation receipt");
 
-    const notice = screen.getByRole("alert");
+    const notice = screen.getByRole("alert", { name: "Workflow run status" });
     expect(notice.textContent).toMatch(
       /some inbound email routing details are unavailable/i,
     );
@@ -497,9 +446,9 @@ describe("Workflow runs when inbound routing is unavailable", () => {
     await act(async () => {
       refresh.resolve(new Response(null, { status: 503 }));
     });
-    expect(screen.getByRole("alert").textContent).toMatch(
-      /showing the previous results/i,
-    );
+    expect(
+      screen.getByRole("alert", { name: "Workflow run status" }).textContent,
+    ).toMatch(/showing the previous results/i);
     expect(screen.getByText("Donation receipt")).toBeTruthy();
     expect(document.activeElement).toBe(retry);
 
