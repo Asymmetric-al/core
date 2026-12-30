@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { STARTER_SEEDS } from "./catalog";
 import type { DocumentRule } from "../tenancy/tenant-scoped";
 import type { StarterSeed } from "./catalog";
+import type { PayloadRequest } from "payload";
 
 export type PageStarter = StarterSeed & { version: number; digest: string };
 
@@ -34,7 +35,13 @@ export function findPageStarter(key: string): PageStarter | null {
   return PAGE_STARTERS.find((starter) => starter.key === key) ?? null;
 }
 
+export const startingTemplateByRequest = new WeakMap<
+  PayloadRequest,
+  PageStarter
+>();
+
 export const validateStartingTemplate: DocumentRule = ({
+  req,
   operation,
   merged,
   originalDoc,
@@ -53,10 +60,11 @@ export const validateStartingTemplate: DocumentRule = ({
     return [];
   }
 
-  const starter = PAGE_STARTERS.find(({ key }) => key === templateKey);
+  const starter = startingTemplateByRequest.get(req);
 
   if (
     !starter ||
+    starter.key !== templateKey ||
     starter.family !== merged.family ||
     starter.version !== templateVersion ||
     starter.digest !== templateDigest

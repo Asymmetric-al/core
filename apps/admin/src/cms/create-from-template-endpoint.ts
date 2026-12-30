@@ -18,7 +18,7 @@ import {
   actorFindOne,
   requireEditingActor,
 } from "./ports/actor-port";
-import { findPageStarter } from "./starters";
+import { findPageStarter, startingTemplateByRequest } from "./starters";
 import {
   openCoreSession,
   readFund,
@@ -470,7 +470,13 @@ async function createFromTemplate(
     legacyContentFallback: true,
   };
 
-  return await saveDraft(req, data);
+  startingTemplateByRequest.set(req, starter);
+
+  try {
+    return await saveDraft(req, data);
+  } finally {
+    startingTemplateByRequest.delete(req);
+  }
 }
 
 export const webStudioCreateFromTemplateEndpoint: Endpoint = {

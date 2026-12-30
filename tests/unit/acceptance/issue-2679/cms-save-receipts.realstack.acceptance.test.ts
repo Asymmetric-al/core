@@ -508,6 +508,7 @@ describe("AL-1347 Web Studio save receipts", () => {
           seoDescription: z.string().nullish(),
           family: z.string(),
           articleDate: z.string().nullish(),
+          templateKey: z.string().nullish(),
           templateVersion: z.number().nullish(),
           templateDigest: z.string().nullish(),
           _status: z.string(),
@@ -539,6 +540,40 @@ describe("AL-1347 Web Studio save receipts", () => {
         "POST",
         "/web-studio/api/pages?draft=true",
         fields,
+      );
+
+      if (response.status === 201) {
+        s.created.push(["pages", docField(response, "id")]);
+      }
+
+      expect(response.status).toBe(400);
+      expect(JSON.stringify(response.json)).toMatch(/template/i);
+    });
+
+    it("rejects matching template provenance on a direct draft with an empty layout", async () => {
+      const { findPageStarter } =
+        await import("../../../../apps/admin/src/cms/starters");
+
+      const starter = findPageStarter("standard");
+
+      if (!starter) {
+        throw new Error("Missing standard template");
+      }
+
+      const response = await s.restAs(
+        ana,
+        "POST",
+        "/web-studio/api/pages?draft=true",
+        {
+          family: starter.family,
+          title: "Field journal",
+          site,
+          slug: randomUUID(),
+          layout: [],
+          templateKey: starter.key,
+          templateVersion: starter.version,
+          templateDigest: starter.digest,
+        },
       );
 
       if (response.status === 201) {
@@ -644,6 +679,7 @@ describe("AL-1347 Web Studio save receipts", () => {
       expect(first.layout).toMatchObject([{ blockType: "rich-text" }]);
       expect(first.layout[0]?.id).not.toBe(second.layout[0]?.id);
       expect(first.articleDate).toBe(new Date().toISOString().slice(0, 10));
+      expect(first.templateKey).toBe("article");
       expect(first.templateVersion).toBe(1);
       expect(first.templateDigest).toMatch(/^[0-9a-f]{64}$/);
       expect(first.templateDigest).toBe(second.templateDigest);
@@ -726,6 +762,9 @@ describe("AL-1347 Web Studio save receipts", () => {
       const copy = await draft(id);
       expect(copy).toMatchObject({
         family: "article",
+        templateKey: null,
+        templateVersion: null,
+        templateDigest: null,
         _status: "draft",
         slug: body.slug,
         title: "Field report",
@@ -771,6 +810,36 @@ describe("AL-1347 Web Studio save receipts", () => {
         s.restAs(ana, "POST", templatePath, { ...body, slug: randomUUID() }),
       ).resolves.toMatchObject({ status: 409 });
       await expect(send()).resolves.toEqual(first);
+    });
+
+    it("keeps the original template on a duplicate of a draft", async () => {
+      const source = await s.restAs(ana, "POST", templatePath, {
+        site,
+        starterKey: "article",
+        title: "School news",
+        slug: randomUUID(),
+      });
+
+      const id = readText(source.json?.id);
+      s.created.push(["pages", id]);
+      const original = await draft(id);
+
+      const reply = await s.restAs(
+        ana,
+        "POST",
+        `/web-studio/api/pages/${id}/duplicate?draft=true`,
+        { slug: randomUUID() },
+      );
+
+      expect(reply.status, JSON.stringify(reply.json)).toBe(200);
+      const duplicate = docField(reply, "id");
+      s.created.push(["pages", duplicate]);
+      expect(duplicate).not.toBe(id);
+      await expect(draft(duplicate)).resolves.toMatchObject({
+        templateKey: "article",
+        templateVersion: original.templateVersion,
+        templateDigest: original.templateDigest,
+      });
     });
 
     it.each([
