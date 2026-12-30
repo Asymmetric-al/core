@@ -105,6 +105,14 @@ const stateLabel = new Map<string, string>([
   ["dispute_mismatch", "Dispute mismatch"],
 ]);
 
+const knownRefundsSchema = z.array(
+  z.object({
+    amount: z.number().optional(),
+    on: z.string().optional(),
+    state: z.string(),
+  }),
+);
+
 const parkedProviderWorkItemSchema = z.looseObject({
   id: z.string(),
   kind: z.enum(["operation", "event_case", "event"]),
@@ -167,6 +175,7 @@ const parkedProviderWorkItemSchema = z.looseObject({
       settle: z
         .enum([
           "already_recorded",
+          "refunds_fit",
           "outside_core",
           "no_money_moved",
           "superseded",
@@ -189,6 +198,14 @@ const parkedProviderWorkItemSchema = z.looseObject({
       giftAmount: z.number().optional(),
       giftCurrency: z.string().optional(),
       giftLowered: z.boolean().optional(),
+      countedRefunds: knownRefundsSchema.optional(),
+      otherRefunds: knownRefundsSchema.optional(),
+      returnedBy: z
+        .object({
+          amount: z.number().optional(),
+          failedAt: z.string().optional(),
+        })
+        .optional(),
       contributionId: z.string().optional(),
       seen: z.string(),
     })
@@ -354,6 +371,10 @@ function messageActions(message: ParkedProviderMessage): Action[] {
 function confirmationLabel(action: Action, item: ParkedProviderWorkItem) {
   if (action === "abandon" && item.message?.settle === "outside_core") {
     return "I checked that this payment was taken outside Core";
+  }
+
+  if (action === "abandon" && item.message?.settle === "refunds_fit") {
+    return "I checked in Stripe that each refund matches and found no refund besides the ones named here";
   }
 
   return action === "identify"
