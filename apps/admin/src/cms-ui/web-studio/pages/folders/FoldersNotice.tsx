@@ -16,18 +16,20 @@ export function FoldersNotice({ className }: { className?: string }) {
 
   return (
     <Alert variant="destructive" role="alert" className={className}>
-      <AlertDescription className="flex flex-wrap items-center gap-2">
-        <span>{failure.error}</span>
-        {failure.permissionLost ? null : (
-          <Button
-            type="button"
-            size="sm"
-            variant="outline"
-            onClick={() => runDetached(library.refresh())}
-          >
-            Retry
-          </Button>
-        )}
+      <AlertDescription>
+        <div className="flex flex-wrap items-center gap-2">
+          <span>{failure.error}</span>
+          {failure.permissionLost ? null : (
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={() => runDetached(library.refresh())}
+            >
+              Retry
+            </Button>
+          )}
+        </div>
       </AlertDescription>
     </Alert>
   );

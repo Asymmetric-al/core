@@ -89,9 +89,8 @@ export function PageRowMenu({ doc }: { doc: JsonBodyObject }) {
             ref={trigger}
             type="button"
             variant="ghost"
-            size="icon-sm"
+            size="icon"
             aria-label={`Actions for ${textOf(doc, "title") ?? "Untitled"}`}
-            className="min-h-9 min-w-9 sm:size-8"
           >
             <MoreHorizontal aria-hidden="true" className="size-4" />
           </Button>

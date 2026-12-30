@@ -40,18 +40,20 @@ function CurrentFolder({
   if (library.failure) {
     return (
       <Alert variant="destructive" role="alert">
-        <AlertDescription className="flex flex-col gap-2">
-          <span>{library.failure.error}</span>
-          {library.failure.retryable ? (
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              onClick={() => runDetached(library.refresh())}
-            >
-              Retry
-            </Button>
-          ) : null}
+        <AlertDescription>
+          <div className="flex flex-col gap-2">
+            <span>{library.failure.error}</span>
+            {library.failure.retryable ? (
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() => runDetached(library.refresh())}
+              >
+                Retry
+              </Button>
+            ) : null}
+          </div>
         </AlertDescription>
       </Alert>
     );
@@ -116,18 +118,14 @@ export function PageFolderCard({
       data-page-folder=""
       className={isBelowText ? "xl:in-data-[inspector=open]:hidden" : undefined}
     >
-      <Card
-        className={
-          isBelowText ? "rounded-none border-0 border-t shadow-none" : undefined
-        }
-      >
+      <Card>
         <CardHeader>
           <CardTitle>
             <h2>Folder</h2>
           </CardTitle>
           <CardDescription>Staff organization only</CardDescription>
         </CardHeader>
-        <CardContent className="relative flex flex-col items-start gap-3">
+        <CardContent className="flex flex-col items-start gap-3">
           <CurrentFolder library={library} pageId={pageId} />
           {canMove ? (
             <Button

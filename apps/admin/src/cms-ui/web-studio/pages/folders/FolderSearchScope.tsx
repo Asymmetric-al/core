@@ -35,7 +35,6 @@ export function FolderSearchScope() {
           size="sm"
           variant={all === searchesEverywhere ? "secondary" : "ghost"}
           aria-pressed={all === searchesEverywhere}
-          className="h-7 px-2.5 text-xs"
           onClick={() => searchEverywhere(all)}
         >
           {label}

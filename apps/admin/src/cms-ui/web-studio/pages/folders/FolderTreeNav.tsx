@@ -1,7 +1,11 @@
 "use client";
 
 import { Button } from "@asym/ui/components/shadcn/button";
-import { Input } from "@asym/ui/components/shadcn/input";
+import {
+  InputGroup,
+  InputGroupAddon,
+  InputGroupInput,
+} from "@asym/ui/components/shadcn/input-group";
 import { Label } from "@asym/ui/components/shadcn/label";
 import {
   Select,
@@ -39,9 +43,7 @@ function WebsiteChoice() {
 
   return (
     <div className="flex flex-col gap-1.5">
-      <Label htmlFor={id} className="text-xs text-muted-foreground">
-        Website
-      </Label>
+      <Label htmlFor={id}>Website</Label>
       <Select
         items={items}
         value={library.siteId}
@@ -71,26 +73,23 @@ function FilterAndNew({ isTouch }: { isTouch: boolean }) {
 
   return (
     <div className="flex items-center gap-2">
-      <div className="relative min-w-0 flex-1">
-        <Search
-          aria-hidden="true"
-          className="pointer-events-none absolute start-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground"
-        />
-        <Input
+      <InputGroup touchSize={isTouch ? "comfortable" : undefined}>
+        <InputGroupAddon>
+          <Search aria-hidden="true" />
+        </InputGroupAddon>
+        <InputGroupInput
           type="search"
           value={expansion.filter}
           onChange={(event) => expansion.setFilter(event.target.value)}
           placeholder="Filter…"
           aria-label="Filter folders"
-          className={cn("ps-8 text-sm", isTouch ? "h-11" : "h-8")}
         />
-      </div>
+      </InputGroup>
       {canEdit ? (
         <Button
           type="button"
           variant="outline"
-          size={isTouch ? "default" : "sm"}
-          className={cn("shrink-0", isTouch ? "min-h-11" : "")}
+          size={isTouch ? "multiline" : "sm"}
           aria-label="New folder"
           disabled={library.siteId === null || library.isLoading}
           onClick={(event) =>

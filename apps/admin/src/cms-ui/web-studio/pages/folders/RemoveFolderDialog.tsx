@@ -144,8 +144,8 @@ export function RemoveFolderDialog({
     >
       <AlertDialogContent scrollable finalFocus={returnFocus}>
         <AlertDialogHeader>
-          <AlertDialogTitle className="wrap-anywhere">
-            Remove “{folder.name}”?
+          <AlertDialogTitle>
+            <span className="wrap-anywhere">Remove “{folder.name}”?</span>
           </AlertDialogTitle>
           <AlertDialogDescription>
             {preview.isLoading ? "Checking what is inside this folder…" : null}

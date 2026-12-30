@@ -39,7 +39,9 @@ function EmptyMessage({
         <EmptyMedia variant="icon">
           <Icon aria-hidden="true" />
         </EmptyMedia>
-        <EmptyTitle className="wrap-anywhere">{title}</EmptyTitle>
+        <EmptyTitle>
+          <span className="wrap-anywhere">{title}</span>
+        </EmptyTitle>
         <EmptyDescription>{description}</EmptyDescription>
       </EmptyHeader>
       <EmptyContent className="flex flex-wrap justify-center gap-2">

@@ -10,11 +10,16 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@asym/ui/components/shadcn/dialog";
-import { Input } from "@asym/ui/components/shadcn/input";
+import {
+  InputGroup,
+  InputGroupAddon,
+  InputGroupInput,
+} from "@asym/ui/components/shadcn/input-group";
 import {
   RadioGroup,
   RadioGroupItem,
 } from "@asym/ui/components/shadcn/radio-group";
+import { cn } from "@asym/ui/lib/utils";
 import { Folder, Inbox, Search } from "lucide-react";
 import { useState } from "react";
 
@@ -52,8 +57,13 @@ function PlaceRow({
 }) {
   return (
     <label
-      style={{ paddingInlineStart: `${12 + Math.min(level - 1, 4) * 16}px` }}
-      className="flex min-h-11 cursor-pointer items-center gap-2 rounded-md py-2 pe-3 text-sm transition-colors hover:bg-muted has-data-checked:bg-accent has-data-checked:font-medium has-data-checked:text-accent-foreground"
+      className={cn(
+        "flex min-h-11 cursor-pointer items-center gap-2 rounded-md py-2 pe-3 ps-3 text-sm transition-colors hover:bg-muted has-data-checked:bg-accent has-data-checked:font-medium has-data-checked:text-accent-foreground",
+        level === 2 && "ps-5 sm:ps-7",
+        level === 3 && "ps-7 sm:ps-11",
+        level === 4 && "ps-9 sm:ps-15",
+        level >= 5 && "ps-11 sm:ps-19",
+      )}
     >
       <RadioGroupItem value={value} />
       {icon}
@@ -172,7 +182,8 @@ export function FolderPickerDialog({
     >
       <DialogContent
         finalFocus={returnFocus}
-        className="flex max-h-[85dvh] flex-col overflow-y-auto max-sm:top-0 max-sm:left-0 max-sm:h-[100dvh] max-sm:max-h-[100dvh] max-sm:max-w-none max-sm:translate-x-0 max-sm:translate-y-0 max-sm:rounded-none sm:max-w-md [@media(max-height:32rem)]:max-h-[100dvh] [@media(max-height:32rem)]:gap-2 [@media(max-height:32rem)]:p-4"
+        scrollable
+        className="sm:max-w-md"
         data-folder-picker-dialog=""
       >
         <DialogHeader className="pe-6">
@@ -188,20 +199,18 @@ export function FolderPickerDialog({
             </p>
           ) : null}
         </DialogHeader>
-        <div className="relative">
-          <Search
-            aria-hidden="true"
-            className="pointer-events-none absolute start-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
-          />
-          <Input
+        <InputGroup>
+          <InputGroupAddon>
+            <Search aria-hidden="true" />
+          </InputGroupAddon>
+          <InputGroupInput
             type="search"
             value={query}
             onChange={(event) => setQuery(event.target.value)}
             placeholder="Search folders…"
             aria-label="Search folders"
-            className="ps-9"
           />
-        </div>
+        </InputGroup>
         <FolderCommandMessages
           command={command}
           changes={
@@ -221,49 +230,50 @@ export function FolderPickerDialog({
             setPicked(next);
             command.startOver();
           }}
-          className="flex min-h-28 flex-1 flex-col gap-1 overflow-y-auto rounded-md border p-1.5"
         >
-          {showUnfiled ? (
-            <PlaceRow
-              value={UNFILED_VIEW}
-              isCurrent={current === UNFILED_VIEW}
-              icon={
-                <Inbox
-                  aria-hidden="true"
-                  className="size-4 shrink-0 text-muted-foreground"
-                />
-              }
-            >
-              Unfiled
-            </PlaceRow>
-          ) : null}
-          {folders.map((folder) => (
-            <PlaceRow
-              key={folder.id}
-              value={folder.id}
-              isCurrent={current === folder.id}
-              level={searching ? 1 : folder.depth}
-              icon={
-                <Folder
-                  aria-hidden="true"
-                  className="size-4 shrink-0 text-muted-foreground"
-                />
-              }
-            >
-              <FolderPath
-                names={
-                  searching || folder.hasDuplicateName
-                    ? folder.pathSegments
-                    : [folder.name]
+          <div className="flex min-h-28 max-h-64 flex-col gap-1 overflow-y-auto rounded-md border p-1.5 sm:max-h-96">
+            {showUnfiled ? (
+              <PlaceRow
+                value={UNFILED_VIEW}
+                isCurrent={current === UNFILED_VIEW}
+                icon={
+                  <Inbox
+                    aria-hidden="true"
+                    className="size-4 shrink-0 text-muted-foreground"
+                  />
                 }
-              />
-            </PlaceRow>
-          ))}
-          {!showUnfiled && folders.length === 0 ? (
-            <p className="px-3 py-6 text-center text-sm text-muted-foreground">
-              No matching folders.
-            </p>
-          ) : null}
+              >
+                Unfiled
+              </PlaceRow>
+            ) : null}
+            {folders.map((folder) => (
+              <PlaceRow
+                key={folder.id}
+                value={folder.id}
+                isCurrent={current === folder.id}
+                level={searching ? 1 : folder.depth}
+                icon={
+                  <Folder
+                    aria-hidden="true"
+                    className="size-4 shrink-0 text-muted-foreground"
+                  />
+                }
+              >
+                <FolderPath
+                  names={
+                    searching || folder.hasDuplicateName
+                      ? folder.pathSegments
+                      : [folder.name]
+                  }
+                />
+              </PlaceRow>
+            ))}
+            {!showUnfiled && folders.length === 0 ? (
+              <p className="px-3 py-6 text-center text-sm text-muted-foreground">
+                No matching folders.
+              </p>
+            ) : null}
+          </div>
         </RadioGroup>
         <DialogFooter className="flex-row justify-end">
           <Button

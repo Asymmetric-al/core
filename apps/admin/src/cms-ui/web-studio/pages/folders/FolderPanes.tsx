@@ -59,7 +59,7 @@ export function FolderColumn() {
       id={column.id}
       aria-label="Folders"
       data-folder-rail=""
-      className="hidden w-60 shrink-0 overflow-y-auto rounded-lg border bg-card p-3 lg:sticky lg:top-18 lg:block lg:max-h-[max(20rem,calc(100dvh-16rem))]"
+      className="hidden w-60 shrink-0 overflow-y-auto rounded-lg border bg-card p-3 lg:sticky lg:top-18 lg:block lg:max-h-80 lg:[@media(min-height:48rem)]:max-h-128 lg:[@media(min-height:56rem)]:max-h-160"
     >
       <FolderTreeNav onOpen={openView} />
     </aside>
@@ -71,44 +71,49 @@ function PhoneFolders() {
 
   return (
     <>
-      <Button
-        ref={sheet.buttonRef}
-        type="button"
-        variant="outline"
-        className="h-auto min-h-11 w-full justify-between gap-2 text-start whitespace-normal sm:w-auto lg:hidden"
-        aria-haspopup="dialog"
-        aria-expanded={sheet.isOpen}
-        onClick={() => sheet.setIsOpen(true)}
-      >
-        <span className="flex min-w-0 items-center gap-2">
-          <Folder aria-hidden="true" className="size-4 shrink-0" />
-          <span className="min-w-0 wrap-anywhere">
-            {"Folder: "}
-            <OpenPlace isPhone />
+      <div className="w-full min-w-0 sm:w-auto lg:hidden">
+        <Button
+          ref={sheet.buttonRef}
+          type="button"
+          variant="outline"
+          size="multiline"
+          className="w-full"
+          aria-haspopup="dialog"
+          aria-expanded={sheet.isOpen}
+          onClick={() => sheet.setIsOpen(true)}
+        >
+          <span className="flex min-w-0 flex-1 items-center gap-2 text-start">
+            <Folder aria-hidden="true" className="size-4 shrink-0" />
+            <span className="min-w-0 wrap-anywhere">
+              {"Folder: "}
+              <OpenPlace isPhone />
+            </span>
           </span>
-        </span>
-        <ChevronDown
-          aria-hidden="true"
-          className="size-4 shrink-0 text-muted-foreground"
-        />
-      </Button>
+          <ChevronDown
+            aria-hidden="true"
+            className="size-4 shrink-0 text-muted-foreground"
+          />
+        </Button>
+      </div>
       <Sheet open={sheet.isOpen} onOpenChange={sheet.setIsOpen}>
         <SheetContent
           side="left"
           finalFocus={sheet.finalFocus}
-          className="w-[min(22rem,92vw)] overflow-y-auto p-4 sm:max-w-sm"
+          className="w-11/12 max-w-88 sm:max-w-88"
         >
-          <SheetHeader className="p-0 pb-2">
-            <SheetTitle>Folders</SheetTitle>
-            <SheetDescription>{FOLDER_HELPER_TEXT}</SheetDescription>
-          </SheetHeader>
-          <FolderTreeNav
-            isTouch
-            onOpen={(view) => {
-              openView(view);
-              sheet.setIsOpen(false);
-            }}
-          />
+          <div className="flex min-h-0 flex-col gap-4 overflow-y-auto p-4">
+            <SheetHeader className="p-0 pb-2">
+              <SheetTitle>Folders</SheetTitle>
+              <SheetDescription>{FOLDER_HELPER_TEXT}</SheetDescription>
+            </SheetHeader>
+            <FolderTreeNav
+              isTouch
+              onOpen={(view) => {
+                openView(view);
+                sheet.setIsOpen(false);
+              }}
+            />
+          </div>
         </SheetContent>
       </Sheet>
     </>
@@ -123,18 +128,19 @@ export function FolderListHeader() {
       <FolderSelectionScope scope={address.scope} />
       <div className="flex min-w-0 items-center gap-3">
         <PhoneFolders />
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          className="hidden shrink-0 text-muted-foreground lg:inline-flex"
-          aria-expanded={column.open}
-          aria-controls={column.open ? column.id : undefined}
-          onClick={column.toggle}
-        >
-          <PanelLeft aria-hidden="true" />
-          Folders
-        </Button>
+        <div className="hidden shrink-0 lg:block">
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            aria-expanded={column.open}
+            aria-controls={column.open ? column.id : undefined}
+            onClick={column.toggle}
+          >
+            <PanelLeft aria-hidden="true" />
+            Folders
+          </Button>
+        </div>
         {column.open ? null : (
           <span className="hidden min-w-0 text-sm wrap-anywhere lg:block">
             <OpenPlace />

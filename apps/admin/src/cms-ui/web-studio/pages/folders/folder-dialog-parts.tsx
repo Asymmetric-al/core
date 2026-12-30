@@ -70,30 +70,32 @@ export function FolderCommandMessages({
     <>
       {failure ? (
         <Alert variant="destructive" role="alert">
-          <AlertDescription className="flex flex-wrap items-center justify-between gap-2">
-            <span>{failure.error}</span>
-            {failure.stale ? (
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                disabled={command.isRefreshing}
-                focusableWhenDisabled
-                onClick={() => runDetached(command.refresh())}
-              >
-                {command.isRefreshing ? "Refreshing…" : "Refresh"}
-              </Button>
-            ) : null}
-            {failure.retryable && onTryAgain ? (
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                onClick={onTryAgain}
-              >
-                Try again
-              </Button>
-            ) : null}
+          <AlertDescription>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span>{failure.error}</span>
+              {failure.stale ? (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={command.isRefreshing}
+                  focusableWhenDisabled
+                  onClick={() => runDetached(command.refresh())}
+                >
+                  {command.isRefreshing ? "Refreshing…" : "Refresh"}
+                </Button>
+              ) : null}
+              {failure.retryable && onTryAgain ? (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={onTryAgain}
+                >
+                  Try again
+                </Button>
+              ) : null}
+            </div>
           </AlertDescription>
         </Alert>
       ) : null}
@@ -148,8 +150,8 @@ export function FolderFormDialog({
         className="sm:max-w-md"
       >
         <DialogHeader>
-          <DialogTitle className="pr-6 leading-tight wrap-anywhere">
-            {title}
+          <DialogTitle className="mr-6 leading-tight">
+            <span className="wrap-anywhere">{title}</span>
           </DialogTitle>
           <DialogDescription>{FOLDER_HELPER_TEXT}</DialogDescription>
         </DialogHeader>

@@ -46,9 +46,8 @@ function FolderMenu({
             ref={trigger}
             type="button"
             variant="ghost"
-            size="icon-sm"
+            size={isTouch ? "icon-touch" : "icon-sm"}
             aria-label={`Folder actions for ${folder.name}`}
-            className={cn("shrink-0", isTouch ? "size-11" : "size-7")}
           >
             <MoreHorizontal aria-hidden="true" className="size-4" />
           </Button>
@@ -100,9 +99,12 @@ function FolderRow({
 
   return (
     <div
-      style={{ paddingInlineStart: `${Math.min(folder.depth - 1, 4) * 14}px` }}
       className={cn(
         "flex min-w-0 items-center gap-0.5 rounded-md pe-1",
+        folder.depth === 2 && "ps-3.5",
+        folder.depth === 3 && "ps-7",
+        folder.depth === 4 && "ps-10.5",
+        folder.depth >= 5 && "ps-14",
         isOpen ? "bg-accent text-accent-foreground" : "hover:bg-muted/70",
       )}
     >
