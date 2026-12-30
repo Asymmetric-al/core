@@ -19,6 +19,10 @@ const outside = new Map([
     "Signed-in users share the same currency reference.",
   ],
   [
+    "private.check_in_draft_period tenant_guard",
+    "The guard reads one global retention period with no writer or draft data.",
+  ],
+  [
     "private.file_kinds tenant_guard",
     "The guard reads the global list of supported file kinds.",
   ],
