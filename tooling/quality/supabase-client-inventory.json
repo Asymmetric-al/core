@@ -11460,7 +11460,7 @@
   {
     "file": "tests/unit/acceptance/issue-2677/sealed-care.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 232,
+    "line": 233,
     "column": 22,
     "kind": "factory",
     "name": "createClient",
@@ -11470,7 +11470,7 @@
   {
     "file": "tests/unit/acceptance/issue-2677/sealed-care.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 887,
+    "line": 891,
     "column": 23,
     "kind": "call",
     "name": "createBearerSessionClient",
