@@ -21,11 +21,17 @@ function RetrySave() {
   const openRefusal = useWebStudioRefusalNotice();
 
   useLayoutEffect(() => {
-    if (!processing && openRefusal === null) {
+    if (processing || openRefusal !== null) {
+      return () => undefined;
+    }
+
+    const afterDialog = window.requestAnimationFrame(() => {
       formRef.current
         ?.querySelector<HTMLButtonElement>("#action-save")
         ?.focus();
-    }
+    });
+
+    return () => window.cancelAnimationFrame(afterDialog);
   }, [formRef, processing, openRefusal]);
 
   return <SaveButton label="Try again" />;
