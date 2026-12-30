@@ -219,4 +219,58 @@ describe.skipIf(!ADMIN_URL)("AL-2279 import agreement", () => {
         await verify();
       }),
   );
+
+  it("invalidates a matched person revision if an unknown party is classified as an organization before recheck", () =>
+    rollback(async () => {
+      const email = `${randomUUID()}@example.org`;
+      const person = await party(db, null);
+
+      await db.query(
+        `insert into public.donors(tenant_id,party_id,name,email,type)
+         values ($1,$2,'Mary Smith',$3,'individual')`,
+        [A, person, email],
+      );
+      await db.query("select set_config('app.current_tenant_id',$1,true)", [A]);
+
+      const found = (
+        await db.query<{
+          hits: { id: string; agrees: boolean; revision: string }[];
+        }>("select private.find_crm_people($1,$2) as hits", [
+          A,
+          JSON.stringify([
+            { row_number: 1, email, first_name: "Mary", last_name: "Smith" },
+          ]),
+        ])
+      ).rows[0]?.hits[0];
+
+      expect(found).toMatchObject({ id: person, agrees: true });
+      const revision = found?.revision;
+      expect(revision).toMatch(/^[0-9a-f]{64}$/);
+
+      await db.query(
+        "select private.record_party_kind($1,$2,'org','staff',null,null)",
+        [A, person],
+      );
+
+      await denied(
+        db,
+        "CRM01",
+        "select private.check_crm_people($1,$2) as answer",
+        [
+          A,
+          JSON.stringify([
+            {
+              row_number: 1,
+              record_id: person,
+              record_revision: revision,
+              given: [
+                { field: "first_name", value: "Mary" },
+                { field: "last_name", value: "Smith" },
+                { field: "email", value: email },
+              ],
+            },
+          ]),
+        ],
+      );
+    }));
 });

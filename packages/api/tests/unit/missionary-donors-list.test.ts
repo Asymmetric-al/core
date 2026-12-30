@@ -21,6 +21,14 @@ const manifestSchema = z.object({
       z.string(),
       z.object({ category: z.string(), missionary: z.string() }),
     ),
+    parties: z.record(
+      z.string(),
+      z.object({ category: z.string(), missionary: z.string() }),
+    ),
+    org_profiles: z.record(
+      z.string(),
+      z.object({ category: z.string(), missionary: z.string() }),
+    ),
   }),
 });
 
@@ -36,18 +44,22 @@ const manifest = manifestSchema.parse(
   ),
 );
 
-const MANIFEST_MISSIONARY_DONOR_POLICIES = Object.entries(
-  manifest.record_types.donors,
-).map(([fieldKey, entry]) => ({
-  record_type: "donors",
-  field_key: fieldKey,
-  surface: "missionary",
-  tenant_id: null,
-  visible: entry.missionary.includes("v"),
-  editable: entry.missionary.includes("e"),
-  exportable: entry.missionary.includes("x"),
-  sensitivity_category: entry.category,
-}));
+const MANIFEST_MISSIONARY_DONOR_POLICIES = (
+  ["donors", "parties", "org_profiles"] as const
+).flatMap((recordType) =>
+  Object.entries(manifest.record_types[recordType]).map(
+    ([fieldKey, entry]) => ({
+      record_type: recordType,
+      field_key: fieldKey,
+      surface: "missionary",
+      tenant_id: null,
+      visible: entry.missionary.includes("v"),
+      editable: entry.missionary.includes("e"),
+      exportable: entry.missionary.includes("x"),
+      sensitivity_category: entry.category,
+    }),
+  ),
+);
 
 /**
  * TDD — the missionary "Partners" list is built + redacted SERVER-side so the
@@ -1014,5 +1026,183 @@ describe("getMissionaryDonorRows", () => {
     expect(row.title).toBeUndefined();
     expect(row.notes).toBeUndefined();
     expect(row.tags).toEqual([]);
+  });
+
+  it("projects party_kind, org_type, and legal_name through missionary field_policies and strips denied or anonymous fields", async () => {
+    const restrictedPolicies = MANIFEST_MISSIONARY_DONOR_POLICIES.filter(
+      (policy) =>
+        !(
+          policy.record_type === "parties" && policy.field_key === "party_kind"
+        ) &&
+        !(
+          policy.record_type === "org_profiles" &&
+          (policy.field_key === "org_type" || policy.field_key === "legal_name")
+        ),
+    );
+
+    const hiddenAll = createDonorListClient(
+      {
+        kinds: {
+          data: [
+            {
+              donor_id: "donor-C",
+              party_kind: "org",
+              org_type: "school",
+              legal_name: "The School",
+            },
+          ],
+          error: null,
+        },
+        donors: {
+          data: [{ ...namedDonor, id: "donor-C", name: "Charles Babbage" }],
+          error: null,
+        },
+        donor_activities: { data: [], error: null },
+        donor_pledges: { data: [], error: null },
+      },
+      missionaryProfileId,
+      [
+        ...restrictedPolicies,
+        {
+          record_type: "parties",
+          field_key: "party_kind",
+          surface: "missionary",
+          tenant_id: null,
+          visible: false,
+          editable: false,
+          exportable: false,
+          sensitivity_category: "contact",
+        },
+        {
+          record_type: "org_profiles",
+          field_key: "org_type",
+          surface: "missionary",
+          tenant_id: null,
+          visible: false,
+          editable: false,
+          exportable: false,
+          sensitivity_category: "contact",
+        },
+        {
+          record_type: "org_profiles",
+          field_key: "legal_name",
+          surface: "missionary",
+          tenant_id: null,
+          visible: false,
+          editable: false,
+          exportable: false,
+          sensitivity_category: "contact",
+        },
+      ],
+    );
+
+    const hiddenPage = await getMissionaryDonorRows({
+      sessionClient: hiddenAll.client,
+      assignmentId: "assignment-1",
+      profileId: missionaryProfileId,
+      tenantId: "tenant-1",
+      limit: 10,
+      offset: 0,
+    });
+
+    const hiddenRow = entryAt(hiddenPage.donors, 0);
+    expect(hiddenRow.type).toBeNull();
+    expect(hiddenRow.org_type).toBeUndefined();
+    expect(hiddenRow.legal_name).toBeUndefined();
+
+    const kindOnlyClient = createDonorListClient(
+      {
+        kinds: {
+          data: [
+            {
+              donor_id: "donor-C",
+              party_kind: "org",
+              org_type: "school",
+              legal_name: "The School",
+            },
+            {
+              donor_id: "donor-A",
+              party_kind: "org",
+              org_type: "church",
+              legal_name: "Hidden Church",
+            },
+          ],
+          error: null,
+        },
+        donors: {
+          data: [
+            { ...namedDonor, id: "donor-C", name: "Charles Babbage" },
+            {
+              ...anonDonor,
+              id: "donor-A",
+              named_to_worker: false,
+              donor_is_restricted_party: false,
+            },
+          ],
+          error: null,
+        },
+        donor_activities: { data: [], error: null },
+        donor_pledges: { data: [], error: null },
+      },
+      missionaryProfileId,
+      [
+        ...restrictedPolicies,
+        {
+          record_type: "parties",
+          field_key: "party_kind",
+          surface: "missionary",
+          tenant_id: null,
+          visible: true,
+          editable: false,
+          exportable: false,
+          sensitivity_category: "contact",
+        },
+        {
+          record_type: "org_profiles",
+          field_key: "org_type",
+          surface: "missionary",
+          tenant_id: null,
+          visible: false,
+          editable: false,
+          exportable: false,
+          sensitivity_category: "contact",
+        },
+        {
+          record_type: "org_profiles",
+          field_key: "legal_name",
+          surface: "missionary",
+          tenant_id: null,
+          visible: true,
+          editable: false,
+          exportable: false,
+          sensitivity_category: "contact",
+        },
+      ],
+    );
+
+    const partialPage = await getMissionaryDonorRows({
+      sessionClient: kindOnlyClient.client,
+      assignmentId: "assignment-1",
+      profileId: missionaryProfileId,
+      tenantId: "tenant-1",
+      limit: 10,
+      offset: 0,
+    });
+
+    const partialNamed = defined(
+      partialPage.donors.find((donor) => donor.id === "donor-C"),
+    );
+
+    expect(partialNamed.type).toBe("Organization");
+    expect(partialNamed.org_type).toBeUndefined();
+    expect(partialNamed.legal_name).toBe("The School");
+
+    const partialAnon = defined(
+      partialPage.donors.find((donor) => donor.id === "donor-A"),
+    );
+
+    expect(partialAnon.type).toBeNull();
+    expect(partialAnon.org_type).toBeUndefined();
+    expect(partialAnon.legal_name).toBeUndefined();
   });
 });

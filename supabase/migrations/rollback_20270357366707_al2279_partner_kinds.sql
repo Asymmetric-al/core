@@ -81,7 +81,40 @@ REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
 
 COMMENT ON FUNCTION private.crm_first_name_agrees(text,text,text,text) IS NULL;
 
+CREATE OR REPLACE FUNCTION private.crm_person_revision(p_donor public.donors)
+RETURNS text
+LANGUAGE sql
+STABLE
+PARALLEL SAFE
+SECURITY INVOKER
+SET search_path = ''
+AS $$
+  SELECT pg_catalog.encode(pg_catalog.sha256(pg_catalog.convert_to(
+    pg_catalog.jsonb_build_array(
+      p_donor.party_id, private.crm_present_name(p_donor), p_donor.email, p_donor.phone,
+      p_donor.address ->> 'street', p_donor.address ->> 'street2', p_donor.address ->> 'city',
+      p_donor.address ->> 'state', p_donor.address ->> 'zip', p_donor.address ->> 'country')::text,
+    'UTF8')), 'hex');
+$$;
+
 DROP FUNCTION private.crm_match_kind(public.donors);
 DROP FUNCTION public.missionary_partner_kinds(uuid[]);
+
+UPDATE public.field_policies
+   SET visible = false
+ WHERE tenant_id IS NULL
+   AND surface = 'missionary'
+   AND (
+     (record_type = 'parties' AND field_key = 'party_kind')
+     OR (record_type = 'org_profiles' AND field_key IN ('org_type', 'legal_name'))
+   );
+
+UPDATE public.field_policies
+   SET sensitivity_category = 'internal'
+ WHERE tenant_id IS NULL
+   AND (
+     (record_type IN ('parties', 'households', 'org_profiles') AND field_key = 'party_kind')
+     OR (record_type = 'org_profiles' AND field_key = 'org_type')
+   );
 
 COMMIT;

@@ -210,6 +210,10 @@ BEGIN
   END IF;
 
   IF v_type.requires_staff_from AND p_from IS NOT NULL AND p_primary IS NOT NULL THEN
+    IF pg_catalog.current_setting('transaction_isolation') <> 'read committed' THEN
+      RAISE EXCEPTION 'Staff assignment eligibility requires READ COMMITTED'
+        USING ERRCODE = '25001';
+    END IF;
     IF v_from <> 'person' OR NOT EXISTS (
       SELECT FROM public.account_links l
       JOIN authz.memberships m ON (m.tenant_id, m.user_id) = (l.tenant_id, l.user_id)
