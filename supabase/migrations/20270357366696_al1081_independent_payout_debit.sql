@@ -192,7 +192,9 @@ BEGIN
 
   -- Keep the preceding revisions until this page has its own pins. The
   -- observation writer already compares the normalized fees and identity.
-  IF v_more OR v_page > 1 THEN
+  -- A lookup can invalidate even a one-page pass. In that case none
+  -- of the other revised returns on the page has been confirmed.
+  IF v_more OR v_page > 1 OR v_return IS NOT NULL THEN
     SELECT pg_catalog.jsonb_object_agg(i.id, prior.revision) INTO v_prior_returns
       FROM pg_catalog.jsonb_to_recordset(p_page -> 'items') AS i(id TEXT, type TEXT, reporting_category TEXT)
       CROSS JOIN LATERAL (
@@ -1085,7 +1087,8 @@ BEGIN
                WHERE c.reporting_category = 'charge'
             ), evidence AS MATERIALIZED (
               SELECT r.component_id, k.payment_intent_id, k.source_id, k.source_kind, k.type, k.category,
-                     pg_catalog.count(*) OVER (PARTITION BY r.component_id) = 1 AS single_claim
+                     NOT (v_debit_ids ? r.component_id) AND
+                       pg_catalog.count(*) OVER (PARTITION BY r.component_id) = 1 AS single_claim
                 FROM related AS r
                 CROSS JOIN LATERAL (
                   -- Compare each reader's surviving observations. An obsolete balance
@@ -1123,7 +1126,8 @@ BEGIN
                               OR n.category <> c.category))
                   ), candidates AS MATERIALIZED (
                     SELECT v.* FROM current_read AS v
-                     WHERE (v.payment_intent_id IS NOT NULL OR v.source_id IS NOT NULL)
+                     WHERE NOT (v_debit_ids ? r.component_id)
+                       AND (v.payment_intent_id IS NOT NULL OR v.source_id IS NOT NULL)
                        AND (v.category NOT IN ('charge', 'charge_failure')
                             OR v.source_kind IS NULL OR v.source_kind = 'charge')
                        AND (v.independent OR NOT EXISTS (
@@ -1131,6 +1135,14 @@ BEGIN
                           WHERE b.independent AND (b.payment_intent_id IS NOT NULL
                             OR b.source_id <> v.source_id OR b.source_kind <> v.source_kind
                             OR b.type <> v.type OR b.category <> v.category)))
+                    UNION ALL
+                    -- A completed list may be the only reading that names
+                    -- the failed Charge. Withhold it during a dispute, but
+                    -- never use that reading to clear a paid retry.
+                    SELECT f.* FROM completed AS f
+                     WHERE v_debit_ids ->> r.component_id = 'pending'
+                       AND f.category = 'charge_failure'
+                       AND (f.source_kind IS NULL OR f.source_kind = 'charge')
                   )
                   -- Keep competing identities until a balance read resolves them.
                   -- A partial copy of the same identity is not a second claim.
@@ -1145,18 +1157,6 @@ BEGIN
                    ORDER BY v.category, v.source_id, v.payment_intent_id,
                             (v.source_kind IS NOT NULL) DESC, v.independent DESC, v.revision DESC
                 ) AS k
-               WHERE NOT (v_debit_ids ? r.component_id)
-              UNION ALL
-              -- A disputed return is not a declared transfer. A possible
-              -- failure can withhold its charge but cannot prove a paid retry.
-              SELECT DISTINCT r.component_id, f.payment_intent_id, f.source_id, f.source_kind,
-                     f.type, f.reporting_category, FALSE AS single_claim
-                FROM related AS r
-                JOIN private.settlement_components AS f
-                  ON f.settlement_account_id = p_account_id AND f.component_id = r.component_id
-               WHERE v_debit_ids ->> r.component_id = 'pending'
-                 AND f.from_balance IS NOT FALSE AND f.reporting_category = 'charge_failure'
-                 AND (f.source_kind IS NULL OR f.source_kind = 'charge')
             )
             SELECT CASE
                      WHEN pg_catalog.bool_or(o.includes_member) IS NOT TRUE THEN 'identity_differs'

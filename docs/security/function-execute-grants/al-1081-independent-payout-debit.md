@@ -55,13 +55,17 @@ the disputed ID in `pending_returns`. The comparison uses the same revisions
 as the balance reader, including the breakdown of fees even when they offset
 one another. Both the payout and cost readers
 withhold attribution until a complete pass with distinct transaction IDs
-includes the movement. An omission leaves the hold in place. A balance
+includes the movement. An omission leaves the hold in place. If a lookup
+disagrees with the only page, other revised returns on that page stay on
+hold too. A balance
 read that started before the upgrade can leave an observation without a
 page record. A conflicting observation still triggers the hold. The older
 observation cannot prove a transfer on its own.
 
 A possible payment failure still withholds the matching gift while its
-transaction is in dispute. A dispute shares the payment reference but
+transaction is in dispute. This includes a failed charge that only a
+completed payout list identifies. A partial list cannot establish that
+identity. A dispute shares the payment reference but
 cannot establish a failed charge. An unresolved failure cannot clear
 the way for a paid retry. A payout declaring the transaction as its return
 does not settle the disagreement. A current debit still excludes it from

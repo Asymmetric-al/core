@@ -22,6 +22,7 @@ import {
   countOf,
   failedList,
   hint,
+  listed as balancePage,
   memberPage,
   nextOf,
   nowSeconds,
@@ -48,6 +49,7 @@ import {
   staff,
 } from "../issue-2681/wp8a-rest2a-harness";
 import type { Side, Staff } from "../issue-2681/wp8a-rest2a-harness";
+import { payoutReturn } from "./payout-return-fixtures";
 import {
   charge,
   debitOf,
@@ -256,6 +258,50 @@ describe.runIf(ADMIN_URL !== "" || IN_MIGRATE_JOB)(
       source_kind: null,
       source_livemode: null,
       payment_intent: null,
+    });
+
+    it("holds the failed charge identified only by a completed list during a disputed return", async () => {
+      const { failed, returned } = await retried();
+      const first = paying([failed], nowSeconds() - 2 * DAY);
+      const reversal = { ...returned, created: nowSeconds() - DAY };
+      const later = paying([reversal, component({ amount: 4000, fee: 0 })]);
+      const provider = providerOf(first, later);
+
+      const components = provider.components.map((item) =>
+        item.id === reversal.id
+          ? { ...unexpanded(item), source_id: null }
+          : item,
+      );
+
+      await pass({ ...provider, components });
+
+      const expected = [
+        { reason: "payment_failed", count: 1, amount_minor: 3000 },
+      ];
+
+      expect(
+        (await told(first.paid.id)).composition?.unattributed,
+      ).toStrictEqual(expected);
+
+      const refresh = await start(db, id);
+
+      const disputedReturn = {
+        ...payoutReturn(later.paid.id),
+        id: reversal.id,
+        created: reversal.created,
+      };
+
+      const page = await record(
+        db,
+        id,
+        refresh.ticket,
+        balancePage(A.account, nextOf(refresh), [disputedReturn], true),
+      );
+
+      expect(page.outcome).toBe("kept");
+      const result = await told(first.paid.id);
+      expect(shares(result)).toStrictEqual({});
+      expect(result.composition?.unattributed).toStrictEqual(expected);
     });
 
     it("keeps the list's failure evidence when the balance has an unexpanded source", async () => {

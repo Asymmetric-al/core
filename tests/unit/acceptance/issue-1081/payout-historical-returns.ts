@@ -203,6 +203,54 @@ export function registerHistoricalReturnTests({
     confirmFeeFreeReturn,
   );
 
+  it("keeps a second return on hold when a lookup rejects the only balance page", async () => {
+    const { A } = tenants();
+    const { charge, id, provider } = await conflictingHistory("return");
+    const created = nowSeconds() - DAY;
+    const prior = { ...payoutReturn("po_recent", 59), created };
+    const revision = { ...payoutReturn("po_recent"), id: prior.id, created };
+    const first = await start(db, id);
+
+    const saved = await record(
+      db,
+      id,
+      first.ticket,
+      listed(A.account, nextOf(first), [prior]),
+    );
+
+    await finishHistoricalPass(id, first.ticket, saved, provider);
+    const retry = await start(db, id);
+
+    expect(retry.next).toMatchObject({ return_id: charge.id });
+
+    const answer = await record(db, id, retry.ticket, {
+      ...listed(A.account, nextOf(retry), [
+        revision,
+        { ...charge, created: created - 3600 },
+      ]),
+      return_check: { item: charge, request_id: "req_preceding" },
+    });
+
+    await finishHistoricalPass(id, retry.ticket, answer, provider);
+    await expect(readCosts([revision.id])).resolves.toMatchObject([
+      { state: "transfer_conflict", cost_minor: null },
+    ]);
+
+    const clean = await start(db, id);
+
+    const release = await record(
+      db,
+      id,
+      clean.ticket,
+      listed(A.account, nextOf(clean), [revision]),
+    );
+
+    await finishHistoricalPass(id, clean.ticket, release, provider);
+    await expect(readCosts([revision.id])).resolves.toMatchObject([
+      { state: "transfer", cost_minor: null },
+    ]);
+  });
+
   it.each(["first", "later", "matching"])(
     "compares a lookup now inside the window against the %s page before releasing a charge",
     async (place) => {
