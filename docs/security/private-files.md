@@ -10,7 +10,7 @@ a person imports into Accounting (`20270357357500_al1086_bank_evidence.sql`,
 AL-1086). Its second is `opening_evidence`, a file that shows a balance with which
 books in Asym open (`20270357366130_al3702_openings.sql`, AL-3702). Its third is
 `sealed_care_file`, a file of a sealed Member Care case
-(`20270357366684_al2899_case_files.sql`, AL-2899). No browser role can reach the
+(`20270357366686_al2899_case_files.sql`, AL-2899). No browser role can reach the
 bucket `private-files`.
 
 **Adding a file is closed by default, for every kind.** See

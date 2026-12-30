@@ -36,7 +36,7 @@ test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   () => expect(ADMIN_URL).not.toBe(""),
 );
 
-const FILES = "20270357366684_al2899_case_files.sql";
+const FILES = "20270357366686_al2899_case_files.sql";
 
 const REASON = "She called in tears and nobody on the team can be reached.";
 
