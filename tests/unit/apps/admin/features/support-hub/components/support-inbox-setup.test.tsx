@@ -1,6 +1,9 @@
 // @vitest-environment jsdom
 
 import type { supportConversationsAnswer } from "@asym/api/admin/support-hub/answers";
+import type { SupportMove } from "@asym/database/collections/support-hub.schema";
+import { getQueryClient } from "@asym/database/providers";
+import { supportHubQueryKeys } from "@asym/database/query-keys";
 import {
   act,
   cleanup,
@@ -8,12 +11,17 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { z } from "zod";
 
 import { SupportInbox } from "../../../../../../../apps/admin/features/support-hub/components/SupportInbox";
-import { onlineManager } from "../../../../../../../apps/admin/node_modules/@tanstack/react-query/build/modern/index.js";
+import { SUPPORT_INBOXES_FIXTURE } from "../../../../../../../packages/api/src/admin/support-hub/adapter/fixtures";
+import {
+  focusManager,
+  onlineManager,
+} from "../../../../../../../apps/admin/node_modules/@tanstack/react-query/build/modern/index.js";
 import { NuqsTestingAdapter } from "../../../../../../../apps/admin/node_modules/nuqs/dist/adapters/testing.js";
 
 import { pendingSupportResponse, supportQueries } from "../support-fixture";
@@ -29,7 +37,10 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  focusManager.setFocused(undefined);
   onlineManager.setOnline(true);
+  vi.useRealTimers();
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
 
@@ -65,6 +76,282 @@ function inboxResponse(path: string) {
 
   throw new Error(`Unexpected inbox request: ${path}`);
 }
+
+const paymentMove = {
+  id: "move-1",
+  conversationId: "conv-1",
+  postedAt: "2026-04-15T09:00:00.000Z",
+  source: "General",
+  destination: "Finance",
+  reason: "Review payment",
+};
+
+const otherMove = {
+  ...paymentMove,
+  id: "move-2",
+  conversationId: "conv-2",
+  reason: "Send receipt",
+};
+
+const bothMoves = [paymentMove, otherMove];
+
+const historyKey = [
+  ...supportHubQueryKeys.inboxes,
+  "support-inbox-default",
+  "moves",
+];
+
+function moveHistory(moves: SupportMove[]) {
+  return Response.json({ inboxId: "support-inbox-default", moves });
+}
+
+async function prepareMoveHistory(moves = bothMoves) {
+  vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+  const { fetchSupport, staffWrapper } = supportQueries(getQueryClient());
+
+  const readInboxes = vi.fn(async () =>
+    Response.json({ inboxes: SUPPORT_INBOXES_FIXTURE }),
+  );
+
+  const readMoves = vi.fn(async (_init: RequestInit) => moveHistory(moves));
+
+  fetchSupport.mockImplementation(async (path, init) => {
+    if (path === "/api/admin/support/inboxes") {
+      return await readInboxes();
+    }
+
+    if (path === "/api/admin/support/inboxes/support-inbox-default/moves") {
+      return await readMoves(init);
+    }
+
+    return inboxResponse(path);
+  });
+  renderInbox(staffWrapper);
+  await screen.findByText("No conversations yet");
+  expect(readMoves).not.toHaveBeenCalled();
+
+  return { readInboxes, readMoves };
+}
+
+async function clickMoveHistory() {
+  fireEvent.click(screen.getByRole("button", { name: "Move history" }));
+
+  return within(await screen.findByRole("dialog", { name: "Move history" }));
+}
+
+async function openMoveHistory(moves = bothMoves) {
+  const { readMoves } = await prepareMoveHistory(moves);
+  const dialog = await clickMoveHistory();
+
+  await dialog.findByText(paymentMove.reason, {}, { timeout: 5000 });
+
+  return { dialog, readMoves };
+}
+
+test("opens the source inbox history without making moved work replyable, even with an empty queue", async () => {
+  const { dialog } = await openMoveHistory([paymentMove]);
+  const marker = dialog.getByLabelText("Activity entry");
+  expect(marker.textContent).toContain("Moved to Finance");
+  expect(marker.textContent).toContain("conv-1");
+  expect(marker.querySelector("a, button")).toBeNull();
+  expect(dialog.queryByRole("button", { name: "Reply" })).toBeNull();
+  expect(screen.getByText("No conversations yet")).toBeTruthy();
+});
+
+test("visible history removes only the move sealed elsewhere with no conversation selected", async () => {
+  const { dialog, readMoves } = await openMoveHistory();
+  expect(dialog.getByText(/conv-1/)).toBeTruthy();
+  expect(dialog.getByText(otherMove.reason)).toBeTruthy();
+  readMoves.mockResolvedValueOnce(moveHistory([otherMove]));
+  await act(() => vi.advanceTimersByTimeAsync(60_000));
+  await waitFor(() =>
+    expect(dialog.queryByText(paymentMove.reason)).toBeNull(),
+  );
+  expect(dialog.queryByText(/conv-1/)).toBeNull();
+  expect(dialog.getByText(/conv-2/)).toBeTruthy();
+  expect(dialog.getByText(otherMove.reason)).toBeTruthy();
+  expect(readMoves).toHaveBeenCalledTimes(2);
+  focusManager.setFocused(false);
+  await act(() => vi.advanceTimersByTimeAsync(120_000));
+  expect(readMoves).toHaveBeenCalledTimes(2);
+});
+
+test.each([
+  ["focus", (active: boolean) => focusManager.setFocused(active)],
+  ["reconnect", (active: boolean) => onlineManager.setOnline(active)],
+] as const)(
+  "rechecks move history on %s even with a pre-seal request pending",
+  async (_, setActive) => {
+    const { dialog, readMoves } = await openMoveHistory();
+    const pending = pendingSupportResponse();
+    readMoves
+      .mockReturnValueOnce(pending.promise)
+      .mockResolvedValueOnce(moveHistory([otherMove]));
+    await act(() => vi.advanceTimersByTimeAsync(60_000));
+    expect(readMoves).toHaveBeenCalledTimes(2);
+    setActive(false);
+    await act(async () => setActive(true));
+
+    try {
+      await waitFor(() => {
+        expect(dialog.queryByText(/conv-1/)).toBeNull();
+        expect(dialog.getByText(otherMove.reason)).toBeTruthy();
+      });
+    } finally {
+      await act(async () => pending.resolve(moveHistory(bothMoves)));
+    }
+
+    expect(getQueryClient().getQueryData(historyKey)).toEqual([otherMove]);
+    expect(dialog.queryByText(paymentMove.reason)).toBeNull();
+    expect(dialog.getByText(/conv-2/)).toBeTruthy();
+  },
+);
+
+test("opening history offline defers the first move read if inboxes load while hidden", async () => {
+  const { readInboxes, readMoves } = await prepareMoveHistory();
+  const inboxes = pendingSupportResponse();
+  const afterSeal = pendingSupportResponse();
+  readInboxes.mockReturnValueOnce(inboxes.promise);
+  await act(async () => onlineManager.setOnline(false));
+  const dialog = await clickMoveHistory();
+  expect(dialog.getByText("Loading inboxes…")).toBeTruthy();
+  expect(readInboxes).not.toHaveBeenCalled();
+
+  await act(async () => focusManager.setFocused(false));
+  await act(async () => onlineManager.setOnline(true));
+  await waitFor(() => expect(readInboxes).toHaveBeenCalledOnce());
+  await act(async () =>
+    inboxes.resolve(Response.json({ inboxes: SUPPORT_INBOXES_FIXTURE })),
+  );
+  await dialog.findByRole("combobox", { name: "From inbox" });
+  expect(readMoves).not.toHaveBeenCalled();
+
+  readMoves.mockReturnValueOnce(afterSeal.promise);
+  await act(async () => focusManager.setFocused(true));
+  expect(getQueryClient().getQueryData(historyKey)).toBeUndefined();
+  expect(dialog.queryByText(/conv-1/)).toBeNull();
+  expect(dialog.queryByText(paymentMove.reason)).toBeNull();
+  expect(readMoves).toHaveBeenCalledOnce();
+
+  await act(async () => afterSeal.resolve(moveHistory([otherMove])));
+  await dialog.findByText(otherMove.reason);
+  expect(dialog.queryByText(/conv-1/)).toBeNull();
+  expect(getQueryClient().getQueryData(historyKey)).toEqual([otherMove]);
+});
+
+test("a hidden reconnect cannot publish a move sealed before the inbox returns", async () => {
+  const { dialog, readMoves } = await openMoveHistory([paymentMove]);
+  const beforeSeal = pendingSupportResponse();
+  readMoves.mockReturnValue(beforeSeal.promise);
+  await act(async () => focusManager.setFocused(false));
+  await act(async () => onlineManager.setOnline(false));
+  await act(async () => onlineManager.setOnline(true));
+  expect(readMoves).toHaveBeenCalledOnce();
+
+  readMoves.mockImplementation(async () => moveHistory([paymentMove]));
+  await act(async () => focusManager.setFocused(true));
+  await act(async () => beforeSeal.resolve(moveHistory(bothMoves)));
+  await dialog.findByText(paymentMove.reason);
+  expect(getQueryClient().getQueryData(historyKey)).toEqual([paymentMove]);
+  expect(readMoves).toHaveBeenCalledTimes(2);
+  expect(dialog.queryByText(/conv-2/)).toBeNull();
+  expect(dialog.queryByText(otherMove.reason)).toBeNull();
+});
+
+test("disconnecting during a visible refresh withdraws history until a fresh read succeeds", async () => {
+  const { dialog, readMoves } = await openMoveHistory();
+  const beforeSeal = pendingSupportResponse();
+  const afterSeal = pendingSupportResponse();
+  readMoves
+    .mockReturnValueOnce(beforeSeal.promise)
+    .mockReturnValueOnce(afterSeal.promise);
+  await act(() => vi.advanceTimersByTimeAsync(60_000));
+  expect(readMoves).toHaveBeenCalledTimes(2);
+  await act(async () => onlineManager.setOnline(false));
+  await dialog.findByRole("alert");
+  expect(readMoves.mock.calls[1]?.[0].signal?.aborted).toBe(true);
+  fireEvent.click(dialog.getByRole("button", { name: "Try again" }));
+  await act(() => vi.advanceTimersByTimeAsync(600_000));
+  expect(dialog.queryByText(paymentMove.reason)).toBeNull();
+  expect(dialog.queryByText(/conv-1/)).toBeNull();
+  expect(getQueryClient().getQueryData(historyKey)).toBeUndefined();
+  expect(dialog.getByRole("alert")).toBeTruthy();
+  expect(readMoves).toHaveBeenCalledTimes(2);
+
+  await act(async () => onlineManager.setOnline(true));
+  await act(async () => beforeSeal.resolve(moveHistory(bothMoves)));
+  expect(dialog.queryByRole("listitem")).toBeNull();
+  expect(getQueryClient().getQueryData(historyKey)).toBeUndefined();
+  await act(async () => afterSeal.resolve(moveHistory([otherMove])));
+  await dialog.findByText(otherMove.reason);
+  expect(dialog.queryByText(paymentMove.reason)).toBeNull();
+  expect(getQueryClient().getQueryData(historyKey)).toEqual([otherMove]);
+  expect(readMoves).toHaveBeenCalledTimes(3);
+});
+
+test("repeated tab switches keep old moves hidden while a fresh history read stalls", async () => {
+  const { dialog, readMoves } = await openMoveHistory();
+  const beforeSeal = pendingSupportResponse();
+  readMoves.mockReturnValueOnce(beforeSeal.promise);
+  await act(async () => focusManager.setFocused(false));
+  await act(async () => focusManager.setFocused(true));
+  expect(readMoves).toHaveBeenCalledTimes(2);
+  await dialog.findByText("Loading move history…");
+
+  const pending = pendingSupportResponse();
+  const deadline = new AbortController();
+
+  const timeout = vi
+    .spyOn(AbortSignal, "timeout")
+    .mockReturnValueOnce(deadline.signal);
+
+  readMoves.mockImplementationOnce(({ signal }) => {
+    signal?.addEventListener("abort", () => pending.resolve(Response.error()));
+
+    return pending.promise;
+  });
+  await act(async () => focusManager.setFocused(false));
+  await act(async () => focusManager.setFocused(true));
+  expect(readMoves).toHaveBeenCalledTimes(3);
+  expect(timeout).toHaveBeenCalledWith(15_000);
+  await act(async () => beforeSeal.resolve(moveHistory(bothMoves)));
+  expect(getQueryClient().getQueryData(historyKey)).toBeUndefined();
+  expect(dialog.queryByText(/conv-1/)).toBeNull();
+  expect(dialog.queryByText(paymentMove.reason)).toBeNull();
+  await act(async () => deadline.abort());
+  await dialog.findByRole("alert");
+  expect(dialog.queryByRole("listitem")).toBeNull();
+});
+
+test("a refused move history refresh withdraws cached rows and stops polling until retry", async () => {
+  const { dialog, readMoves } = await openMoveHistory();
+  expect(getQueryClient().getQueryData(historyKey)).toEqual(bothMoves);
+  const body = new TransformStream<Uint8Array, Uint8Array>();
+  readMoves.mockResolvedValueOnce(new Response(body.readable, { status: 403 }));
+
+  try {
+    await act(() => vi.advanceTimersByTimeAsync(60_000));
+    await dialog.findByRole("alert");
+    expect(getQueryClient().getQueryData(historyKey)).toBeUndefined();
+    expect(dialog.queryByRole("listitem")).toBeNull();
+  } finally {
+    await body.writable.close();
+  }
+
+  await act(() => vi.advanceTimersByTimeAsync(120_000));
+  expect(readMoves).toHaveBeenCalledTimes(2);
+
+  readMoves.mockResolvedValueOnce(
+    Response.json({ error: "Busy" }, { status: 503 }),
+  );
+  fireEvent.click(dialog.getByRole("button", { name: "Try again" }));
+  await waitFor(() => expect(readMoves).toHaveBeenCalledTimes(3));
+  expect(dialog.queryByRole("listitem")).toBeNull();
+  readMoves.mockResolvedValueOnce(moveHistory([otherMove]));
+  await act(() => vi.advanceTimersByTimeAsync(60_000));
+  await dialog.findByText(otherMove.reason);
+  expect(dialog.queryByText(paymentMove.reason)).toBeNull();
+});
 
 test("renders the agent setup notice above the summary when setup reads succeed on first load", async () => {
   const { fetchSupport, staffWrapper } = supportQueries();
