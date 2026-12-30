@@ -853,45 +853,55 @@ describe.skipIf(!ADMIN_URL)("#2555 the sweep on a real database", () => {
     });
 
     it.each([
-      ["another name", []],
-      ["a second name 16 days after the first", ["Winter letter"]],
-    ])(
-      "says that a draft is no longer due once somebody gives it %s",
-      async (_name, earlier) => {
-        const { world, sweeps } = await setup();
-        const s = stage(world);
-        const { id } = await toColumns(s, peopleFile(2), 1);
-        s.permissions.grantLevel(world.personOf(world.A), "manage", {
-          tenantId: world.A,
-        });
+      ["the first rename", []],
+      ["a second rename", ["Winter letter"]],
+    ])("counts the 14 days before discard from %s", async (_name, earlier) => {
+      const { world, sweeps } = await setup();
+      const s = stage(world);
+      const { id } = await toColumns(s, peopleFile(2), 1);
+      s.permissions.grantLevel(world.personOf(world.A), "manage", {
+        tenantId: world.A,
+      });
 
-        const rename = async (name: string, expectedVersion: number) => {
-          await expect(
-            s.commands.rename(s.caller(), {
-              operationId: randomUUID(),
-              importId: id,
-              expectedVersion,
-              name,
-            }),
-          ).resolves.toMatchObject({ outcome: "recorded" });
-        };
+      const rename = async (name: string, expectedVersion: number) => {
+        await expect(
+          s.commands.rename(s.caller(), {
+            operationId: randomUUID(),
+            importId: id,
+            expectedVersion,
+            name,
+          }),
+        ).resolves.toMatchObject({ outcome: "recorded" });
+      };
 
-        for (const [version, name] of earlier.entries()) {
-          await rename(name, version);
-        }
+      for (const [version, name] of earlier.entries()) {
+        await rename(name, version);
+      }
 
-        await age(db, id, 16);
-        await sweeps.sweep();
-        await rename("Spring letter", earlier.length);
-        await sweeps.nextDay();
-        await sweeps.sweep();
+      await age(db, id, 8);
+      await rename("Spring letter", earlier.length);
+      await age(db, id, 8);
+      await sweeps.sweep();
+      await expect(answersOf(db, id)).resolves.toEqual([]);
+      await expect(s.queries.readImport(s.caller(), id)).resolves.toMatchObject(
+        {
+          outcome: "found",
+          mayDiscard: true,
+        },
+      );
 
-        await expect(answersOf(db, id)).resolves.toEqual([
-          "would_delete",
-          "no_longer_due",
-        ]);
-      },
-    );
+      await age(db, id, 7);
+      await sweeps.nextDay();
+      await sweeps.sweep();
+      await expect(answersOf(db, id)).resolves.toEqual(["would_delete"]);
+      await expect(s.queries.readImport(s.caller(), id)).resolves.toMatchObject(
+        {
+          outcome: "found",
+          status: { code: "discarded" },
+          discard: { state: "expired" },
+        },
+      );
+    });
 
     it("restarts the clock once for a rename and refuses another name after discard", async () => {
       const { world, sweeps } = await setup();
