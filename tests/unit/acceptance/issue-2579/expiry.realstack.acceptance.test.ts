@@ -52,7 +52,7 @@ import {
   stoppedWithHeld,
   viewOf,
 } from "./expiry-scenarios";
-import { LEAVE_OUT, leavingOut } from "./held-review";
+import { giveLevel, LEAVE_OUT, leaveOutRow, leavingOut } from "./held-review";
 
 const ADMIN_URL = process.env.TENANT_GUARD_IT_ADMIN_DATABASE_URL ?? "";
 const MIGRATION = "20270357469800_al2579_held_expiry.sql";
@@ -433,6 +433,63 @@ describe.skipIf(!ADMIN_URL)("#2579 the review deadline", () => {
       finished: true,
     });
     await expect(storedOf(s.id)).resolves.toEqual(stored);
+  });
+
+  it("repeats a decision while its row is stored, and keeps only its trace after the rows are deleted", async () => {
+    const { world, sweeps, s } = await setup();
+    giveLevel(s);
+    const operationId = randomUUID();
+    const changes = { operationId };
+    await expect(leaveOutRow(s, s.id, 3, { changes })).resolves.toMatchObject({
+      outcome: "recorded",
+    });
+
+    await endsIn(world, s.id, -1000);
+    await expect(expire(world)).resolves.toMatchObject({ expired: 1 });
+    await sweeps.startDeleting("run_staging");
+
+    const askAgain = async () => [
+      await leaveOutRow(s, s.id, 3, { changes }),
+      await leaveOutRow(s, s.id, 3),
+    ];
+
+    await expect(askAgain()).resolves.toMatchObject([
+      { outcome: "existing" },
+      { outcome: "existing" },
+    ]);
+
+    const kept = async () => {
+      const { history, summary, leftOutInReview, notReviewedInTime } =
+        await viewOf(s, s.id);
+
+      return {
+        history,
+        summary,
+        leftOutInReview,
+        notReviewedInTime,
+        reviews: await world.heldReviews(s.id),
+      };
+    };
+
+    const before = await kept();
+    expect(before).toMatchObject({
+      leftOutInReview: 1,
+      notReviewedInTime: 1,
+      reviews: [{ row_number: 3, operation_id: operationId }],
+    });
+    expect(before.history.map(({ did }) => did)).toContain(
+      "Left out held rows",
+    );
+
+    await sweeps.sweep();
+    await expect(storedOf(s.id)).resolves.toMatchObject({
+      held_rows: 0,
+      staged_rows: 0,
+    });
+
+    const notFound = { outcome: "refused", code: "held_row_not_found" };
+    await expect(askAgain()).resolves.toEqual([notFound, notFound]);
+    await expect(kept()).resolves.toEqual(before);
   });
 
   const datesAt = async (tenant: string, importId: string, file: string) => {
