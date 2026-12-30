@@ -11,10 +11,12 @@ import {
 import { expectRealstackStep } from "../shared/realstack-step";
 
 const NAME = "20270357469800_al2579_held_expiry.sql";
+const REVIEW = "20270357469950_al2579_held_review.sql";
 const OPERATION = "packages/api/src/workflows/held-row-expiry.ts";
 
 const sources = repositorySources();
 const sql = read(`supabase/migrations/${NAME}`);
+const reviewSql = read(`supabase/migrations/${REVIEW}`);
 
 const naming = (pattern: RegExp) =>
   [...sources]
@@ -64,6 +66,38 @@ describe("#2579 leaving out held rows", () => {
     );
   });
 
+  it("asks that one place whether somebody may still review a row", () => {
+    const [list, command] = [
+      "read_held_import_rows",
+      "leave_out_held_import_row",
+    ].map(
+      (name) =>
+        new RegExp(
+          String.raw`CREATE FUNCTION tenant_guard\.${name}[\s\S]*?\n\$function\$;`,
+        ).exec(reviewSql)?.[0] ?? "",
+    );
+
+    expect(reviewSql).not.toMatch(
+      /[<>]=?\s*tenant_guard\.import_review_ends_at/,
+    );
+
+    for (const operation of [list, command]) {
+      expect(
+        operation?.match(
+          /tenant_guard\.import_review_ended\(v_import, pg_catalog\.clock_timestamp\(\)\)/g,
+        ),
+      ).toHaveLength(1);
+      expect(operation).not.toMatch(/\bdelete\b|\btruncate\b/i);
+    }
+  });
+
+  it("leaves who may see a match to the server, and calls the database from one file", () => {
+    expect(reviewSql).not.toMatch(/clearance|protect|\balias/i);
+    expect(naming(/leave_out_held_import_row|read_held_import_rows/)).toEqual([
+      "packages/api/src/identity/tenant-guard.ts",
+    ]);
+  });
+
   it("has its words in one place, and names no reason for a hold", () => {
     expect(
       [...phase30Files(sources).modules].filter((file) =>
@@ -73,10 +107,11 @@ describe("#2579 leaving out held rows", () => {
     expect(EXPIRED_ROW_WORDS).toBe("Left out: not reviewed in time");
   });
 
-  it("runs the real-database suite in the integration job", () => {
+  it("runs both real-database suites in the integration job", () => {
     expect.hasAssertions();
     expectRealstackStep("Verify tenant isolation (real stack)", [
       "tests/unit/acceptance/issue-2579/expiry.realstack.acceptance.test.ts",
+      "tests/unit/acceptance/issue-2579/review.realstack.acceptance.test.ts",
     ]);
   });
 });

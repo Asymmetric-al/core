@@ -29,6 +29,10 @@ export const STAYS_WITH_THE_IMPORT: ReadonlyMap<string, string> = new Map([
     "imports_migration_uploads",
     "The reference points to the retained summary. The upload stays until custody has deleted the bytes.",
   ],
+  [
+    "imports_migration_held_reviews",
+    "Only a confirmed import has reviews, and the row of a confirmed import is never deleted.",
+  ],
 ]);
 
 export const STATUS_RULES: ReadonlyMap<string, string> = new Map([

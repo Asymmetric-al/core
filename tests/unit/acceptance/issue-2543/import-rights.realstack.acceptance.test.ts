@@ -82,6 +82,8 @@ const commands = {
   change_remembered_mapping: keysOfLevel("manage"),
   read_remembered_mappings: ["imports.view"],
   rename_data_import: keysOfLevel("manage"),
+  read_held_import_rows: keysOfLevel("manage"),
+  leave_out_held_import_row: keysOfLevel("manage"),
   read_data_import: read,
   read_data_import_file: read,
   read_data_import_plan: read,
@@ -104,6 +106,8 @@ const needed = new Map<string, readonly DataToolsKey[]>(
 const needsEveryRight = new Set([
   "rename_data_import",
   "change_remembered_mapping",
+  "read_held_import_rows",
+  "leave_out_held_import_row",
 ]);
 
 const jobs = [
