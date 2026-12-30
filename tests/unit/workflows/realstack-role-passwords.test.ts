@@ -9,7 +9,7 @@ const SETS_CMS_ROLE_PASSWORDS =
   /setDisposableRolePassword\(|RELEASE_CMS_(?:OWNER|RUNTIME)_PASSWORD/;
 
 const SHARD_RUN =
-  /(?:^|[\s;&|])node\s+["']?scripts\/github\/run-realstack-shard\.mjs["']?\s+([^\s#;&|]+)/g;
+  /(?:^|\s)node\s+["']?scripts\/github\/run-realstack-shard\.mjs["']?\s+["']?([^\s"'#;&|]+)["']?/g;
 
 const suites = readdirSync("tests", { recursive: true })
   .map((entry) => path.posix.join("tests", String(entry).replaceAll("\\", "/")))
@@ -22,11 +22,41 @@ const globToRegExp = (glob: string) =>
     `^${glob.replaceAll(/[.+^${}()|\\]/g, "\\$&").replaceAll("*", "[^/]*")}$`,
   );
 
-const names = (line: string, suite: string) =>
-  line
+const stripQuotes = (token: string) => token.replaceAll(/^["']|["']$/g, "");
+
+const names = (command: string, suite: string) =>
+  command
     .split(/\s+/)
+    .map(stripQuotes)
     .filter((token) => token.startsWith("tests/"))
     .some((token) => globToRegExp(token).test(suite));
+
+const stripLineComment = (line: string) => {
+  let quote: string | null = null;
+
+  for (let index = 0; index < line.length; index += 1) {
+    const ch = line[index];
+
+    if (quote) {
+      if (ch === quote && line[index - 1] !== "\\") {
+        quote = null;
+      }
+
+      continue;
+    }
+
+    if (ch === '"' || ch === "'") {
+      quote = ch;
+    } else if (
+      ch === "#" &&
+      (index === 0 || /\s/.test(line[index - 1] ?? ""))
+    ) {
+      return line.slice(0, index);
+    }
+  }
+
+  return line;
+};
 
 type CiVitestInvocation = {
   workflow: string;
@@ -37,7 +67,7 @@ type CiVitestInvocation = {
 
 const expandShardRun = (
   workflow: string,
-  line: string,
+  command: string,
   spec: string,
 ): CiVitestInvocation => {
   let capturedArgs: string[] = [];
@@ -55,7 +85,7 @@ const expandShardRun = (
 
   return {
     workflow,
-    source: `${line.trim()} (${capturedArgs.slice(0, 4).join(" ")})`,
+    source: `${command.trim()} (${capturedArgs.slice(0, 4).join(" ")})`,
     runsSuite: (suite) => suiteSet.has(suite),
     noFileParallelism: capturedArgs.includes("--no-file-parallelism"),
   };
@@ -65,26 +95,26 @@ const vitestRuns: CiVitestInvocation[] = readdirSync(".github/workflows")
   .filter((name) => name.endsWith(".yml"))
   .flatMap((name) =>
     readFileSync(path.join(".github/workflows", name), "utf-8")
+      .replaceAll(/\\\r?\n/g, " ")
       .split("\n")
-      .flatMap((line): CiVitestInvocation[] => {
-        if (/^\s*#/.test(line)) {
-          return [];
-        }
-
+      .map(stripLineComment)
+      .flatMap((line) => line.split(/&&|\|\||;/))
+      .flatMap((segment): CiVitestInvocation[] => {
         const invocations: CiVitestInvocation[] = [];
+        const tokens = segment.trim().split(/\s+/).map(stripQuotes);
 
-        if (/\bvitest run\b/.test(line)) {
+        if (/\bvitest\s+run\b/.test(segment)) {
           invocations.push({
             workflow: name,
-            source: line.trim(),
-            runsSuite: (suite) => names(line, suite),
-            noFileParallelism: line.includes("--no-file-parallelism"),
+            source: segment.trim(),
+            runsSuite: (suite) => names(segment, suite),
+            noFileParallelism: tokens.includes("--no-file-parallelism"),
           });
         }
 
-        for (const shardMatch of line.matchAll(SHARD_RUN)) {
+        for (const shardMatch of segment.matchAll(SHARD_RUN)) {
           if (shardMatch[1]) {
-            invocations.push(expandShardRun(name, line, shardMatch[1]));
+            invocations.push(expandShardRun(name, segment, shardMatch[1]));
           }
         }
 

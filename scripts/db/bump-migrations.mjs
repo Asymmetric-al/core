@@ -351,6 +351,28 @@ export function bumpMigrations({
     }
   }
 
+  const sourceSet = new Set(fileRenames.map((pair) => pair.from));
+  const seenTargets = new Set();
+  const occupied = [];
+
+  for (const pair of fileRenames) {
+    if (seenTargets.has(pair.to)) {
+      throw new Error(`Duplicate migration bump destination: ${pair.to}`);
+    }
+
+    seenTargets.add(pair.to);
+
+    if (!sourceSet.has(pair.to) && existsSync(path.join(root, pair.to))) {
+      occupied.push(pair.to);
+    }
+  }
+
+  if (occupied.length > 0) {
+    throw new Error(
+      `Refusing to overwrite existing file(s): ${occupied.join(", ")}`,
+    );
+  }
+
   if (dryRun) {
     for (const pair of fileRenames) {
       log(`rename ${pair.from} -> ${pair.to}`);

@@ -309,4 +309,47 @@ describe("bumpMigrations", () => {
     );
     expect(applied.updatedFiles).toContain("tests/feature.test.ts");
   });
+
+  it("refuses to overwrite an existing unrelated destination file and leaves sources intact", () => {
+    const root = makeRepo({
+      "supabase/migrations/20270357366678_base.sql": "SELECT 1;\n",
+      "supabase/migrations/rollback_20270357366679_demo.sql":
+        "-- pre-existing rollback\nSELECT 99;\n",
+    });
+
+    runGit(root, "switch", "--quiet", "--create", "feature");
+    write(root, "supabase/migrations/20270357366677_demo.sql", "SELECT 77;\n");
+    write(
+      root,
+      "supabase/migrations/rollback_20270357366677_demo.sql",
+      "-- branch rollback\nSELECT 77;\n",
+    );
+    runGit(root, "add", "--all");
+    runGit(root, "commit", "--quiet", "--message=feature");
+
+    expect(() =>
+      bumpMigrations({ root, base: "develop", dryRun: true, log: () => {} }),
+    ).toThrow(/overwrite existing file/i);
+
+    expect(() =>
+      bumpMigrations({ root, base: "develop", log: () => {} }),
+    ).toThrow(/overwrite existing file/i);
+
+    expect(
+      readFileSync(
+        path.join(root, "supabase/migrations/rollback_20270357366679_demo.sql"),
+        "utf-8",
+      ),
+    ).toBe("-- pre-existing rollback\nSELECT 99;\n");
+    expect(
+      existsSync(
+        path.join(root, "supabase/migrations/20270357366677_demo.sql"),
+      ),
+    ).toBe(true);
+    expect(
+      existsSync(
+        path.join(root, "supabase/migrations/rollback_20270357366677_demo.sql"),
+      ),
+    ).toBe(true);
+  });
 });
