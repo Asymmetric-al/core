@@ -18,5 +18,5 @@
 | `tenant_guard.set_crm_party_kind(uuid, uuid[], text, text)`                              | DEFINER  | `tenant_guard` (owner), `authenticated` |
 | `public.set_crm_party_kind(uuid, uuid[], text, text)`                                    | INVOKER  | `postgres` (owner), `authenticated`     |
 
-`20270357472110_al570_organization_commands.sql` lets authorized staff create and edit organizations and contacts and document unknown party kinds.
+`20270357366706_al570_organization_commands.sql` lets authorized staff create and edit organizations and contacts and document unknown party kinds.
 Only the donor insert runs with owner rights. It checks the entered tenant and inserts the new organization's contact data without granting the guard access to the donor email column.

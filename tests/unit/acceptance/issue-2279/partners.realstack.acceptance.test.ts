@@ -35,10 +35,10 @@ describe.skipIf(!ADMIN_URL)("AL-2279 partner facts", () => {
         const add = (word: string) =>
           attempt(id, who, partner(id.TA, key, { type: word }));
 
-        const first = await add(String(type));
+        const first = await add(type);
         expect(first).toMatchObject({ code: null, r: { duplicate: false } });
         const { donorId, partyId } = created.parse(first.r);
-        await expect(add(String(type))).resolves.toMatchObject({
+        await expect(add(type)).resolves.toMatchObject({
           code: null,
           r: { donorId, partyId, duplicate: true },
         });
@@ -76,7 +76,7 @@ describe.skipIf(!ADMIN_URL)("AL-2279 partner facts", () => {
   );
 
   it("requires an explicit tenant match even when worker IDs are globally unique", async () => {
-    const reader = await db.query(
+    const reader = await db.query<{ prosrc: string }>(
       `select prosrc from pg_proc where oid = 'public.missionary_partner_kinds(uuid[])'::regprocedure`,
     );
 

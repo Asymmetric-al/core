@@ -67,7 +67,12 @@ describe.skipIf(!ADMIN_URL)("AL-2279 migration on a private database", () => {
   }
 
   async function catalog() {
-    const { rows } = await db.query(`
+    const { rows } = await db.query<{
+      obj_description: string | null;
+      pg_get_functiondef: string;
+      proacl: string[] | null;
+      proowner: number;
+    }>(`
       select pg_get_functiondef(p.oid), p.proowner, p.proacl, obj_description(p.oid, 'pg_proc')
         from pg_proc p join pg_namespace n on n.oid=p.pronamespace
        where n.nspname in ('private','tenant_guard','public') and p.prokind='f'

@@ -357,7 +357,7 @@ describe("the delete-comments command", () => {
       "scripts/lib/format-options.mts",
       "scripts/lib/invoked-directly.mjs",
       "scripts/lib/source-comments.mjs",
-      "tooling/eslint-config/no-comments.mjs",
+      "tooling/eslint-config/comment-classification.mjs",
       "tooling/eslint-config/reui-data-grid-exceptions.mjs",
       "tooling/eslint-config/ui-workspaces.mjs",
     ]) {

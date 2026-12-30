@@ -225,6 +225,10 @@ async function createEslintVerifyRepo() {
   const tempRoot = await createTempRepo("eslint-verify");
   await copyScript(tempRoot, "scripts/verify-eslint-config.mjs");
   await copyScript(tempRoot, "scripts/lib/oxlint-directives.mjs");
+  await copyScript(
+    tempRoot,
+    "tooling/eslint-config/comment-classification.mjs",
+  );
   await copyScript(tempRoot, "tooling/eslint-config/no-comments.mjs");
   await copyScript(tempRoot, "tooling/eslint-config/ui-workspaces.mjs");
   await copyScript(

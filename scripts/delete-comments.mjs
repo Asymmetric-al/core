@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import formatter from "../oxfmt.config.mts";
 import { SourceFormatError, formatSource } from "./lib/format-source.mts";
 
-import { inCommentBanScope } from "../tooling/eslint-config/no-comments.mjs";
+import { inCommentBanScope } from "../tooling/eslint-config/comment-classification.mjs";
 
 import {
   bannedIn,

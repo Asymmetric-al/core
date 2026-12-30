@@ -17,7 +17,7 @@
 -- if this returns true:
 --   SELECT EXISTS (SELECT FROM pg_catalog.pg_trigger WHERE tgrelid = 'public.donors'::regclass
 --     AND tgname = 'donors_guard_redirected_move');
--- Down: rollback_20270357472000_al2278_party_lifecycle.sql after the index.
+-- Down: rollback_20270357366702_al2278_party_lifecycle.sql after the index.
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';
