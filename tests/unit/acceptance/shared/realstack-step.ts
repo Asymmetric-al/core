@@ -1,10 +1,15 @@
 /** Semantic checks for real-database proofs. Each proof belongs to one blocking
  * database job and runs the named Vitest files on its migrated database. */
-import { existsSync, readdirSync, statSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 
 import { expect } from "vitest";
 
+import {
+  discoverProgramSuites,
+  parseShardSpec,
+  selectShardFiles,
+} from "../../../../scripts/github/run-realstack-shard.mjs";
 import { MIGRATION_JOBS, SEED_READY } from "../../helpers/migrate-jobs";
 import {
   loadWorkflowDocument,
@@ -17,7 +22,29 @@ export const CII = ".github/workflows/ci-integration.yml";
 /** The command every real-stack step runs, word by word. */
 export const VITEST_RUN = ["bun", "x", "vitest", "run"] as const;
 
+export const SHARD_RUNNER = [
+  "node",
+  "scripts/github/run-realstack-shard.mjs",
+] as const;
+
 export const ONE_FILE_AT_A_TIME = "--no-file-parallelism";
+
+const isShardRunnerWords = (words: readonly string[]): boolean =>
+  words.slice(0, SHARD_RUNNER.length).join(" ") === SHARD_RUNNER.join(" ");
+
+const parseShardRunner = (
+  words: readonly string[],
+): { shard: number; total: number } | undefined => {
+  if (!isShardRunnerWords(words) || words.length !== SHARD_RUNNER.length + 1) {
+    return undefined;
+  }
+
+  try {
+    return parseShardSpec(words[SHARD_RUNNER.length]);
+  } catch {
+    return undefined;
+  }
+};
 
 const runArguments = (words: readonly string[]): string[] => {
   const args = words.slice(VITEST_RUN.length);
@@ -163,6 +190,15 @@ export function runWords(step: WorkflowStep): string[] {
  */
 export function stepTestPaths(step: WorkflowStep): string[] {
   const words = runWords(step);
+  const shardRunner = parseShardRunner(words);
+
+  if (shardRunner) {
+    return selectShardFiles(
+      discoverProgramSuites(),
+      shardRunner.shard,
+      shardRunner.total,
+    );
+  }
 
   if (words.slice(0, VITEST_RUN.length).join(" ") !== VITEST_RUN.join(" ")) {
     return [];
@@ -283,61 +319,105 @@ export function realstackStepProblems(
   }
 
   const words = runWords(step);
-
-  if (words.slice(0, VITEST_RUN.length).join(" ") !== VITEST_RUN.join(" ")) {
-    problems.push(`${name}: run does not start with '${VITEST_RUN.join(" ")}'`);
-  }
-
-  // Everything after the command must be a plain test path or a glob of them.
-  // That rejects any shell operator, comment, quote, variable, redirect or
-  // other flag, so the step's exit status is vitest's own: nothing can
-  // swallow a failure.
-  if (oneFileAtATime) {
-    if (words[VITEST_RUN.length] !== ONE_FILE_AT_A_TIME) {
-      problems.push(
-        `${name}: run does not start with '${[...VITEST_RUN, ONE_FILE_AT_A_TIME].join(" ")}', so its files run in parallel`,
-      );
-    }
-
-    if (step.env && "VITEST_MAX_WORKERS" in step.env) {
-      problems.push(
-        `${name}: sets VITEST_MAX_WORKERS, which overrides ${ONE_FILE_AT_A_TIME}`,
-      );
-    }
-  }
-
-  const args = runArguments(words);
   const paths: string[] = [];
 
-  if (args.length === 0) {
-    problems.push(`${name}: names no test file`);
-  }
+  if (isShardRunnerWords(words)) {
+    const shardRunner = parseShardRunner(words);
 
-  for (const word of args) {
-    if (TEST_PATH.test(word)) {
-      // vitest treats each path as a filter, so a missing one is skipped silently.
-      if (!existsSync(path.resolve(word))) {
-        problems.push(`${name}: runs ${word}, which does not exist`);
+    if (shardRunner) {
+      if (oneFileAtATime) {
+        if (
+          !readFileSync(path.resolve(SHARD_RUNNER[1]), "utf-8").includes(
+            ONE_FILE_AT_A_TIME,
+          )
+        ) {
+          problems.push(
+            `${name}: ${SHARD_RUNNER[1]} does not pass ${ONE_FILE_AT_A_TIME}`,
+          );
+        }
+
+        if (step.env && "VITEST_MAX_WORKERS" in step.env) {
+          problems.push(
+            `${name}: sets VITEST_MAX_WORKERS, which overrides ${ONE_FILE_AT_A_TIME}`,
+          );
+        }
       }
 
-      paths.push(word);
-      continue;
+      const selected = selectShardFiles(
+        discoverProgramSuites(),
+        shardRunner.shard,
+        shardRunner.total,
+      );
+
+      if (selected.length === 0) {
+        problems.push(
+          `${name}: shard ${words[SHARD_RUNNER.length]} matches no file`,
+        );
+      }
+
+      paths.push(...selected);
+    } else {
+      problems.push(
+        `${name}: run must be '${SHARD_RUNNER.join(" ")} <shard>/<total>' with no extra arguments`,
+      );
+    }
+  } else {
+    if (words.slice(0, VITEST_RUN.length).join(" ") !== VITEST_RUN.join(" ")) {
+      problems.push(
+        `${name}: run does not start with '${VITEST_RUN.join(" ")}'`,
+      );
     }
 
-    const matches = expandGlob(word);
+    // Everything after the command must be a plain test path or a glob of them.
+    // That rejects any shell operator, comment, quote, variable, redirect or
+    // other flag, so the step's exit status is vitest's own: nothing can
+    // swallow a failure.
+    if (oneFileAtATime) {
+      if (words[VITEST_RUN.length] !== ONE_FILE_AT_A_TIME) {
+        problems.push(
+          `${name}: run does not start with '${[...VITEST_RUN, ONE_FILE_AT_A_TIME].join(" ")}', so its files run in parallel`,
+        );
+      }
 
-    if (matches === undefined) {
-      problems.push(`${name}: run carries '${word}', not a plain test path`);
-    } else if (matches.length === 0) {
-      // Bash then passes the pattern to vitest as text, a filter.
-      problems.push(`${name}: run carries '${word}', which matches no file`);
+      if (step.env && "VITEST_MAX_WORKERS" in step.env) {
+        problems.push(
+          `${name}: sets VITEST_MAX_WORKERS, which overrides ${ONE_FILE_AT_A_TIME}`,
+        );
+      }
     }
 
-    for (const match of matches ?? []) {
-      if (TEST_PATH.test(match)) {
-        paths.push(match);
-      } else {
-        problems.push(`${name}: '${word}' matches ${match}, not a test path`);
+    const args = runArguments(words);
+
+    if (args.length === 0) {
+      problems.push(`${name}: names no test file`);
+    }
+
+    for (const word of args) {
+      if (TEST_PATH.test(word)) {
+        // vitest treats each path as a filter, so a missing one is skipped silently.
+        if (!existsSync(path.resolve(word))) {
+          problems.push(`${name}: runs ${word}, which does not exist`);
+        }
+
+        paths.push(word);
+        continue;
+      }
+
+      const matches = expandGlob(word);
+
+      if (matches === undefined) {
+        problems.push(`${name}: run carries '${word}', not a plain test path`);
+      } else if (matches.length === 0) {
+        // Bash then passes the pattern to vitest as text, a filter.
+        problems.push(`${name}: run carries '${word}', which matches no file`);
+      }
+
+      for (const match of matches ?? []) {
+        if (TEST_PATH.test(match)) {
+          paths.push(match);
+        } else {
+          problems.push(`${name}: '${word}' matches ${match}, not a test path`);
+        }
       }
     }
   }

@@ -85,6 +85,7 @@ const LATER_SUPPORT_MIGRATIONS = [
   "20270357366678_al2564_xlsx_files.sql",
   "20270357366679_al3339_inbound_dispatch_order.sql",
   "20270357366680_al3339_inbound_staff_recovery.sql",
+  "20270357366686_al2899_case_files.sql",
   "20270357366696_al2567_plan_edits.sql",
   "20270357366697_al2543_import_rights.sql",
   "20270357366698_al2569_review_and_filing.sql",
@@ -113,6 +114,14 @@ async function reapplyLaterSupport(db: Client, summary: string) {
   for (const file of LATER_SUPPORT_MIGRATIONS) {
     await db.query(extractTransactionBody(`supabase/migrations/${file}`));
   }
+}
+
+async function caseLogDefinition(db: Client) {
+  const answer = await db.query(
+    "SELECT pg_catalog.pg_get_functiondef('tenant_guard.sealed_care_case_log(uuid,uuid,timestamptz,uuid)'::regprocedure) AS definition",
+  );
+
+  return readText(readColumn(answer.rows[0], "definition"));
 }
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires the migrate database", () =>
@@ -522,6 +531,7 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     it("executes stacked Wave 3 Down -> #3129 Down -> #3128 Down -> #3128 Up -> #3129 Up -> Wave 3 Up round-trip cleanly inside one rolled-back transaction", async () => {
+      const caseLog = await caseLogDefinition(db);
       const summary = await rollBackLaterSupport(db);
       await db.query(extractDownSql(WAVE3_MIGRATION));
       await db.query(extractDownSql(PR2_MIGRATION));
@@ -530,6 +540,7 @@ describe.skipIf(!ADMIN_URL)(
       await db.query(extractTransactionBody(PR2_MIGRATION));
       await db.query(extractTransactionBody(WAVE3_MIGRATION));
       await reapplyLaterSupport(db, summary);
+      await expect(caseLogDefinition(db)).resolves.toBe(caseLog);
       await expect(wave3PolicyName(db)).resolves.toEqual([
         "tenant_guard_dispatch_insert_allowlist",
       ]);

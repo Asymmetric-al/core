@@ -1,5 +1,11 @@
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
@@ -17,6 +23,7 @@ import {
 import type { EvalContext, ExprNode, ExprValue } from "./github-expression";
 import { isBoolean, isNumber, isObject, isString } from "./workflow-values";
 import { MIGRATION_JOBS, PROGRAM_SHARDS, SEED_READY } from "./migrate-jobs";
+import { REAL_DATABASE_TEST } from "../../../scripts/github/run-realstack-shard.mjs";
 import { validateCiGate } from "../../../scripts/verify/ci-build-policy.mjs";
 
 const stringOrList = z.union([z.string(), z.array(z.string())]);
@@ -742,14 +749,61 @@ export const MODELLED_KEYS_BY_JOB: JobKeyPolicies = {
   },
 };
 
-type StepBodies = Record<
-  string,
-  {
-    index: number;
-    run: string;
-    env: Readonly<Record<string, string>>;
+const TENANT_ISOLATION_PREFIX = "bun x vitest run --no-file-parallelism ";
+
+const TENANT_ISOLATION_ANCHORS = [
+  "tests/unit/acceptance/issue-2250/tenant-guard.realstack.acceptance.test.ts",
+  "tests/unit/acceptance/issue-2256/person-anchor.realstack.acceptance.test.ts",
+] as const;
+
+export function validateTenantIsolationRun(run: string): string | null {
+  const normalized = run.replaceAll(/\\\r?\n/g, "").trim();
+
+  if (normalized.includes("\n")) {
+    return "run spans several lines";
   }
->;
+
+  if (!normalized.startsWith(TENANT_ISOLATION_PREFIX)) {
+    return `run does not start with ${JSON.stringify(TENANT_ISOLATION_PREFIX.trim())}`;
+  }
+
+  const files = normalized
+    .slice(TENANT_ISOLATION_PREFIX.length)
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
+
+  if (files.length === 0) {
+    return "run names no test files";
+  }
+
+  for (const file of files) {
+    if (!REAL_DATABASE_TEST.test(file)) {
+      return `run carries ${JSON.stringify(file)}, not a plain real-database test path`;
+    }
+
+    if (!existsSync(path.resolve(file))) {
+      return `run names ${file}, which does not exist`;
+    }
+  }
+
+  for (const anchor of TENANT_ISOLATION_ANCHORS) {
+    if (!files.includes(anchor)) {
+      return `run omits required anchor suite ${anchor}`;
+    }
+  }
+
+  return null;
+}
+
+type StepBody = {
+  index: number;
+  run?: string;
+  validateRun?: (run: string) => string | null;
+  env: Readonly<Record<string, string>>;
+};
+
+type StepBodies = Record<string, StepBody>;
 
 interface DatabaseStepBodies {
   readonly [id: string]: StepBodies;
@@ -782,7 +836,7 @@ export const PINNED_STEP_BODIES: DatabaseStepBodies = {
     },
     "name:Verify tenant isolation (real stack)": {
       index: 16,
-      run: "bun x vitest run --no-file-parallelism tests/unit/acceptance/issue-2250/tenant-guard.realstack.acceptance.test.ts tests/unit/acceptance/issue-2256/person-anchor.realstack.acceptance.test.ts tests/unit/acceptance/issue-2260/donor-feed-preferences.realstack.acceptance.test.ts tests/unit/acceptance/issue-2258/current-user-assignments.realstack.acceptance.test.ts tests/unit/acceptance/issue-2312/public-reads.realstack.acceptance.test.ts tests/unit/acceptance/issue-2402/crm-table-preferences.realstack.acceptance.test.ts tests/unit/acceptance/database-guards/definer-tenant-scope.realstack.acceptance.test.ts tests/unit/acceptance/database-guards/foreign-id-sweep.realstack.acceptance.test.ts tests/unit/acceptance/database-guards/tenant-table-sweep.realstack.acceptance.test.ts tests/unit/acceptance/database-guards/money-receipt-intake-triggers.realstack.acceptance.test.ts tests/unit/acceptance/issue-3013/dispatch-outcome-command.realstack.acceptance.test.ts tests/unit/acceptance/issue-2543/import-rights.realstack.acceptance.test.ts tests/unit/acceptance/issue-2546/storage-contract.realstack.acceptance.test.ts tests/unit/acceptance/issue-2547/chunk-lease.realstack.acceptance.test.ts tests/unit/acceptance/issue-2552/import-switches.realstack.acceptance.test.ts tests/unit/acceptance/issue-2553/acting-person.realstack.acceptance.test.ts tests/unit/acceptance/issue-2554/source-namespaces.realstack.acceptance.test.ts tests/unit/acceptance/issue-2557/import-records.realstack.acceptance.test.ts tests/unit/acceptance/issue-2557/import-job.realstack.acceptance.test.ts tests/unit/acceptance/issue-2561/review.realstack.acceptance.test.ts tests/unit/acceptance/issue-2567/corrections.realstack.acceptance.test.ts tests/unit/acceptance/issue-2570/held.realstack.acceptance.test.ts tests/unit/acceptance/issue-2559/overrides.realstack.acceptance.test.ts tests/unit/acceptance/issue-2555/sweep.realstack.acceptance.test.ts tests/unit/acceptance/issue-2555/dates.realstack.acceptance.test.ts tests/unit/acceptance/issue-2555/guard.realstack.acceptance.test.ts tests/unit/acceptance/issue-2555/races.realstack.acceptance.test.ts tests/unit/acceptance/issue-2555/runs.realstack.acceptance.test.ts tests/unit/acceptance/issue-2555/legal-hold.realstack.acceptance.test.ts tests/unit/acceptance/issue-2569/matching.realstack.acceptance.test.ts tests/unit/acceptance/issue-2569/live-matching.realstack.acceptance.test.ts tests/unit/acceptance/issue-2568/add-only.realstack.acceptance.test.ts tests/unit/acceptance/issue-2259/fire-time.realstack.acceptance.test.ts tests/unit/acceptance/issue-2558/import-files.realstack.acceptance.test.ts tests/unit/acceptance/issue-2558/file-step.realstack.acceptance.test.ts tests/unit/acceptance/issue-2564/sheets.realstack.acceptance.test.ts tests/unit/acceptance/issue-2571/confirm.realstack.acceptance.test.ts tests/unit/acceptance/issue-2571/one-heavy-job.realstack.acceptance.test.ts tests/unit/acceptance/issue-2560/rights.realstack.acceptance.test.ts tests/unit/acceptance/issue-2576/every-end.realstack.acceptance.test.ts tests/unit/acceptance/issue-2437/private-file-store.realstack.acceptance.test.ts",
+      validateRun: validateTenantIsolationRun,
       env: { TENANT_GUARD_IT_ADMIN_DATABASE_URL: `\${{ env.DATABASE_URL }}` },
     },
     "name:Verify authz EXECUTE grants (real stack)": {
@@ -812,12 +866,12 @@ export const PINNED_STEP_BODIES: DatabaseStepBodies = {
     },
   },
   ...Object.fromEntries(
-    PROGRAM_SHARDS.map(({ shard, files }) => [
+    PROGRAM_SHARDS.map(({ shard, run }) => [
       `migrate-program-${shard}`,
       {
         [`name:Verify AL-2671 program suites, shard ${shard} (real stack)`]: {
           index: 12,
-          run: `bun x vitest run --no-file-parallelism ${files}`,
+          run,
           env: {
             TENANT_GUARD_IT_ADMIN_DATABASE_URL: `\${{ env.DATABASE_URL }}`,
           },
@@ -1263,10 +1317,25 @@ export function modelledKeyProblems(
         );
       }
 
-      if (body && (!isString(step.run) || step.run.trim() !== body.run)) {
+      if (
+        body?.run !== undefined &&
+        (!isString(step.run) || step.run.trim() !== body.run)
+      ) {
         throw new Error(
           `Step ${index} (${role}) ${JSON.stringify(identity)} of job '${jobId}' is not modelled (run differs from the pinned body ${JSON.stringify(body.run)})`,
         );
+      }
+
+      if (body?.validateRun !== undefined) {
+        const reason = isString(step.run)
+          ? body.validateRun(step.run)
+          : "missing run command";
+
+        if (reason !== null) {
+          throw new Error(
+            `Step ${index} (${role}) ${JSON.stringify(identity)} of job '${jobId}' is not modelled (${reason})`,
+          );
+        }
       }
     }),
   );

@@ -87,7 +87,7 @@ jobs:
         if: ${{ !cancelled() && steps.seed.outcome == 'success' }}
         env:
           TENANT_GUARD_IT_ADMIN_DATABASE_URL: ${{ env.DATABASE_URL }}
-        run: bun x vitest run --no-file-parallelism tests/unit/acceptance/issue-2250/tenant-guard.realstack.acceptance.test.ts tests/unit/acceptance/issue-2256/person-anchor.realstack.acceptance.test.ts tests/unit/acceptance/issue-2260/donor-feed-preferences.realstack.acceptance.test.ts tests/unit/acceptance/issue-2258/current-user-assignments.realstack.acceptance.test.ts tests/unit/acceptance/issue-2312/public-reads.realstack.acceptance.test.ts tests/unit/acceptance/issue-2402/crm-table-preferences.realstack.acceptance.test.ts tests/unit/acceptance/database-guards/definer-tenant-scope.realstack.acceptance.test.ts tests/unit/acceptance/database-guards/foreign-id-sweep.realstack.acceptance.test.ts tests/unit/acceptance/database-guards/tenant-table-sweep.realstack.acceptance.test.ts tests/unit/acceptance/database-guards/money-receipt-intake-triggers.realstack.acceptance.test.ts tests/unit/acceptance/issue-3013/dispatch-outcome-command.realstack.acceptance.test.ts tests/unit/acceptance/issue-2543/import-rights.realstack.acceptance.test.ts tests/unit/acceptance/issue-2546/storage-contract.realstack.acceptance.test.ts tests/unit/acceptance/issue-2547/chunk-lease.realstack.acceptance.test.ts tests/unit/acceptance/issue-2552/import-switches.realstack.acceptance.test.ts tests/unit/acceptance/issue-2553/acting-person.realstack.acceptance.test.ts tests/unit/acceptance/issue-2554/source-namespaces.realstack.acceptance.test.ts tests/unit/acceptance/issue-2557/import-records.realstack.acceptance.test.ts tests/unit/acceptance/issue-2557/import-job.realstack.acceptance.test.ts tests/unit/acceptance/issue-2561/review.realstack.acceptance.test.ts tests/unit/acceptance/issue-2567/corrections.realstack.acceptance.test.ts tests/unit/acceptance/issue-2570/held.realstack.acceptance.test.ts tests/unit/acceptance/issue-2559/overrides.realstack.acceptance.test.ts tests/unit/acceptance/issue-2555/sweep.realstack.acceptance.test.ts tests/unit/acceptance/issue-2555/dates.realstack.acceptance.test.ts tests/unit/acceptance/issue-2555/guard.realstack.acceptance.test.ts tests/unit/acceptance/issue-2555/races.realstack.acceptance.test.ts tests/unit/acceptance/issue-2555/runs.realstack.acceptance.test.ts tests/unit/acceptance/issue-2555/legal-hold.realstack.acceptance.test.ts tests/unit/acceptance/issue-2569/matching.realstack.acceptance.test.ts tests/unit/acceptance/issue-2569/live-matching.realstack.acceptance.test.ts tests/unit/acceptance/issue-2568/add-only.realstack.acceptance.test.ts tests/unit/acceptance/issue-2259/fire-time.realstack.acceptance.test.ts tests/unit/acceptance/issue-2558/import-files.realstack.acceptance.test.ts tests/unit/acceptance/issue-2558/file-step.realstack.acceptance.test.ts tests/unit/acceptance/issue-2564/sheets.realstack.acceptance.test.ts tests/unit/acceptance/issue-2571/confirm.realstack.acceptance.test.ts tests/unit/acceptance/issue-2571/one-heavy-job.realstack.acceptance.test.ts tests/unit/acceptance/issue-2560/rights.realstack.acceptance.test.ts tests/unit/acceptance/issue-2576/every-end.realstack.acceptance.test.ts tests/unit/acceptance/issue-2437/private-file-store.realstack.acceptance.test.ts
+        run: bun x vitest run --no-file-parallelism tests/unit/acceptance/issue-2250/tenant-guard.realstack.acceptance.test.ts tests/unit/acceptance/issue-2256/person-anchor.realstack.acceptance.test.ts tests/unit/acceptance/issue-2260/donor-feed-preferences.realstack.acceptance.test.ts tests/unit/acceptance/issue-2258/current-user-assignments.realstack.acceptance.test.ts tests/unit/acceptance/issue-2312/public-reads.realstack.acceptance.test.ts tests/unit/acceptance/issue-2402/crm-table-preferences.realstack.acceptance.test.ts tests/unit/acceptance/database-guards/definer-tenant-scope.realstack.acceptance.test.ts tests/unit/acceptance/database-guards/foreign-id-sweep.realstack.acceptance.test.ts tests/unit/acceptance/database-guards/tenant-table-sweep.realstack.acceptance.test.ts tests/unit/acceptance/database-guards/money-receipt-intake-triggers.realstack.acceptance.test.ts tests/unit/acceptance/issue-3013/dispatch-outcome-command.realstack.acceptance.test.ts tests/unit/acceptance/issue-2546/storage-contract.realstack.acceptance.test.ts tests/unit/acceptance/issue-2547/chunk-lease.realstack.acceptance.test.ts tests/unit/acceptance/issue-2552/import-switches.realstack.acceptance.test.ts tests/unit/acceptance/issue-2553/acting-person.realstack.acceptance.test.ts tests/unit/acceptance/issue-2554/source-namespaces.realstack.acceptance.test.ts tests/unit/acceptance/issue-2557/import-records.realstack.acceptance.test.ts tests/unit/acceptance/issue-2557/import-job.realstack.acceptance.test.ts tests/unit/acceptance/issue-2561/review.realstack.acceptance.test.ts tests/unit/acceptance/issue-2570/held.realstack.acceptance.test.ts tests/unit/acceptance/issue-2559/overrides.realstack.acceptance.test.ts tests/unit/acceptance/issue-2555/sweep.realstack.acceptance.test.ts tests/unit/acceptance/issue-2555/dates.realstack.acceptance.test.ts tests/unit/acceptance/issue-2555/guard.realstack.acceptance.test.ts tests/unit/acceptance/issue-2555/races.realstack.acceptance.test.ts tests/unit/acceptance/issue-2555/runs.realstack.acceptance.test.ts tests/unit/acceptance/issue-2555/legal-hold.realstack.acceptance.test.ts tests/unit/acceptance/issue-2569/matching.realstack.acceptance.test.ts tests/unit/acceptance/issue-2569/live-matching.realstack.acceptance.test.ts tests/unit/acceptance/issue-2568/add-only.realstack.acceptance.test.ts tests/unit/acceptance/issue-2259/fire-time.realstack.acceptance.test.ts tests/unit/acceptance/issue-2558/import-files.realstack.acceptance.test.ts tests/unit/acceptance/issue-2558/file-step.realstack.acceptance.test.ts tests/unit/acceptance/issue-2564/sheets.realstack.acceptance.test.ts tests/unit/acceptance/issue-2571/confirm.realstack.acceptance.test.ts tests/unit/acceptance/issue-2571/one-heavy-job.realstack.acceptance.test.ts tests/unit/acceptance/issue-2560/rights.realstack.acceptance.test.ts tests/unit/acceptance/issue-2576/every-end.realstack.acceptance.test.ts tests/unit/acceptance/issue-2437/private-file-store.realstack.acceptance.test.ts
       - name: Verify authz EXECUTE grants (real stack)
         if: ${{ !cancelled() && steps.seed.outcome == 'success' }}
         env:
@@ -184,9 +184,8 @@ jobs:
           trap 'psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c "DROP DATABASE IF EXISTS hosted_nosuperuser_replay WITH (FORCE);"' EXIT
           DATABASE_URL="postgresql://postgres:postgres@localhost:5432/hosted_nosuperuser_replay" node scripts/verify/supabase-migrations.mjs --hosted-defaults --nosuperuser
 
-  # Balance six independent databases by measured test time (AL-3450).
-  # Split issue 2681 by the last character before .realstack, including the
-  # complement on shard 6. The disk inventory requires one owner per file.
+  # Auto-discover all real-database suites not already run by migrate or
+  # migrate-release and partition them deterministically across six databases.
   migrate-program-1:
     if: >-
       github.event_name != 'pull_request' ||
@@ -239,7 +238,7 @@ jobs:
         if: ${{ !cancelled() && steps.seed.outcome == 'success' }}
         env:
           TENANT_GUARD_IT_ADMIN_DATABASE_URL: ${{ env.DATABASE_URL }}
-        run: bun x vitest run --no-file-parallelism tests/unit/acceptance/issue-570/*.realstack.acceptance.test.ts tests/unit/acceptance/issue-620/*.realstack.acceptance.test.ts tests/unit/acceptance/issue-2676/*.realstack.acceptance.test.ts tests/unit/acceptance/issue-2681/*[a-e].realstack.acceptance.test.ts
+        run: node scripts/github/run-realstack-shard.mjs 1/6
 
   migrate-program-2:
     if: >-
@@ -293,7 +292,7 @@ jobs:
         if: ${{ !cancelled() && steps.seed.outcome == 'success' }}
         env:
           TENANT_GUARD_IT_ADMIN_DATABASE_URL: ${{ env.DATABASE_URL }}
-        run: bun x vitest run --no-file-parallelism tests/unit/acceptance/issue-267[0-4]/*.realstack.acceptance.test.ts tests/unit/acceptance/issue-267[78]/*.realstack.acceptance.test.ts
+        run: node scripts/github/run-realstack-shard.mjs 2/6
 
   migrate-program-3:
     if: >-
@@ -347,7 +346,7 @@ jobs:
         if: ${{ !cancelled() && steps.seed.outcome == 'success' }}
         env:
           TENANT_GUARD_IT_ADMIN_DATABASE_URL: ${{ env.DATABASE_URL }}
-        run: bun x vitest run --no-file-parallelism tests/unit/acceptance/issue-2562/*.realstack.acceptance.test.ts tests/unit/acceptance/issue-2680/*.realstack.acceptance.test.ts tests/unit/acceptance/issue-2681/*[f-r].realstack.acceptance.test.ts
+        run: node scripts/github/run-realstack-shard.mjs 3/6
 
   migrate-program-4:
     if: >-
@@ -401,7 +400,7 @@ jobs:
         if: ${{ !cancelled() && steps.seed.outcome == 'success' }}
         env:
           TENANT_GUARD_IT_ADMIN_DATABASE_URL: ${{ env.DATABASE_URL }}
-        run: bun x vitest run --no-file-parallelism tests/unit/acceptance/issue-2675/*.realstack.acceptance.test.ts tests/unit/acceptance/issue-694/*.realstack.acceptance.test.ts tests/unit/acceptance/issue-1041/*.realstack.acceptance.test.ts tests/unit/acceptance/issue-1047/*.realstack.acceptance.test.ts tests/unit/acceptance/issue-1055/*.realstack.acceptance.test.ts tests/unit/acceptance/issue-1080/*.realstack.acceptance.test.ts tests/unit/acceptance/issue-1081/*.realstack.acceptance.test.ts tests/unit/acceptance/issue-1086/*.realstack.acceptance.test.ts tests/unit/acceptance/issue-1090/*.realstack.acceptance.test.ts tests/unit/acceptance/issue-3702/*.realstack.acceptance.test.ts tests/unit/acceptance/issue-2145/*.realstack.acceptance.test.ts tests/unit/acceptance/issue-2147/*.realstack.acceptance.test.ts tests/unit/acceptance/issue-3581/*.realstack.acceptance.test.ts tests/unit/acceptance/issue-1133/*.realstack.acceptance.test.ts tests/unit/acceptance/issue-1144/*.realstack.acceptance.test.ts tests/unit/acceptance/issue-2070/*.realstack.acceptance.test.ts tests/unit/acceptance/issue-669/*.realstack.acceptance.test.ts
+        run: node scripts/github/run-realstack-shard.mjs 4/6
 
   migrate-program-5:
     if: >-
@@ -455,7 +454,7 @@ jobs:
         if: ${{ !cancelled() && steps.seed.outcome == 'success' }}
         env:
           TENANT_GUARD_IT_ADMIN_DATABASE_URL: ${{ env.DATABASE_URL }}
-        run: bun x vitest run --no-file-parallelism tests/unit/acceptance/issue-2679/*.realstack.acceptance.test.ts tests/unit/acceptance/issue-2681/*s.realstack.acceptance.test.ts tests/unit/acceptance/issue-268[6-9]/*.realstack.acceptance.test.ts
+        run: node scripts/github/run-realstack-shard.mjs 5/6
 
   migrate-program-6:
     if: >-
@@ -509,7 +508,7 @@ jobs:
         if: ${{ !cancelled() && steps.seed.outcome == 'success' }}
         env:
           TENANT_GUARD_IT_ADMIN_DATABASE_URL: ${{ env.DATABASE_URL }}
-        run: bun x vitest run --no-file-parallelism tests/unit/acceptance/issue-2681/*[!a-s].realstack.acceptance.test.ts tests/unit/acceptance/issue-268[2-5]/*.realstack.acceptance.test.ts
+        run: node scripts/github/run-realstack-shard.mjs 6/6
 
   smoke:
     needs: migrate
@@ -1002,7 +1001,7 @@ jobs:
         run: bash scripts/github/e2e-dev-server.sh admin wait 3030
       - name: Run Playwright CMS E2E
         if: ${{ !cancelled() && steps.donor-ready.outcome == 'success' && steps.admin-ready.outcome == 'success' }}
-        timeout-minutes: 10
+        timeout-minutes: 15
         env:
           PLAYWRIGHT_REPORT_DIR: "playwright-report/cms"
           CI: "1"

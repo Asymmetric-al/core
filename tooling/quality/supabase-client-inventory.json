@@ -14214,6 +14214,15 @@
     "database": "generated"
   },
   {
+    "file": "tests/unit/acceptance/issue-2677/case-files.postgrest.acceptance.test.ts",
+    "scope": "test",
+    "line": 234,
+    "column": 23,
+    "kind": "call",
+    "name": "createBearerSessionClient",
+    "database": "generated"
+  },
+  {
     "file": "tests/unit/acceptance/issue-2677/crm-directory.realstack.acceptance.test.ts",
     "scope": "test",
     "line": 93,
@@ -14474,10 +14483,10 @@
     "database": "generated"
   },
   {
-    "file": "tests/unit/acceptance/issue-2677/sealed-care.postgrest.acceptance.test.ts",
-    "scope": "test",
-    "line": 204,
-    "column": 22,
+    "file": "tests/unit/acceptance/issue-2677/sealed-care.postgrest-fixture.ts",
+    "scope": "fixture",
+    "line": 169,
+    "column": 20,
     "kind": "factory",
     "name": "createClient",
     "database": "generated",
