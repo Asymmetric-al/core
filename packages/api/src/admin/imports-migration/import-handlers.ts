@@ -1,9 +1,11 @@
 import type { Json, JsonObject } from "@asym/database/types";
+import { offeredBlankTokens } from "@asym/lib/import/cells";
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 import { z } from "zod";
 
 import { ensureJsonBody } from "../../shared/http-errors";
+import { hasToken } from "./column-labels";
 import type { ColumnView } from "./column-views";
 import type { AccessSubject } from "./data-tools-access";
 import { SEARCH_HEADER, separatorSchema } from "./import-answers";
@@ -78,19 +80,6 @@ const fileTypeSchema = z
   .string()
   .transform((name) => name.split(".").at(-1)?.toLowerCase())
   .pipe(z.enum(["csv", "tsv", "txt", "xlsx"]));
-
-interface JobResults {
-  buildPlan: JobResult;
-  readAgain: JobResult;
-  confirm: ConfirmResult;
-}
-
-type JobCommands = {
-  readonly [Name in keyof JobResults]: (
-    asked: ImportRequest,
-    given: JsonObject,
-  ) => Promise<JobResults[Name]>;
-};
 
 type Refusable =
   | CommandResult
@@ -175,24 +164,27 @@ type ShownMapping = NonNullable<
 >;
 
 function shownColumn(
-  { header, dates, blankTokens, rules, ...column }: ColumnView,
+  { header, dates, rules, examples, ...column }: ColumnView,
   hidden: boolean,
+  offered: readonly string[],
 ): ShownMapping["columns"][number] {
   const override = rules?.override;
 
   return {
     ...column,
-    header: hidden && column.proposed === null ? "" : header,
+    header: hidden && column.proposedAs !== "same_name" ? "" : header,
+    examples: hidden ? [] : [...(examples ?? [])],
     dates: dates && {
       ...dates,
       choices: dates.choices.map((choice) =>
         hidden ? { ...choice, cell: null, reads: null } : { ...choice },
       ),
     },
-    blankTokens: blankTokens && [...blankTokens],
     rules: rules && {
       ...rules,
-      blankTokens: rules.blankTokens && [...rules.blankTokens],
+      blankTokens: rules.blankTokens?.filter(
+        (token) => !hidden || hasToken(offered, token),
+      ),
       override: override && {
         ...override,
         reason: hidden ? null : override.reason,
@@ -202,15 +194,28 @@ function shownColumn(
 }
 
 const shownMapping = (
-  mapping: NonNullable<ImportView["prepared"]>["mapping"],
+  { mapping, fields }: NonNullable<ImportView["prepared"]>,
   hidden: boolean,
-): ShownMapping | null =>
-  mapping === undefined
-    ? null
-    : {
-        ...mapping,
-        columns: mapping.columns.map((column) => shownColumn(column, hidden)),
-      };
+): ShownMapping | null => {
+  if (mapping === undefined) {
+    return null;
+  }
+
+  const offered = new Map(
+    fields.map((field) => [field.key, field.blankTokens]),
+  );
+
+  return {
+    ...mapping,
+    columns: mapping.columns.map((column) =>
+      shownColumn(
+        column,
+        hidden,
+        offered.get(column.field ?? "") ?? offeredBlankTokens("text"),
+      ),
+    ),
+  };
+};
 
 function shownFile(
   { file, fileName }: NonNullable<ImportView["prepared"]>,
@@ -241,6 +246,10 @@ function shownImport(
     check,
     whatChanged,
     overrides,
+    leftOut,
+    notWritten,
+    cannotConfirm,
+    confirmNote,
     ...view
   }: ImportView,
   hidden: boolean,
@@ -256,8 +265,16 @@ function shownImport(
     groups: [...groups],
     overrides: overrides.map((override) => ({
       ...override,
+      header: shown(override.header),
       reason: shown(override.reason),
     })),
+    leftOut: leftOut.map((column) => ({
+      ...column,
+      header: shown(column.header),
+    })),
+    notWritten: [...notWritten],
+    cannotConfirm: cannotConfirm ?? null,
+    confirmNote: confirmNote ?? null,
     plan:
       plan === undefined
         ? null
@@ -281,8 +298,12 @@ function shownImport(
         ? null
         : {
             file: shownFile(prepared, hidden),
-            mapping: shownMapping(prepared.mapping, hidden),
-            fields: [...prepared.fields],
+            mapping: shownMapping(prepared, hidden),
+            fields: prepared.fields.map((field) => ({
+              ...field,
+              blankTokens: [...field.blankTokens],
+            })),
+            lockedFields: [...prepared.lockedFields],
             ...(prepared.sources !== undefined && {
               sources: {
                 fields: [...prepared.sources.fields],
@@ -373,18 +394,26 @@ export function createImportHandlers({
       const importId = foundImport(asked.request);
       const given = await givenIn(asked.request);
 
-      return savedAs(await commands[command](asked, { ...given, importId }));
+      const target = { ...given, importId };
+
+      return savedAs(
+        command === "confirmColumns"
+          ? await commands.confirmColumns(
+              asked,
+              target,
+              await hidesValues(asked.request, asked.subject),
+            )
+          : await commands[command](asked, target),
+      );
     };
 
-  const jobs: JobCommands = commands;
-
-  const startJob = async <Name extends keyof JobResults>(
-    asked: ImportRequest,
-    command: Name,
-  ): Promise<Exclude<JobResults[Name], Refused>> => {
-    const importId = foundImport(asked.request);
-    const given = await givenIn(asked.request);
-    const started = await jobs[command](asked, { ...given, importId });
+  const startJob = async <Result extends JobResult>(
+    request: NextRequest,
+    start: (given: JsonObject) => Promise<Result>,
+  ): Promise<Exclude<Result, Refused>> => {
+    const importId = foundImport(request);
+    const given = await givenIn(request);
+    const started = await start({ ...given, importId });
 
     requireAccepted(started);
 
@@ -494,7 +523,12 @@ export function createImportHandlers({
     },
 
     async readAgain(asked: ImportRequest): Promise<NextResponse> {
-      return savedAs(await startJob(asked, "readAgain"));
+      return savedAs(
+        await startJob(
+          asked.request,
+          async (given) => await commands.readAgain(asked, given),
+        ),
+      );
     },
 
     letters: change("confirmLetters"),
@@ -580,11 +614,19 @@ export function createImportHandlers({
     },
 
     async plan(asked: ImportRequest): Promise<NextResponse> {
-      return savedAs(await startJob(asked, "buildPlan"));
+      return savedAs(
+        await startJob(
+          asked.request,
+          async (given) => await commands.buildPlan(asked, given),
+        ),
+      );
     },
 
-    async confirm(asked: ImportRequest): Promise<NextResponse> {
-      const confirmed = await startJob(asked, "confirm");
+    async confirm(asked: ReviewRequest): Promise<NextResponse> {
+      const confirmed = await startJob(
+        asked.request,
+        async (given) => await commands.confirm(asked, given),
+      );
 
       return answerWith({
         ...savedImport(confirmed),

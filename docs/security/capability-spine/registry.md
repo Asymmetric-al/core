@@ -45,6 +45,8 @@ error. Keys match `^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$`. Every entry carries
 | `field_accounts.view`                    | field_accounts      | Phase 21, P21-02 (AL-1134)           |
 | `field_accounts.view_assignments`        | field_accounts      | Phase 21, P21-04 (AL-1136)           |
 | `field_accounts.manage_assignments`      | field_accounts      | Phase 21, P21-04 (AL-1136)           |
+| `field_accounts.manage_people`           | field_accounts      | Phase 21, P21-05 (AL-1137)           |
+| `field_accounts.view_own`                | field_accounts      | Phase 21, P21-05 (AL-1137)           |
 | `crm.gift_history.manage_view_defaults`  | crm                 | `ContributionCapability`             |
 | `admin.dashboard.access`                 | admin               | `StaffCapability` (retired)          |
 | `admin.crm.manage`                       | admin               | `StaffCapability` (retired)          |
@@ -88,7 +90,7 @@ reproduces the incumbent tiers less the retired CRM posting atom (3 / 5 / 8 /
 | `finance_staff`         | `donor_care` + `apply_corrections`, `manage_receipts`                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | `finance_approver`      | `finance_staff` + `approve_corrections`, `run_refunds`, `use_provider_actions`                                                                                                                                                                                                                                                                                                                                                                                                          |
 | `contribution_admin`    | `finance_approver` + `manage_settings`, `crm.gift_history.manage_view_defaults`                                                                                                                                                                                                                                                                                                                                                                                                         |
-| `staff_finance`         | `web_studio.edit`, `updates.review` + `finance_staff` + `accounting.view`, `accounting.manage_setup`, `accounting.confirm_policy`, `accounting.release`, `accounting.adjust_closed_periods`, `field_accounts.view`, `field_accounts.view_assignments`, `field_accounts.manage_assignments`                                                                                                                                                                                              |
+| `staff_finance`         | `web_studio.edit`, `updates.review` + `finance_staff` + `accounting.view`, `accounting.manage_setup`, `accounting.confirm_policy`, `accounting.release`, `accounting.adjust_closed_periods`, `field_accounts.view`, `field_accounts.view_assignments`, `field_accounts.manage_assignments`, `field_accounts.manage_people`                                                                                                                                                              |
 | `staff_mobilizer`       | `web_studio.edit`, `updates.review` + `donor_care`                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | `staff_development`     | `web_studio.edit`, `updates.review` + `donor_care` + `web_studio.publish`                                                                                                                                                                                                                                                                                                                                                                                                               |
 | `staff_hr`              | `web_studio.edit`, `updates.review` + `donor_care`                                                                                                                                                                                                                                                                                                                                                                                                                                      |
@@ -98,6 +100,7 @@ reproduces the incumbent tiers less the retired CRM posting atom (3 / 5 / 8 /
 | `permissions_proposer`  | `permissions_viewer` + `permissions.propose_widening`                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | `permissions_approver`  | `permissions_proposer` + `permissions.approve_widening`; held by no subject until Phase 12                                                                                                                                                                                                                                                                                                                                                                                              |
 | `missionary_partners`   | `partners.add`; held by `member:missionary` alone, never by a staff subject or `tenant_admin`                                                                                                                                                                                                                                                                                                                                                                                           |
+| `missionary_support`    | `field_accounts.view_own`; held by `member:missionary` alone, never by a staff subject or `tenant_admin`                                                                                                                                                                                                                                                                                                                                                                                |
 
 No bundle holds `eve.manage`. AL-2681 put it in `tenant_administration` for
 the Eve human commands; AL-2910 took it out under ADR-0241 ("`tenantAdministrator`
@@ -198,6 +201,16 @@ with `20270357270000_al1136_support_assignments.sql`. The same two subjects
 hold them. Neither moves money, shows an amount or gives anyone access, so
 neither asks for a fresh sign-in proof.
 
+AL-1137 added `field_accounts.manage_people` (record who takes part in a
+support assignment, and give or withdraw a missionary's access to it) and
+`field_accounts.view_own` (open the support accounts of your own grants), with
+`20270357366653_al1137_people_and_access.sql`. Finance staff hold the first and
+missionaries the second. Taking part and having access are two facts: neither
+is read from the other. The right opens the missionary's page and a live grant
+opens the account; both are needed. Giving and withdrawing access ask for a
+fresh sign-in proof, because they change what a person may see; recording who
+takes part does not.
+
 Since AL-1144 (`20270357365582_al1144_support_sources.sql`)
 `field_accounts.view_assignments` also reads which missionaries and funds count
 for each support assignment and which count for none, and
@@ -246,7 +259,7 @@ grant (plan 5.1). `platform_admin` is retired with `super_admin` (AL-2675).
 | Subject             | Default bundles                                                                     |
 | ------------------- | ----------------------------------------------------------------------------------- |
 | `member:donor`      | none                                                                                |
-| `member:missionary` | `missionary_partners`                                                               |
+| `member:missionary` | `missionary_partners`, `missionary_support`                                         |
 | `staff:finance`     | `staff_base`, `staff_finance`                                                       |
 | `staff:mobilizer`   | `staff_base`, `staff_mobilizer`                                                     |
 | `staff:development` | `staff_base`, `staff_development`                                                   |

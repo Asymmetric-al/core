@@ -2,10 +2,8 @@ import {
   keySetWatch,
   readRecoveryWindow,
 } from "@asym/auth/password-recovery-session";
-import {
-  createAnonymousClient,
-  createClient,
-} from "@asym/database/supabase/server";
+import { createAnonymousClient } from "@asym/database/supabase/anonymous";
+import { createClient } from "@asym/database/supabase/server";
 import { z } from "zod";
 
 import { visitorForwardingFetch } from "./auth-links";

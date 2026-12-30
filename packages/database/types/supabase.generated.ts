@@ -8815,6 +8815,55 @@ export type Database = {
           },
         ];
       };
+      imports_migration_left_out_fields: {
+        Row: {
+          environment: string;
+          field_key: string;
+          first_row: number | null;
+          import_id: string;
+          reason_code: string;
+          recorded_at: string;
+          retention_class: Database["public"]["Enums"]["imports_migration_retention_class"];
+          tenant_id: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          environment: string;
+          field_key: string;
+          first_row?: number | null;
+          import_id: string;
+          reason_code: string;
+          recorded_at?: string;
+          retention_class: Database["public"]["Enums"]["imports_migration_retention_class"];
+          tenant_id: string;
+        };
+        Update: {
+          environment?: string;
+          field_key?: string;
+          first_row?: number | null;
+          import_id?: string;
+          reason_code?: string;
+          recorded_at?: string;
+          retention_class?: Database["public"]["Enums"]["imports_migration_retention_class"];
+          tenant_id?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "imports_migration_left_out_fields_import_fkey";
+            columns: ["tenant_id", "environment", "import_id"];
+            isOneToOne: false;
+            referencedRelation: "imports_migration_imports";
+            referencedColumns: ["tenant_id", "environment", "id"];
+          },
+          {
+            foreignKeyName: "imports_migration_left_out_fields_tenant_id_fkey";
+            columns: ["tenant_id"];
+            isOneToOne: false;
+            referencedRelation: "tenants";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
       imports_migration_legal_hold_releases: {
         Row: {
           environment: string;
@@ -16192,6 +16241,7 @@ export type Database = {
       };
       site_releases: {
         Row: {
+          audience: string;
           body: NonNullable<Json>;
           content_digest: string;
           doc_id: string;
@@ -16218,6 +16268,7 @@ export type Database = {
         };
         ComputedFields: never;
         Insert: {
+          audience?: string;
           body: NonNullable<Json>;
           content_digest: string;
           doc_id: string;
@@ -16243,6 +16294,7 @@ export type Database = {
           tenant_id: string;
         };
         Update: {
+          audience?: string;
           body?: NonNullable<Json>;
           content_digest?: string;
           doc_id?: string;
@@ -20556,6 +20608,7 @@ export type Database = {
         Args: {
           p_expected_revision: number | null;
           p_import_id: string | null;
+          p_left_out_fields: Json | null;
           p_may_wait: boolean | null;
           p_operation_id: string | null;
           p_plan_revision: number | null;
@@ -20742,6 +20795,14 @@ export type Database = {
           requested_at: string;
           status: string;
         }[];
+      };
+      count_data_import_people: {
+        Args: {
+          p_import_id: string | null;
+          p_left_out_fields: Json | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
       };
       create_accounting_release: {
         Args: {
@@ -22654,6 +22715,16 @@ export type Database = {
         };
         Returns: Json;
       };
+      mail_frozen_due: {
+        Args: {
+          p_environment: string | null;
+          p_key_ids: string[] | null;
+          p_limit: number | null;
+          p_purpose: string | null;
+          p_source_kind: string | null;
+        };
+        Returns: Json;
+      };
       mail_frozen_settle: {
         Args: {
           p_answer: string | null;
@@ -22663,6 +22734,19 @@ export type Database = {
           p_id: string | null;
           p_message: string | null;
           p_message_id: string | null;
+        };
+        Returns: Json;
+      };
+      mail_frozen_settle_after: {
+        Args: {
+          p_answer: string | null;
+          p_call: number | null;
+          p_code: string | null;
+          p_expected_tenant_id: string;
+          p_id: string | null;
+          p_message: string | null;
+          p_message_id: string | null;
+          p_retry_after_seconds: number | null;
         };
         Returns: Json;
       };
@@ -24505,6 +24589,14 @@ export type Database = {
         Args: { p_before: string | null; p_tenant_id: string };
         Returns: Json;
       };
+      read_field_support_people: {
+        Args: {
+          p_before: string | null;
+          p_support_id: string | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
       read_field_support_sources: {
         Args: {
           p_after_id: string | null;
@@ -24642,6 +24734,10 @@ export type Database = {
         Returns: Json;
       };
       read_operator_domain_onboarding: {
+        Args: { p_tenant_id: string };
+        Returns: Json;
+      };
+      read_own_support_accounts: {
         Args: { p_tenant_id: string };
         Returns: Json;
       };
@@ -24960,6 +25056,15 @@ export type Database = {
         Args: {
           p_dispatch_request_id: string | null;
           p_verdict: string | null;
+        };
+        Returns: Json;
+      };
+      record_import_lost_fields: {
+        Args: {
+          p_dispatch_request_id: string | null;
+          p_fencing_token: number | null;
+          p_fields: Json | null;
+          p_outcomes: Json | null;
         };
         Returns: Json;
       };
@@ -25825,6 +25930,15 @@ export type Database = {
           isOneToOne: true;
           isSetofReturn: false;
         };
+      };
+      save_field_support_person: {
+        Args: {
+          p_command_id: string | null;
+          p_correlation_id: string | null;
+          p_request: Json | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
       };
       save_ministry_update: {
         Args: {
@@ -27318,16 +27432,28 @@ export type Database = {
           profile_id: string;
         }[];
       };
-      support_move_conversation: {
-        Args: {
-          p_confirm_resolved?: boolean | null;
-          p_conversation_id: string | null;
-          p_destination_inbox_id: string | null;
-          p_reason: string | null;
-          p_tenant_id: string;
-        };
-        Returns: Json;
-      };
+      support_move_conversation:
+        | {
+            Args: {
+              p_confirm_resolved?: boolean | null;
+              p_conversation_id: string | null;
+              p_destination_inbox_id: string | null;
+              p_reason: string | null;
+              p_tenant_id: string;
+            };
+            Returns: Json;
+          }
+        | {
+            Args: {
+              p_confirm_resolved: boolean | null;
+              p_conversation_id: string | null;
+              p_destination_inbox_id: string | null;
+              p_reason: string | null;
+              p_source_inbox_id: string | null;
+              p_tenant_id: string;
+            };
+            Returns: Json;
+          };
       support_request_inbound_retry: {
         Args: {
           p_inbound_email_id: string | null;

@@ -427,7 +427,7 @@ const uiClients = {
       "@supabase/*",
     ),
   ],
-  paths: ["admin", "server"].map((client) => ({
+  paths: ["admin", "anonymous", "server"].map((client) => ({
     name: `@asym/database/supabase/${client}`,
     message: `UI layers must not import the ${client} database client directly.`,
   })),

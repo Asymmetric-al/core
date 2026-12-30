@@ -1,5 +1,7 @@
 import { z } from "zod";
 
+import { isNo, isYes } from "./column-labels";
+import { templateKey } from "./column-matcher";
 import { PEOPLE_FIELD_KINDS } from "./import-owners";
 import type { PeopleField, PeopleFieldKind } from "./import-owners";
 import type { ImportColumn } from "./import-records";
@@ -14,9 +16,6 @@ const FLAG_KINDS: ReadonlySet<PeopleFieldKind> = new Set([
   "makes_current",
   "restriction",
 ]);
-
-const YES = new Set(["yes", "y", "true", "1", "x"]);
-const NO = new Set(["no", "n", "false", "0"]);
 
 type Reading =
   | "date"
@@ -53,10 +52,7 @@ export const DEFAULT_ADDRESS = "address";
 export const isAddressKind = (kind: PeopleFieldKind): boolean =>
   ADDRESS_KINDS.has(kind);
 
-export const isYes = (value: string): boolean =>
-  YES.has(value.trim().toLowerCase());
-
-const isNo = (value: string) => NO.has(value.trim().toLowerCase());
+export { isYes } from "./column-labels";
 
 const usedFieldSchema = z.object({
   key: z.string(),
@@ -72,6 +68,44 @@ export const columnUseSchema = z.object({
 export type ColumnUse = Readonly<z.output<typeof columnUseSchema>>;
 
 export type UsedField = Pick<PeopleField, "key" | "kind" | "partOf">;
+
+export function restrictionKeys(fields: readonly UsedField[]) {
+  const keys = new Set(
+    fields.flatMap(({ key, kind }) => (kind === "restriction" ? [key] : [])),
+  );
+
+  const headers = new Map([...keys].map((key) => [templateKey(key), key]));
+
+  return {
+    has: (key: string) => keys.has(key),
+    fromHeader: (header: string) => headers.get(templateKey(header)),
+  };
+}
+
+export function restrictionFor(
+  column: Pick<ImportColumn, "header" | "restrictionField" | "field"> & {
+    readonly empty?: boolean;
+  },
+  keys: ReturnType<typeof restrictionKeys>,
+): string | undefined {
+  if (column.empty) {
+    return undefined;
+  }
+
+  if (column.restrictionField !== undefined) {
+    return column.restrictionField;
+  }
+
+  const key = keys.fromHeader(column.header);
+
+  if (key !== undefined) {
+    return key;
+  }
+
+  return column.field !== null && keys.has(column.field)
+    ? column.field
+    : undefined;
+}
 
 export const detailOf = ({ key, kind, partOf }: UsedField): string =>
   partOf ?? (isAddressKind(kind) ? DEFAULT_ADDRESS : key);

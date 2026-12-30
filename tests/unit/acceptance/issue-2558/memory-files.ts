@@ -65,6 +65,7 @@ interface ImportRow {
 }
 
 export interface FileCall {
+  readonly previous: () => Json[];
   readonly row: () => ImportRow;
   readonly person: string;
   readonly member: { readonly user: string; readonly assignment: string };
@@ -364,6 +365,7 @@ export function memoryFiles(
             outcome: "found",
             tenant_id: row.tenant_id,
             judged: file.header_reads !== null,
+            previous: call.previous(),
             header:
               headersSchema
                 .parse(file.header_reads ?? [])

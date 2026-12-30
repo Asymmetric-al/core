@@ -85,7 +85,7 @@ export const consentBackward = () =>
 
 const EXCHANGES = "20270357366450_al2898_agent_exchanges.sql";
 
-const REFUSAL_COUNT = "20270357521100_al2898_refusal_count.sql";
+const REFUSAL_COUNT = "20270357366685_al2898_refusal_count.sql";
 
 export const refusalCountForward = () =>
   transactionBody(

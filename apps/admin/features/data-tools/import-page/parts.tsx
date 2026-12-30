@@ -130,11 +130,13 @@ export function Choice({
 
 export function SubmitButton({
   busy,
+  waits = false,
   busyText,
   describedBy,
   children,
 }: {
   busy: boolean;
+  waits?: boolean;
   busyText?: string;
   describedBy?: string;
   children: string;
@@ -144,7 +146,7 @@ export function SubmitButton({
       type="submit"
       size="multiline"
       className="self-start"
-      aria-disabled={busy ? true : undefined}
+      aria-disabled={busy || waits ? true : undefined}
       aria-describedby={describedBy}
     >
       {busy ? (busyText ?? children) : children}
