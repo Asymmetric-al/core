@@ -19,7 +19,7 @@ import {
 import { z } from "zod";
 
 import { IN_MIGRATE_JOB } from "../../helpers/migrate-jobs";
-import { asService, call } from "../issue-2547/database-world";
+import { asService, asServiceWithin, call } from "../issue-2547/database-world";
 import { claimArgs, dataOf } from "../issue-2547/harness";
 import { giveImportRights } from "../issue-2543/import-rights";
 import type { Arguments } from "../issue-2552/harness";
@@ -1000,8 +1000,27 @@ describe.skipIf(!ADMIN_URL)(
           outcome: "found",
           tenant_id: world.A,
           judged: true,
-          previous: [],
-          header,
+          row_count: row === 1 ? 2 : null,
+        });
+
+        await expect(
+          asServiceWithin(db, "read_import_file_values", {
+            p_actor_user_id: member.user,
+            p_membership_id: member.assignment ?? null,
+            p_import_id: importId,
+            p_upload_id: session.p_upload_id ?? null,
+            p_part: "header",
+            p_header_row: row,
+            p_read_revision: 1,
+          }),
+        ).resolves.toEqual({
+          data: {
+            outcome: "found",
+            tenant_id: world.A,
+            judged: true,
+            previous: [],
+            header,
+          },
         });
       }
 
@@ -1029,7 +1048,6 @@ describe.skipIf(!ADMIN_URL)(
       );
       await expect(headerOf(member, session, 1)).resolves.toMatchObject({
         judged: false,
-        header: null,
       });
     });
 
@@ -1398,7 +1416,7 @@ describe.skipIf(!ADMIN_URL)(
         ask(manager, "request_data_import_plan", plan),
       ).resolves.toMatchObject({
         outcome: "existing",
-        import: { file_name: "People of Bangkok.csv" },
+        import: { file_name: null },
       });
       await expect(importOf(importId)).resolves.toMatchObject({
         file_name: "People of Bangkok.csv",
@@ -1785,6 +1803,8 @@ describe.skipIf(!ADMIN_URL)(
       await db.query("set constraints all immediate");
 
       const names = async () => {
+        await db.query("set local search_path = ''");
+
         const { rows } = await db.query<{ name: string }>(
           `select p.oid::regprocedure::text as name from pg_proc p where p.proname ~ 'import_(upload|file|header)|imports_migration_(upload|file_content)'
          union all select tgname::text from pg_trigger where tgname = 'imports_migration_imports_forget_file_content'
@@ -1830,9 +1850,9 @@ describe.skipIf(!ADMIN_URL)(
       ]);
       await db.query(withoutTransaction(inMigration(FORWARD)));
       await db.query(withoutTransaction(inMigration(LATER)));
-      await expect(names()).resolves.toHaveLength(before.length);
       await expectClosed(beforeRights.length);
       await db.query(stepsAfter(CORRECTIONS).forward);
+      await expect(names()).resolves.toEqual(before);
     });
   },
 );

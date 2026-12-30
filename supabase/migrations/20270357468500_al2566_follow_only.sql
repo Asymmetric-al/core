@@ -1,5 +1,5 @@
 -- AL-2566. Keep file names, samples, mapped headers and stored plan content
--- out of follow-only reads. Resolve the starter without relying on active membership.
+-- out of all direct answers. Resolve the starter without relying on active membership.
 -- One helper decides what the selected assignment may know of an import. The reader
 -- and every import command a signed-in person can call answer with it.
 -- Lock order is unchanged. No function takes a new row lock.
@@ -14,8 +14,7 @@ BEGIN;
 SET LOCAL lock_timeout = '5s';
 SET LOCAL search_path = '';
 
--- Without Prepare an import is its name, status, counts and times. The file name needs
--- the three rights of a manager.
+-- Only the server can distinguish a Manage grant from three separate permissions.
 CREATE FUNCTION tenant_guard.import_for_assignment(p_import public.imports_migration_imports, p_assignment_id uuid)
  RETURNS jsonb
  LANGUAGE sql
@@ -24,8 +23,7 @@ CREATE FUNCTION tenant_guard.import_for_assignment(p_import public.imports_migra
 AS $function$
   SELECT CASE WHEN 'imports.prepare' = ANY (held.rights) THEN
            pg_catalog.to_jsonb(p_import) - 'writing_token' - 'failed_start_token' - 'filing_given_up'
-           || CASE WHEN held.rights @> ARRAY['imports.view', 'imports.prepare', 'imports.run'] THEN '{}'::jsonb
-                   ELSE '{"file_name": null}'::jsonb END
+           || '{"file_name": null}'::jsonb
          ELSE pg_catalog.jsonb_build_object(
            'tenant_id', p_import.tenant_id,
            'id', p_import.id,
@@ -67,8 +65,281 @@ $function$;
 REVOKE ALL ON FUNCTION tenant_guard.import_for_assignment(public.imports_migration_imports, uuid) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION tenant_guard.import_for_assignment(public.imports_migration_imports, uuid) TO tenant_guard;
 
+-- Confirm needs the chosen fields and the authorship of overrides, never the file.
+CREATE FUNCTION tenant_guard.import_mapping_choices(m public.imports_migration_mapping_versions)
+ RETURNS jsonb
+ LANGUAGE sql
+ STABLE
+ SET search_path TO ''
+AS $function$
+  SELECT pg_catalog.jsonb_build_object(
+      'confirmed', m.confirmed,
+      'columns', (SELECT coalesce(pg_catalog.jsonb_agg(
+        pg_catalog.jsonb_build_object('field', c.value -> 'field')
+        || CASE WHEN m.confirmed AND c.value ->> 'field' IS NOT NULL
+                     AND c.value #>> '{rules,override,at}' IS NOT NULL
+             THEN pg_catalog.jsonb_build_object('override', pg_catalog.jsonb_build_object(
+               'column', c.value -> 'column',
+               'at', c.value #> '{rules,override,at}',
+               'yours', (c.value #>> '{rules,override,by}') IS NOT DISTINCT FROM private.caller_profile_id()::text))
+             ELSE '{}'::jsonb END
+        ORDER BY c.ordinality), '[]'::jsonb)
+        FROM pg_catalog.jsonb_array_elements(m.columns) WITH ORDINALITY AS c));
+$function$;
+REVOKE ALL ON FUNCTION tenant_guard.import_mapping_choices(public.imports_migration_mapping_versions) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION tenant_guard.import_mapping_choices(public.imports_migration_mapping_versions) TO tenant_guard;
+
 GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
 SET LOCAL ROLE tenant_guard;
+
+-- Only the server may see stored file values. It resolves the field and level grants
+-- outside Postgres. Lock the actor's live assignment before reading the current upload.
+CREATE FUNCTION tenant_guard.read_import_file_values(
+  p_tenant_id uuid, p_membership_id uuid, p_actor_user_id uuid, p_import_id uuid,
+  p_upload_id uuid, p_part text, p_read_revision integer, p_header_row integer
+) RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = ''
+AS $function$
+DECLARE
+  v_ctx tenant_guard.command_context;
+  v_import public.imports_migration_imports%ROWTYPE;
+  v_upload public.imports_migration_uploads%ROWTYPE;
+  v_missing jsonb;
+BEGIN
+  PERFORM tenant_guard.enter(p_tenant_id);
+  v_missing := '{"outcome":"not_found"}';
+  v_ctx.actor_id := p_actor_user_id;
+  v_ctx.tenant_id := p_tenant_id;
+  v_ctx.assignment_id := p_membership_id;
+  BEGIN
+    PERFORM tenant_guard.lock_live_assignment(v_ctx, 'imports.prepare');
+  EXCEPTION WHEN insufficient_privilege THEN
+    RETURN v_missing;
+  END;
+
+  SELECT i.* INTO v_import
+    FROM public.imports_migration_imports AS i
+   WHERE i.tenant_id = v_ctx.tenant_id AND i.environment = private.imports_environment()
+     AND i.id = p_import_id AND i.file_id = p_upload_id;
+  IF NOT FOUND THEN
+    RETURN v_missing;
+  END IF;
+
+  SELECT u.* INTO v_upload
+    FROM public.imports_migration_uploads AS u
+   WHERE u.tenant_id = v_import.tenant_id AND u.environment = v_import.environment
+     AND u.import_id = v_import.id AND u.id = v_import.file_id;
+
+  IF p_part = 'file' THEN
+    RETURN pg_catalog.jsonb_build_object(
+      'outcome', 'found', 'tenant_id', v_import.tenant_id,
+      'file_id', v_import.file_id, 'import_revision', v_import.revision, 'file_name', v_import.file_name,
+      'header_counts', coalesce(v_upload.header_counts, '{}'::jsonb),
+      'file', tenant_guard.describe_import_upload(v_upload.tenant_id, v_upload.id)
+              || pg_catalog.jsonb_build_object('samples', v_upload.samples, 'sheets', v_upload.sheets),
+      'reading', tenant_guard.import_file_read_open(v_upload.tenant_id, v_upload.id, v_upload.read_revision),
+      'mapping', (
+        SELECT pg_catalog.jsonb_build_object(
+               'version', m.version, 'header_row', m.header_row, 'separator', m.separator,
+               'text_encoding', m.text_encoding, 'columns', m.columns, 'confirmed', m.confirmed,
+               'sheet', m.sheet, 'sheet_name', m.sheet_name,
+               'has_edits', EXISTS (
+      SELECT FROM private.import_mapped_edits AS e
+       WHERE e.tenant_id = v_import.tenant_id AND e.environment = v_import.environment
+         AND e.import_id = v_import.id AND e.file_id = v_import.file_id
+         AND e.mapping_version = v_import.mapping_version)
+      OR EXISTS (
+        SELECT FROM public.imports_migration_plan_revisions AS p
+         WHERE p.tenant_id = v_import.tenant_id AND p.environment = v_import.environment
+           AND p.import_id = v_import.id AND p.revision = v_import.plan_revision
+           AND p.mapping_version = v_import.mapping_version AND p.content::jsonb ->> 'hasEdits' = 'true'))
+          FROM public.imports_migration_mapping_versions AS m
+         WHERE m.tenant_id = v_import.tenant_id AND m.environment = v_import.environment
+           AND m.import_id = v_import.id AND m.version = v_import.mapping_version),
+      'restrictions', (
+        SELECT coalesce(pg_catalog.jsonb_agg(DISTINCT pg_catalog.jsonb_build_object(
+                 'column', c.item -> 'column', 'field', c.item -> 'restrictionField',
+                 'separator', m.separator, 'sheet', m.sheet, 'headerRow', m.header_row)), '[]'::jsonb)
+          FROM public.imports_migration_mapping_versions AS m
+         CROSS JOIN LATERAL pg_catalog.jsonb_array_elements(m.columns) AS c(item)
+         WHERE m.tenant_id = v_import.tenant_id AND m.environment = v_import.environment
+           AND m.import_id = v_import.id AND m.recorded_at > v_upload.finished_at
+           AND c.item ->> 'restrictionField' IS NOT NULL));
+  END IF;
+
+  IF v_upload.read_revision IS DISTINCT FROM p_read_revision OR v_upload.row_count IS NULL THEN
+    RETURN pg_catalog.jsonb_build_object('outcome', 'changed_elsewhere');
+  END IF;
+
+  IF p_part = 'rows' THEN
+    RETURN pg_catalog.jsonb_build_object(
+      'outcome', 'found',
+      'tenant_id', v_upload.tenant_id,
+      'rows', (
+        SELECT coalesce(pg_catalog.jsonb_agg(
+                 pg_catalog.jsonb_build_object(
+                   'row', h.answer -> 'row', 'cells', coalesce(h.answer -> 'cells', '[]'::jsonb))
+                 ORDER BY h.place), '[]'::jsonb)
+          FROM pg_catalog.jsonb_array_elements(v_upload.header_reads) WITH ORDINALITY AS h (answer, place)));
+  END IF;
+
+  IF p_part <> 'header' OR p_part IS NULL THEN
+    RETURN v_missing;
+  END IF;
+
+  RETURN pg_catalog.jsonb_build_object(
+    'outcome', 'found',
+    'tenant_id', v_upload.tenant_id,
+    'judged', v_upload.header_reads IS NOT NULL,
+    'previous', (
+      SELECT coalesce(pg_catalog.jsonb_agg(
+               pg_catalog.jsonb_build_object(
+                 'column', last_choice.item -> 'column', 'header', last_choice.item -> 'header',
+                 'field', last_choice.item -> 'field')
+               || pg_catalog.jsonb_strip_nulls(pg_catalog.jsonb_build_object(
+                    'restrictionField', last_choice.item -> 'restrictionField'))), '[]'::jsonb)
+        FROM (
+          SELECT DISTINCT ON (c.item -> 'column', c.item ->> 'header') c.item
+            FROM public.imports_migration_mapping_versions AS m
+           CROSS JOIN LATERAL pg_catalog.jsonb_array_elements(m.columns) AS c (item)
+           WHERE m.tenant_id = v_upload.tenant_id
+             AND m.environment = v_upload.environment
+             AND m.import_id = v_upload.import_id
+             AND m.recorded_at > v_upload.finished_at
+             AND m.sheet IS NOT DISTINCT FROM v_upload.sheet
+           ORDER BY c.item -> 'column', c.item ->> 'header', m.version DESC
+        ) AS last_choice),
+    'header', (
+      SELECT h.answer
+        FROM pg_catalog.jsonb_array_elements(v_upload.header_reads) AS h (answer)
+       WHERE h.answer ->> 'row' = p_header_row::text
+       LIMIT 1));
+END;
+$function$;
+REVOKE ALL ON FUNCTION tenant_guard.read_import_file_values(uuid, uuid, uuid, uuid, uuid, text, integer, integer) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION tenant_guard.read_import_file_values(uuid, uuid, uuid, uuid, uuid, text, integer, integer) TO service_role;
+
+CREATE OR REPLACE FUNCTION tenant_guard.read_data_import_header(p_tenant_id uuid, p_import_id uuid, p_upload_id uuid, p_read_revision integer, p_header_row integer)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+DECLARE
+  v_ctx tenant_guard.command_context;
+  v_upload public.imports_migration_uploads%ROWTYPE;
+BEGIN
+  v_ctx := tenant_guard.begin_human_command(p_tenant_id, 'imports.prepare');
+
+  SELECT u.*
+    INTO v_upload
+    FROM public.imports_migration_uploads AS u
+    JOIN public.imports_migration_imports AS i
+      ON i.tenant_id = u.tenant_id
+     AND i.environment = u.environment
+     AND i.id = u.import_id
+     AND i.file_id = u.id
+   WHERE u.tenant_id = v_ctx.tenant_id
+     AND u.environment = private.imports_environment()
+     AND u.import_id = p_import_id
+     AND u.id = p_upload_id
+     AND u.read_revision = p_read_revision
+     AND u.row_count IS NOT NULL;
+
+  IF NOT FOUND THEN
+    RETURN pg_catalog.jsonb_build_object('outcome', 'changed_elsewhere');
+  END IF;
+
+  RETURN pg_catalog.jsonb_build_object(
+    'outcome', 'found', 'tenant_id', v_upload.tenant_id, 'judged', v_upload.header_reads IS NOT NULL,
+    'row_count', v_upload.header_counts -> p_header_row::text);
+END;
+$function$;
+
+CREATE OR REPLACE FUNCTION tenant_guard.read_data_import_first_rows(p_tenant_id uuid, p_import_id uuid, p_upload_id uuid, p_read_revision integer)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+DECLARE
+  v_ctx tenant_guard.command_context;
+  v_upload public.imports_migration_uploads%ROWTYPE;
+BEGIN
+  v_ctx := tenant_guard.begin_human_command(p_tenant_id, 'imports.prepare');
+
+  SELECT u.*
+    INTO v_upload
+    FROM public.imports_migration_uploads AS u
+    JOIN public.imports_migration_imports AS i
+      ON i.tenant_id = u.tenant_id
+     AND i.environment = u.environment
+     AND i.id = u.import_id
+     AND i.file_id = u.id
+   WHERE u.tenant_id = v_ctx.tenant_id
+     AND u.environment = private.imports_environment()
+     AND u.import_id = p_import_id
+     AND u.id = p_upload_id
+     AND u.read_revision = p_read_revision
+     AND u.row_count IS NOT NULL;
+
+  IF NOT FOUND THEN
+    RETURN pg_catalog.jsonb_build_object('outcome', 'changed_elsewhere');
+  END IF;
+
+  RETURN pg_catalog.jsonb_build_object(
+    'outcome', 'found',
+    'tenant_id', v_upload.tenant_id,
+    'rows', (
+      SELECT coalesce(pg_catalog.jsonb_agg(
+               pg_catalog.jsonb_build_object(
+                 'row', h.answer -> 'row', 'count', pg_catalog.jsonb_array_length(coalesce(h.answer -> 'cells', '[]'::jsonb)))
+               ORDER BY h.place), '[]'::jsonb)
+        FROM pg_catalog.jsonb_array_elements(v_upload.header_reads) WITH ORDINALITY AS h (answer, place)));
+END;
+$function$;
+
+CREATE OR REPLACE FUNCTION tenant_guard.read_import_file_job(p_tenant_id uuid, p_dispatch_request_id uuid)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+DECLARE
+  v_held record;
+  v_import public.imports_migration_imports%ROWTYPE;
+  v_upload public.imports_migration_uploads%ROWTYPE;
+BEGIN
+  PERFORM tenant_guard.enter(p_tenant_id);
+
+  v_held := tenant_guard.hold_import_file(p_tenant_id, p_dispatch_request_id, NULL, false);
+
+  IF v_held.outcome = 'not_found' THEN
+    v_held := tenant_guard.hold_import_plan(p_tenant_id, p_dispatch_request_id, NULL, false);
+    v_import := v_held.import;
+
+    SELECT u.*
+      INTO v_upload
+      FROM public.imports_migration_uploads AS u
+     WHERE u.tenant_id = v_import.tenant_id
+       AND u.environment = v_import.environment
+       AND u.import_id = v_import.id
+       AND u.id = v_import.file_id;
+  ELSE
+    v_upload := v_held.upload;
+  END IF;
+
+  IF v_held.outcome <> 'held' THEN
+    RETURN pg_catalog.jsonb_build_object('outcome', v_held.outcome);
+  END IF;
+
+  RETURN pg_catalog.jsonb_build_object(
+    'outcome', CASE WHEN v_upload.id IS NULL THEN 'not_found' ELSE 'found' END,
+    'tenant_id', p_tenant_id,
+    'acting_profile_id', v_upload.read_for,
+    'file', tenant_guard.describe_import_upload(p_tenant_id, v_upload.id)
+            || pg_catalog.jsonb_build_object('samples', v_upload.samples, 'sheets', v_upload.sheets));
+END;
+$function$;
 
 CREATE OR REPLACE FUNCTION tenant_guard.read_data_import(p_tenant_id uuid, p_import_id uuid)
  RETURNS jsonb
@@ -138,33 +409,7 @@ BEGIN
          AND p.import_id = v_import.id
          AND p.revision = v_import.checking_revision),
     'mapping', (
-      SELECT CASE WHEN 'imports.prepare' = ANY(v_rights) THEN pg_catalog.jsonb_build_object(
-               'version', m.version, 'header_row', m.header_row, 'separator', m.separator,
-               'text_encoding', m.text_encoding, 'columns', m.columns, 'confirmed', m.confirmed,
-               'sheet', m.sheet, 'sheet_name', m.sheet_name,
-               'has_edits', EXISTS (
-      SELECT FROM private.import_mapped_edits AS e
-       WHERE e.tenant_id = v_import.tenant_id AND e.environment = v_import.environment
-         AND e.import_id = v_import.id AND e.file_id = v_import.file_id
-         AND e.mapping_version = v_import.mapping_version)
-      OR EXISTS (
-        SELECT FROM public.imports_migration_plan_revisions AS p
-         WHERE p.tenant_id = v_import.tenant_id AND p.environment = v_import.environment
-           AND p.import_id = v_import.id AND p.revision = v_import.plan_revision
-           AND p.mapping_version = v_import.mapping_version AND p.content::jsonb ->> 'hasEdits' = 'true'))
-             ELSE pg_catalog.jsonb_build_object(
-               'confirmed', m.confirmed,
-               'columns', (SELECT coalesce(pg_catalog.jsonb_agg(
-                 pg_catalog.jsonb_build_object('field', c.value -> 'field')
-                 || CASE WHEN m.confirmed AND c.value ->> 'field' IS NOT NULL
-                              AND c.value #>> '{rules,override,at}' IS NOT NULL
-                      THEN pg_catalog.jsonb_build_object('override', pg_catalog.jsonb_build_object(
-                        'column', c.value -> 'column',
-                        'at', c.value #> '{rules,override,at}',
-                        'yours', (c.value #>> '{rules,override,by}') IS NOT DISTINCT FROM private.caller_profile_id()::text))
-                      ELSE '{}'::jsonb END
-                 ORDER BY c.ordinality), '[]'::jsonb)
-                 FROM pg_catalog.jsonb_array_elements(m.columns) WITH ORDINALITY AS c)) END
+      SELECT tenant_guard.import_mapping_choices(m)
         FROM public.imports_migration_mapping_versions AS m
        WHERE ('imports.prepare' = ANY(v_rights) OR v_runs_check)
          AND m.tenant_id = v_import.tenant_id
@@ -259,9 +504,7 @@ BEGIN
   v_ctx := tenant_guard.begin_human_command(p_tenant_id, NULL);
   PERFORM tenant_guard.require_import_reader(v_ctx);
 
-  SELECT CASE WHEN 'imports.prepare' = ANY(authz.assignment_capabilities(v_ctx.assignment_id))
-              THEN p.content
-              WHEN 'imports.run' = ANY(authz.assignment_capabilities(v_ctx.assignment_id))
+  SELECT CASE WHEN authz.assignment_capabilities(v_ctx.assignment_id) && ARRAY['imports.run', 'imports.prepare']
                    AND i.confirmed_at IS NULL AND p.revision = i.plan_revision
               THEN CASE WHEN p.mapping_version = i.mapping_version AND m.confirmed
                         AND doc.plan ->> 'sourceRef' = i.file_id::text
@@ -788,6 +1031,30 @@ $function$;
 RESET ROLE;
 REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
 
+CREATE FUNCTION public.read_import_file_values(
+  p_membership_id uuid, p_actor_user_id uuid, p_import_id uuid,
+  p_upload_id uuid, p_part text, p_read_revision integer, p_header_row integer
+) RETURNS jsonb LANGUAGE plpgsql SECURITY INVOKER SET search_path = ''
+AS $function$
+DECLARE
+  v_tenant uuid;
+BEGIN
+  SELECT m.tenant_id INTO v_tenant
+    FROM authz.memberships AS m
+   WHERE m.id = p_membership_id;
+
+  IF v_tenant IS NULL THEN
+    RETURN pg_catalog.jsonb_build_object('outcome', 'not_found');
+  END IF;
+
+  RETURN tenant_guard.read_import_file_values(
+    v_tenant, p_membership_id, p_actor_user_id, p_import_id, p_upload_id, p_part,
+    p_read_revision, p_header_row);
+END;
+$function$;
+REVOKE ALL ON FUNCTION public.read_import_file_values(uuid, uuid, uuid, uuid, text, integer, integer) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.read_import_file_values(uuid, uuid, uuid, uuid, text, integer, integer) TO service_role;
+
 -- No reply about a file needs its name.
 CREATE OR REPLACE FUNCTION tenant_guard.describe_import_upload(p_tenant_id uuid, p_upload_id uuid)
  RETURNS jsonb
@@ -801,8 +1068,8 @@ AS $function$
            u.file_type, u.file_bytes, u.received_bytes, u.profile_id, u.profile_version,
            u.file_sha256, u.generation, u.finished_at, u.read_revision, u.read_operation_id,
            u.read_for, u.read_actor_id, u.read_assignment_id, u.read_stopped, u.separator,
-           u.text_encoding, u.encoding_confirmed, u.row_count, u.column_ends, u.samples,
-           u.sheets, u.sheet, u.formula_cells,
+           u.text_encoding, u.encoding_confirmed, u.row_count, u.column_ends, NULL::jsonb AS samples,
+           NULL::jsonb AS sheets, u.sheet, u.formula_cells,
            u.retention_class
       FROM public.imports_migration_uploads AS u
      WHERE u.tenant_id = p_tenant_id

@@ -3,12 +3,15 @@ import { randomUUID } from "node:crypto";
 import { beforeEach, describe, expect, it } from "vitest";
 import { z } from "zod";
 
-import { createFileRecords } from "../../../../packages/api/src/admin/imports-migration/import-file-records";
-import { createImportRecords } from "../../../../packages/api/src/admin/imports-migration/import-records";
+import {
+  createFileRecords,
+  readFileValues,
+} from "../../../../packages/api/src/admin/imports-migration/import-file-records";
 
 import { createPeopleImportJob } from "../../../../packages/api/src/admin/imports-migration/people-import-job";
 import { sendJob } from "../../../../packages/api/src/admin/imports-migration/telemetry";
-import { drain } from "../issue-2547/harness";
+import { openImportReview } from "../../../../packages/api/src/identity/tenant-guard";
+import { clientOf as serviceClient, drain } from "../issue-2547/harness";
 import { REGISTRY } from "../issue-2552/harness";
 import { failingOnce, recoverImport } from "../issue-2557/job-scenarios";
 import { LEAVE_OUT, PERSON } from "../issue-2560/harness";
@@ -97,11 +100,25 @@ export function describeSheets(
         ),
       );
 
+    const review = () =>
+      openImportReview(s.caller().assignment, serviceClient(world.work));
+
     const storedFile = async (importId: string) => {
       const { client, subject } = s.caller();
 
-      const found = await createFileRecords(client, subject.tenantId).read(
+      const direct = await createFileRecords(client, subject.tenantId).read(
         importId,
+      );
+
+      if (direct.outcome === "refused" || direct.file === undefined) {
+        throw new Error("The import has no file");
+      }
+
+      const found = await readFileValues(
+        review(),
+        subject.tenantId,
+        importId,
+        direct.file.id,
       );
 
       if (found.outcome === "refused" || found.file === undefined) {
@@ -112,18 +129,11 @@ export function describeSheets(
     };
 
     const planOf = async (importId: string, revision: number) => {
-      const { client, subject } = s.caller();
+      const content = z
+        .string()
+        .parse(await world.storedPlan(importId, revision));
 
-      const plan = await createImportRecords(client, subject.tenantId).readPlan(
-        importId,
-        revision,
-      );
-
-      if (plan.outcome === "refused") {
-        throw new Error(plan.code);
-      }
-
-      return planSchema.parse(JSON.parse(plan.content));
+      return planSchema.parse(JSON.parse(content));
     };
 
     it("keeps a restriction on its own sheet through a round trip", async () => {
@@ -614,7 +624,7 @@ export function describeSheets(
       const header = await createFileRecords(
         client,
         subject.tenantId,
-      ).readHeader(id, await storedFile(id), 1);
+      ).readHeader(review(), id, await storedFile(id), 1);
 
       expect(header).toMatchObject({
         header: { cells: [...NAMES, "CLASS  OF ••••", "SSN"] },
@@ -1035,7 +1045,7 @@ export function describeSheets(
       const header = await createFileRecords(
         client,
         subject.tenantId,
-      ).readHeader(uploaded.id, stored, 1);
+      ).readHeader(review(), uploaded.id, stored, 1);
 
       expect(header).toMatchObject({
         outcome: "found",

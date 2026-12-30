@@ -20,7 +20,7 @@ import type { FileView } from "../../../../packages/api/src/admin/imports-migrat
 import { sendJob } from "../../../../packages/api/src/admin/imports-migration/telemetry";
 import { recordedTelemetry } from "../issue-2545/harness";
 import { deliver, outbox } from "../issue-2547/harness";
-import { change, clientOf, REGISTRY } from "../issue-2552/harness";
+import { change, REGISTRY } from "../issue-2552/harness";
 import {
   bodyOf,
   checkRows,
@@ -470,7 +470,9 @@ export function describeFileStep(
               ...caller,
               client: {
                 rpc: async (name, args) => {
-                  if (name === "read_data_import_file" && ++calls <= count) {
+                  const answer = await caller.client.rpc(name, args);
+
+                  if (name === "read_data_import" && ++calls <= count) {
                     latest = await send(
                       latest,
                       "b.csv",
@@ -478,7 +480,7 @@ export function describeFileStep(
                     );
                   }
 
-                  return await caller.client.rpc(name, args);
+                  return answer;
                 },
               },
             },
@@ -1531,29 +1533,29 @@ export function describeFileStep(
       });
 
       it("never count as nothing found when the read has judged none", async () => {
-        const s = stage(world);
-        const sent = accepted(await upload(s, await start(s), FILE));
-
-        const unjudged = {
-          ...s.caller(),
-          client: clientOf(
-            async (caller, name, args) =>
-              name === "read_data_import_header"
+        const s = stage({
+          ...world,
+          work: {
+            ...world.work,
+            rpc: async (name, args) =>
+              name === "read_import_file_values" && args.p_part === "header"
                 ? {
                     data: {
                       outcome: "found",
                       tenant_id: world.A,
                       judged: false,
                       header: null,
+                      previous: [],
                     },
                   }
-                : await world.backend(caller, name, args),
-            { staffOf: world.A },
-          ),
-        };
+                : await world.work.rpc(name, args),
+          },
+        });
+
+        const sent = accepted(await upload(s, await start(s), FILE));
 
         await expect(
-          s.commands.confirmHeader(unjudged, {
+          s.commands.confirmHeader(s.caller(), {
             ...target(sent.import),
             headerRow: 1,
             separator: ",",

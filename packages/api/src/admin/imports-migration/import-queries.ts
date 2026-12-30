@@ -36,7 +36,7 @@ import type {
 } from "./import-commands";
 import { LIST_WORDS, resultOf } from "./import-list-words";
 import { progressOf } from "./import-progress";
-import { createFileRecords } from "./import-file-records";
+import { createFileRecords, readFileValues } from "./import-file-records";
 import type { FileSheet, StoredFile } from "./import-file-records";
 import {
   holdsSheets,
@@ -1495,7 +1495,7 @@ export function createImportQueries({
     const notice = noticeOf(
       record,
       asked.mayPrepare,
-      record.confirmed && mapping === null,
+      record.confirmed && asked.mayPrepare && mapping === null,
       person,
       zone,
     );
@@ -1763,6 +1763,7 @@ export function createImportQueries({
     { file, confirmed }: ImportRecord,
     mapping: ImportMapping | null,
     timeZone: string,
+    fileName: string | null,
   ): Promise<Omit<NonNullable<ImportView["prepared"]>, "file" | "sources">> => {
     const isOpen = mapping !== null && !confirmed;
     const fields = isOpen ? await fieldsFor(subject) : [];
@@ -1779,7 +1780,7 @@ export function createImportQueries({
     return {
       maySeeFileName: showFileName,
       hasFile: file !== undefined,
-      fileName: file && showFileName ? file.name : null,
+      fileName: showFileName ? fileName : null,
       mapping:
         mapping === null
           ? undefined
@@ -1912,14 +1913,14 @@ export function createImportQueries({
     importId: string,
     { hidden = false }: { readonly hidden?: boolean },
   ): Promise<ImportView | Refused | undefined> => {
-    const { subject, client } = caller;
-    const found = await openImport(caller, importId);
+    const { subject } = caller;
+    const summary = await openImport(caller, importId);
 
-    if (found.outcome === "refused") {
-      return found;
+    if (summary.outcome === "refused") {
+      return summary;
     }
 
-    const { import: record, mapping, shown_status: status } = found;
+    const { import: record, shown_status: status } = summary;
     const { plan, kind, confirmed } = record;
 
     const prepare = await readRight(subject, "imports.prepare");
@@ -1932,11 +1933,16 @@ export function createImportQueries({
 
     const file =
       prepares && record.file !== undefined
-        ? await createFileRecords(client, subject.tenantId).read(record.id)
+        ? await readFileValues(
+            openReview(caller.assignment),
+            subject.tenantId,
+            record.id,
+            record.file.id,
+          )
         : undefined;
 
     if (file?.outcome === "refused") {
-      return file;
+      return file.code === "import_not_found" ? undefined : file;
     }
 
     if (
@@ -1947,6 +1953,15 @@ export function createImportQueries({
     ) {
       return undefined;
     }
+
+    const mapping = file?.mapping ?? null;
+
+    const found = {
+      ...summary,
+      mapping,
+      confirmationMapping:
+        file === undefined ? summary.confirmationMapping : mapping,
+    };
 
     const ready =
       !confirmed &&
@@ -2005,7 +2020,13 @@ export function createImportQueries({
 
     const prepared = prepares
       ? {
-          ...(await preparedFor(subject, record, mapping, found.time_zone)),
+          ...(await preparedFor(
+            subject,
+            record,
+            mapping,
+            found.time_zone,
+            file?.fileName ?? null,
+          )),
           file:
             file?.file &&
             fileView(
@@ -2168,7 +2189,7 @@ export function createImportQueries({
     },
 
     async readFileStart(
-      { subject, client }: ImportCaller,
+      { subject, client, assignment }: ReviewCaller,
       given: Json,
     ): Promise<FileStart | Refused> {
       const refused = await refusedFor(subject, "imports.prepare");
@@ -2191,10 +2212,25 @@ export function createImportQueries({
         request.data;
 
       const files = createFileRecords(client, subject.tenantId);
-      const found = await files.read(importId);
+      const review = openReview(assignment);
+
+      const found = await readFileValues(
+        review,
+        subject.tenantId,
+        importId,
+        fileId,
+      );
 
       if (found.outcome === "refused") {
-        return found;
+        if (found.code !== "import_not_found") {
+          return found;
+        }
+
+        const current = await files.read(importId);
+
+        return current.outcome === "refused"
+          ? current
+          : refuse("changed_elsewhere");
       }
 
       if (
@@ -2227,7 +2263,7 @@ export function createImportQueries({
         return await readFileStart(file, separator);
       }
 
-      const first = await files.firstRows(importId, file.stored);
+      const first = await files.firstRows(review, importId, file.stored);
 
       return first.outcome === "refused"
         ? first
@@ -2317,7 +2353,28 @@ export function createImportQueries({
         return read;
       }
 
-      const mapping = read?.mapping ?? null;
+      const values =
+        read?.import.file === undefined
+          ? undefined
+          : await readFileValues(
+              openReview(caller.assignment),
+              subject.tenantId,
+              request.data.importId,
+              read.import.file.id,
+            );
+
+      if (values?.outcome === "refused") {
+        return values;
+      }
+
+      if (
+        values !== undefined &&
+        values.importRevision !== read?.import.revision
+      ) {
+        return refuse("changed_elsewhere");
+      }
+
+      const mapping = values?.mapping ?? null;
       const fields = seesCells ? await fieldsFor(subject) : [];
 
       const locked = new Set(

@@ -3,8 +3,158 @@ BEGIN;
 SET LOCAL lock_timeout = '5s';
 SET LOCAL search_path = '';
 
+DROP FUNCTION public.read_import_file_values(uuid, uuid, uuid, uuid, text, integer, integer);
+
 GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
 SET LOCAL ROLE tenant_guard;
+
+DROP FUNCTION tenant_guard.read_import_file_values(uuid, uuid, uuid, uuid, uuid, text, integer, integer);
+
+CREATE OR REPLACE FUNCTION tenant_guard.read_data_import_header(p_tenant_id uuid, p_import_id uuid, p_upload_id uuid, p_read_revision integer, p_header_row integer)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+DECLARE
+  v_ctx tenant_guard.command_context;
+  v_upload public.imports_migration_uploads%ROWTYPE;
+BEGIN
+  v_ctx := tenant_guard.begin_human_command(p_tenant_id, 'imports.prepare');
+
+  SELECT u.*
+    INTO v_upload
+    FROM public.imports_migration_uploads AS u
+    JOIN public.imports_migration_imports AS i
+      ON i.tenant_id = u.tenant_id
+     AND i.environment = u.environment
+     AND i.id = u.import_id
+     AND i.file_id = u.id
+   WHERE u.tenant_id = v_ctx.tenant_id
+     AND u.environment = private.imports_environment()
+     AND u.import_id = p_import_id
+     AND u.id = p_upload_id
+     AND u.read_revision = p_read_revision
+     AND u.row_count IS NOT NULL;
+
+  IF NOT FOUND THEN
+    RETURN pg_catalog.jsonb_build_object('outcome', 'changed_elsewhere');
+  END IF;
+
+  RETURN pg_catalog.jsonb_build_object(
+    'outcome', 'found',
+    'tenant_id', v_upload.tenant_id,
+    'judged', v_upload.header_reads IS NOT NULL,
+    'previous', (
+      SELECT coalesce(pg_catalog.jsonb_agg(
+               pg_catalog.jsonb_build_object(
+                 'column', last_choice.item -> 'column', 'header', last_choice.item -> 'header',
+                 'field', last_choice.item -> 'field')
+               || pg_catalog.jsonb_strip_nulls(pg_catalog.jsonb_build_object(
+                    'restrictionField', last_choice.item -> 'restrictionField'))), '[]'::jsonb)
+        FROM (
+          SELECT DISTINCT ON (c.item -> 'column', c.item ->> 'header') c.item
+            FROM public.imports_migration_mapping_versions AS m
+           CROSS JOIN LATERAL pg_catalog.jsonb_array_elements(m.columns) AS c (item)
+           WHERE m.tenant_id = v_upload.tenant_id
+             AND m.environment = v_upload.environment
+             AND m.import_id = v_upload.import_id
+             AND m.recorded_at > v_upload.finished_at
+             AND m.sheet IS NOT DISTINCT FROM v_upload.sheet
+           ORDER BY c.item -> 'column', c.item ->> 'header', m.version DESC
+        ) AS last_choice),
+    'header', (
+      SELECT h.answer
+        FROM pg_catalog.jsonb_array_elements(v_upload.header_reads) AS h (answer)
+       WHERE h.answer ->> 'row' = p_header_row::text
+       LIMIT 1));
+END;
+$function$;
+
+CREATE OR REPLACE FUNCTION tenant_guard.read_data_import_first_rows(p_tenant_id uuid, p_import_id uuid, p_upload_id uuid, p_read_revision integer)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+DECLARE
+  v_ctx tenant_guard.command_context;
+  v_upload public.imports_migration_uploads%ROWTYPE;
+BEGIN
+  v_ctx := tenant_guard.begin_human_command(p_tenant_id, 'imports.prepare');
+
+  SELECT u.*
+    INTO v_upload
+    FROM public.imports_migration_uploads AS u
+    JOIN public.imports_migration_imports AS i
+      ON i.tenant_id = u.tenant_id
+     AND i.environment = u.environment
+     AND i.id = u.import_id
+     AND i.file_id = u.id
+   WHERE u.tenant_id = v_ctx.tenant_id
+     AND u.environment = private.imports_environment()
+     AND u.import_id = p_import_id
+     AND u.id = p_upload_id
+     AND u.read_revision = p_read_revision
+     AND u.row_count IS NOT NULL;
+
+  IF NOT FOUND THEN
+    RETURN pg_catalog.jsonb_build_object('outcome', 'changed_elsewhere');
+  END IF;
+
+  RETURN pg_catalog.jsonb_build_object(
+    'outcome', 'found',
+    'tenant_id', v_upload.tenant_id,
+    'rows', (
+      SELECT coalesce(pg_catalog.jsonb_agg(
+               pg_catalog.jsonb_build_object(
+                 'row', h.answer -> 'row', 'cells', coalesce(h.answer -> 'cells', '[]'::jsonb))
+               ORDER BY h.place), '[]'::jsonb)
+        FROM pg_catalog.jsonb_array_elements(v_upload.header_reads) WITH ORDINALITY AS h (answer, place)));
+END;
+$function$;
+
+CREATE OR REPLACE FUNCTION tenant_guard.read_import_file_job(p_tenant_id uuid, p_dispatch_request_id uuid)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+DECLARE
+  v_held record;
+  v_import public.imports_migration_imports%ROWTYPE;
+  v_upload public.imports_migration_uploads%ROWTYPE;
+BEGIN
+  PERFORM tenant_guard.enter(p_tenant_id);
+
+  v_held := tenant_guard.hold_import_file(p_tenant_id, p_dispatch_request_id, NULL, false);
+
+  IF v_held.outcome = 'not_found' THEN
+    v_held := tenant_guard.hold_import_plan(p_tenant_id, p_dispatch_request_id, NULL, false);
+    v_import := v_held.import;
+
+    SELECT u.*
+      INTO v_upload
+      FROM public.imports_migration_uploads AS u
+     WHERE u.tenant_id = v_import.tenant_id
+       AND u.environment = v_import.environment
+       AND u.import_id = v_import.id
+       AND u.id = v_import.file_id;
+  ELSE
+    v_upload := v_held.upload;
+  END IF;
+
+  IF v_held.outcome <> 'held' THEN
+    RETURN pg_catalog.jsonb_build_object('outcome', v_held.outcome);
+  END IF;
+
+  RETURN pg_catalog.jsonb_build_object(
+    'outcome', CASE WHEN v_upload.id IS NULL THEN 'not_found' ELSE 'found' END,
+    'tenant_id', p_tenant_id,
+    'acting_profile_id', v_upload.read_for,
+    'file', tenant_guard.describe_import_upload(p_tenant_id, v_upload.id));
+END;
+$function$;
 
 DO $patch$
 DECLARE
@@ -667,6 +817,7 @@ $function$;
 RESET ROLE;
 REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
 
+DROP FUNCTION tenant_guard.import_mapping_choices(public.imports_migration_mapping_versions);
 DROP FUNCTION tenant_guard.import_for_assignment(public.imports_migration_imports, uuid);
 
 COMMIT;

@@ -24990,6 +24990,18 @@ export type Database = {
         Args: { p_dispatch_request_id: string | null };
         Returns: Json;
       };
+      read_import_file_values: {
+        Args: {
+          p_actor_user_id: string | null;
+          p_header_row: number | null;
+          p_import_id: string | null;
+          p_membership_id: string | null;
+          p_part: string | null;
+          p_read_revision: number | null;
+          p_upload_id: string | null;
+        };
+        Returns: Json;
+      };
       read_import_job: {
         Args: { p_dispatch_request_id: string | null };
         Returns: Json;

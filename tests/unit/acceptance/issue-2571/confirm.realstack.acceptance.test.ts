@@ -233,7 +233,7 @@ describe.skipIf(!ADMIN_URL)("#2571 Confirm on a real database", () => {
     expect(full).toMatchObject({
       confirmed_by: member.user,
       created_by: member.user,
-      file_name: "people of may.csv",
+      file_name: null,
     });
 
     await db.query(

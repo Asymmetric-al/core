@@ -569,6 +569,14 @@ export async function realWorld(
         await db.query("commit");
       }
     },
+    storedPlan: async (importId, revision) => {
+      const { rows } = await db.query<{ content: string }>(
+        "select content from public.imports_migration_plan_revisions where import_id=$1 and revision=$2 and tenant_id in ($3,$4)",
+        [importId, revision, A, B],
+      );
+
+      return rows[0]?.content;
+    },
     recorded: async () => {
       const tables = [];
 

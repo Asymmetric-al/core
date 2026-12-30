@@ -23,6 +23,7 @@ import { asServiceWithin } from "../issue-2547/database-world";
 import { dayFromNow } from "../issue-2555/hold-world";
 import {
   FILE,
+  checkRows,
   MATCHES,
   saved,
   sendFile,
@@ -31,6 +32,7 @@ import {
   startCheck,
   target,
   toColumns,
+  toReview,
   turnOn,
 } from "../issue-2557/harness";
 import {
@@ -40,6 +42,7 @@ import {
 } from "../issue-2557/job-scenarios";
 import { addMember, callAs, realWorld } from "../issue-2557/real-world";
 import type { RealWorld } from "../issue-2557/real-world";
+import { nameSheetRow, rowsOf, uploadWorkbook } from "../issue-2564/harness";
 import { migrationBody } from "../issue-2674/harness";
 import { pendingDataToolsWrappers } from "../shared/data-tools-commands";
 import { giveImportRights } from "./import-rights";
@@ -68,6 +71,7 @@ const commands = {
   finish_data_import_plan: prepare,
   register_imports_source_namespace: prepare,
   decide_import_review_rows: prepare,
+  read_import_file_values: prepare,
   read_import_review_rows: read,
   read_import_review_records: read,
   read_import_duplicates: read,
@@ -114,6 +118,102 @@ const holders: { name: string; rights: readonly DataToolsKey[] }[] = [
   { name: "Admin", rights: keysOfLevel("admin") },
   { name: "imports.commit only", rights: [] },
 ];
+
+const MARKED_FILE = [
+  "FirstRowFern",
+  "First name,Last name,Email,HeadingFern",
+  "SampleFern,Reyes,cellfern@example.org,38",
+  "Ben,Okoro,ben@example.org,41",
+].join("\n");
+
+const MARKS =
+  /people of may\.(?:csv|xlsx)|SheetFern|FirstRowFern|HeadingFern|SampleFern|cellfern/iu;
+
+const delegatedNames = new Set([
+  "read_import_file_values",
+  "read_import_review_rows",
+  "read_import_review_records",
+  "read_import_duplicates",
+  "edit_import_problem_rows",
+  "decide_import_review_rows",
+]);
+
+const directInput = (
+  tenant: string,
+  id: string,
+  revision: number,
+  upload: string,
+) =>
+  new Map(
+    Object.entries({
+      p_tenant_id: tenant,
+      p_target: "people_import",
+      p_state: "on",
+      p_on: true,
+      p_gates: "[]",
+      p_needs_reversal: false,
+      p_gate_id: "rehearsal",
+      p_evidence_reference: "fixture",
+      p_import_id: id,
+      p_upload_id: upload,
+      p_expected_revision: revision,
+      p_operation_id: randomUUID(),
+      p_plan_revision: 1,
+      p_header_row: 2,
+      p_read_revision: 1,
+      p_may_wait: true,
+      p_left_out_fields: "[]",
+      p_omitted_rows: "[]",
+      p_after_row: 0,
+      p_limit: 20,
+      p_page: 1,
+      p_page_size: 10,
+      p_needs_attention: false,
+      p_outcome: "added",
+      p_kind: "people_import",
+      p_file_name: "other.csv",
+      p_file_type: "csv",
+      p_file_bytes: 120,
+      p_profile_id: "staff-import",
+      p_profile_version: "1",
+      p_columns: JSON.stringify(MATCHES),
+      p_confirmed: true,
+      p_separator: ",",
+      p_text_encoding: "utf-8",
+      p_wish: "cancel",
+      p_source_system: "sitestacker",
+      p_installation: "Main-01",
+      p_mode: "live",
+      p_review_on: dayFromNow(90),
+      p_reason: "litigation",
+      p_scope: "import",
+      p_hold_id: randomUUID(),
+      p_namespace_id: randomUUID(),
+    }),
+  );
+
+const platformCommands = [
+  "change_imports_sweep",
+  "change_imports_switch",
+  "imports_sweep_settings",
+  "imports_switches",
+  "record_global_imports_gate_evidence",
+  "record_imports_gate_evidence",
+  "set_import_reversal_everywhere",
+];
+
+const directlyCallable = async (db: Client) => {
+  const { rows } = await db.query(`
+    select p.proname as name,coalesce(p.proargnames,'{}') as args from pg_proc p
+     where p.pronamespace='public'::regnamespace and p.proname like '%import%'
+       and has_function_privilege('authenticated',p.oid,'execute')
+       and p.proname not in ('commit_import','confirm_import_addresses','issue_import_upload','read_active_import',
+           'read_import_batch','resume_import','reverse_import','start_import_dry_run','import_bank_statement')`);
+
+  return z
+    .array(z.object({ name: z.string(), args: z.array(z.string()) }))
+    .parse(rows);
+};
 
 const catalog = async (db: Client) => {
   const { rows } = await db.query(`
@@ -221,8 +321,181 @@ describe.skipIf(!ADMIN_URL)("AL-2543 import rights by assignment", () => {
       const allowed = rights.some((key) => needed.get(name)?.includes(key));
       const status = "code" in answer ? answer.code : "answered";
 
-      expect.soft(status, name).toBe(allowed ? "answered" : "42501");
+      const expected =
+        allowed || name === "read_import_file_values" ? "answered" : "42501";
+
+      expect.soft(status, name).toBe(expected);
     }
+  });
+
+  it.each([
+    ...DATA_TOOLS_KEYS.map((key) => ({ name: key, rights: [key] })),
+    { name: "three separate keys", rights: keysOfLevel("manage") },
+    { name: "no keys", rights: [] },
+  ])(
+    "never answers $name directly with file values, even on replay",
+    async ({ rights }) => {
+      const world = await realWorld(db);
+      const member = world.staffOf(world.A);
+
+      await turnOn(world);
+      const s = stage(world);
+
+      const workbook = await uploadWorkbook(s, {
+        sheets: [
+          {
+            name: "SheetFern",
+            rows: rowsOf(MARKED_FILE.split("\n").map((row) => row.split(","))),
+          },
+        ],
+      });
+
+      const mapped = saved(await nameSheetRow(s, workbook, 1, 2));
+
+      const columns = saved(
+        await s.commands.confirmColumns(s.caller(), {
+          ...target(mapped),
+          columns: MATCHES,
+        }),
+      );
+
+      const { id, revision, file } = await checkRows(s, target(columns));
+
+      const { rows: shown } = await db.query(
+        "select header_reads from public.imports_migration_uploads where tenant_id=$1 and id=$2",
+        [world.A, file?.id],
+      );
+
+      for (const mark of [
+        "FirstRowFern",
+        "HeadingFern",
+        "SampleFern",
+        "cellfern",
+      ]) {
+        expect(JSON.stringify(shown)).toContain(mark);
+      }
+
+      const installed = await directlyCallable(db);
+
+      expect(installed.map((entry) => entry.name).sort()).toEqual(
+        [
+          ...platformCommands,
+          ...Object.keys(commands).filter(
+            (name) =>
+              !pendingDataToolsWrappers.has(`public.${name}`) &&
+              !delegatedNames.has(name),
+          ),
+        ].sort(),
+      );
+      await giveImportRights(db, member.user, world.A, rights);
+
+      const confirmations = [];
+
+      for (const { name, args } of installed) {
+        const input = directInput(world.A, id, revision, file?.id ?? "");
+
+        const values = Object.fromEntries(
+          args.map((key) => [key, input.get(key) ?? null]),
+        );
+
+        await db.query("savepoint before_call");
+
+        for (const attempt of ["first", "replay"]) {
+          const answer = await callAs(db, member, name, values, "public");
+          const label = `${name} ${attempt}`;
+
+          expect.soft(JSON.stringify(answer), label).not.toMatch(MARKS);
+          expect.soft(answer, label).not.toMatchObject({ code: "42883" });
+
+          const confirmed =
+            name === "confirm_data_import" &&
+            rights.some((key) => key === "imports.run");
+
+          if (confirmed) {
+            confirmations.push(
+              z
+                .object({ data: z.object({ outcome: z.string() }) })
+                .parse(answer).data.outcome,
+            );
+          }
+        }
+
+        await db.query("rollback to savepoint before_call");
+        await db.query("release savepoint before_call");
+      }
+
+      expect(confirmations).toEqual(
+        rights.some((key) => key === "imports.run")
+          ? ["recorded", "existing"]
+          : [],
+      );
+    },
+  );
+
+  it("gives file values only to the server for the current upload and live preparer", async () => {
+    const world = await realWorld(db);
+
+    await turnOn(world);
+    const { id, file } = await toReview(stage(world), MARKED_FILE);
+    const other = await toReview(stage(world));
+    const member = world.staffOf(world.A);
+    const outside = world.staffOf(world.B);
+
+    const wanted = {
+      p_actor_user_id: member.user,
+      p_membership_id: member.assignment ?? null,
+      p_import_id: id,
+      p_upload_id: file?.id ?? null,
+      p_part: "file",
+      p_read_revision: null,
+      p_header_row: null,
+    };
+
+    const obtain = async (changes: Partial<typeof wanted> = {}) => {
+      await db.query("select set_config('app.current_tenant_id', '', true)");
+
+      return await asServiceWithin(db, "read_import_file_values", {
+        ...wanted,
+        ...changes,
+      });
+    };
+
+    const missing = { data: { outcome: "not_found" } };
+
+    await expect(
+      callAs(db, member, "read_import_file_values", wanted),
+    ).resolves.toMatchObject({ code: "42501" });
+
+    const shown = await obtain();
+
+    for (const mark of ["people of may.csv", "HeadingFern", "SampleFern"]) {
+      expect(JSON.stringify(shown)).toContain(mark);
+    }
+
+    await expect(obtain({ p_membership_id: randomUUID() })).resolves.toEqual(
+      missing,
+    );
+    await expect(obtain({ p_actor_user_id: outside.user })).resolves.toEqual(
+      missing,
+    );
+    await expect(
+      obtain({
+        p_membership_id: outside.assignment ?? null,
+        p_actor_user_id: outside.user,
+      }),
+    ).resolves.toEqual(missing);
+    await expect(obtain({ p_import_id: other.id })).resolves.toEqual(missing);
+    await expect(obtain({ p_import_id: randomUUID() })).resolves.toEqual(
+      missing,
+    );
+    await giveImportRights(db, member.user, world.A, [
+      "imports.view",
+      "imports.run",
+    ]);
+    await expect(obtain()).resolves.toEqual(missing);
+    await giveImportRights(db, member.user, world.A, ["imports.prepare"]);
+    await world.endAssignment(world.A);
+    await expect(obtain()).resolves.toEqual(missing);
   });
 
   it("does not borrow another ministry's grant, guess between assignments or keep a revoked one", async () => {

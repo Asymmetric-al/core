@@ -930,7 +930,7 @@ describe.skipIf(!ADMIN_URL)("#2557 import records on a real database", () => {
     }
   });
 
-  it("stores a version 1 plan and gives it back byte for byte", async () => {
+  it("stores a version 1 plan byte for byte and withholds it from the person", async () => {
     const world = await realWorld(db);
     await turnOn(world);
     const { member, importId } = await toMapped(world);
@@ -978,15 +978,18 @@ describe.skipIf(!ADMIN_URL)("#2557 import records on a real database", () => {
         p_import_id: importId,
         p_plan_revision: 1,
       }),
-    ).resolves.toEqual({ data: { outcome: "found", content } });
+    ).resolves.toMatchObject({
+      data: { outcome: "found", content: null },
+    });
 
     const { rows } = await db.query(
-      `select schema_version, profile_id, profile_version, row_count, content_sha256 from ${PLANS} where import_id = $1`,
+      `select content,schema_version, profile_id, profile_version, row_count, content_sha256 from ${PLANS} where import_id = $1`,
       [importId],
     );
 
     expect(rows).toEqual([
       {
+        content,
         schema_version: 1,
         profile_id: "fixture-d17",
         profile_version: "1",

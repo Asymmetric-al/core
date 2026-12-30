@@ -1,8 +1,9 @@
 {
   "reasons": [
-    "AL-2566 lets one postgres-owned invoker decide which fields of an import the selected assignment gets. It reads that assignment's rights and the row its caller already read, and nothing else. No other role may execute it."
+    "AL-2566 lets two postgres-owned invokers show only the import status, counts and choices needed by the selected assignment. They use that assignment's rights and the rows their caller already read. No other role may execute them."
   ],
   "entries": [
-    "tenant_guard.import_for_assignment(public.imports_migration_imports,uuid) EXECUTE"
+    "tenant_guard.import_for_assignment(public.imports_migration_imports,uuid) EXECUTE",
+    "tenant_guard.import_mapping_choices(public.imports_migration_mapping_versions) EXECUTE"
   ]
 }

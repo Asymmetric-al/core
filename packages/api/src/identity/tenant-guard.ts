@@ -244,6 +244,33 @@ export function openImportReview(
   const person = { p_membership_id: assignmentId, p_actor_user_id: userId };
 
   return {
+    fileValues: async (
+      importId: string,
+      uploadId: string,
+      part: "file" | "rows" | "header",
+      {
+        readRevision,
+        headerRow,
+      }: {
+        readonly readRevision?: number;
+        readonly headerRow?: number;
+      } = {},
+    ) => {
+      const database: RpcClient = client ?? requireAdminClient();
+
+      return await database.rpc(
+        "read_import_file_values",
+        rpcArgs("read_import_file_values", {
+          ...person,
+          p_import_id: importId,
+          p_upload_id: uploadId,
+          p_part: part,
+          p_read_revision: readRevision ?? null,
+          p_header_row: headerRow ?? null,
+        }),
+      );
+    },
+
     readRows: async (args: ReviewArgs<"read_import_review_rows">) => {
       const database: RpcClient = client ?? requireAdminClient();
 
