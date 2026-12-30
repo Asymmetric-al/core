@@ -110,7 +110,16 @@ async function copyWith(...owners: string[]) {
 
     return { url, drop };
   } catch (error) {
-    await drop();
+    try {
+      await drop();
+    } catch (cleanupError) {
+      throw new AggregateError(
+        [error, cleanupError],
+        `Could not set up or remove the accounting test database ${name}`,
+        { cause: cleanupError },
+      );
+    }
+
     throw error;
   }
 }

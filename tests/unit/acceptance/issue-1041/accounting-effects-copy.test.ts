@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 const neighbour = "al1053_0123456789ab";
 
-async function exercise(failOn?: "create" | "install") {
+async function exercise(failOn?: "create" | "install" | "installAndDrop") {
   const commands: string[] = [];
   vi.stubEnv(
     "TENANT_GUARD_IT_ADMIN_DATABASE_URL",
@@ -23,9 +23,14 @@ async function exercise(failOn?: "create" | "install") {
       return Promise.resolve({ rows: [{ name: neighbour }] });
     }
 
+    if (failOn === "installAndDrop" && sql.startsWith("DROP DATABASE")) {
+      throw new Error("Fixture cleanup failed");
+    }
+
     if (
       (failOn === "create" && sql.startsWith("CREATE DATABASE")) ||
-      (failOn === "install" && sql.includes("CREATE OR REPLACE FUNCTION"))
+      ((failOn === "install" || failOn === "installAndDrop") &&
+        sql.includes("CREATE OR REPLACE FUNCTION"))
     ) {
       throw new Error("Fixture setup failed");
     }
@@ -64,6 +69,18 @@ describe("accounting database fixtures on a shared server", () => {
     const name = create?.split(" ")[2];
     expect(name).toMatch(/^al1053_[a-f0-9]{12}$/);
     expect(drops()).toStrictEqual([`DROP DATABASE ${name} WITH (FORCE)`]);
+  });
+
+  it("reports both failures when the new copy cannot be released after setup fails", async () => {
+    const { copyWithBooksOwner, drops } = await exercise("installAndDrop");
+    await expect(copyWithBooksOwner()).rejects.toMatchObject({
+      name: "AggregateError",
+      errors: [
+        { message: "Fixture setup failed" },
+        { message: "Fixture cleanup failed" },
+      ],
+    });
+    expect(drops()).toHaveLength(1);
   });
 
   it("does not drop anything when the database creation fails", async () => {
