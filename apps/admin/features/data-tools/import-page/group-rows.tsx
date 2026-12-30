@@ -219,7 +219,11 @@ export function GroupRows({
   onRowAccess: (current: boolean) => void;
 }) {
   const section = useRef<HTMLElement>(null);
-  const { typed, search, setTyped } = useValueSearch();
+
+  const { typed, search, setTyped } = useValueSearch(
+    address.jump === undefined ? "" : `#${address.jump}`,
+  );
+
   const { reason, open, showEveryReason } = address;
   const { hidden } = view;
 
@@ -267,6 +271,7 @@ export function GroupRows({
 
   const withoutRows =
     reason !== null &&
+    reason !== "related" &&
     whole.isSuccess &&
     !whole.isFetching &&
     !reasons.some(({ code }) => code === reason);
@@ -335,6 +340,8 @@ export function GroupRows({
 
   const last = decisions.last?.group === group ? decisions.last : undefined;
 
+  const related = pages.data?.pages[0]?.related;
+
   const wasSaved =
     isUnknownOutcome(decisions.error) &&
     last?.row !== undefined &&
@@ -342,7 +349,12 @@ export function GroupRows({
     !pages.isFetching &&
     !rows.some(({ row }) => row === last.row);
 
-  const problem = last === undefined || wasSaved ? null : decisions.error;
+  const isCollision =
+    last?.row !== undefined && decisions.contested.get(last.row)?.shared;
+
+  const problem =
+    last === undefined || wasSaved || isCollision ? null : decisions.error;
+
   const shown = settled ? rowsShown(rows.length, pages.hasNextPage) : undefined;
   const asked = `${JSON.stringify(filter)}/${pages.data?.pages.length ?? 0}`;
   useSayShown(asked, shown);
@@ -424,6 +436,32 @@ export function GroupRows({
       {group === "needs_fixing" ? (
         <p className="text-sm">{REVIEW_WORDS.fixInFile}</p>
       ) : null}
+      {related && reason !== "related" ? (
+        <p className="text-sm">
+          {related.label}{" "}
+          <a
+            className="inline-flex min-h-6 items-center rounded-sm font-medium underline underline-offset-4 outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+            href={`?group=${group}&reason=related`}
+            onClick={(event) => {
+              event.preventDefault();
+              setTyped("");
+              open(group, { reason: "related" });
+            }}
+          >
+            {related.action}
+          </a>
+        </p>
+      ) : null}
+      {reason === "related" ? (
+        <Button
+          type="button"
+          variant="outline"
+          className="self-start"
+          onClick={showEveryReason}
+        >
+          {REVIEW_WORDS.everyReason}
+        </Button>
+      ) : null}
       {last?.said === undefined ? null : (
         <p className="text-sm font-medium">{last.said}</p>
       )}
@@ -452,7 +490,7 @@ export function GroupRows({
         }
         filters={
           <>
-            {group === "needs_decision" ? (
+            {group === "needs_decision" && reason !== "related" ? (
               <Filter
                 label={REVIEW_WORDS.reason}
                 every={REVIEW_WORDS.everyReason}
@@ -550,6 +588,13 @@ export function GroupRows({
               ) : null}
               <ReviewRowDetail
                 row={row}
+                jump={(n, to) => {
+                  if (to === group) {
+                    setTyped(`#${n}`);
+                  }
+
+                  open(to, { row: n });
+                }}
                 hidden={hidden}
                 collision={collisionOf(row)}
                 search={search}

@@ -2324,3 +2324,164 @@ describe("#2567 correction recovery", () => {
     ).toBeNull();
   });
 });
+
+describe("#2569 one address in a file", () => {
+  const keep = "This person keeps the address";
+  const change = "Give the address to this person";
+
+  const shared = {
+    role: "open" as const,
+    summary: "Rows 2 and 3 have the same email address.",
+    seen: 7,
+    firstRows: [2, 3],
+    holderRow: null,
+    yours: false,
+    action: keep,
+    explain: "The other people come in without it.",
+  };
+
+  const showOpen = () => {
+    server.shows(importWith({ needs_decision: 3 }));
+    server.on("GET rows", () =>
+      answer(
+        pageOf([
+          plainRow(2, "needs_decision", { sharedAddress: shared }),
+          plainRow(3, "needs_decision", { sharedAddress: shared }),
+          waitingRow(4),
+        ]),
+      ),
+    );
+  };
+
+  it("waits for the saved choice and moves past both rows", async () => {
+    showOpen();
+    const pending = Promise.withResolvers<Response>();
+    server.on("POST decisions", async () => await pending.promise);
+    await openReview(server, "?group=needs_decision");
+    const choose = choiceIn(2, keep);
+    await press(choose);
+    expect(server.askedFor("POST decisions")).toMatchObject([
+      { sent: { row: 2, planRevision: 2, keepsAddress: true, seenAddress: 7 } },
+    ]);
+    expect(choose.getAttribute("aria-busy")).toBe("true");
+    expect(choiceIn(3, keep).getAttribute("aria-disabled")).toBe("true");
+    server.on("GET rows", () => answer(pageOf([waitingRow(4)])));
+    server.shows(importWith({ needs_decision: 1, new: 2 }, { revision: 8 }));
+    pending.resolve(answer(decided()));
+    await pass(1000);
+    expect(screen.queryByRole("heading", { name: "Row 3" })).toBeNull();
+    expect(rowNamed(4).contains(document.activeElement)).toBe(true);
+    expect(server.spoken).toContain("Row 2 keeps the email address.");
+  });
+
+  it("shows a colleague's choice on a stale card and lets staff change it", async () => {
+    showOpen();
+    await openReview(server, "?group=needs_decision");
+    const taken = "Comes in without the email address. Row 3 keeps it.";
+    server.on("POST decisions", () => {
+      server.shows(importWith({ new: 2, needs_decision: 1 }, { revision: 8 }));
+      server.on("GET rows", ({ query }) =>
+        answer(
+          pageOf(
+            query.group === "new"
+              ? [
+                  plainRow(2, "new", {
+                    sharedAddress: {
+                      ...shared,
+                      seen: 8,
+                      summary: taken,
+                      role: "shares",
+                      holderRow: 3,
+                      action: change,
+                    },
+                  }),
+                ]
+              : [waitingRow(4)],
+          ),
+        ),
+      );
+
+      return refuse("changed_elsewhere");
+    });
+    await press(choiceIn(2, keep));
+    await pass(1000);
+    expect(
+      screen.getByText(/Somebody changed this in the meantime/),
+    ).toBeDefined();
+    expect(rowNamed(2).textContent).toContain(taken);
+    expect(rowNamed(2).contains(document.activeElement)).toBe(true);
+    server.on("POST decisions", () => answer(decided({ revision: 9 })));
+    await press(choiceIn(2, change));
+    expect(server.askedFor("POST decisions").at(-1)?.sent).toMatchObject({
+      row: 2,
+      keepsAddress: true,
+      seenAddress: 8,
+    });
+  });
+
+  it("shows a related row and searches for its number", async () => {
+    server.shows(importWith({ new: 2 }));
+    server.on("GET rows", () =>
+      answer(
+        pageOf(
+          [
+            plainRow(3, "new", {
+              related: {
+                row: 2,
+                relation: "same_person",
+                summary:
+                  "Same email address and first name as row 2. Asym adds this person once.",
+              },
+            }),
+          ],
+          {
+            related: {
+              label: "1 row goes with another row of this file.",
+              action: "Show these rows",
+            },
+          },
+        ),
+      ),
+    );
+    await openReview(server, "?group=new");
+    await press(link("Show these rows"));
+    expect(server.askedFor("GET rows").at(-1)?.query.reason).toBe("related");
+    await press(within(rowNamed(3)).getByRole("link", { name: "Row 2" }));
+    await pass(1000);
+    expect(server.askedFor("GET rows").at(-1)?.search).toBe(
+      encodeURIComponent("#2"),
+    );
+  });
+
+  it.each([true, false])(
+    "gives no action when only the text is supplied, hidden %s",
+    async (hidden) => {
+      server.shows(importWith({ new: 1 }, { hidden }));
+
+      const summary =
+        "This row shares an address with other rows. Ask a person who may edit Email.";
+
+      server.on("GET rows", () =>
+        answer(
+          pageOf(
+            [
+              plainRow(2, "new", {
+                sharedAddress: {
+                  ...shared,
+                  role: "shares",
+                  summary,
+                  action: undefined,
+                  explain: undefined,
+                },
+              }),
+            ],
+            { hidden },
+          ),
+        ),
+      );
+      await openReview(server, "?group=new");
+      expect(rowNamed(2).textContent).toContain(summary);
+      expect(screen.queryByRole("button", { name: keep })).toBeNull();
+    },
+  );
+});

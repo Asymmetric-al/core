@@ -6,13 +6,20 @@ import type {
 import {
   reasonDecided,
   rowDecided,
+  holderChosen,
 } from "@asym/api/admin/imports-migration/import-words";
 import { useStatusAnnouncer } from "@asym/ui/components/primitives/status-announcer";
 import { useQueryClient } from "@tanstack/react-query";
 import type { InfiniteData } from "@tanstack/react-query";
 import { useState } from "react";
 
-import { decideRows, importScope, refusalOf, rowsKey } from "./import-api";
+import {
+  readRows,
+  decideRows,
+  importScope,
+  refusalOf,
+  rowsKey,
+} from "./import-api";
 import type { Offered, ReviewRow, RowGroup } from "./import-api";
 import { useImportChange } from "./use-import-change";
 
@@ -32,6 +39,7 @@ interface Move {
 interface Contested {
   readonly row: ReviewRow;
   readonly yours: boolean;
+  readonly shared?: boolean;
   readonly search: string;
 }
 
@@ -177,6 +185,77 @@ export function useDecisions({
     });
   };
 
+  const decideHolder = (row: ReviewRow, search: string) => {
+    const { sharedAddress: address } = row;
+
+    if (!address?.action || change.isPending) {
+      return;
+    }
+
+    onDecide();
+    hold();
+    setLast({ group: row.group, row: row.row });
+    change.mutate({
+      same: `holder/${planRevision}/${row.row}/${address.seen}`,
+      carryOut: async (operationId) => {
+        try {
+          const saved = await decideRows(view.id, {
+            operationId: operationId(0),
+            row: row.row,
+            planRevision,
+            keepsAddress: true,
+            seenAddress: address.seen,
+          });
+
+          settle(row.row);
+          await countAgain();
+          goOn({ group: row.group, row: row.row });
+          say(holderChosen(row.row));
+
+          return saved;
+        } catch (error) {
+          if (
+            error instanceof Error &&
+            refusalOf(error)?.code === "changed_elsewhere"
+          ) {
+            const group =
+              row.match && row.decision?.choice !== "add_as_new"
+                ? "fill_in"
+                : "new";
+
+            const page = await readRows(
+              view.id,
+              { planRevision, group, search: `#${row.row}` },
+              0,
+              new AbortController().signal,
+            );
+
+            const fresh = page.rows.find((item) => item.row === row.row);
+
+            if (
+              fresh?.sharedAddress &&
+              !page.hidden &&
+              !page.cellsWithheld &&
+              fresh.cells !== null
+            ) {
+              setCollisions(({ at, rows }) => ({
+                at: shownNow,
+                rows: new Map(at === shownNow ? rows : NONE).set(row.row, {
+                  row: { ...fresh, group: row.group },
+                  search,
+                  yours: fresh.sharedAddress?.yours === true,
+                  shared: true,
+                }),
+              }));
+            }
+          }
+
+          throw error;
+        }
+      },
+    });
+  };
+
   const keepTheirs = async ({ row, group }: ReviewRow) => {
     change.reset();
     await takeOut((each) => each.row === row);
@@ -232,6 +311,7 @@ export function useDecisions({
     busy: change.isPending,
     error: refusalOf(change.error)?.present === undefined ? change.error : null,
     decideRow,
+    decideHolder,
     decideReason,
     keepTheirs: (row: ReviewRow) => {
       runDetached(keepTheirs(row));
