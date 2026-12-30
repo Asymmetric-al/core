@@ -16,17 +16,20 @@ import {
 import { z } from "zod";
 
 import { createHeldReview } from "../../../../packages/api/src/admin/imports-migration/held-review";
+import { reviewResult } from "../../../../packages/api/src/admin/imports-migration/held-review-records";
+import type { ReviewResult } from "../../../../packages/api/src/admin/imports-migration/held-review-records";
 import { giveLevel, listHeld } from "./held-review";
 import { IN_MIGRATE_JOB } from "../../helpers/migrate-jobs";
 import { giveImportRights } from "../issue-2543/import-rights";
-import { asService } from "../issue-2547/database-world";
+import { asService, asServiceWithin } from "../issue-2547/database-world";
 import { readImport, turnOn } from "../issue-2557/harness";
 import {
   committedRows,
+  inOrder,
   realWorld,
   removeWorld,
 } from "../issue-2557/real-world";
-import type { RealWorld } from "../issue-2557/real-world";
+import type { RealWorld, Step } from "../issue-2557/real-world";
 import { confirmedImport } from "../issue-2557/job-scenarios";
 import { fileOf, knownPeople, recordIdOf } from "../issue-2561/people";
 import { finishedWithHeld, listedIn, viewOf } from "./expiry-scenarios";
@@ -46,6 +49,13 @@ describe.skipIf(!ADMIN_URL)(
   "#2579 bringing in held rows on a real database",
   () => {
     const db = new pg.Client({ connectionString: ADMIN_URL });
+    const leader = new pg.Client({ connectionString: ADMIN_URL });
+    const follower = new pg.Client({ connectionString: ADMIN_URL });
+    const clients = [db, leader, follower];
+
+    const race = (first: Step, second: Step) =>
+      inOrder({ first: leader, second: follower, watcher: db }, first, second);
+
     const worlds: RealWorld[] = [];
     const counted: Record<string, number>[] = [];
 
@@ -57,7 +67,7 @@ describe.skipIf(!ADMIN_URL)(
     };
 
     beforeAll(async () => {
-      await db.connect();
+      await Promise.all(clients.map((client) => client.connect()));
     });
 
     beforeEach(async () => {
@@ -65,7 +75,7 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     afterEach(async () => {
-      await db.query("rollback");
+      await Promise.all(clients.map((client) => client.query("rollback")));
 
       for (const world of worlds.splice(0)) {
         await removeWorld(db, world);
@@ -79,7 +89,7 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     afterAll(async () => {
-      await db.end();
+      await Promise.all(clients.map((client) => client.end()));
     });
 
     const withoutSaving = async (world: RealWorld) => {
@@ -288,6 +298,124 @@ describe.skipIf(!ADMIN_URL)(
       ]);
     });
 
+    interface Proof {
+      tenant: string;
+      profile: string;
+      request: string;
+      importId: string;
+      plan: number;
+      row: number;
+      person: string;
+      dispatch: string;
+      token: number;
+    }
+
+    const completedLine = async (
+      proof: Proof,
+      offered: ReviewResult | undefined,
+    ) => {
+      if (!offered || offered.row !== proof.row) {
+        return false;
+      }
+
+      const match = await db.query(
+        `select 1
+         from public.imports_migration_held_review_requests q
+         join public.workflow_chunk_leases l
+           on l.tenant_id = q.tenant_id and l.subject_type = 'import_review'
+          and l.subject_id = q.request_id::text and l.plan_revision = q.plan_revision
+          and l.chunk_size = 1 and l.status = 'completed' and l.result ->> 'reviewed' = '1'
+         join public.imports_migration_held_reviews r
+           on r.tenant_id = q.tenant_id and r.environment = q.environment
+          and r.import_id = q.import_id and r.plan_revision = q.plan_revision
+          and r.operation_id = q.operation_id and r.import_revision = q.import_revision
+          and r.actor_id = q.actor_id and r.row_number = q.rows[l.chunk_key]
+         where q.tenant_id = $1 and q.environment = private.imports_environment()
+           and q.profile_id = $2 and q.request_id = $3 and q.import_id = $4 and q.plan_revision = $5
+           and r.row_number = $6 and r.matched_record_id = $7 and r.decision = 'bring_in'
+           and l.dispatch_request_id = $8 and l.fencing_token = $9
+           and r.outcome = ($10::jsonb ->> 'outcome')
+           and r.reason_code is not distinct from ($10::jsonb ->> 'reason_code')
+           and r.changed = (r.outcome = 'filled_in' or ($10::jsonb ->> 'changed')::boolean)
+           and r.saved_with_kept = coalesce(($10::jsonb ->> 'saved_with_kept')::boolean, false)
+           and r.left_out_fields is not distinct from ($10::jsonb -> 'left_out_fields')`,
+        [
+          proof.tenant,
+          proof.profile,
+          proof.request,
+          proof.importId,
+          proof.plan,
+          proof.row,
+          proof.person,
+          proof.dispatch,
+          proof.token,
+          reviewResult(offered),
+        ],
+      );
+
+      return match.rowCount === 1;
+    };
+
+    it("only acknowledges the exact settled row, reviewer, result and lease", async () => {
+      const { anchor, profile, request, s, world } = await accepted([3, 5]);
+      const fence = await claim(anchor);
+
+      const proof = {
+        tenant: world.A,
+        profile,
+        request,
+        importId: s.id,
+        plan: 1,
+        row: 3,
+        person: recordIdOf("Held3x"),
+        dispatch: anchor.p_dispatch_request_id,
+        token: fence.p_fencing_token,
+      };
+
+      const offered: ReviewResult = {
+        row: 3,
+        matched: "no_change",
+        changed: false,
+      };
+
+      await expect(read(fence, true)).resolves.toMatchObject({
+        data: { outcome: "found" },
+      });
+      await expect(completedLine(proof, offered)).resolves.toBe(false);
+      await expect(
+        asService(db, SETTLE, {
+          ...fence,
+          p_result: reviewResult(offered),
+          p_code: null,
+        }),
+      ).resolves.toMatchObject({ data: { outcome: "recorded" } });
+
+      await expect(completedLine(proof, offered)).resolves.toBe(true);
+      await expect(completedLine(proof, undefined)).resolves.toBe(false);
+      await expect(completedLine(proof, { ...offered, row: 5 })).resolves.toBe(
+        false,
+      );
+      await expect(
+        completedLine(proof, { row: 3, matched: "filled_in", changed: true }),
+      ).resolves.toBe(false);
+
+      for (const changed of [
+        { token: proof.token + 1 },
+        { plan: 2 },
+        { dispatch: randomUUID() },
+        { profile: randomUUID() },
+        { person: recordIdOf("Held5x") },
+        { request: randomUUID() },
+        { importId: randomUUID() },
+        { row: 5 },
+        { tenant: randomUUID() },
+      ]) {
+        await expect(
+          completedLine({ ...proof, ...changed }, offered),
+        ).resolves.toBe(false);
+      }
+    });
+
     const settleWith = (
       fence: Awaited<ReturnType<typeof claim>>,
       result: JsonObject | null,
@@ -487,17 +615,167 @@ describe.skipIf(!ADMIN_URL)(
       );
     });
 
+    const stopArgs = (review: Review, caller = review.reviewer) => ({
+      p_membership_id: caller.assignmentId,
+      p_actor_user_id: caller.userId,
+      p_import_id: review.s.id,
+      p_request_id: review.request,
+      p_plan_revision: 1,
+    });
+
     const stop = (review: Review, caller = review.reviewer) =>
-      asService(db, "stop_held_review", {
-        p_membership_id: caller.assignmentId,
-        p_actor_user_id: caller.userId,
-        p_import_id: review.s.id,
-        p_request_id: review.request,
-        p_plan_revision: 1,
-      });
+      asService(db, "stop_held_review", stopArgs(review, caller));
 
     const giveUp = (anchor: Review["anchor"], token: number | null) =>
       asService(db, "give_up_held_review", { ...anchor, p_held_token: token });
+
+    it.each(["Stop", "settlement"])(
+      "serializes Stop with settlement when %s gets the lock first",
+      async (first) => {
+        const review = await accepted([3, 5], editable);
+        const fence = await claim(review.anchor);
+        await expect(read(fence, true)).resolves.toMatchObject({
+          data: { outcome: "found" },
+        });
+
+        const end: Step = (client) =>
+          asServiceWithin(client, "stop_held_review", stopArgs(review));
+
+        const finish: Step = (client) =>
+          asServiceWithin(client, SETTLE, {
+            ...fence,
+            p_result: filling(3),
+            p_code: null,
+          });
+
+        const [done, stopped] =
+          first === "Stop"
+            ? (await race(end, finish)).toReversed()
+            : await race(finish, end);
+
+        expect(stopped).toMatchObject({ data: { outcome: "recorded" } });
+        expect(done).toMatchObject({
+          data: {
+            outcome: "recorded",
+            completion: { result: { reviewed: 1 } },
+          },
+        });
+
+        const stopFirst = first === "Stop";
+
+        expect(done).toMatchObject({
+          data: {
+            completion: {
+              ...(stopFirst && { next_request: null }),
+            },
+          },
+        });
+
+        const last = stopFirst ? review.anchor : secondOf(done, review.anchor);
+
+        await expect(inspect(last)).resolves.toMatchObject({
+          data: { outcome: stopFirst ? "completed" : "ended" },
+        });
+
+        await expect(
+          review.world.heldReviews(review.s.id),
+        ).resolves.toMatchObject([{ row_number: 3, outcome: "filled_in" }]);
+        await expect(stop(review)).resolves.toMatchObject({
+          data: { outcome: "existing" },
+        });
+      },
+    );
+
+    it.each(["Stop", "hand-out"])(
+      "serializes Stop with hand-out when %s gets the lock first",
+      async (first) => {
+        const review = await accepted([3, 5], editable);
+        const fence = await claim(review.anchor);
+
+        const end: Step = (client) =>
+          asServiceWithin(client, "stop_held_review", stopArgs(review));
+
+        const start: Step = (client) =>
+          asServiceWithin(client, READ, { ...fence, p_hand_out: true });
+
+        const [work, stopped] =
+          first === "Stop"
+            ? (await race(end, start)).toReversed()
+            : await race(start, end);
+
+        expect(stopped).toMatchObject({ data: { outcome: "recorded" } });
+        expect(work).toMatchObject({
+          data: { outcome: first === "Stop" ? "ended" : "found" },
+        });
+        const result = await settleWith(fence, filling(3));
+
+        const stopFirst = first === "Stop";
+
+        expect(result).toMatchObject(
+          stopFirst
+            ? { data: { outcome: "ended" } }
+            : {
+                data: {
+                  outcome: "recorded",
+                  completion: { next_request: null },
+                },
+              },
+        );
+        await expect(
+          review.world.heldReviews(review.s.id),
+        ).resolves.toMatchObject(stopFirst ? [] : [{ row_number: 3 }]);
+      },
+    );
+
+    it("rejects a stale settlement that waited for a renewed lease", async () => {
+      const { anchor, s, world } = await accepted([3], editable);
+      const fence = await claim(anchor);
+      await expect(read(fence, true)).resolves.toMatchObject({
+        data: { outcome: "found" },
+      });
+      await db.query(
+        "update public.workflow_chunk_leases set lease_expires_at = clock_timestamp() where dispatch_request_id = $1",
+        [anchor.p_dispatch_request_id],
+      );
+
+      const [renewed, stale] = await race(
+        (client) =>
+          asServiceWithin(client, "claim_workflow_chunk", {
+            ...anchor,
+            p_lease_seconds: 60,
+            p_chunk_size: 1,
+          }),
+        (client) =>
+          asServiceWithin(client, SETTLE, {
+            ...fence,
+            p_result: filling(3),
+            p_code: null,
+          }),
+      );
+
+      const replacement = {
+        ...fence,
+        p_fencing_token: fence.p_fencing_token + 1,
+      };
+
+      expect(renewed).toMatchObject({
+        data: {
+          outcome: "claimed",
+          fencing_token: replacement.p_fencing_token,
+        },
+      });
+      expect(stale).toMatchObject({ code: "55000" });
+      await expect(world.heldReviews(s.id)).resolves.toEqual([]);
+      await expect(read(replacement, true)).resolves.toMatchObject({
+        data: { outcome: "found", was_handed_out: true },
+      });
+      await expect(settleWith(replacement, filling(3))).resolves.toMatchObject({
+        data: { outcome: "recorded" },
+      });
+      await expect(world.heldReviews(s.id)).resolves.toMatchObject([
+        { row_number: 3 },
+      ]);
+    });
 
     it("only the reviewer can stop, and a row already handed out finishes without a successor", async () => {
       const review = await accepted([3, 5], editable);

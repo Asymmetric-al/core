@@ -49,6 +49,8 @@ import {
   withoutTriggers,
 } from "../issue-2557/real-world";
 import type { Member, RealWorld, Step } from "../issue-2557/real-world";
+import { recordIdOf } from "../issue-2561/people";
+import { finishedWithHeld } from "../issue-2579/expiry-scenarios";
 import { describeFiling } from "./filing-scenarios";
 import { describeOneHeavyJob } from "./one-heavy-job-scenarios";
 
@@ -263,6 +265,52 @@ describe.skipIf(!ADMIN_URL)("#2571 one heavy job on a real database", () => {
     );
   };
 
+  const firstImporter =
+    (member: Member): Step =>
+    async (client) => {
+      await client.query("savepoint batch");
+
+      try {
+        return { data: await addBatch(client, member) };
+      } catch (error) {
+        await client.query("rollback to savepoint batch");
+
+        return { code: codeOf(error), message: "" };
+      }
+    };
+
+  const heldDecision = async (world: RealWorld) => {
+    const { id } = await finishedWithHeld(world);
+    const reviewer = world.assignmentOf(world.A);
+
+    const who = {
+      p_membership_id: reviewer.assignmentId,
+      p_actor_user_id: reviewer.userId,
+      p_import_id: id,
+      p_plan_revision: 1,
+    };
+
+    return {
+      open: service("bring_in_held_import_row", {
+        ...who,
+        p_operation_id: randomUUID(),
+        p_probe: false,
+        p_items: [
+          {
+            row_number: 3,
+            record_id: recordIdOf("Held3x"),
+            prior_request_id: null,
+            changes: [],
+            household_rows: 0,
+            may_replace: false,
+          },
+        ],
+      }),
+      stop: (request: string) =>
+        service("stop_held_review", { ...who, p_request_id: request }),
+    };
+  };
+
   const turnOfTwo = async (count = 2) => {
     const all = await ministry(count);
     await committed(db, all.one.press);
@@ -445,6 +493,149 @@ describe.skipIf(!ADMIN_URL)("#2571 one heavy job on a real database", () => {
   );
 
   describe("two at the same moment", () => {
+    it.each([true, false])(
+      "a held review and the first importer compete for the same place (review first %s)",
+      async (reviewFirst) => {
+        const { world, member } = await ministry(0);
+        const decision = await heldDecision(world);
+
+        const [review, added] = await inTurn(
+          reviewFirst,
+          decision.open,
+          firstImporter(member),
+        );
+
+        expect(review).toMatchObject({
+          data: { outcome: reviewFirst ? "recorded" : "other_import_running" },
+        });
+        expect("code" in added ? added.code : "").toBe(
+          reviewFirst ? "55000" : "",
+        );
+        await expect(runningIn(world.A)).resolves.toEqual([
+          { import_id: null, kind: null, started_by_name: null },
+        ]);
+      },
+    );
+
+    it.each([true, false])(
+      "a held review and Resume compete for the same place (review first %s)",
+      async (reviewFirst) => {
+        const { world, member, one } = await ministry(1);
+        const decision = await heldDecision(world);
+        await committed(db, one.press);
+
+        const stopped = await db.query(
+          `update ${IMPORTS} set status='needs_attention', finished_at=now(), importing_stopped='authority_lost' where id=$1 returning revision`,
+          [one.id],
+        );
+
+        const { revision } = z
+          .object({ revision: z.number() })
+          .parse(stopped.rows[0]);
+
+        const resume: Step = (client) =>
+          callAs(client, member, "resume_data_import", {
+            p_tenant_id: world.A,
+            p_operation_id: randomUUID(),
+            p_import_id: one.id,
+            p_expected_revision: revision,
+            p_left_out_fields: [],
+          });
+
+        const [review, resumed] = await inTurn(
+          reviewFirst,
+          decision.open,
+          resume,
+        );
+
+        expect(review).toMatchObject({
+          data: { outcome: reviewFirst ? "recorded" : "other_import_running" },
+        });
+        expect(resumed).toMatchObject({
+          data: { outcome: reviewFirst ? "other_import_running" : "recorded" },
+        });
+        await expect(runningIn(world.A)).resolves.toMatchObject([
+          { import_id: reviewFirst ? null : one.id },
+        ]);
+      },
+    );
+
+    it("a held review waits for an earlier review and leaves the other import alone", async () => {
+      const { world } = await ministry(0);
+      const earlier = await heldDecision(world);
+      const later = await heldDecision(world);
+
+      await expect(race(earlier.open, later.open)).resolves.toMatchObject([
+        { data: { outcome: "recorded" } },
+        { data: { outcome: "other_import_running" } },
+      ]);
+      await expect(runningIn(world.A)).resolves.toHaveLength(1);
+    });
+
+    it("a held review cannot pass an older waiting import even after the running import finishes", async () => {
+      const { world, one, two } = await ministry(2);
+      const decision = await heldDecision(world);
+      await committed(db, one.press);
+      await committed(db, two.press);
+      await committed(db, await lastRows(world, one.id));
+      await expect(runningIn(world.A)).resolves.toEqual([]);
+      await expect(committed(db, decision.open)).resolves.toMatchObject({
+        data: { outcome: "other_import_running" },
+      });
+      await expect(storedImport(two.id)).resolves.toMatchObject({
+        status: "waiting_to_start",
+      });
+    });
+
+    it("a held review cannot pass an earlier Confirm", async () => {
+      const { world, one } = await ministry(1);
+      const decision = await heldDecision(world);
+
+      await expect(race(one.press, decision.open)).resolves.toMatchObject([
+        recorded("importing"),
+        { data: { outcome: "other_import_running" } },
+      ]);
+      await expect(runningIn(world.A)).resolves.toMatchObject([
+        { import_id: one.id },
+      ]);
+    });
+
+    it("a held review keeps a later Confirm waiting without naming the reviewer, then releases it once", async () => {
+      const { world, one } = await ministry(1);
+      const decision = await heldDecision(world);
+      const [review, saved] = await race(decision.open, one.press);
+
+      expect(saved).toMatchObject(recorded("waiting_to_start"));
+      await expect(runningIn(world.A)).resolves.toEqual([
+        { import_id: null, kind: null, started_by_name: null },
+      ]);
+
+      const request = z
+        .object({ data: z.object({ review_id: z.guid() }) })
+        .parse(review).data.review_id;
+
+      const start = service("start_waiting_import", {
+        p_expected_tenant_id: world.A,
+        p_dispatch_request_id: await requestOf(one.id),
+      });
+
+      await expect(committed(db, start)).resolves.toMatchObject({
+        data: { outcome: "other_import_running" },
+      });
+      await expect(storedImport(one.id)).resolves.toMatchObject({
+        status: "waiting_to_start",
+        started_at: null,
+      });
+      await expect(race(decision.stop(request), start)).resolves.toMatchObject([
+        { data: { outcome: "recorded" } },
+        { data: { outcome: "started" } },
+      ]);
+      await expect(requestsOf(one.id)).resolves.toHaveLength(1);
+      await expect(runningIn(world.A)).resolves.toMatchObject([
+        { import_id: one.id },
+      ]);
+    });
+
     it("two imports are confirmed: one starts and the other waits", async () => {
       const { world, one, two } = await ministry(2);
 
@@ -581,19 +772,11 @@ describe.skipIf(!ADMIN_URL)("#2571 one heavy job on a real database", () => {
       async (importFirst) => {
         const { world, member, two, start } = await turnOfTwo();
 
-        const batch: Step = async (client) => {
-          await client.query("savepoint batch");
-
-          try {
-            return { data: await addBatch(client, member) };
-          } catch (error) {
-            await client.query("rollback to savepoint batch");
-
-            return { code: codeOf(error), message: "" };
-          }
-        };
-
-        const [started, added] = await inTurn(importFirst, start, batch);
+        const [started, added] = await inTurn(
+          importFirst,
+          start,
+          firstImporter(member),
+        );
 
         expect(started).toMatchObject({
           data: { outcome: importFirst ? "started" : "other_import_running" },

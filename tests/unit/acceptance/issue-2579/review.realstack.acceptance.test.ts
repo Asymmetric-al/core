@@ -451,6 +451,73 @@ describe.skipIf(!ADMIN_URL)("#2579 a review on a real database", () => {
       await expect(reviewsOf(s.id)).resolves.toEqual([line(5, other)]);
     });
 
+    it("does not let Leave out pass an earlier admission on the same row", async () => {
+      const { world, s, person } = await heldImport();
+      const other = await world.addColleague(world.A);
+
+      await expect(
+        race(bringIn(asking(s.id, person)), leaveOut(s.id, other)),
+      ).resolves.toMatchObject([
+        RECORDED,
+        { data: { outcome: "changed_elsewhere" } },
+      ]);
+      await expect(reviewsOf(s.id)).resolves.toEqual([]);
+      await expect(countsOf(s.id)).resolves.toEqual(counts(0));
+    });
+
+    it.each(["leave out", "bring in"])(
+      "shares operation IDs across imports and decisions when %s goes first",
+      async (firstDecision) => {
+        const { world, s, person } = await heldImport();
+        const next = await finishedWithHeld(world);
+        const ask = asking(s.id, person);
+        const operation = { p_operation_id: ask.p_operation_id };
+        const leaving = leaveOut(next.id, person, operation);
+        const bringing = bringIn(ask);
+        const leftFirst = firstDecision === "leave out";
+
+        const answers = leftFirst
+          ? await race(leaving, bringing)
+          : await race(bringing, leaving);
+
+        expect(answers).toMatchObject([
+          RECORDED,
+          { code: "22023", message: "operation_id_is_used" },
+        ]);
+        await expect(reviewsOf(next.id)).resolves.toEqual(
+          leftFirst ? [line(3, person)] : [],
+        );
+        await expect(reviewsOf(s.id)).resolves.toEqual([]);
+
+        const repeated = leftFirst
+          ? await press(next.id, person, operation)
+          : await asService(db, admit, ask);
+
+        expect(repeated).toMatchObject({ data: { outcome: "existing" } });
+      },
+    );
+
+    it("makes admission wait for expiry and refuses both expired rows", async () => {
+      const { world, s, person } = await heldImport();
+      const request = await requestOf(world);
+      await endsIn(world, s.id, -HOUR);
+
+      const expire: Step = (client) =>
+        asServiceWithin(client, "expire_held_import_rows", {
+          p_expected_tenant_id: world.A,
+          p_dispatch_request_id: request,
+          p_limit: 1000,
+        });
+
+      await expect(
+        race(expire, bringIn(asking(s.id, person, [3, 5]))),
+      ).resolves.toMatchObject([
+        { data: { outcome: "expired", rows: 2 } },
+        { data: { outcome: "review_time_over" } },
+      ]);
+      await expect(countsOf(s.id)).resolves.toEqual(counts(0, 2));
+    });
+
     it("leaves out a row before the waiting reviewer can claim it", async () => {
       const { world, s, person } = await heldImport();
       const other = await world.addColleague(world.A);
