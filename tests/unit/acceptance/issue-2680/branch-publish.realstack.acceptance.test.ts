@@ -63,18 +63,33 @@ describe.skipIf(!ADMIN_URL)("Publishing a branch", () => {
     digest?: string,
     expected?: string,
     updatedAt: string | null = saved,
+    family: "standard" | "article" = "standard",
   ) {
     const version = randomUUID();
     const key = randomUUID();
-    const body = JSON.stringify({ title: slug, path: `/${slug}`, slug });
-    const requestBody = JSON.stringify({ title: slug, branchDigest: digest });
+
+    const article =
+      family === "article" ? { family, articleDate: "2026-12-01" } : undefined;
+
+    const body = JSON.stringify({
+      title: slug,
+      path: `/${slug}`,
+      slug,
+      ...article,
+    });
+
+    const requestBody = JSON.stringify({
+      title: slug,
+      branchDigest: digest,
+      ...article,
+    });
 
     const open = () =>
       run(
         "authenticated",
         author,
         `select public.request_site_publish(
-      ${scope},${lit(page)},${lit(version)},${lit(slug)},'standard',null,null,'{}','{}',null,null,'listed','en',
+      ${scope},${lit(page)},${lit(version)},${lit(slug)},${lit(family)},null,null,'{}','{}',null,null,'listed','en',
       p_page_version_updated_at=>${lit(updatedAt)},p_page_body=>${lit(requestBody)}
       ${expected ? `,p_request_key=>${lit(key)},p_request_fingerprint=>repeat('f',64),p_expected_page_release_id=>${lit(expected)}` : ""}) as receipt`,
       );
@@ -258,6 +273,77 @@ describe.skipIf(!ADMIN_URL)("Publishing a branch", () => {
       ["/", "/about", "/team"].map((path) => ({ path, revision: 2 })),
     );
   }, 30_000);
+
+  const article = (page: string, slug: string) =>
+    plan(page, slug, undefined, undefined, saved, "article");
+
+  it("refuses a new page, an article and a branch move under a published article before issuing an intent", async () => {
+    await article(root, "news").publish();
+    const before = await snapshot();
+
+    for (const child of [
+      plan(last, "news/page"),
+      article(last, "news/story"),
+    ]) {
+      await expect(child.open()).resolves.toMatchObject({
+        code: "22023",
+        message: "Publish an ordinary page at the parent address first.",
+      });
+    }
+
+    await expect(
+      run(
+        "authenticated",
+        author,
+        `select public.review_site_page_branch(${scope},${lit(last)},'/news/moved')`,
+      ),
+    ).resolves.toMatchObject({
+      code: "22023",
+      message: "Publish an ordinary page at the parent address first.",
+    });
+    await expect(snapshot()).resolves.toEqual(before);
+  });
+
+  it("keeps a published parent with children from becoming an article even when its path stays the same", async () => {
+    await branch();
+    const before = await snapshot();
+
+    for (const slug of ["about", "renamed"]) {
+      await expect(article(root, slug).open()).resolves.toMatchObject({
+        code: "22023",
+        message: "Move the pages below this page first.",
+      });
+      await expect(snapshot()).resolves.toEqual(before);
+    }
+  });
+
+  it("checks again when a child goes live between the parent request and fulfilment", async () => {
+    await plan(root, "about").publish();
+    const correction = article(root, "about");
+    const intent = await correction.start();
+    await plan(last, "about/new").publish();
+    const before = await snapshot();
+    await expect(correction.fulfil(intent)).resolves.toMatchObject({
+      code: "40001",
+      message:
+        "The website changed while you were looking. Check the list again.",
+    });
+    await expect(snapshot()).resolves.toEqual(before);
+  });
+
+  it("checks again when the parent becomes an article before the first child goes live", async () => {
+    await plan(root, "about").publish();
+    const child = plan(last, "about/new");
+    const intent = await child.start();
+    await article(root, "about").publish();
+    const before = await snapshot();
+    await expect(child.fulfil(intent)).resolves.toMatchObject({
+      code: "40001",
+      message:
+        "The website changed while you were looking. Check the list again.",
+    });
+    await expect(snapshot()).resolves.toEqual(before);
+  });
 
   it("requires a live parent even for an older publisher", async () => {
     const missing = plan(team, "about/team");

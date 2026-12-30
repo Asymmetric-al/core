@@ -72,10 +72,17 @@ export async function up({ db }: MigrateUpArgs): Promise<void> {
       END IF;
       RETURN OLD;
     END IF;
+    IF NEW.family = 'article' AND EXISTS (SELECT FROM cms.pages WHERE parent_page_id = NEW.id) THEN
+      RAISE EXCEPTION 'Move or delete the pages below it first.' USING ERRCODE = '23503';
+    END IF;
     IF NEW.parent_page_id IS NOT NULL AND (
       NEW.parent_page_id = NEW.id OR NOT EXISTS (
         SELECT FROM cms.pages p WHERE p.id = NEW.parent_page_id
           AND p.tenant = NEW.tenant AND p.site_id = NEW.site_id
+          AND p.family IS DISTINCT FROM 'article'
+          AND NOT EXISTS (
+            SELECT FROM cms._pages_v v WHERE v.parent_id = p.id AND v.latest AND v.version_family = 'article'
+          )
       ) OR EXISTS (
         WITH RECURSIVE ancestors AS (
           SELECT id, parent_page_id FROM cms.pages WHERE id = NEW.parent_page_id
@@ -93,15 +100,20 @@ export async function up({ db }: MigrateUpArgs): Promise<void> {
   CREATE TRIGGER guard_page_parent BEFORE INSERT OR DELETE
     ON cms.pages FOR EACH ROW EXECUTE FUNCTION cms.guard_page_parent();
 
-  CREATE TRIGGER guard_changed_page_parent BEFORE UPDATE OF slug, parent_page_id, tenant, site_id
+  CREATE TRIGGER guard_changed_page_parent BEFORE UPDATE OF slug, parent_page_id, tenant, site_id, family
     ON cms.pages FOR EACH ROW WHEN (
-      (OLD.slug,OLD.parent_page_id,OLD.tenant,OLD.site_id) IS DISTINCT FROM
-      (NEW.slug,NEW.parent_page_id,NEW.tenant,NEW.site_id)
+      (OLD.slug,OLD.parent_page_id,OLD.tenant,OLD.site_id,OLD.family) IS DISTINCT FROM
+      (NEW.slug,NEW.parent_page_id,NEW.tenant,NEW.site_id,NEW.family)
     ) EXECUTE FUNCTION cms.guard_page_parent();
 
   CREATE FUNCTION cms.keep_latest_page_placement() RETURNS trigger
   LANGUAGE plpgsql SET search_path = '' AS $sync$
   BEGIN
+    IF NEW.version_family = 'article' AND EXISTS (
+      SELECT FROM cms.pages WHERE id = NEW.parent_id AND family IS DISTINCT FROM 'article'
+    ) THEN
+      RAISE EXCEPTION 'A page keeps the kind it was created with.' USING ERRCODE = '23503';
+    END IF;
     UPDATE cms.pages SET slug = NEW.version_slug, parent_page_id = NEW.version_parent_page_id
      WHERE id = NEW.parent_id AND tenant = NEW.version_tenant AND site_id = NEW.version_site_id
        AND (slug,parent_page_id) IS DISTINCT FROM (NEW.version_slug,NEW.version_parent_page_id);
@@ -113,7 +125,7 @@ export async function up({ db }: MigrateUpArgs): Promise<void> {
     RETURN NULL;
   END;
   $sync$;
-  CREATE TRIGGER keep_latest_page_placement AFTER INSERT OR UPDATE OF latest,version_slug,version_parent_page_id,version_site_id,version_tenant,parent_id
+  CREATE TRIGGER keep_latest_page_placement AFTER INSERT OR UPDATE OF latest,version_family,version_slug,version_parent_page_id,version_site_id,version_tenant,parent_id
     ON cms._pages_v FOR EACH ROW WHEN (NEW.latest AND NEW.parent_id IS NOT NULL)
     EXECUTE FUNCTION cms.keep_latest_page_placement();`);
 }

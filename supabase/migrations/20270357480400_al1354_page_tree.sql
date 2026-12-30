@@ -188,6 +188,18 @@ DECLARE
   v_title text;
   v_base text;
 BEGIN
+  IF p_kind = 'article' THEN
+    v_base := private.site_page_branch_base(p_tenant_id,p_site_id,p_page_doc_id);
+    IF EXISTS (
+      SELECT FROM public.site_release_heads h
+       WHERE h.tenant_id=p_tenant_id AND h.site_id=p_site_id AND h.locale='en'
+         AND h.doc_kind='page' AND h.doc_id<>p_page_doc_id
+         AND (pg_catalog.starts_with(h.path,p_path || '/') OR pg_catalog.starts_with(h.path,v_base || '/'))
+    ) THEN
+      RAISE EXCEPTION 'Move the pages below this page first.' USING ERRCODE='22023',HINT='branch_blocked';
+    END IF;
+  END IF;
+
   IF p_path !~ '^/.+/' OR EXISTS (
     SELECT FROM public.site_release_heads h
      WHERE h.tenant_id=p_tenant_id AND h.site_id=p_site_id AND h.locale='en'
