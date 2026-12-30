@@ -13,6 +13,11 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
+import {
+  launcherFiles,
+  policyFiles,
+} from "../../../scripts/lib/quality-sandbox.mjs";
+
 const apiDir = path.dirname(
   fileURLToPath(new URL("../package.json", import.meta.url)),
 );
@@ -85,25 +90,10 @@ try {
   );
 
   for (const file of [
-    "oxlint.config.mts",
+    ...policyFiles,
+    ...launcherFiles,
     "package.json",
     "packages/api/package.json",
-    "scripts/lib/invoked-directly.mjs",
-    "tooling/quality/compiler-identity.mjs",
-    "tooling/quality/lint.mts",
-    "tooling/quality/targets.mts",
-    "tooling/quality/parity-rules.json",
-    "tooling/eslint-config/comment-baseline.json",
-    "tooling/quality/tenant-navigation.mjs",
-    "tooling/eslint-config/tenant-navigation.mjs",
-    "tooling/quality/own-api.mjs",
-    "tooling/eslint-config/own-api.mjs",
-    "tooling/quality/no-comments.mjs",
-    "tooling/quality/no-mock-evasion.mjs",
-    "tooling/eslint-config/no-comments.mjs",
-    "tooling/eslint-config/reui-data-grid-exceptions.mjs",
-    "tooling/eslint-config/ui-workspaces.mjs",
-    "tests/fixtures/base-ui-compliance/tsconfig.json",
   ]) {
     mkdirSync(path.dirname(path.join(lintDir, file)), { recursive: true });
     copyFileSync(path.join(repoDir, file), path.join(lintDir, file));
