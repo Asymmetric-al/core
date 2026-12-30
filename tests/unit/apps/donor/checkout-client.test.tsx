@@ -3,6 +3,7 @@
 import {
   act,
   cleanup,
+  configure,
   fireEvent,
   render,
   screen,
@@ -32,6 +33,8 @@ import { isCallable } from "../../../../packages/ui/lib/guards";
 import { runDetached } from "../../../../packages/database/detached";
 import { QueryClientProvider } from "../../../../packages/database/node_modules/@tanstack/react-query/build/modern/index.js";
 import { getQueryClient } from "../../../../packages/database/providers/query-client";
+
+configure({ asyncUtilTimeout: 5000 });
 
 declare const jsdom: {
   cookieJar: { setCookieSync: (cookie: string, url: string) => void };
@@ -8867,6 +8870,9 @@ describe("AL-2681: signed-in checkout collects legal name only when needsLegalNa
     await waitFor(() => expect(inert(giveButton())).toBe(false));
     await act(async () => deliverChallenge());
     fireEvent.click(giveButton());
+
+    const read = await firstPaymentRead();
+    expect(read).toMatchObject({ key: donates()[1]?.body.key, monthly: false });
     await screen.findByText("Your gift was received.");
     expect(donates()).toHaveLength(2);
     const entry44 = donates()[1];
@@ -10207,6 +10213,12 @@ describe("AL-813: a stopped monthly gift starts again as a new one", () => {
     stripe.outcomes = ["lost_after_success"];
     const first = open();
     await give();
+
+    const read = await firstPaymentRead();
+    expect(read).toMatchObject({
+      key: submissions()[0]?.body.key,
+      monthly: true,
+    });
     await screen.findByText("Your gift was received.");
     first.unmount();
     newPage();

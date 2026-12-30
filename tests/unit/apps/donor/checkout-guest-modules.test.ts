@@ -1,4 +1,12 @@
-import { assert, beforeEach, describe, expect, it } from "vitest";
+import {
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  vi,
+} from "vitest";
 import { z } from "zod";
 
 import { readdirSync, readFileSync } from "node:fs";
@@ -914,18 +922,20 @@ describe("AL-2681 part C item zero, items 63 to 68: the gift book", () => {
   });
 
   it("item 64: a second claim of the same gift on the same page while the first settles is busy and leaves the first holding", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
     const locks = lockManager();
-    const tab = book(locks, null, 30);
+    const tab = book(locks, null, 60_000);
     const shared = memory();
 
-    const [first, second] = await Promise.all([
-      tab.claim(inputs(), shared, { newKey: () => "k1" }),
-      settled(5).then(() =>
-        tab.claim(inputs(), shared, { newKey: () => "k2" }),
-      ),
-    ]);
+    const first = tab.claim(inputs(), shared, { newKey: () => "k1" });
+    await vi.waitFor(() => expect(locks.held.size).toBe(1));
+    const second = await tab.claim(inputs(), shared, { newKey: () => "k2" });
+    await vi.advanceTimersByTimeAsync(60_000);
 
-    expect(first).toMatchObject({ state: "held", key: "k1" });
+    await expect(first).resolves.toMatchObject({ state: "held", key: "k1" });
     expect(second).toEqual({ state: "busy" });
     expect(tab.holds("k1")).toBe(true);
   });
