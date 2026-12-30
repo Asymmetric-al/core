@@ -14,7 +14,7 @@ import type { Staff } from "../issue-2681/wp8a-rest2a-harness";
 import { addDonor } from "../issue-3702/native-books-harness";
 
 export const OCCURRENCES_MIGRATION =
-  "20270357366590_al1140_field_account_occurrences.sql";
+  "20270357366666_al1140_field_account_occurrences.sql";
 
 export const OCCURRENCES = "private.field_account_occurrences";
 

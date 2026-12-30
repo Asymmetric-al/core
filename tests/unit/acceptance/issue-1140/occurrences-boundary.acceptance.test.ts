@@ -7,10 +7,10 @@ import { describe, expect, it } from "vitest";
 const ROOT = path.resolve(import.meta.dirname, "../../../..");
 
 const MIGRATION =
-  "supabase/migrations/20270357366590_al1140_field_account_occurrences.sql";
+  "supabase/migrations/20270357366666_al1140_field_account_occurrences.sql";
 
 const ROLLBACK =
-  "supabase/migrations/rollback_20270357366590_al1140_field_account_occurrences.sql";
+  "supabase/migrations/rollback_20270357366666_al1140_field_account_occurrences.sql";
 
 const filesNaming = (pattern: string, ...folders: string[]) => {
   try {

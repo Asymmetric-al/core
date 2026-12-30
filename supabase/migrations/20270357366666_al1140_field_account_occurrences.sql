@@ -72,7 +72,7 @@
 -- Recovery. A second run stops at the first CREATE TABLE (42P07) and changes
 -- nothing. This file has committed when this read-only check is true:
 --   SELECT to_regclass('private.field_account_occurrences') IS NOT NULL;
--- Down: rollback_20270357366590_al1140_field_account_occurrences.sql, which refuses
+-- Down: rollback_20270357366666_al1140_field_account_occurrences.sql, which refuses
 -- while an occurrence or a second policy version exists.
 
 BEGIN;
