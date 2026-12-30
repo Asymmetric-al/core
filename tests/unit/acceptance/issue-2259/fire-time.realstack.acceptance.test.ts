@@ -243,15 +243,18 @@ describe.skipIf(!ADMIN_URL)("#2259 the stored assignment", () => {
       .stored;
   };
 
-  const paused = (recorded: Json, id: string, column: string): Json =>
+  const paused = (
+    recorded: Json,
+    id: string,
+    column: string,
+    reason: ImportStop = "authority_lost",
+  ): Json =>
     z
       .array(z.array(z.record(z.string(), z.json())))
       .parse(recorded)
       .map((rows) =>
         rows.map((row) =>
-          row.id === id
-            ? { ...row, [column]: "authority_lost", updated_at: null }
-            : row,
+          row.id === id ? { ...row, [column]: reason, updated_at: null } : row,
         ),
       );
 
@@ -347,7 +350,7 @@ describe.skipIf(!ADMIN_URL)("#2259 the stored assignment", () => {
 
   it.each(LOSSES)(
     "pauses the next part of a check, and changes nothing else, when %s",
-    async (_, lose) => {
+    async (_, lose, reason = "authority_lost") => {
       const found = await checking();
       await planPart(found);
       const { world, s, id } = found;
@@ -356,13 +359,11 @@ describe.skipIf(!ADMIN_URL)("#2259 the stored assignment", () => {
 
       await expect(
         drain(world.work, s.planJob, s.planBox),
-      ).resolves.toMatchObject([
-        { outcome: "stopped", reason: "authority_lost" },
-      ]);
+      ).resolves.toMatchObject([{ outcome: "stopped", reason }]);
 
       expect(s.matched).toEqual([]);
       expect(settled(await world.recorded(), id)).toEqual(
-        paused(kept, id, "checking_stopped"),
+        paused(kept, id, "checking_stopped", reason),
       );
     },
   );
