@@ -368,6 +368,7 @@ describe("CI pulls its pinned images only from the organization's mirror (ruling
       "ci-integration.yml tenant-address-production",
       "ci-integration.yml test-e2e",
       "ci-integration.yml test-e2e-cms",
+      "ci-integration.yml test-e2e-data-tools",
       "ci-integration.yml test-e2e-smoke",
       "ci.yml affected-cms",
       "ci.yml affected-database",

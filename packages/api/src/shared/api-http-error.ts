@@ -2,7 +2,12 @@ export interface SafeOutcome {
   readonly code: string;
   readonly nextStep: string;
   readonly present?:
-    | Readonly<Record<string, string | number | boolean>>
+    | Readonly<
+        Record<
+          string,
+          string | number | boolean | readonly string[] | readonly number[]
+        >
+      >
     | undefined;
 }
 

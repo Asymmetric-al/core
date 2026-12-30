@@ -8815,6 +8815,55 @@ export type Database = {
           },
         ];
       };
+      imports_migration_left_out_fields: {
+        Row: {
+          environment: string;
+          field_key: string;
+          first_row: number | null;
+          import_id: string;
+          reason_code: string;
+          recorded_at: string;
+          retention_class: Database["public"]["Enums"]["imports_migration_retention_class"];
+          tenant_id: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          environment: string;
+          field_key: string;
+          first_row?: number | null;
+          import_id: string;
+          reason_code: string;
+          recorded_at?: string;
+          retention_class: Database["public"]["Enums"]["imports_migration_retention_class"];
+          tenant_id: string;
+        };
+        Update: {
+          environment?: string;
+          field_key?: string;
+          first_row?: number | null;
+          import_id?: string;
+          reason_code?: string;
+          recorded_at?: string;
+          retention_class?: Database["public"]["Enums"]["imports_migration_retention_class"];
+          tenant_id?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "imports_migration_left_out_fields_import_fkey";
+            columns: ["tenant_id", "environment", "import_id"];
+            isOneToOne: false;
+            referencedRelation: "imports_migration_imports";
+            referencedColumns: ["tenant_id", "environment", "id"];
+          },
+          {
+            foreignKeyName: "imports_migration_left_out_fields_tenant_id_fkey";
+            columns: ["tenant_id"];
+            isOneToOne: false;
+            referencedRelation: "tenants";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
       imports_migration_legal_hold_releases: {
         Row: {
           environment: string;
@@ -19479,6 +19528,17 @@ export type Database = {
         };
         Returns: Json;
       };
+      allow_agent_connection: {
+        Args: {
+          p_agent_id: string | null;
+          p_capabilities: string[] | null;
+          p_code_digest: string | null;
+          p_legal_entity_id: string | null;
+          p_request_id: string | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
       append_eve_admin_memory_audit: {
         Args: {
           p_action: string | null;
@@ -20140,6 +20200,14 @@ export type Database = {
         };
         Returns: Json;
       };
+      check_agent_client: {
+        Args: {
+          p_client_name: string | null;
+          p_request_id: string | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
       check_bank_statement: {
         Args: {
           p_bank_account_id: string | null;
@@ -20537,6 +20605,7 @@ export type Database = {
         Args: {
           p_expected_revision: number | null;
           p_import_id: string | null;
+          p_left_out_fields: Json | null;
           p_may_wait: boolean | null;
           p_operation_id: string | null;
           p_plan_revision: number | null;
@@ -20723,6 +20792,14 @@ export type Database = {
           requested_at: string;
           status: string;
         }[];
+      };
+      count_data_import_people: {
+        Args: {
+          p_import_id: string | null;
+          p_left_out_fields: Json | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
       };
       create_accounting_release: {
         Args: {
@@ -21711,8 +21788,16 @@ export type Database = {
         };
         Returns: Json;
       };
+      end_agent_connection: {
+        Args: { p_connection_id: string | null; p_tenant_id: string };
+        Returns: Json;
+      };
       end_agent_connection_by_token: {
         Args: { p_client_id: string | null; p_digest: string | null };
+        Returns: Json;
+      };
+      end_program_connections: {
+        Args: { p_client_id: string | null; p_tenant_id: string };
         Returns: Json;
       };
       end_sealed_care_emergency: {
@@ -22505,6 +22590,10 @@ export type Database = {
       link_names_giving_history: {
         Args: { p_selector: string | null };
         Returns: boolean;
+      };
+      list_agent_connections: {
+        Args: { p_agent_id: string | null; p_tenant_id: string };
+        Returns: Json;
       };
       list_agents: {
         Args: {
@@ -25023,6 +25112,15 @@ export type Database = {
         };
         Returns: Json;
       };
+      record_import_lost_fields: {
+        Args: {
+          p_dispatch_request_id: string | null;
+          p_fencing_token: number | null;
+          p_fields: Json | null;
+          p_outcomes: Json | null;
+        };
+        Returns: Json;
+      };
       record_import_outcomes: {
         Args: {
           p_dispatch_request_id: string | null;
@@ -25269,6 +25367,10 @@ export type Database = {
       };
       reduce_deferred_refund: {
         Args: { p_attempt: number | null; p_event_id: string | null };
+        Returns: Json;
+      };
+      refuse_agent_connection: {
+        Args: { p_request_id: string | null; p_tenant_id: string };
         Returns: Json;
       };
       register_imports_source_namespace: {
@@ -27082,6 +27184,19 @@ export type Database = {
         };
         Returns: Json;
       };
+      start_agent_connection: {
+        Args: {
+          p_address: string | null;
+          p_capabilities: string[] | null;
+          p_challenge: string | null;
+          p_client_id: string | null;
+          p_redirect_uri: string | null;
+          p_request_id: string | null;
+          p_state: string | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
       start_backfill_donor_avatar: {
         Args: {
           p_byte_size: number | null;
@@ -27257,6 +27372,10 @@ export type Database = {
           p_reason: string | null;
           p_tenant_id: string;
         };
+        Returns: Json;
+      };
+      stop_all_agents: {
+        Args: { p_reason: string | null; p_tenant_id: string };
         Returns: Json;
       };
       stop_import_file_read: {

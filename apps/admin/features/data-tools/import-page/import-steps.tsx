@@ -36,6 +36,8 @@ import { checkOf, isReady, useKeptStep } from "./kept-step";
 import type { KeptStep, Place } from "./kept-step";
 import { latestShown, Notice, Problem, TryAgain } from "./parts";
 import { askForImportAgain, isWithdrawn, pollEvery } from "./polling";
+import { FieldsNotWritten } from "./not-taken";
+import { RefusedNames } from "./refused-names";
 import { Results } from "./results";
 import { useReviewAddress } from "./review-address";
 import { ReviewStep } from "./review-step";
@@ -519,7 +521,10 @@ function OpenImport({
     (requested.separator === undefined ||
       prepared.file.separator === requested.separator);
 
-  const confirmedSince = view.confirmed && isUnknownOutcome(change.error);
+  const confirmedSince =
+    view.confirmed &&
+    change.variables?.same.startsWith("confirm/") === true &&
+    isUnknownOutcome(change.error);
 
   const step: StepProps = {
     view,
@@ -661,7 +666,12 @@ function OpenImport({
             onReplace={replace}
           />
         ) : null}
-        {shown === "results" && plan !== null ? <Results view={view} /> : null}
+        {shown === "results" && plan !== null ? (
+          <>
+            <Results view={view} />
+            <FieldsNotWritten fields={view.notWritten} />
+          </>
+        ) : null}
         <Problem
           error={
             keepsChoices || readRefreshed || confirmedSince
@@ -674,7 +684,9 @@ function OpenImport({
               ? REVIEW_WORDS.askToCheck
               : latestShown(change.error, isRefreshed)
           }
-        />
+        >
+          <RefusedNames error={change.error} mapping={prepared?.mapping} />
+        </Problem>
       </Section>
     </>
   );

@@ -97,6 +97,30 @@ describe("#2571 pressing Confirm", () => {
     expect(server.askedFor("POST confirm")).toHaveLength(4);
   });
 
+  it("shows the running import and the fields a colleague left out after a different Confirm", async () => {
+    const happened =
+      "Not written: Email. The person who confirmed this import can't edit it.";
+
+    server.shows(ready());
+    server.on("POST confirm", () => {
+      server.shows(
+        ready({
+          ...STARTED_VIEW,
+          revision: 8,
+          notWritten: [{ field: "email", happened }],
+        }),
+      );
+
+      return refuse("changed_elsewhere");
+    });
+    await openReview(server);
+    await press(button("Add 2 people"));
+
+    expect(screen.queryByRole("button", { name: /^Add / })).toBeNull();
+    expect(screen.getByText(happened)).toBeDefined();
+    expect(screen.getByText(LATEST)).toBeDefined();
+  });
+
   it("sends the revision that the page shows", async () => {
     server.shows(ready());
     server.on("POST confirm", () => answer({ ...saved(), started: true }));

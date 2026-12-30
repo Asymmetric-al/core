@@ -132,7 +132,8 @@ function MoveForm({
           error instanceof RefusedWrite &&
           [400, 409].includes(error.status)
         ) {
-          await Promise.all([detail.refetch(), inboxes.refetch()]);
+          inboxes.refetch().catch(globalThis.reportError);
+          await detail.refetch();
         }
       }
     },
@@ -278,8 +279,12 @@ function MoveForm({
             Read again
           </Button>
         ) : null}
-        <form.Subscribe selector={(state) => state.values}>
-          {({ destinationInboxId, reason }) => (
+        <form.Subscribe
+          selector={({ values, isSubmitting }) =>
+            [values, isSubmitting] as const
+          }
+        >
+          {([{ destinationInboxId, reason }, isSubmitting]) => (
             <>
               {resolved ? (
                 <FieldLabel>
@@ -304,7 +309,9 @@ function MoveForm({
                 </Button>
                 <Button
                   type="submit"
-                  disabled={held || !canMove(destinationInboxId, reason)}
+                  disabled={
+                    isSubmitting || held || !canMove(destinationInboxId, reason)
+                  }
                 >
                   {move.isPending ? "Moving…" : "Move conversation"}
                 </Button>
@@ -320,6 +327,7 @@ function MoveForm({
 export function ConversationInboxMove({ conversation }: MoveProps) {
   const { user, hasCapability } = useMC();
   const [open, setOpen] = useState(false);
+  const [opening, setOpening] = useState(0);
   const move = useMoveSupportConversation();
 
   if (
@@ -339,6 +347,7 @@ export function ConversationInboxMove({ conversation }: MoveProps) {
 
         if (next) {
           move.reset();
+          setOpening((previous) => previous + 1);
         }
 
         setOpen(next);
@@ -354,6 +363,7 @@ export function ConversationInboxMove({ conversation }: MoveProps) {
       />
       <DialogContent scrollable showCloseButton={!move.isPending}>
         <MoveForm
+          key={opening}
           conversation={conversation}
           move={move}
           onClose={() => setOpen(false)}

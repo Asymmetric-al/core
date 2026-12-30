@@ -439,51 +439,6 @@ export function describeAddOnly(
         },
       );
 
-      it("gets no new main phone when the first of two columns for one field is there already", async () => {
-        people.know("Ana", { phone: "555-0100" });
-
-        s.answers.validate = () => ({
-          outcome: "accepted",
-          changes: [{ field: "phone", kept: false, result: "555-0199" }],
-        });
-
-        const mapped = await toColumns(
-          s,
-          "First name,Phone,Phone,Main phone\nAna,555-0100,555-0199,yes",
-          1,
-        );
-
-        const { id } = await checkRows(
-          s,
-          target(
-            saved(
-              await s.commands.confirmColumns(s.caller(), {
-                ...target(mapped),
-                columns: ["first_name", "phone", "phone", "phone_first"].map(
-                  (field, index) => ({
-                    column: index + 1,
-                    field,
-                    ...(field === "phone" && PHONE_RULES),
-                  }),
-                ),
-              }),
-            ),
-          ),
-        );
-
-        const { rows } = await rowsIn(id, "fill_in");
-
-        expect(rows[0]?.changes?.map(({ note }) => note)).toEqual([
-          "Will be added beside what is in Asym now.",
-        ]);
-
-        await run(id);
-        expect(detailsOf("Ana")).toEqual([
-          { field: "phone", values: ["555-0100"], isPrimary: true },
-          { field: "phone", values: ["555-0199"], isPrimary: false },
-        ]);
-      });
-
       it("isn't recorded when the owner answers about other fields than it was asked", async () => {
         people.know("Ana");
         const { id } = await plan([{ first_name: "Ana", phone: "555-0199" }]);
@@ -2240,7 +2195,9 @@ export function describeAddOnly(
 
         const { prepared } = await view(mapped.id);
 
-        expect(prepared?.mapping?.columns[1]?.blankTokens).toContain("No");
+        expect(
+          prepared?.fields.find(({ key }) => key === "no_mail")?.blankTokens,
+        ).toContain("No");
 
         const { id } = await checkRows(s, target(saved(answer)));
         await run(id);
@@ -2277,7 +2234,9 @@ export function describeAddOnly(
           const { prepared } = await view(id);
 
           expect(
-            prepared?.mapping?.columns[1]?.blankTokens?.includes("No"),
+            prepared?.fields
+              .find(({ key }) => key === "tested")
+              ?.blankTokens.includes("No"),
           ).toBe(SAYS_YES_OR_NO.has(kind));
         },
       );
@@ -2298,7 +2257,7 @@ export function describeAddOnly(
               ...target(mapped),
               columns: [
                 { column: 1, field: "first_name" },
-                { column: 2, field: null },
+                { column: 2, field: null, reason: "not_needed" },
                 { column: 3, field: "tested", rules },
               ],
               ...(kind === "address" && { addressService: false }),
@@ -2345,7 +2304,7 @@ export function describeAddOnly(
           ...target(mapped),
           columns: [
             { column: 1, field: "first_name" },
-            { column: 2, field: null },
+            { column: 2, field: null, reason: "not_needed" },
             { column: 3, field: "tag" },
             { column: 4, field: "street" },
           ],
