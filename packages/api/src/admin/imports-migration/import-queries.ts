@@ -1643,6 +1643,24 @@ const unsavedRestrictions = (
   return labels.length === 0 ? [] : [restrictionsNotSaved(labels)];
 };
 
+function emailOutcomeNotes(row: ReviewRow, omitted: OmittedIdentifiers) {
+  if (!leavesEmailOut(row)) {
+    return [];
+  }
+
+  const { address } = row;
+
+  if (address?.role !== "shares" || address.basis === "in_asym") {
+    return [EMAIL_LEFT_OUT_WORDS.inResults];
+  }
+
+  return [
+    address.holder_row !== null && omittedAt(omitted.email, address.holder_row)
+      ? EMAIL_LEFT_OUT_WORDS.withoutEmail
+      : EMAIL_LEFT_OUT_WORDS.shared,
+  ];
+}
+
 function outcomeRow(
   row: ReviewRow,
   outcome: RowOutcome,
@@ -1664,13 +1682,7 @@ function outcomeRow(
   const tellsCells = seesCells && showsValues;
 
   const notes = [
-    ...(leavesEmailOut(row)
-      ? [
-          row.address?.role === "shares" && row.address.basis !== "in_asym"
-            ? EMAIL_LEFT_OUT_WORDS.shared
-            : EMAIL_LEFT_OUT_WORDS.inResults,
-        ]
-      : []),
+    ...emailOutcomeNotes(row, omitted),
     ...(tellsCells ? unsavedRestrictions(row, outcome, fields) : []),
     ...(tellsCells && isAlone(row, fields)
       ? [ADDITION_WORDS.householdAlone]
