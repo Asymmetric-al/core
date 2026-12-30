@@ -733,7 +733,7 @@ describe("getMissionaryDonorRows", () => {
         },
         donors: {
           data: [
-            namedDonor,
+            { ...namedDonor, list_mark: "mark-1" },
             { ...namedDonor, id: "donor-C", name: "Charles Babbage" },
             { ...namedDonor, id: "donor-D", name: "Dorothy Vaughan" },
           ],
@@ -797,6 +797,8 @@ describe("getMissionaryDonorRows", () => {
     ]);
     expect(page.hasMore).toBe(true);
     expect(page.nextOffset).toBe(2);
+    expect(page).toHaveProperty("listMark", "mark-1");
+    expect(JSON.stringify(page.donors)).not.toContain("mark-1");
 
     const donorB = defined(page.donors.find((donor) => donor.id === "donor-B"));
     expect(donorB.type).toBeNull();
@@ -824,12 +826,7 @@ describe("getMissionaryDonorRows", () => {
     expectNoOperation(defined(fake.queries.donors), { method: "range" });
     expect(defined(fake.queries.donors).operations).toEqual(
       expect.arrayContaining([
-        {
-          method: "order",
-          column: "created_at",
-          value: { ascending: false, nullsFirst: false },
-        },
-        { method: "order", column: "id", value: { ascending: true } },
+        { method: "order", column: "place", value: { ascending: true } },
       ]),
     );
     expectNoOperation(defined(fake.queries.donor_activities), {
@@ -936,7 +933,7 @@ describe("getMissionaryDonorRows", () => {
     ).rejects.toMatchObject({ status: 500, message: "Internal error" });
   });
 
-  it("pages partners newest first by when each was added, then by id, never by the stored name, so a hidden partner's page and place do not follow its real name (D-18, AL-2678 r2b1, R2B-Q2; ADR 0008 row 4 closed)", async () => {
+  it("pages partners by the place the database gave each, never by the stored name, so a hidden partner's page and place do not follow its real name (D-18, AL-2678 r2b1, R2B-Q2; ADR 0008 row 4 closed)", async () => {
     const fake = createFakeSupabaseAdmin({
       donors: { data: [], error: null },
     });
@@ -955,12 +952,7 @@ describe("getMissionaryDonorRows", () => {
         (operation) => operation.method === "order",
       ),
     ).toEqual([
-      {
-        method: "order",
-        column: "created_at",
-        value: { ascending: false, nullsFirst: false },
-      },
-      { method: "order", column: "id", value: { ascending: true } },
+      { method: "order", column: "place", value: { ascending: true } },
     ]);
   });
 
@@ -1204,5 +1196,66 @@ describe("getMissionaryDonorRows", () => {
     expect(partialAnon.type).toBeNull();
     expect(partialAnon.org_type).toBeUndefined();
     expect(partialAnon.legal_name).toBeUndefined();
+  });
+
+  it("selects only the supported missionary_supporters columns without organization, spouse, or dropped legacy fields", async () => {
+    const fake = createDonorListClient(
+      {
+        donors: { data: [namedDonor], error: null },
+        donor_activities: { data: [], error: null },
+        donor_pledges: { data: [], error: null },
+      },
+      missionaryProfileId,
+      MANIFEST_MISSIONARY_DONOR_POLICIES,
+    );
+
+    await getMissionaryDonorRows({
+      sessionClient: fake.client,
+      assignmentId: "assignment-1",
+      profileId: missionaryProfileId,
+      tenantId: "tenant-1",
+      limit: 10,
+      offset: 0,
+    });
+
+    const selectOp = fake.queries.donors?.operations.find(
+      (op) => op.method === "select",
+    );
+
+    expect(selectOp).toBeDefined();
+
+    const selectedColumns = z
+      .string()
+      .parse(selectOp?.value)
+      .split(",")
+      .map((column) => column.trim())
+      .filter(Boolean);
+
+    expect(selectedColumns).toEqual([
+      "place",
+      "id",
+      "name",
+      "email",
+      "phone",
+      "mobile",
+      "work_phone",
+      "preferred_contact",
+      "avatar_url",
+      "location",
+      "website",
+      "birthday",
+      "anniversary",
+      "contact_wish",
+      "first_gift_date",
+      "last_gift_date",
+      "frequency",
+      "has_active_pledge",
+      "created_at",
+      "donor_is_restricted_party",
+      "named_to_worker",
+      "own_partner",
+      "can_edit",
+      "list_mark",
+    ]);
   });
 });

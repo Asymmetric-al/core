@@ -565,6 +565,7 @@ const VALUES_AT_THE_CALL = new Map<string, () => Json>(
   Object.entries({
     "donor_annual_activity.year": thisYear,
     "missionary_giving_summary.month": today,
+    "missionary_supporter_summary.month": today,
     "pause_recurring_gift.starts_on": today,
     "resume_recurring_gift.ends_on": today,
     "skip_recurring_gift.date": firstOfNextMonth,
@@ -749,6 +750,7 @@ const VALUES = new Map<string, Json>(
     "missionary_giving_summary.since": "2000-01-01",
     "missionary_posted_lines_page.after_date": "2100-01-01",
     "missionary_posted_lines_page.after_line": 1,
+    "missionary_supporter_summary.since": "2000-01-01",
     "missionary_task_counts.day_end": "2100-01-01",
     "missionary_task_counts.day_start": "2000-01-01",
     "missionary_task_command.operation": "update",

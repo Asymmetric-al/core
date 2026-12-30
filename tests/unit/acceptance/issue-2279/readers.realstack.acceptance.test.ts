@@ -46,6 +46,8 @@ const readers = {
     "The existing relationship page awaits the relationship graph.",
   "public.missionary_own_partners: organization, spouse":
     "The previous RPC contract remains available. Workspace queries omit these columns.",
+  "public.missionary_supporters: organization, spouse":
+    "The supporter RPC keeps organization and spouse for compatibility. Workspace queries omit these columns.",
   "public.missionary_workspace_donor_write: organization, organization, spouse, spouse, type, type":
     "The previous workspace write path keeps its existing signature.",
   "public.search_crm_donors: organization, organization, organization, type, type":

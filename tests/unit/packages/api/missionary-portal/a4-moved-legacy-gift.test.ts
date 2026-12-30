@@ -179,7 +179,7 @@ function fakeClient(
       return Response.json(tables.missionaries[0]);
     }
 
-    if (rpc && name === "missionary_own_partners") {
+    if (rpc && name === "missionary_supporters") {
       const after = params.get("id")?.replace(/^gt\./, "");
 
       return Response.json(
@@ -223,7 +223,7 @@ function fakeClient(
       return Response.json({ tasks: [], next: null });
     }
 
-    if (rpc && name === "missionary_monthly_support") {
+    if (rpc && name === "missionary_supporter_monthly") {
       return Response.json(NO_MONTHLY_SUPPORT);
     }
 
@@ -231,11 +231,11 @@ function fakeClient(
       return Response.json(posted);
     }
 
-    if (rpc && name === "missionary_recent_gifts") {
+    if (rpc && name === "missionary_supporter_recent_gifts") {
       return Response.json(recentGiftRows(posted));
     }
 
-    if (rpc && name === "missionary_named_partners") {
+    if (rpc && name === "missionary_supporter_names") {
       const { p_donor_ids } = await parsePostgrestJsonBody(
         init,
         z.object({ p_donor_ids: z.array(z.string()) }),

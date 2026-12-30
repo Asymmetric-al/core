@@ -1,17 +1,22 @@
 import { WEB_STUDIO_API_PATH, WEB_STUDIO_PATH } from "@asym/auth/web-studio";
-import { checkSessionPerson } from "@asym/database/document-scope";
+import { SCOPE_GENERATION_HEADER } from "@asym/auth/request-headers";
+import {
+  checkSessionPerson,
+  readDocumentScopeForSend,
+} from "@asym/database/document-scope";
 import { isSessionHeld, watchSessionEnd } from "@asym/database/session-hold";
 import { z } from "zod";
 
 import {
   isSaveCheckedCollection,
   staleDocumentAnswer,
-  WEB_STUDIO_LOADED_AT_HEADER,
+  readInstant,
 } from "../../../cms/stale-document";
 import { WEB_STUDIO_REFUSAL_HEADER } from "../../../cms/auth/web-studio-refusal";
 import {
   advanceLoadedSave,
   afterPendingSave,
+  isOutdatedRestore,
   loadedSaveKey,
   readLoadedSave,
   refuseLoadedSave,
@@ -25,27 +30,27 @@ import {
   MISSED_SESSION,
   readFinalRefusal,
   readSaveResult,
-  readSaveStatus,
   refuseSave,
+  settleEarlierSave,
   settleSave,
   STALE_SAVE,
   startSave,
 } from "./web-studio-save-status";
 
+import { content, nameSave, sendWithin } from "./web-studio-save-request";
 import { keepSavedForm, readForm } from "./web-studio-sent-form";
 
-import type {
-  SaveCheckedCollection,
-  StaleDocument,
-} from "../../../cms/stale-document";
+import type { SaveCheckedCollection } from "../../../cms/stale-document";
 import type { SaveResult } from "./web-studio-save-status";
+import type { DocumentScope } from "@asym/database/document-scope";
+import type { FormState } from "payload";
 
 export type DocumentSave = {
   autosave: boolean;
   key: string;
 };
 
-const savedAtSchema = z.string().nullable().catch(null);
+const savedAtSchema = z.iso.datetime({ offset: true }).nullable().catch(null);
 
 const saveAnswerSchema = z
   .object({
@@ -58,13 +63,18 @@ const saveAnswerSchema = z
 export function versionsDocumentId(
   pagePath: string,
   collection: SaveCheckedCollection,
+  includeEditor = false,
 ): string | null {
   const [id, view] = pagePath
     .split(`${WEB_STUDIO_PATH}/collections/${collection}/`)
     .at(1)
     ?.split("/") ?? [undefined, undefined];
 
-  return id && view === "versions" ? id : null;
+  return id &&
+    id !== "create" &&
+    (view === "versions" || (includeEditor && !view))
+    ? id
+    : null;
 }
 
 export function documentSaveOf({
@@ -94,7 +104,7 @@ export function documentSaveOf({
   }
 
   if (method === "POST" && second === "versions" && third) {
-    const id = versionsDocumentId(pagePath, collection);
+    const id = versionsDocumentId(pagePath, collection, true);
 
     return id ? { autosave: false, key: loadedSaveKey(collection, id) } : null;
   }
@@ -102,7 +112,7 @@ export function documentSaveOf({
   return null;
 }
 
-const AUTOSAVE_TIME_LIMIT_MS = 30_000;
+const SAVE_TIME_LIMIT_MS = 30_000;
 
 export const CONNECTION_FAILED_MESSAGE =
   "Couldn't save. Check your connection and try again.";
@@ -120,35 +130,104 @@ const saysWhySchema = z.union([
   }),
 ]);
 
-type ReadAnswer = { answer: unknown; response: Response };
+type Submission = {
+  request: Request;
+  sentText: string | null;
+  scope: DocumentScope;
+  send: (request: Request) => Promise<Response>;
+  withoutMessage: (response: Response) => Response;
+};
 
-async function readAnswer(
-  send: (signal?: AbortSignal) => Promise<Response>,
-  timeLimitMs: number | null,
-): Promise<ReadAnswer | null> {
-  const limit = new AbortController();
+type PendingSave = Pick<Submission, "request" | "sentText" | "scope"> & {
+  autosave: boolean;
+  sentForm: FormState | null;
+};
 
-  const timer =
-    timeLimitMs === null
-      ? undefined
-      : setTimeout(() => limit.abort(), timeLimitMs);
+export type EditorRequests = {
+  unconfirmed: PendingSave | null;
+  active: {
+    text: string;
+    scope: DocumentScope;
+    answer: Promise<Response>;
+  } | null;
+};
 
-  try {
-    const response = await send(
-      timeLimitMs === null ? undefined : limit.signal,
-    );
-
-    const answer: unknown = await response
-      .clone()
-      .json()
-      .catch(() => null);
-
-    return response.ok && answer === null ? null : { answer, response };
-  } catch {
-    return null;
-  } finally {
-    clearTimeout(timer);
+async function sameSave(first: PendingSave, next: PendingSave) {
+  if (
+    first.autosave !== next.autosave ||
+    first.request.method !== next.request.method
+  ) {
+    return false;
   }
+
+  if (first.request.method === "POST") {
+    return first.request.url === next.request.url;
+  }
+
+  return (
+    (first.sentText ?? (await content(first.request))) ===
+    (next.sentText ?? (await content(next.request)))
+  );
+}
+
+function currentScope({ userId, tenantId, assignmentId }: DocumentScope) {
+  const current = readDocumentScopeForSend();
+
+  return current.kind === "scoped" &&
+    current.scope.userId === userId &&
+    current.scope.tenantId === tenantId &&
+    current.scope.assignmentId === assignmentId
+    ? current.scope
+    : null;
+}
+
+function readAnswer(
+  command: PendingSave,
+  { send, request }: Submission,
+  scope: DocumentScope,
+  timeLimitMs: number | null,
+) {
+  return sendWithin(
+    command.request,
+    request.signal,
+    timeLimitMs,
+    async (copy) => {
+      if (scope.generation === undefined) {
+        copy.headers.delete(SCOPE_GENERATION_HEADER);
+      } else {
+        copy.headers.set(SCOPE_GENERATION_HEADER, String(scope.generation));
+      }
+
+      const response = await send(copy);
+
+      const answer: unknown = await response
+        .clone()
+        .json()
+        .catch(() => null);
+
+      const savedAt = response.ok ? saveAnswerSchema.parse(answer) : null;
+
+      if (response.ok && !savedAt) {
+        return null;
+      }
+
+      const stale =
+        response.status === 409 ? staleDocumentAnswer.parse(answer) : null;
+
+      const result = stale
+        ? {
+            ...STALE_SAVE,
+            acknowledged: readInstant(stale.acknowledgedAt) !== null,
+          }
+        : readSaveResult(
+            response,
+            fieldRefusalSchema.safeParse(answer).success,
+            response.headers.get(WEB_STUDIO_REFUSAL_HEADER),
+          );
+
+      return { response, answer, savedAt, stale, result };
+    },
+  );
 }
 
 function failedAnswer(message: string | null): Response {
@@ -168,13 +247,11 @@ export function refuseDocumentSave({ key }: DocumentSave): void {
 
 export function sendDocumentSave(
   { autosave, key }: DocumentSave,
-  sentText: string | null,
-  headers: Headers,
-  send: (headers: Headers, signal?: AbortSignal) => Promise<Response>,
-  withoutMessage: (response: Response) => Response,
+  submission: Submission,
 ): Promise<Response> {
-  const owner = readLoadedSave(key)?.owner;
-  const sentForm = readForm(key);
+  const { request, scope, sentText, withoutMessage } = submission;
+  const { owner, requests } = readLoadedSave(key) ?? {};
+  const sentForm = request.method === "PATCH" ? readForm(key) : null;
 
   if (
     autosave &&
@@ -184,117 +261,182 @@ export function sendDocumentSave(
     return Promise.resolve(skippedSave());
   }
 
+  const active = requests?.active;
+
+  if (
+    autosave &&
+    active &&
+    active.text === sentText &&
+    currentScope(active.scope)
+  ) {
+    return active.answer.then((reply) => reply.clone());
+  }
+
   const attempt = startSave(key, sentText);
   const metSessionEnd = watchSessionEnd();
 
+  const settle = (result: SaveResult) =>
+    settleSave(key, attempt, result, sentText, Boolean(requests?.unconfirmed));
+
+  const isOpen = () => readLoadedSave(key)?.owner === owner;
+
   const missSession = (isUnknown: boolean) => {
-    settleSave(key, attempt, { ...MISSED_SESSION, isUnknown });
+    if (isOpen()) {
+      settle({ ...MISSED_SESSION, isUnknown });
+    }
 
     return failedAnswer(autosave ? null : SESSION_ENDED_MESSAGE);
   };
 
-  return afterPendingSave(key, async () => {
+  const sending = afterPendingSave(key, async () => {
     const loaded = readLoadedSave(key);
 
-    if (loaded?.owner !== owner) {
+    if (!isOpen()) {
       return skippedSave();
     }
 
     const refusal = loaded?.conflict ? STALE_SAVE : readFinalRefusal(key);
 
     if (autosave && refusal) {
-      settleSave(key, attempt, refusal);
+      settle(refusal);
 
       return skippedSave();
-    }
-
-    if (metSessionEnd()) {
-      return missSession(false);
     }
 
     if (autosave && holdSave(key, attempt)) {
       return failedAnswer(null);
     }
 
-    if (loaded?.loadedAt) {
-      headers.set(WEB_STUDIO_LOADED_AT_HEADER, loaded.loadedAt);
-    }
+    const wanted = { autosave, request, scope, sentForm, sentText };
+    let command = requests?.unconfirmed ?? wanted;
 
-    const read = await readAnswer(
-      (signal) => send(headers, signal),
-      autosave ? AUTOSAVE_TIME_LIMIT_MS : null,
-    );
+    for (;;) {
+      const current = currentScope(command.scope);
 
-    const isUnanswered = !read || read.response.status >= 500;
-
-    if (isUnanswered || read.response.status === 401) {
-      checkSessionPerson();
+      if (!isOpen()) {
+        return skippedSave();
+      }
 
       if (metSessionEnd()) {
-        return missSession(isUnanswered);
+        return missSession(false);
       }
-    }
 
-    const finish = (
-      result: SaveResult,
-      savedAt: string | null,
-      stale: StaleDocument | null,
-    ) => {
-      if (readLoadedSave(key)?.owner !== owner) {
-        if (loaded?.whileAway) {
-          loaded.whileAway.current = { key, result, savedAt, sentText, stale };
+      if (!current) {
+        if (requests) {
+          requests.unconfirmed = null;
         }
 
-        return;
+        settle(ENDED_SCOPE);
+
+        return skippedSave();
+      }
+
+      if (command === wanted) {
+        nameSave(request, readLoadedSave(key)?.loadedAt);
+      }
+
+      const read = await readAnswer(
+        command,
+        submission,
+        current,
+        command === wanted && !autosave ? null : SAVE_TIME_LIMIT_MS,
+      );
+
+      const result = read?.result ?? LOST_ANSWER;
+      const unanswered = result.isUnknown;
+      const expired = read?.response.status === 401;
+
+      if (requests) {
+        const staysOpen =
+          requests.unconfirmed !== null &&
+          (expired || result.outcome.kind === "retrying");
+
+        const mustAsk =
+          (unanswered || staysOpen) &&
+          !isOutdatedRestore(command.request, readLoadedSave(key)?.loadedAt);
+
+        requests.unconfirmed = mustAsk ? command : null;
+      }
+
+      if (unanswered || expired) {
+        checkSessionPerson();
+
+        if (metSessionEnd()) {
+          return missSession(unanswered);
+        }
+      }
+
+      const savedAt = read?.savedAt ?? null;
+      const stale = read?.stale ?? null;
+
+      if (!isOpen()) {
+        if (loaded?.whileAway) {
+          loaded.whileAway.current = {
+            attempt,
+            key,
+            result,
+            savedAt,
+            sentText: command.sentText,
+            stale,
+          };
+        }
+
+        return skippedSave();
       }
 
       if (savedAt) {
         advanceLoadedSave(key, loaded, savedAt);
-        keepSavedForm(key, savedAt, sentForm);
+        keepSavedForm(key, savedAt, command.sentForm);
+      }
+
+      const isEarlierSettled =
+        command !== wanted &&
+        (savedAt !== null || result.outcome.kind === "invalid");
+
+      if (isEarlierSettled && !(await sameSave(command, wanted))) {
+        settleEarlierSave(key);
+        command = wanted;
+        continue;
       }
 
       if (stale) {
         refuseLoadedSave(key, stale);
       }
 
-      const activeAttempt =
-        result.outcome.kind === "saved" &&
-        readSaveStatus(key)?.inFlight.size === 0
-          ? startSave(key, sentText)
-          : attempt;
+      settle(result);
 
-      settleSave(key, activeAttempt, result);
-    };
+      if (!read) {
+        return failedAnswer(autosave ? null : CONNECTION_FAILED_MESSAGE);
+      }
 
-    if (!read) {
-      finish(LOST_ANSWER, null, null);
+      const { answer, response } = read;
 
-      return failedAnswer(autosave ? null : CONNECTION_FAILED_MESSAGE);
+      if (autosave && (stale || result.outcome.kind === "retrying")) {
+        return withoutMessage(response);
+      }
+
+      return result.outcome.kind === "retrying" &&
+        !saysWhySchema.safeParse(answer).success
+        ? failedAnswer(SERVER_FAILED_MESSAGE)
+        : response;
     }
+  });
 
-    const { answer, response } = read;
-    const savedAt = response.ok ? saveAnswerSchema.parse(answer) : null;
+  if (!requests) {
+    return sending;
+  }
 
-    const stale =
-      response.status === 409 ? staleDocumentAnswer.parse(answer) : null;
+  if (!requests.unconfirmed || !autosave || sentText === null) {
+    requests.active = null;
 
-    const result = stale
-      ? STALE_SAVE
-      : readSaveResult(
-          response,
-          fieldRefusalSchema.safeParse(answer).success,
-          response.headers.get(WEB_STUDIO_REFUSAL_HEADER),
-        );
+    return sending;
+  }
 
-    finish(result, savedAt, stale);
+  requests.active = { answer: sending, scope, text: sentText };
 
-    if (autosave && (stale || result.outcome.kind === "retrying")) {
-      return withoutMessage(response);
+  return sending.finally(() => {
+    if (requests.active?.answer === sending) {
+      requests.active = null;
     }
-
-    return result.outcome.kind === "retrying" &&
-      !saysWhySchema.safeParse(answer).success
-      ? failedAnswer(SERVER_FAILED_MESSAGE)
-      : response;
   });
 }
