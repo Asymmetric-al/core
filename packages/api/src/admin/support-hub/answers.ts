@@ -9,6 +9,7 @@ import {
   supportLabelSchema,
   supportMacroSchema,
   supportMessageSchema,
+  supportMoveSchema,
   supportNotificationPreferencesSchema,
   supportSavedViewSchema,
   supportSignatureSchema,
@@ -163,10 +164,22 @@ export const supportConversationAnswer = z.object({
   conversation: conversationRow,
 });
 
+const conversationDetailRow = conversationRow.extend({
+  moves: z.array(supportMoveSchema).optional(),
+});
+
+export type SupportConversationDetail = z.output<typeof conversationDetailRow>;
+
 export const supportConversationAnswerFor = (conversationId: string) =>
-  supportConversationAnswer.refine(
-    ({ conversation }) => conversation.id === conversationId,
-  );
+  z
+    .object({ conversation: conversationDetailRow })
+    .refine(
+      ({ conversation }) =>
+        conversation.id === conversationId &&
+        (conversation.moves ?? []).every(
+          (move) => move.conversationId === conversationId,
+        ),
+    );
 
 export const supportMessagesAnswer = z.object({
   messages: z.array(messageRow),

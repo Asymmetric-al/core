@@ -2,7 +2,12 @@
 
 import { supportConversationAnswerFor } from "@asym/api/admin/support-hub/answers";
 import { readRefusalKind } from "@asym/database/load-failure";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  focusManager,
+  onlineManager,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import type { Query } from "@tanstack/react-query";
 import { useEffect } from "react";
 
@@ -18,11 +23,13 @@ import {
 import type { SupportReadOutcome } from "../lib/api-client";
 import { supportHubQueryKeys } from "../lib/query-keys";
 
-import type { SupportConversation } from "@asym/database/hooks";
+import type { SupportConversationDetail } from "@asym/api/admin/support-hub/answers";
 
 interface UseSupportConversationReturn {
-  data: SupportConversation | undefined;
+  data: SupportConversationDetail | undefined;
   isLoading: boolean;
+  isRefreshing: boolean;
+  isFetchedAfterMount: boolean;
   isReady: boolean;
   isError: boolean;
   refetch: () => Promise<SupportReadOutcome>;
@@ -113,6 +120,8 @@ export function useSupportConversation(
   return {
     data: query.data,
     isLoading: query.isLoading,
+    isRefreshing: query.fetchStatus !== "idle",
+    isFetchedAfterMount: query.isFetchedAfterMount,
     isReady: query.isSuccess,
     isError: query.isError,
     refetch: query.refetch,
@@ -126,23 +135,35 @@ export function useSelectedSupportConversation(conversationId: string | null) {
   const client = useQueryClient();
   const detail = useSupportConversation(conversationId, { refresh: true });
 
-  useEffect(
-    () => () => {
-      if (!conversationId) {
-        return;
-      }
+  useEffect(() => {
+    if (!conversationId) {
+      return () => undefined;
+    }
 
-      client.removeQueries({
-        queryKey: supportHubQueryKeys.conversation(conversationId),
-        exact: true,
-      });
+    const selected = {
+      queryKey: supportHubQueryKeys.conversation(conversationId),
+      exact: true,
+    };
+
+    function cancelEarlierRead(active: boolean) {
+      if (active) {
+        client.cancelQueries(selected).catch(globalThis.reportError);
+      }
+    }
+
+    const stopFocus = focusManager.subscribe(cancelEarlierRead);
+    const stopOnline = onlineManager.subscribe(cancelEarlierRead);
+
+    return () => {
+      stopFocus();
+      stopOnline();
+      client.removeQueries(selected);
       client.removeQueries({
         queryKey: supportHubQueryKeys.messages(conversationId),
         exact: true,
       });
-    },
-    [client, conversationId],
-  );
+    };
+  }, [client, conversationId]);
 
   return { conversationId, detail };
 }
