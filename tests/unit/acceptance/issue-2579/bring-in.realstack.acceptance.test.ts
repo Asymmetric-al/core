@@ -18,6 +18,7 @@ import { z } from "zod";
 import { createHeldReview } from "../../../../packages/api/src/admin/imports-migration/held-review";
 import { reviewResult } from "../../../../packages/api/src/admin/imports-migration/held-review-records";
 import type { ReviewResult } from "../../../../packages/api/src/admin/imports-migration/held-review-records";
+import { describeBringIn } from "./bring-in-scenarios";
 import { giveLevel, listHeld } from "./held-review";
 import { IN_MIGRATE_JOB } from "../../helpers/migrate-jobs";
 import { giveImportRights } from "../issue-2543/import-rights";
@@ -355,6 +356,26 @@ describe.skipIf(!ADMIN_URL)(
 
       return match.rowCount === 1;
     };
+
+    describeBringIn(
+      "#2579 integrated review commands and worker",
+      makeWorld,
+      async (_world, { reviewId, write, review }, offered) =>
+        await completedLine(
+          {
+            tenant: write.actingPerson.tenantId,
+            profile: write.actingPerson.personId,
+            request: reviewId,
+            importId: write.origin.importId,
+            plan: write.fence.planRevision,
+            row: write.origin.row,
+            person: review.row.record_id,
+            dispatch: write.fence.dispatchRequestId,
+            token: write.fence.fencingToken,
+          },
+          offered,
+        ),
+    );
 
     it("only acknowledges the exact settled row, reviewer, result and lease", async () => {
       const { anchor, profile, request, s, world } = await accepted([3, 5]);

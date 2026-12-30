@@ -1,20 +1,11 @@
 import { randomUUID } from "node:crypto";
-import { isDeepStrictEqual } from "node:util";
 
 import { assert, describe, expect, it } from "vitest";
 
-import { createDataToolsAccess } from "../../../../packages/api/src/admin/imports-migration/data-tools-access";
 import { createHeldReview } from "../../../../packages/api/src/admin/imports-migration/held-review";
-import {
-  createHeldReviewJob,
-  stillMatches,
-} from "../../../../packages/api/src/admin/imports-migration/held-review-job";
+import { createHeldReviewJob } from "../../../../packages/api/src/admin/imports-migration/held-review-job";
 import type { ReviewBatch } from "../../../../packages/api/src/admin/imports-migration/held-review-job";
-import { openHeldReview } from "../../../../packages/api/src/admin/imports-migration/held-review-records";
-import type {
-  HeldRefusal,
-  ReviewResult,
-} from "../../../../packages/api/src/admin/imports-migration/held-review-records";
+import type { ReviewResult } from "../../../../packages/api/src/admin/imports-migration/held-review-records";
 import { createImportRecords } from "../../../../packages/api/src/admin/imports-migration/import-records";
 import { createReviewRecords } from "../../../../packages/api/src/admin/imports-migration/review-records";
 import { openImportReview } from "../../../../packages/api/src/identity/tenant-guard";
@@ -52,89 +43,9 @@ import {
   viewOf,
 } from "./expiry-scenarios";
 import { giveLevel, leaveOutRow, listHeld } from "./held-review";
-import { reviewOwner } from "./review-owner";
+import { guardReview, reviewOwner } from "./review-owner";
 
 const refused = (code: string) => ({ outcome: "refused", code });
-
-async function guard(
-  s: Stage,
-  { write, review, reviewId }: ReviewBatch,
-): Promise<HeldRefusal | "paused" | undefined> {
-  const { actingPerson, fence, origin } = write;
-  const { tenantId, personId } = actingPerson;
-  const { work } = s.world;
-
-  const dispatch = (await work.requests()).find(
-    ({ id }) => id === fence.dispatchRequestId,
-  );
-
-  const current = await openHeldReview(clientOf(work), {
-    tenantId,
-    ...fence,
-  }).read();
-
-  if (current?.outcome !== "found") {
-    throw new Error("The reviewed row is no longer leased");
-  }
-
-  if (current.refusal) {
-    return current.refusal;
-  }
-
-  if (
-    dispatch?.subject_type !== "import_review" ||
-    dispatch.subject_id !== reviewId ||
-    dispatch.tenant_id !== tenantId ||
-    current.acting_profile_id !== personId ||
-    current.import_id !== origin.importId ||
-    current.row.ordinal !== origin.row ||
-    current.plan_revision !== fence.planRevision ||
-    !isDeepStrictEqual(current, { ...review, was_handed_out: true })
-  ) {
-    throw new Error("The reviewer, hand-out or target changed");
-  }
-
-  const rights = createDataToolsAccess(s.permissions.ports);
-  const manage = await rights.decideManage(actingPerson);
-
-  if (!manage.allowed) {
-    return manage.reason === "not_held" ? "authority_lost" : "paused";
-  }
-
-  if (current.replaces) {
-    const replace = await rights.decide(actingPerson, {
-      key: "imports.replace_values",
-    });
-
-    if (!replace.allowed) {
-      return replace.reason === "not_held" ? "replace_not_held" : "paused";
-    }
-  }
-
-  const id = current.row.record_id;
-  const [sight] = await s.owners.sightOf(actingPerson, [id]);
-
-  if (sight?.sight !== "seen") {
-    return "person_unavailable";
-  }
-
-  if (
-    s.crm.gone.has(id) ||
-    !(await stillMatches(s.owners, actingPerson, current))
-  ) {
-    return "held_row_cannot_be_used";
-  }
-
-  const fields = current.row.effects
-    .filter(({ value }) => value.trim())
-    .map(({ field }) => field);
-
-  const editable = await s.owners.mayEditFields({ actingPerson, fields });
-
-  return fields.some((_, index) => !editable[index])
-    ? "held_row_has_closed_column"
-    : undefined;
-}
 
 const statusOf = async (s: Stage, importId: string) =>
   await createReviewRecords(
@@ -163,7 +74,7 @@ export function describeBringIn<W extends World>(
 
       const owner = reviewOwner(s, {
         bindings: bindings.owners,
-        guard: async (batch) => await guard(s, batch),
+        guard: async (batch) => await guardReview(s, batch),
         committed: async (batch, offered) =>
           await committed(world, batch, offered),
       });

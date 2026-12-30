@@ -2302,6 +2302,89 @@ for (const width of [1280, 390]) {
   });
 }
 
+const bringInChoice = (review: Locator, row: number) =>
+  review.getByRole("checkbox", {
+    name: `Bring in row ${row} for this person`,
+    exact: true,
+  });
+
+test("#2579 brings in only the two checked rows and leaves one out with the keyboard", async ({
+  page,
+}) => {
+  test.setTimeout(480_000);
+  await page.setViewportSize({ width: 390, height: 800 });
+  const people = knownPeople(imports());
+  await startImport(page);
+  await giveFile(page, "people.csv", fileOf(["Fresh", "Held", "Held", "Held"]));
+  await confirmEach(page);
+  await button(page, "Add 1 person").click();
+  await expect(page.getByText("You can leave this page.")).toBeVisible();
+  await imports().finish();
+
+  const review = page.getByRole("region", { name: "Held rows you can review" });
+  const pick = (row: number) => bringInChoice(review, row);
+  const submit = button(page, "Bring in 2 rows");
+  const stop = button(page, "Stop bringing in rows");
+
+  await expect(review.getByRole("checkbox")).toHaveCount(3);
+  await expect(
+    review.getByText("Changes and notes", { exact: true }),
+  ).toHaveCount(3);
+  await expect(pick(3)).not.toBeChecked();
+  await press(page, pick(3), "Space");
+  await press(page, pick(5), "Space");
+  await expect(pick(4)).not.toBeChecked();
+  await expect(submit).toBeVisible();
+  await check(page);
+  await checkEachWidth(page, 390);
+  await expect(pick(3)).toBeChecked();
+  await expect(pick(5)).toBeChecked();
+  await listen(page);
+  await press(page, submit);
+  await expect(stop).toBeVisible();
+  await expect(
+    review.getByText("Bringing in row 3…", { exact: true }),
+  ).toBeVisible();
+  await expect(
+    review.getByText("Bringing in row 5…", { exact: true }),
+  ).toBeVisible();
+  await expect(review.getByText(/is brought in/)).toHaveCount(0);
+  await expect(review.getByRole("checkbox")).toHaveCount(1);
+  await expect(pick(4)).not.toBeChecked();
+  await check(page);
+
+  await imports().finishReview();
+
+  for (const row of [3, 5]) {
+    const says = `Row ${row} is brought in.`;
+    await expect(review.getByText(says, { exact: true })).toBeVisible();
+    await expect
+      .poll(async () =>
+        (await heardOn(page)).filter((message) => message.includes(says)),
+      )
+      .toHaveLength(1);
+  }
+
+  await expect(stop).toHaveCount(0);
+  await expect(heading(page, "Filled in")).toBeVisible();
+  await expect(
+    review.getByRole("button", { name: /^Leave out row/ }),
+  ).toHaveCount(1);
+  await press(page, button(page, "Leave out row 4"));
+  await expect(review.getByRole("checkbox")).toHaveCount(0);
+  await expect(
+    page.getByText("Left out by a reviewer", { exact: true }),
+  ).toBeVisible();
+  await checkEachWidth(page, 390);
+  people.hide("Held3x");
+  await page.reload();
+  await expect(heading(page, "Filled in")).toBeVisible();
+  await expect(page.locator("main")).not.toContainText(
+    /Row 3 is brought in|Held3x/,
+  );
+  expect(imports().failures).toEqual([]);
+});
+
 for (const { width, role } of [
   { width: 1280, role: "row" },
   { width: 390, role: "article" },
@@ -2362,16 +2445,22 @@ for (const { width, role } of [
       /^Held for review3These rows can be reviewed until/,
     );
     await tabTo(page, leaveOut(3));
-    await page.keyboard.press("Tab");
-    await expect(leaveOut(5)).toBeFocused();
-    await page.keyboard.press("Tab");
-    await expect(leaveOut(6)).toBeFocused();
+
+    for (const row of [5, 6]) {
+      await page.keyboard.press("Tab");
+      await expect(bringInChoice(review, row)).toBeFocused();
+      await page.keyboard.press("Tab");
+      await expect(leaveOut(row)).toBeFocused();
+    }
+
     await checkEachWidth(page, width);
     await picture(page, "held-rows-to-review");
     await page.setViewportSize({ width, height: 800 });
 
     await listen(page);
     await press(page, leaveOut(5));
+    await expect(bringInChoice(review, 6)).toBeFocused();
+    await page.keyboard.press("Tab");
     await expect(leaveOut(6)).toBeFocused();
     await expect(leaveOut(5)).toHaveCount(0);
     await expect(beside("Left out")).toHaveText(
@@ -2466,11 +2555,13 @@ test("#2579 goes on with the first new held row, and shows none once values are 
   await expect(everyRow).toHaveCount(100, { timeout: 30_000 });
   await showMoreAfter(102);
   await expect(everyRow).toHaveCount(200);
-  await expect(leaveOut(103)).toBeFocused();
-  await expect(leaveOut(103)).toBeInViewport();
+  await expect(bringInChoice(review, 103)).toBeFocused();
+  await expect(bringInChoice(review, 103)).toBeInViewport();
   await expect(more).toBeVisible();
   await page.keyboard.press("Tab");
-  await expect(leaveOut(104)).toBeFocused();
+  await expect(leaveOut(103)).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(bringInChoice(review, 104)).toBeFocused();
 
   const second = await context.newPage();
   await second.goto(page.url());

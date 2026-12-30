@@ -65,6 +65,11 @@ import {
 import { runWithImportPorts } from "../../../packages/api/src/admin/imports-migration/import-bindings";
 import { createImportPlanJob } from "../../../packages/api/src/admin/imports-migration/import-plan-job";
 import type { PersonRefusal } from "../../../packages/api/src/admin/imports-migration/import-owners";
+import {
+  guardReview,
+  reviewOwner,
+} from "../../unit/acceptance/issue-2579/review-owner";
+import { createHeldReviewJob } from "../../../packages/api/src/admin/imports-migration/held-review-job";
 import { createPeopleImportJob } from "../../../packages/api/src/admin/imports-migration/people-import-job";
 import { runWithOperationResources } from "../../../packages/api/src/shared/with-operation";
 import { deliver, drain } from "../../unit/acceptance/issue-2547/harness";
@@ -302,18 +307,17 @@ export async function serveImports(
 ) {
   const bound = boundSources();
 
-  const listed = listWorldOn(
-    cellWorld(
-      TENANTS.demo,
-      PROFILE,
-      {
-        assignmentId: ASSIGNMENT,
-        userId: USER,
-      },
-      (): Date => staged.permissions.ports.now(),
-    ),
+  const memory = cellWorld(
+    TENANTS.demo,
+    PROFILE,
+    {
+      assignmentId: ASSIGNMENT,
+      userId: USER,
+    },
+    (): Date => staged.permissions.ports.now(),
   );
 
+  const listed = listWorldOn(memory);
   const staged = stage(listed.world, [], bound, datasource());
 
   const s = {
@@ -393,6 +397,17 @@ export async function serveImports(
 
   const job = createPeopleImportJob({
     owners: s.owners,
+    sources: bound.sources,
+    access: s.ports.access,
+    registry: REGISTRY,
+  });
+
+  const review = createHeldReviewJob({
+    owners: reviewOwner(s, {
+      bindings: bound.owners,
+      guard: (batch) => guardReview(s, batch),
+      committed: memory.reviewCommitted,
+    }).owners,
     sources: bound.sources,
     access: s.ports.access,
     registry: REGISTRY,
@@ -722,6 +737,7 @@ export async function serveImports(
       holding.checks = true;
     },
     finishChecks,
+    finishReview: () => finishOnly(review),
     holdFiles: () => {
       holding.files = true;
     },
