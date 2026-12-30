@@ -37,7 +37,7 @@ import {
   readHeldRows,
   refusalOf,
 } from "./import-api";
-import { Notice, Problem, TryAgain } from "./parts";
+import { Notice, TryAgain } from "./parts";
 import { askAgain, isWithdrawn } from "./polling";
 import { Side } from "./review-row";
 import { Cells, PLAIN_TABLE, Value } from "./row-values";
@@ -340,6 +340,19 @@ export function HeldReview({
     [announce, client, mutate, refresh, view],
   );
 
+  const refused = refusalOf(error);
+
+  const whatIsLeft =
+    rows.length === 0 ? HELD_REVIEW_WORDS.nothingLeft : refused?.nextStep;
+
+  const isReadAgain = !failed && !valuesHidden && !pages.isPaused;
+  const sinceThen = isReadAgain ? whatIsLeft : undefined;
+
+  const nextStep =
+    refused?.code === "held_row_already_reviewed"
+      ? sinceThen
+      : refused?.nextStep;
+
   const waits = busy || isPending;
   const reviewing = useMemo(() => ({ waits, leaveOut }), [leaveOut, waits]);
 
@@ -413,7 +426,12 @@ export function HeldReview({
           tabIndex={-1}
           className="flex flex-col gap-3 rounded-lg outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
         >
-          <Problem error={error} otherwise={changeProblem(error)} />
+          {error === null ? null : (
+            <Notice
+              title={refused?.error ?? changeProblem(error)}
+              nextStep={nextStep}
+            />
+          )}
           {failed ? (
             <Notice title={HELD_REVIEW_WORDS.notLoaded} nextStep={undefined}>
               <TryAgain query={pages} />

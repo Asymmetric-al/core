@@ -151,6 +151,7 @@ describe("#2579 the held rows a person can review", () => {
   });
 
   afterEach(async () => {
+    globalThis.dispatchEvent(new Event("online"));
     cleanup();
     await pass(60_000);
     server.observer.disconnect();
@@ -404,6 +405,87 @@ describe("#2579 the held rows a person can review", () => {
       expect(document.activeElement).toBe(pageHeading());
     },
   );
+
+  describe("when a colleague was faster", () => {
+    const { reason, nextStep } = OUTCOMES.held_row_already_reviewed;
+
+    const pressAfterAColleague = async (then: () => void) => {
+      const { takeOut } = holding(server, held(5), held(9));
+      server.on("POST held-rows", () => {
+        takeOut(5);
+        then();
+
+        return refuse("held_row_already_reviewed");
+      });
+      await openReview(server);
+      await press(button("Leave out row 5"));
+      await pass(10_000);
+
+      return { takeOut };
+    };
+
+    it("say that no row is left when the colleague took the last ones too", async () => {
+      await pressAfterAColleague(() => {
+        server.shows(finished(0, 2));
+        server.on("GET held-rows", () => answer(listOf([])));
+      });
+
+      const said = `${reason}${HELD_REVIEW_WORDS.nothingLeft}`;
+      expect(notices()).toEqual([said]);
+      expect(document.activeElement?.textContent).toBe(said);
+      expect(leaveOutButtons()).toEqual([]);
+    });
+
+    it("say that no row is left when only rows of others are still held", async () => {
+      await pressAfterAColleague(() => {
+        server.on("GET held-rows", () => answer(listOf([])));
+      });
+
+      expect(notices()).toEqual([`${reason}${HELD_REVIEW_WORDS.nothingLeft}`]);
+    });
+
+    it("say only the reason when they can't be read again, and what is true after Try again", async () => {
+      await pressAfterAColleague(() => {
+        server.on("GET held-rows", () => refuse("temporarily_unavailable"));
+      });
+
+      expect(notices()).toEqual([reason, NOT_LOADED]);
+      expect(document.activeElement?.textContent).toBe(
+        `${reason}${NOT_LOADED}`,
+      );
+
+      server.on("GET held-rows", () => answer(listOf([held(9)])));
+      await press(button(PAGE_WORDS.tryAgain));
+
+      expect(notices()).toEqual([`${reason}${nextStep}`]);
+      expect(leaveOutButtons()).toEqual([button("Leave out row 9")]);
+    });
+
+    it("say only the reason while the connection is gone, and what is true once they are read again", async () => {
+      await pressAfterAColleague(() => {
+        globalThis.dispatchEvent(new Event("offline"));
+      });
+
+      expect(notices()).toEqual([reason]);
+
+      globalThis.dispatchEvent(new Event("online"));
+      await pass(1000);
+
+      expect(notices()).toEqual([`${reason}${nextStep}`]);
+      expect(leaveOutButtons()).toEqual([button("Leave out row 9")]);
+    });
+
+    it("say only the reason when values were hidden meanwhile", async () => {
+      await pressAfterAColleague(() => {
+        server.on("GET held-rows", () =>
+          answer(listOf([], { valuesHidden: true })),
+        );
+      });
+
+      expect(notices()).toEqual([reason]);
+      expect(screen.getByText(HELD_REVIEW_WORDS.hidden)).toBeDefined();
+    });
+  });
 
   it("keep the reason on the page when the time ran out under the press", async () => {
     holding(server, held(5), held(9));
