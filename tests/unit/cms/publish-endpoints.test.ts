@@ -1591,12 +1591,12 @@ describe("AL-2680 Web Studio publish, withdraw and heads endpoints", () => {
     });
   });
 
-  it("rejects a branch offset past the 1,001 rows available for review", async () => {
+  it("rejects a branch offset past the 2,001 rows available for review", async () => {
     const query = `siteId=${SITE}&docId=${PAGE_DOC}`;
 
     const response = await webStudioPageBranchEndpoint.handler(
       await makeReq(
-        `https://admin.test/web-studio/api/web-studio/page-branch?${query}&offset=1002`,
+        `https://admin.test/web-studio/api/web-studio/page-branch?${query}&offset=2002`,
         "GET",
       ),
     );

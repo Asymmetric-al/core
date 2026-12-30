@@ -4297,6 +4297,64 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
       );
     });
 
+    it("resumes preparation and the saved search without moving focus or allowing an early confirmation", async () => {
+      const finish = Promise.withResolvers<Response>();
+
+      fetchMock
+        .mockResolvedValueOnce(
+          Response.json({
+            path: "/who-we-are",
+            rootBlocker: null,
+            count: 2000,
+            matches: 201,
+            blockerCount: 0,
+            tooLarge: false,
+            digest: DIGEST_A,
+            prepared: 1750,
+            search: "story",
+            offset: 100,
+            rows: [
+              {
+                pageId: DOC_ID,
+                title: "Story 101",
+                oldPath: "/about/story-101",
+                newPath: "/who-we-are/story-101",
+                blocker: null,
+              },
+            ],
+          }),
+        )
+        .mockReturnValueOnce(finish.promise);
+
+      render(livePageProps());
+      fireEvent.click(screen.getByRole("button", { name: "Publish" }));
+      const dialog = within(await screen.findByRole("dialog"));
+      await dialog.findByText(/Preparing 1,750 of 2,000 pages/);
+
+      const search = dialog.getByRole<HTMLInputElement>("textbox", {
+        name: "Search affected pages",
+      });
+
+      expect(search.value).toBe("story");
+      expect(dialog.getByText(/Showing 101/)).toBeTruthy();
+
+      const submit = dialog.getByRole<HTMLButtonElement>("button", {
+        name: /Publish and change/,
+      });
+
+      expect(submit.disabled).toBe(true);
+      search.focus();
+
+      await act(async () => {
+        finish.resolve(Response.json({ prepared: 2000 }));
+        await finish.promise;
+      });
+
+      await waitFor(() => expect(submit.disabled).toBe(false));
+      expect(document.activeElement).toBe(search);
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+    });
+
     it("reviews moving descendants, supports View all with search and pagination, and sends branchDigest", async () => {
       const rows = Array.from({ length: 12 }, (_, index) => ({
         pageId: `00000000-0000-4000-8000-${String(index + 1).padStart(12, "0")}`,
