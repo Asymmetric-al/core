@@ -59,11 +59,14 @@ function readId(ids: string[]) {
 
 async function retryDuplicate(page: Page, db: Client, original: string) {
   const copies: string[] = [];
+  const release = Promise.withResolvers<boolean>();
   const keys = new Set<string>();
   let drop = true;
 
+  const options = page.getByRole("button", { name: /more options.*document/i });
+
   const duplicate = async () => {
-    await page.getByRole("button", { name: /more options.*document/i }).click();
+    await options.click();
     await page
       .getByRole("menuitem", { name: "Duplicate", exact: true })
       .click();
@@ -80,6 +83,7 @@ async function retryDuplicate(page: Page, db: Client, original: string) {
       );
 
       if (drop) {
+        await release.promise;
         await route.abort("failed");
 
         return;
@@ -90,10 +94,21 @@ async function retryDuplicate(page: Page, db: Client, original: string) {
   );
 
   try {
+    const label = page.getByLabel(/^Label/).first();
+    const before = await label.inputValue();
     await duplicate();
+    await expect.poll(() => copies.length).toBe(1);
+    await label.focus();
+    await expect(label).not.toBeFocused();
+    await page.keyboard.type("Do not lose this");
+    await expect(label).toHaveValue(before);
+    release.resolve(true);
     await expect(page.getByText(confirm, { exact: true })).toBeVisible({
       timeout: 35_000,
     });
+    await expect(options).toBeFocused();
+    await label.focus();
+    await expect(label).toBeFocused();
     await expect(
       page.getByRole("button", { name: "Save", exact: true }),
     ).toBeVisible();
@@ -106,6 +121,7 @@ async function retryDuplicate(page: Page, db: Client, original: string) {
     expect(new Set(copies).size).toBe(1);
     expect(keys.size).toBe(1);
   } finally {
+    release.resolve(true);
     await db.query(
       "delete from cms.save_receipts where document_id=any($1::uuid[])",
       [copies],

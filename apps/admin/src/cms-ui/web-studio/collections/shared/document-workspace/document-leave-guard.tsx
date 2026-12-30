@@ -2,7 +2,9 @@
 
 import {
   toast,
+  useDocumentDrawerContext,
   useDocumentInfo,
+  useModal,
   useRouter,
   useRouteTransition,
 } from "@payloadcms/ui";
@@ -19,6 +21,18 @@ import {
 } from "../../../shell/web-studio-save-status";
 import { holdUnsavedForm } from "../../../../../cms/web-studio-document-load";
 import { useAskBeforeLeaving } from "../../../shell/web-studio-leave-question";
+
+function closeOptions(event: MouseEvent, action: Element) {
+  event.preventDefault();
+  event.stopImmediatePropagation();
+
+  const trigger = action
+    .closest(".popup")
+    ?.querySelector<HTMLButtonElement>('button[aria-expanded="true"]');
+
+  trigger?.click();
+  trigger?.focus({ preventScroll: true });
+}
 
 function addressOutsideThisPage(event: MouseEvent): string | null {
   if (
@@ -62,6 +76,8 @@ export function DocumentLeaveGuard({
   payloadAsksOnLinks?: boolean;
 }): null {
   const router = useRouter();
+  const { clearDoc, drawerSlug } = useDocumentDrawerContext();
+  const { openModal } = useModal();
   const { startRouteTransition } = useRouteTransition();
   const askBeforeLeaving = useAskBeforeLeaving();
   const { collectionSlug, id: documentId } = useDocumentInfo();
@@ -129,6 +145,49 @@ export function DocumentLeaveGuard({
     () => (shouldAsk ? holdUnsavedForm() : () => undefined),
     [shouldAsk],
   );
+
+  useEffect(() => {
+    if (!shouldAsk) {
+      return () => undefined;
+    }
+
+    const askBeforeReplacing = (event: MouseEvent) => {
+      const action =
+        event.target instanceof Element
+          ? event.target.closest(
+              "button#action-create, button#action-duplicate",
+            )
+          : null;
+
+      const drawer = action?.closest<HTMLElement>(".doc-drawer");
+
+      if (!action || drawer?.id !== drawerSlug) {
+        return;
+      }
+
+      if (action.id === "action-create") {
+        if (clearDoc) {
+          closeOptions(event, action);
+          askBeforeLeaving(clearDoc, drawer);
+        }
+      } else if (!isUnsaved && id) {
+        closeOptions(event, action);
+        openModal(`duplicate-${id}`);
+      }
+    };
+
+    window.addEventListener("click", askBeforeReplacing, true);
+
+    return () => window.removeEventListener("click", askBeforeReplacing, true);
+  }, [
+    askBeforeLeaving,
+    clearDoc,
+    drawerSlug,
+    id,
+    isUnsaved,
+    openModal,
+    shouldAsk,
+  ]);
 
   useEffect(() => {
     if (!guardsLinks) {

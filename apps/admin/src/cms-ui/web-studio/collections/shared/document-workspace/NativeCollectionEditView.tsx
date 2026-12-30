@@ -38,7 +38,14 @@ import {
 } from "@payloadcms/ui";
 import { useQueryClient } from "@tanstack/react-query";
 import { ChevronDown, ChevronUp, ExternalLink, Settings2 } from "lucide-react";
-import { useCallback, useEffect, useId, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { createPortal } from "react-dom";
 import { z } from "zod";
 
@@ -1211,7 +1218,27 @@ function NativeCollectionEditor({
   const documentTextRef = useRef(NO_DOCUMENT_TEXT);
   const isStale = useStaleDocument() !== null;
   const documentId = documentIdFromData(documentData);
-  useOpenCreate(`/${studioCollection}`, id);
+  const copying = useOpenCreate(`/${studioCollection}`, id);
+  const restoreFocus = useRef(false);
+
+  useLayoutEffect(() => {
+    if (copying) {
+      restoreFocus.current = Boolean(
+        payloadEditRoot?.contains(document.activeElement),
+      );
+
+      return;
+    }
+
+    if (restoreFocus.current && document.activeElement === document.body) {
+      payloadEditRoot
+        ?.querySelector<HTMLButtonElement>(".doc-controls__popup-button")
+        ?.focus({ preventScroll: true });
+    }
+
+    restoreFocus.current = false;
+  }, [copying, payloadEditRoot]);
+
   const previewSupported = studioConfig.previewMode !== "none";
   const releaseHead = useDocumentReleaseHead(studioConfig);
 
@@ -1387,8 +1414,10 @@ function NativeCollectionEditor({
           >
             <div
               ref={setPayloadEditRoot}
+              inert={copying}
               className={cn(
                 "payload-native-edit min-w-0 flex-1 overflow-clip rounded-xl border bg-card shadow-sm",
+                copying && "opacity-50",
                 isStale && "[&_.autosave]:hidden",
               )}
             >

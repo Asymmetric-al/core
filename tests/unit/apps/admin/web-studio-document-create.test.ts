@@ -86,6 +86,28 @@ describe("Web Studio create requests", () => {
     vi.useRealTimers();
   });
 
+  it("tracks only the copying editor through success until it closes", async () => {
+    const { creates, submit, answer } = editor();
+    const action = `/navigation/${id}/duplicate`;
+    const notify = vi.fn<() => void>();
+    const unsubscribe = creates.subscribe(notify);
+
+    answer.mockResolvedValueOnce(success());
+
+    const pending = submit("One", "church", false, `${url}/${id}/duplicate`);
+
+    expect(notify).toHaveBeenCalledOnce();
+    expect(creates.copying(action)).toBe(true);
+    expect(creates.copying("/navigation")).toBe(false);
+    expect((await pending).ok).toBe(true);
+    expect(creates.copying(action)).toBe(true);
+    notify.mockClear();
+    creates.close(action);
+    expect(creates.copying(action)).toBe(false);
+    expect(notify).toHaveBeenCalledOnce();
+    unsubscribe();
+  });
+
   it("only handles new documents, duplicate and template commands", () => {
     for (const suffix of [
       "pages",

@@ -117,6 +117,8 @@ vi.mock(
         routes: { admin: "/web-studio", api: "/web-studio/api" },
       },
     }),
+    useDocumentDrawerContext: () => ({}),
+    useModal: () => ({}),
     useDocumentInfo: () => fixture.info,
     useDocumentTitle: () => ({ title: "About" }),
     useAllFormFields: () => [fixture.fields],

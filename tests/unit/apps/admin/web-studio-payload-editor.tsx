@@ -693,6 +693,7 @@ function Editor({
           isLocked={false}
           lastUpdateTime={0}
           mostRecentVersionIsAutosaved={autosaved}
+          redirectAfterDuplicate={!useDocumentDrawerContext().drawerSlug}
           unpublishedVersionCount={0}
           versionCount={1}
         >

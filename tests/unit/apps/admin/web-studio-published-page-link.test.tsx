@@ -95,6 +95,8 @@ vi.mock(
         routes: { admin: "/web-studio", api: fixture.api },
       },
     }),
+    useDocumentDrawerContext: () => ({}),
+    useModal: () => ({}),
     useDocumentInfo: () => fixture.info,
     useDocumentTitle: () => ({ title: "About" }),
     useLocale: () => fixture.locale,

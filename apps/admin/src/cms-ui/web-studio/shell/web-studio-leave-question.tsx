@@ -27,7 +27,7 @@ import {
 
 import type { ReactNode } from "react";
 
-type AskBeforeLeaving = (leave: () => void) => void;
+type AskBeforeLeaving = (leave: () => void, drawer?: HTMLElement) => void;
 
 const PAYLOAD_LEAVE_QUESTIONS = [
   "leave-without-saving",
@@ -71,11 +71,13 @@ function PayloadQuestionCloser({ onClosed }: { onClosed: () => void }): null {
 export function WebStudioLeaveQuestion({ children }: { children: ReactNode }) {
   const { t } = useTranslation();
   const [leave, setLeave] = useState<(() => void) | null>(null);
+  const [container, setContainer] = useState<HTMLElement>();
   const [isAlone, setIsAlone] = useState(false);
   const isAsking = leave !== null;
 
-  const ask = useCallback<AskBeforeLeaving>((onLeave) => {
+  const ask = useCallback<AskBeforeLeaving>((onLeave, drawer) => {
     if (hasUnsavedForm()) {
+      setContainer(drawer);
       setLeave(() => onLeave);
     } else {
       onLeave();
@@ -103,7 +105,7 @@ export function WebStudioLeaveQuestion({ children }: { children: ReactNode }) {
           }
         }}
       >
-        <AlertDialogContent>
+        <AlertDialogContent portalProps={{ container }}>
           <AlertDialogHeader>
             <AlertDialogTitle>
               {t("general:leaveWithoutSaving")}

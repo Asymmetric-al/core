@@ -35,6 +35,7 @@ type Form = {
   pending: Command | null;
   created: (DocumentTime & { by: Command }) | null;
   running: Promise<Response> | null;
+  copied: boolean;
   closed: AbortController;
 };
 
@@ -163,7 +164,11 @@ export function createRequests() {
       }
 
       if (!doc || command.text === text) {
-        forms.delete(path);
+        if (doc && path.endsWith("/duplicate")) {
+          form.copied = true;
+        } else {
+          forms.delete(path);
+        }
 
         return response;
       }
@@ -189,15 +194,22 @@ export function createRequests() {
       pending: null,
       created: null,
       running: null,
+      copied: false,
       closed: new AbortController(),
     };
 
     forms.set(path, form);
 
-    form.running ??= resolve(form, submission, path).finally(() => {
-      form.running = null;
-      notify();
-    });
+    if (!form.running) {
+      form.running = resolve(form, submission, path).finally(() => {
+        form.running = null;
+        notify();
+      });
+
+      if (path.endsWith("/duplicate")) {
+        notify();
+      }
+    }
 
     return form.running.then((reply) => reply.clone());
   }
@@ -205,6 +217,13 @@ export function createRequests() {
   return {
     send,
     close,
+    copying: (path: string) => {
+      const form = forms.get(path);
+
+      return (
+        path.endsWith("/duplicate") && Boolean(form?.running ?? form?.copied)
+      );
+    },
     paused: (path: string) => forms.get(path)?.message ?? null,
     subscribe: (listener: () => void) => {
       listeners.add(listener);
@@ -275,6 +294,12 @@ export const isCreateForm = (id: DocumentId) =>
 export function useOpenCreate(collection: string, id: DocumentId) {
   const path = isCreateForm(id) ? collection : `${collection}/${id}/duplicate`;
   useEffect(() => () => documentCreates.close(path), [path]);
+
+  return useSyncExternalStore(
+    documentCreates.subscribe,
+    () => documentCreates.copying(path),
+    () => false,
+  );
 }
 
 export function useCreateMessage(collection: string, id: DocumentId) {
