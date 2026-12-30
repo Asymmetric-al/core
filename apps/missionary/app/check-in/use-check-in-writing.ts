@@ -369,12 +369,17 @@ export function useCheckInWriting(
       outcome.kind === "saved" || outcome.kind === "conflict";
 
     if (
-      outcome.kind === "saved" &&
+      refreshDraft &&
+      client.isFetching({ queryKey: CHECK_IN_KEY }) > 0 &&
       retained.readDirty() &&
       sent.canDispatch() &&
       !sent.metSessionEnd()
     ) {
       await client.cancelQueries({ queryKey: CHECK_IN_KEY });
+
+      if (sent.canDispatch() && !sent.metSessionEnd()) {
+        await client.refetchQueries({ queryKey: CHECK_IN_KEY, type: "active" });
+      }
     }
 
     if (
