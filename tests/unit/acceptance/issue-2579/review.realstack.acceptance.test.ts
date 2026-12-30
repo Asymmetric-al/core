@@ -30,6 +30,7 @@ import { turnOn } from "../issue-2557/harness";
 import {
   addMember,
   assignmentOf,
+  callAs,
   committedRows,
   inOrder,
   realWorld,
@@ -582,6 +583,36 @@ describe.skipIf(!ADMIN_URL)("#2579 a review on a real database", () => {
       await expect(rowsIn(s.id, person, { p_row_number: 2 })).resolves.toEqual(
         [],
       );
+    });
+
+    it("gives a person whose assignment holds View alone both counts and no row", async () => {
+      const { world, s, person } = await heldImport();
+      await expect(press(s.id, person)).resolves.toMatchObject(RECORDED);
+      const viewer = await addMember(db, world.A);
+      await giveImportRights(db, viewer.user, world.A, ["imports.view"]);
+
+      for (const ask of [list, press]) {
+        await expect(ask(s.id, assignmentOf(viewer))).resolves.toMatchObject({
+          code: "42501",
+        });
+      }
+
+      await db.query("begin");
+      await expect(
+        callAs(db, viewer, "read_data_import", {
+          p_tenant_id: world.A,
+          p_import_id: s.id,
+        }),
+      ).resolves.toMatchObject({
+        data: {
+          import: {
+            held_count: 2,
+            expired_count: 0,
+            reviewed_count: 1,
+            review_left_out_count: 1,
+          },
+        },
+      });
     });
 
     it("needs the confirmed plan and usable arguments", async () => {
