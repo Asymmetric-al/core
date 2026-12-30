@@ -17,3 +17,10 @@ The one outside journal SHALL record a committed Support transfer once while ena
 - **WHEN** replay verifies the original sealed thread, withdrawn mail and current custody for the expected generation
 - **THEN** it can finish without another transfer and the restored database can take over
 - **AND** the previous receiver and a removed participant gain no access, ordinary Support retains only the neutral notice and another organization is unchanged
+
+#### Scenario: Operators cancel a restore after custody changes
+
+- **GIVEN** the isolated original writer still holds all decisions, a receiver was removed or a new transfer occurred after its last checkpoint, and replay has settled the other decisions
+- **WHEN** custodians verify the original and explicitly resume it
+- **THEN** it verifies the prior checkpoint, retained positions and present containment, advances the generation and publishes a new checkpoint without undoing any access change
+- **AND** a candidate cleared before cancellation cannot take over, and a different writer, incomplete history or exposed conversation prevents resumption

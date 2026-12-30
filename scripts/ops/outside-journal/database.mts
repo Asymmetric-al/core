@@ -133,6 +133,23 @@ export async function connectJournalDatabase(databaseUrl: string) {
 
       return z.object({ value: z.uuid().nullable() }).parse(rows[0]).value;
     },
+    hasOriginalCut: ({ checkpoint, last }: Head) =>
+      one(
+        z.boolean(),
+        `SELECT EXISTS (
+           SELECT FROM private.outside_journal_kinds
+            WHERE kind = $1
+              AND handover_cut IS NOT DISTINCT FROM $2::uuid
+              AND (handover_cut IS NOT NULL) = EXISTS (
+                SELECT FROM private.outside_journal_records
+                 WHERE kind = $1 AND "position" <= $3
+              )
+              AND CASE WHEN handover_cut IS NULL THEN coalesce(octet_length(handover_state), 0) = 0
+                       ELSE octet_length(handover_state) > 0 END
+              AND private.outside_journal_handover_state() IS NOT NULL
+         ) AS value`,
+        [HANDOVER, checkpoint, last],
+      ),
     async verified(
       head: Head,
       records: readonly JournalRecord[],
@@ -180,7 +197,7 @@ export async function connectJournalDatabase(databaseUrl: string) {
     async complete(
       kinds: readonly string[],
       generation: number,
-      target: string,
+      target: string | null,
     ) {
       await db.query(
         `UPDATE private.outside_journal_kinds

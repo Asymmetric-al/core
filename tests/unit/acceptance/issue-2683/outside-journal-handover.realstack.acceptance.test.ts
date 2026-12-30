@@ -389,6 +389,9 @@ describe.skipIf(!ADMIN_URL)(
         const replay = await journal([url, "replay", "--apply"]);
         expect(replay.status, replay.output).toBe(1);
         expect(replay.output).not.toContain(KIND);
+        await expect(journal([url, "resume-original"])).resolves.toMatchObject({
+          status: "refused",
+        });
         await expect(
           journal([url, "write", "--take-over"]),
         ).resolves.toMatchObject({ status: "refused" });
@@ -603,14 +606,40 @@ describe.skipIf(!ADMIN_URL)(
       await expect(journal([url, "replay", "--apply"])).resolves.toMatchObject({
         status: 1,
       });
+      await expect(journal([url, "resume-original"])).resolves.toMatchObject({
+        status: "refused",
+      });
       await expect(
         journal([url, "write", "--take-over"]),
       ).resolves.toMatchObject({ status: "refused" });
     });
 
+    it("cannot resume with a lost checkpoint for an earlier transfer", async () => {
+      const { db, url, store } = bench;
+      const ids = fixture();
+      const { conversation } = await ordinary(db, ids);
+      expect((await journal([url, "start"])).status).toBe(0);
+      await committed(db, () => transfer(db, ids, conversation));
+      expect((await journal([url, "write"])).status).toBe(0);
+      const head = store.held.get("head.json") ?? "";
+      store.held.set(
+        "head.json",
+        head.replace(/"checkpoint":"[^"]+"/, '"checkpoint":null'),
+      );
+      await db.query(
+        "update private.outside_journal_kinds set handover_cut=null, handover_state=null where kind=$1",
+        [KIND],
+      );
+      expect((await journal([url, "expect-restore"])).status).toBe(0);
+      expect((await journal([url, "replay", "--apply"])).status).toBe(1);
+      const held = new Map(store.held);
+      expect((await journal([url, "resume-original"])).status).toBe("refused");
+      expect(store.held).toEqual(held);
+    });
+
     it("rolls back and reapplies an unused installation, refusing to discard active evidence", async () => {
       const { db, url } = bench;
-      const migration = "20270357366692_al2683_journal_handover.sql";
+      const migration = "20270357366701_al2683_journal_handover.sql";
       const down = migrationBody(`supabase/migrations/rollback_${migration}`);
 
       await db.query("begin");

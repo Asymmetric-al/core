@@ -322,6 +322,7 @@ a database that lacks one.
 bun run outside-journal start --database-url-env NAME <store>
 bun run outside-journal write --database-url-env NAME <store> [--keep-days N] [--take-over]
 bun run outside-journal expect-restore <store>
+bun run outside-journal resume-original --database-url-env NAME <store>
 bun run outside-journal replay --database-url-env NAME <store> [--apply] [--older-backup] [--leave-out POSITIONS]
 ```
 
@@ -345,6 +346,9 @@ login is `postgres`: no other role can reach the tables.
   database can start to write until its replay is complete. It needs no database.
   It can't stop a `write` that is already under way: first stop whatever runs
   `write`, and wait until the last run has ended.
+- **`resume-original`** is for a cancelled restore with a newer confidential
+  decision on the original writer. Follow the cancellation steps below.
+  It publishes the current checkpoint and invalidates earlier approvals.
 - **`replay`** applies every decision in the store that the database lacks, in
   one transaction. Without `--apply` it changes nothing and says what it would
   do: read that list first. With `--apply` it refuses a database that is already
@@ -362,9 +366,16 @@ login is `postgres`: no other role can reach the tables.
   `--older-backup` allows closure and stop replay on a pre-start copy. That
   copy cannot prove the missing interval, complete or take over.
 
-**Leave out a mistaken closure or gift stop only.** If you restore because an
-organization was closed by mistake, the journal holds that closing too, and
-`replay` would repeat it. Its list starts each line with a position. Give the
+**Record every omission.** You may leave out a mistaken closure or gift stop.
+For a legitimate stop with an unfinished checkout, first follow the steps
+under “Can't be applied yet” below. Omit that stop only after confirming
+the subscription has ended in Stripe and recording the evidence. Use the
+same positions on each applicable dry run, including the separate review
+copy, and on the matching application. Never omit a restricted decision.
+
+If you restore because an organization was closed by mistake, the journal
+holds that closing too, and `replay` would repeat it. Its list starts each
+line with a position. Give the
 wrong ones to both runs, for example `--leave-out 7,12`. The organization then
 stays open, and it can be closed for good later. A backup that already holds the
 decision is refused: take an earlier one. A decision once applied can't be taken
@@ -377,8 +388,9 @@ open: they were settled when it closed. The same holds for payments, refunds and
 Stripe events that the backup shows as unfinished. The usual command would refuse
 to close over them; `replay` does not. They stay on the list for the table in
 step 4, like those of every other organization. To have them finished before the
-organization closes, give the closing to `--leave-out`, bring its payments up to
-date, and close it with the usual command.
+organization closes, document the temporary deferral, give that position to
+`--leave-out` on the review and application runs, bring its payments up to
+date and close it with the usual command before reopening.
 
 `replay` stops a gift through the donor's own stop, with the time of the first
 one, and asks the provider again. If the subscription had already ended there,
@@ -415,6 +427,9 @@ key or the identity of a carer into a restore ticket or log. Keep the bucket,
 the dump and the detailed comparison under separate, restricted custody.
 The report gives a position for a restricted decision. Use that position only
 in the confidential review. General operators get no case lookup.
+These six steps assume an active journal. For a hosted project that has never
+had one, follow the manual procedure in step 4 of “Restoring A Hosted Database”.
+A missing or damaged journal is never a reason to switch to that procedure.
 
 1. **Prepare a recoverable copy.** Isolate the source from application writes
    and drain in-flight transfers and mail before the final `write`. Collect
@@ -457,10 +472,11 @@ in the confidential review. General operators get no case lookup.
    reply read and invalidate the comparison. For authorized content checks,
    restore a separate isolated copy of the same backup, even if the old
    writer is gone. Use the same generation and intact journal. Require a
-   successful dry `replay` on the review copy before reading. Never run
-   `expect-restore`, `replay --apply` or `write` for that copy. Only a
-   currently authorized person using the normal human route may inspect
-   the thread. Confirm ordinary staff cannot find, count or export it
+   successful dry `replay` on the review copy before reading. Include the
+   same documented omissions for closures and stops. Never run
+   `expect-restore`, `resume-original`, `replay --apply` or `write` for that
+   copy. Only a currently authorized person using the normal human route
+   may inspect the thread. Confirm ordinary staff cannot find, count or export it
    and only the neutral notice remains at the old address. Preserve the
    private access log under restricted custody and retire the review copy
    without carrying any changes back. If someone opened the candidate,
@@ -485,16 +501,37 @@ only before activation. After activation preserve evidence and repair forward.
 **To rehearse a replay,** use a copy of the bucket and a restored copy of the
 database that you throw away afterwards. `replay --apply` asks the provider to
 end subscriptions as soon as workers run on that database, so none may.
-`expect-restore` on the live store stops the live database from writing. If that
-happened, run `replay` on the live database, check that it would apply nothing,
-then run `replay --apply` and `write`.
+`expect-restore` on the live store stops the live database from writing.
+
+**If the restore is cancelled**, stop all writers and isolate every candidate.
+Confirm independently that the original database is intact, has never been
+restored in place and is still the only source of live decisions. Two restores
+can share an identity. Have the custodians reconcile any changes since the
+last write, including access removals. If any of this is uncertain, keep
+everything offline and follow the confidential review above.
+
+1. On the original, run `replay`. Confirm there is nothing to apply or
+   omit. Run `replay --apply`. If it completes, run `write`.
+2. If only a restricted decision remains unsettled because the original
+   has newer activity, run `resume-original` on that database. It checks
+   the previous cut, the retained decisions and current containment. It
+   advances the generation again so a previously cleared copy cannot take
+   over. It never restores former access. If it refuses, stay offline.
+3. The command runs `write` before reporting success. If interrupted, keep
+   every copy offline. Check the generation and run a dry `replay` on the
+   original. If the original has already resumed, finish with `write`.
+   Otherwise repeat the cancellation checks from step 1. Stop if the
+   evidence disagrees. Never use `--take-over` to force a resumption.
+4. Confirm a clean dry `replay`, take a new restricted backup and retire the
+   candidates before restarting the original. Never run `resume-original`
+   on a restored or review copy.
 
 ### When it refuses
 
 | Message                                                   | What to do                                                                                                                                                                                                                                                                                                          |
 | --------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Another database writes to this store                     | Find out which of the two is the live one before you run anything else. If it is this one, complete its replay and run `write --take-over`. If not, leave it alone                                                                                                                                                  |
-| This database has not applied generation N                | Run `replay`, then `replay --apply`. After a restore that was called off, run them on the old database                                                                                                                                                                                                              |
+| This database has not applied generation N                | Run `replay`, then `replay --apply`. For a cancelled restore, follow the original-writer checks above before resuming.                                                                                                                                                                                              |
 | The store holds decisions that this database lacks        | If this database was restored, `expect-restore` was forgotten, or the old database wrote once more after it: stop that one, run `expect-restore`, then `replay` and `replay --apply`. If it was not, another database wrote to this store: go on as in the next row                                                 |
 | The store holds another record at position N              | Two databases wrote to this store. Stop the one that is not live. On the live one run `expect-restore`, `replay`, `replay --apply` and `write --take-over`. It repeats the other one's decisions and adds its own after them, so read the list of `replay` and leave out what was never meant for the live database |
 | The journal is off in this database                       | For `replay`: a backup from before the journal needs `--older-backup`. Any other database is the wrong one                                                                                                                                                                                                          |
@@ -639,16 +676,16 @@ ended. Compare the old project with the new one from the restore point on, and
 apply each later decision to the new project with the command staff or operators
 use for it, not by writing rows. At least:
 
-| Later decision                                     | Where to look in the old project                                                                                  |
-| -------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
-| Support handovers to Member Care                   | Confidential review by authorized custodians against the final checkpoint and later evidence                      |
-| Organizations suspended or closed                  | `public.tenants`                                                                                                  |
-| People whose access ended, and revoked invitations | `authz.memberships`, `authz.platform_operators`, `public.membership_invitations`                                  |
-| Monthly gifts stopped                              | `public.recurring_groups`                                                                                         |
-| Unsubscribes, bounces and complaints               | `public.email_suppressions`                                                                                       |
-| Pages and stories withdrawn, people made private   | `public.site_release_heads`, `public.parties`                                                                     |
-| Files purged                                       | `public.media_storage_generations`                                                                                |
-| Payments, refunds and mail already sent            | `public.recurring_provider_ops`, `public.workflow_dispatch_requests`, and the event lists in Stripe and in Resend |
+| Later decision                                     | Where to look in the old project                                                                                    |
+| -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| Support handovers to Member Care                   | Authorized custodians compare the intact source, private history and subsequent access decisions as described below |
+| Organizations suspended or closed                  | `public.tenants`                                                                                                    |
+| People whose access ended, and revoked invitations | `authz.memberships`, `authz.platform_operators`, `public.membership_invitations`                                    |
+| Monthly gifts stopped                              | `public.recurring_groups`                                                                                           |
+| Unsubscribes, bounces and complaints               | `public.email_suppressions`                                                                                         |
+| Pages and stories withdrawn, people made private   | `public.site_release_heads`, `public.parties`                                                                       |
+| Files purged                                       | `public.media_storage_generations`                                                                                  |
+| Payments, refunds and mail already sent            | `public.recurring_provider_ops`, `public.workflow_dispatch_requests`, and the event lists in Stripe and in Resend   |
 
 Accepted contracts set this order: later restrictions first, then readers and
 jobs
@@ -658,13 +695,30 @@ jobs
 `openspec/contracts/governed-sms.md`,
 `openspec/contracts/enterprise-identity.md`).
 
-[The outside journal](#the-outside-journal) covers closures, donor stops and
-verification of Support handovers. No hosted journal runs yet. Carry out the
-checks by hand too, including the confidential review above. If a hosted
-writer is approved later, first run `replay` against the new project and
-review its list, then run `replay --apply`. Only a mistaken closure or stop
-can be left out. Reconcile all gaps including the interval from just before
-the recorded complete-to time through cutover.
+**No hosted journal runs yet.** Perform the table checks by hand. Keep the
+confidential review and isolation rules above. Without a journal there is
+no generation, checkpoint, replay or writer to take over.
+
+1. Instead of a writer cut, preserve the isolated original, the backup time
+   and independent transfer, access and delivery history through cutover.
+   Authorized custodians must account for every transfer and later change.
+2. Before reading on a separate review copy, compare that copy and the
+   untouched candidate with those records under restricted custody.
+   Verify the original sealed messages, withdrawals, neutral Support notice,
+   recipients, current authority and access removals. Include changes from
+   before the backup. Keep ordinary readers and jobs off both copies. Use
+   the normal human route only on the review copy. Preserve its restricted
+   access log and retire that copy. Do not copy its activity back.
+3. Before opening, repeat the comparison on the untouched candidate and
+   record the custodians’ confirmation without confidential details. If
+   coverage or current access cannot be proved, keep the whole target offline.
+
+If a hosted [outside journal](#the-outside-journal) is approved later,
+also follow the full journal procedure, including the dry review, application
+and takeover. Use the same omission rules for mistaken decisions and a
+verified subscription end after an unfinished checkout. Never leave out a
+handover. Reconcile the interval from just before the recorded complete-to
+time through cutover.
 
 If the old project cannot be read, only the outside records are left: Stripe,
 Resend, and the logs of Vercel and Inngest. Treat every item in the table that

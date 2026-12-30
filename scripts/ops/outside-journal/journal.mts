@@ -223,6 +223,68 @@ export async function expectRestore(store: FileStore) {
   return { generation: next, last, completeTo };
 }
 
+export async function resumeOriginal(
+  database: JournalDatabase,
+  store: FileStore,
+) {
+  const generation = await readGeneration(store);
+  const head = await readHead(store);
+  const kinds = await readKinds(database, generation);
+  const held = kinds.find(({ kind }) => kind === HANDOVER);
+
+  if (
+    (await database.identity()) !== head.writer ||
+    !held ||
+    held.generation <= 0 ||
+    held.generation >= generation.generation ||
+    kinds.some(
+      (entry) =>
+        entry.kind !== HANDOVER && entry.generation !== generation.generation,
+    )
+  ) {
+    throw new Error(
+      "Only the original writer can resume after replay settles the closures and stops. Keep restored copies offline.",
+    );
+  }
+
+  const records = await readRecords(store, head);
+  const next = { ...generation, generation: generation.generation + 1 };
+
+  await database.inTransaction(async () => {
+    await database.lockSources();
+    const local = await database.recordsAfter(head.first - 1);
+
+    if (
+      (await database.heldUpTo(head.last)) !== head.last ||
+      records.length !== head.last - head.first + 1 ||
+      !isDeepStrictEqual(
+        records,
+        local.map((record) => ({ version: 1, ...record })),
+      )
+    ) {
+      throw new Error(LACKS_DECISIONS);
+    }
+
+    await database.giveNextPositions();
+
+    if (!(await database.hasOriginalCut(head))) {
+      throw new Error(
+        "Cannot confirm the original checkpoint and containment. Keep the database offline.",
+      );
+    }
+
+    await database.complete(KINDS, next.generation, null);
+    await requireUnchanged(store, { head, generation }, STILL_WRITTEN);
+
+    if (!isDeepStrictEqual(await readRecords(store, head), records)) {
+      throw new Error(STILL_WRITTEN);
+    }
+
+    await writeGeneration(store, next);
+    await requireUnchanged(store, { head, generation: next }, STILL_WRITTEN);
+  });
+}
+
 export async function replayJournal(
   database: JournalDatabase,
   store: FileStore,

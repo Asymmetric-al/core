@@ -29,6 +29,21 @@ describe("AL-2683: the command line of the outside journal", () => {
     [[], "Usage:"],
     [["stop"], "Usage:"],
     [["write", ...store], "--database-url-env is missing"],
+    [["resume-original", ...store], "--database-url-env is missing"],
+    [["resume-original", ...database, ...store, "--apply"], "--apply"],
+    [["resume-original", ...database, ...store, "--take-over"], "--take-over"],
+    [
+      ["resume-original", ...database, ...store, "--older-backup"],
+      "--older-backup",
+    ],
+    [
+      ["resume-original", ...database, ...store, "--leave-out", "1"],
+      "--leave-out",
+    ],
+    [
+      ["resume-original", ...database, ...store, "--keep-days", "1"],
+      "--keep-days",
+    ],
     [["replay", ...database, ...store.slice(2)], "--store-endpoint is missing"],
     [["expect-restore", ...store, ...database], "--database-url-env"],
     [["replay", ...database, ...store, "--keep-days", "30"], "--keep-days"],

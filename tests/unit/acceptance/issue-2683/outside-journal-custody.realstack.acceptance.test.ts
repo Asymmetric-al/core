@@ -136,6 +136,78 @@ describe.skipIf(!ADMIN_URL)(
       },
     );
 
+    it("resumes only the original writer after a cancelled restore without reinstating a receiver", async () => {
+      const { ids, conversation } = await startThread(bench);
+      const { url, store } = bench;
+
+      const intake = await committed(bench.db, () =>
+        transfer(bench.db, ids, conversation),
+      );
+
+      expect((await journal([url, "write"])).status).toBe(0);
+      const candidate = await bench.copy();
+      await committed(bench.db, () =>
+        command(bench.db, ids, "SECOND", "set_sealed_care_receiver", [
+          ids.CARER,
+          false,
+        ]),
+      );
+      const changedCopy = await bench.copy();
+      expect((await journal([url, "expect-restore"])).status).toBe(0);
+      expect((await journal([candidate, "replay", "--apply"])).status).toBe(0);
+      expect((await journal([changedCopy, "replay", "--apply"])).status).toBe(
+        1,
+      );
+      const pending = new Map(store.held);
+      expect((await journal([changedCopy, "resume-original"])).status).toBe(
+        "refused",
+      );
+      expect((await journal([url, "resume-original"])).status).toBe("refused");
+      expect((await journal([url, "replay", "--apply"])).status).toBe(1);
+      expect((await journal([url, "write"])).status).toBe("refused");
+      expect((await journal([url, "write", "--take-over"])).status).toBe(
+        "refused",
+      );
+      expect(new Map(store.held)).toEqual(pending);
+
+      const resumed = await journal([url, "resume-original"]);
+      expect(resumed.status, resumed.output).toBe(0);
+      expect(resumed.output).not.toContain(intake);
+      expect(store.held.get(FIRST)).toBe(pending.get(FIRST));
+      expect(store.held.get("generation.json")).not.toBe(
+        pending.get("generation.json"),
+      );
+      expect((await journal([candidate, "write", "--take-over"])).status).toBe(
+        "refused",
+      );
+      expect(store.held.get("head.json")).not.toBe(pending.get("head.json"));
+      expect((await journal([url, "replay"])).status).toBe(0);
+      expect((await journal([candidate, "replay", "--apply"])).status).toBe(1);
+      expect((await journal([candidate, "write", "--take-over"])).status).toBe(
+        "refused",
+      );
+      expect((await journal([url, "resume-original"])).status).toBe("refused");
+      await expect(
+        committed(bench.db, () =>
+          run(bench.db, ids, "CARER", "sealed_care_intake", [intake, null]),
+        ),
+      ).resolves.toMatchObject({ code: "P0002", r: null });
+    });
+
+    it("retains a new transfer at the original writer after a cancelled restore", async () => {
+      const { ids, conversation } = await startThread(bench);
+      const { db, url, store } = bench;
+      const intake = await committed(db, () => transfer(db, ids, conversation));
+      expect((await journal([url, "expect-restore"])).status).toBe(0);
+      expect((await journal([url, "replay", "--apply"])).status).toBe(1);
+      const resumed = await journal([url, "resume-original"]);
+      expect(resumed.status, resumed.output).toBe(0);
+      expect(bench.head().last).toBe(1);
+      expect(store.held.get(FIRST)).toContain(KIND);
+      expect(store.held.get(FIRST)).not.toContain(intake);
+      expect((await journal([url, "replay"])).status).toBe(0);
+    });
+
     it("remembers the removal of a receiver whose Member Care duties had already ended", async () => {
       const { ids, conversation } = await startThread(bench);
       const { db, url } = bench;
