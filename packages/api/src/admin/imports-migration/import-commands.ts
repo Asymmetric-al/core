@@ -144,6 +144,18 @@ async function columnRights(
   };
 }
 
+const isWholeFileHidden = (
+  { mapping, restrictions }: ColumnsOpened["found"],
+  fields: readonly PeopleField[],
+  editable: ReadonlySet<string>,
+) =>
+  fileVisibility(
+    mapping,
+    restrictions ?? [],
+    fields,
+    new Set(fields.flatMap(({ key }) => (editable.has(key) ? [] : [key]))),
+  ).all;
+
 export type CommandResult = Saved | Refused;
 
 export type ColumnsResult =
@@ -1020,16 +1032,7 @@ export function createImportCommands({
         });
       }
 
-      const visibility = fileVisibility(
-        mapping,
-        opened.found.restrictions ?? [],
-        catalog.fields,
-        new Set(
-          catalog.fields.flatMap(({ key }) => (editable.has(key) ? [] : [key])),
-        ),
-      );
-
-      if (visibility.all) {
+      if (isWholeFileHidden(opened.found, catalog.fields, editable)) {
         return refuse("restriction_required");
       }
 
@@ -1116,6 +1119,10 @@ export function createImportCommands({
         caller.subject,
         fields.map(({ key }) => key),
       );
+
+      if (isWholeFileHidden(opened.found, fields, editable)) {
+        return refuse("restriction_required");
+      }
 
       const decided = decidedColumns(
         mapping.columns,

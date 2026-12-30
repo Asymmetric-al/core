@@ -226,15 +226,20 @@ describe("#2564 the routes of an Excel file", () => {
     expect
       .soft(changed.prepared?.mapping?.columns.map((column) => column.proposed))
       .toEqual([null, null, null]);
-    await expect(
-      s.commands.confirmColumns(s.caller(), {
-        ...target(await currentImport(s, ready.id)),
-        columns: THREE_COLUMNS,
-      }),
-    ).resolves.toMatchObject({
-      outcome: "refused",
-      code: "restriction_required",
-    });
+
+    for (const command of ["confirmColumns", "saveColumns"] as const) {
+      await expect(
+        s.commands[command](s.caller(), {
+          ...target(await currentImport(s, ready.id)),
+          columns: THREE_COLUMNS,
+        }),
+        command,
+      ).resolves.toMatchObject({
+        outcome: "refused",
+        code: "restriction_required",
+      });
+    }
+
     s.answers.mayEdit = () => true;
     expect(JSON.stringify(await previewSheet(2))).toContain("yes - legal");
   });
