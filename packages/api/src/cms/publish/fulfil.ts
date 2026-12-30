@@ -88,12 +88,12 @@ const finiteNullableNumberSchema = z
   .catch(null);
 
 const fulfilPayloadSchema = z.object({
-  tenant_id: z.string().min(1),
-  intent_id: z.string().min(1),
-  site_id: z.string().min(1),
+  tenant_id: z.guid(),
+  intent_id: z.guid(),
+  site_id: z.guid(),
   reach: z.enum(["listed", "link_only"]),
-  page_release_id: nonEmptyNullableStringSchema,
-  navigation_release_id: nonEmptyNullableStringSchema,
+  page_release_id: z.guid().nullable(),
+  navigation_release_id: z.guid().nullable(),
   page_head_revision: finiteNullableNumberSchema,
   navigation_head_revision: finiteNullableNumberSchema,
   path: nonEmptyNullableStringSchema,

@@ -1252,6 +1252,7 @@ describe("AL-2680 Web Studio publish, withdraw and heads endpoints", () => {
       ],
       [{ code: "42501" }, 403, "revoked"],
       [{ code: "08006" }, 503, "outcome_unknown"],
+      [{ code: "55P03" }, 503, "outcome_unknown"],
     ] as const)(
       "handles a refused lookup %j without opening another intent",
       async (refusal, status, code) => {

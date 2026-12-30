@@ -262,6 +262,9 @@ describe("AL-2680 publish API routes & fulfilment", () => {
       null,
       { ...receipt, already_fulfilled: "false" },
       { ...receipt, page_release_id: null },
+      { ...receipt, page_release_id: "invalid" },
+      { ...receipt, tenant_id: "invalid" },
+      { ...receipt, site_id: "invalid" },
       { ...receipt, intent_id: randomUUID() },
     ]) {
       mocks.adminRpc.mockResolvedValueOnce({ data, error: null });
