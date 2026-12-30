@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
+import { z } from "zod";
 
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, test, vi } from "vitest";
 
 import {
   BasePayload,
@@ -288,4 +289,45 @@ describe("createPageOrderEndpoint", () => {
     const busyResponse = await endpoint.handler(third.req);
     expect(busyResponse.status).toBe(503);
   });
+});
+
+test("the port itself refuses an oversized order, folder selection or receipt key before opening a transaction", async () => {
+  const port = await import("../../../apps/admin/src/cms/ports/service-port");
+  const { req } = await makeReq({ siteId: SITE_ID, pages: [] });
+  const scope = { tenant: TENANT_ID, site: SITE_ID };
+
+  await expect(
+    port.writeSitePageOrders(req, {
+      tenantId: TENANT_ID,
+      siteId: SITE_ID,
+      parentPage: null,
+      pages: Array.from({ length: 10_001 }, () => ({
+        id: randomUUID(),
+        position: null,
+      })),
+    }),
+  ).rejects.toBeInstanceOf(z.ZodError);
+  await expect(
+    port.placePages(req, {
+      ...scope,
+      folderId: null,
+      pageIds: Array.from({ length: 101 }, () => randomUUID()),
+    }),
+  ).rejects.toBeInstanceOf(z.ZodError);
+
+  const command = {
+    ...scope,
+    key: `${randomUUID()}0`,
+    actor: randomUUID(),
+    operation: "create" as const,
+    collection: "pages" as const,
+    digest: "a".repeat(64),
+  };
+
+  await expect(port.lockSaveReceipt(req, command)).rejects.toBeInstanceOf(
+    z.ZodError,
+  );
+  await expect(port.lockFolderReceipt(req, command)).rejects.toBeInstanceOf(
+    z.ZodError,
+  );
 });

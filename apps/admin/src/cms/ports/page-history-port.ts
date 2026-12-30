@@ -2,6 +2,8 @@ import { budgetLimit } from "@asym/lib/cms/capacity-profile";
 import { sql } from "@payloadcms/db-postgres";
 import { z } from "zod";
 
+import { SERVICE_LIMITS } from "./service-commands";
+
 import type { CmsActor } from "../access/tenant-context";
 import type { PgQueryPool, WriteSession } from "./service-port";
 
@@ -116,7 +118,7 @@ function pruningArgs(scope: PageScope, protectedVersions: ReadonlySet<string>) {
     ...scopeArgs(scope),
     JSON.stringify([...protectedVersions]),
     pruningLimit.parse(budgetLimit("history.checkpointDays")),
-    pruningLimit.parse(budgetLimit("history.pruneAbove")),
+    pruningLimit.parse(SERVICE_LIMITS.pruneThreshold),
   ];
 }
 
@@ -154,8 +156,8 @@ export async function prunePageHistory(
       and v.version_tenant=$2 and v.version_site_id=$3 and v.latest is not true`,
     [
       ...pruningArgs(scope, protectedVersions),
-      pruningLimit.parse(budgetLimit("history.keepVersions")),
-      pruningLimit.parse(budgetLimit("history.batchRows")),
+      pruningLimit.parse(SERVICE_LIMITS.keepVersions),
+      pruningLimit.parse(SERVICE_LIMITS.pruneVersions),
     ],
   );
 }
