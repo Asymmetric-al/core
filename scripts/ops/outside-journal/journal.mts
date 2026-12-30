@@ -345,6 +345,23 @@ export async function replayJournal(
         await database.turnOn(journal, 0);
       }
 
+      if (kinds.length > 0 && (await database.identity()) === head.writer) {
+        const local = await database.recordsAfter(head.first - 1);
+        const numbered = new Map(local.map((item) => [item.position, item]));
+
+        for (const record of records) {
+          const held = numbered.get(record.position);
+
+          if (
+            held &&
+            record.kind !== HANDOVER &&
+            !isDeepStrictEqual(record, { version: 1, ...held })
+          ) {
+            throw new Error(LACKS_DECISIONS);
+          }
+        }
+      }
+
       await database.takePositionsBack(head.first);
       const found = new Map<JournalRecord, Answer>();
 

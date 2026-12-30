@@ -661,6 +661,34 @@ describe.skipIf(!ADMIN_URL)(
       },
     );
 
+    it("refuses a changed gift stop before replay can replace the original evidence", async () => {
+      const { db, url, store } = bench;
+      const { ids, conversation } = await startThread(bench);
+      const gift = await newGift(db);
+      await stop(db, gift);
+      await committed(db, () => transfer(db, ids, conversation));
+      store.refuseOnce("PUT records/000000000002.json");
+      expect((await journal([url, "write"])).status).toBe("refused");
+      const prefix = store.held.get(FIRST) ?? "";
+
+      const changed = prefix.replace(
+        /"recordedAt":"[^"]+"/,
+        '"recordedAt":"2023-01-10T00:00:00.000000Z"',
+      );
+
+      expect(changed).not.toBe(prefix);
+      store.held.set(FIRST, changed);
+      expect((await journal([url, "expect-restore"])).status).toBe(0);
+      expect((await journal([url, "replay", "--apply"])).status).toBe(
+        "refused",
+      );
+      expect((await journal([url, "resume-original"])).status).toBe("refused");
+      store.held.set(FIRST, prefix);
+      expect((await journal([url, "replay", "--apply"])).status).toBe(1);
+      expect((await journal([url, "resume-original"])).status).toBe(0);
+      expect(store.held.get(FIRST)).toBe(prefix);
+    });
+
     it("keeps the original checkpoint if publishing its replacement fails", async () => {
       const { db, url, store } = bench;
       const { ids, conversation } = await startThread(bench);
