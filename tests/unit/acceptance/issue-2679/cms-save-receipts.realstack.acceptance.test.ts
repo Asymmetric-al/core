@@ -2,7 +2,13 @@ import { randomUUID } from "node:crypto";
 
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
-import { ADMIN_URL, IN_MIGRATE_JOB, bootCmsStack } from "./cms-harness";
+import {
+  ADMIN_URL,
+  IN_MIGRATE_JOB,
+  bootCmsStack,
+  lexical,
+  typedLink,
+} from "./cms-harness";
 import { createRequests } from "../../../../apps/admin/src/cms-ui/web-studio/shell/web-studio-document-create";
 import { readColumn, readText } from "../../../fixtures/pg-results";
 
@@ -316,6 +322,11 @@ describe("AL-1347 Web Studio save receipts", () => {
                     blockType: "testimonial",
                     quote: " Quoted ",
                     attribution: "Ana",
+                  },
+                  {
+                    id: id(),
+                    blockType: "rich-text",
+                    body: lexical([typedLink("/about?next=/give#year.2026")]),
                   },
                 ],
               };
