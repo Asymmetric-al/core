@@ -1,4 +1,3 @@
-import type { ActiveAssignment } from "@asym/auth/principal";
 import {
   buildTenantPrefix,
   withTenantAddress,
@@ -49,6 +48,10 @@ export const resultsSchema = z.strictObject({
   results: z.enum(ROW_OUTCOMES).optional(),
   form: z.enum(FORMS),
 });
+
+type ActiveAssignment = NonNullable<
+  ImportsOperationContext["auth"]["assignment"]
+>;
 
 type ResultsWanted = z.output<typeof resultsSchema>;
 
