@@ -438,7 +438,7 @@ describe.skipIf(!ready)("staff session deadlines at the Data API", () => {
     },
   );
 
-  it("keeps exactly six public Member Care wrappers that refuse at tenant resolution before command admission", async () => {
+  it("keeps exactly six public Member Care wrappers and the workflow listing that refuse at tenant resolution before command admission", async () => {
     const wrappers =
       await db.query(`select p.proname from pg_proc p where p.pronamespace='public'::regnamespace
       and position('authz.current_tenant_id()' in lower(p.prosrc)) > 0
@@ -448,8 +448,12 @@ describe.skipIf(!ready)("staff session deadlines at the Data API", () => {
       order by p.proname`);
 
     expect(readRows(wrappers.rows).map((row) => row.proname)).toEqual(
-      Object.keys(careCalls).sort(),
+      ["admin_workflow_run_summaries", ...Object.keys(careCalls)].sort(),
     );
+
+    const current = await as(first).rpc("admin_workflow_run_summaries");
+
+    expect(current).toMatchObject({ data: [], error: null });
 
     const state = async () =>
       readRow(
@@ -485,6 +489,18 @@ describe.skipIf(!ready)("staff session deadlines at the Data API", () => {
       });
       await expect(state(), name).resolves.toEqual(before);
     }
+
+    const expired = await as(first).rpc("admin_workflow_run_summaries");
+
+    expect(expired).toMatchObject({
+      data: null,
+      error: {
+        code: "42501",
+        hint: null,
+        message:
+          "Workflow summaries require Mission Control dashboard access in the selected tenant.",
+      },
+    });
   });
 
   it.each(["donor", "missionary"] as const)(

@@ -1056,8 +1056,9 @@ BEGIN
   END IF;
 
   IF v_upload.read_operation_id = p_operation_id THEN
-    IF p_sheet IS DISTINCT FROM v_upload.sheet
-       OR p_separator IS DISTINCT FROM v_upload.separator THEN
+    -- A request that names no separator or no sheet keeps the one of the file, so its repeat does too.
+    IF coalesce(p_sheet, v_upload.sheet) IS DISTINCT FROM v_upload.sheet
+       OR coalesce(p_separator, v_upload.separator) IS DISTINCT FROM v_upload.separator THEN
       RAISE EXCEPTION 'operation_id_is_used' USING ERRCODE = '22023';
     END IF;
 

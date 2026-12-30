@@ -237,6 +237,7 @@ describe("FR-106: no server a Playwright config starts receives a credential of 
       "playwright.auth-mail.config.ts": keys,
       "playwright.guest-giving.config.ts": keys,
       "playwright.public-release.config.ts": keys,
+      "playwright.public-visitors.config.ts": keys,
       "tests/perf/playwright.config.ts": keys,
     });
   }, 60_000);

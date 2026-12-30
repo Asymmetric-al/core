@@ -509,6 +509,8 @@ export const FUNCTION_READS: FunctionRead[] = [
 ];
 
 export const NO_MONEY_OR_MEDIA_ANSWER = {
+  cms_media_uploads:
+    "the uploader’s own recovery details and status, never the image, object address or digest",
   admin_comment_authors: "names of people who comment on updates",
   admit_care_media_finalize: "whether an upload may finish, never the image",
   caller_has_donor_history: "whether the caller's own login is a donor's",
@@ -618,6 +620,7 @@ const UPLOAD = "starts, finishes or removes an upload";
 const REPLAY = "writes or clears an assistant replay";
 
 export const CHANGES_SOMETHING = {
+  abandon_cms_media_upload: UPLOAD,
   abandon_eve_replay_artifact: REPLAY,
   abandon_native_books: "ends a preparation of a legal entity's books in Asym",
   admit_donor_avatar_finalize: UPLOAD,
@@ -627,6 +630,8 @@ export const CHANGES_SOMETHING = {
   adopt_recurring_invoice_case: RECURRING,
   add_bank_account:
     "names a bank account of a legal entity, by at most its last four digits",
+  allow_agent_connection:
+    "lets a program read as the caller's own agent for one legal entity",
   apply_posted_gift_item: "corrects a gift",
   approve_and_post_staged_gift: "posts a gift",
   approve_native_books: "starts a legal entity's books in Asym",
@@ -732,6 +737,7 @@ export const CHANGES_SOMETHING = {
     "ends or restores a person's reading of a missionary's partners-only updates",
   start_accounting_setup: "begins a legal entity's accounting setup",
   start_care_media_upload: UPLOAD,
+  start_cms_media_upload: UPLOAD,
   start_donor_avatar_upload: UPLOAD,
   start_media_upload: UPLOAD,
   start_own_media_upload: UPLOAD,

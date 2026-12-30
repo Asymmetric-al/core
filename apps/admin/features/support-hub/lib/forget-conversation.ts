@@ -73,6 +73,22 @@ export function forgetSupportConversation(
     predicate: (query) =>
       query.getObserversCount() === 0 || query.state.data !== undefined,
   });
+
+  const histories = client.getQueryCache().findAll({
+    queryKey: supportHubQueryKeys.inboxes,
+    predicate: ({ queryKey }) => queryKey.at(-1) === "moves",
+  });
+
+  for (const history of histories) {
+    const moves: unknown = history.state.data;
+
+    if (Array.isArray(moves)) {
+      history.setState({
+        data: moves.filter((move) => !aboutIt.safeParse(move).success),
+      });
+    }
+  }
+
   client.setQueryData<ConversationList>(
     supportHubQueryKeys.conversations,
     (list) =>

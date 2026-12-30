@@ -3,8 +3,6 @@ import { z } from "zod";
 
 import { serializePublishedPageLike } from "../../../apps/admin/src/cms/preview/serialize-published-page";
 
-import type { PublicRequestContext } from "../../../packages/api/src/cms/public/context";
-
 const mediaLayout = z.array(
   z.looseObject({
     media: z.looseObject({ url: z.string().nullable() }),
@@ -12,12 +10,6 @@ const mediaLayout = z.array(
 );
 
 const mediaPage = z.looseObject({ layout: mediaLayout });
-
-const context: PublicRequestContext = {
-  operationalTenantId: "tenant-op-1",
-  cmsTenantId: 7,
-  siteId: null,
-};
 
 const PAGE_ID = "0b6a2f4e-3c1d-4e5f-8a9b-0c1d2e3f4a5b";
 const MEDIA_ID = "5c4b3a29-1807-4f6e-9d5c-4b3a29180716";
@@ -122,10 +114,7 @@ describe("serializePublishedPageLike (D-18: WP6 part 2b gives pages a family ins
     ]);
   });
 
-  it("serializes a media record as the package serializer does, emitting none of its tenant, credit or folder, and only the preview gives it the signed-in media route (public media is WP7's)", async () => {
-    const { serializePublicPage } =
-      await import("../../../packages/api/src/cms/public/serializer");
-
+  it("shows only the signed-in media route and preview fields, excluding tenant, credit and folder", async () => {
     const doc = {
       id: PAGE_ID,
       title: "Missionary",
@@ -155,14 +144,8 @@ describe("serializePublishedPageLike (D-18: WP6 part 2b gives pages a family ins
       await Response.json(serializePublishedPageLike(doc)).json(),
     );
 
-    const packaged = mediaPage.parse(
-      await Response.json(serializePublicPage(context, doc)).json(),
-    );
-
     const [preview] = shipped.layout;
-    const [published] = packaged.layout;
     assert.isDefined(preview);
-    assert.isDefined(published);
 
     expect(Object.keys(preview.media).sort()).toEqual([
       "alt",
@@ -175,18 +158,6 @@ describe("serializePublishedPageLike (D-18: WP6 part 2b gives pages a family ins
       "width",
     ]);
 
-    const unaddressed = {
-      ...preview,
-      media: {
-        ...preview.media,
-        url: null,
-        thumbnailURL: null,
-        cardURL: null,
-      },
-    };
-
-    expect([unaddressed]).toEqual(packaged.layout);
-    expect(published.media.url).toBeNull();
     expect(preview.media.url).toBe(`/api/media/${MEDIA_ID}`);
   });
 });

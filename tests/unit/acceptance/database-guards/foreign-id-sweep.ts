@@ -17,7 +17,13 @@ import type { Call, Parameter, Routine } from "./foreign-id-arguments";
 import type { Organization, TenantTables } from "./foreign-id-organizations";
 import type pg from "pg";
 
-export type CallerKind = "staff" | "operator" | "donor" | "missionary" | "anon";
+export type CallerKind =
+  | "staff"
+  | "operator"
+  | "finance"
+  | "donor"
+  | "missionary"
+  | "anon";
 
 type Watched = { table: string; column: string | null };
 
@@ -34,6 +40,7 @@ const routineRow = z.object({
   name: z.string(),
   signature: z.string(),
   operatorCommand: z.boolean(),
+  capability: z.string().nullable(),
   parameters: z.array(
     z.object({ name: z.string(), type: z.string(), optional: z.boolean() }),
   ),
@@ -56,6 +63,11 @@ export async function executableBy(
                      WHERE command.pronamespace = 'tenant_guard'::regnamespace
                        AND command.proname = p.proname
                        AND command.prosrc LIKE '%begin_eve_operator_command%') AS "operatorCommand",
+            (SELECT substring(command.prosrc FROM 'begin_human_command\\(\\w+, *.([a-z_.]+)')
+               FROM pg_catalog.pg_proc AS command
+              WHERE command.pronamespace = 'tenant_guard'::regnamespace
+                AND command.proname = p.proname
+              ORDER BY 1 LIMIT 1) AS capability,
             COALESCE((SELECT jsonb_agg(jsonb_build_object(
                         'name', p.proargnames[i],
                         'type', pg_catalog.format_type(p.proargtypes[i - 1], NULL),
@@ -141,9 +153,24 @@ export async function openSweep(db: pg.Client) {
     [watched.map(({ table }) => table)],
   );
 
+  const { rows: financeOnly } = await db.query(
+    `SELECT unnest(authz.assignment_capabilities($1)) AS text
+     EXCEPT SELECT unnest(authz.assignment_capabilities($2))`,
+    [
+      organizations.north.finance.assignment,
+      organizations.north.staff.assignment,
+    ],
+  );
+
   return {
     db,
     organizations,
+    financeOnly: new Set(
+      z
+        .array(texts)
+        .parse(financeOnly)
+        .map(({ text }) => text),
+    ),
     watched,
     watchedOids: z
       .array(texts)
@@ -184,7 +211,7 @@ const nextTo = (value: string) =>
   `${value.slice(0, -1)}${(Number.parseInt(value.slice(-1), 16) ^ 1).toString(16)}`;
 
 export function ghostOf(organization: Organization): Organization {
-  const { marker, side, rows, staff, operator, donor, missionary } =
+  const { marker, side, rows, staff, operator, finance, donor, missionary } =
     organization;
 
   const ghostMarker = `${marker.slice(0, -1)}x`;
@@ -206,6 +233,7 @@ export function ghostOf(organization: Organization): Organization {
     side: { ...side, tenant: ghostText(side.tenant) },
     staff: ghostPerson(staff),
     operator: ghostPerson(operator),
+    finance: ghostPerson(finance),
     donor: ghostPerson(donor),
     missionary: ghostPerson(missionary),
     rows: new Map(
@@ -248,7 +276,7 @@ export async function claimsOf(
   const session = await createProviderSession(
     db,
     user,
-    kind === "staff" || kind === "operator" ? own.side.tenant : undefined,
+    kind === "donor" || kind === "missionary" ? undefined : own.side.tenant,
   );
 
   return JSON.stringify({

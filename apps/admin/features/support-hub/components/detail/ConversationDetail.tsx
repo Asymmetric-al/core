@@ -41,7 +41,7 @@ import type { SupportReadOutcome } from "../../lib/api-client";
 import { useFocusReturn } from "../../lib/use-focus-return";
 
 import type { ComposerMode } from "./composer/use-conversation-composer";
-import type { SupportConversation } from "../../types";
+import type { SupportConversationDetail } from "@asym/api/admin/support-hub/answers";
 import type { RefObject } from "react";
 
 interface ConversationDetailProps {
@@ -187,6 +187,7 @@ function DetailBody({
         <ConversationTimeline
           conversationId={conversation.id}
           messageCount={conversation.messageCount}
+          moves={conversation.moves}
         />
       </ScrollArea>
       <div className="border-t border-border bg-muted/40 p-3">
@@ -367,7 +368,7 @@ export function ConversationDetail({
 }
 
 interface DetailBodyProps {
-  conversation: SupportConversation | undefined;
+  conversation: SupportConversationDetail | undefined;
   isLoading: boolean;
   isError: boolean;
   isNotFound: boolean;

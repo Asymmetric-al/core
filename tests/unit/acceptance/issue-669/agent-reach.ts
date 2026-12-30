@@ -63,6 +63,16 @@ const RUN_BY_WRITES = `
       WHERE r.ev_class = c.oid AND r.ev_type <> '1'
    ) AS ran(place, text)`;
 
+const RUN_BY_READS = `
+  SELECT format('%s.%s', lower(n.nspname), lower(c.relname)) AS relation,
+         'read policy ' || p.polname AS place, pg_get_expr(p.polqual, c.oid) AS text
+    FROM pg_policy AS p
+    JOIN pg_class AS c ON c.oid = p.polrelid
+    JOIN pg_namespace AS n ON n.oid = c.relnamespace
+   WHERE p.polcmd IN ('*', 'r', 'w')
+     AND p.polqual IS NOT NULL
+     AND p.polroles && ARRAY[0, 'tenant_guard'::regrole::oid]`;
+
 export const EXCHANGE_ENTRIES = [
   "tenant_guard.exchange_agent_code(uuid,bytea,text,text,text,text,bytea,bytea)",
   "tenant_guard.exchange_agent_refresh(uuid,bytea,text,text,bytea,bytea)",
@@ -71,6 +81,27 @@ export const EXCHANGE_ENTRIES = [
 
 export const END_LIVE =
   "private.end_live_agent_connection(authz.agent_connections,text,uuid)";
+
+export const OWN_ASSIGNMENTS =
+  "read policy tenant_guard_own_assignments on authz.memberships";
+
+const REVIEWED_WORDS = new Map([
+  [
+    END_LIVE,
+    {
+      word: "hold_agent_work",
+      reason: "takes the queue only while it ends a connection that is live",
+    },
+  ],
+  [
+    OWN_ASSIGNMENTS,
+    {
+      word: "caller_id",
+      reason:
+        "adds the signed-in person's memberships in other organizations: the opening refuses a request with a person in it, and an entry without the opening names the organization, or one membership of it, in each read of this table",
+    },
+  ],
+]);
 
 export const CLOSE_CONNECTION =
   "private.close_agent_connection(uuid,uuid,text,uuid)";
@@ -163,7 +194,18 @@ export async function readFunctions(db: pg.Client) {
 }
 
 async function readCatalog(db: pg.Client) {
-  const [functions, relations, ran] = [
+  const readRan = async (query: string) =>
+    group(
+      readRows((await db.query(query)).rows).map(
+        (row) =>
+          [
+            readText(row.relation),
+            { place: readText(row.place), text: plain(row.text) },
+          ] as const,
+      ),
+    );
+
+  const [functions, relations] = [
     (await readFunctions(db)).map(({ body, ...row }) => ({
       ...row,
       text: plain(body),
@@ -174,13 +216,6 @@ async function readCatalog(db: pg.Client) {
       view: plain(row.view),
       children: readList(row.children),
     })),
-    readRows((await db.query(RUN_BY_WRITES)).rows).map(
-      (row) =>
-        [
-          readText(row.relation),
-          { place: readText(row.place), text: plain(row.text) },
-        ] as const,
-    ),
   ];
 
   return {
@@ -193,7 +228,8 @@ async function readCatalog(db: pg.Client) {
     ),
     relations: new Map(relations.map((entry) => [entry.key, entry])),
     relationsNamed: group(relations.map(({ key, name }) => [name, key])),
-    ran: group(ran),
+    ranByWrites: await readRan(RUN_BY_WRITES),
+    ranByReads: await readRan(RUN_BY_READS),
   };
 }
 
@@ -244,7 +280,7 @@ const wordsFor = (place: string) => [
 function forbiddenIn({ place, text, path }: Text) {
   return wordsFor(place).flatMap(([meaning, words]) =>
     [...new Set(text.match(words))].flatMap((word) =>
-      place === END_LIVE && word === "hold_agent_work"
+      REVIEWED_WORDS.get(place)?.word === word
         ? []
         : [{ meaning, word, place, path: path.join(" > ") }],
     ),
@@ -279,7 +315,7 @@ function walk(catalog: Catalog, roots: readonly string[]) {
 
     written.add(key);
 
-    for (const { place, text } of catalog.ran.get(key) ?? []) {
+    for (const { place, text } of catalog.ranByWrites.get(key) ?? []) {
       follow(from, { place: `${place} on ${key}`, text, isClosed: true });
     }
 
@@ -311,6 +347,10 @@ function walk(catalog: Catalog, roots: readonly string[]) {
 
         if (view !== "") {
           follow(item, { place: `view ${key}`, text: view, isClosed: true });
+        }
+
+        for (const { place, text } of catalog.ranByReads.get(key) ?? []) {
+          follow(item, { place: `${place} on ${key}`, text, isClosed: true });
         }
       }
 

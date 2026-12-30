@@ -205,32 +205,38 @@ function writesHermeticSupabaseEnvFile(run: string): boolean {
 describe("ci-integration workflow contract", () => {
   const workflow = readWorkflow();
   const scripts = readPackageScripts();
-  const browserJobs = ["test-e2e", "test-e2e-cms"];
+  const browserJobs = ["test-e2e", "test-e2e-cms", "test-e2e-data-tools"];
 
-  it("runs CMS beside the full browser job with matching setup and failure evidence", () => {
-    const main = browserJob("test-e2e");
-    const cms = browserJob("test-e2e-cms");
-    expect(W.ifExpression(cms)).toBe(W.ifExpression(main));
-    expect(cms.services).toEqual(main.services);
-    expect(cms.env).toEqual(main.env);
-    const steps = W.allSteps(cms);
-    const tail = steps.at(-2);
-    const upload = steps.at(-1);
-    expect(tail?.if).toBe(`\${{ failure() || cancelled() }}`);
-    expect(upload?.if).toBe(tail?.if);
-    expect(upload?.uses).toMatch(/^actions\/upload-artifact@/);
-    expect(upload?.with?.name).toBe("test-e2e-cms-report");
-    const paths = z.string().parse(upload?.with?.path).trim().split("\n");
-    expect(paths).toContain("playwright-report/");
-    expect(paths).toContain("test-results/");
+  it.each([
+    ["test-e2e-cms", ["donor", "admin"]],
+    ["test-e2e-data-tools", ["admin"]],
+  ])(
+    "runs %s beside the full browser job with matching setup and failure evidence",
+    (id, apps) => {
+      const main = browserJob("test-e2e");
+      const split = browserJob(id);
+      expect(W.ifExpression(split)).toBe(W.ifExpression(main));
+      expect(split.services).toEqual(main.services);
+      expect(split.env).toEqual(main.env);
+      const steps = W.allSteps(split);
+      const tail = steps.at(-2);
+      const upload = steps.at(-1);
+      expect(tail?.if).toBe(`\${{ failure() || cancelled() }}`);
+      expect(upload?.if).toBe(tail?.if);
+      expect(upload?.uses).toMatch(/^actions\/upload-artifact@/);
+      expect(upload?.with?.name).toBe(`${id}-report`);
+      const paths = z.string().parse(upload?.with?.path).trim().split("\n");
+      expect(paths).toContain("playwright-report/");
+      expect(paths).toContain("test-results/");
 
-    for (const app of ["donor", "admin"]) {
-      expect(tail?.run).toContain(
-        `tail -n 150 "\${RUNNER_TEMP:-/tmp}/${app}-dev.log"`,
-      );
-      expect(paths).toContain(`\${{ runner.temp }}/${app}-dev.log`);
-    }
-  });
+      for (const app of apps) {
+        expect(tail?.run).toContain(
+          `tail -n 150 "\${RUNNER_TEMP:-/tmp}/${app}-dev.log"`,
+        );
+        expect(paths).toContain(`\${{ runner.temp }}/${app}-dev.log`);
+      }
+    },
+  );
 
   it("runs the demo preflight before the extended Chromium checks", () => {
     const steps = W.allSteps(browserJob("test-e2e"));
@@ -446,19 +452,43 @@ describe("ci-integration workflow contract", () => {
     }
   });
 
-  it("runs the Data Tools shell spec in the end-to-end job, on the admin server the job started (AL-2556)", () => {
-    const testE2e = jobBlock(workflow, "test-e2e");
-    const steps = stepNames(testE2e);
-    const rootScripts = readPackageScripts();
-    const step = "Data Tools shell (admin app)";
+  it("runs the Data Tools journeys in a job of their own, the shell and then the people import, on the one server it starts (AL-2556, AL-2560)", () => {
+    const steps = W.allSteps(browserJob("test-e2e-data-tools"));
+    const names = steps.map((step) => step.name);
+    const first = names.indexOf("Wait for admin health endpoint") + 1;
 
-    expect(steps).toContain(step);
-    expect(steps.indexOf(step)).toBe(
-      steps.indexOf("Request scope (admin app)") + 1,
-    );
-    expect(testE2e).toContain("run: bun run test:e2e:data-tools:admin");
-    expect(rootScripts["test:e2e:data-tools:admin"]).toContain(
-      "-c playwright.admin.config.ts tests/e2e/admin-data-tools.spec.ts tests/e2e/admin-people-import.spec.ts tests/e2e/admin-imports-list.spec.ts --project=admin-boneyard",
+    expect(names.filter((name) => name?.startsWith("Start "))).toEqual([
+      "Start admin app",
+    ]);
+    expect(first).toBeGreaterThan(0);
+
+    for (const [index, [name, script, specs, output]] of (
+      [
+        [
+          "Data Tools shell (admin app)",
+          "test:e2e:data-tools:admin",
+          "tests/e2e/admin-data-tools.spec.ts tests/e2e/admin-imports-list.spec.ts",
+          "test-results/data-tools-admin",
+        ],
+        [
+          "People import (admin app)",
+          "test:e2e:people-import:admin",
+          "tests/e2e/motion-wait.spec.ts tests/e2e/admin-people-import.spec.ts",
+          "test-results/people-import-admin",
+        ],
+      ] as const
+    ).entries()) {
+      expect(steps[first + index]).toMatchObject({
+        name,
+        run: `bun run ${script}`,
+      });
+      expect(scripts[script]).toContain(
+        ` -c playwright.admin.config.ts ${specs} --project=admin-boneyard --retries=0 --output=${output}`,
+      );
+    }
+
+    expect(jobBlock(workflow, "test-e2e")).not.toMatch(
+      /data-tools|people-import/,
     );
   });
 
@@ -556,9 +586,9 @@ describe("ci-integration workflow contract", () => {
   // hosted), the test steps take about 14 minutes hosted, about 19 with the
   // setup steps, inside 30; a job that reaches its limit now still uploads
   // its evidence (the upload runs on cancellation).
-  it.each(browserJobs)("%s points CMS reads at its admin server", (id) => {
+  it.each(browserJobs)("%s points the browser at its admin server", (id) => {
     const job = browserJob(id);
-    expect(workflowEnvSchema.parse(job.env).CMS_BASE_URL).toBe(
+    expect(workflowEnvSchema.parse(job.env).PLAYWRIGHT_ADMIN_BASE_URL).toBe(
       `http://127.0.0.1:${devServerPort(job, "admin")}`,
     );
   });
@@ -583,18 +613,17 @@ describe("ci-integration workflow contract", () => {
     }
   });
 
-  it("keeps measured limits on CMS and Web Studio", () => {
-    const steps = W.allSteps(browserJob("test-e2e-cms"));
-
-    for (const [step, minutes] of [
-      ["Run Playwright CMS E2E", 10],
-      ["Web Studio tenant (admin app)", 20],
-    ] as const) {
-      expect(
-        steps.find(({ name }) => name === step)?.["timeout-minutes"],
-        step,
-      ).toBe(minutes);
-    }
+  it.each([
+    ["test-e2e-cms", "Run Playwright CMS E2E", 10],
+    ["test-e2e-cms", "Web Studio tenant (admin app)", 20],
+    ["test-e2e-data-tools", "Data Tools shell (admin app)", 10],
+    ["test-e2e-data-tools", "People import (admin app)", 20],
+  ])("keeps the measured limit of %s / %s", (id, step, minutes) => {
+    expect(
+      W.allSteps(browserJob(id)).find(({ name }) => name === step)?.[
+        "timeout-minutes"
+      ],
+    ).toBe(minutes);
   });
 
   it("keeps measured limits on tenant address and request scope", () => {

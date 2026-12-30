@@ -1631,6 +1631,7 @@ export function createImportQueries({
     subject: AccessSubject,
     { file, confirmed }: ImportRecord,
     mapping: ImportMapping | null,
+    timeZone: string,
   ): Promise<Omit<NonNullable<ImportView["prepared"]>, "file" | "sources">> => {
     const isOpen = mapping !== null && !confirmed;
     const fields = isOpen ? await fieldsFor(subject) : [];
@@ -1648,7 +1649,13 @@ export function createImportQueries({
       mapping:
         mapping === null
           ? undefined
-          : mappingView(mapping, file?.id, fields, subject.personId, locked),
+          : mappingView(
+              mapping,
+              file?.id,
+              fields,
+              { personId: subject.personId, timeZone },
+              locked,
+            ),
       fields: fields.flatMap((field) =>
         locked.includes(field)
           ? []
@@ -1871,7 +1878,7 @@ export function createImportQueries({
 
     const prepared = prepares
       ? {
-          ...(await preparedFor(subject, record, mapping)),
+          ...(await preparedFor(subject, record, mapping, found.time_zone)),
           file:
             file?.file &&
             fileView(
@@ -1933,7 +1940,11 @@ export function createImportQueries({
       overrides:
         mapping === null
           ? []
-          : overridesView(mapping, subject.personId, prepared?.mapping),
+          : overridesView(
+              mapping,
+              { personId: subject.personId, timeZone: found.time_zone },
+              prepared?.mapping,
+            ),
       leftOut: mapping === null ? [] : leftOutView(mapping, prepares),
       notWritten: left.notWritten,
       cannotConfirm: left.cannotConfirm ?? start?.cannotConfirm,

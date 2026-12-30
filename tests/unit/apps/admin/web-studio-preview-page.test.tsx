@@ -444,6 +444,14 @@ describe("Web Studio private preview page", () => {
     await renderPreview();
     expect(previewPage).toHaveProperty("metadata.title", "Draft preview");
     expect(screen.getByText("Private preview")).toBeTruthy();
+    expect(previewPage).toHaveProperty("metadata.robots", {
+      index: false,
+      follow: false,
+    });
+    expect(screen.getByRole("note").textContent).toContain("not public");
+    expect(screen.getByRole("note").textContent).toContain(
+      "what anyone will see",
+    );
     expect(screen.getByRole("note").textContent).toContain(
       "latest saved version",
     );

@@ -353,7 +353,8 @@ test(
 
     expect(fixture).toBeUndefined();
     expect(typed).toHaveProperty(["typescript/no-unsafe-type-assertion"]);
-    expect(rootSourceFiles).toHaveLength(17);
+    expect(rootSourceFiles).toHaveLength(18);
+    expect(rootSourceFiles).toContain("playwright.public-visitors.config.ts");
     expect(typedOff).toEqual(
       Object.fromEntries(
         rootSourceFiles.map((file) => [
