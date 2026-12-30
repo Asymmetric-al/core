@@ -210,7 +210,7 @@ describe.runIf(ADMIN_URL !== "" || IN_MIGRATE_JOB)(
       ]);
     });
 
-    it("never books a component declared as a transfer under a contradictory provider classification", async () => {
+    it("withholds costs for contradictory transfer IDs until the payout clears them", async () => {
       const incorrect = component();
       const failure = component();
 
@@ -231,6 +231,24 @@ describe.runIf(ADMIN_URL !== "" || IN_MIGRATE_JOB)(
       ).resolves.toMatchObject([
         { state: "transfer_conflict", cost_minor: null },
         { state: "transfer_conflict", cost_minor: null },
+      ]);
+
+      await keep({
+        components: [],
+        payouts: [
+          {
+            ...paid,
+            balance_transaction: null,
+            failure_balance_transaction: null,
+          },
+        ],
+        members: { [paid.id]: [] },
+      });
+      await expect(
+        readCosts([incorrect.id, failure.id]),
+      ).resolves.toMatchObject([
+        { state: "cost", cost_minor: 59 },
+        { state: "cost", cost_minor: 59 },
       ]);
     });
 
@@ -312,47 +330,298 @@ describe.runIf(ADMIN_URL !== "" || IN_MIGRATE_JOB)(
       },
     );
 
-    it("revisits a complete list when the failed payout names its return later", async () => {
+    const payoutReturn = (payoutId: string) =>
+      component({
+        amount: 941,
+        fee: 0,
+        type: "payout_failure",
+        reporting_category: "payout_reversal",
+        source_kind: "payout",
+        source_id: payoutId,
+        payment_intent: null,
+      });
+
+    it.each(["replaced", "cleared"])(
+      "restores the gift and its cost after a late return claim is %s",
+      async (correction) => {
+        const movement = await chargedReturn();
+        const paid = payout({ amount: 941, created: nowSeconds() - 60 * DAY });
+
+        const { failed, original } = failedPayout(
+          movement.id,
+          nowSeconds() - DAY,
+        );
+
+        await keep({
+          components: [debitOf(paid), movement],
+          payouts: [paid],
+          members: { [paid.id]: [movement] },
+        });
+
+        const before = await detail(paid.id);
+
+        expect(before).toMatchObject({
+          composition: {
+            funds: [{ name: "Relief", gifts_minor: 1000 }],
+            transaction_fees_minor: 59,
+            transactions: [{ contribution_id: expect.any(String) }],
+          },
+          cost_evidence: { total_minor: 59 },
+        });
+
+        const later = {
+          components: [debitOf(failed), original],
+          payouts: [failed],
+          members: { [failed.id]: [original], [paid.id]: [movement] },
+        };
+
+        await expect(keep(later)).resolves.toContain(paid.id);
+        await expectHeld(paid.id, movement.id);
+        await expect(keep(later)).resolves.not.toContain(paid.id);
+
+        const returned = payoutReturn(failed.id);
+        const replacement = correction === "cleared" ? null : returned.id;
+
+        const corrected = {
+          ...later,
+          components: replacement === null ? [] : [returned],
+          payouts: [{ ...failed, failure_balance_transaction: replacement }],
+        };
+
+        await expect(keep(corrected)).resolves.toContain(paid.id);
+        await expect(detail(paid.id)).resolves.toMatchObject({
+          payout: { state: "exact", transaction_count: 1, difference_minor: 0 },
+          composition: before.composition,
+          cost_evidence: { total_minor: 59, unclassified: 0 },
+        });
+        await expect(readCosts([movement.id])).resolves.toMatchObject([
+          { state: "cost", cost_minor: 59 },
+        ]);
+        await expect(keep(corrected)).resolves.not.toContain(paid.id);
+        await expect(keep(later)).resolves.toContain(paid.id);
+        await expectHeld(paid.id, movement.id);
+
+        const snapshots = await db.query(
+          `SELECT s.revision, s.net::int AS net, m.declared_return AS held
+             FROM private.settlement_snapshots AS s
+             JOIN private.settlement_snapshot_members AS m
+               ON (m.tenant_id, m.settlement_account_id, m.payout_id, m.snapshot_revision)
+                = (s.tenant_id, s.settlement_account_id, s.payout_id, s.revision)
+             JOIN private.settlement_components AS c
+               ON (c.tenant_id, c.settlement_account_id, c.component_id, c.revision)
+                = (m.tenant_id, m.settlement_account_id, m.component_id, m.component_revision)
+            WHERE s.tenant_id = $1 AND s.payout_id = $2 AND c.component_id = $3
+            ORDER BY s.revision`,
+          [A.tenant, paid.id, movement.id],
+        );
+
+        expect(snapshots.rows).toStrictEqual([
+          { revision: 1, net: 941, held: false },
+          { revision: 2, net: 941, held: true },
+          { revision: 3, net: 941, held: false },
+          { revision: 4, net: 941, held: true },
+        ]);
+
+        const revisions = await db.query(
+          `SELECT failure_balance_transaction_id AS claim
+             FROM private.processor_payouts
+            WHERE tenant_id = $1 AND payout_id = $2 ORDER BY revision`,
+          [A.tenant, failed.id],
+        );
+
+        expect(revisions.rows).toStrictEqual([
+          { claim: movement.id },
+          { claim: replacement },
+          { claim: movement.id },
+        ]);
+      },
+    );
+
+    it("recognizes a failed payment again when the payout corrects its return ID", async () => {
+      const giving = await givingFor(db, A);
+      const pi = await giving.cardGift([{ amount: 3000 }]);
+
+      const payment = component({
+        payment_intent: pi,
+        type: "payment",
+        amount: 3000,
+        fee: 0,
+      });
+
+      const reversal = component({
+        amount: -3000,
+        fee: 0,
+        type: "payment_failure_refund",
+        reporting_category: "charge_failure",
+        source_id: payment.source_id,
+        payment_intent: pi,
+      });
+
+      const paid = payout({ amount: 3000 });
+
+      const { failed, original } = failedPayout(
+        reversal.id,
+        nowSeconds() - DAY,
+      );
+
+      const members = { [failed.id]: [original], [paid.id]: [payment] };
+
+      await keep({
+        components: [
+          debitOf(failed),
+          debitOf(paid),
+          original,
+          payment,
+          reversal,
+        ],
+        payouts: [failed, paid],
+        members,
+      });
+      await expect(readCosts([reversal.id])).resolves.toMatchObject([
+        { state: "transfer_conflict" },
+      ]);
+
+      const returned = payoutReturn(failed.id);
+
+      await keep({
+        components: [returned],
+        payouts: [{ ...failed, failure_balance_transaction: returned.id }],
+        members,
+      });
+      await expect(detail(paid.id)).resolves.toMatchObject({
+        payout: { state: "exact", difference_minor: 0 },
+        composition: {
+          funds: [],
+          unattributed: [
+            { reason: "payment_failed", amount_minor: 3000, count: 1 },
+          ],
+          transactions: [
+            { transaction_id: payment.id, reason: "payment_failed", parts: [] },
+          ],
+        },
+      });
+      await expect(readCosts([reversal.id])).resolves.toMatchObject([
+        { state: "no_cost" },
+      ]);
+    });
+
+    it("keeps every current claim across payouts until the last one is withdrawn", async () => {
       const movement = await chargedReturn();
-      const paid = payout({ amount: 941, created: nowSeconds() - 60 * DAY });
+      const paid = payout({ amount: 941 });
+      const one = failedPayout(movement.id, nowSeconds() - DAY);
+      const two = failedPayout(movement.id, nowSeconds() - DAY - 60);
+
+      const members = {
+        [one.failed.id]: [one.original],
+        [two.failed.id]: [two.original],
+        [paid.id]: [movement],
+      };
+
+      await keep({
+        components: [
+          debitOf(paid),
+          movement,
+          debitOf(one.failed),
+          one.original,
+          debitOf(two.failed),
+          two.original,
+        ],
+        payouts: [one.failed, two.failed, paid],
+        members,
+      });
+      await expectHeld(paid.id, movement.id);
+
+      const clearSecond = { ...two.failed, failure_balance_transaction: null };
+
+      await keep({
+        components: [],
+        payouts: [{ ...one.failed, failure_balance_transaction: null }],
+        members,
+      });
+      await expectHeld(paid.id, movement.id);
+      await keep({
+        components: [],
+        payouts: [clearSecond],
+        unread: [two.failed.id],
+        members,
+      });
+      await expectHeld(paid.id, movement.id);
+      await keep({ components: [], payouts: [clearSecond], members });
+      await expect(detail(paid.id)).resolves.toMatchObject({
+        composition: {
+          funds: [{ gifts_minor: 1000 }],
+          transaction_fees_minor: 59,
+        },
+        cost_evidence: { total_minor: 59 },
+      });
+    });
+
+    it("keeps the current debit ahead of a return and restores its cost only after both change", async () => {
+      const movement = await chargedReturn();
+      const paid = payout({ amount: 941 });
 
       const { failed, original } = failedPayout(
         movement.id,
         nowSeconds() - DAY,
       );
 
+      const debited = payout({ amount: 941, balance_transaction: movement.id });
+
+      const members = {
+        [paid.id]: [movement],
+        [failed.id]: [original],
+        [debited.id]: [],
+      };
+
       await keep({
-        components: [debitOf(paid), movement],
-        payouts: [paid],
-        members: { [paid.id]: [movement] },
+        components: [debitOf(paid), movement, debitOf(failed), original],
+        payouts: [failed, debited, paid],
+        members,
       });
       await expect(detail(paid.id)).resolves.toMatchObject({
+        payout: {
+          state: "differs",
+          transaction_count: 0,
+          difference_minor: 941,
+        },
+        composition: { funds: [], transactions: [] },
+      });
+
+      await db.query(
+        `UPDATE private.settlement_member_lists
+            SET ask_after = ask_after - interval '1 hour'
+          WHERE tenant_id = $1 AND payout_id = $2`,
+        [A.tenant, paid.id],
+      );
+
+      const corrected = { ...debited, balance_transaction: "txn_real_debit" };
+
+      await keep({
+        components: [debitOf(corrected)],
+        payouts: [corrected],
+        members,
+      });
+      await expectHeld(paid.id, movement.id);
+
+      await keep({
+        components: [],
+        payouts: [{ ...failed, failure_balance_transaction: null }],
+        members,
+      });
+      await expect(
+        readCosts([movement.id, corrected.balance_transaction]),
+      ).resolves.toMatchObject([
+        { state: "cost", cost_minor: 59 },
+        { state: "transfer", cost_minor: null },
+      ]);
+      await expect(detail(paid.id)).resolves.toMatchObject({
+        payout: { state: "exact", transaction_count: 1, difference_minor: 0 },
         composition: {
           funds: [{ gifts_minor: 1000 }],
           transaction_fees_minor: 59,
         },
+        cost_evidence: { total_minor: 59 },
       });
-
-      const later = {
-        components: [debitOf(failed), original],
-        payouts: [failed],
-        members: { [failed.id]: [original], [paid.id]: [movement] },
-      };
-
-      await expect(keep(later)).resolves.toContain(paid.id);
-      await expectHeld(paid.id, movement.id);
-      await expect(keep(later)).resolves.not.toContain(paid.id);
-
-      const snapshots = await db.query(
-        `SELECT revision, net::int AS net FROM private.settlement_snapshots
-          WHERE tenant_id = $1 AND payout_id = $2 ORDER BY revision`,
-        [A.tenant, paid.id],
-      );
-
-      expect(snapshots.rows).toStrictEqual([
-        { revision: 1, net: 941 },
-        { revision: 2, net: 941 },
-      ]);
     });
 
     it("counts a real payout return once as a transfer in the later list", async () => {
@@ -363,16 +632,7 @@ describe.runIf(ADMIN_URL !== "" || IN_MIGRATE_JOB)(
         paid.created - DAY,
       );
 
-      const movement = component({
-        id: "txn_return",
-        amount: 941,
-        fee: 0,
-        type: "payout_failure",
-        reporting_category: "payout_reversal",
-        source_kind: "payout",
-        source_id: failed.id,
-        payment_intent: null,
-      });
+      const movement = { ...payoutReturn(failed.id), id: "txn_return" };
 
       await keep({
         components: [debitOf(failed), debitOf(paid), original, movement],

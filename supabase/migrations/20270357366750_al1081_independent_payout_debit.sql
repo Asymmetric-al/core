@@ -181,8 +181,8 @@ REVOKE ALL ON FUNCTION private.settlement_listed_component(UUID, TEXT, TEXT)
   FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION private.settlement_listed_component(UUID, TEXT, TEXT) TO tenant_guard;
 
--- A returned transfer can fund a later payout. Keep every named return,
--- as the processor cost check does. A current debit always takes precedence
+-- Use the latest revision of each payout before discarding cleared IDs.
+-- A return can fund another payout, but a current debit takes precedence
 -- because it must be excluded from membership altogether.
 CREATE FUNCTION private.settlement_debit_ids(p_account_id UUID)
 RETURNS JSONB
@@ -191,12 +191,13 @@ AS $$
   SELECT COALESCE(pg_catalog.jsonb_object_agg(p.failure_balance_transaction_id, 'return'::TEXT)
            FILTER (WHERE p.failure_balance_transaction_id IS NOT NULL), '{}'::JSONB)
       || COALESCE(pg_catalog.jsonb_object_agg(p.balance_transaction_id, 'debit'::TEXT)
-           FILTER (WHERE p.balance_transaction_id IS NOT NULL AND NOT EXISTS (
-             SELECT FROM private.processor_payouts AS later
-              WHERE later.settlement_account_id = p.settlement_account_id
-                AND later.payout_id = p.payout_id AND later.revision > p.revision)), '{}'::JSONB)
+           FILTER (WHERE p.balance_transaction_id IS NOT NULL), '{}'::JSONB)
     FROM private.processor_payouts AS p
    WHERE p.settlement_account_id = p_account_id
+     AND NOT EXISTS (
+       SELECT FROM private.processor_payouts AS later
+        WHERE later.settlement_account_id = p.settlement_account_id
+          AND later.payout_id = p.payout_id AND later.revision > p.revision)
 $$;
 
 REVOKE ALL ON FUNCTION private.settlement_debit_ids(UUID)

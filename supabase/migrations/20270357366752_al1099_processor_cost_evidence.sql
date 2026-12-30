@@ -24,19 +24,14 @@ RETURNS TABLE (
 LANGUAGE sql STABLE PARALLEL UNSAFE SECURITY INVOKER SET search_path = ''
 AS $$
   WITH account AS MATERIALIZED (
-    SELECT a.id, a.tenant_id, a.legal_entity_id, a.provider_account_id, a.livemode
+    SELECT a.id, a.legal_entity_id, a.provider_account_id, a.livemode,
+           private.settlement_debit_ids(a.id) AS transfers
       FROM private.settlement_accounts AS a
      WHERE a.tenant_id = tenant_guard.current_tenant_id() AND a.id = p_account_id
-  ), transfers AS MATERIALIZED (
-    SELECT DISTINCT x.id
-      FROM account AS a
-      JOIN private.processor_payouts AS p ON p.settlement_account_id = a.id
-      CROSS JOIN LATERAL (VALUES (p.balance_transaction_id), (p.failure_balance_transaction_id)) AS x(id)
-     WHERE x.id IS NOT NULL
   ), facts AS (
     SELECT a.legal_entity_id, a.provider_account_id, a.livemode, b.*,
            private.settlement_component_class(b.type, b.reporting_category) AS class,
-           t.id IS NOT NULL AS transfer
+           a.transfers ? b.component_id AS transfer
       FROM account AS a
       CROSS JOIN (SELECT DISTINCT i.id FROM pg_catalog.unnest(p_component_ids) AS i(id)) AS wanted
       CROSS JOIN LATERAL (
@@ -45,7 +40,6 @@ AS $$
          WHERE c.settlement_account_id = a.id AND c.component_id = wanted.id
          ORDER BY (c.from_balance IS TRUE) DESC, c.revision DESC LIMIT 1
       ) AS b
-      LEFT JOIN transfers AS t ON t.id = b.component_id
   ), checked AS (
     SELECT f.*, parts.ordinary,
            CASE
