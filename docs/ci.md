@@ -870,7 +870,8 @@ workspace.
 
 ### `affected-database`
 
-- _What it checks:_ Prepares the same database as the `migrate` jobs (every migration, the Payload migrations, the seed and its counts), then runs `node scripts/verify/database-suites-for-change.mjs` on the pull request's own commits: first the real-stack suites the pull request edits, then the suites that read the whole schema (`SCHEMA_WIDE_SUITES` in the script).
+- _What it checks:_ Prepares the same database as the `migrate` jobs (every migration, the Payload migrations, the seed and its counts), replays migrations with `node scripts/verify/supabase-migrations.mjs --hosted-defaults --nosuperuser` on a disposable database on the same server (catching missing `SET LOCAL ROLE tenant_guard` ownership brackets on the PR instead of the merge queue), then runs `node scripts/verify/database-suites-for-change.mjs` on the pull request's own commits: first the real-stack suites the pull request edits, then the suites that read the whole schema (`SCHEMA_WIDE_SUITES` in the script, including the `n6-database-gate` pre-admission wrapper catalog check).
+- _Migration numbering helper:_ Before pushing or queueing a branch with new SQL migrations after `develop` advances, run `bun run db:bump-migrations` (optionally with `--after <14-digit>` or `--dry-run`) to mechanically renumber branch forward and rollback migrations above `origin/develop` and rewrite references in branch-touched files in a single pass.
 - _When it runs:_ On a same-repository pull request that leaves the long tests to the merge queue and changes `supabase/migrations/`, `supabase/seed.sql`, the Payload migrations in `apps/admin/src/migrations/` or a `*.realstack*.test.ts` file. `compilation-plan` decides, and asks for the job when it cannot read the change; the job then runs the schema-wide suites only. The job is skipped everywhere else.
 - _Gate:_ `ci-gate` needs it. When the plan asked for it, or gave no clear answer, any result but `success` fails `ci-gate`, so the change cannot join the queue.
 - _Why it exists:_ In the week to 23 December 2026, all 29 failed merge queue runs of `ci-integration.yml` failed in a database job. This check would have stopped 18 of them on the pull request. Most came from a new function or table missing from a list that a schema-wide suite keeps (AL-3450).
@@ -965,20 +966,7 @@ Coverage uses `@vitest/coverage-v8` matching the exact Vitest release and runs u
 All eight jobs start independently. Each rejects forks, builds the same Postgres service, applies SQL and Payload migrations, verifies their status and seeds its own database. After a successful seed every verification step runs even if an earlier proof failed. A failed proof fails its job. A failed setup or cancellation skips subsequent proofs.
 
 - `migrate-release` runs the release database, schema fingerprint and CMS roles suites. It also runs `cms:qualify --transaction-pooler` on a disposable database on the same server. The job installs PgBouncer from Ubuntu's archive, the script starts it in transaction mode for the pooling check, and with that flag a skipped check fails the run. The hosted pooler (Supavisor) is not exercised.
-- Six `migrate-program-*` jobs run the program suites. Each runs Vitest with `--no-file-parallelism`. The disk inventory test requires exactly one blocking step for each real-database file. Issue 2683 also restores the job's migrated and seeded database into a separate Postgres container.
-
-The last character **before** `.realstack.acceptance.test.ts` splits issue 2681 across four of the jobs. A new file in a listed directory joins its shard automatically.
-
-| Job                 | Whole issue directories                                                                                        | Issue 2681 ending                 |
-| ------------------- | -------------------------------------------------------------------------------------------------------------- | --------------------------------- |
-| `migrate-program-1` | 620, 2676                                                                                                      | `a` through `e`                   |
-| `migrate-program-2` | 2670–2674, 2677, 2678                                                                                          | —                                 |
-| `migrate-program-3` | 2562, 2680                                                                                                     | `f` through `r`                   |
-| `migrate-program-4` | 2675 and feature issues 669, 694, 1041, 1047, 1055, 1080, 1086, 1090, 1133, 1144, 2070, 2145, 2147, 3581, 3702 | —                                 |
-| `migrate-program-5` | 2679, 2686–2689                                                                                                | `s`                               |
-| `migrate-program-6` | 2682–2685                                                                                                      | Everything else, including digits |
-
-Replaying 14 successful merge groups from 26 December 2026 projects a drop from 20:24 to 13:08 for the median slowest program job, excluding runner wait. The extra two databases cost about 5:12 of runner time per group. See [the comparison with eight shards](../openspec/changes/rebalance-ci-test-scope/design.md#six-isolated-databases-26-december-2026). If one job starts taking much longer, measure per-file times again and move a whole pattern.
+- Six `migrate-program-*` jobs run the remaining real-database suites through `node scripts/github/run-realstack-shard.mjs <shard>/6`. The script discovers every `*.realstack*.test.ts` and `*.integration.acceptance.test.ts` file under `tests/unit/`, excludes suites already run explicitly by `migrate` and `migrate-release`, sorts them lexicographically, and partitions them deterministically across the six shards with `--no-file-parallelism` (failing closed if any shard matches zero files). New real-database suites join a shard automatically without editing workflow globs or shard pin tables. Issue 2683 also restores the job's migrated and seeded database into a separate Postgres container.
 
 ### `smoke` (needs: `migrate`)
 

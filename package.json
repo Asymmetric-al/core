@@ -181,6 +181,7 @@
     "cms:local:verify": "bun scripts/cms/verify-local.mjs",
     "cms:local:dev": "node scripts/cms/local-dev.mjs",
     "cms:qualify": "node scripts/cms/qualify-payload-pin.mjs",
+    "db:bump-migrations": "node scripts/db/bump-migrations.mjs",
     "db:types": "node scripts/db/generate-types.mjs",
     "db:migrate:local": "node scripts/db/require-disposable-database.mjs --local && bun run supabase -- db reset --local --no-seed",
     "db:migrate:hosted": "node scripts/db-migrate-hosted.mjs",

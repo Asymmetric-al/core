@@ -15,6 +15,7 @@ import {
 } from "../issue-2681/wp8a-rest1-harness";
 import { endAssignment } from "../issue-3581/assignment-legal-entities-harness";
 import { stopAgent } from "./agent-commands-harness";
+import { exchangeFixture } from "./agent-exchange-fixture";
 import {
   CLIENT,
   CODE,
@@ -30,7 +31,6 @@ import {
   right,
   rotate,
 } from "./agent-exchange-harness";
-import type { Allowed } from "./agent-exchange-harness";
 import {
   addRow,
   books,
@@ -41,7 +41,7 @@ import {
   request,
   switchOffAddressTriggers,
 } from "./agent-proof-harness";
-import { exchangesForward, exchangesBackward, one } from "./nhi-harness";
+import { exchangesBackward, exchangesForward, one } from "./nhi-harness";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
   expect(ADMIN_URL).not.toBe(""),
@@ -58,29 +58,16 @@ const PROOF_ALWAYS_REFUSES = `
 const TRIED_TWENTY_TIMES =
   "UPDATE authz.agent_tokens SET tries=20 WHERE tenant_id=$1";
 
+const REFUSED_TWENTY_TIMES =
+  "UPDATE authz.agent_tokens SET tries=20, refused_tries=20, refused_tries_since=now() WHERE tenant_id=$1";
+
 describe.skipIf(!ADMIN_URL)("AL-2898 credential exchanges", () => {
   const db = new Client({ connectionString: ADMIN_URL });
   beforeAll(() => db.connect());
 
   afterAll(() => db.end());
 
-  const run = (work: (world: Allowed) => Promise<void>) =>
-    inTx(db, async () => await work(await allowed(db)));
-
-  const audit = async (w: Allowed) => {
-    await role(db, null);
-
-    return readRows(
-      (
-        await db.query(
-          `SELECT action, user_id, human_owner_id, acted_by_agent, token_id, details
-         FROM public.audit_logs WHERE tenant_id = $1 AND acted_by_agent = $2
-        ORDER BY cmin::text::int`,
-          [w.tenant, w.agent.id],
-        )
-      ).rows,
-    );
-  };
+  const { audit, run, trim } = exchangeFixture(db);
 
   it("binds one connection to the code, rotates once and keeps both access tokens live", () =>
     run(async (w) => {
@@ -321,11 +308,35 @@ describe.skipIf(!ADMIN_URL)("AL-2898 credential exchanges", () => {
       await db.query("ROLLBACK TO SAVEPOINT fresh");
       await exchange(db, w);
 
-      for (const [changes, ask] of [
-        [[suspend], elsewhere],
-        [[suspend, lose], {}],
-        [[TRIED_TWENTY_TIMES], elsewhere],
-        [[TRIED_TWENTY_TIMES, lose], {}],
+      for (const [changes, ask, expected] of [
+        [[suspend], elsewhere, { details: { cause: "address" } }],
+        [[suspend, lose], {}, { details: { cause: "address" } }],
+        [
+          [TRIED_TWENTY_TIMES],
+          elsewhere,
+          {
+            action: "agent_request_refused",
+            details: { cause: "limit", reason: "credential" },
+          },
+        ],
+        [
+          [TRIED_TWENTY_TIMES, lose],
+          {},
+          {
+            action: "agent_request_refused",
+            details: { cause: "limit", reason: "credential" },
+          },
+        ],
+        [
+          [REFUSED_TWENTY_TIMES],
+          elsewhere,
+          { action: "agent_refresh_limit_reached" },
+        ],
+        [
+          [REFUSED_TWENTY_TIMES, lose],
+          {},
+          { action: "agent_refresh_limit_reached" },
+        ],
       ] as const) {
         await db.query("SAVEPOINT moved");
 
@@ -334,63 +345,11 @@ describe.skipIf(!ADMIN_URL)("AL-2898 credential exchanges", () => {
         }
 
         await expect(rotate(db, w, ask)).resolves.toEqual(credential);
-        expect((await audit(w)).at(-1)).toMatchObject(
-          changes.some((change) => change === TRIED_TWENTY_TIMES)
-            ? { action: "agent_refresh_limit_reached" }
-            : { details: { cause: "address" } },
-        );
+        expect((await audit(w)).at(-1)).toMatchObject(expected);
         await db.query("ROLLBACK TO SAVEPOINT moved");
       }
 
       await expect(rotate(db, w)).resolves.toMatchObject(issued);
-    }));
-
-  it("carries the count across rotation, skips tries above twenty, then refreshes in the next hour", () =>
-    run(async (w) => {
-      await exchange(db, w);
-
-      for (let i = 0; i < 19; i += 1) {
-        await expect(rotate(db, w, { client: "other" })).resolves.toEqual(
-          credential,
-        );
-      }
-
-      await expect(rotate(db, w)).resolves.toMatchObject(issued);
-      const next = { ...w, first: w.next, next: pair() };
-      const seconds: unknown = expect.any(Number);
-
-      for (let i = 0; i < 2; i += 1) {
-        await expect(rotate(db, next)).resolves.toEqual({
-          outcome: "wait",
-          because: "limit",
-          retry_after_seconds: seconds,
-        });
-      }
-
-      expect((await audit(w)).map(({ action }) => action)).toEqual([
-        "agent_connected",
-        ...Array.from({ length: 19 }, () => "agent_request_refused"),
-        "agent_refresh_limit_reached",
-      ]);
-      await expect(
-        one(
-          db,
-          "SELECT tries, refresh_used_at FROM authz.agent_tokens WHERE refresh_digest=$1",
-          [next.first.refresh],
-        ),
-      ).resolves.toEqual({ tries: 22, refresh_used_at: null });
-      await db.query(
-        "UPDATE authz.agent_tokens SET tries_since=now()-interval '1 hour' WHERE refresh_digest=$1",
-        [next.first.refresh],
-      );
-      await expect(rotate(db, next)).resolves.toMatchObject(issued);
-      await expect(
-        one(
-          db,
-          "SELECT tries FROM authz.agent_tokens WHERE refresh_digest=$1",
-          [next.next.refresh],
-        ),
-      ).resolves.toEqual({ tries: 1 });
     }));
 
   it("checks a code's own lifetime and attempt limit", () =>
@@ -401,7 +360,7 @@ describe.skipIf(!ADMIN_URL)("AL-2898 credential exchanges", () => {
       );
       await expect(exchange(db, w)).resolves.toEqual(credential);
       await db.query(
-        "UPDATE authz.agent_authorization_requests SET code_expires_at=now()+interval '1 minute', tries=19 WHERE id=$1",
+        "UPDATE authz.agent_authorization_requests SET code_expires_at=now()+interval '1 minute', tries=19, refused_tries=19 WHERE id=$1",
         [w.id],
       );
       await expect(exchange(db, w, { judge: true })).resolves.toEqual(
@@ -669,7 +628,10 @@ describe.skipIf(!ADMIN_URL)("AL-2898 credential exchanges", () => {
       for (const sql of [
         "SELECT * FROM authz.agent_authorization_requests",
         "SELECT assignment_id FROM authz.agent_authorization_requests",
+        "SELECT refused_tries FROM authz.agent_authorization_requests",
         "SELECT refresh_expires_at FROM authz.agent_tokens",
+        "SELECT refused_tries FROM authz.agent_tokens",
+        "SELECT refused_tries_since FROM authz.agent_tokens",
         "SELECT private.agent_client_host('asym')",
       ]) {
         await expect(attempt(db, sql)).resolves.toMatchObject({
@@ -695,6 +657,7 @@ describe.skipIf(!ADMIN_URL)("AL-2898 credential exchanges", () => {
         { tenant_id: south.tenant },
         { capabilities: [] },
         { code_expires_at: "infinity" },
+        { refused_tries: -1 },
       ]) {
         await db.query("SAVEPOINT invalid");
         await expect(
@@ -712,9 +675,44 @@ describe.skipIf(!ADMIN_URL)("AL-2898 credential exchanges", () => {
 
       await exchange(db, w);
 
-      for (const [refresh, code] of [
-        [randomBytes(32), "23505"],
-        [randomBytes(31), "23514"],
+      for (const [values, code] of [
+        [{ refresh_digest: randomBytes(32) }, "23505"],
+        [{ refresh_digest: randomBytes(31) }, "23514"],
+        [
+          {
+            refresh_digest: randomBytes(32),
+            refresh_used_at: new Date(),
+            refused_tries: -1,
+          },
+          "23514",
+        ],
+        [
+          {
+            refresh_digest: randomBytes(32),
+            refresh_used_at: new Date(),
+            refused_tries: 1,
+            refused_tries_since: null,
+          },
+          "23514",
+        ],
+        [
+          {
+            refresh_digest: randomBytes(32),
+            refresh_used_at: new Date(),
+            refused_tries: 0,
+            refused_tries_since: new Date(),
+          },
+          "23514",
+        ],
+        [
+          {
+            refresh_digest: randomBytes(32),
+            refresh_used_at: new Date(),
+            refused_tries: 1,
+            refused_tries_since: "infinity",
+          },
+          "23514",
+        ],
       ] as const) {
         await db.query("SAVEPOINT invalid");
         await expect(
@@ -723,8 +721,8 @@ describe.skipIf(!ADMIN_URL)("AL-2898 credential exchanges", () => {
             connection_id: w.id,
             access_digest: randomBytes(32),
             access_expires_at: inMinutes(10),
-            refresh_digest: refresh,
             refresh_expires_at: inMinutes(15),
+            ...values,
           }),
         ).rejects.toMatchObject({ code });
         await db.query("ROLLBACK TO SAVEPOINT invalid");
@@ -757,20 +755,6 @@ describe.skipIf(!ADMIN_URL)("AL-2898 credential exchanges", () => {
         "UPDATE authz.agent_authorization_requests SET expires_at=now()-interval '1 day' WHERE id=$1",
         [w.id],
       );
-
-      const trim = async (limit: number) => {
-        await enterAs(db, "service_role", "");
-
-        const { removed } = await one(
-          db,
-          "SELECT public.trim_agent_credentials($1) AS removed",
-          [limit],
-        );
-
-        await role(db, null);
-
-        return removed;
-      };
 
       await expect(trim(1)).resolves.toBe(0);
       await db.query(

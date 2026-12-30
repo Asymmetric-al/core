@@ -248,17 +248,29 @@ export async function ensureRoutingReview(
   client: RoutingClient,
   row: InboundEmailRow,
   decision: Extract<InboundRouteDecision, { kind: "review" }>,
-): Promise<void> {
-  const { error } = await client.rpc("inbound_email_ensure_routing_review", {
+  dispatchRequestId?: string,
+): Promise<"superseded" | undefined> {
+  const args = {
     p_expected_tenant_id: row.tenant_id,
     p_inbound_email_id: row.id,
     p_reason: decision.reason,
     p_candidate_inbox_ids: decision.candidateInboxIds,
-  });
+  };
+
+  const { data, error } = dispatchRequestId
+    ? await client.rpc("inbound_email_review_dispatch", {
+        ...args,
+        p_dispatch_request_id: dispatchRequestId,
+      })
+    : await client.rpc("inbound_email_ensure_routing_review", args);
 
   if (error && error.code !== "23505") {
     throw new Error(`inbound_routing_review_failed: ${error.message}`);
   }
+
+  return z.object({ outcome: z.literal("superseded") }).safeParse(data).success
+    ? "superseded"
+    : undefined;
 }
 
 export async function listInboundRoutes(
