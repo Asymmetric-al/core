@@ -23,6 +23,7 @@ import type { LiveImport } from "./live-import";
 const ADMIN_URL = process.env.TENANT_GUARD_IT_ADMIN_DATABASE_URL ?? "";
 const SOURCE = { name: "Old system" };
 const SEEDS = 50;
+const BATCHES = [1, 2, 3, 4, 5];
 const LONG = 180_000;
 const NO_NUMBER = "Add or update people you can access";
 
@@ -250,12 +251,12 @@ describe.skipIf(!ADMIN_URL)(
       }
     };
 
-    it(
-      "brings in as many people as promised, or promises no number",
-      async () => {
+    it.each(BATCHES)(
+      "brings in as many people as promised, or promises no number in batch %i",
+      async (batch) => {
         const files = [];
 
-        for (let seed = 1; seed <= SEEDS; seed += 1) {
+        for (let seed = batch; seed <= SEEDS; seed += BATCHES.length) {
           await db.query("begin");
           const chance = luck(seed * 7919);
           const world = await realWorld(db);
@@ -296,7 +297,7 @@ describe.skipIf(!ADMIN_URL)(
           await db.query("rollback");
         }
 
-        for (let seed = 1; seed <= 10; seed += 1) {
+        for (let seed = batch; seed <= 10; seed += BATCHES.length) {
           await db.query("begin");
           const world = await realWorld(db);
           const chance = luck(seed * 4327);
@@ -351,13 +352,14 @@ describe.skipIf(!ADMIN_URL)(
         }
 
         const numbered = files.filter(({ said }) => said !== NO_NUMBER);
+        const perBatch = SEEDS / BATCHES.length;
 
         expect(files.filter(({ isStored }) => !isStored)).toEqual([]);
         expect(numbered.filter(({ said, came: now }) => said !== now)).toEqual(
           [],
         );
-        expect(numbered.length).toBeGreaterThan(SEEDS);
-        expect(files.length - numbered.length).toBeGreaterThan(SEEDS / 10);
+        expect(numbered.length).toBeGreaterThan(perBatch);
+        expect(files.length - numbered.length).toBeGreaterThan(perBatch / 10);
       },
       LONG,
     );
