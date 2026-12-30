@@ -20,7 +20,10 @@ import {
   useSaveStatus,
 } from "../../../shell/web-studio-save-status";
 import { holdUnsavedForm } from "../../../../../cms/web-studio-document-load";
-import { useAskBeforeLeaving } from "../../../shell/web-studio-leave-question";
+import {
+  topModalSlug,
+  useAskBeforeLeaving,
+} from "../../../shell/web-studio-leave-question";
 
 function closeOptions(event: MouseEvent, action: Element) {
   event.preventDefault();
@@ -77,7 +80,11 @@ export function DocumentLeaveGuard({
 }): null {
   const router = useRouter();
   const { clearDoc, drawerSlug } = useDocumentDrawerContext();
-  const { openModal } = useModal();
+  const { closeModal, modalState, openModal } = useModal();
+
+  const isTopDrawer =
+    Boolean(drawerSlug) && topModalSlug(modalState) === drawerSlug;
+
   const { startRouteTransition } = useRouteTransition();
   const askBeforeLeaving = useAskBeforeLeaving();
   const { collectionSlug, id: documentId } = useDocumentInfo();
@@ -147,6 +154,35 @@ export function DocumentLeaveGuard({
   );
 
   useEffect(() => {
+    if (!isTopDrawer) {
+      return () => undefined;
+    }
+
+    const askBeforeEscape = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") {
+        return;
+      }
+
+      if (event.isComposing || event.defaultPrevented) {
+        event.stopPropagation();
+
+        return;
+      }
+
+      if (shouldAsk) {
+        event.preventDefault();
+        event.stopPropagation();
+        askBeforeLeaving(() => closeModal(drawerSlug));
+      }
+    };
+
+    document.documentElement.addEventListener("keydown", askBeforeEscape);
+
+    return () =>
+      document.documentElement.removeEventListener("keydown", askBeforeEscape);
+  }, [askBeforeLeaving, closeModal, drawerSlug, isTopDrawer, shouldAsk]);
+
+  useEffect(() => {
     if (!shouldAsk) {
       return () => undefined;
     }
@@ -155,7 +191,7 @@ export function DocumentLeaveGuard({
       const action =
         event.target instanceof Element
           ? event.target.closest(
-              "button#action-create, button#action-duplicate",
+              "button#action-create, button#action-duplicate, button.drawer__close, button.doc-drawer__header-close",
             )
           : null;
 
@@ -168,11 +204,17 @@ export function DocumentLeaveGuard({
       if (action.id === "action-create") {
         if (clearDoc) {
           closeOptions(event, action);
-          askBeforeLeaving(clearDoc, drawer);
+          askBeforeLeaving(clearDoc);
         }
-      } else if (!isUnsaved && id) {
-        closeOptions(event, action);
-        openModal(`duplicate-${id}`);
+      } else if (action.id === "action-duplicate") {
+        if (!isUnsaved && id) {
+          closeOptions(event, action);
+          openModal(`duplicate-${id}`);
+        }
+      } else if (isTopDrawer) {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        askBeforeLeaving(() => closeModal(drawerSlug));
       }
     };
 
@@ -182,8 +224,10 @@ export function DocumentLeaveGuard({
   }, [
     askBeforeLeaving,
     clearDoc,
+    closeModal,
     drawerSlug,
     id,
+    isTopDrawer,
     isUnsaved,
     openModal,
     shouldAsk,

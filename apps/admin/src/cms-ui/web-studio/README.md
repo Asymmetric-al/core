@@ -25,20 +25,20 @@ Web Studio runs at `/web-studio` in Mission Control. Payload manages drafts, ver
 
 One module owns each part; use it rather than a second copy.
 
-| File                                               | Owns                                                                                         |
-| -------------------------------------------------- | -------------------------------------------------------------------------------------------- |
-| `shell/web-studio-document-save.ts`                | One save at a time per document, the 30-second limit for an autosave, what the form is told  |
-| `shell/web-studio-save-status.ts`                  | What the last save's answer means, and when the next try is due                              |
-| `shell/web-studio-open-text.ts`                    | Whether the form still holds text the last save did not send                                 |
-| `…/document-workspace/document-undone-text.ts`     | Calling a page saved again when a change was typed and undone                                |
-| `…/document-workspace/use-autosave-retry.ts`       | Sending the form's current text again; never from a second timer elsewhere                   |
-| `…/document-workspace/editor-state.ts`             | The words in the badge and the Autosave row                                                  |
-| `…/document-workspace/document-save-announcer.tsx` | The one status region a screen reader hears, once per change                                 |
-| `…/document-workspace/document-leave-guard.tsx`    | The question before leaving unsaved text; a deliberate reload uses `reloadWebStudioDocument` |
-| `…/document-workspace/document-page-data.tsx`      | Keeping typed and saved text when a page's data arrives late                                 |
-| `…/document-workspace/document-open-once.tsx`      | One editor for each document in a tab, and one new page at a time: a drawer over it says so  |
-| `shell/web-studio-saved-texts.tsx`                 | The last saved text of documents that were left, for the editor Back builds anew             |
-| `shell/web-studio-leave-question.tsx`              | That question in words, and Back and Forward for every form                                  |
+| File                                               | Owns                                                                                                               |
+| -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| `shell/web-studio-document-save.ts`                | One save at a time per document, the 30-second limit for an autosave, what the form is told                        |
+| `shell/web-studio-save-status.ts`                  | What the last save's answer means, and when the next try is due                                                    |
+| `shell/web-studio-open-text.ts`                    | Whether the form still holds text the last save did not send                                                       |
+| `…/document-workspace/document-undone-text.ts`     | Calling a page saved again when a change was typed and undone                                                      |
+| `…/document-workspace/use-autosave-retry.ts`       | Sending the form's current text again; never from a second timer elsewhere                                         |
+| `…/document-workspace/editor-state.ts`             | The words in the badge and the Autosave row                                                                        |
+| `…/document-workspace/document-save-announcer.tsx` | The one status region a screen reader hears, once per change                                                       |
+| `…/document-workspace/document-leave-guard.tsx`    | The question before leaving unsaved text or closing its drawer; a deliberate reload uses `reloadWebStudioDocument` |
+| `…/document-workspace/document-page-data.tsx`      | Keeping typed and saved text when a page's data arrives late                                                       |
+| `…/document-workspace/document-open-once.tsx`      | One editor for each document in a tab, and one new page at a time: a drawer over it says so                        |
+| `shell/web-studio-saved-texts.tsx`                 | The last saved text of documents that were left, for the editor Back builds anew                                   |
+| `shell/web-studio-leave-question.tsx`              | That question in words, and Back and Forward for every form                                                        |
 
 The rules they follow are in [`cms-runtime.md`](../../../../../docs/guides/architecture/cms-runtime.md) ("A page save that fails is shown, repeated and guarded").
 

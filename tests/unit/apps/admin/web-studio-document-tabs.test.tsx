@@ -57,7 +57,11 @@ vi.mock(
     ),
     VersionsPill: () => <span data-testid="versions-pill">3</span>,
     useDocumentInfo: () => fixture.info,
-    useModal: () => ({ closeModal: vi.fn(), isModalOpen: () => false }),
+    useModal: () => ({
+      closeModal: vi.fn(),
+      isModalOpen: () => false,
+      modalState: {},
+    }),
     useRouter: () => ({ push: vi.fn() }),
     useRouteTransition: () => ({ startRouteTransition: vi.fn() }),
   }),
