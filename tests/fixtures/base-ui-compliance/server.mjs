@@ -147,12 +147,22 @@ await build({
           return fixturePath("donor-portal-stub.ts");
         }
 
+        const missionarySidebarOrSearch =
+          workspaceFile?.endsWith(
+            "/apps/missionary/components/app-sidebar.tsx",
+          ) ||
+          workspaceFile?.endsWith(
+            "/apps/missionary/components/navigation-search.tsx",
+          );
+
         if (
-          source === "./resources-offered" &&
-          (workspaceFile?.endsWith("/missionary/components/app-sidebar.tsx") ||
-            workspaceFile?.endsWith(
-              "/missionary/components/navigation-search.tsx",
-            ))
+          ((source === "./resources-offered" || source === "./check-in-data") &&
+            missionarySidebarOrSearch) ||
+          (source === "./own-support-data" &&
+            (missionarySidebarOrSearch ||
+              workspaceFile?.endsWith(
+                "/apps/missionary/components/app-shell.tsx",
+              )))
         ) {
           return fixturePath("donor-portal-stub.ts");
         }
