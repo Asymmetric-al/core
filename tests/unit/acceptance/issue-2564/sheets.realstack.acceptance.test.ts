@@ -45,8 +45,8 @@ const ADMIN_URL = process.env.TENANT_GUARD_IT_ADMIN_DATABASE_URL ?? "";
 
 const UPLOADS = "public.imports_migration_uploads";
 const MAPPINGS = "public.imports_migration_mapping_versions";
-const RIGHTS = "20270357366647_al2543_import_rights.sql";
-const FORWARD = "20270357366645_al2564_xlsx_files.sql";
+const RIGHTS = "20270357366682_al2543_import_rights.sql";
+const FORWARD = "20270357366678_al2564_xlsx_files.sql";
 
 const migration = (name: string) =>
   readFileSync(
@@ -581,7 +581,7 @@ describe.skipIf(!ADMIN_URL)("#2564 Excel files on a real database", () => {
     const laterSteps = async () => {
       await db.query(migration(`rollback_${RIGHTS}`));
       await db.query(
-        migration("rollback_20270357366646_al2567_plan_edits.sql"),
+        migration("rollback_20270357366681_al2567_plan_edits.sql"),
       );
     };
 

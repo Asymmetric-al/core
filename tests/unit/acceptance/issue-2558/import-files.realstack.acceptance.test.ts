@@ -85,8 +85,8 @@ const beforeRights = [
   "start_data_import_upload(uuid,uuid,uuid,integer,text,text,bigint,text,text)",
 ];
 
-const RIGHTS = "20270357366647_al2543_import_rights.sql";
-const LATER = "20270357366645_al2564_xlsx_files.sql";
+const RIGHTS = "20270357366682_al2543_import_rights.sql";
+const LATER = "20270357366678_al2564_xlsx_files.sql";
 
 const DIGEST = "a".repeat(64);
 const OTHER_DIGEST = "b".repeat(64);
