@@ -285,7 +285,7 @@ A new read for agents needs an entry in the registry that is open to them, a gua
 
 ### Make, limit and stop an agent
 
-Four commands, each with a wrapper in `public` that signed-in people call (`20270357365578`). All need `people.manage_members`.
+Four commands, each with a wrapper in `public` that signed-in people call (`20270357365578`). All need `people.manage_members`. The admin app's handlers under `/api/admin/agents` call them for [the agents page](#the-pages-for-agents).
 
 | Command            | What it does                                                                      | Fresh proof | Who                                   |
 | ------------------ | --------------------------------------------------------------------------------- | ----------- | ------------------------------------- |
@@ -304,7 +304,7 @@ Four commands, each with a wrapper in `public` that signed-in people call (`2027
 
 ### Allow, refuse and end a program
 
-Eight commands, each with a wrapper in `public` that signed-in people call (`20270357366659`). All need `people.manage_members`. The admin app's handlers under `/api/admin/agents` call them. No page does yet.
+Eight commands, each with a wrapper in `public` that signed-in people call (`20270357366659`). All need `people.manage_members`. The admin app's handlers under `/api/admin/agents` call them for [the two pages](#the-pages-for-agents).
 
 | Command                   | What it does                                                                                        | Fresh proof | Who                                                                 |
 | ------------------------- | --------------------------------------------------------------------------------------------------- | ----------- | ------------------------------------------------------------------- |
@@ -349,6 +349,21 @@ A program connects on Core's own admin name, never on an organization's name (`p
 - **It works only while `CORE_SERVE_UNDER_PATHS` is off.** With it on, the admin app lives under `/admin` and the paths that programs know are gone, so nothing can be connected, renewed or revoked by a program. Stopping and disconnecting on the page still work.
 - **Core tells the program's server nothing about itself.** The document is asked for with four fixed headers. Sentry adds its trace headers to no request of the admin server (`tracePropagationTargets: []`).
 
+### The pages for agents
+
+Both need `people.manage_members`; anyone else reads whom to ask.
+
+| Page                       | What a person does there                                                                                          |
+| -------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| `/settings/agents`         | makes an agent, changes its rights and their end, stops one or all, and sees and disconnects the programs of each |
+| `/settings/agents/connect` | sees which program asks, picks the agent and the Legal Entity, and allows or refuses. `/oauth/authorize` opens it |
+
+- **With the setting off nobody can make an agent.** Changing rights, stopping and disconnecting still work.
+- **Administration shows the entry "Agents"** once connecting is on, the organization has an agent, or the list can't be read. It is not in the side navigation yet.
+- **The consent page puts the program's host first.** The name the program gives itself stands alone under words that say Core can't check it, so neither its writing direction nor a quotation mark in it can change the words around it. Core's own command line (`asym`) has no web address, so the page says that Core can't check that it is the real one.
+- **The code goes from the answer straight to the browser's address.** The page never shows it and never puts it in a link. The page is not cached, sends no referrer and can't be framed (`apps/admin/next.config.ts`).
+- **A right needs words of its own** in `apps/admin/app/(app)/settings/agents/agent-text.ts` before agents may have it. A test fails without them.
+
 ### Who acted, in the audit log
 
 `public.audit_logs` has `acted_by_agent` (the service account), `token_id` (the id of its credential, never the credential) and `human_owner_id` (the login of the person it acted for). A person who makes, changes or stops an agent, or allows or ends a program, acts as themselves (`agent_made`, `agent_rights_changed`, `agent_stopped`, `agent_connection_allowed`, `agent_program_ended`, `agents_all_stopped`), so all three stay empty there. They have no foreign key, like `user_id`, so the record outlives the account. No signed-in person can read them directly. Migration `20270357365410` limits direct reads to six columns of gift history.
@@ -366,7 +381,7 @@ Only the trigger `audit_logs_fill_agent` writes them (`20270357366420`), so the 
 - The keys on `authz.memberships` and `public.tenants` are `ON DELETE RESTRICT`. While an account exists, its owner's membership and its organization cannot be deleted, and neither can the membership of anyone who gave it a right. Erasing a person and closing an account delete memberships ([ADR-0239](../../adr/0239-tenant-erasure-is-distinct-from-account-closure.md)). Neither command is built. They must first remove the agents the person owns, and decide what happens to rights that person gave to other people's agents.
 - An agent's connection is kept as evidence of what a person allowed. It holds its agent, its Legal Entity and the membership of the person who allowed it, and a token holds its connection, all `ON DELETE RESTRICT`. If these rows ever go, the order is tokens, connections, authorization requests, the agent, then the membership and the entity. The erasure policy for this evidence is undecided. Credential cleanup can remove expired requests and tokens under the limits above. It keeps the connections.
 - A stopped agent counts too: it keeps its owner's membership and its organization from being deleted.
-- No agent can connect: `AGENT_CONNECTIONS_ENABLED` is off everywhere. The page that asks a person and the endpoint an agent reads from are not built.
+- No agent can connect: `AGENT_CONNECTIONS_ENABLED` is off everywhere. The endpoint an agent reads from is not built.
 - No command takes a lost web address out of use, and none changes a main address once it is set. Whoever builds one takes `private.hold_agent_work` first; the triggers then end the connections.
 
 ## Key files

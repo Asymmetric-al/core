@@ -117,7 +117,11 @@ export const createStartConnection = ({
         requestId: started.request_id,
         isOpen: started.is_open,
         expiresAt: started.expires_at,
-        program: { host: started.client_host, name },
+        program: {
+          clientId: asked.clientId,
+          host: started.client_host,
+          name,
+        },
         goesTo: destinationOf(asked.redirectUri),
         address: started.address,
         capabilitiesAsked: started.capabilities_asked,

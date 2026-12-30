@@ -13,8 +13,10 @@ import {
   ItemMedia,
   ItemTitle,
 } from "@asym/ui/components/shadcn/item";
+import { useQuery } from "@tanstack/react-query";
 import {
   BookOpen,
+  Bot,
   Library,
   ChevronRight,
   CreditCard,
@@ -26,6 +28,8 @@ import {
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { useId } from "react";
+
+import { AGENTS_QUERY_KEY, loadAgents } from "./agents/agents-api";
 
 type AdminDestination = AccessRule & {
   title: string;
@@ -120,6 +124,29 @@ const SECTIONS: { title: string; items: AdminDestination[] }[] = [
   },
 ];
 
+const AGENTS: AdminDestination = {
+  title: "Agents",
+  description:
+    "Programs that work for one person here: what they can do, and how to stop them.",
+  href: "/settings/agents",
+  icon: Bot,
+  requiredCapability: "people.manage_members",
+};
+
+const AGENTS_SECTION = "People and access";
+
+function useAgentsAreUsed(isAllowed: boolean) {
+  const { data, isError } = useQuery({
+    queryKey: [...AGENTS_QUERY_KEY, "used"],
+    queryFn: ({ signal }) => loadAgents(null, signal),
+    select: ({ canConnect, agents }) => canConnect || agents.length > 0,
+    enabled: isAllowed,
+    retry: false,
+  });
+
+  return isAllowed && (isError || data === true);
+}
+
 function AdminSection({
   title,
   items,
@@ -164,10 +191,18 @@ function AdminSection({
 export default function AdminPage() {
   const { role, capabilities } = useMC();
 
+  const showsAgents = useAgentsAreUsed(
+    isAccessAllowed(AGENTS, role, capabilities),
+  );
+
   const sections = SECTIONS.flatMap((section) => {
     const items = section.items.filter((item) =>
       isAccessAllowed(item, role, capabilities),
     );
+
+    if (showsAgents && section.title === AGENTS_SECTION) {
+      items.push(AGENTS);
+    }
 
     return items.length > 0 ? [{ ...section, items }] : [];
   });

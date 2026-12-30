@@ -231,7 +231,7 @@ describe("AL-2898: a person allows, refuses and ends the connections of an agent
       requestId: REQUEST_ID,
       isOpen: true,
       expiresAt: started.expires_at,
-      program: { host: "program.example", name: "Program" },
+      program: { clientId: CLIENT, host: "program.example", name: "Program" },
       goesTo: { kind: "website", host: "program.example" },
       address: "give.example",
       capabilitiesAsked: ["accounting.view"],
@@ -288,7 +288,7 @@ describe("AL-2898: a person allows, refuses and ends the connections of an agent
     });
 
     await expect(answer.json()).resolves.toMatchObject({
-      program: { name: "asym" },
+      program: { clientId: "asym", name: "asym" },
       goesTo: { kind: "this_computer" },
     });
     expect(readDocument).not.toHaveBeenCalled();

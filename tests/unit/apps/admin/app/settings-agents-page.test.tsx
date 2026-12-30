@@ -1,0 +1,675 @@
+// @vitest-environment jsdom
+import type { Agent, AgentConnection } from "@asym/api/admin/agents/answers";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { z } from "zod";
+
+import { hasOwnWords } from "../../../../../apps/admin/app/(app)/settings/agents/agent-text";
+import { connectionsKey } from "../../../../../apps/admin/app/(app)/settings/agents/agents-api";
+import AgentsPage from "../../../../../apps/admin/app/(app)/settings/agents/page-client";
+import {
+  QueryClient,
+  QueryClientProvider,
+} from "../../../../../apps/admin/node_modules/@tanstack/react-query/build/modern/index.js";
+
+import { AGENT_CAPABILITIES } from "@asym/auth/capabilities";
+import { getQueryClient } from "@asym/database/providers";
+import { createMCBootstrapState } from "@asym/lib/mission-control/bootstrap";
+import { MCProvider } from "@asym/lib/mission-control/context";
+
+const BOOKS: Agent = {
+  id: "62000000-0000-4000-8000-000000000001",
+  name: "Books",
+  isActive: true,
+  isOwn: true,
+  ownerName: "Anna",
+  rights: [
+    { capability: "accounting.view", isOffered: true, isHeldByOwner: true },
+  ],
+  expiresAt: "2099-03-26T00:00:00.000Z",
+  updatedAt: "2027-01-04T10:00:00.123456+00:00",
+  stoppedAt: null,
+  stopCause: null,
+};
+
+const BENS: Agent = {
+  ...BOOKS,
+  id: "62000000-0000-4000-8000-000000000002",
+  name: "Letters",
+  isOwn: false,
+  ownerName: "Ben",
+  rights: [
+    { capability: "accounting.view", isOffered: true, isHeldByOwner: false },
+  ],
+};
+
+const OLD: Agent = {
+  ...BOOKS,
+  id: "62000000-0000-4000-8000-000000000003",
+  name: "Old",
+  isActive: false,
+  stoppedAt: "2027-01-05T10:00:00+00:00",
+  stopCause: "owner_changed",
+};
+
+const PROGRAM: AgentConnection = {
+  id: "64000000-0000-4000-8000-000000000001",
+  clientId: "https://program.example/oauth/client.json",
+  programHost: "program.example",
+  programName: "Program",
+  legalEntityName: "North",
+  capabilities: ["accounting.view"],
+  allowedBy: "Anna",
+  connectedAt: "2027-01-04T10:00:00+00:00",
+  expiresAt: "2027-04-04T10:00:00+00:00",
+  refreshedAt: null,
+  endedAt: null,
+  endCause: null,
+};
+
+const made = z.looseObject({ agentId: z.uuid() });
+
+const sent = vi.fn<(path: string, body: unknown) => void>();
+
+const SAVED = () =>
+  Response.json({ agentId: BOOKS.id, changed: true, stopped: 2 });
+
+let reply: (path: string) => Response = SAVED;
+
+let agents: Agent[] = [];
+let connections: AgentConnection[] = [];
+let connectionFailure: number | null = null;
+let hasMore = false;
+let canConnect = true;
+let rightsToGive: string[] = [];
+let readable = true;
+
+function answer(url: string, init?: RequestInit) {
+  if (url === "/api/auth/session") {
+    return Response.json({
+      user: { id: "staff", email: "staff@example.test" },
+    });
+  }
+
+  const path = url.replace("/api/admin/agents", "");
+
+  if (init?.method === "POST") {
+    sent(path, JSON.parse(z.string().parse(init.body)));
+
+    return reply(path);
+  }
+
+  if (!readable) {
+    return new Response("", { status: 503 });
+  }
+
+  if (path.startsWith("/connections")) {
+    return connectionFailure === null
+      ? Response.json({ connections, hasMore })
+      : new Response("", { status: connectionFailure });
+  }
+
+  return Response.json({
+    canConnect,
+    rightsToGive,
+    agents: path === "" ? agents : [OLD],
+    next: path === "" && agents.length === 50 ? "stopped~1~2" : null,
+  });
+}
+
+function show(
+  capabilities = ["people.manage_members", "accounting.view"],
+  client = new QueryClient({ defaultOptions: { queries: { retry: false } } }),
+) {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (url: string, init?: RequestInit) => answer(url, init)),
+  );
+
+  render(
+    <QueryClientProvider client={client}>
+      <MCProvider
+        initialState={createMCBootstrapState({
+          userId: "staff",
+          tenantId: "11111111-1111-4111-8111-111111111111",
+          email: "staff@example.test",
+          role: "admin",
+          capabilities,
+        })}
+      >
+        <AgentsPage />
+      </MCProvider>
+    </QueryClientProvider>,
+  );
+}
+
+const button = (name: string | RegExp) => screen.getByRole("button", { name });
+
+async function openBooksPrograms() {
+  const client = getQueryClient();
+  show(undefined, client);
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Programs of Books" }),
+  );
+
+  return client;
+}
+
+const type = (label: RegExp, value: string) =>
+  fireEvent.change(screen.getByLabelText(label), { target: { value } });
+
+beforeEach(() => {
+  agents = [BOOKS, BENS, OLD];
+  connections = [PROGRAM];
+  connectionFailure = null;
+  hasMore = false;
+  canConnect = true;
+  rightsToGive = ["accounting.view"];
+  readable = true;
+  reply = SAVED;
+});
+
+afterEach(() => {
+  cleanup();
+  getQueryClient().clear();
+  vi.unstubAllGlobals();
+  vi.resetAllMocks();
+});
+
+test("shows whose agent it is, what it can do, until when, and what is not usable now", async () => {
+  show();
+  const books = await screen.findByRole("listitem", { name: "Books" });
+  expect(books.textContent).toContain("Works for you.");
+  expect(books.textContent).toContain("Read accounting reports");
+  expect(books.textContent).toMatch(/Until the end of .*2099/);
+
+  const letters = screen.getByRole("listitem", { name: "Letters" });
+  expect(letters.textContent).toContain("Works for Ben.");
+  expect(letters.textContent).toContain(
+    "not usable now: Ben doesn’t have this right any more.",
+  );
+  expect(
+    within(letters).queryByRole("button", { name: /Change rights/ }),
+  ).toBeNull();
+  expect(
+    within(letters).getByRole("button", { name: "Stop Letters" }),
+  ).toBeTruthy();
+
+  const old = screen.getByRole("listitem", { name: "Old" });
+  expect(old.textContent).toContain(
+    "Stopped because its owner’s role changed, ",
+  );
+  expect(within(old).queryByRole("button", { name: /Stop/ })).toBeNull();
+});
+
+test("makes an agent with the rights a person ticks, for 90 days unless they say otherwise", async () => {
+  agents = [];
+  show();
+  fireEvent.click(await screen.findByRole("button", { name: "New agent" }));
+  fireEvent.click(button("Make agent"));
+  expect(screen.getByText("Give the agent a name.")).toBeTruthy();
+  expect(sent).not.toHaveBeenCalled();
+
+  type(/^Name/, "Reports");
+  expect(
+    screen.getByText("Reports can’t do anything until you give it a right."),
+  ).toBeTruthy();
+  fireEvent.click(
+    screen.getByRole("checkbox", { name: "Read accounting reports" }),
+  );
+  expect(
+    screen.getByText(
+      /^Reports can read the accounting reports you can read, until the end of /,
+    ),
+  ).toBeTruthy();
+  type(/^Last day/, "2001-01-01");
+  fireEvent.click(button("Make agent"));
+  expect(screen.getByText(/^Choose a complete date, today or/)).toBeTruthy();
+  expect(sent).not.toHaveBeenCalled();
+  type(/^Last day/, "2099-03-25");
+  fireEvent.click(button("Make agent"));
+
+  await waitFor(() => expect(sent).toHaveBeenCalledOnce());
+
+  const [path, body] = sent.mock.calls[0] ?? [];
+  const { agentId, ...given } = made.parse(body);
+  expect(path).toBe("");
+  expect(agentId).not.toBe(BOOKS.id);
+  expect(given).toEqual({
+    name: "Reports",
+    capabilities: ["accounting.view"],
+    expiresAt: new Date(2099, 2, 26).toISOString(),
+  });
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+});
+
+test("keeps the same agent when a person has to confirm who they are first", async () => {
+  reply = () =>
+    Response.json(
+      { error: "Confirm your identity.", code: "FRESH_PROOF_REQUIRED" },
+      { status: 403 },
+    );
+  show();
+  fireEvent.click(await screen.findByRole("button", { name: "New agent" }));
+  type(/^Name/, "Reports");
+  fireEvent.click(button("Make agent"));
+  await expect(
+    screen.findByText("When you have confirmed it, choose “Make agent” again."),
+  ).resolves.toBeTruthy();
+  reply = SAVED;
+  fireEvent.click(button("Make agent"));
+  await waitFor(() => expect(sent).toHaveBeenCalledTimes(2));
+  const [first, second] = sent.mock.calls;
+  expect(second).toEqual(first);
+});
+
+test("changes the rights of one's own agent against the version it showed", async () => {
+  reply = () => {
+    agents = [{ ...BOOKS, rights: [], expiresAt: null }];
+
+    return SAVED();
+  };
+
+  show();
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Change rights of Books" }),
+  );
+
+  const right = screen.getByRole("checkbox", {
+    name: "Read accounting reports",
+  });
+
+  expect(right.getAttribute("aria-checked")).toBe("true");
+  fireEvent.click(right);
+  type(/^Last day/, "");
+  fireEvent.click(button("Save rights"));
+  await waitFor(() => expect(sent).toHaveBeenCalledOnce());
+  expect(sent).toHaveBeenCalledWith("/rights", {
+    agentId: BOOKS.id,
+    capabilities: [],
+    expiresAt: null,
+    updatedAt: BOOKS.updatedAt,
+  });
+  await expect(
+    screen.findByText("No rights. It can’t do anything."),
+  ).resolves.toBeTruthy();
+});
+
+test("reads the agents again when a change of rights is refused, and lets the person look before the next try", async () => {
+  const NEWER = "2027-01-04T11:00:00+00:00";
+
+  reply = () => {
+    agents = [{ ...BOOKS, rights: [], updatedAt: NEWER }];
+
+    return Response.json(
+      { error: "This agent was changed in the meantime. Look at it again." },
+      { status: 409 },
+    );
+  };
+
+  show();
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Change rights of Books" }),
+  );
+  fireEvent.click(button("Save rights"));
+  await expect(
+    screen.findByText(
+      "This agent was changed in the meantime. Look at it again.",
+    ),
+  ).resolves.toBeTruthy();
+  fireEvent.click(button("Cancel"));
+  await expect(
+    screen.findByText("No rights. It can’t do anything."),
+  ).resolves.toBeTruthy();
+
+  reply = SAVED;
+  fireEvent.click(button("Change rights of Books"));
+  expect(
+    screen
+      .getByRole("checkbox", { name: "Read accounting reports" })
+      .getAttribute("aria-checked"),
+  ).toBe("false");
+  fireEvent.click(button("Save rights"));
+  await waitFor(() => expect(sent).toHaveBeenCalledTimes(2));
+  expect(sent.mock.lastCall?.[1]).toMatchObject({ updatedAt: NEWER });
+});
+
+test("never takes half a date for no end", async () => {
+  show();
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Change rights of Books" }),
+  );
+
+  const lastDay = screen.getByLabelText<HTMLInputElement>(/^Last day/);
+  const half = vi.spyOn(lastDay.validity, "badInput", "get");
+  half.mockReturnValue(true);
+  type(/^Last day/, "");
+  expect(screen.getByText(/^Choose a complete date/)).toBeTruthy();
+  expect(screen.queryByText(/until you stop it/)).toBeNull();
+  fireEvent.click(button("Save rights"));
+  expect(document.activeElement).toBe(lastDay);
+  expect(sent).not.toHaveBeenCalled();
+
+  half.mockReturnValue(false);
+  fireEvent.blur(lastDay);
+  expect(screen.getByText(/, until you stop it\.$/)).toBeTruthy();
+  fireEvent.click(button("Save rights"));
+  await waitFor(() => expect(sent).toHaveBeenCalledOnce());
+  expect(sent.mock.lastCall?.[1]).toMatchObject({ expiresAt: null });
+});
+
+test("offers no right the person doesn't have", async () => {
+  rightsToGive = [];
+  show();
+  fireEvent.click(await screen.findByRole("button", { name: "New agent" }));
+  expect(
+    screen.getByText("You don’t have a right that agents can have."),
+  ).toBeTruthy();
+  expect(screen.queryByRole("checkbox")).toBeNull();
+});
+
+test("stops one agent, or every one, only after the person confirmed", async () => {
+  reply = (path) => {
+    const stops = path === "/stop" ? [BOOKS.id] : [BOOKS.id, BENS.id];
+
+    agents = [BOOKS, BENS, OLD].map((agent) => ({
+      ...agent,
+      isActive: agent.isActive && !stops.includes(agent.id),
+    }));
+
+    return SAVED();
+  };
+
+  show();
+  fireEvent.click(await screen.findByRole("button", { name: "Stop Books" }));
+  const one = screen.getByRole("alertdialog", { name: "Stop Books?" });
+  expect(sent).not.toHaveBeenCalled();
+  fireEvent.click(within(one).getByRole("button", { name: "Stop agent" }));
+  await waitFor(() =>
+    expect(sent).toHaveBeenCalledWith("/stop", {
+      agentId: BOOKS.id,
+      reason: null,
+    }),
+  );
+  await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+
+  fireEvent.click(button("Stop all agents"));
+  const all = screen.getByRole("alertdialog", { name: "Stop the one agent?" });
+  fireEvent.click(within(all).getByRole("button", { name: "Stop all agents" }));
+  await waitFor(() =>
+    expect(sent).toHaveBeenCalledWith("/stop-all", { reason: null }),
+  );
+  await expect(screen.findByText("No agent works now")).resolves.toBeTruthy();
+});
+
+test("keeps the question open and says why when stopping fails", async () => {
+  reply = () =>
+    Response.json(
+      { error: "Something else is changing this right now. Try again." },
+      { status: 409 },
+    );
+  show();
+  fireEvent.click(await screen.findByRole("button", { name: "Stop Books" }));
+  fireEvent.click(button("Stop agent"));
+  await expect(
+    screen.findByText("Something else is changing this right now. Try again."),
+  ).resolves.toBeTruthy();
+  expect(screen.getByRole("alertdialog")).toBeTruthy();
+});
+
+test("shows an agent's programs by their host first, and disconnects one or all of a program", async () => {
+  connections = [
+    PROGRAM,
+    {
+      ...PROGRAM,
+      id: BENS.id,
+      endedAt: PROGRAM.connectedAt,
+      endCause: "reuse",
+    },
+  ];
+  reply = (path) =>
+    Response.json(
+      path === "/programs/end"
+        ? { connections: 2, codes: 0 }
+        : { changed: true, endedAt: null, endCause: "person" },
+    );
+  show();
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Programs of Books" }),
+  );
+
+  const programs = await screen.findByRole("list", {
+    name: "Programs of Books",
+  });
+
+  const [live, ended] = within(programs).getAllByRole("listitem");
+  expect(live?.textContent).toMatch(
+    /^program\.exampleThe name it gives itself, which Core can’t check:Program/,
+  );
+  expect(live?.textContent).toContain(PROGRAM.clientId);
+  expect(live?.querySelector("bdi")?.textContent).toBe("Program");
+  expect(ended?.textContent).toContain("which can mean it was stolen");
+  expect(ended?.querySelector("button")).toBeNull();
+
+  fireEvent.click(button("Disconnect program.example"));
+  fireEvent.click(
+    within(screen.getByRole("alertdialog")).getByRole("button", {
+      name: "Disconnect",
+    }),
+  );
+  await waitFor(() =>
+    expect(sent).toHaveBeenCalledWith("/connections/end", {
+      connectionId: PROGRAM.id,
+    }),
+  );
+  await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+  fireEvent.click(button("Disconnect everywhere: program.example"));
+  fireEvent.click(
+    within(screen.getByRole("alertdialog")).getByRole("button", {
+      name: "Disconnect everywhere",
+    }),
+  );
+  await waitFor(() =>
+    expect(sent).toHaveBeenCalledWith("/programs/end", {
+      clientId: PROGRAM.clientId,
+    }),
+  );
+});
+
+test("marks partial history only when the server says it left connections out", async () => {
+  connections = [
+    PROGRAM,
+    ...Array.from({ length: 99 }, (_, index) => ({
+      ...PROGRAM,
+      id: `64000000-0000-4000-8000-0000000001${String(index).padStart(2, "0")}`,
+      endedAt: PROGRAM.connectedAt,
+      endCause: "person",
+    })),
+  ];
+  const client = await openBooksPrograms();
+  await screen.findByRole("list", { name: "Programs of Books" });
+  expect(screen.queryByRole("note")).toBeNull();
+
+  hasMore = true;
+  await client.invalidateQueries();
+  const note = await screen.findByRole("note");
+  expect(note.textContent).toBe(
+    "Showing 100 connections, with active ones first. Some connections that ended in the last 90 days aren’t shown.",
+  );
+  expect(button("Disconnect program.example")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Show more" })).toBeNull();
+
+  connectionFailure = 503;
+  await client.invalidateQueries();
+  await screen.findByText("The programs didn’t load");
+  expect(screen.queryByRole("note")).toBeNull();
+  expect(screen.queryByRole("button", { name: /^Disconnect/ })).toBeNull();
+});
+
+test("withdraws program details and controls when a reload is refused, then shows only the new result", async () => {
+  const client = await openBooksPrograms();
+  await screen.findByRole("button", { name: "Disconnect program.example" });
+  expect(client.getQueryData(connectionsKey(BOOKS.id))).toMatchObject({
+    connections: [PROGRAM],
+  });
+
+  connectionFailure = 403;
+  await client.invalidateQueries();
+  await screen.findByText("The programs didn’t load");
+  expect(screen.queryByText(PROGRAM.clientId)).toBeNull();
+  expect(screen.queryByRole("list", { name: "Programs of Books" })).toBeNull();
+  expect(screen.queryByRole("button", { name: /^Disconnect/ })).toBeNull();
+  expect(client.getQueryData(connectionsKey(BOOKS.id))).toBeUndefined();
+  expect(
+    screen.queryByText("No program is connected to this agent."),
+  ).toBeNull();
+
+  connectionFailure = null;
+  connections = [];
+  fireEvent.click(button("Try again"));
+  await expect(
+    screen.findByText("No program is connected to this agent."),
+  ).resolves.toBeTruthy();
+  expect(screen.queryByText("The programs didn’t load")).toBeNull();
+  expect(screen.queryByText(PROGRAM.clientId)).toBeNull();
+});
+
+test("closes an open disconnect question when the program list is refused", async () => {
+  const client = await openBooksPrograms();
+  fireEvent.click(
+    await screen.findByRole("button", {
+      name: "Disconnect everywhere: program.example",
+    }),
+  );
+  expect(
+    screen.getByRole("alertdialog", {
+      name: "Disconnect program.example everywhere?",
+    }),
+  ).toBeTruthy();
+
+  connectionFailure = 403;
+  await client.invalidateQueries();
+  await screen.findByText("The programs didn’t load");
+  expect(screen.queryByRole("alertdialog")).toBeNull();
+  expect(screen.queryByText(/program\.example/)).toBeNull();
+  expect(sent).not.toHaveBeenCalled();
+  await waitFor(() =>
+    expect(document.activeElement).toBe(button("Programs of Books")),
+  );
+
+  connectionFailure = null;
+  fireEvent.click(button("Try again"));
+  await screen.findByRole("button", { name: "Disconnect program.example" });
+  expect(screen.queryByRole("alertdialog")).toBeNull();
+});
+
+test("withdraws a previous empty result when the programs fail to reload", async () => {
+  connections = [];
+  const client = await openBooksPrograms();
+  await screen.findByText("No program is connected to this agent.");
+
+  connectionFailure = 503;
+  await client.invalidateQueries();
+  await screen.findByText("The programs didn’t load");
+  expect(
+    screen.queryByText("No program is connected to this agent."),
+  ).toBeNull();
+  expect(button("Try again")).toBeTruthy();
+});
+
+test("says that Core's own command line has no address to go by", async () => {
+  connections = [
+    {
+      ...PROGRAM,
+      clientId: "asym",
+      programHost: "asym",
+      programName: "asym",
+    },
+  ];
+  show();
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Programs of Books" }),
+  );
+
+  const programs = await screen.findByRole("list", {
+    name: "Programs of Books",
+  });
+
+  expect(programs.textContent).toMatch(
+    /^asymCore’s own command line\. It has no web address, so Core can’t check that it is the real one\.Read accounting reports/,
+  );
+});
+
+test("while connecting is off it makes no agent, and still stops what is there", async () => {
+  canConnect = false;
+  show();
+  await expect(
+    screen.findByText("Connecting programs is switched off"),
+  ).resolves.toBeTruthy();
+  expect(screen.queryByRole("button", { name: "New agent" })).toBeNull();
+  expect(button("Stop Books")).toBeTruthy();
+  expect(button("Stop all agents")).toBeTruthy();
+});
+
+test("says that the organization has all the agents it can have", async () => {
+  agents = Array.from({ length: 50 }, (_, index) => ({
+    ...BOOKS,
+    id: `62000000-0000-4000-8000-0000000001${String(index).padStart(2, "0")}`,
+    name: `Agent ${index}`,
+  }));
+  show();
+  await expect(
+    screen.findByText("Your organization has 50 agents"),
+  ).resolves.toBeTruthy();
+  expect(screen.queryByRole("button", { name: "New agent" })).toBeNull();
+  fireEvent.click(button("Show more"));
+  await expect(
+    screen.findByRole("listitem", { name: "Old" }),
+  ).resolves.toBeTruthy();
+});
+
+test("tells apart none yet, none working, a failed read and somebody who may not see it", async () => {
+  agents = [];
+  show();
+  await expect(screen.findByText("No agents yet")).resolves.toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Stop all agents" })).toBeNull();
+  cleanup();
+
+  agents = [OLD];
+  show();
+  await expect(screen.findByText("No agent works now")).resolves.toBeTruthy();
+  cleanup();
+
+  readable = false;
+  show();
+  await expect(
+    screen.findByText("The agents didn’t load"),
+  ).resolves.toBeTruthy();
+  readable = true;
+  fireEvent.click(button("Try again"));
+  await expect(screen.findByText("No agent works now")).resolves.toBeTruthy();
+  cleanup();
+
+  show(["accounting.view"]);
+  expect(
+    screen.getByText("Only an administrator can manage agents"),
+  ).toBeTruthy();
+  expect(fetch).not.toHaveBeenCalledWith(
+    "/api/admin/agents",
+    expect.anything(),
+  );
+});
+
+test.each(AGENT_CAPABILITIES)(
+  "says in its own words what %s lets an agent do",
+  (capability) => {
+    expect(hasOwnWords(capability)).toBe(true);
+  },
+);
