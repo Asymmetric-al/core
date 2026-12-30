@@ -362,9 +362,10 @@ Route files under `apps/admin/app/api/**/*.ts` must be **thin re-exports** to `@
 If Web Studio could not confirm a new page or menu, keep the same form open
 in the same organization. Before retrying a menu creation, **check Menus
 first** if the original attempt was at least 30 days ago or if the app
-rolled back to release 14. Without the original receipt or support for
-checking it, retrying can create a second menu. If you find the menu,
-open it instead of submitting the form again.
+rolled back to a release from 28 December 2026 or earlier. Those releases
+have no save receipts. Without the original receipt or support for checking it,
+retrying can create a second menu. If you find the menu, open it instead
+of submitting the form again.
 
 For a recent save on a version that supports receipts, check the connection
 and choose **Try again**. Web Studio checks the original request first.
