@@ -23,7 +23,7 @@
 --    nobody joins or leaves the case between the two, and openings do not wait
 --    for each other.
 --
--- Down: rollback_20270357366669_al2899_case_files.sql, which refuses while an
+-- Down: rollback_20270357366682_al2899_case_files.sql, which refuses while an
 -- upload or a kept file of this kind exists.
 --
 -- Recovery. The file is one transaction and is not written to run twice: a run
@@ -35,7 +35,7 @@
 -- Check ends
 -- Then follow the steps of docs/ops/release-job.md, "If the migration
 -- committed but its ledger row is missing", with this check and this file's
--- version, 20270357366669, in place of the section's own.
+-- version, 20270357366682, in place of the section's own.
 --
 
 BEGIN;
