@@ -185,15 +185,100 @@ function unwrap(expr: ts.Expression): ts.Expression {
   }
 }
 
-function isPortalPolicyRecordType(node: ts.Node): boolean {
+const PROJECTION_MODULES = new Set([
+  "packages/api/src/projection/portal",
+  "packages/api/src/projection/portal.ts",
+  "packages/api/src/projection",
+  "packages/api/src/projection/index",
+  "packages/api/src/projection/index.ts",
+  "@asym/api/projection/portal",
+  "@asym/api/projection",
+]);
+
+function isCanonicalProjectionModule(file: string, specifier: string): boolean {
+  if (PROJECTION_MODULES.has(specifier)) {
+    return true;
+  }
+
+  if (!specifier.startsWith(".")) {
+    return false;
+  }
+
+  const resolved = path.posix.normalize(
+    path.posix.join(path.posix.dirname(file), specifier),
+  );
+
+  return PROJECTION_MODULES.has(resolved);
+}
+
+function collectBindingNames(name: ts.BindingName, out: Set<string>) {
+  if (ts.isIdentifier(name)) {
+    out.add(name.text);
+
+    return;
+  }
+
+  for (const element of name.elements) {
+    if (ts.isBindingElement(element)) {
+      collectBindingNames(element.name, out);
+    }
+  }
+}
+
+function localDeclarationsOf(sf: ts.SourceFile): Set<string> {
+  const names = new Set<string>();
+
+  const visit = (node: ts.Node) => {
+    if (
+      (ts.isFunctionDeclaration(node) ||
+        ts.isFunctionExpression(node) ||
+        ts.isClassDeclaration(node) ||
+        ts.isClassExpression(node)) &&
+      node.name
+    ) {
+      names.add(node.name.text);
+    } else if (ts.isVariableDeclaration(node) || ts.isParameter(node)) {
+      collectBindingNames(node.name, names);
+    }
+
+    ts.forEachChild(node, visit);
+  };
+
+  visit(sf);
+
+  return names;
+}
+
+function isPortalPolicyRecordType(
+  node: ts.Node,
+  file: string,
+  imports: Imports,
+  localDecls: ReadonlySet<string>,
+): boolean {
+  const matchesCanonical = (
+    callee: ts.Expression,
+    expectedExport: "loadPortalFieldPolicy" | "projectPortalRow",
+  ) => {
+    if (!ts.isIdentifier(callee) || localDecls.has(callee.text)) {
+      return false;
+    }
+
+    const imported = imports.get(callee.text);
+
+    return (
+      imported !== undefined &&
+      imported.importedName === expectedExport &&
+      isCanonicalProjectionModule(file, imported.specifier)
+    );
+  };
+
   const parent = node.parent;
 
   if (ts.isCallExpression(parent)) {
     const callee = unwrap(parent.expression);
 
     return (
-      ts.isIdentifier(callee) &&
-      callee.text === "loadPortalFieldPolicy" &&
+      matchesCanonical(callee, "loadPortalFieldPolicy") &&
       parent.arguments[2] === node
     );
   }
@@ -211,9 +296,10 @@ function isPortalPolicyRecordType(node: ts.Node): boolean {
       ts.isCallExpression(obj.parent) &&
       obj.parent.arguments[0] === obj
     ) {
-      const callee = unwrap(obj.parent.expression);
-
-      return ts.isIdentifier(callee) && callee.text === "projectPortalRow";
+      return matchesCanonical(
+        unwrap(obj.parent.expression),
+        "projectPortalRow",
+      );
     }
   }
 
@@ -519,6 +605,7 @@ function factsOf(
   };
 
   let cached = 0;
+  const localDecls = localDeclarationsOf(sf);
 
   const visit = (node: ts.Node) => {
     const opens = opensCache(node);
@@ -565,7 +652,12 @@ function factsOf(
         text: node.text,
         whole:
           ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node),
-        policyRecordType: isPortalPolicyRecordType(node),
+        policyRecordType: isPortalPolicyRecordType(
+          node,
+          file,
+          imports,
+          localDecls,
+        ),
       });
     }
 
@@ -1173,7 +1265,27 @@ const FAILS: [string, string][] = [
   ],
   [
     "a parties literal in the wrong argument of loadPortalFieldPolicy",
-    'export const go = (db) => loadPortalFieldPolicy(db, "parties", "donors");',
+    'import { loadPortalFieldPolicy } from "../../packages/api/src/projection/portal";\nexport const go = (db) => loadPortalFieldPolicy(db, "parties", "donors");',
+  ],
+  [
+    "a parties literal passed to a locally defined loadPortalFieldPolicy",
+    'function loadPortalFieldPolicy(_a, _b, _c) { return null; }\nexport const go = (db) => loadPortalFieldPolicy(db, "missionary", "parties");',
+  ],
+  [
+    "a parties literal passed to a locally defined projectPortalRow",
+    'function projectPortalRow(_arg) { return null; }\nexport const go = () => projectPortalRow({ recordType: "parties" });',
+  ],
+  [
+    "a parties literal passed to loadPortalFieldPolicy imported from a non-canonical module",
+    'import { loadPortalFieldPolicy } from "./fake-portal";\nexport const go = (db) => loadPortalFieldPolicy(db, "missionary", "parties");',
+  ],
+  [
+    "a parties literal passed to a shadowed loadPortalFieldPolicy parameter",
+    'import { loadPortalFieldPolicy } from "../../packages/api/src/projection/portal";\nexport const go = (db, loadPortalFieldPolicy) => loadPortalFieldPolicy(db, "missionary", "parties");',
+  ],
+  [
+    "a parties literal passed to a shadowed projectPortalRow variable",
+    'import { projectPortalRow } from "../../packages/api/src/projection/portal";\nexport const go = () => { const projectPortalRow = () => null; return projectPortalRow({ recordType: "parties" }); };',
   ],
   ["a parties embed", 'const s = "parties(display_name)";'],
   [
@@ -1249,7 +1361,7 @@ const PASSES: [string, string][] = [
   ],
   [
     "field-policy lookup and projection for the parties record type",
-    'export const go = (db, p, a, r) => [loadPortalFieldPolicy(db, "missionary", "parties"), projectPortalRow({ surface: "missionary", recordType: "parties", purpose: "p", policies: p, assignment: a, readableFields: ["party_kind"], row: r })];',
+    'import { loadPortalFieldPolicy, projectPortalRow } from "../../packages/api/src/projection/portal";\nexport const go = (db, p, a, r) => [loadPortalFieldPolicy(db, "missionary", "parties"), projectPortalRow({ surface: "missionary", recordType: "parties", purpose: "p", policies: p, assignment: a, readableFields: ["party_kind"], row: r })];',
   ],
   [
     "a donor's own profile under donors",
