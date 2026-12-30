@@ -1044,14 +1044,33 @@ export function describeReplace(
         ]);
       });
 
+      const once = { requested: 1, fieldKeys: ["employer"] };
+
       it.each([
-        ["a replacement", "Southside", "replaced", true],
-        ["a replacement", "Southside", "added", false],
-        ["an added value", "", "added", true],
-        ["an added value", "", "replaced", false],
+        ["a replacement", "Southside", true, { ...once, did: ["replaced"] }],
+        ["a replacement", "Southside", false, { ...once, did: ["added"] }],
+        ["an added value", "", true, { ...once, did: ["added"] }],
+        ["an added value", "", false, { ...once, did: ["replaced"] }],
+        ["a replacement", "Southside", false, { requested: 1, did: ["added"] }],
+        [
+          "a replacement",
+          "Southside",
+          false,
+          {
+            requested: 2,
+            fieldKeys: ["employer", "employer"],
+            did: ["replaced", "replaced"],
+          },
+        ],
+        [
+          "a replacement",
+          "Southside",
+          false,
+          { ...once, requested: 2, did: ["replaced"] },
+        ],
       ] as const)(
-        "after the field became locked, recovers a lost reply about %s (now %j) that says %s only when that was asked",
-        async (_, employer, did, counts) => {
+        "after the field became locked, recovers a lost reply about %s (now %j): %s for the receipt %j",
+        async (_, employer, counts, receipt) => {
           r.people.know("Ana", { employer });
 
           const { id } = await r.plan([
@@ -1080,9 +1099,7 @@ export function describeReplace(
               ? {
                   outcome: "written",
                   personId: idOf("Ana"),
-                  requested: 1,
-                  fieldKeys: ["employer"],
-                  did: [did],
+                  ...receipt,
                 }
               : undefined;
           await recoverImport(r.world, r.s.planBox);
