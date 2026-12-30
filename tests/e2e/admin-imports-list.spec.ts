@@ -3,7 +3,7 @@ import { expect as baseExpect, test } from "@playwright/test";
 import type { Locator, Page } from "@playwright/test";
 
 import type { Seed } from "../unit/acceptance/issue-2562/list-world";
-import { openAs } from "./helpers/data-tools";
+import { openAs, setScenario } from "./helpers/data-tools";
 import type { Persona } from "./helpers/data-tools";
 import { hideNextDevOverlay } from "./helpers/next-dev-overlay";
 import { serveImports } from "./helpers/people-import";
@@ -393,6 +393,53 @@ test("gives a View holder the list and no action", async ({ page }) => {
     0,
   );
   await check(page, "empty-view");
+});
+
+test("#2579 tells an Admin alone that nobody who may review has clearance", async ({
+  page,
+}) => {
+  test.setTimeout(180_000);
+  await serve(page, "admin");
+
+  const notice = main(page)
+    .getByRole("alert")
+    .filter({ hasText: "Nobody with Data Tools Manage access has clearance." });
+
+  const show = async (persona: Persona, clearedManageHolder: boolean) => {
+    await setScenario(page, baseURL(), persona, { clearedManageHolder });
+    await page.goto(LIST);
+    await expect(count(page, "25 imports")).toBeVisible();
+  };
+
+  await show("admin", false);
+  await expect(notice).toContainText(
+    "Rows held for review may have nobody who can review them. Give clearance to somebody with Data Tools Manage access.",
+  );
+
+  for (const width of [1280, 768, 390, 320]) {
+    await page.setViewportSize({ width, height: 900 });
+    await check(page, `nobody-cleared-${width}`);
+  }
+
+  await page.locator("html").evaluate((html) => {
+    html.style.fontSize = "200%";
+  });
+  expect(
+    await notice.evaluate((node) => {
+      const { left, right } = node.getBoundingClientRect();
+
+      return (
+        left >= 0 &&
+        right <= document.documentElement.clientWidth &&
+        node.scrollWidth <= node.clientWidth
+      );
+    }),
+  ).toBe(true);
+
+  await show("admin", true);
+  await expect(notice).toHaveCount(0);
+  await show("manage", false);
+  await expect(notice).toHaveCount(0);
 });
 
 for (const [persona, starts] of [

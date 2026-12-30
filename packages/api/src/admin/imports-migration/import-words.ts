@@ -205,6 +205,12 @@ export const HELD_REVIEW_WORDS = {
   leftOut: "Left out by a reviewer",
 } as const;
 
+export const CLEARANCE_WORDS = {
+  happened: "Nobody with Data Tools Manage access has clearance.",
+  nextStep:
+    "Rows held for review may have nobody who can review them. Give clearance to somebody with Data Tools Manage access.",
+} as const;
+
 export const reviewUntil = (deadline: string) =>
   `These rows can be reviewed until ${deadline}. Rows that are still held then are left out.`;
 
