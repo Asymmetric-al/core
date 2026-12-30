@@ -4,7 +4,7 @@
 --   SELECT count(*) = 4 FROM pg_catalog.pg_constraint WHERE conrelid = 'public.parties'::regclass
 --     AND convalidated AND conname IN ('parties_lifecycle_status_check', 'parties_merged_into_fk',
 --       'parties_merged_into_kind_check', 'parties_merged_into_not_self_check');
--- Down: rollback_20270357472020_al2278_validate_party_rules.sql
+-- Down: rollback_20270357366704_al2278_validate_party_rules.sql
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';

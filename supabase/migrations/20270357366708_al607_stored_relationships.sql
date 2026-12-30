@@ -2,7 +2,7 @@
 -- Locks. The new foreign keys and tenant triggers briefly lock their parents.
 -- Recovery. A second run stops at CREATE FUNCTION (42723). Check for commit with
 --   SELECT to_regclass('public.crm_relationships') IS NOT NULL;
--- Down: rollback_20270357473000_al607_stored_relationships.sql before first use.
+-- Down: rollback_20270357366708_al607_stored_relationships.sql before first use.
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';

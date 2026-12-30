@@ -1,4 +1,4 @@
--- Down: rollback_20270357472100_al570_household_commands.sql
+-- Down: rollback_20270357366705_al570_household_commands.sql
 -- Recovery. A second run fails at CREATE FUNCTION (42723). Check for commit with
 --   SELECT EXISTS (SELECT FROM pg_catalog.pg_proc WHERE oid = pg_catalog.to_regprocedure('public.create_crm_household(uuid,uuid,jsonb)'));
 -- If present, reconcile the ledger. Otherwise retry the file.
