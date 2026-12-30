@@ -7,12 +7,12 @@ import type { JobAuthority } from "./acting-person";
 import { columnUseSchema } from "./column-use";
 import { readJobFile } from "./import-file-records";
 import {
-  answered,
+  preparationAnswer,
   readChunkSources,
   sourcesSchema,
   valueSchema,
 } from "./import-job-records";
-import type { Anchor, Reply } from "./import-job-records";
+import type { Anchor } from "./import-job-records";
 import { FILE_TYPES, mappingSchema } from "./import-records";
 import type { OutcomeCode } from "./outcome-codes";
 import type { GroupedRow } from "./plan-groups";
@@ -20,8 +20,6 @@ import { identifier } from "./telemetry";
 
 const count = z.int().nonnegative();
 const row = z.int().positive();
-
-const replacedSchema = z.object({ outcome: z.literal("replaced") });
 
 const jobSchema = z.object({
   outcome: z.literal("found"),
@@ -90,15 +88,6 @@ const finishedSchema = z.object({
   tenant_id: z.guid(),
   row_count: count,
 });
-
-const planAnswer = <Answer extends { readonly tenant_id: string }>(
-  schema: z.ZodType<Answer>,
-  reply: Reply,
-  tenantId: string,
-) =>
-  reply.error === null && replacedSchema.safeParse(reply.data).success
-    ? "replaced"
-    : answered(schema, reply, tenantId);
 
 type PlanChunk = z.output<typeof rowsSchema>;
 
@@ -179,8 +168,14 @@ function storedRow({ staged, group }: RecordedRow): Json {
 export async function readPlanJob(
   client: RpcClient,
   { tenantId, dispatchRequestId }: Anchor,
-): Promise<JobAuthority | "authority_lost" | "replaced" | undefined> {
-  const answer = planAnswer(
+): Promise<
+  | JobAuthority
+  | "organization_suspended"
+  | "authority_lost"
+  | "replaced"
+  | undefined
+> {
+  const answer = preparationAnswer(
     jobSchema,
     await client.rpc(
       "read_import_plan_job",
@@ -191,7 +186,11 @@ export async function readPlanJob(
     tenantId,
   );
 
-  if (answer === "authority_lost" || answer === "replaced") {
+  if (
+    answer === "authority_lost" ||
+    answer === "organization_suspended" ||
+    answer === "replaced"
+  ) {
     return answer;
   }
 
@@ -211,7 +210,7 @@ export const stopPlan = async (
   { tenantId, dispatchRequestId }: Anchor,
   code: OutcomeCode,
 ) =>
-  planAnswer(
+  preparationAnswer(
     doneSchema,
     await client.rpc(
       "stop_import_plan",
@@ -242,7 +241,7 @@ export function openPlanChunk(
 
   return {
     readEdits: async (afterRow: number, afterColumn: number) =>
-      planAnswer(
+      preparationAnswer(
         editsSchema,
         await client.rpc(
           "read_import_cell_edits",
@@ -256,21 +255,22 @@ export function openPlanChunk(
       ),
 
     readSource: async () =>
-      planAnswer(sourceSchema, await readChunk(), tenantId),
+      preparationAnswer(sourceSchema, await readChunk(), tenantId),
 
     readFile: async () => await readJobFile(client, anchor),
 
-    readRows: async () => planAnswer(rowsSchema, await readChunk(), tenantId),
+    readRows: async () =>
+      preparationAnswer(rowsSchema, await readChunk(), tenantId),
 
     readSources: async () =>
-      planAnswer(
+      preparationAnswer(
         sourcesSchema,
         await readChunkSources(client, anchor),
         tenantId,
       ),
 
     open: async (content: string) =>
-      planAnswer(
+      preparationAnswer(
         openedSchema,
         await client.rpc(
           "open_import_plan",
@@ -280,7 +280,7 @@ export function openPlanChunk(
       ),
 
     stage: async (firstPosition: number, rows: readonly FileRow[]) =>
-      planAnswer(
+      preparationAnswer(
         doneSchema,
         await client.rpc(
           "stage_import_plan_rows",
@@ -307,7 +307,7 @@ export function openPlanChunk(
       ),
 
     record: async (rows: readonly RecordedRow[]) =>
-      planAnswer(
+      preparationAnswer(
         doneSchema,
         await client.rpc(
           "record_import_plan_rows",
@@ -320,7 +320,7 @@ export function openPlanChunk(
       ),
 
     finish: async () =>
-      planAnswer(
+      preparationAnswer(
         finishedSchema,
         await client.rpc(
           "finish_import_plan",

@@ -4,7 +4,7 @@ import { ApiHttpError } from "../../shared/api-http-error";
 import type { SafeOutcome } from "../../shared/api-http-error";
 import type { StaffRefusal } from "../../identity/staff-refusal-codes";
 import { isText } from "../../shared/json-coerce";
-import { SIGNED_OUT } from "./data-tools-words";
+import { SIGNED_OUT, SUSPENDED_IMPORT } from "./data-tools-words";
 
 export interface Outcome {
   readonly status: number;
@@ -109,7 +109,7 @@ export const OUTCOMES = {
   },
   organization_suspended: {
     status: 403,
-    reason: "This import stopped because your ministry's access was suspended.",
+    reason: SUSPENDED_IMPORT,
     nextStep: "Check the import when your ministry has access again.",
   },
   authority_lost: {

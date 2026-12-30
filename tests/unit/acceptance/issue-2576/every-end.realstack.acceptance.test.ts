@@ -32,7 +32,24 @@ import {
   outbox,
   recover,
 } from "../issue-2547/harness";
-import { pressConfirm, stage, toReview, turnOn } from "../issue-2557/harness";
+import {
+  checkRows,
+  FILE,
+  MATCHES,
+  pressConfirm,
+  readImport,
+  readSentFile,
+  readWith,
+  saved,
+  sendFile,
+  stage,
+  start as startImport,
+  startCheck,
+  target,
+  toColumns,
+  toReview,
+  turnOn,
+} from "../issue-2557/harness";
 import { recordArgs } from "../issue-2557/job-scenarios";
 import {
   callAs,
@@ -379,6 +396,80 @@ describe.skipIf(!ADMIN_URL)("#2576 every end on a real database", () => {
         suspended ? "suspended" : "active",
       ]);
     };
+
+    it("names suspension during a row check and lets the same person check again", async () => {
+      const world = await makeWorld();
+      await turnOn(world);
+      const s = stage(world);
+      const mapped = await toColumns(s);
+
+      const confirmed = saved(
+        await s.commands.confirmColumns(s.caller(), {
+          ...target(mapped),
+          columns: MATCHES,
+        }),
+      );
+
+      await startCheck(s, target(confirmed));
+      await suspend(world, true);
+      const delivery = await drain(world.work, s.planJob, s.planBox);
+      await suspend(world, false);
+      expect
+        .soft(delivery)
+        .toMatchObject([
+          { outcome: "stopped", reason: "organization_suspended" },
+        ]);
+      await expect
+        .soft(s.queries.readImport(s.caller(), mapped.id))
+        .resolves.toMatchObject({
+          check: {
+            state: "stopped",
+            happened:
+              "This import stopped because your ministry's access was suspended.",
+            nextStep: "Check the rows again.",
+          },
+        });
+      const record = await readImport(s, mapped.id);
+      const retried = await checkRows(s, target(record));
+      expect(retried.plan).toBeDefined();
+    });
+
+    it("names suspension during a file read and lets the same person read again", async () => {
+      const world = await makeWorld();
+      await turnOn(world);
+      const s = stage(world);
+      const draft = await startImport(s);
+      const sent = await sendFile(s, target(draft), FILE);
+      await suspend(world, true);
+      const delivery = await readSentFile(s, sent);
+      await suspend(world, false);
+      expect
+        .soft(delivery)
+        .toMatchObject([
+          { outcome: "stopped", reason: "organization_suspended" },
+        ]);
+      await expect
+        .soft(s.queries.readImport(s.caller(), draft.id))
+        .resolves.toMatchObject({
+          prepared: {
+            file: {
+              state: "stopped",
+              readAgain: true,
+              advice: {
+                happened:
+                  "This import stopped because your ministry's access was suspended.",
+                nextStep: "Read the file again.",
+              },
+            },
+          },
+        });
+      saved(await readWith(s, await readImport(s, draft.id)));
+      await expect(
+        s.queries.readImport(s.caller(), draft.id),
+      ).resolves.toMatchObject({
+        prepared: { file: { state: "read" } },
+      });
+    });
 
     const queue = async (withDuplicate = false) => {
       const world = await makeWorld();

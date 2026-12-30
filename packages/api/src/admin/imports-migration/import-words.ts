@@ -7,6 +7,7 @@ import type {
 } from "@asym/lib/import/cells";
 
 import type { ColumnLabel, LeftOutReason } from "./column-labels";
+import { SUSPENDED_IMPORT } from "./data-tools-words";
 import { NAME_LENGTH } from "./import-name";
 import type {
   DuplicateKind,
@@ -251,6 +252,10 @@ export const CHANGE_WORDS = {
 } as const;
 
 export const CHECK_STOPPED_WORDS = {
+  organization_suspended: {
+    happened: SUSPENDED_IMPORT,
+    nextStep: "Check the rows again.",
+  },
   authority_lost: {
     happened: "The person who started this check no longer has permission.",
     nextStep: "Check the rows again.",
@@ -586,6 +591,10 @@ export const FILE_STATE_WORDS = {
 } as const;
 
 export const FILE_STOPPED_WORDS = {
+  organization_suspended: {
+    happened: SUSPENDED_IMPORT,
+    nextStep: "Read the file again.",
+  },
   file_being_checked: {
     happened: "The File safety check looked at this file again.",
     nextStep: "Read the file again.",

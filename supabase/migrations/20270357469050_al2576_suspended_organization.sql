@@ -14,6 +14,233 @@ BEGIN;
 SET LOCAL lock_timeout = '5s';
 SET LOCAL search_path = '';
 
+CREATE OR REPLACE FUNCTION tenant_guard.hold_import_file(p_tenant_id uuid, p_dispatch_request_id uuid, p_fencing_token bigint, p_needs_lease boolean, OUT outcome text, OUT upload public.imports_migration_uploads)
+ RETURNS record
+ LANGUAGE plpgsql
+ SET search_path TO ''
+AS $function$
+DECLARE
+  v_request public.workflow_dispatch_requests%ROWTYPE;
+  v_lease public.workflow_chunk_leases%ROWTYPE;
+  v_import public.imports_migration_imports%ROWTYPE;
+  v_actor_id uuid;
+  v_assignment_id uuid;
+  v_proved boolean;
+  v_suspended boolean;
+BEGIN
+  IF pg_catalog.current_setting('transaction_isolation') <> 'read committed' THEN
+    RAISE EXCEPTION 'read_committed_required' USING ERRCODE = '25001';
+  END IF;
+
+  SELECT r.*
+    INTO v_request
+    FROM public.workflow_dispatch_requests AS r
+   WHERE r.id = p_dispatch_request_id
+     AND r.tenant_id = p_tenant_id
+     FOR NO KEY UPDATE OF r;
+
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'imports: the dispatch request is not in the entered tenant'
+      USING ERRCODE = '42501';
+  END IF;
+
+  IF (v_request.workflow_name = 'workflows/chunk.requested'
+      AND v_request.subject_type = 'import_file'
+      AND v_request.subject_id ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$') IS NOT TRUE THEN
+    outcome := 'not_found';
+    RETURN;
+  END IF;
+
+  IF p_needs_lease IS NOT FALSE THEN
+    SELECT l.*
+      INTO v_lease
+      FROM public.workflow_chunk_leases AS l
+     WHERE l.tenant_id = p_tenant_id
+       AND l.subject_type = v_request.subject_type
+       AND l.subject_id = v_request.subject_id
+       AND l.plan_revision = (v_request.context ->> 'planRevision')::integer
+       AND l.chunk_key = (v_request.context ->> 'chunk')::integer
+       FOR UPDATE OF l;
+
+    -- A pre-claim stop (NULL) may not supersede an active attempt. A post-claim
+    -- stop or finish (true) must own that attempt. Reads and verdicts pass false.
+    IF p_needs_lease IS NULL THEN
+      IF v_lease.status = 'leased' AND v_lease.lease_expires_at > pg_catalog.clock_timestamp() THEN
+        outcome := 'replaced';
+        RETURN;
+      END IF;
+    ELSIF (v_lease.dispatch_request_id = p_dispatch_request_id
+        AND v_lease.fencing_token = p_fencing_token
+        AND v_lease.status = 'leased'
+        AND v_lease.lease_expires_at > pg_catalog.clock_timestamp()) IS NOT TRUE THEN
+      RAISE EXCEPTION 'workflow_chunk_lease_lost' USING ERRCODE = '55000';
+    END IF;
+  END IF;
+
+  -- A human command locks the organization and the assignment before the import, so this does too.
+  SELECT u.read_actor_id, u.read_assignment_id
+    INTO v_actor_id, v_assignment_id
+    FROM public.imports_migration_uploads AS u
+   WHERE u.tenant_id = p_tenant_id
+     AND u.environment = private.imports_environment()
+     AND u.id = v_request.subject_id::uuid;
+
+  v_suspended := private.share_lock_tenant(p_tenant_id) = 'suspended';
+  v_proved := NOT v_suspended AND tenant_guard.prove_live_assignment(p_tenant_id, v_actor_id, v_assignment_id, 'imports.prepare');
+
+  SELECT i.*
+    INTO v_import
+    FROM public.imports_migration_imports AS i
+    JOIN public.imports_migration_uploads AS u
+      ON u.tenant_id = i.tenant_id
+     AND u.environment = i.environment
+     AND u.import_id = i.id
+   WHERE i.tenant_id = p_tenant_id
+     AND i.environment = private.imports_environment()
+     AND u.id = v_request.subject_id::uuid
+     FOR UPDATE OF i;
+
+  IF NOT FOUND THEN
+    outcome := 'not_found';
+    RETURN;
+  END IF;
+
+  SELECT u.*
+    INTO STRICT upload
+    FROM public.imports_migration_uploads AS u
+   WHERE u.tenant_id = v_import.tenant_id
+     AND u.environment = v_import.environment
+     AND u.id = v_request.subject_id::uuid
+     FOR UPDATE OF u;
+
+  -- A returned row unpacks every value in it, and no caller needs the findings.
+  upload.header_reads := NULL;
+
+  outcome := CASE
+    WHEN (v_import.file_id = upload.id
+          AND v_import.confirmed_at IS NULL
+          AND upload.read_revision = (v_request.context ->> 'planRevision')::integer
+          AND upload.read_for::text = v_request.context ->> 'actorId'
+          AND upload.row_count IS NULL
+          AND upload.read_stopped IS NULL) IS TRUE THEN 'held'
+    ELSE 'replaced'
+  END;
+
+  IF outcome = 'held' AND v_proved IS NOT TRUE THEN
+    outcome := CASE WHEN v_suspended THEN 'organization_suspended' ELSE 'authority_lost' END;
+
+    UPDATE public.imports_migration_uploads AS u
+       SET read_stopped = outcome
+     WHERE u.tenant_id = upload.tenant_id
+       AND u.environment = upload.environment
+       AND u.id = upload.id
+       AND u.state IN ('waiting', 'clean');
+  END IF;
+END;
+$function$;
+
+CREATE OR REPLACE FUNCTION tenant_guard.hold_import_plan(p_tenant_id uuid, p_dispatch_request_id uuid, p_fencing_token bigint, p_needs_lease boolean, OUT outcome text, OUT import public.imports_migration_imports, OUT lease public.workflow_chunk_leases)
+ RETURNS record
+ LANGUAGE plpgsql
+ SET search_path TO ''
+AS $function$
+DECLARE
+  v_request public.workflow_dispatch_requests%ROWTYPE;
+  v_actor_id uuid;
+  v_assignment_id uuid;
+  v_proved boolean;
+  v_suspended boolean;
+BEGIN
+  IF pg_catalog.current_setting('transaction_isolation') <> 'read committed' THEN
+    RAISE EXCEPTION 'read_committed_required' USING ERRCODE = '25001';
+  END IF;
+
+  SELECT r.*
+    INTO v_request
+    FROM public.workflow_dispatch_requests AS r
+   WHERE r.id = p_dispatch_request_id
+     AND r.tenant_id = p_tenant_id
+     FOR NO KEY UPDATE OF r;
+
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'imports: the dispatch request is not in the entered tenant'
+      USING ERRCODE = '42501';
+  END IF;
+
+  IF (v_request.workflow_name = 'workflows/chunk.requested'
+      AND v_request.subject_type = 'import_plan'
+      AND v_request.subject_id ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$') IS NOT TRUE THEN
+    outcome := 'not_found';
+    RETURN;
+  END IF;
+
+  IF p_needs_lease IS NOT FALSE THEN
+    SELECT l.*
+      INTO lease
+      FROM public.workflow_chunk_leases AS l
+     WHERE l.tenant_id = p_tenant_id
+       AND l.subject_type = v_request.subject_type
+       AND l.subject_id = v_request.subject_id
+       AND l.plan_revision = (v_request.context ->> 'planRevision')::integer
+       AND l.chunk_key = (v_request.context ->> 'chunk')::integer
+       FOR UPDATE OF l;
+
+    IF (lease.dispatch_request_id = p_dispatch_request_id
+        AND lease.fencing_token = p_fencing_token
+        AND lease.status = 'leased'
+        AND lease.lease_expires_at > pg_catalog.clock_timestamp()) IS NOT TRUE THEN
+      RAISE EXCEPTION 'workflow_chunk_lease_lost' USING ERRCODE = '55000';
+    END IF;
+
+    IF lease.chunk_size IS NULL THEN
+      RAISE EXCEPTION 'imports: the chunk has no size' USING ERRCODE = '22023';
+    END IF;
+  END IF;
+
+  -- A human command locks the organization and the assignment before the import, so this does too.
+  SELECT i.checking_actor_id, i.checking_assignment_id
+    INTO v_actor_id, v_assignment_id
+    FROM public.imports_migration_imports AS i
+   WHERE i.tenant_id = p_tenant_id
+     AND i.environment = private.imports_environment()
+     AND i.id = v_request.subject_id::uuid;
+
+  v_suspended := private.share_lock_tenant(p_tenant_id) = 'suspended';
+  v_proved := NOT v_suspended AND tenant_guard.prove_live_assignment(p_tenant_id, v_actor_id, v_assignment_id, 'imports.prepare');
+
+  SELECT i.*
+    INTO import
+    FROM public.imports_migration_imports AS i
+   WHERE i.tenant_id = p_tenant_id
+     AND i.environment = private.imports_environment()
+     AND i.id = v_request.subject_id::uuid
+     FOR UPDATE OF i;
+
+  IF NOT FOUND THEN
+    outcome := 'not_found';
+    RETURN;
+  END IF;
+
+  outcome := CASE
+    WHEN (import.checking_revision = (v_request.context ->> 'planRevision')::integer
+          AND import.checking_profile_id::text = v_request.context ->> 'actorId'
+          AND import.checking_stopped IS NULL) IS TRUE THEN 'held'
+    ELSE 'replaced'
+  END;
+
+  IF outcome = 'held' AND v_proved IS NOT TRUE THEN
+    outcome := CASE WHEN v_suspended THEN 'organization_suspended' ELSE 'authority_lost' END;
+
+    UPDATE public.imports_migration_imports AS i
+       SET checking_stopped = outcome,
+           updated_at = pg_catalog.clock_timestamp()
+     WHERE i.tenant_id = import.tenant_id
+       AND i.environment = import.environment
+       AND i.id = import.id;
+  END IF;
+END;
+$function$;
+
 CREATE OR REPLACE FUNCTION tenant_guard.hold_import(p_tenant_id uuid, p_dispatch_request_id uuid, p_fencing_token bigint, p_needs_lease boolean, OUT outcome text, OUT import public.imports_migration_imports, OUT lease public.workflow_chunk_leases)
  RETURNS record
  LANGUAGE plpgsql

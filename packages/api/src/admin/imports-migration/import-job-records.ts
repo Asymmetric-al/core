@@ -356,6 +356,24 @@ export function answered<Answer extends { readonly tenant_id: string }>(
   return answer;
 }
 
+const preparationStopped = z.object({
+  outcome: z.enum(["replaced", "organization_suspended"]),
+});
+
+export function preparationAnswer<
+  Answer extends { readonly tenant_id: string },
+>(schema: z.ZodType<Answer>, reply: Reply, tenantId: string) {
+  if (reply.error === null) {
+    const stopped = preparationStopped.safeParse(reply.data);
+
+    if (stopped.success) {
+      return stopped.data.outcome;
+    }
+  }
+
+  return answered(schema, reply, tenantId);
+}
+
 const answeredOrEnded = <Answer extends { readonly tenant_id: string }>(
   schema: z.ZodType<Answer>,
   reply: Reply,

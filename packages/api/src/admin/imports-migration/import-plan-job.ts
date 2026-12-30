@@ -145,17 +145,17 @@ const factsOf = (work: ActingWork, { personId }: AccessSubject) =>
     chunk: work.chunk,
   }) satisfies SafeFacts;
 
-type Ended = "authority_lost" | "replaced";
+type Ended = "authority_lost" | "organization_suspended" | "replaced";
 
 export const isOver = <Answer>(
   answer: Answer,
 ): answer is Extract<Answer, Ended> =>
-  answer === "authority_lost" || answer === "replaced";
+  answer === "authority_lost" ||
+  answer === "organization_suspended" ||
+  answer === "replaced";
 
 export const endedPart = (ended: Ended, { personId }: AccessSubject) =>
-  ended === "authority_lost"
-    ? { stopped: ended, actorId: personId }
-    : NOTHING_LEFT;
+  ended === "replaced" ? NOTHING_LEFT : { stopped: ended, actorId: personId };
 
 export async function usable<Answer>(
   work: ActingWork,
@@ -659,7 +659,9 @@ export function createImportPlanJob({
   const authorities = async (
     client: Parameters<typeof readPlanJob>[0],
     ref: Parameters<typeof readPlanJob>[1],
-  ): Promise<JobAuthority | "authority_lost" | undefined> => {
+  ): Promise<
+    JobAuthority | "authority_lost" | "organization_suspended" | undefined
+  > => {
     const job = await readPlanJob(client, ref);
 
     return job === "replaced" ? undefined : job;
@@ -697,8 +699,11 @@ export function createImportPlanJob({
         return { proceed: false, reason: "changed_elsewhere" };
       }
 
-      if (waiting === "authority_lost") {
-        return { proceed: false, reason: "authority_lost" };
+      if (
+        waiting === "authority_lost" ||
+        waiting === "organization_suspended"
+      ) {
+        return { proceed: false, reason: waiting };
       }
 
       if (owners === undefined) {
