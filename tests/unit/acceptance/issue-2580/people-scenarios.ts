@@ -607,8 +607,25 @@ export function describeImportPeople(
 
         s.answers.peopleOf = () => ({ sight: "hidden" });
         await without();
-        s.answers.peopleOf = () => ({ sight: "seen", path: "//example.org" });
-        await without();
+
+        for (const path of [
+          "//example.org",
+          "/\\example.org",
+          "https://core.example/crm/people",
+          "crm/people",
+          `/${world.B}/crm/people?import=${id}`,
+          `/${world.B}~finance/crm/people?import=${id}`,
+          `/${world.A}/crm/people?import=${id}`,
+          `/${world.A}?import=${id}`,
+          `/${world.B.toUpperCase()}/crm/people`,
+          `/./${world.B}/crm/people`,
+          `/%7Efinance/crm/people`,
+          `/~finance/crm/people`,
+        ]) {
+          s.answers.peopleOf = () => ({ sight: "seen", path });
+          await without();
+        }
+
         s.answers.peopleOf = () => {
           throw new Error("The People list is away");
         };

@@ -492,19 +492,35 @@ export function describeResultsDownload(
         ]);
       });
 
-      it("never lead out of Asym", async () => {
-        const id = await two();
-        s.answers.personLink = () => ({
-          sight: "seen",
-          path: "//evil.example/crm",
-        });
+      it.each(
+        [
+          "//evil.example/crm",
+          "https://core.example/crm/people/1",
+          "/OTHER/crm/people/1",
+          "/OTHER~finance/crm/people/1",
+          "/OWN~finance/crm/people/1",
+          "/~finance/crm/people/1",
+        ].flatMap((path) =>
+          (["csv", "xlsx"] as const).map((form) => ({ path, form })),
+        ),
+      )(
+        "break the $form file when an owner gives $path",
+        async ({ path, form }) => {
+          const id = await two();
 
-        const { bytes } = await collectUntilFailure(
-          await results.opened(s, id),
-        );
+          s.answers.personLink = () => ({
+            sight: "seen",
+            path: path.replace("OWN", world.A).replace("OTHER", world.B),
+          });
 
-        expect(bytes).toHaveLength(0);
-      });
+          const { bytes, error } = await collectUntilFailure(
+            await results.opened(s, id, { changes: { form } }),
+          );
+
+          expect(error).toBeInstanceOf(Error);
+          expect(form === "csv" ? bytes : "").toHaveLength(0);
+        },
+      );
 
       it("have no column without a configured address", async () => {
         const id = await two();

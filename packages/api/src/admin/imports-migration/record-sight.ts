@@ -1,3 +1,7 @@
+import {
+  decodedOnce,
+  startsWithOrganizationId,
+} from "@asym/auth/tenant-address";
 import { z } from "zod";
 
 import type { AccessSubject } from "./data-tools-access";
@@ -61,10 +65,27 @@ export const seesMatch = (
   sights: Sights,
 ): boolean => id === null || sights.get(id)?.sight === "seen";
 
+const HERE = "https://asym.invalid";
+
+function isPathInAsym(path: string): boolean {
+  if (!path.startsWith("/") || !URL.canParse(path, HERE)) {
+    return false;
+  }
+
+  const { origin, pathname } = new URL(path, HERE);
+
+  return (
+    origin === HERE &&
+    [pathname, decodedOnce(pathname)].every(
+      (form) => !/^\/[/\\~]/.test(form) && !startsWithOrganizationId(form),
+    )
+  );
+}
+
 export const linkSchema = z.discriminatedUnion("sight", [
   z.object({
     sight: z.literal("seen"),
-    path: z.string().regex(/^\/(?![/\\])/),
+    path: z.string().refine(isPathInAsym),
   }),
   z.object({ sight: z.literal("hidden") }),
 ]);
