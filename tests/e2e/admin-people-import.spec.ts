@@ -2543,7 +2543,9 @@ for (const width of [1280, 768, 390]) {
       page.getByText(/^Maria Lopez changed this at \d{2}:\d{2}\.$/),
     ).toBeVisible();
     await expect(
-      page.getByText("Your choices are still here, but they aren't saved."),
+      page
+        .getByRole("alert")
+        .getByText("Your choices are still here, but they aren't saved."),
     ).toBeVisible();
     await expect(useAs(page, "First name")).toBeChecked();
     await expect(useAs(page, "Last name")).toBeChecked();
