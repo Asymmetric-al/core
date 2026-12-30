@@ -310,7 +310,7 @@ describe("deepFreeze", () => {
 });
 
 describe("capabilityRegistryRows", () => {
-  it("seeds no grant row for staff without a subrole, nor for a donor (D-18, AL-2678 WP5 rest: member:missionary holds missionary_partners)", () => {
+  it("seeds no grant row for staff without a subrole, nor for a donor (D-18, AL-2678 WP5 rest: member:missionary holds missionary_partners; AL-1137: and missionary_support)", () => {
     const { roleGrants } = capabilityRegistryRows();
     const subjects = new Set(roleGrants.map((row) => row.subject));
     expect([...subjects].sort()).toEqual([
