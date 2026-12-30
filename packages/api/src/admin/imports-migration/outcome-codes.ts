@@ -5,6 +5,7 @@ import type { SafeOutcome } from "../../shared/api-http-error";
 import type { StaffRefusal } from "../../identity/staff-refusal-codes";
 import { isText } from "../../shared/json-coerce";
 import { SIGNED_OUT, SUSPENDED_IMPORT } from "./data-tools-words";
+import { HELD_ROW_REFUSALS } from "./import-words";
 
 export interface Outcome {
   readonly status: number;
@@ -440,6 +441,14 @@ export const OUTCOMES = {
     status: 404,
     reason: "We couldn't find this row.",
     nextStep: "Reload this page to see the rows you can review.",
+  },
+  held_row_has_closed_column: {
+    status: 403,
+    ...HELD_ROW_REFUSALS.held_row_has_closed_column,
+  },
+  held_row_cannot_be_used: {
+    status: 409,
+    ...HELD_ROW_REFUSALS.held_row_cannot_be_used,
   },
   held_row_already_reviewed: {
     status: 409,

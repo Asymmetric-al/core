@@ -81,6 +81,12 @@ export const editRefusalAnswer = z.object({
 
 export type SavedAnswer = z.output<typeof savedAnswer>;
 
+export const broughtInAnswer = savedAnswer.extend({
+  refused: z.array(row).default([]),
+});
+
+export type BroughtInAnswer = z.output<typeof broughtInAnswer>;
+
 export const confirmedAnswer = savedAnswer.extend({ started: z.boolean() });
 
 export type ConfirmedAnswer = z.output<typeof confirmedAnswer>;
@@ -478,6 +484,18 @@ export const heldRowsAnswer = z.object({
     z.object({
       row,
       cells: z.array(cellSchema),
+      choices: z.array(z.enum(["bring_in", "leave_out"])).default([]),
+      changes: rowChanges.unwrap().default([]),
+      notes: z.array(z.string()).default([]),
+      replaces: count.default(0),
+      previewId: z
+        .string()
+        .regex(/^[a-f0-9]{64}$/u)
+        .optional(),
+      open: z.enum(["own", "other"]).optional(),
+      blocked: z
+        .enum(["held_row_has_closed_column", "held_row_cannot_be_used"])
+        .optional(),
       person: z.object({
         label: z.string(),
         now: z.array(
@@ -492,6 +510,8 @@ export const heldRowsAnswer = z.object({
 });
 
 export type HeldRowsAnswer = z.output<typeof heldRowsAnswer>;
+
+export type HeldRowsResponse = z.input<typeof heldRowsAnswer>;
 
 export const sharedAddressSchema = z.object({
   ownGroup: groupSchema,
