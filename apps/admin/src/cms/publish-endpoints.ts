@@ -5,6 +5,9 @@ import { pictureRefusal } from "@asym/api/cms/media/picture-use";
 import {
   fulfilSitePublish,
   PictureRefusalError,
+  PUBLISH_CODES,
+  PUBLISH_REVOKED,
+  PUBLISH_UNKNOWN,
 } from "@asym/api/cms/publish/fulfil";
 import {
   readBlockedPagePictures,
@@ -350,6 +353,7 @@ function publishConflict(
 function publishWaitExpired() {
   return json(
     {
+      code: PUBLISH_CODES.busy,
       error:
         "Somebody else is publishing on this website or changing a worker's record. Nothing was published. Try again.",
     },
@@ -407,6 +411,23 @@ function mapRpcError(
     sources,
   );
 
+  if (sources && error.code === "42501" && error.hint === "site_unavailable") {
+    return json(
+      { code: PUBLISH_CODES.missingOrOutsideScope, error: message },
+      403,
+    );
+  }
+
+  if (
+    sources &&
+    error.code === "42501" &&
+    !error.hint &&
+    !error.details &&
+    !error.detail
+  ) {
+    return json({ code: PUBLISH_CODES.revoked, error: PUBLISH_REVOKED }, 403);
+  }
+
   if (error.code === "42501") {
     return json({ error: message }, 403);
   }
@@ -420,7 +441,17 @@ function mapRpcError(
   }
 
   if (error.code === "P0002") {
-    return json({ error: message }, 404);
+    return json(
+      {
+        code: sources ? PUBLISH_CODES.missingOrOutsideScope : undefined,
+        error: message,
+      },
+      404,
+    );
+  }
+
+  if (sources && (error.code === "40001" || error.code === "55006")) {
+    return json({ code: PUBLISH_CODES.busy, error: message }, 409);
   }
 
   if (
@@ -431,7 +462,13 @@ function mapRpcError(
     return json({ error: message }, 409);
   }
 
-  return json({ error: "Could not complete request; retry safely." }, 503);
+  return json(
+    {
+      code: sources ? PUBLISH_CODES.unknown : undefined,
+      error: "Could not complete request; retry safely.",
+    },
+    503,
+  );
 }
 
 function mapReadRefusal(
@@ -443,12 +480,19 @@ function mapReadRefusal(
 ): Response {
   switch (reason) {
     case "page_not_found": {
-      return json({ error: "Page version not found on this website." }, 404);
+      return json(
+        {
+          code: PUBLISH_CODES.missingOrOutsideScope,
+          error: "Page version not found on this website.",
+        },
+        404,
+      );
     }
 
     case "page_version_moved": {
       return json(
         {
+          code: PUBLISH_CODES.stale,
           error:
             "This page changed since you opened it. Reload the latest draft before publishing.",
         },
@@ -457,12 +501,19 @@ function mapReadRefusal(
     }
 
     case "navigation_not_found": {
-      return json({ error: "Navigation menu not found on this website." }, 404);
+      return json(
+        {
+          code: PUBLISH_CODES.missingOrOutsideScope,
+          error: "Navigation menu not found on this website.",
+        },
+        404,
+      );
     }
 
     case "navigation_moved": {
       return json(
         {
+          code: PUBLISH_CODES.stale,
           error:
             "This navigation menu changed since you opened it. Reload before publishing.",
         },
@@ -491,10 +542,7 @@ const resultBody = z
   .refine((value) => !value.replacementReleaseId || value.withdrawal === true);
 
 function unconfirmed() {
-  return json(
-    { error: "We couldn't confirm the result. Please try again." },
-    503,
-  );
+  return json({ code: PUBLISH_CODES.unknown, error: PUBLISH_UNKNOWN }, 503);
 }
 
 function resultError(error: { code?: string; hint?: string | null }) {
@@ -502,7 +550,10 @@ function resultError(error: { code?: string; hint?: string | null }) {
     return (
       databaseStaffRefusal(error) ??
       json(
-        { error: "You no longer have permission to check this publication." },
+        {
+          code: PUBLISH_CODES.revoked,
+          error: "You no longer have permission to check this publication.",
+        },
         403,
       )
     );
@@ -617,7 +668,7 @@ async function previousReceipt(
       receipt.data.siteId === confirmation.siteId &&
       receipt.data.tenantId === session.tenantId &&
       receipt.data.alreadyFulfilled
-      ? json(receipt.data)
+      ? json({ ...receipt.data, code: PUBLISH_CODES.replay })
       : unconfirmed();
   } catch {
     return unconfirmed();
@@ -638,7 +689,16 @@ function publishHandler({
   find,
 }: typeof publishPorts): Endpoint["handler"] {
   return async (req): Promise<Response> => {
-    const actor = requirePublishingActor(req);
+    const actor = readPublishingActor(req);
+
+    if (!actor) {
+      if (!req.user) {
+        throw new Forbidden(req.t);
+      }
+
+      return json({ code: PUBLISH_CODES.revoked, error: PUBLISH_REVOKED }, 403);
+    }
+
     const body = await readPayloadJsonBody(req, publishBodySchema, json);
 
     if (!body.ok) {
@@ -649,7 +709,10 @@ function publishHandler({
     const locale = body.value.locale || "en";
 
     if (outsideWebsite(actor, siteId)) {
-      return webStudioRefusalResponse("site_mismatch");
+      return webStudioRefusalResponse(
+        "site_mismatch",
+        PUBLISH_CODES.missingOrOutsideScope,
+      );
     }
 
     if (!page && !navigation) {
@@ -1032,13 +1095,14 @@ function publishHandler({
 
         return json(
           {
+            code: error.code,
             error: prefixItemSource(error.message, error.code, verifiedSources),
           },
           error.status,
         );
       }
 
-      return json({ error: "Publish fulfillment failed." }, 500);
+      return json({ code: PUBLISH_CODES.unknown, error: PUBLISH_UNKNOWN }, 500);
     }
   };
 }
