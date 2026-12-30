@@ -571,9 +571,10 @@ test("cancelling a stale detail read cannot restore the old source before the re
     }),
   );
   await act(async () => detail.resolve(Response.json({ conversation })));
+  const retry = await next.findByRole("button", { name: "Read again" });
   expect(next.queryByText(/Current inbox: Donor care/)).toBeNull();
   expect(next.queryByRole("combobox")).toBeNull();
-  fireEvent.click(next.getByRole("button", { name: "Read again" }));
+  fireEvent.click(retry);
   await next.findByText(/Current inbox: Receipts/);
   expect(move).toHaveBeenCalledOnce();
 });
