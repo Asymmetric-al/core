@@ -1128,22 +1128,52 @@ BEGIN
 END $patch$;
 
 -- The job that writes the rows proves the file by its digest. Direct replies leave it out.
-DO $patch$
+CREATE OR REPLACE FUNCTION tenant_guard.read_import_job(p_tenant_id uuid, p_dispatch_request_id uuid)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = ''
+AS $function$
 DECLARE
-  v_old CONSTANT text := $sql$tenant_guard.describe_import_upload(v_import.tenant_id, v_import.file_id)$sql$;
-  v_new CONSTANT text := v_old || $sql$ || (
+  v_held record;
+  v_import public.imports_migration_imports%ROWTYPE;
+BEGIN
+  PERFORM tenant_guard.enter(p_tenant_id);
+
+  v_held := tenant_guard.hold_import(p_tenant_id, p_dispatch_request_id, NULL, false);
+
+  IF v_held.outcome NOT IN ('held', 'authority_lost', 'ended') THEN
+    RETURN pg_catalog.jsonb_build_object('outcome', v_held.outcome);
+  END IF;
+
+  v_import := v_held.import;
+
+  RETURN pg_catalog.jsonb_build_object(
+    'outcome', CASE WHEN v_held.outcome = 'held' OR v_import.status = 'stopping' THEN 'found'
+                    ELSE v_held.outcome END,
+    'is_stopping', v_import.status = 'stopping',
+    'tenant_id', v_import.tenant_id,
+    'import_id', v_import.id,
+    'kind', v_import.kind,
+    'plan_revision', v_import.plan_revision,
+    'acting_profile_id', v_import.acting_profile_id,
+    'acting_needs', v_import.acting_needs,
+    'profile_id', v_import.profile_id,
+    'profile_version', v_import.profile_version,
+    'waiting', CASE WHEN v_import.status = 'waiting_to_start' THEN (
+      SELECT pg_catalog.jsonb_build_object(
+               'upload', tenant_guard.describe_import_upload(v_import.tenant_id, v_import.file_id) || (
                  SELECT pg_catalog.jsonb_build_object('file_sha256', u.file_sha256, 'column_ends', u.column_ends)
                    FROM public.imports_migration_uploads AS u
                   WHERE u.tenant_id = v_import.tenant_id AND u.environment = v_import.environment
-                    AND u.import_id = v_import.id AND u.id = v_import.file_id)$sql$;
-  v_body text;
-BEGIN
-  v_body := pg_catalog.pg_get_functiondef('tenant_guard.read_import_job(uuid,uuid)'::regprocedure);
-  IF length(v_body) - length(replace(v_body, v_old, '')) <> length(v_old) THEN
-    RAISE EXCEPTION 'Unexpected definition of tenant_guard.read_import_job(uuid,uuid)';
-  END IF;
-  EXECUTE replace(v_body, v_old, v_new);
-END $patch$;
+                    AND u.import_id = v_import.id AND u.id = v_import.file_id),
+               'mapping_version', v_import.mapping_version, 'content', p.content,
+               'is_out_of_date',
+               (v_import.plan_started_at >= pg_catalog.clock_timestamp() - interval '24 hours') IS NOT TRUE)
+        FROM public.imports_migration_plan_revisions AS p
+       WHERE p.tenant_id = v_import.tenant_id
+         AND p.environment = v_import.environment
+         AND p.import_id = v_import.id
+         AND p.revision = v_import.plan_revision) END);
+END;
+$function$;
 
 RESET ROLE;
 REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;

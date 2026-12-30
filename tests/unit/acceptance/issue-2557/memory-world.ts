@@ -2895,7 +2895,10 @@ export function memoryWorld(
 
     return {
       ...file,
-      file: file.file && storedFile(file.file),
+      file:
+        file.file === undefined || file.file === null
+          ? null
+          : storedFile(file.file),
       file_name: stored.row.file_name,
       mapping: info.mapping ?? null,
       restrictions: stored.mappings

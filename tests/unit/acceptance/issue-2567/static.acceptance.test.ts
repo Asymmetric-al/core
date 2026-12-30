@@ -1,7 +1,8 @@
 import { readFileSync, readdirSync } from "node:fs";
 import { expect, test } from "vitest";
+
+import { discoverProgramSuites } from "../../../../scripts/github/run-realstack-shard.mjs";
 import { DOMAIN } from "../shared/phase-30-sources";
-import { expectRealstackStep } from "../shared/realstack-step";
 
 const files = readdirSync(DOMAIN).filter((file) => file.endsWith(".ts"));
 
@@ -32,13 +33,10 @@ test("#2567 uses the clean-file reader and existing review pages as the only cel
   expect(readers(/imports_migration_staged_rows/u)).toEqual([]);
 });
 
-test("#2567 runs the real correction contract in migrate", () => {
-  expect(
-    readFileSync(".github/workflows/ci-integration.yml", "utf-8"),
-  ).toContain("issue-2567/corrections.realstack.acceptance.test.ts");
-  expectRealstackStep("Verify tenant isolation (real stack)", [
+test("#2567 runs the real correction contract in a database job", () => {
+  expect(discoverProgramSuites()).toContain(
     "tests/unit/acceptance/issue-2567/corrections.realstack.acceptance.test.ts",
-  ]);
+  );
 });
 
 test("#2567 writes only with the shared workbook writer and reads guarded review rows", () => {

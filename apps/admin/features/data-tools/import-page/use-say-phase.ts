@@ -68,12 +68,11 @@ export function useSayPhase(view: ImportAnswer | undefined) {
   });
 
   useLayoutEffect(() => {
-    if (phase === undefined || phase === said.current) {
-      return;
-    }
-
     const controller = new AbortController();
-    say(phase, controller.signal);
+
+    if (phase !== undefined && phase !== said.current) {
+      say(phase, controller.signal);
+    }
 
     return () => controller.abort();
   }, [phase]);
