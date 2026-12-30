@@ -235,10 +235,14 @@ export async function readMissionary(
     },
   );
 
+  if (error) {
+    throw new Error("Core could not check the missionary.");
+  }
+
   const parsed = missionaryRows.safeParse(data);
 
-  if (error || !parsed.success) {
-    throw new APIError(TEMPLATE_UNAVAILABLE, 503);
+  if (!parsed.success) {
+    throw new APIError(TEMPLATE_UNAVAILABLE, 409);
   }
 
   const row = parsed.data.find(
@@ -276,10 +280,14 @@ export async function readFund(
     p_fund_id: target,
   });
 
+  if (error) {
+    throw new Error("Core could not check the fund.");
+  }
+
   const parsed = fundRows.safeParse(data);
 
-  if (error || !parsed.success) {
-    throw new APIError(TEMPLATE_UNAVAILABLE, 503);
+  if (!parsed.success) {
+    throw new APIError(TEMPLATE_UNAVAILABLE, 409);
   }
 
   const row = parsed.data.find(

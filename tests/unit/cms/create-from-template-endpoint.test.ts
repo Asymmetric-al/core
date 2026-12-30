@@ -10,6 +10,7 @@ import {
   isString,
   isJsonBodyRecord,
 } from "../../../apps/admin/lib/value-guards";
+import { saveRetryDelay } from "../../../apps/admin/src/cms-ui/web-studio/shell/web-studio-save-status";
 
 const USER = "00000000-0000-4000-8000-0000000000a1";
 const TENANT = "00000000-0000-0000-0000-000000000001";
@@ -395,21 +396,26 @@ describe("test 10: starters in code and the create-from-template endpoint", () =
     { starterKey: "missionary-giving", missionaryId: MISSIONARY },
     { starterKey: "project", fundId: FUND },
   ])("$starterKey", (input) => {
-    it.each(["missing", "incompatible"] as const)(
-      "refuses the %s owner response even after a successful gallery check",
-      async (fault) => {
-        supabase.fault = fault;
-        const result = await respond({ body: input });
-        expect(result.status).toBe(503);
-        expect(result.body.error).toMatch(/template.*unavailable/i);
-        expect(result.create).not.toHaveBeenCalled();
-      },
-    );
+    it("refuses an owner answer of another shape at once, even after a successful gallery check", async () => {
+      supabase.fault = "incompatible";
+      const result = await respond({ body: input });
+      expect(saveRetryDelay(result.status, new Headers())).toBeNull();
+      expect(result.body.error).toMatch(/template.*unavailable/i);
+      expect(result.create).not.toHaveBeenCalled();
+    });
+
+    it("lets the form ask again when the owner could not be read", async () => {
+      supabase.fault = "missing";
+      await expect(respond({ body: input })).rejects.toThrow(
+        /could not check the (missionary|fund)/,
+      );
+    });
 
     it("checks the contract again on direct submission and leaves ordinary starts working", async () => {
       supabase.available = false;
       const result = await respond({ body: input });
-      expect(result.status).toBe(503);
+      expect(saveRetryDelay(result.status, new Headers())).toBeNull();
+      expect(result.body.error).toMatch(/template.*unavailable/i);
       expect(result.create).not.toHaveBeenCalled();
 
       for (const starterKey of ["standard", "article"]) {

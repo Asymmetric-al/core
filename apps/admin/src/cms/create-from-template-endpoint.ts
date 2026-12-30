@@ -190,7 +190,7 @@ async function resolveTarget(
   if (!(await availableStarterFamilies(req.payload)).includes(family)) {
     return {
       ok: false,
-      response: jsonResponse({ error: TEMPLATE_UNAVAILABLE }, 503),
+      response: jsonResponse({ error: TEMPLATE_UNAVAILABLE }, 409),
     };
   }
 
@@ -514,12 +514,8 @@ export const webStudioCreateFromTemplateEndpoint: Endpoint = {
         createFromTemplate(req, parsed),
       );
     } catch (error) {
-      if (
-        error instanceof APIError &&
-        error.status === 503 &&
-        error.message === TEMPLATE_UNAVAILABLE
-      ) {
-        return jsonResponse({ error: TEMPLATE_UNAVAILABLE }, 503);
+      if (error instanceof APIError && error.message === TEMPLATE_UNAVAILABLE) {
+        return jsonResponse({ error: TEMPLATE_UNAVAILABLE }, error.status);
       }
 
       throw error;
