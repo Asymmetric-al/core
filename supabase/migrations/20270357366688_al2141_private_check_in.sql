@@ -49,7 +49,7 @@
 -- created: run this file again.
 --
 -- Grants: docs/security/function-execute-grants/al-2141-private-check-in.md.
--- Down: rollback_20270357366687_al2141_private_check_in.sql, after the missionary
+-- Down: rollback_20270357366688_al2141_private_check_in.sql, after the missionary
 -- and staff releases that call these functions are no longer serving, and only
 -- while no check-in is stored.
 
