@@ -881,7 +881,9 @@ BEGIN
         FROM listed AS l
         JOIN kind AS k ON k.type = l.type AND k.reporting_category = l.reporting_category
         CROSS JOIN LATERAL (
-          SELECT l.declared_return AND (k.class IS DISTINCT FROM 'payout_reversal' OR l.fee <> 0) AS conflict
+          -- When both reads agree, the member itself is the only pinned return.
+          SELECT CASE WHEN k.class = 'payout_reversal' THEN l.fee <> 0
+                      ELSE l.declared_return END AS conflict
         ) AS x
     ), charge_sources AS (
       SELECT k.source_id

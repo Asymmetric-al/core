@@ -271,7 +271,11 @@ describe.runIf(ADMIN_URL !== "" || IN_MIGRATE_JOB)(
       return { failed, original: component({ amount: 941, fee: 0 }) };
     }
 
-    async function expectHeld(payoutId: string, transactionId: string) {
+    async function expectHeld(
+      payoutId: string,
+      transactionId: string,
+      type: "charge" | "payout_failure" = "charge",
+    ) {
       await expect(readCosts([transactionId])).resolves.toMatchObject([
         { state: "transfer_conflict", cost_minor: null },
       ]);
@@ -296,7 +300,7 @@ describe.runIf(ADMIN_URL !== "" || IN_MIGRATE_JOB)(
               reason: "identity_differs",
               contribution_id: null,
               parts: [],
-              type: "charge",
+              type,
               amount_minor: 1000,
               fee_minor: 59,
               net_minor: 941,
@@ -330,10 +334,10 @@ describe.runIf(ADMIN_URL !== "" || IN_MIGRATE_JOB)(
       },
     );
 
-    const payoutReturn = (payoutId: string) =>
+    const payoutReturn = (payoutId: string, fee = 0) =>
       component({
-        amount: 941,
-        fee: 0,
+        amount: 941 + fee,
+        fee,
         type: "payout_failure",
         reporting_category: "payout_reversal",
         source_kind: "payout",
@@ -665,7 +669,46 @@ describe.runIf(ADMIN_URL !== "" || IN_MIGRATE_JOB)(
       });
     });
 
-    it("counts a real payout return once as a transfer in the later list", async () => {
+    it("holds a fee-bearing return after claim withdrawal until both reads identify a charge", async () => {
+      const charge = await chargedReturn();
+      const paid = payout({ amount: 941 });
+      const { failed, original } = failedPayout(charge.id, paid.created - DAY);
+      const movement = { ...payoutReturn(failed.id, 59), id: charge.id };
+      const components = [debitOf(failed), debitOf(paid), original, movement];
+      const members = { [failed.id]: [original], [paid.id]: [movement] };
+
+      await keep({ components, payouts: [failed, paid], members });
+      await expectHeld(paid.id, movement.id, "payout_failure");
+
+      const cleared = { ...failed, failure_balance_transaction: null };
+
+      await expect(
+        keep({ components, payouts: [cleared, paid], members }),
+      ).resolves.toContain(paid.id);
+      await expectHeld(paid.id, movement.id, "payout_failure");
+
+      await keep({
+        components: [charge],
+        payouts: [cleared, paid],
+        members: { ...members, [paid.id]: [charge] },
+      });
+      await expect(readCosts([charge.id])).resolves.toMatchObject([
+        { state: "cost", cost_minor: 59 },
+      ]);
+      await expect(detail(paid.id)).resolves.toMatchObject({
+        payout: { state: "exact", transaction_count: 1, difference_minor: 0 },
+        composition: {
+          funds: [{ name: "Relief", gifts_minor: 1000 }],
+          other: [],
+          own_fees_minor: 0,
+          transaction_fees_minor: 59,
+          transactions: [{ transaction_id: charge.id, class: "charge" }],
+        },
+        cost_evidence: { cost_count: 1, total_minor: 59, unclassified: 0 },
+      });
+    });
+
+    it("counts a fee-free return once as a transfer before and after claim withdrawal", async () => {
       const paid = payout({ amount: 941 });
 
       const { failed, original } = failedPayout(
@@ -674,24 +717,28 @@ describe.runIf(ADMIN_URL !== "" || IN_MIGRATE_JOB)(
       );
 
       const movement = { ...payoutReturn(failed.id), id: "txn_return" };
+      const components = [debitOf(failed), debitOf(paid), original, movement];
+      const members = { [failed.id]: [original], [paid.id]: [movement] };
+      const cleared = { ...failed, failure_balance_transaction: null };
 
-      await keep({
-        components: [debitOf(failed), debitOf(paid), original, movement],
-        payouts: [failed, paid],
-        members: { [failed.id]: [original], [paid.id]: [movement] },
-      });
-      await expect(readCosts([movement.id])).resolves.toMatchObject([
-        { state: "transfer", cost_minor: null },
-      ]);
-      await expect(detail(paid.id)).resolves.toMatchObject({
-        payout: { state: "exact", transaction_count: 1, difference_minor: 0 },
-        composition: {
-          funds: [],
-          transaction_fees_minor: 0,
-          own_fees_minor: 0,
-          other: [{ class: "payout_reversal", count: 1, amount_minor: 941 }],
-        },
-      });
+      for (const earlier of [failed, cleared]) {
+        await expect(
+          keep({ components, payouts: [earlier, paid], members }),
+        ).resolves.toContain(paid.id);
+        await expect(readCosts([movement.id])).resolves.toMatchObject([
+          { state: "transfer", cost_minor: null },
+        ]);
+        await expect(detail(paid.id)).resolves.toMatchObject({
+          payout: { state: "exact", transaction_count: 1, difference_minor: 0 },
+          composition: {
+            funds: [],
+            transaction_fees_minor: 0,
+            own_fees_minor: 0,
+            other: [{ class: "payout_reversal", count: 1, amount_minor: 941 }],
+          },
+          cost_evidence: { cost_count: 0, total_minor: 0, unclassified: 0 },
+        });
+      }
     });
 
     it("keeps a gift and its cost when only another account names the return", async () => {
