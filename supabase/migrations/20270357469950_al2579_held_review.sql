@@ -39,6 +39,8 @@
 -- Recovery. A second run stops at ADD COLUMN reviewed_count (42701) and changes nothing.
 -- This file has committed when this read-only check is true:
 --   SELECT to_regprocedure('public.leave_out_held_import_row(uuid, uuid, uuid, uuid, integer, integer, uuid)') IS NOT NULL;
+-- Deploy this migration before the app and workers. Restore the earlier app
+-- and workers before rolling back the database so their readers still work.
 -- Down: rollback_20270357469950_al2579_held_review.sql, only while nobody has reviewed a held row.
 
 BEGIN;
@@ -724,6 +726,8 @@ BEGIN
     RETURN pg_catalog.jsonb_build_object('outcome', 'nothing_due', 'tenant_id', p_tenant_id);
   END IF;
 
+  -- Row numbers are unique within this locked plan. The last number in the
+  -- batch bounds one update even when other holds have already been reviewed.
   WITH still_held AS (
     SELECT h.row_number
       FROM public.imports_migration_held_rows AS h
@@ -734,19 +738,16 @@ BEGIN
        AND h.state = 'held'
      ORDER BY h.row_number
      LIMIT p_limit
-  ), left_out AS (
-    UPDATE public.imports_migration_held_rows AS h
-       SET state = 'expired'
-      FROM still_held AS s
-     WHERE h.tenant_id = v_import.tenant_id
-       AND h.environment = v_import.environment
-       AND h.import_id = v_import.id
-       AND h.plan_revision = v_import.plan_revision
-       AND h.row_number = s.row_number
-       AND h.state = 'held'
-    RETURNING h.row_number
   )
-  SELECT pg_catalog.count(*) INTO v_rows FROM left_out;
+  UPDATE public.imports_migration_held_rows AS h
+     SET state = 'expired'
+   WHERE h.tenant_id = v_import.tenant_id
+     AND h.environment = v_import.environment
+     AND h.import_id = v_import.id
+     AND h.plan_revision = v_import.plan_revision
+     AND h.state = 'held'
+     AND h.row_number <= (SELECT pg_catalog.max(s.row_number) FROM still_held AS s);
+  GET DIAGNOSTICS v_rows = ROW_COUNT;
 
   UPDATE public.imports_migration_imports AS i
      SET expired_count = i.expired_count + v_rows

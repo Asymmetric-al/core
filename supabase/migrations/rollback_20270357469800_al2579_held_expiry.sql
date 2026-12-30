@@ -1,5 +1,7 @@
 -- AL-2579. Restores the readers and the guard of an import, only while no row was left out after
 -- its review time: the count and the reason of such a row can't be worked out again.
+-- Before rolling back, restore the earlier app and workers. The current readers
+-- require the expiry counts and review deadlines that this rollback removes.
 -- LOCK TABLE takes the strongest lock of this file first, so it never waits for a stronger one.
 BEGIN;
 SET LOCAL lock_timeout = '5s';

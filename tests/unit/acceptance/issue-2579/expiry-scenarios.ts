@@ -432,6 +432,38 @@ export function describeHeldExpiry(
       ]);
     });
 
+    it("explains expired rows to a View-only reader without showing file or match details", async () => {
+      const s = await finishedWithHeld(world);
+      await endsIn(s.id, -1000);
+      await expire(world);
+
+      const reader = stage(world, ["imports.view"]);
+      await world.limitAssignment(world.A, ["imports.view"]);
+
+      const answer = await reader.queries.readRows(
+        reader.caller(),
+        { importId: s.id, planRevision: 1, group: "left_out" },
+        { hidden: true },
+      );
+
+      if (answer.outcome === "refused") {
+        throw new Error(answer.code);
+      }
+
+      expect(
+        answer.rows.map(({ row, notice, cells, match, reason }) => [
+          row,
+          notice,
+          cells,
+          match,
+          reason,
+        ]),
+      ).toEqual([
+        [3, EXPIRED_WORDS, undefined, undefined, undefined],
+        [5, EXPIRED_WORDS, undefined, undefined, undefined],
+      ]);
+    });
+
     it("says the same for every reason a row can be held", async () => {
       const s = await finishedWithHeld(
         world,
@@ -506,6 +538,37 @@ export function describeHeldExpiry(
       ]);
       await expect(viewOf(s, s.id)).resolves.toMatchObject({
         notReviewedInTime: 1,
+      });
+    });
+
+    it("counts only still-held rows across gaps and earlier review decisions", async () => {
+      const s = await finishedWithHeld(world, [
+        "Fresh",
+        "Held",
+        "Gone",
+        "Held",
+        "Held",
+        "Held",
+      ]);
+
+      giveLevel(s);
+      await expect(leaveOutRow(s, s.id, 5)).resolves.toMatchObject({
+        outcome: "recorded",
+      });
+      await endsIn(s.id, -1000);
+
+      const batch = () => expire(world, { rowsAtOnce: 2, batches: 1 });
+      await expect(batch()).resolves.toEqual({ expired: 2, finished: false });
+      await expect(statesOf(world, s.id)).resolves.toEqual([
+        [1, 3, "expired"],
+        [1, 5, "reviewed"],
+        [1, 6, "expired"],
+        [1, 7, "held"],
+      ]);
+      await expect(batch()).resolves.toMatchObject({ expired: 1 });
+      await expect(batch()).resolves.toEqual({ expired: 0, finished: true });
+      await expect(viewOf(s, s.id)).resolves.toMatchObject({
+        notReviewedInTime: 3,
       });
     });
 
