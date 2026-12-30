@@ -733,6 +733,127 @@ export function describeReplace(
       });
     });
 
+    describe("what a new check changed", () => {
+      const changedIn = (label: string, before: number, now: number) => ({
+        label: `Existing values that will change in ${label}`,
+        before,
+        now,
+      });
+
+      const three = async () => {
+        r.people.know("Ana", { employer: "Southside", job: "Cook" });
+        r.people.know("Ben");
+        r.people.know("Cleo");
+
+        const { id } = await r.plan(
+          ["Ana", "Ben", "Cleo"].map((name, index) => ({
+            first_name: name,
+            employer: "Northside",
+            job: "Baker",
+            phone: `555-010${index}`,
+          })),
+        );
+
+        return id;
+      };
+
+      const employTwo = () => {
+        r.people.know("Ben", { employer: "Eastside" });
+        r.people.know("Cleo", { employer: "Eastside" });
+      };
+
+      it("says for a replaced column how many values will change now, although no group changed", async () => {
+        const id = await three();
+        await r.replacing(id, "employer", "job");
+        await expect(r.view(id)).resolves.toMatchObject({
+          confirm: `Update 3 people: ${valuesChange(2)}`,
+          valuesChanged: undefined,
+        });
+
+        employTwo();
+        await r.world.agePlan(id, 25);
+        await expect(pressConfirm(r.s, id)).resolves.toMatchObject({
+          outcome: "recorded",
+          started: false,
+        });
+        await r.checkAgain(id);
+
+        const { columnModes, ...seen } = await r.view(id);
+        expect(seen).toMatchObject({
+          confirm: `Update 3 people: ${valuesChange(4)}`,
+          whatChanged: undefined,
+        });
+        expect(seen.valuesChanged).toEqual([
+          {
+            column: columnModes.find(({ label }) => label === "Employer")
+              ?.column,
+            ...changedIn("Employer", 1, 3),
+          },
+        ]);
+
+        r.s.answers.mayEdit = (field) => field !== "employer";
+        await expect(r.view(id)).resolves.toMatchObject({
+          confirm: `Update 3 people: ${valuesChange(1)}`,
+          valuesChanged: undefined,
+        });
+        r.s.answers.mayEdit = () => true;
+
+        await r.choose(id, "job", "fill_empty");
+        await expect(r.view(id)).resolves.toMatchObject({
+          valuesChanged: undefined,
+        });
+        await r.checkAgain(id);
+        await expect(r.view(id)).resolves.toMatchObject({
+          confirm: `Update 3 people: ${valuesChange(3)}`,
+          valuesChanged: undefined,
+        });
+
+        await r.start(id);
+        await expect(r.view(id)).resolves.toMatchObject({
+          valuesChanged: undefined,
+        });
+      });
+
+      it("names no number for Fill empty only, and none for a column that starts to replace", async () => {
+        const id = await three();
+        employTwo();
+        await r.checkAgain(id);
+        await expect(r.view(id)).resolves.toMatchObject({
+          whatChanged: [
+            { group: "fill_in", before: 2, now: 0 },
+            { group: "kept", before: 1, now: 3 },
+          ],
+          valuesChanged: undefined,
+        });
+
+        await r.replacing(id, "employer");
+        await expect(r.view(id)).resolves.toMatchObject({
+          confirm: `Update 3 people: ${valuesChange(3)}`,
+          valuesChanged: undefined,
+        });
+      });
+
+      it("compares with the last check also when the columns were saved in between", async () => {
+        const id = await three();
+        await r.replacing(id, "employer");
+        employTwo();
+
+        saved(
+          await r.s.commands.confirmColumns(r.s.caller(), {
+            ...target(await readImport(r.s, id)),
+            columns: columnsOf(
+              [{ first_name: "", employer: "", job: "", phone: "" }],
+              { job: "tag" },
+            ),
+          }),
+        );
+        await r.checkAgain(id);
+
+        const { valuesChanged } = await r.view(id);
+        expect(valuesChanged).toMatchObject([changedIn("Employer", 1, 3)]);
+      });
+    });
+
     describe("the right to replace", () => {
       it("refuses Confirm after the right ended: it writes nothing and asks for nothing", async () => {
         const id = await twoReplaced();

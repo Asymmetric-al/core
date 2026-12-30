@@ -43,6 +43,7 @@ import {
   sayWhyLeftOut,
   usedTwice,
   wasNotWritten,
+  valuesToChange,
   willNotBeWritten,
   columnParts,
   moreColumns,
@@ -414,6 +415,7 @@ export const DATA_TOOLS_STRINGS: readonly DataToolsString[] = [
     reasonDecided({ decided: 1200, others: 3, notPossible: 2 }),
   ].map((text) => ({ text })),
   { text: groupChanged("New", 1980, 1975) },
+  { text: groupChanged(valuesToChange("Employer"), 1, 1200) },
   ...["America/New_York", "Asia/Bangkok", "UTC"].flatMap((zone) =>
     (["imports.run", "imports.replace_values"] as const).map((key) => ({
       text: accessEnds(new Date("2026-12-03T22:00:00.000Z"), zone, key),

@@ -315,6 +315,11 @@ export const importAnswer = z.object({
       }),
     )
     .nullable(),
+  valuesChanged: z
+    .array(
+      z.object({ column: row, label: z.string(), before: count, now: count }),
+    )
+    .optional(),
   confirm: z.string().nullable(),
   confirmWarns: z.boolean().optional(),
   confirmUnchecked: z.boolean(),

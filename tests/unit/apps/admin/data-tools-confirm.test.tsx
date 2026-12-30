@@ -724,6 +724,40 @@ describe("#2571 what the review adds", () => {
     expect(screen.queryByRole("list", { name: CHANGED })).toBeNull();
   });
 
+  it("lists the replaced columns whose number a new check changed, also when no group did", async () => {
+    const employer = {
+      column: 2,
+      label: "Existing values that will change in Employer",
+      before: 1,
+      now: 3,
+    };
+
+    const listed = () =>
+      within(screen.getByRole("list", { name: CHANGED }))
+        .getAllByRole("listitem")
+        .map(({ textContent }) => textContent);
+
+    server.shows(ready({ whatChanged: null, valuesChanged: [employer] }));
+    await openReview(server);
+
+    expect(listed()).toEqual([
+      "Existing values that will change in Employer: 1 before, 3 now",
+    ]);
+
+    server.shows(
+      ready({
+        whatChanged: [{ group: "new", label: "New", before: 2, now: 1 }],
+        valuesChanged: [employer],
+      }),
+    );
+    await readAgain();
+
+    expect(listed()).toEqual([
+      "New: 2 before, 1 now",
+      "Existing values that will change in Employer: 1 before, 3 now",
+    ]);
+  });
+
   it("says when a person's access ends, before the button", async () => {
     server.shows(ready({ accessEnds: ENDS }));
     await openReview(server);

@@ -20,13 +20,16 @@ import {
   mappingView,
   overridesView,
   protectedIn,
+  valuesChangedView,
 } from "./column-views";
 import type {
   ColumnModeView,
   IdReportView,
   LeftOutView,
   MappingView,
+  ModesViewer,
   OverrideView,
+  ValuesChanged,
 } from "./column-views";
 import { createDataToolsAccess } from "./data-tools-access";
 import type { AccessSubject, RightEnd } from "./data-tools-access";
@@ -506,6 +509,7 @@ export interface ImportView {
         readonly now: number;
       }[]
     | undefined;
+  readonly valuesChanged: readonly ValuesChanged[] | undefined;
   readonly confirm: string | undefined;
   readonly confirmWarns: boolean;
   readonly accessEnds: string | undefined;
@@ -705,6 +709,11 @@ function checkOf(
     ...(own[stopped] ?? { happened: reason, nextStep }),
   };
 }
+
+const NO_MODES: Pick<ImportView, "columnModes" | "valuesChanged"> = {
+  columnModes: [],
+  valuesChanged: undefined,
+};
 
 function changedIn({
   plan,
@@ -1930,20 +1939,32 @@ export function createImportQueries({
     seesFile: boolean,
   ) => {
     if (owners === undefined || mapping === null) {
-      return [];
+      return NO_MODES;
     }
 
     const { fields } = await owners.peopleFields(subject);
     const locked = await lockedAmong(owners, subject, fields);
 
-    return columnModesView(mapping, fields, locked, {
+    const viewer: ModesViewer = {
       seesFile,
       isOpen: !record.confirmed,
       isChecked: record.plan?.needsCheck !== true,
       replaces,
       mayReplace:
         prepares && !record.confirmed ? await mayReplace(subject) : undefined,
-    });
+    };
+
+    const columnModes = columnModesView(mapping, fields, locked, viewer);
+
+    return {
+      columnModes,
+      valuesChanged: valuesChangedView(
+        columnModes,
+        mapping.columns,
+        record.replaced?.replaces,
+        viewer,
+      ),
+    };
   };
 
   const preparedFor = async (
@@ -2297,9 +2318,9 @@ export function createImportQueries({
     const named = hidden ? unnamed(found) : found;
     const history = prepares || run.allowed ? named.history : [];
 
-    const columnModes =
+    const { columnModes, valuesChanged } =
       plan === undefined || discarded || !(prepares || run.allowed)
-        ? []
+        ? NO_MODES
         : await modesFor(subject, found, prepares, prepares && !hidden);
 
     const mayTakeBack =
@@ -2391,6 +2412,7 @@ export function createImportQueries({
             : plan.groups.kept - (plan.updates - plan.groups.fill_in)),
       },
       whatChanged: changedIn(record),
+      valuesChanged,
       confirm: start?.confirm,
       confirmWarns: start?.confirm !== undefined && extraNeeds.length > 0,
       confirmNote: start?.confirmNote,

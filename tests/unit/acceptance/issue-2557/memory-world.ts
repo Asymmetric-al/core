@@ -109,7 +109,10 @@ const placedSchema = z.array(
   z.looseObject({ column: z.number(), field: z.string().nullish() }),
 );
 
-const modesFor = ({ column_modes: modes }: PlannedImport, columns: Json) => {
+const modesFor = (
+  { column_modes: modes }: PlannedImport,
+  columns: z.input<typeof placedSchema> | Json,
+) => {
   const placed = placedSchema.parse(columns);
 
   const kept = (modes ?? []).filter(({ column, field }) =>
@@ -125,6 +128,12 @@ const needsOf = (plan: Plan) =>
     : [...ONLY_RUN, { key: "imports.replace_values" }];
 
 const HOUR_MS = 3_600_000;
+
+const withoutPlan = ({ row, plans }: Pick<Stored, "row" | "plans">) => {
+  const plan = plans.get(row.plan_revision ?? 0);
+
+  return planGone(row, plan && peopleIn(plan).replaces);
+};
 
 const isOutOfDate = ({ plan_started_at: startedAt }: PlannedImport) =>
   Date.parse(startedAt ?? "") < Date.now() - 24 * HOUR_MS;
@@ -1240,7 +1249,7 @@ export function memoryWorld(
 
     stored.row = {
       ...row,
-      ...planGone(row),
+      ...withoutPlan(stored),
       last_plan_revision: revision,
       checking_revision: revision,
       checking_operation_id: operation,
@@ -2787,7 +2796,7 @@ export function memoryWorld(
       stored.excluded.clear();
 
       return change(stored, operation, "file_recorded", {
-        ...planGone(row),
+        ...withoutPlan(stored),
         ...NO_CHECK,
         status: row.status === "draft" ? "checking_file" : row.status,
         file_id: text.parse(args.p_file_id),
@@ -2830,7 +2839,7 @@ export function memoryWorld(
       mappings.push(next);
 
       return change(stored, operation, "value_saved", {
-        ...planGone(row),
+        ...withoutPlan(stored),
         mapping_version: mappings.length,
       });
     }
@@ -2995,7 +3004,7 @@ export function memoryWorld(
       operation,
       isConfirmed ? "columns_confirmed" : unconfirmedStep,
       {
-        ...planGone(row),
+        ...withoutPlan(stored),
         ...NO_CHECK,
         ...(!isChoice && { file_choice: null }),
         column_modes: known === undefined ? null : modesFor(row, columns),
