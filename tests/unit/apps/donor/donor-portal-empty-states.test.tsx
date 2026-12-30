@@ -19,7 +19,7 @@ import {
 import RecurringGiftsPage from "../../../../apps/donor/app/(dashboard)/donor-dashboard/pledges/page-client";
 import WalletPage from "../../../../apps/donor/app/(dashboard)/donor-dashboard/wallet/page-client";
 import { DonorDashboardMainBody } from "../../../../apps/donor/features/donor/components/donor-dashboard-main-body";
-import { readOrganizationGivingHost } from "../../../../packages/api/src/cms/public/site";
+import { readOrganizationGivingHost } from "../../../../packages/api/src/cms/organization-host";
 import type { AuthenticatedContext } from "@asym/auth/context";
 
 const state = vi.hoisted<{

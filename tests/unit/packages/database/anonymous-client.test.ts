@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { createAnonymousClient } from "../../../../packages/database/supabase/server";
+import { createAnonymousClient } from "../../../../packages/database/supabase/anonymous";
 
 const doubles = vi.hoisted(() => ({
   createClient: vi.fn(() => ({ rpc: vi.fn() })),
