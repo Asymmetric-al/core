@@ -390,6 +390,56 @@ describe.skipIf(!ADMIN_URL)(
           new Set([household.rowCount]),
         );
         expect(read).toBeLessThanOrEqual(6 * rowCount);
+
+        const repeated = await db.query(
+          `update public.imports_migration_staged_rows
+              set file_source_id = ((row_number - 2) / 6)::text,
+                  related_row = case when row_number % 6 = 3 then row_number - 1 end,
+                  relation = case when row_number % 6 = 3 then 'same_source_id' end
+            where import_id = $1 and planned = 'new'`,
+          [id],
+        );
+
+        expect(repeated.rowCount).toBe(2 * (copies + 1));
+
+        const skipped = await db.query(
+          `update public.imports_migration_row_outcomes
+              set reason_code = 'same_person_in_file'
+            where import_id = $1 and outcome = 'not_added'`,
+          [id],
+        );
+
+        expect(skipped.rowCount).toBe(copies + 1);
+
+        const start = await rowsRead();
+
+        const repeats = await asServiceWithin(db, "read_import_review_rows", {
+          p_membership_id: assignment,
+          p_actor_user_id: user,
+          p_import_id: id,
+          p_plan_revision: 1,
+          p_group: "new",
+          p_reason_code: "related",
+          p_problem_code: null,
+          p_search: null,
+          p_outcome: "not_added",
+          p_after_row: 0,
+          p_limit: 1000,
+        });
+
+        const repeatedReads = (await rowsRead()) - start;
+
+        const expected = Array.from({ length: copies + 1 }, (_, index) => ({
+          row: 6 * index + 3,
+          related: {
+            first_repeat: 6 * index + 3,
+            source_row: 6 * index + 2,
+            same_household: true,
+          },
+        }));
+
+        expect(repeats).toMatchObject({ data: { rows: expected } });
+        expect(repeatedReads).toBeLessThanOrEqual(6 * rowCount);
       } finally {
         await db.query("rollback");
       }

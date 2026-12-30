@@ -2032,10 +2032,11 @@ BEGIN
                              WHERE o.tenant_id = s.tenant_id AND o.environment = s.environment
                                AND o.import_id = s.import_id AND o.row_number = s.row_number AND o.outcome = 'added'))
                       ORDER BY s.row_number LIMIT 1) END,
-                   'same_household', page.household_key IS NOT NULL AND EXISTS (
-                     SELECT FROM public.imports_migration_staged_rows AS m
+                   'same_household', page.household_key IS NOT NULL AND coalesce((
+                     SELECT m.household_key FROM public.imports_migration_staged_rows AS m
                       WHERE m.tenant_id = page.tenant_id AND m.environment = page.environment AND m.import_id = page.import_id
-                        AND m.plan_revision = page.plan_revision AND m.row_number = page.related_row AND m.household_key = page.household_key)) END,
+                        AND m.plan_revision = page.plan_revision AND m.row_number BETWEEN page.related_row AND page.related_row
+                      ORDER BY m.row_number LIMIT 1) = page.household_key, false)) END,
                  'address', CASE WHEN page.address_role IS NOT NULL THEN (
                    SELECT pg_catalog.jsonb_build_object(
                      'role', page.address_role, 'basis', page.address_basis, 'seen', pg_catalog.max(a.address_revision),
@@ -2109,7 +2110,7 @@ BEGIN
                   AND s.row_number BETWEEN o.row_number AND o.row_number AND s.related_row < s.row_number
                 ORDER BY s.row_number LIMIT 1) AS s
           )
-          SELECT pg_catalog.min(repeated_by) AS first_repeat, pg_catalog.min(prior) AS first_row FROM skipped
+          SELECT pg_catalog.min(repeated_by) AS first_repeat, coalesce(pg_catalog.min(prior), page.related_row) AS first_row FROM skipped
         ) AS chain ON true
         LEFT JOIN LATERAL (
           SELECT s.tenant_id, s.environment, s.import_id, s.plan_revision, s.row_number, s.file_source_id, s.address_key, s.planned
@@ -2118,7 +2119,8 @@ BEGIN
              AND s.environment = v_import.environment
              AND s.import_id = v_import.id
              AND s.plan_revision = v_import.plan_revision
-             AND s.row_number BETWEEN coalesce(chain.first_row, page.related_row) AND coalesce(chain.first_row, page.related_row)
+             AND chain.first_row IS NOT NULL
+             AND s.row_number BETWEEN chain.first_row AND chain.first_row
            ORDER BY s.row_number
            LIMIT 1
         ) AS root ON true
