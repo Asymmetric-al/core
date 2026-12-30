@@ -22,7 +22,7 @@ import {
   written,
 } from "./check-in-harness";
 
-function holdNextDraftAnswer() {
+function holdNextAnswer(which: "draft" | "menu") {
   const original = globalThis.fetch;
   const pending = Promise.withResolvers<null>();
   const captured = Promise.withResolvers<null>();
@@ -31,7 +31,11 @@ function holdNextDraftAnswer() {
   vi.stubGlobal("fetch", async (route: string, init?: RequestInit) => {
     const response = await original(route, init);
 
-    if (hold && init?.method === "GET" && !route.endsWith("/entry")) {
+    if (
+      hold &&
+      init?.method === "GET" &&
+      route.endsWith("/entry") === (which === "menu")
+    ) {
       hold = false;
       captured.resolve(null);
       await pending.promise;
@@ -46,6 +50,8 @@ function holdNextDraftAnswer() {
   };
 }
 
+const holdNextDraftAnswer = () => holdNextAnswer("draft");
+
 async function holdDraftRead(
   start: () => void = () => fireEvent(window, new Event("visibilitychange")),
 ) {
@@ -57,7 +63,7 @@ async function holdDraftRead(
 }
 
 describe("AL-2141: overlapping check-in reads and save replies", () => {
-  const { delayAnswer, getClient, openPage, page, refresh, server } =
+  const { applySave, delayAnswer, getClient, openPage, page, refresh, server } =
     setupCheckIn();
 
   async function startDraftSave() {
@@ -82,6 +88,290 @@ describe("AL-2141: overlapping check-in reads and save replies", () => {
 
     return releaseClear;
   }
+
+  async function holdWithdrawal() {
+    server.offered = false;
+    const menu = holdNextAnswer("menu");
+    write("");
+    await wait(3100);
+    await menu.captured;
+    expect(server.emptyRevision).toBe(revision(101));
+
+    return menu.release;
+  }
+
+  async function clearWithWithdrawalHeld() {
+    server.stored = written("Original", 1);
+    await openPage();
+
+    return await holdWithdrawal();
+  }
+
+  it("accepts a fresh edit on a reopened blank after leaving and returning before the old menu replies", async () => {
+    server.stored = written("Original", 1);
+    const view = await openPage();
+    const releaseMenu = await holdWithdrawal();
+    view.rerender(page(OWNER, <p>Elsewhere</p>));
+    await wait(100);
+    server.offered = true;
+    view.rerender(page());
+    await screen.findByLabelText(FIELD);
+    write("Edited on return");
+    await releaseMenu();
+    await wait(3100);
+    expect(server.saves.at(-1)).toMatchObject({
+      text: "Edited on return",
+      expectedRevision: revision(101),
+    });
+    expect(server.stored?.text).toBe("Edited on return");
+    await says(/Draft saved/);
+  });
+
+  it.each([true, false])(
+    "keeps an unsent edit on a failed save’s base local after withdrawal, with writing restored %s",
+    async (restore) => {
+      const releaseMenu = await clearWithWithdrawalHeld();
+      server.before = OFFLINE;
+      write("First replacement");
+      await wait(3100);
+      await says(/couldn’t confirm the save/);
+      write("New local version");
+      server.before = () => null;
+      await releaseMenu();
+      await says(/Writing is closed/);
+      expect(field().readOnly).toBe(true);
+      expect(field().value).toBe("New local version");
+      server.offered = restore;
+      await wait(16_000);
+      expect(server.saves.map((save) => save.text)).toEqual([
+        "",
+        "First replacement",
+      ]);
+      expect(server.stored).toBeNull();
+      expect(field().readOnly).toBe(true);
+      expect(field().value).toBe("New local version");
+    },
+  );
+
+  it("keeps the later edit private when the first replacement fails after the menu closes writing", async () => {
+    const releaseMenu = await clearWithWithdrawalHeld();
+    const first = Promise.withResolvers<Response>();
+    server.before = () => first.promise;
+    write("First replacement");
+    await wait(3100);
+    write("Only here");
+    await releaseMenu();
+    await says(/Writing is closed/);
+    server.before = () => null;
+    await act(async () => first.resolve(new Response(null, { status: 503 })));
+    server.offered = true;
+    await wait(32_000);
+    expect(server.saves.map((save) => save.text)).toEqual([
+      "",
+      "First replacement",
+    ]);
+    expect(field().value).toBe("Only here");
+    expect(field().readOnly).toBe(true);
+    expect(server.stored).toBeNull();
+  });
+
+  it.each(["read-only", "not offered"])(
+    "does not flush a private edit when a %s read is followed by restored writing",
+    async (state) => {
+      server.stored = written("Original", 1);
+      await openPage();
+      write("Only here");
+      server.offered = false;
+
+      if (state === "not offered") {
+        server.stored = null;
+      }
+
+      await refresh();
+      expect(field().readOnly).toBe(true);
+      server.offered = true;
+      await refresh();
+      await wait(16_000);
+      expect(server.saves).toEqual([]);
+      expect(field().value).toBe("Only here");
+      press("Discard my text");
+      expect(field().value).toBe(state === "read-only" ? "Original" : "");
+    },
+  );
+
+  function saveElsewhere(text: string, base: number) {
+    const saved = applySave({
+      text,
+      expectedRevision: revision(base),
+      operationId: crypto.randomUUID(),
+    });
+
+    expect(saved.status).toBe(200);
+  }
+
+  function reopen(origin: string) {
+    server.offered = true;
+
+    if (origin === "draft" || origin === "another clear") {
+      saveElsewhere("Other device", 101);
+    }
+
+    if (origin === "another clear") {
+      saveElsewhere("", 102);
+    } else if (origin === "expiry") {
+      server.emptyRevision = null;
+      server.operationId = null;
+      server.acceptedBase = null;
+    }
+
+    fireEvent(window, new Event("visibilitychange"));
+  }
+
+  it("preserves an edit started on a fresh draft after an older verification has finished", async () => {
+    const releaseClear = await startClear();
+    const releaseRead = await holdDraftRead();
+    const verification = holdNextDraftAnswer();
+    const releaseMenu = delayEntryRefresh();
+    await releaseClear();
+    await verification.captured;
+    await verification.release();
+    await releaseRead();
+    await says(/Nothing is saved/);
+    reopen("draft");
+    await wait(100);
+    expect(field().value).toBe("Other device");
+    write("New edit");
+    await releaseMenu("not_offered");
+    expect(field().readOnly).toBe(false);
+    expect(getClient().isFetching()).toBe(0);
+    await wait(3100);
+    expect(server.saves.at(-1)).toMatchObject({
+      text: "New edit",
+      expectedRevision: revision(102),
+    });
+    await says(/Draft saved/);
+  });
+
+  it.each(["another clear", "the same revision reopened"])(
+    "keeps an older unsent replacement private across %s and a stalled recheck",
+    async (origin) => {
+      const releaseMenu = await clearWithWithdrawalHeld();
+      server.before = OFFLINE;
+      write("First replacement");
+      await wait(3100);
+      await says(/couldn’t confirm the save/);
+      write("Only on the earlier version");
+      server.before = () => null;
+      reopen(origin);
+      await wait(100);
+      const verification = holdNextDraftAnswer();
+      await releaseMenu();
+      await wait(16_000);
+      expect(server.saves.map((save) => save.text)).toEqual([
+        "",
+        "First replacement",
+      ]);
+      expect(field().value).toBe("Only on the earlier version");
+      expect(field().readOnly).toBe(true);
+      await verification.release();
+      await wait(16_000);
+      expect(server.saves).toHaveLength(2);
+      press("Discard my text");
+      await says(/Nothing is saved/);
+    },
+  );
+
+  it.each([
+    ["another clear", 103],
+    ["expiry", 102],
+    ["the same revision reopened", 101],
+    ["draft", 102],
+  ] as const)(
+    "does not close an edit started after %s when the earlier menu reply arrives",
+    async (origin, expected) => {
+      const releaseMenu = await clearWithWithdrawalHeld();
+      reopen(origin);
+      await wait(100);
+      expect(field().value).toBe(origin === "draft" ? "Other device" : "");
+      write("Edited on the new version");
+      const verification = holdNextDraftAnswer();
+      await releaseMenu();
+      await wait(3100);
+      expect(server.saves.at(-1)).toMatchObject({
+        text: "Edited on the new version",
+        expectedRevision: revision(expected),
+      });
+      await verification.release();
+      await says(/Draft saved/);
+      expect(field().value).toBe("Edited on the new version");
+      expect(server.stored?.text).toBe("Edited on the new version");
+    },
+  );
+
+  it.each([
+    ["another clear", 103],
+    ["expiry", 102],
+    ["the same revision reopened", 101],
+  ] as const)(
+    "delivers a queued clear when a stale menu predates the blank from %s",
+    async (origin, expected) => {
+      const releaseMenu = await clearWithWithdrawalHeld();
+      reopen(origin);
+      await wait(100);
+      expect(server.reads).toBe(2);
+      expect(field().readOnly).toBe(false);
+      const delayed = Promise.withResolvers<null>();
+
+      server.before = async (sent) => {
+        const response = applySave(sent);
+
+        if (sent.expectedRevision) {
+          await delayed.promise;
+        }
+
+        return response;
+      };
+
+      write("Save then delete");
+      await wait(3100);
+      expect(server.stored?.text).toBe("Save then delete");
+      const replacement = server.stored?.revision;
+      expect(server.saves.at(-1)?.expectedRevision).toBe(revision(expected));
+      write("");
+      await releaseMenu();
+      await wait(100);
+      server.before = () => null;
+      await act(async () => delayed.resolve(null));
+      await wait(32_000);
+      expect(server.saves.at(-1)).toMatchObject({
+        text: "",
+        expectedRevision: replacement,
+      });
+      expect(server.stored).toBeNull();
+      await says(/Nothing is saved/);
+      noNotice();
+    },
+  );
+
+  it("delivers a queued clear after withdrawal races its save without a newer focus read", async () => {
+    const releaseMenu = await clearWithWithdrawalHeld();
+    server.offered = true;
+    const releaseSave = delayAnswer();
+    write("Save then delete");
+    await wait(3100);
+    expect(server.stored?.text).toBe("Save then delete");
+    write("");
+    await releaseMenu();
+    await releaseSave();
+    await wait(32_000);
+    expect(server.saves.at(-1)).toMatchObject({
+      text: "",
+      expectedRevision: revision(102),
+    });
+    expect(server.stored).toBeNull();
+    await says(/Nothing is saved/);
+    noNotice();
+  });
 
   it.each([
     ["before", "before"],

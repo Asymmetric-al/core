@@ -59,6 +59,7 @@ const SESSION_ENDED: Problem = {
 interface Writing {
   readonly text: string;
   readonly base: { revision: string } | { reservationId: string } | Receipt;
+  readonly startedAtRead: ReturnType<typeof readVersion>;
   readonly operationId: string;
   readonly sessionEnded: () => boolean;
   readonly runSave: ReturnType<typeof sharePendingSave>;
@@ -78,7 +79,38 @@ export type CheckInStatus =
     };
 
 const writingResource = createDraftResource<Writing>("missionary-check-in");
-const submittedBases = new WeakSet<Writing["base"]>();
+const submittedBases = new WeakMap<Writing["base"], string>();
+const reads = new WeakMap<CheckInAnswer, { readonly count: number }>();
+
+function readVersion(query: QueryState<CheckInAnswer> | undefined) {
+  if (!query?.data) {
+    return null;
+  }
+
+  const previous = reads.get(query.data);
+
+  if (previous?.count === query.dataUpdateCount) {
+    return previous;
+  }
+
+  const version = { count: query.dataUpdateCount };
+  reads.set(query.data, version);
+
+  return version;
+}
+
+const writingClosed = (answer: CheckInAnswer | undefined) =>
+  answer?.state === "not_offered" || answer?.readOnly === true;
+
+function hasLocalText(value: Writing | null): value is Writing {
+  return (
+    value !== null &&
+    value.text !== "" &&
+    (value.problem?.kind === "unreachable" ||
+      (value.problem === null &&
+        submittedBases.get(value.base) !== value.operationId))
+  );
+}
 
 function sharePendingSave() {
   let pending: Promise<Attempt> | null = null;
@@ -255,6 +287,22 @@ export function useCheckInWriting(
 
   const { read, update, discard } = retained;
 
+  const closed =
+    saved?.readOnly ||
+    (!saved && !readFailed) ||
+    problem?.kind === "not_offered";
+
+  useEffect(() => {
+    if (
+      closed &&
+      hasLocalText(writing) &&
+      read() === writing &&
+      writingClosed(client.getQueryData<CheckInAnswer>(CHECK_IN_KEY))
+    ) {
+      update({ ...writing, problem: { kind: "not_offered" } });
+    }
+  }, [client, closed, read, update, writing]);
+
   useEffect(() => {
     if (awaitingRead || !receipt || !writing || read() !== writing) {
       return;
@@ -285,10 +333,8 @@ export function useCheckInWriting(
     writing,
   ]);
 
-  const closed =
-    saved?.readOnly ||
-    (!saved && !readFailed) ||
-    problem?.kind === "not_offered";
+  const currentRead = () =>
+    readVersion(client.getQueryState<CheckInAnswer>(CHECK_IN_KEY));
 
   const write = (next: string) => {
     if (!retained.readDirty() && retained.read() && checkInRevision(saved)) {
@@ -338,6 +384,7 @@ export function useCheckInWriting(
       retained.update({
         text: next,
         base,
+        startedAtRead: now ? now.startedAtRead : currentRead(),
         operationId: crypto.randomUUID(),
         sessionEnded: watchWaitingChange(),
         runSave: now?.runSave ?? sharePendingSave(),
@@ -402,6 +449,10 @@ export function useCheckInWriting(
       return;
     }
 
+    const before = client.getQueryState<CheckInAnswer>(CHECK_IN_KEY);
+    const origin = readVersion(before);
+    const queuedBase = retained.read()?.base;
+
     const entry = await client
       .query({ ...checkInEntry, staleTime: 0 })
       .catch(() => null);
@@ -421,27 +472,56 @@ export function useCheckInWriting(
       return;
     }
 
-    await withdrawDraft(canUpdate);
-
-    if (!canUpdate()) {
-      return;
-    }
-
-    client.setQueryData(checkInEntry.queryKey, { state: "not_offered" });
+    const latest = client.getQueryState<CheckInAnswer>(CHECK_IN_KEY);
     const pending = retained.read();
 
     if (
-      pending &&
-      pending.text !== "" &&
-      !submittedBases.has(pending.base) &&
+      hasLocalText(pending) &&
       "revision" in pending.base &&
-      pending.base.revision === blankRevision
+      pending.base.revision === blankRevision &&
+      (pending.base === queuedBase || pending.startedAtRead === origin)
     ) {
       retained.update({ ...pending, problem: { kind: "not_offered" } });
+    }
+
+    const offeredNow = latest?.data?.state === "offered" ? latest.data : null;
+    const changed = readVersion(latest) !== origin;
+
+    const superseded = offeredNow?.draft
+      ? changed && before?.fetchStatus === "idle"
+      : changed || offeredNow?.blankRevision !== blankRevision;
+
+    if (offeredNow && !offeredNow.readOnly && superseded) {
+      client
+        .invalidateQueries({ queryKey: checkInEntry.queryKey })
+        .catch(() => undefined);
+      client
+        .invalidateQueries({ queryKey: CHECK_IN_KEY })
+        .catch(() => undefined);
+
+      return;
+    }
+
+    await withdrawDraft(canUpdate);
+
+    if (canUpdate()) {
+      client.setQueryData(checkInEntry.queryKey, { state: "not_offered" });
     }
   };
 
   const attempt = async (automatic: boolean): Promise<Attempt> => {
+    const intent = retained.read();
+    const before = client.getQueryState<CheckInAnswer>(CHECK_IN_KEY);
+
+    if (
+      intent?.text &&
+      (intent.problem?.kind === "not_offered" || writingClosed(before?.data))
+    ) {
+      retained.update({ ...intent, problem: { kind: "not_offered" } });
+
+      return "stop";
+    }
+
     const sent = retained.beginSave({ automatic });
 
     if (!sent) {
@@ -456,10 +536,15 @@ export function useCheckInWriting(
     }
 
     const command = commandFor(sent.value);
-    const before = client.getQueryState<CheckInAnswer>(CHECK_IN_KEY);
     const canConfirm = () => sent.canDispatch() && !sent.metSessionEnd();
-    submittedBases.add(sent.value.base);
+    submittedBases.set(sent.value.base, command.operationId);
     const outcome = await saveCheckIn(command);
+
+    const canApply = () =>
+      canConfirm() &&
+      (outcome.kind === "ended" ||
+        (retained.readDirty() &&
+          retained.read()?.problem?.kind !== "not_offered"));
 
     if (outcome.kind === "not_offered" && canConfirm()) {
       await withdrawDraft(canConfirm, { command, previous: before?.data });
@@ -471,7 +556,7 @@ export function useCheckInWriting(
       }
     }
 
-    if (!canConfirm() || (!retained.readDirty() && outcome.kind !== "ended")) {
+    if (!canApply()) {
       retained.finishSave(sent, false);
 
       return "stop";
@@ -494,7 +579,7 @@ export function useCheckInWriting(
     if (verify) {
       await client.cancelQueries({ queryKey: CHECK_IN_KEY });
 
-      if (!canConfirm() || !retained.readDirty()) {
+      if (!canApply()) {
         retained.finishSave(sent, false);
 
         return "stop";
@@ -529,7 +614,10 @@ export function useCheckInWriting(
       afterClear(outcome.blankRevision, canConfirm).catch(() => undefined);
     }
 
-    if (readResult === "withdrawn" || (needsRead && !queued)) {
+    if (
+      (readResult === "withdrawn" && !(queued && pending?.text === "")) ||
+      (needsRead && !queued)
+    ) {
       retained.finishSave(sent, false);
 
       if (pending) {
@@ -873,6 +961,7 @@ export function useCheckInWriting(
       retained.update({
         ...now,
         base: baseFor(saved),
+        startedAtRead: currentRead(),
         operationId: crypto.randomUUID(),
         sessionEnded: watchWaitingChange(),
         unansweredIds: [],
