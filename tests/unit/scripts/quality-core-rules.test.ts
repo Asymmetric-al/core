@@ -166,6 +166,12 @@ const cases = [
     original,
   ],
   [
+    "packages/ui/components/public/anonymous.tsx",
+    imports,
+    'export {createAnonymousClient} from "@asym/database/supabase/anonymous";',
+    original,
+  ],
+  [
     "apps/admin/features/view.test.tsx",
     imports,
     'export {createAdminClient} from "@asym/database/supabase/admin";',

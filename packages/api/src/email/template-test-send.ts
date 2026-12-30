@@ -11,7 +11,7 @@ import {
   listEmailTemplateVersions,
   requireEmailTemplate,
 } from "./template-store";
-import { readOrganizationWebsiteHost } from "../cms/public/site";
+import { readOrganizationWebsiteHost } from "../cms/organization-host";
 import { ApiHttpError, ensureJsonBody } from "../shared/http-errors";
 import { withOperation } from "../shared/with-operation";
 

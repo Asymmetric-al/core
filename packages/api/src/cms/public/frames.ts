@@ -1,5 +1,5 @@
 import { withinPublicReadDeadline } from "@asym/auth/release-admission";
-import { createAnonymousClient } from "@asym/database/supabase/server";
+import { createAnonymousClient } from "@asym/database/supabase/anonymous";
 import { codePointCount } from "@asym/lib/cms/public-menu";
 import {
   isReleaseAssetId,
