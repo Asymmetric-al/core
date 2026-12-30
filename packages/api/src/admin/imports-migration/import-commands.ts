@@ -13,7 +13,14 @@ import {
   restrictionFor,
   restrictionKeys,
 } from "./column-use";
-import { LEFT_OUT_REASONS } from "./column-labels";
+import { COLUMN_MODES, LEFT_OUT_REASONS } from "./column-labels";
+import {
+  alwaysUsed,
+  columnsToWrite,
+  whyNotReplace,
+  withModes,
+} from "./column-modes";
+import { rememberedColumns } from "./remembered-columns";
 import { matchHeaders, templateKey } from "./column-matcher";
 import { decidedColumns } from "./column-rules";
 import type { ColumnsNamed, ColumnsRefused } from "./column-rules";
@@ -47,6 +54,7 @@ import type { JobResult, JobSubject } from "./import-job-request";
 import {
   checkResume,
   editableAmong,
+  optionFieldFor,
   lockedAmong,
   visibleWrites,
 } from "./field-rights";
@@ -56,6 +64,7 @@ import type { ImportOwners, PeopleField } from "./import-owners";
 import {
   createImportRecords,
   IMPORT_KINDS,
+  needsBesideRun,
   SEPARATORS,
 } from "./import-records";
 import type {
@@ -84,6 +93,7 @@ import { sourceFields, sourceSystemOf, sameSystem } from "./source-names";
 import { listSourceNamespaces } from "./source-namespaces";
 import { checkTarget, staffSwitchReader } from "./switch-state";
 import type { SwitchPause } from "./switch-state";
+import { identifier } from "./telemetry";
 import type { ActivationRegistry } from "./activation-registry";
 
 export interface ImportCommandPorts {
@@ -112,7 +122,7 @@ interface ColumnsOpened {
   };
 }
 
-async function columnRights(
+export async function columnRights(
   { owners, found: { mapping, restrictions } }: ColumnsOpened,
   subject: AccessSubject,
 ) {
@@ -131,6 +141,7 @@ async function columnRights(
   );
 
   return {
+    fields,
     hidden,
     closed: new Set([
       ...hidden,
@@ -230,6 +241,10 @@ const fileChoiceSchema = z
 
 const columnsSchema = z.strictObject({
   ...remap,
+  rememberSource: z.literal(true).optional(),
+  remembered: z
+    .strictObject({ id: z.guid(), version: z.int32().positive() })
+    .optional(),
   columns: columnChoicesSchema,
   addressService: z.boolean().optional(),
   source: z
@@ -240,11 +255,18 @@ const columnsSchema = z.strictObject({
     .optional(),
 });
 
-const savedColumnsSchema = columnsSchema.extend({
-  columns: columnChoicesSchema.min(1),
-});
+const savedColumnsSchema = columnsSchema
+  .omit({ remembered: true, rememberSource: true })
+  .refine(({ columns, source }) => columns.length > 0 || source !== undefined);
 
 const planSchema = z.strictObject(edit);
+
+const modeSchema = z.strictObject({
+  ...edit,
+  planRevision: z.int32().positive(),
+  column: z.int32().positive(),
+  mode: z.enum(COLUMN_MODES),
+});
 
 const decisionFields = {
   operationId: z.guid(),
@@ -368,6 +390,7 @@ export interface Opened<Request> extends Omit<Admitted<Request>, "outcome"> {
 
 export interface Found {
   readonly confirmationMapping: FoundImport["confirmationMapping"];
+  readonly needs: FoundImport["needs"];
   readonly outcome: "found";
   readonly import: ImportRecord;
   readonly mapping: ImportMapping | null;
@@ -380,6 +403,15 @@ const endSchema = z.object({
   wish: z.enum(["cancel", "stop"]),
 });
 
+const optionChoiceSchema = z.strictObject({
+  ...edit,
+  column: z.int32().positive(),
+  row: z.int32().positive(),
+  optionId: z.string().min(1).max(256).nullable(),
+});
+
+const discardSchema = z.strictObject(edit);
+
 const renameSchema = z.strictObject({
   operationId: z.guid(),
   importId: z.guid(),
@@ -390,13 +422,14 @@ const renameSchema = z.strictObject({
     .refine((name) => !isTooLong(name)),
 });
 
-const refusedBy = (decision: AccessDecision): Refused | undefined =>
+export const refusedBy = (
+  decision: AccessDecision,
+  notHeld: OutcomeCode = "access_refused",
+): Refused | undefined =>
   decision.allowed
     ? undefined
     : refuse(
-        decision.reason === "not_held"
-          ? "access_refused"
-          : "temporarily_unavailable",
+        decision.reason === "not_held" ? notHeld : "temporarily_unavailable",
       );
 
 const checkOf = ({ id, check }: ImportRecord): JobSubject | undefined =>
@@ -428,6 +461,30 @@ export function createImportCommands({
     key: DataToolsKey,
   ): Promise<Refused | undefined> =>
     refusedBy(await dataTools.use(subject, { key }));
+
+  const checkBesideRun = async (
+    subject: AccessSubject,
+    found: Pick<Found, "needs">,
+    { importId, operationId }: Omit<EditTarget, "expectedRevision">,
+  ): Promise<Refused | undefined> => {
+    const about = {
+      importId: identifier(importId),
+      operationId: identifier(operationId),
+    };
+
+    for (const key of needsBesideRun(found)) {
+      const denied = refusedBy(
+        await dataTools.use(subject, { key }, about),
+        "replace_not_held",
+      );
+
+      if (denied !== undefined) {
+        return denied;
+      }
+    }
+
+    return undefined;
+  };
 
   const admit = async <Request>(
     { subject, client }: ImportCaller,
@@ -534,13 +591,24 @@ export function createImportCommands({
       return refuse("changed_elsewhere");
     }
 
+    const mapping =
+      values.mapping === null
+        ? null
+        : {
+            ...values.mapping,
+            columns: withModes(
+              values.mapping.columns,
+              found.import.columnModes,
+            ),
+          };
+
     return {
       ...opened,
       found: {
         ...found,
         restrictions: values.restrictions,
-        mapping: values.mapping,
-        confirmationMapping: values.mapping,
+        mapping,
+        confirmationMapping: mapping,
       },
     };
   };
@@ -666,7 +734,9 @@ export function createImportCommands({
     const { fields } = await ports.peopleFields(subject);
 
     const mapped = new Set(
-      found.confirmationMapping?.columns.map(({ field }) => field),
+      columnsToWrite(found.confirmationMapping?.columns ?? [], fields).map(
+        ({ field }) => field,
+      ),
     );
 
     const used = fields.filter(({ key }) => mapped.has(key));
@@ -796,6 +866,7 @@ export function createImportCommands({
       leftOut.outcome === "refused"
         ? leftOut
         : ((await checkAccess(caller.subject, "imports.run")) ??
+          (await checkBesideRun(caller.subject, found, opened.request)) ??
           (await recordConfirm(opened, leftOut.fields, leftOut.omittedRows)));
 
     return answer.outcome === "refused" &&
@@ -1016,6 +1087,8 @@ export function createImportCommands({
 
       const {
         columns: decisions,
+        remembered,
+        rememberSource,
         source,
         addressService,
         ...target
@@ -1058,8 +1131,23 @@ export function createImportCommands({
         return refuse("restriction_required");
       }
 
+      const record = opened.found.import;
+
+      const suggested =
+        remembered && rememberedColumns(record, mapping, catalog.fields);
+
+      if (
+        remembered &&
+        target.expectedRevision === record.revision &&
+        (hidden ||
+          remembered.id !== suggested?.offer.id ||
+          remembered.version !== suggested.offer.version)
+      ) {
+        return refuse("changed_elsewhere");
+      }
+
       const decided = decidedColumns(
-        mapping.columns,
+        suggested?.columns ?? mapping.columns,
         decisions,
         catalog.fields,
         editable,
@@ -1093,7 +1181,11 @@ export function createImportCommands({
       }
 
       const namesSource = sourceFields(catalog).some((key) => matched.has(key));
-      const named = namesSource ? await nameSource(caller, source) : undefined;
+
+      const named =
+        namesSource || rememberSource
+          ? await nameSource(caller, source)
+          : undefined;
 
       if (named?.outcome === "refused") {
         return named;
@@ -1107,6 +1199,8 @@ export function createImportCommands({
           confirmed: true,
         },
         named?.source,
+        remembered,
+        !namesSource && rememberSource === true,
       );
     },
 
@@ -1215,6 +1309,59 @@ export function createImportCommands({
             headerRow,
             separator,
           });
+    },
+
+    async chooseMode(
+      caller: ReviewCaller,
+      given: Json,
+    ): Promise<CommandResult> {
+      const opened = await openColumns(caller, modeSchema, given);
+
+      if (opened.outcome === "refused") {
+        return opened;
+      }
+
+      const { request, records, found } = opened;
+      const { closed, fields } = await columnRights(opened, caller.subject);
+
+      if (closed.has(request.column)) {
+        return refuse("access_refused");
+      }
+
+      const columns = found.mapping?.columns ?? [];
+
+      const chosen = columns.find(({ column }) => column === request.column);
+
+      if (
+        request.mode === "ignore" &&
+        chosen !== undefined &&
+        alwaysUsed(chosen, fields) !== undefined
+      ) {
+        return refuse("column_always_used");
+      }
+
+      if (request.mode === "replace") {
+        const denied = refusedBy(
+          await dataTools.decide(caller.subject, {
+            key: "imports.replace_values",
+          }),
+          "replace_not_held",
+        );
+
+        if (denied !== undefined) {
+          return denied;
+        }
+
+        if (
+          chosen !== undefined &&
+          chosen.field !== null &&
+          whyNotReplace(chosen, columns, fields) !== undefined
+        ) {
+          return refuse("column_cannot_replace");
+        }
+      }
+
+      return await records.chooseMode(request, request);
     },
 
     async buildPlan(caller: ReviewCaller, given: Json): Promise<JobResult> {
@@ -1561,9 +1708,76 @@ export function createImportCommands({
         return checked;
       }
 
+      const denied = current
+        ? await checkBesideRun(caller.subject, found, request)
+        : undefined;
+
+      if (denied !== undefined) {
+        return denied;
+      }
+
       const resumed = await records.resume(request, checked?.fields ?? []);
 
       return resumed.outcome === "refused" ? resumed : withNextJob(resumed);
+    },
+
+    async chooseValue(
+      caller: ReviewCaller,
+      given: Json,
+      hidden = false,
+    ): Promise<CommandResult> {
+      const opened = await openColumns(caller, optionChoiceSchema, given);
+
+      if (opened.outcome === "refused") {
+        return opened;
+      }
+
+      if (hidden) {
+        return refuse("access_refused");
+      }
+
+      const { request, found } = opened;
+
+      const field = await optionFieldFor(
+        opened.owners,
+        caller.subject,
+        found.mapping,
+        request.column,
+      );
+
+      if (field.outcome === "refused") {
+        return field;
+      }
+
+      if (
+        request.optionId !== null &&
+        !field.options.some((choice) => choice.id === request.optionId)
+      ) {
+        return refuse("request_refused");
+      }
+
+      return await opened.records.chooseValue(request);
+    },
+
+    async discard(caller: ImportCaller, given: Json): Promise<CommandResult> {
+      const opened = await open(
+        caller,
+        "imports.prepare",
+        discardSchema,
+        given,
+      );
+
+      if (opened.outcome === "refused") {
+        return opened;
+      }
+
+      const { operationId, importId, expectedRevision } = opened.request;
+
+      return await opened.records.discard(
+        operationId,
+        importId,
+        expectedRevision,
+      );
     },
 
     async rename(caller: ImportCaller, given: Json): Promise<CommandResult> {

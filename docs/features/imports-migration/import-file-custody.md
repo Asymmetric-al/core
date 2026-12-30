@@ -106,18 +106,30 @@ bytes and continue. Otherwise they stay with the unfinished upload until cleanup
 
 - **A file that is found harmful after it was read.** The live scanner's work
   (#2606) decides whether it checks files again, and what an import does then.
-- **Physical deletion.** The sweep reports files. Even with deletion enabled
-  it must refuse to record a deletion until custody confirms absence.
+- **Live deletion.** For a discarded draft, the sweep must verify that the
+  exact generation of the file is gone. The custody call
+  `private.remove_discarded_import_file` returns false until the owner connects
+  it. Only a transaction in the local test database supplies a working double.
 
-## When an import or its file is gone
+## When a draft ends
 
-- A hold covers every upload, including replaced and unfinished files.
-- A draft stays in use for the first 24 hours of an open upload, or while
-  its current file is waiting for a read, being read or awaiting a retry.
-  The Retention sweep can delete a draft and leave its upload rows. Each keeps
-  the original import ID for holds after the live link is cleared. It keeps no name,
-  no example and no column heading. An upload that was still being sent is ended,
-  and its page says that the import can't be found.
+- A person with Prepare can discard a draft at its current revision. The daily
+  sweep discards a draft after 14 days without a saved change, even in report-only
+  mode. A rename counts as a change. Reading the draft and retrying an earlier
+  save leave the date alone. The list and draft show the date in the ministry's
+  time zone from seven days ahead.
+- The sweep waits while a Legal hold applies, during the first 24 hours of an
+  open upload, or while the file or plan is being checked or awaiting a retry.
+- Discard ends an open upload and removes the file name, examples and column
+  headings from the draft. The page keeps the time, reason, staff history and
+  counts. It no longer offers a way to read the file, edit the plan or confirm it.
+- A Legal hold still covers every upload, including replaced and unfinished
+  files. The sweep checks the hold, the deletion settings and its lease before
+  asking custody to remove a finished file. It keeps the upload record unless
+  custody confirms absence. An unfinished upload keeps its own 24-hour clock.
+
+## Other changes to a file
+
 - When an import takes another file or is confirmed, an upload that somebody left
   unfinished is ended too, and its name is removed. The row stays, because custody
   may still hold the parts that arrived.

@@ -1,4 +1,7 @@
-import type { LeftOutReason } from "@asym/api/admin/imports-migration/column-labels";
+import type {
+  ColumnMode,
+  LeftOutReason,
+} from "@asym/api/admin/imports-migration/column-labels";
 import {
   confirmedAnswer,
   editedAnswer,
@@ -7,6 +10,7 @@ import {
   ENDS_THE_UPLOAD,
   FILE_BUCKET,
   fileStartAnswer,
+  heldRowsAnswer,
   importAnswer,
   kindsAnswer,
   outcomesAnswer,
@@ -14,6 +18,7 @@ import {
   rowsAnswer,
   savedAnswer,
   SEARCH_HEADER,
+  valuesAnswer,
   uploadAnswer,
 } from "@asym/api/admin/imports-migration/import-answers";
 import type {
@@ -193,6 +198,26 @@ export interface RowsWanted {
   search?: string;
 }
 
+export async function readValues(
+  importId: string,
+  column: number,
+  afterRow: number,
+  search: string,
+  signal: AbortSignal,
+) {
+  const query = new URLSearchParams({
+    column: String(column),
+    afterRow: String(afterRow),
+  });
+
+  return await read(
+    `${importRoute(importId)}/values?${query}`,
+    valuesAnswer,
+    signal,
+    search === "" ? {} : { [SEARCH_HEADER]: encodeURIComponent(search) },
+  );
+}
+
 export async function readRows(
   importId: string,
   { planRevision, search, ...wanted }: RowsWanted,
@@ -255,6 +280,31 @@ export const readOutcomes = async (
     outcomesAnswer,
     signal,
   );
+
+export const readHeldRows = async (
+  importId: string,
+  planRevision: number,
+  afterRow: number,
+  signal: AbortSignal,
+) =>
+  await read(
+    `${importRoute(importId)}/held-rows?planRevision=${planRevision}&afterRow=${afterRow}`,
+    heldRowsAnswer,
+    signal,
+  );
+
+export const leaveOutHeldRow = async (
+  importId: string,
+  asked: {
+    readonly operationId: string;
+    readonly planRevision: number;
+    readonly row: number;
+  },
+) =>
+  await post(`${importRoute(importId)}/held-rows`, {
+    ...asked,
+    choice: "leave_out",
+  });
 
 export const startImport = async (kind: string, operationId: string) =>
   await post(`${ROUTE}/imports`, { kind, operationId });
@@ -380,10 +430,13 @@ export const confirmColumns = async (
   source: ImportSource | undefined,
   addressService: boolean | undefined,
   resetEdits = false,
+  remembered?: { readonly id: string; readonly version: number },
 ) =>
   await post(`${importRoute(importId)}/columns`, {
     ...edit,
     columns,
+    ...(source && { rememberSource: true }),
+    ...(remembered && { remembered }),
     ...(resetEdits && { resetEdits }),
     addressService,
     ...(source !== undefined && { source }),
@@ -395,6 +448,19 @@ const patch = async (address: string, body: Body) =>
     savedAnswer,
     CHANGE_FAILED,
   );
+
+export const chooseValue = async (
+  { importId, ...edit }: Edit,
+  column: number,
+  row: number,
+  optionId: string | null,
+) =>
+  await patch(`${importRoute(importId)}/values`, {
+    ...edit,
+    column,
+    row,
+    optionId,
+  });
 
 export const saveColumns = async (
   { importId, ...edit }: Edit,
@@ -416,6 +482,15 @@ export const saveRowPick = async (
   picked: { readonly headerRow?: number; readonly separator?: Separator },
 ) => await patch(`${importRoute(importId)}/header-row`, { ...edit, ...picked });
 
+export const chooseMode = async (
+  { importId, ...edit }: Edit,
+  choice: {
+    readonly planRevision: number;
+    readonly column: number;
+    readonly mode: ColumnMode;
+  },
+) => await post(`${importRoute(importId)}/mode`, { ...edit, ...choice });
+
 export const checkRows = async ({ importId, ...edit }: Edit) =>
   await post(`${importRoute(importId)}/plan`, { ...edit });
 
@@ -433,6 +508,9 @@ export const confirmImport = async (
     confirmedAnswer,
     CHANGE_FAILED,
   );
+
+export const discardImport = async ({ importId, ...edit }: Edit) =>
+  await post(`${importRoute(importId)}/discard`, { ...edit });
 
 export const resumeImport = async ({ importId, ...edit }: Edit) =>
   await post(`${importRoute(importId)}/resume`, { ...edit });
@@ -477,6 +555,10 @@ const OUT_OF_DATE: ReadonlySet<string | undefined> = new Set([
   "already_running",
   "rows_no_longer_kept",
   "import_has_started_saving",
+  "held_row_not_found",
+  "held_row_already_reviewed",
+  "not_reviewed_in_time",
+  "review_hidden",
 ]);
 
 export const isOutOfDate = (error: Error | null): boolean =>

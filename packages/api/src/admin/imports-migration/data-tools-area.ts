@@ -2,7 +2,7 @@ import { z } from "zod";
 
 import { createDataToolsAccess } from "./data-tools-access";
 import type { AccessPorts, AccessSubject } from "./data-tools-access";
-import { DATA_TOOLS_KEYS } from "./data-tools-levels";
+import { DATA_TOOLS_KEYS, keysOfLevel } from "./data-tools-levels";
 import type { DataToolsKey } from "./data-tools-levels";
 import { DATA_TOOLS_WORDS } from "./data-tools-words";
 import type { SwitchAnswer } from "./switch-state";
@@ -42,6 +42,7 @@ export interface AccessRequests {
 export interface DataToolsPorts {
   readonly access: AccessPorts;
   readonly checkAnyKind: (tenantId: string) => Promise<SwitchAnswer>;
+  readonly hasClearedManageHolder?: (tenantId: string) => Promise<boolean>;
   readonly findImport: FindImport;
   readonly accessRequests: AccessRequests;
 }
@@ -134,6 +135,24 @@ export function createDataToolsArea(ports: DataToolsPorts) {
       const { on } = await ports.checkAnyKind(tenantId);
 
       return on;
+    },
+
+    async needsClearanceNotice(
+      { tenantId }: AccessSubject,
+      decision: AreaDecision,
+    ): Promise<boolean> {
+      if (
+        decision.state !== "open" ||
+        !keysOfLevel("admin").every((key) => decision.held.includes(key))
+      ) {
+        return false;
+      }
+
+      try {
+        return (await ports.hasClearedManageHolder?.(tenantId)) === false;
+      } catch {
+        return false;
+      }
     },
 
     async findImport(

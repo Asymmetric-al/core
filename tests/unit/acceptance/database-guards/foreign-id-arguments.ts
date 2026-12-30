@@ -163,6 +163,7 @@ const NAMED_ROW = new Map<string, string | null>(
     "read_offered_resources.after_id": "public.workspace_resources",
     "read_workspace_resources.after_id": "public.workspace_resources",
     "create_crm_person.operation_id": null,
+    "record_data_import_value.option_id": null,
     "record_data_import_file.file_id": null,
     "read_data_imports.started_by":
       "public.imports_migration_imports:created_by",
@@ -254,6 +255,9 @@ const NAMED_ROW = new Map<string, string | null>(
     "admit_donor_avatar_finalize.asset_id": "donor photo",
     "read_data_import_header.import_id": "import with a read file",
     "read_data_import_header.upload_id": "read import file",
+    "change_remembered_mapping.mapping_id":
+      "public.imports_migration_remembered_mappings:id",
+    "record_data_import_value.import_id": "import with a read file",
     "read_data_import_first_rows.import_id": "import with a read file",
     "read_data_import_first_rows.upload_id": "read import file",
     "admit_own_media_finalize.asset_id": "missionary photo",
@@ -432,6 +436,8 @@ const NEW_ROW_ID = new Map(
       "public.imports_migration_import_steps:operation_id",
     "record_data_import_columns.operation_id":
       "public.imports_migration_import_steps:operation_id",
+    "set_data_import_column_mode.operation_id":
+      "public.imports_migration_import_steps:operation_id",
     "finish_data_import_plan.operation_id":
       "public.imports_migration_import_steps:operation_id",
     "request_data_import_plan.operation_id":
@@ -440,8 +446,14 @@ const NEW_ROW_ID = new Map(
       "public.imports_migration_import_steps:operation_id",
     "end_data_import.operation_id":
       "public.imports_migration_import_steps:operation_id",
+    "record_data_import_value.operation_id":
+      "public.imports_migration_import_steps:operation_id",
+    "discard_data_import.operation_id":
+      "public.imports_migration_import_steps:operation_id",
     "resume_data_import.operation_id":
       "public.imports_migration_import_steps:operation_id",
+    "change_remembered_mapping.operation_id":
+      "public.imports_migration_remembered_activity:operation_id",
     "rename_data_import.operation_id":
       "public.imports_migration_import_activity:operation_id",
     "place_import_legal_hold.operation_id":
@@ -772,11 +784,19 @@ const VALUES = new Map<string, Json>(
     "record_board_designation.decided_by": "The board",
     "record_board_designation.decided_on": "2026-02-15",
     "record_board_designation.name": "Building reserve",
+    "change_remembered_mapping.expected_sequence": 1,
+    "change_remembered_mapping.expected_version": 1,
+    "change_remembered_mapping.activity": "renamed",
+    "read_remembered_mappings.search": "",
     "read_data_imports.from": null,
     "read_data_imports.kind": null,
     "read_data_imports.needs_attention": false,
     "read_data_imports.status": null,
     "read_data_imports.to": null,
+    "record_data_import_value.option_id": "freq_m",
+    "record_data_import_value.expected_revision": 1,
+    "record_data_import_value.column": 2,
+    "record_data_import_value.row": 2,
     "record_data_import_columns.separator": ",",
     "record_data_import_columns.text_encoding": "windows-1252",
     "record_data_import_file.file_type": "csv",
@@ -817,6 +837,8 @@ const VALUES = new Map<string, Json>(
     "sealed_care_intakes.closed": false,
     "set_assignment_legal_entity.scope": "legal_entity",
     "set_contribution_approval_policy.mode": "separation_of_duties",
+    "set_data_import_column_mode.column": 1,
+    "set_data_import_column_mode.mode": "ignore",
     "set_deductibility_default.policy": "fully_deductible",
     "set_eve_retention_hold.scope_type": "artifact",
     "set_legal_entity_tax_time_zone.time_zone": "America/Chicago",

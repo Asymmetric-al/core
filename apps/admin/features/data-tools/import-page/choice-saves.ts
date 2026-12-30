@@ -98,8 +98,7 @@ function columnsOf(
   if (
     source !== undefined &&
     isDue(source) &&
-    sourceOf(source.answer) !== undefined &&
-    ids.length > 0
+    sourceOf(source.answer) !== undefined
   ) {
     return { act: source.act, found: ids, source };
   }

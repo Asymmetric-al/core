@@ -15,6 +15,7 @@ import {
   giveImportRights,
   removeImportRights,
 } from "../issue-2543/import-rights";
+import { needSchema } from "../../../../packages/api/src/admin/imports-migration/import-records";
 import { dataToolsTestSchema } from "../shared/data-tools-commands";
 import { staffTenant } from "../issue-2552/harness";
 import type { Arguments, Caller } from "../issue-2552/harness";
@@ -34,6 +35,7 @@ export const RECORDS = [
   "staged_rows",
   "plan_decisions",
   "held_rows",
+  "held_reviews",
   "row_outcomes",
   "row_duplicates",
   "left_out_fields",
@@ -299,6 +301,19 @@ const holdsSchema = z.array(
   }),
 );
 
+const reviewsSchema = z.array(
+  z.object({
+    plan_revision: z.number(),
+    row_number: z.number(),
+    operation_id: z.string(),
+    import_revision: z.number(),
+    decision: z.string(),
+    outcome: z.string(),
+    actor_id: z.string(),
+    reviewed_at: z.date().transform((moment) => moment.toISOString()),
+  }),
+);
+
 const duplicatesSchema = z.array(
   z.object({
     row_number: z.number(),
@@ -370,6 +385,17 @@ export async function agePlan(db: Client, importId: string, hours: number) {
     await db.query(
       `update ${imports} set plan_started_at = plan_started_at - make_interval(hours => $2) where id = $1`,
       [importId, hours],
+    );
+  });
+}
+
+export async function finishAt(db: Client, importId: string, moment: Date) {
+  const imports = "public.imports_migration_imports";
+
+  await withoutTriggers(db, [imports], async () => {
+    await db.query(
+      `update ${imports} set finished_at = $2 where id = $1 and finished_at is not null`,
+      [importId, moment.toISOString()],
     );
   });
 }
@@ -459,6 +485,18 @@ export async function realWorld(
     return member;
   };
 
+  const inTransaction = async (task: () => Promise<void>) => {
+    if (commits) {
+      await db.query("begin");
+    }
+
+    await task();
+
+    if (commits) {
+      await db.query("commit");
+    }
+  };
+
   const { world: work } = databaseWorld(db, A, B);
   let last: Promise<unknown> = Promise.resolve();
 
@@ -480,6 +518,19 @@ export async function realWorld(
         onConnection(() =>
           commits ? work.rpc(name, args) : asServiceWithin(db, name, args),
         ),
+    },
+    needsOf: async (importId) => {
+      const { rows } = await onConnection(() =>
+        db.query(
+          "select n.item ->> 'key' as key from public.imports_migration_imports i, jsonb_array_elements(i.acting_needs) n (item) where i.id = $1",
+          [importId],
+        ),
+      );
+
+      return needSchema
+        .array()
+        .parse(rows)
+        .map(({ key }) => key);
     },
     outcomes: async (importId) => {
       const { rows } = await db.query(
@@ -589,16 +640,35 @@ export async function realWorld(
         ]);
       });
     },
+    loseRows: async (importId) => {
+      const staged = "public.imports_migration_staged_rows";
+
+      await withoutTriggers(db, [staged], async () => {
+        await db.query(`delete from ${staged} where import_id = $1`, [
+          importId,
+        ]);
+      });
+    },
+    heldReviews: async (importId) => {
+      const { rows } = await db.query(
+        `select plan_revision, row_number, operation_id, import_revision,
+                decision, outcome, actor_id, reviewed_at
+           from public.imports_migration_held_reviews
+          where import_id = $1 order by reviewed_at`,
+        [importId],
+      );
+
+      return reviewsSchema.parse(rows);
+    },
+    finishAt: async (importId, moment) => {
+      await inTransaction(async () => {
+        await finishAt(db, importId, moment);
+      });
+    },
     agePlan: async (importId, hours) => {
-      if (commits) {
-        await db.query("begin");
-      }
-
-      await agePlan(db, importId, hours);
-
-      if (commits) {
-        await db.query("commit");
-      }
+      await inTransaction(async () => {
+        await agePlan(db, importId, hours);
+      });
     },
     storedPlan: async (importId, revision) => {
       const { rows } = await db.query<{ content: string }>(
@@ -639,6 +709,12 @@ export async function realWorld(
 const FIRST_IMPORTER = ["private.import_batches", "public.audit_logs"];
 const WORKFLOWS = [TABLE, LEDGER, "public.workflow_work_claims"];
 
+const REMEMBERED = [
+  "public.imports_migration_remembered_activity",
+  "public.imports_migration_remembered_versions",
+  "public.imports_migration_remembered_mappings",
+];
+
 const NAMESPACES = "public.imports_migration_source_namespaces";
 
 const GLOBAL_EVIDENCE = "public.imports_migration_global_gate_evidence";
@@ -653,6 +729,7 @@ export async function committedRows(db: Client) {
     ...SWEEP_RECORDS,
     ...FIRST_IMPORTER,
     ...WORKFLOWS,
+    ...REMEMBERED,
     NAMESPACES,
     "public.imports_migration_switch_changes",
     "public.imports_migration_gate_evidence",
@@ -677,6 +754,7 @@ export async function removeWorld(db: Client, { A, B, operatorId }: RealWorld) {
   const tables = [
     ...REVIEW_RECORDS,
     ...SWEEP_RECORDS,
+    ...REMEMBERED,
     ...RECORDS.toReversed(),
     NAMESPACES,
     ...FIRST_IMPORTER,

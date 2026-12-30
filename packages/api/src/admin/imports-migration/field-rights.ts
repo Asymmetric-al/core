@@ -62,6 +62,48 @@ export async function lockedAmong<Field extends Pick<PeopleField, "key">>(
   return fields.filter(({ key }) => !editable.has(key));
 }
 
+export async function optionFieldFor(
+  owners: Pick<ImportOwners, "mayEditFields" | "peopleFields">,
+  subject: AccessSubject,
+  mapping: FoundImport["mapping"],
+  column: number,
+) {
+  const chosen = mapping?.columns.find((item) => item.column === column);
+  const key = chosen?.field;
+
+  if (
+    !mapping?.confirmed ||
+    key === null ||
+    key === undefined ||
+    chosen?.refused !== undefined
+  ) {
+    return refuse("columns_not_confirmed");
+  }
+
+  const editable = await editableAmong(owners, subject, [key]);
+
+  if (!editable.has(key)) {
+    return refuse("field_not_editable");
+  }
+
+  const { fields } = await owners.peopleFields(subject);
+
+  const field = fields.find(
+    (candidate) => candidate.key === key && candidate.kind === "option",
+  );
+
+  if (field?.options === undefined) {
+    return refuse("check_out_of_date");
+  }
+
+  return {
+    outcome: "found" as const,
+    key,
+    label: field.label,
+    options: field.options.choices,
+  };
+}
+
 export function whyNotWritten(
   { use, required_fields: required }: ImportChunkRows,
   row: ImportChunkRows["rows"][number],

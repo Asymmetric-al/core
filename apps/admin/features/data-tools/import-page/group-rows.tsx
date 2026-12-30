@@ -24,6 +24,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { RefObject } from "react";
 
+import { useValueSearch } from "./use-value-search";
 import { readRows, rowsKey, importKey, refusalOf } from "./import-api";
 import type { ReviewRow, RowGroup, RowsWanted } from "./import-api";
 import { latestShown, Problem } from "./parts";
@@ -43,7 +44,7 @@ import { isUnknownOutcome } from "@/features/mission-control/route-answer";
 import { runDetached } from "@/lib/detached";
 
 const LONGEST_SEARCH = 200;
-const SEARCH_WAIT_MS = 300;
+
 const EVERY = "every";
 
 const PROBLEMS = Object.entries(PROBLEM_WORDS).map(([code, { happened }]) => ({
@@ -72,23 +73,6 @@ function useSayShown(asked: string, shown: string | undefined) {
 
     spoken.current = asked;
   }, [announce, asked, shown]);
-}
-
-function useSearch() {
-  const [typed, setTyped] = useState("");
-  const [search, setSearch] = useState("");
-
-  useEffect(() => {
-    const timer = setTimeout(() => {
-      setSearch(typed.replaceAll(/\p{Surrogate}/gu, "").trim());
-    }, SEARCH_WAIT_MS);
-
-    return () => {
-      clearTimeout(timer);
-    };
-  }, [typed]);
-
-  return { typed, search, setTyped };
 }
 
 function Filter({
@@ -235,7 +219,7 @@ export function GroupRows({
   onRowAccess: (current: boolean) => void;
 }) {
   const section = useRef<HTMLElement>(null);
-  const { typed, search, setTyped } = useSearch();
+  const { typed, search, setTyped } = useValueSearch();
   const { reason, open, showEveryReason } = address;
   const { hidden } = view;
 

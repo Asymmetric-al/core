@@ -78,7 +78,8 @@ export async function listRealWorld(
         held = 0,
         environment,
       } of imports) {
-        const hasFile = status !== "draft";
+        const discarded = status === "discarded";
+        const hasFile = status !== "draft" && !discarded;
         const hasPlan = rows > 0;
         const started = STARTED.has(status);
 
@@ -100,7 +101,9 @@ export async function listRealWorld(
           not_written_count: notAdded,
           filled_in_count: filledIn,
           not_filled_in_count: notFilledIn,
-          retention_class: confirmed ? "run_evidence" : "import_draft",
+          retention_class:
+            confirmed || discarded ? "run_evidence" : "import_draft",
+          ...(discarded && { discarded_at: at }),
           ...(hasFile && {
             file_id: randomUUID(),
             file_name: FILE_NAME,

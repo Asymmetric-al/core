@@ -57,6 +57,7 @@ const legal = ["imports.switch"] as const;
 
 const commands = {
   start_data_import: prepare,
+  discard_data_import: prepare,
   start_data_import_upload: prepare,
   record_data_import_upload_part: prepare,
   finish_data_import_upload: prepare,
@@ -66,7 +67,9 @@ const commands = {
   confirm_data_import_file_encoding: prepare,
   read_data_import_header: prepare,
   read_data_import_first_rows: prepare,
+  record_data_import_value: prepare,
   record_data_import_columns: prepare,
+  set_data_import_column_mode: prepare,
   request_data_import_plan: prepare,
   open_data_import_plan: prepare,
   stage_data_import_rows: prepare,
@@ -74,6 +77,7 @@ const commands = {
   register_imports_source_namespace: prepare,
   decide_import_review_rows: prepare,
   read_import_file_values: prepare,
+  read_import_option_values: prepare,
   read_import_review_rows: read,
   read_import_review_records: read,
   read_import_duplicates: read,
@@ -81,7 +85,11 @@ const commands = {
   confirm_data_import: run,
   end_data_import: run,
   resume_data_import: run,
+  change_remembered_mapping: keysOfLevel("manage"),
+  read_remembered_mappings: ["imports.view"],
   rename_data_import: keysOfLevel("manage"),
+  read_held_import_rows: keysOfLevel("manage"),
+  leave_out_held_import_row: keysOfLevel("manage"),
   read_data_import: read,
   read_data_import_file: read,
   read_data_import_plan: read,
@@ -101,7 +109,12 @@ const needed = new Map<string, readonly DataToolsKey[]>(
   Object.entries(commands),
 );
 
-const needsEveryRight = new Set(["rename_data_import"]);
+const needsEveryRight = new Set([
+  "rename_data_import",
+  "change_remembered_mapping",
+  "read_held_import_rows",
+  "leave_out_held_import_row",
+]);
 
 const jobs = [
   {
@@ -136,6 +149,9 @@ const MARKS =
   /people of may\.(?:csv|xlsx)|SheetFern|FirstRowFern|HeadingFern|SampleFern|cellfern/iu;
 
 const delegatedNames = new Set([
+  "read_held_import_rows",
+  "leave_out_held_import_row",
+  "read_import_option_values",
   "read_import_file_values",
   "read_import_review_rows",
   "read_import_review_records",
@@ -254,7 +270,7 @@ const catalog = async (db: Client) => {
            has_function_privilege('service_role',p.oid,'execute') as worker
       from pg_proc p join pg_proc g on g.proname = p.proname
      where p.pronamespace = 'public'::regnamespace and g.pronamespace = 'tenant_guard'::regnamespace
-       and p.proname like '%import%'
+       and (p.proname like '%import%' or p.proname like '%remembered_mapping%')
        and (p.proargnames && array['p_tenant_id','p_membership_id','p_actor_user_id']::text[] or g.prosrc like '%imports.%')
        and p.proname not in ('commit_import','confirm_import_addresses','issue_import_upload','read_active_import',
            'read_import_batch','resume_import','reverse_import','start_import_dry_run','create_imported_person',
@@ -376,6 +392,24 @@ describe.skipIf(!ADMIN_URL)("AL-2543 import rights by assignment", () => {
     const member = await addMember(db, world.A, { admin: rights.length === 0 });
     await giveImportRights(db, member.user, member.tenant, rights);
 
+    await turnOn(world);
+    const prepared = stage(world);
+    saved(
+      await prepared.commands.confirmColumns(prepared.caller(), {
+        ...target(await toColumns(prepared)),
+        columns: MATCHES,
+        source: { name: "North list" },
+        rememberSource: true,
+      }),
+    );
+
+    const { rows } = await db.query(
+      "select id from public.imports_migration_remembered_mappings where tenant_id=$1",
+      [world.A],
+    );
+
+    const mapping = z.object({ id: z.guid() }).parse(rows[0]);
+
     const input = new Map(
       Object.entries({
         p_tenant_id: world.A,
@@ -392,10 +426,17 @@ describe.skipIf(!ADMIN_URL)("AL-2543 import rights by assignment", () => {
         p_source_system: "sitestacker",
         p_installation: "Main-01",
         p_mode: "live",
+        "set_data_import_column_mode.p_mode": "ignore",
         p_review_on: dayFromNow(90),
         p_reason: "litigation",
         p_scope: "import",
         p_hold_id: randomUUID(),
+        p_expected_revision: 1,
+        p_mapping_id: mapping.id,
+        p_expected_sequence: 0,
+        p_expected_version: 1,
+        p_activity: "renamed",
+        p_search: "",
         p_expected_name_version: 0,
         p_name: "Spring letter",
       }),
@@ -405,7 +446,10 @@ describe.skipIf(!ADMIN_URL)("AL-2543 import rights by assignment", () => {
 
     for (const { name, args } of await catalog(db)) {
       const values = Object.fromEntries(
-        args.map((key) => [key, input.get(key) ?? null]),
+        args.map((key) => [
+          key,
+          input.get(`${name}.${key}`) ?? input.get(key) ?? null,
+        ]),
       );
 
       const answer = args.includes("p_membership_id")

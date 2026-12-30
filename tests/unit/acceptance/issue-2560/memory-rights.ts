@@ -180,7 +180,9 @@ export function isWritable(
   );
 }
 
-const changed = z.array(named.extend({ kept: z.boolean() }));
+const changed = z.array(
+  named.extend({ kept: z.boolean(), replaces: z.boolean().optional() }),
+);
 
 export function strippedChanges(
   leftOut: ReadonlyMap<string, LeftOutField>,
@@ -192,6 +194,9 @@ export function strippedChanges(
     changes: changes.filter(({ field }) => !leftOut.has(field)),
     withheld_changes: changes.flatMap(({ field, kept }) =>
       !kept && leftOut.has(field) ? [field] : [],
+    ),
+    withheld_replacements: changes.flatMap(({ field, kept, replaces }) =>
+      !kept && replaces === true && leftOut.has(field) ? [field] : [],
     ),
   };
 }

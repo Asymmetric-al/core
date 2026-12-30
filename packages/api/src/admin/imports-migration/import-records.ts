@@ -8,7 +8,11 @@ import {
   rulesSchema,
 } from "./column-schemas";
 import type { SentRules } from "./column-schemas";
-import { LEFT_OUT_REASONS, PROPOSED_AS } from "./column-labels";
+import { COLUMN_MODES, LEFT_OUT_REASONS, PROPOSED_AS } from "./column-labels";
+import type { ColumnMode } from "./column-labels";
+import { columnModesSchema, withModes } from "./column-modes";
+import { DATA_TOOLS_KEYS } from "./data-tools-levels";
+import type { DataToolsKey } from "./data-tools-levels";
 import { historySchema } from "./import-history";
 import { READING_CHANGED } from "./import-words";
 import { outcomeCode } from "./outcome-codes";
@@ -54,7 +58,8 @@ const replacedSchema = z.object({
   kept: count,
   left_out: count,
   held: count,
-} satisfies Record<ReviewGroup, typeof count>);
+  replaces: z.record(z.string(), count).optional(),
+} satisfies Record<ReviewGroup, typeof count> & { replaces: z.ZodType });
 
 const fileChoiceSchema = z
   .object({
@@ -95,6 +100,9 @@ const importSchema = z
     kept_count: count.nullable(),
     left_out_count: count.nullable(),
     held_count: count.nullable(),
+    expired_count: count,
+    reviewed_count: count,
+    review_left_out_count: count,
     replaced_counts: replacedSchema.nullable(),
     update_count: count.nullable(),
     checking_started_at: z.string().nullable(),
@@ -118,6 +126,7 @@ const importSchema = z
     source_namespace_id: z.guid().nullish(),
     file_choice: fileChoiceSchema.nullish(),
     prepares: z.boolean().optional(),
+    column_modes: columnModesSchema.nullish(),
   })
   .transform((row) => ({
     tenantId: row.tenant_id,
@@ -126,6 +135,7 @@ const importSchema = z
     name: row.name,
     status: row.status,
     revision: row.revision,
+    ...(row.status === "discarded" && { discardedRows: row.row_count }),
     ...(row.updated_at && { updatedAt: row.updated_at }),
     file:
       row.file_id === null || row.file_type === null
@@ -151,8 +161,12 @@ const importSchema = z
               fill_in: (row.fill_in_count ?? 0) - row.moved_to_kept_count,
               no_change: row.no_change_count ?? 0,
               kept: (row.kept_count ?? 0) + row.moved_to_kept_count,
-              left_out: row.left_out_count ?? 0,
-              held: row.held_count ?? 0,
+              left_out:
+                (row.left_out_count ?? 0) +
+                row.expired_count +
+                row.review_left_out_count,
+              held:
+                (row.held_count ?? 0) - row.expired_count - row.reviewed_count,
             } satisfies Record<ReviewGroup, number>,
           },
     replaced: row.replaced_counts ?? undefined,
@@ -173,6 +187,8 @@ const importSchema = z
     notFilledIn: row.not_filled_in_count,
     keptOutcomes: row.kept_outcome_count,
     keptSaved: row.kept_saved_count,
+    notReviewedInTime: row.expired_count,
+    leftOutInReview: row.review_left_out_count,
     confirmed: row.confirmed_at !== null,
     hasStartedSaving: row.handed_out_to > 0 || row.saved_before_resume,
     partSaved: row.part_saved,
@@ -182,6 +198,7 @@ const importSchema = z
     sourceNamespaceId: row.source_namespace_id ?? undefined,
     fileChoice: row.file_choice ?? undefined,
     prepares: row.prepares !== false,
+    columnModes: row.column_modes ?? [],
   }));
 
 export type ImportRecord = Readonly<z.output<typeof importSchema>>;
@@ -201,13 +218,31 @@ const columnSchema = z.object({
   fromAddressService: z.boolean().optional(),
   rules: rulesSchema.optional(),
   found: findingsSchema.optional(),
+  mode: z.enum(COLUMN_MODES).optional(),
 });
 
 export type ImportColumn = Readonly<z.output<typeof columnSchema>>;
 
+const rememberedSchema = z.object({
+  id: z.guid(),
+  version: z.int().positive(),
+  tenantId: z.guid(),
+  environment: z.enum(["production", "preview"]),
+  sourceId: z.guid(),
+  kind: z.enum(IMPORT_KINDS),
+  headers: z.array(z.string()),
+  fields: z.array(z.string().nullable()),
+});
+
+export type RememberedVersion = Readonly<
+  Pick<z.output<typeof rememberedSchema>, "id" | "version">
+>;
+
 export const mappingSchema = z
   .object({
     version: z.int().positive(),
+    environment: z.enum(["production", "preview"]).optional(),
+    remembered: rememberedSchema.nullish(),
     header_row: z.int().positive(),
     has_edits: z.boolean().optional(),
     separator: z.enum(SEPARATORS).nullable(),
@@ -225,6 +260,10 @@ export const mappingSchema = z
       headerRow,
       columns,
       confirmed,
+      ...(row.remembered &&
+        row.environment && {
+          remembered: { saved: row.remembered, environment: row.environment },
+        }),
       ...(row.has_edits && { hasEdits: true }),
     };
 
@@ -280,6 +319,7 @@ export const PROBLEM_CODES = [
   "shifted_row",
   "spreadsheet_error",
   "totals_row",
+  "unknown_option",
   "unusable_id",
   "value_not_accepted",
 ] as const;
@@ -323,6 +363,12 @@ const REFUSALS = {
   rows_no_longer_kept: "rows_no_longer_kept",
   column_closed: "access_refused",
   name_needed: "name_needed",
+  column_always_used: "column_always_used",
+  column_cannot_replace: "column_cannot_replace",
+  replace_not_held: "replace_not_held",
+  held_row_not_found: "held_row_not_found",
+  already_reviewed: "held_row_already_reviewed",
+  review_time_over: "not_reviewed_in_time",
 } as const satisfies Readonly<Record<string, OutcomeCode>>;
 
 const refusedSchema = z.object({
@@ -343,6 +389,12 @@ const refusedSchema = z.object({
     "rows_no_longer_kept",
     "column_closed",
     "name_needed",
+    "column_always_used",
+    "column_cannot_replace",
+    "replace_not_held",
+    "held_row_not_found",
+    "already_reviewed",
+    "review_time_over",
   ]),
   reading_changed: z.literal(true).optional(),
 });
@@ -381,28 +433,55 @@ const waitsForSchema = z.object({
 
 export type WaitsFor = Readonly<z.output<typeof waitsForSchema>>;
 
+const replacesSchema = z.record(z.string(), count);
+
 const peopleSchema = z.object({
   new: count,
   updates: count,
   uncertain: z.boolean().optional(),
   source_conflict: z.boolean().optional(),
+  replaces: replacesSchema.optional(),
 });
 
-const confirmationMapping = z.strictObject({
-  confirmed: z.boolean(),
-  columns: z.array(
-    z.strictObject({
-      field: z.string().nullable(),
-      override: z
-        .strictObject({
-          column: z.int().positive(),
-          at: z.iso.datetime({ offset: true }),
-          yours: z.boolean(),
-        })
-        .optional(),
-    }),
-  ),
-});
+export const needSchema = z.strictObject({ key: z.enum(DATA_TOOLS_KEYS) });
+
+const ONLY_RUN: readonly DataToolsKey[] = ["imports.run"];
+
+const confirmationMapping = z
+  .strictObject({
+    confirmed: z.boolean(),
+    columns: z.array(
+      z.strictObject({
+        field: z.string().nullable(),
+        mode: z.enum(["ignore", "replace"]).optional(),
+        override: z
+          .strictObject({
+            column: z.int().positive(),
+            at: z.iso.datetime({ offset: true }),
+            yours: z.boolean(),
+          })
+          .optional(),
+      }),
+    ),
+  })
+  .transform(({ confirmed, columns }) => ({
+    confirmed,
+    columns: columns.map((column, index) => ({
+      ...column,
+      column: index + 1,
+      header: "",
+      empty: false,
+      proposed: null,
+    })),
+  }));
+
+const dateOfDiscard = z.iso.datetime({ offset: true }).nullish();
+
+export const discardFields = {
+  discard_at: dateOfDiscard,
+  discarded_at: dateOfDiscard,
+  expired: z.boolean().optional(),
+};
 
 export const renameSchema = z
   .object({
@@ -430,7 +509,10 @@ const foundSchema = z
     ),
     outcomes: z.record(z.string(), count).nullable(),
     reversal_deadline: z.string().nullable(),
+    review_deadline: z.string().nullable(),
+    review_ended: z.boolean(),
     started_by_name: z.string().nullable(),
+    ...discardFields,
     last_rename: renameSchema,
     shown_status: z.enum(IMPORT_STATUSES),
     history: historySchema.default([]),
@@ -439,6 +521,13 @@ const foundSchema = z
     stopped_for: z.string().nullable(),
     waits_for: waitsForSchema.nullable(),
     people: peopleSchema.nullable(),
+    needs: z
+      .array(needSchema)
+      .nullish()
+      .transform((needs) => needs?.map(({ key }) => key) ?? ONLY_RUN),
+    replaces: replacesSchema
+      .nullish()
+      .transform((replaces) => replaces ?? undefined),
     check_opened: z.boolean(),
     reading_changed: z.boolean().default(false),
     mapping: z.union([mappingSchema, confirmationMapping]).nullable(),
@@ -456,13 +545,26 @@ const foundSchema = z
       ]),
     ),
   })
-  .transform(({ mapping, ...rest }) => ({
-    ...rest,
-    mapping: mapping !== null && "version" in mapping ? mapping : null,
-    confirmationMapping: mapping,
-  }));
+  .transform(({ mapping, ...rest }) => {
+    const prepared =
+      mapping !== null && "version" in mapping
+        ? {
+            ...mapping,
+            columns: withModes(mapping.columns, rest.import.columnModes),
+          }
+        : null;
+
+    return {
+      ...rest,
+      mapping: prepared,
+      confirmationMapping: prepared ?? mapping,
+    };
+  });
 
 export type FoundImport = Readonly<z.output<typeof foundSchema>>;
+
+export const needsBesideRun = ({ needs }: Pick<FoundImport, "needs">) =>
+  needs.filter((key) => key !== "imports.run");
 
 const writableSchema = z.object({
   outcome: z.literal("found"),
@@ -535,11 +637,19 @@ const sentColumns = (
   areChoices: boolean,
   resetEdits: boolean,
   newSource: string | undefined,
+  remembered?: RememberedVersion,
+  mappingOnly = false,
 ) => {
-  const columns = z.json().parse(given);
+  const columns = z.json().parse(given.map(({ mode: _, ...column }) => column));
 
-  return areChoices || resetEdits || newSource !== undefined
+  return areChoices ||
+    resetEdits ||
+    newSource !== undefined ||
+    mappingOnly ||
+    remembered !== undefined
     ? {
+        ...(mappingOnly && { mappingOnly }),
+        ...(remembered && { remembered }),
         ...(areChoices && { choices: true }),
         ...(resetEdits && { resetEdits }),
         ...(newSource !== undefined && { newSource }),
@@ -593,6 +703,8 @@ export function createImportRecords(client: RpcClient, tenantId: string) {
         readonly areChoices?: boolean;
       },
       source?: ChosenSource,
+      remembered?: RememberedVersion,
+      mappingOnly = false,
     ) =>
       own(
         answered<Saved>(
@@ -609,6 +721,8 @@ export function createImportRecords(client: RpcClient, tenantId: string) {
                 areChoices,
                 target.resetEdits === true,
                 source && "newSource" in source ? source.newSource : undefined,
+                remembered,
+                mappingOnly,
               ),
               p_confirmed: mapping.confirmed,
               p_source_namespace_id:
@@ -647,6 +761,29 @@ export function createImportRecords(client: RpcClient, tenantId: string) {
           await client.rpc(
             "request_data_import_plan",
             rpcArgs("request_data_import_plan", edit(target)),
+          ),
+        ),
+      ),
+
+    chooseMode: async (
+      target: EditTarget,
+      choice: {
+        readonly planRevision: number;
+        readonly column: number;
+        readonly mode: ColumnMode;
+      },
+    ) =>
+      own(
+        answered<Saved>(
+          savedSchema,
+          await client.rpc(
+            "set_data_import_column_mode",
+            rpcArgs("set_data_import_column_mode", {
+              ...edit(target),
+              p_plan_revision: choice.planRevision,
+              p_column: choice.column,
+              p_mode: choice.mode,
+            }),
           ),
         ),
       ),
@@ -699,6 +836,51 @@ export function createImportRecords(client: RpcClient, tenantId: string) {
               p_operation_id: operationId,
               p_import_id: importId,
               p_wish: wish,
+            }),
+          ),
+        ),
+      ),
+
+    chooseValue: async (
+      request: EditTarget & {
+        readonly column: number;
+        readonly row: number;
+        readonly optionId: string | null;
+      },
+    ) =>
+      own(
+        answered<Saved>(
+          savedSchema,
+          await client.rpc(
+            "record_data_import_value",
+            rpcArgs("record_data_import_value", {
+              p_tenant_id: tenantId,
+              p_operation_id: request.operationId,
+              p_import_id: request.importId,
+              p_expected_revision: request.expectedRevision,
+              p_column: request.column,
+              p_row: request.row,
+              p_option_id: request.optionId,
+            }),
+          ),
+        ),
+      ),
+
+    discard: async (
+      operationId: string,
+      importId: string,
+      expectedRevision: number,
+    ) =>
+      own(
+        answered<Saved>(
+          savedSchema,
+          await client.rpc(
+            "discard_data_import",
+            rpcArgs("discard_data_import", {
+              p_tenant_id: tenantId,
+              p_operation_id: operationId,
+              p_import_id: importId,
+              p_expected_revision: expectedRevision,
             }),
           ),
         ),

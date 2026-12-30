@@ -345,6 +345,8 @@ const batch = async (count: number, address = "aa@BB@file") => {
               problems: [{ code: "merged_cell", column: 3, field: "email" }],
               reason_code: null,
               record_id: null,
+              expired: false,
+              left_out_in_review: false,
               household_rows: 0,
               address_from_service: false,
               matched_by: null,

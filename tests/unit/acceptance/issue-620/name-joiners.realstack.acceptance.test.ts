@@ -45,6 +45,14 @@ const MIGRATION = "20270357366597_al620_name_joiners.sql";
 const ROLLBACK = `rollback_${MIGRATION}`;
 
 const SEARCH_STACK = [
+  "20270357469900_al2575_replace_values.sql",
+  "20270357469950_al2579_held_review.sql",
+  "20270357469800_al2579_held_expiry.sql",
+  "20270357469700_al2575_fill_or_ignore.sql",
+  "20270357469600_al2565_manage_mappings.sql",
+  "20270357469500_al2565_remembered_mappings.sql",
+  "20270357469400_al2565_value_choices.sql",
+  "20270357469300_al2566_discard_drafts.sql",
   "20270357469200_al2580_rename_import.sql",
   "20270357469100_al2576_resume.sql",
   "20270357469050_al2576_suspended_organization.sql",
@@ -73,7 +81,9 @@ const SEARCH_STACK = [
   "20270357366525_al2568_add_only.sql",
   "20270357366405_al2671_r36b_task_search_without_accents.sql",
   "20270357366401_al2671_search_without_accents.sql",
-] as const;
+]
+  .toSorted()
+  .toReversed();
 
 const PERSIAN = "علی\u200Cرضا رضایی";
 const PERSIAN_PLAIN = "علیرضا رضایی";
@@ -1257,7 +1267,7 @@ describe.skipIf(!ADMIN_URL)(
         ),
       ).resolves.toBe(true);
 
-      for (const file of [...SEARCH_STACK].toReversed()) {
+      for (const file of SEARCH_STACK.toReversed()) {
         await db.query(sqlBody(file));
       }
 

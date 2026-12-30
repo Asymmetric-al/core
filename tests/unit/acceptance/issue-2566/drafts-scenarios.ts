@@ -6,6 +6,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { createImportsList } from "../../../../packages/api/src/admin/imports-migration/import-list";
 import { wantedIn } from "../../../../packages/api/src/admin/imports-migration/import-list-answer";
 import type { PeopleField } from "../../../../packages/api/src/admin/imports-migration/import-owners";
+import { createImportRecords } from "../../../../packages/api/src/admin/imports-migration/import-records";
 import type { Saved } from "../../../../packages/api/src/admin/imports-migration/import-records";
 import { READING_CHANGED } from "../../../../packages/api/src/admin/imports-migration/import-words";
 import type { OutcomeCode } from "../../../../packages/api/src/admin/imports-migration/outcome-codes";
@@ -131,6 +132,63 @@ export function describeDrafts(
       s = stage(world);
       tom = await s.seat(TOM);
       maria = await s.seat(MARIA);
+    });
+
+    it("leaves only the dated summary after staff discard, even on a retry", async () => {
+      const ready = await toReview(s);
+      const request = target(ready);
+      const discard = async () => await s.commands.discard(s.caller(), request);
+
+      await expect(shown(s, ready.id)).resolves.toMatchObject({
+        mayDiscard: true,
+      });
+      await expect(
+        s.commands.discard(s.caller(), { ...request, expectedRevision: 1 }),
+      ).resolves.toMatchObject(refused("changed_elsewhere"));
+      await expect(discard()).resolves.toMatchObject({ outcome: "recorded" });
+      await expect(discard()).resolves.toMatchObject({ outcome: "existing" });
+
+      const view = await shown(s, ready.id);
+
+      expect(view).toMatchObject({
+        mayDiscard: false,
+        revision: ready.revision + 1,
+        status: { code: "discarded" },
+        rename: null,
+        discard: {
+          state: "manual",
+          rows: ready.plan?.rows,
+        },
+      });
+      expect(view.discard?.when).toBeTruthy();
+      expect(view.prepared).toBeUndefined();
+      expect(view.plan).toBeUndefined();
+      expect(view.confirm).toBeUndefined();
+      expect(view.history[0]).toMatchObject({
+        who: MARIA,
+        did: "Discarded the draft",
+        when: view.discard?.when,
+      });
+      await expect(
+        createImportsList(s.ports).read(
+          s.caller(),
+          wantedIn(new URLSearchParams()),
+        ),
+      ).resolves.toMatchObject({
+        imports: [
+          { id: ready.id, discard: view.discard, rows: ready.plan?.rows },
+        ],
+      });
+
+      const { client, subject } = s.caller();
+
+      await expect(
+        createImportRecords(client, subject.tenantId).readPlan(ready.id, 1),
+      ).resolves.toMatchObject(refused("import_not_found"));
+      tom();
+      await expect(discard()).resolves.toMatchObject(
+        refused("request_refused"),
+      );
     });
 
     it("keeps the starter, rename and column choices distinct when two people share a draft", async () => {

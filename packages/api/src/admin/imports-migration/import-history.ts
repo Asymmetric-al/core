@@ -1,8 +1,11 @@
 import { z } from "zod";
 
+import type { DataToolsKey } from "./data-tools-levels";
 import { changedWhen, LIST_WORDS, momentIn } from "./import-list-words";
 
 const HISTORY_KINDS = [
+  "draft_discarded",
+  "draft_expired",
   "draft_started",
   "file_recorded",
   "file_read_again",
@@ -11,6 +14,7 @@ const HISTORY_KINDS = [
   "header_confirmed",
   "columns_saved",
   "columns_confirmed",
+  "value_saved",
   "check_asked",
   "plan_built",
   "rows_decided",
@@ -19,12 +23,16 @@ const HISTORY_KINDS = [
   "import_cancelled",
   "import_stop_asked",
   "import_resumed",
+  "held_rows_left_out",
+  "held_rows_brought_in",
   "changed",
 ] as const;
 
 type HistoryKind = (typeof HISTORY_KINDS)[number];
 
 export const DONE_WORDS: Readonly<Record<HistoryKind, string>> = {
+  draft_discarded: "Discarded the draft",
+  draft_expired: "Discarded the draft after 14 days without changes",
   draft_started: "Created this import",
   file_recorded: "Chose a file",
   file_read_again: "Had the file read in another way",
@@ -32,6 +40,7 @@ export const DONE_WORDS: Readonly<Record<HistoryKind, string>> = {
   letters_confirmed: "Confirmed the letters",
   header_confirmed: "Confirmed the header row",
   columns_saved: "Chose what the columns hold",
+  value_saved: "Matched a value or left it out",
   columns_confirmed: "Confirmed the columns",
   check_asked: "Asked for a check of the rows",
   plan_built: "Checked the rows",
@@ -41,8 +50,15 @@ export const DONE_WORDS: Readonly<Record<HistoryKind, string>> = {
   import_cancelled: "Canceled the import",
   import_stop_asked: "Stopped the import",
   import_resumed: "Continued the import",
+  held_rows_left_out: "Left out held rows",
+  held_rows_brought_in: "Brought in held rows",
   changed: "Changed this import",
 };
+
+export const DONE_WITH_REPLACE = {
+  import_confirmed: "Confirmed the import with Replace",
+  import_resumed: "Continued the import with Replace",
+} as const satisfies Partial<Record<HistoryKind, string>>;
 
 const builtAgain = (because: string) =>
   `Asym built this review again because ${because}.`;
@@ -54,6 +70,7 @@ export const REBUILT_WORDS = {
   file_read_again: builtAgain("the file was read in another way"),
   header_confirmed: builtAgain("another header row was chosen"),
   columns_saved: COLUMNS_CHANGED,
+  value_saved: builtAgain("a value choice changed"),
   columns_confirmed: COLUMNS_CHANGED,
   rows_corrected: builtAgain("cells were corrected"),
 } as const satisfies Partial<Record<HistoryKind, string>>;
@@ -64,6 +81,7 @@ const CAUSES = [
   "header_confirmed",
   "columns_saved",
   "columns_confirmed",
+  "value_saved",
   "rows_corrected",
 ] as const satisfies readonly (keyof typeof REBUILT_WORDS)[];
 
@@ -88,6 +106,7 @@ export const historySchema = z.array(
 type HistoryRow = z.output<typeof historySchema>[number];
 
 export interface HistoryEntry {
+  readonly revision: number;
   readonly who: string;
   readonly did: string;
   readonly when: string;
@@ -103,16 +122,23 @@ export interface LatestChange {
 
 const newestFirst = (rows: readonly HistoryRow[]) => [...rows].reverse();
 
-export const historyView = (
+export function historyView(
   rows: readonly HistoryRow[],
   timeZone: string,
-): readonly HistoryEntry[] =>
-  newestFirst(rows).map(({ kind, name, last_at: at }) => ({
-    who: name ?? LIST_WORDS.noStarterName,
-    did: DONE_WORDS[kind],
+  needs: readonly DataToolsKey[],
+): readonly HistoryEntry[] {
+  const words = needs.includes("imports.replace_values")
+    ? { ...DONE_WORDS, ...DONE_WITH_REPLACE }
+    : DONE_WORDS;
+
+  return newestFirst(rows).map(({ kind, name, last_at: at, revision }) => ({
+    revision,
+    who: kind === "draft_expired" ? "Asym" : (name ?? LIST_WORDS.noStarterName),
+    did: words[kind],
     when: momentIn(at, timeZone),
     at,
   }));
+}
 
 const isReview = ({ kind }: HistoryRow) => kind === "plan_built";
 

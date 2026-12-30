@@ -36,6 +36,16 @@ export const OUTCOMES = {
     reason: "We need to check that it's you.",
     nextStep: "Confirm your identity with your password.",
   },
+  mapping_not_found: {
+    status: 404,
+    reason: "We couldn't find this mapping.",
+    nextStep: "Refresh the list of remembered mappings.",
+  },
+  mapping_name_needed: {
+    status: 400,
+    reason: "Check the mapping name.",
+    nextStep: "Enter the mapping name using up to 120 characters.",
+  },
   import_not_found: {
     status: 404,
     reason: "We couldn't find this import.",
@@ -300,6 +310,21 @@ export const OUTCOMES = {
     reason: "A restriction must stay with its own field.",
     nextStep: "Ask someone who can edit that field to confirm it in Columns.",
   },
+  column_always_used: {
+    status: 409,
+    reason: "A restriction or a required field can't be ignored.",
+    nextStep: "Keep this column on Fill empty only.",
+  },
+  column_cannot_replace: {
+    status: 409,
+    reason: "Asym can't replace the values of this column.",
+    nextStep: "Keep this column on Fill empty only.",
+  },
+  replace_not_held: {
+    status: 403,
+    reason: "You don't have permission to replace existing values.",
+    nextStep: "Ask a person who may replace values to do this.",
+  },
   restriction_blank: {
     status: 409,
     reason: "Treating this text as blank could hide a restriction.",
@@ -390,6 +415,26 @@ export const OUTCOMES = {
     status: 409,
     reason: "You can't search while values are hidden.",
     nextStep: "Switch Hide values off to search.",
+  },
+  held_row_not_found: {
+    status: 404,
+    reason: "We couldn't find this row.",
+    nextStep: "Reload this page to see the rows you can review.",
+  },
+  held_row_already_reviewed: {
+    status: 409,
+    reason: "Somebody has already reviewed this row.",
+    nextStep: "This page now shows the rows you can still review.",
+  },
+  not_reviewed_in_time: {
+    status: 409,
+    reason: "The time to review this row is over.",
+    nextStep: "Rows that are still held will be left out.",
+  },
+  review_hidden: {
+    status: 409,
+    reason: "You can't review rows while values are hidden.",
+    nextStep: "Switch Hide values off to review these rows.",
   },
   nothing_to_add: {
     status: 409,

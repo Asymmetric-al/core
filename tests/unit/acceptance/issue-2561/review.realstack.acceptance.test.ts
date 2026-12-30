@@ -81,6 +81,8 @@ const WORKER_FUNCTIONS = [
 
 const REVIEW_FUNCTIONS = [
   "decide_import_review_rows",
+  "leave_out_held_import_row",
+  "read_held_import_rows",
   "read_import_review_records",
   "read_import_review_rows",
 ];
@@ -954,6 +956,10 @@ describe.skipIf(!ADMIN_URL)("#2561 the review plan on a real database", () => {
         p_received_bytes: 0,
         p_file_sha256: "0".repeat(64),
         p_generation: "1",
+        p_row: 2,
+        p_option_id: "west",
+        p_column: 1,
+        p_mode: "ignore",
       }),
     );
 
@@ -962,6 +968,7 @@ describe.skipIf(!ADMIN_URL)("#2561 the review plan on a real database", () => {
       "confirm_data_import",
       "confirm_data_import_file_encoding",
       "count_data_import_people",
+      "discard_data_import",
       "end_data_import",
       "finish_data_import_plan",
       "finish_data_import_upload",
@@ -977,10 +984,12 @@ describe.skipIf(!ADMIN_URL)("#2561 the review plan on a real database", () => {
       "record_data_import_columns",
       "record_data_import_file",
       "record_data_import_upload_part",
+      "record_data_import_value",
       "rename_data_import",
       "request_data_import_file_read",
       "request_data_import_plan",
       "resume_data_import",
+      "set_data_import_column_mode",
       "stage_data_import_rows",
       "start_data_import",
       "start_data_import_upload",
@@ -1123,6 +1132,8 @@ describe.skipIf(!ADMIN_URL)("#2561 the review plan on a real database", () => {
             refused_choice: null,
             address_from_service: false,
             excluded: false,
+            expired: false,
+            left_out_in_review: false,
             multiple: false,
             rows: 1,
             last_row: 2,

@@ -10,6 +10,7 @@ import { Button } from "@asym/ui/components/shadcn/button";
 import { useEffect, useId, useRef, useState } from "react";
 
 import { CheckedColumns } from "./checked-columns";
+import { ColumnModes } from "./column-modes";
 import { GroupCounts } from "./group-counts";
 import { GroupLink } from "./group-link";
 import { GroupRows } from "./group-rows";
@@ -68,12 +69,28 @@ function NoConfirm({
             </li>
           ))}
         </ul>
+        {plan.needsCheck ? (
+          <p className="text-muted-foreground">{REVIEW_WORDS.checkFirst}</p>
+        ) : null}
       </div>
     );
   }
 
   if (view.cannotConfirm !== null) {
     return null;
+  }
+
+  if (plan.needsCheck) {
+    return (
+      <div className="text-sm">
+        <p className="font-medium">{REVIEW_WORDS.notYet}</p>
+        <p className="text-muted-foreground">
+          {onOpen === undefined
+            ? REVIEW_WORDS.askToCheck
+            : REVIEW_WORDS.checkFirst}
+        </p>
+      </div>
+    );
   }
 
   if (view.confirmUnchecked) {
@@ -103,10 +120,16 @@ function NoConfirm({
 
 function WhatChanged({
   groups,
+  values,
 }: {
   groups: NonNullable<ImportAnswer["whatChanged"]>;
+  values: NonNullable<ImportAnswer["valuesChanged"]>;
 }) {
   const heading = useId();
+
+  if (groups.length + values.length === 0) {
+    return null;
+  }
 
   return (
     <div className="text-sm">
@@ -116,6 +139,9 @@ function WhatChanged({
       <ul aria-labelledby={heading} className="text-muted-foreground">
         {groups.map(({ group, label, before, now }) => (
           <li key={group}>{groupChanged(label, before, now)}</li>
+        ))}
+        {values.map(({ column, label, before, now }) => (
+          <li key={column}>{groupChanged(label, before, now)}</li>
         ))}
       </ul>
     </div>
@@ -140,6 +166,8 @@ export function ReviewStep({
   behind,
   onRowAccess,
   outOfDate,
+  failed,
+  sending,
   onCheck,
   onReplace,
 }: StepProps & {
@@ -157,6 +185,8 @@ export function ReviewStep({
   behind: boolean;
   onRowAccess: (current: boolean) => void;
   outOfDate: boolean;
+  failed: boolean;
+  sending: string | undefined;
   onCheck: () => void;
   onReplace: () => void;
 }) {
@@ -207,9 +237,10 @@ export function ReviewStep({
       {checkedAgain && group === null ? (
         <p className="text-sm font-medium">{REVIEW_WORDS.checkedAgain}</p>
       ) : null}
-      {view.whatChanged === null ? null : (
-        <WhatChanged groups={view.whatChanged} />
-      )}
+      <WhatChanged
+        groups={view.whatChanged ?? []}
+        values={view.valuesChanged ?? []}
+      />
       <GroupCounts
         groups={view.groups}
         rows={plan.rows}
@@ -219,6 +250,15 @@ export function ReviewStep({
       <FieldsNotWritten fields={view.notWritten} />
       <ColumnsLeftOut columns={view.leftOut} />
       <CheckedColumns overrides={view.overrides ?? []} />
+      <ColumnModes
+        view={view}
+        planRevision={plan.revision}
+        isOpen={mayOpen}
+        waits={waits}
+        failed={failed}
+        sending={sending}
+        change={change}
+      />
       {view.cannotConfirm === null || view.readingChanged ? null : (
         <Notice
           title={view.cannotConfirm.happened}
@@ -269,8 +309,13 @@ export function ReviewStep({
           >
             <SubmitButton
               busy={waits}
-              busyText={busy ? REVIEW_WORDS.starting : undefined}
+              busyText={
+                sending?.startsWith("confirm/")
+                  ? REVIEW_WORDS.starting
+                  : undefined
+              }
               describedBy={besideConfirm.join(" ") || undefined}
+              variant={view.confirmWarns ? "warning" : undefined}
             >
               {view.confirm}
             </SubmitButton>

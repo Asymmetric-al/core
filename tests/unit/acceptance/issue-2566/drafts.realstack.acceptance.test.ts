@@ -106,6 +106,74 @@ describe.skipIf(!ADMIN_URL)("#2566 one draft in one transaction", () => {
       }),
     ).data.history;
 
+  it("closes the earlier plan even when its staging is still retained", async () => {
+    const world = await realWorld(db);
+    await turnOn(world);
+    const { id, revision } = await toReview(stage(world));
+    const member = world.staffOf(world.A);
+    const target = { p_tenant_id: world.A, p_import_id: id };
+
+    const read = async () =>
+      await callAs(db, member, "read_data_import_plan", {
+        ...target,
+        p_plan_revision: 1,
+      });
+
+    await expect(read()).resolves.toMatchObject({ data: { outcome: "found" } });
+    await expect(
+      callAs(db, member, "discard_data_import", {
+        ...target,
+        p_operation_id: randomUUID(),
+        p_expected_revision: revision,
+      }),
+    ).resolves.toMatchObject(WON);
+    await expect(read()).resolves.toMatchObject({
+      data: { outcome: "not_found" },
+    });
+  });
+
+  it("requires Prepare on every discard attempt and attributes the one change", async () => {
+    const world = await realWorld(db);
+    await turnOn(world);
+    const { id, revision } = await start(stage(world));
+    const member = world.staffOf(world.A);
+    const colleague = await addMember(db, world.A);
+
+    const request = {
+      p_tenant_id: world.A,
+      p_import_id: id,
+      p_expected_revision: revision,
+      p_operation_id: randomUUID(),
+    };
+
+    const discard = async (who: Member) =>
+      await callAs(db, who, "discard_data_import", request);
+
+    await giveImportRights(db, colleague.user, world.A, [
+      "imports.view",
+      "imports.run",
+    ]);
+    await expect(discard(colleague)).resolves.toMatchObject({ code: "42501" });
+    await giveImportRights(db, colleague.user, world.A, ["imports.prepare"]);
+    await expect(discard(colleague)).resolves.toMatchObject({
+      data: {
+        outcome: "recorded",
+        import: { status: "discarded", revision: revision + 1 },
+      },
+    });
+    await expect(discard(colleague)).resolves.toMatchObject({
+      data: { outcome: "existing" },
+    });
+    await expect(discard(member)).resolves.toMatchObject({ code: "22023" });
+    await giveImportRights(db, colleague.user, world.A, ["imports.view"]);
+    await expect(discard(colleague)).resolves.toMatchObject({ code: "42501" });
+
+    await expect(historyFor(member, id)).resolves.toMatchObject([
+      { kind: "draft_started", yours: true },
+      { kind: "draft_discarded", yours: false },
+    ]);
+  });
+
   it("answers the history only to somebody who may prepare or confirm in this organization", async () => {
     const world = await realWorld(db);
     await turnOn(world);
@@ -443,6 +511,52 @@ describe.skipIf(!ADMIN_URL)("#2566 two connections on one draft", () => {
     ]);
   });
 
+  it("remembers simultaneous layouts under one new source without using it for people", async () => {
+    const { s, maria, tom } = await opened();
+    const firstDraft = await toColumns(s);
+    const secondDraft = await toColumns(s);
+
+    const remember = async ({ id, revision }: typeof firstDraft) => {
+      const mapping = await mappingOf(id);
+
+      return sends(id, revision, mapping, {
+        confirmed: true,
+        columns: {
+          mappingOnly: true,
+          newSource: "new_sheet",
+          columns: mapping.columns.map((column, index) => ({
+            ...column,
+            field: ["first_name", "last_name"][index] ?? null,
+            chosen: true,
+          })),
+        },
+      });
+    };
+
+    const a = await remember(firstDraft);
+    const b = await remember(secondDraft);
+    await expect(
+      inOrder({ first, second, watcher: db }, a(maria), b(tom)),
+    ).resolves.toMatchObject([WON, WON]);
+
+    const { rows } = await db.query(
+      `select n.source_system, v.version, i.source_namespace_id
+         from public.imports_migration_source_namespaces n
+         join public.imports_migration_remembered_mappings r
+           on r.tenant_id = n.tenant_id and r.environment = n.environment and r.source_namespace_id = n.id
+         join public.imports_migration_remembered_versions v
+           on v.tenant_id = r.tenant_id and v.environment = r.environment and v.mapping_id = r.id
+         join ${IMPORTS} i on i.tenant_id = v.tenant_id and i.environment = v.environment and i.id = v.import_id
+        where n.tenant_id = $1 order by v.version`,
+      [maria.tenant],
+    );
+
+    expect(rows).toEqual([
+      { source_system: "new_sheet", version: 1, source_namespace_id: null },
+      { source_system: "new_sheet", version: 2, source_namespace_id: null },
+    ]);
+  });
+
   it("leaves no source behind when the saved choice is refused, and takes no unusable name", async () => {
     const { s, maria } = await opened();
     const { id, revision } = await toColumns(s);
@@ -455,6 +569,25 @@ describe.skipIf(!ADMIN_URL)("#2566 two connections on one draft", () => {
           [maria.tenant],
         )
       ).rows;
+
+    await db.query("begin");
+    await expect(
+      sends(id, revision, mapping, {
+        confirmed: true,
+        columns: {
+          mappingOnly: true,
+          newSource: "unknown_sheet",
+          remembered: { id: randomUUID(), version: 1 },
+          columns: mapping.columns.map((column, index) => ({
+            ...column,
+            field: ["first_name", "last_name"][index] ?? null,
+            chosen: true,
+          })),
+        },
+      })(maria)(db),
+    ).resolves.toMatchObject(LOST);
+    await db.query("commit");
+    await expect(sources()).resolves.toEqual([]);
 
     for (const [newSource, given, answer] of [
       ["old_donors", revision - 1, LOST],
@@ -471,6 +604,53 @@ describe.skipIf(!ADMIN_URL)("#2566 two connections on one draft", () => {
       await expect(sources()).resolves.toEqual([]);
     }
   });
+
+  it.each(["discard", "confirm"] as const)(
+    "lets %s win the race between discarding and confirming",
+    async (winner) => {
+      const { s, maria, tom } = await opened();
+      const { id, revision } = await toReview(s);
+
+      const args = {
+        p_tenant_id: maria.tenant,
+        p_import_id: id,
+        p_expected_revision: revision,
+      };
+
+      const discard: Step = async (client) =>
+        await callAs(client, maria, "discard_data_import", {
+          ...args,
+          p_operation_id: randomUUID(),
+        });
+
+      const confirm: Step = async (client) =>
+        await callAs(client, tom, "confirm_data_import", {
+          ...args,
+          p_operation_id: randomUUID(),
+          p_plan_revision: 1,
+          p_may_wait: true,
+          p_left_out_fields: [],
+          p_omitted_rows: [],
+        });
+
+      const [early, late] = await inOrder(
+        { first, second, watcher: db },
+        winner === "discard" ? discard : confirm,
+        winner === "discard" ? confirm : discard,
+      );
+
+      expect(early).toMatchObject(WON);
+      expect(late).toMatchObject(LOST);
+
+      const result = await stateOf(id);
+      expect(result.steps.at(-1)).toEqual(
+        winner === "discard"
+          ? [revision + 1, "draft_discarded", maria.user]
+          : [revision + 1, "import_confirmed", tom.user],
+      );
+      expect(result.revision).toBe(revision + 1);
+    },
+  );
 
   it("records the letters once when two people confirm them together", async () => {
     const { s, maria, tom } = await opened();
