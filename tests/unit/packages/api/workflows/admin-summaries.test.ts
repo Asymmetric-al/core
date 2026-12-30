@@ -46,6 +46,10 @@ describe("workflow summary notification overrides", () => {
         return Response.json([]);
       }
 
+      if (pathname === "/rest/v1/rpc/admin_inbound_processing_issues") {
+        return Response.json([]);
+      }
+
       if (pathname !== "/rest/v1/rpc/admin_workflow_run_summaries") {
         throw new Error("unexpected summary request");
       }
@@ -80,6 +84,7 @@ async function mounted(
     emails?: Response;
     messages?: Response;
     refreshed?: Response;
+    issues?: Response;
     reviews?: Response;
     next?: Response;
   },
@@ -92,6 +97,10 @@ async function mounted(
 
       if (url.pathname === "/rest/v1/workflow_notification_policies") {
         return policy;
+      }
+
+      if (url.pathname === "/rest/v1/rpc/admin_inbound_processing_issues") {
+        return routing?.issues ?? Response.json([]);
       }
 
       if (url.pathname === "/rest/v1/rpc/admin_workflow_run_summaries") {
@@ -370,6 +379,7 @@ describe("mounted workflow summaries", () => {
     expect(reads).toEqual([
       policyRead,
       "POST /rest/v1/rpc/admin_workflow_run_summaries",
+      "POST /rest/v1/rpc/admin_inbound_processing_issues",
     ]);
     const body = workflowSummariesAnswerSchema.parse(await response.json());
     expect(body.summaries).toMatchObject([
@@ -478,6 +488,57 @@ describe("mounted workflow summaries", () => {
     dispatch_request_id: "00000000-0000-4000-8000-000000000003",
     state: "completed",
   };
+
+  const currentIssue = {
+    inbound_email_id: neighbor.subject_id,
+    failed_dispatch_id: neighbor.dispatch_request_id,
+    retry_kind: "body",
+  };
+
+  function withoutConfirmedRuns(issues: Response, allowPartial = true) {
+    return mounted(
+      Response.json([]),
+      administrator,
+      Response.json([pendingRun]),
+      { answer: new Response(null, { status: 404 }), allowPartial, issues },
+    );
+  }
+
+  it("keeps verified recovery when routing leaves no confirmed runs", async () => {
+    const { response } = await withoutConfirmedRuns(
+      Response.json([currentIssue]),
+    );
+
+    expect(response.status).toBe(200);
+    await expect(response.json()).resolves.toEqual({
+      routingUnavailable: true,
+      summaries: [],
+      counts: { urgent: 0, visible: 0 },
+      inboundRecovery: {
+        tenantId: administrator.tenantId,
+        issues: [
+          {
+            inboundEmailRowId: neighbor.subject_id,
+            failedDispatchRequestId: neighbor.dispatch_request_id,
+            kind: "body",
+          },
+        ],
+      },
+    });
+  });
+
+  it.each([
+    ["strict caller", false, () => Response.json([currentIssue])],
+    ["empty recovery", true, () => Response.json([])],
+    ["failed recovery", true, () => new Response(null, { status: 500 })],
+  ] as const)(
+    "rejects a routing outage with no confirmed runs (%s)",
+    async (_, allowPartial, issues) => {
+      const { response } = await withoutConfirmedRuns(issues(), allowPartial);
+      expect(response.status).toBe(500);
+      await expect(response.text()).resolves.not.toContain(neighbor.subject_id);
+    },
+  );
 
   async function withAudit(
     answer: Response,
@@ -1022,6 +1083,60 @@ describe("mounted workflow summaries", () => {
     ]);
   });
 
+  it.each([206, 500])(
+    "keeps an urgent receipt visible but omits recovery actions after a %s issue response",
+    async (status) => {
+      const { response } = await mounted(
+        Response.json([]),
+        administrator,
+        Response.json(rows),
+        {
+          answer: Response.json([]),
+          allowPartial: true,
+          issues: Response.json([], { status }),
+        },
+      );
+
+      expect(response.status).toBe(200);
+      const body = workflowSummariesAnswerSchema.parse(await response.json());
+
+      expect(body).toMatchObject({
+        recoveryUnavailable: true,
+        counts: { urgent: 1, visible: 0 },
+        summaries: [{ dispatchRequestId: "dispatch-1", state: "failed" }],
+      });
+      expect(body.inboundRecovery).toBeUndefined();
+      expect(body.routingUnavailable).toBeUndefined();
+    },
+  );
+
+  it.each([
+    [401, "PGRST301"],
+    [403, "42501"],
+  ] as const)(
+    "keeps a %s refusal on the recovery read even on an opted-in page",
+    async (status, code) => {
+      const { response } = await mounted(
+        Response.json([]),
+        administrator,
+        Response.json(rows),
+        {
+          answer: Response.json([]),
+          allowPartial: true,
+          issues: Response.json(
+            { code, message: "private recovery refusal" },
+            { status },
+          ),
+        },
+      );
+
+      expect(response.status).toBe(status);
+      await expect(response.text()).resolves.not.toContain(
+        "private recovery refusal",
+      );
+    },
+  );
+
   it("allows empty policy and run lists", async () => {
     const { response } = await mounted(
       Response.json([]),
@@ -1031,6 +1146,7 @@ describe("mounted workflow summaries", () => {
 
     expect(response.status).toBe(200);
     await expect(response.json()).resolves.toEqual({
+      inboundRecovery: { tenantId: administrator.tenantId, issues: [] },
       summaries: [],
       counts: { urgent: 0, visible: 0 },
     });

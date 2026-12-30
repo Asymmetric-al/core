@@ -43,6 +43,23 @@ const ROLLBACK =
 
 const REPLY_PLANS = "20270357366583_al2671_support_reply_plans.sql";
 
+const DISPATCH_MIGRATIONS = [
+  "20270357366679_al3339_inbound_dispatch_order.sql",
+  "20270357366680_al3339_inbound_staff_recovery.sql",
+];
+
+async function rollBackDispatch(db: Client) {
+  for (const file of DISPATCH_MIGRATIONS.toReversed()) {
+    await db.query(migrationBody(`supabase/migrations/rollback_${file}`));
+  }
+}
+
+async function reapplyDispatch(db: Client) {
+  for (const file of DISPATCH_MIGRATIONS) {
+    await db.query(migrationBody(`supabase/migrations/${file}`));
+  }
+}
+
 const PEOPLE = {
   AGENT: ["TA", "development", false, "Ada Agent"],
   COLLEAGUE: ["TA", "finance", false, "Col Colleague"],
@@ -1689,20 +1706,12 @@ describe.skipIf(!ADMIN_URL)(
             code: null,
             r: { outcome: "unchanged" },
           });
-          await db.query(
-            migrationBody(
-              "supabase/migrations/rollback_20270357366679_al3339_inbound_dispatch_order.sql",
-            ),
-          );
+          await rollBackDispatch(db);
           await expect(failRouting()).resolves.toMatchObject({
             code: null,
             r: { outcome: "recorded" },
           });
-          await db.query(
-            migrationBody(
-              "supabase/migrations/20270357366679_al3339_inbound_dispatch_order.sql",
-            ),
-          );
+          await reapplyDispatch(db);
 
           const rows = await afterHandover(tenant, reply);
 
