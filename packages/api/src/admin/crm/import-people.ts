@@ -54,7 +54,7 @@ export const CRM_PEOPLE_FIELDS: readonly PeopleField[] = [
   field("address_country", "Country", "address", PART),
 ];
 
-export const CRM_PEOPLE_RULES = "crm-people-rules-5";
+export const CRM_PEOPLE_RULES = "crm-people-rules-6";
 
 const CATALOG = {
   catalogRevision: `crm-people-${createHash("sha256")

@@ -5744,10 +5744,10 @@
       "party_kind": {
         "type": "text",
         "nullable": true,
-        "category": "internal",
+        "category": "contact",
         "mission_control": "---",
         "donor": "---",
-        "missionary": "---",
+        "missionary": "v--",
         "public": "---",
         "export": "---"
       },
@@ -19727,7 +19727,7 @@
         "type": "text",
         "nullable": false,
         "generated": "'household'::text",
-        "category": "internal",
+        "category": "contact",
         "mission_control": "---",
         "donor": "---",
         "missionary": "---",
@@ -19914,7 +19914,7 @@
         "type": "text",
         "nullable": false,
         "generated": "'org'::text",
-        "category": "internal",
+        "category": "contact",
         "mission_control": "---",
         "donor": "---",
         "missionary": "---",
@@ -19924,10 +19924,10 @@
       "org_type": {
         "type": "text",
         "nullable": true,
-        "category": "internal",
+        "category": "contact",
         "mission_control": "---",
         "donor": "---",
-        "missionary": "---",
+        "missionary": "v--",
         "public": "---",
         "export": "---"
       },
@@ -19937,7 +19937,7 @@
         "category": "contact",
         "mission_control": "---",
         "donor": "---",
-        "missionary": "---",
+        "missionary": "v--",
         "public": "---",
         "export": "---"
       },

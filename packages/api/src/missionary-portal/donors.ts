@@ -211,6 +211,10 @@ const PARTNER_IDENTITY_FIELDS = [
   "tags",
 ] as const;
 
+const PROJECTED_PARTY_FIELDS = ["party_kind"] as const;
+
+const PROJECTED_ORG_PROFILE_FIELDS = ["org_type", "legal_name"] as const;
+
 function partnerType(
   donor: MissionaryDonorSourceRow,
 ): MissionaryDonorRow["type"] {
@@ -898,6 +902,7 @@ async function readPartnerPage(
 
   return {
     workerId,
+    effectiveAssignment,
     pageDonors,
     loadPartnerProjector,
     hasMore,
@@ -926,8 +931,14 @@ async function getTaskPickerRows(input: DonorRowsInput) {
 export async function getMissionaryDonorRows(
   input: DonorRowsInput,
 ): Promise<MissionaryDonorRowsPage> {
-  const { workerId, pageDonors, loadPartnerProjector, hasMore, nextOffset } =
-    await readPartnerPage(input, "list");
+  const {
+    workerId,
+    effectiveAssignment,
+    pageDonors,
+    loadPartnerProjector,
+    hasMore,
+    nextOffset,
+  } = await readPartnerPage(input, "list");
 
   const donorIds = pageDonors.map((donor) => donor.id);
 
@@ -947,6 +958,8 @@ export async function getMissionaryDonorRows(
     removedReaders,
     kinds,
     projectPartners,
+    partyPolicies,
+    orgProfilePolicies,
   ] = await Promise.all([
     readRelatedRows<DonorActivitySourceRow>(
       (from, to) =>
@@ -980,6 +993,8 @@ export async function getMissionaryDonorRows(
     readRemovedReaders(input.sessionClient, donorIds),
     readPartnerKinds(input.sessionClient, donorIds),
     loadPartnerProjector(),
+    loadPortalFieldPolicy(input.sessionClient, "missionary", "parties"),
+    loadPortalFieldPolicy(input.sessionClient, "missionary", "org_profiles"),
   ]);
 
   pledges.sort((a, b) => byNewestPledge(a, b) || a.id.localeCompare(b.id));
@@ -1010,17 +1025,59 @@ export async function getMissionaryDonorRows(
     };
   });
 
-  const enrichedDonors = projectedDonors.map((donor) => ({
-    ...donor,
-    ...kinds.get(donor.id),
-    updates_removed: removedReaders?.has(donor.id) ?? null,
-    tags: Array.isArray(donor.tags) ? donor.tags : [],
-    has_gift_history: Object.hasOwn(donor, "last_gift_date")
-      ? Boolean(donor.last_gift_date) ||
-        donorsWithGifts.has(donor.id) ||
-        noGiftsAnswer
-      : null,
-  }));
+  const enrichedDonors = projectedDonors.map((donor) => {
+    const rawKind = kinds.get(donor.id);
+    const anonymous = isAnonymousPartner(donor);
+
+    const projectedParty = rawKind
+      ? projectPortalRow({
+          surface: "missionary",
+          recordType: "parties",
+          purpose: "missionary.partners.list",
+          policies: partyPolicies,
+          assignment: effectiveAssignment,
+          readableFields: PROJECTED_PARTY_FIELDS,
+          anonymous,
+          identityFields: PROJECTED_PARTY_FIELDS,
+          row: {
+            id: donor.id,
+            party_kind: rawKind.party_kind,
+          },
+        })
+      : {};
+
+    const projectedOrg = rawKind
+      ? projectPortalRow({
+          surface: "missionary",
+          recordType: "org_profiles",
+          purpose: "missionary.partners.list",
+          policies: orgProfilePolicies,
+          assignment: effectiveAssignment,
+          readableFields: PROJECTED_ORG_PROFILE_FIELDS,
+          anonymous,
+          identityFields: PROJECTED_ORG_PROFILE_FIELDS,
+          row: {
+            id: donor.id,
+            org_type: rawKind.org_type,
+            legal_name: rawKind.legal_name,
+          },
+        })
+      : {};
+
+    return {
+      ...donor,
+      party_kind: projectedParty.party_kind,
+      org_type: projectedOrg.org_type,
+      legal_name: projectedOrg.legal_name,
+      updates_removed: removedReaders?.has(donor.id) ?? null,
+      tags: Array.isArray(donor.tags) ? donor.tags : [],
+      has_gift_history: Object.hasOwn(donor, "last_gift_date")
+        ? Boolean(donor.last_gift_date) ||
+          donorsWithGifts.has(donor.id) ||
+          noGiftsAnswer
+        : null,
+    };
+  });
 
   const donors = buildMissionaryDonorRows({
     workerId,
