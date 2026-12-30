@@ -1,7 +1,13 @@
 // @vitest-environment jsdom
 
 import { setPlatform } from "../../../../packages/ui/node_modules/@ui-sdk/core/dist/testing.js";
-import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  waitFor,
+} from "@testing-library/react";
 import {
   afterEach,
   assert,
@@ -9,6 +15,7 @@ import {
   describe,
   expect,
   it,
+  test,
   vi,
 } from "vitest";
 
@@ -18,6 +25,9 @@ import {
   QueryClientProvider,
 } from "../../../../apps/admin/node_modules/@tanstack/react-query/build/modern/index.js";
 import { STAFF_PERSONAS } from "../../../fixtures/staff-personas";
+import { DocumentScopeProvider } from "@asym/database/document-scope";
+import { clearScopedBrowserStorage } from "@asym/database/document-storage";
+import { renderDocumentScope } from "../../packages/database/scope-fixture";
 
 import type { StaffPersonaName } from "../../../fixtures/staff-personas";
 import {
@@ -431,6 +441,24 @@ describe("Mission Control navigation search", () => {
     },
   );
 
+  it.each(["all records", "records"])(
+    "opens /crm when staff search for %s without duplicating the sub-page",
+    async (query) => {
+      const { view, navigate, search } = await openAdminSearch();
+      fireEvent.change(search, { target: { value: query } });
+
+      const selected = await view.findByRole("option", {
+        name: "CRM",
+        selected: true,
+      });
+
+      expect(view.getAllByRole("option")[0]).toBe(selected);
+      expect(view.queryByRole("option", { name: /All records/ })).toBeNull();
+      fireEvent.keyDown(search, { key: "Enter" });
+      expect(navigate).toHaveBeenCalledExactlyOnceWith("/crm");
+    },
+  );
+
   it("does not intercept typing, composition, repeats, or a scoped handled shortcut", () => {
     const view = render(
       <>
@@ -462,4 +490,277 @@ describe("Mission Control navigation search", () => {
     document.body.dispatchEvent(handled);
     expect(view.queryByRole("dialog")).toBeNull();
   });
+});
+
+test("debounces record lookups, cancels stale reads and remembers only scoped IDs under current rights", async () => {
+  const tenantId = "50000000-0000-4000-8000-000000000001";
+  const userId = "50000000-0000-4000-8000-000000000002";
+  const assignmentId = "50000000-0000-4000-8000-000000000003";
+  const id = "50000000-0000-4000-8000-000000000004";
+  const donorId = "50000000-0000-4000-8000-000000000005";
+  const otherId = "50000000-0000-4000-8000-000000000006";
+  const workerId = crypto.randomUUID();
+  const key = `asym.crm.recent::${userId}::${tenantId}`;
+  const familyPrefix = `John & Mary${"𐐀".repeat(89)}`;
+  localStorage.setItem(
+    `asym.crm.recent::${userId}::${otherId}`,
+    JSON.stringify([otherId]),
+  );
+  localStorage.setItem(
+    `asym.crm.recent::${otherId}::${tenantId}`,
+    JSON.stringify([otherId]),
+  );
+  history.replaceState(null, "", `/${tenantId}/`);
+  const navigate = vi.fn<(href: string) => void>();
+  const requests: { url: string; signal?: AbortSignal | null }[] = [];
+
+  const fetchRecords = vi.fn(async (url: string, init?: RequestInit) => {
+    requests.push({ url, signal: init?.signal });
+
+    if (url.endsWith("q=jo")) {
+      return await new Promise<Response>((_resolve, reject) => {
+        init?.signal?.addEventListener("abort", () =>
+          reject(new DOMException("Aborted", "AbortError")),
+        );
+      });
+    }
+
+    if (url.includes("?recent=")) {
+      return Response.json({ groups: [] });
+    }
+
+    return Response.json({
+      groups: [
+        {
+          kind: "people",
+          records: [
+            {
+              id,
+              donorId,
+              workerId: null,
+              canOpenList: true,
+              matchedBy: "email",
+              displayName: "John Vale",
+              lifecycleStatus: "archived",
+              isRecent: url.includes("&recent="),
+            },
+            {
+              id: workerId,
+              donorId: null,
+              workerId,
+              canOpenList: false,
+              matchedBy: "name",
+              displayName: "Orchid Area",
+              lifecycleStatus: "active",
+              isRecent: false,
+            },
+            {
+              id: assignmentId,
+              donorId: null,
+              workerId: null,
+              canOpenList: false,
+              matchedBy: "name",
+              displayName: "Orchid Team",
+              lifecycleStatus: "active",
+              isRecent: false,
+            },
+          ],
+        },
+        {
+          kind: "households",
+          records: [
+            {
+              id: otherId,
+              donorId: null,
+              workerId: null,
+              canOpenList: true,
+              matchedBy: "name",
+              displayName: `${familyPrefix} Family`,
+              lifecycleStatus: "active",
+              isRecent: false,
+            },
+          ],
+        },
+      ],
+    });
+  });
+
+  vi.stubGlobal("fetch", fetchRecords);
+
+  const tree = (allowed: boolean) => (
+    <DocumentScopeProvider
+      scope={{ tenantId, userId, assignmentId, addressPrefix: `/${tenantId}` }}
+    >
+      <QueryClientProvider client={client}>
+        <MissionControlNavigationSearch
+          role="admin"
+          capabilities={allowed ? ["admin.crm.manage"] : []}
+          onNavigate={navigate}
+        />
+      </QueryClientProvider>
+    </DocumentScopeProvider>
+  );
+
+  const view = render(tree(true));
+
+  const open = async (allowed = true) => {
+    const entry = view.getAllByRole("button", {
+      name: allowed
+        ? "Search pages and records in Mission Control"
+        : "Search pages in Mission Control",
+    })[0];
+
+    assert.isDefined(entry);
+    fireEvent.click(entry);
+
+    return await view.findByRole("combobox", {
+      name: allowed
+        ? "Search Mission Control pages and records"
+        : "Search Mission Control pages",
+    });
+  };
+
+  const search = await open();
+
+  const type = (value: string) =>
+    fireEvent.change(search, { target: { value } });
+
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+
+  try {
+    type("j");
+    await act(() => vi.advanceTimersByTimeAsync(300));
+    type("jo");
+    await act(() => vi.advanceTimersByTimeAsync(199));
+    expect(requests).toEqual([]);
+    await act(() => vi.advanceTimersByTimeAsync(1));
+    expect(requests[0]?.url).toBe("/api/admin/crm/search?q=jo");
+    type("jhon");
+    expect(requests[0]?.signal?.aborted).toBe(true);
+    await act(() => vi.advanceTimersByTimeAsync(200));
+    await act(() => vi.advanceTimersByTimeAsync(1));
+  } finally {
+    vi.useRealTimers();
+  }
+
+  const record = await view.findByRole("option", { name: /John Vale/ });
+  expect(record.textContent).toContain("Email");
+  expect(view.getByRole("option", { name: /John Vale.*Archived/ })).toBe(
+    record,
+  );
+  const options = view.getAllByRole("option");
+  expect(options.indexOf(record)).toBeGreaterThan(
+    options.indexOf(view.getByRole("option", { name: /John & Mary/ })),
+  );
+  expect(view.getByText("Archived people")).toBeDefined();
+  expect(view.getByText("Households")).toBeDefined();
+  const unavailable = view.getByRole("option", { name: "Orchid Team" });
+  expect(unavailable.getAttribute("aria-disabled")).toBe("true");
+  fireEvent.click(unavailable);
+  expect(navigate).not.toHaveBeenCalled();
+  type("jo");
+  expect(view.queryByText("John Vale")).toBeNull();
+  await waitFor(() =>
+    expect(requests.at(-1)?.url).toBe("/api/admin/crm/search?q=jo"),
+  );
+  expect(view.queryByText("John Vale")).toBeNull();
+  expect(view.queryByText("Households")).toBeNull();
+  type("jhon");
+  fireEvent.click(await view.findByRole("option", { name: /John Vale/ }));
+  expect(navigate).toHaveBeenCalledWith(`/crm?donor=${donorId}`);
+  expect(localStorage.getItem(key)).toBe(JSON.stringify([id]));
+  const again = await open();
+  await waitFor(() =>
+    expect(requests.at(-1)?.url).toBe(`/api/admin/crm/search?recent=${id}`),
+  );
+  expect(view.queryByText("John Vale")).toBeNull();
+  fireEvent.change(again, { target: { value: "jhon" } });
+  const family = await view.findByRole("option", { name: /John & Mary/ });
+  expect(requests.at(-1)?.url).toBe(
+    `/api/admin/crm/search?q=jhon&recent=${id}`,
+  );
+
+  const promoted = view.getByRole("option", {
+    name: /John Vale.*Archived.*Recent/,
+  });
+
+  const matches = view.getAllByRole("option");
+  expect(matches.indexOf(promoted)).toBeLessThan(matches.indexOf(family));
+  fireEvent.click(family);
+  expect(navigate).toHaveBeenLastCalledWith(
+    `/crm?${new URLSearchParams({ q: familyPrefix })}`,
+  );
+  expect(localStorage.getItem(key)).toBe(JSON.stringify([otherId, id]));
+  const aliasSearch = await open();
+  fireEvent.change(aliasSearch, { target: { value: "orchid" } });
+  fireEvent.click(await view.findByRole("option", { name: "Orchid Area" }));
+  expect(navigate).toHaveBeenLastCalledWith(`/workers/${workerId}`);
+  view.rerender(tree(false));
+  const count = requests.length;
+  const denied = await open(false);
+
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+
+  try {
+    fireEvent.change(denied, { target: { value: "jhon" } });
+    await act(() => vi.advanceTimersByTimeAsync(300));
+  } finally {
+    vi.useRealTimers();
+  }
+
+  expect(view.queryByText("John Vale")).toBeNull();
+  expect(requests).toHaveLength(count);
+  clearScopedBrowserStorage({ explicitSignOut: true });
+  expect(localStorage.getItem(key)).toBeNull();
+});
+
+test("keeps the last twenty distinct records separately for each staff member and organization", async () => {
+  const userId = crypto.randomUUID();
+  const tenantId = crypto.randomUUID();
+  const ids = Array.from({ length: 21 }, () => crypto.randomUUID());
+
+  const openRecords = async (
+    user: string,
+    tenant: string,
+    records: string[],
+  ) => {
+    vi.resetModules();
+
+    const view = await renderDocumentScope({
+      tenantId: tenant,
+      userId: user,
+      assignmentId: crypto.randomUUID(),
+      addressPrefix: `/${tenant}`,
+    });
+
+    const { rememberCrmRecord } =
+      await import("../../../../packages/database/hooks/admin-crm-search");
+
+    for (const id of records) {
+      rememberCrmRecord(id);
+    }
+
+    view.unmount();
+
+    return localStorage.getItem(`asym.crm.recent::${user}::${tenant}`);
+  };
+
+  const latest = ids.slice(1).reverse();
+  await expect(openRecords(userId, tenantId, ids)).resolves.toBe(
+    JSON.stringify(latest),
+  );
+  await expect(
+    openRecords(crypto.randomUUID(), tenantId, ids.slice(0, 1)),
+  ).resolves.toBe(JSON.stringify(ids.slice(0, 1)));
+  await expect(
+    openRecords(userId, crypto.randomUUID(), []),
+  ).resolves.toBeNull();
+  await expect(
+    openRecords(
+      userId,
+      tenantId,
+      ids.slice(1, 2).map((id) => id.toUpperCase()),
+    ),
+  ).resolves.toBe(JSON.stringify([...ids.slice(1, 2), ...latest.slice(0, -1)]));
+  clearScopedBrowserStorage({ explicitSignOut: true });
 });

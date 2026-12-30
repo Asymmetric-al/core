@@ -1,8 +1,6 @@
 import { describe, expect, it } from "vitest";
 
 import { crmInitials } from "../../../../../apps/admin/app/(app)/crm/crm-display";
-import { writeCrmUrlState } from "../../../../../apps/admin/app/(app)/crm/crm-url-state";
-import { getCrmSearchValue } from "../../../../../apps/admin/app/(app)/crm/records-grid";
 import {
   crmRelationshipAuthority,
   crmRelationshipColumnTiers,
@@ -120,23 +118,7 @@ describe("crm lint repair preservation", () => {
     ).toBe("Lead Pastor");
   });
 
-  it("preserves CRM URL search and grid layout width resolution", () => {
-    expect(
-      getCrmSearchValue([{ id: "displayName", value: ["not-a-string"] }]),
-    ).toBe("");
-    expect(getCrmSearchValue([{ id: "displayName", value: "grace" }])).toBe(
-      "grace",
-    );
-
-    const params = writeCrmUrlState(new URLSearchParams("donor=123"), {
-      columnFilters: [{ id: "displayName", value: "  hopper  " }],
-      sorting: [],
-      view: "table",
-    });
-
-    expect(params.get("donor")).toBe("123");
-    expect(params.get("q")).toBe("hopper");
-
+  it("preserves grid layout width resolution", () => {
     const layout = resolveCrmGridLayout({
       width: null,
       columns: [

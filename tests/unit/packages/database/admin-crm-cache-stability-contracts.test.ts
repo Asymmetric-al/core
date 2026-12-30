@@ -22,15 +22,17 @@ describe("admin CRM TanStack cache stability contracts", () => {
     );
   });
 
-  it("builds the records grid from every loaded page, with no page ceiling and no staging copy", () => {
-    const source = readRepoFile(
-      "packages/database/hooks/admin-crm-infinite.ts",
+  it("bounds the party window without staging a second collection", () => {
+    const source = readRepoFile("packages/database/hooks/admin-crm-parties.ts");
+    expect(source).toContain("const WINDOW_PAGES = 20;");
+    expect(source).toMatch(
+      /getNextPageParam:[^?]+pages\.length < WINDOW_PAGES/,
     );
-
-    expect(source).toMatch(/const loadedPages = infiniteQuery\.data\?\.pages;/);
-    expect(source).toMatch(/\}, \[loadedPages\]\);/);
+    expect(source).toMatch(
+      /getPreviousPageParam:[^?]+pages\.length < WINDOW_PAGES/,
+    );
     expect(source).not.toMatch(/maxPages/);
-    expect(source).not.toMatch(/useGridStaging|useLiveQuery/);
+    expect(source).not.toMatch(/useGridStaging|useLiveQuery|placeholderData/);
   });
 
   it("invalidates the drawer detail query when CRM mutations succeed", () => {

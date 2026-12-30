@@ -1,650 +1,376 @@
 "use client";
 
-import { formatGiftDay } from "@asym/lib/hooks/use-locale-format";
-import {
-  crmRecordAvatarTransitionName,
-  crmRecordTitleTransitionName,
-} from "@asym/lib/view-transitions";
-import {
-  DataGridRowPrimary,
-  filterFn_includesString,
-} from "@asym/ui/components/data-grid-panel";
+import { TenantLink } from "@asym/auth/tenant-navigation";
+import { partyDefinitionSchema, partySortSchema } from "@asym/database/types";
+import type {
+  PartyListRow,
+  PartyScope,
+  PartyDefinition,
+} from "@asym/database/types";
+import { DataGridRowPrimary } from "@asym/ui/components/data-grid-panel";
+import type { DataGridColumnDef } from "@asym/ui/components/data-grid-panel";
 import { DataGridColumnHeader } from "@asym/ui/components/reui/data-grid/data-grid-column-header";
-import {
-  Avatar,
-  AvatarFallback,
-  AvatarImage,
-} from "@asym/ui/components/shadcn/avatar";
-import { Badge } from "@asym/ui/components/shadcn/badge";
+import { Avatar, AvatarFallback } from "@asym/ui/components/shadcn/avatar";
 import { Button } from "@asym/ui/components/shadcn/button";
 import {
-  DropdownMenuGroup,
   DropdownMenu,
   DropdownMenuContent,
+  DropdownMenuGroup,
   DropdownMenuItem,
   DropdownMenuLabel,
   DropdownMenuTrigger,
 } from "@asym/ui/components/shadcn/dropdown-menu";
 import { Skeleton } from "@asym/ui/components/shadcn/skeleton";
-import { SharedNamedViewTransition } from "@asym/ui/components/view-transitions";
-import { cn } from "@asym/ui/lib/utils";
-import { Link2, MoreHorizontal, UserRound } from "lucide-react";
+import { MoreHorizontal } from "lucide-react";
 import { toast } from "sonner";
-
+import { workersHref } from "@/features/mission-control/workers/worker-view";
 import {
-  CRM_OWNER_NOT_SHOWN,
-  CrmEmptyValue,
-  CrmStatusBadge,
   crmInitials,
-  crmRecordOwner,
+  CrmStatusBadge,
   formatCrmDate,
-  formatCrmMoneyCents,
-  normalizeCrmVocabulary,
-  crmRecordTypeLabel,
+  toCrmLabel,
+  CrmEmptyValue,
 } from "./crm-display";
 
-import { isString } from "../_lib/route-guards";
+type Field = PartyDefinition["columns"][number];
 
-import type { CrmGridRow } from "./types";
-import type {
-  DataGridColumnDef,
-  DataGridRow,
-} from "@asym/ui/components/data-grid-panel";
+const labels: Record<Field, string> = {
+  name: "Name",
+  kind: "Kind",
+  lifecycleStatus: "Status",
+  lastTouchAt: "Updated",
+  createdAt: "Created",
+  orgType: "Organization type",
+  tags: "Tags",
+  email: "Email",
+  phone: "Phone",
+  location: "Location",
+  portal: "Portal access",
+  worker: "Worker",
+  household: "Household",
+  memberCount: "Members",
+  contactCount: "Contacts",
+  nextTaskSummary: "Next task",
+};
 
-// The vocabulary lives in crm-display; re-exported for existing imports.
-export { CRM_RECORD_TYPE_OPTIONS, CRM_STATUS_OPTIONS } from "./crm-display";
-
-/**
- * Columns hidden until the viewer turns them on in the View menu, so the
- * default set fits a desktop panel without horizontal scrolling.
- */
-export const CRM_DEFAULT_HIDDEN_COLUMNS = {
-  primaryContactLine: false,
-  location: false,
-  portalAccessLabel: false,
-} as const;
-
-/** Medium panels also start without Updated and tags. */
-export const CRM_MEDIUM_HIDDEN_COLUMNS = {
-  ...CRM_DEFAULT_HIDDEN_COLUMNS,
-  lastTouchAt: false,
-  tags: false,
-} as const;
-
-/** Narrow panels also start without the owner. */
-export const CRM_NARROW_HIDDEN_COLUMNS = {
-  ...CRM_MEDIUM_HIDDEN_COLUMNS,
-  assignedMissionaryName: false,
-} as const;
-
-/**
- * Compact panels also start without the record type (the Type filter and the
- * drawer still carry it). A sorted or filtered column stays visible in every
- * tier, so this is also the tier that makes room for the default Updated
- * sort on a narrow desktop panel.
- */
-export const CRM_COMPACT_HIDDEN_COLUMNS = {
-  ...CRM_NARROW_HIDDEN_COLUMNS,
-  recordType: false,
-} as const;
-
-/**
- * Minimal panels (a 1024px window with the sidebar open, about 758px) also
- * start without the last gift date, so the kept Updated sort column and
- * the row actions still fit beside the name and lifetime giving.
- */
-export const CRM_MINIMAL_HIDDEN_COLUMNS = {
-  ...CRM_COMPACT_HIDDEN_COLUMNS,
-  lastGiftAt: false,
-} as const;
-
-/** Default column sets, widest first; the grid uses the first that fits. */
-export const CRM_COLUMN_TIERS = [
-  CRM_DEFAULT_HIDDEN_COLUMNS,
-  CRM_MEDIUM_HIDDEN_COLUMNS,
-  CRM_NARROW_HIDDEN_COLUMNS,
-  CRM_COMPACT_HIDDEN_COLUMNS,
-  CRM_MINIMAL_HIDDEN_COLUMNS,
-];
-
-/** The name column takes the width the other visible columns leave. */
-export const CRM_FILL_COLUMN_ID = "displayName";
-
-export const CRM_PORTAL_OPTIONS = [
-  { label: "Portal linked", value: "linked" },
-  { label: "No portal", value: "none" },
-];
-
-/**
- * Filtering runs on the server (`manualFiltering`); these functions only keep
- * the column definitions valid for TanStack's client filter stage.
- */
-type CrmFilterValue = readonly string[] | string | null | undefined;
-
-function cellIsOneOf(
-  row: DataGridRow<CrmGridRow>,
-  columnId: string,
-  filterValue: CrmFilterValue,
-) {
-  const value = row.getValue(columnId);
-
-  if (!Array.isArray(filterValue) || !isString(value)) {
-    return true;
+export function partyKind(kind: PartyListRow["kind"]) {
+  if (kind === null) {
+    return "Kind not known";
   }
 
-  const normalized = normalizeCrmVocabulary(value);
-
-  return normalized !== null && filterValue.includes(normalized);
+  return kind === "org" ? "Organization" : toCrmLabel(kind);
 }
 
-function cellTagsIncludeAny(
-  row: DataGridRow<CrmGridRow>,
-  columnId: string,
-  filterValue: CrmFilterValue,
-) {
-  const tags = row.getValue(columnId);
-
-  if (!Array.isArray(filterValue) || filterValue.length === 0) {
-    return true;
+export function organizationType(type: string | null) {
+  if (type === null) {
+    return "Type not known";
   }
 
-  return (
-    Array.isArray(tags) &&
-    tags.some((tag) => isString(tag) && filterValue.includes(tag))
-  );
+  return type === "daf_sponsor"
+    ? "Donor-advised fund sponsor"
+    : toCrmLabel(type);
 }
 
-interface ColumnOptions {
-  onViewRecord?: (row: CrmGridRow) => void;
-  /** Retained for callers; tag filter options now live in the toolbar. */
-  tagOptions?: { label: string; value: string }[];
-}
+const fields = partyDefinitionSchema.shape.columns.element.options;
 
-function TextCell({
-  value,
-  wrap = false,
-}: {
-  value: string | null | undefined;
-  wrap?: boolean;
-}) {
-  return value ? (
-    <span
-      className={cn(
-        "block text-sm text-muted-foreground",
-        wrap ? "leading-4 whitespace-normal" : "truncate",
-      )}
-      title={value}
-    >
-      {value}
-    </span>
-  ) : (
-    <CrmEmptyValue />
-  );
-}
+const primary: Record<PartyScope, Field[]> = {
+  all: ["kind", "lifecycleStatus", "email", "lastTouchAt", "portal", "tags"],
+  people: [
+    "lifecycleStatus",
+    "email",
+    "household",
+    "portal",
+    "lastTouchAt",
+    "tags",
+  ],
+  churches: [
+    "contactCount",
+    "location",
+    "lifecycleStatus",
+    "lastTouchAt",
+    "email",
+    "tags",
+  ],
+  organizations: [
+    "orgType",
+    "contactCount",
+    "lifecycleStatus",
+    "location",
+    "lastTouchAt",
+    "tags",
+  ],
+  households: [
+    "memberCount",
+    "lifecycleStatus",
+    "lastTouchAt",
+    "createdAt",
+    "tags",
+  ],
+};
 
-function DateCell({ day }: { day: string | null }) {
-  return day ? (
-    <span className="text-sm whitespace-nowrap text-muted-foreground tabular-nums">
-      {day}
-    </span>
-  ) : (
-    <CrmEmptyValue />
-  );
-}
+export function columnTiers(scope: PartyScope) {
+  const priority = primary[scope];
 
-/**
- * The "·" between subline parts. Its margin does the spacing: a space at the
- * edge of a flex item is dropped, which read as "Individual·".
- */
-function CrmSublineSeparator({ className }: { className?: string }) {
-  return (
-    <span
-      aria-hidden="true"
-      data-slot="crm-subline-separator"
-      className={cn("mx-1", className)}
-    >
-      ·
-    </span>
-  );
-}
+  return Array.from({ length: priority.length + 1 }, (_, index) => {
+    const visible = new Set<Field>([
+      "name",
+      ...priority.slice(0, priority.length - index),
+    ]);
 
-/** Type, then the owner, which truncates only when the line runs out. */
-function CrmRecordSublineMeta({
-  recordType,
-  owner,
-  layout = "table",
-}: {
-  recordType: string | null;
-  owner: string | null | undefined;
-  layout?: "table" | "card" | "stacked";
-}) {
-  return (
-    <>
-      {recordType ? <span className="shrink-0">{recordType}</span> : null}
-      {recordType && owner && layout !== "stacked" ? (
-        <CrmSublineSeparator
-          className={cn(
-            "shrink-0",
-            layout === "card" && "@max-[13rem]/identity:hidden",
-          )}
-        />
-      ) : null}
-      {owner ? (
-        <span className="flex min-w-0 items-center gap-1">
-          <UserRound aria-hidden="true" className="size-3 shrink-0" />
-          <span
-            className={
-              layout === "table"
-                ? "truncate"
-                : "wrap-anywhere whitespace-normal"
-            }
-            title={owner}
-          >
-            <span className="sr-only">Owner: </span>
-            {owner}
-          </span>
-        </span>
-      ) : null}
-    </>
-  );
-}
-
-/**
- * A record's second line: type and owner first, then the title (or
- * organisation). Type and owner never give way to the title: the title starts
- * from a zero basis and grows only into spare room (up to its own width), so
- * it takes none of the overflow, and the owner truncates only once the title
- * is gone. The title ends the line, so its ellipsis never leaves a gap before
- * another part, and its full text is on hover. Spacing comes from the
- * separators' margins, not a flex gap. The table row and the phone card share it, so
- * both read in the same order; `stacked` (phone cards) gives the title its
- * own line, up to two, since one narrow line cut it to a few letters.
- */
-export function CrmRecordSubline({
-  recordType,
-  owner,
-  ownerUnavailable = false,
-  subline,
-  stacked = false,
-}: {
-  recordType: string | null;
-  owner: string | null | undefined;
-  ownerUnavailable?: boolean;
-  subline: string | null | undefined;
-  stacked?: boolean;
-}) {
-  if (!subline && !recordType && !owner) {
-    return null;
-  }
-
-  if (stacked) {
-    return (
-      <span className="@container/identity flex min-w-0 flex-col gap-0.5 text-xs text-muted-foreground">
-        {recordType || owner ? (
-          <span
-            data-slot="crm-subline-meta"
-            className={cn(
-              "flex min-w-0",
-              ownerUnavailable
-                ? "flex-col items-start gap-0.5"
-                : "items-center @max-[13rem]/identity:flex-col @max-[13rem]/identity:items-start @max-[13rem]/identity:gap-0.5",
-            )}
-          >
-            <CrmRecordSublineMeta
-              recordType={recordType}
-              owner={owner}
-              layout={ownerUnavailable ? "stacked" : "card"}
-            />
-          </span>
-        ) : null}
-        {subline ? (
-          <span className="line-clamp-2 wrap-break-word" title={subline}>
-            {subline}
-          </span>
-        ) : null}
-      </span>
+    return Object.fromEntries(
+      fields
+        .filter((field) => !visible.has(field))
+        .map((field) => [field, false]),
     );
-  }
-
-  return (
-    <span
-      className={cn(
-        "flex min-w-0 items-center text-xs text-muted-foreground",
-        recordType && owner && subline && "@container/identity flex-wrap",
-      )}
-    >
-      <span className="flex min-w-0 items-center">
-        <CrmRecordSublineMeta recordType={recordType} owner={owner} />
-      </span>
-      {subline ? (
-        <span
-          className="max-w-fit min-w-0 grow basis-0 truncate @max-2xs/identity:max-w-full @max-2xs/identity:basis-full"
-          title={subline}
-        >
-          {recordType || owner ? (
-            <CrmSublineSeparator className="@max-2xs/identity:hidden" />
-          ) : null}
-          {subline}
-        </span>
-      ) : null}
-    </span>
-  );
+  });
 }
 
-/**
- * Avatar, name and organisation; the row's one primary control. While the
- * panel's width tier hides the Type or Owner column, `showType` and
- * `showOwner` put that value under the name instead.
- */
-export function CrmRecordIdentity({
-  record,
+export function sortField(column: string) {
+  switch (column) {
+    case "portal": {
+      return "hasLogin";
+    }
+
+    case "worker": {
+      return "isWorker";
+    }
+
+    default: {
+      return column;
+    }
+  }
+}
+
+export function sortColumn(field: string) {
+  return fields.find((column) => sortField(column) === field) ?? field;
+}
+
+export function partyHref(row: PartyListRow) {
+  return row.workerId
+    ? workersHref("all", row.workerId)
+    : `/crm/relationships?party=${encodeURIComponent(row.id)}`;
+}
+
+type OpenParty = (row: PartyListRow) => void;
+
+export function PartyIdentity({
+  row,
   onOpen,
-  showType = false,
-  showOwner = false,
+  secondary,
 }: {
-  record: CrmGridRow;
-  onOpen?: (row: CrmGridRow) => void;
-  showType?: boolean;
-  showOwner?: boolean;
+  row: PartyListRow;
+  onOpen: OpenParty;
+  secondary?: string | null;
 }) {
-  const name = record.displayName || "Unnamed record";
-
-  // An organization's record is usually named after it; skip the repeat.
-  const subline =
-    record.primaryOrganization && record.primaryOrganization !== name
-      ? record.primaryOrganization
-      : record.title;
-
-  const recordType = showType ? crmRecordTypeLabel(record.recordType) : null;
-
-  const owner = showOwner ? crmRecordOwner(record).label : null;
+  const name = row.displayName;
+  const action = row.workerId ? "Open worker" : "Show relationships";
 
   return (
-    <DataGridRowPrimary className="w-full" onClick={() => onOpen?.(record)}>
-      <SharedNamedViewTransition
-        name={crmRecordAvatarTransitionName(record.id)}
-      >
-        <Avatar aria-hidden="true">
-          <AvatarImage src={record.avatarUrl ?? undefined} alt="" />
-          <AvatarFallback>{crmInitials(name)}</AvatarFallback>
-        </Avatar>
-      </SharedNamedViewTransition>
-      <span className="flex min-w-0 flex-1 flex-col">
-        <SharedNamedViewTransition
-          name={crmRecordTitleTransitionName(record.id)}
-        >
-          <span className="truncate text-sm font-medium text-foreground">
-            {name}
+    <DataGridRowPrimary
+      render={row.donorId ? undefined : <TenantLink href={partyHref(row)} />}
+      onClick={row.donorId ? () => onOpen(row) : undefined}
+      className="min-h-11 w-full"
+      title={name}
+    >
+      {row.donorId ? null : <span className="sr-only">{action} for </span>}
+      <Avatar aria-hidden="true" size="sm">
+        <AvatarFallback>{crmInitials(name)}</AvatarFallback>
+      </Avatar>
+      <span className="flex min-w-0 flex-col">
+        <span className="truncate font-medium">{name}</span>
+        {secondary ? (
+          <span className="truncate text-xs text-muted-foreground">
+            {secondary}
           </span>
-        </SharedNamedViewTransition>
-        {/* The title's full text is also in the control's name. */}
-        <CrmRecordSubline
-          recordType={recordType}
-          owner={owner}
-          subline={subline}
-        />
+        ) : null}
       </span>
     </DataGridRowPrimary>
   );
 }
 
-/** Row menu: open the record (the row's own action) or copy the email. */
-export function CrmRecordActions({
-  record,
-  onViewRecord,
+export function PartyActions({
+  row,
+  onOpen,
 }: {
-  record: CrmGridRow;
-  onViewRecord?: (row: CrmGridRow) => void;
+  row: PartyListRow;
+  onOpen: OpenParty;
 }) {
-  const email = record.email;
-
   return (
-    <div className="flex justify-end">
-      <DropdownMenu>
-        <DropdownMenuTrigger
-          render={
-            <Button
-              aria-label={`CRM actions for ${record.displayName ?? "CRM record"}`}
-              variant="ghost"
-              size="icon-sm"
-              // The grid row opens the record on click. A press on the menu
-              // trigger (mouse, or Enter's click) must only open the menu;
-              // otherwise the record's modal sheet takes focus and closes it.
-              // Menu items render in a portal, which the row already ignores.
-              onClick={(event) => event.stopPropagation()}
-            >
-              <MoreHorizontal aria-hidden="true" />
-            </Button>
-          }
-        />
-        <DropdownMenuContent align="end">
-          <DropdownMenuGroup>
-            <DropdownMenuLabel>Actions</DropdownMenuLabel>
-            <DropdownMenuItem onClick={() => onViewRecord?.(record)}>
+    <DropdownMenu>
+      <DropdownMenuTrigger
+        render={
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            aria-label={`CRM actions for ${row.displayName}`}
+            onClick={(event) => event.stopPropagation()}
+          >
+            <MoreHorizontal aria-hidden="true" />
+          </Button>
+        }
+      />
+      <DropdownMenuContent align="end">
+        <DropdownMenuGroup>
+          <DropdownMenuLabel>Actions</DropdownMenuLabel>
+          {row.donorId ? (
+            <DropdownMenuItem onClick={() => onOpen(row)}>
               Open details
             </DropdownMenuItem>
-            {email ? (
-              <DropdownMenuItem
-                onClick={() => {
+          ) : (
+            <DropdownMenuItem render={<TenantLink href={partyHref(row)} />}>
+              {row.workerId ? "Open worker" : "Show relationships"}
+            </DropdownMenuItem>
+          )}
+          {row.email ? (
+            <DropdownMenuItem
+              onClick={() => {
+                if (row.email) {
                   void navigator.clipboard
-                    .writeText(email)
+                    .writeText(row.email)
                     .then(() => toast.success("Email copied."))
                     .catch(() => toast.error("Could not copy the email."));
-                }}
-              >
-                Copy email
-              </DropdownMenuItem>
-            ) : null}
-          </DropdownMenuGroup>
-        </DropdownMenuContent>
-      </DropdownMenu>
-    </div>
+                }
+              }}
+            >
+              Copy email
+            </DropdownMenuItem>
+          ) : null}
+        </DropdownMenuGroup>
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }
 
-const textSkeleton = <Skeleton className="h-4 w-20 max-w-full" />;
+function displayValue(row: PartyListRow, field: Field) {
+  switch (field) {
+    case "kind": {
+      return partyKind(row.kind);
+    }
+
+    case "orgType": {
+      return row.kind === "org" ? organizationType(row.orgType) : null;
+    }
+
+    case "portal": {
+      return row.hasLogin ? "Linked" : "No login";
+    }
+
+    case "worker": {
+      return row.isWorker ? "Yes" : "No";
+    }
+
+    case "household": {
+      return row.householdName;
+    }
+
+    case "lastTouchAt":
+    case "createdAt": {
+      return formatCrmDate(row[field]);
+    }
+
+    case "tags": {
+      return row.tags?.join(", ");
+    }
+
+    case "name": {
+      return row.displayName;
+    }
+
+    case "contactCount":
+    case "memberCount":
+    case "location":
+    case "phone":
+    case "email":
+    case "lifecycleStatus":
+    case "nextTaskSummary": {
+      return row[field];
+    }
+
+    default: {
+      return null;
+    }
+  }
+}
 
 export function getCrmColumns({
+  scope,
   onViewRecord,
-}: ColumnOptions): DataGridColumnDef<CrmGridRow>[] {
-  return [
-    {
-      id: "displayName",
-      accessorFn: (row) => row.displayName ?? "",
-      header: ({ column }) => <DataGridColumnHeader column={column} />,
-      cell: ({ row, table }) => (
-        <CrmRecordIdentity
-          record={row.original}
-          onOpen={onViewRecord}
-          // Kept (sorted or filtered) columns stay visible, so their value
-          // is never repeated here.
-          showType={table.getColumn("recordType")?.getIsVisible() === false}
-          showOwner={
-            table.getColumn("assignedMissionaryName")?.getIsVisible() === false
-          }
-        />
-      ),
-      filterFn: filterFn_includesString,
-      size: 260,
-      // Record identity before tags: long organisation names stay readable,
-      // so a 1440px viewport (panel 1172px) uses the tier without tags (still
-      // in View). The name takes every pixel the other columns leave.
-      minSize: 280,
-      enableHiding: false,
-      meta: {
-        headerTitle: "Name",
-        skeleton: (
-          <div className="flex items-center gap-3">
-            <Skeleton className="size-8 rounded-full" />
-            <div className="flex flex-col gap-1.5">
-              <Skeleton className="h-3.5 w-28" />
-              <Skeleton className="h-3 w-36" />
-            </div>
-          </div>
-        ),
-      },
+}: {
+  scope: PartyScope;
+  onViewRecord: OpenParty;
+}): DataGridColumnDef<PartyListRow>[] {
+  const order = new Set<Field>(["name", ...primary[scope], ...fields]);
+
+  const columns = [...order].map((field): DataGridColumnDef<PartyListRow> => ({
+    id: field,
+    accessorFn: (row) => displayValue(row, field),
+    header: ({ column }) => <DataGridColumnHeader column={column} />,
+    meta: {
+      headerTitle: labels[field],
+      skeleton: <Skeleton className="h-4 w-20 max-w-full" />,
     },
-    {
-      accessorKey: "recordType",
-      header: ({ column }) => <DataGridColumnHeader column={column} />,
-      cell: ({ row }) => (
-        <TextCell
-          value={crmRecordTypeLabel(row.original.recordType, "Not known")}
-        />
-      ),
-      filterFn: cellIsOneOf,
-      size: 110,
-      meta: { headerTitle: "Type", skeleton: textSkeleton },
-    },
-    {
-      accessorKey: "assignedMissionaryName",
-      header: ({ column }) => <DataGridColumnHeader column={column} />,
-      cell: ({ row }) => {
-        const owner = crmRecordOwner(row.original);
+    size:
+      (
+        {
+          name: 280,
+          kind: 146,
+          lifecycleStatus: 118,
+          email: 220,
+          portal: 138,
+          orgType: 180,
+          memberCount: 108,
+          contactCount: 108,
+          worker: 98,
+        } as Partial<Record<Field, number>>
+      )[field] ?? 156,
+    minSize: field === "name" ? 254 : undefined,
+    enableHiding: field !== "name",
+    enableSorting: partySortSchema.shape.field.safeParse(sortField(field))
+      .success,
+    cell: ({ row: { original: row }, table }) => {
+      if (field === "name") {
+        const secondary =
+          scope === "all" && !table.getColumn("kind")?.getIsVisible()
+            ? partyKind(row.kind)
+            : null;
 
         return (
-          <TextCell
-            value={owner.label ?? CRM_OWNER_NOT_SHOWN}
-            wrap={owner.status === "unavailable"}
+          <PartyIdentity
+            row={row}
+            onOpen={onViewRecord}
+            secondary={secondary}
           />
         );
-      },
-      size: 174,
-      enableSorting: false,
-      meta: { headerTitle: "Owner", skeleton: textSkeleton },
-    },
-    {
-      accessorKey: "primaryContactLine",
-      header: ({ column }) => <DataGridColumnHeader column={column} />,
-      cell: ({ row }) => <TextCell value={row.original.primaryContactLine} />,
-      size: 200,
-      enableSorting: false,
-      meta: { headerTitle: "Primary contact", skeleton: textSkeleton },
-    },
-    {
-      accessorKey: "location",
-      header: ({ column }) => <DataGridColumnHeader column={column} />,
-      cell: ({ row }) => <TextCell value={row.original.location} />,
-      size: 150,
-      enableSorting: false,
-      meta: { headerTitle: "Location", skeleton: textSkeleton },
-    },
-    {
-      accessorKey: "lifecycleStatus",
-      header: ({ column }) => <DataGridColumnHeader column={column} />,
-      cell: ({ row }) => (
-        <CrmStatusBadge status={row.original.lifecycleStatus} />
-      ),
-      filterFn: cellIsOneOf,
-      size: 94,
-      meta: { headerTitle: "Status", skeleton: textSkeleton },
-    },
-    {
-      accessorKey: "lastGiftAt",
-      header: ({ column }) => <DataGridColumnHeader column={column} />,
-      cell: ({ row }) => (
-        <DateCell day={formatGiftDay(row.original.lastGiftAt)} />
-      ),
-      // Room for the sort icon before the next (right-aligned) header.
-      size: 124,
-      meta: { headerTitle: "Last gift", skeleton: textSkeleton },
-    },
-    {
-      accessorKey: "lifetimeGiving",
-      header: ({ column }) => (
-        <div className="flex justify-end">
-          <DataGridColumnHeader column={column} />
-        </div>
-      ),
-      cell: ({ row }) => (
-        <div className="text-end text-sm font-medium whitespace-nowrap text-foreground tabular-nums">
-          {formatCrmMoneyCents(row.original.lifetimeGiving)}
-        </div>
-      ),
-      size: 140,
-      meta: {
-        headerTitle: "Lifetime giving",
-        skeleton: <Skeleton className="ms-auto h-4 w-16" />,
-      },
-    },
-    {
-      accessorKey: "lastTouchAt",
-      header: ({ column }) => <DataGridColumnHeader column={column} />,
-      cell: ({ row }) => (
-        <DateCell day={formatCrmDate(row.original.lastTouchAt)} />
-      ),
-      size: 112,
-      // The record's last update (donors.updated_at), not its last
-      // interaction. The id stays lastTouchAt for saved sorts and links.
-      meta: { headerTitle: "Updated", skeleton: textSkeleton },
-    },
-    {
-      accessorKey: "portalAccessLabel",
-      header: ({ column }) => <DataGridColumnHeader column={column} />,
-      cell: ({ row }) =>
-        row.original.portalAccessLabel === "linked" ? (
-          <span className="inline-flex items-center gap-1.5 text-sm text-foreground">
-            <Link2 aria-hidden="true" className="size-3.5 text-success" />
-            Linked
-          </span>
-        ) : (
-          <span className="text-sm text-muted-foreground">None</span>
-        ),
-      filterFn: cellIsOneOf,
-      size: 100,
-      enableSorting: false,
-      meta: { headerTitle: "Portal", skeleton: textSkeleton },
-    },
-    {
-      accessorKey: "tags",
-      header: ({ column }) => <DataGridColumnHeader column={column} />,
-      cell: ({ row }) => {
-        const tags = row.original.tags ?? [];
+      }
 
-        if (tags.length === 0) {
-          return <CrmEmptyValue />;
-        }
+      if (field === "lifecycleStatus") {
+        return <CrmStatusBadge status={row.lifecycleStatus} />;
+      }
 
-        const [first, ...rest] = tags;
+      const value = displayValue(row, field);
 
-        return (
-          <div
-            className="flex min-w-0 items-center gap-1"
-            title={tags.join(", ")}
-          >
-            <span className="flex min-w-0">
-              <Badge variant="outline" className="max-w-full">
-                <span className="truncate">{first}</span>
-              </Badge>
-            </span>
-            {rest.length > 0 ? (
-              <span className="relative shrink-0 text-xs text-muted-foreground tabular-nums">
-                +{rest.length}
-                <span className="sr-only"> more: {rest.join(", ")}</span>
-              </span>
-            ) : null}
-          </div>
-        );
-      },
-      filterFn: cellTagsIncludeAny,
-      // Fits a typical tag ("monthly-donor") plus its "+1" count untruncated.
-      size: 148,
-      enableSorting: false,
-      meta: { headerTitle: "Tags", skeleton: textSkeleton },
+      return value === null || value === undefined || value === "" ? (
+        <CrmEmptyValue />
+      ) : (
+        <span className="block truncate" title={String(value)}>
+          {value}
+        </span>
+      );
     },
+  }));
+
+  return [
+    ...columns,
     {
       id: "actions",
+      meta: { skeleton: <Skeleton className="size-8" /> },
       header: () => <span className="sr-only">Actions</span>,
-      cell: ({ row }) => (
-        <CrmRecordActions record={row.original} onViewRecord={onViewRecord} />
-      ),
-      size: 52,
+      size: 60,
       enableHiding: false,
       enableSorting: false,
-      meta: {
-        headerTitle: "Actions",
-        skeleton: <Skeleton className="ms-auto size-6" />,
-      },
+      cell: ({ row }) => (
+        <PartyActions row={row.original} onOpen={onViewRecord} />
+      ),
     },
   ];
 }

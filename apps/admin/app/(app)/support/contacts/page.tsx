@@ -18,6 +18,7 @@ import { Input } from "@asym/ui/components/shadcn/input";
 import { Label } from "@asym/ui/components/shadcn/label";
 import { Suspense } from "react";
 
+import { crmEmailHref } from "../../../../features/support-hub/components/detail/conversation-crm-links";
 import { shouldRethrowSupportLoadError } from "../../../../features/support-hub/components/workspace/support-load-error";
 import { SupportLoadErrorState } from "../../../../features/support-hub/components/workspace/SupportLoadErrorState";
 
@@ -102,7 +103,7 @@ async function ContactsContent({ searchParams }: Props) {
                         variant: "ghost",
                         size: "sm",
                       })}
-                      href={`/crm?email=${encodeURIComponent(contact.email)}`}
+                      href={crmEmailHref(contact.email)}
                     >
                       Find in CRM
                     </Link>
