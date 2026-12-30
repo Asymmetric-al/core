@@ -546,6 +546,77 @@ describe.skipIf(!ADMIN_URL)(
         });
       }));
 
+    async function registration(tenant: string, who: Login, host: string) {
+      await db.query(
+        "UPDATE auth.users SET email_confirmed_at = NULL WHERE id = $1",
+        [who.id],
+      );
+      const held = await hold(tenant, who, host, "sealed", "registration");
+
+      const { token } = z
+        .object({ token: z.string() })
+        .parse(await ask("reserve_login_finish", [who.id]));
+
+      return {
+        selector: held.selector,
+        begin: () =>
+          ask("begin_login_confirmation", [...KEY(held), who.id, token]),
+        resume: async () =>
+          statusAnswer.parse(await ask("open_login_confirmation", KEY(held)))
+            .status,
+      };
+    }
+
+    it.each(["shared", "current", "earlier", "foreign"] as const)(
+      "checks the %s address when beginning registration confirmation",
+      (address) =>
+        inTx(db, async () => {
+          const { A, B, who } = await setting();
+
+          const hosts = {
+            shared: SHARED,
+            current: `${A.label}.${ZONE}`,
+            earlier: `${A.earlier}.${ZONE}`,
+            foreign: `${B.label}.${ZONE}`,
+          };
+
+          if (address === "shared") {
+            await setZone(null);
+          }
+
+          const link = await registration(A.id, who, hosts[address]);
+          await setZone(ZONE);
+          await expect(link.begin()).resolves.toBe(address !== "foreign");
+        }),
+    );
+
+    it("rechecks the address when resuming registration confirmation across the switch", () =>
+      inTx(db, async () => {
+        const { A, B, who } = await setting();
+        await setZone(null);
+        const link = await registration(A.id, who, SHARED);
+        await expect(link.begin()).resolves.toBe(true);
+        await db.query(
+          `UPDATE auth.users SET email_confirmed_at = clock_timestamp(),
+             last_sign_in_at = clock_timestamp() WHERE id = $1`,
+          [who.id],
+        );
+        await setZone(ZONE);
+        await expect(link.resume()).resolves.toBe("retry");
+
+        for (const [label, expected] of [
+          [A.label, "retry"],
+          [A.earlier, "retry"],
+          [B.label, "refused"],
+        ] as const) {
+          await db.query(
+            "UPDATE public.protected_action_links SET host = $1 WHERE selector = $2",
+            [`${label}.${ZONE}`, link.selector],
+          );
+          await expect(link.resume()).resolves.toBe(expected);
+        }
+      }));
+
     it("issue_account_claim_after_link follows the same rule", () =>
       inTx(db, async () => {
         const { A, B, who } = await setting();

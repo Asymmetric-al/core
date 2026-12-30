@@ -28,6 +28,7 @@
 --   tenant_guard.consume_protected_landing
 --   tenant_guard.record_address_change
 --   tenant_guard.issue_address_change (which older request it replaces)
+--   tenant_guard.login_confirmation (starting and resuming registration)
 --   tenant_guard.issue_account_claim_after_link
 --   public.protected_link_origin
 -- Signatures, owners, security, search_path and grants are unchanged. The step
@@ -199,6 +200,7 @@ BEGIN
     'tenant_guard.consume_protected_landing(uuid,text,text,bytea,bigint,text,uuid)',
     'tenant_guard.record_address_change(uuid,text,text,bytea,bigint,text,uuid)',
     'tenant_guard.issue_address_change(uuid,bigint,text,uuid,text,text,text,bytea,bytea,text,bytea,bytea,integer,boolean,bigint)',
+    'tenant_guard.login_confirmation(uuid,text,text,bytea,bigint,uuid,uuid)',
     'tenant_guard.issue_account_claim_after_link(uuid,text,bytea,bigint,uuid,bytea)'
   ]::regprocedure[] LOOP
     v_body := pg_catalog.pg_get_functiondef(v_target);
