@@ -17,6 +17,10 @@ export const STAYS_WITH_THE_IMPORT: ReadonlyMap<string, string> = new Map([
     "What was filed for an added row. It refers to the row's outcome, which stays with its import.",
   ],
   [
+    "imports_migration_left_out_fields",
+    "Only a confirmed import has them, and the row of a confirmed import is never deleted.",
+  ],
+  [
     "imports_migration_uploads",
     "It stops no deletion: deleting a draft empties the reference (ON DELETE SET NULL). The row stays until custody has deleted the bytes.",
   ],

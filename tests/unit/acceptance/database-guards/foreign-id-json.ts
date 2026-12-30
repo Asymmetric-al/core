@@ -82,6 +82,12 @@ const deductibilityAnswer: JsonArgument = {
   value: { deductibility_policy: "fully_deductible" },
 };
 
+const importFields: JsonArgument = {
+  namesNoRow:
+    "Keys of fields in the plan of the import, which name no row of any table",
+  value: [],
+};
+
 const bankRows: JsonArgument = {
   namesNoRow: "The rows of a bank statement: a date, an amount and text",
   value: [
@@ -169,6 +175,8 @@ const jsonArguments = {
     value: {},
   },
   "confirm_accounting_policy.choices": accountingChoices,
+  "confirm_data_import.left_out_fields": importFields,
+  "count_data_import_people.left_out_fields": importFields,
   "correct_posted_gift.proposal": { names: fundCorrection },
   "create_crm_table_named_view.settings": tableLayout,
   "create_email_template.binding": templateBinding,

@@ -30,8 +30,22 @@ const KNOWN = "7b1f7f0e-5a55-4f0a-9d0e-0c8b6c1f2a12";
 const QUESTION = "Which system do these IDs come from?";
 
 const FIELDS = [
-  { key: "first_name", label: "First name", required: true, address: false },
-  { key: "constituent_id", label: "Donor ID", required: false, address: false },
+  {
+    key: "first_name",
+    label: "First name",
+    required: true,
+    address: false,
+    kind: "text",
+    blankTokens: ["N/A"],
+  },
+  {
+    key: "constituent_id",
+    label: "Donor ID",
+    required: false,
+    address: false,
+    kind: "source_id",
+    blankTokens: ["N/A"],
+  },
 ];
 
 type Sources = NonNullable<ImportAnswer["prepared"]>["sources"];
@@ -58,14 +72,21 @@ const columnsOf = (sources: Sources, confirmed = false): ImportAnswer => ({
   whatChanged: null,
   accessEnds: null,
   confirmUnchecked: false,
+  leftOut: [],
+  notWritten: [],
+  cannotConfirm: null,
+  confirmNote: null,
   confirm: null,
   notice: null,
   prepared: {
     file: readFile({ name: "People.csv" }),
     fields: FIELDS,
+    lockedFields: [],
     sources,
     mapping: {
       headerRow: 1,
+      fileId: "file-1",
+      version: confirmed ? 2 : 1,
       separator: ",",
       confirmed,
       columns: FIELDS.map(({ key, label }, index) => ({
@@ -73,6 +94,7 @@ const columnsOf = (sources: Sources, confirmed = false): ImportAnswer => ({
         header: label,
         empty: false,
         proposed: key,
+        examples: [],
         field: confirmed ? key : null,
       })),
     },
@@ -131,6 +153,8 @@ let reads: number;
 let refusal: keyof typeof OUTCOMES;
 let meanwhile: ImportAnswer | undefined;
 let savedAs: ImportAnswer | undefined;
+let lostColumns: boolean;
+let lostPlans: unknown[] | undefined;
 
 const pass = async (ms = 50) => {
   await act(async () => {
@@ -180,6 +204,8 @@ beforeEach(() => {
   refusal = "source_name_not_usable";
   meanwhile = undefined;
   savedAs = undefined;
+  lostColumns = false;
+  lostPlans = undefined;
   vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
     const { pathname } = new URL(
       input instanceof Request ? input.url : input,
@@ -194,6 +220,10 @@ beforeEach(() => {
       if (savedAs !== undefined) {
         view = savedAs;
 
+        if (lostColumns) {
+          throw new TypeError("Failed to fetch");
+        }
+
         return Response.json({ importId: ID, revision: savedAs.revision });
       }
 
@@ -207,6 +237,13 @@ beforeEach(() => {
     }
 
     if (pathname.endsWith("/plan")) {
+      if (lostPlans !== undefined) {
+        lostPlans.push(
+          z.json().parse(JSON.parse(z.string().parse(init?.body))),
+        );
+        throw new TypeError("Failed to fetch");
+      }
+
       const { reason, nextStep, status } = OUTCOMES.changed_elsewhere;
 
       return Response.json(
@@ -245,6 +282,7 @@ describe("#2569 the source of the IDs in a file", () => {
     );
     await pass();
     expect(screen.queryByText(QUESTION)).toBeNull();
+    await choose("We don't need it in Asym");
 
     await check();
     expect(sent).toMatchObject([{ expectedRevision: 3 }]);
@@ -335,6 +373,74 @@ describe("#2569 the source of the IDs in a file", () => {
     expect(
       screen.queryByRole("textbox", { name: "Name of the system" }),
     ).toBeNull();
+  });
+
+  it("keeps one column operation when its reply with a new source ID was lost", async () => {
+    await open(columnsOf(asking(SITESTACKER)));
+    await useBoth();
+    await choose("Another system");
+    await name("Site Stacker");
+    savedAs = { ...columnsOf(asking(SITESTACKER, KNOWN), true), revision: 4 };
+    lostColumns = true;
+    lostPlans = [];
+    await check();
+    await pass(5000);
+    await pass();
+    expect
+      .soft(document.body.textContent)
+      .not.toContain("Somebody changed these choices meanwhile.");
+    expect
+      .soft(
+        screen
+          .getByRole("radio", { name: "Sitestacker" })
+          .getAttribute("aria-checked"),
+      )
+      .toBe("true");
+    lostColumns = false;
+    await check();
+    await pass(5000);
+    expect(new Set(sent.map((body) => JSON.stringify(body))).size).toBe(1);
+    expect(sent[0]).toMatchObject({
+      source: { name: "Site Stacker" },
+      expectedRevision: 3,
+    });
+    expect(lostPlans[0]).toMatchObject({ expectedRevision: 4 });
+  });
+
+  it("does not take a different source as its own when the save reply is lost", async () => {
+    await open(columnsOf(asking(SITESTACKER)));
+    await useBoth();
+    await choose("Another system");
+    await name("Old donor list");
+    savedAs = { ...columnsOf(asking(SITESTACKER, KNOWN), true), revision: 4 };
+    lostColumns = true;
+    await check();
+    await pass(5000);
+    await pass();
+    expect(
+      screen.getByText("Somebody changed these choices meanwhile."),
+    ).toBeDefined();
+  });
+
+  it("retries one check after a saved source name comes back as an ID", async () => {
+    await open(columnsOf(asking(SITESTACKER)));
+    await useBoth();
+    await choose("Another system");
+    await name("Site Stacker");
+    savedAs = { ...columnsOf(asking(SITESTACKER, KNOWN), true), revision: 4 };
+    lostPlans = [];
+    await check();
+    await pass(5000);
+    await pass();
+    expect(document.body.textContent).toContain("We didn't get an answer");
+
+    const attempts = lostPlans.length;
+
+    await check();
+    await pass(5000);
+    expect(lostPlans.length).toBeGreaterThan(attempts);
+    expect(sent).toMatchObject([{ source: { name: "Site Stacker" } }]);
+    expect(new Set(lostPlans.map((body) => JSON.stringify(body))).size).toBe(1);
   });
 
   it("keeps an unsaved answer when a colleague saved another system, and shows theirs when asked", async () => {
