@@ -9,6 +9,7 @@ import { NextRequest } from "next/server";
 import { Client } from "pg";
 import {
   afterAll,
+  afterEach,
   aroundEach,
   assert,
   beforeAll,
@@ -513,6 +514,40 @@ describe.skipIf(!url && process.env.MEMBER_CARE_IT_REQUIRED !== "1")(
       );
     }, 60_000);
 
+    async function openCaseWithCounselor() {
+      const caseId = readRowId(
+        await ok("lead", postCase, {
+          method: "POST",
+          body: { purpose: PURPOSE, requestId: randomUUID() },
+        }),
+      );
+
+      await ok("lead", putPerson, {
+        id: caseId,
+        method: "PUT",
+        body: { userId: actor("counselor").userId, careRole: "counselor" },
+      });
+
+      return caseId;
+    }
+
+    const clear = (table: string) =>
+      db.query(`delete from ${table} where tenant_id = $1`, [tenant]);
+
+    afterEach(async () => {
+      for (const table of [
+        "private.sealed_care_log",
+        "private.sealed_care_files",
+        "private.sealed_care_emergency_reviews",
+        "private.sealed_care_emergencies",
+        "private.sealed_care_entries",
+        "private.sealed_care_participants",
+        "private.sealed_care_cases",
+      ]) {
+        await clear(table);
+      }
+    });
+
     afterAll(async () => {
       vi.unstubAllEnvs();
 
@@ -531,11 +566,6 @@ describe.skipIf(!url && process.env.MEMBER_CARE_IT_REQUIRED !== "1")(
         );
       }
 
-      const clear = (table: string) =>
-        db.query(`delete from ${table} where tenant_id = $1`, [tenant]);
-
-      await clear("private.sealed_care_log");
-      await clear("private.sealed_care_files");
       await db.query("begin");
 
       try {
@@ -555,11 +585,6 @@ describe.skipIf(!url && process.env.MEMBER_CARE_IT_REQUIRED !== "1")(
 
       for (const table of [
         "private.file_removals",
-        "private.sealed_care_emergency_reviews",
-        "private.sealed_care_emergencies",
-        "private.sealed_care_entries",
-        "private.sealed_care_participants",
-        "private.sealed_care_cases",
         "private.staff_session_proofs",
         "public.member_care_activities",
         "public.communication_events",
@@ -636,18 +661,7 @@ describe.skipIf(!url && process.env.MEMBER_CARE_IT_REQUIRED !== "1")(
       const leadBefore = await ask("lead", getDashboard);
       const shared = await sharedRows(OUTSIDE);
 
-      const caseId = readRowId(
-        await ok("lead", postCase, {
-          method: "POST",
-          body: { purpose: PURPOSE, requestId: randomUUID() },
-        }),
-      );
-
-      await ok("lead", putPerson, {
-        id: caseId,
-        method: "PUT",
-        body: { userId: actor("counselor").userId, careRole: "counselor" },
-      });
+      const caseId = await openCaseWithCounselor();
       await ok("counselor", postEntry, {
         id: caseId,
         method: "POST",
@@ -683,12 +697,7 @@ describe.skipIf(!url && process.env.MEMBER_CARE_IT_REQUIRED !== "1")(
     }, 120_000);
 
     it("answers a case id like an id that belongs to nothing, on every case route", async () => {
-      const { rows } = await db.query(
-        "select id from private.sealed_care_cases where tenant_id = $1",
-        [tenant],
-      );
-
-      const caseId = readRowId(rows[0]);
+      const caseId = await openCaseWithCounselor();
 
       const calls: [Handler, Ask, number][] = [
         [getCase, {}, 404],
@@ -734,12 +743,7 @@ describe.skipIf(!url && process.env.MEMBER_CARE_IT_REQUIRED !== "1")(
     }, 60_000);
 
     it("carries a file from one participant to another through Core, and answers everybody else as for no file", async () => {
-      const { rows } = await db.query(
-        "select id from private.sealed_care_cases where tenant_id = $1",
-        [tenant],
-      );
-
-      const caseId = readRowId(rows[0]);
+      const caseId = await openCaseWithCounselor();
       const shared = await sharedRows();
 
       async function upload(name: Name, bytes = BYTES) {
@@ -919,6 +923,8 @@ describe.skipIf(!url && process.env.MEMBER_CARE_IT_REQUIRED !== "1")(
     }, 60_000);
 
     it("opens the case in an emergency only after a fresh sign-in, tells its people, and leaves the shared numbers and audit log alone", async () => {
+      const caseId = await openCaseWithCounselor();
+
       const start = {
         method: "POST",
         body: { reason: REASON, requestId: randomUUID() },
@@ -940,7 +946,7 @@ describe.skipIf(!url && process.env.MEMBER_CARE_IT_REQUIRED !== "1")(
       expect(started.opened).toBe(1);
 
       const list = await ok("outsider", getCases);
-      const caseId = readRowId(items(list.cases)[0]);
+      expect(readRowId(items(list.cases)[0])).toBe(caseId);
       const opened = await ok("outsider", getCase, { id: caseId });
       expect(opened.standing).toBe("emergency");
       await expect(

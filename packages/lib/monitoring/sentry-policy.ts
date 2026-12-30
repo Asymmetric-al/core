@@ -47,8 +47,19 @@ const CARE_RECORD_ADDRESSES = [
   "member-care/emergency-access/reviews/",
 ];
 
+const CARE_RECORD_ID = "[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}";
+
 const CARE_RECORD_ADDRESS_PATTERN = new RegExp(
-  `(${CARE_RECORD_ADDRESSES.map(plainOrPercentEncoded).join("|")})[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}`,
+  `(${CARE_RECORD_ADDRESSES.map(plainOrPercentEncoded).join("|")})${CARE_RECORD_ID}`,
+  "gi",
+);
+
+const CASE_PAGE_PATH = `${plainOrPercentEncoded("member-care/sealed-cases/")}${CARE_RECORD_ID}(?:${plainOrPercentEncoded("/files")}|${plainOrPercentEncoded("/log")})`;
+
+const CASE_PAGE_QUERY = new RegExp(CASE_PAGE_PATH, "i");
+
+const CASE_PAGE_PATTERN = new RegExp(
+  `(${CASE_PAGE_PATH})(?:\\?|%(?:25)*3f)[^#\\s"'<>]*`,
   "gi",
 );
 
@@ -172,7 +183,9 @@ export function scrubClientSecrets(value: string): string {
 }
 
 function scrubCareRecordFromUrl(value: string): string {
-  return value.replaceAll(CARE_RECORD_ADDRESS_PATTERN, "$1[Filtered]");
+  return value
+    .replaceAll(CASE_PAGE_PATTERN, "$1")
+    .replaceAll(CARE_RECORD_ADDRESS_PATTERN, "$1[Filtered]");
 }
 
 function scrubSignedUploads(value: string): string {
@@ -217,7 +230,7 @@ function isPlainObject(value: unknown): value is object {
   return proto === Object.prototype || proto === null;
 }
 
-const UPLOAD_QUERY_KEYS: ReadonlySet<string> = new Set([
+const PRIVATE_QUERY_KEYS: ReadonlySet<string> = new Set([
   ...QUERY_KEYS,
   "url.search",
   "search",
@@ -247,10 +260,11 @@ export function scrubInviteFragmentsDeep<T extends object>(
 ): T {
   const stack: { node: object; depth: number }[] = [{ node: value, depth }];
   const queries = new Set<object>();
-  let signedUpload = false;
+  let privateQuery = false;
 
   const scrubValue = (text: string) => {
-    signedUpload ||= SIGNED_UPLOAD_QUERY.test(text);
+    privateQuery ||=
+      SIGNED_UPLOAD_QUERY.test(text) || CASE_PAGE_QUERY.test(text);
 
     return scrubText(text);
   };
@@ -275,7 +289,9 @@ export function scrubInviteFragmentsDeep<T extends object>(
         }
       }
     } else if (isPlainObject(current.node)) {
-      if (Object.keys(current.node).some((key) => UPLOAD_QUERY_KEYS.has(key))) {
+      if (
+        Object.keys(current.node).some((key) => PRIVATE_QUERY_KEYS.has(key))
+      ) {
         queries.add(current.node);
       }
 
@@ -308,14 +324,14 @@ export function scrubInviteFragmentsDeep<T extends object>(
     const values: unknown[] = Object.values(node);
 
     if (
-      signedUpload ||
+      privateQuery ||
       values.some(
         (item) => isStringValue(item) && ACCOUNTING_QUERY_PATTERN.test(item),
       )
     ) {
       scrubQueryFields({
         node,
-        keys: signedUpload ? UPLOAD_QUERY_KEYS : QUERY_KEYS,
+        keys: privateQuery ? PRIVATE_QUERY_KEYS : QUERY_KEYS,
       });
     }
   }

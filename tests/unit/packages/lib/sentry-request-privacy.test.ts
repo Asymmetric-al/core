@@ -253,6 +253,61 @@ describe("Sentry request collection with Core's compatibility policy", () => {
     },
   );
 
+  it.each(["files", "log"])(
+    "keeps both ids out of a sealed case %s page, including separate query fields (AL-2899)",
+    async (part) => {
+      const [record, cursor, unrelated] = [
+        randomUUID(),
+        randomUUID(),
+        randomUUID(),
+      ];
+
+      const path = `/api/admin/member-care/sealed-cases/${record}/${part}`;
+      const next = `before=2026-12-24T10%3A00%3A00.000Z&id=${cursor}`;
+      const page = `https://core.example.test${path}?${next}`;
+
+      Sentry.captureRequestError(
+        new Error(`loading ${encodeURIComponent(page)}`),
+        { method: "GET", path: `${path}?${next}`, headers: {} },
+        {
+          routerKind: "App Router",
+          routePath: "/[id]/[part]",
+          routeType: "route",
+        },
+      );
+      Sentry.captureEvent({
+        message: `reading ${page}`,
+        contexts: {
+          trace: {
+            trace_id: "0".repeat(32),
+            span_id: "0".repeat(16),
+            data: { "url.path": path, "http.query": next, "url.query": next },
+          },
+        },
+        sdkProcessingMetadata: {
+          normalizedRequest: {
+            method: "GET",
+            url: page,
+            query_string: next,
+            headers: {},
+          },
+        },
+      });
+      Sentry.captureEvent({
+        message: `reading /reports?id=${unrelated}`,
+        extra: { query_string: `id=${unrelated}` },
+      });
+      await Sentry.flush(1000);
+
+      const delivered = JSON.stringify(envelopes);
+      expect(delivered).toContain(`sealed-cases/[Filtered]/${part}`);
+      expect(delivered).toContain(`id=${unrelated}`);
+      expect(delivered).not.toContain(record);
+      expect(delivered).not.toContain(cursor);
+      expect(fetch).not.toHaveBeenCalled();
+    },
+  );
+
   it("takes a sealed conversation's id out of the address of the next page of its list (AL-2899)", async () => {
     const record = randomUUID();
     const next = `closed=false&before=2026-12-24T10%3A00%3A00.000Z&intake_id=${record}`;
