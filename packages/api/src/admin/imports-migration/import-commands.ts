@@ -55,6 +55,7 @@ import {
   SEPARATORS,
 } from "./import-records";
 import type {
+  ChosenSource,
   EditTarget,
   FoundImport,
   GivenColumn,
@@ -75,16 +76,8 @@ import { planRefusal } from "./plan-currency";
 import { choicesOf, createReviewRecords, groupChoices } from "./review-records";
 import { refuse } from "./source-binding-ports";
 import type { Refused } from "./source-binding-ports";
-import {
-  MAIN_INSTALLATION,
-  sourceFields,
-  sourceSystemOf,
-  sameSystem,
-} from "./source-names";
-import {
-  listSourceNamespaces,
-  registerSourceNamespace,
-} from "./source-namespaces";
+import { sourceFields, sourceSystemOf, sameSystem } from "./source-names";
+import { listSourceNamespaces } from "./source-namespaces";
 import { checkTarget, staffSwitchReader } from "./switch-state";
 import type { SwitchPause } from "./switch-state";
 import type { ActivationRegistry } from "./activation-registry";
@@ -326,13 +319,15 @@ const labelsAmong = (
 async function nameSource(
   { subject: { tenantId }, client }: ImportCaller,
   source: z.output<typeof columnsSchema>["source"],
-): Promise<{ readonly outcome: "named"; readonly id: string } | Refused> {
+): Promise<
+  { readonly outcome: "named"; readonly source: ChosenSource } | Refused
+> {
   if (source === undefined) {
     return refuse("source_not_named");
   }
 
   if ("id" in source) {
-    return { outcome: "named", id: source.id };
+    return { outcome: "named", source: { id: source.id } };
   }
 
   const sourceSystem = sourceSystemOf(source.name);
@@ -349,19 +344,11 @@ async function nameSource(
 
   const known = sameSystem(listed.sources, sourceSystem);
 
-  if (known !== undefined) {
-    return { outcome: "named", id: known.id };
-  }
-
-  const registered = await registerSourceNamespace(client, tenantId, {
-    sourceSystem,
-    installation: MAIN_INSTALLATION,
-    mode: "live",
-  });
-
-  return registered.outcome === "refused"
-    ? registered
-    : { outcome: "named", id: registered.id };
+  return {
+    outcome: "named",
+    source:
+      known === undefined ? { newSource: sourceSystem } : { id: known.id },
+  };
 }
 
 interface Admitted<Request> {
@@ -1084,7 +1071,7 @@ export function createImportCommands({
           columns: withAddressAnswer(columns, catalog.fields, addressService),
           confirmed: true,
         },
-        named?.id,
+        named?.source,
       );
     },
 
@@ -1159,7 +1146,7 @@ export function createImportCommands({
           confirmed: false,
           areChoices: true,
         },
-        named?.id,
+        named?.source,
       );
     },
 

@@ -497,6 +497,7 @@ const sentChoices = z.object({
   choices: z.literal(true).optional(),
   fileChoice: z.literal(true).optional(),
   resetEdits: z.literal(true).optional(),
+  newSource: text.optional(),
   columns: z.array(z.json()).default([]),
 });
 
@@ -2646,6 +2647,33 @@ export function memoryWorld(
     return answer("recorded", stored);
   };
 
+  const registered = (
+    tenant: string,
+    wanted: Record<"installation" | "mode" | "source_system", Json>,
+  ) => {
+    const known = [...namespaces.values()].find(
+      (each) =>
+        each.tenant_id === tenant &&
+        each.source_system === wanted.source_system &&
+        each.installation === wanted.installation &&
+        each.mode === wanted.mode,
+    );
+
+    const namespace = known ?? {
+      id: randomUUID(),
+      tenant_id: tenant,
+      environment: "preview",
+      ...wanted,
+    };
+
+    namespaces.set(namespace.id, namespace);
+
+    return {
+      outcome: known === undefined ? "registered" : "existing",
+      namespace,
+    };
+  };
+
   const edit = (
     name: string,
     args: Arguments,
@@ -2695,7 +2723,18 @@ export function memoryWorld(
           });
     }
 
-    const source = text.nullable().parse(args.p_source_namespace_id ?? null);
+    const added =
+      sent?.newSource === undefined
+        ? undefined
+        : registered(row.tenant_id, {
+            source_system: sent.newSource,
+            installation: "main",
+            mode: "live",
+          });
+
+    const source =
+      added?.namespace.id ??
+      text.nullable().parse(args.p_source_namespace_id ?? null);
 
     if (
       source !== null &&
@@ -2752,6 +2791,10 @@ export function memoryWorld(
         (current && hasCorrections(current))) &&
       !sent?.resetEdits
     ) {
+      if (added?.outcome === "registered") {
+        namespaces.delete(added.namespace.id);
+      }
+
       return undefined;
     }
 
@@ -3284,26 +3327,7 @@ export function memoryWorld(
       mode: args.p_mode ?? null,
     };
 
-    const known = own.find(
-      (each) =>
-        each.source_system === wanted.source_system &&
-        each.installation === wanted.installation &&
-        each.mode === wanted.mode,
-    );
-
-    const namespace = known ?? {
-      id: randomUUID(),
-      tenant_id: tenant,
-      environment: "preview",
-      ...wanted,
-    };
-
-    namespaces.set(namespace.id, namespace);
-
-    return {
-      outcome: known === undefined ? "registered" : "existing",
-      namespace,
-    };
+    return registered(tenant, wanted);
   };
 
   return {

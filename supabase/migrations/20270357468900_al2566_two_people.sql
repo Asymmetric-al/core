@@ -11,11 +11,15 @@
 --    other change: under the lock of the import one expected revision wins, and the other person
 --    changes nothing. The same answer again is answered as existing, also when cells were
 --    corrected: Review stays as it is.
+--    {"newSource": "old_donors", "columns": [...]} names a source system that isn't registered yet,
+--    with a choice or with the confirmed columns. It is registered under the lock of the import and
+--    after every refusal, so a refused save leaves the register as it was.
 -- 4. confirm_data_import_file_encoding records who confirmed the letters, once.
 -- 5. read_data_import returns who did what and when, read from the steps, to an assignment that
 --    may prepare or confirm. A name the reader may not know stays empty, as everywhere else.
 --
--- Lock order is unchanged: organization, assignment, own import, its upload.
+-- Lock order is unchanged: organization, assignment, own import, its upload. The unique key of
+-- the register of sources comes behind them, where one of two people with the same new name waits.
 -- ADD COLUMN and the new CHECK take ACCESS EXCLUSIVE on the imports and their steps until COMMIT.
 -- The column starts empty. The new CHECK reads every stored step once, and each one meets it.
 -- Field policies take ROW EXCLUSIVE.
@@ -150,6 +154,7 @@ DECLARE
   v_file_choice jsonb;
   v_review_first boolean;
   v_choice_keys text[];
+  v_new_source text;
 BEGIN
   v_ctx := tenant_guard.begin_human_command(p_tenant_id, 'imports.prepare');
   PERFORM tenant_guard.lock_live_assignment(v_ctx, 'imports.prepare');
@@ -254,8 +259,17 @@ BEGIN
   END;
 
   IF pg_catalog.jsonb_typeof(p_columns) = 'object'
-     AND (p_columns -> 'resetEdits' = 'true'::jsonb OR v_name = 'columns_saved')
+     AND (p_columns -> 'resetEdits' = 'true'::jsonb OR v_name = 'columns_saved' OR p_columns ? 'newSource')
      AND pg_catalog.jsonb_typeof(p_columns -> 'columns') = 'array' THEN
+    v_new_source := p_columns ->> 'newSource';
+
+    IF p_columns ? 'newSource'
+       AND (v_name <> 'header_confirmed' AND p_source_namespace_id IS NULL
+            AND pg_catalog.jsonb_typeof(p_columns -> 'newSource') = 'string'
+            AND v_new_source ~ '^[a-z][a-z0-9_]{0,79}$') IS NOT TRUE THEN
+      RAISE EXCEPTION 'imports: this source cannot be registered' USING ERRCODE = '22023';
+    END IF;
+
     v_sets_aside := p_columns @> '{"resetEdits": true}';
     p_columns := p_columns -> 'columns';
     v_columns := p_columns;
@@ -358,6 +372,26 @@ BEGIN
     IF NOT FOUND THEN
       RETURN pg_catalog.jsonb_build_object('outcome', 'changed_elsewhere');
     END IF;
+  END IF;
+
+  -- From here on nothing is refused with an answer: an exception takes the new source back.
+  IF v_new_source IS NOT NULL THEN
+    INSERT INTO public.imports_migration_source_namespaces (
+      tenant_id, environment, source_system, installation, mode, registered_by, retention_class
+    )
+    VALUES (
+      v_import.tenant_id, v_import.environment, v_new_source, 'main', 'live', v_ctx.actor_id, 'run_evidence'
+    )
+    ON CONFLICT ON CONSTRAINT imports_migration_source_namespaces_source_key DO NOTHING;
+
+    SELECT n.id
+      INTO STRICT v_source_namespace_id
+      FROM public.imports_migration_source_namespaces AS n
+     WHERE n.tenant_id = v_import.tenant_id
+       AND n.environment = v_import.environment
+       AND n.source_system = v_new_source
+       AND n.installation = 'main'
+       AND n.mode = 'live';
   END IF;
 
   -- The same answer again changes nothing: no revision, no step and no new check.

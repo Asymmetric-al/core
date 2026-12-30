@@ -401,6 +401,74 @@ describe.skipIf(!ADMIN_URL)("#2566 two connections on one draft", () => {
     },
   );
 
+  it("registers one source when two people name the same new one together", async () => {
+    const { s, maria, tom } = await opened();
+    const drafts = [await toColumns(s), await toColumns(s)] as const;
+
+    const naming = async ({ id, revision }: (typeof drafts)[number]) => {
+      const mapping = await mappingOf(id);
+
+      return sends(id, revision, mapping, {
+        columns: {
+          choices: true,
+          newSource: "old_donors",
+          columns: mapping.columns,
+        },
+      });
+    };
+
+    const [marias, toms] = await Promise.all(drafts.map(naming));
+
+    if (marias === undefined || toms === undefined) {
+      throw new Error("Two drafts need two choices");
+    }
+
+    await expect(
+      inOrder({ first, second, watcher: db }, marias(maria), toms(tom)),
+    ).resolves.toMatchObject([WON, WON]);
+
+    const { rows } = await db.query(
+      `select n.source_system, n.registered_by, count(i.id)::integer as imports
+         from public.imports_migration_source_namespaces n
+         left join ${IMPORTS} i on i.source_namespace_id = n.id
+        where n.tenant_id = $1 group by n.source_system, n.registered_by`,
+      [maria.tenant],
+    );
+
+    expect(rows).toEqual([
+      { source_system: "old_donors", registered_by: maria.user, imports: 2 },
+    ]);
+  });
+
+  it("leaves no source behind when the saved choice is refused, and takes no unusable name", async () => {
+    const { s, maria } = await opened();
+    const { id, revision } = await toColumns(s);
+    const mapping = await mappingOf(id);
+
+    const sources = async () =>
+      (
+        await db.query(
+          "select source_system from public.imports_migration_source_namespaces where tenant_id = $1",
+          [maria.tenant],
+        )
+      ).rows;
+
+    for (const [newSource, given, answer] of [
+      ["old_donors", revision - 1, LOST],
+      ["Old donors!", revision, { code: "22023" }],
+      [7, revision, { code: "22023" }],
+    ] as const) {
+      await db.query("begin");
+      await expect(
+        sends(id, given, mapping, {
+          columns: { choices: true, newSource, columns: mapping.columns },
+        })(maria)(db),
+      ).resolves.toMatchObject(answer);
+      await db.query("commit");
+      await expect(sources()).resolves.toEqual([]);
+    }
+  });
+
   it("records the letters once when two people confirm them together", async () => {
     const { s, maria, tom } = await opened();
     const sent = saved(await upload(s, await start(s), LETTERS_FILE));

@@ -290,7 +290,7 @@ async function groupRows(
     ? sourceFields(await owners.peopleFields(question.actingPerson))
     : [];
 
-  const emailMatchOf = (
+  const mailboxMatchOf = (
     match: MatchAnswer,
   ): Pick<PersonToValidate, "emailMatch"> =>
     "by" in match && match.by === "source_id"
@@ -311,7 +311,7 @@ async function groupRows(
               row: staged.row,
               values: valuesOf(staged),
               separateFrom: fittedBy(match).map(({ id }) => id),
-              ...emailMatchOf(match),
+              ...mailboxMatchOf(match),
             },
           ]
         : [],
@@ -323,7 +323,7 @@ async function groupRows(
   const candidates = free.map(({ staged, match }) => ({
     staged,
     records: fittedBy(match),
-    emailMatch: emailMatchOf(match),
+    emailMatch: mailboxMatchOf(match),
   }));
 
   const validations = new Map<

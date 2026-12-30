@@ -516,17 +516,23 @@ export interface EditTarget {
   readonly expectedRevision: number;
 }
 
+export type ChosenSource =
+  | { readonly id: string }
+  | { readonly newSource: string };
+
 const sentColumns = (
   given: readonly GivenColumn[],
   areChoices: boolean,
   resetEdits: boolean,
+  newSource: string | undefined,
 ) => {
   const columns = z.json().parse(given);
 
-  return areChoices || resetEdits
+  return areChoices || resetEdits || newSource !== undefined
     ? {
         ...(areChoices && { choices: true }),
         ...(resetEdits && { resetEdits }),
+        ...(newSource !== undefined && { newSource }),
         columns,
       }
     : columns;
@@ -576,7 +582,7 @@ export function createImportRecords(client: RpcClient, tenantId: string) {
         readonly columns: readonly GivenColumn[];
         readonly areChoices?: boolean;
       },
-      sourceNamespaceId?: string,
+      source?: ChosenSource,
     ) =>
       own(
         answered<Saved>(
@@ -592,9 +598,11 @@ export function createImportRecords(client: RpcClient, tenantId: string) {
                 columns,
                 areChoices,
                 target.resetEdits === true,
+                source && "newSource" in source ? source.newSource : undefined,
               ),
               p_confirmed: mapping.confirmed,
-              p_source_namespace_id: sourceNamespaceId ?? null,
+              p_source_namespace_id:
+                source && "id" in source ? source.id : null,
             }),
           ),
         ),

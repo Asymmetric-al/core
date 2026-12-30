@@ -791,6 +791,73 @@ export function describeDrafts(
       });
     });
 
+    it("registers a new source only together with the choice that names it", async () => {
+      s.offer(RULED);
+      const mapped = await toColumns(s, RULED_FILE, 1);
+      const late = target(mapped);
+      const saves = saved(await saveColumns(s, mapped, [FIRST_NAME]));
+
+      const known = async () =>
+        (await shown(s, mapped.id)).prepared?.sources?.known.map(
+          ({ label }) => label,
+        );
+
+      const wanted = {
+        ...late,
+        source: { name: "Old donors" },
+        addressService: true,
+      };
+
+      const chosen = [
+        FIRST_NAME,
+        LAST_NAME,
+        { column: 3, field: "born", rules: { dateFormat: "day_first" } },
+        { column: 4, field: "no_contact" },
+        { column: 5, field: "zip" },
+        { column: 6, field: "old_id" },
+        { column: 7, field: null },
+      ];
+
+      tom();
+      await expect(
+        s.commands.saveColumns(s.caller(), {
+          ...wanted,
+          columns: [{ column: 6, field: "old_id" }],
+        }),
+      ).resolves.toEqual(refused("changed_elsewhere"));
+      await expect(known()).resolves.toEqual([]);
+      await expect(
+        s.commands.confirmColumns(s.caller(), { ...wanted, columns: chosen }),
+      ).resolves.toEqual(refused("changed_elsewhere"));
+      await expect(known()).resolves.toEqual([]);
+
+      const newest = { ...wanted, ...target(saves) };
+
+      await expect(
+        s.commands.saveColumns(s.caller(), {
+          ...newest,
+          columns: [{ column: 6, field: "old_id" }],
+        }),
+      ).resolves.toMatchObject({ outcome: "recorded" });
+      await expect(known()).resolves.toEqual(["Old donors"]);
+
+      maria();
+      const other = await toColumns(s, RULED_FILE, 1);
+
+      const confirm = {
+        ...wanted,
+        ...target(other),
+        source: { name: "Other donors" },
+        columns: chosen,
+      };
+
+      saved(await s.commands.confirmColumns(s.caller(), confirm));
+      await expect(
+        s.commands.confirmColumns(s.caller(), confirm),
+      ).resolves.toMatchObject({ outcome: "existing" });
+      await expect(known()).resolves.toEqual(["Old donors", "Other donors"]);
+    });
+
     it("saves a column without its rule, and none that Asym could never use", async () => {
       s.offer(RULED);
       const mapped = await toColumns(s, RULED_FILE, 1);
