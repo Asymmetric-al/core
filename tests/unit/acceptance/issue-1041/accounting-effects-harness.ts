@@ -1,7 +1,7 @@
-import { randomBytes, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 
 import type { JsonObject } from "@asym/database/types";
-import { Client } from "pg";
+import type { Client } from "pg";
 
 import {
   readInteger,
@@ -11,16 +11,14 @@ import {
   readText,
 } from "../issue-2681/postgres-result";
 import { ledgerKit } from "../issue-2681/void-order-line-names-harness";
-import {
-  ADMIN_URL,
-  asCaller,
-  role,
-  staff,
-} from "../issue-2681/wp8a-rest2a-harness";
+import { asCaller, role, staff } from "../issue-2681/wp8a-rest2a-harness";
 import type { Line, Side, Staff } from "../issue-2681/wp8a-rest2a-harness";
+import { copyWithOwners } from "../shared/database-copy";
 import { callDoorway } from "./accounting-doorway-harness";
 import { confirm } from "./accounting-policy-harness";
 import { declare } from "./accounting-source-readiness-harness";
+
+export { copyOfDatabase } from "../shared/database-copy";
 
 export const INTENTS = "private.accounting_posting_intents";
 
@@ -62,77 +60,16 @@ AS $$
    WHERE b.given ->> 'state' IS DISTINCT FROM 'missing'
 $$;`;
 
-const databaseOn = (name: string) => {
-  const address = new URL(ADMIN_URL);
-  address.pathname = `/${name}`;
-
-  return address.toString();
-};
-
-async function onServer(sql: string) {
-  const db = new Client({ connectionString: databaseOn("template1") });
-  await db.connect();
-
-  try {
-    await db.query(sql);
-  } finally {
-    await db.end();
-  }
-}
-
 const RELEASED_ELSEWHERE = `
 ALTER TABLE ${INTENTS} DISABLE TRIGGER accounting_posting_intents_released`;
 
-const COPIES_LEFT_BEHIND = `
-SELECT d.datname AS name
-  FROM pg_catalog.pg_database AS d
- WHERE d.datname ~ '^al1053_[0-9a-f]{12}$'
-   AND (pg_catalog.pg_stat_file('base/' || d.oid::text || '/PG_VERSION', true)).modification
-       < pg_catalog.now() - INTERVAL '1 day'`;
-
-async function removeCopiesLeftBehind() {
-  const db = new Client({ connectionString: databaseOn("template1") });
-  await db.connect();
-
-  try {
-    for (const { name } of readRows(
-      (await db.query(COPIES_LEFT_BEHIND)).rows,
-    )) {
-      await db.query(`DROP DATABASE IF EXISTS ${readText(name)} WITH (FORCE)`);
-    }
-  } finally {
-    await db.end();
-  }
-}
-
-async function copyWith(...owners: string[]) {
-  await removeCopiesLeftBehind();
-  const name = `al1053_${randomBytes(6).toString("hex")}`;
-  await onServer(
-    `CREATE DATABASE ${name} TEMPLATE "${new URL(ADMIN_URL).pathname.slice(1)}"`,
-  );
-  const url = databaseOn(name);
-  const db = new Client({ connectionString: url });
-  await db.connect();
-
-  for (const owner of owners) {
-    await db.query(owner);
-  }
-
-  await db.end();
-
-  return { url, drop: () => onServer(`DROP DATABASE ${name} WITH (FORCE)`) };
-}
-
 export const copyWithSourceOwners = () =>
-  copyWith(TERMS_OWNER, BOOKS_OWNER, RELEASED_ELSEWHERE);
+  copyWithOwners(TERMS_OWNER, BOOKS_OWNER, RELEASED_ELSEWHERE);
 
-export const copyOfDatabase = () => copyWith();
-
-export const copyWithTermsOwner = () => copyWith(TERMS_OWNER);
+export const copyWithTermsOwner = () => copyWithOwners(TERMS_OWNER);
 
 export const copyWithBooksOwner = () =>
-  copyWith(BOOKS_OWNER, RELEASED_ELSEWHERE);
+  copyWithOwners(BOOKS_OWNER, RELEASED_ELSEWHERE);
 
 export interface Books extends Side {
   finance: Staff;

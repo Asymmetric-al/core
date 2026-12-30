@@ -3,8 +3,8 @@ import { setTimeout as wait } from "node:timers/promises";
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
-import { copyOfDatabase } from "../issue-1041/accounting-effects-harness";
 import { ADMIN_URL, IN_MIGRATE_JOB } from "../issue-2681/wp8a-rest1-harness";
+import { copyOfDatabase } from "../shared/database-copy";
 import {
   GHOST_DIFF_ALLOWLIST,
   OPEN_DEFECT_WRITES,
