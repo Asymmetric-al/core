@@ -512,6 +512,28 @@ test("Stop needs the latest own request, all its open rows still in storage and 
   expect(s.later).toEqual([]);
 });
 
+test.each(["reviewed", "expired", "returned"])(
+  "Stop reaches the remaining row when the first one was %s between the two reads",
+  async (state) => {
+    const s = await reviewer();
+    const request = { choice: "stop", planRevision: 1, requestId: s.reviewId };
+    const own = { own: true, prior_request_id: s.reviewId };
+    s.rows[0] = {
+      ...held(3, s.ana),
+      ...own,
+      ...(state === "returned" ? { review_code: "authority_lost" } : { state }),
+    };
+    s.rows[1] = { ...held(5, s.sam), ...own, open: true };
+    await expect(s.press(request)).resolves.toMatchObject({ status: 200 });
+    expect(s.stops).toHaveLength(1);
+    s.rows[0] = { ...s.rows[0], prior_request_id: randomUUID() };
+    await expect(s.press(request)).rejects.toMatchObject(
+      denied("held_row_not_found"),
+    );
+    expect(s.stops).toHaveLength(1);
+  },
+);
+
 test("a missing status reader omits progress and fails closed for Stop, and a foreign response is refused", async () => {
   const s = await reviewer();
   const { assignment, subject } = s.caller();

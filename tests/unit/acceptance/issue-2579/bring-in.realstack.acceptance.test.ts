@@ -15,6 +15,8 @@ import {
 } from "vitest";
 import { z } from "zod";
 
+import { createHeldReview } from "../../../../packages/api/src/admin/imports-migration/held-review";
+import { giveLevel, listHeld } from "./held-review";
 import { IN_MIGRATE_JOB } from "../../helpers/migrate-jobs";
 import { giveImportRights } from "../issue-2543/import-rights";
 import { asService } from "../issue-2547/database-world";
@@ -916,6 +918,146 @@ describe.skipIf(!ADMIN_URL)(
       await expect(reportRecords(review, "held")).resolves.toMatchObject({
         data: { records: [{ record_id: null, brought_in: false, rows: 1 }] },
       });
+    });
+
+    const asking = async () => {
+      const world = await makeWorld();
+      await turnOn(world);
+      const s = await finishedWithHeld(world);
+      const people = knownPeople(s);
+      giveLevel(s);
+      const review = createHeldReview(s.ports);
+      const page = await listHeld(s, s.id);
+
+      expect(page).toMatchObject({
+        outcome: "found",
+        rows: [
+          { row: 3, choices: ["bring_in", "leave_out"] },
+          { row: 5, choices: ["bring_in", "leave_out"] },
+        ],
+      });
+
+      const { rows: items } = z
+        .object({
+          rows: z.array(z.object({ row: z.number(), previewId: z.string() })),
+        })
+        .parse(page);
+
+      const body = {
+        importId: s.id,
+        operationId: randomUUID(),
+        planRevision: 1,
+        items,
+        choice: "bring_in",
+      };
+
+      const admitted = await review.bringIn(s.caller(), body);
+
+      expect(admitted).toMatchObject({ outcome: "recorded" });
+
+      const { job } = z
+        .object({
+          job: z.object({
+            dispatchRequestId: z.guid(),
+            subject: z.object({ id: z.guid() }),
+          }),
+        })
+        .parse(admitted);
+
+      await expect(review.bringIn(s.caller(), body)).resolves.toMatchObject({
+        outcome: "existing",
+      });
+
+      return {
+        s,
+        world,
+        people,
+        review,
+        requestId: job.subject.id,
+        anchor: {
+          p_expected_tenant_id: world.A,
+          p_dispatch_request_id: job.dispatchRequestId,
+        },
+      };
+    };
+
+    it("reports a review and Stop only to its requester with current sight", async () => {
+      const { s, people, requestId, review } = await asking();
+      const open = { row: 3, state: "open", says: "Bringing in row 3…" };
+      const next = { row: 5, state: "open", says: "Bringing in row 5…" };
+      await expect(viewOf(s, s.id)).resolves.toMatchObject({
+        ownReviews: [open, next],
+        stopReviewId: requestId,
+      });
+
+      const hidden = await s.queries.readImport(s.caller(), s.id, {
+        hidden: true,
+      });
+
+      expect(hidden).not.toHaveProperty("ownReviews");
+      expect(hidden).not.toHaveProperty("stopReviewId");
+      people.hide("Held3x", { sight: "alias", alias: "Protected 1" });
+      const partial = await viewOf(s, s.id);
+      expect(partial).toMatchObject({ ownReviews: [next] });
+      expect(partial).not.toHaveProperty("stopReviewId");
+
+      const stopWork = {
+        importId: s.id,
+        requestId,
+        choice: "stop",
+        planRevision: 1,
+      };
+
+      await expect(review.stop(s.caller(), stopWork)).resolves.toMatchObject({
+        outcome: "refused",
+        code: "held_row_not_found",
+      });
+      knownPeople(s);
+      await expect(review.stop(s.caller(), stopWork)).resolves.toMatchObject({
+        outcome: "recorded",
+      });
+      await expect(review.stop(s.caller(), stopWork)).resolves.toMatchObject({
+        outcome: "existing",
+      });
+      const stopped = await viewOf(s, s.id);
+      expect(stopped).toMatchObject({
+        ownReviews: [
+          {
+            row: 3,
+            state: "came_back",
+            says: "Row 3 is still held. You stopped this review. Check the remaining rows before trying again.",
+          },
+          { row: 5, state: "came_back" },
+        ],
+      });
+      expect(stopped).not.toHaveProperty("stopReviewId");
+      await s.seat("Next reviewer");
+      giveLevel(s);
+      await expect(viewOf(s, s.id)).resolves.not.toHaveProperty("ownReviews");
+    });
+
+    it("keeps the latest own review after the deadline and distinguishes a write from a returned row", async () => {
+      const { world, s, anchor, requestId } = await asking();
+      await world.finishAt(s.id, new Date(Date.now() - 731 * 3_600_000));
+      const before = await viewOf(s, s.id);
+      expect(before).not.toHaveProperty("reviewsHeld");
+      expect(before).toMatchObject({
+        stopReviewId: requestId,
+        reviewEnded: true,
+      });
+      const first = await claim(anchor);
+      await read(first, true);
+      const done = await settleWith(first, filling(3));
+      const second = await claim(secondOf(done, anchor));
+      await settleWith(second, null, "person_unavailable");
+      const after = await viewOf(s, s.id);
+      expect(after).toMatchObject({
+        ownReviews: [
+          { row: 3, state: "stored", says: "Row 3 is brought in." },
+          { row: 5, state: "came_back" },
+        ],
+      });
+      expect(after).not.toHaveProperty("stopReviewId");
     });
   },
 );

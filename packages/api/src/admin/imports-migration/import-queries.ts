@@ -117,6 +117,8 @@ import {
   FILING_WORDS,
   GROUP_WORDS,
   HELD_REVIEW_WORDS,
+  REVIEW_RETURNED,
+  reviewProgressWords,
   HELD_ROW_WORDS,
   IMPORT_WORDS,
   KIND_WORDS,
@@ -167,12 +169,14 @@ import {
   linkSchema,
   readDuplicateSights,
   readGroupSight,
+  readSights,
   reviewPages,
   seesMatch,
 } from "./record-sight";
 import type { DuplicateSight, Sights } from "./record-sight";
 import { choicesOf, createReviewRecords, groupChoices } from "./review-records";
 import type {
+  HeldStatus,
   OmittedIdentifiers,
   ReviewRecord,
   ReviewRow,
@@ -518,6 +522,8 @@ export interface ImportView {
   readonly notReviewedInTime: number;
   readonly leftOutInReview: number;
   readonly reviewsHeld?: true;
+  readonly ownReviews?: readonly ReviewProgress[];
+  readonly stopReviewId?: string;
   readonly peopleLink?: { readonly path: string };
   readonly resultsDownload?: true;
   readonly didNotComeIn?: RowsThatDidNotComeIn;
@@ -1462,6 +1468,71 @@ const reasonWords = (code: RowReason, outcome: RowOutcome) => {
     : NOT_WRITTEN_WORDS;
 };
 
+interface ReviewProgress {
+  readonly row: number;
+  readonly state: "open" | "stored" | "came_back";
+  readonly says: string;
+}
+
+type ReviewLine = HeldStatus["rows"][number];
+
+const isOpenReview = ({ state, code }: ReviewLine) =>
+  state === "held" && code === null;
+
+function reviewProgress(line: ReviewLine): ReviewProgress {
+  const {
+    row,
+    state,
+    code,
+    outcome,
+    reason_code: reason,
+    saved_with_kept: saved,
+  } = line;
+
+  const words = reviewProgressWords(row);
+
+  if (state === "expired") {
+    return { row, state: "came_back", says: EXPIRED_ROW_WORDS };
+  }
+
+  if (code !== null) {
+    return {
+      row,
+      state: "came_back",
+      says: [words.held, REVIEW_RETURNED[code]].join(" "),
+    };
+  }
+
+  if (isOpenReview(line)) {
+    return { row, state: "open", says: words.open };
+  }
+
+  if (outcome === "not_filled_in" || reason !== null) {
+    const why =
+      reason === null
+        ? NOT_WRITTEN_WORDS
+        : reasonWords(reason, "not_filled_in");
+
+    return {
+      row,
+      state: "stored",
+      says: [words.incomplete, why.happened, why.nextStep].join(" "),
+    };
+  }
+
+  if (outcome === "kept") {
+    return {
+      row,
+      state: "stored",
+      says: saved ? words.partlyKept : words.kept,
+    };
+  }
+
+  const says = outcome === "filled_in" ? words.saved : words.unchanged;
+
+  return { row, state: "stored", says };
+}
+
 const unsavedRestrictions = (
   { cells, outcome_code: code }: ReviewRow,
   outcome: RowOutcome,
@@ -2334,6 +2405,56 @@ export function createImportQueries({
       )
     ).on;
 
+  const latestReview = async (
+    { assignment, subject }: ReviewCaller,
+    { import: record, rows_kept: kept, review_deadline: deadline }: FoundImport,
+  ): Promise<Pick<ImportView, "ownReviews" | "stopReviewId"> | Refused> => {
+    if (
+      owners === undefined ||
+      !kept ||
+      !record.confirmed ||
+      !record.plan ||
+      record.kind !== "people_import" ||
+      (deadline === null &&
+        record.broughtIn === 0 &&
+        record.notReviewedInTime === 0)
+    ) {
+      return {};
+    }
+
+    const records = createReviewRecords(
+      openReview(assignment),
+      subject.tenantId,
+    );
+
+    const status = await records.readHeldStatus(
+      record.id,
+      record.plan.revision,
+    );
+
+    if (status.outcome === "refused") {
+      return status;
+    }
+
+    if (!status.request_id || !status.rows.length) {
+      return {};
+    }
+
+    const sights = await readSights(owners, subject, status.rows);
+
+    const visible = (line: ReviewLine) =>
+      sights.get(line.record_id)?.sight === "seen";
+
+    const ownReviews = status.rows.filter(visible).map(reviewProgress);
+    const open = status.rows.filter(isOpenReview);
+
+    return {
+      ...(ownReviews.length > 0 && { ownReviews }),
+      ...(open.length > 0 &&
+        open.every(visible) && { stopReviewId: status.request_id }),
+    };
+  };
+
   const peopleLinkFor = async (
     { subject }: ImportCaller,
     { import: { id }, people_saved: saved }: FoundImport,
@@ -2610,6 +2731,13 @@ export function createImportQueries({
     const peopleLink = await peopleLinkFor(caller, found);
     const missing = didNotComeIn(found.outcomes);
 
+    const latest =
+      manage.allowed && !hidden ? await latestReview(caller, found) : {};
+
+    if ("outcome" in latest) {
+      return latest;
+    }
+
     return {
       outcome: "found",
       id: record.id,
@@ -2665,6 +2793,7 @@ export function createImportQueries({
           ? null
           : momentIn(found.review_deadline, found.time_zone),
       reviewEnded: found.review_ended,
+      ...latest,
       notReviewedInTime: record.notReviewedInTime,
       leftOutInReview: record.leftOutInReview,
       ...(manage.allowed &&

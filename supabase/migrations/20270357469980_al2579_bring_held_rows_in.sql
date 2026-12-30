@@ -3376,7 +3376,7 @@ BEGIN
                      SELECT s.row_number FROM public.imports_migration_staged_rows AS s
                       WHERE s.tenant_id = root.tenant_id AND s.environment = root.environment AND s.import_id = root.import_id
                         AND s.plan_revision = root.plan_revision AND s.file_source_id = root.file_source_id
-                        AND s.row_number >= root.row_number AND s.row_number < coalesce(chain.first_repeat, page.row_number)
+                        AND s.row_number >= root.row_number AND s.row_number < chain.before_row
                         AND (s.row_number = root.row_number OR (s.related_row = root.row_number AND s.relation = 'same_source_id'))
                         AND s.planned = 'new' AND (page.outcome IS NULL OR EXISTS (
                             SELECT FROM public.imports_migration_row_outcomes AS o
@@ -3388,7 +3388,7 @@ BEGIN
                      SELECT s.row_number FROM public.imports_migration_staged_rows AS s
                       WHERE s.tenant_id = root.tenant_id AND s.environment = root.environment AND s.import_id = root.import_id
                         AND s.plan_revision = root.plan_revision AND s.address_key = root.address_key
-                        AND s.row_number >= root.row_number AND s.row_number < coalesce(chain.first_repeat, page.row_number)
+                        AND s.row_number >= root.row_number AND s.row_number < chain.before_row
                         AND (s.row_number = root.row_number OR (s.related_row = root.row_number AND s.relation = 'same_person'))
                         AND s.planned = 'new' AND (page.outcome IS NULL OR EXISTS (
                             SELECT FROM public.imports_migration_row_outcomes AS o
@@ -3473,7 +3473,10 @@ BEGIN
                   AND s.row_number BETWEEN o.row_number AND o.row_number AND s.related_row < s.row_number
                 ORDER BY s.row_number LIMIT 1) AS s
           )
-          SELECT pg_catalog.min(repeated_by) AS first_repeat, coalesce(pg_catalog.min(prior), page.related_row) AS first_row FROM skipped
+          SELECT pg_catalog.min(repeated_by) AS first_repeat,
+                 coalesce(pg_catalog.min(prior), page.related_row) AS first_row,
+                 coalesce(pg_catalog.min(repeated_by), page.row_number) AS before_row
+            FROM skipped
         ) AS chain ON true
         LEFT JOIN LATERAL (
           SELECT s.tenant_id, s.environment, s.import_id, s.plan_revision, s.row_number, s.file_source_id, s.address_key, s.planned

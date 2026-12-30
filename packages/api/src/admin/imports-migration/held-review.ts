@@ -675,11 +675,12 @@ export function createHeldReview({
           ({ state, code }) => state === "held" && code === null,
         );
 
-        if (status.request_id !== requestId || open.length === 0) {
+        if (status.request_id !== requestId || status.rows.length === 0) {
           return refuse("held_row_not_found");
         }
 
-        const page = await selectedRows(records, request, open);
+        const targets = open.length === 0 ? status.rows : open;
+        const page = await selectedRows(records, request, targets);
 
         if (page.outcome === "refused") {
           return page;
@@ -688,14 +689,14 @@ export function createHeldReview({
         if (
           page.rows.some(
             (held, index) =>
-              held.state !== "held" ||
-              !held.open ||
               !held.own ||
-              held.review_code !== null ||
+              held.review_code === undefined ||
+              held.open !==
+                (held.state === "held" && held.review_code === null) ||
               held.prior_request_id !== requestId ||
-              held.record_id !== open[index]?.record_id,
+              held.record_id !== targets[index]?.record_id,
           ) ||
-          (await seenAmong(known, caller, page.rows)).length !== open.length
+          (await seenAmong(known, caller, page.rows)).length !== targets.length
         ) {
           return refuse("held_row_not_found");
         }

@@ -322,6 +322,17 @@ export const importAnswer = z.object({
   notReviewedInTime: count.optional(),
   leftOutInReview: count.optional(),
   reviewsHeld: z.literal(true).optional(),
+  ownReviews: z
+    .array(
+      z.object({
+        row,
+        state: z.enum(["open", "stored", "came_back"]),
+        says: z.string(),
+      }),
+    )
+    .max(100)
+    .optional(),
+  stopReviewId: z.guid().optional(),
   peopleLink: z.object({ path: z.string() }).optional(),
   resultsDownload: z.literal(true).optional(),
   didNotComeIn: z.object({ rows: z.number(), open: z.number() }).optional(),

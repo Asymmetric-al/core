@@ -265,6 +265,14 @@ export function downloadLimit(count: number) {
   return count > 1_000_000 ? refuse("download_over_limit") : undefined;
 }
 
+function stopDownload({ code }: Refused): never {
+  if (code === "access_refused") {
+    throw new Error("access_refused");
+  }
+
+  throw new Error("changed_elsewhere");
+}
+
 export async function streamFileRows(
   review: ImportReview,
   opened: Found,
@@ -354,7 +362,7 @@ export async function streamFileRows(
         });
 
         if (page.outcome === "refused") {
-          throw new Error(page.code);
+          stopDownload(page);
         }
 
         if (!page.rows.length || page.rows.length > remaining) {
@@ -397,7 +405,7 @@ export async function streamFileRows(
     const changed = await records.verify();
 
     if (changed) {
-      throw new Error(changed.code);
+      stopDownload(changed);
     }
   }
 

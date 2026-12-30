@@ -268,6 +268,36 @@ export const HELD_ROW_REFUSALS = {
   },
 } as const;
 
+export const REVIEW_RETURNED = {
+  authority_lost: "You no longer have permission.",
+  person_unavailable: "You can't review this row now.",
+  organization_suspended: "Your ministry's access was suspended.",
+  not_switched_on: "This kind of import was switched off.",
+  replace_not_held:
+    "This row replaces a value. Ask a person who may replace values to bring it in.",
+  repeated_failure: "We couldn't finish this row. Try again.",
+  stopped_by_person:
+    "You stopped this review. Check the remaining rows before trying again.",
+  held_row_has_closed_column: [
+    HELD_ROW_REFUSALS.held_row_has_closed_column.reason,
+    HELD_ROW_REFUSALS.held_row_has_closed_column.nextStep,
+  ].join(" "),
+  held_row_cannot_be_used: [
+    HELD_ROW_REFUSALS.held_row_cannot_be_used.reason,
+    HELD_ROW_REFUSALS.held_row_cannot_be_used.nextStep,
+  ].join(" "),
+} as const;
+
+export const reviewProgressWords = (row: number) => ({
+  open: `Bringing in row ${row}…`,
+  held: `Row ${row} is still held.`,
+  saved: `Row ${row} is brought in.`,
+  partlyKept: `Row ${row} is brought in. Newer values in Asym stayed.`,
+  kept: `Row ${row} kept newer values in Asym.`,
+  unchanged: `Row ${row} made no changes.`,
+  incomplete: `Row ${row} isn't complete.`,
+});
+
 export const CLEARANCE_WORDS = {
   happened: "Nobody with Data Tools Manage access has clearance.",
   nextStep:
