@@ -564,6 +564,63 @@ describe("#2579 the held rows a person can review", () => {
     expect(document.activeElement).toBe(button("Leave out row 9"));
   });
 
+  const inPagesOf = (size: number, rows: readonly number[]) => {
+    server.shows(finished(rows.length, 0));
+    server.on("GET held-rows", ({ query }) => {
+      const after = Number(query.afterRow);
+      const left = rows.filter((row) => row > after);
+      const shown = left.slice(0, size);
+
+      return answer(
+        listOf(shown.map(held), {
+          nextAfterRow: left.length > size ? (shown.at(-1) ?? null) : null,
+        }),
+      );
+    });
+  };
+
+  it("go on with the first new row also while more rows remain", async () => {
+    inPagesOf(2, [3, 4, 6, 7, 9]);
+    await openReview(server);
+    await press(button("Show more rows"));
+
+    expect(leaveOutButtons()).toHaveLength(4);
+    expect(document.activeElement).toBe(button("Leave out row 6"));
+
+    await press(button("Show more rows"));
+
+    expect(leaveOutButtons()).toHaveLength(5);
+    expect(document.activeElement).toBe(button("Leave out row 9"));
+  });
+
+  it("wait with the focus on the button until the new rows are there, and leave it to a person who went on", async () => {
+    inPagesOf(2, [3, 4, 6, 7, 9]);
+    await openReview(server);
+    const waiting = Promise.withResolvers<Response>();
+    server.on("GET held-rows", async () => await waiting.promise);
+    await press(button("Show more rows"));
+    await pass(1000);
+    expect(document.activeElement).toBe(button("Show more rows"));
+
+    button("Leave out row 3").focus();
+    waiting.resolve(answer(listOf([held(6), held(7)], { nextAfterRow: 7 })));
+    await pass();
+
+    expect(leaveOutButtons()).toHaveLength(4);
+    expect(document.activeElement).toBe(button("Leave out row 3"));
+  });
+
+  it("take no focus from the button when they are only read again", async () => {
+    inPagesOf(2, [3, 4, 6, 7, 9]);
+    await openReview(server);
+    await press(button("Show more rows"));
+    button("Show more rows").focus();
+    await readAgain();
+
+    expect(leaveOutButtons()).toHaveLength(4);
+    expect(document.activeElement).toBe(button("Show more rows"));
+  });
+
   it("give the focus back to nobody who has gone on", async () => {
     const { takeOut } = holding(server, held(5), held(9));
     const waiting = Promise.withResolvers<Response>();

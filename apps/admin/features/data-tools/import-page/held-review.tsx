@@ -269,6 +269,8 @@ export function HeldReview({
   const title = useRef<HTMLHeadingElement>(null);
   const message = useRef<HTMLDivElement>(null);
   const place = useRef<number>(null);
+  const more = useRef<HTMLButtonElement>(null);
+  const firstNew = useRef<number>(null);
 
   const { pages, rows, hasMore, valuesHidden, failed } = useHeldRows(
     view,
@@ -327,13 +329,22 @@ export function HeldReview({
   }, [error]);
 
   useEffect(() => {
+    const first = firstNew.current;
+    const { activeElement, body } = document;
+
+    if (first !== null && (rows.at(-1)?.row ?? 0) >= first) {
+      firstNew.current = null;
+
+      if (activeElement === body || activeElement === more.current) {
+        buttonAt(section.current, first)?.focus();
+
+        return;
+      }
+    }
+
     const row = place.current;
 
-    if (
-      row !== null &&
-      !isPending &&
-      document.activeElement === document.body
-    ) {
+    if (row !== null && !isPending && activeElement === body) {
       (
         buttonAt(section.current, row) ??
         message.current ??
@@ -403,6 +414,7 @@ export function HeldReview({
       )}
       {hasMore ? (
         <Button
+          ref={more}
           type="button"
           variant="outline"
           size="sm"
@@ -410,7 +422,8 @@ export function HeldReview({
           disabled={pages.isFetching}
           focusableWhenDisabled
           onClick={() => {
-            place.current = (rows.at(-1)?.row ?? 0) + 1;
+            place.current = 0;
+            firstNew.current = (rows.at(-1)?.row ?? 0) + 1;
             runDetached(pages.fetchNextPage());
           }}
         >
