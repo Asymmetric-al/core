@@ -12,6 +12,8 @@ const ANON_KEY = "example-anon-key";
 const RPC = "/rest/v1/rpc/";
 
 const PICTURE_COMMANDS = new Set([
+  "current_user_assignments",
+  "web_studio_active_sites",
   "read_cms_picture_uses",
   "record_cms_picture_use",
 ]);
@@ -28,11 +30,20 @@ function pictureTransport(login: {
 
     if (
       origin !== CORE ||
-      request.method !== "POST" ||
-      !pathname.startsWith(RPC) ||
-      !PICTURE_COMMANDS.has(command) ||
       request.headers.get("apikey") !== ANON_KEY ||
       request.headers.get("authorization") !== `Bearer ${login.token}`
+    ) {
+      throw new Error("Unexpected request to Core");
+    }
+
+    if (request.method === "GET" && pathname === "/auth/v1/user") {
+      return Response.json({ id: login.userId });
+    }
+
+    if (
+      request.method !== "POST" ||
+      !pathname.startsWith(RPC) ||
+      !PICTURE_COMMANDS.has(command)
     ) {
       throw new Error("Unexpected request to Core");
     }

@@ -10,6 +10,7 @@ type Filter =
   | { kind: "is"; col: string; val: null };
 
 const TABLE_RETURNING_RPCS = new Set([
+  "current_user_assignments",
   "web_studio_publish_hosts",
   "web_studio_live_site_pages",
   "web_studio_missionary_subject",

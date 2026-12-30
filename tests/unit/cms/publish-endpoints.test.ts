@@ -12,7 +12,10 @@ import {
   BasePayload,
   createPayloadRequest,
 } from "../../../apps/admin/node_modules/payload/dist/index.js";
-import { readWebStudioRefusal } from "../../../apps/admin/src/cms/auth/web-studio-refusal";
+import {
+  markWebStudioUnavailable,
+  readWebStudioRefusal,
+} from "../../../apps/admin/src/cms/auth/web-studio-refusal";
 import { createPictureHandler } from "../../../apps/admin/src/cms/picture-endpoint";
 import { createPublishEndpoints } from "../../../apps/admin/src/cms/publish-endpoints";
 import {
@@ -382,6 +385,30 @@ describe("AL-2680 Web Studio publish, withdraw and heads endpoints", () => {
       error: "This picture or website isn’t available.",
     });
     expect(mocks.open).toHaveBeenCalledWith(req);
+    expect(transport).not.toHaveBeenCalled();
+  });
+
+  it("answers 503 instead of 404 when Core is unreachable during a picture check", async () => {
+    const req = await makeReq(
+      "https://admin.test/web-studio/api/web-studio/media/answers",
+      "POST",
+      { siteId: SITE, assetIds: [randomUUID()] },
+    );
+
+    const open = vi.fn<Ports["open"]>(async (request) => {
+      markWebStudioUnavailable(request);
+
+      return null;
+    });
+
+    const response = await createPictureHandler(open)(req);
+
+    expect(response.status).toBe(503);
+    expect(response.headers.get("cache-control")).toBe("private, no-store");
+    await expect(response.json()).resolves.toEqual({
+      error: "We couldn’t check this picture. Try again.",
+    });
+    expect(open).toHaveBeenCalledWith(req);
     expect(transport).not.toHaveBeenCalled();
   });
 

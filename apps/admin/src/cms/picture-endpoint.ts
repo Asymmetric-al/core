@@ -4,6 +4,7 @@ import { ApiHttpError } from "@asym/api/shared/http-errors";
 import { z } from "zod";
 
 import { readPublishingActor } from "./access/tenant-context";
+import { isWebStudioUnavailable } from "./auth/web-studio-refusal";
 import { readPayloadJsonBody } from "./payload-request-json";
 import { actorFind, requireEditingActor } from "./ports/actor-port";
 import { openCoreSession } from "./tenancy/core-session";
@@ -57,11 +58,16 @@ export function createPictureHandler(
     try {
       const session = await open(req);
 
+      if (!session) {
+        return isWebStudioUnavailable(req)
+          ? json({ error: "We couldn’t check this picture. Try again." }, 503)
+          : missing();
+      }
+
       if (
-        !session ||
-        ("action" in input &&
-          input.action !== "save" &&
-          !readPublishingActor(req))
+        "action" in input &&
+        input.action !== "save" &&
+        !readPublishingActor(req)
       ) {
         return missing();
       }
