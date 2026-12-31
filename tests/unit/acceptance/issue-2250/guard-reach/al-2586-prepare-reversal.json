@@ -1,0 +1,24 @@
+{
+  "reasons": [
+    "AL-2586 gives tenant_guard the helpers that work out, check and end an Import reversal. Only the eight commands and reads of a reversal call them. The postgres-owned functions run with the caller's rights, so the tenant policies of the imports tables hold for all they read and write."
+  ],
+  "entries": [
+    "tenant_guard.end_reversal_chunk(public.imports_migration_import_reversals,uuid,bigint,text) EXECUTE",
+    "tenant_guard.hold_reversal(uuid,uuid,bigint,boolean,boolean) EXECUTE",
+    "tenant_guard.hold_reversal_switches(uuid) EXECUTE",
+    "tenant_guard.import_still_writes(public.imports_migration_imports) EXECUTE",
+    "tenant_guard.reversal_closed(public.imports_migration_import_reversals,public.imports_migration_imports,timestamp with time zone) EXECUTE",
+    "tenant_guard.reversal_decision(text,text) EXECUTE",
+    "tenant_guard.reversal_evidence_fits(public.imports_migration_imports) EXECUTE",
+    "tenant_guard.reversal_is_on(uuid) EXECUTE",
+    "tenant_guard.reversal_job(public.imports_migration_import_reversals,public.imports_migration_imports,integer,text) EXECUTE",
+    "tenant_guard.reversal_keys(public.imports_migration_import_reversals,integer) EXECUTE",
+    "tenant_guard.reversal_page(public.imports_migration_import_reversals,integer) EXECUTE",
+    "tenant_guard.reversal_reader(uuid,uuid,uuid,text[]) EXECUTE",
+    "tenant_guard.reversal_target(text,text,uuid,uuid) EXECUTE",
+    "tenant_guard.reversal_time(timestamp with time zone) EXECUTE",
+    "tenant_guard.reversal_units(public.imports_migration_import_reversals,uuid[],text[]) EXECUTE",
+    "tenant_guard.seal_reversal(public.imports_migration_import_reversals,text) EXECUTE",
+    "tenant_guard.store_reversal_step(public.imports_migration_import_reversals,text,text,uuid,text,uuid,integer) EXECUTE"
+  ]
+}

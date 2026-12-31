@@ -198,6 +198,16 @@ export const LARGE_TABLES = Object.freeze({
     "one row per write of an import on a person, several for each file row, kept as run evidence",
   "public.imports_migration_reversal_prior_values":
     "one row per value an import changed, until the time to request an import reversal ends",
+  "public.imports_migration_import_reversals":
+    "one row per attempt to take an import back, kept as run evidence",
+  "public.imports_migration_reversal_items":
+    "one row per correction of an import reversal, up to one for each effect of the import",
+  "public.imports_migration_reversal_outcomes":
+    "one row per correction of a confirmed import reversal, kept as run evidence",
+  "public.imports_migration_reversal_steps":
+    "one row per decision or event of an import reversal, kept as run evidence",
+  "public.imports_migration_job_turns":
+    "one row per turn of a long import job, kept as run evidence",
   "public.imports_migration_uploads":
     "one row per file that somebody starts to send for an import",
   "public.crm_relationships":
