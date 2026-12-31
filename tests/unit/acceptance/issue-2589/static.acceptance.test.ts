@@ -56,7 +56,8 @@ const PLANS_AND_WRITES = [
 const WITHOUT_THE_QUESTION = [
   "legal-hold-job.ts",
   "retention-sweep-job.ts",
-  "reversal-prepare-job.ts",
+  "reversal-job.ts",
+  "reversal-notice-job.ts",
 ].map((file) => `${DOMAIN}${file}`);
 
 const sources = repositorySources();

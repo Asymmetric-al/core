@@ -23,7 +23,7 @@ const queueOf = async (total = 1) => {
   const job = {
     ...fixtureJob({ total }),
     sendsWaiting: true,
-    waitingSubject: HEAVY_JOBS,
+    waitingSubjects: [HEAVY_JOBS],
     onGivenUp: vi.fn(async () => {
       await Promise.resolve();
     }),
@@ -107,14 +107,21 @@ describe("#2598 what the end of a heavy job sends", () => {
     expect(sent()).toContain(last);
   });
 
-  it("is asked for by the import and by the review of held rows", () => {
+  it("is asked for by every job that takes the ministry's one place", () => {
     expect(
       CHUNK_JOBS.filter(({ sendsWaiting }) => sendsWaiting === true).map(
-        ({ subjectType, waitingSubject }) => [subjectType, waitingSubject],
+        ({ subjectType, waitingSubjects }) => ({
+          subjectType,
+          waiting: waitingSubjects?.map(({ types }) => types),
+        }),
       ),
     ).toEqual([
-      ["import", HEAVY_JOBS],
-      ["import_review", HEAVY_JOBS],
+      { subjectType: "import", waiting: [HEAVY_JOBS.types] },
+      { subjectType: "import_review", waiting: [HEAVY_JOBS.types] },
+      {
+        subjectType: "import_reversal",
+        waiting: [HEAVY_JOBS.types, ["import_reversal_notice"]],
+      },
     ]);
     expect(HEAVY_JOBS).toEqual({ types: ["import", "import_reversal"] });
   });

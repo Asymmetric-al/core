@@ -102,7 +102,7 @@ describe("#2586 preparing an Import reversal", () => {
       `${DOMAIN}people-reversal.ts`,
       `${DOMAIN}reversal-commands.ts`,
       `${DOMAIN}reversal-families.ts`,
-      `${DOMAIN}reversal-prepare-job.ts`,
+      `${DOMAIN}reversal-job.ts`,
       `${DOMAIN}reversal-queries.ts`,
     ]);
   });

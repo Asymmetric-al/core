@@ -36,6 +36,7 @@ describe("#2579 leaving out held rows", () => {
       "import",
       "import_review",
       "import_reversal",
+      "import_reversal_notice",
       "import_sweep",
       "import_legal_hold",
     ]);

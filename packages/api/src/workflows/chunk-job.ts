@@ -77,7 +77,7 @@ export interface ChunkJob<Reason extends string = string> {
   subjectType: string;
   mismatchReason?: Reason;
   sendsWaiting?: boolean;
-  waitingSubject?: WaitingSubject;
+  waitingSubjects?: readonly WaitingSubject[];
   limits: (
     ref: ChunkRef & ChunkRequestRef,
     client: ChunkJobClient,
@@ -209,13 +209,17 @@ async function dispatchNext<Reason extends string>(
   return outcome;
 }
 
-async function sendWaiting<Reason extends string>(
+type WaitingJob<Reason extends string> = Pick<
+  ChunkJob<Reason>,
+  "sendsWaiting" | "waitingSubjects"
+>;
+
+async function sendSubject<Reason extends string>(
   { client, dispatcher }: Omit<ChunkJobDeps<Reason>, "jobs">,
   ref: WaitingRef,
-  target?: WaitingSubject,
+  { types, resolveId }: WaitingSubject,
 ): Promise<void> {
-  const { tenantId, subject, dispatchRequestId } = ref;
-  const types = target?.types ?? [subject.type];
+  const { tenantId, dispatchRequestId } = ref;
 
   try {
     let requests = client
@@ -225,8 +229,8 @@ async function sendWaiting<Reason extends string>(
       .eq("workflow_name", WORKFLOW_CHUNK_EVENT)
       .in("subject_type", [...types]);
 
-    if (target?.resolveId) {
-      const id = await target.resolveId(ref, client);
+    if (resolveId) {
+      const id = await resolveId(ref, client);
 
       if (id === undefined) {
         return;
@@ -263,15 +267,27 @@ async function sendWaiting<Reason extends string>(
   }
 }
 
+async function sendWaiting<Reason extends string>(
+  deps: Omit<ChunkJobDeps<Reason>, "jobs">,
+  ref: WaitingRef,
+  { sendsWaiting, waitingSubjects }: WaitingJob<Reason>,
+): Promise<void> {
+  if (sendsWaiting !== true) {
+    return;
+  }
+
+  for (const waiting of waitingSubjects ?? [{ types: [ref.subject.type] }]) {
+    await sendSubject(deps, ref, waiting);
+  }
+}
+
 interface HeldChunk {
   token: number | undefined;
 }
 
 export async function giveUpChunk<Reason extends string>(
   deps: Omit<ChunkJobDeps<Reason>, "jobs">,
-  job:
-    | Pick<ChunkJob<Reason>, "onGivenUp" | "sendsWaiting" | "waitingSubject">
-    | undefined,
+  job: (WaitingJob<Reason> & Pick<ChunkJob<Reason>, "onGivenUp">) | undefined,
   ref: WaitingRef,
   held?: HeldChunk,
 ): Promise<void> {
@@ -285,9 +301,7 @@ export async function giveUpChunk<Reason extends string>(
     console.error("[workflows] chunk_give_up_failed");
   }
 
-  if (job.sendsWaiting === true) {
-    await sendWaiting(deps, ref, job.waitingSubject);
-  }
+  await sendWaiting(deps, ref, job);
 }
 
 const hasEnded = <Reason extends string>(
@@ -475,8 +489,8 @@ export async function runChunkEvent<Reason extends string>(
       await giveUpChunk(deps, job, stored);
     }
 
-    if (job.sendsWaiting === true && hasEnded(outcome)) {
-      await sendWaiting(deps, stored, job.waitingSubject);
+    if (hasEnded(outcome)) {
+      await sendWaiting(deps, stored, job);
     }
 
     return outcome;

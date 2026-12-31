@@ -160,7 +160,7 @@ export const LIVE_FAMILY_ROUTES = createFamilyRoutes({
   people: LIVE_PEOPLE_CORRECTION,
 });
 
-async function isWorking(
+export async function isWorking(
   owner: OwnerCorrection | undefined,
   scope: FamilyScope,
 ): Promise<boolean> {

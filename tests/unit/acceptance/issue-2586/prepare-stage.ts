@@ -11,7 +11,7 @@ import type {
   ReversalUnit,
 } from "../../../../packages/api/src/admin/imports-migration/people-reversal";
 import { createReversalCommands } from "../../../../packages/api/src/admin/imports-migration/reversal-commands";
-import { createReversalPrepareJob } from "../../../../packages/api/src/admin/imports-migration/reversal-prepare-job";
+import { createReversalJob } from "../../../../packages/api/src/admin/imports-migration/reversal-job";
 import { sendJob } from "../../../../packages/api/src/admin/imports-migration/telemetry";
 import { openImportReversal } from "../../../../packages/api/src/identity/tenant-guard";
 import { recordedTelemetry } from "../issue-2545/harness";
@@ -99,7 +99,7 @@ export async function prepareStage(world: RealWorld) {
 
   const reports = recordedTelemetry();
 
-  const job = createReversalPrepareJob({
+  const job = createReversalJob({
     people,
     access: s.ports.access,
     telemetry: reports.ports,

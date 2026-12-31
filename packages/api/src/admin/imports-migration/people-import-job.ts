@@ -1051,7 +1051,7 @@ export function createPeopleImportJob({
     subjectType: "import",
     mismatchReason: carrier.mismatchReason,
     sendsWaiting: true,
-    waitingSubject: HEAVY_JOBS,
+    waitingSubjects: [HEAVY_JOBS],
 
     onGivenUp: async (ref, client, heldToken) => {
       const failure = await giveUpImport(client, ref, heldToken);

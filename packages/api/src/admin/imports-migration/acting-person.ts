@@ -44,6 +44,7 @@ export interface JobAuthority {
   readonly needs: readonly [AccessNeed, ...AccessNeed[]];
   readonly isStopping?: boolean;
   readonly settlesLoss?: boolean;
+  readonly settlesPause?: boolean;
 }
 
 export type AuthorityAnswer =
@@ -228,7 +229,9 @@ export function createActingPersonCarrier<Records>({
       const { authority } = await checkAuthority(ref.tenantId, recorded);
 
       if (authority === "unknown") {
-        return { proceed: false, paused: true };
+        return recorded.settlesPause === true
+          ? { proceed: true }
+          : { proceed: false, paused: true };
       }
 
       return authority === "intact" || recorded.settlesLoss === true

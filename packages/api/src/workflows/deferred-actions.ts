@@ -73,6 +73,8 @@ export const DEFERRED_ACTIONS: readonly DeferredAction[] = [
     functions: [
       "tenant_guard.read_reversal_page",
       "tenant_guard.record_reversal_page",
+      "tenant_guard.start_waiting_reversal",
+      "tenant_guard.apply_reversal_chunk",
     ],
   },
   {
@@ -101,6 +103,12 @@ export const DEFERRED_ACTIONS: readonly DeferredAction[] = [
     class: "decided_when_asked",
     reason:
       "The facts, the file and the receiver of the receipt are fixed when the person asks. A request for a first receipt may name only the gift. Its receipt is sent only while it is still version 1.",
+  },
+  {
+    name: "workflows/chunk.requested/import_reversal_notice",
+    class: "decided_when_asked",
+    reason:
+      "The receiver and the result are fixed when the Import reversal finishes. The job only passes the notice on.",
   },
   {
     name: "workflows/chunk.requested/import_legal_hold",

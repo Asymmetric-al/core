@@ -218,7 +218,11 @@ const failureEvent = z.enum([
   "page_load_failed",
 ]);
 
-const systemJobs = z.enum(["import_sweep", "import_legal_hold"]);
+const systemJobs = z.enum([
+  "import_sweep",
+  "import_legal_hold",
+  "import_reversal_notice",
+]);
 
 export type SystemJob = z.output<typeof systemJobs>;
 

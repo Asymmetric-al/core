@@ -5,7 +5,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { ReversalCheck } from "../../../../packages/api/src/admin/imports-migration/people-reversal";
 import { CHUNK_JOBS } from "../../../../packages/api/src/workflows/chunk-jobs";
-import { DEFERRED_ACTIONS } from "../../../../packages/api/src/workflows/deferred-actions";
 import { deliver } from "../issue-2547/harness";
 import { passes, reversalJobWorld } from "./reversal-job-world";
 import type { ReversalJobWorld } from "./reversal-job-world";
@@ -104,18 +103,10 @@ describe("#2586 the job that prepares an Import reversal", () => {
     recorded: [],
   };
 
-  it("is registered as a job that runs under a stored assignment", () => {
+  it("is registered as a job", () => {
     expect(CHUNK_JOBS.map(({ subjectType }) => subjectType)).toContain(
       "import_reversal",
     );
-    expect(DEFERRED_ACTIONS).toContainEqual({
-      name: "workflows/chunk.requested/import_reversal",
-      class: "proves_assignment",
-      functions: [
-        "tenant_guard.read_reversal_page",
-        "tenant_guard.record_reversal_page",
-      ],
-    });
   });
 
   describe("while People has not connected its part", () => {

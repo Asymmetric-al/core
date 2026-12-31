@@ -6,6 +6,7 @@ import { anchorOf, checked } from "./import-job-records";
 import type { Anchor } from "./import-job-records";
 import { excludedUnit, reversalUnit } from "./people-reversal";
 import type { PASS_CODES, StayCode } from "./people-reversal";
+import { checkImportReversal, jobSwitchReader } from "./switch-state";
 import { importFailure } from "./telemetry";
 
 export const abandonCode = z.enum([
@@ -19,7 +20,23 @@ export const abandonCode = z.enum([
 
 export type AbandonCode = z.output<typeof abandonCode>;
 
-const jobSchema = z.object({
+const interruption = abandonCode.exclude(["repeated_failure"]);
+
+const stopCode = z.enum([
+  "authority_lost",
+  "organization_suspended",
+  "import_reversal_off",
+  "switch_unknown",
+]);
+
+export type StopCode = z.output<typeof stopCode>;
+
+export type InterruptCode =
+  | z.output<typeof interruption>
+  | StopCode
+  | "owner_unavailable";
+
+const facts = {
   outcome: z.literal("found"),
   tenant_id: z.guid(),
   import_id: z.guid(),
@@ -27,12 +44,27 @@ const jobSchema = z.object({
   acting_profile_id: z.guid(),
   generation: z.int().positive(),
   chunk: z.int().positive(),
-  refusal: z.enum([...abandonCode.options, "replayed", "gone"]).nullish(),
+};
+
+const jobSchema = z.object({
+  ...facts,
+  refusal: z
+    .enum([
+      ...interruption.options,
+      "organization_suspended",
+      "replayed",
+      "gone",
+    ])
+    .nullish(),
 });
 
 const pageSchema = z.union([
-  jobSchema.extend({ refusal: jobSchema.shape.refusal.unwrap().unwrap() }),
-  jobSchema.extend({
+  z.object({
+    ...facts,
+    refusal: z.enum([...interruption.options, "replayed", "gone"]),
+  }),
+  z.object({
+    ...facts,
     refusal: z.null().optional(),
     units: z.array(z.union([excludedUnit, reversalUnit])),
     has_next: z.boolean(),
@@ -43,6 +75,18 @@ const abandoned = z.object({
   outcome: z.literal("abandoned"),
   tenant_id: z.guid(),
   code: abandonCode,
+});
+
+const stopped = z.object({
+  outcome: z.literal("stopped"),
+  tenant_id: z.guid(),
+  code: stopCode,
+});
+
+const paused = z.object({
+  outcome: z.literal("paused"),
+  tenant_id: z.guid(),
+  code: z.literal("owner_unavailable"),
 });
 
 const unchanged = z.object({
@@ -60,8 +104,34 @@ const recordedSchema = z.discriminatedUnion("outcome", [
   }),
 ]);
 
+const startedSchema = z.discriminatedUnion("outcome", [
+  stopped,
+  z.object({
+    outcome: z.enum(["started", "waiting", "busy", "replay", "replaced"]),
+    tenant_id: z.guid(),
+  }),
+]);
+
+const corrections = z.int().nonnegative();
+
+const appliedSchema = z.discriminatedUnion("outcome", [
+  stopped,
+  paused,
+  z.object({
+    outcome: z.enum(["recorded", "replayed"]),
+    tenant_id: z.guid(),
+    processed: corrections,
+    applied: corrections,
+    skipped: corrections,
+    ended: z.boolean(),
+    has_next: z.boolean(),
+  }),
+]);
+
 const interruptedSchema = z.discriminatedUnion("outcome", [
   abandoned,
+  stopped,
+  paused,
   unchanged,
 ]);
 
@@ -72,7 +142,7 @@ const givenUpSchema = z.discriminatedUnion("outcome", [
     tenant_id: z.guid(),
     failure: importFailure.extend({
       reversal_id: z.guid(),
-      code: z.literal("repeated_failure"),
+      code: z.enum(["repeated_failure", "asked", ...stopCode.options]),
     }),
   }),
 ]);
@@ -117,13 +187,20 @@ export async function giveUpReversal(
   return answer?.outcome === "given_up" ? answer.failure : undefined;
 }
 
-export function openReversalPage(
+export function openReversalJob(
   client: RpcClient,
   anchor: Anchor & { readonly fencingToken: number },
 ) {
-  const fence = { ...anchorOf(anchor), p_fencing_token: anchor.fencingToken };
+  const { tenantId, dispatchRequestId, fencingToken } = anchor;
+  const fence = { ...anchorOf(anchor), p_fencing_token: fencingToken };
 
   return {
+    switchState: async () =>
+      await checkImportReversal(
+        jobSwitchReader(client, dispatchRequestId),
+        tenantId,
+      ),
+
     read: async () =>
       checked(
         pageSchema,
@@ -147,17 +224,39 @@ export function openReversalPage(
         anchor,
       ),
 
-    interrupt: async (code: AbandonCode) => {
-      const answer = checked(
+    start: async () =>
+      checked(
+        startedSchema,
+        await client.rpc(
+          "start_waiting_reversal",
+          rpcArgs("start_waiting_reversal", {
+            ...anchorOf(anchor),
+            p_held_token: fencingToken,
+          }),
+        ),
+        anchor,
+      ),
+
+    apply: async () =>
+      checked(
+        appliedSchema,
+        await client.rpc(
+          "apply_reversal_chunk",
+          rpcArgs("apply_reversal_chunk", fence),
+        ),
+        anchor,
+      ),
+
+    interrupt: async (code: InterruptCode) =>
+      checked(
         interruptedSchema,
         await client.rpc(
           "interrupt_reversal",
           rpcArgs("interrupt_reversal", { ...fence, p_code: code }),
         ),
         anchor,
-      );
-
-      return answer?.outcome === "abandoned" ? answer.code : undefined;
-    },
+      ),
   };
 }
+
+export type ReversalJobRecords = ReturnType<typeof openReversalJob>;
