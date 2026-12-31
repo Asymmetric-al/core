@@ -178,6 +178,8 @@ import {
   valuesIn,
   valuesWillBeCleared,
   valuesWillChange,
+  WAITING_WORDS,
+  waitingFor,
 } from "../../../../packages/api/src/admin/imports-migration/import-words";
 import {
   OUTCOMES,
@@ -322,6 +324,7 @@ export const DATA_TOOLS_STRINGS: readonly DataToolsString[] = [
     DONE_WITH_CLEAR,
     DONE_WITH_REPLACE,
     REBUILT_WORDS,
+    WAITING_WORDS,
   ].flatMap((words) => Object.values(words).map((text) => ({ text }))),
   ...[
     PROBLEM_WORDS,
@@ -387,6 +390,17 @@ export const DATA_TOOLS_STRINGS: readonly DataToolsString[] = [
     idsWithoutZeros({ count: 1, rows: [2], length: 5 }),
     idsWithoutZeros({ count: 1200, rows: [2, 3], length: 5 }),
     dateReadAs("03/04/2019", "3 April 2019"),
+    ...(["import", "import_reversal"] as const).map((inFront) =>
+      waitingFor(
+        {
+          in_front: inFront,
+          kind: inFront === "import" ? "people_import" : null,
+          started_at: "2027-05-01T14:00:00Z",
+          started_by: "Dana Reyes",
+        },
+        "America/New_York",
+      ),
+    ),
     datesNotRead(1, 4),
     datesNotRead(1200, 2400),
     blankTokensChosen(0),
