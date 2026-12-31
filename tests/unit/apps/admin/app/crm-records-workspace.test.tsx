@@ -217,6 +217,75 @@ test("links a worker by assignment and renders unlinked households without a bro
   ).toBeNull();
 });
 
+test("moves keyboard focus with arrow keys through an unlinked household row between linked rows", async () => {
+  show([
+    {
+      ...partyRow,
+      id: "donor-row",
+      donorId: "donor-1",
+      displayName: "Avery Donor",
+    },
+    {
+      ...partyRow,
+      id: "household-row",
+      donorId: null,
+      workerId: null,
+      kind: "household",
+      displayName: "Cedar Household",
+    },
+    {
+      ...partyRow,
+      id: "worker-row",
+      donorId: null,
+      isWorker: true,
+      workerId: "worker-1",
+      displayName: "Jordan Worker",
+    },
+  ]);
+
+  const donorButton = await screen.findByRole("button", {
+    name: "Avery Donor",
+  });
+
+  const workerLink = screen.getByRole("link", { name: /Jordan Worker/ });
+
+  donorButton.focus();
+  expect(document.activeElement).toBe(donorButton);
+
+  fireEvent.keyDown(donorButton, { key: "ArrowDown" });
+  await waitFor(() =>
+    expect(document.activeElement?.textContent).toContain("Cedar Household"),
+  );
+  expect(document.activeElement?.getAttribute("tabindex")).toBe("-1");
+  expect(document.activeElement?.hasAttribute("data-grid-row-primary")).toBe(
+    true,
+  );
+
+  if (document.activeElement) {
+    fireEvent.keyDown(document.activeElement, { key: "Enter" });
+  }
+
+  expect(open).not.toHaveBeenCalled();
+  expect(router.push).not.toHaveBeenCalled();
+
+  if (document.activeElement) {
+    fireEvent.keyDown(document.activeElement, { key: "ArrowDown" });
+  }
+
+  await waitFor(() => expect(document.activeElement).toBe(workerLink));
+
+  fireEvent.keyDown(workerLink, { key: "ArrowUp" });
+  await waitFor(() =>
+    expect(document.activeElement?.textContent).toContain("Cedar Household"),
+  );
+
+  if (document.activeElement) {
+    fireEvent.keyDown(document.activeElement, { key: "ArrowUp" });
+  }
+
+  await waitFor(() => expect(document.activeElement).toBe(donorButton));
+});
+
 test("shows a merged protected name and the same empty household as any unlinked person", async () => {
   show(
     [

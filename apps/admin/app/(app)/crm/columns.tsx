@@ -182,7 +182,9 @@ export function PartyIdentity({
   if (!row.donorId && !href) {
     return (
       <div
-        className="flex min-h-11 w-full items-center gap-2 text-start"
+        data-grid-row-primary=""
+        tabIndex={-1}
+        className="inline-flex min-h-11 w-full max-w-full min-w-0 items-center gap-3 rounded-md text-start outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
         title={name}
       >
         {identity}
