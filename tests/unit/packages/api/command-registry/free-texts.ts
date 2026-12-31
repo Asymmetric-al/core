@@ -114,14 +114,17 @@ export function freeTexts(root: unknown): string[] {
 
     const isOpen =
       (types.includes("object") &&
-        node.additionalProperties !== false &&
-        node.propertyNames === undefined) ||
+        (node.additionalProperties === undefined ||
+          (node.additionalProperties !== false &&
+            node.propertyNames === undefined))) ||
       (types.includes("array") &&
         node.items === undefined &&
         partsOf(node.prefixItems).length !== node.maxItems);
 
     const isPlainId =
       place.isWrittenByCore &&
+      node.format === undefined &&
+      node.pattern === undefined &&
       types.every((type) => type === "string" || type === "null");
 
     const isTyped =

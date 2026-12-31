@@ -392,6 +392,9 @@ describe("AL-2898: the answers the pages are tested with", () => {
     z.tuple([z.number(), z.string()]),
     z.union([z.number(), z.string()]),
     z.intersection(z.string(), z.string()),
+    z.email(),
+    z.url().nullable(),
+    z.string().regex(/^.*$/u),
   ])("find typed text behind a field with the name of an ID (%#)", (fundId) => {
     expect(freeTexts(z.toJSONSchema(z.object({ fundId })))).toEqual(["fundId"]);
   });
@@ -401,6 +404,10 @@ describe("AL-2898: the answers the pages are tested with", () => {
     ["a reference to nothing", { $ref: "#/$defs/gone" }],
     ["a reference to another document", { $ref: "https://example.org/a" }],
     ["an object that doesn't refuse other fields", { type: "object" }],
+    [
+      "an object with known keys that doesn't say what they hold",
+      { type: "object", propertyNames: { type: "string", enum: ["a"] } },
+    ],
     ["a list that doesn't say of what", { type: "array" }],
   ])("find typed text in a schema that is %s", (_what, note) => {
     expect(
