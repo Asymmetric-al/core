@@ -1,4 +1,4 @@
--- Rollback of 20270357366793_al3702_bank_reconciliation.sql. Operator use only; the
+-- Rollback of 20270357366799_al3702_bank_reconciliation.sql. Operator use only; the
 -- migration runner never applies it. Run it only while that migration is the newest
 -- applied and after the application that shows reconciliations is rolled back. It refuses
 -- while a bank account is linked to an account of the books, and so while any
