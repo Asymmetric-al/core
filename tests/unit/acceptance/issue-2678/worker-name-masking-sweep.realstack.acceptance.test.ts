@@ -879,7 +879,7 @@ const NOT_CALLED = {
   "public.checkout_giving_config(text,jsonb,text,uuid)":
     "needs an admitted Site with an active domain; names a worker only through private.worker_published_name, swept here",
   "public.checkout_shown_terms(text,jsonb,uuid)":
-    "the words of organization funds for a request checkout_giving_config admits; issue-2681/al695-checkout-terms.realstack covers a restricted worker and their fund",
+    "the website's terms and, with_config, the same public recipient as checkout_giving_config from one read. issue-2681/al695-missionary-words.realstack covers a restricted worker's alias, their Fund and a second organization",
   "private.giving_config_for(uuid,jsonb,uuid,uuid,text)":
     "reached only through checkout_giving_config and the two web_studio readers that return no name; names a worker only through private.worker_published_name, swept here",
   "private.giving_config_for(uuid,jsonb,uuid)":
@@ -1110,6 +1110,8 @@ const SERVES_NO_WORKER_NAME = {
     "ids and a number",
   "tenant_guard.read_accounting_donor_terms(uuid,uuid)":
     "organization funds' names and words, and the login name of the staff member who decided; it leaves out the name, words and reason of a missionary's fund, which issue-3702/donor-terms.realstack covers",
+  "tenant_guard.set_missionary_gift_statement(uuid,uuid,text,integer,text)":
+    "a version, or a refusal that names nobody, when the words hold a withheld name; issue-2681/al695-missionary-statement.realstack covers it",
   "tenant_guard.read_accounting_policy(uuid,uuid,text,integer,jsonb)":
     "accounting policy versions and the login name of the staff member who confirmed each (develop, to be decided with FR-124)",
   "tenant_guard.sealed_care_case(uuid,uuid,integer)":

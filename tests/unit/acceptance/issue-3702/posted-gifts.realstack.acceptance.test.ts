@@ -20,6 +20,7 @@ import {
   reviewOf,
   settle,
 } from "../issue-1041/accounting-release-harness";
+import { MIGRATION as STATEMENT_MIGRATION } from "../issue-2681/al695-missionary-words-harness";
 import { readRow, readRows, readText } from "../issue-2681/postgres-result";
 import {
   ADMIN_URL,
@@ -619,6 +620,7 @@ describe.skipIf(!ADMIN_URL)(
         "20270357366510_al3702_settle_provider_message.sql",
         "20270357366674_al3702_refund_totals.sql",
         OCCURRENCES_MIGRATION,
+        STATEMENT_MIGRATION,
       ];
 
       const later = [

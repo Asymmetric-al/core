@@ -14,6 +14,8 @@ import {
   CORE_DONOR_NAME,
   donorAssignment,
 } from "../issue-2671/n5-2-signed-in-checkout-harness";
+import { pageSends } from "../issue-2681/page-sends";
+import type { Shown } from "../issue-2681/page-sends";
 import {
   readCommand,
   readInteger,
@@ -52,11 +54,12 @@ export type MonthlyGiver = Pick<Staff, "user" | "assignment"> & {
 
 export type SignUpOptions = {
   coverFees?: boolean;
+  cardRateBps?: number;
   anonymous?: boolean;
   key?: string;
   guestHost?: string;
   giver?: MonthlyGiver;
-  fundTerms?: { fundId: string; digest: string }[];
+  fundTerms?: readonly Shown[];
   restart?: { groupId: string; known: string[] };
 };
 
@@ -155,10 +158,11 @@ export function monthlyKit(db: Client) {
           paymentMethod: "card",
           isAnonymous: options.anonymous ?? false,
           coverFees: options.coverFees ?? false,
+          cardRateBps: options.cardRateBps,
           lines: [requiredFixture(first), ...rest],
           contact: { email: giver.email, firstName: "Ada", lastName: "Giver" },
           challengeToken: "test",
-          fundTerms: options.fundTerms,
+          ...pageSends(options.fundTerms),
           restart: options.restart,
         },
         guest
@@ -375,39 +379,58 @@ export function monthlyKit(db: Client) {
     return readText(answer.donation_id);
   }
 
-  async function changeAmount(gift: Monthly, index: number, cents: number) {
-    const line = requiredFixture(gift.lines[index]);
-
+  async function askAmount(
+    gift: Monthly,
+    index: number,
+    cents: number,
+    fee: number,
+  ) {
     const [group] = await kit.rows(
       "select commitment_revision as rev from public.recurring_groups where id=$1",
       [gift.group],
     );
 
-    const changed = readRow(
-      outcomeOf(
-        await asCaller(
-          db,
-          gift.donor,
-          `select public.change_recurring_amount(p_tenant => $1, p_group => $2, p_line => $3,
-             p_cents => $4, p_fee => 0, p_rev => $5, p_key => $6) as r`,
-          [
-            gift.side.tenant,
-            gift.group,
-            line.id,
-            cents,
-            readInteger(readRow(group).rev),
-            randomUUID(),
-          ],
-        ),
-      ),
+    return await asCaller(
+      db,
+      gift.donor,
+      `select public.change_recurring_amount(p_tenant => $1, p_group => $2, p_line => $3,
+         p_cents => $4, p_fee => $5, p_rev => $6, p_key => $7) as r`,
+      [
+        gift.side.tenant,
+        gift.group,
+        requiredFixture(gift.lines[index]).id,
+        cents,
+        fee,
+        readInteger(readRow(group).rev),
+        randomUUID(),
+      ],
     );
+  }
+
+  async function changeAmount(
+    gift: Monthly,
+    index: number,
+    cents: number,
+    fee = 0,
+  ) {
+    const line = requiredFixture(gift.lines[index]);
+    const changed = outcomeOf(await askAmount(gift, index, cents, fee));
+    line.cents = cents;
+    const feeLine = gift.lines.find((other) => fee > 0 && other.fee);
+
+    if (feeLine) {
+      feeLine.cents = fee;
+    }
 
     await send(readText(changed.op_id), {
       result: "succeeded",
       providerObjectId: gift.sub,
-      items: [{ lineId: line.id, itemId: line.item, priceId: sid("price") }],
+      items: (feeLine ? [line, feeLine] : [line]).map((part) => ({
+        lineId: part.id,
+        itemId: part.item,
+        priceId: sid("price"),
+      })),
     });
-    line.cents = cents;
 
     return Date.parse(`${readText(changed.effective_date)}T00:00:00Z`) / 1000;
   }
@@ -622,6 +645,7 @@ export function monthlyKit(db: Client) {
     charge,
     paid,
     adopt,
+    askAmount,
     changeAmount,
     skipNext,
     guard,

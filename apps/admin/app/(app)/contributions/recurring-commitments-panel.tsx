@@ -2,6 +2,7 @@
 
 import { runDetached } from "../_lib/route-guards";
 
+import { PROCESSING_FEE_NAME } from "@asym/api/donate/fee-policy";
 import { minorUnitExponent, parseMoneyToMinorUnits } from "@asym/api/money";
 import {
   pauseStanding,
@@ -517,7 +518,7 @@ function allocationInput(cents: number, currency: string) {
 }
 
 function allocationLabel(line: StaffCommitmentRow["lines"][number]) {
-  return line.is_fee_cover ? `${line.label} (fee cover)` : line.label;
+  return line.is_fee_cover ? PROCESSING_FEE_NAME : line.label;
 }
 
 const adoptionReason = z
@@ -1004,13 +1005,13 @@ function CommitmentCard({
               </p>
               {fee === "unverified" ? (
                 <p className="text-sm text-muted-foreground">
-                  Fee cover could not be verified. This payment remains in
+                  The processing fee could not be checked. This payment stays in
                   review.
                 </p>
               ) : null}
               {fee !== null && fee !== "unverified" ? (
                 <p className="text-sm text-muted-foreground">
-                  Fee cover is fixed at{" "}
+                  The processing fee is fixed at{" "}
                   {formatCents(fee.amount_cents, invoiceCase.currency)} for this
                   payment.
                 </p>

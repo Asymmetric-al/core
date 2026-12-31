@@ -320,6 +320,8 @@ a 4,000,000-byte file and at most 65,536 more bytes for multipart framing.
 | admin      | `/api/admin/organization-funds/shortcuts`                      | Node.js (no `runtime` segment export) | Caller-token organization fund shortcuts (`withOperation`)                  |
 | admin      | `/api/admin/organization-funds/summary`                        | Node.js (no `runtime` segment export) | Caller-token organization fund figures (`withOperation`)                    |
 | admin      | `/api/admin/payment-accounts`                                  | Node.js (no `runtime` segment export) | Caller-token Stripe Connect onboarding (`withOperation`)                    |
+| admin      | `/api/admin/payment-accounts/card-fee`                         | Node.js (no `runtime` segment export) | Caller-token card processing fee setting (`withOperation`)                  |
+| admin      | `/api/admin/payment-accounts/missionary-statement`             | Node.js (no `runtime` segment export) | Caller-token words before a missionary gift (`withOperation`)               |
 | admin      | `/api/admin/payment-accounts/tax-id`                           | Node.js (no `runtime` segment export) | Caller-token legal entity tax ID (`withOperation`)                          |
 | admin      | `/api/admin/payment-accounts/tax-time-zone`                    | Node.js (no `runtime` segment export) | Caller-token legal entity tax time zone (`withOperation`)                   |
 | admin      | `/api/admin/posts`                                             | Node.js (no `runtime` segment export) | Request-scoped reads; `staff_post_authors` RPC names authors                |

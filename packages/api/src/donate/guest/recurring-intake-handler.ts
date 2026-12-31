@@ -5,10 +5,15 @@ import { z } from "zod";
 
 import { accountOrganizationOf } from "./account-organization";
 import type { AccountOrganization } from "./account-organization";
+import {
+  cardFeeChanged,
+  cardRateBpsSchema,
+  shownCardRateContact,
+} from "./card-fee";
 import { normalizeRequestHost, verifyGuestChallenge } from "./challenge";
 import {
-  shownFundTermsSchema,
   shownTermsContact,
+  shownTermsFields,
   termsChanged,
 } from "./fund-terms";
 import { isNoDonorAccount, noDonorAccount } from "./intake-handler";
@@ -29,6 +34,7 @@ export type RecurringCommand =
   | "begin_recurring_gift"
   | "checkout_payment_state"
   | "checkout_shown_terms"
+  | "checkout_card_fee"
   | "recurring_restart_terms"
   | "signed_in_giver_starts_unnamed"
   | "signed_in_recurring_gift_for_fund"
@@ -82,6 +88,7 @@ const schema = z
     lines: z.tuple([destination], destination),
     paymentMethod: z.literal("card"),
     coverFees: z.boolean(),
+    cardRateBps: cardRateBpsSchema.optional(),
     isAnonymous: z.boolean(),
     contact: z.object({
       email: z.string().trim().min(3).max(254),
@@ -92,7 +99,7 @@ const schema = z
     sourceCode: z.string().max(200).nullish(),
     sourceSiteId: uuid.nullish(),
     challengeToken: z.string().trim().min(1),
-    fundTerms: shownFundTermsSchema,
+    ...shownTermsFields,
     restart: z
       .object({ groupId: uuid, known: z.array(uuid).max(100) })
       .optional(),
@@ -173,6 +180,7 @@ export function recurringCommand(
     giftAmountCents: lines.reduce((sum, line) => sum + line.amount, 0),
     coverFees: body.coverFees,
     paymentMethod: "card",
+    cardRateBps: body.cardRateBps,
   });
 
   const fee = body.coverFees ? quote.coverAmountCents : 0;
@@ -183,7 +191,8 @@ export function recurringCommand(
     first_name: body.contact.firstName || null,
     last_name: body.contact.lastName || null,
     address: body.contact.address ?? null,
-    ...shownTermsContact(body.fundTerms),
+    ...shownTermsContact(body),
+    ...shownCardRateContact(body),
     ...restartContact(body.restart),
   };
 
@@ -438,6 +447,10 @@ export function createRecurringIntakeHandler(deps: Dependencies) {
 
           if (answer.error.message === "terms_changed") {
             return termsChanged(answer.error.details);
+          }
+
+          if (answer.error.message === "fee_changed") {
+            return cardFeeChanged(answer.error.details);
           }
 
           return failure(

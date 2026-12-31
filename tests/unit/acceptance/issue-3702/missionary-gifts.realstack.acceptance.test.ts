@@ -1193,6 +1193,10 @@ describe.skipIf(!ADMIN_URL)(
       const up = sqlOf(MISSIONARY_MIGRATION);
       const down = sqlOf(`rollback_${MISSIONARY_MIGRATION}`);
 
+      const withoutStatements = sqlOf(
+        "rollback_20270357366771_al695_missionary_words.sql",
+      );
+
       const definitions = async () =>
         readRows(
           (
@@ -1226,6 +1230,7 @@ describe.skipIf(!ADMIN_URL)(
 
       it("goes back and forward while nothing is booked", () =>
         inTx(db, async () => {
+          await db.query(withoutStatements);
           const now = await definitions();
           await db.query(down);
           const before = JSON.stringify(await definitions());
@@ -1239,6 +1244,7 @@ describe.skipIf(!ADMIN_URL)(
 
       it("keeps what was decided before for a Fund, and refuses to go back once a gift toward a missionary was decided or booked", () =>
         inTx(db, async () => {
+          await db.query(withoutStatements);
           await db.query(down);
           const org = await keptBooks(db);
           await giftIn(db, org, -1);

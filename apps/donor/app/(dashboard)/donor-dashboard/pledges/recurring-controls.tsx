@@ -44,6 +44,7 @@ import {
 
 import { RestartHistory, RestartOffer } from "./recurring-restart";
 
+import { PaymentList } from "../../../../features/donor/components/payment-list";
 import { monthlyGiftAnchor, parseMonthlyGifts } from "@/lib/monthly-gifts";
 
 const statusText = {
@@ -535,14 +536,22 @@ function Controls({
       0,
     );
 
-  const fee =
+  const feeNow =
+    detail?.cover_fees && detail.card_fee_offered === false
+      ? lines.find((item) => item.is_fee_cover)?.amount_cents
+      : undefined;
+
+  const feeAtRate =
     detail?.cover_fees && subtotal > 0
       ? quoteGiftProcessingFee({
           giftAmountCents: subtotal,
           paymentMethod: "card",
           coverFees: true,
+          cardRateBps: detail.card_rate_bps,
         }).coverAmountCents
       : 0;
+
+  const fee = Math.min(feeAtRate, feeNow ?? feeAtRate);
 
   const valid =
     cents > 0 &&
@@ -575,10 +584,8 @@ function Controls({
 
     preview = `Skip your ${money(detail, detail.amount_cents)} gift on ${formatPledgeDate(edit.date, "en-US")} to ${destinations}. You won’t owe it later. Your next gift would then be on ${formatPledgeDate(edit.following, "en-US")}.`;
   } else if (line && detail) {
-    const fees = fee ? `, including ${money(detail, fee)} for processing` : "";
-
     preview = valid
-      ? `Request ${money(detail, cents)} for ${line.label} from ${detail.next_date ? formatPledgeDate(detail.next_date, "en-US") : "the next gift after your pause"}. If confirmed, your monthly total would be ${money(detail, subtotal + fee)}${fees}. Other destinations stay the same. A change on a gift date applies next month.`
+      ? `Request ${money(detail, cents)} for ${line.label} from ${detail.next_date ? formatPledgeDate(detail.next_date, "en-US") : "the next gift after your pause"}. If confirmed, your monthly total would be ${money(detail, subtotal + fee)}. Other destinations stay the same. A change on a gift date applies next month.`
       : "Enter a different positive amount with up to two decimal places.";
   }
 
@@ -702,6 +709,29 @@ function Controls({
         className="grid gap-3"
       >
         <p aria-live="polite">{preview}</p>
+        {line && detail && valid ? (
+          <PaymentList
+            gifts={lines
+              .filter((item) => !item.is_fee_cover)
+              .map((item) => ({
+                id: item.line_id,
+                label: `Gift to ${item.label}`,
+                cents:
+                  item.line_id === line.line_id ? cents : item.amount_cents,
+              }))}
+            feeCents={fee}
+            totalCents={subtotal + fee}
+            monthly
+            money={(amountCents) => money(detail, amountCents)}
+          />
+        ) : null}
+        {line && feeNow !== undefined ? (
+          <p>
+            The organization no longer asks donors to pay the card processing
+            fee, so the fee in this gift doesn’t go up. To give without it, stop
+            this gift and start a new one.
+          </p>
+        ) : null}
         <p className="text-muted-foreground">
           {stopping
             ? stopNotice

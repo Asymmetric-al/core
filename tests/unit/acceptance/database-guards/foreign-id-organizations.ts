@@ -598,6 +598,10 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
       source_kind: "line",
       source_id: rows.get("public.posted_gift_lines")?.id,
     }),
+    "private.missionary_gift_statements": ({ marker }) => ({
+      version: 1,
+      statement: `${marker} tells givers this`,
+    }),
     "private.accounting_native_decisions": ({ marker }) => ({
       outcome: "approved",
       reason: `${marker} starts these books`,
@@ -1480,6 +1484,13 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
       from_address: `${marker.toLowerCase()}-from@example.test`,
     }),
     "public.support_teams": ({ marker }) => ({ initials: marker.slice(0, 2) }),
+    "public.tenant_fee_cover_config": ({ year }) => ({
+      method: "card",
+      enabled: true,
+      rate_bps: 220,
+      mode: "optional_opt_in",
+      revision: year,
+    }),
     "private.processor_payouts": ({ rows, marker, cents }) => ({
       settlement_account_id: rows.get("private.settlement_accounts")?.id,
       payout_id: `po_${marker}`,

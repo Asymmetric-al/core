@@ -761,6 +761,8 @@ export const CHANGES_SOMETHING = {
   set_legal_entity_tax_id: "sets a legal entity's tax number",
   set_legal_entity_tax_time_zone:
     "sets the time zone of a legal entity's tax year",
+  set_missionary_gift_statement:
+    "sets what donors read before a gift toward a missionary",
   set_organization_fund_code: FUND,
   set_organization_fund_shortcuts: FUND,
   set_organization_fund_visibility: FUND,

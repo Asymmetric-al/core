@@ -732,7 +732,7 @@ describe("admin/contribution-operations GET: the gift detail on the caller's ses
     expect(JSON.stringify(contribution)).not.toContain(DELIVERY);
   });
 
-  it("reads a held gift and its holds on the session with no service-role client, labels its fee-cover line Fee cover with no designation issue though the session cannot read the fee-cover fund, and reads the crm approval policy, the staff receipt attempt and no legacy request fields", async () => {
+  it("reads a held gift and its holds on the session with no service-role client, labels its fee-cover line Processing Fee Fund with no designation issue though the session cannot read the fee-cover fund, and reads the crm approval policy, the staff receipt attempt and no legacy request fields", async () => {
     const session = sessionOver(tablesFor("needs_review", false), {
       staff_staged_gift_holds: [HOLD_ROW],
       staff_receipt_delivery_states: [],
@@ -754,7 +754,7 @@ describe("admin/contribution-operations GET: the gift detail on the caller's ses
       { fundId: GENERAL_FUND, fundName: "Mission General", amountCents: 5000 },
       {
         fundId: FEE_FUND,
-        fundName: "Fee cover",
+        fundName: "Processing Fee Fund",
         fundType: "general",
         amountCents: 175,
       },

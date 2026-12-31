@@ -418,10 +418,11 @@ type GiftPurposes = Pick<
   "designation" | "missionary" | "fund" | "purposes" | "feeCoverCents"
 >;
 
-function splitGiftPurposes(
+function giftPurposes(
   given: GivenLines,
   giftCents: number,
-): GiftPurposes | null {
+  single: GiftPurposes,
+): GiftPurposes {
   const purposes = linesWithMoney(given).map(({ line, cents, keptCents }) => {
     const { id, name, type } = lineDesignation(line) ?? NO_DESIGNATION;
 
@@ -438,14 +439,16 @@ function splitGiftPurposes(
     purposes.map(({ id, name, type }) => JSON.stringify([type, id, name])),
   ).size;
 
-  if (count < 2) {
-    return null;
-  }
-
   const totalCents = purposes.reduce(
     (sum, purpose) => sum + (purpose.amountCents ?? Number.NaN),
     given.feeCoverCents,
   );
+
+  if (count < 2) {
+    return count === 1 && given.feeCoverCents > 0 && totalCents === giftCents
+      ? { ...single, purposes, feeCoverCents: given.feeCoverCents }
+      : single;
+  }
 
   const split = {
     designation: { ...NO_DESIGNATION, name: `${count} purposes` },
@@ -570,17 +573,16 @@ function donationPurposes(
     : intakeGivenLines(donation);
 
   const line =
-    (donation.lines ?? []).length > 0
+    (donation.lines ?? []).length > 0 ||
+    (donation.intake_format === "line_based" && given.feeCoverCents > 0)
       ? linesWithMoney(given)[0]?.line
       : undefined;
 
-  return (
-    splitGiftPurposes(given, giftCents) ?? {
-      designation: designationFromDonation(donation, line),
-      missionary: lineMissionary(line) ?? giftMissionary(donation),
-      fund: lineFund(line) ?? giftFund(donation),
-    }
-  );
+  return giftPurposes(given, giftCents, {
+    designation: designationFromDonation(donation, line),
+    missionary: lineMissionary(line) ?? giftMissionary(donation),
+    fund: lineFund(line) ?? giftFund(donation),
+  });
 }
 
 function postedPurposes(
@@ -590,13 +592,11 @@ function postedPurposes(
   const given = postedGivenLines(lines);
   const line = linesWithMoney(given)[0]?.line;
 
-  return (
-    splitGiftPurposes(given, giftCents) ?? {
-      designation: lineDesignation(line) ?? NO_DESIGNATION,
-      missionary: lineMissionary(line),
-      fund: lineFund(line),
-    }
-  );
+  return giftPurposes(given, giftCents, {
+    designation: lineDesignation(line) ?? NO_DESIGNATION,
+    missionary: lineMissionary(line),
+    fund: lineFund(line),
+  });
 }
 
 function designationFromPledge(

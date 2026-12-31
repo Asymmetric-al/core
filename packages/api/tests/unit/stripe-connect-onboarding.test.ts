@@ -78,6 +78,8 @@ const getPaymentAccountsResponseSchema = z.object({
       id: z.string(),
       tax_id: z.string().nullable(),
       tax_time_zone: z.unknown(),
+      missionary_statement: z.unknown(),
+      missionary_statement_version: z.unknown(),
       currentBinding: z.unknown(),
       openIntent: z.unknown(),
     }),
@@ -417,7 +419,11 @@ function createFakeSession(
     refuseWith?: { code: string; message: string };
     openedAt?: string;
     afterDisconnect?: boolean;
-    entityRows?: (typeof ENTITY & { tax_time_zone?: string | null })[];
+    entityRows?: (typeof ENTITY & {
+      tax_time_zone?: string | null;
+      missionary_statement?: string | null;
+      missionary_statement_version?: number;
+    })[];
   } = {},
 ) {
   let open: Intent | null = null;
@@ -438,6 +444,18 @@ function createFakeSession(
 
         if (fn === "list_payment_legal_entities") {
           return { data: options.entityRows ?? [ENTITY], error: null };
+        }
+
+        if (fn === "read_card_fee_setting") {
+          return {
+            data: {
+              tenant_id: args.p_tenant_id,
+              choice: "optional_opt_out",
+              rate_bps: 290,
+              revision: 0,
+            },
+            error: null,
+          };
         }
 
         if (fn !== "begin_payment_account_onboarding") {
@@ -1302,7 +1320,10 @@ describe("Mission Control onboarding route (R31, finding 8)", () => {
       currentBinding: null,
       openIntent: null,
     });
-    expect(rpcCalls.map((c) => c.fn)).toEqual(["list_payment_legal_entities"]);
+    expect(rpcCalls.map((c) => c.fn)).toEqual([
+      "list_payment_legal_entities",
+      "read_card_fee_setting",
+    ]);
     expect(createStripe).not.toHaveBeenCalled();
   });
 
@@ -1334,6 +1355,55 @@ describe("Mission Control onboarding route (R31, finding 8)", () => {
     ).toEqual([
       [ENTITY_ID, null],
       [zonedId, "America/Chicago"],
+    ]);
+  });
+
+  it("GET reports what donors read before they give toward a missionary, for each legal entity, and none for a database that has no such words yet (AL-695)", async () => {
+    const fake = createFakeStripe();
+    const spokenFor = "33333333-3333-4333-8333-333333333333";
+    const cleared = "44444444-4444-4444-8444-444444444444";
+    const words = "Your gift supports the missionary you chose.\nThank you.";
+
+    const { session } = createFakeSession({
+      entityRows: [
+        ENTITY,
+        {
+          ...ENTITY,
+          id: spokenFor,
+          missionary_statement: words,
+          missionary_statement_version: 3,
+        },
+        {
+          ...ENTITY,
+          id: cleared,
+          missionary_statement: null,
+          missionary_statement_version: 2,
+        },
+      ],
+    });
+
+    sessionClient = session;
+
+    const { handlers } = handlersWith(fake);
+
+    const res = await handlers.GET(
+      new NextRequest(`${ORIGIN}/api/admin/payment-accounts`, {
+        headers: callerHeaders(),
+      }),
+    );
+
+    expect(res.status).toBe(200);
+    const body = getPaymentAccountsResponseSchema.parse(await res.json());
+    expect(
+      body.legalEntities.map((entity) => [
+        entity.id,
+        entity.missionary_statement,
+        entity.missionary_statement_version,
+      ]),
+    ).toEqual([
+      [ENTITY_ID, null, 0],
+      [spokenFor, words, 3],
+      [cleared, null, 2],
     ]);
   });
 });

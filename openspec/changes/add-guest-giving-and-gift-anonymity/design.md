@@ -208,7 +208,74 @@ contract may create an unclaimed Party or route a tenant-safe exception while
 preserving the accepted legal-donor source evidence. It may not attach a gift
 to a merely similar Party.
 
-### 5.5 Optional claiming
+### 5.5 What a donor reads before a gift toward a missionary
+
+Amended 28 December 2026 (#695). A Fund shows its public note. A missionary has
+no such text, so the organization writes one for all of them.
+
+- One statement for each Legal Entity, plain text, at most 500 characters. It
+  holds for every missionary, so it can't name one, and neither can the gift
+  line's reference, which carries the Legal Entity and the version.
+- Staff write it on Mission Control's Payment accounts page. Saving takes
+  `payments.manage_account`, a fresh password confirmation, a reason and the
+  version that was read. A statement that somebody else saved in the meantime is
+  never overwritten unseen. After a save without an answer the page keeps what
+  was written, unless that is what is saved.
+- The statement never shows the name of a withheld person.
+  `private.names_withheld_worker` compares a text as the check of a Fund's public
+  note does. Saving asks it, and so does the one function that says which words
+  a line has, because a person can be withheld after the text was saved.
+  Checkout is then as without a statement. A gift keeps the words its donor
+  read, and the audit row has only a digest of the text.
+- While the words of a gift, a Fund's or the statement, name such a person,
+  Accounting leaves them out and says so once, without whose name it is.
+  Finance can decide on them all the same: nobody may ever show that text again,
+  so its month could never be closed otherwise. The reason that Finance gives is
+  the record. Words that were really removed are still refused.
+- That answer has `words_kept_back` beside `words_state`, which stays `removed`,
+  because an older server refuses a state that it doesn't know.
+- A reason can quote such words, or be older than the restriction. The same
+  reader leaves out every reason that names a withheld person, the newest and
+  earlier ones, with `reason_kept_back` beside it. The stored decision stays and
+  still counts. The names are read once for the whole answer
+  (`private.texts_naming_withheld_worker`), not once for each text. The name of
+  a Fund stays, as in every report (`20270357365400`): staff have the list of
+  names to review.
+- `private.missionary_gift_statements` keeps every version. The newest one is
+  shown. An empty one shows nothing.
+- The browser returns only the digest of the words it showed, and the places of
+  the lines that they were shown for. The database builds the words again, line
+  by line, and refuses another digest, or a place that has no such words now,
+  with `terms_changed` before a gift or a payment request exists. A line without
+  a digest is accepted as `not_captured`.
+- What was compared is what is written. The words of a line are found by the
+  digest that was compared, and names aren't asked again, so a person who is
+  withheld in that moment is as one who is withheld after the gift. If the words
+  are others by then, the gift is refused. None is saved with fewer words than
+  its donor confirmed.
+- The digest and the places travel in a field of their own, beside the digests of
+  Funds. An older server ignores it, keeps the words of Funds and writes
+  `not_captured` for the missionary's line. Accounting says of such a line that
+  no words were recorded.
+- After `terms_changed` the page reads the recipient and the words again. It takes
+  both from that one answer, never from the refusal, and shows neither until it
+  has it. A reading without an answer ends after ten seconds, and the donor can
+  repeat it.
+- The statement, its digest and the places are no part of what recognizes a repeated
+  request. A gift that isn't settled keeps the words it was accepted with, and
+  its donor is led back to it.
+- For an attempt that waits, the browser keeps the digests and the places, never
+  the words of a statement or a Fund: by the time the donor comes back they can
+  name somebody who is withheld. The page shows the words of the server's
+  present answer, also after a signed-in donor's card was declined and the page
+  asked once more, and giving sends the attempt with its own key and digests. If
+  the gift exists, that is the answer. If it doesn't and the words are others by
+  now, the request is refused, and the present words are already on the page. An
+  attempt that was started without words sends the digests of those shown now.
+- Accounting groups these gifts by the digest, as it does for Funds. Finance
+  reads the text and decides how it is booked.
+
+### 5.6 Optional claiming
 
 The thank-you page uses copy such as:
 
@@ -228,7 +295,7 @@ Claiming is:
 A claim message goes through Phase 17 content and Phase 6 dispatch. Checkout
 does not call an email provider directly.
 
-### 5.6 Donor-facing states
+### 5.7 Donor-facing states
 
 The view may summarize independent folds, but must not collapse them into one
 stored status:

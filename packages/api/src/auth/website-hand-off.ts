@@ -338,7 +338,11 @@ function checkoutTerms(params: URLSearchParams): URLSearchParams {
     gift.set("frequency", "monthly");
   }
 
-  gift.set("coverFees", params.get("coverFees")?.trim() === "1" ? "1" : "0");
+  const coverFees = params.get("coverFees")?.trim();
+
+  if (coverFees === "1" || coverFees === "0") {
+    gift.set("coverFees", coverFees);
+  }
 
   if (params.get("anonymous")?.trim() === "1") {
     gift.set("anonymous", "1");

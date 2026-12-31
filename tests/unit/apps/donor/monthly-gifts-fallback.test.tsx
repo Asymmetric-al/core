@@ -6,9 +6,10 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import React from "react";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { afterEach, assert, beforeEach, expect, test, vi } from "vitest";
 
 import { MonthlyGifts } from "../../../../apps/donor/app/(dashboard)/donor-dashboard/pledges/recurring-controls";
 import { toast } from "sonner";
@@ -301,6 +302,216 @@ test("previews the exact next gift date and same-day rule before an amount chang
   expect(preview.textContent).toContain("from Feb 29, 2028");
   expect(preview.textContent).toContain("on a gift date applies next month");
   expect(apiFetch).not.toHaveBeenCalled();
+});
+
+test("lists what a changed monthly gift with the fee comes to, as checkout does", () => {
+  const [water] = gift.lines;
+  assert.isDefined(water);
+  monthlyRead = {
+    data: [
+      {
+        ...gift,
+        cover_fees: true,
+        amount_cents: 7755,
+        lines: [
+          { ...water, label: "Clean Water Project" },
+          {
+            line_id: "0b7c5d1e-2f3a-4b6c-8d9e-0f1a2b3c4d5f",
+            label: "Ana Diaz",
+            amount_cents: 5000,
+            is_fee_cover: false,
+          },
+          {
+            line_id: "0b7c5d1e-2f3a-4b6c-8d9e-0f1a2b3c4d60",
+            label: "Processing fee",
+            amount_cents: 255,
+            is_fee_cover: true,
+          },
+        ],
+      },
+    ],
+  };
+  show(false);
+
+  const shown = () => {
+    const lines = screen.queryByRole("list", { name: "Your payment" });
+
+    return lines
+      ? within(lines)
+          .getAllByRole("listitem")
+          .map((line) => line.textContent)
+      : null;
+  };
+
+  fireEvent.click(
+    screen.getByRole("button", { name: /Change amount.*Clean Water Project/ }),
+  );
+  expect(shown()).toBeNull();
+  fireEvent.change(screen.getByRole("textbox"), { target: { value: "50" } });
+
+  expect(shown()).toEqual([
+    "Gift to Clean Water Project$50.00",
+    "Gift to Ana Diaz$50.00",
+    "Card processing fee$3.30",
+    "Total each month$103.30",
+  ]);
+  expect(screen.getByText(/^Request \$50\.00/).textContent).toContain(
+    "your monthly total would be $103.30. Other destinations stay the same.",
+  );
+  fireEvent.change(screen.getByRole("textbox"), { target: { value: "x" } });
+  expect(shown()).toBeNull();
+});
+
+test("works out a changed monthly gift at the organization's present card rate, and asks for that fee (AL-705)", async () => {
+  const [water] = gift.lines;
+  assert.isDefined(water);
+  monthlyRead = {
+    data: [
+      {
+        ...gift,
+        cover_fees: true,
+        card_rate_bps: 220,
+        amount_cents: 5181,
+        lines: [
+          { ...water, amount_cents: 5000 },
+          {
+            line_id: "0b7c5d1e-2f3a-4b6c-8d9e-0f1a2b3c4d60",
+            label: "Processing fee",
+            amount_cents: 181,
+            is_fee_cover: true,
+          },
+        ],
+      },
+    ],
+  };
+  show(false);
+  expect(screen.getByText("$51.81 a month")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: /Change amount/ }));
+  fireEvent.change(screen.getByRole("textbox"), { target: { value: "100" } });
+
+  expect(
+    within(screen.getByRole("list", { name: "Your payment" }))
+      .getAllByRole("listitem")
+      .map((line) => line.textContent),
+  ).toEqual([
+    "Gift to General fund$100.00",
+    "Card processing fee$2.56",
+    "Total each month$102.56",
+  ]);
+  apiFetch
+    .mockResolvedValueOnce(Response.json({ revision: 2 }))
+    .mockResolvedValueOnce(monthlyResponse(gift));
+  fireEvent.click(screen.getByRole("button", { name: "Confirm amount" }));
+
+  const body: unknown = expect.stringContaining('"cents":10000,"fee":256');
+
+  await waitFor(() =>
+    expect(apiFetch).toHaveBeenCalledWith(
+      expect.stringContaining("/amount"),
+      expect.objectContaining({ body }),
+    ),
+  );
+});
+
+const FEE_STAYS =
+  "The organization no longer asks donors to pay the card processing fee, so the fee in this gift doesn’t go up. To give without it, stop this gift and start a new one.";
+
+test.each([
+  ["up", false, 220, "200", "$3.30", "$203.30", 330],
+  ["up, at a higher rate of now", false, 500, "200", "$3.30", "$203.30", 330],
+  ["down", false, 220, "50", "$1.43", "$51.43", 143],
+  [
+    "up while donors can add the fee",
+    true,
+    220,
+    "200",
+    "$4.81",
+    "$204.81",
+    481,
+  ],
+  [
+    "up, from a server that didn't say",
+    undefined,
+    220,
+    "200",
+    "$4.81",
+    "$204.81",
+    481,
+  ],
+] as const)(
+  "shows and asks for the fee of a monthly gift that goes %s (AL-705)",
+  async (_way, offered, rate, typed, fee, total, cents) => {
+    const [water] = gift.lines;
+    assert.isDefined(water);
+    monthlyRead = {
+      data: [
+        {
+          ...gift,
+          cover_fees: true,
+          card_fee_offered: offered,
+          card_rate_bps: rate,
+          amount_cents: 10_330,
+          lines: [
+            { ...water, amount_cents: 10_000 },
+            {
+              line_id: "0b7c5d1e-2f3a-4b6c-8d9e-0f1a2b3c4d60",
+              label: "Processing fee",
+              amount_cents: 330,
+              is_fee_cover: true,
+            },
+          ],
+        },
+      ],
+    };
+    show(false);
+    expect(screen.queryByText(FEE_STAYS)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /Change amount/ }));
+    fireEvent.change(screen.getByRole("textbox"), { target: { value: typed } });
+
+    expect(
+      within(screen.getByRole("list", { name: "Your payment" }))
+        .getAllByRole("listitem")
+        .map((line) => line.textContent)
+        .slice(1),
+    ).toEqual([`Card processing fee${fee}`, `Total each month${total}`]);
+    expect(screen.queryAllByText(FEE_STAYS)).toHaveLength(
+      offered === false ? 1 : 0,
+    );
+    apiFetch
+      .mockResolvedValueOnce(Response.json({ revision: 2 }))
+      .mockResolvedValueOnce(monthlyResponse(gift));
+    fireEvent.click(screen.getByRole("button", { name: "Confirm amount" }));
+
+    const body: unknown = expect.stringContaining(`"fee":${cents}`);
+
+    await waitFor(() =>
+      expect(apiFetch).toHaveBeenCalledWith(
+        expect.stringContaining("/amount"),
+        expect.objectContaining({ body }),
+      ),
+    );
+  },
+);
+
+test("says nothing about a fee when a monthly gift without one changes after the organization stopped asking for it (AL-705)", () => {
+  monthlyRead = { data: [{ ...gift, card_fee_offered: false }] };
+  show(false);
+  fireEvent.click(screen.getByRole("button", { name: /Change amount/ }));
+  fireEvent.change(screen.getByRole("textbox"), { target: { value: "200" } });
+  expect(screen.queryByText(FEE_STAYS)).toBeNull();
+});
+
+test("lists no fee when the donor's monthly gift has none", () => {
+  monthlyRead = { data: [gift] };
+  show(false);
+  fireEvent.click(screen.getByRole("button", { name: /Change amount/ }));
+  fireEvent.change(screen.getByRole("textbox"), { target: { value: "30" } });
+
+  expect(
+    within(screen.getByRole("list", { name: "Your payment" }))
+      .getAllByRole("listitem")
+      .map((row) => row.textContent),
+  ).toEqual(["Gift to General fund$30.00", "Total each month$30.00"]);
 });
 
 test.each(["retry", "another control"])(

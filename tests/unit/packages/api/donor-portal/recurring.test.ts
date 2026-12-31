@@ -537,6 +537,7 @@ function monthlyCommitment() {
     next_date: "2026-12-30",
     invoice_status: "paid",
     cover_fees: false,
+    card_rate_bps: 220,
     pm_brand: null,
     pm_last4: null,
     pm_exp_month: null,

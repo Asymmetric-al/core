@@ -19117,6 +19117,54 @@ export type Database = {
           },
         ];
       };
+      tenant_fee_cover_config: {
+        Row: {
+          created_at: string;
+          created_by: string;
+          enabled: boolean;
+          id: string;
+          method: string;
+          mode: string;
+          rate_bps: number;
+          revision: number;
+          tenant_id: string;
+          updated_at: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          created_at?: string;
+          created_by: string;
+          enabled: boolean;
+          id?: string;
+          method: string;
+          mode: string;
+          rate_bps: number;
+          revision?: number;
+          tenant_id: string;
+          updated_at?: string;
+        };
+        Update: {
+          created_at?: string;
+          created_by?: string;
+          enabled?: boolean;
+          id?: string;
+          method?: string;
+          mode?: string;
+          rate_bps?: number;
+          revision?: number;
+          tenant_id?: string;
+          updated_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "tenant_fee_cover_config_tenant_id_fkey";
+            columns: ["tenant_id"];
+            isOneToOne: false;
+            referencedRelation: "tenants";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
       tenants: {
         Row: {
           billing_email: string | null;
@@ -20830,6 +20878,7 @@ export type Database = {
           tenant_id: string;
         }[];
       };
+      checkout_card_fee: { Args: { p_host: string | null }; Returns: Json };
       checkout_giving_config: {
         Args: {
           p_host: string | null;
@@ -25427,6 +25476,7 @@ export type Database = {
         };
         Returns: Json;
       };
+      read_card_fee_setting: { Args: { p_tenant_id: string }; Returns: Json };
       read_check_in_draft: { Args: { p_tenant_id: string }; Returns: Json };
       read_contribution_approval_policy: {
         Args: Record<PropertyKey, never>;
@@ -27208,6 +27258,16 @@ export type Database = {
         };
         Returns: Json;
       };
+      set_card_fee_setting: {
+        Args: {
+          p_choice: string | null;
+          p_expected_revision: number | null;
+          p_rate_bps: number | null;
+          p_reason: string | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
       set_contribution_approval_policy:
         | {
             Args: {
@@ -27422,6 +27482,16 @@ export type Database = {
         Returns: {
           id: string;
         }[];
+      };
+      set_missionary_gift_statement: {
+        Args: {
+          p_expected_version: number | null;
+          p_legal_entity_id: string | null;
+          p_reason: string | null;
+          p_statement: string | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
       };
       set_organization_fund_code: {
         Args: {

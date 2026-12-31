@@ -1,0 +1,9 @@
+{
+  "reasons": [
+    "AL-705 (20270357366770): tenant_guard.read_card_fee_setting, tenant_guard.set_card_fee_setting and the config step of tenant_guard.signed_in_gift read the organization's choice about the card processing fee from private.checkout_card_fee. tenant_guard.begin_line_gift and tenant_guard.begin_recurring_gift ask private.shown_card_fee_changed whether the fee a checkout page showed is still offered at that rate. Both are postgres-owned STABLE SECURITY INVOKER functions with an empty search path, so they read public.tenant_fee_cover_config with the guard's own rights, behind its policy tenant_guard_isolation."
+  ],
+  "entries": [
+    "private.checkout_card_fee(uuid) EXECUTE",
+    "private.shown_card_fee_changed(uuid,bigint,jsonb) EXECUTE"
+  ]
+}

@@ -123,6 +123,8 @@
     "./receipts/deductibility-answers": "./src/receipts/deductibility-answers.ts",
     "./receipts/deductibility-routes": "./src/receipts/deductibility-routes.ts",
     "./admin/payment-accounts/answer": "./src/admin/payment-accounts/answer.ts",
+    "./admin/payment-accounts/card-fee": "./src/admin/payment-accounts/card-fee.ts",
+    "./admin/payment-accounts/missionary-statement": "./src/admin/payment-accounts/missionary-statement.ts",
     "./admin/payment-accounts/route": "./src/admin/payment-accounts/route.ts",
     "./admin/payment-accounts/tax-id": "./src/admin/payment-accounts/tax-id.ts",
     "./admin/payment-accounts/tax-time-zone": "./src/admin/payment-accounts/tax-time-zone.ts",

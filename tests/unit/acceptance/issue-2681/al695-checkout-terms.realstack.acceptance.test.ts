@@ -1,15 +1,15 @@
 import { transactionBody } from "../shared/migration-sql";
 import { createHash, randomUUID } from "node:crypto";
 
+import type { JsonObject } from "@asym/database/types";
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 import { z } from "zod";
 
-import {
-  fundTermsOf,
-  shownTermsContact,
-} from "../../../../packages/api/src/donate/guest/fund-terms";
+import { fundTermsOf } from "../../../../packages/api/src/donate/guest/fund-terms";
 import { monthlyKit } from "../issue-2685/al695-signup-terms-harness";
+import { termsContact } from "./page-sends";
+import type { Shown } from "./page-sends";
 import { readCommand, readRow, readRowId, readText } from "./postgres-result";
 import {
   ADMIN_URL,
@@ -35,7 +35,10 @@ import type { Side } from "./wp8a-rest2a-harness";
 
 const MIGRATION = "20270356810000_al695_checkout_terms.sql";
 
-const NEXT_MIGRATION = "20270357360300_al694_new_gift_targets.sql";
+const LATER_MIGRATIONS = [
+  "20270357366771_al695_missionary_words.sql",
+  "20270357360300_al694_new_gift_targets.sql",
+];
 
 const NOTE = "Wells in the north";
 
@@ -59,18 +62,20 @@ const savedSnapshot = z.looseObject({
   donor_terms: z.looseObject({ state: z.string() }),
 });
 
-type Digests = { fundId: string; digest: string }[];
-
 type Target = { fund?: string; missionary?: string };
 
 type Request = {
   lines: (Target & { cents: number })[];
-  shown?: Digests;
+  shown?: readonly Shown[];
   key?: string;
 };
 
-const digestsOf = (terms: Digests) =>
-  terms.map(({ fundId, digest }) => ({ fundId, digest }));
+const digestsOf = (terms: readonly Shown[]) =>
+  terms.map((item): Shown =>
+    "missionary" in item
+      ? { missionary: true, digest: item.digest, lines: item.lines }
+      : { fundId: item.fundId, digest: item.digest },
+  );
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires the migrated database", () =>
   expect(ADMIN_URL).toBeTruthy(),
@@ -172,7 +177,7 @@ describe.skipIf(!ADMIN_URL)(
         ...target,
         amount: cents,
       })),
-      contact: { ...w.contact, ...shownTermsContact(request.shown) },
+      contact: { ...w.contact, ...termsContact(request.shown) },
     });
 
     const monthly = async (
@@ -824,7 +829,7 @@ describe.skipIf(!ADMIN_URL)(
         }
       }));
 
-    it("never keeps text or a digest that a caller puts on the row itself", () =>
+    it("never keeps text that a caller puts on the row itself, and refuses a digest that fits no words", () =>
       inTx(db, async () => {
         const w = await world();
         const fund = await fundOf(w.A);
@@ -833,13 +838,10 @@ describe.skipIf(!ADMIN_URL)(
           lines: [{ fund, cents: 2500 }],
         });
 
-        for (const sent of [
-          { shown_digest: "a".repeat(64) },
-          { donor_terms: { state: "captured", text: "My own words" } },
-        ]) {
+        const write = async (sent: JsonObject) => {
           await kit.guard(w.A.tenant);
 
-          const written = await attempt(
+          return await attempt(
             db,
             `insert into public.donation_intake_lines
                (tenant_id,donation_id,legal_entity_id,line_number,fund_id,amount,is_fee_cover,purpose_snapshot)
@@ -848,12 +850,21 @@ describe.skipIf(!ADMIN_URL)(
                        from public.donation_intake_lines where donation_id=$1 order by line_number desc limit 1) l`,
             [id, 1, JSON.stringify(sent)],
           );
+        };
 
-          expect(written.ok, written.message).toBe(true);
-        }
+        await expect(
+          write({ shown_digest: "a".repeat(64) }),
+        ).resolves.toMatchObject({
+          ok: false,
+          code: "22023",
+          message: "terms_changed",
+        });
+        await expect(
+          write({ donor_terms: { state: "captured", text: "My own words" } }),
+        ).resolves.toMatchObject({ ok: true });
 
         const lines = await donationTerms(id);
-        expect(lines).toHaveLength(3);
+        expect(lines).toHaveLength(2);
 
         for (const line of lines) {
           expect(line).toMatchObject({ donor_terms: notCaptured });
@@ -902,7 +913,11 @@ describe.skipIf(!ADMIN_URL)(
         const shown = digestsOf(await shownOn(w.hosts.site, [{ fund }]));
         const request = { lines: [{ fund, cents: 2500 }], shown };
         const kept = await given(WAYS[0], w, request);
-        await apply(`rollback_${NEXT_MIGRATION}`);
+
+        for (const later of LATER_MIGRATIONS) {
+          await apply(`rollback_${later}`);
+        }
+
         const after = await functions();
         await apply(`rollback_${MIGRATION}`);
 

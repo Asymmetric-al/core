@@ -12,6 +12,7 @@ import type {
   PaymentOnboardingAnswer,
   PaymentOnboardingIntent,
 } from "./answer";
+import { cardFeeSettingOf } from "./card-fee";
 import { requireFreshProof } from "../../identity/require-fresh-proof";
 import { databaseStaffRefusal } from "../../identity/staff-refusal";
 import {
@@ -47,6 +48,9 @@ const legalEntityRowSchema = z.object({
   currency: z.string(),
   tax_id: z.string().nullable(),
   tax_time_zone: z.string().nullable().default(null),
+  missionary_statement: z.string().nullable().default(null),
+  missionary_statement_version: z.int().min(0).default(0),
+  missionary_statement_withheld: z.boolean().default(false),
   created_at: z.string(),
 });
 
@@ -488,9 +492,12 @@ export function createPaymentAccountsHandlers(
             p_tenant_id: auth.tenantId,
           });
 
-        const [entitiesRes, bindingsRes, intentsRes, accountsRes] =
+        const [entitiesRes, cardFeeRes, bindingsRes, intentsRes, accountsRes] =
           await Promise.all([
             readEntities(),
+            sessionClient.rpc("read_card_fee_setting", {
+              p_tenant_id: auth.tenantId,
+            }),
             readPaymentRows(
               sessionClient,
               auth.tenantId,
@@ -515,6 +522,7 @@ export function createPaymentAccountsHandlers(
 
         const readError =
           entitiesRes.error ??
+          cardFeeRes.error ??
           bindingsRes.error ??
           intentsRes.error ??
           accountsRes.error;
@@ -574,7 +582,10 @@ export function createPaymentAccountsHandlers(
           .array()
           .safeParse(accountsRes.data ?? []);
 
+        const cardFee = cardFeeSettingOf(cardFeeRes.data, auth.tenantId);
+
         if (
+          !cardFee ||
           !parsedEntities.success ||
           !parsedBindings.success ||
           !parsedIntents.success ||
@@ -631,6 +642,7 @@ export function createPaymentAccountsHandlers(
           livemode: PROGRAM_LIVEMODE,
           configured: keyState.kind === "test",
           liveModeRefused: keyState.kind === "live_refused",
+          cardFee,
           legalEntities,
           requestId,
         } satisfies PaymentAccountsAnswer);

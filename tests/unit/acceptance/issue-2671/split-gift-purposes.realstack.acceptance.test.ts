@@ -241,6 +241,59 @@ describe.skipIf(!ADMIN_URL)(
       ["Field partner", 3899],
     ];
 
+    it("keeps one designation and its processing fee through posting and a refund", () =>
+      inTx(db, async () => {
+        const { A, admin } = await kit.world();
+
+        const stage = await kit.stage(A, admin, {
+          lines: [
+            { amount: 10_000 },
+            { amount: 330, fund: await feeFund(db, A), fee: true },
+          ],
+        });
+
+        const owner = await kit.login(A, stage.giver.id);
+
+        const shown = {
+          id: stage.donation,
+          shownAs: "R1a fund",
+          cents: 10_330,
+          refunded: 0,
+          purposes: [["R1a fund", 10_000]],
+          feeCover: 330,
+        };
+
+        await expect(portalGifts(owner)).resolves.toEqual([shown]);
+        const { posted_gift_id: gift } = await kit.approve(stage);
+        const year = await giftYear(gift);
+
+        const exported = {
+          id: stage.donation,
+          designation: "R1a fund",
+          gross: 10_330,
+          refunded: 0,
+          purposes: [["R1a fund", 10_000]],
+          feeCover: 330,
+        };
+
+        await expect(portalGifts(owner)).resolves.toEqual([shown]);
+        await expect(exportedGifts(owner, year)).resolves.toEqual([exported]);
+        await kit.event(stage, "refund", "succeeded", 1033);
+        await expect(portalGifts(owner)).resolves.toEqual([
+          { ...shown, refunded: 1033 },
+        ]);
+        await expect(portalDonations(owner)).resolves.toMatchObject([
+          { purposes: [{ amountCents: 10_000, keptCents: 9000 }] },
+        ]);
+        await expect(exportedGifts(owner, year)).resolves.toEqual([
+          { ...exported, refunded: 1033 },
+        ]);
+        await kit.event(stage, "refund", "succeeded", 9297);
+        await expect(exportedGifts(owner, year)).resolves.toEqual([
+          { ...exported, refunded: 10_330 },
+        ]);
+      }));
+
     it("before and after posting, for that donor only", () =>
       inTx(db, async () => {
         const { A, B, stage, owner } = await splitWorld();
@@ -373,10 +426,25 @@ describe.skipIf(!ADMIN_URL)(
         });
 
         await expect(portalGifts(owner)).resolves.toMatchObject([
-          { shownAs: "Winter Relief", cents: 5000, purposes: undefined },
+          {
+            shownAs: "Winter Relief",
+            cents: 5000,
+            purposes: [
+              ["Winter Relief", first],
+              ["Winter Relief", second],
+            ],
+            feeCover: fee,
+          },
         ]);
         await expect(exportedGifts(owner, year)).resolves.toMatchObject([
-          { gross: 5000, purposes: undefined, feeCover: undefined },
+          {
+            gross: 5000,
+            purposes: [
+              ["Winter Relief", first],
+              ["Winter Relief", second],
+            ],
+            feeCover: fee,
+          },
         ]);
       }));
 
@@ -540,7 +608,15 @@ describe.skipIf(!ADMIN_URL)(
         const owner = await kit.login(A, one.donor);
 
         await expect(portalGifts(owner)).resolves.toMatchObject([
-          { shownAs: "R1a fund", cents: 10_000, purposes: undefined },
+          {
+            shownAs: "R1a fund",
+            cents: 10_000,
+            purposes: [
+              ["R1a fund", 2500],
+              ["R1a fund", 7400],
+            ],
+            feeCover: 100,
+          },
         ]);
 
         await kit.correct(admin, one.id, "fund_correction", {

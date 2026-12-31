@@ -8,7 +8,15 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import { z } from "zod";
 
 import AccountingPage from "../../../../../apps/admin/app/(app)/accounting/page-client";
@@ -64,6 +72,7 @@ const water: DonorTermsSet = {
   towardMissionaries: false,
   words: "Clean water\n<b>Wells</b> in the north",
   wordsState: "shown",
+  wordsKeptBack: false,
   waiting: [{ currency: "usd", gifts: 4, amount: 120_050 }],
   decisions: [],
 };
@@ -85,15 +94,28 @@ const towardMissionaries: DonorTermsSet = {
   waiting: [{ currency: "usd", gifts: 3, amount: 17_500 }],
 };
 
+const keptBack: DonorTermsSet = {
+  ...water,
+  words: null,
+  wordsState: "removed",
+  wordsKeptBack: true,
+};
+
+const KEPT_BACK =
+  "These words name somebody whose name Asym keeps back, so they aren’t shown here. Decide from what your organization knows about them.";
+
 const versionOne: TermsDecision = {
   version: 1,
   donorRestriction: "with_donor_restrictions",
   supportCondition: "unconditional",
   heldAs: "own",
   reason: REASON,
+  reasonKeptBack: false,
   decidedAt: "2026-12-23T10:00:00Z",
   decidedByName: "Cy Finance",
 };
+
+const REASON_KEPT_BACK = "The reason isn’t shown here.";
 
 const versionTwo: TermsDecision = {
   ...versionOne,
@@ -103,6 +125,20 @@ const versionTwo: TermsDecision = {
 };
 
 const decided: DonorTermsSet = { ...water, decisions: [versionOne] };
+
+const decidedOutOfSight: DonorTermsSet = {
+  ...water,
+  decisions: [
+    {
+      ...versionOne,
+      reason: null,
+      reasonKeptBack: true,
+      decidedByName: "Ada Finance",
+    },
+  ],
+};
+
+const ASKING = "Checking whether this decision is yours…";
 
 const termsOf = (
   sets: DonorTermsSet[],
@@ -170,9 +206,10 @@ const lost: Answer = () => Promise.reject(new TypeError("Failed to fetch"));
 const saved = (
   version: number,
   { fundId, termsKey }: Pick<DonorTermsSet, "fundId" | "termsKey"> = water,
+  outcome: "applied" | "exact_replay" = "applied",
 ) =>
   json({
-    outcome: "applied",
+    outcome,
     legalEntityId: ENTITY,
     fundId,
     termsKey,
@@ -182,6 +219,12 @@ const saved = (
 
 const refused = (code: string, error: string, status: number) =>
   json({ code, error }, { status, headers: { "x-asym-route-refusal": "1" } });
+
+const inTurn = (...each: Answer[]): Answer => {
+  const left = each.values();
+
+  return () => (left.next().value ?? lost)();
+};
 
 interface Answers {
   capabilities: string[];
@@ -576,6 +619,184 @@ describe("AL-3702: the terms of the donors", () => {
     expect(sent).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ["a fund’s note", keptBack, "Clean water: gifts to the fund itself"],
+    [
+      "the statement about missionaries",
+      {
+        ...keptBack,
+        towardMissionaries: true,
+        termsKey: `missionary:${DIGEST}`,
+      },
+      "Clean water: gifts toward missionaries",
+    ],
+  ])(
+    "says once why %s isn’t shown, and still takes a decision",
+    async (_what, set, scope) => {
+      answers.terms = found([set]);
+      answers.write = saved(1, set);
+      const view = await section();
+      const item = view.getByRole("listitem");
+      expect(within(item).getAllByText(KEPT_BACK)).toHaveLength(1);
+      expect(view.queryByText("Words removed")).toBeNull();
+      expect(view.queryByText(/nobody can decide/u)).toBeNull();
+      expect(view.queryByRole("blockquote")).toBeNull();
+
+      const button = view.getByRole("button", { name: `Decide for ${scope}` });
+      const described = button.getAttribute("aria-describedby") ?? "";
+      expect(
+        document.querySelector(`#${CSS.escape(described)}`)?.textContent,
+      ).toContain(KEPT_BACK);
+
+      fireEvent.click(button);
+      answerAll(view);
+      expect(view.getAllByText(KEPT_BACK)).toHaveLength(1);
+      answers.terms = found([{ ...set, decisions: [versionOne] }]);
+      save(view);
+      await view.findByText("All decided");
+      expect(sent).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({
+          fundId: set.fundId,
+          termsKey: set.termsKey,
+          expectedVersion: 0,
+          reason: REASON,
+        }),
+      );
+      expect(
+        view.getByRole("button", { name: `Change decision for ${scope}` }),
+      ).toBeTruthy();
+      expect(view.getAllByText(KEPT_BACK)).toHaveLength(1);
+    },
+  );
+
+  it("takes an answer from the release before, which can’t say that words are kept back", async () => {
+    const { wordsKeptBack: _unsaid, ...older } = keptBack;
+    answers.terms = json({
+      state: "found",
+      terms: { ...termsOf([]), sets: [older] },
+    });
+    const view = await section();
+    expect(view.getByText("Words removed")).toBeTruthy();
+    expect(view.queryByRole("button")).toBeNull();
+  });
+
+  it("says once for each reason that it isn’t shown, the newest and an earlier one, and still takes a change", async () => {
+    const hidden = { reason: null, reasonKeptBack: true };
+    answers.terms = found([
+      {
+        ...keptBack,
+        decisions: [
+          { ...versionTwo, ...hidden, version: 3 },
+          versionTwo,
+          { ...versionOne, ...hidden },
+        ],
+      },
+    ]);
+    const view = await section();
+    const earlier = view.getByText("Earlier decisions (2)").closest("details");
+    assert.isNotNull(earlier);
+    expect(view.getAllByText(REASON_KEPT_BACK)).toHaveLength(2);
+    expect(within(earlier).getAllByText(REASON_KEPT_BACK)).toHaveLength(1);
+    expect(view.getAllByText(/^Why: /u)).toHaveLength(1);
+    expect(
+      view.getByRole("button", { name: /^Change decision for /u }),
+    ).toBeTruthy();
+  });
+
+  it("asks once more with the same key when the reason isn’t shown, and only then says that the decision is saved", async () => {
+    const view = await deciding();
+    const second = Promise.withResolvers<Response>();
+    answers.write = inTurn(lost, () => second.promise);
+    answers.terms = found([decidedOutOfSight, wordless]);
+    save(view);
+    await waitFor(() => {
+      expect(sent).toHaveBeenCalledTimes(2);
+    });
+    expect(sent.mock.calls[1]?.[0]).toEqual(sent.mock.calls[0]?.[0]);
+    await view.findByText(ASKING);
+    expect(view.getByText(REASON_KEPT_BACK)).toBeTruthy();
+    expect(view.queryByText("Your decision is saved")).toBeNull();
+    expect(view.queryByRole("radio")).toBeNull();
+    expect(
+      view.queryByRole("button", { name: /^(?:Decide|Change decision) for /u }),
+    ).toBeNull();
+    second.resolve(await saved(1, water, "exact_replay")());
+    await view.findByText("Your decision is saved");
+    await focused(TITLE);
+    expect(view.queryByText(ASKING)).toBeNull();
+    expect(view.queryByText(TERMS_CHANGED)).toBeNull();
+    expect(view.queryByText(/what you see below is older/u)).toBeNull();
+    expect(sent).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([
+    ["stale", TERMS_CHANGED],
+    ["semantic_conflict", "This request was already used for something else."],
+  ])(
+    "says that somebody else came first when the reason isn’t shown and the second answer is %s",
+    async (code, error) => {
+      const view = await deciding();
+      answers.write = inTurn(lost, refused(code, error, 409));
+      answers.terms = found([decidedOutOfSight, wordless]);
+      save(view);
+      await focused(TERMS_CHANGED);
+      expect(view.getByText("Your decision wasn’t saved")).toBeTruthy();
+      expect(view.queryByText("Your decision is saved")).toBeNull();
+      expect(view.queryByRole("radio")).toBeNull();
+      const now = list(view, "Decided");
+      expect(now.getByText(/by Ada Finance/u)).toBeTruthy();
+      expect(now.getByText(REASON_KEPT_BACK)).toBeTruthy();
+      expect(sent).toHaveBeenCalledTimes(2);
+      expect(sent.mock.calls[1]?.[0]).toEqual(sent.mock.calls[0]?.[0]);
+    },
+  );
+
+  it.each<[string, Answer]>([
+    ["is lost too", lost],
+    [
+      "asks for a fresh proof",
+      refused(
+        "FRESH_PROOF_REQUIRED",
+        "Confirm your identity to continue.",
+        403,
+      ),
+    ],
+    [
+      "says only that the second try saved nothing",
+      refused("not_saved", "This try couldn’t be finished.", 409),
+    ],
+  ])(
+    "doesn’t say whose decision it is when the reason isn’t shown and the second answer %s",
+    async (_what, second) => {
+      const view = await deciding();
+      answers.write = inTurn(lost, second);
+      answers.terms = found([decidedOutOfSight, wordless]);
+      save(view);
+      await focused("Your decision isn’t confirmed");
+      expect(view.getByText(/couldn’t tell whether it’s yours/u)).toBeTruthy();
+      expect(view.queryByText("Your decision is saved")).toBeNull();
+      expect(view.queryByText("Your decision wasn’t saved")).toBeNull();
+      expect(view.queryByText(/You can try again/u)).toBeNull();
+      expect(view.queryByRole("radio")).toBeNull();
+      const now = list(view, "Decided");
+      expect(now.getByText(/by Ada Finance/u)).toBeTruthy();
+      expect(now.getByText(REASON_KEPT_BACK)).toBeTruthy();
+      expect(sent).toHaveBeenCalledTimes(2);
+      expect(sent.mock.calls[1]?.[0]).toEqual(sent.mock.calls[0]?.[0]);
+    },
+  );
+
+  it("takes a decision from the release before, which can’t say that a reason is kept back", async () => {
+    const { reasonKeptBack: _unsaid, ...older } = versionOne;
+    answers.terms = json({
+      state: "found",
+      terms: { ...termsOf([]), sets: [{ ...water, decisions: [older] }] },
+    });
+    const view = await section();
+    expect(view.getByText(`Why: ${REASON}`)).toBeTruthy();
+    expect(view.queryByText(REASON_KEPT_BACK)).toBeNull();
+  });
+
   it("goes back to the fund when somebody cancels", async () => {
     const view = await deciding();
     click(view, "Cancel");
@@ -686,7 +907,8 @@ describe("AL-3702: the terms of the donors", () => {
     expect(toward.getByText("3 gifts are waiting: $175.00")).toBeTruthy();
     expect(
       toward.getByText(/By itself, that restricts nothing/u).textContent,
-    ).toContain("Checkout shows no words with a gift toward a missionary yet");
+    ).toContain("Asym has no record of any words shown with these gifts.");
+    expect(document.body.textContent).not.toMatch(/checkout showed/iu);
     expect(toward.queryByText(/only the fund’s name/u)).toBeNull();
     expect(
       own.getByRole("button", {
@@ -714,7 +936,40 @@ describe("AL-3702: the terms of the donors", () => {
     ).toEqual([]);
   });
 
-  it("says which gifts the decision covers while checkout shows no words, and how the books then show them", async () => {
+  it("shows Finance the statement donors read before they gave toward a missionary", async () => {
+    const statement =
+      "Your gift supports the ministry of the missionary you chose.\nExample Missions is responsible for how all gifts are used.";
+
+    answers.terms = found([
+      {
+        ...towardMissionaries,
+        termsKey: `missionary:${DIGEST}`,
+        words: statement,
+        wordsState: "shown",
+      },
+      towardMissionaries,
+    ]);
+    const view = await section();
+    const shown = view.getByText("What donors were shown").closest("li");
+    assert.isNotNull(shown);
+    const card = within(shown);
+    expect(card.getByText("Toward missionaries")).toBeTruthy();
+    expect(shown.querySelector("blockquote")?.textContent).toBe(statement);
+    expect(card.queryByText("No words recorded")).toBeNull();
+    expect(view.getAllByText("No words recorded")).toHaveLength(1);
+
+    fireEvent.click(card.getByRole("button", { name: `Decide for ${TOWARD}` }));
+    expect(
+      card.getByText(
+        /gifts toward missionaries that go into Relief under exactly these terms/u,
+      ),
+    ).toBeTruthy();
+    expect(
+      card.queryByText(/for as long as no words are recorded/u),
+    ).toBeNull();
+  });
+
+  it("says which gifts the decision covers while no words are recorded, and how the books then show them", async () => {
     const { cardOf } = await twoCards();
     const toward = cardOf(TOWARD);
     fireEvent.click(
@@ -723,13 +978,14 @@ describe("AL-3702: the terms of the donors", () => {
     expect(
       toward.getByText(/toward any missionary whose gifts go into Relief/u)
         .textContent,
-    ).toContain("for as long as checkout shows no words with them");
+    ).toContain("for as long as no words are recorded with them");
     expect(
       toward.getByText(/doesn’t cover gifts to Relief itself/u).textContent,
-    ).toContain("later gifts once checkout shows words");
+    ).toContain("later gifts once words are recorded with them");
     expect(
-      toward.getByText(/go by what your organization told its donors/u),
-    ).toBeTruthy();
+      toward.getByText(/go by what your organization told its donors/u)
+        .textContent,
+    ).toContain("Asym has no record of any words shown to these donors");
     expect(toward.queryByText(/exactly these terms/u)).toBeNull();
     expect(toward.queryByText(/^Your books show/u)).toBeNull();
 

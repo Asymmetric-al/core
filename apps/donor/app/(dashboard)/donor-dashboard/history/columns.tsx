@@ -1,5 +1,6 @@
 "use client";
 
+import { PROCESSING_FEE_NAME } from "@asym/api/donate/fee-policy";
 import {
   Avatar,
   AvatarFallback,
@@ -176,13 +177,17 @@ function GiftPurposes({ tx }: { tx: Transaction }) {
     feeCoverCents > 0
       ? [
           ...tx.purposes,
-          { name: "Processing costs", amountCents: feeCoverCents },
+          { name: PROCESSING_FEE_NAME, amountCents: feeCoverCents },
         ]
       : tx.purposes;
 
   return (
     <ul
-      aria-label="What this gift was for"
+      aria-label={
+        tx.purposes.length === 1
+          ? `Gift to ${tx.recipient}`
+          : "What this gift was for"
+      }
       className="my-1 grid gap-1 text-sm text-foreground xl:max-w-64"
     >
       {lines.map(({ name, amountCents }, index) => (
@@ -222,6 +227,9 @@ export const columns: ColumnDef<Transaction>[] = [
     cell: ({ row }) => {
       const tx = row.original;
 
+      const recipientListed =
+        tx.purposes?.length === 1 && tx.purposes[0]?.name === tx.recipient;
+
       return (
         <div className="flex min-w-0 items-center gap-3">
           <Avatar>
@@ -229,7 +237,7 @@ export const columns: ColumnDef<Transaction>[] = [
               <AvatarImage src={tx.recipientAvatar} alt="" />
             ) : null}
             <AvatarFallback>
-              {tx.purposes ? (
+              {tx.purposes && tx.purposes.length > 1 ? (
                 <Split aria-hidden className="size-4" />
               ) : (
                 initials(tx.recipient)
@@ -237,9 +245,11 @@ export const columns: ColumnDef<Transaction>[] = [
             </AvatarFallback>
           </Avatar>
           <div className="min-w-0">
-            <p className="text-sm font-medium whitespace-normal text-foreground wrap-anywhere xl:max-w-64">
-              {tx.recipient}
-            </p>
+            {recipientListed ? null : (
+              <p className="text-sm font-medium whitespace-normal text-foreground wrap-anywhere xl:max-w-64">
+                {tx.recipient}
+              </p>
+            )}
             <GiftPurposes tx={tx} />
             {tx.type === "Recurring" ? (
               <Link

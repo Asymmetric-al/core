@@ -4,8 +4,7 @@ import type { Json, JsonObject } from "@asym/database/types";
 import { z } from "zod";
 
 import { accountOrganizationOf } from "./account-organization";
-import { fundTermsOf } from "./fund-terms";
-import type { FundTerms } from "./fund-terms";
+import { cardFeeOf } from "./card-fee";
 import {
   askGivingConfig,
   configOf,
@@ -78,36 +77,19 @@ const returnHostOf = (host: Json | undefined) => {
 const unavailable = () =>
   Response.json({ error: "giving_unavailable" }, { status: 503 });
 
-async function askFundTerms(
+async function askSaved(
   open: OpenGiving,
-  question: {
-    host: string;
-    targets: readonly GivingTarget[];
-    sourceSite: string | null;
-  },
-): Promise<FundTerms[]> {
-  if (!question.targets.some((target) => "fund_id" in target)) {
-    return [];
-  }
-
+  fn: "checkout_shown_terms" | "checkout_card_fee",
+  args: JsonObject,
+): Promise<Json | undefined> {
   try {
     const answer = await withinPublicReadDeadline((signal) =>
-      open.call(
-        "checkout_shown_terms",
-        {
-          p_host: question.host,
-          p_targets: [...question.targets],
-          p_source_site: question.sourceSite,
-        },
-        signal,
-      ),
+      open.call(fn, args, signal),
     );
 
-    const terms = z.json().safeParse(answer?.data);
-
-    return answer?.error || !terms.success ? [] : fundTermsOf(terms.data);
+    return answer?.error ? undefined : z.json().safeParse(answer?.data).data;
   } catch {
-    return [];
+    return undefined;
   }
 }
 
@@ -208,11 +190,47 @@ export function createGivingConfigHandler(deps: GivingConfigDeps) {
         return unavailable();
       }
 
-      const fundTerms = await askFundTerms(open, { host, targets, sourceSite });
+      const [snapshot, savedFee] = await Promise.all([
+        askSaved(open, "checkout_shown_terms", {
+          p_host: host,
+          p_targets: { with_config: targets },
+          p_source_site: sourceSite,
+        }),
+        askSaved(open, "checkout_card_fee", { p_host: host }),
+      ]);
 
-      return configured(
-        fundTerms.length > 0 ? { ...config, fundTerms } : config,
-      );
+      const current = configRowSchema.safeParse(snapshot);
+      const termsOnly = Array.isArray(snapshot);
+
+      if (!current.success && snapshot !== undefined && !termsOnly) {
+        return unavailable();
+      }
+
+      const cardFee = cardFeeOf(savedFee);
+
+      const value = current.success
+        ? configOf(open.publishableKey, current.data)
+        : config;
+
+      const response = configured({
+        ...value,
+        ...(cardFee && { cardFee }),
+      });
+
+      const terms = current.data?.fund_terms;
+
+      if (
+        current.data?.recipient_name !== undefined &&
+        Array.isArray(terms) &&
+        terms.length === (value.fundTerms?.length ?? 0)
+      ) {
+        response.headers.set(
+          "X-Asym-Checkout-Terms-Count",
+          String(terms.length),
+        );
+      }
+
+      return response;
     }
 
     if (parsed.data.surface !== "donor_account") {
