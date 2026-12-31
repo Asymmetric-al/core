@@ -65,6 +65,8 @@ let fundFailure: { id: string; status: number } | null = null;
 let fundReads: string[] = [];
 
 const LIVE_PAGE = "9a111111-1111-4111-8111-111111111111";
+const DRAFT_PAGE = "9a444444-4444-4444-8444-444444444444";
+const CHILD_PAGE = "9a555555-5555-4555-8555-555555555555";
 const LIVE_VERSION = "9b222222-2222-4222-8222-222222222222";
 const RELEASE = "9c333333-3333-4333-8333-333333333333";
 const SAVED_AT = "2026-12-01T08:00:00.000Z";
@@ -407,7 +409,7 @@ beforeEach(async () => {
   vi.stubEnv("CORE_SERVE_UNDER_PATHS", "0");
   await installSession();
   fixture.findByID.mockResolvedValue({
-    id: "page-1",
+    id: DRAFT_PAGE,
     tenant: TA,
     title: "About our work",
     _status: "draft",
@@ -439,7 +441,7 @@ afterEach(() => {
 
 async function renderPreview(
   observe?: Mock<typeof renderPublicBlocks>,
-  id = "page-1",
+  id = DRAFT_PAGE,
 ) {
   const page: unknown = await PreviewPage({
     params: Promise.resolve({ collection: "pages", id }),
@@ -487,7 +489,7 @@ describe("Web Studio private preview page", () => {
     };
 
     fixture.findByID.mockResolvedValue({
-      id: "page-1",
+      id: DRAFT_PAGE,
       title: "Contact",
       site: { id: ROW },
       tenant: TA,
@@ -534,7 +536,7 @@ describe("Web Studio private preview page", () => {
         draft: true,
         overrideAccess: false,
         collection: "pages",
-        id: "page-1",
+        id: DRAFT_PAGE,
         user: {
           id: USER,
           email: null,
@@ -590,7 +592,7 @@ describe("Web Studio private preview page", () => {
     const note = /couldn’t check whether the funds/;
 
     const draft = (...actions: [label: string, href: string][]) => ({
-      id: "page-1",
+      id: DRAFT_PAGE,
       tenant: TA,
       title: "School",
       family: "project",
@@ -924,7 +926,7 @@ describe("Web Studio private preview page", () => {
     );
 
     fixture.findByID.mockResolvedValue({
-      id: "page-1",
+      id: DRAFT_PAGE,
       tenant: TA,
       title: "Every block",
       _status: "draft",
@@ -950,7 +952,7 @@ describe("Web Studio private preview page", () => {
     ];
 
     fixture.findByID.mockResolvedValue({
-      id: "page-1",
+      id: DRAFT_PAGE,
       tenant: TA,
       title: "Every block",
       _status: "draft",
@@ -999,7 +1001,7 @@ describe("Web Studio private preview page", () => {
 
   it("does not warn about an empty Body text editor under a section", async () => {
     fixture.findByID.mockResolvedValue({
-      id: "page-1",
+      id: DRAFT_PAGE,
       tenant: TA,
       title: "Library",
       legacyContentFallback: true,
@@ -1022,7 +1024,7 @@ describe("Web Studio private preview page", () => {
     "explains why sections replace Body text with fallback=%s",
     async (legacyContentFallback) => {
       fixture.findByID.mockResolvedValue({
-        id: "page-1",
+        id: DRAFT_PAGE,
         tenant: TA,
         title: "Library",
         legacyContentFallback,
@@ -1053,7 +1055,7 @@ describe("Web Studio private preview page", () => {
 
   it("explains how to include Body text when the setting is off and there are no sections", async () => {
     fixture.findByID.mockResolvedValue({
-      id: "page-1",
+      id: DRAFT_PAGE,
       tenant: TA,
       title: "Library",
       legacyContentFallback: false,
@@ -1073,7 +1075,7 @@ describe("Web Studio private preview page", () => {
       const content = { root: { type: "root", version: 1, children } };
 
       fixture.findByID.mockResolvedValue({
-        id: "page-1",
+        id: DRAFT_PAGE,
         tenant: TA,
         title: "Library",
         _status: "draft",
@@ -1122,7 +1124,7 @@ describe("Web Studio private preview page", () => {
 
   it("distinguishes an unsupported section from an empty draft", async () => {
     fixture.findByID.mockResolvedValue({
-      id: "page-1",
+      id: DRAFT_PAGE,
       tenant: TA,
       title: "Empty",
       _status: "draft",
@@ -1133,7 +1135,7 @@ describe("Web Studio private preview page", () => {
     expect(screen.getByText(/cannot show.*carousel/i)).toBeTruthy();
     cleanup();
     fixture.findByID.mockResolvedValue({
-      id: "page-1",
+      id: DRAFT_PAGE,
       tenant: TA,
       title: "Empty",
       _status: "draft",
@@ -1150,14 +1152,16 @@ describe("Web Studio private preview page", () => {
   it("redirects signed-out visitors before reading content", async () => {
     expireAfterAdmission = true;
     await expect(renderPreview()).rejects.toMatchObject({
-      digest:
-        "NEXT_REDIRECT;replace;/login?next=%2Fweb-studio%2Fpreview%2Fpages%2Fpage-1;307;",
+      digest: `NEXT_REDIRECT;replace;/login?next=%2Fweb-studio%2Fpreview%2Fpages%2F${DRAFT_PAGE};307;`,
     });
     expect(userReads).toBe(2);
     expect(fixture.findByID).not.toHaveBeenCalled();
   });
 
-  it.each([null, { id: "page-1", tenant: USER, title: "Other organization" }])(
+  it.each([
+    null,
+    { id: DRAFT_PAGE, tenant: USER, title: "Other organization" },
+  ])(
     "answers a missing or withheld record %j with the segment's not-found view, rendering nothing of it",
     async (record) => {
       fixture.findByID.mockResolvedValue(record);
@@ -1166,7 +1170,7 @@ describe("Web Studio private preview page", () => {
         digest: "NEXT_HTTP_ERROR_FALLBACK;404",
       });
       expect(fixture.findByID).toHaveBeenCalledWith(
-        expect.objectContaining({ id: "page-1", overrideAccess: false }),
+        expect.objectContaining({ id: DRAFT_PAGE, overrideAccess: false }),
       );
       expect(screen.queryByText("Private preview")).toBeNull();
     },
@@ -1174,7 +1178,7 @@ describe("Web Studio private preview page", () => {
 
   it("still renders the draft preview when the optional ancestor trail lookup fails", async () => {
     fixture.findByID.mockResolvedValue({
-      id: "page-child",
+      id: CHILD_PAGE,
       tenant: TA,
       title: "Team",
       slug: "team",
@@ -1190,7 +1194,7 @@ describe("Web Studio private preview page", () => {
     });
     fixture.findPages.mockRejectedValueOnce(new Error("trail query down"));
 
-    await renderPreview(undefined, "page-child");
+    await renderPreview(undefined, CHILD_PAGE);
     expect(screen.getByText("Private preview")).toBeTruthy();
     expect(screen.getByText("Team headline")).toBeTruthy();
     expect(screen.queryByRole("navigation", { name: "Breadcrumb" })).toBeNull();

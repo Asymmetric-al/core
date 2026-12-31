@@ -82,6 +82,7 @@ function installDraftStore() {
 }
 
 const SECRET = "unit-test-preview-on-name-secret";
+const DRAFT_PAGE = "9a444444-4444-4444-8444-444444444444";
 const TA = "00000000-0000-0000-0000-000000000001";
 const TB = "00000000-0000-0000-0000-000000000002";
 const P = "00000000-0000-4000-8000-0000000000c1";
@@ -204,7 +205,7 @@ beforeEach(() => {
     async ({ user }: { user: { tenantId: string } }) =>
       user.tenantId === TA
         ? {
-            id: "page-1",
+            id: DRAFT_PAGE,
             tenant: TA,
             title: "Draft of the year",
             _status: "draft",
@@ -229,7 +230,7 @@ async function renderPreview() {
 
   return render(
     await PreviewPage({
-      params: Promise.resolve({ collection: "pages", id: "page-1" }),
+      params: Promise.resolve({ collection: "pages", id: DRAFT_PAGE }),
     }),
   );
 }
