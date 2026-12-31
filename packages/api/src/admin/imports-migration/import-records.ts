@@ -517,6 +517,9 @@ const foundSchema = z
     shown_status: z.enum(IMPORT_STATUSES),
     history: historySchema.default([]),
     resume_fields: z.array(z.string()).optional(),
+    resume_replaces: z
+      .array(z.object({ key: z.string(), kind: z.string() }))
+      .default([]),
     time_zone: z.string(),
     stopped_for: z.string().nullable(),
     waits_for: waitsForSchema.nullable(),

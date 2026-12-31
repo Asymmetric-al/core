@@ -395,6 +395,8 @@ export interface Found {
   readonly import: ImportRecord;
   readonly mapping: ImportMapping | null;
   readonly restrictions?: FileRestrictions;
+  readonly resume_fields?: FoundImport["resume_fields"];
+  readonly resume_replaces: FoundImport["resume_replaces"];
 }
 
 const endSchema = z.object({

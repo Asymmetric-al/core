@@ -33,6 +33,7 @@ import {
   ARRIVED_BEFORE_CANCEL,
   askForRows,
   cannotConfirmWithout,
+  cannotResumeReplacing,
   cannotResumeWithout,
   chooseFields,
   columnsLeftOut,
@@ -318,6 +319,8 @@ export const DATA_TOOLS_STRINGS: readonly DataToolsString[] = [
     cannotConfirmWithout(["Last name"]),
     cannotResumeWithout(["No mail"]),
     cannotResumeWithout(["No mail", "Employer"]),
+    cannotResumeReplacing([]),
+    cannotResumeReplacing(["Employer", "Nickname"]),
     cannotConfirmWithout(["First name", "Last name"]),
     ...changesSeen,
   ].flatMap(({ happened, nextStep }) => [

@@ -1486,6 +1486,11 @@ export const cannotResumeWithout = (fields: readonly string[]): Advice => ({
   nextStep: "Ask someone who can.",
 });
 
+export const cannotResumeReplacing = (fields: readonly string[]): Advice => ({
+  happened: `You can't go on with this import, because we can no longer replace values in ${fields.length === 0 ? "one of its fields" : inWords.format(fields)}.`,
+  nextStep: "Start a new import with the rows that are left.",
+});
+
 export const cannotConfirmWithout = (fields: readonly string[]): Advice => ({
   happened: `You can't edit ${inWords.format(fields)}, so you can't start this import.`,
   nextStep: "Ask somebody who can edit it to start this import.",

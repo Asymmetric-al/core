@@ -1,12 +1,13 @@
 import { z } from "zod";
 
+import { canReplace } from "./column-modes";
 import { fileVisibility } from "./column-use";
 import type { AccessSubject } from "./data-tools-access";
 import type { FileRestrictions } from "./import-file-records";
 import type { ImportChunkRows } from "./import-job-records";
 import type { ImportOwners, PeopleField, RowReason } from "./import-owners";
 import type { FoundImport, ImportRecord } from "./import-records";
-import { cannotResumeWithout } from "./import-words";
+import { cannotResumeReplacing, cannotResumeWithout } from "./import-words";
 import {
   readGroupSight,
   readSights,
@@ -325,7 +326,8 @@ export async function checkResume(
   {
     import: record,
     resume_fields: resumeFields,
-  }: Pick<FoundImport, "import" | "resume_fields">,
+    resume_replaces: replaced,
+  }: Pick<FoundImport, "import" | "resume_fields" | "resume_replaces">,
 ): Promise<
   Refused | { outcome: "allowed"; fields: string[]; remaining: number }
 > {
@@ -349,6 +351,28 @@ export async function checkResume(
   }
 
   const { fields } = await owners.peopleFields(subject);
+
+  const replaceable = new Map(
+    fields.flatMap((field) =>
+      canReplace(field) ? [[field.key, field.kind] as const] : [],
+    ),
+  );
+
+  const changed = new Set(
+    replaced.flatMap(({ key, kind }) =>
+      replaceable.get(key) === kind ? [] : [key],
+    ),
+  );
+
+  if (changed.size > 0) {
+    return {
+      ...refuse("access_refused"),
+      advice: cannotResumeReplacing(
+        fields.flatMap(({ key, label }) => (changed.has(key) ? [label] : [])),
+      ),
+    };
+  }
+
   const omitted = new Set(matches.left_out_fields);
   const needed = new Set(resumeFields.filter((key) => !omitted.has(key)));
   const used = fields.filter(({ key }) => needed.has(key));

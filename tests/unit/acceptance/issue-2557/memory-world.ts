@@ -60,6 +60,7 @@ import {
   leftOutAtConfirm,
   requiredIn,
   mappedFieldsIn,
+  replacedFieldsIn,
   sameFieldsAtConfirm,
   sourceFieldsIn,
   strippedChanges,
@@ -3777,6 +3778,7 @@ export function memoryWorld(
         ].map((left) => ({ last_row: null, ...left })),
         ...(row.status === "needs_attention" && {
           resume_fields: plan ? mappedFieldsIn(plan.content) : [],
+          resume_replaces: plan ? replacedFieldsIn(plan.content) : [],
         }),
       };
     }

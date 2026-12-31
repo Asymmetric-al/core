@@ -44,6 +44,7 @@ const planSchema = z.object({
   }),
   use: z.object({
     fields: z.array(z.object({ key: z.string(), kind: z.string() })),
+    replace: z.array(z.string()).default([]),
   }),
 });
 
@@ -79,6 +80,14 @@ export const mappedFieldsIn = (content: string) => {
       ),
     ),
   ];
+};
+
+export const replacedFieldsIn = (content: string) => {
+  const { fields, replace } = contentOf(content).use;
+
+  return fields.flatMap(({ key, kind }) =>
+    replace.includes(key) ? [{ key, kind }] : [],
+  );
 };
 
 export const requiredIn = (content: string) =>
