@@ -57,14 +57,13 @@ The [daily job](../../ops/release-job.md#when-check-in-cleanup-is-inconclusive-a
 
 The [PostgreSQL test](../../../tests/unit/acceptance/issue-2141/private-check-in.realstack.acceptance.test.ts) models two missed daily starts. At the next start, one organization has 500 drafts due 54 hours ago and 500 due 30 hours ago, each with two receipts due at the same instant. Another has one draft due 6 hours ago and a receipt due 66 hours ago. All 2,048 live drafts and 4,096 live receipts survived.
 
-| Run   | Confirmed deletions | Due drafts left (oldest) | Due receipts left (oldest) | Quiet organization |
-| ----- | ------------------: | -----------------------: | -------------------------: | ------------------ |
-| Start |                   — |             1,001 (54 h) |               2,001 (66 h) | Both due           |
-| 1     |               1,000 |                  1 (6 h) |               2,001 (66 h) | Both still due     |
-| 2     |               1,000 |                        0 |               1,002 (54 h) | Both removed       |
-| 3     |               1,000 |                        0 |                   2 (30 h) | Clear              |
-| 4     |                   2 |                        0 |                          0 | Clear              |
-| 5     |                   0 |                        0 |                          0 | Clear              |
+Cleanup began with 1,001 overdue drafts and 2,001 overdue receipts.
+
+1. The first run deleted 1,000 drafts. The quieter organization’s draft was still 6 hours overdue. All 2,001 receipts remained, the oldest 66 hours overdue.
+2. The second run deleted the last draft and 999 receipts, clearing both records for the quieter organization. It left 1,002 receipts, the oldest 54 hours overdue.
+3. The third run deleted 1,000 receipts. The two remaining receipts were 30 hours overdue.
+4. The fourth run deleted those two receipts, clearing the backlog.
+5. The fifth run confirmed zero deletions.
 
 The test calls the job loop back to back in one transaction with no arrivals. Ages use the fixed transaction start minus the oldest remaining deadline. At daily intervals the last two receipts would already be 78 hours overdue after run three. Continued draft saturation can starve receipts indefinitely. Neither queue reserves a share for a quieter organization.
 
