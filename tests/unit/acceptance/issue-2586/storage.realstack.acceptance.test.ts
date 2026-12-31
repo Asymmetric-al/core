@@ -620,6 +620,11 @@ describe.skipIf(!ADMIN_URL)("#2586 what an import changed is stored", () => {
       ["a field that is a number", { field_key: 5 }],
       ["an earlier value that is text", { before: "x" }],
       ["an earlier value that is a list", { before: [] }],
+      ["a word nobody knows", { note: "Southside" }],
+      [
+        "an earlier value that says more",
+        { before: { ...was("detail", PARENT), note: "Southside" } },
+      ],
     ])("are refused with %s", async (_label, wrong) => {
       const own = await anImport();
       await expect(
@@ -641,8 +646,8 @@ describe.skipIf(!ADMIN_URL)("#2586 what an import changed is stored", () => {
 
     it("read a key with null as a missing key, and skip a row that has none", async () => {
       const own = await anImport();
-      const nothing = { item_id: null, parent_id: null };
-      const blank = { state: "absent", type: null, value: null };
+      const nothing = { item_id: null, parent_id: null, note: null };
+      const blank = { state: "absent", type: null, value: null, note: null };
 
       await expect(
         store(own, [

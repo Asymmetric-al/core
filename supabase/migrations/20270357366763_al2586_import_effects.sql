@@ -210,7 +210,11 @@ BEGIN
   ), broken AS (
     -- The branches keep their order, so that an ID is read as one only after it has been checked.
     SELECT CASE
-             WHEN (e.part = ANY (k.parts)
+             WHEN (CASE WHEN pg_catalog.jsonb_typeof(e.item) = 'object'
+                     THEN e.item - ARRAY['part', 'kind', 'record_id', 'field_key', 'item_id', 'parent_id', 'write_id',
+                                         'before'] = '{}'::jsonb
+                     ELSE false END
+                   AND e.part = ANY (k.parts)
                    AND (e.item ? 'field_key') = k.has_field
                    AND (e.item ? 'item_id') = k.has_item
                    AND (e.item ? 'parent_id') = k.has_parent
@@ -220,7 +224,9 @@ BEGIN
                         OR (pg_catalog.jsonb_typeof(e.item -> 'field_key') = 'string'
                             AND pg_catalog.btrim(e.item ->> 'field_key') <> ''
                             AND pg_catalog.octet_length(e.item ->> 'field_key') <= 200))
-                   AND (k.states IS NULL OR pg_catalog.jsonb_typeof(e.before) = 'object')
+                   AND CASE WHEN pg_catalog.jsonb_typeof(e.before) = 'object'
+                         THEN e.before - ARRAY['state', 'type', 'value', 'write_id'] = '{}'::jsonb
+                         ELSE k.states IS NULL END
                    AND pg_catalog.pg_input_is_valid(e.item ->> 'record_id', 'uuid')
                    AND coalesce(pg_catalog.pg_input_is_valid(e.item ->> 'item_id', 'uuid'), true)
                    AND coalesce(pg_catalog.pg_input_is_valid(e.item ->> 'parent_id', 'uuid'), true)
