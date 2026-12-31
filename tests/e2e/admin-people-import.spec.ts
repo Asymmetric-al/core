@@ -2169,8 +2169,8 @@ for (const width of [1280, 320]) {
     await expect(counted(page, "Added")).toHaveText("100");
     await expect(counted(page, "Not reached")).toHaveText("150");
     await expect(
-      page.getByText(/^You can reverse this import until .+ \(in 30 days\)\.$/),
-    ).toBeVisible();
+      page.getByText(/^You can reverse this import until/),
+    ).toHaveCount(0);
 
     await checkEachWidth(page, width);
     await imports().finish();
