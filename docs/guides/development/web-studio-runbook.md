@@ -447,14 +447,12 @@ picture says **Blocked**.
 The picture’s description and caption stay on every page that uses it. If they
 name somebody, change them and publish the page again, or withdraw the page.
 
-A draft can keep a picture it already has. A picture that comes back into a draft
-counts as new, so it has to be allowed first:
+A draft can keep a picture it already has, and restoring an older version brings
+its pictures back with it. Publishing asks about every one of them again.
 
-- **Undo removal** of a section pauses automatic saving and marks the picture.
-  Answer its questions, choose another picture or remove the section again.
-- Restoring an older version says only that there was a problem. Open that
-  version, answer the questions for its pictures in **Media** and restore it
-  again.
+A picture that **Undo removal** of a section brings back counts as new, so it has
+to be allowed first. Automatic saving pauses and the picture is marked. Answer
+its questions, choose another picture or remove the section again.
 
 ### Other failures
 

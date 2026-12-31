@@ -7,6 +7,7 @@ import { logCmsChangeAudit, logCmsDeleteAudit } from "../hooks/audit";
 import { isServicePortRequest } from "../ports/service-port";
 import { isSaveCheckedCollection } from "../stale-document";
 import { hasLiveSiteHead, openCoreSession } from "./core-session";
+import { isRestoreAsDraft } from "./page-rules";
 import {
   CANONICAL_UUID,
   checkReferences,
@@ -257,6 +258,7 @@ export function guardReferences(
     const previousPictures =
       collection.slug === "pages" &&
       actor &&
+      !isRestoreAsDraft(req) &&
       references.some(({ relationTo }) => relationTo === "media")
         ? collectReferences(
             collection.fields,
