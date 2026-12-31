@@ -199,7 +199,7 @@ beforeEach(() => {
           const { searchParams } = new URL(url);
           assert.equal(searchParams.get("tenant_id"), `eq.${TA}`);
           assert.equal(searchParams.get("doc_kind"), "eq.page");
-          assert.equal(searchParams.get("doc_id"), "in.(page-1)");
+          assert.equal(searchParams.get("doc_id"), `in.(${DRAFT_PAGE})`);
 
           return Response.json([]);
         }
