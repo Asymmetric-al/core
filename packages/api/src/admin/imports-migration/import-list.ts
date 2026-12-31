@@ -67,7 +67,7 @@ const rowOf = (
   renamed: renamedOf(row.last_rename, timeZone),
   when: momentIn(row.created_at, timeZone),
   rows: row.row_count,
-  ...resultOf(row, timeZone),
+  ...resultOf(row, timeZone, now),
 });
 
 const filtersOf = (

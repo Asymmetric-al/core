@@ -517,6 +517,7 @@ export interface ImportView {
   readonly summary: ReturnType<typeof resultOf>["outcomes"];
   readonly finishedAt: string | null;
   readonly reversalDeadline: string | null;
+  readonly reversalHint: string | null;
   readonly reviewDeadline: string | null;
   readonly reviewEnded: boolean;
   readonly notReviewedInTime: number;
@@ -2624,9 +2625,12 @@ export function createImportQueries({
       return filing;
     }
 
+    const now = access?.now() ?? new Date();
+
     const results = resultOf(
       { ...found, finished_at: record.endedAt },
       found.time_zone,
+      now,
     );
 
     const manage = await decideManage(subject);
@@ -2748,7 +2752,7 @@ export function createImportQueries({
       discard: discardOf(
         { ...found, row_count: record.discardedRows },
         found.time_zone,
-        access?.now() ?? new Date(),
+        now,
       ),
       mayDiscard:
         prepares &&
@@ -2788,6 +2792,7 @@ export function createImportQueries({
       summary: results.outcomes,
       finishedAt: results.finishedAt,
       reversalDeadline: results.reversalDeadline,
+      reversalHint: results.reversalHint,
       reviewDeadline:
         found.review_deadline === null
           ? null

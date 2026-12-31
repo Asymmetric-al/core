@@ -22,6 +22,7 @@ import {
   LIST_WORDS,
   LISTED_KIND_WORDS,
   momentIn,
+  relativeDue,
   startOf,
 } from "../../../../packages/api/src/admin/imports-migration/import-list-words";
 import {
@@ -153,6 +154,7 @@ import {
   rowNotWritten,
   rowsNotWritten,
   rowsFinished,
+  reversalMoment,
   reversalUntil,
   savingRows,
   savedChoiceIs,
@@ -434,7 +436,21 @@ export const DATA_TOOLS_STRINGS: readonly DataToolsString[] = [
     rowsFinished(100, 1200),
     savingRows(0, 1),
     savingRows(3000, 12_000),
-    reversalUntil("4 Dec 2026, 10:42 Indochina Time"),
+    ...["America/New_York", "Asia/Bangkok", "UTC"].map((zone) =>
+      reversalUntil(reversalMoment("2026-12-03T22:00:00.000Z", zone)),
+    ),
+    ...[
+      "2026-02-07T04:30:00.000Z",
+      "2026-03-08T04:59:59.000Z",
+      "2026-03-08T05:00:00.000Z",
+      "2026-03-09T04:29:59.000Z",
+    ].map((now) =>
+      relativeDue(
+        new Date("2026-03-09T04:30:00.000Z"),
+        new Date(now),
+        "America/New_York",
+      ),
+    ),
     reviewUntil("4 Dec 2026, 10:42 Indochina Time"),
     reviewEndedOn("4 Dec 2026, 10:42 Indochina Time"),
     EXPIRED_ROW_WORDS,

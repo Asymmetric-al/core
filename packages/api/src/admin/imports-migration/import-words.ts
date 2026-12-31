@@ -1685,16 +1685,24 @@ export const dayIn = (moment: string, timeZone: string): string =>
     timeZone: zoneNamed(timeZone),
   });
 
-function zoneName(moment: Date, timeZone: string): string {
+function zoneName(
+  moment: Date,
+  timeZone: string,
+  timeZoneName: "long" | "longGeneric" = "long",
+): string {
   const parts = new Intl.DateTimeFormat("en-US", {
     timeZone,
-    timeZoneName: "long",
+    timeZoneName,
   }).formatToParts(moment);
 
   return parts.find(({ type }) => type === "timeZoneName")?.value ?? timeZone;
 }
 
-function momentIn(moment: Date, timeZone: string): string {
+function momentIn(
+  moment: Date,
+  timeZone: string,
+  zone = zoneName(moment, timeZone),
+): string {
   const date = moment.toLocaleDateString("en-GB", {
     day: "numeric",
     month: "long",
@@ -1710,7 +1718,19 @@ function momentIn(moment: Date, timeZone: string): string {
     })
     .replaceAll(/\s/gu, " ");
 
-  return `${date}, ${time} ${zoneName(moment, timeZone)}`;
+  return `${date}, ${time} ${zone}`;
+}
+
+export function reversalMoment(deadline: string, timeZone: string): string {
+  const moment = new Date(deadline);
+  const zone = zoneNamed(timeZone);
+  const generic = zoneName(moment, zone, "longGeneric");
+
+  return momentIn(
+    moment,
+    zone,
+    generic.startsWith("GMT") ? undefined : generic,
+  );
 }
 
 const ACCESS_TO: Readonly<Partial<Record<DataToolsKey, string>>> = {
