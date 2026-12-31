@@ -96,9 +96,9 @@ A CRM person MUST be a row of `public.parties` with no `persons` table or `perso
 - WHEN the constraint evaluates the row
 - THEN the write is rejected by the `party_kind` CHECK constraint
 
-### Requirement: Relationship Graph Uses Single Time-Bound Edges And Derived Views
+### Requirement: Relationship Graph Uses Single Time-Bound Edges And Derived Reads
 
-Stored relationships MUST use one time-bound row per edge in `crm_relationships`, ended rather than deleted, never mirrored, typed by a seeded catalog that blocks derived kinds. Separately named `security_invoker` views MUST derive supports (`supports_policy_v1`), household membership from `household_members`, and contacts from `org_contacts`, with provenance. Relationships and derived display roles MUST NOT grant or widen access.
+Stored relationships MUST use one time-bound row per edge in `crm_relationships`, ended rather than deleted, never mirrored, typed by a seeded catalog that blocks derived kinds. Checked read-only functions MUST derive supports (`supports_policy_v1`), open `household_members`, and open `org_contacts`, combined with stored edges in one `UNION ALL` with provenance. Relationships and derived display roles MUST NOT grant or widen access.
 
 #### Scenario: Stored edge writes one canonical row and ends without deleting
 
@@ -115,18 +115,18 @@ Stored relationships MUST use one time-bound row per edge in `crm_relationships`
 
 #### Scenario: Giving-derived supports edges respect FINANCE visibility and anonymity
 
-- GIVEN a donor has a qualifying settled gift or commitment under `supports_policy_v1`
-- WHEN staff views the unified `UNION ALL` relationship surface
-- THEN the supports edge is returned as a derived view row carrying provenance and policy version `supports_policy_v1`
+- GIVEN a donor has a qualifying settled gift or active monthly gift under `supports_policy_v1`
+- WHEN staff list that donor's relationships through `public.crm_relationship_list`
+- THEN the supports edge is returned as a derived row carrying provenance and policy version `supports_policy_v1`
 - AND callers without FINANCE visibility see no giving-derived edges and anonymous donor identities stay masked
 
 #### Scenario: Derived edges and derived display roles never grant permissions
 
-- GIVEN a party appears in `household_members`, `org_contacts`, `crm_relationships`, or the derived-roles view `(party_id, role_key, since, until, provenance)`
+- GIVEN a party appears in `household_members`, `org_contacts`, `crm_relationships`, `public.crm_relationship_list`, or `public.crm_derived_roles` with frozen columns `(tenant_id, party_id, role_key, since, until, provenance)`
 - WHEN authorization evaluates portal, staff, or data access for a membership-backed request
 - THEN the decision uses the selected active assignment and the existing capability, tenant, Legal Entity, subject, purpose, and projection checks
 - AND no CRM relationship or derived display role grants access or widens an existing grant
-- AND `packages/auth` has zero import dependency on the derived-roles view
+- AND `packages/auth`, `packages/api/src/auth`, and `packages/api/src/principal` have zero import dependency on derived-role or relationship-graph readers, and SQL policies and authorization functions do not call them
 
 #### Scenario: Household memberships stay grandfathered and future groups wait for Phase 37
 
@@ -144,6 +144,14 @@ Stored relationships MUST use one time-bound row per edge in `crm_relationships`
 ### Requirement: Possible Duplicates Are Shown Side By Side Without Merging
 
 Possible duplicate donor pairs MUST be stored in `donor_merge_candidates` within one tenant and MUST NOT merge by themselves. An open pair MUST be visible only when the caller can read both original donors and both surviving donors, none of them is protected, and the survivors are distinct. Every other pair MUST look like one that does not exist. Comparing a pair MUST show only permitted fields and approved match explanations and MUST NOT execute a merge, undo, or purge.
+
+#### Scenario: Searching one organization files only undecided pairs
+
+- GIVEN two eligible records have matching names and a shared phone number
+- WHEN a scheduled search or authorized staff search runs for that organization
+- THEN the search files one open pair unless it was already filed or the records were declared separate
+- AND a rejection or a declaration that the records are separate follows both survivors after a merge
+- AND an open search pair leaves an import reversible until staff decide the pair
 
 #### Scenario: Staff compares possible duplicate pairs side by side without merging
 

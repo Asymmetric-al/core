@@ -22,11 +22,8 @@ const auth = {
 
 const auditId: unknown = expect.any(String);
 
-const operatorIdentity = {
-  p_actor_id: auth.userId,
-  p_actor_profile_id: auth.profileId,
-  p_actor_role: "super_admin",
-  p_tenant_id: null,
+const sessionScope = {
+  p_tenant_id: auth.tenantId,
   p_audit_id: auditId,
 };
 
@@ -60,33 +57,33 @@ function policyClient(
     }
 
     if (
-      request.method === "GET" &&
-      pathname === "/rest/v1/eve_model_policies" &&
-      searchParams.get("id") === "eq.00000000-0000-4000-8000-000000000004" &&
+      request.method === "POST" &&
+      pathname === "/rest/v1/rpc/read_eve_model_policy_by_id" &&
       options.hash
     ) {
-      return Response.json([
-        {
-          id: "00000000-0000-4000-8000-000000000004",
-          version: 1,
-          status: "draft",
-          previous_policy_id: null,
-          eval_status: "not_evaluated",
-          eval_summary: null,
-          evaluated_at: null,
-          activated_at: null,
-          created_by_profile_id: auth.profileId,
-          created_at: "2026-07-19T00:00:00.000Z",
-          policy: createDefaultEveModelPolicy(),
-          policy_hash: options.hash,
-        },
-      ]);
+      return Response.json({
+        id: "00000000-0000-4000-8000-000000000004",
+        version: 1,
+        status: "draft",
+        previous_policy_id: null,
+        eval_status: "not_evaluated",
+        eval_summary: null,
+        evaluated_at: null,
+        activated_at: null,
+        created_by_profile_id: auth.profileId,
+        created_at: "2026-07-19T00:00:00.000Z",
+        policy: createDefaultEveModelPolicy(),
+        policy_hash: options.hash,
+      });
     }
 
-    if (request.method === "POST" && pathname === "/rest/v1/eve_audit_events") {
+    if (
+      request.method === "POST" &&
+      pathname === "/rest/v1/rpc/append_eve_audit_event_for_session"
+    ) {
       denials.push(await request.json());
 
-      return new Response(null, { status: 201 });
+      return Response.json(true);
     }
 
     if (
@@ -119,11 +116,62 @@ describe("Eve model-policy control", () => {
     }
   });
 
-  it("creates an immutable hashed draft through the atomic RPC", async () => {
+  it("refuses every model-policy mutation when called without an authenticated session", async () => {
+    const control =
+      await import("../../../../packages/api/src/eve/model-policy/control");
+
     const policyId = "00000000-0000-4000-8000-000000000004";
 
-    const { client: supabaseAdmin, rpc } = policyClient(
-      "create_eve_model_policy_draft",
+    const expected = {
+      status: 401,
+      message:
+        "An authenticated session is required to change Eve model policy.",
+    };
+
+    await expect(
+      control.createEveModelPolicyDraft({
+        auth,
+        policy: createDefaultEveModelPolicy(),
+      }),
+    ).rejects.toMatchObject(expected);
+    await expect(
+      control.evaluateEveModelPolicyDraft({ auth, policyId }),
+    ).rejects.toMatchObject(expected);
+    await expect(
+      control.activateEveModelPolicy({
+        auth,
+        expectedActivePolicyId: null,
+        policyId,
+      }),
+    ).rejects.toMatchObject(expected);
+    await expect(
+      control.rollbackEveModelPolicy({
+        auth,
+        expectedActivePolicyId: policyId,
+      }),
+    ).rejects.toMatchObject(expected);
+    await expect(
+      control.createEveModelBudgetOverride({
+        auth,
+        overrideId: "00000000-0000-4000-8000-000000000010",
+        policyId,
+        scopeType: "role",
+        scopeId: "agent",
+        expiresAt: "2026-11-21T00:00:00Z",
+        reason: "incident",
+        additionalRequests: 1,
+        additionalInputTokens: 1,
+        additionalOutputTokens: 1,
+        additionalUsdMicros: 1,
+      }),
+    ).rejects.toMatchObject(expected);
+  });
+
+  it("creates an immutable hashed draft through the platform operator session RPC", async () => {
+    const policyId = "00000000-0000-4000-8000-000000000004";
+
+    const { client: sessionClient, rpc } = policyClient(
+      "platform_create_eve_model_policy_draft",
       {
         data: policyId,
         error: null,
@@ -138,7 +186,7 @@ describe("Eve model-policy control", () => {
         auth,
         platformOperator: true,
         policy: createDefaultEveModelPolicy(),
-        supabaseAdmin,
+        sessionClient,
       }),
     ).resolves.toBe(policyId);
 
@@ -147,24 +195,29 @@ describe("Eve model-policy control", () => {
         auth,
         platformOperator: false,
         policy: createDefaultEveModelPolicy(),
-        supabaseAdmin,
+        sessionClient,
       }),
     ).rejects.toMatchObject({ status: 403 });
+
+    const deniedDraftEvent: unknown = expect.objectContaining({
+      action: "model_policy.permission_denied",
+      evidenceSummary: JSON.stringify({
+        attemptedAction: "draft",
+        requiredPermission: "ai.settings.manage",
+      }),
+    });
+
     expect(denials).toEqual([
       expect.objectContaining({
-        action: "model_policy.permission_denied",
-        tenant_id: auth.tenantId,
-        evidence_summary: JSON.stringify({
-          attemptedAction: "draft",
-          requiredPermission: "ai.settings.manage",
-        }),
+        p_tenant_id: auth.tenantId,
+        p_event: deniedDraftEvent,
       }),
     ]);
     const policyHash: unknown = expect.stringMatching(/^[a-f0-9]{64}$/);
-    expect(rpc).toHaveBeenCalledExactlyOnceWith(
-      "create_eve_model_policy_draft",
+    expect(rpc).toHaveBeenCalledWith(
+      "platform_create_eve_model_policy_draft",
       expect.objectContaining({
-        ...operatorIdentity,
+        ...sessionScope,
         p_policy_hash: policyHash,
       }),
     );
@@ -178,8 +231,8 @@ describe("Eve model-policy control", () => {
 
     const policyHash = await hashEveModelPolicy(policy);
 
-    const { client: supabaseAdmin, rpc } = policyClient(
-      "evaluate_eve_model_policy_draft",
+    const { client: sessionClient, rpc } = policyClient(
+      "platform_evaluate_eve_model_policy_draft",
       { data: true, error: null },
       { hash: policyHash },
     );
@@ -192,16 +245,16 @@ describe("Eve model-policy control", () => {
         auth,
         platformOperator: true,
         policyId: "00000000-0000-4000-8000-000000000004",
-        supabaseAdmin,
+        sessionClient,
       }),
     ).resolves.toBeUndefined();
 
     const evaluation: unknown = expect.objectContaining({ status: "passed" });
     expect(rpc).toHaveBeenCalledWith(
-      "evaluate_eve_model_policy_draft",
+      "platform_evaluate_eve_model_policy_draft",
       expect.objectContaining({
         p_policy_hash: policyHash,
-        ...operatorIdentity,
+        ...sessionScope,
         p_eval_status: "passed",
         p_eval_summary: evaluation,
       }),
@@ -209,15 +262,15 @@ describe("Eve model-policy control", () => {
   });
 
   it.each([
-    ["activate", "activate_eve_model_policy"],
-    ["rollback", "rollback_eve_model_policy"],
-    ["override_budget", "apply_eve_model_budget_override"],
+    ["activate", "platform_activate_eve_model_policy"],
+    ["rollback", "platform_rollback_eve_model_policy"],
+    ["override_budget", "platform_apply_eve_model_budget_override"],
   ] as const)(
-    "records the verified operator on %s",
+    "routes verified operator changes on %s through the operator session RPC",
     async (action, rpcName) => {
       const policyId = "00000000-0000-4000-8000-000000000004";
 
-      const { client: supabaseAdmin, rpc } = policyClient(rpcName, {
+      const { client: sessionClient, rpc } = policyClient(rpcName, {
         data: action === "override_budget" ? policyId : true,
         error: null,
       });
@@ -227,7 +280,7 @@ describe("Eve model-policy control", () => {
         platformOperator: true,
         policyId,
         expectedActivePolicyId: policyId,
-        supabaseAdmin,
+        sessionClient,
       };
 
       const control =
@@ -264,19 +317,24 @@ describe("Eve model-policy control", () => {
 
       await change(true);
       await expect(change(false)).rejects.toMatchObject({ status: 403 });
+
+      const deniedEvent: unknown = expect.objectContaining({
+        action: "model_policy.permission_denied",
+        evidenceSummary: JSON.stringify({
+          attemptedAction: action,
+          requiredPermission: "ai.settings.manage",
+        }),
+      });
+
       expect(denials).toEqual([
         expect.objectContaining({
-          action: "model_policy.permission_denied",
-          tenant_id: auth.tenantId,
-          evidence_summary: JSON.stringify({
-            attemptedAction: action,
-            requiredPermission: "ai.settings.manage",
-          }),
+          p_tenant_id: auth.tenantId,
+          p_event: deniedEvent,
         }),
       ]);
-      expect(rpc).toHaveBeenCalledExactlyOnceWith(
+      expect(rpc).toHaveBeenCalledWith(
         rpcName,
-        expect.objectContaining(operatorIdentity),
+        expect.objectContaining(sessionScope),
       );
     },
   );
@@ -299,8 +357,8 @@ describe("Eve model-policy control", () => {
     };
 
     it("sends the press's identity to the function that applies it once, and answers that identity", async () => {
-      const { client: supabaseAdmin, rpc } = policyClient(
-        "apply_eve_model_budget_override",
+      const { client: sessionClient, rpc } = policyClient(
+        "apply_eve_model_budget_override_for_session",
         {
           data: overrideId,
           error: null,
@@ -314,11 +372,11 @@ describe("Eve model-policy control", () => {
       await expect(
         createEveModelBudgetOverride({
           ...allowance,
-          supabaseAdmin,
+          sessionClient,
         }),
       ).resolves.toBe(overrideId);
       expect(rpc).toHaveBeenCalledExactlyOnceWith(
-        "apply_eve_model_budget_override",
+        "apply_eve_model_budget_override_for_session",
         expect.objectContaining({
           p_override_id: overrideId,
           p_policy_id: allowance.policyId,
@@ -327,15 +385,14 @@ describe("Eve model-policy control", () => {
           p_additional_requests: 10,
           p_additional_usd_micros: 1_000_000,
           p_expires_at: allowance.expiresAt,
-          p_actor_profile_id: auth.profileId,
           p_tenant_id: auth.tenantId,
         }),
       );
     });
 
     it("refuses with a conflict when the identity was already used for other contents, by another person or in another organization", async () => {
-      const { client: supabaseAdmin } = policyClient(
-        "apply_eve_model_budget_override",
+      const { client: sessionClient } = policyClient(
+        "apply_eve_model_budget_override_for_session",
         {
           data: null,
           error: { message: "eve_model_budget_override_identity_reused" },
@@ -349,7 +406,7 @@ describe("Eve model-policy control", () => {
       await expect(
         createEveModelBudgetOverride({
           ...allowance,
-          supabaseAdmin,
+          sessionClient,
         }),
       ).rejects.toMatchObject({
         status: 409,
@@ -360,8 +417,8 @@ describe("Eve model-policy control", () => {
   });
 
   it("fails closed when activation has not passed evaluation", async () => {
-    const { client: supabaseAdmin } = policyClient(
-      "activate_eve_model_policy",
+    const { client: sessionClient } = policyClient(
+      "activate_eve_model_policy_for_session",
       {
         data: null,
         error: { message: "eve_model_policy_eval_required" },
@@ -377,7 +434,7 @@ describe("Eve model-policy control", () => {
         auth,
         policyId: "00000000-0000-4000-8000-000000000004",
         expectedActivePolicyId: null,
-        supabaseAdmin,
+        sessionClient,
       }),
     ).rejects.toMatchObject({
       status: 409,
