@@ -436,6 +436,7 @@ export function summaryOf(view: ReversalView): ReversalAnswer {
             {
               label,
               when: reversalMoment(each.at, timeZone),
+              at: each.at,
               by: PRESSED_STEPS.has(each.step) ? personIn(each, viewer) : null,
             },
           ];

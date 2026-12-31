@@ -485,6 +485,44 @@ describe("#2598 each item of an import reversal that runs", () => {
   });
 });
 
+describe("#2598 the steps of an import reversal", () => {
+  it("keeps two pauses of one minute apart, each with its own moment", async () => {
+    const problems = vi.spyOn(console, "error").mockReturnValue(undefined);
+    const when = "5 March 2027, 4:00 PM Indochina Time";
+
+    current = running(300, {
+      steps: [
+        { label: "Paused", when, at: "2027-03-05T09:00:05.1Z", by: null },
+        { label: "Paused", when, at: "2027-03-05T09:00:35.4Z", by: null },
+        {
+          label: "Stopped the import reversal",
+          when,
+          at: "2027-03-05T09:00:40Z",
+          by: "דנה",
+        },
+      ],
+    });
+    await openReview(server);
+
+    const steps = within(
+      within(section()).getByRole("list", { name: REVERSAL_WORDS.history }),
+    ).getAllByRole("listitem");
+
+    expect(
+      steps.map((step) => [
+        step.textContent,
+        step.querySelector("time")?.getAttribute("datetime"),
+      ]),
+    ).toEqual([
+      [`Paused${when}`, "2027-03-05T09:00:05.1Z"],
+      [`Paused${when}`, "2027-03-05T09:00:35.4Z"],
+      [`דנה: Stopped the import reversal${when}`, "2027-03-05T09:00:40Z"],
+    ]);
+    expect(steps[2]?.querySelector("bdi")?.textContent).toBe("דנה");
+    expect(problems).not.toHaveBeenCalled();
+  });
+});
+
 describe("#2607 the words of a press", () => {
   const all = offering("items", "stop", "resume");
 

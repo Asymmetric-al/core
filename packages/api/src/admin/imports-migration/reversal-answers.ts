@@ -135,7 +135,12 @@ export const reversalAnswer = z.object({
     })
     .nullable(),
   steps: z.array(
-    z.object({ label: z.string(), when: z.string(), by: nullableText }),
+    z.object({
+      label: z.string(),
+      when: z.string(),
+      at: z.string(),
+      by: nullableText,
+    }),
   ),
   offers: z.object({
     prepare: z.boolean(),

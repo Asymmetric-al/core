@@ -162,8 +162,18 @@ export const prepared = (
     expires: EXPIRES,
     counts: countsOf(1200, 2, 30, 12),
     steps: [
-      { label: "Started to prepare", when: "4 March 2027", by: "A colleague" },
-      { label: "Reversal prepared", when: "5 March 2027", by: null },
+      {
+        label: "Started to prepare",
+        when: "4 March 2027",
+        at: "2027-03-04T08:00:00Z",
+        by: "A colleague",
+      },
+      {
+        label: "Reversal prepared",
+        when: "5 March 2027",
+        at: "2027-03-05T08:00:00Z",
+        by: null,
+      },
     ],
     offers: offering("items"),
     ...changes,

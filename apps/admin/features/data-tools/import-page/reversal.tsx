@@ -112,13 +112,18 @@ function Steps({ steps }: Pick<ReversalAnswer, "steps">) {
         {REVERSAL_WORDS.history}
       </h4>
       <ol aria-labelledby={id} className="flex max-w-2xl flex-col gap-2">
-        {steps.map(({ label, when, by }) => (
+        {steps.map(({ label, when, at, by }) => (
           <li
-            key={`${label}/${when}`}
+            key={`${label}/${at}`}
             className="flex flex-col gap-x-3 lg:flex-row lg:justify-between"
           >
-            <span>{by === null ? label : `${by}: ${label}`}</span>
-            <span className="text-muted-foreground">{when}</span>
+            <span className="min-w-0 wrap-anywhere">
+              {by === null ? null : <bdi>{by}</bdi>}
+              {by === null ? label : `: ${label}`}
+            </span>
+            <time dateTime={at} className="text-muted-foreground">
+              {when}
+            </time>
           </li>
         ))}
       </ol>

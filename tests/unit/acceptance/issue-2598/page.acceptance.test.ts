@@ -643,6 +643,7 @@ describe("#2598 who did what", () => {
 
     const { steps } = await w.summary();
 
+    expect(steps.slice(0, 2)).toMatchObject([{ at: at(0) }, { at: at(1) }]);
     expect(steps.map(({ label, by }) => [label, by])).toEqual([
       ["Started to prepare", "You"],
       ["Reversal prepared", null],
