@@ -2463,7 +2463,7 @@ describe.skipIf(!ADMIN_URL)("#2586 an Import reversal is prepared", () => {
       await seed([
         {
           row: 2,
-          effects: [wrote(ANA, "city"), wrote(ANA, "job"), created(ANA)],
+          effects: [wrote(ANA, "city"), wrote(ANA, "job"), created(BEN)],
         },
       ]);
       const { held, units, reversalId } = await first();
@@ -2614,10 +2614,10 @@ describe.skipIf(!ADMIN_URL)("#2586 an Import reversal is prepared", () => {
           effects: [
             created(ANA),
             ...home(HOUSE, [ANA]),
-            wrote(ANA, "city"),
-            wrote(ANA, "job", { after: W1 }),
-            wrote(ANA, "region", { write: W2, after: W1 }),
-            tagged(ANA, W3),
+            wrote(CEM, "city"),
+            wrote(CEM, "job", { after: W1 }),
+            wrote(CEM, "region", { write: W2, after: W1 }),
+            tagged(CEM, W3),
             by(
               {
                 kind: "restriction_added",
@@ -2625,11 +2625,11 @@ describe.skipIf(!ADMIN_URL)("#2586 an Import reversal is prepared", () => {
                 field_key: "no_mail",
                 item_id: BEN,
               },
-              ANA,
+              CEM,
             ),
           ],
         },
-        { row: 3, effects: [wrote(ANA, "region", { after: W2 })] },
+        { row: 3, effects: [wrote(CEM, "region", { after: W2 })] },
       ]);
 
       const { reversalId } = await prepare.publish(revision, {
@@ -2674,12 +2674,12 @@ describe.skipIf(!ADMIN_URL)("#2586 an Import reversal is prepared", () => {
           }) => [no, family, bucket, reason, action, empties, rank, covered],
         ),
       ).toEqual([
-        [1, "people", "now", "last_write", "restore", true, 1, 1],
-        [2, "people", "stays", "edited", null, false, 0, 1],
-        [3, "people", "now", "last_write", "restore", false, 1, 2],
-        [4, "people", "now", "untouched", "archive_household", false, 3, 1],
-        [5, "people", "now", "unused", "remove", false, 1, 1],
-        [6, "people", "now", "untouched", "archive_person", false, 2, 1],
+        [1, "people", "now", "untouched", "archive_household", false, 3, 1],
+        [2, "people", "now", "unused", "remove", false, 1, 1],
+        [3, "people", "now", "untouched", "archive_person", false, 2, 1],
+        [4, "people", "now", "last_write", "restore", true, 1, 1],
+        [5, "people", "stays", "edited", null, false, 0, 1],
+        [6, "people", "now", "last_write", "restore", false, 1, 2],
         [7, "protections", "stays", "never_removed", null, false, 0, 1],
         [8, "people", "now", "last_write", "restore", true, 1, 1],
       ]);
@@ -3342,7 +3342,7 @@ describe.skipIf(!ADMIN_URL)("#2586 an Import reversal is prepared", () => {
             effects: [
               wrote(ANA, "city"),
               wrote(ANA, "job", { after: W }),
-              created(ANA),
+              created(BEN),
             ],
           },
           {

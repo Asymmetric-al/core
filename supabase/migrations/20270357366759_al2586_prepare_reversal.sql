@@ -857,6 +857,9 @@ GRANT EXECUTE ON FUNCTION tenant_guard.reversal_decision(text, text) TO tenant_g
 -- The next corrections behind the last stored item, by person and target. All indexes of the effects
 -- start with the import, and without statistics each looks as cheap as the next. Only one has this
 -- order, so sorting is switched off here.
+--
+-- What the import wrote later on somebody whom it created is part of that person and no correction of its
+-- own, because nobody blanks single values on such a person.
 CREATE FUNCTION tenant_guard.reversal_keys(p_attempt public.imports_migration_import_reversals, p_size integer, OUT records uuid[], OUT targets text[])
  RETURNS record
  LANGUAGE plpgsql
@@ -896,6 +899,16 @@ BEGIN
              AND e.record_id >= v_record
              AND (e.record_id, tenant_guard.reversal_target(e.kind, e.field_key, e.item_id, e.parent_id) COLLATE "C")
                > (v_record, v_target COLLATE "C")
+             AND (e.kind IN ('person_created', 'household_created', 'household_linked', 'restriction_added',
+                             'evidence_kept')
+               OR NOT EXISTS (
+                 SELECT FROM public.imports_migration_import_effects AS c
+                  WHERE c.tenant_id = p_attempt.tenant_id AND c.environment = p_attempt.environment
+                    AND c.import_id = p_attempt.import_id AND c.record_id BETWEEN e.record_id AND e.record_id
+                    AND tenant_guard.reversal_target(c.kind, c.field_key, c.item_id, c.parent_id) COLLATE "C" = 'person'
+                    AND c.write_order <= p_attempt.through_write
+                  ORDER BY c.record_id
+                 OFFSET 0))
            ORDER BY e.record_id, target_key
            LIMIT p_size + 1) AS u) AS k;
 END;
@@ -907,8 +920,9 @@ GRANT EXECUTE ON FUNCTION tenant_guard.reversal_keys(public.imports_migration_im
 
 -- The corrections with these keys, each from all its effects. Repeated writes on one field are read
 -- newest first and only as far as nobody else wrote in between, so that the value put back is the one
--- that stood before this import's unbroken last writes. No answer of this function holds a value, and
--- "earlier" only says at which row and ordinal the values of a correction are stored.
+-- that stood before this import's unbroken last writes. What the import wrote later on a person whom it
+-- created is covered by that person. No answer of this function holds a value, and "earlier" only says at
+-- which row and ordinal the values of a correction are stored.
 CREATE FUNCTION tenant_guard.reversal_units(p_attempt public.imports_migration_import_reversals, p_records uuid[], p_targets text[])
  RETURNS TABLE (place bigint, row_number integer, ordinal smallint, covered integer, before_state text, broken boolean, unit jsonb, earlier jsonb)
  LANGUAGE plpgsql
@@ -926,8 +940,10 @@ BEGIN
     SELECT a.place, a.record_id, a.target_key
       FROM ROWS FROM (pg_catalog.unnest(p_records), pg_catalog.unnest(p_targets))
              WITH ORDINALITY AS a (record_id, target_key, place)
-  ), written AS MATERIALIZED (
-    SELECT e.*
+  ), stored AS MATERIALIZED (
+    SELECT e.*, pg_catalog.bool_or(e.kind = 'person_created') OVER (PARTITION BY e.record_id)
+             AND e.kind NOT IN ('person_created', 'household_created', 'household_linked', 'restriction_added',
+                                'evidence_kept') AS belongs
       FROM (SELECT DISTINCT a.record_id FROM asked AS a) AS r
      CROSS JOIN LATERAL (
         SELECT e.row_number, e.ordinal, e.write_order, e.kind, e.record_id, e.field_key, e.item_id, e.parent_id,
@@ -939,6 +955,11 @@ BEGIN
            AND e.write_order <= p_attempt.through_write
          ORDER BY target_key, e.write_order DESC
         OFFSET 0) AS e
+  ), written AS MATERIALIZED (
+    SELECT s.row_number, s.ordinal, s.write_order, s.record_id, s.field_key, s.item_id, s.parent_id, s.write_id,
+           CASE WHEN s.belongs THEN 'belongs_to_person' ELSE s.kind END AS kind,
+           CASE WHEN s.belongs THEN 'person' ELSE s.target_key END AS target_key
+      FROM stored AS s
   ), effects AS MATERIALIZED (
     SELECT a.place, w.row_number, w.ordinal, w.write_order, w.kind, w.record_id, w.field_key, w.item_id, w.parent_id,
            w.write_id, p.before_state, p.before_write_id,
@@ -953,7 +974,7 @@ BEGIN
          WHERE p.tenant_id = p_attempt.tenant_id AND p.environment = p_attempt.environment
            AND p.import_id = p_attempt.import_id AND p.row_number = w.row_number AND p.ordinal = w.ordinal
          LIMIT 1) AS p ON true
-    WINDOW newest_first AS (PARTITION BY a.place ORDER BY w.write_order DESC)
+    WINDOW newest_first AS (PARTITION BY a.place ORDER BY w.kind = 'belongs_to_person', w.write_order DESC)
   ), grouped AS MATERIALIZED (
     SELECT e.place, pg_catalog.count(*)::integer AS covered,
            pg_catalog.min(e.newest) FILTER (

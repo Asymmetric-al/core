@@ -215,7 +215,7 @@ export const passing = ({
   code: code ?? PASSES.get(target) ?? "unused",
 });
 
-export type Judge = (unit: Unit) => JsonObject;
+export type Judge = (unit: Unit) => JsonObject | Promise<JsonObject>;
 
 const pageSchema = z.object({
   data: z.looseObject({
@@ -324,7 +324,12 @@ export function preparing(world: RealWorld, importId: string) {
   ) => {
     const held = await claim(request, size);
     const { units, has_next: more } = await unitsOf(held);
-    const { data } = recordedSchema.parse(await record(held, units.map(judge)));
+
+    const decisions = await Promise.all(
+      units.map(async (unit) => await judge(unit)),
+    );
+
+    const { data } = recordedSchema.parse(await record(held, decisions));
 
     return { held, units, more, ...data };
   };
