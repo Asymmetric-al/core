@@ -54,6 +54,7 @@ export const REVERSAL_WORDS = {
   stillToDo: "Still to do",
   reversedOrToDo: "Reversed or still to do",
   results: "Results",
+  progress: "Progress of the import reversal",
 } as const;
 
 export const BUCKET_WORDS: Readonly<Record<ReversalBucket, string>> = {

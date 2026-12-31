@@ -358,12 +358,18 @@ const mayHaveSavedMore = ({
   status === "needs_attention" &&
   (partSaved || stopped === "write_not_confirmed");
 
+interface NoticeFacts {
+  readonly mayPrepare: boolean;
+  readonly isReversible: boolean;
+  readonly rowsAreDeleted: boolean;
+  readonly person: string | null;
+  readonly timeZone: string;
+}
+
 function endedNotice(
   record: ImportRecord,
   stopped: OutcomeCode,
-  mayPrepare: boolean,
-  person: string | null,
-  timeZone: string,
+  { mayPrepare, isReversible, person, timeZone }: NoticeFacts,
 ): string {
   const { status, written, filledIn, keptSaved, partSaved } = record;
   const why = whyEnded(record, stopped, person, timeZone);
@@ -397,7 +403,7 @@ function endedNotice(
     written + filledIn + keptSaved > 0 ||
     record.reviewSaved ||
     mayHaveSavedMore(record)
-      ? [ENDED_WORDS.savedStay]
+      ? [ENDED_WORDS.savedStay, ...(isReversible ? [ENDED_WORDS.takeBack] : [])]
       : [];
 
   return [why, ...part, ...stays].join(" ");
@@ -428,10 +434,7 @@ const pickedFor = (
 
 function noticeOf(
   record: ImportRecord,
-  mayPrepare: boolean,
-  rowsAreDeleted: boolean,
-  person: string | null,
-  timeZone: string,
+  facts: NoticeFacts,
 ): string | undefined {
   const { status, stopped } = record;
 
@@ -446,8 +449,8 @@ function noticeOf(
   const said = [
     stopped === undefined || isEveryRowDecided(record)
       ? undefined
-      : endedNotice(record, stopped, mayPrepare, person, timeZone),
-    rowsAreDeleted ? IMPORT_WORDS.rowsDeleted : undefined,
+      : endedNotice(record, stopped, facts),
+    facts.rowsAreDeleted ? IMPORT_WORDS.rowsDeleted : undefined,
   ].filter((sentence) => sentence !== undefined);
 
   return said.length === 0 ? undefined : said.join(" ");
@@ -1795,19 +1798,22 @@ export function createImportQueries({
     asked: {
       readonly filing: boolean | "unfinished" | "authority_lost";
       readonly mayPrepare: boolean;
+      readonly isReversible: boolean;
     },
   ): Promise<string | undefined> => {
     if (record.status === "waiting_to_start") {
       return `${await whyWaiting(caller, record, needs, waitsFor, zone)} ${IMPORT_WORDS.canLeave}`;
     }
 
-    const notice = noticeOf(
-      record,
-      asked.mayPrepare,
-      record.confirmed && asked.mayPrepare && mapping === null,
+    const { mayPrepare, isReversible } = asked;
+
+    const notice = noticeOf(record, {
+      mayPrepare,
+      isReversible,
+      rowsAreDeleted: record.confirmed && mayPrepare && mapping === null,
       person,
-      zone,
-    );
+      timeZone: zone,
+    });
 
     if (asked.filing === false) {
       return notice;
@@ -2737,6 +2743,7 @@ export function createImportQueries({
     const notice = await noticeFor(caller, named, {
       filing,
       mayPrepare: prepares,
+      isReversible: results.reversalHint !== null,
     });
 
     const peopleLink = await peopleLinkFor(caller, found);

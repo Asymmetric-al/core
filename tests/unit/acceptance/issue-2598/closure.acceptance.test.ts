@@ -14,6 +14,8 @@ import { giveLevel } from "../issue-2579/held-review";
 const CLOSED =
   "The import reversal was confirmed. The rows that are left weren't brought in. Start a fresh import for them.";
 
+const TAKE_BACK = "Prepare reversal is the way to take them back.";
+
 const answerSchema = z.record(z.string(), z.json());
 
 const reversibleWorld = async () => {
@@ -47,6 +49,7 @@ describe("#2598 the import whose reversal was confirmed", () => {
     const { world, state } = await reversibleWorld();
     const s = await stoppedWithHeld(world);
     giveLevel(s);
+    await world.finishAt(s.id, s.permissions.ports.now());
     const before = await viewOf(s, s.id);
 
     expect(before).toMatchObject({
@@ -54,6 +57,7 @@ describe("#2598 the import whose reversal was confirmed", () => {
       resume: { remaining: 2 },
       reviewDeadline: expect.any(String) as unknown,
       reviewsHeld: true,
+      reversalHint: "in 30 days",
     });
     expect(before.notice ?? "").not.toContain(CLOSED);
 
@@ -62,14 +66,22 @@ describe("#2598 the import whose reversal was confirmed", () => {
 
     expect(after).not.toHaveProperty("resume.remaining");
     expect(after).not.toHaveProperty("reviewsHeld");
-    expect(after.reviewDeadline).toBeNull();
-    expect(after.notice).toBe([before.notice, CLOSED].join(" ").trim());
+    expect(after).toMatchObject({
+      reviewDeadline: null,
+      reversalDeadline: before.reversalDeadline,
+      reversalHint: null,
+    });
+    expect(before.notice).toContain(TAKE_BACK);
+    expect(after.notice).toBe(
+      `${before.notice?.replace(` ${TAKE_BACK}`, "") ?? ""} ${CLOSED}`,
+    );
   });
 
   it("says so for held rows alone, and changes nothing else about the import", async () => {
     const { world, state } = await reversibleWorld();
     const s = await finishedWithHeld(world);
     giveLevel(s);
+    await world.finishAt(s.id, s.permissions.ports.now());
 
     const { reviewsHeld, reviewDeadline, notice, ...before } = await viewOf(
       s,
@@ -86,6 +98,7 @@ describe("#2598 the import whose reversal was confirmed", () => {
     await expect(viewOf(s, s.id)).resolves.toEqual({
       ...before,
       reviewDeadline: null,
+      reversalHint: null,
       notice: [notice, CLOSED].join(" ").trim(),
     });
   });

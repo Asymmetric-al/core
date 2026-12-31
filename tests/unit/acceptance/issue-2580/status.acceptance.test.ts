@@ -1,3 +1,5 @@
+import { randomUUID } from "node:crypto";
+
 import { requestScopeOf } from "@asym/auth/context";
 import type { AuthContext } from "@asym/auth/context";
 import { requestScopeHeaders } from "@asym/database/request-scope-headers";
@@ -25,6 +27,7 @@ import { turnOn } from "../issue-2557/harness";
 import { confirmedImport } from "../issue-2557/job-scenarios";
 import type { Confirmed } from "../issue-2557/job-scenarios";
 import { memoryWorld } from "../issue-2557/memory-world";
+import { projectionWorld, restored } from "../issue-2589/projection-world";
 import { repositorySources } from "../shared/phase-30-sources";
 
 interface Person {
@@ -120,7 +123,11 @@ const seenBy = async (person: Person) => {
 const refusedTo = async (person: Person) =>
   refusalBody.parse(await (await ask(person)).json()).code;
 
-const streamedTo = async (person: Person, importId = c.id) =>
+const streamedTo = async (
+  person: Person,
+  importId = c.id,
+  ports: Partial<Parameters<typeof importStatusReader>[1]> = {},
+) =>
   await importStatusReader(
     async () =>
       await Promise.resolve(
@@ -131,7 +138,8 @@ const streamedTo = async (person: Person, importId = c.id) =>
           },
         }),
       ),
-    c.permissions.ports,
+    { ...ports, access: c.permissions.ports },
+    { assignmentId: person.assignmentId, userId: person.userId },
   )(accessSubject(person), importId);
 
 const open = async () => {
@@ -325,6 +333,27 @@ describe("#2580 the status that comes with the page", () => {
     await expect(streamedTo(ana)).resolves.toEqual({
       status: { code: "done", label: "Done" },
       progress: "3 of 3 rows finished",
+    });
+  });
+
+  it("#2607 brings the second label along, and does without it when it can't be read", async () => {
+    const reversal = projectionWorld({ importId: c.id, tenantId });
+    const { people: correction, openReversal } = reversal.ports;
+    const ports = { people: correction, openReversal };
+    reversal.confirmed([restored(randomUUID())]);
+
+    await expect(streamedTo(people.ana, c.id, ports)).resolves.toEqual({
+      status: { code: "importing", label: "Importing" },
+      progress: "Saving 0 of 3 rows",
+      reversalLabel: { code: "reversing", label: "Reversing" },
+    });
+
+    await expect(streamedTo(people.cara, c.id, ports)).resolves.toBeNull();
+
+    reversal.state.failing = "read_import_reversals";
+    await expect(streamedTo(people.ana, c.id, ports)).resolves.toEqual({
+      status: { code: "importing", label: "Importing" },
+      progress: "Saving 0 of 3 rows",
     });
   });
 

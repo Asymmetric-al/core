@@ -201,6 +201,13 @@ const doneIn = (items: readonly Stored[]) => {
   };
 };
 
+const versionsSchema = z.object({
+  version: z.number(),
+  stop_version: z.number().nullable(),
+});
+
+const pressedSchema = z.object({ p_expected_version: z.number() });
+
 const askedSchema = z.object({
   p_version: z.number(),
   p_bucket: z.string().nullable(),
@@ -232,6 +239,7 @@ export function projectionWorld({
   const doubles = ownerDoubles();
   const calls: { readonly name: string; readonly args: JsonObject }[] = [];
 
+  let stored: readonly Stored[] = [];
   let lines: readonly ReturnType<typeof lineOf>[] = [];
   let current = 1;
 
@@ -291,6 +299,7 @@ export function projectionWorld({
     changes: JsonObject,
   ): JsonObject => {
     current = version;
+    stored = items;
     lines = items.map((item, index) => lineOf(item, randomUUID(), index));
 
     return {
@@ -315,6 +324,58 @@ export function projectionWorld({
       final_counts: null,
       steps: [],
       ...changes,
+    };
+  };
+
+  const confirmed = (
+    items: readonly Stored[],
+    changes: JsonObject = {},
+    version = 6,
+  ) => {
+    const { final_counts: ended, ...done } = doneIn(items);
+    const { state: now = "running" } = changes;
+    const isAtWork = now === "running" || now === "stopping";
+
+    state.attempt = attempted(items, version, {
+      state: now,
+      stop_version: 3,
+      confirmed_at: "2027-03-04T08:30:00.000000Z",
+      schedule: now === "running" ? "active" : null,
+      counts: countsOf(items),
+      final_counts: isAtWork ? null : ended,
+      ...done,
+      ...changes,
+    });
+  };
+
+  const pressed = (
+    outcome: "recorded" | "resumed" | "stopped",
+    args: JsonObject,
+  ): Json => {
+    const isStop = outcome === "stopped";
+    const asked = pressedSchema.parse(args).p_expected_version;
+    const { version, stop_version: stop } = versionsSchema.parse(state.attempt);
+
+    if (asked !== (isStop ? stop : version)) {
+      return { outcome: "changed_elsewhere", tenant_id: tenantId };
+    }
+
+    const next = version + 1;
+
+    confirmed(
+      stored,
+      isStop
+        ? { state: "stopping", stop_version: stop }
+        : { stop_version: next },
+      next,
+    );
+
+    return {
+      outcome,
+      tenant_id: tenantId,
+      reversal_id: reversalId,
+      version: next,
+      ...(!isStop && { generation: 2, request_id: randomUUID() }),
     };
   };
 
@@ -362,6 +423,18 @@ export function projectionWorld({
         };
       }
 
+      case "confirm_import_reversal": {
+        return pressed("recorded", args);
+      }
+
+      case "stop_import_reversal": {
+        return pressed("stopped", args);
+      }
+
+      case "resume_import_reversal": {
+        return pressed("resumed", args);
+      }
+
       case "read_data_imports": {
         return {
           outcome: "found",
@@ -383,6 +456,7 @@ export function projectionWorld({
             row_count: 2,
             outcomes: null,
             reversal_deadline: DEADLINE,
+            reversal_confirmed: (state.attempt?.confirmed_at ?? null) !== null,
           })),
         };
       }
@@ -428,6 +502,14 @@ export function projectionWorld({
 
   const subject = { tenantId: identifier(tenantId), personId };
   const said: string[] = [];
+
+  const wholeList = async () =>
+    listAnswer.parse(
+      await createImportsList(ports).read(
+        { subject, client, assignment },
+        wantedIn(new URLSearchParams()),
+      ),
+    );
 
   const asked = (address: string) => ({
     subject,
@@ -492,26 +574,7 @@ export function projectionWorld({
         ...changes,
       });
     },
-    confirmed: (
-      items: readonly Stored[],
-      changes: JsonObject = {},
-      version = 6,
-    ) => {
-      const { final_counts: ended, ...done } = doneIn(items);
-      const { state: now = "running" } = changes;
-      const isAtWork = now === "running" || now === "stopping";
-
-      state.attempt = attempted(items, version, {
-        state: now,
-        stop_version: 3,
-        confirmed_at: "2027-03-04T08:30:00.000000Z",
-        schedule: now === "running" ? "active" : null,
-        counts: countsOf(items),
-        final_counts: isAtWork ? null : ended,
-        ...done,
-        ...changes,
-      });
-    },
+    confirmed,
     summary: async (id: string = importId) =>
       await read(reversalAnswer, handlers.reversal(asked(`${id}/reversal`))),
     items: async (query: ItemFilters = {}, id: string = importId) =>
@@ -527,13 +590,12 @@ export function projectionWorld({
           ),
         ),
       ),
-    list: async () =>
-      listAnswer.parse(
-        await createImportsList(ports).read(
-          { subject, client, assignment },
-          wantedIn(new URLSearchParams()),
-        ),
-      ).imports,
+    wholeList,
+    list: async () => {
+      const { imports } = await wholeList();
+
+      return imports;
+    },
   };
 }
 

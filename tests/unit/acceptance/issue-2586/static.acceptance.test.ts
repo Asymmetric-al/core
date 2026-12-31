@@ -70,14 +70,22 @@ describe("#2586 preparing an Import reversal", () => {
       .flatMap(([file, text]) => (pattern.test(text) ? [file] : []))
       .toSorted();
 
-  it("is reached from Mission Control only", () => {
-    expect(reading(/\bprepareReversal\b/)).toEqual([
-      "apps/admin/app/api/admin/data-tools/imports/[importId]/reversal/prepare/route.ts",
+  it.each([
+    { button: "prepare", pattern: /\bprepareReversal\b/ },
+    { button: "confirm", pattern: /\bconfirmReversal\b/ },
+    { button: "stop", pattern: /\bstopReversal\b/ },
+    { button: "resume", pattern: /\bresumeReversal\b/ },
+  ])("is reached from Mission Control only: $button", ({ button, pattern }) => {
+    expect(reading(pattern)).toEqual([
+      `apps/admin/app/api/admin/data-tools/imports/[importId]/reversal/${button}/route.ts`,
       "apps/admin/features/data-tools/import-page/import-api.ts",
-      "apps/admin/features/data-tools/import-page/reversal.tsx",
+      "apps/admin/features/data-tools/import-page/reversal-press.tsx",
       `${DOMAIN}import-handlers.ts`,
       `${DOMAIN}import-routes.ts`,
     ]);
+  });
+
+  it("has its commands made in one place", () => {
     expect(reading(/\bcreateReversalCommands\b/)).toEqual([
       `${DOMAIN}import-handlers.ts`,
       `${DOMAIN}reversal-commands.ts`,

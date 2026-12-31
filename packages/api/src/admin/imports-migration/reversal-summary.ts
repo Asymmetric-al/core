@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import { reversalOf } from "./import-list-words";
 import { reversalMoment } from "./import-words";
 import type {
   ReversalAnswer,
@@ -282,6 +283,7 @@ export interface ReversalView {
   readonly press: ReversalPress | undefined;
   readonly barrier: string | undefined;
   readonly timeZone: string;
+  readonly now: Date;
   readonly routes: FamilyRoutes;
 }
 
@@ -382,7 +384,7 @@ const IS_CONFIRMED: Readonly<Record<ReversalAnswer["state"], boolean>> = {
 };
 
 export function summaryOf(view: ReversalView): ReversalAnswer {
-  const { stored, opened, standing, viewer, press, timeZone } = view;
+  const { stored, opened, standing, viewer, press, timeZone, now } = view;
   const { state } = standing;
   const isPrepared = state === "prepared";
   const isConfirmed = IS_CONFIRMED[state];
@@ -390,8 +392,12 @@ export function summaryOf(view: ReversalView): ReversalAnswer {
 
   const counts = isPrepared || isConfirmed ? (stored?.counts ?? null) : null;
 
-  const deadline =
-    opened.deadline === null ? null : reversalMoment(opened.deadline, timeZone);
+  const { reversalDeadline: deadline, reversalHint: hint } = reversalOf(
+    opened.deadline,
+    timeZone,
+    now,
+    isConfirmed,
+  );
 
   return {
     state,
@@ -416,6 +422,7 @@ export function summaryOf(view: ReversalView): ReversalAnswer {
         ? reversalMoment(stored.expires_at, timeZone)
         : null,
     deadline,
+    hint,
     counts:
       counts === null
         ? null

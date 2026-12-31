@@ -1205,7 +1205,7 @@ interface ImportProps {
   onHidden?: () => void;
 }
 
-function PreparedLabel({
+function SecondLabel({
   importId,
   hidden,
   enabled,
@@ -1216,9 +1216,7 @@ function PreparedLabel({
 }) {
   const { shown } = useReversal(importId, hidden, enabled);
 
-  return shown?.state === "prepared" && shown.label !== null ? (
-    <ReversalBadge label={shown.label} />
-  ) : null;
+  return <ReversalBadge label={shown?.label} />;
 }
 
 function clearImport(
@@ -1381,7 +1379,7 @@ function CurrentImport({
       <div className="flex flex-wrap gap-2">
         <Badge variant="outline">{view.kind}</Badge>
         <StatusBadge status={view.status} />
-        <PreparedLabel
+        <SecondLabel
           importId={importId}
           hidden={hidden}
           enabled={showsReversal(view)}

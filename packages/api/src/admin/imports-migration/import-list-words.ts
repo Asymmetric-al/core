@@ -233,7 +233,12 @@ export const changedWhen = (
     ? `at ${formatIn(moment, timeZone, CLOCK)}`
     : `on ${momentIn(moment, timeZone)}`;
 
-function reversalOf(deadline: string | null, timeZone: string, now: Date) {
+export function reversalOf(
+  deadline: string | null,
+  timeZone: string,
+  now: Date,
+  isConfirmed: boolean,
+) {
   if (deadline === null) {
     return { reversalDeadline: null, reversalHint: null };
   }
@@ -242,7 +247,8 @@ function reversalOf(deadline: string | null, timeZone: string, now: Date) {
 
   return {
     reversalDeadline: reversalMoment(deadline, timeZone),
-    reversalHint: due > now ? relativeDue(due, now, timeZone) : null,
+    reversalHint:
+      due > now && !isConfirmed ? relativeDue(due, now, timeZone) : null,
   };
 }
 
@@ -251,10 +257,12 @@ export const resultOf = (
     outcomes,
     finished_at: finished,
     reversal_deadline: deadline,
+    reversal_confirmed: isReversed = false,
   }: {
     outcomes: Record<string, number> | null;
     finished_at?: string | null | undefined;
     reversal_deadline: string | null;
+    reversal_confirmed?: boolean | undefined;
   },
   timeZone: string,
   now: Date,
@@ -272,5 +280,5 @@ export const resultOf = (
       return counted === 0 ? [] : [{ code, label, count: counted }];
     }),
   ],
-  ...reversalOf(deadline, timeZone, now),
+  ...reversalOf(deadline, timeZone, now, isReversed),
 });

@@ -1,8 +1,5 @@
 import { PAGE_WORDS } from "@asym/api/admin/imports-migration/import-words";
-import type {
-  PreparedReversalAnswer,
-  ReversalAnswer,
-} from "@asym/api/admin/imports-migration/reversal-answers";
+import type { ReversalAnswer } from "@asym/api/admin/imports-migration/reversal-answers";
 import {
   emptiesAgain,
   itemsIn,
@@ -10,21 +7,29 @@ import {
   REVERSAL_WORDS,
 } from "@asym/api/admin/imports-migration/reversal-words";
 import { useStatusAnnouncer } from "@asym/ui/components/primitives/status-announcer";
-import { Button } from "@asym/ui/components/shadcn/button";
 import { DataTableResponsive } from "@asym/ui/components/shadcn/data-table";
 import type { ColumnDef } from "@asym/ui/components/shadcn/data-table";
 import { Skeleton } from "@asym/ui/components/shadcn/skeleton";
-import { useQueryClient } from "@tanstack/react-query";
-import { useCallback, useEffect, useId, useRef } from "react";
-import type { ReactNode, Ref } from "react";
+import { useCallback, useEffect, useEffectEvent, useId, useRef } from "react";
+import type { ReactNode } from "react";
 
 import { useSight } from "./hidden-values";
-import { prepareReversal, refusalOf } from "./import-api";
+import { refusalOf } from "./import-api";
 import { Notice, Problem, TryAgain } from "./parts";
 import { ReversalItems } from "./reversal-items";
+import { ReversalPress } from "./reversal-press";
+import {
+  hasNothingToReverse,
+  isAtWork,
+  momentOf,
+  ReversalDeadline,
+  ReversalStanding,
+  sayingOf,
+} from "./reversal-standing";
 import { PLAIN_TABLE } from "./row-values";
-import { changeProblem, useImportChange } from "./use-import-change";
 import { useReversal } from "./use-reversal";
+
+import { runDetached } from "@/lib/detached";
 
 type Counted = NonNullable<ReversalAnswer["counts"]>;
 
@@ -98,9 +103,6 @@ function CountedGroup({
   );
 }
 
-const hasNothingToReverse = ({ groups }: Counted) =>
-  groups.every(({ bucket, count }) => bucket === "stays" || count === 0);
-
 function Steps({ steps }: Pick<ReversalAnswer, "steps">) {
   const id = useId();
 
@@ -124,138 +126,54 @@ function Steps({ steps }: Pick<ReversalAnswer, "steps">) {
   );
 }
 
-function sayingOf({ state, problem, counts }: ReversalAnswer): string {
-  if (problem !== null) {
-    return `${problem.happened} ${problem.nextStep}`;
-  }
-
-  if (state === "preparing") {
-    return `${REVERSAL_WORDS.preparing} ${REVERSAL_WORDS.canLeave}`;
-  }
-
-  if (counts === null) {
-    return "";
-  }
-
-  return [
-    `${REVERSAL_WORDS.prepared}.`,
-    ...(hasNothingToReverse(counts) ? [REVERSAL_WORDS.nothing] : []),
-    ...counts.groups.map(({ label, count }) => `${label}: ${itemsIn(count)}.`),
-  ].join(" ");
-}
-
-interface ReversalProps {
+interface SectionProps {
   readonly importId: string;
   readonly hidden: boolean;
-  readonly refresh: () => Promise<void>;
-}
-
-interface ShownProps extends ReversalProps {
   readonly shown: ReversalAnswer;
   readonly reread: () => Promise<object>;
+  readonly refresh: () => Promise<void>;
+  readonly afterRefusal: () => Promise<void>;
 }
 
-function ReversalActions({
-  importId,
-  shown: { state, revision, reversalId, version, offers, problem },
-  reread,
-  refresh,
-  message,
-}: ShownProps & { message: Ref<HTMLDivElement> }) {
-  const client = useQueryClient();
+const NOTHING = (
+  <div className="max-w-2xl">
+    <Notice
+      title={REVERSAL_WORDS.nothing}
+      nextStep={REVERSAL_WORDS.correctPeople}
+    />
+  </div>
+);
 
-  const { mutate, isPending, error } = useImportChange<PreparedReversalAnswer>({
-    importId,
-    onSaved: async () => {
-      await reread();
-      await client.invalidateQueries({
-        queryKey: ["data-tools", "imports-list"],
-      });
-    },
-    onOutOfDate: refresh,
-  });
-
-  const canStart = state === "none" || state === "closed";
-  const tells = canStart && (problem === null || offers.prepare);
-
-  return (
-    <>
-      {tells ? (
-        <div className="max-w-2xl empty:hidden">
-          <Problem
-            ref={message}
-            error={error}
-            otherwise={changeProblem(error)}
-          />
-        </div>
-      ) : null}
-      {offers.prepare && revision !== null ? (
-        <div className="flex flex-col items-start gap-2">
-          <p className="text-sm text-muted-foreground">
-            {REVERSAL_WORDS.about}
-          </p>
-          <Button
-            type="button"
-            variant="outline"
-            disabled={isPending}
-            focusableWhenDisabled
-            onClick={() => {
-              mutate({
-                refreshOnRefusal: true,
-                same: `reversal/${revision}/${reversalId}/${version}`,
-                carryOut: async (operationId) =>
-                  await prepareReversal({
-                    importId,
-                    operationId: operationId(0),
-                    expectedRevision: revision,
-                  }),
-              });
-            }}
-          >
-            {isPending ? REVERSAL_WORDS.preparing : REVERSAL_WORDS.prepare}
-          </Button>
-        </div>
-      ) : null}
-    </>
-  );
-}
-
-function Prepared({
+function Counts({
   importId,
   hidden,
   shown,
   reread,
   refresh,
   counts,
-}: ShownProps & { readonly counts: Counted }) {
-  const { reversalId, version, expires, offers, valuesHidden } = shown;
+}: SectionProps & { readonly counts: Counted }) {
+  const { state, reversalId, version, stopVersion, offers, valuesHidden } =
+    shown;
+
+  const isPrepared = state === "prepared";
+  const listed = stopVersion ?? version;
 
   return (
     <>
-      {expires === null ? null : (
-        <p className="text-sm">{pageExpires(expires)}</p>
-      )}
-      {hasNothingToReverse(counts) ? (
-        <div className="max-w-2xl">
-          <Notice
-            title={REVERSAL_WORDS.nothing}
-            nextStep={REVERSAL_WORDS.correctPeople}
-          />
-        </div>
-      ) : null}
+      {isPrepared && hasNothingToReverse(counts) ? NOTHING : null}
       <div className="grid gap-6 lg:grid-cols-3">
         {counts.groups.map((group) => (
           <CountedGroup
             key={group.bucket}
             group={group}
-            empties={counts.empties}
+            empties={isPrepared ? counts.empties : 0}
           />
         ))}
       </div>
       {offers.items &&
       counts.total > 0 &&
       reversalId !== null &&
-      version !== null ? (
+      listed !== null ? (
         <ReversalItems
           key={reversalId}
           importId={importId}
@@ -265,23 +183,41 @@ function Prepared({
           withheld={valuesHidden === true}
           groups={counts.groups}
           reversalId={reversalId}
-          version={version}
+          version={listed}
+          stage={isAtWork(shown) ? "at_work" : state}
         />
       ) : null}
     </>
   );
 }
 
-function ReversalSection(props: ShownProps) {
-  const { importId, hidden, shown, refresh } = props;
-  const { state, problem, counts, offers } = shown;
-  const id = useId();
+function useSayMoments(shown: ReversalAnswer) {
   const announce = useStatusAnnouncer();
+  const moment = momentOf(shown);
+  const said = useRef(moment);
+
+  const say = useEffectEvent(() => {
+    announce("");
+    announce(sayingOf(shown));
+  });
+
+  useEffect(() => {
+    if (said.current !== moment) {
+      said.current = moment;
+      say();
+    }
+  }, [moment]);
+}
+
+function ReversalSection(props: SectionProps) {
+  const { importId, hidden, shown, reread, refresh, afterRefusal } = props;
+  const { state, counts, expires } = shown;
+  const id = useId();
   const title = useRef<HTMLHeadingElement>(null);
   const message = useRef<HTMLDivElement>(null);
   const hasFocus = useRef(false);
-  const saying = sayingOf(shown);
-  const said = useRef(saying);
+
+  useSayMoments(shown);
 
   useSight({
     importId,
@@ -291,18 +227,23 @@ function ReversalSection(props: ShownProps) {
   });
 
   useEffect(() => {
-    if (said.current !== saying) {
-      said.current = saying;
-      announce("");
-      announce(saying);
-    }
-  }, [announce, saying]);
-
-  useEffect(() => {
     if (hasFocus.current && document.activeElement === document.body) {
       (message.current ?? title.current)?.focus();
     }
   });
+
+  const press = (
+    <ReversalPress
+      key={state}
+      importId={importId}
+      shown={shown}
+      reread={reread}
+      afterRefusal={afterRefusal}
+      message={message}
+    />
+  );
+
+  const isPrepared = state === "prepared";
 
   return (
     <section
@@ -323,21 +264,13 @@ function ReversalSection(props: ShownProps) {
       >
         {REVERSAL_WORDS.title}
       </h3>
-      {problem === null ? null : (
-        <div className="max-w-2xl">
-          <Notice title={problem.happened} nextStep={problem.nextStep} />
-        </div>
-      )}
-      {state === "preparing" ? (
-        <p className="text-sm">
-          {REVERSAL_WORDS.preparing} {REVERSAL_WORDS.canLeave}
-        </p>
+      <ReversalStanding shown={shown} />
+      {isPrepared && expires !== null ? (
+        <p className="text-sm">{pageExpires(expires)}</p>
       ) : null}
-      {state === "none" && !offers.prepare ? (
-        <p className="text-sm">{REVERSAL_WORDS.notPrepared}</p>
-      ) : null}
-      {counts === null ? null : <Prepared {...props} counts={counts} />}
-      <ReversalActions {...props} message={message} />
+      {isPrepared ? null : press}
+      {counts === null ? null : <Counts {...props} counts={counts} />}
+      {isPrepared ? press : null}
       <Steps steps={shown.steps} />
     </section>
   );
@@ -361,8 +294,29 @@ function NotRefreshed({
   );
 }
 
-export function ImportReversal({ importId, hidden, refresh }: ReversalProps) {
+export function ImportReversal({
+  importId,
+  hidden,
+  refresh,
+}: Pick<SectionProps, "importId" | "hidden" | "refresh">) {
   const { found, shown } = useReversal(importId, hidden, true);
+  const state = shown?.state;
+  const known = useRef(state);
+
+  const readImport = useEffectEvent(() => {
+    runDetached(refresh());
+  });
+
+  useEffect(() => {
+    if (state !== undefined && known.current !== state) {
+      const isFirst = known.current === undefined;
+      known.current = state;
+
+      if (!isFirst) {
+        readImport();
+      }
+    }
+  }, [state]);
 
   if (found.isPending) {
     return <Loading />;
@@ -389,6 +343,7 @@ export function ImportReversal({ importId, hidden, refresh }: ReversalProps) {
         shown={shown}
         reread={found.refetch}
         refresh={refresh}
+        afterRefusal={refresh}
       />
     </div>
   );
@@ -408,6 +363,10 @@ export function ReversalAlone({
   const { found, shown } = useReversal(importId, hidden, true);
   const { refetch } = found;
 
+  const readAgain = useCallback(async () => {
+    await refetch();
+  }, [refetch]);
+
   const refresh = useCallback(async () => {
     onHidden?.();
     await refetch();
@@ -420,12 +379,16 @@ export function ReversalAlone({
   return shown === undefined ? (
     children
   ) : (
-    <ReversalSection
-      importId={importId}
-      hidden={hidden}
-      shown={shown}
-      reread={refetch}
-      refresh={refresh}
-    />
+    <div className="flex flex-col gap-6">
+      <ReversalDeadline deadline={shown.deadline} hint={shown.hint} />
+      <ReversalSection
+        importId={importId}
+        hidden={hidden}
+        shown={shown}
+        reread={refetch}
+        refresh={refresh}
+        afterRefusal={readAgain}
+      />
+    </div>
   );
 }

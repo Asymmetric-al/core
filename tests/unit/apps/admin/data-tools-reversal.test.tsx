@@ -1,25 +1,13 @@
 // @vitest-environment jsdom
 
-import {
-  act,
-  cleanup,
-  fireEvent,
-  render,
-  screen,
-  within,
-} from "@testing-library/react";
+import { cleanup, fireEvent, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { ImportPage } from "../../../../apps/admin/features/data-tools/import-page/import-page";
-import { QueryClientProvider } from "../../../../apps/admin/node_modules/@tanstack/react-query/build/modern/index.js";
-import { NuqsTestingAdapter } from "../../../../apps/admin/node_modules/nuqs/dist/adapters/testing.js";
-import type { ImportAnswer } from "../../../../packages/api/src/admin/imports-migration/import-answers";
 import { PAGE_WORDS } from "../../../../packages/api/src/admin/imports-migration/import-words";
 import { OUTCOMES } from "../../../../packages/api/src/admin/imports-migration/outcome-codes";
 import type {
   ReversalAnswer,
   ReversalItem,
-  ReversalItemsAnswer,
 } from "../../../../packages/api/src/admin/imports-migration/reversal-answers";
 import {
   CLOSED_CODES,
@@ -30,9 +18,7 @@ import { getQueryClient } from "../../../../packages/database/providers/query-cl
 import {
   answer,
   button,
-  ID,
   importWith,
-  NO_OUTCOMES,
   openReview,
   pass,
   press,
@@ -41,157 +27,27 @@ import {
   reviewServer,
 } from "./review-page-fixture";
 import type { ReviewServer } from "./review-page-fixture";
+import {
+  comeBack,
+  countsOf,
+  EXPIRES,
+  finished,
+  itemOf,
+  itemsPage,
+  mountPage,
+  offering,
+  onPhone,
+  part,
+  prepared,
+  preparing,
+  region,
+  REVERSAL,
+  shownText,
+  summary,
+  UNTIL,
+} from "./reversal-page-fixture";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
-
-const REVERSAL = "3f0c6f5e-1111-4a0a-8d0e-0c8b6c1f2a22";
-const UNTIL = "31 March 2027, 5:00 AM Indochina Time";
-const EXPIRES = "5 March 2027, 4:00 PM Indochina Time";
-
-const finished = (changes: Partial<ImportAnswer> = {}): ImportAnswer =>
-  importWith(
-    { new: 4 },
-    {
-      confirmed: true,
-      status: { code: "done", label: "Done" },
-      outcomes: { ...NO_OUTCOMES, written: 4 },
-      reversal: true,
-      ...changes,
-    },
-  );
-
-const summary = (changes: Partial<ReversalAnswer> = {}): ReversalAnswer => ({
-  state: "none",
-  label: null,
-  problem: null,
-  reversalId: null,
-  version: null,
-  revision: 7,
-  expires: null,
-  deadline: UNTIL,
-  counts: null,
-  steps: [],
-  offers: { prepare: true, items: false },
-  ...changes,
-});
-
-type Families = NonNullable<
-  ReversalAnswer["counts"]
->["groups"][number]["families"];
-
-const people = (count: number | null): Families[number] => ({
-  family: "people",
-  label: "People",
-  count,
-  reasons: [
-    { reason: "edited", label: "Someone changed this after the import." },
-    { reason: "erased", label: "Erased since." },
-  ],
-});
-
-const batches = (count: number): Families[number] => ({
-  family: "gift_batches",
-  label: "Gifts",
-  count,
-  reasons: [
-    { reason: "batch", label: "These gifts are corrected in Contributions." },
-  ],
-});
-
-const protections: Families[number] = {
-  family: "protections",
-  label: "Restrictions and opt-outs",
-  count: null,
-  reasons: [
-    {
-      reason: "never_removed",
-      label: "We never remove restrictions or opt-outs.",
-    },
-  ],
-};
-
-const countsOf = (now: number, owner: number, stays: number, empties = 0) => ({
-  total: now + owner + stays,
-  empties,
-  groups: [
-    {
-      bucket: "now" as const,
-      label: "Can be reversed now",
-      count: now,
-      families: [people(now)],
-    },
-    {
-      bucket: "owner" as const,
-      label: "Needs its owner's correction",
-      count: owner,
-      families: [batches(owner)],
-    },
-    {
-      bucket: "stays" as const,
-      label: "Stays as it is",
-      count: stays,
-      families: stays === 0 ? [people(0)] : [people(null), protections],
-    },
-  ],
-});
-
-const prepared = (changes: Partial<ReversalAnswer> = {}): ReversalAnswer =>
-  summary({
-    state: "prepared",
-    label: "Reversal prepared",
-    reversalId: REVERSAL,
-    version: 2,
-    expires: EXPIRES,
-    counts: countsOf(1200, 2, 30, 12),
-    steps: [
-      { label: "Started to prepare", when: "4 March 2027", by: "A colleague" },
-      { label: "Reversal prepared", when: "5 March 2027", by: null },
-    ],
-    offers: { prepare: false, items: true },
-    ...changes,
-  });
-
-const preparing = () =>
-  summary({
-    state: "preparing",
-    label: "Preparing the import reversal…",
-    reversalId: REVERSAL,
-    version: 1,
-    offers: { prepare: false, items: false },
-  });
-
-const itemOf = (
-  record: string | null,
-  changes: Partial<ReversalItem> = {},
-): ReversalItem => ({
-  bucket: "now",
-  record,
-  change: "First name",
-  happens: "Goes back to what it was before the import",
-  reason: "Nobody changed this after the import.",
-  link: null,
-  tryAgain: false,
-  ...changes,
-});
-
-const itemsPage = (
-  rows: readonly ReversalItem[],
-  changes: Partial<ReversalItemsAnswer> = {},
-): ReversalItemsAnswer => ({ rows: [...rows], nextAfterRow: null, ...changes });
-
-const region = (name: string) => screen.getByRole("region", { name });
-
-const part = (name: string): HTMLElement => {
-  const found = screen.getByRole("heading", { name }).parentElement;
-
-  if (!found?.parentElement) {
-    throw new Error(`${name} has no part of its own.`);
-  }
-
-  return found.parentElement;
-};
-
-const shownText = () => document.body.textContent ?? "";
 
 const remembered = () =>
   JSON.stringify(
@@ -200,13 +56,6 @@ const remembered = () =>
       .getAll()
       .map(({ state }) => state.data),
   );
-
-const comeBack = async () => {
-  act(() => {
-    document.dispatchEvent(new Event("visibilitychange", { bubbles: true }));
-  });
-  await pass();
-};
 
 const choose = async (label: string, option: string) => {
   const trigger = screen.getByRole("combobox", { name: label });
@@ -220,31 +69,7 @@ const choose = async (label: string, option: string) => {
   await pass(500);
 };
 
-const mountPage = async (hidden = false) => {
-  const client = getQueryClient();
-  client.clear();
-  render(
-    <NuqsTestingAdapter hasMemory>
-      <QueryClientProvider client={client}>
-        <ImportPage importId={ID} hidden={hidden} name="Spring letters" />
-      </QueryClientProvider>
-    </NuqsTestingAdapter>,
-  );
-  await pass();
-};
-
 let server: ReviewServer;
-
-const onPhone = (isPhone: boolean) => {
-  vi.stubGlobal("matchMedia", (query: string) =>
-    Object.assign(new EventTarget(), {
-      matches: isPhone && query.includes("max-width"),
-      media: query,
-      addListener: () => undefined,
-      removeListener: () => undefined,
-    }),
-  );
-};
 
 const shows = (reversal: ReversalAnswer) => {
   server.on("GET reversal", () => answer(reversal));
@@ -281,7 +106,7 @@ describe("#2589 the page of an Import reversal", () => {
   });
 
   it("says nothing when nobody prepared one and this person can't", async () => {
-    shows(summary({ offers: { prepare: false, items: false } }));
+    shows(summary({ offers: offering() }));
     await openReview(server);
 
     expect(
@@ -357,7 +182,7 @@ describe("#2589 the page of an Import reversal", () => {
         summary({
           state: "closed",
           problem,
-          offers: { prepare, items: false },
+          offers: prepare ? offering("prepare") : offering(),
         }),
       );
       await openReview(server);
@@ -486,6 +311,7 @@ describe("#2589 the itemised results", () => {
   it("leads to the owner's tool, and tries again while its owner doesn't answer", async () => {
     const owned = {
       bucket: "owner" as const,
+      group: "Needs its owner's correction",
       change: "Gifts",
       happens: "Needs its owner's correction",
       reason: "These gifts are corrected in Contributions.",
@@ -638,7 +464,7 @@ describe("#2589 a person who can only reverse", () => {
   });
 
   it("gets the name and the summary, and nothing else of the import", async () => {
-    shows(prepared({ revision: null }));
+    shows(prepared());
     await mountPage();
 
     expect(screen.getByText("Spring letters")).toBeDefined();
@@ -650,18 +476,16 @@ describe("#2589 a person who can only reverse", () => {
   });
 
   it("learns that nobody prepared one", async () => {
-    shows(
-      summary({ revision: null, offers: { prepare: false, items: false } }),
-    );
+    shows(summary({ offers: offering() }));
     await mountPage();
 
     expect(screen.getByText(REVERSAL_WORDS.notPrepared)).toBeDefined();
   });
 
   it("loses the name too when values become hidden in another tab", async () => {
-    shows(prepared({ revision: null }));
+    shows(prepared());
     await mountPage();
-    shows(prepared({ revision: null, valuesHidden: true }));
+    shows(prepared({ valuesHidden: true }));
     await comeBack();
 
     expect(shownText()).not.toContain("Spring letters");

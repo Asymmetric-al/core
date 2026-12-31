@@ -60,6 +60,7 @@ const listedSchema = z.object({
       outcomes: z.record(z.string(), count).nullable(),
       finished_at: z.string().nullish(),
       reversal_deadline: z.string().nullable(),
+      reversal_confirmed: z.boolean().optional(),
     }),
   ),
 });
@@ -200,6 +201,7 @@ export function createImportsList(ports: ListPorts = {}) {
         })),
         filters: filtersOf(found, wanted),
         offered: offered.map((each) => ({ ...each })),
+        ...(reversals.isConnected && { reversal: true as const }),
       };
     },
   };

@@ -92,6 +92,9 @@ describe("#2601 the words of the date", () => {
       expect(reversalUntil(words)).toBe(
         `You can reverse this import until ${words}.`,
       );
+      expect(reversalUntil(words, "in 30 days")).toBe(
+        `You can reverse this import until ${words} (in 30 days).`,
+      );
     },
   );
 

@@ -934,6 +934,57 @@ describe("#2598 the itemised results after Confirm", () => {
   );
 });
 
+describe("#2601 until when an import can be reversed", () => {
+  const UNTIL = "1 April 2027, 5:00 AM Indochina Time";
+
+  it("is told with the time that is left, on the page and in the list", async () => {
+    const w = projectionWorld();
+    w.grant("imports.view", "imports.reverse");
+    w.state.list = [w.importId];
+
+    await expect(w.summary()).resolves.toMatchObject({
+      deadline: UNTIL,
+      hint: "in 28 days",
+    });
+    await expect(w.wholeList()).resolves.toMatchObject({
+      reversal: true,
+      imports: [{ reversalDeadline: UNTIL, reversalHint: "in 28 days" }],
+    });
+  });
+
+  it("loses the time that is left when it is over or somebody confirmed", async () => {
+    const w = projectionWorld();
+    w.grant("imports.view", "imports.reverse");
+    w.state.list = [w.importId];
+    w.confirmed([restored(randomUUID())]);
+
+    await expect(w.summary()).resolves.toMatchObject({
+      deadline: UNTIL,
+      hint: null,
+    });
+    await expect(w.wholeList()).resolves.toMatchObject({
+      imports: [{ reversalDeadline: UNTIL, reversalHint: null }],
+    });
+
+    const late = projectionWorld({ deadline: "2027-03-04T09:00:00.000000Z" });
+    late.grant("imports.reverse");
+
+    await expect(late.summary()).resolves.toMatchObject({
+      state: "closed",
+      deadline: "4 March 2027, 4:00 PM Indochina Time",
+      hint: null,
+    });
+  });
+
+  it("isn't promised in the list as long as nobody can reverse an import here", async () => {
+    const w = projectionWorld({ hasPeople: false });
+    w.grant("imports.view");
+    w.state.list = [w.importId];
+
+    await expect(w.wholeList()).resolves.not.toHaveProperty("reversal");
+  });
+});
+
 describe("#2607 the second label in the list of imports", () => {
   it.each([
     ["running", "reversing", "Reversing"],

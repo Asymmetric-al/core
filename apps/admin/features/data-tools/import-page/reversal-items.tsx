@@ -4,7 +4,6 @@ import type {
   ReversalItem,
 } from "@asym/api/admin/imports-migration/reversal-answers";
 import {
-  BUCKET_WORDS,
   itemsShown,
   REVERSAL_WORDS,
 } from "@asym/api/admin/imports-migration/reversal-words";
@@ -70,8 +69,8 @@ function RecordName({ item, index }: { item: ReversalItem; index: number }) {
 const changeOf = ({ record, change }: ReversalItem) =>
   record === null ? REVERSAL_WORDS.wholeRecord : change;
 
-function Happens({ bucket, happens }: ReversalItem) {
-  return happens === BUCKET_WORDS[bucket] ? null : (
+function Happens({ group, happens }: ReversalItem) {
+  return happens === group ? null : (
     <p className="text-muted-foreground">{happens}</p>
   );
 }
@@ -124,7 +123,7 @@ const COLUMNS: ColumnDef<ReversalItem>[] = [
     meta: { cellClassName: "align-top whitespace-normal" },
     cell: ({ row: { original } }) => (
       <div className="flex flex-col gap-1">
-        <p>{BUCKET_WORDS[original.bucket]}</p>
+        <p>{original.group}</p>
         <Happens {...original} />
       </div>
     ),
@@ -154,7 +153,7 @@ function ItemCard({ item, index }: { item: ReversalItem; index: number }) {
           <div className="min-w-0">
             <dt className="text-muted-foreground">{REVERSAL_WORDS.group}</dt>
             <dd>
-              {BUCKET_WORDS[item.bucket]}
+              {item.group}
               <Happens {...item} />
             </dd>
           </div>
@@ -225,6 +224,7 @@ interface ItemsProps {
   readonly hidden: boolean;
   readonly reversalId: string;
   readonly version: number;
+  readonly stage: string;
   readonly reread: () => Promise<object>;
   readonly refresh: () => Promise<void>;
 }
@@ -234,6 +234,7 @@ function ItemList({
   hidden,
   reversalId,
   version,
+  stage,
   filters,
   reread,
   refresh,
@@ -249,6 +250,7 @@ function ItemList({
       "reversal",
       reversalId,
       version,
+      stage,
       filters,
     ],
     queryFn: async ({ pageParam, signal }) =>
@@ -384,7 +386,7 @@ export function ReversalItems({
 }: ItemsProps & { groups: Groups; withheld: boolean }) {
   const id = useId();
   const announce = useStatusAnnouncer();
-  const current = `${props.reversalId}/${props.version}`;
+  const current = `${props.reversalId}/${props.version}/${props.stage}`;
   const [openedAt, setOpenedAt] = useState<string>();
   const [picked, setPicked] = useState(EVERYTHING);
   const isOpen = openedAt !== undefined;

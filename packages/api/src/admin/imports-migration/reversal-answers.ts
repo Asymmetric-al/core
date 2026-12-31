@@ -110,6 +110,7 @@ export const reversalAnswer = z.object({
   revision: z.int().positive(),
   expires: nullableText,
   deadline: nullableText,
+  hint: nullableText,
   counts: z
     .object({
       total: count,

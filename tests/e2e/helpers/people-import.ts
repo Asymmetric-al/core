@@ -44,9 +44,12 @@ import {
   GET as readValues,
   PATCH as chooseValue,
 } from "../../../apps/admin/app/api/admin/data-tools/imports/[importId]/values/route";
+import { POST as confirmReversal } from "../../../apps/admin/app/api/admin/data-tools/imports/[importId]/reversal/confirm/route";
 import { GET as readReversalItems } from "../../../apps/admin/app/api/admin/data-tools/imports/[importId]/reversal/items/route";
 import { POST as prepareReversal } from "../../../apps/admin/app/api/admin/data-tools/imports/[importId]/reversal/prepare/route";
+import { POST as resumeReversal } from "../../../apps/admin/app/api/admin/data-tools/imports/[importId]/reversal/resume/route";
 import { GET as readReversal } from "../../../apps/admin/app/api/admin/data-tools/imports/[importId]/reversal/route";
+import { POST as stopReversal } from "../../../apps/admin/app/api/admin/data-tools/imports/[importId]/reversal/stop/route";
 import { GET as readRows } from "../../../apps/admin/app/api/admin/data-tools/imports/[importId]/rows/route";
 import { POST as decideRows } from "../../../apps/admin/app/api/admin/data-tools/imports/[importId]/decisions/route";
 import { POST as checkRows } from "../../../apps/admin/app/api/admin/data-tools/imports/[importId]/plan/route";
@@ -96,6 +99,7 @@ import {
 import { cellWorld } from "../../unit/acceptance/issue-2559/harness";
 import { listWorldOn } from "../../unit/acceptance/issue-2562/list-world";
 import { boundSources } from "../../unit/acceptance/issue-2569/people";
+import type { ProjectionWorld } from "../../unit/acceptance/issue-2589/projection-world";
 import { PERSONAS, setScenario, signedInPerson } from "./data-tools";
 import type { Persona } from "./data-tools";
 import type { Scenario } from "../fixtures/data-tools-scenario";
@@ -147,6 +151,9 @@ const ROUTES = {
   "GET reversal": readReversal,
   "GET reversal/items": readReversalItems,
   "POST reversal/prepare": prepareReversal,
+  "POST reversal/confirm": confirmReversal,
+  "POST reversal/stop": stopReversal,
+  "POST reversal/resume": resumeReversal,
   "GET held-rows": listHeldRows,
   "POST held-rows": leaveOutHeldRow,
 } satisfies Readonly<Record<string, Route>>;
@@ -192,6 +199,9 @@ const routeName = z.enum([
   "GET reversal",
   "GET reversal/items",
   "POST reversal/prepare",
+  "POST reversal/confirm",
+  "POST reversal/stop",
+  "POST reversal/resume",
   "GET held-rows",
   "POST held-rows",
 ]);
@@ -203,6 +213,8 @@ interface SentPart {
 }
 
 const subjectOf = z.object({ subject: z.object({ type: z.string() }) });
+
+const importRow = z.record(z.string(), z.json());
 
 const boundAddress = z.object({ port: z.number() });
 
@@ -434,6 +446,17 @@ export async function serveImports(
   };
 
   let reversal: Partial<ImportHandlerPorts> = {};
+  let isReversalConfirmed = () => false;
+
+  const backend: World["backend"] = async (caller, name, args) => {
+    const answer = await s.world.backend(caller, name, args);
+
+    return name === "read_data_import" &&
+      "data" in answer &&
+      isReversalConfirmed()
+      ? { data: { ...importRow.parse(answer.data), reversal_confirmed: true } }
+      : answer;
+  };
 
   const downloadAudits: unknown[] = [];
 
@@ -492,7 +515,7 @@ export async function serveImports(
 
   const stopExcelReader = serveExcelReader();
   const usual = globalThis.fetch;
-  globalThis.fetch = answerFrom(s.world);
+  globalThis.fetch = answerFrom({ ...s.world, backend });
   const usualOrigin = process.env.NEXT_PUBLIC_APP_URL;
   process.env.NEXT_PUBLIC_APP_URL = ORIGIN;
 
@@ -704,12 +727,13 @@ export async function serveImports(
       );
     },
     seedList: listed.seed,
-    connectReversal: ({ people, openReversal, routes }: typeof reversal) => {
-      reversal = {
-        ...(people && { people }),
-        ...(openReversal && { openReversal }),
-        ...(routes && { routes }),
-      };
+    connectReversal: ({
+      ports: { people, openReversal, routes },
+      state,
+    }: Pick<ProjectionWorld, "ports" | "state">) => {
+      reversal = { ...(people && { people }), openReversal, routes };
+      isReversalConfirmed = () =>
+        (state.attempt?.confirmed_at ?? null) !== null;
     },
     rightsUnavailable: async () => {
       await showAs({ module: "unavailable" });

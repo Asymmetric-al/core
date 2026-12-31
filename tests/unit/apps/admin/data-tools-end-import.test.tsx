@@ -28,7 +28,8 @@ const CANCEL = "Cancel import";
 const STOP = "Stop after this batch";
 const RESUME = "Go on with this import";
 
-const STAYS = "Rows that are already saved stay.";
+const STAYS =
+  "Rows that are already saved stay. Prepare reversal is the way to take them back.";
 
 const NOTHING_YET = "Nothing has been saved yet, and nothing will be.";
 

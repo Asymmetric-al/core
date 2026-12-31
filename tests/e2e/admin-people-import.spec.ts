@@ -2151,7 +2151,8 @@ for (const width of [1280, 320]) {
 
     const stop = page.getByRole("button", {
       name: "Stop after this batch",
-      description: "Rows that are already saved stay.",
+      description:
+        "Rows that are already saved stay. Prepare reversal is the way to take them back.",
     });
 
     await expect(stop).toBeVisible();
@@ -2160,7 +2161,7 @@ for (const width of [1280, 320]) {
     await press(page, stop);
     await expect(
       page.getByText(
-        "A person stopped this import. Rows that are already saved stay.",
+        "A person stopped this import. Rows that are already saved stay. Prepare reversal is the way to take them back.",
       ),
     ).toBeVisible();
     await expect(heading(page, "Review and import")).toBeFocused();
@@ -2231,7 +2232,7 @@ test("says who lost the right to import, and keeps what was saved", async ({
 
   await expect(
     page.getByText(
-      /^This import stopped because .+ no longer had permission \(.+\)\. Rows that are already saved stay\.$/,
+      /^This import stopped because .+ no longer had permission \(.+\)\. Rows that are already saved stay\. Prepare reversal is the way to take them back\.$/,
     ),
   ).toBeVisible();
   await expect(counted(page, "Added")).toHaveText("100");
@@ -4513,7 +4514,7 @@ test("#2569 chooses a shared address by keyboard and sees another member change 
 const DAY = 86_400_000;
 
 for (const width of [1280, 390]) {
-  test(`#2589 prepares an Import reversal and reads its items with the keyboard at ${width} px`, async ({
+  test(`#2598 prepares, confirms, stops and finishes an Import reversal with the keyboard at ${width} px`, async ({
     page,
   }) => {
     test.setTimeout(360_000);
@@ -4542,11 +4543,17 @@ for (const width of [1280, 390]) {
       deadline: new Date(today + 30 * DAY).toISOString(),
     });
 
-    imports().connectReversal(world.ports);
+    imports().connectReversal(world);
     await page.reload();
 
     const part = page.getByRole("region", { name: "Import reversal" });
     await expect(part).toBeVisible();
+
+    const until = page.getByText(
+      /^You can reverse this import until .+ \(in 30 days\)\.$/,
+    );
+
+    await expect(until).toBeVisible();
     await listen(page);
     await shot(page, `reversal-offered-${width}`);
     await press(page, button(page, "Prepare reversal"));
@@ -4597,5 +4604,78 @@ for (const width of [1280, 390]) {
     await expect(part.getByText("We never remove restrictions")).toHaveCount(0);
     await expect(part.getByText("Becomes empty again")).toHaveCount(3);
     await checkEachWidth(page, width);
+
+    const confirm = page.getByRole("button", {
+      name: "Restore 6 values",
+      description:
+        "Once you confirm, you can't resume this import or review its held rows. We'll check each item again.",
+    });
+
+    const badge = page.locator("[data-reversal]");
+    const heard = async () => (await heardOn(page)).join(" ");
+
+    const after = (checked: number, left = 0) =>
+      items.map((item, index) =>
+        index < checked
+          ? {
+              ...item,
+              outcome:
+                index < left ? ("edited" as const) : ("restored" as const),
+            }
+          : item,
+      );
+
+    await expect(until).toBeVisible();
+    await press(page, confirm);
+    await expect(confirm).toHaveCount(0);
+    await expect(heading(page, "Import reversal")).toBeFocused();
+    await expect(badge).toHaveText("Reversing");
+    await expect(until).toHaveCount(0);
+
+    const bar = part.getByRole("progressbar", {
+      name: "Progress of the import reversal",
+    });
+
+    await expect(bar).toHaveAttribute("aria-valuenow", "0");
+    await expect.poll(heard).toContain("Reversing. 0 of 6 items checked.");
+    await check(page);
+    await shot(page, `reversal-running-${width}`);
+
+    world.confirmed(after(3), {}, 5);
+    await expect(part).toContainText("3 of 6 items checked. 3 changed.");
+    await expect(bar).toHaveAttribute("aria-valuenow", "50");
+    await press(page, button(page, "Stop"));
+    await expect(part).toContainText("Stopping…");
+    await expect(button(page, "Stop")).toHaveCount(0);
+
+    world.confirmed(after(3), { state: "stopped", cause: "asked" }, 7);
+    await expect(part).toContainText(
+      "Stopped. Items already reversed stay reversed.",
+    );
+    await expect(part).toContainText("Values restored: 3");
+    await expect(badge).toHaveText("Partly reversed");
+    await check(page);
+    await shot(page, `reversal-stopped-${width}`);
+    await press(page, button(page, "Resume"));
+    await expect(bar).toBeVisible();
+    await expect(heading(page, "Import reversal")).toBeFocused();
+
+    world.confirmed(after(6, 1), { state: "finished_left" }, 12);
+
+    const result = part.getByRole("group", {
+      name: "Finished with items left as they are",
+    });
+
+    await expect(result).toContainText("Values restored: 5");
+    await expect(result).toContainText(
+      "Left as they are because something changed: 1",
+    );
+    await expect(badge).toHaveText("Partly reversed");
+    await expect
+      .poll(heard)
+      .toContain("Finished with items left as they are. Values restored: 5.");
+    await checkEachWidth(page, width);
+    await check(page);
+    await shot(page, `reversal-finished-${width}`);
   });
 }

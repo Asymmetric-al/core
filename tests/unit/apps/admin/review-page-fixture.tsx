@@ -20,6 +20,7 @@ import {
   REASON_WORDS,
 } from "../../../../packages/api/src/admin/imports-migration/import-words";
 import type {
+  ChangedReversalAnswer,
   PreparedReversalAnswer,
   ReversalAnswer,
   ReversalItemsAnswer,
@@ -198,6 +199,7 @@ type Body =
   | OutcomesAnswer
   | PreparedReversalAnswer
   | RefusalAnswer
+  | ChangedReversalAnswer
   | ReversalAnswer
   | ReversalItemsAnswer
   | RowsAnswer

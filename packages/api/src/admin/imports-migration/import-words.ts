@@ -480,6 +480,8 @@ export const NOT_STARTED_WORDS = {
 
 const SAVED_STAY = "Rows that are already saved stay.";
 
+const TAKE_BACK = "Prepare reversal is the way to take them back.";
+
 export const END_WORDS = {
   cancel: {
     label: "Cancel import",
@@ -487,7 +489,7 @@ export const END_WORDS = {
   },
   stop: {
     label: "Stop after this batch",
-    note: SAVED_STAY,
+    note: `${SAVED_STAY} ${TAKE_BACK}`,
   },
 } as const;
 
@@ -512,6 +514,7 @@ export const ENDED_WORDS = {
     "We couldn't confirm whether some rows were saved. If this import goes on, no row is added twice.",
   partSaved: "A part of at least one row was saved.",
   savedStay: SAVED_STAY,
+  takeBack: TAKE_BACK,
   nothingSaved: "Nothing was saved.",
 } as const;
 
@@ -1073,8 +1076,10 @@ export const DUPLICATE_UNFINISHED =
 export const FILING_WORDS =
   "The list of possible duplicates isn't finished yet. The people you added stay added.";
 
-export const reversalUntil = (deadline: string) =>
-  `You can reverse this import until ${deadline}.`;
+export const reversalUntil = (deadline: string, hint?: string) =>
+  hint === undefined
+    ? `You can reverse this import until ${deadline}.`
+    : `You can reverse this import until ${deadline} (${hint}).`;
 
 export const RESULT_WORDS = {
   progress: "Progress",

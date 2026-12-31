@@ -56,11 +56,13 @@ function Outcomes({ outcomes }: Pick<ListedImport, "outcomes">) {
   );
 }
 
-const DETAILS: readonly {
+interface Detail {
   readonly id: string;
   readonly label: string;
   readonly show: (listed: ListedImport) => ReactNode;
-}[] = [
+}
+
+const DETAILS: readonly Detail[] = [
   { id: "kind", label: LIST_WORDS.kind, show: ({ kind }) => kind.label },
   {
     id: "status",
@@ -106,7 +108,36 @@ const DETAILS: readonly {
   },
 ];
 
-const COLUMNS: ColumnDef<ListedImport>[] = [
+function ReversalDeadline({
+  reversalDeadline: deadline,
+  reversalHint: hint,
+  finishedAt,
+  status,
+}: ListedImport) {
+  if (deadline === null) {
+    return finishedAt || status.code === "discarded"
+      ? LIST_WORDS.noDeadline
+      : LIST_WORDS.deadlineNotSet;
+  }
+
+  return (
+    <>
+      {deadline}
+      {hint ? <p className="text-muted-foreground">{hint}</p> : null}
+    </>
+  );
+}
+
+const WITH_DEADLINE: readonly Detail[] = [
+  ...DETAILS,
+  {
+    id: "reversalDeadline",
+    label: LIST_WORDS.reversalDeadline,
+    show: (listed) => <ReversalDeadline {...listed} />,
+  },
+];
+
+const columnsOf = (details: readonly Detail[]): ColumnDef<ListedImport>[] => [
   {
     id: "name",
     header: LIST_WORDS.name,
@@ -118,7 +149,7 @@ const COLUMNS: ColumnDef<ListedImport>[] = [
       </div>
     ),
   },
-  ...DETAILS.map(({ id, label, show }): ColumnDef<ListedImport> => ({
+  ...details.map(({ id, label, show }): ColumnDef<ListedImport> => ({
     id,
     header: label,
     cell: ({ row }) => (
@@ -129,7 +160,20 @@ const COLUMNS: ColumnDef<ListedImport>[] = [
   })),
 ];
 
-function ImportCard({ listed }: { listed: ListedImport }) {
+const PLAIN = { details: DETAILS, columns: columnsOf(DETAILS) };
+
+const REVERSIBLE = {
+  details: WITH_DEADLINE,
+  columns: columnsOf(WITH_DEADLINE),
+};
+
+function ImportCard({
+  listed,
+  details,
+}: {
+  listed: ListedImport;
+  details: readonly Detail[];
+}) {
   const name = useId();
 
   return (
@@ -146,7 +190,7 @@ function ImportCard({ listed }: { listed: ListedImport }) {
         <DiscardDate notice={listed.discard} />
         <RenamedBy renamed={listed.renamed} />
         <dl className="grid gap-x-4 gap-y-3 text-sm sm:grid-cols-2">
-          {DETAILS.map(({ id, label, show }) => (
+          {details.map(({ id, label, show }) => (
             <div key={id} className="min-w-0">
               <dt className="text-muted-foreground">{label}</dt>
               <dd className="wrap-anywhere">{show(listed)}</dd>
@@ -159,15 +203,17 @@ function ImportCard({ listed }: { listed: ListedImport }) {
 }
 
 export function ImportsRows({
-  list: { imports, total, page, pageSize },
+  list: { imports, total, page, pageSize, reversal },
   onTurn,
 }: {
   list: ListAnswer;
   onTurn: (next: Turn) => void;
 }) {
+  const { details, columns } = reversal ? REVERSIBLE : PLAIN;
+
   return (
     <DataTableResponsive
-      columns={COLUMNS}
+      columns={columns}
       data={imports}
       label={DATA_TOOLS_WORDS.imports}
       rowCount={total}
@@ -181,7 +227,9 @@ export function ImportsRows({
         );
       }}
       mobileCardConfig={{
-        renderCard: ({ original }) => <ImportCard listed={original} />,
+        renderCard: ({ original }) => (
+          <ImportCard listed={original} details={details} />
+        ),
       }}
       config={{
         manualPagination: true,

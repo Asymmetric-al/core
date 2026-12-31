@@ -601,6 +601,12 @@ export const DATA_TOOLS_STRINGS: readonly DataToolsString[] = [
     ...["America/New_York", "Asia/Bangkok", "UTC"].map((zone) =>
       reversalUntil(reversalMoment("2026-12-03T22:00:00.000Z", zone)),
     ),
+    ...["in 30 days", "tomorrow", "today"].map((hint) =>
+      reversalUntil(
+        reversalMoment("2026-12-03T22:00:00.000Z", "America/New_York"),
+        hint,
+      ),
+    ),
     ...[
       "2026-02-07T04:30:00.000Z",
       "2026-03-08T04:59:59.000Z",

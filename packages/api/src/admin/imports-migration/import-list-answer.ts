@@ -103,6 +103,7 @@ export const listAnswer = z.object({
     people: z.array(option),
   }),
   offered: z.array(z.object({ kind: z.string(), label: z.string() })),
+  reversal: z.literal(true).optional(),
 });
 
 export type ListAnswer = z.output<typeof listAnswer>;

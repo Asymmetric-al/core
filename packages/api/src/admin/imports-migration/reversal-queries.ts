@@ -393,6 +393,7 @@ export function createReversalQueries({
           press: barrier === undefined ? press : undefined,
           barrier,
           timeZone: found.time_zone,
+          now,
           routes,
         }),
       };

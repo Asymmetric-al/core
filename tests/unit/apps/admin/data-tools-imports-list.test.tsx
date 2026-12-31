@@ -185,7 +185,10 @@ describe("the Imports list page", () => {
           ...LIST,
           total: 2,
           imports: [
-            { ...ROW, reversalLabel: "Reversal prepared" },
+            {
+              ...ROW,
+              reversalLabel: { code: "prepared", label: "Reversal prepared" },
+            },
             { ...ROW, id: "11111111-1111-4111-8111-111111111111" },
           ],
         });
@@ -263,6 +266,77 @@ describe("the Imports list page", () => {
       expect(document.body.textContent).not.toMatch(
         /revers|4 December 2026|in 30 days|Not set yet|Does not apply/iu,
       );
+    },
+  );
+
+  it.each([
+    ["wide", false],
+    ["narrow", true],
+  ])(
+    "#2601 shows until when each import can be reversed, once that is possible, on a %s screen",
+    async (_width, isNarrow) => {
+      narrow(isNarrow);
+
+      const rows = [
+        ["Open", { finishedAt: "2026-11-04T03:42:00Z" }],
+        [
+          "Over or confirmed",
+          { finishedAt: "2026-11-04T03:42:00Z", reversalHint: null },
+        ],
+        [
+          "Nothing saved",
+          {
+            finishedAt: "2026-11-04T03:42:00Z",
+            reversalDeadline: null,
+            reversalHint: null,
+          },
+        ],
+        [
+          "Discarded",
+          {
+            status: { code: "discarded", label: "Discarded" },
+            reversalDeadline: null,
+            reversalHint: null,
+          },
+        ],
+        ["Not finished", { reversalDeadline: null, reversalHint: null }],
+      ] as const;
+
+      reply = () =>
+        Response.json({
+          ...LIST,
+          reversal: true,
+          total: rows.length,
+          imports: rows.map(([name, changes], index) => ({
+            ...ROW,
+            id: `11111111-1111-4111-8111-11111111111${index}`,
+            name,
+            finishedAt: null,
+            ...changes,
+          })),
+        });
+      await open();
+
+      const until = (name: string) => {
+        const link = screen.getByRole("link", { name });
+        const row = link.closest(isNarrow ? "article" : "tr");
+        const cells = [...(row?.querySelectorAll("dd, td") ?? [])];
+
+        return cells.at(-1)?.textContent;
+      };
+
+      expect(rows.map(([name]) => until(name))).toEqual([
+        "4 December 2026, 10:42 AM Indochina Timein 30 days",
+        "4 December 2026, 10:42 AM Indochina Time",
+        "Does not apply",
+        "Does not apply",
+        "Not set yet",
+      ]);
+      expect(
+        screen
+          .getAllByRole(isNarrow ? "term" : "columnheader")
+          .map(({ textContent }) => textContent),
+      ).toContain("Import reversal deadline");
     },
   );
 

@@ -24,6 +24,7 @@ import { sightOf, useSight } from "./hidden-values";
 import { readOutcomes, resultRowsKey } from "./import-api";
 import type { RowOutcome } from "./import-api";
 import { TryAgain } from "./parts";
+import { ReversalDeadline } from "./reversal-standing";
 import { RowList, useRowPages } from "./row-list";
 import type { StepProps } from "./step-props";
 
@@ -250,6 +251,12 @@ export function Results({
     <>
       <div className="flex max-w-2xl flex-col gap-6">
         {notice === null || ended ? null : <p>{notice}</p>}
+        {view.reversal ? (
+          <ReversalDeadline
+            deadline={view.reversalDeadline}
+            hint={view.reversalHint}
+          />
+        ) : null}
         {view.endUnchecked ? (
           <div className="text-sm">
             <p className="font-medium">{REVIEW_WORDS.endUnchecked}</p>
