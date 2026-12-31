@@ -195,7 +195,13 @@ function grouped(reviewed: Reviewed, column: number) {
 
 export function optionPage(reviewed: Reviewed, args: Arguments): Json {
   const search = z.string().nullish().parse(args.p_search)?.toLowerCase();
+  const trimmedSearch = search?.trim();
   const after = z.number().parse(args.p_after_row);
+
+  const spellingAfter = Math.max(
+    0,
+    z.number().nullish().parse(args.p_spelling_after) ?? 0,
+  );
 
   return {
     outcome: "found",
@@ -215,6 +221,19 @@ export function optionPage(reviewed: Reviewed, args: Arguments): Json {
         );
 
         spellings.delete(withoutSpaces(first.value));
+        const all = [...spellings];
+
+        const ordered = search
+          ? [
+              ...all.filter((value) => value.toLowerCase() === trimmedSearch),
+              ...all.filter(
+                (value) =>
+                  value.toLowerCase() !== trimmedSearch &&
+                  value.toLowerCase().includes(search),
+              ),
+              ...all.filter((value) => !value.toLowerCase().includes(search)),
+            ]
+          : all;
 
         return {
           row: first.row,
@@ -224,7 +243,7 @@ export function optionPage(reviewed: Reviewed, args: Arguments): Json {
           decided,
           optionId,
           other_spellings: spellings.size,
-          spellings: [...spellings].slice(0, 5),
+          spellings: ordered.slice(spellingAfter, spellingAfter + 100),
         };
       }),
   };
@@ -323,7 +342,7 @@ export function rememberedChoice(
 
 export function rememberedColumns(
   known: RememberedMapping | undefined,
-  { row }: MappedImport,
+  { row, mappings }: MappedImport,
   given: Pick<RememberedVersion, "mapping"> & {
     readonly columns: Json;
     readonly offer?: { readonly id: string; readonly version: number };
@@ -347,10 +366,20 @@ export function rememberedColumns(
     return undefined;
   }
 
-  const before = versions.findLast(
-    ({ importId, file, choice }) =>
-      importId === row.id && file === row.file_id && choice === undefined,
-  );
+  const current = currentMapping({ row, mappings });
+
+  const before = versions.findLast(({ importId, file, mapping, choice }) => {
+    const earlier = mappings[mapping - 1];
+
+    return (
+      importId === row.id &&
+      file === row.file_id &&
+      choice === undefined &&
+      current !== undefined &&
+      earlier !== undefined &&
+      isReadAs(earlier, current)
+    );
+  });
 
   const unanswered = columns.map(({ field, empty, reason }, index) => {
     const earlier = last?.fields[index] ?? null;

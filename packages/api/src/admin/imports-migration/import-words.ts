@@ -1498,6 +1498,16 @@ export const alsoWrittenAs = (spellings: readonly string[], others: number) => {
   );
 };
 
+export const showMoreSpellings = (count: number) => `Show ${whole(count)} more`;
+
+export const showMoreSpellingsFor = (source: string, count: number) =>
+  `${showMoreSpellings(count)} for ${source}`;
+
+export const showFewerSpellings = "Show fewer";
+
+export const showFewerSpellingsFor = (source: string) =>
+  `${showFewerSpellings} for ${source}`;
+
 export const noColumnFor = (fields: readonly string[]): string =>
   `No column is used for ${inWords.format(fields)}.`;
 

@@ -845,6 +845,12 @@ describe("the public page draws the release through the block registry", () => {
     });
   });
 
+  it("refuses a release containing a form even if its body claims it is a preview", async () => {
+    state.page = { ...ABOUT, blocks: [{ blockType: "form" }] };
+
+    await expect(markup()).rejects.toThrow("public_release_unavailable");
+  });
+
   it("draws the title, the summary and the seven blocks, and drops an unknown block", async () => {
     const html = await markup();
     expect(html).toContain(">About our ministry</h1>");

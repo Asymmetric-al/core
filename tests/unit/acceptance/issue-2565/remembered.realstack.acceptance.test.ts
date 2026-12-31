@@ -24,6 +24,7 @@ import { age } from "../issue-2555/sweep-world";
 import {
   checkRows,
   pressConfirm,
+  readImport,
   saved,
   stage,
   storedMapping,
@@ -45,6 +46,12 @@ import {
   matchedWith,
   shownImport,
 } from "../issue-2559/harness";
+import {
+  nameSheetRow,
+  readSheet,
+  rowsOf,
+  uploadWorkbook,
+} from "../issue-2564/harness";
 import { migrationBody } from "../issue-2674/harness";
 
 const ADMIN_URL = process.env.TENANT_GUARD_IT_ADMIN_DATABASE_URL ?? "";
@@ -197,6 +204,87 @@ describe.skipIf(!ADMIN_URL)("#2565 named sources and exact headers", () => {
         fields: ["source_id", "name", "frequency"],
       },
     ]);
+  });
+
+  it("does not carry an accepted offer into a manual confirmation on another sheet of the same workbook", async () => {
+    const { world, s, read, confirmed } = await setup();
+    const checkedFirst = await checkRows(s, target(confirmed));
+    saved(
+      await s.commands.chooseValue(s.caller(), {
+        ...target(checkedFirst),
+        column: 3,
+        row: 2,
+        optionId: "freq_m",
+      }),
+    );
+
+    const headers = ["Contact ID", "Given Name", "Frequency"];
+
+    const uploaded = await uploadWorkbook(s, {
+      sheets: [
+        { name: "Sheet 1", rows: rowsOf([headers, ["25", "Ben", "Monthly"]]) },
+        { name: "Sheet 2", rows: rowsOf([headers, ["26", "Cy", "Monthly"]]) },
+      ],
+    });
+
+    saved(await readSheet(s, uploaded, 1));
+
+    const sheetOne = saved(
+      await nameSheetRow(s, await readImport(s, uploaded.id), 1, 1),
+    );
+
+    const prepared = saved(
+      await s.commands.saveColumns(s.caller(), {
+        ...target(sheetOne),
+        columns: [{ column: 1, field: "source_id" }],
+        source: SOURCE,
+      }),
+    );
+
+    const offer = OFFER.parse((await read(prepared.id)).mapping.remembered);
+
+    const taken = saved(
+      await s.commands.confirmColumns(s.caller(), {
+        ...target(prepared),
+        columns: COLUMNS,
+        source: SOURCE,
+        remembered: { id: offer.id, version: offer.version },
+      }),
+    );
+
+    const onOne = await db.query(
+      `select choice
+         from public.imports_migration_imports as i,
+              lateral tenant_guard.import_option_choices(i) as c(choice)
+        where i.tenant_id = $1 and i.id = $2`,
+      [world.A, taken.id],
+    );
+
+    expect(onOne.rows).toHaveLength(1);
+
+    saved(await readSheet(s, taken, 2));
+
+    const sheetTwo = saved(
+      await nameSheetRow(s, await readImport(s, taken.id), 2, 1),
+    );
+
+    const manual = saved(
+      await s.commands.confirmColumns(s.caller(), {
+        ...target(sheetTwo),
+        columns: COLUMNS,
+        source: SOURCE,
+      }),
+    );
+
+    const onTwo = await db.query(
+      `select choice
+         from public.imports_migration_imports as i,
+              lateral tenant_guard.import_option_choices(i) as c(choice)
+        where i.tenant_id = $1 and i.id = $2`,
+      [world.A, manual.id],
+    );
+
+    expect(onTwo.rows).toEqual([]);
   });
 
   it("adds one immutable version per new option decision and records only the target ID", async () => {

@@ -253,4 +253,37 @@ describe("#2565 the Values routes", () => {
     ]);
     expect(last.nextAfterRow).toBeNull();
   });
+
+  it("pages spellings past one hundred through spellingAfter and rejects invalid offsets", async () => {
+    const content = [
+      "Ana,1.5",
+      ...Array.from(
+        { length: 100 },
+        (_value, index) => `Ben,15${"!".repeat(index + 1)}`,
+      ),
+      "Cy,15",
+    ].join("\n");
+
+    const { read } = await prepared(content);
+    const first = valuesAnswer.parse(await (await read()).json());
+    expect(first.values[0]?.otherSpellings).toBe(101);
+    expect(first.values[0]?.spellings).toHaveLength(100);
+
+    const next = valuesAnswer.parse(
+      await (await read("column=2&afterRow=1&spellingAfter=100")).json(),
+    );
+
+    expect(next.values).toHaveLength(1);
+    expect(next.values[0]?.spellings).toEqual(["15"]);
+    expect(next.nextAfterRow).toBeNull();
+
+    for (const bad of [
+      "column=2&spellingAfter=",
+      "column=2&spellingAfter=-1",
+    ]) {
+      expect(refusalBody.parse(await (await read(bad)).json()).code).toBe(
+        "request_refused",
+      );
+    }
+  });
 });

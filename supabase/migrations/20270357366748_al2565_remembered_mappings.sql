@@ -245,13 +245,21 @@ BEGIN
       THEN RETURN false; END IF;
       v_parent := v_last;
     ELSE
-      -- Confirming the columns of the same file again gives up nothing that was taken over for it.
+      -- Confirming the columns of the same file read again gives up nothing that was taken over for it.
       SELECT v.parent_version INTO v_parent
         FROM public.imports_migration_remembered_versions AS v
         JOIN public.imports_migration_uploads AS u
           ON u.tenant_id = v.tenant_id AND u.environment = v.environment AND u.id = i.file_id
+        JOIN public.imports_migration_mapping_versions AS pm
+          ON pm.tenant_id = v.tenant_id AND pm.environment = v.environment
+         AND pm.import_id = v.import_id AND pm.version = v.mapping_version
+        JOIN public.imports_migration_mapping_versions AS cm
+          ON cm.tenant_id = i.tenant_id AND cm.environment = i.environment
+         AND cm.import_id = i.id AND cm.version = i.mapping_version
        WHERE v.tenant_id = i.tenant_id AND v.environment = i.environment AND v.mapping_id = v_id
          AND v.import_id = i.id AND v.value_choice IS NULL AND v.recorded_at > u.finished_at
+         AND (pm.header_row, pm.separator, pm.text_encoding, pm.sheet)
+             IS NOT DISTINCT FROM (cm.header_row, cm.separator, cm.text_encoding, cm.sheet)
        ORDER BY v.version DESC LIMIT 1;
     END IF;
 

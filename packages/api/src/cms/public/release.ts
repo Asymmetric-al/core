@@ -40,12 +40,19 @@ const optionalNonBlankStringSchema = nonBlankStringSchema
   .nullable()
   .catch(null);
 
+const formPlacement = z.object({ blockType: z.literal("form") });
+
 const commonBody = z.object({
   title: nonBlankStringSchema,
   hasFundReferences: z.boolean().optional(),
   summary: optionalNonBlankStringSchema,
   seoDescription: optionalNonBlankStringSchema,
-  blocks: z.array(z.unknown()),
+  blocks: z
+    .array(z.unknown())
+    .refine(
+      (blocks) =>
+        !blocks.some((block) => formPlacement.safeParse(block).success),
+    ),
   content: z.unknown().optional(),
 });
 

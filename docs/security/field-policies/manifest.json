@@ -13392,6 +13392,16 @@
         "missionary": "---",
         "public": "---",
         "export": "---"
+      },
+      "prior_history_kinds": {
+        "type": "jsonb",
+        "nullable": true,
+        "category": "internal",
+        "mission_control": "---",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
       }
     },
     "imports_migration_imports": {

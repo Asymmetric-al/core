@@ -2158,6 +2158,7 @@ function plainWorkerScalar(routine: Routine, parameter: Parameter) {
       "missionary_workspace_follower_request_write.status": "approved",
       "read_import_file_values.part": "file",
       "read_import_option_values.search": null,
+      "read_import_option_values.spelling_after": "0",
       "record_domain_check.observed_by_kind": "operator",
       "record_import_file_verdict.verdict": "clean",
       "record_settlement_failure.class": "provider",

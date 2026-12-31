@@ -708,6 +708,14 @@ export function createImportHandlers({
       const { searchParams } = asked.request.nextUrl;
       const search = searchIn(asked.request);
       const hidden = await hidesValues(asked.request, asked.subject);
+      const rawSpellingAfter = searchParams.get("spellingAfter");
+
+      let spellingAfter: number | undefined;
+
+      if (rawSpellingAfter !== null) {
+        spellingAfter =
+          rawSpellingAfter === "" ? Number.NaN : Number(rawSpellingAfter);
+      }
 
       const page = await queries.readValues(
         asked,
@@ -717,6 +725,7 @@ export function createImportHandlers({
           column: Number(searchParams.get("column")),
           afterRow: afterRowOf(asked.request),
           ...(search !== null && { search }),
+          ...(spellingAfter !== undefined && { spellingAfter }),
         },
         { hidden },
       );

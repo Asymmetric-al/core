@@ -231,6 +231,7 @@ export function createReviewRecords(review: ImportReview, tenantId: string) {
         readonly column: number;
         readonly afterRow: number;
         readonly search?: string | undefined;
+        readonly spellingAfter?: number | undefined;
       },
       limit: number,
     ) =>
@@ -243,6 +244,7 @@ export function createReviewRecords(review: ImportReview, tenantId: string) {
             p_after_row: wanted.afterRow,
             p_limit: limit,
             p_search: wanted.search ?? null,
+            p_spelling_after: wanted.spellingAfter ?? 0,
           }),
         ),
       ),
