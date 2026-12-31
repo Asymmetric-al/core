@@ -12,12 +12,17 @@ import type { ChoiceStep } from "./choice-saves";
 import { refusalOf } from "./import-api";
 import type { Advice } from "./kept-step";
 import { Notice } from "./parts";
+import { isSignedOut } from "./polling";
 
 function whatHappened(
   error: Error | null,
   changedMeanwhile: boolean,
 ): string | undefined {
-  if (error !== null) {
+  if (isSignedOut(error) && !changedMeanwhile) {
+    return COLUMN_WORDS.signedOutBefore;
+  }
+
+  if (error !== null && !isSignedOut(error)) {
     return refusalOf(error)?.error ?? PAGE_WORDS.notKnown;
   }
 

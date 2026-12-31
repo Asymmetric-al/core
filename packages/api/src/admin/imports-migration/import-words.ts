@@ -690,6 +690,9 @@ export const COLUMN_WORDS = {
   notSavedNextStep:
     "Your choices are still here, but they aren't saved. Save them now or show the saved choices.",
   notSavedYet: "Not saved yet.",
+  signedOutBefore: "You were signed out before we saved this.",
+  maybeLost: "Your last choice may not be saved.",
+  lookAgain: "Look at the saved choices and choose again if yours is missing.",
   saving: "Saving your choices…",
   allSaved: "Your choices are saved.",
   startAgain: "The file or its row of names changed. Choose again.",

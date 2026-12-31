@@ -12,7 +12,7 @@ import { choiceFor, isComplete } from "./column-decisions";
 import type { DecidedColumn } from "./column-decisions";
 import { refusalOf, saveColumns, saveRowPick } from "./import-api";
 import type { Edit } from "./import-api";
-import type { Advice, KeptStep, SentChoices } from "./kept-step";
+import type { Advice, KeptState, KeptStep, SentChoices } from "./kept-step";
 import { sourceOf } from "./source-question";
 import type { Prepared } from "./step-props";
 import { useImportChange } from "./use-import-change";
@@ -207,12 +207,21 @@ export interface StepChoices {
 
 export type UnsavedChoices = Readonly<Record<ChoiceStep, StepChoices>>;
 
+export interface LeftChoices {
+  readonly draft: KeptState;
+  readonly finished: readonly ChoiceStep[];
+}
+
+export interface EarlierChoices extends LeftChoices {
+  readonly error: Error;
+}
+
 interface Refusal {
   readonly error: Error;
   readonly holds: boolean;
 }
 
-function settled(
+export function settled(
   refusal: Refusal | undefined,
   { finished, changedMeanwhile, isApart }: StepChoices,
 ): Refusal | undefined {
@@ -227,7 +236,30 @@ function settled(
   return refusal.holds ? { ...refusal, holds: false } : refusal;
 }
 
-function askBeforeUnload() {
+export const hasOpenWork = (choices: UnsavedChoices): boolean =>
+  CHOICE_STEPS.some((step) => choices[step].hasWork);
+
+interface Offered {
+  readonly draft: KeptState;
+  readonly choices: UnsavedChoices;
+}
+
+const leftOf = (offered: Offered | null): LeftChoices | undefined =>
+  offered !== null && hasOpenWork(offered.choices)
+    ? {
+        draft: offered.draft,
+        finished: CHOICE_STEPS.filter(
+          (step) => offered.choices[step].finished.length > 0,
+        ),
+      }
+    : undefined;
+
+const isUnsaved = (choices: UnsavedChoices): boolean =>
+  CHOICE_STEPS.some(
+    (step) => choices[step].finished.length > 0 || choices[step].isApart,
+  );
+
+export function askBeforeUnload() {
   const ask = (event: BeforeUnloadEvent) => {
     event.preventDefault();
   };
@@ -241,12 +273,18 @@ function askBeforeUnload() {
 
 export function useChoiceSaves({
   importId,
+  earlier,
   refresh,
   onRowAccess,
 }: {
   importId: string;
+  earlier: EarlierChoices | undefined;
   refresh: () => Promise<void>;
-  onRowAccess: (current: boolean) => void;
+  onRowAccess: (
+    current: boolean,
+    error?: Error | null,
+    left?: LeftChoices,
+  ) => void;
 }) {
   const own = useRef(0);
   const latest = useRef(0);
@@ -254,22 +292,29 @@ export function useChoiceSaves({
   const sending = useRef<Promise<void>>(null);
   const rest = useRef<readonly ChoiceSave[]>([]);
   const isLeft = useRef(false);
-  const hasWork = useRef(false);
+  const offered = useRef<Offered>(null);
   const [access] = useState(() => new AbortController());
-  const [isUnsaved, setIsUnsaved] = useState(false);
+  const [asks, setAsks] = useState(false);
   const [hasSaved, setHasSaved] = useState(false);
 
   const [refusals, setRefusals] = useState<
     Partial<Record<ChoiceStep, Refusal | undefined>>
-  >({});
+  >(() =>
+    Object.fromEntries(
+      earlier?.finished.map((step) => [
+        step,
+        { error: earlier.error, holds: true },
+      ]) ?? [],
+    ),
+  );
 
   const endWithAccess = useCallback(
-    (current: boolean) => {
+    (current: boolean, error?: Error | null) => {
       if (!current) {
         access.abort();
       }
 
-      onRowAccess(current);
+      onRowAccess(current, error, leftOf(offered.current));
     },
     [access, onRowAccess],
   );
@@ -280,8 +325,11 @@ export function useChoiceSaves({
     onOutOfDate: refresh,
   });
 
-  useEffect(() => (isUnsaved ? askBeforeUnload() : undefined), [isUnsaved]);
-  useEffect(() => registerUnsavedWork(() => hasWork.current), []);
+  useEffect(() => (asks ? askBeforeUnload() : undefined), [asks]);
+  useEffect(
+    () => registerUnsavedWork(() => leftOf(offered.current) !== undefined),
+    [],
+  );
 
   useLayoutEffect(() => {
     isLeft.current = false;
@@ -365,13 +413,15 @@ export function useChoiceSaves({
 
       return Math.max(revision, own.current);
     },
-    offer: (revision: number, choices: UnsavedChoices, waits: boolean) => {
-      const steps = CHOICE_STEPS.map((step) => choices[step]);
-      rest.current = steps.flatMap(({ due }) => due);
-      hasWork.current = steps.some((each) => each.hasWork);
-      setIsUnsaved(
-        steps.some(({ finished, isApart }) => finished.length > 0 || isApart),
-      );
+    offer: (
+      revision: number,
+      draft: KeptState,
+      choices: UnsavedChoices,
+      waits: boolean,
+    ) => {
+      offered.current = { draft, choices };
+      rest.current = CHOICE_STEPS.flatMap((step) => choices[step].due);
+      setAsks(isUnsaved(choices));
 
       for (const step of CHOICE_STEPS) {
         if (settled(refusals[step], choices[step]) !== refusals[step]) {

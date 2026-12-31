@@ -456,9 +456,14 @@ function placeOf(
   return stays ? at.place : furthest;
 }
 
-function useRowPick(view: ImportAnswer | undefined, onPick: () => void) {
-  const [own, setOwn] = useState<OwnRow>();
-  const [earlier, setEarlier] = useState<OwnRow>();
+type Cell<Value> = ReturnType<typeof useState<Value>>;
+
+function useRowPick(
+  view: ImportAnswer | undefined,
+  [own, setOwn]: Cell<OwnRow>,
+  [earlier, setEarlier]: Cell<OwnRow>,
+  onPick: () => void,
+) {
   const prepared = view?.prepared ?? undefined;
   const file = prepared?.file ?? undefined;
 
@@ -592,8 +597,10 @@ const isSameSource = (
   chosen: string | null | undefined,
 ) => picked === (chosen ?? null);
 
-function useColumnDraft(view: ImportAnswer | undefined) {
-  const [draft, setDraft] = useState<KeptDraft>();
+function useColumnDraft(
+  view: ImportAnswer | undefined,
+  [draft, setDraft]: Cell<KeptDraft>,
+) {
   const [shownSaved, setShownSaved] = useState(0);
 
   const mapping = view?.prepared?.mapping ?? undefined;
@@ -608,7 +615,7 @@ function useColumnDraft(view: ImportAnswer | undefined) {
         setDraft((before) => update(heldDraft(before, mapping, revision)));
       }
     },
-    [mapping, revision],
+    [mapping, revision, setDraft],
   );
 
   const changeColumns = useCallback(
@@ -972,17 +979,32 @@ export type KeptColumns = NonNullable<
   ReturnType<typeof useColumnDraft>["columns"]
 >;
 
-export function useKeptStep(view: ImportAnswer | undefined) {
+export interface KeptState {
+  readonly at: At | undefined;
+  readonly savedIn: number;
+  readonly row: OwnRow | undefined;
+  readonly earlierRow: OwnRow | undefined;
+  readonly columns: KeptDraft | undefined;
+}
+
+export function useKeptStep(
+  view: ImportAnswer | undefined,
+  earlier: KeptState | undefined,
+) {
   const [at, setAt] = useState<At>();
   const [savedIn, setSavedIn] = useState(0);
   const [resetIn, setResetIn] = useState<number>();
+  const ownRow = useState<OwnRow>();
+  const earlierRow = useState<OwnRow>();
+  const draft = useState<KeptDraft>();
+  const [isRestored, setIsRestored] = useState(false);
   const revision = view?.revision ?? 0;
 
-  const row = useRowPick(view, () => {
+  const row = useRowPick(view, ownRow, earlierRow, () => {
     setAt({ place: "file", revision });
   });
 
-  const { apart, closeApart, columns } = useColumnDraft(view);
+  const { apart, closeApart, columns } = useColumnDraft(view, draft);
 
   if (view === undefined) {
     return null;
@@ -997,9 +1019,27 @@ export function useKeptStep(view: ImportAnswer | undefined) {
     setAt({ place, revision });
   }
 
+  if (earlier !== undefined && !isRestored) {
+    setIsRestored(true);
+    setAt(earlier.at);
+    setSavedIn(earlier.savedIn);
+    ownRow[1](earlier.row);
+    earlierRow[1](earlier.earlierRow);
+    draft[1](earlier.columns);
+  }
+
   const ownSave: (after: number) => void = setSavedIn;
 
+  const state: KeptState = {
+    at,
+    savedIn,
+    row: ownRow[0],
+    earlierRow: earlierRow[0],
+    columns: draft[0],
+  };
+
   return {
+    state,
     place,
     isPicked:
       at?.picked === true && at.place === place && at.revision === revision,

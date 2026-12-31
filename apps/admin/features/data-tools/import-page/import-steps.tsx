@@ -41,8 +41,18 @@ import { EndedBanner } from "./ended-banner";
 import { ApartChoicesList } from "./apart-choices";
 import { CheckStatus } from "./check-status";
 import { ChooseFile } from "./choose-file";
-import { CHOICE_STEPS, useChoiceSaves } from "./choice-saves";
-import type { ChoiceSaves, ChoiceStep } from "./choice-saves";
+import {
+  CHOICE_STEPS,
+  hasOpenWork,
+  settled,
+  useChoiceSaves,
+} from "./choice-saves";
+import type {
+  ChoiceSaves,
+  ChoiceStep,
+  EarlierChoices,
+  LeftChoices,
+} from "./choice-saves";
 import { decideColumn } from "./column-decisions";
 import type { DecidedColumn } from "./column-decisions";
 import { ColumnsStep } from "./columns-step";
@@ -66,6 +76,7 @@ import type { KeptColumns, KeptStep, Place } from "./kept-step";
 import { latestShown, Notice, Problem, TryAgain } from "./parts";
 import {
   askForImportAgain,
+  isSignedOut,
   isWithdrawn,
   pollEvery,
   readOnReturn,
@@ -80,7 +91,11 @@ import { StatusBadge } from "./status-badge";
 import { useDecisions } from "./use-decisions";
 import { useSayPhase } from "./use-say-phase";
 import type { Prepared, StepAnswer, StepProps } from "./step-props";
-import { stuckSteps, unsavedChoices } from "./unsaved-choices";
+import {
+  stuckSteps,
+  unsavedChoices,
+  useEarlierChoices,
+} from "./unsaved-choices";
 import {
   SavedStatus,
   UnsavedElsewhere,
@@ -496,6 +511,7 @@ function OpenImport({
   turn,
   kept,
   saves,
+  isLost,
   heading,
   isRefreshed,
   correction,
@@ -514,6 +530,7 @@ function OpenImport({
   turn: number;
   kept: KeptStep;
   saves: ChoiceSaves;
+  isLost: boolean;
   heading: RefObject<HTMLHeadingElement | null>;
   isRefreshed: boolean;
   correction: CorrectionDraft;
@@ -531,8 +548,14 @@ function OpenImport({
   const { place, columns, apart } = kept;
 
   const [sending, setSending] = useState<Sending>();
-  const [news, setNews] = useState<News>();
   const [savedTurn, setSavedTurn] = useState(0);
+
+  const [news, setNews] = useState<News | undefined>(
+    isLost
+      ? { happened: COLUMN_WORDS.maybeLost, nextStep: COLUMN_WORDS.lookAgain }
+      : undefined,
+  );
+
   const isUnread = turn < savedTurn;
 
   const loadSaved = async () => {
@@ -690,7 +713,7 @@ function OpenImport({
     prepared === null;
 
   useLayoutEffect(() => {
-    saves.offer(view.revision, choices, waits);
+    saves.offer(view.revision, kept.state, choices, waits);
   });
 
   const isSaving =
@@ -706,13 +729,16 @@ function OpenImport({
     chosenOn !== undefined &&
     chosenOn === savedStep;
 
-  const refusal = chosenOn && saves.refusals[chosenOn];
+  const refusalOn = (step: ChoiceStep) =>
+    settled(saves.refusals[step], choices[step]);
+
+  const refusal = chosenOn && refusalOn(chosenOn);
   const ownError = refusal?.holds === true ? refusal.error : null;
   const choiceError = keepsChoices ? change.error : ownError;
 
   const apartError =
     CHOICE_STEPS.map((step) =>
-      choices[step].isApart ? saves.refusals[step]?.error : undefined,
+      choices[step].isApart ? refusalOn(step)?.error : undefined,
     ).find((error) => error !== undefined) ?? null;
 
   const isHeld = hasUnsaved && (choiceError !== null || changedMeanwhile);
@@ -845,12 +871,10 @@ function OpenImport({
     </>
   );
 
-  const hasOpenWork = CHOICE_STEPS.some((step) => choices[step].hasWork);
-
   const savedStatus = (
     <SavedStatus
       isSaving={isSaving}
-      hasSaved={saves.hasSaved && !hasOpenWork}
+      hasSaved={saves.hasSaved && !hasOpenWork(choices)}
       isHeld={isHeld || stuck.some((step) => step === chosenOn)}
     />
   );
@@ -1164,10 +1188,20 @@ function CurrentImport({
   streamed,
   onShown,
   onAnswered,
+  earlier,
+  isLost,
+  onEarlierUsed,
   onRowAccess: onAccess,
 }: ImportProps & {
   onAnswered: () => void;
-  onRowAccess: (current: boolean) => void;
+  earlier: EarlierChoices | undefined;
+  isLost: boolean;
+  onEarlierUsed: () => void;
+  onRowAccess: (
+    current: boolean,
+    error?: Error | null,
+    left?: LeftChoices,
+  ) => void;
 }) {
   const client = useQueryClient();
   const [needed, setNeeded] = useState(0);
@@ -1214,10 +1248,11 @@ function CurrentImport({
     }
   }, [answered, onAnswered]);
 
-  const kept = useKeptStep(found.data?.view);
+  const kept = useKeptStep(found.data?.view, earlier?.draft);
 
   const saves = useChoiceSaves({
     importId,
+    earlier,
     refresh: async () => {
       await found.refetch();
     },
@@ -1226,6 +1261,14 @@ function CurrentImport({
 
   const { onRowAccess } = saves;
   const refused = isWithdrawn(found.error);
+  const isUsed = kept !== null || (refused && !isSignedOut(found.error));
+
+  useEffect(() => {
+    if (isUsed) {
+      onEarlierUsed();
+    }
+  }, [isUsed, onEarlierUsed]);
+
   const shown = refused ? undefined : found.data?.view;
   const withdrawn = refused && found.data !== undefined;
   const correction = useCorrectionDraft(found.data?.view, refused);
@@ -1234,9 +1277,9 @@ function CurrentImport({
 
   useLayoutEffect(() => {
     if (withdrawn) {
-      onRowAccess(false);
+      onRowAccess(false, found.error);
     }
-  }, [onRowAccess, withdrawn]);
+  }, [found.error, onRowAccess, withdrawn]);
 
   useEffect(() => {
     onShown?.(shown);
@@ -1326,6 +1369,7 @@ function CurrentImport({
         turn={turn}
         kept={kept}
         saves={saves}
+        isLost={isLost}
         heading={heading}
         isRefreshed={found.error === null}
         counted={turn >= needed}
@@ -1364,15 +1408,17 @@ export function ImportSteps({
 
   const [attempt, setAttempt] = useState<number | null>(0);
   const refreshing = useRef(false);
+  const { earlier, isLost, keep, forget } = useEarlierChoices(importId);
 
   const onRowAccess = useCallback(
-    (current: boolean) => {
+    (current: boolean, error?: Error | null, left?: LeftChoices) => {
       if (current) {
         refreshing.current = false;
 
         return;
       }
 
+      keep(error ?? null, left);
       clearImport(client, importId, "withdraw");
 
       if (refreshing.current) {
@@ -1384,7 +1430,7 @@ export function ImportSteps({
       refreshing.current = true;
       setAttempt((previous) => (previous === null ? null : previous + 1));
     },
-    [client, importId],
+    [client, importId, keep],
   );
 
   if (attempt === null) {
@@ -1415,6 +1461,9 @@ export function ImportSteps({
       streamed={answered ? null : streamed}
       onShown={onShown}
       onAnswered={onAnswered}
+      earlier={earlier}
+      isLost={isLost}
+      onEarlierUsed={forget}
       onRowAccess={onRowAccess}
     />
   );
