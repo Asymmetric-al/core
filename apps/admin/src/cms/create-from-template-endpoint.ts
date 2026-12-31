@@ -51,6 +51,7 @@ const bodySchema = z.object({
       updatedAt: z.iso.datetime({ offset: true }),
     })
     .optional(),
+  parentPage: z.string().regex(CANONICAL_UUID).nullish(),
   site: z.string().regex(CANONICAL_UUID).optional(),
   title: z.string().min(1).optional(),
   slug: z.string().min(1).optional(),
@@ -156,6 +157,16 @@ async function resolveTarget(
         title: parsed.title,
         slug: slugifySegment(parsed.slug),
       },
+    };
+  }
+
+  if (parsed.parentPage) {
+    return {
+      ok: false,
+      response: jsonResponse(
+        { error: "Keep worker and fund pages at the top level." },
+        400,
+      ),
     };
   }
 
@@ -431,6 +442,15 @@ async function createFromTemplate(
   req: PayloadRequest,
   parsed: ParsedBody,
 ): Promise<Response> {
+  if (parsed.slug && /[\\/]/.test(parsed.slug)) {
+    const message = "Enter only this page’s part of the address.";
+
+    return jsonResponse(
+      { error: message, fieldErrors: { slug: [message] } },
+      400,
+    );
+  }
+
   if (parsed.slug !== undefined && !slugifySegment(parsed.slug)) {
     const message = "Enter an address with at least one letter or number.";
 
@@ -471,6 +491,7 @@ async function createFromTemplate(
 
   const data: PageCreateFields = {
     site: site.site,
+    ...(parsed.parentPage ? { parentPage: parsed.parentPage } : undefined),
     family: starter.family,
     summary: starter.summary || null,
     articleDate: parsed.articleDate,

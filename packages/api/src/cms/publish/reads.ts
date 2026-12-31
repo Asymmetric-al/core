@@ -259,3 +259,89 @@ export async function readSitePublishResult(
     p_withdrawal: input.withdrawal ?? false,
   });
 }
+
+const pageLinks = z.object({
+  unchangedParent: z.boolean(),
+  links: z.record(z.string(), z.string()),
+});
+
+export async function readSitePageLinks(
+  client: PublishReadClient,
+  input: {
+    tenantId: string;
+    siteId: string;
+    paths: string[];
+    pageId?: string;
+    parentId?: string;
+  },
+) {
+  const paths = [...new Set(input.paths)];
+  const links: Record<string, string> = {};
+  let unchangedParent = true;
+
+  for (let start = 0; start < Math.max(1, paths.length); start += 500) {
+    const { data, error } = await client.rpc("web_studio_page_links", {
+      p_tenant_id: input.tenantId,
+      p_site_id: input.siteId,
+      p_paths: paths.slice(start, start + 500),
+      p_page_doc_id: input.pageId,
+      p_parent_page_id: input.parentId,
+    });
+
+    const parsed = pageLinks.safeParse(data);
+
+    if (error || !parsed.success) {
+      throw new Error("Could not check the page addresses. Try again.");
+    }
+
+    unchangedParent &&= parsed.data.unchangedParent;
+    Object.assign(links, parsed.data.links);
+  }
+
+  return { links, unchangedParent };
+}
+
+const branchReview = z.object({
+  count: z.number().int(),
+  matches: z.number().int(),
+  tooLarge: z.boolean(),
+  blockerCount: z.number().int(),
+  rootBlocker: z.string().nullable(),
+  digest: z.string().regex(/^[a-f0-9]{64}$/),
+  rows: z.array(
+    z.object({
+      pageId: z.guid(),
+      title: z.string(),
+      oldPath: z.string(),
+      newPath: z.string(),
+      blocker: z.string().nullable(),
+    }),
+  ),
+});
+
+export async function readSitePageBranch(
+  client: PublishReadClient,
+  input: {
+    tenantId: string;
+    siteId: string;
+    docId: string;
+    path: string;
+    search: string;
+    offset: number;
+  },
+) {
+  const { data, error } = await client.rpc("review_site_page_branch", {
+    p_tenant_id: input.tenantId,
+    p_site_id: input.siteId,
+    p_page_doc_id: input.docId,
+    p_path: input.path,
+    p_search: input.search,
+    p_offset: input.offset,
+  });
+
+  if (error) {
+    return { error };
+  }
+
+  return { review: branchReview.parse(data) };
+}
