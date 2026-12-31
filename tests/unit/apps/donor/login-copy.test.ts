@@ -9,6 +9,16 @@ describe("donor sign-in copy", () => {
     ).toBe("Sign in to finish your gift. We’ll bring you straight back to it.");
   });
 
+  it("names the organization whose address it is", () => {
+    expect(donorLoginCopy(null, "Hope Mission")).toEqual({
+      title: "Sign in to Hope Mission",
+      subtitle: "Access your donor account",
+    });
+    expect(donorLoginCopy("/checkout", "Hope Mission").subtitle).toBe(
+      "Sign in to finish your gift. We’ll bring you straight back to it.",
+    );
+  });
+
   it("keeps the portal wording for every other sign-in", () => {
     expect(donorLoginCopy(null).subtitle).toBe("Access the donor portal");
     expect(donorLoginCopy("/donor-dashboard/history").subtitle).toBe(

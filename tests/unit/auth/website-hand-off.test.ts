@@ -5,7 +5,11 @@ import { stubSupabasePublicEnv } from "../helpers/supabase-public-env";
 
 type HandOffArgs = { p_site_id: string; p_host: string | null };
 
+type LabelAnswer = { data: unknown; error: unknown };
+
 type HandOffState = {
+  label: LabelAnswer | Promise<LabelAnswer>;
+  labelsAsked: string[];
   liveTenant: string | null;
   pageReadFails: boolean;
   pageReads: { p_path: string; p_host: string }[];
@@ -15,6 +19,8 @@ type HandOffState = {
 };
 
 const state = vi.hoisted((): HandOffState => ({
+  label: { data: null, error: null },
+  labelsAsked: [],
   liveTenant: null,
   pageReadFails: false,
   pageReads: [],
@@ -31,8 +37,17 @@ vi.mock("@supabase/supabase-js", () => ({
     return {
       rpc: (
         fn: string,
-        args: HandOffArgs | { p_path: string; p_host: string },
+        args:
+          | HandOffArgs
+          | { p_path: string; p_host: string }
+          | { p_tenant_id: string },
       ) => {
+        if (fn === "donor_account_label" && "p_tenant_id" in args) {
+          state.labelsAsked.push(args.p_tenant_id);
+
+          return Promise.resolve(state.label);
+        }
+
         if (fn === "admit_public_request_v2" && "p_path" in args) {
           state.pageReads.push(args);
 
@@ -70,6 +85,10 @@ vi.mock("@supabase/supabase-js", () => ({
     };
   },
 }));
+
+stubSupabasePublicEnv();
+
+vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "service-role-test-key");
 
 const handOff = await import("../../../packages/api/src/auth/website-hand-off");
 
@@ -921,5 +940,179 @@ describe("GET /auth/hand-off keeps an earlier binding", () => {
     await expect(
       handOff.readEntrySite(get(CORE, "/forgot-password", pair)),
     ).resolves.toEqual({ siteId: SITE_A, tenantId: TENANT_A });
+  });
+});
+
+describe("the hand-off to the organization's own donor address", () => {
+  const OWN = "https://hope-mission.donor.asymmetric.al";
+  const TENANT_B = "00000000-0000-0000-0000-000000000002";
+
+  const at = (tenant: string, path: string, cookie?: string) =>
+    new Request(`${OWN}${path}`, {
+      headers: {
+        host: new URL(OWN).host,
+        "x-asym-account-tenant": tenant,
+        ...(cookie ? { cookie } : undefined),
+      },
+    });
+
+  beforeEach(() => {
+    vi.stubEnv("DONOR_ACCOUNT_ZONE", "donor.asymmetric.al");
+    state.label = { data: "hope-mission", error: null };
+    state.labelsAsked = [];
+  });
+
+  it.each(["login", "portal", "claim", "checkout"])(
+    "goes on there with the same path and query for %s, and leaves no cookie behind",
+    async (to) => {
+      const path = `${handOffPath(SITE_A, RETURN, to)}&fund_id=10000000-0000-4000-8000-000000000001&amount=25.00`;
+      const response = await handOff.handOffGET(get(CORE, path));
+
+      expect(response.status).toBe(303);
+      expectCoreRedirect(response, `${OWN}${path}`);
+      expect(response.headers.getSetCookie()).toEqual([]);
+      expect(state.labelsAsked).toEqual([TENANT_A]);
+    },
+  );
+
+  it("arrives there with the entry Site and does not go round again", async () => {
+    const response = await handOff.handOffGET(
+      at(TENANT_A, handOffPath(SITE_A, RETURN, "claim")),
+    );
+
+    expectCoreRedirect(response, "/auth/claim");
+    expect(state.labelsAsked).toEqual([]);
+
+    const arrived = at(TENANT_A, "/auth/claim", cookiePair(response));
+    await expect(handOff.readEntrySite(arrived)).resolves.toEqual({
+      siteId: SITE_A,
+      tenantId: TENANT_A,
+    });
+    await expect(handOff.readEntryGiving(arrived)).resolves.toEqual({
+      host: A_NAME,
+      href: RETURN,
+    });
+  });
+
+  it.each(["login", "claim", "checkout"])(
+    "answers another organization's website as it answers an unknown one for %s",
+    async (to) => {
+      const answer = async (site: string) => {
+        const response = await handOff.handOffGET(
+          at(TENANT_B, handOffPath(site, RETURN, to)),
+        );
+
+        return {
+          status: response.status,
+          location: response.headers.get("location"),
+          cookies: response.headers.getSetCookie(),
+          body: await response.text(),
+        };
+      };
+
+      const refused = await answer(SITE_A);
+      expect(refused).toEqual(await answer(SITE_B));
+      expect(refused.cookies).toEqual([]);
+    },
+  );
+
+  it("reads no entry Site or way to give of another organization", async () => {
+    const response = await handOff.handOffGET(
+      at(TENANT_A, handOffPath(SITE_A, RETURN, "claim")),
+    );
+
+    const elsewhere = at(TENANT_B, "/auth/claim", cookiePair(response));
+    await expect(handOff.readEntrySite(elsewhere)).resolves.toBeNull();
+    await expect(handOff.readEntryGiving(elsewhere)).resolves.toBeNull();
+  });
+
+  async function shown(response: Response) {
+    const page = await response.text();
+    const href = /<a href="([^"]+)">Try again/.exec(page)?.[1];
+
+    return {
+      status: response.status,
+      location: response.headers.get("location"),
+      cookies: response.headers.getSetCookie(),
+      kept: !response.headers.get("cache-control")?.includes("no-store"),
+      again: href?.replaceAll("&amp;", "&"),
+      tells: /hope|donor/i.test(page.replaceAll(/<a [^>]+>/g, "")),
+    };
+  }
+
+  const tryAgain = (path: string) => ({
+    status: 503,
+    location: null,
+    cookies: [],
+    kept: false,
+    again: path,
+    tells: false,
+  });
+
+  const DESTINATIONS = ["login", "portal", "claim", "checkout"];
+
+  it.each([
+    ["the address cannot be read", { data: null, error: { message: "down" } }],
+    ["the organization has none", { data: null, error: null }],
+    ["the address is no label", { data: "a.b", error: null }],
+  ])(
+    "asks to try again, and leads to no shared page, when %s",
+    async (_label, label) => {
+      state.label = label;
+
+      for (const to of DESTINATIONS) {
+        const path = handOffPath(SITE_A, RETURN, to);
+        const response = await handOff.handOffGET(get(CORE, path));
+        await expect(shown(response)).resolves.toEqual(tryAgain(path));
+      }
+    },
+  );
+
+  it("asks to try again when the address takes too long", async () => {
+    vi.useFakeTimers();
+
+    try {
+      state.label = new Promise(() => {});
+      const path = handOffPath(SITE_A, RETURN, "portal");
+      const response = handOff.handOffGET(get(CORE, path));
+      await vi.advanceTimersByTimeAsync(10_000);
+      await expect(shown(await response)).resolves.toEqual(tryAgain(path));
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("asks to try again when the website cannot be checked, on the shared address only", async () => {
+    state.answer = () => ({ data: null, error: { message: "down" } });
+
+    for (const to of DESTINATIONS) {
+      const path = handOffPath(SITE_A, RETURN, to);
+      const response = await handOff.handOffGET(get(CORE, path));
+      await expect(shown(response)).resolves.toEqual(tryAgain(path));
+    }
+
+    const portal = handOffPath(SITE_A, RETURN, "portal");
+    const own = await handOff.handOffGET(at(TENANT_A, portal));
+    expectCoreRedirect(own, "/donor-dashboard");
+    expect(own.headers.getSetCookie()).toEqual([]);
+
+    vi.stubEnv("DONOR_ACCOUNT_ZONE", undefined);
+    const unset = await handOff.handOffGET(get(CORE, portal));
+    expectCoreRedirect(unset, "/donor-dashboard");
+    expect(unset.headers.getSetCookie()).toEqual([]);
+    expect(state.labelsAsked).toEqual([]);
+  });
+
+  it("asks for no address for an unknown Site, nor while no zone is set", async () => {
+    await handOff.handOffGET(get(CORE, handOffPath(SITE_B, RETURN)));
+    vi.stubEnv("DONOR_ACCOUNT_ZONE", undefined);
+
+    const response = await handOff.handOffGET(
+      get(CORE, handOffPath(SITE_A, RETURN, "portal")),
+    );
+
+    expectCoreRedirect(response, "/donor-dashboard");
+    expect(entryCookie(response)).not.toBeNull();
+    expect(state.labelsAsked).toEqual([]);
   });
 });

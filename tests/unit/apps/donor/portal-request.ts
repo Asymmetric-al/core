@@ -38,6 +38,8 @@ export function portalRequest() {
     organization: string | null;
     website: string | null;
     cookies: string[];
+    account: { host: string; name: string | null } | null;
+    accountSite: string | null;
   }
 
   const state: PortalState = {
@@ -50,6 +52,8 @@ export function portalRequest() {
     organization: "Harbor Trust",
     website: null,
     cookies: [],
+    account: null,
+    accountSite: null,
   };
 
   let activeFetches = 0;
@@ -65,6 +69,8 @@ export function portalRequest() {
     state.organization = "Harbor Trust";
     state.website = null;
     state.cookies = [];
+    state.account = null;
+    state.accountSite = null;
     activeFetches = 0;
     fetchCount = 0;
     vi.stubGlobal(
@@ -100,6 +106,18 @@ export function portalRequest() {
           }
 
           if (
+            path === "POST /rest/v1/rpc/organization_account_site" &&
+            request.headers.get("apikey") === "portal-service-key" &&
+            state.account
+          ) {
+            assert.deepEqual(await request.json(), { p_tenant_id: TENANT });
+
+            return state.accountSite === "down"
+              ? Response.json({ message: "down" }, { status: 400 })
+              : Response.json(state.accountSite);
+          }
+
+          if (
             url.origin === "http://127.0.0.1:54321" &&
             request.headers.get("apikey") === "test-anon-key"
           ) {
@@ -124,6 +142,23 @@ export function portalRequest() {
                     ]
                   : [],
               );
+            }
+
+            if (
+              path === "POST /rest/v1/rpc/resolve_donor_account_name" &&
+              state.account
+            ) {
+              const { p_label: label } = z
+                .strictObject({ p_label: z.string() })
+                .parse(await request.json());
+
+              assert.isTrue(state.account.host.startsWith(`${label}.`));
+
+              return state.account.name === null
+                ? Response.json({ message: "down" }, { status: 400 })
+                : Response.json([
+                    { tenant_id: TENANT, display_name: state.account.name },
+                  ]);
             }
 
             if (
@@ -300,11 +335,17 @@ export function portalRequest() {
       ...state.cookies,
     ];
 
-    const request = new Request("http://localhost:3000/donor-dashboard", {
+    const host = state.account?.host ?? "localhost:3000";
+
+    const request = new Request(`http://${host}/donor-dashboard`, {
       headers: {
-        host: "localhost:3000",
+        host,
         "x-forwarded-proto": "http",
         cookie: cookies.join("; "),
+        ...(state.account && {
+          "x-asym-role-class": "donor",
+          "x-asym-account-tenant": TENANT,
+        }),
       },
     });
 

@@ -20553,6 +20553,10 @@ export type Database = {
         Args: Record<PropertyKey, never>;
         Returns: boolean;
       };
+      caller_has_donor_history_at: {
+        Args: { p_tenant_id: string };
+        Returns: boolean;
+      };
       caller_is_platform_operator: {
         Args: Record<PropertyKey, never>;
         Returns: boolean;
@@ -22109,6 +22113,17 @@ export type Database = {
         Args: { p_tenant_id: string };
         Returns: Json;
       };
+      donor_account_addresses: {
+        Args: { p_email: string | null };
+        Returns: {
+          email: string;
+          host: string;
+          membership_id: string;
+          tenant_id: string;
+          user_id: string;
+        }[];
+      };
+      donor_account_label: { Args: { p_tenant_id: string }; Returns: string };
       donor_annual_activity: {
         Args: { p_year: number | null };
         Returns: {
@@ -24576,6 +24591,14 @@ export type Database = {
         };
         Returns: Json;
       };
+      organization_account_membership: {
+        Args: { p_email: string | null; p_tenant_id: string };
+        Returns: string;
+      };
+      organization_account_site: {
+        Args: { p_tenant_id: string };
+        Returns: string;
+      };
       organization_fund_fixed_codes: {
         Args: { p_tenant_id: string };
         Returns: string[];
@@ -26469,6 +26492,14 @@ export type Database = {
       resolve_command_assignment: {
         Args: { p_tenant_id: string };
         Returns: Json;
+      };
+      resolve_donor_account_name: {
+        Args: { p_label: string | null };
+        Returns: {
+          current_label: string;
+          display_name: string;
+          tenant_id: string;
+        }[];
       };
       resolve_eve_shared_context_conflict: {
         Args: { p_resolution: Json | null };

@@ -72,6 +72,7 @@ const h = vi.hoisted(() => ({
     >(),
   admit: vi.fn(),
   sole: vi.fn(),
+  site: vi.fn(),
   entry: vi.fn<() => Promise<{ tenantId: string; siteId: string } | null>>(),
   lease: vi.fn(),
   extend: vi.fn(),
@@ -202,6 +203,7 @@ beforeEach(() => {
       takeLinkIssuance: h.take,
       admitLinkRecipient: h.admit,
       readSoleRecoveryAssignment: h.sole,
+      readOrganizationAccountSite: h.site,
       takeLinkIssuanceLease: h.lease,
       releaseLinkIssuanceLease: h.release,
       extendLinkIssuanceLease: h.extend,
@@ -315,6 +317,7 @@ beforeEach(() => {
     h.suppressed,
     h.admit,
     h.sole,
+    h.site,
     h.entry,
     h.lease,
     h.release,
@@ -443,6 +446,52 @@ describe("AL-2671 N4 2b (ruling D4), amended by N5 part 2: asking to register on
     expect(
       h.send.mock.calls.map(([request]) => request.recipient.email),
     ).not.toContain("bounced@example.test");
+  });
+
+  it("at an organization's donor address registers with that organization, with or without a visit to its website first", async () => {
+    vi.stubEnv("DONOR_ACCOUNT_ZONE", "donor.asymmetric.al");
+
+    const DEFAULT_SITE = "a1a1a1a1-0000-4000-8000-000000000009";
+    const answers = new Set<string>();
+    h.token.mockResolvedValue(null);
+
+    const cases = [
+      ["no visit", TENANT, "", DEFAULT_SITE, DEFAULT_SITE],
+      ["its website", TENANT, SITE, DEFAULT_SITE, SITE],
+      ["suspended", TENANT, "", null, null],
+      ["no id", "not-an-id", "", DEFAULT_SITE, null],
+      ["shared address, no visit", null, "", DEFAULT_SITE, null],
+      ["shared address, a visit", null, SITE, DEFAULT_SITE, SITE],
+    ] as const;
+
+    for (const [label, account, cookie, held, expected] of cases) {
+      h.site.mockReset();
+      h.site.mockResolvedValue(held);
+      h.admit.mockClear();
+
+      const visited = {
+        cookie: cookie === "" ? "" : `asym-entry-site=v1.${cookie}.`,
+      };
+
+      const response = await ask(
+        { email: "new@example.test" },
+        account === null
+          ? visited
+          : { ...visited, "x-asym-account-tenant": account },
+      );
+
+      answers.add(`${response.status} ${await response.text()}`);
+      await settle();
+      expect(
+        h.admit.mock.calls.map(([anchor]) => JSON.stringify(anchor)),
+        label,
+      ).toEqual(expected === null ? [] : [JSON.stringify({ site: expected })]);
+      expect(h.site.mock.calls, label).toEqual(
+        account === TENANT && cookie === "" ? [[TENANT]] : [],
+      );
+    }
+
+    expect(answers.size).toBe(1);
   });
 
   it("admits the address as a registration on the donor surface before any provider call, then asks the provider for a sign-up token, never with anything the visitor typed but the address", async () => {

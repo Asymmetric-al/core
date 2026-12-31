@@ -3,6 +3,8 @@ import { visitorAddress } from "@asym/auth/visitor-address";
 import type { Json } from "@asym/database/types";
 import { z } from "zod";
 
+import { accountOrganizationOf } from "./account-organization";
+import type { AccountOrganization } from "./account-organization";
 import { normalizeRequestHost, verifyGuestChallenge } from "./challenge";
 import {
   shownFundTermsSchema,
@@ -161,6 +163,7 @@ export function recurringCommand(
   host: string,
   body: z.infer<typeof schema>,
   actor: GuestActor | null,
+  organization: AccountOrganization = {},
 ) {
   const [head, ...rest] = body.lines;
   const first = intakeLine(head);
@@ -223,6 +226,7 @@ export function recurringCommand(
     contact,
     source_site: body.sourceSiteId ?? null,
     cadence: "monthly",
+    ...organization,
   };
 
   return {
@@ -243,6 +247,8 @@ const RESTART_REFUSALS = new Map([
   ["restart_not_ready", 409],
   ["restart_exists", 409],
 ]);
+
+const REFUSED_HERE = new Set(["target_not_found", "donor_assignment_required"]);
 
 const monthlyAccountRequired = () => failure(403, "monthly_account_required");
 const unavailable = () => failure(503, "giving_unavailable");
@@ -310,7 +316,8 @@ export function createRecurringIntakeHandler(deps: Dependencies) {
         return failure(401, "sign_in_required");
       }
 
-      const gift = recurringCommand(host, body, actor);
+      const organization = accountOrganizationOf(request);
+      const gift = recurringCommand(host, body, actor, organization);
 
       if (
         gift.amount < USD_GIFT_BOUNDS_CENTS.min ||
@@ -322,7 +329,11 @@ export function createRecurringIntakeHandler(deps: Dependencies) {
       const refusedForAccount = async (
         reason: "no_donor_account" | "monthly_account_required",
       ) => {
-        if (gift.fn === "begin_recurring_gift" || body.restart) {
+        if (
+          gift.fn === "begin_recurring_gift" ||
+          body.restart ||
+          organization.account_organization !== undefined
+        ) {
           return monthlyAccountRequired();
         }
 
@@ -356,9 +367,22 @@ export function createRecurringIntakeHandler(deps: Dependencies) {
               {
                 ...gift.anchor,
                 p_step: "limit",
-                p_request: { host, key: body.key, actor, address },
+                p_request: {
+                  host,
+                  key: body.key,
+                  actor,
+                  address,
+                  ...organization,
+                },
               },
             );
+
+      if (
+        organization.account_organization !== undefined &&
+        REFUSED_HERE.has(attempt.error?.message ?? "")
+      ) {
+        return monthlyAccountRequired();
+      }
 
       if (!guest && isNoDonorAccount(attempt.error)) {
         return await refusedForAccount("no_donor_account");
