@@ -37,9 +37,15 @@ export type ModuleAnswer =
       readonly grants: readonly AccessGrant[];
     };
 
+export interface AboutUse {
+  readonly importId: Identifier;
+  readonly operationId: Identifier;
+}
+
 export interface SensitiveUse extends AccessSubject {
   readonly key: SensitiveKey;
   readonly usedAt: Date;
+  readonly about?: AboutUse;
 }
 
 export interface AccessPorts {
@@ -61,6 +67,19 @@ export type AccessRefusal =
 export type AccessDecision =
   | { readonly allowed: true; readonly endsAt: Date | null }
   | { readonly allowed: false; readonly reason: AccessRefusal };
+
+export interface RightEnd {
+  readonly key: DataToolsKey;
+  readonly at: Date;
+}
+
+export type NeedsDecision =
+  | { readonly allowed: true; readonly ends: RightEnd | null }
+  | {
+      readonly allowed: false;
+      readonly reason: AccessRefusal;
+      readonly key: DataToolsKey;
+    };
 
 export const SWITCH_DECISIONS = {
   start_switch: [],
@@ -131,11 +150,10 @@ function lastEnd(grants: readonly AccessGrant[]): Date | null {
 export function createDataToolsAccess(
   ports: AccessPorts = MODULE_NOT_DELIVERED,
 ) {
-  const answer = async (
+  const liveGrants = async (
     subject: AccessSubject,
     identity: "member" | "asym",
-    permissions: readonly HeldPermission[],
-  ): Promise<AccessDecision> => {
+  ) => {
     let found: ModuleAnswer;
 
     try {
@@ -161,6 +179,21 @@ export function createDataToolsAccess(
         (endsAt === null || endsAt > now),
     );
 
+    return { live };
+  };
+
+  const answer = async (
+    subject: AccessSubject,
+    identity: "member" | "asym",
+    permissions: readonly HeldPermission[],
+  ): Promise<AccessDecision> => {
+    const found = await liveGrants(subject, identity);
+
+    if (!("live" in found)) {
+      return found;
+    }
+
+    const { live } = found;
     let endsAt: Date | null = null;
 
     for (const permission of permissions) {
@@ -188,9 +221,59 @@ export function createDataToolsAccess(
   return {
     decide,
 
+    decideNeeds: async (
+      subject: AccessSubject,
+      keys: readonly DataToolsKey[],
+    ): Promise<NeedsDecision> => {
+      const decisions = await Promise.all(
+        keys.map(async (key) => ({ key, ...(await decide(subject, { key })) })),
+      );
+
+      const refused = decisions.flatMap((decision) =>
+        decision.allowed ? [] : [decision],
+      );
+
+      const [first] = refused;
+
+      if (first !== undefined) {
+        return refused.find(({ reason }) => reason === "not_held") ?? first;
+      }
+
+      let ends: RightEnd | null = null;
+
+      for (const decision of decisions) {
+        const at = decision.allowed ? decision.endsAt : null;
+
+        if (at !== null && (ends === null || at < ends.at)) {
+          ends = { key: decision.key, at };
+        }
+      }
+
+      return { allowed: true, ends };
+    },
+
+    decideManage: async (subject: AccessSubject): Promise<AccessDecision> => {
+      const found = await liveGrants(subject, "member");
+
+      if (!("live" in found)) {
+        return found;
+      }
+
+      const held = found.live.filter(
+        (grant) =>
+          "level" in grant.gives &&
+          keysOfLevel("manage").every((key) => givesPermission(grant, key)),
+      );
+
+      return held.length === 0
+        ? refuse("not_held")
+        : { allowed: true, endsAt: lastEnd(held) };
+    },
+
     async use(
       subject: AccessSubject,
       need: AccessNeed,
+      about?: AboutUse,
     ): Promise<AccessDecision> {
       const decision = await decide(subject, need);
       const key = sensitiveKey(need.key);
@@ -205,6 +288,7 @@ export function createDataToolsAccess(
           personId: subject.personId,
           key,
           usedAt: ports.now(),
+          ...(about !== undefined && { about }),
         });
       } catch {
         return refuse("service_unavailable");

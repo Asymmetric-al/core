@@ -147,12 +147,23 @@ await build({
           return fixturePath("donor-portal-stub.ts");
         }
 
+        const missionarySidebarOrSearch =
+          workspaceFile?.endsWith(
+            "/apps/missionary/components/app-sidebar.tsx",
+          ) ||
+          workspaceFile?.endsWith(
+            "/apps/missionary/components/navigation-search.tsx",
+          );
+
         if (
-          source === "./resources-offered" &&
-          (workspaceFile?.endsWith("/missionary/components/app-sidebar.tsx") ||
-            workspaceFile?.endsWith(
-              "/missionary/components/navigation-search.tsx",
-            ))
+          ((source === "./resources-offered" ||
+            source === "@asym/database/hooks/check-in") &&
+            missionarySidebarOrSearch) ||
+          (source === "./own-support-data" &&
+            (missionarySidebarOrSearch ||
+              workspaceFile?.endsWith(
+                "/apps/missionary/components/app-shell.tsx",
+              )))
         ) {
           return fixturePath("donor-portal-stub.ts");
         }
@@ -351,6 +362,10 @@ await build({
       "@/features/mission-control": path.resolve(
         repositoryRoot,
         "apps/admin/features/mission-control",
+      ),
+      "@/lib/donor-display": path.resolve(
+        repositoryRoot,
+        "apps/donor/lib/donor-display.ts",
       ),
       "@": path.resolve(repositoryRoot, "packages/ui"),
     },

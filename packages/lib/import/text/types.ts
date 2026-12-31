@@ -1,4 +1,9 @@
-import type { CellProblem, ColumnRules, RefusedColumn } from "../cells";
+import type {
+  CellProblem,
+  ColumnRules,
+  OptionColumn,
+  RefusedColumn,
+} from "../cells";
 
 export interface ImportTextSource {
   readonly sourceRef: string;
@@ -36,6 +41,22 @@ export interface ImportWorkbookBounds {
   readonly maxTextBytes: number;
 }
 
+export interface ImportArchiveEntryBounds {
+  readonly csv: number;
+  readonly tsv: number;
+  readonly txt: number;
+  readonly xlsx: number;
+}
+
+export interface ImportArchiveBounds {
+  readonly maxFileBytes: number;
+  readonly maxMembers: number;
+  readonly maxNameLength: number;
+  readonly maxExpandedBytes: number;
+  readonly maxExpansionRatio: number;
+  readonly entryMaxBytes: ImportArchiveEntryBounds;
+}
+
 export interface ImportTargetField {
   readonly key: string;
   readonly cardinality: "single" | "multiple";
@@ -49,6 +70,7 @@ export interface ImportTargetProfile {
   readonly fields: readonly ImportTargetField[];
   readonly bounds: ImportTextBounds;
   readonly workbook?: ImportWorkbookBounds | undefined;
+  readonly archive?: ImportArchiveBounds | undefined;
 }
 
 export interface PlanRevisions {
@@ -102,7 +124,18 @@ export interface ImportTextColumn {
   readonly refused?: RefusedColumn | undefined;
 }
 
+interface CorrectionSource {
+  readonly key: string;
+  readonly applied?: readonly {
+    readonly row: number;
+    readonly column: number;
+    readonly revision: number;
+  }[];
+  readonly excluded?: boolean;
+}
+
 export interface ImportTextRow {
+  readonly correction?: CorrectionSource;
   readonly ordinal: number;
   readonly cells: readonly string[];
   readonly malformedColumns: readonly number[];
@@ -207,7 +240,8 @@ export interface ImportPlanProblem {
     | "number_for_word"
     | "shifted_row"
     | "spreadsheet_error"
-    | "totals_row";
+    | "totals_row"
+    | "unknown_option";
   readonly column: number;
   readonly field: string | null;
   readonly value: string;
@@ -231,11 +265,13 @@ export interface ImportPlanCell {
 }
 
 export interface ImportPlanRow {
+  readonly correction?: CorrectionSource;
   readonly ordinal: number;
   readonly disposition: "proposed" | "needs_correction";
   readonly effects: readonly ImportPlanEffect[];
   readonly problems: readonly ImportPlanProblem[];
   readonly warnings: readonly ImportPlanWarning[];
+  readonly file_cells?: readonly ImportPlanCell[];
   readonly cells?: readonly ImportPlanCell[];
 }
 
@@ -250,6 +286,8 @@ export interface ImportStagedPlanReview extends Omit<
   ImportPlanReview,
   "excludedRows"
 > {
+  readonly optionColumns?: readonly OptionColumn[];
+  readonly includeFileCells?: boolean;
   readonly requiredFields: readonly string[];
 }
 

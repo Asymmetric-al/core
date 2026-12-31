@@ -449,6 +449,10 @@ export function realstackStepProblems(
   return problems;
 }
 
+export function expectProgramSuites(files: readonly string[]): void {
+  expect(discoverProgramSuites()).toEqual(expect.arrayContaining([...files]));
+}
+
 /** Asserts the step in its owning database job and returns it. */
 export function expectRealstackStep(
   name: string,

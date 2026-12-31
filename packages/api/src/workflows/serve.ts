@@ -2,6 +2,7 @@ import { serve } from "inngest/next";
 import type { RequestHandler } from "inngest/next";
 import { NextRequest } from "next/server";
 
+import { checkInCleanup } from "./functions/check-in-cleanup";
 import {
   chunkContinuation,
   dispatchRecoveryScan,
@@ -47,6 +48,7 @@ export const functions = [
   receiptFileSchedule,
   mediaPurge,
   fileCleanup,
+  checkInCleanup,
   settlementSchedule,
   givingContractCheck,
 ];

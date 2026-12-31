@@ -1,28 +1,39 @@
-import { PAGE_WORDS } from "@asym/api/admin/imports-migration/import-words";
+import {
+  CORRECTION_WORDS,
+  PAGE_WORDS,
+} from "@asym/api/admin/imports-migration/import-words";
 import { Alert, AlertDescription } from "@asym/ui/components/shadcn/alert";
 import { Button } from "@asym/ui/components/shadcn/button";
+import { Checkbox } from "@asym/ui/components/shadcn/checkbox";
 import { FieldLabel } from "@asym/ui/components/shadcn/field";
 import { RadioGroupItem } from "@asym/ui/components/shadcn/radio-group";
 import { cn } from "@asym/ui/lib/utils";
-import type { ReactNode } from "react";
+import type { ReactNode, Ref } from "react";
 
 import { isOutOfDate, refusalOf } from "./import-api";
 
 import { runDetached } from "@/lib/detached";
 
 export function Notice({
+  ref,
   id,
   title,
   nextStep,
   children,
 }: {
+  ref?: Ref<HTMLDivElement>;
   id?: string;
   title: string;
   nextStep: string | undefined;
   children?: ReactNode;
 }) {
   return (
-    <Alert id={id} variant="warning">
+    <Alert
+      ref={ref}
+      id={id}
+      tabIndex={ref === undefined ? undefined : -1}
+      variant="warning"
+    >
       <AlertDescription>
         <p className="font-medium text-foreground">{title}</p>
         {nextStep === undefined ? null : <p>{nextStep}</p>}
@@ -33,11 +44,13 @@ export function Notice({
 }
 
 export function Problem({
+  ref,
   error,
   otherwise,
   nextStep,
   children,
 }: {
+  ref?: Ref<HTMLDivElement>;
   error: Error | null;
   otherwise: string;
   nextStep?: string;
@@ -51,6 +64,7 @@ export function Problem({
 
   return (
     <Notice
+      ref={ref}
       title={refused?.error ?? otherwise}
       nextStep={nextStep ?? refused?.nextStep}
     >
@@ -131,17 +145,20 @@ export function SubmitButton({
   waits = false,
   busyText,
   describedBy,
+  variant,
   children,
 }: {
   busy: boolean;
   waits?: boolean;
   busyText?: string;
   describedBy?: string;
+  variant?: "warning";
   children: string;
 }) {
   return (
     <Button
       type="submit"
+      variant={variant}
       size="multiline"
       className="self-start"
       aria-disabled={busy || waits ? true : undefined}
@@ -149,5 +166,33 @@ export function SubmitButton({
     >
       {busy ? (busyText ?? children) : children}
     </Button>
+  );
+}
+
+export function ResetEdits({
+  checked,
+  noteId,
+  onChange,
+}: {
+  checked: boolean;
+  noteId?: string | undefined;
+  onChange: (checked: boolean) => void;
+}) {
+  return (
+    <div className="flex flex-col gap-2">
+      {noteId === undefined ? null : (
+        <p id={noteId} className="text-sm font-medium">
+          {CORRECTION_WORDS.tickToSave}
+        </p>
+      )}
+      <FieldLabel>
+        <Checkbox
+          checked={checked}
+          aria-describedby={noteId}
+          onCheckedChange={onChange}
+        />
+        {CORRECTION_WORDS.startFromFile}
+      </FieldLabel>
+    </div>
   );
 }

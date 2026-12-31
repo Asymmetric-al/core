@@ -50,9 +50,12 @@ const GUARD = "imports_migration_imports_guard";
 const CHUNK_ROWS = 100;
 const LOST = { data: { outcome: "authority_lost" } };
 
+type ImportStop = "authority_lost" | "organization_suspended";
+
 const LOSSES: readonly [
   string,
   (db: pg.Client, member: Member) => Promise<void>,
+  ImportStop?,
 ][] = [
   [
     "the assignment is ended",
@@ -94,12 +97,13 @@ const LOSSES: readonly [
         [tenant],
       );
     },
+    "organization_suspended",
   ],
   [
     "the capability is taken away",
     async (db, { assignment }) => {
       await db.query(
-        "update authz.memberships set is_tenant_admin = false where id = $1",
+        "delete from authz.import_test_rights where assignment_id = $1",
         [assignment],
       );
     },
@@ -108,8 +112,13 @@ const LOSSES: readonly [
     "the assignment ends while the same person holds a second one with every right",
     async (db, { assignment, tenant, user }) => {
       await db.query(
-        "insert into authz.memberships (user_id, tenant_id, role, staff_role, is_tenant_admin) values ($1, $2, 'staff', 'hr', true)",
-        [user, tenant],
+        `with second as (
+           insert into authz.memberships (user_id, tenant_id, role, staff_role, is_tenant_admin)
+           values ($1, $2, 'staff', 'hr', true) returning id
+         )
+         insert into authz.import_test_rights
+         select second.id, first.rights from second cross join authz.import_test_rights first where first.assignment_id = $3`,
+        [user, tenant, assignment],
       );
       await db.query(
         "update authz.memberships set is_active = false where id = $1",
@@ -234,15 +243,18 @@ describe.skipIf(!ADMIN_URL)("#2259 the stored assignment", () => {
       .stored;
   };
 
-  const paused = (recorded: Json, id: string, column: string): Json =>
+  const paused = (
+    recorded: Json,
+    id: string,
+    column: string,
+    reason: ImportStop = "authority_lost",
+  ): Json =>
     z
       .array(z.array(z.record(z.string(), z.json())))
       .parse(recorded)
       .map((rows) =>
         rows.map((row) =>
-          row.id === id
-            ? { ...row, [column]: "authority_lost", updated_at: null }
-            : row,
+          row.id === id ? { ...row, [column]: reason, updated_at: null } : row,
         ),
       );
 
@@ -253,7 +265,11 @@ describe.skipIf(!ADMIN_URL)("#2259 the stored assignment", () => {
 
   const STILL_STOPPING = { data: { outcome: "recorded", status: "stopping" } };
 
-  const ended = (recorded: Json, id: string): Json =>
+  const ended = (
+    recorded: Json,
+    id: string,
+    reason: ImportStop = "authority_lost",
+  ): Json =>
     z
       .array(z.array(z.record(z.string(), z.json())))
       .parse(recorded)
@@ -263,7 +279,7 @@ describe.skipIf(!ADMIN_URL)("#2259 the stored assignment", () => {
             ? {
                 ...row,
                 status: "needs_attention",
-                importing_stopped: "authority_lost",
+                importing_stopped: reason,
                 writing_token: null,
                 revision: Number(row.revision) + 1,
                 finished_at: null,
@@ -314,7 +330,7 @@ describe.skipIf(!ADMIN_URL)("#2259 the stored assignment", () => {
 
   it.each(LOSSES)(
     "ends an import before its next part, and changes nothing else, when %s",
-    async (_, lose) => {
+    async (_, lose, reason = "authority_lost") => {
       const { world, s, id } = await importing(CHUNK_ROWS + 1);
       await s.start();
       await s.run(nextEvent(s));
@@ -322,17 +338,19 @@ describe.skipIf(!ADMIN_URL)("#2259 the stored assignment", () => {
       await lose(db, world.staffOf(world.A));
 
       await expect(s.drain()).resolves.toMatchObject([
-        { outcome: "stopped", reason: "authority_lost" },
+        { outcome: "stopped", reason },
       ]);
 
       expect(s.asked).toHaveLength(CHUNK_ROWS);
-      expect(settled(await world.recorded(), id)).toEqual(ended(kept, id));
+      expect(settled(await world.recorded(), id)).toEqual(
+        ended(kept, id, reason),
+      );
     },
   );
 
   it.each(LOSSES)(
     "pauses the next part of a check, and changes nothing else, when %s",
-    async (_, lose) => {
+    async (_, lose, reason = "authority_lost") => {
       const found = await checking();
       await planPart(found);
       const { world, s, id } = found;
@@ -341,13 +359,11 @@ describe.skipIf(!ADMIN_URL)("#2259 the stored assignment", () => {
 
       await expect(
         drain(world.work, s.planJob, s.planBox),
-      ).resolves.toMatchObject([
-        { outcome: "stopped", reason: "authority_lost" },
-      ]);
+      ).resolves.toMatchObject([{ outcome: "stopped", reason }]);
 
       expect(s.matched).toEqual([]);
       expect(settled(await world.recorded(), id)).toEqual(
-        paused(kept, id, "checking_stopped"),
+        paused(kept, id, "checking_stopped", reason),
       );
     },
   );

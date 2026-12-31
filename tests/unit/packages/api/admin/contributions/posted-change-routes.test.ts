@@ -1,12 +1,14 @@
 import { withOperation } from "../../../../../../packages/api/src/shared/with-operation";
 import { requireCapability } from "@asym/auth/context";
 import { z } from "zod";
-import type { Json } from "@asym/database/types";
+import type { Json, JsonObject } from "@asym/database/types";
 import { NextRequest } from "next/server";
 import { beforeEach, expect, test, vi } from "vitest";
 import {
+  postedChangeEffectPOST,
   postedChangesHandler,
   postedChangesGET,
+  postedChangesPATCH,
   postedChangesPOST,
   postedSplitPreviewGET,
 } from "../../../../../../packages/api/src/admin/contribution-operations/posted-change-routes";
@@ -62,8 +64,10 @@ beforeEach(() => {
     administrator,
     [
       "read_contribution_change_approvals",
-      "apply_posted_gift_item",
+      "apply_reviewed_gift_item",
+      "request_reviewed_gift_change",
       "request_contribution_change",
+      "decide_reviewed_gift_change",
       "preview_posted_gift_split",
     ],
     rpc,
@@ -129,6 +133,7 @@ test("uses the staff session for an explicit execution and keeps the original ke
           proposal: { amountCents: 750 },
           execute: true,
           revision: 2,
+          reviewedVersion: "seen-2",
           reason: "Reviewed refund",
           confirmed: true,
         }),
@@ -137,7 +142,7 @@ test("uses the staff session for an explicit execution and keeps the original ke
   );
 
   expect(res.status).toBe(200);
-  expect(rpc).toHaveBeenLastCalledWith("apply_posted_gift_item", {
+  expect(rpc).toHaveBeenLastCalledWith("apply_reviewed_gift_item", {
     p_gift_id: giftId,
     p_command: key,
     p_action: "refund",
@@ -145,9 +150,57 @@ test("uses the staff session for an explicit execution and keeps the original ke
     p_revision: 2,
     p_reason: "Reviewed refund",
     p_confirmed: true,
+    p_reviewed_version: "seen-2",
   });
   await expectGiftManagementGate("POST");
 });
+
+test.each(["refund", "amount_correction"])(
+  "Finance submits a direct %s through its own session",
+  async (action) => {
+    const finance = { ...administrator, isTenantAdmin: false };
+    const status = action === "refund" ? "queued" : "applied";
+
+    stubCommands(finance, ["apply_reviewed_gift_item"], rpc);
+    rpc.mockResolvedValue({ data: { status }, error: null });
+
+    const res = await postedChangesPOST(
+      new NextRequest(
+        "http://localhost/api/admin/contribution-operations/posted-changes",
+        {
+          method: "POST",
+          headers: {
+            ...callerHeaders(finance),
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            giftId: "10000000-0000-4000-8000-000000000001",
+            key: "10000000-0000-4000-8000-000000000002",
+            action,
+            proposal: { amountCents: 750 },
+            execute: true,
+            revision: 2,
+            reviewedVersion: "seen-2",
+            reason: "Reviewed gift",
+            confirmed: true,
+          }),
+        },
+      ),
+    );
+
+    expect(res.status).toBe(200);
+    await expect(res.json()).resolves.toEqual({ status });
+    expect(rpc).toHaveBeenCalledWith(
+      "apply_reviewed_gift_item",
+      expect.objectContaining({
+        p_action: action,
+        p_reviewed_version: "seen-2",
+        p_reason: "Reviewed gift",
+        p_confirmed: true,
+      }),
+    );
+  },
+);
 
 test.each([
   ["refund", true, "contributions.run_refunds", 200],
@@ -199,8 +252,8 @@ test.each([
     expect(res.status).toBe(status);
 
     const command = execute
-      ? "apply_posted_gift_item"
-      : "request_contribution_change";
+      ? "apply_reviewed_gift_item"
+      : "request_reviewed_gift_change";
 
     expect(rpc.mock.calls.map(([name]) => z.string().parse(name))).toEqual(
       status === 403 ? [] : [command],
@@ -213,13 +266,13 @@ test.each([
     };
 
     rpc.mockClear();
-    stubCommands(care, ["request_contribution_change"], rpc);
+    stubCommands(care, ["request_reviewed_gift_change"], rpc);
 
     const limited = await postedChangesPOST(changeRequest(care));
 
     expect(limited.status).toBe(execute ? 403 : 200);
     expect(rpc.mock.calls.map(([name]) => name)).toEqual(
-      execute ? [] : ["request_contribution_change"],
+      execute ? [] : ["request_reviewed_gift_change"],
     );
 
     await expectGiftManagementGate("POST");
@@ -259,12 +312,140 @@ test.each([false, true])(
     expect(
       (await postedChangesPOST(req({ ...body, revision: 3 }))).status,
     ).toBe(200);
-    expect(rpc.mock.calls[0]?.[1]).toMatchObject(
-      execute
-        ? { p_revision: 3 }
-        : { p_proposal: { anonymous: false, reviewedRevision: 3 } },
-    );
+    expect(rpc.mock.calls[0]?.[1]).toMatchObject({
+      p_proposal: { anonymous: false },
+      p_revision: 3,
+      p_reviewed_version: null,
+    });
     await expectGiftManagementGate("POST");
+  },
+);
+
+const changeId = "10000000-0000-4000-8000-000000000001";
+
+const changed = {
+  giftId: changeId,
+  key: "10000000-0000-4000-8000-000000000002",
+  action: "amount_correction",
+  proposal: { amountCents: 750 },
+  revision: 3,
+  reason: "Reviewed change",
+  confirmed: true,
+};
+
+const decided = {
+  requestId: changeId,
+  reason: "Reviewed request",
+  confirmed: true,
+};
+
+const sendChange = async (method: "POST" | "PATCH", body: JsonObject) => {
+  const handle = method === "POST" ? postedChangesPOST : postedChangesPATCH;
+
+  return await handle(
+    new NextRequest(
+      "http://localhost/api/admin/contribution-operations/posted-changes",
+      {
+        method,
+        headers: {
+          ...callerHeaders(administrator),
+          "content-type": "application/json",
+        },
+        body: JSON.stringify(body),
+      },
+    ),
+  );
+};
+
+test("passes the version that was read with a request and with a decision", async () => {
+  rpc.mockResolvedValue({ data: {}, error: null });
+
+  await sendChange("POST", { ...changed, reviewedVersion: "seen-3" });
+  await sendChange("PATCH", {
+    ...decided,
+    decision: "approve",
+    reviewedVersion: "seen-4",
+  });
+  await sendChange("PATCH", { ...decided, decision: "reject" });
+
+  expect(rpc.mock.calls).toEqual([
+    [
+      "request_reviewed_gift_change",
+      {
+        p_gift_id: changeId,
+        p_command: changed.key,
+        p_action: "amount_correction",
+        p_proposal: { amountCents: 750 },
+        p_revision: 3,
+        p_reason: "Reviewed change",
+        p_confirmed: true,
+        p_reviewed_version: "seen-3",
+      },
+    ],
+    [
+      "decide_reviewed_gift_change",
+      {
+        p_request_id: changeId,
+        p_decision: "approve",
+        p_reason: "Reviewed request",
+        p_confirmed: true,
+        p_reviewed_version: "seen-4",
+      },
+    ],
+    [
+      "decide_reviewed_gift_change",
+      {
+        p_request_id: changeId,
+        p_decision: "reject",
+        p_reason: "Reviewed request",
+        p_confirmed: true,
+        p_reviewed_version: null,
+      },
+    ],
+  ]);
+});
+
+test("asks only whether a direct change needs approval without a version", async () => {
+  rpc.mockResolvedValue({ data: { status: "approval_required" }, error: null });
+
+  expect((await sendChange("POST", { ...changed, direct: true })).status).toBe(
+    200,
+  );
+  expect(rpc.mock.calls).toMatchObject([
+    [
+      "request_contribution_change",
+      { p_direct: true, p_proposal: { amountCents: 750, reviewedRevision: 3 } },
+    ],
+  ]);
+});
+
+const CHANGED =
+  "What the donor will see has changed. Read it again, then confirm.";
+
+const RELOAD =
+  "Reload this page to see what the donor will see, then confirm again.";
+
+test.each([
+  ["40001", CHANGED, 409, CHANGED],
+  [
+    "40001",
+    "Gift revision changed",
+    409,
+    "The gift or request changed. Refresh it before continuing.",
+  ],
+  ["22023", RELOAD, 400, RELOAD],
+])(
+  "tells the person what to do after %s %s",
+  async (code, message, status, shown) => {
+    rpc.mockResolvedValue({ data: null, error: { code, message } });
+
+    for (const reply of [
+      await sendChange("POST", { ...changed, execute: true }),
+      await sendChange("PATCH", { ...decided, decision: "approve" }),
+    ]) {
+      expect(reply.status).toBe(status);
+      await expect(reply.json()).resolves.toMatchObject({ error: shown });
+    }
   },
 );
 
@@ -290,7 +471,10 @@ const previewAs = async (
   );
 };
 
-test("passes a preview to the staff session in cents and returns its lines", async () => {
+test.each([
+  ["A tenant administrator", administrator],
+  ["Finance", { ...administrator, isTenantAdmin: false }],
+] as const)("%s previews a refund", async (_name, caller) => {
   const answer = {
     giftId: "10000000-0000-4000-8000-000000000001",
     currency: "usd",
@@ -310,7 +494,7 @@ test("passes a preview to the staff session in cents and returns its lines", asy
   };
 
   rpc.mockResolvedValue({ data: answer, error: null });
-  const reply = await previewAs(administrator);
+  const reply = await previewAs(caller, { action: "refund" });
 
   expect(reply.status).toBe(200);
   await expect(reply.json()).resolves.toEqual(answer);
@@ -395,3 +579,242 @@ test("refuses a donor before the preview RPC", async () => {
   expect(denied.status).toBe(403);
   expect(observed.rpc).toHaveBeenCalledTimes(before);
 });
+
+const effectId = "10000000-0000-4000-8000-000000000001";
+
+const proposedEffect = {
+  giftId: effectId,
+  revision: 3,
+  action: "amount_correction",
+  proposal: { amountCents: 750 },
+};
+
+const effectAs = async (
+  caller: typeof administrator,
+  body: JsonObject = proposedEffect,
+) => {
+  stubCommands(caller, ["preview_posted_gift_change"], rpc);
+
+  return await postedChangeEffectPOST(
+    new NextRequest(
+      "http://localhost/api/admin/contribution-operations/posted-changes/preview",
+      {
+        method: "POST",
+        headers: {
+          ...callerHeaders(caller),
+          "content-type": "application/json",
+        },
+        body: JSON.stringify(body),
+      },
+    ),
+  );
+};
+
+test.each([
+  [
+    "a change about to be made",
+    proposedEffect,
+    {
+      p_action: "amount_correction",
+      p_proposal: { amountCents: 750 },
+      p_request_id: null,
+    },
+  ],
+  [
+    "a pending request",
+    { giftId: effectId, revision: 3, requestId },
+    { p_action: null, p_proposal: null, p_request_id: requestId },
+  ],
+])(
+  "asks the staff session what the donor will see of %s",
+  async (_name, body, asked) => {
+    const answer = {
+      giftId: effectId,
+      currency: "usd",
+      revision: 3,
+      version: "seen-3",
+      action: "amount_correction",
+      amount: { from: 1100, to: 850 },
+      receipt: "replaced",
+    };
+
+    const line = (fund: string, cents: number, worker = false) => ({
+      id: `line-${fund}`,
+      fund_id: fund,
+      fund_name: `Fund ${fund}`,
+      missionary_id: worker ? `worker-${fund}` : null,
+      worker_public_name: worker ? "Sam Ortiz" : null,
+      given_amount_cents: cents,
+    });
+
+    rpc.mockResolvedValue({
+      data: {
+        ...answer,
+        feeCoverCents: 100,
+        lines: {
+          from: [line("a", 600), line("b", 400, true)],
+          to: [line("a", 750), line("b", 0, true)],
+        },
+      },
+      error: null,
+    });
+    const reply = await effectAs(administrator, body);
+
+    expect(reply.status).toBe(200);
+    await expect(reply.json()).resolves.toEqual({
+      ...answer,
+      shown: {
+        from: {
+          label: "2 purposes",
+          purposes: [
+            { name: "Fund a", amountCents: 600 },
+            { name: "Sam Ortiz", amountCents: 400 },
+          ],
+          feeCoverCents: 100,
+        },
+        to: { label: "Fund a", purposes: [], feeCoverCents: 0 },
+      },
+    });
+    expect(reply.headers.get("cache-control")).toContain("no-store");
+    expect(rpc.mock.calls).toEqual([
+      [
+        "preview_posted_gift_change",
+        { p_gift_id: effectId, p_revision: 3, ...asked },
+      ],
+    ]);
+  },
+);
+
+test.each([
+  ["an unknown action", { ...proposedEffect, action: "delete" }],
+  ["no revision", { ...proposedEffect, revision: undefined }],
+  ["no proposal", { ...proposedEffect, proposal: undefined }],
+  ["both a change and a request", { ...proposedEffect, requestId }],
+  ["neither", { giftId: effectId, revision: 3 }],
+  ["another organization named", { ...proposedEffect, tenantId: effectId }],
+])("refuses %s before it asks", async (_name, body) => {
+  expect((await effectAs(administrator, body)).status).toBe(400);
+  expect(rpc).not.toHaveBeenCalled();
+});
+
+test("a donor cannot ask what a correction would do", async () => {
+  const donor = {
+    ...administrator,
+    role: "donor" as const,
+    staffRole: null,
+    isTenantAdmin: false,
+  };
+
+  expect((await effectAs(donor)).status).toBe(403);
+  expect(rpc).not.toHaveBeenCalled();
+});
+
+test("lets Finance preview a refund and refuses Development before the preview call", async () => {
+  const finance = { ...administrator, isTenantAdmin: false };
+
+  const development = {
+    ...finance,
+    staffRole: "development" as const,
+  };
+
+  const refund = { ...proposedEffect, action: "refund" };
+  const refused = await effectAs(development, refund);
+
+  expect(refused.status).toBe(403);
+  expect(rpc).not.toHaveBeenCalled();
+
+  const effect = {
+    giftId: effectId,
+    revision: 3,
+    action: "refund",
+    version: "seen-3",
+  };
+
+  rpc.mockResolvedValue({ data: effect, error: null });
+  const preview = await effectAs(finance, refund);
+
+  expect(preview.status).toBe(200);
+  await expect(preview.json()).resolves.toEqual(effect);
+  expect(rpc).toHaveBeenCalledExactlyOnceWith("preview_posted_gift_change", {
+    p_gift_id: effectId,
+    p_revision: 3,
+    p_action: "refund",
+    p_proposal: proposedEffect.proposal,
+    p_request_id: null,
+  });
+});
+
+test.each([
+  ["40001", "private diagnostic", 409],
+  ["55000", "private diagnostic", 409],
+  ["P0002", "private diagnostic", 404],
+  ["42501", "private diagnostic", 403],
+  ["PGRST202", "private diagnostic", 500],
+  ["22023", "Choose a fund this gift can move to.", 400],
+])(
+  "answers a refused consequence %s as the change would be refused",
+  async (code, message, status) => {
+    rpc.mockResolvedValue({ data: null, error: { code, message } });
+    const reply = await effectAs(administrator);
+
+    expect(reply.status).toBe(status);
+    const body = z.object({ error: z.string() }).parse(await reply.json());
+    expect(body.error === message).toBe(status === 400);
+  },
+);
+
+test.each([
+  [
+    JSON.stringify({
+      currency: "usd",
+      paidCents: 20_000,
+      refundedCents: 5000,
+      lostCents: 0,
+      maximumCents: 15_000,
+    }),
+    "This gift was paid online. The donor paid $200.00 and got $50.00 back, so the amount can't be higher than $150.00.",
+  ],
+  [
+    JSON.stringify({
+      currency: "usd",
+      paidCents: 10_000,
+      refundedCents: null,
+      lostCents: null,
+      maximumCents: 7000,
+    }),
+    "This gift was paid online. The amount can't be higher than $70.00.",
+  ],
+  [
+    JSON.stringify({
+      currency: "usd",
+      paidCents: 10_000,
+      refundedCents: null,
+      lostCents: null,
+      maximumCents: 0,
+    }),
+    "This gift was paid online. Its amount can't be corrected any more.",
+  ],
+  [
+    "private diagnostic",
+    "This amount is higher than the online payment left for this gift.",
+  ],
+])(
+  "explains an online payment limit without exposing diagnostics for %s",
+  async (details, error) => {
+    rpc.mockResolvedValue({
+      data: null,
+      error: { code: "P2671", message: "private diagnostic", details },
+    });
+
+    for (const reply of [
+      await sendChange("POST", { ...changed, execute: true }),
+      await sendChange("POST", changed),
+      await sendChange("PATCH", { ...decided, decision: "approve" }),
+      await previewAs(administrator, { action: "amount_correction" }),
+      await effectAs(administrator),
+    ]) {
+      expect(reply.status).toBe(400);
+      await expect(reply.json()).resolves.toMatchObject({ error });
+    }
+  },
+);

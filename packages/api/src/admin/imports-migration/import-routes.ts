@@ -50,6 +50,7 @@ export const view = withImportsOperation(
 export const fileStart = withImportsOperation(
   async ({ auth, request, sessionClient }) =>
     await handlers().fileStart({
+      assignment: reviewPerson(auth),
       subject: accessSubject(auth),
       request,
       client: sessionClient,
@@ -95,6 +96,7 @@ export const readAgain = withImportsOperation(
 export const letters = withImportsOperation(
   async ({ auth, request, sessionClient }) =>
     await handlers().letters({
+      assignment: reviewPerson(auth),
       subject: accessSubject(auth),
       request,
       client: sessionClient,
@@ -104,6 +106,7 @@ export const letters = withImportsOperation(
 export const headerRow = withImportsOperation(
   async ({ auth, request, sessionClient }) =>
     await handlers().headerRow({
+      assignment: reviewPerson(auth),
       subject: accessSubject(auth),
       request,
       client: sessionClient,
@@ -113,6 +116,47 @@ export const headerRow = withImportsOperation(
 export const columns = withImportsOperation(
   async ({ auth, request, sessionClient }) =>
     await handlers().columns({
+      assignment: reviewPerson(auth),
+      subject: accessSubject(auth),
+      request,
+      client: sessionClient,
+    }),
+);
+
+export const chooseValue = withImportsOperation(
+  async ({ auth, request, sessionClient }) =>
+    await handlers().chooseValue({
+      assignment: reviewPerson(auth),
+      subject: accessSubject(auth),
+      request,
+      client: sessionClient,
+    }),
+);
+
+export const saveColumns = withImportsOperation(
+  async ({ auth, request, sessionClient }) =>
+    await handlers().saveColumns({
+      assignment: reviewPerson(auth),
+      subject: accessSubject(auth),
+      request,
+      client: sessionClient,
+    }),
+);
+
+export const saveFileChoice = withImportsOperation(
+  async ({ auth, request, sessionClient }) =>
+    await handlers().saveFileChoice({
+      assignment: reviewPerson(auth),
+      subject: accessSubject(auth),
+      request,
+      client: sessionClient,
+    }),
+);
+
+export const mode = withImportsOperation(
+  async ({ auth, request, sessionClient }) =>
+    await handlers().mode({
+      assignment: reviewPerson(auth),
       subject: accessSubject(auth),
       request,
       client: sessionClient,
@@ -122,6 +166,7 @@ export const columns = withImportsOperation(
 export const plan = withImportsOperation(
   async ({ auth, request, sessionClient }) =>
     await handlers().plan({
+      assignment: reviewPerson(auth),
       subject: accessSubject(auth),
       request,
       client: sessionClient,
@@ -137,9 +182,62 @@ export const problems = withImportsOperation(
     }),
 );
 
+export const values = withImportsOperation(
+  async ({ auth, request, sessionClient }) =>
+    await handlers().values({
+      subject: accessSubject(auth),
+      assignment: reviewPerson(auth),
+      request,
+      client: sessionClient,
+    }),
+);
+
 export const rows = withImportsOperation(
   async ({ auth, request, sessionClient }) =>
     await handlers().rows({
+      subject: accessSubject(auth),
+      assignment: reviewPerson(auth),
+      request,
+      client: sessionClient,
+    }),
+);
+
+export const heldRows = withImportsOperation(
+  async ({ auth, request, sessionClient }) =>
+    await handlers().heldRows({
+      subject: accessSubject(auth),
+      assignment: reviewPerson(auth),
+      request,
+      client: sessionClient,
+    }),
+);
+
+export const leaveOutHeldRow = withImportsOperation(
+  async ({ auth, request, sessionClient }) =>
+    await handlers().leaveOutHeldRow({
+      subject: accessSubject(auth),
+      assignment: reviewPerson(auth),
+      request,
+      client: sessionClient,
+    }),
+);
+
+export const downloadRows = withImportsOperation(
+  async ({ auth, request, sessionClient, audit }) =>
+    await handlers().downloadRows(
+      {
+        subject: accessSubject(auth),
+        assignment: reviewPerson(auth),
+        request,
+        client: sessionClient,
+      },
+      audit,
+    ),
+);
+
+export const editRows = withImportsOperation(
+  async ({ auth, request, sessionClient }) =>
+    await handlers().editRows({
       subject: accessSubject(auth),
       assignment: reviewPerson(auth),
       request,
@@ -162,6 +260,34 @@ export const confirm = withImportsOperation(
     await handlers().confirm({
       subject: accessSubject(auth),
       assignment: reviewPerson(auth),
+      request,
+      client: sessionClient,
+    }),
+);
+
+export const resume = withImportsOperation(
+  async ({ auth, request, sessionClient }) =>
+    await handlers().resume({
+      subject: accessSubject(auth),
+      assignment: reviewPerson(auth),
+      request,
+      client: sessionClient,
+    }),
+);
+
+export const discard = withImportsOperation(
+  async ({ auth, request, sessionClient }) =>
+    await handlers().discard({
+      subject: accessSubject(auth),
+      request,
+      client: sessionClient,
+    }),
+);
+
+export const rename = withImportsOperation(
+  async ({ auth, request, sessionClient }) =>
+    await handlers().rename({
+      subject: accessSubject(auth),
       request,
       client: sessionClient,
     }),

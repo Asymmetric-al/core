@@ -21,6 +21,7 @@ import {
   READY,
   shownImport,
   STAMPED,
+  STAMPED_DAY,
   stagedImport,
   withoutIds,
 } from "./harness";
@@ -427,8 +428,14 @@ describe("doubtful columns", () => {
     expect(mapping.columns[6]?.rules?.override).toEqual({
       reason: REASON,
       at: STAMPED,
+      day: STAMPED_DAY,
       yours: true,
     });
+    world.take("imports.prepare");
+    world.take("imports.run");
+    await expect(
+      world.queries.readImport(world.caller(), id),
+    ).resolves.toMatchObject({ followOnly: true, overrides: [] });
   });
 
   it("keeps the stored reason with its author and time when asked to, and nothing else for it", async () => {
@@ -459,6 +466,7 @@ describe("doubtful columns", () => {
     expect(mapping.columns[6]?.rules?.override).toEqual({
       reason: REASON,
       at: STAMPED,
+      day: STAMPED_DAY,
       yours: true,
     });
   });
@@ -481,12 +489,15 @@ describe("doubtful columns", () => {
 
     saved(await confirmWith(world, record, overriddenWith(REASON)));
 
-    expect(cells.sentColumns.at(-1)).toContainEqual(
-      expect.objectContaining({
-        column: 7,
-        rules: { override: { reason: REASON } },
-      }),
-    );
+    expect(cells.sentColumns.at(-1)).toEqual({
+      newSource: "another_system",
+      columns: expect.arrayContaining([
+        expect.objectContaining({
+          column: 7,
+          rules: { override: { reason: REASON } },
+        }),
+      ]) as unknown,
+    });
   });
 
   it("refuses a reason that is blank, too long or holds such a number", async () => {

@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 
+import { optionVariant } from "@asym/lib/import/cells";
 import { importProfiles } from "@asym/lib/import/profiles";
 import type { ImportPlanRow } from "@asym/lib/import/text";
 import { NonRetriableError } from "inngest";
@@ -10,8 +11,16 @@ import type { ActingWork, ImportJob, JobAuthority } from "./acting-person";
 import type { ActivationRegistry } from "./activation-registry";
 import { risksRestriction } from "./column-labels";
 import {
+  chosenModes,
+  columnsToRead,
+  columnsToWrite,
+  replacedFields,
+  withModes,
+} from "./column-modes";
+import {
   columnUseOf,
   hasAddress,
+  hasEmail,
   restrictionFor,
   restrictionKeys,
   unclearFlags,
@@ -34,9 +43,16 @@ import type {
   ImportOwners,
   MatchAnswer,
   PersonToValidate,
+  RecordVersion,
   ValidationAnswer,
 } from "./import-owners";
-import { openPlanChunk, readPlanJob, stopPlan } from "./import-plan-records";
+import {
+  effectsToMatch,
+  openPlanChunk,
+  readPlanJob,
+  sourceIdOf,
+  stopPlan,
+} from "./import-plan-records";
 import type {
   ChunkRow,
   FileRow,
@@ -51,6 +67,7 @@ import { outcomeCode } from "./outcome-codes";
 import type { OutcomeCode } from "./outcome-codes";
 import {
   decidedByPerson,
+  fittedBy,
   groupRow,
   hasBoundId,
   isWrittenAsNew,
@@ -60,7 +77,7 @@ import type { GroupedRow } from "./plan-groups";
 import { changesToMake, restrictionsOf } from "./row-writes";
 import { sourceFields } from "./source-names";
 import type { KnownSource } from "./source-namespaces";
-import { storedPlan } from "./stored-plan";
+import { editedStoredPlan, storedPlan } from "./stored-plan";
 import { checkTarget, jobSwitchReader } from "./switch-state";
 import { createTelemetry, identifier } from "./telemetry";
 import type { SafeFacts, TelemetryPorts } from "./telemetry";
@@ -101,7 +118,7 @@ const matchAnswers = z.array(
       reason: z.enum(MATCH_REASONS),
       by: z.literal("source_id").optional(),
       record: recordSchema.optional(),
-      fitted: z.array(z.guid()).optional(),
+      fitted: z.array(recordSchema).optional(),
     }),
     z.object({ match: z.literal("left_out") }),
   ]),
@@ -111,16 +128,19 @@ const validationAnswers = z.array(
   z.discriminatedUnion("outcome", [
     z.object({
       outcome: z.literal("accepted"),
+      existingRestrictions: z.array(z.string()).optional(),
       changes: z.array(
         z.discriminatedUnion("kept", [
           z.object({ field: z.string(), kept: z.literal(true) }),
           z.object({
             field: z.string(),
             kept: z.literal(false),
+            replaces: z.literal(true).optional(),
             result: z.string(),
           }),
         ]),
       ),
+      leftOut: z.tuple([z.literal("email")]).optional(),
     }),
     z.object({
       outcome: z.literal("refused"),
@@ -141,17 +161,17 @@ const factsOf = (work: ActingWork, { personId }: AccessSubject) =>
     chunk: work.chunk,
   }) satisfies SafeFacts;
 
-type Ended = "authority_lost" | "replaced";
+type Ended = "authority_lost" | "organization_suspended" | "replaced";
 
 export const isOver = <Answer>(
   answer: Answer,
 ): answer is Extract<Answer, Ended> =>
-  answer === "authority_lost" || answer === "replaced";
+  answer === "authority_lost" ||
+  answer === "organization_suspended" ||
+  answer === "replaced";
 
 export const endedPart = (ended: Ended, { personId }: AccessSubject) =>
-  ended === "authority_lost"
-    ? { stopped: ended, actorId: personId }
-    : NOTHING_LEFT;
+  ended === "replaced" ? NOTHING_LEFT : { stopped: ended, actorId: personId };
 
 export async function usable<Answer>(
   work: ActingWork,
@@ -207,8 +227,29 @@ const inOrder = <Answer>(
   );
 };
 
-const valuesOf = ({ effects }: ChunkRow) =>
+const valuesOf = (effects: ChunkRow["effects"]) =>
   effects.map(({ column: _, ...value }) => value);
+
+const replacesAsAsked = (
+  { values, replace = [] }: PersonToValidate,
+  answer: ValidationAnswer,
+) =>
+  answer.outcome === "refused" ||
+  answer.changes.every((change) => {
+    if (change.kept || change.replaces === undefined) {
+      return true;
+    }
+
+    const isSame = ({ field }: { readonly field: string }) =>
+      field === change.field;
+
+    return (
+      replace.includes(change.field) &&
+      answer.changes.filter(isSame).length === 1 &&
+      values.filter((each) => isSame(each) && each.value.trim() !== "")
+        .length === 1
+    );
+  });
 
 interface ChunkToGroup {
   readonly source: PlanSource;
@@ -232,8 +273,8 @@ async function groupRows(
     source: namespace,
     people: rows.map((staged) => ({
       row: staged.row,
-      sourceId: staged.source_id ?? undefined,
-      values: valuesOf(staged),
+      sourceId: sourceIdOf(staged),
+      values: valuesOf(effectsToMatch(staged)),
     })),
   });
 
@@ -272,8 +313,8 @@ async function groupRows(
 
   const validated = async (
     people: readonly PersonToValidate[],
-  ): Promise<ReadonlyMap<number, ValidationAnswer>> =>
-    inOrder(
+  ): Promise<ReadonlyMap<number, ValidationAnswer>> => {
+    const checked = inOrder(
       people,
       people.length === 0
         ? []
@@ -282,31 +323,103 @@ async function groupRows(
           ),
     );
 
+    for (const person of people) {
+      const answer = checked.get(person.row);
+
+      if (answer !== undefined && !replacesAsAsked(person, answer)) {
+        throw new Error("unexpected_failure");
+      }
+    }
+
+    return checked;
+  };
+
   const idFields = free.some(({ match }) => hasBoundId(match))
     ? sourceFields(await owners.peopleFields(question.actingPerson))
     : [];
 
+  const mailboxMatchOf = (
+    { effects }: ChunkRow,
+    match: MatchAnswer,
+  ): Pick<PersonToValidate, "emailMatch"> =>
+    ("by" in match && match.by === "source_id") ||
+    !hasEmail(source.use, effects)
+      ? {}
+      : {
+          emailMatch: {
+            ids: fittedBy(match).map(({ id }) => id),
+            marked:
+              match.match === "uncertain" && match.reason === "shared_mailbox",
+          },
+        };
+
   const asNew = await validated(
     free.flatMap(({ staged, match }) =>
       isWrittenAsNew(match) && !hasBoundId(match)
-        ? [{ row: staged.row, values: valuesOf(staged) }]
+        ? [
+            {
+              row: staged.row,
+              values: valuesOf(staged.effects),
+              separateFrom: fittedBy(match).map(({ id }) => id),
+              ...mailboxMatchOf(staged, match),
+            },
+          ]
         : [],
     ),
   );
 
   await keep();
 
-  const asMatch = await validated(
-    free.flatMap(({ staged, match }) => {
-      const record = recordOf(match);
+  const { replace = [] } = source.use;
+
+  const candidates = free.map(({ staged, match }) => ({
+    staged,
+    records: fittedBy(match),
+    emailMatch: mailboxMatchOf(staged, match),
+  }));
+
+  const validations = new Map<
+    number,
+    { record: RecordVersion; answer: ValidationAnswer }[]
+  >();
+
+  for (let index = 0; ; index += 1) {
+    const batch = candidates.flatMap(({ staged, records, emailMatch }) => {
+      const record = records[index];
 
       return record === undefined
         ? []
-        : [{ row: staged.row, values: valuesOf(staged), record }];
-    }),
-  );
+        : [
+            {
+              row: staged.row,
+              values: valuesOf(staged.effects),
+              record,
+              ...(replace.length > 0 && { replace }),
+              ...emailMatch,
+            },
+          ];
+    });
 
-  await keep();
+    if (batch.length === 0) {
+      break;
+    }
+
+    const checkedBatch = await validated(batch);
+
+    for (const { row, record } of batch) {
+      const answer = checkedBatch.get(row);
+
+      if (answer === undefined) {
+        throw new Error("unexpected_failure");
+      }
+
+      const checked = validations.get(row) ?? [];
+      checked.push({ record, answer });
+      validations.set(row, checked);
+    }
+
+    await keep();
+  }
 
   const groupOf = (staged: ChunkRow, match: MatchAnswer): GroupedRow => {
     const unclear = unclearFlags(source.use, staged.effects);
@@ -338,18 +451,42 @@ async function groupRows(
               source.use,
               { effects, householdRows },
               answer.changes,
+              answer.existingRestrictions,
             ),
           }
         : answer;
 
-    const group = groupRow(match, {
-      asNew: checked(
-        hasBoundId(match)
-          ? { outcome: "refused", fields: idFields }
-          : asNew.get(staged.row),
-      ),
-      asMatch: toMake(staged, checked(asMatch.get(staged.row))),
-    });
+    const adding = checked(
+      hasBoundId(match)
+        ? { outcome: "refused", fields: idFields }
+        : asNew.get(staged.row),
+    );
+
+    const possible = (validations.get(staged.row) ?? []).map(
+      ({ record, answer }) =>
+        groupRow(match.match === "uncertain" ? { ...match, record } : match, {
+          asNew: adding,
+          asMatch: toMake(staged, checked(answer)),
+        }),
+    );
+
+    const group =
+      possible.find(
+        (item) => "matched" in item && item.matched !== undefined,
+      ) ??
+      possible[0] ??
+      groupRow(match, { asNew: adding, asMatch: undefined });
+
+    if (group.planned === "needs_decision" && possible.length > 1) {
+      return {
+        ...group,
+        options: possible.flatMap((item) =>
+          item.planned === "needs_decision" && item.matched
+            ? [item.matched]
+            : [],
+        ),
+      };
+    }
 
     return bringsServiceAddress(source.use, staged.effects)
       ? decidedByPerson(group, "address_from_service")
@@ -367,6 +504,37 @@ async function groupRows(
           : { planned: "held", heldFor },
     };
   });
+}
+
+async function* readEdits(
+  work: ActingWork,
+  records: PlanChunkRecords,
+  keep: () => Promise<void>,
+) {
+  let row = 0;
+  let column = 0;
+
+  for (;;) {
+    await keep();
+    const page = await usable(work, await records.readEdits(row, column));
+
+    if (isOver(page)) {
+      throw new Error("check_out_of_date");
+    }
+
+    for (const cell of page.cells) {
+      if (cell.row < row || (cell.row === row && cell.column <= column)) {
+        throw new Error("unexpected_failure");
+      }
+
+      ({ row, column } = cell);
+      yield cell;
+    }
+
+    if (page.cells.length < STAGED_ROWS) {
+      return;
+    }
+  }
 }
 
 async function stageFile(
@@ -412,11 +580,21 @@ async function stageFile(
     }
   }
 
-  const use = columnUseOf(source.mapping.columns, catalog.fields);
+  const { fields } = catalog;
+  const columns = withModes(source.mapping.columns, source.column_modes ?? []);
+  const modes = chosenModes(columns, fields);
+  const replace = replacedFields(columns, fields);
+  const written = columnUseOf(columnsToWrite(columns, fields), fields);
 
-  if (use === undefined) {
+  if (written === undefined) {
     return { stopped: "address_source_needed" };
   }
+
+  const use = { ...written, ...(replace.length > 0 && { replace }) };
+
+  const ignored = new Set(
+    modes.flatMap(({ column, mode }) => (mode === "ignore" ? [column] : [])),
+  );
 
   const file = await openCleanFile(owners, held, catalog.fields, keep);
 
@@ -424,10 +602,34 @@ async function stageFile(
     return { stopped: file.code };
   }
 
+  const original =
+    source.edit_source === null
+      ? undefined
+      : editedStoredPlan(source.edit_source);
+
+  const replacement =
+    original !== undefined && original.sourceRef !== source.file_id;
+
+  if (
+    source.edit_source !== null &&
+    (!original || (!replacement && original.sourceDigest !== file.digest))
+  ) {
+    return { stopped: "check_out_of_date" };
+  }
+
   const planned = await planFile(
     file,
     source.mapping,
-    reviewOf(source.mapping, catalog),
+    reviewOf(
+      {
+        version: source.mapping.version,
+        columns: columnsToRead(columns, fields),
+      },
+      catalog,
+      source.option_choices,
+    ),
+    original ? () => readEdits(work, records, keep) : undefined,
+    replacement,
   );
 
   if (file.isChanged()) {
@@ -444,11 +646,14 @@ async function stageFile(
   }
 
   const { plan, rows } = planned.value;
+
   await keep();
 
   const opened = await usable(
     work,
-    await records.open(storedPlan(plan, source.decisions_from, use)),
+    await records.open(
+      storedPlan(plan, source.decisions_from, use, modes, planned.hasEdits),
+    ),
   );
 
   if (isOver(opened)) {
@@ -460,25 +665,49 @@ async function stageFile(
   }
 
   const idIn = (
-    { effects }: ImportPlanRow,
+    effects: ImportPlanRow["effects"],
     wanted: "household_id" | "source_id",
   ) => {
     const keys = new Set(
-      use.fields.flatMap(({ key, kind }) => (kind === wanted ? [key] : [])),
+      fields.flatMap(({ key, kind }) => (kind === wanted ? [key] : [])),
     );
 
     return effects.find(({ field }) => keys.has(field))?.value.trim();
   };
 
+  const optionFields = new Set(
+    use.fields.flatMap(({ key, kind }) => (kind === "option" ? [key] : [])),
+  );
+
   const fileRow = (content: ImportPlanRow): FileRow => {
-    const householdId = idIn(content, "household_id");
+    const effects = content.effects.filter(
+      ({ column }) => !ignored.has(column),
+    );
+
+    const matching = content.effects.filter(({ column }) =>
+      ignored.has(column),
+    );
+
+    const householdId = idIn(effects, "household_id");
+
+    const groups = (content.file_cells ?? content.cells ?? []).flatMap(
+      ({ column, field, value }) =>
+        field !== null && optionFields.has(field)
+          ? [[column, digestOf(optionVariant(value))] as const]
+          : [],
+    );
 
     return {
-      content,
+      content: { ...content, effects },
+      matching:
+        matching.length === 0
+          ? undefined
+          : { sourceId: idIn(matching, "source_id"), effects: matching },
+      ...(groups.length > 0 && { optionGroups: Object.fromEntries(groups) }),
       contentKey: contentKey(content, use),
-      fromAddressService: bringsServiceAddress(use, content.effects),
-      restrictions: restrictionsOf(use, content.effects),
-      sourceId: idIn(content, "source_id"),
+      fromAddressService: bringsServiceAddress(use, effects),
+      restrictions: restrictionsOf(use, effects),
+      sourceId: idIn(effects, "source_id"),
       householdKey:
         householdId === undefined ? undefined : digestOf(householdId),
     };
@@ -524,7 +753,9 @@ export function createImportPlanJob({
   const authorities = async (
     client: Parameters<typeof readPlanJob>[0],
     ref: Parameters<typeof readPlanJob>[1],
-  ): Promise<JobAuthority | "authority_lost" | undefined> => {
+  ): Promise<
+    JobAuthority | "authority_lost" | "organization_suspended" | undefined
+  > => {
     const job = await readPlanJob(client, ref);
 
     return job === "replaced" ? undefined : job;
@@ -562,8 +793,11 @@ export function createImportPlanJob({
         return { proceed: false, reason: "changed_elsewhere" };
       }
 
-      if (waiting === "authority_lost") {
-        return { proceed: false, reason: "authority_lost" };
+      if (
+        waiting === "authority_lost" ||
+        waiting === "organization_suspended"
+      ) {
+        return { proceed: false, reason: waiting };
       }
 
       if (owners === undefined) {
@@ -670,7 +904,7 @@ export function createImportPlanJob({
             return endedPart(chunk, actingPerson);
           }
 
-          const named = chunk.rows.some(({ source_id: id }) => id !== null)
+          const named = chunk.rows.some((row) => sourceIdOf(row) !== undefined)
             ? await usable(work, await records.readSources())
             : { source: undefined };
 

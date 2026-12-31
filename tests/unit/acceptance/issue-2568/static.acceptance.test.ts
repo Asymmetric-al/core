@@ -11,7 +11,7 @@ import {
   phase30Files,
   repositorySources,
 } from "../shared/phase-30-sources";
-import { expectRealstackStep } from "../shared/realstack-step";
+import { expectProgramSuites } from "../shared/realstack-step";
 
 const NAME = "20270357366525_al2568_add_only.sql";
 
@@ -74,6 +74,7 @@ describe("#2568 what an import can say to the owner of People", () => {
   it("is asked in one place for each port", () => {
     for (const port of [
       "fillInPerson",
+      "replacePersonFields",
       "restrictPerson",
       "addToHousehold",
       "keepOptInEvidence",
@@ -198,7 +199,7 @@ describe("#2568 migration and CI", () => {
 
   it("runs the real-database suite in the integration job", () => {
     expect.hasAssertions();
-    expectRealstackStep("Verify tenant isolation (real stack)", [
+    expectProgramSuites([
       "tests/unit/acceptance/issue-2568/add-only.realstack.acceptance.test.ts",
     ]);
   });

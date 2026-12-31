@@ -205,7 +205,7 @@ describe.skipIf(!ADMIN_URL)(
         outcomeOf(await approve(B, financeB, giftB.giftId));
       }));
 
-    it("relink_staged_gift_donor takes the route's six arguments for a donor of the caller's organization and answers P0002 for a donor of the other organization", () =>
+    it("relink_staged_gift_donor takes the route's arguments for a donor of the caller's organization and answers P0002 for a donor of the other organization", () =>
       inTx(db, async () => {
         const { A, B } = await seedTwoTenants(db);
         const financeA = await staff(db, A, "finance");
@@ -232,6 +232,7 @@ describe.skipIf(!ADMIN_URL)(
               expectedUpdatedAt: await revisionOf(giftA.giftId),
               reason: "Gift belongs to another donor",
               surface: "contribution_hub",
+              confirmed: true,
             }),
           );
 

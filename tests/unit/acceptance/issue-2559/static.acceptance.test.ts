@@ -8,7 +8,7 @@ import {
   repositorySources,
   resolve,
 } from "../shared/phase-30-sources";
-import { expectRealstackStep } from "../shared/realstack-step";
+import { expectProgramSuites } from "../shared/realstack-step";
 import { ownRules } from "./own-rules";
 
 const NAME = "20270357364400_al2559_column_overrides.sql";
@@ -182,7 +182,7 @@ describe("#2559 migration and CI", () => {
 
   it("runs the real-database suite in the integration job", () => {
     expect.hasAssertions();
-    expectRealstackStep("Verify tenant isolation (real stack)", [
+    expectProgramSuites([
       "tests/unit/acceptance/issue-2559/overrides.realstack.acceptance.test.ts",
     ]);
   });

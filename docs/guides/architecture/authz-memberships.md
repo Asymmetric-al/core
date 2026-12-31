@@ -24,7 +24,7 @@ Role membership is stored in `authz.memberships` with one row per role assignmen
 
 A single login can access multiple dashboards by holding multiple memberships in the same tenant. Each request acts under one of them, the one of the surface's class:
 
-- Donor portal access requires a `donor` membership
+- Donor portal access requires a `donor` membership; on an organization's donor account address, one in that organization
 - Missionary dashboard access requires a `missionary` membership
 - Mission Control admin access requires a `staff` membership
 
@@ -44,7 +44,7 @@ Every staff sub-role keeps full admin-dashboard access. Since AL-2675 each has i
 - HR
 - Member Care
 
-Finance holds the finance-staff contribution capabilities, development can publish in Web Studio, member care holds `care.access`; mobilizer and hr hold the shared staff set. The tenant-administrator flag adds the administrator's bundle.
+Finance prepares contributions and approves refunds and posted-gift corrections, while settings and provider actions stay with tenant administrators. Development can publish in Web Studio, Member Care holds `care.access`, and Mobilizer and HR hold the shared staff set. The tenant-administrator flag adds the administrator's bundle.
 
 ## Enforcement layers
 
@@ -113,7 +113,7 @@ The resolver lives in `packages/auth/principal` (`@asym/auth/principal`), and `p
 | one                               | `ok`, `selection: "sole"` |
 | two or more, in any tenants       | `ambiguous`               |
 
-There is no default between classes: a staff row is never preferred over a donor or missionary row, because the surface fixes the class. Nor does the resolver rank staff sub-roles or pick a tenant: two candidates or more are `ambiguous` until something narrows or proposes one. Since WP2b that is the surface's own: Mission Control and the missionary workspace take the tenant, and for a person with several staff rows there the sub-role, from the page address (`/<tenant-id>[~<sub-role>]/…`, `packages/auth/tenant-address.ts`), which their organization chooser links to; Web Studio takes both from its signed selection ([Web Studio's organization](#web-studios-organization)). The donor portal takes the tenant from the organization's verified name, when names are served (`isServeUnderPathsEnabled`) and the request arrived on one. Everywhere else it accepts only a person's one live donor membership and refuses a person with donor memberships in two tenants as `ambiguous` (`packages/auth/donor-verified-name.test.ts`). The role is checked twice: `apps/donor/proxy.ts` admits only donors to `/donor-dashboard`, and the portal's layout checks again.
+There is no default between classes: a staff row is never preferred over a donor or missionary row, because the surface fixes the class. Nor does the resolver rank staff sub-roles or pick a tenant: two candidates or more are `ambiguous` until something narrows or proposes one. Since WP2b that is the surface's own: Mission Control and the missionary workspace take the tenant, and for a person with several staff rows there the sub-role, from the page address (`/<tenant-id>[~<sub-role>]/…`, `packages/auth/tenant-address.ts`), which their organization chooser links to; Web Studio takes both from its signed selection ([Web Studio's organization](#web-studios-organization)). The donor portal takes the tenant from the organization's verified name, when names are served (`isServeUnderPathsEnabled`) and the request arrived on one. On an organization's donor account address (`<label>.<DONOR_ACCOUNT_ZONE>`) it takes the tenant from the address: the donor proxy resolves the label and sets `x-asym-account-tenant`, which every app strips from incoming requests ([ADR 0024](../../../packages/auth/docs/adr/0024-the-donor-account-address-names-the-organization.md), `packages/auth/donor-account-tenant.test.ts`). With the zone set, the shared address forwards portal visits to the one organization where the person has an active or suspended donor account and shows the same page to people with several accounts or none. For other requests without a tenant the portal accepts only a person's one live donor membership and refuses a person with donor memberships in two tenants as `ambiguous` (`packages/auth/donor-verified-name.test.ts`). The role is checked twice: `apps/donor/proxy.ts` admits only donors to `/donor-dashboard`, and the portal's layout checks again.
 
 `resolveActivePrincipal(session, roleClass, proposedAssignmentId, reader)` wraps the resolver. It returns a `HumanPrincipal` or throws `PrincipalDeniedError` with the deny `reason`.
 
@@ -150,7 +150,7 @@ Payload's screens and REST calls cannot carry a tenant in their address, so Web 
 ### What this does not do yet
 
 - **No stored active assignment.** No table or column stores which assignment a person works under; it is validated per request. Web Studio's cookie stores only a proposal, which the resolver accepts while the person holds that row, live. Work that runs later is different: see the next section.
-- **No organization chooser in the donor portal.** Off an organization's verified name, a person with donor memberships in two tenants is refused there.
+- **No organization chooser in the donor portal, by decision.** Each organization's donor account has its own address. On the shared donor address, a person with donor memberships in two tenants is refused and told to open the account from the organization's website or email.
 
 ### Work that runs after the request
 

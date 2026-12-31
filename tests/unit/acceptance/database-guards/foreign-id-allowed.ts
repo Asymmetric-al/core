@@ -53,6 +53,11 @@ export const PUBLIC_BY_DESIGN = new Map<
       address: "p_host",
       reason: "Returns the worker shown on a published worker page",
     },
+    "public.resolve_donor_account_name": {
+      address: "p_label",
+      reason:
+        "Tells the donor app whose donor account an address belongs to, and the name its sign-in page shows",
+    },
     "public.resolve_home_host": {
       address: "p_host",
       reason:
@@ -186,10 +191,13 @@ const UNREACHED_BY_REASON: [string, string[]][] = [
       "authz.has_staff_membership(uuid, authz.staff_role[])",
       "authz.staff_read()",
       "public.caller_has_donor_history()",
+      "public.caller_has_donor_history_at(uuid)",
       "public.caller_is_platform_operator()",
+      "public.check_ins_offered(uuid)",
       "public.current_user_never_staff()",
       "public.donor_own_news_opt_out()",
       "public.starting_guide_invitation_hidden(uuid)",
+      "tenant_guard.check_ins_offered(uuid)",
       "tenant_guard.starting_guide_invitation_hidden(uuid)",
     ],
   ],
@@ -514,10 +522,21 @@ const UNREACHED_BY_REASON: [string, string[]][] = [
     ],
   ],
   [
+    "Refused after finding the caller's gift: the sent version of its effect is not current",
+    [
+      "public.apply_reviewed_gift_item(uuid, uuid, text, jsonb, integer, text, boolean, text)",
+      "public.decide_reviewed_gift_change(uuid, text, text, boolean, text)",
+      "public.request_reviewed_gift_change(uuid, uuid, text, jsonb, integer, text, boolean, text)",
+      "tenant_guard.apply_reviewed_gift_item(uuid, uuid, uuid, text, jsonb, integer, text, boolean, text)",
+      "tenant_guard.decide_reviewed_gift_change(uuid, uuid, text, text, boolean, text)",
+      "tenant_guard.request_reviewed_gift_change(uuid, uuid, uuid, text, jsonb, integer, text, boolean, text)",
+    ],
+  ],
+  [
     "Refused after finding the caller's site: the sent page family is not a real one",
     [
-      "public.request_site_publish(uuid, uuid, uuid, uuid, text, text, uuid, uuid, uuid[], uuid[], uuid, timestamp with time zone, text, text, uuid[], uuid[], text[], text[], jsonb, jsonb, timestamp with time zone)",
-      "tenant_guard.request_site_publish(uuid, uuid, uuid, uuid, text, text, uuid, uuid, uuid[], uuid[], uuid, timestamp with time zone, text, text, uuid[], uuid[], text[], text[], jsonb, jsonb, timestamp with time zone)",
+      "public.request_site_publish(uuid, uuid, uuid, uuid, text, text, uuid, uuid, uuid[], uuid[], uuid, timestamp with time zone, text, text, uuid[], uuid[], text[], text[], jsonb, jsonb, timestamp with time zone, uuid, text, uuid, uuid)",
+      "tenant_guard.request_site_publish(uuid, uuid, uuid, uuid, text, text, uuid, uuid, uuid[], uuid[], uuid, timestamp with time zone, text, text, uuid[], uuid[], text[], text[], jsonb, jsonb, timestamp with time zone, uuid, text, uuid, uuid)",
     ],
   ],
   [

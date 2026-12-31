@@ -3,13 +3,15 @@ import type {
   RowsAnswer,
 } from "@asym/api/admin/imports-migration/import-answers";
 import {
+  CORRECTION_WORDS,
   PROBLEM_WORDS,
+  putRowBack,
   REASON_WORDS,
   REVIEW_WORDS,
   rowsShown,
 } from "@asym/api/admin/imports-migration/import-words";
+import { Button } from "@asym/ui/components/shadcn/button";
 import { FilterBar } from "@asym/ui/components/primitives/filter-bar";
-import { useStatusAnnouncer } from "@asym/ui/components/primitives/status-announcer";
 import {
   Select,
   SelectContent,
@@ -18,17 +20,23 @@ import {
   SelectValue,
 } from "@asym/ui/components/shadcn/select";
 import { useQuery } from "@tanstack/react-query";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { RefObject } from "react";
 
-import { readRows, rowsKey, importKey } from "./import-api";
+import { useSayShown } from "./use-say-shown";
+import { useValueSearch } from "./use-value-search";
+import { readRows, rowsKey, importKey, refusalOf } from "./import-api";
 import type { ReviewRow, RowGroup, RowsWanted } from "./import-api";
 import { latestShown, Problem } from "./parts";
+import { ProblemGrid, useRowEdits } from "./problem-cells";
+
 import { askAgain, isWithdrawn } from "./polling";
 import { ReasonActions } from "./reason-actions";
 import type { ReviewAddress } from "./review-address";
 import { ReviewRowDetail } from "./review-row";
 import { RowList, useRowPages } from "./row-list";
+import { correctableColumns } from "./correction-draft";
+import type { CorrectionDraft } from "./correction-draft";
 import type { Decisions } from "./use-decisions";
 import { changeProblem } from "./use-import-change";
 
@@ -36,7 +44,7 @@ import { isUnknownOutcome } from "@/features/mission-control/route-answer";
 import { runDetached } from "@/lib/detached";
 
 const LONGEST_SEARCH = 200;
-const SEARCH_WAIT_MS = 300;
+
 const EVERY = "every";
 
 const PROBLEMS = Object.entries(PROBLEM_WORDS).map(([code, { happened }]) => ({
@@ -48,41 +56,6 @@ const REASONS = Object.entries(REASON_WORDS).map(([code, { happened }]) => ({
   value: code,
   label: happened,
 }));
-
-function useSayShown(asked: string, shown: string | undefined) {
-  const announce = useStatusAnnouncer();
-  const spoken = useRef<string>(null);
-
-  useEffect(() => {
-    if (shown === undefined || spoken.current === asked) {
-      return;
-    }
-
-    if (spoken.current !== null) {
-      announce("");
-      announce(shown);
-    }
-
-    spoken.current = asked;
-  }, [announce, asked, shown]);
-}
-
-function useSearch() {
-  const [typed, setTyped] = useState("");
-  const [search, setSearch] = useState("");
-
-  useEffect(() => {
-    const timer = setTimeout(() => {
-      setSearch(typed.replaceAll(/\p{Surrogate}/gu, "").trim());
-    }, SEARCH_WAIT_MS);
-
-    return () => {
-      clearTimeout(timer);
-    };
-  }, [typed]);
-
-  return { typed, search, setTyped };
-}
 
 function Filter({
   label,
@@ -209,9 +182,10 @@ export function GroupRows({
   heading,
   counted,
   decisions,
+  correction,
   refresh,
-  readImportAgain,
   isRefreshed,
+  onRowAccess,
 }: {
   view: ImportAnswer;
   group: RowGroup;
@@ -220,12 +194,14 @@ export function GroupRows({
   heading: RefObject<HTMLHeadingElement | null>;
   counted: boolean;
   decisions: Decisions;
+  correction: CorrectionDraft;
   refresh: () => Promise<void>;
-  readImportAgain: () => Promise<object>;
+
   isRefreshed: boolean;
+  onRowAccess: (current: boolean, error?: Error | null) => void;
 }) {
   const section = useRef<HTMLElement>(null);
-  const { typed, search, setTyped } = useSearch();
+  const { typed, search, setTyped } = useValueSearch();
   const { reason, open, showEveryReason } = address;
   const { hidden } = view;
 
@@ -233,16 +209,36 @@ export function GroupRows({
   const filtered = Object.keys(filter).length > 0;
   const wanted = { planRevision: decisions.planRevision, group };
 
+  const restricted = (page: RowsAnswer) =>
+    page.hidden !== hidden ||
+    (view.prepared !== null &&
+      (page.cellsWithheld === true ||
+        (!hidden && page.rows.some((row) => row.cells === null))));
+
+  const readPage = async (
+    request: RowsWanted,
+    afterRow: number,
+    signal: AbortSignal,
+  ) => {
+    const page = await readRows(view.id, request, afterRow, signal);
+
+    if (!signal.aborted && restricted(page)) {
+      onRowAccess(false);
+    }
+
+    return page;
+  };
+
   const pages = useRowPages({
     queryKey: [...rowsKey(view.id, hidden), wanted, filter],
     hidden,
     read: async (afterRow, signal) =>
-      await readRows(view.id, { ...wanted, ...filter }, afterRow, signal),
+      await readPage({ ...wanted, ...filter }, afterRow, signal),
   });
 
   const whole = useQuery({
     queryKey: [...importKey(view.id, hidden), "reasons", wanted],
-    queryFn: async ({ signal }) => await readRows(view.id, wanted, 0, signal),
+    queryFn: async ({ signal }) => await readPage(wanted, 0, signal),
     enabled: group === "needs_decision" && filtered,
     retry: askAgain,
     gcTime: 0,
@@ -263,13 +259,25 @@ export function GroupRows({
     }
   }, [showEveryReason, withoutRows]);
 
-  const withdrawn = isWithdrawn(pages.error) || isWithdrawn(whole.error);
+  const withdrawn =
+    isWithdrawn(pages.error) ||
+    isWithdrawn(whole.error) ||
+    refusalOf(pages.error)?.code === "search_hidden" ||
+    pages.data?.pages.some(restricted) === true ||
+    (whole.data !== undefined && restricted(whole.data));
 
-  useEffect(() => {
-    if (withdrawn) {
-      runDetached(readImportAgain());
+  const current =
+    pages.isSuccess &&
+    !pages.isPlaceholderData &&
+    (group !== "needs_decision" || !filtered || whole.isSuccess);
+
+  const refusal = pages.error ?? whole.error;
+
+  useLayoutEffect(() => {
+    if (withdrawn || current) {
+      onRowAccess(!withdrawn, refusal);
     }
-  }, [readImportAgain, withdrawn]);
+  }, [current, onRowAccess, refusal, withdrawn]);
 
   const rows = withdrawn
     ? []
@@ -282,6 +290,32 @@ export function GroupRows({
 
   const settled =
     pages.data !== undefined && !pages.isPlaceholderData && !withdrawn;
+
+  const editable =
+    !hidden && !view.confirmed && view.prepared !== null && !withdrawn;
+
+  const edits = useRowEdits({
+    view,
+    refresh,
+    current: counted && settled && !pages.isFetching && !pages.isError,
+    editable,
+    rows,
+    correction,
+    group,
+    onRowAccess,
+  });
+
+  const grid =
+    editable &&
+    group === "needs_fixing" &&
+    rows.some((row) => row.repairs !== undefined);
+
+  const [page, setPage] = useState(0);
+
+  const index = Math.min(
+    page,
+    Math.max(0, (pages.data?.pages.length ?? 1) - 1),
+  );
 
   const last = decisions.last?.group === group ? decisions.last : undefined;
 
@@ -341,6 +375,10 @@ export function GroupRows({
     place?.focus();
   }, [group, heading, listed, move]);
 
+  if (withdrawn) {
+    return null;
+  }
+
   const collisionOf = ({ row }: ReviewRow) => {
     const collision = decisions.contested.get(row);
 
@@ -357,7 +395,7 @@ export function GroupRows({
         focused.current = null;
       }}
       aria-labelledby={`group-${group}`}
-      className="flex flex-col gap-4"
+      className="flex min-w-0 flex-col gap-4"
     >
       <h4
         ref={heading}
@@ -439,18 +477,73 @@ export function GroupRows({
           isRefreshed && pages.error === null && whole.error === null,
         )}
       />
-      <RowList label={label} pages={pages} rows={rows} refetch={refresh}>
-        {(row) => (
-          <ReviewRowDetail
-            row={row}
-            hidden={hidden}
-            collision={collisionOf(row)}
-            search={search}
-            current={!pages.isPlaceholderData}
-            decisions={decisions}
+      {edits.feedback}
+      {grid ? (
+        <>
+          <ProblemGrid
+            names={correctableColumns(view)}
+            edits={edits}
+            rows={pages.data?.pages[index]?.rows ?? []}
           />
-        )}
-      </RowList>
+          <Problem error={pages.error} otherwise="These rows couldn’t load." />
+          <div className="flex flex-wrap gap-3">
+            {index > 0 ? (
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setPage(index - 1)}
+              >
+                {CORRECTION_WORDS.previousRows}
+              </Button>
+            ) : null}
+            {pages.hasNextPage ||
+            index + 1 < (pages.data?.pages.length ?? 0) ? (
+              <Button
+                type="button"
+                variant="outline"
+                disabled={pages.isFetching}
+                onClick={() => {
+                  if (index + 1 >= (pages.data?.pages.length ?? 0)) {
+                    runDetached(pages.fetchNextPage());
+                  }
+
+                  setPage(index + 1);
+                }}
+              >
+                {CORRECTION_WORDS.nextRows}
+              </Button>
+            ) : null}
+          </div>
+        </>
+      ) : (
+        <RowList label={label} pages={pages} rows={rows} refetch={refresh}>
+          {(row) => (
+            <>
+              {editable && row.excluded ? (
+                <Button
+                  type="button"
+                  className="self-start"
+                  variant="outline"
+                  disabled={edits.busy}
+                  onClick={() =>
+                    edits.send({ action: "restore", row: row.row })
+                  }
+                >
+                  {putRowBack(row.row)}
+                </Button>
+              ) : null}
+              <ReviewRowDetail
+                row={row}
+                hidden={hidden}
+                collision={collisionOf(row)}
+                search={search}
+                current={!pages.isPlaceholderData}
+                decisions={decisions}
+              />
+            </>
+          )}
+        </RowList>
+      )}
     </section>
   );
 }

@@ -77,6 +77,7 @@ export interface FileCall {
   readonly person: string;
   readonly member: { readonly user: string; readonly assignment: string };
   readonly recordFile: (file: Arguments) => Json;
+  readonly recordLetters: () => void;
 }
 
 const UPLOAD_COMMANDS = new Set([
@@ -122,6 +123,18 @@ export function memoryFiles(
           (request.status === "dispatched" &&
             request.lease_expires_at !== null)),
     );
+
+  const hasEnded = async (file: FileRow) =>
+    file.row_count === null &&
+    (file.state === "refused" ||
+      file.state === "infected" ||
+      file.read_stopped !== null ||
+      !(await workflows.requests()).some(
+        (request) =>
+          request.idempotency_key === keyOf(file) &&
+          (["pending", "processing", "dispatched"].includes(request.status) ||
+            (request.status === "failed" && request.dispatch_attempts < 10)),
+      ));
 
   const requestIn = async (file: FileRow, statuses: readonly string[]) => {
     const requests = await workflows.requests();
@@ -504,7 +517,12 @@ export function memoryFiles(
           return CHANGED;
         }
 
+        if (file.encoding_confirmed) {
+          return answer("existing", call, file);
+        }
+
         Object.assign(file, { encoding_confirmed: true, samples: null });
+        call.recordLetters();
 
         return answer("recorded", call, file);
       }
@@ -671,6 +689,16 @@ export function memoryFiles(
     },
     forget,
     sheetOf,
+    isEnded: async (fileId: string | null) => {
+      const file = files.find(({ id }) => id === fileId);
+
+      return file !== undefined && (await hasEnded(file));
+    },
+    readRevisionOf: (fileId: string | null) =>
+      files.find(({ id }) => id === fileId)?.read_revision ?? null,
+    isReadAgain: (fileId: string | null, operation: string) =>
+      files.some(({ id }) => id === fileId) &&
+      files.every(({ operation_id: sent }) => sent !== operation),
     recorded: () => files.map((file) => ({ ...file })),
   };
 }

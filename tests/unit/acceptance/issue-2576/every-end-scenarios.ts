@@ -3,8 +3,17 @@ import { randomUUID } from "node:crypto";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { createImportCommands } from "../../../../packages/api/src/admin/imports-migration/import-commands";
+import { createImportsList } from "../../../../packages/api/src/admin/imports-migration/import-list";
+import { wantedIn } from "../../../../packages/api/src/admin/imports-migration/import-list-answer";
+import {
+  nameSheetRow,
+  readSheet,
+  rowsOf,
+  uploadWorkbook,
+} from "../issue-2564/harness";
 import { PERSON_REFUSALS } from "../../../../packages/api/src/admin/imports-migration/import-owners";
 import type { FoundWrite } from "../../../../packages/api/src/admin/imports-migration/import-owners";
+import type { ImportSources } from "../../../../packages/api/src/admin/imports-migration/import-sources";
 import { createPeopleImportJob } from "../../../../packages/api/src/admin/imports-migration/people-import-job";
 import { sendJob } from "../../../../packages/api/src/admin/imports-migration/telemetry";
 import { workflowChunkEvent } from "../../../../packages/api/src/workflows/events";
@@ -32,6 +41,14 @@ import {
 import type { World } from "../issue-2557/harness";
 import { scan } from "../issue-2557/job-scenarios";
 import { csv, knownPeople } from "../issue-2568/known-people";
+import {
+  boundSources,
+  COLUMNS,
+  directory,
+  FIELDS,
+  fileOf,
+  SOURCE_FIELD,
+} from "../issue-2569/people";
 import { PAPER, PAPER_CASES } from "./paper";
 import type { PaperCase } from "./paper";
 
@@ -56,8 +73,7 @@ export function describeEveryEnd(
       await turnOn(world);
     });
 
-    const setting = () => {
-      const s = stage(world);
+    const setting = (s = stage(world), sources?: ImportSources) => {
       const people = knownPeople(s);
 
       const telemetry = {
@@ -69,6 +85,7 @@ export function describeEveryEnd(
       const job = createPeopleImportJob({
         telemetry,
         owners: s.owners,
+        ...(sources && { sources }),
         access: s.ports.access,
         registry: REGISTRY,
       });
@@ -77,6 +94,15 @@ export function describeEveryEnd(
     };
 
     type Setting = ReturnType<typeof setting>;
+
+    const inBatchesOf = (all: Setting, chunkSize: number): Setting => ({
+      ...all,
+      job: {
+        ...all.job,
+        limits: async () =>
+          await Promise.resolve({ chunkSize, leaseSeconds: 60 }),
+      },
+    });
 
     const confirmReview = async ({ s, box }: Setting, id: string) => {
       const answer = await pressConfirm(s, id);
@@ -171,6 +197,134 @@ export function describeEveryEnd(
     const drainAll = async ({ job, box }: Setting) =>
       await drain(world.work, job, box);
 
+    const resultsOf = async ({ s }: Setting, id: string) => {
+      const view = await s.queries.readImport(s.caller(), id);
+
+      if (view.outcome === "refused") {
+        throw new Error(view.code);
+      }
+
+      const list = await createImportsList(s.ports).read(
+        s.caller(),
+        wantedIn(new URLSearchParams()),
+      );
+
+      if ("outcome" in list) {
+        throw new Error(list.code);
+      }
+
+      const listed = list.imports.find((item) => item.id === id);
+      expect(view.summary).toEqual(listed?.outcomes);
+      expect(listed?.finishedAt).toBe(view.finishedAt);
+      expect(listed?.reversalDeadline).toBe(view.reversalDeadline);
+      expect(view.summary.reduce((sum, item) => sum + item.count, 0)).toBe(
+        view.plan?.rows,
+      );
+
+      return {
+        counts: Object.fromEntries(
+          view.summary.map(({ code, count }) => [code, count]),
+        ),
+        finishedAt: view.finishedAt,
+        deadline: view.reversalDeadline,
+      };
+    };
+
+    it("keeps one result per corrected, excluded and held workbook row on replay", async () => {
+      const all = setting();
+      const { s, people } = all;
+      people.know("Hidden");
+      people.hide("Hidden");
+
+      const rows = rowsOf([
+        ["First name", "Employer"],
+        [null, "North"],
+        [null, "West"],
+        ["Hidden", "South"],
+      ]);
+
+      const file = await uploadWorkbook(s, {
+        sheets: [{ name: "People", rows }],
+      });
+
+      const read = saved(await readSheet(s, file, 1));
+      const header = saved(await nameSheetRow(s, read, 1, 1));
+
+      const mapped = saved(
+        await s.commands.confirmColumns(s.caller(), {
+          ...target(header),
+          columns: csv([{ first_name: "", employer: "" }]).columns,
+        }),
+      );
+
+      const checked = await checkRows(s, target(mapped));
+
+      const fixed = saved(
+        await s.commands.editRows(s.caller(), {
+          ...target(checked),
+          planRevision: 1,
+          action: "fix",
+          row: 2,
+          column: 1,
+          seen: "",
+          value: "Ana",
+        }),
+      );
+
+      const excluded = saved(
+        await s.commands.editRows(s.caller(), {
+          ...target(fixed),
+          planRevision: 1,
+          action: "exclude",
+          row: 3,
+        }),
+      );
+
+      const { id, plan } = await checkRows(s, target(excluded));
+      expect(plan?.groups).toMatchObject({ new: 1, left_out: 1, held: 1 });
+      await confirmReview(all, id);
+      const event = firstEvent(all);
+      await run(all, event);
+      await drainAll(all);
+      const before = await resultsOf(all, id);
+      expect(before.counts).toEqual({
+        added: 1,
+        not_added: 0,
+        left_out: 1,
+        held: 1,
+      });
+      expect(before.finishedAt).toBeTruthy();
+      expect(before.deadline).toBeTruthy();
+      await run(all, event);
+      s.take("imports.prepare");
+      s.take("imports.run");
+      await expect(resultsOf(all, id)).resolves.toEqual(before);
+      expect(s.asked.map(({ origin }) => origin.row)).toEqual([2]);
+    });
+
+    it("separates unanswered writes from later batches after a lost receipt", async () => {
+      const all = setting();
+      const id = await confirmFile(all, { added: 105, filledIn: 0, same: 6 });
+      await expect(
+        run(
+          all,
+          firstEvent(all),
+          failingAt("record_import_outcomes"),
+          LAST_ATTEMPT,
+        ),
+      ).rejects.toThrow();
+      all.s.answers.wrote = () => ({ outcome: "unknown" });
+      await drainAll(all);
+      const result = await resultsOf(all, id);
+      expect(result.counts).toEqual({
+        added: 0,
+        not_added: 0,
+        no_change: 6,
+        no_result: 100,
+        not_reached: 5,
+      });
+    });
+
     const failingAt = (...failing: readonly string[]): WorkflowWorld => ({
       ...world.work,
       rpc: async (name, args) => {
@@ -204,6 +358,171 @@ export function describeEveryEnd(
 
       all.box.events.push(...imports);
     };
+
+    describe("a batch that stops part way", () => {
+      const FULL = 100;
+      const REST = 50;
+
+      const withBatches = async (
+        all: Setting,
+        first: Readonly<Record<string, string>>,
+        next: Readonly<Record<string, string>>,
+      ) => {
+        const blank = { employer: "", no_mail: "", no_contact: "" };
+
+        const { file, columns } = csv([
+          { ...blank, ...first },
+          ...named("First", FULL - 1).map((name) => ({
+            ...blank,
+            first_name: name,
+          })),
+          { ...blank, ...next },
+          ...named("Next", REST - 1).map((name) => ({
+            ...blank,
+            first_name: name,
+          })),
+        ]);
+
+        const { id } = await toReview(all.s, file, 1, columns);
+        await confirmReview(all, id);
+        await run(all);
+
+        return id;
+      };
+
+      const dieAndStop = async (all: Setting, id: string) => {
+        await expect(run(all)).rejects.toThrow();
+        await press(all, id, "stop");
+        await takeUpAgain(all);
+        await drainAll(all);
+
+        return await resultsOf(all, id);
+      };
+
+      const noAdditions = ({ s }: Setting) => {
+        const answer = s.answers.next;
+
+        s.answers.next = (person) => {
+          if (person.origin.row > FULL + 1) {
+            throw new Error("The worker died");
+          }
+
+          return answer?.(person);
+        };
+      };
+
+      it("counts rows proved untouched as not reached after an earlier row was partly saved", async () => {
+        const all = setting();
+        all.people.know("Part");
+        noAdditions(all);
+        all.s.crm.hooks.answer = ({ port, request }) =>
+          port === "restrictPerson" && request.restriction === "no_contact"
+            ? { outcome: "refused", code: "restriction_not_saved" }
+            : undefined;
+
+        const id = await withBatches(
+          all,
+          { first_name: "Part", no_mail: "yes", no_contact: "yes" },
+          { first_name: "Next0" },
+        );
+
+        const { counts, deadline } = await dieAndStop(all, id);
+        expect(counts).toEqual({
+          added: FULL - 1,
+          not_added: 0,
+          not_filled_in: 1,
+          not_reached: REST,
+        });
+        expect(deadline).toBeTruthy();
+      });
+
+      it("counts one partly saved row apart from the untouched rows of its batch", async () => {
+        const all = setting();
+        const part = all.people.know("Part");
+        noAdditions(all);
+        all.s.crm.hooks.answer = ({ port }) => {
+          if (port === "fillInPerson") {
+            throw new Error("The worker died");
+          }
+        };
+
+        const id = await withBatches(
+          all,
+          { first_name: "First0" },
+          { first_name: "Part", employer: "Northside", no_mail: "yes" },
+        );
+
+        const { counts, deadline } = await dieAndStop(all, id);
+        expect(all.s.crm.personOf(part).restrictions).toContain("no_mail");
+        expect(counts).toEqual({
+          added: FULL,
+          not_added: 0,
+          partly_saved: 1,
+          not_reached: REST - 1,
+        });
+        expect(deadline).toBeTruthy();
+      });
+
+      it("counts only the row without an answer as no result", async () => {
+        const all = setting();
+        noAdditions(all);
+
+        const id = await withBatches(
+          all,
+          { first_name: "First0" },
+          { first_name: "Next0" },
+        );
+
+        all.s.answers.wrote = (identity) =>
+          identity.endsWith(`/row/${FULL + 2}`)
+            ? { outcome: "unknown" }
+            : undefined;
+
+        const { counts } = await dieAndStop(all, id);
+        expect(counts).toEqual({
+          added: FULL,
+          not_added: 0,
+          no_result: 1,
+          not_reached: REST - 1,
+        });
+      });
+
+      it("leaves a row that Confirm left out apart from rows without a result", async () => {
+        const all = setting();
+        all.people.know("Hidden");
+
+        const { file, columns } = csv(
+          ["Hidden", "Ana", "Ben"].map((name) => ({
+            first_name: name,
+            employer: "Northside",
+          })),
+        );
+
+        const { id } = await toReview(all.s, file, 1, columns);
+        all.people.hide("Hidden");
+        await confirmReview(all, id);
+
+        const failing = failingAt(
+          "record_import_outcomes",
+          "settle_import_stop",
+        );
+
+        await expect(
+          run(all, firstEvent(all), failing, LAST_ATTEMPT),
+        ).rejects.toThrow();
+        await expect(
+          run(all, firstEvent(all), failing, LAST_ATTEMPT),
+        ).rejects.toThrow();
+
+        const { counts } = await resultsOf(all, id);
+        expect(counts).toEqual({
+          added: 0,
+          not_added: 0,
+          no_result: 2,
+          not_reached: 1,
+        });
+      });
+    });
 
     const expectSignal = (all: Setting, id: string, outcome: string) => {
       expect(all.telemetry.captureMessage.mock.calls).toEqual([
@@ -249,6 +568,981 @@ export function describeEveryEnd(
         recorded: outcomes.length,
       };
     };
+
+    const goOn = async (
+      { s, box }: Setting,
+      request: ReturnType<typeof target>,
+    ) => {
+      const answer = await s.commands.resume(s.caller(), request);
+
+      if (answer.outcome !== "recorded" || !answer.job) {
+        throw new Error(
+          JSON.stringify(
+            answer.outcome === "refused" ? answer.code : answer.outcome,
+          ),
+        );
+      }
+
+      await sendJob(answer.job, box.dispatcher);
+    };
+
+    const stopBetweenBatches = async (all: Setting, id: string) => {
+      firstEvent(all);
+      await press(all, id, "stop");
+      await expect(endOf(all, id)).resolves.toMatchObject({
+        status: "needs_attention",
+        reason: "stopped_by_person",
+      });
+    };
+
+    const decided = async (
+      choice: "use_match" | "add_as_new",
+      decidedRow: 2 | 102,
+    ) => {
+      const all = setting();
+      const { s } = all;
+      const primary = all.people.know("Ben");
+      const other = all.people.know("Benedict");
+
+      s.answers.match = ({ row }) =>
+        row === decidedRow
+          ? {
+              match: "uncertain",
+              reason: "uncertain_match",
+              record: { id: primary, revision: "r1" },
+              fitted: [primary, other].map((id) => ({
+                id,
+                revision: "r1",
+              })),
+            }
+          : { match: "none" };
+
+      const names = named("Jane", 100);
+
+      if (decidedRow === 2) {
+        names.unshift("Ben");
+      } else {
+        names.push("Ben");
+      }
+
+      const { file, columns } = csv(
+        names.map((name) => ({
+          first_name: name,
+          employer: "Northside",
+        })),
+      );
+
+      const { id } = await toReview(s, file, 1, columns);
+      await expect(
+        s.commands.decideRow(s.caller(), {
+          operationId: randomUUID(),
+          importId: id,
+          planRevision: 1,
+          row: decidedRow,
+          seenDecision: null,
+          ...(choice === "use_match" && { recordId: primary }),
+          choice,
+        }),
+      ).resolves.toMatchObject({ outcome: "recorded" });
+      await confirmReview(all, id);
+
+      return { all, id, other };
+    };
+
+    describe("staff resume", () => {
+      const stopped = async (all: Setting, filledIn = 0) => {
+        const id = await confirmFile(all, { added: 102, filledIn, same: 0 });
+        await run(all);
+        firstEvent(all);
+        await press(all, id, "stop");
+        await expect(endOf(all, id)).resolves.toMatchObject({
+          status: "needs_attention",
+          written: 100,
+        });
+
+        return target(await readImport(all.s, id));
+      };
+
+      it("offers only Stop after a colleague resumes a partly written first batch", async () => {
+        const all = setting();
+        const { s } = all;
+        const id = await confirmFile(all, { added: 5, filledIn: 0, same: 0 });
+        s.answers.next = ({ origin }) =>
+          origin.row === 5 ? { outcome: "authority_lost" } : undefined;
+
+        await drainAll(all);
+        await s.handToColleague();
+        await expect(endOf(all, id)).resolves.toMatchObject({
+          status: "needs_attention",
+          written: 3,
+        });
+        await goOn(all, target(await readImport(s, id)));
+        await expect
+          .soft(s.queries.readImport(s.caller(), id))
+          .resolves.toMatchObject({
+            end: { wish: "stop", label: "Stop after this batch" },
+          });
+        await expect(press(all, id, "cancel")).resolves.toEqual(
+          refused("import_has_started_saving"),
+        );
+        await expect(press(all, id, "stop")).resolves.toMatchObject({
+          outcome: "recorded",
+          import: { status: "needs_attention" },
+        });
+        await expect(endOf(all, id)).resolves.toMatchObject({ written: 3 });
+      });
+
+      it("refuses the older importer, another run, a stale page and a final result", async () => {
+        const all = setting();
+        const { s } = all;
+        const request = await stopped(all);
+        await world.startFirstImporter(world.A);
+        await expect(
+          s.commands.resume(s.caller(), request),
+        ).resolves.toMatchObject(refused("other_import_running"));
+        await world.endFirstImporter(world.A);
+        const other = await confirmFile(all, SMALL);
+        await expect(
+          s.commands.resume(s.caller(), request),
+        ).resolves.toMatchObject(refused("other_import_running"));
+        await drainAll(all);
+        await expect(
+          s.commands.resume(s.caller(), target(await readImport(s, other))),
+        ).resolves.toMatchObject(refused("import_ended"));
+        await expect(
+          s.commands.resume(s.caller(), {
+            ...request,
+            expectedRevision: request.expectedRevision - 1,
+          }),
+        ).resolves.toMatchObject(refused("changed_elsewhere"));
+        await goOn(all, request);
+        await drainAll(all);
+        await expect(endOf(all, request.importId)).resolves.toMatchObject({
+          status: "done",
+          written: 102,
+        });
+      });
+
+      it("lets an import go first that waits already, also when nothing runs", async () => {
+        const all = setting();
+        const { s } = all;
+        const request = await stopped(all);
+        await world.startFirstImporter(world.A);
+        const waiting = await confirmFile(all, SMALL);
+        await world.endFirstImporter(world.A);
+        await expect(endOf(all, waiting)).resolves.toMatchObject({
+          status: "waiting_to_start",
+        });
+        await expect(
+          s.commands.resume(s.caller(), request),
+        ).resolves.toMatchObject(refused("other_import_running"));
+        await takeUpAgain(all);
+        await drainAll(all);
+        await expect(endOf(all, waiting)).resolves.toMatchObject({
+          status: "done",
+        });
+        await goOn(all, request);
+        await drainAll(all);
+        await expect(endOf(all, request.importId)).resolves.toMatchObject({
+          status: "done",
+          written: 102,
+        });
+      });
+
+      it("counts only its own rows in the result of a batch that was partly saved before", async () => {
+        const all = inBatchesOf(setting(), 4);
+        const { s } = all;
+        const id = await confirmFile(all, { added: 5, filledIn: 0, same: 0 });
+        s.answers.next = ({ origin }) =>
+          origin.row === 5 ? { outcome: "authority_lost" } : undefined;
+
+        await drainAll(all);
+        await expect(endOf(all, id)).resolves.toMatchObject({ recorded: 3 });
+        s.answers.next = undefined;
+        await s.handToColleague();
+        await goOn(all, target(await readImport(s, id)));
+        await expect(run(all)).resolves.toMatchObject({
+          outcome: "completed",
+          result: { added: 1, notAdded: 0 },
+        });
+        await expect(run(all)).resolves.toMatchObject({
+          outcome: "completed",
+          result: { added: 1, notAdded: 0 },
+        });
+      });
+
+      it.each([
+        ["staff resume", true],
+        ["worker retry after field loss", true],
+        ["staff resume", false],
+      ] as const)(
+        "keeps only the owner's email omission after an unanswered batch (%s, still held: %s)",
+        async (how, held) => {
+          const all = setting(stage(world, undefined, boundSources()));
+          const { s } = all;
+          s.offer(FIELDS);
+          const known = directory(s);
+          known.add("Mary", "home@example.org");
+
+          const { id } = await toReview(
+            s,
+            fileOf("John,Reyes,home@example.org,", "Cy,Lind,cy@example.org,"),
+            1,
+            COLUMNS,
+            { name: "SiteStacker" },
+          );
+
+          await expect(
+            s.commands.decideRow(s.caller(), {
+              operationId: randomUUID(),
+              importId: id,
+              planRevision: 1,
+              row: 2,
+              seenDecision: null,
+              choice: "add_as_new",
+            }),
+          ).resolves.not.toMatchObject({ outcome: "refused" });
+          await confirmReview(all, id);
+
+          if (!held) {
+            s.answers.holdersNow = () => [];
+          }
+
+          await expect(
+            run(all, firstEvent(all), failingAt("record_import_outcomes")),
+          ).rejects.toThrow();
+          expect(s.asked).toHaveLength(2);
+          expect(s.addedWithout.size).toBe(held ? 1 : 0);
+
+          if (how === "staff resume") {
+            s.answers.wrote = () => ({ outcome: "unknown" });
+            s.take("imports.run");
+            await takeUpAgain(all);
+            await drainAll(all);
+            await expect(endOf(all, id)).resolves.toMatchObject({
+              status: "needs_attention",
+              reason: "write_not_confirmed",
+              recorded: 0,
+            });
+            await s.handToColleague();
+            s.answers.wrote = undefined;
+            await goOn(all, target(await readImport(s, id)));
+          } else {
+            s.answers.mayEdit = (key) => key !== "last_name";
+            await takeUpAgain(all);
+          }
+
+          await drainAll(all);
+          expect(s.asked).toHaveLength(2);
+          await expect(world.outcomes(id)).resolves.toMatchObject([
+            {
+              row_number: 2,
+              outcome: "added",
+              left_out_fields: held ? ["email"] : null,
+            },
+            { row_number: 3, outcome: "added", left_out_fields: null },
+          ]);
+          await expect(
+            s.queries.readOutcomes(s.caller(), {
+              importId: id,
+              outcome: "added",
+            }),
+          ).resolves.toMatchObject({
+            rows: [
+              {
+                row: 2,
+                happened: "Added",
+                notes: held
+                  ? [
+                      "Added without the email address, which belongs to somebody already in Asym.",
+                    ]
+                  : [],
+              },
+              { row: 3, happened: "Added", notes: [] },
+            ],
+          });
+        },
+      );
+
+      it("checks lost receipts before retrying a resumed batch, including a matched person", async () => {
+        const all = setting();
+        const request = await stopped(all, 1);
+        await all.s.handToColleague();
+        await goOn(all, request);
+        await expect(
+          run(all, firstEvent(all), failingAt("record_import_outcomes")),
+        ).rejects.toThrow();
+        expect(all.s.asked).toHaveLength(102);
+        expect(all.s.crm.asked).toHaveLength(1);
+        await takeUpAgain(all);
+        await drainAll(all);
+        await expect(endOf(all, request.importId)).resolves.toMatchObject({
+          status: "done",
+          written: 103,
+        });
+        expect(all.s.asked).toHaveLength(102);
+        expect(all.s.crm.asked).toHaveLength(1);
+      });
+
+      it("makes no new write until the previous person's unanswered rows are known", async () => {
+        const all = setting();
+        const { s } = all;
+        const id = await confirmFile(all, SMALL);
+        await expect(
+          run(all, firstEvent(all), failingAt("record_import_outcomes")),
+        ).rejects.toThrow();
+        s.answers.wrote = () => ({ outcome: "unknown" });
+        s.take("imports.run");
+        await takeUpAgain(all);
+        await drainAll(all);
+        await expect(endOf(all, id)).resolves.toMatchObject({
+          status: "needs_attention",
+          reason: "write_not_confirmed",
+          recorded: 0,
+        });
+        await s.handToColleague();
+        await expect(resultsOf(all, id)).resolves.toMatchObject({
+          counts: { no_result: 4 },
+        });
+        await goOn(all, target(await readImport(s, id)));
+        await expect(resultsOf(all, id)).resolves.toMatchObject({
+          counts: { waiting: 4 },
+          finishedAt: null,
+          deadline: null,
+        });
+        await drainAll(all);
+        expect(s.asked).toHaveLength(3);
+        expect(s.crm.asked).toHaveLength(1);
+        await expect(endOf(all, id)).resolves.toMatchObject({
+          status: "needs_attention",
+          reason: "write_not_confirmed",
+          recorded: 0,
+        });
+        s.answers.wrote = undefined;
+        await expect(resultsOf(all, id)).resolves.toMatchObject({
+          counts: { no_result: 4 },
+        });
+        await goOn(all, target(await readImport(s, id)));
+        await expect(resultsOf(all, id)).resolves.toMatchObject({
+          counts: { waiting: 4 },
+          finishedAt: null,
+          deadline: null,
+        });
+        await drainAll(all);
+        expect(s.asked).toHaveLength(3);
+        expect(s.crm.asked).toHaveLength(1);
+        await expect(endOf(all, id)).resolves.toMatchObject({
+          status: "done",
+          written: 4,
+        });
+      });
+
+      it("starts only once, identifies the other start and accepts a retry of the winner", async () => {
+        const all = setting();
+        const { s } = all;
+        const start = await stopped(all);
+        const other = { ...start, operationId: randomUUID() };
+        const asks = [start, other];
+
+        const answers = await Promise.all(
+          asks.map(
+            async (request) => await s.commands.resume(s.caller(), request),
+          ),
+        );
+
+        expect(answers).toEqual(
+          expect.arrayContaining([
+            expect.objectContaining({ outcome: "recorded" }),
+            refused("already_running"),
+          ]),
+        );
+
+        const winner =
+          answers.findIndex((answer) => answer.outcome === "recorded") === 0
+            ? start
+            : other;
+
+        await expect(
+          s.commands.resume(s.caller(), winner),
+        ).resolves.toMatchObject({ outcome: "existing", job: undefined });
+        await expect(requestsOf(start.importId)).resolves.toHaveLength(3);
+      });
+
+      it.each([0, 1])(
+        "offers and starts a resume without reading review cells (%i remaining matches)",
+        async (matches) => {
+          const calls: string[] = [];
+
+          const all = setting(
+            stage({
+              ...world,
+              work: {
+                ...world.work,
+                rpc: async (name, args) => {
+                  calls.push(name);
+
+                  return await world.work.rpc(name, args);
+                },
+              },
+            }),
+          );
+
+          const { s } = all;
+          const request = await stopped(all, matches);
+          calls.length = 0;
+          await expect(
+            s.queries.readImport(s.caller(), request.importId),
+          ).resolves.toMatchObject({
+            resume: { remaining: 2 + matches },
+          });
+          await goOn(all, request);
+          expect(calls).not.toContain("read_import_review_rows");
+        },
+      );
+
+      it.each([
+        ["use_match", "Ben"],
+        ["use_match", "Benedict"],
+        ["add_as_new", "Benedict"],
+      ] as const)(
+        "refuses a resume when the pending decision %s hides %s",
+        async (choice, hidden) => {
+          const { all, id } = await decided(choice, 102);
+          const { s } = all;
+          await run(all);
+          firstEvent(all);
+          await press(all, id, "stop");
+          await s.handToColleague();
+          const request = target(await readImport(s, id));
+          await expect(
+            s.queries.readImport(s.caller(), id),
+          ).resolves.toMatchObject({
+            resume: { remaining: 1 },
+          });
+          all.people.hide(hidden);
+          await expect
+            .soft(s.queries.readImport(s.caller(), id))
+            .resolves.not.toHaveProperty("resume.remaining");
+          await expect(
+            s.commands.resume(s.caller(), request),
+          ).resolves.toMatchObject(refused("access_refused"));
+          await expect(requestsOf(id)).resolves.toHaveLength(2);
+        },
+      );
+
+      it("rechecks sight even for a match in a later batch and refuses a lost run right", async () => {
+        const all = setting();
+        const { s } = all;
+        const request = await stopped(all, 1);
+        await s.handToColleague();
+        s.answers.sight = () => ({ sight: "hidden" });
+        await expect(
+          s.commands.resume(s.caller(), request),
+        ).resolves.toMatchObject(refused("access_refused"));
+        expect(
+          await s.queries.readImport(s.caller(), request.importId),
+        ).not.toHaveProperty("resume.remaining");
+        s.take("imports.run");
+        await expect(
+          s.commands.resume(s.caller(), request),
+        ).resolves.toMatchObject(refused("access_refused"));
+        await expect(requestsOf(request.importId)).resolves.toHaveLength(2);
+      });
+
+      it.each([
+        ["employer", "Employer"],
+        ["no_mail", "No mail"],
+      ])(
+        "leaves the remaining rows for a colleague who may edit %s",
+        async (key, label) => {
+          const all = setting();
+          const { s } = all;
+
+          const { file, columns } = csv(
+            named("New", 105).map((name) => ({
+              first_name: name,
+              employer: "Northside",
+              no_mail: "yes",
+            })),
+          );
+
+          const { id } = await toReview(s, file, 1, columns);
+          await confirmReview(all, id);
+          await run(all);
+          firstEvent(all);
+          await press(all, id, "stop");
+          await s.handToColleague();
+          s.answers.mayEdit = (field) => field !== key;
+          const request = target(await readImport(s, id));
+          const view = await s.queries.readImport(s.caller(), id);
+          const happened = `You can't edit ${label}, so you can't go on with this import.`;
+          const nextStep = "Ask someone who can.";
+          expect.soft(view).not.toHaveProperty("resume.remaining");
+          expect
+            .soft(view)
+            .toHaveProperty(
+              "notice",
+              expect.stringContaining(`${happened} ${nextStep}`),
+            );
+          await expect(
+            s.commands.resume(s.caller(), request),
+          ).resolves.toMatchObject({
+            ...refused("access_refused"),
+            advice: { happened, nextStep },
+          });
+          await expect(endOf(all, id)).resolves.toMatchObject({
+            status: "needs_attention",
+            recorded: 100,
+          });
+          await expect(requestsOf(id)).resolves.toHaveLength(2);
+          s.answers.mayEdit = undefined;
+          await goOn(all, request);
+          await drainAll(all);
+          await expect(endOf(all, id)).resolves.toMatchObject({
+            status: "done",
+            written: 105,
+          });
+        },
+      );
+
+      it.each([true, false])(
+        "keeps the field omitted at Confirm when another person goes on (Prepare: %s)",
+        async (prepares) => {
+          const calls: unknown[] = [];
+
+          const all = setting(
+            stage({
+              ...world,
+              backend: async (who, name, args) => {
+                if (name === "resume_data_import") {
+                  calls.push(args.p_left_out_fields);
+                }
+
+                return await world.backend(who, name, args);
+              },
+            }),
+          );
+
+          const { s } = all;
+
+          const { file, columns } = csv(
+            named("New", 102).map((name) => ({
+              first_name: name,
+              employer: "Northside",
+            })),
+          );
+
+          const { id } = await toReview(s, file, 1, columns);
+          s.answers.mayEdit = (field) => field !== "employer";
+
+          const answer = await pressConfirm(s, id, {
+            notWritten: ["employer"],
+          });
+
+          if (answer.outcome === "refused" || !answer.job) {
+            throw new Error("No work after Confirm");
+          }
+
+          await sendJob(answer.job, all.box.dispatcher);
+          await run(all);
+          firstEvent(all);
+          await press(all, id, "stop");
+          await s.handToColleague();
+
+          if (!prepares) {
+            s.take("imports.prepare");
+          }
+
+          const request = target(await readImport(s, id));
+          await expect(
+            s.queries.readImport(s.caller(), id),
+          ).resolves.toMatchObject({
+            resume: { remaining: 2 },
+          });
+          s.answers.mayEdit = undefined;
+          await goOn(all, request);
+          expect(calls).toEqual([["employer"]]);
+          await drainAll(all);
+          expect(s.asked).toHaveLength(102);
+          expect(JSON.stringify(s.asked)).not.toContain("Northside");
+        },
+      );
+
+      it("leaves an optional field out if the right ends after the colleague goes on", async () => {
+        const all = setting();
+        const { s } = all;
+        const request = await stopped(all);
+        await s.handToColleague();
+        await goOn(all, request);
+        s.answers.mayEdit = (field) => field !== "employer";
+        await drainAll(all);
+        expect(s.asked).toHaveLength(102);
+        expect(JSON.stringify(s.asked.at(99))).toContain("Northside");
+        expect(JSON.stringify(s.asked.at(100))).not.toContain("Northside");
+        await expect(
+          s.queries.readImport(s.caller(), request.importId),
+        ).resolves.toMatchObject({
+          notWritten: [
+            {
+              field: "employer",
+              happened:
+                "Not written from row 102 on: Employer. The person importing these rows couldn't edit this field.",
+            },
+          ],
+        });
+        await expect(endOf(all, request.importId)).resolves.toMatchObject({
+          status: "done",
+          written: 102,
+        });
+      });
+
+      const withoutRightFor = ({ s }: Setting, key: string) => {
+        s.answers.mayEdit = (field) => field !== key;
+      };
+
+      const colleagueGoesOn = async (all: Setting, id: string) => {
+        const { s } = all;
+        await s.handToColleague();
+        s.answers.mayEdit = undefined;
+        await goOn(all, target(await readImport(s, id)));
+      };
+
+      const rowsWith = ({ s }: Setting, key: string) =>
+        s.asked.flatMap(({ origin, values, restrictions }) =>
+          values.some(({ field }) => field === key) ||
+          restrictions.includes(key)
+            ? [origin.row]
+            : [],
+        );
+
+      const notWrittenIn = async ({ s }: Setting, id: string) => {
+        const view = await s.queries.readImport(s.caller(), id);
+
+        if (view.outcome === "refused") {
+          throw new Error(view.code);
+        }
+
+        return view.notWritten.map(({ happened }) => happened);
+      };
+
+      const couldNotEdit =
+        "The person importing these rows couldn't edit this field.";
+
+      it.each([
+        ["employer", "Employer", "added"],
+        ["no_mail", "No mail", "not_added"],
+        ["first_name", "First name", "not_added"],
+      ])(
+        "writes %s again for a colleague who may edit it, after the right ended in the first run",
+        async (key, label, without) => {
+          const all = inBatchesOf(setting(), 2);
+          const { s } = all;
+
+          const { file, columns } = csv(
+            named("New", 6).map((name) => ({
+              first_name: name,
+              employer: "Northside",
+              no_mail: "yes",
+            })),
+          );
+
+          const { id } = await toReview(s, file, 1, columns);
+          await confirmReview(all, id);
+          await run(all);
+          withoutRightFor(all, key);
+          await run(all);
+          await stopBetweenBatches(all, id);
+          await expect(notWrittenIn(all, id)).resolves.toEqual([
+            `Not written from row 4 on: ${label}. ${couldNotEdit}`,
+          ]);
+          await colleagueGoesOn(all, id);
+          await drainAll(all);
+          await expect(world.outcomes(id)).resolves.toMatchObject([
+            { row_number: 2, outcome: "added", reason_code: null },
+            { row_number: 3, outcome: "added", reason_code: null },
+            { row_number: 4, outcome: without },
+            { row_number: 5, outcome: without },
+            { row_number: 6, outcome: "added", reason_code: null },
+            { row_number: 7, outcome: "added", reason_code: null },
+          ]);
+          expect(rowsWith(all, key)).toEqual([2, 3, 6, 7]);
+          await expect(notWrittenIn(all, id)).resolves.toEqual([
+            `Not written from row 4 to row 5: ${label}. ${couldNotEdit}`,
+          ]);
+        },
+      );
+
+      it("keeps a second end of the same right apart from the first", async () => {
+        const all = inBatchesOf(setting(), 2);
+        const id = await confirmFile(all, { added: 10, filledIn: 0, same: 0 });
+        await run(all);
+        withoutRightFor(all, "employer");
+        await run(all);
+        await stopBetweenBatches(all, id);
+        await colleagueGoesOn(all, id);
+        await run(all);
+        withoutRightFor(all, "employer");
+        await run(all);
+        const first = `Not written from row 4 to row 5: Employer. ${couldNotEdit}`;
+        await expect(notWrittenIn(all, id)).resolves.toEqual([
+          first,
+          `Not written from row 8 on: Employer. ${couldNotEdit}`,
+        ]);
+        await stopBetweenBatches(all, id);
+        await colleagueGoesOn(all, id);
+        await drainAll(all);
+        await expect(endOf(all, id)).resolves.toMatchObject({
+          status: "done",
+          written: 10,
+        });
+        expect(rowsWith(all, "employer")).toEqual([2, 3, 6, 7, 10, 11]);
+        await expect(notWrittenIn(all, id)).resolves.toEqual([
+          first,
+          `Not written from row 8 to row 9: Employer. ${couldNotEdit}`,
+        ]);
+      });
+
+      const losingAnswerOf = (all: Setting, row: number): Setting => {
+        const { s, job } = all;
+        const { addPerson } = s.owners;
+
+        const owners = {
+          ...s.owners,
+          addPerson: async (person: Parameters<typeof addPerson>[0]) => {
+            const answer = await addPerson(person);
+
+            if (person.origin.row === row) {
+              throw new Error("The answer was lost");
+            }
+
+            return answer;
+          },
+        };
+
+        return {
+          ...all,
+          job: {
+            ...createPeopleImportJob({
+              owners,
+              access: s.ports.access,
+              registry: REGISTRY,
+            }),
+            limits: job.limits,
+          },
+        };
+      };
+
+      it.each([
+        ["the first row", 6, []],
+        [
+          "a later row",
+          8,
+          [`Not written from row 6 to row 7: Employer. ${couldNotEdit}`],
+        ],
+      ] as const)(
+        "says who lacks a field when the answer of %s without it was lost",
+        async (_which, lost, sentences) => {
+          const all = inBatchesOf(setting(), 4);
+          const { s } = all;
+          const id = await confirmFile(all, { added: 9, filledIn: 0, same: 0 });
+          await run(all);
+          withoutRightFor(all, "employer");
+          await expect(run(losingAnswerOf(all, lost))).rejects.toThrow(
+            "unexpected_failure",
+          );
+          s.answers.wrote = () => ({ outcome: "unknown" });
+          await press(all, id, "stop");
+          await takeUpAgain(all);
+          await drainAll(all);
+          await expect(endOf(all, id)).resolves.toMatchObject({
+            status: "needs_attention",
+            recorded: lost - 2,
+          });
+          s.answers.wrote = undefined;
+          await colleagueGoesOn(all, id);
+          await drainAll(all);
+          const outcomes = await world.outcomes(id);
+          expect(outcomes.map(({ outcome }) => outcome)).toEqual(
+            Array.from({ length: 9 }, () => "added"),
+          );
+          expect(
+            outcomes.flatMap(({ row_number: row, reason_code: reason }) =>
+              reason === null ? [] : [[row, reason]],
+            ),
+          ).toEqual([[lost, "row_unfinished"]]);
+          expect(rowsWith(all, "employer")).toEqual(
+            [2, 3, 4, 5, 6, 7, 8, 9, 10].filter((row) => row < 6 || row > lost),
+          );
+          expect(s.asked).toHaveLength(9);
+          await expect(notWrittenIn(all, id)).resolves.toEqual(sentences);
+          await expect(
+            s.queries.readOutcomes(s.caller(), {
+              importId: id,
+              outcome: "added",
+            }),
+          ).resolves.toMatchObject({
+            rows: outcomes.map(({ row_number: row }) => ({
+              row,
+              notes:
+                row === lost
+                  ? [
+                      "We couldn't write everything in this row. Check this person in the People list.",
+                    ]
+                  : [],
+            })),
+          });
+        },
+      );
+
+      it("gives the source IDs out again to a colleague who may edit them", async () => {
+        const bound = boundSources();
+
+        const all = inBatchesOf(
+          setting(stage(world, undefined, bound), bound.sources),
+          1,
+        );
+
+        const { s } = all;
+        s.offer(FIELDS);
+        directory(s);
+
+        const { id } = await toReview(
+          s,
+          fileOf(
+            "Ana,Reyes,ana@example.org,D-1",
+            "Ben,Cole,ben@example.org,D-2",
+            "Cy,Lind,cy@example.org,D-3",
+          ),
+          1,
+          COLUMNS,
+          { name: "SiteStacker" },
+        );
+
+        await confirmReview(all, id);
+        withoutRightFor(all, SOURCE_FIELD);
+        await run(all);
+        await stopBetweenBatches(all, id);
+        await colleagueGoesOn(all, id);
+        await drainAll(all);
+        await expect(endOf(all, id)).resolves.toMatchObject({
+          status: "done",
+          written: 3,
+        });
+        expect(s.asked.map(({ binding }) => binding?.sourceId)).toEqual([
+          undefined,
+          "D-2",
+          "D-3",
+        ]);
+        await expect(notWrittenIn(all, id)).resolves.toEqual([
+          "Not written in row 2: Donor ID. The person importing this row couldn't edit this field.",
+        ]);
+      });
+
+      it("rehearses #2605 switching off during a run and switching on before continuing", async () => {
+        const all = setting();
+        const { s } = all;
+        const id = await confirmFile(all, { added: 205, filledIn: 0, same: 0 });
+        await run(all);
+        await changeSwitch(world, world.A, "people_import", false);
+        await drainAll(all);
+        await expect(endOf(all, id)).resolves.toMatchObject({
+          status: "needs_attention",
+          reason: "not_switched_on",
+          written: 100,
+        });
+        const request = target(await readImport(s, id));
+        await expect(
+          s.queries.readImport(s.caller(), id),
+        ).resolves.not.toHaveProperty("resume.remaining");
+        await expect(
+          s.commands.resume(s.caller(), request),
+        ).resolves.toMatchObject(refused("not_switched_on"));
+        await changeSwitch(world, world.A, "people_import", true);
+        await goOn(all, request);
+        await run(all);
+        s.take("imports.run");
+        await drainAll(all);
+        await expect(endOf(all, id)).resolves.toMatchObject({
+          status: "needs_attention",
+          reason: "authority_lost",
+          written: 200,
+        });
+        await s.handToColleague();
+        await goOn(all, target(await readImport(s, id)));
+        await drainAll(all);
+        await expect(endOf(all, id)).resolves.toMatchObject({
+          status: "done",
+          written: 205,
+        });
+        expect(s.asked).toHaveLength(205);
+      });
+
+      it.each([false, true])(
+        "finishes the same 250 rows once after a stop in batch two (another member: %s)",
+        async (another) => {
+          const all = setting();
+          const { s, box } = all;
+          const original = s.caller().subject.personId;
+
+          const id = await confirmFile(all, {
+            added: 250,
+            filledIn: 0,
+            same: 0,
+          });
+
+          await run(all);
+          await run(all);
+          const late = firstEvent(all);
+          await press(all, id, "stop");
+          await expect(endOf(all, id)).resolves.toMatchObject({
+            status: "needs_attention",
+            written: 200,
+          });
+
+          if (another) {
+            await s.handToColleague();
+          }
+
+          const caller = s.caller();
+          const next = caller.subject.personId;
+          expect(next === original).toBe(!another);
+          await expect(s.queries.readImport(caller, id)).resolves.toMatchObject(
+            {
+              resume: { remaining: 50 },
+            },
+          );
+
+          const request = target(await readImport(s, id));
+          const answer = await s.commands.resume(caller, request);
+          expect(answer).toMatchObject({
+            outcome: "recorded",
+            import: { id, status: "importing", plan: { revision: 1 } },
+          });
+
+          if (answer.outcome === "refused" || answer.job === undefined) {
+            throw new Error("The remaining rows need a delivery");
+          }
+
+          await sendJob(answer.job, box.dispatcher);
+          await run(all, late);
+          expect(s.asked).toHaveLength(200);
+          await drainAll(all);
+          await expect(endOf(all, id)).resolves.toMatchObject({
+            status: "done",
+            written: 250,
+          });
+          expect(s.asked).toHaveLength(250);
+          expect(new Set(s.asked.map((row) => row.identity)).size).toBe(250);
+
+          for (const row of s.asked) {
+            expect(row.origin.importId).toBe(id);
+            expect(row.actingPerson.personId).toBe(
+              row.origin.row <= 201 ? original : next,
+            );
+          }
+        },
+      );
+    });
 
     const expectPaper = async (all: Setting, id: string, paper: PaperCase) => {
       const { status, reason, written, refused: notWritten, left } = paper;
@@ -1565,7 +2859,7 @@ export function describeEveryEnd(
 
         expect(status).toBe("Needs attention");
         expect(notice).toMatch(
-          /^Stopped: [^()]+ no longer has permission \(\d{1,2} [A-Z][a-z]+ \d{4}, \d{1,2}:\d{2} [AP]M [^()]+\)\.$/u,
+          /^This import stopped because [^()]+ no longer had permission \(\d{1,2} [A-Z][a-z]+ \d{4}, \d{1,2}:\d{2} [AP]M [^()]+\)\.$/u,
         );
         expect(notice).not.toMatch(/[\da-f]{8}-[\da-f]{4}/u);
       });
@@ -1871,53 +3165,204 @@ export function describeEveryEnd(
         );
       });
 
+      const halfSaved = async (
+        unknown: boolean,
+        firstBatch?: "unchanged" | "added",
+      ) => {
+        const all = setting();
+        const ana = all.people.know("Ana");
+        const earlier = firstBatch ? named("Earlier", 100) : [];
+
+        if (firstBatch === "unchanged") {
+          for (const name of earlier) {
+            all.people.know(name, { employer: "Northside" });
+          }
+        }
+
+        const { file, columns } = csv([
+          ...earlier.map((name) => ({
+            first_name: name,
+            employer: "Northside",
+          })),
+          { first_name: "Ana", employer: "Northside", no_mail: "yes" },
+        ]);
+
+        const mapped = await toColumns(all.s, file, 1);
+
+        const { id } = await checkRows(
+          all.s,
+          target(
+            saved(
+              await all.s.commands.confirmColumns(all.s.caller(), {
+                ...target(mapped),
+                columns,
+              }),
+            ),
+          ),
+        );
+
+        const answer = await pressConfirm(all.s, id);
+
+        if (answer.outcome !== "refused" && answer.job !== undefined) {
+          await sendJob(answer.job, all.box.dispatcher);
+        }
+
+        if (firstBatch) {
+          await run(all);
+        }
+
+        if (unknown) {
+          all.s.answers.wrote = (identity) =>
+            identity.endsWith(`/row/${earlier.length + 2}`)
+              ? { outcome: "unknown" }
+              : undefined;
+        }
+
+        all.s.crm.hooks.answer = ({ port }) => {
+          if (port === "fillInPerson") {
+            throw new Error("The owner can't write");
+          }
+        };
+
+        await expect(
+          run(all, firstEvent(all), world.work, LAST_ATTEMPT),
+        ).rejects.toThrow();
+        await drainAll(all);
+
+        expect(all.s.crm.personOf(ana).restrictions).toContain("no_mail");
+
+        return { all, id, ana };
+      };
+
+      it.each([false, true])(
+        "finishes a known partial row on resume without repeating its restriction (lost answer: %s)",
+        async (unknown) => {
+          const { all, id, ana } = await halfSaved(unknown);
+          const { s } = all;
+          s.answers.wrote = undefined;
+          await goOn(all, target(await readImport(s, id)));
+
+          if (!unknown) {
+            await expect(run(all)).rejects.toThrow();
+            await takeUpAgain(all);
+          }
+
+          const writes: string[] = [];
+          s.crm.hooks.before = ({ port }) => {
+            writes.push(port);
+          };
+
+          s.crm.hooks.answer = undefined;
+          await drainAll(all);
+          expect(writes).toEqual(["fillInPerson"]);
+          await expect(endOf(all, id)).resolves.toMatchObject({
+            status: "done",
+            written: 1,
+            recorded: 1,
+          });
+          expect(s.crm.personOf(ana).fields.get("employer")?.value).toBe(
+            "Northside",
+          );
+          expect([...s.crm.personOf(ana).restrictions]).toEqual(["no_mail"]);
+          await expect(resultsOf(all, id)).resolves.toMatchObject({
+            counts: { filled_in: 1 },
+          });
+        },
+      );
+
+      it("retains a partly saved row and its reversal date through another stop before handout", async () => {
+        const { all, id } = await halfSaved(false);
+        const { s } = all;
+
+        for (let round = 0; round < 2; round += 1) {
+          await goOn(all, target(await readImport(s, id)));
+          await expect(press(all, id, "cancel")).resolves.toEqual(
+            refused("import_has_started_saving"),
+          );
+          await press(all, id, "stop");
+          await expect(endOf(all, id)).resolves.toMatchObject({
+            status: "needs_attention",
+            reason: "stopped_by_person",
+            recorded: 0,
+          });
+
+          const { counts, deadline } = await resultsOf(all, id);
+          expect(counts).toEqual({ added: 0, not_added: 0, partly_saved: 1 });
+          expect(deadline).toBeTruthy();
+          const view = await s.queries.readImport(s.caller(), id);
+          expect(view).toHaveProperty(
+            "notice",
+            expect.stringContaining("A part of at least one row was saved."),
+          );
+          expect(view).toHaveProperty("resume.remaining", 1);
+        }
+      });
+
+      it.each([
+        ["unchanged", "stop"],
+        ["added", "stop"],
+        ["unchanged", "assignment ends"],
+        ["unchanged", "stop then last attempt fails"],
+      ] as const)(
+        "retains the partial second batch when the resumed worker dies before reading it (%s, %s)",
+        async (firstBatch, interruption) => {
+          const { all, id, ana } = await halfSaved(false, firstBatch);
+          const { s } = all;
+          const before = await resultsOf(all, id);
+          expect(before.counts.partly_saved).toBe(1);
+          expect(before.deadline).toBeTruthy();
+
+          await goOn(all, target(await readImport(s, id)));
+          await expect(
+            run(all, firstEvent(all), failingAt("read_import_chunk")),
+          ).rejects.toThrow();
+
+          if (interruption === "assignment ends") {
+            await world.endAssignment(world.A);
+            await s.handToColleague();
+          } else {
+            await press(all, id, "stop");
+          }
+
+          await takeUpAgain(all);
+
+          if (interruption === "stop then last attempt fails") {
+            await expect(
+              run(
+                all,
+                firstEvent(all),
+                failingAt("read_import_chunk"),
+                LAST_ATTEMPT,
+              ),
+            ).rejects.toThrow();
+          }
+
+          await drainAll(all);
+          await expect(endOf(all, id)).resolves.toMatchObject({
+            status: "needs_attention",
+            reason:
+              interruption === "assignment ends"
+                ? "authority_lost"
+                : "stopped_by_person",
+          });
+
+          const { counts, deadline } = await resultsOf(all, id);
+          expect(counts).toEqual(before.counts);
+          expect(deadline).toBeTruthy();
+          expect(s.crm.personOf(ana).restrictions).toContain("no_mail");
+          const view = await s.queries.readImport(s.caller(), id);
+          expect(view).toHaveProperty(
+            "notice",
+            expect.stringContaining("A part of at least one row was saved."),
+          );
+          expect(view).toHaveProperty("resume.remaining", 1);
+        },
+      );
+
       it.each([false, true])(
         "keeps proof of a saved restriction with an open employer (unknown: %s)",
         async (unknown) => {
-          const all = setting();
-          const ana = all.people.know("Ana");
-
-          const { file, columns } = csv([
-            { first_name: "Ana", employer: "Northside", no_mail: "yes" },
-          ]);
-
-          const mapped = await toColumns(all.s, file, 1);
-
-          const { id } = await checkRows(
-            all.s,
-            target(
-              saved(
-                await all.s.commands.confirmColumns(all.s.caller(), {
-                  ...target(mapped),
-                  columns,
-                }),
-              ),
-            ),
-          );
-
-          const answer = await pressConfirm(all.s, id);
-
-          if (answer.outcome !== "refused" && answer.job !== undefined) {
-            await sendJob(answer.job, all.box.dispatcher);
-          }
-
-          if (unknown) {
-            all.s.answers.wrote = (identity) =>
-              identity.endsWith("/row/2") ? { outcome: "unknown" } : undefined;
-          }
-
-          all.s.crm.hooks.answer = ({ port }) => {
-            if (port === "fillInPerson") {
-              throw new Error("The owner can't write");
-            }
-          };
-
-          await expect(
-            run(all, firstEvent(all), world.work, LAST_ATTEMPT),
-          ).rejects.toThrow();
-          await drainAll(all);
-
-          expect(all.s.crm.personOf(ana).restrictions).toContain("no_mail");
+          const { all, id } = await halfSaved(unknown);
           await expect(endOf(all, id)).resolves.toEqual({
             status: "needs_attention",
             reason: unknown ? "write_not_confirmed" : "repeated_failure",
@@ -1930,6 +3375,9 @@ export function describeEveryEnd(
             "A part of at least one row was saved. Rows that are already saved stay. Prepare reversal is the way to take them back.",
           );
           expect(rowsUnsure).toBe(true);
+          await expect(resultsOf(all, id)).resolves.toMatchObject({
+            counts: { added: 0, not_added: 0, partly_saved: 1 },
+          });
         },
       );
 
@@ -2247,7 +3695,7 @@ export function describeEveryEnd(
       expect(asked).not.toContain(`import/${id}/row/2`);
       expect(asked).toContain(`import/${id}/row/3`);
       const { notice } = await pageOf(all, id);
-      expect(notice).toContain("no longer has permission");
+      expect(notice).toContain("no longer had permission");
     });
 
     it("keeps the owner stop reason through failure to record a proved write on the last attempt", async () => {
@@ -2287,8 +3735,7 @@ export function describeEveryEnd(
     });
 
     describe("filing after the end", () => {
-      const ready = async (count = 101, uncertain = 1) => {
-        const all = setting();
+      const ready = async (count = 101, uncertain = 1, all = setting()) => {
         const { s } = all;
         const other = all.people.know("Benedict");
         const { match } = s.answers;
@@ -2299,7 +3746,7 @@ export function describeEveryEnd(
                 match: "uncertain",
                 reason: "uncertain_match",
                 record: { id: other, revision: "r1" },
-                fitted: [other],
+                fitted: [{ id: other, revision: "r1" }],
               }
             : { match: "none" };
 
@@ -2461,18 +3908,151 @@ export function describeEveryEnd(
         },
       );
 
+      it("keeps earlier duplicate filings and files only the new ones after staff resume", async () => {
+        const { all, id } = await ready(4, 3);
+        const { s, box } = all;
+
+        const small = inBatchesOf(all, 2);
+
+        await run(small);
+        await press(all, id, "stop");
+        await drainAll(small);
+        expect(
+          s.filed.flatMap(({ people }) => people.map(({ row }) => row)),
+        ).toEqual([2, 3]);
+        await s.handToColleague();
+
+        const answer = await s.commands.resume(
+          s.caller(),
+          target(await readImport(s, id)),
+        );
+
+        if (answer.outcome !== "recorded" || !answer.job) {
+          throw new Error("The remaining rows need a delivery");
+        }
+
+        await sendJob(answer.job, box.dispatcher);
+        await drainAll(small);
+        expect(
+          s.filed.flatMap(({ people }) => people.map(({ row }) => row)),
+        ).toEqual([2, 3, 4]);
+        await expect(world.duplicates(id)).resolves.toHaveLength(3);
+        await expect(endOf(all, id)).resolves.toMatchObject({
+          status: "done",
+          written: 4,
+        });
+      });
+
+      it("goes on while it files its own possible duplicates, and files each of them once", async () => {
+        const { all, id, other } = await ready(6);
+        const { s } = all;
+        const small = inBatchesOf(all, 2);
+        await run(small);
+        await press(all, id, "stop");
+        await expect(
+          s.queries.readImport(s.caller(), id),
+        ).resolves.toMatchObject({ filing: true, resume: { remaining: 4 } });
+        const filing = deliveryFor(all, id);
+        await goOn(all, target(await readImport(s, id)));
+        await run(small, filing);
+        expect(s.filed).toEqual([]);
+        await drainAll(small);
+        await expect(endOf(all, id)).resolves.toMatchObject({
+          status: "done",
+          written: 6,
+        });
+        expect(s.filed).toHaveLength(1);
+        await expect(world.duplicates(id)).resolves.toMatchObject([
+          { row_number: 2, other_record_id: other },
+        ]);
+      });
+
+      it("keeps the successor of an old filing apart from the first batch after Go on", async () => {
+        const { all, id } = await ready(6, 3);
+        const { s, box } = all;
+        const small = inBatchesOf(all, 2);
+        await run(small);
+        await run(small);
+        await press(all, id, "stop");
+
+        await run(small, deliveryFor(all, id), {
+          ...world.work,
+          rpc: async (name, args) => {
+            if (name === "complete_workflow_chunk") {
+              await goOn(all, target(await readImport(s, id)));
+            }
+
+            return await world.work.rpc(name, args);
+          },
+        });
+
+        expect(
+          box.events.map(
+            ({ data }) => workflowChunkEvent.parse(data).context.chunk,
+          ),
+        ).toEqual([5, 4]);
+        const [late] = box.events.splice(1, 1);
+
+        if (late === undefined) {
+          throw new Error("The old filing sent no successor");
+        }
+
+        const rowsFiled = () =>
+          s.filed.flatMap(({ people }) => people.map(({ row }) => row));
+
+        await run(small, late);
+        expect(rowsFiled()).toEqual([2, 3]);
+        expect(s.asked).toHaveLength(4);
+        await drainAll(small);
+        await expect(endOf(all, id)).resolves.toMatchObject({
+          status: "done",
+          written: 6,
+        });
+        expect(rowsFiled()).toEqual([2, 3, 4]);
+        await expect(world.duplicates(id)).resolves.toHaveLength(3);
+      });
+
+      it("doesn't go on while another import files its possible duplicates", async () => {
+        const all = setting();
+        const { s } = all;
+        const small = inBatchesOf(all, 2);
+
+        const first = await confirmFile(all, {
+          added: 4,
+          filledIn: 0,
+          same: 0,
+        });
+
+        await run(small);
+        await stopBetweenBatches(all, first);
+        const { id } = await ready(2, 1, all);
+
+        await expect(
+          run(small, firstEvent(all), failingAt("record_import_duplicates")),
+        ).rejects.toThrow();
+        await expect(
+          s.queries.readImport(s.caller(), id),
+        ).resolves.toMatchObject({ filing: true });
+        const request = target(await readImport(s, first));
+        await expect(
+          s.commands.resume(s.caller(), request),
+        ).resolves.toMatchObject(refused("other_import_running"));
+        await takeUpAgain(all);
+        await drainAll(small);
+        await expect(world.duplicates(id)).resolves.toHaveLength(1);
+        await goOn(all, request);
+        await drainAll(small);
+        await expect(endOf(all, first)).resolves.toMatchObject({
+          status: "done",
+          written: 4,
+        });
+      });
+
       it("finishes a stopped batch before filing, then frees the place after the last filing chunk", async () => {
         const { all, id } = await ready(5, 3);
-        const { s, job } = all;
+        const { s } = all;
 
-        const small = {
-          ...all,
-          job: {
-            ...job,
-            limits: async () =>
-              await Promise.resolve({ chunkSize: 2, leaseSeconds: 60 }),
-          },
-        };
+        const small = inBatchesOf(all, 2);
 
         await run(small);
         await run(small, firstEvent(small), {
@@ -2529,6 +4109,17 @@ export function describeEveryEnd(
           expect(all.s.filed).toEqual([]);
           await all.s.handToColleague();
           await unfinished(all, id);
+
+          if (when === "after the last row") {
+            await expect(
+              all.s.queries.readImport(all.s.caller(), id),
+            ).resolves.toMatchObject({
+              notice: expect.stringMatching(
+                /possible duplicates wasn't finished because .*lost access/i,
+              ) as unknown,
+            });
+          }
+
           expect(all.telemetry.captureMessage).not.toHaveBeenCalled();
           const next = await confirmFile(all, SMALL);
           await expect(endOf(all, next)).resolves.toMatchObject({
@@ -2604,40 +4195,8 @@ export function describeEveryEnd(
       ] as const)(
         "checks the other candidate before writing a decision to %s (%s)",
         async (choice, sight) => {
-          const all = setting();
+          const { all, id, other } = await decided(choice, 2);
           const { s } = all;
-          const primary = all.people.know("Ben");
-          const other = all.people.know("Benedict");
-
-          s.answers.match = ({ row }) =>
-            row === 2
-              ? {
-                  match: "uncertain",
-                  reason: "uncertain_match",
-                  record: { id: primary, revision: "r1" },
-                  fitted: [primary, other],
-                }
-              : { match: "none" };
-
-          const { file, columns } = csv(
-            ["Ben", ...named("Jane", 100)].map((name) => ({
-              first_name: name,
-              employer: "Northside",
-            })),
-          );
-
-          const { id } = await toReview(s, file, 1, columns);
-          await expect(
-            s.commands.decideRow(s.caller(), {
-              operationId: randomUUID(),
-              importId: id,
-              planRevision: 1,
-              row: 2,
-              seenDecision: null,
-              choice,
-            }),
-          ).resolves.toMatchObject({ outcome: "recorded" });
-          await confirmReview(all, id);
 
           if (sight === "hidden") {
             all.people.hide("Benedict");

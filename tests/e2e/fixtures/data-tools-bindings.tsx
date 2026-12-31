@@ -37,6 +37,7 @@ const requestsOf = (id: string): AccessRequest[] => {
 };
 
 function binding(scenario: Scenario): DataToolsBinding {
+  const { clearedManageHolder } = scenario;
   const permissions = dataToolsModule({ ownerGroups: {}, now: new Date() });
   permissions.setState(scenario.module);
 
@@ -65,6 +66,10 @@ function binding(scenario: Scenario): DataToolsBinding {
           ),
         tenantId,
       ),
+    hasClearedManageHolder:
+      clearedManageHolder === null
+        ? undefined
+        : async () => await Promise.resolve(clearedManageHolder),
     findImport: async (_subject, importId) =>
       await Promise.resolve(
         [
@@ -79,6 +84,7 @@ function binding(scenario: Scenario): DataToolsBinding {
         await Promise.resolve(requestsOf(scenario.id).push(request));
       },
     },
+    readStatus: async () => await Promise.resolve(scenario.streamedStatus),
     beforeImportRead: async () => {
       await (scenario.failImportRead
         ? Promise.reject(new Error("Forced by the e2e fault hook."))

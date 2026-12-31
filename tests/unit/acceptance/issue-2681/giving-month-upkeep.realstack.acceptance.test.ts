@@ -1045,7 +1045,7 @@ describe.skipIf(!ADMIN_URL)(
           asCaller(
             db,
             finance,
-            "SELECT public.relink_staged_gift_donor($1, $2, $3, $4::timestamptz, $5, $6) AS r",
+            "SELECT public.relink_staged_gift_donor($1, $2, $3, $4::timestamptz, $5, $6, true) AS r",
             [
               w.A.tenant,
               s.stageId,

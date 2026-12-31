@@ -8,7 +8,13 @@ import {
   rulesSchema,
 } from "./column-schemas";
 import type { SentRules } from "./column-schemas";
-import { LEFT_OUT_REASONS, PROPOSED_AS } from "./column-labels";
+import { COLUMN_MODES, LEFT_OUT_REASONS, PROPOSED_AS } from "./column-labels";
+import type { ColumnMode } from "./column-labels";
+import { columnModesSchema, withModes } from "./column-modes";
+import { DATA_TOOLS_KEYS } from "./data-tools-levels";
+import type { DataToolsKey } from "./data-tools-levels";
+import { historySchema } from "./import-history";
+import { READING_CHANGED } from "./import-words";
 import { outcomeCode } from "./outcome-codes";
 import type { OutcomeCode } from "./outcome-codes";
 import type { ReviewGroup } from "./plan-groups";
@@ -52,7 +58,22 @@ const replacedSchema = z.object({
   kept: count,
   left_out: count,
   held: count,
-} satisfies Record<ReviewGroup, typeof count>);
+  replaces: z.record(z.string(), count).optional(),
+} satisfies Record<ReviewGroup, typeof count> & { replaces: z.ZodType });
+
+const fileChoiceSchema = z
+  .object({
+    file_id: z.guid(),
+    read_revision: z.int().positive(),
+    separator: z.enum(SEPARATORS).nullable(),
+    header_row: z.int().positive().nullable(),
+  })
+  .transform((row) => ({
+    fileId: row.file_id,
+    readRevision: row.read_revision,
+    separator: row.separator ?? undefined,
+    headerRow: row.header_row ?? undefined,
+  }));
 
 const importSchema = z
   .object({
@@ -62,6 +83,8 @@ const importSchema = z
     name: z.string(),
     status: z.enum(IMPORT_STATUSES),
     revision: z.int().positive(),
+    updated_at: z.string().optional(),
+    edited_plan_revision: z.int().positive().nullable().optional(),
     file_id: z.guid().nullable(),
     file_name: z.string().nullable(),
     file_type: z.enum(FILE_TYPES).nullable(),
@@ -77,6 +100,9 @@ const importSchema = z
     kept_count: count.nullable(),
     left_out_count: count.nullable(),
     held_count: count.nullable(),
+    expired_count: count,
+    reviewed_count: count,
+    review_left_out_count: count,
     replaced_counts: replacedSchema.nullable(),
     update_count: count.nullable(),
     checking_started_at: z.string().nullable(),
@@ -92,11 +118,15 @@ const importSchema = z
     moved_to_kept_count: count,
     handed_out_to: count,
     part_saved: z.boolean(),
+    saved_before_resume: z.boolean().default(false),
     finished_at: z.string().nullable(),
     confirmed_at: z.string().nullable(),
     acting_profile_id: z.guid().nullable(),
     importing_stopped: outcomeCode.catch("unexpected_failure").nullable(),
     source_namespace_id: z.guid().nullish(),
+    file_choice: fileChoiceSchema.nullish(),
+    prepares: z.boolean().optional(),
+    column_modes: columnModesSchema.nullish(),
   })
   .transform((row) => ({
     tenantId: row.tenant_id,
@@ -105,6 +135,8 @@ const importSchema = z
     name: row.name,
     status: row.status,
     revision: row.revision,
+    ...(row.status === "discarded" && { discardedRows: row.row_count }),
+    ...(row.updated_at && { updatedAt: row.updated_at }),
     file:
       row.file_id === null || row.file_type === null
         ? undefined
@@ -115,6 +147,9 @@ const importSchema = z
         ? undefined
         : {
             revision: row.plan_revision,
+            ...(row.edited_plan_revision === row.plan_revision && {
+              needsCheck: true,
+            }),
             rows: row.row_count ?? 0,
             new: row.new_count ?? 0,
             updates: row.update_count ?? 0,
@@ -126,8 +161,12 @@ const importSchema = z
               fill_in: (row.fill_in_count ?? 0) - row.moved_to_kept_count,
               no_change: row.no_change_count ?? 0,
               kept: (row.kept_count ?? 0) + row.moved_to_kept_count,
-              left_out: row.left_out_count ?? 0,
-              held: row.held_count ?? 0,
+              left_out:
+                (row.left_out_count ?? 0) +
+                row.expired_count +
+                row.review_left_out_count,
+              held:
+                (row.held_count ?? 0) - row.expired_count - row.reviewed_count,
             } satisfies Record<ReviewGroup, number>,
           },
     replaced: row.replaced_counts ?? undefined,
@@ -148,13 +187,18 @@ const importSchema = z
     notFilledIn: row.not_filled_in_count,
     keptOutcomes: row.kept_outcome_count,
     keptSaved: row.kept_saved_count,
+    notReviewedInTime: row.expired_count,
+    leftOutInReview: row.review_left_out_count,
     confirmed: row.confirmed_at !== null,
-    hasStartedSaving: row.handed_out_to > 0,
+    hasStartedSaving: row.handed_out_to > 0 || row.saved_before_resume,
     partSaved: row.part_saved,
     endedAt: row.finished_at ?? undefined,
     actingPersonId: row.acting_profile_id ?? undefined,
     stopped: row.importing_stopped ?? undefined,
     sourceNamespaceId: row.source_namespace_id ?? undefined,
+    fileChoice: row.file_choice ?? undefined,
+    prepares: row.prepares !== false,
+    columnModes: row.column_modes ?? [],
   }));
 
 export type ImportRecord = Readonly<z.output<typeof importSchema>>;
@@ -174,14 +218,33 @@ const columnSchema = z.object({
   fromAddressService: z.boolean().optional(),
   rules: rulesSchema.optional(),
   found: findingsSchema.optional(),
+  mode: z.enum(COLUMN_MODES).optional(),
 });
 
 export type ImportColumn = Readonly<z.output<typeof columnSchema>>;
 
+const rememberedSchema = z.object({
+  id: z.guid(),
+  version: z.int().positive(),
+  tenantId: z.guid(),
+  environment: z.enum(["production", "preview"]),
+  sourceId: z.guid(),
+  kind: z.enum(IMPORT_KINDS),
+  headers: z.array(z.string()),
+  fields: z.array(z.string().nullable()),
+});
+
+export type RememberedVersion = Readonly<
+  Pick<z.output<typeof rememberedSchema>, "id" | "version">
+>;
+
 export const mappingSchema = z
   .object({
     version: z.int().positive(),
+    environment: z.enum(["production", "preview"]).optional(),
+    remembered: rememberedSchema.nullish(),
     header_row: z.int().positive(),
+    has_edits: z.boolean().optional(),
     separator: z.enum(SEPARATORS).nullable(),
     text_encoding: z.literal("windows-1252").nullable(),
     sheet: z.int().positive().nullish(),
@@ -191,7 +254,18 @@ export const mappingSchema = z
   })
   .transform((row, context) => {
     const { version, header_row: headerRow, columns, confirmed } = row;
-    const shared = { version, headerRow, columns, confirmed };
+
+    const shared = {
+      version,
+      headerRow,
+      columns,
+      confirmed,
+      ...(row.remembered &&
+        row.environment && {
+          remembered: { saved: row.remembered, environment: row.environment },
+        }),
+      ...(row.has_edits && { hasEdits: true }),
+    };
 
     if (row.separator !== null) {
       return {
@@ -245,6 +319,7 @@ export const PROBLEM_CODES = [
   "shifted_row",
   "spreadsheet_error",
   "totals_row",
+  "unknown_option",
   "unusable_id",
   "value_not_accepted",
 ] as const;
@@ -284,6 +359,17 @@ const REFUSALS = {
   source_not_found: "source_not_named",
   has_started_saving: "import_has_started_saving",
   already_ended: "import_ended",
+  already_running: "already_running",
+  rows_no_longer_kept: "rows_no_longer_kept",
+  column_closed: "access_refused",
+  name_needed: "name_needed",
+  column_always_used: "column_always_used",
+  column_cannot_replace: "column_cannot_replace",
+  replace_not_held: "replace_not_held",
+  held_row_not_found: "held_row_not_found",
+  already_reviewed: "held_row_already_reviewed",
+  review_time_over: "not_reviewed_in_time",
+  has_to_be_kept: "draft_must_be_kept",
 } as const satisfies Readonly<Record<string, OutcomeCode>>;
 
 const refusedSchema = z.object({
@@ -300,7 +386,19 @@ const refusedSchema = z.object({
     "source_not_found",
     "has_started_saving",
     "already_ended",
+    "already_running",
+    "rows_no_longer_kept",
+    "column_closed",
+    "name_needed",
+    "column_always_used",
+    "column_cannot_replace",
+    "replace_not_held",
+    "held_row_not_found",
+    "already_reviewed",
+    "review_time_over",
+    "has_to_be_kept",
   ]),
+  reading_changed: z.literal(true).optional(),
 });
 
 export const savedSchema = z.object({
@@ -337,38 +435,142 @@ const waitsForSchema = z.object({
 
 export type WaitsFor = Readonly<z.output<typeof waitsForSchema>>;
 
+const replacesSchema = z.record(z.string(), count);
+
 const peopleSchema = z.object({
   new: count,
   updates: count,
   uncertain: z.boolean().optional(),
   source_conflict: z.boolean().optional(),
+  replaces: replacesSchema.optional(),
 });
 
-const foundSchema = z.object({
-  outcome: z.literal("found"),
-  import: importSchema,
-  time_zone: z.string(),
-  stopped_for: z.string().nullable(),
-  waits_for: waitsForSchema.nullable(),
-  people: peopleSchema.nullable(),
-  check_opened: z.boolean(),
-  mapping: mappingSchema.nullable(),
-  left_out_fields: z.array(
-    z.discriminatedUnion("reason_code", [
-      z.object({
-        field_key: z.string(),
-        reason_code: z.literal("confirmer_cannot_edit"),
+export const needSchema = z.strictObject({ key: z.enum(DATA_TOOLS_KEYS) });
+
+const ONLY_RUN: readonly DataToolsKey[] = ["imports.run"];
+
+const confirmationMapping = z
+  .strictObject({
+    confirmed: z.boolean(),
+    columns: z.array(
+      z.strictObject({
+        field: z.string().nullable(),
+        mode: z.enum(["ignore", "replace"]).optional(),
+        override: z
+          .strictObject({
+            column: z.int().positive(),
+            at: z.iso.datetime({ offset: true }),
+            yours: z.boolean(),
+          })
+          .optional(),
       }),
-      z.object({
-        field_key: z.string(),
-        reason_code: z.literal("right_ended"),
-        first_row: z.int().positive(),
+    ),
+  })
+  .transform(({ confirmed, columns }) => ({
+    confirmed,
+    columns: columns.map((column, index) => ({
+      ...column,
+      column: index + 1,
+      header: "",
+      empty: false,
+      proposed: null,
+    })),
+  }));
+
+const dateOfDiscard = z.iso.datetime({ offset: true }).nullish();
+
+export const discardFields = {
+  discard_at: dateOfDiscard,
+  discarded_at: dateOfDiscard,
+  expired: z.boolean().optional(),
+};
+
+export const renameSchema = z
+  .object({
+    version: z.int().positive(),
+    renamed_at: z.string(),
+    renamed_by_name: z.string().nullable(),
+  })
+  .nullish();
+
+const foundSchema = z
+  .object({
+    outcome: z.literal("found"),
+    import: z.preprocess(
+      (value) => ({
+        file_id: null,
+        file_name: null,
+        file_type: null,
+        file_bytes: null,
+        mapping_version: null,
+        checking_profile_id: null,
+        acting_profile_id: null,
+        ...z.record(z.string(), z.unknown()).safeParse(value).data,
       }),
-    ]),
-  ),
-});
+      importSchema,
+    ),
+    outcomes: z.record(z.string(), count).nullable(),
+    reversal_deadline: z.string().nullable(),
+    review_deadline: z.string().nullable(),
+    review_ended: z.boolean(),
+    started_by_name: z.string().nullable(),
+    ...discardFields,
+    last_rename: renameSchema,
+    shown_status: z.enum(IMPORT_STATUSES),
+    history: historySchema.default([]),
+    resume_fields: z.array(z.string()).optional(),
+    resume_replaces: z
+      .array(z.object({ key: z.string(), kind: z.string() }))
+      .default([]),
+    time_zone: z.string(),
+    stopped_for: z.string().nullable(),
+    waits_for: waitsForSchema.nullable(),
+    people: peopleSchema.nullable(),
+    needs: z
+      .array(needSchema)
+      .nullish()
+      .transform((needs) => needs?.map(({ key }) => key) ?? ONLY_RUN),
+    replaces: replacesSchema
+      .nullish()
+      .transform((replaces) => replaces ?? undefined),
+    check_opened: z.boolean(),
+    reading_changed: z.boolean().default(false),
+    mapping: z.union([mappingSchema, confirmationMapping]).nullable(),
+    left_out_fields: z.array(
+      z.discriminatedUnion("reason_code", [
+        z.object({
+          field_key: z.string(),
+          reason_code: z.literal("confirmer_cannot_edit"),
+        }),
+        z.object({
+          field_key: z.string(),
+          reason_code: z.literal("right_ended"),
+          first_row: z.int().positive(),
+          last_row: z.int().nonnegative().nullish(),
+        }),
+      ]),
+    ),
+  })
+  .transform(({ mapping, ...rest }) => {
+    const prepared =
+      mapping !== null && "version" in mapping
+        ? {
+            ...mapping,
+            columns: withModes(mapping.columns, rest.import.columnModes),
+          }
+        : null;
+
+    return {
+      ...rest,
+      mapping: prepared,
+      confirmationMapping: prepared ?? mapping,
+    };
+  });
 
 export type FoundImport = Readonly<z.output<typeof foundSchema>>;
+
+export const needsBesideRun = ({ needs }: Pick<FoundImport, "needs">) =>
+  needs.filter((key) => key !== "imports.run");
 
 const writableSchema = z.object({
   outcome: z.literal("found"),
@@ -407,7 +609,11 @@ export function answered<Answer>(
   const refused = refusedSchema.safeParse(data).data;
 
   if (refused !== undefined) {
-    return refuse(REFUSALS[refused.outcome]);
+    const refusal = refuse(REFUSALS[refused.outcome]);
+
+    return refused.reading_changed
+      ? { ...refusal, advice: READING_CHANGED }
+      : refusal;
   }
 
   return schema.safeParse(data).data ?? refuse("unexpected_failure");
@@ -418,14 +624,45 @@ export interface Saved {
   readonly import: ImportRecord;
 }
 
+export type FileChoice = Partial<
+  Pick<NonNullable<ImportRecord["fileChoice"]>, "headerRow" | "separator">
+>;
+
 export interface EditTarget {
   readonly operationId: string;
   readonly importId: string;
   readonly expectedRevision: number;
 }
 
-const sentColumns = (columns: readonly GivenColumn[]) =>
-  z.json().parse(columns);
+export type ChosenSource =
+  | { readonly id: string }
+  | { readonly newSource: string };
+
+const sentColumns = (
+  given: readonly GivenColumn[],
+  areChoices: boolean,
+  resetEdits: boolean,
+  newSource: string | undefined,
+  remembered?: RememberedVersion,
+  mappingOnly = false,
+) => {
+  const columns = z.json().parse(given.map(({ mode: _, ...column }) => column));
+
+  return areChoices ||
+    resetEdits ||
+    newSource !== undefined ||
+    mappingOnly ||
+    remembered !== undefined
+    ? {
+        ...(mappingOnly && { mappingOnly }),
+        ...(remembered && { remembered }),
+        ...(areChoices && { choices: true }),
+        ...(resetEdits && { resetEdits }),
+        ...(newSource !== undefined && { newSource }),
+        columns,
+      }
+    : columns;
+};
 
 export function createImportRecords(client: RpcClient, tenantId: string) {
   const own = <Answer extends { readonly import: ImportRecord }>(
@@ -459,17 +696,21 @@ export function createImportRecords(client: RpcClient, tenantId: string) {
       ),
 
     recordColumns: async (
-      target: EditTarget,
+      target: EditTarget & { readonly resetEdits?: boolean | undefined },
       {
         columns,
+        areChoices = false,
         ...mapping
       }: Pick<
         ImportMapping,
         "confirmed" | "encoding" | "headerRow" | "separator"
       > & {
         readonly columns: readonly GivenColumn[];
+        readonly areChoices?: boolean;
       },
-      sourceNamespaceId?: string,
+      source?: ChosenSource,
+      remembered?: RememberedVersion,
+      mappingOnly = false,
     ) =>
       own(
         answered<Saved>(
@@ -481,9 +722,39 @@ export function createImportRecords(client: RpcClient, tenantId: string) {
               p_header_row: mapping.headerRow,
               p_separator: mapping.separator ?? null,
               p_text_encoding: mapping.encoding ?? null,
-              p_columns: sentColumns(columns),
+              p_columns: sentColumns(
+                columns,
+                areChoices,
+                target.resetEdits === true,
+                source && "newSource" in source ? source.newSource : undefined,
+                remembered,
+                mappingOnly,
+              ),
               p_confirmed: mapping.confirmed,
-              p_source_namespace_id: sourceNamespaceId ?? null,
+              p_source_namespace_id:
+                source && "id" in source ? source.id : null,
+            }),
+          ),
+        ),
+      ),
+
+    recordFileChoice: async (
+      target: EditTarget,
+      { headerRow, separator }: FileChoice,
+    ) =>
+      own(
+        answered<Saved>(
+          savedSchema,
+          await client.rpc(
+            "record_data_import_columns",
+            rpcArgs("record_data_import_columns", {
+              ...edit(target),
+              p_header_row: headerRow ?? null,
+              p_separator: separator ?? null,
+              p_text_encoding: null,
+              p_columns: { fileChoice: true },
+              p_confirmed: false,
+              p_source_namespace_id: null,
             }),
           ),
         ),
@@ -496,6 +767,29 @@ export function createImportRecords(client: RpcClient, tenantId: string) {
           await client.rpc(
             "request_data_import_plan",
             rpcArgs("request_data_import_plan", edit(target)),
+          ),
+        ),
+      ),
+
+    chooseMode: async (
+      target: EditTarget,
+      choice: {
+        readonly planRevision: number;
+        readonly column: number;
+        readonly mode: ColumnMode;
+      },
+    ) =>
+      own(
+        answered<Saved>(
+          savedSchema,
+          await client.rpc(
+            "set_data_import_column_mode",
+            rpcArgs("set_data_import_column_mode", {
+              ...edit(target),
+              p_plan_revision: choice.planRevision,
+              p_column: choice.column,
+              p_mode: choice.mode,
+            }),
           ),
         ),
       ),
@@ -523,6 +817,20 @@ export function createImportRecords(client: RpcClient, tenantId: string) {
         ),
       ),
 
+    resume: async (target: EditTarget, leftOut: readonly string[]) =>
+      own(
+        answered(
+          endedSchema,
+          await client.rpc(
+            "resume_data_import",
+            rpcArgs("resume_data_import", {
+              ...edit(target),
+              p_left_out_fields: [...leftOut],
+            }),
+          ),
+        ),
+      ),
+
     end: async (operationId: string, importId: string, wish: EndWish) =>
       own(
         answered(
@@ -534,6 +842,73 @@ export function createImportRecords(client: RpcClient, tenantId: string) {
               p_operation_id: operationId,
               p_import_id: importId,
               p_wish: wish,
+            }),
+          ),
+        ),
+      ),
+
+    chooseValue: async (
+      request: EditTarget & {
+        readonly column: number;
+        readonly row: number;
+        readonly optionId: string | null;
+      },
+    ) =>
+      own(
+        answered<Saved>(
+          savedSchema,
+          await client.rpc(
+            "record_data_import_value",
+            rpcArgs("record_data_import_value", {
+              p_tenant_id: tenantId,
+              p_operation_id: request.operationId,
+              p_import_id: request.importId,
+              p_expected_revision: request.expectedRevision,
+              p_column: request.column,
+              p_row: request.row,
+              p_option_id: request.optionId,
+            }),
+          ),
+        ),
+      ),
+
+    discard: async (
+      operationId: string,
+      importId: string,
+      expectedRevision: number,
+    ) =>
+      own(
+        answered<Saved>(
+          savedSchema,
+          await client.rpc(
+            "discard_data_import",
+            rpcArgs("discard_data_import", {
+              p_tenant_id: tenantId,
+              p_operation_id: operationId,
+              p_import_id: importId,
+              p_expected_revision: expectedRevision,
+            }),
+          ),
+        ),
+      ),
+
+    rename: async (
+      operationId: string,
+      importId: string,
+      expectedVersion: number,
+      name: string,
+    ) =>
+      own(
+        answered<Saved>(
+          savedSchema,
+          await client.rpc(
+            "rename_data_import",
+            rpcArgs("rename_data_import", {
+              p_tenant_id: tenantId,
+              p_operation_id: operationId,
+              p_import_id: importId,
+              p_expected_name_version: expectedVersion,
+              p_name: name,
             }),
           ),
         ),

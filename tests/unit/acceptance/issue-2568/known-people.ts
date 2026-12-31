@@ -46,9 +46,31 @@ export const FIELDS: readonly PeopleField[] = [
   field("donor", "Donor ID", "source_id"),
 ];
 
-const KIND_OF = new Map(FIELDS.map(({ key, kind }) => [key, kind]));
+const single = (
+  key: string,
+  label: string,
+  kind: PeopleFieldKind,
+): PeopleField => ({ ...field(key, label, kind), cardinality: "single" });
+
+export const SINGLE_FIELDS: readonly PeopleField[] = [
+  single("job", "Job title", "text"),
+  {
+    ...single("region", "Region", "option"),
+    options: {
+      allowsOpenValues: true,
+      choices: [
+        { id: "north", label: "North" },
+        { id: "south", label: "South" },
+        { id: "east", label: "East" },
+      ],
+    },
+  },
+  single("joined", "Joined on", "date"),
+  single("newsletter", "Newsletter", "yes_no"),
+];
 
 const NOT_SHOWN: ReadonlySet<PeopleFieldKind | undefined> = new Set([
+  "restriction",
   "makes_primary",
   "makes_current",
   "source_id",
@@ -59,12 +81,17 @@ const nameOf = (values: readonly PersonValue[]) =>
 
 export const idOf = recordIdOf;
 
-export function knownPeople(s: Pick<Stage, "answers" | "crm" | "offer">) {
+export function knownPeople(
+  s: Pick<Stage, "answers" | "crm" | "offer">,
+  more: readonly PeopleField[] = [],
+) {
   const { crm, answers } = s;
   const known = new Set<string>();
   const hidden = new Set<string>();
   const restricted = new Set<string>();
-  s.offer(FIELDS);
+  const fields = [...FIELDS, ...more];
+  const fieldOf = new Map(fields.map((each) => [each.key, each]));
+  s.offer(fields);
 
   answers.match = ({ values }): MatchAnswer => {
     const name = nameOf(values);
@@ -90,7 +117,7 @@ export function knownPeople(s: Pick<Stage, "answers" | "crm" | "offer">) {
         };
   };
 
-  answers.validate = ({ values, record }): ValidationAnswer => {
+  answers.validate = ({ values, record, replace = [] }): ValidationAnswer => {
     if (record === undefined) {
       return { outcome: "accepted", changes: [] };
     }
@@ -105,17 +132,22 @@ export function knownPeople(s: Pick<Stage, "answers" | "crm" | "offer">) {
 
     return {
       outcome: "accepted",
+      existingRestrictions: [...person.restrictions],
       changes: values.flatMap(({ field: key, value }): FieldChange[] => {
-        const kind = KIND_OF.get(key);
+        const { kind, cardinality } = fieldOf.get(key) ?? {};
         const now = person.fields.get(key)?.value ?? "";
 
         if (key === "first_name" || NOT_SHOWN.has(kind) || has(key, value)) {
           return [];
         }
 
-        return kind === "text" && now !== ""
-          ? [{ field: key, kept: true }]
-          : [{ field: key, kept: false, result: value }];
+        if (cardinality !== "single" || now === "") {
+          return [{ field: key, kept: false, result: value }];
+        }
+
+        return replace.includes(key)
+          ? [{ field: key, kept: false, replaces: true, result: value }]
+          : [{ field: key, kept: true }];
       }),
     };
   };
@@ -147,11 +179,13 @@ export function knownPeople(s: Pick<Stage, "answers" | "crm" | "offer">) {
       const person = crm.personOf(idOf(name));
 
       for (const [key, value] of Object.entries(values)) {
-        if (KIND_OF.get(key) === "text") {
+        const { kind, cardinality } = fieldOf.get(key) ?? {};
+
+        if (cardinality === "single") {
           person.fields.set(key, { value, changedIn: 1 });
         } else {
           person.details.push({
-            field: KIND_OF.get(key) === "address" ? "address" : key,
+            field: kind === "address" ? "address" : key,
             values: [value],
             isPrimary: true,
           });
@@ -173,8 +207,11 @@ const DATE_RULES = { rules: { dateFormat: "year_first" } } as const;
 
 export const PHONE_RULES = { rules: { country: "US" } } as const;
 
-export const csv = (rows: readonly Readonly<Record<string, string>>[]) => {
-  const keys = FIELDS.filter(({ key }) => rows.some((row) => key in row));
+export const csv = (
+  rows: readonly Readonly<Record<string, string>>[],
+  fields: readonly PeopleField[] = FIELDS,
+) => {
+  const keys = fields.filter(({ key }) => rows.some((row) => key in row));
 
   return {
     file: [
@@ -185,7 +222,7 @@ export const csv = (rows: readonly Readonly<Record<string, string>>[]) => {
       column: index + 1,
       field: key,
       ...(kind === "phone" && PHONE_RULES),
-      ...(kind === "opt_in_date" && DATE_RULES),
+      ...((kind === "opt_in_date" || kind === "date") && DATE_RULES),
     })),
   };
 };

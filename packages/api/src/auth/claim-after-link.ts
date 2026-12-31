@@ -3,58 +3,59 @@ import { createHash, randomBytes } from "node:crypto";
 import { TENANT_HEADER } from "@asym/auth/request-headers";
 
 import { redeemAccountClaim } from "./doorway-account-claim";
-import type { DoorwayContext } from "./doorway-page";
-import { landingKey } from "./doorway-password";
 import type { VerifiedClient } from "./doorway-password";
 import {
   issueAccountClaimAfterLink,
   linkNamesGivingHistory,
 } from "../identity/protected-links";
+import type { LandingKey } from "../identity/protected-links";
 
-type ClaimAfterLink = "linked" | "refused" | "unavailable";
+export type ClaimAfterLink = "linked" | "refused" | "unavailable";
+
+export type ClaimingLanding = LandingKey & { tenantId: string };
 
 async function openedClaim(
-  context: DoorwayContext,
+  tenantId: string,
   client: VerifiedClient,
 ): Promise<boolean> {
   const { error } = await client
-    .rpc("start_account_claim", { p_tenant_id: context.tenantId })
-    .setHeader(TENANT_HEADER, context.tenantId);
+    .rpc("start_account_claim", { p_tenant_id: tenantId })
+    .setHeader(TENANT_HEADER, tenantId);
 
   return !error;
 }
 
 async function claimWithLink(
-  context: DoorwayContext,
+  { tenantId, ...landing }: ClaimingLanding,
   client: VerifiedClient,
   recipientUserId: string,
 ): Promise<ClaimAfterLink> {
-  if (!(await linkNamesGivingHistory(context.selector))) {
+  if (!(await linkNamesGivingHistory(landing.selector))) {
     return "refused";
   }
 
-  if (!(await openedClaim(context, client))) {
+  if (!(await openedClaim(tenantId, client))) {
     return "unavailable";
   }
 
   const token = randomBytes(32).toString("base64url");
 
   const issued = await issueAccountClaimAfterLink({
-    ...landingKey(context),
+    ...landing,
     recipientUserId,
     tokenSha256: createHash("sha256").update(token, "utf-8").digest(),
   });
 
-  return issued ? await redeemAccountClaim(context, client, token) : "refused";
+  return issued ? await redeemAccountClaim(tenantId, client, token) : "refused";
 }
 
 export async function claimAfterLink(
-  context: DoorwayContext,
+  landing: ClaimingLanding,
   client: VerifiedClient,
   recipientUserId: string,
 ): Promise<ClaimAfterLink> {
   try {
-    return await claimWithLink(context, client, recipientUserId);
+    return await claimWithLink(landing, client, recipientUserId);
   } catch {
     return "unavailable";
   }

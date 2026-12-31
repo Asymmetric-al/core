@@ -1,10 +1,18 @@
+import { ownDonorOrigin } from "@asym/api/auth/donor-account-origin";
+import { isUnswitchedDonorAddress } from "@asym/auth/core-names";
 import {
   answerDomainProbe,
   DOMAIN_PROBE_HEADER,
   DOMAIN_PROBE_PATH,
 } from "@asym/auth/domain-probe";
+import { lookUpDonorAccountName } from "@asym/auth/donor-account-name";
+import {
+  donorAccountOrigin,
+  isDonorAccountZoneSet,
+} from "@asym/auth/donor-account-zone";
 import {
   frontNotFound,
+  matchesDashboardPrefix,
   rawCandidatePathnames,
   refuseServiceWorker,
   routeToDashboard,
@@ -19,6 +27,7 @@ import {
   isAnonymousDonorPath,
   isOrganizationNameRequest,
   organizationNameRefusal,
+  requestHost,
 } from "@asym/auth/organization-name";
 import {
   PAGE_SCOPE_HEADERS,
@@ -32,6 +41,7 @@ import {
 import { isServeUnderPathsEnabled } from "@asym/database/document-reload";
 import { NextResponse } from "next/server";
 
+import { ACCOUNT_ADDRESS_PATH } from "./lib/account-address";
 import {
   publicRequestHost,
   resolvePublicSitePath,
@@ -91,6 +101,7 @@ const authOptions: AuthMiddlewareOptions = {
   suspendedDonorRedirectTo: "/auth/monthly-gifts",
   rootRedirect: { signedOut: "/login" },
   roleClass: "donor",
+  donorAccountOrigin: ownDonorOrigin,
   allowedRoles: ["donor"],
   resolveUserRole: resolveUserRoleFromDatabase,
 };
@@ -270,7 +281,31 @@ function refuseNextTraversal(request: NextRequest): NextResponse | null {
   return null;
 }
 
+function toCurrentAddress(request: NextRequest, movedTo: string | null) {
+  const origin = movedTo === null ? null : donorAccountOrigin(movedTo);
+
+  if (
+    origin === null ||
+    (request.method !== "GET" && request.method !== "HEAD")
+  ) {
+    return null;
+  }
+
+  const target = new URL(origin);
+  target.pathname = request.nextUrl.pathname;
+  target.search = request.nextUrl.search;
+
+  return NextResponse.redirect(target, {
+    status: 308,
+    headers: { "cache-control": "no-store" },
+  });
+}
+
 export async function proxy(request: NextRequest) {
+  if (isUnswitchedDonorAddress(requestHost(request))) {
+    return verifiedNameUnavailable();
+  }
+
   const serviceWorkerRefusal = refuseServiceWorker(request);
 
   if (serviceWorkerRefusal) {
@@ -285,6 +320,29 @@ export async function proxy(request: NextRequest) {
 
   if (isOrganizationNameRequest(request, process.env)) {
     return await organizationName(request);
+  }
+
+  const account = await lookUpDonorAccountName(requestHost(request));
+
+  if (account.kind === "unavailable") {
+    return verifiedNameUnavailable();
+  }
+
+  if (
+    account.kind === "unknown" ||
+    (account.kind === "named" &&
+      matchesDashboardPrefix(request.nextUrl.pathname) !== null)
+  ) {
+    return frontNotFound();
+  }
+
+  const moved =
+    account.kind === "named"
+      ? toCurrentAddress(request, account.movedTo)
+      : null;
+
+  if (moved) {
+    return moved;
   }
 
   const onPaths = isServeUnderPathsEnabled();
@@ -315,13 +373,16 @@ export async function proxy(request: NextRequest) {
     resolved.pathname === DONOR_NOT_FOUND_ROUTE ||
     resolved.pathname === SITE_NOT_FOUND_ROUTE ||
     isUnroutedReservedPath(resolved.pathname) ||
-    (resolved.pathname !== "/" && isCatchAllOnlyPath(resolved.pathname))
+    (resolved.pathname !== "/" && isCatchAllOnlyPath(resolved.pathname)) ||
+    (resolved.pathname === ACCOUNT_ADDRESS_PATH &&
+      (account.kind === "named" || !isDonorAccountZoneSet()))
   ) {
     return applicationNotFound(request, resolved, onPaths);
   }
 
   return await authProxy(
     withoutFrontHeaders(request, { stripForwardedHost: onPaths }),
+    account.kind === "named" ? { accountTenantId: account.tenantId } : {},
   );
 }
 

@@ -1,7 +1,9 @@
+import { createHash } from "node:crypto";
 import { normalizesToNothing } from "@asym/api/admin/workers/safety-text";
 import { fulfilSitePublish } from "@asym/api/cms/publish/fulfil";
 import {
   readGivingListEmpty,
+  readSitePublishResult,
   readWebStudioReleaseHead,
 } from "@asym/api/cms/publish/reads";
 import { readPagePublicationHeads } from "@asym/api/cms/publish/page-publication";
@@ -26,6 +28,7 @@ import { markWebStudioRefusal } from "./auth/web-studio-refusal";
 import { readPagePublication } from "./page-publication";
 import { readPayloadJsonBody } from "./payload-request-json";
 import { actorFind, requireEditingActor } from "./ports/actor-port";
+import { firstFormSection, FORM_PUBLICATION_REFUSAL } from "./form-placement";
 import { readPublishDocuments } from "./ports/service-port";
 import {
   computePublishDigest,
@@ -34,6 +37,11 @@ import {
   serializeNavigationForPublish,
   serializePageForPublish,
 } from "./publish-serializer";
+import {
+  publishReceipt,
+  publishResult,
+  withdrawalResult,
+} from "./publish-result";
 import { pageVersionSave } from "./stale-document";
 import {
   openCoreSession,
@@ -57,6 +65,7 @@ const sitePublishIntentResponseSchema = z.object({
 });
 
 const withdrawSiteReleaseResponseSchema = z.object({
+  already_withdrawn: z.boolean().optional(),
   head_id: z.string(),
   withdrawn_release_id: z.string().nullable().optional(),
   head_revision: z.coerce.number().optional(),
@@ -79,6 +88,7 @@ export function parseSitePublishIntentResponse(value: Json | undefined): {
 }
 
 export function parseWithdrawSiteReleaseResponse(value: Json | undefined): {
+  alreadyWithdrawn?: boolean;
   headId: string;
   withdrawnReleaseId: string | null;
   headRevision: number;
@@ -90,6 +100,7 @@ export function parseWithdrawSiteReleaseResponse(value: Json | undefined): {
   }
 
   return {
+    ...(parsed.data.already_withdrawn ? { alreadyWithdrawn: true } : undefined),
     headId: parsed.data.head_id.toLowerCase(),
     withdrawnReleaseId: parsed.data.withdrawn_release_id
       ? parsed.data.withdrawn_release_id.toLowerCase()
@@ -115,6 +126,13 @@ const savedAt = z.iso
 const publishBodySchema = z
   .object({
     siteId: uuid,
+    requestKey: uuid.optional(),
+    expected: z
+      .strictObject({
+        pageReleaseId: uuid.nullable(),
+        navigationReleaseId: uuid.nullable(),
+      })
+      .optional(),
     page: z
       .object({
         docId: uuid,
@@ -133,7 +151,16 @@ const publishBodySchema = z
     reach: z.enum(["listed", "link_only"]).nullish(),
     locale: z.string().trim().min(1).max(32).optional(),
   })
-  .strict();
+  .strict()
+  .refine((choice) =>
+    choice.requestKey === undefined
+      ? choice.expected === undefined
+      : choice.expected !== undefined &&
+        (!choice.page || Boolean(choice.page.versionUpdatedAt)) &&
+        (Boolean(choice.page) || choice.expected.pageReleaseId === null) &&
+        (Boolean(choice.navigation) ||
+          choice.expected.navigationReleaseId === null),
+  );
 
 const withdrawBodySchema = z
   .object({
@@ -225,14 +252,43 @@ function prefixItemSource(
   return `${labels.join(", ")}: ${message}`;
 }
 
+function publishConflict(
+  code: "live_release_changed" | "request_key_used" | "intent_expired",
+) {
+  const messages = {
+    request_key_used:
+      "This confirmation has already been used. Review your choices and confirm again.",
+    intent_expired:
+      "This confirmation expired. Review your latest save and confirm again.",
+    live_release_changed:
+      "The published version changed. Review it before continuing.",
+  };
+
+  return json({ code, error: messages[code] }, 409);
+}
+
 function mapRpcError(
-  error: { code?: string; message?: string; details?: string; detail?: string },
+  error: {
+    code?: string;
+    hint?: string | null;
+    message?: string;
+    details?: string;
+    detail?: string;
+  },
   sources?: ReferenceSourceMap,
 ): Response {
   const staffRefusal = databaseStaffRefusal(error);
 
   if (staffRefusal) {
     return staffRefusal;
+  }
+
+  if (
+    error.hint === "request_key_used" ||
+    error.hint === "live_release_changed" ||
+    error.hint === "intent_expired"
+  ) {
+    return publishConflict(error.hint);
   }
 
   const baseMessage = error.message || "Request refused";
@@ -317,6 +373,140 @@ function mapReadRefusal(
   }
 }
 
+const resultBody = z.strictObject({
+  siteId: uuid,
+  requestKey: uuid,
+  withdrawal: z.boolean().optional(),
+});
+
+function unconfirmed() {
+  return json(
+    { error: "We couldn't confirm the result. Please try again." },
+    503,
+  );
+}
+
+function resultError(error: { code?: string; hint?: string | null }) {
+  if (error.code === "42501") {
+    return (
+      databaseStaffRefusal(error) ??
+      json(
+        { error: "You no longer have permission to check this publication." },
+        403,
+      )
+    );
+  }
+
+  if (
+    error.hint === "request_key_used" ||
+    error.hint === "live_release_changed"
+  ) {
+    return publishConflict(error.hint);
+  }
+
+  return unconfirmed();
+}
+
+function resultHandler(open: typeof openCoreSession): Endpoint["handler"] {
+  return async (req) => {
+    const actor = requirePublishingActor(req);
+    const body = await readPayloadJsonBody(req, resultBody, json);
+
+    if (!body.ok) {
+      return body.response;
+    }
+
+    const session = await openSession(req, open);
+
+    try {
+      const { data, error } = await readSitePublishResult(session.client, {
+        tenantId: actor.tenantId,
+        siteId: body.value.siteId,
+        requestKey: body.value.requestKey,
+        withdrawal: body.value.withdrawal ?? false,
+      });
+
+      if (error) {
+        return resultError(error);
+      }
+
+      const result = (
+        body.value.withdrawal ? withdrawalResult : publishResult
+      ).safeParse(data);
+
+      return result.success && result.data.status !== "pending"
+        ? json(result.data)
+        : unconfirmed();
+    } catch {
+      return unconfirmed();
+    }
+  };
+}
+
+type PublishChoice = z.infer<typeof publishBodySchema>;
+
+function confirmationOf(choice: PublishChoice) {
+  if (!choice.requestKey || !choice.expected) {
+    return null;
+  }
+
+  const fingerprint = createHash("sha256")
+    .update(
+      JSON.stringify({
+        siteId: choice.siteId,
+        page: choice.page ?? null,
+        navigation: choice.navigation ?? null,
+        reach: choice.reach ?? null,
+        locale: choice.locale ?? "en",
+        expected: choice.expected,
+      }),
+    )
+    .digest("hex");
+
+  return { siteId: choice.siteId, requestKey: choice.requestKey, fingerprint };
+}
+
+async function previousReceipt(
+  session: CoreSession,
+  confirmation: NonNullable<ReturnType<typeof confirmationOf>>,
+) {
+  try {
+    const { data, error } = await readSitePublishResult(session.client, {
+      tenantId: session.tenantId,
+      ...confirmation,
+    });
+
+    if (error) {
+      return resultError(error);
+    }
+
+    const outcome = publishResult.safeParse(data);
+
+    if (!outcome.success) {
+      return unconfirmed();
+    }
+
+    if (outcome.data.status === "expired") {
+      return publishConflict("intent_expired");
+    }
+
+    if (outcome.data.status !== "published") {
+      return null;
+    }
+
+    const receipt = publishReceipt.safeParse(data);
+
+    return receipt.success &&
+      receipt.data.siteId === confirmation.siteId &&
+      receipt.data.tenantId === session.tenantId &&
+      receipt.data.alreadyFulfilled
+      ? json(receipt.data)
+      : unconfirmed();
+  } catch {
+    return unconfirmed();
+  }
+}
+
 const publishPorts = {
   open: openCoreSession,
   read: readPublishDocuments,
@@ -348,6 +538,25 @@ function publishHandler({
     }
 
     const session = await openSession(req, open);
+    const confirmation = confirmationOf(body.value);
+
+    if (confirmation) {
+      const previous = await previousReceipt(session, confirmation);
+
+      if (previous) {
+        return previous;
+      }
+    }
+
+    const draftRefusal = async (response: Response) =>
+      (confirmation && (await previousReceipt(session, confirmation))) ??
+      response;
+
+    const serializationRefusal = (message: string | null) =>
+      draftRefusal(
+        json({ error: message ?? "Document is not publishable." }, 400),
+      );
+
     let ownHosts: ReadonlySet<string>;
     let liveSitePages: Map<string, string>;
 
@@ -371,7 +580,11 @@ function publishHandler({
     });
 
     if (!initialRead.ok) {
-      return mapReadRefusal(initialRead.reason);
+      return await draftRefusal(mapReadRefusal(initialRead.reason));
+    }
+
+    if (firstFormSection(initialRead.pageVersion?.version) !== undefined) {
+      return json({ error: FORM_PUBLICATION_REFUSAL }, 400);
     }
 
     const chosenPage = page
@@ -415,20 +628,23 @@ function publishHandler({
         );
       }
     } catch (error) {
-      return json(
-        {
-          error:
-            error instanceof Error
-              ? error.message
-              : "Document is not publishable.",
-        },
-        400,
+      return await serializationRefusal(
+        error instanceof Error ? error.message : null,
       );
     }
 
     const { data: intentData, error: intentError } = await session.client.rpc(
       "request_site_publish",
       rpcArgs("request_site_publish", {
+        ...(confirmation && body.value.expected
+          ? {
+              p_request_key: confirmation.requestKey,
+              p_request_fingerprint: confirmation.fingerprint,
+              p_expected_page_release_id: body.value.expected.pageReleaseId,
+              p_expected_navigation_release_id:
+                body.value.expected.navigationReleaseId,
+            }
+          : undefined),
         p_tenant_id: actor.tenantId,
         p_site_id: siteId,
         p_page_doc_id: page?.docId ?? null,
@@ -477,6 +693,14 @@ function publishHandler({
       return json({ error: "Failed to open publish intent." }, 500);
     }
 
+    if (
+      confirmation &&
+      z.object({ already_fulfilled: z.literal(true) }).safeParse(intentData)
+        .success
+    ) {
+      return (await previousReceipt(session, confirmation)) ?? unconfirmed();
+    }
+
     const { intentId, resolvedReach } = parsedIntent;
 
     const verifiedRead = await read(req.payload, {
@@ -488,7 +712,7 @@ function publishHandler({
     });
 
     if (!verifiedRead.ok) {
-      return mapReadRefusal(verifiedRead.reason);
+      return await draftRefusal(mapReadRefusal(verifiedRead.reason));
     }
 
     let verifiedLiveSitePages: Map<string, string>;
@@ -530,14 +754,8 @@ function publishHandler({
         );
       }
     } catch (error) {
-      return json(
-        {
-          error:
-            error instanceof Error
-              ? error.message
-              : "Document is not publishable.",
-        },
-        400,
+      return await serializationRefusal(
+        error instanceof Error ? error.message : null,
       );
     }
 
@@ -575,9 +793,27 @@ function publishHandler({
         contentDigest,
       });
 
+      if (confirmation && fulfilled.alreadyFulfilled) {
+        return (await previousReceipt(session, confirmation)) ?? unconfirmed();
+      }
+
       return json(fulfilled, 200);
     } catch (error) {
       if (error instanceof ApiHttpError) {
+        if (
+          confirmation &&
+          (error.code === "intent_expired" ||
+            error.code === "live_release_changed")
+        ) {
+          return publishConflict(error.code);
+        }
+
+        if (confirmation && error.code === "intent_already_fulfilled") {
+          return (
+            (await previousReceipt(session, confirmation)) ?? unconfirmed()
+          );
+        }
+
         return json(
           {
             error: prefixItemSource(error.message, error.code, verifiedSources),
@@ -637,7 +873,7 @@ function withdrawHandler(open: typeof openCoreSession): Endpoint["handler"] {
 }
 
 type DraftLinkChecks = {
-  missingPagePaths: (string | null)[] | null;
+  missingPagePaths?: (string | null)[] | null;
   hiddenPagePaths?: string[];
   linksToEmptyGivingList?: boolean | null;
 };
@@ -703,6 +939,11 @@ async function checkDraftLinks(
     }
 
     const isPage = input.docKind === "page";
+
+    if (isPage && firstFormSection(saved) !== undefined) {
+      return {};
+    }
+
     const pagePath = isPage ? normalizeSitePagePath(saved.slug) : "/";
     const sitePagePaths = new Map(livePages);
 
@@ -915,7 +1156,17 @@ function headsHandler({
 
     return json({
       canPublish,
+      ...(canPublish
+        ? {
+            confirmationScope: createHash("sha256")
+              .update(
+                [actor.tenantId, actor.userId, actor.assignmentId].join(":"),
+              )
+              .digest("hex"),
+          }
+        : undefined),
       orgDefaultReach: headRead.value.orgDefaultReach,
+      formSection: firstFormSection(latestPageVersion?.version),
       latestVersionId: latestPageVersion?.id ?? null,
       latestVersionUpdatedAt: latestPageVersion?.updatedAt ?? null,
       ...linkChecks,
@@ -1003,6 +1254,12 @@ export function createPublishEndpoints(ports: typeof publishPorts) {
     handler: publishHandler(ports),
   };
 
+  const webStudioPublishResultEndpoint: Endpoint = {
+    method: "post",
+    path: "/web-studio/publish-result",
+    handler: resultHandler(ports.open),
+  };
+
   const webStudioWithdrawEndpoint: Endpoint = {
     method: "post",
     path: "/web-studio/withdraw",
@@ -1023,6 +1280,7 @@ export function createPublishEndpoints(ports: typeof publishPorts) {
 
   return {
     webStudioPublishEndpoint,
+    webStudioPublishResultEndpoint,
     webStudioWithdrawEndpoint,
     webStudioHeadsEndpoint,
     webStudioPagePublicationEndpoint,
@@ -1031,6 +1289,7 @@ export function createPublishEndpoints(ports: typeof publishPorts) {
 
 export const {
   webStudioPublishEndpoint,
+  webStudioPublishResultEndpoint,
   webStudioWithdrawEndpoint,
   webStudioHeadsEndpoint,
   webStudioPagePublicationEndpoint,

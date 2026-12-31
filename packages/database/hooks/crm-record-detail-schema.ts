@@ -59,7 +59,13 @@ const sharedContribution = z.looseObject({
     lineCount: z.number(),
   }),
   paymentStatus,
-  receiptStatus: z.enum(["sent", "pending", "failed", "not_sent"]),
+  receiptStatus: z.enum([
+    "sent",
+    "pending",
+    "failed",
+    "not_sent",
+    "unavailable",
+  ]),
   crmPostStatus: z
     .enum(["not_required", "queued", "posted", "failed", "blocked"])
     .nullable(),
@@ -89,6 +95,7 @@ const gift = z.looseObject({
   missionaryName: z.string().nullable(),
   inlineActions: inlineActions.optional(),
   postedOnly: z.literal(true).optional(),
+  isAnonymous: z.boolean().optional(),
   recordedOutsideAsym: z.literal(true).optional(),
   voided: z.literal(true).optional(),
   receiptLabel: z.string().optional(),

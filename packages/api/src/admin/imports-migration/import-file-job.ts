@@ -1,4 +1,5 @@
 import { importProfiles } from "@asym/lib/import/profiles";
+import type { ImportProfiles } from "@asym/lib/import/profiles";
 
 import { createActingPersonCarrier } from "./acting-person";
 import type { ImportJob } from "./acting-person";
@@ -27,6 +28,7 @@ import { identifier } from "./telemetry";
 import type { TelemetryPorts } from "./telemetry";
 
 export interface ImportFileJobPorts {
+  readonly profiles?: ImportProfiles;
   readonly owners?: Pick<ImportOwners, "custody"> | undefined;
   readonly access?: AccessPorts;
   readonly registry?: ActivationRegistry;
@@ -61,6 +63,7 @@ const settledState = (
 
 export function createImportFileJob({
   owners = LIVE_IMPORT_OWNERS,
+  profiles = importProfiles,
   access,
   registry,
   telemetry,
@@ -100,7 +103,7 @@ export function createImportFileJob({
       return { held: stopped("changed_elsewhere") };
     }
 
-    if (job === "authority_lost") {
+    if (job === "authority_lost" || job === "organization_suspended") {
       return { held: stopped(job) };
     }
 
@@ -163,7 +166,10 @@ export function createImportFileJob({
       return stopped("changed_elsewhere");
     }
 
-    if (recorded === "authority_lost") {
+    if (
+      recorded === "authority_lost" ||
+      recorded === "organization_suspended"
+    ) {
       return stopped(recorded);
     }
 
@@ -207,7 +213,7 @@ export function createImportFileJob({
       ),
 
     limits: async () => {
-      const { chunkRows, leaseSeconds } = importProfiles.current(PROFILE);
+      const { chunkRows, leaseSeconds } = profiles.current(PROFILE);
 
       return await Promise.resolve({ chunkSize: chunkRows, leaseSeconds });
     },
@@ -237,6 +243,7 @@ export function createImportFileJob({
               stored,
               [],
               leaseKeeper(work),
+              profiles,
             );
 
             const facts = "outcome" in file ? file : await readFacts(file);

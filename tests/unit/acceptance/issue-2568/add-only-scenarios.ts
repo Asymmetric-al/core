@@ -902,7 +902,9 @@ export function describeAddOnly(
         await expect(groupsOf(id)).resolves.toEqual({ fill_in: 1, new: 1 });
 
         s.crm.edit(idOf("Ana"), "employer", "Staff entry");
-        await run(id);
+        await expect(run(id)).resolves.toMatchObject([
+          { result: { added: 1, notAdded: 0, filledIn: 0, kept: 1 } },
+        ]);
         await expectKept(id);
       });
 
@@ -1223,7 +1225,9 @@ export function describeAddOnly(
 
       it("that was taken after the check is recorded on its row, and the import goes on", async () => {
         const id = await takenAfterCheck();
-        await run(id);
+        await expect(run(id)).resolves.toMatchObject([
+          { result: { added: 1, notAdded: 2, filledIn: 1, kept: 0 } },
+        ]);
         await expectImportContinued(id);
       });
 
@@ -1558,6 +1562,7 @@ export function describeAddOnly(
           await expect(stored(id)).resolves.toEqual([
             [2, "not_filled_in", "restriction_partly_saved"],
           ]);
+          expect((await view(id)).reversalDeadline).toBeTruthy();
           await expect(outcomesOf(id, "not_filled_in")).resolves.toMatchObject({
             rows: [
               {

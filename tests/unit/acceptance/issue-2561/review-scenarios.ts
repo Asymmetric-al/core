@@ -51,6 +51,7 @@ import {
 import type { KindName } from "./people";
 
 const NO_ROWS = {
+  seesCells: true,
   outcome: "found",
   rows: [],
   nextAfterRow: undefined,
@@ -90,7 +91,13 @@ const nextEvent = ({ planBox }: Stage) => {
 export function describeReview(
   title: string,
   makeWorld: () => Promise<World> | World,
-  { files }: { readonly files: number },
+  {
+    files,
+    verify,
+  }: {
+    readonly files: number;
+    readonly verify?: (id: string) => Promise<void>;
+  },
 ) {
   describe(title, () => {
     let world: World;
@@ -824,6 +831,153 @@ export function describeReview(
         });
       });
 
+      it("recounts without a closed email field and keeps the checked total for the next reader", async () => {
+        const s = stage(world);
+        const line = "Ana,Reyes,ana@example.org,";
+
+        const { id } = await toReview(
+          s,
+          ["First name,Last Name,Email,Other", line, line].join("\n"),
+          1,
+        );
+
+        await expect(view(s, id)).resolves.toMatchObject({
+          confirm: "Add 1 person",
+        });
+        s.answers.mayEdit = (field) => field !== "email";
+        await expect(view(s, id)).resolves.toMatchObject({
+          confirm: "Add 2 people",
+        });
+        await verify?.(id);
+        s.answers.mayEdit = undefined;
+        await expect(view(s, id)).resolves.toMatchObject({
+          confirm: "Add 1 person",
+        });
+      });
+
+      it("keeps checked counts equal to the live rows through decisions, edits and a new check", async () => {
+        const { s, id } = await reviewed([
+          "Mailbox",
+          "Fresh",
+          "Bare",
+          "Gone",
+          "Loose",
+          "Bare",
+          "Filled",
+          "Mailbox",
+          "Mailbox",
+        ]);
+
+        const check = async () => {
+          const record = await readImport(s, id);
+          const revision = record.plan?.revision;
+
+          for (const group of REVIEW_GROUPS) {
+            const { rows, notOpen } = found(
+              await readPage(s, id, { group }, revision),
+            );
+
+            const unlisted = group === "left_out" ? 1 : 0;
+
+            expect(notOpen?.rows ?? 0, group).toBe(unlisted);
+            expect(record.plan?.groups[group], group).toBe(
+              rows.length + unlisted,
+            );
+          }
+
+          await verify?.(id);
+
+          return record;
+        };
+
+        const decide = async (row: number, choice: string, seen?: number) => {
+          saved(
+            await s.commands.decideRow(
+              s.caller(),
+              oneRow(id, row, choice, seen),
+            ),
+          );
+
+          return await check();
+        };
+
+        await check();
+        await decide(2, "leave_out");
+        const [left] = await allRows(s, id, { group: "left_out" });
+        await decide(2, "add_as_new", left?.decision?.id);
+        await decide(6, "leave_out");
+        const decided = await decide(9, "use_match");
+
+        const edit = async (record: typeof decided, changes: JsonObject) => {
+          const request = { ...target(record), planRevision: 1, ...changes };
+          saved(await s.commands.editRows(s.caller(), request));
+
+          return { current: await check(), operation: request.operationId };
+        };
+
+        const excluded = await edit(decided, { action: "exclude", row: 4 });
+
+        const restored = await edit(excluded.current, {
+          action: "restore",
+          row: 4,
+        });
+
+        const fix = {
+          action: "fix",
+          row: 4,
+          column: 2,
+          seen: "",
+          value: "Reyes",
+        };
+
+        const fixed = await edit(restored.current, fix);
+
+        const undone = await edit(fixed.current, {
+          action: "undo",
+          undoOperationId: fixed.operation,
+        });
+
+        const again = await edit(undone.current, fix);
+
+        const replaced = await edit(again.current, {
+          action: "replace",
+          column: 2,
+          find: "Reyes",
+          replacement: "Santos",
+          matchCase: true,
+          whole: true,
+          preview: false,
+        });
+
+        const back = await edit(replaced.current, {
+          action: "undo",
+          undoOperationId: replaced.operation,
+        });
+
+        const without = await edit(back.current, {
+          action: "excludeGroup",
+          problem: "missing_value",
+          column: 2,
+        });
+
+        expect(without.current.plan?.groups).toMatchObject({
+          left_out: 4,
+          needs_fixing: 0,
+        });
+
+        const mixed = await decide(10, "leave_out");
+        const restoredOne = await edit(mixed, { action: "restore", row: 4 });
+
+        const last = await edit(restoredOne.current, {
+          ...fix,
+          seen: "Reyes",
+          value: "Cruz",
+        });
+
+        await checkRows(s, target(last.current));
+        expect((await check()).plan?.revision).toBe(2);
+      });
+
       it("lets a decision be changed until Confirm", async () => {
         const { s, id } = await reviewed(["Mailbox", "Fresh"]);
 
@@ -831,6 +985,12 @@ export function describeReview(
           await s.commands.decideRow(s.caller(), oneRow(id, 2, "leave_out")),
         );
         const [left] = await allRows(s, id, { group: "left_out" });
+        expect(left?.reason?.code).toBe("shared_mailbox");
+        expect(left?.notice).toBeUndefined();
+        expect(left?.choices).toContainEqual({
+          choice: "add_as_new",
+          label: "Add as a new person",
+        });
 
         saved(
           await s.commands.decideRow(
@@ -1335,7 +1495,7 @@ export function describeReview(
             row: 4,
             reason: {
               code: "shared_mailbox",
-              happened: "More than one person uses this email address.",
+              happened: "This email address is marked as shared.",
             },
           },
         ]);
@@ -1671,15 +1831,17 @@ export function describeReview(
         expect(page.reasons).toEqual([
           {
             code: "shared_mailbox",
-            happened: "More than one person uses this email address.",
-            nextStep: "Decide if this person is already in Asym.",
+            happened: "This email address is marked as shared.",
+            nextStep:
+              "Decide if this person is already in Asym. If you add someone as new, any email address already in Asym stays with its current holder.",
             rows: 4,
             choices: choices(3, 3, 4),
           },
           {
             code: "uncertain_match",
             happened: "This person may already be in Asym.",
-            nextStep: "Decide if this is the same person.",
+            nextStep:
+              "Decide if this is the same person. If you add someone as new, any email address already in Asym stays with its current holder.",
             rows: 1,
             choices: choices(1, 0, 1),
           },
@@ -1735,9 +1897,47 @@ export function describeReview(
         expect(
           found(await readPage(s, id, { group: "needs_decision" })).reasons,
         ).toMatchObject([
-          { code: "shared_mailbox", rows: 4, choices: undefined },
-          { code: "uncertain_match", rows: 1, choices: undefined },
+          {
+            code: "shared_mailbox",
+            nextStep: "Decide if this person is already in Asym.",
+            rows: 4,
+            choices: undefined,
+          },
+          {
+            code: "uncertain_match",
+            nextStep: "Decide if this is the same person.",
+            rows: 1,
+            choices: undefined,
+          },
         ]);
+      });
+
+      it("speaks of the email address only when the import brings one", async () => {
+        const s = stage(world);
+        knownPeople(s);
+
+        const { id } = await toReview(
+          s,
+          fileOf(["Loose"]),
+          1,
+          MATCHES.map((match) =>
+            match.field === "email"
+              ? { column: match.column, field: null, reason: "not_needed" }
+              : match,
+          ),
+        );
+
+        await expect(
+          readPage(s, id, { group: "needs_decision" }),
+        ).resolves.toMatchObject({
+          reasons: [
+            {
+              code: "uncertain_match",
+              nextStep: "Decide if this is the same person.",
+              rows: 1,
+            },
+          ],
+        });
       });
 
       it("offers a choice only to somebody who may prepare, and only before Confirm", async () => {

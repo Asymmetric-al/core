@@ -15,10 +15,12 @@ export interface MappedColumn {
   readonly field: ImportTargetField;
   readonly longest: number;
   readonly isBlank: (cell: string) => boolean;
+  readonly readOption?: (cell: string) => string | null | undefined;
   readonly readCell?: (cell: string, padded?: boolean) => CellReading;
 }
 
 export interface StagedColumns {
+  readonly includeFileCells?: boolean;
   readonly width: number;
   readonly mapped: ReadonlyMap<number, MappedColumn>;
   readonly protectedColumns: ReadonlySet<number>;
@@ -47,7 +49,7 @@ export function toWidth(row: ImportTextRow, width: number): ImportTextRow {
 
 const NUMBER_KINDS = new Set([...DIGIT_KINDS, "source_id"]);
 
-const WORD_KINDS = new Set(["email", "text", "yes_no"]);
+const WORD_KINDS = new Set(["email", "text", "yes_no", "option"]);
 
 const PHONE_BREAK = /[^\p{Nd}\s().+\-\u2010-\u2015]+|[\r\n]+|(?=\+)/u;
 
@@ -126,10 +128,14 @@ function missing(
     const found = [...mapped].filter(([, { field }]) => field.key === key);
     const columns = found.map(([column]) => column);
 
-    return found.every(
-      ([column, target]) =>
-        !errors.has(column) && target.isBlank(cells[column - 1] ?? ""),
-    )
+    return found.every(([column, target]) => {
+      const cell = cells[column - 1] ?? "";
+
+      return (
+        !errors.has(column) &&
+        (target.isBlank(cell) || target.readOption?.(cell) === null)
+      );
+    })
       ? [
           {
             code: "missing_value",
@@ -280,6 +286,17 @@ export function planRow(
     const { key, cardinality, kind } = target.field;
     const named = { field: key, column, value };
 
+    const chosen = kind === "option" ? target.readOption?.(value) : value;
+
+    if (chosen === undefined) {
+      problems.push({ code: "unknown_option", ...named });
+      continue;
+    }
+
+    if (chosen === null) {
+      continue;
+    }
+
     const padded = row.paddedColumns?.includes(column);
 
     const { problem, ...reading } =
@@ -287,7 +304,7 @@ export function planRow(
         ? { problem: "partial_date" as const }
         : (target.readCell?.(value, padded) ?? {});
 
-    const effect = { ...named, ...reading };
+    const effect = { ...named, value: chosen, ...reading };
 
     const warning =
       kind === "postal_code" && padded
@@ -354,16 +371,30 @@ export function planStagedRow(
   }
 
   if (planned.disposition === "proposed") {
-    return planned;
+    return columns.includeFileCells
+      ? { ...planned, file_cells: cells }
+      : planned;
   }
 
   const shown = new Set(cells.map(({ column }) => column));
 
   return {
     ...planned,
-    problems: planned.problems.map((problem) =>
-      shown.has(problem.column) ? problem : { ...problem, value: "" },
-    ),
+    problems: planned.problems.map((problem) => {
+      if (shown.has(problem.column)) {
+        return problem;
+      }
+
+      const value = row.cells[problem.column - 1] ?? "";
+
+      const blank =
+        problem.code === "missing_value" &&
+        !columns.protectedColumns.has(problem.column) &&
+        row.malformedColumns.length === 0 &&
+        holdsIdentifier(value) === undefined;
+
+      return { ...problem, value: blank ? value : "" };
+    }),
     warnings: planned.warnings.filter(({ column }) => shown.has(column)),
     cells,
   };

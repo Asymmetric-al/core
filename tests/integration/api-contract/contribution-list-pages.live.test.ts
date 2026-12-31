@@ -434,7 +434,8 @@ describeLive(
             (
               await db.query(
                 `SELECT d.id::text AS id,
-                        (SELECT rs.receipt_status
+                        (SELECT CASE WHEN rs.state IS NULL AND rs.reason IS NOT NULL
+                                     THEN 'unavailable' ELSE rs.receipt_status END
                            FROM private.staff_receipt_delivery_state(d.tenant_id, d.id) AS rs) AS receipt_status
                    FROM public.donations AS d
                   WHERE d.tenant_id = $1

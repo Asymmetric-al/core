@@ -1,4 +1,8 @@
 import { readHasLiveSiteHead } from "@asym/api/cms/publish/reads";
+import {
+  providerDidNotAnswer,
+  rejectedUserRead,
+} from "@asym/auth/provider-answer";
 import { admitPublicRequest } from "@asym/auth/release-admission";
 import { requestScopeHeaders } from "@asym/database/request-scope-headers";
 import {
@@ -11,9 +15,12 @@ import {
   normalizeCoreHost,
 } from "@asym/lib/payments/checkout-designations";
 import { createServerClient } from "@supabase/ssr";
+import { APIError } from "payload";
+import { z } from "zod";
 
 import { isString } from "../../../lib/value-guards";
 import { readEditingActor } from "../access/tenant-context";
+import { markWebStudioUnavailable } from "../auth/web-studio-refusal";
 
 import type { ServerSupabaseClient } from "@asym/database/supabase/server";
 import type { Database } from "@asym/database/types";
@@ -112,9 +119,15 @@ export async function openCoreSession(
     },
   });
 
-  const { data } = await client.auth.getSession();
+  const { data, error } = await client.auth
+    .getSession()
+    .catch(rejectedUserRead);
 
-  if (data.session?.user?.id !== actor.userId) {
+  if (!("session" in data) || data.session?.user?.id !== actor.userId) {
+    if (providerDidNotAnswer(error)) {
+      markWebStudioUnavailable(req);
+    }
+
     return null;
   }
 
@@ -175,6 +188,34 @@ export async function readMediaCustody(
   };
 }
 
+export const TEMPLATE_UNAVAILABLE =
+  "This template is unavailable right now. Choose another template or try again later.";
+
+const missionaryRows = z
+  .array(
+    z.object({
+      id: z.guid(),
+      public_name: z.string().nullable(),
+      security_level: z.string().nullable(),
+      security_level_source: z.string().nullable(),
+    }),
+  )
+  .max(1);
+
+const fundRows = z
+  .array(
+    z.object({
+      id: z.guid(),
+      public_name: z.string().nullable(),
+      public_description: z.string().nullable(),
+      is_active: z.boolean(),
+      missionary_id: z.guid().nullable(),
+      worker_security_level: z.string().nullable(),
+      worker_security_level_source: z.string().nullable(),
+    }),
+  )
+  .max(1);
+
 export async function readMissionary(
   session: CoreSession,
   missionaryId: string,
@@ -198,7 +239,13 @@ export async function readMissionary(
     throw new Error("Core could not check the missionary.");
   }
 
-  const row = (data ?? []).find(
+  const parsed = missionaryRows.safeParse(data);
+
+  if (!parsed.success) {
+    throw new APIError(TEMPLATE_UNAVAILABLE, 409);
+  }
+
+  const row = parsed.data.find(
     (candidate) => candidate.id.toLowerCase() === target,
   );
 
@@ -211,8 +258,8 @@ export async function readMissionary(
   return {
     id: row.id.toLowerCase(),
     name: name || "Missionary",
-    securityLevel: row.security_level ?? null,
-    securityLevelSource: row.security_level_source ?? null,
+    securityLevel: row.security_level,
+    securityLevelSource: row.security_level_source,
   };
 }
 
@@ -237,7 +284,13 @@ export async function readFund(
     throw new Error("Core could not check the fund.");
   }
 
-  const row = (data ?? []).find(
+  const parsed = fundRows.safeParse(data);
+
+  if (!parsed.success) {
+    throw new APIError(TEMPLATE_UNAVAILABLE, 409);
+  }
+
+  const row = parsed.data.find(
     (candidate) => candidate.id.toLowerCase() === target,
   );
 
@@ -247,14 +300,10 @@ export async function readFund(
 
   return {
     id: row.id.toLowerCase(),
-    name: isString(row.public_name) ? row.public_name : null,
-    description: isString(row.public_description)
-      ? row.public_description
-      : null,
+    name: row.public_name,
+    description: row.public_description,
     isActive: row.is_active,
-    missionaryId: isString(row.missionary_id)
-      ? row.missionary_id.toLowerCase()
-      : null,
+    missionaryId: row.missionary_id?.toLowerCase() ?? null,
   };
 }
 

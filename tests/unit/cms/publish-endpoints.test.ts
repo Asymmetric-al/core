@@ -44,6 +44,7 @@ const {
   webStudioHeadsEndpoint,
   webStudioPagePublicationEndpoint,
   webStudioPublishEndpoint,
+  webStudioPublishResultEndpoint,
   webStudioWithdrawEndpoint,
 } = createPublishEndpoints({
   open: mocks.open,
@@ -123,6 +124,7 @@ const transport = vi.fn<typeof fetch>(async (input, init) => {
     if (
       [
         "request_site_publish",
+        "read_site_publish_result",
         "withdraw_site_release",
         "web_studio_site_live_host",
         "web_studio_release_fund_unavailable",
@@ -426,6 +428,216 @@ describe("AL-2680 Web Studio publish, withdraw and heads endpoints", () => {
       expect(mocks.fulfilSitePublish).not.toHaveBeenCalled();
     },
   );
+
+  describe("a saved confirmation", () => {
+    const requestKey = randomUUID();
+
+    const choice = {
+      siteId: SITE,
+      requestKey,
+      expected: { pageReleaseId: null, navigationReleaseId: null },
+      page: {
+        docId: PAGE_DOC,
+        versionId: PAGE_VER,
+        versionUpdatedAt: PAGE_SAVED_AT,
+      },
+      reach: "listed",
+    };
+
+    const replay = async (input: unknown = choice) =>
+      await webStudioPublishEndpoint.handler(
+        await makeReq(
+          "https://admin.test/web-studio/api/web-studio/publish",
+          "POST",
+          input,
+        ),
+      );
+
+    const check = async () =>
+      await webStudioPublishResultEndpoint.handler(
+        await makeReq(
+          "https://admin.test/web-studio/api/web-studio/publish-result",
+          "POST",
+          { siteId: SITE, requestKey },
+        ),
+      );
+
+    const published = {
+      status: "published",
+      publishedAt: PAGE_SAVED_AT,
+      pageState: "replaced",
+      navigationState: null,
+      pageReleaseId: PAGE_REL,
+      navigationReleaseId: null,
+      pageHeadRevision: 1,
+      navigationHeadRevision: null,
+    };
+
+    const original = {
+      tenantId: TENANT,
+      siteId: SITE,
+      intentId: INTENT,
+      reach: "listed",
+      path: "/home",
+      alreadyFulfilled: true,
+      pageReleaseId: PAGE_REL,
+      navigationReleaseId: null,
+      pageHeadRevision: 1,
+      navigationHeadRevision: null,
+    };
+
+    it.each([
+      ["initial", "read"],
+      ["verified", "read"],
+      ["initial", "serialization"],
+      ["verified", "serialization"],
+    ])(
+      "returns a concurrent receipt before a refusal during %s draft %s",
+      async (stage, failure) => {
+        const draft = (title: string) => ({
+          ok: true as const,
+          pageVersion: {
+            id: PAGE_VER,
+            updatedAt: PAGE_SAVED_AT,
+            parent: PAGE_DOC,
+            version: {
+              id: PAGE_DOC,
+              tenant: TENANT,
+              site: SITE,
+              family: "standard",
+              title,
+              slug: "about",
+              layout: [],
+            },
+          },
+          navigationDoc: null,
+          sitePageSubjects: new Map(),
+          sitePagePaths: new Map([[PAGE_DOC, "/about"]]),
+          mediaAltById: new Map<string, string>(),
+        });
+
+        mocks.rpc.mockResolvedValueOnce({
+          data: { status: "pending" },
+          error: null,
+        });
+
+        if (stage === "verified") {
+          mocks.readPublishDocuments.mockResolvedValueOnce(draft("About"));
+          mocks.rpc.mockResolvedValueOnce({
+            data: { intent_id: INTENT, resolved_reach: "listed" },
+            error: null,
+          });
+        }
+
+        mocks.readPublishDocuments.mockResolvedValueOnce(
+          failure === "read"
+            ? { ok: false, reason: "page_version_moved" }
+            : draft(""),
+        );
+        mocks.rpc.mockResolvedValueOnce({
+          data: { ...published, ...original },
+          error: null,
+        });
+        const answer = await replay();
+        expect(answer.status).toBe(200);
+        await expect(answer.json()).resolves.toEqual(original);
+        expect(mocks.fulfilSitePublish).not.toHaveBeenCalled();
+      },
+    );
+
+    it("resolves the original receipt before opening a draft, even after replacement", async () => {
+      mocks.rpc.mockResolvedValueOnce({
+        data: { ...published, ...original },
+        error: null,
+      });
+      const res = await replay();
+      expect(res.status).toBe(200);
+      await expect(res.json()).resolves.toEqual(original);
+      expect(mocks.rpc).toHaveBeenCalledExactlyOnceWith(
+        "read_site_publish_result",
+        expect.objectContaining({
+          p_request_key: requestKey,
+          p_site_id: SITE,
+          p_tenant_id: TENANT,
+        }),
+      );
+
+      const args = z
+        .object({ p_request_fingerprint: z.string() })
+        .parse(mocks.rpc.mock.calls[0]?.[1]);
+
+      expect(args.p_request_fingerprint).toMatch(/^[a-f0-9]{64}$/);
+      expect(mocks.readPublishDocuments).not.toHaveBeenCalled();
+      expect(mocks.fulfilSitePublish).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      [{ code: "23505", hint: "request_key_used" }, 409, "request_key_used"],
+      [
+        { code: "40001", hint: "live_release_changed" },
+        409,
+        "live_release_changed",
+      ],
+      [{ code: "42501" }, 403, undefined],
+      [{ code: "08006" }, 503, undefined],
+    ] as const)(
+      "handles a refused lookup %j without opening another intent",
+      async (refusal, status, code) => {
+        mocks.rpc.mockResolvedValueOnce({ data: null, error: refusal });
+        const res = await replay();
+        expect(res.status).toBe(status);
+
+        const answer = z
+          .object({ code: z.string().optional() })
+          .parse(await res.json());
+
+        expect(answer.code).toBe(code);
+        expect(mocks.readPublishDocuments).not.toHaveBeenCalled();
+      },
+    );
+
+    it("requires a new choice after expiry and rejects incomplete confirmations", async () => {
+      mocks.rpc.mockResolvedValueOnce({
+        data: { status: "expired" },
+        error: null,
+      });
+      await expect(replay()).resolves.toHaveProperty("status", 409);
+
+      for (const input of [
+        { ...choice, expected: undefined },
+        { ...choice, requestKey: undefined },
+        { ...choice, expected: { pageReleaseId: null } },
+        { ...choice, page: { docId: PAGE_DOC, versionId: PAGE_VER } },
+      ]) {
+        await expect(replay(input)).resolves.toHaveProperty("status", 400);
+      }
+
+      expect(mocks.rpc).toHaveBeenCalledOnce();
+      expect(mocks.readPublishDocuments).not.toHaveBeenCalled();
+    });
+
+    it("reports current position without releasing private data, and leaves unresolved work unconfirmed", async () => {
+      mocks.rpc.mockResolvedValueOnce({
+        data: { ...published, body: "Hidden title", requestedBy: USER },
+        error: null,
+      });
+      const res = await check();
+      expect(res.headers.get("cache-control")).toBe("private, no-store");
+      await expect(res.json()).resolves.toEqual(published);
+
+      for (const data of [
+        { status: "pending" },
+        { status: "published" },
+        null,
+      ]) {
+        mocks.rpc.mockResolvedValueOnce({ data, error: null });
+        await expect(check()).resolves.toHaveProperty("status", 503);
+      }
+
+      expect(mocks.readPublishDocuments).not.toHaveBeenCalled();
+      expect(mocks.fulfilSitePublish).not.toHaveBeenCalled();
+    });
+  });
 
   it("publishes an atomic page + navigation set through request_site_publish then fulfilSitePublish", async () => {
     const navUpdatedAt = "2026-12-01T07:30:00.000Z";
@@ -1209,6 +1421,12 @@ describe("AL-3339 ISM-03: a publish that would lose content answers 400 with the
       `Body text — ${repairVideo}`,
     ],
     [
+      "a page with a form and the accompanying menu before opening an intent",
+      { layout: [{ blockType: "form", form: PAGE_DOC }] },
+      { items: [{ label: "About", href: "/about" }] },
+      "This page has a form that can't receive messages yet. Remove the form to publish the page, or keep the page as a draft.",
+    ],
+    [
       "an unknown section before requesting a release",
       { layout: [{ blockType: "carousel" }] },
       null,
@@ -1300,6 +1518,15 @@ describe("FR-80: before a publish, the heads answer names the pages this page li
 
     return z.looseObject({}).parse(await response.json());
   }
+
+  it("points to the first form on the saved page before publication and says nothing about its links", async () => {
+    const answer = await heads({
+      version: draft([button("/about"), { blockType: "form" }]),
+    });
+
+    expect(answer).toMatchObject({ formSection: 1 });
+    expect(answer).not.toHaveProperty("missingPagePaths");
+  });
 
   it("lists each address once, sorted, and no longer once a page is live there", async () => {
     const version = draft([

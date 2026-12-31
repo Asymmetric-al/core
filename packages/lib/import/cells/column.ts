@@ -55,7 +55,7 @@ export interface CellReading {
 
 export type ColumnWait = "country" | "date_format" | "doubtful" | "refused";
 
-export const CELL_RULES_VERSION = "6";
+export const CELL_RULES_VERSION = "8";
 
 const LONGEST_TOKEN = 100;
 

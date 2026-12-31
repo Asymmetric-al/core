@@ -4,6 +4,7 @@ import { randomUUID } from "node:crypto";
 import { Client } from "pg";
 import { describe, it, test, expect, beforeAll, afterAll } from "vitest";
 
+import { beforeOnlinePaymentLimit } from "./gift-payment-migration";
 import { tryReport } from "./wp8a-p2r1a-harness";
 import { runWorker } from "./wp8a-p2r2a-worker";
 import {
@@ -644,7 +645,7 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
         await expect(giftRevision(f)).resolves.toBe(1);
 
         const id = await requestChange(f, "amount_correction", {
-          amountCents: 9000,
+          amountCents: 8000,
         });
 
         async function approveUnchanged() {
@@ -939,6 +940,16 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
     ({ hold, end, kind }) =>
       inTx(db, async () => {
         const f = await fixture();
+        await setPolicy(f.admin, "one_approver");
+
+        const lowered = await asCaller(
+          db,
+          f.admin,
+          "select public.correct_posted_gift($1,0,$2,'amount_correction',$3,'Correct posted amount',true) r",
+          [f.gift, randomUUID(), { amountCents: 8000 }],
+        );
+
+        expect(lowered.ok, lowered.message).toBe(true);
         expect((await setPolicy(f.admin, "separation_of_duties")).ok).toBe(
           true,
         );
@@ -977,7 +988,7 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
         const earlyId = readText(readCommand(early.rows[0]).id);
 
         await signed(f, kind, reference, hold, 7000);
-        await expect(refundRoom(f)).resolves.toBe(3000);
+        await expect(refundRoom(f)).resolves.toBe(1000);
 
         await expect(ask(6999)).resolves.toMatchObject(refusal);
         await expect(
@@ -1005,12 +1016,12 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
           message: "The corrected gift must cover its active reservations.",
         });
 
-        for (const cents of [7000, 12_000]) {
+        for (const cents of [7000, 9000]) {
           const asked = await ask(cents);
           expect(asked.ok, asked.message).toBe(true);
         }
 
-        await expect(waiting()).resolves.toEqual([6000, 7000, 12_000]);
+        await expect(waiting()).resolves.toEqual([6000, 7000, 9000]);
 
         await signed(f, kind, reference, end, 7000);
         const later = await ask(6999);
@@ -1198,7 +1209,7 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
         right,
         f.other,
         "select public.apply_posted_gift_item($1,$2,'amount_correction',$3,$4,'Reviewed amount',true) r",
-        [f.gift, randomUUID(), { amountCents: 12_000 }, seen],
+        [f.gift, randomUUID(), { amountCents: 9500 }, seen],
       );
 
       const waiting = await blockedBy(db, pid);
@@ -2278,7 +2289,7 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
     it("keeps the posted increase after refunding the entire captured payment", () =>
       inTx(db, async () => {
         const f = await postedGift(100);
-        await changeAmount(f, 300, 0, [50]);
+        await beforeOnlinePaymentLimit(db, () => changeAmount(f, 300, 0, [50]));
         await expectBalances(f, [150, 150], 2, "correction");
         await expect(refundRoom(f)).resolves.toBe(200);
         const operation = await expectQueued(f, 200);
@@ -2326,7 +2337,9 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
       inTx(db, async () => {
         const f = await fixture([10_000]);
         await setPolicy(f.admin, "one_approver");
-        await changeAmount(f, 20_000, 0, [10_000]);
+        await beforeOnlinePaymentLimit(db, () =>
+          changeAmount(f, 20_000, 0, [10_000]),
+        );
         expect(
           (await signed(f, "refund", refundId(), "succeeded", 10_000)).outcome,
         ).toBe("applied");
@@ -2336,7 +2349,7 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
     it("preserves the untouched corrected allocation when a staff refund names one line", () =>
       inTx(db, async () => {
         const f = await postedGift(100);
-        await changeAmount(f, 300, 0, [50]);
+        await beforeOnlinePaymentLimit(db, () => changeAmount(f, 300, 0, [50]));
 
         const r = await refund(f.admin, f.gift, 100, randomUUID(), {
           [readText(f.ids[1])]: 100,
@@ -2354,7 +2367,7 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
     it("keeps corrected balances and receipt lines together after a dispute reversal", () =>
       inTx(db, async () => {
         const f = await postedGift(100);
-        await changeAmount(f, 300, 0, [50]);
+        await beforeOnlinePaymentLimit(db, () => changeAmount(f, 300, 0, [50]));
         expect(
           (
             await signed(
@@ -2372,7 +2385,7 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
     it("reinstates the failed refund on the two increased allocations", () =>
       inTx(db, async () => {
         const f = await postedGift(100);
-        await changeAmount(f, 300, 0, [50]);
+        await beforeOnlinePaymentLimit(db, () => changeAmount(f, 300, 0, [50]));
         const ref = refundId();
         expect((await signed(f, "refund", ref, "succeeded", 200)).outcome).toBe(
           "applied",
@@ -2422,9 +2435,13 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
           [f.gift, rev, randomUUID(), { amountCents }],
         );
 
-      const r = await correctTotal(9000, await giftRevision(f));
+      const lower = await correctTotal(8000, await giftRevision(f));
+      expect(lower.ok, lower.message).toBe(true);
+      await expect(balances()).resolves.toEqual([7200, 800]);
+
+      const r = await correctTotal(8500, await giftRevision(f));
       expect(r.ok, r.message).toBe(true);
-      await expect(balances()).resolves.toEqual([8200, 800]);
+      await expect(balances()).resolves.toEqual([7700, 800]);
       expect(
         (
           await db.query(
@@ -2432,7 +2449,7 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
             [f.A.tenant, f.gift],
           )
         ).rows,
-      ).toEqual([{ cents: 9000 }]);
+      ).toEqual([{ cents: 8500 }]);
       const rev = await giftRevision(f);
       expect((await correctTotal(800, rev)).code).toBe("22023");
       expect((await correctTotal(801, rev)).ok).toBe(true);
@@ -2444,11 +2461,13 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
       const f = await fixture();
       await setPolicy(f.admin, "one_approver");
 
-      const change = await asCaller(
-        db,
-        f.admin,
-        "select public.correct_posted_gift($1,0,$2,'amount_correction',$3,'Updated amount',true) r",
-        [f.gift, randomUUID(), { amountCents: 12_000 }],
+      const change = await beforeOnlinePaymentLimit(db, () =>
+        asCaller(
+          db,
+          f.admin,
+          "select public.correct_posted_gift($1,0,$2,'amount_correction',$3,'Updated amount',true) r",
+          [f.gift, randomUUID(), { amountCents: 12_000 }],
+        ),
       );
 
       expect(change.ok, change.message).toBe(true);
@@ -5236,11 +5255,13 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
         }
 
         async function increaseAndHold() {
-          const increased = await asCaller(
-            db,
-            f.admin,
-            "select public.correct_posted_gift($1,0,$2,'amount_correction',$3,'Reviewed increase',true) r",
-            [f.gift, randomUUID(), { amountCents: 20_000 }],
+          const increased = await beforeOnlinePaymentLimit(db, () =>
+            asCaller(
+              db,
+              f.admin,
+              "select public.correct_posted_gift($1,0,$2,'amount_correction',$3,'Reviewed increase',true) r",
+              [f.gift, randomUUID(), { amountCents: 20_000 }],
+            ),
           );
 
           expect(readCommand(increased.rows[0]).status).toBe("applied");

@@ -49,6 +49,7 @@ import {
 import {
   LEGACY_CORRECTION_RETIRED_NEXT_STEP,
   LEGACY_CORRECTION_RETIRED_REASON,
+  receiptAvailability,
 } from "../../../../../packages/api/src/admin/contribution-operations/action-availability";
 import { buildContributionDetail } from "../../../../../packages/api/src/admin/contribution-operations/detail-read-model";
 import { buildInlineContributionActions } from "../../../../../packages/api/src/admin/contribution-operations/inline-actions";
@@ -343,7 +344,7 @@ interface GiftScenario {
  * through the real read model so every derived field matches production.
  */
 function buildServerDetail(donationId: string, options?: GiftScenario) {
-  return buildContributionDetail({
+  const detail = buildContributionDetail({
     donation: {
       id: donationId,
       tenantId: "tenant-1",
@@ -388,12 +389,28 @@ function buildServerDetail(donationId: string, options?: GiftScenario) {
     stagedGift: {
       id: "staged-1",
       status: options?.stagedGiftStatus ?? "posted",
-      receiptStatus: "sent",
       crmPostStatus: "posted",
       reviewReason: null,
       twentyRecordId: null,
     },
   });
+
+  const { stagedGift } = detail;
+
+  return {
+    ...detail,
+    shared: { ...detail.shared, receiptStatus: "sent" as const },
+    receipt: { ...detail.receipt, status: "sent" },
+    actionAvailability: detail.actionAvailability.map((entry) =>
+      entry.actionType === "resend_receipt" && stagedGift
+        ? receiptAvailability(
+            { ...stagedGift, receiptStatus: "sent" },
+            detail.effective.paymentStatus,
+            detail.isLineBasedGift,
+          )
+        : entry,
+    ),
+  };
 }
 
 function contributionDetailPayloadFor(

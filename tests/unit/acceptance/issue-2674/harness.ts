@@ -41,20 +41,56 @@ export function migrationBody(file: string) {
 }
 
 const LATER_WORKFLOW_READERS_NEWEST_FIRST = [
+  "20270357366752_al2575_replace_values.sql",
+  "20270357366753_al2579_held_review.sql",
+  "20270357366751_al2579_held_expiry.sql",
+  "20270357366750_al2575_fill_or_ignore.sql",
+  "20270357366749_al2565_manage_mappings.sql",
+  "20270357366748_al2565_remembered_mappings.sql",
+  "20270357366747_al2565_value_choices.sql",
+  "20270357366746_al2566_discard_drafts.sql",
+  "20270357366745_al2580_rename_import.sql",
+  "20270357366744_al2576_resume.sql",
+  "20270357366743_al2576_suspended_organization.sql",
+  "20270357366742_al2566_two_people.sql",
+  "20270357366741_al620_shared_mailbox_import.sql",
+  "20270357366714_al2580_one_summary.sql",
+  "20270357366713_al2566_follow_only.sql",
+  "20270357366712_al2543_long_files.sql",
+  "20270357366711_al2569_review_and_filing.sql",
+  "20270357366710_al2543_import_rights.sql",
+  "20270357366709_al2567_plan_edits.sql",
   "20270357366680_al3339_inbound_staff_recovery.sql",
   "20270357366679_al3339_inbound_dispatch_order.sql",
   "20270357366678_al2564_xlsx_files.sql",
   "20270357366677_al2576_every_end.sql",
-];
+]
+  .toSorted()
+  .toReversed();
 
-export const laterWorkflowReaders = {
-  back: LATER_WORKFLOW_READERS_NEWEST_FIRST.map((file) =>
-    migrationBody(`supabase/migrations/rollback_${file}`),
-  ).join("\n"),
-  forward: LATER_WORKFLOW_READERS_NEWEST_FIRST.toReversed()
+const undoAndRedo = (newestFirst: readonly string[]) => ({
+  back: newestFirst
+    .map((file) => migrationBody(`supabase/migrations/rollback_${file}`))
+    .join("\n"),
+  forward: newestFirst
+    .toReversed()
     .map((file) => migrationBody(`supabase/migrations/${file}`))
     .join("\n"),
-};
+});
+
+export const laterWorkflowReaders = undoAndRedo(
+  LATER_WORKFLOW_READERS_NEWEST_FIRST,
+);
+
+export function stepsAfter(file: string) {
+  const place = LATER_WORKFLOW_READERS_NEWEST_FIRST.indexOf(file);
+
+  if (place === -1) {
+    throw new Error(`${file} is not in the order of the import steps`);
+  }
+
+  return undoAndRedo(LATER_WORKFLOW_READERS_NEWEST_FIRST.slice(0, place));
+}
 
 /** A migration's `DO $$` block whose first line is `-- post-assert: <tag>`, verbatim. */
 export function postAssert(file: string, tag: string) {

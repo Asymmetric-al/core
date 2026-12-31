@@ -21,12 +21,14 @@ import type {
   ImportAnswer,
   ImportColumnAnswer,
 } from "../../../../packages/api/src/admin/imports-migration/import-answers";
+import { answerSave } from "./draft-saves-fixture";
 import { readFile } from "./file-fixture";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
 const ID = "7b1f7f0e-5a55-4f0a-9d0e-0c8b6c1f2a11";
 const TOKENS = ["N/A", "?", "-"];
+const SAID = { at: "2027-05-01T02:00:00Z", day: "April 30, 2027" };
 
 type PreparedAnswer = NonNullable<ImportAnswer["prepared"]>;
 
@@ -96,6 +98,10 @@ const importWith = (
 ): ImportAnswer => ({
   id: ID,
   hidden: false,
+  startedBy: "Grace Field",
+  history: [],
+  rebuilt: null,
+  followOnly: false,
   name: "People import",
   kind: "People import",
   status: { code: "draft", label: "Draft" },
@@ -138,6 +144,7 @@ const importWith = (
             },
           ],
     ),
+    picked: null,
     lockedFields: [],
     mapping: {
       headerRow: 1,
@@ -193,6 +200,18 @@ beforeEach(() => {
       "https://core.example.test",
     );
 
+    if (init?.method === "PATCH") {
+      const { response, view: next } = answerSave(
+        view,
+        pathname,
+        z.string().parse(init.body),
+      );
+
+      view = next;
+
+      return await Promise.resolve(response);
+    }
+
     if (pathname.endsWith("/columns")) {
       const body = z.string().parse(init?.body);
       sent.push(sentBody.parse(JSON.parse(body)).columns);
@@ -200,7 +219,9 @@ beforeEach(() => {
 
     return await Promise.resolve(
       Response.json(
-        init?.method === "POST" ? { importId: ID, revision: 4 } : view,
+        init?.method === "POST"
+          ? { importId: ID, revision: view.revision + 1 }
+          : view,
       ),
     );
   });
@@ -546,7 +567,7 @@ describe("#2559 a stored reason", () => {
           field: "Notes",
           doubt: DOUBT,
           rules: {
-            override: { reason, yours: false, at: "2027-05-01T12:00:00Z" },
+            override: { reason, yours: false, ...SAID },
           },
         }),
       ],
@@ -561,7 +582,7 @@ describe("#2559 a stored reason", () => {
               field: "Notes",
               doubt: DOUBT,
               rules: {
-                override: { reason, yours: false, at: "2027-05-01T12:00:00Z" },
+                override: { reason, yours: false, ...SAID },
               },
             }),
           ],
@@ -578,7 +599,9 @@ describe("#2559 a stored reason", () => {
     await open(stored(null, true));
 
     expect(screen.getByText("Reason hidden")).toBeDefined();
-    expect(screen.getByText(/^A colleague said on May 1, 2027/)).toBeDefined();
+    expect(
+      screen.getByText(/^A colleague said on April 30, 2027/),
+    ).toBeDefined();
     expect(
       screen.queryByRole("textbox", { name: "Why it's something else" }),
     ).toBeNull();
@@ -713,23 +736,27 @@ describe("#2559 an override on the Review step", () => {
     ...importWith([]),
     prepared: null,
     hidden: header !== null && reason === null,
-    overrides: [
-      { column: 7, header, reason, yours, at: "2027-05-01T12:00:00Z" },
-    ],
+    overrides: [{ column: 7, header, reason, yours, ...SAID }],
     plan: { revision: 1, rows: 1, new: 1, updates: 0, needsFixing: 0 },
   });
 
   it.each([
-    ["Notes", "Order numbers", true, "You said on May 1, 2027", "Notes"],
+    ["Notes", "Order numbers", true, "You said on April 30, 2027", "Notes"],
     [
       "Notes",
       "Order numbers",
       true,
-      "You said on May 1, 2027",
+      "You said on April 30, 2027",
       "Order numbers",
     ],
-    ["Notes", null, false, "A colleague said on May 1, 2027", "Reason hidden"],
-    [null, null, false, "A colleague said on May 1, 2027", "Column 7"],
+    [
+      "Notes",
+      null,
+      false,
+      "A colleague said on April 30, 2027",
+      "Reason hidden",
+    ],
+    [null, null, false, "A colleague said on April 30, 2027", "Column 7"],
   ])(
     "of %s with the reason %s says who gave it and when (%#)",
     async (header, reason, yours, said, text) => {

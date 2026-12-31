@@ -1,6 +1,7 @@
 import type { JsonBodyObject } from "../../../../apps/admin/lib/value-guards";
 import { fixtureSessionId } from "../shared/provider-session";
 import { createHash, randomUUID } from "node:crypto";
+import { setTimeout as delay } from "node:timers/promises";
 
 import { Client } from "pg";
 import { describe, expect, it, test } from "vitest";
@@ -503,6 +504,90 @@ describe.skipIf(!ADMIN_URL)(
             [f.devAssignment],
           );
         }
+      });
+    }, 60_000);
+
+    it("waits for a committing withdrawal before reporting its result", async () => {
+      await withFixture(async (f, [writer, reader, admin]) => {
+        const page = {
+          pageDoc: randomUUID(),
+          pageVersion: randomUUID(),
+          pageSlug: "closing",
+          subjectKind: "standard",
+        };
+
+        const intentId = await requestIntent(admin, f, page);
+        await beginAsService(admin);
+
+        const published = await fulfilQuery(admin, {
+          ...page,
+          intentId,
+          pageBody: { title: "Closing", blocks: [] },
+          digest: sha256("closing"),
+        });
+
+        await admin.query("commit");
+
+        const release = readText(
+          readColumn(published.rows[0], "res", "page_release_id"),
+        );
+
+        await beginAsUser(writer, f.publisher, f.tenant, f.devAssignment);
+        await beginAsUser(reader, f.publisher, f.tenant, f.devAssignment);
+        await writer.query(
+          "select public.withdraw_site_release($1, $2, 'page', $3, 'en', 'Season ended', $4)",
+          [f.tenant, f.site, page.pageDoc, release],
+        );
+
+        const readerPid = await backendPid(reader);
+        const writerPid = await backendPid(writer);
+
+        const answer = reader.query(
+          "select public.read_site_publish_result($1, $2, $3, p_withdrawal => true) as result",
+          [f.tenant, f.site, release],
+        );
+
+        try {
+          await waitsOn(admin, readerPid, writerPid);
+        } finally {
+          await writer.query("commit");
+        }
+
+        expect((await answer).rows).toEqual([
+          {
+            result: {
+              status: "withdrawn",
+              withdrawnReleaseId: release,
+              replaced: false,
+            },
+          },
+        ]);
+        await reader.query("commit");
+      });
+    });
+
+    it("stops waiting for a stalled publication after five seconds", async () => {
+      await withFixture(async (f, [writer, reader]) => {
+        const requestKey = randomUUID();
+        await writer.query("begin");
+        await writer.query(
+          "select pg_advisory_xact_lock(hashtextextended('publish_request:' || $1 || ':' || $2, 0))",
+          [f.tenant, requestKey],
+        );
+
+        const released = delay(7000).then(() => writer.query("rollback"));
+        await beginAsUser(reader, f.publisher, f.tenant, f.devAssignment);
+
+        const answer = await settle(
+          reader.query("select public.read_site_publish_result($1, $2, $3)", [
+            f.tenant,
+            f.site,
+            requestKey,
+          ]),
+        );
+
+        await released;
+        expect(answer.code).toBe("55P03");
       });
     }, 60_000);
 

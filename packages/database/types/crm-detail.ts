@@ -72,6 +72,7 @@ export interface CrmGiftHistoryRow {
   /** Inline operation parity with contribution detail (issue #270). */
   inlineActions?: CrmGiftInlineActions;
   postedOnly?: true;
+  isAnonymous?: boolean;
   recordedOutsideAsym?: true;
   voided?: true;
   receiptLabel?: string;

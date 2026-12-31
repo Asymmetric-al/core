@@ -124,6 +124,11 @@ const GRANTEES = `(select coalesce(string_agg(distinct case when a.grantee = 0 t
 
 const GUARD_REACH = readGuardReach();
 
+const RUN_BY_THEIR_OWNER_ONLY = new Set([
+  "public.create_imported_person",
+  "tenant_guard.create_imported_person",
+]);
+
 /**
  * Catalog checks, one block each: "title" line, SQL returning one column `v`,
  * then "=> expected v". Blocks are separated by a blank line.
@@ -153,13 +158,14 @@ select concat_ws(' | ', polcmd, polroles::regrole[]::text, pg_get_expr(polqual, 
   from pg_policy where polrelid = 'public.workflow_work_claims'::regclass and polname = 'tenant_guard_isolation'
 => * | {tenant_guard} | (tenant_id = tenant_guard.current_tenant_id()) | (tenant_id = tenant_guard.current_tenant_id())
 
-17: every relation or column privilege of tenant_guard is SELECT, INSERT, UPDATE or DELETE on a table whose row security admits the guard for that command; the claims grants are among them
+17: every relation or column privilege of tenant_guard is SELECT, INSERT, UPDATE or DELETE on a table whose row security admits the guard for that command, or SELECT on a view that reads as its caller; the claims grants are among them
 select (select count(*) from (
-    select c.oid, c.relkind, c.relrowsecurity, a.privilege_type, a.grantee from pg_class c, aclexplode(c.relacl) a where a.grantee = ${TG}
-    union all select c.oid, c.relkind, c.relrowsecurity, a.privilege_type, a.grantee from pg_attribute t join pg_class c on c.oid = t.attrelid, aclexplode(t.attacl) a where a.grantee = ${TG}) g
-  where g.relkind not in ('r', 'p') or not g.relrowsecurity or g.privilege_type not in ('SELECT', 'INSERT', 'UPDATE', 'DELETE')
+    select c.oid, c.relkind, c.relrowsecurity, c.reloptions, a.privilege_type, a.grantee from pg_class c, aclexplode(c.relacl) a where a.grantee = ${TG}
+    union all select c.oid, c.relkind, c.relrowsecurity, c.reloptions, a.privilege_type, a.grantee from pg_attribute t join pg_class c on c.oid = t.attrelid, aclexplode(t.attacl) a where a.grantee = ${TG}) g
+  where not (g.relkind = 'v' and g.privilege_type = 'SELECT' and coalesce(g.reloptions, '{}') @> array['security_invoker=true'])
+    and (g.relkind not in ('r', 'p') or not g.relrowsecurity or g.privilege_type not in ('SELECT', 'INSERT', 'UPDATE', 'DELETE')
      or not exists (select 1 from pg_policy p where p.polrelid = g.oid and p.polroles @> array[g.grantee]
-                      and p.polcmd in ('*', case g.privilege_type when 'SELECT' then 'r' when 'INSERT' then 'a' when 'UPDATE' then 'w' when 'DELETE' then 'd' end::"char")))
+                      and p.polcmd in ('*', case g.privilege_type when 'SELECT' then 'r' when 'INSERT' then 'a' when 'UPDATE' then 'w' when 'DELETE' then 'd' end::"char"))))
   || ' ' || (select string_agg(a.privilege_type, ',' order by a.privilege_type) from aclexplode((select relacl from pg_class where oid = '${CLAIMS}'::regclass)) a where a.grantee = ${TG}) v
 => 0 INSERT,SELECT,UPDATE
 
@@ -219,7 +225,7 @@ function bareTargets(src: string, args: string[]): string[] {
   }
 
   for (const m of body.matchAll(
-    /(?:\bwith|\)\s*,)\s+(\w+)\s+as\s*(?:(?:not\s+)?materialized\s*)?\(/gi,
+    /(?:\bwith(?:\s+recursive)?|\)\s*,)\s+(\w+)\s+as\s*(?:(?:not\s+)?materialized\s*)?\(/gi,
   )) {
     assert.ok(m[1] !== undefined);
     ok.add(m[1].toLowerCase());
@@ -236,6 +242,15 @@ function bareTargets(src: string, args: string[]): string[] {
     return !t.includes(".") && !ok.has(t.toLowerCase()) ? [t] : [];
   });
 }
+
+test("14: a recursive query can reference its own result but still needs qualified tables", () => {
+  expect(
+    bareTargets(
+      "with recursive chain as (select id from public.parents union all select x.id from chain join children x on x.parent = chain.id) select * from chain",
+      [],
+    ),
+  ).toEqual(["children"]);
+});
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "11: the migrate job sets TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
@@ -411,7 +426,16 @@ describe.skipIf(!ADMIN_URL)("#2250 tenant_guard on the real stack", () => {
     for (const fn of fns) {
       let expected: string[];
 
-      if (fn.f.startsWith("tenant_guard.") && fn.owner === "tenant_guard")
+      if (RUN_BY_THEIR_OWNER_ONLY.has(fn.f)) {
+        expected = [
+          fn.f.startsWith("tenant_guard.")
+            ? "tenant_guard definer sp=true acl=true -"
+            : "postgres invoker sp=true acl=true -",
+        ];
+      } else if (
+        fn.f.startsWith("tenant_guard.") &&
+        fn.owner === "tenant_guard"
+      )
       // An entry point: one lane, never both, never PUBLIC or anon.
       {
         expected = ["authenticated", "service_role"].map(
@@ -433,7 +457,7 @@ describe.skipIf(!ADMIN_URL)("#2250 tenant_guard on the real stack", () => {
         );
 
         const grantee = human ? "authenticated" : "service_role";
-        const pending = human && pendingDataToolsWrappers.has(fn.f);
+        const pending = pendingDataToolsWrappers.has(fn.f);
         expected = [
           `postgres invoker sp=true acl=true ${pending ? "-" : grantee}`,
         ];

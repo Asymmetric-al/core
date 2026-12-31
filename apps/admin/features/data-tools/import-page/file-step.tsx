@@ -1,16 +1,62 @@
 import { FILE_WORDS } from "@asym/api/admin/imports-migration/import-words";
 import { useStatusAnnouncer } from "@asym/ui/components/primitives/status-announcer";
 import { Button } from "@asym/ui/components/shadcn/button";
-import { useEffect, useRef, useState } from "react";
+import { useId, useEffect, useRef, useState } from "react";
+import type { ReactNode } from "react";
 
+import { displayFileName } from "./display-file-name";
 import { FileLetters, FileSummary } from "./file-summary";
 import { HeaderRow } from "./header-row";
 import { confirmLetters, readFileAgain } from "./import-api";
 import { IdReport } from "./id-report";
-import type { RowDraft } from "./kept-step";
+import type { KeptRow } from "./kept-step";
 import { Notice } from "./parts";
 import { SheetPicker } from "./sheet-picker";
 import type { PreparedFile, PreparedStepProps } from "./step-props";
+
+const segments = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+
+function FileName({
+  name: rawName,
+  visible,
+}: {
+  name: string;
+  visible: boolean;
+}) {
+  const [full, setFull] = useState(false);
+  const id = useId();
+
+  if (!visible) {
+    return FILE_WORDS.hiddenName;
+  }
+
+  const name = displayFileName(rawName);
+  const letters = [...segments.segment(name)].map((part) => part.segment);
+
+  if (letters.length <= 32) {
+    return <bdi>{name}</bdi>;
+  }
+
+  const short = `${letters.slice(0, 18).join("")}…${letters.slice(-10).join("")}`;
+
+  return (
+    <>
+      <bdi id={id} aria-live="polite">
+        {full ? name : short}
+      </bdi>{" "}
+      <Button
+        type="button"
+        size="sm"
+        variant="link"
+        aria-expanded={full}
+        aria-controls={id}
+        onClick={() => setFull(!full)}
+      >
+        {full ? FILE_WORDS.shortenName : FILE_WORDS.showFullName}
+      </Button>
+    </>
+  );
+}
 
 const isUnderWay = ({ state }: PreparedFile) =>
   state === "waiting" || state === "reading";
@@ -48,6 +94,7 @@ function FileNews({
   onReadAgain,
 }: Pick<PreparedStepProps, "busy"> & {
   file: PreparedFile;
+
   advice: NonNullable<PreparedFile["advice"]>;
   onReadAgain: () => void;
 }) {
@@ -80,18 +127,26 @@ function FileNews({
 
 export function FileStep({
   file,
-  kept,
-  onKeep,
+  row,
+  resetsEdits,
+  onReset,
   onReplace,
+  children,
   ...step
 }: PreparedStepProps & {
+  children: ReactNode;
   file: PreparedFile;
-  kept: RowDraft | undefined;
-  onKeep: (row: RowDraft) => void;
+  reading: boolean;
+  revalidate: () => void;
+  onRowAccess: (current: boolean) => void;
+  row: KeptRow;
+  resetsEdits: boolean;
+  onReset: (isChosen: boolean) => void;
   onReplace: () => void;
 }) {
-  const { view, busy, change } = step;
+  const { view, busy, change, newest } = step;
   const { advice, letters, separator, sheet, sheets, state, summary } = file;
+  const [preview, setPreview] = useState(false);
   const fit = `${file.id}/${sheet}`;
   const [picked, setPicked] = useState({ fit, sheet: sheet ?? undefined });
   const chosen = picked.fit === fit ? picked.sheet : (sheet ?? undefined);
@@ -99,6 +154,12 @@ export function FileStep({
 
   const asksForSheet =
     !isUnderWay(file) && (sheets.length > 1 || state === "sheet_needed");
+
+  const asksForRows =
+    (state === "read" && letters === null && chosen === (sheet ?? undefined)) ||
+    file.otherSeparator;
+
+  const visible = !step.reading && !view.hidden && (!asksForRows || preview);
 
   const readAgain = (other?: number) => {
     if (!busy) {
@@ -113,7 +174,7 @@ export function FileStep({
             {
               importId: view.id,
               operationId: operationId(0),
-              expectedRevision: view.revision,
+              expectedRevision: await newest(),
               readRevision: file.readRevision,
             },
             file.id,
@@ -129,7 +190,11 @@ export function FileStep({
         <p className="min-w-0 text-sm wrap-anywhere">
           <span className="font-medium">{FILE_WORDS.yourFile}</span>{" "}
           <span className="text-muted-foreground">
-            {file.name ?? FILE_WORDS.hiddenName}
+            {file.name === null ? (
+              FILE_WORDS.hiddenName
+            ) : (
+              <FileName name={file.name} visible={visible} />
+            )}
           </span>
         </p>
         <Button
@@ -165,10 +230,12 @@ export function FileStep({
           onRead={readAgain}
         />
       ) : null}
-      <IdReport
-        report={step.prepared.idReport ?? []}
-        workbook={file.sheet !== null}
-      />
+      {!step.reading && !view.hidden ? (
+        <IdReport
+          report={step.prepared.idReport ?? []}
+          workbook={file.sheet !== null}
+        />
+      ) : null}
       {letters === null ? null : (
         <FileLetters
           samples={letters.samples}
@@ -181,17 +248,18 @@ export function FileStep({
           }}
         />
       )}
-      {(state === "read" &&
-        letters === null &&
-        chosen === (sheet ?? undefined)) ||
-      file.otherSeparator ? (
+      {asksForRows ? (
         <HeaderRow
           key={`${fit}/${separator}`}
           {...step}
+          onPreview={setPreview}
           file={file}
-          kept={kept}
-          onKeep={onKeep}
-        />
+          row={row}
+          resetsEdits={resetsEdits}
+          onReset={onReset}
+        >
+          {children}
+        </HeaderRow>
       ) : null}
     </div>
   );

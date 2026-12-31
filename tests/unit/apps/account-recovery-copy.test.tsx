@@ -8,7 +8,6 @@ import { z } from "zod";
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import AdminForgotPasswordPage from "../../../apps/admin/app/(auth)/forgot-password/page";
-import DonorForgotPasswordPage from "../../../apps/donor/app/(auth)/forgot-password/page";
 import MissionaryLoginPage from "../../../apps/missionary/app/(auth)/login/page";
 import MissionaryForgotPasswordPage from "../../../apps/missionary/app/forgot-password/page";
 import { FullLoginCard } from "../../../packages/ui/components/auth/FullLoginCard";
@@ -73,7 +72,6 @@ afterEach(() => {
 describe("account recovery", () => {
   it.each([
     ["Mission Control", AdminForgotPasswordPage],
-    ["the donor portal", DonorForgotPasswordPage],
     ["the missionary portal", MissionaryForgotPasswordPage],
   ])("lets a person on %s ask for a reset link", (_surface, Page) => {
     render(<Page />);

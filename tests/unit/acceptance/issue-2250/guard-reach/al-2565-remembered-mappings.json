@@ -1,0 +1,10 @@
+{
+  "reasons": [
+    "AL-2565 uses the existing Prepare commands to save a confirmed choice for one source. Each invoker runs with the guard's tenant policies. The header comparison and read helper return suggestions only for identical headings. The write helper appends immutable versions."
+  ],
+  "entries": [
+    "tenant_guard.import_exact_headers(jsonb) EXECUTE",
+    "tenant_guard.import_remembered_offer(public.imports_migration_imports,public.imports_migration_mapping_versions) EXECUTE",
+    "tenant_guard.remember_import_mapping(public.imports_migration_imports,uuid,uuid,integer,jsonb,jsonb,jsonb) EXECUTE"
+  ]
+}

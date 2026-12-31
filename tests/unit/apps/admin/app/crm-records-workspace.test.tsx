@@ -257,6 +257,63 @@ test("links a household to relationships and a worker by assignment", async () =
   ).toBe("/workers/assignment");
 });
 
+test("moves keyboard focus with arrow keys across donor, household, and worker rows", async () => {
+  show([
+    {
+      ...partyRow,
+      id: "donor-row",
+      donorId: "donor-1",
+      displayName: "Avery Donor",
+    },
+    {
+      ...partyRow,
+      id: "household-row",
+      donorId: null,
+      workerId: null,
+      kind: "household",
+      displayName: "Cedar Household",
+    },
+    {
+      ...partyRow,
+      id: "worker-row",
+      donorId: null,
+      isWorker: true,
+      workerId: "worker-1",
+      displayName: "Jordan Worker",
+    },
+  ]);
+
+  const donorButton = await screen.findByRole("button", {
+    name: "Avery Donor",
+  });
+
+  const householdLink = screen.getByRole("link", {
+    name: /Cedar Household/,
+  });
+
+  const workerLink = screen.getByRole("link", { name: /Jordan Worker/ });
+
+  expect(householdLink.getAttribute("href")).toBe(
+    "/crm/relationships?party=household-row",
+  );
+
+  donorButton.focus();
+  expect(document.activeElement).toBe(donorButton);
+
+  fireEvent.keyDown(donorButton, { key: "ArrowDown" });
+  await waitFor(() => expect(document.activeElement).toBe(householdLink));
+  expect(householdLink.hasAttribute("data-grid-row-primary")).toBe(true);
+
+  fireEvent.keyDown(householdLink, { key: "ArrowDown" });
+  await waitFor(() => expect(document.activeElement).toBe(workerLink));
+
+  fireEvent.keyDown(workerLink, { key: "ArrowUp" });
+  await waitFor(() => expect(document.activeElement).toBe(householdLink));
+
+  fireEvent.keyDown(householdLink, { key: "ArrowUp" });
+  await waitFor(() => expect(document.activeElement).toBe(donorButton));
+});
+
 test("shows a merged protected name and the same empty household as any unlinked person", async () => {
   show(
     [
@@ -3318,6 +3375,7 @@ test("sends a protected row, name and actions to its safe destination on a table
       ...partyRow,
       id: "merged",
       donorId: null,
+      email: null,
       displayName: "Name withheld",
       tags: null,
       lifecycleStatus: "merged" as const,

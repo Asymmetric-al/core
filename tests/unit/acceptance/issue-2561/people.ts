@@ -159,11 +159,15 @@ export function knownPeople(s: Pick<Stage, "answers">) {
       return { outcome: "accepted", changes: [] };
     }
 
+    const result = isKind(values, "Filled")
+      ? "result@asym.example.org"
+      : `${firstName(values).toLowerCase()}@asym.example.org`;
+
     return {
       outcome: "accepted",
       changes: isKind(values, "Edited")
         ? [{ field: "email", kept: true }]
-        : [{ field: "email", kept: false, result: "result@asym.example.org" }],
+        : [{ field: "email", kept: false, result }],
     };
   };
 

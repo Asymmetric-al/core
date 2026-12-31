@@ -184,10 +184,16 @@ export const LARGE_TABLES = Object.freeze({
     "one row per chunk of every long import or send, kept with its result",
   "public.imports_migration_staged_rows":
     "one row per file row of every checked import plan, up to millions in one file",
+  "public.imports_migration_plan_edits":
+    "one entry per cell correction or deliberate row exclusion",
+  "public.imports_migration_plan_edit_values":
+    "one pair of values per corrected cell until retention removes it",
   "public.imports_migration_plan_decisions":
     "one row per decision about a file row of a checked import plan",
   "public.imports_migration_held_rows":
     "one row per file row that is held for review in a checked import plan",
+  "public.imports_migration_held_reviews":
+    "one row per held row somebody reviewed, kept as run evidence",
   "public.imports_migration_uploads":
     "one row per file that somebody starts to send for an import",
   "public.crm_relationships":
@@ -209,7 +215,7 @@ export const LARGE_TABLES = Object.freeze({
   "public.imports_migration_sweep_findings":
     "one row per change of what the retention sweep answers for an import, kept as evidence",
   "public.imports_migration_left_out_fields":
-    "at most one row per field of an import, kept as run evidence",
+    "at most one row per field and run of an import, kept as run evidence",
   "public.imports_migration_row_duplicates":
     "one row per person an import added after an uncertain match, kept as run evidence",
 });

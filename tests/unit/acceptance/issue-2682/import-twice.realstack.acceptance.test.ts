@@ -36,11 +36,7 @@ import { realWorld } from "../issue-2557/real-world";
 import type { RealWorld } from "../issue-2557/real-world";
 import { addPerson, ownerWithin } from "../issue-2569/live-people";
 import { boundSources } from "../issue-2569/people";
-import {
-  grantImportsRun,
-  rowsPerTable,
-  tenantTables,
-} from "../issue-620/harness";
+import { rowsPerTable, tenantTables } from "../issue-620/harness";
 import { ADMIN_URL, connectImportSuite } from "../issue-2686/wp13-0-harness";
 import {
   applyUntilSettled,
@@ -148,13 +144,14 @@ describe.skipIf(!ADMIN_URL)("#2682 story 16: an old export, twice", () => {
       ...ownerWithin(db, world),
       addPerson: async ({
         actingPerson,
+        fence,
         origin,
         values,
         separateFrom,
       }): Promise<PersonAnswer> => {
         const answer = await createImportedPerson({
           client,
-          tenantId: actingPerson.tenantId,
+          fence,
           actingProfileId: actingPerson.personId,
           importId: origin.importId,
           row: origin.row,
@@ -217,7 +214,6 @@ describe.skipIf(!ADMIN_URL)("#2682 story 16: an old export, twice", () => {
   };
 
   const sampleOrganization = async () => {
-    await grantImportsRun(db);
     const world = await realWorld(db);
     await turnOn(world);
     const { A: tenant } = world;
@@ -228,7 +224,7 @@ describe.skipIf(!ADMIN_URL)("#2682 story 16: an old export, twice", () => {
         name: "Sam Cole",
         email: "sam@example.org",
       }),
-    ];
+    ] as const;
 
     await addPerson(db, tenant, {
       name: "Mary Smith",
@@ -281,6 +277,7 @@ describe.skipIf(!ADMIN_URL)("#2682 story 16: an old export, twice", () => {
           row,
           seenDecision: null,
           choice,
+          ...(row === SAM && { recordId: sams[1] }),
         })
       ).outcome;
 

@@ -13,7 +13,7 @@ import {
 } from "vitest";
 import { z } from "zod";
 
-import { asService } from "../issue-2547/database-world";
+import { asService, asServiceWithin } from "../issue-2547/database-world";
 import { claimArgs, dataOf } from "../issue-2547/harness";
 import {
   MATCHES,
@@ -25,7 +25,7 @@ import {
   toReview,
   turnOn,
 } from "../issue-2557/harness";
-import { peopleFile } from "../issue-2557/job-scenarios";
+import { confirmedImport, peopleFile } from "../issue-2557/job-scenarios";
 import {
   addBatch,
   callAs,
@@ -136,7 +136,7 @@ describe.skipIf(!ADMIN_URL)("#2555 two sessions at once", () => {
     }
   };
 
-  const sweepOf = async (world: RealWorld) => {
+  const sweepOf = async (world: RealWorld, report = true) => {
     await requestSweeps(db, 1000);
 
     const { rows } = await db.query(
@@ -161,7 +161,10 @@ describe.skipIf(!ADMIN_URL)("#2555 two sessions at once", () => {
       .parse(dataOf(await asService(db, "claim_workflow_chunk", claim)));
 
     const anchor = { p_dispatch_request_id: request, p_fencing_token: token };
-    await asService(db, "report_import_sweep_page", anchor);
+
+    if (report) {
+      await asService(db, "report_import_sweep_page", anchor);
+    }
 
     return {
       anchor,
@@ -211,40 +214,198 @@ describe.skipIf(!ADMIN_URL)("#2555 two sessions at once", () => {
     return answer;
   };
 
-  it("keeps a draft that is confirmed while the sweep comes for it", async () => {
+  const atRetention = async () => {
+    const world = await setup();
+    const s = await confirmedImport(world, peopleFile(101), 1);
+    await s.start();
+    const event = s.box.events.shift();
+
+    if (!event) {
+      throw new Error("Missing the first import batch");
+    }
+
+    await s.run(event);
+
+    const stopped = saved(
+      await s.commands.end(s.caller(), {
+        operationId: randomUUID(),
+        importId: s.id,
+        wish: "stop",
+      }),
+    );
+
+    expect(stopped).toMatchObject({
+      status: "needs_attention",
+      written: 100,
+    });
+    await age(db, s.id, 30);
+    await setting(world, "run_staging", "deleting");
+    const { deletion } = await sweepOf(world);
+    const args = deletion(s.id);
+    const request = target(stopped);
+
+    return { world, s, args, request, stopped };
+  };
+
+  it("refuses staff resume when just part of the staging rows were swept", async () => {
+    await withReports(async () => {
+      const { s, args, request } = await atRetention();
+      await asService(db, "delete_import_sweep_artifact", {
+        ...args,
+        p_piece: 40,
+      });
+      await expect(
+        countOf(db, T("staged_rows"), "import_id = $1", [s.id]),
+      ).resolves.toBe(61);
+      await expect(
+        s.commands.resume(s.caller(), request),
+      ).resolves.toMatchObject({
+        outcome: "refused",
+        code: "rows_no_longer_kept",
+      });
+      await expect(s.view()).resolves.toMatchObject({
+        status: { code: "needs_attention" },
+      });
+    });
+  });
+
+  it("keeps the rows when staff resume wins the race at day 30", async () => {
+    await withReports(async () => {
+      const { s, args, world, request, stopped } = await atRetention();
+      await other.query("begin");
+
+      const resumed = await callAs(
+        other,
+        world.staffOf(world.A),
+        "resume_data_import",
+        {
+          p_tenant_id: world.A,
+          p_operation_id: request.operationId,
+          p_import_id: s.id,
+          p_expected_revision: stopped.revision,
+          p_left_out_fields: [],
+        },
+      );
+
+      try {
+        expect(resumed).toMatchObject({ data: { outcome: "recorded" } });
+
+        const deleting = asService(db, "delete_import_sweep_artifact", args);
+
+        await expect(waits(deleting)).resolves.toBe("waits");
+        await other.query("commit");
+        await expect(deleting).resolves.toMatchObject({
+          data: { outcome: "kept" },
+        });
+      } finally {
+        await other.query("rollback");
+      }
+
+      await expect(
+        countOf(db, T("staged_rows"), "import_id = $1", [s.id]),
+      ).resolves.toBe(101);
+    });
+  });
+
+  it("refuses staff resume when deletion wins the race at day 30", async () => {
+    await withReports(async () => {
+      const { s, args, request } = await atRetention();
+      await other.query("begin");
+
+      const deleted = await asServiceWithin(
+        other,
+        "delete_import_sweep_artifact",
+        args,
+      );
+
+      try {
+        expect(deleted).toMatchObject({ data: { outcome: "deleted" } });
+        const resuming = s.commands.resume(s.caller(), request);
+        await expect(waits(resuming)).resolves.toBe("waits");
+        await other.query("commit");
+        await expect(resuming).resolves.toMatchObject({
+          outcome: "refused",
+          code: "rows_no_longer_kept",
+        });
+        await expect(s.view()).resolves.not.toHaveProperty("resume.remaining");
+      } finally {
+        await other.query("rollback");
+      }
+
+      await expect(
+        countOf(db, T("staged_rows"), "import_id = $1", [s.id]),
+      ).resolves.toBe(0);
+    });
+  });
+
+  it("honors a saved name that wins the import lock before the report", async () => {
     await withReports(async () => {
       const world = await setup();
-      const s = stage(world);
-      const { id } = await toReview(s, peopleFile(2), 1);
+      const { id } = await toReview(stage(world), peopleFile(2), 1);
       await age(db, id, 15);
-      await setting(world, "import_draft", "deleting");
-      await setting(world, "run_staging", "deleting");
-      const { deletion } = await sweepOf(world);
-
+      const { anchor } = await sweepOf(world, false);
       await other.query("begin");
-      await other.query(
-        `select from ${T("imports")} where id = $1 for update`,
-        [id],
-      );
-      await other.query(
-        `insert into ${T("import_steps")} (tenant_id, environment, import_id, revision, operation_id, step, actor_id, retention_class)
-         select tenant_id, environment, id, revision + 1, gen_random_uuid(), 'import_confirmed', created_by, 'run_evidence'
-           from ${T("imports")} where id = $1`,
-        [id],
+
+      const renamed = await callAs(
+        other,
+        world.staffOf(world.A),
+        "rename_data_import",
+        {
+          p_tenant_id: world.A,
+          p_import_id: id,
+          p_operation_id: randomUUID(),
+          p_expected_name_version: 0,
+          p_name: "Autumn letter",
+        },
       );
 
-      const deleting = asService(
-        db,
-        "delete_import_sweep_artifact",
-        deletion(id),
-      );
+      expect(renamed).toMatchObject({ data: { outcome: "recorded" } });
 
-      await expect(waits(deleting)).resolves.toBe("waits");
+      const reporting = asService(db, "report_import_sweep_page", anchor);
+      await expect(waits(reporting)).resolves.toBe("waits");
       await other.query("commit");
-      await expect(deleting).resolves.toMatchObject({
-        data: { outcome: "kept" },
+      await expect(reporting).resolves.toMatchObject({ data: { due: 0 } });
+      await expect(
+        countOf(db, T("imports"), "id = $1 and status = 'ready_to_review'", [
+          id,
+        ]),
+      ).resolves.toBe(1);
+      await expect(logOf(db, id)).resolves.toEqual([]);
+    });
+  });
+
+  it("refuses a later rename when the report has already discarded the draft", async () => {
+    await withReports(async () => {
+      const world = await setup();
+      const { id } = await toReview(stage(world), peopleFile(2), 1);
+      await age(db, id, 15);
+      const { anchor } = await sweepOf(world, false);
+      await other.query("begin");
+
+      const reported = await asServiceWithin(
+        other,
+        "report_import_sweep_page",
+        anchor,
+      );
+
+      expect(reported).toMatchObject({ data: { due: 1 } });
+
+      const naming = world.backend({ staffOf: world.A }, "rename_data_import", {
+        p_tenant_id: world.A,
+        p_import_id: id,
+        p_operation_id: randomUUID(),
+        p_expected_name_version: 0,
+        p_name: "Autumn letter",
       });
-      await expect(countOf(db, T("imports"), "id = $1", [id])).resolves.toBe(1);
+
+      await expect(waits(naming)).resolves.toBe("waits");
+      await other.query("commit");
+      await expect(naming).resolves.toMatchObject({
+        data: { outcome: "changed_elsewhere" },
+      });
+      await expect(
+        countOf(db, T("imports"), "id = $1 and status = 'discarded'", [id]),
+      ).resolves.toBe(1);
       await expect(logOf(db, id)).resolves.toEqual([]);
     });
   });
@@ -275,7 +436,7 @@ describe.skipIf(!ADMIN_URL)("#2555 two sessions at once", () => {
       await setCheck(db, "dead_letter");
       await setting(world, "import_draft", "deleting");
       await setting(world, "run_staging", "deleting");
-      const { deletion } = await sweepOf(world);
+      const { anchor } = await sweepOf(world, false);
 
       await other.query("begin");
       await other.query(
@@ -284,26 +445,18 @@ describe.skipIf(!ADMIN_URL)("#2555 two sessions at once", () => {
       );
       await setCheck(other, "pending");
 
-      const deleting = asService(
-        db,
-        "delete_import_sweep_artifact",
-        deletion(id),
-      );
-
-      await expect(waits(deleting)).resolves.toBe("waits");
+      const reporting = asService(db, "report_import_sweep_page", anchor);
+      await expect(waits(reporting)).resolves.toBe("waits");
       await other.query("commit");
-      await expect(deleting).resolves.toMatchObject({
-        data: { outcome: "kept" },
-      });
-
-      await setCheck(db, "dead_letter");
+      await expect(reporting).resolves.toMatchObject({ data: { kept: 1 } });
       await expect(
-        asService(db, "delete_import_sweep_artifact", deletion(id)),
-      ).resolves.toMatchObject({ data: { outcome: "deleted" } });
+        countOf(db, T("imports"), "id = $1 and discarded_at is null", [id]),
+      ).resolves.toBe(1);
+      await expect(logOf(db, id)).resolves.toEqual([]);
     });
   });
 
-  it("refuses to confirm a draft that the sweep has deleted", async () => {
+  it("refuses to confirm a discarded draft after the sweep removes its rows", async () => {
     await withReports(async () => {
       const world = await setup();
       const s = stage(world);
@@ -438,6 +591,35 @@ describe.skipIf(!ADMIN_URL)("#2555 two sessions at once", () => {
       ).resolves.toBe(3);
       await expect(logOf(db, id)).resolves.toEqual([]);
     });
+  });
+
+  it("keeps a draft that somebody discards while a Legal hold is being placed", async () => {
+    const world = await setup();
+    const { id, revision } = await toReview(stage(world), peopleFile(2), 1);
+    await other.query("begin");
+    await expect(placeAs(other, world, id)).resolves.toMatchObject({
+      data: { outcome: "recorded" },
+    });
+
+    const discarding = world.backend(
+      { staffOf: world.A },
+      "discard_data_import",
+      {
+        p_tenant_id: world.A,
+        p_import_id: id,
+        p_operation_id: randomUUID(),
+        p_expected_revision: revision,
+      },
+    );
+
+    await expect(waits(discarding)).resolves.toBe("waits");
+    await other.query("commit");
+    await expect(discarding).resolves.toEqual({
+      data: { outcome: "has_to_be_kept" },
+    });
+    await expect(
+      countOf(db, T("imports"), "id = $1 and status = 'ready_to_review'", [id]),
+    ).resolves.toBe(1);
   });
 
   it.each(["placed", "released"])(

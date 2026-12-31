@@ -6,7 +6,7 @@ import { PAGE_WORDS } from "@asym/api/admin/imports-migration/import-words";
 import { useMutation } from "@tanstack/react-query";
 import { useRef } from "react";
 
-import { isOutOfDate, refusalOf } from "./import-api";
+import { changedAt, importScope, isOutOfDate, refusalOf } from "./import-api";
 import { isWithdrawn } from "./polling";
 
 import { isUnknownOutcome } from "@/features/mission-control/route-answer";
@@ -14,12 +14,16 @@ import { isUnknownOutcome } from "@/features/mission-control/route-answer";
 const REPEATS = 3;
 const FIRST_WAIT_MS = 500;
 
-const FIELD_REFUSALS: ReadonlySet<string | undefined> = new Set([
+const CHANGES_THE_PAGE: ReadonlySet<string | undefined> = new Set([
+  "column_always_used",
+  "column_cannot_replace",
   "field_not_editable",
   "nothing_editable",
+  "replace_not_held",
   "required_field_not_editable",
   "restriction_required",
   "restriction_repeated",
+  "check_out_of_date",
 ]);
 
 export interface ImportChange<Answer extends SavedAnswer = SavedAnswer> {
@@ -30,6 +34,8 @@ export interface ImportChange<Answer extends SavedAnswer = SavedAnswer> {
     readonly separator?: Separator;
     readonly sheet?: number;
   };
+  readonly requiresRun?: boolean;
+  readonly isForColumn?: boolean;
   readonly carryOut: (operationId: (step: number) => string) => Promise<Answer>;
 }
 
@@ -37,13 +43,22 @@ export const changeProblem = (error: Error | null): string =>
   isUnknownOutcome(error) ? PAGE_WORDS.notKnown : PAGE_WORDS.notDone;
 
 export function useImportChange<Answer extends SavedAnswer = SavedAnswer>({
+  importId,
   onSaved,
   onOutOfDate,
   onFailed,
+  onRowAccess,
+  onRunRefused,
 }: {
-  onSaved?: (saved: Answer) => Promise<void> | void;
+  importId?: string;
+  onSaved?: (
+    saved: Answer,
+    asked: ImportChange<Answer>,
+  ) => Promise<void> | void;
   onOutOfDate?: () => Promise<void>;
   onFailed?: () => void;
+  onRowAccess?: (current: boolean, error?: Error | null) => void;
+  onRunRefused?: () => void;
 }) {
   const known = useRef<{
     readonly request: ImportChange<Answer>;
@@ -51,6 +66,8 @@ export function useImportChange<Answer extends SavedAnswer = SavedAnswer>({
   }>(null);
 
   return useMutation({
+    ...(importId && { mutationKey: importScope(importId) }),
+    gcTime: 0,
     mutationFn: async (asked: ImportChange<Answer>) => {
       if (known.current?.request.same !== asked.same) {
         known.current = { request: asked, ids: [] };
@@ -63,28 +80,43 @@ export function useImportChange<Answer extends SavedAnswer = SavedAnswer>({
     },
     retry: (count, error) => isUnknownOutcome(error) && count < REPEATS,
     retryDelay: (count) => FIRST_WAIT_MS * 2 ** count,
-    onError: async (error) => {
+    onError: async (error, { isForColumn, requiresRun }) => {
       const partlySaved = (known.current?.ids.length ?? 0) > 1;
 
       if (!isUnknownOutcome(error)) {
         known.current = null;
       }
 
+      const isDenied = refusalOf(error)?.code === "access_refused";
+
+      if (requiresRun && isDenied && onRunRefused) {
+        onRunRefused();
+
+        return;
+      }
+
+      if (isWithdrawn(error) && onRowAccess && !(isForColumn && isDenied)) {
+        onRowAccess(false, error);
+
+        return;
+      }
+
       if (
+        changedAt(error) !== undefined ||
         partlySaved ||
         known.current?.request.resume ||
         isWithdrawn(error) ||
         isOutOfDate(error) ||
-        FIELD_REFUSALS.has(refusalOf(error)?.code)
+        CHANGES_THE_PAGE.has(refusalOf(error)?.code)
       ) {
         await onOutOfDate?.();
       } else {
         onFailed?.();
       }
     },
-    onSuccess: async (saved) => {
+    onSuccess: async (saved, asked) => {
       known.current = null;
-      await onSaved?.(saved);
+      await onSaved?.(saved, asked);
     },
   });
 }

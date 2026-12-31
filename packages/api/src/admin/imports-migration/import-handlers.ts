@@ -14,14 +14,18 @@ import type {
   ConfirmedAnswer,
   DecidedAnswer,
   FileStartAnswer,
+  HeldRowsAnswer,
   ImportAnswer,
   KindsAnswer,
   OutcomesAnswer,
   ProblemsAnswer,
   RowsAnswer,
   SavedAnswer,
+  ValuesAnswer,
   UploadAnswer,
 } from "./import-answers";
+import { createHeldReview } from "./held-review";
+import type { HeldRowsView } from "./held-review";
 import { createImportCommands } from "./import-commands";
 import type {
   CommandResult,
@@ -43,7 +47,9 @@ import type {
 import type { FileStart } from "./import-files";
 import type { Saved } from "./import-records";
 import { refusal } from "./outcome-codes";
+import type { EditResult } from "./plan-edits";
 import type { Refused } from "./source-binding-ports";
+import type { ImportsOperationContext } from "./with-imports-operation";
 import { sendJob } from "./telemetry";
 
 export interface ImportHandlerPorts extends ImportCommandPorts {
@@ -96,12 +102,14 @@ const wrongName = (fileName: Json | undefined) => {
 
 type Refusable =
   | CommandResult
+  | EditResult
   | DecidedResult
   | JobResult
   | ConfirmResult
   | UploadResult
   | ImportView
   | FileStart
+  | HeldRowsView
   | ProblemView
   | RowsView
   | OutcomeView;
@@ -113,9 +121,13 @@ function requireAccepted<Answer extends Refusable>(
   answer: Answer,
 ): asserts answer is Exclude<Answer, Refused> {
   if (isRefused(answer)) {
-    const present = "present" in answer ? answer.present : undefined;
+    const present = "present" in answer ? answer.present : answer.advice;
 
-    throw refusal(answer.code, present && { ...present });
+    throw refusal(
+      answer.code,
+      present && { ...present },
+      "rowLimit" in answer ? answer.rowLimit : undefined,
+    );
   }
 }
 
@@ -142,7 +154,7 @@ async function givenIn(request: NextRequest): Promise<JsonObject> {
   return given.data;
 }
 
-function searchIn({ headers, nextUrl }: NextRequest) {
+export function searchIn({ headers, nextUrl }: NextRequest) {
   const search = encodedSchema.nullable().safeParse(headers.get(SEARCH_HEADER));
 
   if (!search.success || nextUrl.searchParams.has("search")) {
@@ -161,16 +173,14 @@ const answerWith = (body: Json, status = 200) =>
     headers: { "cache-control": "no-store" },
   });
 
+const madeDecisionSchema = z.object({ choice: z.string() });
+
 const savedImport = ({ import: { id, revision } }: Saved): SavedAnswer => ({
   importId: id,
   revision,
 });
 
-function savedAs(result: CommandResult): NextResponse {
-  requireAccepted(result);
-
-  return answerWith(savedImport(result));
-}
+const savedAs = (saved: Saved) => answerWith(savedImport(saved));
 
 type ShownMapping = NonNullable<
   NonNullable<ImportAnswer["prepared"]>["mapping"]
@@ -271,13 +281,17 @@ function shownImport(
   {
     outcome: _,
     prepared,
+    history,
+    rebuilt,
     kind,
     plan,
     groups,
     check,
     whatChanged,
+    valuesChanged,
     overrides,
     leftOut,
+    columnModes,
     notWritten,
     cannotConfirm,
     confirmNote,
@@ -292,6 +306,8 @@ function shownImport(
     hidden,
     name: shown(view.name),
     kind: kind.label,
+    history: history.map((entry) => ({ ...entry })),
+    rebuilt: rebuilt ?? null,
     check: check ?? null,
     groups: [...groups],
     overrides: overrides.map((override) => ({
@@ -302,6 +318,11 @@ function shownImport(
     leftOut: leftOut.map((column) => ({
       ...column,
       header: shown(column.header),
+    })),
+    columnModes: columnModes.map((column) => ({
+      ...column,
+      header: shown(column.header),
+      modes: [...column.modes],
     })),
     notWritten: [...notWritten],
     cannotConfirm: cannotConfirm ?? null,
@@ -315,23 +336,40 @@ function shownImport(
             new: plan.new,
             updates: plan.updates,
             needsFixing: plan.needsFixing,
+            ...(plan.needsCheck && { needsCheck: true }),
           },
     whatChanged:
       whatChanged === undefined
         ? null
         : whatChanged.map((changed) => ({ ...changed })),
+    readingChanged: view.readingChanged,
+    ...(valuesChanged && {
+      valuesChanged: valuesChanged.map((changed) => ({ ...changed })),
+    }),
     confirm: view.confirm ?? null,
+    confirmWarns: view.confirmWarns,
     accessEnds: view.accessEnds ?? null,
     confirmUnchecked: view.confirmUnchecked,
     notice: view.notice ?? null,
+    resume: view.resume ?? null,
     end: view.end ?? null,
     endUnchecked: view.endUnchecked,
     prepared:
       prepared === undefined
         ? null
         : {
+            ...(prepared.hasValueChoices &&
+              !hidden && { hasValueChoices: true as const }),
+            maySeeFileName: prepared.maySeeFileName && !hidden,
             file: shownFile(prepared, hidden),
             mapping: shownMapping(prepared, hidden),
+            picked:
+              prepared.picked === undefined
+                ? null
+                : {
+                    headerRow: prepared.picked.headerRow ?? null,
+                    separator: prepared.picked.separator ?? null,
+                  },
             fields: prepared.fields.map((field) => ({
               ...field,
               blankTokens: [...field.blankTokens],
@@ -354,10 +392,21 @@ function shownImport(
   };
 }
 
+const shownChanges = (changes: RowsView["rows"][number]["changes"]) =>
+  changes?.map(({ label, now, inYourFile, result, note }) => ({
+    label,
+    now: now ?? null,
+    inYourFile: inYourFile ?? null,
+    result: result ?? null,
+    note: note ?? null,
+  })) ?? null;
+
 const shownRow =
   (hidden: boolean) =>
   ({
     cells,
+    repairs,
+    matches,
     match,
     changes,
     reason,
@@ -368,6 +417,7 @@ const shownRow =
     ...row
   }: RowsView["rows"][number]): RowsAnswer["rows"][number] => ({
     ...row,
+    ...(!hidden && repairs && { repairs }),
     cells: hidden || cells === undefined ? null : [...cells],
     problems: problems.map((problem) => ({ ...problem })),
     reason: reason ?? null,
@@ -375,18 +425,21 @@ const shownRow =
       hidden || match === undefined
         ? null
         : { record: match.record, how: match.how ?? null },
-    changes:
-      hidden || changes === undefined
-        ? null
-        : changes.map(({ label, now, inYourFile, result, note }) => ({
-            label,
-            now: now ?? null,
-            inYourFile: inYourFile ?? null,
-            result: result ?? null,
-            note: note ?? null,
-          })),
+    ...(!hidden &&
+      matches && {
+        matches: matches.map(({ changes: differences, ...person }) => ({
+          ...person,
+          changes: shownChanges(differences),
+        })),
+      }),
+    changes: hidden ? null : shownChanges(changes),
     decision: decision ?? null,
-    choices: choices === undefined ? null : [...choices],
+    choices:
+      choices === undefined
+        ? null
+        : choices.filter(
+            ({ choice }) => !hidden || !matches || choice !== "use_match",
+          ),
     notPossible: notPossible === undefined ? null : [...notPossible],
   });
 
@@ -398,6 +451,7 @@ export function createImportHandlers({
 }: ImportHandlerPorts) {
   const commands = createImportCommands(ports);
   const queries = createImportQueries(ports);
+  const review = createHeldReview(ports);
 
   const sendLater = ({ job }: Pick<Exclude<JobResult, Refused>, "job">) => {
     if (job !== undefined) {
@@ -405,8 +459,45 @@ export function createImportHandlers({
     }
   };
 
-  const uploadedAs = (result: UploadResult): NextResponse => {
-    requireAccepted(result);
+  const requireCurrent = async <Answer extends Refusable>(
+    asked: ImportRequest,
+    given: JsonObject,
+    answer: Answer,
+  ): Promise<Exclude<Answer, Refused>> => {
+    const present = "present" in answer ? answer.present : undefined;
+
+    if (
+      isRefused(answer) &&
+      answer.code === "changed_elsewhere" &&
+      !madeDecisionSchema.safeParse(present).success
+    ) {
+      const changed = await queries.changedSince(asked, given, {
+        hidden: await hidesValues(asked.request, asked.subject),
+      });
+
+      if (changed !== undefined) {
+        throw refusal(answer.code, changed);
+      }
+    }
+
+    requireAccepted(answer);
+
+    return answer;
+  };
+
+  const savedFor = async (
+    asked: ImportRequest,
+    target: JsonObject,
+    result: CommandResult,
+  ): Promise<NextResponse> =>
+    answerWith(savedImport(await requireCurrent(asked, target, result)));
+
+  const uploadedAs = async (
+    asked: ImportRequest,
+    target: JsonObject,
+    answer: UploadResult,
+  ): Promise<NextResponse> => {
+    const result = await requireCurrent(asked, target, answer);
     sendLater(result);
 
     const { import: record, upload } = result;
@@ -422,16 +513,29 @@ export function createImportHandlers({
   };
 
   const change =
-    (command: "confirmHeader" | "confirmColumns" | "confirmLetters") =>
-    async (asked: ImportRequest): Promise<NextResponse> => {
+    (
+      command:
+        | "chooseMode"
+        | "chooseValue"
+        | "confirmColumns"
+        | "confirmHeader"
+        | "confirmLetters"
+        | "saveColumns"
+        | "saveFileChoice",
+    ) =>
+    async (asked: ReviewRequest): Promise<NextResponse> => {
       const importId = foundImport(asked.request);
       const given = await givenIn(asked.request);
 
       const target = { ...given, importId };
 
-      return savedAs(
-        command === "confirmColumns"
-          ? await commands.confirmColumns(
+      return await savedFor(
+        asked,
+        target,
+        command === "chooseValue" ||
+          command === "confirmColumns" ||
+          command === "saveColumns"
+          ? await commands[command](
               asked,
               target,
               await hidesValues(asked.request, asked.subject),
@@ -441,14 +545,13 @@ export function createImportHandlers({
     };
 
   const startJob = async <Result extends JobResult>(
-    request: NextRequest,
+    asked: ImportRequest,
     start: (given: JsonObject) => Promise<Result>,
   ): Promise<Exclude<Result, Refused>> => {
-    const importId = foundImport(request);
-    const given = await givenIn(request);
-    const started = await start({ ...given, importId });
+    const importId = foundImport(asked.request);
+    const target = { ...(await givenIn(asked.request)), importId };
 
-    requireAccepted(started);
+    const started = await requireCurrent(asked, target, await start(target));
 
     sendLater(started);
 
@@ -469,7 +572,10 @@ export function createImportHandlers({
     },
 
     async start(asked: ImportRequest): Promise<NextResponse> {
-      return savedAs(await commands.start(asked, await givenIn(asked.request)));
+      const started = await commands.start(asked, await givenIn(asked.request));
+      requireAccepted(started);
+
+      return savedAs(started);
     },
 
     async view(asked: ReviewRequest): Promise<NextResponse> {
@@ -490,34 +596,42 @@ export function createImportHandlers({
         throw refusal(wrongName(given.fileName));
       }
 
-      return uploadedAs(
-        await commands.startUpload(asked, {
-          ...given,
-          importId,
-          fileType: type.data,
-        }),
+      const target = { ...given, importId };
+
+      return await uploadedAs(
+        asked,
+        target,
+        await commands.startUpload(asked, { ...target, fileType: type.data }),
       );
     },
 
     async nextPart(asked: ImportRequest): Promise<NextResponse> {
       const importId = foundImport(asked.request);
-      const given = await givenIn(asked.request);
+      const target = { ...(await givenIn(asked.request)), importId };
 
-      return uploadedAs(await commands.nextPart(asked, { ...given, importId }));
+      return await uploadedAs(
+        asked,
+        target,
+        await commands.nextPart(asked, target),
+      );
     },
 
     async cancelUpload(asked: ImportRequest): Promise<NextResponse> {
       const importId = foundImport(asked.request);
 
-      return savedAs(
-        await commands.cancelUpload(asked, {
-          importId,
-          uploadId: asked.request.nextUrl.searchParams.get("uploadId"),
-        }),
+      const target = {
+        importId,
+        uploadId: asked.request.nextUrl.searchParams.get("uploadId"),
+      };
+
+      return await savedFor(
+        asked,
+        target,
+        await commands.cancelUpload(asked, target),
       );
     },
 
-    async fileStart(asked: ImportRequest): Promise<NextResponse> {
+    async fileStart(asked: ReviewRequest): Promise<NextResponse> {
       const importId = foundImport(asked.request);
 
       const { searchParams } = asked.request.nextUrl;
@@ -546,9 +660,10 @@ export function createImportHandlers({
 
       return answerWith({
         separator: start.separator,
+        ...(start.withheld && { withheld: start.withheld }),
         rows: start.rows.map(({ row, cells }) => ({
           row,
-          cells: hidden ? null : [...cells],
+          cells: hidden || start.withheld ? null : [...cells],
           count: cells.length,
         })),
       } satisfies FileStartAnswer);
@@ -557,7 +672,7 @@ export function createImportHandlers({
     async readAgain(asked: ImportRequest): Promise<NextResponse> {
       return savedAs(
         await startJob(
-          asked.request,
+          asked,
           async (given) => await commands.readAgain(asked, given),
         ),
       );
@@ -566,6 +681,10 @@ export function createImportHandlers({
     letters: change("confirmLetters"),
     headerRow: change("confirmHeader"),
     columns: change("confirmColumns"),
+    chooseValue: change("chooseValue"),
+    saveColumns: change("saveColumns"),
+    saveFileChoice: change("saveFileChoice"),
+    mode: change("chooseMode"),
 
     async problems(asked: ImportRequest): Promise<NextResponse> {
       const page = await queries.readProblems(asked, {
@@ -582,6 +701,46 @@ export function createImportHandlers({
         })),
         nextAfterRow: page.nextAfterRow ?? null,
       } satisfies ProblemsAnswer);
+    },
+
+    async values(asked: ReviewRequest): Promise<NextResponse> {
+      const importId = foundImport(asked.request);
+      const { searchParams } = asked.request.nextUrl;
+      const search = searchIn(asked.request);
+      const hidden = await hidesValues(asked.request, asked.subject);
+      const rawSpellingAfter = searchParams.get("spellingAfter");
+
+      let spellingAfter: number | undefined;
+
+      if (rawSpellingAfter !== null) {
+        spellingAfter =
+          rawSpellingAfter === "" ? Number.NaN : Number(rawSpellingAfter);
+      }
+
+      const page = await queries.readValues(
+        asked,
+        {
+          ...Object.fromEntries(searchParams),
+          importId,
+          column: Number(searchParams.get("column")),
+          afterRow: afterRowOf(asked.request),
+          ...(search !== null && { search }),
+          ...(spellingAfter !== undefined && { spellingAfter }),
+        },
+        { hidden },
+      );
+
+      if (page.outcome === "refused") {
+        throw refusal(page.code);
+      }
+
+      return answerWith({
+        revision: page.revision,
+        label: page.label,
+        options: page.options.map(({ id, label }) => ({ id, label })),
+        values: page.values,
+        nextAfterRow: page.nextAfterRow ?? null,
+      } satisfies ValuesAnswer);
     },
 
     async rows(asked: ReviewRequest): Promise<NextResponse> {
@@ -612,6 +771,7 @@ export function createImportHandlers({
 
       return answerWith({
         hidden,
+        ...(!page.seesCells && { cellsWithheld: true as const }),
         rows: page.rows.map(shownRow(hidden)),
         nextAfterRow: page.nextAfterRow ?? null,
         notOpen: page.notOpen === undefined ? null : { ...page.notOpen },
@@ -623,18 +783,113 @@ export function createImportHandlers({
       } satisfies RowsAnswer);
     },
 
+    async heldRows(asked: ReviewRequest): Promise<NextResponse> {
+      const importId = foundImport(asked.request);
+
+      const page = await review.list(
+        asked,
+        {
+          importId,
+          planRevision: Number(
+            asked.request.nextUrl.searchParams.get("planRevision"),
+          ),
+          afterRow: afterRowOf(asked.request),
+        },
+        { hidden: await hidesValues(asked.request, asked.subject) },
+      );
+
+      requireAccepted(page);
+
+      const { outcome: _, ...shown } = page;
+
+      return answerWith(shown satisfies HeldRowsAnswer);
+    },
+
+    async leaveOutHeldRow(asked: ReviewRequest): Promise<NextResponse> {
+      const importId = foundImport(asked.request);
+
+      const saved = await review.leaveOut(
+        asked,
+        { ...(await givenIn(asked.request)), importId },
+        { hidden: await hidesValues(asked.request, asked.subject) },
+      );
+
+      requireAccepted(saved);
+
+      return savedAs(saved);
+    },
+
+    async downloadRows(
+      asked: ReviewRequest,
+      audit: ImportsOperationContext["audit"],
+    ): Promise<NextResponse> {
+      const { request, subject } = asked;
+
+      if (await hidesValues(request, subject)) {
+        throw refusal("access_refused");
+      }
+
+      const result = await commands.downloadRows(
+        asked,
+        { ...(await givenIn(request)), importId: foundImport(request) },
+        audit,
+        request.signal,
+      );
+
+      if (result.outcome === "refused") {
+        throw refusal(result.code);
+      }
+
+      return new NextResponse(result.stream, {
+        headers: {
+          "cache-control": "private, no-store",
+          "content-type":
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+          "content-disposition": 'attachment; filename="import-rows.xlsx"',
+          "x-content-type-options": "nosniff",
+        },
+      });
+    },
+
+    async editRows(asked: ReviewRequest): Promise<NextResponse> {
+      const importId = foundImport(asked.request);
+
+      if (await hidesValues(asked.request, asked.subject)) {
+        throw refusal("access_refused");
+      }
+
+      const target = { ...(await givenIn(asked.request)), importId };
+
+      const result = await requireCurrent(
+        asked,
+        target,
+        await commands.editRows(asked, target, asked.request.signal),
+      );
+
+      return answerWith({
+        importId: result.import.id,
+        revision: result.import.revision,
+        changed: result.changed,
+        ...(result.overBudget && { overBudget: true }),
+        ...(result.operationRevision !== undefined && {
+          operationRevision: result.operationRevision,
+        }),
+      });
+    },
+
     async decide(asked: ReviewRequest): Promise<NextResponse> {
       const importId = foundImport(asked.request);
       const given = await givenIn(asked.request);
 
       const decision = { ...given, importId };
 
-      const result =
+      const result = await requireCurrent(
+        asked,
+        decision,
         given.row === undefined
           ? await commands.decideReason(asked, decision)
-          : await commands.decideRow(asked, decision);
-
-      requireAccepted(result);
+          : await commands.decideRow(asked, decision),
+      );
 
       return answerWith({
         importId: result.import.id,
@@ -645,10 +900,10 @@ export function createImportHandlers({
       } satisfies DecidedAnswer);
     },
 
-    async plan(asked: ImportRequest): Promise<NextResponse> {
+    async plan(asked: ReviewRequest): Promise<NextResponse> {
       return savedAs(
         await startJob(
-          asked.request,
+          asked,
           async (given) => await commands.buildPlan(asked, given),
         ),
       );
@@ -656,7 +911,7 @@ export function createImportHandlers({
 
     async confirm(asked: ReviewRequest): Promise<NextResponse> {
       const confirmed = await startJob(
-        asked.request,
+        asked,
         async (given) => await commands.confirm(asked, given),
       );
 
@@ -666,10 +921,48 @@ export function createImportHandlers({
       } satisfies ConfirmedAnswer);
     },
 
+    async resume(asked: ReviewRequest): Promise<NextResponse> {
+      return savedAs(
+        await startJob(
+          asked,
+          async (given) => await commands.resume(asked, given),
+        ),
+      );
+    },
+
+    async discard(asked: ImportRequest): Promise<NextResponse> {
+      const importId = foundImport(asked.request);
+
+      if (await hidesValues(asked.request, asked.subject)) {
+        throw refusal("access_refused");
+      }
+
+      const given = await givenIn(asked.request);
+      const closed = await commands.discard(asked, { ...given, importId });
+      requireAccepted(closed);
+
+      return savedAs(closed);
+    },
+
+    async rename(asked: ImportRequest): Promise<NextResponse> {
+      const importId = foundImport(asked.request);
+
+      if (await hidesValues(asked.request, asked.subject)) {
+        throw refusal("access_refused");
+      }
+
+      const given = await givenIn(asked.request);
+
+      const renamed = await commands.rename(asked, { ...given, importId });
+      requireAccepted(renamed);
+
+      return savedAs(renamed);
+    },
+
     async end(asked: ImportRequest): Promise<NextResponse> {
       return savedAs(
         await startJob(
-          asked.request,
+          asked,
           async (given) => await commands.end(asked, given),
         ),
       );

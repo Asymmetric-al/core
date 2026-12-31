@@ -1,7 +1,6 @@
 import { registrationMail } from "./auth-mail";
 import { mailedLinkRoute } from "./link-request";
 import type { MailedLink, LinkMail } from "./link-request";
-import { organizationNameFor } from "./organization-name";
 import {
   admitLinkRecipient,
   issueRegistrationLink,
@@ -33,11 +32,8 @@ const REGISTRATION: MailedLink = {
     "site" in anchor
       ? await issueRegistrationLink({ site: anchor.site, ...link })
       : null,
-  mail: async ({ sender, tenantId }) => {
-    const name = await organizationNameFor(sender.fromName, tenantId);
-
-    return name === null ? null : (url) => registrationMail(name, url);
-  },
+  mail: ({ sender: { organization } }) =>
+    organization === null ? null : (url) => registrationMail(organization, url),
   answers: {
     sent: REGISTRATION_SENT,
     invalid: {

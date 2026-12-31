@@ -58,6 +58,8 @@ const SENDER = {
   fromEmail: "accounts@unsent.example.test",
   fromName: "Unsent Organization",
   replyTo: null,
+  id: "sender",
+  organization: "Unsent Organization",
 };
 
 async function installMailTransport(
@@ -422,6 +424,7 @@ describe.skipIf(!READY)(
           surface: "staff",
           basePath: "",
           address,
+          addressTenantId: null,
           visitor: null,
           sender: SENDER,
         });

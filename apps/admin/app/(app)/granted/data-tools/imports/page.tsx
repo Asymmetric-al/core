@@ -4,8 +4,10 @@ import { NEW_IMPORT_WORDS } from "@asym/api/admin/imports-migration/import-words
 import { TenantLink as Link } from "@asym/auth/tenant-navigation";
 import { ButtonLink } from "@asym/ui/components/shadcn/button";
 
+import { ClearanceNotice } from "@/features/data-tools/components/clearance-notice";
 import { DataToolsPage } from "@/features/data-tools/components/data-tools-page";
 import { dataToolsTitle } from "@/features/data-tools/gate";
+import { readHideValues } from "@/features/data-tools/hide-values";
 import { ImportsList } from "@/features/data-tools/imports-list/imports-list";
 import { NEW_IMPORT_ADDRESS } from "@/features/data-tools/tabs";
 
@@ -18,6 +20,9 @@ export default function Page() {
       {async ({ area, decision, subject }) => (
         <section className="flex min-w-0 flex-col gap-4">
           <h2 className="text-xl font-semibold">{DATA_TOOLS_WORDS.imports}</h2>
+          {(await area.needsClearanceNotice(subject, decision)) ? (
+            <ClearanceNotice />
+          ) : null}
           {decision.held.includes("imports.prepare") &&
           (await area.showsEntry(subject, decision)) ? (
             <ButtonLink
@@ -28,7 +33,7 @@ export default function Page() {
             </ButtonLink>
           ) : null}
           {decision.held.includes("imports.view") ? (
-            <ImportsList />
+            <ImportsList hidden={await readHideValues(subject)} />
           ) : (
             <p className="text-sm text-muted-foreground">
               {LIST_WORDS.noListAccess}

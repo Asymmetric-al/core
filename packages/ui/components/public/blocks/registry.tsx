@@ -4,6 +4,7 @@ import {
   parseCallToActionBlock,
   parseCardsBlock,
   parseFaqBlock,
+  parseGalleryBlock,
   parseHeroBlock,
   parseImpactStatsBlock,
   parseMediaFeatureBlock,
@@ -15,6 +16,7 @@ import {
   CallToActionSection,
   CardsSection,
   FaqSection,
+  GallerySection,
   HeroSection,
   ImpactStatsSection,
   MediaFeatureSection,
@@ -50,6 +52,7 @@ function defineBlock<TData>(
 }
 
 export const publicBlockRegistry = {
+  gallery: defineBlock(parseGalleryBlock, GallerySection),
   hero: defineBlock(parseHeroBlock, HeroSection),
   "rich-text": defineBlock(parseRichTextBlock, RichTextSection),
   "media-feature": defineBlock(parseMediaFeatureBlock, MediaFeatureSection),
@@ -90,6 +93,16 @@ export function renderPublicBlocks(
 
     if (options.preview && isRawBlock(entry) && isText(entry.previewProblem)) {
       rendered.push(<p key={key}>{entry.previewProblem}</p>);
+      continue;
+    }
+
+    if (
+      options.preview &&
+      options.surface.renderFormPreview &&
+      isRawBlock(entry) &&
+      entry.blockType === "form"
+    ) {
+      rendered.push(options.surface.renderFormPreview(entry, key));
       continue;
     }
 

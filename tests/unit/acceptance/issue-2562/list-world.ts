@@ -25,6 +25,10 @@ export interface Seed {
   readonly leftOut?: number;
   readonly held?: number;
   readonly deadline?: string;
+  readonly renamed?: {
+    readonly by: keyof typeof NAMES;
+    readonly at: string;
+  };
   readonly environment?: "other";
 }
 
@@ -45,6 +49,7 @@ export const STATUS_NEEDS_ATTENTION = {
   draft: false,
   checking_file: false,
   ready_to_review: false,
+  discarded: false,
   waiting_to_start: false,
   importing: false,
   stopping: false,
@@ -86,11 +91,12 @@ const present = (values: readonly string[]) =>
 
 export function listWorldOn(base: World): ListWorld {
   const stored: (Required<
-    Omit<Seed, "environment" | "tenant" | "by" | "deadline">
+    Omit<Seed, "environment" | "tenant" | "by" | "deadline" | "renamed">
   > & {
     readonly tenantId: string;
     readonly startedBy: string;
     readonly deadline: string | null;
+    readonly renamed: Seed["renamed"];
   })[] = [];
 
   const starters = {
@@ -170,20 +176,46 @@ export function listWorldOn(base: World): ListWorld {
           status,
           started_by_name: nameOf(startedBy),
           created_at: at,
+          discard_at:
+            kind !== "switch_run" &&
+            ["draft", "checking_file", "ready_to_review"].includes(status)
+              ? new Date(
+                  Date.parse(counts.renamed?.at ?? at) + 14 * 24 * HOUR,
+                ).toISOString()
+              : null,
+          discarded_at: status === "discarded" ? at : null,
           row_count: counts.rows === 0 ? null : counts.rows,
-          outcomes: STARTED.has(status)
+          outcomes:
+            STARTED.has(status) ||
+            status === "waiting_to_start" ||
+            status === "stopped"
+              ? {
+                  added: counts.added,
+                  not_added: counts.notAdded,
+                  filled_in: counts.filledIn,
+                  not_filled_in: counts.notFilledIn,
+                  no_change: counts.noChange,
+                  kept: counts.kept,
+                  left_out: counts.leftOut,
+                  held: counts.held,
+                  waiting:
+                    status === "waiting_to_start"
+                      ? counts.rows - counts.kept - counts.leftOut
+                      : 0,
+                  not_reached:
+                    status === "stopped"
+                      ? counts.rows - counts.kept - counts.leftOut
+                      : 0,
+                }
+              : null,
+          reversal_deadline: counts.deadline,
+          last_rename: counts.renamed
             ? {
-                added: counts.added,
-                not_added: counts.notAdded,
-                filled_in: counts.filledIn,
-                not_filled_in: counts.notFilledIn,
-                no_change: counts.noChange,
-                kept: counts.kept,
-                left_out: counts.leftOut,
-                held: counts.held,
+                version: 1,
+                renamed_at: counts.renamed.at,
+                renamed_by_name: nameOf(starters[counts.renamed.by]),
               }
             : null,
-          reversal_deadline: counts.deadline,
         })),
     };
   };
@@ -225,6 +257,7 @@ export function listWorldOn(base: World): ListWorld {
             leftOut: each.leftOut ?? 0,
             held: each.held ?? 0,
             deadline: each.deadline ?? null,
+            renamed: each.renamed,
           });
         }
       }

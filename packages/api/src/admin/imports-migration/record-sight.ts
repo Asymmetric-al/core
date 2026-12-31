@@ -18,10 +18,15 @@ export type Sights = ReadonlyMap<string, RecordSight>;
 export async function readSights(
   owners: Pick<ImportOwners, "sightOf"> | undefined,
   viewer: AccessSubject,
-  rows: readonly Pick<ReviewRow, "record_id">[],
+  rows: readonly Pick<ReviewRow, "record_id" | "match_options">[],
 ): Promise<Sights> {
   const ids = [
-    ...new Set(rows.flatMap(({ record_id: id }) => (id === null ? [] : [id]))),
+    ...new Set(
+      rows.flatMap(({ record_id: id, match_options: options }) => [
+        ...(id === null ? [] : [id]),
+        ...(options ?? []).map((option) => option.record_id),
+      ]),
+    ),
   ];
 
   if (ids.length === 0 || owners === undefined) {
@@ -117,13 +122,19 @@ export async function readDuplicateSights(
 }
 
 export const isListed = (
-  row: Pick<ReviewRow, "reason_code" | "record_id"> & {
+  row: Pick<ReviewRow, "reason_code" | "record_id" | "excluded"> & {
     readonly group?: ReviewRow["group"] | undefined;
+    readonly expired?: boolean | undefined;
+    readonly left_out_in_review?: boolean | undefined;
   },
   sights: Sights,
 ): boolean =>
   seesMatch(row, sights) &&
-  (row.group !== "left_out" || row.reason_code !== null);
+  (row.group !== "left_out" ||
+    row.reason_code !== null ||
+    row.excluded === true ||
+    row.expired === true ||
+    row.left_out_in_review === true);
 
 type Review = ReturnType<typeof createReviewRecords>;
 

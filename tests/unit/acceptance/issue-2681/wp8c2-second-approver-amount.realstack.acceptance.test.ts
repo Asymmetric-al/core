@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
+import path from "node:path";
 
 import { Client } from "pg";
 import {
@@ -12,12 +13,14 @@ import {
   test,
 } from "vitest";
 
+import { migration } from "../issue-2675/harness";
 import { SECOND_APPROVER_CASES } from "../../../fixtures/second-approver-cases";
 import type { SecondApproverCase } from "../../../fixtures/second-approver-cases";
 import { leftovers, removeTenantsAndLogins } from "./money-proofs-lane-harness";
 import {
   readInteger,
   readRow,
+  readRowId,
   readStagedGift,
   readText,
 } from "./postgres-result";
@@ -157,7 +160,7 @@ describe.skipIf(!ADMIN_URL)("an amount that needs a second approver", () => {
     const { A, B } = await seedTwoTenants(db);
     const approver = await staff(db, A, "admin");
     const other = await staff(db, A, "admin");
-    const preparer = await staff(db, A, "finance");
+    const preparer = await staff(db, A, "development");
     const stranger = await staff(db, B, "admin");
     const gift = await postedGift(A, approver, amount);
     await role(db, null);
@@ -263,6 +266,276 @@ describe.skipIf(!ADMIN_URL)("an amount that needs a second approver", () => {
     ]);
     await db.query("SET LOCAL session_replication_role=origin");
   }
+
+  it.each([
+    ["migration", ""],
+    ["rollback", "rollback_"],
+  ])("stops the Finance %s if another capability was added", (_name, prefix) =>
+    inTx(db, async () => {
+      const file = path.basename(migration("_al2983_finance_approvals"));
+
+      const definition = async () => {
+        const { rows } = await db.query(
+          "SELECT pg_get_functiondef('authz.assignment_capabilities(uuid)'::regprocedure) AS source",
+        );
+
+        return readText(readRow(rows[0]).source);
+      };
+
+      const anchor = "('staff_finance', 'contributions.manage_receipts'),";
+
+      const changed = (await definition()).replace(
+        anchor,
+        `${anchor} ('staff_finance', 'test.extra_capability'),`,
+      );
+
+      expect(changed).toContain("test.extra_capability");
+      await db.query(changed);
+      await db.query("SAVEPOINT before_migration");
+      await expect(
+        db.query(insideTransaction(`${prefix}${file}`)),
+      ).rejects.toThrow("authz.assignment_capabilities(uuid)");
+      await db.query("ROLLBACK TO SAVEPOINT before_migration");
+      await expect(definition()).resolves.toBe(changed);
+    }),
+  );
+
+  it("leaves a Finance request pending when the starter role gains approval", () =>
+    inTx(db, async () => {
+      const file = path.basename(migration("_al2983_finance_approvals"));
+      const f = await fixture();
+      const finance = await staff(db, f.A, "finance");
+      await db.query(insideTransaction(`rollback_${file}`));
+
+      const request = answer(
+        await apply(finance, f.gift.id, "amount_correction", 60_000),
+      );
+
+      expect(request.status).toBe("pending");
+      await db.query(insideTransaction(file));
+      await expect(writes(f)).resolves.toEqual({
+        applied: 0,
+        refunds: 0,
+        waiting: 1,
+      });
+      expect(
+        answer(await asCaller(db, finance, VIEW, [f.gift.id])).requests,
+      ).toMatchObject([
+        { id: request.id, canDecide: false, status: "pending" },
+      ]);
+      expect((await asCaller(db, finance, DECIDE, [request.id])).code).toBe(
+        "42501",
+      );
+    }));
+
+  it("requires activation, a reason and confirmation from Finance", () =>
+    inTx(db, async () => {
+      const f = await fixture();
+      const finance = await staff(db, f.A, "finance");
+
+      for (const [reason, confirmed] of [
+        ["", true],
+        ["Reviewed gift", false],
+      ] as const) {
+        const refused = await asCaller(
+          db,
+          finance,
+          "SELECT public.apply_posted_gift_item($1,$2,'refund',$3,0,$4,$5)",
+          [f.gift.id, randomUUID(), { amountCents: 100 }, reason, confirmed],
+        );
+
+        expect(refused.code).toBe("22023");
+      }
+
+      await db.query(
+        "DELETE FROM private.staff_refund_activation WHERE tenant_id=$1",
+        [f.A.tenant],
+      );
+      expect(
+        answer(await asCaller(db, finance, VIEW, [f.gift.id])).canRefund,
+      ).toBe(false);
+      await expect(
+        apply(finance, f.gift.id, "refund", 100),
+      ).resolves.toMatchObject({ code: "55000" });
+      await expect(writes(f)).resolves.toEqual({
+        applied: 0,
+        refunds: 0,
+        waiting: 0,
+      });
+    }));
+
+  describe.each(["refund", "amount_correction"])("Finance %s", (action) => {
+    const refunding = action === "refund";
+
+    it("acts directly under the default and records an audit entry", () =>
+      inTx(db, async () => {
+        const f = await fixture();
+        const finance = await staff(db, f.A, "finance");
+        const view = answer(await asCaller(db, finance, VIEW, [f.gift.id]));
+
+        expect(view).toMatchObject({
+          canRefund: true,
+          approval: { ownershipMode: "one_approver", canChange: false },
+        });
+        expect(view.directActions).toContain("refund");
+        expect(view.directActions).toContain("amount_correction");
+        expect(
+          answer(await apply(finance, f.gift.id, action, 60_000)).status,
+        ).toBe(refunding ? "queued" : "applied");
+        await expect(writes(f)).resolves.toEqual({
+          applied: refunding ? 0 : 1,
+          refunds: refunding ? 1 : 0,
+          waiting: 0,
+        });
+
+        const audit = await db.query(
+          "SELECT action FROM public.audit_logs WHERE tenant_id=$1 AND resource_id=$2 AND action=$3",
+          [
+            f.A.tenant,
+            f.gift.id,
+            refunding ? "posted_refund_requested" : "posted_gift_corrected",
+          ],
+        );
+
+        expect(audit.rowCount).toBe(1);
+      }));
+
+    it.each([
+      ["approve", DECIDE],
+      ["reject", REFUSE],
+    ] as const)(
+      "does not let the requester %s through a second assignment as administrator",
+      (_decision, command) =>
+        inTx(db, async () => {
+          const f = await fixture();
+          const finance = await staff(db, f.A, "finance");
+
+          const membership = await db.query(
+            `INSERT INTO authz.memberships (user_id, tenant_id, role, staff_role, is_tenant_admin)
+             VALUES ($1, $2, 'staff', 'development', true) RETURNING id`,
+            [finance.user, finance.tenant],
+          );
+
+          const admin = {
+            ...finance,
+            assignment: readRowId(membership.rows[0]),
+          };
+
+          await savePolicy(f.A.tenant, "separation_of_duties", null);
+
+          const request = answer(
+            await apply(finance, f.gift.id, action, 60_000),
+          );
+
+          expect(request.status).toBe("pending");
+          expect((await asCaller(db, admin, command, [request.id])).code).toBe(
+            "42501",
+          );
+          await expect(writes(f)).resolves.toEqual({
+            applied: 0,
+            refunds: 0,
+            waiting: 1,
+          });
+          expect(
+            answer(await asCaller(db, f.other, DECIDE, [request.id])).status,
+          ).toBe("approved");
+          await expect(writes(f)).resolves.toEqual({
+            applied: refunding ? 0 : 1,
+            refunds: refunding ? 1 : 0,
+            waiting: 0,
+          });
+        }),
+    );
+
+    it.each([
+      ["separation_of_duties", null],
+      ["one_approver", 50_000],
+    ] as const)(
+      "needs another Finance member under %s with limit %s",
+      (mode, limit) =>
+        inTx(db, async () => {
+          const f = await fixture();
+          const first = await staff(db, f.A, "finance");
+          const second = await staff(db, f.A, "finance");
+          await savePolicy(f.A.tenant, mode, limit);
+          const request = answer(await apply(first, f.gift.id, action, 60_000));
+
+          expect(request.status).toBe("pending");
+          expect((await asCaller(db, first, DECIDE, [request.id])).code).toBe(
+            "42501",
+          );
+          await expect(writes(f)).resolves.toEqual({
+            applied: 0,
+            refunds: 0,
+            waiting: 1,
+          });
+          expect(
+            answer(await asCaller(db, second, VIEW, [f.gift.id])).requests,
+          ).toMatchObject([{ id: request.id, canDecide: true }]);
+          expect(
+            answer(await asCaller(db, second, DECIDE, [request.id])).status,
+          ).toBe("approved");
+          await expect(writes(f)).resolves.toEqual({
+            applied: refunding ? 0 : 1,
+            refunds: refunding ? 1 : 0,
+            waiting: 0,
+          });
+        }),
+    );
+  });
+
+  it.each(["is_active=false", "revoked_at=now()"])(
+    "counts only live Finance assignments in this organization (%s)",
+    (end) =>
+      inTx(db, async () => {
+        const f = await fixture();
+        const finance = await staff(db, f.A, "finance");
+
+        const other = await db.query(
+          "INSERT INTO authz.memberships (user_id,tenant_id,role,staff_role) VALUES ($1,$2,'staff','development') RETURNING id",
+          [finance.user, f.B.tenant],
+        );
+
+        const otherId = readText(readRow(other.rows[0]).id);
+
+        await expect(readPolicy(f.approver)).resolves.toMatchObject({
+          approvers: 3,
+        });
+        await expect(readPolicy(f.stranger)).resolves.toMatchObject({
+          approvers: 1,
+        });
+
+        const caps = async (id: string) =>
+          readRow(
+            (
+              await db.query(
+                "SELECT authz.assignment_capabilities($1) AS held",
+                [id],
+              )
+            ).rows[0],
+          ).held;
+
+        await expect(caps(otherId)).resolves.not.toContain(
+          "contributions.run_refunds",
+        );
+        await expect(caps(otherId)).resolves.not.toContain(
+          "contributions.approve_corrections",
+        );
+        await expect(caps(finance.assignment)).resolves.not.toContain(
+          "contributions.use_provider_actions",
+        );
+        await db.query(`UPDATE authz.memberships SET ${end} WHERE id=$1`, [
+          finance.assignment,
+        ]);
+        await expect(caps(finance.assignment)).resolves.toEqual([]);
+        await expect(readPolicy(f.approver)).resolves.toMatchObject({
+          approvers: 2,
+        });
+        await expect(
+          apply(finance, f.gift.id, "refund", 100),
+        ).resolves.toMatchObject({ code: "42501" });
+      }),
+  );
 
   it.each(SECOND_APPROVER_CASES)(
     "the database answers as TypeScript does, $name",
@@ -481,20 +754,25 @@ describe.skipIf(!ADMIN_URL)("an amount that needs a second approver", () => {
 
   it("applies a correction at or below the amount and sends one above it to another person", () =>
     inTx(db, async () => {
-      const f = await fixture(50_000);
+      const f = await fixture(50_001);
+      const finance = await staff(db, f.A, "finance");
+      await savePolicy(f.A.tenant, "no_approval_required", null);
+      expect(
+        answer(await apply(finance, f.gift.id, "amount_correction", 50_000))
+          .status,
+      ).toBe("applied");
       await savePolicy(f.A.tenant, "no_approval_required", 50_000);
 
       expect(
-        answer(await apply(f.preparer, f.gift.id, "amount_correction", 45_000))
+        answer(await apply(finance, f.gift.id, "amount_correction", 45_000, 1))
           .status,
       ).toBe("applied");
       expect(
-        answer(
-          await apply(f.preparer, f.gift.id, "amount_correction", 50_001, 1),
-        ).status,
+        answer(await apply(finance, f.gift.id, "amount_correction", 50_001, 2))
+          .status,
       ).toBe("pending");
       await expect(writes(f)).resolves.toEqual({
-        applied: 1,
+        applied: 2,
         refunds: 0,
         waiting: 1,
       });

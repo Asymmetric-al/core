@@ -1,3 +1,6 @@
+export const SUSPENDED_IMPORT =
+  "This import stopped because your ministry's access was suspended.";
+
 export const SIGNED_OUT = {
   happened: "You're signed out.",
   nextStep: "Sign in again.",
@@ -14,6 +17,7 @@ export const DATA_TOOLS_WORDS = {
   noAccessNextStep:
     "Send a request to the people who manage access for your ministry.",
   requestAccess: "Request access",
+  manageRequest: "Request Data Tools Manage access",
   accessRequest: "Request access to Data Tools",
   requesting: "Sending your request…",
   requested: "Your request was sent.",
@@ -29,4 +33,42 @@ export const DATA_TOOLS_WORDS = {
   switchEmpty: "Your ministry's Switch will be prepared here.",
   rememberedMappingsEmpty:
     "Column and value choices your ministry has made before will be kept here.",
+} as const;
+
+export const MAPPING_WORDS = {
+  mustMatch: "Enter the name shown above to delete the mapping.",
+  needed: "Enter a mapping name.",
+  tooLong: "Use 120 characters or fewer.",
+  removeHelp:
+    "Future files won’t use these matches. Drafts and finished imports keep their choices.",
+  renameHelp:
+    "Only the mapping name changes. Drafts and finished imports keep their choices.",
+  confirmName: "Enter the mapping name",
+  newName: "Mapping name",
+  removeAction: "Delete mapping",
+  save: "Save name",
+  cancel: "Cancel",
+  source: "Source",
+  mapping: "Mapping",
+  by: "Last used by",
+  when: "Last used",
+  actions: "Actions",
+  hidden: "Hidden",
+  hiddenMapping: "Hidden mapping",
+  rename: "Rename",
+  remove: "Delete",
+  renamed: "Mapping renamed.",
+  removed: "Mapping removed.",
+  help: "Mappings are grouped by source. Each one remembers your choices for files with the same columns.",
+  none: "No mappings match your search.",
+  empty: "No remembered mappings yet.",
+  find: "Find a mapping",
+  search: "Search",
+  clear: "Clear search",
+  loading: "Loading remembered mappings",
+  placeholder: "Mapping name or source",
+  loadError: "We couldn't load your remembered mappings.",
+  saveError: "We couldn't save this change.",
+  unknown:
+    "We couldn't tell if your change was saved. Try the same change again.",
 } as const;

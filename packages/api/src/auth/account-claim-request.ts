@@ -4,7 +4,11 @@ import {
   isOrganizationNameRequest,
   organizationNameRefusalResponse,
 } from "@asym/auth/organization-name";
-import { TENANT_HEADER } from "@asym/auth/request-headers";
+import {
+  accountTenantIdOf,
+  readAccountTenantState,
+  TENANT_HEADER,
+} from "@asym/auth/request-headers";
 import {
   appBasePath,
   isServeUnderPathsEnabled,
@@ -12,9 +16,11 @@ import {
 import { createClient } from "@asym/database/supabase/server";
 import { after } from "next/server";
 
-import { accountClaimMail, readAuthSender } from "./auth-mail";
-import type { AuthSender, AuthMail } from "./auth-mail";
+import { accountClaimMail } from "./auth-mail";
+import type { AuthMail } from "./auth-mail";
+import { historyIsConnected } from "./doorway-account-claim";
 import { surfaceOfRequest } from "./doorway-page";
+import { issuanceLeaseKey, issuanceLimitKeys } from "./issuance-keys";
 import { linkOrigin } from "./link-request";
 import {
   CORE_LINK_GENERATION,
@@ -22,13 +28,10 @@ import {
   sealWithVerifier,
   verifierDigest,
 } from "./link-seal";
-import {
-  noStoreJson,
-  signInAccountKey,
-  signInClientAddress,
-} from "./sign-in-answers";
+import { readNamedSender } from "./organization-name";
+import { noStoreJson, signInClientAddress } from "./sign-in-answers";
 import { endUnsentLink, mailNotSent } from "./unsent-link";
-import { readEntrySite } from "./website-hand-off";
+import { readRegistrationSite } from "./website-hand-off";
 import type { MailOutcome } from "../email/gateway";
 import { authMailConsent, deliverAuthMail } from "../identity/auth-mail-store";
 import type {
@@ -99,12 +102,13 @@ interface AskedClaim {
   tenantId: string;
   siteId: string;
   address: string;
+  addressTenantId: string | null;
   basePath: string;
 }
 
 async function openAndSend(
   asked: AskedClaim,
-  sender: AuthSender,
+  organization: string,
   holdForSend: () => Promise<boolean>,
 ): Promise<string> {
   const { error } = await asked.session
@@ -162,7 +166,7 @@ async function openAndSend(
         requestId: randomUUID(),
         recipient: { kind: "login", id: asked.userId, email: issued.email },
       },
-      accountClaimMail(sender.fromName, url),
+      accountClaimMail(organization, url),
       { selector },
       () => {
         providerCalled = true;
@@ -188,13 +192,19 @@ async function openAndSend(
 }
 
 async function issueClaim(asked: AskedClaim): Promise<string> {
-  const sender = await readAuthSender(asked.tenantId);
+  const sender = await readNamedSender(asked.tenantId);
 
-  if (!sender) {
+  if (!sender?.organization) {
     return "no-sender";
   }
 
-  if (!(await takeLinkIssuance(signInAccountKey(asked.email), asked.address))) {
+  const { organization } = sender;
+
+  if (
+    !(await takeLinkIssuance(
+      ...issuanceLimitKeys(asked.addressTenantId, asked.email, asked.address),
+    ))
+  ) {
     return "limited";
   }
 
@@ -208,19 +218,25 @@ async function issueClaim(asked: AskedClaim): Promise<string> {
     return "suppressed";
   }
 
-  const lease = await takeLinkIssuanceLease(asked.email);
+  const leaseKey = issuanceLeaseKey(
+    "donor_account",
+    asked.tenantId,
+    asked.email,
+  );
+
+  const lease = await takeLinkIssuanceLease(leaseKey);
 
   if (!lease) {
     return "leased";
   }
 
   try {
-    return await openAndSend(asked, sender, () =>
-      extendLinkIssuanceLease(asked.email, lease, SEND_LEASE_SECONDS),
+    return await openAndSend(asked, organization, () =>
+      extendLinkIssuanceLease(leaseKey, lease, SEND_LEASE_SECONDS),
     );
   } finally {
     try {
-      await releaseLinkIssuanceLease(asked.email, lease);
+      await releaseLinkIssuanceLease(leaseKey, lease);
     } catch {
       console.error(`[auth] ${KIND}_lease_not_released`);
     }
@@ -277,7 +293,7 @@ export async function requestAccountClaim(
     return noStoreJson(CLAIM_SIGN_IN, 401);
   }
 
-  const entry = await readEntrySite(request);
+  const entry = await readRegistrationSite(request);
 
   if (!entry) {
     return noStoreJson(CLAIM_NO_SITE, 409);
@@ -297,6 +313,7 @@ export async function requestAccountClaim(
     tenantId: entry.tenantId,
     siteId: entry.siteId,
     address,
+    addressTenantId: accountTenantIdOf(readAccountTenantState(request.headers)),
     basePath: isServeUnderPathsEnabled() ? appBasePath() : "",
   };
 
@@ -317,7 +334,7 @@ export async function readClaimPageState(
     return "signed_out";
   }
 
-  const entry = await readEntrySite(
+  const entry = await readRegistrationSite(
     new Request("http://localhost/auth/claim", { headers }),
   );
 
@@ -325,17 +342,7 @@ export async function readClaimPageState(
     return "no_site";
   }
 
-  const { data, error } = await session
-    .rpc("account_claim_status", { p_tenant_id: entry.tenantId })
-    .setHeader(TENANT_HEADER, entry.tenantId);
-
-  if (error || !Array.isArray(data)) {
-    return "claim";
-  }
-
-  return data.some(
-    (row: { status?: unknown } | null) => row?.status === "verified",
-  )
+  return (await historyIsConnected(entry.tenantId, session))
     ? "linked"
     : "claim";
 }

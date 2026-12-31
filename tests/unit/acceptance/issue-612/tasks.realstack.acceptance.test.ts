@@ -267,6 +267,94 @@ describe.skipIf(!ADMIN_URL)("AL-612 CRM task queue reader", () => {
       }
     }));
 
+  it("selects only the newest authorized attention item per task without leaking restricted or member_care items", () =>
+    setup(async () => {
+      const mixedFinanceTask = await seedTask({
+        issueType: "receipt_failed",
+        sourceModule: "contribution_operations",
+        attention: {
+          summary: "Older safe receipt follow-up.",
+          lastSeenAt: "2026-06-01T10:00:00Z",
+        },
+      });
+
+      await db.query(
+        `insert into public.mission_control_attention_items
+           (tenant_id, task_id, dedupe_key, issue_type, urgency, status, summary, last_seen_at)
+         values ($1, $2, $3, 'payment_dispute', 'critical', 'open', 'Newer restricted finance dispute.', '2026-06-01T12:00:00Z')`,
+        [
+          id.organization,
+          mixedFinanceTask,
+          `al612:dispute:${mixedFinanceTask}`,
+        ],
+      );
+
+      const mixedCareTask = await seedTask({
+        issueType: "receipt_failed",
+        sourceModule: "contribution_operations",
+        attention: {
+          summary: "Older safe receipt alongside care.",
+          lastSeenAt: "2026-06-01T10:00:00Z",
+        },
+      });
+
+      await db.query(
+        `insert into public.mission_control_attention_items
+           (tenant_id, task_id, dedupe_key, issue_type, urgency, status, summary, last_seen_at)
+         values ($1, $2, $3, 'member_care_follow_up', 'high', 'open', 'Newer private member care note.', '2026-06-01T12:00:00Z')`,
+        [id.organization, mixedCareTask, `al612:care:${mixedCareTask}`],
+      );
+
+      const readSummary = (who: CallerName) =>
+        readAs(
+          who,
+          `select task_id, issue_type, summary
+             from public.crm_task_rows('${id.organization}')
+            where task_id in ('${mixedFinanceTask}', '${mixedCareTask}')
+            order by task_id`,
+        );
+
+      const expectedForFundraiser = [
+        {
+          task_id: mixedFinanceTask,
+          issue_type: "receipt_failed",
+          summary: "Older safe receipt follow-up.",
+        },
+        {
+          task_id: mixedCareTask,
+          issue_type: "receipt_failed",
+          summary: "Older safe receipt alongside care.",
+        },
+      ].toSorted((a, b) => a.task_id.localeCompare(b.task_id));
+
+      for (const who of ["fundraiser", "care"] as const) {
+        const rows = await readSummary(who);
+        expect(rows).toEqual(expectedForFundraiser);
+        const text = JSON.stringify(rows);
+        expect(text).not.toContain("Newer restricted finance dispute.");
+        expect(text).not.toContain("Newer private member care note.");
+      }
+
+      const financeRows = await readSummary("finance");
+      expect(financeRows).toEqual(
+        [
+          {
+            task_id: mixedFinanceTask,
+            issue_type: "payment_dispute",
+            summary: "Newer restricted finance dispute.",
+          },
+          {
+            task_id: mixedCareTask,
+            issue_type: "receipt_failed",
+            summary: "Older safe receipt alongside care.",
+          },
+        ].toSorted((a, b) => a.task_id.localeCompare(b.task_id)),
+      );
+      expect(JSON.stringify(financeRows)).not.toContain(
+        "Newer private member care note.",
+      );
+    }));
+
   it("excludes unprojected tasks, raw descriptions, details payloads, retired items, synthetic items, closed rows, and member_care", () =>
     setup(async () => {
       const safeTask = await seedTask({

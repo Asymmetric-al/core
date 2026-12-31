@@ -88,6 +88,17 @@ export async function settleSignInAttempt(
   });
 }
 
+export async function settleSignInQuietly(
+  reservation: SignInReservation,
+  outcome: SignInOutcome,
+): Promise<void> {
+  try {
+    await settleSignInAttempt(reservation, outcome);
+  } catch {
+    console.error("[auth] sign_in_release_failed");
+  }
+}
+
 export async function clearSignInAccount(account: string): Promise<void> {
   await callLimits("clear_sign_in_account", { p_account: account });
 }

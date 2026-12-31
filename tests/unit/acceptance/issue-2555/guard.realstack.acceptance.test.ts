@@ -171,10 +171,19 @@ describe.skipIf(!ADMIN_URL)("#2555 the guard of the sweep", () => {
       await expect(sweeps.run(event)).resolves.toMatchObject({
         next: "dispatched",
       });
+      const [upload] = sweeps.eventsOf(world.A);
+
+      if (!upload) {
+        throw new Error("Missing upload page");
+      }
+
+      await expect(sweeps.run(upload)).resolves.toMatchObject({
+        next: "dispatched",
+      });
       const [last] = sweeps.eventsOf(world.A);
 
       if (!last) {
-        throw new Error("Missing upload page");
+        throw new Error("Missing correction values page");
       }
 
       await expect(sweeps.run(last)).rejects.toThrow(/./);
@@ -243,15 +252,28 @@ describe.skipIf(!ADMIN_URL)("#2555 the guard of the sweep", () => {
 
       sweeps.calls.length = 0;
       await sweeps.run(event);
+      const [upload] = sweeps.eventsOf(world.A);
+
+      if (!upload) {
+        throw new Error("Missing upload page");
+      }
+
+      await expect(sweeps.run(upload)).resolves.toMatchObject({
+        next: "dispatched",
+      });
       const [last] = sweeps.eventsOf(world.A);
 
       if (!last) {
-        throw new Error("Missing upload page");
+        throw new Error("Missing correction values page");
       }
 
       await sweeps.run(last);
 
       expect(sweeps.calls).toEqual([
+        "claim_workflow_chunk",
+        "report_import_sweep_page",
+        "complete_workflow_chunk",
+        "record_workflow_dispatch_outcome",
         "claim_workflow_chunk",
         "report_import_sweep_page",
         "complete_workflow_chunk",
@@ -278,7 +300,7 @@ describe.skipIf(!ADMIN_URL)("#2555 the guard of the sweep", () => {
       );
       const outcomes = await sweeps.sweep();
 
-      expect(outcomes).toHaveLength(4);
+      expect(outcomes).toHaveLength(5);
       await expect(runsOf(db, world.A)).resolves.toMatchObject([
         { state: "finished", seen_count: 122 },
       ]);
@@ -350,10 +372,10 @@ describe.skipIf(!ADMIN_URL)("#2555 the guard of the sweep", () => {
            from pg_class c join pg_attribute a on a.attrelid = c.oid and not a.attisdropped
           where c.relkind in ('r', 'p') and a.attname = 'retention_class'
             and a.atttypid = 'public.imports_migration_retention_class'::regtype
-            and not exists (
+            and (c.relname = 'imports_migration_plan_edits' or not exists (
               select from pg_constraint k
                where k.conrelid = c.oid and k.contype = 'c' and k.conkey = array[a.attnum]
-                 and pg_get_constraintdef(k.oid) ~ '^CHECK \\(\\(retention_class = ''run_evidence''::(public\\.)?imports_migration_retention_class\\)\\)$')
+                 and pg_get_constraintdef(k.oid) ~ '^CHECK \\(\\(retention_class = ''run_evidence''::(public\\.)?imports_migration_retention_class\\)\\)$'))
           order by 1`,
       );
 
@@ -425,11 +447,11 @@ describe.skipIf(!ADMIN_URL)("#2555 the guard of the sweep", () => {
       ).resolves.toEqual([]);
     });
 
-    it("would find a table that has a source of its own and still holds on to an import", async () => {
+    it("would find a table that has a source of its own and still holds on to a mapping", async () => {
       await db.query(`
         create table public.acc2555_uploads (
-          tenant_id uuid, environment text, import_id uuid,
-          foreign key (tenant_id, environment, import_id) references ${T("imports")} (tenant_id, environment, id) on delete restrict);
+          tenant_id uuid, environment text, import_id uuid, version integer,
+          foreign key (tenant_id, environment, import_id, version) references ${T("mapping_versions")} (tenant_id, environment, import_id, version) on delete restrict);
         alter function tenant_guard.sweep_sources() rename to acc2555_sources;
         create function tenant_guard.sweep_sources()
         returns table (source text, place integer, cadence text,
@@ -446,9 +468,22 @@ describe.skipIf(!ADMIN_URL)("#2555 the guard of the sweep", () => {
       ]);
     });
 
+    const withEdit = async (id: string) => {
+      await db.query(
+        `with edit as (
+           insert into ${T("plan_edits")} (tenant_id,environment,import_id,revision,row_number,column_number,file_id,plan_revision,edit_kind,actor_id,operation_id,retention_class)
+           select tenant_id,environment,id,revision,2,2,file_id,plan_revision,'fix',gen_random_uuid(),gen_random_uuid(),'run_evidence'
+             from ${T("imports")} where id=$1 returning *
+         ) insert into ${T("plan_edit_values")}
+           select tenant_id,environment,import_id,revision,row_number,column_number,'','Reyes','digest','plan_edit_cell_values' from edit`,
+        [id],
+      );
+    };
+
     const draftWithEverything = async () => {
-      const { world } = await setup();
+      const { world, sweeps } = await setup();
       const { id } = await toReview(stage(world), peopleFile(2), 1);
+      await withEdit(id);
       await db.query(
         `insert into ${T("plan_decisions")} (tenant_id, environment, import_id, plan_revision, row_number, revision, choice, reason_code, actor_id, operation_id, retention_class)
          select tenant_id, environment, import_id, plan_revision, row_number, 1, 'leave_out', 'not_needed', gen_random_uuid(), gen_random_uuid(), 'run_staging'
@@ -463,6 +498,12 @@ describe.skipIf(!ADMIN_URL)("#2555 the guard of the sweep", () => {
           [id],
         );
       });
+
+      await age(db, id, 15);
+      await sweeps.sweep();
+      await expect(
+        countOf(db, T("imports"), "id = $1 and status = 'discarded'", [id]),
+      ).resolves.toBe(1);
 
       return { tenantId: world.A, id };
     };
@@ -481,6 +522,16 @@ describe.skipIf(!ADMIN_URL)("#2555 the guard of the sweep", () => {
     const FULL_ARTIFACTS = new Map([
       ["imports", draftWithEverything],
       ["uploads", fullUpload],
+      [
+        "plan_edit_values",
+        async () => {
+          const { world } = await setup();
+          const { id } = await finishedImport(world);
+          await withEdit(id);
+
+          return { tenantId: world.A, id };
+        },
+      ],
     ]);
 
     const deletions = async () => {
@@ -589,6 +640,11 @@ describe.skipIf(!ADMIN_URL)("#2555 the guard of the sweep", () => {
                       'private.guard_imports_migration_upload()'::regprocedure,
                       'private.forget_imports_migration_file_content()'::regprocedure,
                       'tenant_guard.import_file_read_open(uuid, uuid, integer)'::regprocedure,
+                      'private.remove_discarded_import_file(uuid, text, uuid, text)'::regprocedure,
+                      'tenant_guard.delete_sweep_piece(uuid, text, uuid, integer)'::regprocedure,
+                      'tenant_guard.delete_import_sweep_artifact(uuid, uuid, bigint, text, uuid, integer)'::regprocedure,
+                      'tenant_guard.report_import_sweep_page(uuid, uuid, bigint)'::regprocedure,
+                      'tenant_guard.draft_discard_due(public.imports_migration_imports)'::regprocedure,
                       'tenant_guard.import_draft_file_in_use(uuid, uuid, uuid)'::regprocedure,
                       'tenant_guard.list_upload_artifacts(uuid, uuid, integer, uuid)'::regprocedure,
                       'tenant_guard.import_still_files_duplicates(uuid, uuid)'::regprocedure,

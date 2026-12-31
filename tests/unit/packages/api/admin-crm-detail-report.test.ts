@@ -1576,7 +1576,7 @@ describe("Phase 5 CRM donor detail and reports", () => {
     },
   );
 
-  it("keeps the staged receipt status when the Hub reader has no answer for a gift", async () => {
+  it("says Unavailable, never the staged receipt status, when the Hub reader has no answer for a gift", async () => {
     const detail = await getAdminCrmDonorDetail({
       assignment: staffAssignment("tenant-1"),
       donorId: "donor-1",
@@ -1585,7 +1585,7 @@ describe("Phase 5 CRM donor detail and reports", () => {
       tenantId: "tenant-1",
     });
 
-    expect(detail.giftHistory[0]?.receiptStatus).toBe("sent");
+    expect(detail.giftHistory[0]?.receiptStatus).toBe("unavailable");
   });
 
   it("exposes historical provider record ids only to provider operators", async () => {
@@ -1749,6 +1749,61 @@ describe("Phase 5 CRM donor detail and reports", () => {
       ],
     } satisfies Record<string, Row[]>;
   }
+
+  it("marks only the gifts currently anonymous on the staff record", async () => {
+    const online = postedOnlineGift({ is_anonymous: false });
+    const imported = importedGift("posted-import");
+    const [donation] = baseTables.donations;
+    assert.isDefined(donation);
+
+    const detail = await getAdminCrmDonorDetail({
+      assignment: staffAssignment("tenant-1"),
+      donorId: "donor-1",
+      isTenantAdministrator: false,
+      tenantId: "tenant-1",
+      sessionClient: createSupabaseFixture({
+        ...online,
+        donations: [
+          ...online.donations,
+          {
+            ...donation,
+            id: "waiting",
+            intake_format: "line_based",
+            is_anonymous: true,
+          },
+          {
+            ...donation,
+            id: "older",
+            intake_format: "legacy_header",
+            is_anonymous: true,
+          },
+          {
+            ...donation,
+            id: "named",
+            intake_format: "legacy_header",
+            is_anonymous: false,
+          },
+        ],
+        posted_gifts: [...online.posted_gifts, ...imported.posted_gifts],
+        posted_gift_effective_lines: [
+          ...online.posted_gift_effective_lines,
+          ...imported.posted_gift_effective_lines,
+        ].map((line) => ({ ...line, is_anonymous: true })),
+      }).sessionClient,
+    });
+
+    expect(
+      Object.fromEntries(
+        detail.giftHistory.map((row) => [row.id, row.isAnonymous === true]),
+      ),
+    ).toEqual({
+      "donation-online": true,
+      "posted-import": true,
+      waiting: true,
+      older: true,
+      named: false,
+    });
+  });
 
   it("lists a posted online gift once, as its contribution", async () => {
     const detail = await getAdminCrmDonorDetail({

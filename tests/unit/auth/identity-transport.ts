@@ -37,6 +37,9 @@ type Handlers = Partial<
     | "extendLinkIssuanceLease"
     | "releaseLinkIssuanceLease"
     | "readSoleRecoveryAssignment"
+    | "readOrganizationAccount"
+    | "readOrganizationAccountSite"
+    | "readDonorAccountAddresses"
     | "admitLinkRecipient"
     | "issueProtectedLink"
     | "issueRegistrationLink"
@@ -54,6 +57,7 @@ type Handlers = Partial<
     | "readProtectedLinkOrigin"
     | "readProtectedLanding"
     | "pressProtectedLink"
+    | "redeemSignIn"
     | "openProtectedLanding"
     | "confirmProtectedLanding"
     | "consumeProtectedLanding"
@@ -163,6 +167,37 @@ async function answer(name: string, body: unknown, db: Handlers) {
       return row === null
         ? []
         : [{ membership_id: row.membershipId, tenant_id: row.tenantId }];
+    }
+
+    case "organization_account_membership": {
+      const args = z
+        .strictObject({ p_tenant_id: text, p_email: text })
+        .parse(body);
+
+      assert.isDefined(db.readOrganizationAccount);
+
+      return await db.readOrganizationAccount(args.p_tenant_id, args.p_email);
+    }
+
+    case "organization_account_site": {
+      const args = z.strictObject({ p_tenant_id: text }).parse(body);
+      assert.isDefined(db.readOrganizationAccountSite);
+
+      return await db.readOrganizationAccountSite(args.p_tenant_id);
+    }
+
+    case "donor_account_addresses": {
+      const args = z.strictObject({ p_email: text }).parse(body);
+      assert.isDefined(db.readDonorAccountAddresses);
+      const places = await db.readDonorAccountAddresses(args.p_email);
+
+      return places.map((place) => ({
+        tenant_id: place.tenantId,
+        membership_id: place.membershipId,
+        user_id: place.userId,
+        email: place.email,
+        host: place.host,
+      }));
     }
 
     case "admit_site_link_recipient":
@@ -423,6 +458,27 @@ async function answer(name: string, body: unknown, db: Handlers) {
       return row === null
         ? []
         : [{ tenant_id: row.tenantId, host: row.host, surface: row.surface }];
+    }
+
+    case "redeem_sign_in": {
+      const args = z
+        .strictObject({
+          p_expected_tenant_id: text,
+          p_selector: text,
+          p_verifier_digest: bytea,
+          p_code_digest: z.null(),
+          p_landing_digest: bytea.nullable(),
+        })
+        .parse(body);
+
+      assert.isDefined(db.redeemSignIn);
+
+      return await db.redeemSignIn({
+        tenantId: args.p_expected_tenant_id,
+        selector: args.p_selector,
+        proof: { verifierDigest: args.p_verifier_digest },
+        landingDigest: args.p_landing_digest,
+      });
     }
 
     case "press_protected_link": {

@@ -35,6 +35,7 @@ export type CustodyVerdict =
 export const PEOPLE_FIELD_KINDS = [
   "text",
   "date",
+  "option",
   "yes_no",
   "source_id",
   "email",
@@ -57,6 +58,13 @@ export interface PeopleField extends ImportTargetField {
   readonly kind: PeopleFieldKind;
   readonly label: string;
   readonly required: boolean;
+  readonly options?: {
+    readonly allowsOpenValues: boolean;
+    readonly choices: readonly {
+      readonly id: string;
+      readonly label: string;
+    }[];
+  };
   readonly partOf?: string | undefined;
 }
 
@@ -163,6 +171,10 @@ export interface PersonFilledIn extends BoundWrite {
   readonly additions: readonly PersonAddition[];
 }
 
+export interface PersonWithReplacements extends PersonFilledIn {
+  readonly replacements: readonly [PersonValue, ...PersonValue[]];
+}
+
 export const ADDITION_RESULTS = [
   "added",
   "added_not_main",
@@ -173,13 +185,17 @@ export const ADDITION_RESULTS = [
 
 export type AdditionResult = (typeof ADDITION_RESULTS)[number];
 
-export type FillInAnswer =
+export const FIELD_RESULTS = [...ADDITION_RESULTS, "replaced"] as const;
+
+export type FieldResult = (typeof FIELD_RESULTS)[number];
+
+export type FillInAnswer<Result extends FieldResult = AdditionResult> =
   | {
       readonly outcome: "answered";
       readonly bindingSaved: boolean;
       readonly fields: readonly {
         readonly field: string;
-        readonly did: AdditionResult | PersonRefusal;
+        readonly did: Result | PersonRefusal;
       }[];
     }
   | { readonly outcome: "refused"; readonly code: PersonRefusal }
@@ -255,7 +271,7 @@ export type MatchAnswer =
       readonly reason: MatchReason;
       readonly by?: "source_id" | undefined;
       readonly record?: RecordVersion | undefined;
-      readonly fitted?: readonly string[] | undefined;
+      readonly fitted?: readonly RecordVersion[] | undefined;
     }
   | { readonly match: "left_out" };
 
@@ -282,14 +298,20 @@ export interface PersonToValidate {
   readonly row: number;
   readonly values: readonly PersonValue[];
   readonly record?: RecordVersion | undefined;
+  readonly replace?: readonly string[] | undefined;
   readonly separateFrom?: readonly string[] | undefined;
 }
 
 export type FieldChange =
-  | { readonly field: string; readonly kept: true }
+  | {
+      readonly field: string;
+      readonly kept: true;
+      readonly alreadyRestricted?: true | undefined;
+    }
   | {
       readonly field: string;
       readonly kept: false;
+      readonly replaces?: true | undefined;
       readonly result: string;
     };
 
@@ -297,6 +319,7 @@ export type ValidationAnswer =
   | {
       readonly outcome: "accepted";
       readonly changes: readonly FieldChange[];
+      readonly existingRestrictions?: readonly string[] | undefined;
       readonly leftOut?: readonly string[] | undefined;
     }
   | { readonly outcome: "refused"; readonly fields: readonly string[] };
@@ -382,9 +405,11 @@ export type FoundWrite =
   | {
       readonly outcome: "written";
       readonly personId: string;
+      readonly leftOut?: readonly string[] | undefined;
       readonly bindingSaved?: boolean | undefined;
       readonly requested: number;
-      readonly did: readonly (AdditionResult | PersonRefusal)[];
+      readonly fieldKeys?: readonly string[] | undefined;
+      readonly did: readonly (FieldResult | PersonRefusal)[];
     }
   | { readonly outcome: "not_written" }
   | { readonly outcome: "unknown" };
@@ -431,6 +456,9 @@ export interface ImportOwners {
     matches: readonly RestrictedMatch[],
   ) => Promise<readonly ("already_counted" | "counted")[]>;
   readonly addPerson: (person: ImportedPerson) => Promise<PersonAnswer>;
+  readonly replacePersonFields: (
+    person: PersonWithReplacements,
+  ) => Promise<FillInAnswer<FieldResult>>;
   readonly fillInPerson: (person: PersonFilledIn) => Promise<FillInAnswer>;
   readonly restrictPerson: (
     person: PersonRestricted,

@@ -40,7 +40,7 @@ import {
   createAsStaff,
   createImported,
   DONORS,
-  grantImportsRun,
+  handOut,
   IMPORTS,
   OUTCOMES,
   PARTIES,
@@ -773,7 +773,11 @@ describe.skipIf(!ADMIN_URL)("#620 one command creates a person", () => {
         await expect(
           createImportedPerson({
             client,
-            tenantId: world.A,
+            fence: {
+              dispatchRequestId: running.request,
+              fencingToken: running.token,
+              planRevision: 1,
+            },
             actingProfileId: world.personOf(world.A),
             importId: id,
             row: row?.row ?? 0,
@@ -845,7 +849,7 @@ describe.skipIf(!ADMIN_URL)("#620 one command creates a person", () => {
         "is of a finished import",
         "import_not_running",
         IMPORTS,
-        "status = 'done', written_count = new_count, finished_at = now()",
+        "status = 'done', writing_token = null, written_count = new_count, finished_at = now()",
       ],
     ])("adds nobody for a row that %s", async (_, outcome, table, change) => {
       const running = await runningImport(db, 1);
@@ -896,8 +900,8 @@ describe.skipIf(!ADMIN_URL)("#620 one command creates a person", () => {
       const unknown = { data: { outcome: "unknown_anchor" } };
 
       for (const asked of [
-        { tenant: running.world.B },
-        { tenant: null },
+        { request: randomUUID() },
+        { request: null },
         { importId: randomUUID() },
       ]) {
         await expect(createImported(db, running, asked)).resolves.toEqual(
@@ -1214,7 +1218,7 @@ describe.skipIf(!ADMIN_URL)("#620 one command creates a person", () => {
             where has_table_privilege(r, t, 'select, insert, update, delete, truncate')
            union all
            select r, p.oid::regprocedure::text from unnest(array['anon', 'authenticated', 'service_role']) r,
-                  pg_proc p where p.proname in ('create_crm_person', 'create_imported_person', 'create_person',
+                  pg_proc p where p.proname in ('create_crm_person', 'create_imported_person', 'write_imported_person', 'create_person',
                     'person_values', 'person_receipt_answer', 'crm_person_state', 'insert_crm_donor',
                     'crm_person_values', 'crm_typed_email', 'crm_people_at_email', 'crm_surviving_people',
                     'crm_address_now', 'crm_separation_digest', 'guard_crm_person_receipt',
@@ -1225,8 +1229,8 @@ describe.skipIf(!ADMIN_URL)("#620 one command creates a person", () => {
       expect(found).toEqual([
         "authenticated create_crm_person(uuid,uuid,jsonb)",
         "authenticated tenant_guard.create_crm_person(uuid,uuid,jsonb)",
-        "service_role create_imported_person(uuid,uuid,integer,uuid,jsonb,uuid[])",
-        "service_role tenant_guard.create_imported_person(uuid,uuid,integer,uuid,jsonb,uuid[])",
+        "service_role tenant_guard.write_imported_person(uuid,uuid,bigint,uuid,integer,integer,uuid,jsonb,uuid[])",
+        "service_role write_imported_person(uuid,bigint,uuid,integer,integer,uuid,jsonb,uuid[])",
       ]);
     });
 
@@ -1336,8 +1340,8 @@ describe.skipIf(!ADMIN_URL)("#620 two callers at once", () => {
     ["one operation", true],
   ])("with %s they make one person", async (_, same) => {
     const members = [
-      await addMember(db, tenant, { admin: true }),
-      await addMember(db, tenant, { admin: true }),
+      await addMember(db, tenant, { admin: true, dataTools: false }),
+      await addMember(db, tenant, { admin: true, dataTools: false }),
     ];
 
     const [one, two] = members;
@@ -1378,7 +1382,11 @@ describe.skipIf(!ADMIN_URL)("#620 two callers at once", () => {
   });
 
   it("a member whose assignment ends first adds nobody", async () => {
-    const member = await addMember(db, tenant, { admin: true });
+    const member = await addMember(db, tenant, {
+      admin: true,
+      dataTools: false,
+    });
+
     users.push(member.user);
     const before = await countsOf(db, tenant);
     const isBlocked = await blocked(other);
@@ -1438,13 +1446,7 @@ describe.skipIf(!ADMIN_URL)("#620 a late worker of an import", () => {
     worlds.push(world);
 
     const running = await claimedImport(db, world, 1);
-
-    await expect(
-      world.work.rpc("read_import_chunk", {
-        p_dispatch_request_id: running.request,
-        p_fencing_token: running.token,
-      }),
-    ).resolves.toMatchObject({ data: { outcome: "found" } });
+    await handOut(world, running);
 
     return running;
   };
@@ -1497,7 +1499,6 @@ describe.skipIf(!ADMIN_URL)("#620 a late worker of an import", () => {
     const isWaiting = await waitsFor(recorder);
 
     await late.query("begin");
-    await grantImportsRun(late);
     personOf(await createImported(late, running));
 
     const recording = recordNotAdded(running);
@@ -1512,7 +1513,6 @@ describe.skipIf(!ADMIN_URL)("#620 a late worker of an import", () => {
     const isWaiting = await waitsFor(late);
 
     await late.query("begin");
-    await grantImportsRun(late);
     await expect(recordNotAdded(running)).resolves.toMatchObject(ENDED);
 
     const creating = createImported(late, running);
@@ -1531,7 +1531,6 @@ describe.skipIf(!ADMIN_URL)("#620 a late worker of an import", () => {
     const running = await claimed();
 
     await late.query("begin isolation level repeatable read");
-    await grantImportsRun(late);
     await expect(createImported(late, running)).resolves.toEqual({
       code: "25001",
       message: "read_committed_required",

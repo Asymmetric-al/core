@@ -1,4 +1,4 @@
-import { Locked } from "payload";
+import { Forbidden, Locked } from "payload";
 import { z } from "zod";
 
 import {
@@ -7,8 +7,16 @@ import {
   isPlainObject,
   isString,
 } from "../../../lib/value-guards";
+import { isWebStudioUnavailable } from "../auth/web-studio-refusal";
+import { articleRefusals, isPageFamily } from "../page-family";
 import { isServicePortRequest } from "../ports/service-port";
-import { openCoreSession, readFund, readMissionary } from "./core-session";
+import { availableStarterFamilies } from "../starters";
+import {
+  TEMPLATE_UNAVAILABLE,
+  openCoreSession,
+  readFund,
+  readMissionary,
+} from "./core-session";
 import { CANONICAL_UUID, idOf } from "./reference-guard";
 
 import type { JsonBodyValue } from "../../../lib/value-guards";
@@ -20,9 +28,7 @@ import type {
   PayloadRequest,
 } from "payload";
 
-export const PAGE_FAMILIES = ["standard", "missionary", "project"] as const;
-
-export type PageFamily = (typeof PAGE_FAMILIES)[number];
+export { PAGE_FAMILIES, type PageFamily } from "../page-family";
 
 const NO_SESSION =
   "Web Studio needs your signed-in session to check this reference. Sign in again and retry.";
@@ -72,10 +78,6 @@ function isRestoreAsDraft(req: PayloadRequest): boolean {
 
 function isDraftWrite(req: PayloadRequest): boolean {
   return req.context[DRAFT_WRITE_KEY] === true;
-}
-
-function isPageFamily(value: JsonBodyValue): value is PageFamily {
-  return PAGE_FAMILIES.some((entry) => entry === value);
 }
 
 export const refusePublishedStatus: DocumentRule = ({ data, req }) =>
@@ -271,7 +273,7 @@ export const pageKeepsFamilyRule: DocumentRule = ({
   operation,
   originalDoc,
 }) =>
-  operation === "update" &&
+  (operation === "update" || originalDoc?.family !== undefined) &&
   data.family !== undefined &&
   data.family !== originalDoc?.family
     ? [
@@ -308,6 +310,28 @@ export const pageFamilyRule: DocumentRule = async ({
 
   if (!isPageFamily(family)) {
     return [{ path: "family", message: "Choose a page family." }];
+  }
+
+  if (family === "article") {
+    refusals.push(...articleRefusals(merged));
+  } else if (isSet(merged.articleDate)) {
+    refusals.push({
+      path: "articleDate",
+      message: "Only articles can have an article date.",
+    });
+  }
+
+  for (const path of ["templateKey", "templateVersion", "templateDigest"]) {
+    if (
+      (operation === "update" || originalDoc?.family !== undefined) &&
+      merged[path] !== originalDoc?.[path] &&
+      (isSet(merged[path]) || isSet(originalDoc?.[path]))
+    ) {
+      refusals.push({
+        path,
+        message: "The starting template cannot be changed.",
+      });
+    }
   }
 
   const needs = {
@@ -357,7 +381,15 @@ export const pageFamilyRule: DocumentRule = async ({
   const session = await openCoreSession(req);
 
   if (!session) {
+    if (isWebStudioUnavailable(req)) {
+      throw new Forbidden(req.t);
+    }
+
     return checks.map((path) => ({ path, message: NO_SESSION }));
+  }
+
+  if (!(await availableStarterFamilies(req.payload)).includes(family)) {
+    return checks.map((path) => ({ path, message: TEMPLATE_UNAVAILABLE }));
   }
 
   if (checks.includes("missionaryId") && isString(missionaryId)) {

@@ -19,8 +19,9 @@ import {
 import { z } from "zod";
 
 import { IN_MIGRATE_JOB } from "../../helpers/migrate-jobs";
-import { asService, call } from "../issue-2547/database-world";
+import { asService, asServiceWithin, call } from "../issue-2547/database-world";
 import { claimArgs, dataOf } from "../issue-2547/harness";
+import { giveImportRights } from "../issue-2543/import-rights";
 import type { Arguments } from "../issue-2552/harness";
 import { age, editing, sweeping } from "../issue-2555/sweep-world";
 import {
@@ -44,16 +45,53 @@ import {
   removeWorld,
 } from "../issue-2557/real-world";
 import type { Member, RealWorld } from "../issue-2557/real-world";
-import { pendingDataTools } from "../shared/data-tools-commands";
+import { stepsAfter } from "../issue-2674/harness";
 
 const ADMIN_URL = process.env.TENANT_GUARD_IT_ADMIN_DATABASE_URL ?? "";
 
 const UPLOADS = "public.imports_migration_uploads";
 const ROLLBACK = "rollback_20270357366599_al2558_import_files.sql";
 const FORWARD = "20270357366599_al2558_import_files.sql";
+
+const beforeRights = [
+  "cancel_data_import_upload(uuid,uuid,uuid)",
+  "confirm_data_import(uuid,uuid,uuid,integer,integer,boolean,jsonb,jsonb)",
+  "confirm_data_import_file_encoding(uuid,uuid,uuid)",
+  "count_data_import_people(uuid,uuid,jsonb)",
+  "end_data_import(uuid,uuid,uuid,text)",
+  "finish_data_import_plan(uuid,uuid,uuid,integer)",
+  "finish_data_import_upload(uuid,uuid,uuid,text,text)",
+  "list_import_legal_holds(uuid)",
+  "list_imports_source_namespaces(uuid)",
+  "open_data_import_plan(uuid,uuid,uuid,integer,text)",
+  "place_import_legal_hold(uuid,uuid,text,uuid,text,date)",
+  "read_data_import(uuid,uuid)",
+  "read_data_import_file(uuid,uuid)",
+  "read_data_import_first_rows(uuid,uuid,uuid,integer)",
+  "read_data_import_header(uuid,uuid,uuid,integer,integer)",
+  "read_data_import_outcomes(uuid,uuid,text,integer,integer)",
+  "read_data_import_plan(uuid,uuid,integer)",
+  "read_data_import_problems(uuid,uuid,integer,integer)",
+  "read_data_imports(uuid,boolean,text,text,uuid,date,date,integer,integer)",
+  "read_imports_source_namespace(uuid,uuid)",
+  "read_imports_switches(uuid)",
+  "record_data_import_columns(uuid,uuid,uuid,integer,integer,text,text,jsonb,boolean,uuid)",
+  "record_data_import_file(uuid,uuid,uuid,integer,uuid,text,text,bigint)",
+  "record_data_import_upload_part(uuid,uuid,uuid,bigint,bigint)",
+  "register_imports_source_namespace(uuid,text,text,text)",
+  "release_import_legal_hold(uuid,uuid,uuid,text)",
+  "request_data_import_file_read(uuid,uuid,uuid,integer,uuid,integer,text,integer)",
+  "request_data_import_plan(uuid,uuid,uuid,integer)",
+  "stage_data_import_rows(uuid,uuid,integer,integer,jsonb)",
+  "start_data_import(uuid,uuid,text)",
+  "start_data_import_upload(uuid,uuid,uuid,integer,text,text,bigint,text,text)",
+];
+
+const CORRECTIONS = "20270357366709_al2567_plan_edits.sql";
 const LATER = "20270357366678_al2564_xlsx_files.sql";
 
 const DIGEST = "a".repeat(64);
+const ANY_ID = /[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}/gu;
 const OTHER_DIGEST = "b".repeat(64);
 
 const STATES = [
@@ -383,6 +421,33 @@ describe.skipIf(!ADMIN_URL)(
       }
     });
 
+    it("cancels the first unfinished upload on discard and keeps its original 24 hours", async () => {
+      const { member, importId } = await opened();
+      const session = await startIn(ask, member, importId);
+      const before = await rowOf(session.p_upload_id);
+
+      await expect(
+        ask(member, "discard_data_import", {
+          p_import_id: importId,
+          p_operation_id: randomUUID(),
+          p_expected_revision: 1,
+        }),
+      ).resolves.toMatchObject({ outcome: "recorded" });
+
+      const stopped = await rowOf(session.p_upload_id);
+
+      expect(stopped).toMatchObject({
+        state: "cancelled",
+        file_name: null,
+        retention_class: "unfinished_upload",
+        started_at: before.started_at,
+      });
+      await expect(
+        ask(member, "record_data_import_upload_part", partArgs(session, 0, 10)),
+      ).resolves.toMatchObject({ outcome: "changed_elsewhere" });
+      await expect(rowOf(session.p_upload_id)).resolves.toEqual(stopped);
+    });
+
     it("stores no upload without its class, and none that does not start empty", async () => {
       const { member, importId, world } = await opened();
 
@@ -633,11 +698,10 @@ describe.skipIf(!ADMIN_URL)(
       expect(finished).toMatchObject({
         outcome: "recorded",
         import: { revision: 2 },
-        upload: {
-          state: "waiting",
-          retention_class: "import_file",
-          file_name: null,
-        },
+        upload: { state: "waiting", retention_class: "import_file" },
+      });
+      await expect(rowOf(session.p_upload_id)).resolves.toMatchObject({
+        file_name: null,
       });
       await expect(importOf(importId)).resolves.toMatchObject({
         status: "checking_file",
@@ -659,7 +723,11 @@ describe.skipIf(!ADMIN_URL)(
           actorId: world.personOf(world.A),
         },
       });
-      expect(JSON.stringify(row)).not.toMatch(/Bangkok|csv|aaaa/u);
+
+      const kept = JSON.stringify(row).replaceAll(ANY_ID, "");
+
+      expect(kept).not.toMatch(/Bangkok|csv/u);
+      expect(kept).not.toContain(DIGEST.slice(0, 4));
 
       await expect(
         ask(member, "finish_data_import_upload", { ...session, ...sealed }),
@@ -964,8 +1032,27 @@ describe.skipIf(!ADMIN_URL)(
           outcome: "found",
           tenant_id: world.A,
           judged: true,
-          previous: [],
-          header,
+          row_count: row === 1 ? 2 : null,
+        });
+
+        await expect(
+          asServiceWithin(db, "read_import_file_values", {
+            p_actor_user_id: member.user,
+            p_membership_id: member.assignment ?? null,
+            p_import_id: importId,
+            p_upload_id: session.p_upload_id ?? null,
+            p_part: "header",
+            p_header_row: row,
+            p_read_revision: 1,
+          }),
+        ).resolves.toEqual({
+          data: {
+            outcome: "found",
+            tenant_id: world.A,
+            judged: true,
+            previous: [],
+            header,
+          },
         });
       }
 
@@ -993,7 +1080,6 @@ describe.skipIf(!ADMIN_URL)(
       );
       await expect(headerOf(member, session, 1)).resolves.toMatchObject({
         judged: false,
-        header: null,
       });
     });
 
@@ -1090,7 +1176,7 @@ describe.skipIf(!ADMIN_URL)(
       },
     );
 
-    it("keeps the origin and the findings below each row internal", async () => {
+    it("keeps the origin, the file name and the findings below each row internal", async () => {
       const { member, importId } = await opened();
 
       const { upload } = await ask(
@@ -1103,11 +1189,13 @@ describe.skipIf(!ADMIN_URL)(
         header_reads: found,
         header_counts: counts,
         origin_import_id: origin,
+        file_name: name,
         ...told
       } = await rowOf(upload?.id);
 
       expect(origin).toBe(importId);
 
+      expect(name).toBe(startArgs(importId).p_file_name);
       expect(found).toBeNull();
       expect(counts).toBeNull();
       expect(Object.keys(upload ?? {}).toSorted()).toEqual(
@@ -1173,31 +1261,31 @@ describe.skipIf(!ADMIN_URL)(
       ).resolves.toBe(403);
 
       const { rows } = await db.query(
-        "select from public.imports_migration_imports where id = $1",
+        "select status, file_id from public.imports_migration_imports where id = $1",
         [draft.id],
       );
 
-      expect(rows).toEqual([]);
+      expect(rows).toEqual([{ status: "discarded", file_id: null }]);
       await expect(rowOf(fileId)).resolves.toEqual({
         ...before,
-        import_id: null,
+        import_id: draft.id,
         samples: null,
         header_reads: null,
         header_counts: null,
       });
       await expect(rowOf(open.p_upload_id)).resolves.toMatchObject({
-        import_id: null,
+        import_id: draft.id,
         state: "cancelled",
         file_name: null,
       });
       await expect(
         ask(member, "record_data_import_upload_part", partArgs(open, 0, 10)),
-      ).resolves.toEqual({ outcome: "not_found" });
+      ).resolves.toEqual({ outcome: "changed_elsewhere" });
       await expect(
         s.queries.readImport(s.caller(), draft.id),
       ).resolves.toMatchObject({
-        outcome: "refused",
-        code: "import_not_found",
+        outcome: "found",
+        status: { code: "discarded" },
       });
     });
 
@@ -1263,6 +1351,144 @@ describe.skipIf(!ADMIN_URL)(
       ).resolves.toBe("23514");
     });
 
+    it("answers no command with a file name for Prepare alone, first or repeated, and keeps the name stored", async () => {
+      const { world, member: manager, importId } = await opened();
+      const preparer = await addMember(db, world.A);
+      await giveImportRights(db, preparer.user, world.A, ["imports.prepare"]);
+      const said: string[] = [];
+      const named: string[] = [];
+
+      const tell = async (
+        name: string,
+        args: Arguments,
+        times = 1,
+      ): Promise<Answer> => {
+        const answer = await ask(preparer, name, args);
+        said.push(`${name} ${answer.outcome}`);
+
+        if (JSON.stringify(answer).includes("Bangkok")) {
+          named.push(`${name} ${answer.outcome}`);
+        }
+
+        return times === 1 ? answer : await tell(name, args, times - 1);
+      };
+
+      const uploadHere = async (revision: number) => {
+        const { upload } = await tell(
+          "start_data_import_upload",
+          startArgs(importId, { p_expected_revision: revision }),
+          2,
+        );
+
+        const session = {
+          p_import_id: importId,
+          p_upload_id: upload?.id ?? "",
+        };
+
+        await tell("record_data_import_upload_part", partArgs(session, 0, 10));
+
+        return session;
+      };
+
+      const { session, request } = await finishedIn(ask, manager, importId);
+      await tell("start_data_import", {
+        p_operation_id: importId,
+        p_kind: "people_import",
+      });
+      await read(world, request);
+      await tell("confirm_data_import_file_encoding", session, 2);
+
+      const again = await tell(
+        "request_data_import_file_read",
+        {
+          ...session,
+          p_operation_id: randomUUID(),
+          p_expected_revision: 3,
+          p_read_revision: 1,
+          p_separator: ";",
+        },
+        2,
+      );
+
+      await tell("request_data_import_file_read", {
+        ...session,
+        p_operation_id: randomUUID(),
+        p_expected_revision: 4,
+        p_read_revision: 2,
+        p_separator: null,
+      });
+      expect(again.import?.revision).toBe(4);
+
+      for (const [index, confirmed] of [false, true].entries()) {
+        await tell(
+          "record_data_import_columns",
+          {
+            p_operation_id: randomUUID(),
+            p_import_id: importId,
+            p_expected_revision: 4 + index,
+            p_header_row: 1,
+            p_separator: ";",
+            p_text_encoding: null,
+            p_columns: [],
+            p_confirmed: confirmed,
+            p_source_namespace_id: null,
+          },
+          2,
+        );
+      }
+
+      const plan = {
+        p_operation_id: randomUUID(),
+        p_import_id: importId,
+        p_expected_revision: 6,
+      };
+
+      await tell("request_data_import_plan", plan, 2);
+      await expect(
+        ask(manager, "request_data_import_plan", plan),
+      ).resolves.toMatchObject({
+        outcome: "existing",
+        import: { file_name: null },
+      });
+      await expect(importOf(importId)).resolves.toMatchObject({
+        file_name: "People of Bangkok.csv",
+      });
+      await tell("cancel_data_import_upload", await uploadHere(7), 2);
+      await tell(
+        "finish_data_import_upload",
+        { ...(await uploadHere(7)), ...sealed },
+        2,
+      );
+
+      const uploaded = [
+        "start_data_import_upload recorded",
+        "start_data_import_upload existing",
+        "record_data_import_upload_part recorded",
+      ];
+
+      expect(said).toEqual([
+        "start_data_import existing",
+        "confirm_data_import_file_encoding recorded",
+        "confirm_data_import_file_encoding existing",
+        "request_data_import_file_read recorded",
+        "request_data_import_file_read existing",
+        "request_data_import_file_read recorded",
+        "record_data_import_columns recorded",
+        "record_data_import_columns existing",
+        "record_data_import_columns recorded",
+        "record_data_import_columns existing",
+        "request_data_import_plan recorded",
+        "request_data_import_plan existing",
+        ...uploaded,
+        "cancel_data_import_upload recorded",
+        "cancel_data_import_upload recorded",
+        ...uploaded,
+        "finish_data_import_upload recorded",
+        "finish_data_import_upload existing",
+      ]);
+      expect(named).toEqual([]);
+    });
+
     it("asks for the encoding only when it is not certain, and forgets the samples with the answer", async () => {
       const { world, member, importId } = await opened();
       const { session, request } = await finishedIn(ask, member, importId);
@@ -1272,11 +1498,11 @@ describe.skipIf(!ADMIN_URL)(
       ).resolves.toEqual({ outcome: "changed_elsewhere" });
       await read(world, request);
 
-      for (const _ of [1, 2]) {
+      for (const outcome of ["recorded", "existing"]) {
         await expect(
           ask(member, "confirm_data_import_file_encoding", session),
         ).resolves.toMatchObject({
-          outcome: "recorded",
+          outcome,
           upload: { encoding_confirmed: true, samples: null },
         });
       }
@@ -1309,7 +1535,7 @@ describe.skipIf(!ADMIN_URL)(
       const again = {
         ...session,
         p_operation_id: randomUUID(),
-        p_expected_revision: 2,
+        p_expected_revision: 3,
         p_read_revision: 1,
         p_separator: ";",
       };
@@ -1340,7 +1566,7 @@ describe.skipIf(!ADMIN_URL)(
         }),
       ).resolves.toEqual({ outcome: "replaced" });
       await expect(importOf(importId)).resolves.toMatchObject({
-        revision: 3,
+        revision: 4,
         status: "checking_file",
         file_id: session.p_upload_id,
         file_name: "People of Bangkok.csv",
@@ -1610,6 +1836,8 @@ describe.skipIf(!ADMIN_URL)(
       await db.query("set constraints all immediate");
 
       const names = async () => {
+        await db.query("set local search_path = ''");
+
         const { rows } = await db.query<{ name: string }>(
           `select p.oid::regprocedure::text as name from pg_proc p where p.proname ~ 'import_(upload|file|header)|imports_migration_(upload|file_content)'
          union all select tgname::text from pg_trigger where tgname = 'imports_migration_imports_forget_file_content'
@@ -1629,18 +1857,22 @@ describe.skipIf(!ADMIN_URL)(
                                       or has_function_privilege('service_role', p.oid, 'execute'))::int as callable
              from unnest($1::text[]) as s(signature)
              join pg_proc p on p.oid = to_regprocedure('public.' || s.signature)`,
-          [pendingDataTools],
+          [beforeRights],
         );
 
         expect(rows).toEqual([{ installed, callable: 0 }]);
       };
 
+      await db.query("set local search_path = ''");
       const before = await names();
       expect(before.length).toBeGreaterThan(100);
+      await db.query(stepsAfter(CORRECTIONS).back);
+      const afterCorrections = await names();
+      await expectClosed(beforeRights.length);
       await db.query(withoutTransaction(inMigration(`rollback_${LATER}`)));
       await db.query(rollback);
 
-      await expectClosed(pendingDataTools.length - 9);
+      await expectClosed(beforeRights.length - 9);
       const kept = await names();
 
       expect(
@@ -1653,8 +1885,10 @@ describe.skipIf(!ADMIN_URL)(
       ]);
       await db.query(withoutTransaction(inMigration(FORWARD)));
       await db.query(withoutTransaction(inMigration(LATER)));
-      await expect(names()).resolves.toHaveLength(before.length);
-      await expectClosed(pendingDataTools.length);
+      await expect(names()).resolves.toEqual(afterCorrections);
+      await expectClosed(beforeRights.length);
+      await db.query(stepsAfter(CORRECTIONS).forward);
+      await expect(names()).resolves.toEqual(before);
     });
   },
 );

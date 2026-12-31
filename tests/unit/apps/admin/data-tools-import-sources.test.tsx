@@ -21,6 +21,7 @@ import type {
   OutcomesAnswer,
 } from "../../../../packages/api/src/admin/imports-migration/import-answers";
 import { OUTCOMES } from "../../../../packages/api/src/admin/imports-migration/outcome-codes";
+import { answerSave, changedBy, TOO_LATE } from "./draft-saves-fixture";
 import { readFile } from "./file-fixture";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
@@ -53,6 +54,10 @@ type Sources = NonNullable<ImportAnswer["prepared"]>["sources"];
 const columnsOf = (sources: Sources, confirmed = false): ImportAnswer => ({
   id: ID,
   hidden: false,
+  startedBy: "Grace Field",
+  history: [],
+  rebuilt: null,
+  followOnly: false,
   name: "People import",
   kind: "People import",
   status: { code: "draft", label: "Draft" },
@@ -82,6 +87,7 @@ const columnsOf = (sources: Sources, confirmed = false): ImportAnswer => ({
   prepared: {
     file: readFile({ name: "People.csv" }),
     fields: FIELDS,
+    picked: null,
     lockedFields: [],
     sources,
     mapping: {
@@ -194,6 +200,30 @@ const name = async (value: string) => {
   await pass();
 };
 
+const confirmedWith = (sources: Sources): ImportAnswer => {
+  const { prepared } = view;
+
+  if (!prepared?.mapping) {
+    throw new Error("No columns to confirm.");
+  }
+
+  const { mapping } = prepared;
+
+  return {
+    ...view,
+    revision: view.revision + 1,
+    prepared: {
+      ...prepared,
+      sources,
+      mapping: {
+        ...mapping,
+        confirmed: true,
+        version: (mapping.version ?? 0) + 1,
+      },
+    },
+  };
+};
+
 const useBoth = async () => {
   await choose("Use as First name");
   await choose("Use as Donor ID");
@@ -216,6 +246,18 @@ beforeEach(() => {
 
     await Promise.resolve();
 
+    if (init?.method === "PATCH") {
+      const { response, view: next } = answerSave(
+        view,
+        pathname,
+        z.string().parse(init.body),
+      );
+
+      view = next;
+
+      return response;
+    }
+
     if (pathname.endsWith("/columns")) {
       sent.push(z.json().parse(JSON.parse(z.string().parse(init?.body))));
 
@@ -231,6 +273,10 @@ beforeEach(() => {
 
       const { reason, nextStep, status } = OUTCOMES[refusal];
       view = meanwhile ?? view;
+
+      if (refusal === "changed_elsewhere") {
+        return changedBy(TOO_LATE);
+      }
 
       return Response.json(
         { error: reason, code: refusal, nextStep },
@@ -287,7 +333,7 @@ describe("#2569 the source of the IDs in a file", () => {
     await choose("We don't need it in Asym");
 
     await check();
-    expect(sent).toMatchObject([{ expectedRevision: 3 }]);
+    expect(sent).toMatchObject([{ expectedRevision: 6 }]);
     expect(sent[0]).not.toHaveProperty("source");
   });
 
@@ -363,7 +409,7 @@ describe("#2569 the source of the IDs in a file", () => {
     await useBoth();
     await choose("Another system");
     await name("Site Stacker");
-    savedAs = { ...columnsOf(asking(SITESTACKER, KNOWN), true), revision: 4 };
+    savedAs = confirmedWith(asking(SITESTACKER, KNOWN));
     await check();
 
     expect(sent).toMatchObject([{ source: { name: "Site Stacker" } }]);
@@ -382,7 +428,7 @@ describe("#2569 the source of the IDs in a file", () => {
     await useBoth();
     await choose("Another system");
     await name("Site Stacker");
-    savedAs = { ...columnsOf(asking(SITESTACKER, KNOWN), true), revision: 4 };
+    savedAs = confirmedWith(asking(SITESTACKER, KNOWN));
     lostColumns = true;
     lostPlans = [];
     await check();
@@ -404,9 +450,9 @@ describe("#2569 the source of the IDs in a file", () => {
     expect(new Set(sent.map((body) => JSON.stringify(body))).size).toBe(1);
     expect(sent[0]).toMatchObject({
       source: { name: "Site Stacker" },
-      expectedRevision: 3,
+      expectedRevision: 5,
     });
-    expect(lostPlans[0]).toMatchObject({ expectedRevision: 4 });
+    expect(lostPlans[0]).toMatchObject({ expectedRevision: 6 });
   });
 
   it("does not take a different source as its own when the save reply is lost", async () => {
@@ -414,7 +460,7 @@ describe("#2569 the source of the IDs in a file", () => {
     await useBoth();
     await choose("Another system");
     await name("Old donor list");
-    savedAs = { ...columnsOf(asking(SITESTACKER, KNOWN), true), revision: 4 };
+    savedAs = confirmedWith(asking(SITESTACKER, KNOWN));
     lostColumns = true;
     await check();
     await pass(5000);
@@ -429,7 +475,7 @@ describe("#2569 the source of the IDs in a file", () => {
     await useBoth();
     await choose("Another system");
     await name("Site Stacker");
-    savedAs = { ...columnsOf(asking(SITESTACKER, KNOWN), true), revision: 4 };
+    savedAs = confirmedWith(asking(SITESTACKER, KNOWN));
     lostPlans = [];
     await check();
     await pass(5000);
@@ -457,9 +503,7 @@ describe("#2569 the source of the IDs in a file", () => {
     meanwhile = { ...columnsOf(asking(known, theirs), true), revision: 4 };
     await check();
 
-    expect(
-      screen.getByText("Somebody changed these choices meanwhile."),
-    ).toBeDefined();
+    expect(screen.getByText(TOO_LATE)).toBeDefined();
     expect(
       screen.getByRole<HTMLInputElement>("textbox", {
         name: "Name of the system",
@@ -500,21 +544,30 @@ describe("#2569 the possible duplicates in the results", () => {
     ).toBeNull();
 
     view = finished;
-    await pass(12_000);
+    fireEvent.click(screen.getByRole("button", { name: "Look again" }));
+    await pass();
     expect(
       screen.getByRole("link", { name: "Look at both records" }),
     ).toBeDefined();
   });
 
-  it("goes on reading a finished import until the duplicates are listed", async () => {
+  it("reads a finished import again when asked, until the duplicates are listed", async () => {
     await open({ ...finished, filing: true, notice: "Not finished yet." });
     const before = reads;
     await pass(12_000);
-    expect(reads).toBeGreaterThan(before);
+    expect(reads).toBe(before);
+
+    const lookAgain = screen.getByRole("button", { name: "Look again" });
+    fireEvent.click(lookAgain);
+    await pass();
+    expect(reads).toBe(before + 1);
+    expect(screen.getByText("Not finished yet.")).toBeDefined();
 
     view = finished;
-    await pass(12_000);
+    fireEvent.click(lookAgain);
+    await pass();
     expect(screen.queryByText("Not finished yet.")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Look again" })).toBeNull();
     const after = reads;
     await pass(30_000);
     expect(reads).toBe(after);

@@ -60,10 +60,6 @@ const actionTypeSchema = z.enum(CONTRIBUTION_ACTION_TYPES);
 
 const RECEIPT_REQUEST_KEY = /^[A-Za-z0-9:_./-]{16,200}$/;
 
-const donorStatusSchema = z
-  .string()
-  .transform((value) => value.trim().toLowerCase());
-
 const receiptEvidenceSchema = z
   .object({
     kind: z.enum(["provider_case", "provider_event"]),
@@ -337,32 +333,6 @@ async function relink(context: ActionContext): Promise<ActionOutcome> {
     );
   }
 
-  const donorRead = await context.session
-    .from("donors")
-    .select("status")
-    .eq("tenant_id", context.auth.tenantId)
-    .eq("id", context.command.donorId)
-    .maybeSingle();
-
-  if (donorRead.error) {
-    throw refusalError(
-      donorRead.error,
-      describePostingCommandRefusal(
-        donorRead.error,
-        "Failed to read donor status.",
-      ),
-    );
-  }
-
-  const donorStatus = donorStatusSchema.safeParse(donorRead.data?.status);
-
-  if (donorStatus.success && donorStatus.data === "archived") {
-    throw new ApiHttpError(
-      409,
-      "That donor is archived. Choose another donor.",
-    );
-  }
-
   const { data, error } = await context.session.rpc(
     "relink_staged_gift_donor",
     relinkStagedGiftDonorArgs({
@@ -372,6 +342,7 @@ async function relink(context: ActionContext): Promise<ActionOutcome> {
       expectedUpdatedAt,
       reason,
       surface: context.surface,
+      confirmed: Boolean(context.body.confirmationToken?.trim()),
     }),
   );
 
@@ -699,6 +670,7 @@ export {
   postedChangesGET,
   postedChangesPOST,
   postedChangesPATCH,
+  postedChangeEffectPOST,
   postedSplitPreviewGET,
 } from "./posted-change-routes";
 

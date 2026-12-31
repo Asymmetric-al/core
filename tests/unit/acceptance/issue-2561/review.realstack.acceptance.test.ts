@@ -15,6 +15,7 @@ import {
 } from "vitest";
 import { z } from "zod";
 
+import { REVIEW_GROUPS } from "../../../../packages/api/src/admin/imports-migration/plan-groups";
 import { IN_MIGRATE_JOB } from "../../helpers/migrate-jobs";
 import {
   asService,
@@ -57,6 +58,7 @@ import {
 } from "./people";
 import type { KindName } from "./people";
 import { describeReview } from "./review-scenarios";
+import { pendingDataToolsWrappers } from "../shared/data-tools-commands";
 import { withAccents } from "../shared/with-accents";
 
 const ADMIN_URL = process.env.TENANT_GUARD_IT_ADMIN_DATABASE_URL ?? "";
@@ -65,6 +67,7 @@ const IMPORTS = "public.imports_migration_imports";
 const ROWS = "public.imports_migration_staged_rows";
 const PLANS = "public.imports_migration_plan_revisions";
 const DECISIONS = "public.imports_migration_plan_decisions";
+const COUNTS = "public.imports_migration_review_counts";
 
 const WORKER_FUNCTIONS = [
   "finish_import_plan",
@@ -78,6 +81,8 @@ const WORKER_FUNCTIONS = [
 
 const REVIEW_FUNCTIONS = [
   "decide_import_review_rows",
+  "leave_out_held_import_row",
+  "read_held_import_rows",
   "read_import_review_records",
   "read_import_review_rows",
 ];
@@ -135,7 +140,86 @@ describe.skipIf(!ADMIN_URL)("#2561 the review plan on a real database", () => {
     await Promise.all([db.end(), first.end(), second.end()]);
   });
 
-  describeReview("the shared scenarios", makeWorld, { files: 5 });
+  const actingAs = (member: Member) => {
+    const { assignmentId, userId } = assignmentOf(member);
+
+    return { p_membership_id: assignmentId, p_actor_user_id: userId };
+  };
+
+  const summariesOf = async (id: string, planRevision: number) => {
+    const world = worlds.at(-1);
+
+    if (world === undefined) {
+      throw new Error("No world is open");
+    }
+
+    const summaries: [string, string[]][] = [];
+
+    for (const group of [null, ...REVIEW_GROUPS]) {
+      const answer = await asServiceWithin(db, "read_import_review_records", {
+        ...actingAs(world.staffOf(world.A)),
+        p_import_id: id,
+        p_plan_revision: planRevision,
+        p_group: group,
+        p_outcome: null,
+      });
+
+      const { records } = z
+        .object({ records: z.array(z.json()) })
+        .parse(dataOf(answer));
+
+      summaries.push([
+        group ?? "every group",
+        records.map((record) => JSON.stringify(record)).toSorted(),
+      ]);
+    }
+
+    return summaries;
+  };
+
+  const verify = async (id: string) => {
+    const { rows } = await db.query(
+      `select c.people = tenant_guard.count_writable_import_people(i, '{}') as same,
+              c.revision = i.revision as current,
+              c.plan_revision = i.plan_revision as checked,
+              (select array_agg(g.key order by g.key) from jsonb_each(c.groups) as g where g.value = 'null') is not distinct from
+              (select array_agg(m.label order by m.label)
+                 from (select distinct unnest(array[r.planned, '*']) as label
+                         from ${ROWS} r
+                        where (r.tenant_id,r.environment,r.import_id,r.plan_revision) = (i.tenant_id,i.environment,i.id,i.plan_revision)
+                          and r.record_id is not null) as m) as matched
+         from ${IMPORTS} i
+         join ${COUNTS} c on (c.tenant_id,c.environment,c.import_id) = (i.tenant_id,i.environment,i.id)
+        where i.id = $1`,
+      [id],
+    );
+
+    expect(rows).toEqual([
+      { same: true, current: true, checked: true, matched: true },
+    ]);
+
+    const { rows: plans } = await db.query(
+      `select plan_revision from ${IMPORTS} where id = $1`,
+      [id],
+    );
+
+    const { plan_revision: revision } = z
+      .object({ plan_revision: z.number() })
+      .parse(plans[0]);
+
+    await db.query("begin");
+
+    try {
+      const stored = await summariesOf(id, revision);
+      await db.query(`delete from ${COUNTS} where import_id = $1`, [id]);
+
+      expect(stored).toEqual(await summariesOf(id, revision));
+    } finally {
+      await db.query("rollback");
+    }
+  };
+
+  describeReview("the shared scenarios", makeWorld, { files: 5, verify });
 
   const attempt = async (sql: string, values: unknown[] = []) => {
     await db.query("begin");
@@ -256,12 +340,6 @@ describe.skipIf(!ADMIN_URL)("#2561 the review plan on a real database", () => {
       p_left_out_fields: [],
     });
 
-  const actingAs = (member: Member) => {
-    const { assignmentId, userId } = assignmentOf(member);
-
-    return { p_membership_id: assignmentId, p_actor_user_id: userId };
-  };
-
   const decide = (
     member: Member,
     id: string,
@@ -325,6 +403,131 @@ describe.skipIf(!ADMIN_URL)("#2561 the review plan on a real database", () => {
     refused_fields: null,
     problems: null,
   };
+
+  describe("what a change counts again", () => {
+    const MARK = { counted_before: true };
+
+    const corrections = async () => {
+      const { s, id } = await reviewed(["Bare", "Mailbox", "Fresh"]);
+
+      const edit = async (changes: JsonObject) => {
+        const asked = {
+          ...target(await readImport(s, id)),
+          planRevision: 1,
+          ...changes,
+        };
+
+        saved(await s.commands.editRows(s.caller(), asked));
+
+        return asked.operationId;
+      };
+
+      const isKept = async (act: () => Promise<void>) => {
+        await db.query(
+          `update ${COUNTS} set people = people || $2 where import_id = $1`,
+          [id, MARK],
+        );
+
+        await act();
+
+        const { rows } = await db.query(
+          `with found as (
+             select tenant_id, environment, import_id, people @> $2 as kept from ${COUNTS} where import_id = $1)
+           update ${COUNTS} c set people = c.people - 'counted_before'
+             from found f where (c.tenant_id,c.environment,c.import_id) = (f.tenant_id,f.environment,f.import_id)
+           returning f.kept`,
+          [id, MARK],
+        );
+
+        await verify(id);
+
+        return z.object({ kept: z.boolean() }).parse(rows[0]).kept;
+      };
+
+      return { s, id, edit, isKept };
+    };
+
+    const fix = {
+      action: "fix",
+      row: 2,
+      column: 2,
+      seen: "",
+      value: "Reyes",
+    };
+
+    it("keeps the counts for a corrected cell, and counts again when a row moves", async () => {
+      const { s, id, edit, isKept } = await corrections();
+      let undoOperationId = "";
+
+      const undoable = (changes: JsonObject) => async () => {
+        undoOperationId = await edit(changes);
+      };
+
+      const undo = async () => {
+        await edit({ action: "undo", undoOperationId });
+      };
+
+      await expect(isKept(undoable(fix))).resolves.toBe(true);
+      await expect(isKept(undo)).resolves.toBe(true);
+      await expect(isKept(undoable(fix))).resolves.toBe(true);
+      await expect(
+        isKept(
+          undoable({
+            action: "replace",
+            column: 2,
+            find: "Reyes",
+            replacement: "Santos",
+            matchCase: true,
+            whole: true,
+            preview: false,
+          }),
+        ),
+      ).resolves.toBe(true);
+      await expect(isKept(undo)).resolves.toBe(true);
+
+      for (const changes of [
+        { action: "exclude", row: 2 },
+        { action: "restore", row: 2 },
+        { action: "excludeGroup", problem: "missing_value", column: 2 },
+        { action: "restore", row: 2 },
+      ]) {
+        await expect(isKept(undoable(changes)), changes.action).resolves.toBe(
+          false,
+        );
+      }
+
+      await expect(
+        isKept(async () => {
+          saved(
+            await s.commands.decideRow(s.caller(), {
+              operationId: randomUUID(),
+              importId: id,
+              planRevision: 1,
+              row: 3,
+              choice: "leave_out",
+              seenDecision: null,
+            }),
+          );
+        }),
+      ).resolves.toBe(false);
+      await expect(
+        isKept(undoable({ ...fix, seen: "Reyes", value: "Cruz" })),
+      ).resolves.toBe(true);
+    });
+
+    it.each([
+      ["no counts", `delete from ${COUNTS} where import_id = $1`],
+      [
+        "counts of an older revision",
+        `update ${COUNTS} set revision = revision - 1, people = '{}' where import_id = $1`,
+      ],
+    ])("counts again for a corrected cell with %s", async (_name, spoil) => {
+      const { id, edit } = await corrections();
+      await db.query(spoil, [id]);
+      await edit(fix);
+      await expect(verify(id)).resolves.toBeUndefined();
+    });
+  });
 
   describe("two at the same moment, in both orders", () => {
     it("two checks of one import: the first one is the check, and the second one starts nothing", async () => {
@@ -400,6 +603,7 @@ describe.skipIf(!ADMIN_URL)("#2561 the review plan on a real database", () => {
         plan: { groups: { left_out: 1, new: 0 } },
       });
 
+      await verify(id);
       const seen = { p_seen_decision: await lastDecision(id) };
 
       await expect(
@@ -408,6 +612,7 @@ describe.skipIf(!ADMIN_URL)("#2561 the review plan on a real database", () => {
           decide(member, id, seen),
         ),
       ).resolves.toMatchObject([RECORDED, CHANGED]);
+      await verify(id);
     });
 
     it("two people and one reason: the second one takes only what is left", async () => {
@@ -682,7 +887,7 @@ describe.skipIf(!ADMIN_URL)("#2561 the review plan on a real database", () => {
     const before = await world.recorded();
 
     const { rows } = await db.query(
-      `select p.proname as name,
+      `select n.nspname as schema, p.proname as name,
               array(select a from unnest(p.proargnames[1:p.pronargs]) as a) as args
          from pg_proc p join pg_namespace n on n.oid = p.pronamespace
         where n.nspname in ('public', 'tenant_guard') and p.proname ~ 'import'
@@ -691,11 +896,17 @@ describe.skipIf(!ADMIN_URL)("#2561 the review plan on a real database", () => {
                  where o.nspname = 'tenant_guard' and g.proname = p.proname
                    and g.prosrc ~ 'imports_migration_(imports|staged_rows|plan_)'))
           and has_function_privilege('authenticated', p.oid, 'execute')
-        order by 1`,
+        order by n.nspname, p.proname`,
     );
 
     const functions = z
-      .array(z.object({ name: z.string(), args: z.array(z.string()) }))
+      .array(
+        z.object({
+          schema: z.enum(["public", "tenant_guard"]),
+          name: z.string(),
+          args: z.array(z.string()),
+        }),
+      )
       .parse(rows);
 
     const { revision } = await readImport(stage(world), id);
@@ -706,6 +917,8 @@ describe.skipIf(!ADMIN_URL)("#2561 the review plan on a real database", () => {
         p_operation_id: randomUUID(),
         p_import_id: id,
         p_expected_revision: revision,
+        p_expected_name_version: 0,
+        p_name: "Spring letter",
         p_plan_revision: 1,
         p_may_wait: true,
         p_wish: "cancel",
@@ -743,14 +956,19 @@ describe.skipIf(!ADMIN_URL)("#2561 the review plan on a real database", () => {
         p_received_bytes: 0,
         p_file_sha256: "0".repeat(64),
         p_generation: "1",
+        p_row: 2,
+        p_option_id: "west",
+        p_column: 1,
+        p_mode: "ignore",
       }),
     );
 
-    expect(functions.map(({ name }) => name)).toEqual([
+    const expected = [
       "cancel_data_import_upload",
       "confirm_data_import",
       "confirm_data_import_file_encoding",
       "count_data_import_people",
+      "discard_data_import",
       "end_data_import",
       "finish_data_import_plan",
       "finish_data_import_upload",
@@ -766,14 +984,30 @@ describe.skipIf(!ADMIN_URL)("#2561 the review plan on a real database", () => {
       "record_data_import_columns",
       "record_data_import_file",
       "record_data_import_upload_part",
+      "record_data_import_value",
+      "rename_data_import",
       "request_data_import_file_read",
       "request_data_import_plan",
+      "resume_data_import",
+      "set_data_import_column_mode",
       "stage_data_import_rows",
       "start_data_import",
       "start_data_import_upload",
-    ]);
+    ];
 
-    for (const { name, args } of functions) {
+    for (const schema of ["public", "tenant_guard"]) {
+      expect(
+        functions.filter((fn) => fn.schema === schema).map((fn) => fn.name),
+      ).toEqual(
+        schema === "public"
+          ? expected.filter(
+              (name) => !pendingDataToolsWrappers.has(`public.${name}`),
+            )
+          : expected,
+      );
+    }
+
+    for (const { schema, name, args } of functions) {
       for (const outcome of name === "read_data_import_outcomes"
         ? ["added", "not_added"]
         : [""]) {
@@ -796,6 +1030,7 @@ describe.skipIf(!ADMIN_URL)("#2561 the review plan on a real database", () => {
               return [arg, value];
             }),
           ),
+          schema,
         );
 
         const { rows: changed } = await db.query(
@@ -892,9 +1127,14 @@ describe.skipIf(!ADMIN_URL)("#2561 the review plan on a real database", () => {
         records: [
           {
             record_id: recordIdOf("Mailbox2x"),
+            left_out_fields: null,
             reason_code: "shared_mailbox",
             refused_choice: null,
             address_from_service: false,
+            excluded: false,
+            expired: false,
+            left_out_in_review: false,
+            multiple: false,
             rows: 1,
             last_row: 2,
           },

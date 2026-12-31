@@ -1,5 +1,6 @@
 import { accessSubject } from "@asym/api/admin/imports-migration/data-tools-access";
 import { createDataToolsArea } from "@asym/api/admin/imports-migration/data-tools-area";
+import { signedInImportStatus } from "@asym/api/admin/imports-migration/signed-in-import-status";
 import { signedInKindCheck } from "@asym/api/admin/imports-migration/signed-in-switches";
 import type { AuthContext } from "@asym/auth/context";
 
@@ -28,13 +29,21 @@ export async function openDataTools(
     findImport: binding.findImport,
     accessRequests: binding.accessRequests,
     checkAnyKind: binding.checkAnyKind ?? signedInKindCheck(auth),
+    hasClearedManageHolder: binding.hasClearedManageHolder,
   });
 
   const decision = await area.decide(subject);
 
   return decision.state === "absent"
     ? null
-    : { area, binding, decision, subject };
+    : {
+        area,
+        binding,
+        decision,
+        subject,
+        readStatus:
+          binding.readStatus ?? signedInImportStatus(auth, binding.access),
+      };
 }
 
 export type OpenedDataTools = NonNullable<

@@ -4,6 +4,8 @@ import { cleanup, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { ImportAnswer } from "../../../../packages/api/src/admin/imports-migration/import-answers";
+import { OUTCOMES } from "../../../../packages/api/src/admin/imports-migration/outcome-codes";
+import type { OutcomeCode } from "../../../../packages/api/src/admin/imports-migration/outcome-codes";
 import {
   answer,
   button,
@@ -24,6 +26,7 @@ Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
 const CANCEL = "Cancel import";
 const STOP = "Stop after this batch";
+const RESUME = "Go on with this import";
 
 const STAYS =
   "Rows that are already saved stay. Prepare reversal is the way to take them back.";
@@ -141,6 +144,7 @@ describe("#2576 ending an import from its page", () => {
       running(100, {
         status: { code: "needs_attention", label: "Needs attention" },
         notice: "A person stopped this import.",
+        summary: [{ code: "not_reached", label: "Not reached", count: 50 }],
         end: null,
       }),
     );
@@ -153,6 +157,44 @@ describe("#2576 ending an import from its page", () => {
     expect(screen.queryByText("Still to do")).toBeNull();
   });
 
+  it("shows both uncertain and untouched rows and the ministry deadline", async () => {
+    server.shows(
+      running(40, {
+        status: { code: "needs_attention", label: "Needs attention" },
+        end: null,
+        rowsUnsure: true,
+        summary: [
+          { code: "added", label: "Added", count: 40 },
+          { code: "partly_saved", label: "Partly saved", count: 1 },
+          { code: "no_result", label: "No result", count: 59 },
+          { code: "not_reached", label: "Not reached", count: 50 },
+        ],
+        reversalDeadline: "4 Dec 2026, 10:42 Indochina Time",
+      }),
+    );
+    await openReview(server);
+    const results = screen.getByRole("region", { name: "Results" });
+    expect(results.textContent).toContain("Not reached50");
+    expect(results.textContent).toContain("Partly saved1");
+    expect(results.textContent).toContain("No result59");
+
+    for (const label of ["Partly saved", "No result"]) {
+      expect(
+        screen
+          .getByText(label)
+          .closest('[data-slot="metric-card"]')
+          ?.getAttribute("data-tone"),
+        label,
+      ).toBe("attention");
+    }
+
+    expect(
+      screen.getByText(
+        "You can reverse this import until 4 Dec 2026, 10:42 Indochina Time.",
+      ),
+    ).toBeDefined();
+  });
+
   it.each([0, 100])(
     "doesn't say Not reached for rows that may have been saved, with %i rows recorded",
     async (written) => {
@@ -162,6 +204,9 @@ describe("#2576 ending an import from its page", () => {
           notice: "We couldn't confirm whether some rows were saved.",
           end: null,
           rowsUnsure: true,
+          summary: [
+            { code: "no_result", label: "No result", count: 150 - written },
+          ],
         }),
       );
       await openReview(server);
@@ -395,6 +440,87 @@ describe("#2576 ending an import from its page", () => {
 
     expect(second?.sent.operationId).toBe(first?.sent.operationId);
     expect(screen.queryByRole("button", { name: STOP })).toBeNull();
+  });
+
+  const notice = "This import stopped because Kim no longer had permission.";
+
+  const stoppedHalfway = (changes: Partial<ImportAnswer> = {}) =>
+    running(100, {
+      status: { code: "needs_attention", label: "Needs attention" },
+      notice,
+      end: null,
+      resume: { remaining: 50 },
+      ...changes,
+    });
+
+  const refuseResume = async (
+    code: OutcomeCode,
+    after: Partial<ImportAnswer>,
+  ) => {
+    server.shows(stoppedHalfway());
+    server.on("POST resume", () => {
+      server.shows(stoppedHalfway(after));
+
+      return refuse(code);
+    });
+    await openReview(server);
+    await press(button(RESUME));
+    await pass(2000);
+    expect(server.askedFor("POST resume")).toHaveLength(1);
+  };
+
+  it.each([
+    ["replace_not_held", {}],
+    ["rows_no_longer_kept", {}],
+    ["import_ended", {}],
+    ["import_ended", { status: { code: "done", label: "Done" } }],
+    ["changed_elsewhere", {}],
+    ["access_refused", {}],
+  ] as const)(
+    "moves the focus to the reason when %s takes the button to go on away: %o",
+    async (code, after) => {
+      await refuseResume(code, { resume: undefined, ...after });
+
+      expect(screen.queryByRole("button", { name: RESUME })).toBeNull();
+
+      const reason = screen
+        .getByText(OUTCOMES[code].reason)
+        .closest<HTMLElement>('[data-slot="alert"]');
+
+      expect(reason).not.toBeNull();
+      expect(document.activeElement).toBe(reason);
+    },
+  );
+
+  it("moves the focus to the heading when a slow page comes back without the button to go on", async () => {
+    server.shows(stoppedHalfway());
+    server.on("POST resume", () => {
+      server.on("GET", async () => {
+        await new Promise((resolve) => {
+          setTimeout(resolve, 1000);
+        });
+
+        return answer(stoppedHalfway({ resume: undefined }));
+      });
+
+      return refuse("access_refused");
+    });
+    await openReview(server);
+    await press(button(RESUME));
+    expect(screen.queryByRole("heading", { level: 3 })).toBeNull();
+    await pass(2000);
+
+    expect(screen.queryByRole("button", { name: RESUME })).toBeNull();
+    expect(document.activeElement).toBe(reviewHeading());
+  });
+
+  it("keeps the button to go on and the focus while another import runs", async () => {
+    await refuseResume("other_import_running", {});
+
+    expect(
+      screen.getByText(OUTCOMES.other_import_running.reason),
+    ).toBeDefined();
+    expect(document.activeElement).toBe(button(RESUME));
   });
 
   it("moves no focus when a button that nobody held changes by itself", async () => {

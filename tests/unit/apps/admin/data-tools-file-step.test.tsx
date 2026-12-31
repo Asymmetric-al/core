@@ -41,6 +41,7 @@ import type { OutcomeCode } from "../../../../packages/api/src/admin/imports-mig
 import { OUTCOMES } from "../../../../packages/api/src/admin/imports-migration/outcome-codes";
 import { openUploadScope, readFile } from "./file-fixture";
 import { NO_OUTCOMES, importWith, PREPARED } from "./review-page-fixture";
+import { answerSave } from "./draft-saves-fixture";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
@@ -53,6 +54,10 @@ const SIZE = PART_BYTES * 3 + 5;
 const DRAFT: ImportAnswer = {
   id: ID,
   hidden: false,
+  startedBy: "Grace Field",
+  history: [],
+  rebuilt: null,
+  followOnly: false,
   name: "People import",
   kind: "People import",
   status: { code: "draft", label: "Draft" },
@@ -72,7 +77,13 @@ const DRAFT: ImportAnswer = {
   confirmNote: null,
   confirm: null,
   notice: null,
-  prepared: { file: null, mapping: null, fields: [], lockedFields: [] },
+  prepared: {
+    file: null,
+    mapping: null,
+    picked: null,
+    fields: [],
+    lockedFields: [],
+  },
 };
 
 const withFile = (
@@ -86,6 +97,7 @@ const withFile = (
     file: readFile(changes),
     mapping: null,
     fields: [],
+    picked: null,
     lockedFields: [],
   },
   ...view,
@@ -282,6 +294,18 @@ beforeEach(async () => {
         return Response.json(view);
       }
 
+      case "PATCH header-row": {
+        const { response, view: saved } = answerSave(
+          view,
+          place,
+          z.string().parse(init?.body),
+        );
+
+        view = saved;
+
+        return response;
+      }
+
       case "POST file": {
         return uploaded();
       }
@@ -335,7 +359,9 @@ describe("#2558 before a file is chosen", () => {
       screen.getByText("CSV, TSV, text or Excel (.xlsx) files"),
     ).toBeDefined();
     expect(
-      screen.getByText("Up to 2 GB. Excel files up to 50 MB."),
+      screen.getByText(
+        "Up to 2 GB. Excel files up to 50 MB. Up to 100,000 rows below the header row.",
+      ),
     ).toBeDefined();
   });
 
@@ -1066,6 +1092,7 @@ describe("#2558 sending a file", () => {
             file: readFile(),
             mapping: columns,
             fields: [],
+            picked: null,
             lockedFields: [],
           },
         },
@@ -1197,6 +1224,37 @@ describe("#2558 a file that is there", () => {
     },
   );
 
+  it("shows a stopped file as a draft that waits for another file, and asks no more", async () => {
+    const { reason: happened, nextStep } = OUTCOMES.rows_exceeded;
+    view = withFile(WAITING);
+    await open();
+    const status = () => document.querySelector("[data-status]")?.textContent;
+    expect(status()).toBe("Checking file");
+    await pass(5000);
+    expect(requests("GET")).toHaveLength(2);
+
+    view = withFile(
+      { ...WAITING, state: "stopped", advice: { happened, nextStep } },
+      { status: { code: "draft", label: "Draft" } },
+    );
+    await pass(5000);
+    expect(status()).toBe("Draft");
+    expect(screen.getByText(happened)).toBeDefined();
+    expect(screen.getByText(nextStep)).toBeDefined();
+    expect(
+      screen.getByRole("button", { name: "Choose another file" }),
+    ).toBeDefined();
+    expect(
+      within(
+        screen.getByRole("navigation", { name: "Steps of this import" }),
+      ).getAllByRole("listitem")[0]?.textContent,
+    ).toContain("Needs fixing");
+
+    const { length } = requests("GET");
+    await pass(60_000);
+    expect(requests("GET")).toHaveLength(length);
+  });
+
   it("shows what was read as soon as it is, and says so once", async () => {
     view = withFile(WAITING);
     await open();
@@ -1280,6 +1338,8 @@ describe("#2558 a file that is there", () => {
       );
       await pass();
       const previews = requests("GET file").length;
+      const reads = requests("GET").length;
+      const revision = view.revision + 1;
       const refresh = Promise.withResolvers<Response>();
       once("GET", async () => await refresh.promise);
       once(row ? "POST header-row" : "POST file/read", () => {
@@ -1287,10 +1347,11 @@ describe("#2558 a file that is there", () => {
           ? withFile(
               {},
               {
-                revision: 5,
+                revision,
                 prepared: {
                   file: readFile(),
                   fields: [],
+                  picked: null,
                   lockedFields: [],
                   mapping: {
                     headerRow: 2,
@@ -1302,14 +1363,14 @@ describe("#2558 a file that is there", () => {
                 },
               },
             )
-          : withFile(WAITING, { revision: 5 });
+          : withFile(WAITING, { revision });
 
-        return Response.json({ importId: ID, revision: 5 });
+        return Response.json({ importId: ID, revision });
       });
 
       await press(row ? "Use this row" : "Read the file with this separator");
       expect(requests("GET file")).toHaveLength(previews);
-      expect(requests("GET")).toHaveLength(2);
+      expect(requests("GET")).toHaveLength(reads + 1);
       expect(screen.queryByText(OUTCOMES.changed_elsewhere.reason)).toBeNull();
       refresh.resolve(Response.json(view));
       await pass();
@@ -1433,6 +1494,7 @@ describe("#2558 a file that is there", () => {
           prepared: {
             file: readFile(),
             fields: [],
+            picked: null,
             lockedFields: [],
             mapping: {
               headerRow: 1,
@@ -1564,6 +1626,36 @@ describe("#2558 a file that is there", () => {
       expect(says(advice.happened)).toEqual([]);
     },
   );
+
+  it.each(["名簿.csv", "ก.csv", "Анна.csv"])(
+    "keeps the whole short name %s",
+    async (name) => {
+      view = withFile({ name });
+      await open();
+      expect(screen.getByText(name)).toBeDefined();
+    },
+  );
+
+  it("removes direction marks and line breaks from a file name", async () => {
+    view = withFile({ name: "people\u202Evsc.exe\n.csv" });
+    await open();
+    expect(screen.getByText("peoplevsc.exe.csv")).toBeDefined();
+  });
+
+  it.each([
+    "รายชื่อเดือนพฤษภาคม-รายชื่อเดือนพฤษภาคม-รายชื่อเดือนพฤษภาคม.csv",
+    "people-of-the-spring-conference-in-may-2026.csv",
+  ])("shortens %s until the reader asks for the whole name", async (name) => {
+    view = withFile({ name });
+    await open();
+    expect(screen.queryByText(name)).toBeNull();
+    await press("Show full file name");
+    expect(screen.getByText(name)).toBeDefined();
+    await pass(10_000);
+    expect(screen.getByText(name)).toBeDefined();
+    await press("Shorten file name");
+    expect(screen.queryByText(name)).toBeNull();
+  });
 
   it("shows no value of the former answer once values are hidden", async () => {
     view = withFile();

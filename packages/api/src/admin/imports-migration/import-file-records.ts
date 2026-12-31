@@ -2,13 +2,14 @@ import type { RpcClient } from "@asym/database/types";
 import { rpcArgs } from "@asym/database/types";
 import { z } from "zod";
 
+import type { ImportReview } from "../../identity/tenant-guard";
 import type { JobAuthority } from "./acting-person";
 import { headerReadSchema } from "./column-schemas";
 import type { HeaderRead } from "./header-reads";
-import { answered as answeredToJob } from "./import-job-records";
-import type { Anchor, Reply } from "./import-job-records";
+import { preparationAnswer } from "./import-job-records";
+import type { Anchor } from "./import-job-records";
 import type { SealedFile } from "./import-owners";
-import { answered, savedSchema } from "./import-records";
+import { answered, mappingSchema, savedSchema } from "./import-records";
 import type { EditTarget } from "./import-records";
 import type { OutcomeCode } from "./outcome-codes";
 import type { RowFacts } from "./row-facts";
@@ -26,15 +27,115 @@ const requestedSchema = uploadSchema.extend({
   request_id: z.guid().nullable(),
 });
 
+const followedFileSchema = z
+  .strictObject({
+    state: z.enum(FILE_STATES),
+    row_count: z.int().nonnegative().nullable(),
+  })
+  .transform(() => null);
+
 const foundSchema = z.object({
   outcome: z.literal("found"),
   tenant_id: z.guid(),
   import_revision: z.int().positive(),
   file_id: z.guid().nullable(),
   header_counts: z.record(z.string(), z.int().nonnegative()),
-  file: fileSchema.nullable(),
+  file: z.union([fileSchema, followedFileSchema]).nullable(),
   reading: z.boolean(),
 });
+
+const valuesSchema = foundSchema.extend({
+  file_name: z.string().nullable(),
+  mapping: mappingSchema.nullable(),
+  restrictions: z.array(
+    z.object({
+      column: z.int().positive(),
+      header: z.string(),
+      field: z.string(),
+      separator: z.string().nullable(),
+      sheet: z.int().positive().nullable(),
+      headerRow: z.int().positive(),
+    }),
+  ),
+});
+
+export type FileRestrictions = z.output<typeof valuesSchema>["restrictions"];
+
+export async function readFileValues(
+  review: ImportReview,
+  tenantId: string,
+  importId: string,
+  fileId: string,
+) {
+  const found = answered(
+    valuesSchema,
+    await review.fileValues(importId, fileId, "file"),
+  );
+
+  if (found.outcome === "refused") {
+    return found;
+  }
+
+  if (
+    found.tenant_id !== tenantId ||
+    found.file_id !== fileId ||
+    (found.file !== null &&
+      (found.file.id !== fileId || found.file.tenantId !== tenantId))
+  ) {
+    return refuse("unexpected_failure");
+  }
+
+  return {
+    outcome: found.outcome,
+    fileId: found.file_id,
+    fileName: found.file_name,
+    mapping: found.mapping,
+    restrictions: found.restrictions,
+    importRevision: found.import_revision,
+    headerCounts: found.header_counts,
+    file: found.file ?? undefined,
+    reading: found.reading,
+  } as const;
+}
+
+const heldFileSchema = z.object({
+  outcome: z.literal("found"),
+  tenant_id: z.guid(),
+  import_revision: z.int().positive(),
+  file: fileSchema,
+  plan_digest: z.string().nullable(),
+});
+
+export async function readHeldFile(
+  review: ImportReview,
+  tenantId: string,
+  importId: string,
+  fileId: string,
+) {
+  const found = answered(
+    heldFileSchema,
+    await review.fileValues(importId, fileId, "check"),
+  );
+
+  if (found.outcome === "refused") {
+    return found.code === "import_not_found"
+      ? refuse("changed_elsewhere")
+      : found;
+  }
+
+  const { file, import_revision: importRevision } = found;
+
+  return found.tenant_id === tenantId &&
+    file.tenantId === tenantId &&
+    file.id === fileId
+    ? ({
+        outcome: "found",
+        importRevision,
+        file,
+        planDigest: found.plan_digest ?? undefined,
+      } as const)
+    : refuse("unexpected_failure");
+}
 
 const headerSchema = z.object({
   outcome: z.literal("found"),
@@ -209,6 +310,7 @@ export function createFileRecords(client: RpcClient, tenantId: string) {
     },
 
     readHeader: async (
+      review: ImportReview,
       importId: string,
       { id, readRevision }: Pick<StoredFile, "id" | "readRevision">,
       headerRow: number,
@@ -222,14 +324,10 @@ export function createFileRecords(client: RpcClient, tenantId: string) {
     > => {
       const found = answered(
         headerSchema,
-        await client.rpc(
-          "read_data_import_header",
-          rpcArgs("read_data_import_header", {
-            ...place(importId, id),
-            p_read_revision: readRevision ?? 0,
-            p_header_row: headerRow,
-          }),
-        ),
+        await review.fileValues(importId, id, "header", {
+          readRevision: readRevision ?? 0,
+          headerRow,
+        }),
       );
 
       if (found.outcome === "refused") {
@@ -242,6 +340,7 @@ export function createFileRecords(client: RpcClient, tenantId: string) {
     },
 
     firstRows: async (
+      review: ImportReview,
       importId: string,
       { id, readRevision, rowCount }: StoredFile,
     ): Promise<
@@ -254,13 +353,9 @@ export function createFileRecords(client: RpcClient, tenantId: string) {
 
       const found = answered(
         firstRowsSchema,
-        await client.rpc(
-          "read_data_import_first_rows",
-          rpcArgs("read_data_import_first_rows", {
-            ...place(importId, id),
-            p_read_revision: readRevision ?? 0,
-          }),
-        ),
+        await review.fileValues(importId, id, "rows", {
+          readRevision: readRevision ?? 0,
+        }),
       );
 
       if (found.outcome === "refused") {
@@ -315,8 +410,6 @@ export function createFileRecords(client: RpcClient, tenantId: string) {
   };
 }
 
-const replacedSchema = z.object({ outcome: z.literal("replaced") });
-
 const jobSchema = z.object({
   outcome: z.literal("found"),
   tenant_id: z.guid(),
@@ -334,15 +427,6 @@ const doneSchema = z.object({
   outcome: z.enum(["recorded", "stopped"]),
   tenant_id: z.guid(),
 });
-
-const fileAnswer = <Answer extends { readonly tenant_id: string }>(
-  schema: z.ZodType<Answer>,
-  reply: Reply,
-  tenantId: string,
-) =>
-  reply.error === null && replacedSchema.safeParse(reply.data).success
-    ? "replaced"
-    : answeredToJob(schema, reply, tenantId);
 
 export type FileFacts = RowFacts &
   (
@@ -384,7 +468,7 @@ const readJob = async (
   client: RpcClient,
   { tenantId, dispatchRequestId }: Anchor,
 ) =>
-  fileAnswer(
+  preparationAnswer(
     jobSchema,
     await client.rpc(
       "read_import_file_job",
@@ -399,7 +483,12 @@ export async function readJobFile(
   client: RpcClient,
   anchor: Anchor,
 ): Promise<
-  StoredFile | "authority_lost" | "lease_lost" | "refused" | "replaced"
+  | StoredFile
+  | "organization_suspended"
+  | "authority_lost"
+  | "lease_lost"
+  | "refused"
+  | "replaced"
 > {
   const answer = await readJob(client, anchor);
 
@@ -411,13 +500,18 @@ export async function readFileJob(
   anchor: Anchor,
 ): Promise<
   | (JobAuthority & { readonly file: StoredFile })
+  | "organization_suspended"
   | "authority_lost"
   | "replaced"
   | undefined
 > {
   const answer = await readJob(client, anchor);
 
-  if (answer === "authority_lost" || answer === "replaced") {
+  if (
+    answer === "authority_lost" ||
+    answer === "organization_suspended" ||
+    answer === "replaced"
+  ) {
     return answer;
   }
 
@@ -438,7 +532,7 @@ export const recordVerdict = async (
   { tenantId, dispatchRequestId }: Anchor,
   verdict: "clean" | "infected" | "refused",
 ) =>
-  fileAnswer(
+  preparationAnswer(
     verdictSchema,
     await client.rpc(
       "record_import_file_verdict",
@@ -456,7 +550,7 @@ export const stopFileRead = async (
   { code, sheets }: Unread,
   fencingToken?: number,
 ) =>
-  fileAnswer(
+  preparationAnswer(
     doneSchema,
     await client.rpc(
       "stop_import_file_read",
@@ -477,7 +571,7 @@ export const openFileChunk = (
   readFile: async () => await readJobFile(client, anchor),
 
   finish: async (facts: FileFacts) =>
-    fileAnswer(
+    preparationAnswer(
       doneSchema,
       await client.rpc(
         "finish_import_file_read",

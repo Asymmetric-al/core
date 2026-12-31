@@ -42,6 +42,8 @@ import { confirmWith, LEAVE_OUT, named, PERSON } from "./harness";
 
 type Row = Readonly<Record<string, string>>;
 
+const CHANGED_SINCE = "changed_since_check";
+
 const EMPLOYER = "Won't be written: you can't edit Employer";
 
 const locking =
@@ -551,6 +553,7 @@ export function describeRights(
               planRevision: 1,
               row: 2,
               seenDecision: null,
+              recordId: first,
               choice: "use_match",
             }),
           );
@@ -676,7 +679,8 @@ export function describeRights(
 
           expect.soft(selected).toMatchObject({
             decision: { choice: "add_as_new" },
-            notice: undefined,
+            notice:
+              "The email address stays with the person who has it now. This person is added without it.",
             changes: undefined,
           });
           await s.handToColleague();
@@ -761,7 +765,9 @@ export function describeRights(
           expect.soft(reviewed).toMatchObject({
             plan: { rows: 2, new: 2 },
             groups,
-            confirm: locked ? "Add 1 person" : "Add 2 people",
+            confirm: locked
+              ? "Add 1 person"
+              : "Add or update people you can access",
           });
           await importPeople(id, omitted);
           expect(new Set(s.people.values()).size).toBe(locked ? 1 : 2);
@@ -842,7 +848,7 @@ export function describeRights(
               {
                 field: "legacy_id",
                 happened:
-                  "Not written from row 102 on: Legacy ID. The person who confirmed this import can't edit it any more.",
+                  "Not written from row 102 on: Legacy ID. The person importing these rows couldn't edit this field.",
               },
             ],
           });
@@ -1072,15 +1078,15 @@ export function describeRights(
       });
 
       it.each([
-        ["", "\u00A0JOHN\t,Brown,OFFICE@example.org,", true],
-        ["", "Jane,Brown,office@example.org,", false],
-        ["", "John,Brown,other@example.org,", false],
-        ["", "John,Brown,,", false],
-        ["", "John,Brown,office@example.org,1002", true],
-        ["1001", "John,Brown,office@example.org,", true],
+        ["", "\u00A0JOHN\t,Brown,OFFICE@example.org,", true, CHANGED_SINCE],
+        ["", "Jane,Brown,office@example.org,", true, "email_taken"],
+        ["", "John,Brown,other@example.org,", false, null],
+        ["", "John,Brown,,", false, null],
+        ["", "John,Brown,office@example.org,1002", true, CHANGED_SINCE],
+        ["1001", "John,Brown,office@example.org,", true, CHANGED_SINCE],
       ] as const)(
-        "counts additions by first name and email without two IDs (%s, %s)",
-        async (firstId, second, same) => {
+        "counts one new person for each address without two IDs (%s, %s)",
+        async (firstId, second, same, why) => {
           const { bindings, review, importPeople } = withDirectory();
 
           const { id } = await review(
@@ -1102,7 +1108,7 @@ export function describeRights(
           );
           await expect(stored(id)).resolves.toEqual([
             [2, "added", null],
-            same ? [3, "not_added", "changed_since_check"] : [3, "added", null],
+            same ? [3, "not_added", why] : [3, "added", null],
           ]);
         },
       );
@@ -1509,7 +1515,7 @@ export function describeRights(
               {
                 field: "employer",
                 happened:
-                  "Not written from row 4 on: Employer. The person who confirmed this import can't edit it any more.",
+                  "Not written from row 4 on: Employer. The person importing these rows couldn't edit this field.",
               },
             ],
           });
@@ -1546,7 +1552,7 @@ export function describeRights(
             {
               field: "employer",
               happened:
-                "Not written from row 4 on: Employer. The person who confirmed this import can't edit it any more.",
+                "Not written from row 4 on: Employer. The person importing these rows couldn't edit this field.",
             },
           ];
 
@@ -1754,7 +1760,7 @@ export function describeRights(
           notWritten: [
             {
               happened:
-                "Not written from row 5 on: First name. The person who confirmed this import can't edit it any more.",
+                "Not written from row 5 on: First name. The person importing these rows couldn't edit this field.",
             },
           ],
         });
@@ -1816,7 +1822,7 @@ export function describeRights(
               {
                 field: "employer",
                 happened:
-                  "Not written from row 2 on: Employer. The person who confirmed this import can't edit it any more.",
+                  "Not written from row 2 on: Employer. The person importing these rows couldn't edit this field.",
               },
             ],
           });

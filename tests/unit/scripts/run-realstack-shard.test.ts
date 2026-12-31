@@ -4,9 +4,11 @@ import path from "node:path";
 
 import { afterEach, describe, expect, it } from "vitest";
 
+import SUITE_SECONDS from "../../../scripts/github/realstack-suite-seconds.json";
 import {
   discoverExplicitDatabaseSuites,
   discoverProgramSuites,
+  OTHER_SUITE_SECONDS,
   parseShardSpec,
   runShard,
   selectShardFiles,
@@ -107,24 +109,63 @@ describe("selectShardFiles and runShard", () => {
     expect(shard1).toEqual(["a.ts", "c.ts", "e.ts"]);
     expect(shard2).toEqual(["b.ts", "d.ts"]);
     expect([...shard1, ...shard2].sort()).toEqual(files);
+    expect(selectShardFiles(files.toReversed(), 1, 2)).toEqual(shard1);
   });
 
-  it("runs vitest with --no-file-parallelism, strips VITEST_MAX_WORKERS, and rejects empty shards", () => {
-    const workflow = `jobs:
+  it("gives each file, the slowest first, to the shard that has the least to do", () => {
+    const seconds = new Map([
+      ["a.ts", 1],
+      ["b.ts", 2],
+      ["c.ts", 3],
+      ["d.ts", 9],
+      ["e.ts", 4],
+    ]);
+
+    const shard = (index: number) =>
+      selectShardFiles([...seconds.keys()], index, 2, seconds);
+
+    expect(shard(1)).toEqual(["a.ts", "d.ts"]);
+    expect(shard(2)).toEqual(["b.ts", "c.ts", "e.ts"]);
+  });
+
+  it("spreads the measured suites evenly over the six shards", () => {
+    const measured = new Map(Object.entries(SUITE_SECONDS));
+    const suites = discoverProgramSuites();
+
+    const shards = [1, 2, 3, 4, 5, 6].map((shard) =>
+      selectShardFiles(suites, shard, 6),
+    );
+
+    const work = shards.map((files) =>
+      files.reduce(
+        (sum, file) => sum + (measured.get(file) ?? OTHER_SUITE_SECONDS),
+        0,
+      ),
+    );
+
+    expect(shards.flat().toSorted()).toEqual(suites);
+    expect(Math.max(...work) - Math.min(...work)).toBeLessThanOrEqual(
+      OTHER_SUITE_SECONDS,
+    );
+  });
+
+  const repoWithOneProgramSuite = () =>
+    makeTempRepo({
+      ".github/workflows/ci-integration.yml": `jobs:
   migrate:
     steps:
       - run: bun x vitest run tests/unit/acceptance/issue-1/a.realstack.acceptance.test.ts
   migrate-release:
     steps:
       - run: bun x vitest run tests/unit/scripts/release/release-database.realstack.test.ts
-`;
-
-    const root = makeTempRepo({
-      ".github/workflows/ci-integration.yml": workflow,
+`,
       "tests/unit/acceptance/issue-1/a.realstack.acceptance.test.ts": "",
       "tests/unit/scripts/release/release-database.realstack.test.ts": "",
       "tests/unit/acceptance/issue-2/only.realstack.acceptance.test.ts": "",
     });
+
+  it("runs vitest with --no-file-parallelism, strips VITEST_MAX_WORKERS, and rejects empty shards", () => {
+    const root = repoWithOneProgramSuite();
 
     const calls: { cmd: string; args: string[]; env: NodeJS.ProcessEnv }[] = [];
 
@@ -159,5 +200,18 @@ describe("selectShardFiles and runShard", () => {
         run: () => ({ status: 0 }),
       }),
     ).toThrow(/matched no test files/);
+  });
+
+  it("fails when a suite fails, when the run was cut off and when it never started", () => {
+    const root = repoWithOneProgramSuite();
+
+    const ended = (result: { status: number | null; error?: Error }) =>
+      runShard({ spec: "1/1", root, run: () => result });
+
+    expect(ended({ status: 1 })).toBe(1);
+    expect(ended({ status: null })).toBe(1);
+    expect(() =>
+      ended({ status: null, error: new Error("spawn failed") }),
+    ).toThrow("spawn failed");
   });
 });

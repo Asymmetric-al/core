@@ -32,9 +32,11 @@ import type {
 import type { ImportMatch } from "../../../../packages/api/src/admin/imports-migration/import-matcher";
 import { createImportQueries } from "../../../../packages/api/src/admin/imports-migration/import-queries";
 import { createImportPlanJob } from "../../../../packages/api/src/admin/imports-migration/import-plan-job";
+import { readFileValues } from "../../../../packages/api/src/admin/imports-migration/import-file-records";
 import { createImportRecords } from "../../../../packages/api/src/admin/imports-migration/import-records";
 import type { Saved } from "../../../../packages/api/src/admin/imports-migration/import-records";
 import type { ImportSources } from "../../../../packages/api/src/admin/imports-migration/import-sources";
+import { createDataToolsAccess } from "../../../../packages/api/src/admin/imports-migration/data-tools-access";
 import type { DataToolsKey } from "../../../../packages/api/src/admin/imports-migration/data-tools-levels";
 import type {
   OwnerPorts,
@@ -103,6 +105,7 @@ export interface StoredOutcome {
     | "kept";
   readonly reason_code: string | null;
   readonly added_record_id: string | null;
+  readonly left_out_fields: readonly string[] | null;
 }
 
 export interface StoredHold {
@@ -110,8 +113,19 @@ export interface StoredHold {
   readonly row_number: number;
   readonly record_id: string;
   readonly record_revision: string;
-  readonly state: string;
+  state: string;
   readonly prepared_by: string;
+}
+
+export interface StoredReview {
+  readonly plan_revision: number;
+  readonly row_number: number;
+  readonly operation_id: string;
+  readonly import_revision: number;
+  readonly decision: string;
+  readonly outcome: string;
+  readonly actor_id: string;
+  readonly reviewed_at: string;
 }
 
 export interface StoredDuplicate {
@@ -121,9 +135,61 @@ export interface StoredDuplicate {
   readonly other_record_id: string | null;
 }
 
+export interface StoredActivity {
+  readonly sequence: number;
+  readonly activity: string;
+  readonly operation_id: string;
+  readonly actor_id: string;
+}
+
+export const FOLLOWED_IMPORT = [
+  "checking_revision",
+  "checking_started_at",
+  "checking_stopped",
+  "confirmed_at",
+  "edited_plan_revision",
+  "expired_count",
+  "fill_in_count",
+  "filled_in_count",
+  "finished_at",
+  "handed_out_to",
+  "held_count",
+  "id",
+  "importing_stopped",
+  "kept_count",
+  "kept_outcome_count",
+  "kept_saved_count",
+  "kind",
+  "left_out_count",
+  "moved_to_kept_count",
+  "name",
+  "needs_decision_count",
+  "needs_fixing_count",
+  "new_count",
+  "no_change_count",
+  "not_filled_in_count",
+  "not_written_count",
+  "part_saved",
+  "plan_revision",
+  "prepares",
+  "replaced_counts",
+  "review_left_out_count",
+  "reviewed_count",
+  "revision",
+  "row_count",
+  "saved_before_resume",
+  "status",
+  "tenant_id",
+  "update_count",
+  "updated_at",
+  "written_count",
+];
+
 export interface World extends SwitchWorld {
+  readonly activity: (importId: string) => Promise<readonly StoredActivity[]>;
   readonly work: WorkflowWorld;
   readonly receiving: (part: FilePart) => Promise<boolean>;
+  readonly needsOf: (importId: string) => Promise<readonly DataToolsKey[]>;
   readonly outcomes: (importId: string) => Promise<readonly StoredOutcome[]>;
   readonly personOf: (tenantId: string) => string;
   readonly assignmentOf: (tenantId: string) => ReviewCaller["assignment"];
@@ -131,13 +197,28 @@ export interface World extends SwitchWorld {
     tenantId: string,
   ) => Promise<ReviewCaller["assignment"]>;
   readonly replaceStaff: (tenantId: string) => Promise<void>;
+  readonly addStaff: (
+    tenantId: string,
+    name: string | null,
+  ) => Promise<() => void>;
   readonly endAssignment: (tenantId: string) => Promise<void>;
+  readonly limitAssignment: (
+    tenantId: string,
+    rights: readonly DataToolsKey[],
+  ) => Promise<void>;
   readonly heldRows: (importId: string) => Promise<readonly StoredHold[]>;
+  readonly heldReviews: (importId: string) => Promise<readonly StoredReview[]>;
+  readonly finishAt: (importId: string, moment: Date) => Promise<void>;
   readonly agePlan: (importId: string, hours: number) => Promise<void>;
   readonly loseUpload: (importId: string) => Promise<void>;
+  readonly loseRows: (importId: string) => Promise<void>;
   readonly duplicates: (
     importId: string,
   ) => Promise<readonly StoredDuplicate[]>;
+  readonly storedPlan: (
+    importId: string,
+    revision: number,
+  ) => Promise<string | undefined>;
   readonly recorded: () => Promise<Json>;
   readonly startFirstImporter: (tenantId: string) => Promise<void>;
   readonly endFirstImporter: (tenantId: string) => Promise<void>;
@@ -155,6 +236,7 @@ export async function* bodyOf(content: string | Uint8Array) {
 interface OwnerAnswers {
   next?: ((person: ImportedPerson) => PersonAnswer | undefined) | undefined;
   matchesNow?: ((person: ImportedPerson) => readonly string[]) | undefined;
+  holdersNow?: ((person: ImportedPerson) => readonly string[]) | undefined;
   match?: ((person: PersonToMatch) => MatchAnswer) | undefined;
   find?: ((person: PersonToFind) => PersonFound) | undefined;
   revision?: ((recordId: string) => string | null) | undefined;
@@ -194,6 +276,7 @@ export function ownerDoubles(
   const asked: ImportedPerson[] = [];
   const people = new Map<string, string>();
   const cameFrom = new Map<string, ImportedPerson>();
+  const addedWithout = new Map<string, readonly string[]>();
   const broken: boolean[] = [];
   const unrestricted: boolean[] = [];
   const erased = new Set<string>();
@@ -243,6 +326,16 @@ export function ownerDoubles(
       (id) => !person.separateFrom.includes(id) && !isAnotherRow(person, id),
     );
 
+  const addedAs = (personId: string): PersonAnswer => {
+    const leftOut = addedWithout.get(personId);
+
+    return {
+      outcome: "added",
+      personId,
+      ...(leftOut !== undefined && { leftOut }),
+    };
+  };
+
   const writePerson = async (person: ImportedPerson): Promise<PersonAnswer> => {
     asked.push(person);
 
@@ -257,9 +350,11 @@ export function ownerDoubles(
     const before = people.get(known);
 
     if (before !== undefined) {
-      return erased.has(before)
-        ? CHANGED
-        : { outcome: "added", personId: before };
+      return erased.has(before) ? CHANGED : addedAs(before);
+    }
+
+    if ((await crm.hooks.mayWrite?.(person)) === false) {
+      return { outcome: "authority_lost" };
     }
 
     if (
@@ -275,6 +370,14 @@ export function ownerDoubles(
 
     if (person.restrictions.length > 0 && unrestricted.shift() === true) {
       return { outcome: "refused", code: "restriction_not_saved" };
+    }
+
+    const holders = (answers.holdersNow?.(person) ?? []).filter(
+      (id) => !isAnotherRow(person, id),
+    );
+
+    if (holders.some((id) => !person.separateFrom.includes(id))) {
+      return { outcome: "refused", code: "email_taken" };
     }
 
     const personId = randomUUID();
@@ -294,7 +397,11 @@ export function ownerDoubles(
     cameFrom.set(personId, person);
     crm.add(personId, person);
 
-    return { outcome: "added", personId };
+    if (holders.length > 0) {
+      addedWithout.set(personId, ["email"]);
+    }
+
+    return addedAs(personId);
   };
 
   const owners: ImportOwners = {
@@ -426,6 +533,7 @@ export function ownerDoubles(
             : {
                 outcome: "written",
                 personId: added,
+                leftOut: addedWithout.get(added),
                 requested: 1,
                 did: ["added"],
               })
@@ -439,6 +547,7 @@ export function ownerDoubles(
     match: matchDouble,
     calls,
     asked,
+    addedWithout,
     matched,
     searched,
     filed,
@@ -492,6 +601,16 @@ export function stage(
   const module12 = dataToolsModule({ ownerGroups: {}, now: NOW });
   const doubles = ownerDoubles(bound?.owners, storeOrigin, world.receiving);
   const { A } = world;
+  const rights = createDataToolsAccess({ ...module12.ports });
+
+  doubles.crm.hooks.mayWrite = async ({ actingPerson, origin }) => {
+    const { allowed } = await rights.decideNeeds(
+      actingPerson,
+      await world.needsOf(origin.importId),
+    );
+
+    return allowed;
+  };
 
   const subjectOf = (tenantId: string) => ({
     tenantId: identifier(tenantId),
@@ -524,6 +643,14 @@ export function stage(
   const handToColleague = async () => {
     await world.replaceStaff(A);
     grants.push(...grantAll());
+  };
+
+  const seat = async (name: string | null) => {
+    const sitDown = await world.addStaff(A, name);
+    sitDown();
+    grants.push(...grantAll());
+
+    return sitDown;
   };
 
   const take = (taken: DataToolsKey) => {
@@ -578,6 +705,7 @@ export function stage(
     take,
     limit,
     handToColleague,
+    seat,
   };
 }
 
@@ -607,6 +735,33 @@ export async function readImport(
   }
 
   return found.import;
+}
+
+export async function storedMapping(
+  world: World,
+  s: Pick<Stage, "caller">,
+  importId: string,
+) {
+  const record = await readImport(s, importId);
+
+  if (record.file === undefined) {
+    throw new Error("The import has no file");
+  }
+
+  const { assignment, subject } = s.caller();
+
+  const file = await readFileValues(
+    openImportReview(assignment, serviceClient(world.work)),
+    subject.tenantId,
+    importId,
+    record.file.id,
+  );
+
+  if (file.outcome === "refused" || file.mapping === null) {
+    throw new Error("The import has no stored columns");
+  }
+
+  return { record, mapping: file.mapping };
 }
 
 export async function startCheck(

@@ -1,3 +1,4 @@
+import { donorRedirectSearch } from "@asym/auth/donor-redirect";
 import { frontNotFound } from "@asym/auth/front";
 import { anonymousPassThrough } from "@asym/auth/middleware";
 import { anonymousRequest } from "@asym/auth/organization-name";
@@ -35,6 +36,7 @@ export { isPublicReleaseAdmissionOn } from "@asym/auth/release-admission";
 export function homeRedirect(request: NextRequest): NextResponse {
   const home = request.nextUrl.clone();
   home.pathname = "/";
+  home.search = donorRedirectSearch(request);
 
   return NextResponse.redirect(home, {
     status: 308,

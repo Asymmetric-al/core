@@ -92,6 +92,19 @@ describe("registering starts from the organization's website (FR-96)", () => {
   });
 });
 
+describe("the sign-in page leads to the page that mails the address of an account", () => {
+  it("on the shared address alone, once organizations have their own", async () => {
+    await expect(propsOf(LoginPage)).resolves.toMatchObject({
+      accountAddressHref: null,
+    });
+
+    vi.stubEnv("DONOR_ACCOUNT_ZONE", "account.localhost:3000");
+    await expect(propsOf(LoginPage)).resolves.toMatchObject({
+      accountAddressHref: "/forgot-password/address",
+    });
+  });
+});
+
 describe("the return address goes with the visitor between sign-in and registration (FR-102)", () => {
   it("from sign-in to registration and back", async () => {
     await expect(propsOf(LoginPage, GIFT)).resolves.toMatchObject({
@@ -128,6 +141,17 @@ describe("the return address goes with the visitor between sign-in and registrat
     await expect(propsOf(RegisterPage, next)).resolves.toMatchObject({
       nextPath: null,
       loginHref: "/login",
+    });
+  });
+});
+
+describe("signing in on the shared donor address", () => {
+  it("keeps today's screen and heading once organizations have their own", async () => {
+    vi.stubEnv("DONOR_ACCOUNT_ZONE", "account.localhost:3000");
+    await expect(propsOf(LoginPage)).resolves.toMatchObject({
+      appId: "donor",
+      title: "Sign In",
+      subtitle: "Access the donor portal",
     });
   });
 });

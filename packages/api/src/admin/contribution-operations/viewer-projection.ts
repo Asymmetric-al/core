@@ -1,6 +1,7 @@
 import { directContributionCapabilityForAction } from "./action-capabilities";
 import { resolveCorrectionApprovalPolicy } from "./approval-policy";
 import { stripeDashboardUrls } from "./provider-dashboard";
+import { openReviewReason } from "../contribution-shared/gift-state";
 import { isObjectValue } from "../../shared/json-coerce";
 import {
   buildCorrectionActionAvailability,
@@ -247,6 +248,31 @@ function redactProviderOutcomeForViewer(
   };
 }
 
+function withoutReceiptState({
+  receipt: _receipt,
+  shared: {
+    receiptStatus: _status,
+    receiptSuppressed: _suppressed,
+    receiptDue: _due,
+    ...shared
+  },
+  stagedGift,
+  ...detail
+}: ViewerProjectedContributionDetail) {
+  return {
+    ...detail,
+    shared,
+    stagedGift: stagedGift && {
+      ...stagedGift,
+      receiptStatus: undefined,
+      reviewReason: openReviewReason(shared, stagedGift.reviewReason),
+    },
+    actionAvailability: detail.actionAvailability.filter(
+      ({ actionType }) => actionType !== "resend_receipt",
+    ),
+  };
+}
+
 /**
  * Apply the same viewer projection the GET detail endpoint uses to an action
  * result before returning it (ADR-CD-014). Without this, a viewer lacking
@@ -267,10 +293,12 @@ export function projectContributionActionResultForViewer(
   const projected = isObjectValue(canonical)
     ? {
         ...result,
-        canonicalContribution: projectContributionDetailForViewer(
-          canonical,
-          viewerCapabilities,
-          options,
+        canonicalContribution: withoutReceiptState(
+          projectContributionDetailForViewer(
+            canonical,
+            viewerCapabilities,
+            options,
+          ),
         ),
       }
     : result;

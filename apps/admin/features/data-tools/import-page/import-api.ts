@@ -1,10 +1,16 @@
-import type { LeftOutReason } from "@asym/api/admin/imports-migration/column-labels";
+import type {
+  ColumnMode,
+  LeftOutReason,
+} from "@asym/api/admin/imports-migration/column-labels";
 import {
   confirmedAnswer,
+  editedAnswer,
+  editRefusalAnswer,
   decidedAnswer,
   ENDS_THE_UPLOAD,
   FILE_BUCKET,
   fileStartAnswer,
+  heldRowsAnswer,
   importAnswer,
   kindsAnswer,
   outcomesAnswer,
@@ -12,6 +18,7 @@ import {
   rowsAnswer,
   savedAnswer,
   SEARCH_HEADER,
+  valuesAnswer,
   uploadAnswer,
 } from "@asym/api/admin/imports-migration/import-answers";
 import type {
@@ -35,6 +42,7 @@ import {
   RefusedWriteError,
   writeRoute,
   writeRouteWithRefusal,
+  writeRouteNoContent,
 } from "@/features/mission-control/route-answer";
 
 const ROUTE = "/api/admin/data-tools";
@@ -51,8 +59,8 @@ export const importKey = (importId: string, hidden: boolean) =>
 export const rowsKey = (importId: string, hidden: boolean) =>
   [...importKey(importId, hidden), "rows"] as const;
 
-export const listKey = (query: string) =>
-  ["data-tools", "imports-list", query] as const;
+export const listKey = (query: string, hidden: boolean) =>
+  ["data-tools", "imports-list", hidden, query] as const;
 
 export const kindsKey = ["data-tools", "import-kinds"] as const;
 
@@ -190,6 +198,31 @@ export interface RowsWanted {
   search?: string;
 }
 
+export async function readValues(
+  importId: string,
+  column: number,
+  afterRow: number,
+  search: string,
+  signal: AbortSignal,
+  spellingAfter = 0,
+) {
+  const query = new URLSearchParams({
+    column: String(column),
+    afterRow: String(afterRow),
+  });
+
+  if (spellingAfter > 0) {
+    query.set("spellingAfter", String(spellingAfter));
+  }
+
+  return await read(
+    `${importRoute(importId)}/values?${query}`,
+    valuesAnswer,
+    signal,
+    search === "" ? {} : { [SEARCH_HEADER]: encodeURIComponent(search) },
+  );
+}
+
 export async function readRows(
   importId: string,
   { planRevision, search, ...wanted }: RowsWanted,
@@ -215,7 +248,11 @@ export type DecisionAsked = {
   readonly planRevision: number;
   readonly choice: Offered["choice"];
 } & (
-  | { readonly row: number; readonly seenDecision: number | null }
+  | {
+      readonly row: number;
+      readonly seenDecision: number | null;
+      readonly recordId?: string | undefined;
+    }
   | { readonly reason: string; readonly seenRevision: number }
 );
 
@@ -249,8 +286,42 @@ export const readOutcomes = async (
     signal,
   );
 
+export const readHeldRows = async (
+  importId: string,
+  planRevision: number,
+  afterRow: number,
+  signal: AbortSignal,
+) =>
+  await read(
+    `${importRoute(importId)}/held-rows?planRevision=${planRevision}&afterRow=${afterRow}`,
+    heldRowsAnswer,
+    signal,
+  );
+
+export const leaveOutHeldRow = async (
+  importId: string,
+  asked: {
+    readonly operationId: string;
+    readonly planRevision: number;
+    readonly row: number;
+  },
+) =>
+  await post(`${importRoute(importId)}/held-rows`, {
+    ...asked,
+    choice: "leave_out",
+  });
+
 export const startImport = async (kind: string, operationId: string) =>
   await post(`${ROUTE}/imports`, { kind, operationId });
+
+export const renameImport = async (
+  importId: string,
+  body: {
+    readonly operationId: string;
+    readonly expectedVersion: number;
+    readonly name: string;
+  },
+) => await post(`${importRoute(importId)}/name`, body);
 
 const fileRoute = (
   importId: string,
@@ -349,11 +420,13 @@ export const confirmHeaderRow = async (
   { importId, ...edit }: Edit,
   headerRow: number,
   place: ReadPlace,
+  resetEdits = false,
 ) =>
   await post(`${importRoute(importId)}/header-row`, {
     ...edit,
     headerRow,
     ...place,
+    ...(resetEdits && { resetEdits }),
   });
 
 export const confirmColumns = async (
@@ -361,13 +434,67 @@ export const confirmColumns = async (
   columns: readonly ColumnChoice[],
   source: ImportSource | undefined,
   addressService: boolean | undefined,
+  resetEdits = false,
+  remembered?: { readonly id: string; readonly version: number },
 ) =>
   await post(`${importRoute(importId)}/columns`, {
     ...edit,
     columns,
+    ...(source && { rememberSource: true }),
+    ...(remembered && { remembered }),
+    ...(resetEdits && { resetEdits }),
     addressService,
     ...(source !== undefined && { source }),
   });
+
+const patch = async (address: string, body: Body) =>
+  await writeRoute(
+    () => ownApiFetch(address, { ...jsonOf(body), method: "PATCH" }),
+    savedAnswer,
+    CHANGE_FAILED,
+  );
+
+export const chooseValue = async (
+  { importId, ...edit }: Edit,
+  column: number,
+  row: number,
+  optionId: string | null,
+) =>
+  await patch(`${importRoute(importId)}/values`, {
+    ...edit,
+    column,
+    row,
+    optionId,
+  });
+
+export const saveColumns = async (
+  { importId, ...edit }: Edit,
+  columns: readonly ColumnChoice[],
+  source: ImportSource | undefined,
+  addressService: boolean | undefined,
+  resetEdits: boolean,
+) =>
+  await patch(`${importRoute(importId)}/columns`, {
+    ...edit,
+    columns,
+    source,
+    addressService,
+    ...(resetEdits && { resetEdits }),
+  });
+
+export const saveRowPick = async (
+  { importId, ...edit }: Edit,
+  picked: { readonly headerRow?: number; readonly separator?: Separator },
+) => await patch(`${importRoute(importId)}/header-row`, { ...edit, ...picked });
+
+export const chooseMode = async (
+  { importId, ...edit }: Edit,
+  choice: {
+    readonly planRevision: number;
+    readonly column: number;
+    readonly mode: ColumnMode;
+  },
+) => await post(`${importRoute(importId)}/mode`, { ...edit, ...choice });
 
 export const checkRows = async ({ importId, ...edit }: Edit) =>
   await post(`${importRoute(importId)}/plan`, { ...edit });
@@ -386,6 +513,12 @@ export const confirmImport = async (
     confirmedAnswer,
     CHANGE_FAILED,
   );
+
+export const discardImport = async ({ importId, ...edit }: Edit) =>
+  await post(`${importRoute(importId)}/discard`, { ...edit });
+
+export const resumeImport = async ({ importId, ...edit }: Edit) =>
+  await post(`${importRoute(importId)}/resume`, { ...edit });
 
 export const endImport = async (
   importId: string,
@@ -424,8 +557,87 @@ export const endsTheUpload = (error: Error): boolean =>
 const OUT_OF_DATE: ReadonlySet<string | undefined> = new Set([
   "changed_elsewhere",
   "import_ended",
+  "already_running",
+  "rows_no_longer_kept",
   "import_has_started_saving",
+  "held_row_not_found",
+  "held_row_already_reviewed",
+  "not_reviewed_in_time",
+  "review_hidden",
 ]);
 
 export const isOutOfDate = (error: Error | null): boolean =>
   OUT_OF_DATE.has(refusalOf(error)?.code);
+
+export type RowEdit =
+  | { action: "fix"; row: number; column: number; seen: string; value: string }
+  | {
+      action: "replace";
+      column: number;
+      find: string;
+      replacement: string;
+      whole: boolean;
+      matchCase: boolean;
+      preview: boolean;
+    }
+  | { action: "exclude" | "restore"; row: number }
+  | { action: "excludeGroup"; column: number; problem: string }
+  | { action: "undo"; undoOperationId: string };
+
+export const editRows = async (
+  { importId, ...edit }: Edit,
+  planRevision: number,
+  request: RowEdit,
+) =>
+  await writeRouteWithRefusal(
+    () =>
+      ownApiFetch(`${importRoute(importId)}/edits`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ ...request, ...edit, planRevision }),
+      }),
+    editedAnswer,
+    editRefusalAnswer,
+    CHANGE_FAILED,
+  );
+
+export const changedAt = (error: Error | null) =>
+  error instanceof RefusedWriteError
+    ? editRefusalAnswer.safeParse(error.payload).data?.present?.changedAt
+    : undefined;
+
+export async function downloadRows(
+  importId: string,
+  planRevision: number,
+  group: string | undefined,
+  signal: AbortSignal,
+) {
+  const response = await ownApiFetch(`${importRoute(importId)}/download`, {
+    ...jsonOf({ planRevision, group }),
+    method: "POST",
+    cache: "no-store",
+    signal,
+  });
+
+  if (!response.ok) {
+    await writeRouteNoContent(
+      async () => await Promise.resolve(response),
+      CHANGE_FAILED,
+    );
+
+    return;
+  }
+
+  const file = await response.blob();
+  signal.throwIfAborted();
+  const url = URL.createObjectURL(file);
+
+  try {
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "import-rows.xlsx";
+    link.click();
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}

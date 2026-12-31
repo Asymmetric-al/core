@@ -909,8 +909,8 @@ export interface DataGridProps<
     columnsDraggable?: boolean;
     rowsDraggable?: boolean;
     rowsPinnable?: boolean;
-    /** Spreadsheet cell range selection: mouse ranges, keyboard, clipboard chrome. */
     indexedRows?: boolean;
+    /** Spreadsheet cell range selection: mouse ranges, keyboard, clipboard chrome. */
     cellSelection?: boolean;
     /**
      * "range" (default): drag, Shift and Ctrl/Cmd gestures and Shift+keys

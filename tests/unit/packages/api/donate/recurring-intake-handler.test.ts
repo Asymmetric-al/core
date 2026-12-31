@@ -1,11 +1,15 @@
 import type { JsonObject } from "@asym/database/types";
 import { entryAt } from "../../../../../packages/api/tests/fixtures/defined";
 import { randomUUID } from "node:crypto";
-import { expect, test, vi } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 
 import { createRecurringIntakeHandler } from "../../../../../packages/api/src/donate/guest/recurring-intake-handler";
 import type { RecurringRpc } from "../../../../../packages/api/src/donate/guest/recurring-intake-handler";
 import { digestGiftInputs } from "../../../../../apps/donor/app/(public)/(solid)/checkout/checkout-gift-key";
+
+afterEach(() => {
+  vi.unstubAllEnvs();
+});
 
 test("never resumes a one-time confirmation for otherwise identical monthly terms", async () => {
   const once = {
@@ -100,13 +104,14 @@ function testCheckout() {
     changes: JsonObject = {},
     host = "give.example.org",
     websiteRoute = false,
+    facts: Record<string, string> = {},
   ) =>
     post(
       new Request(
         `https://${host}/api/donate${websiteRoute ? "?cadence=monthly" : "/recurring"}`,
         {
           method: "POST",
-          headers: { host, "x-forwarded-for": "198.51.100.4" },
+          headers: { host, "x-forwarded-for": "198.51.100.4", ...facts },
           body: JSON.stringify(
             websiteRoute
               ? { monthlyGift: { ...body, ...changes } }
@@ -679,3 +684,124 @@ test.each([
     expect(t.retrieveInvoiceClientSecret).not.toHaveBeenCalled();
   },
 );
+
+test("a monthly gift on an organization's own donor address names that organization in every call", async () => {
+  vi.stubEnv("DONOR_ACCOUNT_ZONE", "donor.asymmetric.al");
+  const here = randomUUID();
+  const t = testCheckout();
+
+  const response = await t.submit(
+    { mode: "signed_in", surface: "donor_account" },
+    "hope.donor.asymmetric.al",
+    true,
+    { "x-asym-account-tenant": here },
+  );
+
+  expect(response.status).toBe(200);
+  expect(t.rpc).toHaveBeenCalledTimes(3);
+  expect(t.rpc.mock.calls[0]?.[1]).toMatchObject({
+    p_step: "limit",
+    p_request: { account_organization: here },
+  });
+
+  for (const call of t.rpc.mock.calls.slice(1)) {
+    expect(call[1]).toMatchObject({ p_req: { account_organization: here } });
+  }
+});
+
+test.each([
+  {
+    code: "22023",
+    message: "target_not_found",
+    shared: { calls: 1, status: 503, body: { error: "giving_unavailable" } },
+  },
+  {
+    code: "42501",
+    message: "donor_assignment_required",
+    shared: {
+      calls: 2,
+      status: 403,
+      body: { error: "no_donor_account", guestGivingHost: WEBSITE },
+    },
+  },
+])(
+  "a monthly gift that the limit refuses with $code $message asks for an account on an organization's own address and answers as before on the shared one",
+  async ({ code, message, shared }) => {
+    const facts = { "x-asym-account-tenant": randomUUID() };
+    const signedIn = { mode: "signed_in", surface: "donor_account" };
+
+    const answer = async (host: string, headers = {}) => {
+      const t = testCheckout();
+      t.rpc
+        .mockReset()
+        .mockResolvedValueOnce({
+          data: null,
+          error: { code, message },
+        })
+        .mockResolvedValue({
+          data: { way_back_host: "give.example.org" },
+          error: null,
+        });
+      const response = await t.submit(signedIn, host, true, headers);
+      const body: unknown = await response.json();
+
+      const localAccountMissing =
+        host === "hope.donor.asymmetric.al" &&
+        message === "donor_assignment_required";
+
+      expect(t.rpc.mock.calls.slice(1)).toMatchObject(
+        message === "donor_assignment_required"
+          ? [
+              [
+                "signed_in_gift_for_fund",
+                {
+                  p_step: "guest_way",
+                  p_request: localAccountMissing
+                    ? { account_organization: facts["x-asym-account-tenant"] }
+                    : { source_site: null },
+                },
+              ],
+            ]
+          : [],
+      );
+      expect(t.sendOperation).not.toHaveBeenCalled();
+
+      return { calls: t.rpc.mock.calls.length, status: response.status, body };
+    };
+
+    await expect(answer("donor.asymmetric.al", facts)).resolves.toEqual(shared);
+    vi.stubEnv("DONOR_ACCOUNT_ZONE", "donor.asymmetric.al");
+    await expect(answer("donor.asymmetric.al")).resolves.toEqual(shared);
+    await expect(answer("hope.donor.asymmetric.al", facts)).resolves.toEqual({
+      calls: message === "donor_assignment_required" ? 2 : 1,
+      status: 403,
+      body:
+        message === "donor_assignment_required"
+          ? { error: "no_donor_account", guestGivingHost: "give.example.org" }
+          : { error: "monthly_account_required" },
+    });
+  },
+);
+
+test("a monthly gift refused after the limit on an organization's own address asks for an account and looks for no guest way", async () => {
+  vi.stubEnv("DONOR_ACCOUNT_ZONE", "donor.asymmetric.al");
+  const t = testCheckout();
+  t.rpc
+    .mockReset()
+    .mockResolvedValueOnce({ data: { admitted: true }, error: null })
+    .mockResolvedValueOnce(NO_DONOR_ACCOUNT);
+
+  const response = await t.submit(
+    { mode: "signed_in", surface: "donor_account" },
+    "hope.donor.asymmetric.al",
+    true,
+    { "x-asym-account-tenant": randomUUID() },
+  );
+
+  expect(response.status).toBe(403);
+  await expect(response.json()).resolves.toEqual({
+    error: "monthly_account_required",
+  });
+  expect(t.rpc).toHaveBeenCalledTimes(2);
+  expect(t.sendOperation).not.toHaveBeenCalled();
+});

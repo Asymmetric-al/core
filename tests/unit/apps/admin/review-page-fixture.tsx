@@ -8,6 +8,7 @@ import { NuqsTestingAdapter } from "../../../../apps/admin/node_modules/nuqs/dis
 import type {
   ConfirmedAnswer,
   DecidedAnswer,
+  HeldRowsAnswer,
   ImportAnswer,
   OutcomesAnswer,
   RefusalAnswer,
@@ -53,6 +54,7 @@ export type Prepared = NonNullable<ImportAnswer["prepared"]>;
 export const PREPARED: Prepared = {
   file: readFile(),
   fields: FIELDS,
+  picked: null,
   lockedFields: [],
   mapping: {
     headerRow: 1,
@@ -96,6 +98,10 @@ export const importWith = (
 ): ImportAnswer => ({
   id: ID,
   hidden: false,
+  startedBy: "Grace Field",
+  history: [],
+  rebuilt: null,
+  followOnly: false,
   name: "People import",
   kind: "People import",
   status: { code: "ready_to_review", label: "Ready to review" },
@@ -182,6 +188,7 @@ export const pageOf = (
 type Body =
   | ConfirmedAnswer
   | DecidedAnswer
+  | HeldRowsAnswer
   | ImportAnswer
   | OutcomesAnswer
   | RefusalAnswer
@@ -305,13 +312,12 @@ export const pass = async (ms = 100) => {
   });
 };
 
-export const openReview = async (
+export const mountReview = async (
   server: ReviewServer,
   search = "",
   hidden = false,
 ) => {
   const client = getQueryClient();
-  client.clear();
   render(
     <NuqsTestingAdapter
       searchParams={search}
@@ -326,6 +332,15 @@ export const openReview = async (
     </NuqsTestingAdapter>,
   );
   await pass();
+};
+
+export const openReview = async (
+  server: ReviewServer,
+  search = "",
+  hidden = false,
+) => {
+  getQueryClient().clear();
+  await mountReview(server, search, hidden);
 };
 
 export const startReadingAgain = () => {

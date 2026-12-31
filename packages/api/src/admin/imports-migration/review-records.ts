@@ -11,26 +11,53 @@ import { refuse } from "./source-binding-ports";
 import type { Refused } from "./source-binding-ports";
 
 const matchSchema = z.object({
+  excluded: z.boolean().optional(),
   reason_code: z.enum(MATCH_REASONS).catch("uncertain_match").nullable(),
   record_id: z.guid().nullable(),
+  multiple: z.boolean().optional(),
   refused_choice: z.enum(ROW_CHOICES).nullable(),
+  left_out_fields: z.tuple([z.literal("email")]).nullable(),
   address_from_service: z.boolean(),
 });
+
+const visibleChanges = changesSchema.transform((changes) =>
+  changes.filter((change) => !change.kept || !change.alreadyRestricted),
+);
+
+const cellsSchema = z.array(
+  z.object({
+    field: z.string().nullable(),
+    column: z.int().positive(),
+    value: z.string(),
+  }),
+);
 
 const reviewRowSchema = matchSchema.extend({
   row: z.int().positive(),
   group: z.enum(REVIEW_GROUPS),
-  cells: z.array(
-    z.object({
-      field: z.string().nullable(),
-      column: z.int().positive(),
-      value: z.string(),
-    }),
-  ),
+  expired: z.boolean(),
+  left_out_in_review: z.boolean(),
+  match_options: z
+    .array(
+      z.object({
+        record_id: z.guid(),
+        match_planned: z.enum(["fill_in", "no_change", "kept"]),
+        changes: visibleChanges,
+      }),
+    )
+    .optional(),
+  cells: cellsSchema,
+  file_cells: z
+    .array(z.object({ column: z.int().positive(), value: z.string() }))
+    .optional(),
+  fixable: z
+    .array(z.object({ column: z.int().positive(), value: z.string() }))
+    .optional(),
+  found_in: z.array(z.int().positive()).nullish(),
   problems: z.array(problemSchema),
   matched_by: z.enum(["source_id", "owner_rule"]).nullable(),
   match_planned: z.enum(["fill_in", "no_change", "kept"]).nullable(),
-  changes: changesSchema.nullable(),
+  changes: visibleChanges.nullable(),
   refused_fields: z.array(z.string()).nullable(),
   decision: z.enum(ROW_CHOICES).nullable(),
   decision_id: z.int().positive().nullable(),
@@ -41,10 +68,29 @@ const reviewRowSchema = matchSchema.extend({
 
 export type ReviewRow = z.output<typeof reviewRowSchema>;
 
+const optionPage = z.object({
+  outcome: z.literal("found"),
+  tenant_id: z.guid(),
+  revision: z.int().positive(),
+  values: z.array(
+    z.object({
+      row: z.int().positive(),
+      field: z.string(),
+      source: z.string(),
+      spellings: z.array(z.string()),
+      other_spellings: z.int().nonnegative(),
+      rows: z.int().positive(),
+      decided: z.boolean(),
+      optionId: z.string().nullable(),
+    }),
+  ),
+});
+
 const reviewRowsSchema = z.object({
   outcome: z.literal("found"),
   tenant_id: z.guid(),
   confirmed: z.boolean(),
+  revision: z.int().positive().optional(),
   rows: z.array(reviewRowSchema),
 });
 
@@ -53,6 +99,8 @@ const reviewRecordsSchema = z.object({
   tenant_id: z.guid(),
   records: z.array(
     matchSchema.extend({
+      expired: z.boolean().optional(),
+      left_out_in_review: z.boolean().optional(),
       rows: z.int().positive(),
       last_row: z.int().positive(),
     }),
@@ -63,12 +111,20 @@ export type ReviewRecord = z.output<
   typeof reviewRecordsSchema
 >["records"][number];
 
+const resumeMatchesSchema = z.object({
+  outcome: z.literal("found"),
+  tenant_id: z.guid(),
+  match_ids: z.array(z.guid()),
+  left_out_fields: z.array(z.string()),
+});
+
 const duplicatesSchema = z.object({
   outcome: z.literal("found"),
   tenant_id: z.guid(),
   plan_revision: z.int().positive().nullable(),
   waiting: z.boolean(),
   unfinished: z.boolean(),
+  filing_stopped: z.literal("authority_lost").nullish(),
   unfiled: z.array(z.int().positive()),
   fitted: z.array(
     z.object({ row: z.int().positive(), record_ids: z.array(z.guid()) }),
@@ -86,10 +142,25 @@ const duplicatesSchema = z.object({
 
 export type FiledDuplicate = z.output<typeof duplicatesSchema>["rows"][number];
 
-const decidedSchema = savedSchema.extend({
-  tenant_id: z.guid(),
+const ownSavedSchema = savedSchema.extend({ tenant_id: z.guid() });
+
+const decidedSchema = ownSavedSchema.extend({
   decided: z.int().nonnegative(),
 });
+
+const heldRowsSchema = z.object({
+  outcome: z.literal("found"),
+  tenant_id: z.guid(),
+  rows: z.array(
+    z.object({
+      row: z.int().positive(),
+      record_id: z.guid(),
+      cells: cellsSchema,
+    }),
+  ),
+});
+
+export type HeldRow = z.output<typeof heldRowsSchema>["rows"][number];
 
 export interface RowsWanted {
   readonly importId: string;
@@ -115,8 +186,20 @@ export interface RowsDecided {
   readonly choice: RowChoice;
   readonly reason: string;
   readonly rows: readonly number[];
+  readonly recordId?: string | undefined;
   readonly seenDecision: number | null;
   readonly skipChanged: boolean;
+}
+
+export type HeldRowsWanted = Pick<RowsWanted, "importId" | "planRevision"> &
+  ({ readonly afterRow: number } | { readonly row: number });
+
+export interface HeldRowLeftOut {
+  readonly operationId: string;
+  readonly importId: string;
+  readonly planRevision: number;
+  readonly row: number;
+  readonly recordId: string;
 }
 
 export const ROWS_AT_ONCE = 1000;
@@ -130,6 +213,9 @@ export const choicesOf = ({
       choice !== refusedChoice && (choice !== "use_match" || recordId !== null),
   );
 
+export const groupChoices = (row: ReviewRecord | ReviewRow) =>
+  choicesOf(row).filter((choice) => choice !== "use_match" || !row.multiple);
+
 export function createReviewRecords(review: ImportReview, tenantId: string) {
   const own = <Answer extends { readonly tenant_id: string }>(
     answer: Answer | Refused,
@@ -139,6 +225,30 @@ export function createReviewRecords(review: ImportReview, tenantId: string) {
       : answer;
 
   return {
+    readValues: async (
+      wanted: {
+        readonly importId: string;
+        readonly column: number;
+        readonly afterRow: number;
+        readonly search?: string | undefined;
+        readonly spellingAfter?: number | undefined;
+      },
+      limit: number,
+    ) =>
+      own(
+        answered(
+          optionPage,
+          await review.readValues({
+            p_import_id: wanted.importId,
+            p_column: wanted.column,
+            p_after_row: wanted.afterRow,
+            p_limit: limit,
+            p_search: wanted.search ?? null,
+            p_spelling_after: wanted.spellingAfter ?? 0,
+          }),
+        ),
+      ),
+
     readRows: async (wanted: RowsWanted) =>
       own(
         answered(
@@ -153,6 +263,19 @@ export function createReviewRecords(review: ImportReview, tenantId: string) {
             p_outcome: wanted.outcome ?? null,
             p_after_row: wanted.afterRow,
             p_limit: wanted.limit,
+          }),
+        ),
+      ),
+
+    readResumeMatches: async (importId: string, planRevision: number) =>
+      own(
+        answered(
+          resumeMatchesSchema,
+          await review.readRecords({
+            p_import_id: importId,
+            p_plan_revision: planRevision,
+            p_group: null,
+            p_outcome: "awaiting_resume",
           }),
         ),
       ),
@@ -193,9 +316,40 @@ export function createReviewRecords(review: ImportReview, tenantId: string) {
             p_plan_revision: asked.planRevision,
             p_choice: asked.choice,
             p_reason_code: asked.reason,
-            p_rows: [...asked.rows],
+            p_rows:
+              asked.recordId === undefined
+                ? [...asked.rows]
+                : asked.rows.map((row) => ({ row, record_id: asked.recordId })),
             p_seen_decision: asked.seenDecision,
             p_skip_changed: asked.skipChanged,
+          }),
+        ),
+      ),
+
+    readHeld: async ({ importId, planRevision, ...wanted }: HeldRowsWanted) =>
+      own(
+        answered(
+          heldRowsSchema,
+          await review.readHeld({
+            p_import_id: importId,
+            p_plan_revision: planRevision,
+            p_row_number: "row" in wanted ? wanted.row : null,
+            p_after_row: "afterRow" in wanted ? wanted.afterRow : 0,
+            p_limit: ROWS_AT_ONCE,
+          }),
+        ),
+      ),
+
+    leaveOutHeld: async (asked: HeldRowLeftOut): Promise<Saved | Refused> =>
+      own(
+        answered(
+          ownSavedSchema,
+          await review.leaveOutHeld({
+            p_operation_id: asked.operationId,
+            p_import_id: asked.importId,
+            p_plan_revision: asked.planRevision,
+            p_row_number: asked.row,
+            p_record_id: asked.recordId,
           }),
         ),
       ),

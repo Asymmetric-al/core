@@ -129,6 +129,7 @@ export function changesToMake(
   use: ColumnUse,
   row: RowToWrite,
   changes: readonly FieldChange[],
+  existingRestrictions: readonly string[] = [],
 ): readonly FieldChange[] {
   const isAlone = householdOf(use, row) === "alone";
 
@@ -142,14 +143,28 @@ export function changesToMake(
 
   return [
     ...restrictionsIn(usedValues(use, row.effects)).map(
-      ({ value: { field, value } }) => ({
-        field,
-        kept: false as const,
-        result: value,
-      }),
+      ({ value: { field, value } }): FieldChange =>
+        existingRestrictions.includes(field)
+          ? { field, kept: true, alreadyRestricted: true }
+          : { field, kept: false, result: value },
     ),
     ...changes.filter(({ field }) => !apart.has(field)),
   ];
+}
+
+function restrictionsToAdd(
+  all: Used,
+  changes: readonly FieldChange[] | undefined,
+) {
+  const existing = new Set(
+    changes?.flatMap((change) =>
+      change.kept && change.alreadyRestricted ? [change.field] : [],
+    ),
+  );
+
+  return restrictionsIn(all)
+    .map(({ field }) => field.key)
+    .filter((key) => !existing.has(key));
 }
 
 export function ownPortWrites(
@@ -168,7 +183,7 @@ export function ownPortWrites(
     : undefined;
 
   return {
-    restrictions: restrictionsOf(use, row.effects),
+    restrictions: restrictionsToAdd(all, changes),
     optIns: used.flatMap(({ field, value }) =>
       field.kind === "opt_in_date" ? [value] : [],
     ),
@@ -181,11 +196,11 @@ export function hasSomethingToWrite(
   row: RowToWrite,
   changes?: readonly FieldChange[],
 ): boolean {
-  const used = usedValues(use, row.effects);
+  const all = usedValues(use, row.effects);
 
   return (
-    restrictionsIn(used).length > 0 ||
-    toWrite(used, changes).some(
+    restrictionsToAdd(all, changes).length > 0 ||
+    toWrite(all, changes).some(
       ({ field: { kind } }) =>
         !NO_CHANGE_ALONE.has(kind) &&
         (kind !== "household_id" || householdOf(use, row) !== "alone"),
@@ -258,23 +273,39 @@ export function newMainValues(
   );
 }
 
+interface PersonChanges {
+  readonly additions: readonly PersonAddition[];
+  readonly replacements: readonly PersonValue[];
+}
+
 export const needsFillIn = (
-  additions: readonly PersonAddition[],
+  { additions, replacements }: PersonChanges,
   { restrictions }: RowWrites,
   hasBinding: boolean,
-) => additions.length > 0 || (hasBinding && restrictions.length === 0);
+) =>
+  replacements.length > 0 ||
+  additions.length > 0 ||
+  (hasBinding && restrictions.length === 0);
 
-export function personAdditions(
+export function personChanges(
   use: ColumnUse,
   effects: readonly PersonValue[],
   changes: readonly FieldChange[],
   today: string,
-): readonly PersonAddition[] {
+): PersonChanges {
   const all = usedValues(use, effects);
 
   const primary = mainValues(all);
   const current = flaggedIn(all, "makes_current");
   const additions: PersonAddition[] = [];
+  const replacements: PersonValue[] = [];
+
+  const replacing = new Set(
+    changes.flatMap((change) =>
+      !change.kept && change.replaces ? [change.field] : [],
+    ),
+  );
+
   const addresses = new Set<string>();
 
   for (const { field, value } of toWrite(all, changes)) {
@@ -307,10 +338,15 @@ export function personAdditions(
         break;
       }
 
+      case "option":
       case "text":
       case "date":
       case "yes_no": {
-        additions.push({ add: "empty_field", field: key, value });
+        if (replacing.has(key)) {
+          replacements.push(value);
+        } else {
+          additions.push({ add: "empty_field", field: key, value });
+        }
 
         break;
       }
@@ -345,7 +381,7 @@ export function personAdditions(
     });
   }
 
-  return additions;
+  return { additions, replacements };
 }
 
 export function additionFields(

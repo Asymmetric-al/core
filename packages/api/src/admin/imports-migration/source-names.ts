@@ -62,7 +62,7 @@ export function sourceLabel({
   sourceSystem,
   installation,
   mode,
-}: SourceNamespace): string {
+}: Pick<SourceNamespace, "sourceSystem" | "installation" | "mode">): string {
   const words = sourceSystem.replaceAll("_", " ").trim();
   const name = `${words.charAt(0).toUpperCase()}${words.slice(1)}`;
 

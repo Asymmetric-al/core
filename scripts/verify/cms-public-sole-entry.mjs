@@ -373,6 +373,22 @@ const PUBLIC_EDGES = new Map([
     },
   ],
   [
+    "@asym/auth/donor-account-zone",
+    {
+      follow: true,
+      reason: "Keep account addresses separate from published website hosts.",
+      callers: { [chrome]: ["donorAccountAddress"] },
+    },
+  ],
+  [
+    "@asym/auth/donor-account-name",
+    {
+      follow: true,
+      reason: "Match an account host to its organization by anonymous lookup.",
+      callers: { "apps/donor/lib/address-name.ts": ["lookUpDonorAccountName"] },
+    },
+  ],
+  [
     "@asym/auth/release-admission",
     {
       follow: true,
@@ -423,6 +439,7 @@ const PUBLIC_EDGES = new Map([
         [page]: [...commonFields, "RELEASE_ID_HEADER"],
         [chrome]: [
           ...commonFields,
+          "ACCOUNT_TENANT_HEADER",
           "PATHNAME_HEADER",
           "SITE_CHROME_STAMP_HEADER",
         ],
@@ -590,6 +607,16 @@ function constantValue(node, declarationOf) {
     : undefined;
 }
 
+function destructuredValue(node, declarationOf) {
+  const declaration = declarationOf(node);
+
+  return declaration &&
+    ts.isBindingElement(declaration) &&
+    ts.isVariableDeclaration(ts.walkUpBindingElementsAndPatterns(declaration))
+    ? declaration
+    : undefined;
+}
+
 function importedName(node, declarationOf) {
   const declaration = declarationOf(node);
 
@@ -740,18 +767,30 @@ function readsBrowserAddress(node, declarationOf, seen = new Set()) {
   }
 
   seen.add(node);
-  const property = accessedProperty(node);
+  const property = readProperty(node);
 
   if (
     property?.name === "location" ||
     (DOCUMENT_ADDRESSES.has(property?.name) &&
+      property.receiver &&
       expressionName(property.receiver) === "document")
   ) {
     return true;
   }
 
+  if (ts.isBindingElement(node)) {
+    const holder = node.parent.parent;
+
+    return [
+      node.initializer,
+      ts.isBindingElement(holder) ? holder : holder.initializer,
+    ].some((value) => readsBrowserAddress(value, declarationOf, seen));
+  }
+
   if (isReference(node)) {
-    const value = constantValue(node, declarationOf);
+    const value =
+      destructuredValue(node, declarationOf) ??
+      constantValue(node, declarationOf);
 
     return value
       ? readsBrowserAddress(value, declarationOf, seen)

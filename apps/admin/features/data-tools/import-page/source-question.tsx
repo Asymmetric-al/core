@@ -44,14 +44,18 @@ export function sourceOf({
 
 export function SourceQuestion({
   sources,
+  optional = false,
   answer,
   missing,
   onAnswer,
+  onWritten,
 }: {
   sources: Sources;
+  optional?: boolean;
   answer: SourceAnswer;
   missing: boolean;
   onAnswer: (answer: SourceAnswer) => void;
+  onWritten: () => void;
 }) {
   const id = useId();
   const { picked, name } = answer;
@@ -62,10 +66,12 @@ export function SourceQuestion({
     <div data-question="source" className="rounded-lg border p-4">
       <FieldSet>
         <FieldLegend id={`${id}-question`} variant="label">
-          {COLUMN_WORDS.whichSource}
+          {optional ? COLUMN_WORDS.fileSource : COLUMN_WORDS.whichSource}
         </FieldLegend>
         <FieldDescription id={`${id}-note`}>
-          {COLUMN_WORDS.whichSourceNote}
+          {optional
+            ? COLUMN_WORDS.fileSourceNote
+            : COLUMN_WORDS.whichSourceNote}
         </FieldDescription>
         {sources.known.length === 0 ? null : (
           <RadioGroup
@@ -115,6 +121,7 @@ export function SourceQuestion({
               onChange={(event) => {
                 onAnswer({ ...answer, name: event.target.value });
               }}
+              onBlur={onWritten}
             />
             {naming ? (
               <FieldError id={`${id}-missing`}>

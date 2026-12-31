@@ -9,7 +9,7 @@ import type { StepProps } from "./step-props";
 
 type Check = NonNullable<StepProps["view"]["check"]>;
 
-function wordsOf(check: Check) {
+export function checkWords(check: Check) {
   if (check.state === "stopped") {
     return `${check.happened} ${check.nextStep}`;
   }
@@ -29,7 +29,7 @@ export function CheckStatus({
 }) {
   return (
     <div className="flex flex-col gap-4">
-      <p role="status">{wordsOf(check)}</p>
+      <p>{checkWords(check)}</p>
       {check.state === "running" && check.working ? null : (
         <div className="flex flex-wrap gap-3">
           <Button

@@ -127,13 +127,19 @@ export function describeBound(
       return await checkRows(s, target(confirmed));
     };
 
-    const decide = async (importId: string, row: number, choice: string) => {
+    const decide = async (
+      importId: string,
+      row: number,
+      choice: string,
+      recordId?: string,
+    ) => {
       const decided = await s.commands.decideRow(s.caller(), {
         operationId: randomUUID(),
         importId,
         planRevision: 1,
         row,
         seenDecision: null,
+        ...(recordId && { recordId }),
         choice,
       });
 
@@ -766,7 +772,7 @@ export function describeBound(
         });
 
         const { id } = await plan(rows);
-        await decide(id, 2, "use_match");
+        await decide(id, 2, "use_match", ana);
 
         return id;
       };
@@ -1070,7 +1076,7 @@ export function describeBound(
         expect(s.crm.asked).toEqual([]);
       });
 
-      it("fills in again only the rows that say yes to a restriction, and still adds nobody", async () => {
+      it("leaves recorded restrictions alone on a repeat file and writes nothing", async () => {
         people.know("Known");
 
         const second = await again(
@@ -1083,16 +1089,34 @@ export function describeBound(
         expect(second.plan).toMatchObject({
           rows: 3,
           new: 0,
-          updates: 2,
-          groups: { no_change: 1, fill_in: 2, needs_decision: 0 },
+          updates: 0,
+          groups: { no_change: 3, fill_in: 0, needs_decision: 0 },
         });
 
-        await run(second.id);
+        expect(s.crm.asked).toEqual([]);
 
-        await expect(stored(second.id)).resolves.toEqual([
-          [2, "filled_in", null],
-          [4, "filled_in", null],
+        const partlyRecorded = await plan([
+          {
+            ...PEOPLE[0],
+            first_name: "Known",
+            no_mail: "yes",
+            no_contact: "yes",
+          },
+          { ...PEOPLE[2], first_name: "Newer", no_mail: "yes" },
         ]);
+
+        expect(partlyRecorded.plan?.groups).toMatchObject({
+          no_change: 1,
+          fill_in: 1,
+        });
+        await run(partlyRecorded.id);
+        await expect(stored(partlyRecorded.id)).resolves.toEqual([
+          [2, "filled_in", null],
+        ]);
+        expect(s.crm.asked).toHaveLength(1);
+        expect(s.crm.asked[0]).toMatchObject({
+          request: { restriction: "no_contact" },
+        });
         expect(s.living()).toHaveLength(2);
         expect(bindings.saved()).toHaveLength(3);
       });

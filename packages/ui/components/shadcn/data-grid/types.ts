@@ -27,6 +27,9 @@ export interface DataGridColumn<TData> {
   minWidth?: number;
   maxWidth?: number;
   editable?: boolean;
+  canEdit?: (row: TData) => boolean;
+  renderCell?: (row: TData) => React.ReactNode;
+  cellLabel?: (row: TData) => string;
   required?: boolean;
   placeholder?: string;
   format?: (value: DataGridCellValue) => string;
@@ -53,6 +56,7 @@ export interface DataGridState<TData> {
 }
 
 export interface DataGridConfig {
+  label?: string;
   enableSelection?: boolean;
   enableEditing?: boolean;
   enableCopy?: boolean;

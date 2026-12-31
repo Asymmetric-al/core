@@ -443,6 +443,7 @@ export async function getAdminCrmDonorDetail(input: {
 
     return buildCrmGiftHistoryRow({
       designationSet: designationSetByDonationId.get(donation.id),
+      askedForAnonymity: donation.askedForAnonymity,
       donation: {
         id: donation.id,
         donor_id: donation.donor_id,
@@ -478,7 +479,6 @@ export async function getAdminCrmDonorDetail(input: {
         ? {
             id: stagedGift.id,
             status: stagedGift.status,
-            receipt_status: stagedGift.receipt_status,
             crm_post_status: stagedGift.crm_post_status,
             twenty_record_id: stagedGift.twenty_record_id,
             gift_date: stagedGift.gift_date,

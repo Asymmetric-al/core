@@ -10,6 +10,7 @@ import {
   isString,
   isJsonBodyRecord,
 } from "../../../apps/admin/lib/value-guards";
+import { saveRetryDelay } from "../../../apps/admin/src/cms-ui/web-studio/shell/web-studio-save-status";
 
 const USER = "00000000-0000-4000-8000-0000000000a1";
 const TENANT = "00000000-0000-0000-0000-000000000001";
@@ -21,13 +22,16 @@ const FUND = "21000000-0000-0000-0000-000000000001";
 const RESTRICTED_FUND = "21000000-0000-0000-0000-000000000002";
 
 interface SessionFixture {
-  session: boolean;
+  fault?: "missing" | "incompatible" | "hidden";
+  available: boolean;
+  session: boolean | "unavailable";
   rpc: { fn: string; args: unknown }[];
   headers: Record<string, string>;
 }
 
 const supabase = vi.hoisted((): SessionFixture => ({
   session: true,
+  available: true,
   rpc: [],
   headers: {},
 }));
@@ -45,7 +49,12 @@ vi.mock("@supabase/ssr", () => ({
       return {
         auth: {
           getSession: async () => ({
-            data: { session: supabase.session ? { user: { id: USER } } : null },
+            data: {
+              session:
+                supabase.session === true ? { user: { id: USER } } : null,
+            },
+            error:
+              supabase.session === "unavailable" ? new Error("offline") : null,
           }),
         },
         rpc: async (
@@ -57,6 +66,23 @@ vi.mock("@supabase/ssr", () => ({
           },
         ) => {
           supabase.rpc.push({ fn, args });
+
+          if (supabase.fault === "missing") {
+            return { data: null, error: { code: "PGRST202" } };
+          }
+
+          if (supabase.fault === "incompatible") {
+            return {
+              data: [
+                { id: args.p_missionary_id ?? args.p_fund_id, name: "Private" },
+              ],
+              error: null,
+            };
+          }
+
+          if (supabase.fault === "hidden") {
+            return { data: [], error: null };
+          }
 
           if (fn === "web_studio_missionary_subject") {
             if (
@@ -159,6 +185,8 @@ beforeAll(async () => {
 }, 60_000);
 
 beforeEach(() => {
+  delete supabase.fault;
+  supabase.available = true;
   supabase.session = true;
   supabase.rpc = [];
 });
@@ -189,6 +217,18 @@ async function makeReq({
   payload.config = await (
     await import("../../../apps/admin/payload.config")
   ).default;
+
+  Object.assign(payload, {
+    db: {
+      pool: {
+        query: async () => ({
+          rows: [
+            { missionary: supabase.available, project: supabase.available },
+          ],
+        }),
+      },
+    },
+  });
 
   const find = vi
     .spyOn(payload, "find")
@@ -255,6 +295,7 @@ describe("test 10: starters in code and the create-from-template endpoint", () =
       PAGE_STARTERS.map((starter) => [starter.key, starter.family]),
     ).toEqual([
       ["standard", "standard"],
+      ["article", "article"],
       ["missionary-giving", "missionary"],
       ["project", "project"],
     ]);
@@ -267,6 +308,57 @@ describe("test 10: starters in code and the create-from-template endpoint", () =
     expect(gallery).toContain("cms/starters");
     expect(gallery).not.toMatch(/page-templates|PAGE_TEMPLATES_SLUG/);
   });
+
+  it("refuses the wrong kind and makes both ordinary starts without a missionary or project source", async () => {
+    supabase.session = false;
+
+    const input = {
+      starterKey: "article",
+      site: SEED_SITE,
+      title: "News",
+      slug: "news",
+    };
+
+    const wrong = await respond({ body: { ...input, family: "standard" } });
+    expect(wrong.status).toBe(400);
+    expect(wrong.create).not.toHaveBeenCalled();
+
+    for (const family of ["standard", "article"]) {
+      const answer = await respond({
+        body: { ...input, starterKey: family, family },
+      });
+
+      expect(answer.status).toBe(200);
+      expect(answer.create.mock.calls[0]?.[0].data).toMatchObject({
+        family,
+        templateVersion: 1,
+      });
+      expect(answer.create.mock.calls[0]?.[0].data).toHaveProperty(
+        "templateDigest",
+        expect.stringMatching(/^[a-f0-9]{64}$/),
+      );
+    }
+
+    expect(supabase.rpc).toEqual([]);
+  });
+
+  it.each([undefined, null, "", "2024-02-29"])(
+    "passes the supplied day %s to the article draft without choosing one",
+    async (articleDate) => {
+      const { create, status } = await respond({
+        body: {
+          starterKey: "article",
+          site: SEED_SITE,
+          title: "News",
+          slug: "news",
+          articleDate,
+        },
+      });
+
+      expect(status).toBe(200);
+      expect(create.mock.calls[0]?.[0].data.articleDate).toBe(articleDate);
+    },
+  );
 
   it("creates a pages draft with family, Site and starter through the actor port", async () => {
     const { status, body, create } = await respond({
@@ -298,6 +390,53 @@ describe("test 10: starters in code and the create-from-template endpoint", () =
       },
     });
     expect(create.mock.calls[0]?.[0]).not.toHaveProperty("data.tenant");
+  });
+
+  describe.each([
+    { starterKey: "missionary-giving", missionaryId: MISSIONARY },
+    { starterKey: "project", fundId: FUND },
+  ])("$starterKey", (input) => {
+    it("refuses an owner answer of another shape at once, even after a successful gallery check", async () => {
+      supabase.fault = "incompatible";
+      const result = await respond({ body: input });
+      expect(saveRetryDelay(result.status, new Headers())).toBeNull();
+      expect(result.body.error).toMatch(/template.*unavailable/i);
+      expect(result.create).not.toHaveBeenCalled();
+    });
+
+    it("lets the form ask again when the owner could not be read", async () => {
+      supabase.fault = "missing";
+      await expect(respond({ body: input })).rejects.toThrow(
+        /could not check the (missionary|fund)/,
+      );
+    });
+
+    it("checks the contract again on direct submission and leaves ordinary starts working", async () => {
+      supabase.available = false;
+      const result = await respond({ body: input });
+      expect(saveRetryDelay(result.status, new Headers())).toBeNull();
+      expect(result.body.error).toMatch(/template.*unavailable/i);
+      expect(result.create).not.toHaveBeenCalled();
+
+      for (const starterKey of ["standard", "article"]) {
+        const ordinary = await respond({
+          body: { starterKey, title: "News", slug: "news" },
+        });
+
+        expect(ordinary.status).toBe(200);
+        expect(ordinary.create).toHaveBeenCalledOnce();
+      }
+
+      expect(supabase.rpc).toEqual([]);
+    });
+
+    it("does not disclose whether an unavailable record exists", async () => {
+      supabase.fault = "hidden";
+      const result = await respond({ body: input });
+      expect(result.status).toBe(404);
+      expect(result.body.error).toMatch(/missionary|fund/i);
+      expect(result.create).not.toHaveBeenCalled();
+    });
   });
 
   it("names a missionary page from web_studio_missionary_subject public_name on the caller's own session", async () => {
@@ -381,6 +520,39 @@ describe("test 10: starters in code and the create-from-template endpoint", () =
 
     expect(status).toBe(403);
     expect(create).not.toHaveBeenCalled();
+  });
+
+  it("does not ask for sign-in when the check of a page reference is unavailable", async () => {
+    supabase.session = "unavailable";
+
+    const body = {
+      starterKey: "missionary-giving",
+      site: SEED_SITE,
+      missionaryId: MISSIONARY,
+    };
+
+    const result = await respond({ body });
+
+    expect.soft(result.status).toBe(503);
+    expect(result.create).not.toHaveBeenCalled();
+
+    const { pageFamilyRule } =
+      await import("../../../apps/admin/src/cms/tenancy/page-rules");
+
+    const { req } = await makeReq({ body });
+    const data = { family: "missionary", missionaryId: MISSIONARY };
+
+    await expect(
+      pageFamilyRule({
+        req,
+        data,
+        merged: data,
+        originalDoc: undefined,
+        operation: "create",
+        tenant: TENANT,
+        asActor: true,
+      }),
+    ).rejects.toMatchObject({ name: "Forbidden" });
   });
 
   it("refuses a missionary page with no session, and a person who cannot edit", async () => {

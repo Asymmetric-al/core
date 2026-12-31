@@ -230,7 +230,11 @@ export interface ReviewPerson {
 
 type ReviewArgs<
   Name extends
+    | "edit_import_problem_rows"
     | "decide_import_review_rows"
+    | "leave_out_held_import_row"
+    | "read_held_import_rows"
+    | "read_import_option_values"
     | "read_import_duplicates"
     | "read_import_review_records"
     | "read_import_review_rows",
@@ -243,6 +247,41 @@ export function openImportReview(
   const person = { p_membership_id: assignmentId, p_actor_user_id: userId };
 
   return {
+    fileValues: async (
+      importId: string,
+      uploadId: string,
+      part: "check" | "file" | "header" | "rows",
+      {
+        readRevision,
+        headerRow,
+      }: {
+        readonly readRevision?: number;
+        readonly headerRow?: number;
+      } = {},
+    ) => {
+      const database: RpcClient = client ?? requireAdminClient();
+
+      return await database.rpc(
+        "read_import_file_values",
+        rpcArgs("read_import_file_values", {
+          ...person,
+          p_import_id: importId,
+          p_upload_id: uploadId,
+          p_part: part,
+          p_read_revision: readRevision ?? null,
+          p_header_row: headerRow ?? null,
+        }),
+      );
+    },
+    readValues: async (args: ReviewArgs<"read_import_option_values">) => {
+      const database: RpcClient = client ?? requireAdminClient();
+
+      return await database.rpc(
+        "read_import_option_values",
+        rpcArgs("read_import_option_values", { ...args, ...person }),
+      );
+    },
+
     readRows: async (args: ReviewArgs<"read_import_review_rows">) => {
       const database: RpcClient = client ?? requireAdminClient();
 
@@ -270,12 +309,39 @@ export function openImportReview(
       );
     },
 
+    editRows: async (args: ReviewArgs<"edit_import_problem_rows">) => {
+      const database: RpcClient = client ?? requireAdminClient();
+
+      return await database.rpc(
+        "edit_import_problem_rows",
+        rpcArgs("edit_import_problem_rows", { ...args, ...person }),
+      );
+    },
+
     decideRows: async (args: ReviewArgs<"decide_import_review_rows">) => {
       const database: RpcClient = client ?? requireAdminClient();
 
       return await database.rpc(
         "decide_import_review_rows",
         rpcArgs("decide_import_review_rows", { ...args, ...person }),
+      );
+    },
+
+    readHeld: async (args: ReviewArgs<"read_held_import_rows">) => {
+      const database: RpcClient = client ?? requireAdminClient();
+
+      return await database.rpc(
+        "read_held_import_rows",
+        rpcArgs("read_held_import_rows", { ...args, ...person }),
+      );
+    },
+
+    leaveOutHeld: async (args: ReviewArgs<"leave_out_held_import_row">) => {
+      const database: RpcClient = client ?? requireAdminClient();
+
+      return await database.rpc(
+        "leave_out_held_import_row",
+        rpcArgs("leave_out_held_import_row", { ...args, ...person }),
       );
     },
   };

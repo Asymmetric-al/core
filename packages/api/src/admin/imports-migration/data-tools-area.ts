@@ -30,7 +30,9 @@ export type FindImport = (
 ) => Promise<FoundImport | undefined>;
 
 export interface AccessRequest extends AccessSubject {
-  readonly title: typeof DATA_TOOLS_WORDS.accessRequest;
+  readonly title:
+    | typeof DATA_TOOLS_WORDS.accessRequest
+    | typeof DATA_TOOLS_WORDS.manageRequest;
 }
 
 export interface AccessRequests {
@@ -40,6 +42,7 @@ export interface AccessRequests {
 export interface DataToolsPorts {
   readonly access: AccessPorts;
   readonly checkAnyKind: (tenantId: string) => Promise<SwitchAnswer>;
+  readonly hasClearedManageHolder?: (tenantId: string) => Promise<boolean>;
   readonly findImport: FindImport;
   readonly accessRequests: AccessRequests;
 }
@@ -70,7 +73,9 @@ export async function projectValues<Values>(
 }
 
 export function createDataToolsArea(ports: DataToolsPorts) {
-  const decide = async (subject: AccessSubject): Promise<AreaDecision> => {
+  const check = async (
+    subject: AccessSubject,
+  ): Promise<AreaDecision | { state: "unavailable" }> => {
     const found = ports.access.readAccess(subject);
 
     const access = createDataToolsAccess({
@@ -84,6 +89,15 @@ export function createDataToolsArea(ports: DataToolsPorts) {
         decision: await access.decide(subject, { key }),
       })),
     );
+
+    if (
+      decisions.some(
+        ({ decision }) =>
+          !decision.allowed && decision.reason === "service_unavailable",
+      )
+    ) {
+      return { state: "unavailable" };
+    }
 
     const held = decisions.flatMap(({ key, decision }) =>
       decision.allowed ? [key] : [],
@@ -102,7 +116,13 @@ export function createDataToolsArea(ports: DataToolsPorts) {
   };
 
   return {
-    decide,
+    async decide(subject: AccessSubject): Promise<AreaDecision> {
+      const decision = await check(subject);
+
+      return decision.state === "unavailable"
+        ? { state: "no_access" }
+        : decision;
+    },
 
     async showsEntry(
       { tenantId }: AccessSubject,
@@ -115,6 +135,24 @@ export function createDataToolsArea(ports: DataToolsPorts) {
       const { on } = await ports.checkAnyKind(tenantId);
 
       return on;
+    },
+
+    async needsClearanceNotice(
+      { tenantId }: AccessSubject,
+      decision: AreaDecision,
+    ): Promise<boolean> {
+      if (
+        decision.state !== "open" ||
+        !DATA_TOOLS_KEYS.every((key) => decision.held.includes(key))
+      ) {
+        return false;
+      }
+
+      try {
+        return (await ports.hasClearedManageHolder?.(tenantId)) === false;
+      } catch {
+        return false;
+      }
     },
 
     async findImport(
@@ -133,10 +171,38 @@ export function createDataToolsArea(ports: DataToolsPorts) {
         : undefined;
     },
 
-    async requestAccess(subject: AccessSubject): Promise<RequestResult> {
-      const { state } = await decide(subject);
+    async requestManageAccess(
+      subject: AccessSubject,
+    ): Promise<RequestResult | "unavailable"> {
+      const decision = await check(subject);
 
-      if (state !== "no_access") {
+      if (decision.state === "unavailable") {
+        return "unavailable";
+      }
+
+      if (
+        decision.state !== "open" ||
+        !decision.held.includes("imports.view")
+      ) {
+        return "absent";
+      }
+
+      if (decision.held.includes("imports.prepare")) {
+        return "has_access";
+      }
+
+      await ports.accessRequests.create({
+        ...subject,
+        title: DATA_TOOLS_WORDS.manageRequest,
+      });
+
+      return "requested";
+    },
+
+    async requestAccess(subject: AccessSubject): Promise<RequestResult> {
+      const { state } = await check(subject);
+
+      if (state !== "no_access" && state !== "unavailable") {
         return state === "absent" ? "absent" : "has_access";
       }
 

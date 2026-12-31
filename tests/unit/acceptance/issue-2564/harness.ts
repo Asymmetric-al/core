@@ -53,6 +53,8 @@ export const ONE_SHEET: Fixture = {
   sheets: [{ name: "People", rows: rowsOf([NAMES, ...people(250)]) }],
 };
 
+export const longWorkbook = () => workbook(ONE_SHEET);
+
 export const THREE_SHEETS: Fixture = {
   sheets: [
     { name: "Read me", rows: rowsOf([["Nothing to import here"]]) },

@@ -1,5 +1,8 @@
 // @vitest-environment jsdom
 
+import { StudioStarterFamilies } from "../../../../apps/admin/src/cms-ui/web-studio/flows/studio-templates";
+import { PAGE_FAMILIES } from "../../../../apps/admin/src/cms/page-family";
+
 import { cleanup, render, screen, within } from "@testing-library/react";
 import {
   afterEach,
@@ -19,10 +22,13 @@ import {
   LATEST_PAGE,
 } from "./web-studio-dashboard-payload";
 
+import { WEB_STUDIO_COLLECTIONS } from "../../../../apps/admin/src/cms-ui/web-studio/collections/config";
 import { loadWebStudioDashboardData } from "../../../../apps/admin/src/cms-ui/web-studio/dashboard/load-dashboard-data";
 import { WebStudioDashboard } from "../../../../apps/admin/src/cms-ui/web-studio/dashboard/web-studio-dashboard";
 
 import type { WebStudioDashboardData } from "../../../../apps/admin/src/cms-ui/web-studio/dashboard/load-dashboard-data";
+
+const READS_PER_LOAD = 2 * WEB_STUDIO_COLLECTIONS.length + 4;
 
 // oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The dashboard renders permissions from its supplied data without starting Payload's admin session, loading preferences or fetching recent documents.
 vi.mock(
@@ -60,7 +66,9 @@ const readDocuments = async () => ({ items: [], page: 1, totalDocs: 0 });
 function renderDashboard(data: WebStudioDashboardData) {
   return render(
     <QueryProvider>
-      <WebStudioDashboard data={data} />
+      <StudioStarterFamilies families={PAGE_FAMILIES}>
+        <WebStudioDashboard data={data} />
+      </StudioStarterFamilies>
     </QueryProvider>,
   );
 }
@@ -514,6 +522,7 @@ describe("WebStudioDashboard (D-18: WP6 part 2b starts every page from New page 
     expect(hrefs).toEqual(
       expect.arrayContaining([
         "/web-studio/pages/new-from-template",
+        "/web-studio/pages/new-from-template?template=article",
         "/web-studio/pages/new-from-template?template=missionary-giving",
         "/web-studio/pages/new-from-template?template=project",
       ]),
@@ -776,7 +785,7 @@ describe("AL-2671 FR-82: pages a worker restriction took down", () => {
     );
   });
 
-  it("reads the titles on the editor's own access, within the ten reads a load may make", async () => {
+  it("reads the titles on the editor's own access, within the reads a load may make", async () => {
     const fixture = await fakePayload();
     await load(
       fixture,
@@ -800,7 +809,7 @@ describe("AL-2671 FR-82: pages a worker restriction took down", () => {
       ([args]) => args,
     );
 
-    expect(calls.length).toBeLessThanOrEqual(10);
+    expect(calls.length).toBeLessThanOrEqual(READS_PER_LOAD);
 
     for (const args of calls) {
       expect(args.req).toBe(fixture.req);
@@ -881,7 +890,7 @@ describe("AL-2671 FR-82: pages a worker restriction took down", () => {
 });
 
 describe("the dashboard's budget and its failures (WP6 rest, pull request 2, invariant 6)", () => {
-  it("makes at most ten Payload operations per load, every one on the request's own authority, so the resolver runs once", async () => {
+  it("makes at most two Payload operations for each list and four more per load, every one on the request's own authority, so the resolver runs once", async () => {
     const fixture = await fakePayload();
     await loadWebStudioDashboardData({
       payload: fixture.payload,
@@ -894,7 +903,7 @@ describe("the dashboard's budget and its failures (WP6 rest, pull request 2, inv
       ([args]) => args,
     );
 
-    expect(calls.length).toBeLessThanOrEqual(10);
+    expect(calls.length).toBeLessThanOrEqual(READS_PER_LOAD);
 
     for (const args of calls) {
       expect(args.req).toBe(fixture.req);

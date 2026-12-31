@@ -2,7 +2,7 @@ import { appBasePath } from "@asym/database/app-base-path";
 
 import { generateProviderToken } from "./auth-links";
 import { claimAfterLink } from "./claim-after-link";
-import { passwordLandingProducer } from "./doorway-password";
+import { landingKey, passwordLandingProducer } from "./doorway-password";
 import { readOrganizationName } from "./organization-name";
 import { endEntryGift, entryGiftCheckout } from "./website-hand-off";
 import { linkNamesGivingHistory } from "../identity/protected-links";
@@ -52,7 +52,11 @@ export const registrationProducer = passwordLandingProducer({
     return token === "unavailable" ? token : (token?.tokenHash ?? null);
   },
   async afterSave(context, client, person) {
-    const claimed = await claimAfterLink(context, client, person.id);
+    const claimed = await claimAfterLink(
+      { tenantId: context.tenantId, ...landingKey(context) },
+      client,
+      person.id,
+    );
 
     if (claimed === "unavailable") {
       console.error("[auth] registration_claim_not_finished");

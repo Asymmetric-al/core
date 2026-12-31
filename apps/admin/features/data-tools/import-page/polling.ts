@@ -11,8 +11,6 @@ const POLL_MS: Partial<Record<ImportAnswer["status"]["code"], number>> = {
   stopping: 2000,
 };
 
-const FILING_MS = 5000;
-
 const NO_LONGER_SHOWN: ReadonlySet<string | undefined> = new Set([
   "access_refused",
   "import_not_found",
@@ -21,6 +19,9 @@ const NO_LONGER_SHOWN: ReadonlySet<string | undefined> = new Set([
 
 export const isWithdrawn = (error: Error | null) =>
   NO_LONGER_SHOWN.has(refusalOf(error)?.code);
+
+export const isSignedOut = (error: Error | null) =>
+  refusalOf(error)?.code === "sign_in_needed";
 
 export const askAgain = (count: number, error: Error) =>
   refusalOf(error) === undefined && count < RETRIES;
@@ -35,4 +36,9 @@ export const pollEvery = (
 ): number | false =>
   view === undefined || (error !== null && !isOutage(error))
     ? false
-    : (POLL_MS[view.status.code] ?? (view.filing === true && FILING_MS));
+    : (POLL_MS[view.status.code] ?? false);
+
+export const readOnReturn = (
+  view: ImportAnswer | undefined,
+  error: Error | null,
+): "always" | false => (pollEvery(view, error) === false ? false : "always");

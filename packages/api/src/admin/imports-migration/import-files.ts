@@ -1,6 +1,11 @@
 import { createHash } from "node:crypto";
 
-import { HEADER_ROWS_OFFERED, hideLongNumbers } from "@asym/lib/import/cells";
+import {
+  HEADER_ROWS_OFFERED,
+  hideLongNumbers,
+  holdsIdentifier,
+} from "@asym/lib/import/cells";
+import type { OptionColumn } from "@asym/lib/import/cells";
 import { checkImportFile, importProfiles } from "@asym/lib/import/profiles";
 import type {
   ImportFileAccepted,
@@ -16,6 +21,7 @@ import {
 import type {
   ImportStagedPlanReview,
   ImportTextErrorCode,
+  ImportRowGroup,
   ImportTextOptions,
   ImportTextResult,
   ImportTextRow,
@@ -53,7 +59,7 @@ type Keep = (() => Promise<void>) | undefined;
 const READER_CODES = {
   encoding_unknown: "file_not_readable",
   first_rows_too_large: "first_rows_too_large",
-  rows_exceeded: "file_over_limits",
+  rows_exceeded: "rows_exceeded",
   slots_exceeded: "file_over_limits",
   cell_exceeded: "file_over_limits",
   columns_exceeded: "file_over_limits",
@@ -278,6 +284,7 @@ export async function openCleanFile(
   stored: StoredFile | undefined,
   fields: readonly PeopleField[],
   keep?: Keep,
+  profiles = importProfiles,
 ): Promise<CleanFile | Refused> {
   if (
     stored === undefined ||
@@ -307,6 +314,7 @@ export async function openCleanFile(
     stored.sizeBytes,
     fields,
     stored.profile,
+    profiles,
   );
 
   if ("outcome" in taken) {
@@ -555,11 +563,18 @@ export async function readFacts(
     : readerRefusal(read.code);
 }
 
-export function notReadYet({
-  stopped,
-  rowCount,
-  encodingConfirmed,
-}: StoredFile): Refused | undefined {
+export const tooManyRows = (file: CleanFile): Refused => ({
+  ...refuse("rows_exceeded"),
+  rowLimit: file.accepted.target.bounds.maxRows,
+});
+
+export function notReadYet(file: CleanFile): Refused | undefined {
+  const { stopped, rowCount, encodingConfirmed } = file.stored;
+
+  if (stopped === "rows_exceeded") {
+    return tooManyRows(file);
+  }
+
   if (stopped !== undefined) {
     return refuse(stopped);
   }
@@ -622,23 +637,241 @@ async function* sheetOf(
   );
 }
 
-export const planFile = async (
-  file: CleanFile,
-  { headerRow, sheet, separator, encoding }: ImportMapping,
-  review: ImportStagedPlanReview,
-) => {
-  if (sheet !== undefined) {
-    return await planInParts<ReaderCode>(
-      () => sheetOf(file, { sheet: sheet.ordinal, headerRow }),
-      review,
-    );
+export interface EditedCell {
+  readonly row: number;
+  readonly column: number;
+  readonly value: string | null;
+  readonly key: string;
+  readonly sourceRow: number;
+  readonly revision: number;
+}
+
+type Edits = () => AsyncIterable<EditedCell>;
+
+type ReadGroup =
+  | { readonly ok: true; readonly value: ImportRowGroup }
+  | { readonly ok: false; readonly code: ReaderCode };
+
+type KeyOf = (row: ImportTextRow) => string;
+
+const keyFor = ({ columns }: ImportMapping): KeyOf => {
+  const mapping = createHash("sha256")
+    .update(
+      JSON.stringify(
+        columns.map(({ column, field, header, rules }) => [
+          column,
+          field,
+          header,
+          rules,
+        ]),
+      ),
+    )
+    .digest("hex");
+
+  return ({
+    cells,
+    malformedColumns,
+    errorColumns,
+    partialDates,
+    paddedColumns,
+  }) =>
+    createHash("sha256")
+      .update(mapping)
+      .update(
+        JSON.stringify([
+          cells,
+          malformedColumns,
+          errorColumns ?? [],
+          partialDates ?? [],
+          paddedColumns ?? [],
+        ]),
+      )
+      .digest("hex");
+};
+
+async function replacementEdits(
+  groups: AsyncIterable<ReadGroup>,
+  edits: Edits,
+  keyOf: KeyOf,
+) {
+  const byKey = new Map<string, EditedCell[] | null>();
+
+  for await (const edit of edits()) {
+    const found = byKey.get(edit.key);
+
+    if (found === undefined) {
+      byKey.set(edit.key, [edit]);
+    } else if (found?.[0]?.row === edit.row) {
+      found.push(edit);
+    } else {
+      byKey.set(edit.key, null);
+    }
   }
 
-  return await planInParts<ReaderCode>(
-    () =>
-      readFrom(file.accepted, file.source, { separator, headerRow, encoding }),
+  const positions = new Map<string, number>();
+
+  for await (const group of groups) {
+    if (!group.ok) {
+      return group;
+    }
+
+    if (group.value.kind === "rows") {
+      for (const row of group.value.rows) {
+        const key = keyOf(row);
+
+        if (byKey.get(key)) {
+          positions.set(key, positions.has(key) ? 0 : row.ordinal);
+        }
+      }
+    }
+  }
+
+  const matching = [...positions]
+    .flatMap(([key, row]) =>
+      row ? (byKey.get(key) ?? []).map((edit) => ({ ...edit, row })) : [],
+    )
+    .sort((a, b) => a.row - b.row || a.column - b.column);
+
+  return { ok: true as const, matching };
+}
+
+async function* correctedRows(
+  groups: AsyncIterable<ReadGroup>,
+  keyOf: KeyOf,
+  edits?: Edits,
+): AsyncGenerator<ReadGroup, void> {
+  const stream = edits?.()[Symbol.asyncIterator]();
+
+  try {
+    let next = await stream?.next();
+
+    for await (const group of groups) {
+      if (!group.ok || group.value.kind === "end") {
+        yield group.ok && next && !next.done
+          ? { ok: false, code: "review_stale" }
+          : group;
+
+        return;
+      }
+
+      const rows: ImportTextRow[] = [];
+
+      for (const row of group.value.rows) {
+        const key = keyOf(row);
+
+        if (!next || next.done || next.value.row > row.ordinal) {
+          rows.push({ ...row, correction: { key } });
+          continue;
+        }
+
+        const cells = [...row.cells];
+        const applied: { row: number; column: number; revision: number }[] = [];
+        let excluded = false;
+
+        while (next && !next.done && next.value.row <= row.ordinal) {
+          const edit = next.value;
+
+          if (edit.row !== row.ordinal || edit.key !== key) {
+            yield { ok: false, code: "review_stale" };
+
+            return;
+          }
+
+          next = await stream?.next();
+
+          if (!edit.column) {
+            excluded = true;
+            continue;
+          }
+
+          if (
+            edit.value === null ||
+            holdsIdentifier(edit.value) !== undefined
+          ) {
+            yield { ok: false, code: "review_stale" };
+
+            return;
+          }
+
+          while (cells.length < edit.column) {
+            cells.push("");
+          }
+
+          cells[edit.column - 1] = edit.value;
+          applied.push({
+            row: edit.sourceRow,
+            column: edit.column,
+            revision: edit.revision,
+          });
+        }
+
+        const unchanged = (column: number) =>
+          (cells[column - 1] ?? "") === (row.cells[column - 1] ?? "");
+
+        rows.push({
+          ...row,
+          cells,
+          errorColumns: row.errorColumns?.filter(unchanged),
+          paddedColumns: row.paddedColumns?.filter(unchanged),
+          partialDates: row.partialDates?.filter(unchanged),
+          correction: {
+            key,
+            ...(applied.length && { applied }),
+            ...(excluded && { excluded }),
+          },
+        });
+      }
+
+      yield { ok: true, value: { kind: "rows", rows } };
+    }
+  } finally {
+    await stream?.return?.();
+  }
+}
+
+export const planFile = async (
+  file: CleanFile,
+  mapping: ImportMapping,
+  review: ImportStagedPlanReview,
+  edits?: Edits,
+  replacement = false,
+) => {
+  const { headerRow, sheet, separator, encoding } = mapping;
+
+  const read = () =>
+    sheet === undefined
+      ? readFrom(file.accepted, file.source, {
+          separator,
+          headerRow,
+          encoding,
+        })
+      : sheetOf(file, { sheet: sheet.ordinal, headerRow });
+
+  const keyOf = keyFor(mapping);
+  let active = edits;
+
+  if (edits && replacement) {
+    const result = await replacementEdits(read(), edits, keyOf);
+
+    if (!result.ok) {
+      return result;
+    }
+
+    const { matching } = result;
+
+    const carried = async function* carried() {
+      yield* matching;
+    };
+
+    active = matching.length ? carried : undefined;
+  }
+
+  const checked = await planInParts<ReaderCode>(
+    () => correctedRows(read(), keyOf, active),
     review,
   );
+
+  return { ...checked, hasEdits: active !== undefined };
 };
 
 export const requiredKeys = ({ fields }: PeopleFieldCatalog) =>
@@ -652,7 +885,19 @@ export const reviewOf = (
     readonly columns: ImportStagedPlanReview["mapping"]["columns"];
   },
   catalog: PeopleFieldCatalog,
+  options: readonly Omit<OptionColumn, "optionIds">[] = [],
 ): ImportStagedPlanReview => ({
+  includeFileCells: true,
+  optionColumns: options.map((option) => {
+    const field = catalog.fields.find(
+      ({ key, kind }) => key === option.field && kind === "option",
+    );
+
+    return {
+      ...option,
+      optionIds: field?.options?.choices.map(({ id }) => id) ?? [],
+    };
+  }),
   mapping: {
     version: `${version}`,
     columns: columns.map(({ column, field, rules }) => ({
@@ -681,7 +926,7 @@ const proposed = async (
   source: CleanFile["source"],
   encoding: ImportTextOptions["encoding"],
 ): Promise<ImportTextResult<ImportTextSeparator | null>> =>
-  accepted.type === "xlsx"
+  accepted.type === "xlsx" || accepted.type === "zip"
     ? { ok: true, value: null }
     : await proposeSeparatorInParts(source(), {
         fileType: accepted.type,

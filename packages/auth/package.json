@@ -17,6 +17,9 @@
     "./session-document": "./session-document.tsx",
     "./staff-bearer-session": "./staff-bearer-session.ts",
     "./core-names": "./core-names.ts",
+    "./donor-account-zone": "./donor-account-zone.ts",
+    "./donor-redirect": "./donor-redirect.ts",
+    "./donor-account-name": "./donor-account-name.ts",
     "./organization-name": "./organization-name.ts",
     "./staff-session": "./staff-session.ts",
     "./suspended-member": "./suspended-member.ts",
@@ -52,6 +55,7 @@
     "./operator-area-server": "./operator-area-server.ts",
     "./operator-mfa": "./operator-mfa.ts",
     "./operator-mfa-client": "./operator-mfa-client.ts",
+    "./sign-in-ask": "./sign-in-ask.ts",
     "./provider-answer": "./provider-answer.ts",
     "./visitor-address": "./visitor-address.ts"
   },

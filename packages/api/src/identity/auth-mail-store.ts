@@ -35,13 +35,17 @@ export type AuthMailPurpose =
   | "auth_address_change_new"
   | "auth_address_changed"
   | "auth_account_claim"
-  | "auth_monthly_gift_proof";
+  | "auth_monthly_gift_proof"
+  | "auth_account_address"
+  | "auth_sign_in";
 
 export type AuthMailRequest<P extends AuthMailPurpose = AuthMailPurpose> = {
   purpose: P;
   tenantId: string;
   requestId: string;
-  recipient: { kind: "login" | "typed"; id: string; email: string };
+  recipient:
+    | { kind: "login" | "typed"; id: string; email: string }
+    | { kind: "link"; email: string };
 };
 
 export type AuthMailAnchor = { selector: string } | { membershipId: string };
@@ -170,8 +174,9 @@ async function refusalOf(
     },
     stagedGiftId: null,
     recipient: {
-      kind: request.recipient.kind,
-      id: request.recipient.id,
+      ...(request.recipient.kind === "link"
+        ? { kind: "typed" as const, id: sourceId }
+        : { kind: request.recipient.kind, id: request.recipient.id }),
       email: request.recipient.email,
       name: null,
       donorId: null,

@@ -1,11 +1,14 @@
+import { isDeepStrictEqual } from "node:util";
+
 import { assertPlanCurrent } from "@asym/lib/import/text";
 
+import { chosenModes, columnsToRead } from "./column-modes";
 import { reviewOf } from "./import-files";
 import type { CleanFile } from "./import-files";
 import type { PeopleFieldCatalog } from "./import-owners";
 import type { ImportMapping } from "./import-records";
 import type { OutcomeCode } from "./outcome-codes";
-import { currentStoredPlan } from "./stored-plan";
+import { currentStoredPlan, modesInPlan } from "./stored-plan";
 
 export function planRefusal(
   content: string,
@@ -16,8 +19,9 @@ export function planRefusal(
     readonly sheet?: ImportMapping["sheet"];
     readonly headerRow?: number;
   },
+  sourceDigest?: string,
 ): OutcomeCode | undefined {
-  const plan = currentStoredPlan(content);
+  const plan = currentStoredPlan(content, sourceDigest);
 
   if (
     plan === undefined ||
@@ -30,6 +34,16 @@ export function planRefusal(
     return "check_out_of_date";
   }
 
+  if (
+    mapping.columns !== undefined &&
+    !isDeepStrictEqual(
+      chosenModes(mapping.columns, catalog.fields),
+      modesInPlan(content),
+    )
+  ) {
+    return "check_out_of_date";
+  }
+
   const { ok } = assertPlanCurrent(plan, {
     ...plan,
     sourceDigest: file.digest,
@@ -37,7 +51,10 @@ export function planRefusal(
     ...reviewOf(
       {
         version: mapping.version,
-        columns: mapping.columns ?? plan.mapping.columns,
+        columns:
+          mapping.columns === undefined
+            ? plan.mapping.columns
+            : columnsToRead(mapping.columns, catalog.fields),
       },
       catalog,
     ),

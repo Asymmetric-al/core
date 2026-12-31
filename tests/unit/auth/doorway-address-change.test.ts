@@ -93,6 +93,7 @@ const SENDER = {
   fromEmail: "care@a.example.test",
   fromName: "Give Hope",
   replyTo: null,
+  id: "sender",
 };
 
 const CSRF = "c".repeat(43);
@@ -200,6 +201,7 @@ function landed(kind: Kind) {
 }
 
 const unexpected: string[] = [];
+const ownName = vi.fn<() => Response>();
 
 beforeEach(() => {
   vi.stubEnv("RESEND_ENCRYPTION_KEY", "fixture-encryption-key");
@@ -259,6 +261,12 @@ beforeEach(() => {
           reply_to_email: sender.replyTo,
           resend_api_key_encrypted: encryptResendApiKey(sender.apiKey),
         });
+      }
+
+      if (
+        request.url.startsWith("https://sender.example.test/rest/v1/tenants?")
+      ) {
+        return ownName();
       }
 
       if (
@@ -339,14 +347,15 @@ afterEach(async () => {
 
 describe("AL-2671 N4 2c (ruling D3): an authenticated link is never spent while signed out", () => {
   it.each([
-    ["signed out", (): null => (signedInPerson = null)],
+    ["signed out", (): null => (signedInPerson = null), "sign in"],
     [
       "signed in as another login",
       () => (signedInPerson = { id: OTHER, email: "other@example.test" }),
+      "switch",
     ],
   ] as const)(
-    "answers a press %s with the sign-in page and seals nothing",
-    async (_who, setup) => {
+    "answers a press %s with the way to the right account and seals nothing",
+    async (_who, setup, next) => {
       setup();
       const { selector, verifier } = link("address_change_new");
 
@@ -358,8 +367,12 @@ describe("AL-2671 N4 2c (ruling D3): an authenticated link is never spent while 
 
       expect(response.status).toBe(401);
       const html = await response.text();
-      expect(html).toContain("Sign in to continue");
-      expect(html).toContain('href="/admin/login"');
+      expect(html).toContain(
+        next === "switch"
+          ? 'name="step" value="switch"'
+          : 'href="/admin/login">Sign in</a>',
+      );
+      expect(html).not.toContain(verifier);
       expect(h.press).toHaveBeenCalledOnce();
       const firstCall = h.press.mock.calls[0];
       assert.isDefined(firstCall);
@@ -389,16 +402,27 @@ describe("AL-2671 N4 2c (ruling D3): an authenticated link is never spent while 
   });
 
   it.each([
-    ["signed out", (): null => (signedInPerson = null), 401],
+    [
+      "signed out",
+      (): null => (signedInPerson = null),
+      401,
+      "Sign in to continue",
+    ],
     [
       "signed in as another login",
       () => (signedInPerson = { id: OTHER, email: "other@example.test" }),
       401,
+      'name="step" value="switch"',
     ],
-    ["signed in as the link's login", (): undefined => undefined, 200],
+    [
+      "signed in as the link's login",
+      (): undefined => undefined,
+      200,
+      'name="step" value="confirm"',
+    ],
   ] as const)(
     "admits a press that resumes an earlier one again before it shows Confirm: %s (R6)",
-    async (_who, setup, status) => {
+    async (_who, setup, status, control) => {
       setup();
       const { selector, verifier } = newLinkSecrets();
       h.press.mockResolvedValue({
@@ -419,9 +443,7 @@ describe("AL-2671 N4 2c (ruling D3): an authenticated link is never spent while 
       const html = await response.text();
 
       expect(html.includes('name="step" value="confirm"')).toBe(status === 200);
-      expect(html).toContain(
-        status === 401 ? "Sign in to continue" : 'name="step" value="confirm"',
-      );
+      expect(html).toContain(control);
 
       expect(h.press).toHaveBeenCalledOnce();
     },
@@ -498,7 +520,7 @@ describe("AL-2671 N4 2c (ruling D3): the address changes only through both links
       requestId: REQUEST,
       recipient: { kind: "login", id: USER, email: OLD },
     });
-    expect(mail.subject).toBe("Your sign-in e-mail was changed");
+    expect(mail.subject).toBe("Your sign-in e-mail for Give Hope was changed");
     expect(mail.text).not.toMatch(/https?:\/\//);
     expect(mail.text).not.toContain(NEW);
     expect(mail.html).not.toContain("href");
@@ -670,6 +692,31 @@ describe("AL-2671 N4 2c (ruling D3): the address changes only through both links
     expect(h.deliver).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ["Harbor Trust", () => Response.json([{ name: "Harbor Trust" }])],
+    [
+      "your organization",
+      () => Response.json({ message: "down" }, { status: 503 }),
+    ],
+  ])(
+    "tells the old address in the name of %s when the sender has none, whether or not that name can be read",
+    async (shown, answer) => {
+      h.record.mockResolvedValue({
+        status: "ready",
+        requestId: REQUEST,
+        newEmail: NEW,
+        oldEmail: OLD,
+      });
+      h.sender.mockResolvedValue({ ...SENDER, fromName: null });
+      ownName.mockImplementation(answer);
+      await landed("address_change_current").confirm();
+      await runAfter();
+      expect(h.deliver.mock.calls[0]?.[1]).toMatchObject({
+        subject: `Your sign-in e-mail for ${shown} was changed`,
+      });
+    },
+  );
+
   it("tells the address the request's current link went to, never the address the session reads after the provider's change, under one key for the request whichever attempt finishes it (R4)", async () => {
     h.record.mockResolvedValue({
       status: "ready",
@@ -702,7 +749,9 @@ describe("AL-2671 N4 2c (ruling D3): the address changes only through both links
         requestId: REQUEST,
         recipient: { kind: "login", id: USER, email: OLD },
       });
-      expect(mail.subject).toBe("Your sign-in e-mail was changed");
+      expect(mail.subject).toBe(
+        "Your sign-in e-mail for Give Hope was changed",
+      );
     }
   });
 

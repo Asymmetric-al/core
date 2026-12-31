@@ -5,6 +5,7 @@ import type {
 } from "@asym/api/admin/imports-migration/import-list-answer";
 import { LIST_WORDS } from "@asym/api/admin/imports-migration/import-list-words";
 import { DATA_TOOLS_WORDS } from "@asym/api/admin/imports-migration/data-tools-words";
+import { PAGE_WORDS } from "@asym/api/admin/imports-migration/import-words";
 import { TenantLink as Link } from "@asym/auth/tenant-navigation";
 import { DataTableResponsive } from "@asym/ui/components/shadcn/data-table";
 import type { ColumnDef } from "@asym/ui/components/shadcn/data-table";
@@ -12,6 +13,8 @@ import { Item, ItemContent, ItemTitle } from "@asym/ui/components/shadcn/item";
 import { useId } from "react";
 import type { ReactNode } from "react";
 
+import { DiscardDate } from "../components/discard-date";
+import { RenamedBy } from "../components/renamed-by";
 import { StatusBadge } from "../import-page/status-badge";
 import { IMPORTS_ADDRESS, SWITCH_ADDRESS } from "../tabs";
 import type { Turn } from "./list-address";
@@ -28,7 +31,7 @@ function ImportLink({ listed }: { listed: ListedImport }) {
       }
       className="font-medium underline underline-offset-4 wrap-anywhere"
     >
-      {listed.name}
+      {listed.name ?? PAGE_WORDS.hiddenName}
     </Link>
   );
 }
@@ -67,18 +70,34 @@ const DETAILS: readonly {
   {
     id: "rows",
     label: LIST_WORDS.rows,
-    show: ({ rows }) =>
-      rows === null ? LIST_WORDS.notCounted : inEnglish(rows),
+    show: ({ rows, status }) => {
+      if (rows !== null) {
+        return inEnglish(rows);
+      }
+
+      return status.code === "discarded"
+        ? LIST_WORDS.neverCounted
+        : LIST_WORDS.notCounted;
+    },
   },
   {
     id: "outcomes",
     label: LIST_WORDS.outcomes,
-    show: ({ outcomes }) => <Outcomes outcomes={outcomes} />,
+    show: ({ outcomes, status }) =>
+      status.code === "discarded" ? (
+        LIST_WORDS.noDeadline
+      ) : (
+        <Outcomes outcomes={outcomes} />
+      ),
   },
   {
     id: "reversalDeadline",
     label: LIST_WORDS.reversalDeadline,
-    show: ({ reversalDeadline }) => reversalDeadline ?? LIST_WORDS.noDeadline,
+    show: ({ reversalDeadline, finishedAt, status }) =>
+      reversalDeadline ??
+      (finishedAt || status.code === "discarded"
+        ? LIST_WORDS.noDeadline
+        : LIST_WORDS.deadlineNotSet),
   },
 ];
 
@@ -87,8 +106,10 @@ const COLUMNS: ColumnDef<ListedImport>[] = [
     id: "name",
     header: LIST_WORDS.name,
     cell: ({ row }) => (
-      <div className="min-w-40 whitespace-normal">
+      <div className="flex min-w-40 flex-col gap-1 whitespace-normal">
         <ImportLink listed={row.original} />
+        <DiscardDate notice={row.original.discard} />
+        <RenamedBy renamed={row.original.renamed} />
       </div>
     ),
   },
@@ -117,6 +138,8 @@ function ImportCard({ listed }: { listed: ListedImport }) {
         <ItemTitle id={name} className="max-w-full">
           <ImportLink listed={listed} />
         </ItemTitle>
+        <DiscardDate notice={listed.discard} />
+        <RenamedBy renamed={listed.renamed} />
         <dl className="grid gap-x-4 gap-y-3 text-sm sm:grid-cols-2">
           {DETAILS.map(({ id, label, show }) => (
             <div key={id} className="min-w-0">

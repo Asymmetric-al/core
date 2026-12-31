@@ -7,7 +7,10 @@ import {
   alsoFromService,
   REASON_WORDS,
 } from "../../../../packages/api/src/admin/imports-migration/import-words";
+import { getQueryClient } from "../../../../packages/database/providers/query-client";
+import { changedBy, TOO_LATE } from "./draft-saves-fixture";
 import {
+  ID,
   answer,
   button,
   checking,
@@ -16,6 +19,7 @@ import {
   decided,
   importWith,
   link,
+  mountReview,
   openReview,
   pageOf,
   pass,
@@ -23,6 +27,7 @@ import {
   PREPARED,
   press,
   REASONS,
+  readAgain,
   refuse,
   reviewServer,
   rowNamed,
@@ -33,11 +38,18 @@ import {
   waitingRow,
   NO_OUTCOMES,
 } from "./review-page-fixture";
+import { readFile } from "./file-fixture";
 import type { ReviewServer } from "./review-page-fixture";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
 const COUNTS = "What this import will do";
+
+const IF_ADDED =
+  "If you add this person as new, the email address stays with the person who has it now.";
+
+const ADDING =
+  "The email address stays with the person who has it now. This person is added without it.";
 
 let server: ReviewServer;
 
@@ -441,6 +453,13 @@ describe("#2561 the differences", () => {
                 result: "old@example.org",
                 note: "The value in Asym stays.",
               },
+              {
+                label: "Employer",
+                now: "Southside",
+                inYourFile: "Northside",
+                result: "Northside",
+                note: "Replaces what is in Asym now.",
+              },
             ],
           }),
         ]),
@@ -461,6 +480,7 @@ describe("#2561 the differences", () => {
       "Phone | Empty | 555 | 555",
       "City | Oslo | Empty | Removed",
       "Email | old@example.org | new@example.org | old@example.org The value in Asym stays.",
+      "Employer | Southside | Northside | Northside Replaces what is in Asym now.",
     ]);
     expect(rowNamed(2).textContent).toContain("Ana Reyes");
     expect(rowNamed(2).textContent).toContain("Same details");
@@ -694,6 +714,45 @@ describe("#2561 a decision for one row", () => {
     expect(choiceIn(5, "Leave out")).toBeDefined();
   });
 
+  it.each([
+    ["left_out", CHOICES.leave_out],
+    ["fill_in", CHOICES.use_match],
+  ] as const)(
+    "describes Add before changing a decision in %s",
+    async (group, choice) => {
+      server.shows(importWith({ [group]: 1 }));
+      server.on("GET rows", () =>
+        answer(
+          pageOf([
+            waitingRow(5, {
+              group,
+              decision: { ...choice, id: 6 },
+              notice: IF_ADDED,
+            }),
+          ]),
+        ),
+      );
+      server.on("POST decisions", () => answer(decided()));
+      await openReview(server, `?group=${group}`);
+
+      const row = within(rowNamed(5));
+      expect(row.getByText(`Decision: ${choice.label}`)).toBeDefined();
+      expect(row.getByText(IF_ADDED)).toBeDefined();
+      expect(row.queryByText(/This person is added without it/)).toBeNull();
+
+      const add = row.getByRole("button", {
+        name: "Add as a new person",
+        description: IF_ADDED,
+      });
+
+      expect(server.askedFor("POST decisions")).toEqual([]);
+      await press(add);
+      expect(server.askedFor("POST decisions")).toMatchObject([
+        { sent: { row: 5, choice: "add_as_new", seenDecision: 6 } },
+      ]);
+    },
+  );
+
   it("can be changed until Confirm, against the decision the page shows", async () => {
     server.shows(importWith({ new: 1 }, { confirm: "Add 1 person" }));
     server.on("GET rows", () =>
@@ -828,6 +887,40 @@ describe("#2561 a decision for one row", () => {
 
 describe("#2561 a row that somebody else decided", () => {
   const theirs = { ...CHOICES.leave_out, id: 8, yours: false };
+
+  it("updates the email warning when a colleague changed Add to Leave out", async () => {
+    server.shows(importWith({ new: 1 }));
+    server.on("GET rows", () =>
+      answer(
+        pageOf([
+          waitingRow(5, {
+            group: "new",
+            decision: { ...CHOICES.add_as_new, id: 6 },
+            notice: ADDING,
+            choices: [
+              CHOICES.add_as_new,
+              { ...CHOICES.leave_out, noticeIfChosen: IF_ADDED },
+            ],
+          }),
+        ]),
+      ),
+    );
+    server.on("POST decisions", () => refuse("changed_elsewhere", theirs));
+    await openReview(server, "?group=new");
+    const row = within(rowNamed(5));
+    expect(row.getByText(ADDING)).toBeDefined();
+    expect(row.queryByText(IF_ADDED)).toBeNull();
+    await press(choiceIn(5, "Leave out"));
+
+    expect(row.getByText("Decision: Leave out")).toBeDefined();
+    expect(row.queryByText(ADDING)).toBeNull();
+    expect(
+      row.getByRole("button", {
+        name: "Add as a new person",
+        description: IF_ADDED,
+      }),
+    ).toBeDefined();
+  });
 
   const collide = async () => {
     waiting(server, waitingRow(5), waitingRow(9));
@@ -1035,5 +1128,1199 @@ describe("#2561 the results", () => {
 
     expect(rowNamed(4)).toBeDefined();
     expect(screen.getByText(label)).toBeDefined();
+  });
+});
+
+describe("#2567 corrections in Review", () => {
+  it("offers a download only while Prepare can see file cells", async () => {
+    const view = importWith({ needs_fixing: 1, held: 2, left_out: 1 });
+    server.shows(view);
+    await openReview(server);
+    const name = "Download 4 rows";
+    expect(button(name)).toBeDefined();
+    expect(button(name).className).toContain("max-w-full");
+    expect(button(name).className).toContain("whitespace-normal");
+    expect(button(name).className).toContain("wrap-anywhere");
+    server.shows({ ...view, prepared: null });
+    await readAgain();
+    expect(screen.queryByRole("button", { name })).toBeNull();
+    server.shows({ ...view, hidden: true });
+    await readAgain();
+    expect(screen.queryByRole("button", { name })).toBeNull();
+  });
+
+  it("saves once on Enter, restores focus, and checks again only on request", async () => {
+    const view = importWith({ needs_fixing: 1, new: 2 });
+    server.shows(view);
+
+    const show = (value: string) =>
+      server.on("GET rows", () =>
+        answer(
+          pageOf([
+            plainRow(4, "needs_fixing", {
+              repairs: [
+                { label: "Email", column: 3, code: "merged_cell", value },
+              ],
+              problems: [
+                {
+                  label: "Email",
+                  happened: "This cell holds two addresses.",
+                  nextStep: "Use one address.",
+                },
+              ],
+            }),
+          ]),
+        ),
+      );
+
+    show("a@b@c");
+    server.on("POST edits", () => {
+      show("a@b.org");
+      server.shows({
+        ...view,
+        revision: 8,
+        plan: view.plan && { ...view.plan, needsCheck: true },
+      });
+
+      return Response.json({
+        ...saved(),
+        revision: 8,
+        operationRevision: 8,
+        changed: 1,
+      });
+    });
+    await openReview(server, "?group=needs_fixing");
+    fireEvent.keyDown(screen.getByRole("gridcell", { name: "a@b@c" }), {
+      key: "Enter",
+    });
+    const edit = screen.getByRole("textbox", { name: "Email, row 4" });
+    fireEvent.change(edit, { target: { value: "a@b.org" } });
+    expect(server.askedFor("POST edits")).toHaveLength(0);
+    fireEvent.keyDown(edit, { key: "Enter" });
+    await pass();
+    expect(server.askedFor("POST edits")).toMatchObject([
+      {
+        sent: {
+          action: "fix",
+          row: 4,
+          column: 3,
+          seen: "a@b@c",
+          value: "a@b.org",
+          expectedRevision: 7,
+          planRevision: 2,
+        },
+      },
+    ]);
+    expect(document.activeElement).toBe(
+      screen.getByRole("gridcell", { name: "a@b.org" }),
+    );
+    expect(server.askedFor("POST plan")).toHaveLength(0);
+    expect(button("Check the rows again")).toBeDefined();
+    await press(button("Take back the last fix"));
+    expect(server.askedFor("POST edits").at(-1)?.sent).toMatchObject({
+      action: "undo",
+      undoOperationId: server.askedFor("POST edits")[0]?.sent.operationId,
+      expectedRevision: 8,
+    });
+  });
+});
+
+describe("#2567 correction recovery", () => {
+  const surname = (row: number, value: string | null) =>
+    plainRow(row, "needs_fixing", {
+      repairs: [
+        { column: 2, code: "missing_value", label: "Last name", value },
+      ],
+      problems: [
+        {
+          label: "Last name",
+          happened: "The surname is missing.",
+          nextStep: "Enter the person's last name.",
+        },
+      ],
+    });
+
+  const enter = () => {
+    fireEvent.keyDown(screen.getByRole("gridcell", { name: "Old" }), {
+      key: "Enter",
+    });
+    const edit = screen.getByRole("textbox", { name: "Last name, row 4" });
+    fireEvent.change(edit, { target: { value: "Chen" } });
+    fireEvent.keyDown(edit, { key: "Enter" });
+  };
+
+  const field = (key: string, label: string) => ({
+    key,
+    label,
+    required: false,
+    address: false,
+    kind: "text" as const,
+    blankTokens: [],
+  });
+
+  const prepared = {
+    ...PREPARED,
+    fields: [field("last_name", "Last name")],
+    mapping: {
+      sheet: null,
+      fileId: "source-one",
+      version: 2,
+      headerRow: 1,
+      separator: "," as const,
+      confirmed: true,
+      columns: [
+        {
+          column: 2,
+          header: "Last name",
+          examples: [],
+          empty: false,
+          proposed: "last_name",
+          field: "last_name",
+        },
+      ],
+    },
+  };
+
+  const conflict = async (
+    page = pageOf([surname(4, "Reyes")]),
+    next?: ReturnType<typeof importWith>,
+    hiddenAtEntry = false,
+  ) => {
+    const view = importWith({ needs_fixing: 1, new: 2 }, { prepared });
+    server.shows(view);
+    server.on("GET rows", () => answer(pageOf([surname(4, "Old")])));
+    server.on("POST edits", () => {
+      server.shows(next ?? { ...view, revision: 8 });
+      server.on("GET rows", () => answer(page));
+
+      return changedBy(TOO_LATE);
+    });
+    await openReview(server, "?group=needs_fixing", hiddenAtEntry);
+    enter();
+    await pass();
+  };
+
+  const expectCleared = (
+    details = /people\.csv|Chen|Reyes|row4@example\.org/u,
+  ) => {
+    const client = getQueryClient();
+    expect(document.body.textContent).not.toMatch(details);
+    expect(screen.queryByRole("grid")).toBeNull();
+    expect(
+      JSON.stringify(
+        client.getQueriesData({ queryKey: ["data-tools", "import"] }),
+      ),
+    ).not.toMatch(details);
+    expect(
+      JSON.stringify(
+        client
+          .getMutationCache()
+          .getAll()
+          .map((item) => item.state.variables),
+      ),
+    ).not.toMatch(details);
+  };
+
+  it("offers a retry only if the refresh after a saved fix returns stale rows", async () => {
+    const view = importWith({ needs_fixing: 1 }, { prepared });
+    const reload = Promise.withResolvers<Response>();
+    server.shows(view);
+    server.on("GET rows", () => answer(pageOf([surname(4, "Old")])));
+    server.on("POST edits", () =>
+      Response.json({ ...saved(8), operationRevision: 8, changed: 1 }),
+    );
+    await openReview(server, "?group=needs_fixing");
+    server.on("GET", async () => await reload.promise);
+    enter();
+    await pass();
+    expect(server.askedFor("GET")).toHaveLength(2);
+    expect(screen.getByText(/Fix saved/, { selector: "p" })).toBeDefined();
+    expect(screen.queryByText("Refresh to see the latest rows.")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+
+    reload.resolve(answer(view));
+    await pass();
+    expect(screen.getByText("Refresh to see the latest rows.")).toBeDefined();
+    server.shows({ ...view, revision: 8 });
+    server.on("GET rows", () => answer(pageOf([surname(4, "Chen")])));
+    await press(button("Try again"));
+    expect(screen.queryByText("Refresh to see the latest rows.")).toBeNull();
+    expect(screen.getByRole("gridcell", { name: "Chen" })).toBeDefined();
+    expect(server.askedFor("POST edits")).toHaveLength(1);
+  });
+
+  it("keeps the unsaved surname next to the refreshed winner until an explicit retry", async () => {
+    await conflict();
+    expect(screen.getByText(TOO_LATE).closest("[role]")?.textContent).toContain(
+      "Check the latest rows before trying again.",
+    );
+    expect(screen.getByText("Chen")).toBeDefined();
+    expect(screen.getAllByText("Reyes").length).toBeGreaterThan(0);
+    expect(server.askedFor("POST edits")).toHaveLength(1);
+    server.on("POST edits", () =>
+      Response.json({
+        ...saved(),
+        revision: 9,
+        operationRevision: 9,
+        changed: 1,
+      }),
+    );
+    await press(button("Save my value"));
+    expect(server.askedFor("POST edits").at(-1)?.sent).toMatchObject({
+      row: 4,
+      column: 2,
+      expectedRevision: 8,
+      seen: "Reyes",
+      value: "Chen",
+    });
+  });
+
+  it("keeps a correction when the current read has lifted Hide values since page entry", async () => {
+    await conflict(undefined, undefined, true);
+    expect(screen.getByText("Chen")).toBeDefined();
+    await readAgain();
+    expect(screen.getByText("Chen")).toBeDefined();
+    expect(button("Save my value")).toBeDefined();
+    expect(server.askedFor("POST edits")).toHaveLength(1);
+  });
+
+  it("clears a conflicting edit on dismissal", async () => {
+    await conflict();
+    expect(screen.getByText("Chen")).toBeDefined();
+    await press(button("Dismiss my edit"));
+    expect(screen.queryByText("Chen")).toBeNull();
+    expect(server.askedFor("POST edits")).toHaveLength(1);
+  });
+
+  it.each([true, false])(
+    "clears a conflicting edit when cells are withheld (hidden %s)",
+    async (hidden) => {
+      await conflict(
+        pageOf([plainRow(4, "needs_fixing", { cells: null })], { hidden }),
+      );
+      expect(screen.queryByText("row4@example.org")).toBeNull();
+      expect(screen.queryByRole("grid")).toBeNull();
+      expect(screen.queryByText("Chen")).toBeNull();
+      expect(
+        screen.queryByRole("button", { name: "Save my value" }),
+      ).toBeNull();
+      expect(server.askedFor("POST edits")).toHaveLength(1);
+    },
+  );
+
+  it.each([
+    { hidden: false, empty: false },
+    { hidden: true, empty: false },
+    { hidden: false, empty: true },
+  ])(
+    "purges all pages and the local edit on a restricted next page (hidden $hidden, empty $empty), then loads only fresh cells",
+    async ({ hidden, empty }) => {
+      const first = Array.from({ length: 100 }, (_, index) =>
+        index === 2
+          ? {
+              ...surname(4, "Reyes"),
+              cells: [
+                { column: 1, label: "First name", value: "Amara" },
+                { column: 3, label: "Email", value: "row4@example.org" },
+              ],
+            }
+          : plainRow(index + 2, "needs_fixing"),
+      );
+
+      await conflict(pageOf(first, { nextAfterRow: 101 }));
+      expect(screen.getByText("Chen")).toBeDefined();
+      expect(screen.getByText("Amara")).toBeDefined();
+      expect(button("Leave out row 4")).toBeDefined();
+      const restricted = Promise.withResolvers<Response>();
+      server.on("GET", async () => await restricted.promise);
+      server.on("GET rows", () =>
+        answer(
+          empty
+            ? { ...pageOf([]), cellsWithheld: true }
+            : pageOf([plainRow(102, "needs_fixing", { cells: null })], {
+                hidden,
+              }),
+        ),
+      );
+      await press(button("Next rows"));
+
+      const cleared = () => {
+        expectCleared(/Amara|row4@example\.org|Reyes|Chen/u);
+        expect(
+          screen.queryByRole("button", {
+            name: /Save my value|Leave out row 4|Dismiss my edit|Take back the last fix/,
+          }),
+        ).toBeNull();
+        expect(screen.queryByRole("textbox", { name: SEARCH })).toBeNull();
+      };
+
+      cleared();
+      restricted.resolve(
+        answer(
+          importWith(
+            { needs_fixing: 101 },
+            {
+              revision: 8,
+              hidden,
+              prepared: hidden ? prepared : null,
+            },
+          ),
+        ),
+      );
+      await pass();
+      cleared();
+      expect(server.askedFor("GET").length).toBeGreaterThan(2);
+
+      expect(server.askedFor("GET rows").at(-1)?.query.afterRow).toBe(
+        hidden ? "0" : "101",
+      );
+
+      server.shows(importWith({ needs_fixing: 1 }, { revision: 9, prepared }));
+      server.on("GET rows", () => answer(pageOf([surname(4, "Ortiz")])));
+      await readAgain();
+      expect(screen.getByRole("gridcell", { name: "Ortiz" })).toBeDefined();
+      expect(document.body.textContent).not.toMatch(/Amara|Reyes|Chen/u);
+      expect(server.askedFor("POST edits")).toHaveLength(1);
+    },
+  );
+
+  it.each([true, false])(
+    "retains the losing edit through a colleague's recheck (still running %s) without sending it to the next plan",
+    async (running) => {
+      const finished = importWith(
+        { new: 3 },
+        {
+          revision: 10,
+          prepared,
+          plan: { revision: 3, rows: 3, updates: 0, new: 3, needsFixing: 0 },
+        },
+      );
+
+      await conflict(
+        pageOf([]),
+        running ? { ...checking(true), revision: 9, prepared } : finished,
+      );
+      expect(screen.getByText("Chen")).toBeDefined();
+      expect(
+        screen.queryByRole("button", { name: "Save my value" }),
+      ).toBeNull();
+
+      if (running) {
+        server.shows(finished);
+        await pass(5000);
+      }
+
+      server.on("GET rows", () =>
+        answer(
+          pageOf([
+            plainRow(4, "new", {
+              cells: [{ column: 2, label: "Last name", value: "Reyes" }],
+            }),
+          ]),
+        ),
+      );
+      await press(link(/^New/));
+      expect(screen.getByText("Chen")).toBeDefined();
+      expect(screen.getByText("Reyes")).toBeDefined();
+      expect(
+        screen.queryByRole("button", { name: "Save my value" }),
+      ).toBeNull();
+      await press(button("Dismiss my edit"));
+      await readAgain();
+      expect(screen.queryByText("Chen")).toBeNull();
+      expect(server.askedFor("POST edits")).toHaveLength(1);
+    },
+  );
+
+  it.each(["file", "mapping", "access", "hidden"])(
+    "forgets a correction when %s changes, even if the old context returns",
+    async (change) => {
+      await conflict();
+      expect(screen.getByText("Chen")).toBeDefined();
+
+      const mapping = {
+        ...prepared.mapping,
+        fileId: change === "file" ? "replacement" : prepared.mapping.fileId,
+        version: change === "mapping" ? 9 : prepared.mapping.version,
+      };
+
+      server.shows(
+        importWith(
+          { needs_fixing: 1 },
+          {
+            hidden: change === "hidden",
+            revision: 9,
+            prepared: change === "access" ? null : { ...prepared, mapping },
+          },
+        ),
+      );
+
+      if (change === "hidden") {
+        server.on("GET rows", () =>
+          answer(
+            pageOf([plainRow(4, "needs_fixing", { cells: null })], {
+              hidden: true,
+            }),
+          ),
+        );
+      }
+
+      await readAgain();
+      expect(screen.queryByText("Chen")).toBeNull();
+      server.shows(importWith({ needs_fixing: 1 }, { revision: 10, prepared }));
+      server.on("GET rows", () => answer(pageOf([surname(4, "Reyes")])));
+      await readAgain();
+      expect(screen.queryByText("Chen")).toBeNull();
+      expect(
+        screen.queryByRole("button", { name: "Save my value" }),
+      ).toBeNull();
+      expect(server.askedFor("POST edits")).toHaveLength(1);
+    },
+  );
+
+  it("clears the draft immediately when retry loses access before the import reload answers", async () => {
+    await conflict();
+    const later = Promise.withResolvers<Response>();
+    server.on("POST edits", () => refuse("access_refused"));
+    server.on("GET", async () => await later.promise);
+    await press(button("Save my value"));
+    expect(document.body.textContent).not.toMatch(
+      /Chen|Reyes|row4@example.org/u,
+    );
+    expect(screen.queryByRole("grid")).toBeNull();
+    later.resolve(answer(importWith({ needs_fixing: 1 }, { prepared: null })));
+    await pass();
+    expect(screen.queryByText("Chen")).toBeNull();
+  });
+
+  const currentImport = (name: string | null) =>
+    importWith(
+      { needs_fixing: 1, new: 2 },
+      {
+        prepared: { ...prepared, file: readFile({ name }) },
+        revision: 8,
+        plan: {
+          revision: 2,
+          rows: 3,
+          new: 2,
+          updates: 0,
+          needsFixing: 1,
+          needsCheck: true,
+        },
+      },
+    );
+
+  const fileStart = (cells: string[] | null) =>
+    Response.json({ separator: ",", rows: [{ row: 1, count: 1, cells }] });
+
+  const pickStep = async (name: RegExp) => {
+    fireEvent.click(button(name));
+    await pass();
+  };
+
+  it("rechecks the filename on File entry and keeps a preparer's edit for Review only", async () => {
+    await conflict();
+    expect(screen.getByText("Chen")).toBeDefined();
+    const earlier = Promise.withResolvers<Response>();
+    const latest = Promise.withResolvers<Response>();
+    const preview = Promise.withResolvers<Response>();
+    server.on("GET", async () => await earlier.promise);
+    await readAgain();
+    server.on("GET", async () => await latest.promise);
+    server.on("GET file", async () => await preview.promise);
+    await pickStep(/^File/);
+    expect(document.body.textContent).not.toMatch(/people\.csv|Chen/u);
+    latest.resolve(answer(currentImport(null)));
+    await pass();
+    earlier.resolve(answer(currentImport("people.csv")));
+    await pass();
+    expect(document.body.textContent).not.toMatch(/people\.csv|Chen/u);
+    preview.resolve(fileStart(["Surname"]));
+    await pass();
+    expect(screen.getByText("File name hidden")).toBeDefined();
+    expect(screen.getByText("Surname")).toBeDefined();
+    expect(document.body.textContent).not.toMatch(/people\.csv|Chen/u);
+    server.shows(currentImport(null));
+    await pickStep(/^Review/);
+    expect(screen.getByText("Chen")).toBeDefined();
+    expect(button("Save my value")).toBeDefined();
+    expect(server.askedFor("POST edits")).toHaveLength(1);
+  });
+
+  it.each(["refused", "concealed"])(
+    "purges the draft and filename when the File preview is %s before the import reload answers",
+    async (outcome) => {
+      await conflict();
+      const preview = Promise.withResolvers<Response>();
+      const reload = Promise.withResolvers<Response>();
+      server.on("GET file", async () => await preview.promise);
+      await pickStep(/^File/);
+      expect(server.askedFor("GET file")).toHaveLength(1);
+      expect(document.body.textContent).not.toMatch(/people\.csv|Chen/u);
+      const before = server.askedFor("GET").length;
+      server.on("GET", async () => await reload.promise);
+      preview.resolve(
+        outcome === "refused" ? refuse("access_refused") : fileStart(null),
+      );
+      await pass();
+      expectCleared();
+      expect(server.askedFor("GET")).toHaveLength(before + 1);
+      reload.resolve(
+        answer(importWith({ needs_fixing: 1 }, { prepared: null })),
+      );
+      await pass();
+      expectCleared();
+      expect(screen.getByRole("region", { name: COUNTS })).toBeDefined();
+      server.shows(currentImport("people.csv"));
+      await readAgain();
+      expect(screen.queryByText("Chen")).toBeNull();
+      expect(server.askedFor("POST edits")).toHaveLength(1);
+    },
+  );
+
+  it("withholds the name on later File reads and returns a View holder to counts at the same revision", async () => {
+    await conflict();
+    server.on("GET file", () => fileStart(["Surname"]));
+    await pickStep(/^File/);
+    expect(screen.getByText("people.csv")).toBeDefined();
+    expect(document.activeElement).toBe(
+      screen.getByRole("heading", { name: "Which row names your columns?" }),
+    );
+    const next = Promise.withResolvers<Response>();
+    server.on("GET", async () => await next.promise);
+    await readAgain();
+    expect(screen.queryByText("people.csv")).toBeNull();
+    next.resolve(answer(currentImport(null)));
+    await pass();
+    expect(screen.getByText("File name hidden")).toBeDefined();
+    server.shows(currentImport(null));
+    await pickStep(/^Columns/);
+    expect(screen.queryByText("Chen")).toBeNull();
+    server.shows(
+      importWith({ needs_fixing: 1 }, { revision: 8, prepared: null }),
+    );
+    await pickStep(/^File/);
+    expectCleared();
+    expect(screen.getByRole("region", { name: COUNTS })).toBeDefined();
+    expect(screen.queryByText("Surname")).toBeNull();
+    expect(server.askedFor("POST edits")).toHaveLength(1);
+  });
+
+  it("keeps identifying details out of File on a failed refresh until an authorised read succeeds", async () => {
+    await conflict();
+    server.on("GET", () => refuse("temporarily_unavailable"));
+    server.on("GET file", () => fileStart(["Surname"]));
+    await pickStep(/^File/);
+    await pass(10_000);
+    expect(document.body.textContent).not.toMatch(/people\.csv|Chen|Surname/u);
+    expect(
+      screen.queryByRole("status", { name: "Loading this import…" }),
+    ).toBeNull();
+    server.shows(currentImport("people.csv"));
+    await press(button("Try again"));
+    expect(screen.getByText("people.csv")).toBeDefined();
+    expect(screen.getByText("Surname")).toBeDefined();
+    expect(server.askedFor("POST edits")).toHaveLength(1);
+  });
+
+  it("rechecks a stored name when a preparer changes the separator or retries a preview", async () => {
+    server.shows(currentImport("people.csv"));
+    server.on("GET file", () => fileStart(["Surname"]));
+    await openReview(server);
+    await pickStep(/^File/);
+    expect(screen.getByText("people.csv")).toBeDefined();
+    server.shows(currentImport(null));
+    fireEvent.click(screen.getByRole("radio", { name: "Semicolon" }));
+    await pass();
+    expect(screen.getByText("File name hidden")).toBeDefined();
+    server.shows(currentImport("people.csv"));
+    server.on("GET file", () => refuse("temporarily_unavailable"));
+    fireEvent.click(screen.getByRole("radio", { name: "Comma" }));
+    await pass(10_000);
+    expect(screen.queryByText("people.csv")).toBeNull();
+    server.shows(currentImport(null));
+    server.on("GET file", () => fileStart(["Surname"]));
+    await press(button("Try again"));
+    expect(screen.getByText("Surname")).toBeDefined();
+    expect(screen.getByText("File name hidden")).toBeDefined();
+  });
+
+  it("waits for current filename access when the file check finishes before the import poll", async () => {
+    server.shows(checking(true));
+    server.on("GET file", () => refuse("file_being_checked"));
+    await openReview(server);
+    await pickStep(/^File/);
+    expect(screen.queryByText("people.csv")).toBeNull();
+    const latest = Promise.withResolvers<Response>();
+    server.on("GET", async () => await latest.promise);
+    server.on("GET file", () => fileStart(["Surname"]));
+    await pass(3000);
+    expect(server.askedFor("GET file")).toHaveLength(2);
+    expect(document.body.textContent).not.toMatch(/people\.csv|Surname/u);
+    latest.resolve(
+      answer({
+        ...checking(true),
+        prepared: { ...PREPARED, file: readFile({ name: null }) },
+      }),
+    );
+    await pass();
+    expect(screen.getByText("Surname")).toBeDefined();
+    expect(screen.getByText("File name hidden")).toBeDefined();
+  });
+
+  it("keeps a failed filename check private until a successful retry", async () => {
+    server.shows(currentImport("people.csv"));
+    server.on("GET file", () => refuse("file_being_checked"));
+    await openReview(server);
+    await pickStep(/^File/);
+    server.on("GET", () => refuse("temporarily_unavailable"));
+    server.on("GET file", () => fileStart(["Surname"]));
+    await pass(3000);
+    expect(document.body.textContent).not.toMatch(/people\.csv|Surname/u);
+    server.shows(currentImport("current.csv"));
+    await press(button("Try again"));
+    expect(screen.getByText("current.csv")).toBeDefined();
+    expect(screen.getByText("Surname")).toBeDefined();
+  });
+
+  it("checks the filename again on a transport retry of the preview", async () => {
+    server.shows(currentImport("people.csv"));
+    server.on("GET file", () => {
+      throw new Error("offline");
+    });
+    await openReview(server);
+    await pickStep(/^File/);
+    server.shows(currentImport(null));
+    server.on("GET file", () => fileStart(["Surname"]));
+    await pass(1000);
+    expect(screen.getByText("Surname")).toBeDefined();
+    expect(screen.getByText("File name hidden")).toBeDefined();
+  });
+
+  it("ignores a late automatic preview after leaving File and coming back", async () => {
+    await conflict();
+    server.on("GET file", () => refuse("file_being_checked"));
+    await pickStep(/^File/);
+    const earlier = Promise.withResolvers<Response>();
+    server.on("GET file", async () => await earlier.promise);
+    await pass(3000);
+    expect(server.askedFor("GET file")).toHaveLength(2);
+    await pickStep(/^Review/);
+    expect(screen.getByText("Chen")).toBeDefined();
+    server.shows(currentImport(null));
+    server.on("GET file", () => fileStart(["Surname"]));
+    await pickStep(/^File/);
+    expect(screen.getByText("Surname")).toBeDefined();
+    earlier.resolve(fileStart(["Old column"]));
+    await pass();
+    expect(document.body.textContent).not.toMatch(
+      /Old column|people\.csv|Chen/u,
+    );
+    expect(screen.getByText("Surname")).toBeDefined();
+    await pickStep(/^Review/);
+    expect(button("Save my value")).toBeDefined();
+    expect(server.askedFor("POST edits")).toHaveLength(1);
+  });
+
+  const conflictAtConfirm = async () => {
+    const next = importWith(
+      { new: 3 },
+      { revision: 10, prepared, confirm: "Add 3 people" },
+    );
+
+    await conflict(pageOf([]), next);
+    expect(screen.getByText("Chen")).toBeDefined();
+    server.on("POST confirm", () => refuse("access_refused"));
+
+    return next;
+  };
+
+  it("keeps the preparer's recovery when only Run is refused", async () => {
+    const next = await conflictAtConfirm();
+    server.shows({ ...next, confirm: null });
+    await press(button("Add 3 people"));
+    expect(screen.getByText("Chen")).toBeDefined();
+    expect(screen.queryByRole("button", { name: "Add 3 people" })).toBeNull();
+    expect(server.askedFor("POST confirm")).toHaveLength(1);
+    expect(server.askedFor("POST edits")).toHaveLength(1);
+  });
+
+  it("conceals Review on refused Confirm, even when an older read arrives before View-only counts", async () => {
+    const next = await conflictAtConfirm();
+    server.on("GET rows", () => answer(pageOf([plainRow(4, "new")])));
+    await press(link(/^New/));
+    expect(screen.getByText("Chen")).toBeDefined();
+    expect(rowNamed(4).textContent).toContain("row4@example.org");
+    const earlier = Promise.withResolvers<Response>();
+    const reload = Promise.withResolvers<Response>();
+    server.on("GET", async () => await earlier.promise);
+    await readAgain();
+    server.on("GET", async () => await reload.promise);
+    await press(button("Add 3 people"));
+    expectCleared();
+    earlier.resolve(answer(next));
+    await pass();
+    expectCleared();
+    reload.resolve(answer({ ...next, prepared: null, confirm: null }));
+    await pass();
+    expectCleared();
+    expect(screen.getByRole("region", { name: COUNTS })).toBeDefined();
+    expect(screen.queryAllByRole("link")).toEqual([]);
+    server.shows(next);
+    await readAgain();
+    expect(screen.queryByText("Chen")).toBeNull();
+    expect(server.askedFor("POST confirm")).toHaveLength(1);
+    expect(server.askedFor("POST edits")).toHaveLength(1);
+  });
+
+  it.each(["reopening the import", "lifting Hide values"])(
+    "withdraws the current Review when Confirm is refused after %s",
+    async (change) => {
+      const confirm = Promise.withResolvers<Response>();
+      const reload = Promise.withResolvers<Response>();
+      const view = importWith({ new: 1 }, { confirm: "Add 1 person" });
+      const hidden = change === "lifting Hide values";
+      server.shows({
+        ...view,
+        hidden,
+        prepared: hidden
+          ? { ...PREPARED, file: readFile({ name: null }) }
+          : PREPARED,
+      });
+      server.on("POST confirm", async () => await confirm.promise);
+      server.on("GET rows", () => answer(pageOf([plainRow(4, "new")])));
+      await openReview(server, "", hidden);
+      await press(button("Add 1 person"));
+      expect(server.askedFor("POST confirm")).toHaveLength(1);
+
+      server.shows(view);
+
+      if (hidden) {
+        await press(link(/^New/));
+      } else {
+        cleanup();
+        await pass();
+        await mountReview(server, "?group=new");
+      }
+
+      await pass();
+      expect(server.askedFor("GET")).toHaveLength(2);
+      expect(rowNamed(4).textContent).toContain("row4@example.org");
+      expect(button("Add 1 person")).toBeDefined();
+      expect(button("Choose another file")).toBeDefined();
+
+      const other = [
+        "data-tools",
+        "import",
+        "another-import",
+        { hidden: false },
+      ];
+
+      const client = getQueryClient();
+      client.setQueryData(other, { revision: 7 });
+      server.on("GET", async () => await reload.promise);
+      const rowReads = server.askedFor("GET rows").length;
+      confirm.resolve(refuse("access_refused"));
+      await pass();
+      expect(server.askedFor("GET")).toHaveLength(3);
+      expectCleared(
+        /people\.csv|row4@example\.org|Add 1 person|Choose another file/u,
+      );
+      expect(screen.queryAllByRole("link")).toEqual([]);
+
+      reload.resolve(answer({ ...view, prepared: null, confirm: null }));
+      await pass();
+      expectCleared();
+      expect(
+        screen.getByRole("region", { name: COUNTS }).textContent,
+      ).toContain("New1");
+      expect(screen.queryAllByRole("link")).toEqual([]);
+      expect(screen.queryByRole("button", { name: "Add 1 person" })).toBeNull();
+      expect(
+        screen.queryByRole("button", { name: "Choose another file" }),
+      ).toBeNull();
+      expect(server.askedFor("GET rows")).toHaveLength(rowReads);
+      expect(client.getQueryData(other)).toEqual({ revision: 7 });
+
+      server.shows(view);
+      server.on("GET rows", () => answer(pageOf([plainRow(5, "new")])));
+      await readAgain();
+      expect(rowNamed(5).textContent).toContain("row5@example.org");
+      expect(button("Add 1 person")).toBeDefined();
+      expect(server.askedFor("POST confirm")).toHaveLength(1);
+    },
+  );
+
+  it("restores a draft only after retry proves Prepare following a refused Confirm", async () => {
+    const next = await conflictAtConfirm();
+    server.on("GET", () => refuse("temporarily_unavailable"));
+    await press(button("Add 3 people"));
+    expectCleared();
+    const reload = Promise.withResolvers<Response>();
+    server.on("GET", async () => await reload.promise);
+    await press(button("Try again"));
+    expectCleared();
+    reload.resolve(answer({ ...next, confirm: null }));
+    await pass();
+    expect(screen.getByText("Chen")).toBeDefined();
+    expect(screen.queryByRole("button", { name: "Add 3 people" })).toBeNull();
+    expect(server.askedFor("POST confirm")).toHaveLength(1);
+    expect(server.askedFor("POST edits")).toHaveLength(1);
+  });
+
+  it("lets a preparer put an excluded row back only after the refused Confirm is rechecked", async () => {
+    const next = importWith(
+      { new: 2, left_out: 1 },
+      { confirm: "Add 2 people" },
+    );
+
+    server.shows(next);
+    server.on("GET rows", () =>
+      answer(pageOf([plainRow(4, "left_out", { excluded: true })])),
+    );
+    await openReview(server, "?group=left_out");
+    expect(button("Put row 4 back")).toBeDefined();
+    const reload = Promise.withResolvers<Response>();
+    server.on("POST confirm", () => refuse("access_refused"));
+    server.on("GET", async () => await reload.promise);
+    await press(button("Add 2 people"));
+    expect(screen.queryByRole("button", { name: "Put row 4 back" })).toBeNull();
+    expectCleared();
+    server.shows({ ...next, confirm: null });
+    reload.resolve(answer({ ...next, confirm: null }));
+    await pass();
+    server.on("POST edits", () => {
+      server.shows(importWith({ new: 3 }, { revision: 8 }));
+      server.on("GET rows", () => answer(pageOf([])));
+
+      return Response.json({ ...saved(), changed: 1 });
+    });
+    await press(button("Put row 4 back"));
+    expect(server.askedFor("POST edits")).toMatchObject([
+      {
+        sent: {
+          action: "restore",
+          row: 4,
+          planRevision: 2,
+          expectedRevision: 7,
+        },
+      },
+    ]);
+    expect(server.askedFor("POST confirm")).toHaveLength(1);
+  });
+
+  it("purges values on a refused recheck before either follow-up read can answer", async () => {
+    await conflict(undefined, currentImport("people.csv"));
+    expect(screen.getByText("Chen")).toBeDefined();
+    expect(screen.getByRole("gridcell", { name: "Reyes" })).toBeDefined();
+    expect(screen.getByText("row4@example.org")).toBeDefined();
+    const reload = Promise.withResolvers<Response>();
+    const rows = Promise.withResolvers<Response>();
+    const before = server.askedFor("GET rows").length;
+    server.on("GET rows", async () => await rows.promise);
+    await readAgain();
+    expect(server.askedFor("GET rows")).toHaveLength(before + 1);
+    server.on("GET", async () => await reload.promise);
+    server.on("POST plan", () => refuse("access_refused"));
+    await press(button("Check the rows again"));
+    expectCleared();
+    rows.resolve(answer(pageOf([surname(4, "Reyes")])));
+    await pass();
+    expectCleared();
+    reload.resolve(answer(importWith({ needs_fixing: 1 }, { prepared: null })));
+    await pass();
+    expectCleared();
+    expect(screen.getByRole("region", { name: COUNTS })).toBeDefined();
+    expect(server.askedFor("POST plan")).toHaveLength(1);
+    expect(server.askedFor("POST edits")).toHaveLength(1);
+  });
+
+  it("removes cached import data and local edits when a direct import refresh refuses access", async () => {
+    await conflict();
+    server.on("GET", () => refuse("access_refused"));
+    await readAgain();
+    expect(screen.queryByText("Chen")).toBeNull();
+    expect(
+      JSON.stringify(
+        getQueryClient().getQueriesData({ queryKey: ["data-tools", "import"] }),
+      ),
+    ).not.toMatch(/people\.csv|Reyes|Chen/u);
+    server.shows(importWith({ needs_fixing: 1 }, { prepared }));
+    await press(button("Try again"));
+    expect(screen.queryByText("Chen")).toBeNull();
+    expect(screen.getByRole("gridcell", { name: "Reyes" })).toBeDefined();
+  });
+
+  it("discards a draft when the latest repair is withheld for that cell", async () => {
+    await conflict();
+    const row = surname(4, "Reyes");
+    server.on("GET rows", () => answer(pageOf([surname(4, null)])));
+    await readAgain();
+    expect(screen.queryByText("Chen")).toBeNull();
+    server.on("GET rows", () => answer(pageOf([row])));
+    await readAgain();
+    expect(screen.queryByText("Chen")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Save my value" })).toBeNull();
+  });
+
+  it("never retries on the same row number of another plan, including a late conflict", async () => {
+    const late = Promise.withResolvers<Response>();
+    server.shows(importWith({ needs_fixing: 1 }, { prepared }));
+    server.on("GET rows", () => answer(pageOf([surname(4, "Old")])));
+    server.on("POST edits", async () => await late.promise);
+    await openReview(server, "?group=needs_fixing");
+    enter();
+    await pass();
+    server.shows({ ...checking(true), revision: 9, prepared });
+    await readAgain();
+    server.shows(
+      importWith(
+        { needs_fixing: 1 },
+        {
+          revision: 10,
+          prepared,
+          plan: { revision: 3, rows: 1, updates: 0, new: 0, needsFixing: 1 },
+        },
+      ),
+    );
+    server.on("GET rows", () => answer(pageOf([surname(4, "Reyes")])));
+    late.resolve(refuse("changed_elsewhere"));
+    await pass();
+    await press(link(/^Needs fixing/));
+    expect(screen.getByRole("gridcell", { name: "Reyes" })).toBeDefined();
+    expect(screen.getByText("Chen")).toBeDefined();
+    expect(screen.queryByRole("button", { name: "Save my value" })).toBeNull();
+    expect(server.askedFor("POST edits")).toHaveLength(1);
+    server.on("GET rows", () => answer(pageOf([surname(4, null)])));
+    await readAgain();
+    expect(screen.queryByText("Chen")).toBeNull();
+  });
+
+  it("requires explicit acknowledgement before saving a new mapping over fixes", async () => {
+    const { mapping } = PREPARED;
+
+    if (!mapping) {
+      throw new Error("missing mapping");
+    }
+
+    server.shows(
+      importWith(
+        { needs_fixing: 1 },
+        {
+          prepared: { ...PREPARED, mapping: { ...mapping, hasEdits: true } },
+        },
+      ),
+    );
+    server.on("GET rows", () => answer(pageOf([surname(4, "Old")])));
+    await openReview(server, "?group=needs_fixing");
+    await press(button(/Columns/));
+    await press(screen.getByRole("radio", { name: "Leave out" }));
+    await press(
+      screen.getByRole("radio", { name: "We don't need it in Asym" }),
+    );
+    await press(button("Check the rows"));
+    expect(server.askedFor("PATCH columns")).toHaveLength(0);
+    expect(server.askedFor("POST columns")).toHaveLength(0);
+
+    server.on("PATCH columns", () => {
+      server.shows(
+        importWith(
+          {},
+          {
+            groups: [],
+            plan: null,
+            revision: 8,
+            prepared: {
+              ...PREPARED,
+              mapping: {
+                ...mapping,
+                confirmed: false,
+                columns: mapping.columns.map((column) => ({
+                  ...column,
+                  field: null,
+                  reason: "not_needed" as const,
+                })),
+              },
+            },
+          },
+        ),
+      );
+
+      return answer({ importId: ID, revision: 8 });
+    });
+    await press(
+      screen.getByRole("checkbox", {
+        name: /Start again from the original file/,
+      }),
+    );
+    expect(server.askedFor("PATCH columns").at(-1)?.sent).toMatchObject({
+      expectedRevision: 7,
+      resetEdits: true,
+      columns: [{ column: 1, field: null, reason: "not_needed" }],
+    });
+    await press(button("Check the rows"));
+    expect(server.askedFor("POST columns").at(-1)?.sent).toMatchObject({
+      expectedRevision: 8,
+      columns: [{ column: 1, field: null, reason: "not_needed" }],
+    });
+  });
+
+  it("goes back to the same Review from an unchanged step, and keeps the fixes", async () => {
+    const { mapping } = PREPARED;
+
+    if (!mapping) {
+      throw new Error("missing mapping");
+    }
+
+    server.shows(
+      importWith(
+        { new: 1 },
+        {
+          prepared: { ...PREPARED, mapping: { ...mapping, hasEdits: true } },
+        },
+      ),
+    );
+    server.on("POST columns", () => answer({ importId: ID, revision: 7 }));
+    await openReview(server);
+    await press(button(/Columns/));
+    await press(button("Check the rows"));
+
+    expect(server.askedFor("POST columns")).toHaveLength(1);
+    expect(server.askedFor("POST columns")[0]?.sent).not.toHaveProperty(
+      "resetEdits",
+    );
+    expect(server.askedFor("PATCH columns")).toHaveLength(0);
+    expect(server.askedFor("POST plan")).toHaveLength(0);
+    expect(
+      screen.getByRole("heading", { name: "Review and import" }),
+    ).toBeDefined();
+  });
+
+  it("offers every matched column in Find and replace, also one with no problem on this page", async () => {
+    const [surnameColumn] = prepared.mapping.columns;
+
+    if (surnameColumn === undefined) {
+      throw new Error("The fixture has no column.");
+    }
+
+    const column = (number: number, key: string, more = {}) => ({
+      ...surnameColumn,
+      column: number,
+      header: key,
+      proposed: key,
+      field: key,
+      ...more,
+    });
+
+    server.shows({
+      ...importWith({ needs_fixing: 2 }),
+      prepared: {
+        ...prepared,
+        fields: [
+          field("last_name", "Last name"),
+          field("email", "Email"),
+          field("note", "Note"),
+        ],
+        mapping: {
+          ...prepared.mapping,
+          columns: [
+            column(2, "last_name"),
+            column(3, "email"),
+            column(4, "note", {
+              doubt: {
+                happened: "This looks like a card.",
+                nextStep: "Check it.",
+              },
+            }),
+            column(5, "employer"),
+          ],
+        },
+      },
+    });
+    server.on("GET rows", () => answer(pageOf([surname(4, "Old")])));
+    await openReview(server, "?group=needs_fixing");
+
+    const picker = screen.getByRole("combobox", { name: "Column" });
+    expect(picker.textContent).toContain("Last name");
+    await press(picker);
+    expect(
+      screen.getAllByRole("option").map(({ textContent }) => textContent),
+    ).toEqual([
+      expect.stringContaining("Last name"),
+      expect.stringContaining("Email"),
+    ]);
+  });
+
+  it("offers no Undo for a replay that another save has superseded", async () => {
+    const view = importWith({ needs_fixing: 1, new: 2 });
+    server.shows(view);
+    server.on("GET rows", () => answer(pageOf([surname(4, "Old")])));
+    server.on("POST edits", () => {
+      server.shows({ ...view, revision: 9 });
+
+      return Response.json({
+        ...saved(),
+        revision: 9,
+        operationRevision: 8,
+        changed: 1,
+      });
+    });
+    await openReview(server, "?group=needs_fixing");
+    enter();
+    await pass();
+    expect(
+      screen.queryByRole("button", { name: "Take back the last fix" }),
+    ).toBeNull();
+  });
+
+  it("keeps next steps and safe file context for each row, with no editor for shifted cells", async () => {
+    server.shows(importWith({ needs_fixing: 3 }));
+    server.on("GET rows", () =>
+      answer(
+        pageOf([
+          surname(4, ""),
+          surname(5, ""),
+          plainRow(6, "needs_fixing", {
+            cells: [],
+            repairs: [
+              {
+                column: 2,
+                label: "Last name",
+                code: "shifted_row",
+                value: null,
+              },
+            ],
+            problems: [
+              {
+                label: "Last name",
+                happened: "A row moved.",
+                nextStep: "Take Account out of your file.",
+              },
+            ],
+          }),
+        ]),
+      ),
+    );
+    await openReview(server, "?group=needs_fixing");
+    const grid = within(screen.getByRole("grid", { name: "Problem cells" }));
+
+    expect(grid.getByText("Take Account out of your file.")).toBeDefined();
+    expect(grid.getAllByText("Enter the person's last name.")).toHaveLength(2);
+    expect(screen.getAllByText("Take Account out of your file.")).toHaveLength(
+      2,
+    );
+    expect(screen.getAllByText("Enter the person's last name.")).toHaveLength(
+      4,
+    );
+
+    for (const row of [4, 5]) {
+      const details = screen.getByText(`Row ${row} details`);
+      await press(details);
+      expect(screen.getByText(`row${row}@example.org`)).toBeDefined();
+    }
+
+    expect(
+      screen.queryByRole("textbox", { name: "Last name, row 6" }),
+    ).toBeNull();
   });
 });

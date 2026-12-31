@@ -5,10 +5,11 @@ import { sessionHoldEnded, watchSessionEnd } from "@asym/database/session-hold";
 import { useConfig, useDocumentInfo, useLocale } from "@payloadcms/ui";
 import { useQuery } from "@tanstack/react-query";
 import { formatAdminURL } from "payload/shared";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { z } from "zod";
 
 import { sameInstant } from "../../../../../cms/stale-document";
+import { createPublishNotice } from "./publish-notice";
 
 import type { WebStudioCollectionConfig } from "../../config";
 import type { PageVisibility } from "@asym/api/cms/publish/page-publication";
@@ -44,10 +45,12 @@ export type SiteNavigationSummary = {
 };
 
 export type DocumentReleaseHeadPayload = {
+  confirmationScope?: string | undefined;
   canPublish: boolean;
   orgDefaultReach: "listed" | "link_only" | null;
   latestVersionId: string | null;
   latestVersionUpdatedAt?: string | null;
+  formSection?: number | undefined;
   missingPagePaths?: (string | null)[] | null;
   hiddenPagePaths?: string[];
   linksToEmptyGivingList?: boolean | null;
@@ -109,10 +112,12 @@ const siteNavigationValue = z.object({
 });
 
 export const releaseHeadPayload = z.object({
+  confirmationScope: z.string().optional(),
   canPublish: z.boolean(),
   orgDefaultReach: reachValue,
   latestVersionId: optionalText,
   latestVersionUpdatedAt: z.string().nullish().catch(undefined),
+  formSection: z.int().nonnegative().optional(),
   missingPagePaths: z
     .array(z.string().nullable())
     .nullable()
@@ -210,13 +215,20 @@ export function useDocumentReleaseHead(
     },
   } = useConfig();
 
-  const locale = useLocale()?.code ?? "";
+  const locale = useLocale()?.code || "en";
 
   const docKind = studioDocKind(studioConfig.slug);
 
   const documentId = documentRecordId.parse(id);
   const siteId = documentReferenceId.parse(data?.site);
   const tenantId = documentReferenceId.parse(data?.tenant);
+
+  const [publishNotice] = useState(createPublishNotice);
+
+  useEffect(
+    () => (docKind && documentId ? publishNotice.hide : undefined),
+    [docKind, documentId, publishNotice],
+  );
 
   const enabled = Boolean(
     docKind &&
@@ -372,6 +384,7 @@ export function useDocumentReleaseHead(
 
   return {
     apiRoute: api,
+    publishNotice,
     docKind,
     documentId,
     siteId,
