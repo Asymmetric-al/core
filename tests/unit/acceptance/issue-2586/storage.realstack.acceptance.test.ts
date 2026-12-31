@@ -326,10 +326,13 @@ describe.skipIf(!ADMIN_URL)("#2586 what an import changed is stored", () => {
         [
           "private.analyze_import_effects_once",
           "tenant_guard.delete_sweep_piece",
+          "tenant_guard.earlier_value",
+          "tenant_guard.household_is_emptied",
           "tenant_guard.list_sweep_artifacts",
           "tenant_guard.prepare_import_reversal",
           "tenant_guard.read_reversal_items",
           "tenant_guard.record_reversal_page",
+          "tenant_guard.reversal_changes",
           "tenant_guard.reversal_closed",
           "tenant_guard.reversal_evidence_fits",
           "tenant_guard.reversal_keys",
@@ -337,6 +340,7 @@ describe.skipIf(!ADMIN_URL)("#2586 what an import changed is stored", () => {
           "tenant_guard.store_import_effects",
           "tenant_guard.sweep_artifact_size",
           "tenant_guard.sweep_sources",
+          "tenant_guard.waiting_households",
         ].map((name) => ({
           name,
           open_to: SERVED.has(name) ? ["service_role"] : [],

@@ -124,15 +124,15 @@ GRANT EXECUTE ON FUNCTION tenant_guard.reversal_changes(public.imports_migration
   TO tenant_guard;
 
 -- The households that this import created for the people of this page, as far as they wait for their outcome
--- and don't belong to the page themselves.
+-- and don't belong to the page themselves. The households of the page lead, and every other table is read by
+-- its key, one row at a time: without statistics the planner otherwise starts from all items of the attempt.
 CREATE FUNCTION tenant_guard.waiting_households(p_attempt public.imports_migration_import_reversals, p_items public.imports_migration_reversal_items[])
  RETURNS public.imports_migration_reversal_items[]
  LANGUAGE sql
  STABLE
  SET search_path TO ''
 AS $function$
-  SELECT coalesce(pg_catalog.array_agg(i ORDER BY i.item_no), ARRAY[]::public.imports_migration_reversal_items[])
-    FROM (
+  WITH h AS MATERIALIZED (
       SELECT DISTINCT k.parent_id
         FROM pg_catalog.unnest(p_items) AS n
        CROSS JOIN LATERAL (
@@ -149,7 +149,9 @@ AS $function$
             AND k.import_id = p_attempt.import_id AND k.record_id = e.record_id AND k.kind = 'household_linked'
             AND k.write_order <= p_attempt.through_write
          OFFSET 0) AS k
-       WHERE n.action = 'archive_person') AS h
+       WHERE n.action = 'archive_person')
+  SELECT coalesce(pg_catalog.array_agg(w.i ORDER BY (w.i).item_no), ARRAY[]::public.imports_migration_reversal_items[])
+    FROM h
    CROSS JOIN LATERAL (
      SELECT c.row_number, c.ordinal
        FROM public.imports_migration_import_effects AS c
@@ -157,44 +159,56 @@ AS $function$
         AND c.import_id = p_attempt.import_id AND c.kind = 'household_created'
         AND c.item_id BETWEEN h.parent_id AND h.parent_id AND c.write_order <= p_attempt.through_write
       ORDER BY c.item_id LIMIT 1) AS c
-    JOIN public.imports_migration_reversal_items AS i
-      ON i.tenant_id = p_attempt.tenant_id AND i.environment = p_attempt.environment
-     AND i.import_id = p_attempt.import_id AND i.reversal_id = p_attempt.reversal_id
-     AND i.row_number = c.row_number AND i.ordinal = c.ordinal AND i.bucket = 'now'
-   WHERE i.item_no <> ALL (SELECT n.item_no FROM pg_catalog.unnest(p_items) AS n)
-     AND NOT EXISTS (
-       SELECT FROM public.imports_migration_reversal_outcomes AS o
-        WHERE o.tenant_id = i.tenant_id AND o.environment = i.environment AND o.import_id = i.import_id
-          AND o.reversal_id = i.reversal_id AND o.item_no = i.item_no);
+   CROSS JOIN LATERAL (
+     SELECT i, (SELECT EXISTS (
+                  SELECT FROM public.imports_migration_reversal_outcomes AS o
+                   WHERE o.tenant_id = i.tenant_id AND o.environment = i.environment AND o.import_id = i.import_id
+                     AND o.reversal_id = i.reversal_id AND o.item_no = i.item_no)) AS done
+       FROM public.imports_migration_reversal_items AS i
+      WHERE i.tenant_id = p_attempt.tenant_id AND i.environment = p_attempt.environment
+        AND i.import_id = p_attempt.import_id AND i.reversal_id = p_attempt.reversal_id
+        AND i.row_number BETWEEN c.row_number AND c.row_number AND i.ordinal = c.ordinal AND i.bucket = 'now'
+      ORDER BY i.row_number LIMIT 1) AS w
+   WHERE NOT w.done
+     AND (w.i).item_no <> ALL (ARRAY(SELECT n.item_no FROM pg_catalog.unnest(p_items) AS n));
 $function$;
 REVOKE ALL ON FUNCTION tenant_guard.waiting_households(public.imports_migration_import_reversals, public.imports_migration_reversal_items[])
   FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION tenant_guard.waiting_households(public.imports_migration_import_reversals, public.imports_migration_reversal_items[])
   TO tenant_guard;
 
--- This attempt has archived everybody whom the import put into the household.
+-- This attempt has archived everybody whom the import put into the household. Each table is read by its key,
+-- one row at a time, so that the plan doesn't depend on statistics.
 CREATE FUNCTION tenant_guard.household_is_emptied(p_attempt public.imports_migration_import_reversals, p_members jsonb)
  RETURNS boolean
  LANGUAGE sql
  STABLE
  SET search_path TO ''
 AS $function$
-  SELECT coalesce(pg_catalog.bool_and(EXISTS (
-           SELECT FROM (
-             SELECT e.row_number, e.ordinal
-               FROM public.imports_migration_import_effects AS e
-              WHERE e.tenant_id = p_attempt.tenant_id AND e.environment = p_attempt.environment
-                AND e.import_id = p_attempt.import_id AND e.record_id = (m.line ->> 'record_id')::uuid
-                AND e.kind = 'person_created' AND e.write_order <= p_attempt.through_write
-              ORDER BY e.write_order DESC LIMIT 1) AS e
-             JOIN public.imports_migration_reversal_items AS i
-               ON i.tenant_id = p_attempt.tenant_id AND i.environment = p_attempt.environment
-              AND i.import_id = p_attempt.import_id AND i.reversal_id = p_attempt.reversal_id
-              AND i.row_number = e.row_number AND i.ordinal = e.ordinal
-             JOIN public.imports_migration_reversal_outcomes AS o
-               ON o.tenant_id = i.tenant_id AND o.environment = i.environment AND o.import_id = i.import_id
-              AND o.reversal_id = i.reversal_id AND o.item_no = i.item_no AND o.code = 'person_archived')), true)
-    FROM pg_catalog.jsonb_array_elements(p_members) AS m (line);
+  SELECT coalesce(pg_catalog.bool_and(coalesce(a.archived, false)), true)
+    FROM pg_catalog.jsonb_array_elements(p_members) AS m (line)
+    LEFT JOIN LATERAL (
+      SELECT e.row_number, e.ordinal
+        FROM public.imports_migration_import_effects AS e
+       WHERE e.tenant_id = p_attempt.tenant_id AND e.environment = p_attempt.environment
+         AND e.import_id = p_attempt.import_id
+         AND e.record_id BETWEEN (m.line ->> 'record_id')::uuid AND (m.line ->> 'record_id')::uuid
+         AND e.kind = 'person_created' AND e.write_order <= p_attempt.through_write
+       ORDER BY e.record_id, e.write_order DESC LIMIT 1) AS e ON true
+    LEFT JOIN LATERAL (
+      SELECT i.item_no
+        FROM public.imports_migration_reversal_items AS i
+       WHERE i.tenant_id = p_attempt.tenant_id AND i.environment = p_attempt.environment
+         AND i.import_id = p_attempt.import_id AND i.reversal_id = p_attempt.reversal_id
+         AND i.row_number BETWEEN e.row_number AND e.row_number AND i.ordinal = e.ordinal
+       ORDER BY i.row_number LIMIT 1) AS i ON true
+    LEFT JOIN LATERAL (
+      SELECT true AS archived
+        FROM public.imports_migration_reversal_outcomes AS o
+       WHERE o.tenant_id = p_attempt.tenant_id AND o.environment = p_attempt.environment
+         AND o.import_id = p_attempt.import_id AND o.reversal_id = p_attempt.reversal_id
+         AND o.item_no BETWEEN i.item_no AND i.item_no AND o.code = 'person_archived'
+       ORDER BY o.item_no LIMIT 1) AS a ON true;
 $function$;
 REVOKE ALL ON FUNCTION tenant_guard.household_is_emptied(public.imports_migration_import_reversals, jsonb)
   FROM PUBLIC, anon, authenticated, service_role;
