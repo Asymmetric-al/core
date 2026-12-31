@@ -26,66 +26,80 @@ INSERT INTO public.field_policies (
 SELECT 'site_release_heads', 'menu_purpose', surface, surface = 'mission_control', false, false, 'internal'
 FROM unnest(ARRAY['mission_control','donor','missionary','public','export']) AS surface;
 
-CREATE FUNCTION private.public_menu_link(p_release public.site_releases, p_link jsonb)
-RETURNS jsonb
+-- The page a menu link leads to. A typed address means the page that stands there now, or stood there last.
+CREATE FUNCTION private.menu_link_page(
+  p_release public.site_releases, p_link jsonb, OUT page_id uuid, OUT foreign_host boolean
+)
 LANGUAGE plpgsql STABLE SET search_path = ''
-AS $link$
+AS $page$
 DECLARE
-  href text := p_link->>'href';
-  link_host text;
-  foreign_host boolean;
+  link_host text := pg_catalog.substring(
+    pg_catalog.lower(p_link->>'href') COLLATE "C", '^(?:https?:)?//+([^/:?#]+)');
   destination text;
-  target uuid;
-  current_path text;
 BEGIN
-  IF pg_catalog.jsonb_typeof(p_link) IS DISTINCT FROM 'object' OR href IS NULL THEN
-    RETURN NULL;
-  END IF;
-  link_host := pg_catalog.substring(pg_catalog.lower(href) COLLATE "C", '^(?:https?:)?//+([^/:?#]+)');
   foreign_host := link_host IS NOT NULL AND NOT EXISTS (
     SELECT FROM public.site_domains d
      WHERE d.tenant_id = p_release.tenant_id AND d.site_id = p_release.site_id
        AND d.host = pg_catalog.rtrim(link_host, '.') AND d.state IN ('ready', 'active')
   );
   IF p_link ? 'pageId' THEN
-    IF href = '' THEN RETURN NULL; END IF;
-    IF COALESCE(p_link->>'pageId','') !~ '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$' THEN
-      RETURN NULL;
+    IF p_link->>'pageId' ~ '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$' THEN
+      page_id := (p_link->>'pageId')::uuid;
     END IF;
-    target := (p_link->>'pageId')::uuid;
-  ELSE
-    IF foreign_host THEN RETURN p_link; END IF;
-    SELECT candidate INTO destination
-      FROM private.extract_core_links_from_body(p_release.tenant_id, pg_catalog.jsonb_build_object('href', href)) links
-     CROSS JOIN LATERAL pg_catalog.unnest(links.page_paths) candidate
-     ORDER BY pg_catalog.char_length(candidate) DESC LIMIT 1;
-    IF destination IS NULL THEN RETURN p_link; END IF;
-    SELECT h.doc_id INTO target
-      FROM public.site_release_heads h
-     WHERE h.tenant_id = p_release.tenant_id AND h.site_id = p_release.site_id
-       AND h.locale = p_release.locale AND h.doc_kind = 'page' AND h.status = 'live'
-       AND h.path = destination
-     LIMIT 1;
-    IF target IS NULL THEN
-      SELECT r.doc_id INTO target
-        FROM public.site_releases r
-       WHERE r.tenant_id = p_release.tenant_id AND r.site_id = p_release.site_id
-         AND r.locale = p_release.locale AND r.doc_kind = 'page' AND r.path = destination
-       ORDER BY r.published_at DESC, r.id DESC LIMIT 1;
-    END IF;
-    IF target IS NULL THEN RETURN p_link; END IF;
+    RETURN;
+  END IF;
+  IF foreign_host THEN RETURN; END IF;
+  SELECT candidate INTO destination
+    FROM private.extract_core_links_from_body(
+           p_release.tenant_id, pg_catalog.jsonb_build_object('href', p_link->>'href')) links
+   CROSS JOIN LATERAL pg_catalog.unnest(links.page_paths) candidate
+   ORDER BY pg_catalog.char_length(candidate) DESC LIMIT 1;
+  IF destination IS NULL THEN RETURN; END IF;
+  SELECT h.doc_id INTO page_id
+    FROM public.site_release_heads h
+   WHERE h.tenant_id = p_release.tenant_id AND h.site_id = p_release.site_id
+     AND h.locale = p_release.locale AND h.doc_kind = 'page' AND h.status = 'live'
+     AND h.path = destination
+   LIMIT 1;
+  IF page_id IS NULL THEN
+    SELECT r.doc_id INTO page_id
+      FROM public.site_releases r
+     WHERE r.tenant_id = p_release.tenant_id AND r.site_id = p_release.site_id
+       AND r.locale = p_release.locale AND r.doc_kind = 'page' AND r.path = destination
+     ORDER BY r.published_at DESC, r.id DESC LIMIT 1;
+  END IF;
+END;
+$page$;
+REVOKE ALL ON FUNCTION private.menu_link_page(public.site_releases, jsonb) FROM PUBLIC;
+
+CREATE FUNCTION private.public_menu_link(p_release public.site_releases, p_link jsonb)
+RETURNS jsonb
+LANGUAGE plpgsql STABLE SET search_path = ''
+AS $link$
+DECLARE
+  href text := p_link->>'href';
+  target record;
+  current_path text;
+BEGIN
+  IF pg_catalog.jsonb_typeof(p_link) IS DISTINCT FROM 'object' OR href IS NULL
+     OR (href = '' AND p_link ? 'pageId') THEN
+    RETURN NULL;
+  END IF;
+  SELECT * INTO target FROM private.menu_link_page(p_release, p_link);
+  IF target.page_id IS NULL THEN
+    RETURN CASE WHEN NOT p_link ? 'pageId' THEN p_link END;
   END IF;
 
   SELECT h.path INTO current_path
     FROM public.site_release_heads h
     JOIN public.site_releases r ON r.tenant_id = h.tenant_id AND r.id = h.release_id
    WHERE h.tenant_id = p_release.tenant_id AND h.site_id = p_release.site_id AND h.locale = p_release.locale
-     AND h.doc_kind = 'page' AND h.doc_id = target AND h.status = 'live' AND r.reach = 'listed'
+     AND h.doc_kind = 'page' AND h.doc_id = target.page_id AND h.status = 'live' AND r.reach = 'listed'
      AND private.site_release_servable(r.tenant_id, r.referenced_worker_ids || r.ministry_assignment_id,
                                        r.referenced_fund_ids || r.fund_id, r.reach);
   IF current_path IS NULL THEN RETURN NULL; END IF;
   IF NOT p_link ? 'pageId' THEN RETURN p_link; END IF;
-  href := CASE WHEN foreign_host THEN '' ELSE COALESCE(pg_catalog.substring(href, '(?i)^https://[^/?#]+'), '') END || current_path
+  href := CASE WHEN target.foreign_host THEN '' ELSE COALESCE(pg_catalog.substring(href, '(?i)^https://[^/?#]+'), '') END || current_path
           || COALESCE(pg_catalog.substring(href, '[?#].*$'), '');
   RETURN pg_catalog.jsonb_set(p_link - 'pageId', '{href}', pg_catalog.to_jsonb(href));
 END;
@@ -172,7 +186,7 @@ BEGIN
         SELECT FROM public.site_release_heads h
          WHERE h.tenant_id = p_tenant_id AND h.site_id = v_intent.site_id AND h.locale = v_intent.locale
            AND h.doc_kind = 'navigation' AND h.doc_id = v_intent.navigation_doc_id
-           AND h.menu_purpose <> v_menu_purpose
+           AND h.status = 'live' AND h.menu_purpose <> v_menu_purpose
       ) THEN
         RAISE EXCEPTION 'A menu keeps its purpose. Create a new menu instead.'
           USING ERRCODE = '22023', HINT = 'navigation_purpose_taken';
@@ -216,6 +230,13 @@ BEGIN
         END IF;
 
         IF (v_menu_path = v_path AND v_reach = 'link_only') OR EXISTS ($after$;
+  IF pg_catalog.array_length(pg_catalog.string_to_array(definition, before_text), 1) IS DISTINCT FROM 2 THEN
+    RAISE EXCEPTION 'Unexpected definition of % near %', target, before_text;
+  END IF;
+  definition := pg_catalog.replace(definition, before_text, after_text);
+  before_text := $before$         SET release_id = v_nav_release_id,$before$;
+  after_text := $after$         SET release_id = v_nav_release_id,
+             menu_purpose = v_menu_purpose,$after$;
   IF pg_catalog.array_length(pg_catalog.string_to_array(definition, before_text), 1) IS DISTINCT FROM 2 THEN
     RAISE EXCEPTION 'Unexpected definition of % near %', target, before_text;
   END IF;
@@ -384,10 +405,8 @@ AS $placements$
            UNION ALL
            SELECT pg_catalog.jsonb_path_query(nav.body, '$.items[*].items[*]')
          ) AS links
-          WHERE (link->>'pageId' = p_page_doc_id::text OR (
-                   NOT link ? 'pageId' AND nav.body->>'schemaVersion' IS DISTINCT FROM '2'
-                   AND page.path <> '/' AND link->>'href' = page.path
-                 ))
+          WHERE (link ? 'pageId' OR page.path <> '/')
+            AND (SELECT leads_to.page_id FROM private.menu_link_page(nav, link) AS leads_to) = p_page_doc_id
             AND private.public_menu_link(nav, link) IS NOT NULL
        )
   )

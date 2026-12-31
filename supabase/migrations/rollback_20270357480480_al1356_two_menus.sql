@@ -35,6 +35,13 @@ BEGIN
     RAISE EXCEPTION 'Unexpected definition of % near %', target, before_text;
   END IF;
   definition := pg_catalog.replace(definition, before_text, after_text);
+  before_text := $before$         SET release_id = v_nav_release_id,
+             menu_purpose = v_menu_purpose,$before$;
+  after_text := $after$         SET release_id = v_nav_release_id,$after$;
+  IF pg_catalog.array_length(pg_catalog.string_to_array(definition, before_text), 1) IS DISTINCT FROM 2 THEN
+    RAISE EXCEPTION 'Unexpected definition of % near %', target, before_text;
+  END IF;
+  definition := pg_catalog.replace(definition, before_text, after_text);
   before_text := $before$        IF v_menu_id IS NOT NULL AND NOT (
           (v_menu_id = v_intent.page_doc_id::text AND v_menu_path = v_path) IS TRUE
           OR EXISTS (
@@ -76,7 +83,7 @@ BEGIN
         SELECT FROM public.site_release_heads h
          WHERE h.tenant_id = p_tenant_id AND h.site_id = v_intent.site_id AND h.locale = v_intent.locale
            AND h.doc_kind = 'navigation' AND h.doc_id = v_intent.navigation_doc_id
-           AND h.menu_purpose <> v_menu_purpose
+           AND h.status = 'live' AND h.menu_purpose <> v_menu_purpose
       ) THEN
         RAISE EXCEPTION 'A menu keeps its purpose. Create a new menu instead.'
           USING ERRCODE = '22023', HINT = 'navigation_purpose_taken';
@@ -248,6 +255,7 @@ $patch$;
 
 DROP FUNCTION private.public_menu_body(public.site_releases, jsonb);
 DROP FUNCTION private.public_menu_link(public.site_releases, jsonb);
+DROP FUNCTION private.menu_link_page(public.site_releases, jsonb);
 CREATE UNIQUE INDEX site_release_heads_live_nav_uidx ON public.site_release_heads (site_id, locale)
   WHERE doc_kind = 'navigation' AND status = 'live';
 DROP INDEX public.site_release_heads_live_menu_uidx;

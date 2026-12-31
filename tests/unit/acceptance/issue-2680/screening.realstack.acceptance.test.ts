@@ -1685,6 +1685,38 @@ describe.skipIf(!ADMIN_URL)(
       await expect(snapshot(footer.doc)).resolves.toBe(other);
     });
 
+    it("puts a withdrawn footer back in its place after its head lost the purpose", async () => {
+      const site = await newSite("returning footer");
+      const host = `returning-${randomUUID()}.example.test`;
+      await db.query(claimSql({ host, tenant: id.TA, site }));
+      const main = { body: navBody([{ label: "Home", href: "/" }]) };
+      const footer = { doc: randomUUID(), body: grouped("/privacy") };
+      await published({ site, page: { slug: "home" }, nav: main });
+      const { navReleaseId } = await published({ site, nav: footer });
+
+      const down = await runAs(
+        dev,
+        WITHDRAW_SQL.replace("'page'", "'navigation'"),
+        [id.TA, site, footer.doc, "Taking it down", navReleaseId],
+      );
+
+      expect(down.ok, down.message).toBe(true);
+      await db.query(
+        "update public.site_release_heads set menu_purpose = default where doc_id = $1",
+        [footer.doc],
+      );
+      await published({ site, nav: footer });
+
+      const read = await db.query(
+        "select navigation from public.read_public_site($1)",
+        [host],
+      );
+
+      expect(read.rows).toEqual([
+        { navigation: { ...main.body, footer: footer.body } },
+      ]);
+    });
+
     const homeLink = { label: "Home", href: "/" };
 
     it.each([
@@ -1867,6 +1899,46 @@ describe.skipIf(!ADMIN_URL)(
       await published({ site, page, reach: "link_only" });
       await expect(read()).resolves.toEqual([]);
     });
+
+    it.each([
+      ["a path", () => "/letters"],
+      ["a full address", (host: string) => `https://${host}/letters?from=menu`],
+    ] as const)(
+      "still counts an older menu's link by %s once its page has moved",
+      async (_form, typed) => {
+        const site = await newSite("older menu");
+        const host = `older-${randomUUID()}.example.test`;
+        await db.query(claimSql({ host, tenant: id.TA, site }));
+        const page = { doc: randomUUID(), slug: "letters" };
+        const body = navBody([{ label: "Letters", href: typed(host) }]);
+        await published({ site, page: { slug: "home" } });
+        await published({ site, page });
+        await published({ site, nav: { body } });
+
+        const placements = async () => {
+          const result = await runAs(
+            dev,
+            "select public.web_studio_menu_placements($1,$2,$3) as res",
+            [id.TA, site, page.doc],
+          );
+
+          expect(result.ok, result.message).toBe(true);
+
+          return result.row?.res;
+        };
+
+        await expect(placements()).resolves.toHaveLength(1);
+        await published({ site, page: { ...page, slug: "news" } });
+
+        const read = await db.query(
+          "select navigation from public.read_public_site($1)",
+          [host],
+        );
+
+        expect(read.rows).toEqual([{ navigation: body }]);
+        await expect(placements()).resolves.toHaveLength(1);
+      },
+    );
 
     it("matches live menu placements to the public menu after a linked organization fund closes", async () => {
       const site = await newSite("live fund links");
