@@ -864,7 +864,7 @@ export function lockTimeoutProblems(sql) {
   return [];
 }
 
-const CONTACT_CUTOFF = "20270357474060";
+const CONTACT_CUTOFF = "20270357366733";
 
 const PARTY_TABLES = new Set([
   "parties",

@@ -3,7 +3,7 @@
 -- This file has committed if this returns true:
 --   SELECT to_regprocedure('private.seed_crm_party_views(uuid[])') IS NOT NULL;
 -- If false, the transaction rolled back. Retry the file. If true, do not replay it.
--- Down: rollback_20270357474100_al611_party_views.sql
+-- Down: rollback_20270357366734_al611_party_views.sql
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';

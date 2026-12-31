@@ -2,7 +2,7 @@
 -- Locks. One new function, no table locks or data changes.
 -- Recovery. A second run stops at CREATE FUNCTION (42723). Check for commit with
 --   SELECT to_regprocedure('public.crm_derived_roles(uuid,uuid)') IS NOT NULL;
--- Down: rollback_20270357474060_al609_derived_roles.sql
+-- Down: rollback_20270357366733_al609_derived_roles.sql
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';

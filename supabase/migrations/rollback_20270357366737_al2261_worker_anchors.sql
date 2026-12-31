@@ -1,4 +1,4 @@
--- Rollback for 20270357475020_al2261_worker_anchors.sql (AL-2261).
+-- Rollback for 20270357366737_al2261_worker_anchors.sql (AL-2261).
 --
 -- Checks the exact md5(prosrc), owner, security mode, and search_path of the two replaced
 -- functions and private.support_inbound_routing_reviews_anchor_tenant() before restoring the

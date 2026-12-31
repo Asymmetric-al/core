@@ -5,7 +5,7 @@
 -- if this returns true:
 --   SELECT pg_catalog.count(*) = 2 FROM pg_catalog.pg_proc
 --   WHERE pronamespace = 'public'::regnamespace AND proname IN ('crm_party_rows', 'crm_party_facets');
--- Down: rollback_20270357474000_al611_party_lists.sql
+-- Down: rollback_20270357366729_al611_party_lists.sql
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';

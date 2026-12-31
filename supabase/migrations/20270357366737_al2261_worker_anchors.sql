@@ -30,7 +30,7 @@
 --    without changing its body (postgres and tenant_guard keep EXECUTE).
 --
 -- Release order: migration first, then code; both orders work.
--- Rollback (rollback_20270357475020_al2261_worker_anchors.sql) checks the exact md5(prosrc) of
+-- Rollback (rollback_20270357366737_al2261_worker_anchors.sql) checks the exact md5(prosrc) of
 -- the two replaced functions and private.support_inbound_routing_reviews_anchor_tenant() before
 -- restoring the prior bodies, dropping the routing-review anchor trigger and function, and
 -- restoring service_role EXECUTE on the seven legacy Eve functions and public.donor_party_for_insert.
@@ -48,7 +48,7 @@
 --    AND NOT pg_catalog.has_function_privilege('service_role', 'public.donor_party_for_insert(uuid,uuid,text,text)', 'EXECUTE')
 --    AND NOT pg_catalog.has_function_privilege('service_role', 'public.set_eve_kill_switch(text,boolean,bigint,uuid,text,uuid,text,uuid,text,text,text)', 'EXECUTE');
 -- Check ends
--- When that SELECT returns true, record 20270357475020 in
+-- When that SELECT returns true, record 20270357366737 in
 -- supabase_migrations.schema_migrations rather than running this file again.
 
 BEGIN;

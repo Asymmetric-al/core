@@ -6,9 +6,9 @@
 --     AND conname = 'donor_merge_candidates_confidence_check' AND convalidated
 --     AND pg_catalog.strpos(pg_catalog.pg_get_constraintdef(oid), 'high') > 0);
 -- Check ends
--- Version: 20270357475010.
+-- Version: 20270357366736.
 --
--- Down: rollback_20270357475000_al513_duplicate_scan.sql restores the earlier check.
+-- Down: rollback_20270357366735_al513_duplicate_scan.sql restores the earlier check.
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';

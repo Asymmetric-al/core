@@ -6,7 +6,7 @@
 -- This file committed if true:
 --   SELECT EXISTS (SELECT FROM pg_catalog.pg_proc
 --     WHERE oid = pg_catalog.to_regprocedure('public.scan_crm_duplicates(uuid,integer)'));
--- Down: rollback_20270357475000_al513_duplicate_scan.sql before any high pair is filed.
+-- Down: rollback_20270357366735_al513_duplicate_scan.sql before any high pair is filed.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 
