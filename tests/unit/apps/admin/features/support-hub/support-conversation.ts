@@ -33,3 +33,20 @@ export const supportConversation: SupportConversation = {
   createdAt: NOW,
   updatedAt: NOW,
 };
+
+export const recordedRequest: SupportConversation = {
+  ...supportConversation,
+  id: "request-1",
+  subject: "A receipt for last year",
+  channel: "phone",
+  externalContactName: null,
+  externalContactEmail: null,
+  requestCallback: "+1 555 0100, evenings",
+  requestReceivedAt: null,
+  requestReceivedOn: null,
+  messageCount: 0,
+  firstMessageAt: null,
+  lastMessageAt: null,
+  lastCustomerMessageAt: null,
+  lastMessageDirection: null,
+};

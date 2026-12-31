@@ -196,6 +196,7 @@ export function useSupportBulkActions(): UseBulkActionsReturn {
           await assign.mutateAsync({
             conversationId: row.id,
             assigneeAgentId: currentAgentId,
+            expectedAssigneeAgentId: null,
           });
         })
           .then((report) =>

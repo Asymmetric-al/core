@@ -1267,6 +1267,23 @@ const SUPPORT_SETTINGS = {
     },
   ],
 };
+const SUPPORT_STAFF = SUPPORT_AGENTS.map(({ name, email }, index) => ({
+  id: `5e000000-0000-4000-8000-00000000000${index + 1}`,
+  name,
+  email,
+  isAgent: true,
+}));
+const SUPPORT_COVER = {
+  inboxes: SUPPORT_SETTINGS.inboxes.map(({ id, name }, index) => ({
+    id,
+    name,
+    people: SUPPORT_STAFF.filter((_, staff) => staff % 2 === index).map(
+      (person) => ({ id: person.id, name: person.name }),
+    ),
+  })),
+  agents: SUPPORT_AGENTS.map(({ id }) => id),
+  staff: SUPPORT_STAFF,
+};
 
 const NOTIFICATION_PREFERENCES = SUPPORT_AGENTS.map((agent, index) => ({
   id: `np-${index + 1}`,
@@ -1571,6 +1588,27 @@ export async function installModuleFixtures(
     ],
     [
       "GET",
+      /^\/api\/admin\/support\/conversations\/unassigned$/,
+      () => {
+        const waiting = state.conversations.filter(
+          ({ assignee, status }) => !assignee && status !== "resolved",
+        );
+        const having = (wanted) =>
+          waiting.filter(({ status }) => status === wanted).length;
+        return ok({
+          conversations: waiting,
+          total: waiting.length,
+          byStatus: {
+            open: having("open"),
+            pending: having("pending"),
+            snoozed: having("snoozed"),
+          },
+          nextCursor: null,
+        });
+      },
+    ],
+    [
+      "GET",
       /^\/api\/admin\/support\/conversations\/([^/]+)$/,
       (match) => {
         const conversation = state.conversations.find(
@@ -1698,6 +1736,11 @@ export async function installModuleFixtures(
       "GET",
       /^\/api\/admin\/support\/inboxes$/,
       () => ok({ inboxes: SUPPORT_SETTINGS.inboxes }),
+    ],
+    [
+      "GET",
+      /^\/api\/admin\/support\/inboxes\/cover$/,
+      () => ok(SUPPORT_COVER),
     ],
     [
       "GET",

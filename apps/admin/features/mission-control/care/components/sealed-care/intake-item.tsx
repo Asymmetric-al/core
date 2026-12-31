@@ -25,7 +25,8 @@ type Listed = Pick<
 
 export function IntakeItem({ intake }: { intake: Listed }) {
   const { formatDateTime } = useLocaleFormat();
-  const sender = intake.sender_name ?? intake.sender_email;
+
+  const sender = intake.sender_name ?? intake.sender_email ?? "No name given";
 
   return (
     <li>

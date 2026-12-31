@@ -20,8 +20,10 @@ test("reports names and honest unavailable team assignment without IDs or implem
   });
 
   expect(assign).toHaveBeenCalledExactlyOnceWith({
+    requestId: assign.mock.lastCall?.[0].requestId,
     conversationId: input.conversationId,
     assigneeAgentId: agentId,
+    expectedAssigneeAgentId: "agent-rachel-kim",
   });
 
   expect(result.outcomes.map((outcome) => outcome.message)).toEqual([

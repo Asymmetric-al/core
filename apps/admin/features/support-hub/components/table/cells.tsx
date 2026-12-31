@@ -9,9 +9,11 @@ import { Badge } from "@asym/ui/components/shadcn/badge";
 import { cn } from "@asym/ui/lib/utils";
 import { AlertTriangle, Clock, UserRound } from "lucide-react";
 
-import { useSupportInboxes } from "../../hooks/use-support-inbox-settings";
+import { useSupportInboxCover } from "../../hooks/use-support-inbox-settings";
+import { contactLabel, contactLine } from "../../lib/conversation-origin";
 import { useSupportNow } from "../../lib/now";
 import { labelsWithoutName } from "../../lib/selectors";
+import { snoozeReminder } from "../../lib/snooze";
 import {
   CONVERSATION_PRIORITY_LABELS as PRIORITY_LABELS,
   CONVERSATION_STATUS_LABELS as STATUS_LABELS,
@@ -59,16 +61,24 @@ export function PriorityCell({ priority }: { priority: SupportPriority }) {
   );
 }
 
+export function ReminderText({ row }: { row: SupportConversation }) {
+  const reminder = snoozeReminder(row, useSupportNow());
+
+  return reminder ? (
+    <span className="text-xs text-muted-foreground">{reminder}</span>
+  ) : null;
+}
+
 export function DonorCell({ row }: { row: SupportConversation }) {
+  const line = contactLine(row);
+
   return (
     <div className="flex min-w-0 flex-col">
       <span className="truncate text-sm font-medium text-foreground">
-        {row.externalContactName ?? row.externalContactEmail}
+        {contactLabel(row)}
       </span>
-      {row.externalContactName ? (
-        <span className="truncate text-xs text-muted-foreground">
-          {row.externalContactEmail}
-        </span>
+      {line ? (
+        <span className="truncate text-xs text-muted-foreground">{line}</span>
       ) : null}
     </div>
   );
@@ -85,8 +95,11 @@ export function SubjectCell({ row }: { row: SupportConversation }) {
 
   return (
     <div className="flex min-w-0 items-center gap-2">
-      <span className="line-clamp-2 text-sm font-medium break-words text-foreground">
-        {row.subject}
+      <span className="flex min-w-0 flex-col">
+        <span className="line-clamp-2 text-sm font-medium break-words text-foreground">
+          {row.subject}
+        </span>
+        <ReminderText row={row} />
       </span>
       {showAlert ? (
         <AlertTriangle
@@ -203,7 +216,7 @@ export function WaitingTimeCell({ row }: { row: SupportConversation }) {
   const since = row.lastCustomerMessageAt ?? row.lastMessageAt;
   const minutes = minutesBetween(since, nowIso);
 
-  if (minutes === null) {
+  if (since === null || minutes === null) {
     return <span className="text-sm text-muted-foreground">—</span>;
   }
 
@@ -222,16 +235,16 @@ export function WaitingTimeCell({ row }: { row: SupportConversation }) {
 }
 
 export function InboxCell({ inboxId }: { inboxId: string }) {
-  const inboxes = useSupportInboxes();
-  const inbox = inboxes.data.find((entry) => entry.id === inboxId);
+  const cover = useSupportInboxCover();
+  const inbox = cover.data?.inboxes.find((entry) => entry.id === inboxId);
   let label: ReactNode = <span className="sr-only">None</span>;
 
   if (inboxId) {
     label = "Inbox unavailable";
 
-    if (inboxes.isLoading) {
+    if (cover.isLoading) {
       label = "Loading inbox…";
-    } else if (!inboxes.isError && inbox) {
+    } else if (inbox) {
       label = inbox.name;
     }
   }

@@ -38,6 +38,7 @@ import { ConversationTransferred } from "./ConversationTransferred";
 import { useSelectedSupportConversation } from "../../hooks/use-support-conversation";
 import { SupportApiError } from "../../lib/api-client";
 import type { SupportReadOutcome } from "../../lib/api-client";
+import { requestChannel } from "../../lib/conversation-origin";
 import { useFocusReturn } from "../../lib/use-focus-return";
 
 import type { ComposerMode } from "./composer/use-conversation-composer";
@@ -151,6 +152,8 @@ function DetailBody({
   }
 
   const agent = conversation.assignee;
+  const channel = requestChannel(conversation);
+  const ComposerIcon = channel ? StickyNote : Mail;
 
   return (
     <div className="flex h-full min-h-0 flex-1 flex-col">
@@ -188,21 +191,29 @@ function DetailBody({
           conversationId={conversation.id}
           messageCount={conversation.messageCount}
           moves={conversation.moves}
+          request={channel ? conversation : undefined}
         />
       </ScrollArea>
       <div className="border-t border-border bg-muted/40 p-3">
         {composerMode === null ? (
-          <div className="grid grid-cols-2 gap-2">
-            <Button
-              type="button"
-              onClick={() => {
-                setComposerMode("reply");
-                setComposerOpen(true);
-              }}
-            >
-              <Mail aria-hidden="true" />
-              Reply
-            </Button>
+          <div
+            className={cn(
+              "grid gap-2",
+              channel ? "grid-cols-1" : "grid-cols-2",
+            )}
+          >
+            {channel ? null : (
+              <Button
+                type="button"
+                onClick={() => {
+                  setComposerMode("reply");
+                  setComposerOpen(true);
+                }}
+              >
+                <Mail aria-hidden="true" />
+                Reply
+              </Button>
+            )}
             <Button
               type="button"
               variant="outline"
@@ -234,7 +245,7 @@ function DetailBody({
                   {composerOpen ? (
                     <ChevronDown aria-hidden="true" />
                   ) : (
-                    <Mail aria-hidden="true" />
+                    <ComposerIcon aria-hidden="true" />
                   )}
                   {composerOpen ? "Hide composer" : "Show composer"}
                 </Button>
@@ -339,7 +350,9 @@ export function ConversationDetailView({
         <SheetHeader className="sr-only">
           <SheetTitle>{conversation?.subject ?? "Conversation"}</SheetTitle>
           <SheetDescription>
-            Donor email thread, internal notes, and reply composer.
+            {conversation && requestChannel(conversation)
+              ? "The recorded request and the internal notes about it."
+              : "Donor email thread, internal notes, and reply composer."}
           </SheetDescription>
         </SheetHeader>
         <DetailBody

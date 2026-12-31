@@ -32,6 +32,7 @@ import { useConversationComposer } from "./use-conversation-composer";
 import type { ComposerMode } from "./use-conversation-composer";
 import { useSupportAgents } from "../../../hooks/use-support-agents";
 import { useSupportCannedResponses } from "../../../hooks/use-support-canned-responses";
+import { contactLabel, requestChannel } from "../../../lib/conversation-origin";
 import {
   applyMergeVariables,
   buildMergeVariableContext,
@@ -59,6 +60,13 @@ interface ConversationComposerProps {
 }
 
 const COMPOSER_MODES: readonly ComposerMode[] = ["reply", "note"];
+
+const CANNOT_ANSWER = {
+  phone:
+    "This request came by phone, so it can’t be answered by email here. Notes are visible to the team only.",
+  in_person:
+    "This request was made in person, so it can’t be answered by email here. Notes are visible to the team only.",
+} as const;
 
 function createSuggestionContext<Context>(initialContext: Context) {
   let currentContext = initialContext;
@@ -207,6 +215,7 @@ export function ConversationComposerView({
   };
 
   const { delivery } = composer;
+  const channel = requestChannel(conversation);
 
   const email =
     composer.mode === "reply" && delivery.status === "email"
@@ -328,6 +337,87 @@ export function ConversationComposerView({
     [suggestionContext],
   );
 
+  const writer = waiting ? (
+    <ReplyDeskWait delivery={waiting} />
+  ) : (
+    <>
+      {email ? (
+        <ReplyDelivery
+          reply={email}
+          disabled={composer.isPending}
+          onDone={() => {
+            editorRef.current?.focus();
+          }}
+        />
+      ) : null}
+      <SupportTipTapEditor
+        key={composer.mode}
+        handleRef={editorRef}
+        active={active && editorTakesFocus}
+        value={composer.value}
+        onChange={composer.setValue}
+        disabled={composer.isPending}
+        tone={composer.mode}
+        byEmail={byEmail}
+        extraExtensions={extraExtensions}
+        placeholder={
+          composer.mode === "reply"
+            ? "Write a reply… Type / for a canned response."
+            : "Write an internal note… Type @ to mention a teammate."
+        }
+        beforeToolbar={slots?.beforeToolbar}
+        afterToolbar={slots?.afterToolbar}
+        footer={
+          <div className="flex flex-col gap-2 border-t border-border px-3 py-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                {composer.mode === "reply" && !email ? (
+                  <AttachmentChips
+                    attachments={composer.attachments}
+                    onAdd={composer.addAttachment}
+                    onRemove={composer.removeAttachment}
+                    disabled={composer.isPending}
+                  />
+                ) : null}
+                <ComposerMacros
+                  MacroButton={MacroButton}
+                  conversation={conversation}
+                  disabled={composer.isPending}
+                  mergeContext={mergeContext}
+                />
+              </div>
+              {composer.mode === "reply" ? (
+                <SignatureChip
+                  agent={composer.agent}
+                  enabled={composer.appendSignature}
+                  onChange={composer.setAppendSignature}
+                  disabled={composer.isPending}
+                />
+              ) : null}
+            </div>
+          </div>
+        }
+      />
+
+      <ComposerActions
+        mode={composer.mode}
+        isPending={composer.isPending}
+        pendingAction={composer.pendingAction}
+        isDirty={composer.isDirty}
+        byEmail={byEmail}
+        isBlocked={email?.isBlocked}
+        onPreview={email ? preview : undefined}
+        onSend={send}
+        onSaveDraft={saveDraft}
+        beforeSend={
+          slots?.beforeSend ? (
+            <QuickActionsSlot>{slots.beforeSend}</QuickActionsSlot>
+          ) : undefined
+        }
+      />
+    </>
+  );
+
   return (
     <div
       ref={containerRef}
@@ -339,118 +429,47 @@ export function ConversationComposerView({
       aria-label="Conversation composer"
       tabIndex={-1}
     >
-      <Tabs
-        value={composer.mode}
-        onValueChange={(next, { event }) => {
-          const mode = COMPOSER_MODES.find((option) => option === next);
-
-          if (mode === undefined) {
-            return;
-          }
-
-          setEditorTakesFocus(event instanceof MouseEvent && event.detail > 0);
-          composer.setMode(mode);
-        }}
-        className="gap-3"
-      >
-        <ComposerTabs
-          delivery={composer.delivery.status}
-          mode={composer.mode}
-          disabled={composer.isPending}
-          donorName={
-            conversation.externalContactName ??
-            conversation.externalContactEmail
-          }
-        />
-        {/* The editor's toolbar is the panel's first stop, so the panel
-            itself stays out of the tab order (APG Tabs). */}
-        <TabsContent
+      {channel ? (
+        <>
+          <p className="text-xs text-muted-foreground">
+            {CANNOT_ANSWER[channel]}
+          </p>
+          {writer}
+        </>
+      ) : (
+        <Tabs
           value={composer.mode}
-          tabIndex={-1}
-          className="flex flex-col gap-3"
-        >
-          {waiting ? (
-            <ReplyDeskWait delivery={waiting} />
-          ) : (
-            <>
-              {email ? (
-                <ReplyDelivery
-                  reply={email}
-                  disabled={composer.isPending}
-                  onDone={() => {
-                    editorRef.current?.focus();
-                  }}
-                />
-              ) : null}
-              <SupportTipTapEditor
-                key={composer.mode}
-                handleRef={editorRef}
-                active={active && editorTakesFocus}
-                value={composer.value}
-                onChange={composer.setValue}
-                disabled={composer.isPending}
-                tone={composer.mode}
-                byEmail={byEmail}
-                extraExtensions={extraExtensions}
-                placeholder={
-                  composer.mode === "reply"
-                    ? "Write a reply… Type / for a canned response."
-                    : "Write an internal note… Type @ to mention a teammate."
-                }
-                beforeToolbar={slots?.beforeToolbar}
-                afterToolbar={slots?.afterToolbar}
-                footer={
-                  <div className="flex flex-col gap-2 border-t border-border px-3 py-2">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div className="flex flex-wrap items-center gap-2">
-                        {composer.mode === "reply" && !email ? (
-                          <AttachmentChips
-                            attachments={composer.attachments}
-                            onAdd={composer.addAttachment}
-                            onRemove={composer.removeAttachment}
-                            disabled={composer.isPending}
-                          />
-                        ) : null}
-                        <ComposerMacros
-                          MacroButton={MacroButton}
-                          conversation={conversation}
-                          disabled={composer.isPending}
-                          mergeContext={mergeContext}
-                        />
-                      </div>
-                      {composer.mode === "reply" ? (
-                        <SignatureChip
-                          agent={composer.agent}
-                          enabled={composer.appendSignature}
-                          onChange={composer.setAppendSignature}
-                          disabled={composer.isPending}
-                        />
-                      ) : null}
-                    </div>
-                  </div>
-                }
-              />
+          onValueChange={(next, { event }) => {
+            const mode = COMPOSER_MODES.find((option) => option === next);
 
-              <ComposerActions
-                mode={composer.mode}
-                isPending={composer.isPending}
-                pendingAction={composer.pendingAction}
-                isDirty={composer.isDirty}
-                byEmail={byEmail}
-                isBlocked={email?.isBlocked}
-                onPreview={email ? preview : undefined}
-                onSend={send}
-                onSaveDraft={saveDraft}
-                beforeSend={
-                  slots?.beforeSend ? (
-                    <QuickActionsSlot>{slots.beforeSend}</QuickActionsSlot>
-                  ) : undefined
-                }
-              />
-            </>
-          )}
-        </TabsContent>
-      </Tabs>
+            if (mode === undefined) {
+              return;
+            }
+
+            setEditorTakesFocus(
+              event instanceof MouseEvent && event.detail > 0,
+            );
+            composer.setMode(mode);
+          }}
+          className="gap-3"
+        >
+          <ComposerTabs
+            delivery={composer.delivery.status}
+            mode={composer.mode}
+            disabled={composer.isPending}
+            donorName={contactLabel(conversation)}
+          />
+          {/* The editor's toolbar is the panel's first stop, so the panel
+            itself stays out of the tab order (APG Tabs). */}
+          <TabsContent
+            value={composer.mode}
+            tabIndex={-1}
+            className="flex flex-col gap-3"
+          >
+            {writer}
+          </TabsContent>
+        </Tabs>
+      )}
       {email ? (
         <ReplyPreviewDialog
           reply={email}
@@ -482,7 +501,7 @@ export function ConversationComposer({
   const composer = useConversationComposer({
     conversationId: conversation.id,
     agent,
-    initialMode,
+    initialMode: requestChannel(conversation) ? "note" : initialMode,
   });
 
   return (

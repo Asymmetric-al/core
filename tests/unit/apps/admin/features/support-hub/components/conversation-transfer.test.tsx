@@ -15,6 +15,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { useSelectedSupportConversation } from "../../../../../../../apps/admin/features/support-hub/hooks/use-support-conversation";
 import { useSupportConversations } from "../../../../../../../apps/admin/features/support-hub/hooks/use-support-conversations";
+import { useUnassignedConversations } from "../../../../../../../apps/admin/features/support-hub/hooks/use-unassigned-conversations";
 import {
   forgetSupportWrites,
   useAddSupportPrivateNote,
@@ -37,7 +38,12 @@ import {
   transfers,
 } from "../conversation-transfer-fixture";
 import { supportConversation } from "../support-conversation";
-import { pendingSupportResponse, supportQueries } from "../support-fixture";
+import {
+  isUnassignedRead,
+  pendingSupportResponse,
+  supportQueries,
+  unassignedAnswer,
+} from "../support-fixture";
 
 const detailRead = {
   queryKey: keys.conversation(supportConversation.id),
@@ -330,6 +336,102 @@ describe("Transfer to Member Care & Seal", () => {
       within(await ask()).queryByRole("alert"),
       "a new question starts without the old answer",
     ).toBeNull();
+  });
+
+  it.each([
+    ["the transfer is confirmed", () => Response.json({ transferred: true })],
+    ["the server says it already went", gone],
+  ])(
+    "takes the conversation and its count off Unassigned as soon as %s",
+    async (_, transferAnswer) => {
+      const { fetchSupport, staffWrapper } = supportQueries();
+      const reread = pendingSupportResponse();
+      let sent = false;
+
+      fetchSupport.mockImplementation(async (path) => {
+        if (path === `${base}/transfer`) {
+          sent = true;
+
+          return transferAnswer();
+        }
+
+        if (isUnassignedRead(path)) {
+          return sent
+            ? await reread.promise
+            : unassignedAnswer(path, [supportConversation, other]);
+        }
+
+        return sent
+          ? gone()
+          : Response.json({ conversation: supportConversation });
+      });
+
+      const { result } = renderHook(
+        () => ({
+          all: useUnassignedConversations(),
+          found: useUnassignedConversations({ q: "receipt" }),
+          selected: useSelectedSupportConversation(supportConversation.id),
+          transfer: useTransferSupportConversation(),
+        }),
+        { wrapper: staffWrapper },
+      );
+
+      await waitFor(() => {
+        expect(result.current.all.counts?.total).toBe(2);
+        expect(result.current.found.counts?.total).toBe(1);
+      });
+
+      act(() =>
+        result.current.transfer.mutate({
+          conversationId: supportConversation.id,
+        }),
+      );
+
+      await waitFor(() => expect(result.current.all.data).toEqual([other]));
+      expect(result.current.all.counts).toEqual({
+        total: 1,
+        byStatus: { open: 1, pending: 0, snoozed: 0 },
+      });
+      expect(result.current.found.data).toEqual([]);
+      expect(result.current.found.counts?.total).toBe(0);
+      await act(async () => reread.resolve(unassignedAnswer(base, [other])));
+    },
+  );
+
+  it("takes the conversation off what the list adds for the person who has it", async () => {
+    const { client, fetchSupport, staffWrapper } = supportQueries();
+    const reread = pendingSupportResponse();
+
+    client.setQueryData(keys.conversations, {
+      conversations: [other],
+      restOfMine: [supportConversation],
+    });
+    fetchSupport.mockImplementation(async (path) =>
+      path === `${base}/transfer`
+        ? Response.json({ transferred: true })
+        : (await reread.promise).clone(),
+    );
+
+    const { result } = renderHook(
+      () => ({
+        list: useSupportConversations(),
+        transfer: useTransferSupportConversation(),
+      }),
+      { wrapper: staffWrapper },
+    );
+
+    expect(result.current.list.restOfMine).toEqual([supportConversation]);
+    act(() =>
+      result.current.transfer.mutate({
+        conversationId: supportConversation.id,
+      }),
+    );
+
+    await waitFor(() => expect(result.current.list.restOfMine).toEqual([]));
+    expect(result.current.list.data).toEqual([other]);
+    await act(async () =>
+      reread.resolve(Response.json({ conversations: [other] })),
+    );
   });
 
   it("holds a second try after an unknown outcome until the inbox is read again", async () => {
