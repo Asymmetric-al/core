@@ -1055,7 +1055,8 @@ The three jobs start together after browser smoke. Each of them, and each shard 
   in `scripts/lib/database-locale.mjs`: the text order of the hosted databases,
   `jit` off as in both of them, and `fsync`, `synchronous_commit` and
   `full_page_writes` off, because the server is thrown away with its job. A crash
-  of the runner's machine would lose the data; a crash of Postgres alone does not.
+  of the runner's machine can lose or damage the data, and a crash of Postgres
+  alone can lose the last commits. Both fail the job.
   Never give the last three to a database somebody keeps.
 - The pull uses the workflow's own token: each service sets `credentials:` to
   `github.actor` and `github.token`, and each of the six workflows grants
