@@ -18,6 +18,7 @@ import {
   BUILD_APPS,
   parseBuildSelection,
   readCompilationChanges,
+  resolveAffectedBase,
   resolveCompilation,
   validateCiGate,
 } from "../../../scripts/verify/ci-build-policy.mjs";
@@ -191,6 +192,69 @@ function policyFolders(job: "compilation-plan" | "ci-gate") {
 
   return folders;
 }
+
+describe("the base that Turborepo compares with", () => {
+  it("is one commit after a pull request below this branch has merged", () => {
+    const root = mkdtempSync(path.join(tmpdir(), "affected-base-"));
+
+    const git = (...args: string[]) =>
+      execFileSync("git", args, {
+        cwd: root,
+        encoding: "utf-8",
+        stdio: ["ignore", "pipe", "ignore"],
+      }).trim();
+
+    const commit = (file: string) => {
+      writeFileSync(path.join(root, file), "text\n");
+      git("add", "-A");
+      git("commit", "-q", "-m", file);
+    };
+
+    const merge = (ref: string) =>
+      git("merge", "-q", "--no-ff", "-m", `merge ${ref}`, ref);
+
+    const bases = (ref: string) =>
+      git("merge-base", "--all", ref, "HEAD").split("\n");
+
+    try {
+      git("init", "-q", "-b", "develop");
+      git("config", "user.email", "test@example.invalid");
+      git("config", "user.name", "Test");
+      git("config", "commit.gpgsign", "false");
+      commit("start.md");
+      git("checkout", "-q", "-b", "below");
+      commit("below.md");
+      git("checkout", "-q", "develop");
+      commit("other.md");
+      git("checkout", "-q", "-b", "stacked", "below");
+      merge("develop");
+      commit("stacked.md");
+      git("checkout", "-q", "develop");
+      merge("below");
+      git("checkout", "-q", "stacked");
+
+      const several = bases("develop");
+      const base = resolveAffectedBase({ base: "develop", cwd: root });
+      expect(several).toHaveLength(2);
+      expect(several).toContain(base);
+      expect(bases(base)).toEqual([base]);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("stays the branch name when Git can't compare the two", () => {
+    const root = mkdtempSync(path.join(tmpdir(), "affected-base-"));
+
+    try {
+      expect(resolveAffectedBase({ base: "origin/develop", cwd: root })).toBe(
+        "origin/develop",
+      );
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+});
 
 describe("changed-file reading", () => {
   // Git quotes paths with non-ASCII bytes (and quotes, backslashes or tabs)

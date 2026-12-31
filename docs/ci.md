@@ -500,8 +500,10 @@ The lint stage runs the parts of `bun run lint` on what the push changed:
   residual ESLint pass on the changed JavaScript and TypeScript files that
   still exist (the residual pass adds `--no-warn-ignored`, so a changed file
   its configuration ignores is not a warning);
-- the TanStack Query pass (`turbo run lint:query --affected`, with
-  `TURBO_SCM_BASE=origin/develop`, as typecheck) in the affected workspaces;
+- the TanStack Query pass (`turbo run lint:query --affected`) in the affected
+  workspaces. As for typecheck, `TURBO_SCM_BASE` is the one commit that
+  `git merge-base origin/develop HEAD` names. Turborepo refuses to work with the
+  branch name when a pull request below this one merged and left two merge bases;
 - the UI bridge (`bun run lint:ui <workspaces>`) in each UI workspace whose
   code, stylesheets or `components.json` changed, and in all five when
   `packages/ui` changed.

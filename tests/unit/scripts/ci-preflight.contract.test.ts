@@ -807,6 +807,24 @@ describe("fast pre-push profile", () => {
     ]);
   });
 
+  it("compares lint and typecheck with the commit that the run has found", () => {
+    const stages = z.array(stageSchema).parse(
+      getFastStages({
+        changedFiles: ["packages/api/src/index.ts"],
+        exists: () => true,
+        affectedBase: "0123abcd",
+      }),
+    );
+
+    const compared = ["lint", "typecheck"].map((id) =>
+      stage(stages, id)
+        .runs?.map((run) => run.env?.TURBO_SCM_BASE)
+        .filter(Boolean),
+    );
+
+    expect(compared).toEqual([["0123abcd"], ["0123abcd"]]);
+  });
+
   it("skips both TypeScript stages only in the fast profile for a known documentation change", () => {
     const changedFiles = [
       "README.md",

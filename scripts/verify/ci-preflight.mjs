@@ -7,6 +7,7 @@ import { uiWorkspaces } from "../../tooling/eslint-config/ui-workspaces.mjs";
 import {
   BUILD_APPS,
   readCompilationChanges,
+  resolveAffectedBase,
   resolveCompilation,
 } from "./ci-build-policy.mjs";
 import { reportTypecheckPilot } from "./ci-typecheck-pilot.mjs";
@@ -454,7 +455,7 @@ export function changedUiWorkspaces(changedFiles, workspaces = uiWorkspaces) {
   return changed.includes(UI_SHARED_WORKSPACE) ? [...workspaces] : changed;
 }
 
-function fastLintStage(stage, changedFiles, exists, root) {
+function fastLintStage(stage, changedFiles, exists, root, affectedBase) {
   if (touchesInputs(changedFiles, [LINT_DISCOVERY])) {
     return {
       id: stage.id,
@@ -519,7 +520,7 @@ function fastLintStage(stage, changedFiles, exists, root) {
                 "--concurrency=1",
                 "--continue=always",
               ],
-              env: { TURBO_SCM_BASE: "origin/develop" },
+              env: { TURBO_SCM_BASE: affectedBase },
             },
           ]
         : []),
@@ -533,6 +534,7 @@ export function getFastStages({
   root = REPO_ROOT,
   exists = (file) => isExistingFile(root, file),
   typecheckPilot = false,
+  affectedBase = "origin/develop",
 }) {
   const known = Array.isArray(changedFiles);
   const scopeKnown = known && changedFiles.length > 0;
@@ -593,7 +595,7 @@ export function getFastStages({
 
       if (stage.id === "lint") {
         return scopeKnown
-          ? fastLintStage(stage, changedFiles, exists, root)
+          ? fastLintStage(stage, changedFiles, exists, root, affectedBase)
           : stage;
       }
 
@@ -617,7 +619,7 @@ export function getFastStages({
                 ...AFFECTED_FILTERS,
                 ...(compare ? ["--summarize"] : []),
               ],
-              env: { TURBO_SCM_BASE: "origin/develop" },
+              env: { TURBO_SCM_BASE: affectedBase },
             },
             ...(compare ? [{ args: ["run", "typecheck:programs"] }] : []),
           ],
@@ -978,6 +980,7 @@ async function main() {
   const preflightStart = Date.now();
   const { profile, full, only } = parsePreflightArgs(process.argv.slice(2));
   const changedFiles = readCompilationChanges({ includeWorkingTree: true });
+  const affectedBase = resolveAffectedBase();
 
   const typecheckPilot =
     profile === "fast" && process.env.CORE_TYPECHECK_PILOT === "1";
@@ -989,7 +992,7 @@ async function main() {
       "==> Profile: fast pre-push checks (the full preflight is `bun run ci:preflight`)",
     );
     console.log(`Scope: ${describeChanges(changedFiles)}`);
-    selected = getFastStages({ changedFiles, typecheckPilot });
+    selected = getFastStages({ changedFiles, typecheckPilot, affectedBase });
   } else {
     console.log(`==> Profile: full${full ? ", every app compiled" : ""}`);
 
@@ -1027,7 +1030,13 @@ async function main() {
   }
 
   if (samples?.length === 2) {
-    reportTypecheckPilot(samples, AFFECTED_FILTERS, preflightStart, only);
+    reportTypecheckPilot(
+      samples,
+      AFFECTED_FILTERS,
+      preflightStart,
+      only,
+      affectedBase,
+    );
   }
 
   for (const line of completionLines({
