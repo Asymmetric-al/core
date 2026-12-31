@@ -87,34 +87,33 @@ export const supportPersonRow = z.union([
   }),
 ]);
 
-const singleAccountRow = z
-  .object({
+const accountsRow = z
+  .strictObject({
     outcome: z.literal("found"),
     accounts: z.array(
-      z.object({
-        field_account_id: z.string(),
-        legal_entity_name: z.string(),
-        currency: z.string(),
-        status: z.literal("not_started"),
-      }),
+      z
+        .looseObject({
+          field_account_id: z.string(),
+          legal_entity_name: z.string(),
+        })
+        .transform(({ field_account_id, legal_entity_name, ...rest }) => ({
+          ...rest,
+          fieldAccountId: field_account_id,
+          legalEntityName: legal_entity_name,
+        })),
     ),
     observed_at: z.string(),
   })
   .transform((row) => ({
     state: row.outcome,
-    accounts: row.accounts.map((entry) => ({
-      fieldAccountId: entry.field_account_id,
-      legalEntityName: entry.legal_entity_name,
-      currency: entry.currency,
-      status: entry.status,
-    })),
+    accounts: row.accounts,
     observedAt: row.observed_at,
   }))
   .pipe(ownSupportAccountsSchema);
 
 export const ownSupportAccountsRow = z.union([
-  singleAccountRow,
+  accountsRow,
   z
-    .object({ outcome: z.literal("multiple") })
+    .strictObject({ outcome: z.literal("multiple") })
     .transform(({ outcome }) => ({ state: outcome })),
 ]);

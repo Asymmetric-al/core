@@ -7,6 +7,7 @@ import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import { oneEntityTenant } from "../issue-1041/accounting-doorway-harness";
 import { callFieldAccounts } from "../issue-1133/field-accounts-harness";
+import { filesFrom, undoing } from "../issue-1133/field-files";
 import { catalogOf } from "../issue-1133/support-assignment-harness";
 import { readRow, readText } from "../issue-2681/postgres-result";
 import {
@@ -32,6 +33,7 @@ const MIGRATIONS = path.resolve(
 );
 
 const MIGRATION = "20270357366768_al1184_expense_program.sql";
+const PUBLICATION = "20270357366789_al1153_support_publication.sql";
 
 const insideOneTransaction = (file: string) =>
   readFileSync(path.join(MIGRATIONS, file), "utf-8")
@@ -214,6 +216,14 @@ describe.skipIf(!ADMIN_URL)(
           expect.arrayContaining(financeApprovals),
         );
 
+        for (const later of undoing(filesFrom(PUBLICATION))) {
+          await db.query(insideOneTransaction(later));
+        }
+
+        await expect(allRights()).resolves.toEqual(
+          expect.arrayContaining(financeApprovals),
+        );
+
         await db.query("SAVEPOINT filled");
         await plantVersion(db, org, 1, "2026-03-01");
         await expect(
@@ -259,6 +269,10 @@ describe.skipIf(!ADMIN_URL)(
       async (direction, sqlFile) => {
         await inTx(db, async () => {
           await role(db, null);
+
+          for (const later of undoing(filesFrom(PUBLICATION))) {
+            await db.query(insideOneTransaction(later));
+          }
 
           if (direction === "forward") {
             await db.query(insideOneTransaction(`rollback_${MIGRATION}`));

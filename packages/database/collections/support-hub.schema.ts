@@ -47,9 +47,13 @@ const SUPPORT_MESSAGE_DELIVERY_STATES = [
   "stored",
   "sending",
   "sent",
+  "delayed",
   "delivered",
   "bounced",
   "failed",
+  "not_sent",
+  "unknown",
+  "suppressed",
 ] as const;
 
 const SUPPORT_REPORT_SLICES = [

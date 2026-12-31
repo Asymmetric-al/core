@@ -57,6 +57,7 @@ async function show(
       livemode: false,
       configured: true,
       liveModeRefused: false,
+      cardFee: { choice: "optional_opt_out", rateBps: 290, revision: 0 },
       requestId: "request-1",
       legalEntities: [
         {
@@ -67,6 +68,8 @@ async function show(
           currency: "usd",
           tax_id: null,
           tax_time_zone: null,
+          missionary_statement: null,
+          missionary_statement_version: 0,
           currentBinding,
           bindings: [binding],
           openIntent: null,

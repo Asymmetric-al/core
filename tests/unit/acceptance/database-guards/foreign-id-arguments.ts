@@ -169,6 +169,10 @@ const NAMED_ROW = new Map<string, string | null>(
       "private.field_support_participants:party_id",
     "read_field_support_people.support_id": "private.field_support_assignments",
     "read_field_support_sources.after_id": "public.funds",
+    "read_field_support_updates.support_id":
+      "private.field_support_assignments",
+    "save_field_support_updates.support_id":
+      "private.field_support_assignments",
     "read_offered_resources.after_id": "public.workspace_resources",
     "read_workspace_resources.after_id": "public.workspace_resources",
     "create_crm_person.operation_id": null,
@@ -194,11 +198,27 @@ const NAMED_ROW = new Map<string, string | null>(
     "search_support_tickets.after_id": "first ticket",
     "search_support_tickets.queue_id": null,
     "set_assignment_legal_entity.membership_id": "colleague membership",
+    "set_card_fee_setting.expected_revision":
+      "public.tenant_fee_cover_config:revision",
     "set_eve_notification_recipient.profile_id": "operator profile",
     "set_gift_line_deductibility.line_id": "public.donation_intake_lines",
     "set_sealed_care_participant.user_id": "care colleague profile:user_id",
     "sealed_care_intakes.before_id": "private.sealed_care_intakes",
     "set_sealed_care_receiver.user_id": "care colleague profile:user_id",
+    "support_admit_reply.draft_id": "private.support_reply_sends",
+    "support_admit_reply.reviewed_sha256":
+      "private.support_reply_sends:reviewed_sha256",
+    "support_admit_reply.revision":
+      "private.support_reply_sends:draft_revision",
+    "support_prepare_reply.draft_id": "private.support_reply_sends",
+    "support_prepare_reply.reviewed_sha256":
+      "private.support_reply_sends:reviewed_sha256",
+    "support_prepare_reply.revision":
+      "private.support_reply_sends:draft_revision",
+    "support_save_reply_draft.answers_message_id": "public.support_messages",
+    "support_save_reply_draft.draft_id": "private.support_reply_drafts",
+    "support_save_reply_draft.revision":
+      "private.support_reply_drafts:revision",
     "support_conversation_was_transferred.conversation_id":
       "private.sealed_care_intakes:conversation_id",
     "set_organization_fund_code.fund_id": "closed fund",
@@ -450,8 +470,12 @@ const NEW_ROW_ID = new Map(
     "save_check_in_draft.operation_id": "private.check_in_drafts:operation_id",
     "save_expense_program.command_id":
       "private.expense_program_versions:command_id",
+    "save_field_account_publication.command_id":
+      "private.field_account_publications:command_id",
     "save_field_support_person.command_id":
       "private.field_support_participants:command_id",
+    "save_field_support_updates.command_id":
+      "private.field_support_update_choices:command_id",
     "save_workspace_guide_draft.command_id":
       "public.workspace_guides:draft_command_id",
     "save_workspace_resource_draft.command_id":
@@ -881,6 +905,9 @@ const VALUES = new Map<string, Json>(
     "save_expense_program.expected_time_zone": "UTC",
     "save_expense_program.expected_version": 1,
     "save_expense_program.state": "on",
+    "save_field_account_publication.expected_version": 0,
+    "save_field_account_publication.profile": "activity_only",
+    "save_field_support_updates.expected_version": 1,
     "save_ministry_update.visibility": "public",
     "save_workspace_resource_draft.expected_revision": 4,
     "save_mission_control_automation_rule.enabled": false,
@@ -901,12 +928,16 @@ const VALUES = new Map<string, Json>(
     "sealed_care_intakes.before": "2100-01-01",
     "sealed_care_intakes.closed": false,
     "set_assignment_legal_entity.scope": "legal_entity",
+    "set_card_fee_setting.choice": "off",
+    "set_card_fee_setting.rate_bps": 220,
     "set_contribution_approval_policy.mode": "separation_of_duties",
     "set_data_import_column_mode.column": 1,
     "set_data_import_column_mode.mode": "ignore",
     "set_deductibility_default.policy": "fully_deductible",
     "set_eve_retention_hold.scope_type": "artifact",
     "set_legal_entity_tax_time_zone.time_zone": "America/Chicago",
+    "set_missionary_gift_statement.expected_version": 1,
+    "set_missionary_gift_statement.statement": "Sweep statement",
     "set_organization_fund_code.fund_code": "sweep-code",
     "set_organization_fund_visibility.public_visibility": "listed",
     "set_sealed_care_participant.care_role": "carer",

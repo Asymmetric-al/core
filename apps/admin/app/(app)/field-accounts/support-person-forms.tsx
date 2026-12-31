@@ -628,7 +628,7 @@ function AddForm({
       ) : null}
       <Question
         label={MAY_USE}
-        description="This person can open this support account when they sign in."
+        description="This person can open this support account when they sign in, if your organization shows it to missionaries."
         checked={values.giveAccess}
         readOnly={save.isPending}
         onChange={(next) => setFieldValue("giveAccess", next)}
@@ -723,8 +723,9 @@ function GiveForm({
       submit={() => save.send({ change, name: person.name, time: "now" })}
     >
       <p>
-        They can open this support account when they sign in. Giving access
-        doesn’t associate them with this support balance.
+        They can open this support account when they sign in, if your
+        organization shows it to missionaries. Giving access doesn’t associate
+        them with this support balance.
       </p>
     </FormShell>
   );
@@ -874,6 +875,7 @@ function EndForm({
           aria-labelledby={`${id}-reason`}
           aria-invalid={problemOf("reason") !== undefined}
           aria-describedby={problemOf("reason") && `${id}-reason-problem`}
+          required
           value={values.reason}
           readOnly={save.isPending}
           onValueChange={(next) => {

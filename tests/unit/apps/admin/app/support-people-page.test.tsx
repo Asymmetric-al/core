@@ -31,6 +31,26 @@ describe("AL-1137: reading people and paging through assignments", () => {
     return page.dispose;
   });
 
+  it("promises a look at the account only if the organization shows it to missionaries", async () => {
+    page.api.people = () =>
+      says(peoplePage([person(1, "Avery Stone", takesPart())]));
+    const panel = await openPeople(page.show());
+    await panel.findByText("Avery Stone");
+    press(panel, "Give access to Avery Stone");
+    expect(
+      panel.getByText(
+        /^They can open this support account when they sign in, if your organization shows it to missionaries\./u,
+      ),
+    ).toBeTruthy();
+    press(panel, "Cancel");
+    press(panel, "Add a person");
+    expect(
+      panel.getByText(
+        "This person can open this support account when they sign in, if your organization shows it to missionaries.",
+      ),
+    ).toBeTruthy();
+  });
+
   it("opens for one assignment at a time and asks about that one alone", async () => {
     page.api.people = (query) =>
       says(
@@ -352,5 +372,18 @@ describe("AL-1137: reading people and paging through assignments", () => {
     const managed = await openPeople(manager);
     await managed.findByText("Nobody has been added yet");
     expect(managed.queryByText(words)).toBeNull();
+  });
+
+  it("marks the mandatory reason field as required when ending an association", async () => {
+    page.api.people = () =>
+      says(peoplePage([person(1, "Avery Stone", takesPart())]));
+    const panel = await openPeople(page.show());
+    await panel.findByText("Avery Stone");
+    press(panel, "End association of Avery Stone");
+    expect(
+      panel
+        .getByRole("radiogroup", { name: "Reason" })
+        .getAttribute("aria-required"),
+    ).toBe("true");
   });
 });

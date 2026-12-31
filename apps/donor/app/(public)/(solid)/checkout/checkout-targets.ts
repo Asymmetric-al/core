@@ -26,7 +26,7 @@ export type CheckoutLink = {
   target: CheckoutTarget | null;
   amountCents: number | null;
   monthly: boolean;
-  coverFees: boolean;
+  coverFees: boolean | null;
   anonymous?: boolean;
   sourceSiteId: string | null;
   returnUrl: string | null;
@@ -37,7 +37,7 @@ export type CheckoutTerms = {
   target: CheckoutTarget | null;
   amountCents: number | null;
   monthly?: boolean;
-  coverFees: boolean;
+  coverFees: boolean | null;
   anonymous?: boolean;
   sourceSiteId: string | null;
   returnUrl?: string | null;
@@ -51,6 +51,14 @@ export const giftScope = (
 
 const first = (value: string | string[] | undefined) =>
   (Array.isArray(value) ? value[0] : value)?.trim() || null;
+
+function feeAnswer(text: string | null): boolean | null {
+  if (text === "1") {
+    return true;
+  }
+
+  return text === "0" ? false : null;
+}
 
 const PLAIN_AMOUNT = /^\d{1,8}(\.\d{0,2})?$/;
 const GROUPED_AMOUNT = /^[1-9]\d{0,2}(,\d{3}){1,2}(\.\d{0,2})?$/;
@@ -79,7 +87,7 @@ export function readCheckoutLink(
       target: null,
       amountCents: null,
       monthly: true,
-      coverFees: false,
+      coverFees: null,
       anonymous,
       sourceSiteId: null,
       returnUrl: null,
@@ -94,7 +102,7 @@ export function readCheckoutLink(
     target,
     amountCents: parseCheckoutAmountCents(first(params.amount)),
     monthly: first(params.frequency)?.toLowerCase() === "monthly",
-    coverFees: first(params.coverFees) === "1",
+    coverFees: feeAnswer(first(params.coverFees)),
     anonymous,
     sourceSiteId: source && UUID.test(source) ? source.toLowerCase() : null,
     returnUrl: publicReturn(first(params.return)),
@@ -127,7 +135,9 @@ function setGiftTerms(params: URLSearchParams, input: CheckoutTerms) {
     params.set("frequency", "monthly");
   }
 
-  params.set("coverFees", input.coverFees ? "1" : "0");
+  if (input.coverFees !== null) {
+    params.set("coverFees", input.coverFees ? "1" : "0");
+  }
 
   if (input.anonymous) {
     params.set("anonymous", "1");
@@ -169,7 +179,7 @@ export function giftHandOffHref(input: {
   target: CheckoutTarget;
   amountCents: number | null;
   monthly: boolean;
-  coverFees: boolean;
+  coverFees: boolean | null;
   anonymous?: boolean;
   returnUrl: string | null;
 }): string {

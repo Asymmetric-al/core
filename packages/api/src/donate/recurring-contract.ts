@@ -1,6 +1,7 @@
 import type { JsonObject } from "@asym/database/types";
 import { z } from "zod";
 
+import { cardRateBpsSchema } from "./guest/card-fee";
 import type { RecurringOperationOutcome } from "./recurring-operations/contract";
 
 type RecurringCard = {
@@ -322,6 +323,8 @@ export const VerifiedDonorCommitment = commitment.extend({
     .enum(["pending", "succeeded", "failed", "uncertain"])
     .nullish(),
   cover_fees: z.boolean(),
+  card_rate_bps: cardRateBpsSchema.optional(),
+  card_fee_offered: z.boolean().optional(),
   pm_brand: z.string().nullable(),
   pm_last4: z
     .string()

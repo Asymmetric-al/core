@@ -2,7 +2,7 @@
 
 import { useShortcutHint } from "@asym/ui/components/primitives/shortcut";
 import { Button } from "@asym/ui/components/shadcn/button";
-import { Loader2, Save, Send, StickyNote } from "lucide-react";
+import { Eye, Loader2, Save, Send, StickyNote } from "lucide-react";
 import { useId } from "react";
 
 import { COMPOSER_PRIMARY_SHORTCUT } from "./use-composer-hotkeys";
@@ -17,6 +17,9 @@ interface ComposerActionsProps {
   isPending: boolean;
   pendingAction: ConversationComposerHandlers["pendingAction"];
   isDirty: boolean;
+  byEmail?: boolean;
+  isBlocked?: boolean;
+  onPreview?: () => void;
   onSend: () => void;
   onSaveDraft: () => void;
   onCancel?: () => void;
@@ -42,7 +45,17 @@ function ComposerSendIcon({
   return <StickyNote aria-hidden="true" />;
 }
 
-function resolveComposerSendLabels(isReply: boolean, isSending: boolean) {
+function resolveComposerSendLabels(
+  isReply: boolean,
+  isSending: boolean,
+  byEmail: boolean,
+) {
+  if (isReply && byEmail) {
+    return isSending
+      ? { sendLabel: "Sending", sendAccessibleLabel: "Sending reply" }
+      : { sendLabel: "Send reply", sendAccessibleLabel: "Send reply" };
+  }
+
   if (isReply) {
     return isSending
       ? { sendLabel: "Recording", sendAccessibleLabel: "Recording reply" }
@@ -65,6 +78,9 @@ export function ComposerActions({
   isPending,
   pendingAction,
   isDirty,
+  byEmail = false,
+  isBlocked = false,
+  onPreview,
   onSend,
   onSaveDraft,
   onCancel,
@@ -76,10 +92,12 @@ export function ComposerActions({
   const isReply = mode === "reply";
   const isSending = pendingAction === "send";
   const isSavingDraft = pendingAction === "draft";
+  const isPreviewing = pendingAction === "preview";
 
   const { sendLabel, sendAccessibleLabel } = resolveComposerSendLabels(
     isReply,
     isSending,
+    byEmail,
   );
 
   return (
@@ -121,12 +139,26 @@ export function ComposerActions({
             </span>
           </Button>
         ) : null}
+        {isReply && onPreview ? (
+          <Button
+            focusableWhenDisabled={isPreviewing}
+            aria-busy={isPreviewing}
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={isPending || !isDirty || isBlocked}
+            onClick={onPreview}
+          >
+            <Eye aria-hidden="true" />
+            {isPreviewing ? "Preparing" : "Preview"}
+          </Button>
+        ) : null}
         <Button
           aria-labelledby={`${pendingActionLabelId}-17`}
           focusableWhenDisabled={isSending}
           type="button"
           size="sm"
-          disabled={isPending || !isDirty}
+          disabled={isPending || !isDirty || isBlocked}
           aria-busy={isSending}
           aria-keyshortcuts={sendShortcut.ariaKeyshortcuts}
           onClick={onSend}

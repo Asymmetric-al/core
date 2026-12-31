@@ -616,9 +616,19 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
       held_as: "own",
       reason: `${marker} decided these terms`,
     }),
+    "private.field_account_gift_work": ({ rows }) => ({
+      posted_gift_id: rows.get("public.posted_gifts")?.id,
+      reason: "needs_opening",
+      last_error_code: null,
+      attempts: 0,
+    }),
     "private.field_account_coverage": ({ rows }) => ({
       source_kind: "line",
       source_id: rows.get("public.posted_gift_lines")?.id,
+    }),
+    "private.missionary_gift_statements": ({ marker }) => ({
+      version: 1,
+      statement: `${marker} tells givers this`,
     }),
     "private.accounting_native_decisions": ({ marker }) => ({
       outcome: "approved",
@@ -713,6 +723,14 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
       conversation_id: `${marker}-before-handover`,
       intake_id: null,
     }),
+    "private.support_reply_drafts": ({ marker, staff: actor }) => ({
+      user_id: actor.user,
+      body: JSON.stringify({ type: "doc", note: `${marker} draft` }),
+    }),
+    "private.support_reply_sends": ({ staff: actor }) => ({
+      user_id: actor.user,
+      reopened_at: null,
+    }),
     "private.posted_refund_reservations": () => ({ state: "released" }),
     "private.field_support_participant_ends": () => ({
       ends_at: "2026-02-01T00:00:00Z",
@@ -720,6 +738,10 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
     }),
     "private.field_support_participants": () => ({
       starts_at: "2026-01-01T00:00:00Z",
+    }),
+    "private.field_support_update_choices": () => ({
+      version: 1,
+      effective_at: "2026-01-01T00:00:00Z",
     }),
     "private.file_holds": ({ marker }) => ({
       kind: "statement",
@@ -1549,6 +1571,13 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
       from_address: `${marker.toLowerCase()}-from@example.test`,
     }),
     "public.support_teams": ({ marker }) => ({ initials: marker.slice(0, 2) }),
+    "public.tenant_fee_cover_config": ({ year }) => ({
+      method: "card",
+      enabled: true,
+      rate_bps: 220,
+      mode: "optional_opt_in",
+      revision: year,
+    }),
     "private.processor_payouts": ({ rows, marker, cents }) => ({
       settlement_account_id: rows.get("private.settlement_accounts")?.id,
       payout_id: `po_${marker}`,

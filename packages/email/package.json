@@ -15,6 +15,7 @@
     "./merge-tags": "./merge-tags.ts",
     "./merge-tag-render": "./merge-tag-render.ts",
     "./message-document": "./message-document.ts",
+    "./message-editor": "./message-editor.ts",
     "./message-render": "./message-render.ts"
   },
   "scripts": {

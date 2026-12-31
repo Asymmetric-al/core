@@ -8,6 +8,7 @@ import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 
 import { incompleteActivity, loadAnnualActivity } from "./annual-activity";
+import { PROCESSING_FEE_NAME } from "../donate/fee-policy";
 import { formatMoney } from "../money";
 import { ApiHttpError, toErrorResponse } from "../shared/http-errors";
 import { createRequestSessionClient } from "../shared/request-session-client";
@@ -36,7 +37,7 @@ function designationText(gift: ActivityGift) {
   const feeCover = gift.fee_cover ?? 0;
 
   if (feeCover > 0) {
-    parts.push({ name: "Processing costs", gross: feeCover });
+    parts.push({ name: PROCESSING_FEE_NAME, gross: feeCover });
   }
 
   const total = parts.reduce((sum, part) => sum + part.gross, 0);

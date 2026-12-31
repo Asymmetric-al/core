@@ -721,7 +721,7 @@ describe.skipIf(!ADMIN_URL)(
           ).toBe(50);
         }));
 
-      it("F6 (d): a fee cover above five percent of the donor's lines plus 100 cents is refused 22023 fee_cover_out_of_range before any write", () =>
+      it("F6 (d): a fee cover above six percent of the donor's lines plus 100 cents is refused 22023 fee_cover_out_of_range before any write", () =>
         inTx(db, async () => {
           const w = await world();
           const before = await intakeCounts(db, w.A.tenant);
@@ -739,7 +739,7 @@ describe.skipIf(!ADMIN_URL)(
           const justOver = await begin(db, {
             host: w.hostsA.site,
             lines: [{ fund: w.A.fund, amount: 10_000 }],
-            fee: 601,
+            fee: 701,
           });
 
           expect(`${justOver.code} ${justOver.message}`).toBe(
@@ -751,10 +751,10 @@ describe.skipIf(!ADMIN_URL)(
               await begin(db, {
                 host: w.hostsA.site,
                 lines: [{ fund: w.A.fund, amount: 10_000 }],
-                fee: 600,
+                fee: 700,
               }),
             ).amount,
-          ).toBe(10_600);
+          ).toBe(10_700);
         }));
 
       it("F6 (b), as clarified: the answer tells three states apart: a new gift and a declined card's gift are open (the latter with its PaymentIntent); a gift the sweep abandoned is closed; a paid gift is paid, never closed", () =>

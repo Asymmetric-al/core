@@ -10,15 +10,29 @@ interface ConversationList {
   conversations: SupportConversation[];
 }
 
+function readsOf(conversationId: string): QueryKey[] {
+  return [
+    supportHubQueryKeys.conversation(conversationId),
+    supportHubQueryKeys.messages(conversationId),
+    supportHubQueryKeys.replyDesk(conversationId),
+  ];
+}
+
+export function leaveSupportConversation(
+  client: QueryClient,
+  conversationId: string,
+) {
+  for (const queryKey of readsOf(conversationId)) {
+    client.removeQueries({ queryKey, exact: true });
+  }
+}
+
 export function forgetSupportConversation(
   client: QueryClient,
   conversationId: string,
   answering?: QueryKey,
 ) {
-  const reads = [
-    supportHubQueryKeys.conversation(conversationId),
-    supportHubQueryKeys.messages(conversationId),
-  ];
+  const reads = readsOf(conversationId);
 
   const isAboutSomethingElse = ({ queryKey }: Pick<Query, "queryKey">) =>
     !reads.some((read) => hashKey(read) === hashKey(queryKey));

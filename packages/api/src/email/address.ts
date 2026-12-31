@@ -54,6 +54,21 @@ export function extractEmailAddress(value: EmailAddressInput): string | null {
   return isBareMailbox(candidate) ? candidate : null;
 }
 
+const QUOTED = /^"((?:[^"\\]|\\.)*)"$/su;
+const NOT_IN_NAME = /[@<>]|=\?/u;
+
+export function extractEmailName(value: EmailAddressInput): string | null {
+  if (!isStringValue(value) || extractEmailAddress(value) === null) {
+    return null;
+  }
+
+  const written = value.trim().replace(LAST_BRACKET_GROUP, "").trim();
+  const quoted = QUOTED.exec(written)?.[1]?.replaceAll(/\\(.)/gsu, "$1");
+  const name = (quoted ?? written).trim();
+
+  return name === "" || NOT_IN_NAME.test(name) ? null : name;
+}
+
 const LINK =
   /[a-z][a-z0-9+.-]*:\/\/[^\s<>"']+|[^\s<>"']*\/auth\/link\/[^\s<>"']+/gi;
 

@@ -6,6 +6,7 @@ import path from "node:path";
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
+import { filesFrom } from "../issue-1133/field-files";
 import { migration } from "../issue-2675/harness";
 import {
   ADMIN_URL,
@@ -53,6 +54,7 @@ const MIGRATIONS = path.resolve(
 const MIGRATION = "20270357296000_al2145_resource_library.sql";
 
 const LATER_MIGRATIONS = [
+  ...filesFrom("20270357366789_al1153_support_publication.sql").toReversed(),
   "20270357366768_al1184_expense_program.sql",
   path.basename(migration("_al2983_finance_approvals")),
   path.basename(migration("_al1137_people_and_access")),

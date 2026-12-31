@@ -63,6 +63,7 @@ export const FIELD_ACCOUNTS = [
 ];
 
 export const FIELD_ACCOUNT_PEOPLE = ["field_accounts.manage_people"];
+export const PUBLICATION = ["field_accounts.manage_publication"];
 
 export const EXPENSES = [
   "expenses.manage_program",
@@ -94,6 +95,7 @@ export const ALL = [
   ...WORKSPACE_RESOURCES,
   ...FIELD_ACCOUNTS,
   ...FIELD_ACCOUNT_PEOPLE,
+  ...PUBLICATION,
   ...EXPENSES,
   ...MISSIONARY,
   ...HELD_BY_NO_BUNDLE,
@@ -123,6 +125,7 @@ export const BUNDLES = {
     ...ACCOUNTING,
     ...FIELD_ACCOUNTS,
     ...FIELD_ACCOUNT_PEOPLE,
+    ...PUBLICATION,
     ...EXPENSES,
   ],
   staff_mobilizer: [...STAFF_CONTENT, ...CONTRIB.slice(0, 3)],

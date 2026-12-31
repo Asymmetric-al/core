@@ -548,6 +548,241 @@ describe("AL-2681 part C item 52: a key is marked once a payment was handed out 
   });
 });
 
+describe("AL-695: the organization's words are no part of what recognizes a gift", () => {
+  const statement = (digest: string) => ({
+    missionary: true as const,
+    digest: digest.repeat(64),
+    lines: [1],
+  });
+
+  const FIRST = [statement("a")];
+  const LATER = [statement("b")];
+
+  it("requires a read started after the latest guest refusal, even on a tab that read an earlier one", async () => {
+    const shared = memory();
+    const locks = lockManager();
+    const open = () => createGiftBook({ locks, events: null, settleMs: 0 });
+    const first = open();
+    const other = open();
+    await first.claim(inputs(), shared, {
+      newKey: () => "k1",
+      fundTerms: FIRST,
+    });
+    expect(first.dropTerms(shared, "k1")).toBe(true);
+    first.release("k1");
+    const earlier = other.guestTermsRefusals(shared);
+    await expect(
+      first.claim(inputs(), shared, {
+        fundTerms: LATER,
+        reviewedRefusals: first.guestTermsRefusals(shared),
+      }),
+    ).resolves.toMatchObject({ state: "held", key: "k1", fundTerms: LATER });
+    expect(first.dropTerms(shared, "k1")).toBe(true);
+    first.release("k1");
+    await expect(
+      other.claim(inputs(), shared, {
+        fundTerms: [],
+        reviewedRefusals: earlier,
+      }),
+    ).resolves.toMatchObject({ state: "terms_changed" });
+    expect(other.holds("k1")).toBe(false);
+    await expect(
+      first.claim(inputs(), shared, {
+        fundTerms: [],
+        reviewedRefusals: first.guestTermsRefusals(shared),
+      }),
+    ).resolves.toMatchObject({ state: "held", key: "k1", fundTerms: [] });
+    expect(other.guestTermsRefusals(shared).size).toBe(0);
+  });
+
+  it.each([false, true])(
+    "rechecks a refusal received by the other fee choice after this tab claimed the gift (fees %s)",
+    async (coverFees) => {
+      const shared = memory();
+      const locks = lockManager();
+      const open = () => createGiftBook({ locks, events: null, settleMs: 0 });
+      const first = open();
+      const other = open();
+      const current = inputs({ coverFees });
+      const previous = inputs({ coverFees: !coverFees });
+      await first.claim(previous, shared, {
+        newKey: () => "k1",
+        fundTerms: FIRST,
+      });
+      const reviewedRefusals = other.guestTermsRefusals(shared);
+      await other.claim(current, shared, {
+        newKey: () => "k2",
+        fundTerms: FIRST,
+        reviewedRefusals,
+      });
+      expect(first.dropTerms(shared, "k1", true)).toBe(true);
+      first.release("k1");
+      await expect(
+        other.beginSending(shared, "k2", null, null),
+      ).resolves.toEqual({ state: "terms_changed", key: "k1" });
+      expect(other.mayHavePayment(shared, "k2")).toBe(false);
+      other.release("k2");
+
+      await other.claim(current, shared, {
+        fundTerms: [],
+        reviewedRefusals: other.guestTermsRefusals(shared),
+      });
+      await expect(other.beginSending(shared, "k2", null, null)).resolves.toBe(
+        "sent",
+      );
+      other.release("k2");
+    },
+  );
+
+  it("keeps the refusal across a failed write of a confirmed empty statement", async () => {
+    let full = false;
+    const shared = storeWith(() => full);
+
+    const book = createGiftBook({
+      locks: lockManager(),
+      events: null,
+      settleMs: 0,
+    });
+
+    await book.claim(inputs(), shared, {
+      newKey: () => "k1",
+      fundTerms: FIRST,
+    });
+    expect(book.dropTerms(shared, "k1")).toBe(true);
+    book.release("k1");
+    const reviewedRefusals = book.guestTermsRefusals(shared);
+    full = true;
+    await expect(
+      book.claim(inputs(), shared, { fundTerms: [], reviewedRefusals }),
+    ).resolves.toMatchObject({ state: "unstorable", mayHavePayment: false });
+    full = false;
+    await expect(
+      book.claim(inputs(), shared, { fundTerms: [] }),
+    ).resolves.toMatchObject({ state: "terms_changed" });
+    await expect(
+      book.claim(inputs(), shared, { fundTerms: [], reviewedRefusals }),
+    ).resolves.toMatchObject({ state: "held", key: "k1", fundTerms: [] });
+  });
+
+  it.each([
+    ["a guest", "guest" as const, undefined],
+    ["a signed-in donor", "signed_in" as const, "login:dana"],
+  ])(
+    "gives %s the first payment's key and digests after staff changed or cleared the words",
+    async (_who, mode, owner) => {
+      const shared = memory();
+
+      const gift = inputs({
+        mode,
+        lines: [{ missionaryId: WORKER, amountCents: 2500 }],
+      });
+
+      const open = () =>
+        createGiftBook({ locks: lockManager(), events: null, settleMs: 0 });
+
+      const before = open();
+      await expect(
+        before.claim(gift, shared, {
+          newKey: () => "k1",
+          fundTerms: FIRST,
+          owner,
+        }),
+      ).resolves.toMatchObject({ key: "k1", fundTerms: FIRST });
+      await before.markHandedOut(shared, "k1");
+
+      for (const now of [LATER, []]) {
+        await expect(
+          open().claim(gift, shared, {
+            newKey: () => "a second payment",
+            fundTerms: now,
+            owner,
+          }),
+        ).resolves.toMatchObject({
+          state: "held",
+          key: "k1",
+          reused: true,
+          fundTerms: FIRST,
+        });
+      }
+
+      expect(shared.store.size).toBe(1);
+    },
+  );
+
+  it("reads only digests and positions from an entry that still holds words, and doesn't write them back", async () => {
+    const shared = memory();
+
+    const open = () =>
+      createGiftBook({ locks: lockManager(), events: null, settleMs: 0 });
+
+    const before = open();
+    await before.claim(inputs(), shared, { newKey: () => "k1" });
+    await before.markHandedOut(shared, "k1");
+    const [name] = [...shared.store.keys()];
+    assert.isDefined(name);
+
+    const older = {
+      ...z.looseObject({}).parse(JSON.parse(shared.store.get(name) ?? "")),
+      fundTerms: [
+        { fundId: FUND, name: "Taylor", text: "For Taylor", digest: "c" },
+        { ...FIRST[0], text: "For Taylor and all our missionaries" },
+      ],
+    };
+
+    shared.store.set(name, JSON.stringify(older));
+    const now = open();
+    await expect(now.claim(inputs(), shared)).resolves.toMatchObject({
+      key: "k1",
+      fundTerms: [{ fundId: FUND, digest: "c" }, ...FIRST],
+    });
+    await now.markKnown(shared, "k1");
+    expect(shared.store.get(name)).toContain('"digest":"c"');
+    expect(shared.store.get(name)).not.toContain("Taylor");
+  });
+
+  it.each([
+    ["that made no gift yet", FIRST, false, false],
+    [
+      "whose digests were dropped because Core has other words by now",
+      FIRST,
+      true,
+      true,
+    ],
+    ["that may have made one and had no words", [], true, false],
+  ])(
+    "takes the digests of what the donor sees now for a request %s",
+    async (_what, before, sentBefore, dropped) => {
+      const shared = memory();
+
+      const book = createGiftBook({
+        locks: lockManager(),
+        events: null,
+        settleMs: 0,
+      });
+
+      await book.claim(inputs(), shared, {
+        newKey: () => "k1",
+        fundTerms: before,
+      });
+
+      if (sentBefore) {
+        await book.markHandedOut(shared, "k1");
+      }
+
+      if (dropped) {
+        book.dropTerms(shared, "k1");
+      }
+
+      await expect(
+        book.claim(inputs(), shared, {
+          fundTerms: LATER,
+          reviewedRefusals: book.guestTermsRefusals(shared),
+        }),
+      ).resolves.toMatchObject({ key: "k1", fundTerms: LATER });
+    },
+  );
+});
+
 describe("AL-2681 part C fix round 2: a page confirms a payment only when it holds the gift's claim and has stored the gift's record", () => {
   const book = (locks: GiftLocks | null, events: EventTarget | null = null) =>
     createGiftBook({ locks, events, settleMs: 0 });
@@ -1249,7 +1484,7 @@ describe("AL-2681 PR 2b: what the checkout reads from its link", () => {
       target: null,
       amountCents: null,
       monthly: false,
-      coverFees: false,
+      coverFees: null,
       anonymous: false,
       sourceSiteId: null,
       returnUrl: null,
@@ -1326,6 +1561,23 @@ describe("AL-2681 PR 2b: what the checkout reads from its link", () => {
       }
     },
   );
+
+  it("tells a link that says no fee from a link that says nothing (AL-705)", () => {
+    const read = (coverFees?: string) =>
+      readCheckoutLink({ fund_id: FUND, coverFees }).coverFees;
+
+    expect(read("1")).toBe(true);
+    expect(read("0")).toBe(false);
+    expect(read()).toBeNull();
+    expect(
+      checkoutPath({
+        target: { kind: "fund", id: FUND },
+        amountCents: 2500,
+        coverFees: null,
+        sourceSiteId: null,
+      }),
+    ).toBe(`/checkout?fund_id=${FUND}&amount=25.00`);
+  });
 
   it("the public return is read only through the check it is given (AL-2671 N5 part 2 PR 2, invariant 1): with none it is dropped, and a refused one is dropped", () => {
     const back = "https://www.hope-mission.org/about-us";
@@ -1969,6 +2221,174 @@ describe("AL-2671 N6 part 3f notes: a signed-in key stored by the build before o
     );
     expect(checkoutPath({ ...base, amountCents: 2500 })).toContain(
       "amount=25.00",
+    );
+  });
+});
+
+describe("AL-705: two signed-in tabs choose opposite fees for the same gift", () => {
+  const target = `user:dana|fund:${FUND}`;
+  const owner = "dana-session";
+
+  function tabs() {
+    const locks = lockManager();
+    const shared = memory();
+    const book = () => createGiftBook({ locks, events: null, settleMs: 0 });
+    const first = book();
+    const second = book();
+
+    const claim = async (
+      tab: ReturnType<typeof book>,
+      key: string,
+      coverFees: boolean,
+      monthly: boolean,
+      pressedAt: number,
+      amountCents = 2500,
+    ) => {
+      const gift = inputs({
+        mode: "signed_in",
+        surface: "donor_account",
+        lines: [{ fundId: FUND, amountCents }],
+        contact: { email: `${key}@example.test` },
+        coverFees,
+        monthly,
+      });
+
+      await expect(
+        tab.claim(gift, shared, {
+          target,
+          owner,
+          newKey: () => key,
+          cardRateBps: coverFees ? 220 : undefined,
+          pressedAt,
+        }),
+      ).resolves.toMatchObject({ state: "held", key });
+    };
+
+    return { first, second, shared, claim };
+  }
+
+  it.each([
+    [true, true],
+    [true, false],
+    [false, true],
+    [false, false],
+  ])(
+    "stops a waiting press when payment completes under the account lock (monthly %s, fee first %s), then allows a new press",
+    async (monthly, covered) => {
+      const { first, second, shared, claim } = tabs();
+      const pressedAt = Date.now();
+      await claim(first, "first", covered, monthly, pressedAt);
+      await claim(second, "second", !covered, monthly, pressedAt);
+      await expect(
+        first.beginSending(shared, "first", target, null),
+      ).resolves.toBe("sent");
+      await first.markKnown(shared, "first");
+
+      await expect(
+        second.beginSending(shared, "second", target, null),
+      ).resolves.toEqual({ key: "first", cardRateBps: covered ? 220 : 290 });
+      second.release("second");
+
+      await claim(second, "second", !covered, monthly, Date.now() + 1);
+      await expect(
+        second.beginSending(shared, "second", target, null),
+      ).resolves.toBe("sent");
+    },
+  );
+
+  it("does not send either way past an unreadable account record", async () => {
+    const { second, shared, claim } = tabs();
+    await claim(second, "second", true, true, Date.now());
+    shared.setItem(`${GIFT_KEY_PREFIX}broken`, "{");
+
+    await expect(
+      second.beginSending(shared, "second", target, null),
+    ).resolves.toBe("unstorable");
+  });
+
+  it("keeps an unknown payment closed to another press but distinguishes a different amount once paid", async () => {
+    const { first, second, shared, claim } = tabs();
+    const pressedAt = Date.now();
+    await claim(first, "first", false, true, pressedAt);
+    await claim(second, "second", true, true, pressedAt, 4000);
+    await expect(
+      first.beginSending(shared, "first", target, null),
+    ).resolves.toBe("sent");
+    await expect(
+      second.beginSending(shared, "second", target, null),
+    ).resolves.toBe("unresolved");
+    await first.markKnown(shared, "first");
+    await expect(
+      second.beginSending(shared, "second", target, null),
+    ).resolves.toBe("sent");
+  });
+});
+
+describe("AL-705: a guest's gift with the card fee and the same gift without it, one at a time", () => {
+  const withFee = inputs({ coverFees: true });
+
+  const press = async (
+    book: ReturnType<typeof createGiftBook>,
+    shared: ReturnType<ReturnType<typeof laggingTabs>>,
+    gift: GiftKeyInputs,
+    key: string,
+    pressedAt?: number,
+  ) => {
+    await expect(
+      book.claim(gift, shared, {
+        newKey: () => key,
+        cardRateBps: gift.coverFees ? 220 : undefined,
+        pressedAt,
+      }),
+    ).resolves.toMatchObject({ state: "held", key });
+
+    return await book.beginSending(shared, key, "guest|fund:F", null);
+  };
+
+  it("two tabs give it at one instant over a lagging store: one is sent, the other is told about it", async () => {
+    const tabStore = laggingTabs(100);
+    const locks = lockManager();
+    const book = () => createGiftBook({ locks, events: null, settleMs: 150 });
+
+    const answers = await Promise.all([
+      press(book(), tabStore(), withFee, "k1"),
+      press(book(), tabStore(), inputs(), "k2"),
+    ]);
+
+    const told = answers.filter((answer) => answer !== "sent");
+    expect(told).toHaveLength(1);
+    expect(told[0]).toHaveProperty("cardRateBps");
+  });
+
+  it("a payment received after the donor pressed Give in the other tab is told there, and a later press gives again", async () => {
+    const shared = memory();
+    const locks = lockManager();
+    const first = createGiftBook({ locks, events: null, settleMs: 0 });
+    const second = createGiftBook({ locks, events: null, settleMs: 0 });
+    const pressedAt = Date.now();
+    await expect(press(first, shared, withFee, "k1")).resolves.toBe("sent");
+    await first.markKnown(shared, "k1");
+
+    await expect(
+      press(second, shared, inputs(), "k2", pressedAt),
+    ).resolves.toEqual({ key: "k1", cardRateBps: 220 });
+    await expect(
+      press(second, shared, inputs(), "k2", Date.now() + 1),
+    ).resolves.toBe("sent");
+  });
+
+  it("nothing is sent while the other one's record can't be read", async () => {
+    const shared = memory();
+    shared.setItem(GIFT_KEY_PREFIX + (await digestGiftInputs(withFee)), "{");
+
+    const book = createGiftBook({
+      locks: lockManager(),
+      events: null,
+      settleMs: 0,
+    });
+
+    await expect(press(book, shared, inputs(), "k1")).resolves.toBe(
+      "unreadable",
     );
   });
 });

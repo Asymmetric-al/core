@@ -70,6 +70,7 @@ export const CAPABILITY_BUNDLES = deepFreeze({
     ...ACCOUNTING,
     ...FIELD_ACCOUNTS,
     "field_accounts.manage_people",
+    "field_accounts.manage_publication",
     "expenses.manage_program",
     "expenses.activate_program",
     "expenses.assign_reviewer",

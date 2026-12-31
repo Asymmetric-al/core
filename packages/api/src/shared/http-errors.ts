@@ -16,6 +16,7 @@ import { ZodError } from "zod";
 
 import { ApiHttpError } from "./api-http-error";
 import type { SafeOutcome } from "./api-http-error";
+import { readCappedBody } from "./capped-body";
 import { isObjectValue, isText } from "./json-coerce";
 
 export const WORKER_RECORD_NOT_SET_UP_HINT = "worker_record_not_set_up";
@@ -79,10 +80,24 @@ const SAFE_ERROR_CODE_PATTERN =
  * reads: a non-empty body whose media type is not JSON gets the proxy's 415.
  * An empty body is what it always was here: invalid JSON (400).
  */
-export async function ensureJsonBody(request: Request): Promise<Json> {
+export async function ensureJsonBody(
+  request: Request,
+  { maxBytes }: { maxBytes?: number } = {},
+): Promise<Json> {
   let text = "";
 
-  if (mutationMediaType(request) === "application/json") {
+  if (
+    mutationMediaType(request) === "application/json" &&
+    maxBytes !== undefined
+  ) {
+    const body = await readCappedBody(request, {
+      maxBytes,
+      tooLarge: "This is too large to send.",
+      unreadable: "Invalid JSON body",
+    });
+
+    text = new TextDecoder().decode(body);
+  } else if (mutationMediaType(request) === "application/json") {
     // No size limit for an accepted JSON body here: the platform's own
     // request limit bounds it, and a product limit is a decision of its own
     // (re-check H3).

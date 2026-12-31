@@ -342,12 +342,19 @@ async function removeTenants(db: pg.Client, tenants: string[]) {
 
   try {
     await db.query("SET LOCAL session_replication_role = replica");
+    await db.query(
+      "ALTER TABLE private.missionary_gift_statements DISABLE TRIGGER missionary_gift_statements_no_mutate",
+    );
 
     for (const table of tables) {
       await db.query(`DELETE FROM ${table} WHERE tenant_id = ANY($1::uuid[])`, [
         tenants,
       ]);
     }
+
+    await db.query(
+      "ALTER TABLE private.missionary_gift_statements ENABLE ALWAYS TRIGGER missionary_gift_statements_no_mutate",
+    );
 
     await db.query("DELETE FROM public.tenants WHERE id = ANY($1::uuid[])", [
       tenants,
@@ -636,7 +643,9 @@ export const STRIPE_JS_STUB = `(() => {
       confirmCardPayment() { return Promise.resolve({ error: { message: "stub" } }); },
       elements(options) {
         log.elements.push(options || {});
+        let amount = options && options.amount;
         return {
+          stubAmount: () => amount,
           create(type, createOptions) {
             log.paymentElements.push(createOptions || {});
             const handlers = {};
@@ -661,7 +670,7 @@ export const STRIPE_JS_STUB = `(() => {
             };
           },
           getElement() { return null; },
-          update(options) { log.elements.push({ update: options }); },
+          update(options) { amount = options?.amount ?? amount; log.elements.push({ update: options }); },
           submit() { return Promise.resolve({}); },
           fetchUpdates() { return Promise.resolve({}); },
         };
@@ -682,8 +691,8 @@ export const STRIPE_JS_STUB = `(() => {
         if (prior && prior.status === "succeeded")
           return Promise.resolve({ error: { type: "invalid_request_error", code: "payment_intent_unexpected_state", message: "This PaymentIntent has already succeeded." } });
         const answer = nextConfirm();
-        const state = stateAfter(answer);
-        if (state && args && args.clientSecret) intents.set(args.clientSecret, state);
+        const state = stateAfter(answer) || prior || { status: "requires_payment_method", last_payment_error: null };
+        if (args && args.clientSecret) intents.set(args.clientSecret, { ...state, amount: args.elements?.stubAmount?.() });
         return Promise.resolve(answer);
       },
       retrievePaymentIntent(clientSecret) {

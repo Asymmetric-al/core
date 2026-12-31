@@ -188,7 +188,13 @@ export function toDonorHistoryTransaction(
   if (donation.purposes) {
     transaction.purposes = donation.purposes;
     transaction.feeCoverCents = donation.feeCoverCents;
-    transaction.fund = donation.designation.name;
+
+    if (
+      donation.purposes.length > 1 &&
+      donation.designation.type === "general"
+    ) {
+      transaction.fund = donation.designation.name;
+    }
   }
 
   if (donation.dateKind) {

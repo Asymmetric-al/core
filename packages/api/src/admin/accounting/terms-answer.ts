@@ -64,6 +64,7 @@ export type WaitingGifts = z.infer<typeof waitingSchema>;
 const termsDecisionSchema = termsChoicesSchema.extend({
   version: z.number().int().positive(),
   reason: z.string().nullable(),
+  reasonKeptBack: z.boolean().catch(false),
   decidedAt: z.string(),
   decidedByName: z.string().nullable(),
 });
@@ -78,6 +79,7 @@ const donorTermsSetSchema = z.object({
   towardMissionaries: z.boolean(),
   words: z.string().nullable(),
   wordsState: z.enum(["shown", "none_saved", "removed"]),
+  wordsKeptBack: z.boolean().catch(false),
   waiting: z.array(waitingSchema),
   decisions: z.array(termsDecisionSchema),
 });

@@ -37,33 +37,25 @@ test.describe("Checkout by touch", () => {
     viewport: { width: 320, height: 640 },
   });
 
-  test("the amount and fee choice have full tap targets and the label changes the choice", async ({
+  test("the amount has a full tap target, and no fee is shown before checkout knows what the ministry decided", async ({
     page,
   }) => {
     const session = await requireDonorDemoSession(page);
     test.skip(!session.synthetic, "This check uses the local sign-in prompt.");
     await page.goto(
-      "/checkout?amount=100&missionary_id=20000000-0000-0000-0000-000000000001",
+      "/checkout?amount=100&coverFees=1&missionary_id=20000000-0000-0000-0000-000000000001",
     );
     const amount = page.getByRole("textbox", { name: "Amount (USD)" });
-    const fee = page.getByRole("checkbox", { name: /Add the card fee/ });
-
-    const label = page.getByText(
-      "Add the card fee to cover the estimated processing cost",
-      { exact: true },
-    );
 
     await expect(amount).toHaveValue("100.00");
-    await expect(fee).toBeVisible();
-    expect
-      .soft((await amount.boundingBox())?.height)
-      .toBeGreaterThanOrEqual(44);
-    expect.soft((await label.boundingBox())?.height).toBeGreaterThanOrEqual(44);
-    await label.tap();
-    await expect(fee).toBeChecked();
-    await label.tap();
-    await expect(fee).not.toBeChecked();
-    await expect(amount).toHaveValue("100.00");
+    await expect(
+      page.getByRole("link", { name: "Sign in to give from your account" }),
+    ).toBeVisible();
+    expect((await amount.boundingBox())?.height).toBeGreaterThanOrEqual(44);
+    await expect(
+      page.getByRole("checkbox", { name: /processing fee$/ }),
+    ).toHaveCount(0);
+    await expect(page.getByText(/processing fee/i)).toHaveCount(0);
   });
 });
 

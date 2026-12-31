@@ -593,7 +593,7 @@ UPDATE public.legal_entities
    SET tax_id = '00-0000001'
  WHERE tenant_id = '00000000-0000-0000-0000-000000000001';
 INSERT INTO public.funds(id,tenant_id,legal_entity_id,name,currency,system_purpose,fund_kind,public_visibility,restriction_class,is_active)
-SELECT md5(tenant_id::text||':fee')::uuid,tenant_id,id,'Fee cover',currency,'fee_cover','system','hidden','unrestricted',true FROM public.legal_entities;
+SELECT md5(tenant_id::text||':fee')::uuid,tenant_id,id,'Processing Fee Fund',currency,'fee_cover','system','hidden','unrestricted',true FROM public.legal_entities;
 INSERT INTO public.funds(id,tenant_id,legal_entity_id,name,currency,fund_kind,public_visibility,restriction_class,is_active)
 SELECT md5(id::text||':starter_org_fund')::uuid,tenant_id,id,'General Fund',currency,'organization','hidden','unrestricted',true FROM public.legal_entities;
 INSERT INTO public.contribution_approval_policies(tenant_id,ownership_mode) SELECT id,'one_approver' FROM public.tenants;

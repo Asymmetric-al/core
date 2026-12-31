@@ -76,6 +76,71 @@ function recipientDomains(recipients: string[]): string[] {
   ];
 }
 
+function threadLookupError({ message }: { message: string }) {
+  return new Error(`inbound_route_thread_lookup_failed: ${message}`);
+}
+
+async function readParentInbox(client: RoutingClient, row: InboundEmailRow) {
+  if (!row.in_reply_to_header) {
+    return null;
+  }
+
+  const { data: threadParent, error: parentError } = await client
+    .from("email_inbound_messages")
+    .select("conversation_id")
+    .eq("tenant_id", row.tenant_id)
+    .eq("message_id_header", row.in_reply_to_header)
+    .not("conversation_id", "is", null)
+    .limit(1)
+    .maybeSingle();
+
+  if (parentError) {
+    throw threadLookupError(parentError);
+  }
+
+  const conversationId = threadParent?.conversation_id ?? null;
+
+  if (!conversationId) {
+    return null;
+  }
+
+  const { data: conversation, error: conversationError } = await client
+    .from("support_conversations")
+    .select("inbox_id")
+    .eq("tenant_id", row.tenant_id)
+    .eq("id", conversationId)
+    .maybeSingle();
+
+  if (conversationError) {
+    throw threadLookupError(conversationError);
+  }
+
+  return conversation?.inbox_id ?? null;
+}
+
+const FUNCTION_NOT_FOUND = "PGRST202";
+
+async function readAnsweredInbox(client: RoutingClient, row: InboundEmailRow) {
+  if (!row.in_reply_to_header && row.references_headers.length === 0) {
+    return null;
+  }
+
+  const { data, error } = await client.rpc("inbound_email_answered_inbox", {
+    p_expected_tenant_id: row.tenant_id,
+    p_inbound_email_id: row.id,
+  });
+
+  if (error?.code === FUNCTION_NOT_FOUND) {
+    return await readParentInbox(client, row);
+  }
+
+  if (error) {
+    throw threadLookupError(error);
+  }
+
+  return z.string().nullable().parse(data);
+}
+
 /**
  * Resolve the route for a tenant-owned inbound email. Known routes —
  * thread replies into existing conversations, configured Support Hub inbox
@@ -89,34 +154,10 @@ export async function resolveInboundRouteDecision(
   row: InboundEmailRow,
 ): Promise<InboundRouteDecision> {
   // 1. Thread reply into an existing conversation: route to that inbox.
-  if (row.in_reply_to_header) {
-    const { data: threadParent } = await client
-      .from("email_inbound_messages")
-      .select("conversation_id")
-      .eq("tenant_id", row.tenant_id)
-      .eq("message_id_header", row.in_reply_to_header)
-      .not("conversation_id", "is", null)
-      .limit(1)
-      .maybeSingle();
+  const answeredInbox = await readAnsweredInbox(client, row);
 
-    const conversationId = threadParent?.conversation_id ?? null;
-
-    if (conversationId) {
-      const { data: conversation } = await client
-        .from("support_conversations")
-        .select("inbox_id")
-        .eq("tenant_id", row.tenant_id)
-        .eq("id", conversationId)
-        .maybeSingle();
-
-      if (conversation?.inbox_id) {
-        return {
-          kind: "inbox",
-          inboxId: conversation.inbox_id,
-          source: "thread_reply",
-        };
-      }
-    }
+  if (answeredInbox !== null) {
+    return { kind: "inbox", inboxId: answeredInbox, source: "thread_reply" };
   }
 
   const recipients = recipientAddresses(row);
