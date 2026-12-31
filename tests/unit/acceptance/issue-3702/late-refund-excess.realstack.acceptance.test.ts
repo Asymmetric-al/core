@@ -305,6 +305,39 @@ describe.skipIf(!ADMIN_URL)(
         }),
     );
 
+    it.each(["lost", "won"])(
+      "keeps its day when the other dispute opens again and is %s",
+      (end) =>
+        inTx(db, async () => {
+          const f = await kit.gift({ post: true });
+          const other = reference("dp");
+          await kit.tell(f, other, "needs_response", 4000, day(1));
+          await kit.tell(f, reference("dp"), "lost", 10_000, day(2));
+          await kit.tell(f, other, "prevented", 4000, day(6));
+          const late = { kind: "dispute_reversal", cents: -4000, at: day(6) };
+          await expect(days(f)).resolves.toContainEqual(late);
+
+          await kit.tell(f, other, "needs_response", 4000, day(40));
+          await expect(days(f)).resolves.toContainEqual(late);
+
+          await kit.tell(f, other, end, 4000, day(70));
+          await expect(days(f)).resolves.toContainEqual(late);
+          await expect(kit.left(f)).resolves.toEqual([0]);
+        }),
+    );
+
+    it("corrects its own day when an earlier report of the same end arrives later", () =>
+      inTx(db, async () => {
+        const f = await kit.gift({ post: true });
+        const other = reference("dp");
+        await kit.tell(f, other, "needs_response", 4000, day(1));
+        await kit.tell(f, reference("dp"), "lost", 10_000, day(2));
+        await kit.tell(f, other, "prevented", 4000, day(6));
+        await kit.tell(f, other, "prevented", 4000, day(5));
+
+        expect((await days(f)).at(-1)).toMatchObject({ at: day(5) });
+      }));
+
     it("goes to the dispute that was reported first, then to the next", () =>
       inTx(db, async () => {
         const f = await kit.gift({ post: true });
@@ -495,6 +528,30 @@ describe.skipIf(!ADMIN_URL)(
             ),
           },
         ]);
+      }));
+
+    it("corrects the task of a failed refund whose money the dispute takes later", () =>
+      inTx(db, async () => {
+        const f = await kit.gift({ post: true });
+        const refund = { id: reference("re"), amount: 3500 };
+        const other = reference("dp");
+        await kit.refund(f, refund, day(1));
+        await kit.tell(f, other, "needs_response", 6500, day(1));
+        await kit.tell(f, reference("dp"), "lost", 10_000, day(2));
+        const failed = await fails(f, refund);
+        await expect(text(failed.id)).resolves.toContain(
+          "A lost dispute took 35.00 of it",
+        );
+        await expect(text(failed.id)).resolves.toContain(
+          "The provider still has 65.00 more than the gift gave.",
+        );
+
+        await kit.tell(f, other, "prevented", 6500, day(7));
+
+        await expect(kit.left(f)).resolves.toEqual([0]);
+        await expect(text(failed.id)).resolves.not.toContain(
+          "The provider still has",
+        );
       }));
 
     it("still tells staff what the provider has above the gift", () =>

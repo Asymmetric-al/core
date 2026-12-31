@@ -218,7 +218,30 @@ $new$),
        $old$      v_unknown, NULL
     )::private.gift_dispute_steps;$old$,
        $new$      v_unknown
-    )::private.gift_dispute_steps;$new$)
+    )::private.gift_dispute_steps;$new$),
+      ('private.finalize_preposted_gift_effects(uuid,uuid)', 1,
+       $old$      PERFORM private.book_lost_dispute_entries(c, g.id);
+$old$,
+       $new$      PERFORM private.book_gift_effect_entries(
+        c.tenant_id, g.id, c.donation_id, c.dispute_id, c.gift_cents, NULL, 'dispute', false
+      );
+$new$),
+      ('private.accounting_staged_gifts_left(uuid,uuid,date,uuid[])', 1,
+       $old$      SELECT c.gift_cents - COALESCE((
+               SELECT pg_catalog.sum(s.gift_cents - before.gift_cents)
+                 FROM private.gift_dispute_steps AS s
+                 JOIN private.gift_dispute_steps AS before
+                   ON before.tenant_id = s.tenant_id AND before.gift_dispute_id = s.gift_dispute_id
+                  AND before.step = s.step - 1
+                WHERE s.tenant_id = p_tenant_id AND s.gift_dispute_id = c.id AND s.kind = 'lost_more'
+                  AND (private.gift_dispute_late_day(s) AT TIME ZONE v_zone)::DATE >= p_before), 0)
+        FROM public.gift_disputes AS c
+       CROSS JOIN LATERAL private.gift_dispute_days(c) AS t
+$old$,
+       $new$      SELECT c.gift_cents
+        FROM public.gift_disputes AS c
+       CROSS JOIN LATERAL private.gift_dispute_days(c) AS t
+$new$)
       ) AS v(target, place, old_text, new_text)
      GROUP BY v.target
      ORDER BY v.target
@@ -316,6 +339,8 @@ $function$;
 DROP FUNCTION private.take_lost_excess_after_request();
 DROP FUNCTION private.take_lost_excess(UUID, UUID, TEXT, UUID, BIGINT);
 DROP FUNCTION private.late_excess_note(UUID, UUID, UUID);
+DROP FUNCTION private.excess_still_note(UUID, UUID);
+DROP FUNCTION private.book_lost_dispute_entries(public.gift_disputes, UUID);
 DROP FUNCTION private.gift_dispute_late_day(private.gift_dispute_steps);
 DROP FUNCTION private.gift_dispute_late_shares(UUID, UUID, TEXT, INTEGER);
 

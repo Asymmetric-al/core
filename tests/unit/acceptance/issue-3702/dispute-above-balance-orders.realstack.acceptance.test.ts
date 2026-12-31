@@ -267,7 +267,7 @@ describe.skipIf(!ADMIN_URL)("the life of a dispute above its gift", () => {
         await expect(approve(f)).resolves.toMatchObject({ duplicate: false });
         await expect(kit.left(f)).resolves.toEqual([3000]);
         await expect(kit.entries(f, id)).resolves.toEqual([
-          { kind: "dispute_reversal", cents: [-7000] },
+          { kind: "dispute_reversal", cents: [-6000, -1000] },
         ]);
         await expect(kit.disputeRow(f, id)).resolves.toMatchObject({
           amount: 7000,
