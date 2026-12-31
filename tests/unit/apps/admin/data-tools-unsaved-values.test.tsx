@@ -704,6 +704,18 @@ const theyChanged = () => {
   view = { ...view, revision: view.revision + 1 };
 };
 
+const theyMatched = (row: number, optionId: string) => {
+  saveValue(
+    JSON.stringify({
+      operationId: crypto.randomUUID(),
+      expectedRevision: view.revision,
+      column: 3,
+      row,
+      optionId,
+    }),
+  );
+};
+
 const tooLate: Reply = () => {
   theyChanged();
 
@@ -1077,7 +1089,30 @@ describe("#2566 a value choice that the person changes or takes up again", () =>
     );
     await match("MTH", "Yearly");
     await match("MTH", "Monthly");
+    await goTo("Columns");
     await pass(4000);
+    expect(alertText()).toContain(VALUES_WAIT);
+    expect(asksToStay()).toBe(true);
+
+    await press(TO_VALUES);
+    expect(shownFor("MTH")).toBe("Monthly");
+    expect(alertText()).toContain(NOT_SAVED);
+    expect(describedBy(box("MTH"))).toContain("Saved choice: Yearly.");
+
+    await press(SAVE_MINE);
+    expect(sentValues().at(-1)).toEqual([9, 2, "monthly"]);
+    expect(shownFor("MTH")).toBe("Monthly");
+    expect(status()).toContain(SAVED);
+  });
+
+  it("asks about a value that was set back when a colleague was faster with the same one", async () => {
+    await open(TO_MATCH);
+    await match("MTH", "Monthly");
+    const refused = slowly("PATCH values");
+    await match("MTH", "Quarterly");
+    await match("MTH", "Monthly");
+    theyMatched(2, "yearly");
+    await refused();
 
     expect(shownFor("MTH")).toBe("Monthly");
     expect(alertText()).toContain(NOT_SAVED);
@@ -1087,6 +1122,81 @@ describe("#2566 a value choice that the person changes or takes up again", () =>
     expect(sentValues().at(-1)).toEqual([9, 2, "monthly"]);
     expect(shownFor("MTH")).toBe("Monthly");
     expect(status()).toContain(SAVED);
+  });
+
+  it("asks about a value that was set back in a list that a colleague had changed", async () => {
+    await open(TO_MATCH);
+    await match("MTH", "Monthly");
+    theyMatched(2, "yearly");
+    const newest = slowly("GET values");
+    await match("QTR", "Quarterly");
+    await match("MTH", "Quarterly");
+    await match("MTH", "Monthly");
+    await newest();
+
+    expect(alertText()).toContain("QTR: Quarterly");
+    expect(alertText()).toContain("MTH: Monthly");
+    expect(describedBy(box("MTH"))).toContain("Saved choice: Yearly.");
+
+    await press(SHOW_SAVED);
+    expect(shownFor("MTH")).toBe("Yearly");
+    expect(alertText()).toBe("");
+  });
+
+  it("asks about a value that was set back, although the others were saved while the list couldn't be read", async () => {
+    await open(TO_MATCH);
+    await match("MTH", "Monthly");
+    theyMatched(2, "yearly");
+    answerNext("GET values", lost);
+    await match("QTR", "Quarterly");
+    expect(alertText()).toContain(NOT_LOADED);
+    await match("MTH", "Quarterly");
+    await match("MTH", "Monthly");
+    await press(SAVE_MINE);
+    await pass();
+
+    expect(sentValues()).toContainEqual([9, 3, "quarterly"]);
+    expect(sentValues()).not.toContainEqual([10, 2, "monthly"]);
+    expect(alertText()).toContain("MTH: Monthly");
+    expect(alertText()).not.toContain("QTR");
+    expect(describedBy(box("MTH"))).toContain("Saved choice: Yearly.");
+  });
+
+  it("asks about a value although an older list showed the same choice as saved", async () => {
+    await open(TO_MATCH);
+    neverAnswers("PATCH values");
+    await match("MTH", "Monthly");
+    theyMatched(2, "quarterly");
+    await press("Next values");
+    await press("Previous values");
+    expect(describedBy(box("MTH"))).not.toContain("Yearly");
+    theyMatched(2, "yearly");
+    await match("MTH", "Quarterly");
+    await pass(4000);
+
+    expect(shownFor("MTH")).toBe("Quarterly");
+    expect(alertText()).toContain("MTH: Quarterly");
+    expect(describedBy(box("MTH"))).toContain("Saved choice: Yearly.");
+  });
+
+  it("says nothing when a colleague matches a value after it was set back", async () => {
+    await open(TO_MATCH);
+    await match("MTH", "Monthly");
+    const saved = slowly("PATCH values");
+    await match("QTR", "Quarterly");
+    await match("MTH", "Yearly");
+    await match("MTH", "Monthly");
+    await saved();
+    expect(sentValues()).toHaveLength(2);
+    expect(status()).toContain(SAVED);
+
+    theyMatched(2, "yearly");
+    await press("Next values");
+    await press("Try again");
+    await press("Previous values");
+    expect(shownFor("MTH")).toBe("Yearly");
+    expect(alertText()).toBe("");
+    expect(asksToStay()).toBe(false);
   });
 
   it("tells when a choice that got no answer doesn't fit any more", async () => {
@@ -1371,18 +1481,6 @@ describe("#2566 values while they are saved", () => {
 });
 
 describe("#2566 a save that is repeated after a colleague's change", () => {
-  const theyMatched = (row: number, optionId: string) => {
-    saveValue(
-      JSON.stringify({
-        operationId: crypto.randomUUID(),
-        expectedRevision: view.revision,
-        column: 3,
-        row,
-        optionId,
-      }),
-    );
-  };
-
   const lostBefore =
     (theirChange: () => void): Reply =>
     (usual) => {

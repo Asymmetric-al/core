@@ -189,7 +189,7 @@ function ColumnValues({
   field,
   view,
   busy,
-  picks: { values: own, drop },
+  picks: { values: own, drop, lost },
   isHeld,
   upTo,
   onPicked,
@@ -254,10 +254,15 @@ function ColumnValues({
   const list = !isOther && last?.place === place ? last.list : undefined;
   const mine = list && own.shownIn(column, list);
   const found = list && own.foundIn(column, list);
+  const missed = list && own.missedIn(column, list);
 
   useLayoutEffect(() => {
     if (found !== undefined && found.length > 0) {
       drop(found);
+    }
+
+    for (const each of missed ?? []) {
+      lost(each, each.seenIn);
     }
   });
 

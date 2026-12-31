@@ -41,6 +41,12 @@ const ownState = (own: OwnPick) =>
     ? modeState(own)
     : valueState({ decided: true, optionId: own.optionId });
 
+const listedAs = ({ row }: OwnValue, { values }: ValuesAnswer) => {
+  const item = values.find((each) => each.row === row);
+
+  return item && valueState(item).shown;
+};
+
 const isForSame = (one: OwnPick, other: OwnPick): boolean =>
   one.column === other.column &&
   (one.about === "value"
@@ -139,7 +145,8 @@ export function useOwnPicks(
     return saved?.shown !== ownState(own).shown || isLater(own, revision);
   });
 
-  const values = unsaved.filter((own) => own.about === "value");
+  const fittingValues = fitting.filter((own) => own.about === "value");
+  const values = fittingValues.filter((own) => unsaved.includes(own));
   const modes = unsaved.filter((own) => own.about === "mode");
 
   const shownOver = (seen: number) => (own: OwnPick) =>
@@ -208,17 +215,25 @@ export function useOwnPicks(
             .map((own) => [own.row, own]),
         ),
       foundIn: (column: number, list: ValuesAnswer) =>
-        values.filter(
+        fittingValues.filter(
           (own) =>
             own.column === column &&
             !isSent(own) &&
             !isLater(own, list.revision) &&
-            list.values.some(
-              (item) =>
-                item.row === own.row &&
-                valueState(item).shown === ownState(own).shown,
-            ),
+            own.seenIn < list.revision &&
+            listedAs(own, list) === ownState(own).shown,
         ),
+      missedIn: (column: number, list: ValuesAnswer) =>
+        fittingValues.filter((own) => {
+          const shown = listedAs(own, list);
+
+          return (
+            own.column === column &&
+            !values.includes(own) &&
+            shown !== undefined &&
+            shown !== ownState(own).shown
+          );
+        }),
       pick: (
         picked: Pick<
           OwnValue,
@@ -251,9 +266,13 @@ export function useOwnPicks(
         return values.every((each) => isForSame(each, own));
       },
       takeNewest: () => {
+        const acts = new Set(values.map(({ act }) => act));
+
         setPicks((before) =>
           before.map((own) =>
-            own.about === "value" ? { ...own, seenIn: revision } : own,
+            own.about === "value" && acts.has(own.act)
+              ? { ...own, seenIn: revision }
+              : own,
           ),
         );
       },
