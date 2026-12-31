@@ -1,0 +1,6 @@
+{
+  "reasons": [
+    "AL-2141. Saving a private check-in takes a shared lock on the retention period so a concurrent policy change cannot alter the deadline during the save. The postgres-owned definer returns only the number of days and gives the guard no right to change the period or read another writer’s draft."
+  ],
+  "entries": ["private.share_lock_check_in_draft_period() EXECUTE"]
+}

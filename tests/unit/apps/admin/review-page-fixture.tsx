@@ -96,6 +96,8 @@ export const importWith = (
 ): ImportAnswer => ({
   id: ID,
   hidden: false,
+  startedBy: "Grace Field",
+  followOnly: false,
   name: "People import",
   kind: "People import",
   status: { code: "ready_to_review", label: "Ready to review" },
@@ -305,13 +307,12 @@ export const pass = async (ms = 100) => {
   });
 };
 
-export const openReview = async (
+export const mountReview = async (
   server: ReviewServer,
   search = "",
   hidden = false,
 ) => {
   const client = getQueryClient();
-  client.clear();
   render(
     <NuqsTestingAdapter
       searchParams={search}
@@ -326,6 +327,15 @@ export const openReview = async (
     </NuqsTestingAdapter>,
   );
   await pass();
+};
+
+export const openReview = async (
+  server: ReviewServer,
+  search = "",
+  hidden = false,
+) => {
+  getQueryClient().clear();
+  await mountReview(server, search, hidden);
 };
 
 export const startReadingAgain = () => {

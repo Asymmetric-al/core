@@ -17,6 +17,7 @@ import {
 import { z } from "zod";
 
 import { IN_MIGRATE_JOB } from "../../helpers/migrate-jobs";
+import { asServiceWithin } from "../issue-2547/database-world";
 import type { Arguments } from "../issue-2552/harness";
 import { holding, holdOf } from "../issue-2555/hold-world";
 import { storageDouble } from "../issue-2555/storage-double";
@@ -31,6 +32,7 @@ import {
   removeWorld,
 } from "../issue-2557/real-world";
 import type { Member, RealWorld } from "../issue-2557/real-world";
+import { stepsAfter } from "../issue-2674/harness";
 import {
   fileOf,
   LISTED,
@@ -292,7 +294,21 @@ describe.skipIf(!ADMIN_URL)("#2564 Excel files on a real database", () => {
       const mine = await asked(db, member, "read_data_import_first_rows", args);
 
       expect(mine.outcome).toBe("found");
-      expect(mine.rows).toContainEqual({
+      expect(mine.rows).toContainEqual({ row: 1, count: 1 });
+
+      const rows = await asServiceWithin(db, "read_import_file_values", {
+        ...args,
+        p_actor_user_id: member.user,
+        p_membership_id: member.assignment ?? null,
+        p_part: "rows",
+        p_header_row: null,
+      });
+
+      const { data } = z
+        .object({ data: z.object({ rows: z.array(z.json()) }) })
+        .parse(rows);
+
+      expect(data.rows).toContainEqual({
         row: 1,
         cells: ["Members of the mission"],
       });
@@ -474,27 +490,26 @@ describe.skipIf(!ADMIN_URL)("#2564 Excel files on a real database", () => {
 
       const names = async () =>
         (
-          await db.query<{ sheet_name: string }>(
+          await db.query<{ sheet_name: string | null }>(
             "select sheet_name from public.imports_migration_mapping_versions where import_id = $1",
             [record.id],
           )
         ).rows;
-
-      const theSheetsHeading: unknown = expect.arrayContaining([
-        expect.objectContaining({ cells: ["Members of the mission"] }),
-      ]);
 
       await age(db, record.id, 15);
       await sweeps.startDeleting("import_draft", "run_staging");
       const hold = holdOf(await holds.placeOn(record.id));
       await sweeps.sweep();
 
-      await expect(uploadRow(fileId)).resolves.toMatchObject({
+      const held = await uploadRow(fileId);
+      expect(held).toMatchObject({
         origin_import_id: record.id,
         retention_class: "import_file",
         sheets: LISTED,
-        header_reads: theSheetsHeading,
       });
+      expect(held.header_reads).toContainEqual(
+        expect.objectContaining({ cells: ["Members of the mission"] }),
+      );
       await expect(names()).resolves.toEqual([
         { sheet_name: "Members 😀 2027" },
       ]);
@@ -613,6 +628,7 @@ describe.skipIf(!ADMIN_URL)("#2564 Excel files on a real database", () => {
     await chosen();
 
     await undone(async () => {
+      await db.query(stepsAfter(FORWARD).back);
       await expect(db.query(rollback)).rejects.toThrow("AL-2564 is in use");
     });
 
@@ -621,9 +637,10 @@ describe.skipIf(!ADMIN_URL)("#2564 Excel files on a real database", () => {
     }
 
     await undone(async () => {
+      await db.query(stepsAfter(FORWARD).back);
       await db.query("set local search_path = ''");
-      await closed(2);
       const whole = await names();
+      await closed(2);
       await db.query(rollback);
       await closed(1);
       const earlier = await names();

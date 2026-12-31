@@ -124,6 +124,7 @@ export const DEFERRED_ACTIONS: readonly DeferredAction[] = [
   { name: "crm/duplicate-scan.requested", class: "system" },
   { name: "media-purge", class: "system" },
   { name: "file-cleanup", class: "system" },
+  { name: "check-in-cleanup", class: "system" },
   {
     name: "packages/eve-runtime/agent/schedules/operator-notifications",
     class: "system",

@@ -13,6 +13,8 @@ export {
 export { toWidth } from "./row";
 
 export type {
+  ImportArchiveBounds,
+  ImportArchiveEntryBounds,
   ImportColumnDecision,
   ImportPlan,
   ImportPlanCell,

@@ -28,6 +28,7 @@ import {
   READY,
   shownImport,
   STAMPED,
+  STAMPED_DAY,
   stagedImport,
 } from "./harness";
 import type { Rules } from "./harness";
@@ -498,6 +499,7 @@ describe("who sees the reason for a doubtful column", () => {
         header: "Reference",
         reason: REASON,
         at: STAMPED,
+        day: STAMPED_DAY,
         yours: true,
       },
     ]);
@@ -510,7 +512,54 @@ describe("who sees the reason for a doubtful column", () => {
     world.take("imports.prepare");
 
     await expect(overridesOf(world, id)).resolves.toEqual([
-      { column: 7, header: null, reason: null, at: STAMPED, yours: true },
+      {
+        column: 7,
+        header: null,
+        reason: null,
+        at: STAMPED,
+        day: STAMPED_DAY,
+        yours: true,
+      },
+    ]);
+  });
+
+  it("tells the same to somebody whose answer holds the choices and no column of the file", async () => {
+    const world = await stagedImport();
+    const { id } = await checkedWith(world, DOUBTFUL, overridden);
+
+    world.take("imports.prepare");
+
+    const direct = await world.world.backend(
+      { staffOf: world.world.A },
+      "read_data_import",
+      {
+        p_import_id: id,
+        p_tenant_id: world.world.A,
+      },
+    );
+
+    expect(JSON.stringify(direct)).not.toContain(REASON);
+
+    const { data } = z
+      .object({
+        data: z.object({ mapping: z.object({ columns: z.array(z.json()) }) }),
+      })
+      .parse(direct);
+
+    expect(data.mapping.columns).toContainEqual({
+      field: "reference",
+      override: { column: 7, at: STAMPED, yours: true },
+    });
+
+    await expect(overridesOf(world, id)).resolves.toEqual([
+      {
+        column: 7,
+        header: null,
+        reason: null,
+        at: STAMPED,
+        day: STAMPED_DAY,
+        yours: true,
+      },
     ]);
   });
 

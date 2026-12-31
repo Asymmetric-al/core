@@ -243,13 +243,10 @@ describe.each([
   {
     id: "test-e2e-data-tools",
     servers: ["admin"],
-    browserChecks: [
-      "Data Tools shell (admin app)",
-      "People import (admin app)",
-    ],
+    browserChecks: ["Data Tools (admin app)"],
   },
-])("$id reports both failures and preserves evidence", (split) => {
-  it("runs both checks after setup and collects evidence on failure or cancellation", () => {
+])("$id reports every failure and preserves evidence", (split) => {
+  it("runs every check after setup and collects evidence on failure or cancellation", () => {
     const job = jobs[split.id];
     assert.isDefined(job);
     const all = allSteps(job);
@@ -265,7 +262,7 @@ describe.each([
       "Show dev server logs on failure",
       "Upload the report and server logs on failure",
     ]);
-    const checks = afterInstall.slice(-4, -2);
+    const checks = afterInstall.slice(-2 - split.browserChecks.length, -2);
     const evidence = afterInstall.slice(-2);
     expect(
       names(all.filter((step) => step["continue-on-error"] !== undefined)),

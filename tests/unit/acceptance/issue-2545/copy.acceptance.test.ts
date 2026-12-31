@@ -10,6 +10,9 @@ import {
 import { DATA_TOOLS_STRINGS } from "./data-tools-strings";
 import { read } from "./harness";
 
+const NOTHING_POSTED =
+  "Nothing is posted and no receipts are sent until someone posts these batches in Contributions.";
+
 const problems = (text: string, about?: string) =>
   copyProblems([about === undefined ? { text } : { text, about }]);
 
@@ -73,7 +76,9 @@ describe("#2545 Data Tools copy check", () => {
     "Each phone column has a default country.",
     "You can ask for one 14-day extension.",
     "Your Practice runs stay on the Switch tab.",
-    "This gift is in a Gift batch.",
+    "People imports and Gift files are listed here.",
+    "2 Waiting rows",
+    "Prepare reversal is the way to take them back.",
     "Open Data Tools.",
     "Remembered mappings",
   ])("passes %j", (text) => {
@@ -102,6 +107,58 @@ describe("#2545 Data Tools copy check", () => {
     "Upsert people",
   ])("refuses %j anywhere", (text) => {
     expect(problems(text)).not.toEqual([]);
+  });
+
+  it.each([
+    "Start a people import",
+    "People Import",
+    "PEOPLE IMPORTS",
+    "People-import",
+    "people\u2010import",
+    "people\u2011import",
+    "People\u2013import",
+    "peo\u00ADple import",
+    "Upload a gift file",
+    "Gift-file",
+    "Gift Files",
+    "Start a practice run",
+    "Practice-runs",
+    "3 waiting rows",
+    "Waiting Row",
+    "prepare reversal",
+    "Prepare Reversal",
+    "Prepare-reversal",
+  ])("refuses %j, which spells a fixed term another way", (text) => {
+    expect(problems(text).join("\n")).toContain("instead of");
+  });
+
+  it.each([
+    "This gift is in a Gift batch.",
+    "3 draft gift batches",
+    "Gift batch",
+    "Draft gift batch",
+    "Create 3 draft gift batches: 214 gifts, $18,440.00",
+    `Create 1 draft gift batch: 2 gifts, $40.00. ${NOTHING_POSTED}`,
+    NOTHING_POSTED,
+  ])("keeps %j to the texts of a Gift file", (text) => {
+    expect(problems(text, "Gift file")).toEqual([]);
+    expect(problems(text)).not.toEqual([]);
+    expect(problems(text, "People import")).not.toEqual([]);
+  });
+
+  it.each([
+    "This Gift file is a gift batch.",
+    "This Gift file is 1 gift batch.",
+    "Each row is a draft gift batch.",
+    "Rename this Gift batch",
+    "Upload a gift batch",
+    "This import is in a Gift batch.",
+    "This batch is ready.",
+    "Nothing is posted until someone posts these batches in Contributions.",
+    "Nothing is posted and no receipts are sent until someone posts these batches.",
+    NOTHING_POSTED.toLowerCase(),
+  ])("refuses %j in the texts of a Gift file too", (text) => {
+    expect(problems(text, "Gift file").join("\n")).toContain("batch");
   });
 
   it.each([

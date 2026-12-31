@@ -117,9 +117,13 @@ function stableMarkup(html: string, chunks = new Set<string>()) {
       },
     )
     .replaceAll(
-      /(\/_next\/static\/chunks\/)[\w.-]+(\.(?:js|css)\b)/g,
-      (src: string, folder: string, type: string) => {
-        chunks.add(src);
+      /<link\b[^>]*\srel="stylesheet"[^>]*>|(\/_next\/static\/chunks\/)[\w.-]+(\.(?:js|css)\b)/g,
+      (match: string, folder?: string, type?: string) => {
+        if (!folder) {
+          return match;
+        }
+
+        chunks.add(match);
 
         return `${folder}build${type}`;
       },

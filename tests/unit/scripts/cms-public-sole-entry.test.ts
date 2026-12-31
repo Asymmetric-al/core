@@ -503,6 +503,23 @@ describe("one audience for ordinary website content", () => {
     ],
     [
       page,
+      'const { href } = window.location; new URL(href).searchParams.get("campaign");',
+    ],
+    [
+      page,
+      'const { location: { href: here } } = window; const link = new URL(here); link.searchParams.get("campaign");',
+    ],
+    [
+      page,
+      "const { URL: address } = document; const { searchParams } = new URL(address);",
+    ],
+    [
+      page,
+      'const [here = location.href] = links; new URL(here).searchParams.get("campaign");',
+    ],
+    [page, "const { location: here } = window; show(here.search);"],
+    [
+      page,
       `${request} const RELEASE_ID_HEADER = "cookie"; values.get(RELEASE_ID_HEADER);`,
     ],
     [
@@ -687,6 +704,8 @@ describe("one audience for ordinary website content", () => {
     `${request} function Items(headers) { return headers.map(render); }`,
     `${request} import { RELEASE_ID_HEADER as release } from "@asym/auth/request-headers"; values.get(release);`,
     'function Venue({ location }) { return new URL(location.map).searchParams.get("place"); }',
+    'function Venue({ location: { map } }) { return new URL(map).searchParams.get("place"); }',
+    'const { map, website: { href } } = venue; new URL(map).searchParams.get("place"); new URL(href).searchParams.get("fund");',
     'const link = new URL(path, origin); link.searchParams.get("fund");',
     'const labels = { cookies: "Cookie policy" }; const { cookies } = labels; const link = <a href="/cookies">{cookies}</a>;',
     'const labels = { cookie: "Policy", language: "English" } as const; show(labels.cookie, labels.language);',

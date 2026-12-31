@@ -4388,6 +4388,37 @@ the application first, then run its own rollback, then this one. A later repair
 that replaces `public.mail_delivery_sweep` or one of its three lists must keep the
 turns, or one organization's bulk holds back everyone's mail again.
 
+### When check-in cleanup is inconclusive (AL-2141)
+
+Pair `check-in-cleanup` with `public.delete_expired_check_in_drafts()` from
+`20270357366716`. Retire the job before removing that function. Each deletion
+is final. Checking a returned count cannot undo an unbounded deletion.
+
+At 04:30 UTC the job runs once across all organizations, even when new writing
+is off. Each call deletes up to 100 expired rows in total. It takes drafts and
+empty revisions first, then uses the remaining places for superseded operation
+IDs, including those of active writers. Each queue takes the oldest unlocked
+rows first, using their own deadlines. A count below 100 ends the run. Even a
+zero can leave locked rows for the next run. Expired text is already unreadable.
+
+After ten full calls the run reports `deleted: 1000` and
+`inconclusive: "page_limit_reached"` and logs a warning. More rows may remain.
+Check both queues after the next run. A sustained backlog of drafts can leave
+no room for receipts. Escalate repeated warnings or overdue rows to the
+service owner for a capacity review. An invalid count, refusal or lost reply
+fails the run without automatic retries. Only confirmed deletions count, even
+if a call committed before its reply was lost. Check the job and database
+versions before retrying. Each run starts with the remaining expired rows.
+Keep writing and identities out of diagnostics.
+
+This job leaves writing disabled. Before applying the separate
+[90-day policy](../security/function-execute-grants/al-2141-private-check-in.md#how-long-a-check-in-is-kept),
+verify a successful scheduled run and measure capacity for both queues at the
+expected autosave volume. Prove that restore preserves original deadlines,
+later clears, expiry and revoked access. Keep restored reads and jobs closed
+until reconciliation succeeds. Removing the period alone still permits
+authorized reads and clears of unexpired text.
+
 ### When a Giving contract check fails (AL-695)
 
 `giving-contract-check` tells accounting, for each Legal Entity, that Giving's
@@ -5222,7 +5253,7 @@ below follow those decisions.
    5. In the release window, Vercel shows no other deployment of the candidate. Distinguish any earlier development checkpoint of the same SHA.
    6. Run `bun run verify:vercel-production -- --commit <sha>`. Keep its actual exit status. It expects the chosen SHA on all three projects. For a skipped app, [check the recorded live build separately](deploy-checklist.md#4-post-deploy-monitoring-within-30-minutes). Then run `bun run verify:deployment-discipline` and confirm production deployments are still staged. At switch-on it returned BLOCKED (1): CLI 66.6.0 wrote `[SENSITIVE]` for values it could not read and the verifier checked that literal as a value. Since #2758 the verifier accepts the marker, in either letter case, for a variable whose type is sensitive, and reports it only where the type is not sensitive or cannot be confirmed; it returned READY (0) at the release of 24 November 2026 (`aac2b6c0f`). Still require matching READY deployments, normal and detailed health and protected runtime validation, and check both Inngest names separately. Never waive a failure or report the verifier as READY when it is not.
    7. In Web Studio choose the organization and read its pages and media lists; an empty list can be a successful scoped read. Production checks that write demonstration rows (such as uploading/deleting a Web Studio image or creating a Site or page draft) require owner leave when avoiding production writes.
-   8. When registration is enabled, check the production Inngest app, sync, functions and schedules from Inngest itself. Compare the sync for the released commit with `packages/api/src/workflows/serve.ts`. For the first release after release 13, expect 16 functions and three SDK failure handlers. Check all eleven schedules, including those whose work is switched off.
+   8. When registration is enabled, check the production Inngest app, sync, functions and schedules from Inngest itself. Compare the sync for the released commit with `packages/api/src/workflows/serve.ts`. With the AL-2141 daily job and AL-513 duplicate search, expect 17 functions and three SDK failure handlers. Check all twelve schedules, including those whose work is switched off.
 
       | Trigger                           | Functions                                                                                                                            |
       | --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
@@ -5233,6 +5264,7 @@ below follow those decisions.
       | Every six hours on the hour       | `website-recheck`                                                                                                                    |
       | Daily at 03:23 UTC and on request | `crm-duplicate-scan`                                                                                                                 |
       | Daily at 04:00 UTC                | `media-purge`                                                                                                                        |
+      | Daily at 04:30 UTC                | [`check-in-cleanup`](#when-check-in-cleanup-is-inconclusive-al-2141)                                                                 |
       | Events only                       | `workflow-smoke`, `inbound-email-processing`, `member-invitation-dispatch`, `receipt-resend-dispatch`, `workflow-chunk-continuation` |
 
       Leave `CRM_DUPLICATE_SCAN_ENABLED` unset or `false` until the duplicate comparison page and its policy for protected people are live. The policy must hide an open pair if either person becomes protected later. While the switch is off, the job makes no database call and staff search returns 503. The switch controls the job and route only, so staff with `admin.crm.manage` can still run the database command directly in their own organization. When enabled, staff can file up to 25 pairs per request. An unfinished search wakes the same job as the nightly schedule. Each run visits at most 40 due organizations, with at most 20 batches of 100 pairs per organization. Each batch commits separately. Unfinished searches remain due. When more than 40 organizations are due, the job rotates through them over the following nights so each gets a turn. Review crowded key counts separately. A phone, street and postal code, or mailbox shared by more than 50 people is left out of matching.
@@ -5351,7 +5383,7 @@ below follow those decisions.
      in the repository and `release-preview`. Keep the environment for rehearsals. Each
      `preview-rebuild` reset of `btewedpsxwsjczvmegby` has no undo.
 
-9. **Optional Inngest registration (on).** `RELEASE_REGISTER_JOB_FUNCTIONS=true` was enabled for the first production release after the recovery schedules were slowed to every 30 minutes. Check the sync in Inngest Production; the presence of the two Vercel keys does not establish registration. Before release, compare the projected usage with the active plan's limit. The ten schedules in step 7 start `144 + 5 × 48 + 2 × 24 + 4 + 1 = 437` runs a day, or 13,110 in 30 days and 13,547 in 31. Allow for steps, retries and events when comparing executions. On Free, the 50,000-execution monthly cap recorded in D-141 can stop every function, including event-driven ones.
+9. **Optional Inngest registration (on).** `RELEASE_REGISTER_JOB_FUNCTIONS=true` was enabled for the first production release after the recovery schedules were slowed to every 30 minutes. Check the sync in Inngest Production. The presence of the two Vercel keys does not establish registration. Before release, compare the projected usage with the active plan's limit. The twelve schedules in step 7, item 8, start `144 + 5 × 48 + 2 × 24 + 4 + 3 = 439` runs a day, or 13,170 in 30 days and 13,609 in 31. Allow for steps, retries and events when comparing executions. On Free, the 50,000-execution monthly cap recorded in D-141 can stop every function, including event-driven ones.
 
 **Turning the whole job off.** Disable the workflow
 (`gh workflow disable release.yml`), set `production: true` again in each

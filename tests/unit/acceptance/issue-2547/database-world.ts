@@ -2,6 +2,7 @@ import type { JsonObject } from "@asym/database/types";
 import * as pg from "pg";
 import { z } from "zod";
 
+import { dataToolsTestSchema } from "../shared/data-tools-commands";
 import { readColumn } from "../../../fixtures/pg-results";
 import { leaseRowSchema, requestRowSchema } from "./harness";
 import type { Answer, World } from "./harness";
@@ -24,6 +25,7 @@ const JSON_ARGUMENTS = new Set([
   "p_samples",
   "p_header_reads",
   "p_sheets",
+  "p_changes",
 ]);
 
 export const call = async (
@@ -42,8 +44,10 @@ export const call = async (
       : value;
   });
 
+  const schema = dataToolsTestSchema(name);
+
   const result = await client.query(
-    `select public.${name}(${list.join(", ")}) as answer`,
+    `select ${schema}.${name}(${list.join(", ")}) as answer`,
     values,
   );
 

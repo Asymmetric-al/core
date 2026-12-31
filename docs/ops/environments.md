@@ -400,7 +400,7 @@ that exposure is acceptable.
 - The canonical repository has no `main` branch; do not create, sync, merge, or
   deploy one. Deny-only deployment configuration may still mention it.
 - Refresh development on the chosen commit; a merge alone leaves the existing aliases in place.
-- All three `core-development` deployments require the Inngest Development pair. Setting the keys does not sync the development app to Inngest; that sync was not observed at the first release. Before shortening any schedule, compare the [ten schedules](./release-job.md#switching-it-on) (437 runs a day) plus steps, retries and events with the active plan's limit (D-141).
+- All three `core-development` deployments require the Inngest Development pair. Setting the keys does not sync the development app to Inngest; that sync was not observed at the first release. Before shortening any schedule, compare the [twelve schedules](./release-job.md#switching-it-on) (439 runs a day) plus steps, retries and events with the active plan's limit (D-141).
 
 ## 5.7 Production Vercel requirements
 

@@ -12,6 +12,9 @@ export interface Outcome {
   readonly nextStep: string;
 }
 
+export const rowLimitReason = (limit: number): string =>
+  `This file has more than ${limit.toLocaleString("en-US")} rows below the header row.`;
+
 export const OUTCOMES = {
   request_refused: {
     status: 400,
@@ -226,6 +229,17 @@ export const OUTCOMES = {
     reason: "We couldn't read the text in this file.",
     nextStep: "Save the file again as CSV UTF-8.",
   },
+  download_over_limit: {
+    status: 422,
+    reason: "This download has more than 1,000,000 rows.",
+    nextStep: "Filter the rows before downloading.",
+  },
+  rows_exceeded: {
+    status: 422,
+    reason: "This file has too many rows.",
+    nextStep:
+      "Split the list into smaller files without splitting up households.",
+  },
   file_over_limits: {
     status: 422,
     reason: "This file holds more than we can take at once.",
@@ -438,12 +452,15 @@ const FRESH_PROOF_HEADERS = { "x-asym-fresh-proof": "required" };
 export function refusal(
   code: OutcomeCode,
   present?: SafeOutcome["present"],
+  rowLimit?: number,
 ): ApiHttpError {
   const { status, reason, nextStep } = OUTCOMES[code];
 
   return new ApiHttpError(
     status,
-    reason,
+    code === "rows_exceeded" && rowLimit !== undefined
+      ? rowLimitReason(rowLimit)
+      : reason,
     code === "identity_check_needed" ? FRESH_PROOF_HEADERS : undefined,
     undefined,
     { safeOutcome: { code, nextStep, present } },

@@ -132,6 +132,11 @@ export const CROSS_ORGANIZATION_BY_DESIGN = new Map<
         "p_fencing_token names an untenanted public.media_purge_runs row; p_disposable_tenant_id raises 42501 media_purge_disposable_scope_refused whenever private.is_disposable_environment() is false",
       allowedUuidOrTenantArgs: ["p_fencing_token", "p_disposable_tenant_id"],
     },
+    "public.delete_expired_check_in_drafts()": {
+      touches:
+        "Deletes up to 100 expired rows per call from private.check_in_drafts (kept_until <= statement_timestamp()) and private.check_in_draft_operations (expires_at <= statement_timestamp()) across all organizations and returns only the removed count",
+      whyCallerCannotChoose: "Takes no arguments",
+    },
     "public.due_eve_launch_canaries(integer)": {
       touches:
         "Reads active public.eve_launch_records whose canary_deadline <= now() across all organizations",
@@ -813,6 +818,7 @@ const WORKER_NAMED_ROW = new Map<string, string | null>(
       "public.contribution_refund_attempts",
     "decide_eve_policy_approval.initiator_id": "operator profile:user_id",
     "decide_import_review_rows.membership_id": "staff membership",
+    "edit_import_problem_rows.membership_id": "staff membership",
     "decide_import_review_rows.operation_id": null,
     "discard_backfilled_donor_avatar.asset_id": "donor backfill asset",
     "discard_backfilled_donor_avatar.user_id": "public.account_links:user_id",
@@ -867,8 +873,10 @@ const WORKER_NAMED_ROW = new Map<string, string | null>(
       "public.contribution_refund_attempts:updated_at",
     "pause_workflow_chunk.dispatch_request_id": "import chunk dispatch",
     "read_crm_person_revisions.record_ids": "public.donors:party_id",
+    "read_import_cell_edits.dispatch_request_id": "import chunk dispatch",
     "read_import_duplicates.membership_id": "staff membership",
     "read_import_file_job.dispatch_request_id": "import file dispatch",
+    "read_import_file_values.membership_id": "staff membership",
     "read_import_job.dispatch_request_id": "import chunk dispatch",
     "read_import_review_records.membership_id": "staff membership",
     "read_import_review_rows.membership_id": "staff membership",
@@ -1317,6 +1325,10 @@ const WORKER_JSON_ARGUMENTS = new Map<string, WorkerJsonArgument>(
     "declare_media_finalize.variants": {
       namesNoRow: "Generated image variant dimensions and keys",
       value: {},
+    },
+    "edit_import_problem_rows.changes": {
+      namesNoRow: "Staged row number to exclude during plan review",
+      value: { row: 2 },
     },
     "ended_payment_comparison.reply": {
       namesNoRow: "Reconciliation completion payload",
@@ -2016,6 +2028,13 @@ function plainWorkerScalar(routine: Routine, parameter: Parameter) {
     }
 
     if (
+      routine.name === "settle_import_stop" &&
+      parameter.name === "p_part_rows"
+    ) {
+      return 0;
+    }
+
+    if (
       routine.name === "finish_import_file_read" &&
       (parameter.name === "p_sheet" || parameter.name === "p_formula_cells")
     ) {
@@ -2060,6 +2079,7 @@ function plainWorkerScalar(routine: Routine, parameter: Parameter) {
       "complete_media_purge_claim.outcome": "failed",
       "decide_eve_policy_approval.initiator_type": "authenticated_admin",
       "donor_portal_gift_page.after": "",
+      "edit_import_problem_rows.action": "exclude",
       "finish_eve_engineering_monitor_run_for_worker.status": "succeeded",
       "finish_import_file_read.separator": ",",
       "finish_import_file_read.text_encoding": "utf-8",
@@ -2091,6 +2111,7 @@ function plainWorkerScalar(routine: Routine, parameter: Parameter) {
       "missionary_follower_request_write.status": "approved",
       "missionary_workspace_follower_request_write.operation": "update",
       "missionary_workspace_follower_request_write.status": "approved",
+      "read_import_file_values.part": "file",
       "record_domain_check.observed_by_kind": "operator",
       "record_import_file_verdict.verdict": "clean",
       "record_settlement_failure.class": "provider",
@@ -3065,6 +3086,208 @@ const setupRecordRoutingFailure: WorkerRoutineSetup = async (
   }
 };
 
+const setupEditImportProblemRows: WorkerRoutineSetup = async (
+  db,
+  organizations,
+) => {
+  await db.query(
+    `ALTER TABLE public.imports_migration_imports
+       DISABLE TRIGGER imports_migration_imports_guard,
+       DISABLE TRIGGER imports_migration_imports_status_forward_only`,
+  );
+  await db.query(
+    `ALTER TABLE public.imports_migration_staged_rows
+       DISABLE TRIGGER imports_migration_staged_rows_no_mutate`,
+  );
+
+  for (const organization of [organizations.north, organizations.south]) {
+    const importId = idOf(organization, "public.imports_migration_imports");
+    await db.query(
+      `UPDATE public.imports_migration_imports
+          SET status = 'ready_to_review',
+              retention_class = 'import_draft',
+              revision = 1,
+              plan_revision = 1,
+              confirmed_by = NULL,
+              confirmed_at = NULL,
+              acting_profile_id = NULL,
+              acting_assignment_id = NULL,
+              acting_needs = NULL,
+              file_sha256 = NULL,
+              plan_sha256 = NULL,
+              schema_version = NULL,
+              profile_id = NULL,
+              profile_version = NULL,
+              mapped_fields = NULL,
+              started_at = NULL,
+              writing_token = NULL,
+              handed_out_to = 0,
+              written_count = 0,
+              not_written_count = 0,
+              finished_at = NULL
+        WHERE id = $1`,
+      [importId],
+    );
+    await db.query(
+      `UPDATE public.imports_migration_staged_rows
+          SET planned = 'needs_fixing',
+              content = '{"ordinal":2,"disposition":"needs_correction"}'::jsonb
+        WHERE tenant_id = $1
+          AND environment = private.imports_environment()
+          AND import_id = $2
+          AND plan_revision = 1
+          AND row_number = 2`,
+      [organization.side.tenant, importId],
+    );
+  }
+
+  await db.query(
+    `ALTER TABLE public.imports_migration_staged_rows
+       ENABLE ALWAYS TRIGGER imports_migration_staged_rows_no_mutate`,
+  );
+  await db.query(
+    `ALTER TABLE public.imports_migration_imports
+       ENABLE ALWAYS TRIGGER imports_migration_imports_guard,
+       ENABLE ALWAYS TRIGGER imports_migration_imports_status_forward_only`,
+  );
+};
+
+const setupReadImportCellEdits: WorkerRoutineSetup = async (
+  db,
+  organizations,
+) => {
+  await db.query(
+    `ALTER TABLE public.imports_migration_imports
+       DISABLE TRIGGER imports_migration_imports_guard,
+       DISABLE TRIGGER imports_migration_imports_status_forward_only`,
+  );
+
+  for (const organization of [organizations.north, organizations.south]) {
+    const importId = idOf(organization, "public.imports_migration_imports");
+    const dispatchId = idOf(organization, "import chunk dispatch");
+    await db.query(
+      `UPDATE public.workflow_dispatch_requests
+          SET subject_type = 'import_plan'
+        WHERE id = $1`,
+      [dispatchId],
+    );
+    await db.query(
+      `UPDATE public.workflow_chunk_leases
+          SET subject_type = 'import_plan'
+        WHERE dispatch_request_id = $1`,
+      [dispatchId],
+    );
+    await db.query(
+      `UPDATE public.imports_migration_imports
+          SET status = 'checking_file',
+              retention_class = 'import_draft',
+              plan_revision = NULL,
+              plan_started_at = NULL,
+              row_count = NULL,
+              new_count = NULL,
+              needs_fixing_count = NULL,
+              needs_decision_count = NULL,
+              fill_in_count = NULL,
+              no_change_count = NULL,
+              kept_count = NULL,
+              left_out_count = NULL,
+              held_count = NULL,
+              update_count = NULL,
+              confirmed_by = NULL,
+              confirmed_at = NULL,
+              acting_profile_id = NULL,
+              acting_assignment_id = NULL,
+              acting_needs = NULL,
+              file_sha256 = NULL,
+              plan_sha256 = NULL,
+              schema_version = NULL,
+              profile_id = NULL,
+              profile_version = NULL,
+              mapped_fields = NULL,
+              started_at = NULL,
+              finished_at = NULL,
+              importing_stopped = NULL,
+              writing_token = NULL,
+              handed_out_to = 0,
+              written_count = 0,
+              not_written_count = 0,
+              checking_revision = 1,
+              checking_operation_id = $5,
+              checking_profile_id = $2,
+              checking_actor_id = $3,
+              checking_assignment_id = $4,
+              checking_started_at = now(),
+              checking_stopped = NULL,
+              reviewed_plan_revision = 1
+        WHERE id = $1`,
+      [
+        importId,
+        idOf(organization, "operator profile"),
+        organization.staff.user,
+        organization.staff.assignment,
+        randomUUID(),
+      ],
+    );
+    await db.query(
+      `WITH edit AS (
+         INSERT INTO public.imports_migration_plan_edits
+           (tenant_id, environment, import_id, revision, row_number, column_number, file_id,
+            plan_revision, edit_kind, actor_id, operation_id, retention_class)
+         VALUES ($1, private.imports_environment(), $2, 1, 2, 1, $3, 1, 'fix', $4, $5, 'run_evidence')
+       )
+       INSERT INTO public.imports_migration_plan_edit_values
+         (tenant_id, environment, import_id, revision, row_number, column_number,
+          old_value, new_value, cell_change_digest, retention_class)
+       VALUES ($1, private.imports_environment(), $2, 1, 2, 1, 'old', $6,
+               encode(pg_catalog.sha256(pg_catalog.convert_to($6, 'UTF8')), 'hex'),
+               'plan_edit_cell_values')`,
+      [
+        organization.side.tenant,
+        importId,
+        idOf(organization, "private.stored_files"),
+        organization.staff.user,
+        randomUUID(),
+        `${organization.marker}-cell`,
+      ],
+    );
+  }
+
+  await db.query(
+    `ALTER TABLE public.imports_migration_imports
+       ENABLE ALWAYS TRIGGER imports_migration_imports_guard,
+       ENABLE ALWAYS TRIGGER imports_migration_imports_status_forward_only`,
+  );
+};
+
+const setupReadImportFileValues: WorkerRoutineSetup = async (
+  db,
+  organizations,
+) => {
+  await db.query(
+    `ALTER TABLE public.imports_migration_imports
+       DISABLE TRIGGER imports_migration_imports_guard`,
+  );
+
+  for (const organization of [organizations.north, organizations.south]) {
+    await db.query(
+      `UPDATE public.imports_migration_imports
+          SET file_id = $2,
+              file_name = $3
+        WHERE id = $1`,
+      [
+        idOf(organization, "public.imports_migration_imports"),
+        idOf(organization, "public.imports_migration_uploads"),
+        `${organization.marker}-upload.csv`,
+      ],
+    );
+  }
+
+  await db.query(
+    `ALTER TABLE public.imports_migration_imports
+       ENABLE ALWAYS TRIGGER imports_migration_imports_guard`,
+  );
+};
+
 const setupSettleImportStop: WorkerRoutineSetup = async (db, organizations) => {
   for (const organization of [organizations.north, organizations.south]) {
     await db.query(
@@ -3663,6 +3886,7 @@ const WORKER_CALL_SETUP = new Map<string, WorkerRoutineSetup>(
         );
       }
     },
+    "public.edit_import_problem_rows": setupEditImportProblemRows,
     "public.ensure_contribution_approval_sla_notifications": async (
       db,
       organizations,
@@ -3703,6 +3927,8 @@ const WORKER_CALL_SETUP = new Map<string, WorkerRoutineSetup>(
     "public.prepare_media_upload_token": async (db) => {
       await db.query("UPDATE public.media_assets SET status = 'uploading'");
     },
+    "public.read_import_cell_edits": setupReadImportCellEdits,
+    "public.read_import_file_values": setupReadImportFileValues,
     "public.receipt_attempt_can_project": async (db) => {
       await db.query(
         "UPDATE public.email_send_logs SET purpose = NULL, metadata = '{}'::jsonb",
@@ -3792,6 +4018,7 @@ const WORKER_CALL_SETUP = new Map<string, WorkerRoutineSetup>(
         await db.query("SET LOCAL session_replication_role = origin");
       }
     },
+    "tenant_guard.edit_import_problem_rows": setupEditImportProblemRows,
     "tenant_guard.finish_import_file_read": async (db) => {
       await db.query(
         "UPDATE public.imports_migration_uploads SET state = 'clean' WHERE state = 'waiting'",
@@ -3824,6 +4051,8 @@ const WORKER_CALL_SETUP = new Map<string, WorkerRoutineSetup>(
     "tenant_guard.login_confirmation": setupBeginLoginConfirmation,
     "tenant_guard.mail_delivery_repair_anchored": setupMailDeliveryRepair,
     "tenant_guard.mail_frozen_settle_after": setupMailFrozenSettleAfter,
+    "tenant_guard.read_import_cell_edits": setupReadImportCellEdits,
+    "tenant_guard.read_import_file_values": setupReadImportFileValues,
     "tenant_guard.record_mail_suppression_audit":
       setupRecordMailSuppressionAudit,
     "tenant_guard.reduce_deferred_dispute": setupReduceDeferredDispute,

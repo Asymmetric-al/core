@@ -17,6 +17,22 @@ export async function requestDataToolsAccess(): Promise<void> {
   }
 }
 
+export async function requestDataToolsManage() {
+  const opened = await readDataTools();
+
+  if (opened === null) {
+    notFound();
+  }
+
+  const result = await opened.area.requestManageAccess(opened.subject);
+
+  if (result === "absent") {
+    notFound();
+  }
+
+  return result;
+}
+
 export async function setHideValues(hide: boolean): Promise<void> {
   const opened = await readDataTools();
 

@@ -211,7 +211,6 @@ a 4,000,000-byte file and at most 65,536 more bytes for multipart framing.
 | admin      | `/api/admin/contributions/deductibility`                       | Node.js (no `runtime` segment export) | Caller-token answer for one gift line (`withOperation`)                 |
 | admin      | `/api/admin/contributions/large-gift-threshold`                | Node.js (no `runtime` segment export) | Caller-token large-gift threshold setting (`withOperation`)             |
 | admin      | `/api/admin/contributions/reconcile`                           | Node.js (no `runtime` segment export) | Paid-gift reconciliation, selected staff session (`withOperation`)      |
-| admin      | `/api/admin/contributions/relink`                              | Node.js (no `runtime` segment export) | Caller-token staged gift donor relink (`withOperation`)                 |
 | admin      | `/api/admin/contributions/resolve-hold`                        | Node.js (no `runtime` segment export) | Caller-token staged gift hold resolution (`withOperation`)              |
 | admin      | `/api/admin/contributions/review`                              | Node.js (no `runtime` segment export) | Caller-token staged gift allocation review (`withOperation`)            |
 | admin      | `/api/admin/contributions/summary`                             | Node.js (no `runtime` segment export) | Caller-session contribution summary (`withOperation`)                   |
@@ -250,6 +249,8 @@ a 4,000,000-byte file and at most 65,536 more bytes for multipart framing.
 | admin      | `/api/admin/data-tools/imports/[importId]/plan`                | Node.js (no `runtime` segment export) | Caller-session check of the rows (`withImportsOperation`)               |
 | admin      | `/api/admin/data-tools/imports/[importId]/problems`            | Node.js (no `runtime` segment export) | Caller-session rows that need fixing (`withImportsOperation`)           |
 | admin      | `/api/admin/data-tools/imports/[importId]/rows`                | Node.js (no `runtime` segment export) | Caller-session rows of one review group (`withImportsOperation`)        |
+| admin      | `/api/admin/data-tools/imports/[importId]/edits`               | Node.js (no `runtime` segment export) | Caller-session problem cell corrections (`withImportsOperation`)        |
+| admin      | `/api/admin/data-tools/imports/[importId]/download`            | Node.js (no `runtime` segment export) | Prepare-only file row workbook (`withImportsOperation`)                 |
 | admin      | `/api/admin/data-tools/imports/[importId]/decisions`           | Node.js (no `runtime` segment export) | Caller-session decision about rows (`withImportsOperation`)             |
 | admin      | `/api/admin/data-tools/imports/[importId]/confirm`             | Node.js (no `runtime` segment export) | Caller-session Confirm of an import (`withImportsOperation`)            |
 | admin      | `/api/admin/data-tools/imports/[importId]/end`                 | Node.js (no `runtime` segment export) | Caller-session Cancel or Stop of an import (`withImportsOperation`)     |
@@ -523,6 +524,8 @@ a 4,000,000-byte file and at most 65,536 more bytes for multipart framing.
 | missionary | `/api/invitations/accept`                                      | Node.js (no `runtime` segment export) | Caller-token pre-membership invitation accept                           |
 | missionary | `/api/media/[assetId]`                                         | Node.js (no `runtime` segment export) | Signed-in staff bounded media variant delivery                          |
 | missionary | `/api/missionary/portal`                                       | Node.js (no `runtime` segment export) | Missionary workspace BFF, admin client                                  |
+| missionary | `/api/missionary/check-in`                                     | Node.js (no `runtime` segment export) | The caller's own private check-in, caller session (`withOperation`)     |
+| missionary | `/api/missionary/check-in/entry`                               | Node.js (no `runtime` segment export) | Whether check-ins are offered; reads no check-in (`withOperation`)      |
 | missionary | `/api/missionary/resources`                                    | Node.js (no `runtime` segment export) | Resources offered to missionaries, caller session (`withOperation`)     |
 | missionary | `/api/missionary/resources/[resourceId]`                       | Node.js (no `runtime` segment export) | One offered resource, caller session (`withOperation`)                  |
 | missionary | `/api/missionary/resources/entry`                              | Node.js (no `runtime` segment export) | Whether any resource is offered (`withOperation`)                       |

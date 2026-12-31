@@ -51,6 +51,10 @@ const NAMED_ROW = new Map<string, string | null>(
     expected_dispatch_id:
       "public.email_inbound_messages:routing_failure_dispatch_id",
     expected_release_id: "public.site_releases",
+    expected_page_release_id: "public.site_releases",
+    expected_navigation_release_id: "public.site_releases",
+    "read_site_publish_result.request_key":
+      "public.publish_intents:request_key",
     external_id: "public.external_identifiers:external_id",
     fund_id: "public.funds",
     gift_id: "public.posted_gifts",
@@ -335,6 +339,7 @@ const NAMED_ROW = new Map<string, string | null>(
     "confirm_worker_security_level.party_id": "new worker",
     "invite_worker.legal_entity_id": null,
     "invite_worker.party_id": "new worker",
+    "save_check_in_draft.expected_revision": "private.check_in_drafts:revision",
     "save_ministry_update.expected_updated_at": "public.posts:updated_at",
     "set_agent_rights.expected_updated_at": "authz.service_accounts:updated_at",
     "set_donor_avatar.asset_id": "donor photo",
@@ -417,10 +422,12 @@ const NEW_ROW_ID = new Map(
       "public.workspace_resource_publications:command_id",
     "record_missionary_partner_activity.idempotency_key":
       "public.crm_command_logs:idempotency_key",
+    "request_site_publish.request_key": "public.publish_intents:request_key",
     "request_contribution_change.key":
       "public.contribution_correction_requests:request_command_id",
     "request_gift_refund.command":
       "private.posted_refund_reservations:command_id",
+    "save_check_in_draft.operation_id": "private.check_in_drafts:operation_id",
     "save_field_support_person.command_id":
       "private.field_support_participants:command_id",
     "save_workspace_guide_draft.command_id":
@@ -602,6 +609,9 @@ const VALUES = new Map<string, Json>(
     reason: "Recorded by the foreign ID sweep",
     reach: "listed",
     request_key: "sweep-request-key-0001",
+    "request_site_publish.request_fingerprint": "a".repeat(64),
+    "read_site_publish_result.request_fingerprint": null,
+    "read_site_publish_result.withdrawal": false,
     role: "staff",
     search: "donor",
     security_level: "standard",

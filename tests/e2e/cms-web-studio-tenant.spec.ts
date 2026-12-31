@@ -231,7 +231,7 @@ async function plantMissionary(id: string, missionaryId: string) {
 }
 
 const STALE_MESSAGE =
-  "This page was opened for a different organization. Reload the page to continue; nothing was saved.";
+  "This page was opened for a different organization, so changes here can't be saved. Reload the page to continue. If you just published something, go back to that organization to check it.";
 
 // Each case's own limits (council r2 CR4, r3 CR8). CI retries a failed case
 // twice and the whole CMS step has a fixed limit, so a case that hangs must

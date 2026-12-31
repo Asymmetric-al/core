@@ -76,6 +76,11 @@ const ASSIGNMENTS: {
 
 /** Plan 5.4: each new capability and its default holders. */
 const NEW_CAPABILITIES = {
+  "contributions.approve_corrections": (s) =>
+    s.staffRole === "finance" || s.isTenantAdmin,
+  "contributions.run_refunds": (s) =>
+    s.staffRole === "finance" || s.isTenantAdmin,
+  "contributions.use_provider_actions": (s) => s.isTenantAdmin,
   "people.manage_members": (s) => s.isTenantAdmin,
   "people.erase": (s) => s.isTenantAdmin,
   "sites.manage": (s) => s.isTenantAdmin,

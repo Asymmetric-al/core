@@ -355,6 +355,7 @@ describe("#2558 the routes of a file", () => {
   });
 
   it("shows what the file holds, and hides its name and its cells while values are hidden", async () => {
+    s.permissions.grantLevel(PROFILE, "manage", { tenantId });
     const { id, uploadId } = await read(OLD_LETTERS);
     const shown = await fileOf(id);
 

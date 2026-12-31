@@ -590,6 +590,16 @@ function constantValue(node, declarationOf) {
     : undefined;
 }
 
+function destructuredValue(node, declarationOf) {
+  const declaration = declarationOf(node);
+
+  return declaration &&
+    ts.isBindingElement(declaration) &&
+    ts.isVariableDeclaration(ts.walkUpBindingElementsAndPatterns(declaration))
+    ? declaration
+    : undefined;
+}
+
 function importedName(node, declarationOf) {
   const declaration = declarationOf(node);
 
@@ -740,18 +750,30 @@ function readsBrowserAddress(node, declarationOf, seen = new Set()) {
   }
 
   seen.add(node);
-  const property = accessedProperty(node);
+  const property = readProperty(node);
 
   if (
     property?.name === "location" ||
     (DOCUMENT_ADDRESSES.has(property?.name) &&
+      property.receiver &&
       expressionName(property.receiver) === "document")
   ) {
     return true;
   }
 
+  if (ts.isBindingElement(node)) {
+    const holder = node.parent.parent;
+
+    return [
+      node.initializer,
+      ts.isBindingElement(holder) ? holder : holder.initializer,
+    ].some((value) => readsBrowserAddress(value, declarationOf, seen));
+  }
+
   if (isReference(node)) {
-    const value = constantValue(node, declarationOf);
+    const value =
+      destructuredValue(node, declarationOf) ??
+      constantValue(node, declarationOf);
 
     return value
       ? readsBrowserAddress(value, declarationOf, seen)

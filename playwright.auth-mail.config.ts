@@ -177,6 +177,7 @@ export default defineConfig({
     "**/auth-members-invitations.spec.ts",
     "**/auth-named-givers.spec.ts",
     "**/auth-sites-settings.spec.ts",
+    "**/auth-private-check-in.spec.ts",
     "**/auth-resource-library.spec.ts",
     "**/auth-starting-guide.spec.ts",
     "**/auth-operator-area.spec.ts",

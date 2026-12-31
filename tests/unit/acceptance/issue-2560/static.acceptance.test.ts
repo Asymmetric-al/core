@@ -13,7 +13,7 @@ import {
   repositorySources,
   resolve,
 } from "../shared/phase-30-sources";
-import { expectRealstackStep } from "../shared/realstack-step";
+import { expectProgramSuites } from "../shared/realstack-step";
 import { checked, columnsStage, named, preparedOf, TEMPLATE } from "./harness";
 
 const NAME = "20270357366663_al2560_columns_step.sql";
@@ -185,7 +185,7 @@ describe("#2560 migration and CI", () => {
 
   it("runs the real-database suite in the integration job", () => {
     expect.hasAssertions();
-    expectRealstackStep("Verify tenant isolation (real stack)", [
+    expectProgramSuites([
       "tests/unit/acceptance/issue-2560/rights.realstack.acceptance.test.ts",
     ]);
   });

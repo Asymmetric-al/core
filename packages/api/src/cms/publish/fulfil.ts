@@ -149,6 +149,28 @@ export async function fulfilSitePublish(
   );
 
   if (rpcError) {
+    if (rpcError.code === "40001" && rpcError.hint === "head_cas_conflict") {
+      throw new ApiHttpError(
+        409,
+        "Publish conflict",
+        undefined,
+        "live_release_changed",
+      );
+    }
+
+    if (
+      rpcError.code === "22023" &&
+      (rpcError.hint === "intent_expired" ||
+        rpcError.hint === "intent_already_fulfilled")
+    ) {
+      throw new ApiHttpError(
+        400,
+        "Invalid publish payload",
+        undefined,
+        rpcError.hint,
+      );
+    }
+
     if (rpcError.code === "42501") {
       throw new ApiHttpError(403, "Forbidden");
     }
