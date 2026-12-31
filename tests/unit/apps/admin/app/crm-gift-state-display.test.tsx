@@ -231,6 +231,27 @@ describe("AL-2671 FR-68, FR-77, FR-116: a gift's state in CRM gift history", () 
     ).toContain("Dispute open · $40.00 held");
   });
 
+  it("what a dispute takes above the gift is read with the gift", () => {
+    const row = rowOf(
+      gift({
+        staged: POSTED,
+        isPostedLineBasedGift: true,
+        dispute: {
+          state: "lost",
+          amountCents: 6300,
+          disputedCents: 10_300,
+          currencyCode: "USD",
+        },
+      }),
+    );
+
+    expect(
+      describedBy(row.getByRole("button", { name: /^Open gift detail/ })),
+    ).toContain(
+      "$103.00 disputed, $63.00 of it from this gift. The remaining $40.00 exceeded the gift balance when each dispute was lost.",
+    );
+  });
+
   it.each([
     { state: "pending" as const, words: "Correction pending" },
     { state: "applied" as const, words: "Correction applied" },
@@ -334,10 +355,13 @@ describe("AL-2671 FR-68, FR-77, FR-116: a gift's state in CRM gift history", () 
         title: null,
         email: null,
         phone: null,
-        organization: null,
+        primaryOrganization: null,
         location: null,
         status: null,
-        type: null,
+        kind: null,
+        orgType: null,
+        detailsWithheld: false,
+        hasLogin: false,
         profileId: null,
         notesPreview: null,
         tags: [],

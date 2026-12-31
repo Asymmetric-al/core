@@ -9,7 +9,11 @@ import {
   buildCrmGiftHistoryRow,
   buildCrmPostedGiftHistoryRow,
 } from "./gift-history";
-import { loadCrmPersonRecord } from "./person-record";
+import {
+  loadCrmPersonRecord,
+  loadRecordParty,
+  loadRecordWorkers,
+} from "./person-record";
 import type { CrmPersonDonation, CrmPersonRecord } from "./person-record";
 import { ApiHttpError, toApiHttpError } from "../../../shared/http-errors";
 import { isText } from "../../../shared/json-coerce";
@@ -30,6 +34,8 @@ import {
   lineBasedDonationIds,
   postedLineBasedDonationIds,
 } from "../../contribution-shared/row-inputs";
+
+import { listDuplicatePairs } from "../duplicates/service";
 
 import type { PortalAssignment } from "../../../projection/portal";
 import type { RequestSessionClient } from "../../../shared/request-session-client";
@@ -74,32 +80,6 @@ function readTimelineNote(row: {
     throw new ApiHttpError(500, "Failed to read CRM note.");
   }
 }
-
-const duplicateDonorRefSchema = z
-  .object({
-    id: z.string(),
-    name: z
-      .string()
-      .nullable()
-      .optional()
-      .transform((value) => value ?? null),
-    organization: z
-      .string()
-      .nullable()
-      .optional()
-      .transform((value) => value ?? null),
-  })
-  .nullable()
-  .optional()
-  .transform((value) => value ?? null);
-
-const duplicateCandidateRowSchema = z.object({
-  id: z.string(),
-  existing: duplicateDonorRefSchema,
-  incoming: duplicateDonorRefSchema,
-});
-
-const duplicateCandidateRowsSchema = z.array(duplicateCandidateRowSchema);
 
 function assertNoError(
   error: { message?: string } | null,
@@ -263,10 +243,36 @@ function buildSupportSummary(input: {
   };
 }
 
-function giftRowInputs(record: CrmPersonRecord) {
+type RecordWorkers = Awaited<ReturnType<typeof loadRecordWorkers>>;
+
+function recordPostedRows(
+  ids: string[],
+  raw: CrmPersonRecord["posted_rows"],
+  workers: RecordWorkers,
+) {
+  const rows = parseStaffPostedContributionRows(ids, raw);
+
+  for (const row of rows.values()) {
+    for (const line of row.lines) {
+      const id = line.missionary_id;
+
+      if (
+        id &&
+        line.worker_public_name &&
+        (workers.withheldAfterMerge.has(id) || !workers.names.has(id))
+      ) {
+        line.worker_public_name = workers.names.get(id) ?? null;
+      }
+    }
+  }
+
+  return rows;
+}
+
+function giftRowInputs(record: CrmPersonRecord, workers: RecordWorkers) {
   const { donations } = record;
 
-  const postedRowsByDonationId = parseStaffPostedContributionRows(
+  const postedRowsByDonationId = recordPostedRows(
     postedLineBasedDonationIds({
       donations,
       stagedGifts: record.staged_gifts,
@@ -277,6 +283,7 @@ function giftRowInputs(record: CrmPersonRecord) {
       ),
     }),
     record.posted_rows,
+    workers,
   );
 
   return assembleSharedContributionRowInputs({
@@ -291,9 +298,7 @@ function giftRowInputs(record: CrmPersonRecord) {
       postedRowsByDonationId,
     }),
     funds: record.funds,
-    missionaryLabelsById: new Map(
-      record.workers.map((worker) => [worker.id, worker.name]),
-    ),
+    missionaryLabelsById: workers.names,
     postedRowsByDonationId,
   });
 }
@@ -309,7 +314,7 @@ export async function getAdminCrmDonorDetail(input: {
   /** Filters which contribution operations surface inline on gift rows (#270). */
   viewerCapabilities?: string[];
 }): Promise<CrmDonorDetailResponse> {
-  const [record, activityResult, duplicateResult, loaded] = await Promise.all([
+  const [record, activityResult, loaded, link] = await Promise.all([
     loadCrmPersonRecord(input.sessionClient, input.donorId, GIFT_HISTORY_LIMIT),
     input.sessionClient
       .rpc("staff_donor_activities", {
@@ -321,20 +326,13 @@ export async function getAdminCrmDonorDetail(input: {
       .order("id", { ascending: true })
       .order("title", { ascending: true, nullsFirst: true })
       .setHeader("x-asym-crm-notes", "1"),
-    input.sessionClient
-      .from("donor_merge_candidates")
-      .select(
-        "id, existing:donors!donor_merge_candidates_existing_donor_same_tenant_fk(id,name,organization), incoming:donors!donor_merge_candidates_incoming_donor_same_tenant_fk(id,name,organization)",
-      )
-      .eq("tenant_id", input.tenantId)
-      .eq("status", "open")
-      .not("incoming_donor_id", "is", null)
-      .or(
-        `existing_donor_id.eq.${input.donorId},incoming_donor_id.eq.${input.donorId}`,
-      )
-      .order("id")
-      .limit(DUPLICATE_WARNING_LIMIT + 1),
     loadCrmCommunications(input),
+    input.sessionClient
+      .from("donors")
+      .select("party_id")
+      .eq("tenant_id", input.tenantId)
+      .eq("id", input.donorId)
+      .maybeSingle(),
   ]);
 
   if (!record) {
@@ -342,20 +340,47 @@ export async function getAdminCrmDonorDetail(input: {
   }
 
   assertNoError(activityResult.error, "Failed to load donor activities.");
-  assertNoError(duplicateResult.error, "Failed to load duplicate warnings.");
+  assertNoError(link.error, "Failed to load the CRM party.");
+
+  if (!link.data?.party_id || record.donor.id !== input.donorId.toLowerCase()) {
+    throw new ApiHttpError(404, "CRM donor record not found.");
+  }
+
+  const { donor, donations, staged_gifts: stagedGifts } = record;
   const messages = buildCrmCommunicationTimeline({ ...input, loaded });
-  const activityRows = activityResult.data ?? [];
+
+  const [party, receiptStates, workers, duplicateResult] = await Promise.all([
+    loadRecordParty(
+      input.sessionClient,
+      input.tenantId,
+      link.data.party_id,
+      donor.id,
+    ),
+    loadStaffReceiptDeliveryStates(
+      input.sessionClient,
+      donations.map((donation) => donation.id),
+    ),
+    loadRecordWorkers(input.sessionClient, input.tenantId, record.workers),
+    listDuplicatePairs(input.sessionClient, input.tenantId, {
+      donorId: donor.id,
+      confidence: null,
+      kinds: null,
+      cursor: null,
+      limit: DUPLICATE_WARNING_LIMIT,
+    }),
+  ]);
+
+  if (!party) {
+    throw new ApiHttpError(404, "CRM donor record not found.");
+  }
+
+  const named = party.donor_id === donor.id;
+  const activityRows = named ? (activityResult.data ?? []) : [];
 
   const timelineActivityTruncated =
     activityRows.length > TIMELINE_ACTIVITY_LIMIT;
 
-  const duplicateRows = duplicateResult.data ?? [];
-
-  const duplicateWarningsTruncated =
-    duplicateRows.length > DUPLICATE_WARNING_LIMIT;
-
-  const { donor, donations, staged_gifts: stagedGifts } = record;
-  const sharedInputs = giftRowInputs(record);
+  const sharedInputs = giftRowInputs(record, workers);
 
   const {
     correctionsByDonationId,
@@ -365,11 +390,6 @@ export async function getAdminCrmDonorDetail(input: {
     fundNamesById: fundsById,
     missionaryLabelsById: missionariesById,
   } = sharedInputs;
-
-  const receiptStates = await loadStaffReceiptDeliveryStates(
-    input.sessionClient,
-    donations.map((donation) => donation.id),
-  );
 
   const lineBasedIds = new Set(lineBasedDonationIds(donations));
 
@@ -394,15 +414,20 @@ export async function getAdminCrmDonorDetail(input: {
     stagedGifts.map((gift) => [gift.donation_id, gift]),
   );
 
-  const giftDonor = { id: donor.id, name: donor.name, email: donor.email };
+  const giftDonor = {
+    id: donor.id,
+    name: party.display_name,
+    email: party.email,
+  };
 
   const importedRowsById =
     record.imported_rows &&
-    parseStaffPostedContributionRows(
+    recordPostedRows(
       record.gifts.flatMap((gift) =>
         gift.donation_id === null ? [gift.id] : [],
       ),
       record.imported_rows,
+      workers,
     );
 
   const buildIntakeRow = (donation: CrmPersonDonation) => {
@@ -559,64 +584,56 @@ export async function getAdminCrmDonorDetail(input: {
       new Date(left.occurredAt || 0).getTime(),
   );
 
-  const parsedDuplicates =
-    duplicateCandidateRowsSchema.safeParse(duplicateRows);
+  const duplicateWarnings = duplicateResult.rows.map(
+    ({ pairId, left, right }) => {
+      const other = left.donorId === donor.id ? right : left;
 
-  if (!parsedDuplicates.success) {
-    throw new ApiHttpError(500, "Failed to load duplicate warnings.");
-  }
+      const redirected =
+        left.donorId !== donor.id && right.donorId !== donor.id;
 
-  const duplicateWarnings = parsedDuplicates.data.flatMap((candidate) => {
-    const other =
-      candidate.existing?.id === donor.id
-        ? candidate.incoming
-        : candidate.existing;
-
-    if (!other) {
-      return [];
-    }
-
-    const label = other.name || other.organization || "Unnamed donor";
-
-    return [
-      {
-        id: candidate.id,
-        candidateId: other.id,
-        candidateLabel: label,
+      return {
+        id: pairId,
+        candidateId: redirected ? null : other.donorId,
+        candidateLabel: redirected ? null : other.displayName,
         confidence: null,
         score: null,
-        reason: `Possible duplicate of ${label}`,
-      },
-    ];
-  });
+        reason: redirected
+          ? `Possible duplicate: ${left.displayName} and ${right.displayName}`
+          : `Possible duplicate of ${other.displayName}`,
+      };
+    },
+  );
 
   return {
     donor: {
       avatarUrl:
-        donor.avatar_url && !custodyImagePath(donor.avatar_url)
+        named && donor.avatar_url && !custodyImagePath(donor.avatar_url)
           ? donor.avatar_url
           : null,
       createdAt: donor.created_at,
-      email: donor.email,
+      email: party.email,
       id: donor.id,
-      location: donor.location,
+      location: party.location,
       missionaryName: ownerAssignmentId
         ? (missionariesById.get(ownerAssignmentId) ?? null)
         : null,
       ownerAssignmentId,
-      name: donor.name,
-      notesPreview: previewNotes(donor.notes),
-      organization: donor.organization,
-      phone: donor.phone,
-      profileId: donor.profile_id,
-      status: donor.status,
-      tags: donor.tags ?? [],
-      title: donor.title,
-      type: donor.type,
+      name: party.display_name,
+      notesPreview: named ? previewNotes(donor.notes) : null,
+      kind: party.party_kind,
+      orgType: party.org_type,
+      primaryOrganization: party.primaryOrganization,
+      phone: party.phone,
+      profileId: named ? donor.profile_id : null,
+      status: party.lifecycle_status,
+      detailsWithheld: !named,
+      hasLogin: party.has_login,
+      tags: party.tags ?? [],
+      title: named ? donor.title : null,
       updatedAt: donor.updated_at,
     },
-    duplicateWarnings: duplicateWarnings.slice(0, DUPLICATE_WARNING_LIMIT),
-    duplicateWarningsTruncated,
+    duplicateWarnings,
+    duplicateWarningsTruncated: duplicateResult.hasMore,
     giftHistory,
     giftHistoryTruncated: record.gifts_truncated,
     privacy: {

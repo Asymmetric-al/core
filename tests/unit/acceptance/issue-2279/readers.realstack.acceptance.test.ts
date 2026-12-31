@@ -44,6 +44,8 @@ const readers = {
     "CRM giving filters serve the same grid.",
   "public.crm_donors_list: organization, type":
     "Staff CRM listing still returns both fields.",
+  "public.crm_duplicate_pair: whole row":
+    "The comparison reads both visible donor rows for contact details and the source of each record.",
   "public.crm_relationships_page: organization, spouse, spouse, spouse, spouse, spouse, spouse, spouse, type":
     "The existing relationship page awaits the relationship graph.",
   "public.missionary_own_partners: organization, spouse":

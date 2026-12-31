@@ -1,4 +1,4 @@
-import { readRequiredRow } from "../../../fixtures/pg-results";
+import { readRequiredRow, readText } from "../../../fixtures/pg-results";
 import { randomUUID } from "node:crypto";
 
 import { Client } from "pg";
@@ -455,12 +455,14 @@ describe.skipIf(!ADMIN_URL)(
 
       try {
         const old = releaseFor(seeded.releases, "/a-only");
-        await db.query(
-          "delete from public.site_release_heads where tenant_id = $1 and site_id = $2 and path = '/a-only'",
-          [id.TA, id.sites.a],
+
+        const owner = await db.query<{ doc_id: string }>(
+          "select doc_id from public.site_release_heads where tenant_id = $1 and site_id = $2 and release_id=$3",
+          [id.TA, id.sites.a, old],
         );
 
         const fresh = await insertRelease(db, id, {
+          pageId: readText(readRequiredRow(owner.rows[0]).doc_id),
           tenant: id.TA,
           site: id.sites.a,
           path: "/a-only",

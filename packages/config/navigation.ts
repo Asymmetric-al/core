@@ -153,6 +153,12 @@ export const navigation: NavItem[] = [
         keywords: ["households", "pledges", "activity"],
       },
       {
+        id: "crm-duplicates",
+        title: "Duplicates",
+        href: "/crm/duplicates",
+        keywords: ["compare records", "possible duplicates", "duplicate pairs"],
+      },
+      {
         id: "crm-imports",
         title: "Import",
         href: "/crm/imports",

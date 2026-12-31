@@ -34,7 +34,8 @@ function FromWhen({ mapping }: { mapping: FundMapping }) {
   ) : (
     <p>
       This counts from the opening of these books on{" "}
-      <Day on={mapping.openingDate} />. You can change it again later.
+      <Day on={mapping.openingDate} />, and for the opening balances too. You
+      can change it again later.
     </p>
   );
 }

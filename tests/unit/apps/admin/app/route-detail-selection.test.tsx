@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import { MCProvider } from "@asym/lib/mission-control/context";
 import { CRM_GIFT_HISTORY_TABLE_ID } from "@asym/api/admin/crm/table-preferences";
 import {
   ADMIN_CRM_NAMED_VIEWS_QUERY_KEY,
@@ -249,10 +250,13 @@ function makeCrmDetail(
       title: null,
       email,
       phone: null,
-      organization: null,
+      primaryOrganization: null,
       location: null,
       status: "active",
-      type: "individual",
+      kind: "person",
+      orgType: null,
+      detailsWithheld: false,
+      hasLogin: false,
       profileId: null,
       ownerAssignmentId: null,
       notesPreview: null,
@@ -755,6 +759,10 @@ describe("route-owned detail selection", () => {
       try {
         const method = init?.method ?? "GET";
 
+        if (method === "GET" && path === "/api/auth/session") {
+          return Response.json({ user: { id: "crm-staff", email: null } });
+        }
+
         if (
           method === "GET" &&
           path === "/api/admin/crm/table-preferences/views?tableId=crm.records"
@@ -840,7 +848,9 @@ describe("route-owned detail selection", () => {
 
     const view = render(
       <NuqsTestingAdapter>
-        <MissionControlCRM />
+        <MCProvider>
+          <MissionControlCRM />
+        </MCProvider>
       </NuqsTestingAdapter>,
       { wrapper: Router },
     );

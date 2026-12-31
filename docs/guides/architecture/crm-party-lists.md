@@ -26,6 +26,8 @@ The response contains `rows`, `limit`, `hasMore` and `nextCursor`. The server re
 
 `GET /api/admin/crm/parties/facets` accepts only `scope`. It returns distinct `kinds`, `orgTypes`, `lifecycleStatuses` and up to 500 sorted, nonblank `tags` in that scope. The `orgTypes` array includes null exactly when an organization in scope has no known type. People and households contribute no organization types. These choices are independent of the current search and filter.
 
+`POST /api/admin/crm/parties/kind` records a final kind (`person`, or `org` with an optional organization type) for up to 100 unclassified parties in the caller's selected organization through `set_crm_party_kind`, returning one ordered outcome per party ID.
+
 ## Visible data
 
 - The list shows, sorts and searches only the first 200 characters of each party’s display name.

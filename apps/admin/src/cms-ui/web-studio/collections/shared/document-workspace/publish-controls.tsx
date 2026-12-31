@@ -540,6 +540,12 @@ function ScopedPublishControls({
   const isLive = headState.head?.status === "live";
   const liveReleaseId = isLive ? (headState.head?.releaseId ?? null) : null;
 
+  const selectedReach = reach === "default" ? headState.orgDefaultReach : reach;
+
+  const oldLinksFollow =
+    headState.oldLinksCanFollow &&
+    (headState.head?.reach === "link_only" || selectedReach !== "link_only");
+
   const liveReleaseMoved =
     withdrawOpen &&
     confirmedReleaseId !== null &&
@@ -800,6 +806,13 @@ function ScopedPublishControls({
                 {docKind === "page"
                   ? "Publish the latest saved version of this page."
                   : "Publish the latest saved version of this menu."}
+                {docKind === "page" && isLive && headState.addressChanging ? (
+                  <span aria-live="polite" className="block">
+                    {oldLinksFollow
+                      ? "Old links will keep working automatically."
+                      : "Old links to this page will stop working."}
+                  </span>
+                ) : null}
               </DialogDescription>
             </DialogHeader>
             {formSection === undefined ? null : (

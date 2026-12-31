@@ -4236,16 +4236,13 @@ describe.skipIf(!ADMIN_URL)(
 
         await tx.query("savepoint m_when_high_risk");
         await tx.query(
+          "drop trigger parties_withdraw_site_releases on public.parties",
+        );
+        await tx.query(
           "update public.parties set security_level = 'restricted' where tenant_id = $1 and id = $2",
           [id.TA, partyId],
         );
-        await tx.query(
-          "update public.site_release_heads set status = 'live', withdrawal_cause = null, release_id = (select id from public.site_releases where tenant_id = $1 and doc_id = $2 order by published_at desc limit 1), path = $3 where tenant_id = $1 and doc_id = $2",
-          [id.TA, refDoc, `/${refSlug}`],
-        );
-        await tx.query(
-          "drop trigger parties_withdraw_site_releases on public.parties",
-        );
+        await expect(headStatus(refDoc)).resolves.toBe("live");
         await tx.query(
           `create trigger parties_withdraw_site_releases
              after update of security_level, do_not_publish on public.parties

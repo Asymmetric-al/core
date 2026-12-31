@@ -140,6 +140,7 @@ const DISPUTE = [
   "donation_id",
   "status",
   "amount_cents",
+  "gift_cents",
   "reserved_cents",
   "currency",
 ];

@@ -74,6 +74,9 @@ decision 1 (section 11.2) chose per-page release rows.
   11.3).
 - A changed path leaves no redirect and the old path returns 404; the reach
   default is held per tenant (ADR-0119 amendment of 2026-11-17).
+  **Owner decision, 28 December 2026.** Page trees and redirects may be built
+  now, in English only. This replaces the 17 November postponement for those
+  two features alone.
 - If the thin proof TP3 shows the proxy cannot carry admission, the public route
   blocks instead and awaits admission before any Suspense boundary.
 - Forging or replaying fulfilment, and admission before cached content under

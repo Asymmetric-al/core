@@ -95,6 +95,7 @@ async function signInForTenantSearch(
 const CRM_LOCAL_SURFACES = [
   {
     path: "/crm/notes",
+    tab: "",
     heading: "CRM Notes",
     emptyState: /No CRM notes/i,
     rows: [],
@@ -102,17 +103,11 @@ const CRM_LOCAL_SURFACES = [
   },
   {
     path: "/crm/relationships",
-    heading: "CRM Relationships",
-    emptyState: /Sam Ortiz/,
-    rows: [
-      {
-        recordId: "21000000-0000-0000-0000-000000000002",
-        recordKind: "missionary",
-        displayName: "Sam Ortiz",
-      },
-    ],
-    reason:
-      " (D-18, AL-2678: the seed's fixture worker Sam Ortiz holds a missionary record in the second organization, so its one relationship row is his, not the empty state)",
+    tab: "?tab=commitments",
+    heading: "CRM relationships",
+    emptyState: /No commitments/,
+    rows: [],
+    reason: " (commitments only)",
   },
 ] as const;
 
@@ -187,6 +182,7 @@ test.describe("CRM on the caller's session", () => {
       emptyState,
       heading,
       path,
+      tab,
       rows: expectedRows,
       reason,
     } of CRM_LOCAL_SURFACES) {
@@ -201,7 +197,7 @@ test.describe("CRM on the caller's session", () => {
             response.request().method() === "GET",
         );
 
-        await page.goto(`/${SECOND}${path}`);
+        await page.goto(`/${SECOND}${path}${tab}`);
         const reply = await rows;
         expect(reply.status()).toBe(200);
         expect(await reply.json()).toMatchObject({
@@ -477,6 +473,25 @@ async function seededOrganization() {
   return record;
 }
 
+async function seededPartyId(displayName: string) {
+  const owner = requireEnv();
+
+  const record = await withOwner(owner, async (db) => {
+    const { rows } = await db.query<{ id: string }>(
+      `select id from public.parties where tenant_id=$1 and display_name=$2`,
+      [DEMO, displayName],
+    );
+
+    return rows[0];
+  });
+
+  if (!record) {
+    throw new Error(`Expected seeded party ${displayName}`);
+  }
+
+  return record.id;
+}
+
 test("Cmd-K finds a misspelled record with the keyboard and resolves recents again", async ({
   page,
 }) => {
@@ -486,6 +501,7 @@ test("Cmd-K finds a misspelled record with the keyboard and resolves recents aga
   );
 
   const record = await seededOrganization();
+  const householdId = await seededPartyId("Oak Street Household");
 
   await signIn(page, SEEDED.owner.email, SEEDED_PASSWORD);
   await page.goto(`/${DEMO}/`);
@@ -544,9 +560,117 @@ test("Cmd-K finds a misspelled record with the keyboard and resolves recents aga
   await household.click();
   await expect(page).toHaveURL(
     (url) =>
-      url.pathname === `/${DEMO}/crm` &&
-      url.searchParams.get("q") === "Oak Street Household",
+      url.pathname === `/${DEMO}/crm/relationships` &&
+      url.searchParams.get("party") === householdId,
   );
+  await expect(
+    page.getByRole("heading", { level: 2, name: "Oak Street Household" }),
+  ).toBeVisible();
+});
+
+test("opening a record from the CRM list puts it first in Cmd-K recent records and a household opens its relationships", async ({
+  page,
+}) => {
+  test.skip(
+    test.info().project.name !== "auth-mail-admin",
+    "Real local admin sessions only.",
+  );
+
+  const householdId = await seededPartyId("Oak Street Household");
+
+  await signIn(page, SEEDED.owner.email, SEEDED_PASSWORD);
+  await page.goto(`/${DEMO}/crm`);
+
+  const records = page.getByRole("region", {
+    name: "CRM records",
+    exact: true,
+  });
+
+  const donorButtons = records.locator("button[data-grid-row-primary]");
+  await expect(donorButtons.first()).toBeVisible();
+
+  const firstDonorName = (
+    (await donorButtons.nth(0).getAttribute("title")) ?? ""
+  ).trim();
+
+  const secondDonorName = (
+    (await donorButtons.nth(1).getAttribute("title")) ?? ""
+  ).trim();
+
+  expect(firstDonorName).toBeTruthy();
+  expect(secondDonorName).toBeTruthy();
+  expect(secondDonorName).not.toBe(firstDonorName);
+
+  await donorButtons.nth(0).click();
+  await expect(
+    page.getByRole("button", { name: "Close CRM record details" }),
+  ).toBeVisible();
+  await expect(page).toHaveURL(
+    (url) => url.pathname === `/${DEMO}/crm` && url.searchParams.has("donor"),
+  );
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+
+  await donorButtons.nth(1).click();
+  await expect(
+    page.getByRole("button", { name: "Close CRM record details" }),
+  ).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+
+  const stored = await page.evaluate(() => {
+    const entries: string[] = [];
+
+    for (let index = 0; index < window.localStorage.length; index += 1) {
+      const key = window.localStorage.key(index);
+
+      if (key?.startsWith("asym.crm.recent::")) {
+        entries.push(window.localStorage.getItem(key) ?? "");
+      }
+    }
+
+    return entries;
+  });
+
+  expect(stored.length).toBeGreaterThan(0);
+
+  for (const raw of stored) {
+    expect(raw.toLowerCase()).not.toContain(firstDonorName.toLowerCase());
+    expect(raw.toLowerCase()).not.toContain(secondDonorName.toLowerCase());
+  }
+
+  const paletteButton = page.getByRole("button", {
+    name: "Search pages and records in Mission Control",
+  });
+
+  await waitForHydratedControl(paletteButton);
+  await paletteButton.click();
+
+  const recentGroup = page.getByRole("group", { name: "Recent records" });
+  await expect(recentGroup).toBeVisible();
+  await expect(recentGroup.getByRole("option").first()).toContainText(
+    secondDonorName,
+  );
+  await expect(recentGroup.getByRole("option").nth(1)).toContainText(
+    firstDonorName,
+  );
+
+  const input = page.getByRole("combobox", {
+    name: "Search Mission Control pages and records",
+  });
+
+  await input.fill("Oak Street");
+  const household = page.getByRole("option", { name: "Oak Street Household" });
+  await expect(household).toBeVisible();
+  await household.click();
+  await expect(page).toHaveURL(
+    (url) =>
+      url.pathname === `/${DEMO}/crm/relationships` &&
+      url.searchParams.get("party") === householdId,
+  );
+  await expect(
+    page.getByRole("heading", { level: 2, name: "Oak Street Household" }),
+  ).toBeVisible();
 });
 
 test("Cmd-K returns archives and omits merged recent IDs even with a protected survivor", async ({

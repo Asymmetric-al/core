@@ -1,3 +1,4 @@
+import type { PartyListRow } from "./crm-parties";
 import type {
   SharedContributionCorrectionState,
   SharedContributionPaymentStatus,
@@ -134,10 +135,13 @@ export interface CrmDonorDetailResponse {
     title: string | null;
     email: string | null;
     phone: string | null;
-    organization: string | null;
+    kind: PartyListRow["kind"];
+    orgType: PartyListRow["orgType"];
+    primaryOrganization: string | null;
     location: string | null;
     status: string | null;
-    type: string | null;
+    hasLogin: boolean;
+    detailsWithheld: boolean;
     profileId: string | null;
     /** The owner's name when the organization can supply it. */
     missionaryName?: string | null;

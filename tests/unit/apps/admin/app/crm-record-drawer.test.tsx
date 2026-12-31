@@ -196,7 +196,9 @@ function render(ui: React.ReactElement) {
 
 const contact = {
   id: "donor-theodore",
-  recordType: "individual",
+  recordType: "person" as const,
+  orgType: null,
+  detailsWithheld: false,
   displayName: "Theodore Lindqvist",
   title: "High school chemistry teacher",
   primaryOrganization: null,
@@ -278,10 +280,13 @@ function detailWith(
       title: contact.title,
       email: contact.email,
       phone: contact.phone,
-      organization: null,
+      primaryOrganization: null,
       location: contact.location,
       status: "active",
-      type: "individual",
+      kind: "person",
+      orgType: null,
+      detailsWithheld: false,
+      hasLogin: true,
       profileId: "user-1",
       ownerAssignmentId: null,
       notesPreview: null,
@@ -1395,23 +1400,33 @@ describe("CRM record drawer", () => {
     );
   });
 
-  it("says in the header when the record's type is not known (AL-3544)", () => {
-    const drawer = (recordType: string | null) => (
-      <QueryProvider>
-        <DetailDrawer
-          contact={{ ...contact, recordType }}
-          onClose={vi.fn<() => void>()}
-          onOpenGift={vi.fn<() => void>()}
-        />
-      </QueryProvider>
-    );
+  it.each([
+    [null, null, "Kind not known"],
+    ["person", null, "Person"],
+    ["org", null, "Type not known"],
+    ["org", "church", "Church"],
+    ["org", "daf_sponsor", "Donor-advised fund sponsor"],
+  ] as const)(
+    "labels the record like the lists for %s and %s",
+    (recordType, orgType, label) => {
+      render(
+        <QueryProvider>
+          <DetailDrawer
+            contact={{ ...contact, recordType, orgType }}
+            onClose={vi.fn<() => void>()}
+            onOpenGift={vi.fn<() => void>()}
+          />
+        </QueryProvider>,
+      );
 
-    const { rerender } = render(drawer(null));
-    expect(screen.getByText("Type not known")).toBeTruthy();
-    rerender(drawer("church"));
-    expect(screen.getByText("Church")).toBeTruthy();
-    expect(screen.queryByText("Type not known")).toBeNull();
-  });
+      expect(screen.getByText(label)).toBeTruthy();
+      expect(screen.queryByText("Individual")).toBeNull();
+
+      expect(screen.queryAllByText("Type not known")).toHaveLength(
+        label === "Type not known" ? 1 : 0,
+      );
+    },
+  );
 
   it("keeps the record title outside the scrolling notes and activity", () => {
     const dialog = within(renderDrawer());
@@ -1598,6 +1613,27 @@ describe("CRM record drawer", () => {
       return within(renderDrawer()).getByRole("alert");
     }
 
+    it("distinguishes two comparisons with the same names", () => {
+      const alert = renderDuplicateAlert({
+        duplicateWarnings: ["first", "second"].map((id) => ({
+          id,
+          candidateId: "donor-2",
+          candidateLabel: "Pat Partner",
+          confidence: null,
+          score: null,
+          reason: "Possible duplicate of Pat Partner",
+        })),
+      });
+
+      for (const [index, id] of ["first", "second"].entries()) {
+        expect(
+          within(alert).getByRole("link", {
+            name: `Possible duplicate of Pat Partner (comparison ${index + 1} of 2)`,
+          }),
+        ).toHaveProperty("pathname", `/crm/duplicates/${id}`);
+      }
+    });
+
     it("says in the warning, after the list, that more exist when the list is cut", () => {
       const alert = renderDuplicateAlert({ duplicateWarningsTruncated: true });
       const notice = within(alert).getByText(cutNotice);
@@ -1605,6 +1641,11 @@ describe("CRM record drawer", () => {
 
       expect(within(alert).getByText("Possible duplicate record")).toBeTruthy();
       expect(within(list).getAllByRole("listitem")).toHaveLength(1);
+      expect(
+        within(list).getByRole("link", {
+          name: "Possible duplicate of Pat Partner",
+        }),
+      ).toHaveProperty("pathname", "/crm/duplicates/candidate-1");
       expect(list.contains(notice)).toBe(false);
       expect(
         list.compareDocumentPosition(notice) & Node.DOCUMENT_POSITION_FOLLOWING,
@@ -1960,6 +2001,79 @@ describe("CRM record owner", () => {
       },
     };
   }
+
+  it("labels an organization's legal name only when the record supplies one", async () => {
+    const initial = detailWith();
+    const { dialog, showDetail } = await openWorkspace(initial);
+
+    const donor = {
+      ...initial.donor,
+      kind: "org" as const,
+      orgType: "church" as const,
+      title: null,
+    };
+
+    showDetail(
+      detailWith({
+        donor: { ...donor, primaryOrganization: "River Fellowship" },
+      }),
+      2000,
+    );
+    expect(within(dialog).getByText("Legal name")).toBeTruthy();
+    expect(within(dialog).getByText("River Fellowship")).toBeTruthy();
+
+    showDetail(detailWith({ donor }), 3000);
+    expect(dialog.textContent).not.toMatch(
+      /No title set|Legal name|River Fellowship/,
+    );
+  });
+
+  it.each(["Valley team", "Name withheld"])(
+    "refreshes the record and its properties with the list name %s",
+    async (name) => {
+      const initial = detailWith();
+      const { dialog, showDetail } = await openWorkspace(initial);
+
+      showDetail(
+        detailWith({
+          donor: {
+            ...initial.donor,
+            name,
+            email: null,
+            phone: null,
+            title: null,
+            location: null,
+            profileId: null,
+            detailsWithheld: true,
+            hasLogin: true,
+            status: "merged",
+            tags: [],
+          },
+        }),
+        2000,
+      );
+
+      expect(
+        within(dialog).getByRole("heading", { level: 2, name }),
+      ).toBeTruthy();
+      expect(within(dialog).getByText("Portal linked")).toBeTruthy();
+      expect(within(dialog).getByText("Merged")).toBeTruthy();
+      expect(
+        within(dialog).getByText(
+          /Contact details, title, photo, tags, notes, other activity and duplicate warnings are withheld/i,
+        ),
+      ).toBeTruthy();
+      expect(within(dialog).queryByText("No title set")).toBeNull();
+      expect(within(dialog).queryByText("Email")).toBeNull();
+      expect(within(dialog).queryByText("Tags")).toBeNull();
+      expect(dialog.textContent).not.toMatch(
+        /Theodore|Minneapolis|monthly-donor|555-0137/i,
+      );
+      expect(
+        within(dialog).queryByRole("textbox", { name: /email|phone|name/i }),
+      ).toBeNull();
+    },
+  );
 
   it.each(["worker-a", "worker-b"])(
     "shows one assignment and keeps the same name in gift support for %s",

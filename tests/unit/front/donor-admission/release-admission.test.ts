@@ -53,6 +53,7 @@ type RowOverrides = {
 };
 
 type ReleaseState = AdmissionState & {
+  oldAddress: Answer;
   calls: Call[];
   admit: (args: AdmissionArgs) => Answer | Promise<Answer>;
 };
@@ -66,6 +67,7 @@ const state = vi.hoisted((): ReleaseState => ({
   lookupClients: 0,
   offMode: false,
   answer: () => ({ data: [], error: null }),
+  oldAddress: { data: [], error: null },
   calls: [],
   admit: () => ({ data: [], error: null }),
 }));
@@ -101,6 +103,14 @@ vi.mock("@supabase/supabase-js", () => ({
           const answer = state.answer(host, state.lookups.length);
 
           return { abortSignal: () => Promise.resolve(answer) };
+        }
+
+        if (fn === "read_public_old_address") {
+          return {
+            setHeader: () => ({
+              abortSignal: () => Promise.resolve(state.oldAddress),
+            }),
+          };
         }
 
         if (fn !== "admit_public_request_v2") {
@@ -178,6 +188,7 @@ beforeEach(() => {
   stubSupabasePublicEnv();
   resetOnMode(state);
   state.calls = [];
+  state.oldAddress = { data: [], error: null };
   state.admit = knownAdmission;
   vi.stubEnv("PUBLIC_RELEASES_ENABLED", "true");
   vi.stubEnv("FRONT_STAMP_KEY", "test-site-chrome-signing-key-32b");
@@ -341,6 +352,117 @@ describe.each([
         expect(state.sessionReads, path).toBe(0);
       },
     );
+
+    describe("old addresses", () => {
+      const destination = {
+        path: "/about/team",
+        site_id: SITE_ID_A,
+        generation: GEN_A,
+      };
+
+      beforeEach(() => {
+        state.admit = refusedPageOfAdmittedName;
+        state.oldAddress = { data: [destination], error: null };
+      });
+
+      it.each(["GET", "HEAD"])(
+        "sends %s straight to the current page with ordered query parameters and no caching",
+        async (method) => {
+          const query =
+            "?via=a%20b&go=%2f&via=b+c&blank=&flag&next=https%3A%2F%2Fexample.com";
+
+          const response = await donorModule.proxy(
+            donorRequest(SITE_A, `/former/${query}`, {
+              method,
+              headers: { "x-forwarded-host": "other.example.org" },
+            }),
+          );
+
+          expect(response.status).toBe(308);
+          expect(response.headers.get("x-middleware-rewrite")).toBeNull();
+          const url = new URL(response.headers.get("location") ?? "");
+          expect(url.origin + url.pathname).toBe(`http://${SITE_A}/about/team`);
+          expect([...url.searchParams]).toEqual([
+            ...new URLSearchParams(query),
+          ]);
+          expect(response.headers.get("cache-control")).toBe(
+            "private, no-store",
+          );
+          expect(response.headers.get("set-cookie")).toBeNull();
+          expect(response.body).toBeNull();
+          expect(state.calls).toEqual(
+            ["admit_public_request_v2", "read_public_old_address"].map(
+              (fn) => ({ fn, args: { p_host: SITE_A, p_path: "/former" } }),
+            ),
+          );
+        },
+      );
+
+      it.each(["POST", "PUT", "PATCH", "DELETE", "OPTIONS"])(
+        "never looks for an old address for %s",
+        async (method) => {
+          const res = await donorModule.proxy(
+            donorRequest(SITE_A, "/former", { method }),
+          );
+
+          await expectRefused(res, method);
+          expect(state.calls).toHaveLength(1);
+        },
+      );
+
+      it.each(["/", "/former.rsc", "/former.segments/_tree.segment.rsc"])(
+        "never asks about the home page or a resolved transport at %s",
+        async (path) => {
+          const res = await donorModule.proxy(donorRequest(SITE_A, path));
+          expect(res.headers.get("location")).toBeNull();
+          expect(state.calls).toHaveLength(1);
+        },
+      );
+
+      it.each([
+        ["rsc", "1"],
+        ["sec-fetch-dest", "image"],
+        ["accept", "application/json"],
+        ["accept", "text/x-component"],
+        ["purpose", "prefetch"],
+        ["sec-purpose", "prefetch"],
+        ["next-router-prefetch", "1"],
+        ["next-router-segment-prefetch", "/_tree"],
+      ])("ignores %s: %s on a plain visit", async (name, value) => {
+        const response = await donorModule.proxy(
+          donorRequest(SITE_A, "/former", { headers: { [name]: value } }),
+        );
+
+        expect(response.status).toBe(308);
+        expect(response.headers.get("cache-control")).toBe("private, no-store");
+      });
+
+      it.each([
+        { data: null, error: { message: "unavailable" } },
+        { data: [destination, destination], error: null },
+        { data: [{ ...destination, site_id: FORGED }], error: null },
+        { data: [{ ...destination, generation: GEN_A + 1 }], error: null },
+        ...[
+          "/former",
+          "/",
+          "/login",
+          "/about#x",
+          "/about?next=1",
+          "//foreign.example",
+          "/a/../b",
+          "/about%2fteam",
+          "https://elsewhere.example",
+        ].map((path) => ({ data: [{ ...destination, path }], error: null })),
+      ])(
+        "gives no destination when the lookup fails or is inconsistent %#",
+        async (answer) => {
+          state.oldAddress = answer;
+          const res = await donorModule.proxy(donorRequest(SITE_A, "/former"));
+          await expectRefused(res, "unconfirmed", 503);
+          expect(state.calls).toHaveLength(2);
+        },
+      );
+    });
 
     it.each(["/missing", "/about-us/gone", "/give", "/missionaries"])(
       "%s, a page the name's live release does not hold, is rewritten to the Site's own not-found page, noindex and no-store, once the name's status is admitted",

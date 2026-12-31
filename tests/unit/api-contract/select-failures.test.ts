@@ -299,4 +299,23 @@ describe("verifySessionSelects", () => {
       expect.objectContaining({ file: lists, table: "site_releases" }),
     );
   });
+
+  it("sweeps the CRM person-record organization legal name read on the caller's session", () => {
+    const file = "packages/api/src/admin/crm/detail/person-record.ts";
+
+    const orgReads = apiSelects().filter(
+      (site) => site.file === file && site.table === "org_profiles",
+    );
+
+    expect(orgReads).toHaveLength(1);
+    expect(orgReads[0]?.select).toBe("legal_name");
+    expect(SESSION_READ_SELECTS).toContainEqual(
+      expect.objectContaining({
+        file,
+        table: "org_profiles",
+        match: "legal_name",
+        whole: true,
+      }),
+    );
+  });
 });

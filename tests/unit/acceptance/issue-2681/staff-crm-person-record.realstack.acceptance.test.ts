@@ -92,6 +92,7 @@ const document = z.looseObject({
       donation_id: z.string(),
       status: z.string(),
       amount_cents: z.number(),
+      gift_cents: z.number(),
       reserved_cents: z.number(),
       currency: z.string(),
     }),
@@ -826,8 +827,8 @@ describe.skipIf(!ADMIN_URL)(
           );
           await db.query(
             `INSERT INTO public.gift_disputes (tenant_id, donation_id, provider_account_ref, livemode,
-               payment_intent_id, dispute_id, amount_cents, currency, status, last_event_id, observed_at)
-             VALUES ($1, $2, $3, false, $4, 'dp_personrecord', 10000, 'usd', 'open', $5, now())`,
+               payment_intent_id, dispute_id, amount_cents, gift_cents, currency, status, last_event_id, observed_at)
+             VALUES ($1, $2, $3, false, $4, 'dp_personrecord', 10000, 6000, 'usd', 'open', $5, now())`,
             [A.tenant, gift.donation, A.account, gift.pi, event.id],
           );
 
@@ -855,7 +856,8 @@ describe.skipIf(!ADMIN_URL)(
                       donation_id: gift.donation,
                       status: "open",
                       amount_cents: 10_000,
-                      reserved_cents: 10_000,
+                      gift_cents: 6000,
+                      reserved_cents: 6000,
                       currency: "usd",
                     },
                   ]
@@ -893,8 +895,8 @@ describe.skipIf(!ADMIN_URL)(
           await role(db, null);
           await db.query(
             `INSERT INTO public.gift_disputes (tenant_id, donation_id, provider_account_ref, livemode,
-               payment_intent_id, dispute_id, amount_cents, currency, status, last_event_id, observed_at)
-             SELECT $1, $2, $3, false, $4, 'dp_' || made.status, 10000, 'usd', made.status, $5, now()
+               payment_intent_id, dispute_id, amount_cents, gift_cents, currency, status, last_event_id, observed_at)
+             SELECT $1, $2, $3, false, $4, 'dp_' || made.status, 10000, 10000, 'usd', made.status, $5, now()
                FROM unnest(ARRAY['warning', 'closed', 'open', 'lost', 'won']) AS made(status)`,
             [A.tenant, gift.donation, A.account, gift.pi, event.id],
           );
