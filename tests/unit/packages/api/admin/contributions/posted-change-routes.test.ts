@@ -672,7 +672,11 @@ test.each([
           ],
           feeCoverCents: 100,
         },
-        to: { label: "Fund a", purposes: [], feeCoverCents: 0 },
+        to: {
+          label: "Fund a",
+          purposes: [{ name: "Fund a", amountCents: 750 }],
+          feeCoverCents: 100,
+        },
       },
     });
     expect(reply.headers.get("cache-control")).toContain("no-store");
