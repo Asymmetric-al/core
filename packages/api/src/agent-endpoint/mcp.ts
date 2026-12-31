@@ -4,6 +4,7 @@ import {
   AGENT_ENDPOINT_PATH,
   AGENT_RESOURCE_PATHS,
 } from "@asym/auth/agent-paths";
+import { getBearerToken } from "@asym/auth/bearer";
 import type { Json } from "@asym/database/types";
 
 import { secretDigest } from "../agent-access/secrets";
@@ -46,11 +47,8 @@ interface Exchange {
   readonly current: boolean;
 }
 
-const BEARER = /^Bearer (?<token>\S+)$/i;
-
 function tokenOf(request: Request): string | null {
-  const token = BEARER.exec(request.headers.get("authorization") ?? "")?.groups
-    ?.token;
+  const token = getBearerToken(request);
 
   return token && secretDigest("access", token) ? token : null;
 }
