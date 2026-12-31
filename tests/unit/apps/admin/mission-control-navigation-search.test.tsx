@@ -579,6 +579,16 @@ test("debounces record lookups, cancels stale reads and remembers only scoped ID
               lifecycleStatus: "active",
               isRecent: false,
             },
+            {
+              id: "99999999-9999-4999-8999-999999999999",
+              donorId: null,
+              workerId: null,
+              canOpenList: true,
+              matchedBy: "name",
+              displayName: "Old Oak Household",
+              lifecycleStatus: "archived",
+              isRecent: false,
+            },
           ],
         },
       ],
@@ -688,9 +698,26 @@ test("debounces record lookups, cancels stale reads and remembers only scoped ID
   expect(matches.indexOf(promoted)).toBeLessThan(matches.indexOf(family));
   fireEvent.click(family);
   expect(navigate).toHaveBeenLastCalledWith(
-    `/crm?${new URLSearchParams({ q: familyPrefix })}`,
+    `/crm?${new URLSearchParams({
+      q: familyPrefix,
+      filter: JSON.stringify({ and: [] }),
+    })}`,
   );
   expect(localStorage.getItem(key)).toBe(JSON.stringify([otherId, id]));
+  const archivedSearch = await open();
+  fireEvent.change(archivedSearch, { target: { value: "jhon" } });
+
+  const archivedHousehold = await view.findByRole("option", {
+    name: /Old Oak Household.*Archived/,
+  });
+
+  fireEvent.click(archivedHousehold);
+  expect(navigate).toHaveBeenLastCalledWith(
+    `/crm?${new URLSearchParams({
+      q: "Old Oak Household",
+      filter: JSON.stringify({ and: [] }),
+    })}`,
+  );
   const aliasSearch = await open();
   fireEvent.change(aliasSearch, { target: { value: "orchid" } });
   fireEvent.click(await view.findByRole("option", { name: "Orchid Area" }));

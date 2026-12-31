@@ -193,7 +193,7 @@ test("uses party ids, opens by donor id and never renders a board or enriches th
   expect(open).toHaveBeenCalledExactlyOnceWith("donor-1");
 });
 
-test("links a household to relationships and a worker by assignment", async () => {
+test("links a worker by assignment and renders unlinked households without a broken relationships link", async () => {
   show([
     { ...partyRow, donorId: null, kind: "household" },
     {
@@ -206,13 +206,15 @@ test("links a household to relationships and a worker by assignment", async () =
     },
   ]);
   expect(
-    (
-      await screen.findByRole("link", { name: /Show relationships/ })
-    ).getAttribute("href"),
-  ).toBe("/crm/relationships?party=party-1");
-  expect(
-    screen.getByRole("link", { name: /Public alias/ }).getAttribute("href"),
+    (await screen.findByRole("link", { name: /Public alias/ })).getAttribute(
+      "href",
+    ),
   ).toBe("/workers/assignment");
+  expect(screen.getByText(partyRow.displayName)).toBeTruthy();
+  expect(screen.queryByRole("link", { name: /Show relationships/ })).toBeNull();
+  expect(
+    screen.queryByRole("link", { name: new RegExp(partyRow.displayName) }),
+  ).toBeNull();
 });
 
 test("shows a merged protected name and the same empty household as any unlinked person", async () => {
@@ -1054,6 +1056,7 @@ test("sends a protected row, name and actions to its safe destination on a table
       ...partyRow,
       id: "merged",
       donorId: null,
+      email: null,
       displayName: "Name withheld",
       tags: null,
       lifecycleStatus: "merged" as const,
@@ -1063,52 +1066,64 @@ test("sends a protected row, name and actions to its safe destination on a table
   for (const width of [1440, 390]) {
     vi.stubGlobal("innerWidth", width);
     show(records);
-    await screen.findByRole("link", { name: /Public alias/ });
+    const link = await screen.findByRole("link", { name: /Public alias/ });
+    expect(link.getAttribute("href")).toBe("/workers/job");
+    expect(link.title).toBe("Public alias");
 
-    for (const [name, action, path] of [
-      ["Public alias", "Open worker", "/workers/job"],
-      [
-        "Name withheld",
-        "Show relationships",
-        "/crm/relationships?party=merged",
-      ],
-    ] as const) {
-      const link = screen.getByRole("link", { name: new RegExp(name) });
-      expect(link.getAttribute("href")).toBe(path);
-      expect(link.title).toBe(name);
+    if (width === 1440) {
+      const row = link.closest("tr");
 
-      if (width === 1440) {
-        const row = link.closest("tr");
-
-        if (!row) {
-          throw new Error("Missing table row");
-        }
-
-        const cell = within(row).getAllByRole("cell")[1];
-
-        if (!cell) {
-          throw new Error("Missing table cell");
-        }
-
-        fireEvent.click(cell);
+      if (!row) {
+        throw new Error("Missing table row");
       }
 
-      expect(router.push.mock.lastCall?.[0]).toBe(
-        width === 1440 ? path : undefined,
-      );
-      router.push.mockClear();
-      fireEvent.click(
-        screen.getByRole("button", { name: `CRM actions for ${name}` }),
-      );
-      const item = await screen.findByRole("menuitem", { name: action });
-      expect(item.getAttribute("href")).toBe(path);
-      expect(
-        screen.queryByRole("menuitem", { name: "Open details" }),
-      ).toBeNull();
-      fireEvent.keyDown(item, { key: "Escape" });
-      await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
-      expect(open).not.toHaveBeenCalled();
+      const cell = within(row).getAllByRole("cell")[1];
+
+      if (!cell) {
+        throw new Error("Missing table cell");
+      }
+
+      fireEvent.click(cell);
     }
+
+    expect(router.push.mock.lastCall?.[0]).toBe(
+      width === 1440 ? "/workers/job" : undefined,
+    );
+    router.push.mockClear();
+    fireEvent.click(
+      screen.getByRole("button", { name: "CRM actions for Public alias" }),
+    );
+    const item = await screen.findByRole("menuitem", { name: "Open worker" });
+    expect(item.getAttribute("href")).toBe("/workers/job");
+    expect(screen.queryByRole("menuitem", { name: "Open details" })).toBeNull();
+    fireEvent.keyDown(item, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+    expect(open).not.toHaveBeenCalled();
+
+    const unlinked = screen.getByText("Name withheld");
+    expect(screen.queryByRole("link", { name: /Name withheld/ })).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "CRM actions for Name withheld" }),
+    ).toBeNull();
+
+    if (width === 1440) {
+      const unlinkedRow = unlinked.closest("tr");
+
+      if (!unlinkedRow) {
+        throw new Error("Missing unlinked table row");
+      }
+
+      const cell = within(unlinkedRow).getAllByRole("cell")[1];
+
+      if (!cell) {
+        throw new Error("Missing unlinked table cell");
+      }
+
+      fireEvent.click(cell);
+    }
+
+    expect(router.push).not.toHaveBeenCalled();
+    expect(open).not.toHaveBeenCalled();
 
     cleanup();
   }

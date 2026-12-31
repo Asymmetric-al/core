@@ -243,14 +243,10 @@ test.describe("CRM lists on the caller’s session", () => {
     ).toBeVisible();
     await expect(search(page)).toHaveAttribute("placeholder", "Household name");
     expect(await sameNavigation()).toBe(true);
+    await expect(list(page).getByRole("row").nth(1)).toBeVisible();
     await expect(
-      list(page)
-        .getByRole("link", { name: /Show relationships/ })
-        .first(),
-    ).toHaveAttribute(
-      "href",
-      new RegExp(`^/${DEMO}/crm/relationships[?]party=`),
-    );
+      list(page).getByRole("link", { name: /Show relationships/ }),
+    ).toHaveCount(0);
     await chooseList(page, "Tasks");
     expect(await sameNavigation()).toBe(true);
     await expect(page).toHaveURL(

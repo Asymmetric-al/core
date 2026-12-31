@@ -145,10 +145,8 @@ export function sortColumn(field: string) {
   return fields.find((column) => sortField(column) === field) ?? field;
 }
 
-export function partyHref(row: PartyListRow) {
-  return row.workerId
-    ? workersHref("all", row.workerId)
-    : `/crm/relationships?party=${encodeURIComponent(row.id)}`;
+export function partyHref(row: PartyListRow): string | null {
+  return row.workerId ? workersHref("all", row.workerId) : null;
 }
 
 type OpenParty = (row: PartyListRow) => void;
@@ -163,16 +161,10 @@ export function PartyIdentity({
   secondary?: string | null;
 }) {
   const name = row.displayName;
-  const action = row.workerId ? "Open worker" : "Show relationships";
+  const href = row.donorId ? null : partyHref(row);
 
-  return (
-    <DataGridRowPrimary
-      render={row.donorId ? undefined : <TenantLink href={partyHref(row)} />}
-      onClick={row.donorId ? () => onOpen(row) : undefined}
-      className="min-h-11 w-full"
-      title={name}
-    >
-      {row.donorId ? null : <span className="sr-only">{action} for </span>}
+  const identity = (
+    <>
       <Avatar aria-hidden="true" size="sm">
         <AvatarFallback>{crmInitials(name)}</AvatarFallback>
       </Avatar>
@@ -184,6 +176,29 @@ export function PartyIdentity({
           </span>
         ) : null}
       </span>
+    </>
+  );
+
+  if (!row.donorId && !href) {
+    return (
+      <div
+        className="flex min-h-11 w-full items-center gap-2 text-start"
+        title={name}
+      >
+        {identity}
+      </div>
+    );
+  }
+
+  return (
+    <DataGridRowPrimary
+      render={href ? <TenantLink href={href} /> : undefined}
+      onClick={row.donorId ? () => onOpen(row) : undefined}
+      className="min-h-11 w-full"
+      title={name}
+    >
+      {href ? <span className="sr-only">Open worker for </span> : null}
+      {identity}
     </DataGridRowPrimary>
   );
 }
@@ -195,6 +210,28 @@ export function PartyActions({
   row: PartyListRow;
   onOpen: OpenParty;
 }) {
+  const href = row.donorId ? null : partyHref(row);
+
+  if (!row.donorId && !href && !row.email) {
+    return null;
+  }
+
+  let primaryAction = null;
+
+  if (row.donorId) {
+    primaryAction = (
+      <DropdownMenuItem onClick={() => onOpen(row)}>
+        Open details
+      </DropdownMenuItem>
+    );
+  } else if (href) {
+    primaryAction = (
+      <DropdownMenuItem render={<TenantLink href={href} />}>
+        Open worker
+      </DropdownMenuItem>
+    );
+  }
+
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
@@ -212,15 +249,7 @@ export function PartyActions({
       <DropdownMenuContent align="end">
         <DropdownMenuGroup>
           <DropdownMenuLabel>Actions</DropdownMenuLabel>
-          {row.donorId ? (
-            <DropdownMenuItem onClick={() => onOpen(row)}>
-              Open details
-            </DropdownMenuItem>
-          ) : (
-            <DropdownMenuItem render={<TenantLink href={partyHref(row)} />}>
-              {row.workerId ? "Open worker" : "Show relationships"}
-            </DropdownMenuItem>
-          )}
+          {primaryAction}
           {row.email ? (
             <DropdownMenuItem
               onClick={() => {

@@ -250,7 +250,10 @@ function recordHref(record: CrmSearchRecord) {
     return "";
   }
 
-  return `/crm?${new URLSearchParams({ q: crmSearchPrefix(record.displayName.trim()) })}`;
+  return `/crm?${new URLSearchParams({
+    q: crmSearchPrefix(record.displayName.trim()),
+    filter: JSON.stringify({ and: [] }),
+  })}`;
 }
 
 function recordCommand(record: CrmSearchRecord, kind: CrmSearchGroup["kind"]) {

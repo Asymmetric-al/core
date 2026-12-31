@@ -386,7 +386,11 @@ export function PartyGrid({
     if (row.donorId) {
       onOpen(row.donorId);
     } else {
-      router.push(partyHref(row));
+      const href = partyHref(row);
+
+      if (href) {
+        router.push(href);
+      }
     }
   });
 
