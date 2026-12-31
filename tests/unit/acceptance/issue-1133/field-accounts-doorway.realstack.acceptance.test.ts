@@ -1,3 +1,4 @@
+import { filesFrom } from "./field-files";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import path from "node:path";
@@ -54,6 +55,7 @@ const MIGRATIONS = path.resolve(
 const MIGRATION = "20270313036000_al1134_field_accounts_doorway.sql";
 
 const LATER_MIGRATIONS = [
+  ...filesFrom("20270357366785_al1144_live_balance.sql").toReversed(),
   "20270357366768_al1184_expense_program.sql",
   path.basename(migration("_al2983_finance_approvals")),
   "20270357366687_al1140_field_account_occurrences.sql",

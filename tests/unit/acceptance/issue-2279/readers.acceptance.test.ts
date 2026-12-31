@@ -5,8 +5,6 @@ import { expect, test } from "vitest";
 const readers = {
   "apps/admin/app/(app)/contributions/contribution-detail-overlay.tsx: organization":
     "Contribution details still present the donor organization.",
-  "apps/admin/app/(app)/crm/types.ts: organization, type":
-    "Mission Control builds the previous CRM record shape.",
   "packages/api/src/admin/contribution-operations/detail-read-model.ts: organization, organization":
     "Contribution operations still use the recorded donor label and details.",
   "packages/api/src/admin/contribution-operations/operations.ts: organization, organization":
@@ -23,8 +21,6 @@ const readers = {
     "Staff giving reports use the saved donor label.",
   "packages/database/types/database.ts: organization, spouse, type":
     "The compatibility interface describes the stored donor row.",
-  "packages/api/src/admin/crm/detail/service.ts: organization, organization, organization, organization, type":
-    "CRM detail and merge candidates still use organization labels.",
   "packages/api/src/admin/crm/model.ts: organization, type":
     "CRM grid rows still display both legacy fields.",
   "packages/api/src/admin/crm/service.ts: crm_donor_rows.*, crm_donor_text_page.*, crm_donors_list.*, organization, organization, search_crm_donors.*, type, type":

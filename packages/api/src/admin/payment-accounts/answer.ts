@@ -1,4 +1,10 @@
+import { codePointCount } from "@asym/lib/cms/public-menu";
 import { z } from "zod";
+
+import {
+  CARD_FEE_CHOICES,
+  CARD_RATE_BOUNDS_BPS,
+} from "../../donate/fee-policy";
 
 export const PAYMENT_BINDING_STATUSES = [
   "pending",
@@ -40,9 +46,18 @@ const legalEntity = z.object({
   currency: z.string(),
   tax_id: z.string().nullable(),
   tax_time_zone: z.string().nullable(),
+  missionary_statement: z.string().nullable().optional(),
+  missionary_statement_version: z.int().min(0).optional(),
+  missionary_statement_withheld: z.boolean().optional(),
   currentBinding: currentBinding.nullable(),
   bindings: z.array(binding),
   openIntent: openIntent.nullable(),
+});
+
+export const cardFeeSettingSchema = z.object({
+  choice: z.enum(CARD_FEE_CHOICES),
+  rateBps: z.int().min(CARD_RATE_BOUNDS_BPS.min).max(CARD_RATE_BOUNDS_BPS.max),
+  revision: z.int().min(0),
 });
 
 export const paymentAccountsAnswerSchema = z.object({
@@ -50,6 +65,7 @@ export const paymentAccountsAnswerSchema = z.object({
   livemode: z.boolean(),
   configured: z.boolean(),
   liveModeRefused: z.boolean(),
+  cardFee: cardFeeSettingSchema,
   legalEntities: z.array(legalEntity),
   requestId: z.string(),
 });
@@ -139,6 +155,37 @@ export const paymentTaxTimeZoneAnswerSchema = z.object({
   requestId: z.string(),
 });
 
+export const MISSIONARY_STATEMENT_LIMIT = 500;
+
+const VISIBLE =
+  /[^\s\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}\u2800\u{13441}\u{13442}\u{1D159}]/u;
+
+export const missionaryStatementOf = (typed: string) =>
+  VISIBLE.test(typed) ? typed.replaceAll(/\r\n?/gu, "\n").trim() : "";
+
+export const statementLength = (typed: string) =>
+  codePointCount(missionaryStatementOf(typed));
+
+export const paymentMissionaryStatementAnswerSchema = z.object({
+  result: z.object({
+    tenant_id: z.string(),
+    legal_entity_id: z.string(),
+    missionary_statement: z.string().nullable(),
+    missionary_statement_version: z.int().min(0),
+    changed: z.boolean(),
+  }),
+  requestId: z.string(),
+});
+
+export const paymentCardFeeAnswerSchema = z.object({
+  result: cardFeeSettingSchema.extend({ changed: z.boolean() }),
+  requestId: z.string(),
+});
+
+export type CardFeeSetting = z.infer<typeof cardFeeSettingSchema>;
+
+export type PaymentCardFeeAnswer = z.infer<typeof paymentCardFeeAnswerSchema>;
+
 export type PaymentAccountsAnswer = z.infer<typeof paymentAccountsAnswerSchema>;
 
 export type PaymentOnboardingAnswer = z.infer<
@@ -149,6 +196,10 @@ export type PaymentOnboardingIntent = z.infer<
   typeof paymentOnboardingIntentSchema
 >;
 
+export type PaymentMissionaryStatementAnswer = z.infer<
+  typeof paymentMissionaryStatementAnswerSchema
+>;
+
 export type PaymentTaxIdAnswer = z.infer<typeof paymentTaxIdAnswerSchema>;
 
 export type PaymentTaxTimeZoneAnswer = z.infer<
@@ -156,5 +207,25 @@ export type PaymentTaxTimeZoneAnswer = z.infer<
 >;
 
 export type PaymentLegalEntity = z.infer<typeof legalEntity>;
+
+export type SavedMissionaryStatement = {
+  text: string | null;
+  version: number;
+  withheld: boolean;
+};
+
+export function savedMissionaryStatement(
+  entity: PaymentLegalEntity,
+): SavedMissionaryStatement | null {
+  const {
+    missionary_statement: text,
+    missionary_statement_version: version,
+    missionary_statement_withheld: withheld = false,
+  } = entity;
+
+  return text === undefined || version === undefined
+    ? null
+    : { text, version, withheld };
+}
 
 export type PaymentBindingStatus = (typeof PAYMENT_BINDING_STATUSES)[number];

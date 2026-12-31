@@ -15,6 +15,7 @@ const adminClient = {
 async function databaseRequests(
   compare?: (signal: AbortSignal | null | undefined) => void,
   monthlyDue: JsonObject[] = [],
+  gifts: string[] = [],
 ) {
   vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://schedule.example.test");
   vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "offline-workflow-fixture");
@@ -50,6 +51,16 @@ async function databaseRequests(
         compare(init.signal);
 
         return Response.json({ ok: true }, { statusText: "OK" });
+      }
+
+      if (!compare && name === "due_field_account_gifts") {
+        return Response.json(gifts.map((gift_id) => ({ gift_id })));
+      }
+
+      if (!compare && name === "settle_due_field_account_gift") {
+        return args.p_gift_id === gifts[0]
+          ? Response.json({ message: "unavailable" }, { status: 400 })
+          : Response.json({ outcome: "settled" });
       }
 
       if (!compare && name === "money_due_work") {
@@ -113,15 +124,443 @@ describe("AL-2681 PR 2a: the money schedule, one step-free function on the */30 
 
     const called = adminClient.rpc.mock.calls.map((c) => c[0]);
 
-    expect(called.filter((name) => name !== "recurring_due_work")).toEqual([
-      "purge_intake_attempts",
-      "money_due_work",
-    ]);
-    expect(called).toHaveLength(3);
+    expect(
+      called.filter(
+        (name) =>
+          name !== "recurring_due_work" && name !== "due_field_account_gifts",
+      ),
+    ).toEqual(["purge_intake_attempts", "money_due_work"]);
+    expect(called).toHaveLength(4);
+    expect(called).toContain("due_field_account_gifts");
     expect(called).toContain("recurring_due_work");
     expect(adminClient.from).not.toHaveBeenCalled();
     expect(from).not.toHaveBeenCalled();
     expect(result.parts.every((p) => p.status === "idle")).toBe(true);
+  });
+
+  it("retries only stored gift IDs, continues after a failed call and preserves Giving's result", async () => {
+    const gifts = [ACCOUNT_ROW, "66666666-6666-4666-8666-666666666666"];
+    await databaseRequests(undefined, [], gifts);
+
+    const { moneyScheduleHandler } =
+      await import("../../../../../packages/api/src/workflows/functions/money-schedule");
+
+    const result = z
+      .object({ parts: z.array(z.object({ status: z.string() })) })
+      .parse(await moneyScheduleHandler({ step: {} }));
+
+    expect(
+      adminClient.rpc.mock.calls.filter(
+        ([name]) => name === "settle_due_field_account_gift",
+      ),
+    ).toStrictEqual(
+      gifts.map((id) => ["settle_due_field_account_gift", { p_gift_id: id }]),
+    );
+    expect(result.parts.every((part) => part.status === "idle")).toBe(true);
+    expect(JSON.stringify(result)).not.toContain(ACCOUNT_ROW);
+  });
+
+  it("counts and logs settlement error outcomes by count alone, without gift or donor details (AL-1144)", async () => {
+    const first = "77777777-7777-4777-8777-777777777771";
+    const second = "77777777-7777-4777-8777-777777777772";
+    const third = "77777777-7777-4777-8777-777777777773";
+    const queue = [first, second, third];
+
+    vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://schedule.example.test");
+    vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "offline-workflow-fixture");
+
+    const errorLog = vi.spyOn(console, "error").mockImplementation(() => {});
+
+    vi.stubGlobal(
+      "fetch",
+      checkedFetch(async (input, init) => {
+        const { pathname } = new URL(
+          input instanceof Request ? input.url : input,
+        );
+
+        const args = z
+          .record(z.string(), z.json())
+          .parse(await new Response(init?.body).json());
+
+        switch (pathname) {
+          case "/rest/v1/rpc/purge_intake_attempts":
+          case "/rest/v1/rpc/money_due_work":
+          case "/rest/v1/rpc/recurring_due_work": {
+            return Response.json([]);
+          }
+
+          case "/rest/v1/rpc/due_field_account_gifts": {
+            return Response.json(queue.map((gift_id) => ({ gift_id })));
+          }
+
+          case "/rest/v1/rpc/settle_due_field_account_gift": {
+            const id = z.string().parse(args.p_gift_id);
+            const idx = queue.indexOf(id);
+
+            if (idx !== -1) {
+              queue.splice(idx, 1);
+            }
+
+            return Response.json({
+              outcome: id === second ? "settled" : "error",
+            });
+          }
+
+          default: {
+            throw new Error(`Unexpected money RPC ${pathname}`);
+          }
+        }
+      }),
+    );
+
+    const { moneyScheduleHandler } =
+      await import("../../../../../packages/api/src/workflows/functions/money-schedule");
+
+    await moneyScheduleHandler({ step: {} });
+
+    expect(errorLog).toHaveBeenCalledWith(
+      "[money-schedule] field_account_retry_failed",
+      { failures: 2 },
+    );
+
+    const logged = JSON.stringify(errorLog.mock.calls);
+
+    expect(logged).not.toContain(first);
+    expect(logged).not.toContain(second);
+    expect(logged).not.toContain(third);
+  });
+
+  it("drains multiple pages within the budget while keeping per-organization turns and stopping on repeats or deadline (AL-1144)", async () => {
+    vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://schedule.example.test");
+    vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "offline-workflow-fixture");
+
+    let now = 0;
+    vi.spyOn(performance, "now").mockImplementation(() => now);
+    const errorLog = vi.spyOn(console, "error").mockImplementation(() => {});
+
+    const orgA = Array.from(
+      { length: 120 },
+      (_, n) => `aaaaaaaa-aaaa-4aaa-8aaa-${String(n).padStart(12, "0")}`,
+    );
+
+    const orgB = Array.from(
+      { length: 120 },
+      (_, n) => `bbbbbbbb-bbbb-4bbb-8bbb-${String(n).padStart(12, "0")}`,
+    );
+
+    const busy = "cccccccc-cccc-4ccc-8ccc-000000000001";
+    const settled: string[] = [];
+    let scans = 0;
+
+    const interleaved = () => {
+      const out: string[] = [];
+      const max = Math.max(orgA.length, orgB.length);
+
+      for (let i = 0; i < max; i += 1) {
+        const a = orgA[i];
+
+        if (a) {
+          out.push(a);
+        }
+
+        const b = orgB[i];
+
+        if (b) {
+          out.push(b);
+        }
+      }
+
+      out.push(busy);
+
+      return out.slice(0, 100);
+    };
+
+    vi.stubGlobal(
+      "fetch",
+      checkedFetch(async (input, init) => {
+        const { pathname } = new URL(
+          input instanceof Request ? input.url : input,
+        );
+
+        const args = z
+          .record(z.string(), z.json())
+          .parse(await new Response(init?.body).json());
+
+        switch (pathname) {
+          case "/rest/v1/rpc/purge_intake_attempts":
+          case "/rest/v1/rpc/money_due_work":
+          case "/rest/v1/rpc/recurring_due_work": {
+            return Response.json([]);
+          }
+
+          case "/rest/v1/rpc/due_field_account_gifts": {
+            scans += 1;
+
+            return Response.json(interleaved().map((gift_id) => ({ gift_id })));
+          }
+
+          case "/rest/v1/rpc/settle_due_field_account_gift": {
+            const id = z.string().parse(args.p_gift_id);
+            now += 10;
+            settled.push(id);
+
+            if (id === busy) {
+              return Response.json({ outcome: "link_busy" });
+            }
+
+            const aIdx = orgA.indexOf(id);
+
+            if (aIdx !== -1) {
+              orgA.splice(aIdx, 1);
+            }
+
+            const bIdx = orgB.indexOf(id);
+
+            if (bIdx !== -1) {
+              orgB.splice(bIdx, 1);
+            }
+
+            return Response.json({ outcome: "settled" });
+          }
+
+          default: {
+            throw new Error(`Unexpected money RPC ${pathname}`);
+          }
+        }
+      }),
+    );
+
+    const { moneyScheduleHandler } =
+      await import("../../../../../packages/api/src/workflows/functions/money-schedule");
+
+    await moneyScheduleHandler({ step: {} });
+
+    expect(orgA).toHaveLength(0);
+    expect(orgB).toHaveLength(0);
+    expect(settled).toHaveLength(241);
+    expect(scans).toBe(4);
+    expect(settled.slice(0, 6)).toEqual([
+      "aaaaaaaa-aaaa-4aaa-8aaa-000000000000",
+      "bbbbbbbb-bbbb-4bbb-8bbb-000000000000",
+      "aaaaaaaa-aaaa-4aaa-8aaa-000000000001",
+      "bbbbbbbb-bbbb-4bbb-8bbb-000000000001",
+      "aaaaaaaa-aaaa-4aaa-8aaa-000000000002",
+      "bbbbbbbb-bbbb-4bbb-8bbb-000000000002",
+    ]);
+    expect(settled.slice(100, 104)).toEqual([
+      "aaaaaaaa-aaaa-4aaa-8aaa-000000000050",
+      "bbbbbbbb-bbbb-4bbb-8bbb-000000000050",
+      "aaaaaaaa-aaaa-4aaa-8aaa-000000000051",
+      "bbbbbbbb-bbbb-4bbb-8bbb-000000000051",
+    ]);
+    expect(errorLog).not.toHaveBeenCalled();
+  });
+
+  it("stops cleanly when the five-second recovery budget expires and still logs prior error outcomes (AL-1144)", async () => {
+    vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://schedule.example.test");
+    vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "offline-workflow-fixture");
+
+    let now = 0;
+    vi.spyOn(performance, "now").mockImplementation(() => now);
+    const errorLog = vi.spyOn(console, "error").mockImplementation(() => {});
+
+    const waiting = Array.from(
+      { length: 200 },
+      (_, n) => `dddddddd-dddd-4ddd-8ddd-${String(n).padStart(12, "0")}`,
+    );
+
+    let tried = 0;
+
+    vi.stubGlobal(
+      "fetch",
+      checkedFetch(async (input, init) => {
+        const { pathname } = new URL(
+          input instanceof Request ? input.url : input,
+        );
+
+        const args = z
+          .record(z.string(), z.json())
+          .parse(await new Response(init?.body).json());
+
+        switch (pathname) {
+          case "/rest/v1/rpc/purge_intake_attempts":
+          case "/rest/v1/rpc/money_due_work":
+          case "/rest/v1/rpc/recurring_due_work": {
+            return Response.json([]);
+          }
+
+          case "/rest/v1/rpc/due_field_account_gifts": {
+            return Response.json(
+              waiting.slice(0, 100).map((gift_id) => ({ gift_id })),
+            );
+          }
+
+          case "/rest/v1/rpc/settle_due_field_account_gift": {
+            const id = z.string().parse(args.p_gift_id);
+            const idx = waiting.indexOf(id);
+
+            if (idx !== -1) {
+              waiting.splice(idx, 1);
+            }
+
+            tried += 1;
+            now += 40;
+
+            return Response.json({
+              outcome: tried === 1 ? "error" : "settled",
+            });
+          }
+
+          default: {
+            throw new Error(`Unexpected money RPC ${pathname}`);
+          }
+        }
+      }),
+    );
+
+    const { moneyScheduleHandler } =
+      await import("../../../../../packages/api/src/workflows/functions/money-schedule");
+
+    await moneyScheduleHandler({ step: {} });
+
+    expect(tried).toBe(125);
+    expect(errorLog).toHaveBeenCalledWith(
+      "[money-schedule] field_account_retry_failed",
+      { failures: 1 },
+    );
+    expect(errorLog).not.toHaveBeenCalledWith(
+      "[money-schedule] field_account_recovery_unfinished",
+    );
+  });
+
+  describe("when the recovery of gifts ends early (AL-1144)", () => {
+    const page = ["eeeeeeee-eeee-4eee-8eee-000000000001", ACCOUNT_ROW];
+
+    async function recoveryLog(
+      answer: (call: {
+        readonly scan: boolean;
+        readonly nth: number;
+        readonly runOut: () => Promise<Response>;
+      }) => Response | Promise<Response>,
+    ) {
+      vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://schedule.example.test");
+      vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "offline-workflow-fixture");
+
+      let now = 0;
+      vi.spyOn(performance, "now").mockImplementation(() => now);
+      const errorLog = vi.spyOn(console, "error").mockImplementation(() => {});
+      const calls = { scan: 0, settle: 0 };
+
+      vi.stubGlobal(
+        "fetch",
+        checkedFetch(async (input) => {
+          const { pathname } = new URL(
+            input instanceof Request ? input.url : input,
+          );
+
+          const scan = pathname === "/rest/v1/rpc/due_field_account_gifts";
+
+          if (
+            !scan &&
+            pathname !== "/rest/v1/rpc/settle_due_field_account_gift"
+          ) {
+            return Response.json([]);
+          }
+
+          const kind = scan ? "scan" : "settle";
+          calls[kind] += 1;
+          now = 4980;
+
+          return await answer({
+            scan,
+            nth: calls[kind],
+            runOut: async () => {
+              await new Promise((resolve) => {
+                setTimeout(resolve, 120);
+              });
+
+              return Response.json(null);
+            },
+          });
+        }),
+      );
+
+      const { moneyScheduleHandler } =
+        await import("../../../../../packages/api/src/workflows/functions/money-schedule");
+
+      await moneyScheduleHandler({ step: {} });
+
+      return errorLog.mock.calls;
+    }
+
+    const listed = (ids: string[]) =>
+      Response.json(ids.map((gift_id) => ({ gift_id })));
+
+    const failed = () => Response.json({ outcome: "error" });
+
+    it("still reports the failed gifts when the time ends inside a gift", async () => {
+      await expect(
+        recoveryLog(({ scan, nth, runOut }) => {
+          if (scan) {
+            return listed(page);
+          }
+
+          return nth === 1 ? failed() : runOut();
+        }),
+      ).resolves.toEqual([
+        ["[money-schedule] field_account_retry_failed", { failures: 1 }],
+      ]);
+    });
+
+    it("still reports the failed gifts when the time ends inside a later list", async () => {
+      await expect(
+        recoveryLog(({ scan, nth, runOut }) => {
+          if (!scan) {
+            return failed();
+          }
+
+          return nth === 1 ? listed(page) : runOut();
+        }),
+      ).resolves.toEqual([
+        ["[money-schedule] field_account_retry_failed", { failures: 2 }],
+      ]);
+    });
+
+    it("reports nothing when the time ends inside a gift and none failed", async () => {
+      await expect(
+        recoveryLog(({ scan, nth, runOut }) => {
+          if (scan) {
+            return listed(page);
+          }
+
+          return nth === 1 ? Response.json({ outcome: "settled" }) : runOut();
+        }),
+      ).resolves.toEqual([]);
+    });
+
+    it("reports a list that fails together with the gifts that failed before it", async () => {
+      await expect(
+        recoveryLog(({ scan, nth }) => {
+          if (!scan) {
+            return failed();
+          }
+
+          return nth === 1
+            ? listed(page)
+            : Response.json({ message: "unavailable" }, { status: 400 });
+        }),
+      ).resolves.toEqual([
+        ["[money-schedule] field_account_recovery_unfinished", { failures: 2 }],
+      ]);
+    });
+
+    it("reports a run whose whole time went by without one answered gift", async () => {
+      await expect(
+        recoveryLog(({ scan, runOut }) => (scan ? listed(page) : runOut())),
+      ).resolves.toEqual([
+        ["[money-schedule] field_account_recovery_unfinished", { failures: 0 }],
+      ]);
+    });
   });
 
   it("its default runner without a Stripe key asks for the monthly requests that are due, fails by name when there is one, and sends none (AL-2671 FR-149)", async () => {
@@ -173,6 +612,7 @@ describe("AL-2671 FR-33: the scheduled function gives posting its own time", () 
             return Response.json(null);
           }
 
+          case "/rest/v1/rpc/due_field_account_gifts":
           case "/rest/v1/rpc/recurring_due_work": {
             return Response.json([]);
           }

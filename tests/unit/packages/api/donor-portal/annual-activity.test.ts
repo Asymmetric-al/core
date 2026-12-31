@@ -203,6 +203,38 @@ describe("annual giving activity download", () => {
     expect(h.send).not.toHaveBeenCalled();
   });
 
+  it("keeps the original fund amount and processing fee separate after a refund", async () => {
+    h.order.mockResolvedValue({
+      data: [
+        {
+          page_number: 1,
+          gift_count: 1,
+          donor_name: "Avery Donor",
+          donor_email: null,
+          gifts: [
+            {
+              ...gift(0),
+              source: "posted",
+              gross: 10_330,
+              refunded: 1033,
+              purposes: [{ name: "Water", gross: 10_000 }],
+              fee_cover: 330,
+            },
+          ],
+        },
+      ],
+      count: 1,
+      error: null,
+    });
+
+    const body = await (await download()).text();
+
+    expect(body.split("\n")).toContain(
+      "2024-01-04\tgift-0\tWater $100.00; Processing fee $3.30\tUSD\t$103.30\t$10.33\tPosted gift",
+    );
+    expect(body.split("\n")).toContain("USD\t$103.30\t$10.33");
+  });
+
   it("writes each purpose of a split gift with its own amount, in the gift's currency, and leaves other gifts as they were", async () => {
     const row = (
       id: string,
@@ -270,7 +302,7 @@ describe("annual giving activity download", () => {
     expect(cells.map((cell) => [cell[1], cell[2], cell[4]])).toEqual([
       [
         "usd",
-        "Water $49.99; Jordan Hale $50.01; Processing costs $3.30",
+        "Water $49.99; Jordan Hale $50.01; Processing fee $3.30",
         "$103.30",
       ],
       ["jpy", "Water ¥1,200; Relief ¥1,800", "¥3,000"],

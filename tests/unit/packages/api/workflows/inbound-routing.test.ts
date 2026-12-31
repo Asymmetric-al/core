@@ -58,6 +58,10 @@ interface RoutingTables {
     inbox_id: string;
     is_active: boolean;
   }[];
+  answered?:
+    | { inbox: string | null }
+    | { error: { code: string; message: string } };
+  unreadable?: "email_inbound_messages" | "support_conversations";
 }
 
 function createRoutingClientMock(tables: RoutingTables) {
@@ -112,6 +116,13 @@ function createRoutingClientMock(tables: RoutingTables) {
     const own = params.get("tenant_id") === `eq.${TENANT_ID}`;
 
     if (request.method === "GET" && own) {
+      if (table === tables.unreadable) {
+        return Response.json(
+          { code: "57014", message: "statement timeout" },
+          { status: 400 },
+        );
+      }
+
       switch (table) {
         case "email_inbound_messages": {
           return Response.json(
@@ -159,6 +170,22 @@ function createRoutingClientMock(tables: RoutingTables) {
       });
     }
 
+    if (
+      request.method === "POST" &&
+      table === "rpc/inbound_email_answered_inbox"
+    ) {
+      z.strictObject({
+        p_expected_tenant_id: z.literal(TENANT_ID),
+        p_inbound_email_id: z.literal(ROW_ID),
+      }).parse(await request.json());
+
+      const answered = tables.answered ?? { inbox: null };
+
+      return "error" in answered
+        ? Response.json(answered.error, { status: 400 })
+        : Response.json(answered.inbox);
+    }
+
     throw new Error(`Unexpected routing call ${request.method} ${url}`);
   });
   const client = createFakeSupabaseClient(transport);
@@ -187,10 +214,7 @@ describe("inbound route decision (#295)", () => {
   });
 
   it("routes thread replies into the existing conversation inbox", async () => {
-    const mock = createRoutingClientMock({
-      threadParent: { conversation_id: "conv-1" },
-      conversationInbox: { inbox_id: "inbox-2" },
-    });
+    const mock = createRoutingClientMock({ answered: { inbox: "inbox-2" } });
 
     const decision = await resolveInboundRouteDecision(
       mock.client,
@@ -318,6 +342,153 @@ describe("inbound route decision (#295)", () => {
       candidateInboxIds: ["inbox-a", "inbox-b"],
     });
   });
+});
+
+describe("an answer to a reply that Support sent (#1743)", () => {
+  const OURS = "<reply-1@mail.example.test>";
+  const THEIRS = "<m1@example.com>";
+  const inboxes = [{ id: "inbox-1", inbound_address: "help@one.org" }];
+
+  const moved = {
+    threadParent: { conversation_id: "conv-1" },
+    conversationInbox: { inbox_id: "inbox-2" },
+  };
+
+  it.each<[string, Partial<InboundEmailRow>]>([
+    ["it answers that reply", { in_reply_to_header: OURS }],
+    ["it only refers to it", { references_headers: [OURS] }],
+  ])(
+    "goes to the inbox its conversation is in now when %s",
+    async (_how, answering) => {
+      const mock = createRoutingClientMock({
+        inboxes,
+        answered: { inbox: "inbox-9" },
+      });
+
+      await expect(
+        resolveInboundRouteDecision(mock.client, inboundRow(answering)),
+      ).resolves.toEqual({
+        kind: "inbox",
+        inboxId: "inbox-9",
+        source: "thread_reply",
+      });
+    },
+  );
+
+  it.each<[string, NonNullable<RoutingTables["answered"]>]>([
+    ["names no single conversation", { inbox: null }],
+    [
+      "meets a database that cannot say yet",
+      { error: { code: "PGRST202", message: "no such function" } },
+    ],
+  ])("goes by its address when it %s", async (_when, answered) => {
+    const mock = createRoutingClientMock({ inboxes, answered });
+
+    await expect(
+      resolveInboundRouteDecision(
+        mock.client,
+        inboundRow({ in_reply_to_header: OURS }),
+      ),
+    ).resolves.toEqual({
+      kind: "inbox",
+      inboxId: "inbox-1",
+      source: "inbox_address",
+    });
+  });
+
+  it.each<[string, NonNullable<RoutingTables["answered"]>, object]>([
+    [
+      "its address when it names another conversation too",
+      { inbox: null },
+      { inboxId: "inbox-1", source: "inbox_address" },
+    ],
+    [
+      "that message's conversation while the database cannot say yet",
+      { error: { code: "PGRST202", message: "no such function" } },
+      { inboxId: "inbox-2", source: "thread_reply" },
+    ],
+  ])(
+    "goes by %s when it answers a message that Support received",
+    async (_what, answered, route) => {
+      const mock = createRoutingClientMock({
+        inboxes,
+        threadParent: { conversation_id: "conv-1" },
+        conversationInbox: { inbox_id: "inbox-2" },
+        answered,
+      });
+
+      await expect(
+        resolveInboundRouteDecision(
+          mock.client,
+          inboundRow({
+            in_reply_to_header: "<m1@example.com>",
+            references_headers: [OURS, "<m1@example.com>"],
+          }),
+        ),
+      ).resolves.toEqual({ kind: "inbox", ...route });
+    },
+  );
+
+  it("waits for staff when it names no single conversation and no inbox has its address", async () => {
+    const mock = createRoutingClientMock({
+      ...moved,
+      answered: { inbox: null },
+    });
+
+    await expect(
+      resolveInboundRouteDecision(
+        mock.client,
+        inboundRow({ in_reply_to_header: THEIRS }),
+      ),
+    ).resolves.toEqual({
+      kind: "review",
+      reason: "no_route",
+      candidateInboxIds: [],
+    });
+  });
+
+  it.each([
+    ["57014", "statement timeout"],
+    ["42883", "function does not exist"],
+    ["42501", "permission denied"],
+  ])(
+    "goes nowhere while its conversation cannot be looked up (%s, %s)",
+    async (code, message) => {
+      const mock = createRoutingClientMock({
+        inboxes,
+        ...moved,
+        answered: { error: { code, message } },
+      });
+
+      await expect(
+        resolveInboundRouteDecision(
+          mock.client,
+          inboundRow({ in_reply_to_header: THEIRS }),
+        ),
+      ).rejects.toThrow(`inbound_route_thread_lookup_failed: ${message}`);
+    },
+  );
+
+  it.each(["email_inbound_messages", "support_conversations"] as const)(
+    "goes nowhere while the database cannot say yet and %s cannot be read",
+    async (unreadable) => {
+      const mock = createRoutingClientMock({
+        inboxes,
+        ...moved,
+        answered: { error: { code: "PGRST202", message: "no such function" } },
+        unreadable,
+      });
+
+      await expect(
+        resolveInboundRouteDecision(
+          mock.client,
+          inboundRow({ in_reply_to_header: THEIRS }),
+        ),
+      ).rejects.toThrow(
+        "inbound_route_thread_lookup_failed: statement timeout",
+      );
+    },
+  );
 });
 
 describe("routing review replay (#295)", () => {

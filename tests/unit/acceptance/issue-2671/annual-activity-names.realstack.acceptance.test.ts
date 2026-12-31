@@ -1223,6 +1223,11 @@ describe.skipIf(!ADMIN_URL)(
               item.gross = 800;
             }
 
+            if (item.id === feeCovered.id) {
+              item.purposes = [{ name: "Relief fund", gross: 1000 }];
+              item.fee_cover = 50;
+            }
+
             if (item.id === imported.id) {
               item.purposes = [
                 { name: "Field partner", gross: 8000 },
@@ -1267,7 +1272,7 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(
           current,
-          "D-18, AL-2681, FR-139, FR-140: today's definition matches 20270150010000 on every viewer, year, and gift except applying dispute_reversal (-400) on imported and amount_correction (900 -> 800) on corrected, naming each purpose of a split gift with its amount, and saying No fund for a gift without one",
+          "D-18, AL-2681, FR-139, FR-140: today's definition matches 20270150010000 on every viewer, year, and gift except applying dispute_reversal (-400) on imported and amount_correction (900 -> 800) on corrected, naming each purpose of a split gift with its amount, separating the processing fee, and saying No fund for a gift without one",
         ).toEqual(expectedCurrent);
       }));
   },

@@ -233,11 +233,11 @@ describe.skipIf(!ADMIN_URL)(
         }
       });
 
-      it("intake accepts fees from zero through five percent of the donor's lines plus 100 cents, including the card quote, and refuses a cent outside either bound (plan 221)", () => {
+      it("intake accepts fees from zero through six percent of the donor's lines plus 100 cents, including the card quote, and refuses a cent outside either bound (plan 221)", () => {
         const judged = gifts.filter((g) =>
           within(
             g.owed,
-            "the fee cover is negative or above five percent of the donor's lines plus 100 cents",
+            "the fee cover is negative or above six percent of the donor's lines plus 100 cents",
           ),
         );
 
@@ -274,9 +274,9 @@ describe.skipIf(!ADMIN_URL)(
         )) {
           expect(
             owed.broken,
-            `${c.label}: the card quote ${c.fee} is within five percent of the lines plus 100 cents`,
+            `${c.label}: the card quote ${c.fee} is within six percent of the lines plus 100 cents`,
           ).not.toContain(
-            "the fee cover is negative or above five percent of the donor's lines plus 100 cents",
+            "the fee cover is negative or above six percent of the donor's lines plus 100 cents",
           );
         }
       });

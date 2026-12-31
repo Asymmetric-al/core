@@ -38,6 +38,8 @@ const entity = {
   currency: "usd",
   tax_id: null,
   tax_time_zone: null,
+  missionary_statement: null,
+  missionary_statement_version: 0,
   currentBinding: null,
   bindings: [],
   openIntent: null,
@@ -48,6 +50,7 @@ const accounts = (legalEntities: unknown[]) => ({
   livemode: false,
   configured: true,
   liveModeRefused: false,
+  cardFee: { choice: "optional_opt_out", rateBps: 290, revision: 0 },
   legalEntities,
   requestId: "request-1",
 });

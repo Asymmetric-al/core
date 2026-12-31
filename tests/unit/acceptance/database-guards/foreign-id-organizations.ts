@@ -682,9 +682,19 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
       held_as: "own",
       reason: `${marker} decided these terms`,
     }),
+    "private.field_account_gift_work": ({ rows }) => ({
+      posted_gift_id: rows.get("public.posted_gifts")?.id,
+      reason: "needs_opening",
+      last_error_code: null,
+      attempts: 0,
+    }),
     "private.field_account_coverage": ({ rows }) => ({
       source_kind: "line",
       source_id: rows.get("public.posted_gift_lines")?.id,
+    }),
+    "private.missionary_gift_statements": ({ marker }) => ({
+      version: 1,
+      statement: `${marker} tells givers this`,
     }),
     "private.accounting_native_decisions": ({ marker }) => ({
       outcome: "approved",
@@ -780,6 +790,14 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
       conversation_id: `${marker}-before-handover`,
       intake_id: null,
     }),
+    "private.support_reply_drafts": ({ marker, staff: actor }) => ({
+      user_id: actor.user,
+      body: JSON.stringify({ type: "doc", note: `${marker} draft` }),
+    }),
+    "private.support_reply_sends": ({ staff: actor }) => ({
+      user_id: actor.user,
+      reopened_at: null,
+    }),
     "private.posted_refund_reservations": () => ({ state: "released" }),
     "private.field_support_participant_ends": () => ({
       ends_at: "2026-02-01T00:00:00Z",
@@ -787,6 +805,10 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
     }),
     "private.field_support_participants": () => ({
       starts_at: "2026-01-01T00:00:00Z",
+    }),
+    "private.field_support_update_choices": () => ({
+      version: 1,
+      effective_at: "2026-01-01T00:00:00Z",
     }),
     "private.file_holds": ({ marker }) => ({
       kind: "statement",
@@ -1195,6 +1217,13 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
       user_id: donor.user,
     }),
     "public.donor_merge_audit": () => ({ merged_donor_id: randomUUID() }),
+    "public.donor_merge_candidates": ({ rows }) => ({
+      existing_donor_id: rows.get("public.donors")?.id,
+      incoming_donor_id: rows.get("duplicate partner donor")?.id,
+      confidence: "possible",
+      status: "open",
+      signals: JSON.stringify(["people_search", "same_phone"]),
+    }),
     "public.donor_merge_redirects": () => ({ merged_donor_id: randomUUID() }),
     "public.eve_action_approvals": ({ marker }) => ({ target_key: marker }),
     "public.eve_admin_memory_entries": ({ marker, operator }) => ({
@@ -1609,6 +1638,13 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
       from_address: `${marker.toLowerCase()}-from@example.test`,
     }),
     "public.support_teams": ({ marker }) => ({ initials: marker.slice(0, 2) }),
+    "public.tenant_fee_cover_config": ({ year }) => ({
+      method: "card",
+      enabled: true,
+      rate_bps: 220,
+      mode: "optional_opt_in",
+      revision: year,
+    }),
     "private.processor_payouts": ({ rows, marker, cents }) => ({
       settlement_account_id: rows.get("private.settlement_accounts")?.id,
       payout_id: `po_${marker}`,
@@ -1749,6 +1785,26 @@ const NAMED_ROWS: [string, string, (organization: Organization) => Row][] = [
     }),
   ],
   ["standing legal hold", "public.imports_migration_legal_holds", ministryHold],
+  [
+    "duplicate partner party",
+    "public.parties",
+    ({ marker }) => ({
+      display_name: `${marker} duplicate partner`,
+      party_kind: "person",
+      party_kind_source: "staff",
+      security_level: "standard",
+      security_level_source: "manual",
+    }),
+  ],
+  [
+    "duplicate partner donor",
+    "public.donors",
+    ({ rows, marker }) => ({
+      party_id: rows.get("duplicate partner party")?.id,
+      name: `${marker} duplicate partner`,
+      type: "individual",
+    }),
+  ],
   ["missionary photo", "public.media_assets", image],
   ["donor photo", "public.media_assets", image],
   ["approved photo", "public.media_assets", image],
@@ -2777,6 +2833,16 @@ async function seedOrganization(
   }
 
   await insertNamed(LATE_ROWS);
+  const formerPath = `/${marker.toLowerCase()}-former`;
+
+  await db.query(
+    `INSERT INTO private.site_page_addresses (tenant_id, site_id, locale, path_key, path, page_id, reach, left_at)
+      SELECT tenant_id, site_id, locale, sha256(convert_to($1,'UTF8')), $1, doc_id, reach, published_at
+        FROM public.site_releases WHERE id = $2`,
+    [formerPath, seededRow(organization, "public.site_releases").id],
+  );
+
+  organization.rows.set("former address", { path: formerPath });
   await uploadFile(db, organization, "bank file to import");
   await uploadFile(db, organization, "case file to add");
   await readImportFile(db, organization);

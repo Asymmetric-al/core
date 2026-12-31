@@ -1,9 +1,11 @@
 "use client";
 
 import {
+  missionaryStatementOf,
   paymentAccountsAnswerSchema,
   paymentOnboardingReceiptSchema,
   paymentTaxIdAnswerSchema,
+  savedMissionaryStatement,
 } from "@asym/api/admin/payment-accounts/answer";
 import type {
   PaymentAccountsAnswer,
@@ -59,7 +61,11 @@ import { toast } from "sonner";
 
 import { isObjectValue, runDetached } from "../../_lib/route-guards";
 
+import { CardFeeForm } from "./card-fee-form";
+import type { CardFeeDraft } from "./card-fee-form";
 import { LastCompared } from "./last-compared";
+import { MissionaryStatementForm } from "./missionary-statement-form";
+import type { StatementDraft } from "./missionary-statement-form";
 import { TaxTimeZoneForm } from "./tax-time-zone-form";
 
 import {
@@ -89,7 +95,9 @@ const UNREAD_ACCOUNTS = unreadAnswer("Payment accounts");
 const UNKNOWN_ONBOARDING =
   "Stripe onboarding may have started, but its answer couldn’t be read. What is stored is being read again: check it before you try again.";
 
-type HeldAct = "onboarding" | "taxId" | "taxTimeZone";
+type HeldAct = "onboarding" | "taxId" | "taxTimeZone" | "missionaryStatement";
+
+const CARD_FEE_HELD = "cardFee";
 
 type TaxIdError = {
   field: "taxId" | "reason" | "form";
@@ -380,6 +388,12 @@ export default function PaymentAccountsPage() {
     {},
   );
 
+  const [statements, setStatements] = useState<Record<string, StatementDraft>>(
+    {},
+  );
+
+  const [cardFeeDraft, setCardFeeDraft] = useState<CardFeeDraft | null>(null);
+
   const [savingTaxIds, setSavingTaxIds] = useState<ReadonlySet<string>>(
     () => new Set(),
   );
@@ -395,6 +409,7 @@ export default function PaymentAccountsPage() {
   const scope = useDocumentScope();
   const tenantId = useRef(scope?.tenantId);
   const unconfirmedTaxTimeZones = useRef<Record<string, ZoneDraft>>({});
+  const unconfirmedCardFee = useRef<CardFeeDraft | null>(null);
 
   const onboardingNotice = useSyncExternalStore(
     subscribeLocationSearch,
@@ -416,6 +431,9 @@ export default function PaymentAccountsPage() {
     setTaxIdErrors({});
     setTaxTimeZones({});
     unconfirmedTaxTimeZones.current = {};
+    setStatements({});
+    setCardFeeDraft(null);
+    unconfirmedCardFee.current = null;
   }, []);
 
   const writeAccount: typeof writeRoute = async (send, ...options) => {
@@ -494,7 +512,10 @@ export default function PaymentAccountsPage() {
     const seq = ++readSeq.current;
     const result = await fetchPaymentAccounts();
 
-    return { applied: applyAccountsResult(seq, result) };
+    return {
+      applied: applyAccountsResult(seq, result),
+      data: result.ok ? result.data : undefined,
+    };
   };
 
   const dropZoneDrafts = (
@@ -509,13 +530,55 @@ export default function PaymentAccountsPage() {
     );
   };
 
+  const dropStatementDrafts = (
+    entityIds: string[],
+    sent: Readonly<Record<string, StatementDraft>>,
+  ) => {
+    setStatements((prev) =>
+      without(
+        prev,
+        entityIds.filter((id) => prev[id] === sent[id]),
+      ),
+    );
+  };
+
+  const showSavedBesideDrafts = (
+    entityIds: string[],
+    read: PaymentAccountsAnswer | undefined,
+  ) => {
+    for (const entity of read?.legalEntities ?? []) {
+      const saved = savedMissionaryStatement(entity);
+
+      if (saved && entityIds.includes(entity.id)) {
+        setStatements((prev) => {
+          const draft = prev[entity.id];
+
+          if (!draft) {
+            return prev;
+          }
+
+          return missionaryStatementOf(draft.text) === (saved.text ?? "")
+            ? without(prev, [entity.id])
+            : { ...prev, [entity.id]: { ...draft, besideSaved: true } };
+        });
+      }
+    }
+  };
+
+  const dropCardFeeDraft = (sent: CardFeeDraft | null) => {
+    setCardFeeDraft((prev) => (prev === sent ? null : prev));
+  };
+
   const reread = useRereadAfterUnknown(
     ACCOUNTS_KEY,
     {
       refetch: () =>
-        readAccounts().then(({ applied }) => ({ isSuccess: applied })),
+        readAccounts().then(({ applied, data }) => ({
+          isSuccess: applied,
+          data,
+        })),
     },
-    (things) => {
+    (things, read) => {
       const released = things
         .filter((thing) => thing.startsWith("taxId:"))
         .map((thing) => thing.slice("taxId:".length));
@@ -535,6 +598,19 @@ export default function PaymentAccountsPage() {
       const sentZones = { ...unconfirmedTaxTimeZones.current };
       unconfirmedTaxTimeZones.current = without(sentZones, releasedZones);
       dropZoneDrafts(releasedZones, sentZones);
+
+      showSavedBesideDrafts(
+        things
+          .filter((thing) => thing.startsWith("missionaryStatement:"))
+          .map((thing) => thing.slice("missionaryStatement:".length)),
+        read,
+      );
+
+      if (things.includes(CARD_FEE_HELD)) {
+        const sentCardFee = unconfirmedCardFee.current;
+        unconfirmedCardFee.current = null;
+        dropCardFeeDraft(sentCardFee);
+      }
     },
   );
 
@@ -580,6 +656,8 @@ export default function PaymentAccountsPage() {
     setTaxIdErrors({});
     setMissingOnboardingReasons(new Set());
     setTaxTimeZones({});
+    setStatements({});
+    setCardFeeDraft(null);
     reread.readAgain();
   };
 
@@ -786,7 +864,13 @@ export default function PaymentAccountsPage() {
       </Alert>
     );
   } else {
-    const { configured, livemode, legalEntities: entities } = accounts.data;
+    const {
+      cardFee,
+      configured,
+      livemode,
+      legalEntities: entities,
+    } = accounts.data;
+
     contentSection = (
       <>
         {accounts.status === "refreshing" ? (
@@ -844,6 +928,26 @@ export default function PaymentAccountsPage() {
           payments are screened or blocked.
         </p>
 
+        <CardFeeForm
+          setting={cardFee}
+          draft={readOnly ? null : cardFeeDraft}
+          readOnly={readOnly}
+          write={writeAccount}
+          held={reread.held(CARD_FEE_HELD)}
+          onDraftChange={setCardFeeDraft}
+          onStoredChange={async (sent) => {
+            const { applied } = await readAccounts();
+
+            if (applied) {
+              dropCardFeeDraft(sent);
+            }
+          }}
+          onUnknown={(error) => {
+            unconfirmedCardFee.current = cardFeeDraft;
+            reread.afterWriteError(error, CARD_FEE_HELD);
+          }}
+        />
+
         {entities.length === 0 ? (
           <Card>
             <CardHeader>
@@ -865,6 +969,7 @@ export default function PaymentAccountsPage() {
               const actionLabel = onboardingActionLabel(current, intent);
               const inputId = `onboard-reason-${entity.id}`;
               const continuation = onboardingContinuation(entity);
+              const statement = savedMissionaryStatement(entity);
               const onboardingErrorId = `${inputId}-error`;
               const missingReason = missingOnboardingReasons.has(entity.id);
               const taxIdInputId = `tax-id-${entity.id}`;
@@ -1113,6 +1218,47 @@ export default function PaymentAccountsPage() {
                         );
                       }}
                     />
+
+                    {statement ? (
+                      <MissionaryStatementForm
+                        legalEntityId={entity.id}
+                        organization={entity.legal_name}
+                        saved={statement}
+                        draft={
+                          readOnly ? null : (statements[entity.id] ?? null)
+                        }
+                        readOnly={readOnly}
+                        write={writeAccount}
+                        held={isHeld("missionaryStatement", entity.id)}
+                        onDraftChange={(draft) =>
+                          setStatements((prev) =>
+                            draft
+                              ? { ...prev, [entity.id]: draft }
+                              : without(prev, [entity.id]),
+                          )
+                        }
+                        onSaved={async () => {
+                          const { applied } = await readAccounts();
+
+                          if (applied) {
+                            dropStatementDrafts([entity.id], statements);
+                          }
+                        }}
+                        onTaken={async () => {
+                          const { applied, data } = await readAccounts();
+
+                          if (applied) {
+                            showSavedBesideDrafts([entity.id], data);
+                          }
+                        }}
+                        onUnknown={(error) => {
+                          reread.afterWriteError(
+                            error,
+                            heldKey("missionaryStatement", entity.id),
+                          );
+                        }}
+                      />
+                    ) : null}
 
                     {canStartOnboarding ? (
                       <Field data-invalid={missingReason || undefined}>

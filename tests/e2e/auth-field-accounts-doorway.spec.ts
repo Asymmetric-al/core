@@ -1,328 +1,50 @@
 import { randomUUID } from "node:crypto";
 
-import { AxeBuilder } from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
-import type { Browser, Locator, Page } from "@playwright/test";
 
-import { authMailPorts } from "../../scripts/e2e/auth-mail-ports.mjs";
-import { readAuthMailEnv, warmUpRoutes } from "./helpers/auth-mail";
+import { warmUpRoutes } from "./helpers/auth-mail";
+import {
+  API,
+  EXPENSE_PROGRAM,
+  NOT_STARTED,
+  OWN_NOT_STARTED,
+  OWN_SUPPORT,
+  PEOPLE,
+  PUBLICATION,
+  SUPPORT_ASSIGNMENTS,
+  SUPPORT_SOURCES,
+  SUPPORT_UPDATES,
+  UNCHANGED,
+  addWorker,
+  capture,
+  confirmIdentity,
+  demoEntityName,
+  env,
+  expectFitsAndAccessible,
+  missionaryURL,
+  missionaryView,
+  openMissionary,
+  publishDemoEntity,
+  rejectPartialTime,
+  removeSupportAssignments,
+  removeWorker,
+  signInPerson,
+  tabTo,
+  warmUpSignedIn,
+} from "./helpers/field-accounts-doorway";
 import {
   createPerson,
   deletePerson,
   DEMO,
-  signIn,
-  withOwner,
 } from "./helpers/request-scope-reads";
 import type { Person } from "./helpers/request-scope-reads";
 
-const env = readAuthMailEnv();
 const runTag = randomUUID().slice(0, 6);
-const screenshots = process.env.E2E_FIELD_ACCOUNTS_SCREENSHOT_DIR;
-const API = "/api/admin/field-accounts";
-const SUPPORT_ASSIGNMENTS = `${API}/support-assignments`;
-const PEOPLE = `${API}/people`;
-const OWN_SUPPORT = "/api/missionary/support";
-const missionaryURL = `http://localhost:${authMailPorts().missionary}`;
-const OWN_NOT_STARTED = "Your support account hasn’t started yet";
-
-const UNCHANGED =
-  "Responsibilities and notification preferences stay the same.";
-
-const SUPPORT_SOURCES = `${API}/support-sources`;
-const EXPENSE_PROGRAM = `${API}/expense-program`;
-
-const TABLES = [
-  "expense_program_versions",
-  "field_support_participant_ends",
-  "field_support_participants",
-  "field_support_sources",
-  "field_accounts",
-  "field_support_assignments",
-  "field_account_assessment_policies",
-  "field_account_default_currencies",
-];
-
-const NOT_STARTED = "Field Accounts haven’t started yet";
 let finance: Person | null = null;
 let development: Person | null = null;
 let missionary: Person | null = null;
 let outsider: Person | null = null;
 const workerId = randomUUID();
-
-async function signInPerson(page: Page, person: Person | null) {
-  if (!person) {
-    throw new Error("Expected the Field Accounts fixture person");
-  }
-
-  await signIn(page, person.email, person.password);
-}
-
-async function confirmIdentity(page: Page, person: Person | null) {
-  const prompt = page.getByRole("dialog", { name: "Confirm your identity" });
-  await expect(prompt.getByLabel("Current password")).toBeFocused();
-  await page.keyboard.type(person?.password ?? "");
-  await page.keyboard.press("Enter");
-
-  const done = page
-    .getByRole("dialog", { name: "Identity confirmed" })
-    .getByRole("button", { name: "Done" });
-
-  await expect(done).toBeVisible();
-  await page.keyboard.press("Tab");
-  await expect(done).toBeFocused();
-  await page.keyboard.press("Enter");
-  await expect(done).toBeHidden();
-}
-
-async function rejectPartialTime(
-  form: Locator,
-  label: "Starts" | "Ends",
-  submit: Locator,
-) {
-  const field = form.getByLabel(label);
-
-  const incomplete = () =>
-    field.evaluate((input: HTMLInputElement) => input.validity.badInput);
-
-  await field.press("1");
-  await expect(field).toHaveValue("");
-  expect(await incomplete()).toBe(true);
-  await submit.press("Enter");
-  await expect(
-    form.getByRole("link", {
-      name: "Enter a complete date and time or clear the field.",
-    }),
-  ).toBeVisible();
-  await expect(field).toHaveAttribute("aria-invalid", "true");
-  await field.press("Backspace");
-  await expect(field).toHaveValue("");
-  expect(await incomplete()).toBe(false);
-  await submit.focus();
-}
-
-async function capture(page: Page, name: string) {
-  if (screenshots) {
-    await page.screenshot({
-      path: `${screenshots}/${name}.png`,
-      fullPage: true,
-    });
-  }
-}
-
-async function demoEntityName() {
-  if (!env) {
-    throw new Error("The Field Accounts journey needs the local stack");
-  }
-
-  return await withOwner(env, async (db) => {
-    const { rows } = await db.query<{ name: string }>(
-      "select coalesce(nullif(btrim(legal_name), ''), name) as name from public.legal_entities where tenant_id = $1",
-      [DEMO],
-    );
-
-    expect(rows).toHaveLength(1);
-
-    return rows[0]?.name ?? "";
-  });
-}
-
-async function removeSupportAssignments() {
-  if (!env?.dbUrl) {
-    return;
-  }
-
-  await withOwner(env, async (db) => {
-    await db.query("begin");
-    await db.query(
-      "delete from authz.assignment_support_grants where tenant_id = $1",
-      [DEMO],
-    );
-
-    for (const table of TABLES) {
-      await db.query(
-        `alter table private.${table} disable trigger ${table}_no_mutate`,
-      );
-      await db.query(`delete from private.${table} where tenant_id = $1`, [
-        DEMO,
-      ]);
-      await db.query(
-        `alter table private.${table} enable always trigger ${table}_no_mutate`,
-      );
-    }
-
-    await db.query("commit");
-  });
-}
-
-async function addWorker(person: Person) {
-  if (!env) {
-    throw new Error("The Field Accounts journey needs the local stack");
-  }
-
-  await withOwner(env, async (db) => {
-    await db.query("begin");
-    await db.query(
-      `with party as (
-         insert into public.parties (id, tenant_id, display_name)
-         values ($1, $2, $4) returning id)
-       insert into public.missionaries (id, tenant_id, profile_id, location, legal_entity_id, party_id)
-       select $1, tenant_id, $3, 'Lisbon', id, (select id from party)
-         from public.legal_entities where tenant_id = $2`,
-      [workerId, DEMO, person.userId, person.name],
-    );
-    await db.query(
-      `insert into public.account_links (tenant_id, user_id, party_id, linked_via)
-       values ($1, $2, $3, 'profile_backfill')`,
-      [DEMO, person.userId, workerId],
-    );
-    await db.query("commit");
-  });
-}
-
-async function removeWorker() {
-  if (!env?.dbUrl) {
-    return;
-  }
-
-  await withOwner(env, async (db) => {
-    await db.query("delete from public.account_links where party_id = $1", [
-      workerId,
-    ]);
-    await db.query("delete from public.missionaries where id = $1", [workerId]);
-    await db.query("delete from public.parties where id = $1", [workerId]);
-  });
-}
-
-async function warmUpSignedIn(
-  browser: Browser,
-  baseURL: string,
-  person: Person,
-  paths: readonly string[],
-) {
-  const context = await browser.newContext({ baseURL });
-
-  try {
-    const login = await context.newPage();
-    await signInPerson(login, person);
-    await login.close();
-
-    const page = await context.newPage();
-
-    for (const path of paths) {
-      await page.goto(path, { timeout: 300_000 });
-    }
-  } finally {
-    await context.close();
-  }
-}
-
-async function tabTo(page: Page, target: Locator) {
-  for (let step = 0; step < 60; step += 1) {
-    if (await target.evaluate((node) => node === document.activeElement)) {
-      return;
-    }
-
-    await page.keyboard.press("Tab");
-  }
-
-  await expect(target).toBeFocused();
-}
-
-async function missionaryView(page: Page, address: string) {
-  const [answer, route] = await Promise.all(
-    [`/${DEMO}/${address}`, `/api/missionary/${address}`].map(async (path) => {
-      const response = await page.request.get(`${missionaryURL}${path}`, {
-        maxRedirects: 0,
-      });
-
-      return { status: response.status(), body: await response.text() };
-    }),
-  );
-
-  await page.goto(`/${DEMO}/${address}`);
-  await expect(
-    page.getByRole("heading", { name: "Page not found" }),
-  ).toBeVisible();
-
-  const title = await page.title();
-  const content = await page.getByRole("main").textContent();
-
-  await page.goto(`/${DEMO}`);
-  await expect(
-    page.getByRole("link", { name: "Partners", exact: true }),
-  ).toBeVisible();
-
-  return {
-    status: answer?.status,
-    trace: /expenses?[ _-]?(?:program|claim)|reviewer/iu.test(
-      answer?.body ?? "",
-    ),
-    route: {
-      ...route,
-      body: route?.body
-        .replaceAll(address, "address")
-        .replaceAll(/__next_r=\\?"[\w-]+\\?"/gu, "__next_r"),
-    },
-    title,
-    content,
-    menu: await page
-      .getByRole("navigation")
-      .getByRole("link")
-      .allTextContents(),
-  };
-}
-
-async function openMissionary(browser: Browser, person: Person | null) {
-  const context = await browser.newContext({
-    baseURL: missionaryURL,
-    viewport: { width: 1280, height: 900 },
-    reducedMotion: "reduce",
-  });
-
-  const page = await context.newPage();
-  await signInPerson(page, person);
-
-  return page;
-}
-
-async function expectFitsAndAccessible(page: Page, scope = "main") {
-  expect(
-    await page.evaluate(
-      () =>
-        document.documentElement.scrollWidth -
-        document.documentElement.clientWidth,
-    ),
-  ).toBeLessThanOrEqual(0);
-
-  const cutOff = await page
-    .locator("main [data-slot=alert-title]")
-    .evaluateAll((titles) =>
-      titles
-        .filter((title) => title.scrollHeight > title.clientHeight)
-        .map((title) => title.textContent),
-    );
-
-  expect(cutOff).toEqual([]);
-
-  const window = page.viewportSize() ?? { width: 1280, height: 900 };
-
-  const pageHeight = await page.evaluate(
-    () => document.documentElement.scrollHeight,
-  );
-
-  await page.setViewportSize({
-    width: window.width,
-    height: Math.max(window.height, pageHeight),
-  });
-
-  const { violations } = await new AxeBuilder({ page })
-    .include(scope)
-    .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
-    .analyze();
-
-  await page.setViewportSize(window);
-  expect(violations).toEqual([]);
-}
 
 test.describe("AL-1134, AL-1136, AL-1137, AL-1144 and AL-1184: the Field Accounts doorway in Mission Control", () => {
   test.describe.configure({ mode: "serial" });
@@ -352,7 +74,7 @@ test.describe("AL-1134, AL-1136, AL-1137, AL-1144 and AL-1184: the Field Account
     outsider = await createPerson(env, `outside-${runTag}`, [
       { role: "missionary", tenantId: DEMO },
     ]);
-    await addWorker(missionary);
+    await addWorker(workerId, missionary);
     await removeSupportAssignments();
     await warmUpRoutes(baseURL, [
       "/login",
@@ -361,8 +83,10 @@ test.describe("AL-1134, AL-1136, AL-1137, AL-1144 and AL-1184: the Field Account
       API,
       SUPPORT_ASSIGNMENTS,
       PEOPLE,
+      SUPPORT_UPDATES,
       SUPPORT_SOURCES,
       EXPENSE_PROGRAM,
+      PUBLICATION,
     ]);
     await warmUpRoutes(missionaryURL, [
       "/login",
@@ -387,7 +111,7 @@ test.describe("AL-1134, AL-1136, AL-1137, AL-1144 and AL-1184: the Field Account
     }
 
     await removeSupportAssignments();
-    await removeWorker();
+    await removeWorker(workerId);
     await deletePerson(env, missionary);
     await deletePerson(env, outsider);
     await deletePerson(env, finance);
@@ -421,8 +145,13 @@ test.describe("AL-1134, AL-1136, AL-1137, AL-1144 and AL-1184: the Field Account
 
     const refresh = main.getByRole("button", { name: "Refresh" });
     const contributions = main.getByRole("link", { name: "Contributions" });
-    await expect(main.getByRole("button")).toHaveCount(2);
+    await expect(
+      main.getByRole("button", { name: "Choose missionary view" }),
+    ).toBeVisible();
+    await expect(main.getByRole("button")).toHaveCount(3);
+    await expect(refresh).toBeEnabled();
     await refresh.focus();
+    await expect(refresh).toBeFocused();
 
     const answered = page.waitForResponse(
       (response) => new URL(response.url()).pathname === API,
@@ -824,6 +553,7 @@ test.describe("AL-1134, AL-1136, AL-1137, AL-1144 and AL-1184: the Field Account
     page,
   }) => {
     test.setTimeout(900_000);
+    await publishDemoEntity(finance);
 
     const own = await openMissionary(browser, missionary);
     await own.getByRole("link", { name: "Support account" }).click();
@@ -1034,8 +764,10 @@ test.describe("AL-1134, AL-1136, AL-1137, AL-1144 and AL-1184: the Field Account
       API,
       SUPPORT_ASSIGNMENTS,
       PEOPLE,
+      SUPPORT_UPDATES,
       SUPPORT_SOURCES,
       EXPENSE_PROGRAM,
+      PUBLICATION,
     ]) {
       expect(
         await page.evaluate(async (url) => (await fetch(url)).status, route),

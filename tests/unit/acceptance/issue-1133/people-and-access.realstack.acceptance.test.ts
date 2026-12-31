@@ -1,3 +1,4 @@
+import { filesFrom } from "./field-files";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import path from "node:path";
@@ -26,6 +27,7 @@ import {
   grantAllEntities,
   oneEntityTenant,
 } from "../issue-1041/accounting-doorway-harness";
+import { publish } from "../issue-1153/support-publication-harness";
 import {
   caller as signedUp,
   suspend,
@@ -298,6 +300,7 @@ describe.skipIf(!ADMIN_URL)(
           org.finance,
           adding(org.x, c.worker, { giveAccess: false }),
         );
+        await publish(db, org.finance, org.entity, "activity_only");
 
         const { rows } = await db.query<{
           id: string;
@@ -630,6 +633,7 @@ describe.skipIf(!ADMIN_URL)(
     it("refuses a stale withdrawal when finance replaces the reviewed grant", async () => {
       await inTx(db, async () => {
         const org = await peopleOrg(db);
+        await publish(db, org.finance, org.entity, "activity_only");
         const who = await missionary(db, org);
         await save(db, org.finance, adding(org.x, who.worker));
 
@@ -714,6 +718,7 @@ describe.skipIf(!ADMIN_URL)(
     it("limits the view to one live account without identifying several accounts in the same currency", async () => {
       await inTx(db, async () => {
         const org = await peopleOrg(db);
+        await publish(db, org.finance, org.entity, "activity_only");
         const who = await missionary(db, org);
         await save(db, org.finance, adding(org.x, who.worker));
 
@@ -757,11 +762,50 @@ describe.skipIf(!ADMIN_URL)(
       });
     });
 
+    it("shows the accounts of one legal entity apart while each has its own currency", async () => {
+      await inTx(db, async () => {
+        const org = await peopleOrg(db);
+        await publish(db, org.finance, org.entity, "activity_only");
+        const who = await missionary(db, org);
+        await save(db, org.finance, adding(org.x, who.worker));
+        await role(db, null);
+        await db.query(
+          `INSERT INTO private.field_account_default_currencies
+             (tenant_id, legal_entity_id, version, currency, effective_from, confirmed_by, confirmed_by_assignment_id, command_id)
+           SELECT tenant_id, legal_entity_id, 2, 'eur', now(), confirmed_by, confirmed_by_assignment_id, gen_random_uuid()
+             FROM private.field_account_default_currencies WHERE tenant_id = $1`,
+          [org.tenant],
+        );
+        await db.query(
+          `INSERT INTO private.field_accounts (tenant_id, legal_entity_id, support_assignment_id, currency, currency_version)
+           VALUES ($1, $2, $3, 'eur', 2)`,
+          [org.tenant, org.entity, org.x],
+        );
+
+        await expect(ownOf(db, who)).resolves.toMatchObject({
+          answer: {
+            state: "found",
+            accounts: [
+              { legalEntityName: "Quiet Org Inc.", currency: "eur" },
+              { legalEntityName: "Quiet Org Inc.", currency: "usd" },
+            ],
+          },
+        });
+
+        await save(db, org.finance, adding(org.y, who.worker));
+        await expect(ownOf(db, who)).resolves.toEqual({
+          outcome: "found",
+          answer: { state: "multiple" },
+        });
+      });
+    });
+
     it("keeps access when an association ends, and an association when access is withdrawn", async () => {
       await inTx(db, async () => {
         const org = await peopleOrg(db);
         const who = await missionary(db, org);
         await save(db, org.finance, adding(org.x, who.worker));
+        await publish(db, org.finance, org.entity, "activity_only");
         const [listed] = (await peopleOf(db, org.finance, org.x)).people;
         const participantId = listed?.associations[0]?.participantId ?? "";
 
@@ -835,6 +879,7 @@ describe.skipIf(!ADMIN_URL)(
         const org = await peopleOrg(db);
         const who = await missionary(db, org);
         await save(db, org.finance, adding(org.x, who.worker));
+        await publish(db, org.finance, org.entity, "activity_only");
 
         const setLive = async (live: boolean) => {
           await role(db, null);
@@ -1725,11 +1770,15 @@ describe.skipIf(!ADMIN_URL)(
         }
 
         await save(db, org.finance, adding(org.x, who.worker));
+        await publish(db, org.finance, org.entity, "activity_only");
 
         for (const other of [org.finance, ...others.filter((o) => o !== who)]) {
           await expect(ownOf(db, other)).resolves.toEqual(NOT_FOUND);
         }
 
+        await expect(ownOf(db, who)).resolves.toMatchObject({
+          outcome: "found",
+        });
         await suspend(db, org.tenant);
         await expect(ownOf(db, who)).resolves.toEqual(NOT_FOUND);
       });
@@ -2114,6 +2163,9 @@ describe.skipIf(!ADMIN_URL)(
         const who = await missionary(db, org);
         const administrator = await staff(db, org, "admin");
         users.push(who.user, administrator.user);
+        await committed(db, () =>
+          publish(db, org.finance, org.entity, "activity_only"),
+        );
 
         await expect(
           revoking(s1, administrator, who.assignment),
@@ -2195,6 +2247,9 @@ describe.skipIf(!ADMIN_URL)(
 
         const who = await missionary(db, org);
         users.push(who.user);
+        await committed(db, () =>
+          publish(db, org.finance, org.entity, "activity_only"),
+        );
         await callFieldAccounts(
           s1,
           org.finance,
@@ -2203,6 +2258,9 @@ describe.skipIf(!ADMIN_URL)(
         );
         await s1.query("COMMIT");
         await s1.query("BEGIN");
+        await expect(
+          committed(db, () => asCaller(db, who, OWN_READ, [org.tenant])),
+        ).resolves.toMatchObject({ rows: [{ r: { outcome: "found" } }] });
 
         const version = await reviewedGrant(s1, org.finance, x, who.assignment);
 
@@ -2366,6 +2424,7 @@ describe.skipIf(!ADMIN_URL)(
       await inTx(db, async () => {
         const org = await peopleOrg(db);
         const who = await missionary(db, org);
+        await publish(db, org.finance, org.entity, "activity_only");
         signInMissionary(who);
         const none = await readOwn();
         expect(none.status).toBe(200);
@@ -2543,6 +2602,13 @@ describe.skipIf(!ADMIN_URL)(
         };
 
         const financeRights = await rightsOf(org.finance.assignment);
+
+        for (const later of filesFrom(
+          "20270357366785_al1144_live_balance.sql",
+        ).toReversed()) {
+          await db.query(insideOneTransaction(`rollback_${later}`));
+        }
+
         await db.query(insideOneTransaction(`rollback_${NEXT_MIGRATION}`));
         await db.query(insideOneTransaction(`rollback_${FINANCE_APPROVALS}`));
         await db.query("SAVEPOINT filled");
@@ -2580,6 +2646,13 @@ describe.skipIf(!ADMIN_URL)(
         await expect(catalogOf(db)).resolves.toEqual(catalog);
         await db.query(insideOneTransaction(FINANCE_APPROVALS));
         await db.query(insideOneTransaction(NEXT_MIGRATION));
+
+        for (const later of filesFrom(
+          "20270357366785_al1144_live_balance.sql",
+        )) {
+          await db.query(insideOneTransaction(later));
+        }
+
         await expect(rightsOf(org.finance.assignment)).resolves.toEqual(
           financeRights,
         );

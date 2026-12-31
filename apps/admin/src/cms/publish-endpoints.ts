@@ -50,7 +50,7 @@ import {
   readPublishHosts,
 } from "./tenancy/core-session";
 
-import type { JsonBodyValue } from "../../lib/value-guards";
+import type { JsonBodyObject, JsonBodyValue } from "../../lib/value-guards";
 import type {
   ReferenceSourceMap,
   SerializedNavigationPublish,
@@ -808,6 +808,10 @@ function publishHandler({
           return publishConflict(error.code);
         }
 
+        if (error.code === "address_reserved") {
+          return json({ code: error.code, error: error.message }, 409);
+        }
+
         if (confirmation && error.code === "intent_already_fulfilled") {
           return (
             (await previousReceipt(session, confirmation)) ?? unconfirmed()
@@ -1032,6 +1036,37 @@ async function checkDraftLinks(
   }
 }
 
+function addressChange(
+  livePath: string | null,
+  saved: JsonBodyObject | undefined,
+) {
+  const unchanged = { addressChanging: false, oldLinksCanFollow: false };
+
+  if (!livePath || !saved) {
+    return unchanged;
+  }
+
+  try {
+    const next = normalizeSitePagePath(saved.slug);
+
+    if (next === livePath) {
+      return unchanged;
+    }
+
+    const family = saved.family ?? "standard";
+
+    return {
+      addressChanging: true,
+      oldLinksCanFollow:
+        (family === "standard" || family === "article") &&
+        livePath !== "/" &&
+        next !== "/",
+    };
+  } catch {
+    return unchanged;
+  }
+}
+
 function headsHandler({
   open,
   find,
@@ -1103,7 +1138,9 @@ function headsHandler({
                 ? {
                     id: newest.id.toLowerCase(),
                     updatedAt: pageVersionSave.parse(newest),
-                    version: newest.version,
+                    version: isJsonBodyRecord(newest.version)
+                      ? newest.version
+                      : undefined,
                   }
                 : null;
             })
@@ -1158,6 +1195,12 @@ function headsHandler({
       canPublish,
       ...(canPublish
         ? {
+            ...addressChange(
+              headRead.value.head?.status === "live"
+                ? headRead.value.head.path
+                : null,
+              latestPageVersion?.version,
+            ),
             confirmationScope: createHash("sha256")
               .update(
                 [actor.tenantId, actor.userId, actor.assignmentId].join(":"),

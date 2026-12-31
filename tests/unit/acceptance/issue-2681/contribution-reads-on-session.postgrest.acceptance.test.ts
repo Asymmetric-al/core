@@ -733,7 +733,7 @@ describe.skipIf(!ready)(
       ).rejects.toMatchObject({ status: 403 });
     });
 
-    it("a held gift with a covered fee, read by A's staff session through the real loader: the fee line reads Fee cover with its own fund id, the row carries no designation issue and the lines reconcile to the gift; B's staff see nothing of it", async () => {
+    it("shows the Processing Fee Fund on a held gift, reconciles the lines and keeps the gift hidden from staff of B", async () => {
       const session = sessionOf(callers.financeA);
 
       const donations = await session
@@ -774,7 +774,7 @@ describe.skipIf(!ready)(
 
       expect(set.lines).toHaveLength(2);
       expect(feeLine).toMatchObject({
-        fundName: "Fee cover",
+        fundName: "Processing Fee Fund",
         fundType: "general",
         amountCents: 175,
         missionaryId: null,
@@ -892,14 +892,16 @@ describe.skipIf(!ready)(
       ).toBe(true);
     });
 
-    it("staff of A load a held gift's detail on their session with no service-role client: its holds come from the caller-checked reader, its fee-cover line reads Fee cover with zero designation issues, and the session reads the fee-cover flag", async () => {
+    it("loads the holds, Processing Fee Fund and fee flag through the staff session without a service-role client", async () => {
       const held = await detail(callers.financeA, ids.heldGift);
 
       expect(held.status).toBe(200);
       expect(held.body.contribution?.stagedGift?.holds?.length).toBeGreaterThan(
         0,
       );
-      expect(feeLineOf(held.body)).toMatchObject({ fundName: "Fee cover" });
+      expect(feeLineOf(held.body)).toMatchObject({
+        fundName: "Processing Fee Fund",
+      });
       expect(held.body.contribution?.designations.issues).toEqual([]);
       expect(held.body.contribution?.designations.reconcilesToGiftAmount).toBe(
         true,
@@ -914,7 +916,7 @@ describe.skipIf(!ready)(
       expect(flag.rows).toEqual([{ privilege_type: "SELECT" }]);
     });
 
-    it("staff of A load a posted gift's detail on their session: its posted lines, the fee-cover line Fee cover with zero designation issues", async () => {
+    it("keeps the recorded Fee cover name on a posted gift without designation issues", async () => {
       const posted = await detail(callers.financeA, ids.postedGift);
 
       expect(posted.status).toBe(200);

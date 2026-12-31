@@ -156,7 +156,7 @@ export const withoutWords = ({
 
 export const helpInWords = (question: Question, set: DonorTermsSet) =>
   question === "donorRestriction" && withoutWords(set)
-    ? "Checkout showed these donors no words, so go by what your organization told its donors. The money is restricted only if that limits what it’s for, or when you can use it. Choosing a missionary is a wish, and a wish isn’t a restriction."
+    ? "Asym has no record of any words shown to these donors, so go by what your organization told its donors. The money is restricted only if that limits what it’s for, or when you can use it. Choosing a missionary is a wish, and a wish isn’t a restriction."
     : QUESTION_WORDS[question].help;
 
 export function coverageInWords(set: DonorTermsSet, fund: string) {
@@ -164,8 +164,8 @@ export function coverageInWords(set: DonorTermsSet, fund: string) {
 
   if (withoutWords(set)) {
     return [
-      `It covers gifts toward any missionary whose gifts go into ${fund}, for as long as checkout shows no words with them: the ones that are waiting, and new ones. ${other}`,
-      `It doesn’t cover gifts to ${fund} itself, or later gifts once checkout shows words with them.`,
+      `It covers gifts toward any missionary whose gifts go into ${fund}, for as long as no words are recorded with them: the ones that are waiting, and new ones. ${other}`,
+      `It doesn’t cover gifts to ${fund} itself, or later gifts once words are recorded with them.`,
     ];
   }
 
@@ -213,8 +213,12 @@ export function shownInWords({
 export const versionOf = ({ decisions }: DonorTermsSet) =>
   decisions[0]?.version ?? 0;
 
-export const canBeDecided = ({ fundState, wordsState }: DonorTermsSet) =>
-  fundState !== "missionary" && wordsState !== "removed";
+export const canBeDecided = ({
+  fundState,
+  wordsState,
+  wordsKeptBack,
+}: DonorTermsSet) =>
+  fundState !== "missionary" && (wordsState !== "removed" || wordsKeptBack);
 
 const giftsIn = (waiting: readonly WaitingGifts[]) =>
   waiting.reduce((total, { gifts }) => total + gifts, 0);
@@ -276,7 +280,7 @@ export const sameAnswers = (
   (decision.endsBy ?? null) === endsBy &&
   (decision.endsOn ?? null) === endsOn;
 
-export type Fate = "stored" | "overtaken" | "unknown";
+export type Fate = "stored" | "matching" | "overtaken" | "unknown";
 
 export function fateOf(command: DecideTerms, terms: DonorTerms): Fate {
   const set = terms.sets.find((one) => keyOf(one) === keyOf(command));
@@ -289,7 +293,13 @@ export function fateOf(command: DecideTerms, terms: DonorTerms): Fate {
     return "unknown";
   }
 
-  return sameAnswers(next, command) && next.reason === command.reason
-    ? "stored"
-    : "overtaken";
+  if (!sameAnswers(next, command)) {
+    return "overtaken";
+  }
+
+  if (next.reasonKeptBack) {
+    return "matching";
+  }
+
+  return next.reason === command.reason ? "stored" : "overtaken";
 }

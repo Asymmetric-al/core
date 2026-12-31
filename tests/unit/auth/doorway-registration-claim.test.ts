@@ -153,7 +153,7 @@ describe("AL-2671 FR-114: the registration link also adds the giving history", (
       const retry = await act(landing, STRONG, GIFT);
       expect(retry.status).toBe(303);
       expect(retry.headers.get("location")).toBe(
-        `/checkout?fund_id=${FUND}&amount=29.00&coverFees=0`,
+        `/checkout?fund_id=${FUND}&amount=29.00`,
       );
       expect(h.timeline).toContain("redeem");
       expect(h.consume).toHaveBeenCalledOnce();
@@ -244,7 +244,7 @@ describe("AL-2671 FR-114: the registration link also adds the giving history", (
     h.open.mockResolvedValue(sealedOpening(landing));
     const response = await act(landing, STRONG, GIFT);
     expect(response.headers.get("location")).toBe(
-      `/checkout?fund_id=${FUND}&amount=29.00&coverFees=0`,
+      `/checkout?fund_id=${FUND}&amount=29.00`,
     );
     expect(
       response.headers
@@ -262,7 +262,7 @@ describe("AL-2671 FR-114: the registration link also adds the giving history", (
     h.open.mockResolvedValue(sealedOpening(landing));
     const response = await act(landing, STRONG, GIFT);
     expect(response.headers.get("location")).toBe(
-      `/checkout?fund_id=${FUND}&amount=29.00&coverFees=0`,
+      `/checkout?fund_id=${FUND}&amount=29.00`,
     );
     expect(
       response.headers
@@ -301,7 +301,7 @@ describe("AL-2671 FR-114: the registration link also adds the giving history", (
     h.open.mockResolvedValue(opened());
     const response = await act(newLandingId(), STRONG, GIFT);
     expect(response.headers.get("location")).toBe(
-      `/checkout?fund_id=${FUND}&amount=29.00&coverFees=0`,
+      `/checkout?fund_id=${FUND}&amount=29.00`,
     );
   });
 

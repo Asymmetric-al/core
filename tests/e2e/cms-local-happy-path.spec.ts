@@ -471,6 +471,45 @@ async function checkArticlePublication({
   }
 }
 
+async function withdrawPublishedPage(
+  page: Page,
+  edit: string,
+  published: boolean,
+) {
+  if (!published) {
+    return;
+  }
+
+  await page.goto(edit);
+
+  const withdraw = page.getByRole("button", {
+    name: "Withdraw",
+    exact: true,
+  });
+
+  const dialog = page.getByRole("dialog", { name: "Withdraw from site" });
+  await withdraw.click();
+  await expect(dialog).toBeVisible();
+  await dialog.getByLabel("Reason", { exact: true }).fill("The outreach ended");
+  await dialog.getByRole("button", { name: "Withdraw now" }).click();
+  await expect(dialog).toBeHidden();
+  await expect(withdraw).toBeHidden();
+}
+
+async function expireRefusedPublish(id: string) {
+  const db = new Client({ connectionString: process.env.PAYLOAD_DATABASE_URI });
+  await db.connect();
+
+  try {
+    await db.query(
+      "update public.publish_intents set expires_at=now()-interval '1 minute' where page_doc_id=$1 and status='pending'",
+      [id],
+    );
+  } finally {
+    await db.end();
+  }
+}
+
 test.use({ trace: "off" });
 
 test.describe("@cms-local strict local CMS happy path", () => {
@@ -973,6 +1012,94 @@ test.describe("@cms-local strict local CMS happy path", () => {
     expect(
       (await deleteDocument(page, adminBaseURL, "pages", id)).status(),
     ).toBe(200);
+  });
+
+  test("a publisher sees what happens to old links and retries immediately after a refusal, only deletion needs the refused attempt to expire", async ({
+    page,
+  }, info) => {
+    test.setTimeout(360_000);
+    await signInToStudio(page);
+    const stamp = Date.now().toString(36);
+    const title = "Church partners";
+    const id = await createDraftPage(page, adminBaseURL, `${title} ${stamp}`);
+    const original = `church-partners-${stamp}`;
+    const edit = `${adminBaseURL}/web-studio/collections/pages/${id}`;
+    const publish = page.getByRole("button", { name: "Publish", exact: true });
+    const dialog = page.getByRole("dialog", { name: "Publish page" });
+
+    const notice = dialog.getByText(
+      "Old links will keep working automatically.",
+    );
+
+    const send = dialog.getByRole("button", { name: "Publish now" });
+
+    const rename = async (slug: string) => {
+      const saved = await page.request.patch(
+        `${adminBaseURL}/web-studio/api/pages/${id}?draft=true`,
+        {
+          headers: await writeHeaders(page, adminBaseURL),
+          data: { title, slug, _status: "draft" },
+        },
+      );
+
+      expect(saved.status()).toBe(200);
+      await page.reload();
+      await publish.click();
+      await dialog.getByRole("radio", { name: /^Link only/ }).click();
+      await expect(dialog).toHaveAccessibleDescription(
+        /Old links to this page will stop working\./,
+      );
+      await dialog.getByRole("radio", { name: /^Listed/ }).click();
+      await expect(notice).toBeVisible();
+    };
+
+    const capture = async (state: string) => {
+      for (const width of [390, 1440]) {
+        await page.setViewportSize({ width, height: 960 });
+        await expect(send).toBeInViewport();
+        await page.screenshot({
+          path: info.outputPath(`${state}-${width}.png`),
+          animations: "disabled",
+        });
+      }
+    };
+
+    let published = false;
+
+    try {
+      await page.goto(edit);
+      await publish.click();
+      await expect(notice).toHaveCount(0);
+      await dialog.getByRole("radio", { name: /^Listed/ }).click();
+      await send.click();
+      await expect(dialog).toBeHidden();
+      published = true;
+      await rename(`${original}-today`);
+      await capture("changed-address");
+      await send.click();
+      await expect(dialog).toBeHidden();
+
+      await rename(original);
+      await send.click();
+      await expect(
+        dialog.getByText(
+          `“/${original}” is an old address of the page “${title}”. It can't be used again.`,
+        ),
+      ).toBeVisible();
+      await dialog.getByRole("button", { name: "Cancel" }).click();
+      await rename(`${original}-corrected`);
+      await send.click();
+      await expect(dialog).toBeHidden();
+      await expect(
+        page.getByRole("link", { name: "View live page" }),
+      ).toHaveAttribute("href", new RegExp(`/${original}-corrected$`));
+    } finally {
+      await withdrawPublishedPage(page, edit, published);
+      await expireRefusedPublish(id);
+      expect(
+        (await deleteDocument(page, adminBaseURL, "pages", id)).status(),
+      ).toBe(200);
+    }
   });
 
   test("FR-88: the browser asks nothing when the person reloads a page saved somewhere else, or when their session ends", async ({

@@ -364,6 +364,12 @@ async function applyOutboundEvent(
     ),
   };
 
+  const rfcMessageId = asString(eventData.message_id);
+
+  if (rfcMessageId) {
+    eventPayload.rfc_message_id = rfcMessageId;
+  }
+
   if (event.type === "email.failed" && isJsonRecord(eventData.failed)) {
     eventPayload.failure_reason = asString(eventData.failed.reason);
   }

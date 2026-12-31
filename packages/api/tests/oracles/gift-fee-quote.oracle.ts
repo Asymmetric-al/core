@@ -10,13 +10,15 @@ import {
 } from "../../src/donate/fee-policy";
 import type { GiftPaymentMethod } from "../../src/donate/fee-policy";
 
-type Rate = { permille: bigint; fixedCents: bigint; capCents: bigint | null };
+type Rate = { bps: bigint; fixedCents: bigint; capCents: bigint | null };
 
 const PUBLISHED_RATES: Record<GiftPaymentMethod, Rate> = {
-  card: { permille: 29n, fixedCents: 30n, capCents: null },
-  wallet: { permille: 29n, fixedCents: 30n, capCents: null },
-  ach: { permille: 8n, fixedCents: 0n, capCents: 500n },
+  card: { bps: 290n, fixedCents: 30n, capCents: null },
+  wallet: { bps: 290n, fixedCents: 30n, capCents: null },
+  ach: { bps: 80n, fixedCents: 0n, capCents: 500n },
 };
+
+const WHOLE = 10_000n;
 
 const METHODS = [
   "card",
@@ -54,12 +56,14 @@ function outcomeOf(
   gift: number,
   coverFees: boolean,
   method: GiftPaymentMethod,
+  cardRateBps?: number,
 ): Outcome {
   try {
     const quote = quoteGiftProcessingFee({
       giftAmountCents: gift,
       coverFees,
       paymentMethod: method,
+      ...(cardRateBps !== undefined && { cardRateBps }),
     });
 
     return {
@@ -79,19 +83,19 @@ function outcomeOf(
   }
 }
 
-function thousandthsOfEstimate(rate: Rate, charged: bigint): bigint {
-  const uncapped = rate.permille * charged + rate.fixedCents * 1000n;
+function exactEstimate(rate: Rate, charged: bigint): bigint {
+  const uncapped = rate.bps * charged + rate.fixedCents * WHOLE;
 
-  return rate.capCents !== null && uncapped > rate.capCents * 1000n
-    ? rate.capCents * 1000n
+  return rate.capCents !== null && uncapped > rate.capCents * WHOLE
+    ? rate.capCents * WHOLE
     : uncapped;
 }
 
 function allowedEstimates(rate: Rate, charged: number): number[] {
-  const exact = thousandthsOfEstimate(rate, BigInt(charged));
-  const below = exact / 1000n;
+  const exact = exactEstimate(rate, BigInt(charged));
+  const below = exact / WHOLE;
 
-  return exact % 1000n === 0n
+  return exact % WHOLE === 0n
     ? [Number(below)]
     : [Number(below), Number(below + 1n)];
 }
@@ -101,8 +105,7 @@ function coverMayOverflow(rate: Rate, gift: number): boolean {
   const past = LARGEST + 1n;
 
   const uncappedBound =
-    1000n * g + 1000n * rate.fixedCents + 1000n >
-    (1000n - rate.permille) * past;
+    WHOLE * g + WHOLE * rate.fixedCents + WHOLE > (WHOLE - rate.bps) * past;
 
   const cappedBound = rate.capCents === null || g + rate.capCents + 1n > past;
 
@@ -575,8 +578,7 @@ const quoteWithCover = (
   observe: (checkpoint: string, value: unknown) => void,
 ) => observe("quoted", outcomeOf(request.gift, true, request.method));
 
-function checkCoverNetsGift(
-  request: GiftRequest,
+function checkCoverIsAnEstimate(
   trace: readonly Observation[],
   owed: Owed,
 ): Verdict {
@@ -625,6 +627,21 @@ function checkCoverNetsGift(
       "gross-up",
       { actual: quote.charged - owed.gift, expected: allowed },
     );
+  }
+
+  return pass;
+}
+
+function checkCoverNetsGift(
+  request: GiftRequest,
+  trace: readonly Observation[],
+  owed: Owed,
+): Verdict {
+  const estimate = checkCoverIsAnEstimate(trace, owed);
+  const quote = quoteOf(seenAt(trace, "quoted"));
+
+  if (estimate !== pass || quote === undefined) {
+    return estimate;
   }
 
   if (request.method === "card" && owed.gift === 10_000) {
@@ -1096,6 +1113,361 @@ oracleProperty({
             estimate: 30,
             coverFees: false,
             method: "card",
+          },
+        }),
+    },
+  ],
+});
+
+type RatedRequest = QuoteRequest & { cardRateBps: number };
+
+const ratedRequests: fc.Arbitrary<RatedRequest> = fc.record({
+  gift: giftCents,
+  method: paymentMethods,
+  coverFees: fc.boolean(),
+  cardRateBps: fc.integer({ min: 1, max: 500 }),
+});
+
+const LOWEST_CARD_RATE = "a card gift at the lowest rate, one basis point";
+const HIGHEST_CARD_RATE = "a card gift at the highest rate, 5%";
+const NONPROFIT_CARD_RATE = "a covered $100 card gift at 2.2%";
+const RATED_WALLET = "a wallet gift at the organization's rate";
+const RATED_WITHOUT_COVER = "a card gift without cover at another rate";
+const ACH_BESIDE_A_CARD_RATE = "an ACH gift beside a card rate of 5%";
+const RATED_PAST_THE_SAFE_LIMIT = "a covered charge at 5% past the safe limit";
+
+const owedAtTheRate = ({ gift, method, cardRateBps }: RatedRequest): Owed => {
+  const rate =
+    method === "ach"
+      ? PUBLISHED_RATES.ach
+      : { ...PUBLISHED_RATES[method], bps: BigInt(cardRateBps) };
+
+  return { rate, gift, refusalAllowed: coverMayOverflow(rate, gift) };
+};
+
+const ratedStates = (request: RatedRequest): string[] => [
+  ...(request.method === "card" && request.cardRateBps === 1
+    ? [LOWEST_CARD_RATE]
+    : []),
+  ...(request.method === "card" && request.cardRateBps === 500
+    ? [HIGHEST_CARD_RATE]
+    : []),
+  ...(request.method === "card" &&
+  request.cardRateBps === 220 &&
+  request.gift === 10_000 &&
+  request.coverFees
+    ? [NONPROFIT_CARD_RATE]
+    : []),
+  ...(request.method === "wallet" ? [RATED_WALLET] : []),
+  ...(request.method === "card" && !request.coverFees
+    ? [RATED_WITHOUT_COVER]
+    : []),
+  ...(request.method === "ach" && request.cardRateBps === 500
+    ? [ACH_BESIDE_A_CARD_RATE]
+    : []),
+  ...(request.cardRateBps === 500 && owedAtTheRate(request).refusalAllowed
+    ? [RATED_PAST_THE_SAFE_LIMIT]
+    : []),
+];
+
+const quoteAtTheRate = (
+  { gift, coverFees, method, cardRateBps }: RatedRequest,
+  observe: (checkpoint: string, value: unknown) => void,
+) => observe("quoted", outcomeOf(gift, coverFees, method, cardRateBps));
+
+function checkQuoteAtTheRate(
+  request: RatedRequest,
+  trace: readonly Observation[],
+  owed: Owed,
+): Verdict {
+  const estimate = checkEstimate(request, trace, owed);
+
+  if (estimate !== pass || quoteOf(seenAt(trace, "quoted")) === undefined) {
+    return estimate;
+  }
+
+  return request.coverFees
+    ? checkCoverIsAnEstimate(trace, owed)
+    : checkChargeIsGift(request, trace, owed);
+}
+
+oracleProperty({
+  id: "gift.fee-quote.uses-the-organizations-card-rate",
+  law: {
+    statement:
+      "For every positive whole-cent gift, cover choice and card rate of 1 to 500 whole basis points, a card or wallet quote uses that rate: its estimate is that share of the charge plus 30 cents, to either adjacent cent, and the charge is the gift, or with cover the gift plus such an estimate. An ACH quote keeps its published rate whatever the card rate is.",
+    authority: [
+      'docs/adr/0118-gift-processing-fee-policy-lives-in-core.md :: "The card rate comes from the organization."',
+      'docs/adr/0118-gift-processing-fee-policy-lives-in-core.md :: "it in whole basis points, above 0 and at most 5%."',
+      'docs/adr/0118-gift-processing-fee-policy-lives-in-core.md :: "The formula, the rounding and the fixed 30 cents stay in `fee-policy.ts`, and the ACH estimate is unchanged."',
+      'docs/adr/0208-currency-aware-minor-units.md :: "Represent money as checked integer minor units plus a validated ISO-4217 currency code"',
+    ].join("\n"),
+    limits:
+      "Either adjacent cent is allowed for the estimate and for the applied cover. A possible overflowing charge permits a refusal. Which rate an organization saved, whether it offers the fee, and the comparison with the present setting belong to intake and the database.",
+  },
+  owns: ["src/donate/fee-policy.ts#quoteGiftProcessingFee"],
+  histories: {
+    arbitrary: ratedRequests,
+    runs: 100,
+    fixedSeeds: [20_261_228],
+    states: [
+      LOWEST_CARD_RATE,
+      HIGHEST_CARD_RATE,
+      NONPROFIT_CARD_RATE,
+      RATED_WALLET,
+      RATED_WITHOUT_COVER,
+      ACH_BESIDE_A_CARD_RATE,
+      RATED_PAST_THE_SAFE_LIMIT,
+    ],
+    constructed: [
+      {
+        name: LOWEST_CARD_RATE,
+        enters: [LOWEST_CARD_RATE],
+        build: (): RatedRequest => ({
+          gift: 10_000,
+          method: "card",
+          coverFees: true,
+          cardRateBps: 1,
+        }),
+      },
+      {
+        name: HIGHEST_CARD_RATE,
+        enters: [HIGHEST_CARD_RATE],
+        build: (): RatedRequest => ({
+          gift: 10_000,
+          method: "card",
+          coverFees: true,
+          cardRateBps: 500,
+        }),
+      },
+      {
+        name: NONPROFIT_CARD_RATE,
+        enters: [NONPROFIT_CARD_RATE],
+        build: (): RatedRequest => ({
+          gift: 10_000,
+          method: "card",
+          coverFees: true,
+          cardRateBps: 220,
+        }),
+      },
+      {
+        name: RATED_WALLET,
+        enters: [RATED_WALLET],
+        build: (generated): RatedRequest => ({
+          ...generated,
+          method: "wallet",
+        }),
+      },
+      {
+        name: RATED_WITHOUT_COVER,
+        enters: [RATED_WITHOUT_COVER],
+        build: (generated): RatedRequest => ({
+          ...generated,
+          method: "card",
+          coverFees: false,
+        }),
+      },
+      {
+        name: ACH_BESIDE_A_CARD_RATE,
+        enters: [ACH_BESIDE_A_CARD_RATE],
+        build: (): RatedRequest => ({
+          gift: 10_000,
+          method: "ach",
+          coverFees: true,
+          cardRateBps: 500,
+        }),
+      },
+      {
+        name: RATED_PAST_THE_SAFE_LIMIT,
+        enters: [RATED_PAST_THE_SAFE_LIMIT],
+        build: (generated): RatedRequest => ({
+          ...generated,
+          gift: Number.MAX_SAFE_INTEGER,
+          method: "card",
+          cardRateBps: 500,
+        }),
+      },
+    ],
+  },
+  model: owedAtTheRate,
+  reached: ratedStates,
+  driver: quoteAtTheRate,
+  check: checkQuoteAtTheRate,
+  calibrations: [
+    {
+      name: "the default 2.9% for an organization with 2.2%",
+      law: "published rate",
+      history: { constructed: NONPROFIT_CARD_RATE },
+      corrupt: (trace) =>
+        withQuote(trace, (quote) => ({
+          ...quote,
+          charged: 10_330,
+          cover: 330,
+          estimate: 330,
+        })),
+    },
+    {
+      name: "a right estimate beside a cover of 2.9%",
+      law: "gross-up",
+      history: { constructed: NONPROFIT_CARD_RATE },
+      corrupt: (trace) =>
+        withQuote(trace, (quote) => ({
+          ...quote,
+          charged: 10_330,
+          cover: 330,
+          estimate: 257,
+        })),
+    },
+    {
+      name: "a refusal of the highest rate",
+      law: "published rate",
+      history: { constructed: HIGHEST_CARD_RATE },
+      corrupt: (trace) => replaceAt(trace, "quoted", { refused: true }),
+    },
+    {
+      name: "an ACH gift quoted at the card rate",
+      law: "published rate",
+      history: { constructed: ACH_BESIDE_A_CARD_RATE },
+      corrupt: (trace) =>
+        withQuote(trace, (quote) => ({
+          ...quote,
+          charged: 10_558,
+          cover: 558,
+          estimate: 558,
+        })),
+    },
+    {
+      name: "a fee charged although the donor took it off",
+      law: "no cover",
+      history: { constructed: RATED_WITHOUT_COVER },
+      corrupt: (trace, request) =>
+        withQuote(trace, (quote) => {
+          const charged = request.gift + 1;
+
+          return {
+            ...quote,
+            charged,
+            estimate:
+              allowedEstimates(owedAtTheRate(request).rate, charged)[0] ?? 0,
+          };
+        }),
+    },
+  ],
+});
+
+const isCardRate = (rate: number) =>
+  Number.isInteger(rate) && rate >= 1 && rate <= 500;
+
+const refusedCardRates = fc
+  .oneof(
+    fc.double(),
+    fc.double({ min: 0, max: 501, noNaN: true }),
+    fc.integer({ min: -1000, max: 2000 }),
+  )
+  .filter((rate) => !isCardRate(rate));
+
+const RATE_OF_NOTHING = "a rate of nothing";
+const RATE_BELOW_NOTHING = "a rate below nothing";
+const RATE_ABOVE_THE_LIMIT = "a rate one basis point above 5%";
+const RATE_IN_PART = "part of a basis point inside the limits";
+const RATE_NOT_A_NUMBER = "a rate that is not a number";
+const RATE_WITHOUT_END = "a rate without end";
+
+const refusedRateCases = [
+  { name: RATE_OF_NOTHING, rate: 0 },
+  { name: RATE_BELOW_NOTHING, rate: -1 },
+  { name: RATE_ABOVE_THE_LIMIT, rate: 501 },
+  { name: RATE_IN_PART, rate: 220.5 },
+  { name: RATE_NOT_A_NUMBER, rate: Number.NaN },
+  { name: RATE_WITHOUT_END, rate: Infinity },
+];
+
+const refusedRateStates = (rate: number): string[] =>
+  refusedRateCases.flatMap((known) =>
+    Object.is(known.rate, rate) ? [known.name] : [],
+  );
+
+const CARD_AND_WALLET = ["card", "wallet"] as const;
+
+function quoteAtARefusedRate(
+  rate: number,
+  observe: (checkpoint: string, value: unknown) => void,
+): void {
+  for (const method of CARD_AND_WALLET) {
+    for (const coverFees of [false, true]) {
+      observe(
+        `${method}/${coverFees}`,
+        outcomeOf(10_000, coverFees, method, rate),
+      );
+    }
+  }
+}
+
+function checkRateRefused(
+  _rate: number,
+  trace: readonly Observation[],
+  owed: Outcome,
+): Verdict {
+  for (const method of CARD_AND_WALLET) {
+    for (const coverFees of [false, true]) {
+      const checkpoint = `${method}/${coverFees}`;
+
+      const wrong = differs(
+        checkpoint,
+        "card rate limits",
+        seenAt(trace, checkpoint),
+        owed,
+      );
+
+      if (wrong !== undefined) {
+        return wrong;
+      }
+    }
+  }
+
+  return pass;
+}
+
+oracleProperty({
+  id: "gift.fee-quote.refuses-card-rates-outside-the-limits",
+  law: {
+    statement:
+      "For every card rate that is not a whole number of basis points above 0 and at most 5%, quoting a card or wallet gift refuses it, whatever the cover choice.",
+    authority:
+      'docs/adr/0118-gift-processing-fee-policy-lives-in-core.md :: "it in whole basis points, above 0 and at most 5%."',
+    limits:
+      "Each rate is tried on one $100 gift. An ACH quote beside such a rate is outside this law. The driver recognizes a deliberate refusal by the exported policy error class. The staff form, the route and the database check the limits on their own.",
+  },
+  owns: ["src/donate/fee-policy.ts#quoteGiftProcessingFee"],
+  histories: {
+    arbitrary: refusedCardRates,
+    runs: 100,
+    fixedSeeds: [20_261_228],
+    states: refusedRateCases.map(({ name }) => name),
+    constructed: refusedRateCases.map(({ name, rate }) => ({
+      name,
+      enters: [name],
+      build: () => rate,
+    })),
+  },
+  model: owedRefusal,
+  reached: refusedRateStates,
+  driver: quoteAtARefusedRate,
+  check: checkRateRefused,
+  calibrations: [
+    {
+      name: "a gift quoted without a rate",
+      law: "card rate limits",
+      history: { constructed: RATE_OF_NOTHING },
+      corrupt: (trace) =>
+        replaceAt(trace, "wallet/true", {
+          quote: {
+            gift: 10_000,
+            cover: 30,
+            charged: 10_030,
+            estimate: 30,
+            coverFees: true,
+            method: "wallet",
           },
         }),
     },

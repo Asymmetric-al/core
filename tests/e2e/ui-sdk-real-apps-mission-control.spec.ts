@@ -769,6 +769,10 @@ class SupportApiStub {
       return { messages: row ? [messageFixture(row)] : [] };
     }
 
+    if (/^conversations\/[^/]+\/email-reply$/.test(path)) {
+      return { enabled: false };
+    }
+
     switch (path) {
       case "conversations": {
         return { conversations: this.conversations };

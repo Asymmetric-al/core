@@ -1528,6 +1528,47 @@ describe("FR-80: before a publish, the heads answer names the pages this page li
     expect(answer).not.toHaveProperty("missingPagePaths");
   });
 
+  it.each([
+    ["standard", "/about", "about", false, false],
+    ["standard", "/about", "today", true, true],
+    [null, "/about", "today", true, true],
+    ["article", "/about", "today", true, true],
+    ["standard", "/", "today", true, false],
+    ["standard", "/about", "home", true, false],
+    ["missionary", "/about", "today", true, false],
+    ["project", "/about", "today", true, false],
+  ] as const)(
+    "reports a changed address and whether old links can follow for %s from %s to %s",
+    async (family, path, slug, addressChanging, oldLinksCanFollow) => {
+      mocks.rpc.mockResolvedValue({ data: [], error: null });
+      mocks.from.mockImplementation(async (table) => ({
+        data:
+          table === "site_release_heads"
+            ? {
+                id: randomUUID(),
+                status: "live",
+                path,
+                release_id: PAGE_REL,
+                head_revision: 3,
+                updated_at: PAGE_SAVED_AT,
+                release: {
+                  id: PAGE_REL,
+                  reach: "listed",
+                  doc_version_id: PAGE_VER,
+                  doc_updated_at: PAGE_SAVED_AT,
+                  published_at: PAGE_SAVED_AT,
+                },
+              }
+            : null,
+        error: null,
+      }));
+
+      await expect(
+        heads({ version: { ...draft([], slug), family }, keepAnswers: true }),
+      ).resolves.toMatchObject({ addressChanging, oldLinksCanFollow });
+    },
+  );
+
   it("lists each address once, sorted, and no longer once a page is live there", async () => {
     const version = draft([
       button("/give"),

@@ -63,8 +63,16 @@ describe.skipIf(!ADMIN_URL)(`giving target integrity (${D18})`, () => {
         readColumn(row, "name"),
       ]),
     ).toEqual([
-      ["00000000-0000-0000-0000-000000000001", "one_approver", "Fee cover"],
-      ["00000000-0000-0000-0000-000000000002", "one_approver", "Fee cover"],
+      [
+        "00000000-0000-0000-0000-000000000001",
+        "one_approver",
+        "Processing Fee Fund",
+      ],
+      [
+        "00000000-0000-0000-0000-000000000002",
+        "one_approver",
+        "Processing Fee Fund",
+      ],
     ]);
     expect(
       (

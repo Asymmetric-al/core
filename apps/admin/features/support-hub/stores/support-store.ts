@@ -113,7 +113,6 @@ export const supportStore = {
     runMacro: z.object({
       conversationId: z.string().min(1),
       macroId: z.string().min(1),
-      authorAgentId: z.string().min(1),
     }),
     applyRoundRobinAssignment: z.object({
       conversationId: z.string().min(1),
