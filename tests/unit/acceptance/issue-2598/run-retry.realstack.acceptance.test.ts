@@ -257,6 +257,33 @@ describeRun(
       });
     });
 
+    test("goes on after a failure with the items that are left, and touches the others no more", async () => {
+      const { world, r } = suite;
+      const { importId, reversalId, request } = await r.confirmed(3);
+      const token = await claim(request, 1);
+      const batch = await apply(request, token);
+      const next = z.guid().parse(recorded.parse(batch).data.request_id);
+      await preparing(world, importId).giveUp(next, await claim(next, 1));
+      await expect(r.header(reversalId)).resolves.toMatchObject({
+        state: "failed",
+        examined: 1,
+      });
+
+      await r.press("resume", importId);
+      await r.work();
+      await expect(r.header(reversalId)).resolves.toMatchObject({
+        state: "finished",
+        examined: 3,
+        applied: 3,
+      });
+      const { receipts, outcomes, changes } = await corrected(reversalId);
+
+      expect({ outcomes, changes }).toEqual({ outcomes: 3, changes: 3 });
+      expect(
+        receipts.map((receipt) => JSON.stringify(receipt)).toSorted(),
+      ).toEqual([`[2,${token}]`, "[3,1]", "[3,1]"]);
+    });
+
     test("lets the batch that runs end, and then stops", async () => {
       const { db, world, r } = suite;
       const { importId, reversalId, request } = await r.confirmed(2);
