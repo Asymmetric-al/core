@@ -2,6 +2,9 @@ import { assert, describe, expect, it } from "vitest";
 
 import {
   PROJECTS,
+  crossProjectSwitchProblem,
+  formatReadinessReport,
+  readinessExitCode,
   summarizeProjectReadiness,
 } from "../../../scripts/verify/vercel-production-readiness.mjs";
 
@@ -65,5 +68,92 @@ describe("AL-2898: the sign-in address for programs in production", () => {
 
     expect(missingEnv).not.toContain(issuer);
     expect(invalidEnv).toEqual([]);
+  });
+
+  it.each(["yes", "TRUE", "1"])(
+    "rejects %s as the setting that opens connections, on every project",
+    (setting) => {
+      for (const { key } of PROJECTS) {
+        const { invalidEnv } = inspect(key, {
+          AGENT_CONNECTIONS_ENABLED: setting,
+        });
+
+        expect(invalidEnv, key).toEqual([
+          {
+            key: "AGENT_CONNECTIONS_ENABLED",
+            reason: "must be true or false",
+          },
+        ]);
+      }
+    },
+  );
+
+  const together = (admin: string, donor: string) =>
+    [
+      inspect("admin", { AGENT_CONNECTIONS_ENABLED: admin }),
+      inspect("donor", {
+        AGENT_CONNECTIONS_ENABLED: donor,
+        [issuer]: "https://admin.asymmetric.al",
+      }),
+      inspect("missionary", {}),
+    ].map((report) => ({ ...report, ready: true }));
+
+  it.each([
+    ["true", "false", "admin on, donor off"],
+    ["true", "", "admin on, donor off"],
+    ["false", "true", "admin off, donor on"],
+    ["", "true", "admin off, donor on"],
+  ])(
+    "stops when connections are %j on admin and %j on donor",
+    (admin, donor, states) => {
+      const reports = together(admin, donor);
+
+      expect(crossProjectSwitchProblem(reports)).toBe(
+        `AGENT_CONNECTIONS_ENABLED differs across projects: ${states}`,
+      );
+      expect(readinessExitCode(reports)).toBe(1);
+      expect(formatReadinessReport({ commit: "release", reports })).toContain(
+        states,
+      );
+    },
+  );
+
+  it.each([
+    ["true", "true"],
+    ["false", "false"],
+    ["", "false"],
+  ])(
+    "goes on when connections are %j on admin and %j on donor",
+    (admin, donor) => {
+      const reports = together(admin, donor);
+
+      expect(crossProjectSwitchProblem(reports)).toBeNull();
+      expect(readinessExitCode(reports)).toBe(0);
+    },
+  );
+
+  it("says that it can't read the setting instead of comparing it", () => {
+    const [admin, donor] = ["admin", "donor"].map((key) => {
+      const project = PROJECTS.find((entry) => entry.key === key);
+      assert.isDefined(project);
+
+      return summarizeProjectReadiness({
+        project,
+        envKeys: undefined,
+        envTypes: { AGENT_CONNECTIONS_ENABLED: "sensitive" },
+        envValues: {
+          AGENT_CONNECTIONS_ENABLED: key === "admin" ? "true" : "",
+        },
+        deployments: [],
+        commit: "release",
+        health: null,
+        productionBranch: "production",
+      });
+    });
+
+    assert.isDefined(admin);
+    assert.isDefined(donor);
+    expect(crossProjectSwitchProblem([admin, donor])).toBeNull();
+    expect(donor.unreadableEnv).toContain("AGENT_CONNECTIONS_ENABLED");
   });
 });
