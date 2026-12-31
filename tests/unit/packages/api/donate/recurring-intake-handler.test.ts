@@ -605,6 +605,7 @@ test.each([
   { paymentMethod: "ach" },
   { challengeToken: "" },
   { mode: "signed_in" },
+  { contact: { email: `${"f".repeat(32)}@Donor-Login.invalid` } },
 ])("refuses incompatible or unverified terms %j", async (changes) => {
   const t = testCheckout();
   expect((await t.submit(changes)).status).toBe(400);

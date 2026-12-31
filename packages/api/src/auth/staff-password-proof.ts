@@ -73,12 +73,12 @@ export async function passwordPOST(request: NextRequest) {
       return noStoreJson({ error: "Staff access required." }, 403);
     }
 
-    const result = await checkCurrentPassword(
-      request,
-      state.userId,
-      auth.email,
-      parsedBody.data.password,
-    );
+    const result = await checkCurrentPassword(request, {
+      subject: state.userId,
+      mailbox: auth.email,
+      current: parsedBody.data.password,
+      loginAddress: auth.email,
+    });
 
     if (result) {
       return noStoreJson(

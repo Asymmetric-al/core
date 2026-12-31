@@ -1,6 +1,7 @@
 import { isOrganizationNameRequest } from "@asym/auth/organization-name";
 import { visitorAddress } from "@asym/auth/visitor-address";
 import type { Json } from "@asym/database/types";
+import { isDonorLoginAddress } from "@asym/env/donor-login-address";
 import { z } from "zod";
 
 import { accountOrganizationOf } from "./account-organization";
@@ -91,7 +92,12 @@ const schema = z
     cardRateBps: cardRateBpsSchema.optional(),
     isAnonymous: z.boolean(),
     contact: z.object({
-      email: z.string().trim().min(3).max(254),
+      email: z
+        .string()
+        .trim()
+        .min(3)
+        .max(254)
+        .refine((email) => !isDonorLoginAddress(email)),
       firstName: name,
       lastName: name,
       address: z.record(z.string(), z.string().max(500)).nullish(),

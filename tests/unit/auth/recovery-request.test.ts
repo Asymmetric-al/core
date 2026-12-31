@@ -173,6 +173,7 @@ beforeEach(() => {
       extendLinkIssuanceLease: h.extend,
       readSoleRecoveryAssignment: h.sole,
       readOrganizationAccount: h.held,
+      readLoginAddress: async (_tenantId, mailbox) => mailbox,
       endUnsentProtectedLink: h.end,
     },
     async (input: RequestInfo | URL, init?: RequestInit) => {

@@ -96,8 +96,8 @@ function linksReading(replacement: string): string {
   return linksText.replace(CONFIRMATION_READ, replacement);
 }
 
-describe("AL-2671 N4 2c (ruling D3, rule 5; issue 2852's gate): one function sets a login's address, from one route", () => {
-  it("finds the one provider call that sets a login's address in setLoginAddress, reached only from the address-change landing through the doorway's link routes", () => {
+describe("AL-2671 N4 2c (ruling D3, rule 5; issue 2852's gate): one function sets a login's address", () => {
+  it("finds the one provider call that sets a login's address in setLoginAddress, reached only from the address-change landing and the move command", () => {
     expect(repository.files.has(AUTH_LINKS)).toBe(true);
     expect(repository.files.has(ADDRESS_CHANGE)).toBe(true);
     expect(loginAddressViolations(repository), GATE_LIMIT).toEqual([]);
@@ -105,6 +105,19 @@ describe("AL-2671 N4 2c (ruling D3, rule 5; issue 2852's gate): one function set
 });
 
 const BYPASSES: [string, Record<string, string>][] = [
+  [
+    "another command creating a login",
+    {
+      "scripts/db/other.mjs":
+        'import {createReservedLogin} from "../../packages/api/src/auth/auth-links.ts";',
+    },
+  ],
+  [
+    "an extra provider change in the move command",
+    {
+      "scripts/db/move-donor-accounts.mjs": `${repository.files.get("scripts/db/move-donor-accounts.mjs")}\nsetLoginAddress("other","elsewhere");`,
+    },
+  ],
   [
     "an address update whose argument is a variable",
     {

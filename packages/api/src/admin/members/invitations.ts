@@ -4,6 +4,7 @@ import { isOrganizationNameRequest } from "@asym/auth/organization-name";
 import { crossAppHref } from "@asym/database/app-base-path";
 import { rpcArgs } from "@asym/database/types";
 import type { Database } from "@asym/database/types";
+import { isDonorLoginAddress } from "@asym/env/donor-login-address";
 import { after, NextResponse } from "next/server";
 import { z } from "zod";
 
@@ -26,6 +27,8 @@ const STAFF_SUBROLES = [
 const MISSIONARY_NEEDS_WORKER =
   "A missionary's invitation names their worker record. Reload Members and choose the worker.";
 
+const INVALID_EMAIL = "A valid email address is required";
+
 const inviteMemberBodySchema = z
   .object({
     issuanceKey: z.guid("Refresh Members before creating an invitation."),
@@ -33,7 +36,8 @@ const inviteMemberBodySchema = z
       .string()
       .trim()
       .max(320)
-      .pipe(z.email("A valid email address is required")),
+      .pipe(z.email(INVALID_EMAIL))
+      .refine((email) => !isDonorLoginAddress(email), INVALID_EMAIL),
     role: z.literal("staff", {
       error: (issue) =>
         issue.input === "missionary" ? MISSIONARY_NEEDS_WORKER : undefined,

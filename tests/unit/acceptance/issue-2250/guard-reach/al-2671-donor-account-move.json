@@ -1,0 +1,6 @@
+{
+  "reasons": [
+    "AL-2671 (20270357366801): after a donor account moved to a login of its own, CRM relationships, imports, expense review and field support ask which logins belong to the same person, so staff stay staff, a protected name stays back and nobody approves their own access or claims. The postgres-owned function reads private.donor_logins, which the guard cannot read itself. It answers with login ids only."
+  ],
+  "entries": ["private.person_logins(uuid) EXECUTE"]
+}

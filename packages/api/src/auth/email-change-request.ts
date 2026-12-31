@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 
 import { getAuthContext } from "@asym/auth/context";
 import type { AuthContext } from "@asym/auth/context";
+import { loginMailbox, providerAddressOf } from "@asym/auth/login-mailbox";
 import {
   isOrganizationNameRequest,
   organizationNameRefusalResponse,
@@ -395,6 +396,7 @@ export async function requestEmailChange(
   }
 
   let person: { id: string; email?: string } | null;
+  let mailbox: string | null;
 
   try {
     const supabase = await createClient(null);
@@ -405,15 +407,18 @@ export async function requestEmailChange(
     }
 
     person = data.user;
+    mailbox = person ? await loginMailbox(supabase, person) : null;
   } catch {
     return refuse(ANSWERS.unavailable);
   }
 
-  if (!person?.email) {
+  const loginAddress = person ? providerAddressOf(person) : null;
+
+  if (!person || !mailbox || !loginAddress) {
     return refuse(ANSWERS.signedOut);
   }
 
-  const currentEmail = person.email.toLowerCase();
+  const currentEmail = mailbox.toLowerCase();
 
   let assignment: { assignmentId: string; tenantId: string } | null;
 
@@ -482,12 +487,12 @@ export async function requestEmailChange(
     return refuse(ANSWERS.unavailable);
   }
 
-  const refusal = await identity.checkCurrentPassword(
-    request,
-    person.id,
-    person.email,
-    change.current,
-  );
+  const refusal = await identity.checkCurrentPassword(request, {
+    subject: person.id,
+    mailbox,
+    current: change.current,
+    loginAddress,
+  });
 
   if (refusal) {
     return refuse(PASSWORD_ANSWERS.get(refusal.code) ?? refusal);

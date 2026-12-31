@@ -52,16 +52,15 @@ const framedDocument = (file: string, title: string): [string, Screen] => [
 const loading = (of: string): Screen => ({ shows: "loading", of });
 const nothing = (because: string): Screen => ({ shows: "nothing", because });
 
+const leadsOn = nothing("leads to /login");
+
 const SCREENS = new Map<string, Screen>([
   ["(auth)/login/page.tsx", organization],
   ["(auth)/login/loading.tsx", loading("(auth)/login/page.tsx")],
-  ["(auth)/register/page.tsx", nothing("leads to /login")],
-  ["(auth)/register/loading.tsx", nothing("leads to /login")],
-  ["(auth)/forgot-password/page.tsx", nothing("leads to /login")],
-  [
-    "(auth)/forgot-password/address/page.tsx",
-    nothing("served on the shared address alone"),
-  ],
+  ["(auth)/register/page.tsx", leadsOn],
+  ["(auth)/register/loading.tsx", leadsOn],
+  ["(auth)/forgot-password/page.tsx", leadsOn],
+  ["(auth)/forgot-password/address/page.tsx", leadsOn],
   ["(auth)/forgot-password/callback/route.ts", nothing("a redirect")],
   ["(auth)/forgot-password/reset/page.tsx", organization],
   [
@@ -124,6 +123,10 @@ const onDisk = () =>
 
 const named = [...SCREENS].flatMap(([file, screen]) =>
   screen.shows === "organization" ? [file] : [],
+);
+
+const leading = [...SCREENS].flatMap(([file, screen]) =>
+  screen === leadsOn && file.endsWith("page.tsx") ? [file] : [],
 );
 
 const frames = [...SCREENS].flatMap(([file, screen]) =>
@@ -229,6 +232,19 @@ describe("every identity screen on an organization's donor address", () => {
       const body = await bodyOf(file);
       expect(body).toContain(ORGANIZATION);
       expect(body).not.toMatch(CORE_NAMES);
+    },
+  );
+
+  it.each(leading)(
+    "%s leads on without another name in its title",
+    async (file) => {
+      portal.state.account = {
+        host: "bethel.account.localhost:3000",
+        name: ORGANIZATION,
+      };
+      const metadata = await metadataOf(file);
+      expect(metadata).toContain(ORGANIZATION);
+      expect(metadata).not.toMatch(CORE_NAMES);
     },
   );
 
