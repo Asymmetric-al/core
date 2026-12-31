@@ -10,7 +10,7 @@ import {
   phase30Files,
   repositorySources,
 } from "../shared/phase-30-sources";
-import { expectRealstackStep } from "../shared/realstack-step";
+import { expectProgramSuites } from "../shared/realstack-step";
 import ts from "typescript";
 
 const NAME = "20270357360500_al2561_review_plan.sql";
@@ -88,7 +88,7 @@ describe("#2561 migration and CI", () => {
 
   it("runs the real-database suite in the integration job", () => {
     expect.hasAssertions();
-    expectRealstackStep("Verify tenant isolation (real stack)", [
+    expectProgramSuites([
       "tests/unit/acceptance/issue-2561/review.realstack.acceptance.test.ts",
     ]);
   });

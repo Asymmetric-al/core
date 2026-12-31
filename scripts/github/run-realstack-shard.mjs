@@ -3,6 +3,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 
 import { invokedDirectly } from "../lib/invoked-directly.mjs";
+import SUITE_SECONDS from "./realstack-suite-seconds.json" with { type: "json" };
 
 export const REAL_DATABASE_TEST =
   /^tests\/unit\/.*\.(?:realstack(?:\.acceptance)?|integration\.acceptance)\.test\.tsx?$/;
@@ -13,6 +14,10 @@ export const EXPLICIT_DATABASE_JOBS = Object.freeze([
   "migrate",
   "migrate-release",
 ]);
+
+export const OTHER_SUITE_SECONDS = 6;
+
+const MEASURED_SECONDS = new Map(Object.entries(SUITE_SECONDS));
 
 const START_OF_A_JOB = /^(?= {2}[\w-]+:)/m;
 const RUN_STEP = /^( *)(?:- )?run: *(?:[|>][-+]?\n((?:\1 .*\n| *\n)+)|(.+))/gm;
@@ -130,9 +135,15 @@ export function discoverProgramSuites(
  * @param {readonly string[]} files - Candidate test paths.
  * @param {number} shard - 1-based shard index.
  * @param {number} total - Total shard count.
+ * @param {ReadonlyMap<string, number>} [seconds] - Measured seconds of the slow suites.
  * @returns {string[]} Deterministic slice for the requested shard.
  */
-export function selectShardFiles(files, shard, total) {
+export function selectShardFiles(
+  files,
+  shard,
+  total,
+  seconds = MEASURED_SECONDS,
+) {
   if (
     !Number.isInteger(shard) ||
     !Number.isInteger(total) ||
@@ -143,7 +154,31 @@ export function selectShardFiles(files, shard, total) {
     throw new Error(`Invalid shard ${shard}/${total}`);
   }
 
-  return [...files].sort().filter((_, index) => index % total === shard - 1);
+  const slowestFirst = [...files]
+    .sort()
+    .map((file) => ({ file, work: seconds.get(file) ?? OTHER_SUITE_SECONDS }))
+    .sort((left, right) => right.work - left.work);
+
+  const shards = Array.from({ length: total }, () => ({
+    work: 0,
+    /** @type {string[]} */
+    files: [],
+  }));
+
+  for (const { file, work } of slowestFirst) {
+    let [least] = shards;
+
+    for (const each of shards) {
+      if (each.work < least.work) {
+        least = each;
+      }
+    }
+
+    least.work += work;
+    least.files.push(file);
+  }
+
+  return shards[shard - 1].files.sort();
 }
 
 /**

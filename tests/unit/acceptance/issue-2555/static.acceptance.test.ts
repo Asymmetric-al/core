@@ -8,7 +8,7 @@ import {
   phase30Files,
   repositorySources,
 } from "../shared/phase-30-sources";
-import { expectRealstackStep } from "../shared/realstack-step";
+import { expectProgramSuites } from "../shared/realstack-step";
 import {
   IN_CUSTODY,
   STAYS_WITH_THE_IMPORT,
@@ -247,8 +247,7 @@ describe("#2555 migration and CI", () => {
 
   it("runs the real-database suites in the integration job", () => {
     expect.hasAssertions();
-    expectRealstackStep(
-      "Verify tenant isolation (real stack)",
+    expectProgramSuites(
       ["sweep", "dates", "guard", "races", "runs", "legal-hold"].map(
         (name) => `${FOLDER}/${name}.realstack.acceptance.test.ts`,
       ),

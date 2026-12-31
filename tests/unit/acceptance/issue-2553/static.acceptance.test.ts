@@ -12,7 +12,7 @@ import {
   resolve,
 } from "../shared/phase-30-sources";
 import type { Sources } from "../shared/phase-30-sources";
-import { expectRealstackStep } from "../shared/realstack-step";
+import { expectProgramSuites } from "../shared/realstack-step";
 
 const CARRIER = `${DOMAIN}acting-person.ts`;
 const DECISION_POINT = `${DOMAIN}data-tools-access.ts`;
@@ -635,12 +635,8 @@ describe("#2553 migration and CI", () => {
 
   it("runs the real-database suite in the integration job", () => {
     expect.hasAssertions();
-    expectRealstackStep(
-      "Verify tenant isolation (real stack)",
-      [
-        "tests/unit/acceptance/issue-2553/acting-person.realstack.acceptance.test.ts",
-      ],
-      { TENANT_GUARD_IT_ADMIN_DATABASE_URL: `\${{ env.DATABASE_URL }}` },
-    );
+    expectProgramSuites([
+      "tests/unit/acceptance/issue-2553/acting-person.realstack.acceptance.test.ts",
+    ]);
   });
 });
