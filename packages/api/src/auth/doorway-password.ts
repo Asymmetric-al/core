@@ -4,6 +4,10 @@ import {
   readRecoveryWindow,
 } from "@asym/auth/password-recovery-session";
 import type { KeySetWatch } from "@asym/auth/password-recovery-session";
+import {
+  accountTenantIdOf,
+  readAccountTenantState,
+} from "@asym/auth/request-headers";
 import { appBasePath } from "@asym/database/app-base-path";
 import { sessionCookieClears } from "@asym/database/session-cookie";
 import { createAnonymousClient } from "@asym/database/supabase/anonymous";
@@ -37,6 +41,7 @@ import {
   resumeConfirmation,
 } from "./doorway-session";
 import type { Tokens } from "./doorway-session";
+import { mailboxKey } from "./issuance-keys";
 import { landingDigest, openWithLanding } from "./link-seal";
 import type { LinkContext } from "./link-seal";
 import { reserveLogin, saveLimit } from "./login-reservation";
@@ -45,7 +50,6 @@ import { PASSWORD_MIN_LENGTH } from "./password";
 import {
   providerUnavailable,
   readPassword,
-  signInAccountKey,
   visitorAddress,
 } from "./sign-in-answers";
 import {
@@ -153,6 +157,8 @@ export function signInPath(): string {
   return `${appBasePath()}/login`;
 }
 
+export const signInLink = () => ({ href: signInPath(), label: "Sign in" });
+
 type LandingOpened = Exclude<LandingOpening, { status: "refused" | "busy" }>;
 
 const awaitsConfirmation = (opening: LandingOpened) =>
@@ -161,10 +167,10 @@ const awaitsConfirmation = (opening: LandingOpened) =>
 const savedView = (): DoorwayView => ({
   title: "Your password is saved",
   message: "We couldn’t sign you in just now. Sign in with your new password.",
-  link: { href: signInPath(), label: "Sign in" },
+  link: signInLink(),
 });
 
-async function endVerifiedSession(
+export async function endVerifiedSession(
   client: VerifiedClient,
   kind: string,
 ): Promise<void> {
@@ -182,7 +188,7 @@ async function endVerifiedSession(
   }
 }
 
-const visitorClient = (visitor: string | null) =>
+export const visitorClient = (visitor: string | null) =>
   createAnonymousClient({ fetch: visitorForwardingFetch(visitor) });
 
 export async function endOtherSessions(
@@ -507,7 +513,12 @@ export function passwordLandingProducer(
     }
 
     try {
-      await clearSignInAccount(signInAccountKey(person.email));
+      await clearSignInAccount(
+        mailboxKey(
+          accountTenantIdOf(readAccountTenantState(context.request.headers)),
+          person.email,
+        ),
+      );
     } catch {
       console.error("[auth] sign_in_clear_failed");
     }
@@ -770,7 +781,7 @@ export function passwordLandingProducer(
           visitor,
         );
 
-        if (resumed === "unavailable") {
+        if (resumed === "unavailable" || resumed === "busy") {
           return await retrySave(context);
         }
 
@@ -840,7 +851,7 @@ export function passwordLandingProducer(
           return refused(context);
         }
 
-        if (redeemed === "unavailable") {
+        if (redeemed === "unavailable" || redeemed === "busy") {
           return login && waitingAddress
             ? await retrySave(context)
             : doorwayUnavailable(context.recoveryPath);

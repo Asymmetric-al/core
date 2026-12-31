@@ -1107,7 +1107,7 @@ test.describe("typed work and an ended session (AL-2671, FR-74)", () => {
     await expect(page).toHaveURL(
       (url) => url.pathname === `${TENANT_HOME}/crm`,
     );
-    const actions = page.getByRole("button", { name: /^CRM actions for / });
+    const actions = page.locator("button[data-grid-row-primary]");
     const record = page.getByRole("row").filter({ has: actions }).first();
     await expect(record).toBeVisible();
 

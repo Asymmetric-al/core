@@ -8,7 +8,6 @@ export {
   createGithubBotEveAuditIdentity,
   createSessionEveAuditIdentity,
   createServiceEveAuditIdentity,
-  toEveAuditIdentityRpcParams,
 } from "./identity";
 
 export { buildEveAuditEvent, traceEveAuditEvent } from "./record";
@@ -31,8 +30,6 @@ export type {
   EveControlDecisionDebug,
   EveControlDecisionInput,
 } from "./control-decision";
-
-export type { EveAuditIdentityRpcParams } from "./identity";
 
 export type {
   EveAuditDecisionSummaryInput,

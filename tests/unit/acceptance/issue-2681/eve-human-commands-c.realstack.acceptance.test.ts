@@ -826,12 +826,30 @@ describe.skipIf(!ADMIN_URL)(
           const beforeB = await launchState(B);
           const governed = await governance();
 
+          const foreignAttestation = await asService(
+            "SELECT public.attest_eve_launch_runtime($1::uuid, $2::uuid, $3::uuid, $4::jsonb) AS r",
+            [A, inB.manifest, opA.user, JSON.stringify(launchTarget(target))],
+          );
+
+          expect(foreignAttestation).toMatchObject({
+            ok: false,
+            code: "P0002",
+            message: "missing_eve_launch_manifest",
+          });
+
+          const bAttestation = await attest(
+            opB,
+            inB.manifest,
+            launchTarget(target),
+          );
+
           for (const missing of [
             await review(opA, inB.manifest, "release"),
             await activate(
               opA,
               { id: inB.manifest, content_hash: "0".repeat(64) },
               target,
+              { attestation: bAttestation },
             ),
             await closeCanary(opA, inB.launch, "failed"),
           ]) {
@@ -984,9 +1002,15 @@ describe.skipIf(!ADMIN_URL)(
           const before = await launchState(A);
           const governed = await governance();
 
+          const attestation = await attest(
+            opA,
+            manifest.id,
+            launchTarget(target),
+          );
+
           const refusals = [
             await review(who, readText(manifest.id), "release", options),
-            await activate(who, manifest, target, options),
+            await activate(who, manifest, target, { ...options, attestation }),
           ];
 
           if (kind !== "no_grant") {

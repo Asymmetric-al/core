@@ -2,7 +2,10 @@ import {
   passwordRecoverySecondsLeft,
   passwordRecoveryStartedAt,
 } from "./password-recovery";
-import type { AuthenticationMethodsClaim } from "./password-recovery";
+import type {
+  AuthenticationMethodsClaim,
+  MailboxProofMethod,
+} from "./password-recovery";
 import { providerDidNotAnswer } from "./provider-answer";
 
 interface ClaimsReader {
@@ -62,6 +65,7 @@ export async function readRecoveryWindow(
   supabase: ClaimsReader,
   nowSeconds = Math.floor(Date.now() / 1000),
   keySet?: { failed: boolean },
+  methods?: readonly MailboxProofMethod[],
 ): Promise<{ secondsLeft: number; startedAt: number } | null> {
   const { data, error } = await supabase.auth.getClaims();
 
@@ -76,8 +80,9 @@ export async function readRecoveryWindow(
     return null;
   }
 
-  const secondsLeft = passwordRecoverySecondsLeft(data.claims.amr, nowSeconds);
-  const startedAt = passwordRecoveryStartedAt(data.claims.amr, nowSeconds);
+  const { amr } = data.claims;
+  const secondsLeft = passwordRecoverySecondsLeft(amr, nowSeconds, methods);
+  const startedAt = passwordRecoveryStartedAt(amr, nowSeconds, methods);
 
   return secondsLeft === null || startedAt === null
     ? null

@@ -80,7 +80,7 @@ function waitForCrmTagsIfBypass(
 
   return page.waitForResponse(
     (response) =>
-      new URL(response.url()).pathname === "/api/admin/crm/tags" &&
+      new URL(response.url()).pathname === "/api/admin/crm/parties/facets" &&
       response.request().method() === "GET",
     { timeout: 120_000 },
   );
@@ -222,7 +222,7 @@ async function expectMissionControlChrome(page: Page) {
   const brand = page.getByRole("link", { name: /Mission Control/i });
 
   const mobileSearch = page.getByRole("banner").getByRole("button", {
-    name: "Search pages in Mission Control",
+    name: "Search pages and records in Mission Control",
     exact: true,
   });
 
@@ -236,7 +236,7 @@ const TABLE_ROUTES: readonly {
   name: string;
   crmApi?: string;
 }[] = [
-  { path: "/crm", name: "CRM", crmApi: "/api/admin/crm/records" },
+  { path: "/crm", name: "All records", crmApi: "/api/admin/crm/parties" },
   { path: "/crm/notes", name: "CRM Notes", crmApi: "/api/admin/crm/notes" },
   {
     path: "/crm/relationships",

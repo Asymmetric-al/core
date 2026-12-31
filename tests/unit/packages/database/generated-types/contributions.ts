@@ -84,7 +84,7 @@ export const contributions = {
   const contributionStagedGifts = await session
     .from("staged_gifts")
     .select(
-      "id, donation_id, fund_id, missionary_id, status, review_reason, receipt_status, crm_post_status",
+      "id, donation_id, fund_id, missionary_id, status, review_reason, crm_post_status",
     )
     .eq("tenant_id", "t")
     .in("donation_id", ["d"]);
@@ -97,7 +97,6 @@ export const contributions = {
       missionary_id: string | null;
       status: string;
       review_reason: string | null;
-      receipt_status: string;
       crm_post_status: string;
     }
   > = true;
@@ -170,7 +169,7 @@ export async function negContributionStagedGiftDonationId(
   const { data } = await session
     .from("staged_gifts")
     .select(
-      "id, donation_id, fund_id, missionary_id, status, review_reason, receipt_status, crm_post_status",
+      "id, donation_id, fund_id, missionary_id, status, review_reason, crm_post_status",
     )
     .eq("tenant_id", "t")
     .in("donation_id", ["d"]);

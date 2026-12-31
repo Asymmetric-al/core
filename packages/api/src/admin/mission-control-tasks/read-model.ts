@@ -125,6 +125,10 @@ const ISSUE_LABELS = new Map<string, string>(
   } satisfies Partial<Record<AttentionIssueType, string>>),
 );
 
+export function formatAttentionIssueLabel(issueType: string): string {
+  return ISSUE_LABELS.get(issueType) ?? issueType.replaceAll("_", " ");
+}
+
 const PARKED_PAYMENT_ISSUE_TYPES = new Set<string>([
   "payment_event_deferred",
   "payment_unmatched",

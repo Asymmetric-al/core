@@ -26,7 +26,8 @@ export type SharedContributionReceiptStatus =
   | "sent"
   | "pending"
   | "failed"
-  | "not_sent";
+  | "not_sent"
+  | "unavailable";
 
 export type SharedContributionCrmPostStatus =
   | "not_required"

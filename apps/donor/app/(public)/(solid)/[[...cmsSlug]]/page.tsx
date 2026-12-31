@@ -5,7 +5,10 @@ import {
   RELEASE_ID_HEADER,
   SITE_ID_HEADER,
 } from "@asym/auth/request-headers";
-import { isReservedPublicPageSlug } from "@asym/lib/cms/public-page";
+import {
+  formatArticleDate,
+  isReservedPublicPageSlug,
+} from "@asym/lib/cms/public-page";
 import { isLexicalObject } from "@asym/lib/cms/public-page-renderer";
 import {
   renderPublicBlocks,
@@ -154,7 +157,9 @@ export async function generateMetadata({
   const url = pageAddress(host, path);
 
   const openGraph: NonNullable<Metadata["openGraph"]> = {
-    type: "website",
+    ...(page.family === "article"
+      ? { type: "article", publishedTime: page.articleDate }
+      : { type: "website" }),
     title,
     description,
   };
@@ -222,6 +227,14 @@ export default async function PublicReleasePageView({ params }: PageProps) {
       </Suspense>
       <article className="mx-auto w-full max-w-5xl px-4 pt-24 pb-16 wrap-anywhere sm:px-6 sm:pt-28 lg:px-8">
         <header className="mb-8 space-y-3">
+          {page.articleDate ? (
+            <time
+              className="text-sm text-muted-foreground"
+              dateTime={page.articleDate}
+            >
+              {formatArticleDate(page.articleDate)}
+            </time>
+          ) : null}
           <h1 className="text-balance text-4xl font-semibold text-foreground sm:text-5xl">
             {page.title}
           </h1>

@@ -18,6 +18,8 @@ export type WebStudioPreviewCollection =
   (typeof WEB_STUDIO_PREVIEW_COLLECTIONS)[number];
 
 type WebStudioPreviewModel = {
+  articleDate?: string;
+  isArticle: boolean;
   bodyNotice: string | null;
   content?: unknown;
   id: string;
@@ -79,6 +81,8 @@ export function buildWebStudioPreviewModel({
   }
 
   return {
+    articleDate: page.articleDate,
+    isArticle: page.pageType === "article",
     bodyNotice,
     content: showBody && !bodyNotice ? content : null,
     id: page.id,

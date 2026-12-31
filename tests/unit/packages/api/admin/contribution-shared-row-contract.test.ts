@@ -60,7 +60,6 @@ describe("admin/contribution-shared/row-contract", () => {
       stagedGift: {
         id: "staged-1",
         status: "posted",
-        receipt_status: "sent",
         crm_post_status: "posted",
       },
     });
@@ -80,7 +79,7 @@ describe("admin/contribution-shared/row-contract", () => {
         lineCount: 1,
       },
       paymentStatus: "completed",
-      receiptStatus: "sent",
+      receiptStatus: "unavailable",
       crmPostStatus: "posted",
       refundState: "none",
       refundedAmountCents: 0,
@@ -203,7 +202,7 @@ describe("admin/contribution-shared/row-contract", () => {
     expect(shared.designationSummary.fundId).toBeNull();
     expect(shared.giftDate).toBe("");
     expect(shared.donorName).toBe("Anonymous");
-    expect(shared.receiptStatus).toBe("pending");
+    expect(shared.receiptStatus).toBe("unavailable");
     expect(shared.crmPostStatus).toBeNull();
   });
 
@@ -335,6 +334,7 @@ describe("admin/contribution-shared/row-contract", () => {
       pending: "Queued",
       failed: "Failed",
       not_sent: "Not sent",
+      unavailable: "Unavailable",
     });
     expect(SHARED_CRM_POST_STATUS_LABELS).toEqual({
       not_required: "Not required",
@@ -416,36 +416,22 @@ describe("admin/contribution-shared/row-contract", () => {
     expect(numberFormat).toHaveBeenCalledTimes(3);
   });
 
-  it("keeps receipt suppression available without changing the status column", () => {
-    const build = (receipt_status: string | null) =>
+  it("marks a gift recorded outside Asym as one that gets no receipt, and leaves the mark off every other row", () => {
+    const build = (recordedOutsideAsym: boolean) =>
       buildSharedContributionRowFields({
         donation: makeDonation(),
         donor: null,
         profile: null,
         fund: null,
         missionary: null,
-        stagedGift: {
-          id: "staged-1",
-          status: "posted",
-          receipt_status,
-          crm_post_status: null,
-        },
+        stagedGift: null,
+        recordedOutsideAsym,
       });
 
-    const suppressed = build("suppressed");
-    // The status column still reads "Not sent"; the suppression truth rides
-    // alongside so bulk receipt readiness can match the server's rule.
-    expect(suppressed.receiptStatus).toBe("not_sent");
-    expect(isSharedReceiptSuppressed(suppressed)).toBe(true);
-
-    const notRequired = build("not_required");
-    expect(notRequired.receiptStatus).toBe("not_sent");
-    expect(isSharedReceiptSuppressed(notRequired)).toBe(false);
-    // Unsuppressed rows keep their exact shape for every other surface.
-    expect(notRequired).not.toHaveProperty("receiptSuppressed");
-
-    expect(isSharedReceiptSuppressed(build("sent"))).toBe(false);
-    expect(isSharedReceiptSuppressed(build(null))).toBe(false);
+    expect(build(true).receiptStatus).toBe("not_sent");
+    expect(isSharedReceiptSuppressed(build(true))).toBe(true);
+    expect(build(false)).not.toHaveProperty("receiptSuppressed");
+    expect(isSharedReceiptSuppressed(build(false))).toBe(false);
   });
 
   it("marks posted balances as net of refunds only when requested while keeping the original refund basis", () => {
@@ -489,7 +475,6 @@ describe("admin/contribution-shared/row-contract", () => {
         stagedGift: {
           id: "staged-1",
           status,
-          receipt_status: null,
           crm_post_status: null,
         },
       });

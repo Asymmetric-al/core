@@ -1,5 +1,9 @@
 import { reportAccessDiagnostic } from "./access-diagnostics";
-import { resolveActiveAssignment } from "./principal/assignment";
+import { isDonorAccountZoneSet } from "./donor-account-zone";
+import {
+  readActiveAssignments,
+  resolveActiveAssignment,
+} from "./principal/assignment";
 import {
   createRpcAssignmentReader,
   createRpcSuspendedDonorAssignmentReader,
@@ -14,16 +18,26 @@ import type {
 import type { RoleSnapshot } from "./permissions";
 import type { RoleClass } from "./principal/types";
 
-type ClaimReader = {
+type OperatorReader = {
   readonly rpc: (
-    fn:
-      | "current_user_assignments"
-      | "caller_is_platform_operator"
-      | "caller_has_donor_history",
+    fn: "caller_is_platform_operator",
   ) => PromiseLike<{ data: unknown; error: unknown }>;
 };
 
-export async function isNonOperator(client: ClaimReader): Promise<boolean> {
+type ClaimReader = AssignmentRpcClient &
+  OperatorReader & {
+    readonly rpc: {
+      (
+        fn: "caller_has_donor_history",
+      ): PromiseLike<{ data: unknown; error: unknown }>;
+      (
+        fn: "caller_has_donor_history_at",
+        args: { p_tenant_id: string },
+      ): PromiseLike<{ data: unknown; error: unknown }>;
+    };
+  };
+
+export async function isNonOperator(client: OperatorReader): Promise<boolean> {
   try {
     const { data, error } = await client.rpc("caller_is_platform_operator");
     const failed = Boolean(error);
@@ -34,7 +48,9 @@ export async function isNonOperator(client: ClaimReader): Promise<boolean> {
   }
 }
 
-export async function isListedOperator(client: ClaimReader): Promise<boolean> {
+export async function isListedOperator(
+  client: OperatorReader,
+): Promise<boolean> {
   try {
     const { data, error } = await client.rpc("caller_is_platform_operator");
     const failed = Boolean(error);
@@ -47,13 +63,21 @@ export async function isListedOperator(client: ClaimReader): Promise<boolean> {
 
 export async function canClaimWithoutAssignment(
   client: ClaimReader,
+  tenantId?: string | null,
 ): Promise<boolean> {
+  if (!tenantId && isDonorAccountZoneSet()) {
+    return false;
+  }
+
   if (!(await isNonOperator(client))) {
     return false;
   }
 
   try {
-    const { data, error } = await client.rpc("caller_has_donor_history");
+    const { data, error } = await (tenantId
+      ? client.rpc("caller_has_donor_history_at", { p_tenant_id: tenantId })
+      : client.rpc("caller_has_donor_history"));
+
     const failed = Boolean(error);
 
     return !failed && data === false;
@@ -62,19 +86,57 @@ export async function canClaimWithoutAssignment(
   }
 }
 
-export async function isUnassignedGiver(client: ClaimReader): Promise<boolean> {
+export async function isUnassignedGiver(
+  client: ClaimReader,
+  tenantId?: string | null,
+): Promise<boolean> {
   try {
     const rows =
       await createRpcAssignmentReader(client).listActiveAssignments();
 
-    return rows.length === 0 && (await canClaimWithoutAssignment(client));
+    const isAssigned = tenantId
+      ? rows.some((row) => row.role === "donor" && row.tenant_id === tenantId)
+      : rows.length > 0;
+
+    return !isAssigned && (await canClaimWithoutAssignment(client, tenantId));
   } catch {
     return false;
   }
 }
 
+export async function readDonorAccountTenants(
+  userId: string,
+  supabase: SupabaseUserRoleReader,
+) {
+  const [active, suspended] = await Promise.all([
+    readActiveAssignments(userId, createRpcAssignmentReader(supabase)),
+    readActiveAssignments(
+      userId,
+      createRpcSuspendedDonorAssignmentReader(supabase),
+    ),
+  ]);
+
+  if (!active.ok || !suspended.ok) {
+    return null;
+  }
+
+  const tenants = new Set(
+    [...active.assignments, ...suspended.assignments].flatMap((row) =>
+      row.membershipRole === "donor" ? [row.tenantId] : [],
+    ),
+  );
+
+  return {
+    tenants,
+    hasOtherRole: active.assignments.some(
+      (row) => row.membershipRole !== "donor",
+    ),
+  };
+}
+
 export async function isSuspendedTenantDonor(
   client: SuspendedDonorAssignmentRpcClient,
+  tenantId?: string | null,
 ): Promise<boolean> {
   try {
     const rows =
@@ -82,7 +144,9 @@ export async function isSuspendedTenantDonor(
         client,
       ).listActiveAssignments();
 
-    return rows.length === 1;
+    return tenantId
+      ? rows.some((row) => row.tenant_id === tenantId)
+      : rows.length === 1;
   } catch {
     return false;
   }

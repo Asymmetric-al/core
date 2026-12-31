@@ -2350,7 +2350,7 @@ test.describe("AL-2678 WP5 claim B: a signed-in giver adds an organization's giv
       expect(sent?.authorization).toBe(`Bearer ${SENDER_KEY}`);
       expect(sent?.body.from).toBe(`${SENDER_NAME} <${SENDER_EMAIL}>`);
       expect(sent?.body.subject).toBe(
-        "Add your giving history to your account",
+        `Add your giving history with ${SENDER_NAME} to your account`,
       );
 
       const link =

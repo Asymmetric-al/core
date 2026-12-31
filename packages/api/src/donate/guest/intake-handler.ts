@@ -4,6 +4,7 @@ import type { JsonObject } from "@asym/database/types";
 import { z } from "zod";
 
 import { quoteGiftProcessingFee } from "../fee-policy";
+import { accountOrganizationOf } from "./account-organization";
 import { normalizeRequestHost, verifyGuestChallenge } from "./challenge";
 import type { ChallengeVerdict, VerifyChallengeInput } from "./challenge";
 import {
@@ -549,6 +550,7 @@ export function createGuestIntakeHandler(deps: GuestIntakeDeps) {
         actor: who,
         source_site: siteId,
         address,
+        ...accountOrganizationOf(request),
       };
 
       const step = (name: string, extra: JsonObject = {}) =>

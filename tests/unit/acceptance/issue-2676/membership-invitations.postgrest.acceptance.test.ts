@@ -781,7 +781,8 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           (
             await db.query(
               `select
-               (select count(*)::int from public.crm_table_named_views where tenant_id = $1) as named_views,
+               (select count(*)::int from public.crm_table_named_views where tenant_id = $1 and not is_system) as named_views,
+               (select count(*)::int from public.crm_table_named_views where tenant_id = $1 and is_system) as system_views,
                (select count(*)::int from public.crm_table_user_preferences where tenant_id = $1) as user_prefs,
                (select count(*)::int from public.crm_table_tenant_defaults where tenant_id = $1) as tenant_defaults,
                (select count(*)::int from public.crm_table_preference_audit_events where tenant_id = $1) as pref_audit`,
@@ -792,6 +793,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
 
         expect(afterRefusalsCounts).toEqual({
           named_views: 1,
+          system_views: 15,
           user_prefs: 0,
           tenant_defaults: 0,
           pref_audit: 0,

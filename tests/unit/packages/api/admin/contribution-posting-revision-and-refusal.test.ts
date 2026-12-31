@@ -293,6 +293,12 @@ const ALL_REFUSAL_CASES: {
     isStale: false,
   },
   {
+    pgCode: "23514",
+    rawMessage: "donor_archived",
+    expectedStatus: 409,
+    isStale: false,
+  },
+  {
     pgCode: "P0002",
     rawMessage: "legal_entity_not_found",
     expectedStatus: 404,
@@ -460,7 +466,7 @@ describe("WP8b PR 2b R2 & R5: page-held staged gift revision and plain-sentence 
     expect(detailAtT0.revision).not.toBe(detailAtT1.revision);
   });
 
-  it("passes caller-supplied expectedStagedGiftUpdatedAt directly to relink and approve RPCs instead of re-reading fresh updated_at (D-18, AL-2681: both commands now run from the single gift route on the caller's session, and relink takes the screen's source surface as its sixth argument)", async () => {
+  it("passes caller-supplied expectedStagedGiftUpdatedAt directly to relink and approve RPCs instead of re-reading fresh updated_at (D-18, AL-2681: both commands now run from the single gift route on the caller's session, and relink takes the screen's source surface and the checked confirmation)", async () => {
     const tables = tableTransport({ stagedUpdatedAt: FRESH_DB_UPDATED_AT });
 
     const rpc = vi
@@ -495,6 +501,7 @@ describe("WP8b PR 2b R2 & R5: page-held staged gift revision and plain-sentence 
       p_expected_updated_at: PAGE_UPDATED_AT,
       p_reason: "Merged duplicate donor",
       p_source_surface: "contribution_hub",
+      p_confirmed: true,
     });
 
     const approve = await postAction({
@@ -583,7 +590,7 @@ describe("WP8b PR 2b R2 & R5: page-held staged gift revision and plain-sentence 
       expect(body.error, refusal.rawMessage).toMatch(/^[A-Z].+\.$/);
       expect(body.error, refusal.rawMessage).not.toContain(refusal.rawMessage);
       expect(body.error, refusal.rawMessage).not.toMatch(
-        /\b(staged_gift_|donor_not_found|legal_entity_not_found|tenant_guard:)/,
+        /\b(staged_gift_|donor_not_found|donor_archived|legal_entity_not_found|tenant_guard:)/,
       );
     }
   });
@@ -728,7 +735,7 @@ describe("AL-2671 FR-103: an approval refused because the gift is already posted
   });
 });
 
-describe("ISM-20: Link donor refuses an archived donor without calling relink_staged_gift_donor", () => {
+describe("ISM-20: Link donor says that the chosen donor is archived when the command refuses it", () => {
   beforeEach(() => {
     vi.clearAllMocks();
   });
@@ -742,37 +749,24 @@ describe("ISM-20: Link donor refuses an archived donor without calling relink_st
     }
   });
 
-  function tablesForArchivedChosenDonor() {
-    const base = tableTransport({ stagedUpdatedAt: PAGE_UPDATED_AT });
+  it("answers 409 with 'That donor is archived. Choose another donor.' and leaves the question to relink_staged_gift_donor", async () => {
+    const rpc = vi.fn().mockResolvedValue({
+      data: null,
+      error: { code: "23514", message: "donor_archived" },
+    });
 
-    return async (
-      input: Request | URL | string,
-      init?: RequestInit,
-    ): Promise<Response> => {
-      const asRequest =
-        input instanceof Request ? input : new Request(input, init);
+    const tables = tableTransport({ stagedUpdatedAt: PAGE_UPDATED_AT });
+    const chosenDonorReads: string[] = [];
 
-      const url = new URL(asRequest.url);
+    useSession(async (input, init) => {
+      const { href } = postgrestRequestUrl(input);
 
-      if (
-        url.pathname === "/rest/v1/donors" &&
-        url.searchParams.get("id")?.includes(NEW_DONOR_ID)
-      ) {
-        return Response.json({
-          id: NEW_DONOR_ID,
-          status: "archived",
-          tenant_id: TENANT_ID,
-        });
+      if (href.includes(NEW_DONOR_ID)) {
+        chosenDonorReads.push(href);
       }
 
-      return await base(input, init);
-    };
-  }
-
-  it("answers 409 with 'That donor is archived. Choose another donor.' and does not call relink_staged_gift_donor", async () => {
-    const rpc = vi.fn();
-
-    useSession(tablesForArchivedChosenDonor(), rpc);
+      return await tables(input, init);
+    }, rpc);
 
     const response = await postAction({
       contributionId: DONATION_ID,
@@ -788,8 +782,10 @@ describe("ISM-20: Link donor refuses an archived donor without calling relink_st
     expect(response.status).toBe(409);
     const body = errorAnswer.parse(await response.json());
     expect(body.error).toBe("That donor is archived. Choose another donor.");
-    expect(
-      rpc.mock.calls.some((call) => call[0] === "relink_staged_gift_donor"),
-    ).toBe(false);
+    expect(rpc).toHaveBeenCalledExactlyOnceWith(
+      "relink_staged_gift_donor",
+      expect.objectContaining({ p_donor_id: NEW_DONOR_ID, p_confirmed: true }),
+    );
+    expect(chosenDonorReads).toEqual([]);
   });
 });

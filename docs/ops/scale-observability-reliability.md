@@ -733,6 +733,46 @@ Resend, and the logs of Vercel and Inngest. Treat every item in the table that
 they cannot settle as unknown. Keep its organization, page or sender closed
 until somebody responsible has decided.
 
+#### Private check-ins (AL-2141)
+
+Keep the copy isolated from applications, direct RPC callers and
+[`check-in-cleanup`](release-job.md#when-check-in-cleanup-is-inconclusive-al-2141).
+Cancel and drain old runs. Check that both reader and job connections fail.
+Removing the period still permits retained reads, clears and exact retries.
+Organization recovery excludes drafts and receipts. The outside journal cannot
+tell whether anyone cleared a draft.
+
+1. Have the source and access owners identify the intact original and the last
+   committed change after all writers stopped. Keep it fenced through cutover.
+   A checkpoint must cover that point, including later clears and deletions,
+   both sets of operation IDs, original deadlines, logins, assignments and
+   organization status. A matching pair of old copies proves no such coverage.
+2. If the whole final source is sound, discard the stale candidate and restore
+   a fresh consistent snapshot from that source. End restored sessions. Compare
+   the complete protected state against the still-fenced original. Never merge
+   old rows, replay a save to recreate text or restart a deadline. Have the
+   second reviewer in step 5 confirm coverage and equality before step 6.
+   Record only the cutover point, result and reason. Never inspect or log
+   writing, writer identities, receipts or comparison values.
+3. **Hold on any gap.** If the original is damaged, missing or still changing,
+   the comparison fails or any interval is unaccounted for, give the source
+   and access owners the missing interval or failed check. Keep the affected
+   reads, commands and job offline until they can prove the complete state.
+   If those paths cannot be isolated separately, do not switch to this copy.
+
+The [offline rehearsal](../../tests/unit/acceptance/issue-2141/check-in-restore.realstack.acceptance.test.ts)
+uses synthetic records only. On an isolated, migrated and seeded disposable
+PostgreSQL 17 server, use a host with `psql` and Docker with host networking.
+The test runs `pg_dump` and `pg_restore` in the
+[pinned PostgreSQL 17.11 image](../../scripts/api-contract/stack.mjs).
+Make sure Docker has the image locally, then set
+`TENANT_GUARD_IT_ADMIN_DATABASE_URL` to its loopback URL, close other sessions
+and run `bunx vitest run --maxWorkers=1 --no-file-parallelism tests/unit/acceptance/issue-2141/check-in-restore.realstack.acceptance.test.ts`.
+It holds new connections with `ALLOW_CONNECTIONS false` and uses the remaining
+owner session on each database for the [read-only check](../../scripts/sql/check-in-restore.sql).
+Only one matching digest per side passes. No result or an error keeps the copy
+closed. This proves neither hosted isolation nor recovery from a lost original.
+
 ### 5. Check before opening
 
 - Require confirmation from authorized custodians that no transferred

@@ -653,6 +653,32 @@ const READERS = {
         `select public.staff_crm_person_record('${ids[x].donor}') as r`,
     ),
   },
+  "public.search_crm_records(uuid,text,integer,uuid[])": {
+    audience: "staff_directory",
+    calls: asStaff(
+      (o) =>
+        `select r.* from (values ('Staffname'),('Alias')) q(term) cross join lateral public.search_crm_records(${t(o)}, q.term, 50) r`,
+      { capability: "admin.crm.manage" },
+      staffWorkerNames,
+    ),
+    cross: crossAs(
+      ADMIN,
+      (_o, x) =>
+        `select * from public.search_crm_records(${t(x)}, 'Staffname', 50)`,
+    ),
+  },
+  "public.crm_party_rows(uuid,text,boolean)": {
+    audience: "staff_directory",
+    calls: asStaff(
+      (o) => `select * from public.crm_party_rows(${t(o)})`,
+      { capability: "admin.crm.manage" },
+      staffWorkerNames,
+    ),
+    cross: crossAs(
+      ADMIN,
+      (_o, x) => `select * from public.crm_party_rows(${t(x)})`,
+    ),
+  },
   "tenant_guard.gift_deductibility_inputs(uuid,uuid)": {
     audience: "public",
     showsStoredFundNames: true,
@@ -721,6 +747,21 @@ const READERS = {
         `select * from public.admin_comment_authors(${list(loginsOf(x))})`,
     ),
   },
+  "public.crm_relationship_list(uuid,uuid,text,text[],text,text,boolean,text,text,integer)":
+    {
+      audience: "staff_directory",
+      calls: asStaff(
+        (o) =>
+          `select * from public.crm_relationship_list(${t(o)}, '${ids[o].donorParty}')`,
+        { capability: "admin.crm.manage" },
+        staffWorkerNames,
+      ),
+      cross: crossAs(
+        ADMIN,
+        (_o, x) =>
+          `select * from public.crm_relationship_list(${t(x)}, '${ids[x].donorParty}')`,
+      ),
+    },
   "public.crm_relationships_page(uuid,text,text[],text,boolean,integer,integer,timestamp with time zone)":
     {
       audience: "staff_directory",
@@ -912,6 +953,12 @@ const SERVES_NO_WORKER_NAME = {
     "the import's own record; asks tenant_guard.running_heavy_job only whether an import runs",
   "tenant_guard.end_data_import(uuid,uuid,uuid,text)":
     "the import's own record; asks tenant_guard.running_heavy_job only whether an import runs",
+  "private.online_gift_payment(uuid,uuid,bigint)":
+    "the amount paid, returned, lost and left in the gift's currency",
+  "public.crm_derived_roles(uuid,uuid)":
+    "display roles for one party, with dates and sources only (AL-609)",
+  "private.crm_relationship_edges(uuid,uuid,integer,text,text,text)":
+    "Only relationship labels and party IDs. The checked list supplies both names and is swept here.",
   "tenant_guard.resume_data_import(uuid,uuid,uuid,integer,jsonb)":
     "Returns the import and its dispatch identifiers. The heavy job check returns no names to the caller.",
   "tenant_guard.record_data_import_value(uuid,uuid,uuid,integer,integer,integer,text)":
@@ -929,6 +976,7 @@ const SERVES_NO_WORKER_NAME = {
   "public.worker_public_profile(public.missionaries)":
     "returns story, tagline and photo, no name",
   "public.read_public_site(text)": "a Site's name",
+  "public.resolve_donor_account_name(text)": "an organization's label and name",
   "public.site_pages_withdrawn_for_safety()":
     "document ids, a date and whether worker safety still holds the document back",
   "public.web_studio_release_standing(uuid,uuid[])":
@@ -1061,6 +1109,8 @@ const SERVES_NO_WORKER_NAME = {
   "tenant_guard.read_accounting_report_lines(uuid,uuid,date,uuid,bigint,date,date,text[],uuid,uuid,text,text,uuid,integer)":
     "entry lines, accounts and the names of funds that have no worker (funds_missionary_kind_check); a worker's fund comes back without its name (AL-3702)",
   "tenant_guard.read_accounting_report_gaps(uuid,uuid,date)": "counts",
+  "tenant_guard.agent_can_view_accounting(uuid,bytea,text)":
+    "one word: allowed, or why not",
   "tenant_guard.agent_read_accounting_report(uuid,bytea,text,date,date)":
     "for an agent, what read_accounting_report answers its owner: no name of a fund that has a worker (agent-reads.realstack.acceptance.test.ts)",
   "tenant_guard.agent_read_accounting_report_gaps(uuid,bytea,text,date)":
@@ -1084,6 +1134,10 @@ const SERVES_NO_WORKER_NAME = {
     "ids and a currency, never the name it was given",
   "tenant_guard.set_field_support_source(uuid,uuid,uuid,jsonb,uuid,uuid)":
     "ids and a number",
+  "tenant_guard.read_expense_program(uuid,uuid)":
+    "legal entities' names and the login names of the finance staff who can review expenses; one who is also a protected worker shows by public alias, which issue-1184/expense-program-rights.realstack covers",
+  "tenant_guard.save_expense_program(uuid,uuid,bigint,text,date,uuid,text,text,uuid,uuid)":
+    "a state, a number and a day",
   "tenant_guard.read_accounting_donor_terms(uuid,uuid)":
     "organization funds' names and words, and the login name of the staff member who decided; it leaves out the name, words and reason of a missionary's fund, which issue-3702/donor-terms.realstack covers",
   "tenant_guard.read_accounting_policy(uuid,uuid,text,integer,jsonb)":
@@ -1178,6 +1232,8 @@ const SERVES_NO_WORKER_NAME = {
     "outcome or refusal code only",
   "tenant_guard.set_crm_party_kind(uuid,uuid[],text,text)":
     "outcomes and codes for the supplied party ids",
+  "tenant_guard.scan_crm_duplicates_now(uuid,integer)":
+    "only counts, work left or a busy response",
   "tenant_guard.create_crm_person(uuid,uuid,jsonb)":
     "an outcome or a refusal's code, the new person's id and whether they are still there",
   "tenant_guard.approve_and_post_staged_gift(uuid,uuid,timestamp with time zone,uuid,text)":
@@ -1201,6 +1257,12 @@ const SERVES_NO_WORKER_NAME = {
 } satisfies Record<string, string>;
 
 const SWEPT_THROUGH_A_COMMAND = {
+  "private.posted_change_effect(uuid,uuid,text,jsonb)":
+    "says what the donor will see of a correction; reached through public.preview_posted_gift_change as staff:finance in the same test",
+  "tenant_guard.preview_posted_gift_change(uuid,uuid,integer,text,jsonb,uuid)":
+    "the command behind public.preview_posted_gift_change, asked as staff:finance in the same test",
+  "public.preview_posted_gift_change(uuid,integer,text,jsonb,uuid)":
+    "asked as staff:finance before each correction in the same test",
   "private.write_posted_correction(tenant_guard.command_context,uuid,integer,uuid,text,jsonb,text)":
     "writes the corrected receipt facts; reached through public.apply_posted_gift_item as staff:finance in its own test below",
   "private.posted_gift_change_history(uuid,uuid)":
@@ -1277,6 +1339,17 @@ describe.skipIf(!ADMIN_URL)(
 
       for (const org of ORGS) {
         const o = ids[org];
+        await db.query(
+          "update public.parties set party_kind='person',party_kind_source='staff' where id=$1 and party_kind is null",
+          [o.donorParty],
+        );
+        await db.query(
+          `insert into public.crm_relationships (tenant_id,from_party_id,to_party_id,relationship_type_id,relationship_role,staff_from)
+          select t.tenant_id,$2,w.party_id,t.id,'field_leader',false from public.crm_relationship_types t
+          join public.missionaries w on w.tenant_id=t.tenant_id
+          where t.tenant_id=$1 and t.key='reports_to'`,
+          [o.tenant, o.donorParty],
+        );
         await db.query("set local role tenant_guard");
         await db.query("select tenant_guard.enter($1::uuid)", [o.tenant]);
 
@@ -1672,6 +1745,12 @@ describe.skipIf(!ADMIN_URL)(
             }),
           ],
         );
+
+        const previews = await db.query(
+          "select public.preview_posted_gift_change($1::uuid, 0, $2, $3::jsonb, null) as preview",
+          [gift, action, JSON.stringify(proposal)],
+        );
+
         await db.query(
           "select public.apply_posted_gift_item($1::uuid, gen_random_uuid(), $2, $3::jsonb, 0, 'sweep correction', true)",
           [gift, action, JSON.stringify(proposal)],
@@ -1695,6 +1774,7 @@ describe.skipIf(!ADMIN_URL)(
           texts: {
             "receipt facts": JSON.stringify(facts.rows),
             "change history": JSON.stringify(changes.rows),
+            "preview for the donor": JSON.stringify(previews.rows),
           },
         };
       } catch (error) {
@@ -1752,7 +1832,7 @@ describe.skipIf(!ADMIN_URL)(
       return problems;
     };
 
-    it("private.write_posted_correction, public audience, reached through public.apply_posted_gift_item as staff:finance in both organizations: the receipt facts a designation correction and a fund transfer write, and the change history finance then reads, show the public name, no legal name, no other organization's worker, no restricted or high-risk worker's staff, login, designation or fund name", async () => {
+    it("private.write_posted_correction, public audience, reached through public.apply_posted_gift_item as staff:finance in both organizations: the receipt facts a designation correction and a fund transfer write, the change history finance then reads, and the preview finance reads before confirming, show the public name, no legal name, no other organization's worker, no restricted or high-risk worker's staff, login, designation or fund name", async () => {
       await expect(correctionProblems()).resolves.toEqual([]);
     });
 

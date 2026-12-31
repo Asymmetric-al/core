@@ -32,12 +32,13 @@ const collectionContracts = [
   { slug: "site-presentations", versioned: false, authored: true },
   { slug: "pages", versioned: true, authored: true },
   { slug: "navigation", versioned: false, authored: true },
+  { slug: "forms", versioned: false, authored: true },
   { slug: "media", versioned: false, authored: true },
   { slug: "principal-links", versioned: false, authored: false },
 ];
 
-describe("product collections (D-18: WP6 part 2b replaces the ten prototype collections with five, plan 6.2)", () => {
-  it("are exactly the five, beside Payload's own", () => {
+describe("Web Studio product collections", () => {
+  it("include only the reviewed collections beside Payload's own", () => {
     expect(
       config.collections
         .map(({ slug }) => slug)

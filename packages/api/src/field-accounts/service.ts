@@ -6,6 +6,7 @@ import {
   fieldAccountsBlockSchema,
   supportAssociationEndReasonSchema,
 } from "./answer";
+import { expenseProgramOperations } from "./expenses/program-operations";
 import {
   creationRow,
   missingRow,
@@ -207,6 +208,7 @@ export function createFieldAccountOperationsService(
 ) {
   return {
     ...supportSourceOperations(context, database),
+    ...expenseProgramOperations(context, database),
 
     async getDoorway(input: Json): Promise<FieldAccountsDoorwayResult> {
       const scope = scopeSchema.safeParse(input);

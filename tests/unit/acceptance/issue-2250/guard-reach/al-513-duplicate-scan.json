@@ -1,0 +1,12 @@
+{
+  "reasons": [
+    "AL-513. Human and worker searches run the same invoker as the guard. It compares existing contact keys and names, skips earlier decisions including rejected pairs whose donors have since merged, and inserts review candidates only. The mailbox marker stores the reviewed parties. The new organization profile, redirect and candidate privileges apply only inside the entered organization."
+  ],
+  "entries": [
+    "private.crm_duplicate_decisions(uuid) EXECUTE",
+    "private.crm_duplicate_pairs(uuid,integer) EXECUTE",
+    "private.crm_similar_names(text,text) EXECUTE",
+    "private.file_crm_duplicate_pairs(uuid,jsonb) EXECUTE",
+    "private.scan_crm_duplicates(uuid,integer) EXECUTE"
+  ]
+}

@@ -51,8 +51,8 @@ export function FieldsNotWritten({
   return (
     <Listed
       title={REVIEW_WORDS.notWrittenFields}
-      items={fields.map(({ field, happened }) => ({
-        key: field,
+      items={fields.map(({ happened }) => ({
+        key: happened,
         words: happened,
       }))}
     />

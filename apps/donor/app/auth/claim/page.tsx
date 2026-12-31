@@ -4,6 +4,7 @@ import { readEntryGiving } from "@asym/api/auth/website-hand-off";
 import { getAuthContext } from "@asym/auth/context";
 import { TenantLink as Link } from "@asym/auth/tenant-navigation";
 import { readPortalDocumentScope } from "@asym/auth/tenant-server";
+import { SignedInNotice } from "@asym/ui/components/auth/SignedInNotice";
 import { SwitchAccountButton } from "@asym/ui/components/auth/SwitchAccountButton";
 import { buttonVariants } from "@asym/ui/components/shadcn/button";
 import {
@@ -22,12 +23,19 @@ import { ClaimRequest } from "./claim-request";
 
 import type { Metadata } from "next";
 
-export const metadata: Metadata = {
-  title: "Add your giving history",
-  description:
-    "Add an organization’s record of your giving to the account you sign in with.",
-  robots: { index: false, follow: false },
-};
+import { readRequestOrganization } from "@/lib/auth/address-organization";
+import { hostLeafMetadata } from "@/lib/core-metadata";
+
+export async function generateMetadata(): Promise<Metadata> {
+  return {
+    ...(await hostLeafMetadata({
+      title: "Add your giving history",
+      description:
+        "Add an organization’s record of your giving to the account you sign in with.",
+    })),
+    robots: { index: false, follow: false },
+  };
+}
 
 function ClaimStateSkeleton() {
   return (
@@ -42,13 +50,16 @@ function ClaimStateSkeleton() {
 async function ClaimState() {
   await connection();
   const requestHeaders = await headers();
+  const organization = await readRequestOrganization();
   const state = await readClaimPageState(requestHeaders);
 
   if (state === "signed_out") {
     return (
       <div className="flex flex-col gap-4">
         <p className="text-sm text-muted-foreground">
-          Sign in with the email address you used to give.
+          {organization === null
+            ? "Sign in with the email address you used to give."
+            : `Sign in with the email address you used to give to ${organization}.`}
         </p>
         <div>
           <Link
@@ -86,7 +97,9 @@ async function ClaimState() {
     return (
       <div className="flex flex-col gap-4">
         <p className="text-sm text-muted-foreground">
-          Your giving history is already on your account.
+          {organization === null
+            ? "Your giving history is already on your account."
+            : `Your giving history with ${organization} is already on your account.`}
         </p>
         <div>
           <Link
@@ -106,7 +119,7 @@ async function ClaimState() {
 
   return (
     <div className="flex flex-col gap-4">
-      <ClaimRequest />
+      <ClaimRequest organization={organization} />
       {giving ? (
         <div className="flex flex-col items-start gap-3 border-t border-border pt-4">
           <p className="text-sm text-muted-foreground">
@@ -133,6 +146,7 @@ async function ClaimState() {
 export default function AccountClaimPage() {
   return (
     <main className="flex min-h-dvh items-center justify-center bg-muted px-4 py-8">
+      <SignedInNotice />
       <Card className="w-full max-w-md">
         <CardHeader>
           <CardTitle>

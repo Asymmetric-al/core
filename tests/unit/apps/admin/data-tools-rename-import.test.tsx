@@ -15,6 +15,7 @@ import { ImportPage } from "../../../../apps/admin/features/data-tools/import-pa
 import { QueryClientProvider } from "../../../../apps/admin/node_modules/@tanstack/react-query/build/modern/index.js";
 import { NuqsTestingAdapter } from "../../../../apps/admin/node_modules/nuqs/dist/adapters/testing.js";
 import type { ImportAnswer } from "../../../../packages/api/src/admin/imports-migration/import-answers";
+import type { OutcomeCode } from "../../../../packages/api/src/admin/imports-migration/outcome-codes";
 import { OUTCOMES } from "../../../../packages/api/src/admin/imports-migration/outcome-codes";
 import { getQueryClient } from "../../../../packages/database/providers/query-client";
 import {
@@ -36,6 +37,9 @@ Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 const OLD_NAME = "People import, 4 Nov 2026, 10:42";
 const NEW_NAME = "Spring letter 2027";
 const THEIR_NAME = "Families of the north";
+const OTHER_NAME = "People of the south";
+const OTHER_ID = "0c9d2f34-1b7e-4a52-8f60-3f2f6d8e7a55";
+const HIDDEN_NAME = "Import name hidden";
 const WHEN = "5 November 2026, 09:15 Indochina Time";
 const RENAME = "Rename import";
 const SAVED = "The new name is saved.";
@@ -58,10 +62,10 @@ const named = (
 
 let server: ReviewServer;
 
-const page = (hidden: boolean, name: string | null) => (
+const page = (hidden: boolean, name: string | null, importId = ID) => (
   <NuqsTestingAdapter hasMemory>
     <QueryClientProvider client={getQueryClient()}>
-      <ImportPage importId={ID} hidden={hidden} name={name} />
+      <ImportPage importId={importId} hidden={hidden} name={name} />
     </QueryClientProvider>
   </NuqsTestingAdapter>
 );
@@ -438,5 +442,71 @@ describe("#2580 the name of an import on its page", () => {
 
     expect(title().textContent).toBe(OLD_NAME);
     expect(screen.queryByRole("button", { name: RENAME })).toBeNull();
+  });
+});
+
+describe("#2566 the name of an import that can't be read any more", () => {
+  const rename = async () => {
+    const rerender = await open();
+    await press(button(RENAME));
+    await save(NEW_NAME);
+    expect(title().textContent).toBe(NEW_NAME);
+
+    return rerender;
+  };
+
+  const refuseReads = (code: OutcomeCode = "sign_in_needed") => {
+    server.on("GET", () => refuse(code));
+  };
+
+  const pageText = () => document.documentElement.outerHTML;
+
+  it.each(["sign_in_needed", "access_refused", "import_not_found"] as const)(
+    "stays the newest one after %s",
+    async (code) => {
+      await rename();
+      refuseReads(code);
+      await readAgain();
+
+      expect(screen.getByText(OUTCOMES[code].reason)).toBeTruthy();
+      expect(title().textContent).toBe(NEW_NAME);
+      expect(pageText()).not.toContain(OLD_NAME);
+    },
+  );
+
+  it("stays hidden after an answer said that values are hidden", async () => {
+    await rename();
+    server.shows(named(NEW_NAME, null, { hidden: true, name: null }));
+    await readAgain();
+    refuseReads();
+    await readAgain();
+
+    expect(title().textContent).toBe(HIDDEN_NAME);
+    expect(pageText()).not.toContain(NEW_NAME);
+  });
+
+  it("is what the server says after values were hidden and shown again", async () => {
+    const rerender = await rename();
+    refuseReads();
+    rerender(page(true, null));
+    await pass();
+    expect(title().textContent).toBe(HIDDEN_NAME);
+    expect(pageText()).not.toContain(NEW_NAME);
+
+    rerender(page(false, THEIR_NAME));
+    await pass();
+    expect(title().textContent).toBe(THEIR_NAME);
+  });
+
+  it("is never the name of another import, and is asked for anew on return", async () => {
+    const rerender = await rename();
+    rerender(page(false, OTHER_NAME, OTHER_ID));
+    await pass();
+    expect(title().textContent).toBe(OTHER_NAME);
+
+    refuseReads();
+    rerender(page(false, THEIR_NAME));
+    await pass();
+    expect(title().textContent).toBe(THEIR_NAME);
   });
 });

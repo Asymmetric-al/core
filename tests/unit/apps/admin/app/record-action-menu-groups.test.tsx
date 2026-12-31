@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import { partyRow } from "../../../packages/database/party-list-fixtures";
 import { toast } from "sonner";
 import {
   dataGridFeatures,
@@ -18,11 +19,11 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { getContributionColumns } from "../../../../../apps/admin/app/(app)/contributions/columns";
 import { getCrmColumns } from "../../../../../apps/admin/app/(app)/crm/columns";
 import type { ContributionGridRow } from "@asym/api/admin/contributions/types";
-import type { CrmGridRow } from "@asym/database/types";
+import type { PartyListRow } from "@asym/database/types";
 
 afterEach(cleanup);
 
-function ActionCell<TData extends ContributionGridRow | CrmGridRow>({
+function ActionCell<TData extends ContributionGridRow | PartyListRow>({
   columns,
   record,
 }: {
@@ -45,31 +46,7 @@ function ActionCell<TData extends ContributionGridRow | CrmGridRow>({
     : null;
 }
 
-const crmRecord: CrmGridRow = {
-  id: "record-1",
-  recordType: "individual",
-  displayName: "Ada Lovelace",
-  title: null,
-  primaryOrganization: null,
-  primaryContactLine: null,
-  location: null,
-  lifecycleStatus: "active",
-  lastGiftAt: null,
-  lifetimeGiving: 0,
-  fundsGivenToSummary: null,
-  lastTouchAt: null,
-  nextTaskSummary: null,
-  portalAccessLabel: "none",
-  linkedAuthUserId: null,
-  tags: [],
-  assignedMissionaryName: null,
-  avatarUrl: null,
-  email: null,
-  phone: null,
-  notesPreview: null,
-  createdAt: "2026-05-01T00:00:00.000Z",
-  updatedAt: "2026-05-01T00:00:00.000Z",
-};
+const crmRecord = { ...partyRow, displayName: "Ada Lovelace" };
 
 const contribution: ContributionGridRow = {
   shared: {
@@ -153,7 +130,7 @@ describe("record action menu groups", () => {
       const onViewRecord = vi.fn<() => void>();
       render(
         <ActionCell
-          columns={getCrmColumns({ onViewRecord, tagOptions: [] })}
+          columns={getCrmColumns({ onViewRecord, scope: "all" })}
           record={record}
         />,
       );

@@ -6,6 +6,7 @@ import { connection } from "next/server";
 import { getDefaultPostLoginPathForApp, safeNextParam } from "./demo-login";
 import { isText } from "./guards";
 import { passwordRecoverySecondsLeft } from "./password-recovery";
+import type { MailboxProofMethod } from "./password-recovery";
 import { keySetWatch } from "./password-recovery-session";
 import { providerDidNotAnswer } from "./provider-answer";
 import { redirectInTenant } from "./tenant-server";
@@ -48,7 +49,9 @@ export interface PasswordRecovery {
 
 export type PasswordRecoveryRead = PasswordRecovery | null | "unavailable";
 
-export async function readPasswordRecovery(): Promise<PasswordRecoveryRead> {
+export async function readPasswordRecovery(
+  methods?: readonly MailboxProofMethod[],
+): Promise<PasswordRecoveryRead> {
   await connection();
   const keySet = keySetWatch();
   let read;
@@ -71,7 +74,12 @@ export async function readPasswordRecovery(): Promise<PasswordRecoveryRead> {
   }
 
   const nowSeconds = Math.floor(Date.now() / 1000);
-  const secondsLeft = passwordRecoverySecondsLeft(data.claims.amr, nowSeconds);
+
+  const secondsLeft = passwordRecoverySecondsLeft(
+    data.claims.amr,
+    nowSeconds,
+    methods,
+  );
 
   if (secondsLeft === null) {
     return null;

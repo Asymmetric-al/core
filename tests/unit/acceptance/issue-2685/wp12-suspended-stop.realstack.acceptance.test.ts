@@ -3,6 +3,7 @@ import * as pg from "pg";
 import {
   afterAll,
   afterEach,
+  assert,
   beforeAll,
   describe,
   expect,
@@ -48,6 +49,7 @@ import {
   attempt,
   claimEvent,
   endClean,
+  existingDonor,
   inTx,
   person,
   role,
@@ -394,6 +396,37 @@ describe.skipIf(!ADMIN_URL)(
       ]);
     }
 
+    async function subscriptionEnded(side: Side, gift: Gift) {
+      const ended = await storeEvent(db, side, {
+        type: "customer.subscription.deleted",
+        payload: (event) => ({
+          ...event,
+          data: {
+            object: {
+              id: gift.sub,
+              object: "subscription",
+              status: "canceled",
+              customer: gift.customer,
+              livemode: false,
+              cancellation_details: { reason: "cancellation_requested" },
+            },
+          },
+        }),
+      });
+
+      const claimed = await claimEvent(db, ended.id);
+
+      const args = subscriptionApplyArgs(
+        ended.id,
+        z.number().parse(claimed.attempt),
+      );
+
+      return await asService(
+        "SELECT public.apply_subscription_state(p_event => $1::uuid, p_attempt => $2::integer) AS r",
+        [args.p_event, args.p_attempt],
+      );
+    }
+
     async function groupRow(group: string) {
       await role(db, null);
 
@@ -505,6 +538,129 @@ describe.skipIf(!ADMIN_URL)(
           commitment_status: "active",
           stops: 0,
         });
+      }));
+
+    it("a donor of two suspended organizations stops one gift at each, and neither stop reaches the other", () =>
+      inTx(db, async () => {
+        const { A, B, workerA, workerB } = await world(db);
+        const { login, caller: atA } = await member(A);
+        const donorAtB = await existingDonor(db, B, { name: "Ada Giver" });
+        await db.query(
+          `INSERT INTO public.account_links (tenant_id, user_id, party_id, linked_via)
+           SELECT tenant_id, $2, party_id, 'account_claim' FROM public.donors WHERE id = $1`,
+          [donorAtB, login.user],
+        );
+
+        const atB: Caller = {
+          user: login.user,
+          tenant: B.tenant,
+          assignment: await donorAssignment(db, B.tenant, login.user),
+        };
+
+        const giftA = await paidGift(A, login, workerA);
+        const giftB = await paidGift(B, login, workerB);
+        await setStatus(A.tenant, "suspended");
+        await setStatus(B.tenant, "suspended");
+
+        const listed = async (who: Caller) =>
+          liveRow.array().parse((await live(who)).data);
+
+        const [rowA, ...moreA] = await listed(atA);
+        const [rowB, ...moreB] = await listed(atB);
+        assert.isDefined(rowA);
+        assert.isDefined(rowB);
+        expect([...moreA, ...moreB]).toEqual([]);
+        expect([rowA.group_id, rowB.group_id]).toEqual([
+          giftA.group,
+          giftB.group,
+        ]);
+        const untouched = await groupRow(giftB.group);
+        expect(untouched).toMatchObject({
+          commitment_status: "active",
+          stops: 0,
+          gifts: 1,
+        });
+
+        await expect(
+          cancel(atA, giftB.group, rowB.revision),
+        ).resolves.toMatchObject({ data: null, error: { code: "P0002" } });
+
+        const stopped = {
+          commitment_status: "stop_pending",
+          stop_recorded: true,
+          stops: 1,
+        };
+
+        await expect(
+          cancel(atA, giftA.group, rowA.revision),
+        ).resolves.toMatchObject({
+          error: null,
+          data: { group_id: giftA.group, status: "stop_pending" },
+        });
+        await expect(groupRow(giftA.group)).resolves.toMatchObject(stopped);
+        await expect(groupRow(giftB.group)).resolves.toEqual(untouched);
+        await expect(listed(atB)).resolves.toEqual([rowB]);
+
+        await expect(
+          cancel(atB, giftB.group, rowB.revision),
+        ).resolves.toMatchObject({
+          error: null,
+          data: { group_id: giftB.group, status: "stop_pending" },
+        });
+        await expect(groupRow(giftB.group)).resolves.toMatchObject(stopped);
+        await expect(groupRow(giftA.group)).resolves.toMatchObject(stopped);
+
+        const fake = createStripeProviderFake();
+        vi.stubGlobal("fetch", fakeFetch(fake));
+
+        for (const [side, gift, who] of [
+          [A, giftA, atA],
+          [B, giftB, atB],
+        ] as const) {
+          fake.script(
+            answer({
+              status: 200,
+              body: {
+                id: gift.sub,
+                object: "subscription",
+                livemode: false,
+                status: "canceled",
+                customer: gift.customer,
+              },
+            }),
+          );
+          await role(db, null);
+
+          const { rows } = await db.query(
+            "SELECT id FROM public.recurring_provider_ops WHERE group_id=$1 AND request_kind='cancel_subscription'",
+            [gift.group],
+          );
+
+          await expect(
+            runRecurringOperation({
+              rpc: serviceRpc,
+              adapter: createStripeRecurringAdapter({
+                secretKey: "sk_test_provider_fake",
+              }),
+              opId: readRowId(rows[0]),
+            }),
+          ).resolves.toMatchObject({ status: "linked" });
+          await expect(subscriptionEnded(side, gift)).resolves.toMatchObject({
+            group_id: gift.group,
+            status: "cancelled",
+          });
+          await expect(listed(who)).resolves.toEqual([]);
+          await expect(listed(atB)).resolves.toHaveLength(who === atA ? 1 : 0);
+        }
+
+        expect(
+          fake.requests().map(({ path, account }) => [path, account]),
+        ).toEqual(
+          [[A, giftA] as const, [B, giftB] as const].map(([side, gift]) => [
+            `/v1/subscriptions/${gift.sub}?invoice_now=false&prorate=false`,
+            side.account,
+          ]),
+        );
       }));
 
     const suspendedAssignments = (who: Caller) =>
@@ -858,36 +1014,10 @@ describe.skipIf(!ADMIN_URL)(
           ],
         ]);
 
-        const ended = await storeEvent(db, A, {
-          type: "customer.subscription.deleted",
-          payload: (event) => ({
-            ...event,
-            data: {
-              object: {
-                id: mine.sub,
-                object: "subscription",
-                status: "canceled",
-                customer: mine.customer,
-                livemode: false,
-                cancellation_details: { reason: "cancellation_requested" },
-              },
-            },
-          }),
+        await expect(subscriptionEnded(A, mine)).resolves.toMatchObject({
+          group_id: mine.group,
+          status: "cancelled",
         });
-
-        const claimed = await claimEvent(db, ended.id);
-
-        const args = subscriptionApplyArgs(
-          ended.id,
-          z.number().parse(claimed.attempt),
-        );
-
-        await expect(
-          asService(
-            "SELECT public.apply_subscription_state(p_event => $1::uuid, p_attempt => $2::integer) AS r",
-            [args.p_event, args.p_attempt],
-          ),
-        ).resolves.toMatchObject({ group_id: mine.group, status: "cancelled" });
 
         await expect(live(owner.caller)).resolves.toEqual({
           data: [],

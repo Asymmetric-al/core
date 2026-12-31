@@ -1,7 +1,11 @@
 import { randomUUID } from "node:crypto";
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
-import { readAuthMailEnv, warmUpRoutes } from "./helpers/auth-mail";
+import {
+  readAuthMailEnv,
+  waitForHydratedControl,
+  warmUpRoutes,
+} from "./helpers/auth-mail";
 import {
   createPerson,
   deletePerson,
@@ -135,7 +139,7 @@ test.describe("CRM on the caller's session", () => {
       `/${DEMO}/crm`,
       `/${SECOND}/crm/notes`,
       `/${SECOND}/crm/relationships`,
-      "/api/admin/crm/records",
+      "/api/admin/crm/parties",
       "/api/admin/crm/notes",
       "/api/admin/crm/relationships",
     ]);
@@ -344,7 +348,7 @@ test.describe("CRM on the caller's session", () => {
           const url = new URL(response.url());
 
           return (
-            url.pathname === "/api/admin/crm/records" &&
+            url.pathname === "/api/admin/crm/parties" &&
             url.searchParams.get("q") === missing
           );
         }),
@@ -398,7 +402,7 @@ test.describe("CRM on the caller's session", () => {
         const url = new URL(response.url());
 
         return (
-          url.pathname === "/api/admin/crm/records" &&
+          url.pathname === "/api/admin/crm/parties" &&
           response.request().method() === "GET"
         );
       });
@@ -427,7 +431,7 @@ test.describe("CRM on the caller's session", () => {
           const url = new URL(response.url());
 
           return (
-            url.pathname === "/api/admin/crm/records" &&
+            url.pathname === "/api/admin/crm/parties" &&
             url.searchParams.get("q") === "__no_such_contact__"
           );
         }),
@@ -450,5 +454,220 @@ test.describe("CRM on the caller's session", () => {
         `/${tenant}`,
       );
     });
+  }
+});
+
+async function seededOrganization() {
+  const owner = requireEnv();
+
+  const record = await withOwner(owner, async (db) => {
+    const { rows } = await db.query<{ id: string; party_id: string }>(
+      `select d.id,d.party_id from public.donors d join public.parties p on (p.tenant_id,p.id)=(d.tenant_id,d.party_id)
+      where p.tenant_id=$1 and p.display_name='Parker Diaz'`,
+      [DEMO],
+    );
+
+    return rows[0];
+  });
+
+  if (!record) {
+    throw new Error("Expected the seeded organization");
+  }
+
+  return record;
+}
+
+test("Cmd-K finds a misspelled record with the keyboard and resolves recents again", async ({
+  page,
+}) => {
+  test.skip(
+    test.info().project.name !== "auth-mail-admin",
+    "Real local admin sessions only.",
+  );
+
+  const record = await seededOrganization();
+
+  await signIn(page, SEEDED.owner.email, SEEDED_PASSWORD);
+  await page.goto(`/${DEMO}/`);
+
+  const button = page.getByRole("button", {
+    name: "Search pages and records in Mission Control",
+  });
+
+  await waitForHydratedControl(button);
+  await button.focus();
+  await page.keyboard.press("ControlOrMeta+k");
+
+  const input = page.getByRole("combobox", {
+    name: "Search Mission Control pages and records",
+  });
+
+  await expect(input).toBeFocused();
+  await input.fill("Diaz");
+  const option = page.getByRole("option", { name: "Parker Diaz" });
+  await expect(option).toBeInViewport();
+  await input.fill("Praker");
+  await expect(option).toBeVisible();
+  await expect(
+    page.getByRole("group", { name: "Organizations" }),
+  ).toBeVisible();
+  await expect(option).toHaveAttribute("aria-selected", "true");
+  await input.press("Enter");
+  await expect(page).toHaveURL(
+    (url) =>
+      url.pathname === `/${DEMO}/crm` &&
+      url.searchParams.get("donor") === record.id,
+  );
+  await page.goto(`/${DEMO}/`);
+  await waitForHydratedControl(button);
+
+  const recent = page.waitForResponse(
+    (response) =>
+      new URL(response.url()).searchParams.get("recent") === record.party_id,
+  );
+
+  await button.click();
+  expect((await recent).status()).toBe(200);
+  await expect(
+    page.getByRole("option", { name: /Parker Diaz.*Recent/ }),
+  ).toBeVisible();
+  await input.fill("Walker");
+  await expect(
+    page.getByRole("option", { name: /Riley Walker.*Archived/ }),
+  ).toBeVisible();
+  await input.fill("Oak Street");
+  const household = page.getByRole("option", { name: "Oak Street Household" });
+  await expect(household).toBeVisible();
+  await expect(
+    page.getByRole("option", { name: "Oak Street Family" }),
+  ).toHaveCount(0);
+  await household.click();
+  await expect(page).toHaveURL(
+    (url) =>
+      url.pathname === `/${DEMO}/crm` &&
+      url.searchParams.get("q") === "Oak Street Household",
+  );
+});
+
+test("Cmd-K returns archives and omits merged recent IDs even with a protected survivor", async ({
+  page,
+}) => {
+  test.skip(
+    test.info().project.name !== "auth-mail-admin",
+    "Real local admin sessions only.",
+  );
+  const owner = requireEnv();
+  const archived = randomUUID();
+  const reversed = randomUUID();
+  const merged = randomUUID();
+  const survivor = randomUUID();
+  const withheld = randomUUID();
+  const middle = randomUUID();
+  const predecessor = randomUUID();
+  const ids = [reversed, merged, middle, archived, predecessor];
+  const term = `Woodfield ${randomUUID()}`;
+  await withOwner(owner, (db) =>
+    db.query(
+      `insert into public.parties (tenant_id,id,party_kind,party_kind_source,display_name,lifecycle_status,import_archived_at,merged_into_party_id,security_level,public_alias)
+    values ($1,$2,'person','staff',$5,'archived',null,null,default,null),
+           ($1,$3,'person','staff',$5,'active',now(),null,default,null),
+           ($1,$4,'person','staff',$5,'active',null,$2,default,null),
+           ($1,$6,'person','staff',$5,'active',null,null,'restricted','Safe alias'),
+           ($1,$7,'person','staff',$5,'active',null,null,default,null),
+           ($1,$8,'person','staff',$5,'active',null,$7,default,null),
+           ($1,$9,'person','staff',$5,'active',null,null,'restricted','Former alias')`,
+      [
+        DEMO,
+        archived,
+        reversed,
+        merged,
+        term,
+        survivor,
+        middle,
+        predecessor,
+        withheld,
+      ],
+    ),
+  );
+
+  try {
+    await withOwner(owner, async (db) => {
+      await db.query("begin");
+      await db.query(
+        "alter table public.parties disable trigger parties_alias_check",
+      );
+      await db.query(
+        "update public.parties set public_alias=null where tenant_id=$1 and id=$2",
+        [DEMO, withheld],
+      );
+      await db.query(
+        "alter table public.parties enable trigger parties_alias_check",
+      );
+      await db.query(
+        "update public.parties set merged_into_party_id=$1 where tenant_id=$2 and id=$3",
+        [survivor, DEMO, middle],
+      );
+      await db.query("commit");
+    });
+    await signIn(page, SEEDED.owner.email, SEEDED_PASSWORD);
+    await page.goto(`/${DEMO}/`);
+    const headers = await documentScopeHeaders(page);
+
+    const aliases = await page.request.get(
+      `/api/admin/crm/search?recent=${survivor.toUpperCase()},${withheld}`,
+      { headers },
+    );
+
+    expect(aliases.status()).toBe(200);
+    expect(await aliases.json()).toMatchObject({
+      groups: [
+        {
+          kind: "people",
+          records: [
+            {
+              id: survivor,
+              displayName: "Safe alias",
+              donorId: null,
+              workerId: null,
+              canOpenList: false,
+              isRecent: true,
+            },
+          ],
+        },
+      ],
+    });
+
+    const recent = ids.join(",");
+
+    for (const params of [
+      new URLSearchParams({ recent }),
+      new URLSearchParams({ q: term, recent }),
+    ]) {
+      const response = await page.request.get(
+        `/api/admin/crm/search?${params}`,
+        { headers },
+      );
+
+      expect(response.status()).toBe(200);
+      expect(await response.json()).toMatchObject({
+        groups: [
+          {
+            kind: "people",
+            records: [reversed, archived].map((id) => ({
+              id,
+              lifecycleStatus: "archived",
+              isRecent: true,
+            })),
+          },
+        ],
+      });
+    }
+  } finally {
+    await withOwner(owner, (db) =>
+      db.query(
+        "delete from public.parties where tenant_id=$1 and id=any($2::uuid[])",
+        [DEMO, [...ids, survivor, withheld]],
+      ),
+    );
   }
 });

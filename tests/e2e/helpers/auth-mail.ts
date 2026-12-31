@@ -90,6 +90,15 @@ export function adminServerLogFile(env: NodeJS.ProcessEnv = process.env) {
   );
 }
 
+export function donorAccountZoneOf(
+  port: number,
+  env: NodeJS.ProcessEnv = process.env,
+): string | undefined {
+  return env.AUTH_MAIL_DONOR_ACCOUNT_ADDRESSES === "1"
+    ? `account.localhost:${port}`
+    : undefined;
+}
+
 /** A unique address on a reserved domain, so no real mailbox is involved. */
 export function uniqueTestEmail(label: string): string {
   const nonce = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;

@@ -39,6 +39,7 @@ export interface ImportChange<Answer extends SavedAnswer = SavedAnswer> {
   };
   readonly requiresRun?: boolean;
   readonly refreshOnRefusal?: boolean;
+  readonly isForColumn?: boolean;
   readonly carryOut: (operationId: (step: number) => string) => Promise<Answer>;
 }
 
@@ -60,7 +61,7 @@ export function useImportChange<Answer extends SavedAnswer = SavedAnswer>({
   ) => Promise<void> | void;
   onOutOfDate?: () => Promise<void>;
   onFailed?: () => void;
-  onRowAccess?: (current: boolean) => void;
+  onRowAccess?: (current: boolean, error?: Error | null) => void;
   onRunRefused?: () => void;
 }) {
   const known = useRef<{
@@ -83,25 +84,23 @@ export function useImportChange<Answer extends SavedAnswer = SavedAnswer>({
     },
     retry: (count, error) => isUnknownOutcome(error) && count < REPEATS,
     retryDelay: (count) => FIRST_WAIT_MS * 2 ** count,
-    onError: async (error, { requiresRun, refreshOnRefusal }) => {
+    onError: async (error, { isForColumn, requiresRun, refreshOnRefusal }) => {
       const partlySaved = (known.current?.ids.length ?? 0) > 1;
 
       if (!isUnknownOutcome(error)) {
         known.current = null;
       }
 
-      if (
-        requiresRun &&
-        refusalOf(error)?.code === "access_refused" &&
-        onRunRefused
-      ) {
+      const isDenied = refusalOf(error)?.code === "access_refused";
+
+      if (requiresRun && isDenied && onRunRefused) {
         onRunRefused();
 
         return;
       }
 
-      if (isWithdrawn(error) && onRowAccess) {
-        onRowAccess(false);
+      if (isWithdrawn(error) && onRowAccess && !(isForColumn && isDenied)) {
+        onRowAccess(false, error);
 
         return;
       }

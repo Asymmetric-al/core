@@ -433,6 +433,8 @@ export interface Found extends Pick<
   readonly people_saved: boolean;
   readonly rows_kept: boolean;
   readonly restrictions?: FileRestrictions;
+  readonly resume_fields?: FoundImport["resume_fields"];
+  readonly resume_replaces: FoundImport["resume_replaces"];
 }
 
 const endSchema = z.object({
@@ -1965,7 +1967,7 @@ export function createImportCommands({
       const field = await optionFieldFor(
         opened.owners,
         caller.subject,
-        found.mapping,
+        found,
         request.column,
       );
 

@@ -15,7 +15,10 @@ import { resolveAsyncElement } from "../../helpers/resolve-async-element";
 
 const reads = vi.hoisted(() => ({ headers: 0, host: 0, user: 0 }));
 
-const answers = vi.hoisted<{ rows: unknown[] }>(() => ({ rows: [] }));
+const answers = vi.hoisted<{ rows: unknown[]; label: string | null }>(() => ({
+  rows: [],
+  label: "hope",
+}));
 
 const request = vi.hoisted<{
   host: string;
@@ -49,12 +52,21 @@ vi.mock("next/server", async (importOriginal) => ({
 }));
 
 const unexpected: string[] = [];
+const TENANT = "00000000-0000-4000-8000-000000000001";
 
 beforeEach(() => {
   vi.stubGlobal(
     "fetch",
     async (input: RequestInfo | URL, init?: RequestInit) => {
       const rpc = new Request(input, init);
+
+      if (
+        rpc.method === "POST" &&
+        new URL(rpc.url).pathname === "/rest/v1/rpc/donor_account_label" &&
+        (await rpc.text()) === JSON.stringify({ p_tenant_id: TENANT })
+      ) {
+        return Response.json(answers.label);
+      }
 
       if (
         rpc.method === "POST" &&
@@ -96,6 +108,8 @@ vi.mock("@supabase/ssr", () => ({
     },
   }),
 }));
+
+vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "service-role-test-key");
 
 const { default: CheckoutPage } =
   await import("../../../../apps/donor/app/(public)/(solid)/checkout/page");
@@ -178,6 +192,74 @@ describe("AL-2681 part C item zero, item 57: the checkout page streams its reque
 });
 
 describe("N5 part 2 invariant 2, test 2 (AL-2671): on an organization's name the checkout page opens no session", () => {
+  it("gives checkout, restart and claim links the website's account origin regardless of the carried Site", async () => {
+    vi.stubEnv("DONOR_ACCOUNT_ZONE", "donor.asymmetric.al");
+    vi.stubEnv("NEXT_PUBLIC_DONOR_URL", "https://donor.asymmetric.al");
+    answers.rows = [
+      {
+        site_id: SITE,
+        tenant_id: TENANT,
+        surfaces: ["website"],
+        state: "active",
+      },
+    ];
+    const before = reads.user;
+
+    try {
+      const rendered = await renderCheckout(
+        suspenseIn(
+          CheckoutPage({
+            searchParams: Promise.resolve({
+              fund_id: FUND,
+              sourceSiteId: FUND,
+            }),
+          }),
+        ),
+      );
+
+      expect(rendered.props).toMatchObject({
+        siteId: SITE,
+        accountOrigin: "https://hope.donor.asymmetric.al",
+      });
+      expect(reads.user).toBe(before);
+    } finally {
+      answers.rows = [];
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("uses the shared hand-off for a missing label but never for a direct restart", async () => {
+    vi.stubEnv("DONOR_ACCOUNT_ZONE", "donor.asymmetric.al");
+    vi.stubEnv("NEXT_PUBLIC_DONOR_URL", "https://donor.asymmetric.al");
+    answers.rows = [
+      {
+        site_id: SITE,
+        tenant_id: TENANT,
+        surfaces: ["website"],
+        state: "active",
+      },
+    ];
+    answers.label = null;
+
+    try {
+      const checkout = async (params: Record<string, string>) =>
+        await renderCheckout(
+          suspenseIn(CheckoutPage({ searchParams: Promise.resolve(params) })),
+        );
+
+      expect((await checkout({ fund_id: FUND })).props.accountOrigin).toBe(
+        "https://donor.asymmetric.al",
+      );
+      expect(
+        (await checkout({ restart: SITE })).props.accountOrigin,
+      ).toBeNull();
+    } finally {
+      answers.rows = [];
+      answers.label = "hope";
+      vi.unstubAllEnvs();
+    }
+  });
+
   it("a name that serves a website and the account surface reads no user: zero getUser() calls, the checkout gets no signed-in e-mail, and it is the website's (AL-2671 N5 part 2 PR 2: no organization's name is the home of signed-in pages)", async () => {
     answers.rows = [
       {

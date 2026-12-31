@@ -598,13 +598,14 @@ describe.skipIf(!ADMIN_URL)(
       const linked = await asCaller(
         db,
         admin,
-        "SELECT public.relink_staged_gift_donor($1, $2, $3, $4, $5) AS r",
+        "SELECT public.relink_staged_gift_donor($1, $2, $3, $4, $5, $6, true) AS r",
         [
           side.tenant,
           gift.staged,
           donor,
           await revisionOf(gift.staged),
           "The giver called about this gift",
+          "contribution_hub",
         ],
       );
 

@@ -44,6 +44,28 @@ const exceptionsDocument = z.object({
 const readExceptions = () =>
   exceptionsDocument.parse(JSON.parse(readFileSync(EXCEPTIONS_PATH, "utf-8")));
 
+type ExceptionKey = { function: string; group: string };
+
+const REVIEWED_ADDITION: ExceptionKey = {
+  function: "public.resolve_donor_account_name(p_label text)",
+  group: "donor-account-routing",
+};
+
+const refusedExceptions = <T extends ExceptionKey>(
+  previous: readonly ExceptionKey[],
+  current: readonly T[],
+): T[] => {
+  const admitted = [...previous, REVIEWED_ADDITION];
+
+  return current.filter(
+    (entry) =>
+      !admitted.some(
+        (known) =>
+          known.function === entry.function && known.group === entry.group,
+      ),
+  );
+};
+
 const definerRow = (
   fn: string,
   body: string,
@@ -493,10 +515,44 @@ describe("the reviewed definer caller-check exceptions file", () => {
           ),
         ).entries;
 
-    const allowed = new Set(previous.map((e) => e.function));
-    const added = current.filter((e) => !allowed.has(e.function));
-    expect(initial ? current.length : added).toEqual(initial ? 12 : []);
+    expect(
+      initial ? current.length : refusedExceptions(previous, current),
+    ).toEqual(initial ? 12 : []);
   });
+
+  it.each([
+    ["before it is on develop", []],
+    ["once it is on develop", [REVIEWED_ADDITION]],
+  ])(
+    "admits the one reviewed addition, and it alone, %s",
+    (_label, addition: ExceptionKey[]) => {
+      const known = {
+        function: "public.resolve_verified_host(p_host text)",
+        group: "public-host-routing",
+      };
+
+      const previous = [known, ...addition];
+
+      const refused = [
+        { ...REVIEWED_ADDITION, group: "public-host-routing" },
+        {
+          ...REVIEWED_ADDITION,
+          function:
+            "public.resolve_donor_account_name(p_label text, p_all boolean)",
+        },
+        {
+          ...REVIEWED_ADDITION,
+          function: "public.donor_account_label(p_tenant_id uuid)",
+        },
+        { ...known, group: REVIEWED_ADDITION.group },
+      ];
+
+      expect(refusedExceptions(previous, [known, REVIEWED_ADDITION])).toEqual(
+        [],
+      );
+      expect(refusedExceptions(previous, refused)).toEqual(refused);
+    },
+  );
 
   it("holds in evaluateTenantRlsCatalog from CATALOG_RULES_SINCE.DEFINER_CALLER_CHECK onward and skips earlier replays", () => {
     const since = api.CATALOG_RULES_SINCE.DEFINER_CALLER_CHECK;

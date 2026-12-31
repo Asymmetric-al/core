@@ -24,6 +24,7 @@ import { age } from "../issue-2555/sweep-world";
 import {
   checkRows,
   pressConfirm,
+  readImport,
   saved,
   stage,
   storedMapping,
@@ -45,6 +46,13 @@ import {
   matchedWith,
   shownImport,
 } from "../issue-2559/harness";
+import {
+  nameSheetRow,
+  readSheet,
+  rowsOf,
+  uploadWorkbook,
+} from "../issue-2564/harness";
+import { migrationBody } from "../issue-2674/harness";
 
 const ADMIN_URL = process.env.TENANT_GUARD_IT_ADMIN_DATABASE_URL ?? "";
 
@@ -198,6 +206,87 @@ describe.skipIf(!ADMIN_URL)("#2565 named sources and exact headers", () => {
     ]);
   });
 
+  it("does not carry an accepted offer into a manual confirmation on another sheet of the same workbook", async () => {
+    const { world, s, read, confirmed } = await setup();
+    const checkedFirst = await checkRows(s, target(confirmed));
+    saved(
+      await s.commands.chooseValue(s.caller(), {
+        ...target(checkedFirst),
+        column: 3,
+        row: 2,
+        optionId: "freq_m",
+      }),
+    );
+
+    const headers = ["Contact ID", "Given Name", "Frequency"];
+
+    const uploaded = await uploadWorkbook(s, {
+      sheets: [
+        { name: "Sheet 1", rows: rowsOf([headers, ["25", "Ben", "Monthly"]]) },
+        { name: "Sheet 2", rows: rowsOf([headers, ["26", "Cy", "Monthly"]]) },
+      ],
+    });
+
+    saved(await readSheet(s, uploaded, 1));
+
+    const sheetOne = saved(
+      await nameSheetRow(s, await readImport(s, uploaded.id), 1, 1),
+    );
+
+    const prepared = saved(
+      await s.commands.saveColumns(s.caller(), {
+        ...target(sheetOne),
+        columns: [{ column: 1, field: "source_id" }],
+        source: SOURCE,
+      }),
+    );
+
+    const offer = OFFER.parse((await read(prepared.id)).mapping.remembered);
+
+    const taken = saved(
+      await s.commands.confirmColumns(s.caller(), {
+        ...target(prepared),
+        columns: COLUMNS,
+        source: SOURCE,
+        remembered: { id: offer.id, version: offer.version },
+      }),
+    );
+
+    const onOne = await db.query(
+      `select choice
+         from public.imports_migration_imports as i,
+              lateral tenant_guard.import_option_choices(i) as c(choice)
+        where i.tenant_id = $1 and i.id = $2`,
+      [world.A, taken.id],
+    );
+
+    expect(onOne.rows).toHaveLength(1);
+
+    saved(await readSheet(s, taken, 2));
+
+    const sheetTwo = saved(
+      await nameSheetRow(s, await readImport(s, taken.id), 2, 1),
+    );
+
+    const manual = saved(
+      await s.commands.confirmColumns(s.caller(), {
+        ...target(sheetTwo),
+        columns: COLUMNS,
+        source: SOURCE,
+      }),
+    );
+
+    const onTwo = await db.query(
+      `select choice
+         from public.imports_migration_imports as i,
+              lateral tenant_guard.import_option_choices(i) as c(choice)
+        where i.tenant_id = $1 and i.id = $2`,
+      [world.A, manual.id],
+    );
+
+    expect(onTwo.rows).toEqual([]);
+  });
+
   it("adds one immutable version per new option decision and records only the target ID", async () => {
     const { world, s, member, confirmed, read, again } = await setup();
     const checked = await checkRows(s, target(confirmed));
@@ -241,6 +330,63 @@ describe.skipIf(!ADMIN_URL)("#2565 named sources and exact headers", () => {
       },
     ]);
     expect(JSON.stringify(offered.mapping.remembered)).not.toContain("Monthly");
+  });
+
+  it("keeps no text of a cell that is left out or longer than a code", async () => {
+    const { world, s } = await setup();
+    const long = "long note ".repeat(30).trim();
+
+    const reviewed = await checkRows(
+      s,
+      target(
+        saved(
+          await s.commands.confirmColumns(s.caller(), {
+            ...target(
+              await columnsOf(
+                s,
+                `${FILE}\n25,Ben,Monthly by post\n26,Cy,${long}`,
+              ),
+            ),
+            columns: COLUMNS,
+            source: SOURCE,
+          }),
+        ),
+      ),
+    );
+
+    let current = reviewed;
+
+    for (const [row, optionId] of [
+      [2, null],
+      [3, "freq_m"],
+      [4, "freq_m"],
+      [3, null],
+    ] as const) {
+      current = saved(
+        await s.commands.chooseValue(s.caller(), {
+          ...target(current),
+          column: 3,
+          row,
+          optionId,
+        }),
+      );
+    }
+
+    const { rows } = await db.query<{
+      value_choice: { group: string; source?: string };
+    }>(
+      "select value_choice from public.imports_migration_remembered_versions where tenant_id = $1 and value_choice is not null order by version",
+      [world.A],
+    );
+
+    const group = rows[0]?.value_choice.group;
+    expect(group).toMatch(/^[0-9a-f]{64}$/u);
+
+    const known = { column: 3, field: "frequency", group };
+    expect(rows.map(({ value_choice: choice }) => choice)).toEqual([
+      { ...known, source: "Monthly by post", optionId: "freq_m" },
+      { ...known, optionId: null },
+    ]);
   });
 
   it("offers a new file the current version, keeps it unconfirmed, and uses its stable option on one confirmation", async () => {
@@ -727,6 +873,56 @@ describe.skipIf(!ADMIN_URL)("#2565 named sources and exact headers", () => {
     },
     45_000,
   );
+
+  it("goes back only before the first remembered mapping, also while somebody is saving one", async () => {
+    const before = await committedRows(db);
+
+    const rollback = migrationBody(
+      "supabase/migrations/rollback_20270357366748_al2565_remembered_mappings.sql",
+    );
+
+    const check = rollback.slice(0, rollback.indexOf("$$;") + "$$;".length);
+    const { world } = await setup();
+    const second = new pg.Client({ connectionString: ADMIN_URL });
+
+    const attempt = async () => {
+      try {
+        await second.query(check);
+
+        return "";
+      } catch (error) {
+        return error instanceof Error ? error.message : "";
+      }
+    };
+
+    try {
+      await second.connect();
+      await second.query("begin");
+      const { rows } = await second.query("select pg_backend_pid() as pid");
+      const { pid } = z.object({ pid: z.number() }).parse(rows[0]);
+      const waiting = attempt();
+
+      await expect
+        .poll(async () => {
+          const blocked = await db.query(
+            "select cardinality(pg_blocking_pids($1)) as blockers",
+            [pid],
+          );
+
+          return z.object({ blockers: z.number() }).parse(blocked.rows[0])
+            .blockers;
+        })
+        .toBeGreaterThan(0);
+
+      await db.query("commit");
+      await expect(waiting).resolves.toBe("imports: a mapping was remembered");
+    } finally {
+      await second.end();
+      await removeWorld(db, world);
+    }
+
+    await expect(committedRows(db)).resolves.toEqual(before);
+  }, 45_000);
 
   it("requires the acting assignment's full Manage level, and conceals foreign and missing IDs", async () => {
     const { change, world, member, mapping } = await managed();

@@ -45,7 +45,7 @@ request ("Capability Aggregation Uses One Validated Context").
    repointed, an activation review lists each policy that would start admitting
    people, and write grants on audit and governed tables are revoked in the same
    migration.
-5. **How each surface carries the tenant.** A verified organization hostname identifies a public Site. On Core, Mission Control and the missionary workspace take the tenant from the page segment and authorize the selected assignment. A donor session uses its eligible donor membership; ambiguity is refused. Session clients carry tenant and assignment in request headers. Changing tenant or assignment requires a new document. Jobs and webhooks derive the tenant from stored rows (ADR-0224).
+5. **How each surface carries the tenant.** A verified organization hostname identifies a public Site. On Core, Mission Control and the missionary workspace take the tenant from the page segment and authorize the selected assignment. On an organization's donor account address a donor session uses its live donor membership there; elsewhere it uses its one eligible donor membership, and ambiguity is refused (amended 2026-12-28). Session clients carry tenant and assignment in request headers. Changing tenant or assignment requires a new document. Jobs and webhooks derive the tenant from stored rows (ADR-0224).
 6. **Web Studio selection.** On Core, the selected membership travels in a signed, HttpOnly cookie scoped to `/web-studio`. Payload REST routes live under `/web-studio/api`. A save, upload or publish must match the tenant and assignment of the document that initiated it. A changed selection requires a reload (ADR-0174, clause 7).
 7. **What the database does not check, stated plainly.** Row isolation inside
    `cms` stays in Payload's access functions, through one `tenantScoped()`
@@ -95,3 +95,7 @@ records the decision; this amendment records intent, not implementation.
 ### 2026-12-02: Public Site identity and signed-in assignment
 
 The [December 2 owner decision](../../openspec/changes/adopt-tenant-owned-domains/design.md#amendment-2026-12-02-owner-decision-sign-in-only-on-core-controlled-names) supersedes the preceding amendment for sign-in, callbacks, session cookies and signed-in surfaces. The verified name still identifies the public Site. Database predicates continue to require a live assignment in the selected tenant. The disposition of the dormant signed-in routing and the future multi-organization donor choice are separate decisions.
+
+### 2026-12-28: The donor account address names the organization
+
+The [owner decision of 28 December 2026](../../openspec/changes/adopt-tenant-owned-domains/design.md#amendment-2026-12-28-owner-decision-one-donor-account-address-per-organization) settles the multi-organization donor choice that the preceding amendment left separate. Decision 5 is edited at the clause. The donor proxy alone writes the organization of the address into the request, every app strips that header from incoming requests, and the live assignment in the selected tenant is still required.

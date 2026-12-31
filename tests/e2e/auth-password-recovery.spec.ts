@@ -13,7 +13,11 @@ import {
   warmUpRoutes,
 } from "./helpers/auth-mail";
 import type { AuthMailEnv, AuthMailMembership } from "./helpers/auth-mail";
-import { coreMailFor, pressCoreLink } from "./helpers/auth-mail-core";
+import {
+  CORE_SENDER_NAME,
+  coreMailFor,
+  pressCoreLink,
+} from "./helpers/auth-mail-core";
 import { withOwner } from "./helpers/request-scope-reads";
 import { buildTenantPrefix } from "../../packages/auth/tenant-address";
 
@@ -231,7 +235,7 @@ test("a recovery link mailed by the organization ends signed in with the new pas
     await expect(page.getByText(`Any link goes to ${email}`)).toBeVisible();
 
     const sent = await mail.link(email);
-    expect(sent.subject).toBe("Reset your password");
+    expect(sent.subject).toBe(`Reset your password for ${CORE_SENDER_NAME}`);
     expect(new URL(sent.link).origin, "the link opens on this app").toBe(
       new URL(activeBaseURL).origin,
     );

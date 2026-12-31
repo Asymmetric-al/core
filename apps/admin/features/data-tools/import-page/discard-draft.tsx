@@ -1,5 +1,8 @@
 import type { ImportAnswer } from "@asym/api/admin/imports-migration/import-answers";
-import { DISCARD_WORDS } from "@asym/api/admin/imports-migration/import-words";
+import {
+  DISCARD_WORDS,
+  PAGE_WORDS,
+} from "@asym/api/admin/imports-migration/import-words";
 import { LIST_WORDS } from "@asym/api/admin/imports-migration/import-list-words";
 import {
   AlertDialog,
@@ -13,20 +16,50 @@ import {
   AlertDialogAction,
 } from "@asym/ui/components/shadcn/alert-dialog";
 import { Button } from "@asym/ui/components/shadcn/button";
+import { useState } from "react";
 import type { RefObject } from "react";
 
 import { DiscardDate } from "../components/discard-date";
 import { discardImport } from "./import-api";
 import { ImportHistory } from "./import-history";
+import { Notice } from "./parts";
 import { StatusBadge } from "./status-badge";
 import type { StepProps } from "./step-props";
 
-export function DiscardDraft({ view, busy, change }: StepProps) {
+export function DiscardDraft({
+  view,
+  busy,
+  change,
+  heading,
+  isOffered,
+}: StepProps & {
+  readonly heading: RefObject<HTMLHeadingElement | null>;
+  readonly isOffered: boolean;
+}) {
   const { id: importId, revision: expectedRevision } = view;
+  const [openedIn, setOpenedIn] = useState<number>();
+  const mayDiscard = view.mayDiscard === true;
+
+  if (!isOffered && openedIn === undefined) {
+    return null;
+  }
+
+  const hasChanged = openedIn !== undefined && openedIn !== expectedRevision;
 
   return (
     <div className="border-t pt-4">
-      <AlertDialog>
+      <AlertDialog
+        onOpenChange={(isOpen) => {
+          if (isOpen) {
+            setOpenedIn(expectedRevision);
+          }
+        }}
+        onOpenChangeComplete={(isOpen) => {
+          if (!isOpen) {
+            setOpenedIn(undefined);
+          }
+        }}
+      >
         <AlertDialogTrigger
           disabled={busy}
           render={
@@ -35,35 +68,49 @@ export function DiscardDraft({ view, busy, change }: StepProps) {
             </Button>
           }
         />
-        <AlertDialogContent>
+        <AlertDialogContent finalFocus={isOffered ? undefined : heading}>
           <AlertDialogHeader>
             <AlertDialogTitle>{DISCARD_WORDS.ask}</AlertDialogTitle>
             <AlertDialogDescription>
               {DISCARD_WORDS.consequences}
             </AlertDialogDescription>
           </AlertDialogHeader>
+          {mayDiscard && hasChanged ? (
+            <Notice
+              title={DISCARD_WORDS.changed}
+              nextStep={DISCARD_WORDS.lookFirst}
+            />
+          ) : null}
+          {mayDiscard ? null : (
+            <Notice
+              title={DISCARD_WORDS.notAnyMore}
+              nextStep={PAGE_WORDS.showsLatest}
+            />
+          )}
           <AlertDialogFooter>
             <AlertDialogCancel size="multiline">
               {DISCARD_WORDS.keep}
             </AlertDialogCancel>
-            <AlertDialogAction
-              variant="destructive"
-              size="multiline"
-              disabled={busy}
-              onClick={() => {
-                change({
-                  same: `discard/${expectedRevision}`,
-                  carryOut: async (operationId) =>
-                    await discardImport({
-                      importId,
-                      expectedRevision,
-                      operationId: operationId(0),
-                    }),
-                });
-              }}
-            >
-              {DISCARD_WORDS.discard}
-            </AlertDialogAction>
+            {mayDiscard ? (
+              <AlertDialogAction
+                variant="destructive"
+                size="multiline"
+                disabled={busy}
+                onClick={() => {
+                  change({
+                    same: `discard/${expectedRevision}`,
+                    carryOut: async (operationId) =>
+                      await discardImport({
+                        importId,
+                        expectedRevision,
+                        operationId: operationId(0),
+                      }),
+                  });
+                }}
+              >
+                {DISCARD_WORDS.discard}
+              </AlertDialogAction>
+            ) : null}
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>

@@ -28,9 +28,10 @@ describe("admin TanStack surface migrations", () => {
   });
 
   it("loads CRM contacts through the shared infinite grid hook", () => {
-    const source = readRepoFile("apps/admin/app/(app)/crm/page-client.tsx");
+    const source = readRepoFile("apps/admin/app/(app)/crm/party-grid.tsx");
 
-    expect(source).toMatch(/useAdminCrmRecordsInfiniteGrid/);
+    expect(source).toMatch(/useCrmParties/);
+    expect(source).toMatch(/useCrmPartyFacets/);
   });
 
   it("loads tasks through the shared needs attention hook", () => {

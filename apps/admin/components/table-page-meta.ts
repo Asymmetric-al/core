@@ -11,8 +11,15 @@ interface TablePageMeta {
 }
 
 export const CRM_PAGE_META: TablePageMeta = {
-  title: "CRM",
-  description: "Search records by name, email, phone or organization.",
+  title: "All records",
+  description: "Search records by name, email or phone.",
+  density: "compact",
+};
+
+export const CRM_TASKS_PAGE_META: TablePageMeta = {
+  title: "Tasks",
+  description:
+    "Review open CRM work assigned to you or across your organization.",
   density: "compact",
 };
 

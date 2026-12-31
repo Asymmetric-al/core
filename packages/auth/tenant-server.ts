@@ -6,15 +6,19 @@ import { readSessionSignal } from "@asym/database/supabase/server";
 import { headers } from "next/headers";
 import { permanentRedirect, redirect, unstable_rethrow } from "next/navigation";
 
+import { isDonorAccountZoneSet } from "./donor-account-zone";
 import {
+  accountTenantIdOf,
   ADDRESS_PREFIX_HEADER,
   isNameGenerationRefused,
   isNameTenantRefused,
   nameTenantIdOf,
+  readAccountTenantState,
   readNameGeneration,
   readNameTenantState,
 } from "./request-headers";
 import type {
+  AccountTenantState,
   NameGenerationState,
   NameTenantState,
   RequestHeaderReader,
@@ -72,6 +76,22 @@ async function nameTenantStateOf(
     unstable_rethrow(error);
 
     return { kind: "absent" };
+  }
+}
+
+async function accountTenantStateOf(
+  ports: TenantServerPorts,
+): Promise<AccountTenantState> {
+  if (!isDonorAccountZoneSet()) {
+    return { kind: "absent" };
+  }
+
+  try {
+    return readAccountTenantState(await ports.headers());
+  } catch (error) {
+    unstable_rethrow(error);
+
+    return { kind: "invalid" };
   }
 }
 
@@ -250,11 +270,14 @@ async function portalDocumentScopeOf(
 ): Promise<DocumentScope | null> {
   const name = await nameTenantStateOf(ports);
 
-  if (isNameTenantRefused(name)) {
+  const account = await accountTenantStateOf(ports);
+
+  if (isNameTenantRefused(name) || account.kind === "invalid") {
     return null;
   }
 
   const nameTenantId = nameTenantIdOf(name);
+  const accountTenantId = accountTenantIdOf(account);
   const { assignment } = auth;
 
   if (
@@ -263,7 +286,8 @@ async function portalDocumentScopeOf(
     !assignment ||
     assignment.membershipRole !== "donor" ||
     assignment.tenantId !== auth.tenantId ||
-    (nameTenantId !== null && nameTenantId !== assignment.tenantId)
+    (nameTenantId !== null && nameTenantId !== assignment.tenantId) ||
+    (accountTenantId !== null && accountTenantId !== assignment.tenantId)
   ) {
     return null;
   }
@@ -320,6 +344,10 @@ export function createTenantServerReader(
 
 export async function readServerNameTenantState(): Promise<NameTenantState> {
   return await nameTenantStateOf(NEXT_REQUEST_PORTS);
+}
+
+export async function readServerAccountTenantState(): Promise<AccountTenantState> {
+  return await accountTenantStateOf(NEXT_REQUEST_PORTS);
 }
 
 export async function readAddressPrefix(): Promise<string | null> {

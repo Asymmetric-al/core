@@ -25,6 +25,7 @@ import { hasCodeText, hasErrorText, isOkBody } from "../../lib/api-body";
 import { AuthShell } from "./auth-primitives";
 import { DemoOnlyLoginCard } from "./DemoOnlyLoginCard";
 import { FullLoginCard } from "./FullLoginCard";
+import { SESSION_END_NOTICE } from "./session-end-notice";
 
 import type { AppRole } from "@asym/auth/roles";
 import type { FetchJsonValue } from "@asym/lib/http/fetch-result";
@@ -39,17 +40,12 @@ export interface LoginScreenProps {
   registerHref?: string;
   /** Null hides the link where password reset is not offered. */
   forgotPasswordHref?: string | null;
+  accountAddressHref?: string | null;
   showRegisterLink?: boolean;
   /** Shown in place of the register link when there is no self sign-up. */
   accountNote?: React.ReactNode;
   endReason?: SessionEndReason | null;
 }
-
-const END_NOTICE: Record<SessionEndReason, string> = {
-  expired: "Your session ended for security. Sign in again to continue.",
-  signed_out:
-    "You signed out in this browser. Unsaved changes on open pages were not kept.",
-};
 
 function resolveDemoAvailability(payload: FetchJsonValue, role: AppRole) {
   if (!isJsonObject(payload)) {
@@ -206,11 +202,12 @@ export function LoginScreen({
   subtitle = "Sign in to continue",
   registerHref = "/register",
   forgotPasswordHref = "/forgot-password",
+  accountAddressHref,
   showRegisterLink = true,
   accountNote,
   endReason,
 }: LoginScreenProps) {
-  const notice = endReason ? END_NOTICE[endReason] : null;
+  const notice = endReason ? SESSION_END_NOTICE[endReason] : null;
   const router = useTenantRouter();
   const demoRole = getDemoRoleForApp(appId);
   const defaultPostLoginPath = getDefaultPostLoginPathForApp(appId);
@@ -331,6 +328,7 @@ export function LoginScreen({
           demoLoading={isDemoSubmitting}
           registerHref={registerHref}
           forgotPasswordHref={forgotPasswordHref}
+          accountAddressHref={accountAddressHref}
           showRegisterLink={showRegisterLink}
           accountNote={accountNote}
           notice={notice}

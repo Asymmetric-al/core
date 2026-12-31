@@ -9,7 +9,7 @@ import { buttonVariants } from "@asym/ui/components/shadcn/button";
 import { headers } from "next/headers";
 import Link from "next/link";
 
-async function portalHref(): Promise<string | null> {
+export async function portalHref(): Promise<string | null> {
   const host = (await headers()).get("host")?.trim() ?? "";
 
   const siteId = isCoreName(host) ? null : await readWebsiteSiteId(host);

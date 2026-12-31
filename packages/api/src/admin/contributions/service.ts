@@ -58,20 +58,20 @@ function withCurrentReceipt(
     return { ...row, receiptState: null };
   }
 
-  const receiptSent = current.receiptStatus === "sent";
+  const shared = projectCurrentReceiptFields(
+    row.shared,
+    current.receiptStatus,
+    current.delivery,
+  );
+
+  const receiptSent = shared.receiptStatus === "sent";
 
   return {
     ...row,
-    shared: projectCurrentReceiptFields(
-      row.shared,
-      current.receiptStatus,
-      current.delivery,
-    ),
-    receiptStatus: current.receiptStatus,
+    shared,
+    receiptStatus: shared.receiptStatus,
     receiptSent,
-    receiptSentAt: receiptSent
-      ? (current.delivery?.attemptedAt ?? row.receiptSentAt)
-      : null,
+    receiptSentAt: receiptSent ? (current.delivery?.attemptedAt ?? null) : null,
     receiptState: current.delivery,
   };
 }
@@ -429,7 +429,7 @@ async function fetchContributionRelations(
       ? sessionClient
           .from("staged_gifts")
           .select(
-            "id, donation_id, fund_id, missionary_id, status, review_reason, receipt_status, crm_post_status, gift_date",
+            "id, donation_id, fund_id, missionary_id, status, review_reason, crm_post_status, gift_date",
           )
           .eq("tenant_id", tenantId)
           .in("donation_id", donationIds)

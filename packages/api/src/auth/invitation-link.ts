@@ -7,8 +7,7 @@ import {
 } from "@asym/database/app-base-path";
 
 import { generateProviderToken } from "./auth-links";
-import { invitationMail, readAuthSender } from "./auth-mail";
-import type { AuthSender } from "./auth-mail";
+import { invitationMail } from "./auth-mail";
 import type {
   InvitationMailReason,
   InvitationRefusalCode,
@@ -20,6 +19,8 @@ import {
   sealWithVerifier,
   verifierDigest,
 } from "./link-seal";
+import { readSenderWithReadName } from "./organization-name";
+import type { NamedSender } from "./organization-name";
 import { endUnsentLink, mailNotSent } from "./unsent-link";
 import { typedMailbox } from "../email/address";
 import type { MailOutcome } from "../email/gateway";
@@ -46,7 +47,7 @@ export interface InvitationDelivery {
   role: "staff" | "missionary";
   invitation: { selector: string; verifier: string; expiresAt: string };
   visitor: string | null;
-  sender: AuthSender;
+  sender: NamedSender;
   dispatch?: { id: string; host: string };
 }
 
@@ -85,9 +86,9 @@ const refuseInvitation = (
 
 export async function readInvitationSender(
   tenantId: string,
-): Promise<AuthSender | null | "unavailable"> {
+): Promise<NamedSender | null | "unavailable"> {
   try {
-    return await readAuthSender(tenantId);
+    return await readSenderWithReadName(tenantId);
   } catch {
     return "unavailable";
   }
@@ -97,7 +98,7 @@ export async function readyToInvite(
   request: Request,
   tenantId: string,
   _role: "staff" | "missionary",
-): Promise<{ sender: AuthSender } | InvitationRefusal> {
+): Promise<{ sender: NamedSender } | InvitationRefusal> {
   if (isOrganizationNameRequest(request)) {
     return refuseInvitation(404, INVITATION_SENDER_REFUSALS.organizationName);
   }
@@ -295,7 +296,7 @@ export async function dispatchInvitationLink(
 
         const mailed = await dispatch.deliverAuthMail(
           request,
-          invitationMail(delivery.sender.fromName, url, delivery.role),
+          invitationMail(delivery.sender.organization, url, delivery.role),
           anchor,
         );
 

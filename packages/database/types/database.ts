@@ -181,6 +181,18 @@ export interface SiteFunctions {
       is_home: boolean;
     })[];
   };
+  resolve_donor_account_name: {
+    Args: { p_label: string };
+    Returns: {
+      tenant_id: string;
+      display_name: string;
+      current_label: string;
+    }[];
+  };
+  donor_account_label: {
+    Args: { p_tenant_id: string };
+    Returns: string | null;
+  };
   resolve_home_host: {
     Args: { p_host: string };
     Returns: { primary_domain: string }[];

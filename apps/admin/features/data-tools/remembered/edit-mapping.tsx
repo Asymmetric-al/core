@@ -11,7 +11,7 @@ import { Input } from "@asym/ui/components/shadcn/input";
 import { useMutation } from "@tanstack/react-query";
 import { useEffect, useId, useRef, useState } from "react";
 
-import { Problem } from "../import-page/parts";
+import { latestShown, Problem } from "../import-page/parts";
 import { SAVE_ERROR, UNKNOWN, writeMapping } from "./mapping-api";
 import type { Edit } from "./mapping-rows";
 
@@ -31,10 +31,14 @@ function invalid(name: string, expected: string | null) {
 
 export function EditMapping({
   edit,
+  isRefreshed,
   close,
+  onRefused,
 }: {
   edit: Edit;
+  isRefreshed: boolean;
   close: (saved: boolean) => void;
+  onRefused: (error: Error) => void;
 }) {
   const remove = edit.activity === "deleted";
   const [text, setText] = useState(remove ? "" : edit.name);
@@ -60,7 +64,10 @@ export function EditMapping({
       });
     },
     onSuccess: () => close(true),
-    onError: () => input.current?.focus(),
+    onError: (error) => {
+      input.current?.focus();
+      onRefused(error);
+    },
   });
 
   useEffect(() => {
@@ -123,6 +130,7 @@ export function EditMapping({
       <Problem
         error={save.error}
         otherwise={isUnknownOutcome(save.error) ? UNKNOWN : SAVE_ERROR}
+        nextStep={latestShown(save.error, isRefreshed)}
       />
       <div className="flex flex-wrap gap-2">
         <Button

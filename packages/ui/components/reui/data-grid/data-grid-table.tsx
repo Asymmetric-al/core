@@ -1091,7 +1091,7 @@ function DataGridTableBase({ children }: { children: ReactNode }) {
       // is computed from the full display order; the union keeps every
       // announced index inside the announced count.
       aria-rowcount={
-        cellSelectionOn
+        cellSelectionOn || props.tableLayout?.indexedRows
           ? Math.max(recordCount, table.getRowsInDisplayOrder().length) + 1
           : undefined
       }
@@ -1300,7 +1300,11 @@ function DataGridTableHeadRow({
 
   return (
     <tr
-      aria-rowindex={props.tableLayout?.cellSelection ? 1 : undefined}
+      aria-rowindex={
+        props.tableLayout?.cellSelection || props.tableLayout?.indexedRows
+          ? 1
+          : undefined
+      }
       className={cn(
         props.tableLayout?.headerBorder && "[&>th]:border-b",
         // Under row-merged cells a row's last child is not the last column;
@@ -2107,7 +2111,9 @@ function DataGridTableBodyRow<TData extends object>({
       // 1-based after the header row; row.index is the position in the data,
       // so the announced index stays absolute across pagination.
       aria-rowindex={
-        props.tableLayout?.cellSelection ? row.index + 2 : undefined
+        props.tableLayout?.cellSelection || props.tableLayout?.indexedRows
+          ? row.index + 2
+          : undefined
       }
       onClick={(event) => {
         if (isDataGridPortalEvent(event)) return;

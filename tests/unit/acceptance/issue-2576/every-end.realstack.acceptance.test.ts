@@ -535,7 +535,7 @@ describe.skipIf(!ADMIN_URL)("#2576 every end on a real database", () => {
       });
     });
 
-    const queue = async (withDuplicate = false) => {
+    const queue = async (withDuplicate = false, rows = 101) => {
       const world = await makeWorld();
       await turnOn(world);
       const s = stage(world);
@@ -611,7 +611,7 @@ describe.skipIf(!ADMIN_URL)("#2576 every end on a real database", () => {
         return await deliver(world.work, job, box, event, 4);
       };
 
-      const one = await add(101, withDuplicate);
+      const one = await add(rows, withDuplicate);
       const two = await add(1);
       const three = await add(2);
       await expect(runNext()).resolves.toMatchObject({ outcome: "completed" });
@@ -679,6 +679,118 @@ describe.skipIf(!ADMIN_URL)("#2576 every end on a real database", () => {
       });
       expect(s.filed).toEqual([]);
 
+      await suspend(world, false);
+      await world.work.expireLeases();
+      await recover(world.work, box, { jobs: [job] });
+      await drain(world.work, job, box);
+      await expect(world.duplicates(one)).resolves.toHaveLength(1);
+      expect(s.filed).toHaveLength(1);
+    });
+
+    it.each(["before the filing is read", "while the owner files"] as const)(
+      "keeps a possible duplicate when suspension comes inside the last batch, %s",
+      async (when) => {
+        const { world, s, one, runNext, job, box } = await queue(true);
+        const [event] = box.events.splice(0, 1);
+
+        if (event === undefined) {
+          throw new Error("No batch waiting for delivery");
+        }
+
+        const { fileDuplicates } = s.owners;
+
+        const interrupted = createPeopleImportJob({
+          owners: {
+            ...s.owners,
+            fileDuplicates: async (asked) => {
+              const answer = await fileDuplicates(asked);
+              await suspend(world, true);
+
+              return answer;
+            },
+          },
+          access: s.ports.access,
+          registry: REGISTRY,
+        });
+
+        const work: typeof world.work = {
+          ...world.work,
+          rpc: async (name, args) => {
+            if (name === "read_import_unfiled_duplicates") {
+              await suspend(world, true);
+            }
+
+            return await world.work.rpc(name, args);
+          },
+        };
+
+        await expect(
+          when === "while the owner files"
+            ? deliver(world.work, interrupted, box, event)
+            : deliver(work, job, box, event),
+        ).resolves.toEqual({ outcome: "paused" });
+        await expect(storedImport(one)).resolves.toMatchObject({
+          status: "done",
+          finished: true,
+        });
+        await expect(world.duplicates(one)).resolves.toEqual([]);
+        await world.work.expireLeases();
+        await recover(world.work, box, { jobs: [job] });
+        await expect(runNext()).resolves.toEqual({ outcome: "paused" });
+        await suspend(world, false);
+        await world.work.expireLeases();
+        await recover(world.work, box, { jobs: [job] });
+        await drain(world.work, job, box);
+        await expect(world.duplicates(one)).resolves.toHaveLength(1);
+        expect(
+          new Set(
+            s.filed.flatMap(({ people }) =>
+              people.map(({ identity }) => identity),
+            ),
+          ),
+        ).toEqual(new Set([`import/${one}/row/2/duplicate`]));
+      },
+    );
+
+    it("keeps a possible duplicate when suspension stops the last batch halfway", async () => {
+      const { world, s, one, job, box } = await queue(true, 105);
+      const [event] = box.events.splice(0, 1);
+
+      if (event === undefined) {
+        throw new Error("No batch waiting for delivery");
+      }
+
+      let written = 0;
+
+      const interrupted = createPeopleImportJob({
+        owners: {
+          ...s.owners,
+          addPerson: async (person) => {
+            const answer = await s.owners.addPerson(person);
+            written += 1;
+
+            if (written === 2) {
+              await suspend(world, true);
+
+              return { outcome: "authority_lost" };
+            }
+
+            return answer;
+          },
+        },
+        access: s.ports.access,
+        registry: REGISTRY,
+      });
+
+      await expect(
+        deliver(world.work, interrupted, box, event),
+      ).resolves.toEqual({ outcome: "paused" });
+      await expect(storedImport(one)).resolves.toMatchObject({
+        status: "needs_attention",
+        reason: "organization_suspended",
+        finished: true,
+      });
+      expect(s.filed).toEqual([]);
       await suspend(world, false);
       await world.work.expireLeases();
       await recover(world.work, box, { jobs: [job] });

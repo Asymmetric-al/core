@@ -9,8 +9,15 @@ import {
   createRpcSuspendedDonorAssignmentReader,
 } from "./principal/reader";
 import type { ActiveAssignment, RoleClass } from "./principal/types";
-import { isNameTenantRefused, nameTenantIdOf } from "./request-headers";
-import { readServerNameTenantState } from "./tenant-server";
+import {
+  accountTenantIdOf,
+  isNameTenantRefused,
+  nameTenantIdOf,
+} from "./request-headers";
+import {
+  readServerAccountTenantState,
+  readServerNameTenantState,
+} from "./tenant-server";
 
 const TENANT_NOT_ACTIVE = "tenant_guard: tenant is not active";
 
@@ -41,7 +48,9 @@ async function readSuspendedMember(roleClass: RoleClass): Promise<boolean> {
   await connection();
   const name = await readServerNameTenantState();
 
-  if (isNameTenantRefused(name)) {
+  const account = await readServerAccountTenantState();
+
+  if (isNameTenantRefused(name) || account.kind === "invalid") {
     return false;
   }
 
@@ -55,8 +64,10 @@ async function readSuspendedMember(roleClass: RoleClass): Promise<boolean> {
   const userId = data.user.id;
   const nameTenantId = nameTenantIdOf(name);
 
+  const ownTenantId = nameTenantId ?? accountTenantIdOf(account);
+
   const isInName = ({ tenantId }: ActiveAssignment) =>
-    nameTenantId === null || tenantId === nameTenantId;
+    ownTenantId === null || tenantId === ownTenantId;
 
   const active = await readActiveAssignments(
     userId,

@@ -25,7 +25,9 @@ import {
   refusePublishedStatus,
   refuseRestoreUnderLock,
 } from "../tenancy/page-rules";
+import { checkFormPlacements } from "../tenancy/form-rules";
 import { pageProseRule } from "../page-prose";
+import { validateStartingTemplate } from "../starters";
 import { sectionRule } from "../section-rules";
 import { tenantScoped } from "../tenancy/tenant-scoped";
 
@@ -37,7 +39,15 @@ export const Pages: CollectionConfig = tenantScoped(
     authorship: true,
     hooks: {
       beforeOperation: [refuseRestoreUnderLock, recordPageWriteMode],
-      beforeValidate: [coerceRestoreAsDraft],
+      beforeValidate: [
+        coerceRestoreAsDraft,
+        ({ data, operation }) =>
+          operation === "create" &&
+          data?.family === "article" &&
+          data.articleDate === undefined
+            ? { ...data, articleDate: new Date().toISOString().slice(0, 10) }
+            : data,
+      ],
     },
     admin: {
       defaultColumns: ["title", "slug", "family", "updatedAt"],
@@ -76,7 +86,8 @@ export const Pages: CollectionConfig = tenantScoped(
         type: "select",
         required: true,
         defaultValue: "standard",
-        admin: { isClearable: false, readOnly: true },
+        label: "Kind",
+        admin: { isClearable: false, readOnly: true, condition: () => false },
         options: [...PAGE_FAMILY_OPTIONS],
       },
       {
@@ -89,6 +100,18 @@ export const Pages: CollectionConfig = tenantScoped(
         type: "text",
         required: true,
         index: true,
+      },
+      {
+        name: "articleDate",
+        type: "text",
+        label: "Article date",
+        admin: {
+          components: {
+            Field:
+              "/src/cms-ui/web-studio/pages/document/ArticleDateField.tsx#ArticleDateField",
+          },
+          condition: (data) => data?.family === "article",
+        },
       },
       {
         name: "summary",
@@ -112,6 +135,16 @@ export const Pages: CollectionConfig = tenantScoped(
           position: "sidebar",
           description: "The starter this page began from.",
         },
+      },
+      {
+        name: "templateVersion",
+        type: "number",
+        admin: { readOnly: true, hidden: true },
+      },
+      {
+        name: "templateDigest",
+        type: "text",
+        admin: { readOnly: true, hidden: true },
       },
       {
         name: "missionaryId",
@@ -172,9 +205,11 @@ export const Pages: CollectionConfig = tenantScoped(
             ]
           : [],
       sectionRule,
+      checkFormPlacements,
       pageProseRule,
       pageKeepsFamilyRule,
       pageKeepsSiteRule,
+      validateStartingTemplate,
       pageFamilyRule,
     ],
   },

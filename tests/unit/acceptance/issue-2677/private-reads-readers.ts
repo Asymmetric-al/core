@@ -263,6 +263,12 @@ const read = (
 
 export const FUNCTION_READS: FunctionRead[] = [
   read(
+    "crm_derived_roles",
+    `${organization}, ${id("donorRecord")}`,
+    STAFF,
+    /"provenance":"ledger"/,
+  ),
+  read(
     "crm_donor_giving_keys",
     `${organization}, 'total_given', true, 50`,
     STAFF,
@@ -280,6 +286,13 @@ export const FUNCTION_READS: FunctionRead[] = [
     STAFF,
   ),
   read("crm_donors_list", organization, STAFF),
+  read(
+    "crm_party_rows",
+    organization,
+    STAFF,
+    new RegExp(fixtureIds.donorRecord),
+    "donor id",
+  ),
   read(
     "crm_relationships_page",
     `${organization}, null, null, 'name', false, 0, 50, now()`,
@@ -377,6 +390,11 @@ export const FUNCTION_READS: FunctionRead[] = [
   read("posted_gift_anonymity_for_staff", list("posted"), STAFF),
   read("posted_gift_effective_lines_for_staff", "", STAFF),
   read(
+    "preview_posted_gift_change",
+    `${id("posted")}, 0, 'amount_correction', '{"amountCents":100}'::jsonb, null`,
+    STAFF,
+  ),
+  read(
     "preview_posted_gift_split",
     `${id("posted")}, 0, 'amount_correction', 100`,
     STAFF,
@@ -455,6 +473,13 @@ export const FUNCTION_READS: FunctionRead[] = [
   ),
   read("run_local_giving_reconciliation", "", STAFF, /"intakes":\s*[1-9]/),
   read("search_crm_donors", `${organization}, 'Reveal'`, STAFF),
+  read(
+    "search_crm_records",
+    `${organization}, 'donorRecord', 20`,
+    STAFF,
+    new RegExp(fixtureIds.donorRecord),
+    "donor id",
+  ),
   read("search_donor_ids", `${organization}, 'Reveal', 10`, STAFF, ANY_ROW),
   read("staff_contribution_agreement", id("pledge"), STAFF),
   read("staff_contribution_list", "", STAFF),
@@ -528,6 +553,8 @@ export const NO_MONEY_OR_MEDIA_ANSWER = {
   admin_comment_authors: "names of people who comment on updates",
   admit_care_media_finalize: "whether an upload may finish, never the image",
   caller_has_donor_history: "whether the caller's own login is a donor's",
+  caller_has_donor_history_at:
+    "whether the caller's own login was a donor's at one organization",
   crm_notes_page:
     "CRM notes with the name of the person a note is linked to, never a gift, an amount or an image",
   current_assignment_legal_entities:
@@ -595,6 +622,8 @@ export const NO_MONEY_OR_MEDIA_ANSWER = {
     "the first rows of an uploaded spreadsheet for a preparer choosing its columns",
   read_data_import_header:
     "what the check of an import's file found below one row that may name its columns, for the person who prepares the import, never a gift or an image",
+  read_expense_program:
+    "the current and planned expense settings of a legal entity, its currency, its time zone and who can review expenses, never a gift or an amount",
   read_field_accounts_doorway:
     "a legal entity's name and that its Field Accounts have not started",
   read_field_support_sources:
@@ -621,6 +650,7 @@ export const PUBLIC_ANSWERS = {
   read_public_project_frame: "a published project page",
   read_public_site: "a published site's name and menu",
   read_public_worker_frame: "a published worker page",
+  resolve_donor_account_name: "the organization behind a donor account address",
   resolve_home_host: "the home address of a web address",
   resolve_verified_host: "the organization behind a web address",
 };
@@ -647,6 +677,7 @@ export const CHANGES_SOMETHING = {
   allow_agent_connection:
     "lets a program read as the caller's own agent for one legal entity",
   apply_posted_gift_item: "corrects a gift",
+  apply_reviewed_gift_item: "corrects a gift",
   approve_and_post_staged_gift: "posts a gift",
   approve_native_books: "starts a legal entity's books in Asym",
   attach_recurring_setup: RECURRING,
@@ -672,6 +703,7 @@ export const CHANGES_SOMETHING = {
   correct_posted_gift: "corrects a gift",
   create_accounting_release:
     "fixes which posted gifts of one month go into a legal entity's books and how, and posts one entry for each",
+  create_crm_table_named_view: "saves a personal CRM layout",
   create_field_support_assignment:
     "creates a support assignment and its field account",
   create_giving_source_code: "adds a source code",
@@ -681,7 +713,9 @@ export const CHANGES_SOMETHING = {
   decide_accounting_donor_terms:
     "decides how gifts under one set of donor terms are recorded in a legal entity's books",
   decide_contribution_change_request: "decides a requested correction",
+  decide_reviewed_gift_change: "decides a requested correction",
   decide_follower_request: "decides who may follow a worker",
+  delete_crm_table_named_view: "removes a personal CRM layout",
   delete_media_asset: UPLOAD,
   invite_worker: "invites a worker",
   issue_import_upload: UPLOAD,
@@ -717,6 +751,7 @@ export const CHANGES_SOMETHING = {
   redeem_recurring_proof: RECURRING,
   relink_staged_gift_donor: "names another donor for a waiting gift",
   request_contribution_change: "asks for a correction",
+  request_reviewed_gift_change: "asks for a correction",
   request_gift_refund: "asks for a refund",
   request_receipt_resend: "asks for a receipt to be sent again",
   request_receipt_resends: "asks for receipts to be sent again",
@@ -725,6 +760,11 @@ export const CHANGES_SOMETHING = {
   resolve_gift_hold: "settles a hold on a gift",
   resume_recurring_gift: RECURRING,
   review_staged_gift_allocations: "changes where a waiting gift goes",
+  save_crm_tenant_table_default:
+    "changes the organization's default gift history layout",
+  save_crm_user_table_preference: "chooses the caller's CRM layout",
+  save_expense_program:
+    "sets when a legal entity accepts expenses and who reviews them",
   save_ministry_update: "saves an update",
   set_assignment_legal_entity:
     "sets which legal entities a staff member may act in",
@@ -758,6 +798,7 @@ export const CHANGES_SOMETHING = {
   submit_ministry_update: "hands in an update",
   submit_profile_revision: "hands in a profile",
   support_send_reply: "answers a support conversation",
+  update_crm_table_named_view: "changes a personal CRM layout",
   update_donor_portal_profile: "changes the caller's own profile",
   update_giving_source_code: "changes a source code",
   update_missionary_partner: "changes a worker's partner",

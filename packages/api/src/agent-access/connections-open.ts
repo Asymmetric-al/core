@@ -10,3 +10,14 @@ export function agentConnectionsIssuer(
     ? coreSurfaceOrigin("admin", env)
     : null;
 }
+
+export function agentEndpointIssuer(
+  env: CoreSurfaceEnvironment = process.env,
+): string | null {
+  const issuer = agentConnectionsIssuer({
+    ...env,
+    NEXT_PUBLIC_APP_URL: env.AGENT_CONNECTIONS_ISSUER,
+  });
+
+  return issuer === env.AGENT_CONNECTIONS_ISSUER ? issuer : null;
+}

@@ -7,7 +7,7 @@ export async function StaffIdleLimitFromRequest({
   appName,
   holdTypedWork = false,
 }: {
-  appName: string;
+  appName: string | null;
   holdTypedWork?: boolean;
 }) {
   const deadlines = readStaffDeadlines(await headers());

@@ -1025,7 +1025,6 @@ describe.skipIf(!url && process.env.CRM_READ_IT_REQUIRED !== "1")(
 
       for (const [table, cols] of [
         ["crm_table_user_preferences", "profile_id,tenant_id"],
-        ["crm_table_named_views", "profile_id,tenant_id"],
         ["crm_table_tenant_defaults", "tenant_id"],
       ] as const) {
         const { data, error } = await scoped.from(table).select(cols);
@@ -1036,6 +1035,21 @@ describe.skipIf(!url && process.env.CRM_READ_IT_REQUIRED !== "1")(
             : { tenant_id: tenantA, profile_id: dualUser },
         ]);
       }
+
+      const { data, error } = await scoped
+        .from("crm_table_named_views")
+        .select("is_system,profile_id,tenant_id")
+        .order("is_system");
+
+      expect(error).toBeNull();
+      expect(data).toEqual([
+        { is_system: false, tenant_id: tenantA, profile_id: dualUser },
+        ...Array.from({ length: 15 }, () => ({
+          is_system: true,
+          tenant_id: tenantA,
+          profile_id: null,
+        })),
+      ]);
     });
 
     it("D-18 (AL-2678 r3, Q-r3-2: the owner is named only through the record's assignment key; the first owner's sole worker row in tenantA, which the seed gives the profile's own id, is still named, and the second owner's only worker row is in tenantB, so that row, \"Former member\" before, is not named): reads records with the caller token", async () => {

@@ -57,6 +57,12 @@ const ADR_0210_TENANT_ADMIN_A =
 const ADR_0210_TENANT_ADMIN_B =
   'docs/adr/0210-code-authoritative-capability-foundation.md :: "`safety.restrict_publication` (tenant administrator); `care.access` (the member-care sub-role); `imports.commit` (tenant administrator); `people.erase` (tenant administrator)."';
 
+const ADR_0210_FINANCE =
+  'docs/adr/0210-code-authoritative-capability-foundation.md :: "the starter `Finance` role holds both the preparation and the approval capabilities for refunds and posted-gift corrections (`contributions.run_refunds` and `contributions.approve_corrections`), and an organization may split them into separate roles. The tenant administrator keeps both."';
+
+const ADR_0210_PROVIDER_ACTIONS =
+  'docs/adr/0210-code-authoritative-capability-foundation.md :: "`contributions.use_provider_actions` is not named by that ruling and stays with the tenant administrator."';
+
 const ADR_0227_ACTIVE_ROW =
   'docs/adr/0227-one-policy-pattern-and-the-carried-tenant.md :: "Authority is an active, unrevoked row in `authz.memberships`."';
 
@@ -503,7 +509,7 @@ oracleProperty({
       SPEC_SENSITIVE_ACTIONS,
     ].join("\n"),
     limits:
-      "The bundle table and the registry are read as the authority ADR-0210 makes them; this law does not judge which subject holds which capability (disputed refund, provider-action and correction-approval holders stay out of every law here). Subtract-only floors (Legal Entity, purpose and field-projection floors) are applied downstream of this resolver and are not established here. A tenant_admin named grant beside a donor or missionary assignment row is excluded because today's resolveEffectiveCapabilities grants tenant_admin capabilities there despite ADR-0227 (recorded as a finding); a lone tenant_admin grant with no assignment row at all is excluded because no accepted text decides whether resolveEffectiveCapabilities itself must require a staff row beside a standalone named grant. A staff row whose sub-role is null is excluded because no accepted text decides whether it holds donor_care, nothing or a refusal. Inputs whose getters mutate fields between reads, the order and freezing of the returned list, and SQL capability parity are not asserted here.",
+      "The bundle table and the registry are read as the authority ADR-0210 makes them; this law does not judge which subject holds which capability. Subtract-only floors (Legal Entity, purpose and field-projection floors) are applied downstream of this resolver and are not established here. A tenant_admin named grant beside a donor or missionary assignment row is excluded because today's resolveEffectiveCapabilities grants tenant_admin capabilities there despite ADR-0227 (recorded as a finding); a lone tenant_admin grant with no assignment row at all is excluded because no accepted text decides whether resolveEffectiveCapabilities itself must require a staff row beside a standalone named grant. A staff row whose sub-role is null is excluded because no accepted text decides whether it holds donor_care, nothing or a refusal. Inputs whose getters mutate fields between reads, the order and freezing of the returned list, and SQL capability parity are not asserted here.",
   },
   owns: ["capabilities/effective-capabilities.ts#resolveEffectiveCapabilities"],
   histories: {
@@ -2034,7 +2040,7 @@ oracleProperty({
       SPEC_SENSITIVE_ACTIONS,
     ].join("\n"),
     limits:
-      'Every legal hat (donor, missionary and the five staff sub-roles) across two valid tenant identifiers, with isTenantAdmin generated as boolean false or true only (non-boolean truthy values such as "false" are not generated: accepted text does not decide runtime coercion on a boolean flag, and today\'s code uses truthiness). A donor or missionary row carrying the flag may also be refused: the accepted text forbids the elevation and does not say whether such a row is refused or its flag ignored. A staff row with staffRole null is excluded because no accepted text decides whether it holds donor_care, nothing or a refusal. The bundle table is trusted and not judged; in particular this law does not say who should hold contributions.run_refunds, contributions.use_provider_actions or contributions.approve_corrections. Return order, freezing and SQL parity are not asserted.',
+      'Every legal hat (donor, missionary and the five staff sub-roles) across two valid tenant identifiers, with isTenantAdmin generated as boolean false or true only (non-boolean truthy values such as "false" are not generated: accepted text does not decide runtime coercion on a boolean flag, and today\'s code uses truthiness). A donor or missionary row carrying the flag may also be refused: the accepted text forbids the elevation and does not say whether such a row is refused or its flag ignored. A staff row with staffRole null is excluded because no accepted text decides whether it holds donor_care, nothing or a refusal. The bundle table is trusted and not judged. Return order, freezing and SQL parity are not asserted.',
   },
   owns: [
     "capabilities/effective-capabilities.ts#resolveAssignmentCapabilities",
@@ -2692,10 +2698,17 @@ oracleProperty({
 type DefaultHolder = (hat: Hat, administers: boolean) => boolean;
 
 const tenantAdministrator: DefaultHolder = (_hat, administers) => administers;
+
+const financeOrAdministrator: DefaultHolder = (hat, administers) =>
+  hat.staffRole === "finance" || administers;
+
 const everyStaffSubRole: DefaultHolder = (hat) => hat.role === "staff";
 
 const DEFAULT_HOLDERS: readonly (readonly [string, DefaultHolder])[] = [
   ["care.access", (hat) => hat.staffRole === "member_care"],
+  ["contributions.approve_corrections", financeOrAdministrator],
+  ["contributions.run_refunds", financeOrAdministrator],
+  ["contributions.use_provider_actions", tenantAdministrator],
   ["imports.commit", tenantAdministrator],
   ["partners.add", (hat) => hat.role === "missionary"],
   ["payments.manage_account", tenantAdministrator],
@@ -2766,9 +2779,11 @@ oracleProperty({
   id: "capabilities.holders.default-holders-exactly",
   law: {
     statement:
-      "For every assignment of a legal hat, with or without the tenant administrator flag, each of the eleven capabilities that ADR-0210 lists with default holders is granted exactly when the assignment is one of the holders listed for it.",
+      "For every assignment of a legal hat, with or without the tenant administrator flag, each of the fourteen capabilities that ADR-0210 lists with default holders is granted exactly when the assignment is one of the holders listed for it.",
     authority: [
       ADR_0210_HOLDER_LIST,
+      ADR_0210_FINANCE,
+      ADR_0210_PROVIDER_ACTIONS,
       ADR_0210_TENANT_ADMIN_A,
       ADR_0210_STAFF_CONTENT,
       ADR_0210_TENANT_ADMIN_B,
@@ -2778,7 +2793,7 @@ oracleProperty({
       SPEC_ROLE_SCOPED_MISSION_CONTROL,
     ].join("\n"),
     limits:
-      "The seven legal hats (donor, missionary and the five staff sub-roles) in two tenants, flag on and off. The expected holders are written from ADR-0210 and do not read the bundle table: the six tenant-administration capabilities and web_studio.publish on a staff row carrying the flag, web_studio.publish also on the development sub-role, web_studio.edit and updates.review on every staff sub-role, care.access on the member-care sub-role, partners.add on a missionary. A donor or missionary row carrying the flag may also be refused: the accepted text forbids the elevation and does not say whether such a row is refused or its flag ignored. A staff row with no sub-role is left out (#2990). The law covers the default grants of the selected assignment only: subtract-only floors, resource and purpose checks and Phase 12 configurable grants are outside it. It says nothing about a capability outside the eleven, in particular the contribution capabilities (#2983). That each list names every default holder is a reading of ADR-0210; the companion file records the ruling and its reasons.",
+      "The seven legal hats (donor, missionary and the five staff sub-roles) in two tenants, flag on and off. The expected holders are written from ADR-0210 and do not read the bundle table: the six tenant-administration capabilities and web_studio.publish on a staff row carrying the flag, web_studio.publish also on the development sub-role, web_studio.edit and updates.review on every staff sub-role, care.access on the member-care sub-role, partners.add on a missionary, refund and correction approval on Finance and tenant administrators, provider actions on tenant administrators alone. A donor or missionary row carrying the flag may also be refused: the accepted text forbids the elevation and does not say whether such a row is refused or its flag ignored. A staff row with no sub-role is left out (#2990). The law covers the default grants of the selected assignment only: subtract-only floors, resource and purpose checks and Phase 12 configurable grants are outside it. It judges only those fourteen capabilities. That each list names every default holder is a reading of ADR-0210; the companion file records the ruling and its reasons.",
   },
   owns: [
     "capabilities/effective-capabilities.ts#resolveAssignmentCapabilities",
@@ -2811,7 +2826,28 @@ oracleProperty({
       history: { enumerated: "staff:finance" },
       corrupt: (trace) =>
         replaceAt(trace, "held", {
-          held: ["people.erase", "updates.review", "web_studio.edit"],
+          held: [...heldBy(hatAt(FINANCE), false), "people.erase"].sort(),
+        }),
+    },
+    {
+      name: "Finance without refund or correction approval",
+      law: "default holders",
+      history: { enumerated: "staff:finance" },
+      corrupt: (trace) =>
+        replaceAt(trace, "held", {
+          held: ["updates.review", "web_studio.edit"],
+        }),
+    },
+    {
+      name: "Finance with provider actions",
+      law: "default holders",
+      history: { enumerated: "staff:finance" },
+      corrupt: (trace) =>
+        replaceAt(trace, "held", {
+          held: [
+            ...heldBy(hatAt(FINANCE), false),
+            "contributions.use_provider_actions",
+          ].sort(),
         }),
     },
     {

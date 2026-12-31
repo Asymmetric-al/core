@@ -400,6 +400,22 @@ export async function streamFileRows(
           remaining -= 1;
         }
       }
+
+      const added = await records.readRows({
+        importId,
+        planRevision,
+        ...wanted,
+        afterRow,
+        limit: 1,
+      });
+
+      if (added.outcome === "refused") {
+        stopDownload(added);
+      }
+
+      if (added.rows.length > 0) {
+        throw new Error("changed_elsewhere");
+      }
     }
 
     const changed = await records.verify();

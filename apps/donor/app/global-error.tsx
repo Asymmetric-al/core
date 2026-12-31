@@ -23,12 +23,9 @@ export default function GlobalError({
   return (
     <html lang="en">
       <body className="m-0 bg-background font-sans text-foreground">
-        <title>Give Hope error</title>
+        <title>This page couldn’t load</title>
         <main className="flex min-h-dvh items-center justify-center p-6">
           <section className="w-full max-w-110 rounded-2xl border border-border bg-card p-8 text-center shadow-sm">
-            <p className="mb-3 text-sm font-medium text-muted-foreground">
-              Give Hope
-            </p>
             <h1 className="text-3xl font-semibold">This page couldn’t load</h1>
             {digest ? (
               <p className="mt-5 text-xs text-muted-foreground">

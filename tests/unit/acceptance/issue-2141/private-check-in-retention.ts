@@ -2,9 +2,10 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 
 import type { Client } from "pg";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { z } from "zod";
 
+import { deleteExpiredCheckIns } from "../../../../packages/api/src/workflows/functions/check-in-cleanup";
 import { guideOrg, member } from "../issue-2147/starting-guide-harness";
 import { attempt, inTx, role } from "../issue-2681/wp8a-rest2a-harness";
 import {
@@ -65,26 +66,223 @@ export function registerRetentionTests(db: Client, withWriters: WithWriters) {
     });
   });
 
-  it("deletes at most 100 expired rows per call without scanning another organization's live drafts (AC28-Q26-03)", async () => {
-    await inTx(db, async () => {
-      const due = await guideOrg(db);
-      const live = await guideOrg(db);
-
-      const fill = async (tenant: string, count: number, until: string) => {
-        await role(db, null);
-        await db.query(
-          `with writers as (
+  async function fill(tenant: string, count: number, until: string) {
+    await role(db, null);
+    await db.query(
+      `with writers as (
                insert into auth.users (id, email)
                select gen_random_uuid(), gen_random_uuid()::text || '@example.test'
                  from generate_series(1, $2::int)
                returning id
              )
              insert into ${TABLE} (tenant_id, user_id, body, revision, operation_id, operation_days, saved_at, kept_until)
-             select $1, id, '', gen_random_uuid(), gen_random_uuid(), 1, now() - interval '2 days', now() + $3::interval
+             select $1, id, '', gen_random_uuid(), gen_random_uuid(), $4,
+                    now() + $3::interval - make_interval(hours => 24 * $4::int), now() + $3::interval
                from writers`,
-          [tenant, count, until],
+      [tenant, count, until, DAYS],
+    );
+  }
+
+  async function runCleanup(connection: Client) {
+    await role(connection, "service_role");
+
+    return await deleteExpiredCheckIns(async () => {
+      const answer = await connection.query<{ r: number }>(DELETE_EXPIRED);
+
+      return { data: answer.rows[0]?.r ?? null, error: null };
+    });
+  }
+
+  it.each([
+    [999, 999, 0],
+    [1000, 1000, 0],
+    [1001, 1000, 1],
+  ] as const)(
+    "with %i due deletes %i and leaves %i for the next daily run (AC28-Q26-03)",
+    async (pending, deleted, remaining) => {
+      using warn = vi.spyOn(console, "warn").mockReturnValue(undefined);
+
+      await inTx(db, async () => {
+        const due = await guideOrg(db);
+        const live = await guideOrg(db);
+        await fill(due.tenant, pending, "-1 day");
+        await fill(live.tenant, 1, "1 day");
+
+        const capped = deleted === 1000;
+
+        const warning = ["[check-in-cleanup] page_limit_reached", { deleted }];
+
+        await expect(runCleanup(db)).resolves.toStrictEqual(
+          capped
+            ? { deleted, inconclusive: "page_limit_reached" }
+            : { deleted },
         );
+        expect(warn.mock.calls).toEqual(capped ? [warning] : []);
+        await expect(rows(db, due.tenant)).resolves.toHaveLength(remaining);
+        await expect(runCleanup(db)).resolves.toEqual({ deleted: remaining });
+        await expect(rows(db, due.tenant)).resolves.toEqual([]);
+        await expect(rows(db, live.tenant)).resolves.toHaveLength(1);
+      });
+    },
+  );
+
+  it("drains both queues after two missed runs without promising a quiet organization a share (AC28-Q26-03)", async () => {
+    using warn = vi.spyOn(console, "warn").mockReturnValue(undefined);
+
+    await inTx(db, async () => {
+      const large = await guideOrg(db);
+      const quiet = await guideOrg(db);
+      await fill(large.tenant, 500, "-54 hours");
+      await fill(large.tenant, 500, "-30 hours");
+      await fill(large.tenant, 2048, "30 days");
+      await fill(quiet.tenant, 1, "-6 hours");
+      await db.query(
+        `insert into ${OPERATIONS} (tenant_id, user_id, draft_id, operation_id, expires_at)
+           select tenant_id, user_id, draft_id, gen_random_uuid(), kept_until
+             from ${TABLE}, generate_series(1, 2) where tenant_id = $1
+           union all
+           select tenant_id, user_id, draft_id, gen_random_uuid(), now() - interval '66 hours'
+             from ${TABLE} where tenant_id = $2`,
+        [large.tenant, quiet.tenant],
+      );
+      await db.query(`analyze ${TABLE}, ${OPERATIONS}`);
+
+      const backlog = async (tenant: string) => {
+        await role(db, null);
+
+        const result = await db.query<{
+          queue: string;
+          due: number;
+          oldest_hours: number;
+        }>(
+          `select queue, count(*)::int as due,
+                    extract(epoch from now() - min(deadline)) / 3600::float8 as oldest_hours
+               from (
+                 select 'draft' as queue, kept_until as deadline from ${TABLE} where tenant_id = $1
+                 union all
+                 select 'receipt', expires_at from ${OPERATIONS} where tenant_id = $1
+               ) work where deadline <= now() group by queue order by queue`,
+          [tenant],
+        );
+
+        return result.rows;
       };
+
+      const neighbor = [
+        { queue: "draft", due: 1, oldest_hours: 6 },
+        { queue: "receipt", due: 1, oldest_hours: 66 },
+      ];
+
+      await expect(backlog(large.tenant)).resolves.toEqual([
+        { queue: "draft", due: 1000, oldest_hours: 54 },
+        { queue: "receipt", due: 2000, oldest_hours: 54 },
+      ]);
+      await expect(backlog(quiet.tenant)).resolves.toEqual(neighbor);
+
+      const capped = { deleted: 1000, inconclusive: "page_limit_reached" };
+      await expect(runCleanup(db)).resolves.toEqual(capped);
+      await expect(backlog(large.tenant)).resolves.toEqual([
+        { queue: "receipt", due: 2000, oldest_hours: 54 },
+      ]);
+      await expect(backlog(quiet.tenant)).resolves.toEqual(neighbor);
+      await expect(runCleanup(db)).resolves.toEqual(capped);
+      await expect(backlog(quiet.tenant)).resolves.toEqual([]);
+      await expect(backlog(large.tenant)).resolves.toEqual([
+        { queue: "receipt", due: 1002, oldest_hours: 54 },
+      ]);
+      await expect(runCleanup(db)).resolves.toEqual(capped);
+      await expect(backlog(large.tenant)).resolves.toEqual([
+        { queue: "receipt", due: 2, oldest_hours: 30 },
+      ]);
+      await expect(runCleanup(db)).resolves.toEqual({ deleted: 2 });
+      await expect(backlog(large.tenant)).resolves.toEqual([]);
+      await expect(runCleanup(db)).resolves.toEqual({ deleted: 0 });
+      expect(warn).toHaveBeenCalledTimes(3);
+      await role(db, null);
+
+      const live = await db.query(
+        `select (select count(*)::int from ${TABLE} where tenant_id = $1) as drafts,
+                  (select count(*)::int from ${OPERATIONS} where tenant_id = $1) as receipts`,
+        [large.tenant],
+      );
+
+      expect(live.rows).toEqual([{ drafts: 2048, receipts: 4096 }]);
+    });
+  });
+
+  it("spends the daily budget on expired drafts first, then the oldest receipts of another organization's active writer", async () => {
+    using warn = vi.spyOn(console, "warn").mockReturnValue(undefined);
+
+    await inTx(db, async () => {
+      const due = await guideOrg(db);
+      const { missionary } = await guideOrg(db);
+      await setPeriod(db, DAYS);
+      const reservation = randomUUID();
+      const base = await reserve(db, missionary, reservation);
+      const operation = randomUUID();
+      const write = () => save(db, missionary, "Current", base, operation);
+      const current = await write();
+      assert.ok(current.draft);
+      await fill(due.tenant, 81, "-1 day");
+      await db.query(
+        `insert into ${OPERATIONS} (tenant_id, user_id, draft_id, operation_id, expires_at)
+           select tenant_id, user_id, draft_id, gen_random_uuid(), now() - interval '2 days' - make_interval(hours => n)
+             from ${TABLE}, generate_series(1, 920) as n
+            where tenant_id = $1 and user_id = $2`,
+        [missionary.tenant, missionary.user],
+      );
+
+      await expect(runCleanup(db)).resolves.toEqual({
+        deleted: 1000,
+        inconclusive: "page_limit_reached",
+      });
+      expect(warn).toHaveBeenCalledOnce();
+      await expect(rows(db, due.tenant)).resolves.toEqual([]);
+
+      const remaining = await db.query(
+        `select expires_at = now() - interval '49 hours' as newest
+             from ${OPERATIONS} where tenant_id = $1 and expires_at <= now()`,
+        [missionary.tenant],
+      );
+
+      expect(remaining.rows).toEqual([{ newest: true }]);
+      await expect(runCleanup(db)).resolves.toEqual({ deleted: 1 });
+      await expect(write()).resolves.toEqual(current);
+      await expect(
+        save(db, missionary, "", current.draft.revision, reservation),
+      ).resolves.toMatchObject({ outcome: "conflict", draft: current.draft });
+    });
+  });
+
+  it("leaves a locked receipt after a short batch and collects it after release", async () => {
+    await withWriters(async (one, two, writer) => {
+      await one.query("BEGIN");
+      await first(one, writer, "Expired");
+      await age(one, writer, "91 days");
+      await one.query("COMMIT");
+
+      await two.query("BEGIN");
+      await two.query("set local lock_timeout = '1s'");
+      await inTx(one, async () => {
+        const locked = await one.query(
+          `select 1 from ${OPERATIONS} where user_id = $1 for update`,
+          [writer.user],
+        );
+
+        expect(locked.rowCount).toBe(1);
+        await expect(runCleanup(two)).resolves.toEqual({ deleted: 1 });
+        await expect(rows(two, writer.tenant)).resolves.toEqual([]);
+        await expect(runCleanup(two)).resolves.toEqual({ deleted: 0 });
+      });
+      await expect(runCleanup(two)).resolves.toEqual({ deleted: 1 });
+      await two.query("COMMIT");
+    });
+  });
+
+  it("deletes at most 100 expired rows per call without scanning another organization's live drafts (AC28-Q26-03)", async () => {
+    await inTx(db, async () => {
+      const due = await guideOrg(db);
+      const live = await guideOrg(db);
 
       const reads = async () => {
         const result = await db.query<{ n: number }>(

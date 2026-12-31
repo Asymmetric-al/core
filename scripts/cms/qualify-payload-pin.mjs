@@ -329,6 +329,7 @@ const QUALIFICATION_CONFIG_SOURCE = `import { postgresAdapter } from "@payloadcm
 import { lexicalEditor } from "@payloadcms/richtext-lexical";
 import { buildConfig } from "payload";
 
+import { Forms } from "../src/cms/collections/forms";
 import { Media } from "../src/cms/collections/media";
 import { Navigation } from "../src/cms/collections/navigation";
 import { Pages } from "../src/cms/collections/pages";
@@ -384,6 +385,7 @@ export default buildConfig({
     SitePresentations,
     withVariant(Pages),
     Navigation,
+    Forms,
     Media,
   ],
   db: postgresAdapter({

@@ -919,7 +919,6 @@ describe("CRM and Hub display parity through the shared assembly path (#256)", (
       fund_id: null,
       missionary_id: null,
       status: "posted",
-      receipt_status: "sent",
       crm_post_status: "posted",
     };
 
@@ -1021,7 +1020,6 @@ describe("CRM and Hub display parity through the shared assembly path (#256)", (
         id: stagedGift.id,
         status: stagedGift.status,
         review_reason: null,
-        receipt_status: stagedGift.receipt_status,
         crm_post_status: stagedGift.crm_post_status,
       },
       corrections: correctionsByDonationId.get("donation-1"),
@@ -1070,7 +1068,6 @@ describe("CRM and Hub display parity through the shared assembly path (#256)", (
       stagedGift: {
         id: stagedGift.id,
         status: stagedGift.status,
-        receipt_status: stagedGift.receipt_status,
         crm_post_status: stagedGift.crm_post_status,
         twenty_record_id: null,
       },

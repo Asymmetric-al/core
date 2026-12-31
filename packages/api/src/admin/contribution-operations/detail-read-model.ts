@@ -6,6 +6,7 @@ import type {
   LineBasedRefundApprovalBlock,
 } from "./action-availability";
 import type { ContributionProviderData } from "./answers";
+import { receiptStatusForAction } from "./catalog";
 import {
   buildContributionDesignationSet,
   namePostedDesignationLines,
@@ -104,7 +105,6 @@ export interface ContributionDetailInput {
   stagedGift?: {
     id: string;
     status: string | null;
-    receiptStatus: string | null;
     crmPostStatus: string | null;
     reviewReason: string | null;
     twentyRecordId: string | null;
@@ -253,7 +253,12 @@ export interface ContributionDetail {
     > | null;
     providerRecurrenceWithoutAgreement: boolean;
   };
-  stagedGift: ContributionDetailInput["stagedGift"];
+  stagedGift:
+    | (NonNullable<ContributionDetailInput["stagedGift"]> & {
+        receiptStatus: string | null;
+      })
+    | null
+    | undefined;
   auditEvents: NonNullable<ContributionDetailInput["auditEvents"]>;
   corrections: NonNullable<ContributionDetailInput["corrections"]>;
   /** Pending and decided correction requests for this gift (ADR-CD-005). */
@@ -434,7 +439,6 @@ function buildContributionRevision(input: {
       ? {
           id: input.stagedGift.id,
           status: input.stagedGift.status,
-          receiptStatus: input.stagedGift.receiptStatus,
           crmPostStatus: input.stagedGift.crmPostStatus,
           reviewReason: input.stagedGift.reviewReason,
           twentyRecordId: input.stagedGift.twentyRecordId,
@@ -640,7 +644,6 @@ export function buildContributionDetail(
       ? {
           id: stagedGift.id,
           status: stagedGift.status,
-          receipt_status: stagedGift.receiptStatus,
           crm_post_status: stagedGift.crmPostStatus,
           gift_date: stagedGift.giftDate,
         }
@@ -723,7 +726,7 @@ export function buildContributionDetail(
     },
     designations,
     receipt: {
-      status: stagedGift?.receiptStatus ?? "pending",
+      status: shared.receiptStatus,
       statementStatus: null,
     },
     refund: {
@@ -738,7 +741,9 @@ export function buildContributionDetail(
       agreement: input.recurringAgreement ?? null,
       providerRecurrenceWithoutAgreement,
     },
-    stagedGift: stagedGift ?? null,
+    stagedGift: stagedGift
+      ? { ...stagedGift, receiptStatus: shared.receiptStatus }
+      : null,
     auditEvents: input.auditEvents ?? [],
     corrections: input.corrections ?? [],
     correctionRequests: input.correctionRequests ?? [],
@@ -762,7 +767,7 @@ export function buildContributionDetail(
         ? {
             id: stagedGift.id,
             status: stagedGift.status,
-            receiptStatus: stagedGift.receiptStatus,
+            receiptStatus: receiptStatusForAction(shared, null),
             giftDate: stagedGift.giftDate,
             paidAt: stagedGift.paidAt,
           }

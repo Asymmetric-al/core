@@ -137,4 +137,6 @@ export function SiteNavbar({ site }: { site: ServedSiteChrome | null }) {
   );
 }
 
+export { NavbarClient } from "./navbar-client";
+
 export type { NavLink } from "./navbar-client";

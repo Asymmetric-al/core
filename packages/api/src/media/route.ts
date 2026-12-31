@@ -26,6 +26,7 @@ import {
 } from "@asym/auth/release-admission";
 import {
   ASSIGNMENT_HEADER,
+  readAccountTenantState,
   ROLE_CLASS_HEADER,
 } from "@asym/auth/request-headers";
 import { isServeUnderPathsEnabled } from "@asym/database/app-base-path";
@@ -521,6 +522,19 @@ export async function getMedia(
     return emptyResponse(404);
   }
 
+  const serveMember = async () =>
+    await serveSignedIn(
+      dependencies,
+      request,
+      sessionClient,
+      assetId,
+      rawVariant,
+    );
+
+  if (readAccountTenantState(request.headers).kind !== "absent") {
+    return await serveMember();
+  }
+
   const { data: accessRows, error: accessError } = await sessionClient.rpc(
     "resolve_staff_media_access",
     { p_asset_id: assetId },
@@ -535,13 +549,7 @@ export async function getMedia(
   const access = parseMediaAccessRow(accessRows);
 
   if (!access) {
-    return await serveSignedIn(
-      dependencies,
-      request,
-      sessionClient,
-      assetId,
-      rawVariant,
-    );
+    return await serveMember();
   }
 
   const staffAuthOptions: AuthContextOptions = {

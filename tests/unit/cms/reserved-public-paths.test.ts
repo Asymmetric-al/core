@@ -196,6 +196,9 @@ describe("the public catch-all streams again, and still refuses a reserved slug 
   });
 
   it.each([
+    ".well-known/oauth-protected-resource",
+    ".well-known/oauth-protected-resource/api/mcp",
+    ".well-known/unassigned",
     "api/nope",
     "auth/nope",
     "web-studio/x",

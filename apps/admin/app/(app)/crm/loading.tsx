@@ -1,14 +1,14 @@
-import { TablePageFallback } from "@/components/table-page-fallback";
-import { CRM_PAGE_META } from "@/components/table-page-meta";
+import { DataTableSkeleton } from "@asym/ui/components/shadcn/data-table";
 
 export default function Loading() {
   return (
-    <TablePageFallback
-      title={CRM_PAGE_META.title}
-      description={CRM_PAGE_META.description}
-      density={CRM_PAGE_META.density}
-      columnCount={7}
-      rowCount={8}
-    />
+    <div
+      role="status"
+      aria-label="Loading CRM"
+      aria-busy="true"
+      className="min-w-0 p-4"
+    >
+      <DataTableSkeleton columnCount={7} rowCount={8} />
+    </div>
   );
 }

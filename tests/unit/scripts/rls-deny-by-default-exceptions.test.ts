@@ -110,6 +110,10 @@ const AL_1140_TABLES = new Set([
 ]);
 
 function reviewer(table: string) {
+  if (table === "private.donor_account_names") {
+    return /^Coordinator's AL-2671 donor account review, 2026-12-29$/;
+  }
+
   if (AL_1140_TABLES.has(table)) {
     return /^AL-1140 Field Accounts access review, 2026-12-30$/;
   }

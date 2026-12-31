@@ -825,7 +825,7 @@ describe.skipIf(!ADMIN_URL)(
         });
         await holds([w.A.tenant, w.B.tenant]);
         await correct(w.admin, gift, "amount_correction", {
-          amountCents: 11_000,
+          amountCents: 10_000,
         });
         await holds([w.A.tenant, w.B.tenant]);
 

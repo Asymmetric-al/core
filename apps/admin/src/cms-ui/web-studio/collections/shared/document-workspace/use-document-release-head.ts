@@ -50,6 +50,7 @@ export type DocumentReleaseHeadPayload = {
   orgDefaultReach: "listed" | "link_only" | null;
   latestVersionId: string | null;
   latestVersionUpdatedAt?: string | null;
+  formSection?: number | undefined;
   missingPagePaths?: (string | null)[] | null;
   hiddenPagePaths?: string[];
   linksToEmptyGivingList?: boolean | null;
@@ -116,6 +117,7 @@ export const releaseHeadPayload = z.object({
   orgDefaultReach: reachValue,
   latestVersionId: optionalText,
   latestVersionUpdatedAt: z.string().nullish().catch(undefined),
+  formSection: z.int().nonnegative().optional(),
   missingPagePaths: z
     .array(z.string().nullable())
     .nullable()

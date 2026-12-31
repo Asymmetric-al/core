@@ -406,7 +406,6 @@ describe("approve availability for a gift with no linked donor (ISM-20)", () => 
     const stagedGift: ContributionDetailInput["stagedGift"] = {
       id: "staged-guest",
       status: "needs_review",
-      receiptStatus: "pending",
       crmPostStatus: null,
       reviewReason: null,
       twentyRecordId: null,
@@ -568,7 +567,6 @@ describe("approve availability for a line-based gift whose date is not resolved 
     ): ContributionDetailInput["stagedGift"] => ({
       id: "staged-undated",
       status: "needs_review",
-      receiptStatus: "pending",
       crmPostStatus: null,
       reviewReason: null,
       twentyRecordId: null,

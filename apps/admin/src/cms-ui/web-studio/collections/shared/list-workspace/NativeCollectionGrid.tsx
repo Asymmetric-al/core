@@ -326,6 +326,10 @@ function PayloadCell({
     return <span className={cellClass}>{rendered}</span>;
   }
 
+  if (column.accessor === "family" && named) {
+    return <Badge variant="secondary">{named}</Badge>;
+  }
+
   const plain = named ?? plainCellValue(value);
 
   return plain ? (
@@ -1224,26 +1228,15 @@ function CollectionGrid({
           column.accessor !== secondaryColumn?.accessor,
       );
 
-  // Records with the same title differ by tenant, so a shown Tenant column
-  // stays on the card.
-  const tenantColumn = visibleOthers.find(
-    (column) =>
-      column.accessor === "tenant" &&
-      column.accessor !== secondaryColumn?.accessor &&
-      column.accessor !== sortedColumn?.accessor,
-  );
-
-  // When the slug is the card's second line, "Updated" still shows, as it
-  // does in the table.
-  const updatedColumn = visibleOthers.find(
-    (column) =>
-      column.accessor === "updatedAt" &&
-      column.accessor !== secondaryColumn?.accessor &&
-      column.accessor !== sortedColumn?.accessor,
-  );
-
-  const cardMeta = [sortedColumn, tenantColumn, updatedColumn].filter(
-    (column): column is Column => column !== undefined,
+  const cardMeta = [
+    ...new Set([
+      sortedColumn,
+      ...["family", "tenant", "updatedAt"].map((accessor) =>
+        visibleOthers.find((column) => column.accessor === accessor),
+      ),
+    ]),
+  ].filter(
+    (column): column is Column => Boolean(column) && column !== secondaryColumn,
   );
 
   const pageSizes = PAGE_SIZES.includes(pagination.pageSize)

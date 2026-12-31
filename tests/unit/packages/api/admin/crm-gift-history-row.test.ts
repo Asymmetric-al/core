@@ -39,7 +39,6 @@ const missionary = { id: "missionary-1", display_name: "John Martinez" };
 const stagedGift = {
   id: "staged-1",
   status: "posted",
-  receipt_status: "sent",
   crm_post_status: "posted",
 };
 
@@ -105,7 +104,6 @@ function buildDetailForParity(provider: {
     stagedGift: {
       id: stagedGift.id,
       status: stagedGift.status,
-      receiptStatus: stagedGift.receipt_status,
       crmPostStatus: stagedGift.crm_post_status,
       reviewReason: null,
       twentyRecordId: null,
@@ -347,7 +345,7 @@ describe("admin/crm/detail/gift-history", () => {
       stagedGift: {
         id: failedStagedGift.id,
         status: failedStagedGift.status,
-        receiptStatus: failedStagedGift.receipt_status,
+        receiptStatus: row.shared.receiptStatus,
       },
       paymentStatus: donation.status,
       refund: {
@@ -393,10 +391,10 @@ describe("admin/crm/detail/gift-history", () => {
     ["2027-01-01T07:30:00Z", /legal entity has no tax time zone/i],
     [null, /no payment record says when it was paid/i],
   ] as const)(
-    "blocks approval of an undated gift with payment time %s and shows the current receipt status",
+    "blocks approval of an undated gift with payment time %s and says that its receipt is not due yet",
     (paidAt, reason) => {
       const row = buildCrmGiftHistoryRow({
-        donation,
+        donation: { ...donation, intake_format: "line_based" },
         donor,
         fund,
         missionary,
@@ -404,12 +402,11 @@ describe("admin/crm/detail/gift-history", () => {
           ...stagedGift,
           status: "needs_review",
           crm_post_status: "pending",
-          receipt_status: "pending",
           gift_date: null,
           paid_at: paidAt,
         },
         isLineBasedGift: true,
-        currentReceipt: { receiptStatus: "not_sent", delivery: null },
+        currentReceipt: { receiptStatus: "pending", delivery: null },
         viewerCapabilities: FULL_CAPABILITIES,
       });
 
@@ -419,7 +416,10 @@ describe("admin/crm/detail/gift-history", () => {
         ),
       );
 
-      expect(row.receiptStatus).toBe("not_sent");
+      expect(row.shared).toMatchObject({
+        receiptStatus: "pending",
+        receiptDue: "not_yet",
+      });
       expect(approval.available).toBe(false);
       expect(approval.blockedReason).toMatch(reason);
     },
@@ -530,7 +530,7 @@ describe("admin/crm/detail/gift-history", () => {
       stagedGift: {
         id: stagedGift.id,
         status: stagedGift.status,
-        receiptStatus: stagedGift.receipt_status,
+        receiptStatus: row.shared.receiptStatus,
       },
       paymentStatus: donation.status,
       refund: {

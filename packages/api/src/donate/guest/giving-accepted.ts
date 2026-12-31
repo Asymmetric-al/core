@@ -6,12 +6,12 @@ import type {
   PublicOrganizationFundsRpc,
 } from "../public-organization-funds";
 import { givingConfigDeps } from "./config-deps";
-import { askGivingConfig, openGiving } from "./config-handler";
+import { askGivingConfig, openGiving } from "./giving-config";
 import type {
-  GivingConfigDeps,
+  GivingReadDeps,
   GivingConfigRpc,
   GivingTarget,
-} from "./config-handler";
+} from "./giving-config";
 
 export const MOST_ASKED = 12;
 
@@ -21,7 +21,7 @@ const targetId = (target: GivingTarget) =>
 export async function acceptedGivingTargets(
   host: string,
   targets: readonly GivingTarget[],
-  deps: GivingConfigDeps = givingConfigDeps,
+  deps: GivingReadDeps = givingConfigDeps,
 ): Promise<Set<string>> {
   const asked = host.trim();
   const some = targets.slice(0, MOST_ASKED);
@@ -93,7 +93,7 @@ export async function acceptedGivingTargets(
 export async function givableOrganizationFunds(
   host: string,
   deps: {
-    giving?: GivingConfigDeps;
+    giving?: GivingReadDeps;
     funds?: () => PublicOrganizationFundsRpc | null;
   } = {},
 ): Promise<PublicOrganizationFund[]> {

@@ -15,6 +15,7 @@ import {
   paymentIntent,
   storeEvent,
 } from "../issue-2681/wp8a-rest2a-harness";
+import { beforeOnlinePaymentLimit } from "../issue-2681/gift-payment-migration";
 import { readRowId } from "../issue-2681/postgres-result";
 import { answerOf, reference, settleKit } from "./settle-message-harness";
 import type { StoppedItem } from "./settle-message-harness";
@@ -306,7 +307,7 @@ describe.skipIf(!ADMIN_URL)(
       inTx(db, async () => {
         const f = await kit.gift({ post: true });
         const { id } = await kit.dispute(f, { amount: 12_000 });
-        await correct(f, 12_000);
+        await beforeOnlinePaymentLimit(db, () => correct(f, 12_000));
         const seen = await kit.stopped(f.finance, id);
 
         expect(seen.message.cause).toBe("above_gift");

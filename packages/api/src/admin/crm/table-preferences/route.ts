@@ -1,5 +1,9 @@
+import type { Json } from "@asym/database/types";
 import { getAuthContext } from "@asym/auth/context";
-import { CRM_GIFT_HISTORY_PAYMENT_FILTERS } from "@asym/database/types";
+import {
+  CRM_GIFT_HISTORY_PAYMENT_FILTERS,
+  partyViewTableSchema,
+} from "@asym/database/types";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 
@@ -9,6 +13,14 @@ import {
   listCrmNamedViews,
   updateCrmNamedView,
 } from "./named-views";
+import {
+  deletePartyView,
+  listPartyViews,
+  partyPreferenceSchema,
+  partyViewCreateSchema,
+  partyViewUpdateSchema,
+  savePartyView,
+} from "./party-views";
 import { CRM_GIFT_HISTORY_TABLE_ID } from "./row-action";
 import {
   getCrmTablePreferences,
@@ -27,10 +39,47 @@ import { withOperation } from "../../../shared/with-operation";
 import type { OperationRouteContext } from "../../../shared/with-operation";
 import { resolveContributionCapabilities } from "../../contribution-operations/permissions";
 
-const KNOWN_TABLE_IDS = [CRM_GIFT_HISTORY_TABLE_ID] as const;
-
-const tableIdSchema = z.enum(KNOWN_TABLE_IDS);
+const tableIdSchema = z.literal(CRM_GIFT_HISTORY_TABLE_ID);
+const readTableIdSchema = z.union([tableIdSchema, partyViewTableSchema]);
 const profileIdSchema = z.guid();
+
+const requestTable = z
+  .object({ tableId: z.unknown(), definition: z.unknown() })
+  .partial();
+
+function parseTableBody<P, G>(
+  raw: Json,
+  party: z.ZodType<P>,
+  gift: z.ZodType<G>,
+): P | G {
+  const header = requestTable.safeParse(raw).data;
+
+  if (!partyViewTableSchema.safeParse(header?.tableId).success) {
+    if (header?.definition !== undefined) {
+      throw new ApiHttpError(
+        400,
+        "A view definition requires a party tableId.",
+      );
+    }
+
+    return gift.parse(raw);
+  }
+
+  const result = party.safeParse(raw);
+
+  if (!result.success) {
+    const issue = result.error.issues[0];
+
+    const field =
+      issue?.code === "unrecognized_keys"
+        ? issue.keys[0]
+        : issue?.path.join(".");
+
+    throw new ApiHttpError(400, `Invalid ${field || "view"}.`);
+  }
+
+  return result.data;
+}
 
 const columnsSchema = z
   .object({
@@ -162,12 +211,12 @@ function requireProfileId(profileId: string | null): string {
   return profileId;
 }
 
-function resolveTableId(request: Request): string {
+function resolveTableId(request: Request) {
   const raw =
     new URL(request.url).searchParams.get("tableId") ??
     CRM_GIFT_HISTORY_TABLE_ID;
 
-  const parsed = tableIdSchema.safeParse(raw);
+  const parsed = readTableIdSchema.safeParse(raw);
 
   if (!parsed.success) {
     throw new ApiHttpError(400, `Unknown table id "${raw}".`);
@@ -196,6 +245,7 @@ export const GET = withOperation(
       // Same gate PUT_TENANT_DEFAULT enforces (issue #272): visibility of the
       // tenant-default management UI follows the write authority exactly.
       const canManageTenantDefaults = resolveCanManageCrmTenantDefaults({
+        tableId: preferences.tableId,
         capabilities: resolveContributionCapabilities(auth),
         profileId,
         tenantDefault: preferences.tenantDefault,
@@ -228,14 +278,20 @@ export function createTablePreferencePut(readAuth: typeof getAuthContext) {
       });
 
       try {
-        const body = savePreferenceSchema.parse(await ensureJsonBody(request));
+        const body = parseTableBody(
+          await ensureJsonBody(request),
+          partyPreferenceSchema,
+          savePreferenceSchema,
+        );
+
         requireProfileId(actor.profileId);
 
         const user = await saveCrmUserTablePreference({
           sessionClient,
           tenantId: actor.tenantId,
           tableId: body.tableId,
-          pinnedActionId: body.pinnedActionId,
+          pinnedActionId:
+            "pinnedActionId" in body ? body.pinnedActionId : undefined,
           settingsPatch: settingsPatchFromBody(body),
         });
 
@@ -266,7 +322,12 @@ export const PUT_TENANT_DEFAULT = withOperation(
 
     try {
       const profileId = requireProfileId(actor.profileId);
-      const body = tenantDefaultSchema.parse(await ensureJsonBody(request));
+
+      const body = parseTableBody(
+        await ensureJsonBody(request),
+        partyPreferenceSchema,
+        tenantDefaultSchema,
+      );
 
       // Tenant defaults are capability-gated and audited, never
       // approval-gated (ADR-CD-021). Super admins hold the capability;
@@ -287,6 +348,7 @@ export const PUT_TENANT_DEFAULT = withOperation(
 
       if (
         !resolveCanManageCrmTenantDefaults({
+          tableId: body.tableId,
           capabilities,
           profileId,
           tenantDefault: current.tenantDefault,
@@ -300,6 +362,7 @@ export const PUT_TENANT_DEFAULT = withOperation(
 
       // Only capability holders can change who the delegates are.
       if (
+        "delegatedManagerProfileIds" in body &&
         body.delegatedManagerProfileIds !== undefined &&
         !actorCanManageDefaults
       ) {
@@ -315,7 +378,8 @@ export const PUT_TENANT_DEFAULT = withOperation(
         sessionClient,
         tenantId: actor.tenantId,
         tableId: body.tableId,
-        pinnedActionId: body.pinnedActionId,
+        pinnedActionId:
+          "pinnedActionId" in body ? body.pinnedActionId : undefined,
         settingsPatch: settingsPatchFromBody(body),
       });
 
@@ -343,6 +407,23 @@ export const GET_NAMED_VIEWS = withOperation(
     try {
       const tableId = resolveTableId(request);
 
+      if (tableId !== CRM_GIFT_HISTORY_TABLE_ID) {
+        const result = await listPartyViews({
+          canManageTenantDefaults: resolveCanManageCrmTenantDefaults({
+            tableId,
+            capabilities: resolveContributionCapabilities(auth),
+            profileId: actor.profileId,
+            tenantDefault: null,
+          }),
+          sessionClient,
+          tenantId: actor.tenantId,
+          profileId: requireProfileId(actor.profileId),
+          tableId,
+        });
+
+        return NextResponse.json({ ...result, requestId });
+      }
+
       const views = await listCrmNamedViews({
         sessionClient,
         tenantId: actor.tenantId,
@@ -369,8 +450,22 @@ export function createNamedViewPost(readAuth: typeof getAuthContext) {
       });
 
       try {
-        const body = namedViewCreateSchema.parse(await ensureJsonBody(request));
+        const body = parseTableBody(
+          await ensureJsonBody(request),
+          partyViewCreateSchema,
+          namedViewCreateSchema,
+        );
+
         requireProfileId(actor.profileId);
+
+        if ("definition" in body) {
+          const view = await savePartyView(
+            { sessionClient, tenantId: actor.tenantId },
+            body,
+          );
+
+          return NextResponse.json({ view, requestId });
+        }
 
         const view = await createCrmNamedView({
           sessionClient,
@@ -409,8 +504,23 @@ export const PUT_NAMED_VIEW = withOperation(
 
     try {
       const viewId = await getViewIdFromRouteContext(routeContext);
-      const body = namedViewUpdateSchema.parse(await ensureJsonBody(request));
+
+      const body = parseTableBody(
+        await ensureJsonBody(request),
+        partyViewUpdateSchema,
+        namedViewUpdateSchema,
+      );
+
       requireProfileId(actor.profileId);
+
+      if ("expectedUpdatedAt" in body) {
+        const view = await savePartyView(
+          { sessionClient, tenantId: actor.tenantId },
+          { ...body, viewId },
+        );
+
+        return NextResponse.json({ ok: true, view, requestId });
+      }
 
       const view = await updateCrmNamedView({
         sessionClient,
@@ -457,6 +567,19 @@ export const DELETE_NAMED_VIEW = withOperation(
 
       requireProfileId(actor.profileId);
       const tableId = resolveTableId(request);
+
+      if (tableId !== CRM_GIFT_HISTORY_TABLE_ID) {
+        await deletePartyView({
+          sessionClient,
+          tenantId: actor.tenantId,
+          tableId,
+          viewId,
+          nextDefaultViewId,
+        });
+
+        return NextResponse.json({ ok: true, requestId });
+      }
+
       await deleteCrmNamedView({
         sessionClient,
         tenantId: actor.tenantId,

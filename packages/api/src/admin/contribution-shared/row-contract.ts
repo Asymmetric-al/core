@@ -83,7 +83,6 @@ export interface SharedContributionProfileInput {
 export interface SharedContributionStagedGiftInput {
   id: string;
   status: string | null;
-  receipt_status: string | null;
   crm_post_status: string | null;
   gift_date?: string | null;
 }
@@ -141,13 +140,6 @@ export interface BuildSharedContributionRowFieldsInput {
   giver?: SharedContributionGiverInput;
 }
 
-/**
- * The shared row fields plus receipt facts the status vocabulary folds away.
- * `receiptStatus` maps "suppressed" to "not_sent" for display, but the server
- * refuses to send a suppressed receipt, so the row also carries
- * `receiptSuppressed: true` (present only when suppressed, so every other
- * row keeps its exact shape). Read it with `isSharedReceiptSuppressed`.
- */
 export interface SharedContributionRowContract extends SharedContributionRowFields {
   receiptSuppressed?: true;
 }
@@ -183,6 +175,10 @@ export function projectCurrentReceiptFields(
   receiptStatus: SharedContributionReceiptStatus,
   delivery: ReceiptDeliveryState | null,
 ): SharedContributionRowFields {
+  if (!delivery) {
+    return shared;
+  }
+
   const projected = { ...shared, receiptStatus };
 
   if (isSharedReceiptSuppressed(projected, delivery)) {
@@ -191,9 +187,9 @@ export function projectCurrentReceiptFields(
     delete projected.receiptSuppressed;
   }
 
-  if (delivery?.state === "not_due") {
+  if (delivery.state === "not_due") {
     projected.receiptDue = "not_due";
-  } else if (delivery || receiptStatus !== "pending") {
+  } else {
     delete projected.receiptDue;
   }
 
@@ -230,6 +226,7 @@ export const SHARED_RECEIPT_STATUS_LABELS: Record<
   pending: "Queued",
   failed: "Failed",
   not_sent: "Not sent",
+  unavailable: "Unavailable",
 };
 
 export const SHARED_CRM_POST_STATUS_LABELS: Record<
@@ -347,33 +344,6 @@ export function normalizeSharedPaymentStatus(
   // Unknown money state is never presented as settled. Processing, pending,
   // null, and unrecognized legacy values all stay pending until confirmed.
   return "pending";
-}
-
-export function normalizeSharedReceiptStatus(
-  receiptStatus: string | null | undefined,
-): SharedContributionReceiptStatus {
-  if (receiptStatus === null || receiptStatus === undefined) {
-    return "pending";
-  }
-
-  switch (receiptStatus) {
-    case "sent": {
-      return "sent";
-    }
-
-    case "failed": {
-      return "failed";
-    }
-
-    case "not_required":
-    case "suppressed": {
-      return "not_sent";
-    }
-
-    default: {
-      return "pending";
-    }
-  }
 }
 
 export function normalizeSharedCrmPostStatus(
@@ -592,10 +562,6 @@ export function buildSharedContributionRowFields(
     paymentStatus = normalizeSharedPaymentStatus(donation.status);
   }
 
-  const receiptStatus = input.recordedOutsideAsym
-    ? "not_sent"
-    : normalizeSharedReceiptStatus(stagedGift?.receipt_status);
-
   const postingState = deriveSharedPostingState({
     intakeFormat,
     stagedStatus: stagedGift?.status,
@@ -606,8 +572,15 @@ export function buildSharedContributionRowFields(
     intakeFormat,
     postingState,
     paymentStatus,
-    receiptStatus,
   });
+
+  let receiptStatus: SharedContributionReceiptStatus = "unavailable";
+
+  if (input.recordedOutsideAsym) {
+    receiptStatus = "not_sent";
+  } else if (receiptDue) {
+    receiptStatus = "pending";
+  }
 
   const row: SharedContributionRowContract = {
     donationId: donation.id,
@@ -630,14 +603,8 @@ export function buildSharedContributionRowFields(
     ),
   };
 
-  if (
-    input.recordedOutsideAsym ||
-    stagedGift?.receipt_status === "suppressed"
-  ) {
-    row.receiptSuppressed = true;
-  }
-
   if (input.recordedOutsideAsym) {
+    row.receiptSuppressed = true;
     row.recordedOutsideAsym = true;
   }
 

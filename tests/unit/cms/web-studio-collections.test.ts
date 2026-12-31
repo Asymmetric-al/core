@@ -19,11 +19,12 @@ describe("Web Studio collections, with every retired switch still set to false",
     vi.unstubAllEnvs();
   });
 
-  it("offers pages, navigation and media in their groups", async () => {
+  it("offers pages, forms, navigation and media in their groups", async () => {
     const { WEB_STUDIO_COLLECTIONS, WEB_STUDIO_GROUPED_COLLECTIONS } =
       await import("../../../apps/admin/src/cms-ui/web-studio/collections/config");
 
     expect(WEB_STUDIO_COLLECTIONS.map(({ slug }) => slug)).toEqual([
+      "forms",
       "media",
       "navigation",
       "pages",
@@ -34,32 +35,32 @@ describe("Web Studio collections, with every retired switch still set to false",
         collections.map(({ slug }) => slug),
       ]),
     ).toEqual([
-      ["content", ["pages"]],
+      ["content", ["pages", "forms"]],
       ["site", ["navigation", "media"]],
     ]);
   });
 
   it("opens each collection in Web Studio's own list and editor", async () => {
-    const [{ Pages }, { Navigation }, { Media }] = await Promise.all([
-      import("../../../apps/admin/src/cms/collections/pages"),
-      import("../../../apps/admin/src/cms/collections/navigation"),
-      import("../../../apps/admin/src/cms/collections/media"),
-    ]);
+    const [{ Pages }, { Forms }, { Navigation }, { Media }] = await Promise.all(
+      [
+        import("../../../apps/admin/src/cms/collections/pages"),
+        import("../../../apps/admin/src/cms/collections/forms"),
+        import("../../../apps/admin/src/cms/collections/navigation"),
+        import("../../../apps/admin/src/cms/collections/media"),
+      ],
+    );
 
-    for (const collection of [Pages, Navigation, Media]) {
-      expect(
-        collection.admin?.components?.views,
-        collection.slug,
-      ).toMatchObject({
-        list: {
-          Component: expect.stringMatching(/NativeListView$/) as unknown,
-        },
-        edit: {
-          default: {
-            Component: expect.stringMatching(/NativeEdit/) as unknown,
-          },
-        },
-      });
+    for (const collection of [Pages, Forms, Navigation, Media]) {
+      const views = collection.admin?.components?.views;
+
+      expect(views, collection.slug).toHaveProperty(
+        "list.Component",
+        expect.stringMatching(/(?:Native|Forms)ListView$/),
+      );
+      expect(views, collection.slug).toHaveProperty(
+        "edit.default.Component",
+        expect.stringMatching(/(?:Native|Forms)Edit/),
+      );
     }
   }, 60_000);
 
@@ -67,7 +68,7 @@ describe("Web Studio collections, with every retired switch still set to false",
     const { isWebStudioNativeTemplateRoute } =
       await import("../../../apps/admin/src/cms-ui/web-studio/shell/native-routes");
 
-    for (const slug of ["pages", "navigation", "media"]) {
+    for (const slug of ["pages", "forms", "navigation", "media"]) {
       expect(
         isWebStudioNativeTemplateRoute(`/web-studio/collections/${slug}`),
         slug,

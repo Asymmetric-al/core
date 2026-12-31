@@ -193,10 +193,22 @@ const uncertain = ({ part, found }: Known) =>
 const isWhole = ({ part, found }: Known) =>
   found.outcome === "written" && found.did.length >= part.answers;
 
+const wasWrittenWithout = (
+  { lost_before: lost }: ImportChunkRows,
+  { ordinal, effects }: ChunkRow,
+) =>
+  lost?.some(
+    ({ field: missing, first_row: first }) =>
+      first <= ordinal && effects.some(({ field }) => field === missing),
+  ) === true;
+
 function foundOutcome(
-  { ordinal, planned }: ChunkRow,
+  chunk: ImportChunkRows,
+  row: ChunkRow,
   known: readonly Known[],
 ): RowOutcome | undefined {
+  const { ordinal, planned } = row;
+
   if (
     known.some(
       ({ part, found }) => part.isNeeded && found.outcome !== "written",
@@ -225,9 +237,10 @@ function foundOutcome(
           row: ordinal,
           addedRecordId: person.personId,
           leftOut: person.leftOut,
-          reasonCode: known.every(isWhole)
-            ? reasonOf(progress)
-            : "row_unfinished",
+          reasonCode:
+            known.every(isWhole) && !wasWrittenWithout(chunk, row)
+              ? reasonOf(progress)
+              : "row_unfinished",
         }
       : undefined;
   }
@@ -331,7 +344,7 @@ export async function lookUpRows(
       continue;
     }
 
-    const outcome = foundOutcome(row, known);
+    const outcome = foundOutcome(chunk, row, known);
 
     if (outcome === undefined) {
       partRows += 1;

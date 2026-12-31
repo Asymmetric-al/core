@@ -24,10 +24,6 @@ export type CrmRecord = CrmGridRow & {
   activities: Activity[];
 };
 
-export function toCrmRecord(row: CrmGridRow): CrmRecord {
-  return { ...row, activities: [] };
-}
-
 export function toCrmRecordFromDetail(
   detail: CrmDonorDetailResponse,
 ): CrmRecord {

@@ -1811,7 +1811,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(batchCount).toBe(0);
       }));
 
-    it("6-argument relink_staged_gift_donor enforces isolation, mobilizer refusal, writes contribution_corrections atomically, keeps 5-arg signature intact, and rolls back on stale revision", () =>
+    it("relink_staged_gift_donor enforces isolation, mobilizer refusal, writes contribution_corrections atomically, has one command in tenant_guard, and rolls back on stale revision", () =>
       inTx(db, async () => {
         const fx = await seedTwoTenants(db);
         const financeA = await staff(db, fx.A, "finance");
@@ -1841,7 +1841,7 @@ describe.skipIf(!ADMIN_URL)(
         const crossOrg = await asCaller(
           db,
           financeA,
-          "SELECT public.relink_staged_gift_donor($1, $2, $3, $4::timestamptz, $5, $6) AS r",
+          "SELECT public.relink_staged_gift_donor($1, $2, $3, $4::timestamptz, $5, $6, true) AS r",
           [
             fx.A.tenant,
             giftB.id,
@@ -1858,7 +1858,7 @@ describe.skipIf(!ADMIN_URL)(
         const mobRefused = await asCaller(
           db,
           mobA,
-          "SELECT public.relink_staged_gift_donor($1, $2, $3, $4::timestamptz, $5, $6) AS r",
+          "SELECT public.relink_staged_gift_donor($1, $2, $3, $4::timestamptz, $5, $6, true) AS r",
           [
             fx.A.tenant,
             giftA.id,
@@ -1875,7 +1875,7 @@ describe.skipIf(!ADMIN_URL)(
         const badSurface = await asCaller(
           db,
           financeA,
-          "SELECT public.relink_staged_gift_donor($1, $2, $3, $4::timestamptz, $5, $6) AS r",
+          "SELECT public.relink_staged_gift_donor($1, $2, $3, $4::timestamptz, $5, $6, true) AS r",
           [
             fx.A.tenant,
             giftA.id,
@@ -1892,7 +1892,7 @@ describe.skipIf(!ADMIN_URL)(
         const staleRefused = await asCaller(
           db,
           financeA,
-          "SELECT public.relink_staged_gift_donor($1, $2, $3, $4::timestamptz, $5, $6) AS r",
+          "SELECT public.relink_staged_gift_donor($1, $2, $3, $4::timestamptz, $5, $6, true) AS r",
           [
             fx.A.tenant,
             giftA.id,
@@ -1927,7 +1927,7 @@ describe.skipIf(!ADMIN_URL)(
           await asCaller(
             db,
             financeA,
-            "SELECT public.relink_staged_gift_donor($1, $2, $3, $4::timestamptz, $5, $6) AS r",
+            "SELECT public.relink_staged_gift_donor($1, $2, $3, $4::timestamptz, $5, $6, true) AS r",
             [
               fx.A.tenant,
               giftA.id,
@@ -1975,20 +1975,23 @@ describe.skipIf(!ADMIN_URL)(
         });
         expect(correctionRow.applied_at).not.toBeNull();
 
-        const fiveArgExists = readBoolean(
-          readRow(
-            (
-              await db.query(
-                "SELECT to_regprocedure('public.relink_staged_gift_donor(uuid,uuid,uuid,timestamptz,text)') IS NOT NULL AS present",
-              )
-            ).rows[0],
-          ).present,
+        const signatures = await db.query(
+          `SELECT p.oid::regprocedure::text AS signature FROM pg_catalog.pg_proc p
+            WHERE p.proname = 'relink_staged_gift_donor' ORDER BY p.oid::regprocedure::text COLLATE "C"`,
         );
 
-        expect(fiveArgExists).toBe(true);
+        const args = "(uuid,uuid,uuid,timestamp with time zone,text,text";
+
+        expect(signatures.rows).toEqual([
+          { signature: `relink_staged_gift_donor${args})` },
+          { signature: `relink_staged_gift_donor${args},boolean)` },
+          {
+            signature: `tenant_guard.relink_staged_gift_donor${args},boolean)`,
+          },
+        ]);
       }));
 
-    it("6-argument relink_staged_gift_donor leaves zero contribution_corrections when revocation commits while waiting on locks", () =>
+    it("relink_staged_gift_donor leaves zero contribution_corrections when revocation commits while waiting on locks", () =>
       withTwoSessions(async (s1, s2, fx) => {
         const financeA = await staff(db, fx.A, "finance");
 
@@ -2010,7 +2013,7 @@ describe.skipIf(!ADMIN_URL)(
 
         const pendingRelink = launch(
           s2,
-          "SELECT public.relink_staged_gift_donor($1, $2, $3, $4::timestamptz, $5, $6) AS r",
+          "SELECT public.relink_staged_gift_donor($1, $2, $3, $4::timestamptz, $5, $6, true) AS r",
           [
             fx.A.tenant,
             gift.id,

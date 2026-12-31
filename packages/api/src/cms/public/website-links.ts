@@ -34,6 +34,7 @@ const ACCOUNT_DESTINATIONS: Record<WebsiteAccountDestination, string> = {
 const returnUrlInputSchema = z.string().max(MAX_RETURN_LENGTH);
 
 const verifiedHostRowSchema = z.object({
+  tenant_id: z.string().optional(),
   site_id: z.string().regex(CANONICAL_UUID),
   surfaces: z.array(z.string()),
   state: z.string(),
@@ -260,7 +261,10 @@ export function websiteAccountHref(input: {
   return `${origin}/auth/hand-off?${params.toString()}`;
 }
 
-export async function readWebsiteSiteId(host: string): Promise<string | null> {
+export async function readVerifiedWebsite(host: string): Promise<{
+  siteId: string;
+  tenantId: string | undefined;
+} | null> {
   if (!host) {
     return null;
   }
@@ -290,8 +294,15 @@ export async function readWebsiteSiteId(host: string): Promise<string | null> {
       return null;
     }
 
-    return parsedRow.data.site_id;
+    return {
+      siteId: parsedRow.data.site_id,
+      tenantId: parsedRow.data.tenant_id,
+    };
   } catch {
     return null;
   }
+}
+
+export async function readWebsiteSiteId(host: string): Promise<string | null> {
+  return (await readVerifiedWebsite(host))?.siteId ?? null;
 }

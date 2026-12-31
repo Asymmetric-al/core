@@ -326,6 +326,8 @@ describe("AL-2678 WP5 part 2-r2b1: the workers' routes (contract, error map, ali
         fromEmail: "care@a.example.test",
         fromName: "Give Hope",
         replyTo: null,
+        id: "sender",
+        organization: "Give Hope",
       },
     });
     h.inviteMail.mockReset().mockResolvedValue("sent");
@@ -1793,6 +1795,8 @@ describe("AL-2678 WP5 part 2-r2b1: the workers' routes (contract, error map, ali
           fromEmail: "care@a.example.test",
           fromName: "Give Hope",
           replyTo: null,
+          id: "sender",
+          organization: "Give Hope",
         };
 
         selectWorker("admin");

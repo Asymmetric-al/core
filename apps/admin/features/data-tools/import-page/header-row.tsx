@@ -141,7 +141,7 @@ export function HeaderRow({
   children: ReactNode;
   reading: boolean;
   revalidate: () => void;
-  onRowAccess: (current: boolean) => void;
+  onRowAccess: (current: boolean, error?: Error | null) => void;
   onPreview: (visible: boolean) => void;
   file: PreparedFile;
   row: KeptRow;
@@ -269,9 +269,9 @@ export function HeaderRow({
     }
 
     if (withdrawn || current) {
-      onRowAccess(!withdrawn);
+      onRowAccess(!withdrawn, start.error);
     }
-  }, [current, onRowAccess, withdrawn]);
+  }, [current, onRowAccess, start.error, withdrawn]);
 
   useLayoutEffect(() => {
     onPreview(current && !withheld);

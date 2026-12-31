@@ -18,7 +18,13 @@ export { idOf } from "./reference-id";
 export const CANONICAL_UUID =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
-const FIELD_TARGETS = ["site-presentations", "media", "pages"] as const;
+const FIELD_TARGETS = [
+  "site-presentations",
+  "media",
+  "pages",
+  "forms",
+] as const;
+
 const STAMPED_FIELDS = new Set(["createdBy", "updatedBy"]);
 const INSIDE_TEXT = /\.root(?:\..*)?$/;
 const SECTION_FIELD = /^layout\.(\d+)\.(\w)(\w*)$/;
@@ -580,6 +586,10 @@ function refusalMessageFor(relationTo: string): string {
       return "Choose media of this organization.";
     }
 
+    case "forms": {
+      return "This form is missing. Choose another form or remove this section.";
+    }
+
     case "pages": {
       return "Choose a page of this organization's Site.";
     }
@@ -617,7 +627,7 @@ export async function checkReferences(
       const sameTenant = target !== undefined && target.tenant === scope.tenant;
 
       const sameSite =
-        relationTo !== "pages" ||
+        (relationTo !== "pages" && relationTo !== "forms") ||
         (scope.site !== null && target?.site === scope.site);
 
       if (!sameTenant || !sameSite) {

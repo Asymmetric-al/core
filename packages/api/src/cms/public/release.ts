@@ -12,10 +12,15 @@ import type { SiteFunctions } from "@asym/database/types";
 
 type ReleaseRead = SiteFunctions["read_public_release"];
 
-export type PublicReleaseFamily = "standard" | "missionary" | "project";
+export type PublicReleaseFamily =
+  | "standard"
+  | "article"
+  | "missionary"
+  | "project";
 
 export interface PublicReleasePage {
   readonly audience: "public";
+  articleDate?: string;
   family: PublicReleaseFamily;
   title: string;
   summary: string | null;
@@ -35,15 +40,31 @@ const optionalNonBlankStringSchema = nonBlankStringSchema
   .nullable()
   .catch(null);
 
-const releasePageBodySchema = z.object({
-  hasFundReferences: z.boolean().optional(),
-  family: z.enum(["standard", "missionary", "project"]).catch("standard"),
+const formPlacement = z.object({ blockType: z.literal("form") });
+
+const commonBody = z.object({
   title: nonBlankStringSchema,
+  hasFundReferences: z.boolean().optional(),
   summary: optionalNonBlankStringSchema,
   seoDescription: optionalNonBlankStringSchema,
-  blocks: z.array(z.unknown()),
+  blocks: z
+    .array(z.unknown())
+    .refine(
+      (blocks) =>
+        !blocks.some((block) => formPlacement.safeParse(block).success),
+    ),
   content: z.unknown().optional(),
 });
+
+const releasePageBodySchema = z.union([
+  commonBody.extend({
+    family: z.enum(["standard", "missionary", "project"]).default("standard"),
+  }),
+  commonBody.extend({
+    family: z.literal("article"),
+    articleDate: z.iso.date().refine((day) => !day.startsWith("0000")),
+  }),
+]);
 
 function releasePage(row: ReleaseRead["Returns"][number]) {
   const parsed = releasePageBodySchema.safeParse(row.body);
@@ -57,6 +78,9 @@ function releasePage(row: ReleaseRead["Returns"][number]) {
     hasFundReferences: parsed.data.hasFundReferences,
     family: parsed.data.family,
     title: parsed.data.title,
+    ...(parsed.data.family === "article" && {
+      articleDate: parsed.data.articleDate,
+    }),
     summary: parsed.data.summary,
     description: parsed.data.seoDescription ?? parsed.data.summary,
     blocks: parsed.data.blocks,

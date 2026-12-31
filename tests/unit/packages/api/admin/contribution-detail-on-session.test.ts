@@ -509,7 +509,9 @@ describe("admin/contribution-operations GET: the gift detail on the caller's ses
 
       const { contribution, resend } = await readReceiptDetail();
 
-      expect(contribution.stagedGift?.receiptStatus).toBe("suppressed");
+      expect(contribution.stagedGift?.receiptStatus).toBe(
+        current.receipt_status,
+      );
       expect(contribution.receiptState).toMatchObject({
         state: current.state,
         factsVersion: 2,
@@ -590,7 +592,7 @@ describe("admin/contribution-operations GET: the gift detail on the caller's ses
     const action = receiptDeliveryAction(contribution.receiptState);
     expect(action).toMatchObject({ label: "Send receipt v3", blocked: false });
     expect(action.sendsCopy).toBeUndefined();
-    expect(contribution.stagedGift?.receiptStatus).toBe("suppressed");
+    expect(contribution.stagedGift?.receiptStatus).toBe("not_sent");
     expect(contribution.receipt.status).toBe("not_sent");
     expect(contribution.shared.receiptStatus).toBe("not_sent");
     expect(contribution.shared).not.toHaveProperty("receiptSuppressed");
@@ -619,15 +621,78 @@ describe("admin/contribution-operations GET: the gift detail on the caller's ses
     { can_retry_suppressed: undefined },
     { attempt_id: null },
     { facts_version: null },
-    { reason: "needs_review" },
-    { state: "queued", receipt_status: "pending" },
-    { state: "sent", receipt_status: "sent" },
   ])(
-    "does not release a staged suppression on unverified or changed state %o",
+    "does not release a contact block on unverified state %o",
     async (current) => {
       activeSession = suppressedGiftSession(current);
       expect((await readReceiptDetail()).resend?.available).toBe(false);
       expect(bulkReceiptRowsToSend(await bulkPlan(), false)).toEqual([]);
+    },
+  );
+
+  const readEverywhere = async (current: Row, staged: string) => {
+    activeSession = suppressedGiftSession(current, { staged });
+    const { contribution, resend } = await readReceiptDetail();
+    const [listed] = await listedGifts();
+
+    assert.isDefined(listed);
+    expect(listed.receiptStatus).toBe(contribution.shared.receiptStatus);
+    expect(listed.receiptState).toEqual(contribution.receiptState);
+
+    const { shared, receipt, receiptState, stagedGift } = contribution;
+
+    return { shared, receipt, receiptState, stagedGift, resend, listed };
+  };
+
+  const WITHOUT_ATTEMPT = {
+    state: null,
+    receipt_status: "pending",
+    attempt_id: null,
+    can_retry_suppressed: null,
+  };
+
+  it.each([
+    { reason: "needs_review" },
+    { state: "queued", receipt_status: "pending", reason: null },
+    { state: "sent", receipt_status: "sent", reason: null },
+    { state: "failed", receipt_status: "failed", reason: "delivery_failed" },
+    { ...WITHOUT_ATTEMPT, reason: "no_delivery_record" },
+    { ...WITHOUT_ATTEMPT, reason: "no_receipt_facts", facts_version: null },
+  ])(
+    "the stored word on the staged gift changes nothing in the detail, the list or the send rule %o",
+    async (current) => {
+      const first = await readEverywhere(current, "pending");
+
+      const others = [
+        await readEverywhere(current, "sent"),
+        await readEverywhere(current, "failed"),
+        await readEverywhere(current, "suppressed"),
+        await readEverywhere(current, "not_required"),
+      ];
+
+      expect(others).toEqual([first, first, first, first]);
+    },
+  );
+
+  it.each([
+    ["no_delivery_record", 3, true],
+    ["no_receipt_facts", null, false],
+  ])(
+    "a gift with the reason %s reads Unavailable in the detail and the list",
+    async (reason, facts_version, sendable) => {
+      const { shared, stagedGift, resend, listed } = await readEverywhere(
+        { ...WITHOUT_ATTEMPT, reason, facts_version },
+        "sent",
+      );
+
+      expect(shared.receiptStatus).toBe("unavailable");
+      expect(stagedGift?.receiptStatus).toBe("unavailable");
+      expect(listed).toMatchObject({
+        receiptStatus: "unavailable",
+        receiptSent: false,
+        receiptSentAt: null,
+      });
+      expect(resend?.available).toBe(sendable);
     },
   );
 
@@ -727,7 +792,7 @@ describe("admin/contribution-operations GET: the gift detail on the caller's ses
       reason: null,
       attemptedAt: null,
     });
-    expect(contribution.shared.receiptSuppressed).toBe(true);
+    expect(contribution.shared).not.toHaveProperty("receiptSuppressed");
     expect(contribution.receiptState).not.toHaveProperty("canRetrySuppressed");
     expect(JSON.stringify(contribution)).not.toContain(DELIVERY);
   });

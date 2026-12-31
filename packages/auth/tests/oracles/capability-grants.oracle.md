@@ -44,14 +44,14 @@ resolveAssignmentCapabilities({
   membershipRole: "donor",
   staffRole: null,
   isTenantAdmin: false,
-}); // → none of the eleven capabilities ADR-0210 lists with default holders
+}); // → none of the fourteen capabilities ADR-0210 lists with default holders
 resolveAssignmentCapabilities({
   assignmentId: "assignment-1",
   tenantId: "a",
   membershipRole: "staff",
   staffRole: "finance",
   isTenantAdmin: false,
-}); // → of those eleven, exactly web_studio.edit and updates.review
+}); // → of those fourteen, web_studio.edit, updates.review, contributions.run_refunds and contributions.approve_corrections
 ```
 
 ## Where it is easy to get wrong
@@ -119,7 +119,7 @@ lets it through.
 - `capabilities.crm-post.no-holder-after-twenty-retirement`:
   `contributions.retry_crm_post` has no holder across all legal hats and
   unspecialized staff, with or without tenant administration.
-- `capabilities.holders.default-holders-exactly`: each of the eleven
+- `capabilities.holders.default-holders-exactly`: each of the fourteen
   capabilities ADR-0210 lists with default holders is granted to an assignment
   exactly when the assignment is one of the holders listed for it.
 
@@ -127,7 +127,8 @@ The authority is ADR-0210 (code registry and bundles are authoritative; only
 applicable sources inside one tenant context; unrelated memberships never union;
 reserved tenant overrides remain dormant; `care.access` on member-care;
 `permissions.approve_widening` has no holder until Phase 12; the default
-holders of the eleven capabilities added on 2026-11-17 and 2026-11-26),
+holders of the eleven capabilities added on 2026-11-17 and 2026-11-26,
+plus the three contribution permissions clarified on 2026-11-30),
 ADR-0227 (authority is one active row; more than one row passes
 no check; a request that names no tenant gets nothing; tenant administration is
 a flag on a staff membership), `identity-and-access` (tenant isolation;
@@ -167,9 +168,8 @@ capability that no applicable grant gave it, or loses a ratified grant.
   subject only when the row is staff and carries the flag.
 - `owedCare`, `owedNoWideningApproval`, `owedNoCrmPost` and
   `owedDefaultHolders` do not read the bundle table at all: each derives its expected capabilities directly from the
-  cited accepted clauses. `owedDefaultHolders` keeps the eleven capabilities
-  with one rule each (the tenant administrator, every staff sub-role, or the
-  one hat the ADR names) and owes exactly those whose rule the assignment
+  cited accepted clauses. `owedDefaultHolders` keeps the fourteen capabilities
+  with one rule each and owes exactly those whose rule the assignment
   meets. `owedNoCrmPost` owes `contributions.retry_crm_post` to no one.
   `owedCare`, `owedNoWideningApproval` and `owedNoCrmPost` also allow refusal
   on unspecialized staff (`staffRole: null`). `owedForAssignment`,
@@ -288,10 +288,10 @@ staff tenant administrator, and letting the flag make a donor an administrator.
 - The bundle table and the registry are trusted for the union, isolation,
   liveness, single-assignment, unknown-subject, dormant-override and
   hat-and-flag laws; only `care.access`, `permissions.approve_widening`,
-  `contributions.retry_crm_post` and the eleven capabilities ADR-0210 lists
-  with default holders are judged directly from accepted text. No law says who holds any other capability. For
-  `contributions.run_refunds`, `contributions.use_provider_actions` and
-  `contributions.approve_corrections` accepted texts disagree (#2983).
+  `contributions.retry_crm_post` and the fourteen capabilities in the default-holder
+  law are judged directly from accepted text. ADR-0210's 30 November amendment
+  gives Finance and tenant administrators refund and correction approval.
+  Only tenant administrators hold provider actions.
 - ADR-0210 lists each of the eleven capabilities "with their default holders".
   The default-holders law reads each list as complete: a hat the list does not
   name does not hold the capability by default. Two readers disagreed about

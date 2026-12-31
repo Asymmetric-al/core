@@ -1,9 +1,11 @@
 // @vitest-environment jsdom
 
+import { newPublicForm } from "@asym/lib/cms/public-form";
+import { PublicFormPreview } from "../../../../packages/ui/components/public/blocks/public-form-preview";
 import { pageVideo, prose } from "../../../fixtures/existing-page-text";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { isObjectValue } from "../../../../packages/ui/lib/guards";
 
@@ -49,6 +51,8 @@ function richText(text: string) {
   };
 }
 
+const galleryImage = { id: "garden", alt: "School garden" };
+
 /** One filled block of every registered type, keyed by type. */
 const EXAMPLE_BLOCKS = {
   hero: {
@@ -72,6 +76,7 @@ const EXAMPLE_BLOCKS = {
     media: { alt: "Feature image" },
     mediaCaption: "Feature caption",
   },
+  gallery: { blockType: "gallery", images: [galleryImage, galleryImage] },
   "call-to-action": {
     blockType: "call-to-action",
     headline: "Call headline",
@@ -113,8 +118,10 @@ const EXAMPLE_BLOCKS = {
   },
 } as const;
 
+const { gallery, ...textBlocks } = EXAMPLE_BLOCKS;
+
 /** Text that proves each block rendered its own content. */
-const EXPECTED_TEXT: Record<keyof typeof EXAMPLE_BLOCKS, string[]> = {
+const EXPECTED_TEXT: Record<keyof typeof textBlocks, string[]> = {
   hero: ["Since 1990", "Hero headline", "Hero subheading", "Give now"],
   "rich-text": ["Rich text heading", "Rich text body"],
   "media-feature": ["Feature title", "Feature body", "Feature caption"],
@@ -251,7 +258,7 @@ describe("public block registry", () => {
     expect(new Set(PUBLIC_BLOCK_TYPES).size).toBe(PUBLIC_BLOCK_TYPES.length);
   });
 
-  it.each(Object.values(EXAMPLE_BLOCKS).map((block) => block.blockType))(
+  it.each(Object.values(textBlocks).map((block) => block.blockType))(
     "renders a %s block through the registry",
     (type) => {
       render(
@@ -268,6 +275,24 @@ describe("public block registry", () => {
       }
     },
   );
+
+  it("renders a gallery with both occurrences of a repeated picture and no key warning", () => {
+    using errors = vi.spyOn(console, "error");
+
+    render(
+      <>
+        {renderPublicBlocks([gallery], {
+          keyPrefix: "page",
+          surface,
+        })}
+      </>,
+    );
+
+    expect(screen.getAllByRole("img", { name: "School garden" })).toHaveLength(
+      2,
+    );
+    expect(errors.mock.calls.flat().join(" ")).not.toContain("same key");
+  });
 
   it("uses a list, nested headings and safe links in cards", () => {
     render(
@@ -549,4 +574,88 @@ describe("stored links", () => {
   ])("writes %s as the root address the parse step judged", (_label, href) => {
     expect(actionsFor(href)).toEqual(["/team", "/team"]);
   });
+});
+
+describe("Private form preview", () => {
+  it("does not render a form from release data", () => {
+    expect(
+      renderPublicBlocks(
+        [{ blockType: "form", definition: newPublicForm("general_inquiry") }],
+        { keyPrefix: "p", surface },
+      ),
+    ).toEqual([]);
+  });
+
+  it("links errors, focuses the summary, keeps values and never sends a valid answer", () => {
+    const request = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValue(new Response());
+
+    const { container } = render(
+      <PublicFormPreview
+        title="Contact"
+        definition={newPublicForm("general_inquiry")}
+      />,
+    );
+
+    const email = screen.getByLabelText("Email for our reply");
+    const message = screen.getByLabelText("How can we help?");
+    const send = screen.getByRole("button", { name: "Send message" });
+
+    expect(screen.getByLabelText(/Name .*optional/)).toBeTruthy();
+    expect(container.querySelector("form")?.getAttribute("method")).toBe(
+      "dialog",
+    );
+    fireEvent.change(message, { target: { value: "A private question" } });
+    fireEvent.click(send);
+    expect(document.activeElement).toBe(screen.getByRole("alert"));
+    expect(
+      screen
+        .getByRole("link", { name: /Email for our reply/ })
+        .getAttribute("href"),
+    ).toBe(`#${email.id}`);
+    expect(email.getAttribute("aria-invalid")).toBe("true");
+    expect(message).toHaveProperty("value", "A private question");
+    fireEvent.change(email, { target: { value: "sam@example.org" } });
+    fireEvent.click(send);
+    expect(screen.getByText("Preview only. Nothing was sent.")).toBeTruthy();
+    expect(request).not.toHaveBeenCalled();
+    request.mockRestore();
+  });
+
+  it.each(["short", "long", "single", "multiple", "date", "checkbox"] as const)(
+    "associates the label, help and error for %s",
+    (type) => {
+      const definition = newPublicForm("general_inquiry");
+
+      definition.questions.push({
+        id: crypto.randomUUID(),
+        label: "Extra question",
+        type,
+        help: "Some help",
+        required: true,
+        choices:
+          type === "single" || type === "multiple"
+            ? [
+                { id: crypto.randomUUID(), label: "First" },
+                { id: crypto.randomUUID(), label: "Second" },
+              ]
+            : undefined,
+      });
+      render(<PublicFormPreview title="Contact" definition={definition} />);
+      fireEvent.click(screen.getByRole("button", { name: "Send message" }));
+
+      const target = screen
+        .getByRole("link", { name: /Extra question/ })
+        .getAttribute("href");
+
+      const control = document.querySelector(target ?? "missing");
+
+      expect(control?.getAttribute("aria-describedby")).toContain(
+        screen.getByText("Some help").id,
+      );
+      expect(control?.getAttribute("aria-invalid")).toBe("true");
+      expect(screen.getByText("Extra question")).toBeTruthy();
+    },
+  );
 });

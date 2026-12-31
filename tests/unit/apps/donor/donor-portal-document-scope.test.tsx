@@ -8,7 +8,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resolveAsyncElement } from "../../helpers/resolve-async-element";
 import { portalRequest, USER, TENANT, ROW } from "./portal-request";
 import { PortalDocument } from "@asym/auth/portal-document";
+import { SignedInNotice } from "@asym/ui/components/auth/SignedInNotice";
 import DonorDashboardLayout from "../../../../apps/donor/app/(dashboard)/donor-dashboard/layout";
+import { PortalPage } from "../../../../apps/donor/app/(dashboard)/donor-dashboard/portal-page";
+import PortalHome from "../../../../apps/donor/app/(dashboard)/donor-dashboard/page";
 import { DonorPortalFrameSkeleton } from "../../../../apps/donor/app/(dashboard)/donor-dashboard/donor-portal-frame-skeleton";
 import { DonorPortalHeader } from "../../../../apps/donor/features/donor/components/donor-portal-header";
 import { SkipLink } from "../../../../packages/ui/components/primitives/skip-link";
@@ -45,8 +48,8 @@ function elementsIn(node: ReactNode): ReactElement[] {
 
 const page = <p>the page</p>;
 
-function layoutTree() {
-  const tree = DonorDashboardLayout({ children: page });
+function layoutTree(children: ReactNode = page) {
+  const tree = DonorDashboardLayout({ children });
   const boundary = elementsIn(tree).find((el) => el.type === Suspense);
   expect(boundary, "the layout's Suspense boundary").toBeDefined();
 
@@ -73,6 +76,14 @@ async function openGate(gate: ReactElement<{ children: ReactNode }>) {
   return result;
 }
 
+function openPage() {
+  const tree = PortalPage({ children: page, fallback: <p>Loading</p> });
+  const boundary = elementsIn(tree).find((el) => el.type === Suspense);
+  expect(boundary).toBeDefined();
+
+  return portal.inPortal(() => resolveAsyncElement(boundary));
+}
+
 beforeEach(portal.begin);
 
 afterEach(async () => {
@@ -81,21 +92,20 @@ afterEach(async () => {
 });
 
 describe("the donor portal layout", () => {
-  it("renders the header and the pages behind one boundary, with the skeleton frame as its fallback", () => {
+  it("keeps the sign-in notice, header and pages behind the portal gate while the skeleton is visible", () => {
     const { tree, boundary, fallback, gate } = layoutTree();
 
     expect(isValidElement(fallback) && fallback.type).toBe(
       DonorPortalFrameSkeleton,
     );
-    const insideGate = elementsIn(gate.props.children);
-    expect(insideGate.some((el) => el.type === DonorPortalHeader)).toBe(true);
-    expect(insideGate).toContain(page);
+    expect(gate.props.children).toBe(page);
 
     // Nothing that reads portal data, and no page, renders outside it.
     const outside = elementsIn(tree).filter(
       (el) => !elementsIn(boundary).includes(el),
     );
 
+    expect(outside.some((el) => el.type === SignedInNotice)).toBe(false);
     expect(outside.some((el) => el.type === DonorPortalHeader)).toBe(false);
     expect(outside).not.toContain(page);
   });
@@ -124,6 +134,7 @@ describe("the donor portal layout", () => {
       sessionSignal: null,
     });
     const scoped = elementsIn(children);
+    expect(scoped.filter((el) => el.type === SignedInNotice)).toHaveLength(1);
     // Retained drafts read this scope once fixed; nothing publishes a copy
     // (JB10).
     expect(scoped.some((el) => el.type === DonorPortalHeader)).toBe(true);
@@ -145,12 +156,45 @@ describe("the donor portal layout", () => {
     expect(main?.props).toMatchObject({ id: "main-content", tabIndex: -1 });
   });
 
-  it("sends unlinked donors and verified unassigned givers to claim behind the shell", async () => {
+  it("lets an unlinked donor reach the page redirect without mounting the portal frame or consuming the notice", async () => {
     portal.state.role = "donor";
     portal.state.destination = "/auth/claim";
-    await expect(openGate(layoutTree().gate)).rejects.toMatchObject({
+    const home = PortalHome();
+    const { gate } = layoutTree(home);
+
+    const arrival = await portal.inPortal(() => resolveAsyncElement(gate));
+    expect(arrival).toBe(home);
+    expect(home.type).toBe(PortalPage);
+
+    await expect(openPage()).rejects.toMatchObject({
       digest: "NEXT_REDIRECT;replace;/auth/claim;307;",
     });
+  });
+
+  it("checks the donor again on a page navigation when the layout stays mounted", async () => {
+    portal.state.role = "donor";
+    await expect(openPage()).resolves.toBe(page);
+
+    portal.state.destination = "/auth/claim";
+    await expect(openPage()).rejects.toMatchObject({
+      digest: "NEXT_REDIRECT;replace;/auth/claim;307;",
+    });
+
+    portal.state.destination = "/no-access";
+    await expect(openPage()).rejects.toMatchObject({
+      digest: "NEXT_REDIRECT;replace;/no-access;307;",
+    });
+  });
+
+  it("refuses access in the layout if the donor link check refuses the account", async () => {
+    portal.state.role = "donor";
+    portal.state.destination = "/no-access";
+    await expect(openGate(layoutTree().gate)).rejects.toMatchObject({
+      digest: "NEXT_REDIRECT;replace;/no-access;307;",
+    });
+  });
+
+  it("sends a verified unassigned giver to claim behind the shell", async () => {
     portal.state.role = "none";
     await expect(openGate(layoutTree().gate)).rejects.toMatchObject({
       digest: "NEXT_REDIRECT;replace;/auth/claim;307;",
@@ -174,9 +218,9 @@ describe("the donor portal layout", () => {
     portal.state.role = auth;
     const { gate } = layoutTree();
 
-    await expect(openGate(gate)).rejects.toMatchObject({
-      digest: `NEXT_REDIRECT;replace;${destination};307;`,
-    });
+    const refusal = { digest: `NEXT_REDIRECT;replace;${destination};307;` };
+    await expect(openGate(gate)).rejects.toMatchObject(refusal);
+    await expect(openPage()).rejects.toMatchObject(refusal);
   });
 
   it("holds the header's place with a frame that keeps the skip target and reads no portal data", () => {

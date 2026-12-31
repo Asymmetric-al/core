@@ -116,21 +116,30 @@ The purpose `operator_notification` stays for the records already written.
 Sign-in links and their notices go through the same gateway, by
 `packages/api/src/identity/auth-mail-store.ts`, under the organization's auth
 sender. Each message is one `email_send_logs` record of its own purpose:
-`auth_recovery`, `auth_registration`, `auth_invitation`,
+`auth_recovery`, `auth_registration`, `auth_sign_in`, `auth_invitation`,
 `auth_address_change_current`, `auth_address_change_new`,
-`auth_account_claim` and `auth_monthly_gift_proof` use source kind
-`auth_request`. The account-claim link adds the organization's giving history
+`auth_account_claim`, `auth_monthly_gift_proof` and `auth_account_address` use
+source kind `auth_request`. The account-claim link adds the organization's giving history
 to the account. The monthly gift proof link lets a donor show that a monthly
 gift matched only by its email address is their own (AL-3339). Its mail names
 the login and the issued link, and opens only while that proof is still open.
-No screen sends it yet. An invitation names the stored invitation as its source. Recovery, registration and the two
+No screen sends it yet. The account address mail
+(`packages/api/src/auth/account-address-request.ts`) carries no link to redeem,
+only the address of the person's donor account at that organization. A person
+asks for it on the shared donor address, and each organization where they have
+a donor account sends its own. Its source is that donor membership. The sign-in
+mail carries one link and one code for the same issuance. A person asks for it
+on an organization's own donor address, and that organization sends it. Its
+recipient is `typed` and carries the issued link's id, because no login may be
+known and the record must be the same for everyone. An
+invitation names the stored invitation as its source. Recovery, registration, sign-in and the two
 address-change links name their respective issued links. A refusal before
 an address-change link is issued names the requesting membership. Each call
 keeps its own nonce in the provider key, so two intentional mailings of one
 invitation remain separate. The notice to the former address,
 `auth_address_changed`, uses the applied change as both its source and the
 stored part of its key. Recovery, registration, the account claim, the
-monthly gift proof, the current address of a change and the notice name the
+monthly gift proof, the account address, the current address of a change and the notice name the
 login. An invitation names the inviting staff member,
 and the new address of a change the person asking, as `typed` recipients: the
 address lives only for the send and no record, stored error text or log line
@@ -169,7 +178,7 @@ complaint, or a manual block). What a refusal leaves:
 - A change of sign-in e-mail refused at the current address leaves that
   record and sends nothing; one refused at the new address leaves that record
   and still mails the current one.
-- Recovery and registration refused before the link is issued leave no record:
+- Recovery, registration and sign-in refused before the link is issued leave no record:
   no login may be known yet, and a record never holds an address.
 - Anything the gateway refuses or fails after the link is issued is a record
   like every other sender's.
@@ -556,7 +565,7 @@ set `staged_gifts.receipt_status = 'suppressed'`; correction notices log a
   `503 delivery_records_unavailable` and sends nothing.
 - Sign-in links and notices (`packages/api/src/identity/auth-mail-store.ts`):
   invitations take the transactional rule, do-not-contact included, over every
-  donor reachable at the address; recovery, registration, a change of sign-in
+  donor reachable at the address; recovery, registration, sign-in, a change of sign-in
   e-mail and its notice refuse on hard suppressions only.
 
 ### Not yet gated (must gate when built)
@@ -785,7 +794,7 @@ login's Party, or the login when no Party is linked. For staff alerts it always
 names the login. It holds no address. These mails leave no row:
 
 - test sends;
-- registration, invitation and account-claim mail;
+- registration, sign-in, invitation and account-claim mail;
 - password recovery, monthly gift proof and address-change mail to a login with
   neither a Party nor a live membership in the organization;
 - staff alerts to a login without a live membership in the organization, whatever

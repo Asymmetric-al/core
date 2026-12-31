@@ -22,7 +22,7 @@ const WINDOW_NOW =
 const CLOCK = "pg_catalog.now()";
 const BEGAN_EARLIER = "core_test.began_earlier";
 const RESERVE = "private.sign_in_reserve(text,text,boolean)";
-const ISSUE = "public.take_link_issuance(text,text)";
+const ISSUE = "private.count_link_issuance(text,text,integer)";
 
 const digest = (value: string) =>
   createHash("sha256").update(value).digest("hex");

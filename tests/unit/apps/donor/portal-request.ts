@@ -1,21 +1,51 @@
 import { createAuthRequests } from "../../auth/next-auth-request";
+import { renderToReadableStream } from "react-dom/server";
 import { vi, assert, expect } from "vitest";
 import { z } from "zod";
+
+import type { ReactNode } from "react";
 
 export const USER = "00000000-0000-4000-9000-0000000000d1";
 export const TENANT = "00000000-0000-4000-8000-000000000001";
 export const ROW = "00000000-0000-4000-8000-0000000000d1";
 export const SITE = "00000000-0000-4000-8000-0000000000a1";
 
-const session = Buffer.from(
-  JSON.stringify({
-    access_token: "portal-fixture",
-    refresh_token: "refresh-fixture",
-    expires_at: 4_102_444_800,
-    token_type: "bearer",
-    user: { id: USER },
-  }),
-).toString("base64url");
+const EMAIL = "donor@example.test";
+
+const base64url = (text: string) => Buffer.from(text).toString("base64url");
+
+const sessionWith = (accessToken: string) =>
+  base64url(
+    JSON.stringify({
+      access_token: accessToken,
+      refresh_token: "refresh-fixture",
+      expires_at: 4_102_444_800,
+      token_type: "bearer",
+      user: { id: USER },
+    }),
+  );
+
+interface MailboxProof {
+  readonly method: "otp" | "recovery" | "password";
+  readonly minutesAgo: number;
+}
+
+function provedToken({ method, minutesAgo }: MailboxProof) {
+  const timestamp = Math.floor(Date.now() / 1000) - minutesAgo * 60;
+
+  return [
+    base64url(JSON.stringify({ alg: "HS256", typ: "JWT" })),
+    base64url(
+      JSON.stringify({
+        sub: USER,
+        email: EMAIL,
+        exp: 4_102_444_800,
+        amr: [{ method, timestamp }],
+      }),
+    ),
+    base64url("signature"),
+  ].join(".");
+}
 
 export function portalRequest() {
   const requests = createAuthRequests();
@@ -38,6 +68,11 @@ export function portalRequest() {
     organization: string | null;
     website: string | null;
     cookies: string[];
+    account: { host: string; name: string | null } | null;
+    accountSite: string | null;
+    proof: MailboxProof | null;
+    operator: boolean;
+    pastDonor: boolean;
   }
 
   const state: PortalState = {
@@ -50,7 +85,14 @@ export function portalRequest() {
     organization: "Harbor Trust",
     website: null,
     cookies: [],
+    account: null,
+    accountSite: null,
+    proof: null,
+    operator: false,
+    pastDonor: false,
   };
+
+  let accessToken = "portal-fixture";
 
   let activeFetches = 0;
   let fetchCount = 0;
@@ -65,6 +107,12 @@ export function portalRequest() {
     state.organization = "Harbor Trust";
     state.website = null;
     state.cookies = [];
+    state.account = null;
+    state.accountSite = null;
+    state.proof = null;
+    state.operator = false;
+    state.pastDonor = false;
+    accessToken = "portal-fixture";
     activeFetches = 0;
     fetchCount = 0;
     vi.stubGlobal(
@@ -100,6 +148,18 @@ export function portalRequest() {
           }
 
           if (
+            path === "POST /rest/v1/rpc/organization_account_site" &&
+            request.headers.get("apikey") === "portal-service-key" &&
+            state.account
+          ) {
+            assert.deepEqual(await request.json(), { p_tenant_id: TENANT });
+
+            return state.accountSite === "down"
+              ? Response.json({ message: "down" }, { status: 400 })
+              : Response.json(state.accountSite);
+          }
+
+          if (
             url.origin === "http://127.0.0.1:54321" &&
             request.headers.get("apikey") === "test-anon-key"
           ) {
@@ -127,6 +187,23 @@ export function portalRequest() {
             }
 
             if (
+              path === "POST /rest/v1/rpc/resolve_donor_account_name" &&
+              state.account
+            ) {
+              const { p_label: label } = z
+                .strictObject({ p_label: z.string() })
+                .parse(await request.json());
+
+              assert.isTrue(state.account.host.startsWith(`${label}.`));
+
+              return state.account.name === null
+                ? Response.json({ message: "down" }, { status: 400 })
+                : Response.json([
+                    { tenant_id: TENANT, display_name: state.account.name },
+                  ]);
+            }
+
+            if (
               path === "POST /rest/v1/rpc/check_website_hand_off" &&
               state.entry
             ) {
@@ -147,12 +224,12 @@ export function portalRequest() {
             }
 
             if (
-              request.headers.get("authorization") === "Bearer portal-fixture"
+              request.headers.get("authorization") === `Bearer ${accessToken}`
             ) {
               if (path === "GET /auth/v1/user") {
                 return Response.json({
                   id: USER,
-                  email: "donor@example.test",
+                  email: EMAIL,
                 });
               }
 
@@ -264,7 +341,9 @@ export function portalRequest() {
                   state.destination !== null)
               ) {
                 return Response.json(
-                  state.destination === "/no-access" || state.role === "staff",
+                  state.operator ||
+                    state.destination === "/no-access" ||
+                    state.role === "staff",
                 );
               }
 
@@ -275,6 +354,17 @@ export function portalRequest() {
                 seen.history();
 
                 return Response.json(false);
+              }
+
+              if (
+                path === "POST /rest/v1/rpc/caller_has_donor_history_at" &&
+                state.role === "none" &&
+                state.account
+              ) {
+                assert.deepEqual(await request.json(), { p_tenant_id: TENANT });
+                seen.history();
+
+                return Response.json(state.pastDonor);
               }
             }
           }
@@ -289,8 +379,12 @@ export function portalRequest() {
   }
 
   async function inPortal<T>(render: () => Promise<T>) {
+    accessToken = state.proof ? provedToken(state.proof) : "portal-fixture";
+
     const cookies = [
-      ...(state.role === "out" ? [] : [`sb-127-auth-token=base64-${session}`]),
+      ...(state.role === "out"
+        ? []
+        : [`sb-127-auth-token=base64-${sessionWith(accessToken)}`]),
       ...(state.entry
         ? [
             state.arrival ??
@@ -300,11 +394,17 @@ export function portalRequest() {
       ...state.cookies,
     ];
 
-    const request = new Request("http://localhost:3000/donor-dashboard", {
+    const host = state.account?.host ?? "localhost:3000";
+
+    const request = new Request(`http://${host}/donor-dashboard`, {
       headers: {
-        host: "localhost:3000",
+        host,
         "x-forwarded-proto": "http",
         cookie: cookies.join("; "),
+        ...(state.account && {
+          "x-asym-role-class": "donor",
+          "x-asym-account-tenant": TENANT,
+        }),
       },
     });
 
@@ -344,5 +444,30 @@ export function portalRequest() {
     assert.deepEqual(unexpected.splice(0), []);
   }
 
-  return { begin, end, inPortal, seen, state };
+  async function show(page: () => ReactNode | Promise<ReactNode>) {
+    const digests: string[] = [];
+
+    const markup = await inPortal(async () => {
+      const stream = await renderToReadableStream(await page(), {
+        onError: (error) => {
+          const digest =
+            error instanceof Error && "digest" in error
+              ? String(error.digest)
+              : String(error);
+
+          digests.push(digest);
+
+          return digest;
+        },
+      });
+
+      await stream.allReady;
+
+      return await new Response(stream).text();
+    });
+
+    return { markup, digests };
+  }
+
+  return { begin, end, inPortal, seen, show, state };
 }

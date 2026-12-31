@@ -152,7 +152,7 @@ describe("Shadscan shared runtime and framework conventions", () => {
 
   it.each([
     ["Mission Control", AdminError],
-    ["Give Hope", DonorError],
+    ["This page couldn’t load", DonorError],
     ["Missionary", MissionaryError],
   ] as const)(
     "%s global error describes the page failure and retries the failed request",

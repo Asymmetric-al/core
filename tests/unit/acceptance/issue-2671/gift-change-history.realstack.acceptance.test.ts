@@ -16,6 +16,7 @@ import {
   readStagedGift,
   readText,
 } from "../issue-2681/postgres-result";
+import { beforeOnlinePaymentLimit } from "../issue-2681/gift-payment-migration";
 import { loadStaffPostedContributionRows } from "../../../../packages/api/src/admin/contribution-shared/posted-rows";
 import { buildSharedContributionRowFields } from "../../../../packages/api/src/admin/contribution-shared/row-contract";
 import {
@@ -905,13 +906,20 @@ describe.skipIf(!ADMIN_URL)(
       ({ corrected, refund, dispute, shown }) =>
         inTx(db, async () => {
           const w = await world();
-          await correct(
-            w.finance,
-            w.gift.id,
-            "amount_correction",
-            { amountCents: corrected },
-            "The bank showed another amount",
-          );
+
+          const apply = () =>
+            correct(
+              w.finance,
+              w.gift.id,
+              "amount_correction",
+              { amountCents: corrected },
+              "The bank showed another amount",
+            );
+
+          await (corrected > 10_000
+            ? beforeOnlinePaymentLimit(db, apply)
+            : apply());
+
           await provider(
             w.gift,
             "refund",
@@ -958,14 +966,14 @@ describe.skipIf(!ADMIN_URL)(
 
     it.each([
       {
-        name: "raised to 150.00 for the whole gift, then lowered to 130.00 on its lines, and refunded 90.00",
+        name: "raised to 150.00 for the whole gift, then lowered to 95.00 on its lines, and refunded 90.00",
         steps: [
           older("amount_correction", 5000),
-          correctedTo(13_000),
+          correctedTo(9500),
           refunded(9000),
         ],
         shown: {
-          left: 4000,
+          left: 500,
           refundState: "partial_refund",
           paymentStatus: "completed",
         },
@@ -1423,48 +1431,52 @@ describe.skipIf(!ADMIN_URL)(
           "Bank showed 94.37",
         );
         const current = await catalogState();
-        await db.query(transactionBody(REOPEN_DIRECT_READS));
-        await db.query(transactionBody(NEWEST_ROLLBACK));
-        await db.query(transactionBody(LATER_ROLLBACK));
-        const applied = await catalogState();
-        const answer = await changesFor(w.finance, w.gift.id);
+        await beforeOnlinePaymentLimit(db, async () => {
+          await db.query(transactionBody(REOPEN_DIRECT_READS));
+          await db.query(transactionBody(NEWEST_ROLLBACK));
+          await db.query(transactionBody(LATER_ROLLBACK));
+          const applied = await catalogState();
+          const answer = await changesFor(w.finance, w.gift.id);
 
-        await db.query(transactionBody(ROLLBACK));
-        const before = await changesFor(w.finance, w.gift.id);
+          await db.query(transactionBody(ROLLBACK));
+          const before = await changesFor(w.finance, w.gift.id);
 
-        for (const key of [
-          "history",
-          "historyTruncated",
-          "corrected",
-          "originalAmountCents",
-        ]) {
-          expect(before).not.toHaveProperty(key);
-          expect(answer).toHaveProperty(key);
-        }
+          for (const key of [
+            "history",
+            "historyTruncated",
+            "corrected",
+            "originalAmountCents",
+          ]) {
+            expect(before).not.toHaveProperty(key);
+            expect(answer).toHaveProperty(key);
+          }
 
-        expect(answer).toMatchObject(before);
+          expect(answer).toMatchObject(before);
 
-        const reasons = await asCaller(
-          db,
-          w.mobilizer,
-          "select distinct entry_reason from public.posted_gift_entries where posted_gift_id=$1",
-          [w.gift.id],
-        );
+          const reasons = await asCaller(
+            db,
+            w.mobilizer,
+            "select distinct entry_reason from public.posted_gift_entries where posted_gift_id=$1",
+            [w.gift.id],
+          );
 
-        expect(reasons.rows).toEqual([{ entry_reason: "Bank showed 94.37" }]);
-        const undone = await catalogState();
-        expect(undone.functions.map(({ name }) => name)).toEqual([READER]);
-        expect(undone.canCreate).toBe(false);
-        expect(undone.grants).toEqual(GRANTS_BEFORE);
+          expect(reasons.rows).toEqual([{ entry_reason: "Bank showed 94.37" }]);
+          const undone = await catalogState();
+          expect(undone.functions.map(({ name }) => name)).toEqual([READER]);
+          expect(undone.canCreate).toBe(false);
+          expect(undone.grants).toEqual(GRANTS_BEFORE);
 
-        await db.query(transactionBody(MIGRATION));
-        await expect(catalogState()).resolves.toEqual(applied);
-        await db.query(transactionBody(MIGRATION));
-        await expect(catalogState()).resolves.toEqual(applied);
-        await expect(changesFor(w.finance, w.gift.id)).resolves.toEqual(answer);
-        await db.query(transactionBody(LATER_MIGRATION));
-        await db.query(transactionBody(NEWEST_MIGRATION));
-        await db.query(transactionBody(CLOSE_DIRECT_READS));
+          await db.query(transactionBody(MIGRATION));
+          await expect(catalogState()).resolves.toEqual(applied);
+          await db.query(transactionBody(MIGRATION));
+          await expect(catalogState()).resolves.toEqual(applied);
+          await expect(changesFor(w.finance, w.gift.id)).resolves.toEqual(
+            answer,
+          );
+          await db.query(transactionBody(LATER_MIGRATION));
+          await db.query(transactionBody(NEWEST_MIGRATION));
+          await db.query(transactionBody(CLOSE_DIRECT_READS));
+        });
         await expect(catalogState()).resolves.toEqual(current);
       }));
   },

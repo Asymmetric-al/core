@@ -31,8 +31,7 @@ import { Suspense } from "react";
 import { StudioFlowLoading } from "./studio-flow-loading";
 import {
   STUDIO_PAGE_FAMILIES,
-  STUDIO_PAGE_FAMILY_LIST,
-  STUDIO_TEMPLATES,
+  useStudioTemplates,
   pageFamilyLabel,
 } from "./studio-templates";
 import { Link, useSearchParams } from "../routing";
@@ -44,6 +43,7 @@ const FAMILY_ICONS: Record<StudioPageFamily, typeof FileText> = {
   missionary: HandHeart,
   project: Target,
   standard: FileText,
+  article: FileText,
 };
 
 function createHref(templateId: string, missionaryId: string | null) {
@@ -81,7 +81,7 @@ function FamilyFilter({
 }) {
   const options = [
     { value: "", label: "All" },
-    ...STUDIO_PAGE_FAMILY_LIST.map((value) => ({
+    ...useStudioTemplates().map(({ family: value }) => ({
       value,
       label: STUDIO_PAGE_FAMILIES[value].label,
     })),
@@ -172,7 +172,7 @@ function TemplateGalleryViewContent() {
   const familyFilter = searchParams.get("family") ?? "";
   const missionaryContext = searchParams.get("missionaryId");
 
-  const filtered = STUDIO_TEMPLATES.filter(
+  const filtered = useStudioTemplates().filter(
     (template) => !familyFilter || template.family === familyFilter,
   );
 
@@ -185,7 +185,7 @@ function TemplateGalleryViewContent() {
         description={
           missionaryContext
             ? "Choose a giving page layout for the selected missionary."
-            : "Start a new page from a starting layout."
+            : "A template is copied once. Later changes to it don't change your page."
         }
         density="compact"
       >

@@ -10,6 +10,8 @@ import type {
 } from "@asym/database/types";
 import { z } from "zod";
 
+import { ApiHttpError } from "../shared/http-errors";
+
 export class ProtectedLinksUnavailableError extends Error {
   constructor() {
     super("Core's protected links are unavailable.");
@@ -101,6 +103,14 @@ async function answerOf<FnName extends RpcFunctionName>(
   return parsed.data;
 }
 
+export async function readDonorAccountLabel(
+  tenantId: string,
+): Promise<string | null> {
+  return text(
+    await callLinks("donor_account_label", { p_tenant_id: tenantId }),
+  );
+}
+
 export async function issueProtectedLink(link: {
   anchor: { readonly site: string } | { readonly membership: string };
   surface: ProtectedSurface;
@@ -181,6 +191,110 @@ export async function issueRegistrationLink(link: {
   return { host, expiresAt };
 }
 
+export async function issueSignIn(link: {
+  tenantId: string;
+  senderId: string;
+  email: string;
+  selector: string;
+  verifierDigest: Buffer;
+  codeDigest: Buffer;
+  lifetimeSeconds: number;
+}): Promise<{ host: string; expiresAt: string } | null> {
+  const answer = await answerOf("issue_sign_in", {
+    p_expected_tenant_id: link.tenantId,
+    p_sender_id: link.senderId,
+    p_email: link.email,
+    p_selector: link.selector,
+    p_verifier_digest: bytea(link.verifierDigest),
+    p_code_digest: bytea(link.codeDigest),
+    p_lifetime_seconds: link.lifetimeSeconds,
+  });
+
+  if (answer.issued !== true) {
+    return null;
+  }
+
+  const host = text(answer.host);
+  const expiresAt = text(answer.expires_at);
+
+  if (!host || !expiresAt) {
+    throw new ProtectedLinksUnavailableError();
+  }
+
+  return { host, expiresAt };
+}
+
+export type SignInProof =
+  | { readonly verifierDigest: Buffer }
+  | { readonly codeDigest: Buffer };
+
+export type SignInRedemption =
+  | { status: "ready" | "redeemed"; email: string }
+  | { status: "ended" }
+  | { status: "refused" };
+
+export async function redeemSignIn(link: {
+  tenantId: string;
+  selector: string;
+  proof: SignInProof;
+  landingDigest: Buffer | null;
+}): Promise<SignInRedemption> {
+  const answer = await answerOf("redeem_sign_in", {
+    p_expected_tenant_id: link.tenantId,
+    p_selector: link.selector,
+    p_verifier_digest:
+      "verifierDigest" in link.proof ? bytea(link.proof.verifierDigest) : null,
+    p_code_digest:
+      "codeDigest" in link.proof ? bytea(link.proof.codeDigest) : null,
+    p_landing_digest: link.landingDigest ? bytea(link.landingDigest) : null,
+  });
+
+  if (answer.status === "ready" || answer.status === "redeemed") {
+    const email = text(answer.email);
+
+    if (
+      !email ||
+      (answer.status === "redeemed") !== (link.landingDigest !== null)
+    ) {
+      throw new ProtectedLinksUnavailableError();
+    }
+
+    return { status: answer.status, email };
+  }
+
+  return { status: answer.status === "ended" ? "ended" : "refused" };
+}
+
+export interface SignInLanding {
+  tenantId: string;
+  selector: string;
+  landingDigest: Buffer;
+}
+
+export async function bindSignIn(
+  landing: SignInLanding,
+  userId: string,
+): Promise<boolean> {
+  return z.literal(true).safeParse(
+    await callLinks("bind_sign_in", {
+      p_expected_tenant_id: landing.tenantId,
+      p_selector: landing.selector,
+      p_landing_digest: bytea(landing.landingDigest),
+      p_user_id: userId,
+    }),
+  ).success;
+}
+
+export async function releaseSignIn(landing: SignInLanding): Promise<boolean> {
+  return z.literal(true).safeParse(
+    await callLinks("release_sign_in", {
+      p_expected_tenant_id: landing.tenantId,
+      p_selector: landing.selector,
+      p_landing_digest: bytea(landing.landingDigest),
+    }),
+  ).success;
+}
+
 export async function linkNamesGivingHistory(
   selector: string,
 ): Promise<boolean> {
@@ -204,7 +318,11 @@ export async function readTenantName(tenantId: string): Promise<string | null> {
     .eq("id", tenantId)
     .maybeSingle();
 
-  return error ? null : data?.name.trim() || null;
+  if (error) {
+    throw new ApiHttpError(500, error.message, undefined, error.code);
+  }
+
+  return data?.name.trim() || null;
 }
 
 const loginResetSchema = z.discriminatedUnion("state", [
@@ -943,6 +1061,60 @@ export async function readSoleRecoveryAssignment(
   return { membershipId, tenantId };
 }
 
+export async function readOrganizationAccount(
+  tenantId: string,
+  email: string,
+): Promise<string | null> {
+  return canonicalId(
+    await callLinks("organization_account_membership", {
+      p_tenant_id: tenantId,
+      p_email: email,
+    }),
+  );
+}
+
+export async function readOrganizationAccountSite(
+  tenantId: string,
+): Promise<string | null> {
+  return canonicalId(
+    await callLinks("organization_account_site", { p_tenant_id: tenantId }),
+  );
+}
+
+const donorAccountPlaces = z.array(
+  z
+    .object({
+      tenant_id: z.guid(),
+      membership_id: z.guid(),
+      user_id: z.guid(),
+      email: z.string().min(1),
+      host: z.string().min(1),
+    })
+    .transform((row) => ({
+      tenantId: row.tenant_id,
+      membershipId: row.membership_id,
+      userId: row.user_id,
+      email: row.email,
+      host: row.host,
+    })),
+);
+
+export type DonorAccountPlace = z.infer<typeof donorAccountPlaces>[number];
+
+export async function readDonorAccountAddresses(
+  email: string,
+): Promise<DonorAccountPlace[]> {
+  const parsed = donorAccountPlaces.safeParse(
+    await callLinks("donor_account_addresses", { p_email: email }),
+  );
+
+  if (!parsed.success) {
+    throw new ProtectedLinksUnavailableError();
+  }
+
+  return parsed.data;
+}
+
 export async function readProtectedLinkOrigin(selector: string): Promise<{
   tenantId: string;
   host: string;
@@ -1071,6 +1243,18 @@ export async function takeLinkIssuance(
 ): Promise<boolean> {
   return z.literal(true).safeParse(
     await callLinks("take_link_issuance", {
+      p_account: account,
+      p_address: address,
+    }),
+  ).success;
+}
+
+export async function takeSignInMail(
+  account: string,
+  address: string,
+): Promise<boolean> {
+  return z.literal(true).safeParse(
+    await callLinks("take_sign_in_mail", {
       p_account: account,
       p_address: address,
     }),

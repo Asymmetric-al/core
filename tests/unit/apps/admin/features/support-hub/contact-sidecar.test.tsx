@@ -11,7 +11,10 @@ describe("buildCrmLinks", () => {
     const links = buildCrmLinks(null, "anita@example.com");
     expect(links).toHaveLength(1);
     expect(links[0]?.key).toBe("contact-search");
-    expect(links[0]?.href).toContain("anita%40example.com");
+    const address = new URL(links[0]?.href ?? "", "https://example.org");
+    expect(address.pathname).toBe("/crm");
+    expect(address.searchParams.get("email")).toBe("anita@example.com");
+    expect(address.searchParams.get("filter")).toBe('{"and":[]}');
   });
 
   it("keeps only supported destinations and the email fallback", () => {

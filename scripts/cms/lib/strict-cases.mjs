@@ -21,6 +21,7 @@ export const requiredCases = [
     name: "staff edit, publish, switch organizations and lose access",
   },
   ...[
+    "copies a live page into an article draft",
     "bodyless browser deletes",
     "picker lookups load media options",
     "FR-88: a page typed offline",

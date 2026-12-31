@@ -2,6 +2,7 @@ import { pageVideo, prose } from "../../../fixtures/existing-page-text";
 import { serializePageForPublish } from "../../../../apps/admin/src/cms/publish-serializer";
 import type { JsonBodyObject } from "../../../../apps/admin/lib/value-guards";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
 
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
@@ -18,6 +19,7 @@ import {
 } from "./harness";
 import type { Ids, Who } from "./harness";
 import { claimSql } from "../issue-2676/site-fixture";
+import { blockedOrSettled } from "../shared/postgres";
 import {
   createProviderSession,
   fixtureSessionId,
@@ -25,6 +27,7 @@ import {
 import {
   readColumn,
   readRequiredRow,
+  readRows,
   readText,
 } from "../../../fixtures/pg-results";
 
@@ -53,7 +56,7 @@ type Outcome = {
 type PageInput = {
   doc?: string;
   slug: string;
-  kind?: "standard" | "missionary" | "project";
+  kind?: "article" | "standard" | "missionary" | "project";
   missionary?: string | null;
   fund?: string | null;
   body?: JsonBodyObject;
@@ -769,6 +772,352 @@ describe.skipIf(!ADMIN_URL)(
       expect(blocked.result.message).not.toMatch(/Maple|Ridge/i);
       const accepted = await submit("A visit to the library");
       expect(accepted.result.ok, accepted.result.message).toBe(true);
+    });
+
+    const articleRollback = readFileSync(
+      "supabase/migrations/rollback_20270357366739_al1353_articles.sql",
+      "utf-8",
+    );
+
+    it("lets visitors read a release while the article rollback checks history and keeps writers out", async () => {
+      const site = await newSite("rollback");
+
+      const { pageReleaseId } = await published({
+        site,
+        page: { slug: "news" },
+      });
+
+      const end = articleRollback.search(/\bEND\s+\$check\$;/i);
+      expect(end).toBeGreaterThan(0);
+
+      await race([db, sessA, sessB, sessC], async () => {
+        const gate = `pg_catalog.pg_advisory_xact_lock(1353, ${await pidOf(db)})`;
+        await db.query(`begin; select ${gate}`);
+        const checker = await pidOf(sessA);
+
+        const check = tracked(
+          sessA.query(
+            `${articleRollback.slice(0, end)} PERFORM ${gate}; END $check$;`,
+          ),
+        );
+
+        await expect(blockedOrDone(checker, check.isDone)).resolves.toBe(
+          "blocked",
+        );
+
+        const reader = await pidOf(sessB);
+
+        const read = tracked(
+          sessB.query("select path from public.site_releases where id = $1", [
+            pageReleaseId,
+          ]),
+        );
+
+        await expect(blockedOrDone(reader, read.isDone)).resolves.toBe("done");
+        await expect(read.promise).resolves.toMatchObject({
+          rows: [{ path: "/news" }],
+        });
+
+        const writes = [];
+
+        for (const [client, table] of [
+          [sessB, "publish_intents"],
+          [sessC, "site_releases"],
+        ] as const) {
+          await client.query("begin");
+          const writer = await pidOf(client);
+
+          const write = tracked(
+            client.query(
+              `update public.${table} set subject_kind = subject_kind where site_id = $1`,
+              [site],
+            ),
+          );
+
+          writes.push(write.promise);
+          await expect(blockedOrDone(writer, write.isDone)).resolves.toBe(
+            "blocked",
+          );
+        }
+
+        await db.query("rollback");
+        await check.promise;
+        await sessA.query("rollback");
+
+        await expect(writes[0]).resolves.toMatchObject({ rowCount: 1 });
+        await expect(writes[1]).rejects.toThrow("site_release_immutable");
+      });
+    });
+
+    const articleSchema = `
+      (select jsonb_agg(to_jsonb(c) order by c.oid) from pg_constraint c
+        where c.conrelid in ('public.publish_intents'::regclass, 'public.site_releases'::regclass)
+          and c.contype = 'c') as checks,
+      (select pg_get_functiondef(oid) from pg_proc
+        where pronamespace = 'tenant_guard'::regnamespace and proname = 'request_site_publish') as publish`;
+
+    it("yields the article rollback to a page publisher and succeeds on a quiet retry", async () => {
+      const site = await newSite("rollback contention");
+      const before = await db.query(`select ${articleSchema}`);
+      const checker = await pidOf(sessA);
+      const publisher = await pidOf(db);
+      const holder = await pidOf(sessB);
+      const gate = `pg_catalog.pg_advisory_xact_lock(1353, ${holder})`;
+      const commit = articleRollback.indexOf("COMMIT;");
+      expect(commit).toBeGreaterThan(0);
+
+      const exchange = articleRollback
+        .slice(0, commit)
+        .replace(/\bEND\s+\$check\$;/i, `PERFORM ${gate}; $&`);
+
+      await race([sessB, sessA], async () => {
+        await sessB.query(`begin; select ${gate}`);
+
+        const rollback = sessA
+          .query(exchange)
+          .then(() => null)
+          .catch(pgError);
+
+        await expect(
+          blockedOrSettled(sessB, rollback, checker, holder),
+        ).resolves.toBe(true);
+
+        const publication = publish({ site, page: { slug: "news" } });
+
+        await expect(
+          blockedOrSettled(sessB, publication, publisher, checker),
+        ).resolves.toBe(true);
+
+        const locks = await sessB.query(
+          `select mode, granted from pg_locks where pid = $1 and
+             ((relation = 'public.site_releases'::regclass and mode = 'AccessShareLock')
+             or (relation = 'public.publish_intents'::regclass and mode = 'RowExclusiveLock'))
+           order by granted desc`,
+          [publisher],
+        );
+
+        expect(locks.rows).toEqual([
+          { mode: "AccessShareLock", granted: true },
+          { mode: "RowExclusiveLock", granted: false },
+        ]);
+        await sessB.query("rollback");
+        const refusal = await rollback;
+        await sessA.query("rollback");
+        const { result } = await publication;
+        expect(result.ok, result.message).toBe(true);
+        expect(refusal?.code).toBe("55P03");
+        expect(refusal?.message).toContain("could not obtain lock");
+      });
+
+      await expect(db.query(`select ${articleSchema}`)).resolves.toMatchObject({
+        rows: before.rows,
+      });
+
+      await db.query(articleRollback);
+
+      try {
+        const restored = await db.query(
+          `select conname from pg_constraint where convalidated and
+             conrelid in ('public.publish_intents'::regclass, 'public.site_releases'::regclass)
+             and conname like '%_subject_%_check' order by conname`,
+        );
+
+        expect(restored.rows).toEqual([
+          { conname: "publish_intents_subject_kind_check" },
+          { conname: "publish_intents_subject_ref_check" },
+          { conname: "site_releases_subject_kind_check" },
+          { conname: "site_releases_subject_ref_check" },
+        ]);
+      } finally {
+        for (const file of [
+          "20270357366739_al1353_articles.sql",
+          "20270357366740_al1353_validate_article_checks.sql",
+        ]) {
+          await db.query(readFileSync(`supabase/migrations/${file}`, "utf-8"));
+        }
+      }
+    });
+
+    it("refuses the article rollback without changing history, checks or the publish function", async () => {
+      const site = await newSite("article rollback");
+      await published({
+        site,
+        page: {
+          slug: "news",
+          kind: "article",
+          body: pageBody("news", {
+            family: "article",
+            articleDate: "2024-02-29",
+          }),
+        },
+      });
+
+      const state = async () =>
+        readRows(
+          (
+            await db.query(
+              `select to_jsonb(i) as intent, to_jsonb(r) as release, ${articleSchema}
+           from public.site_releases r join public.publish_intents i on i.id = r.intent_id
+           where r.site_id = $1`,
+              [site],
+            )
+          ).rows,
+        );
+
+      const before = await state();
+      expect(before).toHaveLength(1);
+      await race([sessA], async () => {
+        await expect(sessA.query(articleRollback)).rejects.toThrow(
+          "Article history exists",
+        );
+      });
+      await expect(state()).resolves.toEqual(before);
+    });
+
+    it("shows ordinary article labels and withholds both title and address for a legal name before and after restriction", async () => {
+      const site = await newSite("labels");
+      const legal = "Linden Rowan";
+      const { party } = await newWorker({ name: "Cedar Birch" });
+
+      await db.query(
+        "insert into private.party_restricted (tenant_id, party_id, legal_name) values ($1, $2, $3)",
+        [id.TA, party, legal],
+      );
+
+      const article = (slug: string, title: string) => {
+        const { body } = serializePageForPublish(
+          {
+            family: "article",
+            articleDate: "2024-02-29",
+            slug,
+            title,
+            summary: "A visit from Cedar Birch",
+          },
+          { mediaAltById: new Map(), sitePagePaths: new Map() },
+        );
+
+        return published({ site, page: { kind: "article", slug, body } });
+      };
+
+      const ordinary = await article("news", "Team news");
+      const sensitive = await article("friends", `Friends of ${legal}`);
+
+      const preview = await runAs(
+        admin,
+        "select jsonb_object_agg(doc_id, jsonb_build_array(title, path)) as res from public.preview_worker_restriction($1, 'restricted', $2, false)",
+        [party, FIELD_ALIAS],
+      );
+
+      await restrict(party);
+
+      const withdrawn = await runAs(
+        admin,
+        "select jsonb_object_agg(doc_id, jsonb_build_array(title, path)) as res from public.worker_withdrawn_pages($1)",
+        [party],
+      );
+
+      for (const result of [preview, withdrawn]) {
+        expect(result.ok, result.message).toBe(true);
+        expect(resOf(result)).toEqual({
+          [readText(ordinary.pageDoc)]: ["Team news", "/news"],
+          [readText(sensitive.pageDoc)]: [null, null],
+        });
+      }
+    });
+
+    it.each([
+      ["standard", "article"],
+      ["article", "standard"],
+    ] as const)(
+      "refuses a %s request with an %s body before issuing an intent",
+      async (kind, family) => {
+        const site = await newSite("mismatch");
+        const slug = "news";
+        const body = pageBody(slug, { family, articleDate: "2024-02-29" });
+        const result = await request({ site, page: { kind, slug, body } });
+
+        expect(result.outcome.code).toBe("22023");
+        expect(result.intentId).toBeNull();
+      },
+    );
+
+    it("repairs a first page release but refuses an older Studio publishing over an article", async () => {
+      const site = await newSite("repair");
+      const doc = randomUUID();
+      const slug = "news";
+      const page = { doc, slug };
+      await published({ site, page });
+
+      const body = pageBody(slug, {
+        family: "article",
+        articleDate: "2024-02-29",
+      });
+
+      await published({ site, page: { ...page, kind: "article", body } });
+      const result = await request({ site, page });
+
+      expect(result.outcome.message).toBe(
+        "This is an article. Reload the page, then publish again.",
+      );
+      expect(result.intentId).toBeNull();
+    });
+
+    it("publishes dated articles away from home and screens their summary without disclosing the name", async () => {
+      const site = await newSite("article");
+      await newWorker({ name: "Alder Clover", level: "restricted" });
+
+      const submit = (
+        slug: string,
+        summary: string,
+        articleDate = "2024-02-29",
+        title = "Field notes",
+      ) =>
+        publish({
+          site,
+          page: {
+            slug,
+            kind: "article",
+            body: pageBody(slug, {
+              family: "article",
+              summary,
+              articleDate,
+              title,
+            }),
+          },
+        });
+
+      const home = await submit("home", "News");
+      expect(home.result.code).toBe("22023");
+      const missing = await submit("news", "News", "");
+      expect(missing.result.code).toBe("22023");
+      const invalid = await submit("news", "News", "2026-02-31");
+      expect(invalid.result.code).toBe("22023");
+
+      const protectedTitle = await submit(
+        "news",
+        "News",
+        "2024-02-29",
+        "Alder Clover",
+      );
+
+      expect(protectedTitle.result.code).toBe("42501");
+      expect(protectedTitle.result.message).toMatch(/page title/);
+      expect(protectedTitle.result.message).not.toMatch(/Alder|Clover/i);
+      const blocked = await submit("news", "A visit from Alder Clover");
+      expect(blocked.result.code).toBe("42501");
+      expect(blocked.result.message).toMatch(/page summary/);
+      expect(blocked.result.message).not.toMatch(/Alder|Clover/i);
+      const safe = await submit("news", "A visit from the team");
+      expect(safe.result.ok, safe.result.message).toBe(true);
+
+      const saved = await db.query(
+        "select subject_kind, body->>'articleDate' as day from public.site_releases where site_id=$1 and path='/news'",
+        [site],
+      );
+
+      expect(saved.rows).toEqual([
+        { subject_kind: "article", day: "2024-02-29" },
+      ]);
     });
 
     it("refuses a protected name anywhere in a card and a closed fund even without client reference hints", async () => {

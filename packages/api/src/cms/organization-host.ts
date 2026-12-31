@@ -19,42 +19,62 @@ const organizationWebsiteHostRowSchema = z.object({
 const CANONICAL_WEBSITE_HOST =
   /^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]([a-z0-9-]{0,61}[a-z0-9])?$/;
 
-export async function readOrganizationWebsiteHost(
+export type OrganizationWebsite =
+  | { readonly state: "live"; readonly host: string }
+  | { readonly state: "none" }
+  | { readonly state: "unread" };
+
+const UNREAD: OrganizationWebsite = { state: "unread" };
+
+export async function readOrganizationWebsite(
   request: Request,
   auth: AuthenticatedContext,
-): Promise<string | null> {
+): Promise<OrganizationWebsite> {
   if (!requestCarriesSupabaseSession(request)) {
-    return null;
+    return UNREAD;
   }
 
   const scope = requestScopeOf(auth);
 
   if (!scope) {
-    return null;
+    return UNREAD;
   }
 
   try {
     const client = await createRequestSessionClient(request, scope);
     const { data, error } = await client.rpc("organization_website_host");
 
-    if (error || !Array.isArray(data) || data.length !== 1) {
-      return null;
+    if (error || !Array.isArray(data) || data.length > 1) {
+      return UNREAD;
+    }
+
+    if (data.length === 0) {
+      return { state: "none" };
     }
 
     const parsedHost = organizationWebsiteHostRowSchema.safeParse(data[0]);
 
     if (!parsedHost.success) {
-      return null;
+      return UNREAD;
     }
 
     const host = parsedHost.data.host.trim().toLowerCase();
 
     return host.length <= 253 && CANONICAL_WEBSITE_HOST.test(host)
-      ? host
-      : null;
+      ? { state: "live", host }
+      : { state: "none" };
   } catch {
-    return null;
+    return UNREAD;
   }
+}
+
+export async function readOrganizationWebsiteHost(
+  request: Request,
+  auth: AuthenticatedContext,
+): Promise<string | null> {
+  const website = await readOrganizationWebsite(request, auth);
+
+  return website.state === "live" ? website.host : null;
 }
 
 export async function readOrganizationGivingHost(

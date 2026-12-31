@@ -456,14 +456,14 @@ describe("ci-integration workflow contract", () => {
     }
   });
 
-  it("runs every Data Tools browser test in a job of its own, split by test over four runners with a server each (AL-2556, AL-2560, AL-2597)", () => {
+  it("runs every Data Tools browser test in a job of its own, split by test over six runners with a server each (AL-2556, AL-2560, AL-2597)", () => {
     const job = browserJob("test-e2e-data-tools");
     const steps = W.allSteps(job);
     const names = steps.map((step) => step.name);
 
     expect(job.strategy).toEqual({
       "fail-fast": false,
-      matrix: { shard: [1, 2, 3, 4] },
+      matrix: { shard: [1, 2, 3, 4, 5, 6] },
     });
     expect(names.filter((name) => name?.startsWith("Start "))).toEqual([
       "Start admin app",

@@ -1,4 +1,5 @@
 import { safeNextParam } from "@asym/auth/demo-login";
+import { isDonorAccountZoneSet } from "@asym/auth/donor-account-zone";
 import {
   isOrganizationNameRequest,
   organizationNameRefusalResponse,
@@ -7,6 +8,7 @@ import {
   admitPublicRequest,
   isPublicReleaseAdmissionOn,
 } from "@asym/auth/release-admission";
+import { readAccountTenantState } from "@asym/auth/request-headers";
 import { createAnonymousClient } from "@asym/database/supabase/anonymous";
 import { rpcArgs } from "@asym/database/types";
 import { isPublicSiteScreen } from "@asym/lib/cms/public-page";
@@ -19,12 +21,17 @@ import {
 import { z } from "zod";
 
 import { isGuestGivingOpen } from "../donate/guest/giving-open";
+import { readOrganizationAccountSite } from "../identity/protected-links";
+
+import { ownDonorOrigin } from "./donor-account-origin";
 import { doorwayResponse } from "./doorway-page";
 
 import {
   CANONICAL_UUID,
+  coreDonorOrigin,
   homeReturnUrl,
   publicPath,
+  readVerifiedWebsite,
   publicReturnUrl,
 } from "../cms/public/website-links";
 
@@ -169,7 +176,7 @@ function entryCookie(name: string, value: string, seconds: number): string {
 
 export const endEntryGift = () => entryCookie(ENTRY_GIFT_COOKIE, "", 0);
 
-function readCookieValue(request: Request, name: string): string | null {
+export function readCookieValue(request: Request, name: string): string | null {
   const found = (request.headers.get("cookie") ?? "")
     .split(";")
     .map((part) => part.trim())
@@ -218,6 +225,29 @@ function readBinding(
   };
 }
 
+function isForeignTo(request: Request, tenantId: string): boolean {
+  const account = readAccountTenantState(request.headers);
+
+  return (
+    account.kind === "invalid" ||
+    (account.kind === "valid" && account.tenantId !== tenantId)
+  );
+}
+
+const leavesSharedAddress = (request: Request) =>
+  isDonorAccountZoneSet() &&
+  readAccountTenantState(request.headers).kind === "absent";
+
+const tryAgainResponse = (href: string) =>
+  doorwayResponse(
+    {
+      title: "We can’t continue right now",
+      message: "Try again in a few minutes.",
+      link: { href, label: "Try again" },
+    },
+    { status: 503 },
+  );
+
 export async function readEntrySite(
   request: Request,
 ): Promise<EntrySite | null> {
@@ -229,9 +259,32 @@ export async function readEntrySite(
 
   const check = await checkHandOff(binding.siteId, null);
 
-  return check.kind === "bound"
+  return check.kind === "bound" && !isForeignTo(request, check.tenantId)
     ? { siteId: binding.siteId, tenantId: check.tenantId }
     : null;
+}
+
+export async function readRegistrationSite(
+  request: Request,
+): Promise<EntrySite | null> {
+  const entry = await readEntrySite(request);
+  const account = readAccountTenantState(request.headers);
+
+  if (entry || account.kind !== "valid") {
+    return entry;
+  }
+
+  const { tenantId } = account;
+
+  try {
+    const siteId = await readOrganizationAccountSite(tenantId);
+
+    return siteId === null ? null : { siteId, tenantId };
+  } catch {
+    console.error("[auth] registration_site_unavailable");
+
+    return null;
+  }
 }
 
 type Binding = { siteId: string; returnUrl: string | null };
@@ -342,7 +395,9 @@ export async function readEntryGiving(
 
   const check = await checkHandOff(binding.siteId, target);
 
-  return check.kind === "bound" && check.returnPage === "admitted"
+  return check.kind === "bound" &&
+    check.returnPage === "admitted" &&
+    !isForeignTo(request, check.tenantId)
     ? { host: target.host, href: target.href }
     : null;
 }
@@ -352,7 +407,7 @@ export async function handOffGET(request: Request): Promise<Response> {
     return organizationNameRefusalResponse();
   }
 
-  const params = new URL(request.url).searchParams;
+  const { search, searchParams: params } = new URL(request.url);
   const to = params.get("to") ?? "login";
   const path = DESTINATIONS.get(to) ?? "/login";
 
@@ -385,9 +440,22 @@ export async function handOffGET(request: Request): Promise<Response> {
       : homeReturnUrl(homes.length === 1 ? homes[0] : undefined);
 
   const check = await checkHandOff(siteId, wayBack ? new URL(wayBack) : null);
+  const leaves = leavesSharedAddress(request);
 
-  if (check.kind !== "bound") {
+  if (leaves && check.kind === "unavailable") {
+    return tryAgainResponse(`/auth/hand-off${search}`);
+  }
+
+  if (check.kind !== "bound" || isForeignTo(request, check.tenantId)) {
     return unbound();
+  }
+
+  if (leaves) {
+    const origin = await ownDonorOrigin(check.tenantId);
+
+    return origin === null
+      ? tryAgainResponse(`/auth/hand-off${search}`)
+      : coreRedirect(`${origin}/auth/hand-off${search}`);
   }
 
   if (returns.length > 0 && check.returnPage !== "admitted") {
@@ -423,4 +491,32 @@ export async function handOffGET(request: Request): Promise<Response> {
     ),
     endEntryGift(),
   ]);
+}
+
+export async function readWebsiteAccount(host: string): Promise<{
+  siteId: string;
+  accountOrigin: string | null;
+} | null> {
+  const website = await readVerifiedWebsite(host);
+
+  if (!website) {
+    return null;
+  }
+
+  const { siteId, tenantId } = website;
+
+  try {
+    if (!isDonorAccountZoneSet()) {
+      return { siteId, accountOrigin: coreDonorOrigin() };
+    }
+
+    const accountOrigin =
+      tenantId && CANONICAL_UUID.test(tenantId)
+        ? await ownDonorOrigin(tenantId)
+        : null;
+
+    return { siteId, accountOrigin };
+  } catch {
+    return null;
+  }
 }

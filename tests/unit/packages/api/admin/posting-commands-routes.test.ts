@@ -6,7 +6,6 @@ import { assert, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   approvePOST,
   autoPostingPATCH,
-  relinkPOST,
   reviewPOST,
 } from "../../../../../packages/api/src/admin/contributions/posting-commands";
 import { PATCH as taxIdPATCH } from "../../../../../packages/api/src/admin/payment-accounts/tax-id";
@@ -17,7 +16,6 @@ const TENANT = "00000000-0000-4000-8000-0000000000a1";
 const OTHER_TENANT = "00000000-0000-4000-8000-0000000000b2";
 const ENTITY = "00000000-0000-4000-8000-00000000e001";
 const GIFT = "00000000-0000-4000-8000-00000000g001".replace("g", "c");
-const DONOR = "00000000-0000-4000-8000-00000000d001";
 const FUND = "00000000-0000-4000-8000-00000000f001";
 const IDEM = "00000000-0000-4000-8000-00000000a999";
 
@@ -33,7 +31,6 @@ const staff = staffRequests(
       if (
         ![
           "review_staged_gift_allocations",
-          "relink_staged_gift_donor",
           "approve_and_post_staged_gift",
           "set_auto_posting_enabled",
           "set_legal_entity_tax_id",
@@ -238,7 +235,7 @@ describe("WP8b PR 2a caller-token posting command routes", () => {
     expect(serviceClient).not.toHaveBeenCalled();
   });
 
-  it("POST review, relink, approve and PATCH auto-posting enforce capabilities, bind auth.tenantId, and map SQLSTATEs without touching service_role", async () => {
+  it("POST review, approve and PATCH auto-posting enforce capabilities, bind auth.tenantId, and map SQLSTATEs without touching service_role", async () => {
     staff.select(makeAuth("development", false));
 
     for (const call of [
@@ -250,16 +247,6 @@ describe("WP8b PR 2a caller-token posting command routes", () => {
             allocations: [{ fund_id: FUND, amount: 5000 }],
             expectedUpdatedAt: "2026-11-30T10:00:00.000Z",
             reason: "Reviewing split",
-          }),
-        ),
-      () =>
-        callPosting(
-          relinkPOST,
-          makeReq("POST", "/api/admin/contributions/relink", {
-            stagedGiftId: GIFT,
-            donorId: DONOR,
-            expectedUpdatedAt: "2026-11-30T10:00:00.000Z",
-            reason: "Relinking donor",
           }),
         ),
       () =>
@@ -309,27 +296,6 @@ describe("WP8b PR 2a caller-token posting command routes", () => {
       p_reason: "Reviewing split",
     });
 
-    rpc.mockResolvedValueOnce({ data: { staged_gift_id: GIFT }, error: null });
-
-    const relinkOk = await callPosting(
-      relinkPOST,
-      makeReq("POST", "/api/admin/contributions/relink", {
-        stagedGiftId: GIFT,
-        donorId: DONOR,
-        expectedUpdatedAt: "2026-11-30T10:00:00.000Z",
-        reason: "Relinking donor",
-      }),
-    );
-
-    expect(relinkOk.status).toBe(200);
-    expect(rpc).toHaveBeenLastCalledWith("relink_staged_gift_donor", {
-      p_tenant_id: TENANT,
-      p_staged_gift_id: GIFT,
-      p_donor_id: DONOR,
-      p_expected_updated_at: "2026-11-30T10:00:00.000Z",
-      p_reason: "Relinking donor",
-    });
-
     rpc.mockResolvedValueOnce({
       data: null,
       error: { code: "40001", message: "staged_gift_stale_revision" },
@@ -369,7 +335,7 @@ describe("WP8b PR 2a caller-token posting command routes", () => {
     expect(serviceClient).not.toHaveBeenCalled();
   });
 
-  it("maps unparsable expectedUpdatedAt (SQLSTATE 22007) to 400 on review, relink and approve (R9b)", async () => {
+  it("maps unparsable expectedUpdatedAt (SQLSTATE 22007) to 400 on review and approve (R9b)", async () => {
     staff.select(makeAuth("finance", false));
 
     for (const [call] of [
@@ -382,18 +348,6 @@ describe("WP8b PR 2a caller-token posting command routes", () => {
               allocations: [{ fund_id: FUND, amount: 5000 }],
               expectedUpdatedAt: "not-a-timestamp",
               reason: "Reviewing split",
-            }),
-          ),
-      ],
-      [
-        () =>
-          callPosting(
-            relinkPOST,
-            makeReq("POST", "/api/admin/contributions/relink", {
-              stagedGiftId: GIFT,
-              donorId: DONOR,
-              expectedUpdatedAt: "not-a-timestamp",
-              reason: "Relinking donor",
             }),
           ),
       ],

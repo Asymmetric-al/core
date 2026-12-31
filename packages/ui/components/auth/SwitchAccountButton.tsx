@@ -19,9 +19,11 @@ import type { ComponentProps } from "react";
  */
 export function SwitchAccountButton({
   variant = "default",
+  label = "Switch account",
 }: {
   /** Primary where switching is the main way out, outline beside "Go to home". */
   variant?: ComponentProps<typeof Button>["variant"];
+  label?: string;
 }) {
   const labelId = useId();
   const errorId = useId();
@@ -46,9 +48,7 @@ export function SwitchAccountButton({
         aria-labelledby={labelId}
         aria-describedby={error ? errorId : undefined}
       >
-        <span id={labelId}>
-          {isPending ? "Signing out…" : "Switch account"}
-        </span>
+        <span id={labelId}>{isPending ? "Signing out…" : label}</span>
       </Button>
       <span role="status" className="sr-only">
         {isPending ? "Signing out…" : ""}

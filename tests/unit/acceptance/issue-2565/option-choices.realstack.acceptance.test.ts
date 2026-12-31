@@ -30,6 +30,7 @@ import {
 } from "../issue-2557/real-world";
 import type { RealWorld, Step } from "../issue-2557/real-world";
 import { checkedWith, FIELDS, matchedWith } from "../issue-2559/harness";
+import { valueScenarios } from "./value-scenarios";
 
 const ADMIN_URL = process.env.TENANT_GUARD_IT_ADMIN_DATABASE_URL ?? "";
 
@@ -103,6 +104,10 @@ describe.skipIf(!ADMIN_URL)("#2565 versioned option choices", () => {
 
   afterAll(async () => {
     await db.end();
+  });
+
+  describe("the values of a column on the database", () => {
+    valueScenarios(async () => await realWorld(db));
   });
 
   const setup = async () => {

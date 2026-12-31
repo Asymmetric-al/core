@@ -13,6 +13,10 @@ const REPORT_RESULTS =
 const ALLOWED = {
   "apps/admin/lib/proxy-pipeline.ts imports @asym/api/admin/accounting/connection-return":
     "The proxy sends a person who comes back from QuickBooks or Xero without a session to the Accounting page. It compares one address and reads no data.",
+  "packages/api/src/agent-endpoint/tools.ts imports ../admin/accounting/reports-answer":
+    "The endpoint for agents tells a program why a report was refused in the words a person reads. It imports those words and asks accounting nothing.",
+  "packages/api/src/agent-endpoint/tools.ts imports ../command-registry/accounting":
+    "The endpoint for agents offers the same two registry entries as a person's reads. It imports their descriptions; the read itself is agents/database.ts.",
   [REPORT_RESULTS]:
     "The two agent reads import the owner's report and gaps converters and, separately, their answer type. The converters make no database calls.",
   "packages/api/src/agents/database.ts imports ../command-registry/accounting":

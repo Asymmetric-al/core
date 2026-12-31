@@ -103,6 +103,31 @@ export const TENANT_CONSTRAINTS: readonly TenantConstraint[] = Object.freeze([
       "FOREIGN KEY (site_id, tenant) REFERENCES cms.site_presentations(id, tenant) ON DELETE RESTRICT",
   },
   {
+    table: "forms",
+    name: "forms_tenant_check",
+    kind: "check",
+    definition: tenantCheck("tenant"),
+  },
+  {
+    table: "forms",
+    name: "forms_locale_check",
+    kind: "check",
+    definition: "CHECK (((locale)::text = 'en'::text))",
+  },
+  {
+    table: "forms",
+    name: "forms_site_same_tenant_fk",
+    kind: "foreign key",
+    definition:
+      "FOREIGN KEY (site_id, tenant) REFERENCES cms.site_presentations(id, tenant) ON DELETE RESTRICT",
+  },
+  {
+    table: "forms",
+    name: "forms_site_identity_key",
+    kind: "unique",
+    definition: "UNIQUE (tenant, site_id, locale, id)",
+  },
+  {
     table: "media",
     name: "media_tenant_check",
     kind: "check",
@@ -215,10 +240,17 @@ export const addTenantConstraints: SchemaHook = ({ schema, extendTable }) => {
               case "unique": {
                 return [
                   constraint.name,
-                  unique(constraint.name).on(
-                    column(t, "id"),
-                    column(t, "tenant"),
-                  ),
+                  tableName === "forms"
+                    ? unique(constraint.name).on(
+                        column(t, "tenant"),
+                        column(t, "site_id"),
+                        column(t, "locale"),
+                        column(t, "id"),
+                      )
+                    : unique(constraint.name).on(
+                        column(t, "id"),
+                        column(t, "tenant"),
+                      ),
                 ];
               }
 

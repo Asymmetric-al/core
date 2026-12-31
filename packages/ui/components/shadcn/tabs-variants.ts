@@ -5,6 +5,8 @@ export const tabsListVariants = cva(
   {
     variants: {
       touchSize: {
+        wrapped:
+          "flex-wrap group-data-[orientation=horizontal]/tabs:h-auto *:h-auto *:min-h-11",
         comfortable: "pointer-coarse:min-h-12.5",
         compact:
           "pointer-coarse:min-h-12.5 pointer-coarse:*:min-w-11 pointer-coarse:*:px-1.5",

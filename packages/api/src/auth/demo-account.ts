@@ -8,6 +8,8 @@ import {
 } from "@asym/auth";
 import { markSharedOriginSessionChange } from "@asym/auth/clipboard-reset";
 import { DEMO_PROFILE_ID } from "@asym/auth/constants";
+import { organizationNameRefusal } from "@asym/auth/organization-name";
+import { readAccountTenantState } from "@asym/auth/request-headers";
 import { APP_ROLES } from "@asym/auth/roles";
 import type { AppRole } from "@asym/auth/roles";
 import {
@@ -267,8 +269,14 @@ function toSafeDemoError(rawMessage: string | undefined) {
   return "Demo login is not configured.";
 }
 
+function refuseDemoLogin(request: Request): NextResponse | null {
+  return readAccountTenantState(request.headers).kind === "absent"
+    ? refuseUnlessCoreName(request)
+    : organizationNameRefusal();
+}
+
 export async function GET(request: Request) {
-  const refusal = refuseUnlessCoreName(request);
+  const refusal = refuseDemoLogin(request);
 
   if (refusal) {
     return refusal;
@@ -308,7 +316,7 @@ export async function GET(request: Request) {
 }
 
 export async function POST(request: Request) {
-  const refusal = refuseUnlessCoreName(request);
+  const refusal = refuseDemoLogin(request);
 
   if (refusal) {
     return refusal;

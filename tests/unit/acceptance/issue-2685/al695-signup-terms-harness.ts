@@ -179,19 +179,11 @@ export function monthlyKit(db: Client) {
     return { giver, result };
   }
 
-  async function signUp(
+  async function linkSubscription(
     side: Side,
-    lines: SignUpLine[],
-    options: SignUpOptions = {},
+    group: string,
+    giver: MonthlyGiver,
   ): Promise<Monthly> {
-    if (options.coverFees) {
-      await feeFund(db, side);
-    }
-
-    const { giver, result } = await enter(side, lines, options);
-
-    const group = readText(readRow(outcomeOf(result)).group_id);
-
     const saved = await kit.rows(
       `select l.id, t.amount_cents::int as cents, l.is_fee_cover as fee
          from public.recurring_lines l
@@ -258,6 +250,22 @@ export function monthlyKit(db: Client) {
     });
 
     return gift;
+  }
+
+  async function signUp(
+    side: Side,
+    lines: SignUpLine[],
+    options: SignUpOptions = {},
+  ): Promise<Monthly> {
+    if (options.coverFees) {
+      await feeFund(db, side);
+    }
+
+    const { giver, result } = await enter(side, lines, options);
+
+    const group = readText(readRow(outcomeOf(result)).group_id);
+
+    return await linkSubscription(side, group, giver);
   }
 
   async function charge(gift: Monthly, options: ChargeOptions = {}) {
@@ -537,13 +545,14 @@ export function monthlyKit(db: Client) {
       await asCaller(
         db,
         who,
-        "select public.relink_staged_gift_donor($1,$2,$3,$4,$5) as r",
+        "select public.relink_staged_gift_donor($1,$2,$3,$4,$5,$6,true) as r",
         [
           side.tenant,
           readRowId(stage),
           donor,
           readText(readRow(stage).rev),
           "Reviewed donor evidence",
+          "contribution_hub",
         ],
       ),
     );
@@ -617,6 +626,7 @@ export function monthlyKit(db: Client) {
     send,
     newGiver,
     enter,
+    linkSubscription,
     signUp,
     charge,
     paid,

@@ -73,7 +73,6 @@ function makeDetail(
     stagedGift: {
       id: "staged-1",
       status: "posted",
-      receiptStatus: "sent",
       crmPostStatus: "failed",
       reviewReason: null,
       twentyRecordId: "twenty-staged",

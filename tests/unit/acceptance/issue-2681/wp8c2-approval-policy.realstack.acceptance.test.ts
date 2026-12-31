@@ -7,6 +7,7 @@ import {
   IN_MIGRATE_JOB,
   asCaller,
   endClean,
+  enterAs,
   giftIntake,
   giftOf,
   inTx,
@@ -102,7 +103,7 @@ describe.skipIf(!ADMIN_URL)(
 
       try {
         fx = await seedTwoTenants(db);
-        asker = await staff(db, fx.A, "finance");
+        asker = await staff(db, fx.A, "development");
         admin = await staff(db, fx.A, "admin");
         second = await staff(db, fx.A, "admin");
 
@@ -190,20 +191,19 @@ describe.skipIf(!ADMIN_URL)(
       );
     }
 
-    it("asks staff without the approval capability for approval by default, without creating a policy row", () =>
+    it("defaults to one approver and queues a development request without creating a policy row", () =>
       inTx(db, async () => {
-        expect(
-          answer(
-            await request(
-              asker,
-              gift.id,
-              "amount_correction",
-              "Check amount",
-              true,
-              true,
-            ),
-          ).status,
-        ).toBe("approval_required");
+        const direct = await request(
+          asker,
+          gift.id,
+          "amount_correction",
+          "Check amount",
+          true,
+          true,
+        );
+
+        expect(direct.code).toBe("42501");
+        expect(answer(await request(asker)).status).toBe("pending");
         expect(
           readInteger(
             readRow(
@@ -216,6 +216,27 @@ describe.skipIf(!ADMIN_URL)(
             ).n,
           ),
         ).toBe(0);
+
+        await enterAs(db, "tenant_guard", fx.A.tenant);
+
+        for (const [caller, required] of [
+          [asker, true],
+          [admin, false],
+        ] as const) {
+          await db.query("SELECT set_config('request.headers',$1,true)", [
+            JSON.stringify({
+              "x-asym-tenant": caller.tenant,
+              "x-asym-assignment": caller.assignment,
+            }),
+          ]);
+
+          const { rows } = await db.query(
+            "SELECT private.posted_action_needs_approval($1,'amount_correction') AS required",
+            [caller.tenant],
+          );
+
+          expect(readRow(rows[0]).required).toBe(required);
+        }
       }));
 
     it("keeps stronger categories above suppression and relaxed ownership", () =>
@@ -298,7 +319,7 @@ describe.skipIf(!ADMIN_URL)(
         await activateRefunds();
         const r = answer(await request(admin, gift.id, "refund"));
         await db.query(
-          "UPDATE authz.memberships SET is_tenant_admin=false WHERE id=$1",
+          "UPDATE authz.memberships SET is_tenant_admin=false, staff_role='development' WHERE id=$1",
           [admin.assignment],
         );
         expect((await decision(second, readText(r.id))).code).toBe("42501");
@@ -308,7 +329,7 @@ describe.skipIf(!ADMIN_URL)(
       inTx(db, async () => {
         const r = answer(await request(asker));
         await db.query(
-          "UPDATE authz.memberships SET is_tenant_admin=false WHERE id=$1",
+          "UPDATE authz.memberships SET is_tenant_admin=false, staff_role='development' WHERE id=$1",
           [second.assignment],
         );
         expect((await decision(second, readText(r.id))).code).toBe("42501");
@@ -471,7 +492,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(
           (
             await db.query(
-              "UPDATE authz.memberships SET is_tenant_admin=false WHERE id=$1",
+              "UPDATE authz.memberships SET is_tenant_admin=false, staff_role='development' WHERE id=$1",
               [admin.assignment],
             )
           ).rowCount,

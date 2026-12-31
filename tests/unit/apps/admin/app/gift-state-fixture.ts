@@ -92,7 +92,6 @@ export function giftWithState({
           id: "00000000-0000-4000-8000-0000000000b1",
           status: staged,
           review_reason: reason,
-          receipt_status: "pending",
           crm_post_status: null,
           gift_date: stagedDate,
         }

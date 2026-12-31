@@ -1,5 +1,7 @@
 # Q19 / F7: R3, repository verification and UX feasibility for "Data Tools as the home, with Import shortcuts"
 
+> **Update of 28 December 2026 (#513).** The confidence words below describe the discovery baseline. Phase 4 widened `donor_merge_candidates.confidence` to `high`, `possible` and `low`. High requires the same name and a shared mailbox with no prior decision separating the pair.
+
 Research track: repository verification and UI-system feasibility (read-only). Worktree `C:/Users/Conrad/.t3/worktrees/core/t3-73d54b3d`, HEAD `629cb71dc` (develop, 2026-10-28). Access date 2026-11-03. Read-only `gh issue view` / `gh search` on 2026-11-03. The ReUI MCP `list_components` call was read-only.
 
 **Status:** complete.

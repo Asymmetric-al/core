@@ -1,0 +1,11 @@
+{
+  "reasons": [
+    "AL-619 lets tenant_guard maintain the search indexes during writes. The four immutable functions read only their text arguments."
+  ],
+  "entries": [
+    "authz.crm_search_fold(text) EXECUTE",
+    "authz.crm_search_name_keys(text) EXECUTE",
+    "authz.crm_search_pairs(text) EXECUTE",
+    "authz.staff_party_phone(text,text,text) EXECUTE"
+  ]
+}

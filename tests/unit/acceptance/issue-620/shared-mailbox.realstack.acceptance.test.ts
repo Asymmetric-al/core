@@ -23,6 +23,7 @@ import {
   partyOf,
   row as personRow,
 } from "../issue-2569/live-people";
+import { asItIsNow } from "../issue-2569/match-owner-contract";
 import {
   added,
   AUDIT,
@@ -308,13 +309,11 @@ describe.skipIf(!ADMIN_URL)("#620 a person who shares a mailbox", () => {
 
   it("offers the address to the sharer again once the holder releases it", async () => {
     const { holder, sharer } = await sharedPair();
-    const record = { id: sharer, revision: "r" };
     await release(holder);
+    const owner = ownerWithin(db, world);
+    const record = await asItIsNow(owner, world.A, sharer);
     await expect(
-      ownerWithin(db, world).validate({
-        ...asking(),
-        people: [{ ...mailbox, record }],
-      }),
+      owner.validate({ ...asking(), people: [{ ...mailbox, record }] }),
     ).resolves.toEqual([
       {
         outcome: "accepted",
@@ -365,11 +364,10 @@ describe.skipIf(!ADMIN_URL)("#620 a person who shares a mailbox", () => {
 
   it("accepts the sharer without changing the address while it has a holder", async () => {
     const { sharer } = await sharedPair();
+    const owner = ownerWithin(db, world);
+    const record = await asItIsNow(owner, world.A, sharer);
     await expect(
-      ownerWithin(db, world).validate({
-        ...asking(),
-        people: [{ ...mailbox, record: { id: sharer, revision: "r" } }],
-      }),
+      owner.validate({ ...asking(), people: [{ ...mailbox, record }] }),
     ).resolves.toEqual([{ outcome: "accepted", changes: [] }]);
   });
 
@@ -1044,14 +1042,16 @@ describe.skipIf(!ADMIN_URL)("#620 a person who shares a mailbox", () => {
     const first = "علی\u200Cرضا";
     const last = "क्\u200Dष";
 
+    const owner = ownerWithin(db, world);
+
     const person = {
       row: 2,
-      record: { id, revision: "r" },
+      record: await asItIsNow(owner, world.A, id),
       values: personRow({ first_name: first, last_name: last }),
     };
 
     await expect(
-      ownerWithin(db, world).validate({ ...asking(), people: [person] }),
+      owner.validate({ ...asking(), people: [person] }),
     ).resolves.toEqual([
       {
         outcome: "accepted",

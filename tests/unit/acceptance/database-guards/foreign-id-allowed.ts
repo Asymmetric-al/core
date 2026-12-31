@@ -53,6 +53,11 @@ export const PUBLIC_BY_DESIGN = new Map<
       address: "p_host",
       reason: "Returns the worker shown on a published worker page",
     },
+    "public.resolve_donor_account_name": {
+      address: "p_label",
+      reason:
+        "Tells the donor app whose donor account an address belongs to, and the name its sign-in page shows",
+    },
     "public.resolve_home_host": {
       address: "p_host",
       reason:
@@ -186,6 +191,7 @@ const UNREACHED_BY_REASON: [string, string[]][] = [
       "authz.has_staff_membership(uuid, authz.staff_role[])",
       "authz.staff_read()",
       "public.caller_has_donor_history()",
+      "public.caller_has_donor_history_at(uuid)",
       "public.caller_is_platform_operator()",
       "public.check_ins_offered(uuid)",
       "public.current_user_never_staff()",
@@ -216,10 +222,14 @@ const UNREACHED_BY_REASON: [string, string[]][] = [
   [
     "Works on the values it is given and reads no table",
     [
+      "authz.crm_search_fold(text)",
+      "authz.crm_search_name_keys(text)",
+      "authz.crm_search_pairs(text)",
       "authz.ministry_update_asset_ids(text, jsonb)",
       "authz.search_matches(text, text, text)",
       "authz.search_term(text)",
       "authz.staff_party_name(text, text, text)",
+      "authz.staff_party_phone(text, text, text)",
       "public.worker_public_display_name(text, text, text)",
     ],
   ],
@@ -509,6 +519,17 @@ const UNREACHED_BY_REASON: [string, string[]][] = [
     "Refused after finding the caller's policy: the sent revision is not current",
     [
       "public.set_contribution_approval_policy(text, text[], text[], text, boolean, bigint, text)",
+    ],
+  ],
+  [
+    "Refused after finding the caller's gift: the sent version of its effect is not current",
+    [
+      "public.apply_reviewed_gift_item(uuid, uuid, text, jsonb, integer, text, boolean, text)",
+      "public.decide_reviewed_gift_change(uuid, text, text, boolean, text)",
+      "public.request_reviewed_gift_change(uuid, uuid, text, jsonb, integer, text, boolean, text)",
+      "tenant_guard.apply_reviewed_gift_item(uuid, uuid, uuid, text, jsonb, integer, text, boolean, text)",
+      "tenant_guard.decide_reviewed_gift_change(uuid, uuid, text, text, boolean, text)",
+      "tenant_guard.request_reviewed_gift_change(uuid, uuid, uuid, text, jsonb, integer, text, boolean, text)",
     ],
   ],
   [

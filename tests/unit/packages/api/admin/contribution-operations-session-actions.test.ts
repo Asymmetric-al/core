@@ -167,7 +167,6 @@ function giftDetail(
     stagedGift: {
       id: STAGED_GIFT_ID,
       status: stagedStatus,
-      receiptStatus: "sent",
       crmPostStatus: null,
       reviewReason: null,
       twentyRecordId: null,
@@ -210,17 +209,6 @@ function sessionWith(
 
         if (readRows && Object.hasOwn(readRows, table)) {
           return Response.json(readRows[table]);
-        }
-
-        if (
-          table === "donors" &&
-          url.searchParams.get("id") === `eq.${NEW_DONOR_ID}`
-        ) {
-          return Response.json({
-            id: NEW_DONOR_ID,
-            status: "active",
-            tenant_id: TENANT_ID,
-          });
         }
 
         throw new Error("Unexpected session read");
@@ -541,7 +529,7 @@ describe("single contribution actions run on the caller's session", () => {
     expect(calls.map(([fn]) => fn)).toEqual(["approve_and_post_staged_gift"]);
   });
 
-  it("relink calls the six-argument relink_staged_gift_donor with the surface the screen sent and answers the correction id", async () => {
+  it("relink calls relink_staged_gift_donor with the surface the screen sent and the confirmation the route checked, reads no donor of its own and answers the correction id", async () => {
     const { calls } = sessionWith({
       relink_staged_gift_donor: {
         data: {
@@ -567,6 +555,7 @@ describe("single contribution actions run on the caller's session", () => {
           p_expected_updated_at: STAGED_UPDATED_AT,
           p_reason: "Merged duplicate donor",
           p_source_surface: "donor_crm_record",
+          p_confirmed: true,
         },
       ],
     ]);

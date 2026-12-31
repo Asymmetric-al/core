@@ -104,8 +104,10 @@ export const GET = withOperation(
         pdfVisible,
       );
 
+      const withoutDelivery = !delivery || delivery.state === "unavailable";
+
       const attempt =
-        detail.stagedGift && (!delivery || delivery.attemptId) && manages
+        detail.stagedGift && (withoutDelivery || delivery.attemptId) && manages
           ? await readStaffGiftReceiptAttempt(
               sessionClient,
               detail.stagedGift.id,
@@ -138,12 +140,9 @@ export const GET = withOperation(
           )
         : projected.shared;
 
-      const receiptStatus =
-        receiptState &&
-        (receiptState.factsVersion !== null ||
-          receiptState.state === "withheld")
-          ? receiptStatusForAction(shared, receiptState)
-          : null;
+      const receiptStatus = receiptState
+        ? receiptStatusForAction(shared, receiptState)
+        : null;
 
       const actionAvailability = projected.actionAvailability.map((entry) => {
         if (
@@ -161,9 +160,9 @@ export const GET = withOperation(
         );
       });
 
-      const eligible = delivery
-        ? delivery.state === "unknown"
-        : currentLegacyReceiptEligible(detail);
+      const eligible = withoutDelivery
+        ? currentLegacyReceiptEligible(detail)
+        : delivery.state === "unknown";
 
       const mayReview =
         attempt?.status === "unknown" &&
@@ -201,6 +200,7 @@ export const GET = withOperation(
         shared: dispute ? { ...shared, dispute } : shared,
         stagedGift: projected.stagedGift && {
           ...projected.stagedGift,
+          receiptStatus: shared.receiptStatus,
           reviewReason: openReviewReason(
             shared,
             projected.stagedGift.reviewReason,

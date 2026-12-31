@@ -108,6 +108,8 @@ const SENDER = {
   fromEmail: "care@a.example.test",
   fromName: "Organization A",
   replyTo: null,
+  id: "sender",
+  organization: "Organization A",
 };
 
 const ORG_NAME = "www.hope-mission.org";
@@ -331,6 +333,7 @@ describe.each([
       userId: USER,
       email: "person@example.test",
       tokenHash: HASH,
+      verificationType: "recovery",
     });
     h.admit.mockResolvedValue(true);
     h.invite.mockResolvedValue({ host: "app.asymmetric.al", expiresAt: "x" });

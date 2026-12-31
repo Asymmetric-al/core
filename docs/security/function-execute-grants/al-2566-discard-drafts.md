@@ -4,6 +4,7 @@
 | ----------------------------------------------------------------------------------------------- | -------- | --------------------------------------- |
 | `private.guard_imports_migration_import()`                                                      | INVOKER  | `postgres` (owner)                      |
 | `private.imports_deletion_rule_version()`                                                       | INVOKER  | `postgres` (owner), `tenant_guard`      |
+| `private.name_import_step()` (trigger)                                                          | INVOKER  | `postgres` (owner)                      |
 | `private.remove_discarded_import_file(uuid, text, uuid, text)`                                  | INVOKER  | `postgres` (owner), `tenant_guard`      |
 | `public.discard_data_import(uuid, uuid, uuid, integer)`                                         | INVOKER  | `postgres` (owner), `authenticated`     |
 | `tenant_guard.delete_import_sweep_artifact(uuid, uuid, bigint, text, uuid, integer)`            | DEFINER  | `tenant_guard` (owner), `service_role`  |
@@ -23,4 +24,4 @@
 | `tenant_guard.sweep_artifact_size(uuid, text, uuid)`                                            | INVOKER  | `postgres` (owner), `tenant_guard`      |
 | `tenant_guard.sweep_sources()`                                                                  | INVOKER  | `postgres` (owner), `tenant_guard`      |
 
-Migration `20270357366746_al2566_discard_drafts.sql` adds the Prepare command, its public wrapper and two invoker helpers for the guard. The daily report and the human command each lock the import before ending a draft. Existing function owners and grants stay the same. The rollback refuses to remove the history of a discard.
+Migration `20270357366746_al2566_discard_drafts.sql` adds the Prepare command, its public wrapper and two invoker helpers for the guard. The daily report and the human command each lock the import before ending a draft, and neither ends one under a Legal hold. A trigger on the steps stores which change a step was, because the rows and the file that would show it are deleted later. Existing function owners and grants stay the same. The rollback refuses to remove the history of a discard.

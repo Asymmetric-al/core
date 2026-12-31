@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 
 import { OPERATION_DEFINITIONS } from "@asym/api/admin/contribution-operations/catalog";
+import type { ContributionSourceSurface } from "@asym/api/admin/contribution-operations/types";
 import { getQueryClient, QueryProvider } from "@asym/database/providers";
 import {
   cleanup,
@@ -31,14 +32,16 @@ const STAGED_GIFT_UPDATED_AT = "2026-06-01T10:00:00.000Z";
 function unlinkedGiftDetail(donationId: string) {
   const base = fullContributionDetail(donationId);
 
+  const shared: typeof base.shared = {
+    ...base.shared,
+    donorId: null,
+    donorName: "Anonymous donor",
+    receiptStatus: "pending",
+  };
+
   return {
     ...base,
-    shared: {
-      ...base.shared,
-      donorId: null,
-      donorName: "Anonymous donor",
-      receiptStatus: "pending" as const,
-    },
+    shared,
     donor: null,
     stagedGift: {
       id: "00000000-0000-4000-8000-0000000005a1",
@@ -48,7 +51,7 @@ function unlinkedGiftDetail(donationId: string) {
       reviewReason: null,
       twentyRecordId: null,
       updatedAt: STAGED_GIFT_UPDATED_AT,
-      holds: [],
+      holds: [hold("possible_duplicate", STAGED_GIFT_UPDATED_AT)],
     },
     revision: "2026-06-01T10:00:00.000Z#0",
     actionAvailability: [
@@ -70,6 +73,15 @@ function unlinkedGiftDetail(donationId: string) {
     ],
   };
 }
+
+const hold = (reason: string, resolvedAt: string | null) => ({
+  id: `hold-${reason}`,
+  reason,
+  label: null,
+  createdAt: STAGED_GIFT_UPDATED_AT,
+  resolvedAt,
+  resolutionReason: resolvedAt && "Checked",
+});
 
 function crmRow(
   id: string,
@@ -127,7 +139,10 @@ function relinkFetch(
   });
 }
 
-function renderRelinkShell(donationId: string) {
+function renderRelinkShell(
+  donationId: string,
+  sourceSurface: ContributionSourceSurface = "contribution_hub",
+) {
   return render(
     <QueryProvider>
       <ContributionOperationShell
@@ -135,7 +150,7 @@ function renderRelinkShell(donationId: string) {
         onClose={vi.fn<() => void>()}
         operation={OPERATION_DEFINITIONS.donor_relink}
         donationId={donationId}
-        sourceSurface="contribution_hub"
+        sourceSurface={sourceSurface}
       />
     </QueryProvider>,
   );
@@ -148,6 +163,16 @@ async function searchFor(view: ReturnType<typeof render>, term: string) {
 
   fireEvent.change(input, { target: { value: term } });
   fireEvent.click(view.getByRole("button", { name: "Search" }));
+}
+
+async function donorNotice(view: ReturnType<typeof render>) {
+  const notice = (await view.findByText("What the donor will see")).closest(
+    '[role="note"]',
+  );
+
+  assert.instanceOf(notice, HTMLElement);
+
+  return notice;
 }
 
 function submitButton(view: ReturnType<typeof render>) {
@@ -254,6 +279,94 @@ describe("Link donor on an unlinked unposted gift (ISM-20)", () => {
       payload: { donorId: "donor-7" },
     });
     expect(body.confirmationToken).toBe(body.idempotencyKey);
+  });
+
+  it("says what the donor will see and where the gift was opened, and takes the tick only after a donor is chosen", async () => {
+    const donationId = "00000000-0000-4000-8000-0000000005e1";
+
+    useFetch(
+      relinkFetch(unlinkedGiftDetail(donationId), () => [
+        crmRow("donor-7", "Ruth Ames", "active"),
+        crmRow("donor-9", "Ruth Reyes", "active"),
+      ]),
+    );
+
+    const view = renderRelinkShell(donationId, "donor_crm_record");
+    await searchFor(view, "Ruth");
+    const first = await view.findByRole("radio", { name: /Ruth Ames/ });
+    const tick = view.getByRole("checkbox");
+
+    expect(tick.getAttribute("aria-disabled")).toBe("true");
+    fireEvent.click(tick);
+    expect(tick.getAttribute("aria-checked")).toBe("false");
+    expect(
+      view.getByText(
+        "Choose a donor to see what they will see. Then you can confirm.",
+      ),
+    ).toBeTruthy();
+
+    fireEvent.click(first);
+
+    const notice = await donorNotice(view);
+
+    expect(
+      [...notice.querySelectorAll("p")].map(({ textContent }) =>
+        textContent.replaceAll(/\s+/g, " ").trim(),
+      ),
+    ).toEqual([
+      "This gift then shows in Ruth Ames’s giving history.",
+      "Linking sends no receipt. A receipt made when the gift is posted is made out to Ruth Ames.",
+      "You opened this gift from the donor’s record.",
+    ]);
+    expect(tick.getAttribute("aria-describedby")).toBe(
+      notice.parentElement?.id,
+    );
+
+    fireEvent.click(tick);
+    await waitFor(() => expect(tick.getAttribute("aria-checked")).toBe("true"));
+
+    fireEvent.click(view.getByRole("radio", { name: /Ruth Reyes/ }));
+    await waitFor(() =>
+      expect(tick.getAttribute("aria-checked")).toBe("false"),
+    );
+    expect((await donorNotice(view)).textContent).toContain(
+      "This gift then shows in Ruth Reyes’s giving history.",
+    );
+  });
+
+  it("says that a gift under review shows later, and that it leaves the donor it is linked to now", async () => {
+    const donationId = "00000000-0000-4000-8000-0000000005e2";
+    const detail = unlinkedGiftDetail(donationId);
+
+    useFetch(
+      relinkFetch(
+        {
+          ...detail,
+          shared: { ...detail.shared, donorId: "donor-1" },
+          stagedGift: {
+            ...detail.stagedGift,
+            holds: [hold("name_mismatch", null)],
+          },
+        },
+        () => [crmRow("donor-7", "Ruth Ames", "active")],
+      ),
+    );
+
+    const view = renderRelinkShell(donationId);
+    await searchFor(view, "Ruth");
+    fireEvent.click(await view.findByRole("radio", { name: /Ruth Ames/ }));
+
+    const notice = await donorNotice(view);
+
+    expect(notice.textContent).toContain(
+      "Once its review is finished, this gift shows in Ruth Ames’s giving history.",
+    );
+    expect(notice.textContent).toContain(
+      "It no longer shows in the giving history of the donor it is linked to now.",
+    );
+    expect(notice.textContent).toContain(
+      "You opened this gift from Contributions.",
+    );
   });
 
   it("never picks a donor for staff, even when the search finds only one", async () => {

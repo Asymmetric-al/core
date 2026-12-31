@@ -1,0 +1,9 @@
+{
+  "reasons": [
+    "AL-1099. The payout reader checks each reported fee against balance observations for that settlement account and returns a signed total only when all components have evidence. Both helpers run with the guard’s rights under the entered organization’s row policies. Neither helper changes the books."
+  ],
+  "entries": [
+    "private.settlement_payout_cost_evidence(uuid,text,integer) EXECUTE",
+    "private.settlement_processor_costs(uuid,text[]) EXECUTE"
+  ]
+}

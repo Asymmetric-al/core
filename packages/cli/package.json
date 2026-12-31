@@ -1,0 +1,23 @@
+{
+  "name": "@asym/cli",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./run": "./src/run.ts"
+  },
+  "scripts": {
+    "asym": "bun src/bin.ts",
+    "bundle": "bun build src/bin.ts --target=node --outfile=dist/asym.mjs",
+    "build": "node ../../tooling/quality/typecheck.mts --noEmit",
+    "lint": "node ../../tooling/quality/lint.mts --typed .",
+    "typecheck": "node ../../tooling/quality/typecheck.mts --noEmit"
+  },
+  "dependencies": {
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@asym/typescript-config": "workspace:*",
+    "typescript": "7.1.2"
+  }
+}

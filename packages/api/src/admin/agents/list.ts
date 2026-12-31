@@ -1,9 +1,11 @@
 import "server-only";
 
+import { AGENT_ENDPOINT_PATH } from "@asym/auth/agent-paths";
 import { AGENT_CAPABILITIES, contextCapabilities } from "@asym/auth/context";
+import type { AuthenticatedContext } from "@asym/auth/context";
 import { z } from "zod";
 
-import type { Agents } from "./answers";
+import type { Agents, ProgramAddress } from "./answers";
 import {
   AGENTS_CAPABILITY,
   agentRefused,
@@ -11,6 +13,7 @@ import {
   databaseAnswer,
 } from "./command";
 import { agentConnectionsIssuer } from "../../agent-access/connections-open";
+import { readOrganizationWebsite } from "../../cms/organization-host";
 import { withOperation } from "../../shared/with-operation";
 
 const keySchema = z.object({
@@ -69,6 +72,20 @@ function readKey(after: string | null) {
   };
 }
 
+async function programAddressOf(
+  request: Request,
+  auth: AuthenticatedContext,
+): Promise<ProgramAddress> {
+  const website = await readOrganizationWebsite(request, auth);
+
+  return website.state === "live"
+    ? {
+        state: "live",
+        address: `https://${website.host}${AGENT_ENDPOINT_PATH}`,
+      }
+    : { state: website.state };
+}
+
 const keyOf = (next: z.infer<typeof keySchema> | null) =>
   next &&
   [next.is_active ? "live" : "stopped", next.made_at, next.agent_id].join("~");
@@ -84,9 +101,11 @@ export const GET = withOperation(
     );
 
     const held = contextCapabilities(auth);
+    const canConnect = agentConnectionsIssuer() !== null;
 
     return answered<Agents>({
-      canConnect: agentConnectionsIssuer() !== null,
+      canConnect,
+      programAddress: canConnect ? await programAddressOf(request, auth) : null,
       rightsToGive: AGENT_CAPABILITIES.filter((right) => held.includes(right)),
       agents: agents.map((row) => ({
         id: row.agent_id,

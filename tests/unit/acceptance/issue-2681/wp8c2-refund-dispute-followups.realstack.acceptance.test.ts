@@ -373,8 +373,15 @@ describe.skipIf(!ADMIN_URL)("refund and dispute follow-ups", () => {
       const relink = await asCaller(
         db,
         f.finance,
-        "select public.relink_staged_gift_donor($1,$2,$3,$4,$5) r",
-        [f.A.tenant, f.stage, next, revision, "Correct the donor attribution"],
+        "select public.relink_staged_gift_donor($1,$2,$3,$4,$5,$6,true) r",
+        [
+          f.A.tenant,
+          f.stage,
+          next,
+          revision,
+          "Correct the donor attribution",
+          "contribution_hub",
+        ],
       );
 
       expect(relink.ok, relink.message).toBe(true);

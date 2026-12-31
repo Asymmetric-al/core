@@ -58,7 +58,7 @@ export function DownloadRows({
   view: ImportAnswer;
   chosen: string | null;
   inResults: boolean;
-  onRowAccess: (current: boolean) => void;
+  onRowAccess: (current: boolean, error?: Error | null) => void;
 }) {
   const { count, group, about, next } =
     inResults && view.finishedAt
@@ -79,7 +79,7 @@ export function DownloadRows({
         throw error;
       }
 
-      onRowAccess(false);
+      onRowAccess(false, error);
     }
   });
 

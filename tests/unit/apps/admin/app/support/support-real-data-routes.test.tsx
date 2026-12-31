@@ -141,7 +141,9 @@ test("searches saved contacts and links to real ticket and CRM searches", async 
   ).toBe("/support/tickets?search=mina%40example.org");
   expect(
     screen.getByRole("link", { name: "Find in CRM" }).getAttribute("href"),
-  ).toBe("/crm?email=mina%40example.org");
+  ).toBe(
+    `/crm?email=mina%40example.org&filter=${encodeURIComponent('{"and":[]}')}`,
+  );
   expect(screen.queryByText("Other")).toBeNull();
 });
 

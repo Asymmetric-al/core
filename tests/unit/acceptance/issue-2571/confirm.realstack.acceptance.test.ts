@@ -398,7 +398,9 @@ describe.skipIf(!ADMIN_URL)("#2571 Confirm on a real database", () => {
         .parse(await askAs(who, "read_data_import", { p_import_id: id })).data
         .left_out_fields;
 
-    expect.soft(await listed(member)).toEqual([{ ...agreed, first_row: null }]);
+    expect
+      .soft(await listed(member))
+      .toEqual([{ ...agreed, first_row: null, last_row: null }]);
     await expect(listed(colleague)).resolves.toEqual([]);
 
     for (const [who, rights] of [
@@ -412,7 +414,12 @@ describe.skipIf(!ADMIN_URL)("#2571 Confirm on a real database", () => {
     await giveImportRights(db, colleague.user, world.A, ["imports.prepare"]);
     await expect(listed(colleague)).resolves.toMatchObject([
       agreed,
-      { field_key: "last_name", reason_code: "right_ended", first_row: 2 },
+      {
+        field_key: "last_name",
+        reason_code: "right_ended",
+        first_row: 2,
+        last_row: null,
+      },
     ]);
   });
 

@@ -49,6 +49,7 @@ import {
 import {
   LEGACY_CORRECTION_RETIRED_NEXT_STEP,
   LEGACY_CORRECTION_RETIRED_REASON,
+  receiptAvailability,
 } from "../../../../../packages/api/src/admin/contribution-operations/action-availability";
 import { buildContributionDetail } from "../../../../../packages/api/src/admin/contribution-operations/detail-read-model";
 import { buildInlineContributionActions } from "../../../../../packages/api/src/admin/contribution-operations/inline-actions";
@@ -62,15 +63,6 @@ type WorkspaceInputs = React.ComponentProps<typeof CrmWorkspace>;
 type DrawerInputs = React.ComponentProps<typeof RecordDrawer>;
 
 type HistoryInputs = React.ComponentProps<typeof GiftHistoryView>["settings"];
-
-const readGrid =
-  vi.fn<
-    (
-      options: Parameters<
-        typeof import("@asym/database/hooks").useAdminCrmRecordsInfiniteGrid
-      >[0],
-    ) => WorkspaceInputs["records"]
-  >();
 
 const readDetail = vi.fn<(id: string | null) => WorkspaceInputs["detail"]>();
 
@@ -122,10 +114,6 @@ function renderRecords(selection: CrmSelection) {
   return (
     <CrmWorkspace
       selection={selection}
-      records={readGrid({
-        initialColumnFilters: selection.initialUrlState.columnFilters,
-        initialSorting: selection.initialUrlState.sorting,
-      })}
       detail={readDetail(selection.selectedDonorId)}
       Drawer={Drawer}
     />
@@ -351,7 +339,7 @@ interface GiftScenario {
  * through the real read model so every derived field matches production.
  */
 function buildServerDetail(donationId: string, options?: GiftScenario) {
-  return buildContributionDetail({
+  const detail = buildContributionDetail({
     donation: {
       id: donationId,
       tenantId: "tenant-1",
@@ -396,12 +384,28 @@ function buildServerDetail(donationId: string, options?: GiftScenario) {
     stagedGift: {
       id: "staged-1",
       status: options?.stagedGiftStatus ?? "posted",
-      receiptStatus: "sent",
       crmPostStatus: "posted",
       reviewReason: null,
       twentyRecordId: null,
     },
   });
+
+  const { stagedGift } = detail;
+
+  return {
+    ...detail,
+    shared: { ...detail.shared, receiptStatus: "sent" as const },
+    receipt: { ...detail.receipt, status: "sent" },
+    actionAvailability: detail.actionAvailability.map((entry) =>
+      entry.actionType === "resend_receipt" && stagedGift
+        ? receiptAvailability(
+            { ...stagedGift, receiptStatus: "sent" },
+            detail.effective.paymentStatus,
+            detail.isLineBasedGift,
+          )
+        : entry,
+    ),
+  };
 }
 
 function contributionDetailPayloadFor(
@@ -525,26 +529,6 @@ describe("apps/admin/app/(app)/crm gift detail entry", () => {
     serveGift(null, vi.fn());
     installDom();
 
-    readGrid.mockReturnValue({
-      hasIncompleteRows: false,
-      dataUpdatedAt: 0,
-      listKey: "list",
-      isError: false,
-      columnFilters: [],
-      hasMore: false,
-      isFetchingMore: false,
-      isLoading: false,
-      isUpdating: false,
-      loadMore: vi.fn<() => void>(),
-      onFiltersChange: vi.fn<() => void>(),
-      onRefresh: vi.fn().mockResolvedValue(undefined),
-      onRetry: vi.fn<() => void>(),
-      onSortingChange: vi.fn<() => void>(),
-      refreshError: null,
-      rows: [crmGridRow],
-      sorting: [],
-      tableError: null,
-    });
     readDetail.mockReturnValue(mockQuery({ data: crmDonorDetail }));
     createNote.mockReturnValue({
       isPending: false,
@@ -902,26 +886,6 @@ describe("apps/admin/app/(app)/crm gift detail entry", () => {
 
   it("restores donor drawer deep links even when the donor is off the loaded grid", async () => {
     mockSearch = `donor=${DONOR_RECORD_ID}`;
-    readGrid.mockReturnValue({
-      hasIncompleteRows: false,
-      dataUpdatedAt: 0,
-      listKey: "list",
-      isError: false,
-      columnFilters: [],
-      hasMore: false,
-      isFetchingMore: false,
-      isLoading: false,
-      isUpdating: false,
-      loadMore: vi.fn<() => void>(),
-      onFiltersChange: vi.fn<() => void>(),
-      onRefresh: vi.fn().mockResolvedValue(undefined),
-      onRetry: vi.fn<() => void>(),
-      onSortingChange: vi.fn<() => void>(),
-      refreshError: null,
-      rows: [],
-      sorting: [],
-      tableError: null,
-    });
     serveGift(
       DONATION_ID,
       vi.fn().mockResolvedValue({

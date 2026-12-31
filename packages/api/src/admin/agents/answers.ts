@@ -21,8 +21,17 @@ export const agentSchema = z.object({
 
 export type Agent = z.infer<typeof agentSchema>;
 
+const programAddressSchema = z.discriminatedUnion("state", [
+  z.object({ state: z.literal("live"), address: z.string() }),
+  z.object({ state: z.literal("none") }),
+  z.object({ state: z.literal("unread") }),
+]);
+
+export type ProgramAddress = z.infer<typeof programAddressSchema>;
+
 export const agentsSchema = z.object({
   canConnect: z.boolean(),
+  programAddress: programAddressSchema.nullable(),
   rightsToGive: z.array(z.string()),
   agents: z.array(agentSchema),
   next: z.string().nullable(),

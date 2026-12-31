@@ -177,7 +177,6 @@ describe.each(SURFACES)("a gift's state on the %s (FR-68)", (surface) => {
 
   it.each([
     ["Not yet", WAITING],
-    ["Not yet", POSTED],
     ["Not due", { staged: "voided" }],
     ["Not due", { staged: "refunded", refunded: 5000 }],
   ])("the receipt reads %s, never Queued", (label, facts) => {
@@ -185,6 +184,13 @@ describe.each(SURFACES)("a gift's state on the %s (FR-68)", (surface) => {
 
     expect(view.getByText(label)).toBeTruthy();
     expect(view.queryByText("Queued")).toBeNull();
+  });
+
+  it("a posted gift with no answer about its receipt says Unavailable, never Queued, Not yet or Not due", () => {
+    const view = within(show(surface, POSTED));
+
+    expect(view.getAllByText("Unavailable").length).toBeGreaterThan(0);
+    expect(view.queryByText(/^(?:Queued|Not yet|Not due|Sent)$/)).toBeNull();
   });
 
   it("a date nobody established is not printed as the gift's date (FR-77)", () => {

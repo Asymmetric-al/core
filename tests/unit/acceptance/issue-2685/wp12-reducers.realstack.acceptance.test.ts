@@ -3117,7 +3117,7 @@ describe.skipIf(!ADMIN_URL)(
               finance,
               `SELECT public.relink_staged_gift_donor(
                  p_tenant_id => $1::uuid, p_staged_gift_id => $2::uuid, p_donor_id => $3::uuid,
-                 p_expected_updated_at => $4::timestamptz, p_reason => $5, p_source_surface => $6) AS r`,
+                 p_expected_updated_at => $4::timestamptz, p_reason => $5, p_source_surface => $6, p_confirmed => true) AS r`,
               [
                 A.tenant,
                 first.staged_gift_id,

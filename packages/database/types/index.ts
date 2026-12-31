@@ -17,6 +17,77 @@ export type {
   SharedContributionRowFields,
 } from "./contribution-shared";
 
+export {
+  PARTY_FILTER_URL_LIMIT,
+  partyCursorSchema,
+  readPartyCursor,
+  partyDefinitionSchema,
+  partyFilterFitsInUrl,
+  partyFiltersSchema,
+  partyFacetsSchema,
+  partyInstantSchema,
+  partyKindSchema,
+  partyLifecycleSchema,
+  partyOrgTypeSchema,
+  partyScopeSchema,
+  partySortSchema,
+  partyTextSchema,
+  partyViewTableSchema,
+} from "./crm-parties";
+
+export type {
+  PartyDefinition,
+  PartyFilter,
+  PartyFilters,
+  PartyPredicate,
+  PartySort,
+  PartyScope,
+  PartyFacets,
+  PartyListRow,
+  PartyListResponse,
+  PartyView,
+  PartyViewsResponse,
+  PartyViewTableId,
+} from "./crm-parties";
+
+export {
+  crmTaskCursorSchema,
+  crmTaskDefinitionSchema,
+  crmTaskFiltersSchema,
+  crmTaskPageSchema,
+  crmTaskRowSchema,
+  crmTaskScopeSchema,
+  crmTaskSortSchema,
+  crmTaskStatusSchema,
+  crmTaskUrgencySchema,
+  readCrmTaskCursor,
+} from "./crm-tasks";
+
+export type {
+  CrmTaskColumnId,
+  CrmTaskCursor,
+  CrmTaskDefinition,
+  CrmTaskFilter,
+  CrmTaskFilters,
+  CrmTaskListResponse,
+  CrmTaskPredicate,
+  CrmTaskRow,
+  CrmTaskScope,
+  CrmTaskSort,
+  CrmTaskStatus,
+  CrmTaskUrgency,
+} from "./crm-tasks";
+
+export {
+  CRM_SEARCH_MAX_LENGTH,
+  crmSearchMatch,
+  crmSearchPrefix,
+  crmSearchResponse,
+  isCrmSearchTerm,
+} from "./crm-search";
+
+export type { CrmSearchGroup, CrmSearchRecord } from "./crm-search";
+
 export type { CrmGridRow, AdminCrmListResponse } from "./crm-grid";
 
 export type {

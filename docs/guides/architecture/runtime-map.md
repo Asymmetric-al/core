@@ -211,11 +211,11 @@ a 4,000,000-byte file and at most 65,536 more bytes for multipart framing.
 | admin      | `/api/admin/contributions/deductibility`                       | Node.js (no `runtime` segment export) | Caller-token answer for one gift line (`withOperation`)                     |
 | admin      | `/api/admin/contributions/large-gift-threshold`                | Node.js (no `runtime` segment export) | Caller-token large-gift threshold setting (`withOperation`)                 |
 | admin      | `/api/admin/contributions/reconcile`                           | Node.js (no `runtime` segment export) | Paid-gift reconciliation, selected staff session (`withOperation`)          |
-| admin      | `/api/admin/contributions/relink`                              | Node.js (no `runtime` segment export) | Caller-token staged gift donor relink (`withOperation`)                     |
 | admin      | `/api/admin/contributions/resolve-hold`                        | Node.js (no `runtime` segment export) | Caller-token staged gift hold resolution (`withOperation`)                  |
 | admin      | `/api/admin/contributions/review`                              | Node.js (no `runtime` segment export) | Caller-token staged gift allocation review (`withOperation`)                |
 | admin      | `/api/admin/contributions/summary`                             | Node.js (no `runtime` segment export) | Caller-session contribution summary (`withOperation`)                       |
 | admin      | `/api/admin/field-accounts`                                    | Node.js (no `runtime` segment export) | Caller-session Field Accounts start status, read only (`withOperation`)     |
+| admin      | `/api/admin/field-accounts/expense-program`                    | Node.js (no `runtime` segment export) | Caller-session Expense Program setup, read and change (`withOperation`)     |
 | admin      | `/api/admin/field-accounts/people`                             | Node.js (no `runtime` segment export) | People on a Support Assignment and their access, caller session             |
 | admin      | `/api/admin/field-accounts/support-assignments`                | Node.js (no `runtime` segment export) | Caller-session Support Assignment list and create (`withOperation`)         |
 | admin      | `/api/admin/field-accounts/support-sources`                    | Node.js (no `runtime` segment export) | Caller-session Support Source list and change (`withOperation`)             |
@@ -223,18 +223,24 @@ a 4,000,000-byte file and at most 65,536 more bytes for multipart framing.
 | admin      | `/api/admin/recurring/[groupId]/cancel`                        | Node.js (no `runtime` segment export) | Caller-token monthly gift staff cancel (`withOperation`)                    |
 | admin      | `/api/admin/recurring/invoice-cases/[caseId]/adopt`            | Node.js (no `runtime` segment export) | Caller-token invoice case adoption (`withOperation`)                        |
 | admin      | `/api/admin/recurring/follow-ups/[itemId]/close`               | Node.js (no `runtime` segment export) | Caller-token monthly gift follow-up closing (`withOperation`)               |
+| admin      | `/api/admin/crm/duplicates/scan`                               | Node.js (no `runtime` segment export) | Staff-only duplicate search with counts only                                |
 | admin      | `/api/admin/crm/imports`                                       | Node.js (no `runtime` segment export) | Caller-session first-import commands and batch reads                        |
 | admin      | `/api/admin/crm/notes`                                         | Node.js (no `runtime` segment export) | Staff-only native CRM notes                                                 |
+| admin      | `/api/admin/crm/parties`                                       | Node.js (no `runtime` segment export) | Staff party list under the selected assignment                              |
+| admin      | `/api/admin/crm/parties/facets`                                | Node.js (no `runtime` segment export) | Staff party filter options in the selected scope                            |
 | admin      | `/api/admin/crm/records`                                       | Node.js (no `runtime` segment export) | Admin client                                                                |
 | admin      | `/api/admin/crm/records/[recordId]`                            | Node.js (no `runtime` segment export) | Staff-only donor CRM detail                                                 |
+| admin      | `/api/admin/crm/relationship-edges`                            | Node.js (no `runtime` segment export) | Staff session reads visible stored and derived relationships                |
 | admin      | `/api/admin/crm/relationships`                                 | Node.js (no `runtime` segment export) | Staff-only native CRM relationships                                         |
 | admin      | `/api/admin/crm/reports`                                       | Node.js (no `runtime` segment export) | Staff-only CRM reporting                                                    |
 | admin      | `/api/admin/crm/reports/export`                                | Node.js (no `runtime` segment export) | Audited CRM CSV export                                                      |
+| admin      | `/api/admin/crm/search`                                        | Node.js (no `runtime` segment export) | Staff record search and recent records in the selected scope                |
 | admin      | `/api/admin/crm/table-preferences`                             | Node.js (no `runtime` segment export) | Staff-only CRM view preferences                                             |
 | admin      | `/api/admin/crm/table-preferences/tenant-default`              | Node.js (no `runtime` segment export) | Audited CRM tenant default preferences                                      |
-| admin      | `/api/admin/crm/table-preferences/views`                       | Node.js (no `runtime` segment export) | Personal CRM named views                                                    |
+| admin      | `/api/admin/crm/table-preferences/views`                       | Node.js (no `runtime` segment export) | Built-in and personal CRM views                                             |
 | admin      | `/api/admin/crm/table-preferences/views/[viewId]`              | Node.js (no `runtime` segment export) | Personal CRM named view mutation                                            |
 | admin      | `/api/admin/crm/tags`                                          | Node.js (no `runtime` segment export) | Staff-only tenant CRM tag options                                           |
+| admin      | `/api/admin/crm/tasks`                                         | Node.js (no `runtime` segment export) | Staff CRM work queue over projected attention items (`withOperation`)       |
 | admin      | `/api/admin/data-tools/import-kinds`                           | Node.js (no `runtime` segment export) | Caller-session offered import kinds (`withImportsOperation`)                |
 | admin      | `/api/admin/data-tools/imports`                                | Node.js (no `runtime` segment export) | Caller-session list and start of imports (`withImportsOperation`)           |
 | admin      | `/api/admin/data-tools/remembered-mappings`                    | Node.js (no `runtime` segment export) | List, rename and retire remembered mappings (`withImportsOperation`)        |
@@ -471,11 +477,14 @@ a 4,000,000-byte file and at most 65,536 more bytes for multipart framing.
 | donor      | `/api/auth/other-sessions`                                     | Node.js (no `runtime` segment export) | Signs out the person's other sessions on the server                         |
 | donor      | `/api/auth/password`                                           | Node.js (no `runtime` segment export) | Core's password change and recovery save                                    |
 | donor      | `/api/auth/recovery`                                           | Node.js (no `runtime` segment export) | With the switch on, asks for a recovery link on the organization's name     |
+| donor      | `/api/auth/account-address`                                    | Node.js (no `runtime` segment export) | On the shared address, mails a person their donor account addresses         |
 | donor      | `/api/auth/registration`                                       | Node.js (no `runtime` segment export) | With the switch on, asks for a registration link with the address alone     |
 | donor      | `/auth/link/[selector]`                                        | Node.js (no `runtime` segment export) | The protected-action doorway (renders per request)                          |
 | donor      | `/auth/hand-off`                                               | Node.js (no `runtime` segment export) | Binds the website's entry Site on Core's donor name, anon client            |
 | donor      | `/api/auth/session`                                            | Node.js (no `runtime` segment export) | Signed-in user and own profile for the browser, no token                    |
 | donor      | `/api/auth/sign-in`                                            | Node.js (no `runtime` segment export) | Core's sign-in, with its limits                                             |
+| donor      | `/api/auth/sign-in-code`                                       | Node.js (no `runtime` segment export) | On an organization's donor address, signs in with the mailed code           |
+| donor      | `/api/auth/sign-in-link`                                       | Node.js (no `runtime` segment export) | On an organization's donor address, asks for the sign-in mail               |
 | donor      | `/api/auth/signout`                                            | Node.js (no `runtime` segment export) | Auth/session cleanup                                                        |
 | donor      | `/api/checkout/config`                                         | Node.js (no `runtime` segment export) | Giving config (`W8-R18`) or the state of one payment, service client        |
 | donor      | `/api/checkout/restart`                                        | Node.js (no `runtime` segment export) | Own stopped monthly gift, what the checkout suggests, service client        |
@@ -502,6 +511,7 @@ a 4,000,000-byte file and at most 65,536 more bytes for multipart framing.
 | donor      | `/api/donor/suspended/recurring/[groupId]/cancel`              | Node.js (no `runtime` segment export) | Own monthly gift stop, organization suspended, session client               |
 | donor      | `/api/health`                                                  | Node.js (no `runtime` segment export) | Shared release-health probe                                                 |
 | donor      | `/api/health/migrations`                                       | Node.js (no `runtime` segment export) | Migration-head check for the release job                                    |
+| donor      | `/api/mcp`                                                     | Node.js (no `runtime` segment export) | The agents’ endpoint, reads only; `404` while switched off                  |
 | donor      | `/api/media/[assetId]`                                         | Node.js (no `runtime` segment export) | Signed-in staff bounded media variant delivery                              |
 | donor      | `/api/monitoring`                                              | Node.js (no `runtime` segment export) | Error tunnel to the one configured Sentry project, at most 2 MiB            |
 | donor      | `/api/playwright-ready`                                        | Node.js (no `runtime` segment export) | DB-independent Playwright readiness probe                                   |
@@ -576,7 +586,7 @@ full inventory around long dynamic path names.
 | admin | `/api/admin/contribution-operations/parked`                  | Node.js (no `runtime` segment export) | Read and resolve parked provider payments                                                         |
 | admin | `/api/admin/contribution-operations/policy`                  | Node.js (no `runtime` segment export) | Read and set the approval policy                                                                  |
 | admin | `/api/admin/contribution-operations/posted-changes`          | Node.js (no `runtime` segment export) | Read, request or decide posted changes                                                            |
-| admin | `/api/admin/contribution-operations/posted-changes/preview`  | Node.js (no `runtime` segment export) | Preview how a refund or a new amount is shared over the gift lines                                |
+| admin | `/api/admin/contribution-operations/posted-changes/preview`  | Node.js (no `runtime` segment export) | Preview how an amount is shared over the gift lines, or what the donor will see                   |
 | admin | `/api/admin/contributions/[contributionId]/deductibility`    | Node.js (no `runtime` segment export) | Caller-token read of what the donor received, by gift line                                        |
 | admin | `/api/admin/contributions/[contributionId]/receipt-file`     | Node.js (no `runtime` segment export) | Staff receipt file state                                                                          |
 | admin | `/api/admin/contributions/[contributionId]/receipt-file/pdf` | Node.js (no `runtime` segment export) | Staff receipt file PDF download                                                                   |

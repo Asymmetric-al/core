@@ -1606,9 +1606,11 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
       {
         docKind = "page",
         hiddenPagePaths,
+        formSection,
       }: {
         docKind?: "page" | "navigation";
         hiddenPagePaths?: string[];
+        formSection?: number;
       } = {},
     ) => {
       render(
@@ -1630,6 +1632,7 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
             orgDefaultReach: "listed",
             latestVersionId: VER_ID,
             missingPagePaths,
+            formSection,
             hiddenPagePaths,
             linksToEmptyGivingList,
             head: null,
@@ -1644,6 +1647,22 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
         name: /Publish (?:page|navigation)/i,
       });
     };
+
+    it("keeps a page with a form in draft and gives staff a way back to the section", async () => {
+      const dialog = await openDialog(undefined, undefined, { formSection: 0 });
+      expect(
+        within(dialog).getByText(
+          /This page has a form that can't receive messages yet/,
+        ),
+      ).toBeTruthy();
+      expect(
+        within(dialog).getByRole("button", { name: "Go to form" }),
+      ).toBeTruthy();
+      expect(
+        within(dialog).getByRole("button", { name: "Publish now" }),
+      ).toHaveProperty("disabled", true);
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
 
     const publishes = async (dialog: HTMLElement) => {
       fetchMock.mockResolvedValueOnce(jsonResponse({ intentId: "x" }, 200));

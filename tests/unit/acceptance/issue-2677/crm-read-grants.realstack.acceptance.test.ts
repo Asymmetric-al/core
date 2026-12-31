@@ -32,7 +32,7 @@ const readColumns = {
   crm_table_tenant_defaults:
     "pinned_action_id schema_version settings table_id tenant_id",
   crm_table_named_views:
-    "id is_default name pinned_action_id profile_id schema_version settings table_id tenant_id",
+    "id is_default is_system name pinned_action_id position profile_id schema_version settings system_key table_id tenant_id updated_at view_type visibility",
   posted_gifts:
     "amount auto_posting_policy_version created_at currency donation_id entry_surface fee_cover_amount_cents gift_date gift_date_time_zone id import_batch_id is_anonymous legal_entity_id payment_account_binding_id posted_at posted_by_assignment_id posted_by_mode posted_by_user_id posting_kind receipt_eligibility receipt_ineligibility_reason recorded_outside_asym site_id source_code_id source_occurrence_key staged_gift_id tenant_id",
   donor_pledges:

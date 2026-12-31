@@ -15,8 +15,10 @@ import {
 import { z } from "zod";
 
 import { PATCH as editComment } from "../../../../packages/api/src/admin/comments/comment";
-import { GET as readGift } from "../../../../packages/api/src/admin/contribution-operations/route";
-import { relinkPOST as relinkGift } from "../../../../packages/api/src/admin/contributions/posting-commands";
+import {
+  GET as readGift,
+  POST as actOnGift,
+} from "../../../../packages/api/src/admin/contribution-operations/route";
 import { GET as readPerson } from "../../../../packages/api/src/admin/crm/detail";
 import { DELETE_NAMED_VIEW as deleteNamedView } from "../../../../packages/api/src/admin/crm/table-preferences/route";
 import { DELETE as deleteLocation } from "../../../../packages/api/src/admin/locations/index";
@@ -281,16 +283,20 @@ const ROUTES: RouteCase[] = [
     act: "relink a staged gift",
     kind: "staff",
     call: (target, send) =>
-      relinkGift(
-        send("POST", "/admin/contributions/relink", {
+      actOnGift(
+        send("POST", "/admin/contribution-operations/actions", {
+          contributionId: valueOf(target, "public.donations"),
           stagedGiftId: valueOf(target, "public.staged_gifts"),
-          donorId: valueOf(target, "public.donors"),
-          expectedUpdatedAt: valueOf(
+          actionType: "donor_relink",
+          sourceSurface: "contribution_hub",
+          expectedStagedGiftUpdatedAt: valueOf(
             target,
             "public.staged_gifts",
             "updated_at",
           ),
           reason: "Sweep",
+          confirmationToken: "sweep",
+          payload: { donorId: valueOf(target, "public.donors") },
         }),
       ),
   },

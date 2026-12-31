@@ -363,6 +363,10 @@ await build({
         repositoryRoot,
         "apps/admin/features/mission-control",
       ),
+      "@/lib/donor-display": path.resolve(
+        repositoryRoot,
+        "apps/donor/lib/donor-display.ts",
+      ),
       "@": path.resolve(repositoryRoot, "packages/ui"),
     },
     dedupe: ["react", "react-dom"],

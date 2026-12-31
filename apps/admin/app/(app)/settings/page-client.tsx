@@ -23,6 +23,7 @@ import {
   Landmark,
   LayoutTemplate,
   Mail,
+  Receipt,
   ShieldCheck,
   Users,
 } from "lucide-react";
@@ -106,6 +107,19 @@ const SECTIONS: { title: string; items: AdminDestination[] }[] = [
         href: "/settings/approval-policy",
         icon: ShieldCheck,
         requiredCapability: "contributions.manage_settings",
+      },
+    ],
+  },
+  {
+    title: "Money out",
+    items: [
+      {
+        title: "Expenses",
+        description:
+          "Whether missionaries can send expenses, from which day, and who reviews them.",
+        href: "/settings/expenses",
+        icon: Receipt,
+        requiredCapability: "expenses.manage_program",
       },
     ],
   },

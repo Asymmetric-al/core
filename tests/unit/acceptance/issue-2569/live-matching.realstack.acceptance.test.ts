@@ -34,7 +34,11 @@ import { codeOf } from "../issue-2557/real-world";
 import { household, setKind } from "../issue-570/harness";
 import { addPerson, countOf, liveWorld, mergeInto, row } from "./live-people";
 import type { LiveWorld, NewPerson } from "./live-people";
-import { describeMatchOwnerContract, idsIn } from "./match-owner-contract";
+import {
+  asItIsNow,
+  describeMatchOwnerContract,
+  idsIn,
+} from "./match-owner-contract";
 import { boundSources } from "./people";
 
 const ADMIN_URL = process.env.TENANT_GUARD_IT_ADMIN_DATABASE_URL ?? "";
@@ -180,7 +184,7 @@ describe.skipIf(!ADMIN_URL)("#2569 live matching on a real database", () => {
             record:
               recordId === undefined
                 ? undefined
-                : { id: recordId, revision: "r" },
+                : await asItIsNow(live.owner, live.tenant, recordId),
             separateFrom,
           },
         ],

@@ -17,9 +17,10 @@ import { GET as approvalPolicy } from "../../../../apps/admin/app/api/admin/cont
 import { GET as contributions } from "../../../../apps/admin/app/api/admin/contributions/route";
 import { GET as crmImports } from "../../../../apps/admin/app/api/admin/crm/imports/route";
 import { GET as crmNotes } from "../../../../apps/admin/app/api/admin/crm/notes/route";
-import { GET as crmRecords } from "../../../../apps/admin/app/api/admin/crm/records/route";
+import { GET as crmParties } from "../../../../apps/admin/app/api/admin/crm/parties/route";
 import { GET as crmRelationships } from "../../../../apps/admin/app/api/admin/crm/relationships/route";
 import { GET as crmReports } from "../../../../apps/admin/app/api/admin/crm/reports/route";
+import { GET as crmTasks } from "../../../../apps/admin/app/api/admin/crm/tasks/route";
 import { GET as fieldAccounts } from "../../../../apps/admin/app/api/admin/field-accounts/route";
 import { GET as locations } from "../../../../apps/admin/app/api/admin/locations/route";
 import { GET as careDashboard } from "../../../../apps/admin/app/api/admin/member-care/dashboard/route";
@@ -57,7 +58,12 @@ const SUPABASE = "https://example.supabase.co";
 type RouteRead = (request: NextRequest) => Promise<Response>;
 
 const PAGE_READS = {
-  "/crm": crmRecords,
+  "/crm": crmParties,
+  "/crm/people": crmParties,
+  "/crm/churches": crmParties,
+  "/crm/organizations": crmParties,
+  "/crm/households": crmParties,
+  "/crm/tasks": crmTasks,
   "/crm/notes": crmNotes,
   "/crm/relationships": crmRelationships,
   "/crm/imports": crmImports,

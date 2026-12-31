@@ -16,7 +16,10 @@ import {
   vi,
 } from "vitest";
 import { z } from "zod";
-import { buildContributionActionAvailability } from "../../../../../packages/api/src/admin/contribution-operations/action-availability";
+import {
+  buildContributionActionAvailability,
+  receiptAvailability,
+} from "../../../../../packages/api/src/admin/contribution-operations/action-availability";
 import { buildContributionDetail } from "../../../../../packages/api/src/admin/contribution-operations/detail-read-model";
 import { buildInlineContributionActions } from "../../../../../packages/api/src/admin/contribution-operations/inline-actions";
 import { POST } from "../../../../../packages/api/src/admin/contribution-operations/route";
@@ -557,7 +560,6 @@ function buildTestDetail(options: {
       ? {
           id: STAGED_GIFT_ID,
           status: options.stagedStatus,
-          receiptStatus: "pending",
           crmPostStatus: null,
           reviewReason: null,
           twentyRecordId: null,
@@ -923,11 +925,14 @@ describe("WP8b PR 2b R1: posted line-based gifts refuse refunds and corrections 
       ALL_CAPABILITIES,
     );
 
-    const postedReceipt = postedProjected.actionAvailability.find(
-      (entry) => entry.actionType === "resend_receipt",
-    );
-
-    expect(postedReceipt?.available).toBe(true);
+    expect(postedProjected.stagedGift?.status).toBe("posted");
+    expect(
+      receiptAvailability(
+        { id: "staged-1", status: "posted", receiptStatus: "pending" },
+        postedProjected.effective.paymentStatus,
+        true,
+      ).available,
+    ).toBe(true);
 
     const { resendCalls, adminCalls } = stubContributionSession({
       intakeFormat: "line_based",

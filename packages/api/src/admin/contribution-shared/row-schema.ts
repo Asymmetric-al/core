@@ -15,6 +15,7 @@ export const sharedContributionReceiptStatusSchema = z.enum([
   "pending",
   "failed",
   "not_sent",
+  "unavailable",
 ]);
 
 export const sharedContributionCrmPostStatusSchema = z.enum([

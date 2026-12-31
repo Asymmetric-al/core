@@ -1,5 +1,8 @@
 // @vitest-environment jsdom
 
+import { StudioStarterFamilies } from "../../../../apps/admin/src/cms-ui/web-studio/flows/studio-templates";
+import { PAGE_FAMILIES } from "../../../../apps/admin/src/cms/page-family";
+
 import {
   act,
   cleanup,
@@ -188,7 +191,9 @@ function renderFlow() {
         <PathnameContext.Provider value="/web-studio/new">
           <SearchParamsContext.Provider value={adapter.searchParams}>
             <RouterAdapterContext.Provider value={adapter}>
-              <StandardPageFromTemplateView />
+              <StudioStarterFamilies families={PAGE_FAMILIES}>
+                <StandardPageFromTemplateView />
+              </StudioStarterFamilies>
             </RouterAdapterContext.Provider>
           </SearchParamsContext.Provider>
         </PathnameContext.Provider>
@@ -250,6 +255,7 @@ describe("the one create flow (D-18: WP6 part 2b folds the giving, project and u
     expect(url).toBe("/api/cms/web-studio/create-from-template");
     expect(init.credentials).toBe("include");
     expect(JSON.parse(z.string().parse(init.body))).toEqual({
+      family: "standard",
       starterKey: "standard",
       site: SITE,
       title: "Quarterly update",

@@ -57,7 +57,9 @@ payload.config = await buildConfig({
   editor: lexicalEditor(),
   collections: [
     Pages,
-    ...["media", "navigation", "site-presentations", "tenants"].map(labelled),
+    ...["forms", "media", "navigation", "site-presentations", "tenants"].map(
+      labelled,
+    ),
   ],
 });
 

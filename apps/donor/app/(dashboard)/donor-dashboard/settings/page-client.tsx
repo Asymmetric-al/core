@@ -1077,7 +1077,7 @@ function EmailPrivacyTab() {
   );
 }
 
-function SecurityTab() {
+function SecurityTab({ setPassword }: { setPassword: React.ReactNode }) {
   return (
     <motion.div
       initial={{ opacity: 0, y: 10 }}
@@ -1094,6 +1094,7 @@ function SecurityTab() {
         title="Password"
         description="Enter your current password to choose a new one."
       >
+        {setPassword}
         <ChangePasswordForm />
       </SettingsCard>
       <SettingsCard
@@ -1106,7 +1107,11 @@ function SecurityTab() {
   );
 }
 
-export default function DonorSettingsPage() {
+export default function DonorSettingsPage({
+  setPassword = null,
+}: {
+  setPassword?: React.ReactNode;
+}) {
   const [activeTab, setActiveTab] = useState<TabId>("profile");
   // Route VT owns the entrance when active; only animate on plain mounts.
   const withinRouteVt = useWithinViewTransitionRouteLayer();
@@ -1151,7 +1156,9 @@ export default function DonorSettingsPage() {
             <EmailPrivacyTab />
           </TabsContent>
           <TabsContent value="security">
-            {activeTab === "security" && <SecurityTab />}
+            {activeTab === "security" && (
+              <SecurityTab setPassword={setPassword} />
+            )}
           </TabsContent>
         </SettingsRetryProvider>
       </SettingsLayout>

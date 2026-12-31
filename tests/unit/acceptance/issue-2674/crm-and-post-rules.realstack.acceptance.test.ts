@@ -352,7 +352,8 @@ describe.skipIf(!ADMIN_URL)(
           ],
           [CANDIDATES, candidate, "accepted 1"],
           [CANDIDATES, { ...candidate, confidence: "low" }, "accepted 1"],
-          ...["exact", "high", "none"].map(
+          [CANDIDATES, { ...candidate, confidence: "high" }, "accepted 1"],
+          ...["exact", "none"].map(
             (confidence) =>
               [
                 CANDIDATES,

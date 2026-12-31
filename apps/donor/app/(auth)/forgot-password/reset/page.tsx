@@ -3,6 +3,8 @@ import { ResetPasswordScreen } from "@asym/ui/components/auth/ResetPasswordScree
 
 import type { Metadata } from "next";
 
+import { readRequestOrganization } from "@/lib/auth/address-organization";
+import { MAILBOX_PROOFS } from "@/lib/auth/mailbox-proofs";
 import { hostLeafMetadata } from "@/lib/core-metadata";
 
 export async function generateMetadata(): Promise<Metadata> {
@@ -14,7 +16,17 @@ export async function generateMetadata(): Promise<Metadata> {
 
 // Streams behind `loading.tsx`: the recovery session is read per request.
 export default async function ResetPasswordPage() {
-  const recovery = await readPasswordRecovery();
+  const organization = await readRequestOrganization();
 
-  return <ResetPasswordScreen appId="donor" recovery={recovery} />;
+  const recovery = await readPasswordRecovery(
+    organization === null ? undefined : MAILBOX_PROOFS,
+  );
+
+  return (
+    <ResetPasswordScreen
+      appId="donor"
+      recovery={recovery}
+      organization={organization}
+    />
+  );
 }

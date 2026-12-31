@@ -91,7 +91,16 @@ describe.skipIf(![url, database, service].every(Boolean))(
     const reportIn = (said: unknown) =>
       inOrder(readRow(readRow(said).answer).report);
 
-    it("answers the agent what Anna's page shows her", async () => {
+    const withoutNames = (said: unknown) =>
+      z
+        .json()
+        .parse(
+          JSON.parse(JSON.stringify(said), (field, value: unknown) =>
+            field === "name" ? undefined : value,
+          ),
+        );
+
+    it("answers the agent what Anna's page shows her, without the names people type", async () => {
       const report = await annas(() => annasReport(db, world, [null, null]));
       const gaps = await annas(() => annasGaps(db, world, LAST_MONTH));
 
@@ -108,7 +117,9 @@ describe.skipIf(![url, database, service].every(Boolean))(
         });
       }
 
-      expect(reportIn(answer)).toEqual(reportIn(expected));
+      expect(JSON.stringify(expected)).toContain('"name":"Bank account"');
+      expect(JSON.stringify(answer)).not.toContain('"name"');
+      expect(reportIn(answer)).toEqual(reportIn(withoutNames(expected)));
       await expect(
         server.readReportGapsForAgent(request(), { lastMonth: LAST_MONTH }),
       ).resolves.toEqual(

@@ -15,6 +15,7 @@ import {
   verifiedOperator,
 } from "../issue-2681/eve-human-commands-harness";
 import type { Caller } from "../issue-2681/eve-human-commands-harness";
+import { attempt } from "../issue-2681/wp8a-p2r1a-harness";
 import {
   GOVERNANCE_ROW,
   asService,
@@ -68,7 +69,7 @@ describe.skipIf(!ADMIN_URL)(
 
     function steps(who: Caller) {
       const call = async (sql: string, params: unknown[], audit: string) => {
-        const answer = await asService(
+        const answer = await attempt(
           db,
           `SELECT public.${sql}, $${params.length + 1}::uuid, $${params.length + 2}, $${params.length + 3}::uuid,
                   'admin', $${params.length + 4}::uuid, 'authenticated_admin', $${params.length + 2}) AS r`,
@@ -734,7 +735,7 @@ describe.skipIf(!ADMIN_URL)(
         );
       }));
 
-    it("the service role reads model policies and writes them and their overrides only through the steps, and an AI settings grant names one permission", () =>
+    it("the service role reads model policies and cannot write tables or call legacy model-policy functions directly, and an AI settings grant names one permission", () =>
       inTx(db, async () => {
         const { who, draft } = await world();
         const id = readText(await draft());
@@ -753,6 +754,21 @@ describe.skipIf(!ADMIN_URL)(
             code: "42501",
           });
         }
+
+        await expect(
+          asService(
+            db,
+            `SELECT public.create_eve_model_policy_draft($1::jsonb, $2, $3::uuid, $4, $5::uuid, 'admin', $6::uuid, 'authenticated_admin', $4)`,
+            [
+              JSON.stringify(POLICY),
+              HASH,
+              randomUUID(),
+              who.user,
+              who.user,
+              who.tenant,
+            ],
+          ),
+        ).resolves.toMatchObject({ code: "42501" });
 
         await expect(
           tableWrites(db).insert("eve_ai_settings_grants", {

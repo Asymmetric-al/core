@@ -60,6 +60,7 @@ const document = z.looseObject({
       donation_id: z.string().nullable(),
       id: z.string().optional(),
       is_posted: z.boolean().optional(),
+      is_anonymous: z.boolean().optional(),
       posted_cents: z.number().optional(),
       current_cents: z.number().optional(),
     }),
@@ -208,6 +209,7 @@ describe.skipIf(!ADMIN_URL)(
             .map((gift) =>
               gift.posted ? (gift.donation ?? gift.id) : gift.id,
             ),
+          anonymity: ordered.slice(0, limit).map((gift) => gift.anonymous),
           truncated: gifts.length > limit,
           last:
             lines
@@ -238,6 +240,7 @@ describe.skipIf(!ADMIN_URL)(
 
       const answered = (record: PersonRecord) => ({
         ids: giftIds(record),
+        anonymity: record.gifts.map((gift) => gift.is_anonymous),
         truncated: record.gifts_truncated,
         last: record.last_gift_on,
         lifetime: sumBy(
@@ -402,6 +405,14 @@ describe.skipIf(!ADMIN_URL)(
           const seen = await open(db, finance, giver.id);
 
           expect(giftIds(seen)).toHaveLength(5);
+
+          const anonymous = seen.gifts.flatMap((gift) =>
+            gift.is_anonymous ? [gift.donation_id ?? gift.id] : [],
+          );
+
+          expect(new Set(anonymous)).toEqual(
+            new Set([waiting.donation, posted.donation, imported]),
+          );
           expect(giftIds(seen)).toEqual(
             expect.arrayContaining([
               waiting.donation,
@@ -439,6 +450,13 @@ describe.skipIf(!ADMIN_URL)(
           const record = await open(db, development, giver);
 
           expect(giftIds(record)).toEqual([shown]);
+          expect(record.gifts[0]?.is_anonymous).toBe(false);
+          const all = await open(db, finance, giver);
+
+          expect(all.gifts).toMatchObject([
+            { id: shown, is_anonymous: false },
+            { id: hidden, is_anonymous: true },
+          ]);
           expect(record.by_currency).toEqual([
             { currency: "usd", lifetime_cents: 800, unlisted_cents: 0 },
           ]);

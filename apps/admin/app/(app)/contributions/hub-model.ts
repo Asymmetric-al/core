@@ -324,6 +324,10 @@ function bulkReceiptSkipReason(row: Contribution): string | null {
     return block?.blockedReason ?? null;
   }
 
+  if (row.receiptState.state === "unavailable") {
+    return "Delivery unavailable. Open the gift to review its receipt before sending.";
+  }
+
   const action = receiptDeliveryAction(row.receiptState);
 
   if (!action.blocked) {

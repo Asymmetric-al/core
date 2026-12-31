@@ -9,6 +9,7 @@ import {
   vi,
 } from "vitest";
 import { z } from "zod";
+import { issuanceLimitKeys } from "../../../packages/api/src/auth/issuance-keys";
 import { POST } from "../../../packages/api/src/auth/password";
 import { SignInLimitsUnavailableError } from "../../../packages/api/src/identity/sign-in-limits";
 import { stubSupabasePublicEnv } from "../helpers/supabase-public-env";
@@ -168,7 +169,7 @@ function jwt(
 }
 
 function withSession(
-  method: "password" | "recovery",
+  method: "password" | "recovery" | "otp",
   ageSeconds = 60,
   signature?: string,
 ) {
@@ -655,6 +656,35 @@ describe("Core's password route (AL-2671 N4 PR 1)", () => {
         (call) => passwordBody.parse(JSON.parse(call.body)).password,
       ),
     ).toEqual([NEXT]);
+  });
+
+  it("saves a first password after a sign-in by mail on an organization's address, inside the same window and nowhere else (AL-2671 FR-59)", async () => {
+    vi.stubEnv("DONOR_ACCOUNT_ZONE", "donor.asymmetric.al");
+
+    const tenant = "1f1e2d3c-4b5a-4968-8776-655443322110";
+
+    const here = {
+      "x-asym-account-tenant": tenant,
+      "x-forwarded-for": "198.51.100.9",
+    };
+
+    withSession("otp");
+    expect((await change({ newPassword: NEXT })).status).toBe(403);
+
+    withSession("otp", 2 * 60 * 60);
+    expect((await change({ newPassword: NEXT }, here)).status).toBe(403);
+    expect(updates()).toEqual([]);
+
+    withSession("otp", 60);
+    expect((await change({ newPassword: NEXT }, here)).status).toBe(200);
+    expect(updates()).toHaveLength(1);
+    expect(fixture.clear).toHaveBeenCalledWith(
+      issuanceLimitKeys(tenant, USER.email, "")[0],
+    );
+
+    withSession("otp", 60);
+    expect((await change({ newPassword: NEXT }, here)).status).toBe(403);
+    expect(updates()).toHaveLength(1);
   });
 
   it("refuses a short new password, and gives Core's words, not the provider's, when the provider refuses one", async () => {

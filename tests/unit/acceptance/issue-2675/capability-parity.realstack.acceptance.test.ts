@@ -76,6 +76,11 @@ const ASSIGNMENTS: {
 
 /** Plan 5.4: each new capability and its default holders. */
 const NEW_CAPABILITIES = {
+  "contributions.approve_corrections": (s) =>
+    s.staffRole === "finance" || s.isTenantAdmin,
+  "contributions.run_refunds": (s) =>
+    s.staffRole === "finance" || s.isTenantAdmin,
+  "contributions.use_provider_actions": (s) => s.isTenantAdmin,
   "people.manage_members": (s) => s.isTenantAdmin,
   "people.erase": (s) => s.isTenantAdmin,
   "sites.manage": (s) => s.isTenantAdmin,
@@ -104,6 +109,11 @@ const NEW_CAPABILITIES = {
   "field_accounts.manage_assignments": (s) =>
     s.staffRole === "finance" || s.isTenantAdmin,
   "field_accounts.manage_people": (s) => s.staffRole === "finance",
+  "expenses.activate_program": (s) => s.staffRole === "finance",
+  "expenses.assign_reviewer": (s) => s.staffRole === "finance",
+  "expenses.cancel_program": (s) => s.staffRole === "finance",
+  "expenses.manage_program": (s) => s.staffRole === "finance",
+  "expenses.review": (s) => s.staffRole === "finance",
   "field_accounts.view_own": (s) => s.role === "missionary",
 } satisfies Record<
   string,

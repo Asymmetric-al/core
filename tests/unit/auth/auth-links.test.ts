@@ -21,7 +21,7 @@ const TOKEN_HASH =
 const USER_ID = "4a1d2c3b-5e6f-4a7b-8c9d-0e1f2a3b4c5d";
 
 const generateBody = z.object({
-  type: z.enum(["recovery", "signup"]),
+  type: z.enum(["recovery", "signup", "magiclink"]),
   email: z.string(),
   password: z.string().optional(),
 });
@@ -139,6 +139,7 @@ describe("AL-2671 N4 2a: the Auth module, the one holder of the provider's secre
       userId: USER_ID,
       email: "known@example.test",
       tokenHash: TOKEN_HASH,
+      verificationType: "recovery",
     });
     expect(calls).toHaveLength(1);
     const [call] = calls;
@@ -241,6 +242,7 @@ describe("AL-2671 N4 2a: the Auth module, the one holder of the provider's secre
         userId: USER_ID,
         email: "new@example.test",
         tokenHash: TOKEN_HASH,
+        verificationType: "signup",
       });
     }
 
@@ -268,6 +270,43 @@ describe("AL-2671 N4 2a: the Auth module, the one holder of the provider's secre
         expect(line).not.toContain(body.password);
       }
     }
+  });
+
+  it("asks for a sign-in token with the address alone, and redeems it as the provider says (AL-2671 FR-59)", async () => {
+    for (const verificationType of ["magiclink", "signup"] as const) {
+      const calls = stubProvider(() =>
+        json(200, {
+          id: USER_ID,
+          email: "known@example.test",
+          hashed_token: TOKEN_HASH,
+          verification_type: verificationType,
+        }),
+      );
+
+      await expect(
+        links.generateProviderToken("magiclink", "known@example.test", VISITOR),
+      ).resolves.toEqual({
+        userId: USER_ID,
+        email: "known@example.test",
+        tokenHash: TOKEN_HASH,
+        verificationType,
+      });
+      expect(calls[0]?.body).toEqual({
+        type: "magiclink",
+        email: "known@example.test",
+      });
+    }
+  });
+
+  it("tells a provider that has too much to do from one that is down (AL-2671 FR-59)", async () => {
+    stubProvider(() => json(429, { error_code: "over_request_rate_limit" }));
+    await expect(
+      links.redeemProviderToken("magiclink", TOKEN_HASH, VISITOR),
+    ).resolves.toBe("busy");
+    stubProvider(() => json(502, {}));
+    await expect(
+      links.redeemProviderToken("magiclink", TOKEN_HASH, VISITOR),
+    ).resolves.toBe("unavailable");
   });
 
   it("sends no password with a recovery token, and redeems a sign-up token hash as a sign-up (N4 2b)", async () => {
@@ -500,6 +539,16 @@ describe("AL-2671 N4 2c (rulings D2 and D3): the one address update", () => {
     await expect(
       links.setLoginAddress(USER_ID, "next@example.test"),
     ).resolves.toBe("taken");
+    stubProvider(() =>
+      json(500, {
+        code: "23505",
+        message:
+          'duplicate key value violates unique constraint "users_email_partial_key"',
+      }),
+    );
+    await expect(
+      links.setLoginAddress(USER_ID, "next@example.test"),
+    ).resolves.toBe("taken");
     stubProvider(() => json(400, { error_code: "validation_failed" }));
     await expect(
       links.setLoginAddress(USER_ID, "next@example.test"),
@@ -507,6 +556,7 @@ describe("AL-2671 N4 2c (rulings D2 and D3): the one address update", () => {
 
     for (const answer of [
       json(503, {}),
+      json(500, { code: "57014", message: "canceling statement" }),
       json(401, { message: "Invalid API key" }),
       json(200, { id: USER_ID, email: "old@example.test" }),
       json(200, { id: "another", email: "next@example.test" }),

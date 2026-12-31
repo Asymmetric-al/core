@@ -224,7 +224,7 @@
       "slug": "platform-api",
       "name": "Platform API, Webhooks & Connector Framework",
       "startingDependencies": "1, 3, 4, 6",
-      "status": "roadmap scope adopted; phase grooming/qualification required"
+      "status": "`PRD exists` ([specification](phase-31-platform-api.md), [#4227](https://github.com/Asymmetric-al/core/issues/4227); D1\u2013D24 founder-ratified 2026-12-31; [OpenSpec](../../../openspec/changes/add-platform-api/proposal.md); tickets [#4230](https://github.com/Asymmetric-al/core/issues/4230)\u2013[#4324](https://github.com/Asymmetric-al/core/issues/4324) published and dependency-governed; D7 holds ministry-brought programs until a watched ministry job; implementation, source qualification and activation pending)"
     },
     {
       "phase": 32,

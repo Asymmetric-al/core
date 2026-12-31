@@ -14,6 +14,7 @@ before editing.
 | `email`       | Email rendering and Resend delivery (`README.md`)                                                                                                                                                             |
 | `eve-runtime` | Product Eve agent runtime (`AGENTS.md`)                                                                                                                                                                       |
 | `lib`         | Cross-app utilities and hooks                                                                                                                                                                                 |
+| `cli`         | The `asym` command line for agents, over the agents' endpoint. No app imports it                                                                                                                              |
 | `config`      | Shared site, navigation and studio configuration                                                                                                                                                              |
 | `missionary`  | Missionary workspace components used by `apps/missionary` (`apps/admin` declares the dependency but imports nothing from it)                                                                                  |
 

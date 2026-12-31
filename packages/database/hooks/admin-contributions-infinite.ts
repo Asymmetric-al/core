@@ -72,7 +72,7 @@ export interface ContributionGridRow {
   missionaryId: string | null;
   missionaryName: string | null;
   campaignId: string | null;
-  receiptStatus: "sent" | "pending" | "failed" | "not_sent";
+  receiptStatus: "sent" | "pending" | "failed" | "not_sent" | "unavailable";
   receiptSent: boolean;
   receiptSentAt: string | null;
   annualStatementEligible: boolean;
@@ -132,7 +132,13 @@ export const adminContributionRowSchema = z.object({
   missionaryId: z.string().nullable(),
   missionaryName: z.string().nullable(),
   campaignId: z.string().nullable(),
-  receiptStatus: z.enum(["sent", "pending", "failed", "not_sent"]),
+  receiptStatus: z.enum([
+    "sent",
+    "pending",
+    "failed",
+    "not_sent",
+    "unavailable",
+  ]),
   receiptSent: z.boolean(),
   receiptSentAt: z.string().nullable(),
   annualStatementEligible: z.boolean(),

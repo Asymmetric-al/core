@@ -1,5 +1,13 @@
 import { isText } from "../../../../../packages/auth/guards";
-import { assert, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 import { createGivingConfigHandler } from "../../../../../packages/api/src/donate/guest/config-handler";
 import type { GivingConfigDeps } from "../../../../../packages/api/src/donate/guest/config-handler";
@@ -23,6 +31,16 @@ const ACTOR = {
   user_id: "77777777-7777-4777-8777-777777777777",
   email: "dana@example.test",
   email_confirmed: true,
+};
+
+const NAME_SETTING_CALL = {
+  fn: "signed_in_giver_starts_unnamed",
+  step: undefined,
+  args: {
+    p_fund_id: FUND,
+    p_missionary_id: null,
+    p_user_id: ACTOR.user_id,
+  },
 };
 
 type Answer = {
@@ -95,13 +113,19 @@ function intakeBody(overrides: Record<string, Json | undefined> = {}) {
   };
 }
 
-function post(host: string, path: string, payload: unknown) {
+function post(
+  host: string,
+  path: string,
+  payload: unknown,
+  facts: Record<string, string> = {},
+) {
   return new Request(`https://${host}${path}`, {
     method: "POST",
     headers: {
       host,
       "content-type": "application/json",
       "x-forwarded-for": "198.51.100.4",
+      ...facts,
     },
     body: JSON.stringify(payload),
   });
@@ -562,15 +586,7 @@ describe("AL-2671 N5 part 2 PR 2: a signed-in gift on Core enters by its designa
         nameStart: "unread",
       });
       expect(t.calls).toHaveLength(2);
-      expect(t.calls[1]).toEqual({
-        fn: "signed_in_giver_starts_unnamed",
-        step: undefined,
-        args: {
-          p_fund_id: FUND,
-          p_missionary_id: null,
-          p_user_id: ACTOR.user_id,
-        },
-      });
+      expect(t.calls[1]).toEqual(NAME_SETTING_CALL);
       expect(t.calls[0]).toMatchObject({
         fn: "signed_in_gift_for_fund",
         step: "config",
@@ -921,5 +937,98 @@ describe("AL-2671 N5 part 2 PR 2: a signed-in gift on Core enters by its designa
         "needsLegalName",
       );
     });
+  });
+});
+
+describe("a signed-in gift on an organization's own donor address", () => {
+  const OWN = "hope.donor.asymmetric.al";
+  const HERE = "88888888-8888-4888-8888-888888888888";
+  const facts = { "x-asym-account-tenant": HERE };
+
+  const asked = (surface: "donate" | "config", held = facts) =>
+    surface === "donate"
+      ? post(OWN, "/api/donate", intakeBody(), held)
+      : post(
+          OWN,
+          "/api/checkout/config",
+          { surface: "donor_account", targets: [{ fundId: FUND }] },
+          held,
+        );
+
+  const organizationsOf = (calls: Call[]) =>
+    calls.map(
+      ({ step, args }) =>
+        `${step}:${JSON.stringify(configRequest.parse(args).p_request.account_organization)}`,
+    );
+
+  beforeEach(() => {
+    vi.stubEnv("DONOR_ACCOUNT_ZONE", "donor.asymmetric.al");
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it("names the address's organization in every step", async () => {
+    const t = intake(SIGNED_IN_FLOW, ACTOR);
+    expect((await t.handler(asked("donate"))).status).toBe(200);
+    expect(organizationsOf(t.calls)).toEqual([
+      `limit:"${HERE}"`,
+      `check:"${HERE}"`,
+      `checked_begin:"${HERE}"`,
+    ]);
+
+    const c = config(
+      {
+        config: refused("42501", "donor_assignment_required"),
+        guest_way: ok({ way_back_host: ORGANIZATION }),
+      },
+      ACTOR,
+    );
+
+    expect((await c.handler(asked("config"))).status).toBe(403);
+
+    const fundStep = (step: "config" | "guest_way") => ({
+      fn: "signed_in_gift_for_fund",
+      step,
+      args: { p_fund_id: FUND, p_request: { account_organization: HERE } },
+    });
+
+    expect(c.calls).toMatchObject([
+      fundStep("config"),
+      NAME_SETTING_CALL,
+      fundStep("guest_way"),
+    ]);
+  });
+
+  it("passes on the refusal of another organization's gift as that of an unknown one", async () => {
+    const unknown = refused("22023", "target_not_found");
+    const t = intake({ limit: unknown }, ACTOR);
+    const gift = await t.handler(asked("donate"));
+    expect(gift.status).toBe(400);
+    await expect(gift.json()).resolves.toEqual({ error: "target_not_found" });
+
+    const c = config({ config: unknown }, ACTOR);
+    const shown = await c.handler(asked("config"));
+    expect(shown.status).toBe(503);
+    await expect(shown.json()).resolves.toEqual({
+      error: "giving_unavailable",
+    });
+  });
+
+  it("names no organization when the fact is damaged, so that nothing matches", async () => {
+    const t = intake(SIGNED_IN_FLOW, ACTOR);
+    await t.handler(asked("donate", { "x-asym-account-tenant": "x" }));
+    expect(organizationsOf(t.calls)[0]).toBe("limit:null");
+  });
+
+  it("sends exactly what it sent before while no zone is set", async () => {
+    vi.stubEnv("DONOR_ACCOUNT_ZONE", undefined);
+    const forged = intake(SIGNED_IN_FLOW, ACTOR);
+    const plain = intake(SIGNED_IN_FLOW, ACTOR);
+    await forged.handler(post(CORE, "/api/donate", intakeBody(), facts));
+    await plain.handler(post(CORE, "/api/donate", intakeBody()));
+    expect(forged.calls).toEqual(plain.calls);
+    expect(JSON.stringify(plain.calls)).not.toContain("account_organization");
   });
 });

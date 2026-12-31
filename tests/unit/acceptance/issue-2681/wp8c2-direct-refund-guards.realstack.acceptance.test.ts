@@ -69,7 +69,7 @@ describe.skipIf(!ADMIN_URL)(
     async function posted() {
       const { A } = await seedTwoTenants(db);
       const admin = await staff(db, A, "admin");
-      const finance = await staff(db, A, "finance");
+      const development = await staff(db, A, "development");
       await role(db, null);
       await db.query(
         "UPDATE public.legal_entities SET tax_id='99-0011223' WHERE id=$1",
@@ -110,7 +110,7 @@ describe.skipIf(!ADMIN_URL)(
         [A.tenant],
       );
 
-      return { A, admin, finance, intake, pi, gift };
+      return { A, admin, development, intake, pi, gift };
     }
 
     type Posted = Awaited<ReturnType<typeof posted>>;
@@ -249,30 +249,29 @@ describe.skipIf(!ADMIN_URL)(
       );
     }
 
-    it("a finance member without contributions.run_refunds is refused by request_gift_refund and by the refund item, under no_approval_required, with nothing reserved or queued (plan:1146)", () =>
+    it("a development member without contributions.run_refunds is refused by request_gift_refund and by the refund item, under no_approval_required, with nothing reserved or queued (plan:1146)", () =>
       inTx(db, async () => {
         const f = await posted();
         expect((await setPolicy(f.admin, "no_approval_required")).ok).toBe(
           true,
         );
-        const caps = await capabilities(f.finance);
+        const caps = await capabilities(f.development);
         expect(caps).toEqual(
           expect.arrayContaining([
             "admin.gifts.manage",
             "contributions.request_corrections",
-            "contributions.apply_corrections",
           ]),
         );
         expect(caps).not.toContain("contributions.run_refunds");
 
-        const direct = await requestRefund(f.finance, f.gift, 1000);
+        const direct = await requestRefund(f.development, f.gift, 1000);
         expect({ ok: direct.ok, code: direct.code }).toEqual({
           ok: false,
           code: "42501",
         });
         await expect(refundWrites(f)).resolves.toEqual(nothingWritten);
 
-        const item = await applyRefundItem(f.finance, f, 1000);
+        const item = await applyRefundItem(f.development, f, 1000);
         expect({ ok: item.ok, code: item.code }).toEqual({
           ok: false,
           code: "42501",
