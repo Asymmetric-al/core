@@ -97,6 +97,7 @@ export {
 } from "./gift-state";
 
 export {
+  sharedDisputeExcessText,
   sharedDisputeLabel,
   sharedGiftDatePhrase,
   sharedGiftDateText,

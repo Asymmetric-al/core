@@ -9,6 +9,7 @@ export interface SharedGiftDisputeSource {
   donation_id: string;
   status: string;
   amount_cents: number;
+  gift_cents: number;
   reserved_cents: number;
   currency: string;
 }
@@ -26,17 +27,24 @@ export function summarizeSharedGiftDisputes(
       continue;
     }
 
-    const amountCents =
-      state === "open" ? row.reserved_cents : row.amount_cents;
+    const before = current?.state === state ? current : null;
+    const ofGift = state === "open" ? row.reserved_cents : row.gift_cents;
+    const amountCents = (before?.amountCents ?? 0) + ofGift;
 
-    disputes.set(row.donation_id, {
+    const disputedCents =
+      (before?.disputedCents ?? before?.amountCents ?? 0) + row.amount_cents;
+
+    const summary: SharedContributionDispute = {
       state,
-      amountCents:
-        current?.state === state
-          ? current.amountCents + amountCents
-          : amountCents,
+      amountCents,
       currencyCode: row.currency.toUpperCase(),
-    });
+    };
+
+    if (disputedCents > amountCents) {
+      summary.disputedCents = disputedCents;
+    }
+
+    disputes.set(row.donation_id, summary);
   }
 
   return disputes;
@@ -58,7 +66,9 @@ export async function loadSharedGiftDisputes(
     chunks.map(async (chunk) => {
       const { data, error } = await client
         .from("gift_disputes")
-        .select("donation_id, status, amount_cents, reserved_cents, currency")
+        .select(
+          "donation_id, status, amount_cents, gift_cents, reserved_cents, currency",
+        )
         .eq("tenant_id", tenantId)
         .in("donation_id", chunk)
         .in("status", ["open", "lost"]);

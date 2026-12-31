@@ -426,8 +426,8 @@ describe.skipIf(!ADMIN_URL)(
       ["refund", { status: "failed", currency: "eur" }, "succeeded", 4000],
       ["refund", { status: "failed", currency: "eur" }, "succeeded", 100],
       ["refund", { status: "canceled", currency: "eur" }, "pending", 4000],
-      ["dispute", { status: "won", amount: 12_000 }, "needs_response", 2500],
-      ["dispute", { status: "won", amount: 12_000 }, "lost", 100],
+      ["dispute", { status: "won", currency: "eur" }, "needs_response", 2500],
+      ["dispute", { status: "won", currency: "eur" }, "lost", 100],
       [
         "dispute",
         { status: "warning_closed", currency: "eur" },

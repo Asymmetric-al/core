@@ -127,6 +127,7 @@ const personRecordSchema = z.object({
       donation_id: z.string(),
       status: z.string(),
       amount_cents: z.int(),
+      gift_cents: z.int(),
       reserved_cents: z.int(),
       currency: z.string(),
     }),

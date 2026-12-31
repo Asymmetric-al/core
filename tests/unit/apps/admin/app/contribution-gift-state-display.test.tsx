@@ -218,6 +218,27 @@ describe.each(SURFACES)("a gift's state on the %s (FR-68)", (surface) => {
     expect(view.getByText("Completed")).toBeTruthy();
   });
 
+  it("says how much of a dispute is above the gift", () => {
+    const view = within(
+      show(surface, {
+        ...POSTED,
+        dispute: {
+          state: "open",
+          amountCents: 6300,
+          disputedCents: 10_300,
+          currencyCode: "USD",
+        },
+      }),
+    );
+
+    expect(view.getByText("Dispute open · $63.00 held")).toBeTruthy();
+    expect(
+      view.getByText(
+        "$103.00 disputed, $63.00 of it from this gift. The remaining $40.00 exceeded the gift balance when each dispute opened.",
+      ),
+    ).toBeTruthy();
+  });
+
   it("says nothing about disputes when the server sent none", () => {
     const view = within(show(surface, POSTED));
 

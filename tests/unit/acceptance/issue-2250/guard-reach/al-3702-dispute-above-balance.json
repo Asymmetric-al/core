@@ -1,0 +1,14 @@
+{
+  "reasons": [
+    "AL-3702 (20270357366761): Giving records a dispute above what is left of its gift and keeps each step of a dispute. The guard gains UPDATE of gift_cents on public.gift_disputes, and SELECT and INSERT on private.gift_dispute_steps behind a tenant_guard_isolation policy; triggers refuse to change or remove a step. The reducer asks postgres-owned private functions how a step was shared by gift line, on which day the provider made the dispute, and how to say an amount above the gift in the follow-up task. They run as their caller, except private.minor_units_text, which reads only the list of currencies, and private.gift_dispute_first_day, which finds the messages of one dispute by their index and refuses an organization other than the one entered. Only private.record_gift_dispute_step writes: one step."
+  ],
+  "entries": [
+    "private.dispute_excess_note(public.gift_disputes) EXECUTE",
+    "private.gift_dispute_entry_shares(uuid,uuid,text,text) EXECUTE",
+    "private.gift_dispute_first_day(public.gift_disputes) EXECUTE",
+    "private.lost_excess_note(uuid,uuid) EXECUTE",
+    "private.minor_units_text(bigint,text) EXECUTE",
+    "private.record_gift_dispute_step(public.gift_disputes,uuid,text,timestamp with time zone) EXECUTE",
+    "private.with_dispute_excess(text,uuid,uuid) EXECUTE"
+  ]
+}

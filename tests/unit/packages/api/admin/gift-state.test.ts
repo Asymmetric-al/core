@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   buildSharedContributionRowFields,
   matchesSharedContributionFilter,
+  sharedDisputeExcessText,
   sharedDisputeLabel,
   sharedGiftDateText,
   sharedGiftMoneyBucket,
@@ -548,6 +549,89 @@ describe("a dispute is named (FR-116)", () => {
         }),
       ),
     ).toBe("Dispute lost · $40.00");
+  });
+
+  it.each([
+    ["JPY", "¥10,300", "¥6,300", "¥4,000"],
+    ["KWD", "KWD\u00A010.300", "KWD\u00A06.300", "KWD\u00A04.000"],
+    [
+      "ZZZ",
+      "10300 ZZZ minor units",
+      "6300 ZZZ minor units",
+      "4000 ZZZ minor units",
+    ],
+  ])(
+    "shows the provider's minor units for %s",
+    (currencyCode, full, held, excess) => {
+      const row = gift({
+        staged: { status: "posted", giftDate: DATED },
+        isPosted: true,
+        dispute: {
+          state: "open",
+          currencyCode,
+          amountCents: 6300,
+          disputedCents: 10_300,
+        },
+      });
+
+      expect(sharedDisputeLabel(row)).toBe(`Dispute open · ${held} held`);
+      expect(sharedDisputeExcessText(row)).toBe(
+        `${full} disputed, ${held} of it from this gift. The remaining ${excess} exceeded the gift balance when each dispute opened.`,
+      );
+    },
+  );
+
+  it("says what is above the gift only when something is", () => {
+    const words = (dispute: SharedContributionRowFields["dispute"]) =>
+      sharedDisputeExcessText(
+        gift({
+          staged: { status: "posted", giftDate: DATED },
+          isPosted: true,
+          dispute,
+        }),
+      );
+
+    expect(
+      words({
+        state: "open",
+        amountCents: 6300,
+        disputedCents: 10_300,
+        currencyCode: "USD",
+      }),
+    ).toBe(
+      "$103.00 disputed, $63.00 of it from this gift. The remaining $40.00 exceeded the gift balance when each dispute opened.",
+    );
+    expect(
+      words({
+        state: "lost",
+        amountCents: 0,
+        disputedCents: 500,
+        currencyCode: "EUR",
+      }),
+    ).toBe(
+      "€5.00 disputed, €0.00 of it from this gift. The remaining €5.00 exceeded the gift balance when each dispute was lost.",
+    );
+    expect(
+      words({ state: "open", amountCents: 6300, currencyCode: "USD" }),
+    ).toBeNull();
+    expect(words(undefined)).toBeNull();
+  });
+
+  it("an answer carries the disputed amount as it was read", () => {
+    const row = gift({
+      staged: { status: "posted", giftDate: DATED },
+      isPosted: true,
+      dispute: {
+        state: "open",
+        amountCents: 6300,
+        disputedCents: 10_300,
+        currencyCode: "USD",
+      },
+    });
+
+    expect(sharedContributionRowFieldsSchema.parse(row).dispute).toEqual(
+      row.dispute,
+    );
   });
 
   it("a gift in the older format never carries a dispute", () => {

@@ -2,6 +2,7 @@ import {
   SHARED_GIFT_STATUS_LABELS,
   SHARED_RECEIPT_STATUS_LABELS,
   SHARED_RECORDED_OUTSIDE_ASYM_LABEL,
+  sharedDisputeExcessText,
   sharedDisputeLabel,
   sharedGiftDatePhrase,
   sharedGiftDateText,
@@ -95,6 +96,7 @@ export function ContributionDisputeState({
   shared: Pick<Contribution["shared"], "dispute">;
 }) {
   const label = sharedDisputeLabel(shared);
+  const excess = sharedDisputeExcessText(shared);
 
   return label ? (
     <span className="inline-flex min-w-0 items-start gap-1.5 text-xs font-medium text-foreground">
@@ -107,7 +109,16 @@ export function ContributionDisputeState({
             : "text-destructive",
         )}
       />
-      {label}
+      {excess ? (
+        <span className="flex min-w-0 flex-col gap-0.5">
+          <span>{label}</span>
+          <span className="font-normal text-pretty whitespace-normal text-muted-foreground">
+            {excess}
+          </span>
+        </span>
+      ) : (
+        label
+      )}
     </span>
   ) : null;
 }

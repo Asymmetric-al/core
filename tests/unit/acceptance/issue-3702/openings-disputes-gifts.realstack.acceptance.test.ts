@@ -318,19 +318,21 @@ describe.skipIf(!ADMIN_URL)(
 
       const waiting = { ...disputed(1000), worked: false };
 
+      const foreign = { ...disputed(1000), currency: "eur" };
+
       it.each([
         ["nobody has worked off, of a posted gift", true, waiting, null],
         ["nobody has worked off, of another gift", false, waiting, null],
         [
           "Giving couldn't record, of a posted gift",
           true,
-          disputed(10_001),
+          foreign,
           "needs_review",
         ],
         [
           "Giving couldn't record, of another gift",
           false,
-          disputed(10_001),
+          foreign,
           "needs_review",
         ],
       ] as const)(
@@ -523,6 +525,20 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     describe("a gift that isn't posted", () => {
+      async function raiseRefund(stage: Stage, cents: number) {
+        await byHand(
+          `WITH raised AS (
+             UPDATE private.gift_refunds SET amount = $2 WHERE donation_id = $1
+             RETURNING tenant_id, first_event_id, amount
+           )
+           UPDATE public.stripe_connect_events AS e
+              SET raw_payload = jsonb_set(e.raw_payload, '{data,object,amount}', to_jsonb(r.amount))
+             FROM raised AS r
+            WHERE e.tenant_id = r.tenant_id AND e.id = r.first_event_id`,
+          [stage.donation, cents],
+        );
+      }
+
       it.each([
         ["on its own", 0, 5000, [1666, 3284, 50]],
         ["after a refund", 1501, 750, [250, 493, 7]],
@@ -633,10 +649,7 @@ describe.skipIf(!ADMIN_URL)(
             at: LATER,
           });
           await giving.dispute(org, stage, disputed(7500));
-          await byHand(
-            "UPDATE private.gift_refunds SET amount = 4000 WHERE donation_id = $1",
-            [stage.donation],
-          );
+          await raiseRefund(stage, 4000);
           await expect(disputesOf(org, [])).resolves.toEqual([
             missing(stage.donation, 7500, org.fund),
           ]);
@@ -716,13 +729,7 @@ describe.skipIf(!ADMIN_URL)(
           });
           await giving.dispute(org, stage, disputed(7500));
 
-          const refundedNow = async (cents: number) =>
-            await byHand(
-              "UPDATE private.gift_refunds SET amount = $2 WHERE donation_id = $1",
-              [stage.donation, cents],
-            );
-
-          await refundedNow(6000);
+          await raiseRefund(stage, 6000);
           await expect(disputesOf(org, [])).resolves.toEqual([
             missing(stage.donation, 4000, org.fund),
           ]);
@@ -737,7 +744,7 @@ describe.skipIf(!ADMIN_URL)(
           ]);
 
           for (const cents of [10_000, 12_000]) {
-            await refundedNow(cents);
+            await raiseRefund(stage, cents);
             await expect(disputesOf(org, [])).resolves.toEqual([]);
             await expect(listed(org, [])).resolves.toMatchObject([
               { amount: 7500, beyond: 7500, parts: [] },

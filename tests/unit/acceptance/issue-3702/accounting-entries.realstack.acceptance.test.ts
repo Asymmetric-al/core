@@ -96,6 +96,8 @@ import {
   setTaxTimeZone,
   sha256,
 } from "./native-books-harness";
+import { filesFrom } from "./books-files";
+import { STEPS_MIGRATION } from "./dispute-steps-harness";
 import {
   OPENINGS_MIGRATION,
   POSTING_MIGRATION,
@@ -2252,6 +2254,7 @@ describe.skipIf(!ADMIN_URL)("AL-3702: the entries of Native books", () => {
       const down = sqlOf(`rollback_${NATIVE_MIGRATION}`);
 
       const laterUndone = [
+        ...filesFrom(STEPS_MIGRATION).toReversed(),
         LOCKS_MIGRATION,
         DISPUTE_FUND_MIGRATION,
         MISSIONARY_MIGRATION,

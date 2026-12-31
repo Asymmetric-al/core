@@ -7813,6 +7813,7 @@ export type Database = {
           currency: string;
           dispute_id: string;
           donation_id: string;
+          gift_cents: number;
           id: string;
           last_event_id: string;
           livemode: boolean;
@@ -7832,6 +7833,7 @@ export type Database = {
           currency: string;
           dispute_id: string;
           donation_id: string;
+          gift_cents: number;
           id?: string;
           last_event_id: string;
           livemode: boolean;
@@ -7850,6 +7852,7 @@ export type Database = {
           currency?: string;
           dispute_id?: string;
           donation_id?: string;
+          gift_cents?: number;
           id?: string;
           last_event_id?: string;
           livemode?: boolean;

@@ -5210,11 +5210,46 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
           ),
         );
 
-      expect((await loss(6500)).outcome).toBe("applied");
-      expect((await loss(1)).outcome).toBe("needs_review");
+      expect((await loss(6501)).outcome).toBe("applied");
+      expect((await loss(1)).outcome).toBe("applied");
       expect(readRow(await booked(f)).facts).toEqual([10_000, 3500]);
+
+      const lost = await db.query(
+        "select amount_cents::int told, gift_cents::int taken from public.gift_disputes where donation_id=$1 and status='lost' order by amount_cents",
+        [f.intake.donationId],
+      );
+
+      expect(readRows(lost.rows)).toEqual([
+        { told: 1, taken: 0 },
+        { told: 6501, taken: 6500 },
+      ]);
     },
   );
+
+  it("records the refund Core sent itself while a dispute above what it leaves is open", async () => {
+    const f = await committed(() => fixture());
+    const id = await committed(() => parkRefund(f, 3500));
+    const dispute = `du_${randomUUID().replaceAll("-", "")}`;
+
+    const opened = await committed(() =>
+      signed(f, "dispute", dispute, "needs_response", 10_000),
+    );
+
+    expect(opened.outcome).toBe("applied");
+    await expect(
+      committed(() =>
+        signed(f, "refund", providerRefund(f, id).id, "succeeded", 3500, id),
+      ),
+    ).resolves.toMatchObject({ outcome: "applied" });
+    await expect(
+      committed(() => signed(f, "dispute", dispute, "lost", 10_000)),
+    ).resolves.toMatchObject({ outcome: "applied" });
+    expect(readRow(await booked(f))).toMatchObject({
+      refunded: 3500,
+      facts: [10_000, 6500, 0],
+      confirmed: 1,
+    });
+  });
 
   it.each(["pending evidence", "claimed attempt"])(
     "covers a dispute and a concurrent %s before reducing the gift",
@@ -5312,16 +5347,14 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
           )
         ).rowCount,
       ).toBe(1);
+
+      const dispute = `dp_${randomUUID().replaceAll("-", "")}`;
+
       expect(
-        (
-          await signed(
-            f,
-            "dispute",
-            `dp_${randomUUID().replaceAll("-", "")}`,
-            "needs_response",
-            7000,
-          )
-        ).outcome,
+        (await signed(f, "dispute", dispute, "needs_response", 1000)).outcome,
+      ).toBe("applied");
+      expect(
+        (await signed(f, "dispute", dispute, "needs_response", 7000)).outcome,
       ).toBe("needs_review");
       expect(
         (

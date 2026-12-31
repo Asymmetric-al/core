@@ -59,6 +59,8 @@ import {
   LOCKS_MIGRATION,
   MISSIONARY_MIGRATION,
 } from "./missionary-gifts-harness";
+import { filesFrom } from "./books-files";
+import { STEPS_MIGRATION } from "./dispute-steps-harness";
 import {
   OPENINGS_MIGRATION,
   POSTING_MIGRATION,
@@ -1006,6 +1008,7 @@ describe.skipIf(!ADMIN_URL)("AL-3702: what each expense was for", () => {
       MISSIONARY_MIGRATION,
       DISPUTE_FUND_MIGRATION,
       LOCKS_MIGRATION,
+      ...filesFrom(STEPS_MIGRATION),
     ];
 
     const laterAgain = LATER.map(sqlOf);

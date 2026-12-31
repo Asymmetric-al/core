@@ -52,7 +52,9 @@ import {
   readEntry,
 } from "./accounting-entries-harness";
 import { month } from "./accounting-periods-harness";
+import { filesFrom } from "./books-files";
 import { accountFor } from "./chart-of-accounts-harness";
+import { STEPS_MIGRATION } from "./dispute-steps-harness";
 import {
   decide,
   readTerms,
@@ -1196,6 +1198,7 @@ describe.skipIf(!ADMIN_URL)(
         MISSIONARY_MIGRATION,
         DISPUTE_FUND_MIGRATION,
         LOCKS_MIGRATION,
+        ...filesFrom(STEPS_MIGRATION),
       ];
 
       const up = files.map(sqlOf).join("\n");
