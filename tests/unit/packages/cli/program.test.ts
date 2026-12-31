@@ -37,6 +37,8 @@ describe("AL-2898: what the asym command line says about itself", () => {
   });
 
   it("explains each option of a command, from the registry", async () => {
+    expect(COMMANDS).not.toHaveLength(0);
+
     for (const { words, input } of COMMANDS) {
       const { out } = await asym(await newHome(), `${words.join(" ")} --help`);
 

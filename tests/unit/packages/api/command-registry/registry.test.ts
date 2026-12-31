@@ -285,10 +285,14 @@ describe("AL-2898: the answers the pages are tested with", () => {
   });
 
   it("say in words what each field means that a program may fill in", () => {
-    for (const entry of COMMAND_REGISTRY.filter(({ agents }) => agents.open)) {
-      const { properties } = publishedSchemas(entry).input;
+    const open = COMMAND_REGISTRY.filter(({ agents }) => agents.open);
+    expect(open).not.toHaveLength(0);
 
-      for (const [field, schema] of Object.entries(properties ?? {})) {
+    for (const entry of open) {
+      const { properties = {} } = publishedSchemas(entry).input;
+      expect(Object.keys(properties), entry.name).not.toHaveLength(0);
+
+      for (const [field, schema] of Object.entries(properties)) {
         const { description } = z
           .object({ description: z.string().default("") })
           .parse(schema);
@@ -300,6 +304,7 @@ describe("AL-2898: the answers the pages are tested with", () => {
 
   it("let no text that a person typed reach an agent", () => {
     const open = COMMAND_REGISTRY.filter(({ agents }) => agents.open);
+    expect(open).not.toHaveLength(0);
 
     expect(
       open.flatMap((entry) => freeTexts(publishedSchemas(entry).answer)),
