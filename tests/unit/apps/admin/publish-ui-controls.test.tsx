@@ -577,6 +577,43 @@ describe("Web Studio publish recovery", () => {
     },
   );
 
+  it.each(["succeeded", "lost"])(
+    "does not keep an earlier 503 wait message when a later retry %s and result lookup fails",
+    async (retryOutcome) => {
+      const waitMessage =
+        "Somebody else is publishing on this website or changing a worker's record. Nothing was published. Try again.";
+
+      const { button } = await start();
+      let publishCalls = 0;
+
+      fetchMock.mockImplementation(async (url) => {
+        if (z.string().parse(url).endsWith("/publish-result")) {
+          throw new TypeError("offline");
+        }
+
+        publishCalls += 1;
+
+        if (publishCalls === 1) {
+          return Response.json({ error: waitMessage }, { status: 503 });
+        }
+
+        if (retryOutcome === "succeeded") {
+          return Response.json(success);
+        }
+
+        throw new TypeError("offline");
+      });
+
+      fireEvent.click(button);
+      await tick(5500);
+      expect(publishCalls).toBe(retryOutcome === "succeeded" ? 2 : 4);
+      expect(
+        screen.getByText(/couldn't confirm whether this was published/i),
+      ).toBeTruthy();
+      expect(screen.queryByText(waitMessage)).toBeNull();
+    },
+  );
+
   it("keeps a lost answer across reload, reads it only for this publisher and tells them when it was replaced", async () => {
     const { button, unmount } = await start();
     fetchMock.mockRejectedValue(new TypeError("offline"));

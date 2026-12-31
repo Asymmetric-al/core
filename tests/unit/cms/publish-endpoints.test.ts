@@ -501,6 +501,23 @@ describe("AL-2680 Web Studio publish, withdraw and heads endpoints", () => {
       navigationHeadRevision: null,
     };
 
+    it("keeps result-read lock timeouts unconfirmed on both result lookup and publish retry", async () => {
+      mocks.rpc.mockResolvedValue({
+        data: null,
+        error: {
+          code: "55P03",
+          message: "canceling statement due to lock timeout",
+        },
+      });
+
+      for (const response of [await check(), await replay()]) {
+        expect(response.status).toBe(503);
+        await expect(response.json()).resolves.toEqual({
+          error: "We couldn't confirm the result. Please try again.",
+        });
+      }
+    });
+
     it.each([
       ["initial", "read"],
       ["verified", "read"],
@@ -729,6 +746,102 @@ describe("AL-2680 Web Studio publish, withdraw and heads endpoints", () => {
       );
     },
   );
+
+  it("replaces padded old addresses in both page buttons and navigation links while preserving query and fragment", async () => {
+    const navUpdatedAt = "2026-12-01T07:30:00.000Z";
+    mocks.hosts.mockReturnValue(["hope.example"]);
+    mocks.siteOf.mockReturnValue(SITE);
+    mocks.links.mockReturnValue({ "/old": "/new" });
+
+    mocks.readPublishDocuments.mockResolvedValue({
+      ok: true,
+      pageVersion: {
+        id: PAGE_VER,
+        updatedAt: PAGE_SAVED_AT,
+        parent: PAGE_DOC,
+        version: {
+          id: PAGE_DOC,
+          tenant: TENANT,
+          site: SITE,
+          family: "standard",
+          title: "About",
+          slug: "about",
+          layout: [
+            {
+              blockType: "call-to-action",
+              headline: "Read more",
+              buttonLabel: "Open",
+              buttonHref: " /old?open=yes#map ",
+            },
+          ],
+        },
+      },
+      navigationDoc: {
+        id: NAV_DOC,
+        tenant: TENANT,
+        site: SITE,
+        label: "Main",
+        updatedAt: navUpdatedAt,
+        items: [
+          {
+            label: "Guide",
+            href: " https://hope.example/old?open=yes#map ",
+            openInNewTab: false,
+          },
+        ],
+      },
+      sitePageSubjects: new Map(),
+      sitePagePaths: new Map(),
+      mediaAltById: new Map(),
+    });
+    mocks.rpc.mockResolvedValueOnce({
+      data: { intent_id: INTENT, resolved_reach: "listed" },
+      error: null,
+    });
+    mocks.fulfilSitePublish.mockResolvedValueOnce({
+      tenantId: TENANT,
+      intentId: INTENT,
+      siteId: SITE,
+      pageReleaseId: PAGE_REL,
+      navigationReleaseId: NAV_REL,
+      pageHeadRevision: 1,
+      navigationHeadRevision: 1,
+      reach: "listed",
+      path: "/about",
+      alreadyFulfilled: false,
+    });
+
+    const response = await webStudioPublishEndpoint.handler(
+      await makeReq(
+        "https://admin.test/web-studio/api/web-studio/publish",
+        "POST",
+        {
+          siteId: SITE,
+          page: { docId: PAGE_DOC, versionId: PAGE_VER },
+          navigation: { docId: NAV_DOC, updatedAt: navUpdatedAt },
+          reach: "listed",
+        },
+      ),
+    );
+
+    expect(response.status).toBe(200);
+    expect(mocks.fulfilSitePublish.mock.calls[0]?.[0]).toMatchObject({
+      pageBody: {
+        blocks: [
+          expect.objectContaining({
+            buttonHref: "/new?open=yes#map",
+          }),
+        ],
+      },
+      navigationBody: {
+        items: [
+          expect.objectContaining({
+            href: "https://hope.example/new?open=yes#map",
+          }),
+        ],
+      },
+    });
+  });
 
   it("looks up distinct old spellings in batches and keeps all matches", async () => {
     const paths = Array.from({ length: 501 }, (_, i) => `/old-${i}`);

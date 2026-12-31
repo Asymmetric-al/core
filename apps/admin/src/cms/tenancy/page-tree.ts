@@ -18,7 +18,14 @@ import type { DocumentRule } from "./tenant-scoped";
 import type {
   CollectionBeforeDeleteHook,
   CollectionBeforeOperationHook,
+  PayloadRequest,
 } from "payload";
+
+const PAGE_TREE_LOCKED_KEY = "webStudioPageTreeLockedId";
+
+export function wasPageTreeLocked(req: PayloadRequest, id: string): boolean {
+  return req.context[PAGE_TREE_LOCKED_KEY] === id;
+}
 
 type Page = Awaited<ReturnType<typeof lockPageTree>>[number];
 
@@ -190,6 +197,8 @@ export const pageTreeRule: DocumentRule = async ({
   operation,
   originalDoc,
 }) => {
+  req.context[PAGE_TREE_LOCKED_KEY] = null;
+
   const site = idOf(merged.site);
 
   if (!site || !CANONICAL_UUID.test(site)) {
@@ -225,6 +234,10 @@ export const pageTreeRule: DocumentRule = async ({
     parent,
     id: id || null,
   });
+
+  if (operation === "update" && id) {
+    req.context[PAGE_TREE_LOCKED_KEY] = id;
+  }
 
   const tree = new Map(pages.map((page) => [page.id, page]));
 

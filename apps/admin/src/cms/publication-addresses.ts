@@ -117,13 +117,16 @@ export async function publicationAddresses(input: {
 
     for (const [href, path] of paths) {
       const destination = lookup.links[path];
+      const trimmed = href.trim();
 
       const parts = /^(https?:\/\/[^/?#]+)?\/(?!\/)[^?#]*([?#].*)?$/i.exec(
-        href,
+        trimmed,
       );
 
       if (destination && parts) {
-        links.set(href, (parts[1] ?? "") + destination + (parts[2] ?? ""));
+        const replaced = (parts[1] ?? "") + destination + (parts[2] ?? "");
+        links.set(href, replaced);
+        links.set(trimmed, replaced);
       }
     }
   }

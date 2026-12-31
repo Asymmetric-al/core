@@ -456,14 +456,165 @@ describe.skipIf(!ADMIN_URL)("Page placement in the newest draft", () => {
       ).toContain(edit.status);
       expect(other.id).toBe(child.id);
 
-      const latest = await s.admin.query(
-        `select (p.slug,p.parent_page_id) is not distinct from (v.version_slug,v.version_parent_page_id) as same
+      const requestedParent = round % 2 ? parent.id : null;
+
+      const latest = await s.admin.query<{
+        same: boolean;
+        slug: string;
+        parent_page_id: string | null;
+        version_slug: string;
+        version_parent_page_id: string | null;
+      }>(
+        `select p.slug,
+                p.parent_page_id,
+                v.version_slug,
+                v.version_parent_page_id,
+                (p.slug,p.parent_page_id) is not distinct from (v.version_slug,v.version_parent_page_id) as same
            from cms.pages p join cms._pages_v v on v.parent_id=p.id and v.latest where p.id=$1`,
         [child.id],
       );
 
-      expect(latest.rows).toEqual([{ same: true }]);
+      expect(latest.rows).toHaveLength(1);
+      expect(latest.rows[0]).toMatchObject(
+        edit.status === 200
+          ? {
+              same: true,
+              slug: `leaf-${round}`,
+              parent_page_id: requestedParent,
+              version_slug: `leaf-${round}`,
+              version_parent_page_id: requestedParent,
+            }
+          : { same: true },
+      );
     }
+  }, 30_000);
+
+  it("preserves a completed move during a text-only save without a loaded timestamp and refuses a stale explicit placement", async () => {
+    const { id } = await s.site(tenant);
+    const parent = await s.page(tenant, id, { slug: "root" });
+    const child = await s.page(tenant, id, { slug: "leaf", title: "Start" });
+
+    const waitUntilBlocked = async (pending: { done: boolean }) => {
+      for (let attempt = 0; attempt < 400 && !pending.done; attempt++) {
+        await delay(25);
+
+        const blocked = await s.admin.query(
+          "select from pg_stat_activity where pg_backend_pid()=any(pg_blocking_pids(pid))",
+        );
+
+        if (blocked.rows.length > 0) {
+          return true;
+        }
+      }
+
+      return false;
+    };
+
+    const readPlacement = async () =>
+      (
+        await s.admin.query<{
+          slug: string;
+          parent_page_id: string | null;
+          version_slug: string;
+          version_parent_page_id: string | null;
+          version_title: string;
+        }>(
+          `select p.slug,
+                  p.parent_page_id,
+                  v.version_slug,
+                  v.version_parent_page_id,
+                  v.version_title
+             from cms.pages p join cms._pages_v v on v.parent_id=p.id and v.latest
+            where p.id=$1`,
+          [child.id],
+        )
+      ).rows[0];
+
+    await s.admin.query("begin");
+    const firstState = { done: false };
+    let firstSave: Promise<unknown> | null = null;
+
+    try {
+      await s.admin.query(
+        "select id from cms.pages where id=$1 for no key update",
+        [child.id],
+      );
+
+      firstSave = save(child.id, { title: "New words" }).finally(() => {
+        firstState.done = true;
+      });
+
+      await expect(waitUntilBlocked(firstState)).resolves.toBe(true);
+
+      await s.admin.query(
+        `update cms._pages_v
+            set version_slug='moved',
+                version_parent_page_id=$2,
+                version_updated_at=now() + interval '1 second'
+          where parent_id=$1 and latest`,
+        [child.id, parent.id],
+      );
+      await s.admin.query("commit");
+    } catch (error) {
+      await s.admin.query("rollback");
+      throw error;
+    }
+
+    await firstSave;
+    await expect(readPlacement()).resolves.toEqual({
+      slug: "moved",
+      parent_page_id: parent.id,
+      version_slug: "moved",
+      version_parent_page_id: parent.id,
+      version_title: "New words",
+    });
+
+    await s.admin.query("begin");
+    const secondState = { done: false };
+    let secondSave: Promise<{ ok: boolean; status?: number }> | null = null;
+
+    try {
+      await s.admin.query(
+        "select id from cms.pages where id=$1 for no key update",
+        [child.id],
+      );
+
+      secondSave = s
+        .settle(
+          save(child.id, {
+            title: "Stale form",
+            slug: "moved",
+            parentPage: parent.id,
+          }),
+        )
+        .finally(() => {
+          secondState.done = true;
+        });
+
+      await expect(waitUntilBlocked(secondState)).resolves.toBe(true);
+
+      await s.admin.query(
+        `update cms._pages_v
+            set version_slug='moved-again',
+                version_parent_page_id=null,
+                version_updated_at=now() + interval '2 seconds'
+          where parent_id=$1 and latest`,
+        [child.id],
+      );
+      await s.admin.query("commit");
+    } catch (error) {
+      await s.admin.query("rollback");
+      throw error;
+    }
+
+    await expect(secondSave).resolves.toMatchObject({ ok: false, status: 409 });
+    await expect(readPlacement()).resolves.toEqual({
+      slug: "moved-again",
+      parent_page_id: null,
+      version_slug: "moved-again",
+      version_parent_page_id: null,
+      version_title: "New words",
+    });
   }, 30_000);
 
   it("names the edited field when a page with children changes role", async () => {

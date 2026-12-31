@@ -1464,4 +1464,45 @@ describe("AL-3339 ISM-03c: Open in a new tab publishes true only for a web addre
       },
     ]);
   });
+
+  it("applies oldLinks replacements to card buttons and records the current path in referencedPagePaths", () => {
+    const serialized = serializePageForPublish(
+      {
+        title: "Home",
+        slug: "home",
+        family: "standard",
+        layout: [
+          {
+            blockType: "cards",
+            items: [
+              {
+                title: "Our team",
+                text: "Meet the people serving here.",
+                buttonLabel: "Meet them",
+                buttonHref: "/about/team",
+              },
+            ],
+          },
+        ],
+      },
+      {
+        oldLinks: new Map([["/about/team", "/work/team"]]),
+        mediaAltById: new Map(),
+        sitePagePaths: new Map([[PAGE_ABOUT, "/work/team"]]),
+      },
+    );
+
+    expect(serialized.body.blocks).toEqual([
+      expect.objectContaining({
+        blockType: "cards",
+        items: [
+          expect.objectContaining({
+            title: "Our team",
+            buttonHref: "/work/team",
+          }),
+        ],
+      }),
+    ]);
+    expect(serialized.referencedPagePaths).toEqual(["/work/team"]);
+  });
 });

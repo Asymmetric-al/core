@@ -748,9 +748,11 @@ function serializeBlock(
     case "cards": {
       const cards = projectCards(block, ctx.subject);
 
-      for (const item of cards.items) {
+      const items = cards.items.map((item) => {
+        const buttonHref = currentLink(ctx, item.buttonHref);
+
         collectAddressRefs(
-          item.buttonHref,
+          buttonHref,
           `Card "${item.title}"`,
           ctx.ownHosts,
           ctx.pageIdByPath,
@@ -761,9 +763,11 @@ function serializeBlock(
           ctx.sources,
           ctx.selfPath,
         );
-      }
 
-      return cards;
+        return { ...item, buttonHref };
+      });
+
+      return { ...cards, items };
     }
 
     case "faq": {

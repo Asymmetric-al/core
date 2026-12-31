@@ -350,6 +350,7 @@ export async function submitConfirmation(
     );
 
     if (!response) {
+      waitMessage = undefined;
       continue;
     }
 
@@ -358,9 +359,11 @@ export async function submitConfirmation(
       waitMessage =
         detail?.error?.trim() ||
         detail?.errors?.[0]?.message?.trim() ||
-        waitMessage;
+        undefined;
       continue;
     }
+
+    waitMessage = undefined;
 
     if (!response.ok) {
       const gate =

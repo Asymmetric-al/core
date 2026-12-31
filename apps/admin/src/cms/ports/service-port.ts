@@ -863,6 +863,48 @@ export async function lockNewestSave(
   return isNumber(savedAt) ? savedAt : null;
 }
 
+const lockedPageSaveSchema = z.object({
+  saved_at: z.number(),
+  slug: z.string(),
+  parent_page_id: z.string().nullable(),
+});
+
+export async function lockNewestPageSave(
+  req: PayloadRequest,
+  id: string,
+): Promise<{
+  savedAt: number;
+  slug: string;
+  parentPage: string | null;
+} | null> {
+  const { db } = await saveTransaction(req);
+  await db.execute(NEWEST_SAVE.pages.lock(id));
+
+  const { rows } = await db.execute(sql`
+    select (extract(epoch from coalesce(v.version_updated_at, p.updated_at)) * 1000)::float8 as saved_at,
+           coalesce(p.slug, '') as slug,
+           p.parent_page_id
+      from cms.pages as p
+      left join lateral (
+        select version_updated_at
+          from cms._pages_v
+         where parent_id = p.id and latest = true
+         order by updated_at desc
+         limit 1
+      ) as v on true
+     where p.id = ${id}`);
+
+  const parsed = lockedPageSaveSchema.safeParse(rows[0]);
+
+  return parsed.success
+    ? {
+        savedAt: parsed.data.saved_at,
+        slug: parsed.data.slug,
+        parentPage: parsed.data.parent_page_id,
+      }
+    : null;
+}
+
 export type PublishPageVersion = {
   id: string;
   parent: string;

@@ -427,10 +427,6 @@ function unconfirmed() {
 }
 
 function resultError(error: { code?: string; hint?: string | null }) {
-  if (error.code === "55P03") {
-    return publishWaitExpired();
-  }
-
   if (error.code === "42501") {
     return (
       databaseStaffRefusal(error) ??
