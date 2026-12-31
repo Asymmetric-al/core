@@ -7,6 +7,7 @@ import type {
   ChunkJobClient,
   ChunkRef,
   ChunkWork,
+  WaitingSubject,
 } from "../../workflows/chunk-job";
 import type { ChunkRequestRef } from "../../workflows/chunk-lease";
 import { createDataToolsAccess } from "./data-tools-access";
@@ -21,6 +22,10 @@ import { identifier, jobPayload } from "./telemetry";
 import type { Identifier, TelemetryPorts } from "./telemetry";
 
 const PRODUCT_AREA = "imports-migration";
+
+export const HEAVY_JOBS: WaitingSubject = {
+  types: ["import", "import_reversal"],
+};
 
 const AUTHORITY_LOST = "authority_lost" as const satisfies OutcomeCode;
 const REQUEST_REFUSED = "job_request_refused" as const satisfies OutcomeCode;

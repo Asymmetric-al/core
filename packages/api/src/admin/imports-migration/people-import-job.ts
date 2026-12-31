@@ -1,7 +1,7 @@
 import { importProfiles } from "@asym/lib/import/profiles";
 import { NonRetriableError, RetryAfterError } from "inngest";
 
-import { createActingPersonCarrier } from "./acting-person";
+import { createActingPersonCarrier, HEAVY_JOBS } from "./acting-person";
 import type { ActingWork, ImportJob } from "./acting-person";
 import type { ActivationRegistry } from "./activation-registry";
 import { canReplace } from "./column-modes";
@@ -1051,6 +1051,7 @@ export function createPeopleImportJob({
     subjectType: "import",
     mismatchReason: carrier.mismatchReason,
     sendsWaiting: true,
+    waitingSubject: HEAVY_JOBS,
 
     onGivenUp: async (ref, client, heldToken) => {
       const failure = await giveUpImport(client, ref, heldToken);
