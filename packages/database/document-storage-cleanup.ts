@@ -220,6 +220,12 @@ export function clearScopedBrowserStorage(
   const session = readBrowserStorage("session");
 
   if (session) {
+    for (const key of listStorageKeys(session)) {
+      if (key.startsWith("web-studio-confirmation:")) {
+        safeRemove(session, key);
+      }
+    }
+
     safeRemove(session, PENDING_TASK_COMMANDS_KEY);
     let rawPayment: string | null = null;
 

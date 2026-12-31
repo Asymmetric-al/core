@@ -13,7 +13,7 @@ import {
   resolve,
 } from "../shared/phase-30-sources";
 import type { Sources } from "../shared/phase-30-sources";
-import { expectRealstackStep } from "../shared/realstack-step";
+import { expectProgramSuites } from "../shared/realstack-step";
 import ts from "typescript";
 
 const NAME = "20270357313500_al2557_import_records.sql";
@@ -205,7 +205,7 @@ describe("#2557 migration and CI", () => {
 
   it("runs the real-database suites in the integration job", () => {
     expect.hasAssertions();
-    expectRealstackStep("Verify tenant isolation (real stack)", [
+    expectProgramSuites([
       "tests/unit/acceptance/issue-2557/import-records.realstack.acceptance.test.ts",
       "tests/unit/acceptance/issue-2557/import-job.realstack.acceptance.test.ts",
     ]);

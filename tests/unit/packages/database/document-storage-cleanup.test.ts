@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, test } from "vitest";
 
 import {
   giftKeyFor,
@@ -87,3 +87,16 @@ describe("AL-2671 N6 part 3f: the scoped storage clean-up and the checkout's rec
     expect(heldGiftKeys(window.localStorage)).toEqual(["key-b"]);
   });
 });
+
+test.each([true, false])(
+  "clears every Web Studio confirmation when retiring a scope (explicit sign-out %s)",
+  (explicitSignOut) => {
+    const storage = window.sessionStorage;
+    storage.setItem("web-studio-confirmation:first:page", "first");
+    storage.setItem("web-studio-confirmation:second:menu", "second");
+    storage.setItem("web-studio-confirmation-preference", "keep");
+    clearScopedBrowserStorage({ liveOwner: null, explicitSignOut });
+    expect(storage).toHaveLength(1);
+    expect(storage.getItem("web-studio-confirmation-preference")).toBe("keep");
+  },
+);

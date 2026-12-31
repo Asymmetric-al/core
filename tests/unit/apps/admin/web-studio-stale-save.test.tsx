@@ -26,6 +26,7 @@ import {
 } from "../../../../apps/admin/node_modules/@tanstack/react-query/build/modern/index.js";
 import { NativeCollectionEditView } from "../../../../apps/admin/src/cms-ui/web-studio/collections/shared/document-workspace/NativeCollectionEditView";
 import { WebStudioDocument } from "../../../../apps/admin/src/cms-ui/web-studio/shell/web-studio-document";
+import { findShownAlert, shownAlerts } from "../../helpers/shown-alerts";
 
 import type { ReactNode } from "react";
 
@@ -432,7 +433,7 @@ describe("AL-2671: a refused save", () => {
     const first = await send(AUTOSAVE);
     expect(first.status).toBe(409);
 
-    const notice = await screen.findByRole("alert");
+    const notice = await findShownAlert();
     expect(notice.textContent).toContain(REFUSED);
     expect(within(notice).getByRole("button", { name: "Reload" })).toBeTruthy();
     expect(title.value).toBe("My unsaved words");
@@ -469,11 +470,11 @@ describe("AL-2671: a refused save", () => {
     const { rerender } = await openEditor();
     answers.push(refused(OPENED), saved("2026-12-01T08:04:00.000Z"));
     await send(AUTOSAVE);
-    await screen.findByRole("alert");
+    await findShownAlert();
 
     fixture.info = openedPage(COLLEAGUE);
     rerender(editor());
-    await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+    await waitFor(() => expect(shownAlerts()).toEqual([]));
     await send(AUTOSAVE);
 
     expect(loadedTimes()).toEqual([OPENED, COLLEAGUE]);
@@ -522,7 +523,7 @@ describe("AL-2671: a media item keeps no versions, so its saves name their start
       errors: [{ message: REFUSED }],
     });
 
-    const notice = await screen.findByRole("alert");
+    const notice = await findShownAlert();
     expect(notice.textContent).toContain(REFUSED);
     expect(within(notice).getByRole("button", { name: "Reload" })).toBeTruthy();
     expect(title.value).toBe("My unsaved words");
@@ -584,7 +585,9 @@ describe("AL-2671: what is public is compared with the text that is open", () =>
     await openEditor();
     fireEvent.click(screen.getByRole("button", { name: "Publish" }));
     const dialog = within(await screen.findByRole("dialog"));
-    answers.push(() => Response.json({ intentId: HEAD }));
+    answers.push(() =>
+      Response.json({ intentId: HEAD, pageReleaseId: RELEASE }),
+    );
     fireEvent.click(dialog.getByRole("button", { name: "Publish now" }));
 
     await waitFor(() => expect(calls).toHaveLength(1));
