@@ -3,7 +3,6 @@ import { describe, expect, it } from "vitest";
 import { crmInitials } from "../../../../../apps/admin/app/(app)/crm/crm-display";
 import {
   crmRelationshipAuthority,
-  crmRelationshipColumnTiers,
   crmRelationshipSecondaryLabel,
 } from "../../../../../apps/admin/app/(app)/crm/relationships/columns";
 import {
@@ -52,38 +51,6 @@ describe("crm lint repair preservation", () => {
     expect(crmInitials("Grace")).toBe("GR");
     expect(crmInitials("Grace Hopper")).toBe("GH");
     expect(crmInitials("Grace Brewster Murray Hopper")).toBe("GH");
-  });
-
-  it("preserves key absence in crmRelationshipColumnTiers without emitting undefined keys", () => {
-    const both = crmRelationshipColumnTiers([
-      relationshipRow({
-        primaryContactName: "Jordan",
-        commitmentAmountCents: 5000,
-      }),
-    ]);
-
-    const contactOnly = crmRelationshipColumnTiers([
-      relationshipRow({ primaryContactName: "Jordan" }),
-    ]);
-
-    const commitmentOnly = crmRelationshipColumnTiers([
-      relationshipRow({ commitmentAmountCents: 0 }),
-    ]);
-
-    const neither = crmRelationshipColumnTiers([relationshipRow()]);
-
-    expect(Object.hasOwn(both[0] ?? {}, "primaryContactName")).toBe(false);
-    expect(Object.hasOwn(both[0] ?? {}, "commitmentAmountCents")).toBe(false);
-    expect(Object.hasOwn(contactOnly[0] ?? {}, "primaryContactName")).toBe(
-      false,
-    );
-    expect(contactOnly[0]?.commitmentAmountCents).toBe(false);
-    expect(commitmentOnly[0]?.primaryContactName).toBe(false);
-    expect(
-      Object.hasOwn(commitmentOnly[0] ?? {}, "commitmentAmountCents"),
-    ).toBe(false);
-    expect(neither[0]?.primaryContactName).toBe(false);
-    expect(neither[0]?.commitmentAmountCents).toBe(false);
   });
 
   it("maps every relationship authorityScope including crm_relationship", () => {

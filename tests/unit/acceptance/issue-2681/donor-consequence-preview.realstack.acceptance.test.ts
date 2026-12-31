@@ -42,6 +42,7 @@ import {
 import type { Side, Staff } from "./wp8a-rest2a-harness";
 
 const MIGRATION = "20270357366756_al2671_donor_consequence_preview.sql";
+const LATER_MIGRATION = "20270357366772_al3702_dispute_above_balance.sql";
 
 const PREVIEW = "select public.preview_posted_gift_change($1,$2,$3,$4,$5) r";
 
@@ -355,6 +356,20 @@ describe.skipIf(!ADMIN_URL)(
         await expectPreviewThenDonorSees(g, user, "refund", {
           amountCents: 500,
         });
+      }));
+
+    it("counts only the gift's part of a dispute that was above what was left", () =>
+      inTx(db, async () => {
+        const g = await posted([10_000]);
+        const user = await kit.login(g.A, g.donor);
+        const { id } = await kit.event(g.stage, "refund", "succeeded", 3500);
+        await kit.event(g.stage, "dispute", "lost", 10_000);
+        await kit.event(g.stage, "refund", "failed", 3500, id);
+        await expect(
+          expectPreviewThenDonorSees(g, user, "fund_correction", {
+            fundId: await newFund(g.A, "Clean Water"),
+          }),
+        ).resolves.toMatchObject({ amount: { from: 10_000, to: 10_000 } });
       }));
 
     it("takes the receipt back only when a refund leaves nothing of the gift", () =>
@@ -960,6 +975,7 @@ describe.skipIf(!ADMIN_URL)(
 
         const forward = await functions();
         expect(forward).toHaveLength(7);
+        await db.query(transactionBody(`rollback_${LATER_MIGRATION}`));
         await beforeOnlinePaymentLimit(db, async () => {
           await db.query(transactionBody(`rollback_${MIGRATION}`));
           const back = await functions();
@@ -971,6 +987,7 @@ describe.skipIf(!ADMIN_URL)(
           );
           await db.query(transactionBody(MIGRATION));
         });
+        await db.query(transactionBody(LATER_MIGRATION));
         await expect(functions()).resolves.toEqual(forward);
       }));
   },

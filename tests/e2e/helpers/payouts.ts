@@ -247,6 +247,7 @@ async function placeGift(
       payment_intent_id: intent,
       dispute_id: dispute.id,
       amount_cents: 2500,
+      gift_cents: 2500,
       currency: "usd",
       status: "lost",
       loss_posted: true,

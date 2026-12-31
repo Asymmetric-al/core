@@ -957,6 +957,12 @@ const SERVES_NO_WORKER_NAME = {
     "the amount paid, returned, lost and left in the gift's currency",
   "public.crm_derived_roles(uuid,uuid)":
     "display roles for one party, with dates and sources only (AL-609)",
+  "public.crm_duplicate_pair_visible(uuid)":
+    "boolean visibility predicate for one open pair; hides every protected donor and survivor (AL-514)",
+  "public.crm_duplicate_pairs(uuid,uuid,text[],text[],smallint,timestamp with time zone,uuid,integer)":
+    "lists only open pairs whose original and surviving donors are all unprotected; issue-514/visibility.realstack covers protected originals, survivors and cross-org logins",
+  "public.crm_duplicate_pair(uuid,uuid)":
+    "returns only an open pair whose original and surviving donors are all unprotected; issue-514/visibility.realstack covers protected originals, survivors and cross-org logins",
   "private.crm_relationship_edges(uuid,uuid,integer,text,text,text)":
     "Only relationship labels and party IDs. The checked list supplies both names and is swept here.",
   "tenant_guard.resume_data_import(uuid,uuid,uuid,integer,jsonb)":
@@ -975,6 +981,8 @@ const SERVES_NO_WORKER_NAME = {
     "a pure function of the names it is given",
   "public.worker_public_profile(public.missionaries)":
     "returns story, tagline and photo, no name",
+  "public.read_public_old_address(text,text)":
+    "the admitted address of an ordinary page after screening the old spelling, covered by issue-2680/old-addresses.realstack",
   "public.read_public_site(text)": "a Site's name",
   "public.resolve_donor_account_name(text)": "an organization's label and name",
   "public.site_pages_withdrawn_for_safety()":

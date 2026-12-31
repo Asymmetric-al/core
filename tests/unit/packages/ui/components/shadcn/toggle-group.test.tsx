@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -17,6 +18,7 @@ import {
 
 afterEach(() => {
   cleanup();
+  vi.useRealTimers();
 });
 
 describe("ToggleGroup", () => {
@@ -158,6 +160,36 @@ describe("ToggleGroup", () => {
       );
 
       expect(tabIndexes(["SMS", "Push"])).toEqual([0, -1]);
+    });
+
+    it("finishes replacing items in the same task that checks for a press", () => {
+      vi.useFakeTimers();
+
+      const group = (value: string) => (
+        <ToggleGroup aria-label="Confidence" value={[value]}>
+          <ToggleGroupItem value="all">All</ToggleGroupItem>
+          <ToggleGroupItem value="high">High</ToggleGroupItem>
+          <ToggleGroupItem value="low">Low</ToggleGroupItem>
+        </ToggleGroup>
+      );
+
+      const { rerender } = render(group("high"));
+      const low = () => screen.getByRole("button", { name: "Low" });
+      const before = low();
+      rerender(group("all"));
+      expect(before.isConnected).toBe(true);
+
+      act(() => {
+        vi.advanceTimersByTime(0);
+        expect(low()).not.toBe(before);
+      });
+
+      const after = low();
+
+      act(() => {
+        vi.runAllTimers();
+      });
+      expect(low()).toBe(after);
     });
 
     it("moves the tab stop to a value chosen after mount while focus is elsewhere", async () => {

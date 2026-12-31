@@ -5151,6 +5151,30 @@ describe.skipIf(!ADMIN_URL)(
           );
         }
 
+        const converge = "converge_contribution_refund_attempt_locked";
+
+        const convergeAt = addedFns.findIndex((signature) =>
+          signature.startsWith(`public.${converge}(`),
+        );
+
+        expect(convergeAt).toBeGreaterThanOrEqual(0);
+
+        const originalConverge = receiptBody(MIGRATION_FILE, converge);
+
+        const datedConverge = originalConverge.replace(
+          "failed_at = CASE WHEN v_next_status IN ('failed', 'canceled') THEN v_now ELSE NULL END",
+          "failed_at = CASE WHEN v_next_status IN ('failed', 'canceled', 'local_update_failed') THEN v_now ELSE NULL END",
+        );
+
+        const convergence = must(expectedAfterUp.added[convergeAt]);
+
+        expect(datedConverge).not.toBe(originalConverge);
+        expect(convergence.definition).toContain(datedConverge);
+        convergence.definition = convergence.definition.replace(
+          datedConverge,
+          () => originalConverge,
+        );
+
         const approveBefore = await liveApproveBody();
         expect(approveBefore).toBe(
           laterBody(

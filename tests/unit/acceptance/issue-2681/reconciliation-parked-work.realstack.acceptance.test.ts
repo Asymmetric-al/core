@@ -433,9 +433,9 @@ describe.skipIf(!ADMIN_URL)(
 
         await db.query(
           `INSERT INTO public.gift_disputes(tenant_id,donation_id,provider_account_ref,livemode,payment_intent_id,dispute_id,
-             amount_cents,currency,status,last_event_id,observed_at)
-           VALUES ($1,$2,$3,false,$4,$5,10300,'usd','open',$6,now()-interval '2 days'),
-                  ($1,$7,$3,false,$8,$9,10300,'usd','open',$10,now()-interval '2 days')`,
+             amount_cents,gift_cents,currency,status,last_event_id,observed_at)
+           VALUES ($1,$2,$3,false,$4,$5,10300,10300,'usd','open',$6,now()-interval '2 days'),
+                  ($1,$7,$3,false,$8,$9,10300,10300,'usd','open',$10,now()-interval '2 days')`,
           [
             A.tenant,
             gift.donationId,

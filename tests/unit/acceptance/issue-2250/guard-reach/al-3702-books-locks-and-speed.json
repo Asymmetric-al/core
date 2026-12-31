@@ -1,0 +1,6 @@
+{
+  "reasons": [
+    "AL-3702: the page of an opening shows how much Giving held in each Fund before the books start. This postgres-owned definer adds that up without looking at each line of a gift that never changed, because the guard does not read gift lines. It writes nothing, refuses any organization but the one entered, and answers Funds, counts and amounts only."
+  ],
+  "entries": ["private.accounting_gifts_before(uuid,uuid,date) EXECUTE"]
+}

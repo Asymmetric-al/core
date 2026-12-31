@@ -1,0 +1,10 @@
+{
+  "reasons": [
+    "AL-3702: an opening can carry only the part of a dispute that Giving could take from the gift. The owner reads the provider dates and posted changes for that intake. The guard may ask for one amount in the entered organization and requested Legal Entity, without receiving the provider records.",
+    "AL-3702: the list of missionaries for whom Finance chooses a Fund keeps a removed missionary while the books haven't started and the Legal Entity holds a gift toward them, because an open dispute of such a gift needs the Fund. The postgres-owned private helper writes nothing, reads the entered organization only and refuses another one, and answers which of the given missionary IDs that is true for, never a gift, an amount or a name."
+  ],
+  "entries": [
+    "private.accounting_dispute_cash(uuid,uuid,date,uuid) EXECUTE",
+    "private.accounting_missionaries_with_gifts(uuid,uuid,uuid[]) EXECUTE"
+  ]
+}

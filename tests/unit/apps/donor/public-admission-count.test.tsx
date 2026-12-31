@@ -20,6 +20,7 @@ const FUND = "11111111-1111-4111-8111-111111111111";
 
 const requests = createAuthRequests();
 const admissions: (string | null)[] = [];
+const oldAddresses: string[] = [];
 const unexpected: string[] = [];
 
 const admissionArgs = z.strictObject({
@@ -49,6 +50,7 @@ beforeEach(() => {
   vi.stubEnv("FRONT_STAMP_KEY_ADMIN", "fixture-only-for-test-chrome-signing");
   vi.stubEnv("NEXT_PUBLIC_DONOR_URL", "https://give.asymmetric.al");
   admissions.length = 0;
+  oldAddresses.length = 0;
   vi.stubGlobal(
     "fetch",
     async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -60,6 +62,15 @@ beforeEach(() => {
         admissions.push(path);
 
         return Response.json([admissionRow(path)]);
+      }
+
+      if (pathname === "/rest/v1/rpc/read_public_old_address") {
+        const args = admissionArgs.parse(await request.json());
+        assert.isNotNull(args.p_path);
+        oldAddresses.push(args.p_path);
+        assert.equal(request.headers.get("x-asym-live-fund-links"), "1");
+
+        return Response.json([]);
       }
 
       if (pathname === "/rest/v1/rpc/resolve_verified_host") {
@@ -160,6 +171,7 @@ test.each([
     const handOffs = [...html.matchAll(/href="([^"]+\/auth\/hand-off[^"]+)"/g)];
 
     expect(admissions).toEqual([asked]);
+    expect(oldAddresses).toEqual(path === "/missing" ? [path] : []);
     expect(new Set(handOffs.map(([, href]) => href))).toEqual(
       new Set([
         `https://give.asymmetric.al/auth/hand-off?site=${SITE}&amp;to=portal&amp;home=${HOST}`,

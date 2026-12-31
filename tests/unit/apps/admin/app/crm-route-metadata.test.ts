@@ -9,6 +9,7 @@ import { expect, test } from "vitest";
 test.each([
   ["crm/notes", "CRM_NOTES_PAGE_META"],
   ["crm/relationships", "CRM_RELATIONSHIPS_PAGE_META"],
+  ["crm/duplicates", "CRM_DUPLICATES_PAGE_META"],
 ])("titles %s from %s", (route, meta) => {
   const source = readFileSync(
     new URL(

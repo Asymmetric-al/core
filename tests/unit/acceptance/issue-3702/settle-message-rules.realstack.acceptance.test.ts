@@ -317,7 +317,7 @@ describe.skipIf(!ADMIN_URL)(
 
         const { id } = await kit.dispute(f, {
           status: "won",
-          amount: 12_000,
+          currency: "eur",
         });
 
         const stage = readStagedGift(await giftOf(db, f.id)).id;
@@ -418,9 +418,12 @@ describe.skipIf(!ADMIN_URL)(
           const f = await kit.gift();
           await kit.refund(f, { amount: 5000 });
 
+          const known = reference("dp");
+          await kit.dispute(f, { id: known, amount: 4000 });
+
           const { id } =
             kind === "dispute"
-              ? await kit.dispute(f, { amount: 6000 })
+              ? await kit.dispute(f, { id: known, amount: 6000 })
               : await kit.refund(f, { amount: 6000 });
 
           const held = await available(f);

@@ -26,6 +26,7 @@ export const requiredCases = [
     "picker lookups load media options",
     "FR-88: a page typed offline",
     "FR-143: what a person types",
+    "a publisher sees what happens to old links",
     "FR-88: the browser asks nothing",
     "the signed-in Reports screen",
     "redirects unauthenticated Web Studio users",

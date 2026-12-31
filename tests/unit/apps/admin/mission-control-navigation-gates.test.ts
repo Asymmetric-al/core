@@ -15,6 +15,7 @@ import {
 import { GET as accounting } from "../../../../apps/admin/app/api/admin/accounting/route";
 import { GET as approvalPolicy } from "../../../../apps/admin/app/api/admin/contribution-operations/policy/route";
 import { GET as contributions } from "../../../../apps/admin/app/api/admin/contributions/route";
+import { GET as crmDuplicates } from "../../../../apps/admin/app/api/admin/crm/duplicates/route";
 import { GET as crmImports } from "../../../../apps/admin/app/api/admin/crm/imports/route";
 import { GET as crmNotes } from "../../../../apps/admin/app/api/admin/crm/notes/route";
 import { GET as crmParties } from "../../../../apps/admin/app/api/admin/crm/parties/route";
@@ -66,6 +67,7 @@ const PAGE_READS = {
   "/crm/tasks": crmTasks,
   "/crm/notes": crmNotes,
   "/crm/relationships": crmRelationships,
+  "/crm/duplicates": crmDuplicates,
   "/crm/imports": crmImports,
   "/workers": workers,
   "/contributions": contributions,

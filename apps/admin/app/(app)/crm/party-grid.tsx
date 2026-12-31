@@ -1,7 +1,11 @@
 "use client";
 
 import { useTenantRouter } from "@asym/auth/tenant-navigation";
-import { useCrmParties, useCrmPartyFacets } from "@asym/database/hooks";
+import {
+  rememberCrmRecord,
+  useCrmParties,
+  useCrmPartyFacets,
+} from "@asym/database/hooks";
 import { partySortSchema } from "@asym/database/types";
 import type { PartyScope, PartyListRow } from "@asym/database/types";
 import { useIsMobile } from "@asym/lib/hooks/use-mobile";
@@ -28,13 +32,13 @@ import { useListViews } from "./use-list-views";
 import {
   getCrmColumns,
   organizationType,
-  partyHref,
   partyKind,
   PartyIdentity,
   sortColumn,
   sortField,
   PartyActions,
 } from "./columns";
+import { crmRecordDestination } from "./record-destination";
 import {
   CrmRefreshButton,
   CrmStatusBadge,
@@ -47,6 +51,14 @@ import { getCrmVirtualHeight, useCrmVirtualAllowance } from "./crm-virtual";
 import { limitSearch, listDelta } from "./list-address";
 import type { PartyListState } from "./list-address";
 import { CRM_LISTS } from "./list-routes";
+import {
+  KindContext,
+  KindActions,
+  KindCardCheckbox,
+  KindSelectAll,
+  kindColumn,
+} from "./kind-selection";
+import { useKindSelection } from "./use-kind-selection";
 import { PartyFiltersBar } from "./party-filters";
 import { useCrmGridLayout } from "./use-crm-grid-layout";
 import { runDetached } from "../_lib/route-guards";
@@ -379,25 +391,26 @@ export function PartyGrid({
   } = grid;
 
   const { filters, search, sort, scope } = state;
+  const selection = useKindSelection(state, start, rows);
   const sortedColumn = sortColumn(sort.field);
   const sorting = [{ id: sortedColumn, desc: sort.dir === "desc" }];
 
   const onViewRecord = useLatestCallback((row: PartyListRow) => {
-    if (row.donorId) {
-      onOpen(row.donorId);
-    } else {
-      const href = partyHref(row);
+    const destination = crmRecordDestination(row);
+    rememberCrmRecord(row.id);
 
-      if (href) {
-        router.push(href);
-      }
+    if (destination.kind === "donor") {
+      onOpen(destination.donorId);
+    } else {
+      router.push(destination.href);
     }
   });
 
-  const columns = useMemo(
-    () => getCrmColumns({ scope, onViewRecord }),
-    [scope, onViewRecord],
-  );
+  const columns = useMemo(() => {
+    const fields = getCrmColumns({ scope, onViewRecord });
+
+    return selection.enabled ? [kindColumn, ...fields] : fields;
+  }, [scope, onViewRecord, selection.enabled]);
 
   const { tiers, columnOverrides, updateColumns } = list.views;
 
@@ -441,7 +454,14 @@ export function PartyGrid({
     data: rows,
     columns,
     getRowId: (row) => row.id,
-    state: { sorting, columnVisibility, columnSizing },
+    state: {
+      sorting,
+      columnVisibility,
+      columnSizing,
+      rowSelection: selection.selected,
+    },
+    enableRowSelection: selection.enabled && selection.canSelect,
+    onRowSelectionChange: selection.select,
     onColumnVisibilityChange,
     onSortingChange: (update) => setSort(functionalUpdate(update, sorting)),
     manualSorting: true,
@@ -599,10 +619,19 @@ export function PartyGrid({
 
   const prompt = mobile ? "Search…" : "Name, email or phone";
 
-  return (
+  const panel = (
     <div ref={panelRef} className="min-w-0">
       <ListViews model={list.views} />
       <DataGridPanel
+        selectionBar={
+          selection.enabled ? (
+            <KindActions
+              selection={selection}
+              onRefresh={onRefresh}
+              refreshing={isLoading || isFetchingMore || isUpdating}
+            />
+          ) : null
+        }
         table={table}
         recordCount={rows.length}
         label="CRM records"
@@ -637,6 +666,10 @@ export function PartyGrid({
         renderMobileRow={({ original: row }) => (
           <div className="flex min-w-0 flex-col gap-2 rounded-xl border p-3">
             <div className="flex min-w-0 items-center justify-between gap-2">
+              <KindCardCheckbox
+                row={row}
+                onChange={(value) => table.getRow(row.id).toggleSelected(value)}
+              />
               <PartyIdentity
                 row={row}
                 onOpen={onViewRecord}
@@ -710,6 +743,7 @@ export function PartyGrid({
               />
               <DataGridViewOptions table={table} />
             </div>
+            <KindSelectAll table={table} />
             <DataGridSortSelect
               whenCards
               label="Sort records"
@@ -741,5 +775,11 @@ export function PartyGrid({
         }
       />
     </div>
+  );
+
+  return (
+    <KindContext value={selection.enabled ? selection : null}>
+      {panel}
+    </KindContext>
   );
 }

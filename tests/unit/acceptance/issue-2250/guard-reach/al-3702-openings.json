@@ -14,7 +14,7 @@
     "private.native_opening_lines(jsonb) EXECUTE",
     "private.native_package_attestation(text) EXECUTE",
     "private.native_package_disputes(uuid,uuid,jsonb) EXECUTE",
-    "private.native_package_findings(uuid,uuid,jsonb) EXECUTE",
+    "private.native_package_findings(uuid,uuid,jsonb,jsonb) EXECUTE",
     "private.native_package_lines(jsonb) EXECUTE",
     "private.native_package_problem(jsonb) EXECUTE"
   ]

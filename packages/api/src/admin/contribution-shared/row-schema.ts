@@ -51,6 +51,7 @@ export const sharedContributionRowFieldsSchema = z.object({
     .object({
       state: z.enum(["open", "lost"]),
       amountCents: z.number(),
+      disputedCents: z.number().optional(),
       currencyCode: z.string(),
     })
     .optional(),

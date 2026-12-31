@@ -77,12 +77,12 @@ const stopping: Life[] = [
     currency: "eur",
   },
   {
-    name: "a dispute above the gift that was won",
+    name: "a dispute in another currency that was won",
     kind: "dispute",
     told: ["warning_needs_response", "needs_response", "won"],
     payment: "message",
     settling: "at every point",
-    amount: 12_000,
+    currency: "eur",
   },
 ];
 

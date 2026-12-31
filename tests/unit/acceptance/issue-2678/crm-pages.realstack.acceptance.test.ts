@@ -568,8 +568,8 @@ describe.skipIf(!ADMIN_URL)(
         expect(row(`commitment:${id.known}`).donorId).toBe(jordan);
         expect(row(`commitment:${id.orphan}`)).toMatchObject({
           donorId: null,
-          displayName: "Pledge",
-          primaryContactName: null,
+          displayName: "Anonymous pledge",
+          primaryContactName: "Anonymous",
         });
         expect(JSON.stringify(page)).not.toMatch(/sub_secret|pm_secret/);
 

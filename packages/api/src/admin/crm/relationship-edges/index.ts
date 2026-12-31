@@ -2,7 +2,7 @@ import { hasContextCapability } from "@asym/auth/context";
 import { SESSION_CACHE_HEADERS } from "@asym/database/session-cookie";
 import { NextResponse } from "next/server";
 import { parseEdgeQuery } from "./query";
-import { listPartyEdges } from "./service";
+import { relationshipPage } from "./page";
 import { requireCrmAccess } from "../../../crm/auth/access";
 import { withOperation } from "../../../shared/with-operation";
 
@@ -13,7 +13,7 @@ export const GET = withOperation(
       resourceType: "relationship",
     });
 
-    const page = await listPartyEdges({
+    const page = await relationshipPage({
       ...parseEdgeQuery(new URL(request.url).searchParams),
       tenantId: actor.tenantId,
       canReadGiving: hasContextCapability(auth, "contributions.view_detail"),

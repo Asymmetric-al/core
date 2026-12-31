@@ -420,7 +420,9 @@ staff see in CRM and contribution readers do not use a login: they come from the
 worker's Party through `staffWorkerName`, which shows only the alias of a
 restricted or high-risk worker. `member_care_directory_rows`,
 `admin_missionary_directory_rows` and `crm_relationships_page` keep the same
-rule in SQL (`20270357290000`). `authenticated` gains a column grant on
+rule in SQL (`20270357290000`). For CRM commitments the reader also follows
+`donors.party_id` and checks visibility through merges before showing a
+giver’s name or contact details (`20270357366776`). `authenticated` gains a column grant on
 `missionaries.party_id`, the key the invoker reader `crm_relationships_page`
 follows to the Party; row security still decides which rows a caller sees. No trigger column
 list names `missionaries.profile_id`, so Release 12 drops the four columns

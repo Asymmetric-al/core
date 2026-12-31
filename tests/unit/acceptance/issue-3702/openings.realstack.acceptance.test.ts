@@ -544,6 +544,7 @@ describe.skipIf(!ADMIN_URL)(
         ["accounting_gift_changes_unfinished", "$1, $2, NULL, NULL"],
         ["accounting_staged_gifts_left", "$1, $2, DATE '2026-01-01', NULL"],
         ["accounting_gifts_left", "$1, $2, DATE '2026-01-01', NULL"],
+        ["accounting_gifts_before", "$1, $2, DATE '2026-01-01'"],
       ])(
         "answers %s only for the organization that is entered",
         async (name, given) => {

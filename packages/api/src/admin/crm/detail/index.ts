@@ -42,7 +42,20 @@ export const GET = withOperation(
         viewerCapabilities: resolveContributionCapabilities(auth),
       });
 
-      return NextResponse.json({ ...response, requestId });
+      const { donor } = response;
+
+      return NextResponse.json({
+        ...response,
+        donor: {
+          ...donor,
+          organization: donor.primaryOrganization,
+          type:
+            donor.kind === "org"
+              ? (donor.orgType ?? "organization")
+              : (donor.kind ?? "kind not known"),
+        },
+        requestId,
+      });
     } catch (error) {
       return toErrorResponse(
         error,

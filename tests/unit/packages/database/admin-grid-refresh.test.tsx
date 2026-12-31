@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, test, vi } from "vitest";
 import { useAdminContributionsInfiniteGrid } from "../../../../packages/database/hooks/admin-contributions-infinite";
 import { partyQuery } from "./party-list-fixtures";
 import { useCrmParties } from "../../../../packages/database/hooks/admin-crm-parties";
+import { crmRecordDetailSchema } from "../../../../packages/database/hooks/crm-record-detail-schema";
 import { getQueryClient } from "../../../../packages/database/providers/query-client";
 import { QueryProvider } from "../../../../packages/database/providers/query-provider";
 
@@ -288,10 +289,13 @@ describe("Mission Control reads", () => {
           title: null,
           email: null,
           phone: null,
-          organization: null,
+          primaryOrganization: null,
           location: null,
           status: null,
-          type: null,
+          kind: null,
+          orgType: null,
+          hasLogin: false,
+          detailsWithheld: false,
           profileId: null,
           notesPreview: null,
           tags: [],
@@ -377,6 +381,14 @@ describe("Mission Control reads", () => {
           platformPaymentTruth: true,
         },
       };
+
+      expect(crmRecordDetailSchema.safeParse(payload).success).toBe(true);
+      expect(
+        crmRecordDetailSchema.safeParse({
+          ...payload,
+          donor: { ...payload.donor, kind: "future" },
+        }).success,
+      ).toBe(false);
 
       vi.stubGlobal("fetch", async () => Response.json(payload));
 

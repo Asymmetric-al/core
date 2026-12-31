@@ -10,7 +10,13 @@ import {
 import { findPageStarter } from "../../../apps/admin/src/cms/starters";
 import { insertRelease } from "../../unit/acceptance/issue-2680/public-admission-fixture";
 import type { GivingWorld } from "./guest-giving";
-import { firstRow, HOME_BODY, pageBody, releaseOrigin } from "./public-release";
+import {
+  firstRow,
+  HOME_BODY,
+  pageBody,
+  pageHolding,
+  releaseOrigin,
+} from "./public-release";
 import type { ReleaseExtra } from "./public-release";
 
 export const FRAME_WORDS = {
@@ -490,6 +496,7 @@ export async function publishMissionaries(
     db,
     { user: world.user, assignment: randomUUID() },
     {
+      ...(await pageHolding(db, world, path)),
       tenant: world.tenant,
       site: world.site,
       path,
