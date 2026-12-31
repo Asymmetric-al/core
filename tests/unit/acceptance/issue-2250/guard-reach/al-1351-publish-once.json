@@ -1,0 +1,8 @@
+{
+  "reasons": [
+    "AL-1351 (D-18): tenant_guard.withdraw_site_release and tenant_guard.read_site_publish_result use private.site_withdrawal_receipt to confirm an earlier withdrawal by the same actor and assignment in the current tenant. The function matches the head and release and returns the receipt without the reason. The guard receives no read grant on audit_logs."
+  ],
+  "entries": [
+    "private.site_withdrawal_receipt(uuid,uuid,uuid,uuid,uuid,text) EXECUTE"
+  ]
+}
