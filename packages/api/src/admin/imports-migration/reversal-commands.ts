@@ -10,8 +10,13 @@ import { startedJob } from "./import-job-request";
 import type { StartedJob } from "./import-job-request";
 import { LIVE_PEOPLE_CORRECTION } from "./people-reversal";
 import type { PeopleCorrection } from "./people-reversal";
-import type { PreparedReversalAnswer } from "./reversal-answers";
+import { reversalCounts } from "./reversal-answers";
+import type {
+  ChangedReversalAnswer,
+  PreparedReversalAnswer,
+} from "./reversal-answers";
 import { createReversalRecords } from "./reversal-records";
+import type { ReversalRecords } from "./reversal-records";
 import { refuse } from "./source-binding-ports";
 import type { Refused } from "./source-binding-ports";
 import { checkImportReversal, staffSwitchReader } from "./switch-state";
@@ -19,12 +24,27 @@ import { identifier } from "./telemetry";
 
 const REVERSE = { key: "imports.reverse" } as const;
 
+const madeId = z
+  .guid()
+  .refine((id) => id !== "00000000-0000-0000-0000-000000000000");
+
+const pressed = { importId: z.guid(), operationId: madeId };
+
 const prepareSchema = z.strictObject({
-  importId: z.guid(),
-  operationId: z
-    .guid()
-    .refine((id) => id !== "00000000-0000-0000-0000-000000000000"),
+  ...pressed,
   expectedRevision: z.int32().positive(),
+});
+
+const editSchema = z.strictObject({
+  ...pressed,
+  reversalId: madeId,
+  expectedVersion: z.int().positive(),
+  expectedImportRevision: z.int32().positive(),
+});
+
+const confirmSchema = z.strictObject({
+  ...editSchema.shape,
+  counts: reversalCounts,
 });
 
 export interface ReversalCommandPorts {
@@ -33,50 +53,54 @@ export interface ReversalCommandPorts {
   readonly openReversal?: typeof openImportReversal;
 }
 
-export type PreparedReversal =
-  | (PreparedReversalAnswer & { readonly job: StartedJob | undefined })
-  | Refused;
+interface WithJob {
+  readonly job: StartedJob | undefined;
+}
 
-export function createReversalCommands({
-  people = LIVE_PEOPLE_CORRECTION,
-  access,
-  openReversal = openImportReversal,
-}: ReversalCommandPorts = {}) {
-  const dataTools = createDataToolsAccess(access);
+export type PreparedReversal = (PreparedReversalAnswer & WithJob) | Refused;
 
-  const prepare = async (
-    { subject, assignment, client }: ReviewCaller,
-    request: z.output<typeof prepareSchema>,
-  ): Promise<PreparedReversal> => {
-    const { importId, operationId } = request;
-    const { tenantId, personId } = subject;
-    const records = createReversalRecords(openReversal(assignment), tenantId);
-    const known = await records.find(importId);
+export type ChangedReversal = (ChangedReversalAnswer & WithJob) | Refused;
 
-    if (known.outcome === "refused") {
-      return known;
-    }
+interface Pressed {
+  readonly importId: string;
+  readonly operationId: string;
+}
 
-    const reversal = await checkImportReversal(
-      staffSwitchReader(client),
-      tenantId,
-    );
+interface Button<Request extends Pressed, Answer> {
+  readonly schema: z.ZodType<Request>;
+  readonly starts: boolean;
+  readonly save: (
+    records: ReversalRecords,
+    request: Request,
+    caller: ReviewCaller,
+  ) => Promise<Answer | Refused>;
+}
 
-    if (!reversal.on) {
-      return refuse(reversal.code);
-    }
+type Begun = Exclude<
+  Awaited<ReturnType<ReversalRecords["confirm" | "resume"]>>,
+  Refused
+>;
 
-    const denied = refusedBy(
-      await dataTools.use(subject, REVERSE, {
-        importId: identifier(importId),
-        operationId: identifier(operationId),
-      }),
-    );
+const running = (
+  { subject: { tenantId, personId } }: ReviewCaller,
+  begun: Begun,
+): StartedJob | undefined =>
+  begun.outcome === "existing"
+    ? undefined
+    : startedJob(tenantId, begun.request_id, {
+        type: "import_reversal",
+        id: begun.reversal_id,
+        planRevision: begun.generation,
+        personId,
+      });
 
-    if (denied !== undefined) {
-      return denied;
-    }
-
+const PREPARE: Button<
+  z.output<typeof prepareSchema>,
+  Exclude<PreparedReversal, Refused>
+> = {
+  schema: prepareSchema,
+  starts: true,
+  save: async (records, request, { subject: { tenantId, personId } }) => {
     const saved = await records.prepare(request);
 
     if (saved.outcome === "refused") {
@@ -98,34 +122,146 @@ export function createReversalCommands({
           }),
         }
       : { reversalId, version, state: saved.state, job: undefined };
+  },
+};
+
+const CONFIRM: Button<
+  z.output<typeof confirmSchema>,
+  Exclude<ChangedReversal, Refused>
+> = {
+  schema: confirmSchema,
+  starts: true,
+  save: async (records, request, caller) => {
+    const saved = await records.confirm(request);
+
+    return saved.outcome === "refused"
+      ? saved
+      : {
+          outcome: "recorded",
+          reversalId: saved.reversal_id,
+          version: saved.version,
+          job: running(caller, saved),
+        };
+  },
+};
+
+const STOP: Button<
+  z.output<typeof editSchema>,
+  Exclude<ChangedReversal, Refused>
+> = {
+  schema: editSchema,
+  starts: false,
+  save: async (records, request) => {
+    const saved = await records.stop(request);
+
+    return saved.outcome === "refused"
+      ? saved
+      : {
+          outcome: "stopped",
+          reversalId: saved.reversal_id,
+          version: saved.version,
+          job: undefined,
+        };
+  },
+};
+
+const RESUME: Button<
+  z.output<typeof editSchema>,
+  Exclude<ChangedReversal, Refused>
+> = {
+  schema: editSchema,
+  starts: true,
+  save: async (records, request, caller) => {
+    const saved = await records.resume(request);
+
+    return saved.outcome === "refused"
+      ? saved
+      : {
+          outcome: "resumed",
+          reversalId: saved.reversal_id,
+          version: saved.version,
+          job: running(caller, saved),
+        };
+  },
+};
+
+export function createReversalCommands({
+  people = LIVE_PEOPLE_CORRECTION,
+  access,
+  openReversal = openImportReversal,
+}: ReversalCommandPorts = {}) {
+  const dataTools = createDataToolsAccess(access);
+
+  const save = async <Request extends Pressed, Answer>(
+    caller: ReviewCaller,
+    { starts, save: saveWith }: Button<Request, Answer>,
+    request: Request,
+  ): Promise<Answer | Refused> => {
+    const { subject, assignment, client } = caller;
+    const { importId, operationId } = request;
+
+    const records = createReversalRecords(
+      openReversal(assignment),
+      subject.tenantId,
+    );
+
+    const known = await records.find(importId);
+
+    if (known.outcome === "refused") {
+      return known;
+    }
+
+    if (starts) {
+      const reversal = await checkImportReversal(
+        staffSwitchReader(client),
+        subject.tenantId,
+      );
+
+      if (!reversal.on) {
+        return refuse(reversal.code);
+      }
+    }
+
+    const denied = refusedBy(
+      await dataTools.use(subject, REVERSE, {
+        importId: identifier(importId),
+        operationId: identifier(operationId),
+      }),
+    );
+
+    return denied ?? (await saveWith(records, request, caller));
   };
 
-  return {
-    async prepare(
-      caller: ReviewCaller,
-      given: Json,
-    ): Promise<PreparedReversal> {
+  const press =
+    <Request extends Pressed, Answer>(button: Button<Request, Answer>) =>
+    async (caller: ReviewCaller, given: Json): Promise<Answer | Refused> => {
       const denied = refusedBy(await dataTools.decide(caller.subject, REVERSE));
 
       if (denied !== undefined) {
         return denied;
       }
 
-      const request = prepareSchema.safeParse(given);
+      const request = button.schema.safeParse(given);
 
       if (!request.success) {
         return refuse("request_refused");
       }
 
-      if (people === undefined) {
+      if (button.starts && people === undefined) {
         return refuse("temporarily_unavailable");
       }
 
       try {
-        return await prepare(caller, request.data);
+        return await save(caller, button, request.data);
       } catch {
         return refuse("temporarily_unavailable");
       }
-    },
+    };
+
+  return {
+    prepare: press(PREPARE),
+    confirm: press(CONFIRM),
+    stop: press(STOP),
+    resume: press(RESUME),
   };
 }

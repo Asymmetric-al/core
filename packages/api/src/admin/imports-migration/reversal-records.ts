@@ -4,6 +4,7 @@ import type { ImportReversal } from "../../identity/tenant-guard";
 import { answered, ownAnswer } from "./import-records";
 import type { EditTarget } from "./import-records";
 import { REVERSAL_STATES } from "./reversal-answers";
+import type { ReversalCounts } from "./reversal-answers";
 import { REVERSAL_REASONS } from "./reversal-families";
 import { RECORD_FAMILIES, REVERSAL_BUCKETS } from "./reversal-groups";
 import type { RecordFamily, ReversalBucket } from "./reversal-groups";
@@ -31,6 +32,29 @@ const preparedSchema = z.discriminatedUnion("outcome", [
     state: z.enum(REVERSAL_STATES),
   }),
 ]);
+
+const repeated = z.object({ ...attempt, outcome: z.literal("existing") });
+
+const began = {
+  ...attempt,
+  generation: z.int().min(2),
+  request_id: z.guid(),
+};
+
+const confirmedSchema = z.discriminatedUnion("outcome", [
+  repeated,
+  z.object({ ...began, outcome: z.literal("recorded") }),
+]);
+
+const resumedSchema = z.discriminatedUnion("outcome", [
+  repeated,
+  z.object({ ...began, outcome: z.literal("resumed") }),
+]);
+
+const stoppedSchema = z.object({
+  ...attempt,
+  outcome: z.enum(["stopped", "existing"]),
+});
 
 const reversalsSchema = z.object({
   outcome: z.literal("found"),
@@ -101,6 +125,26 @@ export interface ItemsWanted {
   readonly reason: string | null;
 }
 
+export interface ReversalEdit {
+  readonly importId: string;
+  readonly operationId: string;
+  readonly reversalId: string;
+  readonly expectedVersion: number;
+  readonly expectedImportRevision: number;
+}
+
+export interface ConfirmEdit extends ReversalEdit {
+  readonly counts: ReversalCounts;
+}
+
+const editArgs = (edit: ReversalEdit) => ({
+  p_operation_id: edit.operationId,
+  p_import_id: edit.importId,
+  p_reversal_id: edit.reversalId,
+  p_expected_version: edit.expectedVersion,
+  p_expected_import_revision: edit.expectedImportRevision,
+});
+
 export function createReversalRecords(
   reversal: ImportReversal,
   tenantId: string,
@@ -156,5 +200,21 @@ export function createReversalRecords(
           }),
         ),
       ),
+
+    confirm: async ({ counts, ...edit }: ConfirmEdit) =>
+      own(
+        answered(
+          confirmedSchema,
+          await reversal.confirm({ ...editArgs(edit), p_counts: counts }),
+        ),
+      ),
+
+    stop: async (edit: ReversalEdit) =>
+      own(answered(stoppedSchema, await reversal.stop(editArgs(edit)))),
+
+    resume: async (edit: ReversalEdit) =>
+      own(answered(resumedSchema, await reversal.resume(editArgs(edit)))),
   };
 }
+
+export type ReversalRecords = ReturnType<typeof createReversalRecords>;

@@ -51,12 +51,13 @@ import { refusal } from "./outcome-codes";
 import type { EditResult } from "./plan-edits";
 import type { ResultsExport } from "./results-download";
 import type {
+  ChangedReversalAnswer,
   PreparedReversalAnswer,
   ReversalAnswer,
   ReversalItemsAnswer,
 } from "./reversal-answers";
 import { createReversalCommands } from "./reversal-commands";
-import type { PreparedReversal } from "./reversal-commands";
+import type { ChangedReversal, PreparedReversal } from "./reversal-commands";
 import { createReversalQueries } from "./reversal-queries";
 import type { ReversalQueryPorts } from "./reversal-queries";
 import type { Refused } from "./source-binding-ports";
@@ -142,6 +143,7 @@ type Refusable =
   | FileStart
   | HeldRowsView
   | PreparedReversal
+  | ChangedReversal
   | ProblemView
   | RowsView
   | OutcomeView;
@@ -533,6 +535,28 @@ export function createImportHandlers({
     result: CommandResult,
   ): Promise<NextResponse> =>
     answerWith(savedImport(await requireCurrent(asked, target, result)));
+
+  const changeReversal =
+    (press: (caller: ReviewCaller, given: Json) => Promise<ChangedReversal>) =>
+    async (asked: ReviewRequest): Promise<NextResponse> => {
+      const importId = foundImport(asked.request);
+
+      const changed = await press(asked, {
+        ...(await givenIn(asked.request)),
+        importId,
+      });
+
+      requireAccepted(changed);
+      sendLater(changed);
+
+      const { outcome, reversalId, version } = changed;
+
+      return answerWith({
+        outcome,
+        reversalId,
+        version,
+      } satisfies ChangedReversalAnswer);
+    };
 
   const uploadedAs = async (
     asked: ImportRequest,
@@ -1069,6 +1093,10 @@ export function createImportHandlers({
         state,
       } satisfies PreparedReversalAnswer);
     },
+
+    confirmReversal: changeReversal(reversals.confirm),
+    stopReversal: changeReversal(reversals.stop),
+    resumeReversal: changeReversal(reversals.resume),
 
     async reversal(asked: ReviewRequest): Promise<NextResponse> {
       const importId = foundImport(asked.request);

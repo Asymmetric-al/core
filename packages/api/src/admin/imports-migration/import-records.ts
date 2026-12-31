@@ -404,6 +404,13 @@ const REFUSALS = {
   evidence_unavailable: "reversal_evidence_missing",
   already_confirmed: "reversal_already_confirmed",
   import_reversal_off: "import_reversal_off",
+  refresh_required: "reversal_out_of_date",
+  superseded: "reversal_out_of_date",
+  expired: "reversal_expired",
+  nothing_to_reverse: "nothing_to_reverse",
+  already_finished: "reversal_already_finished",
+  already_stopped: "reversal_already_stopped",
+  import_reversal_confirmed: "import_reversal_confirmed",
 } as const satisfies Readonly<Record<string, OutcomeCode>>;
 
 const refusedSchema = z.object({
@@ -439,6 +446,13 @@ const refusedSchema = z.object({
     "evidence_unavailable",
     "already_confirmed",
     "import_reversal_off",
+    "refresh_required",
+    "superseded",
+    "expired",
+    "nothing_to_reverse",
+    "already_finished",
+    "already_stopped",
+    "import_reversal_confirmed",
   ]),
   reading_changed: z.literal(true).optional(),
 });

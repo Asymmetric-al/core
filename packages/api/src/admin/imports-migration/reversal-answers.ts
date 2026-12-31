@@ -22,8 +22,33 @@ export const preparedReversalAnswer = z.object({
 
 export type PreparedReversalAnswer = z.output<typeof preparedReversalAnswer>;
 
+export const changedReversalAnswer = z.object({
+  outcome: z.enum(["recorded", "stopped", "resumed"]),
+  reversalId: z.guid(),
+  version: z.int().positive(),
+});
+
+export type ChangedReversalAnswer = z.output<typeof changedReversalAnswer>;
+
 const count = z.int().nonnegative();
 const nullableText = z.string().nullable();
+
+export const reversalCounts = z.strictObject({
+  total: count,
+  effects: count,
+  ready: count,
+  owner: count,
+  stays: count,
+  restores: count,
+  empties: count,
+  removals: count,
+  people: count,
+  households: count,
+  trashes: count,
+  revisions: count,
+});
+
+export type ReversalCounts = z.output<typeof reversalCounts>;
 
 export const reversalAnswer = z.object({
   valuesHidden: z.literal(true).optional(),

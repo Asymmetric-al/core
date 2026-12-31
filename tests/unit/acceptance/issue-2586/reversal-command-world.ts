@@ -24,6 +24,30 @@ const people: PeopleCorrection = {
     await Promise.reject(new Error("The command asked about the changes")),
 };
 
+export const COUNTS = {
+  total: 73,
+  effects: 91,
+  ready: 42,
+  owner: 0,
+  stays: 31,
+  restores: 30,
+  empties: 6,
+  removals: 4,
+  people: 5,
+  households: 3,
+  trashes: 0,
+  revisions: 0,
+};
+
+const HANDLERS = {
+  prepare: "prepareReversal",
+  confirm: "confirmReversal",
+  stop: "stopReversal",
+  resume: "resumeReversal",
+} as const;
+
+export type ReversalPress = keyof typeof HANDLERS;
+
 export function reversalCommandWorld({ hasPeople = true } = {}) {
   const work = memoryWorld();
   const { A: tenantId } = work;
@@ -40,6 +64,8 @@ export function reversalCommandWorld({ hasPeople = true } = {}) {
   const sent: (() => Promise<boolean>)[] = [];
   const events: JobEvent[] = [];
 
+  const attempt = { tenant_id: tenantId, reversal_id: reversalId };
+
   const state = {
     switches: [] as { target: string; is_on: boolean }[],
     everywhere: true,
@@ -47,21 +73,53 @@ export function reversalCommandWorld({ hasPeople = true } = {}) {
     failure: undefined as string | undefined,
     found: { outcome: "found", tenant_id: tenantId, reversals: [] } as Json,
     prepared: {
+      ...attempt,
       outcome: "preparing",
-      tenant_id: tenantId,
-      reversal_id: reversalId,
       version: 1,
       request_id: requestId,
     } as Json,
+    confirmed: {
+      ...attempt,
+      outcome: "recorded",
+      version: 5,
+      state: "running",
+      generation: 2,
+      schedule: "started",
+      request_id: requestId,
+    } as Json,
+    stopped: {
+      ...attempt,
+      outcome: "stopped",
+      version: 9,
+      state: "stopped",
+    } as Json,
+    resumed: {
+      ...attempt,
+      outcome: "resumed",
+      version: 10,
+      state: "running",
+      generation: 3,
+      schedule: "waiting",
+      request_id: requestId,
+    } as Json,
   };
+
+  const commands = new Map<string, () => Json>([
+    ["prepare_import_reversal", () => state.prepared],
+    ["confirm_import_reversal", () => state.confirmed],
+    ["stop_import_reversal", () => state.stopped],
+    ["resume_import_reversal", () => state.resumed],
+  ]);
 
   const answerTo = (name: string): Json | undefined => {
     if (name === "read_import_reversals") {
       return state.found;
     }
 
-    if (name === "prepare_import_reversal") {
-      return state.failure === undefined ? state.prepared : undefined;
+    const command = commands.get(name);
+
+    if (command !== undefined) {
+      return state.failure === undefined ? command() : undefined;
     }
 
     return state.readable
@@ -118,15 +176,26 @@ export function reversalCommandWorld({ hasPeople = true } = {}) {
     },
   });
 
-  const usual: Json = { operationId, expectedRevision: 7 };
+  const usual = { operationId, reversalId, expectedImportRevision: 7 };
 
-  const press = async (body: Json = usual, id: string = importId) => {
-    const response = await handlers.prepareReversal({
+  const bodies: Readonly<Record<ReversalPress, JsonObject>> = {
+    prepare: { operationId, expectedRevision: 7 },
+    confirm: { ...usual, expectedVersion: 4, counts: COUNTS },
+    stop: { ...usual, expectedVersion: 5 },
+    resume: { ...usual, expectedVersion: 9 },
+  };
+
+  const send = async (
+    button: ReversalPress,
+    body: Json = bodies[button],
+    id: string = importId,
+  ) => {
+    const response = await handlers[HANDLERS[button]]({
       subject: { tenantId: identifier(tenantId), personId },
       assignment,
       client,
       request: new NextRequest(
-        `http://localhost/api/admin/data-tools/imports/${id}/reversal/prepare`,
+        `http://localhost/api/admin/data-tools/imports/${id}/reversal/${button}`,
         {
           method: "POST",
           headers: { "content-type": "application/json" },
@@ -135,12 +204,15 @@ export function reversalCommandWorld({ hasPeople = true } = {}) {
       ),
     });
 
-    for (const send of sent.splice(0)) {
-      await send();
+    for (const dispatch of sent.splice(0)) {
+      await dispatch();
     }
 
     return z.json().parse(await response.json());
   };
+
+  const press = async (body?: Json, id?: string) =>
+    await send("prepare", body, id);
 
   return {
     tenantId,
@@ -155,6 +227,8 @@ export function reversalCommandWorld({ hasPeople = true } = {}) {
     calls,
     events,
     state,
+    bodies,
+    send,
     press,
   };
 }

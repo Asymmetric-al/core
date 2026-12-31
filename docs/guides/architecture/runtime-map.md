@@ -262,8 +262,11 @@ a 4,000,000-byte file and at most 65,536 more bytes for multipart framing.
 | admin      | `/api/admin/data-tools/imports/[importId]/outcomes`            | Node.js (no `runtime` segment export) | Caller-session outcome of each row (`withImportsOperation`)                 |
 | admin      | `/api/admin/data-tools/imports/[importId]/held-rows`           | Node.js (no `runtime` segment export) | Manage-only review of held rows (`withImportsOperation`)                    |
 | admin      | `/api/admin/data-tools/imports/[importId]/reversal`            | Node.js (no `runtime` segment export) | Caller-session summary of an Import reversal (`withImportsOperation`)       |
+| admin      | `/api/admin/data-tools/imports/[importId]/reversal/confirm`    | Node.js (no `runtime` segment export) | Caller-session Confirm of an Import reversal (`withImportsOperation`)       |
 | admin      | `/api/admin/data-tools/imports/[importId]/reversal/items`      | Node.js (no `runtime` segment export) | Caller-session items of an Import reversal (`withImportsOperation`)         |
 | admin      | `/api/admin/data-tools/imports/[importId]/reversal/prepare`    | Node.js (no `runtime` segment export) | Caller-session start of an Import reversal (`withImportsOperation`)         |
+| admin      | `/api/admin/data-tools/imports/[importId]/reversal/resume`     | Node.js (no `runtime` segment export) | Caller-session Resume of an Import reversal (`withImportsOperation`)        |
+| admin      | `/api/admin/data-tools/imports/[importId]/reversal/stop`       | Node.js (no `runtime` segment export) | Caller-session Stop of an Import reversal (`withImportsOperation`)          |
 | admin      | `/api/admin/data-tools/legal-holds`                            | Node.js (no `runtime` segment export) | Caller-session list and start of Legal holds (`withImportsOperation`)       |
 | admin      | `/api/admin/data-tools/legal-holds/[holdId]/release`           | Node.js (no `runtime` segment export) | Caller-session release of a Legal hold (`withImportsOperation`)             |
 | admin      | `/api/admin/domains`                                           | Node.js (no `runtime` segment export) | Caller-token domain onboarding read and start (`withOperation`)             |

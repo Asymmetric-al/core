@@ -135,6 +135,31 @@ export const OUTCOMES = {
     reason: "This import has more changes.",
     nextStep: "Check the new numbers before you continue.",
   },
+  reversal_expired: {
+    status: 409,
+    reason: "This page expired.",
+    nextStep: "Prepare again.",
+  },
+  nothing_to_reverse: {
+    status: 409,
+    reason: "There is nothing to reverse.",
+    nextStep: "Go back to the Imports list.",
+  },
+  reversal_already_finished: {
+    status: 409,
+    reason: "This Import reversal has already finished.",
+    nextStep: "Refresh the page to see its results.",
+  },
+  reversal_already_stopped: {
+    status: 409,
+    reason: "This Import reversal has already stopped.",
+    nextStep: "Refresh the page to see its results.",
+  },
+  import_reversal_confirmed: {
+    status: 409,
+    reason: "Someone confirmed the Import reversal of this import.",
+    nextStep: "Start a fresh import for rows that weren't brought in.",
+  },
   gates_missing: {
     status: 409,
     reason: "Some gates have no recorded evidence.",
