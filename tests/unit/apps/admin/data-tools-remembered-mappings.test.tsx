@@ -1,16 +1,26 @@
 // @vitest-environment jsdom
 
 import {
+  act,
   cleanup,
   fireEvent,
   render,
   screen,
   within,
 } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 
 import { MappingRows } from "../../../../apps/admin/features/data-tools/remembered/mapping-rows";
+import { Mappings } from "../../../../apps/admin/features/data-tools/remembered/mappings";
+import {
+  QueryClient,
+  QueryClientProvider,
+} from "../../../../apps/admin/node_modules/@tanstack/react-query/build/modern/index.js";
 import type { MappingsAnswer } from "../../../../packages/api/src/admin/imports-migration/mapping-answers";
+import { changeRequest } from "../../../../packages/api/src/admin/imports-migration/mapping-answers";
+import { OUTCOMES } from "../../../../packages/api/src/admin/imports-migration/outcome-codes";
+import { refuse } from "./review-page-fixture";
 
 type Actions = Parameters<typeof MappingRows>[0];
 
@@ -105,5 +115,232 @@ describe("#2565 remembered mappings", () => {
       target: edit,
       trigger,
     });
+  });
+});
+
+describe("#2565 an open form for a remembered mapping", () => {
+  const target = {
+    mappingId: "00000000-0000-4000-8000-000000000022",
+    sequence: 3,
+    version: 7,
+  };
+
+  const LISTED: MappingsAnswer = {
+    ...answer,
+    page: 1,
+    total: 1,
+    mappings: [{ ...row, edit: target }],
+  };
+
+  const NOTHING: MappingsAnswer = {
+    ...answer,
+    any: false,
+    page: 1,
+    total: 0,
+    mappings: [],
+  };
+
+  const OTHER = "00000000-0000-4000-8000-000000000023";
+  const GONE = "We can't find “Autumn contacts” any more.";
+  const RENAME = "Rename Autumn contacts";
+  const DELETE = "Delete Autumn contacts";
+  const NOT_NOW = OUTCOMES.temporarily_unavailable.reason;
+
+  let listed: () => Promise<Response> | Response;
+  let saved: () => Response;
+  let changes: z.output<typeof changeRequest>[];
+
+  const pass = async (ms = 50) => {
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(ms);
+    });
+  };
+
+  const comeBack = async () => {
+    window.dispatchEvent(new Event("visibilitychange"));
+    await pass();
+  };
+
+  const press = async (name: string) => {
+    const button = screen.getByRole("button", { name });
+    button.focus();
+    fireEvent.click(button);
+    await pass();
+  };
+
+  const field = (name = "Mapping name") =>
+    screen.getByRole<HTMLInputElement>("textbox", { name });
+
+  const type = (text: string, name?: string) => {
+    fireEvent.change(field(name), { target: { value: text } });
+  };
+
+  const alertText = () =>
+    screen
+      .queryAllByRole("alert")
+      .map(({ textContent }) => textContent)
+      .join(" ");
+
+  const isOpen = () => screen.queryByRole("textbox", { name: "Mapping name" });
+
+  const summary = () =>
+    [...document.querySelectorAll("p[tabindex]")].find(
+      (each) => each === document.activeElement,
+    );
+
+  beforeEach(async () => {
+    vi.useFakeTimers();
+    viewport(false);
+    listed = () => Response.json(LISTED);
+    saved = () => Response.json({ saved: true });
+    changes = [];
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (_, init) => {
+      await Promise.resolve();
+
+      if (init?.method === "POST") {
+        changes.push(
+          changeRequest.parse(JSON.parse(z.string().parse(init.body))),
+        );
+
+        return saved();
+      }
+
+      return await listed();
+    });
+
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+
+    render(
+      <QueryClientProvider client={client}>
+        <Mappings hidden={false} />
+      </QueryClientProvider>,
+    );
+    await pass();
+  });
+
+  afterEach(() => {
+    cleanup();
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  it("keeps its text and the focus when the list can't be read, and says so beside the list", async () => {
+    await press(DELETE);
+    type("Autumn", "Enter the mapping name");
+    listed = () => refuse("temporarily_unavailable");
+    await comeBack();
+
+    expect(alertText()).toContain(NOT_NOW);
+    expect(field("Enter the mapping name").value).toBe("Autumn");
+    expect(document.activeElement).toBe(field("Enter the mapping name"));
+    expect(document.querySelector("table")?.textContent).toContain(row.name);
+
+    listed = () => Response.json(LISTED);
+    await press("Try again");
+    expect(alertText()).toBe("");
+    expect(field("Enter the mapping name").value).toBe("Autumn");
+    expect(summary()).toBeDefined();
+  });
+
+  it("stays when the list shows other mappings here", async () => {
+    await press(RENAME);
+    type("Spring contacts");
+    listed = () =>
+      Response.json({
+        ...LISTED,
+        total: 21,
+        mappings: [
+          {
+            ...row,
+            name: "Another list",
+            edit: { ...target, mappingId: OTHER },
+          },
+        ],
+      });
+    await comeBack();
+
+    expect(field().value).toBe("Spring contacts");
+    expect(document.activeElement).toBe(field());
+    expect(alertText()).toBe("");
+
+    await press("Cancel");
+    expect(isOpen()).toBeNull();
+    expect(summary()).toBeDefined();
+  });
+
+  it("closes, says that the mapping is gone and moves the focus when the person comes back", async () => {
+    await press(RENAME);
+    type("Spring contacts");
+    listed = () => Response.json(NOTHING);
+    await comeBack();
+
+    expect(isOpen()).toBeNull();
+    expect(alertText()).toContain(GONE);
+    expect(summary()).toBeDefined();
+  });
+
+  it("says the same when saving finds that the mapping is gone", async () => {
+    await press(RENAME);
+    type("Spring contacts");
+    listed = () => Response.json(NOTHING);
+    saved = () => refuse("mapping_not_found");
+    await press("Save name");
+
+    expect(isOpen()).toBeNull();
+    expect(alertText()).toContain(GONE);
+    expect(screen.queryByText("No remembered mappings yet.")).not.toBeNull();
+    expect(summary()).toBeDefined();
+  });
+
+  it("shows no name any more after the session has ended", async () => {
+    await press(RENAME);
+    type("Spring contacts");
+    listed = () => refuse("sign_in_needed");
+    await comeBack();
+    expect(alertText()).toContain(OUTCOMES.sign_in_needed.reason);
+    expect(document.body.textContent).not.toContain(row.name);
+
+    listed = () => Response.json(LISTED);
+    await press("Try again");
+    expect(isOpen()).toBeNull();
+    expect(screen.queryByRole("button", { name: RENAME })).not.toBeNull();
+  });
+
+  it("asks before it saves over a colleague's change, and then can be saved", async () => {
+    await press(RENAME);
+    type("Spring contacts");
+    listed = () =>
+      Response.json({
+        ...LISTED,
+        mappings: [
+          { ...row, name: "Fall contacts", edit: { ...target, version: 8 } },
+        ],
+      });
+    saved = () => refuse("changed_elsewhere");
+    await comeBack();
+    expect(alertText()).toBe("");
+    expect(
+      screen.queryByRole("heading", { name: "Rename “Autumn contacts”" }),
+    ).not.toBeNull();
+
+    await press("Save name");
+    expect(alertText()).toContain(OUTCOMES.changed_elsewhere.reason);
+    expect(alertText()).toContain("This page now shows the latest version.");
+    expect(field().value).toBe("Spring contacts");
+    expect(document.activeElement).toBe(field());
+    expect(
+      screen.queryByRole("heading", { name: "Rename “Fall contacts”" }),
+    ).not.toBeNull();
+
+    saved = () => Response.json({ saved: true });
+    await press("Save name");
+    expect(changes.map(({ name, version }) => [name, version])).toEqual([
+      ["Spring contacts", 7],
+      ["Spring contacts", 8],
+    ]);
+    expect(isOpen()).toBeNull();
+    expect(alertText()).toBe("");
   });
 });

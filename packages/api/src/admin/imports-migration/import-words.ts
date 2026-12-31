@@ -1004,6 +1004,9 @@ export const PAGE_WORDS = {
   beingPrepared: "Someone in your ministry is preparing this import.",
 } as const;
 
+export const mappingGone = (name: string): string =>
+  `We can't find “${name}” any more.`;
+
 export const DISCARD_WORDS = {
   discard: "Discard draft",
   ask: "Discard this draft?",
