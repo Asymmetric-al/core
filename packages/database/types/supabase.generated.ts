@@ -19742,6 +19742,10 @@ export type Database = {
         Args: { p_user_id: string | null };
         Returns: number;
       };
+      agent_can_view_accounting: {
+        Args: { p_access_digest: string | null; p_address: string | null };
+        Returns: Json;
+      };
       agent_read_accounting_report: {
         Args: {
           p_access_digest: string | null;

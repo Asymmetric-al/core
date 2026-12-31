@@ -18,6 +18,7 @@
     "./staff-bearer-session": "./staff-bearer-session.ts",
     "./core-names": "./core-names.ts",
     "./organization-name": "./organization-name.ts",
+    "./agent-paths": "./agent-paths.ts",
     "./staff-session": "./staff-session.ts",
     "./suspended-member": "./suspended-member.ts",
     "./mutation-admission": "./mutation-admission.ts",

@@ -1,0 +1,234 @@
+import { createHash, randomUUID } from "node:crypto";
+import {
+  chmod,
+  mkdir,
+  readFile,
+  readdir,
+  rename,
+  rm,
+  stat,
+  writeFile,
+} from "node:fs/promises";
+import path from "node:path";
+import { setTimeout as pause } from "node:timers/promises";
+
+import { z } from "zod";
+
+import type { Ports } from "./ports";
+import { EXIT, ProblemError, folderNotUsable, tryLater } from "./problem";
+
+const OWNER_ONLY_FOLDER = 0o700;
+
+const OWNER_ONLY_FILE = 0o600;
+
+const ROOM_BYTES = 8192;
+
+const LOCK_IS_DEAD_MS = 60_000;
+
+const WAIT_FOR_LOCK_MS = 30_000;
+
+const LOOK_AGAIN_MS = 100;
+
+const connectionSchema = z.object({
+  loginId: z.union([z.guid(), z.hash("sha256")]).optional(),
+  address: z.string(),
+  issuer: z.url(),
+  tokenEndpoint: z.url(),
+  revocationEndpoint: z.url(),
+  accessToken: z.string(),
+  refreshToken: z.string().min(1),
+  accessExpiresAt: z.number(),
+  rights: z.array(z.string()),
+});
+
+const legacyLoginId = (refreshToken: string) =>
+  createHash("sha256")
+    .update("asym:legacy-login:")
+    .update(refreshToken)
+    .digest("hex");
+
+const savedSchema = z
+  .string()
+  .transform((text, context) => {
+    try {
+      return z.json().parse(JSON.parse(text));
+    } catch {
+      context.addIssue("This is not JSON.");
+
+      return z.NEVER;
+    }
+  })
+  .pipe(connectionSchema)
+  .transform((saved) => ({
+    ...saved,
+    loginId: saved.loginId ?? legacyLoginId(saved.refreshToken),
+  }));
+
+export type Connection = z.infer<typeof savedSchema>;
+
+export function folderOf({ env, home }: Ports): string {
+  const { ASYM_CONFIG_DIR: own = "", XDG_CONFIG_HOME: shared = "" } = env;
+
+  if (own !== "" && !path.isAbsolute(own)) {
+    throw new ProblemError(
+      EXIT.invalid,
+      "ASYM_CONFIG_DIR isn’t a whole path.",
+      {
+        code: "invalid_input",
+        suggestion:
+          "Write the path from the root of the disk, or leave it out.",
+      },
+    );
+  }
+
+  return own === ""
+    ? path.join(
+        path.isAbsolute(shared) ? shared : path.join(home, ".config"),
+        "asym",
+      )
+    : own;
+}
+
+const fileOf = (ports: Ports, address: string) =>
+  path.join(folderOf(ports), `${address}.json`);
+
+const onlyWhen =
+  <Instead>(code: string, instead: Instead) =>
+  (error: NodeJS.ErrnoException): Instead => {
+    if (error.code !== code) {
+      throw error;
+    }
+
+    return instead;
+  };
+
+export async function savedAddresses(ports: Ports): Promise<string[]> {
+  const names = await readdir(folderOf(ports)).catch(
+    onlyWhen<string[]>("ENOENT", []),
+  );
+
+  return names
+    .filter((name) => name.endsWith(".json"))
+    .map((name) => name.slice(0, -".json".length))
+    .toSorted();
+}
+
+export async function readConnection(
+  ports: Ports,
+  address: string,
+): Promise<Connection | null> {
+  const text = await readFile(fileOf(ports, address), "utf-8").catch(
+    onlyWhen("ENOENT", ""),
+  );
+
+  return savedSchema.safeParse(text).data ?? null;
+}
+
+async function writeDraft(file: string, text: string): Promise<string> {
+  const draft = `${file}.${randomUUID()}`;
+
+  try {
+    await writeFile(draft, text, { flag: "wx", mode: OWNER_ONLY_FILE });
+  } catch (error) {
+    await rm(draft, { force: true });
+
+    throw error;
+  }
+
+  return draft;
+}
+
+export async function requireRoom(ports: Ports, address: string) {
+  const folder = folderOf(ports);
+
+  try {
+    await mkdir(folder, { recursive: true, mode: OWNER_ONLY_FOLDER });
+    await chmod(folder, OWNER_ONLY_FOLDER);
+    await rm(await writeDraft(fileOf(ports, address), " ".repeat(ROOM_BYTES)));
+  } catch {
+    throw folderNotUsable(folder);
+  }
+}
+
+export async function saveConnection(ports: Ports, connection: Connection) {
+  const file = fileOf(ports, connection.address);
+  const draft = await writeDraft(file, JSON.stringify(connection));
+
+  try {
+    await rename(draft, file);
+  } catch (error) {
+    await rm(draft, { force: true });
+
+    throw error;
+  }
+}
+
+export const forgetConnection = (ports: Ports, address: string) =>
+  rm(fileOf(ports, address), { force: true });
+
+const createLock = (lock: string, owner: string): Promise<boolean> =>
+  writeFile(lock, owner, { flag: "wx", mode: OWNER_ONLY_FILE })
+    .then(() => true)
+    .catch(onlyWhen("EEXIST", false));
+
+async function isDead(lock: string): Promise<boolean> {
+  const held = await stat(lock).catch(() => null);
+
+  return held !== null && Date.now() - held.mtimeMs > LOCK_IS_DEAD_MS;
+}
+
+async function takeLock(lock: string, owner: string): Promise<boolean> {
+  if (await createLock(lock, owner)) {
+    return true;
+  }
+
+  if (!(await isDead(lock))) {
+    return false;
+  }
+
+  const removal = `${lock}.dead`;
+
+  if (await createLock(removal, owner)) {
+    if (await isDead(lock)) {
+      await rm(lock, { force: true });
+    }
+
+    await rm(removal, { force: true });
+  } else if (await isDead(removal)) {
+    await rm(removal, { force: true });
+  }
+
+  return false;
+}
+
+async function leaveLock(lock: string, owner: string) {
+  if ((await readFile(lock, "utf-8").catch(() => "")) === owner) {
+    await rm(lock, { force: true });
+  }
+}
+
+export async function alone<Answer>(
+  ports: Ports,
+  address: string,
+  work: () => Promise<Answer>,
+): Promise<Answer> {
+  const lock = `${fileOf(ports, address)}.lock`;
+  const owner = randomUUID();
+  const until = Date.now() + WAIT_FOR_LOCK_MS;
+
+  await requireRoom(ports, address);
+
+  while (!(await takeLock(lock, owner))) {
+    if (Date.now() > until) {
+      throw tryLater(address);
+    }
+
+    await pause(LOOK_AGAIN_MS);
+  }
+
+  try {
+    return await work();
+  } finally {
+    await leaveLock(lock, owner);
+  }
+}

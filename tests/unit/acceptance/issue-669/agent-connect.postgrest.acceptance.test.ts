@@ -1,16 +1,20 @@
 import { randomUUID } from "node:crypto";
 import { inspect } from "node:util";
 
-import { auth } from "@modelcontextprotocol/sdk/client/auth.js";
+import {
+  UnauthorizedError,
+  auth,
+} from "@modelcontextprotocol/sdk/client/auth.js";
 import type {
   OAuthClientProvider,
   OAuthDiscoveryState,
 } from "@modelcontextprotocol/sdk/client/auth.js";
+import { Client as McpClient } from "@modelcontextprotocol/sdk/client/index.js";
+import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import type {
   OAuthClientInformationMixed,
   OAuthTokens,
 } from "@modelcontextprotocol/sdk/shared/auth.js";
-import { NextRequest } from "next/server";
 import { Client } from "pg";
 import {
   afterAll,
@@ -26,8 +30,22 @@ import { z } from "zod";
 
 import { removeTenantsAndLogins } from "../issue-2681/money-proofs-lane-harness";
 import { readRows, readText } from "../issue-2681/postgres-result";
+import { LAST_MONTH } from "../issue-3702/accounting-reports-book";
+import {
+  figuresInAgentOrder,
+  humanFacts,
+  reportForAgent,
+} from "./accounting-comparison";
 import { agentWithBooks } from "./agent-reads-harness";
-import type { AgentWithBooks } from "./agent-reads-harness";
+import {
+  CORE,
+  PROGRAM,
+  annaAllows,
+  asAnna,
+  corePaths,
+  wire,
+} from "./core-on-the-stack";
+import type { OpenCore } from "./core-on-the-stack";
 import { requireLocalStack } from "./local-stack";
 import { one } from "./nhi-harness";
 import { signInForReal } from "./real-sign-in";
@@ -38,9 +56,7 @@ const service = process.env.WP3_TENANT_IT_SERVICE_KEY;
 const anon = process.env.WP3_TENANT_IT_ANON_KEY;
 const ready = [url, database, service, anon].every(Boolean);
 
-const CORE = "https://admin.asymmetric.al";
-const PROGRAM = "https://program.example/oauth/client.json";
-const REDIRECT = "https://program.example/callback";
+const [REDIRECT = ""] = PROGRAM.redirectUris;
 
 test.runIf(process.env.GITHUB_JOB === "local-supabase")(
   "the local-supabase job names the stack of this suite (fails, never skips)",
@@ -48,7 +64,7 @@ test.runIf(process.env.GITHUB_JOB === "local-supabase")(
 );
 
 class Program implements OAuthClientProvider {
-  readonly clientMetadataUrl = PROGRAM;
+  readonly clientMetadataUrl = PROGRAM.clientId;
   readonly redirectUrl = REDIRECT;
   readonly clientMetadata = {
     client_name: "Program",
@@ -98,46 +114,6 @@ class Program implements OAuthClientProvider {
   }
 }
 
-type Body = Readonly<Record<string, string | readonly string[] | null>>;
-
-async function corePaths() {
-  const [metadata, authorize, token, revoke, start, allow, end, agents] =
-    await Promise.all([
-      import("../../../../packages/api/src/oauth/metadata"),
-      import("../../../../packages/api/src/oauth/authorize"),
-      import("../../../../packages/api/src/oauth/token"),
-      import("../../../../packages/api/src/oauth/revoke"),
-      import("../../../../packages/api/src/admin/agents/start-connection"),
-      import("../../../../packages/api/src/admin/agents/allow-connection"),
-      import("../../../../packages/api/src/admin/agents/end-connection"),
-      import("../../../../packages/api/src/agents/database"),
-    ]);
-
-  const { lookUpVerifiedName } = await import("@asym/auth/verified-name");
-
-  return {
-    metadata: metadata.GET,
-    authorize: authorize.answerAuthorizeRequest,
-    token: token.POST,
-    revoke: revoke.POST,
-    start: start.createStartConnection({
-      readDocument: async () => ({
-        ok: true,
-        client: {
-          clientId: PROGRAM,
-          host: "program.example",
-          name: "Program",
-          redirectUris: [REDIRECT],
-        },
-      }),
-    }),
-    allow: allow.POST,
-    end: end.POST,
-    read: agents.readReportForAgent,
-    lookUpName: lookUpVerifiedName,
-  };
-}
-
 describe.skipIf(!ready)(
   "AL-2898: the MCP library's client connects as Anna's agent, reads, renews and is ended",
   () => {
@@ -145,10 +121,10 @@ describe.skipIf(!ready)(
     const written: string[] = [];
     const sent: string[] = [];
 
-    let world: AgentWithBooks;
+    let world: OpenCore["world"];
     let session = "";
 
-    let core: Awaited<ReturnType<typeof corePaths>>;
+    let core: OpenCore["core"];
 
     let Sentry: typeof import("@sentry/nextjs");
 
@@ -161,6 +137,7 @@ describe.skipIf(!ready)(
       vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", service);
       vi.stubEnv("NEXT_PUBLIC_APP_URL", CORE);
       vi.stubEnv("AGENT_CONNECTIONS_ENABLED", "true");
+      vi.stubEnv("CMS_BASE_URL", CORE);
       vi.stubEnv("SENTRY_DSN", "https://public@example.invalid/1");
 
       for (const method of ["log", "info", "warn", "error", "debug"] as const) {
@@ -211,49 +188,13 @@ describe.skipIf(!ready)(
       await db.end();
     }, 60_000);
 
-    const click = (path: string, body: Body) =>
-      new NextRequest(`${CORE}/api/admin/agents/${path}`, {
-        method: "POST",
-        headers: {
-          authorization: `Bearer ${session}`,
-          "content-type": "application/json",
-          "x-asym-role-class": "staff",
-          "x-asym-tenant": world.tenant,
-          "x-asym-assignment": world.anna.assignment,
-        },
-        body: JSON.stringify(body),
-      });
+    const here = (): OpenCore => ({ core, world, session });
 
-    const wire = async (input: string | URL, init?: RequestInit) => {
-      const request = new Request(input, init);
-      const { origin, pathname } = new URL(request.url);
+    const click = (path: string, body: Parameters<typeof asAnna>[2]) =>
+      asAnna(here(), path, body);
 
-      if (origin === CORE) {
-        switch (pathname) {
-          case "/.well-known/oauth-authorization-server": {
-            return core.metadata(request);
-          }
-
-          case "/oauth/token": {
-            return await core.token(request);
-          }
-
-          default: {
-            return new Response(null, { status: 404 });
-          }
-        }
-      }
-
-      return origin === `https://${world.website.host}` &&
-        pathname === "/.well-known/oauth-protected-resource"
-        ? Response.json({
-            resource: origin,
-            authorization_servers: [CORE],
-            scopes_supported: ["accounting.view"],
-            bearer_methods_supported: ["header"],
-          })
-        : new Response(null, { status: 404 });
-    };
+    const fetchFn = async (input: string | URL, init?: RequestInit) =>
+      await wire(here(), input, init);
 
     const connect = async (program: Program, authorizationCode?: string) =>
       await Sentry.startSpan(
@@ -262,83 +203,31 @@ describe.skipIf(!ready)(
           await auth(program, {
             serverUrl: `https://${world.website.host}`,
             authorizationCode,
-            fetchFn: wire,
+            fetchFn,
           }),
       );
 
     const allow = async (program: Program) => {
       assert(program.sentTo);
 
-      const page = await core.authorize(new Request(program.sentTo), {
-        lookUpName: core.lookUpName,
-        readPerson: async () => ({
-          kind: "signed_in",
-          userId: world.anna.user,
-          organizationNames: new Map(),
-          assignments: [
-            {
-              assignmentId: world.anna.assignment,
-              userId: world.anna.user,
-              tenantId: world.tenant,
-              revision: "1",
-              membershipRole: "staff",
-              staffRole: null,
-              isTenantAdmin: true,
-            },
-          ],
-        }),
-      });
-
-      expect(page.status).toBe(303);
-
-      const { pathname, search, searchParams } = new URL(
-        page.headers.get("location") ?? "",
-        CORE,
+      const { connection, shown, back } = await annaAllows(
+        here(),
+        program.sentTo,
       );
 
-      expect(pathname).toBe(`/${world.tenant}/settings/agents/connect`);
-      const requestId = searchParams.get("core_request");
-      searchParams.delete("core_request");
-      expect(search).toContain("core_request=");
-
-      const started = await core.start(
-        click("connections/start", {
-          requestId,
-          query: `?${searchParams}`,
-        }),
-      );
-
-      expect(started.status).toBe(200);
-      await expect(started.json()).resolves.toMatchObject({
+      expect(shown).toMatchObject({
         isOpen: true,
-        program: { host: "program.example", name: "Program" },
+        program: { host: PROGRAM.host, name: PROGRAM.name },
         address: world.website.host,
         capabilitiesAsked: ["accounting.view"],
       });
-
-      const decided = await core.allow(
-        click("connections/allow", {
-          requestId,
-          agentId: world.agent.id,
-          legalEntityId: world.north,
-          capabilities: ["accounting.view"],
-        }),
-      );
-
-      expect(decided.status).toBe(200);
-
-      const { location } = z
-        .object({ location: z.string() })
-        .parse(await decided.json());
-
-      const back = new URL(location);
       expect(`${back.origin}${back.pathname}`).toBe(REDIRECT);
       expect(back.searchParams.get("state")).toBe(program.state());
       expect(back.searchParams.get("iss")).toBe(CORE);
       const code = back.searchParams.get("code") ?? "";
       program.seen.push(code);
 
-      return { connection: requestId, code };
+      return { connection, code };
     };
 
     const allowed = async (program: Program) => {
@@ -427,6 +316,66 @@ describe.skipIf(!ready)(
       await secretsStay(program);
     }, 60_000);
 
+    it("leads a program that knows only the address to both reads, until the person disconnects it", async () => {
+      const program = new Program();
+      const client = new McpClient({ name: "a-program", version: "1.0.0" });
+
+      const toCore = () =>
+        new StreamableHTTPClientTransport(
+          new URL(`https://${world.website.host}/api/mcp`),
+          { authProvider: program, fetch: fetchFn },
+        );
+
+      const first = toCore();
+      await expect(client.connect(first)).rejects.toBeInstanceOf(
+        UnauthorizedError,
+      );
+      const { connection, code } = await allow(program);
+      await first.finishAuth(code);
+      await client.close();
+      await client.connect(toCore());
+
+      const { tools } = await client.listTools();
+      expect(tools.map(({ name }) => name)).toEqual([
+        "accounting_report_read",
+        "accounting_report_gaps_read",
+      ]);
+
+      const staff = await humanFacts(here());
+      const { figures } = staff.report;
+      expect(figures.length).toBeGreaterThan(0);
+      expect(figuresInAgentOrder(figures.toReversed())).toStrictEqual(figures);
+      expect(staff.gaps.entries).toBeGreaterThan(0);
+
+      for (const [name, expected] of [
+        ["accounting_report_read", reportForAgent(staff)],
+        ["accounting_report_gaps_read", { answer: { gaps: staff.gaps } }],
+      ] as const) {
+        const result = await client.callTool({
+          name,
+          arguments: { lastMonth: LAST_MONTH },
+        });
+
+        expect(result.isError).toBe(false);
+        expect(result.structuredContent).toStrictEqual(expected);
+
+        const [message] = z
+          .tuple([
+            z.strictObject({ type: z.literal("text"), text: z.string() }),
+          ])
+          .parse(result.content);
+
+        expect(JSON.parse(message.text)).toStrictEqual(expected);
+      }
+
+      await core.end(click("connections/end", { connectionId: connection }));
+      await expect(
+        client.callTool({ name: "accounting_report_read", arguments: {} }),
+      ).rejects.toBeInstanceOf(UnauthorizedError);
+      await client.close();
+      await secretsStay(program);
+    }, 60_000);
+
     it("ends when the program revokes it, and when a used refresh token is shown again", async () => {
       const revoking = new Program();
       const revoked = await allowed(revoking);
@@ -436,7 +385,7 @@ describe.skipIf(!ready)(
           method: "POST",
           body: new URLSearchParams({
             token: revoking.held?.refresh_token ?? "",
-            client_id: PROGRAM,
+            client_id: PROGRAM.clientId,
           }),
         }),
       );
@@ -459,7 +408,7 @@ describe.skipIf(!ready)(
           body: new URLSearchParams({
             grant_type: "refresh_token",
             refresh_token: stolen?.refresh_token ?? "",
-            client_id: PROGRAM,
+            client_id: PROGRAM.clientId,
             resource: `https://${world.website.host}`,
           }),
         }),

@@ -274,14 +274,14 @@ Access lasts 30 minutes, including after rotation. An unused refresh token expir
 
 ### Let an agent read
 
-The database supports two reads for agents (`20270357366440`). One returns the accounting report and the other identifies what a report may be missing. Neither has an external caller. They are the registry's two entries with `agents.open` (`packages/api/src/command-registry/accounting.ts`).
+The database supports two reads for agents (`20270357366440`). One returns the accounting report and the other identifies what a report may be missing. They are the registry's two entries with `agents.open` (`packages/api/src/command-registry/accounting.ts`). [The endpoint](#answer-a-program-over-mcp) is their only way out of Core.
 
-- **`packages/api/src/agents/database.ts` is the only way in.** It hashes the token, asks `public.take_agent_request` and then `public.agent_read_accounting_report` or `public.agent_read_accounting_report_gaps`. Neither the token nor its digest stands in an error or a log. A call that nobody answers is given up after 6 seconds and ends as the module's one error. The OAuth paths below call its exchanges. Nothing calls its reads yet.
-- **The agent gets what its owner would get.** Each entry runs the same inner function as the person's read, for the connection's Legal Entity, and the server turns the row into the answer with the same functions. An input that names the Legal Entity is refused before the call.
+- **`packages/api/src/agents/database.ts` is the only way in.** It hashes the token, asks `public.take_agent_request` and then `public.agent_read_accounting_report` or `public.agent_read_accounting_report_gaps`. Neither the token nor its digest stands in an error or a log. A call that nobody answers is given up after 6 seconds and ends as the module's one error. The OAuth paths below call its exchanges, the endpoint its reads.
+- **The agent gets what its owner would get, without the names people typed.** Each entry runs the same inner function as the person's read, for the connection's Legal Entity, and the server turns the row into the answer with the same functions. `agents.answer` in the registry then drops the names of accounts, funds and designations: a name can say who a protected worker is, and no accepted rule lets such text go to an agent. IDs, types and account numbers stay. `agents.leftOut` says so to the program, and a test fails when an open entry could answer with free text. An input that names the Legal Entity is refused before the call.
 - **An agent may ask 60 times in a minute** (`private.agent_request_counts`). A token that is live at its own address and every other known token of the agent are counted apart, so whoever keeps sending an ended token can't hold back the agent that works. A full count of live requests answers with the seconds to wait. A full count of other requests answers `credential`, as an unknown token does, so nobody learns that a token exists. The first request past a full minute's 60 leaves one audit row, `agent_request_limited`; how many more came isn't recorded. The minute is a fixed window, so 60 requests at its end and 60 more just after it are all admitted. An agent's first request of each kind waits, 2 seconds at most, only while a command is changing or stopping this agent. The limit is on top of the proof and never replaces it: `admitted` says nothing about the token.
 - **Each of the two calls ends after 5 seconds**, and after 2 seconds of waiting for one lock. The read holds its owner's membership and its organization while it runs, and a person's command waits for them. A read that passes 5 seconds is answered `too_long` with the name of the read, and a lock that was not free `busy`, both without an audit row.
 
-A new read for agents needs an entry in the registry that is open to them, a guard-owned entry with its right in its own text, a wrapper in `AGENT_TOKEN_READERS` with its limits, and a function in that module.
+A new read for agents needs an entry in the registry that is open to them, a guard-owned entry with its right in its own text, a wrapper in `AGENT_TOKEN_READERS` with its limits, a function in that module and a tool in `packages/api/src/agent-endpoint/tools.ts`. One that needs a right other than `accounting.view` also needs a proof of its own for the list of tools.
 
 ### Make, limit and stop an agent
 
@@ -349,6 +349,38 @@ A program connects on Core's own admin name, never on an organization's name (`p
 - **It works only while `CORE_SERVE_UNDER_PATHS` is off.** With it on, the admin app lives under `/admin` and the paths that programs know are gone, so nothing can be connected, renewed or revoked by a program. Stopping and disconnecting on the page still work.
 - **Core tells the program's server nothing about itself.** The document is asked for with four fixed headers. Sentry adds its trace headers to no request of the admin server (`tracePropagationTargets: []`).
 
+### Answer a program over MCP
+
+A connected program reads on the organization's own address, never on Core's (`packages/api/src/agent-endpoint`, [ADR-0240](../../adr/0240-agents-as-first-class-users-mcp-cli-and-risk-tiered-autonomy.md)). The donor app serves three paths, only on a name whose public website is live, and only while `AGENT_CONNECTIONS_ENABLED` is on. Everywhere else they are 404.
+
+| Path                                                | What it answers                                                                          |
+| --------------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| `POST /api/mcp`                                     | the endpoint: which reads there are, and a read. It keeps no session and opens no stream |
+| `GET /.well-known/oauth-protected-resource/api/mcp` | where a program connects for this address: Core's admin name, and the rights it can ask  |
+| `GET /.well-known/oauth-protected-resource`         | the same for the whole site                                                              |
+
+- **The person gives the program one address**, `https://<the organization's name>/api/mcp`. The program finds the rest from the 401 it gets.
+- **Every request that can be read is counted and proved, also one that reads nothing.** A text that isn't one JSON-RPC request, or a version Core doesn't speak, is refused before that, whoever asks. `take_agent_request` counts the rest, then the read or `agent_can_view_accounting` proves the token. The database compares the address, so a token is worth nothing at another organization's name.
+- **It speaks MCP `2026-07-28`** and, for programs that still begin with `initialize`, `2025-11-25` and `2025-06-18`. A request of the newest version states its version and method in headers too, and is refused when they differ from its text. It must also say what the program can do (`clientCapabilities`), as MCP requires.
+- **Tools:** `accounting_report_read` and `accounting_report_gaps_read`. Their schemas and descriptions come from the registry. Every tool takes `fields`, which keeps only the named fields. A read with lists also takes `limit` (100 rows of each list, 500 at most) and `cursor`.
+- **A page belongs to one answer.** The cursor holds a digest of the question and of the whole answer. When the books change between two pages the next one is refused with `report_changed`, so a program never adds up rows of two different reports.
+- **What went wrong is a status when it concerns the connection, and an answer when it concerns the read:** 401 connect again, 403 the right is gone, 429 with `Retry-After`, 503. A refused read is a tool answer with `isError` and a code under `_meta["al.asymmetric/refusal"]`.
+- **A person's session means nothing here.** The proxy takes the cookies off, and lets the `Authorization` header through on `/api/mcp` alone. A request from a page of another site (`Origin`) is 403, so programs that run in a browser can't connect yet.
+- **The donor app finds the place to connect in `CMS_BASE_URL`**, because its own `NEXT_PUBLIC_APP_URL` is the donor address. Without it the three paths are 404.
+- **Not built:** commands, search for tools, resources, prompts, asking the person during a call, and tasks.
+
+### Read from a command line
+
+`packages/cli` holds `asym`, a program for agents that work in a shell. It talks to `/api/mcp` like any other program, so it can do nothing more than they can. Build one file for Node with `bun run --cwd packages/cli bundle`, or run it from the source with `bun packages/cli/src/bin.ts`. It is not published anywhere yet.
+
+- **`asym auth login --address <the organization's name>`** connects as the client `asym`. It listens on `127.0.0.1` for the answer, writes the page to open on stderr and waits, 5 minutes unless `--wait` says otherwise. It never opens a browser itself. A second sign-in ends the first connection. When it can't keep a new connection, it ends that one at Core too.
+- **The tokens lie in `~/.config/asym`** (`XDG_CONFIG_HOME` or `ASYM_CONFIG_DIR` moves it), in one file for each address that only this user can read. Commands that start together renew them once, because a refresh token that is used twice ends the connection. `asym auth logout` ends it at Core before it forgets it.
+- **It never asks a question.** Answers are JSON on stdout. A problem is one line of JSON on stderr, the last one, with `message`, `code`, `suggestion` and, when waiting helps, `retryAfterSeconds`.
+- **Exit codes** (ADR-0240, section 4): 0 done, 2 a wrong command or option, 10 connect again, 12 not allowed, 15 a person has to approve, 20 not found, 30 the data changed in between, 40 try again later. 1 is anything nobody planned for.
+- **Its commands come from the registry.** `packages/cli/src/published.generated.json` is written from what the endpoint offers, and a test fails when they differ. Renew it with `bunx vitest run --update=all tests/unit/packages/cli/published.test.ts`. `asym --help`, `asym schema <command>` and `asym tools search <words>` read it.
+- **`--dry-run`** checks the options and shows the request without sending it. **`--idempotency-key`** is refused, because every command only reads. The program refuses to start when a command in that file changes something, so whoever offers the first one builds both.
+- **Not built:** sign-in on a computer without a browser (device flow), a `SKILL.md` and `llms.txt`.
+
 ### The pages for agents
 
 Both need `people.manage_members`; anyone else reads whom to ask.
@@ -381,7 +413,7 @@ Only the trigger `audit_logs_fill_agent` writes them (`20270357366420`), so the 
 - The keys on `authz.memberships` and `public.tenants` are `ON DELETE RESTRICT`. While an account exists, its owner's membership and its organization cannot be deleted, and neither can the membership of anyone who gave it a right. Erasing a person and closing an account delete memberships ([ADR-0239](../../adr/0239-tenant-erasure-is-distinct-from-account-closure.md)). Neither command is built. They must first remove the agents the person owns, and decide what happens to rights that person gave to other people's agents.
 - An agent's connection is kept as evidence of what a person allowed. It holds its agent, its Legal Entity and the membership of the person who allowed it, and a token holds its connection, all `ON DELETE RESTRICT`. If these rows ever go, the order is tokens, connections, authorization requests, the agent, then the membership and the entity. The erasure policy for this evidence is undecided. Credential cleanup can remove expired requests and tokens under the limits above. It keeps the connections.
 - A stopped agent counts too: it keeps its owner's membership and its organization from being deleted.
-- No agent can connect: `AGENT_CONNECTIONS_ENABLED` is off everywhere. The endpoint an agent reads from is not built.
+- No agent can connect or read: `AGENT_CONNECTIONS_ENABLED` is off everywhere. Before it is switched on, connect the programs people will use (such as Codex, Cursor, VS Code and ChatGPT) on development. The tests use the official MCP library as the program.
 - No command takes a lost web address out of use, and none changes a main address once it is set. Whoever builds one takes `private.hold_agent_work` first; the triggers then end the connections.
 
 ## Key files
@@ -392,4 +424,4 @@ Only the trigger `audit_logs_fill_agent` writes them (`20270357366420`), so the 
 - `packages/auth/middleware.ts`
 - `packages/auth/principal/` (the resolver; `packages/api/src/principal/` re-exports it), `supabase/migrations/20261025120700_current_user_assignments_rpc.sql` and `supabase/migrations/20261117160000_membership_lifecycle_and_tenant_admin_flag.sql`
 - `packages/auth/capabilities/` and `supabase/migrations/20261117160100_assignment_capability_function.sql`
-- `packages/api/src/principal/service-account.ts`, `packages/auth/capabilities/agent-capabilities.ts`, `supabase/migrations/20270357363150_al2310_service_accounts.sql`, `supabase/migrations/20270357364365_al2311_live_agent.sql`, `supabase/migrations/20270357365578_al2310_make_limit_stop_agents.sql`, `supabase/migrations/20270357366430_al2898_begin_agent_command.sql`, `supabase/migrations/20270357366440_al2898_agent_reads.sql`, `supabase/migrations/20270357366450_al2898_agent_exchanges.sql`, `supabase/migrations/20270357366659_al2898_agent_consent_commands.sql` and `supabase/migrations/20270357366685_al2898_refusal_count.sql`
+- `packages/api/src/principal/service-account.ts`, `packages/auth/capabilities/agent-capabilities.ts`, `supabase/migrations/20270357363150_al2310_service_accounts.sql`, `supabase/migrations/20270357364365_al2311_live_agent.sql`, `supabase/migrations/20270357365578_al2310_make_limit_stop_agents.sql`, `supabase/migrations/20270357366430_al2898_begin_agent_command.sql`, `supabase/migrations/20270357366440_al2898_agent_reads.sql`, `supabase/migrations/20270357366450_al2898_agent_exchanges.sql`, `supabase/migrations/20270357366659_al2898_agent_consent_commands.sql`, `supabase/migrations/20270357366685_al2898_refusal_count.sql` and `supabase/migrations/20270357366738_al2898_agent_endpoint_proof.sql`

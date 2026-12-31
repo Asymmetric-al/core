@@ -1,3 +1,5 @@
+import { agentEndpointIssuer } from "@asym/api/agent-access/connections-open";
+import { isAgentPath } from "@asym/auth/agent-paths";
 import {
   answerDomainProbe,
   DOMAIN_PROBE_HEADER,
@@ -32,6 +34,7 @@ import {
 import { isServeUnderPathsEnabled } from "@asym/database/document-reload";
 import { NextResponse } from "next/server";
 
+import { answerAgentPath } from "./lib/agent-endpoint";
 import {
   publicRequestHost,
   resolvePublicSitePath,
@@ -125,6 +128,11 @@ async function organizationName(request: NextRequest) {
   }
 
   const { pathname } = request.nextUrl;
+
+  if (isAgentPath(pathname) && agentEndpointIssuer() !== null) {
+    return await answerAgentPath(request);
+  }
+
   const resolved = resolvePublicSitePath(pathname);
   const host = publicRequestHost(request.headers);
   const onPaths = isServeUnderPathsEnabled();

@@ -380,6 +380,10 @@ export const AGENT_TOKEN_READERS = Object.freeze(
       agentRequestLimits,
     ],
     [
+      "public.agent_can_view_accounting(p_access_digest bytea, p_address text)",
+      agentRequestLimits,
+    ],
+    [
       "tenant_guard.take_agent_request(p_tenant_id uuid, p_access_digest bytea, p_address text)",
       Object.freeze({
         because:
@@ -420,7 +424,11 @@ export const AGENT_TOKEN_READERS = Object.freeze(
   ]),
 );
 
-export const AGENT_ENTRIES_WITHOUT_ENTITY = Object.freeze({});
+/** @type {Readonly<Record<string, string>>} */
+export const AGENT_ENTRIES_WITHOUT_ENTITY = Object.freeze({
+  "tenant_guard.agent_can_view_accounting(p_tenant_id uuid, p_access_digest bytea, p_address text)":
+    "It proves the token for a request that reads nothing, and reads no row of a Legal Entity itself. The opening has proved the connection's Legal Entity already.",
+});
 
 const NAMES_AGENT_OPENING = /\bbegin_agent_command\b/i;
 

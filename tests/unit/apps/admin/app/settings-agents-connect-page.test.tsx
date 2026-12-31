@@ -96,6 +96,7 @@ function answer(url: string, init?: RequestInit) {
 
     return Response.json({
       canConnect: true,
+      programAddress: null,
       rightsToGive,
       agents,
       next: null,

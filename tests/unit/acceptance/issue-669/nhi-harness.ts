@@ -117,13 +117,23 @@ const AGENT_PROOF = "20270357366430_al2898_begin_agent_command.sql";
 
 const AGENT_READS = "20270357366440_al2898_agent_reads.sql";
 
+const ENDPOINT_PROOF = "20270357366738_al2898_agent_endpoint_proof.sql";
+
 export const agentReadsForward = () =>
-  transactionBody(readFileSync(`supabase/migrations/${AGENT_READS}`, "utf-8"));
+  [AGENT_READS, ENDPOINT_PROOF]
+    .map((name) =>
+      transactionBody(readFileSync(`supabase/migrations/${name}`, "utf-8")),
+    )
+    .join("\n");
 
 export const agentReadsBackward = () =>
-  transactionBody(
-    readFileSync(`supabase/migrations/rollback_${AGENT_READS}`, "utf-8"),
-  );
+  [ENDPOINT_PROOF, AGENT_READS]
+    .map((name) =>
+      transactionBody(
+        readFileSync(`supabase/migrations/rollback_${name}`, "utf-8"),
+      ),
+    )
+    .join("\n");
 
 export const agentProofForward = () =>
   [

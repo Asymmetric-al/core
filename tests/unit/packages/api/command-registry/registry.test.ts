@@ -11,6 +11,10 @@ import {
   reportScopeSchema,
 } from "../../../../../packages/api/src/admin/accounting/asked";
 import {
+  reportAnswerForAgentsSchema,
+  reportGapsAnswerSchema,
+} from "../../../../../packages/api/src/admin/accounting/reports-answer";
+import {
   COMMAND_REGISTRY,
   publishedSchemas,
 } from "../../../../../packages/api/src/command-registry";
@@ -21,6 +25,52 @@ import {
 } from "../../../apps/admin/app/accounting-reports-fixture";
 import { CLOSING, LAST_MONTH, MONTHS, RECORDED } from "./accounting-answers";
 import { ANY_FIELD, serverKnownFields } from "./server-known-fields";
+
+const WRITTEN_BY_CORE = /Id$|^number$/;
+
+const SAYS_WHICH_TEXT = ["enum", "const", "format", "pattern"];
+
+const schemaNode = z.record(z.string(), z.unknown());
+
+function freeTexts(schema: unknown, field = ""): string[] {
+  if (Array.isArray(schema)) {
+    return schema.flatMap((part) => freeTexts(part, field));
+  }
+
+  const node = schemaNode.safeParse(schema).data;
+
+  if (!node) {
+    return [];
+  }
+
+  const own =
+    [node.type].flat().includes("string") &&
+    !WRITTEN_BY_CORE.test(field) &&
+    !SAYS_WHICH_TEXT.some((word) => Object.hasOwn(node, word))
+      ? [field]
+      : [];
+
+  const fields = Object.entries(
+    schemaNode.safeParse(node.properties).data ?? {},
+  );
+
+  return [
+    ...own,
+    ...fields.flatMap(([name, child]) => freeTexts(child, name)),
+    ...[node.items, node.anyOf, node.oneOf, node.allOf].flatMap((part) =>
+      freeTexts(part, field),
+    ),
+  ];
+}
+
+const withoutNames = (json: string) =>
+  z
+    .record(z.string(), z.json())
+    .parse(
+      JSON.parse(json, (field, value: unknown) =>
+        field === "name" ? undefined : value,
+      ),
+    );
 
 const NAMES = COMMAND_REGISTRY.map(({ name }) => name);
 
@@ -48,7 +98,12 @@ const publishedInputOf = (input: z.ZodObject) =>
       input,
       answer: z.object({ count: z.number() }),
       serverFills: [],
-      agents: { open: true, tier: 1 },
+      agents: {
+        open: true,
+        tier: 1,
+        answer: z.object({ count: z.number() }),
+        leftOut: null,
+      },
     }),
   ).input;
 
@@ -79,14 +134,25 @@ describe("AL-2898: the list of actions and reads", () => {
         kind: "read",
         capability: "accounting.view",
         roleClasses: ["staff"],
-        agents: { open: true, tier: 1 },
+        agents: {
+          open: true,
+          tier: 1,
+          answer: reportAnswerForAgentsSchema,
+          leftOut:
+            "The names of accounts, funds and designations are left out, because people type them and a name can say who a protected worker is. A person sees them on the page.",
+        },
       },
       {
         name: "accounting.report_gaps.read",
         kind: "read",
         capability: "accounting.view",
         roleClasses: ["staff"],
-        agents: { open: true, tier: 1 },
+        agents: {
+          open: true,
+          tier: 1,
+          answer: reportGapsAnswerSchema,
+          leftOut: null,
+        },
       },
       {
         name: "accounting.month.change",
@@ -182,9 +248,7 @@ describe("AL-2898: the list of actions and reads", () => {
 
       const answers = RECORDED.filter(
         ({ handler, status }) => handler === entry.name && status === 200,
-      ).map(({ body }) =>
-        z.record(z.string(), z.json()).parse(JSON.parse(body)),
-      );
+      ).map(({ body }) => withoutNames(body));
 
       expect(answers).not.toHaveLength(0);
 
@@ -232,12 +296,43 @@ describe("AL-2898: the answers the pages are tested with", () => {
   it.each([
     ["accounting.report.read", { state: "found", report: REPORT }],
     ["accounting.report_gaps.read", { gaps: GAPS }],
-  ])("fit the published answer of %s", (name, answer) => {
+  ])("fit the published answer of %s without the names", (name, answer) => {
     const published = z.fromJSONSchema(
       publishedSchemas(entryNamed(name)).answer,
     );
 
-    expect(published.parse(answer)).toEqual(answer);
+    const shown = withoutNames(JSON.stringify(answer));
+
+    expect(published.parse(shown)).toEqual(shown);
+  });
+
+  it("say in words what each field means that a program may fill in", () => {
+    for (const entry of COMMAND_REGISTRY.filter(({ agents }) => agents.open)) {
+      const { properties } = publishedSchemas(entry).input;
+
+      for (const [field, schema] of Object.entries(properties ?? {})) {
+        const { description } = z
+          .object({ description: z.string().default("") })
+          .parse(schema);
+
+        expect(description, `${entry.name} ${field}`).toMatch(/\S{3,}.*\./);
+      }
+    }
+  });
+
+  it("let no text that a person typed reach an agent", () => {
+    const open = COMMAND_REGISTRY.filter(({ agents }) => agents.open);
+
+    expect(
+      open.flatMap((entry) => freeTexts(publishedSchemas(entry).answer)),
+    ).toEqual([]);
+
+    const typed = z.object({
+      rows: z.array(z.object({ fundId: z.string(), note: z.string() })),
+      name: z.string().nullable(),
+    });
+
+    expect(freeTexts(z.toJSONSchema(typed))).toEqual(["note", "name"]);
   });
 });
 

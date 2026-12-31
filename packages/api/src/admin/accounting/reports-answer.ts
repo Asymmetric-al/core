@@ -61,14 +61,30 @@ const reportFundSchema = z.object({
 
 export type ReportFund = z.infer<typeof reportFundSchema>;
 
+const reportDesignationSchema = z.object({
+  designationId: z.string(),
+  name: z.string(),
+  amountCents: cents.positive(),
+});
+
 const heldFigureSchema = z.object({
   accountId: z.string(),
   fundId: z.string(),
   donorRestriction: donorRestrictionSchema,
   expenseFunction: expenseFunctionSchema.nullable(),
-  beforeCents: cents,
-  debitCents: cents.nonnegative(),
-  creditCents: cents.nonnegative(),
+  beforeCents: cents.describe(
+    "Debits minus credits in cents before the first month. A credit balance is negative. This is 0 when firstMonth equals openingDate because opening balances are dated that day.",
+  ),
+  debitCents: cents
+    .nonnegative()
+    .describe(
+      "Total debits in cents during the selected months, including any opening balances when firstMonth equals openingDate.",
+    ),
+  creditCents: cents
+    .nonnegative()
+    .describe(
+      "Total credits in cents during the selected months, including any opening balances when firstMonth equals openingDate.",
+    ),
 });
 
 export type HeldFigure = z.infer<typeof heldFigureSchema>;
@@ -92,13 +108,7 @@ export const accountingReportSchema = placeSchema.extend({
   ),
   accounts: z.array(reportAccountSchema),
   funds: z.array(reportFundSchema),
-  designations: z.array(
-    z.object({
-      designationId: z.string(),
-      name: z.string(),
-      amountCents: cents.positive(),
-    }),
-  ),
+  designations: z.array(reportDesignationSchema),
   figures: z.array(heldFigureSchema),
 });
 
@@ -108,17 +118,35 @@ export const beforeOpeningSchema = placeSchema;
 
 export type BeforeOpening = z.infer<typeof beforeOpeningSchema>;
 
-export const reportAnswerSchema = z.discriminatedUnion("state", [
-  z.object({ state: z.literal("found"), report: accountingReportSchema }),
+const WITHOUT_REPORT = [
   z.object({
     state: z.literal("before_opening"),
     books: beforeOpeningSchema,
   }),
   z.object({ state: z.literal("books_not_started") }),
   z.object({ state: z.literal("blocked"), reason: policyBlockSchema }),
+] as const;
+
+export const reportAnswerSchema = z.discriminatedUnion("state", [
+  z.object({ state: z.literal("found"), report: accountingReportSchema }),
+  ...WITHOUT_REPORT,
 ]);
 
 export type ReportAnswer = z.infer<typeof reportAnswerSchema>;
+
+const TYPED = { name: true } as const;
+
+export const reportAnswerForAgentsSchema = z.discriminatedUnion("state", [
+  z.object({
+    state: z.literal("found"),
+    report: accountingReportSchema.extend({
+      accounts: z.array(reportAccountSchema.omit(TYPED)),
+      funds: z.array(reportFundSchema.omit(TYPED)),
+      designations: z.array(reportDesignationSchema.omit(TYPED)),
+    }),
+  }),
+  ...WITHOUT_REPORT,
+]);
 
 export const REPORT_REFUSALS = [
   "month_unknown",
@@ -204,14 +232,31 @@ const count = z.number().int().nonnegative();
 
 export const reportGapsSchema = z.object({
   legalEntityId: z.string(),
-  entries: count,
-  openingRecorded: z.boolean(),
-  giftsNotReleased: count,
-  giftsChanged: count,
-  termsNotDecided: count,
-  giftsWithoutTerms: count,
-  sharedCostMonths: count,
-  activityLocation: nativeChoicesSchema.shape.foreign_activity_location,
+  entries: count.describe(
+    "Ledger entries from the opening through the last month, inclusive.",
+  ),
+  openingRecorded: z
+    .boolean()
+    .describe(
+      "True when an entry records opening balances. False when a person approved opening these books at zero. Both are complete ways to start the books.",
+    ),
+  giftsNotReleased: count.describe(
+    "Gifts still waiting for release to these books.",
+  ),
+  giftsChanged: count.describe(
+    "Posted gifts with changes the books may not fully reflect, such as refunds or corrections. This count gives no amounts.",
+  ),
+  termsNotDecided: count.describe(
+    "Sets of donor terms awaiting a decision. A single set can cover several gifts.",
+  ),
+  giftsWithoutTerms: count.describe(
+    "Gifts waiting because Asym cannot match them to a set of donor terms for a decision. These gifts are also included in giftsNotReleased.",
+  ),
+  sharedCostMonths: count.describe("Months with shared costs still to divide."),
+  activityLocation:
+    nativeChoicesSchema.shape.foreign_activity_location.describe(
+      "Which place counts for activity abroad, where the work happened or where the money went. The organization may still need to decide.",
+    ),
 });
 
 export type ReportGaps = z.infer<typeof reportGapsSchema>;
