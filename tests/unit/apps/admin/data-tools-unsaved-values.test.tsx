@@ -2507,6 +2507,32 @@ describe("#2575 the step that is open while the import changes", () => {
     },
   );
 
+  it("is still Review when a colleague's new check finds rows to fix", async () => {
+    await open(READY);
+    answerNext("POST mode", () => {
+      view = {
+        ...TO_MATCH,
+        revision: 8,
+        plan: TO_MATCH.plan && { ...TO_MATCH.plan, revision: 3 },
+      };
+
+      return changedBy(TOO_LATE);
+    });
+    await choose(ORDERS, "Ignore");
+    expect(heading()).toBe(REVIEW);
+    expect(alertText()).toContain("Orders: Ignore");
+
+    await press(SAVE_MINE);
+    expect(sent("POST mode").at(-1)).toMatchObject({
+      expectedRevision: 8,
+      planRevision: 3,
+      column: 2,
+      mode: "ignore",
+    });
+    expect(alertText()).toBe("");
+    expect(heading()).toBe(REVIEW);
+  });
+
   it("is Values after a new check that finds rows to fix", async () => {
     await open(TO_MATCH);
     await goTo("Review and import");
