@@ -62,7 +62,11 @@ const footer = {
 
 type Ports = Parameters<typeof createMenuPlacementsEndpoint>[0];
 
-const ports = { find: vi.fn<Ports["find"]>(), live: vi.fn<Ports["live"]>() };
+const ports = {
+  find: vi.fn<Ports["find"]>(),
+  live: vi.fn<Ports["live"]>(),
+  saved: vi.fn<Ports["saved"]>(),
+};
 
 async function read(
   params: Record<string, string> = {},
@@ -100,6 +104,7 @@ beforeEach(() => {
     { menuId, places: [{ group: "Who we are", label: "Team" }] },
     { menuId: randomUUID(), places: [{ group: null, label: "Elsewhere" }] },
   ]);
+  ports.saved.mockReset().mockResolvedValue(null);
 });
 
 test("compares the two readable menu drafts with live links by page identity, including an unpublished removal", async () => {
@@ -148,6 +153,42 @@ test("compares the two readable menu drafts with live links by page identity, in
       where: { site: { equals: siteId } },
     }),
   );
+  expect(ports.saved).not.toHaveBeenCalled();
+});
+
+test("counts a typed address of the page in the draft as publishing does", async () => {
+  const typed = {
+    ...main,
+    items: [
+      { label: "Welcome", href: "https://mission.example/welcome?from=menu" },
+      {
+        kind: "group",
+        label: "About us",
+        links: [{ label: "Our team", page: pageId }],
+      },
+    ],
+  };
+
+  ports.find.mockImplementation(async (_req, options) =>
+    options.collection === "pages" ? [page] : [typed],
+  );
+  ports.saved.mockResolvedValue([
+    { label: "Welcome", pageId, items: [] },
+    { label: "About us", items: [{ label: "Our team", pageId }] },
+  ]);
+
+  const typedPlace = { group: null, label: "Welcome" };
+  const chosenPlace = { group: "About us", label: "Our team" };
+
+  await expect((await read({ menuId })).json()).resolves.toMatchObject({
+    menus: [{ draft: true, draftPlaces: [typedPlace, chosenPlace] }],
+  });
+  expect(ports.saved).toHaveBeenCalledWith(expect.anything(), typed);
+
+  ports.saved.mockResolvedValue(null);
+  await expect((await read({ menuId })).json()).resolves.toMatchObject({
+    menus: [{ draft: true, draftPlaces: [chosenPlace] }],
+  });
 });
 
 const shown = (label: string, href: string, placement = false) => ({

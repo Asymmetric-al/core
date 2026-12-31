@@ -13,6 +13,61 @@ import {
 } from "../tenancy/core-session";
 import { idOf } from "../tenancy/reference-id";
 
+import type { CoreSession } from "../tenancy/core-session";
+
+type SavedMenu =
+  | {
+      status: "ready";
+      siteId: string;
+      body: ReturnType<typeof serializeNavigationForPublish>["body"];
+    }
+  | { status: "invalid" | "unavailable" };
+
+export async function readSavedMenu(
+  req: PayloadRequest,
+  session: CoreSession,
+  doc: JsonBodyObject,
+): Promise<SavedMenu> {
+  const siteId = idOf(doc.site);
+
+  if (!siteId || idOf(doc.tenant) !== session.tenantId) {
+    return { status: "unavailable" };
+  }
+
+  const [livePages, ownHosts] = await Promise.all([
+    readLiveSitePages(session, siteId, "en"),
+    readPublishHosts(session),
+  ]);
+
+  const { navigation, linkedHosts } = await publicationAddresses({
+    req,
+    find: actorFind,
+    session,
+    siteId,
+    livePages,
+    navigation: doc,
+    ownHosts,
+  });
+
+  if (!navigation || linkedHosts.uncheckedHosts.size > 0) {
+    return { status: "unavailable" };
+  }
+
+  try {
+    const { body } = serializeNavigationForPublish(
+      navigation,
+      livePages,
+      undefined,
+      ownHosts,
+      linkedHosts.siteHosts,
+    );
+
+    return { status: "ready", siteId, body };
+  } catch {
+    return { status: "invalid" };
+  }
+}
+
 export type SavedMenuPreview =
   | {
       status: "ready";
@@ -30,51 +85,23 @@ export async function previewSavedMenu(
 
   try {
     const session = await openCoreSession(req);
-    const siteId = idOf(doc.site);
 
-    if (!session || !siteId || idOf(doc.tenant) !== session.tenantId) {
+    if (!session) {
       return unavailable;
     }
 
-    const [livePages, ownHosts] = await Promise.all([
-      readLiveSitePages(session, siteId, "en"),
-      readPublishHosts(session),
-    ]);
+    const saved = await readSavedMenu(req, session, doc);
 
-    const { navigation, linkedHosts } = await publicationAddresses({
-      req,
-      find: actorFind,
-      session,
-      siteId,
-      livePages,
-      navigation: doc,
-      ownHosts,
-    });
-
-    if (!navigation || linkedHosts.uncheckedHosts.size > 0) {
-      return unavailable;
+    if (saved.status !== "ready") {
+      return { status: saved.status };
     }
 
-    let serialized: ReturnType<typeof serializeNavigationForPublish>;
-
-    try {
-      serialized = serializeNavigationForPublish(
-        navigation,
-        livePages,
-        undefined,
-        ownHosts,
-        linkedHosts.siteHosts,
-      );
-    } catch {
-      return { status: "invalid" };
-    }
-
-    const purpose = serialized.body.purpose === "footer" ? "footer" : "primary";
+    const purpose = saved.body.purpose === "footer" ? "footer" : "primary";
 
     const visible = await readMenuPreview(session.client, {
       tenantId: session.tenantId,
-      siteId,
-      body: serialized.body,
+      siteId: saved.siteId,
+      body: saved.body,
       purpose,
     });
 
