@@ -7,7 +7,7 @@ written yet.** On 2026-12-31 (`#4230`), the
 [Phase 1 ownership matrix](../../prds/sitestacker-parity/phase-01-source-of-truth-ownership-matrix.md)
 settled the unified outside-record link shape across Phases 4, 9, 30, and 31 on
 generalized `public.crm_record_links` owned by Phases 4 and 9 behind sole
-command `recordExternalRecordLink` (pending founder confirmation in `#4230`);
+command `recordExternalRecordLink` (founder-confirmed 2026-12-31 on `#4230` / PR `#4328`);
 its owner has not yet landed the generalization migration or live adapter.
 
 The code is in `packages/api/src/admin/imports-migration`:

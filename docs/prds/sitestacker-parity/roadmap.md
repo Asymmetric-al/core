@@ -424,7 +424,7 @@ stories `373`, `374`, `376`–`383`, `385`, `388`–`390`, `393`–`396`, `401`,
 Phase 16). External IDs and links to outside records across Phases 4, 9, 30,
 and 31 follow the unified shape in the
 [Phase 1 ownership matrix](./phase-01-source-of-truth-ownership-matrix.md)
-(pending founder confirmation in `#4230`). See
+(founder-confirmed 2026-12-31 on `#4230` / PR `#4328`). See
 [Phase 31 story ownership and join points](./phase-31-platform-api/story-ownership-and-joins.md).
 
 ---
@@ -4582,8 +4582,7 @@ Phase 30 owns Phase 31 import stories `301` and `457`. In addition, the Phase 30
 importer reports a row that is missing from a newer file and deletes nothing.
 Links to outside records across Phases 4, 9, 30, and 31 follow the unified shape
 in the [Phase 1 ownership matrix](./phase-01-source-of-truth-ownership-matrix.md)
-(written solely through `recordExternalRecordLink`, pending founder confirmation
-in `#4230`). See
+(written solely through `recordExternalRecordLink`, founder-confirmed 2026-12-31 on `#4230` / PR `#4328`). See
 [Phase 31 story ownership and join points](./phase-31-platform-api/story-ownership-and-joins.md).
 
 #### Existing owner requirements
@@ -4626,7 +4625,7 @@ The governed way external systems **and AI agents as first-class users** connect
 
 **Signed webhooks (D7 gate for ministry programs, amended 2026-12-31 for `AL-4227` / `#4230`).** Publish a typed, versioned event catalog, endpoint-specific subscriptions, timestamped signature/replay protection, secret rotation and delivery evidence. Include bounded exponential retry, failure alerting, endpoint suspension and authorized redelivery using the original event identity. Preserve source occurrence time separately from delivery attempts. Outbound notices to a ministry's own programs wait for D7's observed ministry job and use Asym's own Inngest job runner by default (an external broker such as Svix requires founder approval); Asym's own inbound provider callbacks and Missionary Support Feed hints do not wait for D7.
 
-**Connection registry (amended 2026-12-31 for `AL-4227` / `#4230`).** Track installed integrations, provider links, exact scopes, connection state, health, latest successful work, failures and repair. Links to outside records across Phases 4, 9, 30, and 31 follow the unified five-part source-namespace contract on generalized `public.crm_record_links` in the [Phase 1 ownership matrix](./phase-01-source-of-truth-ownership-matrix.md) (written solely through `recordExternalRecordLink`, pending founder confirmation in `#4230`). Credentials remain server-side under the `#2123` encrypted connection store; ordinary UI and job payloads store references only, and external managed-OAuth services (such as Nango) require founder approval.
+**Connection registry (amended 2026-12-31 for `AL-4227` / `#4230`).** Track installed integrations, provider links, exact scopes, connection state, health, latest successful work, failures and repair. Links to outside records across Phases 4, 9, 30, and 31 follow the unified five-part source-namespace contract on generalized `public.crm_record_links` in the [Phase 1 ownership matrix](./phase-01-source-of-truth-ownership-matrix.md) (written solely through `recordExternalRecordLink`, founder-confirmed 2026-12-31 on `#4230` / PR `#4328`). Credentials remain server-side under the `#2123` encrypted connection store; ordinary UI and job payloads store references only, and external managed-OAuth services (such as Nango) require founder approval.
 
 **Source-specific adapters.** Support the required seams for newsletter sync, read-only continuity feeds, accounting handoffs and selected future signing/screening services. Phase 20 retains accounting delivery decisions; provider support is not a generic permission to move money. Start with a concrete design-partner use case, not an abstract marketplace.
 

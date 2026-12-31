@@ -210,8 +210,8 @@ records the phase-by-phase screen, the corrections, the remaining compatibility
 reads with their owners and the open owner decisions as of that date; on
 2026-12-31 (`#4230`), the Phase 1 ownership matrix settled the unified shape
 and sole Phase 4/9 owner command (`recordExternalRecordLink`) for generalizing
-the `crm_record_links` carrier across Phases 4, 9, 30, and 31 (pending founder
-confirmation in `#4230` and the owner generalization migration).
+the `crm_record_links` carrier across Phases 4, 9, 30, and 31 (founder-confirmed
+2026-12-31 on `#4230` / PR `#4328`; owner generalization migration remains open).
 
 ## Settled choices and qualification boundaries
 

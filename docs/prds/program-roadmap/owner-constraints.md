@@ -529,7 +529,7 @@ meaning.
   settled in the Phase 1 ownership matrix on 2026-12-31 for Phases 4, 9, 30,
   and 31: five-part source namespace on generalized `public.crm_record_links`,
   written solely through the Phase 4/9 owner command `recordExternalRecordLink`,
-  pending founder confirmation in `#4230`), granted scopes,
+  founder-confirmed 2026-12-31 on `#4230` / PR `#4328`), granted scopes,
   connection health, last sync/delivery status, enable/disable, full audit.
   Asym keeps third-party company sign-ins in the single `#2123` encrypted store;
   external managed-OAuth services (such as Nango) require founder approval.

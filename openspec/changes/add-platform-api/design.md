@@ -70,7 +70,7 @@ The proposal's non-goals govern: no arbitrary scripts/SQL/HTTP nodes, no pasted 
 - **Deciding principle and outcome:** Single source of identity truth and zero competing link stores (ADR-0001, Phase 30 D9, Build decision 36, Annex B T39/K23).
 - **Choice:** Standardize one five-part source namespace `(tenant_id, environment, source_system, installation_or_account_id, mode [live|test])` plus `(record_family, external_id, binding_role)` on the generalized `public.crm_record_links` carrier (under Phase 4/9 schema ownership, direct staff writes already revoked), written solely through one server-side, typed, audited, append-only owner command (`recordExternalRecordLink`, behind Phase 30's `bindingCommand.record` port). Financial processor/accounting IDs stay with their financial owners; Missionary Support Feed substitute IDs stay subscription-scoped inside Phase 31; WP13's `private.import_bindings` is reconciled or migrated behind the single lookup before live writes open.
 - **Alternative rejected:** Letting Phase 30 and Phase 31 each create separate external-ID tables or writing directly to legacy Twenty columns. Rejected because split stores create duplicate people across imports and connectors.
-- **Evidence that would change this decision:** Founder confirmation during `#4230` PR review; exact physical column naming remains owned by the Phase 4/9 generalization migration.
+- **Evidence that would change this decision:** Confirmed by the founder on 2026-12-31 (`#4230` / PR `#4328`); exact physical column naming remains owned by the Phase 4/9 generalization migration.
 
 ## Affected Surfaces, Packages, Routes And Stores
 
