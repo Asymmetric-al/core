@@ -4,6 +4,8 @@ export const HOSTED_LIKE_CREATE_DATABASE =
 export const HOSTED_LIKE_INITDB_ARGS =
   "--locale-provider=icu --icu-locale=en-US --locale=en_US.UTF-8";
 
+export const CI_SERVICE_INITDB_ARGS = `${HOSTED_LIKE_INITDB_ARGS} -c jit=off -c fsync=off -c synchronous_commit=off -c full_page_writes=off`;
+
 export const DATABASE_LOCALE_PROBE = [
   "-- migration-target-locale-probe:v1",
   "SELECT pg_catalog.concat_ws('|', datlocprovider, coalesce(datlocale, ''), datcollate, datctype) FROM pg_catalog.pg_database WHERE datname = pg_catalog.current_database();",
