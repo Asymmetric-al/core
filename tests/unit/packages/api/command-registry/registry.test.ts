@@ -30,15 +30,20 @@ const WRITTEN_BY_CORE = /Id$|^number$/;
 
 const SAYS_WHICH_TEXT = ["enum", "const", "format"];
 
-const TYPED = "Support Sam Ortiz";
+const TYPED = ["Support Sam Ortiz", "Sam", "sam"];
 
 const schemaNode = z.record(z.string(), z.unknown());
 
 const patternSchema = z.object({ pattern: z.string().default("") });
 
-const keepsTypedOut = (node: z.infer<typeof schemaNode>) =>
-  SAYS_WHICH_TEXT.some((word) => Object.hasOwn(node, word)) ||
-  !new RegExp(patternSchema.parse(node).pattern, "u").test(TYPED);
+function keepsTypedOut(node: z.infer<typeof schemaNode>) {
+  const pattern = new RegExp(patternSchema.parse(node).pattern, "u");
+
+  return (
+    SAYS_WHICH_TEXT.some((word) => Object.hasOwn(node, word)) ||
+    !TYPED.some((text) => pattern.test(text))
+  );
+}
 
 function freeTexts(schema: unknown, field = ""): string[] {
   if (Array.isArray(schema)) {
@@ -351,6 +356,16 @@ describe("AL-2898: the answers the pages are tested with", () => {
 
   it.each([
     ["a pattern that takes any text", z.string().regex(/.+/u), ["note"]],
+    [
+      "a pattern that takes one name",
+      z.string().regex(/^[A-Za-z]+$/u),
+      ["note"],
+    ],
+    [
+      "a pattern that takes small letters",
+      z.string().regex(/^[a-z-]+$/u),
+      ["note"],
+    ],
     ["a pattern of its own", z.string().regex(/^[0-9]+$/u), []],
     ["texts by a known key", z.record(z.enum(["a"]), z.string()), ["note"]],
     ["numbers by a typed key", z.record(z.string(), z.number()), ["note"]],
