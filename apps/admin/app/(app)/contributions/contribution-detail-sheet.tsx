@@ -274,6 +274,7 @@ interface ContributionDetailSheetProps {
     sourceSurface: ContributionSourceSurface;
     onQueued: (contributionId: string, since: string) => void;
   };
+  sourceSurface?: ContributionSourceSurface;
   hasLegacyCorrectionReceipt?: boolean;
   receiptAttempt?: {
     reconciliation?: { kind: "ordinary" };
@@ -1686,6 +1687,7 @@ export function ContributionDetailSheet({
   giftHolds,
   canResolveGiftHolds = false,
   linkedResend,
+  sourceSurface,
 }: ContributionDetailSheetProps) {
   const { formatDate, formatDateTime } = useLocaleFormat();
   const open = isOpen ?? Boolean(contribution);
@@ -1870,6 +1872,7 @@ export function ContributionDetailSheet({
             key={postedChangeIntakeId}
             donationId={postedChangeIntakeId}
             postedOnly={postedOnly}
+            sourceSurface={sourceSurface}
           />
         )}
 

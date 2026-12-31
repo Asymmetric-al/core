@@ -248,6 +248,8 @@ const NAMED_ROW = new Map<string, string | null>(
     "clear_eve_retention_hold.hold_id": "public.eve_retention_holds",
     "decide_contribution_change_request.request_id":
       "public.contribution_correction_requests",
+    "decide_reviewed_gift_change.request_id":
+      "public.contribution_correction_requests",
     "decide_follower_request.request_id": "public.follower_requests",
     "allow_agent_connection.request_id": "authz.agent_authorization_requests",
     "check_agent_client.request_id": "authz.agent_authorization_requests",
@@ -257,6 +259,8 @@ const NAMED_ROW = new Map<string, string | null>(
     "start_agent_connection.client_id": null,
     "end_program_connections.client_id": "authz.agent_connections:client_id",
     "issue_operator_handoff.target_id": "public.membership_invitations",
+    "preview_posted_gift_change.request_id":
+      "public.contribution_correction_requests",
     "operator_handoff_target.target_id": "public.membership_invitations",
     "run_local_giving_reconciliation.after": "public.donations",
     "support_finish_inbound_dispatch.request_id":
@@ -373,6 +377,8 @@ const NEW_ROW_ID = new Map(
     "add_partner.idempotency_key": "public.crm_command_logs:idempotency_key",
     "add_partner.request_id": "public.crm_command_logs:request_id",
     "apply_posted_gift_item.command": "private.posted_item_commands:command_id",
+    "apply_reviewed_gift_item.command":
+      "private.posted_item_commands:command_id",
     "approve_native_books.command_id":
       "private.accounting_native_decisions:command_id",
     "change_accounting_account.command_id":
@@ -424,6 +430,8 @@ const NEW_ROW_ID = new Map(
       "public.crm_command_logs:idempotency_key",
     "request_site_publish.request_key": "public.publish_intents:request_key",
     "request_contribution_change.key":
+      "public.contribution_correction_requests:request_command_id",
+    "request_reviewed_gift_change.command":
       "public.contribution_correction_requests:request_command_id",
     "request_gift_refund.command":
       "private.posted_refund_reservations:command_id",
@@ -653,6 +661,8 @@ const VALUES = new Map<string, Json>(
     "set_agent_rights.expires_at": "2100-01-01",
     "apply_posted_gift_item.action": "fund_correction",
     "apply_posted_gift_item.revision": 0,
+    "apply_reviewed_gift_item.action": "fund_correction",
+    "apply_reviewed_gift_item.revision": 0,
     "authorize_receipt_resend.kind": "provider_case",
     "authorize_receipt_resend.reference": "sweep-case-0001",
     "apply_eve_budget_emergency_override.expires_at": new Date(
@@ -777,6 +787,8 @@ const VALUES = new Map<string, Json>(
     "place_import_legal_hold.reason": "audit",
     "place_import_legal_hold.review_on": "2100-01-01",
     "place_import_legal_hold.scope": "import",
+    "preview_posted_gift_change.action": "fund_correction",
+    "preview_posted_gift_change.revision": 0,
     "preview_posted_gift_split.action": "amount_correction",
     "preview_posted_gift_split.revision": 0,
     "preview_recurring_pause.action": "pause",
@@ -810,6 +822,8 @@ const VALUES = new Map<string, Json>(
     "register_imports_source_namespace.source_system": "sweep_system",
     "release_import_legal_hold.reason": "matter_ended",
     "request_contribution_change.action": "fund_correction",
+    "request_reviewed_gift_change.action": "fund_correction",
+    "request_reviewed_gift_change.revision": 0,
     "resolve_parked_provider_work.kind": "event_case",
     "resolve_parked_provider_work.action": "adopt",
     "restrict_worker_publication.alias_is_pseudonym": false,

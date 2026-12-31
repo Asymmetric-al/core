@@ -22,6 +22,7 @@ const SUPPORTED_RECEIPT_STATUSES = [
   "pending",
   "failed",
   "not_sent",
+  "unavailable",
 ] as const;
 
 export type ContributionSortField = (typeof SUPPORTED_SORT_FIELDS)[number];

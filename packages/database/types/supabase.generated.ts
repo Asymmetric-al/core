@@ -20206,6 +20206,19 @@ export type Database = {
         };
         Returns: Json;
       };
+      apply_reviewed_gift_item: {
+        Args: {
+          p_action: string | null;
+          p_command: string | null;
+          p_confirmed: boolean | null;
+          p_gift_id: string | null;
+          p_proposal: Json | null;
+          p_reason: string | null;
+          p_reviewed_version: string | null;
+          p_revision: number | null;
+        };
+        Returns: Json;
+      };
       apply_subscription_state: {
         Args: { p_attempt: number | null; p_event: string | null };
         Returns: Json;
@@ -21936,6 +21949,16 @@ export type Database = {
           p_rows: Json | null;
           p_seen_decision: number | null;
           p_skip_changed: boolean | null;
+        };
+        Returns: Json;
+      };
+      decide_reviewed_gift_change: {
+        Args: {
+          p_confirmed: boolean | null;
+          p_decision: string | null;
+          p_reason: string | null;
+          p_request_id: string | null;
+          p_reviewed_version: string | null;
         };
         Returns: Json;
       };
@@ -24947,6 +24970,16 @@ export type Database = {
         };
         Returns: Json;
       };
+      preview_posted_gift_change: {
+        Args: {
+          p_action: string | null;
+          p_gift_id: string | null;
+          p_proposal: Json | null;
+          p_request_id: string | null;
+          p_revision: number | null;
+        };
+        Returns: Json;
+      };
       preview_posted_gift_split: {
         Args: {
           p_action: string | null;
@@ -26369,6 +26402,19 @@ export type Database = {
       };
       request_recurring_proof: {
         Args: { p_group: string | null; p_tenant: string };
+        Returns: Json;
+      };
+      request_reviewed_gift_change: {
+        Args: {
+          p_action: string | null;
+          p_command: string | null;
+          p_confirmed: boolean | null;
+          p_gift_id: string | null;
+          p_proposal: Json | null;
+          p_reason: string | null;
+          p_reviewed_version: string | null;
+          p_revision: number | null;
+        };
         Returns: Json;
       };
       request_site_publish: {

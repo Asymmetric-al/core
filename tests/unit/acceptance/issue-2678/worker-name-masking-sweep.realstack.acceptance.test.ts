@@ -912,6 +912,8 @@ const SERVES_NO_WORKER_NAME = {
     "the import's own record; asks tenant_guard.running_heavy_job only whether an import runs",
   "tenant_guard.end_data_import(uuid,uuid,uuid,text)":
     "the import's own record; asks tenant_guard.running_heavy_job only whether an import runs",
+  "private.online_gift_payment(uuid,uuid,bigint)":
+    "the amount paid, returned, lost and left in the gift's currency",
   "public.worker_public_display_name(text,text,text)":
     "a pure function of the names it is given",
   "public.worker_public_profile(public.missionaries)":
@@ -1189,6 +1191,12 @@ const SERVES_NO_WORKER_NAME = {
 } satisfies Record<string, string>;
 
 const SWEPT_THROUGH_A_COMMAND = {
+  "private.posted_change_effect(uuid,uuid,text,jsonb)":
+    "says what the donor will see of a correction; reached through public.preview_posted_gift_change as staff:finance in the same test",
+  "tenant_guard.preview_posted_gift_change(uuid,uuid,integer,text,jsonb,uuid)":
+    "the command behind public.preview_posted_gift_change, asked as staff:finance in the same test",
+  "public.preview_posted_gift_change(uuid,integer,text,jsonb,uuid)":
+    "asked as staff:finance before each correction in the same test",
   "private.write_posted_correction(tenant_guard.command_context,uuid,integer,uuid,text,jsonb,text)":
     "writes the corrected receipt facts; reached through public.apply_posted_gift_item as staff:finance in its own test below",
   "private.posted_gift_change_history(uuid,uuid)":
@@ -1660,6 +1668,12 @@ describe.skipIf(!ADMIN_URL)(
             }),
           ],
         );
+
+        const previews = await db.query(
+          "select public.preview_posted_gift_change($1::uuid, 0, $2, $3::jsonb, null) as preview",
+          [gift, action, JSON.stringify(proposal)],
+        );
+
         await db.query(
           "select public.apply_posted_gift_item($1::uuid, gen_random_uuid(), $2, $3::jsonb, 0, 'sweep correction', true)",
           [gift, action, JSON.stringify(proposal)],
@@ -1683,6 +1697,7 @@ describe.skipIf(!ADMIN_URL)(
           texts: {
             "receipt facts": JSON.stringify(facts.rows),
             "change history": JSON.stringify(changes.rows),
+            "preview for the donor": JSON.stringify(previews.rows),
           },
         };
       } catch (error) {
@@ -1740,7 +1755,7 @@ describe.skipIf(!ADMIN_URL)(
       return problems;
     };
 
-    it("private.write_posted_correction, public audience, reached through public.apply_posted_gift_item as staff:finance in both organizations: the receipt facts a designation correction and a fund transfer write, and the change history finance then reads, show the public name, no legal name, no other organization's worker, no restricted or high-risk worker's staff, login, designation or fund name", async () => {
+    it("private.write_posted_correction, public audience, reached through public.apply_posted_gift_item as staff:finance in both organizations: the receipt facts a designation correction and a fund transfer write, the change history finance then reads, and the preview finance reads before confirming, show the public name, no legal name, no other organization's worker, no restricted or high-risk worker's staff, login, designation or fund name", async () => {
       await expect(correctionProblems()).resolves.toEqual([]);
     });
 

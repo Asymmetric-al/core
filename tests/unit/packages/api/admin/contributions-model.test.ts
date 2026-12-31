@@ -139,7 +139,7 @@ describe("api/admin/contributions/model", () => {
     expect(row.type).toBe("One-time");
     expect(row.paymentMethod).toBe("Credit Card");
     expect(row.source).toBe("Online");
-    expect(row.receiptStatus).toBe("pending");
+    expect(row.receiptStatus).toBe("unavailable");
     expect(row.amountGross).toBe(250);
     expect(row.fundName).toBe("Clean Water Initiative");
     expect(row.missionaryName).toBe("John Martinez");
@@ -250,7 +250,7 @@ describe("api/admin/contributions/model", () => {
     expect(row.paymentMethod).toBe("Other");
     expect(row.source).toBe("Import");
     expect(row.fundName).toBe("No fund");
-    expect(row.receiptStatus).toBe("pending");
+    expect(row.receiptStatus).toBe("unavailable");
     // Only a processor reference counts as a transaction ID; the internal
     // donation id must never stand in for one.
     expect(row.transactionId).toBeNull();
@@ -306,7 +306,6 @@ describe("api/admin/contributions/model", () => {
       id: "staged-1",
       status: "posted",
       review_reason: null,
-      receipt_status: "sent",
       crm_post_status: "posted",
     };
 
@@ -389,7 +388,6 @@ describe("api/admin/contributions/model", () => {
         id: "staged-posted",
         status: "posted",
         review_reason: null,
-        receipt_status: "sent",
         crm_post_status: "posted",
       },
       refundBasis: { originalAmountCents: 10_000 },

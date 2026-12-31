@@ -14,6 +14,7 @@ import {
   readRows,
   readText,
 } from "./postgres-result";
+import { beforeOnlinePaymentLimit } from "./gift-payment-migration";
 import { ledgerKit } from "./void-order-line-names-harness";
 import {
   ADMIN_URL,
@@ -29,6 +30,8 @@ import {
 import type { Side, Staff } from "./wp8a-rest2a-harness";
 
 const MIGRATION = "20270313030000_al695_one_split_rule.sql";
+
+const LATER_MIGRATION = "20270357366756_al2671_donor_consequence_preview.sql";
 
 const PREVIEW = "select public.preview_posted_gift_split($1,$2,$3,$4) r";
 
@@ -432,29 +435,40 @@ describe.skipIf(!ADMIN_URL)(
             }),
           );
 
-        const now = await figures();
-        const forward = await definitions();
-        expect(readRow(now.balances).lines).toBe(4500);
-        expect(readInteger(readRow(now.shares).refunds)).toBeGreaterThan(200);
-        expect(now.corrections).toHaveLength(5);
+        const latest = await definitions();
+        await beforeOnlinePaymentLimit(db, async () => {
+          await db.query(transactionBody(`rollback_${LATER_MIGRATION}`));
 
-        await db.query(transactionBody(`rollback_${MIGRATION}`));
-        const back = await definitions();
-        expect(back.map((row) => row.body)).toEqual(REPLACED.map(writtenBody));
-        expect(back.map(({ grants, owner }) => ({ grants, owner }))).toEqual(
-          forward.map(({ grants, owner }) => ({ grants, owner })),
-        );
-        await expect(
-          kit.rows(
-            `select proname from pg_proc where proname in
+          const now = await figures();
+          const forward = await definitions();
+          expect(readRow(now.balances).lines).toBe(4500);
+          expect(readInteger(readRow(now.shares).refunds)).toBeGreaterThan(200);
+          expect(now.corrections).toHaveLength(5);
+
+          await db.query(transactionBody(`rollback_${MIGRATION}`));
+          const back = await definitions();
+          expect(back.map((row) => row.body)).toEqual(
+            REPLACED.map(writtenBody),
+          );
+          expect(back.map(({ grants, owner }) => ({ grants, owner }))).toEqual(
+            forward.map(({ grants, owner }) => ({ grants, owner })),
+          );
+          await expect(
+            kit.rows(
+              `select proname from pg_proc where proname in
                ('split_by_weight','designated_split','amount_correction_split','preview_posted_gift_split')`,
-          ),
-        ).resolves.toEqual([]);
-        await expect(figures()).resolves.toEqual(now);
+            ),
+          ).resolves.toEqual([]);
+          await expect(figures()).resolves.toEqual(now);
 
-        await db.query(transactionBody(MIGRATION));
-        await expect(definitions()).resolves.toEqual(forward);
-        await expect(figures()).resolves.toEqual(now);
+          await db.query(transactionBody(MIGRATION));
+          await expect(definitions()).resolves.toEqual(forward);
+          await expect(figures()).resolves.toEqual(now);
+
+          await db.query(transactionBody(LATER_MIGRATION));
+          await expect(figures()).resolves.toEqual(now);
+        });
+        await expect(definitions()).resolves.toEqual(latest);
       }));
 
     it.each([
@@ -472,7 +486,6 @@ describe.skipIf(!ADMIN_URL)(
     );
 
     it.each([
-      ["one cent more", [6000, 4000], 0, 10_001, [1, 0]],
       ["uneven weights", [1, 2, 2, 2], 0, 5, [0, 0, -1, -1]],
       ["beside a covered fee", [6000, 3900], 100, 5050, [-3000, -1950, 0]],
       ["the amount it has", [6000, 3900], 100, 10_000, [0, 0, 0]],
@@ -529,9 +542,19 @@ describe.skipIf(!ADMIN_URL)(
         await expect(
           expectPreviewThenPost(gift, "refund", 5, "jpy"),
         ).resolves.toEqual([-1, -2, -1, -1]);
+        await expectSameRefusal(
+          gift.admin,
+          gift.gift,
+          "amount_correction",
+          3,
+          "P2671",
+        );
         await expect(
-          expectPreviewThenPost(gift, "amount_correction", 5, "jpy"),
-        ).resolves.toEqual([0, 0, 2, 1]);
+          expectPreviewThenPost(gift, "amount_correction", 1, "jpy"),
+        ).resolves.toEqual([0, 0, 0, -1]);
+        await expect(
+          expectPreviewThenPost(gift, "amount_correction", 2, "jpy"),
+        ).resolves.toEqual([0, 0, 1, 0]);
       }));
 
     it("previews what is posted after an earlier refund, correction and lost dispute", () =>
@@ -551,17 +574,19 @@ describe.skipIf(!ADMIN_URL)(
       inTx(db, async () => {
         const gift = await posted([6000, 3900], 100);
 
+        await expectPreviewThenPost(gift, "amount_correction", 5000);
+
         const [first, second] = linesOf(
-          await preview(gift.admin, gift.gift, "refund", 9900),
+          await preview(gift.admin, gift.gift, "refund", 4900),
         );
 
         await finishRefund(
           gift.stage,
-          await command(gift.admin, gift.gift, "refund", 9900, undefined, {
-            [readText(first?.id)]: 6000,
-            [readText(second?.id)]: 3900,
+          await command(gift.admin, gift.gift, "refund", 4900, undefined, {
+            [readText(first?.id)]: 2970,
+            [readText(second?.id)]: 1930,
           }),
-          9900,
+          4900,
         );
         await expect(kit.refundable(gift.A, gift.gift)).resolves.toEqual([
           0, 0, 100,
@@ -658,6 +683,132 @@ describe.skipIf(!ADMIN_URL)(
         message: refused.message,
       });
     };
+
+    it("counts the covered fee in the original payment, even after lowering the total", () =>
+      inTx(db, async () => {
+        const g = await posted([6000, 3900], 100);
+        await expectPreviewThenPost(g, "amount_correction", 7000);
+        await expectSameRefusal(
+          g.admin,
+          g.gift,
+          "amount_correction",
+          10_001,
+          "P2671",
+        );
+        await expectPreviewThenPost(g, "amount_correction", 10_000);
+        expect(
+          (await kit.refundable(g.A, g.gift)).reduce(
+            (sum, value) => sum + value,
+            0,
+          ),
+        ).toBe(10_000);
+      }));
+
+    it.each([
+      ["needs_response", 9000, 0],
+      ["won", 9000, 0],
+      ["lost", 8500, 500],
+    ] as const)(
+      "counts confirmed refunds and the %s dispute only if lost",
+      (status, maximum, lost) =>
+        inTx(db, async () => {
+          const g = await posted([10_000]);
+          await expectPreviewThenPost(g, "refund", 1000);
+          await expectPreviewThenPost(g, "amount_correction", 7000);
+          expect(
+            (await kit.event(g.stage, "dispute", status, 500)).reduced,
+          ).toMatchObject({ outcome: "applied" });
+
+          const answer = await asCaller(
+            db,
+            g.admin,
+            "select public.read_contribution_change_approvals($1,false) r",
+            [g.gift],
+          );
+
+          expect(readCommand(answer.rows[0]).onlinePayment).toEqual({
+            paidCents: 10_000,
+            refundedCents: 1000,
+            lostCents: lost,
+            maximumCents: maximum,
+            currency: "usd",
+          });
+          await expectSameRefusal(
+            g.admin,
+            g.gift,
+            "amount_correction",
+            maximum + 1,
+            "P2671",
+          );
+          await expectPreviewThenPost(g, "amount_correction", maximum);
+        }),
+    );
+
+    it.each(["donation", "confirmed refund", "pending refund"] as const)(
+      "counts a return recorded only as a %s when it went through",
+      (source) =>
+        inTx(db, async () => {
+          const g = await posted([10_000]);
+          await expectPreviewThenPost(g, "amount_correction", 9000);
+          const pending = source === "pending refund";
+
+          async function providerRefund() {
+            const { reduced } = await kit.event(
+              g.stage,
+              "refund",
+              pending ? "pending" : "succeeded",
+              500,
+            );
+
+            expect(reduced).toMatchObject({ outcome: "applied" });
+          }
+
+          if (source === "donation") {
+            await kit.rows(
+              "update public.donations set refund_amount=500 where id=$1",
+              [g.stage.donation],
+            );
+          } else {
+            await providerRefund();
+
+            if (!pending) {
+              await kit.rows(
+                "update public.donations set refund_amount=0 where id=$1",
+                [g.stage.donation],
+              );
+            }
+          }
+
+          const maximum = pending ? 10_000 : 9500;
+          await expectSameRefusal(
+            g.admin,
+            g.gift,
+            "amount_correction",
+            maximum + 1,
+            "P2671",
+          );
+          await expectPreviewThenPost(g, "amount_correction", maximum);
+        }),
+    );
+
+    it("can raise a gift entered outside Asym above its first amount", () =>
+      inTx(db, async () => {
+        const { A, admin } = await kit.world();
+        await kit.directCorrections(admin);
+        const gift = await kit.importedGift(A, [6000, 4000]);
+        expect(
+          linesOf(
+            await preview(admin, gift.id, "amount_correction", 10_001),
+          ).map((line) => line.change),
+        ).toEqual([1, 0]);
+        const last = await highestEntry(gift.id);
+        await kit.correct(admin, gift.id, "amount_correction", {
+          amountCents: 10_001,
+        });
+        await expect(entriesAfter(gift.id, last)).resolves.toEqual([
+          { number: 1, change: 1 },
+        ]);
+      }));
 
     it("refuses as the command does: an old revision, another organization's gift, a missing capability and more than is left", () =>
       inTx(db, async () => {

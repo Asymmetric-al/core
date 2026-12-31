@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { AxeBuilder } from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
-import type { Locator, Page, TestInfo } from "@playwright/test";
+import type { Locator, Page, Route, TestInfo } from "@playwright/test";
 import { z } from "zod";
 
 import { fullContributionDetail } from "../unit/apps/admin/app/contribution-detail-fixture";
@@ -43,6 +43,32 @@ const postedChangeCommandSchema = z.looseObject({
   execute: z.boolean(),
   confirmed: z.boolean(),
 });
+
+const effectQuestionSchema = z.object({
+  giftId: z.string(),
+  revision: z.number(),
+  proposal: z.object({ amountCents: z.number() }).optional(),
+});
+
+const REVIEWED_VERSION = "reviewed-version";
+
+async function answerDonorEffect(route: Route) {
+  const asked = effectQuestionSchema.parse(route.request().postDataJSON());
+  const shown = { label: "General Fund", purposes: [], feeCoverCents: 0 };
+
+  await route.fulfill({
+    json: {
+      giftId: asked.giftId,
+      currency: "usd",
+      revision: asked.revision,
+      version: REVIEWED_VERSION,
+      action: "amount_correction",
+      amount: { from: 11_400, to: asked.proposal?.amountCents ?? 1200 },
+      shown: { from: shown, to: shown },
+      receipt: "replaced",
+    },
+  });
+}
 
 type Mode = {
   width: number;
@@ -452,6 +478,14 @@ test("posted approval shows the stored decision even when another approver won",
       return;
     }
 
+    if (
+      pathname === "/api/admin/contribution-operations/posted-changes/preview"
+    ) {
+      await answerDonorEffect(route);
+
+      return;
+    }
+
     if (pathname === "/api/admin/contribution-operations/posted-changes") {
       if (route.request().method() === "PATCH") {
         patchPayloads.push(
@@ -468,6 +502,7 @@ test("posted approval shows the stored decision even when another approver won",
           giftId: id,
           currency: "USD",
           imported: false,
+          revision: 0,
           funds: [],
           canRequest: false,
           canRefund: false,
@@ -511,6 +546,9 @@ test("posted approval shows the stored decision even when another approver won",
   await page.getByRole("button", { name: "Open Hub gift" }).click();
   const section = page.getByRole("region", { name: "Posted gift requests" });
   await expect(section.getByText("Awaiting a decision.")).toBeVisible();
+  await expect(
+    section.getByText("This gift shows $12.00 instead of $114.00."),
+  ).toBeVisible();
   await section.getByLabel("Decision reason").fill("Checked this request");
   await section
     .getByRole("checkbox", { name: "Confirm this decision" })
@@ -758,91 +796,317 @@ for (const width of [320, 390]) {
   });
 }
 
-test("applies the reviewed posted amount from the contribution detail", async ({
-  page,
-}) => {
-  const commands: z.infer<typeof postedChangeCommandSchema>[] = [];
+const READING_VIEWS = [
+  { name: "wide", width: 1280, text: "100%" },
+  { name: "320px", width: 320, text: "100%" },
+  { name: "320px-text-200", width: 320, text: "200%" },
+  { name: "text-200", width: 640, text: "200%" },
+];
 
-  await page.route("**/*", async (route) => {
-    const pathname = new URL(route.request().url()).pathname;
+const readingModes = (["light", "dark"] as const).flatMap((theme) =>
+  READING_VIEWS.map((view) => ({ ...view, theme })),
+);
 
-    if (pathname === "/react-cleanup-fixture") {
-      await route.fulfill({
-        contentType: "text/html",
-        body: '<!doctype html><html lang="en"><title>Gift review</title><div id="root"></div></html>',
-      });
+async function setReadingMode(
+  page: Page,
+  { theme, text }: (typeof readingModes)[number],
+) {
+  await page.evaluate(
+    ({ dark, size }) => {
+      document.documentElement.classList.toggle("dark", dark);
+      document.documentElement.style.fontSize = size;
+    },
+    { dark: theme === "dark", size: text },
+  );
+}
 
-      return;
-    }
+async function expectNothingCut(notice: Locator) {
+  await expect(notice).toBeVisible();
 
-    if (pathname === "/api/admin/contribution-operations/posted-changes") {
-      if (route.request().method() === "POST") {
-        commands.push(
-          postedChangeCommandSchema.parse(route.request().postDataJSON()),
-        );
-        await route.fulfill({ json: { id, status: "applied" } });
+  const cut = await notice.evaluate((node) =>
+    [node, ...node.querySelectorAll("*")].flatMap((part) =>
+      part.clientWidth > 0 &&
+      (part.scrollWidth > part.clientWidth + 1 ||
+        part.scrollHeight > part.clientHeight + 1)
+        ? [part.textContent]
+        : [],
+    ),
+  );
+
+  expect(cut).toEqual([]);
+}
+
+for (const mode of readingModes) {
+  const { theme, width, name } = mode;
+
+  test(`applies the reviewed posted amount after showing what the donor will see (${theme}, ${name})`, async ({
+    page,
+  }, testInfo) => {
+    await page.setViewportSize({ width, height: 844 });
+    await page.emulateMedia({ colorScheme: theme });
+    const commands: z.infer<typeof postedChangeCommandSchema>[] = [];
+
+    await page.route("**/*", async (route) => {
+      const pathname = new URL(route.request().url()).pathname;
+
+      if (pathname === "/react-cleanup-fixture") {
+        await route.fulfill({
+          contentType: "text/html",
+          body: '<!doctype html><html lang="en"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Gift review</title><div id="root"></div></html>',
+        });
 
         return;
       }
 
-      await route.fulfill({
-        json: {
-          giftId: id,
-          currency: "usd",
-          imported: false,
-          funds: [],
-          canRequest: true,
-          canRefund: false,
-          directActions: ["amount_correction"],
-          revision: 2,
-          lines: [],
-          requests: [],
-        },
-      });
+      if (
+        pathname === "/api/admin/contribution-operations/posted-changes/preview"
+      ) {
+        await answerDonorEffect(route);
 
-      return;
-    }
+        return;
+      }
 
-    if (pathname.startsWith("/api/admin/contribution-operations/")) {
-      await route.fulfill({
-        json: {
-          requestId: "req-posted-detail",
-          contribution: {
-            ...fullContributionDetail(id),
-            isPostedLineBasedGift: true,
-            canReviewPostedChanges: true,
+      if (pathname === "/api/admin/contribution-operations/posted-changes") {
+        if (route.request().method() === "POST") {
+          commands.push(
+            postedChangeCommandSchema.parse(route.request().postDataJSON()),
+          );
+          await route.fulfill({ json: { id, status: "applied" } });
+
+          return;
+        }
+
+        await route.fulfill({
+          json: {
+            giftId: id,
+            currency: "usd",
+            onlinePayment: {
+              currency: "usd",
+              paidCents: 15_000,
+              refundedCents: 3600,
+              lostCents: 0,
+              maximumCents: 11_400,
+            },
+            imported: false,
+            funds: [],
+            canRequest: true,
+            canRefund: false,
+            directActions: ["amount_correction"],
+            revision: 2,
+            lines: [],
+            requests: [],
           },
-        },
-      });
+        });
 
-      return;
-    }
+        return;
+      }
 
-    await route.abort();
+      if (pathname.startsWith("/api/admin/contribution-operations/")) {
+        await route.fulfill({
+          json: {
+            requestId: "req-posted-detail",
+            contribution: {
+              ...fullContributionDetail(id),
+              isPostedLineBasedGift: true,
+              canReviewPostedChanges: true,
+            },
+          },
+        });
+
+        return;
+      }
+
+      await route.abort();
+    });
+    await page.goto("http://localhost:48329/react-cleanup-fixture");
+    await page.addStyleTag({ content: bundleState.css });
+    await page.addScriptTag({ content: bundleState.javascript });
+    await setReadingMode(page, mode);
+    await page.getByRole("button", { name: "Open Hub gift" }).click();
+    const panel = page.getByRole("region", { name: "Posted gift requests" });
+    const amount = panel.getByLabel("Amount (USD)");
+    await expect(amount).toHaveAccessibleDescription(
+      /The donor paid \$150\.00 online and got \$36\.00 back\./,
+    );
+    await amount.fill("114.01");
+    await expect(amount).toHaveAttribute("aria-invalid", "true");
+    await expect(
+      panel.getByText(
+        "This gift was paid online. The donor paid $150.00 and got $36.00 back, so the amount can't be higher than $114.00.",
+      ),
+    ).toBeVisible();
+    expect(commands).toEqual([]);
+    await amount.fill("12.50");
+    await expect(panel.getByText("Change amount: $12.50")).toBeVisible();
+
+    const confirm = panel.getByRole("checkbox", {
+      name: "Confirm this correction",
+    });
+
+    const consequence = panel.getByRole("note");
+
+    await expect(consequence).toContainText("What the donor will see");
+    await expect(consequence).toContainText(
+      "This gift shows $12.50 instead of $114.00.",
+    );
+    await expect(consequence).toContainText(
+      "A new receipt replaces the donor’s current one.",
+    );
+    await expect(consequence).toContainText(
+      "You opened this gift from Contributions.",
+    );
+    await expect(confirm).toBeEnabled();
+    await expectNothingCut(consequence);
+
+    const axe = await new AxeBuilder({ page })
+      .include('[role="dialog"]')
+      .analyze();
+
+    expect(axe.violations).toEqual([]);
+    await consequence.scrollIntoViewIfNeeded();
+    await page.screenshot({
+      path: testInfo.outputPath(`donor-consequence-${theme}-${name}.png`),
+    });
+    await panel
+      .getByLabel("Reason", { exact: true })
+      .fill("Reviewed posted gift");
+    await confirm.check();
+    await panel.getByRole("button", { name: "Apply correction" }).click();
+    await expect(panel.getByRole("status")).toHaveText("Correction applied.");
+    expect(commands).toEqual([
+      expect.objectContaining({
+        giftId: id,
+        action: "amount_correction",
+        proposal: { amountCents: 1250 },
+        revision: 2,
+        execute: true,
+        confirmed: true,
+        reviewedVersion: REVIEWED_VERSION,
+      }),
+    ]);
   });
-  await page.goto("http://localhost:48329/react-cleanup-fixture");
-  await page.addStyleTag({ content: bundleState.css });
-  await page.addScriptTag({ content: bundleState.javascript });
-  await page.getByRole("button", { name: "Open Hub gift" }).click();
-  const panel = page.getByRole("region", { name: "Posted gift requests" });
-  await panel.getByLabel("Amount (USD)").fill("12.50");
-  await expect(panel.getByText("Change amount: $12.50")).toBeVisible();
-  await panel
-    .getByLabel("Reason", { exact: true })
-    .fill("Reviewed posted gift");
-  await panel
-    .getByRole("checkbox", { name: "Confirm this correction" })
-    .check();
-  await panel.getByRole("button", { name: "Apply correction" }).click();
-  await expect(panel.getByRole("status")).toHaveText("Correction applied.");
-  expect(commands).toEqual([
-    expect.objectContaining({
-      giftId: id,
-      action: "amount_correction",
-      proposal: { amountCents: 1250 },
-      revision: 2,
-      execute: true,
-      confirmed: true,
-    }),
-  ]);
-});
+}
+
+for (const mode of readingModes) {
+  const { theme, width, name } = mode;
+
+  test(`says what the chosen donor will see before a gift is linked (${theme}, ${name})`, async ({
+    page,
+  }, testInfo) => {
+    await page.setViewportSize({ width, height: 844 });
+    await page.emulateMedia({ colorScheme: theme });
+
+    await page.route("**/*", async (route) => {
+      const { pathname } = new URL(route.request().url());
+
+      if (pathname === "/react-cleanup-fixture") {
+        await route.fulfill({
+          contentType: "text/html",
+          body: '<!doctype html><html lang="en"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Gift review</title><div id="root"></div></html>',
+        });
+
+        return;
+      }
+
+      if (pathname === "/api/admin/crm/records") {
+        await route.fulfill({
+          json: {
+            rows: [
+              {
+                id: "donor-7",
+                recordType: "individual",
+                displayName: "Ruth Ames",
+                primaryContactLine: "ruth@example.invalid",
+                lifecycleStatus: "active",
+              },
+            ],
+            nextCursor: null,
+            hasMore: false,
+          },
+        });
+
+        return;
+      }
+
+      if (pathname.startsWith("/api/admin/contribution-operations/")) {
+        const detail = fullContributionDetail(id);
+
+        await route.fulfill({
+          json: {
+            requestId: "req-link-donor",
+            contribution: {
+              ...detail,
+              shared: {
+                ...detail.shared,
+                donorId: null,
+                donorName: "Anonymous donor",
+                receiptStatus: "pending",
+              },
+              donor: null,
+              stagedGift: {
+                id: "10000000-0000-4000-8000-0000000005a1",
+                status: "needs_review",
+                receiptStatus: "pending",
+                crmPostStatus: null,
+                reviewReason: null,
+                twentyRecordId: null,
+                updatedAt: "2026-05-26T00:00:00.000Z",
+                holds: [],
+              },
+              actionAvailability: [
+                {
+                  actionType: "donor_relink",
+                  available: true,
+                  blockedReason: null,
+                  nextStep: null,
+                  riskLevel: "high",
+                },
+              ],
+            },
+          },
+        });
+
+        return;
+      }
+
+      await route.abort();
+    });
+    await page.goto("http://localhost:48329/react-cleanup-fixture");
+    await page.addStyleTag({ content: bundleState.css });
+    await page.addScriptTag({ content: bundleState.javascript });
+    await setReadingMode(page, mode);
+    await page.getByRole("button", { name: "Open Hub gift" }).click();
+    await page.getByRole("button", { name: "Link donor" }).click();
+
+    const dialog = page.getByRole("dialog").last();
+    const confirm = dialog.getByRole("checkbox");
+    await expect(confirm).toBeDisabled();
+    await dialog.getByLabel("Find the donor").fill("Ruth");
+    await dialog.getByRole("button", { name: "Search" }).click();
+    await dialog.getByRole("radio", { name: /Ruth Ames/ }).click();
+
+    const notice = dialog
+      .getByRole("note")
+      .filter({ hasText: "What the donor will see" });
+
+    await expect(notice).toContainText(
+      "This gift then shows in Ruth Ames’s giving history.",
+    );
+    await expect(notice).toContainText("Linking sends no receipt.");
+    await expect(notice).toContainText(
+      "You opened this gift from Contributions.",
+    );
+    await expect(confirm).toBeEnabled();
+    await expectNothingCut(notice);
+
+    const axe = await new AxeBuilder({ page })
+      .include('[role="dialog"]')
+      .analyze();
+
+    expect(axe.violations).toEqual([]);
+    await notice.scrollIntoViewIfNeeded();
+    await page.screenshot({
+      path: testInfo.outputPath(`link-donor-${theme}-${name}.png`),
+    });
+  });
+}

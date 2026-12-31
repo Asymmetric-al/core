@@ -3,6 +3,7 @@
   "extends": "./tsconfig.json",
   "include": [
     "integration",
+    "unit/acceptance/database-guards/foreign-id-sweep.realstack.acceptance.test.ts",
     "unit/acceptance/issue-492",
     "unit/acceptance/issue-669",
     "unit/acceptance/issue-570",

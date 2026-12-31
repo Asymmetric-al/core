@@ -377,6 +377,11 @@ export const FUNCTION_READS: FunctionRead[] = [
   read("posted_gift_anonymity_for_staff", list("posted"), STAFF),
   read("posted_gift_effective_lines_for_staff", "", STAFF),
   read(
+    "preview_posted_gift_change",
+    `${id("posted")}, 0, 'amount_correction', '{"amountCents":100}'::jsonb, null`,
+    STAFF,
+  ),
+  read(
     "preview_posted_gift_split",
     `${id("posted")}, 0, 'amount_correction', 100`,
     STAFF,
@@ -647,6 +652,7 @@ export const CHANGES_SOMETHING = {
   allow_agent_connection:
     "lets a program read as the caller's own agent for one legal entity",
   apply_posted_gift_item: "corrects a gift",
+  apply_reviewed_gift_item: "corrects a gift",
   approve_and_post_staged_gift: "posts a gift",
   approve_native_books: "starts a legal entity's books in Asym",
   attach_recurring_setup: RECURRING,
@@ -681,6 +687,7 @@ export const CHANGES_SOMETHING = {
   decide_accounting_donor_terms:
     "decides how gifts under one set of donor terms are recorded in a legal entity's books",
   decide_contribution_change_request: "decides a requested correction",
+  decide_reviewed_gift_change: "decides a requested correction",
   decide_follower_request: "decides who may follow a worker",
   delete_media_asset: UPLOAD,
   invite_worker: "invites a worker",
@@ -717,6 +724,7 @@ export const CHANGES_SOMETHING = {
   redeem_recurring_proof: RECURRING,
   relink_staged_gift_donor: "names another donor for a waiting gift",
   request_contribution_change: "asks for a correction",
+  request_reviewed_gift_change: "asks for a correction",
   request_gift_refund: "asks for a refund",
   request_receipt_resend: "asks for a receipt to be sent again",
   request_receipt_resends: "asks for receipts to be sent again",
