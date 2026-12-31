@@ -1,4 +1,5 @@
 import type { SavedAnswer } from "@asym/api/admin/imports-migration/import-answers";
+import { isDocumentScopeRetired } from "@asym/database/document-scope";
 import { registerUnsavedWork } from "@asym/database/unsaved-work";
 import {
   useCallback,
@@ -265,7 +266,9 @@ const isUnsaved = (choices: UnsavedChoices): boolean =>
 
 export function askBeforeUnload() {
   const ask = (event: BeforeUnloadEvent) => {
-    event.preventDefault();
+    if (!isDocumentScopeRetired()) {
+      event.preventDefault();
+    }
   };
 
   window.addEventListener("beforeunload", ask);
@@ -376,8 +379,7 @@ export function useChoiceSaves({
       save.saved(revision);
       setHasSaved(true);
       rest.current = rest.current.filter(({ act }) => act !== save.act);
-      next =
-        isLeft.current && !access.signal.aborted ? rest.current[0] : undefined;
+      next = isLeft.current ? rest.current[0] : undefined;
     } catch (error_) {
       const error =
         error_ instanceof Error ? error_ : new Error("No known answer");
@@ -395,7 +397,7 @@ export function useChoiceSaves({
 
       setHasSaved(false);
 
-      if (isUnknownOutcome(error) && !isLeft.current) {
+      if (isUnknownOutcome(error)) {
         runDetached(refresh());
       }
     }

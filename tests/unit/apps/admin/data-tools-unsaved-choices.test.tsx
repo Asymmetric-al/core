@@ -1223,6 +1223,26 @@ describe("#2566 a page that is left while it saves", () => {
     await press(SHOW_SAVED);
     expect(asksToStay()).toBe(false);
   });
+
+  it("asks before the tab closes while choices are kept apart", async () => {
+    await open();
+    const { prepared } = view;
+
+    view = {
+      ...view,
+      revision: 4,
+      prepared: prepared && {
+        ...prepared,
+        mapping: prepared.mapping && { ...prepared.mapping, headerRow: 2 },
+      },
+    };
+    await choose("Mail", "Use as Email");
+    expect(alertText()).toContain("Your earlier choices aren't saved.");
+    expect(asksToStay()).toBe(true);
+
+    await press("Close my choices");
+    expect(asksToStay()).toBe(false);
+  });
 });
 
 describe("#2566 a choice that is taken back while it is being saved", () => {
@@ -1570,6 +1590,8 @@ describe("#2566 a session that ends while a person chooses", () => {
     always.set("GET file", () => refuse("sign_in_needed"));
     await goTo("File");
     expect(screen.queryByRole("radio", { name: "Row 2" })).toBeNull();
+    expect(hasUnsavedWork()).toBe(true);
+    expect(asksToStay()).toBe(false);
 
     await comeBack();
     expect(heading()).toBe("Which row names your columns?");
@@ -1590,6 +1612,56 @@ describe("#2566 a session that ends while a person chooses", () => {
     await comeBack();
     expect(isChosen("Mail", "Use as Email")).toBe(true);
     expect(reasonField().value).toBe(REASON);
+  });
+
+  it("still shows a file choice that was kept apart, beside the later one", async () => {
+    const apart = () =>
+      screen.queryByRole("region", { name: "Your earlier file choice" });
+
+    await openSignedIn(NO_COLUMNS);
+    view = {
+      ...view,
+      revision: 4,
+      prepared: view.prepared && {
+        ...view.prepared,
+        file: readFile({ readRevision: 2 }),
+        picked: { headerRow: 1, separator: "," },
+      },
+    };
+    await pick("Row 2");
+    expect(apart()?.textContent).toContain("Row 2");
+    await pick("Semicolon");
+    signOut();
+    await pass(5000);
+    expect(apart()).toBeNull();
+
+    await comeBack();
+    expect(apart()?.textContent).toContain("Row 2");
+    expect(isPicked("Semicolon")).toBe(true);
+  });
+
+  it("goes on to Review when the rows were checked just before the session ended", async () => {
+    await openSignedIn(CHECKED);
+    await goTo("File");
+    answerNext(PICKS, ...repeated(lost, 4));
+    await pick("Row 2");
+    await pass(4000);
+    await goTo("Columns");
+    always.set("GET", async () => {
+      await new Promise((resolve) => {
+        setTimeout(resolve, 1000);
+      });
+
+      return refuse("sign_in_needed");
+    });
+    await press("Check the rows");
+    await pass(2000);
+    expect(screen.getByText(SIGNED_OUT)).toBeDefined();
+
+    await comeBack();
+    expect(heading()).toBe(REVIEW);
+    expect(alertText()).toContain(FILE_WAITS);
+    expect(button(CONFIRM)?.getAttribute("aria-disabled")).toBe("true");
   });
 
   it("does not save a choice twice that was recorded before the session ended", async () => {
@@ -1688,12 +1760,36 @@ describe("#2566 a session that ends while a person chooses", () => {
     expect(sentIn()).toEqual([[3, [2]]]);
   });
 
-  it("shows and sends nothing of the draft when another person signs in", async () => {
+  it("keeps the draft when the session ends a second time", async () => {
     await openSignedIn();
     await write(REASON);
     signOut();
     await choose("Mail", "Use as Email");
+    await comeBack();
+    expect(isChosen("Mail", "Use as Email")).toBe(true);
+
+    signOut();
+    await press(SAVE_MINE);
+    expect(hasCards()).toBe(false);
     expect(hasUnsavedWork()).toBe(true);
+
+    await comeBack();
+    expect(isChosen("Mail", "Use as Email")).toBe(true);
+    expect(reasonField().value).toBe(REASON);
+    expect(alertText()).toContain(BEFORE_SAVED);
+  });
+
+  it("shows, sends and asks nothing about the draft when another person signs in", async () => {
+    await openSignedIn();
+    await write(REASON);
+    const answer = slowly("PATCH columns");
+    await choose("Given name", "Use as First name");
+    await choose("Mail", "Use as Email");
+    always.set("GET", () => refuse("sign_in_needed"));
+    await pass(5000);
+    expect(hasCards()).toBe(false);
+    expect(hasUnsavedWork()).toBe(true);
+    expect(asksToStay()).toBe(true);
 
     always.clear();
     jsdom.cookieJar.setCookieSync(
@@ -1701,9 +1797,11 @@ describe("#2566 a session that ends while a person chooses", () => {
       document.URL,
     );
     await press("Try again");
-    await pass(10_000);
+    expect(asksToStay()).toBe(false);
 
-    expect(sentIn()).toEqual([[3, [2]]]);
+    await answer();
+    await pass(10_000);
+    expect(sentIn()).toEqual([[3, [1]]]);
     expect(document.body.textContent).not.toContain(REASON);
     expect(hasCards()).toBe(false);
     expect(hasUnsavedWork()).toBe(false);

@@ -32,7 +32,7 @@ export function ImportPage({
 
     if (next !== undefined) {
       setHiddenId(next.hidden ? next.id : undefined);
-      setNewest(next.hidden ? undefined : { id: next.id, name: next.name });
+      setNewest({ id: next.id, name: next.name });
     }
   }, []);
 
