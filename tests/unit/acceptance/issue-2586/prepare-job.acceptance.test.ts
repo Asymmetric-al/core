@@ -57,9 +57,10 @@ const oneOfEach = (): JsonObject[] => [
     item_id: randomUUID(),
     parent_id: randomUUID(),
   },
-  { ...common(9, "person"), write_id: null },
+  { ...common(9, "person"), kind: "person_created", write_id: null },
+  { ...common(10, "person"), kind: "person_unarchived" },
   {
-    ...common(10, "household"),
+    ...common(11, "household"),
     item_id: randomUUID(),
     members: [
       { record_id: randomUUID(), link_id: randomUUID(), created: true },
@@ -135,7 +136,7 @@ describe("#2586 the job that prepares an Import reversal", () => {
 
     await expect(r.run()).resolves.toMatchObject({
       outcome: "completed",
-      result: { processed: 9 },
+      result: { processed: 10 },
       next: "none",
     });
 
@@ -146,7 +147,11 @@ describe("#2586 the job that prepares an Import reversal", () => {
         reversalId: r.reversalId,
       },
     ]);
-    expect(r.asked).toMatchObject([units.map(({ kind: _, ...unit }) => unit)]);
+    expect(r.asked).toMatchObject([
+      units.map(({ kind, ...unit }) =>
+        unit.target === "person" ? { ...unit, kind } : unit,
+      ),
+    ]);
     expect(r.recorded).toEqual([
       [
         "last_write",
@@ -156,6 +161,7 @@ describe("#2586 the job that prepares an Import reversal", () => {
         "unused",
         "unused",
         "unused",
+        "untouched",
         "untouched",
         "untouched",
       ].map((code, index) => ({ row_number: index + 2, ordinal: 1, code })),

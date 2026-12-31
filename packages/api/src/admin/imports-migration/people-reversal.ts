@@ -96,7 +96,11 @@ export const reversalUnit = z.discriminatedUnion("target", [
   z.object({ ...detail, target: z.literal("list"), parent_id: z.guid() }),
   z.object({ ...field, target: z.literal("mailbox") }),
   z.object({ ...item, target: z.literal("link"), parent_id: z.guid() }),
-  z.object({ ...unit, target: z.literal("person") }),
+  z.object({
+    ...unit,
+    target: z.literal("person"),
+    kind: z.enum(["person_created", "person_unarchived"]),
+  }),
   z.object({
     ...item,
     target: z.literal("household"),

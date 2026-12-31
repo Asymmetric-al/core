@@ -318,6 +318,7 @@ BEGIN
   WITH kinds AS (
     SELECT * FROM (VALUES
       ('person_created', ARRAY['person', 'household'], false, false, false, NULL::text[], NULL::text),
+      ('person_unarchived', ARRAY['person'], false, false, false, NULL, NULL),
       ('restriction_added', ARRAY['person', 'restriction'], true, true, false, NULL, NULL),
       ('evidence_kept', ARRAY['opt_in'], true, true, false, NULL, NULL),
       ('household_created', ARRAY['household'], false, true, false, NULL, NULL),
@@ -338,7 +339,7 @@ BEGIN
       FROM pg_catalog.jsonb_array_elements(v_rows) WITH ORDINALITY AS i (item, place)
      CROSS JOIN LATERAL pg_catalog.jsonb_to_record(i.item) AS r (
              outcome text, reason_code text, saved_with_kept boolean, record_id uuid, changes jsonb, changed boolean,
-             by_receipt boolean, effects jsonb)
+             restores boolean, by_receipt boolean, effects jsonb)
      WHERE r.effects IS NOT NULL
   ), planned AS (
     -- The changes of the row that were to be written, once for each field.
@@ -403,6 +404,7 @@ BEGIN
       LEFT JOIN planned AS p ON p.place = e.place AND p.field_key = e.item ->> 'field_key'
     UNION ALL
     SELECT CASE
+             WHEN n.restored > coalesce(r.restores, false)::integer THEN 5
              WHEN CASE r.outcome
                     WHEN 'added' THEN n.created = 1 AND n.filled = 0
                     WHEN 'filled_in' THEN n.created = 0 AND n.stored > 0
@@ -418,7 +420,8 @@ BEGIN
              SELECT pg_catalog.count(*) AS stored,
                     pg_catalog.count(*) FILTER (WHERE e.item ->> 'part' = 'fill_in') AS filled,
                     pg_catalog.count(*) FILTER (WHERE e.item ->> 'part' = 'person'
-                                                  AND e.item ->> 'kind' = 'person_created') AS created
+                                                  AND e.item ->> 'kind' = 'person_created') AS created,
+                    pg_catalog.count(*) FILTER (WHERE e.item ->> 'kind' = 'person_unarchived') AS restored
                FROM pg_catalog.jsonb_array_elements(r.effects) AS e (item)) AS n
   )
   SELECT pg_catalog.min(b.rule) INTO v_broken FROM broken AS b;

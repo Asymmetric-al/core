@@ -25,6 +25,8 @@ export const by = (effect: JsonObject, person: string = ANA): JsonObject => ({
 export const created = (person: string = ANA) =>
   by({ kind: "person_created", part: "person" }, person);
 
+export const UNARCHIVED = by({ kind: "person_unarchived", part: "person" });
+
 export const FILLED = by({
   kind: "field_filled",
   part: "fill_in",
@@ -160,8 +162,24 @@ export const added = (effects: Json, more: JsonObject = {}): JsonObject =>
 
 export const kindOf = ({ kind }: JsonObject) => z.string().parse(kind);
 
-export const rowWith = (effect: JsonObject) =>
-  kindOf(effect) === "person_created" ? added([effect]) : matched([effect]);
+export const restored = (effects: Json, more: JsonObject = {}): JsonObject =>
+  matched(effects, { restores: true, ...more });
+
+export const rowWith = (effect: JsonObject) => {
+  switch (kindOf(effect)) {
+    case "person_created": {
+      return added([effect]);
+    }
+
+    case "person_unarchived": {
+      return restored([effect]);
+    }
+
+    default: {
+      return matched([effect]);
+    }
+  }
+};
 
 const isBefore = z.looseObject({ before: z.record(z.string(), z.json()) });
 

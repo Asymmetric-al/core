@@ -115,6 +115,7 @@ const LATER_SUPPORT_MIGRATIONS = [
   "20270357470400_al2598_heavy_jobs.sql",
   "20270357470500_al2594_correct_people.sql",
   "20270357470600_al2598_run_reversal.sql",
+  "20270357470900_al2598_reimport.sql",
 ];
 
 async function rollBackLaterSupport(db: Client) {

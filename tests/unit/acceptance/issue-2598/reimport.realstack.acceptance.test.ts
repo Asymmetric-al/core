@@ -1,0 +1,441 @@
+import { randomUUID } from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
+
+import type { JsonObject } from "@asym/database/types";
+import * as pg from "pg";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  test,
+} from "vitest";
+import { z } from "zod";
+
+import { IN_MIGRATE_JOB } from "../../helpers/migrate-jobs";
+import type { World as WorkflowWorld } from "../issue-2547/harness";
+import { drain } from "../issue-2547/harness";
+import { T } from "../issue-2555/sweep-world";
+import { startCheck, target } from "../issue-2557/harness";
+import {
+  committedRows,
+  realWorld,
+  removeWorld,
+} from "../issue-2557/real-world";
+import type { RealWorld } from "../issue-2557/real-world";
+import { committed, service } from "../issue-2571/steps";
+import { IMPORTS, recordOf } from "../issue-2586/stored-reversals";
+import { migrationBody, stepsAfter } from "../issue-2674/harness";
+import {
+  ANA,
+  ARCHIVED,
+  BEN,
+  CARA,
+  FILE,
+  importsAgain,
+} from "./importing-again";
+import { describeReimport } from "./reimport-scenarios";
+
+const ADMIN_URL = process.env.TENANT_GUARD_IT_ADMIN_DATABASE_URL ?? "";
+const MIGRATION = "20270357470900_al2598_reimport.sql";
+
+const REPLACED = [
+  "count_writable_import_people",
+  "decide_import_review_rows",
+  "read_import_chunk",
+  "record_import_plan_rows",
+];
+
+const CHANGED = { data: { outcome: "changed_elsewhere" } };
+
+const WRONG_DECISIONS: readonly (readonly [string, JsonObject])[] = [
+  ["the rows themselves", { p_rows: [2, 3] }],
+  ["one of the rows", { p_rows: [2] }],
+  ["one row and a person", { p_rows: [{ row: 2, record_id: randomUUID() }] }],
+  ["fewer rows than there are", { p_rows: 1 }],
+  ["more rows than there are", { p_rows: 3 }],
+  ["no number", { p_rows: null }],
+  ["another plan", { p_plan_revision: 2 }],
+  ["the wish to add them", { p_choice: "add_as_new" }],
+  ["no choice", { p_choice: null }],
+  ["the wish to skip changed rows", { p_skip_changed: true }],
+  ["nothing about changed rows", { p_skip_changed: null }],
+  ["a decision that nobody made", { p_seen_decision: 1 }],
+  ["another reason", { p_reason_code: "uncertain_match", p_rows: [2, 3] }],
+];
+
+const WRONG_ROWS: readonly JsonObject[] = [
+  { planned: "new" },
+  { planned: "fill_in" },
+  { planned: "no_change" },
+  { planned: "left_out" },
+  { planned: null },
+  { record_id: null },
+  { match_planned: "no_change" },
+  { match_planned: "kept" },
+  { match_planned: null },
+  { refused_choice: "use_match" },
+  { refused_choice: null },
+];
+
+const planRows = z.array(
+  z.object({ row_number: z.number() }).catchall(z.json()),
+);
+
+const chunk = z.object({
+  data: z.object({
+    rows: z.array(
+      z.object({ ordinal: z.number(), restores: z.boolean().optional() }),
+    ),
+  }),
+});
+
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+  "#2598: the migrate job supplies the admin database URL",
+  () => {
+    expect(ADMIN_URL).not.toBe("");
+  },
+);
+
+describe.skipIf(!ADMIN_URL)(
+  "#2598 the same file after an import reversal on a real database",
+  () => {
+    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const worlds: RealWorld[] = [];
+    const counted: Record<string, number>[] = [];
+
+    const makeWorld = async () => {
+      const world = await realWorld(db, { commits: true });
+      worlds.push(world);
+
+      return world;
+    };
+
+    beforeAll(async () => {
+      await db.connect();
+    });
+
+    beforeEach(async () => {
+      counted.push(await committedRows(db));
+    });
+
+    afterEach(async () => {
+      await db.query("rollback");
+
+      for (const world of worlds.splice(0)) {
+        await removeWorld(db, world);
+      }
+
+      const left = await committedRows(db);
+
+      if (!isDeepStrictEqual(left, counted.at(-1))) {
+        throw new Error(`Rows were left behind: ${JSON.stringify(left)}`);
+      }
+    });
+
+    afterAll(async () => {
+      await db.end();
+    });
+
+    describeReimport("the shared scenarios", makeWorld);
+
+    describe("what the database itself accepts", () => {
+      const opened = async () => {
+        const world = await makeWorld();
+
+        return { world, ...(await importsAgain(world)) };
+      };
+
+      const rowsOf = async (importId: string) =>
+        (await recordOf(db, T("staged_rows"), "t.import_id = $1", [importId]))
+          .map((row) => [
+            z.number().parse(row.row_number),
+            row.planned,
+            row.reason_code,
+            row.decision,
+          ])
+          .toSorted(([one], [other]) => Number(one) - Number(other));
+
+      const decide =
+        (world: RealWorld, importId: string) => async (changes: JsonObject) => {
+          const { assignmentId, userId } = world.assignmentOf(world.A);
+
+          return await committed(
+            db,
+            service("decide_import_review_rows", {
+              p_membership_id: assignmentId,
+              p_actor_user_id: userId,
+              p_operation_id: randomUUID(),
+              p_import_id: importId,
+              p_plan_revision: 1,
+              p_choice: "use_match",
+              p_reason_code: ARCHIVED,
+              p_rows: 2,
+              p_seen_decision: null,
+              p_skip_changed: false,
+              ...changes,
+            }),
+          );
+        };
+
+      const watching = (
+        { work }: RealWorld,
+        name: string,
+        watch: (args: JsonObject) => Promise<void>,
+      ): WorkflowWorld => ({
+        ...work,
+        rpc: async (called, args) => {
+          if (called === name) {
+            await watch(args);
+          }
+
+          return await work.rpc(called, args);
+        },
+      });
+
+      it("takes one decision for all of these people and no other", async () => {
+        const { world, file } = await opened();
+        const { id } = await file.again();
+        const asked = await rowsOf(id);
+        const decideOn = decide(world, id);
+
+        expect(asked).toEqual([
+          [2, "needs_decision", ARCHIVED, null],
+          [3, "needs_decision", ARCHIVED, null],
+          [4, "no_change", null, null],
+        ]);
+
+        for (const [name, changes] of WRONG_DECISIONS) {
+          await expect(decideOn(changes), name).resolves.toEqual(CHANGED);
+        }
+
+        await expect(rowsOf(id)).resolves.toEqual(asked);
+        await expect(
+          recordOf(db, T("plan_decisions"), "t.import_id = $1", [id]),
+        ).resolves.toEqual([]);
+
+        const operation = { p_operation_id: randomUUID() };
+
+        for (const outcome of ["recorded", "existing"]) {
+          await expect(decideOn(operation)).resolves.toMatchObject({
+            data: { outcome, decided: 2 },
+          });
+        }
+
+        await expect(decideOn({ p_choice: "leave_out" })).resolves.toEqual(
+          CHANGED,
+        );
+        await expect(rowsOf(id)).resolves.toEqual([
+          [2, "fill_in", ARCHIVED, "use_match"],
+          [3, "fill_in", ARCHIVED, "use_match"],
+          [4, "no_change", null, null],
+        ]);
+      });
+
+      it("takes no decision where nobody was archived", async () => {
+        const { world, file } = await opened();
+        const { id } = await file.plan(FILE);
+
+        for (const rows of [0, null, [], [2]]) {
+          await expect(decide(world, id)({ p_rows: rows })).resolves.toEqual(
+            CHANGED,
+          );
+        }
+      });
+
+      it("stores such a person only as somebody to decide on", async () => {
+        const { world, s, file } = await opened();
+        const { ana } = await file.again();
+        const { id } = await startCheck(s, target(await file.mapped(FILE)));
+        const answers: unknown[] = [];
+
+        await drain(
+          watching(world, "record_import_plan_rows", async (args) => {
+            const rows = planRows.parse(args.p_rows);
+
+            for (const wrong of WRONG_ROWS) {
+              answers.push(
+                await world.work.rpc("record_import_plan_rows", {
+                  ...args,
+                  p_rows: rows.map((row) =>
+                    row.row_number === 2 ? { ...row, ...wrong } : row,
+                  ),
+                }),
+              );
+            }
+          }),
+          s.planJob,
+          s.planBox,
+        );
+
+        expect(answers).toMatchObject(
+          WRONG_ROWS.map(() => ({
+            code: "22023",
+            message:
+              "imports: a person whom an Import reversal archived needs a decision",
+          })),
+        );
+        await expect(rowsOf(id)).resolves.toEqual([
+          [2, "needs_decision", ARCHIVED, null],
+          [3, "needs_decision", ARCHIVED, null],
+          [4, "no_change", null, null],
+        ]);
+        expect(file.isArchived(ana)).toBe(true);
+      });
+
+      it("tells the worker whom a row restores", async () => {
+        const { world, file } = await opened();
+
+        const { id } = await file.again([
+          ANA,
+          BEN,
+          { ...CARA, employer: "North" },
+          { first_name: "Eve", donor: "D-5", phone: "555-0105" },
+        ]);
+
+        await file.decide(id, "use_match");
+        const told: unknown[] = [];
+
+        await file.run(
+          id,
+          [],
+          watching(world, "read_import_chunk", async (args) => {
+            const { data } = chunk.parse(
+              await world.work.rpc("read_import_chunk", args),
+            );
+
+            told.push(data.rows.map((row) => [row.ordinal, row.restores]));
+          }),
+        );
+
+        expect(told).toEqual([
+          [
+            [2, true],
+            [3, true],
+            [4, false],
+            [5, undefined],
+          ],
+        ]);
+      });
+
+      it("counts somebody who is only restored as somebody the import writes to", async () => {
+        const { file } = await opened();
+
+        const { id } = await file.again([
+          { ...ANA, employer: "North" },
+          { ...BEN, no_mail: "yes" },
+          { ...CARA, employer: "South" },
+        ]);
+
+        const counts = async (...leftOut: readonly string[]) => {
+          const { rows } = await db.query(
+            `select tenant_guard.count_writable_import_people(i, $2) as counts from ${IMPORTS} i where i.id = $1`,
+            [id, leftOut],
+          );
+
+          return z
+            .object({
+              counts: z.object({
+                not_writable: z.number(),
+                new: z.number(),
+                updates: z.number(),
+              }),
+            })
+            .parse(rows[0]).counts;
+        };
+
+        await expect(counts("employer")).resolves.toEqual({
+          not_writable: 1,
+          new: 0,
+          updates: 0,
+        });
+        await file.decide(id, "use_match");
+
+        await expect(counts()).resolves.toEqual({
+          not_writable: 0,
+          new: 0,
+          updates: 3,
+        });
+        await expect(counts("employer")).resolves.toEqual({
+          not_writable: 1,
+          new: 0,
+          updates: 2,
+        });
+        await expect(counts("employer", "no_mail")).resolves.toEqual({
+          not_writable: 2,
+          new: 0,
+          updates: 1,
+        });
+
+        await file.decide(id, "leave_out");
+        await expect(counts("employer")).resolves.toEqual({
+          not_writable: 1,
+          new: 0,
+          updates: 0,
+        });
+      });
+    });
+
+    describe("the way back", () => {
+      const steps = () => {
+        const { back, forward } = stepsAfter(MIGRATION);
+        const folder = "supabase/migrations";
+
+        return {
+          back: `${back}\n${migrationBody(`${folder}/rollback_${MIGRATION}`)}`,
+          forward: `${migrationBody(`${folder}/${MIGRATION}`)}\n${forward}`,
+        };
+      };
+
+      const installed = async () => {
+        const { rows } = await db.query(
+          `select p.oid::regprocedure::text as name, p.prosrc, p.proowner::regrole::text as owner,
+                  p.proacl::text as grants, p.prosecdef, p.proconfig, p.proname = any ($1) as replaced
+             from pg_proc p where p.pronamespace = any ('{tenant_guard,private,public}'::regnamespace[])
+              and p.prokind = 'f' order by 1`,
+          [REPLACED],
+        );
+
+        return z
+          .array(
+            z.looseObject({
+              name: z.string(),
+              prosrc: z.string(),
+              replaced: z.boolean(),
+            }),
+          )
+          .parse(rows);
+      };
+
+      const about = async () =>
+        (await installed()).flatMap(({ name, prosrc, replaced }) =>
+          replaced && prosrc.includes(ARCHIVED) ? [name] : [],
+        );
+
+      it("gives the functions as they were, and the way forward the same again", async () => {
+        await db.query("begin");
+        await db.query("set local search_path = ''");
+        const now = await installed();
+        await expect(about()).resolves.toHaveLength(REPLACED.length);
+        await db.query(steps().back);
+        await expect(about()).resolves.toEqual([]);
+        await db.query(steps().forward);
+        await expect(installed()).resolves.toEqual(now);
+      });
+
+      it("is closed while a plan asks about such a person", async () => {
+        const { file } = await importsAgain(await makeWorld());
+        await file.again();
+        await db.query("begin");
+        await expect(db.query(steps().back)).rejects.toMatchObject({
+          code: "55000",
+          message:
+            "imports: a plan asks about people whom an Import reversal archived",
+        });
+      });
+    });
+  },
+);

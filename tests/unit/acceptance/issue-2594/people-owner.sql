@@ -80,7 +80,7 @@ CREATE TABLE people_owner.receipts (
 CREATE TABLE people_owner.told (place text PRIMARY KEY, answer jsonb NOT NULL);
 
 -- What happened to somebody since the import, other than looking at them. What the import itself did, and what
--- its reversal corrected, does not count.
+-- its reversal corrected, does not count. Nor does what came before this import restored them.
 CREATE FUNCTION people_owner.touched(p_tenant uuid, p_record uuid, p_import uuid)
  RETURNS text
  LANGUAGE sql
@@ -92,6 +92,10 @@ AS $$
     FROM people_owner.history AS h
    WHERE h.tenant_id = p_tenant AND h.record_id = p_record AND h.import_id IS DISTINCT FROM p_import
      AND h.what NOT IN ('existed', 'viewed', 'searched', 'exported', 'open_duplicate')
+     AND h.seq > coalesce((
+           SELECT max(u.seq) FROM people_owner.history AS u
+            WHERE u.tenant_id = p_tenant AND u.record_id = p_record AND u.import_id = p_import
+              AND u.what = 'unarchived'), 0)
    ORDER BY h.what NOT IN ('merge_source', 'merge_target'), h.seq
    LIMIT 1;
 $$;

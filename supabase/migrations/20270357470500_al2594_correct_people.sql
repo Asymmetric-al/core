@@ -37,7 +37,8 @@ GRANT EXECUTE ON FUNCTION tenant_guard.lock_people_corrections(uuid, jsonb) TO t
 -- {"answer": "stays", "code"}, {"answer": "paused"} or {"answer": "authority_lost"}. The same attempt and
 -- item get the same answer again, and nothing changes twice. The origin "import_reversal" in the change
 -- means that no message is sent and no automation runs because of it. "dispatch_id", "generation" and "token"
--- name the delivery that makes the correction.
+-- name the delivery that makes the correction. The kind "person_unarchived" is somebody who was there before the
+-- import and whom it restored: only what happened to them after "write_id" keeps them from being archived again.
 CREATE FUNCTION tenant_guard.correct_people_record(p_tenant_id uuid, p_change jsonb)
  RETURNS jsonb
  LANGUAGE sql
@@ -208,7 +209,7 @@ AS $function$
          AND e.import_id = p_attempt.import_id
          AND e.record_id BETWEEN (m.line ->> 'record_id')::uuid AND (m.line ->> 'record_id')::uuid
          AND tenant_guard.reversal_target(e.kind, e.field_key, e.item_id, e.parent_id) COLLATE "C" = 'person'
-         AND e.kind = 'person_created' AND e.write_order <= p_attempt.through_write
+         AND e.kind IN ('person_created', 'person_unarchived') AND e.write_order <= p_attempt.through_write
        ORDER BY e.record_id, tenant_guard.reversal_target(e.kind, e.field_key, e.item_id, e.parent_id) COLLATE "C",
                 e.write_order DESC
        LIMIT 1) AS e ON true

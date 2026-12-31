@@ -874,6 +874,105 @@ describe.skipIf(!ADMIN_URL)("#2594 people are corrected", () => {
     });
   });
 
+  describe("a person whom the import restored", () => {
+    const archivedAna = async () => {
+      const ana = await older.writes.person();
+      await older.wrote(...ana.effects);
+      await people.write(ana.id, "city", text("Bonn"), older.id);
+      await people.happened(ana.id, "note");
+      await people.archive(ana.id);
+
+      return ana.id;
+    };
+
+    const restoredWith = async (ana: string) => {
+      const back = await newer.writes.restored(ana);
+      const phone = await newer.writes.contact(ana, "phone");
+
+      await newer.wrote(
+        back,
+        await newer.writes.field(ana, "city", text("Berlin")),
+        ...phone.effects,
+      );
+
+      return phone.id;
+    };
+
+    it("gets their earlier values back, and is archived again", async () => {
+      const ana = await archivedAna();
+      const phone = await restoredWith(ana);
+      const done = await undone(newer);
+
+      await expect(done.planned(ana)).resolves.toEqual({
+        "f/city": "now last_write",
+        [`c/${phone}`]: "now unused",
+        person: "now untouched",
+      });
+      await expect(done.outcomes(ana)).resolves.toEqual({
+        "f/city": "restored",
+        [`c/${phone}`]: "removed",
+        person: "person_archived",
+      });
+      await expect(people.field(ana, "city")).resolves.toMatchObject({
+        value: "Bonn",
+      });
+      await expect(people.life(ana)).resolves.toMatchObject({
+        is_archived: true,
+      });
+      expect((await people.history(ana)).at(-1)).toMatchObject({
+        what: "person_archived",
+        origin: "import_reversal",
+      });
+    });
+
+    it("isn't archived again after somebody worked on them, and loses only what the import wrote", async () => {
+      const ana = await archivedAna();
+      await restoredWith(ana);
+
+      const done = await preparedThen(people, newer, async () => {
+        await people.happened(ana, "gift");
+      });
+
+      await expect(done.planned(ana)).resolves.toMatchObject({
+        person: "now untouched",
+      });
+      await expect(done.outcomes(ana)).resolves.toMatchObject({
+        "f/city": "restored",
+        person: "gift",
+      });
+      await expect(people.field(ana, "city")).resolves.toMatchObject({
+        value: "Bonn",
+      });
+      await expect(people.life(ana)).resolves.toMatchObject({
+        is_archived: false,
+      });
+    });
+
+    it("takes the household of the import along only when they go themselves", async () => {
+      const ana = await archivedAna();
+      const back = await newer.writes.restored(ana);
+      const household = await newer.writes.household(ana);
+      const link = await newer.writes.link(ana, household.id);
+      await newer.wrote(back, ...household.effects, ...link.effects);
+      await db.query("savepoint imported");
+
+      await expect((await undone(newer)).outcomes(ana)).resolves.toEqual({
+        [`household_linked/${link.id}`]: "removed",
+        person: "person_archived",
+        [`household_created/${household.id}`]: "household_archived",
+      });
+
+      await db.query("rollback to savepoint imported");
+      await people.happened(ana, "gift");
+
+      await expect((await undone(newer)).planned(ana)).resolves.toEqual({
+        [`household_linked/${link.id}`]: "now unused",
+        person: "stays gift",
+        [`household_created/${household.id}`]: "stays member_remains",
+      });
+    });
+  });
+
   describe("what protects a person", () => {
     it("stays, also on somebody who is archived", async () => {
       const { id: ana, effects } = await newer.writes.person();

@@ -32,6 +32,7 @@ import {
   removeWorld,
 } from "../issue-2557/real-world";
 import type { Member, RealWorld } from "../issue-2557/real-world";
+import type { boundSources } from "../issue-2569/people";
 import { EFFECTS, recordOf, REVERSALS } from "../issue-2586/stored-reversals";
 import { WORKING_OWNERS, WORKING_ROUTES } from "../issue-2589/owners";
 import { importedBy } from "../issue-2594/correction-world";
@@ -401,9 +402,13 @@ export const readSummaries = async (db: pg.Client, member: Member) => {
 
 const REVERSE = "imports.reverse";
 
-export async function runStage(db: pg.Client, world: RealWorld) {
+export async function runStage(
+  db: pg.Client,
+  world: RealWorld,
+  bindings?: ReturnType<typeof boundSources>,
+) {
   const { A } = world;
-  const s = stage(world);
+  const s = stage(world, undefined, bindings);
   const people = peopleOf(db, A);
   const client = clientOf(world.work);
   const box = outbox();

@@ -33,7 +33,7 @@ AS $function$
     WHEN p_kind = 'address_added' THEN 'a/' || p_item_id::text
     WHEN p_kind = 'address_ended' THEN 'a/' || p_parent_id::text
     WHEN p_kind = 'mailbox_shared' THEN 'm/' || p_field_key
-    WHEN p_kind = 'person_created' THEN 'person'
+    WHEN p_kind IN ('person_created', 'person_unarchived') THEN 'person'
     ELSE p_kind || '/' || p_item_id::text END;
 $function$;
 REVOKE ALL ON FUNCTION tenant_guard.reversal_target(text, text, uuid, uuid) FROM PUBLIC, anon, authenticated, service_role;
@@ -877,7 +877,8 @@ GRANT EXECUTE ON FUNCTION tenant_guard.reversal_decision(text, text) TO tenant_g
 -- order, so sorting is switched off here.
 --
 -- What the import wrote later on somebody whom it created is part of that person and no correction of its
--- own, because nobody blanks single values on such a person.
+-- own, because nobody blanks single values on such a person. Somebody whom it restored had these fields
+-- before, so there each write is a correction of its own.
 CREATE FUNCTION tenant_guard.reversal_keys(p_attempt public.imports_migration_import_reversals, p_size integer, OUT records uuid[], OUT targets text[])
  RETURNS record
  LANGUAGE plpgsql
@@ -924,7 +925,7 @@ BEGIN
                   WHERE c.tenant_id = p_attempt.tenant_id AND c.environment = p_attempt.environment
                     AND c.import_id = p_attempt.import_id AND c.record_id BETWEEN e.record_id AND e.record_id
                     AND tenant_guard.reversal_target(c.kind, c.field_key, c.item_id, c.parent_id) COLLATE "C" = 'person'
-                    AND c.write_order <= p_attempt.through_write
+                    AND c.kind = 'person_created' AND c.write_order <= p_attempt.through_write
                   ORDER BY c.record_id
                  OFFSET 0))
            ORDER BY e.record_id, target_key
@@ -939,8 +940,9 @@ GRANT EXECUTE ON FUNCTION tenant_guard.reversal_keys(public.imports_migration_im
 -- The corrections with these keys, each from all its effects. Repeated writes on one field are read
 -- newest first and only as far as nobody else wrote in between, so that the value put back is the one
 -- that stood before this import's unbroken last writes. What the import wrote later on a person whom it
--- created is covered by that person. No answer of this function holds a value, and "earlier" only says at
--- which row and ordinal the values of a correction are stored.
+-- created is covered by that person. A member of a household counts as created also when the import restored
+-- that person, because both are archived again. No answer of this function holds a value, and "earlier" only
+-- says at which row and ordinal the values of a correction are stored.
 CREATE FUNCTION tenant_guard.reversal_units(p_attempt public.imports_migration_import_reversals, p_records uuid[], p_targets text[])
  RETURNS TABLE (place bigint, row_number integer, ordinal smallint, covered integer, before_state text, broken boolean, unit jsonb, earlier jsonb)
  LANGUAGE plpgsql
@@ -1028,7 +1030,7 @@ BEGIN
              WHEN l.kind = 'list_joined' THEN 'list'
              WHEN l.kind = 'mailbox_shared' THEN 'mailbox'
              WHEN l.kind = 'household_linked' THEN 'link'
-             WHEN l.kind = 'person_created' THEN 'person'
+             WHEN l.kind IN ('person_created', 'person_unarchived') THEN 'person'
              WHEN l.kind = 'household_created' THEN 'household'
              ELSE 'kept' END AS target
       FROM grouped AS g
@@ -1074,7 +1076,7 @@ BEGIN
                       ORDER BY tenant_guard.reversal_target(c.kind, c.field_key, c.item_id, c.parent_id) COLLATE "C",
                                c.write_order DESC
                      OFFSET 0) AS c
-                    WHERE c.kind = 'person_created') AS created
+                    WHERE c.kind IN ('person_created', 'person_unarchived')) AS created
             FROM (
               SELECT k.record_id, k.item_id, k.write_order
                 FROM public.imports_migration_import_effects AS k

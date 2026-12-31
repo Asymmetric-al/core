@@ -184,6 +184,28 @@ export function peopleOf(db: Client, tenant: string) {
     return { id, writeId };
   };
 
+  const archive = async (person: string) => {
+    await db.query(
+      `update people_owner.records set import_archived_at = now(), donor_status = 'archived'
+        where tenant_id = $1 and id = $2`,
+      [tenant, person],
+    );
+  };
+
+  const unarchive = async (person: string, importId: string) => {
+    await happened(person, "unarchived", { importId });
+
+    const { rowCount } = await db.query(
+      `update people_owner.records set import_archived_at = null, donor_status = 'active'
+        where tenant_id = $1 and id = $2 and import_archived_at is not null`,
+      [tenant, person],
+    );
+
+    if (rowCount !== 1) {
+      throw new Error("Nobody was archived");
+    }
+  };
+
   const end = async (
     person: string,
     detail: string,
@@ -274,6 +296,8 @@ export function peopleOf(db: Client, tenant: string) {
     record,
     write,
     add,
+    archive,
+    unarchive,
     end,
     field,
     detail,
@@ -441,6 +465,11 @@ export function importing(people: People, importId: string) {
       const person = await people.record("person", importId, id);
 
       return { id: person, effects: [created(person)] };
+    },
+    restored: async (person: string) => {
+      await people.unarchive(person, importId);
+
+      return by({ kind: "person_unarchived", part: "person" }, person);
     },
     household: async (person: string): Promise<Added> => {
       const id = await people.record("household", importId);

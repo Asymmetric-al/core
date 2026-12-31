@@ -44,7 +44,7 @@ CREATE TABLE public.imports_migration_import_effects (
   ordinal smallint NOT NULL CHECK (ordinal > 0),
   write_order bigint GENERATED ALWAYS AS IDENTITY,
   kind text NOT NULL CHECK (kind IN (
-    'person_created', 'restriction_added', 'evidence_kept', 'household_created', 'household_linked',
+    'person_created', 'person_unarchived', 'restriction_added', 'evidence_kept', 'household_created', 'household_linked',
     'field_filled', 'field_replaced', 'field_cleared', 'tags_changed', 'contact_added', 'contact_made_main',
     'address_added', 'address_ended', 'list_joined', 'mailbox_shared')),
   part text NOT NULL CHECK (part IN ('person', 'restriction', 'fill_in', 'opt_in', 'household')),
@@ -61,9 +61,10 @@ CREATE TABLE public.imports_migration_import_effects (
   PRIMARY KEY (tenant_id, environment, import_id, row_number, ordinal),
   FOREIGN KEY (tenant_id, environment, import_id)
     REFERENCES public.imports_migration_imports (tenant_id, environment, id) ON DELETE RESTRICT,
-  CHECK ((field_key IS NULL) = (kind IN ('person_created', 'household_created', 'household_linked'))),
+  CHECK ((field_key IS NULL) = (kind IN (
+    'person_created', 'person_unarchived', 'household_created', 'household_linked'))),
   CHECK ((item_id IS NULL) = (kind IN (
-    'person_created', 'field_filled', 'field_replaced', 'field_cleared', 'tags_changed', 'mailbox_shared'))),
+    'person_created', 'person_unarchived', 'field_filled', 'field_replaced', 'field_cleared', 'tags_changed', 'mailbox_shared'))),
   CHECK ((parent_id IS NOT NULL) = (kind IN ('household_linked', 'address_ended', 'list_joined')))
 );
 CREATE INDEX imports_migration_import_effects_record_idx
@@ -170,6 +171,7 @@ BEGIN
   WITH kinds AS (
     SELECT * FROM (VALUES
       ('person_created', ARRAY['person', 'household'], false, false, false, NULL::text[], NULL::text),
+      ('person_unarchived', ARRAY['person'], false, false, false, NULL, NULL),
       ('restriction_added', ARRAY['person', 'restriction'], true, true, false, NULL, NULL),
       ('evidence_kept', ARRAY['opt_in'], true, true, false, NULL, NULL),
       ('household_created', ARRAY['household'], false, true, false, NULL, NULL),
@@ -190,7 +192,7 @@ BEGIN
       FROM pg_catalog.jsonb_array_elements(v_rows) WITH ORDINALITY AS i (item, place)
      CROSS JOIN LATERAL pg_catalog.jsonb_to_record(i.item) AS r (
              outcome text, reason_code text, saved_with_kept boolean, record_id uuid, changes jsonb, changed boolean,
-             by_receipt boolean, effects jsonb)
+             restores boolean, by_receipt boolean, effects jsonb)
      WHERE r.effects IS NOT NULL
   ), planned AS (
     -- The changes of the row that were to be written, once for each field.
@@ -255,6 +257,7 @@ BEGIN
       LEFT JOIN planned AS p ON p.place = e.place AND p.field_key = e.item ->> 'field_key'
     UNION ALL
     SELECT CASE
+             WHEN n.restored > coalesce(r.restores, false)::integer THEN 5
              WHEN CASE r.outcome
                     WHEN 'added' THEN n.created = 1 AND n.filled = 0
                     WHEN 'filled_in' THEN n.created = 0 AND n.stored > 0
@@ -270,7 +273,8 @@ BEGIN
              SELECT pg_catalog.count(*) AS stored,
                     pg_catalog.count(*) FILTER (WHERE e.item ->> 'part' = 'fill_in') AS filled,
                     pg_catalog.count(*) FILTER (WHERE e.item ->> 'part' = 'person'
-                                                  AND e.item ->> 'kind' = 'person_created') AS created
+                                                  AND e.item ->> 'kind' = 'person_created') AS created,
+                    pg_catalog.count(*) FILTER (WHERE e.item ->> 'kind' = 'person_unarchived') AS restored
                FROM pg_catalog.jsonb_array_elements(r.effects) AS e (item)) AS n
   )
   SELECT pg_catalog.min(b.rule) INTO v_broken FROM broken AS b;
@@ -587,7 +591,8 @@ BEGIN
          pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object(
            'row_number', r.row_number, 'outcome', r.outcome, 'reason_code', r.reason_code,
            'saved_with_kept', r.saved_with_kept, 'record_id', coalesce(r.added_record_id, s.record_id),
-           'changes', s.changes, 'changed', r.changed_record_id IS NOT NULL)) AS stored
+           'changes', s.changes, 'changed', r.changed_record_id IS NOT NULL,
+           'restores', s.reason_code = 'archived_by_import' AND s.decision = 'use_match')) AS stored
     INTO v_new
     FROM recorded AS r
     JOIN public.imports_migration_staged_rows AS s

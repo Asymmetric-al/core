@@ -77,11 +77,13 @@ import {
   PARENT,
   PHONE,
   REPLACED,
+  restored,
   RESTRICTED,
   rowWith,
   SHARED,
   storedAs,
   TAGGED,
+  UNARCHIVED,
   valuesOf,
   was,
 } from "./stored-effects";
@@ -484,6 +486,12 @@ describe.skipIf(!ADMIN_URL)("#2586 what an import changed is stored", () => {
       write_id: null,
     };
 
+    const RESTORED = {
+      ...PERSON_ONLY,
+      kind: "person_unarchived",
+      write_id: LAST_WRITE,
+    };
+
     const DETAIL = { kind: "contact_added", item_id: ITEM };
     const LISTED = { kind: "list_joined", item_id: ITEM, parent_id: PARENT };
 
@@ -492,6 +500,7 @@ describe.skipIf(!ADMIN_URL)("#2586 what an import changed is stored", () => {
     it.each<readonly [string, JsonObject]>([
       ["a field", {}],
       ["a person without a write", PERSON_ONLY],
+      ["a restored person", RESTORED],
       ["a detail", DETAIL],
       ["a list", LISTED],
       ["a restriction", STAYING],
@@ -524,6 +533,17 @@ describe.skipIf(!ADMIN_URL)("#2586 what an import changed is stored", () => {
       ["a blank field", { field_key: " " }, "23514"],
       ["a field of 201 bytes", { field_key: `${"é".repeat(100)}a` }, "23514"],
       ["a person with a field", { ...PERSON_ONLY, field_key: "a" }, "23514"],
+      [
+        "a restored person without a write",
+        { ...RESTORED, write_id: null },
+        "23514",
+      ],
+      [
+        "a restored person with a field",
+        { ...RESTORED, field_key: "a" },
+        "23514",
+      ],
+      ["an item on a restored person", { ...RESTORED, item_id: ITEM }, "23514"],
       ["an item on a field", { item_id: ITEM }, "23514"],
       ["a detail without its item", { ...DETAIL, item_id: null }, "23514"],
       ["a parent on a field", { parent_id: PARENT }, "23514"],
@@ -599,7 +619,7 @@ describe.skipIf(!ADMIN_URL)("#2586 what an import changed is stored", () => {
     });
 
     it.each(
-      [created(), ...ON_A_MATCH].map(
+      [created(), UNARCHIVED, ...ON_A_MATCH].map(
         (effect) => [kindOf(effect), effect] as const,
       ),
     )("fit the kind %s exactly", async (kind, effect) => {
@@ -712,6 +732,39 @@ describe.skipIf(!ADMIN_URL)("#2586 what an import changed is stored", () => {
       await expect(store(own, [added([created(BEN)])])).resolves.toEqual(
         PERSON,
       );
+      await expect(
+        store(own, [restored([by(UNARCHIVED, BEN)])]),
+      ).resolves.toEqual(PERSON);
+    });
+
+    it("restore a person once, and only where that was decided", async () => {
+      const own = await anImport();
+
+      for (const row of [
+        matched([UNARCHIVED]),
+        matched([UNARCHIVED, FILLED], { restores: false }),
+        restored([UNARCHIVED, by(UNARCHIVED)]),
+        added([created(), UNARCHIVED]),
+        restored([UNARCHIVED], {
+          outcome: "not_filled_in",
+          reason_code: "changed_since_check",
+        }),
+      ]) {
+        await expect(store(own, [row])).resolves.toEqual(OUTCOME);
+      }
+
+      await expect(
+        store(own, [
+          restored([UNARCHIVED]),
+          restored([UNARCHIVED, FILLED], { row_number: 3 }),
+          restored([FILLED], { row_number: 4 }),
+          restored([UNARCHIVED], {
+            row_number: 5,
+            outcome: "not_filled_in",
+            reason_code: "row_unfinished",
+          }),
+        ]),
+      ).resolves.toBe(5);
     });
 
     const planned = (field: string, more: JsonObject = {}): JsonObject[] => [
