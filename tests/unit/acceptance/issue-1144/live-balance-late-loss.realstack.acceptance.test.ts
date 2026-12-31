@@ -2,6 +2,7 @@ import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import { readRows } from "../issue-2681/postgres-result";
+import { ledgerKit } from "../issue-2681/void-order-line-names-harness";
 import {
   ADMIN_URL,
   IN_MIGRATE_JOB,
@@ -32,6 +33,8 @@ describe.skipIf(!ADMIN_URL)(
       start,
       work,
     } = liveBalanceKit(db);
+
+    const { clearHolds } = ledgerKit(db);
 
     beforeAll(() => db.connect());
 
@@ -148,6 +151,85 @@ describe.skipIf(!ADMIN_URL)(
           );
 
           expect(readRows(rows)).toEqual([]);
+        }),
+    );
+
+    it.each([true, false])(
+      "keeps the day another dispute gave the money back, also when that dispute opens again (posted first: %s)",
+      (postedFirst) =>
+        inTx(db, async () => {
+          const { A, admin, y } = await setup();
+
+          await start();
+
+          const staged = await at(noon(PAID)).stage(A, admin, {
+            lines: [{ amount: 10_000, fund: A.fund }],
+          });
+
+          const post = async () => {
+            const { posted_gift_id } = await kit.approve(staged);
+            await flush();
+
+            return posted_gift_id;
+          };
+
+          const tell = async (
+            day: string,
+            status: string,
+            cents: number,
+            known?: string,
+          ) => {
+            const { id } = await at(noon(day)).event(
+              staged,
+              "dispute",
+              status,
+              cents,
+              known,
+            );
+
+            await flush();
+
+            return id;
+          };
+
+          const early = postedFirst ? await post() : null;
+          const other = await tell(REFUNDED, "needs_response", 4000);
+          const lost = await tell(LOST, "lost", 8000);
+          await tell(RETURNED, "prevented", 4000, other);
+
+          if (!postedFirst) {
+            await clearHolds(admin, staged.stageId);
+          }
+
+          const gift = early ?? (await post());
+          const line = await firstLine(gift);
+          const one = onLine(y, line);
+
+          const expected = [
+            one(PAID, "gift", 10_000, -10_000, `line:${line}`),
+            one(LOST, "gift_reversal", -6000, 6000, `${lost}/${line}`),
+            one(RETURNED, "gift_reversal", -2000, 2000, `${lost}/2/${line}`),
+          ];
+
+          const counted = async () => {
+            await retry(gift);
+            await expect(work(gift)).resolves.toEqual([]);
+            const changes = await activity(gift, true);
+            expect(changes).toHaveLength(expected.length);
+            expect(changes).toEqual(expect.arrayContaining(expected));
+            await expectExactEntries(gift);
+
+            const { rows } = await db.query(
+              "SELECT * FROM private.field_account_provider_date_conflicts WHERE posted_gift_id=$1",
+              [gift],
+            );
+
+            expect(readRows(rows)).toEqual([]);
+          };
+
+          await counted();
+          await tell(WON, "needs_response", 4000, other);
+          await counted();
         }),
     );
   },
