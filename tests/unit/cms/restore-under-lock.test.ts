@@ -421,6 +421,13 @@ describe("WP7 PR 3 invariant 4: Pages admits bare 'home' while keeping home/* an
     assert.isDefined(beforeChange);
 
     const req = await pageRequest(actorUser);
+    req.transactionID = PAGE;
+    const execute = vi.fn().mockResolvedValue({ rows: [] });
+
+    Object.assign(req.payload, {
+      db: { sessions: { [PAGE]: { db: { execute } } } },
+    });
+
     vi.spyOn(req.payload, "find").mockResolvedValue({
       docs: [{ id: SITE, tenant: TENANT }],
       hasNextPage: false,

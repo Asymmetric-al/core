@@ -28,6 +28,7 @@ export const SUPPORT_INBOX_SEARCH_PARAM_KEYS = {
   view: "view",
   layout: "layout",
   status: "status",
+  inboxId: "inbox",
   q: "q",
   label: "label",
   assignee: "assignee",
@@ -51,6 +52,9 @@ const supportInboxParsers = {
     parseAsStringEnum<StatusParserValue>([...STATUS_PARSER_VALUES]).withDefault(
       DEFAULT_SUPPORT_INBOX_ROUTE_STATE.status,
     ),
+  [SUPPORT_INBOX_SEARCH_PARAM_KEYS.inboxId]: parseAsString.withDefault(
+    DEFAULT_SUPPORT_INBOX_ROUTE_STATE.inboxId,
+  ),
   [SUPPORT_INBOX_SEARCH_PARAM_KEYS.q]: parseAsString.withDefault(
     DEFAULT_SUPPORT_INBOX_ROUTE_STATE.q,
   ),
@@ -97,6 +101,7 @@ export function useSupportInboxState(): SupportInboxRouteStateApi {
       view: params[SUPPORT_INBOX_SEARCH_PARAM_KEYS.view],
       layout: params[SUPPORT_INBOX_SEARCH_PARAM_KEYS.layout],
       status: params[SUPPORT_INBOX_SEARCH_PARAM_KEYS.status],
+      inboxId: params[SUPPORT_INBOX_SEARCH_PARAM_KEYS.inboxId],
       q: params[SUPPORT_INBOX_SEARCH_PARAM_KEYS.q],
       labelSlugs: params[SUPPORT_INBOX_SEARCH_PARAM_KEYS.label],
       assignee: params[SUPPORT_INBOX_SEARCH_PARAM_KEYS.assignee],
@@ -121,6 +126,10 @@ export function useSupportInboxState(): SupportInboxRouteStateApi {
 
       if (next.status !== undefined) {
         update[SUPPORT_INBOX_SEARCH_PARAM_KEYS.status] = next.status;
+      }
+
+      if (next.inboxId !== undefined) {
+        update[SUPPORT_INBOX_SEARCH_PARAM_KEYS.inboxId] = next.inboxId;
       }
 
       if (next.q !== undefined) {
@@ -157,6 +166,8 @@ export function useSupportInboxState(): SupportInboxRouteStateApi {
         DEFAULT_SUPPORT_INBOX_ROUTE_STATE.layout,
       [SUPPORT_INBOX_SEARCH_PARAM_KEYS.status]:
         DEFAULT_SUPPORT_INBOX_ROUTE_STATE.status,
+      [SUPPORT_INBOX_SEARCH_PARAM_KEYS.inboxId]:
+        DEFAULT_SUPPORT_INBOX_ROUTE_STATE.inboxId,
       [SUPPORT_INBOX_SEARCH_PARAM_KEYS.q]: DEFAULT_SUPPORT_INBOX_ROUTE_STATE.q,
       [SUPPORT_INBOX_SEARCH_PARAM_KEYS.label]:
         DEFAULT_SUPPORT_INBOX_ROUTE_STATE.labelSlugs,

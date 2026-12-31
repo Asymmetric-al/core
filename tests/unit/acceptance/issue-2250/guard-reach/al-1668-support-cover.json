@@ -1,0 +1,12 @@
+{
+  "reasons": [
+    "AL-1668 (20270357366795) lets the guard call private.support_person_name with its existing rights to name the person assigned to a conversation. It checks the current organization and uses only the permitted public name for a field worker, even if that name is hidden.",
+    "AL-1668 (20270357366795): staff see who covers a Support inbox, a tenant administrator chooses them, and assigning a conversation is one command of the guard. private.support_cover and private.hold_support_people are postgres-owned invokers: they run with the guard's rights. The first reads public.support_agents and public.support_inboxes, which the guard already reads, and private.support_inbox_cover. The second only locks assignments, which the guard already does. private.support_staff is a postgres-owned SECURITY DEFINER function with an empty search path, because the guard cannot read the address a person signs in with. It leaves that address out for a protected field worker. It refuses any organization but the entered one."
+  ],
+  "entries": [
+    "private.hold_support_people(uuid,uuid,uuid[]) EXECUTE",
+    "private.support_cover(uuid,boolean) EXECUTE",
+    "private.support_person_name(uuid,uuid) EXECUTE",
+    "private.support_staff(uuid,uuid) EXECUTE"
+  ]
+}

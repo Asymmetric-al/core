@@ -1,0 +1,12 @@
+{
+  "reasons": [
+    "D-18, AL-1354: the website publisher checks the current branch and its parent before moving the reviewed releases and their media in one command. Receipts and withdrawals follow copies of the same page within its website and language."
+  ],
+  "entries": [
+    "private.check_site_page_parent(uuid,uuid,uuid,text,text) EXECUTE",
+    "private.move_site_page_branch(public.publish_intents,timestamp with time zone) EXECUTE",
+    "private.site_page_branch(uuid,uuid,uuid,text) EXECUTE",
+    "private.site_page_branch_base(uuid,uuid,uuid) EXECUTE",
+    "private.site_page_follows_release(uuid,uuid,uuid,text,uuid,uuid) EXECUTE"
+  ]
+}

@@ -1,11 +1,20 @@
 -- Rollback of 20270357366801_al3702_restrictions.sql. Operator use only; the migration
 -- runner never applies it. Run it only while that migration is the newest applied and
 -- after the application that shows donor restrictions is rolled back. It refuses while an
--- entry, a review of a release or a decision on how a restriction ends exists. It restores
--- the bodies that the functions had before that migration replaced them.
+-- entry, a review of a release or a decision on how a restriction ends exists, and while
+-- 20270357366802 is still applied, because that migration changed functions this file
+-- restores. It restores the bodies that the functions had before 20270357366801 replaced them.
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';
+
+DO $$
+BEGIN
+  IF pg_catalog.pg_get_function_result('private.native_package_lines(jsonb)'::REGPROCEDURE) LIKE '%date_alone%' THEN
+    RAISE EXCEPTION 'al3702: roll back 20270357366802 first' USING ERRCODE = '55000';
+  END IF;
+END;
+$$;
 
 LOCK TABLE private.accounting_entries, private.accounting_release_reviews,
   private.accounting_terms_decisions IN ACCESS EXCLUSIVE MODE;

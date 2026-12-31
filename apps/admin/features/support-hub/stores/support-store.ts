@@ -29,10 +29,8 @@ export const supportStore = {
     assignConversation: z.object({
       conversationId: z.string().min(1),
       assigneeAgentId: z.string().min(1).nullable(),
-      teamId: z.string().min(1).nullable().optional(),
-      reason: z
-        .enum(["manual", "round_robin", "macro", "inbound"])
-        .default("manual"),
+      expectedAssigneeAgentId: z.string().min(1).nullable(),
+      reason: z.enum(["manual", "round_robin"]).default("manual"),
     }),
     setConversationStatus: setConversationStatusSchema,
     snoozeConversation: snoozeConversationSchema,
@@ -86,6 +84,7 @@ export const supportStore = {
         view: z.enum(["all", "mine", "unassigned", "past-due", "escalated"]),
         layout: z.enum(["board", "table"]),
         status: z.union([supportConversationStatusSchema, z.literal("all")]),
+        inboxId: z.string().optional(),
         q: z.string(),
         labelSlugs: z.array(z.string()),
         assignee: z.string(),
@@ -118,6 +117,7 @@ export const supportStore = {
       conversationId: z.string().min(1),
       /** Agent id of the actor performing the rotation; logged on the activity row. */
       authorAgentId: z.string().min(1).optional(),
+      expectedAssigneeAgentId: z.string().min(1).nullable(),
       /**
        * Agents to skip when picking the next assignee. The current assignee is
        * automatically excluded; pass extras here for "skip on furlough" cases.

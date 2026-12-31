@@ -29,6 +29,7 @@ import {
 } from "../../../../../../apps/admin/app/api/admin/support/saved-views/route";
 
 import type { getAuthContext } from "@asym/auth/context";
+import { supportSavedViewsAnswer } from "../../../../../../packages/api/src/admin/support-hub/answers";
 import { runWithSupportRouteServices } from "../../../../../../packages/api/src/admin/support-hub/route-services";
 
 const getAuthContextMock = vi.fn<typeof getAuthContext>();
@@ -179,6 +180,38 @@ describe("saved view routes", () => {
       "savedView.ownerAgentId",
       DAVID,
     );
+  });
+
+  it("keeps the inbox a view is narrowed to, and a view without one as it was", async () => {
+    signIn("care@givehope.org", "staff");
+    const plain = view("Mine", "personal");
+
+    const narrowed = {
+      ...plain,
+      name: "Gifts",
+      filter: { ...plain.filter, view: "unassigned", inboxId: "inbox-gifts" },
+    };
+
+    for (const wanted of [plain, narrowed]) {
+      const response = await postView(json("POST", wanted));
+      await expect(response.json()).resolves.toMatchObject({
+        savedView: { name: wanted.name, filter: wanted.filter },
+      });
+    }
+
+    const response = await getViews(
+      new Request("https://example.org/api/admin/support", {
+        headers: { authorization: "Bearer fixture", cookie: SESSION_COOKIE },
+      }),
+    );
+
+    const { savedViews } = supportSavedViewsAnswer.parse(await response.json());
+
+    expect(
+      savedViews
+        .filter(({ ownerAgentId }) => ownerAgentId === DAVID)
+        .map(({ filter }) => filter),
+    ).toEqual([plain.filter, narrowed.filter]);
   });
 
   it("refuses staff renaming or deleting another agent's view", async () => {

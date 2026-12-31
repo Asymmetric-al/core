@@ -323,6 +323,7 @@ export const AUTHENTICATED_DEFINERS = Object.freeze([
   "public.web_studio_live_site_pages(p_tenant_id uuid, p_site_id uuid, p_locale text)",
   "public.web_studio_missionary_subject(p_tenant_id uuid, p_missionary_id uuid)",
   "public.web_studio_organization_giving_fund(p_tenant_id uuid)",
+  "public.web_studio_page_links(p_tenant_id uuid, p_site_id uuid, p_paths text[], p_page_doc_id uuid, p_parent_page_id uuid)",
   "public.web_studio_publish_hold(p_tenant_id uuid, p_doc_kind text, p_doc_id uuid)",
   "public.web_studio_publish_hosts(p_tenant_id uuid)",
   "public.web_studio_release_fund_unavailable(p_tenant_id uuid, p_release_id uuid)",

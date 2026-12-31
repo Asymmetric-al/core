@@ -18,6 +18,7 @@ import {
   who,
 } from "./harness";
 import type { Ids, Who } from "./harness";
+import { insertRelease } from "./public-admission-fixture";
 import { claimSql } from "../issue-2676/site-fixture";
 import { blockedOrSettled } from "../shared/postgres";
 import {
@@ -1643,6 +1644,7 @@ describe.skipIf(!ADMIN_URL)(
     it("allows a Listed menu destination whose language-shaped prefix also gives a shorter safety reference", async () => {
       const site = await newSite("menu paths");
       await published({ site, page: { slug: "letters" }, reach: "link_only" });
+      await published({ site, page: { slug: "in-asia" } });
       const listed = { label: "Letters from Asia", href: "/in-asia/letters" };
       const paths = ["/in-asia/letters", "/letters"];
       const doc = randomUUID();
@@ -1756,61 +1758,78 @@ describe.skipIf(!ADMIN_URL)(
       });
     });
 
-    it("item 7: a first publish that waits on a Party past its intent's expiry and grace is refused when it resumes, so a deletion the hold allowed leaves no live head", async () => {
-      const site = await newSite("item 7");
-      const slug = `i7-${randomUUID().slice(0, 8)}`;
-      const req = await request({ site, page: { slug } });
-      expect(req.outcome.ok, req.outcome.message).toBe(true);
+    it.each(["lock timeout", "intent expiry"])(
+      "item 7: a first publish that waits on a Party leaves no live head after %s",
+      async (reason) => {
+        const site = await newSite("item 7");
+        const slug = `i7-${randomUUID().slice(0, 8)}`;
+        const req = await request({ site, page: { slug } });
+        expect(req.outcome.ok, req.outcome.message).toBe(true);
 
-      const holdOf = async () => {
-        const out = await runAs(
-          dev,
-          "select public.web_studio_publish_hold($1, 'page', $2) as hold",
-          [id.TA, req.pageDoc],
-        );
+        const holdOf = async () => {
+          const out = await runAs(
+            dev,
+            "select public.web_studio_publish_hold($1, 'page', $2) as hold",
+            [id.TA, req.pageDoc],
+          );
 
-        expect(out.ok, out.message).toBe(true);
+          expect(out.ok, out.message).toBe(true);
 
-        return out.row?.hold;
-      };
+          return out.row?.hold;
+        };
 
-      await race([sessC, sessA], async () => {
-        await sessC.query("begin");
-        await sessC.query(
-          `select p.id from public.parties as p
+        await race([sessC, sessA], async () => {
+          await sessC.query("begin");
+          await sessC.query(
+            `select p.id from public.parties as p
             where p.tenant_id = $1
               and p.id in (select m.party_id from public.missionaries as m where m.tenant_id = $1 and m.party_id is not null)
             order by p.id limit 1 for update`,
-          [id.TA],
-        );
-        await begin(sessA, "service");
-        const pidA = await pidOf(sessA);
-        await db.query(
-          "update public.publish_intents set expires_at = pg_catalog.clock_timestamp() + interval '3 seconds' where id = $1",
-          [req.intentId],
-        );
-        const fulfil = tracked(attempt(sessA, FULFIL_SQL, fulfilParams(req)));
-        await expect(blockedOrDone(pidA, fulfil.isDone)).resolves.toBe(
-          "blocked",
-        );
+            [id.TA],
+          );
 
-        const deadline = Date.now() + 60_000;
-        let hold = await holdOf();
+          await (reason === "intent expiry"
+            ? sessA.query(`begin;
+            alter function tenant_guard.fulfil_site_publish(uuid,uuid,uuid,uuid,text,jsonb,uuid[],uuid[],uuid[],uuid,timestamptz,jsonb,text,uuid[],uuid[],text[],text[],timestamptz)
+              set lock_timeout = '60s';
+            set local role service_role`)
+            : begin(sessA, "service"));
 
-        while (hold !== "clear" && Date.now() < deadline) {
-          await sleep(250);
-          hold = await holdOf();
-        }
+          const pidA = await pidOf(sessA);
+          await db.query(
+            "update public.publish_intents set expires_at = pg_catalog.clock_timestamp() + interval '3 seconds' where id = $1",
+            [req.intentId],
+          );
+          const fulfil = tracked(attempt(sessA, FULFIL_SQL, fulfilParams(req)));
+          await expect(blockedOrDone(pidA, fulfil.isDone)).resolves.toBe(
+            "blocked",
+          );
 
-        expect(hold).toBe("clear");
+          if (reason === "lock timeout") {
+            await fulfil.promise;
+          } else {
+            const deadline = Date.now() + 60_000;
 
-        await sessC.query("commit");
-        const outcome = await finish(sessA, await fulfil.promise);
-        expect(outcome.ok, "the resumed publish must be refused").toBe(false);
-        expect(outcome.hint).toBe("intent_expired");
-      });
-      await expect(statusOf(req.pageDoc)).resolves.toBeUndefined();
-    }, 90_000);
+            while ((await holdOf()) !== "clear" && Date.now() < deadline) {
+              await sleep(250);
+            }
+          }
+
+          const hold = await holdOf();
+          expect(reason === "lock timeout" || hold === "clear").toBe(true);
+          await sessC.query("commit");
+          const outcome = await finish(sessA, await fulfil.promise);
+          expect(outcome.ok, "the waiting publish must be refused").toBe(false);
+          expect(outcome).toMatchObject(
+            reason === "lock timeout"
+              ? { code: "55P03" }
+              : { hint: "intent_expired" },
+          );
+        });
+        await expect(statusOf(req.pageDoc)).resolves.toBeUndefined();
+      },
+      90_000,
+    );
 
     it("item 9: the release text extractor is SECURITY INVOKER and extracts through the publishing role", async () => {
       const def = (
@@ -1988,8 +2007,32 @@ describe.skipIf(!ADMIN_URL)(
               nav: { body: navBody([{ label: "Visit", href: path }]) },
             });
 
-          const firstRes = order === "menu first" ? await menu() : await page();
-          expect(firstRes.result.ok, firstRes.result.message).toBe(true);
+          if (path === "/in-asia/jl" && order === "page first") {
+            await insertRelease(
+              db,
+              { user: id.UST, assignment: id.mST },
+              {
+                site,
+                tenant: id.TA,
+                path,
+                kind: "page",
+                reach: "link_only",
+                subject: { kind: "missionary", worker: juno.worker },
+                body: pageBody(slug, {
+                  family: "missionary",
+                  missionaryId: juno.worker,
+                  title: "Harbor Light",
+                }),
+              },
+            );
+          } else {
+            const firstRes =
+              order === "menu first" ? await menu() : await page();
+
+            if (!firstRes.result.ok) {
+              throw new Error(firstRes.result.message);
+            }
+          }
 
           const secondRes =
             order === "menu first" ? await page() : await menu();

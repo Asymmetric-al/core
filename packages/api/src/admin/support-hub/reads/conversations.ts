@@ -1,7 +1,9 @@
 import { supportHubAdapter } from "../adapter";
 import { listSupportMoves } from "../adapter/supabase";
+import { resolveCurrentSupportAgentId } from "../route-helpers";
 
 import type { SupportConversationFilter } from "../adapter";
+import type { SupportHubContext } from "../route-helpers";
 
 /**
  * Reads a filtered conversation list through the live adapter, scoped to the
@@ -18,6 +20,16 @@ export async function listSupportConversationWindow(
   filter: SupportConversationFilter = {},
 ) {
   return await supportHubAdapter.conversations.listWindow(filter);
+}
+
+export async function listSupportConversationsFor(
+  person: SupportHubContext,
+  filter: SupportConversationFilter = {},
+) {
+  return await supportHubAdapter.conversations.listWindow(
+    filter,
+    async () => await resolveCurrentSupportAgentId(person),
+  );
 }
 
 export async function countSupportConversations() {

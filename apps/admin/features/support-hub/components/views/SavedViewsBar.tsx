@@ -10,6 +10,7 @@ import { SavedViewItem } from "./SavedViewItem";
 import { SaveViewDialog } from "./SaveViewDialog";
 import { useSupportSavedViews } from "../../hooks/use-support-saved-views";
 import { useSupportInboxState } from "../../lib/route-state";
+import { savedViewState } from "../../lib/saved-view-links";
 import { canManageSavedView } from "../../lib/settings-access";
 
 import type { SupportSavedView } from "../../types";
@@ -31,6 +32,10 @@ function findActiveSavedView(
       }
 
       if (filter.status !== state.status) {
+        return false;
+      }
+
+      if ((filter.inboxId ?? "") !== state.inboxId) {
         return false;
       }
 
@@ -70,17 +75,6 @@ export function SavedViewsBar() {
     [savedViews, state],
   );
 
-  const apply = (view: SupportSavedView) => {
-    setState({
-      view: view.filter.view,
-      layout: view.filter.layout,
-      status: view.filter.status,
-      q: view.filter.q,
-      labelSlugs: view.filter.labelSlugs,
-      assignee: view.filter.assignee,
-    });
-  };
-
   return (
     <section
       aria-label="Saved views"
@@ -107,7 +101,7 @@ export function SavedViewsBar() {
               key={view.id}
               view={view}
               isActive={activeView?.id === view.id}
-              onSelect={() => apply(view)}
+              onSelect={() => setState(savedViewState(view.filter))}
               onRename={
                 canManageSavedView(access, view)
                   ? () => setEditing(view)

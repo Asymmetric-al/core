@@ -2,6 +2,7 @@
 
 import {
   supportBusinessHoursListAnswer,
+  supportCoverAnswer,
   supportInboxSettingsListAnswer,
   supportInboxesAnswer,
   supportSlaPoliciesAnswer,
@@ -10,7 +11,7 @@ import { useQuery } from "@tanstack/react-query";
 import * as React from "react";
 
 import { readSupportLoad, useSupportReadOptions } from "./use-support-read";
-import { supportApiGet } from "../lib/api-client";
+import { supportApiGet, supportInboxRefresh } from "../lib/api-client";
 import type { SupportReadOutcome } from "../lib/api-client";
 import { supportHubQueryKeys } from "../lib/query-keys";
 
@@ -45,6 +46,21 @@ export function useSupportInboxes(options?: {
   const load = readSupportLoad(query);
 
   return { ...load, data: load.data ?? [] };
+}
+
+export function useSupportInboxCover(options: { refresh?: boolean } = {}) {
+  return readSupportLoad(
+    useQuery({
+      queryKey: supportHubQueryKeys.inboxCover,
+      queryFn: async () =>
+        await supportApiGet(
+          "/api/admin/support/inboxes/cover",
+          supportCoverAnswer,
+        ),
+      ...useSupportReadOptions(supportHubQueryKeys.inboxCover),
+      ...(options.refresh && supportInboxRefresh),
+    }),
+  );
 }
 
 interface UseSupportInboxSettingsReturn {

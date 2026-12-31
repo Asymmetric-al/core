@@ -695,6 +695,7 @@ test("Support search keeps the query visible and shows full assignee options", a
     )
     .toBe(true);
   const layout = page.getByRole("group", { name: "Inbox layout" });
+  await expectTouchTarget(page.getByRole("combobox", { name: "Inbox filter" }));
   const layoutOffset = (await top(layout)) - (await top(search));
   await expectTouchTarget(search);
   await expectTouchTarget(
@@ -740,7 +741,7 @@ test("Support search keeps the query visible and shows full assignee options", a
   await expect(page.getByRole("menu")).toBeHidden();
 });
 
-test("Support settings show the first inbox control alongside the navigation and notice on a small phone", async ({
+test("Support settings show the first inbox control alongside the navigation, and the notice alongside the first control it is about, on a small phone", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 320, height: 568 });
@@ -749,6 +750,13 @@ test("Support settings show the first inbox control alongside the navigation and
   );
   const signature = page.getByRole("combobox", { name: "Default signature" });
   await expect(signature).toBeVisible();
+
+  const firstPerson = page
+    .getByRole("region", { name: /^Who covers the .+ inbox$/ })
+    .getByRole("checkbox")
+    .first();
+
+  await expect(firstPerson).toBeVisible();
   await page.evaluate(() => document.fonts.ready);
 
   await expect(
@@ -762,9 +770,14 @@ test("Support settings show the first inbox control alongside the navigation and
   await expect(
     page.getByRole("combobox", { name: "Support settings page" }),
   ).toContainText("Inbox identity");
-  await expect(
-    page.getByRole("note").filter({ hasText: "Saved, not applied yet" }),
-  ).toBeInViewport({ ratio: 1 });
+  await expect(firstPerson).toBeInViewport({ ratio: 1 });
+
+  const notice = page
+    .getByRole("note")
+    .filter({ hasText: "Saved, not applied yet" });
+
+  await notice.scrollIntoViewIfNeeded();
+  await expect(notice).toBeInViewport({ ratio: 1 });
   await expect(signature).toBeInViewport({ ratio: 1 });
 });
 

@@ -56,8 +56,10 @@ describe("support-hub in-memory tenant isolation", () => {
       assert.isDefined(c);
 
       const updated = await inMemorySupportHubAdapter.conversations.assign({
+        requestId: "6b1f7a0e-7d0a-4b43-9d7c-3f6d0d6b9a01",
         conversationId: c.id,
         assigneeAgentId: "agent-emily-thompson",
+        expectedAssigneeAgentId: c.assignee?.id ?? null,
       });
 
       expect(updated.assignee?.id).toBe("agent-emily-thompson");

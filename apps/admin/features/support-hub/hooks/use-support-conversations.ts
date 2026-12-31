@@ -24,6 +24,7 @@ interface UseSupportConversationsOptions {
 
 interface UseSupportConversationsReturn {
   data: SupportConversation[];
+  restOfMine: SupportConversation[];
   isLoading: boolean;
   isReady: boolean;
   isError: boolean;
@@ -31,6 +32,8 @@ interface UseSupportConversationsReturn {
   truncatedAt: number | null;
   refetch: () => Promise<SupportReadOutcome>;
 }
+
+const NONE: SupportConversation[] = [];
 
 /**
  * Reads the tenant-scoped conversations route through TanStack Query. This
@@ -54,6 +57,7 @@ export function useSupportConversations(
   });
 
   const load = readSupportLoad(query);
+  const restOfMine = load.data?.restOfMine ?? NONE;
 
   const data = React.useMemo<SupportConversation[]>(() => {
     const rows = load.data?.conversations ?? [];
@@ -62,8 +66,8 @@ export function useSupportConversations(
       return rows;
     }
 
-    return selectConversations(rows, options.filter);
-  }, [load.data?.conversations, options.filter]);
+    return selectConversations(rows, options.filter, restOfMine);
+  }, [load.data?.conversations, options.filter, restOfMine]);
 
-  return { ...load, data, truncatedAt: readTruncatedAt(load.data) };
+  return { ...load, data, restOfMine, truncatedAt: readTruncatedAt(load.data) };
 }

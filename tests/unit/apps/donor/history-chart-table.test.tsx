@@ -29,7 +29,11 @@ import DonorHistoryPage from "../../../../apps/donor/app/(dashboard)/donor-dashb
 
 import type { DonorHistoryTransaction as Transaction } from "@asym/database/hooks";
 
-const year = new Date().getFullYear();
+const TIME_ZONE = "America/Los_Angeles";
+
+const year = Number(
+  new Date().toLocaleString("en-US", { timeZone: TIME_ZONE, year: "numeric" }),
+);
 
 const gift = (overrides: Partial<Transaction>): Transaction => ({
   id: "gift",
@@ -78,7 +82,7 @@ async function loadHistory() {
 }
 
 beforeAll(() => {
-  process.env.TZ = "America/Los_Angeles";
+  process.env.TZ = TIME_ZONE;
 });
 
 beforeEach(() => {

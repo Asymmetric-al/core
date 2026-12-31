@@ -28,6 +28,7 @@ import { resolvePayloadSchemaPush } from "./src/cms/payload-schema-push";
 import { resolvePayloadSecret } from "./src/cms/payload-secret";
 import {
   webStudioHeadsEndpoint,
+  webStudioPageBranchEndpoint,
   webStudioPagePublicationEndpoint,
   webStudioPublishEndpoint,
   webStudioPublishResultEndpoint,
@@ -137,6 +138,7 @@ export default buildConfig({
     webStudioPublishResultEndpoint,
     webStudioWithdrawEndpoint,
     webStudioHeadsEndpoint,
+    webStudioPageBranchEndpoint,
     webStudioPagePublicationEndpoint,
     webStudioSitesEndpoint,
   ],
@@ -149,6 +151,10 @@ export default buildConfig({
   i18n: {
     translations: {
       en: {
+        version: {
+          aboutToRestoreAsDraft:
+            "Restore the content from {{versionDate}} as a draft? The page keeps its current address and parent. Published content stays the same.",
+        },
         general: {
           noLabel: "Not set",
           payloadSettings: "Web Studio preferences",

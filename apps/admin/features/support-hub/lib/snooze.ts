@@ -1,3 +1,6 @@
+import { isPastDue } from "./time";
+import type { SupportConversation } from "../types";
+
 const HOUR_MS = 60 * 60 * 1000;
 const DAY_MS = 24 * HOUR_MS;
 
@@ -104,4 +107,22 @@ export function formatSnoozeTime(
   }).format(wake);
 
   return `${day}, ${time}`;
+}
+
+export function snoozeReminder(
+  {
+    status,
+    snoozedUntil,
+  }: Pick<SupportConversation, "status" | "snoozedUntil">,
+  now: Date | string,
+): string | null {
+  if (status !== "snoozed" || !snoozedUntil) {
+    return null;
+  }
+
+  const time = formatSnoozeTime(snoozedUntil, now);
+
+  return isPastDue(snoozedUntil, now)
+    ? `Reminder passed: ${time}`
+    : `Reminder: ${time}`;
 }

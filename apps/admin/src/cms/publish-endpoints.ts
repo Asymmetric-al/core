@@ -3,6 +3,7 @@ import { normalizesToNothing } from "@asym/api/admin/workers/safety-text";
 import { fulfilSitePublish } from "@asym/api/cms/publish/fulfil";
 import {
   readGivingListEmpty,
+  readSitePageBranch,
   readSitePublishResult,
   readWebStudioReleaseHead,
 } from "@asym/api/cms/publish/reads";
@@ -25,6 +26,10 @@ import {
   readPublishingActor,
 } from "./access/tenant-context";
 import { markWebStudioRefusal } from "./auth/web-studio-refusal";
+import {
+  ParentPageRequiredError,
+  publicationAddresses,
+} from "./publication-addresses";
 import { readPagePublication } from "./page-publication";
 import { readPayloadJsonBody } from "./payload-request-json";
 import { actorFind, requireEditingActor } from "./ports/actor-port";
@@ -45,7 +50,6 @@ import {
 import { pageVersionSave } from "./stale-document";
 import {
   openCoreSession,
-  readLinkedSiteHosts,
   readLiveSitePages,
   readPublishHosts,
 } from "./tenancy/core-session";
@@ -127,6 +131,10 @@ const publishBodySchema = z
   .object({
     siteId: uuid,
     requestKey: uuid.optional(),
+    branchDigest: z
+      .string()
+      .regex(/^[0-9a-f]{64}$/)
+      .optional(),
     expected: z
       .strictObject({
         pageReleaseId: uuid.nullable(),
@@ -152,6 +160,10 @@ const publishBodySchema = z
     locale: z.string().trim().min(1).max(32).optional(),
   })
   .strict()
+  .refine(
+    (choice) =>
+      !choice.branchDigest || Boolean(choice.page && choice.requestKey),
+  )
   .refine((choice) =>
     choice.requestKey === undefined
       ? choice.expected === undefined
@@ -267,6 +279,16 @@ function publishConflict(
   return json({ code, error: messages[code] }, 409);
 }
 
+function publishWaitExpired() {
+  return json(
+    {
+      error:
+        "Somebody else is publishing on this website or changing a worker's record. Nothing was published. Try again.",
+    },
+    503,
+  );
+}
+
 function mapRpcError(
   error: {
     code?: string;
@@ -277,6 +299,10 @@ function mapRpcError(
   },
   sources?: ReferenceSourceMap,
 ): Response {
+  if (error.code === "55P03") {
+    return publishWaitExpired();
+  }
+
   const staffRefusal = databaseStaffRefusal(error);
 
   if (staffRefusal) {
@@ -289,6 +315,20 @@ function mapRpcError(
     error.hint === "intent_expired"
   ) {
     return publishConflict(error.hint);
+  }
+
+  if (
+    error.hint === "branch_changed" ||
+    error.hint === "branch_blocked" ||
+    error.hint === "page_parent_required"
+  ) {
+    return json(
+      {
+        code: error.hint,
+        error: error.message ?? "Check the page addresses again.",
+      },
+      error.hint === "branch_changed" ? 409 : 400,
+    );
   }
 
   const baseMessage = error.message || "Request refused";
@@ -459,6 +499,7 @@ function confirmationOf(choice: PublishChoice) {
         reach: choice.reach ?? null,
         locale: choice.locale ?? "en",
         expected: choice.expected,
+        branchDigest: choice.branchDigest,
       }),
     )
     .digest("hex");
@@ -518,6 +559,7 @@ function publishHandler({
   open,
   read,
   fulfil,
+  find,
 }: typeof publishPorts): Endpoint["handler"] {
   return async (req): Promise<Response> => {
     const actor = requirePublishingActor(req);
@@ -595,10 +637,51 @@ function publishHandler({
         }
       : null;
 
-    const initialPagePaths = new Map<string, string>(liveSitePages);
+    async function serialize(
+      documents: Extract<Awaited<ReturnType<typeof read>>, { ok: true }>,
+      livePages: Map<string, string>,
+    ) {
+      const { pageVersion, navigationDoc, mediaAltById, sitePageSubjects } =
+        documents;
 
-    for (const [docId, docPath] of initialRead.sitePagePaths.entries()) {
-      initialPagePaths.set(docId, docPath);
+      const resolved = await publicationAddresses({
+        req,
+        find,
+        session,
+        siteId,
+        livePages,
+        pageId: pageVersion?.parent,
+        page: pageVersion?.version,
+        navigation: navigationDoc,
+        ownHosts,
+      });
+
+      const sitePagePaths = new Map([...livePages, ...documents.sitePagePaths]);
+
+      if (pageVersion && resolved.path) {
+        sitePagePaths.set(pageVersion.parent, resolved.path);
+      }
+
+      return {
+        serializedPage: resolved.page
+          ? serializePageForPublish(resolved.page, {
+              parentPath: resolved.parentPath,
+              oldLinks: resolved.oldLinks,
+              mediaAltById,
+              sitePagePaths,
+              sitePageSubjects,
+              ownHosts,
+            })
+          : null,
+        serializedNav: resolved.navigation
+          ? serializeNavigationForPublish(
+              resolved.navigation,
+              sitePagePaths,
+              sitePageSubjects,
+              ownHosts,
+            )
+          : null,
+      };
     }
 
     let serializedPage: ReturnType<typeof serializePageForPublish> | null =
@@ -607,26 +690,10 @@ function publishHandler({
     let serializedNav: SerializedNavigationPublish | null = null;
 
     try {
-      if (initialRead.pageVersion) {
-        serializedPage = serializePageForPublish(
-          initialRead.pageVersion.version,
-          {
-            mediaAltById: initialRead.mediaAltById,
-            sitePagePaths: initialPagePaths,
-            sitePageSubjects: initialRead.sitePageSubjects,
-            ownHosts,
-          },
-        );
-      }
-
-      if (initialRead.navigationDoc) {
-        serializedNav = serializeNavigationForPublish(
-          initialRead.navigationDoc,
-          initialPagePaths,
-          initialRead.sitePageSubjects,
-          ownHosts,
-        );
-      }
+      ({ serializedPage, serializedNav } = await serialize(
+        initialRead,
+        liveSitePages,
+      ));
     } catch (error) {
       return await serializationRefusal(
         error instanceof Error ? error.message : null,
@@ -669,7 +736,12 @@ function publishHandler({
           serializedNav?.referencedPagePaths ?? [],
         p_page_body:
           serializedPage?.body !== undefined && serializedPage.body !== null
-            ? toJson(serializedPage.body)
+            ? toJson({
+                ...serializedPage.body,
+                ...(body.value.branchDigest
+                  ? { branchDigest: body.value.branchDigest }
+                  : undefined),
+              })
             : null,
         p_navigation_body:
           serializedNav?.body !== undefined && serializedNav.body !== null
@@ -726,33 +798,11 @@ function publishHandler({
       );
     }
 
-    const verifiedPagePaths = new Map<string, string>(verifiedLiveSitePages);
-
-    for (const [docId, docPath] of verifiedRead.sitePagePaths.entries()) {
-      verifiedPagePaths.set(docId, docPath);
-    }
-
     try {
-      if (verifiedRead.pageVersion) {
-        serializedPage = serializePageForPublish(
-          verifiedRead.pageVersion.version,
-          {
-            mediaAltById: verifiedRead.mediaAltById,
-            sitePagePaths: verifiedPagePaths,
-            sitePageSubjects: verifiedRead.sitePageSubjects,
-            ownHosts,
-          },
-        );
-      }
-
-      if (verifiedRead.navigationDoc) {
-        serializedNav = serializeNavigationForPublish(
-          verifiedRead.navigationDoc,
-          verifiedPagePaths,
-          verifiedRead.sitePageSubjects,
-          ownHosts,
-        );
-      }
+      ({ serializedPage, serializedNav } = await serialize(
+        verifiedRead,
+        verifiedLiveSitePages,
+      ));
     } catch (error) {
       return await serializationRefusal(
         error instanceof Error ? error.message : null,
@@ -806,6 +856,14 @@ function publishHandler({
             error.code === "live_release_changed")
         ) {
           return publishConflict(error.code);
+        }
+
+        if (
+          error.code === "branch_changed" ||
+          error.code === "branch_blocked" ||
+          error.code === "page_parent_required"
+        ) {
+          return json({ code: error.code, error: error.message }, error.status);
         }
 
         if (error.code === "address_reserved") {
@@ -877,6 +935,7 @@ function withdrawHandler(open: typeof openCoreSession): Endpoint["handler"] {
 }
 
 type DraftLinkChecks = {
+  plannedPath?: string;
   missingPagePaths?: (string | null)[] | null;
   hiddenPagePaths?: string[];
   linksToEmptyGivingList?: boolean | null;
@@ -929,6 +988,8 @@ async function checkDraftLinks(
     docId: string;
     docKind: "page" | "navigation";
     saved: Promise<unknown>;
+    req: PayloadRequest;
+    find: typeof actorFind;
   },
 ): Promise<DraftLinkChecks> {
   try {
@@ -944,25 +1005,39 @@ async function checkDraftLinks(
 
     const isPage = input.docKind === "page";
 
+    const resolved = await publicationAddresses({
+      req: input.req,
+      find: input.find,
+      session,
+      siteId: input.siteId,
+      livePages,
+      pageId: isPage ? input.docId : undefined,
+      page: isPage ? saved : null,
+      navigation: isPage ? null : saved,
+      ownHosts,
+    });
+
     if (isPage && firstFormSection(saved) !== undefined) {
-      return {};
+      return { plannedPath: resolved.path };
     }
 
-    const pagePath = isPage ? normalizeSitePagePath(saved.slug) : "/";
+    const pagePath = resolved.path ?? "/";
     const sitePagePaths = new Map(livePages);
 
     if (isPage) {
       sitePagePaths.set(input.docId, pagePath);
     }
 
-    const { body } = isPage
-      ? serializePageForPublish(saved, {
+    const { body } = resolved.page
+      ? serializePageForPublish(resolved.page, {
+          parentPath: resolved.parentPath,
+          oldLinks: resolved.oldLinks,
           mediaAltById: new Map(),
           sitePagePaths,
           ownHosts,
         })
       : serializeNavigationForPublish(
-          saved,
+          resolved.navigation ?? saved,
           sitePagePaths,
           undefined,
           ownHosts,
@@ -970,12 +1045,7 @@ async function checkDraftLinks(
 
     const links = readLinkAddresses(body);
 
-    const { siteHosts, uncheckedHosts } = await readLinkedSiteHosts(
-      session,
-      input.siteId,
-      links,
-      ownHosts,
-    );
+    const { siteHosts, uncheckedHosts } = resolved.linkedHosts;
 
     const openPaths = new Set(
       [...sitePagePaths.values()].filter((path) => !isSessionRootPath(path)),
@@ -1023,6 +1093,7 @@ async function checkDraftLinks(
     ]);
 
     return {
+      plannedPath: resolved.path,
       hiddenPagePaths: hiddenPagePaths.sort(),
       missingPagePaths:
         hasUncheckedPage && missing.size === 0
@@ -1039,6 +1110,7 @@ async function checkDraftLinks(
 function addressChange(
   livePath: string | null,
   saved: JsonBodyObject | undefined,
+  plannedPath?: string,
 ) {
   const unchanged = { addressChanging: false, oldLinksCanFollow: false };
 
@@ -1047,7 +1119,12 @@ function addressChange(
   }
 
   try {
-    const next = normalizeSitePagePath(saved.slug);
+    const slug =
+      saved.parentPage === undefined || saved.parentPage === null
+        ? saved.slug
+        : undefined;
+
+    const next = plannedPath ?? normalizeSitePagePath(slug);
 
     if (next === livePath) {
       return unchanged;
@@ -1167,6 +1244,8 @@ function headsHandler({
         latestVersion,
         canPublish
           ? checkDraftLinks(session, {
+              req,
+              find,
               siteId,
               locale,
               docId,
@@ -1200,6 +1279,7 @@ function headsHandler({
                 ? headRead.value.head.path
                 : null,
               latestPageVersion?.version,
+              linkChecks?.plannedPath,
             ),
             confirmationScope: createHash("sha256")
               .update(
@@ -1290,6 +1370,91 @@ function pagePublicationHandler({
   };
 }
 
+const reviewQuery = z.object({
+  siteId: uuid,
+  docId: uuid,
+  search: z.string().max(200).default(""),
+  offset: z.coerce.number().int().min(0).max(1001).default(0),
+});
+
+function pageBranchHandler({
+  open,
+  find,
+}: typeof publishPorts): Endpoint["handler"] {
+  return async (req): Promise<Response> => {
+    const actor = requirePublishingActor(req);
+
+    const parsed = reviewQuery.safeParse(
+      Object.fromEntries(
+        new URL(req.url ?? "https://admin.local").searchParams,
+      ),
+    );
+
+    if (!parsed.success) {
+      return json({ error: "Choose a page on this website." }, 400);
+    }
+
+    const { siteId, docId } = parsed.data;
+    const session = await openSession(req, open);
+
+    try {
+      const [page] = await find(req, {
+        collection: "pages",
+        draft: true,
+        limit: 1,
+        where: {
+          and: [{ site: { equals: siteId } }, { id: { equals: docId } }],
+        },
+      });
+
+      if (!page) {
+        return mapReadRefusal("page_not_found");
+      }
+
+      const livePages = await readLiveSitePages(session, siteId, "en");
+
+      const { path } = await publicationAddresses({
+        req,
+        find,
+        session,
+        siteId,
+        livePages,
+        pageId: docId,
+        page,
+      });
+
+      if (!path) {
+        return json({ error: "Enter an address for this page." }, 400);
+      }
+
+      const result = await readSitePageBranch(session.client, {
+        tenantId: actor.tenantId,
+        ...parsed.data,
+        path,
+      });
+
+      if (result.error) {
+        return mapRpcError(result.error);
+      }
+
+      const review = result.review;
+
+      const rootBlocker =
+        page.family === "article" && review.count > 0
+          ? "Move the pages below this page first."
+          : review.rootBlocker;
+
+      return json({ path, ...review, rootBlocker });
+    } catch (error) {
+      if (error instanceof ParentPageRequiredError) {
+        return json({ error: error.message }, 400);
+      }
+
+      return json({ error: "Could not check the addresses. Try again." }, 503);
+    }
+  };
+}
+
 export function createPublishEndpoints(ports: typeof publishPorts) {
   const webStudioPublishEndpoint: Endpoint = {
     method: "post",
@@ -1315,6 +1480,12 @@ export function createPublishEndpoints(ports: typeof publishPorts) {
     handler: headsHandler(ports),
   };
 
+  const webStudioPageBranchEndpoint: Endpoint = {
+    method: "get",
+    path: "/web-studio/page-branch",
+    handler: pageBranchHandler(ports),
+  };
+
   const webStudioPagePublicationEndpoint: Endpoint = {
     method: "get",
     path: "/web-studio/page-publication",
@@ -1326,6 +1497,7 @@ export function createPublishEndpoints(ports: typeof publishPorts) {
     webStudioPublishResultEndpoint,
     webStudioWithdrawEndpoint,
     webStudioHeadsEndpoint,
+    webStudioPageBranchEndpoint,
     webStudioPagePublicationEndpoint,
   };
 }
@@ -1335,5 +1507,6 @@ export const {
   webStudioPublishResultEndpoint,
   webStudioWithdrawEndpoint,
   webStudioHeadsEndpoint,
+  webStudioPageBranchEndpoint,
   webStudioPagePublicationEndpoint,
 } = createPublishEndpoints(publishPorts);
