@@ -223,6 +223,31 @@ describe("Y3: organization names stay neutral when PUBLIC_RELEASES_ENABLED is of
     expect(footerHtml).not.toContain("https://asymmetric.al/");
   });
 
+  it("names nobody on an organization's donor address when the request says nothing of its account", async () => {
+    vi.stubEnv("DONOR_ACCOUNT_ZONE", "donor.asymmetric.al");
+    state.headers = new Headers({ host: "bethel.donor.asymmetric.al" });
+    const chrome = await import("../../../apps/donor/app/(public)/site-chrome");
+
+    const metadata = await chrome.publicLayoutMetadata();
+
+    const frame = [
+      await chrome.SiteHeader(),
+      await chrome.SiteFooterBrand(),
+      await chrome.SiteFooterCredit(),
+    ].map((part) => renderToStaticMarkup(part));
+
+    expect(siteTransport).not.toHaveBeenCalled();
+    expect(JSON.stringify(metadata)).not.toMatch(
+      /give ?hope|asym|icon\.svg|og-image/i,
+    );
+    expect(frame.join("")).not.toMatch(/give ?hope|asym/i);
+
+    state.headers = new Headers({ host: "donor.asymmetric.al" });
+    expect(renderToStaticMarkup(await chrome.SiteHeader())).toMatch(
+      /give ?hope/i,
+    );
+  });
+
   it("keeps Core defaults and footer credit on Core's host while public releases are off", async () => {
     vi.stubEnv("PUBLIC_RELEASES_ENABLED", "false");
     state.headers = new Headers({

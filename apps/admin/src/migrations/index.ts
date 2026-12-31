@@ -6,6 +6,7 @@ import * as migration_20261117_082928_cms_runtime_ledger_read_only from "./20261
 import * as migration_20261125_120829_clean_baseline from "./20261125_120829_clean_baseline";
 import * as migration_20261228_151623_save_receipts from "./20261228_151623_save_receipts";
 import * as migration_20261228_212910_al1353_articles from "./20261228_212910_al1353_articles";
+import * as migration_20261229_025838_page_forms from "./20261229_025838_page_forms";
 
 export const migrations = [
   {
@@ -47,5 +48,10 @@ export const migrations = [
     up: migration_20261228_212910_al1353_articles.up,
     down: migration_20261228_212910_al1353_articles.down,
     name: "20261228_212910_al1353_articles",
+  },
+  {
+    up: migration_20261229_025838_page_forms.up,
+    down: migration_20261229_025838_page_forms.down,
+    name: "20261229_025838_page_forms",
   },
 ];

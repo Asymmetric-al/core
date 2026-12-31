@@ -767,20 +767,25 @@ describe.skipIf(!ADMIN_URL)("an amount that needs a second approver", () => {
 
   it("applies a correction at or below the amount and sends one above it to another person", () =>
     inTx(db, async () => {
-      const f = await fixture(50_000);
+      const f = await fixture(50_001);
       const finance = await staff(db, f.A, "finance");
+      await savePolicy(f.A.tenant, "no_approval_required", null);
+      expect(
+        answer(await apply(finance, f.gift.id, "amount_correction", 50_000))
+          .status,
+      ).toBe("applied");
       await savePolicy(f.A.tenant, "no_approval_required", 50_000);
 
       expect(
-        answer(await apply(finance, f.gift.id, "amount_correction", 45_000))
+        answer(await apply(finance, f.gift.id, "amount_correction", 45_000, 1))
           .status,
       ).toBe("applied");
       expect(
-        answer(await apply(finance, f.gift.id, "amount_correction", 50_001, 1))
+        answer(await apply(finance, f.gift.id, "amount_correction", 50_001, 2))
           .status,
       ).toBe("pending");
       await expect(writes(f)).resolves.toEqual({
-        applied: 1,
+        applied: 2,
         refunds: 0,
         waiting: 1,
       });

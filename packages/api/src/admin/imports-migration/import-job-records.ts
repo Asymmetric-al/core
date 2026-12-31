@@ -3,10 +3,10 @@ import { rpcArgs } from "@asym/database/types";
 import { z } from "zod";
 
 import { columnUseSchema } from "./column-use";
-import { DATA_TOOLS_KEYS } from "./data-tools-levels";
 import type { JobAuthority } from "./acting-person";
 import { DUPLICATE_KINDS, MATCH_REASONS } from "./import-owners";
 import type { DuplicateAnswer, RowReason } from "./import-owners";
+import { needSchema } from "./import-records";
 import { namespaceOf, namespaceSchema } from "./source-namespaces";
 import { outcomeCode } from "./outcome-codes";
 import type { OutcomeCode } from "./outcome-codes";
@@ -19,8 +19,6 @@ const LEASE_LOST_MESSAGE = "workflow_chunk_lease_lost";
 
 const count = z.int().nonnegative();
 const row = z.int().positive();
-
-const needSchema = z.strictObject({ key: z.enum(DATA_TOOLS_KEYS) });
 
 export const valueSchema = z.object({
   field: z.string(),
@@ -112,6 +110,7 @@ export const changesSchema = z.array(
     z.object({
       field: z.string(),
       kept: z.literal(false),
+      replaces: z.literal(true).optional(),
       result: z.string(),
     }),
   ]),
@@ -160,6 +159,7 @@ const chunkSchema = z.object({
           fitted_record_ids: z.array(z.guid()).min(1).nullable(),
           changes: changesSchema,
           withheld_changes: z.array(z.string()),
+          withheld_replacements: z.array(z.string()).default([]),
         }),
       ]),
     ]),

@@ -1,0 +1,9 @@
+{
+  "reasons": [
+    "AL-2579: import_review_ends_at reads the end of a review from the stored finish time of the import it is given, through the everyday file rule. import_review_ended compares it with a moment. Both are postgres-owned SECURITY INVOKER functions with an empty search path that only the guard may execute. For the worker entry expire_held_import_rows the guard gains UPDATE of the column state on imports_migration_held_rows, behind tenant_guard_isolation."
+  ],
+  "entries": [
+    "tenant_guard.import_review_ended(public.imports_migration_imports,timestamp with time zone) EXECUTE",
+    "tenant_guard.import_review_ends_at(public.imports_migration_imports) EXECUTE"
+  ]
+}

@@ -1,6 +1,7 @@
 import { readdirSync } from "node:fs";
 import path from "node:path";
 
+import { isAgentPath } from "@asym/auth/agent-paths";
 import { isReservedPublicPageSlug } from "@asym/lib/cms/public-page";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -45,19 +46,20 @@ const CODE_ROUTES = ROUTES.filter(
 const isDynamic = (segment: string) => segment.startsWith("[");
 const asPath = (segments: string[]) => `/${segments.join("/")}`;
 
-describe("the donor app's code routes are the list the proxy reads", () => {
+describe("the donor app's code routes are the lists the proxy reads", () => {
   it("has one optional catch-all, the public pages' at the root", () => {
     expect(
       ROUTES.filter((segments) => segments.some((s) => s.startsWith("[["))),
     ).toEqual([[PUBLIC_CATCH_ALL]]);
   });
 
-  it("names every static code route as a path or under a prefix", () => {
+  it("names every static code route as a path, under a prefix or as a path for agents", () => {
     for (const segments of CODE_ROUTES.filter((s) => !s.some(isDynamic))) {
       const route = asPath(segments);
 
       const listed =
         staticPaths.includes(route) ||
+        isAgentPath(route) ||
         DONOR_CODE_ROUTE_PREFIXES.some((prefix) => route.startsWith(prefix));
 
       expect(listed, route).toBe(true);
@@ -123,7 +125,7 @@ describe("the application's not-found route, which Core's names are rewritten to
       expect.objectContaining({ digest: "NEXT_HTTP_ERROR_FALLBACK;404" }),
     );
     expect(page.metadata).toEqual(globalPage.metadata);
-    expect(page.metadata.title).toEqual({ absolute: "Not Found | Give Hope" });
+    expect(page.metadata.title).toEqual({ absolute: "Page not found" });
     expect(page.metadata.robots).toEqual({ index: false });
   });
 

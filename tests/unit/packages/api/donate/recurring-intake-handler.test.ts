@@ -721,7 +721,7 @@ test.each([
     shared: {
       calls: 2,
       status: 403,
-      body: { error: "no_donor_account", guestGivingHost: null },
+      body: { error: "no_donor_account", guestGivingHost: WEBSITE },
     },
   },
 ])(
@@ -732,12 +732,39 @@ test.each([
 
     const answer = async (host: string, headers = {}) => {
       const t = testCheckout();
-      t.rpc.mockReset().mockResolvedValue({
-        data: null,
-        error: { code, message },
-      });
+      t.rpc
+        .mockReset()
+        .mockResolvedValueOnce({
+          data: null,
+          error: { code, message },
+        })
+        .mockResolvedValue({
+          data: { way_back_host: "give.example.org" },
+          error: null,
+        });
       const response = await t.submit(signedIn, host, true, headers);
       const body: unknown = await response.json();
+
+      const localAccountMissing =
+        host === "hope.donor.asymmetric.al" &&
+        message === "donor_assignment_required";
+
+      expect(t.rpc.mock.calls.slice(1)).toMatchObject(
+        message === "donor_assignment_required"
+          ? [
+              [
+                "signed_in_gift_for_fund",
+                {
+                  p_step: "guest_way",
+                  p_request: localAccountMissing
+                    ? { account_organization: facts["x-asym-account-tenant"] }
+                    : { source_site: null },
+                },
+              ],
+            ]
+          : [],
+      );
+      expect(t.sendOperation).not.toHaveBeenCalled();
 
       return { calls: t.rpc.mock.calls.length, status: response.status, body };
     };
@@ -746,9 +773,12 @@ test.each([
     vi.stubEnv("DONOR_ACCOUNT_ZONE", "donor.asymmetric.al");
     await expect(answer("donor.asymmetric.al")).resolves.toEqual(shared);
     await expect(answer("hope.donor.asymmetric.al", facts)).resolves.toEqual({
-      calls: 1,
+      calls: message === "donor_assignment_required" ? 2 : 1,
       status: 403,
-      body: { error: "monthly_account_required" },
+      body:
+        message === "donor_assignment_required"
+          ? { error: "no_donor_account", guestGivingHost: "give.example.org" }
+          : { error: "monthly_account_required" },
     });
   },
 );

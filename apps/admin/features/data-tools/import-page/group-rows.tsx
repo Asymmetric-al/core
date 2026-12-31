@@ -12,7 +12,6 @@ import {
 } from "@asym/api/admin/imports-migration/import-words";
 import { Button } from "@asym/ui/components/shadcn/button";
 import { FilterBar } from "@asym/ui/components/primitives/filter-bar";
-import { useStatusAnnouncer } from "@asym/ui/components/primitives/status-announcer";
 import {
   Select,
   SelectContent,
@@ -24,6 +23,8 @@ import { useQuery } from "@tanstack/react-query";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { RefObject } from "react";
 
+import { useSayShown } from "./use-say-shown";
+import { useValueSearch } from "./use-value-search";
 import { readRows, rowsKey, importKey, refusalOf } from "./import-api";
 import type { ReviewRow, RowGroup, RowsWanted } from "./import-api";
 import { latestShown, Problem } from "./parts";
@@ -43,7 +44,7 @@ import { isUnknownOutcome } from "@/features/mission-control/route-answer";
 import { runDetached } from "@/lib/detached";
 
 const LONGEST_SEARCH = 200;
-const SEARCH_WAIT_MS = 300;
+
 const EVERY = "every";
 
 const PROBLEMS = Object.entries(PROBLEM_WORDS).map(([code, { happened }]) => ({
@@ -55,41 +56,6 @@ const REASONS = Object.entries(REASON_WORDS).map(([code, { happened }]) => ({
   value: code,
   label: happened,
 }));
-
-function useSayShown(asked: string, shown: string | undefined) {
-  const announce = useStatusAnnouncer();
-  const spoken = useRef<string>(null);
-
-  useEffect(() => {
-    if (shown === undefined || spoken.current === asked) {
-      return;
-    }
-
-    if (spoken.current !== null) {
-      announce("");
-      announce(shown);
-    }
-
-    spoken.current = asked;
-  }, [announce, asked, shown]);
-}
-
-function useSearch() {
-  const [typed, setTyped] = useState("");
-  const [search, setSearch] = useState("");
-
-  useEffect(() => {
-    const timer = setTimeout(() => {
-      setSearch(typed.replaceAll(/\p{Surrogate}/gu, "").trim());
-    }, SEARCH_WAIT_MS);
-
-    return () => {
-      clearTimeout(timer);
-    };
-  }, [typed]);
-
-  return { typed, search, setTyped };
-}
 
 function Filter({
   label,
@@ -235,7 +201,7 @@ export function GroupRows({
   onRowAccess: (current: boolean, error?: Error | null) => void;
 }) {
   const section = useRef<HTMLElement>(null);
-  const { typed, search, setTyped } = useSearch();
+  const { typed, search, setTyped } = useValueSearch();
   const { reason, open, showEveryReason } = address;
   const { hidden } = view;
 

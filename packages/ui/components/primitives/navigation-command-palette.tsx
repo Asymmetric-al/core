@@ -63,16 +63,16 @@ export function NavigationCommandPalette({
         <Button
           variant="ghost"
           size="sm"
-          aria-label={triggerLabel}
           aria-haspopup="dialog"
           aria-expanded={open}
           aria-keyshortcuts={shortcut.ariaKeyshortcuts}
           onClick={openSearch}
         >
           <Search aria-hidden data-icon="inline-start" />
-          {/* The accessible name comes from aria-label; the visible word yields
-              its width to page context on narrow screens. */}
-          <span className="max-sm:hidden">Search</span>
+          <span aria-hidden="true" className="max-sm:hidden">
+            Search
+          </span>
+          <span className="sr-only">{triggerLabel}</span>
           <span
             className={cn(
               "hidden w-10 shrink-0 md:inline-flex",

@@ -8,6 +8,7 @@ import { NuqsTestingAdapter } from "../../../../apps/admin/node_modules/nuqs/dis
 import type {
   ConfirmedAnswer,
   DecidedAnswer,
+  HeldRowsAnswer,
   ImportAnswer,
   OutcomesAnswer,
   RefusalAnswer,
@@ -187,6 +188,7 @@ export const pageOf = (
 type Body =
   | ConfirmedAnswer
   | DecidedAnswer
+  | HeldRowsAnswer
   | ImportAnswer
   | OutcomesAnswer
   | RefusalAnswer

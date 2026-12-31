@@ -34,6 +34,7 @@ type CommandName = keyof Stage["commands"];
 
 const PREPARE: readonly CommandName[] = [
   "start",
+  "discard",
   "startUpload",
   "nextPart",
   "cancelUpload",
@@ -43,6 +44,7 @@ const PREPARE: readonly CommandName[] = [
   "confirmHeader",
   "saveColumns",
   "confirmColumns",
+  "chooseMode",
   "buildPlan",
   "downloadRows",
   "editRows",
@@ -72,6 +74,7 @@ const requestOf = (
     confirmHeader: { ...edit, headerRow: 2, separator: "," },
     saveColumns: { ...edit, columns: [{ column: 3, field: "last_name" }] },
     confirmColumns: { ...edit, columns: MATCHES },
+    chooseMode: { ...edit, planRevision: 1, column: 1, mode: "fill_empty" },
     buildPlan: edit,
     downloadRows: { importId, planRevision: 1 },
     editRows: { ...edit, planRevision: 1, action: "exclude", row: 3 },
@@ -92,6 +95,8 @@ const requestOf = (
       seenRevision: 1,
     },
     confirm: { ...edit, planRevision: 1 },
+    chooseValue: { ...edit, row: 2, column: 2, optionId: "freq_m" },
+    discard: edit,
     resume: edit,
     end: { operationId, importId, wish: "cancel" as const },
     rename: {

@@ -1,0 +1,10 @@
+{
+  "reasons": [
+    "AL-2565 lets tenant_guard read the staged cells and saved decisions for the supplied import under the guard's existing row policies. The authenticated command and the delegated reader each check the current assignment before calling these invokers."
+  ],
+  "entries": [
+    "tenant_guard.import_mapping_base(public.imports_migration_imports) EXECUTE",
+    "tenant_guard.import_option_cells(public.imports_migration_imports,integer,integer) EXECUTE",
+    "tenant_guard.import_option_choices(public.imports_migration_imports) EXECUTE"
+  ]
+}

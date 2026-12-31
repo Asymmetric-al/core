@@ -8,6 +8,7 @@ export interface AuthMail {
 }
 
 export interface AuthSender {
+  id: string;
   apiKey: string;
   fromEmail: string;
   fromName: string | null;
@@ -29,12 +30,18 @@ export async function readAuthSender(
   }
 
   return {
+    id: row.id,
     apiKey: decryptResendApiKey(row.resend_api_key_encrypted),
     fromEmail: row.default_from_email,
     fromName: row.default_from_name,
     replyTo: row.reply_to_email,
   };
 }
+
+export const readSenderName = async (
+  tenantId: string,
+): Promise<string | null> =>
+  (await readSystemTenantSender(tenantId))?.default_from_name ?? null;
 
 const ESCAPES = new Map<string, string>([
   ["&", "&amp;"],
@@ -51,8 +58,12 @@ export function recoveryMail(
   organization: string | null,
   url: string,
 ): AuthMail {
-  const name = organization?.trim() || "your organization";
-  const subject = "Reset your password";
+  const name = organization ?? "your organization";
+
+  const subject =
+    organization === null
+      ? "Reset your password"
+      : `Reset your password for ${name}`;
 
   const text = [
     `Someone asked to reset the password for your account with ${name}.`,
@@ -67,12 +78,8 @@ export function recoveryMail(
   return { subject, text, html };
 }
 
-export function accountClaimMail(
-  organization: string | null,
-  url: string,
-): AuthMail {
-  const name = organization?.trim() || "your organization";
-  const subject = "Add your giving history to your account";
+export function accountClaimMail(name: string, url: string): AuthMail {
+  const subject = `Add your giving history with ${name} to your account`;
 
   const text = [
     `Someone signed in to your account asked to add your giving history with ${name} to it.`,
@@ -87,12 +94,8 @@ export function accountClaimMail(
   return { subject, text, html };
 }
 
-export function monthlyGiftProofMail(
-  organization: string | null,
-  url: string,
-): AuthMail {
-  const name = organization?.trim() || "your organization";
-  const subject = "Confirm your monthly gift";
+export function monthlyGiftProofMail(name: string, url: string): AuthMail {
+  const subject = `Confirm your monthly gift to ${name}`;
 
   const text = [
     `Someone signed in to your account asked to confirm a monthly gift to ${name} that was given with this email address.`,
@@ -108,7 +111,7 @@ export function monthlyGiftProofMail(
 }
 
 export function accountAddressMail(name: string, url: string): AuthMail {
-  const subject = "The address of your donor account";
+  const subject = `The address of your donor account with ${name}`;
 
   const ending =
     "Keep it for next time. If you didn’t ask, ignore this email: nothing about your account has changed.";
@@ -127,7 +130,7 @@ export function accountAddressMail(name: string, url: string): AuthMail {
 }
 
 export function registrationMail(name: string, url: string): AuthMail {
-  const subject = "Finish creating your account";
+  const subject = `Finish creating your account with ${name}`;
 
   const text = [
     `Someone asked to create an account with ${name} for this address. Finishing it also adds any giving history ${name} can match to you by this address.`,
@@ -142,12 +145,33 @@ export function registrationMail(name: string, url: string): AuthMail {
   return { subject, text, html };
 }
 
+export function signInMail(name: string, url: string, code: string): AuthMail {
+  const subject = `Sign in to ${name}`;
+  const shown = `${code.slice(0, 4)} ${code.slice(4)}`;
+
+  const ending = `The link and the code belong together: use one of them, once, within 30 minutes. If you don’t have an account with ${name} yet, this creates one and adds any giving history ${name} can match to you by this address. Don’t pass the code on. If you didn’t ask, ignore this email: without it nobody is signed in and nothing is created.`;
+
+  const text = [
+    `Someone asked to sign in to ${name} with this address.`,
+    "",
+    `To sign in, open this link: ${url}`,
+    "",
+    `Or enter this code on the page where you asked: ${shown}`,
+    "",
+    ending,
+  ].join("\n");
+
+  const html = `<p>Someone asked to sign in to ${escape(name)} with this address.</p><p><a href="${escape(url)}">Sign in to ${escape(name)}</a></p><p>Or enter this code on the page where you asked: <strong>${shown}</strong></p><p>${escape(ending)}</p>`;
+
+  return { subject, text, html };
+}
+
 export function invitationMail(
   organization: string | null,
   url: string,
   role: "staff" | "missionary",
 ): AuthMail {
-  const name = organization?.trim() || "your organization";
+  const name = organization ?? "your organization";
 
   const place =
     role === "staff" ? "Mission Control" : "the missionary workspace";
@@ -167,12 +191,8 @@ export function invitationMail(
   return { subject, text, html };
 }
 
-export function addressChangeCurrentMail(
-  organization: string | null,
-  url: string,
-): AuthMail {
-  const name = organization?.trim() || "your organization";
-  const subject = "Confirm the change of your sign-in e-mail";
+export function addressChangeCurrentMail(name: string, url: string): AuthMail {
+  const subject = `Confirm the change of your sign-in e-mail for ${name}`;
 
   const ending =
     "The link works once, in one browser, and expires in an hour. Your sign-in e-mail changes only when this link and the one sent to the new address are both confirmed. If you didn’t ask, ignore this email and change your password.";
@@ -190,12 +210,8 @@ export function addressChangeCurrentMail(
   return { subject, text, html };
 }
 
-export function addressChangeNewMail(
-  organization: string | null,
-  url: string,
-): AuthMail {
-  const name = organization?.trim() || "your organization";
-  const subject = "Confirm your new sign-in e-mail";
+export function addressChangeNewMail(name: string, url: string): AuthMail {
+  const subject = `Confirm your new sign-in e-mail for ${name}`;
 
   const ending =
     "The link works once, in one browser, and expires in an hour. The change happens only when this link and the one sent to the current address are both confirmed. If you didn’t ask, ignore this email.";
@@ -215,7 +231,7 @@ export function addressChangeNewMail(
 
 export function addressChangedMail(organization: string | null): AuthMail {
   const name = organization?.trim() || "your organization";
-  const subject = "Your sign-in e-mail was changed";
+  const subject = `Your sign-in e-mail for ${name} was changed`;
   const sentence = `The sign-in e-mail of your account with ${name} was changed to another address. If you didn’t make this change, contact ${name} right away.`;
 
   return { subject, text: sentence, html: `<p>${escape(sentence)}</p>` };

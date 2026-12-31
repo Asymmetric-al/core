@@ -290,8 +290,11 @@ export function describeRename(
 
       saved(await rename(asked(checked.id, IMPORT_NAME)));
 
-      await expect(viewOf(s, checked.id)).resolves.toEqual({
+      const after = await viewOf(s, checked.id);
+
+      expect(after).toEqual({
         ...before,
+        discard: after.discard,
         name: IMPORT_NAME,
         renamed: expect.anything() as unknown,
         rename: { version: 1 },

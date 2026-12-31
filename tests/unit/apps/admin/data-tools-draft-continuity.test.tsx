@@ -1001,6 +1001,7 @@ describe("#2566 who did what", () => {
   const entry = (who: string, did: string, hour: number) => ({
     who,
     did,
+    revision: hour,
     when: `1 May 2027, 0${hour}:00`,
     at: `2027-05-01T0${hour}:00:00Z`,
   });

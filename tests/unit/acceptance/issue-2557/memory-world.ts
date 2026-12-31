@@ -4,8 +4,10 @@ import { isDeepStrictEqual } from "node:util";
 import type { Json, JsonObject } from "@asym/database/types";
 import { z } from "zod";
 
+import { columnModesSchema } from "../../../../packages/api/src/admin/imports-migration/column-modes";
 import { DATA_TOOLS_KEYS } from "../../../../packages/api/src/admin/imports-migration/data-tools-levels";
 import type { DataToolsKey } from "../../../../packages/api/src/admin/imports-migration/data-tools-levels";
+import { needSchema } from "../../../../packages/api/src/admin/imports-migration/import-records";
 import { LEASE_LOST } from "../issue-2547/harness";
 import type { Answer, RequestRow } from "../issue-2547/harness";
 import { memoryWorld as workflowWorld } from "../issue-2547/memory-world";
@@ -32,11 +34,24 @@ import {
   NOT_PLANNED,
   planChunk,
   peopleIn,
+  replacedIn,
   planGone,
   recordsOf,
   rowsOf,
+  visible,
   writesToMatch,
 } from "./memory-plan";
+import {
+  choicesUpTo,
+  currentMapping,
+  latestVersion,
+  optionPage,
+  rememberedChoice,
+  rememberedColumns,
+  stillFits,
+  withChoice,
+} from "./memory-values";
+import type { RememberedMapping } from "./memory-values";
 import type { Plan, PlannedImport, Reviewed, StagedRow } from "./memory-plan";
 import {
   firstRowWith,
@@ -45,6 +60,7 @@ import {
   leftOutAtConfirm,
   requiredIn,
   mappedFieldsIn,
+  replacedFieldsIn,
   sameFieldsAtConfirm,
   sourceFieldsIn,
   strippedChanges,
@@ -103,7 +119,39 @@ const writableIn = (plan: Plan, keys: readonly string[]) => {
   };
 };
 
+const NOBODY = { new: 0, updates: 0, replaces: undefined };
+
+const ONLY_RUN = [{ key: "imports.run" }];
+
+const placedSchema = z.array(
+  z.looseObject({ column: z.number(), field: z.string().nullish() }),
+);
+
+const modesFor = (
+  { column_modes: modes }: PlannedImport,
+  columns: z.input<typeof placedSchema> | Json,
+) => {
+  const placed = placedSchema.parse(columns);
+
+  const kept = (modes ?? []).filter(({ column, field }) =>
+    placed.some((each) => each.column === column && each.field === field),
+  );
+
+  return kept.length === 0 ? null : kept;
+};
+
+const needsOf = (plan: Plan) =>
+  replacedIn(plan).length === 0
+    ? ONLY_RUN
+    : [...ONLY_RUN, { key: "imports.replace_values" }];
+
 const HOUR_MS = 3_600_000;
+
+const withoutPlan = ({ row, plans }: Pick<Stored, "row" | "plans">) => {
+  const plan = plans.get(row.plan_revision ?? 0);
+
+  return planGone(row, plan && peopleIn(plan).replaces);
+};
 
 const isOutOfDate = ({ plan_started_at: startedAt }: PlannedImport) =>
   Date.parse(startedAt ?? "") < Date.now() - 24 * HOUR_MS;
@@ -203,7 +251,9 @@ const shortPlan = z.object({
 
 const sealedPlan = z.object({ sourceDigest: text });
 
-const shortMapping = (mapping: Json, person: string) => {
+const shortMapping = (mapping: Json, person: string, choices: Json) => {
+  const modes = columnModesSchema.nullish().parse(choices);
+
   const { columns, confirmed } = z
     .object({ columns: z.array(object), confirmed: z.boolean() })
     .parse(mapping);
@@ -214,14 +264,23 @@ const shortMapping = (mapping: Json, person: string) => {
       const field = c.field ?? null;
       const rules = acceptedColumn.safeParse(c);
 
+      const selected = modes?.find(
+        (entry) => entry.column === c.column && entry.field === field,
+      );
+
+      const shown = {
+        field,
+        ...(confirmed && selected && { mode: selected.mode }),
+      };
+
       if (!confirmed || field === null || !rules.success) {
-        return { field };
+        return shown;
       }
 
       const { at, by } = rules.data.rules.override;
 
       return {
-        field,
+        ...shown,
         override: {
           column: c.column ?? null,
           at: text.parse(at),
@@ -313,13 +372,21 @@ const directAnswer = (
   }
 
   if (answer.mapping !== undefined && answer.mapping !== null) {
-    const { confirmed_at: confirmed, plan_revision: plan } = z
-      .object({ confirmed_at: z.json(), plan_revision: z.json() })
+    const {
+      confirmed_at: confirmed,
+      plan_revision: plan,
+      column_modes: modes,
+    } = z
+      .object({
+        confirmed_at: z.json(),
+        plan_revision: z.json(),
+        column_modes: z.json().optional(),
+      })
       .parse(object.parse(data).import);
 
     answer.mapping =
       prepares || (runs && plan !== null && confirmed === null)
-        ? shortMapping(answer.mapping, person)
+        ? shortMapping(answer.mapping, person, modes ?? null)
         : null;
   }
 
@@ -359,9 +426,12 @@ const REVIEW_COMMANDS = new Set([
   "read_import_file_values",
   "read_import_duplicates",
   "read_import_review_records",
+  "read_import_option_values",
   "read_import_review_rows",
   "decide_import_review_rows",
   "edit_import_problem_rows",
+  "read_held_import_rows",
+  "leave_out_held_import_row",
 ]);
 
 const CLAIMS = new Set([
@@ -405,6 +475,7 @@ interface Row extends PlannedImport {
   readonly confirmed_by: string | null;
   readonly acting_profile_id: string | null;
   readonly acting_assignment_id: string | null;
+  readonly acting_needs: { readonly key: string }[] | null;
   readonly importing_stopped: string | null;
   readonly started_at: string | null;
   readonly finished_at: string | null;
@@ -424,6 +495,7 @@ interface Row extends PlannedImport {
 
 interface StoredStep {
   readonly step: string;
+  readonly kind: string;
   readonly actor: string;
   readonly at: string;
   readonly revision: number;
@@ -440,6 +512,42 @@ const savedPart = (stored: Stored) =>
 const READING_IS_CHANGED = {
   outcome: "check_out_of_date",
   reading_changed: true,
+};
+
+const REVIEW_TIME_MS = 30 * 24 * HOUR_MS;
+
+const reviewEndsAt = ({ row, firstFinishedAt }: Stored) => {
+  const finished = firstFinishedAt ?? row.finished_at;
+
+  const resumed =
+    firstFinishedAt !== undefined &&
+    (row.status === "importing" || row.status === "stopping");
+
+  return (row.status === "needs_attention" || resumed) &&
+    finished !== null &&
+    (row.held_count ?? 0) > 0
+    ? Date.parse(finished) + REVIEW_TIME_MS
+    : Number.POSITIVE_INFINITY;
+};
+
+const hasReviewEnded = (stored: Stored) => Date.now() >= reviewEndsAt(stored);
+
+const stillHeld = ({ row, plans }: Stored) =>
+  (plans.get(row.plan_revision ?? 0)?.held ?? []).filter(
+    ({ state }) => state === "held",
+  );
+
+const reviewOf = (stored: Stored) => {
+  const { row } = stored;
+  const endsAt = reviewEndsAt(stored);
+
+  return (row.held_count ?? 0) > row.expired_count + row.reviewed_count &&
+    endsAt !== Number.POSITIVE_INFINITY
+    ? {
+        review_deadline: new Date(endsAt).toISOString(),
+        review_ended: hasReviewEnded(stored),
+      }
+    : { review_deadline: null, review_ended: false };
 };
 
 const summaryOf = (stored: Stored) => {
@@ -462,10 +570,14 @@ const summaryOf = (stored: Stored) => {
     row.written_count + row.filled_in_count + row.kept_saved_count > 0;
 
   return {
+    ...reviewOf(stored),
     finished_at: row.finished_at,
     reversal_deadline:
       row.finished_at && saved
-        ? new Date(Date.parse(row.finished_at) + 30 * 86_400_000).toISOString()
+        ? new Date(
+            Date.parse(stored.firstFinishedAt ?? row.finished_at) +
+              REVIEW_TIME_MS,
+          ).toISOString()
         : null,
     outcomes:
       row.confirmed_at === null
@@ -480,9 +592,13 @@ const summaryOf = (stored: Stored) => {
               (row.update_count ?? 0) +
               (row.fill_in_count ?? 0) +
               row.kept_outcome_count,
-            left_out: row.left_out_count ?? 0,
+            left_out:
+              (row.left_out_count ?? 0) +
+              row.expired_count +
+              row.review_left_out_count,
             no_change: row.no_change_count ?? 0,
-            held: row.held_count ?? 0,
+            held:
+              (row.held_count ?? 0) - row.expired_count - row.reviewed_count,
             waiting: finished ? 0 : open,
             partly_saved: row.partly_saved_count,
             no_result: row.no_result_count,
@@ -493,10 +609,104 @@ const summaryOf = (stored: Stored) => {
   };
 };
 
+const heldIn = (stored: Stored, args: Arguments): Json => {
+  const { row, plans, edits } = stored;
+  const plan = plans.get(row.plan_revision ?? 0);
+
+  if (row.confirmed_at === null || row.plan_revision !== args.p_plan_revision) {
+    return { outcome: "changed_elsewhere" };
+  }
+
+  const endsAt = reviewEndsAt(stored);
+  const isOpen = Number.isFinite(endsAt) && Date.now() < endsAt;
+  const requestedRow = args.p_row_number ?? null;
+
+  const wanted = (plan?.held ?? [])
+    .filter(({ row_number: number, state }) =>
+      requestedRow === null
+        ? isOpen && state === "held" && number > whole.parse(args.p_after_row)
+        : number === requestedRow,
+    )
+    .toSorted((one, other) => one.row_number - other.row_number)
+    .slice(0, whole.parse(args.p_limit));
+
+  return z.json().parse({
+    outcome: "found",
+    tenant_id: row.tenant_id,
+    rows: wanted.flatMap(({ row_number: number, record_id: id, state }) => {
+      const staged = plan?.rows.get(number);
+
+      return staged === undefined
+        ? []
+        : [
+            {
+              row: number,
+              record_id: id,
+              state,
+              cells: visible(staged, edits).cells,
+            },
+          ];
+    }),
+  });
+};
+
+const NEWEST_LINES = 200;
+
+const openCheck = ({ row, checker = "" }: Stored): readonly StoredStep[] =>
+  row.checking_started_at === null
+    ? []
+    : [
+        {
+          step: "check_asked",
+          kind: "check_asked",
+          actor: checker,
+          at: row.checking_started_at,
+          revision: row.revision,
+          operation: "",
+        },
+      ];
+
+const reviewLines = ({ reviews }: Stored) => {
+  const lines = new Map<string, StoredStep>();
+
+  for (const made of reviews) {
+    const kind =
+      made.decision === "leave_out"
+        ? "held_rows_left_out"
+        : "held_rows_brought_in";
+
+    lines.set(JSON.stringify([made.import_revision, made.actor_id, kind]), {
+      step: kind,
+      kind,
+      actor: made.actor_id,
+      at: made.reviewed_at,
+      revision: made.import_revision,
+      operation: "",
+    });
+  }
+
+  return [...lines.values()];
+};
+
+const mappedSchema = z.looseObject({
+  confirmed: z.boolean(),
+  columns: z.array(
+    z.looseObject({
+      column: z.number(),
+      field: z.string().nullable(),
+      restrictionField: z.string().optional(),
+    }),
+  ),
+});
+
+const NOT_MAPPED = { confirmed: false, columns: [] };
+
 interface Stored extends Reviewed {
+  firstFinishedAt?: string;
   resumeFirst?: number;
   resumePartRows?: number;
   resumeShift?: number;
+  renamedAt?: string;
   readonly activity: StoredActivity[];
   failedStartToken?: number;
   filingGivenUp?: boolean;
@@ -506,7 +716,7 @@ interface Stored extends Reviewed {
   checker?: string;
   readonly startedBy: string;
   readonly history: StoredStep[];
-  readonly mappings: { [key: string]: Json }[];
+  readonly mappings: JsonObject[];
   readonly outcomes: Map<number, RowOutcome>;
   readonly recordedIn: Map<number, number>;
   readonly duplicates: Map<number, z.output<typeof duplicatesSchema>[number]>;
@@ -514,6 +724,20 @@ interface Stored extends Reviewed {
   readonly earlierLosses: EarlierLoss[];
   omittedRows: ReadonlySet<number>;
 }
+
+const hasOpenCorrections = (stored: Stored) => {
+  const { row, plans, edits, excluded } = stored;
+  const plan = plans.get(row.reviewed_plan_revision ?? 0);
+
+  return (
+    edits.length > 0 ||
+    excluded.size > 0 ||
+    (plan !== undefined &&
+      row.edits_set_aside_revision !== row.reviewed_plan_revision &&
+      stillFits(stored, plan.mapping) &&
+      hasCorrections(plan))
+  );
+};
 
 const FITTING = new Map([
   ["new", new Set(["added", "not_added"])],
@@ -583,7 +807,55 @@ const unfiledOf = ({ row, plans, outcomes, duplicates }: Stored) =>
     },
   );
 
+const memoryColumns = z.array(
+  z.object({
+    header: z.string(),
+    field: z.string().nullable(),
+    refused: z.unknown().optional(),
+  }),
+);
+
+function savedHeaders(
+  row: Row,
+  sourceId: string | null,
+  columns: Json | undefined,
+) {
+  if (sourceId === null) {
+    return null;
+  }
+
+  const parsed = memoryColumns.safeParse(columns).data;
+
+  if (
+    !parsed ||
+    parsed.some(
+      ({ header, refused }) =>
+        refused !== undefined || /^Column [0-9,]+$/u.test(header),
+    )
+  ) {
+    return null;
+  }
+
+  const headers = parsed.map(({ header }) => header);
+  const fields = parsed.map(({ field }) => field);
+  const { tenant_id: tenantId, kind } = row;
+
+  return {
+    key: JSON.stringify([tenantId, kind, sourceId, headers]),
+    saved: {
+      tenantId,
+      kind,
+      sourceId,
+      headers,
+      fields,
+      environment: "preview",
+    },
+  };
+}
+
 const sentChoices = z.object({
+  mappingOnly: z.literal(true).optional(),
+  remembered: z.object({ id: z.guid(), version: whole }).optional(),
   choices: z.literal(true).optional(),
   fileChoice: z.literal(true).optional(),
   resetEdits: z.literal(true).optional(),
@@ -650,12 +922,39 @@ export function memoryWorld(
   A?: string,
   person = randomUUID(),
   member = newMember(),
+  staffTime: () => Date = () => new Date(),
 ): World {
   const switches = switchWorld(A);
   const workflows = workflowWorld(switches.A, switches.B);
   const files = memoryFiles(workflows);
   const imports = new Map<string, Stored>();
+  const columnVersions = new Map<string, number>();
   const steps = new Map<string, string>();
+
+  const remembered = new Map<string, RememberedMapping>();
+
+  function offered(row: Row, mapping: JsonObject) {
+    const saved = savedHeaders(row, row.source_namespace_id, mapping.columns);
+    const known = saved ? remembered.get(saved.key) : undefined;
+    const latest = known && latestVersion(known);
+
+    if (
+      mapping.confirmed === true ||
+      saved === null ||
+      known === undefined ||
+      latest === undefined
+    ) {
+      return null;
+    }
+
+    return {
+      ...saved.saved,
+      id: known.id,
+      version: latest.version,
+      fields: [...latest.fields],
+    };
+  }
+
   const namespaces = new Map<string, Arguments & { readonly id: string }>();
   const resumptions = new Map<string, { actorId: string; revision: number }>();
   const confirmations = new Set<string>();
@@ -742,12 +1041,17 @@ export function memoryWorld(
     operation: string,
     step: string,
     actor = userOf(stored.row.tenant_id),
+    kind = step === "file_recorded" &&
+    files.isReadAgain(stored.row.file_id, operation)
+      ? "file_read_again"
+      : step,
   ) => {
     steps.set(operation, stored.row.id);
     stored.history.push({
       step,
+      kind,
       actor,
-      at: new Date().toISOString(),
+      at: staffTime().toISOString(),
       revision: stored.row.revision,
       operation,
     });
@@ -759,13 +1063,14 @@ export function memoryWorld(
     step: string,
     changes: Partial<Row>,
     actor?: string,
+    kind?: string,
   ) => {
     stored.row = {
       ...stored.row,
       ...changes,
       revision: stored.row.revision + 1,
     };
-    recordStep(stored, operation, step, actor);
+    recordStep(stored, operation, step, actor, kind);
 
     return answer("recorded", stored);
   };
@@ -1270,7 +1575,7 @@ export function memoryWorld(
 
   const picksAnother = (
     { file_id: file, file_choice: pick }: Row,
-    mapping: { [key: string]: Json },
+    mapping: JsonObject,
   ): boolean =>
     pick !== null &&
     pick.file_id === file &&
@@ -1325,7 +1630,7 @@ export function memoryWorld(
 
     stored.row = {
       ...row,
-      ...planGone(row),
+      ...withoutPlan(stored),
       last_plan_revision: revision,
       checking_revision: revision,
       checking_operation_id: operation,
@@ -1352,6 +1657,99 @@ export function memoryWorld(
     };
   };
 
+  const leaveOutHeld = (
+    stored: Stored,
+    args: Arguments,
+    user: string,
+  ): Answer => {
+    const { row, plans, reviews } = stored;
+    const revision = row.plan_revision;
+    const operation = text.parse(args.p_operation_id);
+    const number = whole.parse(args.p_row_number);
+
+    if (
+      row.confirmed_at === null ||
+      revision === null ||
+      revision !== args.p_plan_revision
+    ) {
+      return { data: { outcome: "changed_elsewhere" } };
+    }
+
+    const reviewed = (outcome: string, reviewedAt: number): Answer => ({
+      data: {
+        outcome,
+        tenant_id: row.tenant_id,
+        import: { ...stored.row, revision: reviewedAt },
+      },
+    });
+
+    const own = reviews.find(
+      (made) =>
+        made.plan_revision === revision &&
+        made.row_number === number &&
+        made.actor_id === user &&
+        made.decision === "leave_out",
+    );
+
+    const owner = [...imports.values()].find(
+      ({ row: { tenant_id: tenant }, reviews: made }) =>
+        tenant === row.tenant_id &&
+        made.some(({ operation_id: known }) => known === operation),
+    );
+
+    if (owner !== undefined) {
+      return owner === stored && own?.operation_id === operation
+        ? reviewed("existing", own.import_revision)
+        : { code: "22023", message: "refused" };
+    }
+
+    const hold = plans
+      .get(revision)
+      ?.held.find(
+        ({ row_number: held, record_id: id }) =>
+          held === number && id === args.p_record_id,
+      );
+
+    if (hold === undefined) {
+      return { data: { outcome: "held_row_not_found" } };
+    }
+
+    if (hold.state === "reviewed") {
+      return own === undefined
+        ? { data: { outcome: "already_reviewed" } }
+        : reviewed("existing", own.import_revision);
+    }
+
+    const endsAt = reviewEndsAt(stored);
+
+    if (hold.state === "expired" || Date.now() >= endsAt) {
+      return { data: { outcome: "review_time_over" } };
+    }
+
+    if (endsAt === Number.POSITIVE_INFINITY) {
+      return { data: { outcome: "changed_elsewhere" } };
+    }
+
+    reviews.push({
+      plan_revision: revision,
+      row_number: number,
+      operation_id: operation,
+      import_revision: row.revision,
+      decision: "leave_out",
+      outcome: "left_out",
+      actor_id: user,
+      reviewed_at: new Date().toISOString(),
+    });
+    hold.state = "reviewed";
+    stored.row = {
+      ...row,
+      reviewed_count: row.reviewed_count + 1,
+      review_left_out_count: row.review_left_out_count + 1,
+    };
+
+    return reviewed("recorded", row.revision);
+  };
+
   const review = async (name: string, args: Arguments): Promise<Answer> => {
     const found = members.get(text.parse(args.p_membership_id));
 
@@ -1372,6 +1770,10 @@ export function memoryWorld(
       return {
         data: await fileValues(stored, { ...args, p_tenant_id: tenant }),
       };
+    }
+
+    if (name === "read_import_option_values") {
+      return { data: optionPage(stored, args) };
     }
 
     if (name === "read_import_review_rows") {
@@ -1426,8 +1828,16 @@ export function memoryWorld(
       };
     }
 
+    if (name === "read_held_import_rows") {
+      return { data: heldIn(stored, args) };
+    }
+
     if (!(await isOn(tenant, stored.row.kind))) {
       return { data: { outcome: "not_switched_on" } };
+    }
+
+    if (name === "leave_out_held_import_row") {
+      return leaveOutHeld(stored, args, user);
     }
 
     const operation = text.parse(args.p_operation_id);
@@ -1544,6 +1954,9 @@ export function memoryWorld(
           }),
         },
         user,
+        text.parse(args.p_action).startsWith("exclude")
+          ? undefined
+          : "rows_corrected",
       );
 
       const { revision, id } = stored.row;
@@ -1652,6 +2065,8 @@ export function memoryWorld(
       return { outcome: "changed_elsewhere" };
     }
 
+    stored.firstFinishedAt ??= row.finished_at;
+
     const lost = earlierLosses(stored.leftOut, Math.max(0, ...outcomes.keys()));
     stored.earlierLosses.push(...lost);
 
@@ -1666,28 +2081,22 @@ export function memoryWorld(
     stored.filingGivenUp = false;
     delete stored.filingStopped;
     resumptions.set(operation, { actorId, revision: row.revision });
-    change(
-      stored,
-      operation,
-      "import_resumed",
-      {
-        status: "importing",
-        finished_at: null,
-        importing_stopped: null,
-        acting_profile_id: actorId,
-        acting_assignment_id: staff.get(tenant)?.assignmentId ?? null,
-        look_up_requested: false,
-        no_result_count: 0,
-        partly_saved_count: 0,
-        part_saved: false,
-        saved_before_resume:
-          row.saved_before_resume ||
-          row.part_saved ||
-          row.written_count + row.filled_in_count + row.kept_saved_count > 0 ||
-          savedPart(stored),
-      },
-      actorId,
-    );
+    change(stored, operation, "import_resumed", {
+      status: "importing",
+      finished_at: null,
+      importing_stopped: null,
+      acting_profile_id: actorId,
+      acting_assignment_id: staff.get(tenant)?.assignmentId ?? null,
+      look_up_requested: false,
+      no_result_count: 0,
+      partly_saved_count: 0,
+      part_saved: false,
+      saved_before_resume:
+        row.saved_before_resume ||
+        row.part_saved ||
+        row.written_count + row.filled_in_count + row.kept_saved_count > 0 ||
+        savedPart(stored),
+    });
     const context = { planRevision: row.plan_revision, chunk, actorId };
 
     const added = await workflows.create({
@@ -1807,7 +2216,7 @@ export function memoryWorld(
         ? undefined
         : writableIn(planned, [...leftOut.keys()]);
 
-    if (writable?.source_conflict) {
+    if (writable !== undefined && "source_conflict" in writable) {
       return { outcome: "needs_fixing" };
     }
 
@@ -1826,6 +2235,7 @@ export function memoryWorld(
       confirmed_by: tenant,
       acting_profile_id: actorId,
       acting_assignment_id: staff.get(tenant)?.assignmentId ?? null,
+      acting_needs: planned === undefined ? ONLY_RUN : needsOf(planned),
     });
     files.forget(row.id);
     turns.push(stored);
@@ -1874,6 +2284,8 @@ export function memoryWorld(
         Date.parse(each.lease_expires_at ?? "") > Date.now(),
     );
   };
+
+  let lastCommand: Promise<unknown> = Promise.resolve();
 
   const AUTHORITY_LOST: Answer = { data: { outcome: "authority_lost" } };
 
@@ -2099,10 +2511,67 @@ export function memoryWorld(
       .map(([tenant, id]) => ({ tenant_id: tenant, request_id: id }));
   };
 
+  const expireHeld = async (args: Arguments): Promise<Answer> => {
+    const tenant = text.parse(args.p_expected_tenant_id);
+    const requests = await workflows.requests();
+
+    if (
+      !requests.some(
+        ({ id, tenant_id: owner }) =>
+          id === args.p_dispatch_request_id && owner === tenant,
+      )
+    ) {
+      return { data: { outcome: "unknown_anchor" } };
+    }
+
+    const limit = whole.min(1).max(1000).safeParse(args.p_limit);
+
+    if (!limit.success) {
+      return { code: "22023", message: "refused" };
+    }
+
+    const [due] = [...imports.values()]
+      .filter(
+        (stored) =>
+          stored.row.tenant_id === tenant &&
+          hasReviewEnded(stored) &&
+          stillHeld(stored).length > 0,
+      )
+      .toSorted((one, other) => reviewEndsAt(one) - reviewEndsAt(other));
+
+    if (due === undefined) {
+      return { data: { outcome: "nothing_due", tenant_id: tenant } };
+    }
+
+    const moved = stillHeld(due).slice(0, limit.data);
+
+    for (const hold of moved) {
+      hold.state = "expired";
+    }
+
+    due.row = {
+      ...due.row,
+      expired_count: due.row.expired_count + moved.length,
+    };
+
+    return {
+      data: {
+        outcome: "expired",
+        tenant_id: tenant,
+        import_id: due.row.id,
+        rows: moved.length,
+      },
+    };
+  };
+
   const work = async (
     name: string,
     args: Arguments,
   ): Promise<Answer | undefined> => {
+    if (name === "expire_held_import_rows") {
+      return await expireHeld(args);
+    }
+
     if (REVIEW_COMMANDS.has(name)) {
       return await review(name, args);
     }
@@ -2305,7 +2774,10 @@ export function memoryWorld(
           is_stopping: status === "stopping",
           tenant_id: tenant,
           acting_profile_id: row.acting_profile_id,
-          acting_needs: [{ key: "imports.run" }],
+          acting_needs:
+            stored.row.finished_at === null
+              ? stored.row.acting_needs
+              : ONLY_RUN,
           profile_id: "staff-import",
           profile_version: "1",
           waiting:
@@ -2737,14 +3209,36 @@ export function memoryWorld(
     };
   };
 
-  const lastRenameOf = ({ activity }: Stored) => {
+  const discardDates = (stored: Stored) => {
+    const { row, history } = stored;
+    const latest = history.findLast(({ step }) => step !== "plan_built");
+    const discarded = row.status === "discarded";
+
+    const changedAt = Math.max(
+      Date.parse(latest?.at ?? "") || 0,
+      Date.parse(row.checking_started_at ?? "") || 0,
+      Date.parse(row.plan_started_at ?? "") || 0,
+      Date.parse(lastRenameOf(stored)?.renamed_at ?? "") || 0,
+    );
+
+    return {
+      discard_at:
+        !discarded && row.confirmed_at === null
+          ? new Date(changedAt + 14 * 24 * HOUR_MS).toISOString()
+          : null,
+      discarded_at: discarded ? (latest?.at ?? null) : null,
+      expired: latest?.step === "draft_expired",
+    };
+  };
+
+  const lastRenameOf = ({ activity, renamedAt }: Stored) => {
     const last = activity.at(-1);
 
-    return last === undefined
+    return last === undefined || !renamedAt
       ? null
       : {
           version: last.sequence,
-          renamed_at: "2027-05-01T02:00:00Z",
+          renamed_at: renamedAt,
           renamed_by_name: names.get(last.actor_id) ?? null,
         };
   };
@@ -2783,6 +3277,7 @@ export function memoryWorld(
     }
 
     stored.row = { ...stored.row, name };
+    stored.renamedAt = staffTime().toISOString();
     activity.push({
       sequence: activity.length + 1,
       activity: "renamed",
@@ -2793,7 +3288,7 @@ export function memoryWorld(
     return answer("recorded", stored);
   };
 
-  const registered = (
+  const proposedSource = (
     tenant: string,
     wanted: Record<"installation" | "mode" | "source_system", Json>,
   ) => {
@@ -2811,8 +3306,6 @@ export function memoryWorld(
       environment: "preview",
       ...wanted,
     };
-
-    namespaces.set(namespace.id, namespace);
 
     return {
       outcome: known === undefined ? "registered" : "existing",
@@ -2841,7 +3334,7 @@ export function memoryWorld(
       stored.excluded.clear();
 
       return change(stored, operation, "file_recorded", {
-        ...planGone(row),
+        ...withoutPlan(stored),
         ...NO_CHECK,
         status: row.status === "draft" ? "checking_file" : row.status,
         file_id: text.parse(args.p_file_id),
@@ -2849,6 +3342,43 @@ export function memoryWorld(
         file_type: text.parse(args.p_file_type),
         file_bytes: whole.parse(args.p_file_bytes),
         mapping_version: null,
+      });
+    }
+
+    if (name === "record_data_import_value") {
+      const next = withChoice(stored, args);
+
+      if (!next) {
+        return { outcome: "not_found" };
+      }
+
+      if (next === currentMapping(stored)) {
+        return answer("existing", stored);
+      }
+
+      const saved = savedHeaders(
+        row,
+        text.nullable().parse(next.rememberedSource ?? row.source_namespace_id),
+        next.columns,
+      );
+
+      const prior = saved && remembered.get(saved.key);
+      const version = prior && rememberedChoice(prior, stored, next);
+
+      if (saved && prior && version) {
+        remembered.set(saved.key, {
+          ...prior,
+          usedBy: userOf(row.tenant_id),
+          usedAt: staffTime().toISOString(),
+          versions: [...prior.versions, version],
+        });
+      }
+
+      mappings.push(next);
+
+      return change(stored, operation, "value_saved", {
+        ...withoutPlan(stored),
+        mapping_version: mappings.length,
       });
     }
 
@@ -2872,7 +3402,7 @@ export function memoryWorld(
     const added =
       sent?.newSource === undefined
         ? undefined
-        : registered(row.tenant_id, {
+        : proposedSource(row.tenant_id, {
             source_system: sent.newSource,
             installation: "main",
             mode: "live",
@@ -2883,6 +3413,7 @@ export function memoryWorld(
       text.nullable().parse(args.p_source_namespace_id ?? null);
 
     if (
+      !added &&
       source !== null &&
       namespaces.get(source)?.tenant_id !== row.tenant_id
     ) {
@@ -2910,7 +3441,8 @@ export function memoryWorld(
       ? (source ?? row.source_namespace_id)
       : null;
 
-    const namespaceId = isConfirmed ? source : unconfirmedNamespace;
+    const identity = sent?.mappingOnly ? null : source;
+    const namespaceId = isConfirmed ? identity : unconfirmedNamespace;
 
     const isSame =
       known !== undefined &&
@@ -2922,6 +3454,7 @@ export function memoryWorld(
       (isChoice
         ? isDeepStrictEqual(known.columns, columns) &&
           row.source_namespace_id === namespaceId &&
+          (!sent?.mappingOnly || known.rememberedSource === source) &&
           (known.confirmed === true || !isConfirmed)
         : isDeepStrictEqual(asRead(known.columns ?? []), asRead(columns)));
 
@@ -2931,19 +3464,45 @@ export function memoryWorld(
         : answer("existing", stored);
     }
 
-    const current = stored.plans.get(row.plan_revision ?? 0);
-
-    if (
-      (stored.edits.length ||
-        stored.excluded.size ||
-        (current && hasCorrections(current))) &&
-      !sent?.resetEdits
-    ) {
-      if (added?.outcome === "registered") {
-        namespaces.delete(added.namespace.id);
-      }
-
+    if (hasOpenCorrections(stored) && !sent?.resetEdits) {
       return undefined;
+    }
+
+    const saved = isConfirmed ? savedHeaders(row, source, columns) : null;
+    const offer = sent?.remembered;
+    const prior = saved ? remembered.get(saved.key) : undefined;
+
+    const version =
+      saved !== null &&
+      savedHeaders(row, source, known?.columns)?.key === saved.key
+        ? rememberedColumns(prior, stored, {
+            columns,
+            mapping: mappings.length + 1,
+            offer,
+          })
+        : undefined;
+
+    if (offer && (added || version === undefined)) {
+      return { outcome: "changed_elsewhere" };
+    }
+
+    if (added) {
+      namespaces.set(added.namespace.id, added.namespace);
+    }
+
+    if (saved && version) {
+      const id = prior?.id ?? randomUUID();
+
+      remembered.set(saved.key, {
+        id,
+        name: prior?.name ?? `People import ${id.slice(0, 8)}`,
+        sequence: prior?.sequence ?? 0,
+        sourceId: saved.saved.sourceId,
+        tenantId: row.tenant_id,
+        usedBy: userOf(row.tenant_id),
+        usedAt: staffTime().toISOString(),
+        versions: [...(prior?.versions ?? []), version],
+      });
     }
 
     stored.edits = [];
@@ -2959,7 +3518,13 @@ export function memoryWorld(
       sheet_name: sheet?.name ?? null,
       columns,
       confirmed: isConfirmed,
+      ...(prior && version && { accepted: choicesUpTo(prior, version.parent) }),
+      ...(sent?.mappingOnly && { rememberedSource: source }),
     });
+
+    if (isChoice) {
+      columnVersions.set(operation, mappings.length);
+    }
 
     const reviewedSheetName = (record: Stored): string | null => {
       const plan = record.plans.get(record.row.reviewed_plan_revision ?? 0);
@@ -2994,9 +3559,10 @@ export function memoryWorld(
       operation,
       isConfirmed ? "columns_confirmed" : unconfirmedStep,
       {
-        ...planGone(row),
+        ...withoutPlan(stored),
         ...NO_CHECK,
         ...(!isChoice && { file_choice: null }),
+        column_modes: known === undefined ? null : modesFor(row, columns),
         mapping_version: mappings.length,
         source_namespace_id: namespaceId,
         reviewed_plan_revision: nextReviewed,
@@ -3008,40 +3574,101 @@ export function memoryWorld(
     );
   };
 
+  const modeReceipts = new Map<string, string>();
+
+  const setMode = (
+    args: Arguments,
+    stored: Stored,
+    operation: string,
+  ): Json | undefined => {
+    const { row, mappings } = stored;
+
+    const choice = JSON.stringify([
+      row.id,
+      userOf(row.tenant_id),
+      args.p_expected_revision,
+      args.p_plan_revision,
+      args.p_column,
+      args.p_mode,
+    ]);
+
+    if (steps.has(operation)) {
+      return modeReceipts.get(operation) === choice
+        ? answer("existing", stored)
+        : undefined;
+    }
+
+    const number = whole.parse(args.p_column);
+
+    const mode = z.enum(["fill_empty", "replace", "ignore"]).parse(args.p_mode);
+
+    const columns = mappedSchema.parse(
+      mappings[(row.mapping_version ?? 0) - 1] ?? NOT_MAPPED,
+    );
+
+    const chosen = columns.confirmed
+      ? columns.columns.find(({ column }) => column === number)
+      : undefined;
+
+    if (
+      row.revision !== args.p_expected_revision ||
+      row.plan_revision === null ||
+      row.plan_revision !== args.p_plan_revision ||
+      row.checking_revision !== null ||
+      row.confirmed_at !== null ||
+      chosen === undefined ||
+      chosen.field === null
+    ) {
+      return { outcome: "changed_elsewhere" };
+    }
+
+    if (mode !== "fill_empty" && chosen.restrictionField !== undefined) {
+      return {
+        outcome:
+          mode === "ignore" ? "column_always_used" : "column_cannot_replace",
+      };
+    }
+
+    const known = modesFor(row, columns.columns) ?? [];
+
+    const before = known.find(({ column }) => column === number)?.mode;
+
+    if ((before ?? "fill_empty") === mode) {
+      return answer("existing", stored);
+    }
+
+    const kept = known.filter(
+      (each) =>
+        each.column !== number &&
+        !(each.mode === "replace" && each.field === chosen.field),
+    );
+
+    const next = [
+      ...kept,
+      ...(mode === "fill_empty"
+        ? []
+        : [{ column: number, field: chosen.field, mode }]),
+    ].toSorted((one, other) => one.column - other.column);
+
+    modeReceipts.set(operation, choice);
+
+    return change(stored, operation, "columns_confirmed", {
+      column_modes: next.length === 0 ? null : next,
+      edited_plan_revision: row.plan_revision,
+    });
+  };
+
   const historyOf = (stored: Stored, viewer: string): Json => {
-    const { row } = stored;
+    const done = [...stored.history, ...openCheck(stored)];
 
-    const kindOf = ({ step, operation }: StoredStep) => {
-      if (
-        step === "file_recorded" &&
-        files.isReadAgain(row.file_id, operation)
-      ) {
-        return "file_read_again";
-      }
+    for (const line of reviewLines(stored)) {
+      const before = done.findLastIndex(
+        ({ revision, at }) =>
+          revision < line.revision ||
+          (revision === line.revision && at <= line.at),
+      );
 
-      const action = editReceipts.get(operation)?.action;
-
-      return step === "rows_decided" &&
-        action !== undefined &&
-        !action.startsWith("exclude")
-        ? "rows_corrected"
-        : step;
-    };
-
-    const done = stored.history.map((each) => ({
-      ...each,
-      kind: kindOf(each),
-    }));
-
-    if (row.checking_started_at !== null) {
-      done.push({
-        step: "check_asked",
-        kind: "check_asked",
-        actor: stored.checker ?? "",
-        at: row.checking_started_at,
-        revision: row.revision,
-        operation: "",
-      });
+      done.splice(before + 1, 0, line);
     }
 
     const merged: ((typeof done)[number] & { firstAt: string })[] = [];
@@ -3056,14 +3683,16 @@ export function memoryWorld(
       }
     }
 
-    return merged.map(({ kind, actor, at, firstAt, revision }) => ({
-      kind,
-      name: names.get(actor) ?? null,
-      yours: actor === viewer,
-      first_at: firstAt,
-      last_at: at,
-      revision,
-    }));
+    return merged
+      .slice(-NEWEST_LINES)
+      .map(({ kind, actor, at, firstAt, revision }) => ({
+        kind,
+        name: names.get(actor) ?? null,
+        yours: actor === viewer,
+        first_at: firstAt,
+        last_at: at,
+        revision,
+      }));
   };
 
   const shownStatus = async ({ row }: Stored) => {
@@ -3099,27 +3728,34 @@ export function memoryWorld(
 
       const mapping = mappings[(row.mapping_version ?? 0) - 1];
 
+      const { replaces = null, ...counted } =
+        plan === undefined ? NOBODY : peopleIn(plan);
+
+      const planNeeds = plan === undefined ? null : needsOf(plan);
+
       return {
         outcome: "found",
         import: { ...row },
         ...summaryOf(stored),
         started_by_name: names.get(stored.startedBy) ?? null,
         history: historyOf(stored, userOf(row.tenant_id)),
+        ...discardDates(stored),
         last_rename: lastRenameOf(stored),
         shown_status: await shownStatus(stored),
         time_zone: "Asia/Bangkok",
         stopped_for: row.importing_stopped === "authority_lost" ? GRACE : null,
-        people: isCounted && plan !== undefined ? peopleIn(plan) : null,
+        people: isCounted && plan !== undefined ? counted : null,
+        needs: row.confirmed_at === null ? planNeeds : row.acting_needs,
+        replaces: row.confirmed_at === null ? replaces : null,
         waits_for: waitsFor(stored),
         reading_changed: isReadingChanged(stored),
         check_opened: plans.has(row.checking_revision ?? 0),
         mapping: mapping
           ? {
               ...mapping,
-              has_edits:
-                stored.edits.length > 0 ||
-                stored.excluded.size > 0 ||
-                !!(plan && hasCorrections(plan)),
+              environment: "preview",
+              remembered: offered(row, mapping) ?? null,
+              has_edits: hasOpenCorrections(stored),
             }
           : null,
         left_out_fields: [
@@ -3133,6 +3769,7 @@ export function memoryWorld(
         ].map((left) => ({ last_row: null, ...left })),
         ...(row.status === "needs_attention" && {
           resume_fields: plan ? mappedFieldsIn(plan.content) : [],
+          resume_replaces: plan ? replacedFieldsIn(plan.content) : [],
         }),
       };
     }
@@ -3140,7 +3777,7 @@ export function memoryWorld(
     if (name === "read_data_import_plan") {
       const plan = plans.get(whole.parse(args.p_plan_revision));
 
-      return plan === undefined
+      return row.status === "discarded" || plan === undefined
         ? { outcome: "not_found" }
         : {
             outcome: "found",
@@ -3181,6 +3818,100 @@ export function memoryWorld(
     const tenant = text.parse(args.p_tenant_id);
     const operation = text.safeParse(args.p_operation_id).data ?? "";
 
+    if (name === "read_remembered_mappings") {
+      const search = text.parse(args.p_search).toLowerCase();
+
+      const own = [...remembered.values()].filter(
+        (entry) => entry.tenantId === tenant,
+      );
+
+      const list = own
+        .flatMap((entry) => {
+          const source = namespaces.get(entry.sourceId);
+          const system = text.parse(source?.source_system);
+
+          if (
+            !entry.name.toLowerCase().includes(search) &&
+            !system.replaceAll("_", " ").includes(search)
+          ) {
+            return [];
+          }
+
+          return [
+            {
+              id: entry.id,
+              name: entry.name,
+              sequence: entry.sequence,
+              version: latestVersion(entry)?.version ?? 0,
+              used_by: names.get(entry.usedBy) ?? null,
+              used_at: entry.usedAt,
+              source_system: system,
+              installation: source?.installation ?? "main",
+              mode: source?.mode ?? "live",
+            },
+          ];
+        })
+        .sort(
+          (left, right) =>
+            left.source_system.localeCompare(right.source_system) ||
+            left.name.localeCompare(right.name),
+        );
+
+      const size = whole.parse(args.p_page_size);
+
+      const page = Math.min(
+        whole.parse(args.p_page),
+        Math.max(1, Math.ceil(list.length / size)),
+      );
+
+      return {
+        outcome: "found",
+        tenant_id: tenant,
+        time_zone: "Asia/Bangkok",
+        can_manage: true,
+        any: own.length > 0,
+        total: list.length,
+        page,
+        mappings: list.slice((page - 1) * size, page * size),
+      };
+    }
+
+    if (name === "change_remembered_mapping") {
+      const found = [...remembered.entries()].find(
+        ([, entry]) =>
+          entry.tenantId === tenant && entry.id === args.p_mapping_id,
+      );
+
+      if (!found) {
+        return { outcome: "not_found" };
+      }
+
+      const [key, entry] = found;
+
+      if (
+        latestVersion(entry)?.version !== args.p_expected_version ||
+        entry.sequence !== args.p_expected_sequence
+      ) {
+        return { outcome: "changed_elsewhere" };
+      }
+
+      if (args.p_activity === "deleted") {
+        if (args.p_name !== entry.name) {
+          return { outcome: "name_needed" };
+        }
+
+        remembered.delete(key);
+      } else {
+        remembered.set(key, {
+          ...entry,
+          sequence: entry.sequence + 1,
+          name: text.parse(args.p_name),
+        });
+      }
+
+      return { outcome: "recorded" };
+    }
+
     if (name === "read_data_imports") {
       const listed = [...imports.values()].filter(
         ({ row }) => row.tenant_id === tenant,
@@ -3202,6 +3933,7 @@ export function memoryWorld(
           name: entry.row.name,
           status: entry.row.status,
           started_by_name: names.get(entry.startedBy) ?? null,
+          ...discardDates(entry),
           last_rename: lastRenameOf(entry),
           created_at: "2026-11-04T03:42:00Z",
           row_count: entry.row.row_count,
@@ -3237,6 +3969,7 @@ export function memoryWorld(
           file_bytes: null,
           mapping_version: null,
           source_namespace_id: null,
+          column_modes: null,
           ...NO_PLAN,
           ...NOT_PLANNED,
           ...NO_CHECK,
@@ -3247,11 +3980,15 @@ export function memoryWorld(
           confirmed_by: null,
           acting_profile_id: null,
           acting_assignment_id: null,
+          acting_needs: null,
           importing_stopped: null,
           started_at: null,
           finished_at: null,
           handed_out_to: 0,
           no_result_count: 0,
+          expired_count: 0,
+          reviewed_count: 0,
+          review_left_out_count: 0,
           partly_saved_count: 0,
           look_up_requested: false,
           part_saved: false,
@@ -3268,6 +4005,7 @@ export function memoryWorld(
         lastEdit: [],
         excluded: new Set(),
         decisions: [],
+        reviews: [],
         outcomes: new Map(),
         recordedIn: new Map(),
         duplicates: new Map(),
@@ -3358,13 +4096,19 @@ export function memoryWorld(
     if (name === "count_data_import_people") {
       const plan = stored.plans.get(stored.row.plan_revision ?? 0);
 
+      const { replaces, ...counted } =
+        plan === undefined
+          ? { ...NOBODY, not_writable: 0 }
+          : writableIn(plan, z.array(text).parse(args.p_left_out_fields));
+
       return {
         outcome: "found",
         tenant_id: tenant,
-        people:
-          plan === undefined
-            ? { new: 0, updates: 0, not_writable: 0 }
-            : writableIn(plan, z.array(text).parse(args.p_left_out_fields)),
+        people: {
+          ...counted,
+          ...(replaces !== undefined &&
+            stored.row.confirmed_at === null && { replaces }),
+        },
       };
     }
 
@@ -3387,6 +4131,49 @@ export function memoryWorld(
       return undefined;
     }
 
+    if (name === "discard_data_import") {
+      const actor = userOf(tenant);
+
+      const previous = stored.history.find(
+        (step) => step.operation === operation,
+      );
+
+      if (steps.has(operation)) {
+        return previous?.actor === actor &&
+          previous.step === "draft_discarded" &&
+          previous.revision - 1 === args.p_expected_revision
+          ? answer("existing", stored)
+          : undefined;
+      }
+
+      if (
+        stored.row.confirmed_at !== null ||
+        stored.row.status === "discarded" ||
+        stored.row.revision !== args.p_expected_revision
+      ) {
+        return { outcome: "changed_elsewhere" };
+      }
+
+      stored.history.push(...openCheck(stored));
+
+      return change(stored, operation, "draft_discarded", {
+        status: "discarded",
+        file_id: null,
+        file_type: null,
+        file_name: null,
+        file_bytes: null,
+        file_choice: null,
+        mapping_version: null,
+        plan_revision: null,
+        plan_started_at: null,
+        ...NO_CHECK,
+      });
+    }
+
+    if (stored.row.status === "discarded") {
+      return { outcome: "changed_elsewhere" };
+    }
+
     if (name === "rename_data_import") {
       return rename(args, stored, operation, staff.get(tenant)?.userId ?? "");
     }
@@ -3397,6 +4184,49 @@ export function memoryWorld(
 
     if (name === "resume_data_import") {
       return await resume(tenant, args, stored, operation);
+    }
+
+    if (name === "set_data_import_column_mode") {
+      return setMode(args, stored, operation);
+    }
+
+    if (name === "record_data_import_columns" && steps.has(operation)) {
+      const sent = sentChoices.safeParse(args.p_columns).data;
+      const version = columnVersions.get(operation);
+      const confirmed = args.p_confirmed === true;
+      const mapping = confirmed || sent?.choices === true;
+
+      if (modeReceipts.has(operation) || mapping !== (version !== undefined)) {
+        return undefined;
+      }
+
+      if (version !== undefined) {
+        const previous = stored.history.find(
+          (step) => step.operation === operation,
+        );
+
+        const original = stored.mappings[version - 1];
+
+        const fields = (columns: unknown) =>
+          mappedSchema.shape.columns
+            .parse(columns)
+            .map(({ column, field }) => [column, field]);
+
+        if (
+          !original ||
+          !previous ||
+          previous.actor !== userOf(tenant) ||
+          previous.revision - 1 !== args.p_expected_revision ||
+          previous.step !==
+            (confirmed ? "columns_confirmed" : "columns_saved") ||
+          !isDeepStrictEqual(
+            fields(original.columns),
+            fields(sent?.columns ?? args.p_columns),
+          )
+        ) {
+          return undefined;
+        }
+      }
     }
 
     if (name !== "confirm_data_import" && steps.get(operation) !== undefined) {
@@ -3536,7 +4366,10 @@ export function memoryWorld(
       mode: args.p_mode ?? null,
     };
 
-    return registered(tenant, wanted);
+    const added = proposedSource(tenant, wanted);
+    namespaces.set(added.namespace.id, added.namespace);
+
+    return added;
   };
 
   return {
@@ -3555,6 +4388,18 @@ export function memoryWorld(
           .filter(({ row }) => row.id === importId)
           .flatMap(({ activity }) => activity.map((entry) => ({ ...entry }))),
       ),
+    needsOf: async (importId) => {
+      await Promise.resolve();
+
+      const stored = [...imports.values()].find(
+        ({ row }) => row.id === importId,
+      );
+
+      return needSchema
+        .array()
+        .parse(stored?.row.acting_needs ?? [])
+        .map(({ key }) => key);
+    },
     outcomes: async (importId) =>
       await Promise.resolve(
         [...imports.values()]
@@ -3615,8 +4460,32 @@ export function memoryWorld(
             [...plans.values()].flatMap(({ held }) => held),
           ),
       ),
+    heldReviews: async (importId) =>
+      await Promise.resolve(
+        [...imports.values()]
+          .filter(({ row }) => row.id === importId)
+          .flatMap(({ reviews }) => [...reviews]),
+      ),
+    finishAt: async (importId, moment) => {
+      for (const stored of imports.values()) {
+        if (stored.row.id === importId && stored.row.finished_at !== null) {
+          stored.row = { ...stored.row, finished_at: moment.toISOString() };
+        }
+      }
+
+      await Promise.resolve();
+    },
     loseUpload: async (importId) => {
       files.lose(importId);
+      await Promise.resolve();
+    },
+    loseRows: async (importId) => {
+      for (const { row, plans } of imports.values()) {
+        for (const plan of row.id === importId ? plans.values() : []) {
+          plan.rows.clear();
+        }
+      }
+
       await Promise.resolve();
     },
     agePlan: async (importId, hours) => {
@@ -3660,6 +4529,7 @@ export function memoryWorld(
                 mappings,
                 plans,
                 decisions,
+                reviews,
                 outcomes,
                 duplicates,
               }) => [
@@ -3673,6 +4543,7 @@ export function memoryWorld(
                   held.map((hold) => ({ ...hold })),
                 ]),
                 decisions,
+                reviews.map((made) => ({ ...made })),
                 [...outcomes.values()],
                 [...duplicates.values()],
               ],
@@ -3692,7 +4563,10 @@ export function memoryWorld(
           : { code: "42501" };
       }
 
-      if (!name.includes("data_import")) {
+      if (
+        !name.includes("data_import") &&
+        !name.includes("remembered_mapping")
+      ) {
         return await switches.backend(caller, name, args);
       }
 
@@ -3700,7 +4574,9 @@ export function memoryWorld(
         return { code: "42501" };
       }
 
-      const data = await run(name, args);
+      const answered = lastCommand.then(async () => await run(name, args));
+      lastCommand = answered.catch(() => undefined);
+      const data = await answered;
 
       return data === undefined
         ? { code: "22023" }

@@ -16,8 +16,10 @@ const words = {
 
 const input = z.strictObject({ legalEntityId: z.string(), month: z.string() });
 const closed = { open: false, because: "A person decides this." } as const;
-const open = { open: true, tier: 1 } as const;
-const second = { open: true, tier: 2 } as const;
+const shown = { answer: z.object({ count: z.number() }), leftOut: null };
+const open = { open: true, tier: 1, ...shown } as const;
+const second = { open: true, tier: 2, ...shown } as const;
+const whole = { open: true, tier: 1 } as const;
 const forAgents = (entry: OpenRead) => entry;
 
 defineEntry({ ...words, kind: "read", input, serverFills: [] }); // refused: no decision about agents
@@ -25,6 +27,7 @@ defineEntry({ ...words, kind: "command", input, serverFills: [] }); // refused: 
 defineEntry({ ...words, kind: "read", input, serverFills: [], agents: { open: false } }); // refused: closed without a reason
 defineEntry({ ...words, kind: "command", input, serverFills: [], agents: open }); // refused: a command open to agents
 defineEntry({ ...words, kind: "read", input, serverFills: [], agents: second }); // refused: another tier than 1
+defineEntry({ ...words, kind: "read", input, serverFills: [], agents: whole }); // refused: open without saying what an agent sees
 defineEntry({ ...words, kind: "read", input, serverFills: ["tenantId"], agents: closed }); // refused: fills a field the input lacks
 defineEntry({ ...words, capability: "accounting.see", kind: "read", input, serverFills: [], agents: closed }); // refused: a right that doesn't exist
 forAgents(defineEntry({ ...words, kind: "read", input, serverFills: [], agents: closed })); // refused: a read for people only, taken for an agent

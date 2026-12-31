@@ -25,7 +25,8 @@
         "../../../apps/missionary/components/navigation-search"
       ],
       "@/app/*": ["../../../apps/missionary/app/*"],
-      "@/lib/route-policy": ["../../../apps/missionary/lib/route-policy"]
+      "@/lib/route-policy": ["../../../apps/missionary/lib/route-policy"],
+      "@/lib/donor-display": ["../../../apps/donor/lib/donor-display"]
     },
     "allowImportingTsExtensions": true
   },

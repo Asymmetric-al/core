@@ -996,7 +996,7 @@ describe("GET /api/admin/contributions on the caller's session (AL-2681 P1-7)", 
 
     expect(bodyA.rows.map((row) => [row.id, row.receiptStatus])).toEqual([
       ["gift-a1", "pending"],
-      ["gift-a2", "pending"],
+      ["gift-a2", "unavailable"],
     ]);
     expect(bodyA.rows[0]).toMatchObject({
       receiptSent: false,

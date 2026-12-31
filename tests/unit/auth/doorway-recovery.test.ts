@@ -194,7 +194,7 @@ function provider(
           return Response.json({}, { status: 403 });
         }
 
-        if (result === "unavailable") {
+        if (result === "unavailable" || result === "busy") {
           return Response.json({}, { status: 503 });
         }
 

@@ -4,17 +4,17 @@ import { runSessionChangeCleanups } from "@asym/auth/client-session";
 import { getDefaultPostLoginPathForApp } from "@asym/auth/demo-login";
 import type { AppId } from "@asym/auth/demo-login";
 import { PASSWORD_RECOVERY_PATHS } from "@asym/auth/password-recovery";
-import {
-  TenantLink as Link,
-  useTenantRouter,
-} from "@asym/auth/tenant-navigation";
+import { TenantLink as Link } from "@asym/auth/tenant-navigation";
+import { withAppBasePath } from "@asym/database/document-reload";
+import { leaveInsteadOfReloading } from "@asym/database/document-reload-claim";
 import { ownApiFetch } from "@asym/database/own-api";
 import { readJsonBody } from "@asym/lib/http/fetch-result";
-import { CloudOff, KeyRound, LinkIcon } from "lucide-react";
+import { CircleCheck, CloudOff, KeyRound, LinkIcon } from "lucide-react";
 import * as React from "react";
 
 import { hasCodeText, hasErrorText, isOkBody } from "../../lib/api-body";
 import { runDetached } from "../../lib/detached";
+import { SwitchAccountButton } from "./SwitchAccountButton";
 import {
   AuthButton,
   AuthCard,
@@ -47,6 +47,7 @@ export interface ResetPasswordScreenProps {
     | "unavailable";
   requestHref?: string;
   loginHref?: string;
+  organization?: string | null;
 }
 
 type Field = "password" | "confirmation";
@@ -121,15 +122,50 @@ async function saveRecoveredPassword(
   }
 }
 
-function RecoveryUnavailable({ loginHref }: { loginHref: string }) {
+const SIGN_IN_AGAIN = "Sign in by email again";
+
+function MailedSignInRequired({ organization }: { organization: string }) {
+  return (
+    <AuthShell>
+      <AuthCard>
+        <AuthCardHeader>
+          <AuthMark icon={<KeyRound />} />
+          <AuthCardTitle>{SIGN_IN_AGAIN}</AuthCardTitle>
+          <AuthCardDescription>
+            {`You can set a password for your account with ${organization} within an hour of signing in by email.`}
+          </AuthCardDescription>
+        </AuthCardHeader>
+        <AuthCardContent>
+          <div className="flex flex-col gap-3">
+            <SwitchAccountButton label="Sign out and sign in again" />
+          </div>
+        </AuthCardContent>
+      </AuthCard>
+    </AuthShell>
+  );
+}
+
+function RecoveryUnavailable({
+  loginHref,
+  organization,
+}: {
+  loginHref: string;
+  organization: string | null;
+}) {
   return (
     <AuthShell>
       <AuthCard>
         <AuthCardHeader>
           <AuthMark icon={<CloudOff />} />
-          <AuthCardTitle>We can’t check your link right now</AuthCardTitle>
+          <AuthCardTitle>
+            {organization === null
+              ? "We can’t check your link right now"
+              : "We can’t check your sign-in right now"}
+          </AuthCardTitle>
           <AuthCardDescription>
-            Your reset link may still work. Try again in a few minutes.
+            {organization === null
+              ? "Your reset link may still work. Try again in a few minutes."
+              : `You can’t set a password for ${organization} at the moment. Try again in a few minutes.`}
           </AuthCardDescription>
         </AuthCardHeader>
         <AuthCardContent>
@@ -180,20 +216,65 @@ function ResetLinkRequired({
   );
 }
 
+function PasswordSaved({ homeHref }: { homeHref: string }) {
+  const headingRef = React.useRef<HTMLHeadingElement>(null);
+
+  React.useLayoutEffect(() => {
+    headingRef.current?.focus();
+  }, []);
+
+  return (
+    <AuthShell>
+      <AuthCard>
+        <AuthCardHeader>
+          <AuthMark icon={<CircleCheck />} />
+          <AuthCardTitle
+            ref={headingRef}
+            tabIndex={-1}
+            className="max-w-full self-center outline-none focus-visible:ring-0 focus-visible:ring-offset-0"
+          >
+            Your new password is saved.
+          </AuthCardTitle>
+        </AuthCardHeader>
+        <AuthCardContent>
+          <ButtonLink render={<a href={homeHref}>Continue</a>} />
+        </AuthCardContent>
+      </AuthCard>
+    </AuthShell>
+  );
+}
+
 function ProblemMessage({
   problem,
   errorId,
   requestHref,
+  organization,
 }: {
   problem: Problem;
   errorId: string;
   requestHref: string;
+  organization: string | null;
 }) {
   if (problem.kind !== "expired") {
     return (
       <AuthMessage id={errorId} tone="error">
         {problem.message}
       </AuthMessage>
+    );
+  }
+
+  if (organization !== null) {
+    return (
+      <>
+        <AuthMessage id={errorId} tone="error">
+          The hour to set a password has ended. Sign in by email again to set
+          one.
+        </AuthMessage>
+        <SwitchAccountButton
+          variant="outline"
+          label="Sign out and sign in again"
+        />
+      </>
     );
   }
 
@@ -212,17 +293,20 @@ function ProblemMessage({
 }
 
 function NewPasswordForm({
-  appId,
+  homeHref,
+  onSaved,
   email,
   secondsLeft,
   requestHref,
+  organization,
 }: {
-  appId: AppId;
+  homeHref: string;
+  onSaved: () => void;
   email: string | null;
   secondsLeft: number;
   requestHref: string;
+  organization: string | null;
 }) {
-  const router = useTenantRouter();
   const [password, setPassword] = React.useState("");
   const [confirmation, setConfirmation] = React.useState("");
   const [problem, setProblem] = React.useState<Problem | null>(null);
@@ -282,21 +366,30 @@ function NewPasswordForm({
     submissionInFlight.current = true;
     setIsSaving(true);
 
-    try {
-      const refusal = await saveRecoveredPassword(password);
+    const leave = leaveInsteadOfReloading(homeHref, {
+      startsSession: true,
+      replace: true,
+    });
 
-      if (refusal === null) {
-        runSessionChangeCleanups();
-        router.replace(getDefaultPostLoginPathForApp(appId));
-        router.refresh();
-      } else {
-        setProblem(refusal);
-      }
-    } finally {
-      submissionInFlight.current = false;
-      setIsSaving(false);
+    const refusal = await saveRecoveredPassword(password);
+
+    if (refusal === null) {
+      runSessionChangeCleanups();
+      leave.go();
+      onSaved();
+
+      return;
     }
+
+    leave.stay();
+    submissionInFlight.current = false;
+    setIsSaving(false);
+    setProblem(refusal);
   };
+
+  const owner = [email ?? (organization && "your account"), organization]
+    .filter(Boolean)
+    .join(" at ");
 
   // Only the field at fault is marked invalid and points at the message.
   const fieldAtFault = problem?.kind === "field" ? problem.field : null;
@@ -312,8 +405,8 @@ function NewPasswordForm({
           <AuthMark icon={<KeyRound />} />
           <AuthCardTitle>Choose a new password</AuthCardTitle>
           <AuthCardDescription>
-            {email
-              ? `For ${email}. You’ll stay signed in here, and your other devices will be signed out.`
+            {owner
+              ? `For ${owner}. You’ll stay signed in here, and your other devices will be signed out.`
               : "You’ll stay signed in here, and your other devices will be signed out."}
           </AuthCardDescription>
         </AuthCardHeader>
@@ -367,6 +460,7 @@ function NewPasswordForm({
                 problem={problem}
                 errorId={errorId}
                 requestHref={requestHref}
+                organization={organization}
               />
             )}
 
@@ -391,9 +485,23 @@ export function ResetPasswordScreen({
   recovery,
   requestHref = PASSWORD_RECOVERY_PATHS.request,
   loginHref = "/login",
+  organization = null,
 }: ResetPasswordScreenProps) {
+  const [isSaved, setIsSaved] = React.useState(false);
+  const homeHref = withAppBasePath(getDefaultPostLoginPathForApp(appId));
+
+  if (isSaved) {
+    return <PasswordSaved homeHref={homeHref} />;
+  }
+
   if (recovery === "unavailable") {
-    return <RecoveryUnavailable loginHref={loginHref} />;
+    return (
+      <RecoveryUnavailable loginHref={loginHref} organization={organization} />
+    );
+  }
+
+  if (!recovery && organization !== null) {
+    return <MailedSignInRequired organization={organization} />;
   }
 
   if (!recovery) {
@@ -404,10 +512,12 @@ export function ResetPasswordScreen({
 
   return (
     <NewPasswordForm
-      appId={appId}
+      homeHref={homeHref}
+      onSaved={() => setIsSaved(true)}
       email={recovery.email}
       secondsLeft={recovery.secondsLeft}
       requestHref={requestHref}
+      organization={organization}
     />
   );
 }

@@ -5,6 +5,10 @@ import type { Page, Route as PlaywrightRoute } from "@playwright/test";
 import { NextRequest } from "next/server";
 import { z } from "zod";
 
+import {
+  GET as listMappings,
+  POST as changeMapping,
+} from "../../../apps/admin/app/api/admin/data-tools/remembered-mappings/route";
 import { POST as editRows } from "../../../apps/admin/app/api/admin/data-tools/imports/[importId]/edits/route";
 import { POST as downloadRows } from "../../../apps/admin/app/api/admin/data-tools/imports/[importId]/download/route";
 import {
@@ -13,6 +17,10 @@ import {
 } from "../../../apps/admin/app/api/admin/data-tools/imports/[importId]/columns/route";
 import { POST as confirmImport } from "../../../apps/admin/app/api/admin/data-tools/imports/[importId]/confirm/route";
 import { POST as endImport } from "../../../apps/admin/app/api/admin/data-tools/imports/[importId]/end/route";
+import {
+  GET as listHeldRows,
+  POST as leaveOutHeldRow,
+} from "../../../apps/admin/app/api/admin/data-tools/imports/[importId]/held-rows/route";
 import { POST as resumeImport } from "../../../apps/admin/app/api/admin/data-tools/imports/[importId]/resume/route";
 import { POST as confirmLetters } from "../../../apps/admin/app/api/admin/data-tools/imports/[importId]/file/letters/route";
 import { POST as readFileAgain } from "../../../apps/admin/app/api/admin/data-tools/imports/[importId]/file/read/route";
@@ -26,8 +34,14 @@ import {
   PATCH as keepHeaderRow,
   POST as sendHeaderRow,
 } from "../../../apps/admin/app/api/admin/data-tools/imports/[importId]/header-row/route";
+import { POST as discardImport } from "../../../apps/admin/app/api/admin/data-tools/imports/[importId]/discard/route";
 import { POST as renameImport } from "../../../apps/admin/app/api/admin/data-tools/imports/[importId]/name/route";
+import { POST as chooseMode } from "../../../apps/admin/app/api/admin/data-tools/imports/[importId]/mode/route";
 import { GET as readOutcomes } from "../../../apps/admin/app/api/admin/data-tools/imports/[importId]/outcomes/route";
+import {
+  GET as readValues,
+  PATCH as chooseValue,
+} from "../../../apps/admin/app/api/admin/data-tools/imports/[importId]/values/route";
 import { GET as readRows } from "../../../apps/admin/app/api/admin/data-tools/imports/[importId]/rows/route";
 import { POST as decideRows } from "../../../apps/admin/app/api/admin/data-tools/imports/[importId]/decisions/route";
 import { POST as checkRows } from "../../../apps/admin/app/api/admin/data-tools/imports/[importId]/plan/route";
@@ -54,6 +68,9 @@ import { runWithOperationResources } from "../../../packages/api/src/shared/with
 import { deliver, drain } from "../../unit/acceptance/issue-2547/harness";
 import { answerRpc, REGISTRY } from "../../unit/acceptance/issue-2552/harness";
 import {
+  MATCHES,
+  saved as savedRecord,
+  toColumns,
   checkRows as checkAgain,
   readImport as stored,
   stage,
@@ -80,6 +97,8 @@ type Route = (request: NextRequest) => Promise<Response>;
 
 const ROUTES = {
   "GET import-kinds": readKinds,
+  "GET remembered-mappings": listMappings,
+  "POST remembered-mappings": changeMapping,
   "GET imports": listImports,
   "POST imports": startImport,
   "GET import": readImport,
@@ -93,7 +112,10 @@ const ROUTES = {
   "POST header-row": sendHeaderRow,
   "PATCH columns": keepColumns,
   "POST columns": sendColumns,
+  "POST mode": chooseMode,
   "POST plan": checkRows,
+  "GET values": readValues,
+  "PATCH values": chooseValue,
   "GET rows": readRows,
   "POST decisions": decideRows,
   "POST edits": editRows,
@@ -102,8 +124,11 @@ const ROUTES = {
   "POST confirm": confirmImport,
   "POST end": endImport,
   "POST resume": resumeImport,
+  "POST discard": discardImport,
   "POST name": renameImport,
   "GET outcomes": readOutcomes,
+  "GET held-rows": listHeldRows,
+  "POST held-rows": leaveOutHeldRow,
 } satisfies Readonly<Record<string, Route>>;
 
 type RouteName = keyof typeof ROUTES;
@@ -112,6 +137,8 @@ type Request = RouteName | "PUT part";
 
 const routeName = z.enum([
   "GET import-kinds",
+  "GET remembered-mappings",
+  "POST remembered-mappings",
   "GET imports",
   "POST imports",
   "GET import",
@@ -125,7 +152,10 @@ const routeName = z.enum([
   "POST header-row",
   "PATCH columns",
   "POST columns",
+  "POST mode",
   "POST plan",
+  "GET values",
+  "PATCH values",
   "GET rows",
   "POST decisions",
   "POST edits",
@@ -134,8 +164,11 @@ const routeName = z.enum([
   "POST confirm",
   "POST end",
   "POST resume",
+  "POST discard",
   "POST name",
   "GET outcomes",
+  "GET held-rows",
+  "POST held-rows",
 ]);
 
 interface SentPart {
@@ -256,10 +289,15 @@ export async function serveImports(
   const bound = boundSources();
 
   const listed = listWorldOn(
-    cellWorld(TENANTS.demo, PROFILE, {
-      assignmentId: ASSIGNMENT,
-      userId: USER,
-    }),
+    cellWorld(
+      TENANTS.demo,
+      PROFILE,
+      {
+        assignmentId: ASSIGNMENT,
+        userId: USER,
+      },
+      (): Date => staged.permissions.ports.now(),
+    ),
   );
 
   const staged = stage(listed.world, [], bound, datasource());
@@ -599,6 +637,18 @@ export async function serveImports(
       revoke();
       await s.handToColleague();
       holder = grantsOf(holder.persona);
+    },
+    seedMapping: async () => {
+      const draft = await toColumns(s);
+
+      savedRecord(
+        await s.commands.confirmColumns(s.caller(), {
+          ...target(draft),
+          columns: MATCHES,
+          rememberSource: true,
+          source: { name: "Spring file" },
+        }),
+      );
     },
     seedList: listed.seed,
     rightsUnavailable: async () => {

@@ -6,6 +6,7 @@ import type { ImportCaller, ImportCommandPorts } from "./import-commands";
 import { LISTED_KINDS } from "./import-list-answer";
 import type { ListAnswer, ListWanted } from "./import-list-answer";
 import {
+  discardOf,
   LIST_WORDS,
   LISTED_KIND_WORDS,
   momentIn,
@@ -14,7 +15,7 @@ import {
   statusLabel,
 } from "./import-list-words";
 import { createImportQueries } from "./import-queries";
-import { answered, renameSchema } from "./import-records";
+import { answered, discardFields, renameSchema } from "./import-records";
 import { STATUS_WORDS } from "./import-words";
 import { refuse } from "./source-binding-ports";
 import type { Refused } from "./source-binding-ports";
@@ -39,6 +40,7 @@ const listedSchema = z.object({
       name: z.string(),
       status: z.string(),
       started_by_name: z.string().nullable(),
+      ...discardFields,
       last_rename: renameSchema,
       created_at: z.string(),
       row_count: count.nullable(),
@@ -54,12 +56,14 @@ type Listed = z.output<typeof listedSchema>;
 const rowOf = (
   row: Listed["imports"][number],
   timeZone: string,
+  now: Date,
 ): ListAnswer["imports"][number] => ({
   id: row.id,
   name: row.name,
   kind: { code: row.kind, label: LISTED_KIND_WORDS[row.kind] },
   status: { code: row.status, label: statusLabel(row.status) },
   startedBy: row.started_by_name ?? LIST_WORDS.noStarterName,
+  discard: discardOf(row, timeZone, now),
   renamed: renamedOf(row.last_rename, timeZone),
   when: momentIn(row.created_at, timeZone),
   rows: row.row_count,
@@ -134,12 +138,14 @@ export function createImportsList(ports: ImportCommandPorts = {}) {
         return offered;
       }
 
+      const now = ports.access?.now() ?? new Date();
+
       return {
         any: found.any,
         total: found.total,
         page: found.page,
         pageSize: wanted.size,
-        imports: found.imports.map((row) => rowOf(row, found.time_zone)),
+        imports: found.imports.map((row) => rowOf(row, found.time_zone, now)),
         filters: filtersOf(found, wanted),
         offered: offered.map((each) => ({ ...each })),
       };

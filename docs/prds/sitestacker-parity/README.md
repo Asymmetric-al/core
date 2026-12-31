@@ -1147,3 +1147,18 @@ are published through [AL-2429](https://github.com/Asymmetric-al/core/issues/242
 Tenant policy flexibility, existing specialist owners and all source/native/
 provider/user qualification gates remain explicit. This is specification
 publication, not implementation, policy approval or activation.
+
+## Phase 31 formal specification — 2026-12-31
+
+The [Platform API, Webhooks & Connector Framework specification](phase-31-platform-api.md)
+formalizes founder decisions D1–D24, common safeguards CS1–CS26, and the two
+confirmed testing places under [AL-4227](https://github.com/Asymmetric-al/core/issues/4227)
+(integrated via [AL-4230](https://github.com/Asymmetric-al/core/issues/4230)).
+Its twelve story parts (658 stories), four annexes,
+[story ownership and join-points map](phase-31-platform-api/story-ownership-and-joins.md),
+and active OpenSpec package (`openspec/changes/add-platform-api/`) govern
+intended scope; 95 tickets (`#4230`–`#4324`) track delivery. Interview transcripts
+and research notes stay out of version control. Nothing for a ministry's own
+programs is built until a real ministry names a recent job that somebody
+watched (D7). This is specification publication, not implementation, legal
+clearance, provider approval, or activation.

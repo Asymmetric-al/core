@@ -1,8 +1,8 @@
 import { DATE_FORMATS } from "@asym/lib/import/cells";
 import { z } from "zod";
 
-import { LEFT_OUT_REASONS, PROPOSED_AS } from "./column-labels";
-import { renamedAnswer } from "./import-list-answer";
+import { COLUMN_MODES, LEFT_OUT_REASONS, PROPOSED_AS } from "./column-labels";
+import { discardAnswer, renamedAnswer } from "./import-list-answer";
 
 export { matchesSourceLabel } from "./source-names";
 
@@ -113,6 +113,7 @@ const columnRulesSchema = z.object({
 });
 
 const mappingSchema = z.object({
+  offer: z.object({ id: z.guid(), version: row }).optional(),
   version: row.optional(),
   hasEdits: z.boolean().optional(),
   headerRow: row,
@@ -219,6 +220,7 @@ export const importAnswer = z.object({
   startedBy: z.string(),
   history: z.array(
     z.object({
+      revision: row,
       who: z.string(),
       did: z.string(),
       when: z.string(),
@@ -267,9 +269,25 @@ export const importAnswer = z.object({
       reason: z.string(),
     }),
   ),
+  columnModes: z
+    .array(
+      z.object({
+        column: row,
+        header: z.string().nullable(),
+        label: z.string(),
+        mode: z.enum(COLUMN_MODES),
+        modes: z.array(z.enum(COLUMN_MODES)).optional(),
+        mayChoose: z.boolean(),
+        changes: z.string().nullable().optional(),
+        note: z.string().nullable(),
+      }),
+    )
+    .optional(),
   notWritten: z.array(z.object({ field: z.string(), happened: z.string() })),
   cannotConfirm: adviceSchema.nullable(),
   confirmNote: z.string().nullable(),
+  discard: discardAnswer.optional(),
+  mayDiscard: z.boolean().optional(),
   renamed: renamedAnswer,
   rename: z.object({ version: count }).nullable().optional(),
   summary: z
@@ -277,6 +295,11 @@ export const importAnswer = z.object({
     .optional(),
   finishedAt: z.string().nullable().optional(),
   reversalDeadline: z.string().nullable().optional(),
+  reviewDeadline: z.string().nullable().optional(),
+  reviewEnded: z.boolean().optional(),
+  notReviewedInTime: count.optional(),
+  leftOutInReview: count.optional(),
+  reviewsHeld: z.literal(true).optional(),
   outcomes: z.object({
     written: count,
     notWritten: count,
@@ -296,7 +319,13 @@ export const importAnswer = z.object({
     )
     .nullable(),
   readingChanged: z.boolean().optional(),
+  valuesChanged: z
+    .array(
+      z.object({ column: row, label: z.string(), before: count, now: count }),
+    )
+    .optional(),
   confirm: z.string().nullable(),
+  confirmWarns: z.boolean().optional(),
   confirmUnchecked: z.boolean(),
   accessEnds: z.string().nullable(),
   notice: z.string().nullable(),
@@ -313,6 +342,7 @@ export const importAnswer = z.object({
     .nullable(),
   prepared: z
     .object({
+      hasValueChoices: z.literal(true).optional(),
       maySeeFileName: z.boolean().optional(),
       file: fileSchema.nullable(),
       mapping: mappingSchema.nullable(),
@@ -399,6 +429,52 @@ const rowChanges = z
   )
   .nullable();
 
+export const valuesAnswer = z.object({
+  revision: row,
+  label: z.string(),
+  options: z.array(z.object({ id: z.string(), label: z.string() })),
+  values: z.array(
+    z.object({
+      row,
+      rows: row,
+      source: z.string(),
+      spellings: z.array(z.string()),
+      otherSpellings: z.int().nonnegative(),
+      decided: z.boolean(),
+      optionId: z.string().nullable(),
+    }),
+  ),
+  nextAfterRow: row.nullable(),
+});
+
+export type ValuesAnswer = z.output<typeof valuesAnswer>;
+
+const cellSchema = z.object({
+  column: row,
+  label: z.string(),
+  value: z.string(),
+});
+
+export const heldRowsAnswer = z.object({
+  rows: z.array(
+    z.object({
+      row,
+      cells: z.array(cellSchema),
+      person: z.object({
+        label: z.string(),
+        now: z.array(
+          z.object({ label: z.string(), value: z.string().nullable() }),
+        ),
+        note: z.string().optional(),
+      }),
+    }),
+  ),
+  nextAfterRow: count.nullable(),
+  valuesHidden: z.literal(true).optional(),
+});
+
+export type HeldRowsAnswer = z.output<typeof heldRowsAnswer>;
+
 export const rowsAnswer = z.object({
   cellsWithheld: z.literal(true).optional(),
   hidden: z.boolean(),
@@ -406,9 +482,7 @@ export const rowsAnswer = z.object({
     z.object({
       row,
       group: groupSchema,
-      cells: z
-        .array(z.object({ column: row, label: z.string(), value: z.string() }))
-        .nullable(),
+      cells: z.array(cellSchema).nullable(),
       excluded: z.boolean().optional(),
       repairs: z
         .array(

@@ -1,4 +1,4 @@
-import type { ListedKind } from "./import-list-answer";
+import type { DiscardNotice, ListedKind } from "./import-list-answer";
 import {
   GROUP_WORDS,
   KIND_WORDS,
@@ -51,6 +51,7 @@ export const LIST_WORDS = {
   rows: "Rows",
   outcomes: "Outcome counts",
   reversalDeadline: "Reversal deadline",
+  neverCounted: "Not counted",
   notCounted: "Not counted yet",
   noOutcomes: "None yet",
   deadlineNotSet: "Not set yet",
@@ -135,6 +136,84 @@ const formatIn = (
 
 export const momentIn = (moment: string, timeZone: string): string =>
   formatIn(moment, timeZone, { ...DAY, ...CLOCK, timeZoneName: "long" });
+
+const DAY_MS = 86_400_000;
+
+function localDay(instant: Date, zone: string): number {
+  const calendar = new Intl.DateTimeFormat("en-GB", {
+    timeZone: zoneOf(zone),
+    day: "numeric",
+    month: "numeric",
+    year: "numeric",
+  });
+
+  const parts = calendar.formatToParts(instant);
+
+  const part = (key: "day" | "month" | "year") =>
+    Number(parts.find(({ type }) => type === key)?.value);
+
+  return Date.UTC(part("year"), part("month") - 1, part("day")) / DAY_MS;
+}
+
+function relativeDiscard(due: Date, now: Date, zone: string): string {
+  if (due <= now) {
+    return "due now";
+  }
+
+  const days = localDay(due, zone) - localDay(now, zone);
+
+  if (days === 0) {
+    return "today";
+  }
+
+  return days === 1 ? "tomorrow" : `in ${days} days`;
+}
+
+export function discardOf(
+  row: {
+    readonly discard_at?: string | null;
+    readonly discarded_at?: string | null;
+    readonly expired?: boolean;
+    readonly row_count?: number | null;
+  },
+  timeZone: string,
+  now: Date,
+): DiscardNotice {
+  if (row.discarded_at) {
+    return {
+      state: row.expired ? "expired" : "manual",
+      when: momentIn(row.discarded_at, timeZone),
+      relative: null,
+      rows: row.row_count ?? null,
+    };
+  }
+
+  if (!row.discard_at) {
+    return null;
+  }
+
+  const due = new Date(row.discard_at);
+
+  if (
+    !Number.isFinite(due.getTime()) ||
+    due.getTime() - now.getTime() > 7 * DAY_MS
+  ) {
+    return null;
+  }
+
+  return {
+    state: "due",
+    when: momentIn(row.discard_at, timeZone),
+    relative: relativeDiscard(due, now, timeZone),
+    rows: null,
+  };
+}
+
+export function discardDate(notice: NonNullable<DiscardNotice>): string {
+  return notice.state === "due"
+    ? `Discard date: ${notice.when} (${notice.relative})`
+    : `Discarded on ${notice.when}`;
+}
 
 export const changedWhen = (
   moment: string,

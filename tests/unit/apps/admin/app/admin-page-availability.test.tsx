@@ -32,6 +32,7 @@ function signInAs({ role, capabilities }: Workspace) {
 
 const NO_AGENTS = {
   canConnect: false,
+  programAddress: null,
   rightsToGive: [],
   agents: [],
   next: null,

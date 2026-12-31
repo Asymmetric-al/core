@@ -27,6 +27,7 @@ import { readBrowserSessionSignal } from "../../../../packages/database/document
 import { stubSupabasePublicEnv } from "../../helpers/supabase-public-env";
 import { browserSessionCookiePolicy } from "../../../../packages/database/session-cookie";
 import { clearClipboardReset, setBrowserCookie } from "./clear-clipboard-reset";
+import { observeDocumentLoads } from "../../apps/donor/donor-policy-navigation-fixture";
 
 const router = {
   bfcacheId: "auth-screen",
@@ -210,7 +211,10 @@ describe("a change of person or organization runs the session-change cleanups wh
   });
 
   it("runs them when a new password is saved, before the page moves on", async () => {
-    watchCleanups();
+    const { loadDocument } = observeDocumentLoads();
+    unregister = registerSessionChangeCleanup(() => {
+      navigationsAtCleanup.push(loadDocument.mock.calls.length);
+    });
     render(
       <ResetPasswordScreen
         appId="admin"
@@ -224,7 +228,7 @@ describe("a change of person or organization runs the session-change cleanups wh
       target: { value: "long enough phrase" },
     });
     fireEvent.click(screen.getByRole("button", { name: "Save new password" }));
-    await waitFor(() => expect(router.replace).toHaveBeenCalledWith("/"));
+    await waitFor(() => expect(loadDocument).toHaveBeenCalledOnce());
     expect(navigationsAtCleanup).toEqual([0]);
   });
 

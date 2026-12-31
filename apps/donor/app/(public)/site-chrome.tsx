@@ -1,10 +1,12 @@
 import { readPublicSite } from "@asym/api/cms/public";
 import { isCoreName } from "@asym/auth/core-names";
+import { donorAccountAddress } from "@asym/auth/donor-account-zone";
 import {
   isPublicReleaseAdmissionOn,
   verifySiteChromeProof,
 } from "@asym/auth/release-admission";
 import {
+  ACCOUNT_TENANT_HEADER,
   NAME_GENERATION_HEADER,
   PATHNAME_HEADER,
   SITE_CHROME_STAMP_HEADER,
@@ -15,6 +17,7 @@ import { pageMetadata } from "@asym/lib/seo";
 import { FooterBrand, FooterCredit } from "@asym/ui/components/public/footer";
 import {
   Navbar,
+  NavbarClient,
   SiteFooterBrandSlot,
   SiteFooterCreditSlot,
   SiteNavbar,
@@ -23,10 +26,18 @@ import {
 import { headers } from "next/headers";
 import { cache } from "react";
 
+import { portalHref } from "./website-portal-link";
+
 import type { PublicSite } from "@asym/api/cms/public";
 import type { Metadata } from "next";
 
-import { CORE_DEFAULT_METADATA } from "@/lib/core-metadata";
+import { addressName } from "@/lib/address-name";
+import {
+  CORE_DEFAULT_METADATA,
+  NO_APP_ICON,
+  organizationMetadata,
+} from "@/lib/brand-metadata";
+import { initials } from "@/lib/donor-display";
 import {
   isProxySkippedPath,
   CANONICAL_ID,
@@ -36,6 +47,7 @@ import {
 
 type ServedSite =
   | { kind: "core" }
+  | { kind: "account"; organization: string }
   | { kind: "organization"; host: string; site: PublicSite | null };
 
 export function createSiteChrome(verify: typeof verifySiteChromeProof) {
@@ -43,7 +55,30 @@ export function createSiteChrome(verify: typeof verifySiteChromeProof) {
     const requestHeaders = await headers();
     const host = publicRequestHost(requestHeaders);
 
-    if (!host || isCoreName(host)) {
+    if (!host) {
+      return { kind: "core" };
+    }
+
+    const address = donorAccountAddress(host);
+
+    if (address.kind !== "outside") {
+      const tenantId = requestHeaders.get(ACCOUNT_TENANT_HEADER);
+
+      if (
+        address.kind !== "label" ||
+        !tenantId ||
+        !CANONICAL_ID.test(tenantId)
+      ) {
+        return { kind: "organization", host, site: null };
+      }
+
+      return {
+        kind: "account",
+        organization: await addressName(host, tenantId),
+      };
+    }
+
+    if (isCoreName(host)) {
       return { kind: "core" };
     }
 
@@ -86,11 +121,23 @@ export function createSiteChrome(verify: typeof verifySiteChromeProof) {
   async function SiteHeader() {
     const served = await servedSite();
 
-    return served.kind === "core" ? (
-      <Navbar />
-    ) : (
-      <SiteNavbar site={served.site} />
-    );
+    if (served.kind === "core") {
+      return <Navbar />;
+    }
+
+    if (served.kind === "account") {
+      const portal = await portalHref();
+
+      return (
+        <NavbarClient
+          siteName={served.organization}
+          shortName={initials(served.organization)}
+          {...(portal !== null && { homeHref: portal })}
+        />
+      );
+    }
+
+    return <SiteNavbar site={served.site} />;
   }
 
   async function SiteFooterBrand() {
@@ -99,6 +146,15 @@ export function createSiteChrome(verify: typeof verifySiteChromeProof) {
     if (served.kind === "core") {
       return (
         <FooterBrand name={siteConfig.name} shortName={siteConfig.shortName} />
+      );
+    }
+
+    if (served.kind === "account") {
+      return (
+        <FooterBrand
+          name={served.organization}
+          shortName={initials(served.organization)}
+        />
       );
     }
 
@@ -117,6 +173,10 @@ export async function SiteFooterCredit() {
 
   if (served.kind === "core") {
     return <FooterCredit />;
+  }
+
+  if (served.kind === "account") {
+    return null;
   }
 
   return (
@@ -173,6 +233,10 @@ export async function publicLayoutMetadata(): Promise<Metadata> {
     return CORE_DEFAULT_METADATA;
   }
 
+  if (served.kind === "account") {
+    return organizationMetadata(served.organization);
+  }
+
   const siteName = served.site?.name ?? null;
   const openGraph: NonNullable<Metadata["openGraph"]> = { type: "website" };
 
@@ -181,6 +245,7 @@ export async function publicLayoutMetadata(): Promise<Metadata> {
   }
 
   const metadata: Metadata = {
+    ...NO_APP_ICON,
     title: {
       default: siteName ?? "Page",
       template: "%s",
@@ -211,9 +276,17 @@ export async function publicLeafMetadata(
     };
   }
 
-  const title = extractBaseTitle(base.title);
+  const pageTitle = extractBaseTitle(base.title);
   const description = base.description ?? undefined;
-  const siteName = served.site?.name ?? null;
+  let title = pageTitle;
+  let siteName: string | null;
+
+  if (served.kind === "account") {
+    title = `${pageTitle} | ${served.organization}`;
+    siteName = served.organization;
+  } else {
+    siteName = served.site?.name ?? null;
+  }
 
   const openGraph: NonNullable<Metadata["openGraph"]> = {
     type: "website",

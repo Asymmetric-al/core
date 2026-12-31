@@ -254,6 +254,27 @@ specific anonymous metadata or card. No public response may expose an original
 filename or source metadata, and no provider submission, crawl, index, rank,
 cache, share, refresh, or removal result is guaranteed by this local proof.
 
+### Preparing forms in a draft
+
+Open **Forms**, choose the website and save a General inquiry or Resource
+request. Add a **Form** section on a draft page of that website, select the
+form and open the saved preview. Try it with made-up answers. The browser
+checks them locally and sends nothing. Review lists the pages using the form.
+Remove it from those pages before deleting it. After first use its purpose
+stays fixed, even if the section is later removed.
+
+A page containing a form cannot go live, including after restoring a version
+or when publishing with a menu. Remove the section and save to publish the
+rest. The current live page and menu stay in place. There is no public
+submission endpoint or answer store. Delivery still needs verified addresses
+(#1383), email (#1384) or Support Hub (#1385), and a released copy of the
+exact wording and purpose version.
+
+Apply the additive Payload migration before enabling the editor. Only roll
+alongside a version that rejects unknown sections on both save and publish.
+The migration refuses rollback if forms or placements remain, including in
+page history. Roll forward in that case.
+
 ### Phase 22 D16 public-page writing-assistance note
 
 Do not add provider SDK calls, credentials, prompts, hidden context retrieval,

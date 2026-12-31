@@ -12,6 +12,8 @@ export const SUSPENDED = "00000000-0000-4000-8000-0000000000a1";
 export const OTHER_SUSPENDED = "00000000-0000-4000-8000-0000000000a2";
 export const ACTIVE = "00000000-0000-4000-8000-0000000000b1";
 
+export const ADDRESS_ORGANIZATION = "Hope Mission";
+
 const STATUS = new Map([
   [SUSPENDED, "suspended"],
   [OTHER_SUSPENDED, "suspended"],
@@ -116,6 +118,19 @@ export function suspendedOrganizationPages() {
     reads.push(path);
 
     if (
+      url.origin === API &&
+      path === "POST /rest/v1/rpc/resolve_donor_account_name" &&
+      visitor.accountTenantId
+    ) {
+      return Response.json([
+        {
+          tenant_id: visitor.accountTenantId,
+          display_name: ADDRESS_ORGANIZATION,
+        },
+      ]);
+    }
+
+    if (
       url.origin !== API ||
       request.headers.get("authorization") !== `Bearer ${TOKEN}`
     ) {
@@ -173,6 +188,27 @@ export function suspendedOrganizationPages() {
         .parse(await request.json());
 
       return resolveCommandAssignment(visitor, tenantId);
+    }
+
+    if (path === "GET /rest/v1/profiles") {
+      return Response.json({ id: "00000000-0000-4000-8000-0000000000d9" });
+    }
+
+    if (path === "POST /rest/v1/rpc/caller_is_platform_operator") {
+      return Response.json(false);
+    }
+
+    if (path === "POST /rest/v1/rpc/caller_has_donor_history_at") {
+      const { p_tenant_id: tenantId } = z
+        .strictObject({ p_tenant_id: z.string() })
+        .parse(await request.json());
+
+      return Response.json(
+        visitor.rows.some(
+          (row) =>
+            row.tenantId === tenantId && row.role === "donor" && row.revoked,
+        ),
+      );
     }
 
     unexpected.push(path);
