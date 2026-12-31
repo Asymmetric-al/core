@@ -449,7 +449,7 @@ export function peopleIn(
     .map((staged) => ({
       person: staged.planned === "new" ? undefined : staged.record_id,
       email:
-        staged.role === "shares" && staged.basis !== "in_asym"
+        staged.addressState === "shares" && staged.basis !== "in_asym"
           ? undefined
           : addressIn(staged, emails),
       source: bindsSource ? (staged.source_id ?? undefined) : undefined,
@@ -595,7 +595,7 @@ export function decide(
       Object.assign(staged, option);
     }
 
-    staged.role = undefined;
+    staged.addressState = undefined;
     staged.basis = undefined;
     staged.seen = undefined;
     staged.decision = choice;
@@ -881,7 +881,7 @@ export function rowsOf(
     }
 
     if (args.p_reason_code === "same_address") {
-      return staged.role === "open";
+      return staged.addressState === "open";
     }
 
     return (args.p_reason_code ?? staged.reason_code) === staged.reason_code;
@@ -1000,7 +1000,10 @@ export function recordsOf(
         related.add(staged.related);
       }
 
-      if ((staged.role || staged.related !== undefined) && staged.addressKey) {
+      if (
+        (staged.addressState || staged.related !== undefined) &&
+        staged.addressKey
+      ) {
         addresses.add(staged.addressKey);
       }
 
@@ -1020,7 +1023,7 @@ export function recordsOf(
         if (
           staged.record_id &&
           (related.has(staged.content.ordinal) ||
-            (staged.role &&
+            (staged.addressState &&
               staged.addressKey &&
               addresses.has(staged.addressKey)))
         ) {
@@ -1067,7 +1070,7 @@ export function recordsOf(
 
       const linked = {
         related: staged.related !== undefined,
-        address_open: staged.role === "open",
+        address_open: staged.addressState === "open",
         set_records: peers(rows, staged).set_records,
       };
 

@@ -231,8 +231,8 @@ export function describeSameFile(
         }),
       ).resolves.toMatchObject({
         rows: [
-          { row: 2, sharedAddress: { role: "open" } },
-          { row: 3, sharedAddress: { role: "open" } },
+          { row: 2, sharedAddress: { state: "open" } },
+          { row: 3, sharedAddress: { state: "open" } },
         ],
       });
     });
@@ -331,9 +331,9 @@ export function describeSameFile(
       await checkRows(s, target(await readImport(s, id)));
       await expect(view("new", 2)).resolves.toMatchObject({
         rows: [
-          { sharedAddress: { role: "shares", holderRow: 4 } },
-          { sharedAddress: { role: "shares", holderRow: 4 } },
-          { sharedAddress: { role: "holds", yours: true } },
+          { sharedAddress: { state: "shares", holderRow: 4 } },
+          { sharedAddress: { state: "shares", holderRow: 4 } },
+          { sharedAddress: { state: "holds", yours: true } },
         ],
       });
     });
@@ -558,8 +558,8 @@ export function describeSameFile(
 
         expect(page).toMatchObject({
           rows: [
-            { sharedAddress: { role: "shares", holderRow: 3 } },
-            { sharedAddress: { role: "holds", evidence } },
+            { sharedAddress: { state: "shares", holderRow: 3 } },
+            { sharedAddress: { state: "holds", evidence } },
           ],
         });
 
@@ -600,8 +600,8 @@ export function describeSameFile(
         }),
       ).resolves.toMatchObject({
         rows: [
-          { sharedAddress: { role: "shares", holderRow: 3 } },
-          { sharedAddress: { role: "holds" } },
+          { sharedAddress: { state: "shares", holderRow: 3 } },
+          { sharedAddress: { state: "holds" } },
         ],
       });
     });

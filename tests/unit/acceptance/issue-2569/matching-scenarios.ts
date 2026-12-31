@@ -708,7 +708,7 @@ export function describeMatching(
 
       it.each(["open", "shares", "holds"])(
         "can choose a different match while the shared address is %s",
-        async (role) => {
+        async (state) => {
           const { s, known } = opened();
           const first = known.add("Ana", "ana@example.org");
           const second = known.add("Ben", "ben@example.org");
@@ -743,14 +743,14 @@ export function describeMatching(
 
           await decide(s, id, 2, "use_match", null, first);
           const asked = await firstRow();
-          expect(asked?.sharedAddress?.role).toBe("open");
+          expect(asked?.sharedAddress?.state).toBe("open");
 
-          if (role !== "open") {
+          if (state !== "open") {
             await expect(
               s.commands.decideHolder(s.caller(), {
                 importId: id,
                 planRevision: 1,
-                row: role === "holds" ? 2 : 3,
+                row: state === "holds" ? 2 : 3,
                 seenAddress: asked?.sharedAddress?.seen,
                 keepsAddress: true,
                 operationId: randomUUID(),
@@ -759,7 +759,7 @@ export function describeMatching(
           }
 
           const before = await firstRow();
-          expect(before?.sharedAddress?.role).toBe(role);
+          expect(before?.sharedAddress?.state).toBe(state);
           const seen = before?.decision?.id ?? null;
           await decide(s, id, 2, "use_match", seen, second);
           const after = await firstRow();

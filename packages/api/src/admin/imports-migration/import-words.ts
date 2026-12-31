@@ -1715,12 +1715,12 @@ export const relatedCount = (rows: number) =>
 
 export function sharingWords(
   row: number,
-  role: string,
+  state: string,
   first: number[],
   rows: number,
   holder: number | null,
 ) {
-  if (role === "shares") {
+  if (state === "shares") {
     return holder === null
       ? SHARED_ADDRESS_WORDS.in_asym
       : `Comes in without the email address. Row ${holder} keeps it.`;
@@ -1728,7 +1728,7 @@ export function sharingWords(
 
   const other = first.find((n) => n !== row);
 
-  if (role === "holds") {
+  if (state === "holds") {
     return `Keeps the email address shared with row ${other}.`;
   }
 

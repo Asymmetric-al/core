@@ -842,13 +842,13 @@ function jobLinks({ leftOut, outcomes }: Stored, plan: Plan, number: number) {
   const email = leftOut.has("email");
 
   const holder = [...plan.rows.values()].find(
-    (item) => item.addressKey === r.addressKey && item.role === "holds",
+    (item) => item.addressKey === r.addressKey && item.addressState === "holds",
   );
 
   const address =
-    !email && r.role && holder
+    !email && r.addressState && holder
       ? {
-          keeps: r.role === "holds",
+          keeps: r.addressState === "holds",
           holder: {
             row: holder.content.ordinal,
             record_id: holder.planned === "new" ? null : holder.record_id,
@@ -3256,7 +3256,7 @@ export function memoryWorld(
           ((happened !== "added" &&
             !(
               ["filled_in", "kept"].includes(happened) &&
-              plan.rows.get(number)?.role === "shares"
+              plan.rows.get(number)?.addressState === "shares"
             )) ||
             leftOut.join(",") !== "email"),
       ) ||

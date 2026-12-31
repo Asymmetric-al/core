@@ -400,7 +400,7 @@ $f$;
 -- Writes only rows that change, and with p_touch the first row of each set, so that its address_revision moves.
 CREATE OR REPLACE FUNCTION tenant_guard.set_address_roles(p_tenant uuid, p_env text, p_import uuid, p_plan integer, p_keys text[], p_revision integer, p_touch boolean)
  RETURNS integer LANGUAGE sql SET search_path TO '' SET jit TO 'off' SET plan_cache_mode TO 'force_generic_plan' SET enable_sort TO 'on' AS $f$
-  WITH persons AS (
+  WITH claimants AS (
     SELECT p.*, pg_catalog.dense_rank() OVER (PARTITION BY p.address_key ORDER BY p.person) AS rank,
            ARRAY[coalesce(pg_catalog.bool_or('source' = ANY (p.claims)) OVER same, false),
                  coalesce(pg_catalog.bool_or('legacy_payer' = ANY (p.claims)) OVER same, false),
@@ -413,7 +413,7 @@ CREATE OR REPLACE FUNCTION tenant_guard.set_address_roles(p_tenant uuid, p_env t
            pg_catalog.bool_or(p.in_asym) FILTER (WHERE p.person IS NOT NULL) OVER whole AS taken,
            pg_catalog.min(p.row_number) FILTER (WHERE p.person IS NOT NULL) OVER whole AS first_row,
            pg_catalog.first_value(p.person) OVER best AS holder, pg_catalog.first_value(p.proof) OVER best AS proof_1
-      FROM persons AS p
+      FROM claimants AS p
     WINDOW whole AS (PARTITION BY p.address_key),
            best AS (PARTITION BY p.address_key ORDER BY p.person IS NULL, p.proof DESC, p.person)
   ), proved AS (
@@ -2043,7 +2043,7 @@ BEGIN
                       ORDER BY m.row_number LIMIT 1) = page.household_key, false)) END,
                  'address', CASE WHEN page.address_role IS NOT NULL THEN (
                    SELECT pg_catalog.jsonb_build_object(
-                     'role', page.address_role, 'basis', page.address_basis, 'seen', pg_catalog.max(a.address_revision),
+                     'state', page.address_role, 'basis', page.address_basis, 'seen', pg_catalog.max(a.address_revision),
                      'rows', pg_catalog.count(*), 'first_rows', (pg_catalog.array_agg(a.row_number ORDER BY a.row_number))[1:10],
                      'first_groups', (pg_catalog.array_agg(a.planned ORDER BY a.row_number))[1:10],
                      'holder_row', pg_catalog.min(a.row_number) FILTER (WHERE a.address_role = 'holds'),

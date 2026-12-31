@@ -36,7 +36,7 @@ const cellsSchema = z.array(
 const reviewRowSchema = matchSchema.extend({
   address: z
     .object({
-      role: z.enum(["open", "holds", "shares"]),
+      state: z.enum(["open", "holds", "shares"]),
       basis: z
         .enum(["source", "legacy_payer", "source_primary", "chosen", "in_asym"])
         .nullable(),
