@@ -2054,12 +2054,16 @@ describe.skipIf(!ADMIN_URL)(
         const heldByA = await inboundEmail(A, "available");
         const heldByB = await inboundEmail(A, "available");
 
+        await db.query("SET LOCAL session_replication_role = replica");
+
         await db.query(
           `INSERT INTO public.support_inbound_routing_reviews
              (tenant_id, inbound_email_id, reason)
            VALUES ($1, $3, 'no_route'), ($2, $4, 'no_route')`,
           [A, B, heldByA, heldByB],
         );
+
+        await db.query("SET LOCAL session_replication_role = origin");
 
         const runs = [
           ["A's saga", "donation_saga_outbox", own.saga],

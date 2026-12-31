@@ -22,23 +22,38 @@ import {
   waitForOneDay,
 } from "./foreign-id-arguments";
 import {
-  executableBy,
+  executableCatalog,
   foreignCalls,
   ghostOf,
   openSweep,
   uniqueValuesOf,
   withCaller,
 } from "./foreign-id-sweep";
+import {
+  WORKER_ANSWER_DIFF_ONLY_CEILING,
+  WORKER_UNREACHED_OWN_CALLS,
+  anchorOf,
+  emptyWorkerRows,
+  prepareWorkerRows,
+  staleWorkerEntries,
+  sweepServiceWorkers,
+  sweptWorkerRoutines,
+  unexpectedCrossOrganizationArguments,
+  unknownWorkerJsonParameters,
+  unmappedWorkerParameters,
+  workerSetupGuidance,
+} from "./foreign-id-workers";
 
 import type { Parameter } from "./foreign-id-arguments";
 import type { Organization } from "./foreign-id-organizations";
 import type {
   CallerKind,
-  Outcome,
   ForeignCall,
+  Outcome,
   Sweep,
   SweptRoutine,
 } from "./foreign-id-sweep";
+import type { WorkerRoutine } from "./foreign-id-workers";
 
 const CALLERS = [
   "staff",
@@ -333,11 +348,10 @@ describe.skipIf(!ADMIN_URL).each(PARTS)(
         await db.connect();
         await db.query("BEGIN");
         sweep = await openSweep(db);
-        const authenticated = await executableBy(db, "authenticated");
-        const anon = await executableBy(db, "anon");
-        all = [...authenticated, ...anon];
-        signedIn = authenticated.filter(inPart);
-        anonymous = anon.filter(inPart);
+        const catalog = await executableCatalog(db);
+        all = [...catalog.signedIn, ...catalog.anonymous];
+        signedIn = catalog.signedIn.filter(inPart);
+        anonymous = catalog.anonymous.filter(inPart);
 
         for (const kind of CALLERS) {
           await callWithOwnRows(kind);
@@ -460,6 +474,156 @@ describe.skipIf(!ADMIN_URL).each(PARTS)(
         expect(
           listedEntries(includes).filter((entry) => !exercised.has(entry)),
         ).toEqual([]);
+      });
+    });
+  },
+);
+
+describe.skipIf(!ADMIN_URL)(
+  "no service-role worker function answers or acts on another organization's IDs",
+  () => {
+    let copy: Awaited<ReturnType<typeof copyOfDatabase>> | undefined;
+    let db: Client;
+    let sweep: Sweep;
+    let serviceOnly: WorkerRoutine[];
+    let workers: Awaited<ReturnType<typeof sweepServiceWorkers>>;
+
+    beforeAll(
+      () => wait(waitForOneDay(Date.now(), SWEEP_TIMEOUT)),
+      SWEEP_TIMEOUT + 10_000,
+    );
+
+    describe("on a fresh copy of the database", () => {
+      beforeAll(async () => {
+        copy = await copyOfDatabase();
+        db = new Client({ connectionString: copy.url });
+        await db.connect();
+        await db.query("BEGIN");
+        sweep = await openSweep(db);
+        const catalog = await executableCatalog(db);
+        serviceOnly = catalog.serviceOnly;
+        await prepareWorkerRows(sweep);
+        workers = await sweepServiceWorkers(sweep, serviceOnly);
+      }, SWEEP_TIMEOUT);
+
+      afterAll(async () => {
+        try {
+          await db?.end();
+        } finally {
+          await copy?.drop();
+        }
+      });
+
+      it("knows every service-role worker argument, anchor, and cross-organization exception without stale entries", () => {
+        const { north, south } = sweep.organizations;
+        const swept = sweptWorkerRoutines(serviceOnly);
+        const stale = staleWorkerEntries(serviceOnly);
+
+        const unmappedIds = swept.flatMap((routine) =>
+          unmappedWorkerParameters(routine).map(
+            ({ name }) => `${routine.signature} ${name}`,
+          ),
+        );
+
+        const unknownJson = swept.flatMap((routine) =>
+          unknownWorkerJsonParameters(routine).map(
+            ({ name }) => `${routine.signature} ${name}`,
+          ),
+        );
+
+        const missingAnchors = swept
+          .filter((routine) => anchorOf(routine) === null)
+          .map(({ signature }) => signature);
+
+        const missingValues = [north, south].flatMap((organization) => [
+          ...new Set(
+            swept.flatMap((routine) => emptyWorkerRows(routine, organization)),
+          ),
+        ]);
+
+        const crossOrgArgumentViolations =
+          unexpectedCrossOrganizationArguments(serviceOnly);
+
+        const guidance = workerSetupGuidance({
+          unmappedIds,
+          unknownJson,
+          missingAnchors,
+          emptyRows: missingValues,
+          crossOrgArgumentViolations,
+          staleEntries: Object.values(stale).flat(),
+          unexercisedWrites: workers.unexercisedWrites,
+        });
+
+        expect(
+          {
+            "worker ID arguments with no table": unmappedIds,
+            "worker JSON arguments with no mapping": unknownJson,
+            "worker functions with no anchor": missingAnchors,
+            "worker values missing from a seeded row": missingValues,
+            "CROSS_ORGANIZATION_BY_DESIGN entries taking unexpected ID or organization arguments":
+              crossOrgArgumentViolations,
+            ...stale,
+            "WORKER_WRITES_BY_DESIGN entries no longer exercised":
+              workers.unexercisedWrites,
+          },
+          guidance || undefined,
+        ).toEqual({
+          "worker ID arguments with no table": [],
+          "worker JSON arguments with no mapping": [],
+          "worker functions with no anchor": [],
+          "worker values missing from a seeded row": [],
+          "CROSS_ORGANIZATION_BY_DESIGN entries taking unexpected ID or organization arguments":
+            [],
+          "CROSS_ORGANIZATION_BY_DESIGN entries no longer present": [],
+          "DOCUMENTED_PRE_ANCHOR_WORKERS entries no longer present": [],
+          "TENANT_ANCHORED_WORKERS entries no longer swept": [],
+          "swept workers anchored on an organization parameter without a TENANT_ANCHORED_WORKERS caller entry":
+            [],
+          "WORKER_ANCHOR_OVERRIDES entries no longer swept": [],
+          "WORKER_NAMED_ROW entries no longer used": [],
+          "WORKER_JSON_ANCHOR entries no longer used": [],
+          "WORKER_JSON_ARGUMENTS entries no longer used": [],
+          "WORKER_CALL_SETUP entries no longer swept": [],
+          "WORKER_WRITES_BY_DESIGN entries no longer exercised": [],
+        });
+      });
+
+      it("reaches the organization's own rows with every service-role worker that WORKER_UNREACHED_OWN_CALLS does not list", () => {
+        const swept = new Set(
+          sweptWorkerRoutines(serviceOnly).map(({ signature }) => signature),
+        );
+
+        const listed = [...WORKER_UNREACHED_OWN_CALLS.keys()];
+
+        process.stdout.write(
+          `worker sweep own reach: ${workers.ownReached.size}/${swept.size} reached (${workers.ownReachedByEffect.size} wrote or returned own rows, ${workers.ownReachedByAnswerDiff.size} answer-diff only, ceiling ${WORKER_ANSWER_DIFF_ONLY_CEILING}), ${listed.length} unreached\n`,
+        );
+
+        expect({
+          "reach no own rows and are not listed": [...swept].filter(
+            (signature) =>
+              !workers.ownReached.has(signature) &&
+              !WORKER_UNREACHED_OWN_CALLS.has(signature),
+          ),
+          "are listed and now reach own rows": listed.filter((signature) =>
+            workers.ownReached.has(signature),
+          ),
+          "are listed and no longer swept": listed.filter(
+            (signature) => !swept.has(signature),
+          ),
+        }).toEqual({
+          "reach no own rows and are not listed": [],
+          "are listed and now reach own rows": [],
+          "are listed and no longer swept": [],
+        });
+        expect(
+          workers.ownReachedByAnswerDiff.size,
+          `answer-diff-only reached count (${workers.ownReachedByAnswerDiff.size}) exceeded ceiling (${WORKER_ANSWER_DIFF_ONLY_CEILING})`,
+        ).toBeLessThanOrEqual(WORKER_ANSWER_DIFF_ONLY_CEILING);
+      });
+
+      it("gives a service-role worker nothing of another organization's, and changes nothing on a missing or unknown anchor", () => {
+        expect(workers.findings).toEqual([]);
       });
     });
   },
