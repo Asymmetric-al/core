@@ -505,8 +505,10 @@ The lint stage runs the parts of `bun run lint` on what the push changed:
   `git merge-base origin/develop HEAD` names; on GitHub, the pull request's own
   base branch takes the place of `develop`. Turborepo refuses to work with the
   branch name when a pull request below this one merged and left two merge
-  bases. A workspace that equals the named commit, with everything it depends
-  on, is left out, because `develop` has already checked it;
+  bases. A workspace that equals the named commit, with the workspaces it
+  depends on, is left out. That commit can belong to the branch below, so this
+  does not prove that the workspace is sound. The merge queue typechecks
+  everything;
 - the UI bridge (`bun run lint:ui <workspaces>`) in each UI workspace whose
   code, stylesheets or `components.json` changed, and in all five when
   `packages/ui` changed.
