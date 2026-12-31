@@ -695,7 +695,11 @@ describe.skipIf(!ADMIN_URL)(
           actorId: world.personOf(world.A),
         },
       });
-      expect(JSON.stringify(row)).not.toMatch(/Bangkok|csv|aaaa/u);
+
+      const kept = JSON.stringify(row);
+
+      expect(kept).not.toMatch(/Bangkok|csv/u);
+      expect(kept).not.toContain(DIGEST);
 
       await expect(
         ask(member, "finish_data_import_upload", { ...session, ...sealed }),

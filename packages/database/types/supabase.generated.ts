@@ -14914,6 +14914,8 @@ export type Database = {
           referenced_fund_ids: string[];
           referenced_page_paths: string[];
           referenced_worker_ids: string[];
+          request_fingerprint: string | null;
+          request_key: string | null;
           requested_by: string;
           requested_reach: string | null;
           resolved_reach: string;
@@ -14947,6 +14949,8 @@ export type Database = {
           referenced_fund_ids?: string[];
           referenced_page_paths?: string[];
           referenced_worker_ids?: string[];
+          request_fingerprint?: string | null;
+          request_key?: string | null;
           requested_by: string;
           requested_reach?: string | null;
           resolved_reach: string;
@@ -14979,6 +14983,8 @@ export type Database = {
           referenced_fund_ids?: string[];
           referenced_page_paths?: string[];
           referenced_worker_ids?: string[];
+          request_fingerprint?: string | null;
+          request_key?: string | null;
           requested_by?: string;
           requested_reach?: string | null;
           resolved_reach?: string;
@@ -25655,6 +25661,16 @@ export type Database = {
           worker_id: string;
         }[];
       };
+      read_site_publish_result: {
+        Args: {
+          p_request_fingerprint?: string | null;
+          p_request_key: string | null;
+          p_site_id: string | null;
+          p_tenant_id: string;
+          p_withdrawal?: boolean | null;
+        };
+        Returns: Json;
+      };
       read_tenant_domain_onboarding: {
         Args: { p_tenant_id: string };
         Returns: Json;
@@ -26431,6 +26447,8 @@ export type Database = {
       };
       request_site_publish: {
         Args: {
+          p_expected_navigation_release_id?: string | null;
+          p_expected_page_release_id?: string | null;
           p_fund_id: string | null;
           p_locale: string | null;
           p_ministry_assignment_id: string | null;
@@ -26449,6 +26467,8 @@ export type Database = {
           p_reach: string | null;
           p_referenced_fund_ids: string[] | null;
           p_referenced_worker_ids: string[] | null;
+          p_request_fingerprint?: string | null;
+          p_request_key?: string | null;
           p_site_id: string | null;
           p_subject_kind: string | null;
           p_tenant_id: string;

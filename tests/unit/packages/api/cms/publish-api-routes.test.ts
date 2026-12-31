@@ -224,6 +224,8 @@ describe("AL-2680 publish API routes & fulfilment", () => {
   });
 
   it("fulfilSitePublish maps SQLSTATE codes to 403, 400, 404, 409 and unknown failures to 503", async () => {
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+
     const cases: [string | undefined, number][] = [
       ["42501", 403],
       ["22023", 400],
@@ -238,7 +240,7 @@ describe("AL-2680 publish API routes & fulfilment", () => {
     for (const [code, expectedStatus] of cases) {
       mocks.adminRpc.mockResolvedValueOnce({
         data: null,
-        error: { code, message: `err-${code ?? "none"}` },
+        error: { code, message: "Private draft title", details: "Worker Name" },
       });
       await expect(
         fulfilSitePublish({
@@ -258,6 +260,14 @@ describe("AL-2680 publish API routes & fulfilment", () => {
       ).rejects.toMatchObject({ status: expectedStatus });
     }
 
+    expect(logged).toHaveBeenCalledWith(
+      "[cms.publish.fulfil] Request failed",
+      expect.objectContaining({ operation: "cms.publish.fulfil" }),
+    );
+    expect(JSON.stringify(logged.mock.calls)).not.toMatch(
+      /Private draft title|Worker Name/,
+    );
+    logged.mockRestore();
     vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", undefined);
     vi.resetModules();
 

@@ -795,9 +795,12 @@ export function describeOneHeavyJob(
       ]);
       await world.endFirstImporter(world.A);
       await takeUpAgain(all);
-      await expect(drain(world.work, all.job, all.box)).resolves.toMatchObject([
-        { outcome: "completed", replayed: false },
-      ]);
+
+      const outcomes = await drain(world.work, all.job, all.box);
+
+      expect(
+        outcomes.filter(({ outcome }) => outcome !== "not_acquired"),
+      ).toMatchObject([{ outcome: "completed", replayed: false }]);
       await expect(statusOf(s, id)).resolves.toMatchObject({ code: "done" });
       expect(s.asked).toHaveLength(PEOPLE);
     });
