@@ -8,9 +8,9 @@ import { MODE_NAMES } from "../../../../packages/api/src/admin/imports-migration
 import { DOMAIN } from "../shared/phase-30-sources";
 import { discoverProgramSuites } from "../../../../scripts/github/run-realstack-shard.mjs";
 
-const MIGRATION = "20270357366755_al2575_fill_or_ignore.sql";
+const MIGRATION = "20270357366750_al2575_fill_or_ignore.sql";
 
-const REPLACE_MIGRATION = "20270357366757_al2575_replace_values.sql";
+const REPLACE_MIGRATION = "20270357366752_al2575_replace_values.sql";
 
 const read = (file: string) => readFileSync(file, "utf-8");
 
