@@ -24,21 +24,20 @@ describe.skipIf(!ADMIN_URL)("AL-513 duplicate search", () => {
   const { db, rollback } = migrated();
 
   it("sets the nightly and staff time limits on the public commands", async () => {
-    const result = await db.query(`select proname, proconfig from pg_proc
+    const result = await db.query<{
+      proname: string;
+      proconfig: string[] | null;
+    }>(`select proname, proconfig from pg_proc
       where oid in ('public.scan_crm_duplicates(uuid,integer)'::regprocedure,
                     'public.scan_crm_duplicates_now(uuid,integer)'::regprocedure)
       order by proname`);
 
-    expect(result.rows).toEqual([
-      {
-        proname: "scan_crm_duplicates",
-        proconfig: expect.arrayContaining(["statement_timeout=60s"]),
-      },
-      {
-        proname: "scan_crm_duplicates_now",
-        proconfig: expect.arrayContaining(["statement_timeout=30s"]),
-      },
+    expect(result.rows.map((row) => row.proname)).toEqual([
+      "scan_crm_duplicates",
+      "scan_crm_duplicates_now",
     ]);
+    expect(result.rows[0]?.proconfig).toContain("statement_timeout=60s");
+    expect(result.rows[1]?.proconfig).toContain("statement_timeout=30s");
   });
 
   it.each([
@@ -164,7 +163,16 @@ describe.skipIf(!ADMIN_URL)("AL-513 duplicate search", () => {
         filed(0, 1),
       );
       const [pair] = await candidates(db, tenant);
-      expect([pair.a, pair.b].sort()).toEqual([a, b].sort());
+      expect(pair).toBeDefined();
+
+      if (!pair) {
+        return;
+      }
+
+      const sortPair = (ids: [string, string]) =>
+        ids.toSorted((left, right) => left.localeCompare(right));
+
+      expect(sortPair([pair.a, pair.b])).toEqual(sortPair([a, b]));
       expect(pair.signals).toEqual([
         "people_search",
         "same_phone",

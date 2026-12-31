@@ -476,7 +476,8 @@ describe.skipIf(!ADMIN_URL)(
       await expectRun([backup, "expect-restore"], 0);
       await expectRun(
         [backup, "replay", "--apply", "--older-backup"],
-        0,
+        1,
+        "Not complete.",
         "Applied again: 1\n",
         `monthly gift ${later.group}`,
       );
@@ -489,7 +490,11 @@ describe.skipIf(!ADMIN_URL)(
       }
 
       await restored.end();
-      await expectRun([backup, "write", "--take-over"], 0, "Written: 0");
+      await expectRun(
+        [backup, "write", "--take-over"],
+        "refused",
+        "has not applied generation",
+      );
     });
 
     it("names a stop whose subscription the provider has not ended", async () => {

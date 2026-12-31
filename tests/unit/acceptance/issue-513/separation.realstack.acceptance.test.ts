@@ -48,6 +48,75 @@ describe.skipIf(!ADMIN_URL)("AL-513 durable mailbox decisions", () => {
       ).resolves.toMatchObject({ rows: [{ separate_from: [holder] }] });
     }));
 
+  it("keeps separate_from nullable with no default and preserves pre-AL-513 retained mailbox decisions", () =>
+    rollback(async () => {
+      await expect(
+        db.query(
+          `select is_nullable, column_default
+             from information_schema.columns
+            where table_schema = 'public'
+              and table_name = 'crm_shared_mailboxes'
+              and column_name = 'separate_from'`,
+        ),
+      ).resolves.toMatchObject({
+        rows: [{ is_nullable: "YES", column_default: null }],
+      });
+
+      const tenant = await organization(db);
+      const holder = await addPerson(db, tenant, { ...person, email });
+      const firstSharer = await addPerson(db, tenant, person);
+      const secondSharer = await addPerson(db, tenant, person);
+
+      await db.query("set local session_replication_role = replica");
+
+      try {
+        await db.query(
+          `insert into public.crm_shared_mailboxes(tenant_id,party_id,email_normalized,identity,separate_from)
+           values ($1,$2,private.crm_email_key($4),$5,null),
+                  ($1,$3,private.crm_email_key($4),$6,null)`,
+          [
+            tenant,
+            firstSharer,
+            secondSharer,
+            email,
+            randomUUID(),
+            randomUUID(),
+          ],
+        );
+      } finally {
+        await db.query("set local session_replication_role = origin");
+      }
+
+      await due(db);
+      const id = await anchor(db, tenant);
+      await expect(scan(db, id)).resolves.toEqual(filed());
+
+      const thirdSharer = await addPerson(db, tenant, person);
+      await expect(
+        db.query(
+          `insert into public.crm_shared_mailboxes(tenant_id,party_id,email_normalized,identity)
+           values ($1,$2,private.crm_email_key($3),$4)
+           returning separate_from`,
+          [tenant, thirdSharer, email, randomUUID()],
+        ),
+      ).resolves.toMatchObject({
+        rows: [
+          {
+            separate_from: [holder, firstSharer, secondSharer].toSorted(
+              (left, right) => left.localeCompare(right),
+            ),
+          },
+        ],
+      });
+      await expect(scan(db, id)).resolves.toEqual(filed());
+
+      const holderSurvivor = await addPerson(db, tenant, person);
+      const sharerSurvivor = await addPerson(db, tenant, person);
+      await mergeInto(db, tenant, holder, holderSurvivor);
+      await mergeInto(db, tenant, firstSharer, sharerSurvivor);
+      await expect(scan(db, id)).resolves.toEqual(filed());
+    }));
+
   it("ignores supplied IDs and records all three decisions in one organization", () =>
     rollback(async () => {
       const tenant = await organization(db);

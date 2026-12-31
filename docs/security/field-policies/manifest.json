@@ -15228,7 +15228,7 @@
       },
       "separate_from": {
         "type": "uuid[]",
-        "nullable": false,
+        "nullable": true,
         "category": "internal",
         "mission_control": "---",
         "donor": "---",

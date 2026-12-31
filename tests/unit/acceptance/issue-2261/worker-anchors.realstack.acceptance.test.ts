@@ -64,7 +64,7 @@ const VALID_TARGET = {
   environment: "production",
   evalConfigRevision: "a".repeat(64),
   governanceStateVersion: 1,
-  migrationVersion: "20270357475020_al2261_worker_anchors",
+  migrationVersion: "20270357366737_al2261_worker_anchors",
   modelPolicyRevision: "b".repeat(64),
   policyVersion: 1,
   revision: "c".repeat(40),

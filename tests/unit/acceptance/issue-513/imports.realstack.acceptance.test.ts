@@ -48,7 +48,7 @@ describe.skipIf(!ADMIN_URL)("AL-513 imported people", () => {
     await db.query("set local role tenant_guard");
     await db.query("select tenant_guard.enter($1)", [tenant]);
 
-    const result = await db.query(
+    const result = await db.query<{ outcome: string | null }>(
       "select tenant_guard.archive_import_person($1,$2,n)->>'result' as outcome from generate_series(1,2) n",
       [tenant, batch],
     );
@@ -60,7 +60,19 @@ describe.skipIf(!ADMIN_URL)("AL-513 imported people", () => {
 
   const bindings = async (tenant: string) =>
     (
-      await db.query(
+      await db.query<{
+        archived_at: Date | null;
+        batch_id: string;
+        external_id: string;
+        kind: string;
+        party_id: string;
+        row_hash: string;
+        row_no: number;
+        source: string;
+        target_id: string;
+        tenant_id: string;
+        touched_at: Date | null;
+      }>(
         "select * from private.import_bindings where tenant_id=$1 order by source,row_no",
         [tenant],
       )

@@ -1104,6 +1104,61 @@ describe.skipIf(!ADMIN_URL)("AL-2898: a person and a program", () => {
         await expect(redeem(db, w, kept)).resolves.toMatchObject(issued);
       }));
 
+    it("stops agents in each restored organization before reopening, even when a later stop was lost", () =>
+      inTx(db, async () => {
+        const first = await asking(db);
+        const other = await asking(db);
+        const firstConnection = await connected(db, first);
+        const otherConnection = await connected(db, other);
+        const pending = await permitted(db, first);
+        await db.query("SAVEPOINT restore_point");
+        answerOf(await disconnect(db, first.ben, firstConnection.request));
+        answerOf(await stopAgent(db, other.ben, other.agent.id));
+        await expect(endOf(db, firstConnection.request)).resolves.toEqual(
+          endedBy("person"),
+        );
+        await expect(agentRow(db, other.agent.id)).resolves.toEqual(
+          stoppedBy("person"),
+        );
+
+        await db.query("ROLLBACK TO SAVEPOINT restore_point");
+        await expect(endOf(db, firstConnection.request)).resolves.toEqual(
+          LIVE_CONNECTION,
+        );
+        await expect(endOf(db, otherConnection.request)).resolves.toEqual(
+          LIVE_CONNECTION,
+        );
+
+        for (const [world, connection] of [
+          [first, firstConnection],
+          [other, otherConnection],
+        ] as const) {
+          await expect(endOf(db, connection.request)).resolves.toEqual(
+            LIVE_CONNECTION,
+          );
+          expect(
+            answerOf(await stopAll(db, world.ben, "Restored backup")),
+          ).toEqual({
+            stopped: 1,
+          });
+          await expect(agentRow(db, world.agent.id)).resolves.toEqual(
+            stoppedBy("person"),
+          );
+          expect(
+            answerOf(await listConnections(db, world.ben, world.agent.id)),
+          ).toMatchObject({
+            connections: [
+              { connection_id: connection.request, end_cause: "agent_person" },
+            ],
+          });
+          expect(answerOf(await stopAll(db, world.ben))).toEqual({
+            stopped: 0,
+          });
+        }
+
+        await expect(redeem(db, first, pending)).resolves.toEqual(credential);
+      }));
+
     it("stops every agent of the organization and lets administrators begin again", () =>
       inTx(db, async () => {
         const w = await asking(db);
