@@ -2,6 +2,7 @@ import type {
   ContributionSourceSurface,
   PostedChangeEffect,
 } from "@asym/api/admin/contribution-operations/types";
+import { PROCESSING_FEE_NAME } from "@asym/api/donate/fee-policy";
 import { formatCents } from "@asym/missionary/components/money-units";
 
 export interface DonorConsequence {
@@ -70,7 +71,7 @@ function purposeSentences(
     );
 
     if (to.feeCoverCents > 0) {
-      listed.push(`Processing costs (${money(to.feeCoverCents)})`);
+      listed.push(`${PROCESSING_FEE_NAME} (${money(to.feeCoverCents)})`);
     }
 
     return [...label, `It lists ${LIST.format(listed)}.`];

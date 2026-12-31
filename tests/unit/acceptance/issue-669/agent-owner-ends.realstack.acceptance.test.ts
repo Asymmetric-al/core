@@ -36,6 +36,7 @@ import { REFUSED, accountOf, actAsAgent, memberOf, one } from "./nhi-harness";
 
 const WRITERS = [
   "private.grant_linked_donor_membership(uuid,uuid,uuid)",
+  "private.transfer_donor_rights(uuid,uuid,uuid,boolean,text,text)",
   "tenant_guard.accept_membership_invitation(text,text)",
   "tenant_guard.change_membership_role(uuid,uuid,text,text,boolean,text,timestamp with time zone)",
   "tenant_guard.redeem_account_claim(uuid,text)",
@@ -352,6 +353,67 @@ describe.skipIf(!ADMIN_URL)("AL-2310: an agent ends with its owner", () => {
           [donor.assignment, donor.user],
         );
         await expect(agentRow(db, donorsAgent)).resolves.toEqual(LIVE);
+      }));
+
+    it("a donor membership that moves to a login of its own, and back", () =>
+      inTx(db, async () => {
+        const { anna, tenant } = await administrators(db);
+        const agent = await made(db, anna);
+        const party = randomUUID();
+        await role(db, null);
+        await db.query(
+          `INSERT INTO private.core_surface_hosts (surface, host, account_zone)
+           VALUES ('donor_account', 'shared.agents.test', 'give.agents.test')
+           ON CONFLICT (surface) DO UPDATE SET account_zone = excluded.account_zone`,
+        );
+        await db.query(
+          "UPDATE auth.users SET email_confirmed_at = now() WHERE id = $1",
+          [anna.user],
+        );
+        await db.query(
+          "INSERT INTO public.parties (id, tenant_id, display_name) VALUES ($1, $2, 'Anna')",
+          [party, tenant],
+        );
+        await db.query(
+          "INSERT INTO public.donors (tenant_id, party_id, name) VALUES ($1, $2, 'Anna')",
+          [tenant, party],
+        );
+        await db.query(
+          "INSERT INTO public.account_links (tenant_id, user_id, party_id, linked_via) VALUES ($1, $2, $3, 'account_claim')",
+          [tenant, anna.user, party],
+        );
+        await db.query(
+          "INSERT INTO authz.memberships (tenant_id, user_id, role) VALUES ($1, $2, 'donor')",
+          [tenant, anna.user],
+        );
+
+        const step = await one(
+          db,
+          "SELECT target_id, address FROM private.prepare_donor_move($1, $2, false, 'Operator', 'Migration')",
+          [tenant, anna.user],
+        );
+
+        await db.query(
+          "INSERT INTO auth.users (id, email, email_confirmed_at) VALUES ($1, $2, now())",
+          [step.target_id, step.address],
+        );
+        await expect(
+          one(
+            db,
+            "SELECT private.move_donor_account($1, $2, $3, 'Operator', 'Migration') AS result",
+            [tenant, anna.user, step.target_id],
+          ),
+        ).resolves.toEqual({ result: "moved" });
+        await expect(agentRow(db, agent.id)).resolves.toEqual(LIVE);
+
+        await expect(
+          one(
+            db,
+            "SELECT private.move_donor_account_back($1, $2, 'Operator', 'Migration') AS result",
+            [tenant, step.target_id],
+          ),
+        ).resolves.toEqual({ result: "back" });
+        await expect(agentRow(db, agent.id)).resolves.toEqual(LIVE);
       }));
   });
 
