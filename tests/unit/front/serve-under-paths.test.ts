@@ -707,6 +707,7 @@ describe("the three next.config.ts files in off and on modes", () => {
       "/api/admin/members/invitations",
       "/api/admin/workers/:assignmentId/invite",
       "/web-studio/preview/:path*",
+      "/:address*/settings/agents/connect",
       "/invite",
       "/invite/:path*",
       "/auth/link/:path*",
@@ -759,6 +760,25 @@ describe("the three next.config.ts files in off and on modes", () => {
     expect(donorCfg.rewrites).toBeUndefined();
   });
 
+  it("keeps the page on which a person connects a program out of every cache and every referrer", async () => {
+    const adminMod = await import("../../../apps/admin/next.config");
+    const rules = await adminMod.nextConfig.headers?.();
+
+    expect(
+      rules?.find(
+        ({ source }) => source === "/:address*/settings/agents/connect",
+      )?.headers,
+    ).toEqual([
+      {
+        key: "Cache-Control",
+        value: "private, no-store, no-transform, max-age=0",
+      },
+      { key: "CDN-Cache-Control", value: "no-store" },
+      { key: "Vercel-CDN-Cache-Control", value: "no-store" },
+      { key: "Referrer-Policy", value: "no-referrer" },
+    ]);
+  });
+
   it("loads the donor config off with no rewrites whatever the origins hold", async () => {
     vi.stubEnv("CORE_SERVE_UNDER_PATHS", "");
     vi.stubEnv("VERCEL_ENV", "");
@@ -792,6 +812,7 @@ describe("the three next.config.ts files in off and on modes", () => {
       "/api/admin/members/invitations",
       "/api/admin/workers/:assignmentId/invite",
       "/web-studio/preview/:path*",
+      "/:address*/settings/agents/connect",
       "/invite",
       "/invite/:path*",
       "/auth/link/:path*",
