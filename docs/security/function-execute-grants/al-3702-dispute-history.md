@@ -8,7 +8,7 @@
 | `private.gift_dispute_called_off_at(private.gift_dispute_steps)`                                | INVOKER  | `postgres` (owner)       |
 | `private.gift_dispute_withdrawals(uuid, uuid)`                                                  | INVOKER  | `postgres` (owner)       |
 
-Migration `20270357366767_al3702_dispute_above_balance.sql` uses the same reconstruction for the initial backfill and the rollback check. Only the migration owner can run it. `private.gift_dispute_withdrawals` lists each withdrawal of one dispute once, with the step of the hold it belongs to. `private.gift_dispute_called_off_at` answers when a hold was called off, and `private.gift_dispute_hold_day` when it began. Rollback refuses any difference in the ordered rows before dropping the functions and table.
+Migration `20270357366772_al3702_dispute_above_balance.sql` uses the same reconstruction for the initial backfill and the rollback check. Only the migration owner can run it. `private.gift_dispute_withdrawals` lists each withdrawal of one dispute once, with the step of the hold it belongs to. `private.gift_dispute_called_off_at` answers when a hold was called off, and `private.gift_dispute_hold_day` when it began. Rollback refuses any difference in the ordered rows before dropping the functions and table.
 
 The migration also patches `private.available_dispute_cents(uuid, uuid, text, text, uuid)` (INVOKER, `postgres` owner and `tenant_guard` only). When an open dispute loses, its accepted reservation is still available to it even if another dispute stopped for review. A later release can increase that share up to the amount disputed. Deferred claims still count against new refunds and corrections.
 

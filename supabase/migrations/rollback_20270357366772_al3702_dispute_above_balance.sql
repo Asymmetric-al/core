@@ -1,4 +1,4 @@
--- Rollback of 20270357366767_al3702_dispute_above_balance.sql. Operator use only; the migration
+-- Rollback of 20270357366772_al3702_dispute_above_balance.sql. Operator use only; the migration
 -- runner never applies it. Run it only while that migration is the newest applied and after
 -- the application that reads gift_disputes.gift_cents is rolled back. It refuses while a
 -- dispute has an amount above its gift: the functions before it would count the whole amount

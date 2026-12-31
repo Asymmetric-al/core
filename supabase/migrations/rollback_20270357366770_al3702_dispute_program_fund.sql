@@ -1,4 +1,4 @@
--- Rollback of 20270357366765_al3702_dispute_program_fund.sql. Operator use only; the
+-- Rollback of 20270357366770_al3702_dispute_program_fund.sql. Operator use only; the
 -- migration runner never applies it. Run it only while that migration is the newest
 -- applied. Keep the reader that accepts both dispute fields until this rollback restores
 -- of_one_worker. It restores the bodies that 20261202020000, 20270357311000, 20270357366130 and

@@ -11,7 +11,7 @@
 | `private.lost_excess_note(uuid, uuid)`                                            | INVOKER  | `postgres` (owner), `tenant_guard` |
 | `private.minor_units_text(bigint, text)`                                          | DEFINER  | `postgres` (owner), `tenant_guard` |
 
-Migration `20270357366767_al3702_dispute_above_balance.sql` lets the guard's reducers record a dispute above what is left of its gift, keep each step of a dispute, and say the excess in the follow-up task. Every function here is new.
+Migration `20270357366772_al3702_dispute_above_balance.sql` lets the guard's reducers record a dispute above what is left of its gift, keep each step of a dispute, and say the excess in the follow-up task. Every function here is new.
 
 `private.gift_dispute_step_complete` is a trigger function that checks a step when its transaction commits. A deferred trigger then runs as the role that commits, which may read none of the tables it compares, so it runs as its owner. It writes nothing and answers nothing but a refusal. `private.minor_units_text` writes an amount with the decimals of its currency. It runs as its owner because `public.currency_metadata` shows the guard no rows, and it reads no table of an organization. `private.gift_dispute_first_day` tells the guard's reducer on which day the provider first opened a dispute. It runs as its owner because row security keeps a comparison inside a message out of an index, so the guard would read every message of the account. It refuses an organization other than the one entered, and answers one time. Of the new functions only `private.record_gift_dispute_step` writes: one row of `private.gift_dispute_steps`.
 

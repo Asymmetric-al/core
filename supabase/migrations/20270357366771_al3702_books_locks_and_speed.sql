@@ -34,8 +34,8 @@
 -- private.book_gift_effect_entries (20270177010000);
 -- private.post_native_entry, tenant_guard.create_accounting_release (20270357366140);
 -- private.accounting_gifts_left, private.native_package_findings,
--- tenant_guard.read_opening_package, private.gift_refund_made_at (20270357366765);
--- private.gift_change_happened_at (20270357366765);
+-- tenant_guard.read_opening_package, private.gift_refund_made_at (20270357366770);
+-- private.gift_change_happened_at (20270357366770);
 -- private.provider_time, private.provider_dispute_days, private.gift_dispute_days (20270357366130).
 --
 -- Locks. New are the two above: FOR KEY SHARE on Funds, which the foreign key took anyway
@@ -46,7 +46,7 @@
 -- private.gift_refund_answers, which is PL/pgSQL by then, with SQLSTATE P0001
 -- (raise_exception) and changes nothing. Whether the file has committed:
 -- SELECT to_regprocedure('private.accounting_gifts_before(uuid,uuid,date)') IS NOT NULL;
--- Down: rollback_20270357366766_al3702_books_locks_and_speed.sql.
+-- Down: rollback_20270357366771_al3702_books_locks_and_speed.sql.
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';

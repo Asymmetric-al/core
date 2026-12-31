@@ -13,7 +13,7 @@ import { reference, settleKit } from "./settle-message-harness";
 import type { MessageGift, Staff } from "./settle-message-harness";
 
 export const STEPS_MIGRATION =
-  "20270357366767_al3702_dispute_above_balance.sql";
+  "20270357366772_al3702_dispute_above_balance.sql";
 
 const STEPS = `select s.step, s.kind, s.amount_cents::int amount, s.gift_cents::int gift,
     case when s.line_shares is null then null else coalesce((

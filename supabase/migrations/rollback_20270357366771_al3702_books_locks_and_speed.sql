@@ -1,7 +1,7 @@
--- Rollback of 20270357366766_al3702_books_locks_and_speed.sql. Operator use only; the
+-- Rollback of 20270357366771_al3702_books_locks_and_speed.sql. Operator use only; the
 -- migration runner never applies it. Run it only while that migration is the newest
 -- applied. It restores the bodies that 20270177010000, 20270357366130, 20270357366140 and
--- 20270357366765 gave the functions this migration replaced, and drops its new one. Only
+-- 20270357366770 gave the functions this migration replaced, and drops its new one. Only
 -- private.gift_refund_answers keeps the text it has, as SQL again. It touches no row and
 -- changes no answer. After it, closing a Fund in Giving and writing an entry on several
 -- Funds can end each other with 40P01 again, the page of an opening is slow again with

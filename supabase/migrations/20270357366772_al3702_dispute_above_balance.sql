@@ -47,7 +47,7 @@
 -- can run again as it is. After a run that committed, a second run stops at ADD COLUMN
 -- gift_cents with SQLSTATE 42701 (duplicate_column) and changes nothing. Whether the file has
 -- committed: SELECT to_regclass('private.gift_dispute_steps') IS NOT NULL;
--- Down: rollback_20270357366767_al3702_dispute_above_balance.sql, which refuses while a dispute
+-- Down: rollback_20270357366772_al3702_dispute_above_balance.sql, which refuses while a dispute
 -- has an amount above its gift or an upgrade could not restore its exact history. A split
 -- that is unknown before and after is the same history.
 
@@ -1305,7 +1305,7 @@ BEGIN
      WHERE e.tenant_id = p_dispute.tenant_id AND e.posted_gift_id = p_gift_id
   LOOP
     v_applied := NULL;
-    -- Only an entry of 20270357366766 or later is dated after the start of its transaction,
+    -- Only an entry of 20270357366771 or later is dated after the start of its transaction,
     -- which effective_at keeps. That is the time it was written under the lock of the gift.
     IF v_entry.created_at > v_entry.effective_at THEN
       v_applied := v_entry.created_at;
