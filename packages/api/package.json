@@ -191,6 +191,8 @@
     "./admin/accounting/terms-answer": "./src/admin/accounting/terms-answer.ts",
     "./field-accounts": "./src/field-accounts/index.ts",
     "./field-accounts/answer": "./src/field-accounts/answer.ts",
+    "./field-accounts/expenses/program": "./src/field-accounts/expenses/program.ts",
+    "./field-accounts/expenses/program-answer": "./src/field-accounts/expenses/program-answer.ts",
     "./field-accounts/own-accounts": "./src/field-accounts/own-accounts.ts",
     "./field-accounts/own-answer": "./src/field-accounts/own-answer.ts",
     "./field-accounts/people": "./src/field-accounts/people.ts",

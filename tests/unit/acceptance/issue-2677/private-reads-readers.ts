@@ -610,6 +610,8 @@ export const NO_MONEY_OR_MEDIA_ANSWER = {
     "the first rows of an uploaded spreadsheet for a preparer choosing its columns",
   read_data_import_header:
     "what the check of an import's file found below one row that may name its columns, for the person who prepares the import, never a gift or an image",
+  read_expense_program:
+    "the current and planned expense settings of a legal entity, its currency, its time zone and who can review expenses, never a gift or an amount",
   read_field_accounts_doorway:
     "a legal entity's name and that its Field Accounts have not started",
   read_field_support_sources:
@@ -746,6 +748,8 @@ export const CHANGES_SOMETHING = {
   save_crm_tenant_table_default:
     "changes the organization's default gift history layout",
   save_crm_user_table_preference: "chooses the caller's CRM layout",
+  save_expense_program:
+    "sets when a legal entity accepts expenses and who reviews them",
   save_ministry_update: "saves an update",
   set_assignment_legal_entity:
     "sets which legal entities a staff member may act in",

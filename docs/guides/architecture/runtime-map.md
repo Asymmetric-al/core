@@ -215,6 +215,7 @@ a 4,000,000-byte file and at most 65,536 more bytes for multipart framing.
 | admin      | `/api/admin/contributions/review`                              | Node.js (no `runtime` segment export) | Caller-token staged gift allocation review (`withOperation`)            |
 | admin      | `/api/admin/contributions/summary`                             | Node.js (no `runtime` segment export) | Caller-session contribution summary (`withOperation`)                   |
 | admin      | `/api/admin/field-accounts`                                    | Node.js (no `runtime` segment export) | Caller-session Field Accounts start status, read only (`withOperation`) |
+| admin      | `/api/admin/field-accounts/expense-program`                    | Node.js (no `runtime` segment export) | Caller-session Expense Program setup, read and change (`withOperation`) |
 | admin      | `/api/admin/field-accounts/people`                             | Node.js (no `runtime` segment export) | People on a Support Assignment and their access, caller session         |
 | admin      | `/api/admin/field-accounts/support-assignments`                | Node.js (no `runtime` segment export) | Caller-session Support Assignment list and create (`withOperation`)     |
 | admin      | `/api/admin/field-accounts/support-sources`                    | Node.js (no `runtime` segment export) | Caller-session Support Source list and change (`withOperation`)         |

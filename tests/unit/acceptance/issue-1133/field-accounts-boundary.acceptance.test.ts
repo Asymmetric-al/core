@@ -53,11 +53,15 @@ function pageShowsMoney(text: string) {
 const SOURCES_MIGRATION =
   "supabase/migrations/20270357365582_al1144_support_sources.sql";
 
+const EXPENSES_MIGRATION =
+  "supabase/migrations/20270357366774_al1184_expense_program.sql";
+
 const read = (file: string) => readFileSync(path.resolve(ROOT, file), "utf-8");
 
 const sourcesOf = (folder: string) =>
-  readdirSync(path.resolve(ROOT, folder))
-    .map((file) => read(`${folder}/${file}`))
+  readdirSync(path.resolve(ROOT, folder), { withFileTypes: true })
+    .filter((entry) => entry.isFile())
+    .map(({ name }) => read(`${folder}/${name}`))
     .join("\n");
 
 const filesNaming = (pattern: string) =>
@@ -172,6 +176,78 @@ describe("AL-1134, AL-1136, AL-1137 and AL-1144: one way in to Field Accounts", 
     expect(
       read("apps/missionary/app/api/missionary/support/route.ts").trim(),
     ).toBe('export { GET } from "@asym/api/field-accounts/own-accounts";');
+  });
+
+  it("names the database functions of AL-1184 in their own part of the service alone", () => {
+    const expenses = `${API}/expenses`;
+
+    expect(filesNaming("(read|save)_expense_program")).toStrictEqual([
+      `${expenses}/program-operations.ts`,
+      "packages/database/types/supabase.generated.ts",
+    ]);
+    expect(
+      [...sourcesOf(expenses).matchAll(/\.rpc\(\s*"([a-z_]+)"/gu)].map(
+        ([, name]) => name,
+      ),
+    ).toStrictEqual(["read_expense_program", "save_expense_program"]);
+    expect(sourcesOf(expenses).match(/\.rpc\(/gu)).toHaveLength(2);
+    expect(sourcesOf(expenses)).not.toContain(".from(");
+    expect(
+      read(
+        "apps/admin/app/api/admin/field-accounts/expense-program/route.ts",
+      ).trim(),
+    ).toBe(
+      'export { GET, POST } from "@asym/api/field-accounts/expenses/program";',
+    );
+  });
+
+  it("sets up expenses without a gift, a Field Account, an accounting record or a support assignment's lock", () => {
+    const migration = read(EXPENSES_MIGRATION);
+
+    const program = migration.slice(
+      migration.indexOf("BEGIN;"),
+      migration.indexOf("CREATE OR REPLACE FUNCTION authz."),
+    );
+
+    expect(
+      new Set(program.match(/\b(?:public|private|authz|platform)\.[a-z_]+/gu)),
+    ).toStrictEqual(
+      new Set([
+        "private.expense_program_versions",
+        "private.expense_program_version_on",
+        "private.expense_program_time_zone",
+        "private.expense_program_can_start",
+        "private.expense_reviewer_problem",
+        "private.environment_kind",
+        "private.field_account_default_currencies",
+        "private.field_support_participants",
+        "private.field_support_effective_end",
+        "private.profile_display_name",
+        "private.refuse_posted_fact_mutation",
+        "authz.assignment_capabilities",
+        "authz.assignment_legal_entities",
+        "authz.memberships",
+        "public.account_links",
+        "public.audit_logs",
+        "public.legal_entities",
+        "public.parties",
+        "public.read_expense_program",
+        "public.save_expense_program",
+        "public.tenants",
+      ]),
+    );
+    expect(program.match(/hashtextextended\(\s*'[a-z_]+/gu)).toStrictEqual([
+      expect.stringContaining("'expense_program"),
+    ]);
+  });
+
+  it("leaves no word of expenses in the donor app or anywhere in the missionary app", () => {
+    expect(
+      filesNaming("expense[ _-]?(program|claim|report)|expenses").filter(
+        (file) =>
+          /^(?:apps\/(?:missionary|donor)|packages\/missionary)\//u.test(file),
+      ),
+    ).toStrictEqual([]);
   });
 
   it("rejects a balance amount even when it borrows an association label", () => {

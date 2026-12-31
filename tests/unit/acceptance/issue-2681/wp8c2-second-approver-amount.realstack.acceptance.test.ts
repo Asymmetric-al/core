@@ -274,6 +274,12 @@ describe.skipIf(!ADMIN_URL)("an amount that needs a second approver", () => {
     inTx(db, async () => {
       const file = path.basename(migration("_al2983_finance_approvals"));
 
+      const expenseProgram = path.basename(
+        migration("_al1184_expense_program"),
+      );
+
+      await db.query(insideTransaction(`rollback_${expenseProgram}`));
+
       const definition = async () => {
         const { rows } = await db.query(
           "SELECT pg_get_functiondef('authz.assignment_capabilities(uuid)'::regprocedure) AS source",
@@ -303,8 +309,14 @@ describe.skipIf(!ADMIN_URL)("an amount that needs a second approver", () => {
   it("leaves a Finance request pending when the starter role gains approval", () =>
     inTx(db, async () => {
       const file = path.basename(migration("_al2983_finance_approvals"));
+
+      const expenseProgram = path.basename(
+        migration("_al1184_expense_program"),
+      );
+
       const f = await fixture();
       const finance = await staff(db, f.A, "finance");
+      await db.query(insideTransaction(`rollback_${expenseProgram}`));
       await db.query(insideTransaction(`rollback_${file}`));
 
       const request = answer(
@@ -313,6 +325,7 @@ describe.skipIf(!ADMIN_URL)("an amount that needs a second approver", () => {
 
       expect(request.status).toBe("pending");
       await db.query(insideTransaction(file));
+      await db.query(insideTransaction(expenseProgram));
       await expect(writes(f)).resolves.toEqual({
         applied: 0,
         refunds: 0,

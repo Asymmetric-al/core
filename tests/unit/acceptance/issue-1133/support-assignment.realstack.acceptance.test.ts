@@ -85,6 +85,7 @@ const MIGRATION = "20270357270000_al1136_support_assignments.sql";
 const NEXT_MIGRATION = "20270357296000_al2145_resource_library.sql";
 
 const LATER_MIGRATIONS = [
+  "20270357366774_al1184_expense_program.sql",
   path.basename(migration("_al2983_finance_approvals")),
   "20270357366687_al1140_field_account_occurrences.sql",
   path.basename(migration("_al1137_people_and_access")),
