@@ -1,6 +1,8 @@
 import type { ValuesAnswer } from "@asym/api/admin/imports-migration/import-answers";
 import {
   VALUE_WORDS,
+  alsoWrittenAs,
+  columnParts,
   columnValuesLabel,
   matchValueLabel,
   rowsWithValue,
@@ -38,8 +40,8 @@ interface Choice extends Value {
   readonly label: string;
   readonly choices: { value: string; label: string }[];
   readonly busy: boolean;
-  readonly locked: boolean;
   readonly noteId: string;
+  readonly alsoId: string | undefined;
   readonly saved: string | undefined;
   readonly select: (optionId: string | null, option: string) => void;
 }
@@ -48,19 +50,23 @@ const LEAVE = "leave";
 const matchKey = (id: string | null) => (id === null ? LEAVE : `option/${id}`);
 
 function Pick({ value }: { value: Choice }) {
-  const { decided, optionId, label, source, choices, busy, saved, noteId } =
-    value;
+  const {
+    alsoId,
+    busy,
+    choices,
+    decided,
+    label,
+    noteId,
+    optionId,
+    saved,
+    source,
+  } = value;
 
   const current = decided ? matchKey(optionId) : null;
 
-  if (value.locked) {
-    return (
-      <span className="wrap-anywhere">
-        {choices.find((item) => item.value === current)?.label ??
-          VALUE_WORDS.choose}
-      </span>
-    );
-  }
+  const told = [alsoId, saved === undefined ? undefined : noteId]
+    .filter((id) => id !== undefined)
+    .join(" ");
 
   return (
     <div className="flex min-w-0 flex-col gap-2">
@@ -82,7 +88,7 @@ function Pick({ value }: { value: Choice }) {
       >
         <SelectTrigger
           aria-label={matchValueLabel(source, label)}
-          aria-describedby={saved === undefined ? undefined : noteId}
+          aria-describedby={told === "" ? undefined : told}
           className="w-full"
         >
           <SelectValue placeholder={VALUE_WORDS.choose} />
@@ -102,11 +108,36 @@ function Pick({ value }: { value: Choice }) {
   );
 }
 
-function Source({ value }: { value: string }) {
+function Source({
+  value: { alsoId, otherSpellings, source, spellings },
+}: {
+  value: Choice;
+}) {
+  const { before, names } = alsoWrittenAs(spellings, otherSpellings);
+
   return (
-    <bdi className="block font-medium whitespace-pre-wrap wrap-anywhere">
-      {value}
-    </bdi>
+    <div className="min-w-0">
+      <bdi className="block font-medium whitespace-pre-wrap wrap-anywhere">
+        {source}
+      </bdi>
+      {alsoId === undefined ? null : (
+        <p
+          id={alsoId}
+          className="text-sm whitespace-normal wrap-anywhere text-muted-foreground"
+        >
+          {before}
+          {columnParts(names).map(({ type, value }, part) =>
+            type === "element" ? (
+              <bdi key={`${part}/${value}`} className="whitespace-pre-wrap">
+                {value}
+              </bdi>
+            ) : (
+              value
+            ),
+          )}
+        </p>
+      )}
+    </div>
   );
 }
 
@@ -114,7 +145,7 @@ const COLUMNS: ColumnDef<Choice>[] = [
   {
     id: "source",
     header: VALUE_WORDS.source,
-    cell: ({ row }) => <Source value={row.original.source} />,
+    cell: ({ row }) => <Source value={row.original} />,
   },
   {
     id: "rows",
@@ -131,7 +162,7 @@ const COLUMNS: ColumnDef<Choice>[] = [
 const NARROW = {
   renderCard: ({ original }: { original: Choice }) => (
     <div className="flex min-w-0 flex-col gap-2">
-      <Source value={original.source} />
+      <Source value={original} />
       <span className="text-muted-foreground">
         {rowsWithValue(original.rows)}
       </span>
@@ -238,8 +269,8 @@ function ColumnValues({
       label: list.label,
       choices,
       busy,
-      locked: view.prepared?.mapping?.hasEdits === true,
       noteId: `${id}-${item.row}`,
+      alsoId: item.spellings.length > 0 ? `${id}-${item.row}-also` : undefined,
       saved:
         isHeld && kept !== undefined && kept.savedIn === undefined
           ? savedChoiceIs(saved === undefined ? [] : [saved])
@@ -361,7 +392,6 @@ export function ValuesStep({
     <>
       <p>{VALUE_WORDS.explain}</p>
       <p className="text-sm text-muted-foreground">{VALUE_WORDS.omitted}</p>
-      {view.prepared?.mapping?.hasEdits ? <p>{VALUE_WORDS.edited}</p> : null}
       {optionColumns(view).map(({ column, field, header }) =>
         field === null ? null : (
           <ColumnValues

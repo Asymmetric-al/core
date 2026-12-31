@@ -83,11 +83,8 @@ function fits(view: ImportAnswer, own: OwnPick): boolean {
   }
 
   if (own.about === "value") {
-    return (
-      mapping.hasEdits !== true &&
-      optionColumns({ ...view, hidden: false }).some(
-        ({ column, field }) => column === own.column && field === own.field,
-      )
+    return optionColumns({ ...view, hidden: false }).some(
+      ({ column, field }) => column === own.column && field === own.field,
     );
   }
 

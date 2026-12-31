@@ -133,6 +133,11 @@ const PREPARED: Prepared = {
   },
 };
 
+const CORRECTED: Prepared = {
+  ...PREPARED,
+  mapping: PREPARED.mapping && { ...PREPARED.mapping, hasEdits: true },
+};
+
 const mode = (number: number, header: string, label: string) => ({
   column: number,
   header,
@@ -744,6 +749,68 @@ describe("#2565 the list of values", () => {
     await search("Nothing like this");
     await expect(heard()).resolves.toBe("No values match your search.");
   });
+
+  it.each([
+    { screenIs: "wide", isNarrow: false },
+    { screenIs: "narrow", isNarrow: true },
+  ])(
+    "shows how else a value is written on a $screenIs screen, and tells it with the choice",
+    async ({ isNarrow }) => {
+      vi.stubGlobal("matchMedia", () =>
+        Object.assign(new EventTarget(), { matches: isNarrow }),
+      );
+      vi.stubGlobal("innerWidth", isNarrow ? 390 : 1280);
+      lists = new Map([
+        ...LISTS,
+        [
+          3,
+          {
+            ...FREQUENCY,
+            values: [
+              {
+                ...value(2, "1.5"),
+                rows: 9,
+                spellings: ["15", ".15", "1  5"],
+                otherSpellings: 5,
+              },
+              {
+                ...value(4, "A-"),
+                rows: 2,
+                spellings: ["A"],
+                otherSpellings: 1,
+              },
+              value(5, "WK"),
+            ],
+          },
+        ],
+      ]);
+      await open(TO_MATCH);
+      expect(screen.queryAllByRole("table")).toHaveLength(isNarrow ? 0 : 2);
+      expect(describedBy(box("1.5"))).toBe(
+        "Also written as “15”, “.15”, “1  5”, and 2 more",
+      );
+      expect(describedBy(box("A-"))).toBe("Also written as “A”");
+      expect(describedBy(box("WK"))).toBe("");
+
+      const words = screen.getByText("“A”").parentElement;
+      expect(words?.textContent).toBe("Also written as “A”");
+      expect(words?.closest(".sr-only, [aria-hidden]")).toBeNull();
+
+      theyChanged();
+      await match("A-", "Monthly");
+      expect(describedBy(box("A-"))).toContain("Also written as “A”");
+      expect(describedBy(box("A-"))).toContain(NOT_YET);
+    },
+  );
+
+  it("takes a choice after a cell was corrected", async () => {
+    await open({ ...READY, prepared: CORRECTED });
+    await goTo("Values");
+    await match("MTH", "Monthly");
+    expect(sentValues()).toEqual([[7, 2, "monthly"]]);
+    expect(status()).toContain(SAVED);
+    expect(shownFor("MTH")).toBe("Monthly");
+  });
 });
 
 describe("#2566 a value choice that is not saved", () => {
@@ -1028,27 +1095,24 @@ describe("#2566 a value choice that the person changes or takes up again", () =>
     expect(sentValues()).toHaveLength(4);
   });
 
-  it("tells it too when the cells of these rows were corrected meanwhile", async () => {
+  it("is kept when the cells of these rows were corrected meanwhile", async () => {
     await open(READY);
     await goTo("Values");
     neverAnswers("PATCH values");
     await match("MTH", "Monthly");
     await pass(4000);
-    view = {
-      ...view,
-      revision: 8,
-      prepared: view.prepared?.mapping
-        ? {
-            ...view.prepared,
-            mapping: { ...view.prepared.mapping, hasEdits: true },
-          }
-        : null,
-    };
+    view = { ...view, revision: 8, prepared: CORRECTED };
     await goTo("Review and import");
 
-    expect(alertText()).toContain(NO_LONGER_FITS);
-    expect(isHeld(CONFIRM)).toBe(false);
-    expect(asksToStay()).toBe(false);
+    expect(alertText()).not.toContain(NO_LONGER_FITS);
+    expect(alertText()).toContain(VALUES_WAIT);
+    expect(isHeld(CONFIRM)).toBe(true);
+
+    await press(TO_VALUES);
+    expect(shownFor("MTH")).toBe("Monthly");
+    await press(SAVE_MINE);
+    expect(sentValues().at(-1)).toEqual([8, 2, "monthly"]);
+    expect(status()).toContain(SAVED);
   });
 
   it("tells it beside the news of a file that came before it was stopped", async () => {

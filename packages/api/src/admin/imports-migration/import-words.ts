@@ -562,8 +562,6 @@ export const VALUE_WORDS = {
   hidden: "Values are hidden.",
   showToMatch: "Switch Hide values off to match them.",
   reload: "Reload the import to see the latest values.",
-  edited:
-    "These rows have corrections. Review them before changing how values match.",
 } as const;
 
 export const matchValueLabel = (source: string, label: string) =>
@@ -1482,6 +1480,17 @@ export const columnParts = (names: readonly string[]) =>
   inWords.formatToParts(names);
 
 export const moreColumns = (count: number) => `${whole(count)} more`;
+
+export const alsoWrittenAs = (spellings: readonly string[], others: number) => {
+  const more = others - spellings.length;
+  const quoted = spellings.map((spelling) => `“${spelling}”`);
+
+  return columnSentence(
+    more > 0 ? [...quoted, moreColumns(more)] : quoted,
+    "Also written as ",
+    "",
+  );
+};
 
 export const noColumnFor = (fields: readonly string[]): string =>
   `No column is used for ${inWords.format(fields)}.`;

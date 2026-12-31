@@ -27,6 +27,7 @@ import {
   ADDITION_WORDS,
   addPeople,
   allValues,
+  alsoWrittenAs,
   aboutColumns,
   aboutFields,
   answerUnder,
@@ -356,6 +357,8 @@ export const DATA_TOOLS_STRINGS: readonly DataToolsString[] = [
     savedChoiceIs(["Birthday", "Day first"]),
     savedChoiceIs([COLUMN_WORDS.lostFieldShort]),
     ...[
+      alsoWrittenAs(["15", ".15"], 2),
+      alsoWrittenAs(["15"], 1200),
       confirmFields(["Surname", "Notes"]),
       chooseFields(["Surname"]),
       sayWhyLeftOut(["Surname", "Notes"]),
