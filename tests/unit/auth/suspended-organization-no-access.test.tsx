@@ -360,3 +360,52 @@ describe.each(CORE_ADDRESSES)("the donor portal on $address", ({ at }) => {
     ).resolves.toEqual(texts(DONOR).TOLD);
   });
 });
+
+describe("the donor no-access page where every organization has its own donor address", () => {
+  const BARE =
+    "Open your donor account from your organization’s website, or from an email it sent you.";
+
+  const donorAt = (...tenants: string[]) =>
+    memberOf(
+      ...tenants.map((tenantId) => ({ tenantId, role: "donor" as const })),
+    );
+
+  const bare = async (visitor: Visitor) =>
+    (
+      await pages.read(
+        { ...visitor, accountTenantId: null },
+        <DonorNoAccessPage />,
+      )
+    ).main.textContent;
+
+  it("says the same to everybody on the bare address, and reads nothing", async () => {
+    const stranger = await bare({ session: "none", rows: [] });
+    expect(stranger).toContain(BARE);
+    expect(stranger).toContain("Email me the address of my account");
+    expect(namesSuspension(stranger)).toBe(false);
+
+    for (const visitor of [
+      memberOf(),
+      donorAt(ACTIVE),
+      donorAt(SUSPENDED),
+      donorAt(SUSPENDED, OTHER_SUSPENDED),
+    ]) {
+      await expect(bare(visitor)).resolves.toBe(stranger);
+      expect(pages.reads).toEqual([]);
+    }
+  });
+
+  it("tells a donor of a suspended organization so on that organization's own address, and nothing about another", async () => {
+    const visitor = donorAt(SUSPENDED, OTHER_SUSPENDED, ACTIVE);
+    const { TOLD, GENERAL } = texts(DONOR);
+    await expect(
+      shownOn(DONOR, { ...visitor, accountTenantId: SUSPENDED }),
+    ).resolves.toEqual(TOLD);
+    await expect(
+      shownOn(DONOR, { ...visitor, accountTenantId: ACTIVE }),
+    ).resolves.toEqual(GENERAL);
+    await expect(
+      shownOn(DONOR, { ...donorAt(SUSPENDED), accountTenantId: ACTIVE }),
+    ).resolves.toEqual(GENERAL);
+  });
+});

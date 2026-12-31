@@ -189,10 +189,16 @@ function shownWarning(
 function warningDescription(
   warning: Warning,
   signedOutAt: string,
-  appName: string,
+  appName: string | null,
 ): string | null {
   if (warning === null) {
     return null;
+  }
+
+  if (appName === null) {
+    return warning.kind === "absolute"
+      ? `You will be signed out at ${signedOutAt}. For security, you are signed out 12 hours after you sign in. Save what you are writing, then sign in again.`
+      : `You will be signed out at ${signedOutAt}. For security, you are signed out after 60 minutes without activity.`;
   }
 
   return warning.kind === "absolute"
@@ -222,7 +228,7 @@ export function StaffIdleLimit({
   signOutOperation?: typeof signOutOnServer;
   requestReload?: typeof requestDocumentReload;
   deadlines: StaffDeadlines | null;
-  appName: string;
+  appName: string | null;
 }) {
   const deadlines = limit ?? WITHOUT_LIMIT;
 
@@ -332,9 +338,11 @@ export function StaffIdleLimit({
 
     if (concealment.current) {
       concealment.current.textContent =
-        "Session verified. You can continue working.";
+        appName === null
+          ? "Session verified. You can continue."
+          : "Session verified. You can continue working.";
     }
-  }, [verifiedReturns]);
+  }, [verifiedReturns, appName]);
 
   useEffect(
     () =>
@@ -858,7 +866,9 @@ export function StaffIdleLimit({
                   : "Unable to verify your session"}
               </AlertDialogTitle>
               <AlertDialogDescription>
-                Work can resume once {appName} confirms your session.
+                {appName === null
+                  ? "You can continue once your session is confirmed."
+                  : `Work can resume once ${appName} confirms your session.`}
               </AlertDialogDescription>
             </AlertDialogHeader>
             <p role="status" aria-live="polite" className="sr-only">

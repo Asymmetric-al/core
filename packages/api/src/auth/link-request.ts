@@ -5,6 +5,10 @@ import {
   organizationNameRefusalResponse,
 } from "@asym/auth/organization-name";
 import {
+  accountTenantIdOf,
+  readAccountTenantState,
+} from "@asym/auth/request-headers";
+import {
   appBasePath,
   isServeUnderPathsEnabled,
 } from "@asym/database/app-base-path";
@@ -16,6 +20,7 @@ import type { ProviderTokenKind } from "./auth-links";
 import { readAuthSender } from "./auth-mail";
 import type { AuthMail, AuthSender } from "./auth-mail";
 import { surfaceOfRequest } from "./doorway-page";
+import { issuanceLeaseKey, issuanceLimitKeys } from "./issuance-keys";
 import {
   CORE_LINK_GENERATION,
   newLinkSecrets,
@@ -25,12 +30,15 @@ import {
 import {
   noStoreJson,
   readEmail,
-  signInAccountKey,
   signInClientAddress,
   visitorAddress,
 } from "./sign-in-answers";
 import { endUnsentLink, mailNotSent } from "./unsent-link";
-import { keepEntryGift, readEntrySite } from "./website-hand-off";
+import {
+  keepEntryGift,
+  readEntrySite,
+  readRegistrationSite,
+} from "./website-hand-off";
 import type { MailOutcome } from "../email/gateway";
 import { authMailConsent, deliverAuthMail } from "../identity/auth-mail-store";
 import type {
@@ -40,6 +48,7 @@ import type {
 import {
   extendLinkIssuanceLease,
   issueProtectedLink,
+  readOrganizationAccount,
   readSoleRecoveryAssignment,
   releaseLinkIssuanceLease,
   takeLinkIssuance,
@@ -81,6 +90,7 @@ export interface LinkRequest {
   surface: ProtectedSurface;
   basePath: string;
   address: string | null;
+  addressTenantId: string | null;
   visitor: string | null;
   sender: AuthSender;
 }
@@ -89,6 +99,12 @@ interface Refusal {
   ok: false;
   code: string;
   error: string;
+}
+
+export interface MailAskAnswers {
+  sent: { ok: true; message: string };
+  invalid: Refusal;
+  unavailable: Refusal;
 }
 
 export interface LinkMail {
@@ -119,11 +135,7 @@ export interface MailedLink {
   admit: (request: LinkRequest) => Promise<boolean>;
   issue?: typeof issueProtectedLink;
   mail: (request: LinkRequest) => LinkText | Promise<LinkText | null>;
-  answers: {
-    sent: { ok: true; message: string };
-    invalid: Refusal;
-    unavailable: Refusal;
-  };
+  answers: MailAskAnswers;
 }
 
 const purposeOf = (link: MailedLink) =>
@@ -224,6 +236,30 @@ async function issueAndSend(
   }
 }
 
+export async function underSendLease(
+  leaseKey: string,
+  label: string,
+  send: (holdForSend: () => Promise<boolean>) => Promise<string>,
+): Promise<string> {
+  const lease = await takeLinkIssuanceLease(leaseKey);
+
+  if (!lease) {
+    return "leased";
+  }
+
+  try {
+    return await send(() =>
+      extendLinkIssuanceLease(leaseKey, lease, SEND_LEASE_SECONDS),
+    );
+  } finally {
+    try {
+      await releaseLinkIssuanceLease(leaseKey, lease);
+    } catch {
+      console.error(`[auth] ${label}_lease_not_released`);
+    }
+  }
+}
+
 export async function issueMailedLink(
   request: LinkRequest,
   link: MailedLink,
@@ -234,7 +270,13 @@ export async function issueMailedLink(
   }
 
   if (
-    !(await takeLinkIssuance(signInAccountKey(request.email), request.address))
+    !(await takeLinkIssuance(
+      ...issuanceLimitKeys(
+        request.addressTenantId,
+        request.email,
+        request.address,
+      ),
+    ))
   ) {
     return "limited";
   }
@@ -253,23 +295,11 @@ export async function issueMailedLink(
     return "not-admitted";
   }
 
-  const lease = await takeLinkIssuanceLease(request.email);
-
-  if (!lease) {
-    return "leased";
-  }
-
-  try {
-    return await issueAndSend(request, link, dispatch, () =>
-      extendLinkIssuanceLease(request.email, lease, SEND_LEASE_SECONDS),
-    );
-  } finally {
-    try {
-      await releaseLinkIssuanceLease(request.email, lease);
-    } catch {
-      console.error(`[auth] ${link.kind}_lease_not_released`);
-    }
-  }
+  return await underSendLease(
+    issuanceLeaseKey(request.surface, request.tenantId, request.email),
+    link.kind,
+    (holdForSend) => issueAndSend(request, link, dispatch, holdForSend),
+  );
 }
 
 interface AskedLink {
@@ -285,21 +315,39 @@ async function chooseOrganization(
   asked: AskedLink,
   link: MailedLink,
 ): Promise<{ tenantId: string; anchor: OrganizationAnchor } | null> {
+  if (link.needsEntrySite) {
+    const site = await readRegistrationSite(asked.request);
+
+    return site && { tenantId: site.tenantId, anchor: { site: site.siteId } };
+  }
+
+  const account = readAccountTenantState(asked.request.headers);
+
+  if (account.kind === "invalid") {
+    return null;
+  }
+
+  if (account.kind === "valid") {
+    const { tenantId } = account;
+    const membership = await readOrganizationAccount(tenantId, asked.email);
+
+    return membership === null ? null : { tenantId, anchor: { membership } };
+  }
+
   const entry = await readEntrySite(asked.request);
 
   if (entry) {
     return { tenantId: entry.tenantId, anchor: { site: entry.siteId } };
   }
 
-  if (link.needsEntrySite) {
-    return null;
-  }
-
   const sole = await readSoleRecoveryAssignment(asked.email);
 
-  return sole
-    ? { tenantId: sole.tenantId, anchor: { membership: sole.membershipId } }
-    : null;
+  return (
+    sole && {
+      tenantId: sole.tenantId,
+      anchor: { membership: sole.membershipId },
+    }
+  );
 }
 
 async function issueQuietly(
@@ -328,6 +376,9 @@ async function issueQuietly(
         surface: asked.surface,
         basePath: asked.basePath,
         address: asked.address,
+        addressTenantId: accountTenantIdOf(
+          readAccountTenantState(asked.request.headers),
+        ),
         visitor: asked.visitor,
         sender,
       },
@@ -341,6 +392,41 @@ async function issueQuietly(
   } catch {
     console.error(`[auth] ${link.kind}_link_unavailable`);
   }
+}
+
+export async function readMailAsk(
+  request: Request,
+  answers: MailAskAnswers,
+): Promise<{ email: string; address: string; next?: string } | Response> {
+  let body: unknown;
+
+  try {
+    body = await ensureJsonBody(request);
+  } catch (error) {
+    return noStoreJson(
+      {
+        ...answers.invalid,
+        error:
+          error instanceof ApiHttpError ? error.message : "Invalid JSON body",
+      },
+      400,
+    );
+  }
+
+  const parsed = mailedLinkBody.safeParse(body);
+  const email = parsed.success ? readEmail(parsed.data.email) : null;
+
+  if (!parsed.success || !email) {
+    return noStoreJson(answers.invalid, 400);
+  }
+
+  const address = signInClientAddress(request);
+
+  if (!address) {
+    return noStoreJson(answers.unavailable, 503);
+  }
+
+  return { email, address, next: parsed.data.next };
 }
 
 export function mailedLinkRoute(
@@ -358,40 +444,18 @@ export function mailedLinkRoute(
       return new Response(null, { status: 404 });
     }
 
-    let body: unknown;
+    const ask = await readMailAsk(request, link.answers);
 
-    try {
-      body = await ensureJsonBody(request);
-    } catch (error) {
-      return noStoreJson(
-        {
-          ...link.answers.invalid,
-          error:
-            error instanceof ApiHttpError ? error.message : "Invalid JSON body",
-        },
-        400,
-      );
-    }
-
-    const parsed = mailedLinkBody.safeParse(body);
-    const email = parsed.success ? readEmail(parsed.data.email) : null;
-
-    if (!parsed.success || !email) {
-      return noStoreJson(link.answers.invalid, 400);
-    }
-
-    const address = signInClientAddress(request);
-
-    if (!address) {
-      return noStoreJson(link.answers.unavailable, 503);
+    if (ask instanceof Response) {
+      return ask;
     }
 
     const asked: AskedLink = {
       request,
-      email,
+      email: ask.email,
       surface,
       basePath: isServeUnderPathsEnabled() ? appBasePath() : "",
-      address,
+      address: ask.address,
       visitor: visitorAddress(request),
     };
 
@@ -399,7 +463,7 @@ export function mailedLinkRoute(
 
     const sent = noStoreJson(link.answers.sent);
 
-    const gift = link.keepsEntryGift ? keepEntryGift(parsed.data.next) : null;
+    const gift = link.keepsEntryGift ? keepEntryGift(ask.next) : null;
 
     if (gift) {
       sent.headers.append("set-cookie", gift);
