@@ -185,10 +185,8 @@ import {
 } from "../../../../packages/api/src/admin/imports-migration/outcome-codes";
 import { DATA_TOOLS_DESTINATION } from "../../../../packages/config/data-tools";
 import type { DataToolsString } from "./copy-rules";
-import {
-  RECORD_FAMILIES,
-  REVERSAL_REASONS,
-} from "../../../../packages/api/src/admin/imports-migration/reversal-families";
+import { REVERSAL_REASONS } from "../../../../packages/api/src/admin/imports-migration/reversal-families";
+import { RECORD_FAMILIES } from "../../../../packages/api/src/admin/imports-migration/reversal-groups";
 import {
   ALIAS_WORDS,
   BECOMES_EMPTY,
@@ -199,6 +197,7 @@ import {
   familyWords,
   happensWords,
   itemsIn,
+  itemsShown,
   ownerLinkWords,
   pageExpires,
   reasonWords,
@@ -281,7 +280,12 @@ const REVERSAL_STRINGS: readonly string[] = [
   ...[...REVERSAL_REASONS].map(reasonWords),
   ...REVERSAL_ACTIONS.map((action) => happensWords("now", action, false)),
   BECOMES_EMPTY,
-  ...[1, 12, 1200].flatMap((count) => [emptiesAgain(count), itemsIn(count)]),
+  ...[1, 12, 1200].flatMap((count) => [
+    emptiesAgain(count),
+    itemsIn(count),
+    itemsShown(count, true),
+  ]),
+  itemsShown(0, false),
   pageExpires("4 December 2026, 10:42 AM Indochina Time"),
   ...CLOSED_CODES.flatMap((code) =>
     [true, false].flatMap((mayPrepare) =>

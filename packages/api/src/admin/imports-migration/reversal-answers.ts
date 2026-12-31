@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import { RECORD_FAMILIES, REVERSAL_BUCKETS } from "./reversal-families";
+import { RECORD_FAMILIES, REVERSAL_BUCKETS } from "./reversal-groups";
 
 export const REVERSAL_STATES = [
   "preparing",
@@ -26,6 +26,7 @@ const count = z.int().nonnegative();
 const nullableText = z.string().nullable();
 
 export const reversalAnswer = z.object({
+  valuesHidden: z.literal(true).optional(),
   state: z.enum(["none", "preparing", "prepared", "closed", "confirmed"]),
   label: nullableText,
   problem: z.object({ happened: z.string(), nextStep: z.string() }).nullable(),
@@ -48,6 +49,9 @@ export const reversalAnswer = z.object({
               family: z.enum(RECORD_FAMILIES),
               label: z.string(),
               count: count.nullable(),
+              reasons: z.array(
+                z.object({ reason: z.string(), label: z.string() }),
+              ),
             }),
           ),
         }),

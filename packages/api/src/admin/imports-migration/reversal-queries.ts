@@ -19,11 +19,12 @@ import type { ReversalAnswer, ReversalItem } from "./reversal-answers";
 import type { ReversalCommandPorts } from "./reversal-commands";
 import {
   LIVE_FAMILY_ROUTES,
-  RECORD_FAMILIES,
-  REVERSAL_BUCKETS,
+  reasonsIn,
   REVERSAL_REASONS,
 } from "./reversal-families";
-import type { FamilyRoutes, RecordFamily } from "./reversal-families";
+import { RECORD_FAMILIES, REVERSAL_BUCKETS } from "./reversal-groups";
+import type { FamilyRoutes } from "./reversal-families";
+import type { RecordFamily } from "./reversal-groups";
 import { readOwnerSights } from "./reversal-links";
 import type { OwnedItem, OwnerSight } from "./reversal-links";
 import { createReversalRecords } from "./reversal-records";
@@ -202,6 +203,10 @@ function countsOf(
           family,
           label: familyWords(family),
           count: countIn(family),
+          reasons: reasonsIn(family, bucket).map((reason) => ({
+            reason,
+            label: reasonWords(reason),
+          })),
         })),
       };
     }),

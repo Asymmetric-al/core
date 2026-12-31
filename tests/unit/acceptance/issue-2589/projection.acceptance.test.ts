@@ -8,10 +8,12 @@ import {
 } from "../../../../packages/api/src/admin/imports-migration/people-reversal";
 import {
   FAMILY_REASONS,
-  RECORD_FAMILIES,
-  REVERSAL_BUCKETS,
   REVERSAL_REASONS,
 } from "../../../../packages/api/src/admin/imports-migration/reversal-families";
+import {
+  RECORD_FAMILIES,
+  REVERSAL_BUCKETS,
+} from "../../../../packages/api/src/admin/imports-migration/reversal-groups";
 import { abandonCode } from "../../../../packages/api/src/admin/imports-migration/reversal-job-records";
 import {
   CLOSED_CODES,

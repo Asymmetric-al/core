@@ -1,24 +1,8 @@
 import type { AccessSubject } from "./access-subject";
 import type { SeenLink } from "./import-owners";
 import { LIVE_PEOPLE_CORRECTION, STAY_CODES } from "./people-reversal";
-
-export const RECORD_FAMILIES = [
-  "people",
-  "gift_batches",
-  "website",
-  "giving_history",
-  "recurring_tail",
-  "records",
-  "created_fields",
-  "retired_designations",
-  "protections",
-] as const;
-
-export type RecordFamily = (typeof RECORD_FAMILIES)[number];
-
-export const REVERSAL_BUCKETS = ["now", "owner", "stays"] as const;
-
-export type ReversalBucket = (typeof REVERSAL_BUCKETS)[number];
+import { RECORD_FAMILIES, REVERSAL_BUCKETS } from "./reversal-groups";
+import type { RecordFamily, ReversalBucket } from "./reversal-groups";
 
 export const FAMILY_REASONS = {
   people: {
@@ -52,11 +36,14 @@ export type ReversalReason = {
   [Bucket in ReversalBucket]: FamilyReasons[Bucket][number];
 }[ReversalBucket];
 
+export const reasonsIn = (
+  family: RecordFamily,
+  bucket: ReversalBucket,
+): readonly ReversalReason[] => FAMILY_REASONS[family][bucket];
+
 export const REVERSAL_REASONS: ReadonlySet<ReversalReason> = new Set(
   RECORD_FAMILIES.flatMap((family) =>
-    REVERSAL_BUCKETS.flatMap((bucket): readonly ReversalReason[] => [
-      ...FAMILY_REASONS[family][bucket],
-    ]),
+    REVERSAL_BUCKETS.flatMap((bucket) => reasonsIn(family, bucket)),
   ),
 );
 
@@ -131,9 +118,7 @@ export type FamilyAnswer =
     });
 
 const bucketsOf = (family: RecordFamily): readonly ReversalBucket[] =>
-  REVERSAL_BUCKETS.filter(
-    (bucket) => FAMILY_REASONS[family][bucket].length > 0,
-  );
+  REVERSAL_BUCKETS.filter((bucket) => reasonsIn(family, bucket).length > 0);
 
 export function createFamilyRoutes(connected: CorrectionOwners): FamilyRoutes {
   const ownersNamed = (...names: readonly PageOwner[]) =>

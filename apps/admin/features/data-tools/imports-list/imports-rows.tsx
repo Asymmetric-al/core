@@ -15,7 +15,7 @@ import type { ReactNode } from "react";
 
 import { DiscardDate } from "../components/discard-date";
 import { RenamedBy } from "../components/renamed-by";
-import { StatusBadge } from "../import-page/status-badge";
+import { ReversalBadge, StatusBadge } from "../import-page/status-badge";
 import { importAddress, SWITCH_ADDRESS } from "../tabs";
 import type { Turn } from "./list-address";
 
@@ -59,7 +59,12 @@ const DETAILS: readonly {
   {
     id: "status",
     label: LIST_WORDS.status,
-    show: ({ status }) => <StatusBadge status={status} />,
+    show: ({ status, reversalLabel }) => (
+      <div className="flex flex-wrap gap-2">
+        <StatusBadge status={status} />
+        <ReversalBadge label={reversalLabel} />
+      </div>
+    ),
   },
   {
     id: "startedBy",

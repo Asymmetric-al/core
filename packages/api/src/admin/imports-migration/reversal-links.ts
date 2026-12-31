@@ -1,11 +1,8 @@
 import type { AccessSubject } from "./access-subject";
 import type { SeenLink } from "./import-owners";
 import { readLinks } from "./record-sight";
-import type {
-  FamilyRoutes,
-  OwnerPages,
-  RecordFamily,
-} from "./reversal-families";
+import type { FamilyRoutes, OwnerPages } from "./reversal-families";
+import type { RecordFamily } from "./reversal-groups";
 
 export type OwnerSight = SeenLink | { readonly sight: "unknown" };
 

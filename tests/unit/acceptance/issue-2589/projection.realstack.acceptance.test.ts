@@ -16,11 +16,11 @@ import { z } from "zod";
 
 import type { ReviewCaller } from "../../../../packages/api/src/admin/imports-migration/import-commands";
 import { reversalItemsAnswer } from "../../../../packages/api/src/admin/imports-migration/reversal-answers";
+import { FAMILY_REASONS } from "../../../../packages/api/src/admin/imports-migration/reversal-families";
 import {
-  FAMILY_REASONS,
   RECORD_FAMILIES,
   REVERSAL_BUCKETS,
-} from "../../../../packages/api/src/admin/imports-migration/reversal-families";
+} from "../../../../packages/api/src/admin/imports-migration/reversal-groups";
 import { createReversalQueries } from "../../../../packages/api/src/admin/imports-migration/reversal-queries";
 import type { ItemsPage } from "../../../../packages/api/src/admin/imports-migration/reversal-queries";
 import { REVERSAL_ACTIONS } from "../../../../packages/api/src/admin/imports-migration/reversal-words";

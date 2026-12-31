@@ -1,13 +1,11 @@
-import {
-  createFamilyRoutes,
-  RECORD_FAMILIES,
-} from "../../../../packages/api/src/admin/imports-migration/reversal-families";
+import { createFamilyRoutes } from "../../../../packages/api/src/admin/imports-migration/reversal-families";
+import { RECORD_FAMILIES } from "../../../../packages/api/src/admin/imports-migration/reversal-groups";
 import type {
   CorrectionOwners,
   FamilyRoutes,
   OwnerPages,
-  RecordFamily,
 } from "../../../../packages/api/src/admin/imports-migration/reversal-families";
+import type { RecordFamily } from "../../../../packages/api/src/admin/imports-migration/reversal-groups";
 
 const works = async () => await Promise.resolve(true);
 

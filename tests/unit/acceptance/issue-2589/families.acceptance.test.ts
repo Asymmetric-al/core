@@ -7,13 +7,13 @@ import {
   FAMILY_REASONS,
   familyImportable,
   LIVE_FAMILY_ROUTES,
+} from "../../../../packages/api/src/admin/imports-migration/reversal-families";
+import {
   RECORD_FAMILIES,
   REVERSAL_BUCKETS,
-} from "../../../../packages/api/src/admin/imports-migration/reversal-families";
-import type {
-  FamilyUse,
-  RecordFamily,
-} from "../../../../packages/api/src/admin/imports-migration/reversal-families";
+} from "../../../../packages/api/src/admin/imports-migration/reversal-groups";
+import type { FamilyUse } from "../../../../packages/api/src/admin/imports-migration/reversal-families";
+import type { RecordFamily } from "../../../../packages/api/src/admin/imports-migration/reversal-groups";
 import {
   routesWith,
   routesWithout,

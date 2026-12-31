@@ -4,12 +4,9 @@ import type { ImportReversal } from "../../identity/tenant-guard";
 import { answered, ownAnswer } from "./import-records";
 import type { EditTarget } from "./import-records";
 import { REVERSAL_STATES } from "./reversal-answers";
-import {
-  RECORD_FAMILIES,
-  REVERSAL_BUCKETS,
-  REVERSAL_REASONS,
-} from "./reversal-families";
-import type { RecordFamily, ReversalBucket } from "./reversal-families";
+import { REVERSAL_REASONS } from "./reversal-families";
+import { RECORD_FAMILIES, REVERSAL_BUCKETS } from "./reversal-groups";
+import type { RecordFamily, ReversalBucket } from "./reversal-groups";
 import {
   CLOSED_CODES,
   REVERSAL_ACTIONS,

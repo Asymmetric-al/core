@@ -8,7 +8,7 @@ import { runDetached } from "@/lib/detached";
 
 interface HideablePage {
   readonly rows: readonly unknown[];
-  readonly nextAfterRow: number | null;
+  readonly nextAfterRow: number | string | null;
   readonly hidden?: boolean | undefined;
   readonly valuesHidden?: boolean | undefined;
 }
@@ -41,7 +41,7 @@ const withoutRows = <Page extends HideablePage>(
     ? { pages: [], pageParams: [] }
     : {
         pages: [{ ...page, rows: [], nextAfterRow: null }],
-        pageParams: [0],
+        pageParams: known.pageParams.slice(0, 1),
       };
 };
 

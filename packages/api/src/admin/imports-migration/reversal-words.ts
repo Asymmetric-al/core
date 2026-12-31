@@ -1,21 +1,24 @@
 import { OUTCOMES } from "./outcome-codes";
-import type {
-  RecordFamily,
-  ReversalBucket,
-  ReversalReason,
-} from "./reversal-families";
+import type { ReversalReason } from "./reversal-families";
+import type { RecordFamily, ReversalBucket } from "./reversal-groups";
 
 export const REVERSAL_WORDS = {
   title: "Import reversal",
   prepare: "Prepare reversal",
   preparing: "Preparing the import reversal…",
   prepared: "Reversal prepared",
+  about: "First we show what would change. Nothing changes until you decide.",
   canLeave: "You can leave this page.",
   nothing: "There is nothing to reverse.",
   notPrepared: "Nobody has prepared an Import reversal for this import.",
   items: "Itemised results",
   showItems: "Show each item",
   hideItems: "Hide items",
+  showMore: "Show more items",
+  itemsNote:
+    "You see items for the records that you can open. The counts are for the whole import.",
+  wholeRecord: "The whole record",
+  itemFilters: "Choose which items to show",
   itemsHidden: "Values are hidden, so items aren't shown.",
   itemsChanged: "The list has changed. We started it again.",
   noItems: "There is nothing to show here.",
@@ -375,6 +378,12 @@ export const emptiesAgain = (count: number): string =>
 
 export const itemsIn = (count: number): string =>
   count === 1 ? "1 item" : `${inEnglish(count)} items`;
+
+export const itemsShown = (count: number, more: boolean): string => {
+  const shown = count === 0 ? "No items shown." : `${itemsIn(count)} shown.`;
+
+  return more ? `${shown} More items are below.` : shown;
+};
 
 export const pageExpires = (moment: string): string =>
   `This page expires on ${moment}.`;

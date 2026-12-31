@@ -101,6 +101,8 @@
     "./admin/imports-migration/page-failure": "./src/admin/imports-migration/page-failure.ts",
     "./admin/imports-migration/activation-registry": "./src/admin/imports-migration/activation-registry.ts",
     "./admin/imports-migration/import-progress": "./src/admin/imports-migration/import-progress.ts",
+    "./admin/imports-migration/reversal-answers": "./src/admin/imports-migration/reversal-answers.ts",
+    "./admin/imports-migration/reversal-words": "./src/admin/imports-migration/reversal-words.ts",
     "./admin/imports-migration/signed-in-import-status": "./src/admin/imports-migration/signed-in-import-status.ts",
     "./admin/imports-migration/signed-in-switches": "./src/admin/imports-migration/signed-in-switches.ts",
     "./admin/imports-migration/switch-state": "./src/admin/imports-migration/switch-state.ts",

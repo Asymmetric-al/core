@@ -1071,16 +1071,18 @@ export function createImportHandlers({
     },
 
     async reversal(asked: ReviewRequest): Promise<NextResponse> {
-      const summary = await reversalQueries.summary(
-        asked,
-        foundImport(asked.request),
-      );
+      const importId = foundImport(asked.request);
+      const hidden = await hidesValues(asked.request, asked.subject);
+      const summary = await reversalQueries.summary(asked, importId);
 
       if (summary.outcome === "refused") {
         throw refusal(summary.code);
       }
 
-      return answerWith(summary.shown satisfies ReversalAnswer);
+      return answerWith({
+        ...hiddenFlag(hidden),
+        ...summary.shown,
+      } satisfies ReversalAnswer);
     },
 
     async reversalItems(asked: ReviewRequest): Promise<NextResponse> {

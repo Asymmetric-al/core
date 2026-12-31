@@ -18,10 +18,12 @@ import {
 } from "../../../../packages/api/src/admin/imports-migration/reversal-answers";
 import type {
   FamilyRoutes,
-  RecordFamily,
-  ReversalBucket,
   ReversalReason,
 } from "../../../../packages/api/src/admin/imports-migration/reversal-families";
+import type {
+  RecordFamily,
+  ReversalBucket,
+} from "../../../../packages/api/src/admin/imports-migration/reversal-groups";
 import type {
   ReversalAction,
   ReversalTarget,
