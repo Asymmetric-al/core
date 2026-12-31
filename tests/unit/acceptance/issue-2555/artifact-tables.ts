@@ -22,6 +22,10 @@ export const STAYS_WITH_THE_IMPORT: ReadonlyMap<string, string> = new Map([
     "What was filed for an added row. It refers to the row's outcome, which stays with its import.",
   ],
   [
+    "imports_migration_import_effects",
+    "Only a confirmed import has effects, and the row of a confirmed import is never deleted. Their earlier values have a source of their own.",
+  ],
+  [
     "imports_migration_left_out_fields",
     "Only a confirmed import has them, and the row of a confirmed import is never deleted.",
   ],
@@ -75,6 +79,6 @@ export const STATUS_RULES: ReadonlyMap<string, string> = new Map([
 ]);
 
 export const REVIEWED_RULES = {
-  version: 15,
-  digest: "20a9091c1e2352e7db70534cfa9e0b24ad35a0b1ddc6e334992a7251e40b1b74",
+  version: 16,
+  digest: "d863070e990c64edea5f291995cec5d0422535bd6dd9322bbc6453fd978a179b",
 } as const;
