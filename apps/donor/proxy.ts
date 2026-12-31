@@ -1,3 +1,4 @@
+import { ownDonorOrigin } from "@asym/api/auth/donor-account-origin";
 import { isUnswitchedDonorAddress } from "@asym/auth/core-names";
 import {
   answerDomainProbe,
@@ -100,6 +101,7 @@ const authOptions: AuthMiddlewareOptions = {
   suspendedDonorRedirectTo: "/auth/monthly-gifts",
   rootRedirect: { signedOut: "/login" },
   roleClass: "donor",
+  donorAccountOrigin: ownDonorOrigin,
   allowedRoles: ["donor"],
   resolveUserRole: resolveUserRoleFromDatabase,
 };

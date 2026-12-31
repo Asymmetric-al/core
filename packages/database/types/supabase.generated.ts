@@ -14631,6 +14631,8 @@ export type Database = {
       };
       protected_action_links: {
         Row: {
+          code_digest: string | null;
+          code_tries: number;
           created_at: string;
           ended_at: string | null;
           expires_at: string;
@@ -14659,6 +14661,8 @@ export type Database = {
         };
         ComputedFields: never;
         Insert: {
+          code_digest?: string | null;
+          code_tries?: number;
           created_at?: string;
           ended_at?: string | null;
           expires_at: string;
@@ -14686,6 +14690,8 @@ export type Database = {
           verifier_digest_version: number;
         };
         Update: {
+          code_digest?: string | null;
+          code_tries?: number;
           created_at?: string;
           ended_at?: string | null;
           expires_at?: string;
@@ -20549,6 +20555,15 @@ export type Database = {
         };
         Returns: Json;
       };
+      bind_sign_in: {
+        Args: {
+          p_expected_tenant_id: string;
+          p_landing_digest: string | null;
+          p_selector: string | null;
+          p_user_id: string | null;
+        };
+        Returns: boolean;
+      };
       caller_has_donor_history: {
         Args: Record<PropertyKey, never>;
         Returns: boolean;
@@ -23147,6 +23162,18 @@ export type Database = {
           p_sealed_credential: string | null;
           p_selector: string | null;
           p_site_id: string | null;
+          p_verifier_digest: string | null;
+        };
+        Returns: Json;
+      };
+      issue_sign_in: {
+        Args: {
+          p_code_digest: string | null;
+          p_email: string | null;
+          p_expected_tenant_id: string;
+          p_lifetime_seconds: number | null;
+          p_selector: string | null;
+          p_sender_id: string | null;
           p_verifier_digest: string | null;
         };
         Returns: Json;
@@ -26141,6 +26168,16 @@ export type Database = {
         };
         Returns: Json;
       };
+      redeem_sign_in: {
+        Args: {
+          p_code_digest: string | null;
+          p_expected_tenant_id: string;
+          p_landing_digest: string | null;
+          p_selector: string | null;
+          p_verifier_digest: string | null;
+        };
+        Returns: Json;
+      };
       reduce_deferred_dispute: {
         Args: { p_attempt: number | null; p_event_id: string | null };
         Returns: Json;
@@ -26230,6 +26267,14 @@ export type Database = {
       release_link_issuance_lease: {
         Args: { p_account: string | null; p_token: string | null };
         Returns: undefined;
+      };
+      release_sign_in: {
+        Args: {
+          p_expected_tenant_id: string;
+          p_landing_digest: string | null;
+          p_selector: string | null;
+        };
+        Returns: boolean;
       };
       release_sign_in_attempt: {
         Args: {
@@ -28490,6 +28535,10 @@ export type Database = {
       take_sign_in_attempt: {
         Args: { p_account: string | null; p_address: string | null };
         Returns: string;
+      };
+      take_sign_in_mail: {
+        Args: { p_account: string | null; p_address: string | null };
+        Returns: boolean;
       };
       tenant_login_emails: {
         Args: { p_tenant_id: string; p_user_ids: string[] | null };

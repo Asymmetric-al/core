@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import {
   ACTIVE,
+  ADDRESS_ORGANIZATION,
   OTHER_SUSPENDED,
   SUSPENDED,
   suspendedOrganizationPages,
@@ -406,6 +407,13 @@ describe("the donor no-access page where every organization has its own donor ad
     ).resolves.toEqual(GENERAL);
     await expect(
       shownOn(DONOR, { ...donorAt(SUSPENDED), accountTenantId: ACTIVE }),
-    ).resolves.toEqual(GENERAL);
+    ).resolves.toEqual({
+      heading: "No giving history yet",
+      says: [],
+      namesSuspension: false,
+    });
+    expect(document.body.textContent).toContain(
+      `${ADDRESS_ORGANIZATION} has no giving history to show for visitor@example.test yet.`,
+    );
   });
 });

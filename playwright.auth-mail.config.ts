@@ -171,6 +171,7 @@ export default defineConfig({
     "**/auth-signup-confirmation.spec.ts",
     "**/auth-two-organizations.spec.ts",
     "**/auth-donor-account-addresses.spec.ts",
+    "**/auth-donor-email-sign-in.spec.ts",
     "**/auth-request-scope-reads.spec.ts",
     "**/auth-crm-reads.spec.ts",
     "**/auth-member-care.spec.ts",

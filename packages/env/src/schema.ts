@@ -131,6 +131,8 @@ const skipValidation =
   process.env.SKIP_ENV_VALIDATION === "1" ||
   process.env.SKIP_ENV_VALIDATION === "true";
 
+const supabaseServiceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+
 export const env = createEnv({
   server: {
     NODE_ENV: nodeEnvSchema,
@@ -384,7 +386,7 @@ export const env = createEnv({
     NEXT_PUBLIC_VERCEL_ENV: publicVercelClientSignals.NEXT_PUBLIC_VERCEL_ENV,
     NEXT_PUBLIC_VERCEL_TARGET_ENV:
       publicVercelClientSignals.NEXT_PUBLIC_VERCEL_TARGET_ENV,
-    SUPABASE_SERVICE_ROLE_KEY: process.env.SUPABASE_SERVICE_ROLE_KEY,
+    SUPABASE_SERVICE_ROLE_KEY: supabaseServiceKey,
     DEMO_ADMIN_EMAIL: process.env.DEMO_ADMIN_EMAIL,
     DEMO_MISSIONARY_EMAIL: process.env.DEMO_MISSIONARY_EMAIL,
     DEMO_DONOR_EMAIL: process.env.DEMO_DONOR_EMAIL,
@@ -573,6 +575,7 @@ export const clientEnv: Pick<typeof env, ClientEnvKey> = env;
 export const serverEnv = env;
 
 export const runtimeEnvFlags = {
+  hasSupabaseServiceKey: Boolean(supabaseServiceKey?.trim()),
   NODE_ENV: runtimeContext.NODE_ENV,
   VERCEL_ENV: runtimeContext.VERCEL_ENV,
   VERCEL_TARGET_ENV: runtimeContext.VERCEL_TARGET_ENV,

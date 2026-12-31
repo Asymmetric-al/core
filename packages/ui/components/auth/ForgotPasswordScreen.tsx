@@ -129,26 +129,30 @@ export function MailRequestScreen({
 
   return (
     <AuthShell>
-      <AuthCard>
-        <AuthCardHeader>
+      <AuthCard className="@container/mail-request">
+        <AuthCardHeader className="wrap-anywhere @max-2xs/mail-request:px-2">
           <AuthMark icon={sent ? <Mail /> : <KeyRound />} />
           <AuthCardTitle
             ref={headingRef}
             tabIndex={sent ? -1 : undefined}
-            className="max-w-full self-center rounded-sm"
+            className="max-w-full self-center outline-none focus-visible:ring-0 focus-visible:ring-offset-0"
           >
             {sent ? "Check your email" : title}
           </AuthCardTitle>
           {sent ? null : <AuthCardDescription>{subtitle}</AuthCardDescription>}
         </AuthCardHeader>
-        <AuthCardContent>
+        <AuthCardContent className="@max-2xs/mail-request:px-2">
           {sent ? (
             <>
               <AuthMessage tone="success">
                 <p>{sent.message}</p>
                 <p>{sentNote(sent.address)}</p>
               </AuthMessage>
-              <AuthButton variant="secondary" onClick={() => setSent(null)}>
+              <AuthButton
+                size="multiline"
+                variant="secondary"
+                onClick={() => setSent(null)}
+              >
                 {againLabel}
               </AuthButton>
             </>
@@ -181,7 +185,13 @@ export function MailRequestScreen({
                 </AuthMessage>
               ) : null}
 
-              <AuthButton ref={submitRef} type="submit" loading={isSubmitting}>
+              <AuthButton
+                ref={submitRef}
+                type="submit"
+                size="multiline"
+                className="@max-2xs/mail-request:px-2"
+                loading={isSubmitting}
+              >
                 {submitLabel}
               </AuthButton>
             </form>

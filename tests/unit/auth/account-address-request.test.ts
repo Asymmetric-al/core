@@ -404,7 +404,8 @@ describe("asking for the address of a donor account", () => {
     await settle();
     expect(mailed()).toEqual([TENANT_B]);
     expect(vi.mocked(console.error).mock.calls).toEqual([
-      ["[auth] account_address_unavailable"],
+      ["[auth] organization_name_not_read"],
+      ["[auth] account_address_no_name"],
     ]);
   });
 

@@ -1,61 +1,41 @@
-import { randomUUID } from "node:crypto";
-
 import { expect, test } from "@playwright/test";
 import { z } from "zod";
 
 import {
-  donorAccountZoneOf,
   readAuthMailEnv,
+  waitForHydratedControl,
   waitForHydratedForm,
   warmUpRoutes,
 } from "./helpers/auth-mail";
 import { coreMailFor, pressCoreLink } from "./helpers/auth-mail-core";
 import {
+  account,
+  bare,
+  enter,
+  enterPassword,
+  first,
+  giveOnce,
+  isSignedInAt,
+  removeGift,
+  second,
+  setZone,
+  tag,
+  zone,
+} from "./helpers/donor-account-addresses";
+import type { Account } from "./helpers/donor-account-addresses";
+import {
   createPerson,
   deletePerson,
   DEMO,
   nextRead,
-  ORGANIZATION_NAME,
   SECOND,
   signIn,
-  withOwner,
 } from "./helpers/request-scope-reads";
-import type { AuthMailEnv } from "./helpers/auth-mail";
 import type { Person } from "./helpers/request-scope-reads";
-import type { BrowserContext, Page } from "@playwright/test";
+import type { BrowserContext, Page, Request } from "@playwright/test";
 
 const env = readAuthMailEnv();
 const mail = coreMailFor(env, () => [DEMO, SECOND]);
-const port = Number(process.env.AUTH_MAIL_DONOR_PORT || 3105);
-const zone = donorAccountZoneOf(port);
-const bare = `http://localhost:${port}`;
-
-interface Account {
-  tenantId: string;
-  label: string;
-  origin: string;
-  name: string;
-  fundId: string;
-  fund: string;
-  giftId: string;
-  donorId: string;
-}
-
-const tag = randomUUID().slice(0, 6);
-
-const account = (tenantId: string, label: string, fund: string): Account => ({
-  tenantId,
-  label,
-  origin: `http://${label}.${zone ?? "account.localhost"}`,
-  name: tenantId === DEMO ? ORGANIZATION_NAME[DEMO] : ORGANIZATION_NAME[SECOND],
-  fundId: randomUUID(),
-  fund: `${fund} ${tag}`,
-  giftId: randomUUID(),
-  donorId: randomUUID(),
-});
-
-const first = account(DEMO, "give-hope-demo", "Quillwater wells");
-const second = account(SECOND, "harbor-light-mission", "Tamarisk boats");
 
 const portalSchema = z.object({
   portal: z.object({
@@ -67,65 +47,6 @@ let both: Person | null = null;
 let secondOnly: Person | null = null;
 let stranger: Person | null = null;
 let mailed: Person | null = null;
-
-async function setZone(stack: AuthMailEnv, value: string | null) {
-  await withOwner(stack, (db) =>
-    db.query(
-      "update private.core_surface_hosts set account_zone = $1 where surface = 'donor_account'",
-      [value],
-    ),
-  );
-}
-
-async function giveOnce(stack: AuthMailEnv, person: Person, at: Account) {
-  await withOwner(stack, async (db) => {
-    await db.query("begin");
-    await db.query(
-      "insert into public.funds (id, tenant_id, name, legal_entity_id) select $1, tenant_id, $3, id from public.legal_entities where tenant_id = $2",
-      [at.fundId, at.tenantId, at.fund],
-    );
-    await db.query(
-      `insert into public.donors (id, tenant_id, party_id, name, email, profile_id)
-       values ($1, $2, public.donor_party_for_insert($2, $5, $3, null), $3, $4, $5)`,
-      [at.donorId, at.tenantId, person.name, person.email, person.userId],
-    );
-    await db.query(
-      `insert into public.account_links (tenant_id, user_id, party_id, linked_via)
-       select tenant_id, profile_id, party_id, 'profile_backfill' from public.donors where id = $1
-       on conflict do nothing`,
-      [at.donorId],
-    );
-    await db.query(
-      "insert into public.donations (id, tenant_id, donor_id, fund_id, amount) values ($1, $2, $3, $4, 40)",
-      [at.giftId, at.tenantId, at.donorId, at.fundId],
-    );
-    await db.query("commit");
-  });
-}
-
-async function removeGift(stack: AuthMailEnv, at: Account) {
-  await withOwner(stack, async (db) => {
-    const { rows } = await db.query<{ party_id: string }>(
-      "select party_id from public.donors where id = $1",
-      [at.donorId],
-    );
-
-    await db.query("delete from public.donations where id = $1", [at.giftId]);
-
-    for (const { party_id: party } of rows) {
-      await db.query("delete from public.account_links where party_id = $1", [
-        party,
-      ]);
-    }
-
-    await db.query("delete from public.donors where id = $1", [at.donorId]);
-    await db.query(
-      "delete from public.giving_target_entity_locks where fund_id = $1",
-      [at.fundId],
-    );
-    await db.query("delete from public.funds where id = $1", [at.fundId]);
-  });
-}
 
 function requireRun() {
   test.skip(
@@ -194,28 +115,6 @@ test.afterAll(async () => {
   }
 });
 
-async function enter(page: Page, origin: string, person: Person) {
-  const away = (url: URL) => !url.pathname.startsWith("/login");
-
-  await expect(async () => {
-    await page.goto(`${origin}/login`);
-
-    if (away(new URL(page.url()))) {
-      return;
-    }
-
-    await waitForHydratedForm(page);
-    await page.getByLabel("Email").fill(person.email, { timeout: 60_000 });
-    await page
-      .getByLabel("Password", { exact: true })
-      .fill(person.password, { timeout: 60_000 });
-    await page
-      .getByRole("button", { name: "Sign in" })
-      .click({ timeout: 60_000 });
-    await page.waitForURL(away, { timeout: 60_000 });
-  }).toPass({ timeout: 240_000 });
-}
-
 async function giftsShown(page: Page, at: Account): Promise<string[]> {
   const read = await nextRead(page, /^\/api\/donor\/portal$/, () =>
     page.goto(`${at.origin}/donor-dashboard/history`),
@@ -231,7 +130,7 @@ async function giftsShown(page: Page, at: Account): Promise<string[]> {
 function collectAnswers(page: Page, origin: string) {
   const answers: Promise<string>[] = [];
 
-  page.on("requestfinished", (request) => {
+  const keep = (request: Request) => {
     const url = new URL(request.url());
 
     if (url.origin !== origin || url.pathname.startsWith("/_next/static/")) {
@@ -247,9 +146,15 @@ function collectAnswers(page: Page, origin: string) {
         return `${request.url()}\n${headers}\n${body ?? ""}`;
       })(),
     );
-  });
+  };
 
-  return async () => (await Promise.all(answers)).join("\n");
+  page.on("requestfinished", keep);
+
+  return async () => {
+    page.off("requestfinished", keep);
+
+    return (await Promise.all(answers)).join("\n");
+  };
 }
 
 const identityOf = (at: Account) => [
@@ -265,7 +170,7 @@ const identityOf = (at: Account) => [
 const CHOICE =
   /already have an account|another organi[sz]ation|other organi[sz]ation|choose an organi[sz]ation|switch organi[sz]ation/i;
 
-async function arrival(page: Page, address: string) {
+async function arrival(page: Page, address: string, refusalFrom?: string) {
   await page.goto(address);
   await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
 
@@ -276,6 +181,13 @@ async function arrival(page: Page, address: string) {
         name: "Email me the address of my account",
         exact: true,
       }),
+    ).toBeVisible();
+  }
+
+  if (refusalFrom) {
+    await expect(page).toHaveTitle(`No access | ${refusalFrom}`);
+    await expect(
+      page.getByText(`Questions? Contact ${refusalFrom}.`, { exact: true }),
     ).toBeVisible();
   }
 
@@ -290,6 +202,24 @@ async function arrival(page: Page, address: string) {
 
 const cookieHosts = async (context: BrowserContext) =>
   (await context.cookies()).map(({ domain }) => domain);
+
+async function signOut(page: Page, origin: string) {
+  const menu = page.getByRole("button", { name: /^Account menu for /i });
+  await waitForHydratedControl(menu);
+  await menu.click();
+
+  const [answer] = await Promise.all([
+    page.waitForResponse(
+      (response) =>
+        response.url() === `${origin}/api/auth/signout` &&
+        response.request().method() === "POST",
+    ),
+    page.getByRole("menuitem", { name: "Sign out", exact: true }).click(),
+  ]);
+
+  expect(answer.status()).toBe(200);
+  await expect(page).toHaveURL(`${origin}/login?reason=signed_out`);
+}
 
 test("one browser holds two separate donor accounts, and neither names the other", async ({
   page,
@@ -336,16 +266,7 @@ test("one browser holds two separate donor accounts, and neither names the other
     expect(kept.every(({ domain }) => domain === hostname)).toBe(true);
   }
 
-  const signedOut = await page.evaluate(async () => {
-    const answer = await fetch("/api/auth/signout", {
-      method: "POST",
-      credentials: "same-origin",
-    });
-
-    return answer.status;
-  });
-
-  expect(signedOut).toBe(200);
+  await signOut(page, first.origin);
   await page.goto(`${first.origin}/donor-dashboard`);
   await expect(page).toHaveURL(
     (url) => url.origin === first.origin && url.pathname === "/login",
@@ -528,6 +449,100 @@ test("headers a client makes up change no answer, at an organization's address o
   }
 });
 
+async function routerRequest(
+  context: BrowserContext,
+  path: string,
+  headers: Record<string, string>,
+) {
+  const options = { maxRedirects: 0, headers };
+  const response = await context.request.get(`${bare}${path}`, options);
+  const location = response.headers().location;
+
+  if (location?.startsWith(`${path}&_rsc=`)) {
+    return await context.request.get(`${bare}${location}`, options);
+  }
+
+  return response;
+}
+
+test("a protected link keeps the shared session until a portal bookmark opens as a page", async ({
+  page,
+  context,
+}) => {
+  test.setTimeout(300_000);
+  const { secondOnly: person } = requireRun();
+  const path = "/donor-dashboard/history?year=2025&gift=a%2Fb";
+  await page.goto(`${bare}/login?next=%2Fauth%2Flink%2Fexample`);
+  await waitForHydratedForm(page);
+  await page.getByLabel("Email").fill(person.email);
+  await page.getByLabel("Password", { exact: true }).fill(person.password);
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await page.waitForURL(
+    (url) => url.origin === bare && url.pathname === "/auth/link/example",
+  );
+  expect(await isSignedInAt(context, bare)).toBe(true);
+
+  const prefetch = await routerRequest(context, path, {
+    rsc: "1",
+    "next-router-prefetch": "1",
+  });
+
+  expect(prefetch.headers().location).toBeUndefined();
+  expect(await isSignedInAt(context, bare)).toBe(true);
+
+  const data = await routerRequest(context, path, { rsc: "1" });
+  expect(data.headers().location).toBe(`${second.origin}${path}`);
+  expect(await isSignedInAt(context, bare)).toBe(true);
+
+  const moved = await context.request.get(`${bare}${path}`, {
+    maxRedirects: 0,
+  });
+
+  expect(moved.status()).toBe(307);
+  expect(moved.headers().location).toBe(`${second.origin}${path}`);
+  expect(await isSignedInAt(context, bare)).toBe(false);
+});
+
+test("a bookmark on the shared address leads to the sole account and a separate sign-in", async ({
+  page,
+  context,
+}) => {
+  test.setTimeout(300_000);
+  const { secondOnly: person, stack } = requireRun();
+  const own = account(SECOND, second.label, "Bayview school");
+  await giveOnce(stack, person, own);
+
+  try {
+    await page.goto(`${bare}/login`);
+    await waitForHydratedForm(page);
+    await page.getByLabel("Email").fill(person.email);
+    await page.getByLabel("Password", { exact: true }).fill(person.password);
+    await page.getByRole("button", { name: "Sign in" }).click();
+    await page.waitForURL(
+      (url) => url.origin === second.origin && url.pathname === "/login",
+    );
+    await expect(
+      page.getByRole("button", { name: "Use a password instead" }),
+    ).toBeVisible();
+    expect(await cookieHosts(context)).not.toContain(
+      new URL(second.origin).hostname,
+    );
+    await enter(page, second.origin, person);
+    await expect(giftsShown(page, own)).resolves.toEqual([own.giftId]);
+    expect(await cookieHosts(context)).toContain(
+      new URL(second.origin).hostname,
+    );
+
+    await signOut(page, second.origin);
+    expect(await isSignedInAt(context, bare)).toBe(false);
+
+    const shared = await context.request.get(`${bare}/api/donor/portal`);
+    expect(shared.status()).toBe(401);
+  } finally {
+    await removeGift(stack, own);
+  }
+});
+
 test("the shared address says the same to a person with two accounts and with none", async ({
   browser,
 }) => {
@@ -556,7 +571,7 @@ test("the shared address says the same to a person with two accounts and with no
   expect(nonePortal).toEqual(twoPortal);
 });
 
-test("an address shows a donor of another organization what it shows a stranger", async ({
+test("an address refuses the password of a donor of another organization as it refuses a stranger's", async ({
   browser,
 }) => {
   test.setTimeout(480_000);
@@ -569,11 +584,33 @@ test("an address shows a donor of another organization what it shows a stranger"
     try {
       const page = await context.newPage();
       const answers = collectAnswers(page, first.origin);
-      await enter(page, first.origin, visitor);
-      const landed = new URL(page.url()).pathname;
+      await page.goto(`${first.origin}/login`);
+      await waitForHydratedForm(page);
+      await enterPassword(page, visitor);
+      await expect(
+        page.getByText(/^We couldn’t sign you in with that email and password/),
+      ).toBeVisible();
+      const refusal = await page.getByRole("main").ariaSnapshot();
+      expect(await isSignedInAt(context, first.origin)).toBe(false);
       const portal = await arrival(page, `${first.origin}/donor-dashboard`);
-      const notice = await arrival(page, `${first.origin}/no-access`);
-      seen.push({ landed, portal, notice });
+
+      const notice = await arrival(
+        page,
+        `${first.origin}/no-access`,
+        first.name,
+      );
+
+      seen.push({
+        refusal: refusal
+          .replaceAll(visitor.email, "ADDRESS")
+          .replaceAll(visitor.password, "PASSWORD"),
+        portal,
+        notice,
+      });
+      expect(portal.where).toBe(
+        `${first.origin}/login?next=%2Fdonor-dashboard`,
+      );
+      expect(refusal).not.toMatch(CHOICE);
       expect(portal.words).not.toMatch(CHOICE);
       const heard = await answers();
       expect(heard).not.toContain(second.name);
@@ -606,6 +643,35 @@ test("a name that belongs to no organization answers 404 on every path", async (
     });
 
     expect(answer.status(), path).toBe(404);
+  }
+});
+
+test("the account address form fits a narrow screen with larger text", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 800 });
+  await page.goto(`${bare}/forgot-password/address`);
+  await waitForHydratedForm(page);
+
+  const submit = page.getByRole("button", {
+    name: "Email me the address of my account",
+  });
+
+  await expect(submit).toBeVisible();
+
+  for (const size of ["100%", "200%"]) {
+    await page.evaluate(async (value) => {
+      document.documentElement.style.fontSize = value;
+      await document.fonts.ready;
+    }, size);
+
+    const overflow = await submit.evaluate((button) => ({
+      page: document.documentElement.scrollWidth - innerWidth,
+      labelWidth: button.scrollWidth - button.clientWidth,
+      labelHeight: button.scrollHeight - button.clientHeight,
+    }));
+
+    expect(overflow, size).toEqual({ page: 0, labelWidth: 0, labelHeight: 0 });
   }
 });
 
@@ -676,25 +742,37 @@ test("a recovery link opens on the address where it was asked for, and one maile
 }) => {
   test.setTimeout(480_000);
   const { stack, mailed: person } = requireRun();
-  const RECOVERY = "Reset your password";
 
   const recoveries = () =>
     mail
       .stub()
       .sent.filter(
-        ({ body }) => body.to[0] === person.email && body.subject === RECOVERY,
+        ({ body }) =>
+          body.to[0] === person.email &&
+          body.subject.startsWith("Reset your password for "),
       )
       .map(({ body }) => /open this link: (\S+)/.exec(body.text)?.[1] ?? "");
 
-  const askAt = async (at: Page) => {
+  const askFromAnOlderPage = async () => {
+    await page.goto(`${first.origin}/forgot-password`);
+    await expect(page).toHaveURL(`${first.origin}/login`);
+
+    const status = await page.evaluate(async (email) => {
+      const answer = await fetch("/api/auth/recovery", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ email }),
+      });
+
+      return answer.status;
+    }, person.email);
+
+    expect(status).toBe(200);
+  };
+
+  const askedLink = async () => {
     const count = recoveries().length;
-    await at.goto(`${first.origin}/forgot-password`);
-    await waitForHydratedForm(at);
-    await at.getByLabel("Email", { exact: true }).fill(person.email);
-    await at.getByRole("button", { name: "Send reset link" }).click();
-    await expect(
-      at.getByRole("heading", { name: "Check your email" }),
-    ).toBeVisible();
+    await askFromAnOlderPage();
     await expect
       .poll(() => recoveries().length, { timeout: 120_000 })
       .toBe(count + 1);
@@ -703,7 +781,7 @@ test("a recovery link opens on the address where it was asked for, and one maile
   };
 
   await setZone(stack, null);
-  const before = await askAt(page);
+  const before = await askedLink();
   await setZone(stack, zone ?? null);
   expect(before.origin).toBe(bare);
 
@@ -718,7 +796,7 @@ test("a recovery link opens on the address where it was asked for, and one maile
     await early.close();
   }
 
-  const after = await askAt(page);
+  const after = await askedLink();
   expect(after.origin).toBe(first.origin);
 
   const elsewhere = await pressCoreLink(

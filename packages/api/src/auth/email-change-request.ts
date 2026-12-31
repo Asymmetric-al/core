@@ -18,12 +18,8 @@ import { createClient } from "@asym/database/supabase/server";
 import { after } from "next/server";
 import { z } from "zod";
 
-import {
-  addressChangeCurrentMail,
-  addressChangeNewMail,
-  readAuthSender,
-} from "./auth-mail";
-import type { AuthSender, AuthMail } from "./auth-mail";
+import { addressChangeCurrentMail, addressChangeNewMail } from "./auth-mail";
+import type { AuthMail } from "./auth-mail";
 import { surfaceOfRequest } from "./doorway-page";
 import { issuanceLeaseKey, issuanceLimitKeys } from "./issuance-keys";
 import { linkOrigin } from "./link-request";
@@ -33,6 +29,8 @@ import {
   sealWithVerifier,
   verifierDigest,
 } from "./link-seal";
+import { readNamedSender } from "./organization-name";
+import type { NamedSender } from "./organization-name";
 import { checkCurrentPassword } from "./password";
 import {
   noStoreJson,
@@ -164,7 +162,7 @@ interface AddressChangeIssue {
   newEmail: string;
   address: string;
   addressTenantId: string | null;
-  sender: AuthSender;
+  organization: string;
   expectedEpoch: number;
 }
 
@@ -276,7 +274,7 @@ async function issueAndSend(issue: AddressChangeIssue): Promise<string> {
 
       const toCurrentMail = await issue.mail.deliverAuthMail(
         toCurrent,
-        addressChangeCurrentMail(issue.sender.fromName, urlOf(current)),
+        addressChangeCurrentMail(issue.organization, urlOf(current)),
         { selector: current.link.selector },
       );
 
@@ -293,7 +291,7 @@ async function issueAndSend(issue: AddressChangeIssue): Promise<string> {
 
         const toNewMail = await issue.mail.deliverAuthMail(
           toNew,
-          addressChangeNewMail(issue.sender.fromName, urlOf(fresh)),
+          addressChangeNewMail(issue.organization, urlOf(fresh)),
           { selector: fresh.link.selector },
         );
 
@@ -460,16 +458,20 @@ export async function requestEmailChange(
     return refuse(ANSWERS.unavailable);
   }
 
-  let sender: AuthSender | null;
+  let sender: NamedSender | null;
 
   try {
-    sender = await readAuthSender(assignment.tenantId);
+    sender = await readNamedSender(assignment.tenantId);
   } catch {
     return refuse(ANSWERS.unavailable);
   }
 
   if (!sender) {
     return refuse(ANSWERS.senderUnready);
+  }
+
+  if (!sender.organization) {
+    return refuse(ANSWERS.unavailable);
   }
 
   let expectedEpoch: number;
@@ -506,7 +508,7 @@ export async function requestEmailChange(
     newEmail: change.newEmail,
     address,
     addressTenantId: accountTenantIdOf(readAccountTenantState(request.headers)),
-    sender,
+    organization: sender.organization,
     expectedEpoch,
   };
 

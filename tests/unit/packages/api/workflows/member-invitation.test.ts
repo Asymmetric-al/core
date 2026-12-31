@@ -61,6 +61,8 @@ const anchor = {
 };
 
 const sender = {
+  id: "sender",
+  organization: "Tenant",
   apiKey: "offline",
   fromEmail: "members@example.test",
   replyTo: null,

@@ -850,7 +850,7 @@ test("on Core's own name, a mistyped address answers 404 with the application's 
   expect(response?.status()).toBe(404);
   expect(response?.request().redirectedFrom()).toBeNull();
   expect(new URL(page.url()).pathname).toBe("/missing-on-cores-name");
-  await expect(page).toHaveTitle("Not Found | Give Hope");
+  await expect(page).toHaveTitle("Page not found");
   const main = page.getByRole("main");
   await expect(
     main.getByRole("heading", { level: 1, name: "Page not found" }),

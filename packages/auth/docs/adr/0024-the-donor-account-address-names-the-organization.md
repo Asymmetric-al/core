@@ -40,12 +40,26 @@ missing is a trusted statement of the organization for each request.
    donor and a verified name of another organization. `suspended-member.ts` and
    the donor admission reads ask about that organization alone.
 
-5. **The shared address says the same to everybody.** While the zone is set,
-   `/no-access` there asks nothing about the person and shows one sentence. A
-   person with one donor account still works there. A claim cannot start there,
-   because the page would otherwise tell people apart. `/forgot-password/address`
-   there mails a person the address of each donor account they have. The proxy
-   serves that page on the shared address alone, and only while the zone is set.
+5. **The shared address forwards a sole account.** With the zone set, a
+   signed-in portal visit by GET or HEAD counts the organizations where the
+   person has an active or suspended donor account. If there is exactly one,
+   its current address receives the same path and query. A visit to
+   `/no-access` goes to `/` there and a sign-in link drops a `next` that would
+   lead back to `/no-access`. People with several accounts or none see the
+   same page at `/no-access`.
+
+   A page load ends the shared session before forwarding. The person signs
+   in at the organization's address. If the apps share one host under paths
+   and the login has an active staff or missionary role, the session stays
+   open and `/no-access` still offers **Switch account** on the shared host.
+   HEAD and navigation data requests leave the session alone. Prefetches and
+   transport paths stay on the shared host. The donor build keeps the router
+   headers with `skipProxyUrlNormalize` when the zone is set.
+
+   Checkout, protected actions, hand-offs and API calls stay on their
+   original host. A claim cannot start on the shared address.
+   Only the shared address serves `/forgot-password/address` while the zone
+   is set. It mails the person the address of each donor account they have.
 
 6. **A staff time limit still counts.** A login that also holds a staff role
    keeps the staff limit and its sign-out on a donor account address. Only the
@@ -62,8 +76,9 @@ missing is a trusted statement of the organization for each request.
    keeps the labels, so an address never passes to another organization while its
    own exists.
 
-9. **A failed lookup never leads to the shared address.** With the zone set, a
-   hand-off from a website that cannot learn the organization's address answers
+9. **A website keeps its hand-off links.** If the website cannot read the
+   label, its links use the hand-off on the shared address. That hand-off
+   reads the label again. If it still cannot find the address, it answers
    `503` with a link that tries again, and sets or ends no cookie. An address
    that carries an organization mails a recovery link only to a person with a
    live membership there, whether or not they have others; the answer on the page
@@ -94,6 +109,52 @@ missing is a trusted statement of the organization for each request.
     to the same path on the organization's current address. Any other method is
     served where it was sent.
 
+14. **Sign-in starts with the email address.** On such an address `/login` asks
+    for the address alone and mails one link and one code
+    (`packages/api/src/auth/account-sign-in.ts`). Core keeps that issuance
+    itself and asks the identity provider only after the link was pressed or
+    the code entered, so a mail from one organization ends none from another.
+    The page answers before Core reads anything about the address. The link
+    signs in the browser that presses it. The code works in the browser that
+    asked. When the provider starts no session, Core gives the issuance back,
+    so the same link and code work again until the mail ends. A gift that waits
+    in the browser goes on after the sign-in while guest giving is open, or for
+    a person with a giving record.
+
+15. **One place finds or creates the login.** `account-login.ts` is the only
+    caller that does so for a donor. The email address comes from the issued
+    link, never from the login or its token, so a login of its own for each
+    organization changes that file and not the flow.
+
+16. **A password works on the same page.** It signs in a person with a donor
+    account at the address's organization, active or suspended. Everybody else
+    gets the answer for a wrong password. After a sign-in by mail the person can
+    set a password for 60 minutes, once, on the page that recovery uses.
+
+17. **`/register` and `/forgot-password` lead to sign-in there** and keep the
+    page the person came for. The shared address keeps both pages, and links
+    mailed before keep working.
+
+18. **Two cookies, no name of Core.** `packages/auth/sign-in-ask.ts` names the
+    cookie of the browser that asked, which holds the return page of each recent
+    request and is not readable by scripts, and the mark that makes the next page say once which
+    account is signed in. Both carry the `__Host-` prefix wherever the session
+    cookies do. The older names change when each organization's account gets its
+    own login.
+
+19. **Every identity screen names the organization.** `lib/core-metadata.ts` in
+    the donor app decides the title. When the name cannot be read, the page
+    fails and does not show Core's name. A mailed link then answers `503`, uses
+    nothing up and works afterwards. Pages that cannot ask, the global
+    error page and the not-found page among them, show no name at all.
+
+20. **Checkout, the legal pages and the page about the product too.**
+    `app/(public)/site-chrome.tsx` in the donor app gives them the
+    organization's title, header and footer on such an address, and the name in
+    the header leads to the portal. There is no website there, so no website
+    menu and no credit line. The legal documents still name the operator, and
+    the page about the product its product and license.
+
 ## Consequences
 
 - One more anonymous read for each request on such an address.
@@ -102,6 +163,16 @@ missing is a trusted statement of the organization for each request.
   for it: a recovery link asked for at a second organization ends the first one.
 - The login behind two addresses is still one login. Its password, its email
   address and "sign out other devices" are shared.
+- Sign-in mails have their own limit: 3 for each email address, together with
+  the other mails to it, and 30 for each visitor in 15 minutes. The page gives
+  the same help to everybody, because it cannot tell whether a mail was sent.
+- Until the login is separate, signing in by mail ends a recovery link that the
+  same person asked for elsewhere.
+- When the provider's answer to a sign-in is lost, one session stays there whose
+  tokens nobody received. The next sign-in by mail works beside it.
+- When two tabs ask for a sign-in mail at the same moment, the browser may keep
+  only the later request: the other mail's code is then refused, its link signs
+  in but opens the start page, and a new mail helps.
 
 ## Proofs
 
@@ -112,3 +183,19 @@ the selection. `tests/unit/front/donor-admission/donor-account-address.test.ts`
 drives the donor proxy with the zone set and unset.
 `tests/unit/acceptance/issue-2671/donor-account-names.realstack.acceptance.test.ts`
 proves the labels, the grants and the gifts on a real database.
+`tests/unit/packages/ui/email-first-screen.test.tsx` and
+`tests/unit/packages/ui/signed-in-notice.test.tsx` drive the sign-in screen and
+the notice. `tests/unit/apps/donor/account-address-pages.test.tsx` covers the
+pages that lead there, the time to set a password and the page for a person
+without giving history, and `tests/unit/apps/donor/identity-brand.test.tsx`
+the name on every identity page and in the frame of the public pages.
+
+`tests/unit/auth/sign-in-{link-request,code,at-organization}.test.ts` and
+`tests/unit/auth/doorway-sign-in.test.ts` cover the routes and the doorway.
+`tests/unit/apps/donor/email-sign-in-answers.test.tsx` sends their real answers
+through the screen.
+`tests/unit/acceptance/issue-2671/donor-email-sign-in.realstack.acceptance.test.ts`
+proves the issuance on a real database, and
+`tests/unit/acceptance/issue-2671/donor-email-sign-in.localstack.test.ts` the
+whole sign-in against the installed identity provider.
+`tests/e2e/auth-donor-email-sign-in.spec.ts` drives it in a browser.

@@ -420,11 +420,20 @@ afterEach(() => {
   );
 });
 
-test("names no app in the donor portal of an organization's own address, and keeps the limit there", async () => {
+test("names the organization in the donor portal of its own address, and keeps the limit there", async () => {
   stubSupabasePublicEnv();
   vi.stubEnv("CORE_SERVE_UNDER_PATHS", "");
   vi.stubEnv("DONOR_ACCOUNT_ZONE", "account.localhost:3000");
-  vi.stubGlobal("fetch", vi.fn(sendFor("the donor portal")));
+  const send = sendFor("the donor portal");
+
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (...sent: Parameters<typeof send>) =>
+      new Request(...sent).url.endsWith("/rpc/resolve_donor_account_name")
+        ? Response.json([{ tenant_id: TENANT, display_name: "Hope Mission" }])
+        : await send(...sent),
+    ),
+  );
   headers.set("host", "hope.account.localhost:3000");
   headers.set("x-asym-role-class", "donor");
   headers.set("x-asym-account-tenant", TENANT);
@@ -443,7 +452,11 @@ test("names no app in the donor portal of an organization's own address, and kee
       inRequest(() => resolveAsyncElement(mount)),
     ).resolves.toMatchObject({
       type: StaffIdleLimit,
-      props: { deadlines: DEADLINES, appName: null, holdTypedWork: true },
+      props: {
+        deadlines: DEADLINES,
+        appName: "Hope Mission",
+        holdTypedWork: true,
+      },
     });
   } finally {
     headers.delete("x-asym-account-tenant");

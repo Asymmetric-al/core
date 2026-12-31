@@ -467,6 +467,8 @@ a 4,000,000-byte file and at most 65,536 more bytes for multipart framing.
 | donor      | `/auth/hand-off`                                               | Node.js (no `runtime` segment export) | Binds the website's entry Site on Core's donor name, anon client        |
 | donor      | `/api/auth/session`                                            | Node.js (no `runtime` segment export) | Signed-in user and own profile for the browser, no token                |
 | donor      | `/api/auth/sign-in`                                            | Node.js (no `runtime` segment export) | Core's sign-in, with its limits                                         |
+| donor      | `/api/auth/sign-in-code`                                       | Node.js (no `runtime` segment export) | On an organization's donor address, signs in with the mailed code       |
+| donor      | `/api/auth/sign-in-link`                                       | Node.js (no `runtime` segment export) | On an organization's donor address, asks for the sign-in mail           |
 | donor      | `/api/auth/signout`                                            | Node.js (no `runtime` segment export) | Auth/session cleanup                                                    |
 | donor      | `/api/checkout/config`                                         | Node.js (no `runtime` segment export) | Giving config (`W8-R18`) or the state of one payment, service client    |
 | donor      | `/api/checkout/restart`                                        | Node.js (no `runtime` segment export) | Own stopped monthly gift, what the checkout suggests, service client    |

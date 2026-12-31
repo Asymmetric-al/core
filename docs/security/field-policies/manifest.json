@@ -7939,6 +7939,26 @@
         "missionary": "---",
         "public": "---",
         "export": "---"
+      },
+      "code_digest": {
+        "type": "bytea",
+        "nullable": true,
+        "category": "security",
+        "mission_control": "---",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
+      },
+      "code_tries": {
+        "type": "smallint",
+        "nullable": false,
+        "category": "security",
+        "mission_control": "---",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
       }
     },
     "ministry_media_uploads": {

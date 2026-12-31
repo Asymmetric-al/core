@@ -24,12 +24,14 @@ export const AuthButton = React.forwardRef<
   React.ButtonHTMLAttributes<HTMLButtonElement> & {
     variant?: AuthButtonVariant | null;
     loading?: boolean;
+    size?: "multiline";
   }
 >(
   (
     {
       className,
       variant,
+      size,
       loading,
       disabled,
       children,
@@ -53,6 +55,7 @@ export const AuthButton = React.forwardRef<
         ref={ref}
         type={type}
         variant={buttonVariant}
+        size={size}
         className={cn(buttonVariant !== "link" && "w-full", className)}
         disabled={loading || disabled}
         focusableWhenDisabled={focusableWhenDisabled}
@@ -62,7 +65,11 @@ export const AuthButton = React.forwardRef<
       >
         <span
           id={labelId}
-          className={cn("relative", loading !== undefined && "px-6")}
+          className={cn(
+            "relative",
+            loading !== undefined &&
+              (size === "multiline" ? "ps-6 sm:pe-6" : "px-6"),
+          )}
         >
           {loading && (
             <Loader2
