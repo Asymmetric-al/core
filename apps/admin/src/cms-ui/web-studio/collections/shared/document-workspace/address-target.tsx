@@ -67,6 +67,7 @@ export function useAddressRead<T>(
   return {
     data:
       read?.path === path && read.attempt === attempt ? read.value : undefined,
+    last: read?.value ?? undefined,
     reload: () => {
       retry((count) => count + 1);
     },
@@ -117,6 +118,7 @@ export function AddressTarget({
   const field = useId();
   const [search, setSearch] = useState("");
   const [offset, setOffset] = useState(0);
+  const [paged, setPaged] = useState(false);
 
   const params = new URLSearchParams({
     siteId,
@@ -153,6 +155,7 @@ export function AddressTarget({
         onChange={(event) => {
           setSearch(event.target.value);
           setOffset(0);
+          setPaged(false);
         }}
       />
       <div role="status" className="text-sm text-muted-foreground">
@@ -182,12 +185,13 @@ export function AddressTarget({
           </span>
         </Button>
       ))}
-      {offset > 0 || data?.more ? (
+      {paged || data?.more ? (
         <div className="flex gap-2">
           <Button
             type="button"
             variant="outline"
-            disabled={!offset || disabled}
+            disabled={!offset || !data || disabled}
+            focusableWhenDisabled
             onClick={() => setOffset(offset - 5)}
           >
             Previous
@@ -196,7 +200,11 @@ export function AddressTarget({
             type="button"
             variant="outline"
             disabled={!data?.more || disabled}
-            onClick={() => setOffset(offset + 5)}
+            focusableWhenDisabled
+            onClick={() => {
+              setOffset(offset + 5);
+              setPaged(true);
+            }}
           >
             Next
           </Button>

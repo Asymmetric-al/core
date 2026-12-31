@@ -93,7 +93,7 @@ $new$),
      $new$AS a
    WHERE a.tenant_id = p_tenant_id$new$),
     ('private.check_site_page_address()'::regprocedure,
-     $old$  PERFORM private.checked_page_address_owner(NEW.tenant_id,NEW.site_id,NEW.path);
+     $old$  PERFORM private.checked_page_address_owner(NEW.tenant_id,NEW.site_id,NEW.path,true);
 
   SELECT h.path, NULLIF$old$,
      $new$  SELECT h.path, NULLIF$new$),
@@ -101,7 +101,8 @@ $new$),
      $old$  IF NOT FOUND THEN
     UPDATE private.site_page_addresses SET left_at = pg_catalog.now()
      WHERE tenant_id = NEW.tenant_id AND site_id = NEW.site_id AND locale = NEW.locale
-       AND page_id = NEW.doc_id AND kind = 'page' AND left_at IS NULL;
+       AND page_id = NEW.doc_id AND kind = 'page' AND left_at IS NULL
+       AND path_key <> pg_catalog.sha256(pg_catalog.convert_to(NEW.path, 'UTF8'));
     RETURN NULL;
   END IF;$old$,
      $new$  IF NOT FOUND THEN
@@ -203,7 +204,7 @@ DROP FUNCTION private.apply_site_address(tenant_guard.command_context,uuid,text,
 DROP FUNCTION public.web_studio_address_source(uuid,uuid,uuid);
 DROP FUNCTION public.web_studio_address_targets(uuid,uuid,uuid,text,integer);
 DROP FUNCTION public.web_studio_old_addresses(uuid,uuid,uuid,integer);
-DROP FUNCTION private.checked_page_address_owner(uuid,uuid,text);
+DROP FUNCTION private.checked_page_address_owner(uuid,uuid,text,boolean);
 DROP FUNCTION private.address_pages(uuid,uuid,uuid);
 DROP FUNCTION private.valid_old_site_path(text);
 DROP TABLE private.site_address_receipts;

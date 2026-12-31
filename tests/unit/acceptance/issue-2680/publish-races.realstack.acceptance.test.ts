@@ -1155,6 +1155,38 @@ describe.skipIf(!ADMIN_URL)(
       });
     }, 60_000);
 
+    it("keeps the address of a document that is published as a worker in the same place", async () => {
+      await withFixture(async (f, [writer, , admin]) => {
+        const pageDoc = await publishPage(admin, f, "ordinary");
+
+        for (const pageVersion of [randomUUID(), randomUUID()]) {
+          const page = { pageDoc, pageVersion, pageSlug: "ordinary" };
+
+          const intentId = await requestIntent(admin, f, {
+            ...page,
+            subjectKind: "missionary",
+            missionary: f.worker,
+          });
+
+          await beginAsService(writer);
+          await fulfilQuery(writer, {
+            ...page,
+            intentId,
+            pageBody: { title: "Our worker", blocks: [] },
+            digest: sha256(pageVersion),
+          });
+          await writer.query("commit");
+        }
+
+        const address = await admin.query(
+          "select left_at is null as current from private.site_page_addresses where site_id=$1 and page_id=$2",
+          [f.site, pageDoc],
+        );
+
+        expect(address.rows).toEqual([{ current: true }]);
+      });
+    }, 60_000);
+
     it("an older publisher can update a page in place, but cannot reverse a move or take another page's address", async () => {
       await withFixture(async (f, [writer, , admin]) => {
         const about = randomUUID();

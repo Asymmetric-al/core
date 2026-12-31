@@ -1081,6 +1081,11 @@ function NativeDocumentFormBridge({
         apiRoute={releaseHead.apiRoute}
         docId={publishDocId}
         siteId={publishSiteId}
+        automatic={
+          !isString(documentData?.family) ||
+          documentData.family === "standard" ||
+          documentData.family === "article"
+        }
       />
     ) : null;
 

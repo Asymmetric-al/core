@@ -79,7 +79,7 @@ REVOKE ALL ON FUNCTION private.valid_old_site_path(text), private.address_pages(
 
 -- Both publishing and a new repair can collide with the same reservation.
 -- Only a visible ordinary address can use the usual page-owner explanation.
-CREATE FUNCTION private.checked_page_address_owner(p_tenant_id uuid, p_site_id uuid, p_path text)
+CREATE FUNCTION private.checked_page_address_owner(p_tenant_id uuid, p_site_id uuid, p_path text, p_publishing boolean)
 RETURNS text LANGUAGE plpgsql STABLE SECURITY INVOKER SET search_path = '' AS $$
 DECLARE
   v_owner record;
@@ -98,14 +98,17 @@ BEGIN
     RAISE EXCEPTION 'This address is reserved. Choose another web address.'
       USING ERRCODE='23505', HINT='address_reserved';
   END IF;
-  IF v_owner.kind='repair' THEN
+  IF v_owner.kind='repair' AND p_publishing THEN
+    RAISE EXCEPTION '“%” is an old link to “%”. Choose another web address for this page.',p_path,v_owner.title
+      USING ERRCODE='23505', HINT='address_reserved';
+  ELSIF v_owner.kind='repair' THEN
     RAISE EXCEPTION '“%” leads to “%”. Open that page and choose Change under Old web addresses.',p_path,v_owner.title
       USING ERRCODE='23505', HINT='address_reserved';
   END IF;
   RETURN v_owner.title;
 END;
 $$;
-REVOKE ALL ON FUNCTION private.checked_page_address_owner(uuid,uuid,text)
+REVOKE ALL ON FUNCTION private.checked_page_address_owner(uuid,uuid,text,boolean)
   FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
 
 CREATE FUNCTION public.web_studio_address_source(p_tenant_id uuid, p_site_id uuid, p_release_id uuid)
@@ -301,7 +304,7 @@ BEGIN
                             AND r.doc_kind='page' AND r.path=(p_path COLLATE "C"))
       ON CONFLICT (tenant_id,site_id,locale,path_key) DO NOTHING;
       IF NOT FOUND THEN
-        v_owner_title := private.checked_page_address_owner(p_ctx.tenant_id,p_site_id,p_path);
+        v_owner_title := private.checked_page_address_owner(p_ctx.tenant_id,p_site_id,p_path,false);
         RAISE EXCEPTION '“%” belongs to “%”. Choose another web address.',p_path,v_owner_title
           USING ERRCODE='23505', HINT='address_reserved';
       END IF;
@@ -488,12 +491,13 @@ $new$),
      $new$  IF NOT FOUND THEN
     UPDATE private.site_page_addresses SET left_at = pg_catalog.now()
      WHERE tenant_id = NEW.tenant_id AND site_id = NEW.site_id AND locale = NEW.locale
-       AND page_id = NEW.doc_id AND kind = 'page' AND left_at IS NULL;
+       AND page_id = NEW.doc_id AND kind = 'page' AND left_at IS NULL
+       AND path_key <> pg_catalog.sha256(pg_catalog.convert_to(NEW.path, 'UTF8'));
     RETURN NULL;
   END IF;$new$),
     ('private.check_site_page_address()'::regprocedure,
      $old$  SELECT h.path, NULLIF$old$,
-     $new$  PERFORM private.checked_page_address_owner(NEW.tenant_id,NEW.site_id,NEW.path);
+     $new$  PERFORM private.checked_page_address_owner(NEW.tenant_id,NEW.site_id,NEW.path,true);
 
   SELECT h.path, NULLIF$new$),
     ('private.site_withdrawal_receipt(uuid,uuid,uuid,uuid,uuid,text)'::regprocedure,

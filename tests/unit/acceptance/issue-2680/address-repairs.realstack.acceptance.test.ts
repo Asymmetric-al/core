@@ -504,7 +504,7 @@ describe.skipIf(!ADMIN_URL)("Old web addresses in Web Studio", () => {
     await expect(publish("/camp")).rejects.toMatchObject({
       hint: "address_reserved",
       message:
-        "“/camp” leads to “Summer guide”. Open that page and choose Change under Old web addresses.",
+        "“/camp” is an old link to “Summer guide”. Choose another web address for this page.",
     });
   });
 

@@ -4,7 +4,7 @@
 | ---------------------------------------------------------------------------------------------------------- | -------- | ----------------------------------------------------------- |
 | `private.valid_old_site_path(text)`                                                                        | INVOKER  | `postgres` (owner)                                          |
 | `private.address_pages(uuid, uuid, uuid)`                                                                  | INVOKER  | `postgres` (owner)                                          |
-| `private.checked_page_address_owner(uuid, uuid, text)`                                                     | INVOKER  | `postgres` (owner)                                          |
+| `private.checked_page_address_owner(uuid, uuid, text, boolean)`                                            | INVOKER  | `postgres` (owner)                                          |
 | `private.apply_site_address(tenant_guard.command_context, uuid, text, uuid, uuid, text, uuid, uuid, text)` | DEFINER  | `postgres` (owner), `tenant_guard`                          |
 | `private.check_site_page_address()`                                                                        | DEFINER  | `postgres` (owner)                                          |
 | `private.record_site_page_address()`                                                                       | DEFINER  | `postgres` (owner)                                          |

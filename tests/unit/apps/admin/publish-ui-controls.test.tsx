@@ -310,20 +310,30 @@ describe("Old web addresses", () => {
     more: false,
   };
 
-  const open = async () => {
-    fetchMock.mockResolvedValueOnce(Response.json(history));
+  const openWith = async (
+    first: { rows: object[]; hidden: number; more: boolean },
+    automatic = true,
+  ) => {
+    fetchMock.mockResolvedValueOnce(Response.json(first));
     render(
       <OldAddresses
         apiRoute="/web-studio/api"
         siteId={SITE_ID}
         docId={DOC_ID}
+        automatic={automatic}
       />,
     );
     expect(fetchMock).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "Old web addresses" }));
-    await screen.findByText("Protected automatically");
 
-    return within(screen.getByRole("dialog"));
+    return within(await screen.findByRole("dialog"));
+  };
+
+  const open = async () => {
+    const dialog = await openWith(history);
+    await dialog.findByText("Protected automatically");
+
+    return dialog;
   };
 
   it("shows automatic links without actions, counts hidden addresses and confirms removal against the reviewed revision", async () => {
@@ -397,7 +407,117 @@ describe("Old web addresses", () => {
     fireEvent.click(retry);
     await dialog.findByText("Protected automatically");
     expect(fetchMock.mock.calls.at(-2)?.[1]?.body).toBe(body);
-    expect(dialog.getByText("Old web address updated.")).toBeTruthy();
+    expect(
+      dialog.getByText(
+        "Old web address updated. /corrected now leads to “Welcome”. You can change it under Old web addresses on that page.",
+      ),
+    ).toBeTruthy();
+  });
+
+  it("says what visitors see after an old address is removed", async () => {
+    const dialog = await open();
+    fireEvent.click(dialog.getByRole("button", { name: "Remove /manual" }));
+    fetchMock.mockImplementationOnce(async (_input, init) =>
+      Response.json({
+        revision: z
+          .object({ requestKey: z.guid() })
+          .parse(JSON.parse(z.string().parse(init?.body))).requestKey,
+      }),
+    );
+    fetchMock.mockResolvedValueOnce(Response.json(history));
+    fireEvent.click(dialog.getByRole("button", { name: "Confirm removal" }));
+    await expect(
+      dialog.findByText(
+        "Old web address updated. Visitors at /manual now see “Page not found”.",
+      ),
+    ).resolves.toBeTruthy();
+  });
+
+  it("keeps the list and the keyboard's place while more old addresses load, and says which ones are shown", async () => {
+    const dialog = await openWith({
+      rows: Array.from({ length: 20 }, (_, index) => ({
+        path: `/old-${index + 1}`,
+        revision: null,
+      })),
+      hidden: 0,
+      more: true,
+    });
+
+    await dialog.findByText("Showing 1–20.");
+    const later = Promise.withResolvers<Response>();
+    fetchMock.mockReturnValueOnce(later.promise);
+    const next = dialog.getByRole("button", { name: "Next" });
+    next.focus();
+    fireEvent.click(next);
+    await dialog.findByText("Checking old addresses…");
+    expect(dialog.getByText("/old-1")).toBeTruthy();
+    expect(document.activeElement).toBe(next);
+    later.resolve(
+      Response.json({
+        rows: [{ path: "/old-21", revision: null }],
+        hidden: 0,
+        more: false,
+      }),
+    );
+    await dialog.findByText("Showing 21–21.");
+    expect(document.activeElement).toBe(next);
+    const earlier = Promise.withResolvers<Response>();
+    fetchMock.mockReturnValueOnce(earlier.promise);
+    const previous = dialog.getByRole("button", { name: "Previous" });
+    previous.focus();
+    fireEvent.click(previous);
+    await dialog.findByText("Checking old addresses…");
+    expect(document.activeElement).toBe(previous);
+    earlier.resolve(
+      Response.json({
+        rows: [{ path: "/old-1", revision: null }],
+        hidden: 0,
+        more: true,
+      }),
+    );
+    await dialog.findByText("Showing 1–1.");
+    expect(document.activeElement).toBe(previous);
+  });
+
+  it("keeps the keyboard's place while more pages load in the page search", async () => {
+    const dialog = await open();
+
+    const page = (title: string, more: boolean) =>
+      Response.json({
+        pages: [{ releaseId: VER_ID, title, path: "/welcome" }],
+        more,
+      });
+
+    fetchMock.mockResolvedValueOnce(page("Welcome", true));
+    fireEvent.click(
+      dialog.getByRole("button", { name: "Fix an old web address" }),
+    );
+    await dialog.findByRole("button", { name: /Welcome/ });
+
+    for (const [name, title, more] of [
+      ["Next", "Later", false],
+      ["Previous", "Earlier", true],
+    ] as const) {
+      const answer = Promise.withResolvers<Response>();
+      fetchMock.mockReturnValueOnce(answer.promise);
+      const control = dialog.getByRole("button", { name });
+      control.focus();
+      fireEvent.click(control);
+      await dialog.findByText("Looking for pages…");
+      expect(document.activeElement).toBe(control);
+      answer.resolve(page(title, more));
+      await dialog.findByRole("button", { name: new RegExp(title) });
+      expect(document.activeElement).toBe(control);
+    }
+  });
+
+  it("promises automatic protection only on pages that have it", async () => {
+    const empty = { rows: [], hidden: 0, more: false };
+    const dialog = await openWith(empty, false);
+    expect(
+      dialog.getByText("You can fix a link from an older website."),
+    ).toBeTruthy();
+    expect(dialog.queryByText(/protected automatically/)).toBeNull();
   });
 });
 

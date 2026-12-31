@@ -77,7 +77,7 @@ function ReviewRepair({
   scope: AddressScope;
   repair: Repair;
   onBack: () => void;
-  onSaved: () => void;
+  onSaved: (result: string) => void;
   busy: boolean;
   setBusy: (busy: boolean) => void;
 }) {
@@ -132,7 +132,11 @@ function ReviewRepair({
       return;
     }
 
-    onSaved();
+    onSaved(
+      destination
+        ? `${path} now leads to “${destination.title}”. You can change it under Old web addresses on that page.`
+        : `Visitors at ${path} now see “Page not found”.`,
+    );
   }
 
   let label = "Confirm fix";
@@ -232,7 +236,7 @@ function History({
 }: {
   scope: AddressScope;
   onReview: (repair: Repair) => void;
-  saved: boolean;
+  saved: string;
 }) {
   const [offset, setOffset] = useState(0);
 
@@ -242,17 +246,28 @@ function History({
     offset: String(offset),
   });
 
-  const { data, reload } = useAddressRead(
+  const { data, last, reload } = useAddressRead(
     scope.apiRoute,
     `old-addresses?${params}`,
     addressHistory,
   );
 
+  const loading = data === undefined;
+  const shown = loading ? last : data;
+  const paged = offset > 0 || Boolean(shown?.more);
+
   return (
     <>
       <div role="status" className="text-sm text-muted-foreground">
-        {saved ? <p>Old web address updated.</p> : null}
-        {data === undefined ? "Checking old addresses…" : null}
+        {saved ? (
+          <p className="wrap-anywhere">Old web address updated. {saved}</p>
+        ) : null}
+        {data && data.rows.length > 0 && paged ? (
+          <p>
+            Showing {offset + 1}–{offset + data.rows.length}.
+          </p>
+        ) : null}
+        {loading ? "Checking old addresses…" : null}
         {data && !data.rows.length && !data.hidden
           ? "No old addresses yet."
           : null}
@@ -268,10 +283,10 @@ function History({
           </Button>
         </>
       ) : null}
-      {data ? (
+      {shown ? (
         <>
           <ul className="flex min-w-0 flex-col gap-3">
-            {data.rows.map(({ path, revision }) => (
+            {shown.rows.map(({ path, revision }) => (
               <li
                 key={path}
                 className="flex flex-wrap items-center justify-between gap-2 text-sm"
@@ -308,12 +323,13 @@ function History({
               </li>
             ))}
           </ul>
-          {offset || data.more ? (
+          {paged || loading ? (
             <div className="flex gap-2">
               <Button
                 type="button"
                 variant="outline"
-                disabled={!offset}
+                disabled={!offset || loading}
+                focusableWhenDisabled
                 onClick={() => setOffset(offset - 20)}
               >
                 Previous
@@ -321,7 +337,8 @@ function History({
               <Button
                 type="button"
                 variant="outline"
-                disabled={!data.more}
+                disabled={!shown.more || loading}
+                focusableWhenDisabled
                 onClick={() => setOffset(offset + 20)}
               >
                 Next
@@ -342,17 +359,29 @@ function History({
   );
 }
 
-export function OldAddresses(scope: AddressScope) {
+export function OldAddresses({
+  automatic,
+  ...scope
+}: AddressScope & { automatic: boolean }) {
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [saved, setSaved] = useState(false);
+  const [saved, setSaved] = useState("");
   const [repair, setRepair] = useState<Repair>();
   const title = useRef<HTMLHeadingElement>(null);
 
-  function review(next?: Repair, updated = false) {
+  function review(next?: Repair, result = "") {
     setRepair(next);
-    setSaved(updated);
+    setSaved(result);
     title.current?.focus();
+  }
+
+  let description =
+    "Check what visitors will see before confirming. Changes take effect immediately.";
+
+  if (!repair) {
+    description = automatic
+      ? "Earlier addresses for this page are protected automatically. You can also fix a link from an older website."
+      : "You can fix a link from an older website.";
   }
 
   return (
@@ -364,7 +393,7 @@ export function OldAddresses(scope: AddressScope) {
 
           if (!next) {
             setRepair(undefined);
-            setSaved(false);
+            setSaved("");
           }
         }
       }}
@@ -381,18 +410,14 @@ export function OldAddresses(scope: AddressScope) {
           <DialogTitle ref={title} tabIndex={-1}>
             Old web addresses
           </DialogTitle>
-          <DialogDescription>
-            {repair
-              ? "Check what visitors will see before confirming. Changes take effect immediately."
-              : "Earlier addresses for this page are protected automatically. You can also fix a link from an older website."}
-          </DialogDescription>
+          <DialogDescription>{description}</DialogDescription>
         </DialogHeader>
         {open &&
           (repair ? (
             <ReviewRepair
               scope={scope}
               repair={repair}
-              onSaved={() => review(undefined, true)}
+              onSaved={(result) => review(undefined, result)}
               onBack={() => review()}
               busy={busy}
               setBusy={setBusy}
