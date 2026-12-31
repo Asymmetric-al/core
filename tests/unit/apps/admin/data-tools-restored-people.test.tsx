@@ -200,22 +200,32 @@ describe("#2598 people an Import reversal archived", () => {
     },
   );
 
-  it("takes the rows out at once, also while the new list is still read", async () => {
-    archivedPeople("needs_decision");
-    await openReview(server, "?group=needs_decision");
-    expect(rowNamed(2)).toBeDefined();
+  it.each([
+    ["needs_decision", RESTORE],
+    ["fill_in", CHOICES.leave_out],
+    ["left_out", RESTORE],
+  ] as const)(
+    "takes the rows out of %s at once, also while the new list is still read",
+    async (group, choice) => {
+      archivedPeople(group);
+      await openReview(server, `?group=${group}`);
+      expect(rowNamed(2)).toBeDefined();
 
-    server.on("POST decisions", () => {
-      server.on("GET rows", async () => await new Promise<Response>(() => {}));
+      server.on("POST decisions", () => {
+        server.on(
+          "GET rows",
+          async () => await new Promise<Response>(() => {}),
+        );
 
-      return answer(decided({ decided: 2 }));
-    });
-    await decideAll(RESTORE.label);
+        return answer(decided({ decided: 2 }));
+      });
+      await decideAll(choice.label);
 
-    expect(server.askedFor("GET rows")).toHaveLength(2);
-    expect(screen.queryByRole("heading", { name: "Row 2" })).toBeNull();
-    expect(screen.queryByRole("heading", { name: "Row 3" })).toBeNull();
-  });
+      expect(server.askedFor("GET rows")).toHaveLength(2);
+      expect(screen.queryByRole("heading", { name: "Row 2" })).toBeNull();
+      expect(screen.queryByRole("heading", { name: "Row 3" })).toBeNull();
+    },
+  );
 
   it("says who can decide when somebody can't open all of the people", async () => {
     server.shows(importWith({ needs_decision: 1, new: 1 }));

@@ -69,6 +69,7 @@ export function describeReimport(
           reason: { code: ARCHIVED },
           match: { record: "A person" },
           choices: [],
+          notPossible: [],
         })),
       );
     });
@@ -272,6 +273,10 @@ export function describeReimport(
       await file.run(id);
       expect(file.isArchived(ana)).toBe(false);
 
+      const after = await file.rowsIn(id, "fill_in");
+      expect(after.rows.map(({ row }) => row)).toEqual([2, 3]);
+      expect(after.reasons).toBeUndefined();
+
       await expect(file.decide(id, "leave_out")).resolves.toMatchObject(
         refused("changed_elsewhere"),
       );
@@ -351,6 +356,22 @@ export function describeReimport(
       ).resolves.toMatchObject({ decided: 0, others: 2, notPossible: 0 });
       await expect(file.groupsOf(id)).resolves.toMatchObject({ left_out: 2 });
     });
+
+    test.each([
+      ["leave_out", 2],
+      ["use_match", 0],
+    ] as const)(
+      "keeps an own newer decision when an older page asks to %s",
+      async (choice, decided) => {
+        const { id, record } = await file.again();
+        await file.decide(id, "leave_out");
+
+        await expect(
+          file.decide(id, choice, record.revision),
+        ).resolves.toMatchObject({ decided, others: 0, notPossible: 0 });
+        await expect(file.groupsOf(id)).resolves.toMatchObject({ left_out: 2 });
+      },
+    );
 
     test("asks again when the rows are checked again", async () => {
       const { id } = await file.again();
@@ -445,8 +466,46 @@ export function describeReimport(
       expect(s.people.size).toBe(known);
     });
 
+    test("lets somebody import whom they can see, and leaves the others archived", async () => {
+      const { ana, ben, id } = await file.again([
+        { ...ANA, employer: "North" },
+        BEN,
+      ]);
+
+      await file.decide(id, "use_match");
+      const { sight } = s.answers;
+      await s.handToColleague();
+      const colleague = world.personOf(world.A);
+
+      s.answers.sight = (person, viewer) =>
+        person === ben && viewer === colleague
+          ? { sight: "hidden" }
+          : (sight?.(person, viewer) ?? { sight: "hidden" });
+      s.answers.mayEdit = (field, viewer) =>
+        field !== "employer" || viewer !== colleague;
+
+      await expect(s.queries.readImport(s.caller(), id)).resolves.toMatchObject(
+        {
+          confirm: "Add or update people you can access",
+          confirmNote: "1 archived person will be restored.",
+        },
+      );
+      await file.run(id, ["employer"]);
+
+      await expect(file.stored(id)).resolves.toEqual([
+        [2, "filled_in", null],
+        [3, "not_filled_in", CHANGED],
+      ]);
+      expect([ana, ben].map(file.isArchived)).toEqual([false, true]);
+      expect(file.portsFor(ben)).toEqual([]);
+    });
+
     test("leaves a person archived whom somebody changed after the check", async () => {
-      const { ana, ben, id } = await file.again();
+      const { ana, ben, id } = await file.again([
+        { ...ANA, employer: "North" },
+        BEN,
+      ]);
+
       await file.decide(id, "use_match");
       s.crm.archive(ana, "person");
       await file.run(id);
@@ -456,6 +515,7 @@ export function describeReimport(
         [3, "filled_in", null],
       ]);
       expect([ana, ben].map(file.isArchived)).toEqual([true, false]);
+      expect(file.portsFor(ana)).toEqual(["restorePerson"]);
     });
 
     test("writes to a person whom somebody restored after the check", async () => {
@@ -489,9 +549,7 @@ export function describeReimport(
       ]);
     });
 
-    test("restores a person once when a batch is repeated", async () => {
-      const { ana, ben, id } = await file.again();
-      await file.decide(id, "use_match");
+    const loseAnswerAbout = async (id: string, person: string) => {
       const confirmed = await pressConfirm(s, id);
 
       if (confirmed.outcome === "refused" || confirmed.job === undefined) {
@@ -501,7 +559,7 @@ export function describeReimport(
       await sendJob(confirmed.job, s.planBox.dispatcher);
 
       s.crm.hooks.after = ({ port, request }) => {
-        if (port === "restorePerson" && request.personId === ben) {
+        if (port === "restorePerson" && request.personId === person) {
           throw new Error("The answer was lost");
         }
       };
@@ -511,8 +569,24 @@ export function describeReimport(
         "unexpected_failure",
       );
       s.crm.hooks.after = undefined;
-      await recoverImport(world, s.planBox);
-      await drain(world.work, job, s.planBox);
+
+      return async () => {
+        await recoverImport(world, s.planBox);
+
+        return await drain(world.work, job, s.planBox);
+      };
+    };
+
+    const askedToRestore = () =>
+      s.crm.asked.flatMap(({ port, request }) =>
+        port === "restorePerson" ? [[request.personId, request.identity]] : [],
+      );
+
+    test("restores a person once when a batch is repeated", async () => {
+      const { ana, ben, id } = await file.again();
+      await file.decide(id, "use_match");
+      const goOn = await loseAnswerAbout(id, ben);
+      await goOn();
 
       await expect(file.stored(id)).resolves.toEqual([
         [2, "filled_in", null],
@@ -520,13 +594,71 @@ export function describeReimport(
       ]);
       expect([ana, ben].map(file.isArchived)).toEqual([false, false]);
 
-      const askedToRestore = s.crm.asked.flatMap(({ port, request }) =>
-        port === "restorePerson" ? [[request.personId, request.identity]] : [],
+      const [forAna, forBen] = askedToRestore();
+      expect(askedToRestore()).toEqual([forAna, forBen, forBen]);
+      expect([forAna?.[0], forBen?.[0]]).toEqual([ana, ben]);
+      await expect(file.restoredIn(id)).resolves.toEqual([
+        [2, "person", ana],
+        [3, "person", ben],
+      ]);
+    });
+
+    test("stores who was restored when the answer and then a right got lost", async () => {
+      const { ana, ben, id } = await file.again([
+        ANA,
+        { ...BEN, employer: "North" },
+      ]);
+
+      await file.decide(id, "use_match");
+      const goOn = await loseAnswerAbout(id, ben);
+      s.answers.mayEdit = (field) => field !== "employer";
+      await goOn();
+
+      expect(askedToRestore().map(([person]) => person)).toEqual([
+        ana,
+        ben,
+        ben,
+      ]);
+      expect([ana, ben].map(file.isArchived)).toEqual([false, false]);
+      expect(s.crm.personOf(ben).fields.has("employer")).toBe(false);
+      await expect(file.stored(id)).resolves.toEqual([
+        [2, "filled_in", null],
+        [3, "filled_in", null],
+      ]);
+      await expect(file.restoredIn(id)).resolves.toEqual([
+        [2, "person", ana],
+        [3, "person", ben],
+      ]);
+    });
+
+    test("stores no refusal about somebody who was already restored", async () => {
+      const { ana, ben, id } = await file.again();
+      await file.decide(id, "use_match");
+      const goOn = await loseAnswerAbout(id, ben);
+      s.answers.staff = (person) => person === ben;
+
+      await expect(goOn()).resolves.toMatchObject([
+        { outcome: "stopped", reason: "write_not_confirmed" },
+      ]);
+      await expect(file.stored(id)).resolves.toEqual([[2, "filled_in", null]]);
+      expect([ana, ben].map(file.isArchived)).toEqual([false, false]);
+
+      const resumed = await s.commands.resume(
+        s.caller(),
+        target(await readImport(s, id)),
       );
 
-      const [forAna, forBen] = askedToRestore;
-      expect(askedToRestore).toEqual([forAna, forBen, forBen]);
-      expect([forAna?.[0], forBen?.[0]]).toEqual([ana, ben]);
+      if (resumed.outcome === "refused" || resumed.job === undefined) {
+        throw new Error("Resume gave no job");
+      }
+
+      await sendJob(resumed.job, s.planBox.dispatcher);
+      await drain(world.work, file.importJob(), s.planBox);
+
+      await expect(file.stored(id)).resolves.toEqual([
+        [2, "filled_in", null],
+        [3, "not_filled_in", "row_unfinished"],
+      ]);
       await expect(file.restoredIn(id)).resolves.toEqual([
         [2, "person", ana],
         [3, "person", ben],
@@ -562,21 +694,52 @@ export function describeReimport(
       expect(file.portsFor(ana)).toEqual([]);
     });
 
+    const alsoBind = async (
+      changes: Partial<
+        Parameters<typeof bindings.owners.bindingCommand.record>[0]
+      >,
+    ) => {
+      const [own] = bindings.saved();
+
+      if (own === undefined) {
+        throw new Error("Nothing was bound");
+      }
+
+      await bindings.owners.bindingCommand.record({ ...own, ...changes });
+    };
+
+    test("restores nobody when the source ID also belongs to somebody else", async () => {
+      const [ana = "", ben = ""] = await file.importedBefore([ANA, BEN]);
+      s.crm.archive(ana, "import_reversal");
+
+      await alsoBind({
+        bindingRole: "contact",
+        target: { kind: "person", id: ben },
+      });
+
+      const { id } = await file.plan([ANA]);
+      const found = await file.rowsIn(id, "needs_decision");
+
+      expect(found.reasons).toMatchObject([{ code: "uncertain_match" }]);
+      expect(found.rows).toMatchObject([
+        { row: 2, reason: { code: "uncertain_match" } },
+      ]);
+      await expect(file.decideOne(id, 2, "add_as_new")).resolves.toMatchObject({
+        outcome: "refused",
+      });
+
+      saved(await file.decideOne(id, 2, "use_match"));
+      await file.run(id);
+
+      expect(file.isArchived(ana)).toBe(true);
+      expect(file.portsFor(ana)).toEqual([]);
+      expect(s.people.size).toBe(2);
+    });
+
     test("restores one person for two rows with two source IDs", async () => {
       const [ana = ""] = await file.importedBefore([ANA]);
       s.crm.archive(ana, "import_reversal");
-      await bindings.owners.bindingCommand.record({
-        ...(() => {
-          const [own] = bindings.saved();
-
-          if (own === undefined) {
-            throw new Error("Nothing was bound");
-          }
-
-          return own;
-        })(),
-        sourceId: "D-9",
-      });
+      await alsoBind({ sourceId: "D-9" });
 
       const { id } = await file.plan([ANA, { ...ANA, donor: "D-9" }]);
 
@@ -584,6 +747,10 @@ export function describeReimport(
         needs_decision: 2,
       });
       await file.decide(id, "use_match");
+
+      await expect(s.queries.readImport(s.caller(), id)).resolves.toMatchObject(
+        { confirmNote: "1 archived person will be restored." },
+      );
       await file.run(id);
 
       expect(file.isArchived(ana)).toBe(false);
