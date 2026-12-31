@@ -1356,6 +1356,7 @@ describe.skipIf(!ADMIN_URL)(
 
       try {
         await db.query(laterWorkflowReaders.back);
+
         for (const file of LATEST_SUPPORT.toReversed()) {
           await db.query(migrationBody(`supabase/migrations/rollback_${file}`));
         }

@@ -724,6 +724,14 @@ describe.skipIf(!ADMIN_URL)("moving one organization's donor logins", () => {
         tenant,
       ]);
 
+      await expect(
+        rows(
+          `SELECT private.support_person_name($1,$2) AS person, s.name, s.email
+             FROM private.support_staff($1,$2) s`,
+          [tenant, login],
+        ),
+      ).resolves.toEqual([{ person: "Alias", name: "Alias", email: null }]);
+
       await db.query("SET LOCAL session_replication_role=replica");
       await db.query(
         `WITH link AS (DELETE FROM public.account_links WHERE party_id=$1 RETURNING *)

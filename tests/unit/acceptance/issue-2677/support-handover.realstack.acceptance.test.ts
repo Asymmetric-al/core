@@ -95,6 +95,7 @@ async function reapplyDispatch(db: Client) {
 
 async function rollBackLaterMigrations(db: Client) {
   await db.query(laterWorkflowReaders.back);
+
   for (const file of AFTER_REPLIES.toReversed()) {
     await db.query(migrationBody(`supabase/migrations/rollback_${file}`));
   }
