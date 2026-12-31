@@ -985,6 +985,12 @@ export function describeReview(
           await s.commands.decideRow(s.caller(), oneRow(id, 2, "leave_out")),
         );
         const [left] = await allRows(s, id, { group: "left_out" });
+        expect(left?.reason?.code).toBe("shared_mailbox");
+        expect(left?.notice).toBeUndefined();
+        expect(left?.choices).toContainEqual({
+          choice: "add_as_new",
+          label: "Add as a new person",
+        });
 
         saved(
           await s.commands.decideRow(
@@ -1489,7 +1495,7 @@ export function describeReview(
             row: 4,
             reason: {
               code: "shared_mailbox",
-              happened: "More than one person uses this email address.",
+              happened: "This email address is marked as shared.",
             },
           },
         ]);
@@ -1825,15 +1831,17 @@ export function describeReview(
         expect(page.reasons).toEqual([
           {
             code: "shared_mailbox",
-            happened: "More than one person uses this email address.",
-            nextStep: "Decide if this person is already in Asym.",
+            happened: "This email address is marked as shared.",
+            nextStep:
+              "Decide if this person is already in Asym. If you add someone as new, any email address already in Asym stays with its current holder.",
             rows: 4,
             choices: choices(3, 3, 4),
           },
           {
             code: "uncertain_match",
             happened: "This person may already be in Asym.",
-            nextStep: "Decide if this is the same person.",
+            nextStep:
+              "Decide if this is the same person. If you add someone as new, any email address already in Asym stays with its current holder.",
             rows: 1,
             choices: choices(1, 0, 1),
           },
@@ -1889,9 +1897,47 @@ export function describeReview(
         expect(
           found(await readPage(s, id, { group: "needs_decision" })).reasons,
         ).toMatchObject([
-          { code: "shared_mailbox", rows: 4, choices: undefined },
-          { code: "uncertain_match", rows: 1, choices: undefined },
+          {
+            code: "shared_mailbox",
+            nextStep: "Decide if this person is already in Asym.",
+            rows: 4,
+            choices: undefined,
+          },
+          {
+            code: "uncertain_match",
+            nextStep: "Decide if this is the same person.",
+            rows: 1,
+            choices: undefined,
+          },
         ]);
+      });
+
+      it("speaks of the email address only when the import brings one", async () => {
+        const s = stage(world);
+        knownPeople(s);
+
+        const { id } = await toReview(
+          s,
+          fileOf(["Loose"]),
+          1,
+          MATCHES.map((match) =>
+            match.field === "email"
+              ? { column: match.column, field: null, reason: "not_needed" }
+              : match,
+          ),
+        );
+
+        await expect(
+          readPage(s, id, { group: "needs_decision" }),
+        ).resolves.toMatchObject({
+          reasons: [
+            {
+              code: "uncertain_match",
+              nextStep: "Decide if this is the same person.",
+              rows: 1,
+            },
+          ],
+        });
       });
 
       it("offers a choice only to somebody who may prepare, and only before Confirm", async () => {

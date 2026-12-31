@@ -76,6 +76,24 @@ describe("#2545 outcome-code catalogue", () => {
     ).toEqual([]);
   });
 
+  it("names the field when a resume is refused and keeps the next step", async () => {
+    const happened =
+      "You can't edit No mail, so you can't go on with this import.";
+
+    const nextStep = "Ask someone who can.";
+
+    const response = toErrorResponse(
+      refusal("access_refused", { happened, nextStep }),
+    );
+
+    expect(response.status).toBe(403);
+    await expect(response.json()).resolves.toMatchObject({
+      error: happened,
+      code: "access_refused",
+      nextStep,
+    });
+  });
+
   it.each([
     ["import_not_found", 404],
     ["unexpected_failure", 500],

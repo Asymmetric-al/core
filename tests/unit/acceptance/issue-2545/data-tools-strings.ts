@@ -6,6 +6,12 @@ import {
 import { DATA_TOOLS_LEVELS } from "../../../../packages/api/src/admin/imports-migration/data-tools-levels";
 import { DATA_TOOLS_WORDS } from "../../../../packages/api/src/admin/imports-migration/data-tools-words";
 import {
+  DONE_WORDS,
+  HISTORY_WORDS,
+  latestChangeIn,
+  REBUILT_WORDS,
+} from "../../../../packages/api/src/admin/imports-migration/import-history";
+import {
   importsFound,
   LIST_WORDS,
   LISTED_KIND_WORDS,
@@ -23,12 +29,14 @@ import {
   ARRIVED_BEFORE_CANCEL,
   askForRows,
   cannotConfirmWithout,
+  cannotResumeWithout,
   chooseFields,
   columnsLeftOut,
   confirmFields,
   LABEL_WORDS,
   LEFT_OUT_WORDS,
   lockedRequired,
+  lostWhileWriting,
   noColumnFor,
   sayWhyLeftOut,
   usedTwice,
@@ -56,9 +64,12 @@ import {
   doubtfulColumn,
   DUPLICATE_UNFINISHED,
   DUPLICATE_WORDS,
+  EMAIL_LEFT_OUT_WORDS,
   fieldUse,
   END_WORDS,
   ENDED_TITLES,
+  END_BUSY,
+  resumeNote,
   ENDED_WORDS,
   permissionLost,
   ENCODING_WORDS,
@@ -76,11 +87,14 @@ import {
   KEPT_WORDS,
   KIND_WORDS,
   MATCHED_BY_WORDS,
+  NAME_WORDS,
   NEW_IMPORT_WORDS,
   notOpenRows,
   ONE_SHEET,
   PAGE_WORDS,
   PROBLEM_WORDS,
+  READING_CHANGED,
+  READING_WORDS,
   REASON_WORDS,
   reasonDecided,
   REFUSAL_WORDS,
@@ -95,6 +109,7 @@ import {
   rowsFinished,
   reversalUntil,
   savingRows,
+  savedChoiceIs,
   rowsShown,
   rowsToAdd,
   rowsToDecide,
@@ -151,6 +166,32 @@ const switchRowsTooLarge = switchTotalsExceededText({
 
 const { navigation, tile } = DATA_TOOLS_DESTINATION;
 
+const CHANGED_AT = "2027-05-01T03:42:00Z";
+
+const changesSeen = [
+  { yours: true, name: "Maria Lopez" },
+  { yours: false, name: "Maria Lopez" },
+  { yours: false, name: null },
+].flatMap((by) =>
+  [CHANGED_AT, "2027-05-04T03:42:00Z"].flatMap((now) => {
+    const change = latestChangeIn(
+      [
+        {
+          ...by,
+          kind: "columns_saved",
+          first_at: CHANGED_AT,
+          last_at: CHANGED_AT,
+          revision: 5,
+        },
+      ],
+      "Asia/Bangkok",
+      now,
+    );
+
+    return change === undefined ? [] : [change];
+  }),
+);
+
 export const DATA_TOOLS_STRINGS: readonly DataToolsString[] = [
   ...Object.values(OUTCOMES).flatMap(({ reason, nextStep }) => [
     { text: reason },
@@ -169,6 +210,9 @@ export const DATA_TOOLS_STRINGS: readonly DataToolsString[] = [
     KIND_WORDS,
     STATUS_WORDS,
     IMPORT_WORDS,
+    NAME_WORDS,
+    READING_CHANGED,
+    READING_WORDS,
     NEW_IMPORT_WORDS,
     STEP_WORDS,
     FILE_WORDS,
@@ -184,6 +228,7 @@ export const DATA_TOOLS_STRINGS: readonly DataToolsString[] = [
     MATCHED_BY_WORDS,
     CHANGE_WORDS,
     ADDITION_WORDS,
+    EMAIL_LEFT_OUT_WORDS,
     LIST_WORDS,
     LISTED_KIND_WORDS,
     RULE_WORDS,
@@ -192,6 +237,9 @@ export const DATA_TOOLS_STRINGS: readonly DataToolsString[] = [
     SENDING_STOPPED,
     SIGNED_OUT,
     ARRIVED_BEFORE_CANCEL,
+    HISTORY_WORDS,
+    DONE_WORDS,
+    REBUILT_WORDS,
   ].flatMap((words) => Object.values(words).map((text) => ({ text }))),
   ...[
     PROBLEM_WORDS,
@@ -241,7 +289,10 @@ export const DATA_TOOLS_STRINGS: readonly DataToolsString[] = [
     doubtfulColumn({ count: 1, rows: [2], kinds: ["ssn"] }),
     doubtfulColumn({ count: 9, rows: [2, 3], kinds: ["card_number", "ssn"] }),
     cannotConfirmWithout(["Last name"]),
+    cannotResumeWithout(["No mail"]),
+    cannotResumeWithout(["No mail", "Employer"]),
     cannotConfirmWithout(["First name", "Last name"]),
+    ...changesSeen,
   ].flatMap(({ happened, nextStep }) => [
     { text: happened },
     { text: nextStep },
@@ -263,6 +314,9 @@ export const DATA_TOOLS_STRINGS: readonly DataToolsString[] = [
     somebodySaid({ yours: true, day: "May 1, 2027" }),
     somebodySaid({ yours: false, day: "May 1, 2027" }),
     fieldUse("Email"),
+    savedChoiceIs([]),
+    savedChoiceIs(["Birthday", "Day first"]),
+    savedChoiceIs([COLUMN_WORDS.lostFieldShort]),
     ...[
       confirmFields(["Surname", "Notes"]),
       chooseFields(["Surname"]),
@@ -287,7 +341,9 @@ export const DATA_TOOLS_STRINGS: readonly DataToolsString[] = [
     rowsNotWritten(1),
     rowsNotWritten(1200),
     wasNotWritten("Last name"),
-    wasNotWritten("Last name", 1200),
+    lostWhileWriting("Last name", 1200),
+    lostWhileWriting("Last name", 1200, 1200),
+    lostWhileWriting("Last name", 1200, 3400),
     rowName(1200),
     valuesIn(1),
     valuesIn(5),
@@ -309,6 +365,9 @@ export const DATA_TOOLS_STRINGS: readonly DataToolsString[] = [
     DUPLICATE_UNFINISHED,
     ...Object.values(ENDED_WORDS),
     ...Object.values(ENDED_TITLES),
+    ...Object.values(END_BUSY),
+    resumeNote(1),
+    resumeNote(1200),
     ...Object.values(END_WORDS).flatMap(({ label, note }) => [label, note]),
     CORRECT_FOR_CHOICE,
     choiceNotPossible([]),

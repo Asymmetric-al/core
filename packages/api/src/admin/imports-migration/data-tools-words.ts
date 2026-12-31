@@ -1,3 +1,6 @@
+export const SUSPENDED_IMPORT =
+  "This import stopped because your ministry's access was suspended.";
+
 export const SIGNED_OUT = {
   happened: "You're signed out.",
   nextStep: "Sign in again.",

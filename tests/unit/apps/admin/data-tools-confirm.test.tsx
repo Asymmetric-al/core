@@ -566,18 +566,11 @@ describe("#2571 when the page behind a press changed", () => {
     );
 
   it.each([
-    [
-      "columns",
-      columnsToConfirm,
-      "POST columns",
-      "Use as Email",
-      "Check the rows",
-      COLUMN_WORDS.notSaved,
-    ],
-    ["file", rowToChoose, "POST header-row", /^Row 1/, "Use this row", LATEST],
+    ["columns", columnsToConfirm, "PATCH columns", "Use as Email"],
+    ["file", rowToChoose, "PATCH header-row", /^Row 1/],
   ] as const)(
-    "says on the %s step that it already shows the latest version",
-    async (_step, view, address, choice, name, said) => {
+    "keeps a choice that came too late on the %s step, and saves it when asked",
+    async (_step, view, address, choice) => {
       server.on("GET file", () =>
         Response.json({
           separator: ",",
@@ -592,11 +585,24 @@ describe("#2571 when the page behind a press changed", () => {
       });
       await openReview(server);
       fireEvent.click(screen.getByRole("radio", { name: choice }));
-      await press(button(name));
+      await pass();
 
       expect(server.askedFor(address)).toHaveLength(1);
-      expect(screen.getByText(said)).toBeDefined();
+      expect(screen.getByText(COLUMN_WORDS.notSavedNextStep)).toBeDefined();
       expect(screen.queryByText(REFRESH)).toBeNull();
+      expect(
+        screen
+          .getByRole("radio", { name: choice })
+          .getAttribute("aria-checked"),
+      ).toBe("true");
+
+      server.on(address, () => answer(saved(9)));
+      await press(button(COLUMN_WORDS.saveMine));
+
+      expect(
+        server.askedFor(address).map(({ sent }) => sent.expectedRevision),
+      ).toEqual([7, 8]);
+      expect(screen.queryByText(COLUMN_WORDS.notSavedNextStep)).toBeNull();
     },
   );
 

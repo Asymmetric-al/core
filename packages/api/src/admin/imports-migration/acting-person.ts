@@ -25,7 +25,12 @@ const PRODUCT_AREA = "imports-migration";
 const AUTHORITY_LOST = "authority_lost" as const satisfies OutcomeCode;
 const REQUEST_REFUSED = "job_request_refused" as const satisfies OutcomeCode;
 
-export type CarrierStop = typeof AUTHORITY_LOST | typeof REQUEST_REFUSED;
+const SUSPENDED = "organization_suspended" as const satisfies OutcomeCode;
+
+export type CarrierStop =
+  | typeof AUTHORITY_LOST
+  | typeof REQUEST_REFUSED
+  | typeof SUSPENDED;
 
 type ChunkRequest = ReturnType<typeof chunkDispatchRequest>;
 
@@ -46,7 +51,13 @@ export interface CarrierPorts<Records> {
   readonly readAuthority: (
     ref: ChunkRef & ChunkRequestRef,
     client: ChunkJobClient,
-  ) => Promise<JobAuthority | typeof AUTHORITY_LOST | undefined>;
+  ) => Promise<
+    | JobAuthority
+    | typeof AUTHORITY_LOST
+    | typeof SUSPENDED
+    | "paused"
+    | undefined
+  >;
   readonly openRecords: (
     client: ChunkJobClient,
     chunk: Pick<ChunkWork, "tenantId" | "dispatchRequestId" | "fencingToken">,
@@ -182,10 +193,14 @@ export function createActingPersonCarrier<Records>({
         telemetry,
       );
 
-      if (recorded === AUTHORITY_LOST) {
+      if (recorded === "paused") {
+        return { proceed: false, paused: true };
+      }
+
+      if (recorded === AUTHORITY_LOST || recorded === SUSPENDED) {
         return ref.actorId === undefined
-          ? { proceed: false, reason: AUTHORITY_LOST }
-          : { proceed: false, reason: AUTHORITY_LOST, actorId: ref.actorId };
+          ? { proceed: false, reason: recorded }
+          : { proceed: false, reason: recorded, actorId: ref.actorId };
       }
 
       if (

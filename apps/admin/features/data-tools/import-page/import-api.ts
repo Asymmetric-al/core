@@ -259,6 +259,15 @@ export const readOutcomes = async (
 export const startImport = async (kind: string, operationId: string) =>
   await post(`${ROUTE}/imports`, { kind, operationId });
 
+export const renameImport = async (
+  importId: string,
+  body: {
+    readonly operationId: string;
+    readonly expectedVersion: number;
+    readonly name: string;
+  },
+) => await post(`${importRoute(importId)}/name`, body);
+
 const fileRoute = (
   importId: string,
   query: Readonly<Record<string, string>> = {},
@@ -380,6 +389,33 @@ export const confirmColumns = async (
     ...(source !== undefined && { source }),
   });
 
+const patch = async (address: string, body: Body) =>
+  await writeRoute(
+    () => ownApiFetch(address, { ...jsonOf(body), method: "PATCH" }),
+    savedAnswer,
+    CHANGE_FAILED,
+  );
+
+export const saveColumns = async (
+  { importId, ...edit }: Edit,
+  columns: readonly ColumnChoice[],
+  source: ImportSource | undefined,
+  addressService: boolean | undefined,
+  resetEdits: boolean,
+) =>
+  await patch(`${importRoute(importId)}/columns`, {
+    ...edit,
+    columns,
+    source,
+    addressService,
+    ...(resetEdits && { resetEdits }),
+  });
+
+export const saveRowPick = async (
+  { importId, ...edit }: Edit,
+  picked: { readonly headerRow?: number; readonly separator?: Separator },
+) => await patch(`${importRoute(importId)}/header-row`, { ...edit, ...picked });
+
 export const checkRows = async ({ importId, ...edit }: Edit) =>
   await post(`${importRoute(importId)}/plan`, { ...edit });
 
@@ -397,6 +433,9 @@ export const confirmImport = async (
     confirmedAnswer,
     CHANGE_FAILED,
   );
+
+export const resumeImport = async ({ importId, ...edit }: Edit) =>
+  await post(`${importRoute(importId)}/resume`, { ...edit });
 
 export const endImport = async (
   importId: string,
@@ -435,6 +474,8 @@ export const endsTheUpload = (error: Error): boolean =>
 const OUT_OF_DATE: ReadonlySet<string | undefined> = new Set([
   "changed_elsewhere",
   "import_ended",
+  "already_running",
+  "rows_no_longer_kept",
   "import_has_started_saving",
 ]);
 

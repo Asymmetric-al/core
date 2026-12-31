@@ -1,0 +1,512 @@
+// @vitest-environment jsdom
+
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  within,
+} from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
+
+import { ImportPage } from "../../../../apps/admin/features/data-tools/import-page/import-page";
+import { QueryClientProvider } from "../../../../apps/admin/node_modules/@tanstack/react-query/build/modern/index.js";
+import { NuqsTestingAdapter } from "../../../../apps/admin/node_modules/nuqs/dist/adapters/testing.js";
+import type { ImportAnswer } from "../../../../packages/api/src/admin/imports-migration/import-answers";
+import type { OutcomeCode } from "../../../../packages/api/src/admin/imports-migration/outcome-codes";
+import { OUTCOMES } from "../../../../packages/api/src/admin/imports-migration/outcome-codes";
+import { getQueryClient } from "../../../../packages/database/providers/query-client";
+import {
+  answer,
+  button,
+  ID,
+  importWith,
+  pass,
+  press,
+  readAgain,
+  refuse,
+  reviewServer,
+  saved,
+} from "./review-page-fixture";
+import type { ReviewServer } from "./review-page-fixture";
+
+Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+
+const OLD_NAME = "People import, 4 Nov 2026, 10:42";
+const NEW_NAME = "Spring letter 2027";
+const THEIR_NAME = "Families of the north";
+const OTHER_NAME = "People of the south";
+const OTHER_ID = "0c9d2f34-1b7e-4a52-8f60-3f2f6d8e7a55";
+const HIDDEN_NAME = "Import name hidden";
+const WHEN = "5 November 2026, 09:15 Indochina Time";
+const RENAME = "Rename import";
+const SAVED = "The new name is saved.";
+const ANY_ID: unknown = expect.any(String);
+
+const named = (
+  name: string,
+  version: number | null,
+  changes: Partial<ImportAnswer> = {},
+): ImportAnswer =>
+  importWith(
+    { new: 3 },
+    {
+      name,
+      renamed: (version ?? 0) > 0 ? { by: "Dana Reyes", when: WHEN } : null,
+      rename: version === null ? null : { version },
+      ...changes,
+    },
+  );
+
+let server: ReviewServer;
+
+const page = (hidden: boolean, name: string | null, importId = ID) => (
+  <NuqsTestingAdapter hasMemory>
+    <QueryClientProvider client={getQueryClient()}>
+      <ImportPage importId={importId} hidden={hidden} name={name} />
+    </QueryClientProvider>
+  </NuqsTestingAdapter>
+);
+
+const open = async (hidden = false) => {
+  getQueryClient().clear();
+  const { rerender } = render(page(hidden, hidden ? null : OLD_NAME));
+  await pass();
+
+  return rerender;
+};
+
+const title = () => screen.getByRole("heading", { level: 2 });
+
+const field = () =>
+  screen.getByRole<HTMLInputElement>("textbox", { name: "Import name" });
+
+const noForm = () => screen.queryByRole("textbox", { name: "Import name" });
+
+const form = () => within(field().form ?? document.body);
+
+const write = async (name: string) => {
+  fireEvent.change(field(), { target: { value: name } });
+  await pass();
+};
+
+const save = async (name: string) => {
+  await write(name);
+  await press(button("Save name"));
+};
+
+const sentNames = () => server.askedFor("POST name").map(({ sent }) => sent);
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  server = reviewServer();
+  server.shows(named(OLD_NAME, 0));
+  server.on("POST name", ({ sent }) => {
+    server.shows(named(z.string().parse(sent.name), 1));
+
+    return answer(saved(7));
+  });
+});
+
+afterEach(async () => {
+  cleanup();
+  await pass(60_000);
+  server.observer.disconnect();
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
+
+describe("#2580 the name of an import on its page", () => {
+  it("says who gave the name and when, apart from who started the import", async () => {
+    server.shows(named(NEW_NAME, 2));
+    await open();
+
+    expect(title().textContent).toBe(NEW_NAME);
+    const renamed = screen.getByText(/^Renamed by/u);
+    expect(renamed.textContent).toBe(`Renamed by Dana Reyes, ${WHEN}`);
+    expect(screen.getByText(/^Started by/u).textContent).toBe(
+      "Started by Grace Field",
+    );
+  });
+
+  it("says nothing about a change of name when there was none", async () => {
+    await open();
+
+    expect(title().textContent).toBe(OLD_NAME);
+    expect(screen.queryByText(/Renamed by/u)).toBeNull();
+  });
+
+  it.each([
+    ["follows it only", { rename: null, followOnly: true, prepared: null }],
+    ["got an answer without that field", { rename: undefined }],
+  ])("offers no change of name to somebody who %s", async (_who, changes) => {
+    server.shows(named(OLD_NAME, null, changes));
+    await open();
+
+    expect(title().textContent).toBe(OLD_NAME);
+    expect(screen.queryByRole("button", { name: RENAME })).toBeNull();
+  });
+
+  it("saves a new name, shows it, says so once and gives the focus back", async () => {
+    await open();
+    await press(button(RENAME));
+
+    expect(document.activeElement).toBe(field());
+    expect(field().value).toBe(OLD_NAME);
+    expect([field().selectionStart, field().selectionEnd]).toEqual([
+      0,
+      OLD_NAME.length,
+    ]);
+    expect(title().textContent).toBe(OLD_NAME);
+
+    await save(`  ${NEW_NAME}  `);
+
+    expect(sentNames()).toEqual([
+      {
+        operationId: ANY_ID,
+        expectedVersion: 0,
+        name: NEW_NAME,
+      },
+    ]);
+    expect(title().textContent).toBe(NEW_NAME);
+    expect(noForm()).toBeNull();
+    expect(document.activeElement).toBe(button(RENAME));
+    await pass(3000);
+    expect(server.messages.filter((message) => message === SAVED)).toEqual([
+      SAVED,
+    ]);
+  });
+
+  it.each(["", "   ", "\u200B\u2060"])(
+    "needs a name, and keeps the old one, for “%s”",
+    async (given) => {
+      await open();
+      await press(button(RENAME));
+      await save(given);
+
+      expect(form().getByRole("alert").textContent).toBe("A name is needed.");
+      expect(form().getByRole("alert").textContent).toBe(
+        OUTCOMES.name_needed.reason,
+      );
+      expect(field().getAttribute("aria-invalid")).toBe("true");
+      expect(field().getAttribute("aria-describedby")).toBe(
+        form().getByRole("alert").id,
+      );
+      expect(document.activeElement).toBe(field());
+      expect(title().textContent).toBe(OLD_NAME);
+      expect(sentNames()).toEqual([]);
+
+      await write(NEW_NAME);
+      expect(form().queryByRole("alert")).toBeNull();
+      expect(field().getAttribute("aria-invalid")).toBeNull();
+    },
+  );
+
+  it("says how long a name can be instead of cutting it", async () => {
+    await open();
+    await press(button(RENAME));
+    await save("a".repeat(201));
+
+    expect(form().getByRole("alert").textContent).toBe(
+      "A name can have at most 200 characters.",
+    );
+    expect(field().value).toHaveLength(201);
+    expect(sentNames()).toEqual([]);
+  });
+
+  it("closes without a change on Cancel", async () => {
+    await open();
+    await press(button(RENAME));
+    await write(NEW_NAME);
+    await press(button("Cancel"));
+
+    expect(noForm()).toBeNull();
+    expect(title().textContent).toBe(OLD_NAME);
+    expect(document.activeElement).toBe(button(RENAME));
+    expect(sentNames()).toEqual([]);
+
+    await press(button(RENAME));
+    expect(field().value).toBe(OLD_NAME);
+  });
+
+  it("shows the name somebody else gave first, and keeps the typed one to save again", async () => {
+    await open();
+    await press(button(RENAME));
+    server.on("POST name", () => {
+      server.shows(named(THEIR_NAME, 1));
+
+      return refuse("changed_elsewhere");
+    });
+    await save(NEW_NAME);
+
+    expect(title().textContent).toBe(THEIR_NAME);
+    expect(field().value).toBe(NEW_NAME);
+    expect(screen.getByText(OUTCOMES.changed_elsewhere.reason)).toBeTruthy();
+    expect(
+      screen.getByText(
+        "This page now shows the latest version. Look at it before you go on.",
+      ),
+    ).toBeTruthy();
+
+    server.on("POST name", () => {
+      server.shows(named(NEW_NAME, 2));
+
+      return answer(saved(7));
+    });
+    await press(button("Save name"));
+
+    const [first, second] = sentNames();
+    expect(second).toMatchObject({ expectedVersion: 1, name: NEW_NAME });
+    expect(second?.operationId).not.toBe(first?.operationId);
+    expect(title().textContent).toBe(NEW_NAME);
+    expect(noForm()).toBeNull();
+  });
+
+  it("shows the newer name when an answer was lost and somebody else was next", async () => {
+    await open();
+    await press(button(RENAME));
+    let tries = 0;
+    server.on("POST name", () => {
+      tries += 1;
+
+      if (tries === 1) {
+        throw new TypeError("Failed to fetch");
+      }
+
+      server.shows(named(THEIR_NAME, 2));
+
+      return refuse("changed_elsewhere");
+    });
+    await save(NEW_NAME);
+    await pass(5000);
+
+    const operations = sentNames().map(({ operationId }) => operationId);
+    expect(operations).toHaveLength(2);
+    expect(new Set(operations).size).toBe(1);
+    expect(title().textContent).toBe(THEIR_NAME);
+    expect(screen.getByText(/^Renamed by /u)).toBeTruthy();
+    expect(field().value).toBe(NEW_NAME);
+    expect(screen.getByText(OUTCOMES.changed_elsewhere.reason)).toBeTruthy();
+  });
+
+  it("doesn't save over a name that arrived while somebody was writing", async () => {
+    await open();
+    await press(button(RENAME));
+    await write(NEW_NAME);
+    server.shows(named(THEIR_NAME, 1));
+    await readAgain();
+
+    expect(title().textContent).toBe(THEIR_NAME);
+    expect(field().value).toBe(NEW_NAME);
+    await press(button("Save name"));
+    expect(sentNames()).toMatchObject([{ expectedVersion: 0 }]);
+  });
+
+  it("asks again with the same operation when no answer came", async () => {
+    await open();
+    await press(button(RENAME));
+    let tries = 0;
+    server.on("POST name", ({ sent }) => {
+      tries += 1;
+
+      if (tries < 3) {
+        throw new TypeError("Failed to fetch");
+      }
+
+      server.shows(named(z.string().parse(sent.name), 1));
+
+      return answer(saved(7));
+    });
+    await save(NEW_NAME);
+    await press(button(/Saving/u));
+    await pass(5000);
+
+    const operations = sentNames().map(({ operationId }) => operationId);
+    expect(operations).toHaveLength(3);
+    expect(new Set(operations).size).toBe(1);
+    expect(title().textContent).toBe(NEW_NAME);
+  });
+
+  it("takes the form away and says why when the right to rename has ended", async () => {
+    await open();
+    await press(button(RENAME));
+    server.on("POST name", () => {
+      server.shows(named(OLD_NAME, null));
+
+      return refuse("access_refused");
+    });
+    await save(NEW_NAME);
+
+    expect(noForm()).toBeNull();
+    expect(screen.queryByRole("button", { name: RENAME })).toBeNull();
+    expect(title().textContent).toBe(OLD_NAME);
+    expect(screen.getByText(OUTCOMES.access_refused.reason)).toBeTruthy();
+    expect(document.activeElement).toBe(title());
+  });
+
+  it("shows no name and no way to change it as soon as values are hidden", async () => {
+    server.shows(named(NEW_NAME, 1));
+    const rerender = await open();
+    await press(button(RENAME));
+    expect(title().textContent).toBe(NEW_NAME);
+
+    server.on("GET", async () => {
+      await new Promise((resolve) => {
+        setTimeout(resolve, 1000);
+      });
+
+      return answer(
+        named(NEW_NAME, null, {
+          hidden: true,
+          name: null,
+          renamed: { by: "Name not available", when: WHEN },
+          startedBy: "Name not available",
+        }),
+      );
+    });
+
+    act(() => {
+      rerender(page(true, null));
+    });
+
+    const hides = () => {
+      expect(title().textContent).toBe("Import name hidden");
+      expect(noForm()).toBeNull();
+      expect(screen.queryByRole("button", { name: RENAME })).toBeNull();
+
+      for (const name of [OLD_NAME, NEW_NAME, "Dana Reyes"]) {
+        expect(document.documentElement.outerHTML).not.toContain(name);
+      }
+    };
+
+    hides();
+    await pass(2000);
+    hides();
+    expect(within(document.body).getByText(/^Renamed by/u).textContent).toBe(
+      `Renamed by Name not available, ${WHEN}`,
+    );
+  });
+
+  it("hides the name as soon as an answer says that values are hidden somewhere else", async () => {
+    await open();
+    expect(title().textContent).toBe(OLD_NAME);
+
+    server.shows(named(OLD_NAME, null, { hidden: true, name: null }));
+    await readAgain();
+
+    const hides = () => {
+      expect(title().textContent).toBe("Import name hidden");
+      expect(screen.queryByRole("button", { name: RENAME })).toBeNull();
+      expect(document.documentElement.outerHTML).not.toContain(OLD_NAME);
+    };
+
+    hides();
+    await readAgain();
+    hides();
+
+    server.on("GET", () => refuse("import_not_found"));
+    await readAgain();
+    hides();
+
+    server.shows(named(OLD_NAME, 0));
+    await readAgain();
+    expect(title().textContent).toBe(OLD_NAME);
+  });
+
+  it("gives a half-written name back when values are shown again, and leaves the focus alone", async () => {
+    const rerender = await open();
+    await press(button(RENAME));
+    await write(NEW_NAME);
+    act(() => {
+      field().blur();
+    });
+
+    server.shows(named(OLD_NAME, null, { hidden: true, name: null }));
+    rerender(page(true, null));
+    await pass();
+    expect(noForm()).toBeNull();
+    expect(document.documentElement.outerHTML).not.toContain(NEW_NAME);
+
+    server.shows(named(OLD_NAME, 0));
+    rerender(page(false, OLD_NAME));
+    await pass();
+    expect(field().value).toBe(NEW_NAME);
+    expect(document.activeElement).toBe(document.body);
+  });
+
+  it("keeps the name of the server on the screen until the import is read", async () => {
+    server.on("GET", () => refuse("temporarily_unavailable"));
+    await open();
+
+    expect(title().textContent).toBe(OLD_NAME);
+    expect(screen.queryByRole("button", { name: RENAME })).toBeNull();
+  });
+});
+
+describe("#2566 the name of an import that can't be read any more", () => {
+  const rename = async () => {
+    const rerender = await open();
+    await press(button(RENAME));
+    await save(NEW_NAME);
+    expect(title().textContent).toBe(NEW_NAME);
+
+    return rerender;
+  };
+
+  const refuseReads = (code: OutcomeCode = "sign_in_needed") => {
+    server.on("GET", () => refuse(code));
+  };
+
+  const pageText = () => document.documentElement.outerHTML;
+
+  it.each(["sign_in_needed", "access_refused", "import_not_found"] as const)(
+    "stays the newest one after %s",
+    async (code) => {
+      await rename();
+      refuseReads(code);
+      await readAgain();
+
+      expect(screen.getByText(OUTCOMES[code].reason)).toBeTruthy();
+      expect(title().textContent).toBe(NEW_NAME);
+      expect(pageText()).not.toContain(OLD_NAME);
+    },
+  );
+
+  it("stays hidden after an answer said that values are hidden", async () => {
+    await rename();
+    server.shows(named(NEW_NAME, null, { hidden: true, name: null }));
+    await readAgain();
+    refuseReads();
+    await readAgain();
+
+    expect(title().textContent).toBe(HIDDEN_NAME);
+    expect(pageText()).not.toContain(NEW_NAME);
+  });
+
+  it("is what the server says after values were hidden and shown again", async () => {
+    const rerender = await rename();
+    refuseReads();
+    rerender(page(true, null));
+    await pass();
+    expect(title().textContent).toBe(HIDDEN_NAME);
+    expect(pageText()).not.toContain(NEW_NAME);
+
+    rerender(page(false, THEIR_NAME));
+    await pass();
+    expect(title().textContent).toBe(THEIR_NAME);
+  });
+
+  it("is never the name of another import, and is asked for anew on return", async () => {
+    const rerender = await rename();
+    rerender(page(false, OTHER_NAME, OTHER_ID));
+    await pass();
+    expect(title().textContent).toBe(OTHER_NAME);
+
+    refuseReads();
+    rerender(page(false, THEIR_NAME));
+    await pass();
+    expect(title().textContent).toBe(THEIR_NAME);
+  });
+});

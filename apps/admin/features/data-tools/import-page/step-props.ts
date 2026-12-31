@@ -20,4 +20,5 @@ export interface StepProps {
 
 export interface PreparedStepProps extends StepProps {
   readonly prepared: Prepared;
+  readonly newest: () => Promise<number>;
 }
