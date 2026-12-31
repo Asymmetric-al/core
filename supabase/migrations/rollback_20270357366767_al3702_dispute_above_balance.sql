@@ -92,7 +92,7 @@ BEGIN
      ) AS dispute
      CROSS JOIN LATERAL (
        SELECT CASE
-             WHEN initial.after_close THEN initial.happened_at
+             WHEN initial.after_close THEN private.gift_dispute_hold_day(initial)
              WHEN t.taken_at IS NOT NULL THEN t.taken_at
              WHEN dispute.at IS NULL OR t.was_inquiry THEN dispute.at
              ELSE LEAST(t.made_at, dispute.at)
@@ -100,7 +100,9 @@ BEGIN
      ) AS first_day
      CROSS JOIN LATERAL (
        SELECT COALESCE((
-         SELECT s.happened_at FROM private.gift_dispute_steps AS s
+         SELECT CASE s.kind WHEN 'opened' THEN private.gift_dispute_hold_day(s)
+                  ELSE s.happened_at END
+           FROM private.gift_dispute_steps AS s
           WHERE s.tenant_id = p_tenant_id AND s.gift_dispute_id = t.gift_dispute_id
             AND s.step > 1 AND s.kind IN ('opened', 'called_off')
           ORDER BY s.step DESC LIMIT 1
@@ -129,14 +131,8 @@ BEGIN
                   WHERE pg_catalog.jsonb_typeof(b.change -> 'amount') = 'number'
                     AND b.change ->> 'amount' LIKE '-%')) AS taken_at$new$),
       ('private.accounting_gift_disputes(uuid,uuid,date)', 1,
-       $old$(COALESCE((
-             SELECT s.happened_at
-               FROM private.gift_dispute_steps AS s
-              WHERE s.tenant_id = p_tenant_id AND s.gift_dispute_id = (k.held).id
-                AND s.kind = 'opened' AND s.step > 1
-              ORDER BY s.step DESC LIMIT 1
-           ), t.opened_at) AT TIME ZONE k.zone)::DATE$old$,
-       $new$(t.opened_at AT TIME ZONE k.zone)::DATE$new$),
+       $old$h.opened_on,$old$,
+       $new$(t.opened_at AT TIME ZONE k.zone)::DATE,$new$),
       ('private.accounting_gift_disputes(uuid,uuid,date)', 2,
        $old$           AND (c.status <> 'closed' OR EXISTS (
                  SELECT 1 FROM private.gift_dispute_steps AS s
@@ -144,21 +140,30 @@ BEGIN
                     AND s.kind = 'called_off'))
            AND (p_from IS NULL OR c.status = 'open'
                 OR (c.observed_at AT TIME ZONE z.zone)::DATE >= p_from
-                OR (p_from <> 'infinity' AND c.status IN ('lost', 'won') AND EXISTS (
+                OR (p_from <> 'infinity' AND EXISTS (
                   SELECT 1 FROM private.gift_dispute_date_checks AS q
                    WHERE q.tenant_id = c.tenant_id AND q.gift_dispute_id = c.id)))$old$,
        $new$           AND (p_from IS NULL OR c.status = 'open'
                 OR (c.observed_at AT TIME ZONE z.zone)::DATE >= p_from)$new$),
       ('private.accounting_gift_disputes(uuid,uuid,date)', 3,
        $old$  -- A prevention alone held no money. A backdated decision or a late
-  -- withdrawal can make the effective decision later than observed_at.
+  -- withdrawal can make a day of the dispute later than observed_at.
   -- OFFSET 0 keeps ordinary older decisions out of the provider lookup.$old$,
        $new$  -- One the provider called off is over, but it held money until then. No day of a
   -- dispute is later than the last message about it that Giving recorded. OFFSET 0 keeps
   -- the planner from asking for the days, which cost much more, before the rest.$new$),
       ('private.accounting_gift_disputes(uuid,uuid,date)', 4,
-       $old$     WHERE t.opened_at IS NOT NULL
-       AND (p_from IS NULL OR (k.held).status = 'open'
+       $old$     CROSS JOIN LATERAL (
+       SELECT (COALESCE((
+                SELECT private.gift_dispute_hold_day(s)
+                  FROM private.gift_dispute_steps AS s
+                 WHERE s.tenant_id = p_tenant_id AND s.gift_dispute_id = (k.held).id
+                   AND s.kind = 'opened' AND s.step > 1
+                 ORDER BY s.step DESC LIMIT 1
+              ), t.opened_at) AT TIME ZONE k.zone)::DATE AS opened_on
+     ) AS h
+     WHERE t.opened_at IS NOT NULL
+       AND (p_from IS NULL OR (k.held).status = 'open' OR h.opened_on >= p_from
             OR (t.changed_at AT TIME ZONE k.zone)::DATE >= p_from);$old$,
        $new$     WHERE t.opened_at IS NOT NULL;$new$),
       ('private.accounting_staged_gifts_left(uuid,uuid,date,uuid[])', 1,
@@ -167,6 +172,32 @@ BEGIN
 $old$,
        $new$      SELECT c.amount_cents
         FROM public.gift_disputes AS c
+$new$),
+      ('private.accounting_staged_gifts_left(uuid,uuid,date,uuid[])', 2,
+       $old$           -- Giving also finishes stale messages after a plain win. Only a step proves
+           -- that it accepted a loss before the win. lost_at has that loss's day, also
+           -- when a report that staff settled as already recorded gives it.
+           AND EXISTS (
+             SELECT 1 FROM private.gift_dispute_steps AS s
+              WHERE s.tenant_id = p_tenant_id AND s.gift_dispute_id = c.id AND s.kind = 'lost')))
+$old$,
+       $new$           -- Giving also finishes stale messages after a plain win. It must have
+           -- accepted a loss before the win. A matching repeat can date that loss.
+           AND EXISTS (
+             SELECT 1
+               FROM public.stripe_connect_events AS l
+               JOIN public.stripe_connect_events AS w
+                 ON w.tenant_id = l.tenant_id AND w.id = c.last_event_id
+              WHERE l.tenant_id = p_tenant_id AND l.provider_account_id = c.provider_account_ref
+                AND l.livemode = c.livemode AND l.event_type LIKE 'charge.dispute.%'
+                AND l.raw_payload #>> '{data,object,id}' = c.dispute_id
+                AND l.raw_payload #>> '{data,object,status}' = 'lost'
+                AND l.raw_payload #>> '{data,object,payment_intent}' = c.payment_intent_id
+                AND l.raw_payload #>> '{data,object,amount}' = c.amount_cents::TEXT
+                AND l.raw_payload #>> '{data,object,currency}' = c.currency
+                AND l.processing_status = 'processed' AND l.processing_outcome ->> 'outcome' = 'applied'
+             HAVING pg_catalog.bool_or(l.updated_at < w.updated_at AND NOT l.processing_outcome ? 'reconciled_by')
+                AND (pg_catalog.min(l.event_created_at) AT TIME ZONE v_zone)::DATE < p_before)))
 $new$),
       ('private.decide_provider_message(tenant_guard.command_context,uuid,integer,text,text,jsonb)', 1,
        $old$ IF message->>'settle'='already_recorded' AND e.event_type LIKE 'charge.dispute.%' THEN
@@ -467,6 +498,7 @@ DROP VIEW private.effective_gift_dispute_steps;
 DROP VIEW private.provider_dispute_reports;
 DROP FUNCTION private.rebuild_gift_dispute_steps(public.gift_disputes);
 DROP FUNCTION private.gift_dispute_opening_shares(public.gift_disputes, UUID, public.stripe_connect_events);
+DROP FUNCTION private.gift_dispute_hold_day(private.gift_dispute_steps);
 DROP TABLE private.gift_dispute_steps;
 DROP TABLE private.gift_dispute_date_checks;
 DROP FUNCTION

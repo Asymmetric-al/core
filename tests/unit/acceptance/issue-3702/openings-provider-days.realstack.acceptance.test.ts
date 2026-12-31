@@ -773,6 +773,211 @@ describe.skipIf(!ADMIN_URL)(
         });
       });
 
+      async function effectiveSteps(org: Books) {
+        const { rows } = await db.query(
+          `SELECT kind, event_id, happened_at FROM private.effective_gift_dispute_steps
+            WHERE tenant_id = $1 ORDER BY step`,
+          [org.tenant],
+        );
+
+        return readRows(rows);
+      }
+
+      async function disputesFrom(org: Books, from: string | null) {
+        const { rows } = await db.query(
+          `SELECT status, opened_on::text, last_change_on::text
+             FROM private.accounting_gift_disputes($1, $2, $3)`,
+          [org.tenant, org.entity, from],
+        );
+
+        return readRows(rows);
+      }
+
+      const withdrawn = (...days: string[]) => ({
+        status: "under_review",
+        balance_transactions: days.map((day) => ({
+          amount: -4000,
+          created: secondsAt(day),
+        })),
+      });
+
+      it("counts a loss before the opening that staff settled as already recorded, though Giving worked off a later one", async () => {
+        await inTx(db, async () => {
+          const { org, stage } = await withGift(false);
+          const hold = { ...disputed(4000), at: began, created: began };
+          const { id } = await giving.dispute(org, stage, hold);
+          const lost = { ...hold, id, status: "lost" };
+          await giving.dispute(org, stage, { ...lost, at: january2 });
+          await giving.dispute(org, stage, {
+            ...hold,
+            id,
+            status: "won",
+            at: january3,
+          });
+
+          const { event } = await giving.dispute(org, stage, {
+            ...lost,
+            at: prevented,
+            worked: false,
+          });
+
+          const claim = await claimEvent(db, event);
+          await failEvent(db, event, readInteger(claim.attempt), false);
+          const seen = await reports.stopped(org.admin, event);
+          expect(seen.message.settle).toBe("already_recorded");
+          expect(answerOf(await reports.settle(org.admin, seen))).toMatchObject(
+            { settledAs: "already_recorded" },
+          );
+          await expect(changesSince(org, OPENING)).resolves.toEqual([
+            { changed: true },
+          ]);
+          await expect(effectiveSteps(org)).resolves.toMatchObject([
+            { kind: "opened" },
+            { kind: "lost", event_id: event, happened_at: new Date(prevented) },
+            { kind: "won_after_loss", happened_at: new Date(january3) },
+          ]);
+          await expect(stagedAt(org, stage.donation, OPENING)).resolves.toEqual(
+            [{ amount: 6000 }],
+          );
+        });
+      });
+
+      const december21 = `${year - 1}-12-21T12:00:00Z`;
+
+      it.each([
+        ["only that withdrawal", [january3], began],
+        [
+          "the withdrawal of the first hold too",
+          [december21, january3],
+          december21,
+        ],
+      ] as const)(
+        "dates a reopened hold from the withdrawal after its prevention when the report has %s",
+        async (_what, days, first) => {
+          await inTx(db, async () => {
+            const { org, stage } = await withGift(true);
+            const gift = { A: org, pi: stage.pi };
+
+            const hold = {
+              id: reference("dp"),
+              amount: 4000,
+              created: secondsAt(began),
+            };
+
+            const tell = (told: JsonObject, at: string) =>
+              reports.dispute(gift, { ...hold, ...told }, secondsAt(at));
+
+            await tell({}, began);
+            const calledOff = await tell({ status: "prevented" }, prevented);
+            await tell({}, january2);
+            const proof = await tell(withdrawn(...days), LATER);
+            await changesSince(org, OPENING);
+            await expect(effectiveSteps(org)).resolves.toMatchObject([
+              { kind: "opened", happened_at: new Date(first) },
+              {
+                kind: "called_off",
+                event_id: calledOff.id,
+                happened_at: new Date(prevented),
+              },
+              {
+                kind: "opened",
+                event_id: proof.id,
+                happened_at: new Date(january3),
+              },
+            ]);
+            await expect(disputesFrom(org, null)).resolves.toMatchObject([
+              { status: "open", opened_on: january3.slice(0, 10) },
+            ]);
+          });
+        },
+      );
+
+      it("dates the first hold after a prevention from its own withdrawal", async () => {
+        await inTx(db, async () => {
+          const { org, stage } = await withGift(true);
+          const gift = { A: org, pi: stage.pi };
+
+          const hold = {
+            id: reference("dp"),
+            amount: 4000,
+            created: secondsAt(began),
+          };
+
+          const tell = (told: JsonObject, at: string) =>
+            reports.dispute(gift, { ...hold, ...told }, secondsAt(at));
+
+          await tell({ status: "prevented" }, prevented);
+          await tell({}, january2);
+          const proof = await tell(withdrawn(january3), LATER);
+          await changesSince(org, OPENING);
+          await expect(effectiveSteps(org)).resolves.toMatchObject([
+            {
+              kind: "opened",
+              event_id: proof.id,
+              happened_at: new Date(january3),
+            },
+          ]);
+          await expect(disputesFrom(org, null)).resolves.toMatchObject([
+            { opened_on: january3.slice(0, 10) },
+          ]);
+        });
+      });
+
+      it("refuses the opening for a dispute called off before it whose money left since", async () => {
+        await inTx(db, async () => {
+          const { org, stage } = await withGift(true);
+          const gift = { A: org, pi: stage.pi };
+
+          const hold = {
+            id: reference("dp"),
+            amount: 4000,
+            created: secondsAt(began),
+          };
+
+          const tell = (told: JsonObject, at: string) =>
+            reports.dispute(gift, { ...hold, ...told }, secondsAt(at));
+
+          await tell({}, began);
+          await tell({ status: "prevented" }, prevented);
+          await tell(withdrawn(january2), december21);
+          await expect(changesSince(org, OPENING)).resolves.toEqual([
+            { changed: true },
+          ]);
+          await expect(disputesFrom(org, OPENING)).resolves.toEqual([
+            {
+              status: "closed",
+              opened_on: january2.slice(0, 10),
+              last_change_on: prevented.slice(0, 10),
+            },
+          ]);
+          await expect(
+            changesSince(org, january3.slice(0, 10)),
+          ).resolves.toEqual([{ changed: false }]);
+          await expect(opening(org)).resolves.toMatchObject(CHANGED);
+        });
+      });
+
+      it("dates the last call-off of a reopened dispute from the first report of it", async () => {
+        await inTx(db, async () => {
+          const { org, tell } = await heldGift();
+          await tell("prevented", prevented);
+          await tell("needs_response", january2);
+          await tell("prevented", LATER);
+          const sooner = await tell("prevented", january3);
+          await changesSince(org, OPENING);
+          await expect(effectiveSteps(org)).resolves.toMatchObject([
+            { kind: "opened", happened_at: new Date(began) },
+            { kind: "called_off", happened_at: new Date(prevented) },
+            { kind: "opened", happened_at: new Date(january2) },
+            {
+              kind: "called_off",
+              event_id: sooner.event,
+              happened_at: new Date(january3),
+            },
+          ]);
+        });
+      });
+
       it.each([january2, FIRST_MOMENT])(
         "carries nothing between a prevention and a reopening at %s, and refuses the later change",
         async (at) => {

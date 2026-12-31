@@ -27,7 +27,9 @@
 --    after a loss before posting. The reducer can finish a stale report without changing
 --    the dispute. A repeat is evidence of the provider's day, never another movement.
 --    A step before posting has no shares. A loss on a posted gift and its reinstatement
---    use Giving's entries. A past opening uses what stood on each line at the time.
+--    use Giving's entries. A past opening uses what stood on each line at the time. When
+--    the records leave that open, the step has no shares and says shares_unknown; the
+--    upgrade neither stops nor guesses, and a loss still has its own exact shares.
 --    private.gift_dispute_date_checks flags reports that can change the effective dates
 --    without changing an accepted step. The reducer and staff settlement only insert keys.
 -- 7. private.stopped_provider_message(...) answers above_gift and above_balance for a dispute
@@ -46,7 +48,8 @@
 -- gift_cents with SQLSTATE 42701 (duplicate_column) and changes nothing. Whether the file has
 -- committed: SELECT to_regclass('private.gift_dispute_steps') IS NOT NULL;
 -- Down: rollback_20270357366767_al3702_dispute_above_balance.sql, which refuses while a dispute
--- has an amount above its gift or an upgrade could not restore its exact history.
+-- has an amount above its gift or an upgrade could not restore its exact history. A split
+-- that is unknown before and after is the same history.
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';
@@ -89,6 +92,9 @@ CREATE TABLE private.gift_dispute_steps (
   happened_at TIMESTAMPTZ NOT NULL,
   recorded_at TIMESTAMPTZ NOT NULL DEFAULT pg_catalog.now(),
   after_close BOOLEAN NOT NULL DEFAULT FALSE CHECK (NOT after_close OR kind = 'opened'),
+  shares_unknown BOOLEAN NOT NULL DEFAULT FALSE
+    CONSTRAINT gift_dispute_steps_unknown_check
+      CHECK (NOT shares_unknown OR (kind = 'opened' AND line_shares IS NULL)),
   PRIMARY KEY (tenant_id, gift_dispute_id, step),
   CONSTRAINT gift_dispute_steps_amount_check
     CHECK (amount_cents > 0 AND gift_cents BETWEEN 0 AND amount_cents),
@@ -103,13 +109,16 @@ CREATE TABLE private.gift_dispute_steps (
 COMMENT ON TABLE private.gift_dispute_steps IS
   'The history of public.gift_disputes, which changes in place: one row for each step of a dispute that moves money, as it was when Giving recorded it. Rows never change (AL-3702).';
 COMMENT ON COLUMN private.gift_dispute_steps.line_shares IS
-  'The cents on each line of the gift, by posted_gift_lines.id. An empty object when nothing falls on the gift. NULL before posting or for a plain win without an immediately preceding opening.';
+  'The cents on each line of the gift, by posted_gift_lines.id. An empty object when nothing falls on the gift. NULL before posting, when shares_unknown, or for a plain win without an immediately preceding opening.';
 COMMENT ON COLUMN private.gift_dispute_steps.happened_at IS
   'The provider''s time as known at this step. Later evidence changes the effective day only.';
 COMMENT ON COLUMN private.gift_dispute_steps.recorded_at IS
   'When Giving marked the signed report applied under the dispute lock, which can be later than receipt.';
 COMMENT ON COLUMN private.gift_dispute_steps.after_close IS
   'The hold began after a prevention. Closing an inquiry does not prevent the first withdrawal.';
+
+COMMENT ON COLUMN private.gift_dispute_steps.shares_unknown IS
+  'The upgrade found this opening on a posted gift, and nothing Giving kept says what stood on each line then. Never guessed: gift_cents is exact, and a loss brings its own shares from the entries of the gift.';
 
 ALTER TABLE private.gift_dispute_steps OWNER TO postgres;
 ALTER TABLE private.gift_dispute_steps ENABLE ROW LEVEL SECURITY;
@@ -191,7 +200,24 @@ SELECT e.*,
             CASE WHEN pg_catalog.jsonb_typeof(e.raw_payload #> '{data,object,balance_transactions}') = 'array'
                  THEN e.raw_payload #> '{data,object,balance_transactions}' ELSE '[]'::JSONB END) AS b(change)
          WHERE pg_catalog.jsonb_typeof(b.change -> 'amount') = 'number'
-           AND b.change ->> 'amount' LIKE '-%') AS withdrawn_at,
+           AND b.change ->> 'amount' LIKE '-%'
+           -- The provider lists every withdrawal of a dispute. One after a call-off that
+           -- a new opening followed belongs to that later hold.
+           AND private.provider_time(b.change -> 'created') <= COALESCE((
+             SELECT s.happened_at FROM private.gift_dispute_steps AS s
+              WHERE s.tenant_id = e.tenant_id AND s.gift_dispute_id = e.gift_dispute_id
+                AND s.kind = 'called_off' AND EXISTS (
+                  SELECT 1 FROM private.gift_dispute_steps AS later
+                   WHERE later.tenant_id = s.tenant_id AND later.gift_dispute_id = s.gift_dispute_id
+                     AND later.step > s.step AND later.kind = 'opened')
+              ORDER BY s.step LIMIT 1), 'infinity')) AS withdrawn_at,
+       ARRAY(
+         SELECT private.provider_time(b.change -> 'created')
+           FROM pg_catalog.jsonb_array_elements(
+             CASE WHEN pg_catalog.jsonb_typeof(e.raw_payload #> '{data,object,balance_transactions}') = 'array'
+                  THEN e.raw_payload #> '{data,object,balance_transactions}' ELSE '[]'::JSONB END) AS b(change)
+          WHERE pg_catalog.jsonb_typeof(b.change -> 'amount') = 'number'
+            AND b.change ->> 'amount' LIKE '-%') AS withdrawals,
        CASE WHEN e.gift_status = 'won' AND e.raw_payload #>> '{data,object,status}' = 'lost'
          THEN EXISTS (
            SELECT 1 FROM private.gift_dispute_steps AS s
@@ -217,6 +243,51 @@ SELECT e.*,
          ) ELSE TRUE END AS dates_dispute
   FROM reports AS e;
 REVOKE ALL ON private.provider_dispute_reports FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
+
+CREATE FUNCTION private.gift_dispute_hold_day(p_step private.gift_dispute_steps)
+RETURNS TIMESTAMPTZ
+LANGUAGE plpgsql
+STABLE
+SET search_path = ''
+AS $function$
+BEGIN
+  -- After a prevention the provider takes the money again. That withdrawal is later than
+  -- the call-off before this hold, and not later than the call-off of this hold when
+  -- another hold followed. A prevention before the first hold made no step.
+  RETURN COALESCE((
+    SELECT pg_catalog.min(w.at)
+      FROM public.gift_disputes AS d
+      JOIN private.provider_dispute_reports AS e
+        ON e.tenant_id = d.tenant_id AND e.provider_account_id = d.provider_account_ref
+       AND e.livemode = d.livemode AND e.raw_payload #>> '{data,object,id}' = d.dispute_id
+       AND e.gift_dispute_id = d.id AND e.dates_dispute
+     CROSS JOIN LATERAL pg_catalog.unnest(e.withdrawals) AS w(at)
+     WHERE p_step.kind = 'opened' AND p_step.after_close
+       AND d.tenant_id = p_step.tenant_id AND d.id = p_step.gift_dispute_id
+       AND w.at > COALESCE((
+         SELECT s.happened_at FROM private.gift_dispute_steps AS s
+          WHERE s.tenant_id = p_step.tenant_id AND s.gift_dispute_id = p_step.gift_dispute_id
+            AND s.step = p_step.step - 1), (
+         SELECT pg_catalog.max(p.event_created_at)
+           FROM private.provider_dispute_reports AS p
+          WHERE p.tenant_id = d.tenant_id AND p.provider_account_id = d.provider_account_ref
+            AND p.livemode = d.livemode AND p.raw_payload #>> '{data,object,id}' = d.dispute_id
+            AND p.gift_dispute_id = d.id AND p.raw_payload #>> '{data,object,status}' = 'prevented'
+            AND p.updated_at < p_step.recorded_at))
+       AND w.at <= COALESCE((
+         SELECT s.happened_at FROM private.gift_dispute_steps AS s
+          WHERE s.tenant_id = p_step.tenant_id AND s.gift_dispute_id = p_step.gift_dispute_id
+            AND s.step > p_step.step AND s.kind = 'called_off' AND EXISTS (
+              SELECT 1 FROM private.gift_dispute_steps AS later
+               WHERE later.tenant_id = s.tenant_id AND later.gift_dispute_id = s.gift_dispute_id
+                 AND later.step > s.step AND later.kind = 'opened')
+          ORDER BY s.step LIMIT 1), 'infinity')
+  ), p_step.happened_at);
+END;
+$function$;
+
+COMMENT ON FUNCTION private.gift_dispute_hold_day(private.gift_dispute_steps) IS
+  'The day a hold after a prevention began: the withdrawal that belongs to it, else the provider''s day of its opening (AL-3702).';
 
 CREATE FUNCTION private.gift_dispute_entry_shares(
   p_tenant_id UUID,
@@ -392,7 +463,8 @@ BEGIN
            AND s.kind = 'opened')
     WHEN NEW.line_shares IS NULL THEN
       -- Posting later in this same transaction stamps posted_at with its start.
-      v_gift_id IS NULL OR v_posted_at >= LEAST(NEW.recorded_at, pg_catalog.now())
+      v_gift_id IS NULL OR NEW.shares_unknown
+        OR v_posted_at >= LEAST(NEW.recorded_at, pg_catalog.now())
     ELSE
       NEW.gift_cents = (
         SELECT COALESCE(pg_catalog.sum(n.value::BIGINT), 0)
@@ -510,6 +582,8 @@ $function$;
 COMMENT ON FUNCTION private.lost_excess_note(UUID, UUID) IS
   'What a refund that fails adds to its task when a lost dispute of the same gift took more than the gift had left. Empty otherwise (AL-3702).';
 
+REVOKE ALL ON FUNCTION private.gift_dispute_hold_day(private.gift_dispute_steps)
+  FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
 REVOKE ALL ON FUNCTION
   private.gift_dispute_entry_shares(UUID, UUID, TEXT, TEXT),
   private.gift_dispute_first_day(public.gift_disputes),
@@ -595,7 +669,7 @@ BEGIN
      ) AS dispute
      CROSS JOIN LATERAL (
        SELECT CASE
-             WHEN initial.after_close THEN initial.happened_at
+             WHEN initial.after_close THEN private.gift_dispute_hold_day(initial)
              WHEN t.taken_at IS NOT NULL THEN t.taken_at
              WHEN dispute.at IS NULL OR t.was_inquiry THEN dispute.at
              ELSE LEAST(t.made_at, dispute.at)
@@ -603,7 +677,9 @@ BEGIN
      ) AS first_day
      CROSS JOIN LATERAL (
        SELECT COALESCE((
-         SELECT s.happened_at FROM private.gift_dispute_steps AS s
+         SELECT CASE s.kind WHEN 'opened' THEN private.gift_dispute_hold_day(s)
+                  ELSE s.happened_at END
+           FROM private.gift_dispute_steps AS s
           WHERE s.tenant_id = p_tenant_id AND s.gift_dispute_id = t.gift_dispute_id
             AND s.step > 1 AND s.kind IN ('opened', 'called_off')
           ORDER BY s.step DESC LIMIT 1
@@ -631,14 +707,8 @@ BEGIN
                     AND b.change ->> 'amount' LIKE '-%')) AS taken_at$old$,
        $new$               pg_catalog.min(m.withdrawn_at) AS taken_at$new$),
       ('private.accounting_gift_disputes(uuid,uuid,date)', 1,
-       $old$(t.opened_at AT TIME ZONE k.zone)::DATE$old$,
-       $new$(COALESCE((
-             SELECT s.happened_at
-               FROM private.gift_dispute_steps AS s
-              WHERE s.tenant_id = p_tenant_id AND s.gift_dispute_id = (k.held).id
-                AND s.kind = 'opened' AND s.step > 1
-              ORDER BY s.step DESC LIMIT 1
-           ), t.opened_at) AT TIME ZONE k.zone)::DATE$new$),
+       $old$(t.opened_at AT TIME ZONE k.zone)::DATE,$old$,
+       $new$h.opened_on,$new$),
       ('private.accounting_gift_disputes(uuid,uuid,date)', 2,
        $old$           AND (p_from IS NULL OR c.status = 'open'
                 OR (c.observed_at AT TIME ZONE z.zone)::DATE >= p_from)$old$,
@@ -648,7 +718,7 @@ BEGIN
                     AND s.kind = 'called_off'))
            AND (p_from IS NULL OR c.status = 'open'
                 OR (c.observed_at AT TIME ZONE z.zone)::DATE >= p_from
-                OR (p_from <> 'infinity' AND c.status IN ('lost', 'won') AND EXISTS (
+                OR (p_from <> 'infinity' AND EXISTS (
                   SELECT 1 FROM private.gift_dispute_date_checks AS q
                    WHERE q.tenant_id = c.tenant_id AND q.gift_dispute_id = c.id)))$new$),
       ('private.accounting_gift_disputes(uuid,uuid,date)', 3,
@@ -656,12 +726,21 @@ BEGIN
   -- dispute is later than the last message about it that Giving recorded. OFFSET 0 keeps
   -- the planner from asking for the days, which cost much more, before the rest.$old$,
        $new$  -- A prevention alone held no money. A backdated decision or a late
-  -- withdrawal can make the effective decision later than observed_at.
+  -- withdrawal can make a day of the dispute later than observed_at.
   -- OFFSET 0 keeps ordinary older decisions out of the provider lookup.$new$),
       ('private.accounting_gift_disputes(uuid,uuid,date)', 4,
        $old$     WHERE t.opened_at IS NOT NULL;$old$,
-       $new$     WHERE t.opened_at IS NOT NULL
-       AND (p_from IS NULL OR (k.held).status = 'open'
+       $new$     CROSS JOIN LATERAL (
+       SELECT (COALESCE((
+                SELECT private.gift_dispute_hold_day(s)
+                  FROM private.gift_dispute_steps AS s
+                 WHERE s.tenant_id = p_tenant_id AND s.gift_dispute_id = (k.held).id
+                   AND s.kind = 'opened' AND s.step > 1
+                 ORDER BY s.step DESC LIMIT 1
+              ), t.opened_at) AT TIME ZONE k.zone)::DATE AS opened_on
+     ) AS h
+     WHERE t.opened_at IS NOT NULL
+       AND (p_from IS NULL OR (k.held).status = 'open' OR h.opened_on >= p_from
             OR (t.changed_at AT TIME ZONE k.zone)::DATE >= p_from);$new$),
       ('private.accounting_staged_gifts_left(uuid,uuid,date,uuid[])', 1,
        $old$      SELECT c.amount_cents
@@ -669,6 +748,32 @@ BEGIN
 $old$,
        $new$      SELECT c.gift_cents
         FROM public.gift_disputes AS c
+$new$),
+      ('private.accounting_staged_gifts_left(uuid,uuid,date,uuid[])', 2,
+       $old$           -- Giving also finishes stale messages after a plain win. It must have
+           -- accepted a loss before the win. A matching repeat can date that loss.
+           AND EXISTS (
+             SELECT 1
+               FROM public.stripe_connect_events AS l
+               JOIN public.stripe_connect_events AS w
+                 ON w.tenant_id = l.tenant_id AND w.id = c.last_event_id
+              WHERE l.tenant_id = p_tenant_id AND l.provider_account_id = c.provider_account_ref
+                AND l.livemode = c.livemode AND l.event_type LIKE 'charge.dispute.%'
+                AND l.raw_payload #>> '{data,object,id}' = c.dispute_id
+                AND l.raw_payload #>> '{data,object,status}' = 'lost'
+                AND l.raw_payload #>> '{data,object,payment_intent}' = c.payment_intent_id
+                AND l.raw_payload #>> '{data,object,amount}' = c.amount_cents::TEXT
+                AND l.raw_payload #>> '{data,object,currency}' = c.currency
+                AND l.processing_status = 'processed' AND l.processing_outcome ->> 'outcome' = 'applied'
+             HAVING pg_catalog.bool_or(l.updated_at < w.updated_at AND NOT l.processing_outcome ? 'reconciled_by')
+                AND (pg_catalog.min(l.event_created_at) AT TIME ZONE v_zone)::DATE < p_before)))
+$old$,
+       $new$           -- Giving also finishes stale messages after a plain win. Only a step proves
+           -- that it accepted a loss before the win. lost_at has that loss's day, also
+           -- when a report that staff settled as already recorded gives it.
+           AND EXISTS (
+             SELECT 1 FROM private.gift_dispute_steps AS s
+              WHERE s.tenant_id = p_tenant_id AND s.gift_dispute_id = c.id AND s.kind = 'lost')))
 $new$),
       ('private.decide_provider_message(tenant_guard.command_context,uuid,integer,text,text,jsonb)', 1,
        $old$ IF message->>'settle'='already_recorded' AND e.event_type NOT LIKE 'charge.dispute.%' THEN
@@ -978,10 +1083,11 @@ SELECT s.tenant_id, s.gift_dispute_id, s.step, s.kind, s.amount_cents, s.gift_ce
  CROSS JOIN LATERAL private.gift_dispute_days(d) AS t
  CROSS JOIN LATERAL (
    SELECT CASE
+     WHEN s.kind = 'opened' AND s.after_close THEN private.gift_dispute_hold_day(s)
      WHEN s.kind = 'opened' AND s.step = 1 THEN t.opened_at
      WHEN s.kind = 'lost' THEN t.lost_at
      WHEN s.kind IN ('won', 'won_after_loss') THEN t.changed_at
-     WHEN s.kind = 'called_off' AND s.step = 2 AND d.status = 'closed'
+     WHEN s.kind = 'called_off' AND d.status = 'closed'
           AND NOT EXISTS (SELECT 1 FROM private.gift_dispute_steps AS later
                            WHERE later.tenant_id = s.tenant_id
                              AND later.gift_dispute_id = s.gift_dispute_id
@@ -991,7 +1097,11 @@ SELECT s.tenant_id, s.gift_dispute_id, s.step, s.kind, s.amount_cents, s.gift_ce
   LEFT JOIN LATERAL (
     SELECT e.id
       FROM private.provider_dispute_reports AS e
-     CROSS JOIN LATERAL (SELECT e.raw_payload #> '{data,object}' AS told) AS m
+     CROSS JOIN LATERAL (
+       SELECT e.raw_payload #> '{data,object}' AS told,
+              s.kind = 'opened' AND CASE WHEN s.after_close THEN day.effective_at = ANY (e.withdrawals)
+                ELSE e.withdrawn_at = day.effective_at END AS took
+     ) AS m
      WHERE e.tenant_id = d.tenant_id
        AND e.provider_account_id = d.provider_account_ref
        AND e.livemode = d.livemode
@@ -1003,16 +1113,19 @@ SELECT s.tenant_id, s.gift_dispute_id, s.step, s.kind, s.amount_cents, s.gift_ce
            (e.event_created_at = day.effective_at
              AND m.told ->> 'status' IN ('needs_response', 'under_review', 'lost', 'won'))
            OR private.provider_time(m.told -> 'created') = day.effective_at
-           OR e.withdrawn_at = day.effective_at
+           OR m.took
          ELSE e.event_created_at = day.effective_at AND m.told ->> 'status' = CASE s.kind
            WHEN 'lost' THEN 'lost' WHEN 'called_off' THEN 'prevented' ELSE 'won' END
        END
-     ORDER BY (s.kind = 'opened' AND NOT s.after_close AND e.withdrawn_at = day.effective_at) IS TRUE DESC,
+     ORDER BY m.took IS TRUE DESC,
               (e.id = s.event_id) DESC, e.id
      LIMIT 1
   ) AS source ON TRUE;
 REVOKE ALL ON private.effective_gift_dispute_steps FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
 
+-- NULL says that the records leave more than one answer, so the step is marked instead of
+-- guessed. The upgrade never stops on it: a refund that failed long ago mustn't hold back a
+-- release, and the money of the dispute is exact without the split.
 CREATE FUNCTION private.gift_dispute_opening_shares(
   p_dispute public.gift_disputes, p_gift_id UUID, p_opening public.stripe_connect_events
 )
@@ -1086,19 +1199,17 @@ BEGIN
       v_applied := v_entry.created_at;
     END IF;
     IF v_applied IS NULL OR v_applied = p_opening.updated_at THEN
-      RAISE EXCEPTION 'cannot reconstruct opening shares in reducer order'
-        USING ERRCODE = '23514', DETAIL = p_dispute.id::TEXT;
+      RETURN NULL;
     END IF;
     IF v_applied > p_opening.updated_at THEN
       v_later := pg_catalog.array_append(v_later, v_entry.id);
     END IF;
   END LOOP;
 
-  -- A staff refund sets aside named lines until it is released or booked.
+  -- A staff refund sets lines aside until it is booked, or released when it is refused,
+  -- stopped, given up or failed. The release lies between free_from and free_by.
   FOR v_hold IN
-    SELECT r.allocations, r.state, o.created_at,
-           CASE WHEN o.status = 'abandoned' THEN o.updated_at
-                WHEN f.state = 'failed' THEN failure.updated_at END AS released_at
+    SELECT r.allocations, o.created_at, free.free_from, free.free_by
       FROM private.posted_refund_reservations AS r
       JOIN public.donation_saga_outbox AS o ON o.tenant_id = r.tenant_id AND o.id = r.operation_id
       LEFT JOIN private.gift_refunds AS f ON f.tenant_id = r.tenant_id AND f.donation_id = r.donation_id
@@ -1106,6 +1217,52 @@ BEGIN
         AND f.refund_id = r.refund_id
       LEFT JOIN public.stripe_connect_events AS failure
         ON failure.tenant_id = f.tenant_id AND failure.id = f.last_event_id
+     CROSS JOIN LATERAL (
+       -- The task of a dead letter has the start of its transaction. Like an entry of that
+       -- time it proves an order only outside the time in which Giving had the opening.
+       SELECT pg_catalog.min(l.created_at) AS at
+         FROM public.mission_control_task_links AS l
+        WHERE l.tenant_id = o.tenant_id AND l.record_type = 'donation_saga_outbox'
+          AND l.record_id = o.id::TEXT AND l.relationship = 'provider_request_dead_letter'
+     ) AS stopped
+     CROSS JOIN LATERAL (
+       SELECT pg_catalog.min(a.resolved_at) AS at
+         FROM public.parked_provider_resolutions AS a
+        WHERE a.tenant_id = o.tenant_id AND a.item_kind = 'operation' AND a.item_id = o.id
+          AND a.outcome = 'abandoned'
+     ) AS given_up
+     CROSS JOIN LATERAL (
+       SELECT CASE
+           -- The provider's answer linked the refund after the opening, whatever Giving had
+           -- decided before. That decision released the lines, and its own record says when.
+           WHEN o.status = 'linked' AND o.updated_at > p_opening.updated_at THEN CASE
+             WHEN stopped.at IS NOT NULL THEN stopped.at
+             WHEN given_up.at IS NOT NULL THEN
+               CASE WHEN r.read_attempt > 0 OR o.first_sent_at IS NULL THEN given_up.at ELSE '-infinity' END
+             WHEN o.last_error_code IS NULL OR EXISTS (
+               SELECT 1 FROM public.payment_repair_cases AS c
+                WHERE c.tenant_id = o.tenant_id AND c.operation_id = o.id
+                  AND c.resolution = 'provider_linked') THEN 'infinity'
+             ELSE '-infinity' END
+           WHEN o.status = 'abandoned' AND o.park_reason = 'dead_letter' THEN COALESCE(stopped.at, '-infinity')
+           WHEN o.status IN ('refused', 'dead_letter', 'abandoned') THEN o.updated_at
+           WHEN f.state = 'failed' AND f.last_event_id IS NULL THEN o.updated_at
+           -- A refund list can be worked off again after it told of the failure.
+           WHEN f.state = 'failed' AND failure.event_type = 'charge.refunded' THEN '-infinity'
+           WHEN f.state = 'failed' THEN failure.updated_at
+           ELSE 'infinity' END AS free_from,
+         CASE
+           WHEN o.status = 'linked' AND o.updated_at > p_opening.updated_at THEN CASE
+             WHEN stopped.at < p_opening.received_at THEN stopped.at
+             WHEN stopped.at IS NULL THEN COALESCE(given_up.at, 'infinity')
+             ELSE 'infinity' END
+           WHEN o.status = 'abandoned' AND o.park_reason = 'dead_letter'
+             AND stopped.at < p_opening.received_at THEN stopped.at
+           WHEN o.status IN ('refused', 'dead_letter', 'abandoned') THEN o.updated_at
+           WHEN f.state = 'failed' AND f.last_event_id IS NULL THEN o.updated_at
+           WHEN f.state = 'failed' THEN failure.updated_at
+           ELSE 'infinity' END AS free_by
+     ) AS free
      WHERE r.tenant_id = p_dispute.tenant_id AND r.posted_gift_id = p_gift_id
        AND o.created_at <= p_opening.updated_at
        AND NOT EXISTS (
@@ -1114,11 +1271,10 @@ BEGIN
             AND d.entry_kind = 'refund_reversal' AND pg_catalog.split_part(d.source_key, '/', 1) = r.refund_id
             AND d.id <> ALL(v_later))
   LOOP
-    CONTINUE WHEN v_hold.released_at < p_opening.updated_at;
-    IF v_hold.created_at >= p_opening.received_at OR v_hold.released_at = p_opening.updated_at
-       OR (v_hold.state = 'released' AND v_hold.released_at IS NULL) THEN
-      RAISE EXCEPTION 'cannot reconstruct opening shares during a refund reservation'
-        USING ERRCODE = '23514', DETAIL = p_dispute.id::TEXT;
+    CONTINUE WHEN v_hold.free_by < p_opening.updated_at;
+    IF v_hold.created_at >= p_opening.received_at
+       OR (v_hold.free_from > p_opening.updated_at) IS NOT TRUE THEN
+      RETURN NULL;
     END IF;
     v_holds := pg_catalog.array_append(v_holds, v_hold.allocations);
   END LOOP;
@@ -1141,8 +1297,7 @@ BEGIN
     ) AS n WHERE n.cents > 0;
 
   IF COALESCE(v_available, 0) < p_dispute.amount_cents THEN
-    RAISE EXCEPTION 'cannot reconstruct opening shares from the available gift lines'
-      USING ERRCODE = '23514', DETAIL = p_dispute.id::TEXT;
+    RETURN NULL;
   END IF;
   RETURN (
     SELECT pg_catalog.jsonb_object_agg(v_ids[c.place], c.cents)
@@ -1180,6 +1335,7 @@ DECLARE
   v_lost JSONB;
   v_won JSONB;
   v_shares JSONB;
+  v_unknown BOOLEAN;
 BEGIN
   IF v_dispute.status = 'warning' THEN
     RETURN;
@@ -1257,12 +1413,14 @@ BEGIN
      WHERE e.tenant_id = v_dispute.tenant_id
        AND e.id = v_events[v_step];
 
+    v_unknown := FALSE;
     IF v_kinds[v_step] IN ('won', 'called_off') THEN
       v_shares := CASE WHEN v_kinds[v_step - 1] = 'opened' THEN v_shares END;
     ELSIF v_gift.id IS NULL OR v_gift.posted_at > v_source.updated_at THEN
       v_shares := NULL;
     ELSIF v_kinds[v_step] = 'opened' THEN
       v_shares := private.gift_dispute_opening_shares(v_dispute, v_gift.id, v_source);
+      v_unknown := v_shares IS NULL;
     ELSIF v_kinds[v_step] IN ('lost', 'won_after_loss') THEN
       v_shares := CASE v_kinds[v_step] WHEN 'lost' THEN v_lost ELSE v_won END;
     END IF;
@@ -1272,7 +1430,8 @@ BEGIN
       v_dispute.gift_cents, v_shares, v_source.id,
       CASE WHEN v_step = 1 AND v_kinds[v_step] = 'opened' AND NOT v_first_after_close
            THEN private.gift_dispute_first_day(v_opening) ELSE v_source.event_created_at END,
-      v_source.updated_at, v_kinds[v_step] = 'opened' AND (v_step > 1 OR v_first_after_close)
+      v_source.updated_at, v_kinds[v_step] = 'opened' AND (v_step > 1 OR v_first_after_close),
+      v_unknown
     )::private.gift_dispute_steps;
   END LOOP;
 END;

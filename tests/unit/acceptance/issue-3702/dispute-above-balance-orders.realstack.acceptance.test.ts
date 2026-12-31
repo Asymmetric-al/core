@@ -20,6 +20,7 @@ import {
 import {
   readInteger,
   readRow,
+  readRowId,
   readRows,
   readText,
 } from "../issue-2681/postgres-result";
@@ -926,6 +927,118 @@ describe.skipIf(!ADMIN_URL)("the life of a dispute above its gift", () => {
         await expect(
           insert(f, id, { kind: "lost", gift: 10_000, shares: line_shares }),
         ).resolves.toMatchObject({ ok: true });
+      }));
+
+    it("lets the guard only add a dispute of the organization it entered to those with dates to check", () =>
+      inTx(db, async () => {
+        const f = await kit.gift({ post: true });
+        const id = reference("dp");
+        await kit.tell(f, id, "needs_response", 5000);
+
+        const enter = (tenant: string) =>
+          db.query("select set_config('app.current_tenant_id',$1,true)", [
+            tenant,
+          ]);
+
+        const { rows } = await db.query(
+          "select id from public.gift_disputes where tenant_id=$1 and dispute_id=$2",
+          [f.A.tenant, id],
+        );
+
+        const dispute = readRowId(rows[0]);
+
+        const add = () =>
+          attempt(
+            db,
+            "insert into private.gift_dispute_date_checks(tenant_id,gift_dispute_id) values($1,$2) on conflict do nothing",
+            [f.A.tenant, dispute],
+          );
+
+        await role(db, "tenant_guard");
+
+        for (const tenant of ["", f.B.tenant]) {
+          await enter(tenant);
+          await expect(add()).resolves.toMatchObject({
+            ok: false,
+            code: "42501",
+          });
+        }
+
+        await enter(f.A.tenant);
+        await expect(add()).resolves.toMatchObject({ ok: true });
+        await expect(add()).resolves.toMatchObject({ ok: true });
+
+        for (const reader of [
+          "tenant_guard",
+          "service_role",
+          "authenticated",
+          "anon",
+        ]) {
+          await role(db, reader);
+
+          for (const sql of [
+            "select * from private.gift_dispute_date_checks",
+            "update private.gift_dispute_date_checks set tenant_id=tenant_id",
+            "delete from private.gift_dispute_date_checks",
+          ]) {
+            await expect(attempt(db, sql, [])).resolves.toMatchObject({
+              ok: false,
+              code: "42501",
+            });
+          }
+        }
+
+        await role(db, null);
+        await expect(
+          db.query(
+            "select gift_dispute_id from private.gift_dispute_date_checks where tenant_id=$1",
+            [f.A.tenant],
+          ),
+        ).resolves.toMatchObject({ rows: [{ gift_dispute_id: dispute }] });
+      }));
+
+    it("tells the first day of a dispute only to the organization that was entered", () =>
+      inTx(db, async () => {
+        const f = await kit.gift({ post: true });
+        const id = reference("dp");
+        const told = 1_790_000_000;
+        await kit.tell(f, id, "needs_response", 5000, told);
+
+        const ask = async (tenant: string) => {
+          await role(db, null);
+          await db.query("select set_config('app.current_tenant_id',$1,true)", [
+            f.A.tenant,
+          ]);
+
+          const { rows } = await db.query(
+            "select d::text as dispute from public.gift_disputes d where tenant_id=$1 and dispute_id=$2",
+            [f.A.tenant, id],
+          );
+
+          await role(db, "tenant_guard");
+          await db.query("select set_config('app.current_tenant_id',$1,true)", [
+            tenant,
+          ]);
+
+          return await attempt(
+            db,
+            "select extract(epoch from private.gift_dispute_first_day($1::public.gift_disputes))::int as at",
+            [readText(readRow(rows[0]).dispute)],
+          );
+        };
+
+        for (const tenant of ["", f.B.tenant]) {
+          await expect(ask(tenant)).resolves.toMatchObject({
+            ok: false,
+            code: "42501",
+          });
+        }
+
+        await expect(ask(f.A.tenant)).resolves.toMatchObject({
+          ok: true,
+          rows: [{ at: told }],
+        });
+        await role(db, null);
       }));
 
     it("can't be changed, removed or read by anyone but the guard", () =>

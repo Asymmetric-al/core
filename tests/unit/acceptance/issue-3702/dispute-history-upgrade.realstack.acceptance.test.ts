@@ -932,7 +932,35 @@ describe.skipIf(!ADMIN_URL)(
       return { f, list, dispute };
     }
 
-    it("stops an upgrade when retrying a partial refund list obscures the time of reinstatement", () =>
+    async function unknownThenLost(
+      f: Awaited<ReturnType<typeof kit.gift>>,
+      dispute: { id: string; amount: number },
+    ) {
+      const steps = async () =>
+        (await history(f.A.tenant)).map((row) => row.facts);
+
+      await migrate(sinceEntryTimes);
+      await expect(steps()).resolves.toMatchObject([
+        {
+          kind: "opened",
+          gift_cents: 5000,
+          line_shares: null,
+          shares_unknown: true,
+        },
+      ]);
+      await kit.tell(f, dispute.id, "lost", dispute.amount, MARCH);
+      await expect(kit.left(f)).resolves.toEqual([3000, 2000]);
+      await expect(kit.steps(f, dispute.id)).resolves.toMatchObject([
+        { kind: "opened", lines: null },
+        { kind: "lost", lines: [3000, 2000] },
+      ]);
+      const before = await history(f.A.tenant);
+      await migrate(undoing(since));
+      await migrate(since);
+      await expect(history(f.A.tenant)).resolves.toEqual(before);
+    }
+
+    it("marks the split as unknown when retrying a partial refund list obscures the time of reinstatement", () =>
       inTx(db, async () => {
         await migrate(undoing(sinceEntryTimes));
         const { f, list, dispute } = await disputeAfterPartialList();
@@ -943,13 +971,8 @@ describe.skipIf(!ADMIN_URL)(
         ]);
         await db.query("rollback to savepoint before_retry");
         await kit.exhaust(list, "needs_review");
-        await db.query("savepoint before_upgrade");
-        await expect(migrate(sinceEntryTimes)).rejects.toMatchObject({
-          code: "23514",
-          message: "cannot reconstruct opening shares in reducer order",
-        });
-        await db.query("rollback to savepoint before_upgrade");
         await expect(kit.left(f)).resolves.toEqual([6000, 4000]);
+        await unknownThenLost(f, dispute);
       }));
 
     it("upgrades after a retried partial refund list when the entry has the time it was written", () =>
@@ -963,12 +986,13 @@ describe.skipIf(!ADMIN_URL)(
         ]);
       }));
 
-    it("stops an upgrade when the refund failure and opening have no provable order", () =>
+    it("marks the split as unknown when the refund failure and opening have no provable order", () =>
       inTx(db, async () => {
         await migrate(undoing(sinceEntryTimes));
         const f = await kit.gift({ post: true, lines: [6000, 4000] });
         const refund = await kit.refundLines(f, [4000, 0]);
-        const opening = await kit.dispute(f, { amount: 5000 }, JANUARY);
+        const dispute = { id: reference("dp"), amount: 5000 };
+        const opening = await kit.dispute(f, dispute, JANUARY);
 
         const failure = await kit.refund(
           f,
@@ -982,13 +1006,8 @@ describe.skipIf(!ADMIN_URL)(
             where failure.id=$1 and opening.id=$2 and failure.tenant_id=opening.tenant_id`,
           [failure.id, opening.id],
         );
-        await db.query("savepoint before_upgrade");
-        await expect(migrate(sinceEntryTimes)).rejects.toMatchObject({
-          code: "23514",
-          message: "cannot reconstruct opening shares in reducer order",
-        });
-        await db.query("rollback to savepoint before_upgrade");
         await expect(kit.left(f)).resolves.toEqual([6000, 4000]);
+        await unknownThenLost(f, dispute);
       }));
 
     async function refusedUndo(tenant: string) {
