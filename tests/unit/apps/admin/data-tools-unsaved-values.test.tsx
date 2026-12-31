@@ -229,7 +229,7 @@ let lists: ReadonlyMap<number, List>;
 let asked: { readonly address: string; readonly body: string }[];
 let once: Map<string, Reply[]>;
 let always: Map<string, Reply>;
-let recorded: Map<string, number>;
+let recorded: Set<string>;
 
 const pass = async (ms = 50) => {
   await act(async () => {
@@ -441,6 +441,9 @@ const sentModes = () =>
     return [choice.expectedRevision, choice.column, choice.mode];
   });
 
+const sentOperations = (address: string) =>
+  sent(address).map((body) => editSchema.parse(body).operationId);
+
 const asksToStay = () => {
   const event = new Event("beforeunload", { cancelable: true });
   window.dispatchEvent(event);
@@ -508,7 +511,7 @@ const saveValue = (body: string): Response => {
     columnModes: [],
     prepared: { ...view.prepared, hasValueChoices: true },
   };
-  recorded.set(operationId, view.revision);
+  recorded.add(operationId);
 
   return Response.json({ importId: ID, revision: view.revision });
 };
@@ -546,7 +549,7 @@ const saveMode = (body: string): Response => {
   }
 
   view = withMode(view, choice.column, choice.mode);
-  recorded.set(choice.operationId, view.revision);
+  recorded.add(choice.operationId);
 
   return Response.json({ importId: ID, revision: view.revision });
 };
@@ -558,7 +561,7 @@ const saveColumns = (body: string): Response => {
 
   if (answered.response.ok) {
     view = { ...view, confirm: null };
-    recorded.set(operationId, view.revision);
+    recorded.add(operationId);
   }
 
   return answered.response;
@@ -616,10 +619,9 @@ const usualAnswer = (address: string, body: string): Response => {
   }
 
   const known = editSchema.partial().parse(JSON.parse(body));
-  const before = recorded.get(known.operationId ?? "");
 
-  if (before !== undefined) {
-    return Response.json({ importId: ID, revision: before });
+  if (recorded.has(known.operationId ?? "")) {
+    return Response.json({ importId: ID, revision: view.revision });
   }
 
   if (address === "PATCH values") {
@@ -662,7 +664,7 @@ beforeEach(() => {
   asked = [];
   once = new Map();
   always = new Map();
-  recorded = new Map();
+  recorded = new Set();
   vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
     const { pathname, searchParams } = new URL(
       input instanceof Request ? input.url : input,
@@ -1361,6 +1363,127 @@ describe("#2566 values while they are saved", () => {
     ]);
     expect(shownFor("MTH")).toBe("Monthly");
     expect(status()).toContain(SAVED);
+  });
+});
+
+describe("#2566 a save that is repeated after a colleague's change", () => {
+  const theyMatched = (row: number, optionId: string) => {
+    saveValue(
+      JSON.stringify({
+        operationId: crypto.randomUUID(),
+        expectedRevision: view.revision,
+        column: 3,
+        row,
+        optionId,
+      }),
+    );
+  };
+
+  const lostBefore =
+    (theirChange: () => void): Reply =>
+    (usual) => {
+      usual();
+      theirChange();
+
+      return lost(usual);
+    };
+
+  it("isn't called saved when they matched the same value otherwise", async () => {
+    await open(TO_MATCH);
+    answerNext(
+      "PATCH values",
+      lostBefore(() => {
+        theyMatched(2, "yearly");
+      }),
+    );
+    await match("MTH", "Monthly");
+    await match("QTR", "Quarterly");
+    await pass(4000);
+
+    expect(sentValues()).toEqual([
+      [7, 2, "monthly"],
+      [7, 2, "monthly"],
+    ]);
+    expect(status()).not.toContain(SAVED);
+    expect(alertText()).toContain(NOT_SAVED);
+    expect(shownFor("MTH")).toBe("Monthly");
+    expect(describedBy(box("MTH"))).toContain("Saved choice: Yearly.");
+    expect(shownFor("QTR")).toBe("Quarterly");
+
+    await press(SAVE_MINE);
+    await pass();
+    expect(sentValues().slice(2)).toEqual([
+      [9, 2, "monthly"],
+      [10, 3, "quarterly"],
+    ]);
+    expect(new Set(sentOperations("PATCH values")).size).toBe(3);
+    expect(alertText()).toBe("");
+    expect(status()).toContain(SAVED);
+  });
+
+  it("is known when they matched another value", async () => {
+    await open(TO_MATCH);
+    answerNext(
+      "PATCH values",
+      lostBefore(() => {
+        theyMatched(3, "yearly");
+      }),
+    );
+    await match("MTH", "Monthly");
+    await pass(4000);
+
+    expect(shownFor("MTH")).toBe("Monthly");
+    expect(shownFor("QTR")).toBe("Yearly");
+    expect(alertText()).toBe("");
+    expect(asksToStay()).toBe(false);
+
+    await match("YR", "Yearly");
+    expect(sentValues().at(-1)).toEqual([9, 4, "yearly"]);
+    expect(status()).toContain(SAVED);
+  });
+
+  it("isn't called saved when they chose otherwise for the same column", async () => {
+    await open(READY);
+    answerNext(
+      "POST mode",
+      lostBefore(() => {
+        view = withMode(view, 2, "replace");
+      }),
+    );
+    await choose(ORDERS, "Ignore");
+    await pass(4000);
+
+    expect(sentModes()).toEqual([
+      [7, 2, "ignore"],
+      [7, 2, "ignore"],
+    ]);
+    expect(spoken()).not.toBe(MODE_SAVED);
+    expect(alertText()).toContain("Orders: Ignore");
+    expect(alertText()).toContain("Saved choice: Replace.");
+    expect(isChosen(ORDERS, "Ignore")).toBe(true);
+
+    await press(SAVE_MINE);
+    expect(sentModes().at(-1)).toEqual([9, 2, "ignore"]);
+    expect(view.columnModes?.[0]?.mode).toBe("ignore");
+    expect(alertText()).toBe("");
+  });
+
+  it("is known when they chose for another column", async () => {
+    await open(READY);
+    answerNext(
+      "POST mode",
+      lostBefore(() => {
+        view = withMode(view, 3, "ignore");
+      }),
+    );
+    await choose(ORDERS, "Ignore");
+    await pass(4000);
+
+    expect(isChosen(ORDERS, "Ignore")).toBe(true);
+    expect(isChosen(GIVING, "Ignore")).toBe(true);
+    expect(alertText()).toBe("");
+    expect(isHeld(CHECK_AGAIN)).toBe(false);
+    expect(asksToStay()).toBe(false);
   });
 });
 
