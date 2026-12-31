@@ -1,3 +1,5 @@
+import { formPreview, MISSING_FORM } from "@asym/lib/cms/public-form";
+import { PublicFormPreview } from "@asym/ui/components/public/blocks/public-form-preview";
 import { TenantLink as Link } from "@asym/auth/tenant-navigation";
 import { redirectInTenant } from "@asym/auth/tenant-server";
 import { videoUrls } from "@asym/database/cms-video";
@@ -108,6 +110,15 @@ async function readPreviewPublication(req: PayloadRequest, id: string) {
  * written beside each one.
  */
 const previewSurface: PublicBlockSurface = {
+  renderFormPreview: (block, key) => {
+    const form = formPreview.safeParse(block);
+
+    return form.success ? (
+      <PublicFormPreview key={key} {...form.data} />
+    ) : (
+      <p key={key}>{MISSING_FORM}</p>
+    );
+  },
   renderVideo: (video, key) => {
     const { name, watch } = videoUrls(video);
     const title = video.children[0].text;

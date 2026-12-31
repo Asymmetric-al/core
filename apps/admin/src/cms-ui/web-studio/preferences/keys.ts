@@ -6,6 +6,10 @@ export const WEB_STUDIO_PREF_KEYS = {
 } as const;
 
 export const WEB_STUDIO_COLLECTION_PREFERENCE_MAP = {
+  forms: {
+    listUi: "web-studio.forms.listUi",
+    workspace: "web-studio.forms.documentWorkspace",
+  },
   media: {
     listUi: "web-studio.media.listUi",
     workspace: "web-studio.media.documentWorkspace",

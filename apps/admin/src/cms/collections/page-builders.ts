@@ -366,6 +366,26 @@ const pageLayoutBlocks: Block[] = [
       },
     ],
   },
+  {
+    slug: PAGE_LAYOUT_BLOCK_SLUGS.form,
+    labels: { singular: "Form", plural: "Forms" },
+    fields: [
+      {
+        name: "form",
+        type: "relationship",
+        relationTo: "forms",
+        required: true,
+        filterOptions: sameSitePageOptions,
+        admin: {
+          allowCreate: false,
+          allowEdit: false,
+          components: {
+            Field: "/src/cms-ui/web-studio/forms/FormPicker.tsx#FormPicker",
+          },
+        },
+      },
+    ],
+  },
 ];
 
 export function createPageLayoutField(name = "layout"): Field {

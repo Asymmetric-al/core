@@ -1421,6 +1421,12 @@ describe("AL-3339 ISM-03: a publish that would lose content answers 400 with the
       `Body text — ${repairVideo}`,
     ],
     [
+      "a page with a form and the accompanying menu before opening an intent",
+      { layout: [{ blockType: "form", form: PAGE_DOC }] },
+      { items: [{ label: "About", href: "/about" }] },
+      "This page has a form that can't receive messages yet. Remove the form to publish the page, or keep the page as a draft.",
+    ],
+    [
       "an unknown section before requesting a release",
       { layout: [{ blockType: "carousel" }] },
       null,
@@ -1512,6 +1518,15 @@ describe("FR-80: before a publish, the heads answer names the pages this page li
 
     return z.looseObject({}).parse(await response.json());
   }
+
+  it("points to the first form on the saved page before publication and says nothing about its links", async () => {
+    const answer = await heads({
+      version: draft([button("/about"), { blockType: "form" }]),
+    });
+
+    expect(answer).toMatchObject({ formSection: 1 });
+    expect(answer).not.toHaveProperty("missingPagePaths");
+  });
 
   it("lists each address once, sorted, and no longer once a page is live there", async () => {
     const version = draft([
