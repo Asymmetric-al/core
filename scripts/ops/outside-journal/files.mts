@@ -2,7 +2,13 @@ import { z } from "zod";
 
 import type { FileStore } from "../stored-file-copy/store.mts";
 
-export const KINDS = ["organization_closed", "monthly_gift_stopped"] as const;
+export const HANDOVER = "support_transferred";
+
+export const KINDS = [
+  "organization_closed",
+  "monthly_gift_stopped",
+  HANDOVER,
+] as const;
 
 const GENERATION = "generation.json";
 const HEAD = "head.json";
@@ -19,20 +25,26 @@ const generationFile = z.strictObject({
 const headFile = z.strictObject({
   version,
   writer: z.string().min(1),
+  checkpoint: z.uuid().nullable(),
   first: z.int().positive(),
   last: z.int().nonnegative(),
   completeTo: z.iso.datetime(),
   startedAt: z.iso.datetime(),
 });
 
-const recordFile = z.strictObject({
-  version,
-  position: z.int().positive(),
-  kind: z.enum(KINDS),
-  organization: z.guid(),
-  subject: z.guid(),
-  recordedAt: z.iso.datetime(),
-});
+const recordFile = z
+  .strictObject({
+    version,
+    position: z.int().positive(),
+    kind: z.enum(KINDS),
+    organization: z.guid(),
+    subject: z.guid(),
+    recordedAt: z.iso.datetime(),
+  })
+  .refine(
+    ({ kind, organization, subject }) =>
+      kind !== "organization_closed" || subject === organization,
+  );
 
 export type Generation = Omit<z.infer<typeof generationFile>, "version">;
 
@@ -66,7 +78,15 @@ async function findFile<T>(
     return null;
   }
 
-  const parsed = schema.safeParse(JSON.parse(text));
+  let content: unknown;
+
+  try {
+    content = JSON.parse(text);
+  } catch {
+    throw new Error(`The store holds invalid JSON at ${key}.`);
+  }
+
+  const parsed = schema.safeParse(content);
 
   if (!parsed.success) {
     throw new Error(`This version of the script cannot read ${key}.`);
@@ -132,6 +152,35 @@ export async function findRecord(store: FileStore, position: number) {
   return record;
 }
 
+export async function matchesRecordRange(
+  store: FileStore,
+  first: number,
+  next: number,
+) {
+  const held = await store.list(RECORDS);
+
+  for (let position = first; position < next; position += 1) {
+    if (!held.has(recordKey(position))) {
+      return false;
+    }
+  }
+
+  for (const key of held.keys()) {
+    const position = Number(key.slice(RECORDS.length, -".json".length));
+
+    if (
+      !Number.isSafeInteger(position) ||
+      position < 1 ||
+      position >= next ||
+      key !== recordKey(position)
+    ) {
+      return false;
+    }
+  }
+
+  return true;
+}
+
 export async function readRecords(store: FileStore, { first, last }: Head) {
   const records: JournalRecord[] = [];
 
@@ -141,6 +190,12 @@ export async function readRecords(store: FileStore, { first, last }: Head) {
     if (record !== null) {
       records.push(record);
     } else if (position > last) {
+      if (!(await matchesRecordRange(store, first, position))) {
+        throw new Error(
+          `The store listing disagrees with the records read up to ${recordKey(position)}. Keep the target offline.`,
+        );
+      }
+
       return records;
     } else {
       throw new Error(`The store holds no ${recordKey(position)}.`);

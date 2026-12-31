@@ -56,7 +56,7 @@ async function metrics(
         const name = url.pathname.split("/").at(-1) ?? "";
         reads.push(name);
 
-        if (name === "missionary_giving_summary") {
+        if (name === "missionary_supporter_summary") {
           asked.push(await request.clone().json());
 
           return summary();
@@ -110,7 +110,7 @@ describe("a missionary's giving added up in the database", () => {
     ]);
     expect(answer.reads).not.toContain("missionary_posted_gift_history");
     expect(answer.reads).not.toContain("missionary_own_legacy_gifts");
-    expect(answer.reads).not.toContain("missionary_own_partners");
+    expect(answer.reads).not.toContain("missionary_supporter_names");
     expect(answer.body).toEqual({
       currency: "USD",
       donations: [
@@ -153,7 +153,7 @@ describe("a missionary's giving added up in the database", () => {
     const answer = await metrics(query);
 
     expect(answer.reads).toContain("missionary_posted_gift_history");
-    expect(answer.reads).not.toContain("missionary_giving_summary");
+    expect(answer.reads).not.toContain("missionary_supporter_summary");
     expect(answer.body).toMatchObject({ donations: [] });
     expect(answer.body).not.toHaveProperty("lastYear");
   });
@@ -162,7 +162,7 @@ describe("a missionary's giving added up in the database", () => {
     const answer = await metrics("?month=2026-11", undefined, "staff");
 
     expect(answer.status).toBe(200);
-    expect(answer.reads).not.toContain("missionary_giving_summary");
+    expect(answer.reads).not.toContain("missionary_supporter_summary");
     expect(answer.body).not.toHaveProperty("lastYear");
   });
 

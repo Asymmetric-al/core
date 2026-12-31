@@ -1,0 +1,12 @@
+import { isServeUnderPathsEnabled } from "@asym/database/app-base-path";
+
+import { coreSurfaceOrigin } from "../shared/core-surface-origin";
+import type { CoreSurfaceEnvironment } from "../shared/core-surface-origin";
+
+export function agentConnectionsIssuer(
+  env: CoreSurfaceEnvironment = process.env,
+): string | null {
+  return env.AGENT_CONNECTIONS_ENABLED === "true" && !isServeUnderPathsEnabled()
+    ? coreSurfaceOrigin("admin", env)
+    : null;
+}

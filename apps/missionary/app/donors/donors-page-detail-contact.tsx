@@ -18,11 +18,11 @@ import {
   Globe,
   Star,
   Home,
-  Heart,
 } from "lucide-react";
 import * as React from "react";
 
 import { parseDisplayDate } from "./donors-page-dates";
+import { getEditUnavailableReason } from "./donors-page-model";
 import {
   fadeInUp,
   staggerContainer,
@@ -64,6 +64,7 @@ function DonorContactHeader({
 }) {
   const handleEditDialogOpen = editDialog.open;
   const editReasonId = React.useId();
+  const editReason = getEditUnavailableReason(selectedDonor);
 
   return (
     <motion.div
@@ -81,18 +82,16 @@ function DonorContactHeader({
           variant="outline"
           size="sm"
           onClick={handleEditDialogOpen}
-          disabled={selectedDonor.is_anonymous}
+          disabled={editReason !== null}
           focusableWhenDisabled
-          aria-describedby={
-            selectedDonor.is_anonymous ? editReasonId : undefined
-          }
+          aria-describedby={editReason ? editReasonId : undefined}
           className="h-8 px-3 text-xs rounded-xl border-border"
         >
           <Pencil data-icon="inline-start" /> Edit
         </Button>
-        {selectedDonor.is_anonymous ? (
+        {editReason ? (
           <span id={editReasonId} className="sr-only">
-            Anonymous partners’ details can’t be edited
+            {editReason}
           </span>
         ) : null}
       </motion.div>
@@ -124,21 +123,27 @@ function DonorContactChannels({
             icon: Mail,
             label: "Email",
             value: selectedDonor.email,
-            preferred: selectedDonor.preferred_contact === "email",
+            preferred:
+              selectedDonor.preferred_contact === "email" &&
+              !selectedDonor.contact_wish,
             color: "blue",
           },
           {
             icon: Phone,
             label: "Primary Phone",
             value: selectedDonor.phone,
-            preferred: selectedDonor.preferred_contact === "phone",
+            preferred:
+              selectedDonor.preferred_contact === "phone" &&
+              selectedDonor.contact_wish !== "no_contact",
             color: "emerald",
           },
           {
             icon: MessageSquare,
             label: "Mobile / Text",
             value: selectedDonor.mobile,
-            preferred: selectedDonor.preferred_contact === "text",
+            preferred:
+              selectedDonor.preferred_contact === "text" &&
+              selectedDonor.contact_wish !== "no_contact",
             color: "purple",
           },
           {
@@ -341,7 +346,7 @@ function DonorPersonalDetails({
 }) {
   return (
     <>
-      {selectedDonor.organization || selectedDonor.title ? (
+      {selectedDonor.legal_name || selectedDonor.title ? (
         <motion.div
           variants={fadeInUp}
           whileHover={{ y: -2 }}
@@ -351,47 +356,28 @@ function DonorPersonalDetails({
             <div className="size-10 rounded-xl bg-muted text-muted-foreground flex items-center justify-center shrink-0">
               <Building2 className="size-4" />
             </div>
-            <div>
-              <p className="text-xs font-semibold uppercase tracking-widest text-muted-foreground mb-1">
-                Organization
-              </p>
-              {selectedDonor.organization ? (
-                <p className="text-sm font-medium text-foreground">
-                  {selectedDonor.organization}
-                </p>
-              ) : null}
-              {selectedDonor.title ? (
-                <p className="text-sm text-muted-foreground">
-                  {selectedDonor.title}
-                </p>
-              ) : null}
+            <div className="space-y-3">
+              {[
+                ["Legal name", selectedDonor.legal_name],
+                ["Title", selectedDonor.title],
+              ].map(([label, value]) =>
+                value ? (
+                  <div key={label}>
+                    <p className="text-xs font-semibold uppercase tracking-widest text-muted-foreground mb-1">
+                      {label}
+                    </p>
+                    <p className="text-sm font-medium text-foreground">
+                      {value}
+                    </p>
+                  </div>
+                ) : null,
+              )}
             </div>
           </div>
         </motion.div>
       ) : null}
 
       <div className="grid grid-cols-1 gap-3 @md/partner:grid-cols-2">
-        {selectedDonor.spouse ? (
-          <motion.div
-            variants={fadeInUp}
-            whileHover={{ y: -2 }}
-            className="p-4 bg-muted rounded-2xl border border-border"
-          >
-            <div className="flex items-center gap-3">
-              <div className="size-10 rounded-xl bg-destructive/10 text-destructive flex items-center justify-center shrink-0">
-                <Heart className="size-4" />
-              </div>
-              <div>
-                <p className="text-xs font-semibold uppercase tracking-widest text-muted-foreground">
-                  Spouse
-                </p>
-                <p className="text-sm font-medium text-foreground">
-                  {selectedDonor.spouse}
-                </p>
-              </div>
-            </div>
-          </motion.div>
-        ) : null}
         {selectedDonor.birthday ? (
           <motion.div
             variants={fadeInUp}

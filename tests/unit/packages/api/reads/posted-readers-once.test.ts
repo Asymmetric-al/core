@@ -431,7 +431,7 @@ function createFakeClient(
         return new FakeQuery(tables.missionaries ?? []).eq("tenant_id", TENANT);
       }
 
-      if (fn === "missionary_own_partners") {
+      if (fn === "missionary_supporters") {
         return new FakeQuery(tables.donors ?? []).eq("tenant_id", TENANT);
       }
 
@@ -460,7 +460,7 @@ function createFakeClient(
         });
       }
 
-      if (fn === "missionary_monthly_support") {
+      if (fn === "missionary_supporter_monthly") {
         return Promise.resolve({ data: NO_MONTHLY_SUPPORT, error: null });
       }
 
@@ -476,7 +476,7 @@ function createFakeClient(
 
       if (
         fn === "missionary_posted_gift_history" ||
-        fn === "missionary_recent_gifts"
+        fn === "missionary_supporter_recent_gifts"
       ) {
         const rows =
           rpcHandlers.posted_gift_effective_lines_for_tenant?.({
@@ -486,11 +486,13 @@ function createFakeClient(
           }) ?? [];
 
         return new FakeQuery(
-          fn === "missionary_recent_gifts" ? recentGiftRows(rows) : rows,
+          fn === "missionary_supporter_recent_gifts"
+            ? recentGiftRows(rows)
+            : rows,
         );
       }
 
-      if (fn === "missionary_named_partners") {
+      if (fn === "missionary_supporter_names") {
         return new FakeQuery(tables.donors ?? [])
           .eq("tenant_id", TENANT)
           .in("id", z.array(z.string()).parse(args.p_donor_ids));
@@ -1828,6 +1830,7 @@ describe("AL-2681 WP8b PR 2b never line 6: every surface reader counts posted gi
         posts: [],
       },
       {
+        missionary_partner_kinds: () => [],
         missionary_workspace_activities: () => [],
         posted_gift_effective_lines_for_tenant: (args) =>
           filterPostedLines(postedLines, args),

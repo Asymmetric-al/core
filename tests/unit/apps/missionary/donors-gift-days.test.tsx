@@ -55,7 +55,7 @@ const partner = (over: Partial<Donor>): Donor => ({
   id: "partner",
   name: "Partner One",
   initials: "PO",
-  type: "Individual",
+  type: "Person",
   status: "Active",
   total_given: 100,
   last_gift_date: LAST_GIFT,

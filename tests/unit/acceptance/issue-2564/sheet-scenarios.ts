@@ -235,7 +235,19 @@ export function describeSheets(
       );
       s.answers.mayEdit = (key) => key !== "no_mail";
       saved(await readSheet(s, await readImport(s, id), 2));
-      const named = saved(await nameSheetRow(s, await readImport(s, id), 2, 2));
+      const second = await readImport(s, id);
+
+      await expect(
+        s.queries.readFileStart(s.caller(), { ...previewOf(second), sheet: 2 }),
+      ).resolves.toMatchObject({
+        rows: [
+          { row: 1 },
+          { row: 2, cells: ["", "Last name", "Email", ""] },
+          { row: 3, cells: ["", "Okoro", "may@example.org", ""] },
+        ],
+      });
+
+      const named = saved(await nameSheetRow(s, second, 2, 2));
 
       await expect(
         s.queries.readFileStart(s.caller(), { ...previewOf(named), sheet: 2 }),
@@ -248,63 +260,79 @@ export function describeSheets(
       });
     });
 
-    it("keeps the names of the columns after Confirm when an earlier sheet held a restriction", async () => {
-      s.offer(PERSON);
+    it.each([
+      { restricted: "Preference", afterRevocation: "Email" },
+      { restricted: "Email", afterRevocation: "Column 3" },
+    ])(
+      "keeps the headings after Confirm while allowed to edit $restricted from an earlier sheet",
+      async ({ restricted, afterRevocation }) => {
+        s.offer(PERSON);
 
-      const { id } = await uploadWorkbook(
-        s,
-        twoSheets(
-          rowsOf([
-            [...NAMES.slice(0, 2), "Preference"],
-            ["Ana", "Reyes", "yes"],
-          ]),
-          rowsOf([
-            [...NAMES, "Shoe size"],
-            ["Ben", "Okoro", "ben@example.org", "41"],
-          ]),
-        ),
-      );
-
-      saved(await readSheet(s, await readImport(s, id), 1));
-      saved(
-        await s.commands.confirmColumns(s.caller(), {
-          ...target(
-            saved(await nameSheetRow(s, await readImport(s, id), 1, 1)),
+        const { id } = await uploadWorkbook(
+          s,
+          twoSheets(
+            rowsOf([
+              [...NAMES.slice(0, 2), restricted],
+              ["Ana", "Reyes", "yes"],
+            ]),
+            rowsOf([
+              [...NAMES, "Shoe size"],
+              ["Ben", "Okoro", "ben@example.org", "41"],
+            ]),
           ),
-          columns: [
-            ...THREE_COLUMNS.slice(0, 2),
-            { column: 3, field: "no_mail" },
-          ],
-        }),
-      );
-      saved(await readSheet(s, await readImport(s, id), 2));
+        );
 
-      const named = saved(await nameSheetRow(s, await readImport(s, id), 2, 1));
+        saved(await readSheet(s, await readImport(s, id), 1));
+        saved(
+          await s.commands.confirmColumns(s.caller(), {
+            ...target(
+              saved(await nameSheetRow(s, await readImport(s, id), 1, 1)),
+            ),
+            columns: [
+              ...THREE_COLUMNS.slice(0, 2),
+              { column: 3, field: "no_mail" },
+            ],
+          }),
+        );
+        saved(await readSheet(s, await readImport(s, id), 2));
 
-      await checkRows(
-        s,
-        target(
-          saved(
-            await s.commands.confirmColumns(s.caller(), {
-              ...target(named),
-              columns: [...THREE_COLUMNS, { column: 4, ...LEAVE_OUT }],
-            }),
+        const named = saved(
+          await nameSheetRow(s, await readImport(s, id), 2, 1),
+        );
+
+        await checkRows(
+          s,
+          target(
+            saved(
+              await s.commands.confirmColumns(s.caller(), {
+                ...target(named),
+                columns: [...THREE_COLUMNS, { column: 4, ...LEAVE_OUT }],
+              }),
+            ),
           ),
-        ),
-      );
+        );
 
-      const headings = async () => {
-        const view = await s.queries.readImport(s.caller(), id);
+        const headings = async () => {
+          const view = await s.queries.readImport(s.caller(), id);
 
-        return view.outcome === "found"
-          ? view.prepared?.mapping?.columns.map(({ header }) => header)
-          : view.code;
-      };
+          return view.outcome === "found"
+            ? view.prepared?.mapping?.columns.map(({ header }) => header)
+            : view.code;
+        };
 
-      await expect(headings()).resolves.toEqual([...NAMES, "Shoe size"]);
-      expect((await pressConfirm(s, id)).outcome).toBe("recorded");
-      await expect(headings()).resolves.toEqual([...NAMES, "Shoe size"]);
-    });
+        await expect(headings()).resolves.toEqual([...NAMES, "Shoe size"]);
+        expect((await pressConfirm(s, id)).outcome).toBe("recorded");
+        await expect(headings()).resolves.toEqual([...NAMES, "Shoe size"]);
+
+        s.answers.mayEdit = (key) => key !== "no_mail";
+        await expect(headings()).resolves.toEqual([
+          "First name",
+          "Last name",
+          afterRevocation,
+          "Shoe size",
+        ]);
+      },
+    );
 
     it.each([false, true])(
       "uses only the chosen rows after losing a worker (stop requested %s)",

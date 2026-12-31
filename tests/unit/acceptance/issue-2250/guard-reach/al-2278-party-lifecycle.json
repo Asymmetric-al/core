@@ -1,0 +1,6 @@
+{
+  "reasons": [
+    "AL-2278 gives tenant_guard the staff name rule. The invoker reads only its three arguments and gives no access to a party or its restricted data."
+  ],
+  "entries": ["authz.staff_party_name(text,text,text) EXECUTE"]
+}

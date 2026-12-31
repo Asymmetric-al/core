@@ -92,7 +92,7 @@ function ask(
         );
       }
 
-      expect(url.pathname).toBe("/rest/v1/rpc/missionary_partner_gifts");
+      expect(url.pathname).toBe("/rest/v1/rpc/missionary_supporter_gifts");
       asked.push(z.record(z.string(), z.json()).parse(await request.json()));
 
       return Response.json(answer.error ?? answer.data, {

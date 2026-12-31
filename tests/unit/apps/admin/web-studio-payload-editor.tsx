@@ -19,6 +19,8 @@ import {
   LivePreviewProvider,
   RootProviders,
   RouterAdapterContext,
+  useDocumentDrawer,
+  useDocumentDrawerContext,
   useForm,
   useFormModified,
   useServerFunctions,
@@ -34,12 +36,15 @@ import {
   createPayloadRequest,
 } from "../../../../apps/admin/node_modules/payload/dist/index.js";
 import { getLogger } from "../../../../apps/admin/node_modules/payload/dist/utilities/logger.js";
+import { withOwnEditor } from "../../../../apps/admin/src/cms/own-editor";
 import { NativeCollectionEditView } from "../../../../apps/admin/src/cms-ui/web-studio/collections/shared/document-workspace/NativeCollectionEditView";
 import { NavigationNativeEditView } from "../../../../apps/admin/src/cms-ui/web-studio/navigation/document/NavigationNativeEditView";
 import { PagesNativeEditView } from "../../../../apps/admin/src/cms-ui/web-studio/pages/document/PagesNativeEditView";
+import { VersionsLoadedSave } from "../../../../apps/admin/src/cms-ui/web-studio/shell/versions-loaded-save";
 import { WebStudioDocument } from "../../../../apps/admin/src/cms-ui/web-studio/shell/web-studio-document";
 import { AssignmentWatch } from "../../../../packages/database/assignment-watch";
 import { StaffIdleLimit } from "../../../../packages/ui/components/staff-idle-limit";
+import { PathnameContext } from "next/dist/shared/lib/hooks-client-context.shared-runtime";
 
 import type { FormState } from "../../../../apps/admin/node_modules/payload/dist/index.js";
 import type { ComponentProps, ReactNode } from "react";
@@ -56,7 +61,7 @@ const ALL_ALLOWED = {
   update: true,
 } as const;
 
-const SITE = "33333333-3333-4333-8333-333333333333";
+export const SITE = "33333333-3333-4333-8333-333333333333";
 
 type StudioUser = NonNullable<
   ComponentProps<typeof RootProviders>["data"]["user"]
@@ -142,6 +147,7 @@ type SaveBody = z.infer<typeof bodySchema>;
 
 export type Save = {
   body: SaveBody;
+  bytes: string;
   headers: Headers;
   method: string;
   signal: AbortSignal | null;
@@ -152,23 +158,31 @@ type Answer = (save: Save) => Promise<Response> | Response;
 
 const sentTextSchema = z.string().nullable().catch(null);
 
-function readBody(init: RequestInit | undefined): SaveBody {
-  const text = sentTextSchema.parse(
-    init?.body instanceof FormData ? init.body.get("_payload") : init?.body,
-  );
+const browserForm = await new Response("", {
+  headers: { "content-type": "application/x-www-form-urlencoded" },
+}).formData();
 
-  return text === null ? {} : bodySchema.parse(JSON.parse(text));
+async function readBody(request: Request) {
+  const bytes = await request.clone().text();
+
+  const text = request.headers
+    .get("content-type")
+    ?.startsWith("multipart/form-data")
+    ? sentTextSchema.parse((await request.formData()).get("_payload"))
+    : bytes;
+
+  return { bytes, body: text ? bodySchema.parse(JSON.parse(text)) : {} };
 }
 
 const clock = { savedAt: Date.parse(OPENED) };
 
-export const saved: Answer = ({ body }) => {
+export const saved: Answer = ({ body, url }) => {
   clock.savedAt += 60_000;
 
   return Response.json({
     doc: {
       ...body,
-      id: DOC,
+      id: /[\da-f]{8}-[\da-f-]{27}/.exec(url)?.[0] ?? DOC,
       updatedAt: new Date(clock.savedAt).toISOString(),
     },
     message: "Updated successfully.",
@@ -178,6 +192,7 @@ export const saved: Answer = ({ body }) => {
 type Refusal = {
   errors: {
     data?: {
+      acknowledgedAt?: string;
       code?: string;
       collection?: string;
       errors?: { message: string; path: string }[];
@@ -217,6 +232,10 @@ export const savedAs =
   (save) =>
     saved({ ...save, body: change(save.body) });
 
+const preferenceSchema = z.object({ value: z.json() });
+
+type StoredValue = z.infer<typeof preferenceSchema>["value"];
+
 const openGates = new Set<(answer: Answer) => void>();
 
 export function held() {
@@ -244,10 +263,14 @@ function studioNetwork() {
   const saves: Save[] = [];
   const answers: Answer[] = [];
 
+  const preferences = new Map<string, StoredValue>();
+
   const network = {
     answers,
     canPublish: false,
+    losesPreferences: false,
     otherwise: saved,
+    preferences,
     saves,
     session: (
       _pathname: string,
@@ -269,7 +292,12 @@ function studioNetwork() {
 
       if (/\/api\/(pages|navigation)(\/|$)/.test(pathname)) {
         const save: Save = {
-          body: readBody(init),
+          ...(await readBody(
+            new Request(
+              request ?? new URL(pathname + search, window.location.href),
+              init,
+            ),
+          )),
           headers,
           method,
           signal: init?.signal ?? request?.signal ?? null,
@@ -287,6 +315,27 @@ function studioNetwork() {
         saves.push(save);
 
         return await (answers.shift() ?? network.otherwise)(save);
+      }
+
+      const preference = /\/payload-preferences\/([^/]+)$/.exec(pathname)?.[1];
+
+      if (preference) {
+        if (network.losesPreferences) {
+          throw new TypeError("Failed to fetch");
+        }
+
+        if (method.toUpperCase() === "POST") {
+          const { value } = preferenceSchema.parse(
+            await new Request(
+              request ?? new URL(pathname, window.location.href),
+              init,
+            ).json(),
+          );
+
+          preferences.set(preference, value);
+        }
+
+        return Response.json({ value: preferences.get(preference) ?? null });
       }
 
       if (pathname.endsWith("/web-studio/heads")) {
@@ -326,6 +375,8 @@ export async function closeStudio() {
   openGates.clear();
   formStatePace.ms = 0;
   formStateServer.answer = null;
+  formStateServer.drawerFields = undefined;
+  formStateServer.config = undefined;
   refusedFields.clear();
   await vi.advanceTimersByTimeAsync(1000);
   vi.useRealTimers();
@@ -335,6 +386,7 @@ export async function closeStudio() {
 }
 
 export function connectStudio() {
+  vi.stubGlobal("FormData", browserForm.constructor);
   vi.useFakeTimers();
   vi.spyOn(console, "error").mockImplementation(() => undefined);
   const network = studioNetwork();
@@ -386,41 +438,16 @@ export const serverFunctions: { args: unknown; name: string }[] = [];
 export const formStatePace = { ms: 0 };
 
 type FormStateServer = {
-  answer: ((args: unknown) => Promise<{ state: FormState }>) | null;
+  config?: typeof clientConfig;
+  drawerFields?: FormState;
+  answer:
+    | ((
+        args: unknown,
+      ) => Promise<{ staleDataState?: { isStale: boolean }; state: FormState }>)
+    | null;
 };
 
 export const formStateServer: FormStateServer = { answer: null };
-
-const serverFunction: ComponentProps<
-  typeof RootProviders
->["serverFunction"] = async ({ args, name }) => {
-  serverFunctions.push({ args, name });
-
-  if (formStatePace.ms > 0) {
-    await new Promise((resolve) => {
-      setTimeout(resolve, formStatePace.ms);
-    });
-  }
-
-  if (name !== "form-state") {
-    return { items: [], page: 1, totalDocs: 0 };
-  }
-
-  if (formStateServer.answer) {
-    return await formStateServer.answer(args);
-  }
-
-  const request = formStateRequestSchema.parse(args);
-
-  return {
-    state: Object.fromEntries(
-      Object.entries(request.formState ?? {}).map(([path, sent]) => [
-        path,
-        fieldAnswer(path, sent, request),
-      ]),
-    ),
-  };
-};
 
 export const router = {
   back: vi.fn(),
@@ -455,7 +482,11 @@ function Adapter({ children }: { children: ReactNode }) {
   );
 }
 
-type PayloadForm = Pick<ReturnType<typeof useServerFunctions>, "getFormState"> &
+type PayloadForm = Pick<
+  ReturnType<typeof useDocumentDrawerContext>,
+  "onDuplicate"
+> &
+  Pick<ReturnType<typeof useServerFunctions>, "getFormState"> &
   ReturnType<typeof useForm> & { modified: boolean };
 
 type OpenForm = { current: PayloadForm | null };
@@ -467,10 +498,11 @@ export const modifiedSeen: boolean[] = [];
 function FormReader() {
   const form = useForm();
   const modified = useFormModified();
+  const { onDuplicate } = useDocumentDrawerContext();
   const { getFormState } = useServerFunctions();
 
   useEffect(() => {
-    openForm.current = { ...form, getFormState, modified };
+    openForm.current = { ...form, getFormState, modified, onDuplicate };
   });
 
   useEffect(() => {
@@ -514,8 +546,10 @@ type PageData = {
 };
 
 type EditorOptions = {
+  id?: string;
   autosaved?: boolean;
   collection?: StudioCollection;
+  dataId?: string;
   fields?: FormState;
   isLeft?: boolean;
   isTakenOut?: boolean;
@@ -525,6 +559,7 @@ type EditorOptions = {
   payloadOnly?: boolean;
   sessionSignal?: string;
   summaryField?: ReactNode;
+  versionId?: string;
 };
 
 const FIRST_PAGE_DATA: PageData = {};
@@ -552,15 +587,34 @@ const EDIT_VIEWS = {
   pages: PagesNativeEditView,
 } as const;
 
+export function PageLink({ id, name }: { id?: string; name: string }) {
+  const [DocumentDrawer, , { openDrawer }] = useDocumentDrawer({
+    collectionSlug: "pages",
+    id,
+  });
+
+  return (
+    <>
+      <button type="button" onClick={openDrawer}>
+        {name}
+      </button>
+      <DocumentDrawer />
+    </>
+  );
+}
+
 function Editor({
   autosaved = false,
   collection = "pages",
   fields,
+  id = DOC,
+  dataId = id,
   isNew = false,
   isPublished = false,
   pageData = FIRST_PAGE_DATA,
   payloadOnly = false,
   summaryField,
+  versionId,
 }: EditorOptions) {
   const StudioEditView = EDIT_VIEWS[collection];
 
@@ -574,7 +628,7 @@ function Editor({
     return {
       document: {
         ...loaded,
-        id: DOC,
+        id: dataId,
         _status: "draft",
         site: SITE,
         slug: "about",
@@ -599,7 +653,23 @@ function Editor({
           ]),
         ),
     };
-  }, [collection, fields, isNew, pageData, summaryField]);
+  }, [collection, dataId, fields, isNew, pageData, summaryField]);
+
+  const editView = payloadOnly ? (
+    <DefaultEditView
+      BeforeDocumentControls={<FormReader />}
+      documentSubViewType="default"
+      formState={{}}
+      viewType="document"
+    />
+  ) : (
+    <StudioEditView
+      BeforeDocumentMeta={<FormReader />}
+      documentSubViewType="default"
+      formState={{}}
+      viewType="document"
+    />
+  );
 
   return (
     <EntityVisibilityProvider
@@ -610,7 +680,7 @@ function Editor({
     >
       <EditDepthProvider>
         <DocumentInfoProvider
-          id={isNew ? undefined : DOC}
+          id={isNew ? undefined : id}
           collectionSlug={collection}
           currentEditor={studioUser()}
           docPermissions={ALL_ALLOWED}
@@ -623,6 +693,7 @@ function Editor({
           isLocked={false}
           lastUpdateTime={0}
           mostRecentVersionIsAutosaved={autosaved}
+          redirectAfterDuplicate={!useDocumentDrawerContext().drawerSlug}
           unpublishedVersionCount={0}
           versionCount={1}
         >
@@ -632,20 +703,12 @@ function Editor({
             isPreviewEnabled={false}
             url={undefined}
           >
-            {payloadOnly ? (
-              <DefaultEditView
-                BeforeDocumentControls={<FormReader />}
-                documentSubViewType="default"
-                formState={{}}
-                viewType="document"
-              />
+            {versionId ? (
+              <PathnameContext.Provider value={window.location.pathname}>
+                <VersionsLoadedSave />
+              </PathnameContext.Provider>
             ) : (
-              <StudioEditView
-                BeforeDocumentMeta={<FormReader />}
-                documentSubViewType="default"
-                formState={{}}
-                viewType="document"
-              />
+              editView
             )}
             <a href={LEAVE_LINK}>Another page</a>
           </LivePreviewProvider>
@@ -655,15 +718,78 @@ function Editor({
   );
 }
 
+const documentRequestSchema = z.object({
+  docID: z.string().optional(),
+  drawerSlug: z.string(),
+});
+
+const renderDocument = withOwnEditor(
+  async ({ docID }: z.infer<typeof documentRequestSchema>) => ({
+    data: {},
+    Document: (
+      <Editor
+        fields={formStateServer.drawerFields}
+        id={docID}
+        isNew={docID === undefined}
+        summaryField={<PageLink id={DOC} name="Back to the first page" />}
+      />
+    ),
+  }),
+);
+
+const serverFunction: ComponentProps<
+  typeof RootProviders
+>["serverFunction"] = async ({ args, name }) => {
+  serverFunctions.push({ args, name });
+
+  if (formStatePace.ms > 0) {
+    await new Promise((resolve) => {
+      setTimeout(resolve, formStatePace.ms);
+    });
+  }
+
+  if (name === "render-document") {
+    return await renderDocument(documentRequestSchema.parse(args));
+  }
+
+  if (name !== "form-state") {
+    return { items: [], page: 1, totalDocs: 0 };
+  }
+
+  if (formStateServer.answer) {
+    return await formStateServer.answer(args);
+  }
+
+  const request = formStateRequestSchema.parse(args);
+
+  return {
+    state: Object.fromEntries(
+      Object.entries(request.formState ?? {}).map(([path, sent]) => [
+        path,
+        fieldAnswer(path, sent, request),
+      ]),
+    ),
+  };
+};
+
 const nothing = () => undefined;
 
 class NoObserver {
+  constructor(
+    notify: (entries: { isIntersecting: boolean }[]) => void,
+    options?: IntersectionObserverInit,
+  ) {
+    if (formStateServer.config && options?.rootMargin) {
+      this.observe = () => notify([{ isIntersecting: true }]);
+    }
+  }
+
   readonly root = null;
   readonly rootMargin = "";
   readonly scrollMargin = "";
   readonly thresholds = [];
   disconnect = nothing;
-  observe = nothing;
+  observe: () => void = nothing;
   unobserve = nothing;
   takeRecords() {
     return [];
@@ -703,7 +829,7 @@ export async function openStudioEditor(options: EditorOptions = {}) {
   window.history.replaceState(
     null,
     "",
-    `/web-studio/collections/${options.collection ?? "pages"}/${options.isNew ? "create" : DOC}`,
+    `/web-studio/collections/${options.collection ?? "pages"}/${options.isNew ? "create" : DOC}${options.versionId ? `/versions/${options.versionId}` : ""}`,
   );
 
   const queryClient = new QueryClient({
@@ -725,7 +851,7 @@ export async function openStudioEditor(options: EditorOptions = {}) {
       <QueryClientProvider client={queryClient}>
         <RootProviders
           data={{
-            clientConfig,
+            clientConfig: formStateServer.config ?? clientConfig,
             dateFNSKey: "en-US",
             dir: "ltr",
             fallbackLang: "en",

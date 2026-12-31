@@ -163,6 +163,7 @@ BEGIN
     WHEN 'public.giving_target_entity_locks.missionary_id' THEN 'fund_id = NULL'
     WHEN 'public.media_uses.donor_avatar_donor_id' THEN 'care_private_note_id = NULL, care_activity_id = NULL, release_id = NULL, profile_revision_id = NULL, post_id = NULL, content_version = NULL'
     WHEN 'public.membership_invitations.party_id' THEN 'role = ''missionary'', staff_role = NULL, is_tenant_admin = false'
+    WHEN 'public.parties.merged_into_party_id' THEN 'party_kind = coalesce(party_kind, ''person''), party_kind_source = coalesce(party_kind_source, ''staff'')'
     WHEN 'public.posted_gift_lines.missionary_id' THEN 'fund_id = NULL'
     WHEN 'public.publish_intents.ministry_assignment_id' THEN 'subject_kind = ''missionary'', fund_id = NULL'
     WHEN 'public.site_domain_verification_attempts.started_assignment_id' THEN 'started_by_kind = ''human'''
@@ -380,6 +381,11 @@ BEGIN
       LOOP
         EXECUTE format('GRANT EXECUTE ON FUNCTION %s TO anon, authenticated, tenant_guard', dependency);
       END LOOP;
+      -- Production never updates crm_relationship_types through tenant_guard,
+      -- so only the rolled-back wide-grant check needs its CHECK helper.
+      IF target = 'public.crm_relationship_types' THEN
+        GRANT EXECUTE ON FUNCTION private.crm_relationship_roles_valid(text[]) TO tenant_guard;
+      END IF;
     END IF;
     -- The writable columns depend only on the table, grant profile and database role.
     FOR reader IN SELECT DISTINCT value->>'dbRole' FROM jsonb_array_elements(callers) LOOP

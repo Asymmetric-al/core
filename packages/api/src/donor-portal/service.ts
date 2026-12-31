@@ -62,15 +62,23 @@ const DONOR_PROJECTED_SELF_FIELDS = [
 ] as const;
 
 const givingPreferencesSchema = z.object({
-  defaultAnonymousToRecipient: z.boolean().optional().catch(undefined),
+  defaultAnonymousToRecipient: z
+    .boolean()
+    .nullish()
+    .catch(true)
+    .transform((hidden) => hidden ?? undefined),
   defaultAnonymousToPublic: z.boolean().optional().catch(undefined),
 });
 
 function approvedGivingPreferences(raw: Json | undefined): JsonObject | null {
+  if (raw === null || raw === undefined) {
+    return null;
+  }
+
   const parsed = givingPreferencesSchema.safeParse(raw);
 
   if (!parsed.success) {
-    return null;
+    return { defaultAnonymousToRecipient: true };
   }
 
   const safe: JsonObject = {};

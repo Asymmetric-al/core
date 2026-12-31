@@ -121,6 +121,7 @@ const websiteDetails = z.object({
     amountCents: z.number(),
     monthly: z.boolean(),
     coverFees: z.boolean(),
+    anonymous: z.boolean(),
   }),
 });
 
@@ -251,13 +252,14 @@ describe.each([
       ["fund", "fund_id", { kind: "fund" as const, id: FUND }],
       ["worker", "missionary_id", { kind: "missionary" as const, id: WORKER }],
     ])(
-      "a %s link: website, hand-off, sign-in and the signed-in checkout keep 25.00, monthly, the fee choice, the source Site and the public return",
+      "a %s link: website, hand-off, sign-in and the signed-in checkout keep 25.00, monthly, the fee choice, the choice to give without a name, the source Site and the public return",
       async (_kind, key, target) => {
         const website = await page(A_NAME, {
           [key]: target.id,
           amount: "25.00",
           frequency: "monthly",
           coverFees: "1",
+          anonymous: "1",
         });
 
         expect(website.type).toBe(CheckoutPageClient);
@@ -267,7 +269,13 @@ describe.each([
           accountOrigin: `https://${CORE}`,
           websiteHost: A_NAME,
           signedInEmail: null,
-          link: { target, amountCents: 2500, monthly: true, coverFees: true },
+          link: {
+            target,
+            amountCents: 2500,
+            monthly: true,
+            coverFees: true,
+            anonymous: true,
+          },
         });
         expect(state.userReads).toBe(0);
 
@@ -276,6 +284,7 @@ describe.each([
           amountCents: 2500,
           monthly: true,
           coverFees: true,
+          anonymous: true,
           sourceSiteId: null,
         })}`;
 
@@ -288,6 +297,7 @@ describe.each([
           amountCents: details.link.amountCents,
           monthly: details.link.monthly,
           coverFees: details.link.coverFees,
+          anonymous: details.link.anonymous,
           returnUrl: publicReturn,
         });
 
@@ -299,7 +309,7 @@ describe.each([
 
         const location = handed.headers.get("location");
         expect(location).toBe(
-          `/checkout?${key}=${target.id}&amount=25.00&frequency=monthly&coverFees=1&sourceSiteId=${SITE_A}&return=${encodeURIComponent(publicReturn)}`,
+          `/checkout?${key}=${target.id}&amount=25.00&frequency=monthly&coverFees=1&anonymous=1&sourceSiteId=${SITE_A}&return=${encodeURIComponent(publicReturn)}`,
         );
 
         state.calls = [];
@@ -316,6 +326,7 @@ describe.each([
           amountCents: 2500,
           monthly: true,
           coverFees: true,
+          anonymous: true,
           sourceSiteId: SITE_A,
           returnUrl: publicReturn,
         };

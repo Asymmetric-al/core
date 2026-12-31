@@ -4620,12 +4620,21 @@ disconnection and is being saved at that moment is still kept. `complete_until` 
 
 ### Fill existing party kinds
 
-Apply all three AL-570 migrations, run the fill as the database owner, then
-enable commands that let staff set kinds. The release job does not run the
-fill. Gifts, new donors and new ministry workers work without it. Older
-workers and organizations whose kind is still **not known** cannot be
-household members or organization contacts. Older organizations have no
-organization profile until their kind is documented.
+Apply the five AL-570 migrations in order. The fill needs the first three
+(`al570_party_kind`, `al570_party_kind_index` and
+`al570_households_and_organizations`). The last two
+(`al570_household_commands` and `al570_organization_commands`) add the
+staff commands. Run the fill as the database owner before staff classify
+records. The release job does not run it.
+
+Gifts, new donors and new ministry workers work without the fill. Adding a
+worker whose kind is **not known** to a household or as an organization
+contact records them as a person. If creation-time donor evidence (the
+matching sealed import row for an imported donor, or an unexcluded stored
+donor type for a non-imported donor) says church, foundation or organization,
+the command returns `not_a_person`; a later edit to `donors.type` alone does
+not. Staff must record the worker as a person first. Older organizations have
+no profile until their kind is documented.
 
 Use [the job connection](#connecting-as-the-job-does) on the session pooler
 (port 5432). Set `BACKFILL_DATABASE_URL` and `BACKFILL_SUPABASE_PROJECT_REF`
@@ -4635,7 +4644,8 @@ as for the donor giving backfill below. Keep the password in `PGPASSWORD`.
 node scripts/db/fill-party-kinds.mjs --lock-timeout 2000
 ```
 
-The job commits one record per transaction in party ID order across tenants.
+By default the job commits one record per transaction in party ID order
+across tenants.
 On a busy test machine this took about 60 ms per record, or ten minutes for
 10,000 records, while batches of 200 took five seconds for the same 10,000.
 Use a larger `--batch-size` only during a quiet hour to reduce contention
@@ -4652,10 +4662,11 @@ other records and exits with code 1. With the default batch size, `through`
 on each `refused=1` line identifies the record to repair.
 
 Run the same command again after a repair, an interruption or when skipped
-imports have been used or undone. Run it again if `create_person` added
-people without kinds since the last pass. Every run reads all records without
-a kind again. It leaves documented kinds alone and changes nothing when there
-is nothing to fill. Stop it before rollback.
+imports have been used or undone. If `create_person` ran between the last
+pass and the household commands migration, run the fill again for those
+people. After that migration, `create_person` records the kind immediately.
+Each run revisits records without a kind and leaves documented kinds alone.
+Stop the fill before rollback.
 Repair forward if staff recorded relationships or kinds, including kinds
 the fill recorded from staff creation receipts.
 

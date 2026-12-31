@@ -90,6 +90,10 @@ export const nextConfig: NextConfig & {
           { key: "X-Robots-Tag", value: "noindex, nofollow" },
         ],
       },
+      {
+        source: "/:address*/settings/agents/connect",
+        headers: protectedActionHeaders,
+      },
       { source: "/invite", headers: protectedActionHeaders },
       { source: "/invite/:path*", headers: protectedActionHeaders },
       { source: "/auth/link/:path*", headers: protectedActionHeaders },

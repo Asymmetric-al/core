@@ -73,7 +73,7 @@ function noteDialogPlaceholder(activityType: DonorActivityType): string {
 
 export function DonorsPageActivityDialogs() {
   const view = useDonorsPageViewFields();
-  const { selected: selectedDonor } = view.donors;
+  const { selected: selectedDonor, held } = view.donors;
   const { noteComposer, editDialog } = view;
   const { refreshDonors } = view.actions;
   const handleNoteComposerClose = noteComposer.close;
@@ -164,7 +164,7 @@ export function DonorsPageActivityDialogs() {
       </Dialog>
 
       <EditDonorDialog
-        donor={selectedDonor}
+        donor={selectedDonor ?? held}
         onOpenChange={(open) => {
           if (open) {
             editDialog.open();

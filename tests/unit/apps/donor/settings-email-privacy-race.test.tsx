@@ -232,7 +232,7 @@ test("saves different preferences one at a time, in click order", async () => {
   });
 
   const showName = screen.getByRole("switch", {
-    name: "Show my name to the missionaries I support",
+    name: "Show my name on new gifts",
   });
 
   fireEvent.click(news);
@@ -283,7 +283,7 @@ test("does not send a waiting change when the session ended before its turn, and
   });
 
   const showName = screen.getByRole("switch", {
-    name: "Show my name to the missionaries I support",
+    name: "Show my name on new gifts",
   });
 
   const shown = showName.getAttribute("aria-checked");
