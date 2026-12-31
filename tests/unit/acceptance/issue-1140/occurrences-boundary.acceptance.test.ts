@@ -11,6 +11,11 @@ const MIGRATION =
 
 const SETTLEMENT = "supabase/migrations/20270357366785_al1144_live_balance.sql";
 
+const PUBLICATION =
+  "supabase/migrations/20270357366789_al1153_support_publication.sql";
+
+const UPDATES = "supabase/migrations/20270357366791_al1139_support_updates.sql";
+
 const ROLLBACK =
   "supabase/migrations/rollback_20270357366687_al1140_field_account_occurrences.sql";
 
@@ -46,11 +51,12 @@ describe("AL-1140 and AL-1143: one way to write under a field account", () => {
     "field_accounts_started_at",
     "field_account_(occurrences|entries|coverage|assessment_policies)",
   ])(
-    "keeps %s private to the occurrence and settlement migrations",
+    "keeps %s private to occurrence, settlement, the scoped publication reader and the check for a waiting notice",
     (pattern) => {
       expect(filesNaming(pattern, "supabase")).toStrictEqual([
         MIGRATION,
         SETTLEMENT,
+        ...(pattern.startsWith("append_") ? [] : [PUBLICATION, UPDATES]),
         ROLLBACK,
         ...(pattern.startsWith("field_account_")
           ? [
@@ -61,6 +67,22 @@ describe("AL-1140 and AL-1143: one way to write under a field account", () => {
       expect(filesNaming(pattern, "apps", "packages")).toStrictEqual([]);
     },
   );
+
+  it("publishes without creating an entry or changing the start boundary", () => {
+    const sql = readFileSync(path.resolve(ROOT, PUBLICATION), "utf-8");
+    expect(sql).not.toMatch(
+      /(?:INSERT INTO|UPDATE|DELETE FROM) private\.field_account_(?:occurrences|entries|coverage)|FUNCTION private\.field_accounts_started_at|append_field_account_occurrence/iu,
+    );
+    expect(sql.match(/private\.field_account_live_balance\(/gu)).toHaveLength(
+      1,
+    );
+  });
+
+  it("checks a waiting notice without creating an entry or changing the start boundary", () => {
+    expect(readFileSync(path.resolve(ROOT, UPDATES), "utf-8")).not.toMatch(
+      /(?:INSERT INTO|UPDATE|DELETE FROM) private\.field_account_(?:occurrences|entries|coverage)|FUNCTION private\.field_accounts_started_at|append_field_account_occurrence/iu,
+    );
+  });
 
   it("settles through the existing append alone, independent of accounting and the start decision", () => {
     const sql = readFileSync(path.resolve(ROOT, SETTLEMENT), "utf-8");

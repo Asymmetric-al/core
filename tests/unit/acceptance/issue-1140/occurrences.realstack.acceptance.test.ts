@@ -225,6 +225,8 @@ describe.skipIf(!ADMIN_URL)(
       ).resolves.toEqual([
         "private.field_account_live_balance",
         "private.field_accounts_have_started",
+        "private.field_support_notice_objection",
+        "private.published_support_account",
         "private.settle_field_account_gift",
         "private.unlinked_field_account_gifts",
       ]);
@@ -238,6 +240,8 @@ describe.skipIf(!ADMIN_URL)(
         "private.field_account_live_balance",
         "private.field_account_occurrence_closed",
         "private.field_account_occurrence_complete",
+        "private.field_support_notice_objection",
+        "private.published_support_account",
         "private.settle_field_account_gift",
       ]);
       await expect(naming("check_field_account_occurrence")).resolves.toEqual([

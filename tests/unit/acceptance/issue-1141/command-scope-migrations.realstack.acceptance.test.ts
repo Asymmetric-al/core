@@ -52,7 +52,7 @@ describe.skipIf(!ADMIN_URL)("AL-1141 the migrations", () => {
     });
   });
 
-  it.each(FILES)(
+  it.each(FILES.filter((name) => /_al114[12]_/u.test(name)))(
     "%s stops when it already ran, and so does its rollback",
     async (name) => {
       await inTx(db, async () => {

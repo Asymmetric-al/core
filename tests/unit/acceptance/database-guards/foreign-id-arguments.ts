@@ -166,6 +166,10 @@ const NAMED_ROW = new Map<string, string | null>(
       "private.field_support_participants:party_id",
     "read_field_support_people.support_id": "private.field_support_assignments",
     "read_field_support_sources.after_id": "public.funds",
+    "read_field_support_updates.support_id":
+      "private.field_support_assignments",
+    "save_field_support_updates.support_id":
+      "private.field_support_assignments",
     "read_offered_resources.after_id": "public.workspace_resources",
     "read_workspace_resources.after_id": "public.workspace_resources",
     "create_crm_person.operation_id": null,
@@ -445,8 +449,12 @@ const NEW_ROW_ID = new Map(
     "save_check_in_draft.operation_id": "private.check_in_drafts:operation_id",
     "save_expense_program.command_id":
       "private.expense_program_versions:command_id",
+    "save_field_account_publication.command_id":
+      "private.field_account_publications:command_id",
     "save_field_support_person.command_id":
       "private.field_support_participants:command_id",
+    "save_field_support_updates.command_id":
+      "private.field_support_update_choices:command_id",
     "save_workspace_guide_draft.command_id":
       "public.workspace_guides:draft_command_id",
     "save_workspace_resource_draft.command_id":
@@ -872,6 +880,9 @@ const VALUES = new Map<string, Json>(
     "save_expense_program.expected_time_zone": "UTC",
     "save_expense_program.expected_version": 1,
     "save_expense_program.state": "on",
+    "save_field_account_publication.expected_version": 0,
+    "save_field_account_publication.profile": "activity_only",
+    "save_field_support_updates.expected_version": 1,
     "save_ministry_update.visibility": "public",
     "save_workspace_resource_draft.expected_revision": 4,
     "save_mission_control_automation_rule.enabled": false,

@@ -1129,7 +1129,8 @@ const SERVES_NO_WORKER_NAME = {
   "tenant_guard.read_field_support_assignments(uuid,uuid)":
     "the names finance staff gave support assignments, for finance staff and administrators only, and legal entities' names",
   "tenant_guard.read_own_support_accounts(uuid)":
-    "legal entities' names and currencies of the caller's own support accounts; no name of anyone",
+    "legal entities' names and currencies of the caller's own support accounts, and the names of givers the caller may see, which issue-1153/recorded-support.realstack covers; no worker's name",
+  "tenant_guard.read_field_account_publication(uuid)": "legal entities' names",
   "tenant_guard.create_field_support_assignment(uuid,uuid,text,text,bigint,boolean,uuid,uuid)":
     "ids and a currency, never the name it was given",
   "tenant_guard.set_field_support_source(uuid,uuid,uuid,jsonb,uuid,uuid)":

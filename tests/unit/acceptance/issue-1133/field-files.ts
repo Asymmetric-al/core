@@ -3,6 +3,10 @@ const FILES = [
   "20270357366786_al1144_support_source_scope.sql",
   "20270357366787_al1141_command_id_scope.sql",
   "20270357366788_al1142_same_time_same_request.sql",
+  "20270357366789_al1153_support_publication.sql",
+  "20270357366790_al1139_reader_proof.sql",
+  "20270357366791_al1139_support_updates.sql",
+  "20270357366792_al1161_publication_off.sql",
 ] as const;
 
 export type FieldFile = (typeof FILES)[number];

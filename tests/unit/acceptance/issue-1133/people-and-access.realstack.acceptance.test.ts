@@ -27,6 +27,7 @@ import {
   grantAllEntities,
   oneEntityTenant,
 } from "../issue-1041/accounting-doorway-harness";
+import { publish } from "../issue-1153/support-publication-harness";
 import {
   caller as signedUp,
   suspend,
@@ -299,6 +300,7 @@ describe.skipIf(!ADMIN_URL)(
           org.finance,
           adding(org.x, c.worker, { giveAccess: false }),
         );
+        await publish(db, org.finance, org.entity, "activity_only");
 
         const { rows } = await db.query<{
           id: string;
@@ -631,6 +633,7 @@ describe.skipIf(!ADMIN_URL)(
     it("refuses a stale withdrawal when finance replaces the reviewed grant", async () => {
       await inTx(db, async () => {
         const org = await peopleOrg(db);
+        await publish(db, org.finance, org.entity, "activity_only");
         const who = await missionary(db, org);
         await save(db, org.finance, adding(org.x, who.worker));
 
@@ -712,9 +715,10 @@ describe.skipIf(!ADMIN_URL)(
       });
     });
 
-    it("limits the view to one live account without identifying several accounts in the same currency", async () => {
+    it("shows each published account separately and removes only the withdrawn grant", async () => {
       await inTx(db, async () => {
         const org = await peopleOrg(db);
+        await publish(db, org.finance, org.entity, "activity_only");
         const who = await missionary(db, org);
         await save(db, org.finance, adding(org.x, who.worker));
 
@@ -728,19 +732,25 @@ describe.skipIf(!ADMIN_URL)(
 
         await expect(ownOf(db, who)).resolves.toMatchObject(visible);
         await save(db, org.finance, adding(org.y, who.worker));
-        await expect(
-          asCaller(db, who, OWN_READ, [org.tenant]),
-        ).resolves.toMatchObject({
-          rows: [{ r: { outcome: "multiple" } }],
-        });
-        await expect(ownOf(db, who)).resolves.toEqual({
-          outcome: "found",
-          answer: { state: "multiple" },
-        });
+        const both = await ownOf(db, who);
+        expect(both.outcome).toBe("found");
+
+        if (both.outcome !== "found") {
+          throw new Error(both.outcome);
+        }
+
+        expect(both.answer.accounts).toHaveLength(2);
+        expect(
+          new Set(both.answer.accounts.map((entry) => entry.fieldAccountId))
+            .size,
+        ).toBe(2);
         signInMissionary(who);
         const response = await readOwn();
         expect(response.headers.get("cache-control")).toBe("private, no-store");
-        await expect(response.json()).resolves.toEqual({ state: "multiple" });
+        await expect(response.json()).resolves.toMatchObject({
+          state: "found",
+          accounts: both.answer.accounts,
+        });
 
         const version = await reviewedGrant(
           db,
@@ -763,6 +773,7 @@ describe.skipIf(!ADMIN_URL)(
         const org = await peopleOrg(db);
         const who = await missionary(db, org);
         await save(db, org.finance, adding(org.x, who.worker));
+        await publish(db, org.finance, org.entity, "activity_only");
         const [listed] = (await peopleOf(db, org.finance, org.x)).people;
         const participantId = listed?.associations[0]?.participantId ?? "";
 
@@ -836,6 +847,7 @@ describe.skipIf(!ADMIN_URL)(
         const org = await peopleOrg(db);
         const who = await missionary(db, org);
         await save(db, org.finance, adding(org.x, who.worker));
+        await publish(db, org.finance, org.entity, "activity_only");
 
         const setLive = async (live: boolean) => {
           await role(db, null);
@@ -1726,11 +1738,15 @@ describe.skipIf(!ADMIN_URL)(
         }
 
         await save(db, org.finance, adding(org.x, who.worker));
+        await publish(db, org.finance, org.entity, "activity_only");
 
         for (const other of [org.finance, ...others.filter((o) => o !== who)]) {
           await expect(ownOf(db, other)).resolves.toEqual(NOT_FOUND);
         }
 
+        await expect(ownOf(db, who)).resolves.toMatchObject({
+          outcome: "found",
+        });
         await suspend(db, org.tenant);
         await expect(ownOf(db, who)).resolves.toEqual(NOT_FOUND);
       });
@@ -2115,6 +2131,9 @@ describe.skipIf(!ADMIN_URL)(
         const who = await missionary(db, org);
         const administrator = await staff(db, org, "admin");
         users.push(who.user, administrator.user);
+        await committed(db, () =>
+          publish(db, org.finance, org.entity, "activity_only"),
+        );
 
         await expect(
           revoking(s1, administrator, who.assignment),
@@ -2196,6 +2215,9 @@ describe.skipIf(!ADMIN_URL)(
 
         const who = await missionary(db, org);
         users.push(who.user);
+        await committed(db, () =>
+          publish(db, org.finance, org.entity, "activity_only"),
+        );
         await callFieldAccounts(
           s1,
           org.finance,
@@ -2204,6 +2226,9 @@ describe.skipIf(!ADMIN_URL)(
         );
         await s1.query("COMMIT");
         await s1.query("BEGIN");
+        await expect(
+          committed(db, () => asCaller(db, who, OWN_READ, [org.tenant])),
+        ).resolves.toMatchObject({ rows: [{ r: { outcome: "found" } }] });
 
         const version = await reviewedGrant(s1, org.finance, x, who.assignment);
 
@@ -2367,6 +2392,7 @@ describe.skipIf(!ADMIN_URL)(
       await inTx(db, async () => {
         const org = await peopleOrg(db);
         const who = await missionary(db, org);
+        await publish(db, org.finance, org.entity, "activity_only");
         signInMissionary(who);
         const none = await readOwn();
         expect(none.status).toBe(200);

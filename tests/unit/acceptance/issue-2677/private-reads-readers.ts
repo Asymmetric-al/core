@@ -770,6 +770,10 @@ export const CHANGES_SOMETHING = {
   save_crm_user_table_preference: "chooses the caller's CRM layout",
   save_expense_program:
     "sets when a legal entity accepts expenses and who reviews them",
+  save_field_account_publication:
+    "sets which recorded support a legal entity shares with missionaries",
+  save_field_support_updates:
+    "chooses which updates about a support assignment a person with access gets, and sends none",
   save_ministry_update: "saves an update",
   set_assignment_legal_entity:
     "sets which legal entities a staff member may act in",

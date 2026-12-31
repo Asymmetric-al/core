@@ -113,6 +113,17 @@ const COMMANDS: [string, string, Command][] = [
       }),
   ],
   [
+    "save the publication",
+    "save_field_account_publication",
+    (service, commandId) =>
+      service.savePublication({
+        legalEntityId: randomUUID(),
+        expectedVersion: 0,
+        profile: "activity_only",
+        commandId,
+      }),
+  ],
+  [
     "turn the expense program on",
     "save_expense_program",
     (service, commandId) =>
@@ -135,6 +146,21 @@ const COMMANDS: [string, string, Command][] = [
         legalEntityId: randomUUID(),
         state: "off",
         expectedVersion: 1,
+        commandId,
+      }),
+  ],
+  [
+    "choose who gets updates",
+    "save_field_support_updates",
+    (service, commandId) =>
+      service.saveSupportUpdates({
+        supportAssignmentId: randomUUID(),
+        membershipId: randomUUID(),
+        expectedVersion: 0,
+        updates: {
+          gift: { inApp: true, email: false },
+          giftReversal: { inApp: true, email: false },
+        },
         commandId,
       }),
   ],

@@ -134,6 +134,13 @@ export const CAPABILITY_REGISTRY = deepFreeze({
     domain: "field_accounts",
     source: "code",
   },
+  "field_accounts.manage_publication": {
+    label: "Choose what missionaries see",
+    description:
+      "Choose whether missionaries with access see recorded activity alone or also the support balance for each currency.",
+    domain: "field_accounts",
+    source: "code",
+  },
   "field_accounts.view_own": {
     label: "View your own support account",
     description:

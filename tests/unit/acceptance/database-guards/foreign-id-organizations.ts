@@ -727,6 +727,10 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
     "private.field_support_participants": () => ({
       starts_at: "2026-01-01T00:00:00Z",
     }),
+    "private.field_support_update_choices": () => ({
+      version: 1,
+      effective_at: "2026-01-01T00:00:00Z",
+    }),
     "private.file_holds": ({ marker }) => ({
       kind: "statement",
       reason: `${marker} audit`,

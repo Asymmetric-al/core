@@ -488,6 +488,7 @@ jobs:
           tests/e2e/auth-donor-account-addresses.spec.ts
           tests/e2e/auth-donor-email-sign-in.spec.ts
           tests/e2e/auth-field-accounts-doorway.spec.ts
+          tests/e2e/auth-field-accounts-publication.spec.ts
           tests/e2e/auth-member-care.spec.ts
           tests/e2e/auth-sealed-care.spec.ts
       - *auth-logs

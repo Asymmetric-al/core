@@ -26000,6 +26000,10 @@ export type Database = {
         Args: { p_legal_entity_id: string | null; p_tenant_id: string };
         Returns: Json;
       };
+      read_field_account_publication: {
+        Args: { p_tenant_id: string };
+        Returns: Json;
+      };
       read_field_accounts_doorway: {
         Args: { p_legal_entity_id: string | null; p_tenant_id: string };
         Returns: Json;
@@ -26026,6 +26030,10 @@ export type Database = {
           p_support_assignment_id: string | null;
           p_tenant_id: string;
         };
+        Returns: Json;
+      };
+      read_field_support_updates: {
+        Args: { p_support_id: string | null; p_tenant_id: string };
         Returns: Json;
       };
       read_held_import_rows: {
@@ -27517,11 +27525,37 @@ export type Database = {
         };
         Returns: Json;
       };
+      save_field_account_publication: {
+        Args: {
+          p_command_id: string | null;
+          p_correlation_id: string | null;
+          p_expected_version: number | null;
+          p_legal_entity_id: string | null;
+          p_profile: string | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
       save_field_support_person: {
         Args: {
           p_command_id: string | null;
           p_correlation_id: string | null;
           p_request: Json | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
+      save_field_support_updates: {
+        Args: {
+          p_command_id: string | null;
+          p_correlation_id: string | null;
+          p_expected_version: number | null;
+          p_gift_email: boolean | null;
+          p_gift_in_app: boolean | null;
+          p_gift_reversal_email: boolean | null;
+          p_gift_reversal_in_app: boolean | null;
+          p_membership_id: string | null;
+          p_support_id: string | null;
           p_tenant_id: string;
         };
         Returns: Json;

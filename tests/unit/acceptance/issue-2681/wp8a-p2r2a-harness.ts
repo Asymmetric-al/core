@@ -61,7 +61,10 @@ export type LineIntakeOptions = {
   status?: string;
 };
 
-export async function feeFund(db: pg.Client, side: Side) {
+export async function feeFund(
+  db: pg.Client,
+  side: Pick<Side, "tenant" | "entity">,
+) {
   await role(db, null);
 
   const existing = (
