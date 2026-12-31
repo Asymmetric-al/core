@@ -32,6 +32,7 @@ import {
   zone,
 } from "./helpers/donor-account-addresses";
 import type { Account } from "./helpers/donor-account-addresses";
+import { waitForMotionToEnd } from "./helpers/overlay";
 import {
   createPerson,
   deletePerson,
@@ -126,6 +127,8 @@ test.afterAll(async () => {
 });
 
 async function expectAccessible(page: Page) {
+  await waitForMotionToEnd(page.locator("html"));
+
   const { violations } = await new AxeBuilder({ page })
     .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
     .analyze();

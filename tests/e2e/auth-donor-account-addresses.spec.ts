@@ -187,7 +187,9 @@ async function arrival(page: Page, address: string, refusalFrom?: string) {
   if (refusalFrom) {
     await expect(page).toHaveTitle(`No access | ${refusalFrom}`);
     await expect(
-      page.getByText(`Questions? Contact ${refusalFrom}.`, { exact: true }),
+      page
+        .getByRole("main")
+        .getByText(`Questions? Contact ${refusalFrom}.`, { exact: true }),
     ).toBeVisible();
   }
 
