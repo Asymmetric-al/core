@@ -9,7 +9,10 @@ import type { Member, RealWorld, Step } from "../issue-2557/real-world";
 import { recordIdOf } from "../issue-2561/people";
 import { finishedWithHeld } from "../issue-2579/expiry-scenarios";
 
-export const committed = async (client: Client, step: Step) => {
+export const committed = async <Said>(
+  client: Client,
+  step: (client: Client) => Promise<Said>,
+): Promise<Said> => {
   await client.query("begin");
   const answer = await step(client);
   await client.query("commit");
