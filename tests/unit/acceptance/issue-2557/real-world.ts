@@ -42,6 +42,11 @@ export const RECORDS = [
   "left_out_fields",
   "import_effects",
   "reversal_prior_values",
+  "import_reversals",
+  "reversal_items",
+  "reversal_outcomes",
+  "reversal_steps",
+  "job_turns",
 ].map((name) => `public.imports_migration_${name}`);
 
 const REVIEW_RECORDS = [
