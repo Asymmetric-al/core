@@ -484,29 +484,34 @@ describe.skipIf(!ADMIN_URL)("#2579 a review on a real database", () => {
     });
   });
 
-  const list = async (
+  const listing = (
     importId: string,
     { assignmentId, userId }: ReviewPerson,
     changes: JsonObject = {},
-  ) =>
-    await asService(db, READ_HELD, {
-      p_membership_id: assignmentId,
-      p_actor_user_id: userId,
-      p_import_id: importId,
-      p_plan_revision: 1,
-      p_row_number: null,
-      p_after_row: 0,
-      p_limit: 1000,
-      ...changes,
-    });
+  ): JsonObject => ({
+    p_membership_id: assignmentId,
+    p_actor_user_id: userId,
+    p_import_id: importId,
+    p_plan_revision: 1,
+    p_row_number: null,
+    p_after_row: 0,
+    p_limit: 1000,
+    ...changes,
+  });
 
-  const rowsIn = async (...given: Parameters<typeof list>) => {
+  const list = async (...given: Parameters<typeof listing>) =>
+    await asService(db, READ_HELD, listing(...given));
+
+  const rowsOf = (answer: Awaited<ReturnType<typeof list>>) => {
     const { rows } = z
       .object({ rows: z.array(z.object({ row: z.int(), state: z.string() })) })
-      .parse(dataOf(await list(...given)));
+      .parse(dataOf(answer));
 
     return rows.map(({ row, state }) => [row, state]);
   };
+
+  const rowsIn = async (...given: Parameters<typeof list>) =>
+    rowsOf(await list(...given));
 
   describe("who is answered", () => {
     it("is a person with Manage of the same ministry", async () => {
@@ -792,8 +797,14 @@ describe.skipIf(!ADMIN_URL)("#2579 a review on a real database", () => {
 
       await grown(s.id);
 
-      const held = await costOf(
-        async () => await rowsIn(s.id, person, { p_after_row: AFTER }),
+      const held = await costOf(async () =>
+        rowsOf(
+          await asServiceWithin(
+            db,
+            READ_HELD,
+            listing(s.id, person, { p_after_row: AFTER }),
+          ),
+        ),
       );
 
       expect(held.answer).toEqual(shown.map((row) => [row, "held"]));
@@ -801,7 +812,7 @@ describe.skipIf(!ADMIN_URL)("#2579 a review on a real database", () => {
 
       const listed = await costOf(async () =>
         dataOf(
-          await asService(db, "read_import_review_rows", {
+          await asServiceWithin(db, "read_import_review_rows", {
             ...asked,
             p_reason_code: null,
             p_problem_code: null,
@@ -822,7 +833,7 @@ describe.skipIf(!ADMIN_URL)("#2579 a review on a real database", () => {
       });
 
       const grouped = await costOf(async () =>
-        dataOf(await asService(db, "read_import_review_records", asked)),
+        dataOf(await asServiceWithin(db, "read_import_review_records", asked)),
       );
 
       const { records } = z
@@ -847,6 +858,7 @@ describe.skipIf(!ADMIN_URL)("#2579 a review on a real database", () => {
       );
 
       for (const { rows } of [held, listed, grouped]) {
+        expect(rows).toBeGreaterThan(0);
         expect(rows).toBeLessThan(6 * LISTED);
       }
     });
