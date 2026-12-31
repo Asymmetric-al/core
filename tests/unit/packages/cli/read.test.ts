@@ -43,11 +43,17 @@ const TAKE = "take_agent_request";
 
 const RENEW = "exchange_agent_refresh";
 
+const ANOTHER_LOGIN = "50000000-0000-4000-8000-000000000001";
+
 const recorded = (handler: string) =>
   says(
     RECORDED.find((row) => row.handler === handler && row.status === 200)
       ?.database.data,
   );
+
+const connectionSchema = z
+  .string()
+  .transform((text) => z.record(z.string(), z.json()).parse(JSON.parse(text)));
 
 async function connectedHome(seconds = 600) {
   const home = await newHome();
@@ -378,6 +384,82 @@ describe("AL-2898: a program reads with the asym command line", () => {
     expect(answer).toMatchObject({ exit: 1, out: "" });
     expect(problemIn(answer.err).code).toBe("not_kept");
     expect(calls).toEqual([RENEW, "end_agent_connection_by_token"]);
+  });
+
+  it.each([
+    {
+      meanwhile: "someone signed in again",
+      saved: { loginId: ANOTHER_LOGIN, refreshToken: "newer" },
+      core: issued(600),
+      exit: 10,
+      code: "connection_replaced",
+      sent: [RENEW, "end_agent_connection_by_token"],
+    },
+    {
+      meanwhile: "someone signed in again",
+      saved: { loginId: ANOTHER_LOGIN, refreshToken: "newer" },
+      core: refusal("credential"),
+      exit: 10,
+      code: "connection_replaced",
+      sent: [RENEW],
+    },
+    {
+      meanwhile: "another run renewed it",
+      saved: { refreshToken: "newer" },
+      core: refusal("credential"),
+      exit: 10,
+      code: "not_connected",
+      sent: [RENEW],
+    },
+    {
+      meanwhile: "another run renewed it",
+      saved: { refreshToken: "newer" },
+      core: issued(600),
+      exit: 0,
+      code: null,
+      sent: [RENEW, TAKE, READ],
+    },
+  ])(
+    "leaves the saved connection alone when $meanwhile and its own renewal ends with $exit $code",
+    async ({ saved, core, exit, code, sent }) => {
+      const home = await connectedHome(10);
+      const file = path.join(home, ".config", "asym", `${HOST}.json`);
+      const held = connectionSchema.parse(await readFile(file, "utf-8"));
+      const newer = JSON.stringify({ ...held, ...saved });
+      replies.set(RENEW, core);
+
+      const answer = await asym(home, REPORT, {
+        web: async (url, init) => {
+          if (url.endsWith("/oauth/token")) {
+            await writeFile(file, newer);
+          }
+
+          return await toCore(url, init);
+        },
+      });
+
+      expect(answer.exit).toBe(exit);
+      expect(answer.err === "" ? null : problemIn(answer.err).code).toBe(code);
+      expect(calls).toEqual(sent);
+      await expect(readFile(file, "utf-8")).resolves.toBe(newer);
+    },
+  );
+
+  it("keeps no renewed connection that was signed out meanwhile", async () => {
+    const home = await connectedHome(10);
+    const folder = path.join(home, ".config", "asym");
+
+    const answer = await asym(home, REPORT, {
+      web: async (url, init) => {
+        await rm(path.join(folder, `${HOST}.json`), { force: true });
+
+        return await toCore(url, init);
+      },
+    });
+
+    expect(answer.exit).toBe(10);
+    expect(calls).toEqual([RENEW, "end_agent_connection_by_token"]);
+    await expect(readdir(folder)).resolves.toEqual([]);
   });
 
   it("uses a refresh token once when three commands start together", async () => {

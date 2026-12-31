@@ -643,6 +643,23 @@ test("says which address to enter in a program, and copies it", async () => {
   expect(writeText).toHaveBeenCalledWith(ADDRESS);
 });
 
+test("doesn't call a new address copied when the one before it was", async () => {
+  vi.stubGlobal("navigator", {
+    clipboard: { writeText: vi.fn(async () => {}) },
+  });
+  const client = getQueryClient();
+  show(undefined, client);
+  fireEvent.click(await screen.findByRole("button", { name: "Copy address" }));
+  await screen.findByRole("button", { name: "Copied" });
+
+  const next = "https://new.example/api/mcp";
+  programAddress = { state: "live", address: next };
+  await client.invalidateQueries();
+  await expect(screen.findByText(next)).resolves.toBeTruthy();
+  expect(button("Copy address")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Copied" })).toBeNull();
+});
+
 test("asks the person to select the address when it can't be copied", async () => {
   vi.stubGlobal("navigator", {
     clipboard: { writeText: () => Promise.reject(new Error("denied")) },

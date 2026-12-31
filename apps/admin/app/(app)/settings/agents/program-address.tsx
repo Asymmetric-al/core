@@ -96,7 +96,7 @@ export function ProgramAddress({ program }: { program: Address }) {
         Enter it in the program you want to connect. The program then opens Core
         and asks you to allow it.
       </p>
-      <AddressToCopy address={program.address} />
+      <AddressToCopy key={program.address} address={program.address} />
     </section>
   );
 }

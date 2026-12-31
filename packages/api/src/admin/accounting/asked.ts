@@ -16,7 +16,7 @@ export const reportScopeSchema = scopeSchema.extend({
   lastMonth: daySchema
     .optional()
     .describe(
-      "The last month to show, written as its first day: 2026-03-01. The last month that is over when you leave it out.",
+      "The last month to show, written as its first day: 2026-03-01. The last month that is over when you leave it out, or the current month while none is over yet.",
     ),
 });
 

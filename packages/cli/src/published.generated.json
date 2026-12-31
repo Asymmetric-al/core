@@ -18,7 +18,7 @@
             "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
           },
           "lastMonth": {
-            "description": "The last month to show, written as its first day: 2026-03-01. The last month that is over when you leave it out.",
+            "description": "The last month to show, written as its first day: 2026-03-01. The last month that is over when you leave it out, or the current month while none is over yet.",
             "type": "string",
             "format": "date",
             "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
@@ -30,7 +30,7 @@
             "maximum": 500
           },
           "cursor": {
-            "description": "nextCursor of the answer before. You then get the next rows of every list.",
+            "description": "nextCursor of the answer before. You then get the next rows of every list. Leave every other argument except limit as it was.",
             "type": "string",
             "pattern": "^(?<from>[1-9]\\d{0,6})\\.(?<mark>[A-Za-z0-9_-]{22})$"
           },

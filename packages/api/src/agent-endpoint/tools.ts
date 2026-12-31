@@ -63,7 +63,7 @@ const cursorSchema = z
   .regex(CURSOR)
   .optional()
   .describe(
-    "nextCursor of the answer before. You then get the next rows of every list.",
+    "nextCursor of the answer before. You then get the next rows of every list. Leave every other argument except limit as it was.",
   );
 
 const refused = (
@@ -144,7 +144,8 @@ function schemaOf({
 function toolOf(entry: OpenRead, read: Read) {
   const { label, meaning, notSameAs, capability, agents } = entry;
   const answer = schemaOf(publishedSchemas(entry).answer);
-  const [first = "", ...others] = fieldPaths(answer);
+  const paths = fieldPaths(answer);
+  const [first = "", ...others] = paths;
 
   const filled: Record<string, true> = Object.fromEntries(
     entry.serverFills.map((field) => [field, true]),
@@ -233,7 +234,13 @@ function toolOf(entry: OpenRead, read: Read) {
             return refusalOf(result);
           }
 
-          const mark = markOf([name, asked, result.answer]);
+          const mark = markOf([
+            name,
+            asked,
+            paths.filter((field) => fields?.includes(field)),
+            result.answer,
+          ]);
+
           const place = cursor ? CURSOR.exec(cursor)?.groups : null;
 
           if (place && place.mark !== mark) {

@@ -238,13 +238,33 @@ export async function giveUp(
   }
 }
 
-async function keepRenewed(ports: Ports, renewed: Connection) {
+const isStillSaved = async (ports: Ports, used: Connection) =>
+  (await readConnection(ports, used.address))?.refreshToken ===
+  used.refreshToken;
+
+async function forgetUsed(ports: Ports, used: Connection) {
+  if (await isStillSaved(ports, used)) {
+    await forgetConnection(ports, used.address);
+  }
+}
+
+async function keepRenewed(
+  ports: Ports,
+  used: Connection,
+  renewed: Connection,
+): Promise<boolean> {
   try {
-    await saveConnection(ports, renewed);
+    const isKept = await isStillSaved(ports, used);
+
+    if (isKept) {
+      await saveConnection(ports, renewed);
+    }
+
+    return isKept;
   } catch {
     const [problem] = await Promise.all([
       giveUp(ports, renewed),
-      forgetConnection(ports, renewed.address).catch(() => null),
+      forgetUsed(ports, used).catch(() => null),
     ]);
 
     throw problem;
@@ -276,6 +296,19 @@ export async function sameLogin(
   return held;
 }
 
+async function takeNewer(
+  ports: Ports,
+  renewed: Connection,
+): Promise<Connection> {
+  const saved = await readConnection(ports, renewed.address);
+
+  if (saved?.loginId !== renewed.loginId) {
+    await endConnection(ports, renewed).catch(() => null);
+  }
+
+  return await sameLogin(ports, renewed);
+}
+
 export async function renew(
   ports: Ports,
   used: Connection,
@@ -293,12 +326,13 @@ export async function renew(
         refresh_token: held.refreshToken,
       });
 
-      await keepRenewed(ports, renewed);
-
-      return renewed;
+      return (await keepRenewed(ports, held, renewed))
+        ? renewed
+        : await takeNewer(ports, renewed);
     } catch (error) {
       if (error instanceof ProblemError && error.exit === EXIT.signIn) {
-        await forgetConnection(ports, used.address);
+        await forgetUsed(ports, held);
+        await sameLogin(ports, held);
       }
 
       throw error;

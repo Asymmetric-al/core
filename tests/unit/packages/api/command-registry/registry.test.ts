@@ -28,9 +28,17 @@ import { ANY_FIELD, serverKnownFields } from "./server-known-fields";
 
 const WRITTEN_BY_CORE = /Id$|^number$/;
 
-const SAYS_WHICH_TEXT = ["enum", "const", "format", "pattern"];
+const SAYS_WHICH_TEXT = ["enum", "const", "format"];
+
+const TYPED = "Support Sam Ortiz";
 
 const schemaNode = z.record(z.string(), z.unknown());
+
+const patternSchema = z.object({ pattern: z.string().default("") });
+
+const keepsTypedOut = (node: z.infer<typeof schemaNode>) =>
+  SAYS_WHICH_TEXT.some((word) => Object.hasOwn(node, word)) ||
+  !new RegExp(patternSchema.parse(node).pattern, "u").test(TYPED);
 
 function freeTexts(schema: unknown, field = ""): string[] {
   if (Array.isArray(schema)) {
@@ -46,7 +54,7 @@ function freeTexts(schema: unknown, field = ""): string[] {
   const own =
     [node.type].flat().includes("string") &&
     !WRITTEN_BY_CORE.test(field) &&
-    !SAYS_WHICH_TEXT.some((word) => Object.hasOwn(node, word))
+    !keepsTypedOut(node)
       ? [field]
       : [];
 
@@ -57,9 +65,15 @@ function freeTexts(schema: unknown, field = ""): string[] {
   return [
     ...own,
     ...fields.flatMap(([name, child]) => freeTexts(child, name)),
-    ...[node.items, node.anyOf, node.oneOf, node.allOf].flatMap((part) =>
-      freeTexts(part, field),
-    ),
+    ...[
+      node.items,
+      node.prefixItems,
+      node.anyOf,
+      node.oneOf,
+      node.allOf,
+      node.propertyNames,
+      node.additionalProperties,
+    ].flatMap((part) => freeTexts(part, field)),
   ];
 }
 
@@ -333,6 +347,16 @@ describe("AL-2898: the answers the pages are tested with", () => {
     });
 
     expect(freeTexts(z.toJSONSchema(typed))).toEqual(["note", "name"]);
+  });
+
+  it.each([
+    ["a pattern that takes any text", z.string().regex(/.+/u), ["note"]],
+    ["a pattern of its own", z.string().regex(/^[0-9]+$/u), []],
+    ["texts by a known key", z.record(z.enum(["a"]), z.string()), ["note"]],
+    ["numbers by a typed key", z.record(z.string(), z.number()), ["note"]],
+    ["a pair", z.tuple([z.number(), z.string()]), ["note"]],
+  ])("find typed text in %s", (_what, note, found) => {
+    expect(freeTexts(z.toJSONSchema(z.object({ note })))).toEqual(found);
   });
 });
 

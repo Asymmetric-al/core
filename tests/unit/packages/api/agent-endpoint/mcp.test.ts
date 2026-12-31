@@ -815,6 +815,25 @@ describe("AL-2898: the endpoint for agents", () => {
       expect(new Set(seen.map((shown) => JSON.stringify(shown))).size).toBe(3);
     });
 
+    it("goes on only with the fields of the page before", async () => {
+      const fields = ["report.accounts", "report.funds"];
+
+      const { nextCursor: cursor = "" } = await readReport({
+        limit: 1,
+        fields,
+      });
+
+      await expect(
+        readReport({ limit: 1, cursor, fields: fields.toReversed() }),
+      ).resolves.toBeDefined();
+
+      for (const others of [{ fields: ["report.funds"] }, {}]) {
+        await expect(
+          refusedWith(call(REPORT_TOOL, { limit: 1, cursor, ...others })),
+        ).resolves.toMatchObject({ code: "report_changed" });
+      }
+    });
+
     it("doesn't go on in a report that changed meanwhile", async () => {
       const { nextCursor: cursor = "" } = await readReport({ limit: 1 });
 

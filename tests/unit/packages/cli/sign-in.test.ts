@@ -33,6 +33,9 @@ vi.hoisted(() => {
 
 const LOGIN = `auth login --address ${HOST} --json`;
 
+const OWNER_ONLY =
+  process.platform === "win32" ? {} : { file: 0o600, folder: 0o700 };
+
 const folderIn = (home: string) => path.join(home, ".config", "asym");
 
 const savedIn = async (home: string) =>
@@ -64,8 +67,10 @@ describe("AL-2898: a person connects the asym command line", () => {
     const text = await readFile(file, "utf-8");
     expect(text).toContain("asyma_");
     expect(login.out).not.toContain("asyma_");
-    expect((await stat(file)).mode & 0o777).toBe(0o600);
-    expect((await stat(folderIn(home))).mode & 0o777).toBe(0o700);
+    expect({
+      file: (await stat(file)).mode & 0o777,
+      folder: (await stat(folderIn(home))).mode & 0o777,
+    }).toMatchObject(OWNER_ONLY);
 
     const status = await asym(home, "auth status --json");
     expect(JSON.parse(status.out)).toEqual({
