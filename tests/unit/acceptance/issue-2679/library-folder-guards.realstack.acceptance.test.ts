@@ -1,3 +1,5 @@
+import "next/dist/server/node-environment-baseline";
+
 import { randomUUID } from "node:crypto";
 
 import { afterAll, beforeAll, describe, expect, it, test, vi } from "vitest";

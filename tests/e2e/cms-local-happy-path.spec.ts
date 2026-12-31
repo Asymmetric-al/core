@@ -509,6 +509,7 @@ async function checkReservedAddress(
   const siteId = await siteOf(page, adminBaseURL);
 
   const state = await page.request.get(`${api}/heads`, {
+    headers: NO_IDLE_CONNECTION,
     params: { siteId, docKind: "page", docId: id, locale: "en" },
   });
 
@@ -524,7 +525,10 @@ async function checkReservedAddress(
     .parse(await state.json());
 
   const refused = await page.request.post(`${api}/publish`, {
-    headers: await writeHeaders(page, adminBaseURL),
+    headers: {
+      ...(await writeHeaders(page, adminBaseURL)),
+      ...NO_IDLE_CONNECTION,
+    },
     data: {
       siteId,
       locale: "en",
@@ -1515,7 +1519,10 @@ test.describe("@cms-local strict local CMS happy path", () => {
       const saved = await page.request.patch(
         `${adminBaseURL}/web-studio/api/pages/${id}?draft=true`,
         {
-          headers: await writeHeaders(page, adminBaseURL),
+          headers: {
+            ...(await writeHeaders(page, adminBaseURL)),
+            ...NO_IDLE_CONNECTION,
+          },
           data: { title, slug, _status: "draft" },
         },
       );
@@ -2219,7 +2226,10 @@ test.describe("@cms-local strict local CMS happy path", () => {
       name: "Where this picture may be shown",
     });
 
-    const headers = await writeHeaders(page, adminBaseURL);
+    const headers = {
+      ...(await writeHeaders(page, adminBaseURL)),
+      ...NO_IDLE_CONNECTION,
+    };
 
     async function withdraw(revision: number) {
       const changed = await page.request.post(

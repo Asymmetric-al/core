@@ -68,7 +68,7 @@ describe.skipIf(!ADMIN_URL)("Page history through Payload REST", () => {
       person,
       "PATCH",
       `/web-studio/api/pages/${id}?depth=0&draft=true&autosave=${autosave}`,
-      { title, slug: "today" },
+      { title, slug: `today-${id}` },
       { headers: { [loaded]: saved.toISOString(), [saveKey]: randomUUID() } },
     );
 
@@ -127,7 +127,7 @@ describe.skipIf(!ADMIN_URL)("Page history through Payload REST", () => {
       first,
     );
     const restored = await latest(id);
-    expect(restored).toMatchObject({ title: "Earlier", slug: "today" });
+    expect(restored).toMatchObject({ title: "Earlier", slug: `today-${id}` });
     expect(restored.id).not.toBe(original.id);
 
     const result = await s.admin.query(
