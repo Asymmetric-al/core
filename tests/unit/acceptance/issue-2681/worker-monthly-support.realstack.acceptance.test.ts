@@ -1908,7 +1908,7 @@ describe.skipIf(!ADMIN_URL)(
         const paths = serve(owner, async (path, answer) => {
           const response = await answer();
 
-          if (!changed && /pledge|monthly_support/.test(path)) {
+          if (!changed && /pledge|supporter_monthly/.test(path)) {
             changed = true;
             await role(db, null);
             await db.query(
@@ -1928,7 +1928,7 @@ describe.skipIf(!ADMIN_URL)(
           { monthlyPartnerCount: 1, recurringMonthlyCents: 1000 },
         );
         expect(
-          paths().filter((path) => path === "missionary_monthly_support"),
+          paths().filter((path) => path === "missionary_supporter_monthly"),
         ).toHaveLength(1);
         expect(paths()).not.toContain("missionary_own_pledge_rows");
       }));
@@ -1964,7 +1964,7 @@ describe.skipIf(!ADMIN_URL)(
         await monthly(owner, { donor, amount: 2500 });
 
         serve(owner, async (path, answer) =>
-          path.endsWith("/missionary_monthly_support")
+          path.endsWith("/missionary_supporter_monthly")
             ? Response.json(
                 {
                   code: "57014",

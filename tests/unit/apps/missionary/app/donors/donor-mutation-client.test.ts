@@ -16,8 +16,6 @@ const donorFormValues: EditDonorPatch = {
   preferred_contact: "email",
   location: "",
   website: "",
-  organization: "",
-  spouse: "",
   birthday: "",
   anniversary: "",
 };

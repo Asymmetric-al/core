@@ -301,7 +301,7 @@ async function readPostedGifts(
   input: PortalOwner,
 ): Promise<MissionaryPortalDonationRow[]> {
   return assertArrayResult(
-    await input.sessionClient.rpc("missionary_recent_gifts"),
+    await input.sessionClient.rpc("missionary_supporter_recent_gifts"),
     "Unable to load missionary gifts",
   ).map((gift) => ({
     id: gift.posted_gift_id,
@@ -330,7 +330,7 @@ async function readGivers(
   }
 
   const donors = assertArrayResult(
-    await input.sessionClient.rpc("missionary_named_partners", {
+    await input.sessionClient.rpc("missionary_supporter_names", {
       p_donor_ids: donorIds,
     }),
     "Unable to load missionary donor relationships",

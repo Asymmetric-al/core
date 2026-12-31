@@ -17,6 +17,8 @@ import {
   ADMIN_URL,
   IN_MIGRATE_JOB,
   bootCmsStack,
+  lexical,
+  typedLink,
 } from "../issue-2679/cms-harness";
 import type { CmsStack } from "../issue-2679/cms-harness";
 import { createRealPgSupabaseClient } from "./pg-supabase-adapter";
@@ -507,6 +509,54 @@ describe("AL-2680 R2: Web Studio publish endpoint against real request_site_publ
 
       return await webStudioPublishEndpoint.handler(req);
     };
+
+    it("publishes a link to the address that was typed, after two saves", async () => {
+      const typed = [
+        "/about?next=/give",
+        "/news#year.2026",
+        "/news?from=nov.20",
+        "/history?author=Ana+Brown",
+      ];
+
+      const page = await s.page(A, SITE_A);
+
+      const save = (layout: unknown) =>
+        s.payload.update({
+          collection: "pages",
+          id: page.id,
+          data: { layout },
+          draft: true,
+          overrideAccess: false,
+          user: publisherA,
+        });
+
+      const first = await save([
+        { blockType: "rich-text", body: lexical(typed.map(typedLink)) },
+      ]);
+
+      await save(readColumn(first, "layout"));
+
+      const { rows: saves } = await s.admin.query(
+        "select id from cms._pages_v where parent_id = $1 and latest = true",
+        [page.id],
+      );
+
+      const published = await callPublish({
+        siteId: SITE_A,
+        page: { docId: page.id, versionId: readRowId(saves[0]) },
+        reach: "listed",
+      });
+
+      expect(published.status, await published.text()).toBe(200);
+
+      const { rows: releases } = await s.admin.query(
+        `select jsonb_path_query_array(body, 'strict $.**.url') as addresses
+           from public.site_releases where tenant_id = $1 and doc_id = $2`,
+        [A, page.id],
+      );
+
+      expect(releases).toEqual([{ addresses: typed }]);
+    });
 
     it("refuses a menu linking to a Shared by link page published together or already live, then publishes both as Listed", async () => {
       const siteId = randomUUID();

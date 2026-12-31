@@ -21,6 +21,14 @@ const manifestSchema = z.object({
       z.string(),
       z.object({ category: z.string(), missionary: z.string() }),
     ),
+    parties: z.record(
+      z.string(),
+      z.object({ category: z.string(), missionary: z.string() }),
+    ),
+    org_profiles: z.record(
+      z.string(),
+      z.object({ category: z.string(), missionary: z.string() }),
+    ),
   }),
 });
 
@@ -36,18 +44,22 @@ const manifest = manifestSchema.parse(
   ),
 );
 
-const MANIFEST_MISSIONARY_DONOR_POLICIES = Object.entries(
-  manifest.record_types.donors,
-).map(([fieldKey, entry]) => ({
-  record_type: "donors",
-  field_key: fieldKey,
-  surface: "missionary",
-  tenant_id: null,
-  visible: entry.missionary.includes("v"),
-  editable: entry.missionary.includes("e"),
-  exportable: entry.missionary.includes("x"),
-  sensitivity_category: entry.category,
-}));
+const MANIFEST_MISSIONARY_DONOR_POLICIES = (
+  ["donors", "parties", "org_profiles"] as const
+).flatMap((recordType) =>
+  Object.entries(manifest.record_types[recordType]).map(
+    ([fieldKey, entry]) => ({
+      record_type: recordType,
+      field_key: fieldKey,
+      surface: "missionary",
+      tenant_id: null,
+      visible: entry.missionary.includes("v"),
+      editable: entry.missionary.includes("e"),
+      exportable: entry.missionary.includes("x"),
+      sensitivity_category: entry.category,
+    }),
+  ),
+);
 
 /**
  * TDD — the missionary "Partners" list is built + redacted SERVER-side so the
@@ -401,7 +413,8 @@ describe("buildMissionaryDonorRows", () => {
     expect(row.avatar_url).toBeUndefined();
     expect(row.location).toBe("");
     expect(row.address).toEqual({});
-    expect(row.organization).toBeUndefined();
+    expect(row.legal_name).toBeUndefined();
+    expect(row.org_type).toBeUndefined();
     expect(row.notes).toBeUndefined();
     expect(row.tags).toEqual([]);
     expect(row.activities).toEqual([]);
@@ -525,7 +538,7 @@ describe("buildMissionaryDonorRows", () => {
     expect(JSON.stringify(rows)).not.toMatch(/payment_method|ACH|4242/);
   });
 
-  it("normalizes persisted donor type and status values for presentation", () => {
+  it("uses documented kind and status values for presentation", () => {
     const normalizationRows = buildMissionaryDonorRows({
       workerId: missionaryProfileId,
       monthlyDonorIds: [],
@@ -534,42 +547,45 @@ describe("buildMissionaryDonorRows", () => {
           ...namedDonor,
           id: "donor-church",
           name: "Church Partner",
-          type: "church",
+          party_kind: "org",
+          org_type: "church",
           status: "lapsed",
         },
         {
           ...namedDonor,
           id: "donor-organization",
           name: "Organization Partner",
-          type: "organization",
+          party_kind: "org",
           status: "new",
         },
         {
           ...namedDonor,
           id: "donor-foundation",
           name: "Foundation Partner",
-          type: "foundation",
+          party_kind: "org",
+          org_type: "foundation",
+          legal_name: "The Foundation",
           status: "at_risk",
         },
         {
           ...namedDonor,
           id: "donor-at-risk",
           name: "At Risk Partner",
-          type: "individual",
+          party_kind: "person",
           status: "at risk",
         },
         {
           ...namedDonor,
           id: "donor-unknown",
           name: "Unknown Partner",
-          type: "corporate",
+          party_kind: "household",
           status: "paused",
         },
         {
           ...namedDonor,
           id: "donor-missing",
           name: "Missing Partner",
-          type: null,
+          party_kind: null,
           status: null,
         },
       ],
@@ -589,14 +605,16 @@ describe("buildMissionaryDonorRows", () => {
     });
     expect(rowsById.get("donor-foundation")).toMatchObject({
       type: "Organization",
+      org_type: "foundation",
+      legal_name: "The Foundation",
       status: "At Risk",
     });
     expect(rowsById.get("donor-at-risk")).toMatchObject({
-      type: "Individual",
+      type: "Person",
       status: "At Risk",
     });
     expect(rowsById.get("donor-unknown")).toMatchObject({
-      type: null,
+      type: "Household",
       status: "Active",
     });
     expect(rowsById.get("donor-missing")).toMatchObject({
@@ -702,9 +720,20 @@ describe("getMissionaryDonorRows", () => {
   it("returns a redacted donor page and scopes related rows to page donor ids", async () => {
     const fake = createFakeSupabaseAdmin(
       {
+        kinds: {
+          data: [
+            {
+              donor_id: "donor-C",
+              party_kind: "org",
+              org_type: "school",
+              legal_name: "The School",
+            },
+          ],
+          error: null,
+        },
         donors: {
           data: [
-            namedDonor,
+            { ...namedDonor, list_mark: "mark-1" },
             { ...namedDonor, id: "donor-C", name: "Charles Babbage" },
             { ...namedDonor, id: "donor-D", name: "Dorothy Vaughan" },
           ],
@@ -768,8 +797,16 @@ describe("getMissionaryDonorRows", () => {
     ]);
     expect(page.hasMore).toBe(true);
     expect(page.nextOffset).toBe(2);
+    expect(page).toHaveProperty("listMark", "mark-1");
+    expect(JSON.stringify(page.donors)).not.toContain("mark-1");
 
     const donorB = defined(page.donors.find((donor) => donor.id === "donor-B"));
+    expect(donorB.type).toBeNull();
+    expect(page.donors.find((row) => row.id === "donor-C")).toMatchObject({
+      type: "Organization",
+      org_type: "school",
+      legal_name: "The School",
+    });
     expect(donorB.activities).toEqual([
       expect.objectContaining({
         id: "act-B",
@@ -789,12 +826,7 @@ describe("getMissionaryDonorRows", () => {
     expectNoOperation(defined(fake.queries.donors), { method: "range" });
     expect(defined(fake.queries.donors).operations).toEqual(
       expect.arrayContaining([
-        {
-          method: "order",
-          column: "created_at",
-          value: { ascending: false, nullsFirst: false },
-        },
-        { method: "order", column: "id", value: { ascending: true } },
+        { method: "order", column: "place", value: { ascending: true } },
       ]),
     );
     expectNoOperation(defined(fake.queries.donor_activities), {
@@ -862,6 +894,26 @@ describe("getMissionaryDonorRows", () => {
     ).toEqual(["d-undated", "b-newest", "c-newest", "a-oldest"]);
   });
 
+  it("throws a sanitized 500 error when the partner kind reader fails", async () => {
+    const fake = createFakeSupabaseAdmin({
+      donors: { data: [namedDonor], error: null },
+      donor_activities: { data: [], error: null },
+      donor_pledges: { data: [], error: null },
+      kinds: { data: null, error: { message: "kind query failed" } },
+    });
+
+    await expect(
+      getMissionaryDonorRows({
+        sessionClient: fake.client,
+        assignmentId: "assignment-1",
+        profileId: missionaryProfileId,
+        tenantId: "tenant-1",
+        limit: 25,
+        offset: 0,
+      }),
+    ).rejects.toMatchObject({ status: 500, message: "Internal error" });
+  });
+
   it("throws a sanitized 500 error when the pledge reader fails", async () => {
     const fake = createFakeSupabaseAdmin({
       donors: { data: [namedDonor], error: null },
@@ -881,7 +933,7 @@ describe("getMissionaryDonorRows", () => {
     ).rejects.toMatchObject({ status: 500, message: "Internal error" });
   });
 
-  it("pages partners newest first by when each was added, then by id, never by the stored name, so a hidden partner's page and place do not follow its real name (D-18, AL-2678 r2b1, R2B-Q2; ADR 0008 row 4 closed)", async () => {
+  it("pages partners by the place the database gave each, never by the stored name, so a hidden partner's page and place do not follow its real name (D-18, AL-2678 r2b1, R2B-Q2; ADR 0008 row 4 closed)", async () => {
     const fake = createFakeSupabaseAdmin({
       donors: { data: [], error: null },
     });
@@ -900,12 +952,7 @@ describe("getMissionaryDonorRows", () => {
         (operation) => operation.method === "order",
       ),
     ).toEqual([
-      {
-        method: "order",
-        column: "created_at",
-        value: { ascending: false, nullsFirst: false },
-      },
-      { method: "order", column: "id", value: { ascending: true } },
+      { method: "order", column: "place", value: { ascending: true } },
     ]);
   });
 
@@ -971,5 +1018,244 @@ describe("getMissionaryDonorRows", () => {
     expect(row.title).toBeUndefined();
     expect(row.notes).toBeUndefined();
     expect(row.tags).toEqual([]);
+  });
+
+  it("projects party_kind, org_type, and legal_name through missionary field_policies and strips denied or anonymous fields", async () => {
+    const restrictedPolicies = MANIFEST_MISSIONARY_DONOR_POLICIES.filter(
+      (policy) =>
+        !(
+          policy.record_type === "parties" && policy.field_key === "party_kind"
+        ) &&
+        !(
+          policy.record_type === "org_profiles" &&
+          (policy.field_key === "org_type" || policy.field_key === "legal_name")
+        ),
+    );
+
+    const hiddenAll = createDonorListClient(
+      {
+        kinds: {
+          data: [
+            {
+              donor_id: "donor-C",
+              party_kind: "org",
+              org_type: "school",
+              legal_name: "The School",
+            },
+          ],
+          error: null,
+        },
+        donors: {
+          data: [{ ...namedDonor, id: "donor-C", name: "Charles Babbage" }],
+          error: null,
+        },
+        donor_activities: { data: [], error: null },
+        donor_pledges: { data: [], error: null },
+      },
+      missionaryProfileId,
+      [
+        ...restrictedPolicies,
+        {
+          record_type: "parties",
+          field_key: "party_kind",
+          surface: "missionary",
+          tenant_id: null,
+          visible: false,
+          editable: false,
+          exportable: false,
+          sensitivity_category: "contact",
+        },
+        {
+          record_type: "org_profiles",
+          field_key: "org_type",
+          surface: "missionary",
+          tenant_id: null,
+          visible: false,
+          editable: false,
+          exportable: false,
+          sensitivity_category: "contact",
+        },
+        {
+          record_type: "org_profiles",
+          field_key: "legal_name",
+          surface: "missionary",
+          tenant_id: null,
+          visible: false,
+          editable: false,
+          exportable: false,
+          sensitivity_category: "contact",
+        },
+      ],
+    );
+
+    const hiddenPage = await getMissionaryDonorRows({
+      sessionClient: hiddenAll.client,
+      assignmentId: "assignment-1",
+      profileId: missionaryProfileId,
+      tenantId: "tenant-1",
+      limit: 10,
+      offset: 0,
+    });
+
+    const hiddenRow = entryAt(hiddenPage.donors, 0);
+    expect(hiddenRow.type).toBeNull();
+    expect(hiddenRow.org_type).toBeUndefined();
+    expect(hiddenRow.legal_name).toBeUndefined();
+
+    const kindOnlyClient = createDonorListClient(
+      {
+        kinds: {
+          data: [
+            {
+              donor_id: "donor-C",
+              party_kind: "org",
+              org_type: "school",
+              legal_name: "The School",
+            },
+            {
+              donor_id: "donor-A",
+              party_kind: "org",
+              org_type: "church",
+              legal_name: "Hidden Church",
+            },
+          ],
+          error: null,
+        },
+        donors: {
+          data: [
+            { ...namedDonor, id: "donor-C", name: "Charles Babbage" },
+            {
+              ...anonDonor,
+              id: "donor-A",
+              named_to_worker: false,
+              donor_is_restricted_party: false,
+            },
+          ],
+          error: null,
+        },
+        donor_activities: { data: [], error: null },
+        donor_pledges: { data: [], error: null },
+      },
+      missionaryProfileId,
+      [
+        ...restrictedPolicies,
+        {
+          record_type: "parties",
+          field_key: "party_kind",
+          surface: "missionary",
+          tenant_id: null,
+          visible: true,
+          editable: false,
+          exportable: false,
+          sensitivity_category: "contact",
+        },
+        {
+          record_type: "org_profiles",
+          field_key: "org_type",
+          surface: "missionary",
+          tenant_id: null,
+          visible: false,
+          editable: false,
+          exportable: false,
+          sensitivity_category: "contact",
+        },
+        {
+          record_type: "org_profiles",
+          field_key: "legal_name",
+          surface: "missionary",
+          tenant_id: null,
+          visible: true,
+          editable: false,
+          exportable: false,
+          sensitivity_category: "contact",
+        },
+      ],
+    );
+
+    const partialPage = await getMissionaryDonorRows({
+      sessionClient: kindOnlyClient.client,
+      assignmentId: "assignment-1",
+      profileId: missionaryProfileId,
+      tenantId: "tenant-1",
+      limit: 10,
+      offset: 0,
+    });
+
+    const partialNamed = defined(
+      partialPage.donors.find((donor) => donor.id === "donor-C"),
+    );
+
+    expect(partialNamed.type).toBe("Organization");
+    expect(partialNamed.org_type).toBeUndefined();
+    expect(partialNamed.legal_name).toBe("The School");
+
+    const partialAnon = defined(
+      partialPage.donors.find((donor) => donor.id === "donor-A"),
+    );
+
+    expect(partialAnon.type).toBeNull();
+    expect(partialAnon.org_type).toBeUndefined();
+    expect(partialAnon.legal_name).toBeUndefined();
+  });
+
+  it("selects only the supported missionary_supporters columns without organization, spouse, or dropped legacy fields", async () => {
+    const fake = createDonorListClient(
+      {
+        donors: { data: [namedDonor], error: null },
+        donor_activities: { data: [], error: null },
+        donor_pledges: { data: [], error: null },
+      },
+      missionaryProfileId,
+      MANIFEST_MISSIONARY_DONOR_POLICIES,
+    );
+
+    await getMissionaryDonorRows({
+      sessionClient: fake.client,
+      assignmentId: "assignment-1",
+      profileId: missionaryProfileId,
+      tenantId: "tenant-1",
+      limit: 10,
+      offset: 0,
+    });
+
+    const selectOp = fake.queries.donors?.operations.find(
+      (op) => op.method === "select",
+    );
+
+    expect(selectOp).toBeDefined();
+
+    const selectedColumns = z
+      .string()
+      .parse(selectOp?.value)
+      .split(",")
+      .map((column) => column.trim())
+      .filter(Boolean);
+
+    expect(selectedColumns).toEqual([
+      "place",
+      "id",
+      "name",
+      "email",
+      "phone",
+      "mobile",
+      "work_phone",
+      "preferred_contact",
+      "avatar_url",
+      "location",
+      "website",
+      "birthday",
+      "anniversary",
+      "contact_wish",
+      "first_gift_date",
+      "last_gift_date",
+      "frequency",
+      "has_active_pledge",
+      "created_at",
+      "donor_is_restricted_party",
+      "named_to_worker",
+      "own_partner",
+      "can_edit",
+      "list_mark",
+    ]);
   });
 });

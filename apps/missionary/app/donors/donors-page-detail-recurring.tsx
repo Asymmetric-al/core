@@ -5,6 +5,7 @@ import {
   MONTHLY_SUPPORT_LIMIT,
 } from "@asym/api/donate/recurring-contract";
 import type { MissionarySupportRow } from "@asym/api/donate/recurring-contract";
+import { useInterruptedRead } from "@asym/database/interrupted-read";
 import { readKeptLoad, useListLoadOptions } from "@asym/database/load-failure";
 import { ownApiFetch } from "@asym/database/own-api";
 import {
@@ -19,7 +20,6 @@ import {
   moneyProgress,
   MONEY_UNAVAILABLE,
 } from "@asym/missionary/components/money-units";
-import { DataGridRefreshNotice } from "@asym/ui/components/data-grid-panel";
 import { Alert, AlertDescription } from "@asym/ui/components/shadcn/alert";
 import { Badge } from "@asym/ui/components/shadcn/badge";
 import { Button } from "@asym/ui/components/shadcn/button";
@@ -101,6 +101,14 @@ async function loadMonthlySupport(donorId: string) {
   };
 }
 
+function isOngoing(line: MissionarySupportRow) {
+  return (
+    line.status === "active" ||
+    line.status === "past_due" ||
+    line.status === "stop_pending"
+  );
+}
+
 function supportSchedule(line: MissionarySupportRow) {
   if (line.pause) {
     if (line.pause.resumes_on) {
@@ -139,7 +147,8 @@ function skippedGifts(line: MissionarySupportRow) {
     : null;
 }
 
-const pausedMonthlyReads = new WeakSet<Promise<unknown>>();
+const CONNECTION_LOST =
+  "Could not load monthly gifts. Your connection was lost.";
 
 function MonthlySupportLines({
   donorId,
@@ -161,18 +170,22 @@ function MonthlySupportLines({
   const { data, loadError, refreshError } = readKeptLoad(support);
   const refused = isWorkerRecordNotSetUpError(support.error);
   const cache = useQueryClient().getQueryCache();
-  const { isPaused, isFetching } = support;
-  const query = isPaused || isFetching ? cache.find({ queryKey }) : undefined;
 
-  useEffect(() => {
-    if (isPaused && query?.promise) {
-      pausedMonthlyReads.add(query.promise);
-    }
-  }, [isPaused, query]);
+  const interrupted = useInterruptedRead(
+    cache.find({ queryKey }),
+    support.isPaused,
+  );
 
-  const interrupted =
-    isPaused ||
-    (query?.promise !== undefined && pausedMonthlyReads.has(query.promise));
+  const isOutdated =
+    data !== undefined && (interrupted || refreshError !== null);
+
+  const cannotConnect = interrupted || refreshError instanceof TypeError;
+
+  const outdatedReason = cannotConnect
+    ? CONNECTION_LOST
+    : refreshError?.message;
+
+  const failure = isOutdated ? outdatedReason : loadError?.message;
 
   const noticeView = useFocusHandoff(focusTrigger);
 
@@ -186,18 +199,19 @@ function MonthlySupportLines({
     }
   }, [refused, refusedNotSetUp]);
 
-  if (loadError) {
+  if (failure !== undefined) {
     return (
       <Alert ref={noticeView} variant="destructive">
         <AlertDescription>
-          {loadError.message}
+          {failure}
           <Button
             type="button"
             variant="outline"
             disabled={support.isFetching}
+            focusableWhenDisabled
             onClick={retry}
           >
-            Retry
+            {support.isFetching ? "Trying again…" : "Retry"}
           </Button>
         </AlertDescription>
       </Alert>
@@ -210,24 +224,6 @@ function MonthlySupportLines({
 
   return (
     <div className="flex flex-col gap-3">
-      {refreshError || interrupted ? (
-        <div ref={noticeView}>
-          <DataGridRefreshNotice
-            className="px-0"
-            error={{
-              title: "Couldn’t refresh monthly gifts",
-              message:
-                "These are the monthly gifts loaded last. They may be out of date.",
-              onRetry: () => {
-                if (!support.isFetching) {
-                  retry();
-                }
-              },
-              retryLabel: support.isFetching ? "Trying again…" : "Retry",
-            }}
-          />
-        </div>
-      ) : null}
       {data.lines.length === 0 ? (
         <p className="text-sm text-muted-foreground">
           No automatic monthly gifts to show.
@@ -243,11 +239,7 @@ function MonthlySupportLines({
         <Card key={`${line.status}-${line.amount_cents}-${index}`}>
           <CardContent className="flex flex-wrap items-center justify-between gap-2">
             <p className="text-sm font-semibold text-foreground">
-              {line.status === "active" ||
-              line.status === "past_due" ||
-              line.status === "stop_pending"
-                ? "Last confirmed at "
-                : null}
+              {isOngoing(line) ? "Last confirmed at " : null}
               {formatCents(line.amount_cents, line.currency)} a month
             </p>
             <div className="flex flex-wrap items-center gap-2 empty:hidden">
@@ -268,6 +260,12 @@ function MonthlySupportLines({
             <p className="w-full text-xs text-muted-foreground">
               {supportSchedule(line)}
             </p>
+            {line.end_date ? (
+              <p className="w-full text-xs text-muted-foreground">
+                {isOngoing(line) ? "Ends on " : "Ended on "}
+                {formatGiftDay(line.end_date)}
+              </p>
+            ) : null}
             {skippedGifts(line) ? (
               <p className="w-full text-xs text-muted-foreground">
                 {skippedGifts(line)}

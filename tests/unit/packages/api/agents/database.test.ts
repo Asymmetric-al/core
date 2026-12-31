@@ -7,9 +7,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
 import {
-  AgentReadsUnavailableError,
+  AgentAccessUnavailableError,
   readReportForAgent,
   readReportGapsForAgent,
+  trimAgentCredentials,
 } from "../../../../../packages/api/src/agents/database";
 import {
   ACCOUNTING_REPORT_GAPS_READ,
@@ -306,7 +307,7 @@ describe("AL-2898: the server's reads for an agent", () => {
       for (const [admission, answer, expected] of failures) {
         answers(admission, answer);
         const error = await thrownBy(() => read(REQUEST, asked));
-        expect(error).toBeInstanceOf(AgentReadsUnavailableError);
+        expect(error).toBeInstanceOf(AgentAccessUnavailableError);
         expect(error).toMatchObject(expected);
         expect(error).not.toHaveProperty("cause");
         expect(everythingIn(error)).not.toContain(TOKEN);
@@ -400,7 +401,7 @@ describe("AL-2898: the server's reads for an agent", () => {
         );
 
         const error = await thrownBy(() => read(REQUEST, asked));
-        expect(error).toBeInstanceOf(AgentReadsUnavailableError);
+        expect(error).toBeInstanceOf(AgentAccessUnavailableError);
         expect(error).toMatchObject({ reason: "no_answer", code: null });
         expect(everythingIn(error)).not.toContain(TOKEN);
         expect(limits).toEqual(
@@ -436,7 +437,7 @@ describe("AL-2898: the server's reads for an agent", () => {
     );
 
     const error = await thrownBy(() => readReportForAgent(REQUEST, {}));
-    expect(error).toBeInstanceOf(AgentReadsUnavailableError);
+    expect(error).toBeInstanceOf(AgentAccessUnavailableError);
     expect(error).toMatchObject({ reason: "no_answer" });
     expect(everythingIn(error)).not.toContain(TOKEN);
   });
@@ -461,13 +462,31 @@ describe("AL-2898: the server's reads for an agent", () => {
     expect(timers.map(({ mock }) => mock.calls.length)).toEqual([0, 0]);
 
     const error = await thrownBy(() => fresh.readReportForAgent(REQUEST, {}));
-    expect(error).toBeInstanceOf(fresh.AgentReadsUnavailableError);
+    expect(error).toBeInstanceOf(fresh.AgentAccessUnavailableError);
     expect(error).toMatchObject({ reason: "no_client" });
     expect(everythingIn(error)).not.toContain(TOKEN);
     expect(calls).toEqual([]);
   });
 
-  it("is imported by nothing, and no package exports it", () => {
+  it("asks for old credentials to be removed a part at a time, and says why it can't", async () => {
+    const TRIM = "trim_agent_credentials";
+    replies.set(TRIM, says(12));
+    await expect(trimAgentCredentials()).resolves.toBe(12);
+    expect(calls).toEqual([[TRIM, { p_limit: 500 }]]);
+
+    replies.set(TRIM, fails("57014"));
+    await expect(thrownBy(trimAgentCredentials)).resolves.toMatchObject({
+      reason: "database_error",
+      code: "57014",
+    });
+
+    replies.set(TRIM, says(null));
+    await expect(thrownBy(trimAgentCredentials)).resolves.toMatchObject({
+      reason: "unknown_answer",
+    });
+  });
+
+  it("is imported only by the OAuth paths and the clean-up, and no package exports it", () => {
     const found = execFileSync(
       "git",
       [
@@ -488,6 +507,10 @@ describe("AL-2898: the server's reads for an agent", () => {
 
     expect(found).toEqual([
       "packages/api/src/agents/database.ts",
+      "packages/api/src/oauth/answers.ts",
+      "packages/api/src/oauth/revoke.ts",
+      "packages/api/src/oauth/token.ts",
+      "packages/api/src/workflows/functions/dispatch-recovery-scan.ts",
       "scripts/verify/service-role-client-gate.mjs",
     ]);
   });

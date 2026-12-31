@@ -48,9 +48,9 @@ async function readFollowerRequests(
       }
 
       let query = sessionClient
-        .rpc("missionary_own_follower_requests", undefined, { count: "exact" })
+        .rpc("missionary_supporter_requests", undefined, { count: "exact" })
         .select(
-          "id, donor_id, status, access_level, created_at, updated_at, donor_name, donor_avatar_url, donor_total_given, donor_named_to_worker",
+          "id, donor_id, status, access_level, created_at, updated_at, donor_name, donor_avatar_url, donor_has_given, donor_named_to_worker",
         )
         .eq("status", status)
         .order("id", { ascending: true })
@@ -98,7 +98,7 @@ export const GET = withOperation(
         donor_id: requester.shown ? req.donor_id : null,
         name: donorName,
         avatar_url: requester.shown ? requester.donor?.avatar_url : null,
-        is_donor: (requester.donor?.total_given ?? 0) > 0,
+        is_donor: requester.donor?.has_given === true,
         access_level: req.access_level,
         status: req.status,
         created_at: req.created_at,
