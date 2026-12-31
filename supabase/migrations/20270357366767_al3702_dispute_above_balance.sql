@@ -228,22 +228,23 @@ AS $function$
 BEGIN
   -- An earlier report of the prevention that ended this hold corrects its day, whenever it
   -- came. It must be later than the opening of the hold. A report that the dispute was
-  -- still open after it makes it stale: it can't have released the money.
+  -- still open after it makes it stale: it can't have released the money. Step 0 is the end
+  -- of a hold before the first step, which has no opening.
   RETURN COALESCE((
     SELECT pg_catalog.min(e.event_created_at)
-      FROM private.gift_dispute_steps AS o
-      JOIN public.stripe_connect_events AS opening
+      FROM public.gift_disputes AS d
+      LEFT JOIN private.gift_dispute_steps AS o
+        ON o.tenant_id = d.tenant_id AND o.gift_dispute_id = d.id AND o.step = p_step.step - 1
+      LEFT JOIN public.stripe_connect_events AS opening
         ON opening.tenant_id = o.tenant_id AND opening.id = o.event_id
-      JOIN public.gift_disputes AS d
-        ON d.tenant_id = o.tenant_id AND d.id = o.gift_dispute_id
       JOIN private.provider_dispute_reports AS e
         ON e.tenant_id = d.tenant_id AND e.provider_account_id = d.provider_account_ref
        AND e.livemode = d.livemode AND e.raw_payload #>> '{data,object,id}' = d.dispute_id
        AND e.gift_dispute_id = d.id AND e.raw_payload #>> '{data,object,status}' = 'prevented'
-     WHERE o.tenant_id = p_step.tenant_id AND o.gift_dispute_id = p_step.gift_dispute_id
-       AND o.step = p_step.step - 1
+     WHERE d.tenant_id = p_step.tenant_id AND d.id = p_step.gift_dispute_id
        AND e.event_created_at <= p_step.happened_at
-       AND (e.event_created_at, e.updated_at) > (opening.event_created_at, opening.updated_at)
+       AND (p_step.step = 0
+            OR (e.event_created_at, e.updated_at) > (opening.event_created_at, opening.updated_at))
        AND NOT EXISTS (
          SELECT 1 FROM private.provider_dispute_reports AS seen
           WHERE seen.tenant_id = d.tenant_id AND seen.provider_account_id = d.provider_account_ref
@@ -274,43 +275,53 @@ BEGIN
   -- that it precedes. Of the holds left it belongs to the last, but only if it precedes the
   -- call-off of that hold or was told while the hold was open. Otherwise it belongs to none.
   -- A hold never begins after its own end: a later day stays with the hold, and dates nothing.
+  -- A report from between two holds can tell of the later one before Giving accepted its
+  -- opening. It must say that the dispute is open, and be later than the last prevention.
   RETURN QUERY
-    WITH hold AS (
-      SELECT s.step, opening.event_created_at AS told_at, opening.updated_at AS recorded_at,
-             ended.called_off_at, ended.recorded_at AS ended_recorded_at
+    WITH opened AS (
+      SELECT s AS row, s.step, opening.event_created_at AS told_at,
+             opening.updated_at AS recorded_at, prevented.at AS prevented_at,
+             prevented.recorded_at AS prevented_recorded_at
         FROM private.gift_dispute_steps AS s
+        JOIN public.gift_disputes AS d
+          ON d.tenant_id = s.tenant_id AND d.id = s.gift_dispute_id
         JOIN public.stripe_connect_events AS opening
           ON opening.tenant_id = s.tenant_id AND opening.id = s.event_id
         LEFT JOIN LATERAL (
-          SELECT private.gift_dispute_called_off_at(n) AS called_off_at, n.recorded_at
-            FROM private.gift_dispute_steps AS n
-           WHERE n.tenant_id = s.tenant_id AND n.gift_dispute_id = s.gift_dispute_id
-             AND n.step = s.step + 1 AND n.kind = 'called_off'
-        ) AS ended ON TRUE
+          SELECT e.event_created_at AS at, pg_catalog.max(e.updated_at) AS recorded_at
+            FROM private.provider_dispute_reports AS e
+           WHERE e.tenant_id = d.tenant_id AND e.provider_account_id = d.provider_account_ref
+             AND e.livemode = d.livemode AND e.raw_payload #>> '{data,object,id}' = d.dispute_id
+             AND e.gift_dispute_id = d.id AND e.raw_payload #>> '{data,object,status}' = 'prevented'
+             AND (e.event_created_at, e.updated_at) < (opening.event_created_at, opening.updated_at)
+           GROUP BY e.event_created_at
+           ORDER BY e.event_created_at DESC LIMIT 1
+        ) AS prevented ON s.after_close
        WHERE s.tenant_id = p_tenant_id AND s.gift_dispute_id = p_gift_dispute_id
          AND s.kind = 'opened'
+    ), hold AS (
+      SELECT o.step, o.told_at, o.recorded_at, o.prevented_at, o.prevented_recorded_at,
+             ended.called_off_at, ended.recorded_at AS ended_recorded_at
+        FROM opened AS o
+        LEFT JOIN LATERAL (
+          SELECT private.gift_dispute_called_off_at(n) AS called_off_at, n.recorded_at
+            FROM private.gift_dispute_steps AS n
+           WHERE n.tenant_id = p_tenant_id AND n.gift_dispute_id = p_gift_dispute_id
+             AND n.step = o.step + 1 AND n.kind = 'called_off'
+        ) AS ended ON TRUE
       UNION ALL
       -- A prevention before the first hold made no step. What it ended is hold 0.
-      SELECT 0, NULL, NULL, ended.event_created_at, ended.updated_at
-        FROM private.gift_dispute_steps AS s
-       CROSS JOIN LATERAL (
-         SELECT e.event_created_at, e.updated_at
-           FROM private.provider_dispute_reports AS e
-          WHERE e.tenant_id = s.tenant_id AND e.gift_dispute_id = s.gift_dispute_id
-            AND e.raw_payload #>> '{data,object,status}' = 'prevented'
-            AND e.updated_at < s.recorded_at
-          ORDER BY e.event_created_at DESC, e.updated_at DESC LIMIT 1
-       ) AS ended
-       WHERE s.tenant_id = p_tenant_id AND s.gift_dispute_id = p_gift_dispute_id
-         AND s.step = 1 AND s.after_close
-    ), span AS (
-      SELECT h.*, pg_catalog.lag(h.called_off_at) OVER steps AS free_at,
-             pg_catalog.lag(h.ended_recorded_at) OVER steps AS free_recorded_at
-        FROM hold AS h
-      WINDOW steps AS (ORDER BY h.step)
+      SELECT 0, NULL, NULL, NULL, NULL,
+             private.gift_dispute_called_off_at(pg_catalog.jsonb_populate_record(
+               o.row, pg_catalog.jsonb_build_object(
+                 'step', 0, 'happened_at', o.prevented_at, 'recorded_at', o.prevented_recorded_at))),
+             o.prevented_recorded_at
+        FROM opened AS o
+       WHERE o.step = 1 AND o.prevented_at IS NOT NULL
     ), withdrawal AS (
       SELECT DISTINCT ON (b.key) b.taken_at, e.event_created_at AS told_at,
-             e.updated_at AS recorded_at,
+             -- A report that waited for a person has the time of the report that settled it.
+             COALESCE(settled.updated_at, e.updated_at) AS recorded_at,
              e.raw_payload #>> '{data,object,status}' IN (
                'needs_response', 'under_review', 'lost', 'won') AS says_open
         FROM public.gift_disputes AS d
@@ -319,6 +330,9 @@ BEGIN
          AND e.livemode = d.livemode AND e.raw_payload #>> '{data,object,id}' = d.dispute_id
          AND e.gift_dispute_id = d.id AND e.dates_dispute
          AND pg_catalog.cardinality(e.withdrawals) > 0
+        LEFT JOIN public.stripe_connect_events AS settled
+          ON settled.tenant_id = e.tenant_id
+         AND settled.id = (e.processing_outcome ->> 'reconciled_by')::UUID
        CROSS JOIN LATERAL (
          SELECT private.provider_time(c.change -> 'created') AS taken_at,
                 COALESCE(NULLIF(c.change -> 'id', 'null'::JSONB), pg_catalog.jsonb_build_array(
@@ -330,7 +344,7 @@ BEGIN
        ) AS b
        WHERE d.tenant_id = p_tenant_id AND d.id = p_gift_dispute_id
          AND b.taken_at IS NOT NULL
-       ORDER BY b.key, e.event_created_at, e.updated_at, e.id
+       ORDER BY b.key, e.event_created_at, COALESCE(settled.updated_at, e.updated_at), e.id
     )
     SELECT CASE WHEN w.taken_at < owner.called_off_at
                   OR (owner.step = begun.step
@@ -346,16 +360,17 @@ BEGIN
       FROM withdrawal AS w
      CROSS JOIN LATERAL (
        SELECT pg_catalog.max(h.step) AS step
-         FROM span AS h
-        WHERE h.free_at IS NULL
+         FROM hold AS h
+        WHERE h.prevented_at IS NULL
            OR (h.told_at, h.recorded_at) <= (w.told_at, w.recorded_at)
-           OR (w.says_open AND (w.told_at, w.recorded_at) > (h.free_at, h.free_recorded_at))
+           OR (w.says_open
+               AND (w.told_at, w.recorded_at) > (h.prevented_at, h.prevented_recorded_at))
      ) AS begun
      CROSS JOIN LATERAL (
        SELECT h.step, h.called_off_at, h.ended_recorded_at
-         FROM span AS h
+         FROM hold AS h
         WHERE h.step = LEAST(begun.step, (
-                SELECT pg_catalog.min(n.step) FROM span AS n WHERE w.taken_at < n.called_off_at))
+                SELECT pg_catalog.min(n.step) FROM hold AS n WHERE w.taken_at < n.called_off_at))
      ) AS owner;
 END;
 $function$;
@@ -1207,7 +1222,7 @@ CREATE VIEW private.effective_gift_dispute_steps WITH (security_invoker = true) 
 SELECT s.tenant_id, s.gift_dispute_id, s.step, s.kind, s.amount_cents, s.gift_cents,
        s.line_shares, COALESCE(source.id, s.event_id) AS event_id,
        COALESCE(day.effective_at, s.happened_at) AS happened_at, s.recorded_at,
-       s.event_id AS applied_event_id, s.happened_at AS applied_happened_at
+       s.event_id AS applied_event_id, s.happened_at AS applied_happened_at, s.shares_unknown
   FROM private.gift_dispute_steps AS s
   JOIN public.gift_disputes AS d ON d.tenant_id = s.tenant_id AND d.id = s.gift_dispute_id
  CROSS JOIN LATERAL private.gift_dispute_days(d) AS t

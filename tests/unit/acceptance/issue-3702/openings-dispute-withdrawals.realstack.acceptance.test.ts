@@ -50,6 +50,26 @@ describe.skipIf(!ADMIN_URL)(
       balance_transactions: [{ id, amount: -4000, created: secondsAt(at) }],
     });
 
+    async function defer(
+      gift: { A: Books; pi: string },
+      { at, ...report }: JsonObject & { at: number },
+    ) {
+      const id = await reports.send(
+        gift,
+        "charge.dispute.updated",
+        { object: "dispute", amount: 4000, ...report },
+        { created: at },
+      );
+
+      await db.query(
+        `UPDATE public.stripe_connect_events SET processing_status = 'deferred', updated_at = clock_timestamp(),
+                processing_outcome = '{"outcome": "needs_review"}' WHERE id = $1`,
+        [id],
+      );
+
+      return id;
+    }
+
     async function told() {
       const { org, stage } = await withGift(true);
       const gift = { A: org, pi: stage.pi };
@@ -68,6 +88,18 @@ describe.skipIf(!ADMIN_URL)(
           secondsAt(at),
         );
 
+      const wait = (status: string, at: string, more: JsonObject = {}) =>
+        defer(gift, { id, status, at: secondsAt(at), ...more });
+
+      const settledBy = async (event: string) => {
+        const { rows } = await db.query(
+          "SELECT processing_outcome ->> 'reconciled_by' AS by FROM public.stripe_connect_events WHERE id = $1",
+          [event],
+        );
+
+        return readRow(rows[0]).by;
+      };
+
       const days = async () => {
         await changesSince(org, `${LAST_YEAR + 1}-01-01`);
 
@@ -77,7 +109,7 @@ describe.skipIf(!ADMIN_URL)(
         ]);
       };
 
-      return { org, tell, days };
+      return { org, tell, wait, settledBy, days };
     }
 
     const step = (kind: string, at: string) => [kind, new Date(at)];
@@ -215,6 +247,131 @@ describe.skipIf(!ADMIN_URL)(
       });
     });
 
+    it.each([
+      ["of the second of the prevention", 20, 25],
+      ["from before the prevention", 15, 16],
+    ])(
+      "keeps a report %s that waited until the prevention out of the next hold",
+      async (_when, at, taken) => {
+        await inTx(db, async () => {
+          const { org, tell, wait, settledBy, days } = await told();
+          await tell("needs_response", DECEMBER(10));
+          await tell("prevented", DECEMBER(12));
+
+          const listed = taking("txn_1", DECEMBER(taken));
+          const waited = await wait("needs_response", DECEMBER(at), listed);
+          const prevention = await tell("prevented", DECEMBER(20));
+          await tell("needs_response", JANUARY(10), listed);
+          await expect(settledBy(waited)).resolves.toBe(prevention.id);
+          expect((await days()).at(-1)).toEqual(step("opened", JANUARY(10)));
+          await expect(heldOn(org, JANUARY(5).slice(0, 10))).resolves.toEqual(
+            [],
+          );
+          await expect(heldOn(org, JANUARY(11).slice(0, 10))).resolves.toEqual([
+            { disputed: 4000 },
+          ]);
+        });
+      },
+    );
+
+    it("dates a hold by the reopening that waited until a later report of it", async () => {
+      await inTx(db, async () => {
+        const { org, tell, wait, settledBy, days } = await told();
+        await tell("needs_response", DECEMBER(20));
+        await tell("prevented", DECEMBER(22));
+
+        const waited = await wait(
+          "needs_response",
+          JANUARY(5),
+          taking("txn_1", JANUARY(4)),
+        );
+
+        const reopening = await tell(
+          "needs_response",
+          JANUARY(10),
+          taking("txn_1", JANUARY(4)),
+        );
+
+        await expect(settledBy(waited)).resolves.toBe(reopening.id);
+        await expect(days()).resolves.toEqual([
+          step("opened", DECEMBER(20)),
+          step("called_off", DECEMBER(22)),
+          step("opened", JANUARY(4)),
+        ]);
+        await expect(heldOn(org, JANUARY(5).slice(0, 10))).resolves.toEqual([
+          { disputed: 4000 },
+        ]);
+      });
+    });
+
+    it("gives the withdrawal of a hold that Giving never saw, between two preventions, to no other hold", async () => {
+      await inTx(db, async () => {
+        const { tell, wait, settledBy, days } = await told();
+        await tell("needs_response", DECEMBER(10));
+        await tell("prevented", DECEMBER(20));
+
+        const listed = taking("txn_1", DECEMBER(23));
+        const missed = await wait("needs_response", DECEMBER(24), listed);
+        const prevention = await tell("prevented", DECEMBER(28), listed);
+        await tell("needs_response", JANUARY(10), listed);
+        await expect(settledBy(missed)).resolves.toBe(prevention.id);
+        await expect(days()).resolves.toEqual([
+          step("opened", DECEMBER(10)),
+          step("called_off", DECEMBER(20)),
+          step("opened", JANUARY(10)),
+        ]);
+      });
+    });
+
+    it.each([
+      ["the later first", [20, 15]],
+      ["the earlier first", [15, 20]],
+    ])(
+      "ends what came before the first step at the earliest of its preventions, %s",
+      async (_order, preventions) => {
+        await inTx(db, async () => {
+          const { tell, days } = await told();
+
+          for (const day of preventions) {
+            await tell("prevented", DECEMBER(day));
+          }
+
+          await tell(
+            "needs_response",
+            DECEMBER(22),
+            taking("txn_1", DECEMBER(18)),
+          );
+          await expect(days()).resolves.toEqual([step("opened", DECEMBER(18))]);
+        });
+      },
+    );
+
+    it("shows in the effective steps that the shares of a step are unknown", async () => {
+      await inTx(db, async () => {
+        const { org, tell } = await told();
+        await tell("needs_response", DECEMBER(20));
+        await db.query(
+          "SET CONSTRAINTS ALL IMMEDIATE; ALTER TABLE private.gift_dispute_steps DISABLE TRIGGER USER",
+        );
+
+        const marks = async () => {
+          const { rows } = await db.query(
+            "SELECT shares_unknown FROM private.effective_gift_dispute_steps WHERE tenant_id = $1",
+            [org.tenant],
+          );
+
+          return readRows(rows);
+        };
+
+        await expect(marks()).resolves.toEqual([{ shares_unknown: false }]);
+        await db.query(
+          "UPDATE private.gift_dispute_steps SET shares_unknown = TRUE, line_shares = NULL WHERE tenant_id = $1",
+          [org.tenant],
+        );
+        await expect(marks()).resolves.toEqual([{ shares_unknown: true }]);
+      });
+    });
+
     function dice(seed: number) {
       let state = seed;
 
@@ -227,7 +384,12 @@ describe.skipIf(!ADMIN_URL)(
 
     function history(seed: number) {
       const roll = dice(seed);
-      const statuses = ["needs_response"];
+      const before = roll(3) ? 0 : 1 + roll(3);
+
+      const statuses = [
+        ...Array.from({ length: before }, () => "prevented"),
+        "needs_response",
+      ];
 
       for (let reopened = roll(3); reopened >= 0; reopened -= 1) {
         statuses.push(
@@ -258,7 +420,16 @@ describe.skipIf(!ADMIN_URL)(
           });
         }
 
-        return { status, at, balance_transactions: [...listed] };
+        const waits = !["prevented", "won"].includes(status) && roll(2) === 0;
+
+        const lists = status !== "prevented" || roll(2) === 0;
+
+        return {
+          status,
+          at,
+          waits,
+          balance_transactions: lists ? [...listed] : [],
+        };
       });
 
       const arrived = sent.slice(roll(4) ? 0 : 1);
@@ -276,19 +447,75 @@ describe.skipIf(!ADMIN_URL)(
       return repeated ? [...arrived, repeated] : arrived;
     }
 
+    async function misdated(org: Books) {
+      const { rows } = await db.query(
+        `WITH told AS MATERIALIZED (
+           SELECT e.id, e.raw_payload #>> '{data,object,status}' AS status, e.event_created_at AS at,
+                  COALESCE(by.updated_at, e.updated_at) AS seen, by.id IS NOT NULL AS waited,
+                  e.raw_payload #> '{data,object,balance_transactions}' AS listed
+             FROM public.stripe_connect_events AS e
+             LEFT JOIN public.stripe_connect_events AS by
+               ON by.id = (e.processing_outcome ->> 'reconciled_by')::uuid
+            WHERE e.tenant_id = $1 AND e.processing_status = 'processed'
+         ), taken AS (
+           SELECT DISTINCT ON (key) to_timestamp((c ->> 'created')::bigint) AS day, t.at, t.seen,
+                  t.status <> 'prevented' AS open
+             FROM told AS t CROSS JOIN LATERAL jsonb_array_elements(t.listed) AS c
+            CROSS JOIN LATERAL (SELECT COALESCE(c -> 'id', c -> 'created') AS key) AS k
+            ORDER BY key, t.at, t.seen, t.id
+         ), hold AS (
+           SELECT s.step, s.happened_at AS day, o.at, o.seen, p.at AS freed_at, p.seen AS freed_seen,
+                  CASE WHEN s.step > 1 THEN lag(s.happened_at) OVER (ORDER BY s.step) ELSE (
+                    SELECT min(f.at) FROM told AS f
+                     WHERE f.status = 'prevented' AND f.at <= p.at AND NOT EXISTS (
+                       SELECT 1 FROM told AS n
+                        WHERE n.status IN ('needs_response', 'under_review') AND NOT n.waited
+                          AND n.at > f.at AND (n.at, n.seen) < (p.at, p.seen))) END AS ended,
+                  s.kind = 'opened' AND k.after_close AS again
+             FROM private.effective_gift_dispute_steps AS s
+             JOIN private.gift_dispute_steps AS k USING (tenant_id, gift_dispute_id, step)
+             JOIN told AS o ON o.id = s.applied_event_id
+             LEFT JOIN LATERAL (
+               SELECT f.at, f.seen FROM told AS f
+                WHERE f.status = 'prevented' AND (f.at, f.seen) < (o.at, o.seen)
+                ORDER BY f.at DESC, f.seen DESC LIMIT 1) AS p ON TRUE
+            WHERE s.tenant_id = $1
+         ), own AS (
+           SELECT h.step, h.day AS begins, h.ended, t.day FROM hold AS h JOIN taken AS t
+               ON (t.at, t.seen) > (h.freed_at, h.freed_seen) AND (t.open OR (t.at, t.seen) >= (h.at, h.seen))
+            WHERE h.again
+         )
+         SELECT (SELECT count(*) FROM hold AS h WHERE h.again AND h.day <> h.at
+                    AND NOT EXISTS (SELECT 1 FROM own WHERE own.step = h.step AND own.day = h.day))::int AS borrowed,
+                (SELECT count(*) FROM own WHERE day > ended AND day < begins)::int AS missed,
+                (SELECT count(*) FROM told WHERE waited)::int AS waited,
+                (SELECT count(*) FROM hold WHERE again AND step = 1)::int AS freed_before`,
+        [org.tenant],
+      );
+
+      return readRow(rows[0]);
+    }
+
     it("never lets a hold begin after its end or overlap another, in any order of reports, and rebuilds the same steps", async () => {
       await inTx(db, async () => {
         const { org, stage } = await withGift(true);
         const gift = { A: org, pi: stage.pi };
         const wrong: unknown[] = [];
         let reopened = 0;
+        let waited = 0;
+        let freedBefore = 0;
 
         for (let seed = 1; seed <= HISTORIES; seed += 1) {
           await db.query("SAVEPOINT one_history");
           const id = reference("dp");
           const sent = history(seed * 7919);
 
-          for (const { at, ...report } of sent) {
+          for (const { at, waits, ...report } of sent) {
+            if (waits) {
+              await defer(gift, { id, at, ...report });
+              continue;
+            }
+
             await reports.dispute(
               gift,
               { id, amount: 4000, created: secondsAt(DECEMBER(1)), ...report },
@@ -325,9 +552,17 @@ describe.skipIf(!ADMIN_URL)(
           reopened += readInteger(found?.holds) > 1 ? 1 : 0;
 
           const { backwards, inverted, rebuilt } = readRow(found);
+          const dated = await misdated(org);
+          const { borrowed, missed } = dated;
+          waited += readInteger(dated.waited) > 0 ? 1 : 0;
+          freedBefore += readInteger(dated.freed_before);
 
-          if ([backwards, inverted, rebuilt].some((count) => count !== 0)) {
-            wrong.push({ seed, found, sent });
+          if (
+            [backwards, inverted, rebuilt, borrowed, missed].some(
+              (count) => count !== 0,
+            )
+          ) {
+            wrong.push({ seed, found, dated, sent });
           }
 
           await db.query("ROLLBACK TO SAVEPOINT one_history");
@@ -335,6 +570,8 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(wrong.slice(0, 2)).toEqual([]);
         expect(reopened).toBeGreaterThan(HISTORIES / 4);
+        expect(waited).toBeGreaterThan(HISTORIES / 5);
+        expect(freedBefore).toBeGreaterThan(HISTORIES / 10);
       });
     });
   },
