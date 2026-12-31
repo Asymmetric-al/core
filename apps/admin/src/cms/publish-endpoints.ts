@@ -28,6 +28,7 @@ import { markWebStudioRefusal } from "./auth/web-studio-refusal";
 import { readPagePublication } from "./page-publication";
 import { readPayloadJsonBody } from "./payload-request-json";
 import { actorFind, requireEditingActor } from "./ports/actor-port";
+import { firstFormSection, FORM_PUBLICATION_REFUSAL } from "./form-placement";
 import { readPublishDocuments } from "./ports/service-port";
 import {
   computePublishDigest,
@@ -582,6 +583,10 @@ function publishHandler({
       return await draftRefusal(mapReadRefusal(initialRead.reason));
     }
 
+    if (firstFormSection(initialRead.pageVersion?.version) !== undefined) {
+      return json({ error: FORM_PUBLICATION_REFUSAL }, 400);
+    }
+
     const chosenPage = page
       ? {
           ...page,
@@ -868,7 +873,7 @@ function withdrawHandler(open: typeof openCoreSession): Endpoint["handler"] {
 }
 
 type DraftLinkChecks = {
-  missingPagePaths: (string | null)[] | null;
+  missingPagePaths?: (string | null)[] | null;
   hiddenPagePaths?: string[];
   linksToEmptyGivingList?: boolean | null;
 };
@@ -934,6 +939,11 @@ async function checkDraftLinks(
     }
 
     const isPage = input.docKind === "page";
+
+    if (isPage && firstFormSection(saved) !== undefined) {
+      return {};
+    }
+
     const pagePath = isPage ? normalizeSitePagePath(saved.slug) : "/";
     const sitePagePaths = new Map(livePages);
 
@@ -1156,6 +1166,7 @@ function headsHandler({
           }
         : undefined),
       orgDefaultReach: headRead.value.orgDefaultReach,
+      formSection: firstFormSection(latestPageVersion?.version),
       latestVersionId: latestPageVersion?.id ?? null,
       latestVersionUpdatedAt: latestPageVersion?.updatedAt ?? null,
       ...linkChecks,

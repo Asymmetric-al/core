@@ -41,6 +41,7 @@ import type {
 import type { Endpoint, PayloadRequest } from "payload";
 
 const bodySchema = z.object({
+  layout: z.never().optional(),
   starterKey: z.string().min(1),
   family: z.enum(PAGE_FAMILIES).optional(),
   articleDate: z.string().nullish(),

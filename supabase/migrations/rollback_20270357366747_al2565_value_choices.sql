@@ -173,9 +173,9 @@ $function$;
 RESET ROLE;
 REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
 
-DROP FUNCTION public.read_import_option_values(uuid, uuid, uuid, integer, integer, integer, text);
+DROP FUNCTION public.read_import_option_values(uuid, uuid, uuid, integer, integer, integer, text, integer);
 SET LOCAL ROLE tenant_guard;
-DROP FUNCTION tenant_guard.read_import_option_values(uuid, uuid, uuid, uuid, integer, integer, integer, text);
+DROP FUNCTION tenant_guard.read_import_option_values(uuid, uuid, uuid, uuid, integer, integer, integer, text, integer);
 RESET ROLE;
 
 DROP FUNCTION public.record_data_import_value(uuid, uuid, uuid, integer, integer, integer, text);

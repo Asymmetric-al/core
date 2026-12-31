@@ -64,6 +64,7 @@ ALTER TABLE public.imports_migration_import_steps
   ADD COLUMN history_kind text,
   ADD COLUMN check_asked_by uuid,
   ADD COLUMN check_asked_at timestamptz,
+  ADD COLUMN prior_history_kinds jsonb,
   ADD CONSTRAINT imports_migration_import_steps_auto_actor CHECK ((step = 'draft_expired') = (actor_id IS NULL)),
   ADD CONSTRAINT imports_migration_import_steps_history_kind_check
     CHECK (CASE history_kind WHEN 'file_read_again' THEN step = 'file_recorded'
@@ -71,13 +72,17 @@ ALTER TABLE public.imports_migration_import_steps
                              ELSE history_kind IS NULL END),
   ADD CONSTRAINT imports_migration_import_steps_check_asked_check
     CHECK ((check_asked_by IS NULL) = (check_asked_at IS NULL)
-           AND (check_asked_at IS NULL OR step IN ('draft_discarded', 'draft_expired')));
+           AND (check_asked_at IS NULL OR step IN ('draft_discarded', 'draft_expired'))),
+  ADD CONSTRAINT imports_migration_import_steps_prior_history_kinds_check
+    CHECK (prior_history_kinds IS NULL
+           OR (step IN ('draft_discarded', 'draft_expired')
+               AND pg_catalog.jsonb_typeof(prior_history_kinds) = 'object'));
 
 INSERT INTO public.field_policies
   (record_type, field_key, surface, visible, editable, exportable, sensitivity_category)
 SELECT 'imports_migration_import_steps', f.field_key, s.surface, false, false, false,
        'internal'::public.field_sensitivity_category
-  FROM pg_catalog.unnest(ARRAY['history_kind','check_asked_by','check_asked_at']) AS f (field_key)
+  FROM pg_catalog.unnest(ARRAY['history_kind','check_asked_by','check_asked_at','prior_history_kinds']) AS f (field_key)
  CROSS JOIN pg_catalog.unnest(ARRAY['mission_control','donor','missionary','public','export']) AS s (surface);
 
 ALTER TABLE public.imports_migration_import_steps
@@ -470,19 +475,43 @@ AS $$
 DECLARE
   v_at timestamptz := pg_catalog.clock_timestamp();
   v_after public.imports_migration_imports%ROWTYPE;
+  v_prior_kinds jsonb;
 BEGIN
   IF i.kind NOT IN ('people_import', 'gift_file') OR i.confirmed_at IS NOT NULL OR i.status = 'discarded'
      OR (p_actor_id IS NULL AND tenant_guard.draft_discard_due(i) > v_at) THEN
     RAISE EXCEPTION 'imports: not a draft due for discard' USING ERRCODE = '23514';
   END IF;
 
+  -- Preserve derived kinds for pre-upgrade steps before file_id and staging rows are removed.
+  SELECT pg_catalog.jsonb_object_agg(s.revision::text, k.kind)
+    INTO v_prior_kinds
+    FROM public.imports_migration_import_steps AS s
+   CROSS JOIN LATERAL (
+     SELECT CASE
+       WHEN s.step = 'rows_decided' AND s.revision IN (
+         SELECT e.revision
+           FROM public.imports_migration_plan_edits AS e
+          WHERE e.tenant_id = i.tenant_id AND e.environment = i.environment
+            AND e.import_id = i.id AND e.edit_kind <> 'exclude') THEN 'rows_corrected'
+       WHEN s.step = 'file_recorded' AND NOT EXISTS (
+         SELECT FROM public.imports_migration_uploads AS u
+          WHERE u.tenant_id = s.tenant_id AND u.environment = s.environment
+            AND u.operation_id = s.operation_id) AND EXISTS (
+         SELECT FROM public.imports_migration_uploads AS u
+          WHERE u.tenant_id = i.tenant_id AND u.environment = i.environment
+            AND u.id = i.file_id) THEN 'file_read_again'
+     END AS kind
+   ) AS k
+   WHERE s.tenant_id = i.tenant_id AND s.environment = i.environment
+     AND s.import_id = i.id AND s.history_kind IS NULL AND k.kind IS NOT NULL;
+
   INSERT INTO public.imports_migration_import_steps
     (tenant_id, environment, import_id, revision, operation_id, step, actor_id, recorded_at,
-     check_asked_by, check_asked_at, retention_class)
+     check_asked_by, check_asked_at, prior_history_kinds, retention_class)
   VALUES
     (i.tenant_id, i.environment, i.id, i.revision + 1, p_operation_id,
      CASE WHEN p_actor_id IS NULL THEN 'draft_expired' ELSE 'draft_discarded' END, p_actor_id, v_at,
-     i.checking_actor_id, i.checking_started_at, 'run_evidence');
+     i.checking_actor_id, i.checking_started_at, v_prior_kinds, 'run_evidence');
 
   UPDATE public.imports_migration_imports AS t
      SET status = 'discarded', revision = i.revision + 1, discarded_at = v_at, updated_at = v_at,
@@ -856,8 +885,38 @@ CREATE OR REPLACE FUNCTION tenant_guard.import_history(p_import public.imports_m
  STABLE
  SET search_path TO ''
 AS $function$
-  WITH done AS (
-    SELECT s.revision, s.actor_id, s.recorded_at, coalesce(s.history_kind, s.step) AS kind
+  WITH snap AS (
+    SELECT s.prior_history_kinds AS kinds
+      FROM public.imports_migration_import_steps AS s
+     WHERE s.tenant_id = p_import.tenant_id
+       AND s.environment = p_import.environment
+       AND s.import_id = p_import.id
+       AND s.prior_history_kinds IS NOT NULL
+     ORDER BY s.revision DESC
+     LIMIT 1
+  ), done AS (
+    SELECT s.revision, s.actor_id, s.recorded_at,
+           coalesce(
+             s.history_kind,
+             (SELECT snap.kinds ->> s.revision::text FROM snap),
+             CASE
+               WHEN s.step = 'rows_decided' AND s.revision IN (
+                 SELECT e.revision
+                   FROM public.imports_migration_plan_edits AS e
+                  WHERE e.tenant_id = p_import.tenant_id
+                    AND e.environment = p_import.environment
+                    AND e.import_id = p_import.id
+                    AND e.edit_kind <> 'exclude') THEN 'rows_corrected'
+               WHEN s.step = 'file_recorded' AND NOT EXISTS (
+                 SELECT FROM public.imports_migration_uploads AS u
+                  WHERE u.tenant_id = s.tenant_id
+                    AND u.environment = s.environment
+                    AND u.operation_id = s.operation_id) AND EXISTS (
+                 SELECT FROM public.imports_migration_uploads AS u
+                  WHERE u.tenant_id = p_import.tenant_id
+                    AND u.environment = p_import.environment
+                    AND u.id = p_import.file_id) THEN 'file_read_again'
+               ELSE s.step END) AS kind
       FROM public.imports_migration_import_steps AS s
      WHERE s.tenant_id = p_import.tenant_id
        AND s.environment = p_import.environment

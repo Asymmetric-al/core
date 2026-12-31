@@ -183,6 +183,66 @@ describe.skipIf(!ADMIN_URL)("#2566 one draft in one transaction", () => {
     await expect(historyFor(member, id)).resolves.toEqual(before);
   });
 
+  it("preserves pre-upgrade history across upgrade and after the draft is discarded and swept", async () => {
+    const world = await realWorld(db);
+    await turnOn(world);
+    const s = stage(world);
+    const nobody = () => undefined;
+    const id = await workedOn(s, { maria: nobody, tom: nobody });
+    const member = world.staffOf(world.A);
+
+    await db.query(
+      `alter table ${STEPS} disable trigger imports_migration_import_steps_no_mutate`,
+    );
+
+    try {
+      await db.query(
+        `update ${STEPS} set history_kind = null where import_id = $1`,
+        [id],
+      );
+    } finally {
+      await db.query(
+        `alter table ${STEPS} enable always trigger imports_migration_import_steps_no_mutate`,
+      );
+    }
+
+    const beforeDiscard = await historyFor(member, id);
+    expect(beforeDiscard.map(({ kind }) => kind)).toEqual(
+      expect.arrayContaining([
+        "file_read_again",
+        "rows_corrected",
+        "check_asked",
+      ]),
+    );
+
+    const { revision } = await readImport(s, id);
+    saved(
+      await s.commands.discard(s.caller(), {
+        operationId: randomUUID(),
+        importId: id,
+        expectedRevision: revision,
+      }),
+    );
+
+    const afterDiscard = await historyFor(member, id);
+    expect(afterDiscard.map(({ kind }) => kind)).toEqual(
+      expect.arrayContaining([
+        "file_read_again",
+        "rows_corrected",
+        "check_asked",
+        "draft_discarded",
+      ]),
+    );
+
+    const sweeps = sweeping(db, world);
+    await sweeps.startDeleting("import_draft", "run_staging");
+    await sweeps.sweep();
+    await expect(
+      countOf(db, T("plan_edits"), "import_id = $1", [id]),
+    ).resolves.toBe(0);
+    await expect(historyFor(member, id)).resolves.toEqual(afterDiscard);
+  });
+
   it("keeps who had asked for a check when the daily report ends the draft", async () => {
     const world = await realWorld(db);
     await turnOn(world);

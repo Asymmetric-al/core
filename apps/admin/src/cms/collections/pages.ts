@@ -25,6 +25,7 @@ import {
   refusePublishedStatus,
   refuseRestoreUnderLock,
 } from "../tenancy/page-rules";
+import { checkFormPlacements } from "../tenancy/form-rules";
 import { pageProseRule } from "../page-prose";
 import { validateStartingTemplate } from "../starters";
 import { sectionRule } from "../section-rules";
@@ -204,6 +205,7 @@ export const Pages: CollectionConfig = tenantScoped(
             ]
           : [],
       sectionRule,
+      checkFormPlacements,
       pageProseRule,
       pageKeepsFamilyRule,
       pageKeepsSiteRule,

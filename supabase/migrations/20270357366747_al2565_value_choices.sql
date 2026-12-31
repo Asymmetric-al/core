@@ -310,7 +310,7 @@ BEGIN
 END;
 $function$;
 
-CREATE FUNCTION tenant_guard.read_import_option_values(p_tenant_id uuid, p_membership_id uuid, p_actor_user_id uuid, p_import_id uuid, p_column integer, p_after_row integer, p_limit integer, p_search text)
+CREATE FUNCTION tenant_guard.read_import_option_values(p_tenant_id uuid, p_membership_id uuid, p_actor_user_id uuid, p_import_id uuid, p_column integer, p_after_row integer, p_limit integer, p_search text, p_spelling_after integer DEFAULT 0)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = ''
 AS $$
 DECLARE
@@ -357,8 +357,13 @@ BEGIN
                  WHERE p.other_spellings > 0 AND o.group_key = p.group_key
                    AND pg_catalog.btrim(o.source_value) <> pg_catalog.btrim(c.source_value)
                  GROUP BY 1) AS s
-         ORDER BY s.line
-         LIMIT 5))
+         ORDER BY (p_search IS NOT NULL
+                   AND pg_catalog.lower(s.source_value) = pg_catalog.lower(pg_catalog.btrim(p_search))) DESC,
+                  (p_search IS NOT NULL
+                   AND pg_catalog.strpos(pg_catalog.lower(s.source_value), pg_catalog.lower(p_search)) > 0) DESC,
+                  s.line
+         OFFSET greatest(coalesce(p_spelling_after, 0), 0)
+         LIMIT 100))
       ORDER BY p.first_row), '[]'::jsonb)
     INTO v_values FROM page AS p JOIN cells AS c ON c.line = p.first_row
     LEFT JOIN tenant_guard.import_option_choices(v_import) AS d
@@ -368,8 +373,8 @@ BEGIN
     'revision', v_import.revision, 'values', v_values);
 END;
 $$;
-REVOKE ALL ON FUNCTION tenant_guard.read_import_option_values(uuid, uuid, uuid, uuid, integer, integer, integer, text) FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION tenant_guard.read_import_option_values(uuid, uuid, uuid, uuid, integer, integer, integer, text) TO service_role;
+REVOKE ALL ON FUNCTION tenant_guard.read_import_option_values(uuid, uuid, uuid, uuid, integer, integer, integer, text, integer) FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION tenant_guard.read_import_option_values(uuid, uuid, uuid, uuid, integer, integer, integer, text, integer) TO service_role;
 
 CREATE FUNCTION tenant_guard.record_data_import_value(p_tenant_id uuid, p_operation_id uuid, p_import_id uuid, p_expected_revision integer, p_row integer, p_column integer, p_option_id text)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = ''
@@ -485,7 +490,7 @@ GRANT EXECUTE ON FUNCTION tenant_guard.record_data_import_value(uuid, uuid, uuid
 RESET ROLE;
 REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
 
-CREATE FUNCTION public.read_import_option_values(p_membership_id uuid, p_actor_user_id uuid, p_import_id uuid, p_column integer, p_after_row integer, p_limit integer, p_search text)
+CREATE FUNCTION public.read_import_option_values(p_membership_id uuid, p_actor_user_id uuid, p_import_id uuid, p_column integer, p_after_row integer, p_limit integer, p_search text, p_spelling_after integer DEFAULT 0)
 RETURNS jsonb LANGUAGE plpgsql SET search_path = ''
 AS $$
 DECLARE
@@ -499,12 +504,12 @@ BEGIN
     RAISE EXCEPTION 'imports: the assignment is not known' USING ERRCODE = '42501';
   END IF;
 
-  RETURN tenant_guard.read_import_option_values(v_tenant, p_membership_id, p_actor_user_id, p_import_id, p_column, p_after_row, p_limit, p_search);
+  RETURN tenant_guard.read_import_option_values(v_tenant, p_membership_id, p_actor_user_id, p_import_id, p_column, p_after_row, p_limit, p_search, p_spelling_after);
 END;
 $$;
-ALTER FUNCTION public.read_import_option_values(uuid, uuid, uuid, integer, integer, integer, text) OWNER TO postgres;
-REVOKE ALL ON FUNCTION public.read_import_option_values(uuid, uuid, uuid, integer, integer, integer, text) FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION public.read_import_option_values(uuid, uuid, uuid, integer, integer, integer, text) TO service_role;
+ALTER FUNCTION public.read_import_option_values(uuid, uuid, uuid, integer, integer, integer, text, integer) OWNER TO postgres;
+REVOKE ALL ON FUNCTION public.read_import_option_values(uuid, uuid, uuid, integer, integer, integer, text, integer) FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.read_import_option_values(uuid, uuid, uuid, integer, integer, integer, text, integer) TO service_role;
 
 CREATE FUNCTION public.record_data_import_value(p_tenant_id uuid, p_operation_id uuid, p_import_id uuid, p_expected_revision integer, p_row integer, p_column integer, p_option_id text)
 RETURNS jsonb LANGUAGE sql SET search_path = ''

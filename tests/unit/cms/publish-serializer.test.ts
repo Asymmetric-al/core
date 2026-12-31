@@ -101,6 +101,21 @@ describe("AL-2680 publish serializer", () => {
     ).toThrow(/kind/i);
   });
 
+  it.each([
+    { blockType: "form" },
+    { blockType: "form", form: PAGE_HOME, schemaVersion: 99 },
+  ])(
+    "refuses a form even when the placement is incomplete or unrecognized",
+    (block) => {
+      expect(() =>
+        serializePageForPublish(
+          { title: "Contact", slug: "contact", layout: [block] },
+          { mediaAltById: new Map(), sitePagePaths: new Map() },
+        ),
+      ).toThrow("This page has a form that can't receive messages yet.");
+    },
+  );
+
   it("never imports isomorphic-dompurify, jsdom, or html/sanitize", () => {
     const source = readFileSync(
       "apps/admin/src/cms/publish-serializer.ts",

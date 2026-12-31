@@ -1538,16 +1538,19 @@ END) AND ((plan_revision IS NULL) OR (mapping_version IS NOT NULL)))),
 
 DELETE FROM public.field_policies WHERE record_type = 'imports_migration_imports' AND field_key = 'discarded_at';
 DELETE FROM public.field_policies
- WHERE record_type = 'imports_migration_import_steps' AND field_key IN ('history_kind', 'check_asked_by', 'check_asked_at');
+ WHERE record_type = 'imports_migration_import_steps'
+   AND field_key IN ('history_kind', 'check_asked_by', 'check_asked_at', 'prior_history_kinds');
 
 DROP TRIGGER imports_migration_import_steps_name_step ON public.imports_migration_import_steps;
 DROP FUNCTION private.name_import_step();
 ALTER TABLE public.imports_migration_import_steps
   DROP CONSTRAINT imports_migration_import_steps_history_kind_check,
   DROP CONSTRAINT imports_migration_import_steps_check_asked_check,
+  DROP CONSTRAINT imports_migration_import_steps_prior_history_kinds_check,
   DROP COLUMN history_kind,
   DROP COLUMN check_asked_by,
   DROP COLUMN check_asked_at,
+  DROP COLUMN prior_history_kinds,
   DROP CONSTRAINT imports_migration_import_steps_auto_actor,
   ALTER COLUMN actor_id SET NOT NULL;
 

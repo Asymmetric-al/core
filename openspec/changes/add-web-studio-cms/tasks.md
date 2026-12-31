@@ -220,6 +220,11 @@ generation compiler and head in 2.5 and 2.6 are the later target.
       presentation customization; build the five-step staff journey on the
       version-pinned shared `useAsymForm` adapter while public submission stays
       native, no-JavaScript capable and exactly server-authoritative.
+  - [x] #1382 Prepare General inquiry and Resource request in the five-step
+        document workspace, place each form once per same-site draft, validate
+        sample answers in private preview and refuse publication before delivery
+        is available. The workspace owns editing and saving. Released copies,
+        verified destinations and public submission remain open (#1383–#1385).
 - [ ] 7.6 Add one atomic transaction for Form Submission Occurrence, exact Route
       Plan, Primary work, every child intent and corresponding product-owned
       workflow-dispatch/outbox request before **Received**, plus independent

@@ -203,6 +203,7 @@ const problemsSchema = z.strictObject({
 const valuesSchema = problemsSchema.extend({
   column: z.int32().positive(),
   search: z.string().trim().max(200).optional(),
+  spellingAfter: z.int32().nonnegative().default(0),
 });
 
 const outcomesSchema = problemsSchema.extend({
@@ -2934,14 +2935,15 @@ export function createImportQueries({
         return field;
       }
 
-      const pageSize = 50;
+      const single = request.spellingAfter > 0;
+      const pageSize = single ? 1 : 50;
 
       const review = createReviewRecords(
         openReview(assignment),
         subject.tenantId,
       );
 
-      const page = await review.readValues(request, pageSize + 1);
+      const page = await review.readValues(request, single ? 1 : pageSize + 1);
 
       if (page.outcome === "refused") {
         return page;
@@ -2980,7 +2982,9 @@ export function createImportQueries({
         options: field.options,
         values,
         nextAfterRow:
-          page.values.length > pageSize ? values.at(-1)?.row : undefined,
+          !single && page.values.length > pageSize
+            ? values.at(-1)?.row
+            : undefined,
       };
     },
 

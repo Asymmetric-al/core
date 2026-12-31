@@ -127,11 +127,26 @@ export function valueScenarios(openWorld: () => Promise<World>) {
   const choose = async (...given: Parameters<typeof choosing>) =>
     saved(await choosing(...given));
 
-  const readingValues = async (record: Import, column = 3) =>
-    await s.queries.readValues(s.caller(), { importId: record.id, column });
+  const readingValues = async (
+    record: Import,
+    column = 3,
+    search?: string,
+    extra: Readonly<Record<string, Json>> = {},
+  ) =>
+    await s.queries.readValues(s.caller(), {
+      importId: record.id,
+      column,
+      ...(search !== undefined && { search }),
+      ...extra,
+    });
 
-  const valuesOf = async (record: Import, column = 3) => {
-    const found = await readingValues(record, column);
+  const valuesOf = async (
+    record: Import,
+    column = 3,
+    search?: string,
+    extra?: Readonly<Record<string, Json>>,
+  ) => {
+    const found = await readingValues(record, column, search, extra);
 
     if (found.outcome === "refused") {
       throw new Error(found.code);
@@ -423,11 +438,15 @@ export function valueScenarios(openWorld: () => Promise<World>) {
         row: 2,
         source: "1.5",
         rows: 8,
-        spellings: ["15", ".15", "1-5", "(15)", "1_5"],
+        spellings: ["15", ".15", "1-5", "(15)", "1_5", "-15"],
         otherSpellings: 6,
       },
       { row: 5, source: "A-", rows: 2, spellings: ["A"], otherSpellings: 1 },
     ]);
+
+    const searched = await valuesOf(reviewed, 3, "-15");
+    expect(searched).toHaveLength(1);
+    expect(searched[0]?.spellings[0]).toBe("-15");
 
     const chosen = await choose(reviewed, 3, "freq_m");
     await expect(choosing(chosen, 4, "freq_m")).resolves.toMatchObject({
@@ -438,6 +457,52 @@ export function valueScenarios(openWorld: () => Promise<World>) {
       decided: true,
       optionId: "freq_m",
     });
+  });
+
+  it("pages spellings past one hundred and puts exact search matches first", async () => {
+    const many = [
+      "a,Ana,1.5,A",
+      ...Array.from(
+        { length: 100 },
+        (_value, index) => `b${index},Ben,15${"!".repeat(index + 1)},A`,
+      ),
+      "c,Cy,15,A",
+    ];
+
+    const reviewed = await check(
+      await confirm(await columnsOf(s, fileOf(...many))),
+    );
+
+    const firstPage = await valuesOf(reviewed);
+    expect(firstPage).toHaveLength(1);
+    expect(firstPage[0]).toMatchObject({
+      row: 2,
+      source: "1.5",
+      rows: 102,
+      otherSpellings: 101,
+    });
+    expect(firstPage[0]?.spellings).toHaveLength(100);
+    expect(firstPage[0]?.spellings).not.toContain("15");
+
+    const nextSpellings = await valuesOf(reviewed, 3, undefined, {
+      afterRow: 1,
+      spellingAfter: 100,
+    });
+
+    expect(nextSpellings).toHaveLength(1);
+    expect(nextSpellings[0]?.spellings).toEqual(["15"]);
+
+    const exact = await valuesOf(reviewed, 3, "15");
+    expect(exact).toHaveLength(1);
+    expect(exact[0]?.spellings[0]).toBe("15");
+
+    const partialNext = await valuesOf(reviewed, 3, "1", {
+      afterRow: 1,
+      spellingAfter: 100,
+    });
+
+    expect(partialNext).toHaveLength(1);
+    expect(partialNext[0]?.spellings).toEqual(["15"]);
   });
 
   it("brings the matches of every earlier import to the next file, also when one of them was matched by hand", async () => {
@@ -489,6 +554,31 @@ export function valueScenarios(openWorld: () => Promise<World>) {
 
     await expect(decisions(again)).resolves.toEqual([
       ["Every month", "freq_m"],
+      ["Once", "open"],
+    ]);
+  });
+
+  it("does not carry an accepted offer into a manual confirmation after reading the file differently", async () => {
+    await matched();
+
+    const twoHeaders = [
+      HEADINGS,
+      HEADINGS,
+      "a,Ana,Every month,A-1",
+      "b,Ben,Once,A-2",
+    ].join("\n");
+
+    const next = await check(await accepted(twoHeaders));
+    await expect(decisions(next)).resolves.toEqual([
+      ["How often", "open"],
+      ["Every month", "freq_m"],
+      ["Once", "open"],
+    ]);
+
+    const reread = saved(await confirmHeader(s, next, 2));
+    const manual = await check(await confirm(reread));
+    await expect(decisions(manual)).resolves.toEqual([
+      ["Every month", "open"],
       ["Once", "open"],
     ]);
   });

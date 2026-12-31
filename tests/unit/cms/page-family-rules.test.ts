@@ -280,6 +280,7 @@ describe("test 6: each page family's rule, checked on the caller's own session",
     ["hero", "Hero"],
     ["cards", "Cards"],
     ["faq", "FAQ"],
+    ["form", "Form"],
     ["impact-stats", "Impact statistics"],
   ])("refuses %s by name in an article", async (blockType, label) => {
     const result = await judge({
