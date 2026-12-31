@@ -218,7 +218,7 @@ const COLUMNS: ColumnDef<HeldRow>[] = [
   {
     id: "decision",
     header: REVIEW_WORDS.yourDecision,
-    meta: { cellClassName: "align-top" },
+    meta: { headerClassName: "min-w-44", cellClassName: "min-w-44 align-top" },
     cell: ({ row: { original } }) => <Decision held={original} />,
   },
 ];
