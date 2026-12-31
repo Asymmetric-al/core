@@ -11,6 +11,7 @@ import { cn } from "@asym/ui/lib/utils";
 import * as React from "react";
 
 import {
+  SUPPORT_EMAIL_TOOLS,
   SUPPORT_NOTE_TOOLS,
   SUPPORT_REPLY_TOOLS,
 } from "./support-toolbar-tools";
@@ -34,6 +35,7 @@ interface SupportTipTapEditorProps {
    * reply with an internal note.
    */
   tone?: "reply" | "note";
+  byEmail?: boolean;
   /** Optional row rendered between the toolbar and the editor body. */
   beforeBody?: ReactNode;
   /** Optional row rendered below the editor body (action row, attachments). */
@@ -79,13 +81,15 @@ export function SupportTipTapEditor({
   active = true,
   handleRef,
   tone = "reply",
+  byEmail = false,
   beforeBody,
   footer,
   beforeToolbar,
   afterToolbar,
   extraExtensions,
 }: SupportTipTapEditorProps) {
-  const tools = tone === "reply" ? SUPPORT_REPLY_TOOLS : SUPPORT_NOTE_TOOLS;
+  const replyTools = byEmail ? SUPPORT_EMAIL_TOOLS : SUPPORT_REPLY_TOOLS;
+  const tools = tone === "reply" ? replyTools : SUPPORT_NOTE_TOOLS;
 
   return (
     <EditorRoot
@@ -96,6 +100,7 @@ export function SupportTipTapEditor({
       placeholder={placeholder}
       proseInvert={false}
       extraExtensions={extraExtensions}
+      formatting={byEmail ? "message" : "all"}
       className={cn(
         "border border-border bg-card shadow-sm",
         tone === "note" && "border-warning/30 bg-warning/5",

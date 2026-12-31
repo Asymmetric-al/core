@@ -8,6 +8,7 @@ import { cn } from "@asym/ui/lib/utils";
 import { isText } from "../../../lib/guards";
 import { EditorContext, useOptionalEditorContext } from "./editor-context";
 import { createDefaultExtensions } from "./extensions";
+import type { RichTextFormatting } from "./extensions";
 import { parseContent } from "./helpers";
 import { LinkBubbleMenu } from "./link-bubble-menu";
 
@@ -46,6 +47,7 @@ export interface RichTextEditorProps {
    * stable / memoized list to avoid recreating the editor on every render.
    */
   extraExtensions?: Extensions;
+  formatting?: RichTextFormatting;
   children: React.ReactNode;
 }
 
@@ -63,14 +65,15 @@ export function EditorRoot({
   variant = "default",
   proseInvert = true,
   extraExtensions,
+  formatting,
   children,
 }: RichTextEditorProps & { ref?: React.Ref<HTMLDivElement> }) {
   const extensions = React.useMemo(
     () => [
-      ...createDefaultExtensions({ placeholder }),
+      ...createDefaultExtensions({ formatting, placeholder }),
       ...(extraExtensions ?? []),
     ],
-    [placeholder, extraExtensions],
+    [formatting, placeholder, extraExtensions],
   );
 
   const lastSyncedValueRef = React.useRef(value);

@@ -54,8 +54,9 @@ const FROZEN_WITHOUT_HISTORY = [
 
 const HISTORY_NOT_DECIDED_YET = [
   ["newsletter", "newsletter_recipient", "membership"],
-  ["support_reply", "support_reply", "conversation"],
 ];
+
+const SUPPORT_REPLY = ["support_reply", "support_reply", "conversation"];
 
 const TO_A_LOGIN = [...ALERTS, ...ACCOUNT_ACCESS];
 
@@ -293,6 +294,7 @@ describe.skipIf(!ADMIN_URL)(
           ...UNRECORDED,
           ...FROZEN_WITHOUT_HISTORY.map(([purpose]) => purpose),
           ...HISTORY_NOT_DECIDED_YET.map(([purpose]) => purpose),
+          SUPPORT_REPLY[0],
         ]),
       ).toEqual(new Set(allowed));
     });
@@ -492,6 +494,12 @@ describe.skipIf(!ADMIN_URL)(
         await expect(copyAs(kinds)).rejects.toThrow("case not found");
       },
     );
+
+    it("stores no reply that Support Hub did not take for sending", async () => {
+      await expect(copyAs(SUPPORT_REPLY)).rejects.toThrow(
+        "support_reply_not_found",
+      );
+    });
 
     it("records the outcome that is already known when the mail opens", async () => {
       await open(

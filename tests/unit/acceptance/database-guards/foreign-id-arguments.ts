@@ -193,6 +193,20 @@ const NAMED_ROW = new Map<string, string | null>(
     "set_sealed_care_participant.user_id": "care colleague profile:user_id",
     "sealed_care_intakes.before_id": "private.sealed_care_intakes",
     "set_sealed_care_receiver.user_id": "care colleague profile:user_id",
+    "support_admit_reply.draft_id": "private.support_reply_sends",
+    "support_admit_reply.reviewed_sha256":
+      "private.support_reply_sends:reviewed_sha256",
+    "support_admit_reply.revision":
+      "private.support_reply_sends:draft_revision",
+    "support_prepare_reply.draft_id": "private.support_reply_sends",
+    "support_prepare_reply.reviewed_sha256":
+      "private.support_reply_sends:reviewed_sha256",
+    "support_prepare_reply.revision":
+      "private.support_reply_sends:draft_revision",
+    "support_save_reply_draft.answers_message_id": "public.support_messages",
+    "support_save_reply_draft.draft_id": "private.support_reply_drafts",
+    "support_save_reply_draft.revision":
+      "private.support_reply_drafts:revision",
     "support_conversation_was_transferred.conversation_id":
       "private.sealed_care_intakes:conversation_id",
     "set_organization_fund_code.fund_id": "closed fund",

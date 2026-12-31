@@ -26,6 +26,7 @@ import {
   maskedWords,
   organizationFundName,
   recurringSql,
+  supportAgentSql,
   supportSql,
   sweepFixtureSql,
   sweepIds,
@@ -133,6 +134,9 @@ const monthlyNames = (org: Org) => [
 
 const careLookupNames = (org: Org, level: Level) =>
   names(org, level).masked ? own(org, level) : [names(org, level).staff];
+
+const replyAuthorName = (org: Org, level: Level) =>
+  names(org, level).alias ? own(org, level) : [names(org, level).loginDisplay];
 
 const giftNames = (org: Org) => [...publicNames(org), ...designated(org)];
 
@@ -873,6 +877,23 @@ const READERS = {
           )(org, x),
         ),
     },
+  "private.support_reply_author(uuid,uuid)": {
+    audience: "public",
+    calls: perWorker(
+      GUARD,
+      (o, l) =>
+        `select * from private.support_reply_author(${t(o)}, '${w(o, l).user}')`,
+      replyAuthorName,
+    ),
+    cross: (org, x) =>
+      LEVELS.flatMap((level) =>
+        crossAs(
+          GUARD,
+          () =>
+            `select * from private.support_reply_author(${t(x)}, '${w(x, level).user}')`,
+        )(org, x),
+      ),
+  },
 } satisfies Record<string, Reader>;
 
 const NOT_CALLED = {
@@ -928,6 +949,12 @@ const NOT_CALLED = {
     "names the person for whom an import ran, or nobody when that person is restricted or high risk; issue-2576/every-end.realstack covers both",
   "authz.post_comment_author_names(uuid)":
     "reached through post_comments_for_reader, swept here",
+  "tenant_guard.support_reply_desk(uuid,text)":
+    "needs a received email; names nobody but the person who asks, only through private.support_reply_author, swept here; issue-2681/support-reply.realstack covers a restricted writer",
+  "tenant_guard.support_prepare_reply(uuid,text,uuid,integer,text)":
+    "needs a received email and a saved reply; names its writer only through private.support_reply_author, swept here; issue-2681/support-reply.realstack covers a restricted writer",
+  "tenant_guard.support_admit_reply(uuid,text,uuid,integer,text,jsonb,jsonb)":
+    "needs a received email and a reviewed reply; names its writer only through private.support_reply_author, swept here; issue-2681/support-reply.realstack covers a restricted writer",
 } satisfies Record<string, string>;
 
 const SERVES_NO_WORKER_NAME = {
@@ -1334,6 +1361,7 @@ describe.skipIf(!ADMIN_URL)(
         for (const sql of [
           ...recurringSql(o),
           ...commentSql(o),
+          ...supportAgentSql(org, o),
           ...booksSql(o),
           ...supportSql(o),
         ]) {

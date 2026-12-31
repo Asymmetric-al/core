@@ -191,7 +191,7 @@ export const supportMessagesAnswerFor = (conversationId: string) =>
   );
 
 export const SUPPORT_SENT_DELIVERY_STATES: readonly SupportMessageDeliveryState[] =
-  ["sent", "delivered"];
+  ["sent", "delayed", "delivered"];
 
 export const supportReportsAnswer = z.object({
   conversations: z.array(conversationRow),
@@ -252,6 +252,73 @@ export const supportMessageWriteAnswer = z.object({
     .partial()
     .extend({ id: writtenId, conversationId: writtenId }),
 });
+
+const supportReplyReceipt = z.object({
+  id: writtenId,
+  conversationId: writtenId,
+});
+
+export const supportReplyReceiptAnswer = z.object({
+  message: supportReplyReceipt,
+});
+
+export type SupportReplyReceipt = z.infer<typeof supportReplyReceipt>;
+
+const replyRefusal = z.object({ code: storedText, message: storedText });
+
+const replyDestination = z.object({
+  messageId: storedText.nullable(),
+  messagesSeen: z.int(),
+  to: storedText.nullable(),
+  from: storedText.nullable(),
+  others: z.int(),
+  subject: storedText,
+  senderEmail: storedText.nullable(),
+  senderName: storedText.nullable(),
+  fingerprint: writtenId,
+});
+
+export type SupportReplyDestination = z.infer<typeof replyDestination>;
+
+export const supportReplyDeskAnswer = z.discriminatedUnion("enabled", [
+  z.object({ enabled: z.literal(false) }),
+  z.object({
+    enabled: z.literal(true),
+    target: replyDestination.extend({ problem: replyRefusal.nullable() }),
+    draft: z
+      .object({
+        id: writtenId,
+        revision: z.int(),
+        answersMessageId: storedText.nullable(),
+        messagesSeen: z.int(),
+        body: z.json(),
+        withSignature: z.boolean(),
+        updatedAt: storedText,
+      })
+      .nullable(),
+  }),
+]);
+
+export type SupportReplyDesk = z.infer<typeof supportReplyDeskAnswer>;
+
+export const supportReplyDraftAnswer = z.object({
+  draft: z.object({ id: writtenId, revision: z.int(), updatedAt: storedText }),
+  review: z.discriminatedUnion("ready", [
+    z.object({
+      ready: z.literal(true),
+      digest: writtenId,
+      target: replyDestination,
+      html: storedText,
+      hasFields: z.boolean(),
+      changed: z.boolean(),
+    }),
+    z.object({ ready: z.literal(false), problem: replyRefusal }),
+  ]),
+});
+
+export type SupportReplyReview = z.infer<
+  typeof supportReplyDraftAnswer
+>["review"];
 
 export const supportLabelWriteAnswer = z.object({ label: labelRow });
 

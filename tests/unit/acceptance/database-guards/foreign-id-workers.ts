@@ -2113,6 +2113,7 @@ function plainWorkerScalar(routine: Routine, parameter: Parameter) {
       "inbound_email_record_attachments.status": "available",
       "inbound_email_record_body.status": "available",
       "inbound_email_record_dispatch_body.status": "available",
+      "inbound_email_record_dispatch_reply_body.status": "available",
       "inbound_email_review_dispatch.reason": "no_route",
       "inbound_email_route_dispatch.from_address": "sweep@example.test",
       "inbound_email_route_to_support_hub.from_address": "sweep@example.test",
@@ -3078,6 +3079,23 @@ const setupEnsureRoutingReview: WorkerRoutineSetup = async (db) => {
   await db.query("DELETE FROM public.support_inbound_routing_reviews");
 };
 
+const setupAnsweredInbox: WorkerRoutineSetup = async (db, organizations) => {
+  const messageId = "<sweep-answered-message@example.test>";
+
+  for (const organization of [organizations.north, organizations.south]) {
+    await db.query(
+      `UPDATE public.support_messages
+          SET email_headers = jsonb_build_object('messageId', $2::text)
+        WHERE id = $1`,
+      [idOf(organization, "public.support_messages"), messageId],
+    );
+    await db.query(
+      "UPDATE public.email_inbound_messages SET in_reply_to_header = $2 WHERE id = $1",
+      [idOf(organization, "public.email_inbound_messages"), messageId],
+    );
+  }
+};
+
 const setupReleaseInboundDispatch: WorkerRoutineSetup = async (
   db,
   organizations,
@@ -3947,8 +3965,11 @@ const WORKER_CALL_SETUP = new Map<string, WorkerRoutineSetup>(
         "UPDATE public.imports_migration_uploads SET state = 'clean' WHERE state = 'waiting'",
       );
     },
+    "public.inbound_email_answered_inbox": setupAnsweredInbox,
     "public.inbound_email_ensure_routing_review": setupEnsureRoutingReview,
     "public.inbound_email_record_dispatch_body": setupReleaseInboundDispatch,
+    "public.inbound_email_record_dispatch_reply_body":
+      setupReleaseInboundDispatch,
     "public.inbound_email_record_routing_failure": setupRecordRoutingFailure,
     "public.inbound_email_release_dispatch": setupReleaseInboundDispatch,
     "public.inbound_email_review_dispatch": setupReviewInboundDispatch,
@@ -4072,9 +4093,12 @@ const WORKER_CALL_SETUP = new Map<string, WorkerRoutineSetup>(
         );
       }
     },
+    "tenant_guard.inbound_email_answered_inbox": setupAnsweredInbox,
     "tenant_guard.inbound_email_ensure_routing_review":
       setupEnsureRoutingReview,
     "tenant_guard.inbound_email_record_dispatch_body":
+      setupReleaseInboundDispatch,
+    "tenant_guard.inbound_email_record_dispatch_reply_body":
       setupReleaseInboundDispatch,
     "tenant_guard.inbound_email_record_routing_failure":
       setupRecordRoutingFailure,

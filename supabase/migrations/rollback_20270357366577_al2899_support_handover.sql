@@ -9,6 +9,10 @@ LOCK TABLE private.sealed_care_receivers, private.sealed_care_intakes, public.em
 
 DO $$
 BEGIN
+  IF pg_catalog.to_regprocedure('private.follow_sealed_reply()') IS NOT NULL THEN
+    RAISE EXCEPTION 'al2899: roll back 20270357366768 first' USING ERRCODE = '55000';
+  END IF;
+
   IF pg_catalog.row_security_active('public.email_inbound_messages'::regclass)
      OR EXISTS (SELECT 1 FROM public.email_inbound_messages WHERE withdrawn_at IS NOT NULL) THEN
     RAISE EXCEPTION 'Withdrawn mail cannot be returned to ordinary routing'

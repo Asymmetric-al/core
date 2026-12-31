@@ -50,6 +50,14 @@ export const SEND_FUNCTIONS: readonly SendFunction[] = [
     symbol: "deliverFrozenMail",
   },
   {
+    file: "packages/api/src/email/frozen-mail-schedule.ts",
+    symbol: "retryFrozenMail",
+  },
+  {
+    file: "packages/api/src/email/sender-secrets.ts",
+    symbol: "deliverFrozenMailNow",
+  },
+  {
     file: "packages/api/src/identity/auth-mail-store.ts",
     symbol: "deliverAuthMail",
   },
@@ -514,6 +522,22 @@ export const MESSAGE_CENSUS_ROWS: readonly CensusRow[] = [
         symbol: "sendSupportReply",
       },
       {
+        file: "packages/api/src/admin/support-hub/reply-mail.ts",
+        symbol: "sendPreparedReply",
+      },
+      {
+        file: "packages/api/src/admin/support-hub/reply-mail-ports.ts",
+        symbol: "replyMailPorts",
+      },
+      {
+        file: "supabase/migrations/20270357366768_al1743_support_reply.sql",
+        symbol: "tenant_guard.support_admit_reply",
+      },
+      {
+        file: "supabase/migrations/20270357366768_al1743_support_reply.sql",
+        symbol: "private.end_replies_before_handover",
+      },
+      {
         file: "packages/api/src/admin/support-hub/adapter/supabase.ts",
         symbol: "commandMessageRowSchema",
       },
@@ -656,6 +680,18 @@ export const MESSAGE_CENSUS_ROWS: readonly CensusRow[] = [
       {
         file: "packages/api/src/email/frozen-mail.ts",
         symbol: "deliverFrozenMail",
+      },
+      {
+        file: "packages/api/src/email/frozen-mail-schedule.ts",
+        symbol: "retryFrozenMail",
+      },
+      {
+        file: "packages/api/src/email/sender-secrets.ts",
+        symbol: "frozenMailDependencies",
+      },
+      {
+        file: "packages/api/src/email/sender-secrets.ts",
+        symbol: "deliverFrozenMailNow",
       },
     ],
     owner: "Email",

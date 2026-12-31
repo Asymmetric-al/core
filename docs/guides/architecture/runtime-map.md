@@ -348,6 +348,7 @@ a 4,000,000-byte file and at most 65,536 more bytes for multipart framing.
 | admin      | `/api/admin/support/conversations`                             | Node.js (no `runtime` segment export) | Support hub adapter                                                         |
 | admin      | `/api/admin/support/conversations/[id]`                        | Node.js (no `runtime` segment export) | Support hub adapter                                                         |
 | admin      | `/api/admin/support/conversations/[id]/assign`                 | Node.js (no `runtime` segment export) | Support hub adapter                                                         |
+| admin      | `/api/admin/support/conversations/[id]/email-reply`            | Node.js (no `runtime` segment export) | Support hub adapter                                                         |
 | admin      | `/api/admin/support/conversations/[id]/labels`                 | Node.js (no `runtime` segment export) | Support hub adapter                                                         |
 | admin      | `/api/admin/support/conversations/[id]/messages`               | Node.js (no `runtime` segment export) | Support hub adapter                                                         |
 | admin      | `/api/admin/support/conversations/[id]/notes`                  | Node.js (no `runtime` segment export) | Support hub adapter                                                         |

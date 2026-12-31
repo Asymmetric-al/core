@@ -155,7 +155,11 @@ guarded functions are in `20270357366577_al2899_support_handover.sql`;
   starts a new conversation in the selected inbox. If the address itself is
   unclear, Support can review it.
 - **Closing** is refused while a new reply waits to be read.
-- **Support replies** that Support only stored are marked: nothing shows that
-  they reached the sender.
+- **Replies on their way:** a reply by email that still waits ends with the
+  handover, so nothing leaves Support afterwards. If its call to the mail
+  provider had begun, the sealed copy follows what the provider answers
+  (`20270357366768`).
+- **Support replies** that were not sent, or came back, are marked: nothing
+  shows that they reached the sender.
 - **Files** are not carried over: Core keeps only their names and sizes. The
   conversation page says so.

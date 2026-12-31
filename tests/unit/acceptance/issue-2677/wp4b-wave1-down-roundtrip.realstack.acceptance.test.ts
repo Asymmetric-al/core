@@ -97,6 +97,7 @@ const LATER_SUPPORT_MIGRATIONS = [
   "20270357366743_al2576_suspended_organization.sql",
   "20270357366744_al2576_resume.sql",
   "20270357366745_al2580_rename_import.sql",
+  "20270357366768_al1743_support_reply.sql",
 ];
 
 async function rollBackLaterSupport(db: Client) {
@@ -559,6 +560,7 @@ describe.skipIf(!ADMIN_URL)(
            pg_catalog.to_regprocedure('public.support_move_conversation(uuid,text,text,text,boolean,text)') IS NOT NULL AS move_api_ok,
            pg_catalog.to_regprocedure('tenant_guard.inbound_email_dispatch_state(uuid,uuid,uuid)') IS NOT NULL AS dispatch_ok,
            pg_catalog.to_regprocedure('public.admin_inbound_processing_issues(uuid,uuid)') IS NOT NULL AS issues_ok,
+           pg_catalog.to_regprocedure('public.support_admit_reply(uuid,text,uuid,integer,text,jsonb,jsonb)') IS NOT NULL AS reply_ok,
            pg_catalog.to_regprocedure('public.support_retry_inbound_body(uuid,uuid,uuid)') IS NOT NULL AS retry_ok`,
       );
 
@@ -571,6 +573,7 @@ describe.skipIf(!ADMIN_URL)(
         dispatch_ok: true,
         issues_ok: true,
         retry_ok: true,
+        reply_ok: true,
       });
     });
   },

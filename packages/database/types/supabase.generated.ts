@@ -4483,6 +4483,7 @@ export type Database = {
           received_via_connection: boolean;
           references_headers: string[];
           reply_kind: string | null;
+          reply_to_addresses: string[] | null;
           resend_email_id: string;
           routing_failure_dispatch_id: string | null;
           subject: string | null;
@@ -4519,6 +4520,7 @@ export type Database = {
           received_via_connection?: boolean;
           references_headers?: string[];
           reply_kind?: string | null;
+          reply_to_addresses?: string[] | null;
           resend_email_id: string;
           routing_failure_dispatch_id?: string | null;
           subject?: string | null;
@@ -4554,6 +4556,7 @@ export type Database = {
           received_via_connection?: boolean;
           references_headers?: string[];
           reply_kind?: string | null;
+          reply_to_addresses?: string[] | null;
           resend_email_id?: string;
           routing_failure_dispatch_id?: string | null;
           subject?: string | null;
@@ -23043,6 +23046,13 @@ export type Database = {
         Returns: Json;
       };
       imports_switches: { Args: { p_tenant_id: string }; Returns: Json };
+      inbound_email_answered_inbox: {
+        Args: {
+          p_expected_tenant_id: string;
+          p_inbound_email_id: string | null;
+        };
+        Returns: string;
+      };
       inbound_email_dispatch_state: {
         Args: {
           p_dispatch_request_id: string | null;
@@ -23108,6 +23118,31 @@ export type Database = {
           p_parsed_text: string | null;
           p_references_headers: string[] | null;
           p_status: string | null;
+        };
+        Returns: Json;
+      };
+      inbound_email_record_dispatch_reply_body: {
+        Args: {
+          p_attempts: number | null;
+          p_dispatch_request_id: string | null;
+          p_error: string | null;
+          p_expected_tenant_id: string;
+          p_in_reply_to_header: string | null;
+          p_inbound_email_id: string | null;
+          p_message_id_header: string | null;
+          p_parsed_html: string | null;
+          p_parsed_text: string | null;
+          p_references_headers: string[] | null;
+          p_reply_to: string[] | null;
+          p_status: string | null;
+        };
+        Returns: Json;
+      };
+      inbound_email_record_reply_to: {
+        Args: {
+          p_expected_tenant_id: string;
+          p_inbound_email_id: string | null;
+          p_reply_to: string[] | null;
         };
         Returns: Json;
       };
@@ -28503,6 +28538,18 @@ export type Database = {
         };
         Returns: Json;
       };
+      support_admit_reply: {
+        Args: {
+          p_conversation_id: string | null;
+          p_draft_id: string | null;
+          p_frozen: Json | null;
+          p_message: Json | null;
+          p_reviewed_sha256: string | null;
+          p_revision: number | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
       support_bulk_move_conversations: {
         Args: {
           p_confirm_resolved?: boolean | null;
@@ -28577,6 +28624,20 @@ export type Database = {
             };
             Returns: Json;
           };
+      support_prepare_reply: {
+        Args: {
+          p_conversation_id: string | null;
+          p_draft_id: string | null;
+          p_reviewed_sha256: string | null;
+          p_revision: number | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
+      support_reply_desk: {
+        Args: { p_conversation_id: string | null; p_tenant_id: string };
+        Returns: Json;
+      };
       support_request_inbound_retry: {
         Args: {
           p_inbound_email_id: string | null;
@@ -28625,6 +28686,19 @@ export type Database = {
           p_match_value: string | null;
           p_scope: string | null;
           p_tenant_id: string;
+        };
+        Returns: Json;
+      };
+      support_save_reply_draft: {
+        Args: {
+          p_answers_message_id: string | null;
+          p_body: Json | null;
+          p_conversation_id: string | null;
+          p_draft_id: string | null;
+          p_messages_seen: number | null;
+          p_revision: number | null;
+          p_tenant_id: string;
+          p_with_signature: boolean | null;
         };
         Returns: Json;
       };

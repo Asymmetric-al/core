@@ -1,0 +1,19 @@
+{
+  "reasons": [
+    "AL-1743 (20270357366768): a Support reply is prepared and taken for sending by commands of the guard, and the mail gateway asks its source again before each call. private.mail_source_support_reply, private.support_reply_answer, private.support_reply_author, private.support_reply_ready, private.support_reply_refused, private.support_reply_target, private.support_response_address and private.support_return_address are postgres-owned invokers: they run with the guard's rights, on tables it already reads and on private.support_reply_drafts and private.support_reply_sends. private.mail_return_address_proved is a postgres-owned SECURITY DEFINER function with an empty search path, because one address may come back to one organization only, and the guard cannot see the mail settings of another. It refuses any organization but the entered one and answers true or false. private.mail_only_address is one too, because the guard may not call the function that compares addresses. It takes a text, reads no row and answers the one address in it. private.hold_support_reply_author is one too, because the guard may not lock a membership, a login's link or a person's record. It refuses any organization but the entered one, locks the rows behind one writer until the transaction ends, and answers why they may not write, or nothing. private.end_replies_before_handover is a postgres-owned SECURITY DEFINER function with an empty search path, because the guard may not change a mail record. It refuses any organization but the entered one, and ends the waiting replies of the one conversation that is handed to Member Care."
+  ],
+  "entries": [
+    "private.end_replies_before_handover(uuid,text) EXECUTE",
+    "private.hold_support_reply_author(uuid,uuid) EXECUTE",
+    "private.mail_only_address(text) EXECUTE",
+    "private.mail_return_address_proved(uuid,text) EXECUTE",
+    "private.mail_source_support_reply(uuid,uuid,uuid) EXECUTE",
+    "private.support_reply_answer(uuid,uuid) EXECUTE",
+    "private.support_reply_author(uuid,uuid) EXECUTE",
+    "private.support_reply_ready(uuid,uuid,text,uuid,integer,text) EXECUTE",
+    "private.support_reply_refused(text) EXECUTE",
+    "private.support_reply_target(uuid,text) EXECUTE",
+    "private.support_response_address(uuid,uuid) EXECUTE",
+    "private.support_return_address(uuid,text) EXECUTE"
+  ]
+}

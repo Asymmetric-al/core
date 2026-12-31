@@ -691,6 +691,14 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
       conversation_id: `${marker}-before-handover`,
       intake_id: null,
     }),
+    "private.support_reply_drafts": ({ marker, staff: actor }) => ({
+      user_id: actor.user,
+      body: JSON.stringify({ type: "doc", note: `${marker} draft` }),
+    }),
+    "private.support_reply_sends": ({ staff: actor }) => ({
+      user_id: actor.user,
+      reopened_at: null,
+    }),
     "private.posted_refund_reservations": () => ({ state: "released" }),
     "private.field_support_participant_ends": () => ({
       ends_at: "2026-02-01T00:00:00Z",

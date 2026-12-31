@@ -64,8 +64,8 @@ function IntakeMessage({ message }: { message: SealedCareIntakeMessage }) {
       )}
       {message.was_sent === false ? (
         <p className="text-muted-foreground">
-          Nothing shows that this reply reached the sender. Support stored it,
-          but there is no record that it was sent by email.
+          Nothing shows that this reply reached the sender. It may not have been
+          sent, or it may have come back.
         </p>
       ) : null}
       {files === null ? null : (

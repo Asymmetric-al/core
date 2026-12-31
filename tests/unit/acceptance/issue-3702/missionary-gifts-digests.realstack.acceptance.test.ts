@@ -215,6 +215,9 @@ const TOUCHES_ANOTHER_DIGEST = new Set([
   "start_data_import_upload",
   "start_domain_verification",
   "start_import_dry_run",
+  "support_admit_reply",
+  "support_prepare_reply",
+  "support_reply_desk",
   "update_organization_fund",
   "withdraw_bank_statement",
 ]);

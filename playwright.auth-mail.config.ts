@@ -145,6 +145,9 @@ function binding(app: string): ServerBinding {
       ...env,
       OPERATIONS_NAMES: `localhost:${ADMIN_PORT}`,
       UNSCANNED_FILE_UPLOADS_ENABLED: "true",
+      SUPPORT_REPLY_SENDING_ENABLED: "true",
+      RESEND_API_KEY: "re_fixture_not_a_key",
+      RESEND_WEBHOOK_SECRET: process.env.AUTH_MAIL_RESEND_WEBHOOK_SECRET,
       AUTH_MAIL_ADMIN_LOG_FILE: adminServerLogFile(),
     }),
   };
@@ -175,6 +178,7 @@ export default defineConfig({
     "**/auth-crm-reads.spec.ts",
     "**/auth-member-care.spec.ts",
     "**/auth-sealed-care.spec.ts",
+    "**/auth-support-reply.spec.ts",
     "**/auth-worker-record.spec.ts",
     "**/auth-accounting-doorway.spec.ts",
     "**/auth-agents-settings.spec.ts",

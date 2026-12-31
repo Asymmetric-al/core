@@ -370,7 +370,18 @@
       "closure": "open",
       "commit": null,
       "evidence": "specified",
-      "places": []
+      "places": [
+        {
+          "file": "packages/api/src/admin/support-hub/reply-mail-ports.ts",
+          "symbol": "replyMailPorts",
+          "kinds": ["gateway"]
+        },
+        {
+          "file": "supabase/migrations/20270357366768_al1743_support_reply.sql",
+          "symbol": "private.end_replies_before_handover",
+          "kinds": ["table-writer"]
+        }
+      ]
     },
     {
       "id": "RUN-021",
@@ -505,6 +516,11 @@
       "evidence": "specified",
       "places": [
         {
+          "file": "packages/api/src/email/frozen-mail-schedule.ts",
+          "symbol": "retryFrozenMail",
+          "kinds": ["gateway"]
+        },
+        {
           "file": "packages/api/src/email/frozen-mail.ts",
           "symbol": "deliverFrozenMail",
           "kinds": ["gateway"]
@@ -518,6 +534,16 @@
           "file": "packages/api/src/email/gateway-core.ts",
           "symbol": "deliverMail",
           "kinds": ["gateway", "provider"]
+        },
+        {
+          "file": "packages/api/src/email/sender-secrets.ts",
+          "symbol": "deliverFrozenMailNow",
+          "kinds": ["gateway"]
+        },
+        {
+          "file": "packages/api/src/email/sender-secrets.ts",
+          "symbol": "frozenMailDependencies",
+          "kinds": ["provider"]
         }
       ]
     },

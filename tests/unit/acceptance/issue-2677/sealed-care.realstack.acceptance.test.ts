@@ -50,6 +50,8 @@ const LATER_SUPPORT = [
 
 const CASE_FILES = "20270357366686_al2899_case_files.sql";
 
+const REPLIES = "20270357366768_al1743_support_reply.sql";
+
 const TABLES = [
   "sealed_care_cases",
   "sealed_care_emergencies",
@@ -1349,6 +1351,9 @@ describe.skipIf(!ADMIN_URL)(
 
       try {
         await db.query(
+          migrationBody(`supabase/migrations/rollback_${REPLIES}`),
+        );
+        await db.query(
           migrationBody(`supabase/migrations/rollback_${CASE_FILES}`),
         );
         await db.query(laterWorkflowReaders.back);
@@ -1380,6 +1385,7 @@ describe.skipIf(!ADMIN_URL)(
 
         await db.query(laterWorkflowReaders.forward);
         await db.query(migrationBody(`supabase/migrations/${CASE_FILES}`));
+        await db.query(migrationBody(`supabase/migrations/${REPLIES}`));
         await startCaseWithCounselor();
       } finally {
         await db.query("rollback");
