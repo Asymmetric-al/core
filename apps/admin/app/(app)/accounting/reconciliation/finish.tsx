@@ -155,7 +155,11 @@ export function Finish({ shown }: { shown: Reconciliation }) {
         list="books"
         itemsOf={bookItems}
         title="In your books, not at the bank yet"
-        description="Deposits on the way and payments not cashed by the last day. They wait for a later statement."
+        description={
+          isWorking
+            ? "Deposits on the way and payments not cashed by the last day. They wait for a later statement."
+            : "Deposits on the way and payments not cashed by the last day, which wait for a later statement. Entries added since it was finished can appear here, and moves between Funds cancel out."
+        }
         empty="Nothing: the bank has everything your books have."
         filters={STILL_OPEN}
         keyOf={bookKey}

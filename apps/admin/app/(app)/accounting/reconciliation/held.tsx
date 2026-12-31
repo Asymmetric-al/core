@@ -6,6 +6,7 @@ import { useId, useState } from "react";
 import type { ReactNode } from "react";
 
 import { runDetached } from "../../_lib/route-guards";
+import { inDollars } from "../amounts";
 import { Day, Moment } from "../moment";
 import { ReadingFailed } from "../reading-failed";
 import { FromBooksToStatement, FundShares } from "./figures";
@@ -77,6 +78,89 @@ function HeldList<Item>({
   );
 }
 
+function OpeningHeld({
+  figures,
+  items,
+}: {
+  figures: FinishedReconciliation["figures"];
+  items: FinishedReconciliation["openingList"];
+}) {
+  const titleId = useId();
+  const baseId = useId();
+
+  if (items.length === 0) {
+    return null;
+  }
+
+  const total = figures.beforeCents + figures.openingItemsCents;
+
+  return (
+    <section aria-labelledby={titleId} className="flex flex-col gap-3">
+      <div className="flex flex-col gap-1">
+        <h4 id={titleId} className="font-medium">
+          When your books began
+        </h4>
+        <p className="text-muted-foreground">
+          Your books began on <Day on={figures.startsOn} /> with{" "}
+          {inDollars(figures.openingBookCents)} in this account. The bank’s
+          balance at the end of the day before was{" "}
+          {inDollars(figures.beforeCents)}.
+        </p>
+      </div>
+      <ul
+        aria-label="Items still open when your books began"
+        className="flex flex-col divide-y divide-border"
+      >
+        {items.map((item, index) => {
+          const itemId = `${baseId}-${item.openItemId}`;
+
+          return (
+            <li key={item.openItemId} className="flex flex-col gap-3 py-4">
+              <h5 id={itemId} className="font-medium">
+                Item {index + 1}
+              </h5>
+              <dl
+                aria-labelledby={itemId}
+                className="grid items-start gap-3 sm:grid-cols-2 lg:grid-cols-4"
+              >
+                <div className="flex flex-col gap-0.5">
+                  <dt className="text-muted-foreground">What is it?</dt>
+                  <dd>
+                    {item.amountCents > 0
+                      ? "A deposit on the way"
+                      : "A payment not cashed yet"}
+                  </dd>
+                </div>
+                <div className="flex flex-col gap-0.5">
+                  <dt className="text-muted-foreground">Date</dt>
+                  <dd>
+                    <Day on={item.date} />
+                  </dd>
+                </div>
+                <div className="flex flex-col gap-0.5">
+                  <dt className="text-muted-foreground">Reference</dt>
+                  <dd className="wrap-anywhere">{item.reference}</dd>
+                </div>
+                <div className="flex flex-col gap-0.5">
+                  <dt className="text-muted-foreground">Amount</dt>
+                  <dd className="tabular-nums">
+                    {inDollars(Math.abs(item.amountCents))}
+                  </dd>
+                </div>
+              </dl>
+            </li>
+          );
+        })}
+      </ul>
+      <p className="tabular-nums">
+        {total === figures.openingBookCents
+          ? `${inDollars(figures.beforeCents)} and the items make ${inDollars(figures.openingBookCents)}, as your books say.`
+          : `${inDollars(figures.beforeCents)} and the items make ${inDollars(total)}. Your books say ${inDollars(figures.openingBookCents)}, so ${inDollars(Math.abs(total - figures.openingBookCents))} isn’t explained yet.`}
+      </p>
+    </section>
+  );
+}
+
 export function Held(place: Place) {
   const { data, error, refetch } = useFinished(
     place.reconciliationId,
@@ -97,8 +181,14 @@ export function Held(place: Place) {
     );
   }
 
-  const { figures, recordedAt, recordedByName, openTotal, matchesTotal } =
-    data.found;
+  const {
+    figures,
+    recordedAt,
+    recordedByName,
+    openingList,
+    openTotal,
+    matchesTotal,
+  } = data.found;
 
   return (
     <div className="flex flex-col gap-6 rounded-lg border border-border p-4 text-sm">
@@ -110,6 +200,7 @@ export function Held(place: Place) {
       </p>
       <FromBooksToStatement figures={figures} />
       <FundShares figures={figures} />
+      <OpeningHeld figures={figures} items={openingList} />
       <HeldList
         place={place}
         title="Not at the bank yet"

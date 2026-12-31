@@ -18,6 +18,7 @@ import {
   FIGURES,
   FINISHED,
   GIFT,
+  HELD,
   LEDGER,
   LINES,
   MATCH,
@@ -649,6 +650,89 @@ describe("AL-3702: finishing and reopening a reconciliation", () => {
     expect(
       view.getByText(/No longer there: .*Money out \$15\.00 · Monthly fee/u),
     ).toBeTruthy();
+  });
+
+  it("explains on a finished statement that entries added since then can appear and Fund moves cancel out", async () => {
+    const working = await work("finish", "Finish this reconciliation");
+    expect(
+      working.getByText(
+        "Deposits on the way and payments not cashed by the last day. They wait for a later statement.",
+      ),
+    ).toBeTruthy();
+    expect(working.queryByText(/Entries added since/u)).toBeNull();
+    cleanup();
+
+    answers.one = one({}, FINISHED);
+    const done = await work("finish", "This one is finished");
+    expect(
+      done.getByText(
+        /Entries added since it was finished can appear here, and moves between Funds cancel out\./u,
+      ),
+    ).toBeTruthy();
+  });
+
+  it("shows the opening items of a finished statement to someone who may only look, and keeps Fund names masked", async () => {
+    answers.one = one({ mayWork: false }, FINISHED);
+    answers.held = json({
+      state: "found",
+      found: {
+        ...HELD,
+        figures: {
+          ...HELD.figures,
+          openingBookCents: 1_035_000,
+          openingItemsCents: -15_000,
+        },
+        openingList: [
+          ...HELD.openingList,
+          {
+            openItemId: "33333333-0000-4000-8000-000000000002",
+            date: "2026-01-30",
+            reference: "Deposit 101",
+            amountCents: 5000,
+          },
+        ],
+      },
+    });
+    const view = await work("finish", "This one is finished");
+    expect(view.queryByRole("button", { name: "Reopen" })).toBeNull();
+    click(view, "Show what it said");
+    await view.findByText(/As it was when it was finished/u);
+    expect(
+      view.getByRole("heading", { name: "When your books began" }),
+    ).toBeTruthy();
+
+    const list = within(
+      view.getByRole("list", {
+        name: "Items still open when your books began",
+      }),
+    );
+
+    expect(list.getByText("A payment not cashed yet")).toBeTruthy();
+    expect(list.getByText("Check 502")).toBeTruthy();
+    expect(list.getByText("$200.00")).toBeTruthy();
+    expect(list.getByText("A deposit on the way")).toBeTruthy();
+    expect(list.getByText("Deposit 101")).toBeTruthy();
+    expect(list.getByText("$50.00")).toBeTruthy();
+    expect(
+      view.getByText(
+        /\$10,500\.00 and the items make \$10,350\.00, as your books say\./u,
+      ),
+    ).toBeTruthy();
+    expect(view.getAllByText("A missionary’s fund")).toHaveLength(3);
+  });
+
+  it("hides the opening items of a finished statement when there are none", async () => {
+    answers.one = one({ mayWork: false }, FINISHED);
+    answers.held = json({
+      state: "found",
+      found: { ...HELD, openingList: [] },
+    });
+    const view = await work("finish", "This one is finished");
+    click(view, "Show what it said");
+    await view.findByText(/As it was when it was finished/u);
+    expect(
+      view.queryByRole("heading", { name: "When your books began" }),
+    ).toBeNull();
   });
 
   it("says when it isn’t there", async () => {

@@ -508,9 +508,12 @@ describe.skipIf(!ADMIN_URL)("AL-3702: the rules of a reconciliation", () => {
       await atDesk(async (books) => {
         const { org } = books;
 
-        const tomorrow = new Date(Date.now() + 172_800_000)
-          .toISOString()
-          .slice(0, 10);
+        const today = new Date(
+          `${readText((await overview(db, org)).today)}T00:00:00Z`,
+        );
+
+        today.setUTCDate(today.getUTCDate() + 1);
+        const tomorrow = today.toISOString().slice(0, 10);
 
         for (const [date, reason] of [
           [day(-5, 28), "end_date_too_early"],
@@ -2332,6 +2335,11 @@ describe.skipIf(!ADMIN_URL)("AL-3702: the rules of a reconciliation", () => {
           "withdraw_bank_statement",
           withdrawing(org, second.statement),
         );
+        await expect(answerFor(books, -4)).resolves.toEqual({
+          status: "reconciled",
+          end_date: lastDay(-4),
+          id: first.id,
+        });
         await expect(
           settle(db, org, second.id, "reopen"),
         ).resolves.toMatchObject(APPLIED);
