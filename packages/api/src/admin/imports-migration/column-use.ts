@@ -4,7 +4,8 @@ import { isNo, isYes } from "./column-labels";
 import { templateKey } from "./column-matcher";
 import { PEOPLE_FIELD_KINDS } from "./import-owners";
 import type { PeopleField, PeopleFieldKind } from "./import-owners";
-import type { ImportColumn } from "./import-records";
+import type { FileRestrictions } from "./import-file-records";
+import type { ImportColumn, ImportMapping } from "./import-records";
 
 const ADDRESS_KINDS: ReadonlySet<PeopleFieldKind> = new Set([
   "address",
@@ -105,6 +106,74 @@ export function restrictionFor(
   return column.field !== null && keys.has(column.field)
     ? column.field
     : undefined;
+}
+
+export function hiddenColumns(
+  columns: readonly ImportColumn[],
+  fields: readonly UsedField[],
+  locked: ReadonlySet<string>,
+): ReadonlySet<number> {
+  const restrictions = restrictionKeys(fields);
+
+  return new Set(
+    columns.flatMap((column) => {
+      const restriction = restrictionFor(column, restrictions);
+
+      return restriction !== undefined &&
+        (!restrictions.has(restriction) || locked.has(restriction))
+        ? [column.column]
+        : [];
+    }),
+  );
+}
+
+export interface ShownReading {
+  readonly separator: string | null;
+  readonly sheet: number | null;
+  readonly columnsNamed: (heading: string) => readonly number[];
+}
+
+const readingOf = (mapping: ImportMapping | null): ShownReading => ({
+  separator: mapping?.separator ?? null,
+  sheet: mapping?.sheet?.ordinal ?? null,
+  columnsNamed: (heading) =>
+    mapping?.columns.flatMap(({ column, header }) =>
+      templateKey(header) === heading ? [column] : [],
+    ) ?? [],
+});
+
+export function fileVisibility(
+  mapping: ImportMapping | null,
+  history: FileRestrictions,
+  fields: readonly UsedField[],
+  locked: ReadonlySet<string>,
+  shown = readingOf(mapping),
+) {
+  const keys = restrictionKeys(fields);
+  const columns = mapping?.columns ?? [];
+  const own = hiddenColumns(columns, fields, locked);
+  const { separator, sheet } = readingOf(mapping);
+
+  const closed = [
+    ...history.filter(({ field }) => !keys.has(field) || locked.has(field)),
+    ...columns.flatMap(({ column, header }) =>
+      own.has(column) ? [{ column, header, separator, sheet }] : [],
+    ),
+  ];
+
+  const all = closed.some((prior) => prior.separator !== shown.separator);
+
+  const hidden = new Set(
+    all
+      ? columns.map(({ column }) => column)
+      : closed.flatMap((prior) =>
+          prior.sheet === shown.sheet
+            ? [prior.column]
+            : shown.columnsNamed(templateKey(prior.header)),
+        ),
+  );
+
+  return { all, hidden };
 }
 
 export const detailOf = ({ key, kind, partOf }: UsedField): string =>

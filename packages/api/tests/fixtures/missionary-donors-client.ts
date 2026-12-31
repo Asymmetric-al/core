@@ -120,7 +120,10 @@ function parsePostgrestOperations(
   const range = parseRange(url, headers);
 
   if (url.searchParams.has("select")) {
-    operations.push({ method: "select" });
+    operations.push({
+      method: "select",
+      value: url.searchParams.get("select"),
+    });
   }
 
   const orderParam = url.searchParams.get("order");
@@ -215,6 +218,13 @@ export function createDonorListClient(
 
       if (name === "missionary_own_workspace_record") {
         return Response.json({ id: missionaryProfileId });
+      }
+
+      if (name === "missionary_partner_kinds") {
+        return respondWithResult(
+          results.kinds ?? { data: [], error: null },
+          range,
+        );
       }
 
       if (name === "missionary_supporters") {

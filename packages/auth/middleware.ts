@@ -129,6 +129,7 @@ export interface AuthMiddlewareOptions {
   allowApi?: boolean;
   resolveUserRole?: (args: UserRoleLookup) => Promise<RoleSnapshot | null>;
   tenantAddress?: boolean;
+  organizationChoicePaths?: readonly string[];
   webStudio?: {
     readCookie: (value: string | undefined) => Promise<WebStudioCookieState>;
   };
@@ -1326,7 +1327,8 @@ export function createAuthMiddleware(options: AuthMiddlewareOptions = {}) {
       user &&
       allowedRoles &&
       allowedRoles.length > 0 &&
-      !(tenantAddress && pathname === CHOOSER_PATH)
+      !(tenantAddress && pathname === CHOOSER_PATH) &&
+      !options.organizationChoicePaths?.includes(pathname)
     ) {
       const roleSnapshot = resolveUserRole
         ? await resolveUserRole(

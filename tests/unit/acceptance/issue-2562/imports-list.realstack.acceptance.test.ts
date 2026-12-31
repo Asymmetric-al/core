@@ -20,11 +20,14 @@ import {
 } from "../../../../packages/api/src/admin/imports-migration/import-list-answer";
 import { IN_MIGRATE_JOB } from "../../helpers/migrate-jobs";
 import { requiredItem } from "../../helpers/required-item";
-import { claimArgs, dataOf } from "../issue-2547/harness";
+import { age, countOf, sweeping } from "../issue-2555/sweep-world";
+import { claimArgs, dataOf, deliver } from "../issue-2547/harness";
 import { stage, toReview, turnOn } from "../issue-2557/harness";
 import type { Stage } from "../issue-2557/harness";
 import {
   confirmedImport,
+  failingOnce,
+  nextEvent,
   peopleFile,
   recordArgs,
 } from "../issue-2557/job-scenarios";
@@ -120,6 +123,49 @@ describe.skipIf(!ADMIN_URL)("#2562 the Imports list on a real database", () => {
   };
 
   describeImportsList(async () => await listRealWorld(db));
+
+  it("starts the 30 days at the finish instant across a daylight saving change", async () => {
+    const { world, seed } = await listRealWorld(db);
+
+    await db.query(
+      "update public.tenants set default_timezone = $2 where id = $1",
+      [world.A, "America/New_York"],
+    );
+    await db.query("set local time zone 'America/New_York'");
+    await seed({
+      status: "done",
+      at: "2026-02-15T15:00:00Z",
+      rows: 1,
+      added: 1,
+    });
+
+    await expect(shown(stage(world))).resolves.toMatchObject({
+      imports: [
+        { reversalDeadline: "17 Mar 2026, 11:00 Eastern Daylight Time" },
+      ],
+    });
+  });
+
+  it.each([
+    ["people_import", true],
+    ["gift_file", true],
+    ["switch_run", false],
+  ] as const)(
+    "gives a finished %s with saved rows a reversal deadline: %s",
+    async (kind, hasDeadline) => {
+      const { world, seed } = await listRealWorld(db);
+      await seed({ kind, status: "done", rows: 1, added: 1 });
+      const answer = await shown(stage(world));
+
+      if ("outcome" in answer) {
+        throw new Error(answer.code);
+      }
+
+      const listed = requiredItem(answer.imports, 0);
+      expect(listed.finishedAt).toBeTruthy();
+      expect(listed.reversalDeadline !== null).toBe(hasDeadline);
+    },
+  );
 
   it("lists one saved fill-in as Filled in, including after its rows expire", async () => {
     const world = await realWorld(db);
@@ -228,6 +274,13 @@ describe.skipIf(!ADMIN_URL)("#2562 the Imports list on a real database", () => {
       }
 
       const row = requiredItem(answer.imports, 0);
+      await expect(s.queries.readImport(s.caller(), id)).resolves.toMatchObject(
+        {
+          summary: row.outcomes,
+          finishedAt: row.finishedAt,
+          reversalDeadline: row.reversalDeadline,
+        },
+      );
 
       return {
         status: row.status.code,
@@ -241,6 +294,7 @@ describe.skipIf(!ADMIN_URL)("#2562 the Imports list on a real database", () => {
         ["added", 0],
         ["not_added", 0],
         ["kept", 1],
+        ["waiting", 4],
       ],
     });
 
@@ -260,6 +314,7 @@ describe.skipIf(!ADMIN_URL)("#2562 the Imports list on a real database", () => {
         ["not_added", 0],
         ["filled_in", 1],
         ["kept", 2],
+        ["waiting", 2],
       ],
     });
 
@@ -286,6 +341,54 @@ describe.skipIf(!ADMIN_URL)("#2562 the Imports list on a real database", () => {
         ["kept", 2],
       ],
     });
+  });
+
+  it("retains unanswered and untouched counts after the staging sweep", async () => {
+    const world = await realWorld(db);
+    await turnOn(world);
+    const s = await confirmedImport(world, peopleFile(105), 1);
+    await s.start();
+    const failed = failingOnce(world.work, "record_import_outcomes", "before");
+    await expect(
+      deliver(failed, s.job, s.box, nextEvent(s), 4),
+    ).rejects.toThrow("unexpected_failure");
+    s.answers.wrote = (identity) =>
+      identity.endsWith("/row/2") ? { outcome: "unknown" } : undefined;
+    await s.drain();
+
+    const sweeps = sweeping(db, world);
+    await sweeps.startDeleting("run_staging");
+    await age(db, s.id, 31);
+    const before = await shown(s);
+
+    if ("outcome" in before) {
+      throw new Error(before.code);
+    }
+
+    const row = requiredItem(before.imports, 0);
+    expect(row.outcomes.map(({ code, count }) => [code, count])).toEqual([
+      ["added", 99],
+      ["not_added", 0],
+      ["no_result", 1],
+      ["not_reached", 5],
+    ]);
+    expect(row.reversalDeadline).toBeTruthy();
+
+    const summary = {
+      summary: row.outcomes,
+      finishedAt: row.finishedAt,
+      reversalDeadline: row.reversalDeadline,
+    };
+
+    await expect(s.view()).resolves.toMatchObject(summary);
+    await sweeps.sweep();
+    await expect(
+      countOf(db, "public.imports_migration_staged_rows", "import_id = $1", [
+        s.id,
+      ]),
+    ).resolves.toBe(0);
+    await expect(shown(s)).resolves.toEqual(before);
+    await expect(s.view()).resolves.toMatchObject(summary);
   });
 
   it("gives a finished import the same row after its content was deleted", async () => {
@@ -498,7 +601,7 @@ describe.skipIf(!ADMIN_URL)("#2562 the Imports list on a real database", () => {
     });
   });
 
-  it("keeps the guard signed-in only and the public read closed until Phase 12", async () => {
+  it("keeps the guard and public read signed-in only", async () => {
     const { rows } = await db.query(
       `select p.oid::regprocedure::text as name, pg_get_userbyid(p.proowner) as owner, p.prosecdef as definer,
               array(select r from unnest(array['anon', 'authenticated', 'service_role']) as r
@@ -510,7 +613,7 @@ describe.skipIf(!ADMIN_URL)("#2562 the Imports list on a real database", () => {
     );
 
     expect(rows).toMatchObject([
-      { owner: "postgres", definer: false, callers: [] },
+      { owner: "postgres", definer: false, callers: ["authenticated"] },
       { owner: "tenant_guard", definer: true, callers: ["authenticated"] },
     ]);
   });

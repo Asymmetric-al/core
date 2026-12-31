@@ -4,9 +4,11 @@ import { isDeepStrictEqual } from "node:util";
 import type { FileStore } from "../stored-file-copy/store.mts";
 import type { Answer, JournalDatabase } from "./database.mts";
 import {
+  HANDOVER,
   KINDS,
   addRecord,
   findRecord,
+  matchesRecordRange,
   readGeneration,
   readHead,
   readRecords,
@@ -29,6 +31,15 @@ async function readKinds(database: JournalDatabase, { journal }: Generation) {
   if (kinds.some((held) => held.journal !== journal)) {
     throw new Error(
       "This database belongs to another journal. This is not its store, or the journal was started over after this backup.",
+    );
+  }
+
+  if (
+    kinds.length > 0 &&
+    KINDS.some((kind) => !kinds.some((held) => held.kind === kind))
+  ) {
+    throw new Error(
+      "This backup lacks coverage for all decisions. Keep it offline.",
     );
   }
 
@@ -55,6 +66,12 @@ export async function startJournal(
   await requireEmptyStore(store);
 
   const { journal, startedAt } = await database.inTransaction(async () => {
+    const existing = await database.kinds();
+
+    if (existing.length > 0 && existing.length !== KINDS.length) {
+      throw new Error("The existing journal lacks coverage. Keep it offline.");
+    }
+
     const id = await database.turnOn(randomUUID(), 1);
     const kinds = await database.kinds();
 
@@ -63,7 +80,7 @@ export async function startJournal(
       kinds.some(({ generation }) => generation !== 1)
     ) {
       throw new Error(
-        "This database already belongs to a journal. Its two tables must be empty before it can start another.",
+        "This database already belongs to a journal. Keep the existing evidence and check the store.",
       );
     }
 
@@ -73,6 +90,7 @@ export async function startJournal(
   await writeGeneration(store, { journal, generation: 1 });
   await writeHead(store, {
     writer: await database.identity(),
+    checkpoint: null,
     first: 1,
     last: 0,
     completeTo: startedAt,
@@ -114,7 +132,7 @@ export async function writeJournal(
 
   if (behind.length > 0) {
     throw new Error(
-      `This database has not applied generation ${generation.generation} of the journal for: ${behind.join(", ")}. Run replay first.`,
+      `This database has not applied generation ${generation.generation} of the journal for: ${behind.map((kind) => (kind === HANDOVER ? "restricted decisions" : kind)).join(", ")}. Run replay first.`,
     );
   }
 
@@ -125,10 +143,33 @@ export async function writeJournal(
     throw new Error(LACKS_DECISIONS);
   }
 
+  async function requireVerifiedCopy() {
+    if (
+      !(await database.verified(head, await readRecords(store, head), writer))
+    ) {
+      throw new Error(
+        "The restored copy does not match the last verified checkpoint. Keep it offline.",
+      );
+    }
+  }
+
+  if (takeOver) {
+    await requireVerifiedCopy();
+  }
+
   const completeTo = await database.now();
   await database.giveNextPositions();
   const from = Math.max(head.first, head.last);
   const records = await database.recordsAfter(from - 1);
+
+  if (
+    takeOver &&
+    records.some(
+      (record) => record.kind === HANDOVER && record.position > head.last,
+    )
+  ) {
+    throw new Error("The target changed after replay. Keep it offline.");
+  }
 
   for (const [index, record] of records.entries()) {
     if (record.position !== from + index) {
@@ -145,14 +186,34 @@ export async function writeJournal(
       ? head.first
       : Math.max(head.first, await database.firstWithin(keepDays, last));
 
-  await requireUnchanged(store, { head, generation }, "Run write again.");
+  const checkpoint = takeOver
+    ? head.checkpoint
+    : await database.inTransaction(async () => {
+        await requireUnchanged(store, { head, generation }, "Run write again.");
+        await database.confirmCheckpoint(head.checkpoint);
 
-  await writeHead(store, {
-    writer,
-    first,
-    last,
-    completeTo,
-    startedAt: head.startedAt,
+        return await database.stageCheckpoint();
+      });
+
+  await database.inTransaction(async () => {
+    if (takeOver) {
+      await database.lockSources();
+      await requireVerifiedCopy();
+    }
+
+    await requireUnchanged(store, { head, generation }, "Run write again.");
+    await writeHead(store, {
+      writer,
+      checkpoint,
+      first,
+      last,
+      completeTo,
+      startedAt: head.startedAt,
+    });
+
+    if (!takeOver) {
+      await database.confirmCheckpoint(checkpoint);
+    }
   });
 
   const removed =
@@ -168,6 +229,71 @@ export async function expectRestore(store: FileStore) {
   await writeGeneration(store, { journal, generation: next });
 
   return { generation: next, last, completeTo };
+}
+
+export async function resumeOriginal(
+  database: JournalDatabase,
+  store: FileStore,
+) {
+  const generation = await readGeneration(store);
+  const head = await readHead(store);
+  const kinds = await readKinds(database, generation);
+  const held = kinds.find(({ kind }) => kind === HANDOVER);
+
+  if (
+    (await database.identity()) !== head.writer ||
+    !held ||
+    held.generation <= 0 ||
+    held.generation >= generation.generation ||
+    kinds.some(
+      (entry) =>
+        entry.kind !== HANDOVER && entry.generation !== generation.generation,
+    )
+  ) {
+    throw new Error(
+      "Only the original writer can resume after replay settles the closures and stops. Keep restored copies offline.",
+    );
+  }
+
+  const records = await readRecords(store, head);
+  const next = { ...generation, generation: generation.generation + 1 };
+
+  await database.inTransaction(async () => {
+    await database.lockSources();
+    const storedThrough = records.at(-1)?.position ?? head.last;
+    const local = await database.recordsAfter(head.first - 1);
+    const retained = local.filter(({ position }) => position <= storedThrough);
+
+    if (
+      (await database.heldUpTo(storedThrough)) !== storedThrough ||
+      records.length !== storedThrough - head.first + 1 ||
+      !isDeepStrictEqual(
+        records,
+        retained.map((record) => ({ version: 1, ...record })),
+      )
+    ) {
+      throw new Error(LACKS_DECISIONS);
+    }
+
+    await database.requeueUnpublishedTransfers(storedThrough);
+    await database.giveNextPositions();
+
+    if (!(await database.hasOriginalCut(head))) {
+      throw new Error(
+        "Cannot confirm the original checkpoint and containment. Keep the database offline.",
+      );
+    }
+
+    await database.complete(KINDS, next.generation, null);
+    await requireUnchanged(store, { head, generation }, STILL_WRITTEN);
+
+    if (!isDeepStrictEqual(await readRecords(store, head), records)) {
+      throw new Error(STILL_WRITTEN);
+    }
+
+    await writeGeneration(store, next);
+    await requireUnchanged(store, { head, generation: next }, STILL_WRITTEN);
+  });
 }
 
 export async function replayJournal(
@@ -225,10 +351,27 @@ export async function replayJournal(
     throw new Error(`The store holds no decision at position ${unknown}.`);
   }
 
-  const outcomes = await database.inTransaction(
+  const { outcomes, verified } = await database.inTransaction(
     async () => {
       if (kinds.length === 0) {
         await database.turnOn(journal, 0);
+      }
+
+      if (kinds.length > 0 && (await database.identity()) === head.writer) {
+        const local = await database.recordsAfter(head.first - 1);
+        const numbered = new Map(local.map((item) => [item.position, item]));
+
+        for (const record of records) {
+          const held = numbered.get(record.position);
+
+          if (
+            held &&
+            record.kind !== HANDOVER &&
+            !isDeepStrictEqual(record, { version: 1, ...held })
+          ) {
+            throw new Error(LACKS_DECISIONS);
+          }
+        }
       }
 
       await database.takePositionsBack(head.first);
@@ -236,6 +379,15 @@ export async function replayJournal(
 
       for (const record of records) {
         const named = leaveOut.includes(record.position);
+
+        if (record.kind === HANDOVER) {
+          if (named) {
+            throw new Error(`Position ${record.position} can't be left out.`);
+          }
+
+          continue;
+        }
+
         const answer = await database.apply(record, named);
 
         if (named && answer !== "left_out") {
@@ -253,15 +405,6 @@ export async function replayJournal(
         }
       }
 
-      const settled = KINDS.filter(
-        (kind) =>
-          ![...found].some(
-            ([record, answer]) => record.kind === kind && answer === "waiting",
-          ),
-      );
-
-      await database.complete(settled, generation);
-
       await requireUnchanged(
         store,
         { head, generation: expected },
@@ -274,7 +417,36 @@ export async function replayJournal(
         throw new Error(`The store changed during this run. ${STILL_WRITTEN}`);
       }
 
-      return found;
+      await database.lockSources();
+      await database.confirmCheckpoint(head.checkpoint);
+      const confirmed = await database.verified(head, records);
+
+      for (const record of records) {
+        if (record.kind === HANDOVER) {
+          found.set(record, confirmed ? "held" : "waiting");
+        }
+      }
+
+      const settled = KINDS.filter(
+        (kind) =>
+          (kind !== HANDOVER || confirmed) &&
+          ![...found].some(
+            ([record, answer]) => record.kind === kind && answer === "waiting",
+          ),
+      );
+
+      await database.complete(settled, generation, await database.identity());
+      await requireUnchanged(
+        store,
+        { head, generation: expected },
+        STILL_WRITTEN,
+      );
+
+      if (!(await matchesRecordRange(store, head.first, next))) {
+        throw new Error(`The store changed during this run. ${STILL_WRITTEN}`);
+      }
+
+      return { outcomes: found, verified: confirmed };
     },
     apply ? "COMMIT" : "ROLLBACK",
   );
@@ -285,5 +457,6 @@ export async function replayJournal(
     startedAt: head.startedAt,
     older: kinds.length === 0 || kinds.some((held) => held.generation === 0),
     outcomes,
+    verified,
   };
 }

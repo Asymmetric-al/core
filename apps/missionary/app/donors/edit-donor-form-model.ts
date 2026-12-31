@@ -10,8 +10,6 @@ export const editDonorSchema = z.object({
   preferred_contact: z.enum(PREFERRED_CONTACT_VALUES).nullable(),
   location: z.string(),
   website: z.string(),
-  organization: z.string(),
-  spouse: z.string(),
   birthday: z.string(),
   anniversary: z.string(),
 });
@@ -26,8 +24,6 @@ export type EditDonorFormSource = {
   preferred_contact?: "email" | "phone" | "text" | null;
   location?: string | null;
   website?: string | null;
-  organization?: string | null;
-  spouse?: string | null;
   birthday?: string | null;
   anniversary?: string | null;
 };
@@ -43,8 +39,6 @@ export function createInitialEditDonorFormValues(
     preferred_contact: donor?.preferred_contact || null,
     location: donor?.location || "",
     website: donor?.website || "",
-    organization: donor?.organization || "",
-    spouse: donor?.spouse || "",
     birthday: donor?.birthday || "",
     anniversary: donor?.anniversary || "",
   };
@@ -91,14 +85,6 @@ export function buildEditDonorPatch(
 
   if (values.website !== initial.website) {
     patch.website = values.website;
-  }
-
-  if (values.organization !== initial.organization) {
-    patch.organization = values.organization;
-  }
-
-  if (values.spouse !== initial.spouse) {
-    patch.spouse = values.spouse;
   }
 
   if (values.birthday !== initial.birthday) {

@@ -240,3 +240,22 @@ export async function readHasLiveSiteHead(
 
   return "unreadable";
 }
+
+export async function readSitePublishResult(
+  client: PublishReadClient,
+  input: {
+    tenantId: string;
+    siteId: string;
+    requestKey: string;
+    fingerprint?: string;
+    withdrawal?: boolean;
+  },
+) {
+  return await client.rpc("read_site_publish_result", {
+    p_tenant_id: input.tenantId,
+    p_site_id: input.siteId,
+    p_request_key: input.requestKey,
+    p_request_fingerprint: input.fingerprint ?? null,
+    p_withdrawal: input.withdrawal ?? false,
+  });
+}

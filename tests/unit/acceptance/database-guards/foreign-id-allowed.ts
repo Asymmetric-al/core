@@ -187,9 +187,11 @@ const UNREACHED_BY_REASON: [string, string[]][] = [
       "authz.staff_read()",
       "public.caller_has_donor_history()",
       "public.caller_is_platform_operator()",
+      "public.check_ins_offered(uuid)",
       "public.current_user_never_staff()",
       "public.donor_own_news_opt_out()",
       "public.starting_guide_invitation_hidden(uuid)",
+      "tenant_guard.check_ins_offered(uuid)",
       "tenant_guard.starting_guide_invitation_hidden(uuid)",
     ],
   ],
@@ -217,6 +219,7 @@ const UNREACHED_BY_REASON: [string, string[]][] = [
       "authz.ministry_update_asset_ids(text, jsonb)",
       "authz.search_matches(text, text, text)",
       "authz.search_term(text)",
+      "authz.staff_party_name(text, text, text)",
       "public.worker_public_display_name(text, text, text)",
     ],
   ],
@@ -511,8 +514,8 @@ const UNREACHED_BY_REASON: [string, string[]][] = [
   [
     "Refused after finding the caller's site: the sent page family is not a real one",
     [
-      "public.request_site_publish(uuid, uuid, uuid, uuid, text, text, uuid, uuid, uuid[], uuid[], uuid, timestamp with time zone, text, text, uuid[], uuid[], text[], text[], jsonb, jsonb, timestamp with time zone)",
-      "tenant_guard.request_site_publish(uuid, uuid, uuid, uuid, text, text, uuid, uuid, uuid[], uuid[], uuid, timestamp with time zone, text, text, uuid[], uuid[], text[], text[], jsonb, jsonb, timestamp with time zone)",
+      "public.request_site_publish(uuid, uuid, uuid, uuid, text, text, uuid, uuid, uuid[], uuid[], uuid, timestamp with time zone, text, text, uuid[], uuid[], text[], text[], jsonb, jsonb, timestamp with time zone, uuid, text, uuid, uuid)",
+      "tenant_guard.request_site_publish(uuid, uuid, uuid, uuid, text, text, uuid, uuid, uuid[], uuid[], uuid, timestamp with time zone, text, text, uuid[], uuid[], text[], text[], jsonb, jsonb, timestamp with time zone, uuid, text, uuid, uuid)",
     ],
   ],
   [

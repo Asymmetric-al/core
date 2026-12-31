@@ -7,7 +7,7 @@ import {
   phase30Files,
   repositorySources,
 } from "../shared/phase-30-sources";
-import { expectRealstackStep } from "../shared/realstack-step";
+import { expectProgramSuites } from "../shared/realstack-step";
 import { migrationSources } from "../issue-2546/source-rules";
 import {
   carrierProblems,
@@ -254,7 +254,7 @@ describe("#2554 migration and CI", () => {
 
   it("runs the real-database suite in the integration job", () => {
     expect.hasAssertions();
-    expectRealstackStep("Verify tenant isolation (real stack)", [
+    expectProgramSuites([
       "tests/unit/acceptance/issue-2554/source-namespaces.realstack.acceptance.test.ts",
     ]);
   });

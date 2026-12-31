@@ -33,6 +33,7 @@ Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
 const ID = "7b1f7f0e-5a55-4f0a-9d0e-0c8b6c1f2a11";
 const REASON = "Order numbers of the bookshop";
+const SAID = { at: "2027-05-01T02:00:00Z", day: "April 30, 2027" };
 const CELL = "03/04/2019";
 const MEANWHILE = "Somebody changed these choices meanwhile.";
 
@@ -90,6 +91,8 @@ const importAt = (
 ): ImportAnswer => ({
   id: ID,
   hidden: false,
+  startedBy: "Grace Field",
+  followOnly: false,
   name: "People import",
   kind: "People import",
   status: { code: "draft", label: "Draft" },
@@ -277,7 +280,7 @@ describe("#2560 a lost answer while saving columns", () => {
     columns: columns(false, {
       notes: true,
       rules: {
-        override: { reason: REASON, yours: true, at: "2027-05-01T12:00:00Z" },
+        override: { reason: REASON, yours: true, ...SAID },
       },
     }).map((each) =>
       each.column === 2
@@ -711,7 +714,7 @@ describe("#2559 unsaved choices on the Columns step", () => {
               override: {
                 reason: REASON,
                 yours: true,
-                at: "2027-05-01T12:00:00Z",
+                ...SAID,
               },
             },
           }),
@@ -781,9 +784,11 @@ describe("#2559 Hide values while somebody chooses", () => {
       "utf-8",
     );
 
-    expect(/<ImportSteps[^>]*>/.exec(source)?.[0]).toBe(
-      "<ImportSteps importId={found.id} hidden={hidden} />",
+    expect(source.match(/<ImportSteps\b/g)).toHaveLength(1);
+    expect(source).toMatch(
+      /<ImportSteps\s+importId=\{found\.id\}\s+hidden=\{hidden\}\s+streamed=\{/,
     );
+    expect(source).not.toContain("key=");
   });
 
   it("shows no value for even one request, and gives the choices back", async () => {

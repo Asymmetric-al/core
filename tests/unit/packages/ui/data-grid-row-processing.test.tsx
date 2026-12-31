@@ -54,6 +54,25 @@ describe("DataGrid row processing", () => {
     expect(changes).toEqual(["first", "second"]);
   });
 
+  it("lets a row grow with its text when rows are not virtualized", () => {
+    render(
+      <DataGrid
+        data={rows.slice(0, 1)}
+        columns={columns}
+        config={{
+          enableSelection: false,
+          virtualization: { enabled: false, estimateSize: 76 },
+        }}
+      />,
+    );
+
+    const row = screen.getByRole("gridcell", { name: "Donor 0" }).parentElement;
+
+    expect(row?.style.height).toBe("");
+    expect(row?.style.getPropertyValue("--data-grid-row-height")).toBe("76px");
+    expect(row?.className).toContain("min-h-(--data-grid-row-height)");
+  });
+
   it("keeps every supplied row visible without pagination and searches when filters are disabled", () => {
     render(
       <DataGrid
@@ -98,5 +117,71 @@ describe("DataGrid row processing", () => {
     for (const row of rows.slice(0, 14)) {
       expect(screen.queryByText(row.name)).toBeNull();
     }
+  });
+});
+
+describe("DataGrid commit and focus", () => {
+  it("validates a draft, cancels with Escape and commits a correction exactly once on Enter", () => {
+    const changes: unknown[] = [];
+    render(
+      <DataGrid
+        data={rows.slice(0, 2)}
+        columns={[
+          {
+            id: "name",
+            header: "Name",
+            accessorKey: "name",
+            required: true,
+            validate: (value) => value !== "bad" || "Choose a different name.",
+            canEdit: (row) => row.id === "donor-0",
+          },
+        ]}
+        config={{
+          enableSelection: false,
+          enableSearch: false,
+          virtualization: { enabled: false },
+        }}
+        callbacks={{
+          onCellChange: (_index, _column, value) => {
+            changes.push(value);
+          },
+        }}
+      />,
+    );
+
+    const start = () => {
+      fireEvent.keyDown(screen.getByRole("gridcell", { name: "Donor 0" }), {
+        key: "Enter",
+      });
+
+      return screen.getByRole("textbox", { name: "Name, row 1" });
+    };
+
+    const first = start();
+    fireEvent.change(first, { target: { value: "" } });
+    fireEvent.keyDown(first, { key: "Enter" });
+    expect(screen.getByRole("alert").textContent).toMatch(/required/i);
+    fireEvent.change(first, { target: { value: "bad" } });
+    fireEvent.keyDown(first, { key: "Enter" });
+    expect(screen.getByRole("alert").textContent).toBe(
+      "Choose a different name.",
+    );
+    fireEvent.keyDown(first, { key: "Escape" });
+    expect(changes).toEqual([]);
+    expect(document.activeElement).toBe(
+      screen.getByRole("gridcell", { name: "Donor 0" }),
+    );
+    const second = start();
+    fireEvent.change(second, { target: { value: "Edited" } });
+    expect(changes).toEqual([]);
+    fireEvent.keyDown(second, { key: "Enter" });
+    expect(changes).toEqual(["Edited"]);
+    expect(document.activeElement).toBe(
+      screen.getByRole("gridcell", { name: "Edited" }),
+    );
+    fireEvent.keyDown(screen.getByRole("gridcell", { name: "Donor 1" }), {
+      key: "Enter",
+    });
+    expect(screen.queryByRole("textbox")).toBeNull();
   });
 });

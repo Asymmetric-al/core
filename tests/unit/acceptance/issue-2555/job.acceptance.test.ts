@@ -228,6 +228,7 @@ describe("#2555 the scan asks for the sweeps", () => {
 
       const { result } = await new InngestTestEngine({
         function: createDispatchRecoveryScan({
+          trimCredentials: async () => 0,
           requireClient: () => ledger([]).client,
           scan,
           recoverChunks,

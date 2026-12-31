@@ -87,7 +87,7 @@ jobs:
         if: ${{ !cancelled() && steps.seed.outcome == 'success' }}
         env:
           TENANT_GUARD_IT_ADMIN_DATABASE_URL: ${{ env.DATABASE_URL }}
-        run: bun x vitest run --no-file-parallelism tests/unit/acceptance/issue-2250/tenant-guard.realstack.acceptance.test.ts tests/unit/acceptance/issue-2256/person-anchor.realstack.acceptance.test.ts tests/unit/acceptance/issue-2260/donor-feed-preferences.realstack.acceptance.test.ts tests/unit/acceptance/issue-2258/current-user-assignments.realstack.acceptance.test.ts tests/unit/acceptance/issue-2312/public-reads.realstack.acceptance.test.ts tests/unit/acceptance/issue-2402/crm-table-preferences.realstack.acceptance.test.ts tests/unit/acceptance/database-guards/definer-tenant-scope.realstack.acceptance.test.ts tests/unit/acceptance/database-guards/foreign-id-sweep.realstack.acceptance.test.ts tests/unit/acceptance/database-guards/tenant-table-sweep.realstack.acceptance.test.ts tests/unit/acceptance/database-guards/money-receipt-intake-triggers.realstack.acceptance.test.ts tests/unit/acceptance/issue-3013/dispatch-outcome-command.realstack.acceptance.test.ts tests/unit/acceptance/issue-2546/storage-contract.realstack.acceptance.test.ts tests/unit/acceptance/issue-2547/chunk-lease.realstack.acceptance.test.ts tests/unit/acceptance/issue-2552/import-switches.realstack.acceptance.test.ts tests/unit/acceptance/issue-2553/acting-person.realstack.acceptance.test.ts tests/unit/acceptance/issue-2554/source-namespaces.realstack.acceptance.test.ts tests/unit/acceptance/issue-2557/import-records.realstack.acceptance.test.ts tests/unit/acceptance/issue-2557/import-job.realstack.acceptance.test.ts tests/unit/acceptance/issue-2561/review.realstack.acceptance.test.ts tests/unit/acceptance/issue-2570/held.realstack.acceptance.test.ts tests/unit/acceptance/issue-2559/overrides.realstack.acceptance.test.ts tests/unit/acceptance/issue-2555/sweep.realstack.acceptance.test.ts tests/unit/acceptance/issue-2555/dates.realstack.acceptance.test.ts tests/unit/acceptance/issue-2555/guard.realstack.acceptance.test.ts tests/unit/acceptance/issue-2555/races.realstack.acceptance.test.ts tests/unit/acceptance/issue-2555/runs.realstack.acceptance.test.ts tests/unit/acceptance/issue-2555/legal-hold.realstack.acceptance.test.ts tests/unit/acceptance/issue-2569/matching.realstack.acceptance.test.ts tests/unit/acceptance/issue-2569/live-matching.realstack.acceptance.test.ts tests/unit/acceptance/issue-2568/add-only.realstack.acceptance.test.ts tests/unit/acceptance/issue-2259/fire-time.realstack.acceptance.test.ts tests/unit/acceptance/issue-2558/import-files.realstack.acceptance.test.ts tests/unit/acceptance/issue-2558/file-step.realstack.acceptance.test.ts tests/unit/acceptance/issue-2564/sheets.realstack.acceptance.test.ts tests/unit/acceptance/issue-2571/confirm.realstack.acceptance.test.ts tests/unit/acceptance/issue-2571/one-heavy-job.realstack.acceptance.test.ts tests/unit/acceptance/issue-2560/rights.realstack.acceptance.test.ts tests/unit/acceptance/issue-2576/every-end.realstack.acceptance.test.ts tests/unit/acceptance/issue-2437/private-file-store.realstack.acceptance.test.ts
+        run: bun x vitest run --no-file-parallelism tests/unit/acceptance/issue-2250/tenant-guard.realstack.acceptance.test.ts tests/unit/acceptance/issue-2256/person-anchor.realstack.acceptance.test.ts tests/unit/acceptance/issue-2260/donor-feed-preferences.realstack.acceptance.test.ts tests/unit/acceptance/issue-2258/current-user-assignments.realstack.acceptance.test.ts tests/unit/acceptance/issue-2312/public-reads.realstack.acceptance.test.ts tests/unit/acceptance/issue-2402/crm-table-preferences.realstack.acceptance.test.ts tests/unit/acceptance/database-guards/definer-tenant-scope.realstack.acceptance.test.ts tests/unit/acceptance/database-guards/foreign-id-sweep.realstack.acceptance.test.ts tests/unit/acceptance/database-guards/tenant-table-sweep.realstack.acceptance.test.ts tests/unit/acceptance/database-guards/money-receipt-intake-triggers.realstack.acceptance.test.ts tests/unit/acceptance/issue-3013/dispatch-outcome-command.realstack.acceptance.test.ts tests/unit/acceptance/issue-2259/fire-time.realstack.acceptance.test.ts tests/unit/acceptance/issue-2437/private-file-store.realstack.acceptance.test.ts
       - name: Verify authz EXECUTE grants (real stack)
         if: ${{ !cancelled() && steps.seed.outcome == 'success' }}
         env:
@@ -1049,6 +1049,10 @@ jobs:
         github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
     services:
       postgres:
         image: ghcr.io/asymmetric-al/core-ci-postgres:17.11-alpine@sha256:b0f9560a2de083e2cc7382e75f808c7381a32852a7ec49117deedb300e552b24
@@ -1103,22 +1107,17 @@ jobs:
       - name: Wait for admin health endpoint
         id: admin-ready
         run: bash scripts/github/e2e-dev-server.sh admin wait 3030
-      # The Data Tools shell and the list of imports, with the test permission
-      # module (AL-2556): the doubles are bound only on a dev server. A hosted
-      # runner took 5 minutes for these and more than 10 for the people import
-      # below on 29 December 2026.
-      - name: Data Tools shell (admin app)
-        if: ${{ !cancelled() && steps.admin-ready.outcome == 'success' }}
-        timeout-minutes: 10
-        env:
-          CI: "1"
-        run: bun run test:e2e:data-tools:admin
-      - name: People import (admin app)
+      # With the test permission module (AL-2556): the doubles are bound only on a
+      # dev server. A hosted runner took up to 6 minutes for the shell and the
+      # list of imports and up to 14 for 27 people imports on 30 December 2026,
+      # so the tests are split over the runners. Every test may be the first on
+      # its server.
+      - name: Data Tools (admin app)
         if: ${{ !cancelled() && steps.admin-ready.outcome == 'success' }}
         timeout-minutes: 20
         env:
           CI: "1"
-        run: bun run test:e2e:people-import:admin
+        run: bun run test:e2e:data-tools:admin --shard=${{ matrix.shard }}/${{ strategy.job-total }}
       # Also when the job reaches its time limit, which GitHub reports as cancelled.
       - name: Show dev server logs on failure
         if: ${{ failure() || cancelled() }}
@@ -1129,7 +1128,7 @@ jobs:
         if: ${{ failure() || cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: test-e2e-data-tools-report
+          name: test-e2e-data-tools-report-${{ matrix.shard }}
           path: |
             playwright-report/
             test-results/

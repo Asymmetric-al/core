@@ -11,6 +11,10 @@ import {
   TABLE,
 } from "../issue-2547/database-world";
 import type { Answer } from "../issue-2547/harness";
+import {
+  giveImportRights,
+  removeImportRights,
+} from "../issue-2543/import-rights";
 import { dataToolsTestSchema } from "../shared/data-tools-commands";
 import { staffTenant } from "../issue-2552/harness";
 import type { Arguments, Caller } from "../issue-2552/harness";
@@ -34,6 +38,12 @@ export const RECORDS = [
   "left_out_fields",
 ].map((name) => `public.imports_migration_${name}`);
 
+const REVIEW_RECORDS = [
+  "public.imports_migration_plan_edit_values",
+  "public.imports_migration_plan_edits",
+  "public.imports_migration_review_counts",
+];
+
 const SWEEP_RECORDS = [
   "public.imports_migration_storage_holds",
   "public.imports_migration_legal_hold_releases",
@@ -47,6 +57,8 @@ const refusalOf = (error: unknown) =>
   z.object({ code: z.string(), message: z.string() }).parse(error);
 
 export const codeOf = (error: unknown) => refusalOf(error).code;
+
+export { FOLLOWED_IMPORT } from "./harness";
 
 export interface Member {
   readonly user: string;
@@ -68,7 +80,13 @@ export async function addMember(
     kind = "staff",
     admin = false,
     active = true,
-  }: { kind?: string; admin?: boolean; active?: boolean } = {},
+    dataTools = admin,
+  }: {
+    kind?: string;
+    admin?: boolean;
+    active?: boolean;
+    dataTools?: boolean;
+  } = {},
 ): Promise<Member> {
   const user = randomUUID();
   await db.query("insert into auth.users (id) values ($1)", [user]);
@@ -86,6 +104,10 @@ export async function addMember(
     ],
   );
 
+  if (dataTools) {
+    await giveImportRights(db, user, tenant);
+  }
+
   return { user, tenant, assignment: idSchema.parse(rows[0]).id };
 }
 
@@ -94,6 +116,7 @@ export async function callAs(
   member: Member | string,
   name: string,
   args: Arguments,
+  schema = dataToolsTestSchema(name),
 ) {
   const { user, tenant, assignment }: Member =
     member instanceof Object ? member : { user: member, tenant: "" };
@@ -130,7 +153,7 @@ export async function callAs(
       .join(", ");
 
     const { rows } = await db.query(
-      `select ${dataToolsTestSchema(name)}.${name}(${names}) as data`,
+      `select ${schema}.${name}(${names}) as data`,
       Object.values(args).map((value) =>
         Array.isArray(value) ? JSON.stringify(value) : value,
       ),
@@ -453,6 +476,9 @@ export async function realWorld(
 
       staff.set(tenant, member);
     },
+    limitAssignment: async (tenant, rights) => {
+      await giveImportRights(db, staffOf(tenant).user, tenant, rights);
+    },
     endAssignment: async (tenant) => {
       await db.query(
         "update authz.memberships set is_active = false where id = $1",
@@ -510,6 +536,14 @@ export async function realWorld(
         await db.query("commit");
       }
     },
+    storedPlan: async (importId, revision) => {
+      const { rows } = await db.query<{ content: string }>(
+        "select content from public.imports_migration_plan_revisions where import_id=$1 and revision=$2 and tenant_id in ($3,$4)",
+        [importId, revision, A, B],
+      );
+
+      return rows[0]?.content;
+    },
     recorded: async () => {
       const tables = [];
 
@@ -551,6 +585,7 @@ export async function committedRows(db: Client) {
 
   for (const table of [
     ...RECORDS,
+    ...REVIEW_RECORDS,
     ...SWEEP_RECORDS,
     ...FIRST_IMPORTER,
     ...WORKFLOWS,
@@ -576,6 +611,7 @@ export async function committedRows(db: Client) {
 
 export async function removeWorld(db: Client, { A, B, operatorId }: RealWorld) {
   const tables = [
+    ...REVIEW_RECORDS,
     ...SWEEP_RECORDS,
     ...RECORDS.toReversed(),
     NAMESPACES,
@@ -635,6 +671,7 @@ export async function removeWorld(db: Client, { A, B, operatorId }: RealWorld) {
     "delete from authz.memberships where user_id = any ($1::uuid[])",
     [users],
   );
+  await removeImportRights(db);
   await db.query("delete from auth.users where id = any ($1::uuid[])", [users]);
   await db.query("delete from public.tenants where id = any ($1::uuid[])", [
     tenants,

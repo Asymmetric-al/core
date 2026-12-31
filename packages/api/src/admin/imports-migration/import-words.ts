@@ -463,6 +463,8 @@ export const FILE_WORDS = {
   formulasNextStep:
     "To import the results, copy the column in Excel and paste it as values.",
   hiddenName: "File name hidden",
+  showFullName: "Show full file name",
+  shortenName: "Shorten file name",
   checking: "We're checking your file. This page will show it soon.",
   nameRow: "Which row names your columns?",
   nameRowNote: "Rows above it are left out. Long numbers are hidden here.",
@@ -474,6 +476,9 @@ export const FILE_WORDS = {
   otherSeparator: "Read the file with this separator",
   separatorWrong: "We can't read this file with this separator.",
   separatorWrongNextStep: "Choose another separator.",
+  withheld: "This file has a column you can't see.",
+  withheldNextStep:
+    "Choose the separator the file was read with before, or choose another file.",
   firstRows: "First rows",
   comma: "Comma",
   semicolon: "Semicolon",
@@ -642,11 +647,12 @@ export const COLUMN_WORDS = {
 } as const;
 
 export const REVIEW_WORDS = {
+  choosePerson: "Choose a person",
   counts: "What this import will do",
   notWrittenFields: "Fields that aren't written",
   leftOutColumns: "Columns left out",
   rows: "Rows in your file",
-  fixInFile: "Fix these rows in your file. Then choose the file again.",
+  fixInFile: "Fix problem cells here or correct your file and choose it again.",
   notYet: "You can't start this import yet.",
   noRun: "You don't have permission to start this import.",
   noRunNextStep: "Ask a person who may start imports.",
@@ -688,6 +694,55 @@ export const REVIEW_WORDS = {
   changeLater: "You can change each decision until you start the import.",
 } as const;
 
+export const leftOutOfDownload = (heading: string) =>
+  `${heading}: This value doesn't fit in a spreadsheet, so it isn't in this file. You can see it in Review.`;
+
+export const CORRECTION_WORDS = {
+  yourValue: "Your value",
+  savedValue: "Saved value",
+  copyYourValue:
+    "A colleague changed this import. You can copy your value and review the checked rows.",
+  saveYours: "Save my value",
+  dismissYours: "Dismiss my edit",
+  onlyThisGroup: "Only rows in this group.",
+  everyDownloadGroup:
+    "Includes rows that need fixing, were left out or are held for review.",
+  downloadHolds:
+    "The spreadsheet contains only file values and a reason for each row.",
+  preparingDownload: "Preparing download…",
+  notDownloaded: "The rows couldn't be downloaded.",
+  downloadAgain: "Try the download again.",
+  previousRows: "Previous rows",
+  nextRows: "Next rows",
+  accessChanged: "Your access to these rows changed.",
+  checkAccess: "Refresh to check your access.",
+  startFromFile:
+    "Start again from the original file. I understand that saving these settings will set aside all saved fixes and put excluded rows back for review.",
+  fixSaved: "Fix saved. Check the rows again when you finish.",
+  fixUndone: "Last fix taken back.",
+  putBack: "Row put back.",
+  changeSaved: "Your change was saved.",
+  seeLatest: "Refresh to see the latest rows.",
+  checkLatest: "Check the latest rows before trying again.",
+  undoLast: "Take back the last fix",
+  findAndReplace: "Find and replace",
+  findWhere: "Search all problem cells in one column, including other pages.",
+  row: "Row",
+  column: "Column",
+  valueInFile: "Value in your file",
+  leaveOut: "Leave out",
+  find: "Find",
+  replaceWith: "Replace with",
+  wholeCell: "Whole cell",
+  matchCase: "Match case",
+  countChanges: "Count changes",
+  noChanges: "No cells would change.",
+  allLikeThis: "All like this",
+  gridHelp:
+    "Press Enter on a value to edit it. Press Enter to save or Escape to cancel. “All like this” leaves out every row with that problem in the same column. Open a row's details below the grid to check the other values and see how to fix it.",
+  problemCells: "Problem cells",
+} as const;
+
 export const DUPLICATE_WORDS: Readonly<
   Record<
     DuplicateKind,
@@ -704,6 +759,9 @@ export const DUPLICATE_WORDS: Readonly<
   },
 };
 
+export const FILING_ACCESS_LOST =
+  "The list of possible duplicates wasn't finished because the person who confirmed this import lost access. The people you added stay added.";
+
 export const FILING_UNFINISHED =
   "The list of possible duplicates wasn't finished. The people you added stay added.";
 
@@ -712,6 +770,9 @@ export const DUPLICATE_UNFINISHED =
 
 export const FILING_WORDS =
   "The list of possible duplicates isn't finished yet. The people you added stay added.";
+
+export const reversalUntil = (deadline: string) =>
+  `You can reverse this import until ${deadline}.`;
 
 export const RESULT_WORDS = {
   progress: "Progress",
@@ -722,13 +783,29 @@ export const RESULT_WORDS = {
   notFilledIn: "Not filled in",
   waiting: "Still to do",
   notReached: "Not reached",
+  partlySaved: "Partly saved",
   noResult: "No result",
   others: "Rows this import didn't add",
+  othersWithUpdates: "Rows this import didn't add or change",
   showEach: "Show each row",
   hideEach: "Hide the rows",
+  nothingLeft: "Nothing needs your attention.",
+  someRows: "Some rows weren't added or changed. See the results below.",
+  seeResults: "See the results below.",
+  lookAgain: "Look again",
+  duplicatesListed: "The list of possible duplicates is finished.",
 } as const;
 
+export const ENDED_TITLES = {
+  done: "This import is finished.",
+  needs_attention: "This import needs attention.",
+  stopped: "This import was stopped.",
+  failed: "This import couldn't be finished.",
+} as const satisfies Partial<Record<ImportStatus, string>>;
+
 export const PAGE_WORDS = {
+  followOnly:
+    "You can follow this import. Preparing and confirming need Data Tools Manage access.",
   hiddenName: "Import name hidden",
   hiddenValues: "Values hidden",
   loading: "Loading this import…",
@@ -931,16 +1008,14 @@ export const idsWithoutZeros = ({
 }: FoundRows & { readonly length: number }): string =>
   `${namedRows(found)} ${found.count === 1 ? "holds an ID that lost its" : "hold IDs that lost their"} leading zeros: the full IDs have ${length} digits.`;
 
-const day = new Intl.DateTimeFormat("en-US", { dateStyle: "long" });
-
 export const somebodySaid = ({
   yours,
-  at,
+  day,
 }: {
   readonly yours: boolean;
-  readonly at: string;
+  readonly day: string;
 }): string =>
-  `${yours ? "You" : "A colleague"} said on ${day.format(new Date(at))} that this is something else.`;
+  `${yours ? "You" : "A colleague"} said on ${day} that this is something else.`;
 
 export const datesNotRead = (unread: number, readable: number): string =>
   `Can't read ${whole(unread)} of ${whole(readable)} dates.`;
@@ -965,21 +1040,33 @@ export const valuesIn = (count: number): string =>
 
 export const columnName = (column: number): string => `Column ${whole(column)}`;
 
-const UNITS = [
-  [1_000_000_000, "GB"],
-  [1_000_000, "MB"],
-] as const;
+const SI_STEP = 1000;
+const UNITS = ["KB", "MB", "GB"] as const;
 
 const fileSize = (bytes: number): string => {
-  const [unit, name] = UNITS.find(([least]) => bytes >= least) ?? [1000, "KB"];
+  let unit = SI_STEP;
+  let name: (typeof UNITS)[number] = "KB";
+
+  for (const next of UNITS.slice(1)) {
+    if (bytes < unit * SI_STEP) {
+      break;
+    }
+
+    unit *= SI_STEP;
+    name = next;
+  }
 
   return `${(bytes / unit).toLocaleString("en-US", { maximumFractionDigits: 1 })} ${name}`;
 };
 
 export const sizeLimit = (bytes: number): string => `Up to ${fileSize(bytes)}`;
 
-export const sizeLimits = (bytes: number, excelBytes: number): string =>
-  `${sizeLimit(bytes)}. Excel files up to ${fileSize(excelBytes)}.`;
+export const sizeLimits = (
+  bytes: number,
+  excelBytes: number,
+  rows: number,
+): string =>
+  `${sizeLimit(bytes)}. Excel files up to ${fileSize(excelBytes)}. Up to ${whole(rows)} rows below the header row.`;
 
 export const formulasFound = (count: number): string =>
   `${count === 1 ? "1 cell holds" : `${whole(count)} cells hold`} a formula. We import the formula, not its result.`;
@@ -1004,6 +1091,49 @@ export const notOpenRows = (group: ReviewGroup, count: number): string => {
 
 const rowsIn = (count: number): string =>
   `${whole(count)} ${count === 1 ? "row" : "rows"}`;
+
+export const savingRows = (done: number, rows: number): string =>
+  `Saving ${whole(done)} of ${rowsIn(rows)}`;
+
+const cellsCounted = (count: number): string =>
+  `${whole(count)} ${count === 1 ? "cell" : "cells"}`;
+
+export const rowsDownload = (count: number): string =>
+  `Download ${rowsIn(count)}`;
+
+export const unsavedEdit = (row: number, column: number): string =>
+  `Your unsaved edit for row ${whole(row)}, column ${whole(column)}`;
+
+export const putRowBack = (row: number): string => `Put row ${whole(row)} back`;
+
+export const leaveOutRow = (row: number): string =>
+  `Leave out row ${whole(row)}`;
+
+export const leaveOutAlike = (label: string, column: number): string =>
+  `All like this. Leave out all rows with this problem in ${label}, column ${whole(column)}`;
+
+export const rowsNowLeftOut = (count: number): string =>
+  count === 1 ? "One row left out." : `${rowsIn(count)} left out.`;
+
+export const rowDetails = (row: number): string => `${rowName(row)} details`;
+
+export const cellName = (label: string, row: number): string =>
+  `${label}, row ${whole(row)}`;
+
+export const columnChoice = (label: string, column: number): string =>
+  `${label} (column ${whole(column)})`;
+
+export const changedByColleague = (time: string): string =>
+  `A colleague changed this import at ${time}.`;
+
+export const replaceIn = (count: number): string =>
+  `Replace in ${cellsCounted(count)}`;
+
+export const cellsWillChange = (count: number): string =>
+  `${cellsCounted(count)} will change.`;
+
+export const tooManyToReplace = (count: number): string =>
+  `${cellsCounted(count)} ${count === 1 ? "matches" : "match"}. This change is too large to save at once. Narrow the search or split the file.`;
 
 export const rowsToAdd = (count: number): string =>
   `${rowsIn(count)} to add below this row.`;
@@ -1170,6 +1300,12 @@ function zoneNamed(timeZone: string): string {
     return "UTC";
   }
 }
+
+export const dayIn = (moment: string, timeZone: string): string =>
+  new Date(moment).toLocaleDateString("en-US", {
+    dateStyle: "long",
+    timeZone: zoneNamed(timeZone),
+  });
 
 function zoneName(moment: Date, timeZone: string): string {
   const parts = new Intl.DateTimeFormat("en-US", {

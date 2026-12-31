@@ -4,16 +4,14 @@ import type { JsonObject, RpcFunctionName } from "@asym/database/types";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
+import { createImportCommands } from "../../../../packages/api/src/admin/imports-migration/import-commands";
 import { createImportRecords } from "../../../../packages/api/src/admin/imports-migration/import-records";
 import type { OutcomeCode } from "../../../../packages/api/src/admin/imports-migration/outcome-codes";
 import { createPeopleImportJob } from "../../../../packages/api/src/admin/imports-migration/people-import-job";
 import { sendJob } from "../../../../packages/api/src/admin/imports-migration/telemetry";
+import type { ImportReview } from "../../../../packages/api/src/identity/tenant-guard";
 import { drain } from "../issue-2547/harness";
-import {
-  change as changeSwitch,
-  clientOf,
-  REGISTRY,
-} from "../issue-2552/harness";
+import { change as changeSwitch, REGISTRY } from "../issue-2552/harness";
 import {
   checkRows,
   MATCHES,
@@ -39,9 +37,62 @@ const OUT_OF_DATE = refused("check_out_of_date");
 
 const ENDS = new Date("2027-06-30T10:00:00.000Z");
 
+export const callerAfter = (
+  s: Stage,
+  name: RpcFunctionName,
+  event: () => Promise<void>,
+): ReturnType<Stage["caller"]> => {
+  const caller = s.caller();
+  let waiting = true;
+
+  const client: typeof caller.client = {
+    rpc: (called, args) => {
+      const call = async () => {
+        if (called === name && waiting) {
+          waiting = false;
+          await event();
+        }
+
+        return await caller.client.rpc(called, args);
+      };
+
+      return call();
+    },
+  };
+
+  return { ...caller, client };
+};
+
+type HeldFile = ReturnType<ImportReview["fileValues"]>;
+
+export const commandsAroundCheck = (
+  s: Stage,
+  around: (read: () => HeldFile) => HeldFile,
+) =>
+  createImportCommands({
+    ...s.ports,
+    openReview: (person) => {
+      const review = s.ports.openReview?.(person);
+
+      if (review === undefined) {
+        throw new Error("No review");
+      }
+
+      return {
+        ...review,
+        fileValues: async (...args) => {
+          const read = async () => await review.fileValues(...args);
+
+          return args[2] === "check" ? await around(read) : await read();
+        },
+      };
+    },
+  });
+
 export function describeConfirm(
   title: string,
   makeWorld: () => Promise<World> | World,
+  restrictToRun?: (world: World) => Promise<void>,
 ) {
   describe(title, () => {
     let world: World;
@@ -132,32 +183,6 @@ export function describeConfirm(
 
       await sendJob(job, s.planBox.dispatcher);
       await drain(world.work, s.planJob, s.planBox);
-    };
-
-    const callerAfter = (
-      s: Stage,
-      name: RpcFunctionName,
-      event: () => Promise<void>,
-    ): ReturnType<Stage["caller"]> => {
-      const caller = s.caller();
-      let waiting = true;
-
-      const client: typeof caller.client = {
-        rpc: (called, args) => {
-          const call = async () => {
-            if (called === name && waiting) {
-              waiting = false;
-              await event();
-            }
-
-            return await caller.client.rpc(called, args);
-          };
-
-          return call();
-        },
-      };
-
-      return { ...caller, client };
     };
 
     const confirmDirectly = async (
@@ -752,39 +777,25 @@ export function describeConfirm(
 
       it("checks again when a clean file differs from the digest in the reviewed plan", async () => {
         const { s, id, record } = await reviewed(["Fresh"]);
-        const caller = s.caller();
 
-        const stored = await createImportRecords(
-          caller.client,
-          world.A,
-        ).readPlan(id, 1);
+        const commands = commandsAroundCheck(s, async (read) => {
+          const reply = await read();
 
-        if (stored.outcome !== "found") {
-          throw new Error("The reviewed plan was not found");
-        }
+          if (reply.error !== null) {
+            return reply;
+          }
 
-        const plan = z
-          .looseObject({ sourceDigest: z.string() })
-          .parse(JSON.parse(stored.content));
+          const held = z
+            .looseObject({ plan_digest: z.string().length(64) })
+            .parse(reply.data);
 
-        const sourceDigest = "b".repeat(64);
+          return { ...reply, data: { ...held, plan_digest: "b".repeat(64) } };
+        });
 
-        expect(plan.sourceDigest).not.toBe(sourceDigest);
-
-        const content = JSON.stringify({ ...plan, sourceDigest });
-
-        const client = clientOf(
-          async (actor, name, args) =>
-            name === "read_data_import_plan"
-              ? { data: { outcome: "found", content } }
-              : await world.backend(actor, name, args),
-          { staffOf: world.A },
-        );
-
-        const answer = await s.commands.confirm(
-          { ...caller, client },
-          { ...target(record), planRevision: 1 },
-        );
+        const answer = await commands.confirm(s.caller(), {
+          ...target(record),
+          planRevision: 1,
+        });
 
         expect(answer).toMatchObject({
           outcome: "recorded",
@@ -1078,6 +1089,9 @@ export function describeConfirm(
 
       it("is not called missing beside a review that is ready", async () => {
         const { s, id } = await reviewed(["Fresh"]);
+        s.permissions.grantLevel(world.personOf(world.A), "manage", {
+          tenantId: world.A,
+        });
         const access = failRead(s, 2);
 
         await expect(s.queries.readImport(s.caller(), id)).resolves.toEqual(
@@ -1144,8 +1158,25 @@ export function describeConfirm(
         expect(s.asked).toEqual([]);
       });
 
+      it("keeps Review while Run is unchecked without Prepare", async () => {
+        const { s, id } = await reviewed(["Fresh"]);
+        s.take("imports.prepare");
+        const access = failRead(s, 4);
+        await expect(view(s, id)).resolves.toMatchObject({
+          confirmUnchecked: true,
+          followOnly: false,
+          prepared: undefined,
+        });
+        access.mockRestore();
+      });
       it("is said to be unchecked when the right to start can't be read, not to be missing", async () => {
         const { s, id } = await reviewed(["Fresh"]);
+
+        const manage = s.permissions.grantLevel(
+          world.personOf(world.A),
+          "manage",
+          { tenantId: world.A },
+        );
 
         await expect(view(s, id)).resolves.toMatchObject({
           confirm: "Add 1 person",
@@ -1160,6 +1191,7 @@ export function describeConfirm(
         });
         access.mockRestore();
 
+        manage.revoke();
         s.take("imports.run");
         await expect(view(s, id)).resolves.toMatchObject({
           confirm: undefined,
@@ -1205,5 +1237,97 @@ export function describeConfirm(
 
       return page.rows;
     };
+
+    describe("View and Run without Prepare", () => {
+      const runner = async () => {
+        const ready = await reviewed(["Fresh"]);
+        ready.s.take("imports.prepare");
+        await restrictToRun?.(world);
+
+        return ready;
+      };
+
+      it("checks the file and agreed fields before starting and can stop", async () => {
+        const { s, id } = await runner();
+        s.answers.mayEdit = (field) => field !== "email";
+        await expect(pressConfirm(s, id, { planRevision: 2 })).resolves.toEqual(
+          CHANGED,
+        );
+        s.say("checking");
+        await expect
+          .soft(pressConfirm(s, id))
+          .resolves.toEqual(refused("file_being_checked"));
+        s.say("clean");
+        vi.spyOn(s.owners.custody, "verdict").mockResolvedValueOnce({
+          state: "clean",
+          sizeBytes: Buffer.byteLength(fileOf(["Fresh"])),
+          digest: "b".repeat(64),
+          generation: "another",
+        });
+        await expect
+          .soft(pressConfirm(s, id))
+          .resolves.toEqual(refused("file_not_safe"));
+        await expect(pressConfirm(s, id)).resolves.toEqual(CHANGED);
+        const shown = await view(s, id);
+        expect(shown).toMatchObject({
+          prepared: undefined,
+          notWritten: [{ field: "email" }],
+        });
+        expect(JSON.stringify(shown)).not.toMatch(
+          /people of may|Shoe size|First name|Reyes|Fresh2x|file.example.org/,
+        );
+
+        const press = {
+          operationId: randomUUID(),
+          expectedRevision: shown.revision,
+          notWritten: ["email"],
+        };
+
+        for (const outcome of ["recorded", "existing"]) {
+          await expect(pressConfirm(s, id, press)).resolves.toMatchObject({
+            outcome,
+            started: true,
+            job: {
+              subject: { type: "import", id },
+              facts: { planRevision: 1, actorId: world.personOf(world.A) },
+            },
+          });
+        }
+
+        await expect.soft(view(s, id)).resolves.toMatchObject({
+          confirmed: true,
+          prepared: undefined,
+          notWritten: [{ field: "email" }],
+        });
+
+        const ended = await s.commands.end(s.caller(), {
+          importId: id,
+          operationId: randomUUID(),
+          wish: "stop",
+        });
+
+        expect(ended).toMatchObject({ outcome: "recorded" });
+      });
+
+      it("refuses a replaced mapping or earlier plan without Prepare", async () => {
+        const { s, id, record } = await reviewed(["Fresh"]);
+        const later = await checkRows(s, target(record));
+        saved(await confirmHeader(s, later, 1));
+        s.take("imports.prepare");
+        await restrictToRun?.(world);
+        await expect(
+          pressConfirm(s, id, {
+            planRevision: 1,
+            expectedRevision: record.revision,
+          }),
+        ).resolves.toEqual(CHANGED);
+      });
+
+      it("refuses a changed catalogue without requesting a check", async () => {
+        const { s, id } = await runner();
+        s.changeCatalog();
+        await expect(pressConfirm(s, id)).resolves.toEqual(OUT_OF_DATE);
+      });
+    });
   });
 }

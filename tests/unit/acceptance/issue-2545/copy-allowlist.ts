@@ -79,6 +79,24 @@ export const RATIFIED_COPY = {
     "Download-only access",
   ],
   "decision 18: Practice copy": ["one 14-day extension"],
-  "decision 39: Phase 15's batches": ["Gift batch"],
   "decision 10: the end of a running import": ["Stop after this batch"],
 } as const;
+
+export const GIFT_FILE_COPY = {
+  about: "Gift file",
+  sentence:
+    "Nothing is posted and no receipts are sent until someone posts these batches in Contributions.",
+  contexts: [
+    /^(?:draft )?gift batch(?:es)?$/giu,
+    /(?:^|\bcreate[ds]? )[\d,]+ draft gift batch(?:es)?\b/giu,
+    /\b(?:this|that|the) gift is (?:already )?in a gift batch\b/giu,
+  ],
+} as const;
+
+export const FIXED_TERMS = [
+  "People import",
+  "Gift file",
+  "Practice run",
+  "Waiting row",
+  "Prepare reversal",
+] as const;

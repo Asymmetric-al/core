@@ -247,7 +247,9 @@ asks one place,
 `packages/api/src/admin/imports-migration/data-tools-access.ts`. It answers for
 one organization at that moment and refuses everyone until Phase 12 delivers the
 module. `imports.commit` is not a Data Tools key: it stays the tenant
-administrator's key for the older import screen.
+administrator's key for the older import screen. The database enforces the
+[Data Tools command checks](../function-execute-grants/al-2543-import-rights.md)
+on the selected assignment, including a fresh check at each worker chunk.
 
 Each staff sub-role has a bundle of its own (audit B05), so narrowing one
 sub-role is an edit to its bundle. Mobilizer and hr hold the same atoms today:

@@ -11,7 +11,7 @@ export const DATA_TOOLS_DESTINATION: GrantedDestination = {
     href: ADDRESS,
     icon: ICON,
     section: "system",
-    keywords: ["imports", "upload", "spreadsheet", "gift file"],
+    keywords: ["imports", "upload", "spreadsheet", "Gift file"],
   },
   tile: {
     id: "data-tools",

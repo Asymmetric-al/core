@@ -21,11 +21,23 @@ describe("packages/missionary/components/add-partner-form-model", () => {
     expect(createInitialPartnerFormValues()).toEqual({
       name: "",
       phone: "",
-      type: "Individual",
+      type: null,
       frequency: null,
       location: "",
     });
     expect(Object.keys(partnerSchema.shape)).not.toContain("email");
+  });
+
+  it("requires a deliberate answer about the partner and keeps it in the submission key", () => {
+    expect(partnerSchema.safeParse({ ...VALUES, type: null }).success).toBe(
+      false,
+    );
+
+    const answers = ["Individual", "Person", "Church", "Organization"].map(
+      (type) => partnerSchema.parse({ ...VALUES, type }),
+    );
+
+    expect(new Set(answers.map(partnerIntent)).size).toBe(4);
   });
 
   it("asks for the expected frequency instead of filling one in: unset is refused with its reason, and each value the command takes is accepted (FR-99)", () => {
