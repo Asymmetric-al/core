@@ -1,4 +1,4 @@
-import { Locked } from "payload";
+import { Forbidden, Locked } from "payload";
 import { z } from "zod";
 
 import {
@@ -7,6 +7,7 @@ import {
   isPlainObject,
   isString,
 } from "../../../lib/value-guards";
+import { isWebStudioUnavailable } from "../auth/web-studio-refusal";
 import { isServicePortRequest } from "../ports/service-port";
 import { openCoreSession, readFund, readMissionary } from "./core-session";
 import { CANONICAL_UUID, idOf } from "./reference-guard";
@@ -357,6 +358,10 @@ export const pageFamilyRule: DocumentRule = async ({
   const session = await openCoreSession(req);
 
   if (!session) {
+    if (isWebStudioUnavailable(req)) {
+      throw new Forbidden(req.t);
+    }
+
     return checks.map((path) => ({ path, message: NO_SESSION }));
   }
 

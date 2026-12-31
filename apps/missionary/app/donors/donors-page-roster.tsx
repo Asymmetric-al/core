@@ -331,7 +331,7 @@ function emptyRosterCopy({
     clearLabel = "Clear search and filters";
   } else if (searching) {
     title = "No partners match your search";
-    description = "Search looks at names, emails, locations and organizations.";
+    description = "Search looks at names, legal names, emails and locations.";
     clearLabel = "Clear search";
   } else if (filtering) {
     title = "No partners match these filters";

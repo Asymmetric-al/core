@@ -386,7 +386,7 @@ describe("WP8b PR 2b contribution operations posting and relink commands", () =>
     );
   });
 
-  it("maps the approval and relink SQLSTATEs on the caller's session (D-18, AL-2681: the single gift route calls approve_and_post_staged_gift and the six-argument relink_staged_gift_donor itself)", async () => {
+  it("maps the approval and relink SQLSTATEs on the caller's session (D-18, AL-2681: the single gift route calls approve_and_post_staged_gift and relink_staged_gift_donor itself)", async () => {
     const { client: admin } = makeAdminStub({
       approvalMode: "no_approval_required",
     });
@@ -532,7 +532,7 @@ describe("WP8b PR 2b contribution operations posting and relink commands", () =>
     expect(getAdminClient).not.toHaveBeenCalled();
   });
 
-  it("executes POST donor_relink via caller session RPC when direct apply is permitted (D-18, AL-2681: the route calls the six-argument relink_staged_gift_donor with the screen's source surface and answers with the correction the command wrote)", async () => {
+  it("executes POST donor_relink via caller session RPC when direct apply is permitted (D-18, AL-2681: the route calls relink_staged_gift_donor with the screen's source surface and the confirmation it checked, and answers with the correction the command wrote)", async () => {
     const { client: admin } = makeAdminStub({
       approvalMode: "no_approval_required",
     });
@@ -565,6 +565,7 @@ describe("WP8b PR 2b contribution operations posting and relink commands", () =>
       p_expected_updated_at: STAGED_UPDATED_AT,
       p_reason: "Merged duplicate donor",
       p_source_surface: "contribution_hub",
+      p_confirmed: true,
     });
     expect(body.result?.correctionId).toBe("corr-1");
     expect(getAdminClient).not.toHaveBeenCalled();
@@ -607,6 +608,7 @@ describe("WP8b PR 2b contribution operations posting and relink commands", () =>
       p_expected_updated_at: STAGED_UPDATED_AT,
       p_reason: "Merged duplicate donor",
       p_source_surface: "donor_crm_record",
+      p_confirmed: true,
     });
     expect(requestInserts).toHaveLength(0);
     expect(correctionInserts).toHaveLength(0);

@@ -45,7 +45,7 @@ function partner(id: string, name: string): Donor {
     id,
     name,
     initials: name.slice(0, 2).toUpperCase(),
-    type: "Individual",
+    type: "Person",
     status: "Active",
     total_given: 20_400,
     last_gift_date: null,
@@ -412,7 +412,7 @@ describe("partner open on a phone", () => {
     expect(summary.className.split(/\s+/)).not.toContain("max-lg:hidden");
   });
 
-  it("names an open partner's type only when it is known (AL-3544)", async () => {
+  it("labels a missing kind without suggesting the partner is a person", async () => {
     fixture.width = 390;
     fixture.rows = [
       { ...partner("r21-a", "Roster Partner A"), type: null },
@@ -433,7 +433,7 @@ describe("partner open on a phone", () => {
 
     const facts = heading.nextElementSibling;
     assert.isOk(facts);
-    expect(facts.textContent).toBe("Fixture City");
+    expect(facts.textContent).toBe("Fixture CityKind not known");
     expect(facts.querySelectorAll("svg")).toHaveLength(1);
 
     fireEvent.click(
@@ -443,6 +443,69 @@ describe("partner open on a phone", () => {
     fireEvent.click(rowFor("Roster Partner B"));
     await screen.findByRole("heading", { name: "Roster Partner B" });
     expect(screen.getByText("Church")).toBeTruthy();
+  });
+
+  it.each(["Person", "Household", "Organization"] as const)(
+    "shows the documented %s badge without a subtype",
+    async (type) => {
+      fixture.width = 390;
+      fixture.rows = [{ ...partner("r21-a", "Pat"), type }];
+      await renderPartners(
+        <>
+          <DonorsPageRoster />
+          <DonorsPageDetail />
+        </>,
+      );
+      fireEvent.click(rowFor("Pat"));
+      await screen.findByRole("heading", { name: "Pat" });
+      expect(screen.getByText(type)).toBeTruthy();
+    },
+  );
+
+  it("shows no kind or unknown badge for an anonymous partner", async () => {
+    fixture.width = 390;
+    fixture.rows = [{ ...partner("r21-a", "Hidden"), is_anonymous: true }];
+    await renderPartners(
+      <>
+        <DonorsPageRoster />
+        <DonorsPageDetail />
+      </>,
+    );
+    fireEvent.click(rowFor("Anonymous partner"));
+    await screen.findByRole("heading", { name: "Anonymous partner" });
+    expect(screen.queryByText(/^(Person|Kind not known)$/)).toBeNull();
+  });
+
+  it("shows the organization subtype and its legal name on the contact tab", async () => {
+    fixture.width = 390;
+    fixture.rows = [
+      {
+        ...partner("r21-a", "Maple Grove"),
+        type: "Organization",
+        org_type: "foundation",
+        legal_name: "Maple Grove Foundation",
+        title: "Treasurer",
+      },
+    ];
+    await renderPartners(
+      <>
+        <DonorsPageRoster />
+        <DonorsPageDetail />
+      </>,
+    );
+
+    fireEvent.click(rowFor("Maple Grove"));
+    await expect(
+      screen.findByText("Organization (Foundation)"),
+    ).resolves.toBeTruthy();
+    fireEvent.click(await screen.findByRole("tab", { name: "Contact" }));
+    await expect(
+      screen.findByText("Maple Grove Foundation"),
+    ).resolves.toBeTruthy();
+    expect(screen.getByText("Legal name")).toBeTruthy();
+    expect(
+      screen.getByText("Treasurer").previousElementSibling?.textContent,
+    ).toBe("Title");
   });
 
   it("shows an edge cue for tabs past either end of the rail", async () => {

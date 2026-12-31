@@ -62,7 +62,7 @@ export const listAnswer = z.object({
   imports: z.array(
     z.object({
       id: z.guid(),
-      name: z.string(),
+      name: z.string().nullable(),
       kind: z.object({ code: z.enum(LISTED_KINDS), label: z.string() }),
       status: z.object({ code: z.string(), label: z.string() }),
       startedBy: z.string(),
@@ -71,6 +71,7 @@ export const listAnswer = z.object({
       outcomes: z.array(
         z.object({ code: z.string(), label: z.string(), count }),
       ),
+      finishedAt: z.string().nullable().optional(),
       reversalDeadline: z.string().nullable(),
     }),
   ),

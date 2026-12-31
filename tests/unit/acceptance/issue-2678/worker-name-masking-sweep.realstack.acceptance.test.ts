@@ -940,6 +940,8 @@ const SERVES_NO_WORKER_NAME = {
     "a donor's name",
   "public.missionary_own_follower_requests()": "donors' names",
   "public.missionary_own_partners(uuid[],integer,integer)": "donors' names",
+  "public.missionary_partner_kinds(uuid[])":
+    "legal names of organizations named to the worker",
   "public.missionary_partner_gifts(uuid)":
     "gift ids, dates and amounts; no name of anyone",
   "public.staff_monthly_gifts()":
@@ -1147,6 +1149,24 @@ const SERVES_NO_WORKER_NAME = {
     "ids, the security level and do_not_publish",
   "public.worker_alias_warnings()":
     "assignment ids and the kinds of source, never a name",
+  "tenant_guard.create_crm_household(uuid,uuid,jsonb)":
+    "household id, state or refusal with member ids",
+  "tenant_guard.update_crm_household(uuid,uuid,jsonb)":
+    "outcome, refusal code and proposed head id",
+  "tenant_guard.add_crm_household_member(uuid,uuid,uuid,text,boolean,boolean,timestamp with time zone)":
+    "outcome, refusal code and ids only",
+  "tenant_guard.end_crm_household_member(uuid,uuid,timestamp with time zone)":
+    "outcome, refusal code and whether the head was cleared",
+  "tenant_guard.create_crm_organization(uuid,uuid,jsonb)":
+    "organization id, state or refusal",
+  "tenant_guard.update_crm_organization(uuid,uuid,jsonb)":
+    "outcome or refusal code only",
+  "tenant_guard.add_crm_organization_contact(uuid,uuid,uuid,timestamp with time zone)":
+    "outcome, refusal code and ids only",
+  "tenant_guard.end_crm_organization_contact(uuid,uuid,timestamp with time zone)":
+    "outcome or refusal code only",
+  "tenant_guard.set_crm_party_kind(uuid,uuid[],text,text)":
+    "outcomes and codes for the supplied party ids",
   "tenant_guard.create_crm_person(uuid,uuid,jsonb)":
     "an outcome or a refusal's code, the new person's id and whether they are still there",
   "tenant_guard.approve_and_post_staged_gift(uuid,uuid,timestamp with time zone,uuid,text)":
@@ -1159,7 +1179,7 @@ const SERVES_NO_WORKER_NAME = {
     "ids and delivery states",
   "tenant_guard.request_receipt_resends(uuid,text,jsonb,text,text,jsonb,jsonb,jsonb)":
     "ids, counts and delivery states",
-  "tenant_guard.request_site_publish(uuid,uuid,uuid,uuid,text,text,uuid,uuid,uuid[],uuid[],uuid,timestamp with time zone,text,text,uuid[],uuid[],text[],text[],jsonb,jsonb,timestamp with time zone)":
+  "tenant_guard.request_site_publish(uuid,uuid,uuid,uuid,text,text,uuid,uuid,uuid[],uuid[],uuid,timestamp with time zone,text,text,uuid[],uuid[],text[],text[],jsonb,jsonb,timestamp with time zone,uuid,text,uuid,uuid)":
     "ids, the page path and the resolved reach",
   "tenant_guard.resolve_gift_hold(uuid,uuid,text)":
     "ids and a recheck of the giver's name",

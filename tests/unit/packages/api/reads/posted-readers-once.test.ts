@@ -1830,6 +1830,7 @@ describe("AL-2681 WP8b PR 2b never line 6: every surface reader counts posted gi
         posts: [],
       },
       {
+        missionary_partner_kinds: () => [],
         missionary_workspace_activities: () => [],
         posted_gift_effective_lines_for_tenant: (args) =>
           filterPostedLines(postedLines, args),

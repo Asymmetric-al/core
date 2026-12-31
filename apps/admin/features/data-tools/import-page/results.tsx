@@ -1,32 +1,24 @@
 import type { ImportAnswer } from "@asym/api/admin/imports-migration/import-answers";
+import { progressOf } from "@asym/api/admin/imports-migration/import-progress";
 import {
   GROUP_WORDS,
   RESULT_WORDS,
   REVIEW_WORDS,
-  rowsFinished,
+  reversalUntil,
 } from "@asym/api/admin/imports-migration/import-words";
 import { TenantLink } from "@asym/auth/tenant-navigation";
-import { useStatusAnnouncer } from "@asym/ui/components/primitives/status-announcer";
 import { Button } from "@asym/ui/components/shadcn/button";
 import { Progress } from "@asym/ui/components/shadcn/progress";
-import { useEffect, useId, useRef, useState } from "react";
+import { useId, useState } from "react";
 
 import { Counts } from "./counts";
+import { isEnded } from "./ended-banner";
 import { EndImport } from "./end-import";
 import { importKey, readOutcomes } from "./import-api";
 import type { RowOutcome } from "./import-api";
 import { TryAgain } from "./parts";
 import { RowList, useRowPages } from "./row-list";
 import type { StepProps } from "./step-props";
-
-const SPOKEN_PARTS = 4;
-
-const ENDED: ReadonlySet<ImportAnswer["status"]["code"]> = new Set([
-  "done",
-  "needs_attention",
-  "stopped",
-  "failed",
-]);
 
 function OutcomeList({
   view,
@@ -108,7 +100,7 @@ function OutcomeRows({
     outcome === "not_added" || outcome === "not_filled_in",
   );
 
-  if (count === 0) {
+  if (view.followOnly || count === 0) {
     return null;
   }
 
@@ -143,7 +135,13 @@ function OutcomeRows({
   );
 }
 
-function OtherRows({ groups }: Pick<ImportAnswer, "groups">) {
+function OtherRows({
+  title,
+  groups,
+}: {
+  title: string;
+  groups: NonNullable<ImportAnswer["summary"]>;
+}) {
   const id = useId();
 
   if (groups.length === 0) {
@@ -153,13 +151,15 @@ function OtherRows({ groups }: Pick<ImportAnswer, "groups">) {
   return (
     <section aria-labelledby={id} className="flex flex-col gap-3">
       <h4 id={id} className="font-medium">
-        {RESULT_WORDS.others}
+        {title}
       </h4>
       <ul className="flex max-w-md flex-col divide-y text-sm">
-        {groups.map(({ group, label, rows }) => (
-          <li key={group} className="flex justify-between gap-4 py-2">
+        {groups.map(({ code, label, count }) => (
+          <li key={code} className="flex justify-between gap-4 py-2">
             <span className="min-w-0 wrap-anywhere">{label}</span>
-            <span className="tabular-nums">{rows.toLocaleString("en-US")}</span>
+            <span className="tabular-nums">
+              {count.toLocaleString("en-US")}
+            </span>
           </li>
         ))}
       </ul>
@@ -173,54 +173,34 @@ export function Results({
   change,
   readImportAgain,
 }: StepProps & { readImportAgain: () => Promise<object> }) {
-  const announce = useStatusAnnouncer();
   const { outcomes, plan, status, notice, end } = view;
   const updates = plan?.updates ?? 0;
-  const rows = (plan?.new ?? 0) + updates;
+  const ended = isEnded(status.code);
+  const { done, rows, words } = progressOf(view);
+  const summary = view.summary ?? [];
 
-  const others = view.groups.filter(
-    ({ group, rows: count }) =>
-      count > 0 &&
-      group !== "new" &&
-      (updates === 0 || (group !== "fill_in" && group !== "kept")),
+  const others = summary.filter(
+    ({ code }) =>
+      code === "no_change" ||
+      code === "left_out" ||
+      code === "held" ||
+      (updates === 0 && code === "kept"),
   );
 
-  const finished =
-    outcomes.written +
-    outcomes.notWritten +
-    outcomes.filledIn +
-    outcomes.notFilledIn +
-    outcomes.kept;
-
-  const progress = rowsFinished(finished, rows);
-
-  const part = rows === 0 ? 0 : Math.floor((finished / rows) * SPOKEN_PARTS);
-  const stage = `${status.code}/${part}`;
-  const endedEarly = ENDED.has(status.code) && finished < rows;
-
-  const spoken = endedEarly
-    ? `${status.label}. ${notice ?? ""}`.trim()
-    : `${status.label}. ${progress}.`;
-
-  const announced = useRef("");
-
-  useEffect(() => {
-    if (announced.current !== stage) {
-      announced.current = stage;
-      announce(spoken);
-    }
-  }, [announce, spoken, stage]);
-
-  const unsure = view.rowsUnsure === true;
-  const leftAtEnd = unsure ? RESULT_WORDS.noResult : RESULT_WORDS.notReached;
-
-  if (endedEarly && finished === 0 && !unsure) {
-    return <p className="max-w-2xl">{notice}</p>;
-  }
+  const pending = summary.filter(
+    ({ code }) =>
+      code === "waiting" ||
+      code === "not_reached" ||
+      code === "partly_saved" ||
+      code === "no_result",
+  );
 
   return (
     <div className="flex max-w-2xl flex-col gap-6">
-      {notice === null ? null : <p>{notice}</p>}
+      {notice === null || ended ? null : <p>{notice}</p>}
+      {view.reversalDeadline ? (
+        <p>{reversalUntil(view.reversalDeadline)}</p>
+      ) : null}
       {view.endUnchecked ? (
         <div className="text-sm">
           <p className="font-medium">{REVIEW_WORDS.endUnchecked}</p>
@@ -236,13 +216,15 @@ export function Results({
           change={change}
         />
       )}
-      <div className="flex flex-col gap-2">
-        <Progress
-          aria-label={RESULT_WORDS.progress}
-          value={rows === 0 ? 0 : (finished / rows) * 100}
-        />
-        <p className="text-sm">{progress}</p>
-      </div>
+      {words === undefined || (ended && done === 0) ? null : (
+        <div className="flex flex-col gap-2">
+          <Progress
+            aria-label={RESULT_WORDS.progress}
+            value={(done / rows) * 100}
+          />
+          <p className="text-sm">{words}</p>
+        </div>
+      )}
       <Counts
         label={RESULT_WORDS.results}
         counts={[
@@ -255,7 +237,11 @@ export function Results({
                 [RESULT_WORDS.notFilledIn, outcomes.notFilledIn, "attention"],
                 [GROUP_WORDS.kept, outcomes.allKept],
               ] as const)),
-          [endedEarly ? leftAtEnd : RESULT_WORDS.waiting, rows - finished],
+          ...pending.map(({ code, label, count }) =>
+            code === "no_result" || code === "partly_saved"
+              ? ([label, count, "attention"] as const)
+              : ([label, count] as const),
+          ),
         ]}
       />
       <OutcomeRows
@@ -292,7 +278,12 @@ export function Results({
           />
         </>
       )}
-      <OtherRows groups={others} />
+      <OtherRows
+        title={
+          updates === 0 ? RESULT_WORDS.others : RESULT_WORDS.othersWithUpdates
+        }
+        groups={others}
+      />
     </div>
   );
 }

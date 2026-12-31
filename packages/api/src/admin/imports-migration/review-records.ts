@@ -11,15 +11,30 @@ import { refuse } from "./source-binding-ports";
 import type { Refused } from "./source-binding-ports";
 
 const matchSchema = z.object({
+  excluded: z.boolean().optional(),
   reason_code: z.enum(MATCH_REASONS).catch("uncertain_match").nullable(),
   record_id: z.guid().nullable(),
+  multiple: z.boolean().optional(),
   refused_choice: z.enum(ROW_CHOICES).nullable(),
   address_from_service: z.boolean(),
 });
 
+const visibleChanges = changesSchema.transform((changes) =>
+  changes.filter((change) => !change.kept || !change.alreadyRestricted),
+);
+
 const reviewRowSchema = matchSchema.extend({
   row: z.int().positive(),
   group: z.enum(REVIEW_GROUPS),
+  match_options: z
+    .array(
+      z.object({
+        record_id: z.guid(),
+        match_planned: z.enum(["fill_in", "no_change", "kept"]),
+        changes: visibleChanges,
+      }),
+    )
+    .optional(),
   cells: z.array(
     z.object({
       field: z.string().nullable(),
@@ -27,10 +42,17 @@ const reviewRowSchema = matchSchema.extend({
       value: z.string(),
     }),
   ),
+  file_cells: z
+    .array(z.object({ column: z.int().positive(), value: z.string() }))
+    .optional(),
+  fixable: z
+    .array(z.object({ column: z.int().positive(), value: z.string() }))
+    .optional(),
+  found_in: z.array(z.int().positive()).nullish(),
   problems: z.array(problemSchema),
   matched_by: z.enum(["source_id", "owner_rule"]).nullable(),
   match_planned: z.enum(["fill_in", "no_change", "kept"]).nullable(),
-  changes: changesSchema.nullable(),
+  changes: visibleChanges.nullable(),
   refused_fields: z.array(z.string()).nullable(),
   decision: z.enum(ROW_CHOICES).nullable(),
   decision_id: z.int().positive().nullable(),
@@ -45,6 +67,7 @@ const reviewRowsSchema = z.object({
   outcome: z.literal("found"),
   tenant_id: z.guid(),
   confirmed: z.boolean(),
+  revision: z.int().positive().optional(),
   rows: z.array(reviewRowSchema),
 });
 
@@ -69,6 +92,7 @@ const duplicatesSchema = z.object({
   plan_revision: z.int().positive().nullable(),
   waiting: z.boolean(),
   unfinished: z.boolean(),
+  filing_stopped: z.literal("authority_lost").nullish(),
   unfiled: z.array(z.int().positive()),
   fitted: z.array(
     z.object({ row: z.int().positive(), record_ids: z.array(z.guid()) }),
@@ -115,6 +139,7 @@ export interface RowsDecided {
   readonly choice: RowChoice;
   readonly reason: string;
   readonly rows: readonly number[];
+  readonly recordId?: string | undefined;
   readonly seenDecision: number | null;
   readonly skipChanged: boolean;
 }
@@ -129,6 +154,9 @@ export const choicesOf = ({
     (choice) =>
       choice !== refusedChoice && (choice !== "use_match" || recordId !== null),
   );
+
+export const groupChoices = (row: ReviewRecord | ReviewRow) =>
+  choicesOf(row).filter((choice) => choice !== "use_match" || !row.multiple);
 
 export function createReviewRecords(review: ImportReview, tenantId: string) {
   const own = <Answer extends { readonly tenant_id: string }>(
@@ -193,7 +221,10 @@ export function createReviewRecords(review: ImportReview, tenantId: string) {
             p_plan_revision: asked.planRevision,
             p_choice: asked.choice,
             p_reason_code: asked.reason,
-            p_rows: [...asked.rows],
+            p_rows:
+              asked.recordId === undefined
+                ? [...asked.rows]
+                : asked.rows.map((row) => ({ row, record_id: asked.recordId })),
             p_seen_decision: asked.seenDecision,
             p_skip_changed: asked.skipChanged,
           }),

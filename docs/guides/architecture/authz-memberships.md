@@ -44,7 +44,7 @@ Every staff sub-role keeps full admin-dashboard access. Since AL-2675 each has i
 - HR
 - Member Care
 
-Finance holds the finance-staff contribution capabilities, development can publish in Web Studio, member care holds `care.access`; mobilizer and hr hold the shared staff set. The tenant-administrator flag adds the administrator's bundle.
+Finance prepares contributions and approves refunds and posted-gift corrections, while settings and provider actions stay with tenant administrators. Development can publish in Web Studio, Member Care holds `care.access`, and Mobilizer and HR hold the shared staff set. The tenant-administrator flag adds the administrator's bundle.
 
 ## Enforcement layers
 
@@ -270,13 +270,13 @@ The server sends only digests to `exchange_agent_code`, `exchange_agent_refresh`
 
 For issue, at least one right must pass `lock_live_agent`. The owner must still hold the entity and the address and generation must still match. A suspended organization and a refresh past the limit are told to wait, but only at the connection's own address: anywhere else the answer is the one an unknown credential gets. A refusal consumes no credential. Every use of a known credential counts toward the 20-try rate limit (`tries`, `tries_since`), also one that succeeds. Refused tries are counted apart (`refused_tries`, and `refused_tries_since` for tokens, `20270357366685`): the first 20 refusals each leave an `agent_request_refused` row, the 21st records `agent_refresh_limit_reached`, and later refusals leave no row of their own, while ending a connection is always recorded. For a refresh token, both counts restart after an hour from their own window start and pass to the successor token across rotation. A code's counts never restart. Before issue, the request ID identifies the credential in the audit log.
 
-Access lasts 30 minutes, including after rotation. An unused refresh token expires after 35 days. Both stop at the connection's 90-day end. `trim_agent_credentials` skips locked rows and preserves connections. It can remove unconnected requests a day after expiry and a connection's requests and tokens 90 days after its original expiry. There is no scheduled job here.
+Access lasts 30 minutes, including after rotation. An unused refresh token expires after 35 days. Both stop at the connection's 90-day end. `trim_agent_credentials` skips locked rows and preserves connections. It can remove unconnected requests a day after expiry and a connection's requests and tokens 90 days after its original expiry. The job `dispatch-recovery-scan` calls it with 500 rows at a time.
 
 ### Let an agent read
 
 The database supports two reads for agents (`20270357366440`). One returns the accounting report and the other identifies what a report may be missing. Neither has an external caller. They are the registry's two entries with `agents.open` (`packages/api/src/command-registry/accounting.ts`).
 
-- **`packages/api/src/agents/database.ts` is the only way in.** It hashes the token, asks `public.take_agent_request` and then `public.agent_read_accounting_report` or `public.agent_read_accounting_report_gaps`. Neither the token nor its digest stands in an error or a log. A call that nobody answers is given up after 6 seconds and ends as the module's one error. Nothing calls the module yet.
+- **`packages/api/src/agents/database.ts` is the only way in.** It hashes the token, asks `public.take_agent_request` and then `public.agent_read_accounting_report` or `public.agent_read_accounting_report_gaps`. Neither the token nor its digest stands in an error or a log. A call that nobody answers is given up after 6 seconds and ends as the module's one error. The OAuth paths below call its exchanges. Nothing calls its reads yet.
 - **The agent gets what its owner would get.** Each entry runs the same inner function as the person's read, for the connection's Legal Entity, and the server turns the row into the answer with the same functions. An input that names the Legal Entity is refused before the call.
 - **An agent may ask 60 times in a minute** (`private.agent_request_counts`). A token that is live at its own address and every other known token of the agent are counted apart, so whoever keeps sending an ended token can't hold back the agent that works. A full count of live requests answers with the seconds to wait. A full count of other requests answers `credential`, as an unknown token does, so nobody learns that a token exists. The first request past a full minute's 60 leaves one audit row, `agent_request_limited`; how many more came isn't recorded. The minute is a fixed window, so 60 requests at its end and 60 more just after it are all admitted. An agent's first request of each kind waits, 2 seconds at most, only while a command is changing or stopping this agent. The limit is on top of the proof and never replaces it: `admitted` says nothing about the token.
 - **Each of the two calls ends after 5 seconds**, and after 2 seconds of waiting for one lock. The read holds its owner's membership and its organization while it runs, and a person's command waits for them. A read that passes 5 seconds is answered `too_long` with the name of the read, and a lock that was not free `busy`, both without an audit row.
@@ -285,7 +285,7 @@ A new read for agents needs an entry in the registry that is open to them, a gua
 
 ### Make, limit and stop an agent
 
-Four commands, each with a wrapper in `public` that signed-in people call (`20270357365578`). All need `people.manage_members`.
+Four commands, each with a wrapper in `public` that signed-in people call (`20270357365578`). All need `people.manage_members`. The admin app's handlers under `/api/admin/agents` call them for [the agents page](#the-pages-for-agents).
 
 | Command            | What it does                                                                      | Fresh proof | Who                                   |
 | ------------------ | --------------------------------------------------------------------------------- | ----------- | ------------------------------------- |
@@ -304,7 +304,7 @@ Four commands, each with a wrapper in `public` that signed-in people call (`2027
 
 ### Allow, refuse and end a program
 
-Eight commands, each with a wrapper in `public` that signed-in people call (`20270357366659`). All need `people.manage_members`. No page calls them yet.
+Eight commands, each with a wrapper in `public` that signed-in people call (`20270357366659`). All need `people.manage_members`. The admin app's handlers under `/api/admin/agents` call them for [the two pages](#the-pages-for-agents).
 
 | Command                   | What it does                                                                                        | Fresh proof | Who                                                                 |
 | ------------------------- | --------------------------------------------------------------------------------------------------- | ----------- | ------------------------------------------------------------------- |
@@ -330,6 +330,40 @@ Eight commands, each with a wrapper in `public` that signed-in people call (`202
 - **A lost web address ends its connections for good.** Three triggers on `public.site_domains` and `public.sites` compare each live connection with `private.agent_home_address` and close those made for another host or generation, in the transaction of the change, with the cause `address_lost`. They take no queue, because they run with the address locked.
 - **Refusals carry a hint:** `AGENT_REQUEST_LIMIT`, `AGENT_REQUEST_OVER`, `AGENT_PROGRAM_UNREAD`, `AGENT_NOT_YOURS`, `AGENT_STOPPED`, `AGENT_ADDRESS_CHANGED`, `AGENT_ENTITY_NOT_HELD`, `AGENT_RIGHT_NOT_USABLE`, `AGENT_CONNECTION_LIMIT`.
 
+### Connect a program over OAuth
+
+A program connects on Core's own admin name, never on an organization's name (`packages/api/src/oauth`, [ADR-0240](../../adr/0240-agents-as-first-class-users-mcp-cli-and-risk-tiered-autonomy.md)). `AGENT_CONNECTIONS_ENABLED` opens it and is off by default.
+
+| Path                                          | Who calls it | With the setting off                                                  |
+| --------------------------------------------- | ------------ | --------------------------------------------------------------------- |
+| `GET /.well-known/oauth-authorization-server` | the program  | 404                                                                   |
+| `GET /oauth/authorize`                        | the person   | 404 after sign-in, with a page that says so                           |
+| `POST /oauth/token`                           | the program  | 503 for an hour. A used code or refresh token still ends a connection |
+| `POST /oauth/revoke`                          | the program  | works                                                                 |
+
+- **`/oauth/authorize` asks the person to sign in and brings the whole request back.** It finds the organization by the address in `resource` and sends the person to that organization's page only if they are staff there. Someone with several organizations is not asked to choose. Core never sends a browser to the program's address from here, because nobody has checked it yet.
+- **The three other paths ignore a person's session.** The proxy takes the cookies off before the sign-in layer sees the request.
+- **The page's handlers** read the program's request again from its query, on the server. `connections/start` keeps it and reads the program's document. `connections/allow` makes the code, stores its digest and returns the address to go to: the code is in that answer and nowhere else. Starting and allowing stop with the setting. Refusing, disconnecting and stopping don't.
+- **Answers to a program:** `invalid_grant` (400) means connect again, and `invalid_scope` (400) that the agent can use none of its rights now. `temporarily_unavailable` asks to try again and names the seconds to wait in `Retry-After`: 429 past 20 tries with a refresh token, 503 when the organization is suspended, a lock is not free, the database doesn't answer or the setting is off. A code past 20 tries is over (`invalid_grant`).
+- **A lost answer can cost the connection.** If the database exchanged a credential and its answer got lost, the next try shows a used one, and that ends the connection. The person connects the program again. There is no grace, because Core can't tell this from a stolen credential.
+- **It works only while `CORE_SERVE_UNDER_PATHS` is off.** With it on, the admin app lives under `/admin` and the paths that programs know are gone, so nothing can be connected, renewed or revoked by a program. Stopping and disconnecting on the page still work.
+- **Core tells the program's server nothing about itself.** The document is asked for with four fixed headers. Sentry adds its trace headers to no request of the admin server (`tracePropagationTargets: []`).
+
+### The pages for agents
+
+Both need `people.manage_members`; anyone else reads whom to ask.
+
+| Page                       | What a person does there                                                                                          |
+| -------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| `/settings/agents`         | makes an agent, changes its rights and their end, stops one or all, and sees and disconnects the programs of each |
+| `/settings/agents/connect` | sees which program asks, picks the agent and the Legal Entity, and allows or refuses. `/oauth/authorize` opens it |
+
+- **With the setting off nobody can make an agent.** Changing rights, stopping and disconnecting still work.
+- **Administration shows the entry "Agents"** once connecting is on, the organization has an agent, or the list can't be read. It is not in the side navigation yet.
+- **The consent page puts the program's host first.** The name the program gives itself stands alone under words that say Core can't check it, so neither its writing direction nor a quotation mark in it can change the words around it. Core's own command line (`asym`) has no web address, so the page says that Core can't check that it is the real one.
+- **The code goes from the answer straight to the browser's address.** The page never shows it and never puts it in a link. The page is not cached, sends no referrer and can't be framed (`apps/admin/next.config.ts`).
+- **A right needs words of its own** in `apps/admin/app/(app)/settings/agents/agent-text.ts` before agents may have it. A test fails without them.
+
 ### Who acted, in the audit log
 
 `public.audit_logs` has `acted_by_agent` (the service account), `token_id` (the id of its credential, never the credential) and `human_owner_id` (the login of the person it acted for). A person who makes, changes or stops an agent, or allows or ends a program, acts as themselves (`agent_made`, `agent_rights_changed`, `agent_stopped`, `agent_connection_allowed`, `agent_program_ended`, `agents_all_stopped`), so all three stay empty there. They have no foreign key, like `user_id`, so the record outlives the account. No signed-in person can read them directly. Migration `20270357365410` limits direct reads to six columns of gift history.
@@ -347,7 +381,7 @@ Only the trigger `audit_logs_fill_agent` writes them (`20270357366420`), so the 
 - The keys on `authz.memberships` and `public.tenants` are `ON DELETE RESTRICT`. While an account exists, its owner's membership and its organization cannot be deleted, and neither can the membership of anyone who gave it a right. Erasing a person and closing an account delete memberships ([ADR-0239](../../adr/0239-tenant-erasure-is-distinct-from-account-closure.md)). Neither command is built. They must first remove the agents the person owns, and decide what happens to rights that person gave to other people's agents.
 - An agent's connection is kept as evidence of what a person allowed. It holds its agent, its Legal Entity and the membership of the person who allowed it, and a token holds its connection, all `ON DELETE RESTRICT`. If these rows ever go, the order is tokens, connections, authorization requests, the agent, then the membership and the entity. The erasure policy for this evidence is undecided. Credential cleanup can remove expired requests and tokens under the limits above. It keeps the connections.
 - A stopped agent counts too: it keeps its owner's membership and its organization from being deleted.
-- No agent can connect. The database can take a program's question, a person's answer, exchange the code and rotate or revoke credentials. The public endpoints and the pages come later.
+- No agent can connect: `AGENT_CONNECTIONS_ENABLED` is off everywhere. The endpoint an agent reads from is not built.
 - No command takes a lost web address out of use, and none changes a main address once it is set. Whoever builds one takes `private.hold_agent_work` first; the triggers then end the connections.
 
 ## Key files

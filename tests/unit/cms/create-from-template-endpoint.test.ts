@@ -21,7 +21,7 @@ const FUND = "21000000-0000-0000-0000-000000000001";
 const RESTRICTED_FUND = "21000000-0000-0000-0000-000000000002";
 
 interface SessionFixture {
-  session: boolean;
+  session: boolean | "unavailable";
   rpc: { fn: string; args: unknown }[];
   headers: Record<string, string>;
 }
@@ -45,7 +45,12 @@ vi.mock("@supabase/ssr", () => ({
       return {
         auth: {
           getSession: async () => ({
-            data: { session: supabase.session ? { user: { id: USER } } : null },
+            data: {
+              session:
+                supabase.session === true ? { user: { id: USER } } : null,
+            },
+            error:
+              supabase.session === "unavailable" ? new Error("offline") : null,
           }),
         },
         rpc: async (
@@ -381,6 +386,39 @@ describe("test 10: starters in code and the create-from-template endpoint", () =
 
     expect(status).toBe(403);
     expect(create).not.toHaveBeenCalled();
+  });
+
+  it("does not ask for sign-in when the check of a page reference is unavailable", async () => {
+    supabase.session = "unavailable";
+
+    const body = {
+      starterKey: "missionary-giving",
+      site: SEED_SITE,
+      missionaryId: MISSIONARY,
+    };
+
+    const result = await respond({ body });
+
+    expect.soft(result.status).toBe(503);
+    expect(result.create).not.toHaveBeenCalled();
+
+    const { pageFamilyRule } =
+      await import("../../../apps/admin/src/cms/tenancy/page-rules");
+
+    const { req } = await makeReq({ body });
+    const data = { family: "missionary", missionaryId: MISSIONARY };
+
+    await expect(
+      pageFamilyRule({
+        req,
+        data,
+        merged: data,
+        originalDoc: undefined,
+        operation: "create",
+        tenant: TENANT,
+        asActor: true,
+      }),
+    ).rejects.toMatchObject({ name: "Forbidden" });
   });
 
   it("refuses a missionary page with no session, and a person who cannot edit", async () => {

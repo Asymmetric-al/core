@@ -1,4 +1,7 @@
-import { importFileTooLargeText } from "@asym/lib/import/profiles";
+import {
+  importFileTooLargeText,
+  switchTotalsExceededText,
+} from "@asym/lib/import/profiles";
 
 import { DATA_TOOLS_LEVELS } from "../../../../packages/api/src/admin/imports-migration/data-tools-levels";
 import { DATA_TOOLS_WORDS } from "../../../../packages/api/src/admin/imports-migration/data-tools-words";
@@ -36,6 +39,7 @@ import {
   CHANGE_WORDS,
   CHECK_STOPPED_WORDS,
   CHOICE_WORDS,
+  CORRECTION_WORDS,
   choiceForRows,
   choiceNotPossible,
   COLUMN_WORDS,
@@ -54,12 +58,15 @@ import {
   DUPLICATE_WORDS,
   fieldUse,
   END_WORDS,
+  ENDED_TITLES,
   ENDED_WORDS,
   permissionLost,
   ENCODING_WORDS,
+  sizeLimits,
   FILE_STATE_WORDS,
   FILE_STOPPED_WORDS,
   FILE_WORDS,
+  FILING_ACCESS_LOST,
   FILING_UNFINISHED,
   FILING_WORDS,
   GROUP_WORDS,
@@ -86,6 +93,8 @@ import {
   rowNotWritten,
   rowsNotWritten,
   rowsFinished,
+  reversalUntil,
+  savingRows,
   rowsShown,
   rowsToAdd,
   rowsToDecide,
@@ -103,7 +112,10 @@ import {
   updatePeople,
   valuesIn,
 } from "../../../../packages/api/src/admin/imports-migration/import-words";
-import { OUTCOMES } from "../../../../packages/api/src/admin/imports-migration/outcome-codes";
+import {
+  OUTCOMES,
+  rowLimitReason,
+} from "../../../../packages/api/src/admin/imports-migration/outcome-codes";
 import { DATA_TOOLS_DESTINATION } from "../../../../packages/config/data-tools";
 import type { DataToolsString } from "./copy-rules";
 
@@ -117,6 +129,26 @@ const fileTooLarge = importFileTooLargeText({
   limitBytes: 2_000_000_000,
 });
 
+const switchBytesTooLarge = switchTotalsExceededText({
+  ok: false,
+  code: "switch_bytes_limit_exceeded",
+  profileId: "switch-import",
+  profileVersion: "1",
+  totalBytes: 10_000_000_001,
+  limitBytes: 10_000_000_000,
+  guidance: "split_by_family_or_year",
+});
+
+const switchRowsTooLarge = switchTotalsExceededText({
+  ok: false,
+  code: "switch_rows_limit_exceeded",
+  profileId: "switch-import",
+  profileVersion: "1",
+  totalRows: 20_000_001,
+  limitRows: 20_000_000,
+  guidance: "split_by_family_or_year",
+});
+
 const { navigation, tile } = DATA_TOOLS_DESTINATION;
 
 export const DATA_TOOLS_STRINGS: readonly DataToolsString[] = [
@@ -125,6 +157,10 @@ export const DATA_TOOLS_STRINGS: readonly DataToolsString[] = [
     { text: nextStep },
   ]),
   { text: fileTooLarge },
+  { text: rowLimitReason(4) },
+  { text: sizeLimits(2_000_000_000, 50_000_000, 4) },
+  { text: switchBytesTooLarge },
+  { text: switchRowsTooLarge },
   ...Object.values(DATA_TOOLS_LEVELS).map(({ description }) => ({
     text: description,
   })),
@@ -140,6 +176,7 @@ export const DATA_TOOLS_STRINGS: readonly DataToolsString[] = [
     LABEL_WORDS,
     LEFT_OUT_WORDS,
     REVIEW_WORDS,
+    CORRECTION_WORDS,
     RESULT_WORDS,
     PAGE_WORDS,
     GROUP_WORDS,
@@ -223,8 +260,8 @@ export const DATA_TOOLS_STRINGS: readonly DataToolsString[] = [
     blankTokensChosen(2),
     tokenAdded("none"),
     mostTokens(20),
-    somebodySaid({ yours: true, at: "2027-05-01T12:00:00Z" }),
-    somebodySaid({ yours: false, at: "2027-05-01T12:00:00Z" }),
+    somebodySaid({ yours: true, day: "May 1, 2027" }),
+    somebodySaid({ yours: false, day: "May 1, 2027" }),
     fieldUse("Email"),
     ...[
       confirmFields(["Surname", "Notes"]),
@@ -262,11 +299,16 @@ export const DATA_TOOLS_STRINGS: readonly DataToolsString[] = [
     rowsToAdd(1200),
     ONE_SHEET,
     rowsFinished(100, 1200),
+    savingRows(0, 1),
+    savingRows(3000, 12_000),
+    reversalUntil("4 Dec 2026, 10:42 Indochina Time"),
     KEPT_WORDS,
     FILING_WORDS,
+    FILING_ACCESS_LOST,
     FILING_UNFINISHED,
     DUPLICATE_UNFINISHED,
     ...Object.values(ENDED_WORDS),
+    ...Object.values(ENDED_TITLES),
     ...Object.values(END_WORDS).flatMap(({ label, note }) => [label, note]),
     CORRECT_FOR_CHOICE,
     choiceNotPossible([]),

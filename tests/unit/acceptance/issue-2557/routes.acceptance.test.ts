@@ -40,9 +40,11 @@ import { GET as readImport } from "../../../../apps/admin/app/api/admin/data-too
 import { POST as startImport } from "../../../../apps/admin/app/api/admin/data-tools/imports/route";
 import { GET as readKinds } from "../../../../apps/admin/app/api/admin/data-tools/import-kinds/route";
 import { recordedTelemetry, refusalBody } from "../issue-2545/harness";
-import { answerRpc } from "../issue-2552/harness";
+import { dataToolsModule } from "../issue-2548/data-tools-module";
+import { answerRpc, REGISTRY } from "../issue-2552/harness";
 import { drain } from "../issue-2547/harness";
-import { FILE, MATCHES, stage, start, turnOn } from "./harness";
+import { PERSON } from "../issue-2560/harness";
+import { FILE, MATCHES, stage, start, toReview, turnOn } from "./harness";
 import type { Stage } from "./harness";
 import { memoryWorld } from "./memory-world";
 
@@ -268,6 +270,135 @@ describe("#2557 import routes", () => {
       expectedRevision: CHECKED_REVISION,
     });
 
+  it("applies a lost restriction to the preview, other separators and another header row", async () => {
+    s.offer(PERSON);
+
+    const { id } = await toReview(
+      s,
+      [
+        "First name,Last name,Email,Preference",
+        "Ana,Reyes,a@file,yes - legal",
+        "Bea,Fern,b@file,no",
+        "Cal,Reyes,c@file,yes",
+      ].join("\n"),
+      1,
+      [...MATCHES.slice(0, 3), { column: 4, field: "no_mail", chosen: true }],
+    );
+
+    const first = async (separator: string) => {
+      const request = await preview(id);
+
+      request.nextUrl.searchParams.set("separator", separator);
+
+      return await answered(readColumnsStart, request, fileStartAnswer);
+    };
+
+    expect(JSON.stringify(await first(","))).toContain("yes - legal");
+    s.answers.mayEdit = (key) => key !== "no_mail";
+
+    const current = await first(",");
+
+    expect.soft(JSON.stringify(current)).not.toMatch(/Preference|yes - legal/u);
+    expect
+      .soft(current.rows[1])
+      .toEqual({ row: 2, count: 4, cells: ["Ana", "Reyes", "a@file", ""] });
+    expect
+      .soft(JSON.stringify(await view(id)))
+      .not.toMatch(/Preference|yes - legal/u);
+
+    const alternate = await first(";");
+
+    expect.soft(alternate.withheld).toBe(true);
+    expect.soft(alternate.rows[1]).toEqual({ row: 2, count: 1, cells: null });
+    hidden = true;
+    expect
+      .soft((await first(",")).rows[1])
+      .toEqual({ row: 2, count: 4, cells: null });
+    hidden = false;
+    const before = await view(id);
+
+    await answered(
+      sendHeaderRow,
+      post(`imports/${id}/header-row`, {
+        ...edit(before.revision),
+        headerRow: 2,
+        separator: ",",
+      }),
+      savedAnswer,
+    );
+
+    const changed = await view(id);
+
+    expect
+      .soft(changed.prepared?.mapping?.columns.map(({ header }) => header))
+      .toEqual(["Ana", "Reyes", "a@file", "Column 4"]);
+    expect.soft(JSON.stringify(changed)).not.toMatch(/Preference|yes - legal/u);
+    expect
+      .soft((await first(",")).rows[1])
+      .toEqual({ row: 2, count: 4, cells: ["Ana", "Reyes", "a@file", ""] });
+  });
+
+  it("#2567 keeps file presence for Prepare but shows the stored name only with a current Manage or Admin level", async () => {
+    const { id } = await mapped();
+    const now = new Date();
+    const access = dataToolsModule({ ownerGroups: {}, now });
+    held = { ...live(), access: access.ports };
+    access.grant(PROFILE, "imports.prepare", { tenantId });
+    access.grantLevel(PROFILE, "admin", { tenantId: s.world.B });
+    access.grantLevel(PROFILE, "manage", { tenantId, endsAt: now });
+
+    const withoutName = async () => {
+      const answer = await view(id);
+      expect(answer.prepared?.file).toEqual({
+        id: answer.prepared?.mapping?.fileId,
+        name: null,
+        advice: null,
+        letters: null,
+        otherSeparator: false,
+        readAgain: false,
+        readRevision: 1,
+        separator: ",",
+        sheet: null,
+        sheets: [],
+        state: "read",
+        summary: {
+          allRows: 5,
+          columns: 4,
+          formulas: null,
+          rows: 3,
+          sheet: "This type of file has one sheet.",
+          text: "Unicode (UTF-8)",
+        },
+      });
+      const anyText: unknown = expect.any(String);
+      const anyNumber: unknown = expect.any(Number);
+
+      expect(answer.prepared?.mapping).toMatchObject({
+        fileId: anyText,
+        version: anyNumber,
+      });
+      expect(JSON.stringify(answer)).not.toContain(FILE_NAME);
+    };
+
+    await withoutName();
+    access.grant(PROFILE, "imports.view", { tenantId });
+    await withoutName();
+    access.grant(PROFILE, "imports.run", { tenantId });
+    await withoutName();
+
+    for (const level of ["manage", "admin"] as const) {
+      const grant = access.grantLevel(PROFILE, level, { tenantId });
+      await expect(view(id)).resolves.toMatchObject({
+        prepared: { file: { name: FILE_NAME } },
+      });
+      hidden = true;
+      await withoutName();
+      hidden = false;
+      grant.revoke();
+      await withoutName();
+    }
+  });
+
   it("walks from the chosen kind to the outcome of each row", async () => {
     await expect(
       answered(readKinds, get("import-kinds"), kindsAnswer),
@@ -297,7 +428,7 @@ describe("#2557 import routes", () => {
       plan: null,
       confirm: null,
       prepared: {
-        file: { name: FILE_NAME },
+        file: { name: null },
         mapping: { headerRow: 2, confirmed: false },
         fields: [
           { key: "first_name", label: "First name", required: true },
@@ -430,6 +561,52 @@ describe("#2557 import routes", () => {
     await expect(s.world.recorded()).resolves.toEqual(before);
   });
 
+  it("doesn't name who started another import, or who lost the right, while values are hidden", async () => {
+    const first = await checked();
+    const second = await checked();
+
+    for (const id of [first, second]) {
+      await answered(confirmImport, confirmation(id), confirmedAnswer);
+    }
+
+    const noticeOf = async (id: string) => {
+      hidden = false;
+      const { notice: open } = await view(id);
+      hidden = true;
+      const answer = await view(id);
+      expect(JSON.stringify(answer)).not.toContain("Grace Field");
+
+      return { open, unnamed: answer.notice };
+    };
+
+    const waiting = await noticeOf(second);
+
+    expect(waiting.open).toMatch(
+      /^Waiting to start, after Grace Field's People import \(started /u,
+    );
+    expect(waiting.unnamed).toBe(
+      waiting.open?.replace("Grace Field", "another person"),
+    );
+
+    s.take("imports.run");
+    await jobEnds(
+      createPeopleImportJob({
+        owners: s.owners,
+        access: s.ports.access,
+        registry: REGISTRY,
+      }),
+    );
+
+    const stopped = await noticeOf(first);
+
+    expect(stopped.open).toMatch(
+      /^Stopped: Grace Field no longer has permission/u,
+    );
+    expect(stopped.unnamed).toBe(
+      stopped.open?.replace("Grace Field", "the person who started it"),
+    );
+  });
+
   it("gives no cell value and no name while values are hidden", async () => {
     const { id, revision } = await mapped();
     const { name } = await view(id);
@@ -458,6 +635,7 @@ describe("#2557 import routes", () => {
     await expect(view(id)).resolves.toMatchObject({
       hidden: true,
       name: null,
+      startedBy: "Name not available",
       prepared: { file: { name: null }, mapping: { headerRow: 2 } },
     });
     await expect(

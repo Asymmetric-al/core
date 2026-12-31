@@ -472,7 +472,7 @@ export function createPeopleImportJob({
 
           if (
             !prior.isSure ||
-            (prior.wrotePart &&
+            (prior.partRows > 0 &&
               outcome.reasonCode !== "row_unfinished" &&
               outcome.reasonCode !== "restriction_partly_saved")
           ) {
@@ -695,6 +695,15 @@ export function createPeopleImportJob({
     });
 
     if (authority === "lost") {
+      await usable(
+        work,
+        await runImportsStep(
+          facts,
+          async () => await records.stop("authority_lost"),
+          telemetry,
+        ),
+      );
+
       return { more: false };
     }
 
@@ -817,7 +826,7 @@ export function createPeopleImportJob({
       return { stopped: closedReason(chunk), actorId };
     }
 
-    const { outcomes, isSure, wrotePart } = await runImportsStep(
+    const { outcomes, ...found } = await runImportsStep(
       facts,
       async () => {
         if (owners === undefined || !chunk.is_stopping) {
@@ -841,7 +850,7 @@ export function createPeopleImportJob({
       work,
       await runImportsStep(
         facts,
-        async () => await records.settle(isSure, wrotePart),
+        async () => await records.settle(found),
         telemetry,
       ),
     );
@@ -946,7 +955,20 @@ export function createPeopleImportJob({
       }
 
       if (state === "stopping" || state === "filing") {
-        return await carrier.boundaryCheck(ref, client);
+        const boundary = await carrier.boundaryCheck(ref, client);
+
+        if (
+          state === "filing" &&
+          "reason" in boundary &&
+          boundary.reason === "authority_lost"
+        ) {
+          await step(
+            checked,
+            async () => await stopImport(client, ref, "authority_lost"),
+          );
+        }
+
+        return boundary;
       }
 
       const isWaiting = state === "waiting";

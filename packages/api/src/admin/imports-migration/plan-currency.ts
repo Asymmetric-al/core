@@ -16,8 +16,9 @@ export function planRefusal(
     readonly sheet?: ImportMapping["sheet"];
     readonly headerRow?: number;
   },
+  sourceDigest?: string,
 ): OutcomeCode | undefined {
-  const plan = currentStoredPlan(content);
+  const plan = currentStoredPlan(content, sourceDigest);
 
   if (
     plan === undefined ||

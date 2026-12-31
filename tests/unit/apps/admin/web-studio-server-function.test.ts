@@ -204,7 +204,7 @@ describe("which server function a Web Studio document may run", () => {
         "ASYM_WEB_STUDIO_REFUSAL;scope_mismatch",
       );
       expect(refused.message).toBe(
-        "This page was opened for a different organization. Reload the page to continue; nothing was saved.",
+        "This page was opened for a different organization, so changes here can't be saved. Reload the page to continue. If you just published something, go back to that organization to check it.",
       );
     },
   );

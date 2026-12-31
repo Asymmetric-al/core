@@ -2,8 +2,8 @@ import { Client } from "pg";
 import { z } from "zod";
 
 import { isLoopbackDatabaseUrl } from "../../../packages/env/src/database-url.mjs";
-import { KINDS } from "./files.mts";
-import type { JournalRecord } from "./files.mts";
+import { HANDOVER, KINDS } from "./files.mts";
+import type { Head, JournalRecord } from "./files.mts";
 
 const LOCK_ID = 26_830_003;
 
@@ -90,6 +90,7 @@ export async function connectJournalDatabase(databaseUrl: string) {
         .parse(rows);
     },
     async turnOn(journal: string, generation: number) {
+      await db.query("LOCK TABLE public.support_conversations IN SHARE MODE");
       await db.query(
         "LOCK TABLE private.outside_journal_kinds IN ACCESS EXCLUSIVE MODE",
       );
@@ -99,15 +100,123 @@ export async function connectJournalDatabase(databaseUrl: string) {
         [KINDS, journal, generation],
       );
 
+      await db.query(
+        `INSERT INTO private.outside_journal_sources (tenant_id, conversation_id)
+          SELECT tenant_id, id FROM public.support_conversations
+          ON CONFLICT (tenant_id, conversation_id) DO NOTHING`,
+      );
+
       return await one(
         z.string(),
         "SELECT DISTINCT journal_id AS value FROM private.outside_journal_kinds",
       );
     },
-    async complete(kinds: readonly string[], generation: number) {
+    async stageCheckpoint() {
+      const { rows } = await db.query(
+        `WITH proof AS MATERIALIZED (SELECT private.outside_journal_handover_state() AS stamp)
+         UPDATE private.outside_journal_kinds k
+            SET pending_handover_state = proof.stamp,
+                pending_handover_cut = CASE WHEN proof.stamp = ''::bytea THEN NULL
+                  WHEN k.handover_state = proof.stamp THEN k.handover_cut
+                  ELSE gen_random_uuid() END
+           FROM proof
+          WHERE k.kind = $1 AND proof.stamp IS NOT NULL
+          RETURNING pending_handover_cut AS value`,
+        [HANDOVER],
+      );
+
+      if (rows.length !== 1) {
+        throw new Error(
+          "Cannot verify the current checkpoint. Keep the target offline and check for unwritten decisions.",
+        );
+      }
+
+      return z.object({ value: z.uuid().nullable() }).parse(rows[0]).value;
+    },
+    async confirmCheckpoint(checkpoint: Head["checkpoint"]) {
       await db.query(
-        "UPDATE private.outside_journal_kinds SET generation = $2 WHERE kind = ANY($1::text[])",
-        [kinds, generation],
+        `UPDATE private.outside_journal_kinds
+            SET handover_cut = pending_handover_cut,
+                handover_state = pending_handover_state,
+                pending_handover_cut = NULL,
+                pending_handover_state = NULL
+          WHERE kind = $1 AND pending_handover_state IS NOT NULL
+            AND pending_handover_cut IS NOT DISTINCT FROM $2::uuid`,
+        [HANDOVER, checkpoint],
+      );
+    },
+    hasOriginalCut: ({ checkpoint, last }: Head) =>
+      one(
+        z.boolean(),
+        `SELECT EXISTS (
+           SELECT FROM private.outside_journal_kinds
+            WHERE kind = $1
+              AND handover_cut IS NOT DISTINCT FROM $2::uuid
+              AND (handover_cut IS NOT NULL) = EXISTS (
+                SELECT FROM private.outside_journal_records
+                 WHERE kind = $1 AND "position" <= $3
+              )
+              AND CASE WHEN handover_cut IS NULL THEN coalesce(octet_length(handover_state), 0) = 0
+                       ELSE octet_length(handover_state) > 0 END
+              AND private.outside_journal_handover_state() IS NOT NULL
+         ) AS value`,
+        [HANDOVER, checkpoint, last],
+      ),
+    async verified(
+      head: Head,
+      records: readonly JournalRecord[],
+      target?: string,
+    ) {
+      const transfers = records.filter(({ kind }) => kind === HANDOVER);
+
+      if (transfers.some(({ position }) => position > head.last)) {
+        return false;
+      }
+
+      return await one(
+        z.boolean(),
+        `WITH proof AS MATERIALIZED (SELECT private.outside_journal_handover_state() AS stamp),
+         held AS (
+           SELECT "position", subject_id, organization_id, recorded_at
+             FROM private.outside_journal_records WHERE kind = $1 AND "position" >= $2
+         ), expected AS (
+           SELECT * FROM jsonb_to_recordset($3::jsonb)
+             AS r("position" bigint, subject uuid, organization uuid, "recordedAt" timestamptz)
+         )
+         SELECT EXISTS (
+           SELECT FROM private.outside_journal_kinds k, proof
+            WHERE k.kind = $1 AND k.generation > 0 AND proof.stamp IS NOT NULL
+              AND k.handover_cut IS NOT DISTINCT FROM $4::uuid
+              AND ($5::text IS NULL OR k.handover_cut IS NULL OR k.verified_target = $5)
+              AND CASE WHEN k.handover_cut IS NULL THEN proof.stamp = ''::bytea
+                       ELSE proof.stamp = k.handover_state END
+              AND NOT EXISTS ((TABLE held EXCEPT ALL TABLE expected) UNION ALL (TABLE expected EXCEPT ALL TABLE held))
+         ) AS value`,
+        [
+          HANDOVER,
+          head.first,
+          JSON.stringify(transfers),
+          head.checkpoint,
+          target,
+        ],
+      );
+    },
+    async lockSources() {
+      await db.query(
+        "LOCK TABLE private.outside_journal_sources IN SHARE MODE",
+      );
+    },
+    async complete(
+      kinds: readonly string[],
+      generation: number,
+      target: string | null,
+    ) {
+      await db.query(
+        `UPDATE private.outside_journal_kinds
+            SET generation = CASE WHEN kind = ANY($1::text[]) THEN $2 ELSE least(generation, $2 - 1) END,
+                verified_target = CASE WHEN kind = $3 AND kind = ANY($1::text[]) THEN $4 END
+          WHERE kind = ANY($1::text[]) OR kind = $3`,
+        [kinds, generation, HANDOVER, target],
       );
     },
     lastPosition: () =>
@@ -139,10 +248,18 @@ export async function connectJournalDatabase(databaseUrl: string) {
     async takePositionsBack(first: number) {
       await db.query(
         `UPDATE private.outside_journal_records SET "position" = NULL
-          WHERE "position" >= $1 AND NOT left_out`,
-        [first],
+          WHERE "position" >= $1 AND NOT left_out AND kind <> $2`,
+        [first, HANDOVER],
       );
     },
+    async requeueUnpublishedTransfers(storedThrough: number) {
+      await db.query(
+        `UPDATE private.outside_journal_records SET "position" = NULL
+          WHERE "position" > $1 AND NOT left_out AND kind = $2`,
+        [storedThrough, HANDOVER],
+      );
+    },
+
     async recordsAfter(position: number): Promise<JournalRecord[]> {
       const { rows } = await db.query(
         `SELECT "position", kind, organization_id AS organization, subject_id AS subject,

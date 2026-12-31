@@ -124,6 +124,22 @@ const setGuideInvitationHidden =
 const setGuideInvitationHiddenReason =
   "AL-2147: a missionary hides the Home invitation to the starting guide in this organization, or brings it back. It opens with begin_human_command(<tenant>, NULL); tenant_guard.lock_live_assignment then refuses (42501) unless the selected assignment is the caller's live missionary row in an active tenant. It adds or removes one row of private.hidden_guide_invitations for the caller in the entered organization and nothing else, not even an audit row, because the choice must not become evidence of use (AC28-C41-03). It acts on no ministry and takes no owner, assignment, Party or profile argument";
 
+const checkInsOffered = "tenant_guard.check_ins_offered(p_tenant_id uuid)";
+
+const checkInsOfferedReason =
+  "AL-2141: a missionary asks whether they can open a private check-in in this organization. It opens with begin_human_command(<tenant>, NULL), which resolves the caller's one live assignment in an active tenant, then refuses (42501) any assignment that is not a missionary row. It tests for the retention period or the caller's own unexpired, nonempty writing and returns no text. It writes nothing, locks nothing, acts on no ministry and takes no owner, assignment, Party or profile argument";
+
+const readCheckInDraft = "tenant_guard.read_check_in_draft(p_tenant_id uuid)";
+
+const readCheckInDraftReason =
+  "AL-2141: a missionary reads their own private check-in in this organization. It opens with begin_human_command(<tenant>, NULL), which resolves the caller's one live assignment in an active tenant, then refuses (42501) any assignment that is not a missionary row. It returns only the caller's unexpired writing, marked read-only after withdrawal of the retention period. While offered, an unexpired blank returns its revision alone. The table policy admits no other row. It writes nothing, locks nothing, acts on no ministry and takes no owner, assignment, Party or profile argument";
+
+const saveCheckInDraft =
+  "tenant_guard.save_check_in_draft(p_tenant_id uuid, p_body text, p_expected_revision uuid, p_operation_id uuid)";
+
+const saveCheckInDraftReason =
+  "AL-2141: a missionary saves or removes their own private check-in in this organization. It opens with begin_human_command(<tenant>, NULL); tenant_guard.lock_live_assignment then refuses (42501) unless the selected assignment is the caller's live missionary row in an active tenant. It reserves an empty revision only with a period and no live draft. With a period another reservation conflicts even on a blank. It writes or clears only against a live matching revision. Only the current operation can be acknowledged again with identical input. The writer and period are locked during the decision. Superseded operation IDs protect that draft until each original deadline. Only the caller’s own receipts are read, inserted or pruned. Without a period only an exact retry or clearing retained writing is allowed. It writes no audit row, because an audit entry would tell staff who writes and when. It acts on no ministry and takes no owner, assignment, Party or profile argument";
+
 const readOfferedResource =
   "tenant_guard.read_offered_resource(p_tenant_id uuid, p_resource_id uuid)";
 
@@ -144,6 +160,18 @@ export const reviewedOwnMinistry = Object.freeze({
   [setGuideInvitationHidden]: Object.freeze({
     reason: setGuideInvitationHiddenReason,
     digest: "6fefd2f6c40259a664602357345cfdbfab0041efdd21c896344d4eff30e1a6d5",
+  }),
+  [checkInsOffered]: Object.freeze({
+    reason: checkInsOfferedReason,
+    digest: "9065ab911562193b5c5b85e3de7c103d5d5d04821c3677bbe424774a2584d705",
+  }),
+  [readCheckInDraft]: Object.freeze({
+    reason: readCheckInDraftReason,
+    digest: "ecf4275770e8fc92faa3bad30f0c7398c8ba87a2b3f6e2e2ea9b100cca1d6965",
+  }),
+  [saveCheckInDraft]: Object.freeze({
+    reason: saveCheckInDraftReason,
+    digest: "7f294b4cb6870704666703348be72d0d9aed1c417545f59654abe6cf0b752cb5",
   }),
   [readOfferedResource]: Object.freeze({
     reason: readOfferedResourceReason,
@@ -192,6 +220,9 @@ export const reviewedOwnMinistry = Object.freeze({
 });
 
 export const ownMinistryEntries = Object.freeze([
+  Object.freeze({ function: checkInsOffered, reason: checkInsOfferedReason }),
+  Object.freeze({ function: readCheckInDraft, reason: readCheckInDraftReason }),
+  Object.freeze({ function: saveCheckInDraft, reason: saveCheckInDraftReason }),
   Object.freeze({
     function: guideInvitationHidden,
     reason: guideInvitationHiddenReason,
@@ -899,7 +930,60 @@ const reviewedRecurringDonorDigests = Object.freeze({
     "096a5d686ce3ed9fe18c844aebda96f18ec1c3b0fc84c5141805971dd5157c53",
 });
 
-export function protectedEntry(command, frame, outerBlockHasHandler) {
+const importReaders = new Set([
+  "tenant_guard.count_data_import_people(p_tenant_id uuid, p_import_id uuid, p_left_out_fields jsonb)",
+  "tenant_guard.list_imports_source_namespaces(p_tenant_id uuid)",
+  "tenant_guard.read_data_import(p_tenant_id uuid, p_import_id uuid)",
+  "tenant_guard.read_data_import_file(p_tenant_id uuid, p_import_id uuid)",
+  "tenant_guard.read_data_import_outcomes(p_tenant_id uuid, p_import_id uuid, p_outcome text, p_after_row integer, p_limit integer)",
+  "tenant_guard.read_data_import_plan(p_tenant_id uuid, p_import_id uuid, p_plan_revision integer)",
+  "tenant_guard.read_data_import_problems(p_tenant_id uuid, p_import_id uuid, p_after_row integer, p_limit integer)",
+  "tenant_guard.read_imports_source_namespace(p_tenant_id uuid, p_namespace_id uuid)",
+]);
+
+function reviewedImportRead(command, frame, commands, outerBlockHasHandler) {
+  if (
+    command.function === "tenant_guard.read_imports_switches(p_tenant_id uuid)"
+  ) {
+    return (
+      digest(command.body) ===
+      "0a301eb777322ed018d8976ac4c331c67c618268da4bf385f6fe2f6ddd97bf59"
+    );
+  }
+
+  if (
+    !importReaders.has(command.function) ||
+    outerBlockHasHandler(frame.main) ||
+    !frame.raw.trimStart()
+      .startsWith(`v_ctx := tenant_guard.begin_human_command(p_tenant_id, NULL);
+  PERFORM tenant_guard.require_import_reader(v_ctx);`)
+  ) {
+    return false;
+  }
+
+  const helpers = commands.filter((c) =>
+    c.function.startsWith("tenant_guard.require_import_reader("),
+  );
+
+  const [helper] = helpers;
+
+  return (
+    helpers.length === 1 &&
+    helper.function ===
+      "tenant_guard.require_import_reader(p_ctx tenant_guard.command_context)" &&
+    helper.owner === "postgres" &&
+    !helper.definer &&
+    helper.language === "plpgsql" &&
+    !helper.authenticated &&
+    !helper.anon &&
+    !helper.service_role &&
+    !helper.public_execute &&
+    digest(helper.body) ===
+      "1d7a03c4d0c479e8bb4b05a8fdf9bb97b7e0daad79fc1e5d25873e659658d212"
+  );
+}
+
+export function protectedEntry(command, frame, outerBlockHasHandler, commands) {
   if (
     command.language !== "plpgsql" ||
     !frame ||
@@ -933,7 +1017,11 @@ export function protectedEntry(command, frame, outerBlockHasHandler) {
       frame.raw,
     )?.[1];
 
-  return capabilities.has(capability) || EVE_OPERATOR_OPENING.test(frame.raw);
+  return (
+    capabilities.has(capability) ||
+    EVE_OPERATOR_OPENING.test(frame.raw) ||
+    reviewedImportRead(command, frame, commands, outerBlockHasHandler)
+  );
 }
 
 export const WORKER_WRAPPER_ANCHOR_LOOKUPS = Object.freeze([

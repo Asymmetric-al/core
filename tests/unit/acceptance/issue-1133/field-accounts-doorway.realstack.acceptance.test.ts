@@ -6,6 +6,7 @@ import { NextRequest } from "next/server";
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
+import { migration } from "../issue-2675/harness";
 import { GET } from "../../../../packages/api/src/field-accounts";
 import { fieldAccountsDoorwayAnswerSchema } from "../../../../packages/api/src/field-accounts/answer";
 import { scopedClient } from "../../packages/api/admin/staff-clients";
@@ -53,8 +54,9 @@ const MIGRATIONS = path.resolve(
 const MIGRATION = "20270313036000_al1134_field_accounts_doorway.sql";
 
 const LATER_MIGRATIONS = [
+  path.basename(migration("_al2983_finance_approvals")),
   "20270357366687_al1140_field_account_occurrences.sql",
-  "20270357366653_al1137_people_and_access.sql",
+  path.basename(migration("_al1137_people_and_access")),
   "20270357366585_al2671_support_source_search_without_accents.sql",
   "20270357365582_al1144_support_sources.sql",
   "20270357296000_al2145_resource_library.sql",

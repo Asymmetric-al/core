@@ -89,7 +89,7 @@ function uncertain(
     match: "uncertain",
     reason,
     record: record && versionOf(record),
-    fitted: records.map(({ id }) => id),
+    fitted: records.map(versionOf),
   } as const;
 }
 

@@ -296,6 +296,12 @@ describe.skipIf(!ADMIN_URL)(
         const merged = await donor(tenant);
         const third = await donor(tenant);
 
+        await db.query(
+          `update public.parties set party_kind = 'person', party_kind_source = 'staff'
+            where tenant_id = $1 and id in (select party_id from donors where id in ($2, $3, $4)) and party_kind is null`,
+          [tenant, surviving, merged, third],
+        );
+
         const pair = {
           tenant_id: tenant,
           surviving_donor_id: surviving,

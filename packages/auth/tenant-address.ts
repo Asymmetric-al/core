@@ -66,6 +66,8 @@ export const OUTSIDE_TENANT_SEGMENT_ROOTS = [
   "/web-studio",
   "/boneyard",
   "/operator",
+  "/oauth",
+  "/.well-known",
 ] as const;
 
 export const CHOOSER_PATH = "/choose-organization";

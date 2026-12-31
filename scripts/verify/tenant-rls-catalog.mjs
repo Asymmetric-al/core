@@ -245,6 +245,7 @@ export const AUTHENTICATED_DEFINERS = Object.freeze([
   "public.missionary_own_tasks()",
   "public.missionary_own_workspace_record()",
   "public.missionary_partner_gifts(p_donor_id uuid)",
+  "public.missionary_partner_kinds(p_donor_ids uuid[])",
   "public.missionary_partners_with_gifts(p_donor_ids uuid[])",
   "public.missionary_posted_effective_lines(p_date_from date)",
   "public.missionary_posted_gift_history(p_date_from date)",
@@ -3110,7 +3111,12 @@ export function evaluateTenantRlsCatalog(
       !c.authenticated &&
       (!c.definer ||
         c.owner !== COMMAND_OWNER ||
-        !protectedEntry(c, entryStatement(c.body), outerBlockHasHandler))
+        !protectedEntry(
+          c,
+          entryStatement(c.body),
+          outerBlockHasHandler,
+          commands,
+        ))
     ) {
       failFn(
         "COMMAND_HELPER_EXPOSED",
@@ -3137,7 +3143,12 @@ export function evaluateTenantRlsCatalog(
         !preMembership.allowed.has(c.function) &&
         !ownMinistry.allowed.has(c.function) &&
         !isAssignmentReader(c) &&
-        !protectedEntry(c, entryStatement(c.body), outerBlockHasHandler)
+        !protectedEntry(
+          c,
+          entryStatement(c.body),
+          outerBlockHasHandler,
+          commands,
+        )
       ) {
         failFn(
           "COMMAND_CAPABILITY",

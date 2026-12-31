@@ -56,8 +56,6 @@ const missionaryEditableFields = {
   preferred_contact: preferredContactSchema,
   location: z.string().max(240),
   website: z.string().max(300),
-  organization: z.string().max(240),
-  spouse: z.string().max(180),
   birthday: z.string().max(40),
   anniversary: z.string().max(40),
 };
@@ -108,8 +106,6 @@ const OPTIONAL_TEXT_FIELDS = [
   "work_phone",
   "location",
   "website",
-  "organization",
-  "spouse",
   "birthday",
   "anniversary",
 ] as const;

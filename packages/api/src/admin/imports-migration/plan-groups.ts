@@ -47,6 +47,7 @@ export type GroupedRow =
       readonly reason: MatchReason;
       readonly record: RecordVersion | undefined;
       readonly fitted: readonly string[];
+      readonly options?: readonly MatchedRecord[];
       readonly matched: MatchedRecord | undefined;
       readonly refused: RefusedChoice | undefined;
     }
@@ -57,11 +58,11 @@ export type GroupedRow =
     };
 
 function matchedGroup(changes: readonly FieldChange[]): MatchGroup {
-  if (changes.some(({ kept }) => kept)) {
+  if (changes.some((change) => change.kept && !change.alreadyRestricted)) {
     return "kept";
   }
 
-  return changes.length === 0 ? "no_change" : "fill_in";
+  return changes.some(({ kept }) => !kept) ? "fill_in" : "no_change";
 }
 
 export const recordOf = (match: MatchAnswer): RecordVersion | undefined =>
@@ -161,7 +162,7 @@ export function groupRow(
       fitted: [
         ...new Set([
           ...(record === undefined ? [] : [record.id]),
-          ...(match.fitted ?? []),
+          ...(match.fitted ?? []).map(({ id }) => id),
         ]),
       ],
       matched,

@@ -6,6 +6,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import {
   importAnswer,
   outcomesAnswer,
+  rowsAnswer,
 } from "../../../../packages/api/src/admin/imports-migration/import-answers";
 import { runWithImportPorts } from "../../../../packages/api/src/admin/imports-migration/import-bindings";
 import { createPeopleImportJob } from "../../../../packages/api/src/admin/imports-migration/people-import-job";
@@ -16,6 +17,8 @@ import {
   tenantId,
   userId,
 } from "../../../../packages/api/tests/unit/offline-supabase";
+import { GET as readRows } from "../../../../apps/admin/app/api/admin/data-tools/imports/[importId]/rows/route";
+import { POST as decide } from "../../../../apps/admin/app/api/admin/data-tools/imports/[importId]/decisions/route";
 import { POST as sendColumns } from "../../../../apps/admin/app/api/admin/data-tools/imports/[importId]/columns/route";
 import { GET as readOutcomes } from "../../../../apps/admin/app/api/admin/data-tools/imports/[importId]/outcomes/route";
 import { GET as readImport } from "../../../../apps/admin/app/api/admin/data-tools/imports/[importId]/route";
@@ -71,11 +74,12 @@ describe("#2569 the routes of matching", () => {
     route: (request: NextRequest) => Promise<Response>,
     path: string,
     body?: unknown,
+    hidden = false,
   ) =>
     await runWithImportPorts(
       {
         ...s.ports,
-        hidesValues: async () => await Promise.resolve(false),
+        hidesValues: async () => await Promise.resolve(hidden),
         later: () => {},
       },
       async () =>
@@ -135,6 +139,45 @@ describe("#2569 the routes of matching", () => {
     expect(after.prepared?.sources?.known).toEqual([
       { id: after.prepared?.sources?.chosen, label: "Sitestacker" },
     ]);
+  });
+
+  it("hides both candidates and sends only the chosen person back with the decision", async () => {
+    const known = directory(s);
+    const first = known.add("Benedict", "ben@example.org");
+    const second = known.add("Bennet", "ben@example.org");
+
+    const { id } = await toReview(s, FILE, 1, COLUMNS, {
+      name: "SiteStacker",
+    });
+
+    const path = `${id}/rows?planRevision=1&group=needs_decision`;
+    const hidden = await ask(readRows, path, undefined, true);
+    const text = await hidden.text();
+    expect(text).not.toContain(first);
+    expect(text).not.toContain(second);
+    const [row] = rowsAnswer.parse(JSON.parse(text)).rows;
+    expect(row?.matches).toBeUndefined();
+    expect(row?.choices?.map(({ choice }) => choice)).not.toContain(
+      "use_match",
+    );
+
+    const visible = await ask(readRows, path);
+    const [shownRow] = rowsAnswer.parse(await visible.json()).rows;
+    expect(shownRow?.matches?.map(({ id: person }) => person)).toEqual([
+      first,
+      second,
+    ]);
+
+    const saved = await ask(decide, `${id}/decisions`, {
+      operationId: randomUUID(),
+      planRevision: 1,
+      row: 3,
+      seenDecision: null,
+      choice: "use_match",
+      recordId: second,
+    });
+
+    expect(saved.status).toBe(200);
   });
 
   it("links a duplicate to a viewer who may see both records, and gives no source ID", async () => {

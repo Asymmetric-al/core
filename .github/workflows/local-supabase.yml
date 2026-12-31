@@ -434,6 +434,7 @@ jobs:
           PLAYWRIGHT_REUSE_EXISTING_SERVER: "0"
         run: >-
           bun run test:e2e:auth-mail
+          tests/e2e/auth-agents-settings.spec.ts
           tests/e2e/auth-approval-policy-settings.spec.ts
           tests/e2e/auth-crm-reads.spec.ts
           tests/e2e/auth-members-invitations.spec.ts
@@ -530,6 +531,7 @@ jobs:
           tests/e2e/auth-named-givers.spec.ts
           tests/e2e/auth-operator-area.spec.ts
           tests/e2e/auth-password-recovery.spec.ts
+          tests/e2e/auth-private-check-in.spec.ts
           tests/e2e/auth-request-scope-reads.spec.ts
           tests/e2e/auth-sites-settings.spec.ts
       - *auth-logs

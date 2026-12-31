@@ -934,6 +934,11 @@ describe.skipIf(!ADMIN_URL)(
       );
 
       await db.query(
+        `update public.parties set party_kind = 'person', party_kind_source = 'staff'
+          where id in ($1, $2) and party_kind is null`,
+        [await partyOf(a), party],
+      );
+      await db.query(
         `INSERT INTO public.donor_merge_redirects (tenant_id, merged_donor_id, surviving_donor_id)
          VALUES ($1, $2, $3)`,
         [a.tenant, a.donor, survivor],

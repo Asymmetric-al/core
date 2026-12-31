@@ -1,6 +1,8 @@
 import type { LeftOutReason } from "@asym/api/admin/imports-migration/column-labels";
 import {
   confirmedAnswer,
+  editedAnswer,
+  editRefusalAnswer,
   decidedAnswer,
   ENDS_THE_UPLOAD,
   FILE_BUCKET,
@@ -35,6 +37,7 @@ import {
   RefusedWriteError,
   writeRoute,
   writeRouteWithRefusal,
+  writeRouteNoContent,
 } from "@/features/mission-control/route-answer";
 
 const ROUTE = "/api/admin/data-tools";
@@ -51,8 +54,8 @@ export const importKey = (importId: string, hidden: boolean) =>
 export const rowsKey = (importId: string, hidden: boolean) =>
   [...importKey(importId, hidden), "rows"] as const;
 
-export const listKey = (query: string) =>
-  ["data-tools", "imports-list", query] as const;
+export const listKey = (query: string, hidden: boolean) =>
+  ["data-tools", "imports-list", hidden, query] as const;
 
 export const kindsKey = ["data-tools", "import-kinds"] as const;
 
@@ -215,7 +218,11 @@ export type DecisionAsked = {
   readonly planRevision: number;
   readonly choice: Offered["choice"];
 } & (
-  | { readonly row: number; readonly seenDecision: number | null }
+  | {
+      readonly row: number;
+      readonly seenDecision: number | null;
+      readonly recordId?: string | undefined;
+    }
   | { readonly reason: string; readonly seenRevision: number }
 );
 
@@ -349,11 +356,13 @@ export const confirmHeaderRow = async (
   { importId, ...edit }: Edit,
   headerRow: number,
   place: ReadPlace,
+  resetEdits = false,
 ) =>
   await post(`${importRoute(importId)}/header-row`, {
     ...edit,
     headerRow,
     ...place,
+    ...(resetEdits && { resetEdits }),
   });
 
 export const confirmColumns = async (
@@ -361,10 +370,12 @@ export const confirmColumns = async (
   columns: readonly ColumnChoice[],
   source: ImportSource | undefined,
   addressService: boolean | undefined,
+  resetEdits = false,
 ) =>
   await post(`${importRoute(importId)}/columns`, {
     ...edit,
     columns,
+    ...(resetEdits && { resetEdits }),
     addressService,
     ...(source !== undefined && { source }),
   });
@@ -429,3 +440,76 @@ const OUT_OF_DATE: ReadonlySet<string | undefined> = new Set([
 
 export const isOutOfDate = (error: Error | null): boolean =>
   OUT_OF_DATE.has(refusalOf(error)?.code);
+
+export type RowEdit =
+  | { action: "fix"; row: number; column: number; seen: string; value: string }
+  | {
+      action: "replace";
+      column: number;
+      find: string;
+      replacement: string;
+      whole: boolean;
+      matchCase: boolean;
+      preview: boolean;
+    }
+  | { action: "exclude" | "restore"; row: number }
+  | { action: "excludeGroup"; column: number; problem: string }
+  | { action: "undo"; undoOperationId: string };
+
+export const editRows = async (
+  { importId, ...edit }: Edit,
+  planRevision: number,
+  request: RowEdit,
+) =>
+  await writeRouteWithRefusal(
+    () =>
+      ownApiFetch(`${importRoute(importId)}/edits`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ ...request, ...edit, planRevision }),
+      }),
+    editedAnswer,
+    editRefusalAnswer,
+    CHANGE_FAILED,
+  );
+
+export const changedAt = (error: Error | null) =>
+  error instanceof RefusedWriteError
+    ? editRefusalAnswer.safeParse(error.payload).data?.present?.changedAt
+    : undefined;
+
+export async function downloadRows(
+  importId: string,
+  planRevision: number,
+  group: string | undefined,
+  signal: AbortSignal,
+) {
+  const response = await ownApiFetch(`${importRoute(importId)}/download`, {
+    ...jsonOf({ planRevision, group }),
+    method: "POST",
+    cache: "no-store",
+    signal,
+  });
+
+  if (!response.ok) {
+    await writeRouteNoContent(
+      async () => await Promise.resolve(response),
+      CHANGE_FAILED,
+    );
+
+    return;
+  }
+
+  const file = await response.blob();
+  signal.throwIfAborted();
+  const url = URL.createObjectURL(file);
+
+  try {
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "import-rows.xlsx";
+    link.click();
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}

@@ -8,10 +8,10 @@
       "kind": "admin_client",
       "count": 1,
       "lines": [
-        116
+        124
       ],
-      "path_ref": "agents' reads",
-      "reason": "Ruling D-2898 (ADR-0224, amendment of 25 December 2026; AL-2898): an agent outside the app is not signed in, so no session client can ask for it. The module hashes the access token it received and calls three functions that only service_role may run: take_agent_request, agent_read_accounting_report and agent_read_accounting_report_gaps. The database finds the organization by the digest and proves the token, the agent, its owner and the right in the transaction that reads. It is the only server module that may call them, and nothing imports it yet.",
+      "path_ref": "agents' reads and credentials",
+      "reason": "Ruling D-2898 (ADR-0224, amendment of 25 December 2026; AL-2898): an agent outside the app is not signed in, so no session client can ask for it. The module is the only one that may call seven functions that only service_role may run: take_agent_request, agent_read_accounting_report, agent_read_accounting_report_gaps, exchange_agent_code, exchange_agent_refresh, end_agent_connection_by_token and trim_agent_credentials. Six take the digest of a presented credential, and the database finds the organization by it and proves it in the transaction that acts. The seventh, called by a scheduled job, only deletes credentials long over. The OAuth token and revocation paths and dispatch-recovery-scan import the module.",
       "follow_up": "none: a new site needs a ruling"
     },
     {
@@ -296,8 +296,17 @@
       "lines": [
         16
       ],
-      "path_ref": "Workflow service-role hub (9 workflow_admin_wrapper callers)",
-      "reason": "Defines requireWorkflowAdminClient for background Inngest functions that run without a user JWT. Hands the service-role client exclusively to nine tracked workflow_admin_wrapper callers: dispatch-recovery-scan.ts, giving-contract-check.ts, import-schedule.ts, inbound-email-processing.ts, mail-schedule.ts, money-schedule.ts, receipt-file-schedule.ts, settlement-schedule.ts and website-recheck.ts. Legacy P3 (donation-saga-recovery.ts), P5 (stripe-event-processing.ts) and workflow-smoke.ts no longer call it.",
+      "path_ref": "Workflow service-role hub (10 workflow_admin_wrapper callers)",
+      "reason": "Defines requireWorkflowAdminClient for background Inngest functions that run without a user JWT. The ten tracked workflow_admin_wrapper callers are check-in-cleanup.ts, dispatch-recovery-scan.ts, giving-contract-check.ts, import-schedule.ts, inbound-email-processing.ts, mail-schedule.ts, money-schedule.ts, receipt-file-schedule.ts, settlement-schedule.ts and website-recheck.ts. Legacy P3 (donation-saga-recovery.ts), P5 (stripe-event-processing.ts) and workflow-smoke.ts no longer call it.",
+      "follow_up": "#2261"
+    },
+    {
+      "file": "packages/api/src/workflows/functions/check-in-cleanup.ts",
+      "kind": "workflow_admin_wrapper",
+      "count": 1,
+      "lines": [72],
+      "path_ref": "AL-2141 check-in cleanup",
+      "reason": "AC28-C33-05, AC28-C49-09 and AC28-Q26-03. D-2671-Q13 of 27 December 2026 bounds the first run required by D-2671-Q12. See the receipt selection review of 31 December 2026 in docs/security/function-execute-grants/al-2141-private-check-in.md. One input-free daily run, concurrency one, no retries. One workflow client site calls only public.delete_expired_check_in_drafts() without arguments. Deletion is final across all organizations. In 20270357366716 each of up to ten sequential calls removes at most 100 expired rows total, drafts and empty revisions first by kept_until, then superseded operation IDs by expires_at. Each queue takes the oldest unlocked rows due at statement start. Stop on a short count. A locked row may remain. Ten full batches signal an inconclusive result. Emit only confirmed count, generic status or a safe database code. Any change to the budget, schedule, selection, authority or output needs review. No direct table access or activation authority.",
       "follow_up": "#2261"
     },
     {

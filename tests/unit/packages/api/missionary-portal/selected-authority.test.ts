@@ -142,6 +142,8 @@ function fieldPolicyQuery(params: URLSearchParams) {
         "has_active_pledge",
       ],
     ],
+    ["parties", ["party_kind"]],
+    ["org_profiles", ["org_type", "legal_name"]],
   ]);
 
   const record = params.get("record_type");
@@ -253,6 +255,7 @@ const functions = new Set([
   "missionary_tenant_directory",
   "missionary_partners_with_gifts",
   "missionary_removed_update_readers",
+  "missionary_partner_kinds",
   "missionary_supporter_recent_gifts",
   "decide_follower_request",
   "record_missionary_partner_activity",
@@ -646,6 +649,7 @@ beforeEach(() => {
       case "missionary_own_pledge_rows":
       case "missionary_tenant_directory":
       case "missionary_partners_with_gifts":
+      case "missionary_partner_kinds":
       case "missionary_removed_update_readers":
       case "missionary_supporter_recent_gifts": {
         return query([]);
@@ -1161,7 +1165,7 @@ describe("missionary handler delegation", () => {
 
   it("refuses a donor update without a selected missionary row", async () => {
     const response = await unassigned.updateDonor(
-      request("PATCH", { spouse: "Sam" }),
+      request("PATCH", { location: "Paris" }),
       {
         params: Promise.resolve({ donorId: id }),
       },
@@ -1176,7 +1180,7 @@ describe("missionary handler delegation", () => {
   });
 
   it.each([
-    () => patchDonor(request("PATCH", { spouse: "Sam" }), invalid),
+    () => patchDonor(request("PATCH", { location: "Paris" }), invalid),
     () =>
       tasks.GET(
         new NextRequest(

@@ -28,7 +28,7 @@ function matchesSearchTerm(
     includesSearchTerm(donor.name, normalizedSearchTerm) ||
     includesSearchTerm(donor.email, normalizedSearchTerm) ||
     includesSearchTerm(donor.location, normalizedSearchTerm) ||
-    includesSearchTerm(donor.organization, normalizedSearchTerm)
+    includesSearchTerm(donor.legal_name, normalizedSearchTerm)
   );
 }
 
