@@ -115,6 +115,7 @@ test("adds nothing without a name, with a name that is too long, or without anyb
   const input = await name();
   add();
 
+  expect(input.matches(":required")).toBe(true);
   const missing = await screen.findByText("Give the inbox a name.");
   expect(input.getAttribute("aria-describedby")).toContain(missing.id);
   expect(document.activeElement).toBe(input);

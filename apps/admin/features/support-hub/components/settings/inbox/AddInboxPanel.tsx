@@ -79,6 +79,7 @@ function AddInboxForm({ agents }: { agents: StaffMember[] }) {
           <Input
             ref={nameRef}
             value={name}
+            required
             autoComplete="off"
             readOnly={add.isPending}
             onChange={(event) => setName(event.target.value)}

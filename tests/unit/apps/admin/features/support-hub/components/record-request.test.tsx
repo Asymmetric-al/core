@@ -187,6 +187,31 @@ test("records a request and opens its conversation, and says that no email was s
   expect(shown(since)).toStrictEqual(["Request recorded. No email was sent."]);
 });
 
+test("tells assistive technology which answers it needs", async () => {
+  open(cover({ inboxes: [help, phone] }));
+  await screen.findByRole("button", { name: "Record request" });
+
+  expect(
+    screen
+      .getByRole("radiogroup", { name: "How they asked" })
+      .getAttribute("aria-required"),
+  ).toBe("true");
+  expect(
+    screen
+      .getByRole("combobox", { name: "Inbox" })
+      .getAttribute("aria-required"),
+  ).toBe("true");
+  expect(
+    screen
+      .getAllByRole("textbox")
+      .filter((input) => input.matches(":required"))
+      .map((input) => input.getAttribute("id")),
+  ).toStrictEqual([
+    field("What it is about").id,
+    field("What they asked for").id,
+  ]);
+});
+
 test("sends nothing while something is missing, ties each reason to its field, and goes to the first", async () => {
   const { sent } = open(cover({ inboxes: [help, phone] }));
   await screen.findByRole("button", { name: "Record request" });

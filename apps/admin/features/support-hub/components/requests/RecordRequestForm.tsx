@@ -95,6 +95,7 @@ function ChannelChoice({
         aria-labelledby={`${id}-legend`}
         aria-describedby={error ? errorId : undefined}
         value={value}
+        required
         readOnly={readOnly}
         onValueChange={(next) => {
           const channel = CHANNELS.find((option) => option === next);
@@ -216,6 +217,7 @@ function InboxChoice({
         wrapLabels
         items={inboxes.map((inbox) => ({ value: inbox.id, label: inbox.name }))}
         value={value}
+        required
         readOnly={readOnly}
         onValueChange={(next) => {
           if (next) {
@@ -412,6 +414,7 @@ export function RecordRequestForm({
       <LabeledField label="What it is about" error={problems.title}>
         <Input
           value={draft.title}
+          required
           autoComplete="off"
           readOnly={isLocked}
           onChange={(event) => change({ title: event.target.value })}
@@ -424,6 +427,7 @@ export function RecordRequestForm({
       >
         <Textarea
           value={draft.account}
+          required
           rows={6}
           readOnly={isLocked}
           onChange={(event) => change({ account: event.target.value })}

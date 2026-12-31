@@ -1,29 +1,21 @@
 import { randomUUID } from "node:crypto";
 
-import { Client } from "pg";
-import {
-  afterAll,
-  beforeAll,
-  beforeEach,
-  describe,
-  expect,
-  it,
-  test,
-  vi,
-} from "vitest";
-import { z } from "zod";
+import { beforeEach, describe, expect, it, test } from "vitest";
 
 import { assignConversation } from "../../../../packages/api/src/admin/support-hub/assignment";
-import type { recordSupportRequestSchema } from "../../../../packages/api/src/admin/support-hub/schemas";
 import {
   sealedCareIntakeSchema,
   sealedCareIntakesSchema,
 } from "../../../../packages/database/sealed-care";
-import { readRow, readRows, readText } from "../../../fixtures/pg-results";
+import { readRow, readText } from "../../../fixtures/pg-results";
 import { migrationBody } from "../issue-2674/harness";
-import { removeTenantsAndLogins } from "./money-proofs-lane-harness";
-import { supportDesks } from "./support-desk-harness";
 import type { Desk, Person } from "./support-desk-harness";
+import {
+  ACCOUNT,
+  supportHub,
+  supportRequestStack,
+} from "./support-request-harness";
+import type { RequestInput } from "./support-request-harness";
 import { ADMIN_URL, IN_MIGRATE_JOB } from "./wp8b-3-p3-harness";
 
 const FORWARD =
@@ -35,27 +27,6 @@ const VALIDATE =
 const ROLLBACK =
   "supabase/migrations/rollback_20270357366799_al1835_recorded_requests.sql";
 
-type RequestInput = z.output<typeof recordSupportRequestSchema>;
-
-const ACCOUNT = "Quokka <b>called</b> & asked\nfor a receipt.";
-
-async function supportHub(requests: "true" | "false") {
-  vi.resetModules();
-  vi.stubEnv("SUPPORT_REQUESTS_ENABLED", requests);
-
-  const cover =
-    await import("../../../../packages/api/src/admin/support-hub/cover");
-
-  const requested =
-    await import("../../../../packages/api/src/admin/support-hub/recorded-request");
-
-  return {
-    createSupportInbox: cover.createSupportInbox,
-    readSupportCover: cover.readSupportCover,
-    recordSupportRequest: requested.recordSupportRequest,
-  };
-}
-
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires the migrated database", () =>
   expect(ADMIN_URL).toBeTruthy(),
 );
@@ -64,153 +35,34 @@ describe.skipIf(!ADMIN_URL)(
   "AL-1835 a request made by phone or in person",
   { timeout: 120_000 },
   () => {
-    const db = new Client({ connectionString: ADMIN_URL });
-    const desks = supportDesks(db);
-    const { tenants, users, person, newDesk, holding } = desks;
-    let hub: Awaited<ReturnType<typeof supportHub>>;
+    const {
+      db,
+      desks,
+      person,
+      newDesk,
+      holding,
+      rowsOf,
+      inputOf,
+      record,
+      conversationOf,
+      messagesOf,
+      historyOf,
+      requestsOf,
+      addInbox,
+      inboxNames,
+      ask,
+      outcomeOf,
+      handToCare,
+      openHub,
+      openDesk,
+    } = supportRequestStack();
+
     let desk: Desk;
     let ana: string;
 
-    const rowsOf = async (sql: string, args: unknown[] = []) =>
-      readRows((await db.query(sql, args)).rows);
-
-    const inputOf = (change: Partial<RequestInput> = {}): RequestInput => ({
-      requestId: randomUUID(),
-      inboxId: desk.inbox,
-      channel: "phone",
-      title: "A receipt for last year",
-      account: ACCOUNT,
-      personName: "Jo Writer",
-      callback: "+1 555 0100, evenings",
-      receivedAt: null,
-      receivedOn: null,
-      ...change,
-    });
-
-    const record = async (
-      who: Person,
-      change: Partial<RequestInput> = {},
-    ): Promise<string> => {
-      const { conversationId } = await hub.recordSupportRequest(
-        who.ports,
-        inputOf(change),
-      );
-
-      return conversationId;
-    };
-
-    const conversationOf = async (id: string) =>
-      readRow(
-        (
-          await rowsOf(
-            "SELECT * FROM public.support_conversations WHERE id = $1",
-            [id],
-          )
-        )[0],
-      );
-
-    const messagesOf = (id: string) =>
-      rowsOf(
-        `SELECT id, type, is_private, author ->> 'name' AS author, body ->> 'text' AS text, body ->> 'html' AS html
-           FROM public.support_messages WHERE conversation_id = $1 ORDER BY posted_at, id`,
-        [id],
-      );
-
-    const historyOf = (id: string) =>
-      rowsOf(
-        `SELECT id::text, verb, actor_profile_id, actor_agent_id, metadata
-           FROM public.support_audit_log WHERE conversation_id = $1 ORDER BY created_at, id`,
-        [id],
-      );
-
-    const requestsOf = (tenant = desk.tenant) =>
-      rowsOf(
-        "SELECT id FROM public.support_conversations WHERE tenant_id = $1 AND channel <> 'email'",
-        [tenant],
-      );
-
-    const addInbox = (
-      who: Person,
-      name: string,
-      people: Person[],
-      requestId = randomUUID(),
-    ) =>
-      hub.createSupportInbox(who.ports, {
-        requestId,
-        name,
-        userIds: people.map(({ login }) => login),
-      });
-
-    const inboxNames = async (who = desk.ana) =>
-      (await hub.readSupportCover(who.ports)).inboxes.map(
-        ({ name, people }) => [name, ...people.map((each) => each.name)],
-      );
-
-    async function ask(
-      who: Person,
-      fn: string,
-      args: Record<string, string | string[] | null>,
-    ) {
-      const { data, error } = await who.call(
-        fn,
-        fn.startsWith("support_")
-          ? { p_tenant_id: desk.tenant, ...args }
-          : args,
-      );
-
-      if (error) {
-        throw Object.assign(new Error(error.message), { code: error.code });
-      }
-
-      return data;
-    }
-
-    async function outcomeOf(work: Promise<unknown>) {
-      try {
-        await work;
-
-        return "done";
-      } catch (error) {
-        return z.object({ code: z.string() }).parse(error).code;
-      }
-    }
-
-    async function handToCare(id: string) {
-      const carer = await person(desk.tenant, "Cam", {
-        staffRole: "member_care",
-      });
-
-      await ask(carer, "set_sealed_care_receiver", {
-        p_user_id: carer.login,
-        p_receives: "true",
-      });
-      await ask(desk.ana, "transfer_support_conversation", {
-        p_conversation_id: id,
-      });
-
-      return carer;
-    }
-
-    beforeAll(async () => {
-      await db.connect();
-      hub = await supportHub("true");
-    });
-
     beforeEach(async () => {
-      desk = await newDesk("A");
-      ana = await desks.agent(desk.ana, desk.tenant);
-      await desks.covers(desk.ana, desk);
+      ({ desk, ana } = await openDesk());
     });
-
-    afterAll(async () => {
-      vi.unstubAllEnvs();
-
-      try {
-        await removeTenantsAndLogins(db, { tenants, users });
-      } finally {
-        await db.end();
-      }
-    }, 300_000);
 
     it("becomes an open conversation nobody has, with what staff wrote as its first internal note", async () => {
       const requestId = randomUUID();
@@ -413,7 +265,7 @@ describe.skipIf(!ADMIN_URL)(
       await desks.agent(other.ana, other.tenant);
 
       await expect(
-        hub.recordSupportRequest(
+        openHub().recordSupportRequest(
           { ...other.ana.ports, tenantId: desk.tenant },
           inputOf(),
         ),
@@ -657,11 +509,11 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     it("can't be recorded, and no inbox added, while it isn't turned on", async () => {
-      await expect(hub.readSupportCover(desk.ana.ports)).resolves.toMatchObject(
-        {
-          takesRequests: true,
-        },
-      );
+      await expect(
+        openHub().readSupportCover(desk.ana.ports),
+      ).resolves.toMatchObject({
+        takesRequests: true,
+      });
       const off = await supportHub("false");
 
       await expect(off.readSupportCover(desk.ana.ports)).resolves.toMatchObject(
@@ -913,7 +765,7 @@ describe.skipIf(!ADMIN_URL)(
         }
 
         await expect(
-          hub.createSupportInbox(
+          openHub().createSupportInbox(
             { ...other.admin.ports, tenantId: desk.tenant },
             {
               requestId: randomUUID(),
