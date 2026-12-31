@@ -26,6 +26,7 @@ import {
   maskedWords,
   organizationFundName,
   recurringSql,
+  supportAgentSql,
   supportSql,
   sweepFixtureSql,
   sweepIds,
@@ -133,6 +134,9 @@ const monthlyNames = (org: Org) => [
 
 const careLookupNames = (org: Org, level: Level) =>
   names(org, level).masked ? own(org, level) : [names(org, level).staff];
+
+const replyAuthorName = (org: Org, level: Level) =>
+  names(org, level).alias ? own(org, level) : [names(org, level).loginDisplay];
 
 const giftNames = (org: Org) => [...publicNames(org), ...designated(org)];
 
@@ -887,13 +891,30 @@ const READERS = {
           )(org, x),
         ),
     },
+  "private.support_reply_author(uuid,uuid)": {
+    audience: "public",
+    calls: perWorker(
+      GUARD,
+      (o, l) =>
+        `select * from private.support_reply_author(${t(o)}, '${w(o, l).user}')`,
+      replyAuthorName,
+    ),
+    cross: (org, x) =>
+      LEVELS.flatMap((level) =>
+        crossAs(
+          GUARD,
+          () =>
+            `select * from private.support_reply_author(${t(x)}, '${w(x, level).user}')`,
+        )(org, x),
+      ),
+  },
 } satisfies Record<string, Reader>;
 
 const NOT_CALLED = {
   "public.checkout_giving_config(text,jsonb,text,uuid)":
     "needs an admitted Site with an active domain; names a worker only through private.worker_published_name, swept here",
   "public.checkout_shown_terms(text,jsonb,uuid)":
-    "the words of organization funds for a request checkout_giving_config admits; issue-2681/al695-checkout-terms.realstack covers a restricted worker and their fund",
+    "the website's terms and, with_config, the same public recipient as checkout_giving_config from one read. issue-2681/al695-missionary-words.realstack covers a restricted worker's alias, their Fund and a second organization",
   "private.giving_config_for(uuid,jsonb,uuid,uuid,text)":
     "reached only through checkout_giving_config and the two web_studio readers that return no name; names a worker only through private.worker_published_name, swept here",
   "private.giving_config_for(uuid,jsonb,uuid)":
@@ -942,6 +963,12 @@ const NOT_CALLED = {
     "names the person for whom an import ran, or nobody when that person is restricted or high risk; issue-2576/every-end.realstack covers both",
   "authz.post_comment_author_names(uuid)":
     "reached through post_comments_for_reader, swept here",
+  "tenant_guard.support_reply_desk(uuid,text)":
+    "needs a received email; names nobody but the person who asks, only through private.support_reply_author, swept here; issue-2681/support-reply-review.realstack covers a restricted writer",
+  "tenant_guard.support_prepare_reply(uuid,text,uuid,integer,text)":
+    "needs a received email and a saved reply; names its writer only through private.support_reply_author, swept here; issue-2681/support-reply-review.realstack covers a restricted writer",
+  "tenant_guard.support_admit_reply(uuid,text,uuid,integer,text,jsonb,jsonb)":
+    "needs a received email and a reviewed reply; names its writer only through private.support_reply_author, swept here; issue-2681/support-reply-review.realstack covers a restricted writer",
 } satisfies Record<string, string>;
 
 const SERVES_NO_WORKER_NAME = {
@@ -957,6 +984,12 @@ const SERVES_NO_WORKER_NAME = {
     "the amount paid, returned, lost and left in the gift's currency",
   "public.crm_derived_roles(uuid,uuid)":
     "display roles for one party, with dates and sources only (AL-609)",
+  "public.crm_duplicate_pair_visible(uuid)":
+    "boolean visibility predicate for one open pair; hides every protected donor and survivor (AL-514)",
+  "public.crm_duplicate_pairs(uuid,uuid,text[],text[],smallint,timestamp with time zone,uuid,integer)":
+    "lists only open pairs whose original and surviving donors are all unprotected; issue-514/visibility.realstack covers protected originals, survivors and cross-org logins",
+  "public.crm_duplicate_pair(uuid,uuid)":
+    "returns only an open pair whose original and surviving donors are all unprotected; issue-514/visibility.realstack covers protected originals, survivors and cross-org logins",
   "private.crm_relationship_edges(uuid,uuid,integer,text,text,text)":
     "Only relationship labels and party IDs. The checked list supplies both names and is swept here.",
   "tenant_guard.resume_data_import(uuid,uuid,uuid,integer,jsonb)":
@@ -975,6 +1008,8 @@ const SERVES_NO_WORKER_NAME = {
     "a pure function of the names it is given",
   "public.worker_public_profile(public.missionaries)":
     "returns story, tagline and photo, no name",
+  "public.read_public_old_address(text,text)":
+    "the admitted address of an ordinary page after screening the old spelling, covered by issue-2680/old-addresses.realstack",
   "public.read_public_site(text)": "a Site's name",
   "public.resolve_donor_account_name(text)": "an organization's label and name",
   "public.site_pages_withdrawn_for_safety()":
@@ -1140,6 +1175,8 @@ const SERVES_NO_WORKER_NAME = {
     "a state, a number and a day",
   "tenant_guard.read_accounting_donor_terms(uuid,uuid)":
     "organization funds' names and words, and the login name of the staff member who decided; it leaves out the name, words and reason of a missionary's fund, which issue-3702/donor-terms.realstack covers",
+  "tenant_guard.set_missionary_gift_statement(uuid,uuid,text,integer,text)":
+    "a version, or a refusal that names nobody, when the words hold a withheld name; issue-2681/al695-missionary-statement.realstack covers it",
   "tenant_guard.read_accounting_policy(uuid,uuid,text,integer,jsonb)":
     "accounting policy versions and the login name of the staff member who confirmed each (develop, to be decided with FR-124)",
   "tenant_guard.sealed_care_case(uuid,uuid,integer)":
@@ -1370,6 +1407,7 @@ describe.skipIf(!ADMIN_URL)(
         for (const sql of [
           ...recurringSql(o),
           ...commentSql(o),
+          ...supportAgentSql(org, o),
           ...booksSql(o),
           ...supportSql(o),
         ]) {

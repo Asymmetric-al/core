@@ -459,7 +459,7 @@ describe.skipIf(!ADMIN_URL)(
           },
           {
             id: created.fee_cover_fund_id,
-            name: "Fee cover",
+            name: "Processing Fee Fund",
             currency: "usd",
             system_purpose: "fee_cover",
             fund_kind: "system",
@@ -1003,7 +1003,7 @@ describe.skipIf(!ADMIN_URL)(
         );
         await upgClient.query(
           `INSERT INTO public.funds (id, tenant_id, legal_entity_id, name, system_purpose)
-           SELECT md5(tenant_id::text || ':fee')::uuid, tenant_id, id, 'Fee cover', 'fee_cover'
+           SELECT md5(tenant_id::text || ':fee')::uuid, tenant_id, id, 'Processing Fee Fund', 'fee_cover'
              FROM public.legal_entities`,
         );
         await upgClient.query(

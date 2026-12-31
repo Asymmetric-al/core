@@ -365,6 +365,35 @@ describe("api/email/webhooks/resend", () => {
     });
   });
 
+  it("passes the Message-ID of a sent email on beside the provider's own ID", async () => {
+    applyEventMock.mockResolvedValueOnce({
+      data: { attached: true, tenant_id: "tenant_record", id: "reply" },
+      error: null,
+    });
+
+    const incoming = {
+      type: "email.sent",
+      created_at: "2026-12-05T10:00:00.000Z",
+      data: {
+        email_id: "msg_reply",
+        message_id: "<111-222-333@email.example.com>",
+        to: ["donor@example.com"],
+      },
+    };
+
+    const response = await POST(signedWebhook(incoming));
+    expect(response.status).toBe(200);
+
+    const expectedEvent: unknown = expect.objectContaining({
+      message_id: "msg_reply",
+      rfc_message_id: "<111-222-333@email.example.com>",
+    });
+
+    expect(applyEventMock).toHaveBeenCalledWith("mail_delivery_apply_event", {
+      p_event: expectedEvent,
+    });
+  });
+
   const tableCalls = () => fromMock.mock.calls.map(([table]) => table);
 
   it("AL-2681 P3b-2b: an outbound event naming an organization in its payload, metadata and tags, whose message no record carries, is held by the record function and never written under that organization", async () => {

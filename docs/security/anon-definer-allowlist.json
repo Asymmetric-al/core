@@ -38,6 +38,11 @@
       "reviewed_by": "AL-2671 A7b HIGH review of public admission (PR #3169), 2026-12-11"
     },
     {
+      "function": "public.read_public_old_address(p_host text, p_path text)",
+      "reason": "AL-1355 returns only the current public path, Site ID and name generation of an eligible page on the verified host. The old spelling must pass current name screening and its last reach must allow the new reach. No table grants.",
+      "reviewed_by": "AL-1355 part A database review, 2026-12-28"
+    },
+    {
       "function": "public.read_public_release(p_host text, p_path text, p_release_id uuid)",
       "reason": "WP7 piece 4d (AL-2680): the donor app's one body read for a public page on an organization's name, behind PUBLIC_RELEASES_ENABLED. It calls public.admit_public_request(p_host, p_path) and returns the public page body only when the release admission answers is exactly p_release_id; otherwise nothing, the same nothing for every reason. Every rule of admission (the name, the organization, the Site, the live head at that path, the servable subject) holds because it is admission's own answer, stated once and called. It returns no tenant, Site, release, reach or status. The body is what the public page shows: site_releases.body is category public in the field policy. AL-3339 keeps the stored body immutable. The response suppresses closed or hidden organization fund destinations and marks releases with fund references or potentially local absolute links for fresh reads. Other bodies remain cacheable. The anonymous role holds no grant on the tables beneath it (site_domains, sites, tenants, site_release_heads, site_releases, funds, missionaries, parties).",
       "reviewed_by": "Coordinator's WP7 4d go and rulings, 2026-12-05"

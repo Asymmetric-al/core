@@ -10,8 +10,21 @@ const LINK_HTML_ATTRIBUTES = {
   rel: "noopener noreferrer",
 };
 
-function createStarterKit({ openOnClick }: { openOnClick: boolean }) {
+export type RichTextFormatting = "all" | "message";
+
+function createStarterKit({
+  formatting = "all",
+  openOnClick,
+}: {
+  formatting?: RichTextFormatting;
+  openOnClick: boolean;
+}) {
   return StarterKit.configure({
+    ...(formatting === "message" && {
+      code: false,
+      codeBlock: false,
+      strike: false,
+    }),
     heading: {
       levels: [1, 2],
     },
@@ -21,9 +34,7 @@ function createStarterKit({ openOnClick }: { openOnClick: boolean }) {
       isAllowedUri: (url) => isAllowedPostLinkHref(url),
       HTMLAttributes: LINK_HTML_ATTRIBUTES,
     },
-    underline: {
-      HTMLAttributes: {},
-    },
+    underline: formatting === "all" && { HTMLAttributes: {} },
     bulletList: {
       HTMLAttributes: {
         class: "list-disc pl-4 space-y-1",
@@ -45,6 +56,7 @@ function createStarterKit({ openOnClick }: { openOnClick: boolean }) {
 interface CreateDefaultExtensionsOptions {
   /** Shown for body paragraphs when using the Placeholder extension. */
   placeholder?: string;
+  formatting?: RichTextFormatting;
 }
 
 export const viewerExtensions = [
@@ -63,17 +75,22 @@ export function createDefaultExtensions(
   options?: CreateDefaultExtensionsOptions,
 ) {
   const placeholderText = options?.placeholder?.trim() || "Write something…";
+  const formatting = options?.formatting ?? "all";
 
   return [
-    createStarterKit({ openOnClick: false }),
-    ResizableImageExtension.configure({
-      inline: false,
-      allowBase64: false,
-      HTMLAttributes: {
-        decoding: "async",
-        loading: "lazy",
-      },
-    }),
+    createStarterKit({ formatting, openOnClick: false }),
+    ...(formatting === "all"
+      ? [
+          ResizableImageExtension.configure({
+            inline: false,
+            allowBase64: false,
+            HTMLAttributes: {
+              decoding: "async",
+              loading: "lazy",
+            },
+          }),
+        ]
+      : []),
     Placeholder.configure({
       placeholder: ({ node }) => {
         if (node.type.name === "heading") {

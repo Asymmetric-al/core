@@ -99,20 +99,33 @@ export const CHECKOUT_WORDS = {
   earlierSchedule:
     "Your earlier checkout used different dates. Review the original dates, then choose Give to continue.",
   purposeLabel: "What your gift is for",
+  termsRefused:
+    "The description of what this gift is for has changed, so this attempt took no payment.",
   termsChanged:
-    "The description of what this gift is for has changed, so this attempt took no payment. Read the new description, then choose Give to continue.",
+    "The description of what this gift is for has changed, so this attempt took no payment. Read the new description under “What your gift is for”, then choose Give to continue.",
   termsGone:
     "The description of what this gift is for has changed, so this attempt took no payment. This page can't show the new description. Choose Give to continue.",
-  earlierTerms:
-    "You started this gift earlier, when the description of what it is for was different, so this attempt took no payment. Read the earlier description, then choose Give to continue.",
-  earlierNoTerms:
-    "You started this gift earlier, when this page had no description of what it is for, so this attempt took no payment. Choose Give to continue without the description.",
+  feeChanged:
+    "The card processing fee has changed, so this attempt took no payment. Look at the new total, then choose Give to continue.",
+  feeGone:
+    "This ministry no longer asks donors to pay the card processing fee, so this attempt took no payment. Look at the new total, then choose Give to continue.",
+  earlierFee:
+    "You started this gift earlier, when the card processing fee was different, so this attempt took no payment. Look at the earlier total, then choose Give to continue.",
   monthlyUnavailable:
     "Monthly giving isn't available online yet. You can give once now instead.",
   chooseDesignation:
     "Choose a missionary or project to give to, then come back to give.",
   toMissionary: "Your gift goes to a missionary of this ministry.",
   toFund: "Your gift goes to a fund of this ministry.",
+  giftToMissionary: "Gift to a missionary of this ministry",
+  giftToFund: "Gift to a fund of this ministry",
+  toNobody: "Your gift",
+  readingRecipient: "Checking who receives this gift now…",
+  recipientUnread:
+    "We couldn't check who receives this gift now. What you entered is still here.",
+  readRecipientAgain: "Try again",
+  coverFee: "Add the card processing fee",
+  coverFeeHint: "An estimate of what it costs to process your card payment.",
   repeatTitle: "About your earlier gift",
   repeatStopped: "This page didn't take another payment.",
 } as const;
@@ -273,6 +286,19 @@ export function recipientLine(
   return kind === "missionary"
     ? CHECKOUT_WORDS.toMissionary
     : CHECKOUT_WORDS.toFund;
+}
+
+export function giftLabel(
+  kind: "fund" | "missionary",
+  name: string | null,
+): string {
+  if (name) {
+    return `Gift to ${name}`;
+  }
+
+  return kind === "missionary"
+    ? CHECKOUT_WORDS.giftToMissionary
+    : CHECKOUT_WORDS.giftToFund;
 }
 
 export type CheckoutNotice = {
@@ -605,6 +631,7 @@ export function intakeRefusalWords(
 export type HeldPayment = {
   id?: string;
   status: string;
+  amount?: number;
   last_payment_error?: { code?: string; type?: string } | null;
 };
 

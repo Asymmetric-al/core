@@ -199,6 +199,8 @@ describe("AL-2677 WP4b Wave 3: settings and ops leave the service-role allowlist
 
     expect(exported).toEqual([
       "deliverAuthorizedTestSend",
+      "deliverFrozenMailNow",
+      "frozenMailDependencies",
       "readSystemTenantSender",
       "recordVerifiedProviderFacts",
       "storedTenantEmailKeys",

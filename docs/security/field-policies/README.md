@@ -295,7 +295,12 @@ way back to the site and the recipient's shown name (the worker's published
 name for a worker or a worker's fund, the fund's own name for an organization
 fund), and `public.checkout_shown_terms` (AL-695), which only the server may
 call, gives checkout the name and public note of an organization's fund that
-has a public note, and never its restriction class; a gift then passes checkout's own checks. `anon`
+has a public note, and never its restriction class. For a worker or a worker's
+fund, the terms contain the organization's statement without a worker name
+or ID. They omit the statement while it names a withheld worker. With
+`with_config` the same read also returns the three public config fields above
+after checking the host and targets, so the name and terms are current together.
+A gift then passes checkout's own checks. `anon`
 holds no grant on either table; (4) the floor stays `internal`: every other `id` stays internal, and no
 other column follows without its own review; (5) the reviewer is the
 coordinator's WP7 4e go for its first pull request, 2026-12-06; (6) the census

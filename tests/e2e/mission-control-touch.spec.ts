@@ -525,18 +525,27 @@ test("CRM notes and the location list show full titles on a phone", async ({
   ).toBeVisible();
 });
 
-test("the relationship list shows the first card and loads its second page by touch", async ({
+test("the commitments list shows the first card and loads its second page by touch", async ({
   page,
 }) => {
   const { datasets, endpoints } = buildPopulatedBodies();
   const initial = endpoints["GET /api/admin/crm/relationships"];
+
+  const commitments = datasets.crmRelationships.map((row) => ({
+    ...row,
+    recordKind: "commitment",
+    domain: "pledges",
+  }));
+
   await page.route(
     (url) => url.pathname === "/api/admin/crm/relationships",
     (route) => {
       const cursor = new URL(route.request().url()).searchParams.get("after");
 
       if (cursor === null) {
-        return route.fulfill({ json: initial });
+        return route.fulfill({
+          json: { ...initial, rows: commitments.slice(0, initial.rows.length) },
+        });
       }
 
       expect(cursor).toBe(initial.nextCursor);
@@ -544,7 +553,7 @@ test("the relationship list shows the first card and loads its second page by to
       return route.fulfill({
         json: {
           ...initial,
-          rows: datasets.crmRelationships.slice(initial.rows.length),
+          rows: commitments.slice(initial.rows.length),
           hasMore: false,
           nextCursor: null,
         },
@@ -553,13 +562,14 @@ test("the relationship list shows the first card and loads its second page by to
   );
   await page.setViewportSize({ width: 320, height: 640 });
   await page.goto(
-    new URL(demoTenantPath("/crm/relationships"), adminBaseURL).href,
+    new URL(demoTenantPath("/crm/relationships?tab=commitments"), adminBaseURL)
+      .href,
   );
   const more = page.getByRole("button", { name: "Load more", exact: true });
   await expect(more).toBeVisible({ timeout: 60_000 });
 
   const list = page.getByRole("list", {
-    name: "CRM relationships",
+    name: "Commitments",
     exact: true,
   });
 
@@ -568,8 +578,8 @@ test("the relationship list shows the first card and loads its second page by to
   await page.evaluate(() => document.fonts.ready);
   await expect(cards.first()).toBeInViewport({ ratio: 1 });
 
-  const toggle = page.getByRole("button", { name: "Relationship summary" });
-  const summary = page.getByRole("region", { name: "Relationship summary" });
+  const toggle = page.getByRole("button", { name: "Commitment summary" });
+  const summary = page.getByRole("region", { name: "Commitment summary" });
   await expect(summary).toBeHidden();
   await expect(toggle).toHaveAttribute("aria-expanded", "false");
   await toggle.tap();
@@ -602,12 +612,16 @@ test("long relationship details open at the title and scroll to Close on a small
   expect(missionary).toBeDefined();
   const name = "Maya Chen";
 
-  const location =
-    "Chiang Mai, Mae Hong Son, Chiang Rai, Lampang, Lamphun, Phayao, Phrae, Nan and Uttaradit provinces in northern Thailand";
+  const detail =
+    "Chiang Mai, Mae Hong Son, Chiang Rai, Lampang, Lamphun, Phayao, Phrae, Nan and Uttaradit provinces in northern Thailand, supporting regional church planting, local leadership training, community literacy programs, and year-round pastoral care visits across mountain and valley congregations";
 
-  const rows = initial.rows.map((row) =>
-    row === missionary ? { ...row, displayName: name, location } : row,
-  );
+  const rows = initial.rows.map((row) => ({
+    ...row,
+    domain: "pledges",
+    recordKind: "commitment",
+    displayName: row === missionary ? name : row.displayName,
+    secondaryLabel: row === missionary ? detail : row.secondaryLabel,
+  }));
 
   await page.route(
     (url) => url.pathname === "/api/admin/crm/relationships",
@@ -615,9 +629,10 @@ test("long relationship details open at the title and scroll to Close on a small
   );
   await page.setViewportSize({ width: 320, height: 568 });
   await page.goto(
-    new URL(demoTenantPath("/crm/relationships"), adminBaseURL).href,
+    new URL(demoTenantPath("/crm/relationships?tab=commitments"), adminBaseURL)
+      .href,
   );
-  const trigger = page.getByRole("button", { name, exact: true });
+  const trigger = page.getByRole("button", { name: /^Maya Chen,/u });
   await trigger.tap();
   const dialog = page.getByRole("dialog", { name });
   await waitForOverlayOpen(dialog);
@@ -626,7 +641,7 @@ test("long relationship details open at the title and scroll to Close on a small
   await expect(dialog.getByRole("heading", { name })).toBeInViewport({
     ratio: 1,
   });
-  await expect(dialog.getByText(location)).toBeVisible();
+  await expect(dialog.getByText(detail)).toBeVisible();
 
   const close = dialog
     .locator('[data-slot="dialog-footer"]')

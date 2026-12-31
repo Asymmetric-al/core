@@ -86,7 +86,7 @@ function view(override: DeductibilityAnswer | null): GiftDeductibilityView {
         line_number: 2,
         amount: 2000,
         is_fee_cover: true,
-        designation_name: null,
+        designation_name: "Processing Fee Fund",
         override: null,
         facts: {
           ...facts,

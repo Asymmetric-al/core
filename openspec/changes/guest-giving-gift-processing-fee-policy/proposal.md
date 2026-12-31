@@ -16,8 +16,12 @@ Core.
 ## What Changes
 
 - Add a Core Gift processing-fee policy module that quotes estimated Stripe
-  processing cost in integer cents by payment method (card/wallet: 2.9% + 30¢;
-  ACH: 0.8% capped at $5).
+  processing cost in integer cents by payment method (card/wallet: the
+  organization's rate, 2.9% by default, + 30¢; ACH: 0.8% capped at $5).
+- Let each organization decide whether donors pay the card processing fee, and
+  set its card rate (amended 28 December 2026, #705).
+- List the gift with its purpose, the card processing fee and the total at
+  checkout before the donor pays (same amendment).
 - Treat the gift lines of Guest Giving `POST /api/donate` as the donor-entered
   gift, in cents. Gift intake computes the cover amount from the lines,
   `coverFees` and `paymentMethod`, and never trusts a client total.

@@ -72,7 +72,9 @@ describe("AL-2681 WP8a part 2 rest, PR 1, issue 2776: the contribution detail's 
     ]);
     const [feeCoverFund] = data.funds;
     assert.isDefined(feeCoverFund);
-    expect(resolveSharedFundDisplayName(feeCoverFund)).toBe("Fee cover");
+    expect(resolveSharedFundDisplayName(feeCoverFund)).toBe(
+      "Processing Fee Fund",
+    );
   });
 });
 
