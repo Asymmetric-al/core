@@ -48,21 +48,22 @@ export const takeImportsRun = async (db: Client) => {
   );
 };
 
+const CRM_LINE = "('staff_base', 'admin.crm.manage'),";
+
 export const takeCrmManage = async (db: Client) => {
   const { rows } = await db.query(
-    "select pg_get_functiondef('authz.assignment_capabilities(uuid)'::regprocedure) as text",
+    `select pg_get_functiondef(coalesce(
+              to_regprocedure('authz.before_import_test(uuid)'),
+              'authz.assignment_capabilities(uuid)'::regprocedure)) as text`,
   );
 
   const { text } = z.object({ text: z.string() }).parse(rows[0]);
-  const original = "authz.before_import_test(p_assignment_id)";
 
-  if (!text.includes(original)) {
-    throw new Error("Missing import capability fixture");
+  if (!text.includes(CRM_LINE)) {
+    throw new Error(`No capability line ${CRM_LINE}`);
   }
 
-  await db.query(
-    text.replace(original, `array_remove(${original}, 'admin.crm.manage')`),
-  );
+  await db.query(text.replace(CRM_LINE, ""));
 };
 
 export async function countsOf(db: Client, tenant: string) {
