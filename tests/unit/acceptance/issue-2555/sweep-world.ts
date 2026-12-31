@@ -132,6 +132,21 @@ export const editing = async (
   }
 };
 
+export const addCorrection = async (db: Client, importId: string) => {
+  await db.query(
+    `with edit as (
+       insert into ${T("plan_edits")} (tenant_id, environment, import_id, revision, row_number, column_number, file_id,
+         plan_revision, edit_kind, actor_id, operation_id, retention_class)
+       select tenant_id, environment, id, revision, 2, 2, file_id, plan_revision, 'fix', gen_random_uuid(),
+              gen_random_uuid(), 'run_evidence'
+         from ${T("imports")} where id = $1 returning *
+     ) insert into ${T("plan_edit_values")}
+       select tenant_id, environment, import_id, revision, row_number, column_number, '', 'Reyes', 'digest',
+              'plan_edit_cell_values' from edit`,
+    [importId],
+  );
+};
+
 export const age = async (db: Client, importId: string, days: number) => {
   await editing(
     db,
@@ -141,6 +156,8 @@ export const age = async (db: Client, importId: string, days: number) => {
         `update ${T("imports")}
           set created_at = created_at - make_interval(days => $2),
               finished_at = finished_at - make_interval(days => $2),
+              first_finished_at = first_finished_at - make_interval(days => $2),
+              reversal_deadline = reversal_deadline - make_interval(days => $2),
               plan_started_at = plan_started_at - make_interval(days => $2),
               checking_started_at = checking_started_at - make_interval(days => $2)
         where id = $1`,

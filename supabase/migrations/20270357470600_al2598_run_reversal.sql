@@ -982,8 +982,11 @@ BEGIN
     RETURN QUERY
     SELECT i.id, 'plan_edit_cell_values'::public.imports_migration_retention_class,
            ARRAY['plan_edit_cell_values'],
+           -- The first save from a held row, or a later run, can begin the window after the first end. An import
+           -- that saved nothing has no window; its date counts from its first end, as for its parsed rows.
            private.imports_deletion_date('plan_edit_cell_values', pg_catalog.jsonb_build_object(
-             'reversal_window_ends_at', coalesce(i.first_finished_at, i.finished_at) + interval '720 hours')),
+             'reversal_window_ends_at', coalesce(
+               i.reversal_deadline, coalesce(i.first_finished_at, i.finished_at) + interval '720 hours'))),
            CASE WHEN i.finished_at IS NULL THEN 'in_use' END
       FROM public.imports_migration_imports AS i
      WHERE i.tenant_id = p_tenant_id AND i.environment = private.imports_environment()
