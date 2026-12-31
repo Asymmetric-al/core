@@ -4,7 +4,7 @@ These are OpenSpec plan items for the `platform-api` capability, mapped to the p
 
 ## 0. Plan integration, text corrections, and shared foundations (Step 0)
 
-- [ ] 0.1 Land the Phase 31 specification (main page, 12 parts, 4 annexes), the 658-story ownership and join-points map, this `add-platform-api` OpenSpec change, Phase 1 ownership matrix rows and unified outside-record link contract (confirmed by founder in PR), roadmap/phase-map/`phases.json` updates, Phase 33 monthly giving definition, and `decisions-and-gates.md`/`owner-constraints.md` updates (`#4230`).
+- [ ] 0.1 Land the Phase 31 specification (main page, 12 parts, 4 annexes), the 658-story ownership and join-points map, this `add-platform-api` OpenSpec change, Phase 1 ownership matrix rows and unified outside-record link contract (founder-confirmed 2026-12-31 on `#4230` / PR `#4328`), roadmap/phase-map/`phases.json` updates, Phase 33 monthly giving definition, and `decisions-and-gates.md`/`owner-constraints.md` updates (`#4230`).
 - [ ] 0.2 Land coordinated text corrections for the first assistants across accepted ADRs, OpenSpec contracts, roadmap, and guides (`#4231`, founder-confirmed in PR).
 - [ ] 0.3 Extend the single typed action registry (`packages/api/src/command-registry/`) with five default-closed eligibility flags, risk tiers, human-only classification, explicit field allowlists, provenance markers, and JSON Schema 2020-12 metadata (`#4232`), and add the two new field-policy surfaces (`outside AI app`, `ministry's own AI`, default-closed) (`#4233`).
 - [ ] 0.4 Complete founder/legal preparation items before real ministry data, including support terms, external revocation-journal location, and small-group / legal checklists (`#4234`).
