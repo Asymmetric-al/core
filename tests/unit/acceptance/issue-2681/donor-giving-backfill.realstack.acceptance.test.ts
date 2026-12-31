@@ -20,6 +20,7 @@ import {
   seedTwoTenants,
   staff,
   reapplyGiftDateAtPayment,
+  rememberFunctions,
   unwindGiftDateAtPayment,
   requiredFixture as must,
 } from "./wp8a-rest1-harness";
@@ -798,6 +799,7 @@ describe.skipIf(!ADMIN_URL)(
         return { w: fixture, s: manualStage, auto: autoStage };
       });
 
+      const restoreFunctions = await rememberFunctions(db);
       let giftDateDowned = false;
       let followUpDowned = false;
       let returnedDowned = false;
@@ -884,6 +886,8 @@ describe.skipIf(!ADMIN_URL)(
         if (giftDateDowned) {
           await committed(() => reapplyGiftDateAtPayment(db));
         }
+
+        await committed(restoreFunctions);
 
         await cleanup(w);
       }

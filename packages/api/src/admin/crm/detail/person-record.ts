@@ -1,6 +1,13 @@
+import {
+  partyKindSchema,
+  partyLifecycleSchema,
+  partyOrgTypeSchema,
+} from "@asym/database/types";
 import { z } from "zod";
 
 import { ApiHttpError, toApiHttpError } from "../../../shared/http-errors";
+
+import { CRM_LOOKUP_CHUNK_SIZE } from "../member-labels";
 
 import type { RequestSessionClient } from "../../../shared/request-session-client";
 
@@ -59,16 +66,8 @@ const personRecordSchema = z.object({
     id: z.string(),
     profile_id: text,
     ministry_assignment_id: text,
-    name: text,
-    email: text,
-    phone: text,
     avatar_url: text,
-    location: text,
-    organization: text,
     title: text,
-    type: text,
-    status: text,
-    tags: z.array(z.string()).nullable(),
     notes: text,
     created_at: text,
     updated_at: text,
@@ -128,6 +127,7 @@ const personRecordSchema = z.object({
       donation_id: z.string(),
       status: z.string(),
       amount_cents: z.int(),
+      gift_cents: z.int(),
       reserved_cents: z.int(),
       currency: z.string(),
     }),
@@ -150,7 +150,7 @@ const personRecordSchema = z.object({
       restriction_class: text,
     }),
   ),
-  workers: z.array(z.object({ id: z.string(), name: z.string() })),
+  workers: z.array(z.object({ id: z.string() })),
   approval_policy: z
     .object({
       ownership_mode: z.string(),
@@ -213,4 +213,131 @@ export async function loadCrmPersonRecord(
   }
 
   return record.data;
+}
+
+const recordParty = z.object({
+  tenant_id: z.string(),
+  party_id: z.string(),
+  donor_id: text,
+  display_name: z.string().min(1),
+  party_kind: partyKindSchema,
+  lifecycle_status: partyLifecycleSchema,
+  has_login: z.boolean(),
+  org_type: partyOrgTypeSchema.nullable(),
+  email: text,
+  phone: text,
+  location: text,
+  tags: z.array(z.string()).nullable(),
+});
+
+export async function loadRecordParty(
+  sessionClient: RequestSessionClient,
+  tenantId: string,
+  partyId: string,
+  donorId: string,
+) {
+  const { data, error } = await sessionClient
+    .rpc("crm_party_rows", { p_tenant_id: tenantId })
+    .select(
+      "tenant_id,party_id,donor_id,display_name,party_kind,org_type,lifecycle_status,has_login,email,phone,location,tags",
+    )
+    .eq("party_id", partyId)
+    .maybeSingle();
+
+  if (error) {
+    throw toApiHttpError(error, "Failed to load the CRM party.");
+  }
+
+  const result = recordParty.nullable().safeParse(data);
+
+  if (!result.success) {
+    throw new ApiHttpError(
+      500,
+      "The CRM party has an unexpected shape.",
+      undefined,
+      undefined,
+      { cause: result.error },
+    );
+  }
+
+  const row = result.data;
+
+  if (
+    !row ||
+    row.tenant_id !== tenantId ||
+    row.party_id !== partyId ||
+    (row.donor_id !== null && row.donor_id !== donorId)
+  ) {
+    return null;
+  }
+
+  if (row.party_kind !== "org" || row.donor_id === null) {
+    return { ...row, primaryOrganization: null };
+  }
+
+  const profile = await sessionClient
+    .from("org_profiles")
+    .select("legal_name")
+    .eq("tenant_id", tenantId)
+    .eq("id", partyId)
+    .maybeSingle();
+
+  if (profile.error) {
+    throw toApiHttpError(profile.error, "Failed to load the organization.");
+  }
+
+  return { ...row, primaryOrganization: profile.data?.legal_name ?? null };
+}
+
+export async function loadRecordWorkers(
+  client: RequestSessionClient,
+  tenantId: string,
+  workers: CrmPersonRecord["workers"],
+) {
+  const names = new Map<string, string>();
+  const withheldAfterMerge = new Set<string>();
+
+  for (let start = 0; start < workers.length; start += CRM_LOOKUP_CHUNK_SIZE) {
+    const ids = workers
+      .slice(start, start + CRM_LOOKUP_CHUNK_SIZE)
+      .map(({ id }) => id);
+
+    const links = await client
+      .from("missionaries")
+      .select("id,party_id")
+      .eq("tenant_id", tenantId)
+      .in("id", ids);
+
+    if (links.error) {
+      throw toApiHttpError(links.error, "Failed to load assigned workers.");
+    }
+
+    if (!links.data.length) {
+      continue;
+    }
+
+    const rows = await client
+      .rpc("crm_party_rows", { p_tenant_id: tenantId })
+      .select("worker_id,display_name,lifecycle_status,tags")
+      .in(
+        "party_id",
+        links.data.map(({ party_id }) => party_id),
+      );
+
+    if (rows.error) {
+      throw toApiHttpError(rows.error, "Failed to load worker names.");
+    }
+
+    for (const row of rows.data) {
+      if (ids.includes(row.worker_id)) {
+        names.set(row.worker_id, row.display_name);
+
+        if (row.lifecycle_status === "merged" && row.tags === null) {
+          withheldAfterMerge.add(row.worker_id);
+        }
+      }
+    }
+  }
+
+  return { names, withheldAfterMerge };
 }

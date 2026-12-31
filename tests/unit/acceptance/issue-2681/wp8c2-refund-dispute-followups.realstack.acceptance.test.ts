@@ -1029,7 +1029,7 @@ describe.skipIf(!ADMIN_URL)("refund and dispute follow-ups", () => {
       ).toBe(3);
     }));
 
-  it("holds each verified open dispute in review once, until that dispute is reconciled", () =>
+  it("holds back the whole of an open dispute once, also what is above the gift, until it is over", () =>
     inTx(db, async () => {
       const f = await gift();
       const other = await gift();
@@ -1043,10 +1043,10 @@ describe.skipIf(!ADMIN_URL)("refund and dispute follow-ups", () => {
       );
       await expect(available(f)).resolves.toBe(6500);
       expect((await dispute(f, id, "needs_response", 7000)).outcome).toBe(
-        "needs_review",
+        "applied",
       );
       expect((await dispute(f, id, "under_review", 7000)).outcome).toBe(
-        "needs_review",
+        "applied",
       );
       await expect(available(f)).resolves.toBe(0);
       await expect(available(other)).resolves.toBe(10_000);
@@ -1145,7 +1145,7 @@ describe.skipIf(!ADMIN_URL)("refund and dispute follow-ups", () => {
       }),
   );
 
-  it("reserves a reviewed loss until a matching win, even after a warning closure", () =>
+  it("holds back the whole of a loss above the gift until a win, even after a warning closure", () =>
     inTx(db, async () => {
       const f = await gift();
 
@@ -1165,7 +1165,7 @@ describe.skipIf(!ADMIN_URL)("refund and dispute follow-ups", () => {
         [f.A.tenant, f.id, key],
       );
       const loss = await event("lost", 1_700_000_000);
-      expect(loss.outcome).toBe("needs_review");
+      expect(loss.outcome).toBe("applied");
 
       const state = async () =>
         readRow(
@@ -1197,7 +1197,7 @@ describe.skipIf(!ADMIN_URL)("refund and dispute follow-ups", () => {
       expect((await event("warning_closed", 1_700_000_010)).outcome).toBe(
         "applied",
       );
-      await expect(state()).resolves.toBe("deferred");
+      await expect(state()).resolves.toBe("processed");
       await expect(available(f)).resolves.toBe(3000);
       expect((await event("won", 1_700_000_020)).outcome).toBe("applied");
       await expect(state()).resolves.toBe("processed");

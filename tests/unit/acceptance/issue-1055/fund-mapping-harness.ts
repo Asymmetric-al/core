@@ -459,7 +459,9 @@ export async function admitGift(db: Client, world: World, gift: string) {
   return intent;
 }
 
-async function madeInThisTransaction(db: Client): Promise<CommittedFixtures> {
+export async function madeInThisTransaction(
+  db: Client,
+): Promise<CommittedFixtures> {
   const idsOf = async (query: string, values: string[][] = []) =>
     readRows((await db.query(query, values)).rows).map((row) => readRowId(row));
 

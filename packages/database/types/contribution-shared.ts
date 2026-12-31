@@ -54,6 +54,7 @@ export type SharedContributionReceiptDue = "not_yet" | "not_due";
 export interface SharedContributionDispute {
   state: "open" | "lost";
   amountCents: number;
+  disputedCents?: number;
   currencyCode: string;
 }
 

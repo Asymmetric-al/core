@@ -6,6 +6,8 @@ import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import { isRecord } from "../../../../packages/api/src/shared/json-coerce";
 import { createProviderSession } from "../shared/provider-session";
+import { filesFrom, undoing } from "../issue-3702/books-files";
+import { STEPS_MIGRATION } from "../issue-3702/dispute-steps-harness";
 import {
   ADMIN_URL,
   IN_MIGRATE_JOB,
@@ -1346,6 +1348,13 @@ describe.skipIf(!ADMIN_URL)(
           ),
         );
 
+        const since = filesFrom(STEPS_MIGRATION);
+
+        for (const file of undoing(since)) {
+          await db.query(migrationSql(file));
+          await db.query("reset search_path");
+        }
+
         await db.query(migrationSql(`rollback_${PROVIDER_READS}`));
         await db.query(migrationSql(REFUND_TOTALS_ROLLBACK));
         await db.query(migrationSql(MESSAGE_READS_ROLLBACK));
@@ -1383,6 +1392,12 @@ describe.skipIf(!ADMIN_URL)(
         await db.query(migrationSql(MESSAGE_READS));
         await db.query(migrationSql(REFUND_TOTALS));
         await db.query(migrationSql(PROVIDER_READS));
+
+        for (const file of since) {
+          await db.query(migrationSql(file));
+          await db.query("reset search_path");
+        }
+
         await expect(catalog()).resolves.toEqual(forward);
       }));
 

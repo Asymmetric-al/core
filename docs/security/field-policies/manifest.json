@@ -9386,6 +9386,16 @@
         "public": "---",
         "export": "---"
       },
+      "gift_cents": {
+        "type": "bigint",
+        "nullable": false,
+        "category": "financial",
+        "mission_control": "v--",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
+      },
       "currency": {
         "type": "text",
         "nullable": false,
@@ -9409,7 +9419,7 @@
       "reserved_cents": {
         "type": "bigint",
         "nullable": false,
-        "generated": "\nCASE\n    WHEN (status = 'open'::text) THEN amount_cents\n    ELSE (0)::bigint\nEND",
+        "generated": "\nCASE\n    WHEN (status = 'open'::text) THEN gift_cents\n    ELSE (0)::bigint\nEND",
         "category": "financial",
         "mission_control": "v--",
         "donor": "---",

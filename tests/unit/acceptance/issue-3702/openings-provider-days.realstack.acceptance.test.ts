@@ -354,11 +354,34 @@ describe.skipIf(!ADMIN_URL)(
             const { org, stage, giftsBefore } = await withGift(true);
             const { id } = await giving.dispute(org, stage, disputed(1000));
             const ended = { ...disputed(1000, status), id, created: EARLY };
-            await giving.dispute(org, stage, { ...ended, at: LATER });
-            await giving.dispute(org, stage, {
+
+            const applied = await giving.dispute(org, stage, {
+              ...ended,
+              at: LATER,
+            });
+
+            const earlier = await giving.dispute(org, stage, {
               ...ended,
               at: LAST_MOMENT_BEFORE,
             });
+
+            await role(db, null);
+
+            const history = await db.query(
+              `select s.kind,s.event_id,extract(epoch from s.happened_at)::int as at
+                 from private.effective_gift_dispute_steps s
+                where s.tenant_id=$1 and s.step=2`,
+              [org.tenant],
+            );
+
+            expect(history.rows).toEqual([
+              {
+                kind: status,
+                event_id: earlier.event,
+                at: secondsAt(LAST_MOMENT_BEFORE),
+              },
+            ]);
+            expect(applied.event).not.toBe(earlier.event);
             await expect(giftsBefore()).resolves.toEqual([
               status === "lost" ? 9000 : 10_000,
             ]);

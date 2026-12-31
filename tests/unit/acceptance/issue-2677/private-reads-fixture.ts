@@ -63,6 +63,7 @@ const ids = {
   bankAccount: randomUUID(),
   bankActivity: randomUUID(),
   message: randomUUID(),
+  duplicatePair: randomUUID(),
 };
 
 export type FixtureId = keyof typeof ids;
@@ -283,6 +284,16 @@ async function seedParties(db: pg.Client) {
     donor_id: quoted("donorRecord"),
     ministry_assignment_id: quoted("workerRecord"),
     status: "'removed'",
+  });
+
+  await insertRow(db, "donor_merge_candidates", {
+    id: quoted("duplicatePair"),
+    tenant_id: quoted("organization"),
+    existing_donor_id: quoted("donorRecord"),
+    incoming_donor_id: quoted("otherDonorRecord"),
+    confidence: "'possible'",
+    status: "'open'",
+    signals: `'["people_search","same_phone"]'::jsonb`,
   });
 }
 
@@ -622,6 +633,7 @@ async function seedGiftHistory(db: pg.Client) {
     provider_account_ref: "'acct_al3552'",
     dispute_id: "'dp_al3552'",
     amount_cents: `${GIFT_CENTS}`,
+    gift_cents: `${GIFT_CENTS}`,
     currency: "'usd'",
     status: "'open'",
   });
