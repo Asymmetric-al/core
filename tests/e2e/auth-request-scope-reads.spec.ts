@@ -93,6 +93,8 @@ const crmRowsSchema = z.object({
   rows: z.array(z.object({ id: z.string(), donorId: z.string().nullable() })),
 });
 
+const EVERY_RECORD = encodeURIComponent(JSON.stringify({ and: [] }));
+
 const missionariesSchema = z.object({
   missionaries: z.array(z.object({ id: z.string() })),
 });
@@ -389,7 +391,7 @@ test.describe("Mission Control", () => {
 
       // The CRM list, through the own-API wrapper.
       const crm = await nextRead(page, /^\/api\/admin\/crm\/parties$/, () =>
-        page.goto(`/${tenant}/crm`),
+        page.goto(`/${tenant}/crm?filter=${EVERY_RECORD}`),
       );
 
       expectScoped([crm], tenant, row);
@@ -628,7 +630,7 @@ test.describe("the missionary workspace", () => {
 
     // The same session in Mission Control acts under the staff row.
     const crm = await nextRead(page, /^\/api\/admin\/crm\/parties$/, () =>
-      page.goto(`${ADMIN_ORIGIN}/${DEMO}/crm`),
+      page.goto(`${ADMIN_ORIGIN}/${DEMO}/crm?filter=${EVERY_RECORD}`),
     );
 
     expectScoped([crm], DEMO, requireRow(rows, `${DEMO}:staff`));

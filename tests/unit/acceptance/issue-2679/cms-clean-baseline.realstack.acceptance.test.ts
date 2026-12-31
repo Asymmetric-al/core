@@ -100,6 +100,13 @@ function createDatabase(label: string, template?: string) {
   );
   databases.push(name);
 
+  if (template) {
+    psql(
+      ADMIN_URL,
+      `ALTER DATABASE ${name} SET search_path = public, extensions;`,
+    );
+  }
+
   return { name, url: urlFor(name) };
 }
 
