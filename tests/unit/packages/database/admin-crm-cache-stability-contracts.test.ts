@@ -23,16 +23,30 @@ describe("admin CRM TanStack cache stability contracts", () => {
   });
 
   it("bounds the party window without staging a second collection", () => {
-    const source = readRepoFile("packages/database/hooks/admin-crm-parties.ts");
-    expect(source).toContain("const WINDOW_PAGES = 20;");
-    expect(source).toMatch(
+    const partiesSource = readRepoFile(
+      "packages/database/hooks/admin-crm-parties.ts",
+    );
+
+    const keysetSource = readRepoFile(
+      "packages/database/hooks/crm-keyset-list.ts",
+    );
+
+    expect(partiesSource).toContain("useCrmKeysetList");
+    expect(partiesSource).not.toMatch(/maxPages/);
+    expect(partiesSource).not.toMatch(
+      /useGridStaging|useLiveQuery|placeholderData/,
+    );
+    expect(keysetSource).toContain("const WINDOW_PAGES = 20;");
+    expect(keysetSource).toMatch(
       /getNextPageParam:[^?]+pages\.length < WINDOW_PAGES/,
     );
-    expect(source).toMatch(
+    expect(keysetSource).toMatch(
       /getPreviousPageParam:[^?]+pages\.length < WINDOW_PAGES/,
     );
-    expect(source).not.toMatch(/maxPages/);
-    expect(source).not.toMatch(/useGridStaging|useLiveQuery|placeholderData/);
+    expect(keysetSource).not.toMatch(/maxPages/);
+    expect(keysetSource).not.toMatch(
+      /useGridStaging|useLiveQuery|placeholderData/,
+    );
   });
 
   it("invalidates the drawer detail query when CRM mutations succeed", () => {
