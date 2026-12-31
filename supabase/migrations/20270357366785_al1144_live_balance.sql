@@ -869,7 +869,7 @@ CREATE VIEW private.field_account_work_anchors AS
                JOIN public.posted_gifts AS g ON g.tenant_id = l.tenant_id AND g.id = l.posted_gift_id
               WHERE l.tenant_id = w.tenant_id AND l.posted_gift_id = w.posted_gift_id AND NOT l.is_fee_cover
              UNION ALL
-             SELECT m.fund_id, NULL, m.created_at FROM public.posted_gift_successors AS m
+             SELECT m.fund_id, NULL::uuid AS missionary_id, m.created_at FROM public.posted_gift_successors AS m
               WHERE m.tenant_id = w.tenant_id AND m.posted_gift_id = w.posted_gift_id AND m.action = 'fund_correction'
            ) AS placement
            JOIN private.field_support_sources AS s ON s.tenant_id = w.tenant_id
@@ -900,7 +900,7 @@ CREATE VIEW private.field_account_due_work AS
                JOIN public.posted_gifts AS g ON g.tenant_id = l.tenant_id AND g.id = l.posted_gift_id
               WHERE l.tenant_id = w.tenant_id AND l.posted_gift_id = w.posted_gift_id AND NOT l.is_fee_cover
              UNION ALL
-             SELECT m.fund_id, NULL, m.created_at FROM public.posted_gift_successors AS m
+             SELECT m.fund_id, NULL::uuid AS missionary_id, m.created_at FROM public.posted_gift_successors AS m
               WHERE m.tenant_id = w.tenant_id AND m.posted_gift_id = w.posted_gift_id AND m.action = 'fund_correction'
            ) AS placement
            JOIN private.field_support_sources AS s ON s.tenant_id = w.tenant_id
