@@ -3,15 +3,85 @@ import type { ImportOwners } from "./import-owners";
 import type { Saved } from "./import-records";
 import { DECIDED_TOGETHER } from "./plan-groups";
 import type { RowChoice } from "./plan-groups";
-import { reviewPages, seesMatch, seesPeers } from "./record-sight";
-import type { createReviewRecords, ReviewRow } from "./review-records";
+import { readGroupSight } from "./record-sight";
+import type { GroupSight } from "./record-sight";
+import { isDecidedTogether, rowsOf } from "./review-records";
+import type { createReviewRecords } from "./review-records";
 import { refuse } from "./source-binding-ports";
 import type { Refused } from "./source-binding-ports";
 
 type Review = Pick<
   ReturnType<typeof createReviewRecords>,
-  "decideTogether" | "readRows"
+  "decideTogether" | "readRecords" | "readRows"
 >;
+
+export const TOGETHER_GROUPS = [
+  "needs_decision",
+  "fill_in",
+  "left_out",
+] as const;
+
+type TogetherGroup = (typeof TOGETHER_GROUPS)[number];
+
+export type TogetherSight = Pick<
+  GroupSight,
+  "outcome" | "unlisted" | "visible"
+>;
+
+const NOBODY: TogetherSight = { outcome: "found", unlisted: [], visible: [] };
+
+const togetherIn = ({ unlisted, visible }: TogetherSight): TogetherSight => ({
+  outcome: "found",
+  unlisted: unlisted.filter(isDecidedTogether),
+  visible: visible.filter(isDecidedTogether),
+});
+
+function restIn(
+  group: TogetherGroup,
+  { unlisted, visible }: TogetherSight,
+): TogetherGroup | undefined {
+  if (group === "fill_in") {
+    return "needs_decision";
+  }
+
+  return [...unlisted, ...visible].some(({ address_open: isOpen }) => isOpen)
+    ? "fill_in"
+    : undefined;
+}
+
+export async function readTogether(
+  readSight: (group: TogetherGroup) => Promise<Refused | TogetherSight>,
+  groups: readonly TogetherGroup[],
+): Promise<Refused | TogetherSight> {
+  for (const group of groups) {
+    const sight = await readSight(group);
+
+    if (sight.outcome === "refused") {
+      return sight;
+    }
+
+    const found = togetherIn(sight);
+
+    if (found.unlisted.length + found.visible.length > 0) {
+      const other = restIn(group, found);
+      const rest = other === undefined ? NOBODY : await readSight(other);
+
+      if (rest.outcome === "refused") {
+        return rest;
+      }
+
+      const { unlisted, visible } = togetherIn(rest);
+
+      return {
+        outcome: "found",
+        unlisted: [...found.unlisted, ...unlisted],
+        visible: [...found.visible, ...visible],
+      };
+    }
+  }
+
+  return NOBODY;
+}
 
 interface GroupDecision {
   readonly operationId: string;
@@ -35,34 +105,47 @@ export async function decideTogether(
   unchanged: Saved,
 ): Promise<DecidedGroup | Refused> {
   const { importId, planRevision, choice } = decision;
-  let first: ReviewRow | undefined;
-  let count = 0;
+  const groups = unchanged.import.plan?.groups;
 
-  for await (const page of reviewPages(review, owners, viewer, {
+  const together = await readTogether(
+    async (group) =>
+      groups?.[group] === 0
+        ? NOBODY
+        : await readGroupSight(review, owners, viewer, {
+            importId,
+            planRevision,
+            group,
+          }),
+    TOGETHER_GROUPS,
+  );
+
+  if (together.outcome === "refused") {
+    return together;
+  }
+
+  const page = await review.readRows({
     importId,
     planRevision,
     reason: DECIDED_TOGETHER,
     afterRow: 0,
-  })) {
-    if (page.outcome === "refused") {
-      return page;
-    }
+    limit: 1,
+  });
 
-    const isOpen = page.rows.every(
-      (row) => seesMatch(row, page.sights) && seesPeers(row, page.sights),
-    );
-
-    if (!isOpen) {
-      return refuse("changed_elsewhere");
-    }
-
-    first ??= page.rows[0];
-    count += page.rows.length;
+  if (page.outcome === "refused") {
+    return page;
   }
 
-  if (first === undefined || choice === "add_as_new") {
+  const [first] = page.rows;
+
+  if (
+    first === undefined ||
+    together.unlisted.length > 0 ||
+    choice === "add_as_new"
+  ) {
     return refuse("changed_elsewhere");
   }
+
+  const count = rowsOf(together.visible);
 
   if (first.decision_id !== null && first.decision_id > seenRevision) {
     const isOwn = first.decided_by_viewer === true;

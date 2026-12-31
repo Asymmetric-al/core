@@ -10,6 +10,8 @@
 -- 3. read_import_chunk tells the worker which rows restore their person.
 -- 4. count_writable_import_people counts a row that restores somebody also when nothing else of it may be
 --    written.
+-- 5. public.decide_import_review_rows may run for 60 seconds. One decision can now be about each of the 100,000
+--    rows a file may have, and that takes longer than the 8 seconds of an ordinary call.
 --
 -- Lock order: as before. No table changes.
 --
@@ -266,6 +268,27 @@ AS $function$
                          FROM clears AS k)
                      ELSE '{}'::jsonb END
            FROM plan), '{}'::jsonb);
+$function$;
+
+CREATE OR REPLACE FUNCTION public.decide_import_review_rows(p_membership_id uuid, p_actor_user_id uuid, p_operation_id uuid, p_import_id uuid, p_plan_revision integer, p_choice text, p_reason_code text, p_rows jsonb, p_seen_decision integer, p_skip_changed boolean)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SET search_path TO ''
+ SET statement_timeout TO '60s'
+AS $function$
+DECLARE
+  v_tenant uuid;
+BEGIN
+  SELECT m.tenant_id INTO v_tenant
+    FROM authz.memberships AS m
+   WHERE m.id = p_membership_id;
+
+  IF v_tenant IS NULL THEN
+    RAISE EXCEPTION 'imports: the assignment is not known' USING ERRCODE = '42501';
+  END IF;
+
+  RETURN tenant_guard.decide_import_review_rows(v_tenant, p_membership_id, p_actor_user_id, p_operation_id, p_import_id, p_plan_revision, p_choice, p_reason_code, p_rows, p_seen_decision, p_skip_changed);
+END;
 $function$;
 
 GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;

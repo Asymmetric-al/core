@@ -85,6 +85,19 @@ const planRows = z.array(
   z.object({ row_number: z.number() }).catchall(z.json()),
 );
 
+const outcomeRows = z.array(
+  z
+    .object({
+      row_number: z.number(),
+      effects: z.array(
+        z
+          .object({ record_id: z.guid(), write_id: z.guid() })
+          .catchall(z.json()),
+      ),
+    })
+    .catchall(z.json()),
+);
+
 const chunk = z.object({
   data: z.object({
     rows: z.array(
@@ -321,6 +334,66 @@ describe.skipIf(!ADMIN_URL)(
         ]);
       });
 
+      it("stores nobody as restored whom the decision isn't about", async () => {
+        const { world, file } = await opened();
+
+        const { ana, ben, id } = await file.again([
+          ANA,
+          BEN,
+          { ...CARA, employer: "North" },
+        ]);
+
+        await file.decide(id, "use_match");
+        const answers: unknown[] = [];
+
+        await file.run(
+          id,
+          [],
+          watching(world, "record_import_outcomes", async (args) => {
+            const rows = outcomeRows.parse(args.p_outcomes);
+            const cara = rows.find((row) => row.row_number === 4)?.effects[0];
+
+            if (cara !== undefined) {
+              const { record_id, write_id } = cara;
+
+              const restored = {
+                part: "person",
+                kind: "person_unarchived",
+                record_id,
+                write_id,
+              };
+
+              answers.push(
+                await world.work.rpc("record_import_outcomes", {
+                  ...args,
+                  p_outcomes: rows.map((row) =>
+                    row.row_number === 4
+                      ? { ...row, effects: [restored, ...row.effects] }
+                      : row,
+                  ),
+                }),
+              );
+            }
+          }),
+        );
+
+        expect(answers).toMatchObject([
+          {
+            code: "22023",
+            message: "imports: the effects do not fit the outcome",
+          },
+        ]);
+        await expect(file.stored(id)).resolves.toEqual([
+          [2, "filled_in", null],
+          [3, "filled_in", null],
+          [4, "filled_in", null],
+        ]);
+        await expect(file.restoredIn(id)).resolves.toEqual([
+          [2, "person", ana],
+          [3, "person", ben],
+        ]);
+      });
+
       it("counts somebody who is only restored as somebody the import writes to", async () => {
         const { file } = await opened();
 
@@ -404,6 +477,7 @@ describe.skipIf(!ADMIN_URL)(
             z.looseObject({
               name: z.string(),
               prosrc: z.string(),
+              proconfig: z.array(z.string()).nullable(),
               replaced: z.boolean(),
             }),
           )
@@ -415,13 +489,24 @@ describe.skipIf(!ADMIN_URL)(
           replaced && prosrc.includes(ARCHIVED) ? [name] : [],
         );
 
+      const givenAMinute = async () =>
+        (await installed()).flatMap(({ name, proconfig, replaced }) =>
+          replaced && proconfig?.includes("statement_timeout=60s") === true
+            ? [name.split("(")[0]]
+            : [],
+        );
+
       it("gives the functions as they were, and the way forward the same again", async () => {
         await db.query("begin");
         await db.query("set local search_path = ''");
         const now = await installed();
         await expect(about()).resolves.toHaveLength(REPLACED.length);
+        await expect(givenAMinute()).resolves.toEqual([
+          "public.decide_import_review_rows",
+        ]);
         await db.query(steps().back);
         await expect(about()).resolves.toEqual([]);
+        await expect(givenAMinute()).resolves.toEqual([]);
         await db.query(steps().forward);
         await expect(installed()).resolves.toEqual(now);
       });

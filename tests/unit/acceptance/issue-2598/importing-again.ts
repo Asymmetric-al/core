@@ -31,6 +31,7 @@ type Row = Readonly<Record<string, string>>;
 export const ANA = { first_name: "Ana", donor: "D-1", phone: "555-0101" };
 export const BEN = { first_name: "Ben", donor: "D-2", phone: "555-0102" };
 export const CARA = { first_name: "Cara", donor: "D-3", phone: "555-0103" };
+export const DORA = { first_name: "Dora", donor: "D-4", phone: "555-0104" };
 
 export const FILE = [ANA, BEN, CARA];
 
@@ -199,10 +200,39 @@ export function importingAgain(
 
 export type ImportingAgain = ReturnType<typeof importingAgain>;
 
-export async function importsAgain(world: World) {
+export async function importsAgain(made: World) {
+  const reads: unknown[] = [];
+
+  const world: World = {
+    ...made,
+    work: {
+      ...made.work,
+      rpc: async (name, args) => {
+        if (name.startsWith("read_import_review_r")) {
+          reads.push([
+            name.replace("read_import_review_", ""),
+            args.p_group ?? args.p_reason_code ?? null,
+            args.p_limit ?? null,
+          ]);
+        }
+
+        return await made.work.rpc(name, args);
+      },
+    },
+  };
+
   await turnOn(world);
   const bindings = boundSources();
   const s = stage(world, undefined, bindings);
 
-  return { s, bindings, file: importingAgain(world, s, bindings) };
+  const readsFor = async <Answer extends object>(
+    task: () => Promise<Answer>,
+  ) => {
+    const before = reads.length;
+    await task();
+
+    return reads.slice(before);
+  };
+
+  return { s, bindings, readsFor, file: importingAgain(world, s, bindings) };
 }

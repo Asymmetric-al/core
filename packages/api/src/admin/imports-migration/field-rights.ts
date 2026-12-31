@@ -454,6 +454,49 @@ interface Restoring {
   readonly restored: number;
 }
 
+interface DecidedRows {
+  readonly group: (typeof writeGroups)[number];
+  readonly reason: string;
+}
+
+async function areFitsSeen(
+  review: Review,
+  owners: Sight,
+  subject: AccessSubject,
+  wanted: Pick<RowsWanted, "importId" | "planRevision">,
+  decided: readonly DecidedRows[],
+): Promise<boolean | Refused> {
+  for (const rows of decided) {
+    for await (const page of reviewPages(review, owners, subject, {
+      ...wanted,
+      ...rows,
+      afterRow: 0,
+    })) {
+      if (page.outcome === "refused") {
+        return page;
+      }
+
+      const fits = await visibleFits(
+        review,
+        owners,
+        subject,
+        wanted,
+        page.rows.flatMap((row) => (isDecidedWrite(row) ? [row.row] : [])),
+      );
+
+      if ("outcome" in fits) {
+        return fits;
+      }
+
+      if (page.rows.some((row) => isWriteWithheld(row, fits))) {
+        return false;
+      }
+    }
+  }
+
+  return true;
+}
+
 export async function visibleWrites(
   review: Review,
   owners: Sight,
@@ -476,8 +519,8 @@ export async function visibleWrites(
 
   const wanted = { importId, planRevision: plan.revision };
   const people = new Set<string | null>();
+  const decided: DecidedRows[] = [];
   let hidden = false;
-  let decided = false;
 
   for (const group of writeGroups) {
     if (plan.groups[group] === 0 || (group !== "new" && plan.updates === 0)) {
@@ -495,19 +538,31 @@ export async function visibleWrites(
 
     hidden ||= sight.notListed > 0;
 
-    for (const record of sight.visible) {
-      decided ||= record.reason_code !== null;
+    const reasons = new Set<string>();
 
+    for (const record of sight.visible) {
       if (isDecidedTogether(record)) {
         people.add(record.record_id);
+      } else if (record.reason_code !== null) {
+        reasons.add(record.reason_code);
       }
     }
+
+    decided.push(...[...reasons].map((reason) => ({ group, reason })));
   }
 
   const restored = people.size;
 
-  if (!hidden && !decided) {
-    return { outcome: "all", restored };
+  if (!hidden) {
+    const seen = await areFitsSeen(review, owners, subject, wanted, decided);
+
+    if (seen === true) {
+      return { outcome: "all", restored };
+    }
+
+    if (seen !== false) {
+      return seen;
+    }
   }
 
   let writable = false;

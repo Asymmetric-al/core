@@ -390,6 +390,9 @@ export const isDecidedTogether = ({
   reason_code: reason,
 }: Pick<ReviewRow, "reason_code">): boolean => reason === DECIDED_TOGETHER;
 
+export const rowsOf = (records: readonly Pick<ReviewRecord, "rows">[]) =>
+  records.reduce((sum, { rows }) => sum + rows, 0);
+
 export const choicesOf = (
   row: Pick<ReviewRow, "reason_code" | "record_id" | "refused_choice">,
 ): readonly RowChoice[] =>

@@ -29,6 +29,8 @@ import type {
 import { createDataToolsAccess } from "./data-tools-access";
 import type { AccessSubject, RightEnd } from "./data-tools-access";
 import type { DataToolsKey } from "./data-tools-levels";
+import { readTogether, TOGETHER_GROUPS } from "./decide-together";
+import type { TogetherSight } from "./decide-together";
 import type {
   ImportCaller,
   ImportCommandPorts,
@@ -183,12 +185,13 @@ import {
   reviewPages,
   seesMatch,
 } from "./record-sight";
-import type { DuplicateSight, GroupSight, Sights } from "./record-sight";
+import type { DuplicateSight, Sights } from "./record-sight";
 import {
   choicesOf,
   createReviewRecords,
   groupChoices,
   isDecidedTogether,
+  rowsOf,
 } from "./review-records";
 import type {
   HeldStatus,
@@ -1030,9 +1033,6 @@ const leavesEmailOut = ({
 const isOtherReason = (reason: MatchReason) =>
   reason !== "address_from_service";
 
-const rowsOf = (records: readonly ReviewRecord[]) =>
-  records.reduce((sum, { rows }) => sum + rows, 0);
-
 const serviceNote = (
   reason: MatchReason,
   records: readonly ReviewRecord[],
@@ -1047,7 +1047,7 @@ const serviceNote = (
 interface Reasoned {
   readonly group: ReviewGroup | undefined;
   readonly records: readonly ReviewRecord[];
-  readonly together: Pick<GroupSight, "unlisted" | "visible"> | undefined;
+  readonly together: TogetherSight | undefined;
 }
 
 function choiceMadeIn({ group, records }: Reasoned): RowChoice | undefined {
@@ -1071,8 +1071,8 @@ function togetherView(
     return [];
   }
 
-  const records = together.visible.filter(isDecidedTogether);
-  const isWhole = !together.unlisted.some(isDecidedTogether);
+  const records = together.visible;
+  const isWhole = together.unlisted.length === 0;
   const offers = mayDecide && isWhole;
 
   if (group !== "needs_decision" && !offers) {
@@ -2478,10 +2478,17 @@ export function createImportQueries({
       (isDecided && known?.visible.some(isDecidedTogether) ? known : undefined);
 
     const together = reasoned?.visible.some(isDecidedTogether)
-      ? await readGroupSight(review, owners, subject, {
-          importId: wanted.importId,
-          planRevision: wanted.planRevision,
-        })
+      ? await readTogether(
+          async (other) =>
+            other === group
+              ? reasoned
+              : await readGroupSight(review, owners, subject, {
+                  importId: wanted.importId,
+                  planRevision: wanted.planRevision,
+                  group: other,
+                }),
+          TOGETHER_GROUPS.filter((one) => one === group),
+        )
       : undefined;
 
     if (together?.outcome === "refused") {

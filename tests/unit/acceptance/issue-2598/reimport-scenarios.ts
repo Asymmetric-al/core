@@ -2,6 +2,11 @@ import { randomUUID } from "node:crypto";
 
 import { beforeEach, describe, expect, test } from "vitest";
 
+import type {
+  ReviewGroup,
+  RowChoice,
+} from "../../../../packages/api/src/admin/imports-migration/plan-groups";
+import { PAGE_ROWS } from "../../../../packages/api/src/admin/imports-migration/row-cells";
 import { sendJob } from "../../../../packages/api/src/admin/imports-migration/telemetry";
 import { drain } from "../issue-2547/harness";
 import {
@@ -14,7 +19,7 @@ import {
 import type { Stage, World } from "../issue-2557/harness";
 import { recoverImport } from "../issue-2557/job-scenarios";
 import type { boundSources } from "../issue-2569/people";
-import { ANA, ARCHIVED, BEN, importsAgain } from "./importing-again";
+import { ANA, ARCHIVED, BEN, DORA, importsAgain } from "./importing-again";
 import type { ImportingAgain } from "./importing-again";
 
 const CHANGED = "changed_since_check";
@@ -30,10 +35,11 @@ export function describeReimport(
     let bindings: ReturnType<typeof boundSources>;
     let s: Stage;
     let file: ImportingAgain;
+    let readsFor: Awaited<ReturnType<typeof importsAgain>>["readsFor"];
 
     beforeEach(async () => {
       world = await makeWorld();
-      ({ bindings, s, file } = await importsAgain(world));
+      ({ bindings, s, file, readsFor } = await importsAgain(world));
     });
 
     test("offers the people an import reversal archived as one decision", async () => {
@@ -82,6 +88,76 @@ export function describeReimport(
       );
       await file.decide(id, "use_match");
       expect((await file.rowsIn(id, "fill_in")).rows).toMatchObject(shown);
+    });
+
+    test("reads these people as one group, however many they are", async () => {
+      const { id } = await file.again();
+
+      const opens = (group: ReviewGroup) =>
+        readsFor(async () => await file.rowsIn(id, group));
+
+      const decides = (choice: RowChoice) =>
+        readsFor(async () => await file.decide(id, choice));
+
+      const looks = () =>
+        readsFor(async () => await s.queries.readImport(s.caller(), id));
+
+      const whole = (group: ReviewGroup) => ["records", group, null];
+      const oneRow = ["rows", ARCHIVED, 1];
+
+      await expect(opens("needs_decision")).resolves.toEqual([
+        whole("needs_decision"),
+        ["rows", "needs_decision", PAGE_ROWS],
+      ]);
+      await expect(decides("use_match")).resolves.toEqual([
+        whole("needs_decision"),
+        oneRow,
+      ]);
+      await expect(looks()).resolves.toEqual([whole("fill_in")]);
+      await expect(opens("fill_in")).resolves.toEqual([
+        ["rows", "fill_in", PAGE_ROWS],
+        whole("fill_in"),
+        whole("needs_decision"),
+      ]);
+      await expect(decides("leave_out")).resolves.toEqual([
+        whole("fill_in"),
+        oneRow,
+      ]);
+      await expect(opens("left_out")).resolves.toEqual([
+        ["rows", "left_out", PAGE_ROWS],
+        whole("left_out"),
+      ]);
+      await expect(decides("use_match")).resolves.toEqual([
+        whole("left_out"),
+        oneRow,
+      ]);
+      await expect(
+        readsFor(async () => await pressConfirm(s, id)),
+      ).resolves.toEqual([whole("fill_in")]);
+    });
+
+    test("reads single rows only where somebody decided about each of them", async () => {
+      file.inAsym.know("Dora");
+      const { id } = await file.again([ANA, BEN, DORA]);
+      await file.decide(id, "use_match");
+      const { plan } = await readImport(s, id);
+
+      await s.commands.decideRow(s.caller(), {
+        operationId: randomUUID(),
+        importId: id,
+        planRevision: plan?.revision,
+        row: 4,
+        seenDecision: null,
+        choice: "add_as_new",
+      });
+
+      await expect(
+        readsFor(async () => await s.queries.readImport(s.caller(), id)),
+      ).resolves.toEqual([
+        ["records", "new", null],
+        ["records", "fill_in", null],
+        ["rows", "new", 1000],
+      ]);
     });
 
     test("restores and adds nobody while the decision is open", async () => {
@@ -222,11 +298,7 @@ export function describeReimport(
     test("asks about the restored people alone where rows are already decided", async () => {
       file.inAsym.know("Dora");
 
-      const { id, record } = await file.again([
-        ANA,
-        BEN,
-        { first_name: "Dora", donor: "D-4", phone: "555-0104" },
-      ]);
+      const { id, record } = await file.again([ANA, BEN, DORA]);
 
       saved(
         await s.commands.decideRow(s.caller(), {
@@ -269,6 +341,28 @@ export function describeReimport(
       await expect(file.groupsOf(id)).resolves.toMatchObject({
         needs_decision: 2,
         fill_in: 0,
+      });
+      await expect(file.decide(id, "leave_out")).resolves.toMatchObject({
+        outcome: "recorded",
+        decided: 2,
+      });
+    });
+
+    test("decides about one file and not about another with the same people", async () => {
+      const { id: first } = await file.again();
+      const { id: second } = await file.plan([ANA, BEN]);
+
+      await expect(file.decide(second, "leave_out")).resolves.toMatchObject({
+        outcome: "recorded",
+        decided: 2,
+      });
+      await expect(file.groupsOf(second)).resolves.toMatchObject({
+        needs_decision: 0,
+        left_out: 2,
+      });
+      await expect(file.groupsOf(first)).resolves.toMatchObject({
+        needs_decision: 2,
+        left_out: 0,
       });
     });
 
