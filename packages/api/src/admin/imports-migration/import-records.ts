@@ -452,6 +452,7 @@ const foundSchema = z
           field_key: z.string(),
           reason_code: z.literal("right_ended"),
           first_row: z.int().positive(),
+          last_row: z.int().nonnegative().nullish(),
         }),
       ]),
     ),

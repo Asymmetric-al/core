@@ -146,13 +146,21 @@ const factsOf = (work: ActingWork, { personId }: AccessSubject) =>
     chunk: work.chunk,
   }) satisfies SafeFacts;
 
-type Closed = "authority_lost" | "ended";
+type Closed = "authority_lost" | "ended" | "paused";
 
 const isClosed = (answer: unknown): answer is Closed =>
-  answer === "authority_lost" || answer === "ended";
+  answer === "authority_lost" || answer === "ended" || answer === "paused";
 
-const closedReason = (answer: Closed): OutcomeCode =>
-  answer === "ended" ? "import_ended" : answer;
+const closedPart = (
+  answer: Closed,
+  { personId: actorId }: AccessSubject,
+): Part =>
+  answer === "paused"
+    ? { paused: true }
+    : { stopped: answer === "ended" ? "import_ended" : answer, actorId };
+
+const nothingFiled = (answer: Closed) =>
+  answer === "paused" ? answer : { more: false };
 
 const isSaved = (outcome: RowOutcome) =>
   "addedRecordId" in outcome ||
@@ -620,7 +628,7 @@ export function createPeopleImportJob({
     actingPerson: AccessSubject,
     records: ImportChunkRecords,
     { rows, use }: ImportChunkRows,
-  ): Promise<readonly RowToWrite[] | "authority_lost" | "ended"> => {
+  ): Promise<readonly RowToWrite[] | Closed> => {
     if (rows.length === 0) {
       return [];
     }
@@ -700,7 +708,7 @@ export function createPeopleImportJob({
     work: ActingWork,
     actingPerson: AccessSubject,
     records: ImportChunkRecords,
-  ): Promise<{ readonly more: boolean }> => {
+  ): Promise<{ readonly more: boolean } | "paused"> => {
     const facts = factsOf(work, actingPerson);
 
     const unfiled = await usable(
@@ -709,7 +717,7 @@ export function createPeopleImportJob({
     );
 
     if (isClosed(unfiled)) {
-      return { more: false };
+      return nothingFiled(unfiled);
     }
 
     if (unfiled.rows.length === 0) {
@@ -722,7 +730,7 @@ export function createPeopleImportJob({
     });
 
     if (authority === "lost") {
-      await usable(
+      const stopped = await usable(
         work,
         await runImportsStep(
           facts,
@@ -731,7 +739,7 @@ export function createPeopleImportJob({
         ),
       );
 
-      return { more: false };
+      return isClosed(stopped) ? nothingFiled(stopped) : { more: false };
     }
 
     if (authority === "unknown") {
@@ -787,7 +795,7 @@ export function createPeopleImportJob({
       ),
     );
 
-    return isClosed(recorded) ? { more: false } : unfiled;
+    return isClosed(recorded) ? nothingFiled(recorded) : unfiled;
   };
 
   const recordRows = async (
@@ -832,9 +840,11 @@ export function createPeopleImportJob({
     records: ImportChunkRecords,
     counts: ChunkCounts,
   ): Promise<Part> => {
-    const { more } = await fileDuplicates(work, actingPerson, records);
+    const filed = await fileDuplicates(work, actingPerson, records);
 
-    return { result: resultOf(counts), hasNext: more };
+    return filed === "paused"
+      ? { paused: true }
+      : { result: resultOf(counts), hasNext: filed.more };
   };
 
   const finishEnded = async (
@@ -845,7 +855,7 @@ export function createPeopleImportJob({
     const recorded = await recordRows(work, actingPerson, records, []);
 
     return isClosed(recorded)
-      ? { stopped: closedReason(recorded), actorId: actingPerson.personId }
+      ? closedPart(recorded, actingPerson)
       : await finish(work, actingPerson, records, recorded.chunk_counts);
   };
 
@@ -854,7 +864,6 @@ export function createPeopleImportJob({
     actingPerson: AccessSubject,
     records: ImportChunkRecords,
   ): Promise<Part> => {
-    const { personId: actorId } = actingPerson;
     const facts = factsOf(work, actingPerson);
 
     const chunk = await usable(
@@ -863,7 +872,7 @@ export function createPeopleImportJob({
     );
 
     if (isClosed(chunk)) {
-      return { stopped: closedReason(chunk), actorId };
+      return closedPart(chunk, actingPerson);
     }
 
     const { outcomes, ...found } = await runImportsStep(
@@ -895,25 +904,23 @@ export function createPeopleImportJob({
       ),
     );
 
-    if (!isClosed(settled)) {
-      signalImportFailure(
-        telemetry,
-        work.tenantId,
-        work.subject.id,
-        settled.reason,
-      );
-
-      if (settled.is_filing) {
-        return await finishEnded(work, actingPerson, records);
-      }
+    if (isClosed(settled)) {
+      return closedPart(settled, actingPerson);
     }
 
-    return {
-      stopped: isClosed(settled)
-        ? closedReason(settled)
-        : (settled.reason ?? "import_ended"),
-      actorId,
-    };
+    signalImportFailure(
+      telemetry,
+      work.tenantId,
+      work.subject.id,
+      settled.reason,
+    );
+
+    return settled.is_filing
+      ? await finishEnded(work, actingPerson, records)
+      : {
+          stopped: settled.reason ?? "import_ended",
+          actorId: actingPerson.personId,
+        };
   };
 
   const stopNow = async (
@@ -932,6 +939,10 @@ export function createPeopleImportJob({
       ),
     );
 
+    if (answer === "paused") {
+      return closedPart(answer, actingPerson);
+    }
+
     if (!isClosed(answer) && answer.outcome === "stopped") {
       signalImportFailure(telemetry, work.tenantId, work.subject.id, code);
     }
@@ -946,10 +957,7 @@ export function createPeopleImportJob({
       const recorded = await recordRows(work, actingPerson, records, saved);
 
       if (isClosed(recorded)) {
-        return {
-          stopped: closedReason(recorded),
-          actorId: actingPerson.personId,
-        };
+        return closedPart(recorded, actingPerson);
       }
 
       if (ENDED_BY_ROWS.has(recorded.status)) {
@@ -1086,7 +1094,6 @@ export function createPeopleImportJob({
 
     processChunk: carrier.actingStep(async (work, actingPerson, records) => {
       const acting = [work, actingPerson, records] as const;
-      const { personId: actorId } = actingPerson;
       const facts = factsOf(work, actingPerson);
       let ended: readonly string[] = [];
       let checkedReceipts = false;
@@ -1098,7 +1105,7 @@ export function createPeopleImportJob({
         );
 
         if (isClosed(chunk)) {
-          return { stopped: closedReason(chunk), actorId };
+          return closedPart(chunk, actingPerson);
         }
 
         if (chunk.is_filing) {
@@ -1145,7 +1152,7 @@ export function createPeopleImportJob({
             const saved = await recordRows(...acting, prior.outcomes);
 
             if (isClosed(saved)) {
-              return { stopped: closedReason(saved), actorId };
+              return closedPart(saved, actingPerson);
             }
 
             if (ENDED_BY_ROWS.has(saved.status)) {
@@ -1158,12 +1165,12 @@ export function createPeopleImportJob({
 
         const rows = await readSourcesOf(...acting, chunk);
 
-        if (rows === "ended") {
-          return { stopped: closedReason(rows), actorId };
-        }
-
         if (rows === "authority_lost") {
           return await stopNow(...acting, rows);
+        }
+
+        if (rows === "ended" || rows === "paused") {
+          return closedPart(rows, actingPerson);
         }
 
         const { outcomes, stop, failure, locked } = await addRows(
@@ -1188,7 +1195,7 @@ export function createPeopleImportJob({
         }
 
         if (isClosed(recorded)) {
-          return { stopped: closedReason(recorded), actorId };
+          return closedPart(recorded, actingPerson);
         }
 
         if (recorded.status === "stopping") {

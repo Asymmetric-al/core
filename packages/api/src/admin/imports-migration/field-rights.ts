@@ -174,6 +174,33 @@ type Review = ReturnType<typeof createReviewRecords>;
 
 type Sight = Pick<ImportOwners, "sightOf"> | undefined;
 
+type Fitted = Exclude<
+  Awaited<ReturnType<Review["readDuplicates"]>>,
+  Refused
+>["fitted"];
+
+export async function fitsSeen(
+  owners: Sight,
+  subject: AccessSubject,
+  fitted: Fitted,
+): Promise<ReadonlyMap<number, number>> {
+  const sights = await readSights(
+    owners,
+    subject,
+    fitted.flatMap(({ record_ids: ids }) =>
+      ids.map((id) => ({ record_id: id })),
+    ),
+  );
+
+  return new Map(
+    fitted.flatMap(({ row, record_ids: ids }) =>
+      ids.every((id) => seesMatch({ record_id: id }, sights))
+        ? [[row, ids.length] as const]
+        : [],
+    ),
+  );
+}
+
 export async function visibleFits(
   review: Review,
   owners: Sight,
@@ -195,21 +222,7 @@ export async function visibleFits(
     return refuse("changed_elsewhere");
   }
 
-  const sights = await readSights(
-    owners,
-    subject,
-    found.fitted.flatMap(({ record_ids: ids }) =>
-      ids.map((id) => ({ record_id: id })),
-    ),
-  );
-
-  return new Map(
-    found.fitted.flatMap(({ row, record_ids: ids }) =>
-      ids.every((id) => seesMatch({ record_id: id }, sights))
-        ? [[row, ids.length] as const]
-        : [],
-    ),
-  );
+  return await fitsSeen(owners, subject, found.fitted);
 }
 
 const isDecidedWrite = (row: ReviewRow) =>
