@@ -73,6 +73,7 @@ DROP TABLE public.imports_migration_import_reversals;
 DROP FUNCTION private.guard_import_reversal();
 DROP FUNCTION private.guard_reversal_outcome();
 DROP FUNCTION private.guard_job_turn();
+DROP FUNCTION private.analyze_import_effects_once();
 
 DROP INDEX public.imports_migration_import_effects_household_idx;
 DROP INDEX public.imports_migration_import_effects_members_idx;

@@ -1600,6 +1600,31 @@ describe.skipIf(!ADMIN_URL)("#2586 an Import reversal is prepared", () => {
       ]);
     });
 
+    it("sees to it that the database knows how many effects there are, also after a tiny first import", async () => {
+      const imports = async () =>
+        await valueOf(
+          db,
+          `select to_jsonb(max(n_distinct)) as value from pg_stats
+            where schemaname = 'public' and tablename = 'imports_migration_import_effects' and attname = 'import_id'`,
+        );
+
+      await db.query(
+        `delete from pg_statistic where starelid = '${EFFECTS}'::regclass`,
+      );
+      await seed([{ row: 2, effects: [wrote(ANA, "city")] }]);
+      await expect(imports()).resolves.toBeNull();
+      await prepare.started(revision);
+      await expect(imports()).resolves.toBeLessThan(0);
+      await seed(
+        Array.from({ length: 100 }, (_row, place) => ({
+          row: place + 2,
+          effects: [wrote(personAt(place + 1), "city")],
+        })),
+      );
+      await prepare.started(revision);
+      await expect(imports()).resolves.toBeGreaterThan(0);
+    });
+
     it("answers the same operation as the first time, and joins for another one", async () => {
       const operation = randomUUID();
       const first = await prepare.ask({ operation, revision });
@@ -2308,6 +2333,35 @@ describe.skipIf(!ADMIN_URL)("#2586 an Import reversal is prepared", () => {
         });
         await db.query("rollback to savepoint half");
       }
+    });
+
+    it("ends the attempt when an earlier state is stored for another change than its own", async () => {
+      await seed([
+        {
+          row: 2,
+          effects: [
+            wrote(ANA, "city", { after: W1 }),
+            item("mailbox_shared", { field_key: "email", write_id: W1 }),
+          ],
+        },
+      ]);
+      const PRIOR = "public.imports_migration_reversal_prior_values";
+      await db.query(
+        `create temporary table moved on commit drop as
+           select * from ${PRIOR} where import_id = $1`,
+        [id],
+      );
+      await db.query(`delete from ${PRIOR} where import_id = $1`, [id]);
+      await db.query("update moved set ordinal = 2");
+      await db.query(`insert into ${PRIOR} select * from moved`);
+
+      const { held, refusal: code, units, reversalId } = await first();
+      expect(code).toBe("evidence_unavailable");
+      expect(units).toEqual([]);
+      await expect(prepare.record(held, [])).resolves.toEqual(
+        abandoned("evidence_unavailable"),
+      );
+      await expect(itemsOf(reversalId)).resolves.toEqual([]);
     });
 
     it("never lets an earlier value out of the database", async () => {
@@ -3558,6 +3612,12 @@ describe.skipIf(!ADMIN_URL)("#2586 an Import reversal is prepared", () => {
            'tables', (select jsonb_object_agg(c.relname, jsonb_build_array(c.relowner::regrole::text, c.relacl::text,
                c.relrowsecurity, c.relforcerowsecurity, obj_description(c.oid, 'pg_class'))) from pg_class c
              where c.relnamespace = 'public'::regnamespace and c.relname ~ '^imports_migration_'),
+           'columns', (select jsonb_object_agg(c.relname || '.' || a.attname, jsonb_build_array(
+               format_type(a.atttypid, a.atttypmod), a.attnotnull, a.attidentity, pg_get_expr(d.adbin, d.adrelid),
+               col_description(c.oid, a.attnum))) from pg_class c
+             join pg_attribute a on a.attrelid = c.oid and a.attnum > 0 and not a.attisdropped
+             left join pg_attrdef d on d.adrelid = c.oid and d.adnum = a.attnum
+             where c.relnamespace = 'public'::regnamespace and c.relname ~ '^imports_migration_' and c.relkind = 'r'),
            'indexes', (select jsonb_object_agg(i.indexname, i.indexdef) from pg_indexes i
              where i.schemaname = 'public' and i.tablename ~ '^imports_migration_'),
            'checks', (select jsonb_object_agg(c.conrelid::regclass::text || '.' || c.conname, pg_get_constraintdef(c.oid))

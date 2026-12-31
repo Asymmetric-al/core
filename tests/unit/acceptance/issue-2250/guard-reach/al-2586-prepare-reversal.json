@@ -1,8 +1,9 @@
 {
   "reasons": [
-    "AL-2586 gives tenant_guard the helpers that work out, check and end an Import reversal. Only the eight commands and reads of a reversal call them. The postgres-owned functions run with the caller's rights, so the tenant policies of the imports tables hold for all they read and write."
+    "AL-2586 gives tenant_guard the helpers that work out, check and end an Import reversal. Only the eight commands and reads of a reversal call them. The postgres-owned functions run with the caller's rights, so the tenant policies of the imports tables hold for all they read and write. The one definer among them, private.analyze_import_effects_once, only analyses the table of the stored effects. It takes no argument and returns nothing."
   ],
   "entries": [
+    "private.analyze_import_effects_once() EXECUTE",
     "tenant_guard.end_reversal_chunk(public.imports_migration_import_reversals,uuid,bigint,text) EXECUTE",
     "tenant_guard.hold_reversal(uuid,uuid,bigint,boolean,boolean) EXECUTE",
     "tenant_guard.hold_reversal_switches(uuid) EXECUTE",
