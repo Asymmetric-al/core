@@ -195,7 +195,7 @@ describe.skipIf(!ADMIN_URL)(
         await expect(portalGifts(owner)).resolves.toEqual([
           { ...shown, refunded: 1033 },
         ]);
-        await expect(portalDonations(owner)).resolves.toMatchObject([
+        await expect(portalDonations(db, owner)).resolves.toMatchObject([
           { purposes: [{ amountCents: 10_000, keptCents: 9000 }] },
         ]);
         await expect(exportedGifts(owner, year)).resolves.toEqual([
