@@ -19,6 +19,7 @@ import {
   checkImportReversal,
   checkTarget,
 } from "../../../../packages/api/src/admin/imports-migration/switch-state";
+import { giveImportRights } from "../issue-2543/import-rights";
 import { dataToolsTestSchema } from "../shared/data-tools-commands";
 import { IN_MIGRATE_JOB } from "../../helpers/migrate-jobs";
 import { readPhase30Contract } from "../issue-2546/harness";
@@ -168,6 +169,7 @@ describe.skipIf(!ADMIN_URL)("#2552 import switches on a real database", () => {
         "insert into authz.memberships (user_id, tenant_id, role, staff_role, is_tenant_admin, is_active) values ($1, $2, 'staff', 'development', true, true)",
         [user, tenant],
       );
+      await giveImportRights(db, user, tenant);
       await db.query(
         "insert into public.workflow_dispatch_requests (id, tenant_id, product_area, workflow_name, subject_type, subject_id, idempotency_key) values ($1, $2, 'imports', 'acc2552', 'acc2552', 'acc2552', 'acc2552')",
         [requests.get(tenant), tenant],

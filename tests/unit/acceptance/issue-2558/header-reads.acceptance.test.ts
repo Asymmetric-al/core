@@ -174,7 +174,7 @@ describe("#2558 what the background read finds below each possible row of names"
     ]);
 
     const nextRowFits: unknown = expect.arrayContaining([
-      { row: 1, code: "file_over_limits" },
+      { row: 1, code: "rows_exceeded" },
       expect.objectContaining({ row: 2, rowCount: 4 }),
     ]);
 
@@ -186,8 +186,9 @@ describe("#2558 what the background read finds below each possible row of names"
       rowCount: 6,
       headerReads: nextRowFits,
     });
-    await expect(readAtLimit(14)).resolves.toMatchObject({
-      code: "file_over_limits",
+    await expect(readAtLimit(14)).resolves.toEqual({
+      outcome: "refused",
+      code: "rows_exceeded",
     });
   });
 

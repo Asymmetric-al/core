@@ -7,7 +7,12 @@ import {
   doubtOf,
   rulesInUse,
 } from "../cells";
-import type { ColumnFindings, ColumnWait, IdentifierHeader } from "../cells";
+import type {
+  ColumnFindings,
+  ColumnRules,
+  ColumnWait,
+  IdentifierHeader,
+} from "../cells";
 import { deepFreeze } from "./deep-freeze";
 import { resolveProfile } from "./profile";
 import { planRow, planStagedRow, toWidth } from "./row";
@@ -144,11 +149,21 @@ function columnFindings({ columns }: ImportPlanMapping) {
   });
 }
 
+const rulesAfterFix = (
+  kind: string,
+  rules: ColumnRules | undefined,
+  isCorrected: boolean,
+): ColumnRules | undefined =>
+  kind === "date" && isCorrected && rules?.dateFormat === undefined
+    ? { ...rules, dateFormat: "year_first" }
+    : rules;
+
 function stagedColumns(
   text: Pick<ImportText, "columns">,
   { columns: decisions }: ImportPlanMapping,
   mapped: ReadonlyMap<number, MappedColumn>,
   foundIn: (column: number) => ColumnFindings,
+  corrected: ReadonlySet<number>,
 ): Omit<StagedColumns, "required" | "width"> | ColumnWait {
   const staged = new Map<number, MappedColumn>();
   const protectedColumns = new Map<number, IdentifierHeader | undefined>();
@@ -161,7 +176,15 @@ function stagedColumns(
     const target = mapped.get(ordinal);
     const isRefused = refused !== undefined;
     const found = foundIn(ordinal);
-    const rules = target === undefined ? undefined : decided.get(ordinal);
+
+    const rules =
+      target === undefined
+        ? undefined
+        : rulesAfterFix(
+            target.field.kind,
+            decided.get(ordinal),
+            corrected.has(ordinal),
+          );
 
     if (isRefused || doubtOf(found, rules) !== undefined) {
       protectedColumns.set(ordinal, refused?.kind);
@@ -242,12 +265,16 @@ async function* stagedRows<Code extends string>(
     if (group.value.kind === "rows") {
       yield {
         ok: true,
-        value: group.value.rows.map((row) =>
-          planStagedRow(
+        value: group.value.rows.map((row) => {
+          const planned = planStagedRow(
             isWorkbook ? toWidth(row, columns.width) : row,
             columns,
-          ),
-        ),
+          );
+
+          return row.correction
+            ? { ...planned, correction: row.correction }
+            : planned;
+        }),
       };
     } else if (JSON.stringify(group.value.text) !== JSON.stringify(first)) {
       yield { ok: false, code: "review_stale" };
@@ -257,7 +284,12 @@ async function* stagedRows<Code extends string>(
 
 export async function planInParts<Code extends string>(
   read: ReadGroups<Code>,
-  { mapping, requiredFields, revisions }: ImportStagedPlanReview,
+  {
+    mapping,
+    requiredFields,
+    revisions,
+    includeFileCells = false,
+  }: ImportStagedPlanReview,
 ): Promise<
   | { readonly ok: true; readonly value: ImportPlanInParts<Code> }
   | { readonly ok: false; readonly code: Code | ImportTextErrorCode }
@@ -265,6 +297,7 @@ export async function planInParts<Code extends string>(
 > {
   const longest = new Map<number, number>();
   const findings = columnFindings(mapping);
+  const corrected = new Set<number>();
   let text: ImportTextSummary | ImportSheetSummary | undefined;
 
   for await (const group of read()) {
@@ -275,6 +308,12 @@ export async function planInParts<Code extends string>(
     if (group.value.kind === "rows") {
       addLongest(longest, group.value.rows);
       findings.add(group.value.rows);
+
+      for (const { correction } of group.value.rows) {
+        for (const { column } of correction?.applied ?? []) {
+          corrected.add(column);
+        }
+      }
     } else {
       ({ text } = group.value);
     }
@@ -299,7 +338,13 @@ export async function planInParts<Code extends string>(
   const staged =
     mapped === null
       ? "unresolved"
-      : stagedColumns(summary, inputs.mapping, mapped, findings.found);
+      : stagedColumns(
+          summary,
+          inputs.mapping,
+          mapped,
+          findings.found,
+          corrected,
+        );
 
   if (staged === "refused" || staged === "doubtful") {
     return { ok: false, code: "columns_unresolved", isProtected: true };
@@ -331,6 +376,7 @@ export async function planInParts<Code extends string>(
       rows: () =>
         stagedRows(read, summary, {
           ...staged,
+          includeFileCells,
           width: summary.columns.length,
           required,
         }),

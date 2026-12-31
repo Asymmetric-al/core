@@ -2,6 +2,7 @@ import ts from "typescript";
 
 import type { ImportProfile } from "@asym/lib/import/profiles";
 
+import { createdTables, PHASE_30_MIGRATION } from "../issue-2546/source-rules";
 import {
   calledName,
   DOMAIN,
@@ -18,13 +19,18 @@ const PROFILES = "packages/lib/import/profiles/";
 const SEAM = "packages/lib/import/";
 
 const LIMIT_NAMES = new Set([
+  "archive",
   "bounds",
+  "entryMaxBytes",
   "maxCellBytes",
   "maxColumns",
   "maxFileBytes",
   "maxRowBytes",
   "maxRows",
   "maxSlots",
+  "maxTotalBytes",
+  "maxTotalRows",
+  "switchTotals",
 ]);
 
 const WORKBOOK_LIMIT_NAMES = new Set([
@@ -53,12 +59,19 @@ const PROFILE_POSITIONS = new Map([
   ["readWorkbookSheets", 1],
 ]);
 
-const CHECK_RESULTS = new Set(["ImportFileAccepted", "ImportFileCheck"]);
+const CHECK_RESULTS = new Set([
+  "ImportArchiveEntryAccepted",
+  "ImportArchiveEntryCheck",
+  "ImportFileAccepted",
+  "ImportFileCheck",
+]);
 
 const OWN_CODE = /^(?:\.|@asym\/|@\/)/;
 
 const FILE_LIBRARY =
   /csv|tsv|papaparse|xlsx|excel|sheetjs|spreadsheet|zip|zlib|inflate|deflate|pako|fflate|yauzl|yazl|archiver|decompress/i;
+
+const SELF_IMPORT_TABLE = /(?:self_import|preparation_contacts)/iu;
 
 const inFolder = (folder: string) => (file: string) => file.startsWith(folder);
 
@@ -151,6 +164,8 @@ const numbersIn = bySource((file, text) => {
 
     if (value !== undefined) {
       found.add(value);
+
+      return;
     }
 
     ts.forEachChild(node, visit);
@@ -166,17 +181,44 @@ export function limitProblems(
   versions: readonly ImportProfile[],
 ): string[] {
   const limits = new Set(
-    versions.flatMap(({ maxFileBytes, bounds }) => [
-      maxFileBytes.csv,
-      maxFileBytes.tsv,
-      maxFileBytes.txt,
-      maxFileBytes.xlsx,
-      bounds.maxRows,
-      bounds.maxSlots,
-      bounds.maxCellBytes,
-      bounds.maxColumns,
-      ...(bounds.maxRowBytes === undefined ? [] : [bounds.maxRowBytes]),
-    ]),
+    versions.flatMap((profile) => {
+      const { maxFileBytes, bounds, workbook, archive } = profile;
+
+      const switchTotals =
+        profile.secondHeavyJob === "waiting_to_start"
+          ? profile.switchTotals
+          : undefined;
+
+      return [
+        maxFileBytes.csv,
+        maxFileBytes.tsv,
+        maxFileBytes.txt,
+        maxFileBytes.xlsx,
+        ...(maxFileBytes.zip === undefined ? [] : [maxFileBytes.zip]),
+        bounds.maxRows,
+        bounds.maxSlots,
+        bounds.maxCellBytes,
+        bounds.maxColumns,
+        ...(bounds.maxRowBytes === undefined ? [] : [bounds.maxRowBytes]),
+        ...(workbook === undefined
+          ? []
+          : [
+              workbook.maxMembers,
+              workbook.maxExpandedBytes,
+              workbook.maxRowBytes,
+              workbook.maxMergedAreas,
+              workbook.maxFormulaAreas,
+              workbook.maxFilledSlots,
+              workbook.maxTextBytes,
+            ]),
+        ...(archive === undefined
+          ? []
+          : [archive.maxMembers, archive.maxExpandedBytes]),
+        ...(switchTotals === undefined
+          ? []
+          : [switchTotals.maxTotalBytes, switchTotals.maxTotalRows]),
+      ];
+    }),
   );
 
   const files = new Set([
@@ -247,7 +289,11 @@ function holdsCheckResult(
 }
 
 function checkResults(tree: ts.SourceFile): Set<string> {
-  const checks = localNames(tree, "checkImportFile");
+  const checks = new Set([
+    ...localNames(tree, "checkImportFile"),
+    ...localNames(tree, "checkImportArchiveEntry"),
+  ]);
+
   const held = new Set<string>();
   const others = new Set<string>();
 
@@ -361,4 +407,14 @@ export function callerProblems(sources: Sources): string[] {
       ? []
       : callerFileProblems(file, sources.get(file) ?? ""),
   );
+}
+
+export function selfImportTableProblems(migrations: Sources): string[] {
+  return [...migrations]
+    .filter(([, sql]) => PHASE_30_MIGRATION.test(sql))
+    .flatMap(([file, sql]) =>
+      createdTables(sql)
+        .filter((table) => SELF_IMPORT_TABLE.test(table))
+        .map((table) => `${file}: creates self-import table ${table}`),
+    );
 }

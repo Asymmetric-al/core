@@ -33,6 +33,7 @@ const ALERTS = ["approval_notice", "operator_notification"];
 const ACCOUNT_ACCESS = [
   "auth_recovery",
   "auth_monthly_gift_proof",
+  "auth_account_address",
   "auth_address_change_current",
   "auth_address_change_new",
   "auth_address_changed",
@@ -284,7 +285,7 @@ describe.skipIf(!ADMIN_URL)(
         ...readText(readRow(rows[0]).definition).matchAll(/'([a-z_]+)'::text/g),
       ].map((match) => match[1]);
 
-      expect(allowed).toHaveLength(19);
+      expect(allowed).toHaveLength(20);
       expect(
         new Set([
           ...OFFICIAL,
@@ -932,6 +933,11 @@ describe.skipIf(!ADMIN_URL)(
         ).rows[0],
       );
 
+      await db.query(
+        `update public.parties set party_kind = 'person', party_kind_source = 'staff'
+          where id in ($1, $2) and party_kind is null`,
+        [await partyOf(a), party],
+      );
       await db.query(
         `INSERT INTO public.donor_merge_redirects (tenant_id, merged_donor_id, surviving_donor_id)
          VALUES ($1, $2, $3)`,

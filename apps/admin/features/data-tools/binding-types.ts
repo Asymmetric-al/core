@@ -6,6 +6,7 @@ import type {
   ValuesProjection,
 } from "@asym/api/admin/imports-migration/data-tools-area";
 import type { DataToolsKey } from "@asym/api/admin/imports-migration/data-tools-levels";
+import type { ReadImportStatus } from "@asym/api/admin/imports-migration/signed-in-import-status";
 import type { ReactNode } from "react";
 
 import type { DataToolsTab } from "./tabs";
@@ -27,6 +28,7 @@ export interface DataToolsBinding {
   readonly accessRequests: AccessRequests;
   readonly checkAnyKind?: DataToolsPorts["checkAnyKind"];
   readonly beforeImportRead?: (importId: string) => Promise<void>;
+  readonly readStatus?: ReadImportStatus;
   readonly addedTabs?: readonly AddedTab[];
 }
 

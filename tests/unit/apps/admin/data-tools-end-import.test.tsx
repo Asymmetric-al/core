@@ -141,6 +141,7 @@ describe("#2576 ending an import from its page", () => {
       running(100, {
         status: { code: "needs_attention", label: "Needs attention" },
         notice: "A person stopped this import.",
+        summary: [{ code: "not_reached", label: "Not reached", count: 50 }],
         end: null,
       }),
     );
@@ -153,6 +154,44 @@ describe("#2576 ending an import from its page", () => {
     expect(screen.queryByText("Still to do")).toBeNull();
   });
 
+  it("shows both uncertain and untouched rows and the ministry deadline", async () => {
+    server.shows(
+      running(40, {
+        status: { code: "needs_attention", label: "Needs attention" },
+        end: null,
+        rowsUnsure: true,
+        summary: [
+          { code: "added", label: "Added", count: 40 },
+          { code: "partly_saved", label: "Partly saved", count: 1 },
+          { code: "no_result", label: "No result", count: 59 },
+          { code: "not_reached", label: "Not reached", count: 50 },
+        ],
+        reversalDeadline: "4 Dec 2026, 10:42 Indochina Time",
+      }),
+    );
+    await openReview(server);
+    const results = screen.getByRole("region", { name: "Results" });
+    expect(results.textContent).toContain("Not reached50");
+    expect(results.textContent).toContain("Partly saved1");
+    expect(results.textContent).toContain("No result59");
+
+    for (const label of ["Partly saved", "No result"]) {
+      expect(
+        screen
+          .getByText(label)
+          .closest('[data-slot="metric-card"]')
+          ?.getAttribute("data-tone"),
+        label,
+      ).toBe("attention");
+    }
+
+    expect(
+      screen.getByText(
+        "You can reverse this import until 4 Dec 2026, 10:42 Indochina Time.",
+      ),
+    ).toBeDefined();
+  });
+
   it.each([0, 100])(
     "doesn't say Not reached for rows that may have been saved, with %i rows recorded",
     async (written) => {
@@ -162,6 +201,9 @@ describe("#2576 ending an import from its page", () => {
           notice: "We couldn't confirm whether some rows were saved.",
           end: null,
           rowsUnsure: true,
+          summary: [
+            { code: "no_result", label: "No result", count: 150 - written },
+          ],
         }),
       );
       await openReview(server);

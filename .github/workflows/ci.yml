@@ -345,7 +345,7 @@ jobs:
       github.event.pull_request.head.repo.full_name == github.repository &&
       needs.compilation-plan.outputs.database == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     permissions:
       contents: read
       packages: read

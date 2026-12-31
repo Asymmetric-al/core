@@ -18,7 +18,7 @@ import { cn } from "@asym/ui/lib/utils";
 
 import { Button } from "../button";
 import { Checkbox } from "../checkbox";
-import { DataGridCell } from "./data-grid-cell";
+import { DataGridCell, dataGridValidation } from "./data-grid-cell";
 import {
   handleDataGridKeyboardCommand,
   activateDataGridCellFromKeyboard,
@@ -136,6 +136,17 @@ function DataGridToolbar({
   enableRowAdd: boolean;
   onAddRow: () => void;
 }) {
+  if (!(
+    enableSearch ||
+    enableUndo ||
+    enableCopy ||
+    enablePaste ||
+    enableRowDelete ||
+    enableRowAdd
+  )) {
+    return null;
+  }
+
   return (
     <div className="flex flex-wrap items-center justify-between gap-3 border-b px-4 py-3">
       <div className="w-full sm:w-64">
@@ -211,6 +222,7 @@ function DataGridViewport<TData extends Record<string, unknown>>({
   totalSize,
   headerHeight,
   rowHeight,
+  isVirtual,
   rows,
   virtualRows,
   selectedRows,
@@ -223,6 +235,7 @@ function DataGridViewport<TData extends Record<string, unknown>>({
   totalSize: number;
   headerHeight: number;
   rowHeight: number;
+  isVirtual: boolean;
   rows: Row<TData>[];
   virtualRows: VirtualGridRow[];
   selectedRows: Set<number>;
@@ -230,8 +243,15 @@ function DataGridViewport<TData extends Record<string, unknown>>({
   onSelectCell: (rowIndex: number, columnId: string) => void;
   onActivateCell: (rowIndex: number, columnId: string) => void;
 }) {
+  const growingRow: React.CSSProperties & { "--data-grid-row-height": string } =
+    { "--data-grid-row-height": `${rowHeight}px` };
+
   return (
-    <div ref={parentRef} className="overflow-auto" style={{ maxHeight }}>
+    <div
+      ref={parentRef}
+      className="overflow-auto scroll-px-1"
+      style={{ maxHeight }}
+    >
       <div
         className="relative"
         style={{
@@ -249,7 +269,7 @@ function DataGridViewport<TData extends Record<string, unknown>>({
               <div
                 key={header.id}
                 role="columnheader"
-                className="flex items-center px-3 text-xs font-semibold text-muted-foreground border-r last:border-r-0"
+                className="flex shrink-0 items-center px-3 text-xs font-semibold text-muted-foreground border-r last:border-r-0"
                 style={{
                   width: header.getSize(),
                   minWidth: header.column.columnDef.minSize,
@@ -265,7 +285,10 @@ function DataGridViewport<TData extends Record<string, unknown>>({
           )}
         </div>
 
-        <div className="relative" style={{ height: `${totalSize}px` }}>
+        <div
+          className="relative"
+          style={isVirtual ? { height: `${totalSize}px` } : undefined}
+        >
           {virtualRows.map((virtualRow) => {
             const row = rows[virtualRow.index];
 
@@ -278,21 +301,28 @@ function DataGridViewport<TData extends Record<string, unknown>>({
                 key={row.id}
                 role="row"
                 className={cn(
-                  "absolute top-0 left-0 flex border-b w-full",
+                  "flex border-b w-full",
+                  isVirtual
+                    ? "absolute top-0 left-0"
+                    : "min-h-(--data-grid-row-height)",
                   "hover:bg-muted/20 transition-colors",
                   selectedRows.has(virtualRow.index) && "bg-primary/5",
                 )}
-                style={{
-                  height: rowHeight,
-                  transform: `translateY(${virtualRow.start}px)`,
-                }}
+                style={
+                  isVirtual
+                    ? {
+                        height: rowHeight,
+                        transform: `translateY(${virtualRow.start}px)`,
+                      }
+                    : growingRow
+                }
               >
                 {row.getVisibleCells().map((cell) => (
                   <div
                     key={cell.id}
                     role="gridcell"
                     tabIndex={0}
-                    className="border-r last:border-r-0"
+                    className="shrink-0 border-r last:border-r-0 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
                     style={{
                       width: cell.column.getSize(),
                       minWidth: cell.column.columnDef.minSize,
@@ -303,7 +333,7 @@ function DataGridViewport<TData extends Record<string, unknown>>({
                     }
                     onKeyDown={(e) => {
                       activateDataGridCellFromKeyboard(e, () => {
-                        onActivateCell(virtualRow.index, cell.column.id);
+                        onActivateCell(row.index, cell.column.id);
                       });
                     }}
                   >
@@ -420,13 +450,23 @@ async function pasteClipboardIntoGrid<TData extends Record<string, unknown>>({
         row.forEach((value, colOffset) => {
           const targetCol = columns[startColIndex + colOffset];
 
-          if (!targetCol || !targetCol.editable) {
+          if (
+            !targetCol ||
+            !targetCol.editable ||
+            targetCol.canEdit?.(existingRow) === false
+          ) {
             return;
           }
 
           const columnId = targetCol.id;
 
           const newValue = pastedCellValue(targetCol.cellType, value);
+
+          if (
+            dataGridValidation(newValue, targetCol.required, targetCol.validate)
+          ) {
+            return;
+          }
 
           newData[targetRowIndex] = {
             ...existingRow,
@@ -534,6 +574,15 @@ function buildDataGridColumns<TData extends Record<string, unknown>>({
       minSize: col.minWidth,
       maxSize: col.maxWidth,
       cell: ({ row }) => {
+        if (col.renderCell) {
+          return col.renderCell(row.original);
+        }
+
+        const mayEdit =
+          col.editable !== false &&
+          enableEditing &&
+          col.canEdit?.(row.original) !== false;
+
         const value = readRowField(row.original, String(col.accessorKey));
         const rowIndex = row.index;
 
@@ -547,9 +596,14 @@ function buildDataGridColumns<TData extends Record<string, unknown>>({
 
         return (
           <DataGridCell
-            label={`${col.header}, row ${rowIndex + 1}`}
+            label={
+              col.cellLabel?.(row.original) ??
+              `${col.header}, row ${rowIndex + 1}`
+            }
+            required={col.required}
+            validate={col.validate}
             value={value}
-            cellType={col.cellType ?? "text"}
+            cellType={mayEdit ? (col.cellType ?? "text") : "readonly"}
             isEditing={isEditing}
             isSelected={isSelected}
             options={col.options}
@@ -558,7 +612,7 @@ function buildDataGridColumns<TData extends Record<string, unknown>>({
               handleCellChange(rowIndex, col.id, newValue)
             }
             onStartEdit={() => {
-              if (col.editable !== false && enableEditing) {
+              if (mayEdit) {
                 setEditingCell({ rowIndex, columnId: col.id });
                 setSelectedCells([{ rowIndex, columnId: col.id }]);
               }
@@ -919,13 +973,22 @@ export function DataGrid<TData extends Record<string, unknown>>({
 
       const column = columns.find((col) => col.id === columnId);
 
-      if (column?.editable === false) {
+      const row = gridData[rowIndex];
+
+      if (
+        !column ||
+        !row ||
+        column.editable === false ||
+        column.cellType === "readonly" ||
+        column.renderCell ||
+        column.canEdit?.(row) === false
+      ) {
         return;
       }
 
       setEditingCell({ rowIndex, columnId });
     },
-    [columns, enableEditing, selectCell, setEditingCell],
+    [columns, gridData, enableEditing, selectCell, setEditingCell],
   );
 
   return (
@@ -937,7 +1000,7 @@ export function DataGrid<TData extends Record<string, unknown>>({
       onKeyDown={handleKeyDown}
       tabIndex={0}
       role="grid"
-      aria-label="Data grid"
+      aria-label={config.label ?? "Data grid"}
     >
       <DataGridToolbar
         enableSearch={enableSearch}
@@ -967,6 +1030,7 @@ export function DataGrid<TData extends Record<string, unknown>>({
         totalSize={totalVirtualSize}
         headerHeight={headerHeight}
         rowHeight={resolvedVirtualization.estimateSize}
+        isVirtual={isEnabled}
         rows={rows}
         virtualRows={virtualRows}
         selectedRows={selectedRows}

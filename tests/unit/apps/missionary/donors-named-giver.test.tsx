@@ -33,7 +33,7 @@ const giver: Donor = {
   id: "giver",
   name: "Grace Giver",
   initials: "GG",
-  type: "Individual",
+  type: "Person",
   status: "Active",
   total_given: null,
   last_gift_date: "2026-12-01T00:00:00.000Z",

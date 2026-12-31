@@ -214,6 +214,12 @@ something. A tag, a list, evidence of the same opt-in, or a household that the p
 already is left out. An address is there already only when all its parts agree. Otherwise
 the same file reads "Will be filled in" each time.
 
+For a matched person, only the owner can confirm which restrictions are already in
+place. It returns those field keys in `existingRestrictions`. A yes for any other
+restriction still has to be saved, even when the owner omits it from `changes` or
+marks it kept. A no never removes a restriction. New people still receive all their
+restrictions in the same command that adds them.
+
 A file without source IDs and without emails has nothing to match. Imported twice, it
 adds its people twice.
 

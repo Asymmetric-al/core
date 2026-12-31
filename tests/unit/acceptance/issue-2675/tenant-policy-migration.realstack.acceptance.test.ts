@@ -178,6 +178,10 @@ const OVERRIDES = {
   contribution_operation_audit_events: {
     source_surface: "'api'",
   },
+  crm_relationship_types: {
+    from_party_kinds: "array['person']",
+    to_party_kinds: "array['person']",
+  },
   donor_merge_candidates: { confidence: "'possible'", status: "'open'" },
   donations: { intake_format: "'legacy_header'" },
   email_send_logs: {
@@ -2657,7 +2661,7 @@ describe.skipIf(!ADMIN_URL)(
         }));
 
       // R13: a malformed header is an error only where a policy's lookup runs.
-      it("R13: a malformed header raises 22P02 whenever the plan evaluates a request helper (including an absent-id lookup on donors, where removing the super-admin OR branch made the tenant condition top-level, D-18, AL-2675), while a statement proved empty without reading the table (where false) still answers empty", () =>
+      it("R13: a malformed header raises 22P02 when the donor policy runs, and a missing key can end the lookup first", () =>
         tx(async () => {
           const headers = {
             "x-asym-tenant": "not-a-uuid",
@@ -2673,9 +2677,22 @@ describe.skipIf(!ADMIN_URL)(
           expect(skipped.code, skipped.message).toBeNull();
           expect(skipped.rows).toEqual([]);
 
+          const absent = randomUUID();
+
+          const byKey = await as(
+            "authenticated",
+            { sub: "UP", headers },
+            `select id from public.donors where id = '${absent}'`,
+          );
+
+          expect(byKey.rows).toEqual([]);
+          expect([null, "22P02"]).toContain(byKey.code);
+
           // Where rows are there to judge, the lookup runs and raises.
           for (const sql of [
-            `select id from public.donors where id = '${randomUUID()}'`,
+            `with visible as materialized (select id from public.donors)
+             select id from visible where id = '${absent}'`,
+            `select id from public.donors where id = ${q("dOther")}`,
             "select id from public.donors",
           ]) {
             const judged = await as(

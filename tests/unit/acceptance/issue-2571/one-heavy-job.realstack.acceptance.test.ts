@@ -396,6 +396,54 @@ describe.skipIf(!ADMIN_URL)("#2571 one heavy job on a real database", () => {
     );
   });
 
+  it.each(["Confirm", "Cancel"])(
+    "refuses %s when the assignment ends while it waits",
+    async (kind) => {
+      const { member, one } = await ministry(1);
+
+      const press: Step =
+        kind === "Confirm"
+          ? one.press
+          : async (client) =>
+              await callAs(client, member, "end_data_import", {
+                p_tenant_id: member.tenant,
+                p_operation_id: randomUUID(),
+                p_import_id: one.id,
+                p_wish: "cancel",
+              });
+
+      await first.query("begin");
+      await first.query(
+        "update authz.memberships set is_active = false, revoked_at = now() where id = $1",
+        [member.assignment],
+      );
+
+      const answer = committed(second, press);
+
+      try {
+        await expect
+          .poll(
+            async () =>
+              (
+                await first.query(
+                  "select 1 from pg_locks where not granted and pg_backend_pid() = any(pg_blocking_pids(pid))",
+                )
+              ).rowCount,
+          )
+          .toBeGreaterThan(0);
+      } finally {
+        await first.query("commit");
+        await answer;
+      }
+
+      await expect(answer).resolves.toMatchObject({ code: "42501" });
+      await expect(storedImport(one.id)).resolves.toMatchObject({
+        status: "ready_to_review",
+      });
+      await expect(requestsOf(one.id)).resolves.toEqual([]);
+    },
+  );
+
   describe("two at the same moment", () => {
     it("two imports are confirmed: one starts and the other waits", async () => {
       const { world, one, two } = await ministry(2);

@@ -18,8 +18,10 @@ import {
   removeWorld,
 } from "../issue-2557/real-world";
 import type { RealWorld } from "../issue-2557/real-world";
+import { longWorkbook } from "../issue-2564/harness";
 import { describeDirectUpload } from "./direct-scenarios";
 import { describeFileStep } from "./file-scenarios";
+import { describeFileStatus } from "./status-scenarios";
 import { describeTogether } from "./together-scenarios";
 import { describeUploadRetention } from "./upload-retention";
 
@@ -69,7 +71,8 @@ describe.skipIf(!ADMIN_URL)("#2558 the File step on a real database", () => {
   };
 
   describeUploadRetention(db);
-  describeFileStep("the shared scenarios", makeWorld);
+  describeFileStep("the shared scenarios", makeWorld, longWorkbook());
+  describeFileStatus("the status of a file", makeWorld, { lists: true });
   describeDirectUpload("the shared scenarios of the upload", makeWorld);
   describeTogether("the shared scenarios with add only", makeWorld);
 });

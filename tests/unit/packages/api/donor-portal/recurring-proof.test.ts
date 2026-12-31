@@ -91,6 +91,7 @@ function setup(overrides: Partial<ProofDependencies> = {}) {
     userId: USER,
     email: "Giver@Example.test",
     address: "198.51.100.40",
+    addressTenantId: null,
     basePath: "",
     start,
   };
@@ -99,6 +100,10 @@ function setup(overrides: Partial<ProofDependencies> = {}) {
 }
 
 describe("AL-3339 ISM-29: the monthly gift proof request", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
   it("records the request, then mails a single-use link only to the mailbox the database names, anchored to its link", async () => {
     const { ask, deliver, deps, issue, order } = setup();
     await expect(sendMonthlyGiftProof(ask, deps)).resolves.toBe("sent");
@@ -172,6 +177,30 @@ describe("AL-3339 ISM-29: the monthly gift proof request", () => {
     expect(request).not.toMatchObject({
       recipient: { email: "Giver@Example.test" },
     });
+  });
+
+  it("counts and holds the request for the organization whose address it was asked on", async () => {
+    const { ask, deps } = setup();
+    await sendMonthlyGiftProof(ask, deps);
+    vi.stubEnv("DONOR_ACCOUNT_ZONE", "donor.asymmetric.al");
+    await sendMonthlyGiftProof(ask, deps);
+    await sendMonthlyGiftProof({ ...ask, addressTenantId: TENANT }, deps);
+
+    const [before, shared, own] = vi.mocked(deps.takeIssuance).mock.calls;
+    expect(shared).toEqual(before);
+    expect(before).toEqual(["giver@example.test", "198.51.100.40"]);
+    expect(own).not.toContain("198.51.100.40");
+
+    const leases = vi.mocked(deps.takeLease).mock.calls.flat();
+    expect(leases[0]).toBe("giver@example.test");
+    expect(leases[1]).not.toBe(leases[0]);
+    expect(leases[2]).toBe(leases[1]);
+    expect(vi.mocked(deps.extendLease).mock.calls.map(([key]) => key)).toEqual(
+      leases,
+    );
+    expect(vi.mocked(deps.releaseLease).mock.calls.map(([key]) => key)).toEqual(
+      leases,
+    );
   });
 
   it.each([

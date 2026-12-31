@@ -64,7 +64,7 @@ export async function compareOrganization(
   }
 
   return [
-    `Compared: ${tables.length} tables, without the website's pages`,
+    `Compared: ${tables.length} tables, without the website's pages and check-ins`,
     ...(lines.length + copied.size === 0 ? ["No difference."] : lines),
     ...[...copied.keys()].map((name) => `- ${name}: only in the copy`),
   ];

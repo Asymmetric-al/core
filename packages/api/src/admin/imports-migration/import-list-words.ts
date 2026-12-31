@@ -25,6 +25,10 @@ export const OTHER_OUTCOME_WORDS = [
   ["kept", GROUP_WORDS.kept],
   ["left_out", GROUP_WORDS.left_out],
   ["held", GROUP_WORDS.held],
+  ["waiting", RESULT_WORDS.waiting],
+  ["partly_saved", RESULT_WORDS.partlySaved],
+  ["no_result", RESULT_WORDS.noResult],
+  ["not_reached", RESULT_WORDS.notReached],
 ] as const;
 
 const asSentence = (kind: string, what: string) =>
@@ -49,7 +53,8 @@ export const LIST_WORDS = {
   reversalDeadline: "Reversal deadline",
   notCounted: "Not counted yet",
   noOutcomes: "None yet",
-  noDeadline: "Not set yet",
+  deadlineNotSet: "Not set yet",
+  noDeadline: "Does not apply",
   noStarterName: "Name not available",
   statusNotKnown: "Status not known",
   loading: "Loading your imports…",
@@ -101,3 +106,31 @@ export const momentIn = (moment: string, timeZone: string): string =>
     timeZoneName: "long",
     timeZone: zoneOf(timeZone),
   }).format(new Date(moment));
+
+export const resultOf = (
+  {
+    outcomes,
+    finished_at: finished,
+    reversal_deadline: deadline,
+  }: {
+    outcomes: Record<string, number> | null;
+    finished_at?: string | null | undefined;
+    reversal_deadline: string | null;
+  },
+  timeZone: string,
+) => ({
+  finishedAt: finished ?? null,
+  outcomes: [
+    ...OUTCOME_WORDS.flatMap(([code, label]) => {
+      const counted = outcomes?.[code];
+
+      return counted === undefined ? [] : [{ code, label, count: counted }];
+    }),
+    ...OTHER_OUTCOME_WORDS.flatMap(([code, label]) => {
+      const counted = outcomes?.[code] ?? 0;
+
+      return counted === 0 ? [] : [{ code, label, count: counted }];
+    }),
+  ],
+  reversalDeadline: deadline === null ? null : momentIn(deadline, timeZone),
+});

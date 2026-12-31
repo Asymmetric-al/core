@@ -597,7 +597,7 @@ describe.skipIf(!ADMIN_URL)(
           s.donation,
         );
 
-        await expect(read(s.finance, [s.donation])).resolves.toEqual([
+        const visible = [
           expect.objectContaining({
             state: "sent",
             receipt_status: "sent",
@@ -605,14 +605,23 @@ describe.skipIf(!ADMIN_URL)(
             receipt_number: v1.num,
             attempted_at: attemptTime,
           }),
-        ]);
+        ];
 
-        await db.query(
-          `insert into public.contribution_receipt_delivery_policies (tenant_id, pdf_capability)
-           values ($1, 'contributions.approve_corrections')
-           on conflict (tenant_id) do update set pdf_capability = excluded.pdf_capability`,
-          [A.tenant],
-        );
+        await expect(read(s.finance, [s.donation])).resolves.toEqual(visible);
+
+        const requireForPdf = (capability: string) =>
+          db.query(
+            `insert into public.contribution_receipt_delivery_policies (tenant_id, pdf_capability)
+             values ($1, $2)
+             on conflict (tenant_id) do update set pdf_capability = excluded.pdf_capability`,
+            [A.tenant, capability],
+          );
+
+        await requireForPdf("contributions.approve_corrections");
+        await expect(read(s.finance, [s.donation])).resolves.toEqual(visible);
+        await requireForPdf("contributions.run_refunds");
+        await expect(read(s.finance, [s.donation])).resolves.toEqual(visible);
+        await requireForPdf("contributions.manage_settings");
 
         await expect(read(s.finance, [s.donation])).resolves.toEqual([
           expect.objectContaining({

@@ -1,5 +1,5 @@
 import { readOrganizationName } from "@asym/api/auth/organization-name";
-import { readEntrySite } from "@asym/api/auth/website-hand-off";
+import { readRegistrationSite } from "@asym/api/auth/website-hand-off";
 import { requireAnonymousVisitor } from "@asym/auth/auth-screen";
 import { serverEnv } from "@asym/env";
 import { RegisterScreen } from "@asym/ui/components/auth/RegisterScreen";
@@ -34,16 +34,14 @@ export default async function RegisterPage({
 
   const closed = Object.is(serverEnv.DEMO_ONLY_LOGIN, true);
 
-  const entry = await readEntrySite(
+  const site = await readRegistrationSite(
     new Request("http://localhost/register", { headers: await headers() }),
   );
 
   const name =
-    closed || entry === null
-      ? null
-      : await readOrganizationName(entry.tenantId);
+    closed || site === null ? null : await readOrganizationName(site.tenantId);
 
-  const note = entry === null ? START_FROM_WEBSITE : TRY_AGAIN;
+  const note = site === null ? START_FROM_WEBSITE : TRY_AGAIN;
 
   return (
     <RegisterScreen

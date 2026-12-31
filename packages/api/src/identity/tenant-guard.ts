@@ -230,6 +230,7 @@ export interface ReviewPerson {
 
 type ReviewArgs<
   Name extends
+    | "edit_import_problem_rows"
     | "decide_import_review_rows"
     | "read_import_duplicates"
     | "read_import_review_records"
@@ -243,6 +244,33 @@ export function openImportReview(
   const person = { p_membership_id: assignmentId, p_actor_user_id: userId };
 
   return {
+    fileValues: async (
+      importId: string,
+      uploadId: string,
+      part: "check" | "file" | "header" | "rows",
+      {
+        readRevision,
+        headerRow,
+      }: {
+        readonly readRevision?: number;
+        readonly headerRow?: number;
+      } = {},
+    ) => {
+      const database: RpcClient = client ?? requireAdminClient();
+
+      return await database.rpc(
+        "read_import_file_values",
+        rpcArgs("read_import_file_values", {
+          ...person,
+          p_import_id: importId,
+          p_upload_id: uploadId,
+          p_part: part,
+          p_read_revision: readRevision ?? null,
+          p_header_row: headerRow ?? null,
+        }),
+      );
+    },
+
     readRows: async (args: ReviewArgs<"read_import_review_rows">) => {
       const database: RpcClient = client ?? requireAdminClient();
 
@@ -267,6 +295,15 @@ export function openImportReview(
       return await database.rpc(
         "read_import_duplicates",
         rpcArgs("read_import_duplicates", { ...args, ...person }),
+      );
+    },
+
+    editRows: async (args: ReviewArgs<"edit_import_problem_rows">) => {
+      const database: RpcClient = client ?? requireAdminClient();
+
+      return await database.rpc(
+        "edit_import_problem_rows",
+        rpcArgs("edit_import_problem_rows", { ...args, ...person }),
       );
     },
 

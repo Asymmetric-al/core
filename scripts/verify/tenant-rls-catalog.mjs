@@ -202,6 +202,7 @@ export const AUTHENTICATED_DEFINERS = Object.freeze([
   "public.admit_care_media_finalize(p_asset_id uuid)",
   "public.admit_donor_avatar_finalize(p_tenant_id uuid, p_asset_id uuid)",
   "public.caller_has_donor_history()",
+  "public.caller_has_donor_history_at(p_tenant_id uuid)",
   "public.caller_is_platform_operator()",
   "public.check_staff_session(p_tenant_id uuid, p_touch boolean)",
   "public.create_crm_table_named_view(p_tenant_id uuid, p_table_id text, p_name text, p_is_default boolean, p_schema_version integer, p_pinned_action_id text, p_settings jsonb)",
@@ -244,6 +245,7 @@ export const AUTHENTICATED_DEFINERS = Object.freeze([
   "public.missionary_own_tasks()",
   "public.missionary_own_workspace_record()",
   "public.missionary_partner_gifts(p_donor_id uuid)",
+  "public.missionary_partner_kinds(p_donor_ids uuid[])",
   "public.missionary_partners_with_gifts(p_donor_ids uuid[])",
   "public.missionary_posted_effective_lines(p_date_from date)",
   "public.missionary_posted_gift_history(p_date_from date)",
@@ -3109,7 +3111,12 @@ export function evaluateTenantRlsCatalog(
       !c.authenticated &&
       (!c.definer ||
         c.owner !== COMMAND_OWNER ||
-        !protectedEntry(c, entryStatement(c.body), outerBlockHasHandler))
+        !protectedEntry(
+          c,
+          entryStatement(c.body),
+          outerBlockHasHandler,
+          commands,
+        ))
     ) {
       failFn(
         "COMMAND_HELPER_EXPOSED",
@@ -3136,7 +3143,12 @@ export function evaluateTenantRlsCatalog(
         !preMembership.allowed.has(c.function) &&
         !ownMinistry.allowed.has(c.function) &&
         !isAssignmentReader(c) &&
-        !protectedEntry(c, entryStatement(c.body), outerBlockHasHandler)
+        !protectedEntry(
+          c,
+          entryStatement(c.body),
+          outerBlockHasHandler,
+          commands,
+        )
       ) {
         failFn(
           "COMMAND_CAPABILITY",

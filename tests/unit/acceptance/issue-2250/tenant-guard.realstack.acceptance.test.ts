@@ -153,13 +153,14 @@ select concat_ws(' | ', polcmd, polroles::regrole[]::text, pg_get_expr(polqual, 
   from pg_policy where polrelid = 'public.workflow_work_claims'::regclass and polname = 'tenant_guard_isolation'
 => * | {tenant_guard} | (tenant_id = tenant_guard.current_tenant_id()) | (tenant_id = tenant_guard.current_tenant_id())
 
-17: every relation or column privilege of tenant_guard is SELECT, INSERT, UPDATE or DELETE on a table whose row security admits the guard for that command; the claims grants are among them
+17: every relation or column privilege of tenant_guard is SELECT, INSERT, UPDATE or DELETE on a table whose row security admits the guard for that command, or SELECT on a view that reads as its caller; the claims grants are among them
 select (select count(*) from (
-    select c.oid, c.relkind, c.relrowsecurity, a.privilege_type, a.grantee from pg_class c, aclexplode(c.relacl) a where a.grantee = ${TG}
-    union all select c.oid, c.relkind, c.relrowsecurity, a.privilege_type, a.grantee from pg_attribute t join pg_class c on c.oid = t.attrelid, aclexplode(t.attacl) a where a.grantee = ${TG}) g
-  where g.relkind not in ('r', 'p') or not g.relrowsecurity or g.privilege_type not in ('SELECT', 'INSERT', 'UPDATE', 'DELETE')
+    select c.oid, c.relkind, c.relrowsecurity, c.reloptions, a.privilege_type, a.grantee from pg_class c, aclexplode(c.relacl) a where a.grantee = ${TG}
+    union all select c.oid, c.relkind, c.relrowsecurity, c.reloptions, a.privilege_type, a.grantee from pg_attribute t join pg_class c on c.oid = t.attrelid, aclexplode(t.attacl) a where a.grantee = ${TG}) g
+  where not (g.relkind = 'v' and g.privilege_type = 'SELECT' and coalesce(g.reloptions, '{}') @> array['security_invoker=true'])
+    and (g.relkind not in ('r', 'p') or not g.relrowsecurity or g.privilege_type not in ('SELECT', 'INSERT', 'UPDATE', 'DELETE')
      or not exists (select 1 from pg_policy p where p.polrelid = g.oid and p.polroles @> array[g.grantee]
-                      and p.polcmd in ('*', case g.privilege_type when 'SELECT' then 'r' when 'INSERT' then 'a' when 'UPDATE' then 'w' when 'DELETE' then 'd' end::"char")))
+                      and p.polcmd in ('*', case g.privilege_type when 'SELECT' then 'r' when 'INSERT' then 'a' when 'UPDATE' then 'w' when 'DELETE' then 'd' end::"char"))))
   || ' ' || (select string_agg(a.privilege_type, ',' order by a.privilege_type) from aclexplode((select relacl from pg_class where oid = '${CLAIMS}'::regclass)) a where a.grantee = ${TG}) v
 => 0 INSERT,SELECT,UPDATE
 
@@ -433,7 +434,7 @@ describe.skipIf(!ADMIN_URL)("#2250 tenant_guard on the real stack", () => {
         );
 
         const grantee = human ? "authenticated" : "service_role";
-        const pending = human && pendingDataToolsWrappers.has(fn.f);
+        const pending = pendingDataToolsWrappers.has(fn.f);
         expected = [
           `postgres invoker sp=true acl=true ${pending ? "-" : grantee}`,
         ];

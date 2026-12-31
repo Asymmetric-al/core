@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import { expect, test, vi } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 
 import { createRestartTermsHandler } from "../../../../../packages/api/src/donate/guest/restart-handler";
 import type { RecurringRpc } from "../../../../../packages/api/src/donate/guest/recurring-intake-handler";
@@ -58,17 +58,25 @@ function route(options: {
     resolveActor: async () => (options.signedIn === false ? null : actor),
   });
 
-  const ask = (body: unknown = ASKED, host = "donor.asymmetric.al") =>
+  const ask = (
+    body: unknown = ASKED,
+    host = "donor.asymmetric.al",
+    facts: Record<string, string> = {},
+  ) =>
     post(
       new Request(`https://${host}/api/checkout/restart`, {
         method: "POST",
-        headers: { host },
+        headers: { host, ...facts },
         body: JSON.stringify(body),
       }),
     );
 
   return { ask, rpc };
 }
+
+afterEach(() => {
+  vi.unstubAllEnvs();
+});
 
 test("suggests what the old gift's own records say", async () => {
   const { ask, rpc } = route({ data: ready });
@@ -187,4 +195,37 @@ test("answers nothing while online giving is closed, on an organization's name o
 
   expect(closed.rpc).not.toHaveBeenCalled();
   expect(onName.rpc).not.toHaveBeenCalled();
+});
+
+test("names the address's organization, so that another organization's gift is no gift there", async () => {
+  vi.stubEnv("DONOR_ACCOUNT_ZONE", "donor.asymmetric.al");
+  const here = randomUUID();
+  const own = "hope.donor.asymmetric.al";
+
+  const { ask, rpc } = route({
+    error: { code: "P0002", message: "restart_unavailable" },
+  });
+
+  const response = await ask(ASKED, own, { "x-asym-account-tenant": here });
+  expect(response.status).toBe(404);
+  await expect(response.json()).resolves.toEqual({
+    error: "restart_unavailable",
+  });
+  expect(rpc).toHaveBeenLastCalledWith("recurring_restart_terms", {
+    p_group: groupId,
+    p_actor: { ...actor, account_organization: here },
+  });
+
+  await ask(ASKED, own, { "x-asym-account-tenant": "x" });
+  expect(rpc).toHaveBeenLastCalledWith("recurring_restart_terms", {
+    p_group: groupId,
+    p_actor: { ...actor, account_organization: null },
+  });
+
+  vi.stubEnv("DONOR_ACCOUNT_ZONE", undefined);
+  await ask(ASKED, undefined, { "x-asym-account-tenant": here });
+  expect(rpc).toHaveBeenLastCalledWith("recurring_restart_terms", {
+    p_group: groupId,
+    p_actor: actor,
+  });
 });

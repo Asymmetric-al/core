@@ -640,6 +640,31 @@ describe("AL-2671 N4 2c (ruling D3), amended by N5 part 2: asking to change a lo
     expect(h.release).toHaveBeenCalledWith(CURRENT, LEASE);
   });
 
+  it("counts and holds a change asked at an organization's donor address for that organization alone, and a staff member's as before", async () => {
+    vi.stubEnv("DONOR_ACCOUNT_ZONE", "donor.asymmetric.al");
+    h.context.mockResolvedValue(holding("donor"));
+    await ask(
+      { currentPassword: "the current phrase", newEmail: "next@example.test" },
+      { "x-asym-role-class": "donor", "x-asym-account-tenant": TENANT },
+    );
+    await runAfter();
+
+    const [own] = h.take.mock.calls;
+    expect(own).not.toContain(CURRENT);
+    expect(own).not.toContain("198.51.100.23");
+    const [[held] = []] = h.lease.mock.calls;
+    expect(held).not.toBe(CURRENT);
+    expect(h.extend.mock.calls[0]?.[0]).toBe(held);
+    expect(h.release.mock.calls[0]?.[0]).toBe(held);
+
+    h.lease.mockClear();
+    h.context.mockResolvedValue(holding("staff"));
+    await change();
+    await runAfter();
+    expect(h.take).toHaveBeenLastCalledWith(CURRENT, "198.51.100.23");
+    expect(h.lease).toHaveBeenCalledWith(CURRENT);
+  });
+
   it("issues and mails nothing past the limits per login and per visitor address, to a suppressed current address, or while another issuance holds the lease", async () => {
     for (const [setup, why] of [
       [() => h.take.mockResolvedValue(false), "limited"],

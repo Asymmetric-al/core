@@ -21,7 +21,7 @@ import { recordedTelemetry, refusalBody } from "../issue-2545/harness";
 import { answerRpc } from "../issue-2552/harness";
 import { readImport as storedImport } from "../issue-2557/harness";
 import type { Stage } from "../issue-2557/harness";
-import { CARD, cellWorld, STAMPED } from "../issue-2559/harness";
+import { CARD, cellWorld, STAMPED, STAMPED_DAY } from "../issue-2559/harness";
 import {
   columnsStage,
   LEAVE_OUT,
@@ -358,6 +358,7 @@ describe("#2560 the routes", () => {
       header: "Preference",
       reason,
       at: STAMPED,
+      day: STAMPED_DAY,
       yours: true,
     };
 

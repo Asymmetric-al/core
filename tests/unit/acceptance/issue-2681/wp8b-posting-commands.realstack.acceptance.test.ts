@@ -489,8 +489,15 @@ describe.skipIf(!ADMIN_URL)(
         const relinkNoCap = await asCaller(
           db,
           devA,
-          "SELECT public.relink_staged_gift_donor($1, $2, $3, $4, $5) AS r",
-          [fx.A.tenant, gift.id, targetDonorA, rev1, "Relinking donor"],
+          "SELECT public.relink_staged_gift_donor($1, $2, $3, $4, $5, $6, true) AS r",
+          [
+            fx.A.tenant,
+            gift.id,
+            targetDonorA,
+            rev1,
+            "Relinking donor",
+            "contribution_hub",
+          ],
         );
 
         expect(relinkNoCap.ok).toBe(false);
@@ -499,8 +506,15 @@ describe.skipIf(!ADMIN_URL)(
         const relinkOrgB = await asCaller(
           db,
           financeA,
-          "SELECT public.relink_staged_gift_donor($1, $2, $3, $4, $5) AS r",
-          [fx.A.tenant, gift.id, orgBDonor, rev1, "Cross-org donor relink"],
+          "SELECT public.relink_staged_gift_donor($1, $2, $3, $4, $5, $6, true) AS r",
+          [
+            fx.A.tenant,
+            gift.id,
+            orgBDonor,
+            rev1,
+            "Cross-org donor relink",
+            "contribution_hub",
+          ],
         );
 
         expect(relinkOrgB.ok).toBe(false);
@@ -509,8 +523,8 @@ describe.skipIf(!ADMIN_URL)(
         const relinkNoReason = await asCaller(
           db,
           financeA,
-          "SELECT public.relink_staged_gift_donor($1, $2, $3, $4, $5) AS r",
-          [fx.A.tenant, gift.id, targetDonorA, rev1, "  "],
+          "SELECT public.relink_staged_gift_donor($1, $2, $3, $4, $5, $6, true) AS r",
+          [fx.A.tenant, gift.id, targetDonorA, rev1, "  ", "contribution_hub"],
         );
 
         expect(relinkNoReason.ok).toBe(false);
@@ -520,13 +534,14 @@ describe.skipIf(!ADMIN_URL)(
           await asCaller(
             db,
             financeA,
-            "SELECT public.relink_staged_gift_donor($1, $2, $3, $4, $5) AS r",
+            "SELECT public.relink_staged_gift_donor($1, $2, $3, $4, $5, $6, true) AS r",
             [
               fx.A.tenant,
               gift.id,
               targetDonorA,
               rev1,
               "Confirmed household donor match",
+              "contribution_hub",
             ],
           ),
         );
@@ -969,13 +984,14 @@ describe.skipIf(!ADMIN_URL)(
         const relinkAfterPost = await asCaller(
           db,
           financeA,
-          "SELECT public.relink_staged_gift_donor($1, $2, $3, $4, $5) AS r",
+          "SELECT public.relink_staged_gift_donor($1, $2, $3, $4, $5, $6, true) AS r",
           [
             fx.A.tenant,
             gift.id,
             donorId,
             await stagedUpdatedAt(gift.id),
             "Too late relink",
+            "contribution_hub",
           ],
         );
 
@@ -2008,15 +2024,29 @@ describe.skipIf(!ADMIN_URL)(
         const relinkUtc = await digestInZone(
           "UTC",
           "contributions.staged_gift.relink_donor",
-          "SELECT public.relink_staged_gift_donor($1, $2, $3, $4, $5) AS r",
-          [fx.A.tenant, gift.id, donor2, rev0, "Relink timezone check"],
+          "SELECT public.relink_staged_gift_donor($1, $2, $3, $4, $5, $6, true) AS r",
+          [
+            fx.A.tenant,
+            gift.id,
+            donor2,
+            rev0,
+            "Relink timezone check",
+            "contribution_hub",
+          ],
         );
 
         const relinkNy = await digestInZone(
           "America/New_York",
           "contributions.staged_gift.relink_donor",
-          "SELECT public.relink_staged_gift_donor($1, $2, $3, $4, $5) AS r",
-          [fx.A.tenant, gift.id, donor2, rev0, "Relink timezone check"],
+          "SELECT public.relink_staged_gift_donor($1, $2, $3, $4, $5, $6, true) AS r",
+          [
+            fx.A.tenant,
+            gift.id,
+            donor2,
+            rev0,
+            "Relink timezone check",
+            "contribution_hub",
+          ],
         );
 
         expect(relinkNy).toBe(relinkUtc);

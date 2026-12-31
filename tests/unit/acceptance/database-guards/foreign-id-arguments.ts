@@ -51,6 +51,10 @@ const NAMED_ROW = new Map<string, string | null>(
     expected_dispatch_id:
       "public.email_inbound_messages:routing_failure_dispatch_id",
     expected_release_id: "public.site_releases",
+    expected_page_release_id: "public.site_releases",
+    expected_navigation_release_id: "public.site_releases",
+    "read_site_publish_result.request_key":
+      "public.publish_intents:request_key",
     external_id: "public.external_identifiers:external_id",
     fund_id: "public.funds",
     gift_id: "public.posted_gifts",
@@ -148,6 +152,7 @@ const NAMED_ROW = new Map<string, string | null>(
     "release_import_legal_hold.hold_id": "standing legal hold",
     "crm_donor_giving_keys.after_id": "public.donors",
     "crm_donors_by_giving.after_id": "public.donors",
+    "missionary_partner_kinds.donor_ids": "public.donors",
     "missionary_own_pledge_rows.after_id": "first pledge",
     "missionary_task_command.expected_version":
       "public.missionary_tasks:row_version",
@@ -163,9 +168,21 @@ const NAMED_ROW = new Map<string, string | null>(
     "read_offered_resources.after_id": "public.workspace_resources",
     "read_workspace_resources.after_id": "public.workspace_resources",
     "create_crm_person.operation_id": null,
+    "create_crm_household.operation_id": null,
+    "create_crm_organization.operation_id": null,
+    "update_crm_household.household_id": "public.households",
+    "add_crm_household_member.household_id": "public.households",
+    "add_crm_household_member.person_id": "public.parties",
+    "end_crm_household_member.membership_id": "public.household_members",
+    "update_crm_organization.organization_id": "public.org_profiles",
+    "add_crm_organization_contact.organization_id": "public.org_profiles",
+    "add_crm_organization_contact.person_id": "public.parties",
+    "end_crm_organization_contact.contact_id": "public.org_contacts",
+    "set_crm_party_kind.party_ids": "public.parties",
     "record_data_import_file.file_id": null,
     "read_data_imports.started_by":
       "public.imports_migration_imports:created_by",
+    "resolve_donor_account_name.label": "private.donor_account_names:label",
     "resume_recurring_gift.group": "paused gift",
     "sealed_care_case_log.before_id": "private.sealed_care_log",
     "search_support_tickets.after_id": "first ticket",
@@ -323,6 +340,7 @@ const NAMED_ROW = new Map<string, string | null>(
     "confirm_worker_security_level.party_id": "new worker",
     "invite_worker.legal_entity_id": null,
     "invite_worker.party_id": "new worker",
+    "save_check_in_draft.expected_revision": "private.check_in_drafts:revision",
     "save_ministry_update.expected_updated_at": "public.posts:updated_at",
     "set_agent_rights.expected_updated_at": "authz.service_accounts:updated_at",
     "set_donor_avatar.asset_id": "donor photo",
@@ -405,10 +423,12 @@ const NEW_ROW_ID = new Map(
       "public.workspace_resource_publications:command_id",
     "record_missionary_partner_activity.idempotency_key":
       "public.crm_command_logs:idempotency_key",
+    "request_site_publish.request_key": "public.publish_intents:request_key",
     "request_contribution_change.key":
       "public.contribution_correction_requests:request_command_id",
     "request_gift_refund.command":
       "private.posted_refund_reservations:command_id",
+    "save_check_in_draft.operation_id": "private.check_in_drafts:operation_id",
     "save_field_support_person.command_id":
       "private.field_support_participants:command_id",
     "save_workspace_guide_draft.command_id":
@@ -590,6 +610,9 @@ const VALUES = new Map<string, Json>(
     reason: "Recorded by the foreign ID sweep",
     reach: "listed",
     request_key: "sweep-request-key-0001",
+    "request_site_publish.request_fingerprint": "a".repeat(64),
+    "read_site_publish_result.request_fingerprint": null,
+    "read_site_publish_result.withdrawal": false,
     role: "staff",
     search: "donor",
     security_level: "standard",
@@ -704,6 +727,7 @@ const VALUES = new Map<string, Json>(
     "read_accounting_release_review.period_start": null,
     "read_accounting_releases.before_sequence": null,
     "create_crm_note.linked_record_type": "donor_profile",
+    "set_crm_party_kind.kind": "person",
     "create_eve_admin_memory_entry.scope_type": "admin_private",
     "create_field_support_assignment.currency": "usd",
     "create_field_support_assignment.currency_version": 0,

@@ -1,6 +1,10 @@
-import { PAGE_WORDS } from "@asym/api/admin/imports-migration/import-words";
+import {
+  CORRECTION_WORDS,
+  PAGE_WORDS,
+} from "@asym/api/admin/imports-migration/import-words";
 import { Alert, AlertDescription } from "@asym/ui/components/shadcn/alert";
 import { Button } from "@asym/ui/components/shadcn/button";
+import { Checkbox } from "@asym/ui/components/shadcn/checkbox";
 import { FieldLabel } from "@asym/ui/components/shadcn/field";
 import { RadioGroupItem } from "@asym/ui/components/shadcn/radio-group";
 import { cn } from "@asym/ui/lib/utils";
@@ -149,5 +153,20 @@ export function SubmitButton({
     >
       {busy ? (busyText ?? children) : children}
     </Button>
+  );
+}
+
+export function ResetEdits({
+  checked,
+  onChange,
+}: {
+  checked: boolean;
+  onChange: (checked: boolean) => void;
+}) {
+  return (
+    <FieldLabel>
+      <Checkbox checked={checked} onCheckedChange={onChange} />
+      {CORRECTION_WORDS.startFromFile}
+    </FieldLabel>
   );
 }

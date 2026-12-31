@@ -99,7 +99,7 @@ const LOSSES: readonly [
     "the capability is taken away",
     async (db, { assignment }) => {
       await db.query(
-        "update authz.memberships set is_tenant_admin = false where id = $1",
+        "delete from authz.import_test_rights where assignment_id = $1",
         [assignment],
       );
     },
@@ -108,8 +108,13 @@ const LOSSES: readonly [
     "the assignment ends while the same person holds a second one with every right",
     async (db, { assignment, tenant, user }) => {
       await db.query(
-        "insert into authz.memberships (user_id, tenant_id, role, staff_role, is_tenant_admin) values ($1, $2, 'staff', 'hr', true)",
-        [user, tenant],
+        `with second as (
+           insert into authz.memberships (user_id, tenant_id, role, staff_role, is_tenant_admin)
+           values ($1, $2, 'staff', 'hr', true) returning id
+         )
+         insert into authz.import_test_rights
+         select second.id, first.rights from second cross join authz.import_test_rights first where first.assignment_id = $3`,
+        [user, tenant, assignment],
       );
       await db.query(
         "update authz.memberships set is_active = false where id = $1",
