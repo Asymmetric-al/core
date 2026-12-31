@@ -785,7 +785,16 @@ describe.skipIf(!ADMIN_URL)("#2598 one queue for heavy jobs", () => {
       await expect(all.worker.written(all.two.id)).resolves.toBe(0);
     });
 
-    it("goes on when the person of the first one may no longer import", async () => {
+    it.each([
+      [
+        "may no longer import",
+        "update authz.memberships set is_active = false, revoked_at = now() where id = $1",
+      ],
+      [
+        "has no account any more",
+        "with gone as (delete from authz.memberships where id = $1 returning user_id) delete from auth.users where id in (select user_id from gone)",
+      ],
+    ])("goes on when the person of the first one %s", async (_, loss) => {
       const all = await behindOne();
       await press(all.two.confirm);
       const { assignment } = all.member;
@@ -794,10 +803,7 @@ describe.skipIf(!ADMIN_URL)("#2598 one queue for heavy jobs", () => {
       await press(all.taken.confirm);
       await press(three.confirm);
       await all.ends(all.one.id);
-      await db.query(
-        "update authz.memberships set is_active = false, revoked_at = now() where id = $1",
-        [assignment],
-      );
+      await db.query(loss, [assignment]);
 
       await all.worker.round();
       await expect(all.statusOf(all.two.id)).resolves.toBe("stopped");
