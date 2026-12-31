@@ -15,7 +15,7 @@ import type { MessageGift } from "./settle-message-harness";
 
 const day = (number: number) => 1_760_000_000 + number * 86_400;
 
-const THIS = ["20270357366797_al3702_late_refund_excess.sql"];
+const THIS = ["20270357366803_al3702_late_refund_excess.sql"];
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires migrated PostgreSQL", () =>
   expect(ADMIN_URL).toBeTruthy(),

@@ -75,7 +75,7 @@
 -- ADD COLUMN restriction_key with SQLSTATE 42701 (duplicate_column), or earlier with
 -- 23514 when an entry exists, and changes nothing. Whether the file has committed:
 -- SELECT to_regclass('private.accounting_release_reviews') IS NOT NULL;
--- Down: rollback_20270357366795_al3702_restrictions.sql, which refuses while an entry, a
+-- Down: rollback_20270357366801_al3702_restrictions.sql, which refuses while an entry, a
 -- review or a decision on how a restriction ends exists.
 
 

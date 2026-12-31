@@ -45,7 +45,7 @@
 -- can run again as it is. After a run that committed, a second run stops at ADD COLUMN
 -- returned_by with SQLSTATE 42701 (duplicate_column) and changes nothing. Whether the file has
 -- committed: SELECT to_regprocedure('private.take_lost_excess(uuid,uuid,text,uuid,bigint)') IS NOT NULL;
--- Down: rollback_20270357366797_al3702_late_refund_excess.sql, which refuses while a dispute
+-- Down: rollback_20270357366803_al3702_late_refund_excess.sql, which refuses while a dispute
 -- has taken money that came back later.
 
 BEGIN;

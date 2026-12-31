@@ -1,4 +1,4 @@
--- Rollback of 20270357366797_al3702_late_refund_excess.sql. Operator use only; the migration
+-- Rollback of 20270357366803_al3702_late_refund_excess.sql. Operator use only; the migration
 -- runner never applies it. Run it only while that migration is the newest applied. It refuses
 -- once a lost dispute has taken money that came back later: the functions before it know one
 -- loss for each dispute, and would give back too little when it is won. From functions the

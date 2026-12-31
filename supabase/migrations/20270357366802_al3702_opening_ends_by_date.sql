@@ -29,7 +29,7 @@
 -- and can run again as it is. After a run that committed, a second run stops at the first
 -- text that is no longer as expected and changes nothing. Whether the file has committed:
 -- SELECT pg_get_function_result('private.native_package_lines(jsonb)'::regprocedure) LIKE '%date_alone%';
--- Down: rollback_20270357366796_al3702_opening_ends_by_date.sql, which refuses while an entry exists. Roll the application back first.
+-- Down: rollback_20270357366802_al3702_opening_ends_by_date.sql, which refuses while an entry exists. Roll the application back first.
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';

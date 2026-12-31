@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import type { Client } from "pg";
 
 const migration = "20270357366758_al2671_gift_payment_and_anonymity.sql";
-const later = "20270357366797_al3702_late_refund_excess.sql";
+const later = "20270357366803_al3702_late_refund_excess.sql";
 
 function insideTransaction(file: string) {
   return readFileSync(`supabase/migrations/${file}`, "utf-8")

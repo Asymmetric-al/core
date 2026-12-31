@@ -1,4 +1,4 @@
--- Rollback of 20270357366794_al1091_refunds.sql. Operator use only; the migration runner
+-- Rollback of 20270357366800_al1091_refunds.sql. Operator use only; the migration runner
 -- never applies it. Run it only while that migration is the newest applied and after the
 -- application that releases refunds is rolled back. It refuses while an admitted gift, a
 -- refund or an entry exists: the entries of refunds could not stay without their intents.

@@ -56,7 +56,7 @@ const MIGRATION = "20270357296000_al2145_resource_library.sql";
 
 const LATER_MIGRATIONS = [
   ...newestFirst(
-    booksFilesFrom("20270357366794_al1091_refunds.sql"),
+    booksFilesFrom("20270357366800_al1091_refunds.sql"),
     filesFrom("20270357366789_al1153_support_publication.sql"),
   ),
   "20270357366768_al1184_expense_program.sql",
