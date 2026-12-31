@@ -367,6 +367,12 @@ export const CROSS_ORGANIZATION_BY_DESIGN = new Map<
         whyCallerCannotChoose:
           "Operates solely on global pre-organization sign-in rate-limit windows",
       },
+    "public.donor_account_addresses(text)": {
+      touches:
+        "Reads auth.users, authz.memberships, public.tenants, private.core_surface_hosts, and private.donor_account_names across active and suspended organizations for one email address when a donor-account zone is configured",
+      whyCallerCannotChoose:
+        "Takes only p_email (text), excludes platform operators, and returns only the email owner's live donor memberships and hosts with no organization or row argument; called only via readDonorAccountAddresses in packages/api/src/auth/account-address-request.ts to mail each organization's address after answering",
+    },
     "public.sole_recovery_membership(text)": {
       touches:
         "Reads auth.users, authz.memberships, and public.tenants across all active organizations for one email address before sign-in",
@@ -871,6 +877,7 @@ const WORKER_NAMED_ROW = new Map<string, string | null>(
       "public.contribution_refund_attempts",
     "note_contribution_refund_recovery.expected_updated_at":
       "public.contribution_refund_attempts:updated_at",
+    "organization_account_membership.email": "donor auth email:email",
     "pause_workflow_chunk.dispatch_request_id": "import chunk dispatch",
     "read_crm_person_revisions.record_ids": "public.donors:party_id",
     "read_import_cell_edits.dispatch_request_id": "import chunk dispatch",
@@ -947,10 +954,25 @@ export const TENANT_ANCHORED_WORKERS = new Map<
       liveCallerTenantSource:
         "Wrapped only by claimDueEveEngineeringMonitors in packages/api/src/eve/engineering-monitors/store.ts with zero live workflow callers (packages/eve-runtime/src/monitors/sweep.ts uses list_due_eve_engineering_monitors and claim_eve_engineering_monitor_for_worker)",
     },
+    "public.donor_account_label": {
+      anchor: "p_tenant_id",
+      liveCallerTenantSource:
+        "Called only via readDonorAccountLabel in packages/api/src/identity/protected-links.ts from packages/api/src/auth/website-hand-off.ts using the server-resolved organization tenantId from the verified website hand-off",
+    },
     "public.mail_read_tenant_sender": {
       anchor: "p_tenant_id",
       liveCallerTenantSource:
         "Called only via readSystemTenantSender in packages/api/src/email/sender-secrets.ts from inbound-email-processing.ts (stored email_inbound_messages.tenant_id), email/gateway.ts (swept email_send_logs or workflow_dispatch_requests tenant_id), and auth/auth-mail.ts (server-resolved verified host, invitation, membership, or claim tenant_id)",
+    },
+    "public.organization_account_membership": {
+      anchor: "p_tenant_id",
+      liveCallerTenantSource:
+        "Called only via readOrganizationAccount in packages/api/src/identity/protected-links.ts from packages/api/src/auth/link-request.ts using the server-resolved tenantId from the request's verified donor-account host",
+    },
+    "public.organization_account_site": {
+      anchor: "p_tenant_id",
+      liveCallerTenantSource:
+        "Called only via readOrganizationAccountSite in packages/api/src/identity/protected-links.ts from packages/api/src/auth/website-hand-off.ts using the server-resolved tenantId from the verified donor-account host",
     },
     "public.tenant_member_profiles": {
       anchor: "p_tenant_id",
@@ -2932,6 +2954,17 @@ export async function prepareWorkerRows(sweep: Sweep) {
       .parse(recipientAuthRows.rows[0]).email;
 
     organization.rows.set("recipient auth email", { email: recipientEmail });
+
+    const donorAuthRows = await db.query(
+      "SELECT email FROM auth.users WHERE id = $1",
+      [organization.donor.user],
+    );
+
+    const donorEmail = z
+      .object({ email: z.string() })
+      .parse(donorAuthRows.rows[0]).email;
+
+    organization.rows.set("donor auth email", { email: donorEmail });
     seededRow(organization, "public.workflow_chunk_leases").fencing_token = 1;
   }
 

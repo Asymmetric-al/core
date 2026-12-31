@@ -8,6 +8,7 @@ import { getProtectedAppRedirectPath } from "@asym/auth/redirects";
 import { TenantLink as Link } from "@asym/auth/tenant-navigation";
 import {
   readPortalDocumentScope,
+  readServerAccountTenantState,
   readServerNameTenantState,
 } from "@asym/auth/tenant-server";
 import { siteConfig } from "@asym/config/site-client";
@@ -106,10 +107,15 @@ async function DonorPortalDocument({
     redirect(linkRedirect);
   }
 
+  const account = await readServerAccountTenantState();
+
   return (
     <PortalDocument scope={scope}>
       <SessionRetainedDraftProvider>
-        <StaffIdleLimitFromRequest appName={siteConfig.name} holdTypedWork />
+        <StaffIdleLimitFromRequest
+          appName={account.kind === "absent" ? siteConfig.name : null}
+          holdTypedWork
+        />
         {children}
       </SessionRetainedDraftProvider>
     </PortalDocument>

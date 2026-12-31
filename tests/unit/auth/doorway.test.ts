@@ -883,6 +883,61 @@ describe("AL-2671 N4 2a: the protected-action doorway (outbound-communications c
     expect(probe.tokens.get(token)).toBe(true);
   });
 
+  it("opens a donor link on every address of its own organization and on no other", async () => {
+    vi.stubEnv("CORE_APP_BASE_PATH", "");
+    vi.stubEnv("DONOR_ACCOUNT_ZONE", "donor.asymmetric.al");
+    serving.role = "donor";
+    serving.surface = "donor_account";
+    store.press.mockResolvedValue({ status: "refused" });
+
+    const shared = "donor.asymmetric.al";
+    const now = "hope.donor.asymmetric.al";
+    const before = "give-hope.donor.asymmetric.al";
+    const other = "harbor.donor.asymmetric.al";
+    const OTHER_TENANT = "2f1e2d3c-4b5a-4968-8776-655443322110";
+
+    const pressedAt = async (
+      linkHost: string,
+      host: string,
+      tenant: string | null,
+    ) => {
+      store.press.mockClear();
+      store.origin.mockResolvedValue({
+        tenantId: TENANT,
+        host: linkHost,
+        surface: "donor_account",
+      });
+
+      const { selector, verifier } = newLinkSecrets();
+      const { csrf } = await opened(selector);
+
+      const place = { host, origin: `https://${host}` };
+
+      const response = await press(
+        selector,
+        { csrf, step: "redeem", verifier },
+        { asym_doorway_csrf: csrf },
+        tenant === null ? place : { ...place, "x-asym-account-tenant": tenant },
+      );
+
+      expect(response.status).toBe(410);
+
+      return store.press.mock.calls.length > 0;
+    };
+
+    await expect(pressedAt(shared, shared, null)).resolves.toBe(true);
+    await expect(pressedAt(now, now, TENANT)).resolves.toBe(true);
+    await expect(pressedAt(before, now, TENANT)).resolves.toBe(true);
+    await expect(pressedAt(shared, now, TENANT)).resolves.toBe(true);
+    await expect(pressedAt(now, shared, null)).resolves.toBe(false);
+    await expect(pressedAt(now, other, OTHER_TENANT)).resolves.toBe(false);
+    await expect(pressedAt(shared, other, OTHER_TENANT)).resolves.toBe(false);
+    await expect(pressedAt(now, other, "no-id")).resolves.toBe(false);
+
+    vi.stubEnv("DONOR_ACCOUNT_ZONE", undefined);
+    await expect(pressedAt(shared, HOST, TENANT)).resolves.toBe(false);
+  });
+
   it("offers the claim page on a repeated donor claim submission even after the landing has been spent", async () => {
     vi.stubEnv("CORE_APP_BASE_PATH", "");
     serving.role = "donor";

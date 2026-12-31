@@ -54,6 +54,7 @@
     "./auth/email-change": "./src/auth/email-change-request.ts",
     "./auth/invitation-delivery": "./src/auth/invitation-delivery.ts",
     "./auth/recovery": "./src/auth/recovery-request.ts",
+    "./auth/account-address": "./src/auth/account-address-request.ts",
     "./auth/registration": "./src/auth/registration-request.ts",
     "./auth/donor-portal-admission": "./src/auth/donor-portal-admission.ts",
     "./auth/account-claim": "./src/auth/account-claim-request.ts",

@@ -107,6 +107,25 @@ export function monthlyGiftProofMail(
   return { subject, text, html };
 }
 
+export function accountAddressMail(name: string, url: string): AuthMail {
+  const subject = "The address of your donor account";
+
+  const ending =
+    "Keep it for next time. If you didn’t ask, ignore this email: nothing about your account has changed.";
+
+  const text = [
+    `Someone asked for the address of your donor account with ${name}.`,
+    "",
+    `You can sign in here: ${url}`,
+    "",
+    ending,
+  ].join("\n");
+
+  const html = `<p>Someone asked for the address of your donor account with ${escape(name)}.</p><p>You can sign in here: <a href="${escape(url)}">${escape(url)}</a></p><p>${escape(ending)}</p>`;
+
+  return { subject, text, html };
+}
+
 export function registrationMail(name: string, url: string): AuthMail {
   const subject = "Finish creating your account";
 

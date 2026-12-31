@@ -1,10 +1,14 @@
+import { isSharedDonorAddress } from "@asym/auth/request-headers";
 import { isSuspendedMember } from "@asym/auth/suspended-member";
+import { TenantLink as Link } from "@asym/auth/tenant-navigation";
+import { readServerAccountTenantState } from "@asym/auth/tenant-server";
 import { SwitchAccountButton } from "@asym/ui/components/auth/SwitchAccountButton";
 import { connection } from "next/server";
 import { Suspense } from "react";
 
 import type { Metadata } from "next";
 
+import { ACCOUNT_ADDRESS_PATH } from "@/lib/account-address";
 import { hostLeafMetadata } from "@/lib/core-metadata";
 
 const NO_PERMISSION =
@@ -12,6 +16,9 @@ const NO_PERMISSION =
 
 const ORGANIZATION_SUSPENDED =
   "Your organization is suspended, so its donor portal is not available right now.";
+
+const OPEN_FROM_ORGANIZATION =
+  "Open your donor account from your organization’s website, or from an email it sent you.";
 
 export async function generateMetadata(): Promise<Metadata> {
   return await hostLeafMetadata({
@@ -21,6 +28,20 @@ export async function generateMetadata(): Promise<Metadata> {
 }
 
 async function RefusalReason() {
+  if (isSharedDonorAddress(await readServerAccountTenantState())) {
+    return (
+      <>
+        {OPEN_FROM_ORGANIZATION}{" "}
+        <Link
+          href={ACCOUNT_ADDRESS_PATH}
+          className="font-medium text-foreground underline underline-offset-4"
+        >
+          Email me the address of my account
+        </Link>
+      </>
+    );
+  }
+
   return (await isSuspendedMember("donor"))
     ? ORGANIZATION_SUSPENDED
     : NO_PERMISSION;

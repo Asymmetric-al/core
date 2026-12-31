@@ -541,6 +541,8 @@ export const NO_MONEY_OR_MEDIA_ANSWER = {
   admin_comment_authors: "names of people who comment on updates",
   admit_care_media_finalize: "whether an upload may finish, never the image",
   caller_has_donor_history: "whether the caller's own login is a donor's",
+  caller_has_donor_history_at:
+    "whether the caller's own login was a donor's at one organization",
   crm_notes_page:
     "CRM notes with the name of the person a note is linked to, never a gift, an amount or an image",
   current_assignment_legal_entities:
@@ -634,6 +636,7 @@ export const PUBLIC_ANSWERS = {
   read_public_project_frame: "a published project page",
   read_public_site: "a published site's name and menu",
   read_public_worker_frame: "a published worker page",
+  resolve_donor_account_name: "the organization behind a donor account address",
   resolve_home_host: "the home address of a web address",
   resolve_verified_host: "the organization behind a web address",
 };

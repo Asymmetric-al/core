@@ -102,13 +102,13 @@ COMMIT;
 **The release 11 cutover is complete. Do not repeat the global sign-out. Keep using the host comparison and read-back in step 2.**
 
 1. **Before release**, inventory the assigned domains on the donor, admin and missionary Vercel projects in each target environment. Compare them with the approved Core surface and operations names and the website names and states in `site_domains`. Account for reserved names and deployment aliases. Stop for an unknown assignment, unproved ownership or a DNS mismatch. Confirm inactive and unregistered organization names return 404. Keep onboarding closed for every organization, including operators.
-2. **Before starting the production release**, verify the presence and server-only scope of `SUPABASE_SECRET_KEY` on all three projects without reading its value into the log. Keep `CORE_SERVE_UNDER_PATHS` off and the provider's “Password changed” notification off. Compare the configured app origins with the approved environment inventory. The migration `20261212010100_n5_2_core_link_hosts.sql` creates an empty mapping table, and the release fills it: `migrate` takes the three production hosts from `scripts/release/core-surface-hosts.json`, refuses a missing or invalid entry before it migrates anything, writes the three rows right after `supabase db push` and reads them back. Unless the table then holds exactly those three pairs, `release-database` fails and `release-deploy`, which needs it, never starts ([The Core surface hosts](#the-core-surface-hosts)). The operator still checks two things. Before the push, compare the file's `production` entry with the production domains assigned to the donor, admin and missionary Vercel projects: the step can only check the form of a name, not that it is the right one. After the release, read the mapping back with this read-only check:
+2. **Before starting the production release**, verify the presence and server-only scope of `SUPABASE_SECRET_KEY` on all three projects without reading its value into the log. Keep `CORE_SERVE_UNDER_PATHS` off and the provider's “Password changed” notification off. Compare the configured app origins with the approved environment inventory. The migration `20261212010100_n5_2_core_link_hosts.sql` creates an empty mapping table, and the release fills it: `migrate` takes the three production hosts from `scripts/release/core-surface-hosts.json`, refuses a missing or invalid entry before it migrates anything, writes the three rows right after `supabase db push` and reads them back. Unless the table then holds exactly those three pairs, and the `donor_account_zone` of the entry or no zone if it names none, `release-database` fails and `release-deploy`, which needs it, never starts ([The Core surface hosts](#the-core-surface-hosts)). The operator still checks two things. Before the push, compare the file's `production` entry with the production domains assigned to the donor, admin and missionary Vercel projects: the step can only check the form of a name, not that it is the right one. After the release, read the mapping back with this read-only check:
 
    ```sql
-   SELECT surface, host FROM private.core_surface_hosts ORDER BY surface;
+   SELECT surface, host, account_zone FROM private.core_surface_hosts ORDER BY surface;
    ```
 
-   Require exactly one row for each of `donor_account`, `staff` and `missionary`, each equal to the file's `production` entry. A missing or mismatched pair fails the check.
+   Require exactly one row for each of `donor_account`, `staff` and `missionary`, each equal to the file's `production` entry. `account_zone` is empty unless that entry names `donor_account_zone`; then the `donor_account` row holds it. A missing or mismatched pair fails the check.
 
 3. **Immediately after the build containing #2927 has been promoted on all three apps**, the release owner performs the global sign-out. This revokes pre-release sessions, including those issued while the old cookie behavior was still serving traffic.
 4. **After Release 11 succeeds**, record the Release run ID and time, migration head, deployed commit from each app, and redacted surface-to-host comparison. Count active organization names from the hosted inventory. Check a public page and its handoff, confirm any return stays on a public page of the same organization, and verify organization names refuse callbacks and session issuance or refresh. Inspect response headers for absence of session `Set-Cookie`. Check protected doorway headers and Core-only link destinations, the staff/missionary tenant and assignment scope, and the donor portal’s ambiguous-membership refusal.
@@ -2083,6 +2083,22 @@ before the migration with the first release's apps.
 
 ### Rollback order for CRM notes and search
 
+For a rollback through this whole group, first take the newer versions out
+of service. Follow each migration’s recovery checks. Stop if a check refuses
+the rollback. Only reverse changes in effect. Use the following order.
+
+- Imports changes after named givers, in descending order, starting with
+  `20270357366714`, `20270357366713`, `20270357366712`,
+  `20270357366711`, `20270357366710`, `20270357366709`.
+- Named givers (`20270357366694`), after the app that uses its readers
+  stops serving. Always reverse it before partner updates (`20270357366576`)
+  or task search (`20270357366405`). Its rollback restores both sets of
+  functions.
+- Staff recovery and dispatch, then earlier Imports changes, in order
+  `20270357366680`, `20270357366679`, `20270357366678`,
+  `20270357366677`, `20270357366663`, `20270357366639`,
+  `20270357366638`.
+
 Roll back search without accents (`20270357366401`) last. Before it, roll back
 each of these that is in effect, in this order:
 
@@ -2834,18 +2850,30 @@ remaining migrations, gates and head recording. Until WP11, ordinary QA
 previews and the `core-development` deployments use the production release's
 database, so links they mail open on the production names.
 
+**The donor account zone.** An environment's entry may also name
+`donor_account_zone`: the zone below which each organization's donor account has
+its own address, the same value as `DONOR_ACCOUNT_ZONE` on the donor project. The
+step writes it to `account_zone` of the `donor_account` row, reads it back and
+checks it like a host. Without the key the step writes no zone, and donor links
+open on the `donor_account` host. The value is a DNS name of at most 189
+characters that ends in `.asymmetric.al` or `.asymmetrical.org`, because the
+donor app serves no other zone. It may be the `donor_account` host itself; it
+may not be another host, or a parent of one. Add it only after the
+addresses answer ([environments, 5.10](environments.md#510-donor-account-addresses-donor_account_zone)).
+
 **What the release does.**
 
 1. Before it reads the database, `migrate` refuses an environment whose key
    is missing or whose entry is invalid. Only preview accepts the explicit
    no-host disposition. A host map must contain exactly the three required
-   surfaces, each with a valid host.
+   surfaces, each with a valid host, and at most the donor account zone beside
+   them.
 2. For a release with a host map, preflight skips the table so a release
    that stopped between `db push` and the write can run again.
 3. For a release with a host map, right after `supabase db push` and before the CMS role passwords, one
    transaction (`lock_timeout` 5 seconds) inserts the three rows or updates
-   each row whose host differs; then a separate read requires the table to
-   exist and hold exactly the file's three pairs. An absent table or any
+   each row whose host or zone differs; then a separate read requires the table to
+   exist and hold exactly the file's three pairs and its zone, or no zone. An absent table or any
    other row, missing row or host stops the step: `release-database` fails
    and `release-deploy`, which needs it, does not start. The write is
    idempotent: after fixing the cause, dispatch **Release** anew from branch

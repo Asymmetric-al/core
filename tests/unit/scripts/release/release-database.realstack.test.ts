@@ -720,6 +720,11 @@ describe.skipIf(!adminDatabaseUrl)(
       /CREATE TABLE private\.core_surface_hosts \([\s\S]*?\nALTER TABLE private\.core_surface_hosts FORCE ROW LEVEL SECURITY;/,
     );
 
+    const ZONE_SQL = extract(
+      migration("20270357366721_al2671_donor_account_links.sql"),
+      /ALTER TABLE private\.core_surface_hosts\n {2}ADD COLUMN account_zone[\s\S]*?;/,
+    );
+
     const GUARD_SQL = extract(
       migration("20270127010000_wp3c_invitation_dispatch_activate.sql"),
       /CREATE OR REPLACE FUNCTION private\.check_member_invitation_accept_host\(\)[\s\S]*?\$\$;/,
@@ -745,6 +750,7 @@ describe.skipIf(!adminDatabaseUrl)(
 
       if (table) {
         psql(db.url, TABLE_SQL);
+        psql(db.url, ZONE_SQL);
       }
 
       return db;
@@ -799,6 +805,38 @@ describe.skipIf(!adminDatabaseUrl)(
       ]);
     });
 
+    it("writes the donor account zone with the hosts, and takes it out when the file no longer names it", () => {
+      const db = hostDatabase("hosts_zone");
+
+      const zone = () =>
+        psql(
+          db.url,
+          "SELECT string_agg(surface || '=' || coalesce(account_zone, '-'), ',' ORDER BY surface) FROM private.core_surface_hosts;",
+        );
+
+      const write = (hosts: { surface: string; host: string }[]) => {
+        writeCoreSurfaceHosts({
+          settings: settingsOf(db.url),
+          hosts,
+          log: () => {},
+        });
+      };
+
+      write(
+        HOSTS.map((pair) =>
+          pair.surface === "donor_account"
+            ? { ...pair, accountZone: "account.asymmetric.al" }
+            : pair,
+        ),
+      );
+      expect(zone()).toBe(
+        "donor_account=account.asymmetric.al,missionary=-,staff=-",
+      );
+      expect(rows(db.url)).toBe(WRITTEN);
+      write(HOSTS);
+      expect(zone()).toBe("donor_account=-,missionary=-,staff=-");
+    });
+
     it("stops when the table does not exist, and writes all three pairs or none", () => {
       const absent = hostDatabase("hosts_absent", { table: false });
       expect(() => {
@@ -814,7 +852,7 @@ describe.skipIf(!adminDatabaseUrl)(
       const db = hostDatabase("hosts_atomic");
       psql(
         db.url,
-        "INSERT INTO private.core_surface_hosts VALUES ('donor_account', 'old-donor.example'), ('missionary', 'old-missionary.example'), ('staff', 'old-admin.example');",
+        "INSERT INTO private.core_surface_hosts (surface, host) VALUES ('donor_account', 'old-donor.example'), ('missionary', 'old-missionary.example'), ('staff', 'old-admin.example');",
       );
       expect(() => {
         writeCoreSurfaceHosts({
