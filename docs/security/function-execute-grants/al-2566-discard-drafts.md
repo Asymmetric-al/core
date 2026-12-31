@@ -23,4 +23,4 @@
 | `tenant_guard.sweep_artifact_size(uuid, text, uuid)`                                            | INVOKER  | `postgres` (owner), `tenant_guard`      |
 | `tenant_guard.sweep_sources()`                                                                  | INVOKER  | `postgres` (owner), `tenant_guard`      |
 
-Migration `20270357469300_al2566_discard_drafts.sql` adds the Prepare command, its public wrapper and two invoker helpers for the guard. The daily report and the human command each lock the import before ending a draft. Existing function owners and grants stay the same. The rollback refuses to remove the history of a discard.
+Migration `20270357366751_al2566_discard_drafts.sql` adds the Prepare command, its public wrapper and two invoker helpers for the guard. The daily report and the human command each lock the import before ending a draft. Existing function owners and grants stay the same. The rollback refuses to remove the history of a discard.

@@ -10,8 +10,8 @@ import {
 } from "../shared/phase-30-sources";
 import { discoverProgramSuites } from "../../../../scripts/github/run-realstack-shard.mjs";
 
-const NAME = "20270357469800_al2579_held_expiry.sql";
-const REVIEW = "20270357469950_al2579_held_review.sql";
+const NAME = "20270357366756_al2579_held_expiry.sql";
+const REVIEW = "20270357366758_al2579_held_review.sql";
 const OPERATION = "packages/api/src/workflows/held-row-expiry.ts";
 
 const sources = repositorySources();

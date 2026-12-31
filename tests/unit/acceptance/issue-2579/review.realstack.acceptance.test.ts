@@ -51,12 +51,12 @@ import { describeHeldReview } from "./review-scenarios";
 const ADMIN_URL = process.env.TENANT_GUARD_IT_ADMIN_DATABASE_URL ?? "";
 
 const BEFORE_NEWEST_FIRST = [
-  "20270357469900_al2575_replace_values.sql",
-  "20270357469800_al2579_held_expiry.sql",
+  "20270357366757_al2575_replace_values.sql",
+  "20270357366756_al2579_held_expiry.sql",
 ];
 
-const BEFORE_BRING_IN = "20270357469975_al2575_clear_values.sql";
-const MIGRATION = "20270357469950_al2579_held_review.sql";
+const BEFORE_BRING_IN = "20270357366761_al2575_clear_values.sql";
+const MIGRATION = "20270357366758_al2579_held_review.sql";
 const IMPORTS = T("imports");
 const HELD = T("held_rows");
 const REVIEWS = T("held_reviews");
@@ -417,7 +417,7 @@ describe.skipIf(!ADMIN_URL)("#2579 a review on a real database", () => {
       await expect(
         db.query(
           migrationBody(
-            "supabase/migrations/rollback_20270357469980_al2579_bring_held_rows_in.sql",
+            "supabase/migrations/rollback_20270357366762_al2579_bring_held_rows_in.sql",
           ),
         ),
       ).rejects.toMatchObject({ code: "55000" });

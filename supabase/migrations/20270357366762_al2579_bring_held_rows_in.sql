@@ -12,7 +12,7 @@
 -- and changes nothing. Check with SELECT to_regprocedure('public.bring_in_held_import_row(uuid,uuid,uuid,uuid,integer,jsonb,boolean)') IS NOT NULL;
 -- Deploy before the readers and workers. Restore those first before rolling back.
 -- After any request or stored reversal date, repair forward.
--- Down: rollback_20270357469980_al2579_bring_held_rows_in.sql
+-- Down: rollback_20270357366762_al2579_bring_held_rows_in.sql
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';
