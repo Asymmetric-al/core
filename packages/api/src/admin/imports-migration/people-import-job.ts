@@ -5,6 +5,7 @@ import { z } from "zod";
 import { createActingPersonCarrier } from "./acting-person";
 import type { ActingWork, ImportJob } from "./acting-person";
 import type { ActivationRegistry } from "./activation-registry";
+import { canReplace } from "./column-modes";
 import type { AccessPorts, AccessSubject } from "./data-tools-access";
 import { whyNotWritten } from "./field-rights";
 import { protectionAmong } from "./hold-rule";
@@ -53,7 +54,12 @@ import { checkTarget, jobSwitchReader, NO_SWITCH_PAUSE } from "./switch-state";
 import type { SwitchPause } from "./switch-state";
 import { createTelemetry, identifier, signalImportFailure } from "./telemetry";
 import type { SafeFacts, TelemetryPorts } from "./telemetry";
-import { createWriteGate, leftOutOnAdd, writtenAmong } from "./write-gate";
+import {
+  createWriteGate,
+  leftOutOnAdd,
+  reviewedReplacements,
+  writtenAmong,
+} from "./write-gate";
 import type { GateOwners, KnownWrites } from "./write-gate";
 
 export interface PeopleImportJobPorts {
@@ -375,13 +381,20 @@ export function createPeopleImportJob({
           origin: { kind: "import", importId, row: ordinal },
         } as const;
 
+        const reviewed = reviewedReplacements(chunk, row, identity);
+
         const known = mayBeWritten(chunk, writing)
-          ? await writtenAmong(owners, question, [
-              ...(row.planned === "new"
-                ? [personIdentity(importId, ordinal)]
-                : []),
-              ...matchedIdentities(chunk.use, identity),
-            ])
+          ? await writtenAmong(
+              owners,
+              question,
+              [
+                ...(row.planned === "new"
+                  ? [personIdentity(importId, ordinal)]
+                  : []),
+                ...matchedIdentities(chunk.use, identity),
+              ],
+              reviewed,
+            )
           : NOTHING_KNOWN;
 
         const reasonCode = isProtected
@@ -414,7 +427,7 @@ export function createPeopleImportJob({
 
         return await fillInRow(
           owners,
-          createWriteGate(owners, question, known, isProtected),
+          createWriteGate(owners, question, known, isProtected, reviewed),
           known,
           { ...write, binding, chosen },
           chunk,
@@ -621,6 +634,78 @@ export function createPeopleImportJob({
         ? "job_request_refused"
         : answer,
     );
+  };
+
+  const checkReplacements = async (
+    facts: ReturnType<typeof factsOf>,
+    actingPerson: AccessSubject,
+    { rows, use }: ImportChunkRows,
+  ) => {
+    const chosen = new Set(use.replace);
+
+    for (const row of rows) {
+      if (row.planned === "new") {
+        continue;
+      }
+
+      for (const change of row.changes) {
+        if (change.kept || !change.replaces) {
+          continue;
+        }
+
+        const { field } = change;
+        const values = row.effects.filter((effect) => effect.field === field);
+
+        if (
+          !chosen.has(field) ||
+          row.withheld.includes(field) ||
+          row.changes.filter((item) => item.field === field).length !== 1 ||
+          values.length !== 1 ||
+          !values[0]?.value.trim()
+        ) {
+          throw new NonRetriableError("job_request_refused");
+        }
+      }
+    }
+
+    if (chosen.size === 0) {
+      return "intact";
+    }
+
+    const { authority } = await carrier.checkAuthority(facts.tenantId, {
+      actingPerson,
+      needs: [{ key: "imports.run" }, { key: "imports.replace_values" }],
+    });
+
+    if (authority === "unknown") {
+      throw new RetryAfterError("workflow_chunk_paused", 30_000);
+    }
+
+    if (authority === "lost" || owners === undefined) {
+      return "lost";
+    }
+
+    const { fields } = await runImportsStep(
+      facts,
+      async () => await owners.peopleFields(actingPerson),
+      telemetry,
+    );
+
+    for (const key of chosen) {
+      const field = fields.find((entry) => entry.key === key);
+      const planned = use.fields.find((entry) => entry.key === key);
+
+      if (
+        !field ||
+        !canReplace(field) ||
+        field.kind !== planned?.kind ||
+        planned.partOf !== undefined
+      ) {
+        throw new NonRetriableError("job_request_refused");
+      }
+    }
+
+    return "intact";
   };
 
   const readSourcesOf = async (
@@ -1161,6 +1246,10 @@ export function createPeopleImportJob({
 
             continue;
           }
+        }
+
+        if ((await checkReplacements(facts, actingPerson, chunk)) === "lost") {
+          return await stopNow(...acting, "authority_lost");
         }
 
         const rows = await readSourcesOf(...acting, chunk);

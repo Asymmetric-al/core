@@ -13,6 +13,10 @@ interface ConversationCrmLink {
   description: string;
 }
 
+export function crmEmailHref(email: string) {
+  return `/crm?${new URLSearchParams({ email, filter: JSON.stringify({ and: [] }) })}`;
+}
+
 export function buildCrmLinks(
   contact: SupportContactRef | null,
   donorEmail: string | null,
@@ -23,7 +27,7 @@ export function buildCrmLinks(
     links.push({
       key: "contact-search",
       label: "Find in CRM",
-      href: `/crm?email=${encodeURIComponent(donorEmail)}`,
+      href: crmEmailHref(donorEmail),
       icon: <UserPlus className="size-3 text-muted-foreground" />,
       description: `Search CRM for ${donorEmail}`,
     });

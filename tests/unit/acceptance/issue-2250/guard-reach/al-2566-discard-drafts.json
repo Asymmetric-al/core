@@ -1,0 +1,11 @@
+{
+  "reasons": [
+    "AL-2566 gives tenant_guard two invokers. draft_discard_due reads staff changes for the supplied import. end_import_draft records the discard step and closes the same locked draft. Both use the guard's existing row policies.",
+    "The sweep alone can ask private.remove_discarded_import_file to remove the recorded generation and verify its absence. This invoker returns false without custody. The DELETE grant on imports_migration_uploads is restricted by tenant_guard_isolation."
+  ],
+  "entries": [
+    "private.remove_discarded_import_file(uuid,text,uuid,text) EXECUTE",
+    "tenant_guard.draft_discard_due(public.imports_migration_imports) EXECUTE",
+    "tenant_guard.end_import_draft(public.imports_migration_imports,uuid,uuid) EXECUTE"
+  ]
+}

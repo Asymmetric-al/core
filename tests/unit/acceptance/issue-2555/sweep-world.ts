@@ -141,6 +141,7 @@ export const age = async (db: Client, importId: string, days: number) => {
         `update ${T("imports")}
           set created_at = created_at - make_interval(days => $2),
               finished_at = finished_at - make_interval(days => $2),
+              plan_started_at = plan_started_at - make_interval(days => $2),
               checking_started_at = checking_started_at - make_interval(days => $2)
         where id = $1`,
         [importId, days],

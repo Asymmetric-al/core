@@ -26,7 +26,7 @@ test("a mistyped address on Core's own name answers 404 with the application's n
     const response = await page.goto(address);
     expect(response?.status(), address).toBe(404);
     expect(response?.request().redirectedFrom(), address).toBeNull();
-    await expect(page, address).toHaveTitle("Not Found | Give Hope");
+    await expect(page, address).toHaveTitle("Page not found");
     await expect(
       page.getByRole("main").getByRole("heading", { name: "Page not found" }),
       address,

@@ -123,6 +123,10 @@ export function formatCrmDate(value: string | null | undefined): string | null {
   return isValid(date) ? format(date, "MMM d, yyyy") : null;
 }
 
+export function crmMembersLabel(count: number) {
+  return count === 1 ? "1 member" : `${count} members`;
+}
+
 export function crmDateOrder(value: string): number {
   const moment = parseISO(value).getTime();
 

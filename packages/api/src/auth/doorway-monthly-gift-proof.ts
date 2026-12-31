@@ -22,7 +22,12 @@ import type {
   DoorwayProducer,
   DoorwayView,
 } from "./doorway-page";
-import { landingKey, linkOf, sharedOriginChanged } from "./doorway-password";
+import {
+  landingKey,
+  linkOf,
+  sharedOriginChanged,
+  signInLink,
+} from "./doorway-password";
 import { openWithLanding } from "./link-seal";
 import { signedInPerson } from "./signed-in-person";
 import type { SignedInPerson } from "./signed-in-person";
@@ -71,7 +76,7 @@ const signInView = (): DoorwayView => ({
   title: "Sign in to confirm your monthly gift",
   message:
     "This link is for the account it was sent to. Sign in with that account in this browser, then open the link in your email again.",
-  link: { href: `${appBasePath()}/login`, label: "Sign in" },
+  link: signInLink(),
 });
 
 const notRecipientView = (

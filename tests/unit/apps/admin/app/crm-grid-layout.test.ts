@@ -33,8 +33,19 @@ let diffCrmColumnVisibility: (
   defaults: Visibility,
 ) => Visibility;
 
+let applyCrmColumnToggle: (
+  current: Visibility,
+  next: Visibility,
+  defaults: Visibility,
+) => Visibility;
+
 beforeAll(async () => {
-  ({ resolveCrmGridLayout, crmGridLayoutColumns, diffCrmColumnVisibility } =
+  ({
+    resolveCrmGridLayout,
+    crmGridLayoutColumns,
+    diffCrmColumnVisibility,
+    applyCrmColumnToggle,
+  } =
     await import("../../../../../apps/admin/app/(app)/crm/use-crm-grid-layout"));
 });
 
@@ -201,120 +212,81 @@ describe("CRM grid layout", () => {
       diffCrmColumnVisibility({ tags: true, owner: false }, { tags: false }),
     ).toEqual({ tags: true, owner: false });
   });
+
+  it("preserves hidden overrides on a narrow width when toggling another column", () => {
+    const defaults = { tags: false, owner: false };
+    const current = { tags: true, owner: false };
+
+    const toggledOff = applyCrmColumnToggle(
+      current,
+      { tags: false, owner: false },
+      defaults,
+    );
+
+    expect(toggledOff).toEqual({ owner: false });
+
+    const roundTripped = applyCrmColumnToggle(
+      {},
+      { tags: true, owner: false },
+      defaults,
+    );
+
+    expect(roundTripped).toEqual({ tags: true });
+    expect(
+      applyCrmColumnToggle(
+        roundTripped,
+        { tags: false, owner: false },
+        defaults,
+      ),
+    ).toEqual({});
+  });
 });
 
-describe("CRM records column budget", () => {
-  /** The records panel at a 1440px viewport, measured in the browser. */
-  const DESKTOP_PANEL_WIDTH = 1172;
-  /** "monthly-donor" badge, gap and "+1" plus the cell's 12px padding. */
-  const TAGS_CONTENT_WIDTH = 146;
+describe("CRM party column budget", () => {
+  it.each([
+    "all",
+    "people",
+    "churches",
+    "organizations",
+    "households",
+  ] as const)(
+    "keeps identity, actions and sort visible in %s",
+    async (scope) => {
+      const { getCrmColumns, columnTiers } =
+        await import("../../../../../apps/admin/app/(app)/crm/columns");
 
-  it("puts record identity before tags at 1440px and brings tags back on wider panels", async () => {
-    const { getCrmColumns, CRM_COLUMN_TIERS, CRM_FILL_COLUMN_ID } =
-      await import("../../../../../apps/admin/app/(app)/crm/columns");
-
-    const recordColumns = crmGridLayoutColumns(
-      getCrmColumns({ onViewRecord: () => {} }),
-    );
-
-    const resolve = (width: number) =>
-      resolveCrmGridLayout({
-        width,
-        columns: recordColumns,
-        fillColumnId: CRM_FILL_COLUMN_ID,
-        tiers: CRM_COLUMN_TIERS,
-        overrides: {},
-        keepVisible: ["lastTouchAt"],
-      });
-
-    const desktop = resolve(DESKTOP_PANEL_WIDTH);
-
-    for (const id of [
-      "recordType",
-      "assignedMissionaryName",
-      "lastGiftAt",
-      "lastTouchAt",
-    ]) {
-      expect(desktop.columnVisibility[id]).not.toBe(false);
-    }
-
-    // Long organisation names ("Northfield Community Bank") stay readable;
-    // tags wait in View.
-    expect(desktop.columnSizing[CRM_FILL_COLUMN_ID]).toBeGreaterThanOrEqual(
-      300,
-    );
-    expect(desktop.columnVisibility.tags).toBe(false);
-
-    const wide = resolve(1500);
-    expect(wide.columnVisibility.tags).not.toBe(false);
-    const tags = recordColumns.find((column) => column.id === "tags");
-    expect(tags?.size).toBeGreaterThanOrEqual(TAGS_CONTENT_WIDTH);
-    expect(wide.columnSizing[CRM_FILL_COLUMN_ID]).toBeGreaterThanOrEqual(280);
-  });
-
-  it("offers only columns the records list fills, and names updated_at for what it is", async () => {
-    const { getCrmColumns, CRM_COLUMN_TIERS } =
-      await import("../../../../../apps/admin/app/(app)/crm/columns");
-
-    const recordColumns = getCrmColumns({ onViewRecord: () => {} });
-
-    const ids = recordColumns.map(
-      (column) =>
-        column.id ?? ("accessorKey" in column ? column.accessorKey : undefined),
-    );
-    // The list API always returns these as null.
-
-    expect(ids).not.toContain("fundsGivenToSummary");
-    expect(ids).not.toContain("nextTaskSummary");
-
-    for (const tier of CRM_COLUMN_TIERS) {
-      expect(Object.keys(tier)).not.toContain("fundsGivenToSummary");
-      expect(Object.keys(tier)).not.toContain("nextTaskSummary");
-    }
-
-    // The record's last update, not its last interaction; the id stays for
-    // saved sorts and links.
-    const updated = recordColumns.find(
-      (column) =>
-        "accessorKey" in column && column.accessorKey === "lastTouchAt",
-    );
-
-    expect(updated?.meta?.headerTitle).toBe("Updated");
-  });
-
-  it("keeps the row actions on screen at a 1024px window", async () => {
-    const { getCrmColumns, CRM_COLUMN_TIERS, CRM_FILL_COLUMN_ID } =
-      await import("../../../../../apps/admin/app/(app)/crm/columns");
-
-    const recordColumns = crmGridLayoutColumns(
-      getCrmColumns({ onViewRecord: () => {} }),
-    );
-
-    /** The records panel at 1024px with the sidebar open. */
-    const INTERMEDIATE_PANEL_WIDTH = 758;
-
-    const layout = resolveCrmGridLayout({
-      width: INTERMEDIATE_PANEL_WIDTH,
-      columns: recordColumns,
-      fillColumnId: CRM_FILL_COLUMN_ID,
-      tiers: CRM_COLUMN_TIERS,
-      overrides: {},
-      keepVisible: ["lastTouchAt"],
-    });
-
-    const visibleWidth = recordColumns
-      .filter((column) => layout.columnVisibility[column.id] !== false)
-      .reduce(
-        (sum, column) =>
-          sum +
-          (column.id === CRM_FILL_COLUMN_ID
-            ? (column.minSize ?? column.size)
-            : column.size),
-        0,
+      const fields = crmGridLayoutColumns(
+        getCrmColumns({ scope, onViewRecord: () => {} }),
       );
 
-    expect(visibleWidth).toBeLessThanOrEqual(INTERMEDIATE_PANEL_WIDTH);
-    expect(layout.columnVisibility.actions).not.toBe(false);
-    expect(layout.columnVisibility.lifetimeGiving).not.toBe(false);
-  });
+      const choices = columnTiers(scope);
+      expect(fields.map((item) => item.id)).not.toContain("lifetimeGiving");
+
+      for (const width of [580, 820, 1160, 1440]) {
+        const { columnVisibility, columnSizing } = resolveCrmGridLayout({
+          width,
+          columns: fields,
+          fillColumnId: "name",
+          tiers: choices,
+          keepVisible: ["createdAt"],
+          overrides: {},
+        });
+
+        for (const id of ["name", "actions", "createdAt"]) {
+          expect(columnVisibility[id]).not.toBe(false);
+        }
+
+        let used = 0;
+
+        for (const c of fields) {
+          if (columnVisibility[c.id] !== false) {
+            used += columnSizing[c.id] ?? c.size;
+          }
+        }
+
+        expect(used).toBeLessThanOrEqual(width);
+        expect(columnSizing.name).toBeGreaterThanOrEqual(254);
+      }
+    },
+  );
 });

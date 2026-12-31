@@ -1,5 +1,9 @@
 // @vitest-environment jsdom
-import type { Agent, AgentConnection } from "@asym/api/admin/agents/answers";
+import type {
+  Agent,
+  AgentConnection,
+  ProgramAddress,
+} from "@asym/api/admin/agents/answers";
 import {
   cleanup,
   fireEvent,
@@ -74,6 +78,8 @@ const PROGRAM: AgentConnection = {
   endCause: null,
 };
 
+const ADDRESS = "https://give.sample-mission.org/api/mcp";
+
 const made = z.looseObject({ agentId: z.uuid() });
 
 const sent = vi.fn<(path: string, body: unknown) => void>();
@@ -88,6 +94,7 @@ let connections: AgentConnection[] = [];
 let connectionFailure: number | null = null;
 let hasMore = false;
 let canConnect = true;
+let programAddress: ProgramAddress | null = null;
 let rightsToGive: string[] = [];
 let readable = true;
 
@@ -118,6 +125,7 @@ function answer(url: string, init?: RequestInit) {
 
   return Response.json({
     canConnect,
+    programAddress,
     rightsToGive,
     agents: path === "" ? agents : [OLD],
     next: path === "" && agents.length === 50 ? "stopped~1~2" : null,
@@ -178,6 +186,7 @@ beforeEach(() => {
   connectionFailure = null;
   hasMore = false;
   canConnect = true;
+  programAddress = { state: "live", address: ADDRESS };
   rightsToGive = ["accounting.view"];
   readable = true;
   reply = SAVED;
@@ -622,6 +631,69 @@ test("shows an agent's programs by their host first, and disconnects one or all 
   );
 });
 
+test("says which address to enter in a program, and copies it", async () => {
+  const writeText = vi.fn(async () => {});
+  vi.stubGlobal("navigator", { clipboard: { writeText } });
+  show();
+  await expect(screen.findByText(ADDRESS)).resolves.toBeTruthy();
+  fireEvent.click(button("Copy address"));
+  await expect(
+    screen.findByRole("button", { name: "Copied" }),
+  ).resolves.toBeTruthy();
+  expect(writeText).toHaveBeenCalledWith(ADDRESS);
+});
+
+test("doesn't call a new address copied when the one before it was", async () => {
+  vi.stubGlobal("navigator", {
+    clipboard: { writeText: vi.fn(async () => {}) },
+  });
+  const client = getQueryClient();
+  show(undefined, client);
+  fireEvent.click(await screen.findByRole("button", { name: "Copy address" }));
+  await screen.findByRole("button", { name: "Copied" });
+
+  const next = "https://new.example/api/mcp";
+  programAddress = { state: "live", address: next };
+  await client.invalidateQueries();
+  await expect(screen.findByText(next)).resolves.toBeTruthy();
+  expect(button("Copy address")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Copied" })).toBeNull();
+});
+
+test("asks the person to select the address when it can't be copied", async () => {
+  vi.stubGlobal("navigator", {
+    clipboard: { writeText: () => Promise.reject(new Error("denied")) },
+  });
+  show();
+  fireEvent.click(await screen.findByRole("button", { name: "Copy address" }));
+  await expect(
+    screen.findByText("Select the address and copy it yourself."),
+  ).resolves.toBeTruthy();
+});
+
+test("says what is missing while the organization has no website", async () => {
+  programAddress = { state: "none" };
+  show();
+  await expect(
+    screen.findByText("Programs need your own website address"),
+  ).resolves.toBeTruthy();
+  expect(
+    screen.getByRole("link", { name: "Go to Sites" }).getAttribute("href"),
+  ).toContain("/settings/sites");
+  expect(button("New agent")).toBeTruthy();
+});
+
+test("doesn't say that a website is missing when it couldn't be read", async () => {
+  programAddress = { state: "unread" };
+  show();
+  await expect(
+    screen.findByText("Core couldn’t read your website’s address"),
+  ).resolves.toBeTruthy();
+  expect(
+    screen.queryByText("Programs need your own website address"),
+  ).toBeNull();
+});
+
 test("marks partial history only when the server says it left connections out", async () => {
   connections = [
     PROGRAM,
@@ -748,6 +820,7 @@ test("says that Core's own command line has no address to go by", async () => {
 
 test("while connecting is off it makes no agent, and still stops what is there", async () => {
   canConnect = false;
+  programAddress = null;
   show();
   await expect(
     screen.findByText("Connecting programs is switched off"),

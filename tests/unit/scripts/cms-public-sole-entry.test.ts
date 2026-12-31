@@ -433,7 +433,45 @@ describe("one audience for ordinary website content", () => {
   const releaseField =
     'import { RELEASE_ID_HEADER } from "@asym/auth/request-headers";';
 
+  const chrome = "apps/donor/app/(public)/site-chrome.tsx";
+
+  const accountField =
+    'import { ACCOUNT_TENANT_HEADER } from "@asym/auth/request-headers";';
+
+  it("allows the proxy's account binding only in the frame for a donor address", () => {
+    const frame = `${request} ${accountField} values.get(ACCOUNT_TENANT_HEADER);`;
+
+    expect(
+      collectCmsPublicSoleEntryViolationsFromSources(
+        [chrome],
+        new Map([[chrome, frame]]),
+      ),
+    ).toEqual([]);
+  });
+
   it.each([
+    [page, `${request} ${accountField} values.get(ACCOUNT_TENANT_HEADER);`],
+    [chrome, `${request} values.get("x-asym-account-tenant");`],
+    [
+      chrome,
+      'import { readAccountTenantState } from "@asym/auth/request-headers";',
+    ],
+    [
+      chrome,
+      'import { donorRedirectSearch } from "@asym/auth/donor-account-zone";',
+    ],
+    [
+      page,
+      'import { donorAccountAddress } from "@asym/auth/donor-account-zone";',
+    ],
+    [
+      page,
+      'import { lookUpDonorAccountName } from "@asym/auth/donor-account-name";',
+    ],
+    [
+      chrome,
+      'import { readRequestOrganization } from "@/lib/auth/address-organization";',
+    ],
     [page, 'import h = require("next/headers");'],
     [page, 'import { QueryProvider } from "@asym/database/providers";'],
     [

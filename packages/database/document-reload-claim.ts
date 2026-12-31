@@ -201,7 +201,10 @@ export function pruneRefusedDocumentReloadClaims(
 /** Whether this document has begun its reload: one per document. */
 let reloadBegun = false;
 
-let leaving: { owedReload: DocumentReloadCause | null } | null = null;
+let leaving: {
+  readonly startsSession: boolean;
+  owedReload: DocumentReloadCause | null;
+} | null = null;
 
 /**
  * Reloads the document if this tab may (`claimDocumentReload`); `false`
@@ -219,7 +222,10 @@ export function requestDocumentReload(
     return true;
   }
 
-  if (leaving && readBrowserSessionSignal() === null) {
+  if (
+    leaving &&
+    (leaving.startsSession || readBrowserSessionSignal() === null)
+  ) {
     leaving.owedReload = cause;
 
     return true;
@@ -245,8 +251,15 @@ function forgetNavigation() {
   leaving = null;
 }
 
-export function leaveInsteadOfReloading(href: string): DocumentLeave {
-  const leave: NonNullable<typeof leaving> = { owedReload: null };
+export function leaveInsteadOfReloading(
+  href: string,
+  { startsSession = false, replace = false } = {},
+): DocumentLeave {
+  const leave: NonNullable<typeof leaving> = {
+    startsSession,
+    owedReload: null,
+  };
+
   leaving = leave;
   reloadBegun = false;
 
@@ -254,7 +267,7 @@ export function leaveInsteadOfReloading(href: string): DocumentLeave {
     go() {
       reloadBegun = true;
       window.addEventListener("pagehide", forgetNavigation, { once: true });
-      loadDocument(href);
+      loadDocument(href, { replace });
     },
     stay() {
       if (leaving === leave) {

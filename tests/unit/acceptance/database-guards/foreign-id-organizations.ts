@@ -429,6 +429,28 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
       operation_days: CHECK_IN_DAYS,
       kept_until: minutesFromNow(CHECK_IN_DAYS * 24 * 60),
     }),
+    "private.expense_program_versions": ({ rows, finance }) => ({
+      version: 1,
+      state: "on",
+      starts_on: "2026-01-01",
+      time_zone: "UTC",
+      currency: rows.get("private.field_account_default_currencies")?.currency,
+      currency_version: rows.get("private.field_account_default_currencies")
+        ?.version,
+      rules: JSON.stringify({
+        rules_version: 1,
+        required: [
+          "business_purpose",
+          "merchant",
+          "incurred_on",
+          "amount",
+          "currency",
+          "paid_by_claimant",
+        ],
+      }),
+      reviewer_assignment_id: finance.assignment,
+      recorded_by_assignment_id: finance.assignment,
+    }),
     "private.field_support_sources": ({ rows }) => ({
       target_kind: "fund",
       fund_id: rows.get("closed fund")?.id,
@@ -862,6 +884,16 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
       gate_id: "sweep_gate",
       evidence_reference: `${marker}/evidence`,
     }),
+    "public.imports_migration_held_reviews": ({ rows }) => ({
+      ...runEvidence,
+      import_id: rows.get("public.imports_migration_imports")?.id,
+      plan_revision: 1,
+      row_number: 1,
+      import_revision: 1,
+      decision: "leave_out",
+      outcome: "left_out",
+      actor_id: randomUUID(),
+    }),
     "public.imports_migration_held_rows": ({ rows }) => ({
       ...importStaging(rows),
       plan_revision: 1,
@@ -876,6 +908,7 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
     "public.imports_migration_import_steps": () => ({
       ...runEvidence,
       step: "draft_started",
+      actor_id: randomUUID(),
     }),
     "public.imports_migration_imports": () => ({
       ...runEvidence,
@@ -908,6 +941,34 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
       row_number: 1,
       column_number: 1,
       edit_kind: "fix",
+    }),
+    "public.imports_migration_remembered_activity": ({ rows }) => ({
+      ...runEvidence,
+      mapping_id: rows.get("public.imports_migration_remembered_mappings")?.id,
+      sequence: 1,
+      version: 1,
+      activity: "renamed",
+    }),
+    "public.imports_migration_remembered_mappings": ({ rows, marker }) => ({
+      ...runEvidence,
+      kind: "people_import",
+      headers: '["Name"]',
+      header_digest: createHash("sha256").update('["Name"]').digest(),
+      source_namespace_id: rows.get(
+        "public.imports_migration_source_namespaces",
+      )?.id,
+      mapping_name: marker,
+      deleted_at: null,
+    }),
+    "public.imports_migration_remembered_versions": ({ rows }) => ({
+      ...runEvidence,
+      import_id: rows.get("public.imports_migration_imports")?.id,
+      mapping_id: rows.get("public.imports_migration_remembered_mappings")?.id,
+      version: 1,
+      mapping_version: 1,
+      parent_version: null,
+      fields: '["name"]',
+      value_choice: null,
     }),
     "public.imports_migration_review_counts": ({ rows }) => ({
       ...importStaging(rows),
@@ -1348,6 +1409,7 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
     }),
     "public.protected_action_links": () => ({
       kind: "invitation",
+      status: "issued",
       selector: hexDigest().slice(0, 43),
       verifier_digest_version: 1,
     }),

@@ -1294,6 +1294,19 @@ export function describeConfirm(
 
       it("checks the file and agreed fields before starting and can stop", async () => {
         const { s, id } = await runner();
+
+        const labels = new Map([
+          ["first_name", "Given name"],
+          ["last_name", "Family name"],
+          ["email", "Contact address"],
+        ]);
+
+        s.offer(
+          PEOPLE_FIELDS.map((field) => ({
+            ...field,
+            label: labels.get(field.key) ?? field.label,
+          })),
+        );
         s.answers.mayEdit = (field) => field !== "email";
         await expect(pressConfirm(s, id, { planRevision: 2 })).resolves.toEqual(
           CHANGED,
@@ -1318,8 +1331,13 @@ export function describeConfirm(
           prepared: undefined,
           notWritten: [{ field: "email" }],
         });
+        expect(shown.columnModes).toMatchObject([
+          { label: "Given name", header: null, mayChoose: false },
+          { label: "Family name", header: null, mayChoose: false },
+          { label: "Contact address", header: null, mayChoose: false },
+        ]);
         expect(JSON.stringify(shown)).not.toMatch(
-          /people of may|Shoe size|First name|Reyes|Fresh2x|file.example.org/,
+          /people of may|Shoe size|First name|Last Name|Email|Reyes|Fresh2x|file.example.org/,
         );
 
         const press = {

@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 
+import { optionVariant } from "@asym/lib/import/cells";
 import { importProfiles } from "@asym/lib/import/profiles";
 import type { ImportPlanRow } from "@asym/lib/import/text";
 import { NonRetriableError } from "inngest";
@@ -10,8 +11,16 @@ import type { ActingWork, ImportJob, JobAuthority } from "./acting-person";
 import type { ActivationRegistry } from "./activation-registry";
 import { risksRestriction } from "./column-labels";
 import {
+  chosenModes,
+  columnsToRead,
+  columnsToWrite,
+  replacedFields,
+  withModes,
+} from "./column-modes";
+import {
   columnUseOf,
   hasAddress,
+  hasEmail,
   restrictionFor,
   restrictionKeys,
   unclearFlags,
@@ -37,7 +46,13 @@ import type {
   RecordVersion,
   ValidationAnswer,
 } from "./import-owners";
-import { openPlanChunk, readPlanJob, stopPlan } from "./import-plan-records";
+import {
+  effectsToMatch,
+  openPlanChunk,
+  readPlanJob,
+  sourceIdOf,
+  stopPlan,
+} from "./import-plan-records";
 import type {
   ChunkRow,
   FileRow,
@@ -120,6 +135,7 @@ const validationAnswers = z.array(
           z.object({
             field: z.string(),
             kept: z.literal(false),
+            replaces: z.literal(true).optional(),
             result: z.string(),
           }),
         ]),
@@ -211,8 +227,29 @@ const inOrder = <Answer>(
   );
 };
 
-const valuesOf = ({ effects }: ChunkRow) =>
+const valuesOf = (effects: ChunkRow["effects"]) =>
   effects.map(({ column: _, ...value }) => value);
+
+const replacesAsAsked = (
+  { values, replace = [] }: PersonToValidate,
+  answer: ValidationAnswer,
+) =>
+  answer.outcome === "refused" ||
+  answer.changes.every((change) => {
+    if (change.kept || change.replaces === undefined) {
+      return true;
+    }
+
+    const isSame = ({ field }: { readonly field: string }) =>
+      field === change.field;
+
+    return (
+      replace.includes(change.field) &&
+      answer.changes.filter(isSame).length === 1 &&
+      values.filter((each) => isSame(each) && each.value.trim() !== "")
+        .length === 1
+    );
+  });
 
 interface ChunkToGroup {
   readonly source: PlanSource;
@@ -236,8 +273,8 @@ async function groupRows(
     source: namespace,
     people: rows.map((staged) => ({
       row: staged.row,
-      sourceId: staged.source_id ?? undefined,
-      values: valuesOf(staged),
+      sourceId: sourceIdOf(staged),
+      values: valuesOf(effectsToMatch(staged)),
     })),
   });
 
@@ -276,8 +313,8 @@ async function groupRows(
 
   const validated = async (
     people: readonly PersonToValidate[],
-  ): Promise<ReadonlyMap<number, ValidationAnswer>> =>
-    inOrder(
+  ): Promise<ReadonlyMap<number, ValidationAnswer>> => {
+    const checked = inOrder(
       people,
       people.length === 0
         ? []
@@ -286,14 +323,27 @@ async function groupRows(
           ),
     );
 
+    for (const person of people) {
+      const answer = checked.get(person.row);
+
+      if (answer !== undefined && !replacesAsAsked(person, answer)) {
+        throw new Error("unexpected_failure");
+      }
+    }
+
+    return checked;
+  };
+
   const idFields = free.some(({ match }) => hasBoundId(match))
     ? sourceFields(await owners.peopleFields(question.actingPerson))
     : [];
 
   const mailboxMatchOf = (
+    { effects }: ChunkRow,
     match: MatchAnswer,
   ): Pick<PersonToValidate, "emailMatch"> =>
-    "by" in match && match.by === "source_id"
+    ("by" in match && match.by === "source_id") ||
+    !hasEmail(source.use, effects)
       ? {}
       : {
           emailMatch: {
@@ -309,9 +359,9 @@ async function groupRows(
         ? [
             {
               row: staged.row,
-              values: valuesOf(staged),
+              values: valuesOf(staged.effects),
               separateFrom: fittedBy(match).map(({ id }) => id),
-              ...mailboxMatchOf(match),
+              ...mailboxMatchOf(staged, match),
             },
           ]
         : [],
@@ -320,10 +370,12 @@ async function groupRows(
 
   await keep();
 
+  const { replace = [] } = source.use;
+
   const candidates = free.map(({ staged, match }) => ({
     staged,
     records: fittedBy(match),
-    emailMatch: mailboxMatchOf(match),
+    emailMatch: mailboxMatchOf(staged, match),
   }));
 
   const validations = new Map<
@@ -340,8 +392,9 @@ async function groupRows(
         : [
             {
               row: staged.row,
-              values: valuesOf(staged),
+              values: valuesOf(staged.effects),
               record,
+              ...(replace.length > 0 && { replace }),
               ...emailMatch,
             },
           ];
@@ -527,11 +580,21 @@ async function stageFile(
     }
   }
 
-  const use = columnUseOf(source.mapping.columns, catalog.fields);
+  const { fields } = catalog;
+  const columns = withModes(source.mapping.columns, source.column_modes ?? []);
+  const modes = chosenModes(columns, fields);
+  const replace = replacedFields(columns, fields);
+  const written = columnUseOf(columnsToWrite(columns, fields), fields);
 
-  if (use === undefined) {
+  if (written === undefined) {
     return { stopped: "address_source_needed" };
   }
+
+  const use = { ...written, ...(replace.length > 0 && { replace }) };
+
+  const ignored = new Set(
+    modes.flatMap(({ column, mode }) => (mode === "ignore" ? [column] : [])),
+  );
 
   const file = await openCleanFile(owners, held, catalog.fields, keep);
 
@@ -557,7 +620,14 @@ async function stageFile(
   const planned = await planFile(
     file,
     source.mapping,
-    reviewOf(source.mapping, catalog),
+    reviewOf(
+      {
+        version: source.mapping.version,
+        columns: columnsToRead(columns, fields),
+      },
+      catalog,
+      source.option_choices,
+    ),
     original ? () => readEdits(work, records, keep) : undefined,
     replacement,
   );
@@ -582,7 +652,7 @@ async function stageFile(
   const opened = await usable(
     work,
     await records.open(
-      storedPlan(plan, source.decisions_from, use, planned.hasEdits),
+      storedPlan(plan, source.decisions_from, use, modes, planned.hasEdits),
     ),
   );
 
@@ -595,25 +665,49 @@ async function stageFile(
   }
 
   const idIn = (
-    { effects }: ImportPlanRow,
+    effects: ImportPlanRow["effects"],
     wanted: "household_id" | "source_id",
   ) => {
     const keys = new Set(
-      use.fields.flatMap(({ key, kind }) => (kind === wanted ? [key] : [])),
+      fields.flatMap(({ key, kind }) => (kind === wanted ? [key] : [])),
     );
 
     return effects.find(({ field }) => keys.has(field))?.value.trim();
   };
 
+  const optionFields = new Set(
+    use.fields.flatMap(({ key, kind }) => (kind === "option" ? [key] : [])),
+  );
+
   const fileRow = (content: ImportPlanRow): FileRow => {
-    const householdId = idIn(content, "household_id");
+    const effects = content.effects.filter(
+      ({ column }) => !ignored.has(column),
+    );
+
+    const matching = content.effects.filter(({ column }) =>
+      ignored.has(column),
+    );
+
+    const householdId = idIn(effects, "household_id");
+
+    const groups = (content.file_cells ?? content.cells ?? []).flatMap(
+      ({ column, field, value }) =>
+        field !== null && optionFields.has(field)
+          ? [[column, digestOf(optionVariant(value))] as const]
+          : [],
+    );
 
     return {
-      content,
+      content: { ...content, effects },
+      matching:
+        matching.length === 0
+          ? undefined
+          : { sourceId: idIn(matching, "source_id"), effects: matching },
+      ...(groups.length > 0 && { optionGroups: Object.fromEntries(groups) }),
       contentKey: contentKey(content, use),
-      fromAddressService: bringsServiceAddress(use, content.effects),
-      restrictions: restrictionsOf(use, content.effects),
-      sourceId: idIn(content, "source_id"),
+      fromAddressService: bringsServiceAddress(use, effects),
+      restrictions: restrictionsOf(use, effects),
+      sourceId: idIn(effects, "source_id"),
       householdKey:
         householdId === undefined ? undefined : digestOf(householdId),
     };
@@ -810,7 +904,7 @@ export function createImportPlanJob({
             return endedPart(chunk, actingPerson);
           }
 
-          const named = chunk.rows.some(({ source_id: id }) => id !== null)
+          const named = chunk.rows.some((row) => sourceIdOf(row) !== undefined)
             ? await usable(work, await records.readSources())
             : { source: undefined };
 

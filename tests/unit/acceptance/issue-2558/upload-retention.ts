@@ -318,9 +318,16 @@ export function describeUploadRetention(db: Client) {
         await clock(-1);
         expect((await answer(world.A, id)).answer).toBeNull();
         await clock(1);
-        const retention = unfinished ? "unfinished_upload" : "import_file";
+
+        const retention = {
+          unfinished: "unfinished_upload",
+          draft: "import_draft",
+          confirmed: "import_file",
+          detached: "import_file",
+        } as const;
+
         expect(await answer(world.A, id)).toEqual({
-          artifact_class: retention,
+          artifact_class: retention[kind],
           answer: "would_delete",
         });
 
@@ -338,14 +345,12 @@ export function describeUploadRetention(db: Client) {
             [world.A, id],
           );
 
-          expect(rows).toEqual([
-            { needed_classes: ["import_draft", "import_file"] },
-          ]);
+          expect(rows).toEqual([{ needed_classes: ["import_draft"] }]);
 
           return;
         }
 
-        await sweeps.startDeleting(retention);
+        await sweeps.startDeleting(retention[kind]);
         await sweeps.sweep();
         expect(
           (await runsOf(db, world.A)).at(-1)?.failed_count,

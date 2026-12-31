@@ -5,6 +5,7 @@ import {
   hideLongNumbers,
   holdsIdentifier,
 } from "@asym/lib/import/cells";
+import type { OptionColumn } from "@asym/lib/import/cells";
 import { checkImportFile, importProfiles } from "@asym/lib/import/profiles";
 import type {
   ImportFileAccepted,
@@ -884,8 +885,19 @@ export const reviewOf = (
     readonly columns: ImportStagedPlanReview["mapping"]["columns"];
   },
   catalog: PeopleFieldCatalog,
+  options: readonly Omit<OptionColumn, "optionIds">[] = [],
 ): ImportStagedPlanReview => ({
   includeFileCells: true,
+  optionColumns: options.map((option) => {
+    const field = catalog.fields.find(
+      ({ key, kind }) => key === option.field && kind === "option",
+    );
+
+    return {
+      ...option,
+      optionIds: field?.options?.choices.map(({ id }) => id) ?? [],
+    };
+  }),
   mapping: {
     version: `${version}`,
     columns: columns.map(({ column, field, rules }) => ({

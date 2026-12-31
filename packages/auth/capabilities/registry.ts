@@ -141,6 +141,40 @@ export const CAPABILITY_REGISTRY = deepFreeze({
     domain: "field_accounts",
     source: "code",
   },
+  "expenses.manage_program": {
+    label: "Set up expenses",
+    description:
+      "Open a legal entity’s expense setup and work on it. Turning it on, naming its reviewer and turning it off each need their own permission.",
+    domain: "expenses",
+    source: "code",
+  },
+  "expenses.activate_program": {
+    label: "Turn on expenses",
+    description:
+      "Turn on a legal entity’s Expense Program, or put a changed setup into effect.",
+    domain: "expenses",
+    source: "code",
+  },
+  "expenses.assign_reviewer": {
+    label: "Choose the expense reviewer",
+    description: "Choose who reviews a legal entity’s expenses.",
+    domain: "expenses",
+    source: "code",
+  },
+  "expenses.cancel_program": {
+    label: "Turn off expenses",
+    description:
+      "Turn off a legal entity’s Expense Program, or drop a start that is still to come.",
+    domain: "expenses",
+    source: "code",
+  },
+  "expenses.review": {
+    label: "Review expenses",
+    description:
+      "Be named as the reviewer of a legal entity’s expenses. Nobody can decide about an expense yet.",
+    domain: "expenses",
+    source: "code",
+  },
   "crm.gift_history.manage_view_defaults": {
     label: "Manage gift history view defaults",
     description: "Set the tenant-wide default gift history views.",

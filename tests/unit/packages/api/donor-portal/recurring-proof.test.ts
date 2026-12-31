@@ -40,8 +40,10 @@ const ISSUED = {
 const SENDER = {
   apiKey: "re_fixture",
   fromEmail: "care@a.example.test",
-  fromName: "Give Hope",
+  fromName: "Give Hope Care",
   replyTo: null,
+  id: "sender",
+  organization: "Give Hope",
 };
 
 function setup(overrides: Partial<ProofDependencies> = {}) {
@@ -155,7 +157,7 @@ describe("AL-3339 ISM-29: the monthly gift proof request", () => {
         .update(token ?? "", "utf-8")
         .digest(),
     );
-    expect(mail?.subject).toBe("Confirm your monthly gift");
+    expect(mail?.subject).toBe("Confirm your monthly gift to Give Hope");
     expect(`${mail?.text}${mail?.html}`).not.toContain("@");
     expect(mail?.text).toContain("30 minutes");
   });

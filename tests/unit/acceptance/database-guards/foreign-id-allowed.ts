@@ -222,6 +222,9 @@ const UNREACHED_BY_REASON: [string, string[]][] = [
   [
     "Works on the values it is given and reads no table",
     [
+      "authz.crm_search_fold(text)",
+      "authz.crm_search_name_keys(text)",
+      "authz.crm_search_pairs(text)",
       "authz.ministry_update_asset_ids(text, jsonb)",
       "authz.search_matches(text, text, text)",
       "authz.search_term(text)",
@@ -516,6 +519,17 @@ const UNREACHED_BY_REASON: [string, string[]][] = [
     "Refused after finding the caller's policy: the sent revision is not current",
     [
       "public.set_contribution_approval_policy(text, text[], text[], text, boolean, bigint, text)",
+    ],
+  ],
+  [
+    "Refused after finding the caller's gift: the sent version of its effect is not current",
+    [
+      "public.apply_reviewed_gift_item(uuid, uuid, text, jsonb, integer, text, boolean, text)",
+      "public.decide_reviewed_gift_change(uuid, text, text, boolean, text)",
+      "public.request_reviewed_gift_change(uuid, uuid, text, jsonb, integer, text, boolean, text)",
+      "tenant_guard.apply_reviewed_gift_item(uuid, uuid, uuid, text, jsonb, integer, text, boolean, text)",
+      "tenant_guard.decide_reviewed_gift_change(uuid, uuid, text, text, boolean, text)",
+      "tenant_guard.request_reviewed_gift_change(uuid, uuid, uuid, text, jsonb, integer, text, boolean, text)",
     ],
   ],
   [

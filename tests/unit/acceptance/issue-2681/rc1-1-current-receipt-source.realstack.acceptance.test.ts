@@ -20,6 +20,7 @@ import {
   storeEvent,
   worker,
 } from "./wp8a-rest2a-harness";
+import { beforeOnlinePaymentLimit } from "./gift-payment-migration";
 import type { Line, Side } from "./wp8a-rest2a-harness";
 import {
   readCommand,
@@ -490,11 +491,13 @@ describe.skipIf(!ADMIN_URL)("RC1-1 current receipt source facts", () => {
 
         await allowDirectCorrection(f);
 
-        const increase = await asCaller(
-          db,
-          f.admin,
-          "select public.correct_posted_gift($1,0,$2,'amount_correction',$3,'Correct posted amount',true) r",
-          [f.gift, randomUUID(), { amountCents: 300 }],
+        const increase = await beforeOnlinePaymentLimit(db, () =>
+          asCaller(
+            db,
+            f.admin,
+            "select public.correct_posted_gift($1,0,$2,'amount_correction',$3,'Correct posted amount',true) r",
+            [f.gift, randomUUID(), { amountCents: 300 }],
+          ),
         );
 
         expect(increase.rows).toMatchObject([{ r: { status: "applied" } }]);

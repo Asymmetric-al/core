@@ -179,7 +179,7 @@ describe("AL-2898: the server's reads for an agent", () => {
         handler !== "accounting.month.change" && database.error === null,
     ),
   )(
-    "answers $handler, $outcome, as a person's page is answered",
+    "answers $handler, $outcome, as a person's page is answered, without the names",
     async ({ handler, database, status, body }) => {
       answers(ADMITTED, says(database.data));
 
@@ -187,7 +187,11 @@ describe("AL-2898: the server's reads for an agent", () => {
         ? readReportForAgent(REQUEST, {})
         : readReportGapsForAgent(REQUEST, { lastMonth: MONTH }));
 
-      const page = readRow(JSON.parse(body));
+      const page = readRow(
+        JSON.parse(body, (field, value: unknown) =>
+          field === "name" ? undefined : value,
+        ),
+      );
 
       const expected = new Map<number, unknown>([
         [200, { outcome: "answered", answer: page }],
@@ -323,7 +327,7 @@ describe("AL-2898: the server's reads for an agent", () => {
   it.each<
     [
       name: string,
-      entry: { answer: z.ZodType },
+      entry: { agents: { answer: z.ZodType } },
       read: () => Promise<{ outcome: string }>,
     ]
   >([
@@ -343,7 +347,7 @@ describe("AL-2898: the server's reads for an agent", () => {
       answers(ADMITTED, says(recorded?.database.data));
       await expect(read()).resolves.toMatchObject({ outcome: "answered" });
 
-      vi.spyOn(entry.answer, "safeParse").mockReturnValue({
+      vi.spyOn(entry.agents.answer, "safeParse").mockReturnValue({
         success: false,
         error: new z.ZodError(
           Array.from({ length: 11 }, (_each, line) => ({
@@ -486,7 +490,7 @@ describe("AL-2898: the server's reads for an agent", () => {
     });
   });
 
-  it("is imported only by the OAuth paths and the clean-up, and no package exports it", () => {
+  it("is imported only by the OAuth paths, the endpoint and the clean-up, and no package exports it", () => {
     const found = execFileSync(
       "git",
       [
@@ -506,6 +510,8 @@ describe("AL-2898: the server's reads for an agent", () => {
       .filter((file) => !file.startsWith("packages/database/"));
 
     expect(found).toEqual([
+      "packages/api/src/agent-endpoint/mcp.ts",
+      "packages/api/src/agent-endpoint/tools.ts",
       "packages/api/src/agents/database.ts",
       "packages/api/src/oauth/answers.ts",
       "packages/api/src/oauth/revoke.ts",
