@@ -1248,8 +1248,6 @@ function CurrentImport({
     }
   }, [answered, onAnswered]);
 
-  const kept = useKeptStep(found.data?.view, earlier?.draft);
-
   const saves = useChoiceSaves({
     importId,
     earlier,
@@ -1259,6 +1257,7 @@ function CurrentImport({
     onRowAccess: onAccess,
   });
 
+  const kept = useKeptStep(found.data?.view, earlier?.draft, saves.running);
   const { onRowAccess } = saves;
   const refused = isWithdrawn(found.error);
   const isUsed = kept !== null || (refused && !isSignedOut(found.error));

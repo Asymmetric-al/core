@@ -17,6 +17,7 @@ import { sourceOf } from "./source-question";
 import type { Prepared } from "./step-props";
 import { useImportChange } from "./use-import-change";
 
+import { isUnknownOutcome } from "@/features/mission-control/route-answer";
 import { runDetached } from "@/lib/detached";
 
 const ABOUT_THE_CHOICE: ReadonlySet<string | undefined> = new Set([
@@ -39,6 +40,7 @@ export type ChoiceStep = (typeof CHOICE_STEPS)[number];
 export interface ChoiceSave {
   readonly step: ChoiceStep;
   readonly act: symbol;
+  readonly sent: SentChoices;
   readonly isRefused: boolean;
   readonly same: string;
   readonly carryOut: (edit: Edit) => Promise<SavedAnswer>;
@@ -63,6 +65,7 @@ export function rowSaves({ row, keepReset }: KeptStep): readonly ChoiceSave[] {
     {
       step: "file",
       act: own.act,
+      sent: { row: own, columns: new Map() },
       isRefused: own.refused !== undefined,
       same: `pick/${JSON.stringify([own.fit, picked])}`,
       carryOut: async (edit) => await saveRowPick(edit, picked),
@@ -172,6 +175,7 @@ export function columnsSaves(
       return {
         step: "columns",
         act,
+        sent,
         isRefused,
         same: `choices/${JSON.stringify([columns.key, choices, source?.answer, address?.answer])}`,
         carryOut: async (edit) =>
@@ -294,6 +298,7 @@ export function useChoiceSaves({
   const isLeft = useRef(false);
   const offered = useRef<Offered>(null);
   const [access] = useState(() => new AbortController());
+  const [running, setRunning] = useState<SentChoices>();
   const [asks, setAsks] = useState(false);
   const [hasSaved, setHasSaved] = useState(false);
 
@@ -349,6 +354,7 @@ export function useChoiceSaves({
   ): Promise<void> => {
     let revision = expectedRevision;
     let next: ChoiceSave | undefined;
+    setRunning(save.sent);
 
     try {
       const answer = await mutateAsync({
@@ -388,10 +394,15 @@ export function useChoiceSaves({
       }
 
       setHasSaved(false);
+
+      if (isUnknownOutcome(error) && !isLeft.current) {
+        runDetached(refresh());
+      }
     }
 
     if (next === undefined) {
       sending.current = null;
+      setRunning(undefined);
 
       return;
     }
@@ -401,6 +412,7 @@ export function useChoiceSaves({
 
   return {
     refusals,
+    running,
     isSaving: isPending,
     hasSaved,
     onRowAccess: endWithAccess,
