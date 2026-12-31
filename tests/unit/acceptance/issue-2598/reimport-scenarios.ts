@@ -17,6 +17,7 @@ import {
 import type { Stage, World } from "../issue-2557/harness";
 import { recoverImport } from "../issue-2557/job-scenarios";
 import type { boundSources } from "../issue-2569/people";
+import { giveLevel, listHeld } from "../issue-2579/held-review";
 import { ANA, ARCHIVED, BEN, DORA, importsAgain } from "./importing-again";
 import type { ImportingAgain } from "./importing-again";
 
@@ -738,6 +739,35 @@ export function describeReimport(
       expect(file.isArchived(ana)).toBe(true);
       expect(file.portsFor(ana)).toEqual([]);
       expect(s.people.size).toBe(2);
+    });
+
+    test("offers no value for a held row whose person is archived", async () => {
+      const [ana = ""] = await file.importedBefore([ANA]);
+      s.crm.archive(ana, "import_reversal");
+      s.answers.staff = (id) => id === ana;
+
+      const { id } = await file.plan([{ ...ANA, employer: "North" }, BEN]);
+
+      await expect(file.groupsOf(id)).resolves.toMatchObject({
+        held: 1,
+        needs_decision: 0,
+      });
+      await file.run(id);
+
+      s.answers.staff = undefined;
+      giveLevel(s);
+
+      await expect(listHeld(s, id)).resolves.toMatchObject({
+        rows: [{ row: 2, changes: [] }],
+      });
+      expect(file.isArchived(ana)).toBe(true);
+      expect(file.portsFor(ana)).toEqual([]);
+
+      s.crm.archived.delete(ana);
+
+      await expect(listHeld(s, id)).resolves.toMatchObject({
+        rows: [{ row: 2, changes: [{ result: "North" }] }],
+      });
     });
 
     test("restores one person for two rows with two source IDs", async () => {

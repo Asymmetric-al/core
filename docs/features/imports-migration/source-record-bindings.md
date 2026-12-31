@@ -256,11 +256,11 @@ as a new person" is not offered. Each new check asks again. Both ports belong to
 of People, and the real owner must pass their part of `describePersonContract`.
 
 - **Who can be restored** (`restorableAmong`). The check asks about every person whom a
-  source ID names alone. The owner answers with the person's revision only if an import
+  source ID names. The owner answers with the person's revision only if an import
   reversal archived them, they still exist and the acting person may restore them. For
   everybody else the answer is `null`, also for a person whom somebody archived by hand.
-  This answer counts, whatever `revisionsOf` says about an archived person. The revision
-  is the one that `validate` and `restorePerson` compare.
+  Where the ID names nobody else, this answer counts, whatever `revisionsOf` says about an
+  archived person. The revision is the one that `validate` and `restorePerson` compare.
 - **What the row would fill in** (`validate`). For such a person the question carries
   `restores: true`. The owner then answers as if the person were in Asym already. Without
   the mark an archived person gets nothing.
@@ -272,7 +272,9 @@ of People, and the real owner must pass their part of `describePersonContract`.
 - The rules above for `identity`, the right of the acting person and the organization hold
   for both ports.
 
-A reversal of the later import archives the person again if nothing else has changed.
+A held row restores nobody. While its person is archived, the reviewer sees no value to
+fill in. A reversal of the later import archives a restored person again if nothing else
+has changed.
 
 ## Source IDs the first importer saved
 

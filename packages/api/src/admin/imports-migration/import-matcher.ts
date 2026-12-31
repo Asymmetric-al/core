@@ -276,23 +276,17 @@ export function createImportMatcher({
 
     const { tenantId } = actingPerson;
 
+    const named = [...new Set([...bound.values()].flat())];
+
     const [versions, restorable] = await Promise.all([
       answeredVersions(
-        [...new Set([...bound.values()].flat())],
+        named,
         async (recordIds) => await owners.revisionsOf({ tenantId, recordIds }),
       ),
       answeredVersions(
-        [
-          ...new Set(
-            [...bound.values()].flatMap((ids) => onlyPerson(ids) ?? []),
-          ),
-        ],
-        async (alone) =>
-          await owners.restorableAmong({
-            actingPerson,
-            importId,
-            people: alone,
-          }),
+        named,
+        async (ids) =>
+          await owners.restorableAmong({ actingPerson, importId, people: ids }),
       ),
     ]);
 
