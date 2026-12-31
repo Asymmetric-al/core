@@ -18,9 +18,9 @@ import {
 
 import type { Staff } from "./wp8a-rest2a-harness";
 
-export const MIGRATION = "20270357366770_al705_fee_choice.sql";
+export const MIGRATION = "20270357366783_al705_fee_choice.sql";
 
-export const NEXT_MIGRATION = "20270357366771_al695_missionary_words.sql";
+export const NEXT_MIGRATION = "20270357366784_al695_missionary_words.sql";
 
 export const DEFAULT = { choice: "optional_opt_out", rate_bps: 290 };
 

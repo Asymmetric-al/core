@@ -1194,7 +1194,7 @@ describe.skipIf(!ADMIN_URL)(
       const down = sqlOf(`rollback_${MISSIONARY_MIGRATION}`);
 
       const withoutStatements = sqlOf(
-        "rollback_20270357366771_al695_missionary_words.sql",
+        "rollback_20270357366784_al695_missionary_words.sql",
       );
 
       const definitions = async () =>

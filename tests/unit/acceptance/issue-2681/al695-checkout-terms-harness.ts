@@ -21,7 +21,7 @@ import type { Side } from "./wp8a-rest2a-harness";
 export const MIGRATION = "20270356810000_al695_checkout_terms.sql";
 
 export const LATER_MIGRATIONS = [
-  "20270357366771_al695_missionary_words.sql",
+  "20270357366784_al695_missionary_words.sql",
   "20270357360300_al694_new_gift_targets.sql",
 ];
 

@@ -58,7 +58,7 @@
 -- Recovery. A second run stops at CREATE TABLE (42P07) and changes nothing.
 -- This file has committed when this read-only check is true:
 --   SELECT to_regclass('public.tenant_fee_cover_config') IS NOT NULL;
--- Down: rollback_20270357366770_al705_fee_choice.sql, which refuses while an
+-- Down: rollback_20270357366783_al705_fee_choice.sql, which refuses while an
 -- organization has saved a choice.
 
 BEGIN;

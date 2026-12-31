@@ -21,7 +21,7 @@ import {
 } from "./wp8a-rest2a-harness";
 import type { Side, Staff } from "./wp8a-rest2a-harness";
 
-export const MIGRATION = "20270357366771_al695_missionary_words.sql";
+export const MIGRATION = "20270357366784_al695_missionary_words.sql";
 
 export const STATEMENT =
   "Your gift supports the ministry of the missionary you chose.\nOur organization is responsible for how all gifts are used.";

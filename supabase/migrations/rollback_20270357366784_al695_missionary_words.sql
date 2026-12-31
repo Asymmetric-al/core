@@ -1,313 +1,27 @@
--- AL-695, Phase 13 PRD section D rule 6: what a donor reads before giving
--- toward a missionary. The organization writes it, one statement for each legal
--- entity, and the gift keeps exactly those words. It extends the words of Funds
--- of 20270356810000.
---
--- 1. private.missionary_gift_statements holds every saved version, appended.
---    The newest one is shown; a statement that was cleared is a version without
---    text. No older place keeps versions that a gift can point to: the audit
---    log is not read by commands, and a column on legal_entities would lose the
---    text a donor saw.
--- 2. private.checkout_line_terms(tenant, lines, compared) is the one place that
---    says which words each line has. For a missionary, and for a Fund that stands
---    for one, it is the statement of the target's legal entity. Otherwise
---    private.checkout_fund_terms answers as before.
---    It gives no statement that names a withheld worker (3).
--- 3. private.names_withheld_worker(tenant, text) answers one question: does this
---    text have the name of a worker who is withheld now? It compares as the
---    check of a Fund's public note does (private.refuse_worker_name_in_fund).
---    private.texts_naming_withheld_worker answers it for many texts at once.
---    Saving a statement asks it, and so does every reader, because a worker can
---    be withheld after the text was saved. While a statement names one, checkout
---    is as without a statement, and it has the same words again once the worker
---    is free. The words that a gift kept stay on the gift, as evidence of what
---    its donor read. Accounting shows them to nobody for as long as they name
---    somebody: tenant_guard.read_accounting_donor_terms leaves them out and says
---    so in words_kept_back. Finance can decide on them all the same, or their
---    month could never be closed; the reason that Finance gives is the record.
---    A reason can quote such words, or have been saved before the worker was
---    withheld. The reader leaves it out in the same way, with reason_kept_back,
---    and the decision still counts.
---    words_state stays removed for them, because the running release refuses
---    the whole answer when it has a state that it does not know.
--- 4. The statement holds for every missionary alike. Text, reference and
---    digest are the same whoever the gift is for: the reference names the legal
---    entity and the version, and the answer to checkout has "missionary": true
---    where the words of a Fund have its ID and name. So checkout shows it once,
---    with the places of the lines it belongs to, counted from 1.
--- 5. The browser sends the digest and these places back under the word missionary
---    in p_contact.shown_terms, beside the fund IDs. private.shown_line_digest says
---    which digest a line has there. The intake commands compare line by line:
---    another digest, or one for a line that has no such words now, is refused with
---    terms_changed (22023) and the words of now as detail. A line without a digest
---    is not_captured. Neither command counts shown_terms when it decides whether
---    a request is a repeat. What was compared is what is written:
---    private.with_shown_terms finds the words of a line by that digest, without
---    asking for names again, and refuses with terms_changed if they are others by
---    then. So a worker who is withheld between the check and the lines takes no
---    words from the gift, and none is saved with fewer than its donor confirmed.
--- 6. private.donor_terms_at_posting still takes a Fund's own words from the
---    line when the Fund has become a missionary's since, because a note may
---    name the person. The statement names nobody and stays.
--- 7. tenant_guard.set_missionary_gift_statement and its public wrapper
---    (payments.manage_account) save it. The command copies
---    tenant_guard.set_legal_entity_tax_time_zone: fresh staff proof, a reason, a
---    command log and an audit row. That row has the versions and a digest of the
---    text and of the reason, and neither text, so that no record outside the
---    table repeats a name that may have to be withheld later. The command takes
---    the version that staff saw, 0 for none, and a differing one is refused (40001
---    missionary_statement_changed). The same words again make no new version.
---    A text with nothing that anybody can see clears the statement
---    (private.normalize_safety_text). One with a withheld name is refused (23514
---    missionary_statement_names_person) without saying whose.
---    Links and formatting are not recognized anywhere: the text is shown as
---    plain characters. Control and direction signs are refused, because the
---    donor app shows no text that has one.
---
--- Replaced in place, with signature, owner, security and grants as they were:
--- public.checkout_shown_terms, private.checkout_terms_for, private.shown_terms_changed,
--- private.with_shown_terms, private.donor_terms_at_posting,
--- tenant_guard.begin_line_gift, tenant_guard.begin_recurring_gift and
--- tenant_guard.list_payment_legal_entities, which answers the statement, its
--- version and whether donors are not shown it because of a name.
---
--- Edited in place, in three spots and only when the text is the expected one:
--- tenant_guard.read_accounting_donor_terms (3). Another change of it, before or
--- after this file, stays. The other accounting functions stay:
--- private.accounting_line_terms already reads the words of a gift toward a
--- missionary from the line.
---
--- The running release. Its server reads a list of words that names a fund in
--- each entry. A list with a statement is no such list, so its checkout shows no
--- words for such a gift. A new page that reaches it sends the statement beside
--- that list, in a field that this server doesn't read, so the words of Funds are
--- kept and the line of the missionary is not_captured.
---
--- Two at once. Both intake commands take the legal entity FOR KEY SHARE before
--- they check the words, and the command that saves a statement takes it FOR
--- UPDATE. The later key check of each gift takes the same lock. A worker who is
--- withheld takes no lock that the intake holds, see 5.
---
--- Locks: the foreign keys take SHARE ROW EXCLUSIVE on public.tenants and
--- public.legal_entities while the empty table is created. No row is read or
--- written. lock_timeout = '5s' stops rather than queue behind traffic.
---
--- Recovery. A second run stops at CREATE TABLE (42P07) and changes nothing.
--- This file has committed when this read-only check is true:
---   SELECT to_regclass('private.missionary_gift_statements') IS NOT NULL;
--- Down: rollback_20270357366771_al695_missionary_words.sql, which refuses once
--- a statement was saved. To show nothing again, staff clear the field.
+-- Rollback of 20270357366784_al695_missionary_words.sql (AL-695).
+-- It refuses once a statement was saved, also when it was cleared since: gifts
+-- name its version, and the version must stay readable. Repair forward then. To
+-- show donors nothing again, staff clear the field on the Payments page.
+-- Roll the application back first: its settings page saves with the function
+-- dropped here. The eight replaced functions and two comments return to the
+-- text in force before. The accounting reader loses only the lines that the
+-- forward file put in, so another change of it stays.
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 
-CREATE TABLE private.missionary_gift_statements (
-  tenant_id UUID NOT NULL
-    REFERENCES public.tenants (id) ON DELETE RESTRICT,
-  legal_entity_id UUID NOT NULL,
-  version INTEGER NOT NULL
-    CONSTRAINT missionary_gift_statements_version_check CHECK (version >= 1),
-  statement TEXT
-    CONSTRAINT missionary_gift_statements_statement_check CHECK (
-      statement ~ '[^[:space:]]' AND pg_catalog.char_length(statement) <= 500
-    ),
-  saved_by UUID NOT NULL,
-  saved_at TIMESTAMPTZ NOT NULL DEFAULT pg_catalog.clock_timestamp(),
-  PRIMARY KEY (tenant_id, legal_entity_id, version),
-  CONSTRAINT missionary_gift_statements_entity_fk
-    FOREIGN KEY (tenant_id, legal_entity_id)
-    REFERENCES public.legal_entities (tenant_id, id) ON DELETE RESTRICT
-);
-
-ALTER TABLE private.missionary_gift_statements OWNER TO postgres;
-ALTER TABLE private.missionary_gift_statements ENABLE ROW LEVEL SECURITY;
-ALTER TABLE private.missionary_gift_statements FORCE ROW LEVEL SECURITY;
-REVOKE ALL ON TABLE private.missionary_gift_statements
-  FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
-GRANT SELECT, INSERT ON TABLE private.missionary_gift_statements TO tenant_guard;
-
-CREATE POLICY tenant_guard_isolation ON private.missionary_gift_statements
-  FOR ALL TO tenant_guard
-  USING (tenant_id = (SELECT tenant_guard.current_tenant_id()))
-  WITH CHECK (tenant_id = (SELECT tenant_guard.current_tenant_id()));
-
-CREATE TRIGGER missionary_gift_statements_no_mutate
-  BEFORE UPDATE OR DELETE ON private.missionary_gift_statements
-  FOR EACH ROW
-  EXECUTE FUNCTION private.refuse_posted_fact_mutation();
-ALTER TABLE private.missionary_gift_statements
-  ENABLE ALWAYS TRIGGER missionary_gift_statements_no_mutate;
-
-CREATE TRIGGER missionary_gift_statements_no_truncate
-  BEFORE TRUNCATE ON private.missionary_gift_statements
-  FOR EACH STATEMENT
-  EXECUTE FUNCTION private.refuse_posted_fact_mutation();
-ALTER TABLE private.missionary_gift_statements
-  ENABLE ALWAYS TRIGGER missionary_gift_statements_no_truncate;
-
-COMMENT ON TABLE private.missionary_gift_statements IS
-  'What donors read when they give to a missionary, written by staff for each legal entity: every saved version, appended. The newest one is shown at checkout; statement is NULL when staff cleared it. A gift keeps the text it showed and names the legal entity and version, never the missionary (AL-695).';
-
--- Which of these texts have the name of a worker who is withheld now. It compares
--- as private.refuse_worker_name_in_fund does, and reads the names once however
--- many texts there are. A command asks about the organization it entered; the
--- checkout reader has entered none.
-CREATE FUNCTION private.texts_naming_withheld_worker(p_tenant_id UUID, p_texts TEXT[])
-RETURNS SETOF TEXT
-LANGUAGE plpgsql
-STABLE
-SECURITY DEFINER
-SET search_path = ''
-AS $$
+LOCK TABLE private.missionary_gift_statements IN ACCESS EXCLUSIVE MODE;
+DO $empty$
 BEGIN
-  IF NULLIF(pg_catalog.current_setting('app.current_tenant_id', true), '')::UUID <> p_tenant_id THEN
-    RAISE EXCEPTION 'tenant_guard: tenant mismatch'
-      USING ERRCODE = '42501';
+  IF EXISTS (SELECT 1 FROM private.missionary_gift_statements) THEN
+    RAISE EXCEPTION 'missionary_gift_statements holds a saved statement; repair forward instead'
+      USING ERRCODE = '23514';
   END IF;
-
-  RETURN QUERY
-  WITH withheld AS MATERIALIZED (
-    SELECT w.folded_name FROM private.withheld_worker_names(p_tenant_id) AS w
-  ), folded AS MATERIALIZED (
-    SELECT u.text, ' ' || private.fold_name_for_screening(u.text) || ' ' AS plain
-      FROM (SELECT DISTINCT t.text FROM pg_catalog.unnest(p_texts) AS t(text)) AS u
-     WHERE u.text IS NOT NULL
-  )
-  SELECT f.text
-    FROM folded AS f
-   WHERE EXISTS (
-     SELECT 1 FROM withheld AS w
-      WHERE pg_catalog.strpos(f.plain, ' ' || w.folded_name || ' ') > 0
-   );
 END;
-$$;
+$empty$;
 
-ALTER FUNCTION private.texts_naming_withheld_worker(UUID, TEXT[]) OWNER TO postgres;
-REVOKE ALL ON FUNCTION private.texts_naming_withheld_worker(UUID, TEXT[])
-  FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION private.texts_naming_withheld_worker(UUID, TEXT[]) TO tenant_guard;
+DROP FUNCTION public.set_missionary_gift_statement(UUID, UUID, TEXT, INTEGER, TEXT);
 
--- The same question for one text.
-CREATE FUNCTION private.names_withheld_worker(p_tenant_id UUID, p_text TEXT)
-RETURNS BOOLEAN
-LANGUAGE sql
-STABLE
-SECURITY DEFINER
-SET search_path = ''
-AS $$
-  SELECT EXISTS (SELECT 1 FROM private.texts_naming_withheld_worker(p_tenant_id, ARRAY[p_text]));
-$$;
-
-ALTER FUNCTION private.names_withheld_worker(UUID, TEXT) OWNER TO postgres;
-REVOKE ALL ON FUNCTION private.names_withheld_worker(UUID, TEXT)
-  FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION private.names_withheld_worker(UUID, TEXT) TO tenant_guard;
-
--- What checkout shows for each target or gift line that has words, by its place
--- in the list, counted from 1. p_compared says that an intake has compared these
--- words with what the donor confirmed and is writing them now. The names are not
--- asked again then: a worker who is withheld in that moment is as one who is
--- withheld after the gift, and takes no words from it.
-CREATE FUNCTION private.checkout_line_terms(p_tenant_id UUID, p_lines JSONB, p_compared BOOLEAN)
-RETURNS TABLE (place INTEGER, terms JSONB)
-LANGUAGE sql
-STABLE
-SECURITY INVOKER
-SET search_path = ''
-AS $$
-  WITH line AS MATERIALIZED (
-    SELECT l.place::INTEGER AS place,
-           (l.value ->> 'fund_id')::UUID AS fund_id,
-           (l.value ->> 'missionary_id')::UUID AS missionary_id
-      FROM pg_catalog.jsonb_array_elements(
-             CASE WHEN pg_catalog.jsonb_typeof(p_lines) = 'array' THEN p_lines ELSE '[]'::JSONB END
-           ) WITH ORDINALITY AS l(value, place)
-     WHERE (l.value ? 'fund_id') <> (l.value ? 'missionary_id')
-       AND COALESCE(l.value ->> 'fund_id', l.value ->> 'missionary_id')
-             ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
-  ), target AS MATERIALIZED (
-    SELECT l.place, NULL::UUID AS fund_id, m.legal_entity_id, TRUE AS for_missionary
-      FROM line AS l
-      JOIN public.missionaries AS m ON m.tenant_id = p_tenant_id AND m.id = l.missionary_id
-    UNION ALL
-    SELECT l.place, f.id, f.legal_entity_id, f.missionary_id IS NOT NULL
-      FROM line AS l
-      JOIN public.funds AS f ON f.tenant_id = p_tenant_id AND f.id = l.fund_id
-  ), newest AS (
-    SELECT DISTINCT ON (s.legal_entity_id)
-           s.legal_entity_id,
-           s.statement AS text,
-           pg_catalog.jsonb_build_object(
-             'kind', 'checkout_missionary_terms',
-             'version', 1,
-             'legal_entity_id', s.legal_entity_id,
-             'statement_version', s.version
-           ) AS reference
-      FROM private.missionary_gift_statements AS s
-     WHERE s.tenant_id = p_tenant_id
-       AND s.legal_entity_id IN (SELECT t.legal_entity_id FROM target AS t WHERE t.for_missionary)
-     ORDER BY s.legal_entity_id, s.version DESC
-  ), statement AS MATERIALIZED (
-    -- The names are read once for each statement, however many lines have it.
-    SELECT n.legal_entity_id,
-           pg_catalog.jsonb_build_object(
-             'missionary', TRUE,
-             'text', n.text,
-             'reference', n.reference,
-             'digest', private.line_purpose_digest(
-               pg_catalog.jsonb_build_object('text', n.text, 'reference', n.reference)
-             )
-           ) AS terms
-      FROM newest AS n
-     WHERE n.text IS NOT NULL
-       AND (p_compared OR NOT private.names_withheld_worker(p_tenant_id, n.text))
-  )
-  SELECT t.place, s.terms
-    FROM target AS t
-    JOIN statement AS s ON s.legal_entity_id = t.legal_entity_id
-   WHERE t.for_missionary
-  UNION ALL
-  SELECT t.place, w.terms || pg_catalog.jsonb_build_object('fund_id', t.fund_id)
-    FROM target AS t
-   CROSS JOIN LATERAL (SELECT private.checkout_fund_terms(p_tenant_id, t.fund_id) AS terms) AS w
-   WHERE NOT t.for_missionary
-     AND w.terms IS NOT NULL;
-$$;
-
-ALTER FUNCTION private.checkout_line_terms(UUID, JSONB, BOOLEAN) OWNER TO postgres;
-REVOKE ALL ON FUNCTION private.checkout_line_terms(UUID, JSONB, BOOLEAN)
-  FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION private.checkout_line_terms(UUID, JSONB, BOOLEAN) TO postgres;
-
--- The words for a list of targets or gift lines, each once, in the order of
--- the list: one entry for each Fund, and one for all missionaries together with
--- the places that it belongs to.
-CREATE OR REPLACE FUNCTION private.checkout_terms_for(p_tenant_id UUID, p_targets JSONB)
-RETURNS JSONB
-LANGUAGE sql
-STABLE
-SECURITY DEFINER
-SET search_path = ''
-AS $$
-  SELECT COALESCE(
-           pg_catalog.jsonb_agg(
-             words.terms || CASE WHEN words.terms ? 'missionary'
-                              THEN pg_catalog.jsonb_build_object('lines', words.places)
-                              ELSE '{}'::JSONB END
-             ORDER BY words.places -> 0
-           ),
-           '[]'::JSONB
-         )
-    FROM (
-      SELECT line.terms, pg_catalog.jsonb_agg(line.place ORDER BY line.place) AS places
-        FROM private.checkout_line_terms(p_tenant_id, p_targets, FALSE) AS line
-       GROUP BY line.terms
-    ) AS words;
-$$;
-
--- The server asks with {"with_config": [...]} so the name, account, way back
--- and words all come from this one admitted snapshot, including on a retry.
--- A bare array still gives the running release only its list of words.
 CREATE OR REPLACE FUNCTION public.checkout_shown_terms(
   p_host TEXT,
   p_targets JSONB,
@@ -320,19 +34,7 @@ PARALLEL UNSAFE
 SECURITY DEFINER
 SET search_path = ''
 AS $$
-  WITH asked AS (
-    SELECT CASE WHEN pg_catalog.jsonb_typeof(p_targets) = 'array'
-             THEN p_targets ELSE p_targets -> 'with_config' END AS targets
-  )
-  SELECT CASE WHEN pg_catalog.jsonb_typeof(p_targets) = 'array'
-           THEN private.checkout_terms_for(d.tenant_id, asked.targets)
-           ELSE pg_catalog.jsonb_build_object(
-             'connected_account_id', c.connected_account_id,
-             'way_back_host', c.way_back_host,
-             'recipient_name', c.recipient_name,
-             'fund_terms', private.checkout_terms_for(d.tenant_id, asked.targets)
-           )
-         END
+  SELECT private.checkout_terms_for(d.tenant_id, p_targets)
     FROM public.site_domains AS d
     JOIN public.tenants AS t
       ON t.id = d.tenant_id
@@ -341,8 +43,7 @@ AS $$
       ON s.tenant_id = d.tenant_id
      AND s.id = d.site_id
      AND s.status = 'active'
-   CROSS JOIN asked
-   CROSS JOIN LATERAL private.giving_config_for(d.tenant_id, asked.targets, p_source_site, NULL::UUID, d.host) AS c
+   CROSS JOIN LATERAL private.giving_config_for(d.tenant_id, p_targets, p_source_site, NULL::UUID, d.host) AS c
    WHERE d.host = CASE
            WHEN pg_catalog.octet_length(p_host) <= 300
            THEN pg_catalog.lower(pg_catalog.regexp_replace(p_host COLLATE "C", '\.?(:[0-9]+)?$', ''))
@@ -351,29 +52,35 @@ AS $$
      AND 'website' = ANY (d.surfaces);
 $$;
 
--- The digest of the words that the page showed for one line, NULL for none. The
--- page names those of a Fund by its ID, and the statement by the places of its
--- lines, counted from 1.
-CREATE FUNCTION private.shown_line_digest(p_shown JSONB, p_place INTEGER, p_fund_id TEXT)
-RETURNS TEXT
+CREATE OR REPLACE FUNCTION private.checkout_terms_for(p_tenant_id UUID, p_targets JSONB)
+RETURNS JSONB
 LANGUAGE sql
-IMMUTABLE
-SECURITY INVOKER
+STABLE
+SECURITY DEFINER
 SET search_path = ''
 AS $$
-  SELECT CASE WHEN p_shown #> '{missionary,lines}' @> pg_catalog.to_jsonb(p_place)
-           THEN p_shown #>> '{missionary,digest}'
-           ELSE p_shown ->> pg_catalog.lower(p_fund_id)
-         END;
+  SELECT COALESCE(
+           pg_catalog.jsonb_agg(
+             pg_catalog.jsonb_build_object('fund_id', asked.fund_id) || words.terms
+             ORDER BY asked.place
+           ),
+           '[]'::JSONB
+         )
+    FROM (
+      SELECT pg_catalog.lower(t.value ->> 'fund_id') AS fund_id, pg_catalog.min(t.place) AS place
+        FROM pg_catalog.jsonb_array_elements(
+               CASE WHEN pg_catalog.jsonb_typeof(p_targets) = 'array' THEN p_targets ELSE '[]'::JSONB END
+             ) WITH ORDINALITY AS t(value, place)
+       WHERE NOT (t.value ? 'missionary_id')
+         AND (t.value ->> 'fund_id') ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+       GROUP BY 1
+    ) AS asked
+   CROSS JOIN LATERAL (
+     SELECT private.checkout_fund_terms(p_tenant_id, asked.fund_id::UUID) AS terms
+   ) AS words
+   WHERE words.terms IS NOT NULL;
 $$;
 
-ALTER FUNCTION private.shown_line_digest(JSONB, INTEGER, TEXT) OWNER TO postgres;
-REVOKE ALL ON FUNCTION private.shown_line_digest(JSONB, INTEGER, TEXT)
-  FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION private.shown_line_digest(JSONB, INTEGER, TEXT) TO tenant_guard;
-
--- Whether the donor saw other words for a line than it has now, or the statement
--- for a line that the gift does not have.
 CREATE OR REPLACE FUNCTION private.shown_terms_changed(p_tenant_id UUID, p_lines JSONB, p_shown JSONB)
 RETURNS BOOLEAN
 LANGUAGE sql
@@ -383,23 +90,16 @@ SET search_path = ''
 AS $$
   SELECT EXISTS (
     SELECT 1
-      FROM pg_catalog.jsonb_array_elements(p_lines) WITH ORDINALITY AS l(value, place)
+      FROM pg_catalog.jsonb_array_elements(p_lines) AS l(value)
      CROSS JOIN LATERAL (
-       SELECT private.shown_line_digest(p_shown, l.place::INTEGER, l.value ->> 'fund_id') AS digest
+       SELECT p_shown ->> pg_catalog.lower(l.value ->> 'fund_id') AS digest
      ) AS shown
-      LEFT JOIN private.checkout_line_terms(p_tenant_id, p_lines, FALSE) AS present ON present.place = l.place
      WHERE shown.digest IS NOT NULL
-       AND shown.digest IS DISTINCT FROM present.terms ->> 'digest'
-  ) OR EXISTS (
-    SELECT 1
-      FROM pg_catalog.jsonb_array_elements(p_shown #> '{missionary,lines}') AS s(place)
-     WHERE s.place::INTEGER NOT BETWEEN 1 AND pg_catalog.jsonb_array_length(p_lines)
+       AND shown.digest IS DISTINCT FROM
+           private.checkout_fund_terms(p_tenant_id, (l.value ->> 'fund_id')::UUID) ->> 'digest'
   );
 $$;
 
--- Puts the words that the donor confirmed on the line. They are found by the
--- digest that the intake has just compared. If the line has other words by now,
--- the gift is refused: none is saved with fewer words than its donor confirmed.
 CREATE OR REPLACE FUNCTION private.with_shown_terms(
   p_value JSONB,
   p_tenant_id UUID,
@@ -420,30 +120,16 @@ BEGIN
     RETURN p_value;
   END IF;
 
-  SELECT line.terms
-    INTO v_terms
-    FROM private.checkout_line_terms(
-           p_tenant_id,
-           pg_catalog.jsonb_build_array(
-             CASE WHEN p_fund_id IS NULL
-               THEN pg_catalog.jsonb_build_object('missionary_id', p_value #> '{identity,missionary_id}')
-               ELSE pg_catalog.jsonb_build_object('fund_id', p_fund_id)
-             END
-           ),
-           TRUE
-         ) AS line;
+  v_terms := private.checkout_fund_terms(p_tenant_id, p_fund_id);
 
   IF (v_terms ->> 'digest' = p_shown_digest) IS NOT TRUE THEN
-    RAISE EXCEPTION 'terms_changed'
-      USING ERRCODE = '22023';
+    RETURN p_value;
   END IF;
 
   RETURN pg_catalog.jsonb_set(
     p_value,
     '{donor_terms}',
-    (p_value -> 'donor_terms')
-      || (v_terms - '{name,fund_id,missionary}'::TEXT[])
-      || '{"state": "captured"}'::JSONB
+    (p_value -> 'donor_terms') || (v_terms - 'name') || '{"state": "captured"}'::JSONB
   );
 END;
 $$;
@@ -458,7 +144,6 @@ AS $$
   SELECT (p_donor_terms - 'evidence')
            || CASE
                 WHEN p_donor_terms ->> 'state' = 'captured'
-                 AND p_donor_terms #>> '{reference,kind}' IS DISTINCT FROM 'checkout_missionary_terms'
                  AND (p_present -> 'identity' ->> 'kind' = 'ministry_assignment'
                       OR p_present -> 'identity' ->> 'fund_kind' = 'missionary')
                   THEN '{"text": null}'::JSONB
@@ -469,204 +154,7 @@ $$;
 GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
 SET LOCAL ROLE tenant_guard;
 
-CREATE FUNCTION tenant_guard.set_missionary_gift_statement(
-  p_tenant_id UUID,
-  p_legal_entity_id UUID,
-  p_statement TEXT,
-  p_expected_version INTEGER,
-  p_reason TEXT
-)
-RETURNS JSONB
-LANGUAGE plpgsql
-VOLATILE
-SECURITY DEFINER
-SET search_path = ''
-AS $$
-DECLARE
-  v_ctx tenant_guard.command_context;
-  v_tenant_status TEXT;
-  v_assignment RECORD;
-  v_assignment_found BOOLEAN;
-  v_capability_held BOOLEAN;
-  v_blank TEXT;
-  v_statement TEXT;
-  v_reason TEXT;
-  v_previous TEXT;
-  v_previous_version INTEGER;
-  v_version INTEGER;
-  v_changed BOOLEAN;
-  v_payload JSONB;
-BEGIN
-  v_ctx := tenant_guard.begin_human_command(p_tenant_id, 'payments.manage_account');
-  PERFORM private.require_fresh_staff_proof(v_ctx.tenant_id, v_ctx.actor_id);
-
-  IF pg_catalog.current_setting('transaction_isolation') <> 'read committed' THEN
-    RAISE EXCEPTION 'read_committed_required'
-      USING ERRCODE = '25001';
-  END IF;
-
-  v_tenant_status := private.share_lock_tenant(v_ctx.tenant_id);
-
-  SELECT m.user_id, m.tenant_id, m.is_active, m.revoked_at
-    INTO v_assignment
-    FROM authz.memberships AS m
-   WHERE m.tenant_id = v_ctx.tenant_id
-     AND m.id = v_ctx.assignment_id
-     FOR SHARE;
-  v_assignment_found := FOUND;
-
-  v_capability_held := 'payments.manage_account' = ANY (authz.assignment_capabilities(v_ctx.assignment_id));
-
-  IF (v_tenant_status = 'active') IS NOT TRUE
-     OR (
-       v_assignment_found
-       AND v_assignment.user_id = v_ctx.actor_id
-       AND v_assignment.tenant_id = v_ctx.tenant_id
-       AND v_assignment.is_active
-       AND v_assignment.revoked_at IS NULL
-     ) IS NOT TRUE
-     OR v_capability_held IS NOT TRUE THEN
-    RAISE EXCEPTION 'tenant_guard: the caller no longer holds the authority this command requires'
-      USING ERRCODE = '42501';
-  END IF;
-
-  v_blank := E' \t\n\r\u000B\f\u00A0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200A\u2028\u2029\u202F\u205F\u3000\uFEFF';
-  v_statement := CASE WHEN private.normalize_safety_text(p_statement) IS NOT NULL
-    THEN pg_catalog.btrim(pg_catalog.regexp_replace(p_statement, E'\r\n?', E'\n', 'g'), v_blank)
-  END;
-  IF pg_catalog.char_length(v_statement) > 500
-     OR v_statement ~ '[\u0001-\u0008\u000B-\u001F\u007F-\u009F\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069\u2028\u2029]'
-     OR (p_expected_version >= 0) IS NOT TRUE THEN
-    RAISE EXCEPTION 'missionary_statement_invalid'
-      USING ERRCODE = '22023',
-            DETAIL = 'A statement has at most 500 characters and no control or direction signs.';
-  END IF;
-  IF private.names_withheld_worker(v_ctx.tenant_id, v_statement) THEN
-    RAISE EXCEPTION 'missionary_statement_names_person'
-      USING ERRCODE = '23514',
-            DETAIL = 'A statement has no person''s name.';
-  END IF;
-
-  v_reason := pg_catalog.btrim(COALESCE(p_reason, ''), v_blank);
-  IF (pg_catalog.char_length(v_reason) BETWEEN 3 AND 500) IS NOT TRUE THEN
-    RAISE EXCEPTION 'missionary_statement_reason_invalid'
-      USING ERRCODE = '22023',
-            DETAIL = 'A reason of 3 to 500 characters is required.';
-  END IF;
-
-  -- The second of two people who save at once waits here, and so does a gift
-  -- that is being started.
-  PERFORM 1
-     FROM public.legal_entities AS le
-    WHERE le.tenant_id = v_ctx.tenant_id
-      AND le.id = p_legal_entity_id
-      FOR UPDATE;
-  IF NOT FOUND THEN
-    RAISE EXCEPTION 'legal_entity_not_found'
-      USING ERRCODE = 'P0002',
-            DETAIL = 'No legal entity with this id in the entered organization.';
-  END IF;
-
-  SELECT s.statement, s.version
-    INTO v_previous, v_previous_version
-    FROM private.missionary_gift_statements AS s
-   WHERE s.tenant_id = v_ctx.tenant_id
-     AND s.legal_entity_id = p_legal_entity_id
-   ORDER BY s.version DESC
-   LIMIT 1;
-  v_previous_version := COALESCE(v_previous_version, 0);
-  v_version := v_previous_version;
-
-  IF v_version <> p_expected_version THEN
-    RAISE EXCEPTION 'missionary_statement_changed'
-      USING ERRCODE = '40001',
-            DETAIL = 'Somebody else saved this statement after it was read. Nothing was changed.';
-  END IF;
-
-  v_changed := v_previous IS DISTINCT FROM v_statement;
-  IF v_changed THEN
-    v_version := v_version + 1;
-    INSERT INTO private.missionary_gift_statements (tenant_id, legal_entity_id, version, statement, saved_by)
-    VALUES (v_ctx.tenant_id, p_legal_entity_id, v_version, v_statement, v_ctx.actor_id);
-  END IF;
-
-  v_payload := pg_catalog.jsonb_build_object(
-    'legal_entity_id', p_legal_entity_id,
-    'statement', v_statement,
-    'version', v_version,
-    'reason', v_reason
-  );
-
-  INSERT INTO public.crm_command_logs (
-    tenant_id,
-    actor_user_id,
-    actor_profile_id,
-    action,
-    resource_type,
-    resource_id,
-    status,
-    command_payload,
-    result_summary
-  )
-  VALUES (
-    v_ctx.tenant_id,
-    v_ctx.actor_id,
-    NULL,
-    'payments.legal_entity.set_missionary_statement',
-    'legal_entity',
-    p_legal_entity_id::TEXT,
-    'succeeded',
-    pg_catalog.jsonb_build_object('sha256', pg_catalog.encode(
-      pg_catalog.sha256(pg_catalog.convert_to(v_payload::TEXT, 'UTF8')), 'hex'
-    )),
-    pg_catalog.jsonb_build_object(
-      'legal_entity_id', p_legal_entity_id,
-      'version', v_version,
-      'changed', v_changed
-    )
-  );
-
-  INSERT INTO public.audit_logs (
-    tenant_id,
-    user_id,
-    action,
-    resource_type,
-    resource_id,
-    details
-  )
-  VALUES (
-    v_ctx.tenant_id,
-    v_ctx.actor_id,
-    'missionary_gift_statement_set',
-    'legal_entity',
-    p_legal_entity_id::TEXT,
-    pg_catalog.jsonb_build_object(
-      'assignment_id', v_ctx.assignment_id,
-      'previous_version', v_previous_version,
-      'version', v_version,
-      'statement_sha256', pg_catalog.encode(
-        pg_catalog.sha256(pg_catalog.convert_to(v_statement, 'UTF8')), 'hex'
-      ),
-      'changed', v_changed,
-      'reason_sha256', pg_catalog.encode(
-        pg_catalog.sha256(pg_catalog.convert_to(v_reason, 'UTF8')), 'hex'
-      )
-    )
-  );
-
-  RETURN pg_catalog.jsonb_build_object(
-    'tenant_id', tenant_guard.current_tenant_id(),
-    'legal_entity_id', p_legal_entity_id,
-    'missionary_statement', v_statement,
-    'missionary_statement_version', v_version,
-    'changed', v_changed
-  );
-END;
-$$;
-REVOKE ALL ON FUNCTION tenant_guard.set_missionary_gift_statement(UUID, UUID, TEXT, INTEGER, TEXT)
-  FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION tenant_guard.set_missionary_gift_statement(UUID, UUID, TEXT, INTEGER, TEXT)
-  TO authenticated;
+DROP FUNCTION tenant_guard.set_missionary_gift_statement(UUID, UUID, TEXT, INTEGER, TEXT);
 
 CREATE OR REPLACE FUNCTION tenant_guard.list_payment_legal_entities(p_tenant_id uuid)
  RETURNS jsonb
@@ -691,9 +179,6 @@ BEGIN
                'currency', le.currency,
                'tax_id', le.tax_id,
                'tax_time_zone', le.tax_time_zone,
-               'missionary_statement', words.statement,
-               'missionary_statement_version', COALESCE(words.version, 0),
-               'missionary_statement_withheld', private.names_withheld_worker(le.tenant_id, words.statement),
                'created_at', le.created_at
              )
              ORDER BY le.created_at, le.id
@@ -702,14 +187,6 @@ BEGIN
          )
     INTO v_rows
     FROM public.legal_entities AS le
-    LEFT JOIN LATERAL (
-      SELECT s.statement, s.version
-        FROM private.missionary_gift_statements AS s
-       WHERE s.tenant_id = le.tenant_id
-         AND s.legal_entity_id = le.id
-       ORDER BY s.version DESC
-       LIMIT 1
-    ) AS words ON TRUE
    WHERE le.tenant_id = v_ctx.tenant_id;
 
   RETURN v_rows;
@@ -1028,14 +505,6 @@ BEGIN
               DETAIL = 'A gift in US dollars is between 50 and 99,999,999 cents, fee cover included.';
     END IF;
 
-    -- No statement about gifts to missionaries can be saved between this check
-    -- and the lines.
-    PERFORM 1
-       FROM public.legal_entities AS e
-      WHERE e.tenant_id = p_tenant_id
-        AND e.id = v_entity
-        FOR KEY SHARE;
-
     IF private.shown_terms_changed(p_tenant_id, p_lines, p_contact -> 'shown_terms') THEN
       RAISE EXCEPTION 'terms_changed'
         USING ERRCODE = '22023',
@@ -1094,9 +563,7 @@ BEGIN
           (v_line.value ->> 'fund_id')::UUID, (v_line.value ->> 'missionary_id')::UUID,
           false, (v_line.value ->> 'amount')::BIGINT,
           pg_catalog.jsonb_build_object(
-            'shown_digest', private.shown_line_digest(
-              p_contact -> 'shown_terms', v_number, v_line.value ->> 'fund_id'
-            )
+            'shown_digest', p_contact -> 'shown_terms' ->> pg_catalog.lower(v_line.value ->> 'fund_id')
           )
         );
       END LOOP;
@@ -1407,9 +874,7 @@ BEGIN
   SELECT b.id,b.provider_account_ref AS account INTO v_binding FROM public.payment_account_bindings b
     JOIN public.legal_entities e ON e.tenant_id=b.tenant_id AND e.id=b.legal_entity_id
    WHERE b.tenant_id=p_tenant_id AND b.legal_entity_id=v_entity AND NOT b.livemode
-     AND b.status='active' AND e.currency='usd' FOR SHARE OF b
-     -- As in begin_line_gift: no statement is saved between the check and the lines.
-     FOR KEY SHARE OF e;
+     AND b.status='active' AND e.currency='usd' FOR SHARE OF b;
   IF NOT FOUND THEN
     RAISE EXCEPTION 'binding_unavailable' USING ERRCODE='55000';
   END IF;
@@ -1463,8 +928,7 @@ BEGIN
        amount_cents,effective_date,by_kind,by_user_id,purpose_snapshot)
     SELECT tenant_id,group_id,id,1,1,fund_id,missionary_id,is_fee_cover,
            (p_lines->(line_num-1)->>'amount')::bigint,v_anchor,'intake',v_user,
-           pg_catalog.jsonb_build_object('shown_digest',
-             private.shown_line_digest(p_contact->'shown_terms',line_num,fund_id::text)) FROM "added"
+           pg_catalog.jsonb_build_object('shown_digest',p_contact->'shown_terms'->>fund_id::text) FROM "added"
     RETURNING line_id,amount_cents
   )
   SELECT jsonb_agg(jsonb_build_object('line_id',t.line_id,'amount_cents',t.amount_cents) ORDER BY a.line_num)
@@ -1505,18 +969,13 @@ END;
 
 $function$;
 
--- What Finance reads: words and reasons that name a withheld worker are not in
--- the answer, and words_kept_back or reason_kept_back beside them says that this
--- is why. Finance can still decide on them, and what it decided still counts.
+-- The accounting reader loses only what the forward file put in.
 DO $edit$
 DECLARE
   v_source TEXT := pg_catalog.pg_get_functiondef(
     'tenant_guard.read_accounting_donor_terms(uuid,uuid)'::REGPROCEDURE
   );
-  v_old TEXT := $old$  RETURN pg_catalog.jsonb_build_object(
-    'outcome', 'found',
-$old$;
-  v_new TEXT := $new$  -- Words and reasons that name a withheld worker are not in the answer.
+  v_old TEXT := $old$  -- Words and reasons that name a withheld worker are not in the answer.
   WITH one AS MATERIALIZED (
     SELECT o.value AS terms, o.place
       FROM pg_catalog.jsonb_array_elements(v_sets) WITH ORDINALITY AS o(value, place)
@@ -1555,6 +1014,9 @@ $old$;
 
   RETURN pg_catalog.jsonb_build_object(
     'outcome', 'found',
+$old$;
+  v_new TEXT := $new$  RETURN pg_catalog.jsonb_build_object(
+    'outcome', 'found',
 $new$;
 BEGIN
   IF pg_catalog.cardinality(pg_catalog.string_to_array(v_source, v_old)) <> 2 THEN
@@ -1568,35 +1030,17 @@ $edit$;
 RESET ROLE;
 REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
 
-CREATE FUNCTION public.set_missionary_gift_statement(
-  p_tenant_id UUID,
-  p_legal_entity_id UUID,
-  p_statement TEXT,
-  p_expected_version INTEGER,
-  p_reason TEXT
-)
-RETURNS JSONB
-LANGUAGE sql
-VOLATILE
-SECURITY INVOKER
-SET search_path = ''
-AS $$
-  SELECT tenant_guard.set_missionary_gift_statement(
-    p_tenant_id, p_legal_entity_id, p_statement, p_expected_version, p_reason
-  );
-$$;
-
-ALTER FUNCTION public.set_missionary_gift_statement(UUID, UUID, TEXT, INTEGER, TEXT) OWNER TO postgres;
-REVOKE ALL ON FUNCTION public.set_missionary_gift_statement(UUID, UUID, TEXT, INTEGER, TEXT)
-  FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION public.set_missionary_gift_statement(UUID, UUID, TEXT, INTEGER, TEXT)
-  TO authenticated;
-
 COMMENT ON COLUMN public.donation_intake_lines.purpose_snapshot IS
-  'What the gift was for at giving, filled by the table itself; NULL on lines from before AL-695, which are never filled in later. organization_fund_class is the organization''s own class of its fund, not the donor''s restriction. donor_terms.state is captured: text is exactly what checkout showed for this fund when the gift was started; a repeated request keeps it. For a missionary, and for a fund that stands for one, it is the legal entity''s statement in private.missionary_gift_statements, the same for every missionary. It is built by private.checkout_line_terms() and never sent by the browser, and is saved with its reference and digest. The reference of a statement names the legal entity and the version, never the missionary. not_captured: checkout showed no such words, or an older page did not say; not_applicable on the fee line. That digest is lowercase hex SHA-256 of the UTF-8 bytes of (jsonb with text and reference)::text. A worker is saved by ID only: missionary_display_name is always null here. Evidence digest: lowercase hex SHA-256 of the UTF-8 bytes of ((purpose_snapshot->''identity'') - ''missionary_display_name'')::text. monthly_signup_terms is not_applicable when the gift is not monthly, not_recorded on monthly lines from before sign-up terms were kept, and otherwise an object with a state. found: what the donor signed up for, in the version this payment was charged under. allocated_by_staff: the same, but the payment did not match the terms and staff divided it, so the amounts may differ. signup_older_than_record: the donor signed up before Core kept this. terms_version_not_found: no terms are known for this payment or line. line_not_identified: staff divided the payment and two sign-up lines have this target. Its digest covers its own identity in the same way. Its donor_terms has the words of the sign-up page. Only postgres reads it.';
+  'What the gift was for at giving, filled by the table itself; NULL on lines from before AL-695, which are never filled in later. organization_fund_class is the organization''s own class of its fund, not the donor''s restriction. donor_terms.state is captured: text is exactly what checkout showed for this fund when the gift was started; a repeated request keeps it. It is built by private.checkout_fund_terms() and never sent by the browser, and is saved with its reference and digest. not_captured: checkout showed no such words, or an older page did not say; not_applicable on the fee line. That digest is lowercase hex SHA-256 of the UTF-8 bytes of (jsonb with text and reference)::text. A worker is saved by ID only: missionary_display_name is always null here. Evidence digest: lowercase hex SHA-256 of the UTF-8 bytes of ((purpose_snapshot->''identity'') - ''missionary_display_name'')::text. monthly_signup_terms is not_applicable when the gift is not monthly, not_recorded on monthly lines from before sign-up terms were kept, and otherwise an object with a state. found: what the donor signed up for, in the version this payment was charged under. allocated_by_staff: the same, but the payment did not match the terms and staff divided it, so the amounts may differ. signup_older_than_record: the donor signed up before Core kept this. terms_version_not_found: no terms are known for this payment or line. line_not_identified: staff divided the payment and two sign-up lines have this target. Its digest covers its own identity in the same way. Its donor_terms has the words of the sign-up page. Only postgres reads it.';
 
 COMMENT ON COLUMN public.posted_gift_lines.purpose_snapshot IS
-  'What the gift was for, filled by the table itself at posting; NULL on lines from before AL-695, which are never filled in later. A fund keeps the donor''s version from the intake line; a worker''s name is asked at posting. allocation.state chosen_by_staff means that staff chose the fund or worker of a payment that had no checkout. organization_fund_class is the organization''s own class of its fund, not the donor''s restriction. Evidence digest, as lowercase hex SHA-256 of UTF-8 bytes: of ((purpose_snapshot->''identity'') - ''missionary_display_name'')::text; when allocation.state is changed_in_review, of the text of allocation.donor_lines as a jsonb array, each element without missionary_display_name; for an import, the row_hash of the import row, NULL when that row was not found. monthly_signup_terms has the states described on donation_intake_lines, and changed_in_review when staff changed the split: the intake lines then keep the terms. donor_terms has the state and words of the donor''s intake line, with text null when these are a fund''s own words and the fund is a worker''s now (the statement about gifts to missionaries names nobody and stays), and is not_captured when staff changed the split: the intake lines then keep the words. Only postgres reads it: a worker may since have been restricted.';
+  'What the gift was for, filled by the table itself at posting; NULL on lines from before AL-695, which are never filled in later. A fund keeps the donor''s version from the intake line; a worker''s name is asked at posting. allocation.state chosen_by_staff means that staff chose the fund or worker of a payment that had no checkout. organization_fund_class is the organization''s own class of its fund, not the donor''s restriction. Evidence digest, as lowercase hex SHA-256 of UTF-8 bytes: of ((purpose_snapshot->''identity'') - ''missionary_display_name'')::text; when allocation.state is changed_in_review, of the text of allocation.donor_lines as a jsonb array, each element without missionary_display_name; for an import, the row_hash of the import row, NULL when that row was not found. monthly_signup_terms has the states described on donation_intake_lines, and changed_in_review when staff changed the split: the intake lines then keep the terms. donor_terms has the state and words of the donor''s intake line, with text null when the fund is a worker''s now, and is not_captured when staff changed the split: the intake lines then keep the words. Only postgres reads it: a worker may since have been restricted.';
+
+DROP FUNCTION private.checkout_line_terms(UUID, JSONB, BOOLEAN);
+DROP FUNCTION private.names_withheld_worker(UUID, TEXT);
+DROP FUNCTION private.texts_naming_withheld_worker(UUID, TEXT[]);
+DROP FUNCTION private.shown_line_digest(JSONB, INTEGER, TEXT);
+DROP TABLE private.missionary_gift_statements;
 
 NOTIFY pgrst, 'reload schema';
 

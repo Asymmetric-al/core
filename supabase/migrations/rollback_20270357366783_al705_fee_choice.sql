@@ -1,4 +1,4 @@
--- Rollback of 20270357366770_al705_fee_choice.sql (AL-705).
+-- Rollback of 20270357366783_al705_fee_choice.sql (AL-705).
 -- It refuses while an organization has saved a choice: without the table every
 -- checkout would offer the fee again at 2.9 %, also where the organization had
 -- said that donors don't pay it. Repair forward then.

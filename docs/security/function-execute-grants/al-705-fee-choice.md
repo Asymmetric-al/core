@@ -11,7 +11,7 @@
 | `public.set_card_fee_setting(uuid,text,integer,bigint,text)`       | INVOKER  | `postgres` (owner), `authenticated`     |
 | `public.donor_annual_activity(integer)`                            | DEFINER  | `postgres` (owner), `authenticated`     |
 
-Migration `20270357366770_al705_fee_choice.sql` adds the first seven functions and the table `public.tenant_fee_cover_config`. `private.checkout_card_fee` is the one place that reads the setting and holds the default for an organization without a row. `private.shown_card_fee_changed` says whether a fee that a checkout page showed is not offered any more, or was worked out with another rate than the present one. Both run with the rights of their caller.
+Migration `20270357366783_al705_fee_choice.sql` adds the first seven functions and the table `public.tenant_fee_cover_config`. `private.checkout_card_fee` is the one place that reads the setting and holds the default for an organization without a row. `private.shown_card_fee_changed` says whether a fee that a checkout page showed is not offered any more, or was worked out with another rate than the present one. Both run with the rights of their caller.
 
 `tenant_guard.read_card_fee_setting` is a human reader and `tenant_guard.set_card_fee_setting` a human command. Both need `payments.manage_account`, and the command also needs fresh staff proof, a reason and the revision that staff saw. It records the change in `crm_command_logs` and `audit_logs`, with the reason only as a digest. Each has a `public` wrapper with the rights of its caller.
 
