@@ -12,6 +12,7 @@ import type { ZodType } from "zod";
 import { supportRouteServices } from "./route-services";
 import { SupportCannedResponseError } from "./canned-response-error";
 import { matchSupportAgentId, SupportHubForbiddenError } from "./ownership";
+import { SupportConflictError } from "./conflict";
 import { SupportReplyRefusalError } from "./reply-refusal";
 import { runWithSupportHubRequestContext } from "./request-context";
 import { orEndedSession } from "../../shared/ended-session-answer";
@@ -229,7 +230,10 @@ export function toApiErrorResponse(
     return Response.json({ error: cause.message }, { status: cause.status });
   }
 
-  if (cause instanceof SupportReplyRefusalError) {
+  if (
+    cause instanceof SupportReplyRefusalError ||
+    cause instanceof SupportConflictError
+  ) {
     return Response.json(
       { error: cause.message, code: cause.code },
       { status: 409 },

@@ -223,6 +223,47 @@ describe("AL-2680 publish API routes & fulfilment", () => {
     });
   });
 
+  it.each([
+    {
+      code: "55P03",
+      hint: null,
+      expected: {
+        status: 503,
+        message:
+          "Somebody else is publishing on this website or changing a worker's record. Nothing was published. Try again.",
+      },
+    },
+    {
+      code: "22023",
+      hint: "invalid_page_path",
+      expected: { status: 409, code: "live_release_changed" },
+    },
+  ])(
+    "explains a publication that waited or moved ($code)",
+    async ({ code, hint, expected }) => {
+      mocks.adminRpc.mockResolvedValueOnce({
+        data: null,
+        error: { code, hint, message: "Interrupted" },
+      });
+      await expect(
+        fulfilSitePublish({
+          intentId: intentA,
+          pageDocId: pageDocA,
+          pageVersionId: pageVersionA,
+          pageSlug: "about",
+          pageBody: { title: "About", blocks: [] },
+          pageMediaAssetIds: [],
+          pageReferencedWorkerIds: [],
+          pageReferencedFundIds: [],
+          navigationDocId: null,
+          navigationUpdatedAt: null,
+          navigationBody: null,
+          contentDigest: "a".repeat(64),
+        }),
+      ).rejects.toMatchObject(expected);
+    },
+  );
+
   it("fulfilSitePublish maps SQLSTATE codes to 403, 400, 404, 409 and unknown failures to 503", async () => {
     const logged = vi.spyOn(console, "error").mockImplementation(() => {});
 

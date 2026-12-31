@@ -197,11 +197,13 @@ export const TOUCHES_ANOTHER_DIGEST = new Set([
   "request_receipt_resends",
   "request_recurring_proof",
   "request_reviewed_gift_change",
+  "request_site_publish",
   "resolve_parked_provider_work",
   "resume_data_import",
   "resume_import",
   "resume_recurring_gift",
   "reverse_import",
+  "review_site_page_branch",
   "review_staged_gift_allocations",
   "save_field_support_person",
   "set_auto_posting_enabled",
@@ -230,6 +232,7 @@ export const TOUCHES_ANOTHER_DIGEST = new Set([
   "support_prepare_reply",
   "support_reply_desk",
   "update_organization_fund",
+  "web_studio_page_links",
   "withdraw_bank_statement",
 ]);
 

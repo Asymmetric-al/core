@@ -159,6 +159,9 @@ guarded functions are in `20270357366577_al2899_support_handover.sql`;
   handover, so nothing leaves Support afterwards. If its call to the mail
   provider had begun, the sealed copy follows what the provider answers
   (`20270357366781`).
+- **A request that Support recorded by phone or in person** (AL-1835) has no
+  sender address. The page says how and when the person asked and how to reach
+  them, as staff wrote it down.
 - **Support replies** that were not sent, or came back, are marked: nothing
   shows that they reached the sender.
 - **Files** are not carried over: Core keeps only their names and sizes. The

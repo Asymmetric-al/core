@@ -494,6 +494,9 @@ jobs:
           tests/e2e/auth-member-care.spec.ts
           tests/e2e/auth-sealed-care.spec.ts
           tests/e2e/auth-support-reply.spec.ts
+          tests/e2e/auth-support-cover.spec.ts
+          tests/e2e/auth-support-request.spec.ts
+          tests/e2e/auth-support-unassigned.spec.ts
       - *auth-logs
       - name: Upload artifact on failure
         if: failure()

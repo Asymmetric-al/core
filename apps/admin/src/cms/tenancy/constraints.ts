@@ -65,10 +65,17 @@ export const TENANT_CONSTRAINTS: readonly TenantConstraint[] = Object.freeze([
   },
   {
     table: "pages",
-    name: "pages_site_slug_key",
+    name: "pages_root_slug_key",
     kind: "unique index",
     definition:
-      "CREATE UNIQUE INDEX pages_site_slug_key ON cms.pages USING btree (site_id, slug)",
+      "CREATE UNIQUE INDEX pages_root_slug_key ON cms.pages USING btree (tenant, site_id, slug) WHERE (parent_page_id IS NULL)",
+  },
+  {
+    table: "pages",
+    name: "pages_child_slug_key",
+    kind: "unique index",
+    definition:
+      "CREATE UNIQUE INDEX pages_child_slug_key ON cms.pages USING btree (tenant, site_id, parent_page_id, slug)",
   },
   {
     table: "_pages_v",
@@ -255,12 +262,19 @@ export const addTenantConstraints: SchemaHook = ({ schema, extendTable }) => {
               }
 
               case "unique index": {
+                const address = uniqueIndex(constraint.name);
+                const tenant = column(t, "tenant");
+                const site = column(t, "site_id");
+                const parent = column(t, "parent_page_id");
+                const slug = column(t, "slug");
+
                 return [
                   constraint.name,
-                  uniqueIndex(constraint.name).on(
-                    column(t, "site_id"),
-                    column(t, "slug"),
-                  ),
+                  constraint.name === "pages_root_slug_key"
+                    ? address
+                        .on(tenant, site, slug)
+                        .where(sql.raw("parent_page_id IS NULL"))
+                    : address.on(tenant, site, parent, slug),
                 ];
               }
 

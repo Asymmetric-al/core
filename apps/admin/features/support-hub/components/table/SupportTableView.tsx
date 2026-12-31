@@ -7,6 +7,7 @@ import {
   DataGridToolbarSpacer,
   DataGridViewOptions,
   dataGridFeatures,
+  functionalUpdate,
   useTable,
 } from "@asym/ui/components/data-grid-panel";
 import type {
@@ -22,9 +23,11 @@ import { Item, ItemContent } from "@asym/ui/components/shadcn/item";
 import { LifeBuoy } from "lucide-react";
 import * as React from "react";
 
+import { contactLabel, lastActivityAt } from "../../lib/conversation-origin";
+import type { InboxNames } from "../../lib/inbox-choices";
 import { RelativeTime } from "../RelativeTime";
 import { useSupportBulkActions } from "./bulk-actions";
-import { StatusCell } from "./cells";
+import { ReminderText, StatusCell } from "./cells";
 import { CONVERSATION_PRIORITY_LABELS as PRIORITY_LABELS } from "../../lib/status-labels";
 import {
   createSupportConversationColumns,
@@ -35,11 +38,13 @@ import { SupportEmptySection } from "../workspace/SupportEmptySection";
 import type { SupportConversation } from "../../types";
 
 export function selectionLabel(row: SupportConversation) {
-  return `${row.subject} from ${row.externalContactName ?? row.externalContactEmail}`;
+  return `${row.subject} from ${contactLabel(row)}`;
 }
 
 interface SupportTableViewProps {
   conversations: SupportConversation[];
+  total?: number;
+  inboxNames?: InboxNames | undefined;
   isLoading?: boolean;
   selectedConversationId: string | null;
   onSelectConversation: (id: string) => void;
@@ -47,18 +52,17 @@ interface SupportTableViewProps {
 
 function SupportConversationMobileRow({
   row,
+  inboxName,
   isOpen,
   onOpen,
 }: {
   row: DataGridRow<SupportConversation>;
+  inboxName: string | undefined;
   /** This conversation is the one open in the detail pane. */
   isOpen: boolean;
   onOpen: (id: string) => void;
 }) {
   const conversation = row.original;
-
-  const donor =
-    conversation.externalContactName ?? conversation.externalContactEmail;
 
   return (
     // The subject control stretches over the card, so the whole card opens it.
@@ -82,7 +86,7 @@ function SupportConversationMobileRow({
             onClick={() => onOpen(conversation.id)}
           >
             <span className="truncate text-xs text-muted-foreground">
-              {donor}
+              {contactLabel(conversation)}
             </span>
             <span className="line-clamp-2 text-sm font-medium">
               {conversation.subject}
@@ -90,9 +94,13 @@ function SupportConversationMobileRow({
           </DataGridRowPrimary>
           <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
             <StatusCell status={conversation.status} />
+            <ReminderText row={conversation} />
+            {inboxName ? (
+              <span className="wrap-anywhere">{`Inbox: ${inboxName}`}</span>
+            ) : null}
             <span>{PRIORITY_LABELS[conversation.priority]} priority</span>
             <span className="tabular-nums">
-              <RelativeTime value={conversation.lastMessageAt} compact />
+              <RelativeTime value={lastActivityAt(conversation)} compact />
             </span>
             {conversation.escalatedAt ? (
               <span className="text-destructive">Escalated</span>
@@ -111,6 +119,8 @@ function SupportConversationMobileRow({
  */
 export function SupportTableView({
   conversations,
+  total = conversations.length,
+  inboxNames,
   isLoading,
   selectedConversationId,
   onSelectConversation,
@@ -128,14 +138,17 @@ export function SupportTableView({
 
   const [rowSelection, setRowSelection] = React.useState<RowSelectionState>({});
 
-  const [columnVisibility, setColumnVisibility] =
-    // Waiting time and inbox are one click away in View; labels drive
-    // triage, so they show as they do on the board.
-    React.useState<VisibilityState>({
-      inboxId: false,
-      waitingTime: false,
-      id: false,
-    });
+  const [chosenColumns, setChosenColumns] = React.useState<VisibilityState>({});
+
+  const usualColumns: VisibilityState = {
+    assignee: inboxNames === undefined,
+    inboxId: inboxNames !== undefined,
+    waitingTime: false,
+    id: false,
+  };
+
+  const columnVisibility = { ...usualColumns, ...chosenColumns };
+  const count = total === 1 ? "1 conversation" : `${total} conversations`;
 
   // The inbox toolbar's search (donor, subject or email) already filters
   // these rows; the grid adds no second search.
@@ -156,7 +169,15 @@ export function SupportTableView({
     onSortingChange: setSorting,
     onPaginationChange: setPagination,
     onRowSelectionChange: setRowSelection,
-    onColumnVisibilityChange: setColumnVisibility,
+    onColumnVisibilityChange: (change) =>
+      setChosenColumns((chosen) =>
+        Object.fromEntries(
+          Object.entries(functionalUpdate(change, chosen)).filter(
+            ([id, isShown]) =>
+              isShown === chosen[id] || isShown !== (usualColumns[id] ?? true),
+          ),
+        ),
+      ),
   });
 
   const selectedRows = conversations.filter((row) => rowSelection[row.id]);
@@ -204,10 +225,8 @@ export function SupportTableView({
         // header says how many conversations match beside the column menu.
         toolbar={
           <>
-            <p className="text-sm text-muted-foreground tabular-nums">
-              {rows.length === 1
-                ? "1 conversation"
-                : `${rows.length} conversations`}
+            <p className="min-h-5 text-sm text-muted-foreground tabular-nums">
+              {isLoading ? null : count}
             </p>
             <DataGridToolbarSpacer />
             <DataGridViewOptions table={table} />
@@ -216,6 +235,7 @@ export function SupportTableView({
         renderMobileRow={(row: DataGridRow<SupportConversation>) => (
           <SupportConversationMobileRow
             row={row}
+            inboxName={inboxNames?.get(row.original.inboxId)}
             isOpen={row.original.id === selectedConversationId}
             onOpen={onSelectConversation}
           />
@@ -224,7 +244,7 @@ export function SupportTableView({
           <SupportEmptySection
             icon={<LifeBuoy />}
             title="No conversations match your filters"
-            description="Adjust the view, status or label filters above, or clear the search."
+            description="Adjust the view or the filters above, or clear the search."
           />
         }
       />

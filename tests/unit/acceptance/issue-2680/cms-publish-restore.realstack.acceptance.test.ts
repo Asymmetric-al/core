@@ -847,6 +847,50 @@ describe("AL-2680 WP7 PR 3: restore-as-draft (#2839 #2) and real-session RLS liv
       });
     });
 
+    it("keeps the page when the final publication check takes over five seconds", async () => {
+      const page = await s.page(A, SITE_A);
+      const token = randomUUID();
+      const { promise, resolve } = Promise.withResolvers<undefined>();
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      SESSION_SPECS.set(token, readRequiredRow(SESSION_SPECS.get("pub-a")));
+      SESSION_HOOKS.set(token, {
+        calls: 0,
+        onBeforeAfterDelete: async () => {
+          timer = setTimeout(() => resolve(undefined), 7000);
+          await promise;
+        },
+      });
+
+      try {
+        const req = await s.reqFor(
+          publisherA,
+          new Headers({ cookie: `sb-test-user=${token}` }),
+        );
+
+        await expect(
+          s.payload.delete({
+            collection: "pages",
+            id: page.id,
+            user: publisherA,
+            req,
+            overrideAccess: false,
+          }),
+        ).rejects.toMatchObject({ status: 503 });
+        expect(
+          (
+            await s.admin.query("select id from cms.pages where id=$1", [
+              page.id,
+            ])
+          ).rows,
+        ).toHaveLength(1);
+      } finally {
+        clearTimeout(timer);
+        resolve(undefined);
+        SESSION_HOOKS.delete(token);
+        SESSION_SPECS.delete(token);
+      }
+    }, 20_000);
+
     it("N6: bulk delete racing first publish and withdrawn-head republish rolls back in both orders", async () => {
       const countPageRows = async (pageId: string): Promise<number> => {
         const res = await s.admin.query(

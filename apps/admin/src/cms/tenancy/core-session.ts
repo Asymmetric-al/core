@@ -384,22 +384,30 @@ export async function readLiveSitePages(
   siteId: string,
   locale: string,
 ): Promise<Map<string, string>> {
-  const { data, error } = await session.client.rpc(
-    "web_studio_live_site_pages",
-    {
+  const paths = new Map<string, string>();
+  const pageSize = 1000;
+
+  for (let offset = 0; ; offset += pageSize) {
+    const query = session.client.rpc("web_studio_live_site_pages", {
       p_tenant_id: session.tenantId,
       p_site_id: siteId,
       p_locale: locale,
-    },
-  );
+    });
 
-  if (error) {
-    throw new Error("Core could not read live site pages.");
-  }
+    const paged = "order" in query;
 
-  const paths = new Map<string, string>();
+    const { data, error } = await (paged
+      ? query.order("doc_id").range(offset, offset + pageSize - 1)
+      : query);
 
-  if (Array.isArray(data)) {
+    if (error) {
+      throw new Error("Core could not read live site pages.");
+    }
+
+    if (!Array.isArray(data)) {
+      break;
+    }
+
     for (const row of data) {
       if (
         isString(row?.doc_id) &&
@@ -409,6 +417,10 @@ export async function readLiveSitePages(
       ) {
         paths.set(row.doc_id.toLowerCase(), row.path);
       }
+    }
+
+    if (data.length !== pageSize || !paged) {
+      break;
     }
   }
 

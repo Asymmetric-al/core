@@ -227,6 +227,34 @@ describe("supportInboxSchema email fields", () => {
       }).inboundAddress,
     ).toBe("care@example.org");
   });
+
+  it.each([
+    [true, {}],
+    [false, { inboundAddress: "care@example.org" }],
+    [false, { fromName: "Donor Care" }],
+    [false, { replyToAddress: "care@example.org" }],
+  ])(
+    "accepts an inbox without an address only when nothing of one is there (%s)",
+    (accepted, part) => {
+      expect(
+        supportInboxSchema.safeParse({
+          id: "inbox_1",
+          tenantId: "tenant_1",
+          name: "Phone calls",
+          channel: "email",
+          inboundAddress: null,
+          fromAddress: null,
+          fromName: null,
+          replyToAddress: null,
+          description: null,
+          isDefault: false,
+          createdAt: ISO,
+          updatedAt: ISO,
+          ...part,
+        }).success,
+      ).toBe(accepted);
+    },
+  );
 });
 
 describe("shared clock schema ownership", () => {

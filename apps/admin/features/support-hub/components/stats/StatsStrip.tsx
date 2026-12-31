@@ -5,15 +5,30 @@ import {
   MetricCard,
   MetricGrid,
 } from "@asym/ui/components/primitives/metric-card";
+import type { MetricState } from "@asym/ui/components/primitives/metric-card";
 
 import { useSupportConversations } from "../../hooks/use-support-conversations";
 import { useSupportInboxStats } from "../../hooks/use-support-stats";
+import { useUnassignedConversations } from "../../hooks/use-unassigned-conversations";
 import { formatSupportDuration } from "../../lib/format-duration";
-import { selectUnassigned } from "../../lib/selectors";
 
 interface StatsStripProps {
   /** Optional inbox scope; null counts across every inbox in the tenant. */
   inboxId?: string | null;
+}
+
+function metricStateOf({
+  loading,
+  unavailable,
+}: {
+  loading: boolean;
+  unavailable: boolean;
+}): MetricState {
+  if (unavailable) {
+    return "unavailable";
+  }
+
+  return loading ? "loading" : "ready";
 }
 
 /**
@@ -25,33 +40,27 @@ interface StatsStripProps {
 export function StatsStrip({ inboxId = null }: StatsStripProps) {
   const stats = useSupportInboxStats({ inboxId });
   const conversations = useSupportConversations();
+  const unassigned = useUnassignedConversations({ inboxId });
   const loading = conversations.isLoading || stats.isLoading;
   const unavailable = conversations.isError && !conversations.isStale;
-  let state: "ready" | "loading" | "unavailable" = "ready";
-
-  if (unavailable) {
-    state = "unavailable";
-  } else if (loading) {
-    state = "loading";
-  }
 
   const metricState = {
-    state,
+    state: metricStateOf({ loading, unavailable }),
     unavailableReason: "Couldn't load the inbox totals.",
   } as const;
-
-  const rows = inboxId
-    ? conversations.data.filter((row) => row.inboxId === inboxId)
-    : conversations.data;
 
   const openCount =
     stats.data.buckets.find((bucket) => bucket.status === "open")?.count ?? 0;
 
-  const unassignedCount = selectUnassigned(rows).length;
+  const unassignedCount = unassigned.counts?.total ?? 0;
+
+  const refresh = async () => {
+    await Promise.all([conversations.refetch(), unassigned.refetch()]);
+  };
 
   return (
     <>
-      {conversations.isStale ? (
+      {conversations.isStale || unassigned.isStale ? (
         <DataGridRefreshNotice
           className="px-0"
           error={{
@@ -59,12 +68,12 @@ export function StatsStrip({ inboxId = null }: StatsStripProps) {
             message:
               "These are the last loaded totals. They may be out of date.",
             onRetry: () => {
-              conversations.refetch().catch(globalThis.reportError);
+              refresh().catch(globalThis.reportError);
             },
           }}
         />
       ) : null}
-      <MetricGrid label="Inbox summary" busy={loading}>
+      <MetricGrid label="Inbox summary" busy={loading || unassigned.isLoading}>
         <MetricCard
           label="Open"
           value={openCount}
@@ -75,12 +84,12 @@ export function StatsStrip({ inboxId = null }: StatsStripProps) {
           label="Unassigned"
           value={unassignedCount}
           {...metricState}
-          detail="Active, no agent yet"
-          tone={
-            !loading && !unavailable && unassignedCount > 0
-              ? "attention"
-              : "default"
-          }
+          state={metricStateOf({
+            loading: unassigned.isLoading,
+            unavailable: unassigned.isError && !unassigned.isStale,
+          })}
+          detail="Unfinished, no agent"
+          tone={unassignedCount > 0 ? "attention" : "default"}
         />
         <MetricCard
           label="Past due"

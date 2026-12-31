@@ -77,7 +77,7 @@ describe("Support saved-view wording", () => {
     expect(dialog.getAttribute("aria-describedby")).toBeTruthy();
 
     expect(descriptionOf(dialog)).toBe(
-      "Saves the inbox’s current view, layout, status, labels, assignee, and search.",
+      "Saves the inbox’s current view, layout, inbox, status, labels, assignee, and search.",
     );
   });
 
@@ -95,7 +95,7 @@ describe("Support saved-view wording", () => {
     const dialog = screen.getByRole("dialog", { name: "Edit saved view" });
 
     expect(descriptionOf(dialog)).toBe(
-      "Saving also replaces its filters with the inbox’s current view, layout, status, labels, assignee, and search.",
+      "Saving also replaces its filters with the inbox’s current view, layout, inbox, status, labels, assignee, and search.",
     );
   });
 

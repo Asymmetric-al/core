@@ -1,6 +1,12 @@
+import type { supportUnassignedConversationsAnswer } from "@asym/api/admin/support-hub/answers";
 import type { SupportConversation } from "@asym/database/hooks";
 import { hashKey } from "@tanstack/react-query";
-import type { Query, QueryClient, QueryKey } from "@tanstack/react-query";
+import type {
+  InfiniteData,
+  Query,
+  QueryClient,
+  QueryKey,
+} from "@tanstack/react-query";
 import { z } from "zod";
 
 import { isSupportTransferredError } from "./api-client";
@@ -8,6 +14,35 @@ import { supportHubQueryKeys } from "./query-keys";
 
 interface ConversationList {
   conversations: SupportConversation[];
+  restOfMine?: SupportConversation[] | undefined;
+}
+
+type UnassignedPages = InfiniteData<
+  z.output<typeof supportUnassignedConversationsAnswer>
+>;
+
+function withoutConversation(list: UnassignedPages, conversationId: string) {
+  const status = list.pages
+    .flatMap((page) => page.conversations)
+    .find(({ id }) => id === conversationId)?.status;
+
+  if (!status || status === "resolved") {
+    return list;
+  }
+
+  const oneLess = (count: number) => Math.max(0, count - 1);
+
+  return {
+    ...list,
+    pages: list.pages.map((page) => ({
+      ...page,
+      conversations: page.conversations.filter(
+        ({ id }) => id !== conversationId,
+      ),
+      total: oneLess(page.total),
+      byStatus: { ...page.byStatus, [status]: oneLess(page.byStatus[status]) },
+    })),
+  };
 }
 
 function readsOf(conversationId: string): QueryKey[] {
@@ -103,15 +138,20 @@ export function forgetSupportConversation(
     }
   }
 
+  const isAnother = ({ id }: SupportConversation) => id !== conversationId;
+
   client.setQueryData<ConversationList>(
     supportHubQueryKeys.conversations,
     (list) =>
       list && {
         ...list,
-        conversations: list.conversations.filter(
-          ({ id }) => id !== conversationId,
-        ),
+        conversations: list.conversations.filter(isAnother),
+        restOfMine: list.restOfMine?.filter(isAnother),
       },
+  );
+  client.setQueriesData<UnassignedPages>(
+    { queryKey: supportHubQueryKeys.unassignedAll },
+    (list) => list && withoutConversation(list, conversationId),
   );
   client
     .invalidateQueries({

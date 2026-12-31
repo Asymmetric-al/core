@@ -56,6 +56,7 @@ import { readInstant } from "../../../../../cms/stale-document";
 import type { createPublishNotice } from "./publish-notice";
 import {
   checkConfirmation,
+  checkMovedRelease,
   submitConfirmation,
   rememberQuestion,
   recoverQuestion,
@@ -347,6 +348,13 @@ function ScopedPublishControls({
   const [notice, setNotice] = useState("");
   const [uncertain, setUncertain] = useState<Question | null>(null);
   const [isAnswerLost, setAnswerLost] = useState(false);
+  const [waitMessage, setWaitMessage] = useState<string>();
+
+  const [checkedRelease, setCheckedRelease] = useState<{
+    id: string;
+    moved: boolean | null;
+  }>();
+
   const [blocked, setBlocked] = useState(false);
   const attempt = useRef<Confirmation | null>(null);
   const submitting = useRef(false);
@@ -367,6 +375,7 @@ function ScopedPublishControls({
     submitting.current = false;
 
     if (result.kind === "unknown") {
+      setWaitMessage(result.message);
       setUncertain(saved);
 
       return;
@@ -378,6 +387,7 @@ function ScopedPublishControls({
       rememberQuestion(scope, null);
     }
 
+    setWaitMessage(undefined);
     setUncertain(isStillOpen ? saved : null);
     attempt.current = null;
 
@@ -546,10 +556,50 @@ function ScopedPublishControls({
     headState.oldLinksCanFollow &&
     (headState.head?.reach === "link_only" || selectedReach !== "link_only");
 
-  const liveReleaseMoved =
+  const releaseChanged =
     withdrawOpen &&
     confirmedReleaseId !== null &&
     liveReleaseId !== confirmedReleaseId;
+
+  const needsCheck =
+    releaseChanged && docKind === "page" && liveReleaseId !== null;
+
+  useEffect(() => {
+    const controller = new AbortController();
+
+    const check = async () => {
+      if (!needsCheck || !confirmedReleaseId || !liveReleaseId) {
+        return;
+      }
+
+      const moved = await checkMovedRelease(
+        apiRoute,
+        siteId,
+        confirmedReleaseId,
+        controller.signal,
+      );
+
+      if (!controller.signal.aborted) {
+        setCheckedRelease({
+          id: liveReleaseId,
+          moved: moved === undefined ? null : moved === liveReleaseId,
+        });
+      }
+    };
+
+    runDetached(check());
+
+    return () => controller.abort();
+  }, [apiRoute, siteId, confirmedReleaseId, liveReleaseId, needsCheck]);
+
+  const changeMessage = liveReleaseId
+    ? "A newer version went live while this was open"
+    : "This release is no longer live";
+
+  const showReleaseChange =
+    releaseChanged &&
+    (!needsCheck ||
+      (checkedRelease?.id === liveReleaseId && !checkedRelease.moved));
 
   const withdrawDisabled =
     busy || blocked || !headAvailable || !liveReleaseId || !confirmedReleaseId;
@@ -701,9 +751,11 @@ function ScopedPublishControls({
     });
   };
 
-  const unknownMessage = uncertain?.withdrawal
-    ? "We couldn't confirm whether this was withdrawn. Check your connection, then try again. A newer version won't be withdrawn."
-    : "We couldn't confirm whether this was published. Check your connection, then try again. It won't be published twice.";
+  const unknownMessage =
+    waitMessage ??
+    (uncertain?.withdrawal
+      ? "We couldn't confirm whether this was withdrawn. Check your connection, then try again. A newer version won't be withdrawn."
+      : "We couldn't confirm whether this was published. Check your connection, then try again. It won't be published twice.");
 
   const progressNotice = progress ? (
     <span className="text-sm text-muted-foreground">{progress}</span>
@@ -1051,6 +1103,7 @@ function ScopedPublishControls({
             }
 
             attempt.current = null;
+            setCheckedRelease(undefined);
             setConfirmedReleaseId(next ? liveReleaseId : null);
             setWithdrawOpen(next);
           }}
@@ -1112,12 +1165,12 @@ function ScopedPublishControls({
                   </AlertDescription>
                 </Alert>
               )}
-              {headAvailable && liveReleaseMoved ? (
+              {headAvailable && showReleaseChange ? (
                 <Alert>
                   <AlertTitle>
-                    {liveReleaseId
-                      ? "A newer version went live while this was open"
-                      : "This release is no longer live"}
+                    {needsCheck && checkedRelease?.moved === null
+                      ? "The live release changed. Check the current version."
+                      : changeMessage}
                   </AlertTitle>
                   <AlertDescription>
                     Withdraw names the release you opened this on, so it will
