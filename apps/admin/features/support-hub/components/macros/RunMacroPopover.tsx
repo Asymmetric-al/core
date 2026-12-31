@@ -31,7 +31,6 @@ import type { SupportConversation, SupportMacro } from "../../types";
 
 interface RunMacroPopoverProps {
   conversation: SupportConversation;
-  /** Called when a macro action handed back a rendered canned response body. */
   onCannedResponseInsert?: (input: { text: string; html: string }) => void;
   /** Hides the popover after a successful run. */
   onAfterRun?: () => void;
@@ -72,7 +71,6 @@ export function RunMacroPopover({
       const result = await runMacro.mutateAsync({
         conversationId: conversation.id,
         macroId: macro.id,
-        authorAgentId: currentAgentId,
         onCannedResponseInsert,
       });
 

@@ -2,13 +2,20 @@
 
 import { useEditorContext } from "@asym/ui/components/shadcn/rich-text-editor";
 import {
+  Alert,
+  AlertDescription,
+  AlertTitle,
+} from "@asym/ui/components/shadcn/alert";
+import { Button } from "@asym/ui/components/shadcn/button";
+import { Skeleton } from "@asym/ui/components/shadcn/skeleton";
+import {
   Tabs,
   TabsContent,
   TabsList,
   TabsTrigger,
 } from "@asym/ui/components/shadcn/tabs";
 import { cn } from "@asym/ui/lib/utils";
-import { Mail, StickyNote } from "lucide-react";
+import { AlertTriangle, Mail, StickyNote } from "lucide-react";
 import * as React from "react";
 
 import { AttachmentChips } from "./AttachmentChips";
@@ -25,8 +32,15 @@ import { useConversationComposer } from "./use-conversation-composer";
 import type { ComposerMode } from "./use-conversation-composer";
 import { useSupportAgents } from "../../../hooks/use-support-agents";
 import { useSupportCannedResponses } from "../../../hooks/use-support-canned-responses";
-import { buildMergeVariableContext } from "../../../lib/merge-variables";
+import {
+  applyMergeVariables,
+  buildMergeVariableContext,
+} from "../../../lib/merge-variables";
+import type { MergeVariableContext } from "../../../lib/merge-variables";
 import { MacroLauncher } from "../../macros/MacroLauncher";
+import { ReplyDelivery } from "./ReplyDelivery";
+import { ReplyPreviewDialog } from "./ReplyPreviewDialog";
+import type { EmailReplyState } from "./use-email-reply";
 
 import type { SupportAssignee, SupportConversation } from "../../../types";
 import type { Extensions } from "@asym/ui/components/shadcn/rich-text-editor";
@@ -61,10 +75,12 @@ function ComposerMacros({
   MacroButton,
   conversation,
   disabled,
+  mergeContext,
 }: {
   conversation: SupportConversation;
   disabled: boolean;
   MacroButton: typeof MacroLauncher;
+  mergeContext: MergeVariableContext;
 }) {
   const { editor } = useEditorContext();
 
@@ -78,12 +94,14 @@ function ComposerMacros({
           return;
         }
 
-        const content =
-          html ||
-          text.split("\n").map((line) => ({
-            type: "paragraph",
-            content: line ? [{ type: "text", text: line }] : [],
-          }));
+        const content = html
+          ? applyMergeVariables(html, mergeContext)
+          : applyMergeVariables(text, mergeContext)
+              .split("\n")
+              .map((line) => ({
+                type: "paragraph",
+                content: line ? [{ type: "text", text: line }] : [],
+              }));
 
         editor.chain().focus().insertContent(content).run();
       }}
@@ -91,7 +109,19 @@ function ComposerMacros({
   );
 }
 
-function ComposerTabs({ mode, donorName, disabled }: ComposerTabsProps) {
+const REPLY_WAYS = {
+  email: " by email.",
+  failed: ".",
+  loading: ".",
+  record: " · Stored in Support Hub only (not sent by email).",
+} as const;
+
+function ComposerTabs({
+  delivery,
+  mode,
+  donorName,
+  disabled,
+}: ComposerTabsProps) {
   return (
     <div className="flex flex-wrap items-center justify-between gap-2">
       <TabsList aria-label="Message type">
@@ -109,13 +139,52 @@ function ComposerTabs({ mode, donorName, disabled }: ComposerTabsProps) {
           <>
             Replying to{" "}
             <span className="font-medium text-foreground">{donorName}</span>
-            {" · Stored in Support Hub only (not sent by email)."}
+            {REPLY_WAYS[delivery]}
           </>
         ) : (
           "Notes are visible to the team only."
         )}
       </p>
     </div>
+  );
+}
+
+function ReplyDeskWait({
+  delivery,
+}: {
+  delivery: Extract<
+    EmailReplyState,
+    { status: "loading" } | { status: "failed" }
+  >;
+}) {
+  if (delivery.status === "loading") {
+    return (
+      <div role="status">
+        <span className="sr-only">Loading the reply</span>
+        <Skeleton className="h-40 rounded-md" />
+      </div>
+    );
+  }
+
+  return (
+    <Alert variant="warning">
+      <AlertTriangle aria-hidden="true" />
+      <AlertTitle>Reply could not be loaded</AlertTitle>
+      <AlertDescription>
+        <p>
+          Support Hub could not check how a reply goes out from here. You can
+          still write an internal note.
+        </p>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          onClick={delivery.retry}
+        >
+          Try again
+        </Button>
+      </AlertDescription>
+    </Alert>
   );
 }
 
@@ -137,11 +206,29 @@ export function ConversationComposerView({
     composer.saveDraft().catch(globalThis.reportError);
   };
 
+  const { delivery } = composer;
+
+  const email =
+    composer.mode === "reply" && delivery.status === "email"
+      ? delivery.reply
+      : null;
+
+  const waiting =
+    composer.mode === "reply" &&
+    (delivery.status === "loading" || delivery.status === "failed")
+      ? delivery
+      : null;
+
+  const preview = () => {
+    email?.openPreview().catch(globalThis.reportError);
+  };
+
   const containerRef = useComposerHotkeys({
     onPrimaryAction: send,
     disabled: composer.isPending,
   });
 
+  const isPreviewOpen = Boolean(email?.preview);
   const editorRef = React.useRef<SupportEditorHandle>(null);
   const holdFocusRef = React.useRef(false);
   // A send makes the editor read-only, which drops focus to the page: focus in
@@ -180,13 +267,13 @@ export function ConversationComposerView({
   }, [composer.isPending, containerRef]);
   // Runs after the editor's own effect makes it editable again.
   React.useEffect(() => {
-    if (composer.isPending || !holdFocusRef.current) {
+    if (composer.isPending || isPreviewOpen || !holdFocusRef.current) {
       return;
     }
 
     holdFocusRef.current = false;
     editorRef.current?.focus();
-  }, [composer.isPending]);
+  }, [composer.isPending, isPreviewOpen]);
   // A type chosen with Enter or Space keeps focus on its tab (APG Tabs); a
   // click, or showing the composer again, lets the new editor take focus.
   const [editorTakesFocus, setEditorTakesFocus] = React.useState(true);
@@ -200,9 +287,12 @@ export function ConversationComposerView({
   const { data: cannedResponses } = useSupportCannedResponses();
   const { data: agents } = useSupportAgents();
 
+  const byEmail = email !== null;
+
   const mergeContext = React.useMemo(
-    () => buildMergeVariableContext(conversation, composer.agent),
-    [conversation, composer.agent],
+    () =>
+      byEmail ? {} : buildMergeVariableContext(conversation, composer.agent),
+    [byEmail, conversation, composer.agent],
   );
 
   const [suggestionContext] = React.useState(() =>
@@ -264,6 +354,7 @@ export function ConversationComposerView({
         className="gap-3"
       >
         <ComposerTabs
+          delivery={composer.delivery.status}
           mode={composer.mode}
           disabled={composer.isPending}
           donorName={
@@ -278,73 +369,104 @@ export function ConversationComposerView({
           tabIndex={-1}
           className="flex flex-col gap-3"
         >
-          <SupportTipTapEditor
-            key={composer.mode}
-            handleRef={editorRef}
-            active={active && editorTakesFocus}
-            value={composer.value}
-            onChange={composer.setValue}
-            disabled={composer.isPending}
-            tone={composer.mode}
-            extraExtensions={extraExtensions}
-            placeholder={
-              composer.mode === "reply"
-                ? "Write a reply… Type / for a canned response."
-                : "Write an internal note… Type @ to mention a teammate."
-            }
-            beforeToolbar={slots?.beforeToolbar}
-            afterToolbar={slots?.afterToolbar}
-            footer={
-              <div className="flex flex-col gap-2 border-t border-border px-3 py-2">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex flex-wrap items-center gap-2">
-                    {composer.mode === "reply" ? (
-                      <AttachmentChips
-                        attachments={composer.attachments}
-                        onAdd={composer.addAttachment}
-                        onRemove={composer.removeAttachment}
-                        disabled={composer.isPending}
-                      />
-                    ) : null}
-                    <ComposerMacros
-                      MacroButton={MacroButton}
-                      conversation={conversation}
-                      disabled={composer.isPending}
-                    />
+          {waiting ? (
+            <ReplyDeskWait delivery={waiting} />
+          ) : (
+            <>
+              {email ? (
+                <ReplyDelivery
+                  reply={email}
+                  disabled={composer.isPending}
+                  onDone={() => {
+                    editorRef.current?.focus();
+                  }}
+                />
+              ) : null}
+              <SupportTipTapEditor
+                key={composer.mode}
+                handleRef={editorRef}
+                active={active && editorTakesFocus}
+                value={composer.value}
+                onChange={composer.setValue}
+                disabled={composer.isPending}
+                tone={composer.mode}
+                byEmail={byEmail}
+                extraExtensions={extraExtensions}
+                placeholder={
+                  composer.mode === "reply"
+                    ? "Write a reply… Type / for a canned response."
+                    : "Write an internal note… Type @ to mention a teammate."
+                }
+                beforeToolbar={slots?.beforeToolbar}
+                afterToolbar={slots?.afterToolbar}
+                footer={
+                  <div className="flex flex-col gap-2 border-t border-border px-3 py-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
+                        {composer.mode === "reply" && !email ? (
+                          <AttachmentChips
+                            attachments={composer.attachments}
+                            onAdd={composer.addAttachment}
+                            onRemove={composer.removeAttachment}
+                            disabled={composer.isPending}
+                          />
+                        ) : null}
+                        <ComposerMacros
+                          MacroButton={MacroButton}
+                          conversation={conversation}
+                          disabled={composer.isPending}
+                          mergeContext={mergeContext}
+                        />
+                      </div>
+                      {composer.mode === "reply" ? (
+                        <SignatureChip
+                          agent={composer.agent}
+                          enabled={composer.appendSignature}
+                          onChange={composer.setAppendSignature}
+                          disabled={composer.isPending}
+                        />
+                      ) : null}
+                    </div>
                   </div>
-                  {composer.mode === "reply" ? (
-                    <SignatureChip
-                      agent={composer.agent}
-                      enabled={composer.appendSignature}
-                      onChange={composer.setAppendSignature}
-                      disabled={composer.isPending}
-                    />
-                  ) : null}
-                </div>
-              </div>
-            }
-          />
+                }
+              />
 
-          <ComposerActions
-            mode={composer.mode}
-            isPending={composer.isPending}
-            pendingAction={composer.pendingAction}
-            isDirty={composer.isDirty}
-            onSend={send}
-            onSaveDraft={saveDraft}
-            beforeSend={
-              slots?.beforeSend ? (
-                <QuickActionsSlot>{slots.beforeSend}</QuickActionsSlot>
-              ) : undefined
-            }
-          />
+              <ComposerActions
+                mode={composer.mode}
+                isPending={composer.isPending}
+                pendingAction={composer.pendingAction}
+                isDirty={composer.isDirty}
+                byEmail={byEmail}
+                isBlocked={email?.isBlocked}
+                onPreview={email ? preview : undefined}
+                onSend={send}
+                onSaveDraft={saveDraft}
+                beforeSend={
+                  slots?.beforeSend ? (
+                    <QuickActionsSlot>{slots.beforeSend}</QuickActionsSlot>
+                  ) : undefined
+                }
+              />
+            </>
+          )}
         </TabsContent>
       </Tabs>
+      {email ? (
+        <ReplyPreviewDialog
+          reply={email}
+          onClosed={() => {
+            holdFocusRef.current = true;
+            containerRef.current?.focus({ preventScroll: true });
+            editorRef.current?.focus();
+          }}
+        />
+      ) : null}
     </div>
   );
 }
 
 interface ComposerTabsProps {
+  delivery: EmailReplyState["status"];
   mode: ComposerMode;
   donorName: string;
   disabled: boolean;

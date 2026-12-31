@@ -205,6 +205,7 @@ describe("AL-2675 WP2c part 2a, T7: the operator area journey", () => {
     ["**/auth-crm-reads.spec.ts", "an earlier journey"],
     ["**/auth-member-care.spec.ts", "an earlier journey"],
     ["**/auth-sealed-care.spec.ts", "AL-2899, sealed Member Care cases"],
+    ["**/auth-support-reply.spec.ts", "AL-1743, one Support reply by email"],
     [
       "**/auth-worker-record.spec.ts",
       "AL-2678 r2b1, the worker record, from develop with pull request 2833",
@@ -233,6 +234,29 @@ describe("AL-2675 WP2c part 2a, T7: the operator area journey", () => {
     expect(allowed("admin")).toBe("true");
     expect(allowed("donor")).toBeUndefined();
     expect(allowed("missionary")).toBeUndefined();
+  });
+
+  it("lets only Mission Control's server send Support replies and read the run's signed mail reports", async () => {
+    const secret = `whsec_${"c".repeat(32)}`;
+    vi.stubEnv("AUTH_MAIL_RESEND_WEBHOOK_SECRET", secret);
+    vi.stubEnv("RESEND_API_KEY", "re_from_the_shell");
+    vi.resetModules();
+
+    const { default: loaded } =
+      await import("../../playwright.auth-mail.config");
+
+    expect(server("admin", loaded).env).toMatchObject({
+      SUPPORT_REPLY_SENDING_ENABLED: "true",
+      RESEND_API_KEY: "re_fixture_not_a_key",
+      RESEND_WEBHOOK_SECRET: secret,
+    });
+
+    for (const app of ["donor", "missionary"]) {
+      const { env } = server(app, loaded);
+      expect(env?.SUPPORT_REPLY_SENDING_ENABLED).toBeUndefined();
+      expect(env?.RESEND_API_KEY).toBeUndefined();
+      expect(env?.RESEND_WEBHOOK_SECRET).toBeUndefined();
+    }
   });
 
   it("B12: sets its own operations list whatever the shell exports, admitting localhost and not 127.0.0.1", async () => {

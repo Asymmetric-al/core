@@ -380,3 +380,35 @@ test("preserves sent, delivered, and failed delivery badges", () => {
   );
   expect(screen.getByText("Failed")).toBeTruthy();
 });
+
+test.each([
+  ["queued", "Queued", "waiting to be sent"],
+  ["sending", "Not confirmed yet", "may already have left"],
+  ["delayed", "Delayed", "still being tried"],
+  ["not_sent", "Not sent", "never left"],
+  ["unknown", "Not known", "may have left"],
+  ["suppressed", "Blocked", "is blocked"],
+] as const)(
+  "says what became of a reply by email that is %s",
+  (deliveryState, label, meaning) => {
+    showMessage(
+      <EmailMessage
+        message={message({
+          direction: "outbound",
+          deliveryState,
+          outboundSendLogId: "mail-1",
+        })}
+      />,
+    );
+
+    const badge = screen.getByText(label);
+    expect(badge.getAttribute("title")).toContain(meaning);
+    expect(badge.getAttribute("aria-label")).toContain(label);
+    expect(screen.queryByText("Stored only")).toBeNull();
+    expect(
+      screen.queryByRole("article", {
+        name: "Stored reply (not sent by email)",
+      }),
+    ).toBeNull();
+  },
+);

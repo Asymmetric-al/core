@@ -10,6 +10,16 @@ export const SUPPORT_REPLY_TOOLS: ToolbarTool[] = [
   "link",
 ];
 
+export const SUPPORT_EMAIL_TOOLS: ToolbarTool[] = [
+  "bold",
+  "italic",
+  "heading",
+  "bulletList",
+  "orderedList",
+  "blockquote",
+  "link",
+];
+
 export const SUPPORT_NOTE_TOOLS: ToolbarTool[] = [
   "bold",
   "italic",

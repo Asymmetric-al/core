@@ -18,8 +18,11 @@ import {
   supportMacroWriteAnswer,
   supportMessagesAnswerFor,
   supportMessageWriteAnswer,
+  supportReplyReceiptAnswer,
   supportNotificationPreferencesListAnswer,
   supportNotificationPreferencesWriteAnswer,
+  supportReplyDeskAnswer,
+  supportReplyDraftAnswer,
   supportSavedViewsAnswer,
   supportSavedViewWriteAnswer,
   supportSignaturesAnswer,
@@ -30,6 +33,11 @@ import {
   supportTeamWriteAnswer,
   supportTransferAnswer,
 } from "@asym/api/admin/support-hub/answers";
+import type { SupportReplyDesk } from "@asym/api/admin/support-hub/answers";
+import type {
+  saveReplyDraftSchema,
+  sendPreparedReplySchema,
+} from "@asym/api/admin/support-hub/schemas";
 import { readRefusalKind } from "@asym/database/load-failure";
 import {
   notifyManager,
@@ -60,10 +68,6 @@ import {
   supportApiWriteNoContent,
   SupportWriteHeldError,
 } from "../lib/api-client";
-import {
-  applyMergeVariables,
-  buildMergeVariableContext,
-} from "../lib/merge-variables";
 import { supportHubQueryKeys } from "../lib/query-keys";
 import { selectNextRoundRobinAgent } from "../lib/round-robin";
 
@@ -102,7 +106,6 @@ import type {
   UnsnoozeConversationInput,
 } from "../stores/support-store";
 import type {
-  SupportAssignee,
   SupportCannedResponse,
   SupportConversation,
   SupportMacro,
@@ -373,6 +376,17 @@ function messagesTarget(conversationId: string): SupportTarget {
       path: conversationPath(conversationId, "messages"),
       schema: supportMessagesAnswerFor(conversationId),
       shownBy: [supportHubQueryKeys.messages(conversationId)],
+    },
+  };
+}
+
+function replyDeskTarget(conversationId: string): SupportTarget {
+  return {
+    thing: `reply-draft:${conversationId}`,
+    read: {
+      path: conversationPath(conversationId, "email-reply"),
+      schema: supportReplyDeskAnswer,
+      shownBy: [supportHubQueryKeys.replyDesk(conversationId)],
     },
   };
 }
@@ -815,6 +829,86 @@ export function useSendSupportReply() {
   );
 }
 
+export interface SaveSupportReplyDraftInput {
+  conversationId: string;
+  draft: z.input<typeof saveReplyDraftSchema>;
+}
+
+function keepReplyDraft(
+  queryClient: QueryClient,
+  conversationId: string,
+  draft: Extract<SupportReplyDesk, { enabled: true }>["draft"],
+) {
+  queryClient.setQueryData<SupportReplyDesk>(
+    supportHubQueryKeys.replyDesk(conversationId),
+    (desk) => (desk?.enabled ? { ...desk, draft } : desk),
+  );
+}
+
+export function useSaveSupportReplyDraft() {
+  const queryClient = useQueryClient();
+  const onNotFound = useMissingConversationHandler();
+
+  return useSupportWrite(
+    (input: SaveSupportReplyDraftInput) =>
+      replyDeskTarget(input.conversationId),
+    async ({ conversationId, draft }: SaveSupportReplyDraftInput) => {
+      const saved = await supportApiWrite(
+        conversationPath(conversationId, "email-reply"),
+        "PATCH",
+        draft,
+        supportReplyDraftAnswer.refine(
+          (answer) => answer.draft.id === draft.draftId,
+        ),
+      );
+
+      const { answersMessageId, body, messagesSeen, to, withSignature } = draft;
+
+      keepReplyDraft(queryClient, conversationId, {
+        ...saved.draft,
+        answersMessageId,
+        body,
+        messagesSeen,
+        to,
+        withSignature,
+      });
+
+      return saved;
+    },
+    onNotFound,
+  );
+}
+
+export interface SendPreparedSupportReplyInput {
+  conversationId: string;
+  request: z.input<typeof sendPreparedReplySchema>;
+}
+
+export function useSendPreparedSupportReply() {
+  const queryClient = useQueryClient();
+  const onNotFound = useMissingConversationHandler();
+
+  return useSupportWrite(
+    (input: SendPreparedSupportReplyInput) =>
+      messagesTarget(input.conversationId),
+    async ({ conversationId, request }: SendPreparedSupportReplyInput) => {
+      const { message } = await supportApiWrite(
+        conversationPath(conversationId, "email-reply"),
+        "POST",
+        request,
+        supportReplyReceiptAnswer.refine(
+          (answer) => answer.message.conversationId === conversationId,
+        ),
+      );
+
+      keepReplyDraft(queryClient, conversationId, null);
+
+      return message;
+    },
+    onNotFound,
+  );
+}
+
 export function useSaveSupportMacro() {
   return useSupportWrite(
     (input: SaveMacroInput) => collectionTarget("macros", input.id),
@@ -898,8 +992,6 @@ export function useDeleteSupportCannedResponse() {
 
 function insertCannedResponses(input: {
   macro: SupportMacro;
-  conversation: SupportConversation;
-  actorAgent: SupportAssignee | null;
   cannedResponses: SupportCannedResponse[];
   onCannedResponseInsert?: (body: { text: string; html: string }) => void;
 }): void {
@@ -915,11 +1007,6 @@ function insertCannedResponses(input: {
     throw new Error("Open the reply composer to insert canned responses.");
   }
 
-  const mergeContext = buildMergeVariableContext(
-    input.conversation,
-    input.actorAgent,
-  );
-
   const cannedResponsesById = new Map(
     input.cannedResponses.map((row) => [row.id, row] as const),
   );
@@ -932,11 +1019,8 @@ function insertCannedResponses(input: {
     }
 
     input.onCannedResponseInsert({
-      text: applyMergeVariables(cannedResponse.bodyText, mergeContext),
-      html: applyMergeVariables(
-        cannedResponse.bodyHtml ?? cannedResponse.bodyText,
-        mergeContext,
-      ),
+      text: cannedResponse.bodyText,
+      html: cannedResponse.bodyHtml ?? cannedResponse.bodyText,
     });
   }
 }
@@ -945,16 +1029,11 @@ export function useRunSupportMacro() {
   const conversations = useSupportConversations();
   const macros = useSupportMacros();
   const cannedResponses = useSupportCannedResponses();
-  const agents = useSupportAgents();
 
   return useSupportWrite(
     (input: RunMacroInputWithSlot) => conversationTarget(input.conversationId),
     async (input: RunMacroInputWithSlot) => {
-      const conversation = conversations.data.find(
-        (row) => row.id === input.conversationId,
-      );
-
-      if (!conversation) {
+      if (!conversations.data.some(({ id }) => id === input.conversationId)) {
         throw new Error(
           `Unknown support conversation: ${input.conversationId}`,
         );
@@ -968,9 +1047,6 @@ export function useRunSupportMacro() {
 
       insertCannedResponses({
         macro,
-        conversation,
-        actorAgent:
-          agents.data.find((agent) => agent.id === input.authorAgentId) ?? null,
         cannedResponses: cannedResponses.data,
         onCannedResponseInsert: input.onCannedResponseInsert,
       });

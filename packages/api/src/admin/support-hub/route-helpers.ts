@@ -12,6 +12,7 @@ import type { ZodType } from "zod";
 import { supportRouteServices } from "./route-services";
 import { SupportCannedResponseError } from "./canned-response-error";
 import { matchSupportAgentId, SupportHubForbiddenError } from "./ownership";
+import { SupportReplyRefusalError } from "./reply-refusal";
 import { runWithSupportHubRequestContext } from "./request-context";
 import { orEndedSession } from "../../shared/ended-session-answer";
 import {
@@ -154,6 +155,7 @@ export async function resolveCurrentSupportAgentId(
 export async function readJsonBody<T>(
   request: Request,
   schema: ZodType<T>,
+  limit?: { maxBytes: number },
 ): Promise<JsonResult<T>>;
 export async function readJsonBody(
   request: Request,
@@ -161,9 +163,10 @@ export async function readJsonBody(
 export async function readJsonBody<T>(
   request: Request,
   schema?: ZodType<T>,
+  limit?: { maxBytes: number },
 ): Promise<JsonResult<T | JsonObject>> {
   try {
-    const body: unknown = await ensureJsonBody(request);
+    const body: unknown = await ensureJsonBody(request, limit);
 
     if (!isJsonObject(body)) {
       return {
@@ -197,10 +200,16 @@ export async function readJsonBody<T>(
     return { ok: true, body };
   } catch (error) {
     // The shared reader refuses a body that is not JSON (fix check G1).
-    if (error instanceof ApiHttpError && error.status === 415) {
+    if (
+      error instanceof ApiHttpError &&
+      (error.status === 415 || error.status === 413)
+    ) {
       return {
         ok: false,
-        response: Response.json({ error: error.message }, { status: 415 }),
+        response: Response.json(
+          { error: error.message },
+          { status: error.status },
+        ),
       };
     }
 
@@ -218,6 +227,13 @@ export function toApiErrorResponse(
 ): Response {
   if (cause instanceof SupportCannedResponseError) {
     return Response.json({ error: cause.message }, { status: cause.status });
+  }
+
+  if (cause instanceof SupportReplyRefusalError) {
+    return Response.json(
+      { error: cause.message, code: cause.code },
+      { status: 409 },
+    );
   }
 
   if (cause instanceof SupportHubForbiddenError) {

@@ -4,6 +4,8 @@ import * as React from "react";
 import { toast } from "sonner";
 
 import { serializeReplyPayload } from "./serialize-payload";
+import { useEmailReply } from "./use-email-reply";
+import type { EmailReplyAction, EmailReplyState } from "./use-email-reply";
 import { useSupportAgents } from "../../../hooks/use-support-agents";
 import { useSupportConversation } from "../../../hooks/use-support-conversation";
 import { useSupportFailureRecovery } from "../../../hooks/use-support-failure-recovery";
@@ -46,9 +48,11 @@ export interface ConversationComposerHandlers {
   /** True while a send / draft / note mutation is in flight. */
   isPending: boolean;
   /** Identifies the initiating action; private notes use the primary send action. */
-  pendingAction: "send" | "draft" | null;
+  pendingAction: EmailReplyAction | null;
   /** True when the body has content or attachments are staged (gates send / save). */
   isDirty: boolean;
+
+  delivery: EmailReplyState;
 
   /** Primary action — send the donor reply or post the private note. */
   send: () => Promise<void>;
@@ -130,18 +134,6 @@ export function useConversationComposer({
   const addNote = useAddSupportPrivateNote();
   const recovery = useSupportFailureRecovery();
   const pendingKind = recovery.pendingFor(conversationId);
-  const isPending = pendingKind !== undefined;
-
-  let pendingAction: ConversationComposerHandlers["pendingAction"] = null;
-
-  if (pendingKind === "save-draft") {
-    pendingAction = "draft";
-  } else if (
-    (pendingKind === "add-note" && modeState === "note") ||
-    (pendingKind === "send-reply" && modeState === "reply")
-  ) {
-    pendingAction = "send";
-  }
 
   // Drafts are scoped to one conversation: <ConversationComposer /> is keyed
   // by conversation id, so this hook remounts (and its state resets) when the
@@ -200,7 +192,7 @@ export function useConversationComposer({
     kind: SupportFailureKind,
     perform: () => Promise<void>,
     fallback: string,
-    success: string,
+    success?: string,
     retrying = false,
   ): Promise<void> => {
     const action = recovery.begin(conversationId, kind);
@@ -244,6 +236,10 @@ export function useConversationComposer({
       action.finish();
     }
 
+    if (!success) {
+      return;
+    }
+
     reset();
 
     if (!action.withdrawn) {
@@ -254,6 +250,23 @@ export function useConversationComposer({
       }
     }
   };
+
+  const delivery = useEmailReply({ attempt, conversationId });
+  const email = delivery.status === "email" ? delivery.reply : null;
+
+  const isPending = pendingKind !== undefined || Boolean(email?.pendingAction);
+
+  let pendingAction: ConversationComposerHandlers["pendingAction"] =
+    email?.pendingAction ?? null;
+
+  if (!pendingAction && pendingKind === "save-draft") {
+    pendingAction = "draft";
+  } else if (
+    (pendingKind === "add-note" && modeState === "note") ||
+    (pendingKind === "send-reply" && modeState === "reply")
+  ) {
+    pendingAction = "send";
+  }
 
   const send = async () => {
     if (isPending) {
@@ -375,23 +388,55 @@ export function useConversationComposer({
     );
   };
 
-  return {
+  const shared = {
     mode: modeState,
     setMode,
-    value,
-    setValue,
     attachments,
     addAttachment,
     removeAttachment,
-    appendSignature,
-    setAppendSignature,
     isPending,
     pendingAction,
-    isDirty,
-    send,
-    saveDraft,
     reset,
     agent: resolvedAgent,
     authorAgentId,
+    delivery,
+  };
+
+  if (modeState === "reply" && email) {
+    const ifWritten = async (action: () => Promise<void>) => {
+      if (!authorAgentId) {
+        toast.error(SUPPORT_AGENT_SETUP_MESSAGE);
+      } else if (email.isDirty) {
+        await action();
+      } else {
+        toast.info("Type a reply first.");
+      }
+    };
+
+    return {
+      ...shared,
+      value: email.value,
+      setValue: email.setValue,
+      appendSignature: email.withSignature,
+      setAppendSignature: email.setWithSignature,
+      isDirty: email.isDirty,
+      send: async () => {
+        if (!email.isBlocked) {
+          await ifWritten(email.send);
+        }
+      },
+      saveDraft: () => ifWritten(email.saveDraft),
+    };
+  }
+
+  return {
+    ...shared,
+    value,
+    setValue,
+    appendSignature,
+    setAppendSignature,
+    isDirty,
+    send,
+    saveDraft,
   };
 }

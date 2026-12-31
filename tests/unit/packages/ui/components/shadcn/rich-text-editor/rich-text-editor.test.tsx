@@ -411,6 +411,33 @@ describe("rich-text-editor/rich-text-editor", () => {
     });
   });
 
+  it("says on the editable textbox, not its wrapper, whether an answer is required", async () => {
+    const editor = (required?: boolean) => (
+      <EditorRoot
+        aria-label="Reply message"
+        aria-required={required}
+        value=""
+        onChange={vi.fn<() => void>()}
+      >
+        <EditorContent />
+      </EditorRoot>
+    );
+
+    const { container, rerender } = render(editor(true));
+
+    const textbox = await screen.findByRole("textbox", {
+      name: "Reply message",
+    });
+
+    expect(textbox.getAttribute("aria-required")).toBe("true");
+    expect(container.querySelectorAll("[aria-required]")).toHaveLength(1);
+
+    rerender(editor());
+    await waitFor(() => {
+      expect(textbox.hasAttribute("aria-required")).toBe(false);
+    });
+  });
+
   it("passes a description through the legacy editor and keeps its read-only text undimmed", async () => {
     const { container } = render(
       <LegacyRichTextEditor

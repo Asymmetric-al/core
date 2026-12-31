@@ -179,6 +179,7 @@ export interface InboundProviderClient {
       text?: string | null;
       html?: string | null;
       headers?: Json;
+      reply_to?: Json;
     } | null;
   }>;
   fetchAttachments: (
@@ -224,6 +225,35 @@ async function inboundKey(
   }
 
   return provider.apiKey;
+}
+
+const FUNCTION_NOT_FOUND = "PGRST202";
+
+const namedAddresses = z
+  .array(z.string().trim())
+  .nullish()
+  .transform((entries) => entries?.filter((entry) => entry !== "") ?? []);
+
+function readReplyTo(mail: { headers?: Json; reply_to?: Json }) {
+  const listed = namedAddresses.safeParse(mail.reply_to);
+
+  if (!listed.success || listed.data.length > 0) {
+    return listed.data ?? null;
+  }
+
+  if (mail.headers === undefined || mail.headers === null) {
+    return mail.reply_to === undefined ? null : [];
+  }
+
+  const fields = receivedHeaders.safeParse(mail.headers).data;
+
+  return fields
+    ? namedAddresses.parse(
+        fields.flatMap(([name, value]) =>
+          name.toLowerCase() === "reply-to" ? [value] : [],
+        ),
+      )
+    : null;
 }
 
 export interface RetrieveInboundBodyResult {
@@ -302,17 +332,33 @@ function classifyProviderErrorCode(
   return ALLOWED_PROVIDER_ERROR_CODES.has(trimmed) ? trimmed : fallback;
 }
 
-function sendBodyRecord(
+async function sendBodyRecord(
   client: InboundWorkflowClient,
   input: InboundRun,
   args: RpcArgs<"inbound_email_record_body">,
+  replyTo?: string[] | null,
 ) {
-  return input.dispatchRequestId
-    ? client.rpc("inbound_email_record_dispatch_body", {
-        ...args,
-        p_dispatch_request_id: input.dispatchRequestId,
-      })
-    : client.rpc("inbound_email_record_body", args);
+  if (!input.dispatchRequestId) {
+    return await client.rpc("inbound_email_record_body", args);
+  }
+
+  const dispatch = { ...args, p_dispatch_request_id: input.dispatchRequestId };
+
+  if (replyTo !== undefined) {
+    const result = await client.rpc(
+      "inbound_email_record_dispatch_reply_body",
+      {
+        ...dispatch,
+        p_reply_to: replyTo,
+      },
+    );
+
+    if (result.error?.code !== FUNCTION_NOT_FOUND) {
+      return result;
+    }
+  }
+
+  return await client.rpc("inbound_email_record_dispatch_body", dispatch);
 }
 
 async function recordBody(
@@ -323,18 +369,21 @@ async function recordBody(
     | "inbound_body_persist_failed"
     | "inbound_body_failure_record_failed" = "inbound_body_persist_failed",
   fallbackStatus?: string,
+  replyTo?: string[] | null,
 ) {
-  let result = await sendBodyRecord(client, input, args);
+  let result = await sendBodyRecord(client, input, args, replyTo);
 
   if (
     fallbackStatus &&
     result.error?.code === "22023" &&
     result.error.message === "Invalid body retrieval status."
   ) {
-    result = await sendBodyRecord(client, input, {
-      ...args,
-      p_status: fallbackStatus,
-    });
+    result = await sendBodyRecord(
+      client,
+      input,
+      { ...args, p_status: fallbackStatus },
+      replyTo,
+    );
   }
 
   if (result.error) {
@@ -561,6 +610,20 @@ export async function retrieveInboundBody(
     ? referencesHeader.split(/\s+/).filter(Boolean)
     : row.references_headers;
 
+  const replyTo = readReplyTo(received.data);
+
+  if (!input.dispatchRequestId && replyTo) {
+    const kept = await client.rpc("inbound_email_record_reply_to", {
+      p_expected_tenant_id: row.tenant_id,
+      p_inbound_email_id: row.id,
+      p_reply_to: replyTo,
+    });
+
+    if (kept.error && kept.error.code !== FUNCTION_NOT_FOUND) {
+      throw new Error("inbound_reply_to_persist_failed");
+    }
+  }
+
   const empty = !parsedText && !parsedHtml;
 
   const status = empty ? "attempt_failed" : "available";
@@ -583,6 +646,7 @@ export async function retrieveInboundBody(
     },
     "inbound_body_persist_failed",
     kind ? status : undefined,
+    replyTo,
   );
 
   if (!updated) {

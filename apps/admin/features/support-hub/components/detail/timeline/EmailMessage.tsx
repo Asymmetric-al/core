@@ -48,12 +48,51 @@ const DELIVERY_TONES: Partial<
   draft: { variant: "warning", label: "Draft" },
   queued: STORED_ONLY,
   stored: STORED_ONLY,
-  sending: { variant: "secondary", label: "Sending" },
+  sending: {
+    variant: "secondary",
+    label: "Not confirmed yet",
+    title:
+      "This reply may already have left. Support Hub is still checking, so wait for the result before you write it again.",
+  },
   sent: { variant: "secondary", label: "Sent" },
+  delayed: {
+    variant: "warning",
+    label: "Delayed",
+    title:
+      "The other mail service has not taken it yet. It is still being tried.",
+  },
   delivered: { variant: "success", label: "Delivered" },
   bounced: { variant: "destructive-subtle", label: "Bounced" },
   failed: { variant: "destructive-subtle", label: "Failed" },
+  not_sent: {
+    variant: "destructive-subtle",
+    label: "Not sent",
+    title: "This reply never left. Write a new one if it is still needed.",
+  },
+  unknown: {
+    variant: "warning",
+    label: "Not known",
+    title:
+      "This reply may have left. Check with the person before you repeat it.",
+  },
+  suppressed: {
+    variant: "destructive-subtle",
+    label: "Blocked",
+    title: "Email to this address is blocked, so this reply did not leave.",
+  },
 };
+
+const QUEUED = {
+  variant: "secondary",
+  label: "Queued",
+  title: "This reply is waiting to be sent by email.",
+} as const;
+
+function deliveryTone({ deliveryState, outboundSendLogId }: SupportMessage) {
+  return deliveryState === "queued" && outboundSendLogId
+    ? QUEUED
+    : DELIVERY_TONES[deliveryState];
+}
 
 function emailMessageChrome(message: SupportMessage) {
   const isOutbound = message.direction === "outbound";
@@ -61,6 +100,7 @@ function emailMessageChrome(message: SupportMessage) {
 
   const isStoredOnly =
     isOutbound &&
+    !message.outboundSendLogId &&
     (message.deliveryState === "stored" || message.deliveryState === "queued");
 
   let ariaLabel = "Inbound email";
@@ -91,6 +131,7 @@ function EmailMessageHeader({
   isDraft: boolean;
 }) {
   const headers = message.emailHeaders;
+  const tone = isDraft ? undefined : deliveryTone(message);
 
   return (
     <header className="flex flex-wrap items-start gap-3 border-b border-border px-4 py-3">
@@ -115,17 +156,15 @@ function EmailMessageHeader({
               Draft
             </Badge>
           ) : null}
-          {!isDraft && DELIVERY_TONES[message.deliveryState] ? (
+          {tone ? (
             <Badge
-              variant={DELIVERY_TONES[message.deliveryState]?.variant}
-              title={DELIVERY_TONES[message.deliveryState]?.title}
+              variant={tone.variant}
+              title={tone.title}
               aria-label={
-                DELIVERY_TONES[message.deliveryState]?.title
-                  ? `${DELIVERY_TONES[message.deliveryState]?.label}: ${DELIVERY_TONES[message.deliveryState]?.title}`
-                  : undefined
+                tone.title ? `${tone.label}: ${tone.title}` : undefined
               }
             >
-              {DELIVERY_TONES[message.deliveryState]?.label}
+              {tone.label}
             </Badge>
           ) : null}
         </div>
