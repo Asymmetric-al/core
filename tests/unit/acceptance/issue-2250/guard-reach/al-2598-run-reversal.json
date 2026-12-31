@@ -1,8 +1,9 @@
 {
   "reasons": [
-    "AL-2598: confirming, running, stopping, resuming and notifying an Import reversal. Eight postgres-owned INVOKER helpers run under tenant_guard inside the entered organization so RLS stays active: timely_reversal verifies confirmation bounds and turn 1, import_closed_to_writes checks turn 1 to close original import writes, store_reversal_command_step records idempotent command steps, enqueue_reversal_chunk inserts the canonical chunk dispatch, stop_reversal and settle_reversal_stop execute the two-step stop transition and release the turn, finish_reversal_chunk advances progress and queues the finished notice, and hold_reversal_notice locks the notice request and lease. No other role may execute them."
+    "AL-2598: confirming, running, stopping, resuming and notifying an Import reversal. Nine postgres-owned INVOKER helpers run under tenant_guard inside the entered organization so RLS stays active: timely_reversal verifies confirmation bounds and turn 1, import_closed_to_writes checks turn 1 to close original import writes, store_reversal_command_step records idempotent command steps, enqueue_reversal_chunk inserts the canonical chunk dispatch, stop_reversal and settle_reversal_stop execute the two-step stop transition and release the turn, corrections_are_left says whether a correction behind a place still has no outcome, finish_reversal_chunk advances progress and queues the finished notice, and hold_reversal_notice locks the notice request and lease. No other role may execute them."
   ],
   "entries": [
+    "tenant_guard.corrections_are_left(public.imports_migration_import_reversals,smallint,bigint) EXECUTE",
     "tenant_guard.enqueue_reversal_chunk(public.imports_migration_import_reversals) EXECUTE",
     "tenant_guard.finish_reversal_chunk(public.imports_migration_import_reversals,public.imports_migration_imports,smallint,bigint,bigint,bigint,boolean) EXECUTE",
     "tenant_guard.hold_reversal_notice(uuid,uuid,bigint) EXECUTE",

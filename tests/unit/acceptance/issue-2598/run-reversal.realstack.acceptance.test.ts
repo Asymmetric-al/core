@@ -1,7 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 
-import type { JsonObject } from "@asym/database/types";
 import * as pg from "pg";
 import {
   afterAll,
@@ -36,55 +35,27 @@ import {
 import { importedBy } from "../issue-2594/correction-world";
 import { connectOwner, peopleOf, text } from "../issue-2594/people-owner";
 import { fixtureSessionId } from "../shared/provider-session";
+import {
+  ackNoticeRpc,
+  ALL_COUNT_KEYS,
+  applyChunkRpc,
+  claimChunkRpc,
+  confirmRpc,
+  countsFrom,
+  interruptRpc,
+  readHeader,
+  readNoticeRpc,
+  readReversalsRpc,
+  resumeRpc,
+  runStage,
+  serviceRpc,
+  startWaitingRpc,
+  stopRpc,
+} from "./run-world";
+import type { ReversalCounts, RunStage } from "./run-world";
 import { ask } from "./turns";
 
 const ADMIN_URL = process.env.TENANT_GUARD_IT_ADMIN_DATABASE_URL ?? "";
-
-const ALL_COUNT_KEYS = [
-  "total",
-  "effects",
-  "ready",
-  "owner",
-  "stays",
-  "restores",
-  "empties",
-  "removals",
-  "people",
-  "households",
-  "trashes",
-  "revisions",
-] as const;
-
-type CountKey = (typeof ALL_COUNT_KEYS)[number];
-
-type ReversalCounts = Record<CountKey, number>;
-
-interface Actor {
-  readonly assignmentId: string;
-  readonly userId: string;
-}
-
-const countsSchema = z.object({
-  total: z.number().int().nonnegative(),
-  effects: z.number().int().nonnegative(),
-  ready: z.number().int().nonnegative(),
-  owner: z.number().int().nonnegative(),
-  stays: z.number().int().nonnegative(),
-  restores: z.number().int().nonnegative(),
-  empties: z.number().int().nonnegative(),
-  removals: z.number().int().nonnegative(),
-  people: z.number().int().nonnegative(),
-  households: z.number().int().nonnegative(),
-  trashes: z.number().int().nonnegative(),
-  revisions: z.number().int().nonnegative(),
-});
-
-const jsonAnswer = z.object({ answer: z.record(z.string(), z.unknown()) });
-
-const leaseClaimSchema = z.object({
-  outcome: z.string(),
-  fencing_token: z.number().int().positive().nullable().optional(),
-});
 
 const countRowSchema = z.object({ n: z.number().int() });
 const stepRowSchema = z.object({ step: z.string() });
@@ -103,189 +74,6 @@ const workflowSummaryRowSchema = z.object({
   state: z.string(),
   last_error_code: z.string().nullable(),
 });
-
-const serviceRpc = async (
-  db: pg.Client,
-  sql: string,
-  values: readonly unknown[],
-) => {
-  await db.query("begin");
-
-  try {
-    await db.query("set local role service_role");
-    const { rows } = await db.query(sql, [...values]);
-    await db.query("commit");
-
-    return jsonAnswer.parse(rows[0]).answer;
-  } catch (error) {
-    await db.query("rollback");
-    throw error;
-  }
-};
-
-const confirmRpc = async (
-  db: pg.Client,
-  actor: Actor,
-  params: {
-    readonly operationId: string;
-    readonly importId: string;
-    readonly reversalId: string;
-    readonly expectedVersion: number;
-    readonly expectedImportRevision: number;
-    readonly counts: ReversalCounts;
-  },
-) =>
-  await serviceRpc(
-    db,
-    "select public.confirm_import_reversal($1, $2, $3, $4, $5, $6, $7, $8::jsonb) as answer",
-    [
-      actor.assignmentId,
-      actor.userId,
-      params.operationId,
-      params.importId,
-      params.reversalId,
-      params.expectedVersion,
-      params.expectedImportRevision,
-      JSON.stringify(params.counts),
-    ],
-  );
-
-const stopRpc = async (
-  db: pg.Client,
-  actor: Actor,
-  params: {
-    readonly operationId: string;
-    readonly importId: string;
-    readonly reversalId: string;
-    readonly expectedVersion: number;
-    readonly expectedImportRevision: number;
-  },
-) =>
-  await serviceRpc(
-    db,
-    "select public.stop_import_reversal($1, $2, $3, $4, $5, $6, $7) as answer",
-    [
-      actor.assignmentId,
-      actor.userId,
-      params.operationId,
-      params.importId,
-      params.reversalId,
-      params.expectedVersion,
-      params.expectedImportRevision,
-    ],
-  );
-
-const resumeRpc = async (
-  db: pg.Client,
-  actor: Actor,
-  params: {
-    readonly operationId: string;
-    readonly importId: string;
-    readonly reversalId: string;
-    readonly expectedVersion: number;
-    readonly expectedImportRevision: number;
-  },
-) =>
-  await serviceRpc(
-    db,
-    "select public.resume_import_reversal($1, $2, $3, $4, $5, $6, $7) as answer",
-    [
-      actor.assignmentId,
-      actor.userId,
-      params.operationId,
-      params.importId,
-      params.reversalId,
-      params.expectedVersion,
-      params.expectedImportRevision,
-    ],
-  );
-
-const readReversalsRpc = async (
-  db: pg.Client,
-  actor: Actor,
-  importIds: readonly string[],
-) =>
-  await serviceRpc(
-    db,
-    "select public.read_import_reversals($1, $2, $3::uuid[]) as answer",
-    [actor.assignmentId, actor.userId, [...importIds]],
-  );
-
-const startWaitingRpc = async (
-  db: pg.Client,
-  tenantId: string,
-  dispatchRequestId: string,
-  heldToken: number | null = null,
-) =>
-  await serviceRpc(
-    db,
-    "select public.start_waiting_reversal($1, $2, $3) as answer",
-    [tenantId, dispatchRequestId, heldToken],
-  );
-
-const applyChunkRpc = async (
-  db: pg.Client,
-  tenantId: string,
-  dispatchRequestId: string,
-  fencingToken: number,
-) =>
-  await serviceRpc(
-    db,
-    "select public.apply_reversal_chunk($1, $2, $3) as answer",
-    [tenantId, dispatchRequestId, fencingToken],
-  );
-
-const interruptRpc = async (
-  db: pg.Client,
-  tenantId: string,
-  dispatchRequestId: string,
-  fencingToken: number,
-  code: string,
-) =>
-  await serviceRpc(
-    db,
-    "select public.interrupt_reversal($1, $2, $3, $4) as answer",
-    [tenantId, dispatchRequestId, fencingToken, code],
-  );
-
-const readNoticeRpc = async (
-  db: pg.Client,
-  tenantId: string,
-  dispatchRequestId: string,
-  fencingToken: number,
-) =>
-  await serviceRpc(
-    db,
-    "select public.read_reversal_notice($1, $2, $3) as answer",
-    [tenantId, dispatchRequestId, fencingToken],
-  );
-
-const ackNoticeRpc = async (
-  db: pg.Client,
-  tenantId: string,
-  dispatchRequestId: string,
-  fencingToken: number,
-) =>
-  await serviceRpc(
-    db,
-    "select public.ack_reversal_notice($1, $2, $3) as answer",
-    [tenantId, dispatchRequestId, fencingToken],
-  );
-
-const claimChunkRpc = async (
-  db: pg.Client,
-  tenantId: string,
-  dispatchRequestId: string,
-  chunkSize: number,
-) => {
-  const answer = await serviceRpc(
-    db,
-    "select public.claim_workflow_chunk($1, $2, 60, null, 5, $3, false) as answer",
-    [tenantId, dispatchRequestId, chunkSize],
-  );
-
-  return leaseClaimSchema.parse(answer);
-};
 
 const readSummaries = async (db: pg.Client, member: Member) => {
   const session = await fixtureSessionId(
@@ -329,72 +117,6 @@ const readSummaries = async (db: pg.Client, member: Member) => {
   }
 };
 
-const readHeader = async (db: pg.Client, reversalId: string) => {
-  const { rows } = await db.query(
-    `select state, version::integer as version, generation, next_chunk,
-            total::integer as total, effects::integer as effects, ready::integer as ready,
-            owner_count::integer as owner, stays::integer as stays,
-            restores::integer as restores, empties::integer as empties,
-            removals::integer as removals, people::integer as people,
-            households::integer as households, trashes::integer as trashes,
-            revisions::integer as revisions,
-            confirmed_by, acting_user, stopped_by, cause,
-            examined::integer as examined, applied::integer as applied, skipped::integer as skipped,
-            finished_at, notice_accepted_at
-       from ${REVERSALS}
-      where reversal_id = $1`,
-    [reversalId],
-  );
-
-  return z
-    .object({
-      state: z.string(),
-      version: z.number().int(),
-      generation: z.number().int(),
-      next_chunk: z.number().int(),
-      total: z.number().int(),
-      effects: z.number().int(),
-      ready: z.number().int(),
-      owner: z.number().int(),
-      stays: z.number().int(),
-      restores: z.number().int(),
-      empties: z.number().int(),
-      removals: z.number().int(),
-      people: z.number().int(),
-      households: z.number().int(),
-      trashes: z.number().int(),
-      revisions: z.number().int(),
-      confirmed_by: z.string().nullable(),
-      acting_user: z.string(),
-      stopped_by: z.string().nullable(),
-      cause: z.string().nullable(),
-      examined: z.number().int(),
-      applied: z.number().int(),
-      skipped: z.number().int(),
-      finished_at: z.date().nullable(),
-      notice_accepted_at: z.date().nullable(),
-    })
-    .parse(rows[0]);
-};
-
-const countsFrom = (
-  header: Awaited<ReturnType<typeof readHeader>>,
-): ReversalCounts =>
-  countsSchema.parse({
-    total: header.total,
-    effects: header.effects,
-    ready: header.ready,
-    owner: header.owner,
-    stays: header.stays,
-    restores: header.restores,
-    empties: header.empties,
-    removals: header.removals,
-    people: header.people,
-    households: header.households,
-    trashes: header.trashes,
-    revisions: header.revisions,
-  });
-
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "#2598: the migrate job supplies the admin database URL for reversal runs",
   () => {
@@ -410,6 +132,7 @@ describe.skipIf(!ADMIN_URL)(
     const counted: Record<string, number>[] = [];
     let restoreOwner: (() => Promise<void>) | undefined;
     let world: RealWorld;
+    let r: RunStage;
 
     beforeAll(async () => {
       await db.connect();
@@ -421,6 +144,7 @@ describe.skipIf(!ADMIN_URL)(
       world = await realWorld(db, { commits: true });
       worlds.push(world);
       await turnOn(world);
+      r = await runStage(db, world);
     });
 
     afterEach(async () => {
@@ -443,36 +167,6 @@ describe.skipIf(!ADMIN_URL)(
       await db.end();
     });
 
-    const preparedPeopleImport = async (fieldCount = 3) => {
-      const people = peopleOf(db, world.A);
-      const imported = await importedBy(db, world, people);
-      const effects: JsonObject[] = [];
-
-      for (let index = 1; index <= fieldCount; index += 1) {
-        const person = await people.record("person");
-
-        effects.push(
-          await imported.writes.field(
-            person,
-            `field_${index}`,
-            text(`v${index}`),
-          ),
-        );
-      }
-
-      await imported.wrote(...effects);
-      const reversalId = await imported.prepared(imported.revision);
-      const header = await readHeader(db, reversalId);
-
-      return {
-        people,
-        imported,
-        reversalId,
-        header,
-        counts: countsFrom(header),
-      };
-    };
-
     const runStep = async (
       step: (client: pg.Client) => Promise<{ data?: unknown; code?: string }>,
     ) => {
@@ -490,8 +184,7 @@ describe.skipIf(!ADMIN_URL)(
     };
 
     it("confirms with exact counts, rejects tampered counts, replays safely, and enforces at-most-one confirmed across two sessions", async () => {
-      const { imported, reversalId, header, counts } =
-        await preparedPeopleImport(2);
+      const { imported, reversalId, header, counts } = await r.prepared(2);
 
       const owner = world.assignmentOf(world.A);
 
@@ -578,8 +271,7 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     it("expires at 25 hours or after the window closes, and blocks backward state updates", async () => {
-      const { imported, reversalId, header, counts } =
-        await preparedPeopleImport(1);
+      const { imported, reversalId, header, counts } = await r.prepared(1);
 
       const owner = world.assignmentOf(world.A);
 
@@ -642,8 +334,7 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     it("runs across multiple pages, replays idempotently, finishes with notice, and ignores people_import switch off", async () => {
-      const { imported, reversalId, header, counts } =
-        await preparedPeopleImport(3);
+      const { imported, reversalId, header, counts } = await r.prepared(3);
 
       const owner = world.assignmentOf(world.A);
 
@@ -767,8 +458,7 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     it("stops even with import_reversal off using stopVersion across chunk progress, resumes under another holder, and keeps original confirmer on notice", async () => {
-      const { imported, reversalId, header, counts } =
-        await preparedPeopleImport(3);
+      const { imported, reversalId, header, counts } = await r.prepared(3);
 
       const owner = world.assignmentOf(world.A);
       const colleague = await world.addColleague(world.A);
@@ -874,8 +564,7 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     it("closes original import writes, defers prior-value sweeps while unfinished, projects /workflows, and returns U6/U8 summary fields", async () => {
-      const { imported, reversalId, header, counts } =
-        await preparedPeopleImport(2);
+      const { imported, reversalId, header, counts } = await r.prepared(2);
 
       const owner = world.assignmentOf(world.A);
       const ownerMember = world.staffOf(world.A);
@@ -1044,7 +733,7 @@ describe.skipIf(!ADMIN_URL)(
         z
           .array(stepRowSchema)
           .parse(stepRows)
-          .map((r) => r.step),
+          .map(({ step }) => step),
       ).toEqual(
         expect.arrayContaining([
           "confirm",
@@ -1152,7 +841,7 @@ describe.skipIf(!ADMIN_URL)(
         reversalId: rev3,
         header: h3,
         counts: c3,
-      } = await preparedPeopleImport(2);
+      } = await r.prepared(2);
 
       const conf3 = await confirmRpc(db, owner, {
         operationId: randomUUID(),

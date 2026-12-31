@@ -116,6 +116,37 @@ export async function addEffects(
   );
 }
 
+interface ReviewedRow {
+  readonly row: number;
+  readonly said: number | null;
+}
+
+const storeReviews = async (
+  db: Client,
+  importId: string,
+  rows: readonly ReviewedRow[],
+) => {
+  await db.query(
+    `insert into ${REVIEWS} (tenant_id, environment, import_id, plan_revision, row_number, operation_id,
+         import_revision, decision, outcome, actor_id, retention_class, matched_record_id, changed, captured_effects)
+       select i.tenant_id, i.environment, i.id, 1, r.row, gen_random_uuid(), 1, 'bring_in', 'filled_in',
+              gen_random_uuid(), 'run_evidence', gen_random_uuid(), true, r.said
+         from ${IMPORTS} i cross join jsonb_to_recordset($2::jsonb) as r (row integer, said integer)
+        where i.id = $1`,
+    [importId, JSON.stringify(rows)],
+  );
+};
+
+export async function addReviews(
+  db: Client,
+  importId: string,
+  rows: readonly ReviewedRow[],
+) {
+  await withoutTriggers(db, [REVIEWS], async () => {
+    await storeReviews(db, importId, rows);
+  });
+}
+
 export async function seedEffects(
   db: Client,
   importId: string,
@@ -144,13 +175,12 @@ export async function seedEffects(
            from ${list} where i.id = $1 and r.place = 'import'`,
       [importId, given],
     );
-    await db.query(
-      `insert into ${REVIEWS} (tenant_id, environment, import_id, plan_revision, row_number, operation_id,
-           import_revision, decision, outcome, actor_id, retention_class, matched_record_id, changed, captured_effects)
-         select i.tenant_id, i.environment, i.id, 1, r.row, gen_random_uuid(), 1, 'bring_in', 'filled_in',
-                gen_random_uuid(), 'run_evidence', gen_random_uuid(), true, r.said
-           from ${list} where i.id = $1 and r.place = 'held_review'`,
-      [importId, given],
+    await storeReviews(
+      db,
+      importId,
+      rows.flatMap(({ row, effects, said = effects.length, place }) =>
+        place === "held_review" ? [{ row, said }] : [],
+      ),
     );
     await addEffects(db, importId, rows);
   });

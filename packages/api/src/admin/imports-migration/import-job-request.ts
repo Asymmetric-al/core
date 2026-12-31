@@ -1,4 +1,4 @@
-import type { Saved } from "./import-records";
+import type { NextRequest, Saved } from "./import-records";
 import type { Refused } from "./source-binding-ports";
 import { identifier } from "./telemetry";
 import type { sendJob } from "./telemetry";
@@ -26,16 +26,25 @@ export interface JobSubject {
 }
 
 interface Ended extends Saved {
-  readonly request: {
-    readonly id: string;
-    readonly import_id: string;
-    readonly context: {
-      readonly planRevision: number;
-      readonly chunk: number;
-      readonly actorId: string;
-    };
-  } | null;
+  readonly request: NextRequest;
 }
+
+export const nextJob = (
+  tenantId: string,
+  request: NextRequest,
+): StartedJob | undefined =>
+  request === null
+    ? undefined
+    : {
+        workflowName: "workflows/chunk.requested",
+        tenantId: identifier(tenantId),
+        subject: { type: "import", id: identifier(request.import_id) },
+        dispatchRequestId: identifier(request.id),
+        facts: {
+          ...request.context,
+          actorId: identifier(request.context.actorId),
+        },
+      };
 
 export const withNextJob = ({
   import: record,
@@ -44,19 +53,7 @@ export const withNextJob = ({
 }: Ended): Exclude<JobResult, Refused> => ({
   outcome,
   import: record,
-  job:
-    request === null
-      ? undefined
-      : {
-          workflowName: "workflows/chunk.requested",
-          tenantId: identifier(record.tenantId),
-          subject: { type: "import", id: identifier(request.import_id) },
-          dispatchRequestId: identifier(request.id),
-          facts: {
-            ...request.context,
-            actorId: identifier(request.context.actorId),
-          },
-        },
+  job: nextJob(record.tenantId, request),
 });
 
 export const startedJob = (

@@ -92,6 +92,7 @@ export function reversalCommandWorld({ hasPeople = true } = {}) {
       outcome: "stopped",
       version: 9,
       state: "stopped",
+      request: null,
     } as Json,
     resumed: {
       ...attempt,

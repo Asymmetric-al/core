@@ -35,7 +35,9 @@ GRANT EXECUTE ON FUNCTION tenant_guard.lock_people_corrections(uuid, jsonb) TO t
 -- The second one makes one of these corrections if the import's write is still the last one, and stores the
 -- owner's history and receipt with it. It answers {"answer": "applied", "action", "receipt_id"},
 -- {"answer": "stays", "code"}, {"answer": "paused"} or {"answer": "authority_lost"}. The same attempt and
--- item get the same answer again, and nothing changes twice.
+-- item get the same answer again, and nothing changes twice. The origin "import_reversal" in the change
+-- means that no message is sent and no automation runs because of it. "dispatch_id", "generation" and "token"
+-- name the delivery that makes the correction.
 CREATE FUNCTION tenant_guard.correct_people_record(p_tenant_id uuid, p_change jsonb)
  RETURNS jsonb
  LANGUAGE sql
@@ -64,10 +66,10 @@ REVOKE ALL ON FUNCTION tenant_guard.earlier_value(public.imports_migration_impor
   FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION tenant_guard.earlier_value(public.imports_migration_import_reversals, jsonb) TO tenant_guard;
 
--- Stored corrections as their owner gets them: who confirmed and who acts, the write that has to be the last
--- one, and the value that stood before. A value that is no longer stored is missing there, and "complete" is
+-- Stored corrections as their owner gets them: who confirmed and who acts, the delivery, the write that has to
+-- be the last one, and the value that stood before. A value that is no longer stored is missing there, and "complete" is
 -- false. The owner may answer only "erased" to such a change.
-CREATE FUNCTION tenant_guard.reversal_changes(p_attempt public.imports_migration_import_reversals, p_items public.imports_migration_reversal_items[])
+CREATE FUNCTION tenant_guard.reversal_changes(p_attempt public.imports_migration_import_reversals, p_items public.imports_migration_reversal_items[], p_dispatch_request_id uuid, p_fencing_token bigint)
  RETURNS TABLE (item_no bigint, work_rank smallint, action text, complete boolean, change jsonb)
  LANGUAGE plpgsql
  STABLE
@@ -98,6 +100,7 @@ BEGIN
            'origin', 'import_reversal', 'import_id', p_attempt.import_id, 'reversal_id', p_attempt.reversal_id,
            'item_no', i.item_no, 'confirmed_by', p_attempt.confirmed_by, 'acting_user', p_attempt.acting_user,
            'acting_profile', p_attempt.acting_profile, 'acting_assignment', p_attempt.acting_assignment,
+           'dispatch_id', p_dispatch_request_id, 'generation', p_attempt.generation, 'token', p_fencing_token,
            'before', v.before,
            'main', CASE WHEN u.unit ? 'main' THEN pg_catalog.jsonb_build_object(
              'write_id', u.unit -> 'main' -> 'write_id', 'before', v.main) END,
@@ -118,9 +121,9 @@ BEGIN
    ORDER BY u.place;
 END;
 $function$;
-REVOKE ALL ON FUNCTION tenant_guard.reversal_changes(public.imports_migration_import_reversals, public.imports_migration_reversal_items[])
+REVOKE ALL ON FUNCTION tenant_guard.reversal_changes(public.imports_migration_import_reversals, public.imports_migration_reversal_items[], uuid, bigint)
   FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION tenant_guard.reversal_changes(public.imports_migration_import_reversals, public.imports_migration_reversal_items[])
+GRANT EXECUTE ON FUNCTION tenant_guard.reversal_changes(public.imports_migration_import_reversals, public.imports_migration_reversal_items[], uuid, bigint)
   TO tenant_guard;
 
 -- The households that this import created for the people of this page, as far as they wait for their outcome
@@ -183,15 +186,15 @@ REVOKE ALL ON FUNCTION tenant_guard.waiting_households(public.imports_migration_
 GRANT EXECUTE ON FUNCTION tenant_guard.waiting_households(public.imports_migration_import_reversals, public.imports_migration_reversal_items[])
   TO tenant_guard;
 
--- This attempt has archived everybody whom the import put into the household. Each table is read by its key,
--- one row at a time, so that the plan doesn't depend on statistics.
+-- This attempt has archived everybody whom the import put into the household, at least one person. Each table
+-- is read by its key, one row at a time, so that the plan doesn't depend on statistics.
 CREATE FUNCTION tenant_guard.household_is_emptied(p_attempt public.imports_migration_import_reversals, p_members jsonb)
  RETURNS boolean
  LANGUAGE sql
  STABLE
  SET search_path TO ''
 AS $function$
-  SELECT coalesce(pg_catalog.bool_and(coalesce(a.archived, false)), true)
+  SELECT coalesce(pg_catalog.bool_and(coalesce(a.archived, false)), false)
     FROM pg_catalog.jsonb_array_elements(p_members) AS m (line)
     LEFT JOIN LATERAL (
       SELECT e.row_number, e.ordinal
@@ -279,7 +282,7 @@ GRANT EXECUTE ON FUNCTION tenant_guard.correct_reversal_item(public.imports_migr
 -- The next corrections of a running attempt: fields, details and links first, then people, then households.
 -- A household goes in the transaction of its last member, also when its own place comes later. When the owner
 -- can't go on, nothing of the page stays, and the answer is "paused" or "authority_lost".
-CREATE FUNCTION tenant_guard.correct_reversal_page(p_attempt public.imports_migration_import_reversals, p_size integer, OUT interrupted text, OUT last_rank smallint, OUT last_no bigint, OUT examined bigint, OUT applied bigint)
+CREATE FUNCTION tenant_guard.correct_reversal_page(p_attempt public.imports_migration_import_reversals, p_size integer, p_dispatch_request_id uuid, p_fencing_token bigint, OUT interrupted text, OUT last_rank smallint, OUT last_no bigint, OUT examined bigint, OUT applied bigint)
  RETURNS record
  LANGUAGE plpgsql
  SET search_path TO ''
@@ -319,7 +322,9 @@ BEGIN
 
   BEGIN
     SELECT pg_catalog.jsonb_agg(pg_catalog.to_jsonb(c)) INTO v_changes
-      FROM tenant_guard.reversal_changes(p_attempt, v_items || tenant_guard.waiting_households(p_attempt, v_items)) AS c;
+      FROM tenant_guard.reversal_changes(
+        p_attempt, v_items || tenant_guard.waiting_households(p_attempt, v_items),
+        p_dispatch_request_id, p_fencing_token) AS c;
 
     v_locked := tenant_guard.lock_people_corrections(p_attempt.tenant_id, (
       SELECT pg_catalog.jsonb_agg(c.line -> 'change') FROM pg_catalog.jsonb_array_elements(v_changes) AS c (line)));
@@ -353,9 +358,9 @@ BEGIN
      AND o.generation = p_attempt.generation AND o.chunk = p_attempt.next_chunk;
 END;
 $function$;
-REVOKE ALL ON FUNCTION tenant_guard.correct_reversal_page(public.imports_migration_import_reversals, integer)
+REVOKE ALL ON FUNCTION tenant_guard.correct_reversal_page(public.imports_migration_import_reversals, integer, uuid, bigint)
   FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION tenant_guard.correct_reversal_page(public.imports_migration_import_reversals, integer)
+GRANT EXECUTE ON FUNCTION tenant_guard.correct_reversal_page(public.imports_migration_import_reversals, integer, uuid, bigint)
   TO tenant_guard;
 
 COMMIT;

@@ -5,11 +5,11 @@
   "entries": [
     "tenant_guard.correct_people_record(uuid,jsonb) EXECUTE",
     "tenant_guard.correct_reversal_item(public.imports_migration_import_reversals,bigint,text,boolean,jsonb) EXECUTE",
-    "tenant_guard.correct_reversal_page(public.imports_migration_import_reversals,integer) EXECUTE",
+    "tenant_guard.correct_reversal_page(public.imports_migration_import_reversals,integer,uuid,bigint) EXECUTE",
     "tenant_guard.earlier_value(public.imports_migration_import_reversals,jsonb) EXECUTE",
     "tenant_guard.household_is_emptied(public.imports_migration_import_reversals,jsonb) EXECUTE",
     "tenant_guard.lock_people_corrections(uuid,jsonb) EXECUTE",
-    "tenant_guard.reversal_changes(public.imports_migration_import_reversals,public.imports_migration_reversal_items[]) EXECUTE",
+    "tenant_guard.reversal_changes(public.imports_migration_import_reversals,public.imports_migration_reversal_items[],uuid,bigint) EXECUTE",
     "tenant_guard.waiting_households(public.imports_migration_import_reversals,public.imports_migration_reversal_items[]) EXECUTE"
   ]
 }

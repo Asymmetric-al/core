@@ -69,6 +69,9 @@ CREATE TABLE people_owner.receipts (
   reversal_id uuid NOT NULL,
   item_no bigint NOT NULL,
   action text NOT NULL,
+  dispatch_id uuid NOT NULL,
+  generation integer NOT NULL,
+  token bigint NOT NULL,
   history_id uuid NOT NULL REFERENCES people_owner.history (id),
   PRIMARY KEY (tenant_id, reversal_id, item_no)
 );
@@ -284,8 +287,9 @@ BEGIN
     (p_change ->> 'acting_user')::uuid, (p_change ->> 'confirmed_by')::uuid, (p_change ->> 'import_id')::uuid,
     (p_change ->> 'reversal_id')::uuid, (p_change ->> 'item_no')::bigint
   ) RETURNING id INTO v_history;
-  INSERT INTO people_owner.receipts (tenant_id, reversal_id, item_no, action, history_id)
-  VALUES (p_tenant, (p_change ->> 'reversal_id')::uuid, (p_change ->> 'item_no')::bigint, v_action, v_history)
+  INSERT INTO people_owner.receipts (tenant_id, reversal_id, item_no, action, dispatch_id, generation, token, history_id)
+  VALUES (p_tenant, (p_change ->> 'reversal_id')::uuid, (p_change ->> 'item_no')::bigint, v_action,
+          (p_change ->> 'dispatch_id')::uuid, (p_change ->> 'generation')::integer, (p_change ->> 'token')::bigint, v_history)
   RETURNING * INTO v_receipt;
   RETURN jsonb_build_object('answer', 'applied', 'action', v_action, 'receipt_id', v_receipt.id);
 END;
@@ -328,7 +332,7 @@ BEGIN
   PERFORM tenant_guard.enter(p_tenant);
   SELECT a.* INTO STRICT v_attempt FROM public.imports_migration_import_reversals AS a
    WHERE a.reversal_id = p_reversal FOR UPDATE;
-  SELECT c.* INTO STRICT v_page FROM tenant_guard.correct_reversal_page(v_attempt, p_size) AS c;
+  SELECT c.* INTO STRICT v_page FROM tenant_guard.correct_reversal_page(v_attempt, p_size, p_reversal, 1) AS c;
   UPDATE public.imports_migration_import_reversals AS a
      SET version = a.version + 1, next_chunk = a.next_chunk + 1, last_progress_at = clock_timestamp(),
          work_rank = v_page.last_rank, work_no = v_page.last_no, examined = a.examined + v_page.examined,

@@ -131,6 +131,7 @@ describe.each(BUTTONS)(
         version,
         state: "running",
         request_id: null,
+        request: null,
       };
 
       await expect(r.send(button)).resolves.toStrictEqual({
@@ -467,9 +468,42 @@ describe("#2598 Stop always works", () => {
     await expect(r.send("stop")).resolves.toMatchObject({ outcome: "stopped" });
   });
 
-  it("and sends nothing itself", async () => {
+  it("and sends nothing when no import waits behind it", async () => {
     await r.send("stop");
 
     expect(r.events).toEqual([]);
+  });
+
+  it("and sends the job of the import that waited behind it", async () => {
+    const [requestId, importId, actorId] = [
+      randomUUID(),
+      randomUUID(),
+      randomUUID(),
+    ];
+
+    r.state.stopped = {
+      ...z.record(z.string(), z.json()).parse(r.state.stopped),
+      request: {
+        id: requestId,
+        import_id: importId,
+        context: { planRevision: 4, chunk: 1, actorId },
+      },
+    };
+
+    await r.send("stop");
+
+    expect(r.events.map(({ name, envelope }) => ({ name, envelope }))).toEqual([
+      {
+        name: "workflows/chunk.requested",
+        envelope: {
+          schemaVersion: 1,
+          workflowName: "workflows/chunk.requested",
+          tenantId: r.tenantId,
+          subject: { type: "import", id: importId },
+          dispatchRequestId: requestId,
+          context: { planRevision: 4, chunk: 1, actorId },
+        },
+      },
+    ]);
   });
 });

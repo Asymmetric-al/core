@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 import type { ImportReversal } from "../../identity/tenant-guard";
-import { answered, ownAnswer } from "./import-records";
+import { answered, nextRequest, ownAnswer } from "./import-records";
 import type { EditTarget } from "./import-records";
 import { REVERSAL_STATES, reversalCounts } from "./reversal-answers";
 import type { ReversalCounts } from "./reversal-answers";
@@ -55,6 +55,7 @@ const resumedSchema = z.discriminatedUnion("outcome", [
 const stoppedSchema = z.object({
   ...attempt,
   outcome: z.enum(["stopped", "existing"]),
+  request: nextRequest,
 });
 
 const reversalsSchema = z.object({

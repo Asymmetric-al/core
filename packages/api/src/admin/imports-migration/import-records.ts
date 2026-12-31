@@ -466,19 +466,21 @@ const requestedSchema = savedSchema.extend({
   request_id: z.guid().nullable(),
 });
 
-const endedSchema = savedSchema.extend({
-  request: z
-    .object({
-      id: z.guid(),
-      import_id: z.guid(),
-      context: z.object({
-        planRevision: z.int().positive(),
-        chunk: z.int().positive(),
-        actorId: z.guid(),
-      }),
-    })
-    .nullable(),
-});
+export const nextRequest = z
+  .object({
+    id: z.guid(),
+    import_id: z.guid(),
+    context: z.object({
+      planRevision: z.int().positive(),
+      chunk: z.int().positive(),
+      actorId: z.guid(),
+    }),
+  })
+  .nullable();
+
+export type NextRequest = Readonly<z.output<typeof nextRequest>>;
+
+const endedSchema = savedSchema.extend({ request: nextRequest });
 
 export type EndWish = "cancel" | "stop";
 

@@ -327,10 +327,10 @@ REVOKE ALL ON FUNCTION tenant_guard.start_job_turn(public.imports_migration_job_
   FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION tenant_guard.start_job_turn(public.imports_migration_job_turns) TO tenant_guard;
 
--- Gives a turn back once, also one that never started, and asks for the next job. A new request of an
--- import is stored here and sent after commit.
+-- Gives a turn back once, also one that never started, and asks for the next job. The answer is the new
+-- request of an import, if there is one. The caller sends it after commit.
 CREATE FUNCTION tenant_guard.release_job_turn(p_turn public.imports_migration_job_turns, p_code text)
- RETURNS void
+ RETURNS uuid
  LANGUAGE plpgsql
  SET search_path TO ''
 AS $function$
@@ -345,7 +345,7 @@ BEGIN
     RAISE EXCEPTION 'imports: this turn is not open' USING ERRCODE = '55000';
   END IF;
 
-  PERFORM tenant_guard.request_next_import(p_turn.tenant_id);
+  RETURN tenant_guard.request_next_import(p_turn.tenant_id);
 END;
 $function$;
 REVOKE ALL ON FUNCTION tenant_guard.release_job_turn(public.imports_migration_job_turns, text)

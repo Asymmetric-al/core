@@ -1062,7 +1062,7 @@ BEGIN
       SELECT coalesce(pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object(
                'record_id', k.record_id, 'link_id', k.item_id, 'created', k.created) ORDER BY k.write_order),
                '[]'::jsonb) AS members,
-             coalesce(pg_catalog.bool_or(NOT k.created), false) AS foreign_member
+             coalesce(pg_catalog.bool_or(NOT k.created), true) AS foreign_member
         FROM (
           SELECT k.record_id, k.item_id, k.write_order, EXISTS (
                    SELECT FROM (

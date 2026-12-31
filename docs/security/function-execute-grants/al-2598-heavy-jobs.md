@@ -25,6 +25,6 @@
 
 Migration `20270357470400_al2598_heavy_jobs.sql` adds `first_waiting_job`, `heavy_blocker`, `hold_heavy_queue`, `import_waits_for`, `open_job_turn`, `release_job_turn`, `start_job_turn` and `waiting_jobs`. It replaces the other twelve, with their signatures, owners and grants unchanged.
 
-An organization runs one heavy job at a time: an import, an Import reversal, the review of a held row or the first importer. Imports and reversals that wait stand in one order, that of their Confirms. `heavy_blocker` says what keeps a job from starting, and every start asks it under the same lock of the organization. Nothing calls `open_job_turn` or `start_job_turn` yet. The run of an Import reversal will.
+An organization runs one heavy job at a time: an import, an Import reversal, the review of a held row or the first importer. Imports and reversals that wait stand in one order, that of their Confirms. `heavy_blocker` says what keeps a job from starting, and every start asks it under the same lock of the organization. The commands and the worker entries of an Import reversal (AL-2598, `20270357470600`) open, start and release its turns. `release_job_turn` returns the request that it stored for the next import, or null.
 
 `read_data_import` and `read_data_imports` also say what an import waits for. Of a reversal that runs, they give the start and the name of the person who confirmed it, and no name when that person's Party is above `sensitive`. They give no ID, no title and no place in the queue.

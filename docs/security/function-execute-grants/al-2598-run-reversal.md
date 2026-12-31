@@ -2,7 +2,7 @@
 
 | Function                                                                                                                                                     | Security | EXECUTE grantees (exact)                |
 | ------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------- | --------------------------------------- |
-| `private.imports_deletion_rule_version()`                                                                                                                    | INVOKER  | `postgres` (owner)                      |
+| `private.imports_deletion_rule_version()`                                                                                                                    | INVOKER  | `postgres` (owner), `tenant_guard`      |
 | `public.ack_reversal_notice(uuid, uuid, bigint)`                                                                                                             | INVOKER  | `postgres` (owner), `service_role`      |
 | `public.apply_reversal_chunk(uuid, uuid, bigint)`                                                                                                            | INVOKER  | `postgres` (owner), `service_role`      |
 | `public.confirm_import_reversal(uuid, uuid, uuid, uuid, uuid, bigint, integer, jsonb)`                                                                       | INVOKER  | `postgres` (owner), `service_role`      |
@@ -15,6 +15,7 @@
 | `tenant_guard.apply_reversal_chunk(uuid, uuid, bigint)`                                                                                                      | DEFINER  | `tenant_guard` (owner), `service_role`  |
 | `tenant_guard.bring_in_held_import_row(uuid, uuid, uuid, uuid, uuid, integer, jsonb, boolean)`                                                               | DEFINER  | `tenant_guard` (owner), `service_role`  |
 | `tenant_guard.confirm_import_reversal(uuid, uuid, uuid, uuid, uuid, uuid, bigint, integer, jsonb)`                                                           | DEFINER  | `tenant_guard` (owner), `service_role`  |
+| `tenant_guard.corrections_are_left(public.imports_migration_import_reversals, smallint, bigint)`                                                             | INVOKER  | `postgres` (owner), `tenant_guard`      |
 | `tenant_guard.enqueue_reversal_chunk(public.imports_migration_import_reversals)`                                                                             | INVOKER  | `postgres` (owner), `tenant_guard`      |
 | `tenant_guard.finish_reversal_chunk(public.imports_migration_import_reversals, public.imports_migration_imports, smallint, bigint, bigint, bigint, boolean)` | INVOKER  | `postgres` (owner), `tenant_guard`      |
 | `tenant_guard.give_up_reversal(uuid, uuid, bigint)`                                                                                                          | DEFINER  | `tenant_guard` (owner), `service_role`  |
@@ -40,6 +41,6 @@
 | `tenant_guard.store_reversal_command_step(public.imports_migration_import_reversals, text, text, uuid, text, uuid, bigint, integer, uuid)`                   | INVOKER  | `postgres` (owner), `tenant_guard`      |
 | `tenant_guard.timely_reversal(public.imports_migration_import_reversals, public.imports_migration_imports)`                                                  | INVOKER  | `postgres` (owner), `tenant_guard`      |
 
-Migration `20270357470600_al2598_run_reversal.sql` adds seven `service_role` command and worker pairs (`confirm_import_reversal`, `stop_import_reversal`, `resume_import_reversal`, `start_waiting_reversal`, `apply_reversal_chunk`, `read_reversal_notice`, `ack_reversal_notice`) and eight internal `tenant_guard` INVOKER helpers, and replaces fifteen existing functions with their signatures, owners and grants unchanged.
+Migration `20270357470600_al2598_run_reversal.sql` adds seven `service_role` command and worker pairs (`confirm_import_reversal`, `stop_import_reversal`, `resume_import_reversal`, `start_waiting_reversal`, `apply_reversal_chunk`, `read_reversal_notice`, `ack_reversal_notice`) and nine internal `tenant_guard` INVOKER helpers, and replaces fifteen existing functions with their signatures, owners and grants unchanged.
 
 No signed-in role can execute the new commands or workers directly; every browser-initiated command runs through a guarded server route that resolves the caller's live assignment and organization before calling the `service_role` wrapper. Once turn 1 exists for an import, original write and held-review paths refuse new writes (`import_reversal_confirmed`), prior-value deletion defers while the reversal is unfinished, and `admin_workflow_run_summaries` projects `import_reversal` states from `imports_migration_job_turns` alone without reaching evidence tables.

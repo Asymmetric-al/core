@@ -86,7 +86,7 @@ const stopped = z.object({
 const paused = z.object({
   outcome: z.literal("paused"),
   tenant_id: z.guid(),
-  code: z.literal("owner_unavailable"),
+  code: z.enum(["owner_unavailable", "switch_unknown"]),
 });
 
 const unchanged = z.object({

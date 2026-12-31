@@ -1701,6 +1701,7 @@ REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
 
 DROP FUNCTION IF EXISTS tenant_guard.hold_reversal_notice(uuid, uuid, bigint);
 DROP FUNCTION IF EXISTS tenant_guard.finish_reversal_chunk(public.imports_migration_import_reversals, public.imports_migration_imports, smallint, bigint, bigint, bigint, boolean);
+DROP FUNCTION IF EXISTS tenant_guard.corrections_are_left(public.imports_migration_import_reversals, smallint, bigint);
 DROP FUNCTION IF EXISTS tenant_guard.settle_reversal_stop(public.imports_migration_import_reversals, uuid, uuid, bigint, integer);
 DROP FUNCTION IF EXISTS tenant_guard.stop_reversal(public.imports_migration_import_reversals, uuid, text);
 DROP FUNCTION IF EXISTS tenant_guard.enqueue_reversal_chunk(public.imports_migration_import_reversals);

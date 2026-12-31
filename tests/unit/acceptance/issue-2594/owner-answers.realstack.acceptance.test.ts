@@ -38,6 +38,7 @@ import type { People } from "./people-owner";
 
 const ADMIN_URL = process.env.TENANT_GUARD_IT_ADMIN_DATABASE_URL ?? "";
 const [ANA, BEN, CEM] = [personAt(1), personAt(2), personAt(3)];
+const DELIVERY = personAt(77);
 
 const STEP = [
   "correct_people_record",
@@ -170,9 +171,9 @@ describe.skipIf(!ADMIN_URL)("#2594 the owner of people decides", () => {
     const { rows } = await db.query(
       `select c.complete, c.change from ${REVERSALS} a
         cross join lateral tenant_guard.reversal_changes(a, array(
-          select i from ${ITEMS} i where i.reversal_id = a.reversal_id and i.bucket = 'now' order by i.item_no)) c
+          select i from ${ITEMS} i where i.reversal_id = a.reversal_id and i.bucket = 'now' order by i.item_no), $2, 7) c
         where a.reversal_id = $1`,
-      [reversalId],
+      [reversalId, DELIVERY],
     );
 
     const changes = new Map(
@@ -194,6 +195,9 @@ describe.skipIf(!ADMIN_URL)("#2594 the owner of people decides", () => {
       acting_user: attempt?.acting_user,
       acting_profile: attempt?.acting_profile,
       acting_assignment: attempt?.acting_assignment,
+      dispatch_id: DELIVERY,
+      generation: 2,
+      token: 7,
     };
 
     expect([...changes.keys()].toSorted()).toEqual([

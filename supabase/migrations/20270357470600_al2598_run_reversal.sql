@@ -176,29 +176,32 @@ REVOKE ALL ON FUNCTION tenant_guard.stop_reversal(public.imports_migration_impor
 GRANT EXECUTE ON FUNCTION tenant_guard.stop_reversal(public.imports_migration_import_reversals, uuid, text)
   TO tenant_guard;
 
+-- The turn goes back with the stop. "next_request_id" is the new request of the import that waited, if there
+-- is one.
 CREATE FUNCTION tenant_guard.settle_reversal_stop(
   p_attempt public.imports_migration_import_reversals,
   p_actor_id uuid,
   p_operation_id uuid DEFAULT NULL,
   p_expected_version bigint DEFAULT NULL,
-  p_expected_import_revision integer DEFAULT NULL
+  p_expected_import_revision integer DEFAULT NULL,
+  OUT attempt public.imports_migration_import_reversals,
+  OUT next_request_id uuid
 )
- RETURNS public.imports_migration_import_reversals
+ RETURNS record
  LANGUAGE plpgsql
  SET search_path TO ''
 AS $function$
 DECLARE
-  v_attempt public.imports_migration_import_reversals%ROWTYPE := p_attempt;
   v_turn public.imports_migration_job_turns%ROWTYPE;
 BEGIN
-  IF v_attempt.state <> 'stopping' THEN
+  IF p_attempt.state <> 'stopping' THEN
     RAISE EXCEPTION 'imports: only a stopping attempt settles to stopped' USING ERRCODE = '55000';
   END IF;
 
   SELECT t.* INTO STRICT v_turn
     FROM public.imports_migration_job_turns AS t
-   WHERE t.tenant_id = v_attempt.tenant_id AND t.environment = v_attempt.environment
-     AND t.import_id = v_attempt.import_id AND t.job_id = v_attempt.reversal_id
+   WHERE t.tenant_id = p_attempt.tenant_id AND t.environment = p_attempt.environment
+     AND t.import_id = p_attempt.import_id AND t.job_id = p_attempt.reversal_id
      AND t.released_at IS NULL
      FOR UPDATE OF t;
 
@@ -206,22 +209,51 @@ BEGIN
      SET version = a.version + 1,
          state = 'stopped',
          stopped_at = pg_catalog.clock_timestamp()
-   WHERE a.tenant_id = v_attempt.tenant_id AND a.environment = v_attempt.environment
-     AND a.import_id = v_attempt.import_id AND a.reversal_id = v_attempt.reversal_id
-  RETURNING a.* INTO STRICT v_attempt;
+   WHERE a.tenant_id = p_attempt.tenant_id AND a.environment = p_attempt.environment
+     AND a.import_id = p_attempt.import_id AND a.reversal_id = p_attempt.reversal_id
+  RETURNING a.* INTO STRICT attempt;
 
   PERFORM tenant_guard.store_reversal_command_step(
-    v_attempt, 'stopped', 'stopped', p_actor_id, v_attempt.cause,
+    attempt, 'stopped', 'stopped', p_actor_id, attempt.cause,
     p_operation_id, p_expected_version, p_expected_import_revision,
-    CASE WHEN p_operation_id IS NOT NULL THEN v_attempt.reversal_id END);
-  PERFORM tenant_guard.release_job_turn(v_turn, 'stopped');
-
-  RETURN v_attempt;
+    CASE WHEN p_operation_id IS NOT NULL THEN attempt.reversal_id END);
+  next_request_id := tenant_guard.release_job_turn(v_turn, 'stopped');
 END;
 $function$;
 REVOKE ALL ON FUNCTION tenant_guard.settle_reversal_stop(public.imports_migration_import_reversals, uuid, uuid, bigint, integer)
   FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION tenant_guard.settle_reversal_stop(public.imports_migration_import_reversals, uuid, uuid, bigint, integer)
+  TO tenant_guard;
+
+-- True while a correction beyond this place has no outcome. The outcome of each is looked up by its key:
+-- without statistics the planner otherwise compares every correction with every outcome.
+CREATE FUNCTION tenant_guard.corrections_are_left(
+  p_attempt public.imports_migration_import_reversals,
+  p_rank smallint,
+  p_no bigint
+)
+ RETURNS boolean
+ LANGUAGE sql
+ STABLE
+ SET search_path TO ''
+AS $function$
+  SELECT EXISTS (
+    SELECT FROM public.imports_migration_reversal_items AS i
+      LEFT JOIN LATERAL (
+        SELECT true AS done
+          FROM public.imports_migration_reversal_outcomes AS o
+         WHERE o.tenant_id = p_attempt.tenant_id AND o.environment = p_attempt.environment
+           AND o.import_id = p_attempt.import_id AND o.reversal_id = p_attempt.reversal_id
+           AND o.item_no BETWEEN i.item_no AND i.item_no
+         ORDER BY o.item_no LIMIT 1) AS o ON true
+     WHERE i.tenant_id = p_attempt.tenant_id AND i.environment = p_attempt.environment
+       AND i.import_id = p_attempt.import_id AND i.reversal_id = p_attempt.reversal_id
+       AND i.bucket = 'now' AND (i.work_rank, i.item_no) > (p_rank, p_no)
+       AND o.done IS NULL);
+$function$;
+REVOKE ALL ON FUNCTION tenant_guard.corrections_are_left(public.imports_migration_import_reversals, smallint, bigint)
+  FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION tenant_guard.corrections_are_left(public.imports_migration_import_reversals, smallint, bigint)
   TO tenant_guard;
 
 CREATE FUNCTION tenant_guard.finish_reversal_chunk(
@@ -259,16 +291,7 @@ BEGIN
        OR v_totals.total <> p_attempt.examined + p_examined
        OR v_totals.applied <> p_attempt.applied + p_applied
        OR v_totals.skipped <> p_attempt.skipped + v_skipped
-       OR EXISTS (
-         SELECT FROM public.imports_migration_reversal_items AS i
-          WHERE i.tenant_id = p_attempt.tenant_id AND i.environment = p_attempt.environment
-            AND i.import_id = p_attempt.import_id AND i.reversal_id = p_attempt.reversal_id
-            AND i.bucket = 'now'
-            AND NOT EXISTS (
-              SELECT FROM public.imports_migration_reversal_outcomes AS o
-               WHERE o.tenant_id = i.tenant_id AND o.environment = i.environment
-                 AND o.import_id = i.import_id AND o.reversal_id = i.reversal_id
-                 AND o.item_no = i.item_no)) THEN
+       OR tenant_guard.corrections_are_left(p_attempt, 0::smallint, 0) THEN
       RAISE EXCEPTION 'imports: reversal outcomes do not match prepared items' USING ERRCODE = '55000';
     END IF;
 
@@ -1218,6 +1241,12 @@ BEGIN
     RETURN pg_catalog.jsonb_build_object('outcome', 'refresh_required', 'tenant_id', v_import.tenant_id);
   END IF;
 
+  -- A write whose effects nobody stored moves no write_order. The next Prepare says what is missing.
+  IF NOT tenant_guard.reversal_evidence_fits(v_import) THEN
+    PERFORM tenant_guard.seal_reversal(v_attempt, 'superseded');
+    RETURN pg_catalog.jsonb_build_object('outcome', 'refresh_required', 'tenant_id', v_import.tenant_id);
+  END IF;
+
   IF v_attempt.total = 0 THEN
     RETURN pg_catalog.jsonb_build_object('outcome', 'nothing_to_reverse', 'tenant_id', v_import.tenant_id);
   END IF;
@@ -1283,7 +1312,8 @@ BEGIN
 
   RETURN pg_catalog.jsonb_build_object(
     'outcome', 'recorded', 'tenant_id', v_import.tenant_id, 'reversal_id', v_attempt.reversal_id,
-    'version', v_attempt.version, 'state', v_attempt.state, 'schedule', v_started, 'request_id', v_request);
+    'version', v_attempt.version, 'state', v_attempt.state, 'generation', v_attempt.generation,
+    'schedule', v_started, 'request_id', v_request);
 END;
 $function$;
 REVOKE ALL ON FUNCTION tenant_guard.confirm_import_reversal(uuid, uuid, uuid, uuid, uuid, uuid, bigint, integer, jsonb)
@@ -1312,6 +1342,7 @@ DECLARE
   v_step public.imports_migration_reversal_steps%ROWTYPE;
   v_attempt public.imports_migration_import_reversals%ROWTYPE;
   v_stop_version bigint;
+  v_settled record;
 BEGIN
   PERFORM tenant_guard.enter(p_tenant_id);
   v_ctx.actor_id := p_actor_user_id;
@@ -1351,7 +1382,7 @@ BEGIN
     END IF;
     RETURN pg_catalog.jsonb_build_object(
       'outcome', 'existing', 'tenant_id', v_import.tenant_id, 'reversal_id', v_step.reversal_id,
-      'version', v_step.version, 'state', v_step.result);
+      'version', v_step.version, 'state', v_step.result, 'request', NULL);
   END IF;
 
   SELECT a.* INTO v_attempt
@@ -1383,12 +1414,17 @@ BEGIN
   END IF;
 
   v_attempt := tenant_guard.stop_reversal(v_attempt, v_ctx.actor_id, 'asked');
-  v_attempt := tenant_guard.settle_reversal_stop(
+  v_settled := tenant_guard.settle_reversal_stop(
     v_attempt, v_ctx.actor_id, p_operation_id, p_expected_version, p_expected_import_revision);
+  v_attempt := v_settled.attempt;
 
   RETURN pg_catalog.jsonb_build_object(
     'outcome', 'stopped', 'tenant_id', v_import.tenant_id, 'reversal_id', v_attempt.reversal_id,
-    'version', v_attempt.version, 'state', v_attempt.state);
+    'version', v_attempt.version, 'state', v_attempt.state,
+    'request', (
+      SELECT pg_catalog.jsonb_build_object('id', r.id, 'import_id', r.subject_id, 'context', r.context)
+        FROM public.workflow_dispatch_requests AS r
+       WHERE r.id = v_settled.next_request_id AND r.tenant_id = v_import.tenant_id));
 END;
 $function$;
 REVOKE ALL ON FUNCTION tenant_guard.stop_import_reversal(uuid, uuid, uuid, uuid, uuid, uuid, bigint, integer)
@@ -1528,7 +1564,8 @@ BEGIN
 
   RETURN pg_catalog.jsonb_build_object(
     'outcome', 'resumed', 'tenant_id', v_import.tenant_id, 'reversal_id', v_attempt.reversal_id,
-    'version', v_attempt.version, 'state', v_attempt.state, 'schedule', v_started, 'request_id', v_request);
+    'version', v_attempt.version, 'state', v_attempt.state, 'generation', v_attempt.generation,
+    'schedule', v_started, 'request_id', v_request);
 END;
 $function$;
 REVOKE ALL ON FUNCTION tenant_guard.resume_import_reversal(uuid, uuid, uuid, uuid, uuid, uuid, bigint, integer)
@@ -1586,7 +1623,7 @@ BEGIN
     PERFORM tenant_guard.claim_workflow_chunk(
       p_tenant_id, p_dispatch_request_id, NULL, p_held_token => p_held_token, p_stop => true);
     v_attempt := tenant_guard.stop_reversal(v_attempt, v_attempt.acting_user, v_work.refusal);
-    v_attempt := tenant_guard.settle_reversal_stop(v_attempt, v_attempt.acting_user);
+    PERFORM tenant_guard.settle_reversal_stop(v_attempt, v_attempt.acting_user);
     RETURN pg_catalog.jsonb_build_object(
       'outcome', 'stopped', 'tenant_id', p_tenant_id, 'code', v_work.refusal);
   END IF;
@@ -1608,6 +1645,9 @@ BEGIN
   v_started := tenant_guard.start_job_turn(v_turn);
   IF v_started = 'started' AND NOT v_was_started THEN
     PERFORM tenant_guard.store_reversal_step(v_attempt, 'start', 'running', v_attempt.acting_user);
+  ELSIF v_started = 'waiting' THEN
+    -- The import in front may have no request, when its kind was off while the queue moved on.
+    PERFORM tenant_guard.request_next_import(p_tenant_id);
   END IF;
 
   RETURN pg_catalog.jsonb_build_object('outcome', v_started, 'tenant_id', p_tenant_id);
@@ -1635,7 +1675,6 @@ DECLARE
   v_attempt public.imports_migration_import_reversals%ROWTYPE;
   v_turn public.imports_migration_job_turns%ROWTYPE;
   v_page record;
-  v_remaining boolean;
   v_has_next boolean;
   v_ended record;
   v_done jsonb;
@@ -1676,7 +1715,7 @@ BEGIN
 
   IF v_work.refusal IS NOT NULL THEN
     v_attempt := tenant_guard.stop_reversal(v_attempt, v_attempt.acting_user, v_work.refusal);
-    v_attempt := tenant_guard.settle_reversal_stop(v_attempt, v_attempt.acting_user);
+    PERFORM tenant_guard.settle_reversal_stop(v_attempt, v_attempt.acting_user);
     PERFORM tenant_guard.complete_workflow_chunk(
       p_tenant_id, p_dispatch_request_id, p_fencing_token,
       pg_catalog.jsonb_build_object('code', v_work.refusal), false);
@@ -1699,20 +1738,7 @@ BEGIN
     RAISE EXCEPTION 'imports: a page holds 1 to 1000 corrections' USING ERRCODE = '22023';
   END IF;
 
-  SELECT EXISTS (
-    SELECT FROM public.imports_migration_reversal_items AS i
-     WHERE i.tenant_id = v_attempt.tenant_id AND i.environment = v_attempt.environment
-       AND i.import_id = v_attempt.import_id AND i.reversal_id = v_attempt.reversal_id
-       AND i.bucket = 'now'
-       AND (i.work_rank, i.item_no) > (v_attempt.work_rank, v_attempt.work_no)
-       AND NOT EXISTS (
-         SELECT FROM public.imports_migration_reversal_outcomes AS o
-          WHERE o.tenant_id = i.tenant_id AND o.environment = i.environment
-            AND o.import_id = i.import_id AND o.reversal_id = i.reversal_id
-            AND o.item_no = i.item_no))
-    INTO v_remaining;
-
-  IF NOT v_remaining THEN
+  IF NOT tenant_guard.corrections_are_left(v_attempt, v_attempt.work_rank, v_attempt.work_no) THEN
     v_ended := tenant_guard.finish_reversal_chunk(
       v_attempt, v_import, v_attempt.work_rank, v_attempt.work_no, 0, 0, false);
     v_attempt := v_ended.attempt;
@@ -1726,7 +1752,8 @@ BEGIN
       'request_id', NULL, 'notice_request_id', v_ended.notice_request_id);
   END IF;
 
-  v_page := tenant_guard.correct_reversal_page(v_attempt, v_lease.chunk_size);
+  v_page := tenant_guard.correct_reversal_page(
+    v_attempt, v_lease.chunk_size, p_dispatch_request_id, p_fencing_token);
 
   IF v_page.interrupted = 'paused' THEN
     PERFORM tenant_guard.store_reversal_step(
@@ -1738,7 +1765,7 @@ BEGIN
 
   IF v_page.interrupted = 'authority_lost' THEN
     v_attempt := tenant_guard.stop_reversal(v_attempt, v_attempt.acting_user, 'authority_lost');
-    v_attempt := tenant_guard.settle_reversal_stop(v_attempt, v_attempt.acting_user);
+    PERFORM tenant_guard.settle_reversal_stop(v_attempt, v_attempt.acting_user);
     PERFORM tenant_guard.complete_workflow_chunk(
       p_tenant_id, p_dispatch_request_id, p_fencing_token,
       pg_catalog.jsonb_build_object('code', 'authority_lost'), false);
@@ -1746,18 +1773,7 @@ BEGIN
       'outcome', 'stopped', 'tenant_id', p_tenant_id, 'code', 'authority_lost');
   END IF;
 
-  SELECT EXISTS (
-    SELECT FROM public.imports_migration_reversal_items AS i
-     WHERE i.tenant_id = v_attempt.tenant_id AND i.environment = v_attempt.environment
-       AND i.import_id = v_attempt.import_id AND i.reversal_id = v_attempt.reversal_id
-       AND i.bucket = 'now'
-       AND (i.work_rank, i.item_no) > (v_page.last_rank, v_page.last_no)
-       AND NOT EXISTS (
-         SELECT FROM public.imports_migration_reversal_outcomes AS o
-          WHERE o.tenant_id = i.tenant_id AND o.environment = i.environment
-            AND o.import_id = i.import_id AND o.reversal_id = i.reversal_id
-            AND o.item_no = i.item_no))
-    INTO v_has_next;
+  v_has_next := tenant_guard.corrections_are_left(v_attempt, v_page.last_rank, v_page.last_no);
 
   v_ended := tenant_guard.finish_reversal_chunk(
     v_attempt, v_import, v_page.last_rank, v_page.last_no, v_page.examined, v_page.applied, v_has_next);
@@ -1826,6 +1842,12 @@ BEGIN
     IF v_lease.status = 'completed' OR (v_work.refusal IN ('gone', 'replayed') AND v_attempt.abandoned_at IS NULL) THEN
       RETURN pg_catalog.jsonb_build_object('outcome', 'unchanged', 'tenant_id', p_tenant_id);
     END IF;
+    IF v_attempt.abandoned_at IS NOT NULL THEN
+      RETURN tenant_guard.end_reversal_chunk(v_attempt, p_dispatch_request_id, p_fencing_token, p_code);
+    END IF;
+    IF v_work.refusal IS NULL AND p_code IN ('switch_unknown', 'owner_unavailable') THEN
+      RETURN pg_catalog.jsonb_build_object('outcome', 'paused', 'tenant_id', p_tenant_id, 'code', p_code);
+    END IF;
     v_code := coalesce(v_work.refusal,
       CASE WHEN p_code = 'organization_suspended' THEN 'authority_lost' ELSE p_code END);
     IF v_code NOT IN ('superseded', 'window_closed', 'authority_lost', 'import_reversal_off', 'evidence_unavailable') THEN
@@ -1844,15 +1866,16 @@ BEGIN
 
   v_code := coalesce(v_work.refusal, p_code);
   IF v_code = 'owner_unavailable' THEN
-    PERFORM tenant_guard.store_reversal_step(
-      v_attempt, 'pause', 'paused', v_attempt.acting_user, 'owner_unavailable');
     SELECT t.* INTO v_turn
       FROM public.imports_migration_job_turns AS t
      WHERE t.tenant_id = v_attempt.tenant_id AND t.environment = v_attempt.environment
        AND t.import_id = v_attempt.import_id AND t.job_id = v_attempt.reversal_id
        AND t.released_at IS NULL
        FOR UPDATE OF t;
+    -- Without an open turn it is paused already, and its history has the step.
     IF FOUND THEN
+      PERFORM tenant_guard.store_reversal_step(
+        v_attempt, 'pause', 'paused', v_attempt.acting_user, 'owner_unavailable');
       PERFORM tenant_guard.release_job_turn(v_turn, 'paused');
     END IF;
     RETURN pg_catalog.jsonb_build_object(
@@ -1864,7 +1887,7 @@ BEGIN
   END IF;
 
   v_attempt := tenant_guard.stop_reversal(v_attempt, v_attempt.acting_user, v_code);
-  v_attempt := tenant_guard.settle_reversal_stop(v_attempt, v_attempt.acting_user);
+  PERFORM tenant_guard.settle_reversal_stop(v_attempt, v_attempt.acting_user);
   PERFORM tenant_guard.complete_workflow_chunk(
     p_tenant_id, p_dispatch_request_id, p_fencing_token,
     pg_catalog.jsonb_build_object('code', v_code), false);
@@ -1950,7 +1973,7 @@ BEGIN
       v_attempt, 'failed', 'failed', v_attempt.acting_user, 'repeated_failure');
     PERFORM tenant_guard.release_job_turn(v_turn, 'failed');
   ELSIF v_stopping THEN
-    v_attempt := tenant_guard.settle_reversal_stop(v_attempt, v_attempt.stopped_by);
+    PERFORM tenant_guard.settle_reversal_stop(v_attempt, v_attempt.stopped_by);
     RETURN pg_catalog.jsonb_build_object('outcome', 'given_up', 'tenant_id', p_tenant_id,
       'failure', pg_catalog.jsonb_build_object(
         'import_id', v_attempt.import_id, 'reversal_id', v_attempt.reversal_id, 'code', v_attempt.cause));

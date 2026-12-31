@@ -728,6 +728,28 @@ describe.skipIf(!ADMIN_URL)("#2594 people are corrected", () => {
         [`household_linked/${link.id}`]: "now unused",
       });
     });
+
+    it("stays when nothing says who of the import belongs to it", async () => {
+      const ana = await newer.writes.person();
+      const household = await newer.writes.household(ana.id);
+      await newer.wrote(...ana.effects, ...household.effects);
+      const done = await undone(newer);
+
+      await expect(done.planned(ana.id)).resolves.toEqual({
+        person: "now untouched",
+        [`household_created/${household.id}`]: "stays member_remains",
+      });
+      await expect(people.life(household.id)).resolves.toMatchObject({
+        is_archived: false,
+      });
+
+      const { rows } = await db.query(
+        `select tenant_guard.household_is_emptied(a, '[]') as emptied from ${REVERSALS} a where a.import_id = $1`,
+        [newer.id],
+      );
+
+      expect(rows).toEqual([{ emptied: false }]);
+    });
   });
 
   describe("a person whom the import created", () => {

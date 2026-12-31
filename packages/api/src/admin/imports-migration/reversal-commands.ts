@@ -6,7 +6,7 @@ import { createDataToolsAccess } from "./data-tools-access";
 import type { AccessPorts } from "./data-tools-access";
 import { refusedBy } from "./import-commands";
 import type { ReviewCaller } from "./import-commands";
-import { startedJob } from "./import-job-request";
+import { nextJob, startedJob } from "./import-job-request";
 import type { StartedJob } from "./import-job-request";
 import { LIVE_PEOPLE_CORRECTION } from "./people-reversal";
 import type { PeopleCorrection } from "./people-reversal";
@@ -151,7 +151,7 @@ const STOP: Button<
 > = {
   schema: editSchema,
   starts: false,
-  save: async (records, request) => {
+  save: async (records, request, { subject: { tenantId } }) => {
     const saved = await records.stop(request);
 
     return saved.outcome === "refused"
@@ -160,7 +160,7 @@ const STOP: Button<
           outcome: "stopped",
           reversalId: saved.reversal_id,
           version: saved.version,
-          job: undefined,
+          job: nextJob(tenantId, saved.request),
         };
   },
 };

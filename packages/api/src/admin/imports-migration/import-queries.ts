@@ -361,7 +361,7 @@ const mayHaveSavedMore = ({
 interface NoticeFacts {
   readonly mayPrepare: boolean;
   readonly isReversible: boolean;
-  readonly rowsAreDeleted: boolean;
+  readonly rowsAreGone: boolean;
   readonly person: string | null;
   readonly timeZone: string;
 }
@@ -450,7 +450,7 @@ function noticeOf(
     stopped === undefined || isEveryRowDecided(record)
       ? undefined
       : endedNotice(record, stopped, facts),
-    facts.rowsAreDeleted ? IMPORT_WORDS.rowsDeleted : undefined,
+    facts.rowsAreGone ? IMPORT_WORDS.rowsDeleted : undefined,
   ].filter((sentence) => sentence !== undefined);
 
   return said.length === 0 ? undefined : said.join(" ");
@@ -1810,7 +1810,7 @@ export function createImportQueries({
     const notice = noticeOf(record, {
       mayPrepare,
       isReversible,
-      rowsAreDeleted: record.confirmed && mayPrepare && mapping === null,
+      rowsAreGone: record.confirmed && mayPrepare && mapping === null,
       person,
       timeZone: zone,
     });
