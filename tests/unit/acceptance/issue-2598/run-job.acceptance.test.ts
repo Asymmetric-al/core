@@ -12,6 +12,7 @@ const START = "start_waiting_reversal";
 const RENEW = "renew_workflow_chunk";
 const APPLY = "apply_reversal_chunk";
 const INTERRUPT = "interrupt_reversal";
+const COMPLETE = "complete_workflow_chunk";
 
 const STEPS = new Set([SWITCHES, START, RENEW, APPLY, INTERRUPT]);
 
@@ -128,6 +129,12 @@ describe("#2598 the job that runs a confirmed Import reversal", () => {
       result: { processed: 11, applied: 7, skipped: 4, ended: true },
       next: "none",
     });
+
+    expect(
+      r.asks.flatMap(({ name, args }) =>
+        name === COMPLETE ? [args.p_has_next] : [],
+      ),
+    ).toEqual([true, false]);
   });
 
   it("ends a run without anything left to change", async () => {

@@ -22,6 +22,7 @@ import {
   CONFIRM,
   confirmable,
   COUNTS,
+  countsOf,
   ended,
   finished,
   itemOf,
@@ -141,6 +142,8 @@ describe("#2598 confirming an import reversal", () => {
     fireEvent.click(pressed);
     await pass(0);
     expect(pressed.textContent).toBe("Starting the import reversal…");
+    expect(pressed.getAttribute("aria-disabled")).toBe("true");
+    expect(pressed.hasAttribute("disabled")).toBe(false);
     fireEvent.click(pressed);
     await pass(5000);
 
@@ -168,6 +171,22 @@ describe("#2598 confirming an import reversal", () => {
     expect(screen.getByText(OUTCOMES[code].reason)).toBeDefined();
     expect(screen.getByText(OUTCOMES[code].nextStep)).toBeDefined();
     expect(server.askedFor("GET reversal").length).toBeGreaterThan(before);
+  });
+
+  it("lets the list of imports read its second label again", async () => {
+    const list = ["data-tools", "imports-list", false, ""];
+
+    current = confirmable();
+    server.on("POST reversal/confirm", () => {
+      current = running();
+
+      return changed("recorded", 3);
+    });
+    await openReview(server);
+    getQueryClient().setQueryData(list, { rows: [] });
+    await press(button(CONFIRM));
+
+    expect(getQueryClient().getQueryState(list)?.isInvalidated).toBe(true);
   });
 
   it("drops the refusal once the page shows another state", async () => {
@@ -378,6 +397,16 @@ describe("#2598 the lasting result of an import reversal", () => {
       expect(buttonsIn()).toEqual(["Show each item"]);
     },
   );
+
+  it("doesn't say that there was nothing to reverse when every item was left", async () => {
+    current = ended("finished_left", {
+      counts: countsOf(0, 0, 4, 0, "Reversed"),
+    });
+    await openReview(server);
+
+    expect(part("Stays as it is").textContent).toContain("4 items");
+    expect(shownText()).not.toContain(REVERSAL_WORDS.nothing);
+  });
 
   it("offers nothing that does it again", async () => {
     current = ended("finished");
@@ -666,5 +695,23 @@ describe("#2598 losing the right while it runs", () => {
     expect(shownText()).not.toContain("300 of 1,200");
     expect(document.querySelector("[data-reversal]")).toBeNull();
     expect(screen.queryByRole("button", { name: "Stop" })).toBeNull();
+  });
+
+  it("asks no more after the refusal, and goes on asking after an outage", async () => {
+    const asked = () => server.askedFor("GET reversal").length;
+
+    current = running(300);
+    await openReview(server);
+    server.on("GET reversal", () => refuse("temporarily_unavailable"));
+    await pass(2100);
+    const duringOutage = asked();
+    await pass(10_000);
+    expect(asked()).toBeGreaterThan(duringOutage);
+
+    server.on("GET reversal", () => refuse("access_refused"));
+    await pass(10_000);
+    const afterRefusal = asked();
+    await pass(30_000);
+    expect(asked()).toBe(afterRefusal);
   });
 });
