@@ -22,6 +22,8 @@ export type AccountClass = (typeof ACCOUNT_CLASSES)[number];
 
 const cents = z.number().int();
 
+const ACCOUNT_NUMBER = /^\d(?:[\d.-]{0,18}\d)?$/u;
+
 const accountRoleSchema = z.enum(ACCOUNT_ROLES);
 
 export type AccountRole = z.infer<typeof accountRoleSchema>;
@@ -46,7 +48,7 @@ export type ReportMark = z.infer<typeof markSchema>;
 const reportAccountSchema = z.object({
   accountId: z.string(),
   accountRole: accountRoleSchema,
-  number: z.string(),
+  number: z.string().regex(ACCOUNT_NUMBER),
   name: z.string(),
   retired: z.boolean(),
 });

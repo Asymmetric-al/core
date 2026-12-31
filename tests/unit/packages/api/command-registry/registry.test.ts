@@ -24,8 +24,10 @@ import {
   REPORT,
 } from "../../../apps/admin/app/accounting-reports-fixture";
 import { CLOSING, LAST_MONTH, MONTHS, RECORDED } from "./accounting-answers";
-import { freeTexts } from "./free-texts";
+import { freeTexts, requireNoLooseRecord } from "./free-texts";
 import { ANY_FIELD, serverKnownFields } from "./server-known-fields";
+
+const ACCOUNT_NUMBER = /^\d(?:[\d.-]{0,18}\d)?$/u;
 
 const TREE_WITH_NAMES = z.object({
   name: z.string(),
@@ -310,6 +312,10 @@ describe("AL-2898: the answers the pages are tested with", () => {
       open.flatMap((entry) => freeTexts(publishedSchemas(entry).answer)),
     ).toEqual([]);
 
+    for (const { answer, agents } of open) {
+      requireNoLooseRecord(agents.open ? agents.answer : answer);
+    }
+
     const typed = z.object({
       rows: z.array(z.object({ fundId: z.string(), note: z.string() })),
       name: z.string().nullable(),
@@ -360,20 +366,35 @@ describe("AL-2898: the answers the pages are tested with", () => {
       z.looseObject({ count: z.number() }),
       ["note"],
     ],
+    [
+      "an object that takes numbers under any other name",
+      z.object({ count: z.number() }).catchall(z.number()),
+      ["note"],
+    ],
+    ["a number of an account", z.string().regex(ACCOUNT_NUMBER), []],
     ["a list that holds itself", TREE_WITH_NAMES, ["name"]],
     ["a list that holds itself, without a text", TREE_OF_NUMBERS, []],
   ])("find typed text in %s", (_what, note, found) => {
     expect(freeTexts(z.toJSONSchema(z.object({ note })))).toEqual(found);
   });
 
-  it.each([z.unknown(), z.json(), z.record(z.string(), z.number())])(
-    "find typed text behind a field with the name of an ID (%#)",
-    (fundId) => {
-      expect(freeTexts(z.toJSONSchema(z.object({ fundId })))).toEqual([
-        "fundId",
-      ]);
-    },
-  );
+  it("find typed text in a field that is only called number", () => {
+    expect(freeTexts(z.toJSONSchema(z.object({ number: z.string() })))).toEqual(
+      ["number"],
+    );
+  });
+
+  it.each([
+    z.unknown(),
+    z.json(),
+    z.record(z.string(), z.number()),
+    z.array(z.string()),
+    z.tuple([z.number(), z.string()]),
+    z.union([z.number(), z.string()]),
+    z.intersection(z.string(), z.string()),
+  ])("find typed text behind a field with the name of an ID (%#)", (fundId) => {
+    expect(freeTexts(z.toJSONSchema(z.object({ fundId })))).toEqual(["fundId"]);
+  });
 
   it.each([
     ["true", true],
@@ -389,6 +410,15 @@ describe("AL-2898: the answers the pages are tested with", () => {
         additionalProperties: false,
       }),
     ).toEqual(["note"]);
+  });
+
+  it("stop at a record that takes keys which its schema doesn't show", () => {
+    const loose = z.looseRecord(z.enum(["a"]), z.number());
+
+    expect(loose.safeParse({ a: 1, "John Doe": "typed" }).success).toBe(true);
+    expect(() => requireNoLooseRecord(z.object({ note: loose }))).toThrow(
+      /loose record/u,
+    );
   });
 
   it("stop at a keyword that the check doesn't know, and name it", () => {

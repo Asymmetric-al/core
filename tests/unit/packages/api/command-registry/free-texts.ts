@@ -1,13 +1,15 @@
 import { z } from "zod";
 
-const WRITTEN_BY_CORE = /Id$|^number$/;
-
 const MACHINE_FORMATS = new Set(["date"]);
 
 const MACHINE_PATTERNS = new Map([
   [
     "a calendar date, as in 2026-01-31",
     String.raw`^(?:(?:\d\d[2468][048]|\d\d[13579][26]|\d\d0[48]|[02468][048]00|[13579][26]00)-02-29|\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\d|30)|(?:02)-(?:0[1-9]|1\d|2[0-8])))$`,
+  ],
+  [
+    "the number of an account, as the database's own check takes it: digits, dots and dashes",
+    String.raw`^\d(?:[\d.-]{0,18}\d)?$`,
   ],
 ]);
 
@@ -108,18 +110,22 @@ export function freeTexts(root: unknown): string[] {
     requireKnownKeywords(node, place.field);
 
     const types = partsOf(node.type);
-    const typed = { ...place, isWrittenByCore: false };
+    const inside = { ...place, isWrittenByCore: false };
 
     const isOpen =
-      (types.includes("object") && node.additionalProperties === undefined) ||
+      (types.includes("object") &&
+        node.additionalProperties !== false &&
+        node.propertyNames === undefined) ||
       (types.includes("array") &&
         node.items === undefined &&
         partsOf(node.prefixItems).length !== node.maxItems);
 
+    const isPlainId =
+      place.isWrittenByCore &&
+      types.every((type) => type === "string" || type === "null");
+
     const isTyped =
-      types.includes("string") &&
-      !place.isWrittenByCore &&
-      !isMachineText(node);
+      types.includes("string") && !isPlainId && !isMachineText(node);
 
     const references = partsOf(node.$ref).filter(
       (reference) => !place.followed.includes(String(reference)),
@@ -132,18 +138,23 @@ export function freeTexts(root: unknown): string[] {
           search(part, {
             ...place,
             field,
-            isWrittenByCore: WRITTEN_BY_CORE.test(field),
+            isWrittenByCore: field.endsWith("Id"),
           }),
       ),
-      ...[node.items, node.prefixItems, node.anyOf, node.oneOf, node.allOf]
+      ...[
+        node.items,
+        node.prefixItems,
+        node.anyOf,
+        node.oneOf,
+        node.allOf,
+        node.propertyNames,
+        node.additionalProperties,
+      ]
         .flatMap(partsOf)
-        .flatMap((part) => search(part, place)),
-      ...[node.propertyNames, node.additionalProperties]
-        .flatMap(partsOf)
-        .flatMap((part) => search(part, typed)),
+        .flatMap((part) => search(part, inside)),
       ...references.flatMap((reference) =>
         search(targets.get(reference), {
-          ...typed,
+          ...inside,
           followed: [...place.followed, String(reference)],
         }),
       ),
@@ -159,4 +170,20 @@ export function freeTexts(root: unknown): string[] {
       }),
     ),
   ];
+}
+
+export function requireNoLooseRecord(answer: z.ZodType) {
+  z.toJSONSchema(answer, {
+    override: ({ zodSchema: { _zod: zod } }) => {
+      if (
+        zod.def.type === "record" &&
+        "mode" in zod.def &&
+        zod.def.mode === "loose"
+      ) {
+        throw new Error(
+          "A loose record takes keys that its published schema doesn't show.",
+        );
+      }
+    },
+  });
 }

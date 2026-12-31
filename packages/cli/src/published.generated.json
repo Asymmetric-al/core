@@ -287,7 +287,8 @@
                               ]
                             },
                             "number": {
-                              "type": "string"
+                              "type": "string",
+                              "pattern": "^\\d(?:[\\d.-]{0,18}\\d)?$"
                             },
                             "retired": {
                               "type": "boolean"
