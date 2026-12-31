@@ -1,4 +1,5 @@
 import type { RpcClient } from "@asym/database/types";
+import { importProfiles } from "@asym/lib/import/profiles";
 
 import { createActingPersonCarrier } from "./acting-person";
 import type { ImportJob, JobAuthority } from "./acting-person";
@@ -12,7 +13,6 @@ import type {
   ReversalCheck,
   ReversalUnit,
 } from "./people-reversal";
-import { REVERSE } from "./reversal-commands";
 import {
   giveUpReversal,
   openReversalPage,
@@ -24,7 +24,8 @@ import { identifier, signalImportFailure } from "./telemetry";
 import type { TelemetryPorts } from "./telemetry";
 
 const SUBJECT = "import_reversal";
-const PAGE = { chunkSize: 1000, leaseSeconds: 120 } as const;
+const REVERSE = { key: "imports.reverse" } as const;
+const CHANGES_PER_PAGE = 1000;
 
 const STOPPED_AS = {
   superseded: "reversal_out_of_date",
@@ -255,7 +256,11 @@ export function createReversalPrepareJob({
     subjectType: SUBJECT,
     mismatchReason: carrier.mismatchReason,
     boundaryCheck: carrier.boundaryCheck,
-    limits: async () => await Promise.resolve(PAGE),
+    limits: async () =>
+      await Promise.resolve({
+        chunkSize: CHANGES_PER_PAGE,
+        leaseSeconds: importProfiles.current("staff-import").leaseSeconds,
+      }),
     onGivenUp: async (ref, client, token) => {
       const failure = await giveUpReversal(client, ref, token);
 

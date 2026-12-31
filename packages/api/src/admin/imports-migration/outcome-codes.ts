@@ -112,7 +112,7 @@ export const OUTCOMES = {
   },
   reversal_window_closed: {
     status: 409,
-    reason: "The Import reversal window of this import has ended.",
+    reason: "The Import reversal window of this import is closed.",
     nextStep: "Import a corrected file to correct these people.",
   },
   reversal_still_writing: {

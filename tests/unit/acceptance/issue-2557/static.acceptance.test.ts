@@ -140,6 +140,7 @@ describe("#2557 the import job", () => {
       "import_plan",
       "import",
       "import_review",
+      "import_reversal",
       "import_sweep",
       "import_legal_hold",
     ]);

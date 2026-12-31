@@ -17,7 +17,7 @@ import type { Refused } from "./source-binding-ports";
 import { checkImportReversal, staffSwitchReader } from "./switch-state";
 import { identifier } from "./telemetry";
 
-export const REVERSE = { key: "imports.reverse" } as const;
+const REVERSE = { key: "imports.reverse" } as const;
 
 const prepareSchema = z.strictObject({
   importId: z.guid(),
