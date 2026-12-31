@@ -692,12 +692,38 @@ describe("AL-1091: the review of refunds", () => {
     await toStepTwo(view);
     expect(
       view
-        .getByText("This leaves a restricted fund short")
+        .getByText("This leaves a donor restriction short")
         .closest('[class*="line-clamp"]'),
     ).toBeNull();
+    expect(says(view)).toContain(
+      "More goes back than is left of the gifts with the same donor restriction in:",
+    );
     expect(says(view)).toContain("Water wells: $7.00 short");
     expect(says(view)).toContain("A missionary’s fund: $1.00 short");
     expect(view.getByRole("button", { name: START })).toBeTruthy();
+  });
+
+  it("warns about the same donor restriction when 40.00 goes back while another restriction in the Fund holds 50.00", async () => {
+    answers.review = reviewed({
+      refunds: [refund(1, 4000)],
+      recorded: [
+        line("debit", 4000, { fundName: "Field work in Asia" }),
+        line("credit", 4000, { fundName: "Field work in Asia" }),
+      ],
+      shortfalls: [
+        { fundId: "fund-one", fundName: "Field work in Asia", amount: 4000 },
+      ],
+    });
+    const view = await show();
+    await toStepTwo(view);
+    const text = says(view);
+    expect(text).toContain("This leaves a donor restriction short");
+    expect(text).toContain(
+      "More goes back than is left of the gifts with the same donor restriction in:",
+    );
+    expect(text).toContain("Field work in Asia: $40.00 short");
+    expect(text).not.toContain("gifts with donor restrictions in:");
+    expect(text).not.toContain("restricted fund short");
   });
 
   it("shows both sides of the entry in words for money that goes back", async () => {
@@ -1131,7 +1157,10 @@ describe("AL-1091: a release of refunds in the list", () => {
     expect(says(view)).toContain(
       "Refund of $25.00, from the gift of January 5, 2026: went back January 20, 2026, in the books February 1, 2026",
     );
-    expect(says(view)).toContain("This release left a restricted fund short");
+    expect(says(view)).toContain("This release left a donor restriction short");
+    expect(says(view)).toContain(
+      "More goes back than is left of the gifts with the same donor restriction in:",
+    );
     expect(says(view)).toContain("Water wells: $7.00 short");
     expect(
       view.getByRole("button", {

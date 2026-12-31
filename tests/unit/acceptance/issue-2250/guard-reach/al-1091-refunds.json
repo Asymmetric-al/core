@@ -1,6 +1,6 @@
 {
   "reasons": [
-    "AL-1091: the review and the release of refunds ask through postgres-owned private functions which refunds Giving recorded, what still stands of a gift in the books, in which order the changes of a gift go in, which lines and which Fund a refund lowers, and which restricted Funds end up short. The one definer refuses unless the organization is the one the command entered; the others run as their caller. Only private.accounting_store_refund writes: one intent with its lines."
+    "AL-1091: the review and the release of refunds ask through postgres-owned private functions which refunds Giving recorded, what still stands of a gift in the books, in which order the changes of a gift go in, and which lines and which Fund a refund lowers. The one definer refuses unless the organization is the one the command entered; the others run as their caller. Only private.accounting_store_refund writes: one intent with its lines."
   ],
   "entries": [
     "private.accounting_effect_parts(uuid,uuid) EXECUTE",

@@ -55,11 +55,12 @@ export function Shortfalls({
       <AlertDescription>
         <p data-slot="alert-title" className="font-medium text-foreground">
           {released
-            ? "This release left a restricted fund short"
-            : "This leaves a restricted fund short"}
+            ? "This release left a donor restriction short"
+            : "This leaves a donor restriction short"}
         </p>
         <p>
-          More goes back than is left of the gifts with donor restrictions in:
+          More goes back than is left of the gifts with the same donor
+          restriction in:
         </p>
         <ul className="list-disc pl-5">
           {shortfalls.map(({ fundId, fundName, amount }) => (

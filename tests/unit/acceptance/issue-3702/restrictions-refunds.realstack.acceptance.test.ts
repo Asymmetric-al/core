@@ -548,6 +548,83 @@ describe.skipIf(!ADMIN_URL)(
           });
         }));
 
+      it("reports no shortfall when one release makes an already-short restriction less short", () =>
+        inTx(db, async () => {
+          const { org, program, fundGift, toFund } =
+            await twoRestrictionsInOneFund();
+
+          const cost = await aWell(org, program, 7000);
+          await releasedFrom(db, org, toFund, [{ entry: cost, cents: 7000 }]);
+
+          const firstId = await refunded(
+            db,
+            org,
+            fundGift,
+            4000,
+            dayIn(-1, 10),
+          );
+
+          const outRelease = await releaseRefunds(db, org);
+          await expect(storedShortfalls(outRelease)).resolves.toStrictEqual([
+            { fund_id: program, amount: 4000 },
+          ]);
+          await expect(heldIn(db, org, toFund)).resolves.toMatchObject({
+            held: -4000,
+          });
+
+          await refundFailed(db, org, fundGift, 4000, dayIn(-1, 15), firstId);
+          await refunded(db, org, fundGift, 1000, dayIn(-1, 16));
+          await expect(refundReview(db, org)).resolves.toMatchObject({
+            shortfalls: [],
+          });
+
+          const recovery = await releaseRefunds(db, org);
+          await expect(storedShortfalls(recovery)).resolves.toStrictEqual([]);
+          await expect(pageShortfalls(org, recovery)).resolves.toStrictEqual(
+            [],
+          );
+          await expect(heldIn(db, org, toFund)).resolves.toMatchObject({
+            held: -1000,
+          });
+        }));
+
+      it("counts only posted entries from the current preparation", () =>
+        inTx(db, async () => {
+          const { org, program, toFund } = await twoRestrictionsInOneFund();
+
+          await role(db, null);
+
+          const { rows: preps } = await db.query(
+            `SELECT DISTINCT native_preparation::int AS prep
+               FROM private.accounting_entries
+              WHERE tenant_id = $1 AND legal_entity_id = $2
+              ORDER BY prep`,
+            [org.tenant, org.entity],
+          );
+
+          expect(readRows(preps)).toStrictEqual([{ prep: 1 }]);
+
+          const changes = JSON.stringify([
+            { fund_id: program, restriction_key: toFund.key, net: -4000 },
+          ]);
+
+          const shortfallsFor = async (preparation: number) => {
+            const { rows } = await db.query(
+              `SELECT private.accounting_restriction_shortfalls(
+                        $1::uuid, $2::uuid, $3::bigint, $4::jsonb, FALSE
+                      ) AS shortfalls`,
+              [org.tenant, org.entity, preparation, changes],
+            );
+
+            return readRow(rows[0]).shortfalls;
+          };
+
+          await expect(shortfallsFor(1)).resolves.toStrictEqual([]);
+          await expect(shortfallsFor(2)).resolves.toStrictEqual([
+            { fund_id: program, amount: 4000 },
+          ]);
+        }));
+
       it("refuses a stored release whose recorded shortfall was altered at commit", () =>
         inTx(db, async () => {
           const { org, program, fundGift, toFund } =

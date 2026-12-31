@@ -619,7 +619,7 @@ export const NO_MONEY_OR_MEDIA_ANSWER = {
   read_accounting_policy:
     "the rules a legal entity confirmed for its gifts and who confirmed them",
   read_accounting_refund_review:
-    "the refunds and failed refunds that can go into a legal entity's books and why the others can't, by date, amount and contribution ID, and which restricted funds they leave short, never a donor's or a worker's name",
+    "the refunds and failed refunds that can go into a legal entity's books and why the others can't, by date, amount and contribution ID, and which funds have a donor restriction left short, never a donor's or a worker's name",
   read_accounting_release:
     "one release to a legal entity's books: its gifts or refunds by date, amount and contribution ID, the accounts and funds, the entry of each, who released it and why, never a donor's name",
   read_accounting_release_review:

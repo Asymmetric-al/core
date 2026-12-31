@@ -3165,6 +3165,7 @@ AS $$
     AND r.content -> 'shortfalls' = private.accounting_restriction_shortfalls(
           (p_release).tenant_id, (p_release).legal_entity_id,
           (p_release).native_preparation, (SELECT c.lines FROM changes AS c), TRUE)
+    -- A gift from before the opening is booked under the donor terms in force.
     AND NOT EXISTS (
       SELECT 1
         FROM booked AS b
