@@ -8,12 +8,12 @@ import type {
 import { withAppBasePath } from "@asym/database/app-base-path";
 import { useDocumentScope } from "@asym/database/document-scope";
 import { Button } from "@asym/ui/components/shadcn/button";
+import { useLoadRetry } from "@asym/ui/hooks";
 import { useAuth } from "@payloadcms/ui";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useId, useRef } from "react";
 import { z } from "zod";
 
-import { runDetached } from "../../../../lib/detached";
 import { isJsonBodyRecord } from "../../../../lib/value-guards";
 import { PictureRow } from "./PictureRow";
 
@@ -23,13 +23,15 @@ async function send<T>(
   unconfirmed: string,
   signal?: AbortSignal,
 ): Promise<T> {
+  const limit = AbortSignal.timeout(10_000);
+
   const reply = await fetch(
     withAppBasePath("/web-studio/api/web-studio/media/answers"),
     {
       method: "POST",
       credentials: "same-origin",
       cache: "no-store",
-      signal,
+      signal: signal ? AbortSignal.any([signal, limit]) : limit,
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),
     },
@@ -63,6 +65,7 @@ export function PicturePanel({
 }) {
   const title = useId();
   const heading = useRef<HTMLHeadingElement>(null);
+  const retryButton = useRef<HTMLButtonElement>(null);
   const { user } = useAuth();
   const scope = useDocumentScope();
   const cache = useQueryClient();
@@ -84,6 +87,14 @@ export function PicturePanel({
         signal,
       ),
     retry: false,
+  });
+
+  const { failureView, ...readAgain } = useLoadRetry({
+    retryRef: retryButton,
+    error: answers.error,
+    loading: answers.isFetching,
+    onRetry: answers.refetch,
+    landing: () => heading.current,
   });
 
   async function save(answer: PictureAnswer) {
@@ -126,14 +137,6 @@ export function PicturePanel({
     }
   }
 
-  async function readAgain() {
-    const { isSuccess } = await answers.refetch();
-
-    if (isSuccess) {
-      heading.current?.focus();
-    }
-  }
-
   return (
     <section
       aria-labelledby={title}
@@ -147,23 +150,28 @@ export function PicturePanel({
       >
         Where this picture may be shown
       </h3>
-      {answers.isPending && <p role="status">Checking this picture…</p>}
-      {answers.isError && (
-        <div className="grid justify-items-start gap-2">
-          <p role="alert">
+      {answers.isPending && !readAgain.error ? (
+        <p role="status">Checking this picture…</p>
+      ) : null}
+      {readAgain.error ? (
+        <div ref={failureView} className="grid justify-items-start gap-2">
+          <p key={readAgain.failedRetries} role="alert">
             {answers.data
               ? "We couldn’t read the latest answers."
               : "We couldn’t check this picture."}
           </p>
           <Button
+            ref={retryButton}
             type="button"
             variant="outline"
-            onClick={() => runDetached(readAgain())}
+            disabled={readAgain.retrying}
+            focusableWhenDisabled
+            onClick={readAgain.retry}
           >
-            Try again
+            {readAgain.retrying ? "Trying again…" : "Try again"}
           </Button>
         </div>
-      )}
+      ) : null}
       {answers.data?.map((item) => (
         <PictureRow
           key={item.siteId}
