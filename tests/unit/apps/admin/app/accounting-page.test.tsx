@@ -233,6 +233,9 @@ describe("AL-1041: the Accounting page", () => {
     expect(view.getByText("Quiet Org Inc.")).toBeTruthy();
     expect(view.queryByRole("combobox")).toBeNull();
     expect(view.queryByRole("radiogroup")).toBeNull();
+    expect(
+      view.queryByRole("link", { name: "Open reconciliations" }),
+    ).toBeNull();
     expect(requests.mock.calls.map(([url]) => url)).toEqual([URL]);
   });
 
@@ -410,6 +413,11 @@ describe("AL-1041: the Accounting page", () => {
       name: "Asym releases: Listed above",
     });
 
+    expect(
+      view
+        .getByRole("link", { name: "Open reconciliations" })
+        .getAttribute("href"),
+    ).toBe("/accounting/reconciliation");
     expect(row.textContent).toContain(
       "Gifts your team released and posted to your books.",
     );

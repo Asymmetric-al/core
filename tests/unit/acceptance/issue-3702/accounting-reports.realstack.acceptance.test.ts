@@ -30,6 +30,7 @@ import type { AccountingReport } from "../../../../packages/api/src/admin/accoun
 import { startedOrg } from "../issue-1041/accounting-policy-harness";
 import { giftIn, keptBooks } from "../issue-1041/accounting-release-harness";
 import type { CommittedFixtures } from "../issue-1041/accounting-source-readiness-harness";
+import { REFUNDS_MIGRATION } from "../issue-1091/refunds-harness";
 import {
   leftovers,
   removeTenantsAndLogins,
@@ -49,6 +50,7 @@ import {
   neighbourBooks,
   posted,
 } from "./accounting-entries-harness";
+import { filesFrom, undoing } from "./books-files";
 import {
   hardClose,
   insertChange,
@@ -126,6 +128,46 @@ describe.skipIf(!ADMIN_URL)(
         await run(await sampleBook(db));
       });
     };
+
+    it("rolls back to nothing and forward again", async () => {
+      const read = (name: string) =>
+        readFileSync(
+          path.resolve(
+            import.meta.dirname,
+            "../../../../supabase/migrations",
+            name,
+          ),
+          "utf-8",
+        )
+          .replace(/^BEGIN;$/mu, "")
+          .replace(/^COMMIT;$/mu, "");
+
+      const FILE = "20270357360000_al3702_reports.sql";
+      const SPLIT = "20270357366410_al2898_report_split.sql";
+
+      await inTx(db, async () => {
+        const functions = async () =>
+          (
+            await db.query<{ name: string; body: string; grants: string }>(
+              "SELECT oid::regprocedure::text AS name, pg_get_functiondef(oid) AS body, proacl::text AS grants FROM pg_proc WHERE proname ~ '^(read_accounting_report|accounting_gifts_not_released|accounting_posted_gifts_changed|accounting_report_figure|accounting_terms_not_decided)' ORDER BY 1",
+            )
+          ).rows;
+
+        const latest = await functions();
+        const later = filesFrom(REFUNDS_MIGRATION);
+        await db.query(undoing(later).map(read).join("\n"));
+        const before = await functions();
+        expect(before).toHaveLength(11);
+        await db.query(read(`rollback_${SPLIT}`));
+        await db.query(read(`rollback_${FILE}`));
+        await expect(functions()).resolves.toEqual([]);
+        await db.query(read(FILE));
+        await db.query(read(SPLIT));
+        await expect(functions()).resolves.toEqual(before);
+        await db.query(later.map(read).join("\n"));
+        await expect(functions()).resolves.toEqual(latest);
+      });
+    });
 
     describe("a sample book worked out by hand", () => {
       it("balances the accounts, with earlier years on lines of their own", async () => {
@@ -846,9 +888,7 @@ describe.skipIf(!ADMIN_URL)(
             org,
             entryOf(
               {
-                org,
                 general,
-                relief: book.relief,
                 bank: { ...chart.bank, number: "1000", name: "Bank" },
                 expense: { ...chart.expense, number: "5000", name: "Expenses" },
               },
@@ -1341,41 +1381,6 @@ describe.skipIf(!ADMIN_URL)(
             service.getReportLines({ lastMonth: LAST_MONTH, markEntries: "0" }),
           ).resolves.toEqual(refused);
         });
-      });
-    });
-
-    it("rolls back to nothing and forward again", async () => {
-      const read = (name: string) =>
-        readFileSync(
-          path.resolve(
-            import.meta.dirname,
-            "../../../../supabase/migrations",
-            name,
-          ),
-          "utf-8",
-        )
-          .replace(/^BEGIN;$/mu, "")
-          .replace(/^COMMIT;$/mu, "");
-
-      const FILE = "20270357360000_al3702_reports.sql";
-      const SPLIT = "20270357366410_al2898_report_split.sql";
-
-      await inTx(db, async () => {
-        const functions = async () =>
-          (
-            await db.query<{ name: string; body: string; grants: string }>(
-              "SELECT oid::regprocedure::text AS name, pg_get_functiondef(oid) AS body, proacl::text AS grants FROM pg_proc WHERE proname ~ '^(read_accounting_report|accounting_gifts_not_released|accounting_posted_gifts_changed|accounting_report_figure|accounting_terms_not_decided)' ORDER BY 1",
-            )
-          ).rows;
-
-        const before = await functions();
-        expect(before).toHaveLength(11);
-        await db.query(read(`rollback_${SPLIT}`));
-        await db.query(read(`rollback_${FILE}`));
-        await expect(functions()).resolves.toEqual([]);
-        await db.query(read(FILE));
-        await db.query(read(SPLIT));
-        await expect(functions()).resolves.toEqual(before);
       });
     });
   },

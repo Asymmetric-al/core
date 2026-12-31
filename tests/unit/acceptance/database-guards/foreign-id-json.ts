@@ -77,6 +77,24 @@ const entryByHand: JsonArgument = {
   },
 };
 
+const restrictionRelease: JsonArgument = {
+  names: (organization) => ({
+    entry_date: `${organization.year}-02-01`,
+    entry_kind: "ordinary",
+    reason: "The foreign ID sweep releases this money",
+    fund_id: idOf(organization, "public.funds"),
+    restriction_key: "no_words_saved",
+    other_order: false,
+    evidence: [
+      {
+        entry_id: idOf(organization, "private.accounting_entries"),
+        ordinal: 1,
+        amount: 1,
+      },
+    ],
+  }),
+};
+
 const deductibilityAnswer: JsonArgument = {
   namesNoRow: "A tax deductibility answer, checked by its shape",
   value: { deductibility_policy: "fully_deductible" },
@@ -155,6 +173,25 @@ const jsonArguments = {
   "change_imports_switch.gates": {
     namesNoRow: "Names of safety checks and of the switch each belongs to",
     value: [],
+  },
+  "change_bank_matches.matches": {
+    names: (organization) => [
+      {
+        bank: [String(seededRow(organization, "live bank row").observation_id)],
+        books: [
+          {
+            entry_id: idOf(organization, "private.accounting_entries"),
+            ordinal: 1,
+          },
+          {
+            open_item_id: idOf(
+              organization,
+              "private.bank_reconciliation_open_items",
+            ),
+          },
+        ],
+      },
+    ],
   },
   "check_bank_statement.rows": bankRows,
   "checkout_giving_config.targets": {
@@ -245,6 +282,7 @@ const jsonArguments = {
     }),
   },
   "post_accounting_entry.entry": entryByHand,
+  "post_restriction_release.release": restrictionRelease,
   "prepare_native_books.answers": {
     namesNoRow:
       "Answers from a closed list and an opening date, and other keys are refused",
@@ -256,7 +294,36 @@ const jsonArguments = {
   },
   "import_bank_statement.rows": bankRows,
   "preview_accounting_entry.entry": entryByHand,
+  "preview_restriction_release.release": restrictionRelease,
   "read_accounting_policy.choices": accountingChoices,
+  "create_accounting_release.refunds": {
+    namesNoRow:
+      "A release holds gifts or refunds, never both. This call sends gifts. The AL-1091 refund-release-routes test submits another organization's refund.",
+    value: null,
+  },
+  "read_accounting_refund_review.refunds": {
+    names: (organization) => [
+      { refund_id: idOf(organization, "recorded refund"), treatment: null },
+    ],
+  },
+  "save_bank_reconciliation.statement": {
+    names: (organization) => ({
+      end_date: `${organization.year}-01-31`,
+      closing_balance: organization.cents,
+      opening_balance: null,
+      opening_list: [
+        {
+          open_item_id: idOf(
+            organization,
+            "private.bank_reconciliation_open_items",
+          ),
+          date: `${organization.year}-01-10`,
+          reference: "Check 104",
+          amount: organization.cents,
+        },
+      ],
+    }),
+  },
   "record_eve_governance_decision.record": {
     names: (organization) => ({
       id: idOf(organization, "public.eve_run_summaries"),
@@ -397,6 +464,24 @@ const jsonArguments = {
     value: { alt: "River crossing", credit: null, folder: null },
   },
   "submit_ministry_update.media": { names: uploadedImage },
+  "support_admit_reply.message": {
+    namesNoRow: "The finished text of the reply, stored on the new message",
+    value: {
+      document: { type: "doc" },
+      subject: "Sweep reply",
+      html: "<p>Sweep reply</p>",
+      text: "Sweep reply",
+    },
+  },
+  "support_admit_reply.frozen": {
+    namesNoRow:
+      "The sealed mail with its digests, compared with the row that the draft names",
+    value: {},
+  },
+  "support_save_reply_draft.body": {
+    namesNoRow: "The text of the draft, stored on the draft",
+    value: { type: "doc" },
+  },
   "support_send_reply.attachments": {
     namesNoRow: "File name, type, size and address, stored on the new message",
     value: [],

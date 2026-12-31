@@ -93,6 +93,46 @@ const FIELD_ACCOUNT_CALLS = {
       "p_correlation_id",
     ],
   },
+  read_field_account_publication: {
+    sql: "SELECT public.read_field_account_publication(p_tenant_id => $1) AS r",
+    names: ["p_tenant_id"],
+  },
+  save_field_account_publication: {
+    sql: `SELECT public.save_field_account_publication(
+      p_tenant_id => $1, p_legal_entity_id => $2, p_expected_version => $3,
+      p_profile => $4, p_command_id => $5, p_correlation_id => $6) AS r`,
+    names: [
+      "p_tenant_id",
+      "p_legal_entity_id",
+      "p_expected_version",
+      "p_profile",
+      "p_command_id",
+      "p_correlation_id",
+    ],
+  },
+  read_field_support_updates: {
+    sql: "SELECT public.read_field_support_updates(p_tenant_id => $1, p_support_id => $2) AS r",
+    names: ["p_tenant_id", "p_support_id"],
+  },
+  save_field_support_updates: {
+    sql: `SELECT public.save_field_support_updates(
+            p_tenant_id => $1, p_support_id => $2, p_membership_id => $3, p_expected_version => $4,
+            p_gift_in_app => $5, p_gift_email => $6,
+            p_gift_reversal_in_app => $7, p_gift_reversal_email => $8,
+            p_command_id => $9, p_correlation_id => $10) AS r`,
+    names: [
+      "p_tenant_id",
+      "p_support_id",
+      "p_membership_id",
+      "p_expected_version",
+      "p_gift_in_app",
+      "p_gift_email",
+      "p_gift_reversal_in_app",
+      "p_gift_reversal_email",
+      "p_command_id",
+      "p_correlation_id",
+    ],
+  },
   read_expense_program: {
     sql: "SELECT public.read_expense_program(p_tenant_id => $1, p_legal_entity_id => $2) AS r",
     names: ["p_tenant_id", "p_legal_entity_id"],
@@ -126,6 +166,10 @@ const fieldAccountCall = z.enum([
   "read_own_support_accounts",
   "read_field_support_sources",
   "set_field_support_source",
+  "read_field_account_publication",
+  "save_field_account_publication",
+  "read_field_support_updates",
+  "save_field_support_updates",
   "read_expense_program",
   "save_expense_program",
 ]);

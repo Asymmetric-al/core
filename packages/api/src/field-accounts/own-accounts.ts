@@ -7,19 +7,32 @@ import { createFieldAccountOperationsService } from "./service";
 import type { OwnSupportAccountsAnswer } from "./own-answer";
 
 export const GET = withOperation(
-  async ({ auth, requestId, sessionClient }) => {
+  async ({ auth, request, requestId, sessionClient }) => {
     const service = createFieldAccountOperationsService(
       { tenantId: auth.tenantId, correlationId: requestId },
       sessionClient,
     );
 
-    const result = await service.listOwnSupportAccounts();
+    const entryOnly = request.headers.get("x-asym-support-view") === "entry";
+    const result = await service.listOwnSupportAccounts(entryOnly);
 
     if (result.outcome === "unavailable") {
       return failed(
         "missionary.support.read",
         result.cause,
         "Your support account couldn’t be read. Try again.",
+      );
+    }
+
+    if (entryOnly) {
+      return NextResponse.json(
+        {
+          state:
+            result.outcome === "not_permitted_or_not_found"
+              ? "not_found"
+              : "offered",
+        },
+        { headers: NO_STORE },
       );
     }
 

@@ -21,6 +21,7 @@ import {
   supportInboxRefresh,
 } from "../lib/api-client";
 import type { SupportReadOutcome } from "../lib/api-client";
+import { leaveSupportConversation } from "../lib/forget-conversation";
 import { supportHubQueryKeys } from "../lib/query-keys";
 
 import type { SupportConversationDetail } from "@asym/api/admin/support-hub/answers";
@@ -157,11 +158,7 @@ export function useSelectedSupportConversation(conversationId: string | null) {
     return () => {
       stopFocus();
       stopOnline();
-      client.removeQueries(selected);
-      client.removeQueries({
-        queryKey: supportHubQueryKeys.messages(conversationId),
-        exact: true,
-      });
+      leaveSupportConversation(client, conversationId);
     };
   }, [client, conversationId]);
 

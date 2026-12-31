@@ -346,6 +346,7 @@ describe.skipIf(!ADMIN_URL)(
         expect((await previewed(again)).refusals).toEqual([
           {
             reason: "entry_already_corrected",
+            amountCents: null,
             line: null,
             fundId: null,
             entryId: reversed.entryId,

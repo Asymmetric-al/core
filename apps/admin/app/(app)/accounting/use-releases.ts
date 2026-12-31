@@ -1,13 +1,20 @@
-import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
+import {
+  keepPreviousData,
+  useInfiniteQuery,
+  useQuery,
+} from "@tanstack/react-query";
 import type { InfiniteData } from "@tanstack/react-query";
-import { useEffect, useEffectEvent } from "react";
+import { useEffect, useEffectEvent, useState } from "react";
 import type { RefObject } from "react";
 
 import { runDetached } from "../_lib/route-guards";
 import {
+  createRefundRelease,
   createRelease,
+  loadRefundReview,
   loadReleaseReview,
   loadReleases,
+  refundReviewQueryKey,
   releaseListQueryKey,
   reviewQueryKey,
 } from "./releases-api";
@@ -17,8 +24,21 @@ import type {
   ReleaseListAnswer,
   ReleaseSummary,
 } from "@asym/api/admin/accounting/releases-answer";
-import type { ReleaseAsked, ReviewPlace } from "./releases-api";
+import type { RefundPlace, ReleaseAsked, ReviewPlace } from "./releases-api";
 import type { ChangeRules } from "./use-change";
+
+function useLastAnswer<Answer extends { state: string }>(
+  legalEntityId: string,
+  answer: Answer | undefined,
+) {
+  const [last, setLast] = useState<{ of: string; answer: Answer } | null>(null);
+
+  if (answer?.state === "found" && answer !== last?.answer) {
+    setLast({ of: legalEntityId, answer });
+  }
+
+  return last?.of === legalEntityId ? last.answer : undefined;
+}
 
 export function useReleaseReview(place: ReviewPlace) {
   const { data, isError, refetch } = useQuery({
@@ -27,9 +47,36 @@ export function useReleaseReview(place: ReviewPlace) {
     retry: false,
   });
 
+  const last = useLastAnswer(place.legalEntityId, data);
+  const failed = isError || data?.state === "blocked";
+  const unread = data === undefined || data.state === "blocked";
+
   return {
-    answer: data,
-    failed: isError || data?.state === "blocked",
+    answer: failed && unread ? last : data,
+    last,
+    failed,
+    elsewhere: failed && data === undefined && last !== undefined,
+    retry: () => runDetached(refetch()),
+  };
+}
+
+export function useRefundReview(place: RefundPlace) {
+  const { data, isError, isPlaceholderData, refetch } = useQuery({
+    queryKey: refundReviewQueryKey(place),
+    queryFn: ({ signal }) => loadRefundReview(place, signal),
+    placeholderData: keepPreviousData,
+    retry: false,
+  });
+
+  const last = useLastAnswer(place.legalEntityId, data);
+  const failed = isError || data?.state === "blocked";
+  const unread = data === undefined || data.state === "blocked";
+
+  return {
+    answer: failed && unread ? last : data,
+    checking: isPlaceholderData,
+    failed,
+    elsewhere: failed && data === undefined && last !== undefined,
     retry: () => runDetached(refetch()),
   };
 }
@@ -62,10 +109,14 @@ export function useReleaseList(legalEntityId: string) {
   };
 }
 
-const rulesFor = (
+type Reviewed = Pick<ReleaseAsked, "legalEntityId" | "reviewSha256" | "reason">;
+
+const rulesFor = <Asked extends Reviewed>(
   legalEntityId: string,
-): ChangeRules<ReleaseAsked, readonly ReleaseSummary[]> => ({
-  send: createRelease,
+  what: "gifts" | "refunds",
+  send: (change: Asked, commandId: string) => Promise<void>,
+): ChangeRules<Asked, readonly ReleaseSummary[]> => ({
+  send,
   latest: (queryClient) => {
     const latest = queryClient.getQueryData<InfiniteData<ReleaseListAnswer>>(
       releaseListQueryKey(legalEntityId),
@@ -87,23 +138,22 @@ const rulesFor = (
   titlesOf: () => ({
     refused: "Nothing was posted",
     lost: "The release isn’t confirmed",
-    saved: "The gifts are posted",
+    saved: `The ${what} are posted`,
   }),
-  overtaken:
-    "Somebody else released these gifts first, so your request wasn’t used.",
+  overtaken: `Somebody else released these ${what} first, so your request wasn’t used.`,
   finalWords: (stored) =>
     stored === null
       ? "Your earlier request went through, and a release can’t be changed."
       : `Your earlier request went through, and a release can’t be changed. Its reason: “${stored.reason}”`,
 });
 
-export function useRelease(
-  legalEntityId: string,
+function useReleaseOf<Asked extends Reviewed>(
+  rules: ChangeRules<Asked, readonly ReleaseSummary[]>,
   releases: readonly ReleaseSummary[],
   heading: RefObject<HTMLHeadingElement | null>,
   close: () => void,
 ) {
-  const change = useChange(rulesFor(legalEntityId), releases, heading, close);
+  const change = useChange(rules, releases, heading, close);
   const { stored } = change.sending;
   const settle = useEffectEvent(() => change.sending.onStored(true));
 
@@ -115,3 +165,29 @@ export function useRelease(
 
   return change;
 }
+
+export const useRelease = (
+  legalEntityId: string,
+  releases: readonly ReleaseSummary[],
+  heading: RefObject<HTMLHeadingElement | null>,
+  close: () => void,
+) =>
+  useReleaseOf(
+    rulesFor(legalEntityId, "gifts", createRelease),
+    releases,
+    heading,
+    close,
+  );
+
+export const useRefundRelease = (
+  legalEntityId: string,
+  releases: readonly ReleaseSummary[],
+  heading: RefObject<HTMLHeadingElement | null>,
+  close: () => void,
+) =>
+  useReleaseOf(
+    rulesFor(legalEntityId, "refunds", createRefundRelease),
+    releases,
+    heading,
+    close,
+  );

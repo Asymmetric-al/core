@@ -138,7 +138,7 @@ export function MissingFirst({ setup }: { setup: ExpenseProgramSetup }) {
   );
 }
 
-function ReviewerProblem({ setup }: { setup: ExpenseProgramSetup }) {
+export function ReviewerProblem({ setup }: { setup: ExpenseProgramSetup }) {
   const chosen = new Set(
     [setup.current, setup.planned].flatMap((version) =>
       version?.state === "on" ? [version.reviewerId] : [],
@@ -186,7 +186,7 @@ function ReviewerProblem({ setup }: { setup: ExpenseProgramSetup }) {
   );
 }
 
-function NowText({ setup }: { setup: ExpenseProgramSetup }) {
+export function NowText({ setup }: { setup: ExpenseProgramSetup }) {
   const nameOf = reviewerNameIn(setup);
   const { current, planned } = setup;
 

@@ -358,9 +358,10 @@ async function storedDecisions() {
       donor_restriction: string;
       support_condition: string;
       held_as: string;
+      ends_by: string | null;
       reason: string;
     }>(
-      `select version::int, donor_restriction, support_condition, held_as, reason
+      `select version::int, donor_restriction, support_condition, held_as, ends_by, reason
          from private.accounting_terms_decisions where tenant_id = $1 order by decided_at`,
       [DEMO],
     );
@@ -953,6 +954,16 @@ test.describe("AL-1041: the Accounting doorway in Mission Control", () => {
       terms.getByRole("radio", { name: "Your organization’s own" }),
     ).toBeChecked();
     await page.keyboard.press("Tab");
+    await page.keyboard.press("Space");
+    await expect(
+      terms
+        .getByRole("radiogroup", { name: "How does the restriction end?" })
+        .getByRole("radio", {
+          name: "When you spend it for what the donor asked",
+          exact: true,
+        }),
+    ).toBeChecked();
+    await page.keyboard.press("Tab");
     await page.keyboard.type("The words name one use.");
     await page.keyboard.press("Tab");
     await expect(save).toBeFocused();
@@ -976,6 +987,7 @@ test.describe("AL-1041: the Accounting doorway in Mission Control", () => {
         donor_restriction: "with_donor_restrictions",
         support_condition: "unconditional",
         held_as: "own",
+        ends_by: "purpose",
         reason: "The words name one use.",
       },
     ]);
@@ -1007,7 +1019,7 @@ test.describe("AL-1041: the Accounting doorway in Mission Control", () => {
     await expect(terms.getByText("Why: The words name one use.")).toBeVisible();
     expect(await storedDecisions()).toMatchObject([
       { version: 1, reason: "The words name one use." },
-      { version: 2, support_condition: "conditional" },
+      { version: 2, support_condition: "conditional", ends_by: null },
     ]);
     await expectNoSidewaysScroll(page);
     await expectAccessible(page);

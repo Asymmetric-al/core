@@ -13,6 +13,7 @@ import {
 import {
   CARE_IMAGE_ROWS,
   CHANGES_SOMETHING,
+  FIELD_ACCOUNT_WORKER_FUNCTIONS,
   FUNCTION_READS,
   NO_MONEY_OR_MEDIA_ANSWER,
   NOT_A_GIFT_OR_A_PRIVATE_IMAGE,
@@ -152,6 +153,19 @@ describe.skipIf(!ADMIN_URL)(
         PUBLIC_REFERENCE_TABLES.map((table) => `public.${table}`),
       );
     });
+
+    it.each(FIELD_ACCOUNT_WORKER_FUNCTIONS)(
+      "reserves public.%s for the service role",
+      async (signature) => {
+        const readers = await names(
+          `select r.name from unnest(array['anon','authenticated','service_role']) r(name)
+            where has_function_privilege(r.name, $1::regprocedure, 'execute')`,
+          [`public.${signature}`],
+        );
+
+        expect(readers).toEqual(["service_role"]);
+      },
+    );
 
     it("names every public function a person or a visitor may call whose name, arguments, answer or body speaks of a gift, a giver, a fund, a payment, an image or a file (taken from the catalog)", async () => {
       const found = await names(

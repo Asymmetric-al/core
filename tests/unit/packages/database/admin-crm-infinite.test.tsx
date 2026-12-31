@@ -3,8 +3,12 @@
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi, onTestFinished } from "vitest";
 
-import { useCrmParties } from "../../../../packages/database/hooks/admin-crm-parties";
+import {
+  useCrmParties,
+  useSetCrmPartyKind,
+} from "../../../../packages/database/hooks/admin-crm-parties";
 import type { PartyListQuery } from "../../../../packages/database/hooks/admin-crm-parties";
+import { readPartyKindAnswer } from "../../../../packages/database/types/crm-party-kind";
 import { useGridStaging } from "../../../../packages/database/hooks/use-grid-staging";
 import { getQueryClient } from "../../../../packages/database/providers/query-client";
 import { QueryProvider } from "../../../../packages/database/providers/query-provider";
@@ -450,5 +454,862 @@ describe("CRM parties", () => {
       expect(result.current.rows.map((row) => row.id)).toEqual(names),
     );
     expect(new Set(result.current.rows.map((row) => row.id)).size).toBe(101);
+  });
+
+  it("refills an emptied page of unknown records when more are available", async () => {
+    const id = crypto.randomUUID();
+
+    const query = {
+      ...partyQuery,
+      filters: { and: [{ field: "kind", op: "in", value: [null] }] },
+    } satisfies PartyListQuery;
+
+    const request = vi
+      .fn()
+      .mockResolvedValueOnce(page(id, "more"))
+      .mockResolvedValueOnce(
+        Response.json({
+          outcome: "done",
+          records: [{ partyId: id, outcome: "changed" }],
+        }),
+      )
+      .mockResolvedValueOnce(page("next"));
+
+    vi.stubGlobal("fetch", request);
+
+    const { result } = renderHook(
+      () => ({ list: useCrmParties(query), save: useSetCrmPartyKind() }),
+      { wrapper: QueryProvider },
+    );
+
+    await waitFor(() => expect(result.current.list.rows[0]?.id).toBe(id));
+    await act(async () => {
+      await result.current.save.mutateAsync({
+        query,
+        input: { kind: "person", partyIds: [id] },
+      });
+    });
+    await waitFor(() => expect(result.current.list.rows[0]?.id).toBe("next"));
+  });
+
+  it("removes marked rows from the shown window, marks other cached windows stale and refetches another open list", async () => {
+    const first = crypto.randomUUID();
+    const second = crypto.randomUUID();
+
+    const filtered: PartyListQuery = {
+      ...partyQuery,
+      filters: { and: [{ field: "kind", op: "in", value: [null] }] },
+    };
+
+    const nextWindowQuery: PartyListQuery = { ...filtered, after: "win-2" };
+    const unfiltered: PartyListQuery = { ...partyQuery, filters: { and: [] } };
+    let unfilteredReads = 0;
+
+    const request = vi.fn(async (url: string, init?: RequestInit) => {
+      if (init?.method === "POST") {
+        return Response.json({
+          outcome: "done",
+          records: [
+            { partyId: first, outcome: "changed" },
+            { partyId: second, outcome: "refused", code: "kind_is_set" },
+          ],
+        });
+      }
+
+      const params = new URL(url, "http://localhost").searchParams;
+
+      if (params.get("filter") === '{"and":[]}') {
+        unfilteredReads += 1;
+
+        return Response.json({
+          rows: [
+            {
+              ...partyRow,
+              id: first,
+              kind: unfilteredReads > 1 ? "person" : null,
+            },
+          ],
+          limit: 50,
+          nextCursor: null,
+          hasMore: false,
+        });
+      }
+
+      return Response.json({
+        rows: [
+          { ...partyRow, id: first, kind: null },
+          { ...partyRow, id: second, kind: null },
+        ],
+        limit: 50,
+        nextCursor: null,
+        hasMore: false,
+      });
+    });
+
+    vi.stubGlobal("fetch", request);
+    const client = getQueryClient();
+    client.setQueryData(
+      ["admin", "crm", "records", "listing", nextWindowQuery],
+      {
+        pages: [
+          {
+            rows: [{ ...partyRow, id: "later", kind: null }],
+            limit: 50,
+            nextCursor: null,
+            hasMore: false,
+          },
+        ],
+        pageParams: [{ after: "win-2", earlier: [] }],
+      },
+    );
+
+    const { result } = renderHook(
+      () => ({
+        filtered: useCrmParties(filtered),
+        openOther: useCrmParties(unfiltered),
+        save: useSetCrmPartyKind(),
+      }),
+      { wrapper: QueryProvider },
+    );
+
+    await waitFor(() => expect(result.current.filtered.rows).toHaveLength(2));
+    await waitFor(() =>
+      expect(result.current.openOther.rows[0]?.kind).toBeNull(),
+    );
+
+    await act(async () => {
+      await result.current.save.mutateAsync({
+        query: filtered,
+        input: { kind: "person", partyIds: [first, second] },
+      });
+    });
+
+    await waitFor(() =>
+      expect(result.current.filtered.rows.map((row) => row.id)).toEqual([
+        second,
+      ]),
+    );
+    expect(
+      client.getQueryState([
+        "admin",
+        "crm",
+        "records",
+        "listing",
+        nextWindowQuery,
+      ])?.isInvalidated,
+    ).toBe(true);
+    await waitFor(() =>
+      expect(result.current.openOther.rows[0]?.kind).toBe("person"),
+    );
+  });
+
+  it("keeps the next window handle on a twenty-page window after marking rows", async () => {
+    const first = crypto.randomUUID();
+
+    const query: PartyListQuery = {
+      ...partyQuery,
+      filters: { and: [{ field: "kind", op: "in", value: [null] }] },
+    };
+
+    const pages = Array.from({ length: 20 }, (_, index) => ({
+      rows: [
+        {
+          ...partyRow,
+          id: index === 0 ? first : `party-${index}`,
+          kind: null,
+        },
+      ],
+      limit: 50,
+      hasMore: true,
+      nextCursor: String(index + 1),
+    }));
+
+    getQueryClient().setQueryData(
+      ["admin", "crm", "records", "listing", query],
+      {
+        pages,
+        pageParams: pages.map((_, index) => ({
+          after: index === 0 ? null : String(index),
+          earlier: [],
+        })),
+      },
+    );
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (_url: string, init?: RequestInit) => {
+        if (init?.method === "POST") {
+          return Response.json({
+            outcome: "done",
+            records: [{ partyId: first, outcome: "changed" }],
+          });
+        }
+
+        throw new Error("Unexpected refetch");
+      }),
+    );
+
+    const { result } = renderHook(
+      () => ({ list: useCrmParties(query), save: useSetCrmPartyKind() }),
+      { wrapper: QueryProvider },
+    );
+
+    await waitFor(() => expect(result.current.list.nextWindow).toBe("20"));
+
+    await act(async () => {
+      await result.current.save.mutateAsync({
+        query,
+        input: { kind: "person", partyIds: [first] },
+      });
+    });
+
+    await waitFor(() => expect(result.current.list.rows).toHaveLength(19));
+    expect(result.current.list.rows[0]?.id).toBe("party-1");
+    expect(result.current.list.nextWindow).toBe("20");
+    expect(result.current.list.hasMore).toBe(false);
+  });
+
+  it("cancels an in-flight refresh of the shown window so marked rows do not return", async () => {
+    const first = crypto.randomUUID();
+    const second = crypto.randomUUID();
+
+    const query: PartyListQuery = {
+      ...partyQuery,
+      filters: { and: [{ field: "kind", op: "in", value: [null] }] },
+    };
+
+    const held = Promise.withResolvers<Response>();
+    let refreshSignal: AbortSignal | undefined;
+    let reads = 0;
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (_url: string, init?: RequestInit) => {
+        if (init?.method === "POST") {
+          return Response.json({
+            outcome: "done",
+            records: [{ partyId: first, outcome: "changed" }],
+          });
+        }
+
+        reads += 1;
+
+        if (reads === 2) {
+          refreshSignal = init?.signal ?? undefined;
+
+          return await held.promise;
+        }
+
+        return Response.json({
+          rows: [
+            { ...partyRow, id: first, kind: null },
+            { ...partyRow, id: second, kind: null },
+          ],
+          limit: 50,
+          hasMore: false,
+          nextCursor: null,
+        });
+      }),
+    );
+
+    const { result } = renderHook(
+      () => ({ list: useCrmParties(query), save: useSetCrmPartyKind() }),
+      { wrapper: QueryProvider },
+    );
+
+    await waitFor(() => expect(result.current.list.rows).toHaveLength(2));
+    const refreshing = result.current.list.onRefresh();
+    await waitFor(() => expect(reads).toBe(2));
+
+    await act(async () => {
+      await result.current.save.mutateAsync({
+        query,
+        input: { kind: "person", partyIds: [first] },
+      });
+    });
+
+    expect(refreshSignal?.aborted).toBe(true);
+
+    await act(async () => {
+      held.resolve(
+        Response.json({
+          rows: [
+            { ...partyRow, id: first, kind: null },
+            { ...partyRow, id: second, kind: null },
+          ],
+          limit: 50,
+          hasMore: false,
+          nextCursor: null,
+        }),
+      );
+      await refreshing;
+    });
+
+    expect(result.current.list.rows.map((row) => row.id)).toEqual([second]);
+  });
+
+  it("fails immediately while offline instead of queueing the write until online again", async () => {
+    const id = crypto.randomUUID();
+
+    const query: PartyListQuery = {
+      ...partyQuery,
+      filters: { and: [{ field: "kind", op: "in", value: [null] }] },
+    };
+
+    const request = vi.fn(async () => {
+      throw new TypeError("Failed to fetch");
+    });
+
+    vi.stubGlobal("fetch", request);
+
+    const { result } = renderHook(() => useSetCrmPartyKind(), {
+      wrapper: QueryProvider,
+    });
+
+    vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
+    window.dispatchEvent(new Event("offline"));
+
+    let settled: "rejected" | "timed_out" = "timed_out";
+
+    try {
+      await act(async () => {
+        const attempt = (async () => {
+          try {
+            await result.current.mutateAsync({
+              query,
+              input: { kind: "org", orgType: "church", partyIds: [id] },
+            });
+
+            return "resolved" as const;
+          } catch {
+            return "rejected" as const;
+          }
+        })();
+
+        const outcome = await Promise.race([
+          attempt,
+          new Promise<"timed_out">((resolve) => {
+            setTimeout(() => resolve("timed_out"), 200);
+          }),
+        ]);
+
+        settled = outcome === "rejected" ? "rejected" : "timed_out";
+      });
+
+      expect(settled).toBe("rejected");
+      expect(result.current.isPaused).toBe(false);
+      expect(request).toHaveBeenCalledOnce();
+
+      vi.restoreAllMocks();
+      window.dispatchEvent(new Event("online"));
+      await new Promise<void>((resolve) => {
+        setTimeout(resolve, 50);
+      });
+      expect(request).toHaveBeenCalledOnce();
+    } finally {
+      vi.restoreAllMocks();
+      window.dispatchEvent(new Event("online"));
+    }
+  });
+
+  it("reads the active list again after a non-refusal write error, but not after a refusal", async () => {
+    const first = crypto.randomUUID();
+    const second = crypto.randomUUID();
+
+    const query: PartyListQuery = {
+      ...partyQuery,
+      filters: { and: [{ field: "kind", op: "in", value: [null] }] },
+    };
+
+    let reads = 0;
+    let status = 503;
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (_url: string, init?: RequestInit) => {
+        if (init?.method === "POST") {
+          return new Response(null, { status });
+        }
+
+        reads += 1;
+
+        return Response.json({
+          rows:
+            reads === 1
+              ? [
+                  { ...partyRow, id: first, kind: null },
+                  { ...partyRow, id: second, kind: null },
+                ]
+              : [{ ...partyRow, id: second, kind: null }],
+          limit: 50,
+          hasMore: false,
+          nextCursor: null,
+        });
+      }),
+    );
+
+    const { result } = renderHook(
+      () => ({ list: useCrmParties(query), save: useSetCrmPartyKind() }),
+      { wrapper: QueryProvider },
+    );
+
+    await waitFor(() => expect(result.current.list.rows).toHaveLength(2));
+
+    await act(async () => {
+      await result.current.save
+        .mutateAsync({
+          query,
+          input: { kind: "person", partyIds: [first, second] },
+        })
+        .catch(() => undefined);
+    });
+
+    await waitFor(() =>
+      expect(result.current.list.rows.map((row) => row.id)).toEqual([second]),
+    );
+    expect(reads).toBe(2);
+
+    status = 403;
+
+    await act(async () => {
+      await result.current.save
+        .mutateAsync({
+          query,
+          input: { kind: "person", partyIds: [second] },
+        })
+        .catch(() => undefined);
+    });
+
+    await new Promise<void>((resolve) => {
+      setTimeout(resolve, 50);
+    });
+    expect(reads).toBe(2);
+  });
+
+  it("settles as soon as the kind answer arrives without waiting for neighbor refreshes, window refills or error reloads", async () => {
+    const first = crypto.randomUUID();
+    const second = crypto.randomUUID();
+    const third = crypto.randomUUID();
+
+    const filtered: PartyListQuery = {
+      ...partyQuery,
+      filters: { and: [{ field: "kind", op: "in", value: [null] }] },
+    };
+
+    const unfiltered: PartyListQuery = { ...partyQuery, filters: { and: [] } };
+    let neighborHold: PromiseWithResolvers<Response> | null = null;
+    let refillHold: PromiseWithResolvers<Response> | null = null;
+    let errorReloadHold: PromiseWithResolvers<Response> | null = null;
+    let postMode: "neighbor" | "refill" | "error" = "neighbor";
+    let filteredReads = 0;
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string, init?: RequestInit) => {
+        if (init?.method === "POST") {
+          if (postMode === "error") {
+            return new Response(null, { status: 503 });
+          }
+
+          return Response.json({
+            outcome: "done",
+            records: [
+              {
+                partyId: postMode === "neighbor" ? first : second,
+                outcome: "changed",
+              },
+            ],
+          });
+        }
+
+        const params = new URL(url, "http://localhost").searchParams;
+
+        if (params.get("filter") === '{"and":[]}') {
+          if (neighborHold) {
+            return await neighborHold.promise;
+          }
+
+          return Response.json({
+            rows: [{ ...partyRow, id: first, kind: null }],
+            limit: 50,
+            hasMore: false,
+            nextCursor: null,
+          });
+        }
+
+        filteredReads += 1;
+
+        if (filteredReads === 1) {
+          return Response.json({
+            rows: [
+              { ...partyRow, id: first, kind: null },
+              { ...partyRow, id: second, kind: null },
+            ],
+            limit: 50,
+            hasMore: true,
+            nextCursor: "next-page",
+          });
+        }
+
+        if (errorReloadHold) {
+          return await errorReloadHold.promise;
+        }
+
+        if (refillHold) {
+          return await refillHold.promise;
+        }
+
+        return Response.json({
+          rows: [{ ...partyRow, id: third, kind: null }],
+          limit: 50,
+          hasMore: false,
+          nextCursor: null,
+        });
+      }),
+    );
+
+    const { result } = renderHook(
+      () => ({
+        filtered: useCrmParties(filtered),
+        openOther: useCrmParties(unfiltered),
+        save: useSetCrmPartyKind(),
+      }),
+      { wrapper: QueryProvider },
+    );
+
+    await waitFor(() => expect(result.current.filtered.rows).toHaveLength(2));
+    await waitFor(() => expect(result.current.openOther.rows).toHaveLength(1));
+
+    const settleFast = async (task: Promise<unknown>) =>
+      await Promise.race([
+        (async () => {
+          try {
+            await task;
+
+            return "resolved" as const;
+          } catch {
+            return "rejected" as const;
+          }
+        })(),
+        new Promise<"timed_out">((resolve) => {
+          setTimeout(() => resolve("timed_out"), 120);
+        }),
+      ]);
+
+    neighborHold = Promise.withResolvers<Response>();
+    let neighborOutcome: "resolved" | "rejected" | "timed_out" = "timed_out";
+
+    await act(async () => {
+      neighborOutcome = await settleFast(
+        result.current.save.mutateAsync({
+          query: filtered,
+          input: { kind: "person", partyIds: [first] },
+        }),
+      );
+    });
+
+    expect(neighborOutcome).toBe("resolved");
+    expect(
+      getQueryClient()
+        .getQueryData<{ pages: { rows: { id: string }[] }[] }>([
+          "admin",
+          "crm",
+          "records",
+          "listing",
+          filtered,
+        ])
+        ?.pages.flatMap((entry) => entry.rows.map((row) => row.id)),
+    ).toEqual([second]);
+    await waitFor(() =>
+      expect(result.current.filtered.rows.map((row) => row.id)).toEqual([
+        second,
+      ]),
+    );
+    neighborHold.resolve(
+      Response.json({
+        rows: [{ ...partyRow, id: first, kind: "person" }],
+        limit: 50,
+        hasMore: false,
+        nextCursor: null,
+      }),
+    );
+    neighborHold = null;
+
+    postMode = "refill";
+    refillHold = Promise.withResolvers<Response>();
+    let refillOutcome: "resolved" | "rejected" | "timed_out" = "timed_out";
+
+    await act(async () => {
+      refillOutcome = await settleFast(
+        result.current.save.mutateAsync({
+          query: filtered,
+          input: { kind: "person", partyIds: [second] },
+        }),
+      );
+    });
+
+    expect(refillOutcome).toBe("resolved");
+    await waitFor(() => expect(result.current.filtered.rows).toEqual([]));
+    refillHold.resolve(
+      Response.json({
+        rows: [{ ...partyRow, id: third, kind: null }],
+        limit: 50,
+        hasMore: false,
+        nextCursor: null,
+      }),
+    );
+    refillHold = null;
+    await waitFor(() =>
+      expect(result.current.filtered.rows.map((row) => row.id)).toEqual([
+        third,
+      ]),
+    );
+
+    postMode = "error";
+    errorReloadHold = Promise.withResolvers<Response>();
+    let errorOutcome: "resolved" | "rejected" | "timed_out" = "timed_out";
+
+    await act(async () => {
+      errorOutcome = await settleFast(
+        result.current.save.mutateAsync({
+          query: filtered,
+          input: { kind: "person", partyIds: [third] },
+        }),
+      );
+    });
+
+    expect(errorOutcome).toBe("rejected");
+    errorReloadHold.resolve(
+      Response.json({
+        rows: [],
+        limit: 50,
+        hasMore: false,
+        nextCursor: null,
+      }),
+    );
+  });
+
+  it("restarts a later window that had no data when the kind answer cancelled its load", async () => {
+    const first = crypto.randomUUID();
+    const second = crypto.randomUUID();
+
+    const laterQuery: PartyListQuery = {
+      ...partyQuery,
+      after: "win-2",
+      filters: { and: [{ field: "kind", op: "in", value: [null] }] },
+    };
+
+    const firstLoad = Promise.withResolvers<Response>();
+    let firstSignal: AbortSignal | undefined;
+    let reads = 0;
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (_url: string, init?: RequestInit) => {
+        if (init?.method === "POST") {
+          return Response.json({
+            outcome: "done",
+            records: [{ partyId: first, outcome: "changed" }],
+          });
+        }
+
+        reads += 1;
+
+        if (reads === 1) {
+          firstSignal = init?.signal ?? undefined;
+
+          return await firstLoad.promise;
+        }
+
+        return Response.json({
+          rows: [{ ...partyRow, id: second, kind: null }],
+          limit: 50,
+          hasMore: false,
+          nextCursor: null,
+        });
+      }),
+    );
+
+    const { result } = renderHook(
+      () => ({ list: useCrmParties(laterQuery), save: useSetCrmPartyKind() }),
+      { wrapper: QueryProvider },
+    );
+
+    await waitFor(() => expect(reads).toBe(1));
+    expect(result.current.list.isLoading).toBe(true);
+    expect(result.current.list.rows).toEqual([]);
+
+    await act(async () => {
+      await result.current.save.mutateAsync({
+        query: laterQuery,
+        input: { kind: "person", partyIds: [first] },
+      });
+    });
+
+    expect(firstSignal?.aborted).toBe(true);
+    await waitFor(() => expect(reads).toBe(2));
+    await waitFor(() =>
+      expect(result.current.list.rows.map((row) => row.id)).toEqual([second]),
+    );
+    expect(result.current.list.isLoading).toBe(false);
+  });
+
+  it("removes marked rows from the shown later window rather than the first window", async () => {
+    const shared = crypto.randomUUID();
+    const kept = crypto.randomUUID();
+
+    const firstWindow: PartyListQuery = {
+      ...partyQuery,
+      after: null,
+      filters: { and: [{ field: "kind", op: "in", value: [null] }] },
+    };
+
+    const shownWindow: PartyListQuery = { ...firstWindow, after: "win-2" };
+    let shownReads = 0;
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string, init?: RequestInit) => {
+        if (init?.method === "POST") {
+          return Response.json({
+            outcome: "done",
+            records: [{ partyId: shared, outcome: "changed" }],
+          });
+        }
+
+        const after = new URL(url, "http://localhost").searchParams.get(
+          "after",
+        );
+
+        if (after === "win-2") {
+          shownReads += 1;
+
+          return Response.json({
+            rows: [
+              { ...partyRow, id: shared, kind: null },
+              { ...partyRow, id: kept, kind: null },
+            ],
+            limit: 50,
+            hasMore: false,
+            nextCursor: null,
+          });
+        }
+
+        throw new Error(`Unexpected list read for after=${String(after)}`);
+      }),
+    );
+
+    const client = getQueryClient();
+    client.setQueryData(["admin", "crm", "records", "listing", firstWindow], {
+      pages: [
+        {
+          rows: [{ ...partyRow, id: shared, kind: null }],
+          limit: 50,
+          hasMore: false,
+          nextCursor: null,
+        },
+      ],
+      pageParams: [{ after: null, earlier: [] }],
+    });
+
+    const { result } = renderHook(
+      () => ({ list: useCrmParties(shownWindow), save: useSetCrmPartyKind() }),
+      { wrapper: QueryProvider },
+    );
+
+    await waitFor(() => expect(result.current.list.rows).toHaveLength(2));
+
+    await act(async () => {
+      await result.current.save.mutateAsync({
+        query: shownWindow,
+        input: { kind: "person", partyIds: [shared] },
+      });
+    });
+
+    await waitFor(() =>
+      expect(result.current.list.rows.map((row) => row.id)).toEqual([kept]),
+    );
+    expect(shownReads).toBe(1);
+
+    const cachedFirst = client.getQueryData<{
+      pages: { rows: { id: string }[] }[];
+    }>(["admin", "crm", "records", "listing", firstWindow]);
+
+    expect(cachedFirst?.pages[0]?.rows.map((row) => row.id)).toEqual([shared]);
+    expect(
+      client.getQueryState(["admin", "crm", "records", "listing", firstWindow])
+        ?.isInvalidated,
+    ).toBe(true);
+  });
+});
+
+describe("readPartyKindAnswer", () => {
+  const first = "57000000-0000-4000-8000-000000000001";
+  const second = "57000000-0000-4000-8000-000000000002";
+  const third = "57000000-0000-4000-8000-000000000003";
+
+  it("accepts a matching ordered response", () => {
+    const payload = {
+      outcome: "done",
+      records: [
+        { partyId: first, outcome: "changed" },
+        { partyId: second, outcome: "refused", code: "kind_is_set" },
+      ],
+    };
+
+    expect(readPartyKindAnswer(payload, [first, second])).toEqual(payload);
+  });
+
+  it.each([
+    [
+      "too short",
+      { outcome: "done", records: [{ partyId: first, outcome: "changed" }] },
+    ],
+    [
+      "too long",
+      {
+        outcome: "done",
+        records: [
+          { partyId: first, outcome: "changed" },
+          { partyId: second, outcome: "changed" },
+          { partyId: third, outcome: "changed" },
+        ],
+      },
+    ],
+    [
+      "reordered",
+      {
+        outcome: "done",
+        records: [
+          { partyId: second, outcome: "changed" },
+          { partyId: first, outcome: "changed" },
+        ],
+      },
+    ],
+    [
+      "wrong party id",
+      {
+        outcome: "done",
+        records: [
+          { partyId: first, outcome: "changed" },
+          { partyId: third, outcome: "changed" },
+        ],
+      },
+    ],
+    [
+      "wrong outcome shape",
+      {
+        outcome: "done",
+        records: [
+          { partyId: first, outcome: "refused" },
+          { partyId: second, outcome: "changed" },
+        ],
+      },
+    ],
+    ["non-done envelope", { outcome: "error", records: [] }],
+  ])("refuses an answer that is %s", (_label, payload) => {
+    expect(() => readPartyKindAnswer(payload, [first, second])).toThrow(
+      "Could not confirm the result for each record.",
+    );
   });
 });

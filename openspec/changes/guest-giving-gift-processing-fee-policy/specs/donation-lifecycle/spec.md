@@ -6,7 +6,7 @@
 
 Guest Giving `POST /api/donate` MUST take the donor-entered gift as allocation lines in integer cents, never a client-grossed charge.
 
-Every clause in `openspec/contracts/donation-lifecycle.md#contract-f060530ad34ec363dff8` MUST apply without exception.
+Every clause in `openspec/contracts/donation-lifecycle.md#contract-6564d58992083a247894` MUST apply without exception.
 
 #### Scenario: Donor covers estimated card processing costs
 
@@ -16,6 +16,81 @@ Every clause in `openspec/contracts/donation-lifecycle.md#contract-f060530ad34ec
 - THEN the platform charges 10330 cents
 - AND the gift lines still sum to 10000 cents, with a separate fee-cover line of
   330 cents
+
+#### Scenario: An organization has its own card rate
+
+- GIVEN an organization that set its card rate to 2.2%
+- WHEN a donor pays the fee on a $100 gift by card
+- THEN the platform charges 10256 cents
+- AND the gift lines still sum to 10000 cents, with a separate fee-cover line of
+  256 cents in the organization's Processing Fee Fund
+
+#### Scenario: Checkout says what goes where
+
+- GIVEN a $100 gift by card to one fund, with the fee
+- WHEN checkout shows the amounts
+- THEN it lists the gift with the name of the fund and $100.00, the card
+  processing fee of $3.30 and the total of $103.30
+- AND the button and the charge have that same total
+
+#### Scenario: How the choice starts
+
+- GIVEN a checkout link that says nothing about the fee
+- WHEN the organization saved no answer, or chose that donors pay the fee unless
+  they take it off
+- THEN the choice starts ticked
+- AND it starts empty where the organization chose that donors can add the fee
+- AND there is no choice and no fee where the organization chose that donors
+  don't pay it, whatever the link says
+
+#### Scenario: The answer or the rate changes while a donor looks at checkout
+
+- GIVEN a checkout page that shows the fee of a new gift
+- WHEN the organization stops offering the fee, or saves another card rate, and
+  the donor then pays
+- THEN the request MUST return `409` with the present answer and rate
+- AND no gift and no payment request is created
+- AND the page shows the new total before the donor can pay again
+
+#### Scenario: A monthly gift already runs
+
+- GIVEN a monthly gift that a donor started with the fee
+- WHEN the organization saves another answer or another card rate
+- THEN the amount of that monthly gift does not change
+
+#### Scenario: A donor changes a running monthly gift after the fee is no longer offered
+
+- GIVEN a monthly gift of $100 that a donor started with a fee of $3.30
+- AND an organization that now chose that donors don't pay the fee
+- WHEN the donor raises the gift to $200
+- THEN the preview and the saved change both have a fee of $3.30
+- AND a request with a higher fee MUST be refused
+- AND a lower gift gets the lower fee of the present rate
+
+#### Scenario: A payment has another amount than the pay button
+
+- GIVEN a checkout page whose pay button says $102.56
+- WHEN the payment that the donor would confirm is for $103.30, because it was
+  started at an earlier rate
+- THEN nothing is confirmed
+- AND the page shows the total of $103.30 and asks again
+
+#### Scenario: An earlier payment of the same gift may have been paid
+
+- GIVEN a guest whose payment with the fee was never confirmed to them
+- WHEN the organization stops offering the fee, and the guest gives the same gift
+  again
+- THEN checkout first takes up the earlier payment, at its own total
+- AND the guest does not pay the same gift twice
+
+#### Scenario: Two people change the setting at once
+
+- GIVEN two staff members who opened the setting at the same time
+- WHEN both save an answer
+- THEN the first answer is saved
+- AND the second is refused, and that person sees the first answer
+- AND the second is refused too when their page has read the first answer after
+  they began to change theirs
 
 #### Scenario: Donor does not cover processing costs
 
@@ -73,7 +148,8 @@ Every clause in `openspec/contracts/donation-lifecycle.md#contract-f060530ad34ec
 - WHEN the first send fails, or its answer is lost, and the request is sent again
 - THEN the amount, fee metadata, payment method and provider idempotency key are
   the stored ones
-- AND a later change of the estimated rates does not change that request
+- AND a later change of the organization's answer or rate does not change that
+  request
 
 #### Scenario: A key is reused with a different fee choice
 

@@ -36,6 +36,7 @@ const accountRow = z
     revision: z.number(),
     retired_at: z.string().nullable(),
     role_is_fixed: z.boolean(),
+    fixed_by_bank_account: z.string().nullish(),
   })
   .transform((row) => ({
     accountId: row.account_id,
@@ -45,6 +46,9 @@ const accountRow = z
     revision: row.revision,
     retiredAt: row.retired_at,
     kindIsFixed: row.role_is_fixed,
+    ...(row.fixed_by_bank_account !== undefined && {
+      fixedByBankAccount: row.fixed_by_bank_account,
+    }),
   }));
 
 const designationRow = z

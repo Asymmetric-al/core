@@ -12,6 +12,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   extractEmailAddress,
+  extractEmailName,
   isBareMailbox,
 } from "../../../../../packages/api/src/email/address";
 
@@ -61,4 +62,29 @@ describe("AL-2681 P3b-2a fix 1: a recipient is one bare mailbox, one rule for ev
       expect(isBareMailbox(value)).toBe(false);
     },
   );
+});
+
+describe("the name a person gives beside their address", () => {
+  it.each([
+    ["Wren Field <wren@example.org>", "Wren Field"],
+    ["  Wren   Field\t<Wren@Example.org> ", "Wren   Field"],
+    ['"Field, Wren" <wren@example.org>', "Field, Wren"],
+    [String.raw`"Wren \"W\" Field" <wren@example.org>`, 'Wren "W" Field'],
+  ])("reads %j as %j", (value, name) => {
+    expect(extractEmailName(value)).toBe(name);
+  });
+
+  it.each([
+    "wren@example.org",
+    "<wren@example.org>",
+    '"" <wren@example.org>',
+    '"wren@example.org" <wren@example.org>',
+    '"Evil <other@example.org>" <real@example.org>',
+    "=?utf-8?Q?Wr=C3=A9n?= <wren@example.org>",
+    "Wren Field <not an address>",
+    "Wren Field",
+    null,
+  ])("reads no name from %j", (value) => {
+    expect(extractEmailName(value)).toBeNull();
+  });
 });

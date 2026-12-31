@@ -130,6 +130,7 @@ const line = (given: Partial<OpeningLine> = {}): OpeningLine => ({
   reason: null,
   purpose: null,
   endsOn: null,
+  dateAlone: null,
   perpetual: null,
   giftId: null,
   giftReference: null,
@@ -137,12 +138,24 @@ const line = (given: Partial<OpeningLine> = {}): OpeningLine => ({
   ...given,
 });
 
+const earlierLine = ({ dateAlone: _answer, ...earlier }: OpeningLine) =>
+  earlier;
+
 const BANK = line();
 
 const RESERVES = line({
   account: "3000",
   balance: -125_000,
   source: "Worked out from the bank statement",
+});
+
+const UNTIL = line({
+  account: "3100",
+  fundId: WELLS,
+  balance: -90_000,
+  purpose: "Two wells",
+  endsOn: "2027-12-31",
+  perpetual: false,
 });
 
 const ANSWERS: BooksAnswers = {
@@ -634,6 +647,8 @@ const amount = (view: Section, group: string, side: string, value: string) =>
   );
 
 const OPENS = "Opening balance in Asym";
+const DAY_ENDS_IT = "Is the money free as soon as that day has passed?";
+const SPENT_TOO = "No, it must also be spent on that purpose";
 
 const typedDebit = (view: Section) =>
   within(view.getByRole("group", { name: OPENS }))
@@ -869,12 +884,15 @@ describe("AL-3702: the lines of an opening", () => {
       }),
       "Two  wells\nin the north",
     );
+    expect(view.queryByRole("radiogroup", { name: DAY_ENDS_IT })).toBeNull();
     choose(view, "How long does the restriction last?", "Until a date");
+    choose(view, DAY_ENDS_IT, SPENT_TOO);
     click(view, "Save line");
     expect(sent).toHaveLength(0);
     expect(
       view.getAllByText("Enter the last day of the restriction.").length,
     ).toBeGreaterThan(0);
+    expect(view.getByLabelText("Last day").hasAttribute("required")).toBe(true);
     type(view.getByLabelText("Last day"), "2027-12-31");
     await pick(
       view,
@@ -891,19 +909,85 @@ describe("AL-3702: the lines of an opening", () => {
         source: null,
         purpose: "Two wells in the north",
         endsOn: "2027-12-31",
+        dateAlone: false,
         perpetual: false,
         fileId: LETTER,
       }),
     ]);
     await focused(/Restricted net assets$/u);
-    expect(
-      view.getByText(/For: Two wells in the north/u).textContent,
-    ).toContain("until December 31, 2027");
+    expect(view.getByText(/For: Two wells in the north/u).textContent).toBe(
+      "For: Two wells in the north, until it’s spent and December 31, 2027 has passed",
+    );
     expect(
       view.getByText(
         "Shown by: Letter of the trust (The terms the donors accepted)",
       ),
     ).toBeTruthy();
+  });
+
+  it("keeps an omitted date answer absent when editing an earlier line", async () => {
+    const earlier = earlierLine(UNTIL);
+    keep({ lines: [earlier] });
+    const view = await opening();
+    expect(view.getByText(/^For: Two wells/u).textContent).toBe(
+      "For: Two wells, with December 31, 2027 as its last day",
+    );
+    click(view, "Change line 1");
+    expect(
+      within(view.getByRole("radiogroup", { name: DAY_ENDS_IT })).queryByRole(
+        "radio",
+        { checked: true },
+      ),
+    ).toBeNull();
+    type(view.getByLabelText("Last day"), "2028-01-01");
+    click(view, "Save line");
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(linesSent()).toStrictEqual([{ ...earlier, endsOn: "2028-01-01" }]);
+  });
+
+  it("asks an earlier line what its last day does, and keeps the day", async () => {
+    keep({ lines: [UNTIL] });
+    world.review = {
+      findings: [finding("date_effect_missing", { line: 1 })],
+    };
+    const view = await opening();
+    expect(
+      view.getAllByText(
+        "Say whether the money is free as soon as its last day has passed.",
+      ).length,
+    ).toBeGreaterThan(0);
+    expect(view.getByText(/^For: Two wells/u).textContent).toBe(
+      "For: Two wells, with December 31, 2027 as its last day",
+    );
+    click(view, "Change line 1");
+    expect(
+      within(view.getByRole("radiogroup", { name: DAY_ENDS_IT })).queryByRole(
+        "radio",
+        { checked: true },
+      ),
+    ).toBeNull();
+    choose(view, DAY_ENDS_IT, "Yes, even if it isn’t spent on that purpose");
+    click(view, "Save line");
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(lastSent().answers.openingPackage.lines).toEqual([
+      { ...UNTIL, dateAlone: true },
+    ]);
+  });
+
+  it("forgets what the last day does when the restriction has none", async () => {
+    keep({ lines: [{ ...UNTIL, dateAlone: true }] });
+    const view = await opening();
+    click(view, "Change line 1");
+    choose(
+      view,
+      "How long does the restriction last?",
+      "Until it’s spent on that purpose",
+    );
+    click(view, "Save line");
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(lastSent().answers.openingPackage.lines).toEqual([
+      { ...UNTIL, endsOn: null },
+    ]);
   });
 
   it("names a gift in Asym by its page's address, and another one in words, never both", async () => {
@@ -1177,7 +1261,10 @@ describe("AL-3702: many balances at once", () => {
     await view.findByText("2 lines read. Debits and credits are equal.");
     click(view, "Save these lines");
     await waitFor(() => expect(sent).toHaveLength(1));
-    expect(lastSent().answers.openingPackage.lines).toEqual([BANK, RESERVES]);
+    expect(lastSent().answers.openingPackage.lines).toStrictEqual([
+      earlierLine(BANK),
+      earlierLine(RESERVES),
+    ]);
     await focused(/^Balances on/u);
   });
 
@@ -1221,7 +1308,7 @@ describe("AL-3702: many balances at once", () => {
     expect(lastSent().answers.openingPackage.lines).toEqual([
       BANK,
       RESERVES,
-      line({ fundId: WELLS, balance: 1000, source: "Count" }),
+      earlierLine(line({ fundId: WELLS, balance: 1000, source: "Count" })),
     ]);
   });
 });
@@ -2124,6 +2211,16 @@ describe("AL-3702: a colleague saves while a person types", () => {
     },
   );
 
+  it("asks when a colleague changed only what the last day does", async () => {
+    keep({ lines: [{ ...UNTIL, dateAlone: false }] });
+    const view = await opening();
+    click(view, "Change line 1");
+    await colleagueSaves({ lines: [{ ...UNTIL, dateAlone: true }] });
+    click(view, "Save line");
+    await focused(/Version 2 came in between/u);
+    expect(sent).toHaveLength(0);
+  });
+
   it("doesn't ask about two lines that say the same while both are still here", async () => {
     keep({ lines: [BANK, BANK, RESERVES] });
     const view = await opening();
@@ -2308,7 +2405,7 @@ describe("AL-3702: a colleague saves while a person types", () => {
     choose(view, HOW, "Add them to the lines here now");
     click(view, "Save these lines");
     await waitFor(() => expect(sent).toHaveLength(1));
-    expect(linesSent()).toEqual([BANK, OTHER, COUNT]);
+    expect(linesSent()).toStrictEqual([BANK, OTHER, earlierLine(COUNT)]);
   });
 
   it("keeps the answer about the old books, and asks when a colleague answered otherwise", async () => {

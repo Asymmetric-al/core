@@ -134,6 +134,8 @@ const REVIEW: ReleaseReview = {
 const MADE: ReleaseSummary = {
   id: "release-one",
   sequence: 1,
+  holds: "gifts",
+  refundTotals: null,
   periodStart: "2026-01-01",
   currency: "usd",
   giftCount: 2,
@@ -168,14 +170,19 @@ const DETAIL: ReleaseDetail = {
       returned: 0,
     },
   ],
+  refunds: [],
+  shortfalls: [],
   recorded: REVIEW.recorded,
 };
 
 const LINE = {
+  fundId: null,
   fundName: FUND,
+  restrictionKey: null,
   towardMissionary: false,
   expenseFunction: null,
   activityRegion: null,
+  evidence: null,
 };
 
 const ENTRY: EntryDetail = {
@@ -191,6 +198,10 @@ const ENTRY: EntryDetail = {
   correctsEntryId: null,
   correctedBy: null,
   source: {
+    event: "gift_posted",
+    giftEntryId: null,
+    returnsEntryId: null,
+    dates: null,
     contributionId: "gift-1",
     releaseId: MADE.id,
     releaseSequence: 1,
@@ -754,6 +765,19 @@ describe("AL-1063: the release", () => {
     ).toBeTruthy();
     expect(view.queryByText("Changed since you looked")).toBeNull();
     expect(view.queryByRole("alert")).toBeNull();
+  });
+
+  it("keeps the last review and the month when the next part or another month can’t be read", async () => {
+    answers.review = reviewed({ nextAfter: "posted-3", stoppedBy: "gifts" });
+    const view = await show();
+    answers.review = lost;
+    click(view, "Next gifts of the month");
+    await view.findByText("That couldn’t load. This is what you saw before");
+    await waitFor(() => {
+      expect(document.activeElement?.textContent).toBe("Releases");
+    });
+    expect(view.getByRole("heading", { name: /^Step 1/u })).toBeTruthy();
+    expect(view.getByRole("combobox", { name: "Month" })).toBeTruthy();
   });
 
   it("keeps its place in a long month after a release", async () => {

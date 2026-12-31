@@ -531,7 +531,7 @@ describe("admin/contribution-shared/row-inputs", () => {
     expect(missionaryInIds).toContain("missionary-9");
   });
 
-  it("labels reserved fee-cover funds as Fee cover and behaves cleanly when no fee-cover fund exists", async () => {
+  it("labels reserved fee-cover funds as Processing Fee Fund and behaves cleanly when no fee-cover fund exists", async () => {
     const createLoaderStub = (
       fundRows: JsonObject[],
       allocationRows: JsonObject[],
@@ -608,10 +608,12 @@ describe("admin/contribution-shared/row-inputs", () => {
     expect(withFeeCover.selectedByTable.get("funds")?.[0]).toContain(
       "system_purpose",
     );
-    expect(loaded.fundNamesById.get("fund-fee-cover")).toBe("Fee cover");
+    expect(loaded.fundNamesById.get("fund-fee-cover")).toBe(
+      "Processing Fee Fund",
+    );
     expect(
       loaded.designationSetByDonationId.get("donation-1")?.lines[1]?.fundName,
-    ).toBe("Fee cover");
+    ).toBe("Processing Fee Fund");
 
     const withoutFeeCover = createLoaderStub(
       [
@@ -801,7 +803,7 @@ describe("a held gift's fee-cover line read on the staff session, which cannot r
     expect(set.reconcilesToGiftAmount).toBe(true);
   });
 
-  it("reads a fee-cover line whose fund row is missing as Fee cover, keeps its fund id and its allocation's own fields, and raises no designation issue", async () => {
+  it("reads a fee-cover line whose fund row is missing as Processing Fee Fund, keeps its fund id and its allocation's own fields, and raises no designation issue", async () => {
     const { set, loaded } = await load(true);
 
     expect(set.lines[1]).toEqual({
@@ -809,7 +811,7 @@ describe("a held gift's fee-cover line read on the staff session, which cannot r
       amountCents: 1000,
       currencyCode: "USD",
       fundId: "fund-fee-cover",
-      fundName: "Fee cover",
+      fundName: "Processing Fee Fund",
       fundType: "general",
       missionaryId: null,
       missionaryName: null,

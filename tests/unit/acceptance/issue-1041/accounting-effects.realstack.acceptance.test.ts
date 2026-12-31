@@ -1888,7 +1888,9 @@ describe.skipIf(!ADMIN_URL)(
           db,
           `SELECT count(*)::int AS n FROM pg_trigger t JOIN pg_proc p ON p.oid=t.tgfoid
             WHERE NOT t.tgisinternal AND p.prosrc ~ 'accounting_'
-              AND t.tgrelid::regclass::text !~ 'accounting_'`,
+              AND t.tgrelid::regclass::text !~ 'accounting_'
+              AND NOT (t.tgrelid = 'private.bank_ledger_links'::regclass
+                       AND p.oid = 'private.guard_bank_ledger_link()'::regprocedure)`,
         ),
       ).resolves.toBe(0);
 
@@ -1899,24 +1901,35 @@ describe.skipIf(!ADMIN_URL)(
       );
 
       expect(rows.map((row) => readText(readRow(row).name))).toStrictEqual([
+        "private.accounting_effect_parts",
         "private.accounting_gift_admission",
         "private.accounting_gift_changes_since",
         "private.accounting_gift_changes_unfinished",
         "private.accounting_gift_content",
         "private.accounting_gift_disputes",
         "private.accounting_gift_kind",
+        "private.accounting_gift_standing",
         "private.accounting_gifts_not_released",
         "private.accounting_mapping_coverage",
         "private.accounting_mapping_waiting",
         "private.accounting_posted_gifts_changed",
         "private.accounting_posting_intent_closed",
         "private.accounting_posting_intent_complete",
+        "private.accounting_refund_candidate",
+        "private.accounting_refund_complete",
+        "private.accounting_refund_facts_stored",
+        "private.accounting_refund_parts",
+        "private.accounting_refund_release_complete",
+        "private.accounting_refund_turns",
         "private.accounting_release_candidate",
         "private.accounting_release_complete",
         "private.accounting_release_evidence",
         "private.accounting_release_lines",
+        "private.accounting_store_refund",
         "private.accounting_terms_sets",
         "private.native_books_waiting_for",
+        "private.native_entry_source",
+        "private.native_line_restrictions",
         "private.native_package_disputes",
         "private.native_package_findings",
         "tenant_guard.admit_posted_gift_to_accounting",

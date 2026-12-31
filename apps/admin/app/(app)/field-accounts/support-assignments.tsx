@@ -32,6 +32,7 @@ import { ReadProblem } from "./read-problem";
 import { useShowMore } from "./show-more";
 import { SupportPeople } from "./support-people";
 import { SupportSources, UncountedSources } from "./support-sources";
+import { SupportResponsibilities } from "./support-updates/responsibilities";
 
 import type { SupportAssignment } from "@asym/api/field-accounts/answer";
 
@@ -84,6 +85,7 @@ function SupportAssignmentItem({
           canManage={canManagePeople}
         />
       ) : null}
+      {open ? <SupportResponsibilities assignment={item} /> : null}
       <SupportSources assignment={item} canChange={canChange} />
     </Item>
   );

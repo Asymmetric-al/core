@@ -17,7 +17,8 @@ import {
   giftsInWords,
   withoutWords,
 } from "./donor-terms-words";
-import { Moment } from "./moment";
+import { Moment, useDayName } from "./moment";
+import { endWords } from "./restrictions-words";
 
 function Words({ set }: { set: DonorTermsSet }) {
   if (set.fundState === "missionary") {
@@ -32,10 +33,10 @@ function Words({ set }: { set: DonorTermsSet }) {
   if (withoutWords(set)) {
     return (
       <>
-        <p className="font-medium">No words shown</p>
+        <p className="font-medium">No words recorded</p>
         <p className="text-muted-foreground">
-          Checkout shows no words with a gift toward a missionary yet. The
-          donors chose a missionary, and that is a preference. By itself, that
+          Asym has no record of any words shown with these gifts. The donors
+          chose a missionary, and that is a preference. By itself, that
           restricts nothing. Decide by what your organization told its donors.
         </p>
       </>
@@ -49,6 +50,18 @@ function Words({ set }: { set: DonorTermsSet }) {
         <p className="text-muted-foreground">
           Asym has no record of any words shown with these gifts. The donors may
           have known only the fund’s name.
+        </p>
+      </>
+    );
+  }
+
+  if (set.wordsKeptBack) {
+    return (
+      <>
+        <p className="font-medium">Words not shown here</p>
+        <p className="text-muted-foreground">
+          These words name somebody whose name Asym keeps back, so they aren’t
+          shown here. Decide from what your organization knows about them.
         </p>
       </>
     );
@@ -80,6 +93,9 @@ function Words({ set }: { set: DonorTermsSet }) {
 }
 
 function Decision({ decision }: { decision: TermsDecision }) {
+  const dayName = useDayName();
+  const { donorRestriction, endsBy, endsOn } = decision;
+
   return (
     <div className="flex flex-col gap-2">
       <dl className="grid gap-x-6 gap-y-2 sm:grid-cols-3">
@@ -91,6 +107,16 @@ function Decision({ decision }: { decision: TermsDecision }) {
             </dd>
           </div>
         ))}
+        {donorRestriction === "with_donor_restrictions" ? (
+          <div className="flex flex-col gap-0.5">
+            <dt className="font-medium">How it ends</dt>
+            <dd className="text-muted-foreground">
+              {endsBy === undefined || endsOn === undefined
+                ? "Not recorded with this decision"
+                : endWords({ endsBy }, endsOn && dayName(endsOn))}
+            </dd>
+          </div>
+        ) : null}
       </dl>
       <div className="flex flex-col gap-0.5 text-muted-foreground wrap-anywhere">
         <p>
@@ -98,6 +124,7 @@ function Decision({ decision }: { decision: TermsDecision }) {
           {decision.decidedByName ? ` by ${decision.decidedByName}` : null}
         </p>
         {decision.reason ? <p>Why: {decision.reason}</p> : null}
+        {decision.reasonKeptBack ? <p>The reason isn’t shown here.</p> : null}
       </div>
     </div>
   );

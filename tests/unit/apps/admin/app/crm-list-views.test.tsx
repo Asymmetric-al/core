@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 // @vitest-environment-options {"url": "http://localhost/crm"}
+import { MCProvider } from "@asym/lib/mission-control/context";
 import { getQueryClient, QueryProvider } from "@asym/database/providers";
 import { partyDefinitionSchema } from "@asym/database/types";
 import type {
@@ -166,7 +167,11 @@ function mountList({
     });
   });
 
-  vi.stubGlobal("fetch", fetchMock);
+  vi.stubGlobal("fetch", (path: string, init?: RequestInit) =>
+    path === "/api/auth/session" && init?.method === "GET"
+      ? Response.json({ user: { id: "crm-staff", email: null } })
+      : fetchMock(path, init),
+  );
 
   window.history.replaceState({ __NA: true }, "", `/crm${searchParams}`);
 
@@ -178,9 +183,18 @@ function mountList({
           searchParams={address}
           onUrlUpdate={onUrlUpdate}
         >
-          <Activity mode={mode}>
-            <List scope={scope} />
-          </Activity>
+          <MCProvider
+            initialState={{
+              user: null,
+              tenant: null,
+              role: "staff",
+              capabilities: ["admin.crm.manage"],
+            }}
+          >
+            <Activity mode={mode}>
+              <List scope={scope} />
+            </Activity>
+          </MCProvider>
         </NuqsTestingAdapter>
       </QueryProvider>
     </AppRouterContext.Provider>

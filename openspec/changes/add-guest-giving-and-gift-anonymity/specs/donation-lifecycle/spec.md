@@ -31,6 +31,154 @@ Every clause in `openspec/contracts/donation-lifecycle.md#contract-73f178ad4e2d8
 - THEN no Party, account claim, membership, contribution, receipt fact,
   document, or communication is created from the abandoned attempt
 
+### Requirement: Donors Read The Organization's Words Before A Gift Toward A Missionary
+
+Each Legal Entity MUST be able to save one plain-text statement, the same for every missionary, that checkout shows before a gift toward one of them. The posted gift line MUST keep exactly the words the donor was shown. The statement MUST NOT show the name of a person who is withheld. A change of the words MUST NOT turn one gift into two payments.
+
+#### Scenario: Staff write the statement
+
+- GIVEN a staff member who may manage payment accounts and has just confirmed
+  their password
+- WHEN they save a text of at most 500 characters for a Legal Entity and give a
+  reason
+- THEN checkout shows that text from then on
+- AND an audit row records who saved which version and when, with a digest of
+  the text and not the text
+- AND every earlier version stays readable
+
+#### Scenario: Two staff members save at the same time
+
+- GIVEN two staff members who opened the same statement
+- WHEN both save another text
+- THEN the first text is saved
+- AND the second is refused, and that person sees the first text and keeps
+  their own
+
+#### Scenario: A save gets no answer
+
+- GIVEN a staff member whose save was interrupted
+- WHEN the page has read again what is saved
+- THEN it drops what they wrote only if that is what is saved now
+- AND otherwise it shows both, and a second save replaces what is saved
+
+#### Scenario: The statement names a person who is withheld
+
+- GIVEN a person whose name the organization withholds from the public
+- WHEN staff save a statement with that name, in any spelling that the check of
+  a Fund's public note recognizes
+- THEN it is refused with a request to write it without a person's name, and the
+  answer says neither whose name it is nor why
+- AND a statement that was saved before the person was withheld is shown to no
+  donor from then on, while staff see that donors don't see it
+- AND it is shown again once the name may be shown
+- AND a gift that kept those words keeps them, and Accounting doesn't show them
+  in the meantime
+
+#### Scenario: Finance decides on words that it can't see
+
+- GIVEN a gift whose words, the note of a Fund or the statement, name a person
+  who is withheld now
+- WHEN Finance opens the donor terms
+- THEN the page says once that these words name somebody whose name is kept
+  back, and shows neither the words nor whose name it is
+- AND Finance can decide with a reason, and the gift can then be released as
+  after any other decision
+- AND a decision on words that were really removed is still refused
+
+#### Scenario: A reason names a person who is withheld
+
+- GIVEN a decision on donor terms, the newest or an earlier one, whose reason
+  names a person who is withheld now
+- WHEN Finance opens the donor terms
+- THEN the page says once for that reason that it isn't shown, and neither whom
+  it names nor why
+- AND the decision still counts, and its reason is shown again once the name may
+  be shown
+
+#### Scenario: A donor gives toward a missionary
+
+- GIVEN a Legal Entity with a statement
+- WHEN a guest or a signed-in donor opens checkout for one of its missionaries,
+  or for a Fund that stands for one, one-time or monthly
+- THEN the statement is shown once, below the recipient's name
+- AND the posted gift line keeps that text and its digest
+
+#### Scenario: There is no statement
+
+- GIVEN a Legal Entity that saved no statement, or cleared it
+- WHEN a donor opens checkout for one of its missionaries
+- THEN checkout shows no words and the gift goes through
+- AND the gift line says that no words were captured
+
+#### Scenario: The words change while a donor looks at checkout
+
+- GIVEN a checkout page that shows the statement
+- WHEN staff change or clear it and the donor then gives
+- THEN the request MUST return `409` with the present words
+- AND no gift and no payment request is created
+- AND the page shows the present words once, says where they are, and keeps what
+  the donor typed
+- AND it takes the words and the recipient from one new reading, and shows
+  neither and takes no gift until it has that answer
+- AND the donor can repeat that reading if it fails or has no answer after ten
+  seconds
+
+#### Scenario: A person is withheld while a gift is being saved
+
+- GIVEN a gift whose words were compared with what the donor confirmed
+- WHEN a person whom these words name is withheld before the lines are written
+- THEN the gift keeps exactly the words that the donor confirmed
+- AND no gift is saved with fewer words than its donor confirmed
+
+#### Scenario: A Fund starts or stops standing for a missionary
+
+- GIVEN a checkout page that shows words for the lines of a gift
+- WHEN one of its Funds starts or stops standing for a missionary before the
+  donor gives
+- THEN the request MUST return `409` with the present words for each line
+- AND the statement is captured only on the lines for which it was shown
+
+#### Scenario: The server doesn't know the statement yet
+
+- GIVEN a checkout page that sends the statement's digest to an older server
+- WHEN the donor gives
+- THEN the gift is accepted, and the words of its Funds are captured as before
+- AND the missionary's line says `not_captured`, which Accounting reads as no
+  words recorded, not as no words shown
+
+#### Scenario: A donor comes back to a gift that isn't settled
+
+- GIVEN a donor who closed the tab while the payment was being confirmed
+- WHEN staff change the statement and the donor gives again
+- THEN the donor is led to the first payment and no second one is created
+- AND the first gift keeps the words it was accepted with
+- AND the page shows only the present words and recipient, never earlier ones
+- AND the browser holds no words of a gift, only their digests and places
+
+#### Scenario: A signed-in donor tries again after a declined card
+
+- GIVEN a signed-in donor whose card was declined, one-time or monthly
+- WHEN staff change or clear the words, or the recipient has another name or
+  none, and the donor gives again
+- THEN the page shows the recipient and the words of the server's new answer,
+  taken together, before the payment goes on
+- AND the donor pays the same gift and the same payment, which keeps the words
+  it was accepted with
+
+#### Scenario: A donor comes back to a request that never made a gift
+
+- GIVEN a donor whose request was lost before a gift existed
+- WHEN the words change and the donor comes back and gives
+- THEN the request MUST return `409`, and the page shows the present words
+- AND the next request has the same key and the digests of these words
+
+#### Scenario: A missionary must not be named
+
+- GIVEN two missionaries of one Legal Entity, one of them restricted
+- WHEN a donor gives toward either
+- THEN the shown words, their reference and their digest are the same
+- AND the reference names the Legal Entity and the version, never the missionary
+
 ### Requirement: Account Claiming Is Optional And Possession-Gated
 
 After an accepted guest gift, the platform MAY offer a quiet, tenant-branded invitation to claim portal access.

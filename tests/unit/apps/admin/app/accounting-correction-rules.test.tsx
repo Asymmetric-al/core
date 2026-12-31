@@ -249,13 +249,15 @@ async function answerBoth(view: View) {
 }
 
 describe("AL-1090: the correction rules on the Accounting page", () => {
-  it("says what always holds, that nothing is booked yet, and chooses nothing for the person", async () => {
+  it("says what always holds, what follows the rules by now and what doesn’t yet, and chooses nothing for the person", async () => {
     const view = show();
     await confirmButton(view);
     expect(view.getByText("Not confirmed yet")).toBeTruthy();
     expect(
-      view.getByText(/Nothing is booked by this yet/u).textContent,
-    ).toContain("Asym doesn’t record any of these in your books so far.");
+      view.getByText(/Review them with your accountant/u).textContent,
+    ).toContain(
+      "Refunds and failed refunds follow these rules when you release them. Lost disputes, corrected gifts and late gifts aren’t recorded in your books yet.",
+    );
 
     for (const words of [
       "It goes into your books on its own date.",

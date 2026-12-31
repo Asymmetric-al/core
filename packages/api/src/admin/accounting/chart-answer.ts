@@ -41,6 +41,7 @@ const accountSchema = z.object({
   revision: z.number().int().positive(),
   retiredAt: z.string().nullable(),
   kindIsFixed: z.boolean(),
+  fixedByBankAccount: z.string().nullable().default(null),
 });
 
 export type Account = z.infer<typeof accountSchema>;
@@ -129,7 +130,8 @@ export const CHART_REFUSED: Record<ChartRefusal, string> = {
     "Your books need at least one account for this. Add another one first.",
   role_has_account:
     "Your books keep exactly one account for this. Change its number or name instead.",
-  role_is_fixed: "What a used or retired account is for can’t change.",
+  role_is_fixed:
+    "What an account is for can’t change once it is used or retired, or while a bank account is linked to it.",
   account_number_invalid:
     "Use 1 to 20 digits. You can put dots or hyphens between them.",
   account_name_invalid: "Give a name of 120 characters or fewer.",

@@ -264,6 +264,7 @@ describe.skipIf(!ADMIN_URL)(
           recipient_name: "R1a fund",
           needs_legal_name: true,
           fund_terms: [],
+          card_fee: { choice: "optional_opt_out", rate_bps: 290 },
         });
         await expect(
           signedInConfig({ missionary: w.workerA }, freshUnlinked),
@@ -273,6 +274,7 @@ describe.skipIf(!ADMIN_URL)(
           recipient_name: "Field partner",
           needs_legal_name: true,
           fund_terms: [],
+          card_fee: { choice: "optional_opt_out", rate_bps: 290 },
         });
 
         const unclaimedEmail = uniqueEmail("unclaimed-unlinked");
@@ -296,6 +298,7 @@ describe.skipIf(!ADMIN_URL)(
           recipient_name: "R1a fund",
           needs_legal_name: true,
           fund_terms: [],
+          card_fee: { choice: "optional_opt_out", rate_bps: 290 },
         });
         expect(JSON.stringify(unclaimedConfig)).not.toContain("Ada");
 
@@ -314,6 +317,7 @@ describe.skipIf(!ADMIN_URL)(
           recipient_name: "R1a fund",
           needs_legal_name: false,
           fund_terms: [],
+          card_fee: { choice: "optional_opt_out", rate_bps: 290 },
         });
         await expect(
           signedInConfig({ fund: w.B.fund }, linkedInAOnly),
@@ -323,6 +327,7 @@ describe.skipIf(!ADMIN_URL)(
           recipient_name: "R1a fund",
           needs_legal_name: true,
           fund_terms: [],
+          card_fee: { choice: "optional_opt_out", rate_bps: 290 },
         });
 
         await role(db, null);

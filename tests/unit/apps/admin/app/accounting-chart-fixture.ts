@@ -44,6 +44,7 @@ export const ACCOUNTS: Account[] = STARTER.map((entry, index) => ({
   revision: 1,
   retiredAt: null,
   kindIsFixed: false,
+  fixedByBankAccount: null,
 }));
 
 export const NO_BOOKS: AccountingChart = {

@@ -28,6 +28,7 @@
   "expenses.review",
   "field_accounts.manage_assignments",
   "field_accounts.manage_people",
+  "field_accounts.manage_publication",
   "field_accounts.view",
   "field_accounts.view_assignments",
   "field_accounts.view_own",

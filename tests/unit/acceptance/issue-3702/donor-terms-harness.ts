@@ -5,10 +5,7 @@ import { createClient } from "@supabase/supabase-js";
 import type { Client } from "pg";
 import { z } from "zod";
 
-import {
-  fundTermsOf,
-  shownTermsContact,
-} from "../../../../packages/api/src/donate/guest/fund-terms";
+import { fundTermsOf } from "../../../../packages/api/src/donate/guest/fund-terms";
 import { createAccountingOperationsService } from "../../../../packages/api/src/admin/accounting/service";
 import { rpcFetch } from "../../packages/api/admin/organization-funds-fixture";
 import {
@@ -17,6 +14,7 @@ import {
 } from "../issue-1041/accounting-doorway-harness";
 import { effectsKit } from "../issue-1041/accounting-effects-harness";
 import type { Books } from "../issue-1041/accounting-effects-harness";
+import { termsContact } from "../issue-2681/page-sends";
 import {
   readRow,
   readRowId,
@@ -76,6 +74,8 @@ const ARGUMENTS = {
     "p_reason",
     "p_command_id",
     "p_correlation_id",
+    "p_ends_by",
+    "p_ends_on",
   ],
 } as const;
 
@@ -108,11 +108,18 @@ export async function callTerms(
     throw new Error(`Unexpected arguments for ${name}`);
   }
 
+  const given = ARGUMENTS[name].filter(
+    (argument) =>
+      !argument.startsWith("p_ends_") || (args[argument] ?? null) !== null,
+  );
+
   const answer = await asCaller(
     db,
     who,
-    termsSql(name),
-    termsParams(name, args),
+    `SELECT public.${name}(${given
+      .map((argument, index) => `${argument} => $${index + 1}`)
+      .join(", ")}) AS r`,
+    given.map((argument) => args[argument] ?? null),
   );
 
   return answer.ok
@@ -150,6 +157,8 @@ export type World = Books;
 
 export type Terms = { fund: string; key: string };
 
+type GiftTarget = { fund: string } | { missionary: string };
+
 export const readTerms = async (
   db: Client,
   world: Pick<World, "tenant" | "entity" | "finance">,
@@ -167,6 +176,7 @@ const setSchema = z.object({
   terms_key: z.string(),
   words: z.string().nullable(),
   words_state: z.string(),
+  words_kept_back: z.boolean(),
   waiting: z.array(
     z.object({ currency: z.string(), gifts: z.number(), amount: z.number() }),
   ),
@@ -210,6 +220,8 @@ export const decision = (
   p_reason: "Our accountant read these words.",
   p_command_id: randomUUID(),
   p_correlation_id: randomUUID(),
+  p_ends_by: null,
+  p_ends_on: null,
   ...extra,
 });
 
@@ -263,36 +275,40 @@ export function termsKit(db: Client) {
     return readRowId(row);
   }
 
-  async function shownOn(world: World, funds: string[]) {
+  async function shownOn(world: World, targets: GiftTarget[]) {
     const host = await hostOf(world);
     await role(db, "service_role");
 
     const answer = await attempt(
       db,
       "select public.checkout_shown_terms($1,$2::jsonb,null) as fund_terms",
-      [host, JSON.stringify(funds.map((id) => ({ fund_id: id })))],
+      [
+        host,
+        JSON.stringify(
+          targets.map((target) =>
+            "fund" in target
+              ? { fund_id: target.fund }
+              : { missionary_id: target.missionary },
+          ),
+        ),
+      ],
     );
 
     await role(db, null);
 
     return fundTermsOf(
       z.object({ fund_terms: z.json() }).parse(answer.rows[0]).fund_terms,
-    ).map(({ fundId, digest }) => ({ fundId, digest }));
+    );
   }
 
   async function intake(
     world: World,
-    lines: { fund: string; amount: number }[],
+    lines: (GiftTarget & { amount: number })[],
     { shown = true }: { shown?: boolean } = {},
   ) {
     const giver = await kit.giver(world);
 
-    const digests = shown
-      ? await shownOn(
-          world,
-          lines.map((line) => line.fund),
-        )
-      : [];
+    const digests = shown ? await shownOn(world, lines) : [];
 
     const started = begun(
       await begin(db, {
@@ -302,7 +318,7 @@ export function termsKit(db: Client) {
           email: giver.email,
           first_name: "Ada",
           last_name: giver.last,
-          ...shownTermsContact(digests),
+          ...termsContact(digests),
         },
       }),
     );
@@ -330,7 +346,7 @@ export function termsKit(db: Client) {
 
   const gift = async (
     world: World,
-    lines: { fund: string; amount: number }[],
+    lines: (GiftTarget & { amount: number })[],
     options: { shown?: boolean } = {},
   ) =>
     readText(
@@ -338,7 +354,7 @@ export function termsKit(db: Client) {
     );
 
   async function shownTerms(world: World, of: string): Promise<Terms> {
-    const [words] = await shownOn(world, [of]);
+    const [words] = await shownOn(world, [{ fund: of }]);
 
     if (!words) {
       throw new Error("Expected this fund to show words");

@@ -244,7 +244,19 @@ export interface BookLine {
   cents: number;
   restriction?: string;
   purpose?: string;
+  key?: string;
+  releasedOn?: string;
 }
+
+const WITH = "with_donor_restrictions";
+
+const factsOf = ({ account, restriction, key, releasedOn }: BookLine) => ({
+  restriction_key: restriction === WITH ? (key ?? "no_words_saved") : null,
+  evidence_on:
+    restriction === WITH && account.accountRole === "release_from_restriction"
+      ? (releasedOn ?? "2020-01-31")
+      : null,
+});
 
 export interface BookEntry {
   id?: string;
@@ -278,6 +290,7 @@ export async function fillBooks(
       donor_restriction: line.restriction ?? "not_applicable",
       expense_function: line.purpose ?? null,
       activity_region: line.purpose ? "united_states" : null,
+      ...factsOf(line),
     })),
   }));
 
@@ -285,6 +298,7 @@ export async function fillBooks(
   await db.query("SET CONSTRAINTS ALL DEFERRED");
   await db.query(
     `ALTER TABLE ${ENTRIES} DISABLE TRIGGER accounting_entries_released,
+       DISABLE TRIGGER accounting_entries_restrictions,
        DISABLE TRIGGER accounting_entries_opening`,
   );
   await db.query(
@@ -321,18 +335,22 @@ export async function fillBooks(
   await db.query(
     `INSERT INTO ${LINES}
        (tenant_id, entry_id, ordinal, account_id, account_role, debit_amount, credit_amount,
-        fund_id, donor_restriction, expense_function, activity_region)
+        fund_id, donor_restriction, expense_function, activity_region, restriction_key,
+        evidence_on)
      SELECT $2, a.id, l.ordinal, l.account_id, l.account_role, l.debit_amount, l.credit_amount,
-            l.fund_id, l.donor_restriction, l.expense_function, l.activity_region
+            l.fund_id, l.donor_restriction, l.expense_function, l.activity_region,
+            l.restriction_key, l.evidence_on
        FROM jsonb_to_recordset($1::jsonb) AS a(id UUID, lines JSONB)
       CROSS JOIN LATERAL jsonb_to_recordset(a.lines) AS l(ordinal INTEGER, account_id UUID,
         account_role TEXT, debit_amount BIGINT, credit_amount BIGINT, fund_id UUID,
-        donor_restriction TEXT, expense_function TEXT, activity_region TEXT)`,
+        donor_restriction TEXT, expense_function TEXT, activity_region TEXT,
+        restriction_key TEXT, evidence_on DATE)`,
     [JSON.stringify(rows), org.tenant],
   );
   await db.query("SET CONSTRAINTS ALL IMMEDIATE");
   await db.query(
     `ALTER TABLE ${ENTRIES} ENABLE ALWAYS TRIGGER accounting_entries_released,
+       ENABLE ALWAYS TRIGGER accounting_entries_restrictions,
        ENABLE ALWAYS TRIGGER accounting_entries_opening`,
   );
   await db.query("SET CONSTRAINTS ALL DEFERRED");

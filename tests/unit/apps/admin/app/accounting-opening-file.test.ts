@@ -59,6 +59,7 @@ const line = (given: Partial<OpeningLine>): OpeningLine => ({
   reason: null,
   purpose: null,
   endsOn: null,
+  dateAlone: null,
   perpetual: null,
   giftId: null,
   giftReference: null,
@@ -78,12 +79,12 @@ describe("AL-3702: opening balances from a spreadsheet", () => {
   it("reads every column, in any order and in either way of writing a date", () => {
     expect(
       read(
-        "Fund,Account,Credit,Debit,Old books credit,Old books debit,Reason,Purpose,Ends on,Kept forever,Gift in Asym,Gift in your records,Evidence,Source,Fund ID",
-        'general ,1000,,"$1,250.00",,1200.5,Found a deposit,,,,,,,Bank statement,',
-        '"Wells, deep",3100,1250.00,,1250,, ,Two wells,12/31/2027,,,,letter of the AMES trust,,',
-        `"Wells, deep",3100,0.01,,,,,Endowment,,Yes,,,,,`,
-        `"Wells, deep",2300,7,,,,,,,,${GIFT.toUpperCase()},,,,`,
-        `,2300,8,,,,,,,,,Pledge of 2025,,,${WELLS.toUpperCase()}`,
+        "Fund,Account,Credit,Debit,Old books credit,Old books debit,Reason,Purpose,Ends on,Date alone ends it,Kept forever,Gift in Asym,Gift in your records,Evidence,Source,Fund ID",
+        'general ,1000,,"$1,250.00",,1200.5,Found a deposit,,,,,,,,Bank statement,',
+        '"Wells, deep",3100,1250.00,,1250,, ,Two wells,12/31/2027,yes,,,,letter of the AMES trust,,',
+        `"Wells, deep",3100,0.01,,,,,Endowment,,,Yes,,,,,`,
+        `"Wells, deep",2300,7,,,,,,,,,${GIFT.toUpperCase()},,,,`,
+        `,2300,8,,,,,,,,,,Pledge of 2025,,,${WELLS.toUpperCase()}`,
       ),
     ).toEqual({
       state: "read",
@@ -100,6 +101,7 @@ describe("AL-3702: opening balances from a spreadsheet", () => {
           closingBalance: -125_000,
           purpose: "Two wells",
           endsOn: "2027-12-31",
+          dateAlone: true,
           perpetual: false,
           fileId: LETTER,
         }),
@@ -121,6 +123,34 @@ describe("AL-3702: opening balances from a spreadsheet", () => {
     });
   });
 
+  it("keeps an earlier spreadsheet without a date choice distinct from a blank answer", () => {
+    const headings = "Account,Fund,Debit,Credit,Ends on";
+    const row = "1000,General,1250,,2027-12-31";
+    const dated = line({ endsOn: "2027-12-31", perpetual: false });
+    const { dateAlone: _answer, ...earlier } = dated;
+    expect(read(headings, row)).toStrictEqual({
+      state: "read",
+      lines: [earlier],
+    });
+    expect(read(`${headings},Date alone ends it`, `${row},`)).toStrictEqual({
+      state: "read",
+      lines: [dated],
+    });
+  });
+
+  it("leaves the date answer blank when exporting an older opening", () => {
+    const { dateAlone: _answer, ...earlier } = line({
+      endsOn: "2027-12-31",
+      perpetual: false,
+    });
+
+    const file = openingFileOf([earlier], names);
+    expect(readOpeningFile(new TextEncoder().encode(file), names)).toEqual({
+      state: "read",
+      lines: [{ ...earlier, dateAlone: null }],
+    });
+  });
+
   it("gives back a file that reads as the same lines", () => {
     const lines = [
       line({ source: "-starts like a formula", reason: 'Said "yes", twice' }),
@@ -131,6 +161,7 @@ describe("AL-3702: opening balances from a spreadsheet", () => {
         purpose: "Wells",
         perpetual: false,
         endsOn: "2028-02-29",
+        dateAlone: false,
         fileId: LETTER,
       }),
       line({ balance: null, giftReference: "Pledge 12", perpetual: true }),
@@ -161,12 +192,16 @@ describe("AL-3702: opening balances from a spreadsheet", () => {
       },
     );
 
-    const lasts = constantFrom<Pick<OpeningLine, "endsOn" | "perpetual">>(
-      { endsOn: null, perpetual: null },
-      { endsOn: null, perpetual: false },
-      { endsOn: null, perpetual: true },
-      { endsOn: "2028-02-29", perpetual: false },
-      { endsOn: "2028-02-29", perpetual: true },
+    const lasts = constantFrom<
+      Pick<OpeningLine, "dateAlone" | "endsOn" | "perpetual">
+    >(
+      { endsOn: null, dateAlone: null, perpetual: null },
+      { endsOn: null, dateAlone: null, perpetual: false },
+      { endsOn: null, dateAlone: null, perpetual: true },
+      { endsOn: "2028-02-29", dateAlone: null, perpetual: false },
+      { endsOn: "2028-02-29", dateAlone: false, perpetual: false },
+      { endsOn: "2028-02-29", dateAlone: true, perpetual: false },
+      { endsOn: "2028-02-29", dateAlone: null, perpetual: true },
     );
 
     const lines = record({
@@ -230,6 +265,19 @@ describe("AL-3702: opening balances from a spreadsheet", () => {
 
     expect(problemsIn(answer)).toEqual([
       expect.stringMatching(/^2: .*Gift in your records/u),
+    ]);
+  });
+
+  it("asks for the date when a date alone ends the restriction, and for yes or no", () => {
+    const answer = read(
+      "Account,Fund,Debit,Credit,Ends on,Date alone ends it",
+      "3100,General,,5,,yes",
+      "3100,General,,5,2027-12-31,maybe",
+    );
+
+    expect(problemsIn(answer)).toEqual([
+      "2: Date alone ends it: write that date under “Ends on”.",
+      "3: Date alone ends it: write yes or no.",
     ]);
   });
 

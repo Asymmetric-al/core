@@ -283,6 +283,7 @@ describe("Mission Control search for each staff session", () => {
       "CRM › Tasks",
       "CRM › Notes",
       "CRM › Relationships",
+      "CRM › Duplicates",
       "Workers",
       "Contributions",
       "Accounting",

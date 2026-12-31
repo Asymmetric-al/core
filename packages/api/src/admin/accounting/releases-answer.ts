@@ -5,6 +5,7 @@ import {
   POLICY_BLOCKED,
   policyBlockSchema,
 } from "./answer";
+import { REFUND_EVENTS, refundDatesSchema } from "./corrections-answer";
 import { PERIOD_STATES } from "./periods-answer";
 
 export const GIFT_STATES = [
@@ -50,6 +51,8 @@ export const RELEASE_ROLES = [
   "contribution_income",
   "conditional_gift_liability",
   "agent_gift_liability",
+  "refund",
+  "promise_receivable",
 ] as const;
 
 export type ReleaseRole = (typeof RELEASE_ROLES)[number];
@@ -149,7 +152,7 @@ const HOLD_CAUSES = [
   "account",
 ] as const;
 
-const releaseHeldSchema = z.object({
+export const releaseHeldSchema = z.object({
   cause: z.enum(HOLD_CAUSES),
   reason: releaseHoldSchema,
   accountRole: z.enum(RELEASE_ROLES).nullable(),
@@ -172,7 +175,7 @@ const reviewedGiftSchema = z.object({
 
 export type ReviewedGift = z.infer<typeof reviewedGiftSchema>;
 
-const recordedLineSchema = z.object({
+export const recordedLineSchema = z.object({
   side: z.enum(["debit", "credit"]),
   accountRole: z.enum(RELEASE_ROLES),
   account: z
@@ -261,13 +264,27 @@ export const releaseReviewAnswerSchema = z.discriminatedUnion("state", [
 
 export type ReleaseReviewAnswer = z.infer<typeof releaseReviewAnswerSchema>;
 
+const refundTallySchema = z.object({
+  refunds: z.number().int().nonnegative(),
+  amount: cents.nonnegative(),
+});
+
+export const refundTotalsSchema = z.object({
+  refunded: refundTallySchema,
+  returned: refundTallySchema,
+});
+
+export type RefundTotals = z.infer<typeof refundTotalsSchema>;
+
 const releaseSummarySchema = z.object({
   id: z.string(),
   sequence: z.number().int().positive(),
+  holds: z.enum(["gifts", "refunds"]),
   periodStart: z.iso.date(),
   currency: z.string(),
   giftCount: z.number().int().positive(),
   amount: cents,
+  refundTotals: refundTotalsSchema.nullable(),
   reason: z.string(),
   releasedAt: z.string(),
   releasedByName: z.string().nullable(),
@@ -284,12 +301,53 @@ export const releaseListSchema = z.object({
 
 export type ReleaseList = z.infer<typeof releaseListSchema>;
 
+const afterGiftReleases = {
+  holds: true,
+  refundTotals: true,
+} as const;
+
+const onlyGifts = {
+  holds: "gifts" as const,
+  refundTotals: null,
+};
+
+const earlierSummary = z
+  .strictObject(releaseSummarySchema.omit(afterGiftReleases).shape)
+  .transform((summary) => ({ ...summary, ...onlyGifts }));
+
 export const releaseListAnswerSchema = z.discriminatedUnion("state", [
-  z.object({ state: z.literal("found"), list: releaseListSchema }),
+  z.object({
+    state: z.literal("found"),
+    list: releaseListSchema.extend({
+      releases: z.array(releaseSummarySchema.or(earlierSummary)),
+    }),
+  }),
   z.object({ state: z.literal("blocked"), reason: policyBlockSchema }),
 ]);
 
 export type ReleaseListAnswer = z.infer<typeof releaseListAnswerSchema>;
+
+const releasedRefundSchema = z.object({
+  refundId: z.string(),
+  event: z.enum(REFUND_EVENTS),
+  postedGiftId: z.string(),
+  contributionId: z.string().nullable(),
+  giftDate: z.iso.date(),
+  amount: cents,
+  entryId: z.string(),
+  giftEntryId: z.string().nullable(),
+  dates: refundDatesSchema,
+});
+
+export type ReleasedRefund = z.infer<typeof releasedRefundSchema>;
+
+export const shortfallSchema = z.object({
+  fundId: z.string(),
+  fundName: z.string().nullable(),
+  amount: cents.positive(),
+});
+
+export type Shortfall = z.infer<typeof shortfallSchema>;
 
 export const releaseDetailSchema = releaseSummarySchema.extend({
   legalEntityId: z.string(),
@@ -306,13 +364,33 @@ export const releaseDetailSchema = releaseSummarySchema.extend({
       returned: cents,
     }),
   ),
+  refunds: z.array(releasedRefundSchema),
+  shortfalls: z.array(shortfallSchema),
   recorded: z.array(recordedLineSchema),
 });
 
 export type ReleaseDetail = z.infer<typeof releaseDetailSchema>;
 
+const earlierRelease = z
+  .strictObject({
+    ...releaseDetailSchema.omit({
+      ...afterGiftReleases,
+      refunds: true,
+      shortfalls: true,
+    }).shape,
+  })
+  .transform((detail) => ({
+    ...detail,
+    ...onlyGifts,
+    refunds: [],
+    shortfalls: [],
+  }));
+
 export const releaseDetailAnswerSchema = z.discriminatedUnion("state", [
-  z.object({ state: z.literal("found"), release: releaseDetailSchema }),
+  z.object({
+    state: z.literal("found"),
+    release: releaseDetailSchema.or(earlierRelease),
+  }),
   z.object({ state: z.literal("blocked"), reason: policyBlockSchema }),
 ]);
 
@@ -322,6 +400,7 @@ export const releaseRefusalSchema = z.enum([
   "reason_missing",
   "reason_too_long",
   "too_many_gifts",
+  "too_many_refunds",
   "several_months",
 ]);
 
@@ -332,7 +411,9 @@ export const RELEASE_REFUSED: Record<ReleaseRefusal, string> = {
   reason_too_long: `Keep the reason to ${BOOKS_REASON_LIMIT} characters or fewer.`,
   too_many_gifts:
     "This is more than one release takes. Release fewer gifts at once.",
-  several_months: "A release holds the gifts of one month.",
+  too_many_refunds:
+    "This is more than one release takes. Release fewer refunds at once.",
+  several_months: "One release goes into one month.",
 };
 
 export const RELEASE_CHANGED =
