@@ -23,6 +23,10 @@ export const ROW_CHOICES = ["add_as_new", "use_match", "leave_out"] as const;
 
 export type RowChoice = (typeof ROW_CHOICES)[number];
 
+export const DECIDED_TOGETHER = "archived_by_import";
+
+export const TOGETHER_CHOICES = ["use_match", "leave_out"] as const;
+
 type MatchGroup = Extract<ReviewGroup, "fill_in" | "no_change" | "kept">;
 
 interface MatchedRecord {
@@ -186,5 +190,15 @@ export function groupRow(
     throw new Error("unexpected_failure");
   }
 
-  return { planned: matched.matchPlanned, by: match.by, matched };
+  return match.match === "archived"
+    ? {
+        planned: "needs_decision",
+        reason: DECIDED_TOGETHER,
+        record: matched.record,
+        fitted: [matched.record.id],
+        matched: { ...matched, matchPlanned: "fill_in" },
+        refused: { choice: "add_as_new", fields: [] },
+        leftOut: undefined,
+      }
+    : { planned: matched.matchPlanned, by: match.by, matched };
 }

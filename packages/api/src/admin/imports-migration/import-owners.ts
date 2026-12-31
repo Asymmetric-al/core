@@ -133,6 +133,7 @@ export interface ImportedPerson extends ImportWrite {
 
 export const EFFECT_KINDS = [
   "person_created",
+  "person_unarchived",
   "restriction_added",
   "evidence_kept",
   "household_created",
@@ -285,6 +286,10 @@ export interface PersonRestricted extends AboutPerson, BoundWrite {
   readonly restriction: string;
 }
 
+export interface PersonToRestore extends AboutPerson {
+  readonly revision: string;
+}
+
 export interface OptInEvidence extends AboutPerson {
   readonly given: PersonValue;
 }
@@ -314,6 +319,10 @@ export type AdditionAnswer =
   | (Receipts & { readonly outcome: "added" })
   | { readonly outcome: "refused"; readonly code: PersonRefusal }
   | { readonly outcome: "authority_lost" };
+
+export type RestoreAnswer =
+  | AdditionAnswer
+  | { readonly outcome: "already_there" };
 
 export type HouseholdAnswer =
   | AdditionAnswer
@@ -346,6 +355,7 @@ export const MATCH_REASONS = [
   "email_in_use",
   "uncertain_match",
   "address_from_service",
+  "archived_by_import",
 ] as const;
 
 export type MatchReason = (typeof MATCH_REASONS)[number];
@@ -364,6 +374,7 @@ export type MatchAnswer =
       readonly record?: RecordVersion | undefined;
       readonly fitted?: readonly RecordVersion[] | undefined;
     }
+  | { readonly match: "archived"; readonly record: RecordVersion }
   | { readonly match: "left_out" };
 
 export type PersonToFind = Omit<PersonToMatch, "sourceId">;
@@ -554,6 +565,9 @@ export interface ImportOwners {
   readonly revisionsOf: (
     question: RecordQuestion,
   ) => Promise<readonly (string | null)[]>;
+  readonly restorableAmong: (
+    question: PlanQuestion<string>,
+  ) => Promise<readonly (string | null)[]>;
   readonly validate: (
     question: PlanQuestion<PersonToValidate>,
   ) => Promise<readonly ValidationAnswer[]>;
@@ -579,6 +593,7 @@ export interface ImportOwners {
   readonly restrictPerson: (
     person: PersonRestricted,
   ) => Promise<AdditionAnswer>;
+  readonly restorePerson: (person: PersonToRestore) => Promise<RestoreAnswer>;
   readonly addToHousehold: (
     person: HouseholdMember,
   ) => Promise<HouseholdAnswer>;

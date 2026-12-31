@@ -19,9 +19,11 @@ import type {
   PersonEffect,
   PersonFilledIn,
   PersonRestricted,
+  PersonToRestore,
   PersonValue,
   PersonWithReplacements,
   ReplaceResult,
+  RestoreAnswer,
 } from "../../../../packages/api/src/admin/imports-migration/import-owners";
 import { FIELD_RESULTS } from "../../../../packages/api/src/admin/imports-migration/import-owners";
 import type {
@@ -68,6 +70,7 @@ export type Asked =
   | { readonly port: "fillInPerson"; readonly request: PersonFilledIn }
   | { readonly port: "clearPersonField"; readonly request: FieldToClear }
   | { readonly port: "restrictPerson"; readonly request: PersonRestricted }
+  | { readonly port: "restorePerson"; readonly request: PersonToRestore }
   | { readonly port: "addToHousehold"; readonly request: HouseholdMember }
   | { readonly port: "keepOptInEvidence"; readonly request: OptInEvidence };
 
@@ -114,6 +117,11 @@ const CHANGED = {
   outcome: "refused",
   code: "changed_since_check",
 } as const;
+
+const FOR_ARCHIVED: ReadonlySet<Port> = new Set([
+  "restorePerson",
+  "restrictPerson",
+]);
 
 type BindingPorts = Pick<
   OwnerPorts,
@@ -197,11 +205,13 @@ export function createPeopleOwner(
   const outbox: string[] = [];
   const emails = new Map<string, string>();
   const gone = new Set<string>();
+  const archived = new Map<string, "import_reversal" | "person">();
 
   const filledIn = new Map<string, FillInAnswer>();
   const replaced = new Map<string, FillInAnswer<ReplaceResult>>();
   const added = new Map<string, AdditionAnswer>();
   const grouped = new Map<string, HouseholdAnswer>();
+  const restored = new Map<string, RestoreAnswer>();
   const cleared = new Map<string, ClearAnswer>();
   const clearedUnder = new Map<string, number>();
 
@@ -230,6 +240,11 @@ export function createPeopleOwner(
 
     return person;
   };
+
+  const restorable = (id: string) =>
+    archived.get(id) === "import_reversal" && !gone.has(id)
+      ? `r${personOf(id).version}`
+      : null;
 
   const announce = (port: Port | "addPerson", { origin }: ImportWrite) => {
     if ((origin as { readonly kind: string }).kind !== "import") {
@@ -618,7 +633,20 @@ export function createPeopleOwner(
 
     const isProtected = hooks.isProtected?.(id, actingPerson.personId) ?? false;
 
-    if (gone.has(id) || survivor !== id || isProtected) {
+    if (
+      gone.has(id) ||
+      survivor !== id ||
+      isProtected ||
+      (archived.has(id) && !FOR_ARCHIVED.has(call.port))
+    ) {
+      return CHANGED;
+    }
+
+    if (
+      call.port === "restorePerson" &&
+      archived.has(id) &&
+      restorable(id) !== call.request.revision
+    ) {
       return CHANGED;
     }
 
@@ -765,6 +793,31 @@ export function createPeopleOwner(
           };
         },
       ),
+    restorePerson: async (request) =>
+      await once<RestoreAnswer>(
+        restored,
+        { port: "restorePerson", request },
+        () => {
+          const { personId } = request;
+
+          if (!archived.delete(personId)) {
+            return { outcome: "already_there" };
+          }
+
+          personOf(personId).version += 1;
+
+          return {
+            outcome: "added" as const,
+            effects: [
+              {
+                kind: "person_unarchived" as const,
+                personId,
+                write: randomUUID(),
+              },
+            ],
+          };
+        },
+      ),
     addToHousehold: async (request) =>
       await once<HouseholdAnswer>(
         grouped,
@@ -822,6 +875,8 @@ export function createPeopleOwner(
     people,
     emails,
     gone,
+    archived,
+    restorable,
     hooks,
     kindOf,
     known,
@@ -833,6 +888,8 @@ export function createPeopleOwner(
       keepMap(replaced),
       keepMap(added),
       keepMap(grouped),
+      keepMap(restored),
+      keepMap(archived),
       keepMap(cleared),
       keepMap(clearedUnder),
       keepMap(holders),
@@ -840,7 +897,12 @@ export function createPeopleOwner(
     wrote: (key: string): FoundWrite => {
       const recorded = holders.get(key);
       const filled = replaced.get(key) ?? filledIn.get(key);
-      const answer = added.get(key) ?? grouped.get(key) ?? cleared.get(key);
+
+      const answer =
+        added.get(key) ??
+        grouped.get(key) ??
+        cleared.get(key) ??
+        restored.get(key);
 
       if (recorded === undefined) {
         return { outcome: "not_written" };
@@ -897,6 +959,10 @@ export function createPeopleOwner(
           itemId: randomUUID(),
         })),
       ];
+    },
+    archive: (id: string, by: "import_reversal" | "person") => {
+      personOf(id).version += 1;
+      archived.set(id, by);
     },
     edit: (id: string, field: string, value: string) => {
       const person = personOf(id);

@@ -47,6 +47,7 @@ import {
   replacedIn,
   planGone,
   recordsOf,
+  restores,
   rowsOf,
   clearTargets,
   writesToMatch,
@@ -121,7 +122,12 @@ const writableIn = (plan: Plan, keys: readonly string[]) => {
   const leftOut = new Set(keys);
 
   const mayWrite = (staged: StagedRow) =>
-    isWritable(plan.content, leftOut, staged, householdRows(plan, staged));
+    isWritable(
+      plan.content,
+      leftOut,
+      { ...staged, restores: restores(staged) },
+      householdRows(plan, staged),
+    );
 
   return {
     ...peopleIn(
@@ -3559,6 +3565,7 @@ export function memoryWorld(
                       record_revision: staged.record_revision,
                       fitted_record_ids: staged.fitted_record_ids,
                       ...strippedChanges(stored.leftOut, staged.changes ?? []),
+                      restores: restores(staged),
                     },
               ),
             ];
@@ -3623,17 +3630,20 @@ export function memoryWorld(
         !outcomes.has(number) && (!isLost || !NOTHING_WRITTEN.has(happened)),
     );
 
-    const captures = fresh.map((each) =>
-      capturedIn(
+    const captures = fresh.map((each) => {
+      const staged = plan.rows.get(each.row_number);
+
+      return capturedIn(
         {
           ...each,
           record_id: each.added_record_id ?? matchOf(each.row_number),
-          changes: plan.rows.get(each.row_number)?.changes ?? [],
+          changes: staged?.changes ?? [],
+          restores: staged !== undefined && restores(staged),
         },
         "import",
         stored.row.confirmed_by ?? "",
-      ),
-    );
+      );
+    });
 
     if (captures.includes(null)) {
       return { code: "22023", message: "refused" };

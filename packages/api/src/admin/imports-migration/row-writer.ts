@@ -23,6 +23,7 @@ import type {
   PersonFilledIn,
   PersonRefusal,
   PersonValue,
+  RestoreAnswer,
   RowEffect,
   RowReason,
 } from "./import-owners";
@@ -57,7 +58,10 @@ type AdditionOwners = Pick<
 export type FillInOwners = AdditionOwners &
   Pick<
     ImportOwners,
-    "clearPersonField" | "fillInPerson" | "replacePersonFields"
+    | "clearPersonField"
+    | "fillInPerson"
+    | "replacePersonFields"
+    | "restorePerson"
   >;
 
 export type WritePorts = FillInOwners & Pick<ImportOwners, "addPerson">;
@@ -112,6 +116,11 @@ const householdAnswer = z.discriminatedUnion("outcome", [
   ...additionAnswer.options,
   z.object({ outcome: z.literal("already_there") }),
   z.object({ outcome: z.literal("kept") }),
+]);
+
+const restoreAnswer = z.discriminatedUnion("outcome", [
+  ...additionAnswer.options,
+  z.object({ outcome: z.literal("already_there") }),
 ]);
 
 const clearAnswer = z.discriminatedUnion("outcome", [
@@ -228,7 +237,7 @@ export function createProgress(personId: string) {
 
 export type Progress = ReturnType<typeof createProgress>;
 
-type Addition = GatedWrite<ClearAnswer | HouseholdAnswer> & {
+type Addition = GatedWrite<ClearAnswer | HouseholdAnswer | RestoreAnswer> & {
   readonly asked?: Asked;
 };
 
@@ -312,6 +321,32 @@ const restricting = (
         ),
     };
   });
+
+const restoring = (
+  owners: Pick<FillInOwners, "restorePerson">,
+  write: ImportWrite,
+  { record_id: personId, record_revision: revision, restores }: MatchedRow,
+): readonly Addition[] => {
+  const identity = partIdentity.restore(write.identity);
+
+  return restores
+    ? [
+        {
+          identity,
+          fields: [],
+          write: async () =>
+            restoreAnswer.parse(
+              await owners.restorePerson({
+                ...write,
+                identity,
+                personId,
+                revision,
+              }),
+            ),
+        },
+      ]
+    : [];
+};
 
 const evidenceAndHousehold = (
   owners: Omit<AdditionOwners, "restrictPerson">,
@@ -754,13 +789,30 @@ async function fillInRow(
     };
   }
 
+  await addEach(gate, progress, restoring(owners, write, row));
+
+  const { isLost: cannotGoOn, wrote: hasWritten, code } = progress.now();
+
+  if (!cannotGoOn && code !== undefined) {
+    return {
+      outcome: {
+        row: ordinal,
+        matched: "not_filled_in",
+        changed: hasWritten,
+        reasonCode: hasWritten ? "row_unfinished" : code,
+        effects: progress.now().effects,
+      },
+      isLost: false,
+    };
+  }
+
   const isDue =
     needsFillIn(updates, writes, binding !== undefined) ||
     known.has(write.identity);
 
   const isRefused =
     isDue &&
-    !stops.isLost &&
+    !cannotGoOn &&
     (await fillIn(
       owners,
       gate,

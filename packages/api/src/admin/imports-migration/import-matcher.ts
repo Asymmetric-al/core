@@ -1,6 +1,5 @@
 import { z } from "zod";
 
-import type { AccessSubject } from "./data-tools-access";
 import { protectionAmong } from "./hold-rule";
 import type { HoldOwners } from "./hold-rule";
 import { FIRST_NAMES } from "./import-owners";
@@ -30,7 +29,10 @@ export type ImportMatch = (
   question: MatchQuestion,
 ) => Promise<readonly MatchAnswer[] | { readonly stopped: OutcomeCode }>;
 
-export type MatchOwners = Pick<ImportOwners, "findPeople" | "revisionsOf"> &
+export type MatchOwners = Pick<
+  ImportOwners,
+  "findPeople" | "restorableAmong" | "revisionsOf"
+> &
   HoldOwners;
 
 const recordSchema = z.object({
@@ -167,16 +169,21 @@ export async function findImportPeople(
   return found;
 }
 
-async function versionsOf(
-  owners: MatchOwners,
-  { tenantId }: AccessSubject,
+type Versions = ReadonlyMap<string, RecordVersion>;
+
+async function answeredVersions(
   recordIds: readonly string[],
-): Promise<ReadonlyMap<string, RecordVersion>> {
+  ask: (ids: readonly string[]) => Promise<readonly (string | null)[]>,
+): Promise<Versions> {
   if (recordIds.length === 0) {
     return new Map();
   }
 
-  const revisions = await importRevisions(owners, { tenantId, recordIds });
+  const revisions = revisionsSchema.parse(await ask(recordIds));
+
+  if (revisions.length !== recordIds.length) {
+    throw new Error("unexpected_failure");
+  }
 
   return new Map(
     recordIds.flatMap((id, index) => {
@@ -185,6 +192,36 @@ async function versionsOf(
       return revision === null ? [] : [[id, { id, revision }] as const];
     }),
   );
+}
+
+const onlyPerson = (ids: readonly string[]) =>
+  ids.length === 1 ? ids[0] : undefined;
+
+function boundTo(
+  ids: readonly string[],
+  versions: Versions,
+  restorable: Versions,
+  guarded: Protection,
+): MatchAnswer {
+  const only = onlyPerson(ids) ?? "";
+  const record = versions.get(only);
+
+  if (record !== undefined) {
+    return { match: "matched", by: "source_id", record };
+  }
+
+  const archived = restorable.get(only);
+
+  return archived === undefined
+    ? {
+        ...uncertain(
+          "uncertain_match",
+          ids.flatMap((id) => versions.get(id) ?? []),
+          guarded,
+        ),
+        by: "source_id",
+      }
+    : { match: "archived", record: archived };
 }
 
 export function createImportMatcher({
@@ -237,9 +274,30 @@ export function createImportMatcher({
       }
     }
 
-    const versions = await versionsOf(owners, actingPerson, [
-      ...new Set([...bound.values()].flat()),
-    ]);
+    const { tenantId } = actingPerson;
+
+    const versions = await answeredVersions(
+      [...new Set([...bound.values()].flat())],
+      async (recordIds) => await owners.revisionsOf({ tenantId, recordIds }),
+    );
+
+    const restorable = await answeredVersions(
+      [
+        ...new Set(
+          [...bound.values()].flatMap((ids) => {
+            const id = onlyPerson(ids);
+
+            return id === undefined || versions.has(id) ? [] : [id];
+          }),
+        ),
+      ],
+      async (archived) =>
+        await owners.restorableAmong({
+          actingPerson,
+          importId,
+          people: archived,
+        }),
+    );
 
     const others = people.filter(
       ({ row }) => !answers.has(row) && !bound.has(row),
@@ -284,18 +342,7 @@ export function createImportMatcher({
     ]);
 
     for (const [row, ids] of bound) {
-      const kept = ids.flatMap((id) => versions.get(id) ?? []);
-      const [record] = kept;
-
-      answers.set(
-        row,
-        ids.length === 1 && record !== undefined
-          ? { match: "matched", by: "source_id", record }
-          : {
-              ...uncertain("uncertain_match", kept, guarded),
-              by: "source_id",
-            },
-      );
+      answers.set(row, boundTo(ids, versions, restorable, guarded));
     }
 
     for (const [index, { row }] of others.entries()) {

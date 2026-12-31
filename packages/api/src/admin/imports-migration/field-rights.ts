@@ -15,7 +15,7 @@ import {
   seesMatch,
   seesPeers,
 } from "./record-sight";
-import { ROWS_AT_ONCE } from "./review-records";
+import { isDecidedTogether, ROWS_AT_ONCE } from "./review-records";
 import type {
   createReviewRecords,
   ReviewRow,
@@ -173,7 +173,7 @@ export function whyNotWritten(
       : "restriction_partly_saved";
   }
 
-  if (known.size > 0) {
+  if (known.size > 0 || (!isNew && row.restores)) {
     return undefined;
   }
 
@@ -191,10 +191,14 @@ export function whyNotWritten(
 
 const writeGroups = ["new", "fill_in", "kept"] as const;
 
-const proposesWrite = ({ group, changes }: ReviewRow) =>
-  group === "new" ||
-  ((group === "fill_in" || group === "kept") &&
-    changes?.some(({ kept }) => !kept) === true);
+const restoresPerson = (row: ReviewRow) =>
+  isDecidedTogether(row) && row.decision === "use_match";
+
+const proposesWrite = (row: ReviewRow) =>
+  row.group === "new" ||
+  restoresPerson(row) ||
+  ((row.group === "fill_in" || row.group === "kept") &&
+    row.changes?.some(({ kept }) => !kept) === true);
 
 export function blockingFields(
   row: ReviewRow,
@@ -239,6 +243,10 @@ export function blockingFields(
 
   if (restrictions.length > 0) {
     return restrictions;
+  }
+
+  if (restoresPerson(row)) {
+    return [];
   }
 
   const remains = hasSomethingToWrite(
@@ -442,6 +450,10 @@ export async function checkResume(
   };
 }
 
+interface Restoring {
+  readonly restored: number;
+}
+
 export async function visibleWrites(
   review: Review,
   owners: Sight,
@@ -451,15 +463,19 @@ export async function visibleWrites(
   locked: ReadonlySet<string>,
   purpose: "preview" | "confirm" = "preview",
 ): Promise<
-  | { readonly outcome: "all" | "none" }
-  | { readonly outcome: "some"; readonly omittedRows: readonly number[] }
+  | (Restoring & { readonly outcome: "all" | "none" })
+  | (Restoring & {
+      readonly outcome: "some";
+      readonly omittedRows: readonly number[];
+    })
   | Refused
 > {
   if (plan === undefined) {
-    return { outcome: "all" };
+    return { outcome: "all", restored: 0 };
   }
 
   const wanted = { importId, planRevision: plan.revision };
+  const people = new Set<string | null>();
   let hidden = false;
   let decided = false;
 
@@ -477,18 +493,21 @@ export async function visibleWrites(
       return sight;
     }
 
-    if (sight.notListed > 0) {
-      hidden = true;
-      break;
-    }
+    hidden ||= sight.notListed > 0;
 
-    decided ||= sight.visible.some(
-      ({ reason_code: reason }) => reason !== null,
-    );
+    for (const record of sight.visible) {
+      decided ||= record.reason_code !== null;
+
+      if (isDecidedTogether(record)) {
+        people.add(record.record_id);
+      }
+    }
   }
 
+  const restored = people.size;
+
   if (!hidden && !decided) {
-    return { outcome: "all" };
+    return { outcome: "all", restored };
   }
 
   let writable = false;
@@ -539,13 +558,13 @@ export async function visibleWrites(
         }
 
         if (purpose === "preview" && hidden && writable) {
-          return { outcome: "some", omittedRows };
+          return { outcome: "some", omittedRows, restored };
         }
       }
     }
   }
 
   return hidden && writable
-    ? { outcome: "some", omittedRows }
-    : { outcome: hidden ? "none" : "all" };
+    ? { outcome: "some", omittedRows, restored }
+    : { outcome: hidden ? "none" : "all", restored };
 }

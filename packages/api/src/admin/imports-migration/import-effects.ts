@@ -61,6 +61,7 @@ interface KindRule {
 
 const KIND_RULES: Readonly<Record<EffectKind, KindRule>> = {
   person_created: {},
+  person_unarchived: {},
   restriction_added: { field: true, item: true },
   evidence_kept: { field: true, item: true },
   household_created: { item: true },

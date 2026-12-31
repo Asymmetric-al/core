@@ -131,6 +131,7 @@ const matchAnswers = z.array(
       record: recordSchema.optional(),
       fitted: z.array(recordSchema).optional(),
     }),
+    z.object({ match: z.literal("archived"), record: recordSchema }),
     z.object({ match: z.literal("left_out") }),
   ]),
 );

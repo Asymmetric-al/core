@@ -15,6 +15,7 @@ import type {
   PersonEffect,
   PersonFilledIn,
   PersonRestricted,
+  PersonToRestore,
   PersonWithReplacements,
 } from "../../../../packages/api/src/admin/imports-migration/import-owners";
 
@@ -37,6 +38,8 @@ expectTypeOf<keyof ImportOwners>().toEqualTypeOf<
   | "peopleOf"
   | "personLinks"
   | "replacePersonFields"
+  | "restorableAmong"
+  | "restorePerson"
   | "restrictPerson"
   | "revisionsOf"
   | "sightOf"
@@ -65,6 +68,10 @@ expectTypeOf<keyof PersonWithReplacements>().toEqualTypeOf<
 >();
 
 expectTypeOf<keyof AboutPerson>().toEqualTypeOf<Write | "personId">();
+
+expectTypeOf<keyof PersonToRestore>().toEqualTypeOf<
+  Write | "personId" | "revision"
+>();
 
 expectTypeOf<keyof FieldToClear>().toEqualTypeOf<
   Write | "confirmation" | "field" | "personId" | "revision"
@@ -159,6 +166,7 @@ type WritePort =
   | "fillInPerson"
   | "keepOptInEvidence"
   | "replacePersonFields"
+  | "restorePerson"
   | "restrictPerson";
 
 type NothingWritten = "authority_lost" | "refused";
@@ -172,6 +180,7 @@ expectTypeOf<{
   fillInPerson: "answered";
   keepOptInEvidence: "added";
   replacePersonFields: "answered";
+  restorePerson: "added";
   restrictPerson: "added";
 }>();
 
@@ -184,6 +193,7 @@ expectTypeOf<{
   fillInPerson: NothingWritten;
   keepOptInEvidence: NothingWritten;
   replacePersonFields: NothingWritten;
+  restorePerson: NothingWritten | "already_there";
   restrictPerson: NothingWritten;
 }>();
 
@@ -211,6 +221,7 @@ expectTypeOf<EffectKind>().toEqualTypeOf<
   | "list_joined"
   | "mailbox_shared"
   | "person_created"
+  | "person_unarchived"
   | "restriction_added"
   | "tags_changed"
 >();

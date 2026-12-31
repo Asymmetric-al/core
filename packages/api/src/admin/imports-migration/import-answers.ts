@@ -608,6 +608,7 @@ export const rowsAnswer = z.object({
       adviceSchema.extend({
         code: z.string(),
         rows: count,
+        decided: z.string().optional(),
         address: z.string().optional(),
         choices: z.array(offeredSchema.extend({ rows: count })).nullable(),
       }),

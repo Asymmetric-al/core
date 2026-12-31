@@ -43,6 +43,7 @@ interface Kind {
 
 const KINDS: ReadonlyMap<string, Kind> = new Map<string, Kind>([
   ["person_created", { parts: ["person", "household"], names: [] }],
+  ["person_unarchived", { parts: ["person"], names: [] }],
   [
     "restriction_added",
     { parts: ["person", "restriction"], names: ["field_key", "item_id"] },
@@ -129,6 +130,7 @@ export interface RowToCapture {
   readonly record_id: string | null;
   readonly changes: Json;
   readonly changed: boolean;
+  readonly restores?: boolean;
   readonly effects?: Json | undefined;
 }
 
@@ -205,7 +207,12 @@ const fitsRow = (row: RowToCapture, effects: readonly Sent[]) => {
     ({ kind, part }) => kind === "person_created" && part === "person",
   );
 
-  if (people.length !== Number(row.outcome === "added")) {
+  const restored = effects.filter(({ kind }) => kind === "person_unarchived");
+
+  if (
+    people.length !== Number(row.outcome === "added") ||
+    restored.length > Number(row.restores === true)
+  ) {
     return false;
   }
 

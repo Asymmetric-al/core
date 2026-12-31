@@ -3,6 +3,7 @@ import { isDeepStrictEqual } from "node:util";
 import type { Json, JsonObject } from "@asym/database/types";
 import { z } from "zod";
 
+import { DECIDED_TOGETHER } from "../../../../packages/api/src/admin/imports-migration/plan-groups";
 import type { Answer, RequestRow } from "../issue-2547/harness";
 import type { Arguments } from "../issue-2552/harness";
 import { omittedIdentifiers } from "../issue-2560/memory-rights";
@@ -583,6 +584,31 @@ const lastDecision = (
       made.choice !== "keeps_address",
   );
 
+const rowsDecidedTogether = (plan: Plan | undefined) =>
+  [...(plan?.rows.values() ?? [])].flatMap(({ reason_code: reason, content }) =>
+    reason === DECIDED_TOGETHER ? [content.ordinal] : [],
+  );
+
+const rowsNamed = (
+  plan: Plan | undefined,
+  args: Arguments,
+  selected: { readonly row: number } | undefined,
+): readonly number[] => {
+  if (args.p_reason_code === DECIDED_TOGETHER) {
+    return rowsDecidedTogether(plan);
+  }
+
+  return selected === undefined
+    ? z.array(whole).parse(args.p_rows)
+    : [selected.row];
+};
+
+export const restores = ({
+  reason_code: reason,
+  decision,
+}: Pick<StagedRow, "decision" | "reason_code">) =>
+  reason === DECIDED_TOGETHER && decision === "use_match";
+
 export function decide(
   reviewed: Reviewed,
   args: Arguments,
@@ -596,7 +622,8 @@ export function decide(
     .tuple([z.object({ row: whole, record_id: text })])
     .safeParse(args.p_rows).data?.[0];
 
-  const numbers = selected ? [selected.row] : z.array(whole).parse(args.p_rows);
+  const isTogether = args.p_reason_code === DECIDED_TOGETHER;
+  const numbers = rowsNamed(plan, args, selected);
   const choice = text.parse(args.p_choice);
 
   const found = numbers.flatMap((number) => {
@@ -627,6 +654,7 @@ export function decide(
   if (
     revision !== args.p_plan_revision ||
     row.confirmed_at !== null ||
+    (isTogether && args.p_rows !== numbers.length) ||
     (args.p_skip_changed !== true &&
       new Set(found.map(({ number }) => number)).size !== numbers.length)
   ) {
@@ -1212,7 +1240,11 @@ function carriedChoice(
 ): Carried | null {
   const from = row.reviewed_plan_revision;
 
-  if (from === null || given.planned !== "needs_decision") {
+  if (
+    from === null ||
+    given.planned !== "needs_decision" ||
+    given.reason_code === DECIDED_TOGETHER
+  ) {
     return null;
   }
 

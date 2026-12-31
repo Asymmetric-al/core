@@ -184,6 +184,7 @@ interface Staged {
   readonly content: unknown;
   readonly planned: string;
   readonly changes?: Json | undefined;
+  readonly restores?: boolean;
 }
 
 const restrictionsOf = (content: string, staged: unknown) => {
@@ -226,7 +227,7 @@ const NOT_ALONE = new Set([
 export function isWritable(
   content: string,
   leftOut: ReadonlySet<string>,
-  { content: staged, planned, changes }: Staged,
+  { content: staged, planned, changes, restores = false }: Staged,
   householdRows: number,
 ) {
   const { effects } = stagedSchema.parse(staged);
@@ -244,6 +245,10 @@ export function isWritable(
 
   if (restrictions.some((field) => leftOut.has(field))) {
     return false;
+  }
+
+  if (restores) {
+    return true;
   }
 
   const hasSecond = given.some(

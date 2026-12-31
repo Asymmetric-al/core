@@ -135,6 +135,7 @@ export const matchedRowSchema = contentSchema.extend({
   changes: changesSchema,
   withheld_changes: z.array(z.string()),
   withheld_replacements: z.array(z.string()).default([]),
+  restores: z.boolean().default(false),
 });
 
 const chunkSchema = z.object({

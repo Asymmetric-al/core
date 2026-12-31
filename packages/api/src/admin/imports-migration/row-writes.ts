@@ -65,6 +65,7 @@ export const partIdentity = {
   optIn: (identity: string, field: string) => `${identity}/opt-in/${field}`,
   household: (identity: string) => `${identity}/household`,
   clear: (identity: string, field: string) => `${identity}/clear/${field}`,
+  restore: (identity: string) => `${identity}/restore`,
 } as const;
 
 export const personIdentity = (importId: string, row: number) =>
@@ -111,11 +112,11 @@ export const planIdentity = (
 ) => `import/${importId}/plan/${planRevision}/row/${row}`;
 
 const IDENTITY =
-  /^import\/[^/]+(?<plan>\/plan\/[^/]+)?\/row\/[^/]+(?:\/(?<name>restriction|opt-in|clear)\/(?<field>.+)|(?<household>\/household))?$/u;
+  /^import\/[^/]+(?<plan>\/plan\/[^/]+)?\/row\/[^/]+(?:\/(?<name>restriction|opt-in|clear)\/(?<field>.+)|\/(?<whole>household|restore))?$/u;
 
 export interface WrittenPart {
   readonly part: EffectPart;
-  readonly gives?: { readonly kind: EffectKind; readonly field: string };
+  readonly gives?: { readonly kind: EffectKind; readonly field?: string };
 }
 
 const ONE_EFFECT: ReadonlyMap<
@@ -134,12 +135,16 @@ export function partOf(identity: string): WrittenPart | undefined {
     return undefined;
   }
 
-  const { plan, name, field, household } = groups;
+  const { plan, name, field, whole } = groups;
 
   if (plan === undefined) {
-    return name === undefined && household === undefined
+    return name === undefined && whole === undefined
       ? { part: "person" }
       : undefined;
+  }
+
+  if (whole === "restore") {
+    return { part: "person", gives: { kind: "person_unarchived" } };
   }
 
   const one = ONE_EFFECT.get(name);
@@ -148,7 +153,7 @@ export function partOf(identity: string): WrittenPart | undefined {
     return { part: one.part, gives: { kind: one.kind, field } };
   }
 
-  return { part: household === undefined ? "fill_in" : "household" };
+  return { part: whole === undefined ? "fill_in" : "household" };
 }
 
 export function fieldClearedBy(identity: string): string | undefined {
@@ -325,6 +330,7 @@ export const householdFieldsOf = (
 export const matchedIdentities = (
   use: ColumnUse,
   identity: string,
+  restores = false,
 ): readonly string[] => [
   identity,
   ...keysOf(use, "restriction").map((key) =>
@@ -333,6 +339,7 @@ export const matchedIdentities = (
   ...keysOf(use, "opt_in_date").map((key) => partIdentity.optIn(identity, key)),
   partIdentity.household(identity),
   ...(use.clear ?? []).map((field) => partIdentity.clear(identity, field)),
+  ...(restores ? [partIdentity.restore(identity)] : []),
 ];
 
 const flaggedIn = (used: Used, kind: "makes_current" | "makes_primary") =>

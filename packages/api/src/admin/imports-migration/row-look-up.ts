@@ -152,6 +152,15 @@ function partsOf(
       answers: 1,
       isNeeded: true,
     })),
+    ...(row.restores
+      ? [
+          {
+            identity: partIdentity.restore(identity),
+            answers: 1,
+            isNeeded: true,
+          },
+        ]
+      : []),
     ...(needsFillIn(changes, writes, mayHaveBinding)
       ? [
           {

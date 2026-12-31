@@ -99,7 +99,7 @@ import {
   CLEAR_WORDS,
   alsoFromService,
   CHECK_STOPPED_WORDS,
-  CHOICE_WORDS,
+  choiceLabel,
   choiceNotPossible,
   columnName,
   CORRECT_FOR_CHOICE,
@@ -134,9 +134,11 @@ import {
   ONE_SHEET,
   sheetNumber,
   peopleFit,
+  peopleRestored,
   permissionLost,
   problemWords,
   REASON_WORDS,
+  RESTORE_WORDS,
   SHARED_ADDRESS_WORDS,
   relatedWords,
   separateRows,
@@ -165,7 +167,12 @@ import {
 import type { ProtectedColumn } from "./import-words";
 import { OUTCOMES, rowLimitReason } from "./outcome-codes";
 import type { OutcomeCode } from "./outcome-codes";
-import { REVIEW_GROUPS, ROW_CHOICES } from "./plan-groups";
+import {
+  DECIDED_TOGETHER,
+  REVIEW_GROUPS,
+  ROW_CHOICES,
+  TOGETHER_CHOICES,
+} from "./plan-groups";
 import type { ReviewGroup, RowChoice } from "./plan-groups";
 import {
   isListed,
@@ -176,8 +183,13 @@ import {
   reviewPages,
   seesMatch,
 } from "./record-sight";
-import type { DuplicateSight, Sights } from "./record-sight";
-import { choicesOf, createReviewRecords, groupChoices } from "./review-records";
+import type { DuplicateSight, GroupSight, Sights } from "./record-sight";
+import {
+  choicesOf,
+  createReviewRecords,
+  groupChoices,
+  isDecidedTogether,
+} from "./review-records";
 import type {
   HeldStatus,
   OmittedIdentifiers,
@@ -691,6 +703,7 @@ interface ReasonView {
   readonly happened: string;
   readonly nextStep: string;
   readonly rows: number;
+  readonly decided?: string;
   readonly address: string | undefined;
   readonly choices:
     | readonly (Offered & { readonly rows: number })[]
@@ -983,9 +996,9 @@ interface NotEditable {
   readonly locked: readonly PeopleField[];
 }
 
-const offered = (choice: RowChoice): Offered => ({
+const offered = (choice: RowChoice, reason?: MatchReason | null): Offered => ({
   choice,
-  label: CHOICE_WORDS[choice],
+  label: choiceLabel(choice, reason),
 });
 
 const notPossibleIn = (
@@ -996,7 +1009,9 @@ const notPossibleIn = (
   }: ReviewRow,
   labels: KnownFields,
 ): NonNullable<RowView["notPossible"]> =>
-  choice === null || reason === "address_from_service"
+  choice === null ||
+  reason === "address_from_service" ||
+  reason === DECIDED_TOGETHER
     ? []
     : [
         {
@@ -1015,14 +1030,85 @@ const leavesEmailOut = ({
 const isOtherReason = (reason: MatchReason) =>
   reason !== "address_from_service";
 
-function reasonsOf(
+const rowsOf = (records: readonly ReviewRecord[]) =>
+  records.reduce((sum, { rows }) => sum + rows, 0);
+
+const serviceNote = (
+  reason: MatchReason,
   records: readonly ReviewRecord[],
+): string | undefined => {
+  const rows = isOtherReason(reason)
+    ? rowsOf(records.filter((record) => record.address_from_service))
+    : 0;
+
+  return rows === 0 ? undefined : alsoFromService(rows);
+};
+
+interface Reasoned {
+  readonly group: ReviewGroup | undefined;
+  readonly records: readonly ReviewRecord[];
+  readonly together: Pick<GroupSight, "unlisted" | "visible"> | undefined;
+}
+
+function choiceMadeIn({ group, records }: Reasoned): RowChoice | undefined {
+  if (group === "left_out") {
+    return "leave_out";
+  }
+
+  return group === "fill_in" ||
+    records.some((record) => isDecidedTogether(record) && record.address_open)
+    ? "use_match"
+    : undefined;
+}
+
+function togetherView(
+  reasoned: Reasoned,
+  mayDecide: boolean,
+): readonly ReasonView[] {
+  const { group, together } = reasoned;
+
+  if (together === undefined) {
+    return [];
+  }
+
+  const records = together.visible.filter(isDecidedTogether);
+  const isWhole = !together.unlisted.some(isDecidedTogether);
+  const offers = mayDecide && isWhole;
+
+  if (group !== "needs_decision" && !offers) {
+    return [];
+  }
+
+  const { happened, nextStep } = REASON_WORDS[DECIDED_TOGETHER];
+  const made = choiceMadeIn(reasoned);
+  const rows = rowsOf(records);
+
+  return [
+    {
+      code: DECIDED_TOGETHER,
+      happened,
+      nextStep: isWhole ? nextStep : RESTORE_WORDS.notAllOpen,
+      rows,
+      ...(made && { decided: choiceLabel(made, DECIDED_TOGETHER) }),
+      address: serviceNote(DECIDED_TOGETHER, records),
+      choices: offers
+        ? TOGETHER_CHOICES.flatMap((choice) =>
+            choice === made
+              ? []
+              : [{ ...offered(choice, DECIDED_TOGETHER), rows }],
+          )
+        : undefined,
+    },
+  ];
+}
+
+function reasonsOf(
+  reasoned: Reasoned,
   mayDecide: boolean,
   hasEmails: boolean,
 ): readonly ReasonView[] {
-  const open = records
-    .filter((r) => r.address_open)
-    .reduce((total, r) => total + r.rows, 0);
+  const { records } = reasoned;
+  const open = rowsOf(records.filter((record) => record.address_open));
 
   const shared: ReasonView[] =
     open === 0
@@ -1040,18 +1126,15 @@ function reasonsOf(
 
   return [
     ...shared,
-    ...MATCH_REASONS.flatMap((code): ReasonView[] => {
+    ...MATCH_REASONS.flatMap((code): readonly ReasonView[] => {
+      if (code === DECIDED_TOGETHER) {
+        return togetherView(reasoned, mayDecide);
+      }
+
       const found = records.filter(
         ({ reason_code: reason, address_open: waiting }) =>
           !waiting && reason === code,
       );
-
-      const count = (counted: readonly ReviewRecord[]) =>
-        counted.reduce((sum, { rows }) => sum + rows, 0);
-
-      const alsoAddress = isOtherReason(code)
-        ? count(found.filter((record) => record.address_from_service))
-        : 0;
 
       return found.length === 0
         ? []
@@ -1066,13 +1149,12 @@ function reasonsOf(
                 ) && {
                   nextStep: stepWithoutEmail(REASON_WORDS[code].nextStep),
                 }),
-              rows: count(found),
-              address:
-                alsoAddress === 0 ? undefined : alsoFromService(alsoAddress),
+              rows: rowsOf(found),
+              address: serviceNote(code, found),
               choices: mayDecide
                 ? ROW_CHOICES.map((choice) => ({
                     ...offered(choice),
-                    rows: count(
+                    rows: rowsOf(
                       found.filter((record) =>
                         groupChoices(record).includes(choice),
                       ),
@@ -1449,7 +1531,7 @@ function rowView(
         : undefined,
     decision:
       reason !== null && decision !== null && decisionId !== null
-        ? { id: decisionId, ...offered(decision) }
+        ? { id: decisionId, ...offered(decision, reason) }
         : undefined,
     choices: choices?.map((choice) => {
       const noticeIfChosen = noticeFor(choice);
@@ -1661,10 +1743,11 @@ function outcomeRow(
   return {
     row: row.row,
     happened: done[outcome],
-    notes:
-      reason === null
-        ? notes
-        : [`${reason.happened} ${reason.nextStep}`, ...notes],
+    notes: [
+      ...(isDecidedTogether(row) ? [RESTORE_WORDS.restored] : []),
+      ...(reason === null ? [] : [`${reason.happened} ${reason.nextStep}`]),
+      ...notes,
+    ],
   };
 }
 
@@ -2057,11 +2140,20 @@ export function createImportQueries({
         : startClearing(replacing, cleared, isUpTo, replaced !== undefined);
     };
 
+    const restored =
+      visible.restored === 0 ? [] : [peopleRestored(visible.restored)];
+
     if (visible.outcome === "some") {
-      return { ...nothing, confirm: changing(IMPORT_WORDS.writeAccessible) };
+      return {
+        ...nothing,
+        confirm: changing(IMPORT_WORDS.writeAccessible),
+        confirmNote: restored[0],
+      };
     }
 
     const { new: added, updates, not_writable: left } = writable;
+
+    const notes = [...restored, ...(left === 0 ? [] : [rowsNotWritten(left)])];
 
     return added + updates === 0
       ? {
@@ -2071,7 +2163,7 @@ export function createImportQueries({
       : {
           ...nothing,
           confirm: changing(confirmWords(writable)),
-          confirmNote: left === 0 ? undefined : rowsNotWritten(left),
+          confirmNote: notes.length === 0 ? undefined : notes.join(" "),
         };
   };
 
@@ -2302,7 +2394,7 @@ export function createImportQueries({
       subject.tenantId,
     );
 
-    const { group, afterRow, reason, problem, search } = wanted;
+    const { group, afterRow, reason, problem, search, outcome } = wanted;
 
     const isWhole = [reason, problem, search].every(
       (filter) => filter === undefined,
@@ -2313,13 +2405,13 @@ export function createImportQueries({
     const readSight = async () =>
       await (sight ??= readGroupSight(review, owners, subject, wanted));
 
-    const reasoned =
-      group === "needs_decision" && isWhole && afterRow === 0
-        ? await readSight()
-        : undefined;
+    const isReasoned = isWhole && afterRow === 0 && outcome === undefined;
 
-    if (reasoned?.outcome === "refused") {
-      return reasoned;
+    const undecided =
+      isReasoned && group === "needs_decision" ? await readSight() : undefined;
+
+    if (undecided?.outcome === "refused") {
+      return undecided;
     }
 
     const listed: { readonly row: ReviewRow; readonly sights: Sights }[] = [];
@@ -2373,12 +2465,29 @@ export function createImportQueries({
 
     const notListed = isFull ? 0 : (known?.notListed ?? 0);
 
+    const reasoned =
+      undecided ??
+      (isReasoned && !confirmed && (group === "fill_in" || group === "left_out")
+        ? known
+        : undefined);
+
+    const together = reasoned?.visible.some(isDecidedTogether)
+      ? await readGroupSight(review, owners, subject, {
+          importId: wanted.importId,
+          planRevision: wanted.planRevision,
+        })
+      : undefined;
+
+    if (together?.outcome === "refused") {
+      return together;
+    }
+
     return {
       outcome: "found",
       confirmed,
       omittedIdentifiers,
       listed,
-      reasoned: reasoned?.visible,
+      reasoned: reasoned && { group, records: reasoned.visible, together },
       related:
         afterRow === 0
           ? (known?.visible.reduce((n, r) => n + (r.related ? r.rows : 0), 0) ??

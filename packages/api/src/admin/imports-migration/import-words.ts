@@ -360,6 +360,10 @@ export const REASON_WORDS: Readonly<
     happened: "This address comes from a change-of-address service.",
     nextStep: "Decide if this person really moved there.",
   },
+  archived_by_import: {
+    happened: "An Import reversal archived this person.",
+    nextStep: "Decide for all rows with this reason together.",
+  },
 };
 
 export const CHOICE_WORDS: Readonly<Record<RowChoice, string>> = {
@@ -367,6 +371,20 @@ export const CHOICE_WORDS: Readonly<Record<RowChoice, string>> = {
   use_match: "Use the person in Asym",
   leave_out: "Leave out",
 };
+
+export const RESTORE_WORDS = {
+  choice: "Restore the person in Asym",
+  notAllOpen: "Ask somebody who can open all of these people to decide.",
+  restored: "Restored: an Import reversal had archived this person.",
+} as const;
+
+export const choiceLabel = (
+  choice: RowChoice,
+  reason?: MatchReason | null,
+): string =>
+  choice === "use_match" && reason === "archived_by_import"
+    ? RESTORE_WORDS.choice
+    : CHOICE_WORDS[choice];
 
 export const KEPT_WORDS = "The value in Asym stays.";
 
@@ -1553,6 +1571,9 @@ export const allValues = (count: number): string =>
 
 export const decisionMade = (choice: string): string => `Decision: ${choice}`;
 
+export const rowsDecided = (count: number, choice: string): string =>
+  `${rowsIn(count)} decided: ${choice}.`;
+
 export const rowDecided = (row: number, choice: string): string =>
   `${rowName(row)} decided: ${choice}.`;
 
@@ -1877,6 +1898,9 @@ export const permissionLost = (
 
 export const updatePeople = (count: number): string =>
   count === 1 ? "Update 1 person" : `Update ${whole(count)} people`;
+
+export const peopleRestored = (count: number): string =>
+  `${whole(count)} archived ${count === 1 ? "person" : "people"} will be restored.`;
 
 export const startWords = (added: number, updated: number): string => {
   if (updated === 0) {

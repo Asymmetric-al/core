@@ -366,7 +366,11 @@ export function createPeopleImportJob({
                 ...(row.planned === "new"
                   ? [personIdentity(importId, ordinal)]
                   : []),
-                ...matchedIdentities(chunk.use, identity),
+                ...matchedIdentities(
+                  chunk.use,
+                  identity,
+                  row.planned !== "new" && row.restores,
+                ),
               ],
               reviewed,
             )
