@@ -1,5 +1,7 @@
 import type { Metadata } from "next";
 
+import { AddInboxPanel } from "@/features/support-hub/components/settings/inbox/AddInboxPanel";
+import { InboxCoverPanel } from "@/features/support-hub/components/settings/inbox/InboxCoverPanel";
 import { InboxSettingsForm } from "@/features/support-hub/components/settings/inbox/InboxSettingsForm";
 
 export const metadata: Metadata = {
@@ -7,5 +9,11 @@ export const metadata: Metadata = {
 };
 
 export default function SupportSettingsInboxPage() {
-  return <InboxSettingsForm />;
+  return (
+    <div className="flex flex-col gap-4">
+      <InboxCoverPanel />
+      <AddInboxPanel />
+      <InboxSettingsForm />
+    </div>
+  );
 }

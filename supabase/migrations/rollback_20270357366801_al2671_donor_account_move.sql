@@ -85,6 +85,16 @@ $q$),
 $q$,
      $q$       AND al.user_id = v_actor
 $q$),
+    ('private.support_person_name(uuid,uuid)',
+     $q$       WHERE l.tenant_id = p_tenant_id AND l.user_id = ANY (private.person_logins(p_user_id))
+       ORDER BY k.id LIMIT 1) AS worker_id$q$,
+     $q$       WHERE l.tenant_id = p_tenant_id AND l.user_id = p_user_id
+       ORDER BY k.id LIMIT 1) AS worker_id$q$),
+    ('private.support_staff(uuid,uuid)',
+     $q$              WHERE l.tenant_id = p_tenant_id AND l.user_id = ANY (private.person_logins(live.id))
+$q$,
+     $q$              WHERE l.tenant_id = p_tenant_id AND l.user_id = live.id
+$q$),
     ('public.donor_is_restricted_party(public.donors)',
      $q$  SELECT NOT EXISTS (
            SELECT 1

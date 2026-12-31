@@ -32,7 +32,7 @@ export function SupportInboxEmptyState({
   onResetFilters,
   settingsHref,
   title = "No conversations match your filters",
-  description = "Adjust the view, status, label, or assignee filters above to widen the search.",
+  description = "Adjust the view or the filters above to widen the search.",
 }: SupportInboxEmptyStateProps) {
   return (
     <Empty role="status" className="py-16">

@@ -4,6 +4,7 @@ import { DEFAULT_SUPPORT_INBOX_ROUTE_STATE } from "../types/route-state";
 
 import type {
   SupportInboxLayout,
+  SupportInboxRouteState,
   SupportInboxView,
   SupportSavedView,
   SupportSavedViewFilter,
@@ -24,6 +25,12 @@ const LAYOUT_LABELS: Record<SupportInboxLayout, string> = {
   table: "Table layout",
 };
 
+export function savedViewState(
+  filter: SupportSavedViewFilter,
+): Partial<SupportInboxRouteState> {
+  return { ...filter, inboxId: filter.inboxId ?? "" };
+}
+
 /**
  * Inbox link that opens a saved view's filters. Uses the inbox's own search
  * param keys and leaves defaults out, as the inbox does when it writes its URL.
@@ -43,6 +50,10 @@ export function savedViewHref(filter: SupportSavedViewFilter): string {
 
   if (filter.status !== defaults.status) {
     params.set(keys.status, filter.status);
+  }
+
+  if (filter.inboxId) {
+    params.set(keys.inboxId, filter.inboxId);
   }
 
   if (filter.q) {
@@ -68,14 +79,23 @@ export function savedViewHref(filter: SupportSavedViewFilter): string {
  */
 export function describeSavedViewFilter(
   filter: SupportSavedViewFilter,
-  options: { agentName?: (agentId: string) => string | undefined } = {},
+  options: {
+    agentName?: (agentId: string) => string | undefined;
+    inboxName?: (inboxId: string) => string | undefined;
+  } = {},
 ): string {
-  const parts = [
-    VIEW_LABELS[filter.view],
+  const parts = [VIEW_LABELS[filter.view]];
+
+  if (filter.inboxId) {
+    const name = options.inboxName?.(filter.inboxId);
+    parts.push(name ? `Inbox: ${name}` : "One inbox");
+  }
+
+  parts.push(
     filter.status === "all"
       ? "Any status"
       : CONVERSATION_STATUS_LABELS[filter.status],
-  ];
+  );
 
   if (filter.assignee === "me") {
     parts.push("Assigned to me");

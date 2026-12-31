@@ -5,6 +5,7 @@
  * donor more than the cap; a plain read returns exactly the cap while the
  * exact count reports every row.
  */
+import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
@@ -409,14 +410,19 @@ describeLive("the Data API row cap", (stack) => {
       const labelId = 'label,("one")\\';
 
       await db.query(
-        `insert into public.support_agents (tenant_id, id, name, email)
-         values ($1, $2, 'Case worker', 'worker@internal')`,
-        [b.tenantId, assigneeAgentId],
+        `insert into public.support_agents (tenant_id, id, user_id, name, email)
+         values ($1, $2, $3, 'Case worker', 'worker@internal')`,
+        [b.tenantId, assigneeAgentId, b.userId],
       );
       await db.query(
         `insert into public.support_teams (tenant_id, id, name, slug, initials)
          values ($1, $2, 'Support', 'support', 'S')`,
         [b.tenantId, teamId],
+      );
+      await db.query(
+        `update public.support_conversations set team_id = $2
+         where tenant_id = $1 and id = $3`,
+        [b.tenantId, teamId, conversationId],
       );
       await db.query(
         `insert into public.support_labels (tenant_id, id, name, slug)
@@ -430,9 +436,10 @@ describeLive("the Data API row cap", (stack) => {
         { tenantId: b.tenantId, sessionClient: await supportClient("staff") },
         async () => {
           const assigned = await conversations.assign({
+            requestId: randomUUID(),
             conversationId,
             assigneeAgentId,
-            teamId,
+            expectedAssigneeAgentId: null,
           });
 
           expect(assigned.assignee).toMatchObject({
@@ -477,12 +484,16 @@ describeLive("the Data API row cap", (stack) => {
           ]);
 
           const unassigned = await conversations.assign({
+            requestId: randomUUID(),
             conversationId,
             assigneeAgentId: null,
-            teamId: null,
+            expectedAssigneeAgentId: assigneeAgentId,
           });
 
-          expect(unassigned).toMatchObject({ assignee: null, team: null });
+          expect(unassigned).toMatchObject({
+            assignee: null,
+            team: { id: teamId },
+          });
         },
       );
     });

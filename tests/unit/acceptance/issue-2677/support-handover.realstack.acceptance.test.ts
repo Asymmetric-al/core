@@ -70,6 +70,12 @@ const REPLY_PLANS = "20270357366583_al2671_support_reply_plans.sql";
 const CASE_FILES = "20270357366686_al2899_case_files.sql";
 const REPLIES = "20270357366781_al1743_support_reply.sql";
 
+const AFTER_REPLIES = [
+  "20270357366795_al1668_support_cover.sql",
+  "20270357366796_al1835_recorded_requests.sql",
+  "20270357366798_al1668_unassigned_conversations.sql",
+];
+
 const DISPATCH_MIGRATIONS = [
   "20270357366679_al3339_inbound_dispatch_order.sql",
   "20270357366680_al3339_inbound_staff_recovery.sql",
@@ -89,6 +95,10 @@ async function reapplyDispatch(db: Client) {
 
 async function rollBackLaterMigrations(db: Client) {
   await db.query(laterWorkflowReaders.back);
+  for (const file of AFTER_REPLIES.toReversed()) {
+    await db.query(migrationBody(`supabase/migrations/rollback_${file}`));
+  }
+
   await db.query(migrationBody(`supabase/migrations/rollback_${REPLIES}`));
   await db.query(migrationBody(`supabase/migrations/rollback_${CASE_FILES}`));
   await db.query(migrationBody(`supabase/migrations/rollback_${REPLY_PLANS}`));
@@ -2773,7 +2783,8 @@ describe.skipIf(!ADMIN_URL)(
         const { rows } = await db.query(
           `select proname as name, pg_get_functiondef(oid) as text, proowner::regrole::text as owner, proacl::text as acl
              from pg_proc where (pronamespace = 'tenant_guard'::regnamespace and proname = any($1))
-                            or oid = 'public.admin_workflow_run_summaries()'::regprocedure order by 1`,
+                            or oid = 'public.admin_workflow_run_summaries()'::regprocedure
+                            or oid = to_regprocedure('tenant_guard.sealed_care_intake(uuid,uuid,integer)') order by 1`,
           [REPLACED_GUARD_FUNCTIONS],
         );
 
@@ -2830,6 +2841,11 @@ describe.skipIf(!ADMIN_URL)(
         await db.query(migrationBody(`supabase/migrations/${REPLY_PLANS}`));
         await db.query(migrationBody(`supabase/migrations/${CASE_FILES}`));
         await db.query(migrationBody(`supabase/migrations/${REPLIES}`));
+
+        for (const file of AFTER_REPLIES) {
+          await db.query(migrationBody(`supabase/migrations/${file}`));
+        }
+
         await db.query(laterWorkflowReaders.forward);
         await expect(definitions()).resolves.toEqual(forward);
       } finally {

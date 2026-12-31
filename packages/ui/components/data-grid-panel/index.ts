@@ -49,6 +49,7 @@ export {
   filterFn_arrHas,
   filterFn_arrIncludesSome,
   filterFn_includesString,
+  functionalUpdate,
   useTable,
 } from "./data-grid-engine";
 

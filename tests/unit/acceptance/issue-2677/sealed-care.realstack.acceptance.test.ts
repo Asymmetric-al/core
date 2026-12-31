@@ -50,7 +50,12 @@ const LATER_SUPPORT = [
 
 const CASE_FILES = "20270357366686_al2899_case_files.sql";
 
-const REPLIES = "20270357366781_al1743_support_reply.sql";
+const LATEST_SUPPORT = [
+  "20270357366781_al1743_support_reply.sql",
+  "20270357366795_al1668_support_cover.sql",
+  "20270357366796_al1835_recorded_requests.sql",
+  "20270357366798_al1668_unassigned_conversations.sql",
+];
 
 const TABLES = [
   "sealed_care_cases",
@@ -1351,9 +1356,10 @@ describe.skipIf(!ADMIN_URL)(
 
       try {
         await db.query(laterWorkflowReaders.back);
-        await db.query(
-          migrationBody(`supabase/migrations/rollback_${REPLIES}`),
-        );
+        for (const file of LATEST_SUPPORT.toReversed()) {
+          await db.query(migrationBody(`supabase/migrations/rollback_${file}`));
+        }
+
         await db.query(
           migrationBody(`supabase/migrations/rollback_${CASE_FILES}`),
         );
@@ -1384,7 +1390,11 @@ describe.skipIf(!ADMIN_URL)(
         }
 
         await db.query(migrationBody(`supabase/migrations/${CASE_FILES}`));
-        await db.query(migrationBody(`supabase/migrations/${REPLIES}`));
+
+        for (const file of LATEST_SUPPORT) {
+          await db.query(migrationBody(`supabase/migrations/${file}`));
+        }
+
         await db.query(laterWorkflowReaders.forward);
         await startCaseWithCounselor();
       } finally {

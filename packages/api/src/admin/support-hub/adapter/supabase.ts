@@ -20,15 +20,22 @@ import { z } from "zod";
 
 import {
   READ_ALL_PAGE_SIZE,
+  readAllAfterId,
   readAllPages,
 } from "../../../shared/read-all-pages";
+import { assignConversation } from "../assignment";
 import { SupportCannedResponseError } from "../canned-response-error";
+import { supportCommandPorts } from "../conflict";
 import {
   getSupportHubRequestSessionClient,
   getSupportHubRequestTenantId,
 } from "../request-context";
 import { macroActionSchema } from "../schemas";
-import { SUPPORT_CONVERSATION_WINDOW_LIMIT } from "./types";
+import { SupportHubDbError } from "./db-error";
+import {
+  SUPPORT_CONVERSATION_WINDOW_LIMIT,
+  UNASSIGNED_CONVERSATION_PAGE_SIZE,
+} from "./types";
 import { readWindowAssignments } from "./window-labels";
 
 import type {
@@ -53,6 +60,8 @@ import type {
   SupportConversationFilter,
   SupportHubAdapter,
   ToggleConversationLabelInput,
+  UnassignedSupportConversationFilter,
+  UnassignedSupportConversationPage,
   UnsnoozeConversationInput,
 } from "./types";
 import type { AssignmentPage, LabelAssignment } from "./window-labels";
@@ -183,16 +192,6 @@ interface TenantSnapshot {
   labels: Map<string, SupportLabel>;
   agents: Map<string, SupportAssignee>;
   teams: Map<string, SupportTeam>;
-}
-
-export class SupportHubDbError extends Error {
-  readonly code?: string;
-
-  constructor(message: string, code?: string) {
-    super(message);
-    this.name = "SupportHubDbError";
-    this.code = code;
-  }
 }
 
 function client(): SessionSupabaseClient {
@@ -696,19 +695,22 @@ function toConversation(
     subject: normalizeConversationSubject(row.subject),
     status: supportConversationSchema.shape.status.parse(row.status),
     priority: supportConversationSchema.shape.priority.parse(row.priority),
-    channel: "email",
+    channel: supportConversationSchema.shape.channel.parse(row.channel),
     assignee: row.assignee_agent_id
       ? (snapshot.agents.get(row.assignee_agent_id) ?? null)
       : null,
     team: row.team_id ? (snapshot.teams.get(row.team_id) ?? null) : null,
     externalContactEmail: row.external_contact_email,
     externalContactName: row.external_contact_name,
+    requestCallback: row.request_callback,
+    requestReceivedAt: nullableIso(row.request_received_at),
+    requestReceivedOn: row.request_received_on,
     contact: toContactRef(row.contact_ref),
     labels,
     unreadCount: row.unread_count,
     messageCount: row.message_count,
-    firstMessageAt: iso(row.first_message_at),
-    lastMessageAt: iso(row.last_message_at),
+    firstMessageAt: nullableIso(row.first_message_at),
+    lastMessageAt: nullableIso(row.last_message_at),
     lastCustomerMessageAt: nullableIso(row.last_customer_message_at),
     lastMessageDirection:
       supportConversationSchema.shape.lastMessageDirection.parse(
@@ -894,14 +896,13 @@ function assertConversationFound(row: { id: string } | null): asserts row {
   }
 }
 
-async function assertConversationChildInsert(
+async function assertLabelInsert(
   error: DbErrorLike,
-  table: "support_assignments" | "support_conversation_labels",
   conversationId: string,
 ): Promise<void> {
   if (
     error?.code === "23503" &&
-    error.message?.includes(`"${table}_conversation_fk"`)
+    error.message?.includes('"support_conversation_labels_conversation_fk"')
   ) {
     const { scope, supabase } = tenantScope();
 
@@ -916,7 +917,7 @@ async function assertConversationChildInsert(
     }
   }
 
-  assertDb(error, `${table}.insert`);
+  assertDb(error, "support_conversation_labels.insert");
 }
 
 async function getConversationOrThrow(
@@ -1032,7 +1033,11 @@ async function countConversations(): Promise<SupportConversationCounts> {
       count((query) => query.eq("status", "snoozed"), "snoozed"),
       count((query) => query.eq("status", "resolved"), "resolved"),
       count((query) => query.not("escalated_at", "is", null), "escalated"),
-      count((query) => query.is("assignee_agent_id", null), "unassigned"),
+      count(
+        (query) =>
+          query.is("assignee_agent_id", null).neq("status", "resolved"),
+        "unassigned",
+      ),
     ]);
 
   return { total, open, pending, snoozed, resolved, escalated, unassigned };
@@ -1242,42 +1247,150 @@ export async function listSupportMoves(
   });
 }
 
+function storedConversations(filter: SupportConversationFilter) {
+  const { scope, supabase } = tenantScope();
+
+  let query = supabase
+    .from("support_conversations")
+    .select("*")
+    .eq("tenant_id", scope);
+
+  if (filter.inboxId) {
+    query = query.eq("inbox_id", filter.inboxId);
+  }
+
+  if (filter.status && filter.status !== "all") {
+    query = query.eq("status", filter.status);
+  }
+
+  if (filter.assigneeAgentId !== undefined) {
+    query =
+      filter.assigneeAgentId === null
+        ? query.is("assignee_agent_id", null)
+        : query.eq("assignee_agent_id", filter.assigneeAgentId);
+  }
+
+  return query;
+}
+
+async function readUnfinishedOf(
+  agentId: string,
+  filter: SupportConversationFilter,
+) {
+  return await readAllAfterId(async (afterId, pageSize) => {
+    const query = storedConversations(filter)
+      .eq("assignee_agent_id", agentId)
+      .neq("status", "resolved");
+
+    return {
+      data: await readList(
+        (afterId === null ? query : query.gt("id", afterId))
+          .order("id", { ascending: true })
+          .limit(pageSize),
+        "support_conversations.select",
+      ),
+      error: null,
+    };
+  });
+}
+
+function matchesSearchAndLabels(
+  conversation: SupportConversation,
+  filter: SupportConversationFilter,
+) {
+  if (filter.q && filter.q.trim().length > 0) {
+    const needle = foldForSearch(filter.q);
+
+    const haystack = [
+      conversation.subject,
+      conversation.externalContactName ?? "",
+      conversation.externalContactEmail ?? "",
+      conversation.requestCallback ?? "",
+    ].join(" ");
+
+    if (!foldForSearch(haystack).includes(needle)) {
+      return false;
+    }
+  }
+
+  if (filter.labelSlugs && filter.labelSlugs.length > 0) {
+    const slugs = new Set(conversation.labels.map((label) => label.slug));
+
+    return filter.labelSlugs.every((slug) => slugs.has(slug));
+  }
+
+  return true;
+}
+
+async function listUnassigned(
+  filter: UnassignedSupportConversationFilter,
+): Promise<UnassignedSupportConversationPage> {
+  const { scope, supabase } = tenantScope();
+  const operation = "unassigned_support_conversations";
+
+  const [answer] = await readList(
+    supabase.rpc(operation, {
+      p_tenant_id: scope,
+      p_status: filter.status,
+      p_inbox_id: filter.inboxId,
+      p_label_slugs: filter.labelSlugs,
+      p_term: filter.term,
+      p_after_updated_at: filter.after?.updatedAt ?? null,
+      p_after_id: filter.after?.id ?? null,
+      p_limit: UNASSIGNED_CONVERSATION_PAGE_SIZE + 1,
+    }),
+    operation,
+  );
+
+  if (!answer) {
+    throw new SupportHubDbError(`${operation}: missing answer`);
+  }
+
+  const snapshot: TenantSnapshot = {
+    labels: new Map(answer.labels.map((row) => [row.id, toLabel(row)])),
+    agents: new Map(),
+    teams: new Map(answer.teams.map((row) => [row.id, toTeam(row)])),
+  };
+
+  const labelsById = groupConversationLabels(
+    answer.conversation_labels,
+    snapshot.labels,
+  );
+
+  const page = answer.conversations.slice(0, UNASSIGNED_CONVERSATION_PAGE_SIZE);
+  const last = page.at(-1);
+
+  return {
+    conversations: page.map((row) =>
+      toConversation(row, snapshot, labelsById.get(row.id) ?? []),
+    ),
+    total: answer.total,
+    byStatus: {
+      open: answer.open_total,
+      pending: answer.pending_total,
+      snoozed: answer.snoozed_total,
+    },
+    next:
+      last && answer.conversations.length > page.length
+        ? { updatedAt: last.updated_at, id: last.id }
+        : null,
+  };
+}
+
 export const supabaseSupportHubAdapter: SupportHubAdapter = {
   conversations: {
     count: countConversations,
+    listUnassigned,
     async list(filter: SupportConversationFilter) {
       return (await supabaseSupportHubAdapter.conversations.listWindow(filter))
         .conversations;
     },
-    async listWindow(filter: SupportConversationFilter) {
-      const { scope, supabase } = tenantScope();
-
-      const conversationPage = (from: number, to: number) => {
-        let query = supabase
-          .from("support_conversations")
-          .select("*")
-          .eq("tenant_id", scope);
-
-        if (filter.inboxId) {
-          query = query.eq("inbox_id", filter.inboxId);
-        }
-
-        if (filter.status && filter.status !== "all") {
-          query = query.eq("status", filter.status);
-        }
-
-        if (filter.assigneeAgentId !== undefined) {
-          query =
-            filter.assigneeAgentId === null
-              ? query.is("assignee_agent_id", null)
-              : query.eq("assignee_agent_id", filter.assigneeAgentId);
-        }
-
-        return query
+    async listWindow(filter: SupportConversationFilter, readOwnAgentId) {
+      const conversationPage = (from: number, to: number) =>
+        storedConversations(filter)
           .order("updated_at", { ascending: false })
           .order("id", { ascending: true })
           .range(from, to);
-      };
 
       const rowsById = new Map<string, Tables<"support_conversations">>();
       let received = 0;
@@ -1320,40 +1433,35 @@ export const supabaseSupportHubAdapter: SupportHubAdapter = {
         );
       }
 
+      const ownAgentId = truncated ? await readOwnAgentId?.() : undefined;
+      const shown = new Set(rows.map(({ id }) => id));
+
+      const rowsBeyond = ownAgentId
+        ? (await readUnfinishedOf(ownAgentId, filter)).filter(
+            ({ id }) => !shown.has(id),
+          )
+        : [];
+
       const { snapshot, labelsById } = truncated
-        ? await truncatedWindowData(rows)
+        ? await truncatedWindowData([...rows, ...rowsBeyond])
         : await loadConversationContext();
 
-      const conversations = rows.map((row) =>
-        toConversation(row, snapshot, labelsById.get(row.id) ?? []),
-      );
-
-      const matching = conversations.filter((conversation) => {
-        if (filter.q && filter.q.trim().length > 0) {
-          const needle = foldForSearch(filter.q);
-
-          const haystack = [
-            conversation.subject,
-            conversation.externalContactName ?? "",
-            conversation.externalContactEmail,
-          ].join(" ");
-
-          if (!foldForSearch(haystack).includes(needle)) {
-            return false;
-          }
-        }
-
-        if (filter.labelSlugs && filter.labelSlugs.length > 0) {
-          const slugs = new Set(conversation.labels.map((label) => label.slug));
-
-          return filter.labelSlugs.every((slug) => slugs.has(slug));
-        }
-
-        return true;
-      });
+      const matching = (found: typeof rows) =>
+        found
+          .map((row) =>
+            toConversation(row, snapshot, labelsById.get(row.id) ?? []),
+          )
+          .filter((conversation) =>
+            matchesSearchAndLabels(conversation, filter),
+          );
 
       return {
-        conversations: matching,
+        conversations: matching(rows),
+        ...(ownAgentId !== undefined && {
+          restOfMine: matching(rowsBeyond).sort((left, right) =>
+            right.updatedAt.localeCompare(left.updatedAt),
+          ),
+        }),
         truncated,
         limit: SUPPORT_CONVERSATION_WINDOW_LIMIT,
       };
@@ -1488,31 +1596,7 @@ export const supabaseSupportHubAdapter: SupportHubAdapter = {
       );
     },
     async assign(input: AssignConversationInput) {
-      const patch: TablesUpdate<"support_conversations"> = {
-        assignee_agent_id: input.assigneeAgentId,
-      };
-
-      if (input.teamId !== undefined) {
-        patch.team_id = input.teamId;
-      }
-
-      await updateConversationById(input.conversationId, patch);
-
-      const { error } = await client()
-        .from("support_assignments")
-        .insert({
-          tenant_id: tenantId(),
-          conversation_id: input.conversationId,
-          assignee_agent_id: input.assigneeAgentId,
-          team_id: input.teamId ?? null,
-          reason: input.reason ?? "manual",
-        });
-
-      await assertConversationChildInsert(
-        error,
-        "support_assignments",
-        input.conversationId,
-      );
+      await assignConversation(supportCommandPorts(), input);
 
       return await getConversationOrThrow(input.conversationId);
     },
@@ -1579,11 +1663,7 @@ export const supabaseSupportHubAdapter: SupportHubAdapter = {
             label_id: input.labelId,
           });
 
-        await assertConversationChildInsert(
-          error,
-          "support_conversation_labels",
-          input.conversationId,
-        );
+        await assertLabelInsert(error, input.conversationId);
       }
 
       if (!shouldHave && has) {

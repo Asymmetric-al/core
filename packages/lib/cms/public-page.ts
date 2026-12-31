@@ -146,6 +146,20 @@ export function publicPageFirstSegment(slug: string): string {
   return readPublicPageSlug(slug).first;
 }
 
+export function publicPageAncestorPaths(path: string): string[] {
+  const ancestors: string[] = [];
+
+  for (
+    let end = path.indexOf("/", 1);
+    end > 0;
+    end = path.indexOf("/", end + 1)
+  ) {
+    ancestors.push(path.slice(0, end));
+  }
+
+  return ancestors;
+}
+
 export function isReservedPublicPageSlug(slug: string): boolean {
   const { first, deeper } = readPublicPageSlug(slug);
 
@@ -153,6 +167,12 @@ export function isReservedPublicPageSlug(slug: string): boolean {
     (!deeper && first === "index") ||
     reservedPublicPageSegments.has(first) ||
     ((first === "give" || first === "missionaries") && deeper)
+  );
+}
+
+export function hasReservedPagePrefix(slug: string): boolean {
+  return publicPageAncestorPaths(`/${slug}`).some((path) =>
+    isReservedPublicPageSlug(path.slice(1)),
   );
 }
 

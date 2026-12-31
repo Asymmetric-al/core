@@ -1,4 +1,5 @@
 import type { JsonBodyObject } from "../../../../apps/admin/lib/value-guards";
+import { claimSql } from "../issue-2676/site-fixture";
 import { fixtureSessionId } from "../shared/provider-session";
 import { createHash, randomUUID } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
@@ -99,6 +100,7 @@ async function requestIntent(
     navDoc?: string | null;
     navUpdatedAt?: string | null;
     reach?: string;
+    branchDigest?: string;
   },
 ): Promise<string> {
   await beginAsUser(client, f.publisher, f.tenant, f.devAssignment);
@@ -107,7 +109,7 @@ async function requestIntent(
     `select public.request_site_publish(
        $1::uuid, $2::uuid, $3::uuid, $4::uuid, $5::text,
        $6::text, $7::uuid, null::uuid, '{}'::uuid[], '{}'::uuid[],
-       $8::uuid, $9::timestamptz, $10::text, 'en'
+       $8::uuid, $9::timestamptz, $10::text, 'en', p_page_body=>$11::jsonb
      ) as res`,
     [
       f.tenant,
@@ -120,6 +122,9 @@ async function requestIntent(
       opts.navDoc ?? null,
       opts.navUpdatedAt ?? null,
       opts.reach ?? "listed",
+      opts.branchDigest
+        ? JSON.stringify({ branchDigest: opts.branchDigest })
+        : null,
     ],
   );
 
@@ -242,6 +247,8 @@ describe.skipIf(!ADMIN_URL)(
           for (const sql of [
             "delete from public.audit_logs where tenant_id = $1",
             "delete from public.media_uses where tenant_id = $1",
+            "delete from public.media_assets where tenant_id = $1",
+            "delete from public.site_domains where tenant_id = $1",
             "delete from public.site_release_heads where tenant_id = $1",
             "delete from public.site_releases where tenant_id = $1",
             "delete from public.publish_intents where tenant_id = $1",
@@ -276,6 +283,315 @@ describe.skipIf(!ADMIN_URL)(
         }
       }
     }
+
+    async function preparePage(
+      db: Client,
+      f: RaceFixture,
+      pageDoc: string,
+      pageSlug: string,
+      branchDigest?: string,
+    ) {
+      const pageVersion = randomUUID();
+      const page = { pageDoc, pageVersion, pageSlug };
+
+      const intentId = await requestIntent(db, f, {
+        ...page,
+        branchDigest,
+        subjectKind: "standard",
+      });
+
+      return {
+        ...page,
+        intentId,
+        pageBody: {
+          title: pageSlug,
+          slug: pageSlug,
+          path: `/${pageSlug}`,
+          blocks: [],
+        },
+        digest: sha256(pageVersion),
+      };
+    }
+
+    async function publishPage(db: Client, f: RaceFixture, slug: string) {
+      const page = await preparePage(db, f, randomUUID(), slug);
+      await beginAsService(db);
+      await fulfilQuery(db, page);
+      await db.query("commit");
+
+      return page.pageDoc;
+    }
+
+    async function reviewBranch(
+      db: Client,
+      f: RaceFixture,
+      page: string,
+      path: string,
+      offset = 0,
+    ) {
+      await beginAsUser(db, f.publisher, f.tenant, f.devAssignment);
+
+      const { rows } = await db.query(
+        "select public.review_site_page_branch($1,$2,$3,$4,'',$5) as review",
+        [f.tenant, f.site, page, path, offset],
+      );
+
+      await db.query("commit");
+
+      return readColumn(rows[0], "review");
+    }
+
+    it("shows a visitor only the complete old or new branch, preserves a published menu link and rejects an overlapping move", async () => {
+      await withFixture(async (f, [writer, reader, admin]) => {
+        const host = `branch-${randomUUID()}.example.test`;
+        await admin.query(claimSql({ host, site: f.site, tenant: f.tenant }));
+        const root = await publishPage(admin, f, "about");
+        const child = await publishPage(admin, f, "about/team");
+        await publishPage(admin, f, "about/team/end");
+        const navDoc = randomUUID();
+        const navUpdatedAt = "2026-12-01T00:00:00.000Z";
+        const nav = { navDoc, navUpdatedAt };
+        const intentId = await requestIntent(admin, f, nav);
+
+        await beginAsService(admin);
+        await fulfilQuery(admin, {
+          ...nav,
+          intentId,
+          navBody: { items: [{ label: "Team", href: "/about/team" }] },
+          digest: sha256(navDoc),
+        });
+        await admin.query("commit");
+
+        const move = await preparePage(
+          admin,
+          f,
+          root,
+          "work",
+          readText(
+            readColumn(await reviewBranch(admin, f, root, "/work"), "digest"),
+          ),
+        );
+
+        const race = await preparePage(
+          admin,
+          f,
+          child,
+          "about/staff",
+          readText(
+            readColumn(
+              await reviewBranch(admin, f, child, "/about/staff"),
+              "digest",
+            ),
+          ),
+        );
+
+        const old = ["/about", "/about/team", "/about/team/end"];
+        const current = old.map((path) => path.replace("/about", "/work"));
+
+        async function visit() {
+          await reader.query("begin;set local role anon");
+
+          const { rows } = await reader.query<{ path: string }>(
+            "select path from unnest($2::text[]) as paths(path) cross join lateral public.admit_public_request_v2($1,path) as a where a.release_id is not null order by path",
+            [host, [...old, ...current, "/about/staff", "/about/staff/end"]],
+          );
+
+          await reader.query("commit");
+
+          return rows.map((row) => row.path);
+        }
+
+        const writerPid = await backendPid(writer);
+        const contenderPid = await backendPid(admin);
+        await beginAsService(writer);
+        await fulfilQuery(writer, move);
+        await expect(visit()).resolves.toEqual(old);
+        await beginAsService(admin);
+        const pending = settle(fulfilQuery(admin, race));
+        await waitsOn(reader, contenderPid, writerPid);
+        await writer.query("commit");
+        await expect(pending).resolves.toMatchObject({
+          ok: false,
+          code: "40001",
+        });
+        await admin.query("rollback");
+        await expect(visit()).resolves.toEqual(current);
+
+        const menu = await admin.query(
+          "select body#>>'{items,0,href}' href from public.site_releases where doc_id=$1",
+          [navDoc],
+        );
+
+        await reader.query("begin;set local role anon");
+
+        const followed = await reader.query(
+          "select path from public.read_public_old_address($1,$2)",
+          [host, readText(readColumn(menu.rows[0], "href"))],
+        );
+
+        await reader.query("commit");
+        expect(followed.rows).toEqual([{ path: "/work/team" }]);
+      });
+    }, 30_000);
+
+    it("gives a second publisher a retry after five seconds behind the website lock", async () => {
+      await withFixture(async (f, [writer, second, admin]) => {
+        const request = await preparePage(admin, f, randomUUID(), "next");
+        await writer.query("begin");
+
+        await writer.query(
+          "select pg_advisory_xact_lock(hashtextextended('site_publish:' || $1,0))",
+          [f.site],
+        );
+
+        await beginAsService(second);
+        const start = performance.now();
+        await expect(
+          settle(fulfilQuery(second, request)),
+        ).resolves.toMatchObject({ code: "55P03" });
+        expect(performance.now() - start).toBeGreaterThanOrEqual(4900);
+        await second.query("rollback");
+        await writer.query("commit");
+        await beginAsService(second);
+        await fulfilQuery(second, request);
+        await second.query("commit");
+      });
+    }, 20_000);
+
+    async function seedChildren(db: Client, f: RaceFixture, count: number) {
+      const asset = randomUUID();
+
+      await db.query(
+        `insert into public.media_assets
+          (id,tenant_id,status,declared_byte_size,declared_mime_type,mime_type,content_hash,master_key,byte_size,width,height,created_by)
+          values ($1,$2,'ready',1000,'image/webp','image/webp',$3,$4,1000,10,10,$5)`,
+        [asset, f.tenant, sha256(asset), `cms/${asset}`, f.publisher],
+      );
+
+      await db.query(
+        `with intents as (
+        insert into public.publish_intents
+         (tenant_id,site_id,requested_by,assignment_id,resolved_reach,locale,page_doc_id,page_version_id,page_path,
+          expected_page_head_revision,subject_kind,status,expires_at,fulfilled_at,fulfil_digest)
+        select $1,$2,$3,$4,'listed','en',gen_random_uuid(),gen_random_uuid(),'/about/page-'||n,
+               0,'standard','fulfilled',now()+interval '5 minutes',now(),repeat('a',64)
+        from generate_series(1,$5::int) n returning *
+      ), releases as (
+        insert into public.site_releases
+         (tenant_id,site_id,intent_id,doc_kind,doc_id,doc_version_id,doc_updated_at,locale,path,subject_kind,
+          referenced_worker_ids,referenced_fund_ids,reach,content_digest,body,published_by,published_by_assignment_id)
+        select tenant_id,site_id,id,'page',page_doc_id,page_version_id,now(),locale,page_path,subject_kind,
+          '{}','{}','listed',repeat('b',64),jsonb_build_object('title','A letter','path',page_path,'blocks','[]'::jsonb),
+          requested_by,assignment_id from intents returning *
+      ), uses as (
+        insert into public.media_uses(tenant_id,asset_id,release_id,created_by)
+        select tenant_id,$6,id,published_by from releases
+      )
+      insert into public.site_release_heads(tenant_id,site_id,doc_kind,doc_id,locale,path,release_id,status)
+        select tenant_id,site_id,doc_kind,doc_id,locale,path,id,'live' from releases`,
+        [f.tenant, f.site, f.publisher, f.devAssignment, count, asset],
+      );
+    }
+
+    it("refuses 1,001 children without changing a single address", async () => {
+      await withFixture(async (f, [writer, , admin]) => {
+        const count = 1001;
+        const root = await publishPage(admin, f, "about");
+        await seedChildren(admin, f, count);
+        const review = await reviewBranch(admin, f, root, "/work");
+        expect(review).toMatchObject({ tooLarge: true, count });
+
+        const request = await preparePage(
+          admin,
+          f,
+          root,
+          "work",
+          readText(readColumn(review, "digest")),
+        );
+
+        await beginAsService(writer);
+
+        await expect(
+          settle(fulfilQuery(writer, request)),
+        ).resolves.toMatchObject({
+          code: "22023",
+          hint: "branch_blocked",
+          message:
+            "This would move more than 1,000 pages at once. Move a smaller part first.",
+        });
+        await writer.query("rollback");
+
+        const unchanged = await admin.query(
+          "select count(*)::int as original from public.site_release_heads where site_id=$1 and path like '/about%'",
+          [f.site],
+        );
+
+        expect(unchanged.rows).toEqual([{ original: count + 1 }]);
+      });
+    }, 30_000);
+
+    it("tells a waiting editor that the published version changed across a two-part review", async () => {
+      await withFixture(async (f, [writer, editor, admin]) => {
+        const root = await publishPage(admin, f, "about");
+        const child = await publishPage(admin, f, "about/team");
+        await seedChildren(admin, f, 100);
+        const review = await reviewBranch(admin, f, root, "/work");
+        const digest = readText(readColumn(review, "digest"));
+        expect(review).toMatchObject({
+          count: 101,
+          matches: 101,
+          blockerCount: 0,
+          tooLarge: false,
+        });
+        expect(readColumn(review, "rows")).toHaveLength(100);
+        const next = await reviewBranch(admin, f, root, "/work", 100);
+        expect(next).toMatchObject({ count: 101, digest });
+        expect(readColumn(next, "rows")).toHaveLength(1);
+        const move = await preparePage(admin, f, root, "work", digest);
+        const edit = await preparePage(admin, f, child, "about/team");
+        const writerPid = await backendPid(writer);
+        const editorPid = await backendPid(editor);
+        await beginAsService(writer);
+        await fulfilQuery(writer, move);
+        await beginAsService(editor);
+        const pending = settle(fulfilQuery(editor, edit));
+        await waitsOn(admin, editorPid, writerPid);
+        await writer.query("commit");
+        await expect(pending).resolves.toMatchObject({
+          code: "40001",
+          hint: "head_cas_conflict",
+        });
+        await editor.query("rollback");
+        await beginAsService(editor);
+        await expect(
+          settle(
+            fulfilQuery(editor, {
+              ...edit,
+              pageSlug: "work/team",
+              pageBody: {
+                ...edit.pageBody,
+                path: "/work/team",
+                slug: "work/team",
+              },
+            }),
+          ),
+        ).resolves.toMatchObject({ code: "22023", hint: "invalid_page_path" });
+        await editor.query("rollback");
+
+        const result = await admin.query(
+          `select count(*)::int as heads,count(u.release_id)::int as uses,
+            bool_and(r.screened_text=private.extract_release_screened_text(r.path,r.body)) as screened,
+            (select count(*)::int from private.site_page_addresses where site_id=$2) as addresses
+            from public.site_release_heads h join public.site_releases r on r.id=h.release_id and r.path=h.path
+            left join public.media_uses u on u.release_id=r.id where r.intent_id=$1 and h.site_id=$2`,
+          [move.intentId, f.site],
+        );
+
+        expect(result.rows).toEqual([
+          { heads: 102, uses: 100, addresses: 204, screened: true },
+        ]);
+      });
+    }, 30_000);
 
     it("atomic page + navigation set: concurrent reader sees old nav + 404 before commit, then both new after commit, never a mix", async () => {
       await withFixture(async (f, [writer, reader, admin]) => {

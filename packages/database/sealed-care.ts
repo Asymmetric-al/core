@@ -220,7 +220,7 @@ export const sealedCareIntakesSchema = z.object({
       id: z.guid(),
       subject: z.string(),
       sender_name: z.string().nullable(),
-      sender_email: z.string(),
+      sender_email: z.string().nullable(),
       transferred_at: moment,
       last_arrived_at: moment,
       new_reply: z.boolean(),
@@ -262,7 +262,16 @@ export const sealedCareIntakeSchema = z.object({
   id: z.guid(),
   subject: z.string(),
   sender_name: z.string().nullable(),
-  sender_email: z.string(),
+  sender_email: z.string().nullable(),
+  request: z
+    .object({
+      channel: z.enum(["phone", "in_person"]),
+      callback: z.string().nullable(),
+      received_at: moment.nullable(),
+      received_on: z.string().nullable(),
+      recorded_at: moment,
+    })
+    .nullish(),
   transferred_at: moment,
   source: z.enum(["support", "email"]).default("support"),
   transferred_by_name: z.string().nullable(),

@@ -2,6 +2,7 @@ import { Forbidden, Locked } from "payload";
 import { z } from "zod";
 
 import {
+  isJsonBodyRecord,
   isNumber,
   isObjectValue,
   isPlainObject,
@@ -121,8 +122,19 @@ export const recordPageWriteMode: CollectionBeforeOperationHook = (hookArg) => {
 export const coerceRestoreAsDraft: CollectionBeforeValidateHook = ({
   data,
   operation,
+  originalDoc,
   req,
 }) => {
+  if (
+    operation === "update" &&
+    data &&
+    isJsonBodyRecord(originalDoc) &&
+    req.context.isRestoringVersion === true
+  ) {
+    data.slug = originalDoc.slug;
+    data.parentPage = originalDoc.parentPage ?? null;
+  }
+
   if (
     operation === "update" &&
     data &&

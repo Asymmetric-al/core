@@ -3,9 +3,9 @@
 import { SUPPORT_CONVERSATION_TRANSFERRED } from "@asym/api/admin/support-hub/answers";
 import { ownApiFetch } from "@asym/database/own-api";
 import { toast } from "sonner";
+import { z } from "zod";
 
 import type { QueryFunctionContext } from "@tanstack/react-query";
-import type { z } from "zod";
 
 import {
   isUnknownOutcome,
@@ -62,6 +62,23 @@ export function isSupportNotFoundError(cause: unknown): boolean {
 export const confirmedSupportTransfer = new Error(
   SUPPORT_CONVERSATION_TRANSFERRED,
 );
+
+const conflictRefusal = z.object({
+  code: z.string().regex(/^(?:assign|cover_|agent_|inbox_|request_)/),
+});
+
+export function readSupportConflict(cause: unknown): string | null {
+  const refusal =
+    cause instanceof RefusedWrite && cause.status === 409
+      ? conflictRefusal.safeParse(cause.payload)
+      : null;
+
+  return refusal?.success ? refusal.data.code : null;
+}
+
+export function isSupportConflictError(cause: unknown): boolean {
+  return readSupportConflict(cause) !== null;
+}
 
 export function isSupportTransferredError(cause: unknown): boolean {
   return (

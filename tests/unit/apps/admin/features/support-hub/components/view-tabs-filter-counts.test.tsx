@@ -3,9 +3,11 @@
 import {
   act,
   cleanup,
+  configure,
   fireEvent,
   render,
   screen,
+  waitFor,
   within,
 } from "@testing-library/react";
 import { afterEach, assert, expect, test, vi } from "vitest";
@@ -14,12 +16,30 @@ import { ViewTabs } from "../../../../../../../apps/admin/features/support-hub/c
 
 import type { SupportConversation } from "../../../../../../../apps/admin/features/support-hub/types";
 
-import { supportQueries } from "../support-fixture";
+import {
+  isUnassignedRead,
+  supportQueries,
+  unassignedAnswer,
+} from "../support-fixture";
 import { supportHubQueryKeys as keys } from "@asym/database/query-keys";
 
-function viewTabs(conversations: SupportConversation[]) {
+configure({ asyncUtilTimeout: 10_000 });
+
+function viewTabs(
+  conversations: SupportConversation[],
+  { older = [], refuse = false }: TabFixture = {},
+) {
   vi.setSystemTime(new Date("2026-04-15T12:00:00.000Z"));
-  const { client, staffWrapper } = supportQueries();
+  const { client, staffWrapper, fetchSupport } = supportQueries();
+  fetchSupport.mockImplementation(async (path) => {
+    if (!isUnassignedRead(path)) {
+      throw new Error(`Unexpected request to ${path}`);
+    }
+
+    return refuse
+      ? Response.json({ error: "Not now" }, { status: 503 })
+      : unassignedAnswer(path, [...conversations, ...older]);
+  });
   client.setQueryData(keys.agents, [
     {
       id: "agent-1",
@@ -32,6 +52,11 @@ function viewTabs(conversations: SupportConversation[]) {
   client.setQueryData(keys.conversations, { conversations });
 
   return staffWrapper;
+}
+
+interface TabFixture {
+  older?: SupportConversation[];
+  refuse?: boolean;
 }
 
 afterEach(() => {
@@ -84,7 +109,7 @@ function viewChoice(name: RegExp) {
   );
 }
 
-test("counts the current search and status facets independently of the selected view", () => {
+test("counts the current search and status facets independently of the selected view", async () => {
   const wrapper = viewTabs([
     conversation("one", "Receipt question", "open"),
     conversation("two", "Receipt resent", "resolved"),
@@ -108,6 +133,7 @@ test("counts the current search and status facets independently of the selected 
     { wrapper },
   );
 
+  await screen.findByRole("tab", { name: "Unassigned, 1 conversation" });
   expect(viewChoice(/^All, \d+ conversations?$/).textContent).toBe(
     "All1, 1 conversation",
   );
@@ -122,12 +148,69 @@ test("counts the current search and status facets independently of the selected 
   view.rerender(
     <ViewTabs value="all" onValueChange={onValueChange} baseFilter={null} />,
   );
+  await screen.findByRole("tab", { name: "Unassigned, 2 conversations" });
   expect(viewChoice(/^All, \d+ conversations?$/).textContent).toBe(
     "All3, 3 conversations",
   );
   expect(viewChoice(/^Unassigned, \d+ conversations?$/).textContent).toBe(
     "Unassigned2, 2 conversations",
   );
+});
+
+test("counts Unassigned under the same filters with the conversations the shared list leaves out", async () => {
+  const wrapper = viewTabs(
+    [
+      conversation("one", "Receipt question", "open"),
+      conversation("two", "Receipt parked", "snoozed"),
+    ],
+    {
+      older: [
+        conversation("three", "Receipt from years ago", "open"),
+        conversation("four", "Address from years ago", "open"),
+      ],
+    },
+  );
+
+  render(
+    <ViewTabs
+      value="all"
+      onValueChange={vi.fn<() => void>()}
+      baseFilter={{
+        status: "all",
+        q: "receipt",
+        labelSlugs: [],
+        assignee: "",
+        agentId: "agent-1",
+      }}
+    />,
+    { wrapper },
+  );
+
+  await screen.findByRole("tab", { name: "Unassigned, 3 conversations" });
+  expect(viewChoice(/^All, \d+ conversations?$/).textContent).toBe(
+    "All2, 2 conversations",
+  );
+});
+
+test("shows no number for Unassigned while it is unknown, and still counts the other views", async () => {
+  const wrapper = viewTabs([conversation("one", "Receipt question", "open")], {
+    refuse: true,
+  });
+
+  render(
+    <ViewTabs
+      value="all"
+      onValueChange={vi.fn<() => void>()}
+      baseFilter={null}
+    />,
+    { wrapper },
+  );
+
+  expect(viewChoice(/^All, 1 conversation$/)).toBeTruthy();
+  await waitFor(() =>
+    expect(viewChoice(/^Unassigned/).textContent).toBe("Unassigned"),
+  );
+  expect(viewChoice(/^Mine, 0 conversations$/)).toBeTruthy();
 });
 
 // The strip keeps the shared tab strip (its look) and Tabs' roving focus, so
