@@ -15,6 +15,7 @@ SET LOCAL search_path = '';
 CREATE FUNCTION tenant_guard.crm_task_assignments(p_tenant_id uuid)
 RETURNS TABLE (
   task_id uuid,
+  attention_id uuid,
   status text,
   due_at timestamptz,
   assigned_to_me boolean,
@@ -35,6 +36,7 @@ BEGIN
 
   RETURN QUERY
     SELECT t.id AS task_id,
+           attn.id AS attention_id,
            t.status,
            t.due_at,
            (v_caller IS NOT NULL AND t.assignee_profile_id IS NOT DISTINCT FROM v_caller) AS assigned_to_me,
@@ -42,30 +44,32 @@ BEGIN
            t.created_at,
            t.updated_at
       FROM public.mission_control_tasks AS t
+      CROSS JOIN LATERAL (
+        SELECT a.id
+          FROM public.mission_control_attention_items AS a
+         WHERE a.tenant_id = t.tenant_id
+           AND a.task_id = t.id
+           AND a.status = 'open'
+           AND a.issue_type <> 'crm_post_failed'
+           AND a.issue_type NOT LIKE 'member_care%'
+           AND (a.issue_type NOT IN (
+                 'payment_event_deferred', 'payment_unmatched',
+                 'payment_refund_review', 'payment_dispute',
+                 'recurring_request_unconfirmed', 'receipt_answer_missing',
+                 'recurring_reconciliation', 'recurring_retry_fired',
+                 'recurring_skip_paid', 'recurring_pause_paid',
+                 'recurring_subscription_conflict', 'recurring_resume_blocked',
+                 'recurring_collection_changed', 'recurring_pause_overran'
+                )
+                OR 'contributions.apply_corrections' = ANY(v_caps))
+           AND (a.issue_type NOT IN ('payment_account_disconnected', 'payment_account_restricted')
+                OR 'payments.manage_account' = ANY(v_caps))
+         ORDER BY a.last_seen_at DESC, a.id DESC
+         LIMIT 1
+      ) AS attn
      WHERE t.tenant_id = v_ctx.tenant_id
        AND t.status IN ('open', 'in_progress')
-       AND t.source_module NOT LIKE 'member_care%'
-       AND EXISTS (
-         SELECT 1
-           FROM public.mission_control_attention_items AS a
-          WHERE a.tenant_id = t.tenant_id
-            AND a.task_id = t.id
-            AND a.status = 'open'
-            AND a.issue_type <> 'crm_post_failed'
-            AND a.issue_type NOT LIKE 'member_care%'
-            AND (a.issue_type NOT IN (
-                  'payment_event_deferred', 'payment_unmatched',
-                  'payment_refund_review', 'payment_dispute',
-                  'recurring_request_unconfirmed', 'receipt_answer_missing',
-                  'recurring_reconciliation', 'recurring_retry_fired',
-                  'recurring_skip_paid', 'recurring_pause_paid',
-                  'recurring_subscription_conflict', 'recurring_resume_blocked',
-                  'recurring_collection_changed', 'recurring_pause_overran'
-                 )
-                 OR 'contributions.apply_corrections' = ANY(v_caps))
-            AND (a.issue_type NOT IN ('payment_account_disconnected', 'payment_account_restricted')
-                 OR 'payments.manage_account' = ANY(v_caps))
-       );
+       AND t.source_module NOT LIKE 'member_care%';
 END;
 $$;
 
@@ -118,23 +122,6 @@ BEGIN
       SELECT s.plain, s.pattern
         FROM authz.search_term(p_term) AS s
        WHERE p_term IS NOT NULL AND pg_catalog.btrim(p_term) <> ''
-    ),
-    visible_attention AS (
-      SELECT DISTINCT ON (a.task_id)
-             a.tenant_id,
-             a.task_id,
-             a.summary,
-             a.issue_type,
-             a.urgency,
-             a.first_seen_at,
-             a.last_seen_at
-        FROM public.mission_control_attention_items AS a
-       WHERE a.tenant_id = p_tenant_id
-         AND a.task_id IS NOT NULL
-         AND a.status = 'open'
-         AND a.issue_type <> 'crm_post_failed'
-         AND a.issue_type NOT LIKE 'member_care%'
-       ORDER BY a.task_id, a.last_seen_at DESC, a.id DESC
     )
     SELECT a.tenant_id,
            a.task_id,
@@ -155,9 +142,9 @@ BEGIN
            a.last_seen_at,
            m.created_at,
            m.updated_at
-      FROM visible_attention AS a
-      JOIN pg_catalog.jsonb_to_recordset(v_tasks) AS m(
+      FROM pg_catalog.jsonb_to_recordset(v_tasks) AS m(
              task_id uuid,
+             attention_id uuid,
              status text,
              due_at timestamptz,
              assigned_to_me boolean,
@@ -165,7 +152,12 @@ BEGIN
              created_at timestamptz,
              updated_at timestamptz
            )
-        ON m.task_id = a.task_id
+      JOIN public.mission_control_attention_items AS a
+        ON a.tenant_id = p_tenant_id
+       AND a.id = m.attention_id
+       AND a.task_id = m.task_id
+       AND a.status = 'open'
+       AND a.issue_type <> 'crm_post_failed'
      WHERE p_term IS NULL
         OR pg_catalog.btrim(p_term) = ''
         OR EXISTS (
