@@ -157,6 +157,18 @@ export function useOwnPicks(
     setPicks((before) => before.filter(({ act }) => !acts.has(act)));
   };
 
+  const known = fitting.filter(
+    (own) =>
+      !isSent(own) &&
+      !unsaved.includes(own) &&
+      columnOf(view, own) !== undefined &&
+      own.base?.shown !== ownState(own).shown,
+  );
+
+  if (known.length > 0) {
+    drop(known);
+  }
+
   const dropUnsaved = (about: OwnPick["about"]) => {
     setPicks((before) =>
       before.filter((own) => own.about !== about || own.savedIn !== undefined),

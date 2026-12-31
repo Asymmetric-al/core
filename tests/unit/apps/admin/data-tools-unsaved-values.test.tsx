@@ -1953,6 +1953,85 @@ describe("#2566 what we do with a column while it is saved", () => {
     expect(alertText()).toBe("");
   });
 
+  it("stays known as saved when its answer was lost and the plan goes later", async () => {
+    await open(READY);
+    answerNext(
+      "POST mode",
+      lostAfterwards,
+      lostAfterwards,
+      lostAfterwards,
+      lostAfterwards,
+    );
+    await choose(ORDERS, "Ignore");
+    await pass(4000);
+    expect(isChosen(ORDERS, "Ignore")).toBe(true);
+    expect(alertText()).toBe("");
+
+    await goTo("Values");
+    await match("MTH", "Monthly");
+    expect(view.plan).toBeNull();
+    expect(alertText()).toBe("");
+    expect(status()).toContain(SAVED);
+    expect(asksToStay()).toBe(false);
+
+    view = {
+      ...view,
+      revision: view.revision + 1,
+      prepared: view.prepared && {
+        ...view.prepared,
+        mapping: view.prepared.mapping && {
+          ...view.prepared.mapping,
+          headerRow: 2,
+        },
+      },
+    };
+    await goTo("Columns");
+    await pass();
+    expect(heading()).toBe(COLUMNS);
+    expect(alertText()).toBe("");
+  });
+
+  it("stays known as saved when a colleague made the same choice and the plan goes later", async () => {
+    await open(READY);
+    answerNext("POST mode", () => {
+      view = withMode(view, 2, "ignore");
+
+      return changedBy(TOO_LATE);
+    });
+    await choose(ORDERS, "Ignore");
+    expect(alertText()).toBe("");
+
+    await goTo("Values");
+    await match("MTH", "Monthly");
+    expect(view.plan).toBeNull();
+    expect(alertText()).toBe("");
+    expect(asksToStay()).toBe(false);
+  });
+
+  it("is still asked about when it was set back and a colleague chose otherwise", async () => {
+    await open(READY);
+    answerNext("POST mode", tooLate);
+    await choose(ORDERS, "Ignore");
+    await choose(GIVING, "Ignore");
+    await choose(GIVING, "Fill empty only");
+    expect(alertText()).toContain("Orders: Ignore");
+    expect(alertText()).not.toContain("Giving:");
+
+    view = withMode(view, 3, "ignore");
+    await press(SAVE_MINE);
+    expect(alertText()).toContain("Orders: Ignore");
+    expect(alertText()).toContain("Giving: Fill empty only");
+    expect(alertText()).toContain("Saved choice: Ignore.");
+
+    await press(SAVE_MINE);
+    await pass();
+    expect(sentModes().slice(2)).toEqual([
+      [9, 2, "ignore"],
+      [10, 3, "fill_empty"],
+    ]);
+    expect(alertText()).toBe("");
+  });
+
   it("opens Confirm again when the person takes the saved choice", async () => {
     await open(READY);
     neverAnswers("POST mode");
