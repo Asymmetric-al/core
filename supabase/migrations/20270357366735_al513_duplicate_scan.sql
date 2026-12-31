@@ -1,12 +1,12 @@
 -- AL-513. File duplicate pairs for review within one organization.
--- Locks. The new mailbox column has a constant default and needs no rewrite.
+-- Locks. The new mailbox column is nullable with no default and needs no rewrite.
 -- The new confidence check is a superset. Swap it as metadata only
 -- and validate in the next migration after releasing ACCESS EXCLUSIVE.
 -- Recovery. A second run stops at CREATE FUNCTION private.crm_similar_names.
 -- This file committed if true:
 --   SELECT EXISTS (SELECT FROM pg_catalog.pg_proc
 --     WHERE oid = pg_catalog.to_regprocedure('public.scan_crm_duplicates(uuid,integer)'));
--- Down: rollback_20270357366735_al513_duplicate_scan.sql before any high pair is filed.
+-- Down: rollback_20270357366735_al513_duplicate_scan.sql before any high pair or mailbox separation is recorded.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 
@@ -108,7 +108,9 @@ CREATE POLICY tenant_guard_isolation ON public.donor_merge_candidates FOR ALL TO
 
 -- The address lock held by create_person covers this snapshot. Later changes
 -- to the holder cannot change who was reviewed when the marker was written.
-ALTER TABLE public.crm_shared_mailboxes ADD COLUMN separate_from uuid[] NOT NULL DEFAULT '{}';
+-- Retained pre-AL-513 markers keep NULL separate_from because crm_shared_mailboxes
+-- is immutable; crm_duplicate_decisions preserves their separation decisions.
+ALTER TABLE public.crm_shared_mailboxes ADD COLUMN separate_from uuid[];
 INSERT INTO public.field_policies
   (record_type, field_key, surface, visible, editable, exportable, sensitivity_category)
 SELECT 'crm_shared_mailboxes', 'separate_from', s.surface, false, false, false,
@@ -121,11 +123,11 @@ LANGUAGE plpgsql SECURITY DEFINER
 SET search_path = ''
 AS $$
 BEGIN
-  NEW.separate_from := ARRAY(
+  NEW.separate_from := COALESCE(ARRAY(
     SELECT DISTINCT (p.person).party_id
       FROM private.crm_people_at_email(NEW.tenant_id, NEW.email_normalized) AS p
      WHERE (p.person).tenant_id = NEW.tenant_id AND (p.person).party_id <> NEW.party_id
-     ORDER BY 1);
+     ORDER BY 1), ARRAY[]::uuid[]);
   RETURN NEW;
 END;
 $$;
@@ -167,21 +169,41 @@ AS $$
       CROSS JOIN LATERAL (
         SELECT id FROM public.donors WHERE tenant_id = p_tenant_id AND party_id = s.destination LIMIT 1
       ) AS dst
+  ), mailbox_markers AS MATERIALIZED (
+    SELECT l.id, m.email_normalized AS email, m.separate_from
+      FROM public.crm_shared_mailboxes AS m
+      CROSS JOIN LATERAL (
+        SELECT id FROM public.donors WHERE tenant_id = p_tenant_id AND party_id = m.party_id LIMIT 1
+      ) AS l
+     WHERE m.tenant_id = p_tenant_id
+  ), legacy_markers AS MATERIALIZED (
+    SELECT id, email FROM mailbox_markers WHERE separate_from IS NULL
+  ), legacy_holders AS MATERIALIZED (
+    SELECT d.id, private.crm_email_key(d.email_normalized) AS email
+      FROM public.donors AS d
+     WHERE d.tenant_id = p_tenant_id
+       AND d.email_normalized IS NOT NULL
+       AND EXISTS (SELECT FROM legacy_markers)
   ), decisions AS MATERIALIZED (
     SELECT existing_donor_id AS x, incoming_donor_id AS y, status = 'resolved_rejected' AS follow
       FROM public.donor_merge_candidates
      WHERE tenant_id = p_tenant_id AND incoming_donor_id IS NOT NULL
     UNION ALL
-    SELECT l.id, r.id, true
-      FROM public.crm_shared_mailboxes AS m
-      CROSS JOIN LATERAL (
-        SELECT id FROM public.donors WHERE tenant_id = p_tenant_id AND party_id = m.party_id LIMIT 1
-      ) AS l
+    SELECT m.id, r.id, true
+      FROM mailbox_markers AS m
       CROSS JOIN LATERAL pg_catalog.unnest(m.separate_from) AS earlier(party_id)
       CROSS JOIN LATERAL (
         SELECT id FROM public.donors WHERE tenant_id = p_tenant_id AND party_id = earlier.party_id LIMIT 1
       ) AS r
-     WHERE m.tenant_id = p_tenant_id
+     WHERE m.separate_from IS NOT NULL
+    UNION ALL
+    SELECT m.id, h.id, true
+      FROM legacy_markers AS m
+      JOIN legacy_holders AS h ON h.email = m.email AND h.id <> m.id
+    UNION ALL
+    SELECT l.id, r.id, true
+      FROM legacy_markers AS l
+      JOIN legacy_markers AS r ON r.email = l.email AND l.id < r.id
   ), pairs AS (
     SELECT x, y FROM decisions
     UNION ALL

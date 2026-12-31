@@ -1,7 +1,19 @@
--- AL-513. Stop the schedule before rollback. A high pair prevents rollback
--- rather than discarding evidence or silently changing a staff decision.
+-- AL-513. Stop the schedule before rollback. A high pair or recorded
+-- shared-mailbox separation prevents rollback rather than discarding
+-- evidence or silently changing a staff decision.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
+LOCK TABLE public.crm_shared_mailboxes IN ACCESS EXCLUSIVE MODE;
+DO $$
+BEGIN
+  IF EXISTS (
+    SELECT FROM public.crm_shared_mailboxes
+     WHERE pg_catalog.cardinality(separate_from) > 0
+  ) THEN
+    RAISE EXCEPTION 'Shared-mailbox separation decisions exist. Repair forward.' USING ERRCODE = '55000';
+  END IF;
+END;
+$$;
 ALTER TABLE public.donor_merge_candidates
   DROP CONSTRAINT donor_merge_candidates_confidence_check,
   ADD CONSTRAINT donor_merge_candidates_confidence_check CHECK (confidence IN ('possible','low'));

@@ -2474,7 +2474,7 @@ export type Database = {
           email_normalized: string;
           identity: string;
           party_id: string;
-          separate_from: string[];
+          separate_from: string[] | null;
           tenant_id: string;
         };
         ComputedFields: never;
@@ -2483,7 +2483,7 @@ export type Database = {
           email_normalized: string;
           identity: string;
           party_id: string;
-          separate_from?: string[];
+          separate_from?: string[] | null;
           tenant_id: string;
         };
         Update: {
@@ -2491,7 +2491,7 @@ export type Database = {
           email_normalized?: string;
           identity?: string;
           party_id?: string;
-          separate_from?: string[];
+          separate_from?: string[] | null;
           tenant_id?: string;
         };
         Relationships: [
