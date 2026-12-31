@@ -17,6 +17,7 @@ import { invokedDirectly } from "../lib/invoked-directly.mjs";
 import { run } from "../lib/run-command.mjs";
 
 const DEFAULT_SCOPE = "asymmetric-al";
+const ADMIN_PRODUCTION_ORIGIN = "https://admin.asymmetric.al";
 
 const isNonEmpty = (value) => typeof value === "string" && value.length > 0;
 const hasPrefix = (prefix) => (value) => value.startsWith(prefix);
@@ -174,7 +175,7 @@ export const PROJECTS = [
     key: "admin",
     project: "admin",
     vercelConfigPath: "apps/admin/vercel.json",
-    healthUrl: "https://admin.asymmetric.al/api/health",
+    healthUrl: `${ADMIN_PRODUCTION_ORIGIN}/api/health`,
     requiredEnv: [
       ...COMMON_REQUIRED_ENV,
       required(
@@ -543,9 +544,24 @@ export function summarizeProjectReadiness({
   const resolvedEnvTypes = envTypes ?? {};
   const paths = pathMode(resolvedEnvValues) || requestedPaths;
 
-  const requirements = paths
-    ? [...project.requiredEnv, ...pathRequirements[project.key]]
-    : project.requiredEnv;
+  const requirements = [...project.requiredEnv];
+
+  if (paths) {
+    requirements.push(...pathRequirements[project.key]);
+  }
+
+  if (
+    project.key === "donor" &&
+    resolvedEnvValues.AGENT_CONNECTIONS_ENABLED === "true"
+  ) {
+    requirements.push(
+      required(
+        "AGENT_CONNECTIONS_ISSUER",
+        "must be the production admin origin",
+        (value) => value === ADMIN_PRODUCTION_ORIGIN,
+      ),
+    );
+  }
 
   const missingEnv = unique([
     ...missingEnvKeys(resolvedEnvKeys, requirements),

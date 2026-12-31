@@ -112,7 +112,8 @@ describe("AL-2898: the endpoint for agents", () => {
     replies.set(REPORT_READ, recorded("accounting.report.read", "found"));
     replies.set(GAPS_READ, recorded("accounting.report_gaps.read", "found"));
     vi.stubEnv("AGENT_CONNECTIONS_ENABLED", "true");
-    vi.stubEnv("CMS_BASE_URL", "https://admin.asymmetric.al");
+    vi.stubEnv("NEXT_PUBLIC_APP_URL", "https://donor.asymmetric.al");
+    vi.stubEnv("AGENT_CONNECTIONS_ISSUER", "https://admin.asymmetric.al");
     written.splice(0);
     vi.spyOn(console, "error").mockImplementation((...line) => {
       written.push(line);
@@ -136,7 +137,15 @@ describe("AL-2898: the endpoint for agents", () => {
     it.each([
       ["the setting is off", { AGENT_CONNECTIONS_ENABLED: "false" }],
       ["the setting is not set", { AGENT_CONNECTIONS_ENABLED: undefined }],
-      ["the admin address is not set", { CMS_BASE_URL: undefined }],
+      ["the admin address is not set", { AGENT_CONNECTIONS_ISSUER: undefined }],
+      [
+        "the issuer names the donor app",
+        { AGENT_CONNECTIONS_ISSUER: "https://donor.asymmetric.al" },
+      ],
+      [
+        "the issuer includes a path",
+        { AGENT_CONNECTIONS_ISSUER: "https://admin.asymmetric.al/login" },
+      ],
       ["Core serves under paths", { CORE_SERVE_UNDER_PATHS: "1" }],
     ])("is nowhere while %s", async (_when, settings) => {
       for (const [name, value] of Object.entries(settings)) {

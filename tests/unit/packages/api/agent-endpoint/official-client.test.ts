@@ -62,7 +62,7 @@ describe("AL-2898: the MCP project's own client", () => {
       found("accounting.report_gaps.read"),
     );
     vi.stubEnv("AGENT_CONNECTIONS_ENABLED", "true");
-    vi.stubEnv("CMS_BASE_URL", "https://admin.asymmetric.al");
+    vi.stubEnv("AGENT_CONNECTIONS_ISSUER", "https://admin.asymmetric.al");
   });
 
   afterEach(() => {

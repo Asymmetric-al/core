@@ -176,6 +176,13 @@ export const env = createEnv({
     RECEIPT_FILE_RENDERING_ENABLED: optionalBoolean,
     SETTLEMENT_EVIDENCE_ENABLED: optionalBoolean,
     AGENT_CONNECTIONS_ENABLED: optionalBoolean,
+    AGENT_CONNECTIONS_ISSUER: z
+      .string()
+      .refine(
+        (value) => canonicalUpstreamOrigin(value) !== null,
+        "AGENT_CONNECTIONS_ISSUER must be a canonical HTTPS origin or a loopback HTTP origin.",
+      )
+      .optional(),
     UNSCANNED_FILE_UPLOADS_ENABLED: optionalBoolean,
     // Required in protected deployments: a keyless deploy would store and
     // ACK provider events whose workflow dispatch can never succeed.
@@ -397,6 +404,7 @@ export const env = createEnv({
     RECEIPT_FILE_RENDERING_ENABLED: process.env.RECEIPT_FILE_RENDERING_ENABLED,
     SETTLEMENT_EVIDENCE_ENABLED: process.env.SETTLEMENT_EVIDENCE_ENABLED,
     AGENT_CONNECTIONS_ENABLED: process.env.AGENT_CONNECTIONS_ENABLED,
+    AGENT_CONNECTIONS_ISSUER: process.env.AGENT_CONNECTIONS_ISSUER,
     UNSCANNED_FILE_UPLOADS_ENABLED: process.env.UNSCANNED_FILE_UPLOADS_ENABLED,
     DOCRAPTOR_API_KEY: process.env.DOCRAPTOR_API_KEY,
     PDF_STUDIO_NATIVE_BUILDER_ENABLED:

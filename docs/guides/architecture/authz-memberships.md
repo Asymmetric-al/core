@@ -366,7 +366,7 @@ A connected program reads on the organization's own address, never on Core's (`p
 - **A page belongs to one answer.** The cursor holds a digest of the question and of the whole answer. When the books change between two pages the next one is refused with `report_changed`, so a program never adds up rows of two different reports.
 - **What went wrong is a status when it concerns the connection, and an answer when it concerns the read:** 401 connect again, 403 the right is gone, 429 with `Retry-After`, 503. A refused read is a tool answer with `isError` and a code under `_meta["al.asymmetric/refusal"]`.
 - **A person's session means nothing here.** The proxy takes the cookies off, and lets the `Authorization` header through on `/api/mcp` alone. A request from a page of another site (`Origin`) is 403, so programs that run in a browser can't connect yet.
-- **The donor app finds the place to connect in `CMS_BASE_URL`**, because its own `NEXT_PUBLIC_APP_URL` is the donor address. Without it the three paths are 404.
+- **The donor app directs a program to the admin app for sign-in.** Set `AGENT_CONNECTIONS_ISSUER` on donor to the admin app’s `NEXT_PUBLIC_APP_URL` for the same environment. If the address is missing or Core does not recognize it as an admin origin, all three paths return 404.
 - **Not built:** commands, search for tools, resources, prompts, asking the person during a call, and tasks.
 
 ### Read from a command line

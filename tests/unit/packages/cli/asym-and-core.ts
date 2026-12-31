@@ -31,7 +31,7 @@ export function openCore() {
   replies.set("exchange_agent_refresh", issued(600));
   replies.set("end_agent_connection_by_token", says({ outcome: "done" }));
   vi.stubEnv("AGENT_CONNECTIONS_ENABLED", "true");
-  vi.stubEnv("CMS_BASE_URL", CORE);
+  vi.stubEnv("AGENT_CONNECTIONS_ISSUER", CORE);
   vi.stubEnv("NEXT_PUBLIC_APP_URL", CORE);
 }
 

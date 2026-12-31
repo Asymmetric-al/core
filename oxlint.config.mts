@@ -690,6 +690,7 @@ const runtimeEnv: { reason: string; names: string[] }[] = [
       "AL-3582: request handlers, proxies and background jobs read these secrets, switches and addresses when they run, so a change needs a restart and no new build.",
     names: [
       "AGENT_CONNECTIONS_ENABLED",
+      "AGENT_CONNECTIONS_ISSUER",
       "CORE_LOCAL_NAME_PORT",
       "CRON_SECRET",
       "DOCRAPTOR_API_KEY",

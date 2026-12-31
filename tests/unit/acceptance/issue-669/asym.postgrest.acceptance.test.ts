@@ -184,7 +184,7 @@ describe.skipIf(!ready)("AL-2898: asym on a real stack", () => {
     vi.stubEnv("NEXT_PUBLIC_SUPABASE_ANON_KEY", anon);
     vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", service);
     vi.stubEnv("NEXT_PUBLIC_APP_URL", CORE);
-    vi.stubEnv("CMS_BASE_URL", CORE);
+    vi.stubEnv("AGENT_CONNECTIONS_ISSUER", CORE);
     vi.stubEnv("AGENT_CONNECTIONS_ENABLED", "true");
     core = await corePaths();
     cli = await import("../../packages/cli/asym-and-core");

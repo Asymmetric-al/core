@@ -137,7 +137,7 @@ describe.skipIf(!ready)(
       vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", service);
       vi.stubEnv("NEXT_PUBLIC_APP_URL", CORE);
       vi.stubEnv("AGENT_CONNECTIONS_ENABLED", "true");
-      vi.stubEnv("CMS_BASE_URL", CORE);
+      vi.stubEnv("AGENT_CONNECTIONS_ISSUER", CORE);
       vi.stubEnv("SENTRY_DSN", "https://public@example.invalid/1");
 
       for (const method of ["log", "info", "warn", "error", "debug"] as const) {
