@@ -993,7 +993,6 @@ BEGIN
     'import', tenant_guard.import_for_assignment(v_import, v_ctx.assignment_id));
 END;
 $function$;
-ALTER FUNCTION tenant_guard.set_data_import_column_clear(uuid, uuid, uuid, integer, integer, integer, text, integer) OWNER TO tenant_guard;
 REVOKE ALL ON FUNCTION tenant_guard.set_data_import_column_clear(uuid, uuid, uuid, integer, integer, integer, text, integer)
   FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION tenant_guard.set_data_import_column_clear(uuid, uuid, uuid, integer, integer, integer, text, integer)

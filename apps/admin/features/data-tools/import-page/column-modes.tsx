@@ -148,7 +148,7 @@ function ColumnChoice({
         ref={block}
         className="flex min-w-0 flex-col gap-2 sm:w-72 sm:shrink-0"
         onFocus={({ target }) => {
-          focus.current = target.role === "radio" ? "modes" : "clear";
+          focus.current = target.matches(A_MODE) ? "modes" : "clear";
         }}
         onBlur={() => {
           focus.current = null;

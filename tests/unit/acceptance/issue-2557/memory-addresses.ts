@@ -5,7 +5,7 @@ import type { Plan, Reviewed, StagedRow } from "./memory-plan";
 
 export interface Link {
   addressKey?: string;
-  role?: string | undefined;
+  addressState?: string | undefined;
   basis?: string | undefined;
   seen?: number | undefined;
   chosenBy?: string | undefined;
@@ -14,7 +14,7 @@ export interface Link {
 }
 
 const own = (r: StagedRow) => {
-  if (r.role !== "open") {
+  if (r.addressState !== "open") {
     return r.planned;
   }
 
@@ -123,7 +123,7 @@ function roles(
   for (const r of rows) {
     const group = own(r);
     const id = person(plan, r);
-    delete r.role;
+    delete r.addressState;
     delete r.seen;
     delete r.basis;
     delete r.chosenBy;
@@ -143,15 +143,15 @@ function roles(
       r.basis = taken ? "in_asym" : basis;
     }
 
-    r.role = id === holder ? "holds" : "shares";
+    r.addressState = id === holder ? "holds" : "shares";
 
     if (taken) {
-      r.role = "shares";
+      r.addressState = "shares";
     } else if (basis === undefined) {
-      r.role = "open";
+      r.addressState = "open";
     }
 
-    if (r.role === "open") {
+    if (r.addressState === "open") {
       r.planned = "needs_decision";
     }
   }
@@ -172,7 +172,7 @@ const facts = (r: StagedRow) => [
 
 const inSet = (rows: ReadonlyMap<number, StagedRow>, key: string | undefined) =>
   [...rows.values()].filter(
-    (r) => r.addressKey === key && r.role !== undefined,
+    (r) => r.addressKey === key && r.addressState !== undefined,
   );
 
 function carry(
@@ -181,9 +181,9 @@ function carry(
   previous: Plan,
   rows: StagedRow[],
 ) {
-  const now = rows.filter((r) => r.role);
+  const now = rows.filter((r) => r.addressState);
 
-  if (!now.length || !now.every((r) => r.role === "open")) {
+  if (!now.length || !now.every((r) => r.addressState === "open")) {
     return;
   }
 
@@ -202,7 +202,9 @@ function carry(
     (d) =>
       d.plan_revision === row.reviewed_plan_revision &&
       d.choice === "keeps_address" &&
-      old.some((r) => r.role === "holds" && numberOf(r) === d.row_number),
+      old.some(
+        (r) => r.addressState === "holds" && numberOf(r) === d.row_number,
+      ),
   );
 
   if (!made) {
@@ -385,7 +387,7 @@ export function decideHolder(
     revision !== args.p_plan_revision ||
     row.confirmed_at !== null ||
     row.edited_plan_revision === revision ||
-    (chosen.role !== "open" && chosen.basis !== "chosen")
+    (chosen.addressState !== "open" && chosen.basis !== "chosen")
   ) {
     return undefined;
   }
@@ -416,7 +418,7 @@ export function peers(
   viewer?: string,
   outcomes?: Reviewed["outcomes"],
 ) {
-  if (r.related === undefined && !r.role) {
+  if (r.related === undefined && !r.addressState) {
     return { set_records: null, related: null, address: null };
   }
 
@@ -491,16 +493,17 @@ export function peers(
             same_household:
               !!r.household_key && earlier?.household_key === r.household_key,
           },
-    address: r.role
+    address: r.addressState
       ? {
-          role: r.role,
+          state: r.addressState,
           seen: r.seen,
           basis: r.basis ?? null,
           rows: set.length,
           first_rows: set.slice(0, 10).map(numberOf),
           first_groups: set.slice(0, 10).map((item) => item.planned),
           holder_row:
-            set.find((item) => item.role === "holds")?.content.ordinal ?? null,
+            set.find((item) => item.addressState === "holds")?.content
+              .ordinal ?? null,
           yours: r.chosenBy === viewer,
           records: ids,
         }

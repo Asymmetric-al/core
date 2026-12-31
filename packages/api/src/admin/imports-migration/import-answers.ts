@@ -527,7 +527,7 @@ export type HeldRowsResponse = z.input<typeof heldRowsAnswer>;
 
 export const sharedAddressSchema = z.object({
   ownGroup: groupSchema,
-  role: z.enum(["open", "holds", "shares"]),
+  state: z.enum(["open", "holds", "shares"]),
   summary: z.string(),
   seen: row,
   firstRows: z.array(row),
