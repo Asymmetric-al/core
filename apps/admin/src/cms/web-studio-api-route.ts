@@ -25,14 +25,14 @@ import type {
   WebStudioCaller,
   WebStudioCallerInput,
 } from "./auth/supabase-strategy";
-import { webStudioRefusalResponse } from "./auth/web-studio-refusal";
+import {
+  webStudioRefusalResponse,
+  webStudioUnavailableResponse,
+} from "./auth/web-studio-refusal";
 
 type RouteHandler<Args> = (request: Request, args: Args) => Promise<Response>;
 
 type ResolveCaller = (input: WebStudioCallerInput) => Promise<WebStudioCaller>;
-
-export const MEMBERSHIP_READ_FAILED_MESSAGE =
-  "Web Studio could not check your organization just now. Try again.";
 
 export function claimedCallsOnly<Args>(
   handler: RouteHandler<Args>,
@@ -57,10 +57,7 @@ export function claimedCallsOnly<Args>(
     }
 
     if (caller.kind === "unavailable") {
-      return Response.json(
-        { errors: [{ message: MEMBERSHIP_READ_FAILED_MESSAGE }] },
-        { status: 503, headers: { "cache-control": "no-store" } },
-      );
+      return webStudioUnavailableResponse();
     }
 
     return webStudioRefusalResponse(

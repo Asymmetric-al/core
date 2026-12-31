@@ -29,6 +29,7 @@ import {
   webStudioHeadsEndpoint,
   webStudioPagePublicationEndpoint,
   webStudioPublishEndpoint,
+  webStudioPublishResultEndpoint,
   webStudioWithdrawEndpoint,
 } from "./src/cms/publish-endpoints";
 import { webStudioSitesEndpoint } from "./src/cms/sites-endpoint";
@@ -132,6 +133,7 @@ export default buildConfig({
     webStudioMediaRegisterEndpoint,
     webStudioMediaRemoveEndpoint,
     webStudioPublishEndpoint,
+    webStudioPublishResultEndpoint,
     webStudioWithdrawEndpoint,
     webStudioHeadsEndpoint,
     webStudioPagePublicationEndpoint,

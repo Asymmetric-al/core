@@ -80,6 +80,7 @@ describe("Web Studio's mounted endpoints bind the real ports", () => {
       {
         names: [
           "webStudioPublishEndpoint",
+          "webStudioPublishResultEndpoint",
           "webStudioWithdrawEndpoint",
           "webStudioHeadsEndpoint",
           "webStudioPagePublicationEndpoint",
