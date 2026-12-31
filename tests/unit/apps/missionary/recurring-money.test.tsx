@@ -118,7 +118,7 @@ async function renderRecurring() {
     id: "partner",
     name: "Partner",
     initials: "P",
-    type: "Individual" as const,
+    type: "Person" as const,
     status: "Active" as const,
     total_given: null,
     last_gift_date: null,

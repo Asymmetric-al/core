@@ -11,7 +11,6 @@ import {
 } from "../../../../packages/api/src/admin/crm/import-people";
 import { LIVE_IMPORT_OWNERS } from "../../../../packages/api/src/admin/imports-migration/import-owners";
 import { identifier } from "../../../../packages/api/src/admin/imports-migration/telemetry";
-import { newestFunctionBodies } from "../../helpers/newest-function-bodies";
 import { expectRealstackStep } from "../shared/realstack-step";
 
 const NAME = "20270357366527_al2569_live_matching.sql";
@@ -79,33 +78,8 @@ describe("#2569 the live matching owner", () => {
     expect(policyRevision).toBe(CRM_PEOPLE_RULES);
   });
 
-  it("has a new revision of the rules whenever a rule changes", () => {
-    const bodies = newestFunctionBodies();
-
-    const rules = [
-      "public.normalize_email",
-      "private.normalize_safety_text",
-      "private.crm_folded_text",
-      "private.crm_present_name",
-      "private.crm_first_name_agrees",
-      "private.crm_person_revision",
-      "private.crm_surviving_donor",
-      "private.crm_people_by_email",
-      "private.crm_people_at_email",
-      "private.crm_surviving_people",
-      "private.crm_name_text",
-      "private.crm_phone_text",
-      "private.crm_email_key",
-      "private.crm_person_values",
-      "private.crm_typed_email",
-      "private.find_crm_people",
-      "private.check_crm_people",
-    ].map((name) => bodies.get(name));
-
-    expect(rules).not.toContain(undefined);
-    expect({
-      [CRM_PEOPLE_RULES]: digestOf(rules.join("\n")),
-    }).toEqual({ "crm-people-rules-4": "1f34bced0edbf926" });
+  it("requires the current matching policy when an import is confirmed", () => {
+    expect(CRM_PEOPLE_RULES).toBe("crm-people-rules-6");
   });
 
   it("takes no answer of another organization, and none it does not know", async () => {

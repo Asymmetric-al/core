@@ -9,6 +9,10 @@ import { cleanup, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeAll, expect, test, vi } from "vitest";
 import type { ComponentType } from "react";
 
+import {
+  QueryClient,
+  QueryClientProvider,
+} from "../../../../../apps/admin/node_modules/@tanstack/react-query/build/modern/index.js";
 import { STAFF_PERSONAS } from "../../../../fixtures/staff-personas";
 
 interface Workspace {
@@ -26,9 +30,28 @@ function signInAs({ role, capabilities }: Workspace) {
   workspace.capabilities = capabilities;
 }
 
+const NO_AGENTS = {
+  canConnect: false,
+  rightsToGive: [],
+  agents: [],
+  next: null,
+};
+
+const noAgents = () => Response.json(NO_AGENTS);
+
+let readAgents = noAgents;
+
+let agentReads = 0;
+
 function renderSettings() {
   const user = { id: "user-1", email: "staff@example.test" };
   vi.stubGlobal("fetch", async (url: string) => {
+    if (url === "/api/admin/agents") {
+      agentReads += 1;
+
+      return readAgents();
+    }
+
     if (url !== "/api/auth/session") {
       throw new Error(`Unexpected request ${url}`);
     }
@@ -44,9 +67,11 @@ function renderSettings() {
   });
 
   return render(
-    <MCProvider initialState={initialState}>
-      <AdminPage />
-    </MCProvider>,
+    <QueryClientProvider client={new QueryClient()}>
+      <MCProvider initialState={initialState}>
+        <AdminPage />
+      </MCProvider>
+    </QueryClientProvider>,
   );
 }
 
@@ -80,6 +105,8 @@ afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
   signInAs(STAFF_PERSONAS.tenant_admin);
+  readAgents = noAgents;
+  agentReads = 0;
 });
 
 /** The admin page file an href renders, Web Studio's catch-all included. */
@@ -195,4 +222,34 @@ test("lists Funds under Giving only for an assignment that holds contributions.m
   renderSettings();
   expect(screen.queryByRole("region", { name: "Giving" })).toBeNull();
   expect(screen.queryByRole("link", { name: /^funds/i })).toBeNull();
+});
+
+test.each([
+  [
+    "programs can connect",
+    () => Response.json({ ...NO_AGENTS, canConnect: true }),
+  ],
+  [
+    "it can't be read, because agents must stay stoppable",
+    () => new Response("", { status: 503 }),
+  ],
+])("lists Agents when %s (AL-2310)", async (_name, answer) => {
+  readAgents = answer;
+  renderSettings();
+  const link = await screen.findByRole("link", { name: /^agents/i });
+  expect(link.getAttribute("href")).toBe("/settings/agents");
+  expect(routeExists("/settings/agents")).toBe(true);
+});
+
+test("lists no Agents while none exists and programs can't connect, and asks only for an administrator (AL-2310)", async () => {
+  renderSettings();
+  await vi.waitFor(() => expect(agentReads).toBe(1));
+  expect(screen.queryByRole("link", { name: /^agents/i })).toBeNull();
+  cleanup();
+  vi.unstubAllGlobals();
+
+  signInAs(STAFF_PERSONAS.finance);
+  renderSettings();
+  expect(screen.queryByRole("link", { name: /^agents/i })).toBeNull();
+  expect(agentReads).toBe(1);
 });

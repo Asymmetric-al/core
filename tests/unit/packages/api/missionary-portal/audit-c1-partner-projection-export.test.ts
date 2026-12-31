@@ -35,6 +35,8 @@ const manifest = z
     record_types: z.object({
       donors: fieldPolicies,
       missionaries: fieldPolicies,
+      parties: fieldPolicies,
+      org_profiles: fieldPolicies,
     }),
   })
   .parse(
@@ -75,6 +77,32 @@ const MISSIONARY_POLICIES = Object.entries(
   sensitivity_category: entry.category,
 }));
 
+const PARTY_POLICIES = Object.entries(manifest.record_types.parties).map(
+  ([fieldKey, entry]) => ({
+    record_type: "parties",
+    field_key: fieldKey,
+    surface: "missionary",
+    tenant_id: null,
+    visible: entry.missionary.includes("v"),
+    editable: entry.missionary.includes("e"),
+    exportable: entry.missionary.includes("x"),
+    sensitivity_category: entry.category,
+  }),
+);
+
+const ORG_PROFILE_POLICIES = Object.entries(
+  manifest.record_types.org_profiles,
+).map(([fieldKey, entry]) => ({
+  record_type: "org_profiles",
+  field_key: fieldKey,
+  surface: "missionary",
+  tenant_id: null,
+  visible: entry.missionary.includes("v"),
+  editable: entry.missionary.includes("e"),
+  exportable: entry.missionary.includes("x"),
+  sensitivity_category: entry.category,
+}));
+
 const TENANT = "11111111-1111-4111-8111-111111111111";
 const WORKER = "22222222-2222-4222-8222-222222222222";
 const PROFILE = "33333333-3333-4333-8333-333333333333";
@@ -101,7 +129,12 @@ function createCappedClient(tables: Record<string, Row[]>) {
   const strict = strictTableClient(
     {
       ...tables,
-      field_policies: [...DONOR_POLICIES, ...MISSIONARY_POLICIES],
+      field_policies: [
+        ...DONOR_POLICIES,
+        ...MISSIONARY_POLICIES,
+        ...PARTY_POLICIES,
+        ...ORG_PROFILE_POLICIES,
+      ],
     },
     { cap: POSTGREST_MAX_ROWS },
   );
@@ -159,6 +192,7 @@ function createCappedClient(tables: Record<string, Row[]>) {
 
     if (
       name === "missionary_partners_with_gifts" ||
+      name === "missionary_partner_kinds" ||
       name === "missionary_removed_update_readers" ||
       name === "missionary_posted_gift_history"
     ) {
@@ -390,6 +424,8 @@ describe("Audit 2 H-2: missionary partner projection and CSV export respect mani
     const serialized = JSON.stringify(partner);
 
     for (const forbidden of [
+      "Grace Fellowship",
+      "Jordan",
       "CONFIDENTIAL_PASTORAL_CARE_NOTE",
       "SENSITIVE_SECURITY_TAG",
       "123 Secret Home Rd",
@@ -430,6 +466,8 @@ describe("Audit 2 H-2: missionary partner projection and CSV export respect mani
     for (const forbidden of [
       "Lapsed",
       "SENSITIVE_SECURITY_TAG",
+      "Grace Fellowship",
+      "Jordan",
       "CONFIDENTIAL_PASTORAL_CARE_NOTE",
       "+1-555-0100",
       "Toronto",
@@ -455,7 +493,7 @@ describe("Audit 2 H-2: missionary partner projection and CSV export respect mani
       id: "donor-1",
       name: "Ada Lovelace",
       initials: "AL",
-      type: "Individual",
+      type: "Person",
       status: "Active",
       total_given: 50_000,
       last_gift_date: "2026-07-01T00:00:00.000Z",

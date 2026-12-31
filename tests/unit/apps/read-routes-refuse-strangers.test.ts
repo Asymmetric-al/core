@@ -34,6 +34,10 @@ const HEALTH_CHECK = "/rest/v1/rpc/platform_health";
 
 const OPEN_TO_VISITORS = {
   "admin/app/(auth)/forgot-password/callback": { status: 307, reads: [] },
+  "admin/app/.well-known/oauth-authorization-server": {
+    status: 404,
+    reads: [],
+  },
   "admin/app/api/auth/demo-account": { status: 200, reads: [] },
   "admin/app/api/auth/session": { status: 200, reads: [] },
   "admin/app/api/health": { status: 200, reads: [] },
@@ -44,6 +48,7 @@ const OPEN_TO_VISITORS = {
   "admin/app/api/playwright-ready": { status: 200, reads: [] },
   "admin/app/auth/callback": { status: 307, reads: [] },
   "admin/app/auth/link/[selector]": { status: 200, reads: [] },
+  "admin/app/oauth/authorize": { status: 404, reads: [] },
   "donor/app/(auth)/forgot-password/callback": { status: 307, reads: [] },
   "donor/app/api/[...slug]": { status: 404, reads: [] },
   "donor/app/api/auth/demo-account": { status: 200, reads: [] },
@@ -242,6 +247,7 @@ describe("AL-3552: every GET and HEAD route handler of a product app refuses a s
 
     const files = globSync("apps/*/app/**/route.{ts,tsx,js,jsx}", {
       cwd: root,
+      dot: true,
       ignore: ["**/node_modules/**"],
     });
 

@@ -74,6 +74,7 @@ const sweep = (
 ) => sweepAgedPendingContributionRefunds(input, store);
 
 const dispatchRecoveryScan = createDispatchRecoveryScan({
+  trimCredentials: async () => 0,
   requestSweeps: async () => ({ requested: 0, failed: 0 }),
   requireClient: state.client,
   scan: state.scan,

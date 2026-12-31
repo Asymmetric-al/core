@@ -24,6 +24,11 @@ const REFUSALS = {
     description: "Too many tries for this connection. Try again later.",
     status: 429,
   },
+  paused: {
+    error: "temporarily_unavailable",
+    description: "This connection can't be used right now. Try again later.",
+    status: 503,
+  },
   off: {
     error: "temporarily_unavailable",
     description: "Agent connections are switched off. Try again later.",
@@ -62,7 +67,7 @@ export function refusalResponse(kind: "credential" | "right"): Response {
 }
 
 export function pauseResponse(
-  kind: "later" | "off",
+  kind: "later" | "paused" | "off",
   retryAfterSeconds: number,
 ): Response {
   return errorAnswer(REFUSALS[kind], {

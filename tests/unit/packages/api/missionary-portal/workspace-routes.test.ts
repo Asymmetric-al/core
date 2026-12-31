@@ -140,6 +140,7 @@ const WORKER_RPCS = new Set([
   "missionary_task_counts",
   "missionary_task_command",
   "missionary_removed_update_readers",
+  "missionary_partner_kinds",
   "set_partner_update_access",
   "missionary_supporter_requests",
   "update_missionary_partner",
@@ -190,6 +191,8 @@ function fieldPolicyQuery(filters: URLSearchParams) {
         "has_active_pledge",
       ],
     ],
+    ["parties", ["party_kind"]],
+    ["org_profiles", ["org_type", "legal_name"]],
   ]);
 
   const record = filters.get("record_type");
@@ -493,7 +496,10 @@ beforeEach(() => {
       return query(answer === null ? null : true, null, true);
     }
 
-    if (fn === "missionary_removed_update_readers") {
+    if (
+      fn === "missionary_removed_update_readers" ||
+      fn === "missionary_partner_kinds"
+    ) {
       return query([]);
     }
 
@@ -664,7 +670,7 @@ const ROUTES: [string, () => Promise<Response>][] = [
   ],
   [
     "partner edit",
-    () => patchDonor(request("PATCH", "/x", { spouse: "Sam" }), params),
+    () => patchDonor(request("PATCH", "/x", { location: "Paris" }), params),
   ],
   [
     "partner removed from updates",
@@ -1088,14 +1094,12 @@ describe("AL-2678 WP5 rest part C: the workspace routes", () => {
     preferred_contact: "text",
     location: "",
     website: "",
-    organization: "",
-    spouse: "",
     birthday: "",
     anniversary: "",
   };
 
   it.each([
-    ["spouse", { spouse: " Sam " }, { spouse: "Sam" }],
+    ["location", { location: " Paris " }, { location: "Paris" }],
     [
       "fields",
       PARTNER_FIELDS,
@@ -1107,8 +1111,6 @@ describe("AL-2678 WP5 rest part C: the workspace routes", () => {
         preferred_contact: "text",
         location: null,
         website: null,
-        organization: null,
-        spouse: null,
         birthday: null,
         anniversary: null,
       },
@@ -1135,6 +1137,8 @@ describe("AL-2678 WP5 rest part C: the workspace routes", () => {
 
   it.each([
     ["type", { type: "Church" }, "type"],
+    ["organization", { organization: "Legacy" }, "organization"],
+    ["spouse", { spouse: "Sam" }, "spouse"],
     ["status", { status: "At Risk" }, "status"],
     ["frequency", { frequency: "Quarterly" }, "frequency"],
     ["title", { title: "Pastor" }, "title"],
@@ -1182,7 +1186,7 @@ describe("AL-2678 WP5 rest part C: the workspace routes", () => {
     answer = null;
 
     const response = await patchDonor(
-      request("PATCH", "/x", { spouse: "Sam" }),
+      request("PATCH", "/x", { location: "Paris" }),
       params,
     );
 

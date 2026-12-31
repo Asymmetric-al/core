@@ -16,8 +16,6 @@ describe("apps/missionary/app/donors/edit-donor-form-model", () => {
       preferred_contact: null,
       location: "",
       website: "",
-      organization: "",
-      spouse: "",
       birthday: "",
       anniversary: "",
     });
@@ -61,8 +59,6 @@ describe("apps/missionary/app/donors/edit-donor-form-model", () => {
       preferred_contact: "text",
       location: "Denver, CO",
       website: "https://example.com",
-      organization: "Example Org",
-      spouse: "Bob",
       birthday: "1985-04-12",
       anniversary: "2010-06-01",
     });
@@ -87,7 +83,7 @@ describe("apps/missionary/app/donors/edit-donor-form-model", () => {
 
     const parsed = editDonorSchema.safeParse({
       ...values,
-      organization: "Met",
+      location: "Met",
     });
 
     expect(parsed.success && parsed.data.preferred_contact).toBeNull();

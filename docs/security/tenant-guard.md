@@ -490,14 +490,38 @@ Outside this exception, a package that adds a human entry point, a worker entry 
 
 ## Party kinds and relationships (AL-570)
 
-The [party model and facts](party-spine.md) add no command or wrapper.
+The [party model and facts](party-spine.md) use the human command lane.
 `households`, `household_members`, `org_profiles` and `org_contacts` have forced
 RLS. The only application grant on them is SELECT for `authenticated` with
 `authz.current_tenant_id()` and `authz.staff_read()`, as on `parties`.
-Each has `tenant_guard_isolation` and no grant to the guard. Existing table
-readers of `parties` can read its kind and source. Only the owner writes
-those columns. Removing the old `service_role` DELETE on parties also
-prevents deleting a documented kind.
+Each has `tenant_guard_isolation`. Existing readers of `parties` can read its
+kind and source. The guard can insert the tenant, display name, kind and source
+and update kind and source. The kind trigger still enforces permanence. The old
+`service_role` DELETE grant on parties was removed to protect documented kinds.
+`tenant_guard` may execute [`authz.staff_party_name(text, text, text)`](function-execute-grants/al-2278-party-lifecycle.md).
+
+Staff with `admin.crm.manage` use the following commands through the matching
+`public` invoker wrappers. Each entry checks the capability and locks the live
+assignment. Only `authenticated` can call either entry or wrapper.
+
+- `create_crm_household`, `update_crm_household`, `add_crm_household_member` and
+  `end_crm_household_member` use the [household grants](function-execute-grants/al-570-household-commands.md).
+- `create_crm_organization`, `update_crm_organization`, `add_crm_organization_contact`,
+  `end_crm_organization_contact` and `set_crm_party_kind` use the
+  [organization grants](function-execute-grants/al-570-organization-commands.md).
+
+The two invoker cores `tenant_guard.create_household` and
+`tenant_guard.create_organization` accept cleaned values, the caller's actor
+and surface, and a stable identity. Only the owner and guard can run them.
+They share the receipt namespace with `create_person`. The guard can read
+and insert the required columns of profiles and relationships, update profile
+fields and end relationships. It cannot change keys, delete or truncate.
+Existing donor rights cover `name`, `organization` and `type`. The entered-tenant check in
+`private.insert_crm_organization_donor` keeps the email insert private. The entered-tenant
+definer `private.donor_organization_evidence` returns only the normalized creation-time
+organization word (or NULL) from the sealed import row or unexcluded donor type so the guard
+needs no table privileges on `private.import_rows`, `private.import_bindings` or
+`private.party_kind_donor_exclusions`.
 
 - `parties_guard_party_kind` calls `private.guard_party_kind` before an update.
   The three-column unique key makes a kind change conflict with concurrent
@@ -507,7 +531,8 @@ prevents deleting a documented kind.
   `private.record_donor_party_kind` on insert and on a change of party or donor
   type, recording later type or party changes in
   `private.party_kind_donor_exclusions` (forced RLS, deny-by-default, owner
-  access only) so `private.fill_party_kinds` ignores them.
+  access only) so `private.fill_party_kinds` and
+  `private.donor_organization_evidence` ignore them.
 - `import_bindings_record_party_kind` calls `private.record_import_party_kind`
   before inserting a donor binding. It and `private.fill_party_kinds` use
   `private.import_donor_type` to verify the sealed row against the donor and
@@ -520,6 +545,20 @@ prevents deleting a documented kind.
   contact references. Editing a profile also marks it used.
 
 See [the private functions and their grants](function-execute-grants/al-570-party-kinds.md).
+
+## Stored relationships (AL-607)
+
+The guard has SELECT on `public.crm_relationship_types` and SELECT and INSERT
+on `public.crm_relationships`. It can update only `relationship_role`,
+`is_primary`, `ended_at` and `updated_at`. Both tables force RLS and use
+`tenant_guard_isolation`.
+
+The guard has EXECUTE on `tenant_guard.add_crm_relationship`,
+`tenant_guard.end_crm_relationship` and `tenant_guard.change_crm_relationship_role`,
+and on `private.crm_derived_relationship_kinds`, `private.crm_relationship_problem`,
+`private.lock_crm_relationship` and `private.audit_crm_relationship`.
+The [function grants](function-execute-grants/al-607-stored-relationships.md)
+list the signatures. These are internal functions. No staff command calls them yet.
 
 ## Paths that must use the guard later
 

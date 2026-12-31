@@ -217,6 +217,7 @@ const UNREACHED_BY_REASON: [string, string[]][] = [
       "authz.ministry_update_asset_ids(text, jsonb)",
       "authz.search_matches(text, text, text)",
       "authz.search_term(text)",
+      "authz.staff_party_name(text, text, text)",
       "public.worker_public_display_name(text, text, text)",
     ],
   ],
