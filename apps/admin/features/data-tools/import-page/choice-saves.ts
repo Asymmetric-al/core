@@ -20,7 +20,6 @@ import { useImportChange } from "./use-import-change";
 
 import {
   isUnknownOutcome,
-  UNKNOWN_CHANGE,
   UnknownOutcomeError,
 } from "@/features/mission-control/route-answer";
 import { runDetached } from "@/lib/detached";
@@ -380,7 +379,7 @@ export function useChoiceSaves({
       const isRepeatAfterAColleague = answer.revision > expectedRevision + 1;
 
       if (isRepeatAfterAColleague) {
-        throw new UnknownOutcomeError(UNKNOWN_CHANGE);
+        throw new UnknownOutcomeError();
       }
 
       revision = answer.revision;
