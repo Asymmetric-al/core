@@ -747,11 +747,35 @@ class SupportApiStub {
     return this.conversations.find((row) => row.id === id);
   }
 
+  private unassigned() {
+    const waiting = this.conversations.filter(
+      ({ status }) => status !== "resolved",
+    );
+
+    const having = (wanted: string) =>
+      waiting.filter(({ status }) => status === wanted).length;
+
+    return {
+      conversations: waiting,
+      total: waiting.length,
+      byStatus: {
+        open: having("open"),
+        pending: having("pending"),
+        snoozed: having("snoozed"),
+      },
+      nextCursor: null,
+    };
+  }
+
   private read(path: string) {
     const access = {
       agentId: this.agents.find(({ id }) => id === ADMIN_USER_ID)?.id ?? null,
       canManageAll: true,
     };
+
+    if (path === "conversations/unassigned") {
+      return this.unassigned();
+    }
 
     const conversation = /^conversations\/([^/]+)$/.exec(path);
     const conversationId = conversation?.[1];
@@ -812,6 +836,14 @@ class SupportApiStub {
 
       case "inboxes": {
         return { inboxes: [] };
+      }
+
+      case "inboxes/cover": {
+        return {
+          inboxes: [],
+          agents: this.agents.map(({ id }) => id),
+          staff: [],
+        };
       }
 
       case "inbox-settings": {

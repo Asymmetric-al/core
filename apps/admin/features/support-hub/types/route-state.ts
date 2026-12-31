@@ -14,6 +14,7 @@ export interface SupportInboxRouteState {
   view: SupportInboxView;
   layout: SupportInboxLayout;
   status: SupportConversationStatus | "all";
+  inboxId: string;
   q: string;
   /** Comma-separated label slugs in the URL; array in memory. */
   labelSlugs: string[];
@@ -29,6 +30,7 @@ export const DEFAULT_SUPPORT_INBOX_ROUTE_STATE: SupportInboxRouteState = {
   view: "all",
   layout: "board",
   status: "all",
+  inboxId: "",
   q: "",
   labelSlugs: [],
   assignee: "",

@@ -20,6 +20,7 @@ export {
   filterFn_arrHas,
   filterFn_arrIncludesSome,
   filterFn_includesString,
+  functionalUpdate,
   Subscribe,
   useTable,
 } from "@tanstack/react-table";

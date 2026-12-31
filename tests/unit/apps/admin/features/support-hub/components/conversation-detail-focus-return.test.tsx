@@ -33,6 +33,11 @@ function renderInbox(inbox: React.ReactElement) {
   }
 
   client.setQueryData(keys.agents, []);
+  client.setQueryData(keys.inboxCover, {
+    inboxes: [],
+    agents: [],
+    staff: null,
+  });
   client.setQueryData(keys.inboxSettings, []);
   client.setQueryData(keys.conversations, { conversations });
   client.setQueryData(keys.labels, []);

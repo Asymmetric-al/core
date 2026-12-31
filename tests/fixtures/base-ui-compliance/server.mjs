@@ -284,7 +284,7 @@ await build({
           workspaceFile?.match(
             /\/((ConversationAssigneeMenu|ReportFilters|ReportScopeSelect)\.tsx|use-report-scope\.ts)$/,
           ) &&
-          /\/(use-support-agents|use-support-mutations|use-support-inbox-settings|use-support-labels|current-agent|report-state)$/.test(
+          /\/(use-assignable-support-agents|use-support-agents|use-support-mutations|use-support-inbox-settings|use-support-labels|current-agent|report-state)$/.test(
             source,
           )
         ) {

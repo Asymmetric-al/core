@@ -15234,6 +15234,7 @@ export type Database = {
       publish_intents: {
         Row: {
           assignment_id: string;
+          branch_digest: string | null;
           created_at: string;
           expected_nav_head_revision: number | null;
           expected_page_head_revision: number | null;
@@ -15269,6 +15270,7 @@ export type Database = {
         ComputedFields: never;
         Insert: {
           assignment_id: string;
+          branch_digest?: string | null;
           created_at?: string;
           expected_nav_head_revision?: number | null;
           expected_page_head_revision?: number | null;
@@ -15303,6 +15305,7 @@ export type Database = {
         };
         Update: {
           assignment_id?: string;
+          branch_digest?: string | null;
           created_at?: string;
           expected_nav_head_revision?: number | null;
           expected_page_head_revision?: number | null;
@@ -17071,6 +17074,7 @@ export type Database = {
           intent_id: string;
           locale: string;
           ministry_assignment_id: string | null;
+          moved_from_release_id: string | null;
           path: string | null;
           published_at: string;
           published_by: string;
@@ -17098,6 +17102,7 @@ export type Database = {
           intent_id: string;
           locale?: string;
           ministry_assignment_id?: string | null;
+          moved_from_release_id?: string | null;
           path?: string | null;
           published_at?: string;
           published_by: string;
@@ -17124,6 +17129,7 @@ export type Database = {
           intent_id?: string;
           locale?: string;
           ministry_assignment_id?: string | null;
+          moved_from_release_id?: string | null;
           path?: string | null;
           published_at?: string;
           published_by?: string;
@@ -17157,6 +17163,13 @@ export type Database = {
             columns: ["tenant_id", "ministry_assignment_id"];
             isOneToOne: false;
             referencedRelation: "missionaries";
+            referencedColumns: ["tenant_id", "id"];
+          },
+          {
+            foreignKeyName: "site_releases_move_source_fk";
+            columns: ["tenant_id", "moved_from_release_id"];
+            isOneToOne: false;
+            referencedRelation: "site_releases";
             referencedColumns: ["tenant_id", "id"];
           },
           {
@@ -18385,19 +18398,22 @@ export type Database = {
           contact_ref: Json | null;
           created_at: string;
           escalated_at: string | null;
-          external_contact_email: string;
+          external_contact_email: string | null;
           external_contact_name: string | null;
-          first_message_at: string;
+          first_message_at: string | null;
           first_responded_at: string | null;
           first_response_due_at: string | null;
           id: string;
           inbox_id: string;
           last_customer_message_at: string | null;
-          last_message_at: string;
-          last_message_direction: string;
+          last_message_at: string | null;
+          last_message_direction: string | null;
           message_count: number;
           next_response_due_at: string | null;
           priority: string;
+          request_callback: string | null;
+          request_received_at: string | null;
+          request_received_on: string | null;
           resolved_at: string | null;
           sla_policy_id: string | null;
           snoozed_until: string | null;
@@ -18416,19 +18432,22 @@ export type Database = {
           contact_ref?: Json | null;
           created_at?: string;
           escalated_at?: string | null;
-          external_contact_email: string;
+          external_contact_email?: string | null;
           external_contact_name?: string | null;
-          first_message_at?: string;
+          first_message_at?: string | null;
           first_responded_at?: string | null;
           first_response_due_at?: string | null;
           id: string;
           inbox_id: string;
           last_customer_message_at?: string | null;
-          last_message_at?: string;
-          last_message_direction?: string;
+          last_message_at?: string | null;
+          last_message_direction?: string | null;
           message_count?: number;
           next_response_due_at?: string | null;
           priority?: string;
+          request_callback?: string | null;
+          request_received_at?: string | null;
+          request_received_on?: string | null;
           resolved_at?: string | null;
           sla_policy_id?: string | null;
           snoozed_until?: string | null;
@@ -18446,19 +18465,22 @@ export type Database = {
           contact_ref?: Json | null;
           created_at?: string;
           escalated_at?: string | null;
-          external_contact_email?: string;
+          external_contact_email?: string | null;
           external_contact_name?: string | null;
-          first_message_at?: string;
+          first_message_at?: string | null;
           first_responded_at?: string | null;
           first_response_due_at?: string | null;
           id?: string;
           inbox_id?: string;
           last_customer_message_at?: string | null;
-          last_message_at?: string;
-          last_message_direction?: string;
+          last_message_at?: string | null;
+          last_message_direction?: string | null;
           message_count?: number;
           next_response_due_at?: string | null;
           priority?: string;
+          request_callback?: string | null;
+          request_received_at?: string | null;
+          request_received_on?: string | null;
           resolved_at?: string | null;
           sla_policy_id?: string | null;
           snoozed_until?: string | null;
@@ -18711,10 +18733,10 @@ export type Database = {
           channel: string;
           created_at: string;
           description: string | null;
-          from_address: string;
-          from_name: string;
+          from_address: string | null;
+          from_name: string | null;
           id: string;
-          inbound_address: string;
+          inbound_address: string | null;
           is_default: boolean;
           name: string;
           reply_to_address: string | null;
@@ -18726,10 +18748,10 @@ export type Database = {
           channel?: string;
           created_at?: string;
           description?: string | null;
-          from_address: string;
-          from_name: string;
+          from_address?: string | null;
+          from_name?: string | null;
           id: string;
-          inbound_address: string;
+          inbound_address?: string | null;
           is_default?: boolean;
           name: string;
           reply_to_address?: string | null;
@@ -18740,10 +18762,10 @@ export type Database = {
           channel?: string;
           created_at?: string;
           description?: string | null;
-          from_address?: string;
-          from_name?: string;
+          from_address?: string | null;
+          from_name?: string | null;
           id?: string;
-          inbound_address?: string;
+          inbound_address?: string | null;
           is_default?: boolean;
           name?: string;
           reply_to_address?: string | null;
@@ -20781,6 +20803,17 @@ export type Database = {
         Args: { p_session_id: string | null; p_tenant_id: string };
         Returns: Json;
       };
+      assign_support_conversation: {
+        Args: {
+          p_assignee_agent_id: string | null;
+          p_conversation_id: string | null;
+          p_expected_agent_id: string | null;
+          p_reason: string | null;
+          p_request_id: string | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
       atomic_add_post_comment: {
         Args: {
           p_content: string | null;
@@ -22101,6 +22134,15 @@ export type Database = {
       };
       create_site: {
         Args: { p_name: string | null; p_tenant_id: string };
+        Returns: Json;
+      };
+      create_support_inbox: {
+        Args: {
+          p_name: string | null;
+          p_request_id: string | null;
+          p_tenant_id: string;
+          p_user_ids: string[] | null;
+        };
         Returns: Json;
       };
       create_worker:
@@ -26514,6 +26556,7 @@ export type Database = {
         };
         Returns: Json;
       };
+      read_support_cover: { Args: { p_tenant_id: string }; Returns: Json };
       read_tenant_domain_onboarding: {
         Args: { p_tenant_id: string };
         Returns: Json;
@@ -26920,6 +26963,21 @@ export type Database = {
           p_user_id: string | null;
         };
         Returns: boolean;
+      };
+      record_support_request: {
+        Args: {
+          p_callback?: string | null;
+          p_channel: string | null;
+          p_details: string | null;
+          p_inbox_id: string | null;
+          p_person_name?: string | null;
+          p_received_at?: string | null;
+          p_received_on?: string | null;
+          p_request_id: string | null;
+          p_tenant_id: string;
+          p_title: string | null;
+        };
+        Returns: Json;
       };
       record_tenant_email_provider_facts: {
         Args: {
@@ -27587,6 +27645,17 @@ export type Database = {
           p_note: string | null;
           p_review_id: string | null;
           p_saw_take_over: boolean | null;
+        };
+        Returns: Json;
+      };
+      review_site_page_branch: {
+        Args: {
+          p_offset?: number | null;
+          p_page_doc_id: string | null;
+          p_path: string | null;
+          p_search?: string | null;
+          p_site_id: string | null;
+          p_tenant_id: string;
         };
         Returns: Json;
       };
@@ -28359,6 +28428,25 @@ export type Database = {
       set_starting_guide_invitation_hidden: {
         Args: { p_hidden: boolean | null; p_tenant_id: string };
         Returns: boolean;
+      };
+      set_support_agent: {
+        Args: {
+          p_active: boolean | null;
+          p_request_id: string | null;
+          p_tenant_id: string;
+          p_user_id: string | null;
+        };
+        Returns: Json;
+      };
+      set_support_inbox_cover: {
+        Args: {
+          p_expected_user_ids: string[] | null;
+          p_inbox_id: string | null;
+          p_request_id: string | null;
+          p_tenant_id: string;
+          p_user_ids: string[] | null;
+        };
+        Returns: Json;
       };
       set_tenant_status: {
         Args: {
@@ -29679,6 +29767,28 @@ export type Database = {
         Args: Record<PropertyKey, never>;
         Returns: number;
       };
+      unassigned_support_conversations: {
+        Args: {
+          p_after_id: string | null;
+          p_after_updated_at: string | null;
+          p_inbox_id: string | null;
+          p_label_slugs: string[] | null;
+          p_limit: number | null;
+          p_status: string | null;
+          p_tenant_id: string;
+          p_term: string | null;
+        };
+        Returns: {
+          conversation_labels: Database["public"]["Tables"]["support_conversation_labels"]["Row"][];
+          conversations: Database["public"]["Tables"]["support_conversations"]["Row"][];
+          labels: Database["public"]["Tables"]["support_labels"]["Row"][];
+          open_total: number;
+          pending_total: number;
+          snoozed_total: number;
+          teams: Database["public"]["Tables"]["support_teams"]["Row"][];
+          total: number;
+        }[];
+      };
       unreviewed_worker_security_levels: {
         Args: Record<PropertyKey, never>;
         Returns: {
@@ -29978,6 +30088,16 @@ export type Database = {
         Returns: {
           fund_id: string;
         }[];
+      };
+      web_studio_page_links: {
+        Args: {
+          p_page_doc_id?: string | null;
+          p_parent_page_id?: string | null;
+          p_paths: string[] | null;
+          p_site_id: string | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
       };
       web_studio_publish_hold: {
         Args: {

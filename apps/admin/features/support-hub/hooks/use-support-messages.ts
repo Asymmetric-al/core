@@ -17,6 +17,7 @@ import type { SupportMessage } from "@asym/database/hooks";
 
 interface UseSupportMessagesOptions {
   messageCount?: number;
+  refresh?: boolean;
   /** When true, drops private rows (`isPrivate`, such as internal notes). */
   excludePrivate?: boolean;
 }
@@ -54,7 +55,7 @@ export function useSupportMessages(
     ...supportApiQueryDefaults,
     ...supportInboxRefresh,
     refetchInterval: (messages) =>
-      messages.state.status === "error"
+      options.refresh || messages.state.status === "error"
         ? supportInboxRefresh.refetchInterval(messages)
         : false,
   });

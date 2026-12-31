@@ -888,6 +888,7 @@ function ConversationViews() {
         assign.mutate({
           conversationId: conversation.id,
           assigneeAgentId: null,
+          expectedAssigneeAgentId: null,
           reason: "round_robin",
         })
       }
@@ -916,6 +917,7 @@ function ListWithClosableConversation({ open }: { open: boolean }) {
           assign.mutate({
             conversationId: conversation.id,
             assigneeAgentId: null,
+            expectedAssigneeAgentId: null,
             reason: "round_robin",
           })
         }

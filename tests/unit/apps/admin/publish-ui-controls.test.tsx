@@ -541,6 +541,79 @@ describe("Web Studio publish recovery", () => {
     },
   );
 
+  it.each(["pending", "unreachable"])(
+    "shows the publishing wait and reuses the confirmation while the result is %s",
+    async (state) => {
+      const message =
+        "Somebody else is publishing on this website or changing a worker's record. Nothing was published. Try again.";
+
+      const { button } = await start();
+      fetchMock.mockImplementation(async (url) => {
+        if (z.string().parse(url).endsWith("/publish-result")) {
+          if (state === "unreachable") {
+            throw new TypeError("offline");
+          }
+
+          return Response.json({ status: "pending" });
+        }
+
+        return Response.json({ error: message }, { status: 503 });
+      });
+
+      fireEvent.click(button);
+      await tick(5500);
+      expect(screen.getByText(message)).toBeTruthy();
+      expect(screen.queryByText(/check your connection/i)).toBeNull();
+      const first = fetchMock.mock.calls[0]?.[1]?.body;
+      fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+      await tick(5500);
+
+      const posts = fetchMock.mock.calls.filter(([url]) =>
+        z.string().parse(url).endsWith("/publish"),
+      );
+
+      expect(posts).toHaveLength(8);
+      expect(posts.every(([, init]) => init?.body === first)).toBe(true);
+    },
+  );
+
+  it.each(["succeeded", "lost"])(
+    "does not keep an earlier 503 wait message when a later retry %s and result lookup fails",
+    async (retryOutcome) => {
+      const waitMessage =
+        "Somebody else is publishing on this website or changing a worker's record. Nothing was published. Try again.";
+
+      const { button } = await start();
+      let publishCalls = 0;
+
+      fetchMock.mockImplementation(async (url) => {
+        if (z.string().parse(url).endsWith("/publish-result")) {
+          throw new TypeError("offline");
+        }
+
+        publishCalls += 1;
+
+        if (publishCalls === 1) {
+          return Response.json({ error: waitMessage }, { status: 503 });
+        }
+
+        if (retryOutcome === "succeeded") {
+          return Response.json(success);
+        }
+
+        throw new TypeError("offline");
+      });
+
+      fireEvent.click(button);
+      await tick(5500);
+      expect(publishCalls).toBe(retryOutcome === "succeeded" ? 2 : 4);
+      expect(
+        screen.getByText(/couldn't confirm whether this was published/i),
+      ).toBeTruthy();
+      expect(screen.queryByText(waitMessage)).toBeNull();
+    },
+  );
+
   it("keeps a lost answer across reload, reads it only for this publisher and tells them when it was replaced", async () => {
     const { button, unmount } = await start();
     fetchMock.mockRejectedValue(new TypeError("offline"));
@@ -1983,7 +2056,20 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
 
     expect(within(dialog).queryByText(/newer version/i)).toBeNull();
 
-    rerender(controls(RELEASE_N1, 2));
+    const moved = "79999999-9999-4999-8999-999999999999";
+    fetchMock.mockResolvedValueOnce(
+      jsonResponse({ status: "not_withdrawn", movedToReleaseId: moved }, 200),
+    );
+    await act(async () => rerender(controls(moved, 2)));
+    expect(within(dialog).queryByText(/newer version/i)).toBeNull();
+    expect(fetchMock.mock.calls[0]?.[0]).toBe(
+      "/web-studio/api/web-studio/publish-result",
+    );
+    expect(fetchMock.mock.calls[0]?.[1]?.body).toContain(RELEASE_N);
+    fetchMock.mockResolvedValueOnce(
+      jsonResponse({ status: "not_withdrawn" }, 200),
+    );
+    rerender(controls(RELEASE_N1, 3));
     await expect(
       within(dialog).findByText(/newer version went live/i),
     ).resolves.toBeTruthy();
@@ -2000,10 +2086,10 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
       within(dialog).getByRole("button", { name: "Withdraw now" }),
     );
     await expect(within(dialog).findByText(refusal)).resolves.toBeTruthy();
-    expect(fetchMock).toHaveBeenCalledOnce();
-    const firstCall = fetchMock.mock.calls[0];
-    assert.isDefined(firstCall);
-    const [, init] = firstCall;
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    const withdrawal = fetchMock.mock.calls[2];
+    assert.isDefined(withdrawal);
+    const [, init] = withdrawal;
     expect(JSON.parse(z.string().parse(init?.body))).toMatchObject({
       expectedReleaseId: RELEASE_N,
     });

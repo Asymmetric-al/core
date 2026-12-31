@@ -149,11 +149,34 @@ export async function fulfilSitePublish(
   );
 
   if (rpcError) {
+    if (rpcError.code === "55P03") {
+      throw new ApiHttpError(
+        503,
+        "Somebody else is publishing on this website or changing a worker's record. Nothing was published. Try again.",
+      );
+    }
+
+    if (
+      rpcError.hint === "branch_changed" ||
+      rpcError.hint === "branch_blocked" ||
+      rpcError.hint === "page_parent_required"
+    ) {
+      throw new ApiHttpError(
+        rpcError.hint === "branch_changed" ? 409 : 400,
+        rpcError.message,
+        undefined,
+        rpcError.hint,
+      );
+    }
+
     if (rpcError.code === "23505" && rpcError.hint === "address_reserved") {
       throw new ApiHttpError(409, rpcError.message, undefined, rpcError.hint);
     }
 
-    if (rpcError.code === "40001" && rpcError.hint === "head_cas_conflict") {
+    if (
+      (rpcError.code === "40001" && rpcError.hint === "head_cas_conflict") ||
+      (rpcError.code === "22023" && rpcError.hint === "invalid_page_path")
+    ) {
       throw new ApiHttpError(
         409,
         "Publish conflict",

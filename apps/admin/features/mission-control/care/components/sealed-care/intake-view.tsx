@@ -106,6 +106,49 @@ function IntakeActions({ intake }: { intake: SealedCareIntake }) {
   );
 }
 
+function intakeSender({
+  sender_name: name,
+  sender_email: email,
+}: SealedCareIntake) {
+  if (!email) {
+    return name ?? "somebody who gave no name";
+  }
+
+  return name ? `${name} (${email})` : email;
+}
+
+function RequestFacts({
+  request,
+}: {
+  request: NonNullable<SealedCareIntake["request"]>;
+}) {
+  const { formatDate, formatDateTime } = useLocaleFormat();
+
+  const how =
+    request.channel === "phone" ? "Asked by phone" : "Asked in person";
+
+  let when = "";
+
+  if (request.received_at) {
+    when = ` on ${formatDateTime(request.received_at, { dateStyle: "medium", timeStyle: "short" })}`;
+  } else if (request.received_on) {
+    when = ` on ${formatDate(request.received_on, { dateStyle: "medium" })}`;
+  }
+
+  return (
+    <>
+      <p className="text-muted-foreground wrap-anywhere">
+        {how}
+        {when} · Recorded in Support Hub on{" "}
+        {formatDateTime(request.recorded_at, { dateStyle: "medium" })}
+      </p>
+      <p className="wrap-anywhere">
+        How to reach them: {request.callback ?? "not recorded"}
+      </p>
+    </>
+  );
+}
+
 function IntakeFacts({ intake }: { intake: SealedCareIntake }) {
   const { formatDateTime } = useLocaleFormat();
 
@@ -123,11 +166,7 @@ function IntakeFacts({ intake }: { intake: SealedCareIntake }) {
         ) : null}
       </p>
       <p className="text-muted-foreground wrap-anywhere">
-        From{" "}
-        {intake.sender_name
-          ? `${intake.sender_name} (${intake.sender_email})`
-          : intake.sender_email}{" "}
-        ·{" "}
+        From {intakeSender(intake)} ·{" "}
         {intake.source === "email"
           ? `Received on ${date(intake.transferred_at)}`
           : `Handed over by ${intake.transferred_by_name} on ${date(intake.transferred_at)}`}
@@ -138,6 +177,7 @@ function IntakeFacts({ intake }: { intake: SealedCareIntake }) {
           Member Care.
         </p>
       ) : null}
+      {intake.request ? <RequestFacts request={intake.request} /> : null}
       {intake.case ? (
         <p className="text-muted-foreground wrap-anywhere">
           Part of the sealed case{" "}

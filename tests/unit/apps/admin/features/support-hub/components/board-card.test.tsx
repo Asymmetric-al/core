@@ -73,6 +73,37 @@ describe("BoardCard a11y", () => {
     expect(button.getAttribute("aria-current")).toBe("false");
   });
 
+  it.each([
+    ["Reminder: Tomorrow, 8:00", new Date(2026, 3, 16, 8)],
+    ["Reminder passed: Mon, Apr 13, 8:00", new Date(2026, 3, 13, 8)],
+  ])(
+    "shows a snoozed conversation’s reminder on the card and in its name (%s)",
+    (said, time) => {
+      render(
+        <BoardCard
+          conversation={{
+            ...BASE_CONVERSATION,
+            status: "snoozed",
+            snoozedUntil: time.toISOString(),
+          }}
+          isSelected={false}
+          isDragging={false}
+          nowIso={new Date(2026, 3, 15, 12).toISOString()}
+          onSelect={() => undefined}
+          dragHandleProps={DRAG_PROPS}
+        />,
+      );
+
+      const reminder = screen.getByText((text) => text.startsWith(said));
+
+      expect(
+        screen
+          .getByRole("button", { name: /^Receipt question/ })
+          .getAttribute("aria-label"),
+      ).toContain(`status snoozed, ${reminder.textContent}, unassigned`);
+    },
+  );
+
   it("keeps assignment in the conversation name without naming a generic decorative marker", () => {
     const { container } = render(
       <BoardCard

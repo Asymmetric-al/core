@@ -19,6 +19,7 @@ import {
   SubjectCell,
   WaitingTimeCell,
 } from "./cells";
+import { contactLabel, lastActivityAt } from "../../lib/conversation-origin";
 
 import type { SupportConversation } from "../../types";
 
@@ -59,8 +60,7 @@ export function createSupportConversationColumns(
 ): DataGridColumnDef<SupportConversation>[] {
   return [
     createDataGridSelectionColumn<SupportConversation>({
-      getRowLabel: (row) =>
-        `${row.subject} from ${row.externalContactName ?? row.externalContactEmail}`,
+      getRowLabel: (row) => `${row.subject} from ${contactLabel(row)}`,
     }),
     {
       accessorKey: "subject",
@@ -74,7 +74,7 @@ export function createSupportConversationColumns(
     },
     {
       id: "donor",
-      accessorFn: (row) => row.externalContactName ?? row.externalContactEmail,
+      accessorFn: contactLabel,
       header: ({ column }) => <DataGridColumnHeader column={column} />,
       cell: ({ row }) => <DonorCell row={row.original} />,
       size: 170,
@@ -132,12 +132,13 @@ export function createSupportConversationColumns(
       meta: { headerTitle: "Labels" },
     },
     {
-      accessorKey: "lastMessageAt",
+      id: "lastMessageAt",
+      accessorFn: lastActivityAt,
       header: ({ column }) => (
         <DataGridColumnHeader column={column} title="Last activity" />
       ),
       cell: ({ row }) => (
-        <RelativeTimeCell value={row.original.lastMessageAt} />
+        <RelativeTimeCell value={lastActivityAt(row.original)} />
       ),
       size: 110,
       meta: { headerTitle: "Last activity" },
@@ -158,7 +159,8 @@ export function createSupportConversationColumns(
         <DataGridColumnHeader column={column} title="Inbox" />
       ),
       cell: ({ row }) => <InboxCell inboxId={row.original.inboxId} />,
-      size: 160,
+      enableSorting: false,
+      size: 140,
       meta: { headerTitle: "Inbox" },
     },
     {

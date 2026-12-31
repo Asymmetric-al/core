@@ -51,5 +51,8 @@ export const withdrawalResult = z.discriminatedUnion("status", [
     withdrawnReleaseId: z.guid(),
     replaced: z.boolean(),
   }),
-  z.object({ status: z.literal("not_withdrawn") }),
+  z.object({
+    status: z.literal("not_withdrawn"),
+    movedToReleaseId: z.guid().optional(),
+  }),
 ]);
