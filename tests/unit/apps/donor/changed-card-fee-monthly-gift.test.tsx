@@ -64,7 +64,11 @@ const refused = (error: string, code?: string) =>
 
 const asked = () =>
   send.mock.calls
-    .filter(([input]) => String(input).endsWith("/amount"))
+    .filter(([input]) =>
+      (input instanceof Request ? input.url : String(input)).endsWith(
+        "/amount",
+      ),
+    )
     .map(([, init]) =>
       z
         .object({ cents: z.number(), fee: z.number(), revision: z.number() })
@@ -182,10 +186,10 @@ test.each([
 ])("still calls the result unknown after %s", async (_what, status) => {
   await changeTo("200");
 
-  if (status) {
-    send.mockResolvedValueOnce(Response.json({ error: "Try." }, { status }));
-  } else {
+  if (status === null) {
     send.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+  } else {
+    send.mockResolvedValueOnce(Response.json({ error: "Try." }, { status }));
   }
 
   confirm();
