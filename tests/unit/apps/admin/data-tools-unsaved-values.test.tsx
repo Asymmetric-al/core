@@ -2660,6 +2660,37 @@ describe("#2566 discarding a draft", () => {
     expect(isHeld("Discard draft")).toBe(false);
   });
 
+  it("by a colleague ends every question about choices that weren't saved", async () => {
+    await open(READY);
+    answerNext("POST mode", () => {
+      view = {
+        ...view,
+        revision: view.revision + 1,
+        status: { code: "discarded", label: "Discarded" },
+        prepared: null,
+        plan: null,
+        columnModes: [],
+        discard: {
+          state: "manual",
+          when: "July 31, 2026 at 12:00 PM UTC",
+          relative: null,
+          rows: 5,
+        },
+      };
+
+      return changedBy("Maria discarded this draft at 10:42.");
+    });
+    await choose(ORDERS, "Ignore");
+    await pass();
+
+    expect(
+      screen.getByRole("heading", { name: "Draft discarded" }),
+    ).toBeDefined();
+    expect(alertText()).toBe("");
+    expect(asksToStay()).toBe(false);
+    expect(hasUnsavedWork()).toBe(false);
+  });
+
   describe("with its question open", () => {
     const question = () =>
       screen.queryByRole("alertdialog", { name: "Discard this draft?" });

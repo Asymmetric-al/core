@@ -1514,7 +1514,7 @@ function CurrentImport({
 
   const kept = useKeptStep(found.data?.view, earlier?.draft, saves.running);
   const picks = useOwnPicks(found.data?.view, earlier?.picks, saves.running);
-  const { onRowAccess } = saves;
+  const { end, onRowAccess } = saves;
   const refused = isWithdrawn(found.error);
   const isUsed = kept !== null || (refused && !isSignedOut(found.error));
 
@@ -1544,6 +1544,12 @@ function CurrentImport({
 
     wasOpen.current = shown !== undefined && !discarded;
   }, [discarded, shown]);
+
+  useLayoutEffect(() => {
+    if (discarded) {
+      end();
+    }
+  }, [discarded, end]);
 
   useLayoutEffect(() => {
     if (withdrawn) {

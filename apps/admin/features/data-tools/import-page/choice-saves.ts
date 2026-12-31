@@ -442,6 +442,12 @@ export function useChoiceSaves({
     };
   }, []);
 
+  const end = useCallback(() => {
+    offered.current = null;
+    rest.current = [];
+    setAsks(false);
+  }, []);
+
   const follow = (from: number): number => {
     const after = links.current.get(from);
 
@@ -553,6 +559,7 @@ export function useChoiceSaves({
     told,
     tell: setTold,
     onRowAccess: endWithAccess,
+    end,
     letGo: (step: ChoiceStep) => {
       setRefusals((before) => ({ ...before, [step]: undefined }));
       setHasSaved(false);
