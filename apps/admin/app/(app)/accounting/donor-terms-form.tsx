@@ -204,6 +204,7 @@ export function DonorTermsForm({
             }
           }}
           problem={messageOf(question)}
+          required
         />
       ))}
       {asksHowItEnds(draft) ? (
@@ -220,6 +221,7 @@ export function DonorTermsForm({
             }))
           }
           problem={messageOf("end")}
+          required
         />
       ) : null}
       {asksLastDay(draft) ? (
@@ -234,6 +236,7 @@ export function DonorTermsForm({
             }
             problem={messageOf("lastDay")}
             type="date"
+            required
           />
         </div>
       ) : null}
@@ -244,6 +247,7 @@ export function DonorTermsForm({
         value={reason}
         onChange={setReason}
         problem={messageOf("reason")}
+        required
       />
       <WhatItDoes set={set} fund={fund} draft={draft} />
       <div className="flex flex-wrap gap-2">

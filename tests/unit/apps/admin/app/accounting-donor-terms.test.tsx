@@ -943,4 +943,39 @@ describe("AL-3702: the terms of the donors", () => {
     expect(view.getByText("Clean water (f0000000)")).toBeTruthy();
     expect(view.getByText("Clean water (f1000000)")).toBeTruthy();
   });
+
+  it("marks every mandatory donor terms control required", async () => {
+    const view = await section();
+    fireEvent.click(
+      view.getByRole("button", { name: /^Decide for Clean water/u }),
+    );
+
+    for (const q of [
+      "Did the donor restrict this money?",
+      "Was the gift made with a condition?",
+      "Whose money is it?",
+    ]) {
+      expect(
+        view.getByRole("radiogroup", { name: q }).getAttribute("aria-required"),
+      ).toBe("true");
+    }
+
+    fireEvent.click(view.getByRole("radio", { name: /Yes, with donor/u }));
+    expect(
+      view
+        .getByRole("radiogroup", { name: "How does the restriction end?" })
+        .getAttribute("aria-required"),
+    ).toBe("true");
+    fireEvent.click(
+      view.getByRole("radio", { name: "When a certain day has passed" }),
+    );
+    expect(
+      view
+        .getByLabelText("Last day of the restriction")
+        .hasAttribute("required"),
+    ).toBe(true);
+    expect(
+      view.getByLabelText("Why did you decide this?").hasAttribute("required"),
+    ).toBe(true);
+  });
 });

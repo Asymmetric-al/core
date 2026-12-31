@@ -469,6 +469,7 @@ export function OpeningLineForm({
                     value={draft.endsOn}
                     onChange={(endsOn) => change({ endsOn })}
                     problem={problems.problemOf(`${id}-endsOn`)}
+                    required
                   />
                 </div>
                 <RadioQuestion

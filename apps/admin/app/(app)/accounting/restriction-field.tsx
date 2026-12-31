@@ -59,6 +59,7 @@ export function RestrictionField({
         id={id}
         label="Which restriction does it belong to?"
         placeholder="Choose a restriction"
+        required
         choices={offered.map((one) => ({
           value: one.restrictionKey,
           label: [

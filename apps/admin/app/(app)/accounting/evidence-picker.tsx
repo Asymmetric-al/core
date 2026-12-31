@@ -85,6 +85,7 @@ export function EvidencePicker({
             id={id}
             label={what}
             placeholder="Choose one, newest first"
+            required={chosen.length === 0}
             choices={lines.map((line) => ({
               value: lineId(line),
               label: `${dayName(line.entryDate)} · ${accountWords(line)} · ${leftWords(line)}`,

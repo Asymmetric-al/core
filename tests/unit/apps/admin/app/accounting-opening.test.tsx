@@ -892,6 +892,7 @@ describe("AL-3702: the lines of an opening", () => {
     expect(
       view.getAllByText("Enter the last day of the restriction.").length,
     ).toBeGreaterThan(0);
+    expect(view.getByLabelText("Last day").hasAttribute("required")).toBe(true);
     type(view.getByLabelText("Last day"), "2027-12-31");
     await pick(
       view,

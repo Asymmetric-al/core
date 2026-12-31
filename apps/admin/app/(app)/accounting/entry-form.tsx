@@ -332,6 +332,7 @@ function LineFields({
           }
           problem={problemOf(ids.account)}
           autoFocus={isNew}
+          required
         />
         <ChoiceField
           id={ids.fund}
@@ -348,6 +349,7 @@ function LineFields({
             })
           }
           problem={problemOf(ids.fund)}
+          required
         />
         {restrictions.length > 0 ? (
           <div className="sm:col-span-2">
@@ -364,6 +366,7 @@ function LineFields({
                 onChange({ ...line, donorRestriction })
               }
               problem={problemOf(ids.restriction)}
+              required
             />
           </div>
         ) : null}
@@ -395,6 +398,7 @@ function LineFields({
               }
               problem={problemOf(ids.purpose)}
               description={PURPOSE_HELP}
+              required
             />
             <ChoiceField
               id={ids.place}
@@ -407,6 +411,7 @@ function LineFields({
               }
               problem={problemOf(ids.place)}
               description={choices.placeHelp}
+              required
             />
           </>
         ) : null}
@@ -548,6 +553,7 @@ export function EntryForm({
                 problem={problemOf(`${id}-date`)}
                 type="date"
                 autoFocus
+                required
               />
             </div>
             <div className="min-w-0 flex-1 basis-56">
@@ -574,6 +580,7 @@ export function EntryForm({
               }
             }}
             problem={undefined}
+            required
           />
           {original ? (
             <section

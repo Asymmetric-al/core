@@ -91,6 +91,7 @@ export function RestrictionReview({
                   )
                 }
                 problem={problemOf(`${id}-finding`)}
+                required
               />
             )
           : undefined

@@ -124,6 +124,7 @@ function UsedLine({
           onChange={(amount) => onChange({ ...use, amount })}
           problem={problemOf(fields.amount)}
           inputMode="decimal"
+          required
         />
         {use.isAsset ? (
           <TextField
@@ -133,6 +134,7 @@ function UsedLine({
             onChange={(placedOn) => onChange({ ...use, placedOn })}
             problem={problemOf(fields.day)}
             type="date"
+            required
           />
         ) : null}
       </div>
@@ -316,6 +318,7 @@ function ReleaseForm({
                 problem={problemOf(`${id}-date`)}
                 type="date"
                 autoFocus
+                required
               />
             </div>
             <div className="min-w-0 flex-1 basis-56">
@@ -342,6 +345,7 @@ function ReleaseForm({
               }
             }}
             problem={undefined}
+            required
           />
           {onLines ? (
             <section aria-labelledby={usesId} className="flex flex-col gap-2">
@@ -404,6 +408,7 @@ function ReleaseForm({
               onChange={draft.setWhole}
               problem={problemOf(wholeId)}
               inputMode="decimal"
+              required
             />
           )}
           {refused.includes("other_restriction_ends_first") || otherOrder ? (
