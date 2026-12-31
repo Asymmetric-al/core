@@ -527,6 +527,29 @@ describe.skipIf(!ADMIN_URL)("AL-3702: the entries of Native books", () => {
       });
     });
 
+    it("refuses a line of the entry that comes back later", async () => {
+      await inBooks(db, async (books) => {
+        const { org, general } = books;
+        const lines = plantedSpending(books, general);
+        const { id } = await plant(db, org, { lines });
+        await role(db, null);
+        await db.query("COMMIT");
+        committed.tenants.push(org.tenant);
+        committed.users.push(org.finance.user);
+        await db.query("BEGIN");
+        await db.query(
+          `ALTER TABLE ${LINES} DISABLE TRIGGER accounting_entry_lines_no_mutate`,
+        );
+        await db.query(`DELETE FROM ${LINES} WHERE entry_id = $1`, [id]);
+        await expect(
+          plantLines(db, org.tenant, id, lines),
+        ).resolves.toMatchObject({
+          ok: false,
+          message: "accounting_entry_closed",
+        });
+      });
+    });
+
     it("refuses a line added later, beyond the text, or to no entry", async () => {
       await inBooks(db, async (books) => {
         const { org, general } = books;

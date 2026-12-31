@@ -579,6 +579,21 @@ describe.skipIf(!ADMIN_URL)(
         });
       });
 
+      it("refuses books that are kept elsewhere while the package says there were none", async () => {
+        await inTx(db, async () => {
+          const { org } = await openingOrg(db);
+          const none = { outside: "none" } as const;
+          await saved(db, org, [], none);
+          await insertOutsideBooks(db, org, "xero");
+          expect((await open(db, org)).data).toEqual(
+            refused("external_books_current"),
+          );
+          expect((await save(db, org, [], none)).data).toEqual(
+            refused("external_books_current"),
+          );
+        });
+      });
+
       it("refuses books that are to be kept elsewhere from a later day", async () => {
         await inTx(db, async () => {
           const { org } = await ready();

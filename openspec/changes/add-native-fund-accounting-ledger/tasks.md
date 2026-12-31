@@ -126,8 +126,11 @@ and 6.1.
       line names the ministry assignment that Giving froze on the gift; the Support
       Assignment of Phase 21 is reached from it once the two are linked. Finance can
       review and release refunds, including the return of a failed refund. A refund
-      lowers the gift's own restriction and shows any shortfall. Corrections and
-      comparison with External books remain open.
+      lowers the gift's own restriction and shows any shortfall per restriction. A
+      refund of a restricted gift from before the opening still waits with
+      `opening_restriction_unknown` because B5 has no way to name which opening
+      restriction holds it yet; corrections and comparison with External books also
+      remain open.
 - [ ] 5.2 Follow the entity's release cadence (#1092), and hold a release that a rule
       of the books stops, with the reason shown to Finance. Where the cadence asks
       for review, use the Release Candidate and the first two review steps of #1062,
