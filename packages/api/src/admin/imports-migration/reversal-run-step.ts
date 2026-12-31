@@ -55,9 +55,7 @@ async function takeTurn(
     }
 
     default: {
-      throw new Error("unexpected_failure", {
-        cause: answer satisfies never,
-      });
+      return answer satisfies never;
     }
   }
 }
@@ -89,9 +87,7 @@ async function apply({ records }: ReversalStep): Promise<ReversalPart> {
     }
 
     default: {
-      throw new Error("unexpected_failure", {
-        cause: answer satisfies never,
-      });
+      return answer satisfies never;
     }
   }
 }

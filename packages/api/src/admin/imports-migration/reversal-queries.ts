@@ -1,6 +1,5 @@
 import { createHash } from "node:crypto";
 
-import { rpcArgs } from "@asym/database/types";
 import type { Json } from "@asym/database/types";
 import { z } from "zod";
 
@@ -11,60 +10,47 @@ import { refusedBy } from "./import-commands";
 import type { ImportCommandPorts, ReviewCaller } from "./import-commands";
 import { LIVE_IMPORT_OWNERS } from "./import-owners";
 import type { RecordSight } from "./import-owners";
-import { answered } from "./import-records";
-import { reversalMoment } from "./import-words";
+import { OUTCOMES } from "./outcome-codes";
 import { LIVE_PEOPLE_CORRECTION } from "./people-reversal";
 import { readSights } from "./record-sight";
-import type { ReversalAnswer, ReversalItem } from "./reversal-answers";
+import type {
+  ReversalAnswer,
+  ReversalItem,
+  SecondLabel,
+} from "./reversal-answers";
 import type { ReversalCommandPorts } from "./reversal-commands";
-import {
-  LIVE_FAMILY_ROUTES,
-  reasonsIn,
-  REVERSAL_REASONS,
-} from "./reversal-families";
-import { RECORD_FAMILIES, REVERSAL_BUCKETS } from "./reversal-groups";
+import { LIVE_FAMILY_ROUTES, REVERSAL_REASONS } from "./reversal-families";
 import type { FamilyRoutes } from "./reversal-families";
-import type { RecordFamily } from "./reversal-groups";
+import { RECORD_FAMILIES, REVERSAL_BUCKETS } from "./reversal-groups";
 import { readOwnerSights } from "./reversal-links";
 import type { OwnedItem, OwnerSight } from "./reversal-links";
 import { createReversalRecords } from "./reversal-records";
-import type {
-  ItemsWanted,
-  StoredItem,
-  StoredReversal,
-} from "./reversal-records";
+import type { ItemsWanted, StoredItem } from "./reversal-records";
+import {
+  ALIAS_DONE,
+  ASK_TO_RESUME,
+  standingOfItem,
+} from "./reversal-run-words";
+import type { ItemStanding } from "./reversal-run-words";
+import {
+  MADE_BY_PEOPLE_IMPORTS,
+  nextPress,
+  secondLabelOf,
+  standingOf,
+  summaryOf,
+} from "./reversal-summary";
 import {
   ALIAS_WORDS,
-  BUCKET_WORDS,
-  canPrepareAgain,
-  closedWords,
-  CONFIRMED_ALREADY,
   familyWords,
-  happensWords,
   ownerLinkWords,
-  reasonWords,
-  REVERSAL_WORDS,
-  stepWords,
   TARGET_WORDS,
 } from "./reversal-words";
-import type { ClosedCode } from "./reversal-words";
 import { ROWS_AT_ONCE } from "./review-records";
 import { refuse } from "./source-binding-ports";
 import type { Refused } from "./source-binding-ports";
 import { checkImportReversal, staffSwitchReader } from "./switch-state";
 
 const ITEMS_ON_A_PAGE = 50;
-
-const MADE_BY_PEOPLE_IMPORTS: ReadonlySet<RecordFamily> = new Set([
-  "people",
-  "protections",
-]);
-
-const STILL_WRITING: ReadonlySet<string> = new Set([
-  "waiting_to_start",
-  "importing",
-  "stopping",
-]);
 
 const itemsRequest = z.strictObject({
   importId: z.guid(),
@@ -78,21 +64,6 @@ const itemsRequest = z.strictObject({
     .default(null),
   after: z.string().nullable().default(null),
 });
-
-const importSchema = z.object({
-  outcome: z.literal("found"),
-  import: z.object({
-    tenant_id: z.guid(),
-    kind: z.string(),
-    status: z.string(),
-    revision: z.int().positive(),
-    confirmed_at: z.string().nullable(),
-  }),
-  reversal_deadline: z.string().nullable(),
-  time_zone: z.string(),
-});
-
-type OpenedImport = z.output<typeof importSchema>;
 
 export interface ReversalQueryPorts extends ReversalCommandPorts {
   readonly owners?: ImportCommandPorts["owners"];
@@ -110,107 +81,6 @@ export interface ItemsPage {
   readonly outcome: "found";
   readonly items: readonly ReversalItem[];
   readonly next: string | null;
-}
-
-type Standing =
-  | { readonly state: Exclude<ReversalAnswer["state"], "closed"> }
-  | { readonly state: "closed"; readonly code: ClosedCode };
-
-function standingOf(
-  stored: StoredReversal | undefined,
-  isWindowOver: boolean,
-): Standing {
-  if (stored === undefined) {
-    return isWindowOver
-      ? { state: "closed", code: "window_closed" }
-      : { state: "none" };
-  }
-
-  switch (stored.state) {
-    case "preparing":
-    case "prepared":
-    case "expired": {
-      const code =
-        stored.abandon_code ??
-        stored.closed ??
-        (stored.state === "expired" ? "expired" : null);
-
-      if (code === null) {
-        return {
-          state: stored.state === "prepared" ? "prepared" : "preparing",
-        };
-      }
-
-      return { state: "closed", code: isWindowOver ? "window_closed" : code };
-    }
-
-    case "running":
-    case "stopping":
-    case "stopped":
-    case "failed":
-    case "finished":
-    case "finished_left": {
-      return { state: "confirmed" };
-    }
-
-    default: {
-      return stored.state satisfies never;
-    }
-  }
-}
-
-const labelOf = (state: Standing["state"]): string | null => {
-  if (state === "prepared") {
-    return REVERSAL_WORDS.prepared;
-  }
-
-  return state === "preparing" ? REVERSAL_WORDS.preparing : null;
-};
-
-type Counts = NonNullable<StoredReversal["counts"]>;
-
-function countsOf(
-  { total, empties, ...groups }: Counts,
-  routes: FamilyRoutes,
-): NonNullable<ReversalAnswer["counts"]> {
-  return {
-    total,
-    empties,
-    groups: REVERSAL_BUCKETS.map((bucket) => {
-      const count = bucket === "now" ? groups.ready : groups[bucket];
-
-      const placed = RECORD_FAMILIES.filter((family) =>
-        routes.get(family)?.buckets.includes(bucket),
-      );
-
-      const made = placed.filter((family) =>
-        MADE_BY_PEOPLE_IMPORTS.has(family),
-      );
-
-      const countIn = (family: RecordFamily) => {
-        if (count === 0 || !made.includes(family)) {
-          return 0;
-        }
-
-        return made.length === 1 ? count : null;
-      };
-
-      return {
-        bucket,
-        label: BUCKET_WORDS[bucket],
-        count,
-        families: placed.map((family) => ({
-          family,
-          label: familyWords(family),
-          count: countIn(family),
-          reasons: reasonsIn(family, bucket).map((reason) => ({
-            reason,
-            label: reasonWords(reason),
-          })),
-        })),
-      };
-    }),
-  };
 }
 
 const keyOf = (
@@ -270,20 +140,22 @@ const isFiltered = ({ family, reason }: ItemsWanted) =>
 
 function personItem(
   item: StoredItem,
+  { isDone, shown }: ItemStanding,
   sights: readonly RecordSight[],
   labels: ReadonlyMap<string, string>,
   wanted: ItemsWanted,
 ): ReversalItem | undefined {
-  const { bucket, action, empties, reason, target, field_key: field } = item;
+  const { target, field_key: field } = item;
   const [first] = sights;
-  const base = { bucket, link: null, tryAgain: false };
 
   if (first?.sight === "alias" && sights.length === 1 && !isFiltered(wanted)) {
     return {
-      ...base,
+      ...shown,
       record: first.alias,
-      change: BUCKET_WORDS[bucket],
-      ...ALIAS_WORDS[bucket],
+      change: shown.group,
+      ...(isDone ? ALIAS_DONE : ALIAS_WORDS[shown.bucket]),
+      link: null,
+      tryAgain: false,
     };
   }
 
@@ -296,16 +168,17 @@ function personItem(
   }
 
   return {
-    ...base,
+    ...shown,
     record: first.label,
     change: labels.get(field ?? "") ?? TARGET_WORDS[target],
-    happens: happensWords(bucket, action, empties),
-    reason: reasonWords(reason),
+    link: null,
+    tryAgain: false,
   };
 }
 
 function ownedItem(
-  { bucket, family, action, empties, reason }: StoredItem,
+  { bucket, family }: StoredItem,
+  { shown }: ItemStanding,
   sight: OwnerSight,
 ): ReversalItem | undefined {
   if (
@@ -316,11 +189,9 @@ function ownedItem(
   }
 
   return {
-    bucket,
+    ...shown,
     record: null,
     change: familyWords(family),
-    happens: happensWords(bucket, action, empties),
-    reason: reasonWords(reason),
     link:
       sight.sight === "seen"
         ? { label: ownerLinkWords(family), path: sight.path }
@@ -329,18 +200,13 @@ function ownedItem(
   };
 }
 
-const keptItem = ({
-  bucket,
-  family,
-  action,
-  empties,
-  reason,
-}: StoredItem): ReversalItem => ({
-  bucket,
+const keptItem = (
+  { family }: StoredItem,
+  { shown }: ItemStanding,
+): ReversalItem => ({
+  ...shown,
   record: null,
   change: familyWords(family),
-  happens: happensWords(bucket, action, empties),
-  reason: reasonWords(reason),
   link: null,
   tryAgain: false,
 });
@@ -384,74 +250,31 @@ export function createReversalQueries({
     };
   };
 
-  const readImport = async (
-    { subject, client }: ReviewCaller,
-    importId: string,
-  ): Promise<OpenedImport | Refused> => {
-    const found = answered(
-      importSchema,
-      await client.rpc(
-        "read_data_import",
-        rpcArgs("read_data_import", {
-          p_tenant_id: subject.tenantId,
-          p_import_id: importId,
-        }),
-      ),
-    );
-
-    return found.outcome === "found" &&
-      found.import.tenant_id !== subject.tenantId
-      ? refuse("unexpected_failure")
-      : found;
-  };
-
-  const offersPrepare = async (
+  const barrierTo = async (
     { subject, client }: ReviewCaller,
     { reverse }: Rights,
-    opened: OpenedImport | undefined,
-    standing: Standing,
-    now: Date,
-  ): Promise<boolean> => {
-    if (people === undefined || !reverse || opened === undefined) {
-      return false;
+  ): Promise<string | undefined> => {
+    if (!reverse) {
+      return ASK_TO_RESUME;
     }
 
-    const { reversal_deadline: deadline, import: record } = opened;
+    if (people === undefined) {
+      return OUTCOMES.temporarily_unavailable.nextStep;
+    }
 
-    const canStart =
-      standing.state === "none" ||
-      (standing.state === "closed" && canPrepareAgain(standing.code));
-
-    return (
-      canStart &&
-      record.kind === "people_import" &&
-      record.confirmed_at !== null &&
-      !STILL_WRITING.has(record.status) &&
-      deadline !== null &&
-      new Date(deadline) > now &&
-      (await checkImportReversal(staffSwitchReader(client), subject.tenantId))
-        .on
+    const isOn = await checkImportReversal(
+      staffSwitchReader(client),
+      subject.tenantId,
     );
-  };
 
-  const problemOf = (
-    standing: Standing,
-    mayPrepare: boolean,
-    deadline: string | null,
-  ): ReversalAnswer["problem"] => {
-    if (standing.state === "confirmed") {
-      return { ...CONFIRMED_ALREADY };
-    }
-
-    return standing.state === "closed"
-      ? closedWords(standing.code, { mayPrepare, deadline })
-      : null;
+    return isOn.on ? undefined : OUTCOMES[isOn.code].nextStep;
   };
 
   const showItems = async (
     { subject }: ReviewCaller,
     items: readonly StoredItem[],
     wanted: ItemsWanted,
+    isConfirmed: boolean,
   ): Promise<readonly (ReversalItem | undefined)[]> => {
     const pathOf = ({ family }: StoredItem) => routes.get(family)?.path;
 
@@ -489,9 +312,12 @@ export function createReversalQueries({
     ]);
 
     return items.map((item) => {
+      const standing = standingOfItem(item, isConfirmed);
+
       if (isAboutPeople(item)) {
         return personItem(
           item,
+          standing,
           recordsIn(item).map(
             (id): RecordSight => sights.get(id ?? "") ?? { sight: "hidden" },
           ),
@@ -503,10 +329,10 @@ export function createReversalQueries({
       const owned = ownedAs(item);
 
       if (owned !== undefined) {
-        return ownedItem(item, ownerSight(owned));
+        return ownedItem(item, standing, ownerSight(owned));
       }
 
-      return pathOf(item) === "none" ? keptItem(item) : undefined;
+      return pathOf(item) === "none" ? keptItem(item, standing) : undefined;
     });
   };
 
@@ -516,6 +342,7 @@ export function createReversalQueries({
     async summary(
       caller: ReviewCaller,
       importId: string,
+      { hidden }: { readonly hidden: boolean },
     ): Promise<
       { readonly outcome: "found"; readonly shown: ReversalAnswer } | Refused
     > {
@@ -529,89 +356,45 @@ export function createReversalQueries({
         return refuse("access_refused");
       }
 
-      const [found, opened] = await Promise.all([
-        recordsFor(caller).read([importId]),
-        rights.prepare || rights.view
-          ? readImport(caller, importId)
-          : undefined,
-      ]);
+      const found = await recordsFor(caller).read([importId]);
 
       if (found.outcome === "refused") {
         return found;
       }
 
-      if (opened?.outcome === "refused") {
-        return opened;
+      const [opened] = found.imports;
+      const [stored] = found.reversals;
+
+      if (opened === undefined) {
+        return refuse("unexpected_failure");
       }
 
-      const [stored] = found.reversals;
       const now = access?.now() ?? new Date();
-      const zone = opened?.time_zone ?? "UTC";
-
-      const deadline = stored?.deadline ?? opened?.reversal_deadline ?? null;
 
       const standing = standingOf(
         stored,
-        deadline !== null && new Date(deadline) <= now,
+        opened.deadline !== null && new Date(opened.deadline) <= now,
       );
 
-      const mayPrepare = await offersPrepare(
-        caller,
-        rights,
-        opened,
-        standing,
-        now,
-      );
+      const press = nextPress(standing, opened, stored, now);
 
-      const { state } = standing;
-      const until = deadline === null ? null : reversalMoment(deadline, zone);
-      const isPrepared = state === "prepared";
+      const barrier =
+        press === undefined ? undefined : await barrierTo(caller, rights);
 
       return {
         outcome: "found",
-        shown: {
-          state,
-          label: labelOf(state),
-          problem: problemOf(standing, mayPrepare, until),
-          reversalId: stored?.reversal_id ?? null,
-          version: stored?.version ?? null,
-          revision: opened?.import.revision ?? null,
-          expires:
-            isPrepared && stored?.expires_at
-              ? reversalMoment(stored.expires_at, zone)
-              : null,
-          deadline: until,
-          counts:
-            isPrepared && stored?.counts
-              ? countsOf(stored.counts, routes)
-              : null,
-          steps: (stored?.steps ?? []).flatMap(
-            ({ step, at, actor_id: actor }) => {
-              const label = stepWords(step);
-
-              if (label === undefined) {
-                return [];
-              }
-
-              const by =
-                actor === caller.assignment.userId
-                  ? REVERSAL_WORDS.byYou
-                  : REVERSAL_WORDS.byColleague;
-
-              return [
-                {
-                  label,
-                  when: reversalMoment(at, zone),
-                  by: step === "prepare" ? by : null,
-                },
-              ];
-            },
-          ),
-          offers: {
-            prepare: mayPrepare,
-            items: isPrepared && (rights.reverse || rights.prepare),
-          },
-        },
+        shown: summaryOf({
+          stored,
+          opened,
+          standing,
+          viewer: { userId: caller.assignment.userId, hidden },
+          mayFollow: rights.reverse || rights.prepare,
+          mayStop: rights.reverse,
+          press: barrier === undefined ? press : undefined,
+          barrier,
+          timeZone: found.time_zone,
+          routes,
+        }),
       };
     },
 
@@ -666,7 +449,12 @@ export function createReversalQueries({
           return page;
         }
 
-        const shown = await showItems(caller, page.items, wanted);
+        const shown = await showItems(
+          caller,
+          page.items,
+          wanted,
+          page.confirmed,
+        );
 
         visible.push(
           ...page.items.flatMap(({ page_key: key }, index) => {
@@ -697,24 +485,24 @@ export function createReversalQueries({
       };
     },
 
-    async prepared(
+    async labels(
       caller: ReviewCaller,
       importIds: readonly string[],
-    ): Promise<ReadonlySet<string>> {
+    ): Promise<ReadonlyMap<string, SecondLabel>> {
       if (people === undefined || importIds.length === 0) {
-        return new Set();
+        return new Map();
       }
 
       const found = await recordsFor(caller).read(importIds);
 
-      return new Set(
+      return new Map(
         found.outcome === "refused"
           ? []
-          : found.reversals.flatMap((stored) =>
-              standingOf(stored, false).state === "prepared"
-                ? [stored.import_id]
-                : [],
-            ),
+          : found.reversals.flatMap((stored) => {
+              const label = secondLabelOf(standingOf(stored, false));
+
+              return label === null ? [] : [[stored.import_id, label] as const];
+            }),
       );
     },
   };

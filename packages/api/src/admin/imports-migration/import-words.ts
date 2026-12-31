@@ -51,6 +51,8 @@ export const IMPORT_WORDS = {
   needsFixing: "Needs fixing",
   canLeave: "You can leave this page.",
   rowsDeleted: "The rows of this import are no longer stored. The counts stay.",
+  closedByReversal:
+    "The import reversal was confirmed. The rows that are left weren't brought in. Start a fresh import for them.",
   added: "Added",
   filledIn: "Filled in",
 } as const;

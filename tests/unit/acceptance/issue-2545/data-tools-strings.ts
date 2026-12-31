@@ -190,6 +190,22 @@ import type { DataToolsString } from "./copy-rules";
 import { REVERSAL_REASONS } from "../../../../packages/api/src/admin/imports-migration/reversal-families";
 import { RECORD_FAMILIES } from "../../../../packages/api/src/admin/imports-migration/reversal-groups";
 import {
+  ALIAS_DONE,
+  ASK_TO_RESUME,
+  confirmLabel,
+  DONE_CODES,
+  NOT_FINISHED,
+  progressWords,
+  RESULT_WORDS as REVERSAL_RESULT_WORDS,
+  RESUME_IT,
+  SECOND_LABELS,
+  standingOfItem,
+  stepWords,
+  STOP_CAUSES,
+  stoppedWords,
+  waitingWords,
+} from "../../../../packages/api/src/admin/imports-migration/reversal-run-words";
+import {
   ALIAS_WORDS,
   BECOMES_EMPTY,
   BUCKET_WORDS,
@@ -205,7 +221,6 @@ import {
   reasonWords,
   REVERSAL_ACTIONS,
   REVERSAL_WORDS,
-  stepWords,
   TARGET_WORDS,
 } from "../../../../packages/api/src/admin/imports-migration/reversal-words";
 
@@ -301,8 +316,80 @@ const REVERSAL_STRINGS: readonly string[] = [
       }),
     ),
   ),
-  ...["prepare", "prepared", "abandoned", "expired"].flatMap(
-    (step) => stepWords(step) ?? [],
+  ...[
+    "prepare",
+    "prepared",
+    "abandoned",
+    "expired",
+    "confirm",
+    "start",
+    "pause",
+    "stop",
+    "resume",
+    "failed",
+    "finish",
+  ].flatMap((step) => stepWords(step) ?? []),
+  ...[...STOP_CAUSES, "a later cause"].flatMap(
+    (cause) => stepWords("stopped", cause) ?? [],
+  ),
+  ...Object.values(SECOND_LABELS),
+  ...Object.values(REVERSAL_RESULT_WORDS),
+  ...DONE_CODES.flatMap((outcome) =>
+    [true, false].map(
+      (empties) =>
+        standingOfItem(
+          {
+            bucket: "now",
+            action: "restore",
+            empties,
+            reason: "last_write",
+            outcome_code: outcome,
+          },
+          true,
+        ).shown.happens,
+    ),
+  ),
+  ...Object.values(ALIAS_DONE),
+  ...[0, 1, 1200].flatMap((count) => {
+    const each = {
+      restores: count,
+      removals: count,
+      people: count,
+      households: count,
+      trashes: count,
+      revisions: count,
+    };
+
+    return [
+      confirmLabel({
+        ...each,
+        total: 6 * count + 1,
+        effects: 6 * count + 1,
+        ready: 6 * count,
+        owner: 1,
+        stays: 0,
+        empties: 0,
+      }),
+      progressWords({
+        examined: 2 * count,
+        applied: count,
+        skipped: count,
+        ready: 2 * count + 1,
+      }),
+    ];
+  }),
+  ...["import_reversal", "people_import", "review"].flatMap(
+    (blocker) => waitingWords("waiting", blocker) ?? [],
+  ),
+  RESUME_IT,
+  ASK_TO_RESUME,
+  NOT_FINISHED,
+  ...STOP_CAUSES.flatMap((cause) =>
+    [
+      { isViewer: true, name: null },
+      { isViewer: false, name: null },
+      { isViewer: false, name: "Jo Rivers" },
+    ].map((person) => stoppedWords(cause, person)),
   ),
 ];
 

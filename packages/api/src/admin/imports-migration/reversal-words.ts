@@ -37,7 +37,23 @@ export const REVERSAL_WORDS = {
   history: "What happened so far",
   byYou: "You",
   byColleague: "A colleague",
+  byFormer: "A former staff member",
   tryAgain: "Try again",
+  checksAgain: "We'll check each item again.",
+  closesImport:
+    "Once you confirm, you can't resume this import or review its held rows.",
+  starting: "Starting the import reversal…",
+  stop: "Stop",
+  stopping: "Stopping…",
+  staysReversed: "Items already reversed stay reversed.",
+  resume: "Resume",
+  resuming: "Resuming…",
+  paused: "Paused. We'll try again.",
+  finished: "Finished",
+  finishedLeft: "Finished with items left as they are",
+  stillToDo: "Still to do",
+  reversedOrToDo: "Reversed or still to do",
+  results: "Results",
 } as const;
 
 export const BUCKET_WORDS: Readonly<Record<ReversalBucket, string>> = {
@@ -476,15 +492,3 @@ export function closedWords(
     }
   }
 }
-
-export const CONFIRMED_ALREADY = outcomeWords("reversal_already_confirmed");
-
-const STEP_WORDS = new Map([
-  ["prepare", "Started to prepare"],
-  ["prepared", REVERSAL_WORDS.prepared],
-  ["abandoned", "Stopped before it was ready"],
-  ["expired", "The prepared page expired"],
-]);
-
-export const stepWords = (step: string): string | undefined =>
-  STEP_WORDS.get(step);

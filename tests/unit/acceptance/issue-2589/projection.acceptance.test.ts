@@ -81,7 +81,7 @@ describe("#2589 the summary of a prepared page", () => {
     const { counts, label, state } = await w.summary();
 
     expect({ label, state }).toEqual({
-      label: "Reversal prepared",
+      label: { code: "prepared", label: "Reversal prepared" },
       state: "prepared",
     });
     expect(counts).toMatchObject({ total: 18, empties: 12 });
@@ -196,35 +196,35 @@ describe("#2589 the summary of a prepared page", () => {
       "the time to reverse is over",
       (world) => {
         world.grant("imports.view", "imports.reverse");
-        world.state.imported = { reversal_deadline: "2027-03-04T09:00:00Z" };
+        world.state.opened = { deadline: "2027-03-04T09:00:00Z" };
       },
     ],
     [
       "the import still saves rows",
       (world) => {
         world.grant("imports.view", "imports.reverse");
-        world.state.record = { status: "importing" };
+        world.state.opened = { status: "importing" };
       },
     ],
     [
-      "nobody confirmed the import",
+      "the import hasn't changed anything",
       (world) => {
         world.grant("imports.view", "imports.reverse");
-        world.state.record = { confirmed_at: null };
+        world.state.opened = { deadline: null };
       },
     ],
     [
       "it isn't a People import",
       (world) => {
         world.grant("imports.view", "imports.reverse");
-        world.state.record = { kind: "gift_file" };
+        world.state.opened = { kind: "gift_file" };
       },
     ],
     [
       "an attempt is already confirmed",
       (world) => {
         world.grant("imports.view", "imports.reverse");
-        world.prepared([], { state: "running" });
+        world.confirmed([restored(randomUUID())]);
       },
     ],
     [
@@ -296,16 +296,27 @@ describe("#2589 the summary of a prepared page", () => {
     });
   });
 
-  it("shows a person with Reverse alone only this summary, and reads nothing else of the import", async () => {
+  it("gives a person with Reverse alone everything that the next press needs, and reads nothing else of the import", async () => {
     w.grant("imports.reverse");
+
+    await expect(w.summary()).resolves.toMatchObject({
+      state: "none",
+      revision: 7,
+      deadline: "1 April 2027, 5:00 AM Indochina Time",
+      offers: { prepare: true },
+    });
+
     w.prepared([restored(randomUUID())]);
 
     await expect(w.summary()).resolves.toMatchObject({
       state: "prepared",
-      revision: null,
+      revision: 7,
       counts: { total: 1 },
+      offers: { confirm: true, items: true },
     });
-    expect(w.calls.map(({ name }) => name)).toEqual(["read_import_reversals"]);
+    expect(new Set(w.calls.map(({ name }) => name))).toEqual(
+      new Set(["read_import_reversals", "read_imports_switches"]),
+    );
   });
 
   it("refuses a person without a right, before it reads anything", async () => {
@@ -340,7 +351,6 @@ describe("#2589 the summary of a prepared page", () => {
   it("answers an unknown import and one of another ministry the same way", async () => {
     w.grant("imports.view", "imports.reverse");
     w.state.answers.set("read_import_reversals", { outcome: "not_found" });
-    w.state.answers.set("read_data_import", { outcome: "not_found" });
     w.state.answers.set("read_reversal_items", { outcome: "not_found" });
 
     await expect(refusedAs(w.summary())).resolves.toBe("import_not_found");
@@ -354,7 +364,13 @@ describe("#2589 the summary of a prepared page", () => {
 
   it("shows nothing of an answer that carries another ministry", async () => {
     w.grant("imports.view", "imports.reverse");
-    w.state.record = { tenant_id: randomUUID() };
+    w.state.answers.set("read_import_reversals", {
+      outcome: "found",
+      tenant_id: randomUUID(),
+      time_zone: "UTC",
+      imports: [],
+      reversals: [],
+    });
 
     await expect(refusedAs(w.summary())).resolves.toBe("unexpected_failure");
   });
@@ -645,6 +661,7 @@ describe("#2589 an item that its owner corrects", () => {
     expect(rows).toEqual([
       {
         bucket: "owner",
+        group: "Needs its owner's correction",
         record: null,
         change: "Gifts",
         happens: "Needs its owner's correction",
@@ -738,7 +755,7 @@ describe("#2586 the label Reversal prepared in the list of imports", () => {
   let w: ProjectionWorld;
 
   const labels = async () =>
-    (await w.list()).map(({ reversalLabel }) => reversalLabel);
+    (await w.list()).map(({ reversalLabel }) => reversalLabel?.label);
 
   const readings = () =>
     w.calls.filter(({ name }) => name === "read_import_reversals");
@@ -763,7 +780,6 @@ describe("#2586 the label Reversal prepared in the list of imports", () => {
     { closed: "superseded" },
     { state: "expired", closed: "expired" },
     { state: "preparing" },
-    { state: "running" },
   ])("isn't there with %o", async (changes) => {
     w.prepared([], changes);
 

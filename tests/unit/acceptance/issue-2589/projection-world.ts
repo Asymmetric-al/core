@@ -20,10 +20,12 @@ import type {
   FamilyRoutes,
   ReversalReason,
 } from "../../../../packages/api/src/admin/imports-migration/reversal-families";
+import { REVERSAL_REASONS } from "../../../../packages/api/src/admin/imports-migration/reversal-families";
 import type {
   RecordFamily,
   ReversalBucket,
 } from "../../../../packages/api/src/admin/imports-migration/reversal-groups";
+import type { DoneCode } from "../../../../packages/api/src/admin/imports-migration/reversal-run-words";
 import type {
   ReversalAction,
   ReversalTarget,
@@ -64,6 +66,7 @@ export interface Stored {
   readonly field?: string;
   readonly item?: string;
   readonly parent?: string;
+  readonly outcome?: DoneCode | ReversalReason;
 }
 
 export const restored = (
@@ -101,6 +104,9 @@ export const owned = (
   bucket: ReversalBucket = "owner",
 ): Stored => ({ bucket, family, reason, item });
 
+const wasLeft = (outcome: Stored["outcome"]) =>
+  [...REVERSAL_REASONS].some((reason) => reason === outcome);
+
 const lineOf = (
   {
     bucket,
@@ -113,6 +119,7 @@ const lineOf = (
     field,
     item,
     parent,
+    outcome,
   }: Stored,
   key: string,
   index: number,
@@ -133,7 +140,66 @@ const lineOf = (
   parent_id: parent ?? null,
   row_number: record === undefined ? null : index + 1,
   before_state: null,
+  ...(outcome !== undefined && {
+    outcome_code: outcome,
+    outcome_applied: !wasLeft(outcome),
+  }),
 });
+
+const shownAs = ({
+  bucket,
+  reason,
+  outcome_code: code,
+  outcome_applied: applied,
+}: ReturnType<typeof lineOf>) =>
+  applied === false ? { bucket: "stays", reason: code } : { bucket, reason };
+
+const countsOf = (items: readonly Stored[]) => {
+  const among = (bucket: ReversalBucket) =>
+    items.filter((item) => item.bucket === bucket).length;
+
+  const doing = (action: ReversalAction) =>
+    items.filter((item) => item.action === action).length;
+
+  return {
+    total: items.length,
+    effects: items.length,
+    ready: among("now"),
+    owner: among("owner"),
+    stays: among("stays"),
+    restores: doing("restore"),
+    empties: items.filter(({ empties }) => empties).length,
+    removals: doing("remove"),
+    people: doing("archive_person"),
+    households: doing("archive_household"),
+    trashes: doing("trash"),
+    revisions: doing("private_revision"),
+  };
+};
+
+const doneIn = (items: readonly Stored[]) => {
+  const ended = (code: DoneCode) =>
+    items.filter(({ outcome }) => outcome === code).length;
+
+  const skipped = items.filter(({ outcome }) => wasLeft(outcome)).length;
+
+  const examined = items.filter(({ outcome }) => outcome !== undefined).length;
+
+  return {
+    examined,
+    applied: examined - skipped,
+    skipped,
+    final_counts: {
+      restored: ended("restored"),
+      removed: ended("removed"),
+      person_archived: ended("person_archived"),
+      household_archived: ended("household_archived"),
+      trashed: ended("trashed"),
+      revised: ended("revised"),
+      skipped,
+    },
+  };
+};
 
 const askedSchema = z.object({
   p_version: z.number(),
@@ -174,8 +240,7 @@ export function projectionWorld({
     isOn: true,
     list: [] as readonly string[],
     attempt: undefined as JsonObject | undefined,
-    imported: {} as JsonObject,
-    record: {} as JsonObject,
+    opened: {} as JsonObject,
     failing: undefined as string | undefined,
     answers: new Map<string, Json>(),
   };
@@ -183,7 +248,14 @@ export function projectionWorld({
   const itemsAsked = (args: JsonObject): Json => {
     const asked = askedSchema.parse(args);
 
-    if (asked.p_version !== state.attempt?.version) {
+    const { version, confirmed_at: confirmedAt = null } = state.attempt ?? {};
+
+    const isCurrent =
+      confirmedAt === null
+        ? asked.p_version === version
+        : asked.p_version <= z.number().parse(version);
+
+    if (!isCurrent) {
       return { outcome: "changed_elsewhere", tenant_id: tenantId };
     }
 
@@ -191,23 +263,58 @@ export function projectionWorld({
       lines.findIndex(({ page_key: key }) => key === asked.p_after_page_key) +
       1;
 
-    const found = lines
-      .slice(start)
-      .filter(
-        ({ bucket, family, reason }) =>
-          (asked.p_bucket ?? bucket) === bucket &&
-          (asked.p_family ?? family) === family &&
-          (asked.p_reason ?? reason) === reason,
+    const found = lines.slice(start).filter((line) => {
+      const { bucket, reason } = shownAs(line);
+
+      return (
+        (asked.p_bucket ?? bucket) === bucket &&
+        (asked.p_family ?? line.family) === line.family &&
+        (asked.p_reason ?? reason) === reason
       );
+    });
 
     const page = found.slice(0, asked.p_limit);
 
     return {
       outcome: "found",
       tenant_id: tenantId,
-      version: asked.p_version,
+      version,
+      confirmed: confirmedAt !== null,
       next: found.length > page.length ? (page.at(-1)?.page_key ?? null) : null,
       items: page,
+    };
+  };
+
+  const attempted = (
+    items: readonly Stored[],
+    version: number,
+    changes: JsonObject,
+  ): JsonObject => {
+    current = version;
+    lines = items.map((item, index) => lineOf(item, randomUUID(), index));
+
+    return {
+      import_id: importId,
+      reversal_id: reversalId,
+      state: "preparing",
+      version,
+      stop_version: null,
+      expires_at: null,
+      abandon_code: null,
+      closed: null,
+      cause: null,
+      confirmed_at: null,
+      acting_user: assignment.userId,
+      acting_user_name: null,
+      examined: 0,
+      applied: 0,
+      skipped: 0,
+      schedule: null,
+      blocker: null,
+      counts: null,
+      final_counts: null,
+      steps: [],
+      ...changes,
     };
   };
 
@@ -223,6 +330,18 @@ export function projectionWorld({
         return {
           outcome: "found",
           tenant_id: tenantId,
+          time_zone: ZONE,
+          imports: [
+            {
+              import_id: importId,
+              status: "done",
+              revision: 7,
+              kind: "people_import",
+              deadline,
+              time_zone: ZONE,
+              ...state.opened,
+            },
+          ],
           reversals: state.attempt === undefined ? [] : [state.attempt],
         };
       }
@@ -232,18 +351,7 @@ export function projectionWorld({
       }
 
       case "prepare_import_reversal": {
-        state.attempt = {
-          import_id: importId,
-          reversal_id: reversalId,
-          state: "preparing",
-          version: 1,
-          deadline,
-          expires_at: null,
-          abandon_code: null,
-          closed: null,
-          counts: null,
-          steps: [],
-        };
+        state.attempt = attempted([], 1, {});
 
         return {
           outcome: "preparing",
@@ -251,24 +359,6 @@ export function projectionWorld({
           reversal_id: reversalId,
           version: 1,
           request_id: randomUUID(),
-        };
-      }
-
-      case "read_data_import": {
-        return {
-          outcome: "found",
-          import: {
-            tenant_id: tenantId,
-            kind: "people_import",
-            status: "done",
-            revision: 7,
-            confirmed_at: "2027-03-01T22:00:00.000000Z",
-            file_name: "secret-donors.csv",
-            ...state.record,
-          },
-          reversal_deadline: DEADLINE,
-          time_zone: ZONE,
-          ...state.imported,
         };
       }
 
@@ -386,28 +476,10 @@ export function projectionWorld({
       changes: JsonObject = {},
       version = 2,
     ) => {
-      current = version;
-      lines = items.map((item, index) => lineOf(item, randomUUID(), index));
-
-      const among = (bucket: ReversalBucket) =>
-        items.filter((item) => item.bucket === bucket).length;
-
-      state.attempt = {
-        import_id: importId,
-        reversal_id: reversalId,
+      state.attempt = attempted(items, version, {
         state: "prepared",
-        version,
-        deadline,
         expires_at: "2027-03-05T09:00:00.000000Z",
-        abandon_code: null,
-        closed: null,
-        counts: {
-          total: items.length,
-          ready: among("now"),
-          owner: among("owner"),
-          stays: among("stays"),
-          empties: items.filter(({ empties }) => empties).length,
-        },
+        counts: countsOf(items),
         steps: [
           {
             seq: 1,
@@ -418,7 +490,27 @@ export function projectionWorld({
           },
         ],
         ...changes,
-      };
+      });
+    },
+    confirmed: (
+      items: readonly Stored[],
+      changes: JsonObject = {},
+      version = 6,
+    ) => {
+      const { final_counts: ended, ...done } = doneIn(items);
+      const { state: now = "running" } = changes;
+      const isAtWork = now === "running" || now === "stopping";
+
+      state.attempt = attempted(items, version, {
+        state: now,
+        stop_version: 3,
+        confirmed_at: "2027-03-04T08:30:00.000000Z",
+        schedule: now === "running" ? "active" : null,
+        counts: countsOf(items),
+        final_counts: isAtWork ? null : ended,
+        ...done,
+        ...changes,
+      });
     },
     summary: async (id: string = importId) =>
       await read(reversalAnswer, handlers.reversal(asked(`${id}/reversal`))),

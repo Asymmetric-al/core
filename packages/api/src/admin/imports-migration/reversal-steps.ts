@@ -61,9 +61,7 @@ export async function interruptReversal(
     }
 
     default: {
-      throw new Error("unexpected_failure", {
-        cause: answer satisfies never,
-      });
+      return answer satisfies never;
     }
   }
 }

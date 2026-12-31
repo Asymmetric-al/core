@@ -140,7 +140,7 @@ describe.skipIf(!ADMIN_URL)(
       });
 
     const summary = async (id: string, caller: ReviewCaller = r.s.caller()) => {
-      const answer = await queries().summary(caller, id);
+      const answer = await queries().summary(caller, id, { hidden: false });
 
       return answer.outcome === "refused" ? answer.code : answer.shown;
     };
@@ -294,7 +294,7 @@ describe.skipIf(!ADMIN_URL)(
 
       expect(shown).toMatchObject({
         state: "prepared",
-        label: "Reversal prepared",
+        label: { code: "prepared", label: "Reversal prepared" },
         counts: { total: stored.length },
       });
       expect(found).toHaveLength(stored.length);
@@ -341,8 +341,8 @@ describe.skipIf(!ADMIN_URL)(
 
       await expect(summary(id, caller)).resolves.toMatchObject({
         state: "prepared",
-        revision: null,
-        offers: { items: true },
+        revision: expect.any(Number) as unknown,
+        offers: { items: true, confirm: true },
       });
       await expect(items(id, {}, { caller })).resolves.toMatchObject({
         outcome: "found",
@@ -476,8 +476,10 @@ describe.skipIf(!ADMIN_URL)(
       await r.prepare(id);
 
       await expect(
-        queries().prepared(r.s.caller(), [id, other, randomUUID()]),
-      ).resolves.toEqual(new Set([id]));
+        queries().labels(r.s.caller(), [id, other, randomUUID()]),
+      ).resolves.toEqual(
+        new Map([[id, { code: "prepared", label: "Reversal prepared" }]]),
+      );
     });
   },
 );

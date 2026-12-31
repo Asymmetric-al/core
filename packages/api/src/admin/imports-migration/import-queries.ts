@@ -2335,7 +2335,15 @@ export function createImportQueries({
     caller: ReviewCaller,
     found: FoundImport,
   ): Promise<Pick<ImportView, "resume"> & { readonly ask?: string }> => {
-    if (owners === undefined || remainingIn(found.import) <= 0) {
+    const hasLeft = remainingIn(found.import) > 0;
+
+    if (found.reversal_confirmed) {
+      return hasLeft || found.review_deadline !== null
+        ? { ask: IMPORT_WORDS.closedByReversal }
+        : {};
+    }
+
+    if (owners === undefined || !hasLeft) {
       return {};
     }
 
@@ -2389,11 +2397,13 @@ export function createImportQueries({
       import: { kind },
       review_deadline: deadline,
       review_ended: ended,
+      reversal_confirmed: isReversed,
     }: FoundImport,
   ) =>
     owners !== undefined &&
     deadline !== null &&
     !ended &&
+    !isReversed &&
     (
       await checkTarget(
         staffSwitchReader(client),
@@ -2791,7 +2801,7 @@ export function createImportQueries({
       reversalDeadline: results.reversalDeadline,
       reversalHint: results.reversalHint,
       reviewDeadline:
-        found.review_deadline === null
+        found.review_deadline === null || found.reversal_confirmed
           ? null
           : momentIn(found.review_deadline, found.time_zone),
       reviewEnded: found.review_ended,

@@ -26,9 +26,9 @@ import {
   waitsForSchema,
 } from "./import-records";
 import { STATUS_WORDS, waitingFor } from "./import-words";
+import type { SecondLabel } from "./reversal-answers";
 import { createReversalQueries } from "./reversal-queries";
 import type { ReversalQueryPorts } from "./reversal-queries";
-import { REVERSAL_WORDS } from "./reversal-words";
 import { refuse } from "./source-binding-ports";
 import type { Refused } from "./source-binding-ports";
 
@@ -117,23 +117,23 @@ export function createImportsList(ports: ListPorts = {}) {
   const queries = createImportQueries(ports);
   const reversals = createReversalQueries(ports);
 
-  const preparedAmong = async (
+  const labelsAmong = async (
     { assignment, ...caller }: ListCaller,
     imports: Listed["imports"],
-  ): Promise<ReadonlySet<string>> => {
+  ): Promise<ReadonlyMap<string, SecondLabel>> => {
     if (assignment === undefined) {
-      return new Set();
+      return new Map();
     }
 
     try {
-      return await reversals.prepared(
+      return await reversals.labels(
         { ...caller, assignment },
         imports.flatMap(({ id, reversal_deadline: deadline }) =>
           deadline === null ? [] : [id],
         ),
       );
     } catch {
-      return new Set();
+      return new Map();
     }
   };
 
@@ -187,7 +187,7 @@ export function createImportsList(ports: ListPorts = {}) {
       }
 
       const now = ports.access?.now() ?? new Date();
-      const prepared = await preparedAmong(caller, found.imports);
+      const labels = await labelsAmong(caller, found.imports);
 
       return {
         any: found.any,
@@ -196,9 +196,7 @@ export function createImportsList(ports: ListPorts = {}) {
         pageSize: wanted.size,
         imports: found.imports.map((row) => ({
           ...rowOf(row, found.time_zone, now, hidden),
-          ...(prepared.has(row.id) && {
-            reversalLabel: REVERSAL_WORDS.prepared,
-          }),
+          reversalLabel: labels.get(row.id),
         })),
         filters: filtersOf(found, wanted),
         offered: offered.map((each) => ({ ...each })),

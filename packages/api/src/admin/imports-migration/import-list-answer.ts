@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import { STATUS_WORDS } from "./import-words";
+import { secondLabelAnswer } from "./reversal-answers";
 
 export const LISTED_KINDS = [
   "people_import",
@@ -93,7 +94,7 @@ export const listAnswer = z.object({
       finishedAt: z.string().nullable().optional(),
       reversalDeadline: z.string().nullable(),
       reversalHint: z.string().nullable().optional(),
-      reversalLabel: z.string().optional(),
+      reversalLabel: secondLabelAnswer.optional(),
     }),
   ),
   filters: z.object({

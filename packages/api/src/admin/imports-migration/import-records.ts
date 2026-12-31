@@ -584,6 +584,7 @@ const foundSchema = z
     ),
     outcomes: z.record(z.string(), count).nullable(),
     reversal_deadline: z.string().nullable(),
+    reversal_confirmed: z.boolean().default(false),
     review_deadline: z.string().nullable(),
     review_ended: z.boolean(),
     people_saved: z.boolean().default(false),

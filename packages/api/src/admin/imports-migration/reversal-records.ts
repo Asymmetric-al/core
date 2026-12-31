@@ -3,11 +3,12 @@ import { z } from "zod";
 import type { ImportReversal } from "../../identity/tenant-guard";
 import { answered, ownAnswer } from "./import-records";
 import type { EditTarget } from "./import-records";
-import { REVERSAL_STATES } from "./reversal-answers";
+import { REVERSAL_STATES, reversalCounts } from "./reversal-answers";
 import type { ReversalCounts } from "./reversal-answers";
 import { REVERSAL_REASONS } from "./reversal-families";
 import { RECORD_FAMILIES, REVERSAL_BUCKETS } from "./reversal-groups";
 import type { RecordFamily, ReversalBucket } from "./reversal-groups";
+import { DONE_CODES, SCHEDULES } from "./reversal-run-words";
 import {
   CLOSED_CODES,
   REVERSAL_ACTIONS,
@@ -69,27 +70,57 @@ const storedReversal = z.object({
   reversal_id: z.guid(),
   state: z.enum(REVERSAL_STATES),
   version: z.int().positive(),
-  deadline: z.string().nullable(),
+  stop_version: z.int().positive().nullable(),
   expires_at: z.string().nullable(),
   abandon_code: closedCode,
   closed: closedCode,
-  counts: z
+  cause: z.string().nullable(),
+  acting_user: z.guid(),
+  acting_user_name: z.string().nullable(),
+  examined: count,
+  applied: count,
+  skipped: count,
+  schedule: z.enum(SCHEDULES).nullable(),
+  blocker: z.string().nullable(),
+  counts: z.object(reversalCounts.shape).nullable(),
+  final_counts: z
     .object({
-      total: count,
-      ready: count,
-      owner: count,
-      stays: count,
-      empties: count,
+      restored: count,
+      removed: count,
+      person_archived: count,
+      household_archived: count,
+      trashed: count,
+      revised: count,
+      skipped: count,
     })
     .nullable(),
   steps: z.array(
-    z.object({ step: z.string(), at: z.string(), actor_id: z.guid() }),
+    z.object({
+      step: z.string(),
+      at: z.string(),
+      cause: z.string().nullable().default(null),
+      actor_id: z.guid(),
+      actor_name: z.string().nullable().default(null),
+      actor_left: z.boolean().default(false),
+    }),
   ),
 });
 
 export type StoredReversal = z.output<typeof storedReversal>;
 
+const reversedImport = z.object({
+  import_id: z.guid(),
+  status: z.string(),
+  revision: z.int().positive(),
+  kind: z.string(),
+  deadline: z.string().nullable(),
+});
+
+export type ReversedImport = z.output<typeof reversedImport>;
+
 const summariesSchema = reversalsSchema.extend({
+  time_zone: z.string(),
+  imports: z.array(reversedImport),
   reversals: z.array(storedReversal),
 });
 
@@ -105,6 +136,7 @@ const storedItem = z.object({
   field_key: z.string().nullable(),
   item_id: z.guid().nullable(),
   parent_id: z.guid().nullable(),
+  outcome_code: z.enum([...DONE_CODES, ...REVERSAL_REASONS]).optional(),
 });
 
 export type StoredItem = z.output<typeof storedItem>;
@@ -112,6 +144,7 @@ export type StoredItem = z.output<typeof storedItem>;
 const itemsSchema = z.object({
   outcome: z.literal("found"),
   tenant_id: z.guid(),
+  confirmed: z.boolean(),
   next: z.guid().nullable(),
   items: z.array(storedItem),
 });

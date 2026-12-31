@@ -51,7 +51,7 @@ export const LIST_WORDS = {
   when: "When",
   rows: "Rows",
   outcomes: "Outcome counts",
-  reversalDeadline: "Reversal deadline",
+  reversalDeadline: "Import reversal deadline",
   neverCounted: "Not counted",
   notCounted: "Not counted yet",
   noOutcomes: "None yet",

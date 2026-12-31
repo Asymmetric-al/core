@@ -50,14 +50,64 @@ export const reversalCounts = z.strictObject({
 
 export type ReversalCounts = z.output<typeof reversalCounts>;
 
+const SECOND_LABEL_CODES = [
+  "prepared",
+  "reversing",
+  "reversed",
+  "partly_reversed",
+] as const;
+
+export type SecondLabelCode = (typeof SECOND_LABEL_CODES)[number];
+
+export const secondLabelAnswer = z.object({
+  code: z.enum(SECOND_LABEL_CODES),
+  label: z.string(),
+});
+
+export type SecondLabel = z.output<typeof secondLabelAnswer>;
+
+const REVERSAL_RESULTS = [
+  "restored",
+  "removed",
+  "person_archived",
+  "household_archived",
+  "trashed",
+  "revised",
+  "skipped",
+  "owner",
+  "stays",
+] as const;
+
+export type ReversalResultCode = (typeof REVERSAL_RESULTS)[number];
+
 export const reversalAnswer = z.object({
   valuesHidden: z.literal(true).optional(),
-  state: z.enum(["none", "preparing", "prepared", "closed", "confirmed"]),
-  label: nullableText,
+  state: z.enum([
+    "none",
+    "preparing",
+    "prepared",
+    "closed",
+    "running",
+    "stopping",
+    "stopped",
+    "failed",
+    "finished",
+    "finished_left",
+  ]),
+  label: secondLabelAnswer.nullable(),
   problem: z.object({ happened: z.string(), nextStep: z.string() }).nullable(),
+  waiting: nullableText,
+  progress: z
+    .object({ text: z.string(), checked: count, total: count })
+    .nullable(),
+  results: z.array(
+    z.object({ code: z.enum(REVERSAL_RESULTS), label: z.string(), count }),
+  ),
+  confirm: z.object({ label: z.string(), counts: reversalCounts }).nullable(),
   reversalId: z.guid().nullable(),
   version: z.int().positive().nullable(),
-  revision: z.int().positive().nullable(),
+  stopVersion: z.int().positive().nullable(),
+  revision: z.int().positive(),
   expires: nullableText,
   deadline: nullableText,
   counts: z
@@ -86,7 +136,13 @@ export const reversalAnswer = z.object({
   steps: z.array(
     z.object({ label: z.string(), when: z.string(), by: nullableText }),
   ),
-  offers: z.object({ prepare: z.boolean(), items: z.boolean() }),
+  offers: z.object({
+    prepare: z.boolean(),
+    items: z.boolean(),
+    confirm: z.boolean(),
+    stop: z.boolean(),
+    resume: z.boolean(),
+  }),
 });
 
 export type ReversalAnswer = z.output<typeof reversalAnswer>;
@@ -96,6 +152,7 @@ export const reversalItemsAnswer = z.object({
   rows: z.array(
     z.object({
       bucket: z.enum(REVERSAL_BUCKETS),
+      group: z.string(),
       record: nullableText,
       change: z.string(),
       happens: z.string(),
