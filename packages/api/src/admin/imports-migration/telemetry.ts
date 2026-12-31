@@ -26,8 +26,14 @@ import {
   workflowDispatchRequestRowSchema,
 } from "../../workflows/ledger";
 import type { RequestWorkflowDispatchDeps } from "../../workflows/ledger";
+import { identifier, identifierSchema } from "./access-subject";
+import type { Identifier } from "./access-subject";
 import { FRESH_PROOF_REQUIRED, outcomeCode, OUTCOMES } from "./outcome-codes";
 import type { OutcomeCode } from "./outcome-codes";
+
+export { identifier } from "./access-subject";
+
+export type { Identifier } from "./access-subject";
 
 const IMPORT_STAGES = [
   "draft",
@@ -91,7 +97,6 @@ const ERROR_CLASSES = new Set([
   "ZodError",
 ]);
 
-const identifierSchema = z.guid().brand<"ImportsIdentifier">();
 const count = z.int().nonnegative();
 const stage = z.enum([...IMPORT_STAGES, ...SWITCH_STAGES]);
 
@@ -119,8 +124,6 @@ const factsSchema = z
     outcome: outcomeCode,
   })
   .partial();
-
-export type Identifier = z.output<typeof identifierSchema>;
 
 export type SafeFacts = z.output<typeof factsSchema>;
 
@@ -306,16 +309,6 @@ function failureClass({ error }: Failure): string {
   return plainDatabaseError.safeParse(error).success
     ? "PostgrestError"
     : "Unknown";
-}
-
-export function identifier(value: string): Identifier {
-  const parsed = identifierSchema.safeParse(value);
-
-  if (!parsed.success) {
-    throw new TypeError("An identifier-only field needs an identifier.");
-  }
-
-  return parsed.data;
 }
 
 export interface TelemetryPorts {

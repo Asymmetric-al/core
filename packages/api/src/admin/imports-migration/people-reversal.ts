@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import type { AccessSubject } from "./data-tools-access";
+import type { AccessSubject } from "./access-subject";
 
 export const PASS_CODES = {
   field: "last_write",

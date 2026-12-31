@@ -1,4 +1,4 @@
-import type { AccessSubject } from "./data-tools-access";
+import type { AccessSubject } from "./access-subject";
 import type { SeenLink } from "./import-owners";
 import { LIVE_PEOPLE_CORRECTION } from "./people-reversal";
 

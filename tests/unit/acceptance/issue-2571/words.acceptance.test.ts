@@ -92,6 +92,8 @@ describe("#2571 the words", () => {
         "This kind of import is switched off for your ministry. When it's switched on again, we check this import once more. It starts by itself if its check is less than a day old. Otherwise a new import is needed.",
       kindUnreadable:
         "We can't check right now if this kind of import is switched on. When we can, we check this import once more. It starts by itself if its check is less than a day old. Otherwise a new import is needed.",
+      noCorrection:
+        "Nobody could correct the results of this import yet. When this is ready, we check this import once more. It starts by itself if its check is less than a day old. Otherwise a new import is needed.",
       switchPause:
         "Imports are paused while your ministry moves to Asym. When imports go on again, we check this import once more. It starts by itself if its check is less than a day old. Otherwise a new import is needed.",
       afterAnother: "Waiting to start, after another import.",

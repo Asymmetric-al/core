@@ -1,18 +1,15 @@
 import { z } from "zod";
 
+import { identifier } from "./access-subject";
+import type { AccessSubject, Identifier } from "./access-subject";
 import { keysOfLevel, SENSITIVE_KEYS } from "./data-tools-levels";
 import type {
   DataToolsKey,
   DataToolsLevel,
   SensitiveKey,
 } from "./data-tools-levels";
-import { identifier } from "./telemetry";
-import type { Identifier } from "./telemetry";
 
-export interface AccessSubject {
-  readonly tenantId: Identifier;
-  readonly personId: Identifier;
-}
+export type { AccessSubject } from "./access-subject";
 
 export type OwnerPermission =
   | "clearance"

@@ -1,11 +1,10 @@
 import type { ImportTargetField } from "@asym/lib/import/text";
 
-import type { AccessSubject } from "./data-tools-access";
+import type { AccessSubject, Identifier } from "./access-subject";
 import type {
   SourceNamespace,
   UntargetedBinding,
 } from "./source-binding-ports";
-import type { Identifier } from "./telemetry";
 
 export interface HeldFile {
   readonly tenantId: string;
