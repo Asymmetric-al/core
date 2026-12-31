@@ -205,14 +205,6 @@ function EditDonorPersonalFields({
         Personal details
       </h4>
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-        <form.AppField name="organization">
-          {(field) => <field.TextField label="Organization" />}
-        </form.AppField>
-
-        <form.AppField name="spouse">
-          {(field) => <field.TextField label="Spouse" />}
-        </form.AppField>
-
         <form.AppField name="birthday">
           {(field) => <field.TextField label="Birthday" type="date" />}
         </form.AppField>

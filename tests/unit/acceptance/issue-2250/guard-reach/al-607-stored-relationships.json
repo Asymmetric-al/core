@@ -1,0 +1,15 @@
+{
+  "reasons": [
+    "AL-607 gives the guard three internal invokers to add, end and change relationships in the entered organization. The catalog is read only. Only the role, primary mark, end time and update time can change.",
+    "The private invokers identify derived kinds, check the endpoints and role, lock both parties before the edge and record each change through the existing CRM event and value grants."
+  ],
+  "entries": [
+    "private.audit_crm_relationship(uuid,uuid,uuid,uuid,text,text,jsonb,jsonb) EXECUTE",
+    "private.crm_derived_relationship_kinds() EXECUTE",
+    "private.crm_relationship_problem(uuid,uuid,uuid,uuid,text,boolean) EXECUTE",
+    "private.lock_crm_relationship(uuid,uuid) EXECUTE",
+    "tenant_guard.add_crm_relationship(uuid,text,uuid,uuid,text,boolean,timestamp with time zone,uuid,uuid,text) EXECUTE",
+    "tenant_guard.change_crm_relationship_role(uuid,uuid,text,boolean,uuid,uuid,text) EXECUTE",
+    "tenant_guard.end_crm_relationship(uuid,uuid,timestamp with time zone,uuid,uuid,text) EXECUTE"
+  ]
+}

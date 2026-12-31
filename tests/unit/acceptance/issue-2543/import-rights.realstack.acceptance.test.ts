@@ -27,6 +27,7 @@ import {
   FILE,
   checkRows,
   MATCHES,
+  pressConfirm,
   saved,
   sendFile,
   stage,
@@ -624,7 +625,8 @@ describe.skipIf(!ADMIN_URL)("AL-2543 import rights by assignment", () => {
     const world = await realWorld(db);
 
     await turnOn(world);
-    const { id, file } = await toReview(stage(world), MARKED_FILE);
+    const s = stage(world);
+    const { id, file } = await toReview(s, MARKED_FILE);
     const other = await toReview(stage(world));
     const member = world.staffOf(world.A);
     const outside = world.staffOf(world.B);
@@ -676,10 +678,9 @@ describe.skipIf(!ADMIN_URL)("AL-2543 import rights by assignment", () => {
     await expect(obtain({ p_import_id: randomUUID() })).resolves.toEqual(
       missing,
     );
-    await giveImportRights(db, member.user, world.A, [
-      "imports.view",
-      "imports.run",
-    ]);
+    const runner = ["imports.view", "imports.run"] as const;
+
+    await giveImportRights(db, member.user, world.A, runner);
     await expect(obtain()).resolves.toEqual(missing);
 
     const compared = z
@@ -699,7 +700,17 @@ describe.skipIf(!ADMIN_URL)("AL-2543 import rights by assignment", () => {
     expect(JSON.stringify(compared)).not.toMatch(MARKS);
     await giveImportRights(db, member.user, world.A, ["imports.view"]);
     await expect(obtain({ p_part: "check" })).resolves.toEqual(missing);
-    await giveImportRights(db, member.user, world.A, ["imports.prepare"]);
+    await giveImportRights(db, member.user, world.A, prepare);
+    await expect(obtain({ p_part: "check" })).resolves.toMatchObject(compared);
+
+    await giveImportRights(db, member.user, world.A, runner);
+    expect((await pressConfirm(s, id)).outcome).toBe("recorded");
+    await expect(obtain({ p_part: "check" })).resolves.toEqual(missing);
+    await giveImportRights(db, member.user, world.A, ["imports.view"]);
+    await expect(obtain({ p_part: "check" })).resolves.toEqual(missing);
+    await giveImportRights(db, member.user, world.A, prepare);
+    await expect(obtain({ p_part: "check" })).resolves.toMatchObject(compared);
+
     await world.endAssignment(world.A);
     await expect(obtain()).resolves.toEqual(missing);
   });

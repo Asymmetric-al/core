@@ -405,6 +405,11 @@ describe.skipIf(!ADMIN_URL)("#620 one command creates a person", () => {
         [people[1]],
       );
       await db.query(
+        `update public.parties set party_kind = 'person', party_kind_source = 'staff'
+          where id in ($1, $2) and party_kind is null`,
+        [people[2], people[0]],
+      );
+      await db.query(
         `insert into public.donor_merge_redirects (tenant_id, merged_donor_id, surviving_donor_id)
          select $1, a.id, b.id from ${DONORS} a, ${DONORS} b where a.party_id = $2 and b.party_id = $3`,
         [world.A, people[2], people[0]],
@@ -522,7 +527,9 @@ describe.skipIf(!ADMIN_URL)("#620 one command creates a person", () => {
 
     it("gives the error of another unique index as it is", async () => {
       const { staff } = await staffWorld();
-      await db.query(`create unique index on ${DONORS} (phone)`);
+      await db.query(
+        `create unique index on ${DONORS} (phone) where tenant_id = '${staff.tenant}'`,
+      );
       personOf(await createAsStaff(db, staff, valuesOf(FULL)));
 
       await expect(

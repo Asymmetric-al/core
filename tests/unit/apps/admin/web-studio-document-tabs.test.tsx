@@ -3,7 +3,14 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
-import { cleanup, render, screen } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+} from "@testing-library/react";
+import { Activity } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { Media } from "../../../../apps/admin/src/cms/collections/media";
@@ -50,6 +57,13 @@ vi.mock(
     ),
     VersionsPill: () => <span data-testid="versions-pill">3</span>,
     useDocumentInfo: () => fixture.info,
+    useModal: () => ({
+      closeModal: vi.fn(),
+      isModalOpen: () => false,
+      modalState: {},
+    }),
+    useRouter: () => ({ push: vi.fn() }),
+    useRouteTransition: () => ({ startRouteTransition: vi.fn() }),
   }),
 );
 
@@ -177,64 +191,160 @@ describe("AL-2671: restoring from the Versions view", () => {
   const DOC = "11111111-1111-4111-8111-111111111111";
   const VERSION = "77777777-7777-4777-8777-777777777777";
   const OPENED = "2026-12-01T08:00:00.000Z";
-  const RESTORE = `/web-studio/api/pages/versions/${VERSION}?draft=true`;
+  const VERSION_PAGE = `/web-studio/collections/pages/${DOC}/versions/${VERSION}`;
+  const WRAPPED = Symbol.for("asym.webStudio.documentFetch");
+  const originalFetch = window.fetch;
 
-  async function restoreFrom(pathname: string) {
-    window.history.replaceState(null, "", pathname);
+  afterEach(() => {
+    Reflect.deleteProperty(window, WRAPPED);
+    window.fetch = originalFetch;
+    fixture.info = {};
+  });
+
+  function showSavedAt(updatedAt: string) {
     fixture.info = {
       collectionSlug: "pages",
       id: DOC,
-      data: { id: DOC, updatedAt: OPENED },
+      data: { id: DOC, updatedAt },
     };
+  }
+
+  function openVersions(pathname: string) {
+    window.history.replaceState(null, "", pathname);
+    showSavedAt(OPENED);
 
     const network = vi.fn<typeof fetch>(async () =>
       Response.json({ id: DOC, updatedAt: "2026-12-01T08:01:00.000Z" }),
     );
 
-    const originalFetch = window.fetch;
-    const wrapped = Symbol.for("asym.webStudio.documentFetch");
-    Reflect.deleteProperty(window, wrapped);
+    Reflect.deleteProperty(window, WRAPPED);
     window.fetch = network;
 
-    try {
-      render(
-        <WebStudioDocument
-          scope={{
-            userId: "00000000-0000-4000-8000-0000000000c1",
-            tenantId: "00000000-0000-0000-0000-000000000001",
-            assignmentId: "00000000-0000-4000-8000-0000000000a1",
-            addressPrefix: "",
-          }}
-          organization={{
-            name: "Alpha Mission",
-            canSwitch: false,
-            missionControlHref: "/",
-          }}
-        >
+    const studio = (mode: "hidden" | "visible") => (
+      <WebStudioDocument
+        scope={{
+          userId: "00000000-0000-4000-8000-0000000000c1",
+          tenantId: "00000000-0000-0000-0000-000000000001",
+          assignmentId: "00000000-0000-4000-8000-0000000000a1",
+          addressPrefix: "",
+        }}
+        organization={{
+          name: "Alpha Mission",
+          canSwitch: false,
+          missionControlHref: "/",
+        }}
+      >
+        <Activity mode={mode}>
           <PathnameContext.Provider value={pathname}>
             <ul>{StudioDocumentTab(tabProps("/versions"))}</ul>
           </PathnameContext.Provider>
-        </WebStudioDocument>,
-      );
-      await window.fetch(RESTORE, { method: "POST" });
-      await window.fetch(RESTORE, { method: "POST" });
+        </Activity>
+      </WebStudioDocument>
+    );
 
-      return network.mock.calls.map(([, init]) =>
-        new Headers(init?.headers).get("x-asym-web-studio-loaded-at"),
+    const view = render(studio("visible"));
+
+    const sent = (header: string) =>
+      network.mock.calls.map(([, init]) =>
+        new Headers(init?.headers).get(`x-asym-web-studio-${header}`),
       );
-    } finally {
-      Reflect.deleteProperty(window, wrapped);
-      window.fetch = originalFetch;
-      fixture.info = {};
-    }
+
+    return {
+      network,
+      sent,
+      returnAt: (updatedAt: string) => {
+        view.rerender(studio("hidden"));
+        showSavedAt(updatedAt);
+        view.rerender(studio("visible"));
+      },
+      restore: async () => {
+        await act(async () => {
+          await window.fetch(
+            `/web-studio/api/pages/versions/${VERSION}?draft=true`,
+            { method: "POST" },
+          );
+        });
+      },
+    };
   }
+
+  function asksBeforeUnload() {
+    const event = new Event("beforeunload", { cancelable: true });
+    window.dispatchEvent(event);
+
+    return event.defaultPrevented;
+  }
+
+  it("guards a restore until the same version confirms the original request, however often the answer gets lost", async () => {
+    const { network, restore, sent } = openVersions(VERSION_PAGE);
+
+    for (let lost = 1; lost <= 7; lost += 1) {
+      network.mockRejectedValueOnce(new Error("Disconnected"));
+      await restore();
+      expect(screen.getByText(/choose restore as draft again/i)).toBeTruthy();
+      expect(asksBeforeUnload()).toBe(true);
+    }
+
+    await restore();
+    expect(screen.queryByText(/choose restore as draft again/i)).toBeNull();
+    expect(asksBeforeUnload()).toBe(false);
+    expect(sent("save-key")[0]).toBeTruthy();
+    expect(new Set(sent("save-key")).size).toBe(1);
+    expect(new Set(sent("loaded-at"))).toEqual(new Set([OPENED]));
+  });
+
+  it.each([403, 404, 409, 410])(
+    "lets the person leave once the restore turned out to be refused with a %i",
+    async (status) => {
+      const { network, restore } = openVersions(VERSION_PAGE);
+      network
+        .mockRejectedValueOnce(new Error("Disconnected"))
+        .mockResolvedValueOnce(Response.json({ errors: [] }, { status }));
+      await restore();
+      expect(asksBeforeUnload()).toBe(true);
+      await restore();
+      expect(asksBeforeUnload()).toBe(false);
+    },
+  );
+
+  it("asks about a lost restore after returning to the same version, and forgets it once a newer one is shown", async () => {
+    const { network, restore, returnAt, sent } = openVersions(VERSION_PAGE);
+    const newer = "2026-12-01T09:00:00.000Z";
+    network.mockRejectedValueOnce(new Error("Disconnected"));
+    await restore();
+
+    returnAt(OPENED);
+    expect(screen.getByText(/choose restore as draft again/i)).toBeTruthy();
+    expect(asksBeforeUnload()).toBe(true);
+
+    returnAt(newer);
+    expect(screen.queryByText(/choose restore as draft again/i)).toBeNull();
+    expect(asksBeforeUnload()).toBe(false);
+    await restore();
+    expect(sent("loaded-at")).toEqual([OPENED, newer]);
+    expect(new Set(sent("save-key")).size).toBe(2);
+  });
+
+  it("asks before the Versions tab leaves a restore without an answer", async () => {
+    const { network, restore } = openVersions(VERSION_PAGE);
+    network.mockRejectedValueOnce(new Error("Disconnected"));
+    await restore();
+    fireEvent.click(screen.getByRole("link", { name: /^Versions/ }));
+    expect(screen.queryByText(/confirm the save before/i)).toBeNull();
+    await expect(screen.findByRole("alertdialog")).resolves.toBeTruthy();
+  });
 
   it.each(["/versions", `/versions/${VERSION}`])(
     "names the save %s was opened on, then its own restore",
     async (view) => {
-      await expect(
-        restoreFrom(`/web-studio/collections/pages/${DOC}${view}`),
-      ).resolves.toEqual([OPENED, "2026-12-01T08:01:00.000Z"]);
+      const { restore, sent } = openVersions(
+        `/web-studio/collections/pages/${DOC}${view}`,
+      );
+
+      await restore();
+      await restore();
+      expect(sent("loaded-at")).toEqual([OPENED, "2026-12-01T08:01:00.000Z"]);
+      expect(new Set(sent("save-key")).size).toBe(2);
     },
   );
 });

@@ -279,6 +279,13 @@ describe("a write on Partners that meets the not-set-up answer (WP7 1d, issue 28
     fireEvent.pointerDown(frequency, { pointerType: "mouse" });
     fireEvent.click(frequency);
 
+    const kind = screen.getByRole("combobox", { name: "Who is this partner?" });
+    fireEvent.click(kind);
+    const person = await screen.findByRole("option", { name: "Person" });
+    fireEvent.pointerDown(person, { pointerType: "mouse" });
+    fireEvent.click(person);
+    await waitFor(() => expect(kind.textContent).toContain("Person"));
+
     const add = screen.getByRole("button", {
       name: "Add Partner",
     });

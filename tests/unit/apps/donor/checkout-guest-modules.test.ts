@@ -1,4 +1,12 @@
-import { assert, beforeEach, describe, expect, it } from "vitest";
+import {
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  vi,
+} from "vitest";
 import { z } from "zod";
 
 import { readdirSync, readFileSync } from "node:fs";
@@ -299,10 +307,10 @@ describe("AL-2681 PR 2b: the checkout's words (the coordinator's approved senten
     expect(CHECKOUT_WORDS.received).toBe("Your gift was received.");
   });
 
-  it("a payment's state reads its sentence: received only on success, declined only of a card that was tried", () => {
+  it("a payment's state reads its sentence: browser success waits for Core, declined only of a card that was tried", () => {
     expect(paymentStateNotice({ status: "succeeded" })).toEqual({
-      tone: "success",
-      text: "Your gift was received.",
+      tone: "info",
+      text: CHECKOUT_WORDS.pending,
     });
     expect(paymentStateNotice({ status: "processing" }).text).toBe(
       CHECKOUT_WORDS.pending,
@@ -914,18 +922,20 @@ describe("AL-2681 part C item zero, items 63 to 68: the gift book", () => {
   });
 
   it("item 64: a second claim of the same gift on the same page while the first settles is busy and leaves the first holding", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
     const locks = lockManager();
-    const tab = book(locks, null, 30);
+    const tab = book(locks, null, 60_000);
     const shared = memory();
 
-    const [first, second] = await Promise.all([
-      tab.claim(inputs(), shared, { newKey: () => "k1" }),
-      settled(5).then(() =>
-        tab.claim(inputs(), shared, { newKey: () => "k2" }),
-      ),
-    ]);
+    const first = tab.claim(inputs(), shared, { newKey: () => "k1" });
+    await vi.waitFor(() => expect(locks.held.size).toBe(1));
+    const second = await tab.claim(inputs(), shared, { newKey: () => "k2" });
+    await vi.advanceTimersByTimeAsync(60_000);
 
-    expect(first).toMatchObject({ state: "held", key: "k1" });
+    await expect(first).resolves.toMatchObject({ state: "held", key: "k1" });
     expect(second).toEqual({ state: "busy" });
     expect(tab.holds("k1")).toBe(true);
   });
@@ -1216,6 +1226,7 @@ describe("AL-2681 PR 2b: what the checkout reads from its link", () => {
       amountCents: 2500,
       monthly: true,
       coverFees: true,
+      anonymous: false,
       sourceSiteId: SITE,
       returnUrl: null,
     });
@@ -1239,10 +1250,82 @@ describe("AL-2681 PR 2b: what the checkout reads from its link", () => {
       amountCents: null,
       monthly: false,
       coverFees: false,
+      anonymous: false,
       sourceSiteId: null,
       returnUrl: null,
     });
   });
+
+  it.each([
+    ["a gift", { fund_id: FUND, frequency: "monthly" }],
+    ["a gift that starts again", { restart: SITE }],
+  ])(
+    "reads the choice to give without a name for %s from exactly 1, and nothing else says anything",
+    (_what, link) => {
+      expect(
+        ["1", "0", "true", "yes", "", undefined].map(
+          (anonymous) => readCheckoutLink({ ...link, anonymous }).anonymous,
+        ),
+      ).toEqual([true, false, false, false, false, false]);
+    },
+  );
+
+  it.each([
+    [true, "&anonymous=1"],
+    [false, ""],
+  ])(
+    "the path of a gift that starts again carries only its ID and the box (%s)",
+    (anonymous, rest) => {
+      const path = checkoutPath({
+        target: { kind: "fund", id: FUND },
+        amountCents: 2500,
+        monthly: true,
+        coverFees: true,
+        anonymous,
+        sourceSiteId: SITE,
+        restart: { groupId: SITE, known: [] },
+      });
+
+      expect(path).toBe(`/checkout?restart=${SITE}${rest}`);
+    },
+  );
+
+  it.each([
+    [true, "1"],
+    [false, null],
+  ])(
+    "the path and the hand-off carry a box that is ticked (%s) as %s, and read it back",
+    (anonymous, value) => {
+      const gift = {
+        target: { kind: "fund" as const, id: FUND },
+        amountCents: 2500,
+        coverFees: false,
+        anonymous,
+      };
+
+      const path = new URL(
+        checkoutPath({ ...gift, sourceSiteId: null }),
+        "https://www.hope-mission.org",
+      );
+
+      const handOff = new URL(
+        giftHandOffHref({
+          ...gift,
+          accountOrigin: "https://give.asymmetric.al",
+          siteId: SITE,
+          monthly: false,
+          returnUrl: null,
+        }),
+      );
+
+      for (const { searchParams } of [path, handOff]) {
+        expect(searchParams.get("anonymous")).toBe(value);
+        expect(
+          readCheckoutLink(Object.fromEntries(searchParams)).anonymous,
+        ).toBe(anonymous);
+      }
+    },
+  );
 
   it("the public return is read only through the check it is given (AL-2671 N5 part 2 PR 2, invariant 1): with none it is dropped, and a refused one is dropped", () => {
     const back = "https://www.hope-mission.org/about-us";

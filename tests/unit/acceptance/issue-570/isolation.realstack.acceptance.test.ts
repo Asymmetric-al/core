@@ -32,6 +32,19 @@ const columns = {
     "tenant_id id org_party_id contact_party_id contact_party_kind started_at ended_at created_at updated_at",
 };
 
+const columnGrants = new Map(
+  Object.entries({
+    households:
+      "tenant_id=ar id=ar head_party_id=arw include_in_name=arw include_in_greeting=arw updated_at=w",
+    household_members:
+      "tenant_id=ar id=r household_id=ar member_party_id=ar role=a include_in_name=a include_in_greeting=a started_at=ar ended_at=rw updated_at=w",
+    org_profiles:
+      "tenant_id=ar id=ar org_type=arw legal_name=arw ein=arw is_matching_gift_company=arw updated_at=w",
+    org_contacts:
+      "tenant_id=ar id=r org_party_id=ar contact_party_id=ar started_at=ar ended_at=rw updated_at=w",
+  }),
+);
+
 const tables = Object.keys(columns);
 const all = ["parties", ...tables];
 
@@ -48,7 +61,7 @@ describe.skipIf(!ADMIN_URL)("AL-570 party schema and isolation", () => {
         (select string_agg(attname,' ' order by attnum) from pg_attribute where attrelid=c.oid and attnum>0 and not attisdropped) fields,
         (select pg_get_constraintdef(oid) from pg_constraint where conrelid=c.oid and contype='p') pk,
         (select count(*)::int from pg_publication_tables where schemaname='public' and tablename=c.relname) publications,
-        (select count(*)::int from pg_attribute where attrelid=c.oid and attacl is not null) extra_grants
+        (select string_agg(attname || '=' || attacl::text, ' ' order by attnum) from pg_attribute where attrelid=c.oid and attacl is not null) extra_grants
         from pg_class c where c.oid=$1::regclass`,
             [name],
           )
@@ -62,7 +75,9 @@ describe.skipIf(!ADMIN_URL)("AL-570 party schema and isolation", () => {
           fields,
           pk: "PRIMARY KEY (tenant_id, id)",
           publications: 0,
-          extra_grants: 0,
+          extra_grants: columnGrants
+            .get(table)
+            ?.replaceAll(/[=]([arw]+)/g, "={tenant_guard=$1/postgres}"),
         },
       ]);
       expect(
@@ -161,7 +176,7 @@ describe.skipIf(!ADMIN_URL)("AL-570 party schema and isolation", () => {
     ]);
   });
 
-  it("uses checked text with the exact allowed values, nullable with no default and no new party column grants", async () => {
+  it("uses checked text with the exact allowed values, nullable with no default and exact guard column grants", async () => {
     for (const [table, key, values] of [
       ["parties", "party_kind", ["person", "household", "org"]],
       [
@@ -187,7 +202,7 @@ describe.skipIf(!ADMIN_URL)("AL-570 party schema and isolation", () => {
       expect(
         (
           await db.query(
-            `select a.atttypid::regtype::text type,a.attnotnull,a.atthasdef,a.attacl,c.convalidated,
+            `select a.atttypid::regtype::text type,a.attnotnull,a.atthasdef,a.attacl::text,c.convalidated,
         pg_get_constraintdef(c.oid) definition from pg_attribute a join pg_constraint c on c.conrelid=a.attrelid
         where a.attrelid=$1::regclass and a.attname=$2 and c.conname=$3`,
             [table, key, `${table}_${key}_check`],
@@ -198,7 +213,11 @@ describe.skipIf(!ADMIN_URL)("AL-570 party schema and isolation", () => {
           type: "text",
           attnotnull: false,
           atthasdef: false,
-          attacl: null,
+          attacl: {
+            parties: "{tenant_guard=aw/postgres}",
+            household_members: "{tenant_guard=a/postgres}",
+            org_profiles: "{tenant_guard=arw/postgres}",
+          }[table],
           convalidated: true,
           definition: `CHECK ((${key} = ANY (ARRAY[${values.map((v) => `'${v}'::text`).join(", ")}])))`,
         },
@@ -217,8 +236,9 @@ describe.skipIf(!ADMIN_URL)("AL-570 party schema and isolation", () => {
     ]);
   });
 
-  it("keeps the kind functions private with an empty search path and owner-only execution", async () => {
+  it("keeps the kind functions private with an empty search path and grants the guard only the recorder and evidence helper", async () => {
     const functions = [
+      "donor_organization_evidence",
       "guard_party_kind",
       "record_party_kind",
       "record_worker_party_kind",
@@ -240,14 +260,49 @@ describe.skipIf(!ADMIN_URL)("AL-570 party schema and isolation", () => {
       functions.toSorted().map((proname) => ({
         proname,
         prosecdef: [
+          "donor_organization_evidence",
           "record_worker_party_kind",
           "record_donor_party_kind",
           "record_import_party_kind",
         ].includes(proname),
         proconfig: ['search_path=""'],
-        proacl: "{postgres=X/postgres}",
+        proacl: ["donor_organization_evidence", "record_party_kind"].includes(
+          proname,
+        )
+          ? "{postgres=X/postgres,tenant_guard=X/postgres}"
+          : "{postgres=X/postgres}",
       })),
     );
+    await rollback(async () => {
+      const target = await party(db, null, B);
+
+      for (const role of ["anon", "authenticated", "service_role"]) {
+        await db.query(`set local role ${role}`);
+        await denied(
+          db,
+          "42501",
+          "select private.donor_organization_evidence($1,$2)",
+          [B, target],
+        );
+        await db.query("reset role");
+      }
+
+      await db.query("set local role tenant_guard");
+      await denied(
+        db,
+        "42501",
+        "select private.donor_organization_evidence($1,$2)",
+        [B, target],
+      );
+      await db.query("select set_config('app.current_tenant_id',$1,true)", [A]);
+      await denied(
+        db,
+        "42501",
+        "select private.donor_organization_evidence($1,$2)",
+        [B, target],
+      );
+      await db.query("reset role");
+    });
     expect(
       (
         await db.query(
@@ -354,7 +409,7 @@ describe.skipIf(!ADMIN_URL)("AL-570 party schema and isolation", () => {
         const writes = [
           `update ${name} set ${set} where tenant_id='${id.TB}'`,
           `delete from ${name} where tenant_id='${id.TB}'`,
-        ];
+        ] as const;
 
         for (const [who, tenant] of [
           [staff, id.TA],
@@ -384,12 +439,7 @@ describe.skipIf(!ADMIN_URL)("AL-570 party schema and isolation", () => {
           code: "42501",
         });
 
-        for (const role of [
-          "anon",
-          "authenticated",
-          "service_role",
-          "tenant_guard",
-        ]) {
+        for (const role of ["anon", "authenticated", "service_role"]) {
           await db.query(`set local role ${role}`);
 
           for (const stmt of [insert, ...writes]) {
@@ -398,6 +448,17 @@ describe.skipIf(!ADMIN_URL)("AL-570 party schema and isolation", () => {
 
           await db.query("reset role");
         }
+
+        await db.query("set local role tenant_guard");
+        await db.query("select set_config('app.current_tenant_id',$1,true)", [
+          id.TA,
+        ]);
+        await denied(db, "42501", insert);
+        await expect(db.query(writes[0])).resolves.toMatchObject({
+          rowCount: 0,
+        });
+        await denied(db, "42501", writes[1]);
+        await db.query("reset role");
 
         await db.query(
           `grant all on ${name} to anon,authenticated,tenant_guard`,

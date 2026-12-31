@@ -1934,7 +1934,7 @@ BEGIN
               AND m.import_id = v_import.id AND m.version = v_step.column_mapping_version
               AND (SELECT pg_catalog.jsonb_agg(pg_catalog.jsonb_build_array(c.item -> 'column', c.item -> 'field') ORDER BY c.place)
                      FROM pg_catalog.jsonb_array_elements(m.columns) WITH ORDINALITY AS c (item, place))
-                = (SELECT pg_catalog.jsonb_agg(pg_catalog.jsonb_build_array(c.item -> 'column', c.item -> 'field') ORDER BY c.place)
+                IS NOT DISTINCT FROM (SELECT pg_catalog.jsonb_agg(pg_catalog.jsonb_build_array(c.item -> 'column', c.item -> 'field') ORDER BY c.place)
                      FROM pg_catalog.jsonb_array_elements(coalesce(p_columns -> 'columns', p_columns))
                        WITH ORDINALITY AS c (item, place))))) THEN
       RAISE EXCEPTION 'operation_id_is_used' USING ERRCODE = '22023';

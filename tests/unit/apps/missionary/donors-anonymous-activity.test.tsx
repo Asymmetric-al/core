@@ -89,7 +89,7 @@ function donor(id: string, anonymous: boolean): Donor {
     id,
     name: anonymous ? "Jane Secret" : "Partner One",
     initials: anonymous ? "JS" : "PO",
-    type: "Individual",
+    type: "Person",
     status: "Active",
     total_given: anonymous ? null : 100,
     last_gift_date: null,

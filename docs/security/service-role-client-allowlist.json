@@ -8,10 +8,10 @@
       "kind": "admin_client",
       "count": 1,
       "lines": [
-        116
+        124
       ],
-      "path_ref": "agents' reads",
-      "reason": "Ruling D-2898 (ADR-0224, amendment of 25 December 2026; AL-2898): an agent outside the app is not signed in, so no session client can ask for it. The module hashes the access token it received and calls three functions that only service_role may run: take_agent_request, agent_read_accounting_report and agent_read_accounting_report_gaps. The database finds the organization by the digest and proves the token, the agent, its owner and the right in the transaction that reads. It is the only server module that may call them, and nothing imports it yet.",
+      "path_ref": "agents' reads and credentials",
+      "reason": "Ruling D-2898 (ADR-0224, amendment of 25 December 2026; AL-2898): an agent outside the app is not signed in, so no session client can ask for it. The module is the only one that may call seven functions that only service_role may run: take_agent_request, agent_read_accounting_report, agent_read_accounting_report_gaps, exchange_agent_code, exchange_agent_refresh, end_agent_connection_by_token and trim_agent_credentials. Six take the digest of a presented credential, and the database finds the organization by it and proves it in the transaction that acts. The seventh, called by a scheduled job, only deletes credentials long over. The OAuth token and revocation paths and dispatch-recovery-scan import the module.",
       "follow_up": "none: a new site needs a ruling"
     },
     {
@@ -79,7 +79,7 @@
         19
       ],
       "path_ref": "P4-guest-intake",
-      "reason": "The guest intake route admitted under coordinator ruling W8-R17 (28 November 2026): it answers 503 giving_unavailable before the client is made while GUEST_GIVING_ENABLED is off, and its client calls exactly public.take_intake_attempt and public.begin_line_gift for a guest, and public.signed_in_gift_for_fund and public.signed_in_gift_for_worker for a signed-in gift on Core (AL-2671 N5 part 2 PR 2), whose config and guest_way steps the config route reaches through this same client, and it reads or writes no table; the first send and the client secret go through the money schedule's own client (W8-R40).",
+      "reason": "The guest intake route admitted under coordinator ruling W8-R17 (28 November 2026): it answers 503 giving_unavailable before the client is made while GUEST_GIVING_ENABLED is off, and its client calls exactly public.take_intake_attempt and public.begin_line_gift for a guest, and public.signed_in_gift_for_fund and public.signed_in_gift_for_worker for a signed-in gift on Core (AL-2671 N5 part 2 PR 2), whose config and guest_way steps the config route reaches through this same client, with public.signed_in_giver_starts_unnamed for where the signed-in giver's anonymity box starts (AL-2671 FR-36), and it reads or writes no table; the first send and the client secret go through the money schedule's own client (W8-R40).",
       "follow_up": "WP8a Part 2b"
     },
     {

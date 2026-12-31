@@ -559,8 +559,18 @@ describe("AL-2671 N5 part 2 PR 2: a signed-in gift on Core enters by its designa
         connectedAccountId: "acct_alpha1",
         wayBackHost: ORGANIZATION,
         recipientName: "Hope Missions",
+        nameStart: "unread",
       });
-      expect(t.calls).toHaveLength(1);
+      expect(t.calls).toHaveLength(2);
+      expect(t.calls[1]).toEqual({
+        fn: "signed_in_giver_starts_unnamed",
+        step: undefined,
+        args: {
+          p_fund_id: FUND,
+          p_missionary_id: null,
+          p_user_id: ACTOR.user_id,
+        },
+      });
       expect(t.calls[0]).toMatchObject({
         fn: "signed_in_gift_for_fund",
         step: "config",
@@ -574,6 +584,83 @@ describe("AL-2671 N5 part 2 PR 2: a signed-in gift on Core enters by its designa
           },
         },
       });
+    });
+
+    it.each([
+      ["show", ok(false)],
+      ["hide", ok(true)],
+      ["unread", ok(null)],
+      ["unread", ok("false")],
+      ["unread", refused("57014", "canceling statement due to timeout")],
+      ["unread", undefined],
+    ] as const)(
+      "AL-2671: a signed-in giver's config says %s for the name when their setting answers %j, and the config itself stands",
+      async (nameStart, setting) => {
+        for (const target of [{ fundId: FUND }, { missionaryId: WORKER }]) {
+          const t = config(
+            {
+              config: ok({
+                connected_account_id: "acct_alpha1",
+                way_back_host: null,
+              }),
+              signed_in_giver_starts_unnamed: setting,
+            },
+            ACTOR,
+          );
+
+          const response = await t.handler(
+            post(CORE, "/api/checkout/config", {
+              targets: [target],
+              surface: "donor_account",
+            }),
+          );
+
+          expect(response.status).toBe(200);
+          await expect(response.json()).resolves.toMatchObject({ nameStart });
+        }
+      },
+    );
+
+    it("AL-2671: a name setting that fails to answer or never answers holds up no gift", async () => {
+      vi.useFakeTimers();
+
+      try {
+        for (const setting of [
+          async () => {
+            throw new Error("rpc_failed");
+          },
+          () => new Promise<never>(() => {}),
+        ]) {
+          const handler = createGivingConfigHandler({
+            enabled: () => true,
+            publishableKey: () => "pk_test_abc123",
+            rpc: () => async (fn) =>
+              fn === "signed_in_giver_starts_unnamed"
+                ? await setting()
+                : ok({
+                    connected_account_id: "acct_alpha1",
+                    way_back_host: null,
+                  }),
+            resolveActor: async () => ACTOR,
+          });
+
+          const answer = handler(
+            post(CORE, "/api/checkout/config", {
+              targets,
+              surface: "donor_account",
+            }),
+          );
+
+          await vi.advanceTimersByTimeAsync(10_000);
+          const response = await answer;
+          expect(response.status).toBe(200);
+          await expect(response.json()).resolves.toMatchObject({
+            nameStart: "unread",
+          });
+        }
+      } finally {
+        vi.useRealTimers();
+      }
     });
 
     it("on Core's name, a held payment's key in the config body goes into the config step's request; a key that is not 1 to 200 characters goes nowhere, and an organization's name never passes one", async () => {
@@ -806,6 +893,7 @@ describe("AL-2671 N5 part 2 PR 2: a signed-in gift on Core enters by its designa
           connectedAccountId: "acct_alpha1",
           wayBackHost: ORGANIZATION,
           recipientName: "Hope Missions",
+          nameStart: "unread",
           needsLegalName: flag,
         });
       }

@@ -49,7 +49,7 @@ function partner(id: string, name: string, lastGift: string | null): Donor {
       .split(" ")
       .map((part) => part[0])
       .join(""),
-    type: "Individual",
+    type: "Person",
     status: "Active",
     total_given: 100,
     last_gift_date: lastGift,
@@ -227,7 +227,7 @@ test.each([
   { loaded: [0], next: 50 },
   { loaded: [0, 50], next: 100 },
 ])(
-  "keeps Load more focused and disabled until Retry refreshes every page before offset $next",
+  "moves focus from Load more to Try again after a failed refresh, which reads every page before offset $next",
   async ({ loaded, next }) => {
     client.setQueryDefaults(key, { retryDelay: 0 });
     const view = await renderRoster();
@@ -275,22 +275,15 @@ test.each([
 
     await act(() => client.refetchQueries({ queryKey: key }));
     const notice = await screen.findByRole("alert");
-    expect(notice.textContent).toContain("Couldn’t refresh your partners");
+    expect(notice.textContent).toContain("Unavailable");
     expect(offsets).toEqual([0, 0, 0, 0]);
     failing = false;
-    fireEvent.click(button);
-    await waitFor(() =>
-      expect(client.getQueryState(key)?.fetchStatus).toBe("idle"),
-    );
-    view.rerender(page());
-    expect.soft(offsets).toEqual([0, 0, 0, 0]);
-    expect.soft(notice.isConnected).toBe(true);
-    expect(button.getAttribute("aria-disabled")).toBe("true");
-    expect(document.activeElement).toBe(button);
-    expect(screen.getByRole("button", { name: /Avery Stone/ })).toBeTruthy();
+    expect(button.isConnected).toBe(false);
+    expect(screen.queryByRole("button", { name: /Avery Stone/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Blake Rowe/ })).toBeNull();
 
-    const retry = within(notice).getByRole("button", { name: "Retry" });
-    retry.focus();
+    const retry = screen.getByRole("button", { name: "Try again" });
+    expect(document.activeElement).toBe(retry);
     fireEvent.click(retry);
     await screen.findByRole("button", { name: /Casey Reed/ });
     expect(offsets).toEqual([0, 0, 0, 0, ...loaded]);
@@ -299,8 +292,9 @@ test.each([
     expect(document.activeElement).toBe(
       screen.getByRole("heading", { name: /All partners/ }),
     );
-    expect(button.getAttribute("aria-disabled")).not.toBe("true");
-    fireEvent.click(button);
+    const more = screen.getByRole("button", { name: "Load more partners" });
+    expect(more.getAttribute("aria-disabled")).not.toBe("true");
+    fireEvent.click(more);
     await screen.findByRole("button", { name: /Dana Fox/ });
     expect(offsets).toEqual([0, 0, 0, 0, ...loaded, next]);
   },
