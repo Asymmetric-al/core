@@ -271,3 +271,16 @@ test("keeps what the drafts say and offers another try while a live menu is unkn
   await within(card).findByText(/Live, removed from the draft/);
   expect(within(card).queryByRole("alert")).toBeNull();
 });
+
+test("offers to create the menu that the website doesn’t have yet", () => {
+  const show = (menus: MenuPosition[]) =>
+    renderCard(
+      <MenuPositions pageId="page" publication={publication} menus={menus} />,
+    );
+
+  expect(show([main])).toContain("This website has no footer menu yet.");
+  expect(show([footer])).toContain("This website has no main menu yet.");
+  expect(show([main])).toContain("/web-studio/collections/navigation/create");
+  expect(show([main, footer])).not.toContain("yet.");
+  expect(show([main, footer])).not.toContain("/navigation/create");
+});

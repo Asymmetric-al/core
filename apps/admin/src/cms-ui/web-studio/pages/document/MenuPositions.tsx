@@ -32,6 +32,8 @@ import type {
 } from "../../navigation/document/menu-placements";
 import type { RefObject } from "react";
 
+const PURPOSES = ["primary", "footer"] as const;
+
 const actionId = (menuId: string) => `menu-action-${menuId}`;
 
 function samePlaces(first: readonly MenuPlace[], second: readonly MenuPlace[]) {
@@ -139,6 +141,10 @@ export function MenuPositions({
     (position) => position.live === false && !position.draft,
   );
 
+  const missing = PURPOSES.find((purpose) =>
+    menus.every((menu) => menu.purpose !== purpose),
+  );
+
   const hidden = isHiddenFromVisitors(publication, pageId);
 
   const warning =
@@ -204,7 +210,10 @@ export function MenuPositions({
         );
       })}
       {warning && <p className="text-muted-foreground">{warning}</p>}
-      {menus.length === 0 && (
+      {menus.length > 0 && missing && (
+        <p>This website has no {MENU_NAMES[missing].toLowerCase()} yet.</p>
+      )}
+      {missing && (
         <Link
           className="underline"
           href="/web-studio/collections/navigation/create"

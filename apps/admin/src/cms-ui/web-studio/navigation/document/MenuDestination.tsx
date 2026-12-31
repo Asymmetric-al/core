@@ -163,7 +163,7 @@ export function MenuDestination({
 }: {
   link: MenuLink;
   site: string | null;
-  change: (link: MenuLink) => void;
+  change: (link: MenuLink, focusId?: string) => void;
   pages: MenuPages;
   publication: PagePublication;
   disabled: boolean;
@@ -291,7 +291,7 @@ export function MenuDestination({
               <Button
                 type="button"
                 variant="outline"
-                onClick={() => change(applyPageTitle(link, current))}
+                onClick={() => change(applyPageTitle(link, current), link.id)}
               >
                 Use the page’s title
               </Button>

@@ -29,6 +29,7 @@ import {
   useDocumentInfo,
   useForm,
   useFormInitializing,
+  useFormModified,
   useFormProcessing,
 } from "@payloadcms/ui";
 import {
@@ -210,10 +211,18 @@ function PageArrival({
   );
 }
 
+function clearRequest() {
+  const url = new URL(window.location.href);
+
+  url.searchParams.delete("addPage");
+  url.searchParams.delete("showPage");
+  window.history.replaceState(null, "", url);
+}
+
 function usePageShortcut(
   menuId: string | undefined,
   siteId: string | null,
-  ready: boolean,
+  { ready, locked }: { ready: boolean; locked: boolean },
   onReady: (
     target: NonNullable<ReturnType<typeof useMenuPlacements>["data"]>,
     add: boolean,
@@ -231,23 +240,17 @@ function usePageShortcut(
   const [arrival, setArrival] = useState<Arrival | null>(null);
   const consumed = useRef(false);
 
-  useEffect(() => {
-    if (!request) {
-      return;
-    }
-
-    const url = new URL(window.location.href);
-
-    url.searchParams.delete("addPage");
-    url.searchParams.delete("showPage");
-    window.history.replaceState(window.history.state, "", url);
-  }, [request]);
-
   const result = useMenuPlacements(siteId, request?.pageId ?? null, menuId);
 
   const apply = useEffectEvent(
     (target: Parameters<typeof onReady>[0], add: boolean) => {
-      setArrival(onReady(target, add));
+      const answer = onReady(target, add);
+
+      setArrival(answer);
+
+      if (!answer.refused) {
+        clearRequest();
+      }
     },
   );
 
@@ -280,14 +283,22 @@ function usePageShortcut(
     return null;
   }
 
+  const waiting =
+    locked && request.add
+      ? refuse(
+          "Somebody else is editing this menu, so this page isn’t in it yet.",
+        )
+      : null;
+
   const failed = result.isError
     ? refuse(
         "We couldn’t check this page and menu. Return to the page and try again.",
       )
-    : null;
+    : waiting;
 
   return {
     arrival: arrival ?? failed,
+    pageId: request.pageId,
     title: result.data?.page.title,
     href: `/web-studio/collections/pages/${request.pageId}?${FROM_MENU}=${menuId}`,
   };
@@ -302,6 +313,7 @@ function MenuEditor({ readOnly }: Pick<ArrayFieldClientProps, "readOnly">) {
 
   const { user } = useAuth();
   const initializing = useFormInitializing();
+  const modified = useFormModified();
   const processing = useFormProcessing();
 
   const locked = isLockedByAnotherEditor({
@@ -390,7 +402,7 @@ function MenuEditor({ readOnly }: Pick<ArrayFieldClientProps, "readOnly">) {
   const shortcut = usePageShortcut(
     isString(id) ? id : undefined,
     site,
-    !disabled,
+    { ready: !disabled, locked },
     (target, append) => {
       const chosen = target.menus[0];
 
@@ -436,6 +448,9 @@ function MenuEditor({ readOnly }: Pick<ArrayFieldClientProps, "readOnly">) {
       };
     },
   );
+
+  const unsaved =
+    modified && links.some((item) => item.page === shortcut?.pageId);
 
   function confirm(change: Confirmation) {
     origin.current =
@@ -549,7 +564,9 @@ function MenuEditor({ readOnly }: Pick<ArrayFieldClientProps, "readOnly">) {
                   publication={publication}
                   site={site}
                   disabled={disabled}
-                  change={(link) => write(updateRow(items, link))}
+                  change={(link, focusId) =>
+                    write(updateRow(items, link), focusId)
+                  }
                 />
                 {!parent && (purpose === "primary" || row.prominent) && (
                   <Label>
@@ -652,7 +669,15 @@ function MenuEditor({ readOnly }: Pick<ArrayFieldClientProps, "readOnly">) {
         {items.length} of {limit} top-level items · {links.length} of{" "}
         {LINK_LIMIT} links · Up to {MAX_LABEL} characters per label
       </p>
-      {shortcut && <PageArrival {...shortcut} />}
+      {shortcut && (
+        <PageArrival
+          href={shortcut.href}
+          title={shortcut.title}
+          arrival={
+            shortcut.arrival?.refused || unsaved ? shortcut.arrival : null
+          }
+        />
+      )}
       {problems
         .filter((problem) => !problem.path.includes("."))
         .map((problem) => (

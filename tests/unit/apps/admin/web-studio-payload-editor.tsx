@@ -586,8 +586,10 @@ type EditorOptions = {
   isTakenOut?: boolean;
   isNew?: boolean;
   isPublished?: boolean;
+  lockedBy?: string;
   pageData?: PageData;
   payloadOnly?: boolean;
+  search?: string;
   sessionSignal?: string;
   summaryField?: ReactNode;
   versionId?: string;
@@ -648,6 +650,7 @@ function Editor({
   dataId = id,
   isNew = false,
   isPublished = false,
+  lockedBy,
   pageData = FIRST_PAGE_DATA,
   payloadOnly = false,
   summaryField,
@@ -720,7 +723,9 @@ function Editor({
         <DocumentInfoProvider
           id={isNew ? undefined : id}
           collectionSlug={collection}
-          currentEditor={studioUser()}
+          currentEditor={
+            lockedBy ? { ...studioUser(), id: lockedBy } : studioUser()
+          }
           docPermissions={ALL_ALLOWED}
           hasPublishedDoc={isPublished}
           hasPublishPermission
@@ -728,7 +733,7 @@ function Editor({
           initialData={isNew ? {} : document}
           initialState={initialState}
           isEditing={!isNew}
-          isLocked={false}
+          isLocked={lockedBy !== undefined}
           lastUpdateTime={0}
           mostRecentVersionIsAutosaved={autosaved}
           redirectAfterDuplicate={!useDocumentDrawerContext().drawerSlug}
@@ -826,10 +831,11 @@ export async function openStudioEditor(options: EditorOptions = {}) {
   clock.savedAt = Date.parse(OPENED);
   serverFunctions.length = 0;
   modifiedSeen.length = 0;
+  const search = options.search ? `?${options.search}` : "";
   window.history.replaceState(
     null,
     "",
-    `/web-studio/collections/${options.collection ?? "pages"}/${options.isNew ? "create" : DOC}${options.versionId ? `/versions/${options.versionId}` : ""}`,
+    `/web-studio/collections/${options.collection ?? "pages"}/${options.isNew ? "create" : DOC}${options.versionId ? `/versions/${options.versionId}` : ""}${search}`,
   );
 
   const queryClient = new QueryClient({
@@ -924,6 +930,7 @@ export async function openStudioEditor(options: EditorOptions = {}) {
       await show({ isTakenOut: true });
     },
     pageDataArrives: (pageData: PageData) => show({ pageData }),
+    unlock: () => show({ lockedBy: undefined }),
     returnTo: (pageData = shown.pageData) =>
       show({ isLeft: false, isTakenOut: false, pageData }),
   };

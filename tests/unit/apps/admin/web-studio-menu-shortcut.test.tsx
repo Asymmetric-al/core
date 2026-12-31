@@ -9,9 +9,18 @@ import {
 } from "@testing-library/react";
 import NextLink from "next/link";
 import { SearchParamsContext } from "next/dist/shared/lib/hooks-client-context.shared-runtime";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  vi,
+} from "vitest";
 
 import { RouterAdapterContext } from "../../../../apps/admin/node_modules/@payloadcms/ui/dist/exports/client/index.js";
+import { isPlainObject } from "../../../../apps/admin/lib/value-guards";
 import {
   createLink,
   fieldsWithRows,
@@ -34,6 +43,7 @@ configure({ defaultIgnore: "script, style, [data-ui-sdk-announcer]" });
 
 const SITE = "33333333-3333-4333-8333-333333333333";
 const PAGE = "55555555-5555-4555-8555-555555555555";
+const COLLEAGUE = "00000000-0000-4000-8000-0000000000c2";
 
 const page = {
   id: PAGE,
@@ -108,7 +118,7 @@ const link = (
   ...target,
 });
 
-async function openMenu(search: string, rows: MenuRow[]) {
+async function openMenu(search: string, rows: MenuRow[], lockedBy?: string) {
   const value = (text: string) => ({
     initialValue: text,
     passesCondition: true,
@@ -141,11 +151,16 @@ async function openMenu(search: string, rows: MenuRow[]) {
     },
   };
 
-  await openStudioEditor({
+  const editor = await openStudioEditor({
     collection: "navigation",
     fields: fieldsWithRows(fields, rows),
+    lockedBy,
+    search,
   });
+
   await pass(500);
+
+  return editor;
 }
 
 const labels = () =>
@@ -177,7 +192,7 @@ describe("arriving in the menu editor from a page", () => {
     expect(network.saves).toEqual([]);
   });
 
-  it("keeps the way back after the menu is saved", async () => {
+  it("keeps the way back after the menu is saved, and no longer asks to save it", async () => {
     await openMenu(`addPage=${PAGE}`, [link("a", "Privacy")]);
     await act(async () => {
       await payloadForm().submit();
@@ -185,6 +200,81 @@ describe("arriving in the menu editor from a page", () => {
     await pass(1000);
     expect(network.saves).toHaveLength(1);
     expect(wayBack()?.textContent).toBe("Back to “Team”");
+    expect(screen.queryByText(/Save the menu to keep the link/)).toBeNull();
+  });
+
+  it("no longer asks to save the link once somebody removed it again", async () => {
+    await openMenu(`addPage=${PAGE}`, [link("a", "Privacy")]);
+    fireEvent.click(screen.getByRole("button", { name: "Remove Team" }));
+    await pass(100);
+    expect(labels()).toEqual(["Privacy"]);
+    expect(screen.queryByText(/Save the menu to keep the link/)).toBeNull();
+  });
+
+  it("takes the request out of the address that Next remembers, so a refresh can’t bring it back", async () => {
+    const replaceState = window.history.replaceState.bind(window.history);
+    const nextRouter = { search: "" };
+
+    const patched = vi
+      .spyOn(window.history, "replaceState")
+      .mockImplementation((state: unknown, unused, url) => {
+        const own = isPlainObject(state) ? state : {};
+
+        if (!("__NA" in own)) {
+          nextRouter.search = new URL(
+            url ?? window.location.href,
+            window.location.href,
+          ).search;
+        }
+
+        replaceState({ ...own, __NA: true }, unused, url);
+      });
+
+    onTestFinished(() => patched.mockRestore());
+    await openMenu(`addPage=${PAGE}`, [link("a", "Privacy")]);
+    expect(labels()).toEqual(["Privacy", "Team"]);
+    expect(window.location.search).toBe("");
+    expect(nextRouter.search).toBe("");
+  });
+
+  it("keeps the request in the address when the menu changed, so the reload that it asks for adds the page", async () => {
+    server.updatedAt = "2026-12-29T10:00:00.000Z";
+    await openMenu(`addPage=${PAGE}`, [link("a", "Privacy")]);
+    expect(screen.getByText(/This menu changed/)).toBeTruthy();
+    expect(window.location.search).toBe(`?addPage=${PAGE}`);
+  });
+
+  it("says why nothing was added while a colleague edits the menu, and adds the page once the menu is free", async () => {
+    const menu = await openMenu(
+      `addPage=${PAGE}`,
+      [link("a", "Privacy")],
+      COLLEAGUE,
+    );
+
+    expect(labels()).toEqual(["Privacy"]);
+    expect(
+      screen.getByText(
+        "Somebody else is editing this menu, so this page isn’t in it yet.",
+      ),
+    ).toBeTruthy();
+    await menu.unlock();
+    await pass(500);
+    expect(labels()).toEqual(["Privacy", "Team"]);
+    expect(screen.queryByText(/Somebody else is editing/)).toBeNull();
+  });
+
+  it("puts focus on the label that took the page’s title", async () => {
+    await openMenu("", [
+      link("a", "Our people", { page: PAGE, sitePath: null }),
+    ]);
+    fireEvent.click(
+      screen.getByRole("button", { name: "Use the page’s title" }),
+    );
+    await pass(100);
+    expect(labels()).toEqual(["Team"]);
+    expect(document.activeElement).toBe(
+      screen.getByRole("textbox", { name: "Label" }),
+    );
   });
 
   it("finds a link inside a group and adds nothing", async () => {
