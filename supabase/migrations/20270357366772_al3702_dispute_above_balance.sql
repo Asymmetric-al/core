@@ -1053,6 +1053,13 @@ $new$),
 $old$,
        $new$   ELSIF stage IS NULL THEN cause:='payment_not_recorded';
 $new$),
+      ('private.posted_change_effect(uuid,uuid,text,jsonb)', 1,
+       $old$           SELECT pg_catalog.sum(c.amount_cents)
+             FROM public.gift_disputes AS c
+$old$,
+       $new$           SELECT pg_catalog.sum(c.gift_cents)
+             FROM public.gift_disputes AS c
+$new$),
       ('public.donor_portal_gift_page(uuid,uuid,uuid,text,integer)', 1,
        $old$      coalesce((SELECT sum(c.amount_cents) FROM public.gift_disputes c
 $old$,
