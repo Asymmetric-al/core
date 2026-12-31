@@ -2047,6 +2047,52 @@ describe.skipIf(!ADMIN_URL)(
       ).toEqual([{ body: source }]);
     });
 
+    it("leads to the page on the visitor's own domain once the typed domain has left the website", async () => {
+      const site = await newSite("menu domain");
+      const host = `stays-${randomUUID()}.example.test`;
+      const former = `leaves-${randomUUID()}.example.test`;
+
+      for (const name of [host, former]) {
+        await db.query(claimSql({ host: name, tenant: id.TA, site }));
+      }
+
+      const page = { doc: randomUUID(), slug: "letters" };
+      await published({ site, page: { slug: "home" } });
+      await published({ site, page });
+      const href = `https://${former}/letters?from=menu#latest`;
+
+      await published({
+        site,
+        nav: {
+          body: {
+            ...grouped(href),
+            items: [
+              {
+                label: "Updates",
+                items: [{ label: "Letters", href, pageId: page.doc }],
+              },
+            ],
+          },
+        },
+      });
+
+      const footer = async () =>
+        (
+          await db.query<{ footer: JsonBodyObject }>(
+            "select navigation->'footer' as footer from public.read_public_site($1)",
+            [host],
+          )
+        ).rows;
+
+      await expect(footer()).resolves.toEqual([{ footer: grouped(href) }]);
+      await db.query("delete from public.site_domains where host = $1", [
+        former,
+      ]);
+      await expect(footer()).resolves.toEqual([
+        { footer: grouped("/letters?from=menu#latest") },
+      ]);
+    });
+
     it("refuses a paired menu under the intent's Shared by link default and leaves both Listed heads intact", async () => {
       const site = await newSite("paired reach");
       const page = { doc: randomUUID(), slug: "letters" };

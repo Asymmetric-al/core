@@ -33,6 +33,7 @@ AS $link$
 DECLARE
   href text := p_link->>'href';
   link_host text;
+  foreign_host boolean;
   destination text;
   target uuid;
   current_path text;
@@ -40,6 +41,12 @@ BEGIN
   IF pg_catalog.jsonb_typeof(p_link) IS DISTINCT FROM 'object' OR href IS NULL THEN
     RETURN NULL;
   END IF;
+  link_host := pg_catalog.substring(pg_catalog.lower(href) COLLATE "C", '^(?:https?:)?//+([^/:?#]+)');
+  foreign_host := link_host IS NOT NULL AND NOT EXISTS (
+    SELECT FROM public.site_domains d
+     WHERE d.tenant_id = p_release.tenant_id AND d.site_id = p_release.site_id
+       AND d.host = pg_catalog.rtrim(link_host, '.') AND d.state IN ('ready', 'active')
+  );
   IF p_link ? 'pageId' THEN
     IF href = '' THEN RETURN NULL; END IF;
     IF COALESCE(p_link->>'pageId','') !~ '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$' THEN
@@ -47,14 +54,7 @@ BEGIN
     END IF;
     target := (p_link->>'pageId')::uuid;
   ELSE
-    link_host := pg_catalog.substring(pg_catalog.lower(href) COLLATE "C", '^(?:https?:)?//+([^/:?#]+)');
-    IF link_host IS NOT NULL AND NOT EXISTS (
-      SELECT FROM public.site_domains d
-       WHERE d.tenant_id = p_release.tenant_id AND d.site_id = p_release.site_id
-         AND d.host = pg_catalog.rtrim(link_host, '.') AND d.state IN ('ready', 'active')
-    ) THEN
-      RETURN p_link;
-    END IF;
+    IF foreign_host THEN RETURN p_link; END IF;
     SELECT candidate INTO destination
       FROM private.extract_core_links_from_body(p_release.tenant_id, pg_catalog.jsonb_build_object('href', href)) links
      CROSS JOIN LATERAL pg_catalog.unnest(links.page_paths) candidate
@@ -85,7 +85,7 @@ BEGIN
                                        r.referenced_fund_ids || r.fund_id, r.reach);
   IF current_path IS NULL THEN RETURN NULL; END IF;
   IF NOT p_link ? 'pageId' THEN RETURN p_link; END IF;
-  href := COALESCE(pg_catalog.substring(href, '(?i)^https://[^/?#]+'), '') || current_path
+  href := CASE WHEN foreign_host THEN '' ELSE COALESCE(pg_catalog.substring(href, '(?i)^https://[^/?#]+'), '') END || current_path
           || COALESCE(pg_catalog.substring(href, '[?#].*$'), '');
   RETURN pg_catalog.jsonb_set(p_link - 'pageId', '{href}', pg_catalog.to_jsonb(href));
 END;

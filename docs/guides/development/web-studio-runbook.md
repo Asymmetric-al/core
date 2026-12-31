@@ -423,8 +423,9 @@ in the same organization. Before retrying a menu creation, **check Menus
 first** if the original attempt was at least 30 days ago or if the app
 rolled back to a release from 28 December 2026 or earlier. Those releases
 have no save receipts. Without the original receipt or support for checking it,
-retrying can create a second menu. If you find the menu, open it instead
-of submitting the form again.
+a retry can’t bring back the first answer. It is refused when the website
+already has that main or footer menu. Open that menu instead of submitting
+the form again.
 
 For a recent save on a version that supports receipts, check the connection
 and choose **Try again**. Web Studio checks the original request first.
