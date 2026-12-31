@@ -14,6 +14,7 @@ import {
   PEOPLE_FIELDS,
   pressConfirm,
   previewOf,
+  readImport,
   readSentFile,
   saved,
   sendFile,
@@ -41,6 +42,8 @@ const PREPARE: readonly CommandName[] = [
   "confirmHeader",
   "confirmColumns",
   "buildPlan",
+  "downloadRows",
+  "editRows",
   "decideRow",
   "decideReason",
 ];
@@ -66,6 +69,8 @@ const requestOf = (
     confirmHeader: { ...edit, headerRow: 2, separator: "," },
     confirmColumns: { ...edit, columns: MATCHES },
     buildPlan: edit,
+    downloadRows: { importId, planRevision: 1 },
+    editRows: { ...edit, planRevision: 1, action: "exclude", row: 3 },
     decideRow: {
       operationId,
       importId,
@@ -118,6 +123,10 @@ export function describeImports(
 
       const draft = await start(s);
 
+      const runner = stage(world, ["imports.view", "imports.run"]);
+      await expect(
+        runner.queries.readImport(caller(), draft.id),
+      ).resolves.toMatchObject({ followOnly: false, confirm: undefined });
       expect(draft).toMatchObject({ kind: "people_import", status: "draft" });
       expect(draft.name).toMatch(
         /^People import, \d{1,2} [A-Z][a-z]{2} \d{4}, \d{2}:\d{2}$/,
@@ -149,7 +158,8 @@ export function describeImports(
       ).resolves.toMatchObject({
         status: { code: "checking_file", label: "Checking file" },
         prepared: {
-          fileName: "people of may.csv",
+          hasFile: true,
+          fileName: null,
           mapping: {
             confirmed: false,
             headerRow: 2,
@@ -251,7 +261,7 @@ export function describeImports(
 
       s.take("imports.run");
       await expect(s.queries.readImport(s.caller(), id)).resolves.toMatchObject(
-        { confirm: undefined, prepared: { fileName: "people of may.csv" } },
+        { confirm: undefined, prepared: { hasFile: true, fileName: null } },
       );
 
       s.take("imports.prepare");
@@ -769,6 +779,111 @@ export function describeImports(
       await expect(
         createImportQueries(live).offeredKinds(s.caller()),
       ).resolves.toEqual([]);
+    });
+
+    it("follows a colleague's import without file values or preparation actions", async () => {
+      const s = stage(world);
+      const { id } = await toReview(s);
+      await world.endAssignment(world.A);
+      await s.handToColleague();
+
+      const read = async () => await s.queries.readImport(s.caller(), id);
+
+      const viewer = await stage(world, ["imports.view"]).queries.readImport(
+        s.caller(),
+        id,
+      );
+
+      expect(
+        viewer.outcome === "found" ? viewer.startedBy : undefined,
+      ).toBeTypeOf("string");
+      expect(viewer).toMatchObject({
+        followOnly: true,
+        prepared: undefined,
+        status: { code: "ready_to_review" },
+        plan: { rows: 3 },
+        confirm: undefined,
+        overrides: [],
+        leftOut: [],
+      });
+      expect(JSON.stringify(viewer)).not.toMatch(
+        /people of may|Shoe size|Reyes|ana@example/,
+      );
+      await expect(read()).resolves.toMatchObject({
+        followOnly: false,
+        prepared: { fileName: null },
+      });
+
+      for (const level of ["manage", "admin"] as const) {
+        const grant = s.permissions.grantLevel(world.personOf(world.A), level, {
+          tenantId: world.A,
+        });
+
+        await expect(read()).resolves.toMatchObject({
+          followOnly: false,
+          prepared: { fileName: "people of may.csv" },
+        });
+        grant.revoke();
+      }
+
+      s.take("imports.run");
+      s.take("imports.view");
+      await expect(read()).resolves.toMatchObject({
+        followOnly: false,
+        prepared: { fileName: null },
+      });
+    });
+
+    it("keeps the import open when the assignment in use can't prepare, and starts it", async () => {
+      const s = stage(world);
+      const { id, plan } = await toReview(s);
+
+      const rows = async (search?: string) =>
+        await s.queries.readRows(s.caller(), {
+          importId: id,
+          planRevision: plan?.revision ?? 0,
+          group: "new",
+          afterRow: 0,
+          ...(search !== undefined && { search }),
+        });
+
+      const before = await rows();
+      expect(JSON.stringify(before)).toContain("Reyes");
+
+      await world.limitAssignment(world.A, ["imports.view", "imports.run"]);
+
+      const shown = await s.queries.readImport(s.caller(), id);
+
+      expect(shown).toMatchObject({
+        outcome: "found",
+        prepared: undefined,
+        status: { code: "ready_to_review" },
+        plan: { rows: 3 },
+      });
+      expect(JSON.stringify(shown)).not.toMatch(
+        /people of may|Shoe size|Reyes/u,
+      );
+
+      const after = await rows();
+
+      expect(after).toMatchObject({ outcome: "found", seesCells: false });
+      expect(after.outcome === "found" ? after.rows.length : 0).toBe(
+        before.outcome === "found" ? before.rows.length : 1,
+      );
+      expect(JSON.stringify(after)).not.toContain("Reyes");
+      await expect(rows("Reyes")).resolves.toMatchObject(
+        refused("access_refused"),
+      );
+
+      const { revision } = await readImport(s, id);
+
+      await expect(
+        run(s, "confirmHeader", requestOf("confirmHeader", id, revision)),
+      ).resolves.toMatchObject(refused("access_refused"));
+      await expect(pressConfirm(s, id)).resolves.toMatchObject({
+        outcome: "recorded",
+        started: true,
+      });
     });
   });
 }

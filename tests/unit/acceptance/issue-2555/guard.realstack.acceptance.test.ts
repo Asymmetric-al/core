@@ -171,10 +171,19 @@ describe.skipIf(!ADMIN_URL)("#2555 the guard of the sweep", () => {
       await expect(sweeps.run(event)).resolves.toMatchObject({
         next: "dispatched",
       });
+      const [upload] = sweeps.eventsOf(world.A);
+
+      if (!upload) {
+        throw new Error("Missing upload page");
+      }
+
+      await expect(sweeps.run(upload)).resolves.toMatchObject({
+        next: "dispatched",
+      });
       const [last] = sweeps.eventsOf(world.A);
 
       if (!last) {
-        throw new Error("Missing upload page");
+        throw new Error("Missing correction values page");
       }
 
       await expect(sweeps.run(last)).rejects.toThrow(/./);
@@ -243,15 +252,28 @@ describe.skipIf(!ADMIN_URL)("#2555 the guard of the sweep", () => {
 
       sweeps.calls.length = 0;
       await sweeps.run(event);
+      const [upload] = sweeps.eventsOf(world.A);
+
+      if (!upload) {
+        throw new Error("Missing upload page");
+      }
+
+      await expect(sweeps.run(upload)).resolves.toMatchObject({
+        next: "dispatched",
+      });
       const [last] = sweeps.eventsOf(world.A);
 
       if (!last) {
-        throw new Error("Missing upload page");
+        throw new Error("Missing correction values page");
       }
 
       await sweeps.run(last);
 
       expect(sweeps.calls).toEqual([
+        "claim_workflow_chunk",
+        "report_import_sweep_page",
+        "complete_workflow_chunk",
+        "record_workflow_dispatch_outcome",
         "claim_workflow_chunk",
         "report_import_sweep_page",
         "complete_workflow_chunk",
@@ -278,7 +300,7 @@ describe.skipIf(!ADMIN_URL)("#2555 the guard of the sweep", () => {
       );
       const outcomes = await sweeps.sweep();
 
-      expect(outcomes).toHaveLength(4);
+      expect(outcomes).toHaveLength(5);
       await expect(runsOf(db, world.A)).resolves.toMatchObject([
         { state: "finished", seen_count: 122 },
       ]);
@@ -350,10 +372,10 @@ describe.skipIf(!ADMIN_URL)("#2555 the guard of the sweep", () => {
            from pg_class c join pg_attribute a on a.attrelid = c.oid and not a.attisdropped
           where c.relkind in ('r', 'p') and a.attname = 'retention_class'
             and a.atttypid = 'public.imports_migration_retention_class'::regtype
-            and not exists (
+            and (c.relname = 'imports_migration_plan_edits' or not exists (
               select from pg_constraint k
                where k.conrelid = c.oid and k.contype = 'c' and k.conkey = array[a.attnum]
-                 and pg_get_constraintdef(k.oid) ~ '^CHECK \\(\\(retention_class = ''run_evidence''::(public\\.)?imports_migration_retention_class\\)\\)$')
+                 and pg_get_constraintdef(k.oid) ~ '^CHECK \\(\\(retention_class = ''run_evidence''::(public\\.)?imports_migration_retention_class\\)\\)$'))
           order by 1`,
       );
 
@@ -446,9 +468,22 @@ describe.skipIf(!ADMIN_URL)("#2555 the guard of the sweep", () => {
       ]);
     });
 
+    const withEdit = async (id: string) => {
+      await db.query(
+        `with edit as (
+           insert into ${T("plan_edits")} (tenant_id,environment,import_id,revision,row_number,column_number,file_id,plan_revision,edit_kind,actor_id,operation_id,retention_class)
+           select tenant_id,environment,id,revision,2,2,file_id,plan_revision,'fix',gen_random_uuid(),gen_random_uuid(),'run_evidence'
+             from ${T("imports")} where id=$1 returning *
+         ) insert into ${T("plan_edit_values")}
+           select tenant_id,environment,import_id,revision,row_number,column_number,'','Reyes','digest','plan_edit_cell_values' from edit`,
+        [id],
+      );
+    };
+
     const draftWithEverything = async () => {
       const { world } = await setup();
       const { id } = await toReview(stage(world), peopleFile(2), 1);
+      await withEdit(id);
       await db.query(
         `insert into ${T("plan_decisions")} (tenant_id, environment, import_id, plan_revision, row_number, revision, choice, reason_code, actor_id, operation_id, retention_class)
          select tenant_id, environment, import_id, plan_revision, row_number, 1, 'leave_out', 'not_needed', gen_random_uuid(), gen_random_uuid(), 'run_staging'
@@ -481,6 +516,16 @@ describe.skipIf(!ADMIN_URL)("#2555 the guard of the sweep", () => {
     const FULL_ARTIFACTS = new Map([
       ["imports", draftWithEverything],
       ["uploads", fullUpload],
+      [
+        "plan_edit_values",
+        async () => {
+          const { world } = await setup();
+          const { id } = await finishedImport(world);
+          await withEdit(id);
+
+          return { tenantId: world.A, id };
+        },
+      ],
     ]);
 
     const deletions = async () => {

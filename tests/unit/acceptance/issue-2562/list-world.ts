@@ -171,18 +171,29 @@ export function listWorldOn(base: World): ListWorld {
           started_by_name: nameOf(startedBy),
           created_at: at,
           row_count: counts.rows === 0 ? null : counts.rows,
-          outcomes: STARTED.has(status)
-            ? {
-                added: counts.added,
-                not_added: counts.notAdded,
-                filled_in: counts.filledIn,
-                not_filled_in: counts.notFilledIn,
-                no_change: counts.noChange,
-                kept: counts.kept,
-                left_out: counts.leftOut,
-                held: counts.held,
-              }
-            : null,
+          outcomes:
+            STARTED.has(status) ||
+            status === "waiting_to_start" ||
+            status === "stopped"
+              ? {
+                  added: counts.added,
+                  not_added: counts.notAdded,
+                  filled_in: counts.filledIn,
+                  not_filled_in: counts.notFilledIn,
+                  no_change: counts.noChange,
+                  kept: counts.kept,
+                  left_out: counts.leftOut,
+                  held: counts.held,
+                  waiting:
+                    status === "waiting_to_start"
+                      ? counts.rows - counts.kept - counts.leftOut
+                      : 0,
+                  not_reached:
+                    status === "stopped"
+                      ? counts.rows - counts.kept - counts.leftOut
+                      : 0,
+                }
+              : null,
           reversal_deadline: counts.deadline,
         })),
     };

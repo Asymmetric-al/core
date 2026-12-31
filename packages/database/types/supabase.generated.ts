@@ -8755,6 +8755,8 @@ export type Database = {
           confirmed_by: string | null;
           created_at: string;
           created_by: string;
+          edited_plan_revision: number | null;
+          edits_set_aside_revision: number | null;
           environment: string;
           failed_start_token: number | null;
           file_bytes: number | null;
@@ -8763,6 +8765,7 @@ export type Database = {
           file_sha256: string | null;
           file_type: string | null;
           filing_given_up: boolean;
+          filing_stopped: string | null;
           fill_in_count: number | null;
           filled_in_count: number;
           finished_at: string | null;
@@ -8786,9 +8789,11 @@ export type Database = {
           needs_fixing_count: number | null;
           new_count: number | null;
           no_change_count: number | null;
+          no_result_count: number;
           not_filled_in_count: number;
           not_written_count: number;
           part_saved: boolean;
+          partly_saved_count: number;
           plan_revision: number | null;
           plan_sha256: string | null;
           plan_started_at: string | null;
@@ -8825,6 +8830,8 @@ export type Database = {
           confirmed_by?: string | null;
           created_at?: string;
           created_by: string;
+          edited_plan_revision?: number | null;
+          edits_set_aside_revision?: number | null;
           environment: string;
           failed_start_token?: number | null;
           file_bytes?: number | null;
@@ -8833,6 +8840,7 @@ export type Database = {
           file_sha256?: string | null;
           file_type?: string | null;
           filing_given_up?: boolean;
+          filing_stopped?: string | null;
           fill_in_count?: number | null;
           filled_in_count?: number;
           finished_at?: string | null;
@@ -8856,9 +8864,11 @@ export type Database = {
           needs_fixing_count?: number | null;
           new_count?: number | null;
           no_change_count?: number | null;
+          no_result_count?: number;
           not_filled_in_count?: number;
           not_written_count?: number;
           part_saved?: boolean;
+          partly_saved_count?: number;
           plan_revision?: number | null;
           plan_sha256?: string | null;
           plan_started_at?: string | null;
@@ -8894,6 +8904,8 @@ export type Database = {
           confirmed_by?: string | null;
           created_at?: string;
           created_by?: string;
+          edited_plan_revision?: number | null;
+          edits_set_aside_revision?: number | null;
           environment?: string;
           failed_start_token?: number | null;
           file_bytes?: number | null;
@@ -8902,6 +8914,7 @@ export type Database = {
           file_sha256?: string | null;
           file_type?: string | null;
           filing_given_up?: boolean;
+          filing_stopped?: string | null;
           fill_in_count?: number | null;
           filled_in_count?: number;
           finished_at?: string | null;
@@ -8925,9 +8938,11 @@ export type Database = {
           needs_fixing_count?: number | null;
           new_count?: number | null;
           no_change_count?: number | null;
+          no_result_count?: number;
           not_filled_in_count?: number;
           not_written_count?: number;
           part_saved?: boolean;
+          partly_saved_count?: number;
           plan_revision?: number | null;
           plan_sha256?: string | null;
           plan_started_at?: string | null;
@@ -9021,6 +9036,7 @@ export type Database = {
           operation_id: string;
           reason_code: string;
           released_as: string;
+          released_assignment_id: string | null;
           released_at: string;
           released_by: string;
           retention_class: Database["public"]["Enums"]["imports_migration_retention_class"];
@@ -9033,6 +9049,7 @@ export type Database = {
           operation_id: string;
           reason_code: string;
           released_as: string;
+          released_assignment_id?: string | null;
           released_at?: string;
           released_by: string;
           retention_class: Database["public"]["Enums"]["imports_migration_retention_class"];
@@ -9044,6 +9061,7 @@ export type Database = {
           operation_id?: string;
           reason_code?: string;
           released_as?: string;
+          released_assignment_id?: string | null;
           released_at?: string;
           released_by?: string;
           retention_class?: Database["public"]["Enums"]["imports_migration_retention_class"];
@@ -9072,6 +9090,7 @@ export type Database = {
           id: string;
           import_id: string | null;
           placed_as: string;
+          placed_assignment_id: string | null;
           placed_at: string;
           placed_by: string;
           reason_code: string;
@@ -9086,6 +9105,7 @@ export type Database = {
           id: string;
           import_id?: string | null;
           placed_as: string;
+          placed_assignment_id?: string | null;
           placed_at?: string;
           placed_by: string;
           reason_code: string;
@@ -9099,6 +9119,7 @@ export type Database = {
           id?: string;
           import_id?: string | null;
           placed_as?: string;
+          placed_assignment_id?: string | null;
           placed_at?: string;
           placed_by?: string;
           reason_code?: string;
@@ -9257,6 +9278,142 @@ export type Database = {
           },
         ];
       };
+      imports_migration_plan_edit_values: {
+        Row: {
+          cell_change_digest: string;
+          column_number: number;
+          environment: string;
+          import_id: string;
+          new_value: string;
+          old_value: string;
+          retention_class: Database["public"]["Enums"]["imports_migration_retention_class"];
+          revision: number;
+          row_number: number;
+          tenant_id: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          cell_change_digest: string;
+          column_number: number;
+          environment: string;
+          import_id: string;
+          new_value: string;
+          old_value: string;
+          retention_class: Database["public"]["Enums"]["imports_migration_retention_class"];
+          revision: number;
+          row_number: number;
+          tenant_id: string;
+        };
+        Update: {
+          cell_change_digest?: string;
+          column_number?: number;
+          environment?: string;
+          import_id?: string;
+          new_value?: string;
+          old_value?: string;
+          retention_class?: Database["public"]["Enums"]["imports_migration_retention_class"];
+          revision?: number;
+          row_number?: number;
+          tenant_id?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "imports_migration_plan_edit_v_tenant_id_environment_import_fkey";
+            columns: [
+              "tenant_id",
+              "environment",
+              "import_id",
+              "revision",
+              "row_number",
+              "column_number",
+            ];
+            isOneToOne: true;
+            referencedRelation: "imports_migration_plan_edits";
+            referencedColumns: [
+              "tenant_id",
+              "environment",
+              "import_id",
+              "revision",
+              "row_number",
+              "column_number",
+            ];
+          },
+          {
+            foreignKeyName: "imports_migration_plan_edit_values_tenant_id_fkey";
+            columns: ["tenant_id"];
+            isOneToOne: false;
+            referencedRelation: "tenants";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      imports_migration_plan_edits: {
+        Row: {
+          actor_id: string;
+          column_number: number;
+          edit_kind: string;
+          environment: string;
+          file_id: string;
+          import_id: string;
+          operation_id: string;
+          plan_revision: number;
+          recorded_at: string;
+          retention_class: Database["public"]["Enums"]["imports_migration_retention_class"];
+          revision: number;
+          row_choice_digest: string | null;
+          row_number: number;
+          tenant_id: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          actor_id: string;
+          column_number: number;
+          edit_kind: string;
+          environment: string;
+          file_id: string;
+          import_id: string;
+          operation_id: string;
+          plan_revision: number;
+          recorded_at?: string;
+          retention_class: Database["public"]["Enums"]["imports_migration_retention_class"];
+          revision: number;
+          row_choice_digest?: string | null;
+          row_number: number;
+          tenant_id: string;
+        };
+        Update: {
+          actor_id?: string;
+          column_number?: number;
+          edit_kind?: string;
+          environment?: string;
+          file_id?: string;
+          import_id?: string;
+          operation_id?: string;
+          plan_revision?: number;
+          recorded_at?: string;
+          retention_class?: Database["public"]["Enums"]["imports_migration_retention_class"];
+          revision?: number;
+          row_choice_digest?: string | null;
+          row_number?: number;
+          tenant_id?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "imports_migration_plan_edits_tenant_id_environment_import__fkey";
+            columns: ["tenant_id", "environment", "import_id"];
+            isOneToOne: false;
+            referencedRelation: "imports_migration_imports";
+            referencedColumns: ["tenant_id", "environment", "id"];
+          },
+          {
+            foreignKeyName: "imports_migration_plan_edits_tenant_id_fkey";
+            columns: ["tenant_id"];
+            isOneToOne: false;
+            referencedRelation: "tenants";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
       imports_migration_plan_revisions: {
         Row: {
           content: string;
@@ -9327,6 +9484,60 @@ export type Database = {
           },
           {
             foreignKeyName: "imports_migration_plan_revisions_tenant_id_fkey";
+            columns: ["tenant_id"];
+            isOneToOne: false;
+            referencedRelation: "tenants";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      imports_migration_review_counts: {
+        Row: {
+          environment: string;
+          groups: NonNullable<Json>;
+          import_id: string;
+          people: NonNullable<Json>;
+          plan_revision: number;
+          retention_class: Database["public"]["Enums"]["imports_migration_retention_class"];
+          revision: number;
+          tenant_id: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          environment: string;
+          groups: NonNullable<Json>;
+          import_id: string;
+          people: NonNullable<Json>;
+          plan_revision: number;
+          retention_class: Database["public"]["Enums"]["imports_migration_retention_class"];
+          revision: number;
+          tenant_id: string;
+        };
+        Update: {
+          environment?: string;
+          groups?: NonNullable<Json>;
+          import_id?: string;
+          people?: NonNullable<Json>;
+          plan_revision?: number;
+          retention_class?: Database["public"]["Enums"]["imports_migration_retention_class"];
+          revision?: number;
+          tenant_id?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "imports_migration_review_coun_tenant_id_environment_import_fkey";
+            columns: ["tenant_id", "environment", "import_id", "plan_revision"];
+            isOneToOne: false;
+            referencedRelation: "imports_migration_plan_revisions";
+            referencedColumns: [
+              "tenant_id",
+              "environment",
+              "import_id",
+              "revision",
+            ];
+          },
+          {
+            foreignKeyName: "imports_migration_review_counts_tenant_id_fkey";
             columns: ["tenant_id"];
             isOneToOne: false;
             referencedRelation: "tenants";
@@ -22091,6 +22302,19 @@ export type Database = {
         };
         Returns: Json;
       };
+      edit_import_problem_rows: {
+        Args: {
+          p_action: string | null;
+          p_actor_user_id: string | null;
+          p_changes: Json | null;
+          p_expected_revision: number | null;
+          p_import_id: string | null;
+          p_membership_id: string | null;
+          p_operation_id: string | null;
+          p_plan_revision: number | null;
+        };
+        Returns: Json;
+      };
       end_agent_connection: {
         Args: { p_connection_id: string | null; p_tenant_id: string };
         Returns: Json;
@@ -25123,6 +25347,15 @@ export type Database = {
         Args: { p_after: number | null; p_batch_id: string | null };
         Returns: Json;
       };
+      read_import_cell_edits: {
+        Args: {
+          p_after_column: number | null;
+          p_after_row: number | null;
+          p_dispatch_request_id: string | null;
+          p_fencing_token: number | null;
+        };
+        Returns: Json;
+      };
       read_import_chunk: {
         Args: {
           p_dispatch_request_id: string | null;
@@ -25148,6 +25381,18 @@ export type Database = {
       };
       read_import_file_job: {
         Args: { p_dispatch_request_id: string | null };
+        Returns: Json;
+      };
+      read_import_file_values: {
+        Args: {
+          p_actor_user_id: string | null;
+          p_header_row: number | null;
+          p_import_id: string | null;
+          p_membership_id: string | null;
+          p_part: string | null;
+          p_read_revision: number | null;
+          p_upload_id: string | null;
+        };
         Returns: Json;
       };
       read_import_job: {
@@ -27012,7 +27257,8 @@ export type Database = {
           p_expected_tenant_id: string;
           p_fencing_token: number | null;
           p_is_sure: boolean | null;
-          p_wrote_part: boolean | null;
+          p_part_rows: number | null;
+          p_unsure_rows: number | null;
         };
         Returns: Json;
       };

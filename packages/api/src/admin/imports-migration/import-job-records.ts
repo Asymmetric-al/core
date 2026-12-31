@@ -91,7 +91,11 @@ const givenUpSchema = z.object({
 
 export const changesSchema = z.array(
   z.discriminatedUnion("kept", [
-    z.object({ field: z.string(), kept: z.literal(true) }),
+    z.object({
+      field: z.string(),
+      kept: z.literal(true),
+      alreadyRestricted: z.literal(true).optional(),
+    }),
     z.object({
       field: z.string(),
       kept: z.literal(false),
@@ -546,7 +550,15 @@ export function openImportChunk(client: RpcClient, anchor: HeldAnchor) {
         tenantId,
       ),
 
-    settle: async (isSure: boolean, wrotePart: boolean) =>
+    settle: async ({
+      isSure,
+      unsureRows,
+      partRows,
+    }: {
+      readonly isSure: boolean;
+      readonly unsureRows: number;
+      readonly partRows: number;
+    }) =>
       answeredOrEnded(
         settledSchema,
         await client.rpc(
@@ -555,7 +567,8 @@ export function openImportChunk(client: RpcClient, anchor: HeldAnchor) {
             p_expected_tenant_id: tenantId,
             ...held,
             p_is_sure: isSure,
-            p_wrote_part: wrotePart,
+            p_unsure_rows: unsureRows,
+            p_part_rows: partRows,
           }),
         ),
         tenantId,

@@ -232,7 +232,8 @@ export async function lookUpRows(
 ): Promise<{
   readonly outcomes: readonly RowOutcome[];
   readonly isSure: boolean;
-  readonly wrotePart: boolean;
+  readonly unsureRows: number;
+  readonly partRows: number;
 }> {
   const rows = chunk.rows.map((row): RowParts => ({
     row,
@@ -260,7 +261,8 @@ export async function lookUpRows(
 
   const outcomes: RowOutcome[] = [];
   let isSure = true;
-  let wrotePart = false;
+  let unsureRows = 0;
+  let partRows = 0;
 
   for (const { row, parts } of rows) {
     const added =
@@ -290,22 +292,23 @@ export async function lookUpRows(
     isSure &&= !isUnknown;
 
     if (added?.outcome !== "written" && !known.some(savedEffect)) {
+      unsureRows += isUnknown ? 1 : 0;
       continue;
     }
 
     if (isUnknown) {
-      wrotePart = true;
+      partRows += 1;
       continue;
     }
 
     const outcome = foundOutcome(row, known);
 
     if (outcome === undefined) {
-      wrotePart = true;
+      partRows += 1;
     } else {
       outcomes.push(outcome);
     }
   }
 
-  return { outcomes, isSure, wrotePart };
+  return { outcomes, isSure, unsureRows, partRows };
 }

@@ -34,6 +34,7 @@ import type {
   ImportOwners,
   MatchAnswer,
   PersonToValidate,
+  RecordVersion,
   ValidationAnswer,
 } from "./import-owners";
 import { openPlanChunk, readPlanJob, stopPlan } from "./import-plan-records";
@@ -60,7 +61,7 @@ import type { GroupedRow } from "./plan-groups";
 import { changesToMake, restrictionsOf } from "./row-writes";
 import { sourceFields } from "./source-names";
 import type { KnownSource } from "./source-namespaces";
-import { storedPlan } from "./stored-plan";
+import { editedStoredPlan, storedPlan } from "./stored-plan";
 import { checkTarget, jobSwitchReader } from "./switch-state";
 import { createTelemetry, identifier } from "./telemetry";
 import type { SafeFacts, TelemetryPorts } from "./telemetry";
@@ -101,7 +102,7 @@ const matchAnswers = z.array(
       reason: z.enum(MATCH_REASONS),
       by: z.literal("source_id").optional(),
       record: recordSchema.optional(),
-      fitted: z.array(z.guid()).optional(),
+      fitted: z.array(recordSchema).optional(),
     }),
     z.object({ match: z.literal("left_out") }),
   ]),
@@ -111,6 +112,7 @@ const validationAnswers = z.array(
   z.discriminatedUnion("outcome", [
     z.object({
       outcome: z.literal("accepted"),
+      existingRestrictions: z.array(z.string()).optional(),
       changes: z.array(
         z.discriminatedUnion("kept", [
           z.object({ field: z.string(), kept: z.literal(true) }),
@@ -296,17 +298,57 @@ async function groupRows(
 
   await keep();
 
-  const asMatch = await validated(
-    free.flatMap(({ staged, match }) => {
-      const record = recordOf(match);
+  const candidates = free.map(({ staged, match }) => {
+    const first = recordOf(match);
+    const records = new Map<string, RecordVersion>();
+
+    if (first !== undefined) {
+      records.set(first.id, first);
+    }
+
+    if (match.match === "uncertain") {
+      for (const record of match.fitted ?? []) {
+        records.set(record.id, record);
+      }
+    }
+
+    return { staged, records: [...records.values()] };
+  });
+
+  const validations = new Map<
+    number,
+    { record: RecordVersion; answer: ValidationAnswer }[]
+  >();
+
+  for (let index = 0; ; index += 1) {
+    const batch = candidates.flatMap(({ staged, records }) => {
+      const record = records[index];
 
       return record === undefined
         ? []
         : [{ row: staged.row, values: valuesOf(staged), record }];
-    }),
-  );
+    });
 
-  await keep();
+    if (batch.length === 0) {
+      break;
+    }
+
+    const checkedBatch = await validated(batch);
+
+    for (const { row, record } of batch) {
+      const answer = checkedBatch.get(row);
+
+      if (answer === undefined) {
+        throw new Error("unexpected_failure");
+      }
+
+      const checked = validations.get(row) ?? [];
+      checked.push({ record, answer });
+      validations.set(row, checked);
+    }
+
+    await keep();
+  }
 
   const groupOf = (staged: ChunkRow, match: MatchAnswer): GroupedRow => {
     const unclear = unclearFlags(source.use, staged.effects);
@@ -338,18 +380,42 @@ async function groupRows(
               source.use,
               { effects, householdRows },
               answer.changes,
+              answer.existingRestrictions,
             ),
           }
         : answer;
 
-    const group = groupRow(match, {
-      asNew: checked(
-        hasBoundId(match)
-          ? { outcome: "refused", fields: idFields }
-          : asNew.get(staged.row),
-      ),
-      asMatch: toMake(staged, checked(asMatch.get(staged.row))),
-    });
+    const adding = checked(
+      hasBoundId(match)
+        ? { outcome: "refused", fields: idFields }
+        : asNew.get(staged.row),
+    );
+
+    const possible = (validations.get(staged.row) ?? []).map(
+      ({ record, answer }) =>
+        groupRow(match.match === "uncertain" ? { ...match, record } : match, {
+          asNew: adding,
+          asMatch: toMake(staged, checked(answer)),
+        }),
+    );
+
+    const group =
+      possible.find(
+        (item) => "matched" in item && item.matched !== undefined,
+      ) ??
+      possible[0] ??
+      groupRow(match, { asNew: adding, asMatch: undefined });
+
+    if (group.planned === "needs_decision" && possible.length > 1) {
+      return {
+        ...group,
+        options: possible.flatMap((item) =>
+          item.planned === "needs_decision" && item.matched
+            ? [item.matched]
+            : [],
+        ),
+      };
+    }
 
     return bringsServiceAddress(source.use, staged.effects)
       ? decidedByPerson(group, "address_from_service")
@@ -367,6 +433,37 @@ async function groupRows(
           : { planned: "held", heldFor },
     };
   });
+}
+
+async function* readEdits(
+  work: ActingWork,
+  records: PlanChunkRecords,
+  keep: () => Promise<void>,
+) {
+  let row = 0;
+  let column = 0;
+
+  for (;;) {
+    await keep();
+    const page = await usable(work, await records.readEdits(row, column));
+
+    if (isOver(page)) {
+      throw new Error("check_out_of_date");
+    }
+
+    for (const cell of page.cells) {
+      if (cell.row < row || (cell.row === row && cell.column <= column)) {
+        throw new Error("unexpected_failure");
+      }
+
+      ({ row, column } = cell);
+      yield cell;
+    }
+
+    if (page.cells.length < STAGED_ROWS) {
+      return;
+    }
+  }
 }
 
 async function stageFile(
@@ -424,10 +521,27 @@ async function stageFile(
     return { stopped: file.code };
   }
 
+  const original =
+    source.edit_source === null
+      ? undefined
+      : editedStoredPlan(source.edit_source);
+
+  const replacement =
+    original !== undefined && original.sourceRef !== source.file_id;
+
+  if (
+    source.edit_source !== null &&
+    (!original || (!replacement && original.sourceDigest !== file.digest))
+  ) {
+    return { stopped: "check_out_of_date" };
+  }
+
   const planned = await planFile(
     file,
     source.mapping,
     reviewOf(source.mapping, catalog),
+    original ? () => readEdits(work, records, keep) : undefined,
+    replacement,
   );
 
   if (file.isChanged()) {
@@ -444,11 +558,14 @@ async function stageFile(
   }
 
   const { plan, rows } = planned.value;
+
   await keep();
 
   const opened = await usable(
     work,
-    await records.open(storedPlan(plan, source.decisions_from, use)),
+    await records.open(
+      storedPlan(plan, source.decisions_from, use, planned.hasEdits),
+    ),
   );
 
   if (isOver(opened)) {

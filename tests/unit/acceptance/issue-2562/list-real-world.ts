@@ -12,7 +12,7 @@ const DIGEST = "a".repeat(64);
 
 export const FILE_NAME = "Familie Reyes.csv";
 
-async function linkRecord(
+export async function linkRecord(
   db: Client,
   tenant: string,
   user: string,

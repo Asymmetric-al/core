@@ -96,6 +96,8 @@
     "./admin/imports-migration/legal-hold-routes": "./src/admin/imports-migration/legal-hold-routes.ts",
     "./admin/imports-migration/page-failure": "./src/admin/imports-migration/page-failure.ts",
     "./admin/imports-migration/activation-registry": "./src/admin/imports-migration/activation-registry.ts",
+    "./admin/imports-migration/import-progress": "./src/admin/imports-migration/import-progress.ts",
+    "./admin/imports-migration/signed-in-import-status": "./src/admin/imports-migration/signed-in-import-status.ts",
     "./admin/imports-migration/signed-in-switches": "./src/admin/imports-migration/signed-in-switches.ts",
     "./admin/imports-migration/switch-state": "./src/admin/imports-migration/switch-state.ts",
     "./admin/profile-revisions": "./src/admin/profile-revisions.ts",
