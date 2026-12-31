@@ -528,6 +528,8 @@ a 4,000,000-byte file and at most 65,536 more bytes for multipart framing.
 | missionary | `/api/invitations/accept`                                      | Node.js (no `runtime` segment export) | Caller-token pre-membership invitation accept                               |
 | missionary | `/api/media/[assetId]`                                         | Node.js (no `runtime` segment export) | Signed-in staff bounded media variant delivery                              |
 | missionary | `/api/missionary/portal`                                       | Node.js (no `runtime` segment export) | Missionary workspace BFF, admin client                                      |
+| missionary | `/api/missionary/check-in`                                     | Node.js (no `runtime` segment export) | The caller's own private check-in, caller session (`withOperation`)         |
+| missionary | `/api/missionary/check-in/entry`                               | Node.js (no `runtime` segment export) | Whether check-ins are offered; reads no check-in (`withOperation`)          |
 | missionary | `/api/missionary/resources`                                    | Node.js (no `runtime` segment export) | Resources offered to missionaries, caller session (`withOperation`)         |
 | missionary | `/api/missionary/resources/[resourceId]`                       | Node.js (no `runtime` segment export) | One offered resource, caller session (`withOperation`)                      |
 | missionary | `/api/missionary/resources/entry`                              | Node.js (no `runtime` segment export) | Whether any resource is offered (`withOperation`)                           |
