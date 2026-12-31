@@ -84,6 +84,8 @@ const columnsSchema = z.array(
   }),
 );
 
+const wrappedSchema = z.object({ columns: z.json() }).catchall(z.json());
+
 function stamped(by: string, given: Json, before: Json | undefined): Json {
   const earlier = columnsSchema.safeParse(before).data ?? [];
 
@@ -121,18 +123,28 @@ export function cellWorld(...given: Parameters<typeof memoryWorld>): World & {
       return await world.backend(caller, name, args);
     }
 
+    const sent = args.p_columns ?? [];
+    const wrapped = wrappedSchema.safeParse(sent).data;
+
+    if (wrapped === undefined && !Array.isArray(sent)) {
+      return await world.backend(caller, name, args);
+    }
+
     const importId = z.string().parse(args.p_import_id);
 
     const columns = stamped(
       world.personOf(z.string().parse(args.p_tenant_id)),
-      args.p_columns ?? [],
+      wrapped?.columns ?? sent,
       latest.get(importId),
     );
 
-    sentColumns.push(args.p_columns ?? []);
+    sentColumns.push(sent);
     latest.set(importId, columns);
 
-    return await world.backend(caller, name, { ...args, p_columns: columns });
+    return await world.backend(caller, name, {
+      ...args,
+      p_columns: wrapped === undefined ? columns : { ...wrapped, columns },
+    });
   };
 
   return { ...world, backend, sentColumns };

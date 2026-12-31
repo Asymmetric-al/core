@@ -39,6 +39,7 @@ const SEEDS: readonly Seed[] = [
     notFilledIn: 1,
     kept: 2,
     deadline: "2026-12-30T03:42:00Z",
+    renamed: { by: "colleague", at: "2026-12-01T03:42:00Z" },
   },
   {
     name: "Gift file, 29 Nov 2026, 10:42",
@@ -253,6 +254,13 @@ for (const [width, size, columnOf] of [
       "Not filled in: 1",
       "Changed in Asym since: kept: 2",
     ]);
+
+    await expect(
+      listed.getByText(
+        "Renamed by Bo Lindqvist, 1 Dec 2026, 10:42 Indochina Time",
+      ),
+    ).toBeVisible();
+    await expect(main(page).getByText(/^Renamed by/)).toHaveCount(1);
 
     for (const name of COLUMNS) {
       const column = columnOf(page, name);

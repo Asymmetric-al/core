@@ -2,6 +2,7 @@ import { DATE_FORMATS } from "@asym/lib/import/cells";
 import { z } from "zod";
 
 import { LEFT_OUT_REASONS, PROPOSED_AS } from "./column-labels";
+import { renamedAnswer } from "./import-list-answer";
 
 export { matchesSourceLabel } from "./source-names";
 
@@ -60,11 +61,17 @@ export const editedAnswer = savedAnswer.extend({
   operationRevision: row.optional(),
 });
 
+const changedSchema = z.object({
+  changedAt: z.iso.datetime({ offset: true }),
+  happened: z.string().optional(),
+  nextStep: z.string().optional(),
+});
+
 export const editRefusalAnswer = z.object({
   error: z.string(),
   code: z.string(),
   nextStep: z.string(),
-  present: z.object({ changedAt: z.iso.datetime({ offset: true }) }).optional(),
+  present: changedSchema.optional(),
 });
 
 export type SavedAnswer = z.output<typeof savedAnswer>;
@@ -210,6 +217,15 @@ export type FileAnswer = z.output<typeof fileSchema>;
 
 export const importAnswer = z.object({
   startedBy: z.string(),
+  history: z.array(
+    z.object({
+      who: z.string(),
+      did: z.string(),
+      when: z.string(),
+      at: z.string(),
+    }),
+  ),
+  rebuilt: z.string().nullable(),
   followOnly: z.boolean(),
   id: z.guid(),
   hidden: z.boolean(),
@@ -254,6 +270,8 @@ export const importAnswer = z.object({
   notWritten: z.array(z.object({ field: z.string(), happened: z.string() })),
   cannotConfirm: adviceSchema.nullable(),
   confirmNote: z.string().nullable(),
+  renamed: renamedAnswer,
+  rename: z.object({ version: count }).nullable().optional(),
   summary: z
     .array(z.object({ code: z.string(), label: z.string(), count }))
     .optional(),
@@ -277,6 +295,7 @@ export const importAnswer = z.object({
       }),
     )
     .nullable(),
+  readingChanged: z.boolean().optional(),
   confirm: z.string().nullable(),
   confirmUnchecked: z.boolean(),
   accessEnds: z.string().nullable(),
@@ -284,6 +303,7 @@ export const importAnswer = z.object({
   filing: z.boolean().optional(),
   rowsUnsure: z.boolean().optional(),
   endUnchecked: z.boolean().optional(),
+  resume: z.object({ remaining: row }).nullish(),
   end: z
     .object({
       wish: z.enum(["cancel", "stop"]),
@@ -296,6 +316,12 @@ export const importAnswer = z.object({
       maySeeFileName: z.boolean().optional(),
       file: fileSchema.nullable(),
       mapping: mappingSchema.nullable(),
+      picked: z
+        .object({
+          headerRow: row.nullable(),
+          separator: separatorSchema.nullable(),
+        })
+        .nullable(),
       fields: z.array(
         z.object({
           key: z.string(),
@@ -415,7 +441,9 @@ export const rowsAnswer = z.object({
         .optional(),
       changes: rowChanges,
       decision: decisionSchema.nullable(),
-      choices: z.array(offeredSchema).nullable(),
+      choices: z
+        .array(offeredSchema.extend({ noticeIfChosen: z.string().optional() }))
+        .nullable(),
       notPossible: z.array(offeredSchema.extend(adviceSchema.shape)).nullable(),
     }),
   ),
@@ -466,6 +494,7 @@ export const refusalAnswer = z.object({
   present: z
     .union([
       decisionSchema.extend({ yours: z.boolean() }),
+      changedSchema,
       z.object({
         columns: z.array(row).optional(),
         fields: z.array(z.string()).optional(),

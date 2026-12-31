@@ -387,6 +387,7 @@ export type FoundWrite =
   | {
       readonly outcome: "written";
       readonly personId: string;
+      readonly leftOut?: readonly string[] | undefined;
       readonly bindingSaved?: boolean | undefined;
       readonly requested: number;
       readonly did: readonly (AdditionResult | PersonRefusal)[];

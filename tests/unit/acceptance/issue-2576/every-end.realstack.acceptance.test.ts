@@ -16,13 +16,40 @@ import {
 import { z } from "zod";
 
 import { IN_MIGRATE_JOB } from "../../helpers/migrate-jobs";
+import { giveImportRights } from "../issue-2543/import-rights";
 import {
   asService,
   asServiceWithin,
   LEDGER,
 } from "../issue-2547/database-world";
-import { claimArgs } from "../issue-2547/harness";
-import { stage, toReview, turnOn } from "../issue-2557/harness";
+import { createPeopleImportJob } from "../../../../packages/api/src/admin/imports-migration/people-import-job";
+import { sendJob } from "../../../../packages/api/src/admin/imports-migration/telemetry";
+import { REGISTRY } from "../issue-2552/harness";
+import {
+  claimArgs,
+  deliver,
+  drain,
+  outbox,
+  recover,
+} from "../issue-2547/harness";
+import {
+  checkRows,
+  FILE,
+  MATCHES,
+  pressConfirm,
+  readImport,
+  readSentFile,
+  readWith,
+  saved,
+  sendFile,
+  stage,
+  start as startImport,
+  startCheck,
+  target,
+  toColumns,
+  toReview,
+  turnOn,
+} from "../issue-2557/harness";
 import { recordArgs } from "../issue-2557/job-scenarios";
 import {
   callAs,
@@ -204,6 +231,705 @@ describe.skipIf(!ADMIN_URL)("#2576 every end on a real database", () => {
     return { world, member, one, two };
   };
 
+  it("closes old deliveries even when the same person goes on", async () => {
+    const { world, one } = await running();
+    const s = stage(world);
+    const original = await requestOf(one);
+
+    await db.query(
+      `update ${IMPORTS} set status='needs_attention', finished_at=now(), importing_stopped='authority_lost' where id=$1`,
+      [one],
+    );
+
+    await expect(
+      s.commands.resume(s.caller(), target(await readImport(s, one))),
+    ).resolves.toMatchObject({ outcome: "recorded" });
+
+    const readJob = async (request: string) =>
+      await committed(
+        service("read_import_job", { p_dispatch_request_id: request }),
+      );
+
+    await expect(readJob(original)).resolves.toMatchObject(
+      answered("replaced"),
+    );
+    await expect(readJob(await requestOf(one, 2))).resolves.toMatchObject(
+      answered("found"),
+    );
+  });
+
+  it("names the colleague who went on when the second run loses permission", async () => {
+    const { world, one } = await running();
+    const s = stage(world);
+    await s.seat("Ben Moss");
+
+    await db.query(
+      `update ${IMPORTS} set status='needs_attention', finished_at=now(), importing_stopped='authority_lost' where id=$1`,
+      [one],
+    );
+
+    const answer = await s.commands.resume(
+      s.caller(),
+      target(await readImport(s, one)),
+    );
+
+    if (answer.outcome !== "recorded" || !answer.job) {
+      throw new Error("Missing the resumed import job");
+    }
+
+    const job = createPeopleImportJob({
+      owners: s.owners,
+      access: s.ports.access,
+      registry: REGISTRY,
+    });
+
+    const box = outbox();
+    await sendJob(answer.job, box.dispatcher);
+    s.take("imports.run");
+    await drain(world.work, job, box);
+    await s.seat("Cora Hill");
+    const view = await s.queries.readImport(s.caller(), one);
+    expect(view).toHaveProperty(
+      "notice",
+      expect.stringContaining("Ben Moss no longer had permission"),
+    );
+  });
+
+  it("lets a runner without Prepare resume from field keys alone and keeps both replies reduced", async () => {
+    const { world, one } = await running();
+    const s = stage(world);
+
+    const stopped = await db.query(
+      `update ${IMPORTS} set status='needs_attention', finished_at=now(), importing_stopped='authority_lost' where id=$1 returning revision`,
+      [one],
+    );
+
+    const { revision } = z
+      .object({ revision: z.number() })
+      .parse(stopped.rows[0]);
+
+    const name = "Autumn letter";
+    s.permissions.grantLevel(world.personOf(world.A), "manage", {
+      tenantId: world.A,
+    });
+    await expect(
+      s.commands.rename(s.caller(), {
+        operationId: randomUUID(),
+        importId: one,
+        expectedVersion: 0,
+        name,
+      }),
+    ).resolves.toMatchObject({ outcome: "recorded" });
+
+    await s.handToColleague();
+    s.take("imports.prepare");
+    const member = world.staffOf(world.A);
+
+    const who = { staffOf: world.A };
+    const ids = { p_tenant_id: world.A, p_import_id: one };
+    const read = async () => await world.backend(who, "read_data_import", ids);
+
+    await giveImportRights(db, member.user, world.A, ["imports.view"]);
+    const following = await read();
+    expect(following).toMatchObject({ data: { mapping: null, history: [] } });
+    expect(following).not.toHaveProperty("data.resume_fields");
+    await giveImportRights(db, member.user, world.A, [
+      "imports.view",
+      "imports.run",
+    ]);
+
+    const allowed = await read();
+    expect(allowed).toMatchObject({
+      data: {
+        mapping: null,
+        resume_fields: ["first_name", "last_name", "email"],
+      },
+    });
+    expect(allowed).not.toHaveProperty("data.import.file_id");
+    expect(allowed).not.toHaveProperty("data.import.file_choice");
+    await expect(s.queries.readImport(s.caller(), one)).resolves.toMatchObject({
+      resume: { remaining: 3 },
+    });
+
+    const command = {
+      ...ids,
+      p_operation_id: randomUUID(),
+      p_expected_revision: revision,
+      p_left_out_fields: [],
+    };
+
+    for (const outcome of ["recorded", "existing"]) {
+      const answer = await world.backend(who, "resume_data_import", command);
+      expect(answer).toMatchObject({
+        data: {
+          outcome,
+          import: {
+            file_id: null,
+            file_name: null,
+            mapping_version: null,
+            acting_profile_id: null,
+          },
+        },
+      });
+      expect(answer).not.toHaveProperty("data.import.mapped_fields");
+      expect(answer).not.toHaveProperty("data.import.file_choice");
+      expect(answer).not.toHaveProperty("data.import.resumed_by");
+    }
+
+    const runningAgain = await read();
+    expect(runningAgain).not.toHaveProperty("data.resume_fields");
+    const after = await s.queries.readImport(s.caller(), one);
+
+    if (after.outcome === "refused") {
+      throw new Error(after.code);
+    }
+
+    expect(after).toMatchObject({
+      name,
+      rename: null,
+      status: { code: "importing" },
+    });
+    expect(after.history).toContainEqual(
+      expect.objectContaining({ did: "Continued the import" }),
+    );
+  });
+
+  it("lets only one staff resume win and keeps both people in the history", async () => {
+    const { world, member, one } = await running();
+    const colleague = await world.addColleague(world.A);
+
+    const stopped = await db.query(
+      `update ${IMPORTS} set status='needs_attention', finished_at=now(), importing_stopped='authority_lost' where id=$1 returning revision`,
+      [one],
+    );
+
+    const { revision } = z
+      .object({ revision: z.number() })
+      .parse(stopped.rows[0]);
+
+    const takeOver =
+      (who: Member): Step =>
+      async (client) =>
+        await callAs(client, who, "resume_data_import", {
+          p_tenant_id: world.A,
+          p_operation_id: randomUUID(),
+          p_import_id: one,
+          p_expected_revision: revision,
+          p_left_out_fields: [],
+        });
+
+    await expect(
+      inTurn(
+        true,
+        takeOver({
+          ...member,
+          user: colleague.userId,
+          assignment: colleague.assignmentId,
+        }),
+        takeOver(member),
+      ),
+    ).resolves.toMatchObject([
+      recorded("importing"),
+      answered("already_running"),
+    ]);
+
+    const { rows } = await db.query(
+      `select i.confirmed_by, i.resumed_by, i.acting_assignment_id, s.step, s.actor_id
+        from ${IMPORTS} i join public.imports_migration_import_steps s on s.import_id=i.id
+        where i.id=$1 and s.step in ('import_confirmed','import_resumed') order by s.revision`,
+      [one],
+    );
+
+    expect(rows).toMatchObject([
+      { step: "import_confirmed", actor_id: member.user },
+      {
+        step: "import_resumed",
+        actor_id: colleague.userId,
+        confirmed_by: member.user,
+        resumed_by: colleague.userId,
+        acting_assignment_id: colleague.assignmentId,
+      },
+    ]);
+    await expect(requestsOf(one)).resolves.toHaveLength(2);
+  });
+
+  describe("a suspended ministry", () => {
+    const suspend = async (world: RealWorld, suspended: boolean) => {
+      await db.query("update public.tenants set status = $2 where id = $1", [
+        world.A,
+        suspended ? "suspended" : "active",
+      ]);
+    };
+
+    it("names suspension during a row check and lets the same person check again", async () => {
+      const world = await makeWorld();
+      await turnOn(world);
+      const s = stage(world);
+      const mapped = await toColumns(s);
+
+      const confirmed = saved(
+        await s.commands.confirmColumns(s.caller(), {
+          ...target(mapped),
+          columns: MATCHES,
+        }),
+      );
+
+      await startCheck(s, target(confirmed));
+      await suspend(world, true);
+      const delivery = await drain(world.work, s.planJob, s.planBox);
+      await suspend(world, false);
+      expect
+        .soft(delivery)
+        .toMatchObject([
+          { outcome: "stopped", reason: "organization_suspended" },
+        ]);
+      await expect
+        .soft(s.queries.readImport(s.caller(), mapped.id))
+        .resolves.toMatchObject({
+          check: {
+            state: "stopped",
+            happened:
+              "This import stopped because your ministry's access was suspended.",
+            nextStep: "Check the rows again.",
+          },
+        });
+      const record = await readImport(s, mapped.id);
+      const retried = await checkRows(s, target(record));
+      expect(retried.plan).toBeDefined();
+    });
+
+    it("names suspension during a file read and lets the same person read again", async () => {
+      const world = await makeWorld();
+      await turnOn(world);
+      const s = stage(world);
+      const draft = await startImport(s);
+      const sent = await sendFile(s, target(draft), FILE);
+      await suspend(world, true);
+      const delivery = await readSentFile(s, sent);
+      await suspend(world, false);
+      expect
+        .soft(delivery)
+        .toMatchObject([
+          { outcome: "stopped", reason: "organization_suspended" },
+        ]);
+      await expect
+        .soft(s.queries.readImport(s.caller(), draft.id))
+        .resolves.toMatchObject({
+          prepared: {
+            file: {
+              state: "stopped",
+              readAgain: true,
+              advice: {
+                happened:
+                  "This import stopped because your ministry's access was suspended.",
+                nextStep: "Read the file again.",
+              },
+            },
+          },
+        });
+      saved(await readWith(s, await readImport(s, draft.id)));
+      await expect(
+        s.queries.readImport(s.caller(), draft.id),
+      ).resolves.toMatchObject({
+        prepared: { file: { state: "read" } },
+      });
+    });
+
+    const queue = async (withDuplicate = false, rows = 101) => {
+      const world = await makeWorld();
+      await turnOn(world);
+      const s = stage(world);
+      const people = knownPeople(s);
+
+      const job = createPeopleImportJob({
+        owners: s.owners,
+        access: s.ports.access,
+        registry: REGISTRY,
+      });
+
+      const box = outbox();
+
+      const add = async (count: number, decide = false) => {
+        const { file, columns } = csv(
+          Array.from({ length: count }, (_, index) => ({
+            first_name: `New${index + 1}`,
+            employer: "Northside",
+          })),
+        );
+
+        const match = s.answers.match;
+
+        if (decide) {
+          const other = people.know("Benedict");
+          s.answers.match = ({ row }) =>
+            row === 2
+              ? {
+                  match: "uncertain",
+                  reason: "uncertain_match",
+                  record: { id: other, revision: "r1" },
+                  fitted: [{ id: other, revision: "r1" }],
+                }
+              : { match: "none" };
+        }
+
+        const { id } = await toReview(s, file, 1, columns);
+
+        if (decide) {
+          await expect(
+            s.commands.decideRow(s.caller(), {
+              operationId: randomUUID(),
+              importId: id,
+              planRevision: 1,
+              row: 2,
+              seenDecision: null,
+              choice: "add_as_new",
+            }),
+          ).resolves.toMatchObject({ outcome: "recorded" });
+        }
+
+        const answer = await pressConfirm(s, id);
+        s.answers.match = match;
+
+        if (answer.outcome === "refused") {
+          throw new Error(answer.code);
+        }
+
+        if (answer.job !== undefined) {
+          await sendJob(answer.job, box.dispatcher);
+        }
+
+        return id;
+      };
+
+      const runNext = async () => {
+        const event = box.events.shift();
+
+        if (event === undefined) {
+          throw new Error("No import waiting for delivery");
+        }
+
+        return await deliver(world.work, job, box, event, 4);
+      };
+
+      const one = await add(rows, withDuplicate);
+      const two = await add(1);
+      const three = await add(2);
+      await expect(runNext()).resolves.toMatchObject({ outcome: "completed" });
+      expect(s.asked).toHaveLength(100);
+
+      return { world, s, one, two, three, runNext, job, box };
+    };
+
+    it("keeps the waiting line and starts only fresh checks when the ministry returns", async () => {
+      const { world, s, one, two, three, runNext, job, box } = await queue();
+      await suspend(world, true);
+      await expect.soft(runNext()).resolves.toMatchObject({
+        outcome: "stopped",
+        reason: "organization_suspended",
+      });
+      await expect.soft(storedImport(one)).resolves.toMatchObject({
+        status: "needs_attention",
+        reason: "organization_suspended",
+        handed_out_to: 100,
+        finished: true,
+      });
+      await expect(runNext()).resolves.toEqual({ outcome: "paused" });
+      expect(s.asked).toHaveLength(100);
+
+      for (const id of [two, three]) {
+        await expect(storedImport(id)).resolves.toMatchObject({
+          status: "waiting_to_start",
+          reason: null,
+          finished: false,
+          handed_out_to: 0,
+        });
+      }
+
+      await expect(requestsOf(three)).resolves.toEqual([]);
+      await world.agePlan(two, 25);
+      await suspend(world, false);
+      await expect(
+        s.queries.readImport(s.caller(), one),
+      ).resolves.toMatchObject({
+        notice:
+          "This import stopped because your ministry's access was suspended. Rows that are already saved stay. Prepare reversal is the way to take them back.",
+      });
+      await world.work.expireLeases();
+      await recover(world.work, box, { jobs: [job] });
+      await drain(world.work, job, box);
+      await expect(storedImport(two)).resolves.toMatchObject({
+        status: "stopped",
+        reason: "check_out_of_date",
+      });
+      await expect(storedImport(three)).resolves.toMatchObject({
+        status: "done",
+        reason: null,
+      });
+      expect(s.asked).toHaveLength(102);
+    });
+
+    it("keeps an unfiled possible duplicate when suspension stops the import", async () => {
+      const { world, s, one, runNext, job, box } = await queue(true);
+      await suspend(world, true);
+      await expect(runNext()).resolves.toEqual({ outcome: "paused" });
+      await expect(storedImport(one)).resolves.toMatchObject({
+        status: "needs_attention",
+        reason: "organization_suspended",
+        finished: true,
+      });
+      expect(s.filed).toEqual([]);
+
+      await suspend(world, false);
+      await world.work.expireLeases();
+      await recover(world.work, box, { jobs: [job] });
+      await drain(world.work, job, box);
+      await expect(world.duplicates(one)).resolves.toHaveLength(1);
+      expect(s.filed).toHaveLength(1);
+    });
+
+    it.each(["before the filing is read", "while the owner files"] as const)(
+      "keeps a possible duplicate when suspension comes inside the last batch, %s",
+      async (when) => {
+        const { world, s, one, runNext, job, box } = await queue(true);
+        const [event] = box.events.splice(0, 1);
+
+        if (event === undefined) {
+          throw new Error("No batch waiting for delivery");
+        }
+
+        const { fileDuplicates } = s.owners;
+
+        const interrupted = createPeopleImportJob({
+          owners: {
+            ...s.owners,
+            fileDuplicates: async (asked) => {
+              const answer = await fileDuplicates(asked);
+              await suspend(world, true);
+
+              return answer;
+            },
+          },
+          access: s.ports.access,
+          registry: REGISTRY,
+        });
+
+        const work: typeof world.work = {
+          ...world.work,
+          rpc: async (name, args) => {
+            if (name === "read_import_unfiled_duplicates") {
+              await suspend(world, true);
+            }
+
+            return await world.work.rpc(name, args);
+          },
+        };
+
+        await expect(
+          when === "while the owner files"
+            ? deliver(world.work, interrupted, box, event)
+            : deliver(work, job, box, event),
+        ).resolves.toEqual({ outcome: "paused" });
+        await expect(storedImport(one)).resolves.toMatchObject({
+          status: "done",
+          finished: true,
+        });
+        await expect(world.duplicates(one)).resolves.toEqual([]);
+        await world.work.expireLeases();
+        await recover(world.work, box, { jobs: [job] });
+        await expect(runNext()).resolves.toEqual({ outcome: "paused" });
+        await suspend(world, false);
+        await world.work.expireLeases();
+        await recover(world.work, box, { jobs: [job] });
+        await drain(world.work, job, box);
+        await expect(world.duplicates(one)).resolves.toHaveLength(1);
+        expect(
+          new Set(
+            s.filed.flatMap(({ people }) =>
+              people.map(({ identity }) => identity),
+            ),
+          ),
+        ).toEqual(new Set([`import/${one}/row/2/duplicate`]));
+      },
+    );
+
+    it("keeps a possible duplicate when suspension stops the last batch halfway", async () => {
+      const { world, s, one, job, box } = await queue(true, 105);
+      const [event] = box.events.splice(0, 1);
+
+      if (event === undefined) {
+        throw new Error("No batch waiting for delivery");
+      }
+
+      let written = 0;
+
+      const interrupted = createPeopleImportJob({
+        owners: {
+          ...s.owners,
+          addPerson: async (person) => {
+            const answer = await s.owners.addPerson(person);
+            written += 1;
+
+            if (written === 2) {
+              await suspend(world, true);
+
+              return { outcome: "authority_lost" };
+            }
+
+            return answer;
+          },
+        },
+        access: s.ports.access,
+        registry: REGISTRY,
+      });
+
+      await expect(
+        deliver(world.work, interrupted, box, event),
+      ).resolves.toEqual({ outcome: "paused" });
+      await expect(storedImport(one)).resolves.toMatchObject({
+        status: "needs_attention",
+        reason: "organization_suspended",
+        finished: true,
+      });
+      expect(s.filed).toEqual([]);
+      await suspend(world, false);
+      await world.work.expireLeases();
+      await recover(world.work, box, { jobs: [job] });
+      await drain(world.work, job, box);
+      await expect(world.duplicates(one)).resolves.toHaveLength(1);
+      expect(s.filed).toHaveLength(1);
+    });
+
+    it("can retry when suspension arrives between the filing check and the profile read", async () => {
+      const { world, s, one, job, box } = await queue(true);
+      await committed(press(world.staffOf(world.A), one, "stop"));
+      const event = box.events.shift();
+
+      if (event === undefined) {
+        throw new Error("No filing waiting for delivery");
+      }
+
+      const interrupted: typeof job = {
+        ...job,
+        limits: async (ref, client) => {
+          await suspend(world, true);
+
+          return await job.limits(ref, client);
+        },
+      };
+
+      await expect(
+        deliver(world.work, interrupted, box, event),
+      ).rejects.toThrow("workflow_chunk_paused");
+      expect(s.filed).toEqual([]);
+      await suspend(world, false);
+      await deliver(world.work, job, box, event, 1);
+      await expect(world.duplicates(one)).resolves.toHaveLength(1);
+      expect(s.filed).toHaveLength(1);
+    });
+
+    it.each([true, false])(
+      "serializes a waiting start and suspension (suspension first: %s)",
+      async (suspensionFirst) => {
+        const { world, member, one, two } = await running(2);
+        await committed(press(member, one, "cancel"));
+
+        const change: Step = async (client) => {
+          await client.query(
+            "update public.tenants set status = 'suspended' where id = $1",
+            [world.A],
+          );
+
+          return answered("suspended");
+        };
+
+        const args = {
+          p_expected_tenant_id: world.A,
+          p_dispatch_request_id: await requestOf(two),
+        };
+
+        await expect(
+          inTurn(
+            suspensionFirst,
+            change,
+            service("start_waiting_import", args),
+          ),
+        ).resolves.toMatchObject([
+          answered("suspended"),
+          answered(suspensionFirst ? "paused" : "started"),
+        ]);
+        await expect(
+          committed(
+            service("read_import_job", {
+              p_dispatch_request_id: args.p_dispatch_request_id,
+            }),
+          ),
+        ).resolves.toMatchObject(
+          answered(suspensionFirst ? "paused" : "organization_suspended"),
+        );
+        await expect(storedImport(two)).resolves.toMatchObject({
+          status: suspensionFirst ? "waiting_to_start" : "needs_attention",
+          reason: suspensionFirst ? null : "organization_suspended",
+          handed_out_to: 0,
+        });
+      },
+    );
+
+    it("checks the assignment again after suspension", async () => {
+      const { world, member, one, two } = await running(2);
+      await committed(press(member, one, "cancel"));
+
+      const start = service("start_waiting_import", {
+        p_expected_tenant_id: world.A,
+        p_dispatch_request_id: await requestOf(two),
+      });
+
+      await suspend(world, true);
+      await expect(committed(start)).resolves.toMatchObject(answered("paused"));
+      await world.endAssignment(world.A);
+      await suspend(world, false);
+      await expect(committed(start)).resolves.toMatchObject(
+        answered("authority_lost"),
+      );
+      await expect(storedImport(two)).resolves.toMatchObject({
+        status: "stopped",
+        reason: "authority_lost",
+        handed_out_to: 0,
+      });
+    });
+
+    it("pauses a start and a late refusal on the same waiting request", async () => {
+      const { world, member, one, two } = await running(2);
+      await committed(press(member, one, "cancel"));
+
+      const args = {
+        p_expected_tenant_id: world.A,
+        p_dispatch_request_id: await requestOf(two),
+      };
+
+      await suspend(world, true);
+      await expect(
+        committed(service("start_waiting_import", args)),
+      ).resolves.toMatchObject(answered("paused"));
+      await expect(
+        committed(
+          service("stop_import_job", {
+            ...args,
+            p_code: "authority_lost",
+            p_only_waiting: true,
+          }),
+        ),
+      ).resolves.toMatchObject(answered("unchanged"));
+      await expect(storedImport(two)).resolves.toMatchObject({
+        status: "waiting_to_start",
+        reason: null,
+      });
+      await suspend(world, false);
+      await expect(
+        committed(service("start_waiting_import", args)),
+      ).resolves.toMatchObject(answered("started"));
+    });
+  });
+
   const claimed = async (
     world: RealWorld,
     id: string,
@@ -288,6 +1014,7 @@ describe.skipIf(!ADMIN_URL)("#2576 every end on a real database", () => {
     ["stopped", "stopped", "cancelled_by_person"],
     ["file changed", "stopped", "file_not_safe"],
     ["failed", "failed", "repeated_failure"],
+    ["suspension", "needs_attention", "organization_suspended"],
   ] as const)(
     "shows the stored import end in the run view for %s",
     async (path, state, code) => {
@@ -304,6 +1031,20 @@ describe.skipIf(!ADMIN_URL)("#2576 every end on a real database", () => {
             p_only_waiting: true,
             p_code: "file_not_safe",
           }),
+        );
+      } else if (path === "suspension") {
+        await db.query(
+          "update public.tenants set status = 'suspended' where id = $1",
+          [world.A],
+        );
+        await committed(
+          service("read_import_job", {
+            p_dispatch_request_id: await requestOf(one),
+          }),
+        );
+        await db.query(
+          "update public.tenants set status = 'active' where id = $1",
+          [world.A],
         );
       } else if (path === "stopped") {
         await committed(press(member, one, "cancel"));
@@ -1336,7 +2077,7 @@ describe.skipIf(!ADMIN_URL)("#2576 every end on a real database", () => {
     const SERVER = { ...NOBODY, service_role: true };
     const PERSON = { ...NOBODY, authenticated: true };
 
-    it("opens End and its guard to signed-in people, the look-up to the server's own work, and the helpers to nobody", async () => {
+    it("opens End, Resume and their guards to signed-in people, the look-up to the server's own work, and the helpers to nobody", async () => {
       const { rows } = await db.query(
         `select n.nspname || '.' || p.proname as name,
                 has_function_privilege('anon', p.oid, 'execute') as anon,
@@ -1354,6 +2095,7 @@ describe.skipIf(!ADMIN_URL)("#2576 every end on a real database", () => {
             "import_person_name",
             "paused_import_still_writes",
             "request_import_look_up",
+            "resume_data_import",
             "settle_import_stop",
             "stop_import",
             "stop_claimed_import",
@@ -1365,6 +2107,7 @@ describe.skipIf(!ADMIN_URL)("#2576 every end on a real database", () => {
       expect(rows).toEqual([
         { name: "public.end_data_import", ...PERSON },
         { name: "public.give_up_import", ...SERVER },
+        { name: "public.resume_data_import", ...PERSON },
         { name: "public.settle_import_stop", ...SERVER },
         { name: "public.stop_claimed_import", ...SERVER },
         { name: "tenant_guard.ask_import_to_stop", ...NOBODY },
@@ -1375,6 +2118,7 @@ describe.skipIf(!ADMIN_URL)("#2576 every end on a real database", () => {
         { name: "tenant_guard.hold_import_write", ...NOBODY },
         { name: "tenant_guard.import_person_name", ...NOBODY },
         { name: "tenant_guard.request_import_look_up", ...NOBODY },
+        { name: "tenant_guard.resume_data_import", ...PERSON },
         { name: "tenant_guard.settle_import_stop", ...SERVER },
         { name: "tenant_guard.stop_claimed_import", ...SERVER },
       ]);

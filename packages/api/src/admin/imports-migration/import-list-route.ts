@@ -32,6 +32,10 @@ export const list = withImportsOperation(
             ...each,
             name: null,
             startedBy: LIST_WORDS.noStarterName,
+            renamed: each.renamed && {
+              ...each.renamed,
+              by: LIST_WORDS.noStarterName,
+            },
           })),
           filters: {
             ...answer.filters,

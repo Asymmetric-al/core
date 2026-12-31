@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 
+import type { Json } from "@asym/database/types";
 import { Client } from "pg";
 import {
   afterAll,
@@ -18,6 +19,7 @@ import {
   keysOfLevel,
 } from "../../../../packages/api/src/admin/imports-migration/data-tools-levels";
 import type { DataToolsKey } from "../../../../packages/api/src/admin/imports-migration/data-tools-levels";
+import { sendJob } from "../../../../packages/api/src/admin/imports-migration/telemetry";
 import { IN_MIGRATE_JOB } from "../../helpers/migrate-jobs";
 import { asServiceWithin } from "../issue-2547/database-world";
 import { dayFromNow } from "../issue-2555/hold-world";
@@ -79,6 +81,8 @@ const commands = {
   edit_import_problem_rows: prepare,
   confirm_data_import: run,
   end_data_import: run,
+  resume_data_import: run,
+  rename_data_import: keysOfLevel("manage"),
   read_data_import: read,
   read_data_import_file: read,
   read_data_import_plan: read,
@@ -97,6 +101,8 @@ const commands = {
 const needed = new Map<string, readonly DataToolsKey[]>(
   Object.entries(commands),
 );
+
+const needsEveryRight = new Set(["rename_data_import"]);
 
 const jobs = [
   {
@@ -179,8 +185,10 @@ const directInput = (
       p_profile_version: "1",
       p_columns: JSON.stringify(MATCHES),
       p_confirmed: true,
-      p_separator: ",",
-      p_text_encoding: "utf-8",
+      p_separator: null,
+      p_text_encoding: null,
+      p_expected_name_version: 0,
+      p_name: "Spring letter",
       p_wish: "cancel",
       p_source_system: "sitestacker",
       p_installation: "Main-01",
@@ -192,6 +200,23 @@ const directInput = (
       p_namespace_id: randomUUID(),
     }),
   );
+
+const otherWays = new Map<string, readonly Record<string, Json>[]>([
+  [
+    "record_data_import_columns",
+    [
+      {
+        p_columns: JSON.stringify({ choices: true, columns: MATCHES }),
+        p_confirmed: false,
+      },
+      {
+        p_columns: JSON.stringify({ fileChoice: true }),
+        p_confirmed: false,
+        p_header_row: 3,
+      },
+    ],
+  ],
+]);
 
 const platformCommands = [
   "change_imports_sweep",
@@ -234,7 +259,7 @@ const catalog = async (db: Client) => {
        and (p.proargnames && array['p_tenant_id','p_membership_id','p_actor_user_id']::text[] or g.prosrc like '%imports.%')
        and p.proname not in ('commit_import','confirm_import_addresses','issue_import_upload','read_active_import',
            'read_import_batch','resume_import','reverse_import','start_import_dry_run','create_imported_person',
-           'import_bank_statement')
+           'write_imported_person','import_bank_statement')
   `);
 
   return z
@@ -271,6 +296,65 @@ describe.skipIf(!ADMIN_URL)("AL-2543 import rights by assignment", () => {
   });
 
   afterAll(() => db.end());
+
+  const sweep = async (
+    member: Parameters<typeof callAs>[1],
+    input: ReadonlyMap<string, Json>,
+    digest: string,
+  ) => {
+    const installed = await directlyCallable(db);
+
+    expect(installed.map((entry) => entry.name).sort()).toEqual(
+      [
+        ...platformCommands,
+        ...otherReaders,
+        ...Object.keys(commands).filter(
+          (name) =>
+            !pendingDataToolsWrappers.has(`public.${name}`) &&
+            !delegatedNames.has(name),
+        ),
+      ].sort(),
+    );
+
+    const answered = new Map<string, string[]>();
+
+    for (const { name, args } of installed) {
+      const ways = [{}, ...(otherWays.get(name) ?? [])];
+
+      for (const [place, way] of ways.entries()) {
+        const given = new Map([...input, ...Object.entries(way)]);
+        const label = place === 0 ? name : `${name} ${place}`;
+
+        const values = Object.fromEntries(
+          args.map((key) => [key, given.get(key) ?? null]),
+        );
+
+        const outcomes: string[] = [];
+        await db.query("savepoint before_call");
+
+        for (const attempt of ["first", "replay"]) {
+          const answer = await callAs(db, member, name, values, "public");
+          const tried = `${label} ${attempt}`;
+
+          expect.soft(JSON.stringify(answer), tried).not.toMatch(MARKS);
+          expect.soft(JSON.stringify(answer), tried).not.toContain(digest);
+          expect.soft(answer, tried).not.toMatchObject({ code: "42883" });
+          outcomes.push(
+            "code" in answer
+              ? (answer.code ?? "")
+              : (z.object({ outcome: z.string() }).safeParse(answer.data).data
+                  ?.outcome ?? ""),
+          );
+        }
+
+        answered.set(label, outcomes);
+        await db.query("rollback to savepoint before_call");
+        await db.query("release savepoint before_call");
+      }
+    }
+
+    return answered;
+  };
 
   it("covers every Data Tools member and delegated command exactly once", async () => {
     const installed = await catalog(db);
@@ -313,8 +397,12 @@ describe.skipIf(!ADMIN_URL)("AL-2543 import rights by assignment", () => {
         p_reason: "litigation",
         p_scope: "import",
         p_hold_id: randomUUID(),
+        p_expected_name_version: 0,
+        p_name: "Spring letter",
       }),
     );
+
+    const holds = (key: DataToolsKey) => rights.includes(key);
 
     for (const { name, args } of await catalog(db)) {
       const values = Object.fromEntries(
@@ -325,7 +413,12 @@ describe.skipIf(!ADMIN_URL)("AL-2543 import rights by assignment", () => {
         ? await asServiceWithin(db, name, values)
         : await callAs(db, member, name, values);
 
-      const allowed = rights.some((key) => needed.get(name)?.includes(key));
+      const keys = needed.get(name) ?? [];
+
+      const allowed = needsEveryRight.has(name)
+        ? keys.every(holds)
+        : keys.some(holds);
+
       const status = "code" in answer ? answer.code : "answered";
 
       const expected =
@@ -386,61 +479,94 @@ describe.skipIf(!ADMIN_URL)("AL-2543 import rights by assignment", () => {
         expect(JSON.stringify(shown)).toContain(mark);
       }
 
-      const installed = await directlyCallable(db);
-
-      expect(installed.map((entry) => entry.name).sort()).toEqual(
-        [
-          ...platformCommands,
-          ...otherReaders,
-          ...Object.keys(commands).filter(
-            (name) =>
-              !pendingDataToolsWrappers.has(`public.${name}`) &&
-              !delegatedNames.has(name),
-          ),
-        ].sort(),
-      );
       await giveImportRights(db, member.user, world.A, rights);
 
-      const confirmations = [];
+      const answered = await sweep(
+        member,
+        directInput(world.A, id, revision, file?.id ?? ""),
+        digest,
+      );
 
-      for (const { name, args } of installed) {
-        const input = directInput(world.A, id, revision, file?.id ?? "");
+      const holds = (key: DataToolsKey) => rights.some((held) => held === key);
+      const both = ["recorded", "existing"];
 
-        const values = Object.fromEntries(
-          args.map((key) => [key, input.get(key) ?? null]),
-        );
+      expect({
+        confirm: answered.get("confirm_data_import"),
+        columns: answered.get("record_data_import_columns"),
+        choices: answered.get("record_data_import_columns 1"),
+        fileChoice: answered.get("record_data_import_columns 2"),
+        rename: answered.get("rename_data_import"),
+      }).toEqual({
+        confirm: holds("imports.run") ? both : ["42501", "42501"],
+        columns: holds("imports.prepare") ? both : ["42501", "42501"],
+        choices: holds("imports.prepare") ? both : ["42501", "42501"],
+        fileChoice: holds("imports.prepare") ? both : ["42501", "42501"],
+        rename: keysOfLevel("manage").every(holds) ? both : ["42501", "42501"],
+      });
+    },
+  );
 
-        await db.query("savepoint before_call");
+  it.each([
+    ...DATA_TOOLS_KEYS.map((key) => ({ name: key, rights: [key] })),
+    { name: "three separate keys", rights: keysOfLevel("manage") },
+    { name: "no keys", rights: [] },
+  ])(
+    "never answers $name with file values of a stopped import, even on replay",
+    async ({ rights }) => {
+      const world = await realWorld(db);
+      const member = world.staffOf(world.A);
 
-        for (const attempt of ["first", "replay"]) {
-          const answer = await callAs(db, member, name, values, "public");
-          const label = `${name} ${attempt}`;
+      await turnOn(world);
 
-          expect.soft(JSON.stringify(answer), label).not.toMatch(MARKS);
-          expect.soft(JSON.stringify(answer), label).not.toContain(digest);
-          expect.soft(answer, label).not.toMatchObject({ code: "42883" });
+      const s = await confirmedImport(
+        world,
+        peopleFile(102, MARKED_FILE.split("\n").slice(0, 3).join("\n")),
+      );
 
-          const confirmed =
-            name === "confirm_data_import" &&
-            rights.some((key) => key === "imports.run");
+      await s.start();
+      await s.run(nextEvent(s));
 
-          if (confirmed) {
-            confirmations.push(
-              z
-                .object({ data: z.object({ outcome: z.string() }) })
-                .parse(answer).data.outcome,
-            );
-          }
-        }
+      const stopped = await s.commands.end(s.caller(), {
+        operationId: randomUUID(),
+        importId: s.id,
+        wish: "stop",
+      });
 
-        await db.query("rollback to savepoint before_call");
-        await db.query("release savepoint before_call");
+      if (stopped.outcome !== "refused" && stopped.job !== undefined) {
+        await sendJob(stopped.job, s.box.dispatcher);
       }
 
-      expect(confirmations).toEqual(
-        rights.some((key) => key === "imports.run")
+      await s.drain();
+
+      const { rows } = await db.query(
+        "select revision, file_id, status, file_sha256 from public.imports_migration_imports where tenant_id=$1 and id=$2",
+        [world.A, s.id],
+      );
+
+      const [{ revision, file_id: fileId, status, file_sha256: digest }] = z
+        .tuple([
+          z.object({
+            revision: z.int(),
+            file_id: z.string(),
+            status: z.string(),
+            file_sha256: z.string().length(64),
+          }),
+        ])
+        .parse(rows);
+
+      expect(status).toBe("needs_attention");
+      await giveImportRights(db, member.user, world.A, rights);
+
+      const answered = await sweep(
+        member,
+        directInput(world.A, s.id, revision, fileId),
+        digest,
+      );
+
+      expect(answered.get("resume_data_import")).toEqual(
+        rights.some((held) => held === "imports.run")
           ? ["recorded", "existing"]
-          : [],
+          : ["42501", "42501"],
       );
     },
   );

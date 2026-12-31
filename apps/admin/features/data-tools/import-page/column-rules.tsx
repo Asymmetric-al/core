@@ -61,6 +61,7 @@ interface RuleProps {
   readonly needed: boolean;
   readonly typed: string;
   readonly onChange: (rules: GivenRules, typed?: string) => void;
+  readonly onWritten: () => void;
 }
 
 const waitsForFormat = ({ kind, dates }: RuledColumn, rules: GivenRules) =>
@@ -101,7 +102,14 @@ export const isMissingRule = (
   waitsForReason(column, rules) ||
   blanksRestriction(column, rules);
 
-function SomethingElse({ column, rules, hidden, needed, onChange }: RuleProps) {
+function SomethingElse({
+  column,
+  rules,
+  hidden,
+  needed,
+  onChange,
+  onWritten,
+}: RuleProps) {
   const id = useId();
   const field = useRef<HTMLTextAreaElement>(null);
   const stored = storedReason(column, rules);
@@ -162,6 +170,7 @@ function SomethingElse({ column, rules, hidden, needed, onChange }: RuleProps) {
           setIsWriting(true);
           onChange({ ...rules, override: { reason: target.value } });
         }}
+        onBlur={onWritten}
       />
       <FieldDescription id={`${id}-note`}>
         {RULE_WORDS.reasonNote}
@@ -307,7 +316,12 @@ function BlankTokens({
   ]);
 
   const [added, setAdded] = useState("");
-  const shown = hidden ? offered : listed;
+
+  const unlisted = chosen.filter(
+    (token) => !listed.some((each) => sameToken(each, token)),
+  );
+
+  const shown = hidden ? offered : [...listed, ...unlisted];
   const announce = useStatusAnnouncer();
   const isFull = chosen.length >= MOST_TOKENS;
   const conflict = blanksRestriction(column, rules);
@@ -454,7 +468,9 @@ export function ColumnRules(props: RuleProps) {
 
   return (
     <>
-      {doubt === undefined ? null : <SomethingElse {...props} />}
+      {doubt === undefined ? null : (
+        <SomethingElse key={props.hidden ? "hidden" : "shown"} {...props} />
+      )}
       {kind === "date" ? <DateFormatChoice {...props} /> : null}
       {kind === "phone" ? <CountryChoice {...props} /> : null}
       {blankTokens.length === 0 ? null : <BlankTokens {...props} />}

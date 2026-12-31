@@ -34,6 +34,7 @@ import { runDetached } from "../../../../lib/detached";
 import { normalizeWebAddressSegment } from "../../../cms/web-address";
 import { WEB_STUDIO_COLLECTION_CONFIGS } from "../collections/config";
 import { DocumentLeaveGuard } from "../collections/shared/document-workspace/document-leave-guard";
+import { ArticleDateInput } from "../pages/document/ArticleDateField";
 import { useRouter, useSearchParams } from "../routing";
 import { useTemplateRetry } from "../shell/web-studio-document-create";
 import { useStudioSites } from "../sites/studio-sites";
@@ -57,11 +58,12 @@ import {
 import {
   STUDIO_TEMPLATES,
   StudioTemplateField,
-  findStudioTemplate,
+  useStudioTemplates,
 } from "./studio-templates";
 import { buildWebStudioCreateFromTemplateUrl } from "./web-studio-create-api";
 
 const formSchema = z.object({
+  articleDate: z.string(),
   title: z.string().min(1, "Enter a title."),
   slug: z.string().min(1, "Enter a URL slug."),
 });
@@ -291,18 +293,27 @@ function StandardPageFromTemplateViewContent() {
   const [slugEdited, setSlugEdited] = useState(false);
   const [isCreated, setIsCreated] = useState(false);
   const fieldErrors = useStudioFieldErrors(FIELD_IDS);
-  const [onlyTemplate] = STUDIO_TEMPLATES;
+  const templates = useStudioTemplates();
+  const preselected = templates.find((item) => item.id === templateParam);
 
-  const defaultTemplateId =
-    STUDIO_TEMPLATES.length === 1 && onlyTemplate ? onlyTemplate.id : "";
+  const template =
+    preselected ?? templates.find((item) => item.id === chosenTemplateId);
 
-  const templateId =
-    (findStudioTemplate(templateParam) ? templateParam : "") ||
-    chosenTemplateId ||
-    defaultTemplateId;
+  const templateId = template?.id ?? "";
 
-  const template = findStudioTemplate(templateId);
+  const unavailable =
+    !template && STUDIO_TEMPLATES.some((item) => item.id === templateParam)
+      ? "This template is unavailable right now. Choose another template or try again later."
+      : null;
+
   const family = template?.family ?? "standard";
+  const article = family === "article";
+  const ordinary = family === "standard" || article;
+  const title = article ? "New article" : "New page";
+
+  const [today] = useState(() =>
+    new Intl.DateTimeFormat("sv-SE").format(new Date()),
+  );
 
   const sites = useStudioSites();
 
@@ -354,7 +365,7 @@ function StandardPageFromTemplateViewContent() {
   const fundsData = fundsFailure.blocking ? undefined : funds.data;
 
   const referenceReady =
-    family === "standard" ||
+    ordinary ||
     (family === "missionary"
       ? missionariesData !== undefined
       : fundsData !== undefined);
@@ -392,8 +403,6 @@ function StandardPageFromTemplateViewContent() {
     [routes.api],
   );
 
-  const standard = family === "standard";
-
   const newSubmission = (value: z.input<typeof formSchema>) => {
     const parsed = formSchema.safeParse(value);
 
@@ -407,7 +416,7 @@ function StandardPageFromTemplateViewContent() {
 
     let referenceError: string | undefined;
 
-    if (!standard && !activeReference) {
+    if (!ordinary && !activeReference) {
       referenceError =
         family === "missionary" ? "Choose a missionary." : "Choose a fund.";
     }
@@ -416,21 +425,31 @@ function StandardPageFromTemplateViewContent() {
       template: template ? undefined : "Choose a template to start from.",
       site: siteId ? undefined : "Choose a Site for this page.",
       reference: referenceError,
-      title: standard ? titleIssue : undefined,
-      slug: standard ? slugIssue : undefined,
+      title: ordinary ? titleIssue : undefined,
+      slug: ordinary ? slugIssue : undefined,
     });
 
-    if (!valid || !template || (standard && !parsed.success)) {
+    if (!valid || !template || (ordinary && !parsed.success)) {
       return null;
     }
 
     let targetPayload:
-      | { title: string; slug: string }
+      | {
+          title: string;
+          slug: string;
+          family: "article" | "standard";
+          articleDate?: string | null;
+        }
       | { missionaryId: string }
       | { fundId: string };
 
-    if (standard) {
-      targetPayload = { title: value.title, slug: value.slug };
+    if (ordinary) {
+      targetPayload = {
+        title: value.title,
+        slug: value.slug,
+        family,
+        articleDate: article ? value.articleDate || null : undefined,
+      };
     } else if (family === "missionary") {
       targetPayload = { missionaryId: activeReference };
     } else {
@@ -448,6 +467,7 @@ function StandardPageFromTemplateViewContent() {
     defaultValues: {
       title: "",
       slug: "",
+      articleDate: today,
     },
     onSubmit: async ({ value }) => {
       setSubmitError(null);
@@ -480,7 +500,7 @@ function StandardPageFromTemplateViewContent() {
         const refusal = draftRefusalSchema.safeParse(body).data;
         const slug = refusal?.fieldErrors?.slug[0];
 
-        if (slug && standard) {
+        if (slug && ordinary) {
           fieldErrors.report({ slug });
 
           if (refusal?.error && refusal.error !== slug) {
@@ -557,11 +577,15 @@ function StandardPageFromTemplateViewContent() {
   return (
     <StudioFlowFrame
       sectionLabel={WEB_STUDIO_COLLECTION_CONFIGS.pages.sectionLabel}
-      currentLabel="New page"
-      title="New page"
-      description="Start a draft page from a template's layout."
+      currentLabel={title}
+      title={title}
+      description={
+        article
+          ? "The date appears above the title when you publish."
+          : "A template is copied once. Later changes to it don't change your page."
+      }
       cancelHref="/web-studio/collections/pages"
-      error={retryMessage ?? submitError}
+      error={retryMessage ?? submitError ?? unavailable}
       submitRef={submitButton}
       submitLabel={retry ? "Try again" : "Create draft"}
       isSubmitting={isSubmitting || isCreated}
@@ -589,23 +613,24 @@ function StandardPageFromTemplateViewContent() {
     >
       <DocumentLeaveGuard
         isUnsaved={
-          !isCreated &&
-          (retry || isSubmitting || (family === "standard" && hasTypedText))
+          !isCreated && (retry || isSubmitting || (ordinary && hasTypedText))
         }
       />
-      <StudioTemplateField
-        id={FIELD_IDS.template}
-        disabled={retry || isSubmitting}
-        preselectedTemplateId={templateParam}
-        value={templateId}
-        onValueChange={(id) => {
-          setChosenTemplateId(id);
-          setReference("");
-          fieldErrors.clear("template");
-        }}
-        galleryHref="/web-studio/templates"
-        error={fieldErrors.errors.template}
-      />
+      {article ? null : (
+        <StudioTemplateField
+          id={FIELD_IDS.template}
+          disabled={retry || isSubmitting}
+          preselectedTemplateId={templateParam}
+          value={templateId}
+          onValueChange={(id) => {
+            setChosenTemplateId(id);
+            setReference("");
+            fieldErrors.clear("template");
+          }}
+          galleryHref="/web-studio/templates"
+          error={fieldErrors.errors.template}
+        />
+      )}
       {defaultSiteId ? siteFieldNote : null}
       {sites.isPending || defaultSiteId ? null : (
         <StudioSelectField
@@ -629,7 +654,7 @@ function StandardPageFromTemplateViewContent() {
           {siteFieldNote}
         </StudioSelectField>
       )}
-      {family === "standard" ? (
+      {ordinary ? (
         <>
           <form.Field name="title">
             {(field) => (
@@ -715,6 +740,20 @@ function StandardPageFromTemplateViewContent() {
               </Field>
             )}
           </form.Field>
+          {article ? (
+            <form.Field name="articleDate">
+              {(field) => (
+                <ArticleDateInput
+                  id="article-date"
+                  value={field.state.value}
+                  disabled={retry}
+                  readOnly={isSubmitting}
+                  onChange={(event) => field.handleChange(event.target.value)}
+                  onBlur={field.handleBlur}
+                />
+              )}
+            </form.Field>
+          ) : null}
         </>
       ) : (
         <StudioSelectField

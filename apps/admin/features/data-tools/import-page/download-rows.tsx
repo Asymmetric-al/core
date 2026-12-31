@@ -16,7 +16,7 @@ export function DownloadRows({
 }: {
   view: ImportAnswer;
   chosen: string | null;
-  onRowAccess: (current: boolean) => void;
+  onRowAccess: (current: boolean, error?: Error | null) => void;
 }) {
   const [problem, setProblem] = useState<Error>();
   const [busy, setBusy] = useState(false);
@@ -61,7 +61,7 @@ export function DownloadRows({
       }
 
       if (error instanceof Error && isWithdrawn(error)) {
-        onRowAccess(false);
+        onRowAccess(false, error);
       } else {
         setProblem(
           error instanceof Error ? error : new Error("Download failed"),

@@ -2,6 +2,9 @@ import {
   COLUMN_WORDS,
   columnsLeftOut,
   columnParts,
+  DATE_FORMAT_WORDS,
+  LEFT_OUT_WORDS,
+  savedChoiceIs,
 } from "@asym/api/admin/imports-migration/import-words";
 import { useStatusAnnouncer } from "@asym/ui/components/primitives/status-announcer";
 import {
@@ -12,26 +15,32 @@ import {
 } from "@asym/ui/components/shadcn/field";
 import { RadioGroup } from "@asym/ui/components/shadcn/radio-group";
 import { useCallback, useId, useRef, useState } from "react";
+import type { ReactNode } from "react";
 import { flushSync } from "react-dom";
 
 import { ColumnCard } from "./column-card";
 import {
   canLeaveOut,
   choiceFor,
-  decideColumn,
   hasSavedChoices,
+  isComplete,
   nameOf,
   openPoints,
 } from "./column-decisions";
-import type { OpenPoint } from "./column-decisions";
+import type {
+  DecidedColumn,
+  OfferedField,
+  OpenPoint,
+} from "./column-decisions";
 import { IdProblems } from "./id-report";
 import { checkRows, confirmColumns, readImport, refusalOf } from "./import-api";
-import type { ColumnChoice, GivenRules } from "./import-api";
-import type { Decision, KeptColumns, Mapping } from "./kept-step";
+import type { ColumnChoice } from "./import-api";
+import type { Decision, KeptColumns, Mapping, SentChoices } from "./kept-step";
 import { LeaveOutSeveral } from "./leave-out-several";
 import { ResetEdits, Choice, SubmitButton } from "./parts";
 import { answerBefore, SourceQuestion, sourceOf } from "./source-question";
 import type { PreparedStepProps } from "./step-props";
+import { NotSaved } from "./unsaved-notice";
 
 import { isUnknownOutcome } from "@/features/mission-control/route-answer";
 
@@ -217,13 +226,59 @@ function controlFor(
   );
 }
 
+function savedWords(
+  { field, reason, rules }: Mapping["columns"][number],
+  fields: ReadonlyMap<string, OfferedField>,
+): string {
+  if (field === null) {
+    return savedChoiceIs(
+      reason === undefined
+        ? []
+        : [COLUMN_WORDS.leaveOut, LEFT_OUT_WORDS[reason]],
+    );
+  }
+
+  const format = rules?.dateFormat;
+
+  return savedChoiceIs([
+    fields.get(field)?.label ?? COLUMN_WORDS.lostFieldShort,
+    ...(format === undefined ? [] : [DATE_FORMAT_WORDS[format]]),
+  ]);
+}
+
 export function ColumnsStep({
   view,
   prepared,
-  columns: { mapping, draft, keep, partSaved, allSaved, sourceBeforeSave },
+  decided,
+  columns: {
+    mapping,
+    draft,
+    unsaved,
+    hasDraft,
+    decide,
+    giveRules,
+    finishWriting,
+    answerSource,
+    answerAddress,
+    saved: markSaved,
+    allSaved,
+    sourceBeforeSave,
+  },
+  isHeld,
+  resetEdits,
+  onReset,
+  newest,
   busy,
   change,
-}: PreparedStepProps & { columns: KeptColumns }) {
+  children,
+}: PreparedStepProps & {
+  columns: KeptColumns;
+  decided: readonly DecidedColumn[];
+  isHeld: boolean;
+  resetEdits: boolean;
+  onReset: (isChosen: boolean) => void;
+  children: ReactNode;
+}) {
   const id = useId();
   const form = useRef<HTMLFormElement>(null);
   const announce = useStatusAnnouncer();
@@ -232,19 +287,11 @@ export function ColumnsStep({
   const { sources } = prepared;
   const answer = sources && (draft.source ?? answerBefore(sources));
 
-  const [reviewed, setReviewed] = useState<number>();
-  const resetEdits = mapping.hasEdits === true && reviewed === view.revision;
-  const needsReview = mapping.hasEdits === true && !resetEdits;
+  const needsReview = mapping.hasEdits === true && !resetEdits && hasDraft;
   const refused = mapping.columns.filter((each) => each.refused !== undefined);
 
   const fieldsByKey = new Map(
     prepared.fields.map((field) => [field.key, field]),
-  );
-
-  const decided = mapping.columns.flatMap((each) =>
-    each.empty || each.refused !== undefined
-      ? []
-      : [decideColumn(each, draft, fieldsByKey, prepared.country, view.hidden)],
   );
 
   const undecided = decided.filter(canLeaveOut);
@@ -292,10 +339,7 @@ export function ColumnsStep({
 
   const onDecide = useCallback(
     (column: number, decision: Decision) => {
-      keep((before) => ({
-        ...before,
-        decisions: new Map(before.decisions).set(column, decision),
-      }));
+      decide([column], decision);
 
       setAsked((previous) =>
         previous.map((point) => ({
@@ -304,21 +348,7 @@ export function ColumnsStep({
         })),
       );
     },
-    [keep, setAsked],
-  );
-
-  const onRules = useCallback(
-    (column: number, given: GivenRules, token?: string) => {
-      keep((before) => ({
-        ...before,
-        rules: new Map(before.rules).set(column, given),
-        typed:
-          token === undefined
-            ? before.typed
-            : new Map(before.typed).set(column, token),
-      }));
-    },
-    [keep],
+    [decide, setAsked],
   );
 
   const problems = new Map(
@@ -359,6 +389,23 @@ export function ColumnsStep({
       return found === undefined ? [] : [choiceFor(found)];
     });
 
+    const choices = new Map(columns.map((choice) => [choice.column, choice]));
+
+    const sent: SentChoices = {
+      source: unsaved.source,
+      address: unsaved.address,
+      columns: new Map(
+        [...unsaved.columns].flatMap(([column, own]) => {
+          const choice = choices.get(column);
+
+          return choice === undefined ? [] : [[column, { own, choice }]];
+        }),
+      ),
+    };
+
+    const isChecked = view.plan !== null || view.check?.state === "running";
+
+    let seen: number | undefined;
     let recorded: Awaited<ReturnType<typeof confirmColumns>> | undefined;
 
     change({
@@ -366,29 +413,41 @@ export function ColumnsStep({
       resume: true,
       carryOut: async (operationId) => {
         const importId = view.id;
-        const revision = view.revision + 1;
+        seen ??= await newest();
+        const revision = seen + 1;
+
+        const partSaved = (after: number) => {
+          markSaved(sent, after, true);
+        };
 
         try {
           recorded ??= await confirmColumns(
             {
               importId,
               operationId: operationId(0),
-              expectedRevision: view.revision,
+              expectedRevision: seen,
             },
             columns,
             source,
             addressService,
             resetEdits,
           );
-          partSaved(revision);
+          const savedIn = Math.min(recorded.revision, revision);
+          partSaved(savedIn);
+
+          if (savedIn === view.revision && isChecked) {
+            allSaved();
+
+            return recorded;
+          }
 
           const checked = await checkRows({
             importId,
             operationId: operationId(1),
-            expectedRevision: revision,
+            expectedRevision: savedIn,
           });
 
-          allSaved(checked.revision);
+          allSaved();
 
           return checked;
         } catch (error) {
@@ -419,13 +478,15 @@ export function ColumnsStep({
               source,
               addressService,
               latest.hidden,
+              revision - view.revision,
             )
           ) {
             throw error;
           }
 
           if (latest.plan !== null || latest.check !== null) {
-            allSaved(latest.revision);
+            partSaved(revision);
+            allSaved();
 
             return { importId, revision: latest.revision };
           }
@@ -483,16 +544,7 @@ export function ColumnsStep({
           undecided={undecided}
           onLeaveOut={(columns, reason) => {
             flushSync(() => {
-              keep((before) => ({
-                ...before,
-                decisions: new Map([
-                  ...before.decisions,
-                  ...columns.map((column): [number, Decision] => [
-                    column,
-                    { way: "leave", reason },
-                  ]),
-                ]),
-              }));
+              decide(columns, { way: "leave", reason });
             });
             announce(columnsLeftOut(columns.length));
             form.current
@@ -503,6 +555,12 @@ export function ColumnsStep({
       )}
       {decided.map((each) => {
         const { column } = each.column;
+        const own = unsaved.columns.get(column);
+
+        const isUnsaved =
+          isHeld ||
+          own?.refused !== undefined ||
+          (needsReview && isComplete(each) && own?.isWriting !== true);
 
         return (
           <ColumnCard
@@ -515,8 +573,11 @@ export function ColumnsStep({
             missing={missing.has(column)}
             missingId={`${id}-missing`}
             needed={needed.has(column)}
+            unsaved={isUnsaved ? own : undefined}
+            saved={savedWords(each.column, fieldsByKey)}
             onDecide={onDecide}
-            onRules={onRules}
+            onRules={giveRules}
+            onWritten={finishWriting}
           />
         );
       })}
@@ -528,9 +589,7 @@ export function ColumnsStep({
             asked.some((point) => point.about === "address") &&
             fromService === undefined
           }
-          onAnswer={(next) => {
-            keep((before) => ({ ...before, addressService: next }));
-          }}
+          onAnswer={answerAddress}
         />
       ) : null}
       {question === undefined ? null : (
@@ -541,10 +600,16 @@ export function ColumnsStep({
             source === undefined
           }
           onAnswer={(next) => {
-            keep((before) => ({ ...before, source: next }));
+            answerSource(next);
             setAsked(asked.filter(({ about }) => about !== "source"));
           }}
+          onWritten={() => {
+            finishWriting("source");
+          }}
         />
+      )}
+      {unsaved.source?.refused === undefined ? null : (
+        <NotSaved id={`${id}-source`} refused={unsaved.source.refused} />
       )}
       <RefusedColumns columns={refused} problemsOf={problemsOf} />
       {lacksDecision ? (
@@ -553,9 +618,8 @@ export function ColumnsStep({
       {mapping?.hasEdits ? (
         <ResetEdits
           checked={resetEdits}
-          onChange={(checked) =>
-            setReviewed(checked ? view.revision : undefined)
-          }
+          noteId={needsReview ? `${id}-tick` : undefined}
+          onChange={onReset}
         />
       ) : null}
       <BeforeNext id={`${id}-open`} points={points} />
@@ -564,13 +628,17 @@ export function ColumnsStep({
         waits={points.length > 0 || needsReview}
         busyText={COLUMN_WORDS.checking}
         describedBy={
-          points.length === 0
-            ? undefined
-            : `${id}-open-heading ${id}-open-items`
+          [
+            ...(points.length === 0
+              ? []
+              : [`${id}-open-heading`, `${id}-open-items`]),
+            ...(needsReview ? [`${id}-tick`] : []),
+          ].join(" ") || undefined
         }
       >
         {COLUMN_WORDS.next}
       </SubmitButton>
+      {children}
     </form>
   );
 }

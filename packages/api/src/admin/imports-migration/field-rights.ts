@@ -3,13 +3,15 @@ import { z } from "zod";
 import type { AccessSubject } from "./data-tools-access";
 import type { ImportChunkRows } from "./import-job-records";
 import type { ImportOwners, PeopleField, RowReason } from "./import-owners";
-import type { ImportRecord } from "./import-records";
+import type { FoundImport, ImportRecord } from "./import-records";
+import { cannotResumeWithout } from "./import-words";
 import {
   readGroupSight,
   readSights,
   reviewPages,
   seesMatch,
 } from "./record-sight";
+import { ROWS_AT_ONCE } from "./review-records";
 import type {
   createReviewRecords,
   ReviewRow,
@@ -172,6 +174,33 @@ type Review = ReturnType<typeof createReviewRecords>;
 
 type Sight = Pick<ImportOwners, "sightOf"> | undefined;
 
+type Fitted = Exclude<
+  Awaited<ReturnType<Review["readDuplicates"]>>,
+  Refused
+>["fitted"];
+
+export async function fitsSeen(
+  owners: Sight,
+  subject: AccessSubject,
+  fitted: Fitted,
+): Promise<ReadonlyMap<number, number>> {
+  const sights = await readSights(
+    owners,
+    subject,
+    fitted.flatMap(({ record_ids: ids }) =>
+      ids.map((id) => ({ record_id: id })),
+    ),
+  );
+
+  return new Map(
+    fitted.flatMap(({ row, record_ids: ids }) =>
+      ids.every((id) => seesMatch({ record_id: id }, sights))
+        ? [[row, ids.length] as const]
+        : [],
+    ),
+  );
+}
+
 export async function visibleFits(
   review: Review,
   owners: Sight,
@@ -193,21 +222,7 @@ export async function visibleFits(
     return refuse("changed_elsewhere");
   }
 
-  const sights = await readSights(
-    owners,
-    subject,
-    found.fitted.flatMap(({ record_ids: ids }) =>
-      ids.map((id) => ({ record_id: id })),
-    ),
-  );
-
-  return new Map(
-    found.fitted.flatMap(({ row, record_ids: ids }) =>
-      ids.every((id) => seesMatch({ record_id: id }, sights))
-        ? [[row, ids.length] as const]
-        : [],
-    ),
-  );
+  return await fitsSeen(owners, subject, found.fitted);
 }
 
 const isDecidedWrite = (row: ReviewRow) =>
@@ -218,6 +233,98 @@ export const isWriteWithheld = (
   row: ReviewRow,
   fitting: ReadonlyMap<number, number>,
 ) => isDecidedWrite(row) && !fitting.has(row.row);
+
+export function remainingIn(record: ImportRecord): number {
+  const { plan } = record;
+
+  if (
+    record.status !== "needs_attention" ||
+    record.stopped === undefined ||
+    plan === undefined
+  ) {
+    return 0;
+  }
+
+  return (
+    plan.new +
+    plan.updates -
+    record.written -
+    record.notWritten -
+    record.filledIn -
+    record.notFilledIn -
+    record.keptOutcomes
+  );
+}
+
+export async function checkResume(
+  review: Review,
+  owners: ImportOwners,
+  subject: AccessSubject,
+  {
+    import: record,
+    resume_fields: resumeFields,
+  }: Pick<FoundImport, "import" | "resume_fields">,
+): Promise<
+  Refused | { outcome: "allowed"; fields: string[]; remaining: number }
+> {
+  const remaining = remainingIn(record);
+
+  if (remaining <= 0 || !record.plan) {
+    return refuse("import_ended");
+  }
+
+  if (resumeFields === undefined || resumeFields.length === 0) {
+    return refuse("access_refused");
+  }
+
+  const matches = await review.readResumeMatches(
+    record.id,
+    record.plan.revision,
+  );
+
+  if (matches.outcome === "refused") {
+    return matches;
+  }
+
+  const { fields } = await owners.peopleFields(subject);
+  const omitted = new Set(matches.left_out_fields);
+  const needed = new Set(resumeFields.filter((key) => !omitted.has(key)));
+  const used = fields.filter(({ key }) => needed.has(key));
+
+  if (used.length === 0 || used.length !== needed.size) {
+    return refuse("access_refused");
+  }
+
+  const locked = await lockedAmong(owners, subject, used);
+
+  if (locked.length > 0) {
+    return {
+      ...refuse("access_refused"),
+      advice: cannotResumeWithout(locked.map(({ label }) => label)),
+    };
+  }
+
+  const ids = [...new Set(matches.match_ids)];
+
+  for (let first = 0; first < ids.length; first += ROWS_AT_ONCE) {
+    const batch = ids.slice(first, first + ROWS_AT_ONCE);
+    const sights = await owners.sightOf(subject, batch);
+
+    if (sights.length !== batch.length) {
+      throw new Error("unexpected_failure");
+    }
+
+    if (sights.some(({ sight }) => sight !== "seen")) {
+      return refuse("access_refused");
+    }
+  }
+
+  return {
+    outcome: "allowed",
+    remaining,
+    fields: matches.left_out_fields,
+  };
+}
 
 export async function visibleWrites(
   review: Review,

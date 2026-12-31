@@ -45,6 +45,11 @@ const MIGRATION = "20270357366597_al620_name_joiners.sql";
 const ROLLBACK = `rollback_${MIGRATION}`;
 
 const SEARCH_STACK = [
+  "20270357366745_al2580_rename_import.sql",
+  "20270357366744_al2576_resume.sql",
+  "20270357366743_al2576_suspended_organization.sql",
+  "20270357366742_al2566_two_people.sql",
+  "20270357366741_al620_shared_mailbox_import.sql",
   "20270357366714_al2580_one_summary.sql",
   "20270357366713_al2566_follow_only.sql",
   "20270357366712_al2543_long_files.sql",

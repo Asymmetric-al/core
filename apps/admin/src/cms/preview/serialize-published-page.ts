@@ -9,6 +9,7 @@ import {
   isString,
 } from "../../../lib/value-guards";
 
+import { calendarDay } from "../page-family";
 import { proseProblem } from "../page-prose";
 import { projectCards, repeaterProblem } from "../page-repeaters";
 import { sectionProblem, unsupportedSection } from "../section-rules";
@@ -19,6 +20,7 @@ const HEX_UUID =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export type WebStudioPreviewDocument = Pick<PublicCmsPage, "content"> & {
+  articleDate?: JsonBodyValue;
   family?: JsonBodyValue;
   fundId?: JsonBodyValue;
   id?: JsonBodyValue;
@@ -52,6 +54,10 @@ function resolveCtaPageType(family: JsonBodyValue): string | null {
   const familyKey = isString(family) ? family : "";
 
   switch (familyKey) {
+    case "article": {
+      return "article";
+    }
+
     case "standard": {
       return "standard";
     }
@@ -224,6 +230,17 @@ function serializePublicBlock(
       };
     }
 
+    case "gallery": {
+      return {
+        ...base,
+        images: isJsonBodyArray(value.images)
+          ? value.images.map((row) =>
+              isJsonBodyRecord(row) ? serializePublicMedia(row.media) : null,
+            )
+          : [],
+      };
+    }
+
     case "media-feature": {
       return {
         ...base,
@@ -314,6 +331,10 @@ export function serializePublishedPageLike(
 
   return {
     id,
+    articleDate:
+      pageType === "article"
+        ? calendarDay.safeParse(doc.articleDate).data
+        : undefined,
     title: isString(doc.title) ? doc.title : "",
     slug: isString(doc.slug) ? doc.slug : "",
     summary: isString(doc.summary) ? doc.summary : null,

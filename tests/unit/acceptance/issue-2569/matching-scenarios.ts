@@ -40,6 +40,12 @@ import {
 const CHUNK_ROWS = 100;
 const SOURCE = { name: "SiteStacker" };
 
+const IF_ADDED =
+  "If you add this person as new, the email address stays with the person who has it now.";
+
+const ADDING =
+  "The email address stays with the person who has it now. This person is added without it.";
+
 const NAMESPACE = z.object({ namespace: z.object({ id: z.string() }) });
 
 const REVIEW_ROWS = z.looseObject({
@@ -259,14 +265,17 @@ export function describeMatching(
       importId: string,
       row: number,
       choice: string,
+      seenDecision: number | null = null,
+      recordId?: string,
     ) => {
       const decided = await s.commands.decideRow(s.caller(), {
         operationId: randomUUID(),
         importId,
         planRevision: 1,
         row,
-        seenDecision: null,
+        seenDecision,
         choice,
+        ...(recordId !== undefined && { recordId }),
       });
 
       if (decided.outcome === "refused") {
@@ -613,6 +622,7 @@ export function describeMatching(
         const found = opened();
         const { s, known } = found;
         const other = known.add("Ana", "ana@example.org");
+        known.share("ana@example.org");
         const bound = known.add("Somebody", "else@example.org");
         const { id } = await toSource(found);
         await boundTo(found, id, "D-1", bound);
@@ -924,9 +934,11 @@ export function describeMatching(
 
         const rows = await rowsIn(s, id, { group: "needs_decision" });
 
-        expect(rows.map(({ row, fits }) => [row, fits])).toEqual([
-          [3, undefined],
-          [4, undefined],
+        expect(
+          rows.map(({ row, fits, notice }) => [row, fits, notice]),
+        ).toEqual([
+          [3, undefined, undefined],
+          [4, undefined, IF_ADDED],
         ]);
       });
 
@@ -985,6 +997,40 @@ export function describeMatching(
         await expect(countsOf(s, checked)).resolves.toMatchObject({
           needs_decision: 1,
           no_change: 0,
+        });
+      });
+
+      it("requires a new choice when the predicted omission changes after a recheck", async () => {
+        const { s, known } = opened();
+        known.add("Ben", "ben@example.org");
+        known.share("ben@example.org");
+        const first = await review(s, THREE);
+        await decide(s, first.id, 3, "add_as_new");
+        s.answers.validate = () => ({ outcome: "accepted", changes: [] });
+        await checkRows(s, target(await readImport(s, first.id)));
+        await expect(countsOf(s, first.id)).resolves.toMatchObject({
+          needs_decision: 1,
+        });
+      });
+
+      it("requires a new decision when the same ID comes from a different source", async () => {
+        const { s, known } = opened();
+        known.add("Ben", "ben@example.org");
+        known.share("ben@example.org");
+        const first = await review(s, THREE);
+        await decide(s, first.id, 3, "add_as_new");
+
+        const changed = saved(
+          await s.commands.confirmColumns(s.caller(), {
+            ...target(await readImport(s, first.id)),
+            columns: COLUMNS,
+            source: { name: "Another system" },
+          }),
+        );
+
+        await checkRows(s, target(changed));
+        await expect(countsOf(s, first.id)).resolves.toMatchObject({
+          needs_decision: 1,
         });
       });
 
@@ -1503,6 +1549,220 @@ export function describeMatching(
         expect(peopleCount(s)).toBe(3);
       });
 
+      it.each([
+        ["leave_out", "left_out"],
+        ["use_match", "no_change"],
+      ])(
+        "explains what happens to the email before changing %s to Add",
+        async (choice, group) => {
+          const { s, known } = opened();
+          known.add("Mary", "home@example.org");
+
+          const { id } = await review(
+            s,
+            fileOf("John,Reyes,home@example.org,"),
+          );
+
+          await decide(s, id, 2, choice);
+          await s.handToColleague();
+
+          const [row] = await rowsIn(s, id, { group });
+          expect(row?.decision?.choice).toBe(choice);
+          expect(row?.choices).toContainEqual({
+            choice: "add_as_new",
+            label: "Add as a new person",
+            noticeIfChosen: ADDING,
+          });
+          expect(row?.notice).toBe(IF_ADDED);
+
+          await decide(s, id, 2, "add_as_new", row?.decision?.id);
+          await expect(rowsIn(s, id, { group: "new" })).resolves.toMatchObject([
+            {
+              row: 2,
+              decision: { choice: "add_as_new" },
+              choices: [
+                { choice: "add_as_new" },
+                { choice: "use_match", noticeIfChosen: IF_ADDED },
+                { choice: "leave_out", noticeIfChosen: IF_ADDED },
+              ],
+              notice: ADDING,
+            },
+          ]);
+        },
+      );
+
+      it("leaves the address with the person who has it, and says so before Confirm and in the results", async () => {
+        const found = opened();
+        const { s, known } = found;
+        const mary = known.add("Mary", "home@example.org");
+
+        const content = fileOf(
+          "Mary,Reyes,home@example.org,",
+          "John,Reyes,home@example.org,",
+          "Cy,Lind,cy@example.org,",
+        );
+
+        const { id } = await review(s, content);
+        expect(
+          s.validated.flatMap(({ row, record, separateFrom }) =>
+            record === undefined ? [[row, separateFrom]] : [],
+          ),
+        ).toEqual([
+          [3, [mary]],
+          [4, []],
+        ]);
+        await expect(
+          rowsIn(s, id, { group: "needs_decision" }),
+        ).resolves.toMatchObject([{ row: 3, notice: IF_ADDED }]);
+        await expect(
+          s.queries.readRows(s.caller(), {
+            importId: id,
+            planRevision: 1,
+            group: "needs_decision",
+          }),
+        ).resolves.toMatchObject({
+          reasons: [
+            {
+              nextStep:
+                "Decide if this is the same person. If you add someone as new, any email address already in Asym stays with its current holder.",
+            },
+          ],
+        });
+
+        await decide(s, id, 3, "leave_out");
+
+        const other = await review(s, content);
+        await decide(s, other.id, 3, "add_as_new");
+        await expect(
+          rowsIn(s, other.id, { group: "new" }),
+        ).resolves.toMatchObject([
+          { row: 3, notice: ADDING },
+          { row: 4, notice: undefined },
+        ]);
+
+        await runImport(found, other.id);
+
+        await expect(world.outcomes(other.id)).resolves.toMatchObject([
+          { row_number: 3, outcome: "added", left_out_fields: ["email"] },
+          { row_number: 4, outcome: "added", left_out_fields: null },
+        ]);
+        await expect(results(s, other.id)).resolves.toMatchObject([
+          {
+            row: 3,
+            happened: "Added",
+            notes: [
+              "Added without the email address, which belongs to somebody already in Asym.",
+            ],
+          },
+          { row: 4, happened: "Added", notes: [] },
+        ]);
+        await expect(view(s, other.id)).resolves.toMatchObject({
+          status: { code: "done" },
+          outcomes: { written: 2, notWritten: 0 },
+        });
+
+        s.take("imports.prepare");
+        await expect(
+          rowsIn(s, id, { group: "left_out" }),
+        ).resolves.toMatchObject([
+          { row: 3, notice: undefined, choices: undefined },
+        ]);
+      });
+
+      it("tells only a viewer who may see everybody that fits who keeps the address", async () => {
+        const found = opened();
+        const { s, known } = found;
+        const mary = known.add("Mary", "home@example.org");
+        const content = fileOf("John,Reyes,home@example.org,");
+        const first = await review(s, content);
+        await decide(s, first.id, 2, "add_as_new");
+        await runImport(found, first.id);
+        const { id } = await review(s, content);
+        const { sight } = s.answers;
+
+        const inReview = async () => {
+          const page = await s.queries.readRows(s.caller(), {
+            importId: id,
+            planRevision: 1,
+            group: "needs_decision",
+          });
+
+          if (page.outcome === "refused") {
+            throw new Error(page.code);
+          }
+
+          return page;
+        };
+
+        const open = await inReview();
+        expect(open).toMatchObject({
+          rows: [{ row: 2, notice: IF_ADDED }],
+          reasons: [
+            {
+              code: "shared_mailbox",
+              nextStep:
+                "Decide if this person is already in Asym. If you add someone as new, any email address already in Asym stays with its current holder.",
+            },
+          ],
+        });
+
+        const hideMary = () => {
+          s.answers.sight = (person, viewer) =>
+            person === mary
+              ? { sight: "hidden" }
+              : (sight?.(person, viewer) ?? { sight: "hidden" });
+        };
+
+        hideMary();
+        const partly = await inReview();
+        expect(partly.rows).toMatchObject([{ row: 2, notice: undefined }]);
+        expect(partly.reasons).toEqual(open.reasons);
+
+        s.answers.sight = sight;
+        await decide(s, id, 2, "add_as_new");
+        await runImport(found, id);
+
+        await expect(results(s, id)).resolves.toMatchObject([
+          {
+            row: 2,
+            notes: [
+              "Added without the email address, which belongs to somebody already in Asym.",
+            ],
+          },
+        ]);
+
+        hideMary();
+        await expect(results(s, id)).resolves.toMatchObject([
+          { row: 2, notes: ["Added without the email address."] },
+        ]);
+      });
+
+      it("finds a person who shares an address again, and asks a member", async () => {
+        const found = opened();
+        const { s, known } = found;
+        known.add("Mary", "home@example.org");
+        const content = fileOf("John,Reyes,home@example.org,");
+        const { id } = await review(s, content);
+        await decide(s, id, 2, "add_as_new");
+        await runImport(found, id);
+
+        const next = await review(s, content);
+        const john = personIn(s, id, 2) ?? "";
+
+        await expect(
+          rowsIn(s, next.id, { group: "needs_decision" }),
+        ).resolves.toMatchObject([
+          {
+            row: 2,
+            reason: { code: "shared_mailbox" },
+            match: { record: `Person ${john}` },
+          },
+        ]);
+        await expect(
+          countsOf(s, (await review(s, fileOf("Mary,R,home@example.org,"))).id),
+        ).resolves.toMatchObject({ no_change: 0, needs_decision: 1 });
+      });
+
       it("adds nobody when somebody else fits a decided row by now", async () => {
         const found = opened();
         const { s, known } = found;
@@ -1589,6 +1849,42 @@ export function describeMatching(
           plan: { rows: 3 },
         });
       });
+
+      it.each(guards)(
+        "does not fill or bind when another fitted person is now %s",
+        async (_, guard) => {
+          const found = opened();
+          const { s, known } = found;
+          const ben = known.add("Ben", "ben@example.org");
+          const other = known.add("Bennet", "ben@example.org");
+          known.share("ben@example.org");
+          s.answers.validate = ({ record }) =>
+            record === undefined
+              ? { outcome: "accepted", changes: [], leftOut: ["email"] }
+              : {
+                  outcome: "accepted",
+                  changes: [
+                    { field: "last_name", kept: false, result: "Okoro" },
+                  ],
+                };
+
+          const { id } = await review(
+            s,
+            fileOf("Ben,Okoro,ben@example.org,D-2", "Cy,Lind,cy@example.org,"),
+          );
+
+          await decide(s, id, 2, "use_match", null, ben);
+          const fill = vi.fn(s.owners.fillInPerson);
+          guard(s, other);
+          await runImport(found, id, { owners: { fillInPerson: fill } });
+          expect(fill).not.toHaveBeenCalled();
+          expect(bindingsIn(found)).toEqual([]);
+          await expect(world.outcomes(id)).resolves.toMatchObject([
+            { outcome: "not_filled_in", reason_code: "changed_since_check" },
+            { outcome: "added" },
+          ]);
+        },
+      );
 
       it("asks once for each chunk who is protected by now", async () => {
         const found = opened();
@@ -1986,8 +2282,14 @@ export function describeMatching(
         const rowsNow = async () => await results(s, id);
 
         const plain = [
-          { row: 2, happened: expect.any(String) as unknown, notes: [] },
-          { row: 3, happened: expect.any(String) as unknown, notes: [] },
+          { row: 2, happened: "Added", notes: [] },
+          {
+            row: 3,
+            happened: "Added",
+            notes: [
+              "Added without the email address, which belongs to somebody already in Asym.",
+            ],
+          },
         ];
 
         hide(other);
@@ -2085,8 +2387,14 @@ export function describeMatching(
       it("files in parts of the chunk size until none is left", async () => {
         const found = await undecided(CHUNK_ROWS + 1);
         const { s, id } = found;
-        await runImport(found, id);
+        const chunks = await runImport(found, id);
 
+        expect(chunks.at(-1)).toEqual({
+          outcome: "completed",
+          result: { added: 0, notAdded: 0 },
+          next: "none",
+          replayed: false,
+        });
         expect(s.filed.map(({ people }) => people.length)).toEqual([
           CHUNK_ROWS,
           1,

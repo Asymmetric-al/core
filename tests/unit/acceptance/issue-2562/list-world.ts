@@ -25,6 +25,10 @@ export interface Seed {
   readonly leftOut?: number;
   readonly held?: number;
   readonly deadline?: string;
+  readonly renamed?: {
+    readonly by: keyof typeof NAMES;
+    readonly at: string;
+  };
   readonly environment?: "other";
 }
 
@@ -86,11 +90,12 @@ const present = (values: readonly string[]) =>
 
 export function listWorldOn(base: World): ListWorld {
   const stored: (Required<
-    Omit<Seed, "environment" | "tenant" | "by" | "deadline">
+    Omit<Seed, "environment" | "tenant" | "by" | "deadline" | "renamed">
   > & {
     readonly tenantId: string;
     readonly startedBy: string;
     readonly deadline: string | null;
+    readonly renamed: Seed["renamed"];
   })[] = [];
 
   const starters = {
@@ -195,6 +200,13 @@ export function listWorldOn(base: World): ListWorld {
                 }
               : null,
           reversal_deadline: counts.deadline,
+          last_rename: counts.renamed
+            ? {
+                version: 1,
+                renamed_at: counts.renamed.at,
+                renamed_by_name: nameOf(starters[counts.renamed.by]),
+              }
+            : null,
         })),
     };
   };
@@ -236,6 +248,7 @@ export function listWorldOn(base: World): ListWorld {
             leftOut: each.leftOut ?? 0,
             held: each.held ?? 0,
             deadline: each.deadline ?? null,
+            renamed: each.renamed,
           });
         }
       }

@@ -81,7 +81,11 @@ export const WEB_STUDIO_COLLECTION_CONFIGS: Record<
     previewMode: "public-link",
     preferences: WEB_STUDIO_COLLECTION_PREFERENCE_MAP.pages,
     previewPathForData: (data) => {
-      if (data?.family !== undefined && data.family !== "standard") {
+      if (
+        data?.family !== undefined &&
+        data.family !== "standard" &&
+        data.family !== "article"
+      ) {
         return null;
       }
 
