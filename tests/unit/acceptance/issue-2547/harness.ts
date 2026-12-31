@@ -329,6 +329,36 @@ export async function drain<Reason extends string>(
   return outcomes;
 }
 
+export const subjectOf = ({ data }: SentEvent) =>
+  z
+    .object({ subject: z.object({ type: z.string(), id: z.string() }) })
+    .parse(data).subject;
+
+export async function drainOwn<Reason extends string>(
+  world: World,
+  job: ChunkJob<Reason>,
+  box: ReturnType<typeof outbox>,
+) {
+  const outcomes: Awaited<ReturnType<typeof deliver<Reason>>>[] = [];
+  const others: SentEvent[] = [];
+
+  for (
+    let event = box.events.shift();
+    event !== undefined;
+    event = box.events.shift()
+  ) {
+    if (subjectOf(event).type === job.subjectType) {
+      outcomes.push(await deliver(world, job, box, event));
+    } else {
+      others.push(event);
+    }
+  }
+
+  box.events.push(...others);
+
+  return outcomes;
+}
+
 export async function recover(
   world: World,
   box: ReturnType<typeof outbox>,

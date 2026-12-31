@@ -111,6 +111,7 @@ const LATER_SUPPORT_MIGRATIONS = [
   "20270357366757_al2579_bring_held_rows_in.sql",
   "20270357366758_al2586_import_effects.sql",
   "20270357366759_al2586_prepare_reversal.sql",
+  "20270357470400_al2598_heavy_jobs.sql",
   "20270357470500_al2594_correct_people.sql",
 ];
 

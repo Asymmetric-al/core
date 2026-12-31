@@ -1,7 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 
-import type { JsonObject } from "@asym/database/types";
 import * as pg from "pg";
 import {
   afterAll,
@@ -20,12 +19,7 @@ import {
   stopImport,
 } from "../../../../packages/api/src/admin/imports-migration/import-job-records";
 import { IN_MIGRATE_JOB } from "../../helpers/migrate-jobs";
-import {
-  asService,
-  asServiceWithin,
-  databaseWorld,
-  LEDGER,
-} from "../issue-2547/database-world";
+import { asService, databaseWorld, LEDGER } from "../issue-2547/database-world";
 import { claimArgs, clientOf, drain } from "../issue-2547/harness";
 import type { Answer } from "../issue-2547/harness";
 import { change as changeSwitch } from "../issue-2552/harness";
@@ -49,10 +43,15 @@ import {
   withoutTriggers,
 } from "../issue-2557/real-world";
 import type { Member, RealWorld, Step } from "../issue-2557/real-world";
-import { recordIdOf } from "../issue-2561/people";
-import { finishedWithHeld } from "../issue-2579/expiry-scenarios";
 import { describeFiling } from "./filing-scenarios";
 import { describeOneHeavyJob } from "./one-heavy-job-scenarios";
+import {
+  committed,
+  confirm,
+  firstImporter,
+  heldDecision,
+  service,
+} from "./steps";
 
 const ADMIN_URL = process.env.TENANT_GUARD_IT_ADMIN_DATABASE_URL ?? "";
 const IMPORTS = "public.imports_migration_imports";
@@ -120,14 +119,6 @@ describe.skipIf(!ADMIN_URL)("#2571 one heavy job on a real database", () => {
   );
   describeFiling(makeWorld, db);
 
-  const committed = async (client: pg.Client, step: Step) => {
-    await client.query("begin");
-    const answer = await step(client);
-    await client.query("commit");
-
-    return answer;
-  };
-
   const race = async (one: Step, other: Step) =>
     await inOrder({ first, second, watcher: db }, one, other);
 
@@ -140,19 +131,6 @@ describe.skipIf(!ADMIN_URL)("#2571 one heavy job on a real database", () => {
 
     return [early, late] as const;
   };
-
-  const confirm =
-    (member: Member, id: string, revision: number, plan = 1): Step =>
-    async (client) =>
-      await callAs(client, member, "confirm_data_import", {
-        p_tenant_id: member.tenant,
-        p_operation_id: randomUUID(),
-        p_import_id: id,
-        p_plan_revision: plan,
-        p_expected_revision: revision,
-        p_may_wait: true,
-        p_left_out_fields: [],
-      });
 
   const requestsOf = async (id: string) => {
     const { rows } = await db.query(
@@ -225,11 +203,6 @@ describe.skipIf(!ADMIN_URL)("#2571 one heavy job on a real database", () => {
     return { world, s, member, one, two, three };
   };
 
-  const service =
-    (name: string, args: JsonObject): Step =>
-    async (client) =>
-      await asServiceWithin(client, name, args);
-
   const lastRows = async (world: RealWorld, id: string): Promise<Step> => {
     const request = await requestOf(id);
 
@@ -263,52 +236,6 @@ describe.skipIf(!ADMIN_URL)("#2571 one heavy job on a real database", () => {
         })),
       ),
     );
-  };
-
-  const firstImporter =
-    (member: Member): Step =>
-    async (client) => {
-      await client.query("savepoint batch");
-
-      try {
-        return { data: await addBatch(client, member) };
-      } catch (error) {
-        await client.query("rollback to savepoint batch");
-
-        return { code: codeOf(error), message: "" };
-      }
-    };
-
-  const heldDecision = async (world: RealWorld) => {
-    const { id } = await finishedWithHeld(world);
-    const reviewer = world.assignmentOf(world.A);
-
-    const who = {
-      p_membership_id: reviewer.assignmentId,
-      p_actor_user_id: reviewer.userId,
-      p_import_id: id,
-      p_plan_revision: 1,
-    };
-
-    return {
-      open: service("bring_in_held_import_row", {
-        ...who,
-        p_operation_id: randomUUID(),
-        p_probe: false,
-        p_items: [
-          {
-            row_number: 3,
-            record_id: recordIdOf("Held3x"),
-            prior_request_id: null,
-            changes: [],
-            household_rows: 0,
-            may_replace: false,
-          },
-        ],
-      }),
-      stop: (request: string) =>
-        service("stop_held_review", { ...who, p_request_id: request }),
-    };
   };
 
   const turnOfTwo = async (count = 2) => {
@@ -767,29 +694,25 @@ describe.skipIf(!ADMIN_URL)("#2571 one heavy job on a real database", () => {
       },
     );
 
-    it.each([true, false])(
-      "the start of a waiting import and of the first importer: only the first one starts (import first: %s)",
-      async (importFirst) => {
-        const { world, member, two, start } = await turnOfTwo();
+    it("the first importer never starts in front of an import that waits", async () => {
+      const { world, member, two, start } = await turnOfTwo();
 
-        const [started, added] = await inTurn(
-          importFirst,
-          start,
-          firstImporter(member),
-        );
-
-        expect(started).toMatchObject({
-          data: { outcome: importFirst ? "started" : "other_import_running" },
-        });
-        expect("code" in added ? added.code : "").toBe(
-          importFirst ? "55000" : "",
-        );
-        await expect(runningIn(world.A)).resolves.toHaveLength(1);
-        await expect(storedImport(two.id)).resolves.toMatchObject({
-          status: importFirst ? "importing" : "waiting_to_start",
-        });
-      },
-    );
+      await expect(committed(db, firstImporter(member))).resolves.toMatchObject(
+        { code: "55000" },
+      );
+      await expect(storedImport(two.id)).resolves.toMatchObject({
+        status: "waiting_to_start",
+      });
+      await expect(
+        inTurn(true, start, firstImporter(member)),
+      ).resolves.toMatchObject([
+        { data: { outcome: "started" } },
+        { code: "55000" },
+      ]);
+      await expect(runningIn(world.A)).resolves.toMatchObject([
+        { import_id: two.id },
+      ]);
+    });
 
     it("two scans ask for a waiting import once", async () => {
       const { world, two } = await turnOfTwo();

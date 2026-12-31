@@ -468,8 +468,14 @@ const endedSchema = savedSchema.extend({
 
 export type EndWish = "cancel" | "stop";
 
-const waitsForSchema = z.object({
-  job: z.enum(["import", "first_importer", "older_import"]),
+export const waitsForSchema = z.object({
+  in_front: z.enum([
+    "import",
+    "import_reversal",
+    "review",
+    "first_importer",
+    "older_job",
+  ]),
   kind: z.enum(IMPORT_KINDS).nullable(),
   started_at: z.string().nullable(),
   started_by: z.string().nullable(),

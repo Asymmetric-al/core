@@ -154,7 +154,7 @@ import {
   stepWithoutEmail,
   STATUS_WORDS,
   WAITING_WORDS,
-  waitingAfter,
+  waitingFor,
   wasNotWritten,
   willNotBeWritten,
   WITHHELD_ROW_WORDS,
@@ -1763,18 +1763,7 @@ export function createImportQueries({
     }
 
     if (waitsFor !== null) {
-      const { kind: running, started_at: startedAt } = waitsFor;
-
-      return running === null || startedAt === null
-        ? WAITING_WORDS.afterAnother
-        : waitingAfter(
-            {
-              person: waitsFor.started_by,
-              kind: running,
-              startedAt: new Date(startedAt),
-            },
-            timeZone,
-          );
+      return waitingFor(waitsFor, timeZone);
     }
 
     const right =

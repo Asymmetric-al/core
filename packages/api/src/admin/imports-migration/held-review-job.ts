@@ -5,7 +5,7 @@ import { importProfiles } from "@asym/lib/import/profiles";
 import { NonRetriableError } from "inngest";
 import { z } from "zod";
 
-import { createActingPersonCarrier } from "./acting-person";
+import { createActingPersonCarrier, HEAVY_JOBS } from "./acting-person";
 import type { ActingWork, ImportJob, JobAuthority } from "./acting-person";
 import type { ActivationRegistry } from "./activation-registry";
 import type { AccessPorts, AccessSubject } from "./data-tools-access";
@@ -587,7 +587,7 @@ export function createHeldReviewJob({
     subjectType: "import_review",
     mismatchReason: carrier.mismatchReason,
     sendsWaiting: true,
-    waitingSubject: { type: "import" },
+    waitingSubject: HEAVY_JOBS,
     onGivenUp: async (ref, client, token) => {
       const failure = await giveUpHeldReview(client, ref, token);
 

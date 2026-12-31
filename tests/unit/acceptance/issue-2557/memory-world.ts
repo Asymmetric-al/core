@@ -1471,6 +1471,7 @@ export function memoryWorld(
     if (running !== undefined) {
       return {
         job: "import",
+        in_front: "import",
         kind: running.kind,
         started_at: running.started_at,
         started_by: GRACE,
@@ -1479,14 +1480,17 @@ export function memoryWorld(
 
     const none = { kind: null, started_at: null, started_by: null };
 
-    if (firstImporter.has(row.tenant_id)) {
-      return { job: "first_importer", ...none };
+    if (heldReviews.active(row.tenant_id)) {
+      return { job: "older_import", in_front: "review", ...none };
     }
 
-    return !heldReviews.active(row.tenant_id) &&
-      oldestWaiting(row.tenant_id)?.row.id === row.id
+    if (firstImporter.has(row.tenant_id)) {
+      return { job: "first_importer", in_front: "first_importer", ...none };
+    }
+
+    return oldestWaiting(row.tenant_id)?.row.id === row.id
       ? null
-      : { job: "older_import", ...none };
+      : { job: "older_import", in_front: "older_job", ...none };
   };
 
   const requestNext = async (
@@ -4628,6 +4632,7 @@ export function memoryWorld(
           started_by_name: names.get(entry.startedBy) ?? null,
           ...discardDates(entry),
           last_rename: lastRenameOf(entry),
+          waits_for: waitsFor(entry),
           created_at: "2026-11-04T03:42:00Z",
           row_count: entry.row.row_count,
           ...summaryOf(entry),
@@ -5301,7 +5306,7 @@ export function memoryWorld(
           ]),
       ),
     startFirstImporter: async (tenant) => {
-      if (heldReviews.active(tenant)) {
+      if (heldReviews.active(tenant) || oldestWaiting(tenant) !== undefined) {
         throw new Error("people_import_running");
       }
 

@@ -36,6 +36,12 @@ function ImportLink({ listed }: { listed: ListedImport }) {
   );
 }
 
+function Waiting({ reason }: { reason: ListedImport["waiting"] }) {
+  return reason ? (
+    <p className="mt-1 text-sm wrap-anywhere text-muted-foreground">{reason}</p>
+  ) : null;
+}
+
 function Outcomes({ outcomes }: Pick<ListedImport, "outcomes">) {
   if (outcomes.length === 0) {
     return LIST_WORDS.noOutcomes;
@@ -59,11 +65,14 @@ const DETAILS: readonly {
   {
     id: "status",
     label: LIST_WORDS.status,
-    show: ({ status, reversalLabel }) => (
-      <div className="flex flex-wrap gap-2">
-        <StatusBadge status={status} />
-        <ReversalBadge label={reversalLabel} />
-      </div>
+    show: ({ status, reversalLabel, waiting }) => (
+      <>
+        <div className="flex flex-wrap gap-2">
+          <StatusBadge status={status} />
+          <ReversalBadge label={reversalLabel} />
+        </div>
+        <Waiting reason={waiting} />
+      </>
     ),
   },
   {

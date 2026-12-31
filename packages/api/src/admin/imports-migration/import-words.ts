@@ -22,6 +22,7 @@ import type {
   Problem,
   ProblemCode,
   RowOutcome,
+  WaitsFor,
 } from "./import-records";
 import type { ReviewGroup, RowChoice } from "./plan-groups";
 
@@ -455,6 +456,8 @@ export const WAITING_WORDS = {
   noCorrection: `Nobody could correct the results of this import yet. When this is ready, we check this import once more. ${CHECKED_AGAIN}`,
   switchPause: `Imports are paused while your ministry moves to Asym. When imports go on again, we check this import once more. ${CHECKED_AGAIN}`,
   afterAnother: "Waiting to start, after another import.",
+  afterReversal: "Waiting to start, after an import reversal.",
+  afterReview: "Waiting for another job to finish.",
   rightsUnreadable: `We can't check right now if the person who confirmed this import still has permission. When we can, we check this import once more. ${CHECKED_AGAIN}`,
   soon: "This import starts by itself when its turn comes.",
 } as const;
@@ -1734,6 +1737,13 @@ export const accessEnds = (
 ): string =>
   `Your access to ${ACCESS_TO[key] ?? "start imports"} ends on ${momentIn(moment, zoneNamed(timeZone))}.`;
 
+const waitingBehind = (
+  work: string,
+  startedAt: Date,
+  timeZone: string,
+): string =>
+  `Waiting to start, after ${work} (started ${momentIn(startedAt, zoneNamed(timeZone))}).`;
+
 export const waitingAfter = (
   {
     person,
@@ -1746,7 +1756,37 @@ export const waitingAfter = (
   },
   timeZone: string,
 ): string =>
-  `Waiting to start, after ${person ?? "another person"}'s ${KIND_WORDS[kind]} (started ${momentIn(startedAt, zoneNamed(timeZone))}).`;
+  waitingBehind(
+    `${person ?? "another person"}'s ${KIND_WORDS[kind]}`,
+    startedAt,
+    timeZone,
+  );
+
+export function waitingFor(
+  {
+    in_front: inFront,
+    kind,
+    started_at: started,
+    started_by: person,
+  }: WaitsFor,
+  timeZone: string,
+): string {
+  const startedAt = started === null ? undefined : new Date(started);
+
+  if (inFront === "review") {
+    return WAITING_WORDS.afterReview;
+  }
+
+  if (inFront === "import_reversal") {
+    return person === null || startedAt === undefined
+      ? WAITING_WORDS.afterReversal
+      : waitingBehind(`${person}'s import reversal`, startedAt, timeZone);
+  }
+
+  return kind === null || startedAt === undefined
+    ? WAITING_WORDS.afterAnother
+    : waitingAfter({ person, kind, startedAt }, timeZone);
+}
 
 export const permissionLost = (
   person: string | null,
