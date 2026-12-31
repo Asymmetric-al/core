@@ -29,6 +29,7 @@ import { loadStripe } from "@stripe/stripe-js";
 import type { Stripe } from "@stripe/stripe-js";
 import {
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -55,10 +56,12 @@ import { SpokenTotal } from "./checkout-spoken-total";
 import {
   cardRateOf,
   feeCents,
+  feeChangeWords,
+  feeSettingFrom,
   offeredFeeFrom,
   withinBounds,
 } from "./checkout-card-fee";
-import type { OfferedFee } from "./checkout-card-fee";
+import type { FeeSetting, OfferedFee } from "./checkout-card-fee";
 import {
   FundTermsList,
   fundTermsFrom,
@@ -159,6 +162,7 @@ type Config =
       fundTerms: FundTerms[];
       reviewedRefusals?: ReadonlySet<string>;
       offeredFee: OfferedFee | null;
+      feeOff: boolean;
     };
 
 type ReadyConfig = Extract<Config, { state: "ready" }>;
@@ -206,6 +210,7 @@ type Outcome = {
   forGift?: string;
   otherGiftNotice?: CheckoutNotice;
   termsRefused?: boolean;
+  feeToo?: string | null;
 };
 
 type EarlierGift = {
@@ -306,16 +311,17 @@ const withUnconfirmed = (
 function termsNotice(
   terms: readonly FundTerms[],
   reading: RecipientReading,
+  feeToo: string | null,
   unconfirmed: CheckoutNotice | undefined,
 ): string {
   if (reading) {
     return withUnconfirmed(CHECKOUT_WORDS.termsRefused, unconfirmed);
   }
 
-  return withUnconfirmed(
-    terms.length > 0 ? CHECKOUT_WORDS.termsChanged : CHECKOUT_WORDS.termsGone,
-    unconfirmed,
-  );
+  const text =
+    terms.length > 0 ? CHECKOUT_WORDS.termsChanged : CHECKOUT_WORDS.termsGone;
+
+  return withUnconfirmed(feeToo ? `${text} ${feeToo}` : text, unconfirmed);
 }
 
 const feeOutcome = (
@@ -674,7 +680,7 @@ function readyConfigOf(
     needsLegalName: surface === "donor_account" && body.needsLegalName === true,
     nameStart: nameStartOf(body.nameStart, surface),
     fundTerms: fundTermsFrom(body.fundTerms),
-    offeredFee: offeredFeeFrom(body.cardFee),
+    ...feeSettingFrom(body.cardFee),
   };
 }
 
@@ -1142,8 +1148,10 @@ function GiveForm(props: {
   coverFees: boolean;
   anonymous: boolean;
   cardRateBps: number | null;
+  feeToo: string | null;
   onFeeChanged: (offered: OfferedFee | null) => void;
-  onFreshFee: (offered: OfferedFee | null) => void;
+  onFreshFee: (fresh: FeeSetting) => void;
+  onCanceled: (fresh?: FeeSetting) => string | null;
   mode: "guest" | "signed_in";
   sourceSiteId: string | null;
   signInHref: string | null;
@@ -1324,10 +1332,13 @@ function GiveForm(props: {
     payment: HeldPayment,
     stored: StoredPayment,
     replayed = false,
+    freshFee?: FeeSetting,
   ) => {
     const { key } = stored;
+    let feeToo: string | null = null;
 
     if (payment.status === "canceled") {
+      feeToo = props.onCanceled(freshFee);
       setEarlierSchedule(null);
       onEarlier(null);
       Promise.resolve(forgetGiftKey(safeStorage("local"), key)).catch(
@@ -1336,7 +1347,7 @@ function GiveForm(props: {
       forgetPayment(safeStorage("session"));
     }
 
-    setOutcome(outcomeOf(payment, stored, replayed));
+    setOutcome({ ...outcomeOf(payment, stored, replayed), feeToo });
   };
 
   const askAboutFee = (
@@ -1955,7 +1966,7 @@ function GiveForm(props: {
           return;
         }
 
-        let freshFee: OfferedFee | null | undefined;
+        let freshFee: FeeSetting | undefined;
 
         if (signedIn) {
           const answer = await mayStillGive(
@@ -2002,7 +2013,7 @@ function GiveForm(props: {
           }
 
           props.onFreshAnswer(answer);
-          freshFee = answer.offeredFee;
+          freshFee = answer;
         }
 
         const current = await readHeld(held, props.owner, gone).catch(
@@ -2020,11 +2031,7 @@ function GiveForm(props: {
         }
 
         if (paymentOver(current.status)) {
-          settle(current, held);
-
-          if (current.status === "canceled" && freshFee !== undefined) {
-            props.onFreshFee(freshFee);
-          }
+          settle(current, held, false, freshFee);
 
           return;
         }
@@ -2033,7 +2040,7 @@ function GiveForm(props: {
           forgetPayment(tab);
           pageGifts.release(key);
 
-          if (freshFee !== undefined) {
+          if (freshFee) {
             props.onFreshFee(freshFee);
           }
 
@@ -2571,8 +2578,11 @@ function GiveForm(props: {
     noticeText = termsNotice(
       props.fundTerms,
       props.recipientReading,
+      props.feeToo,
       shown.otherGiftNotice,
     );
+  } else if (shown?.feeToo) {
+    noticeText = `${shown.notice.text} ${shown.feeToo}`;
   }
 
   const guestOffer =
@@ -3395,6 +3405,34 @@ function CheckoutGift(
   const fee = coverFees ? cardFeeCents : 0;
   const total = cents + fee;
 
+  const shownFee = useRef({
+    cents,
+    fee,
+    earlier,
+    coversWith: cardFee.coversWith,
+  });
+
+  useLayoutEffect(() => {
+    shownFee.current = { cents, fee, earlier, coversWith: cardFee.coversWith };
+  });
+
+  const [feeToo, setFeeToo] = useState<string | null>(null);
+
+  const changeOfFee = (
+    { offeredFee, feeOff }: FeeSetting,
+    kept: EarlierGift | null,
+  ) => {
+    const before = shownFee.current;
+    let after = 0;
+
+    if (kept?.coverFees ?? before.coversWith(offeredFee)) {
+      after =
+        kept?.feeCents ?? feeCents(before.cents, offeredFee?.rateBps ?? null);
+    }
+
+    return feeChangeWords(before.fee, after, feeOff);
+  };
+
   const details = {
     target: link.target,
     amountCents: cents,
@@ -3683,6 +3721,7 @@ function CheckoutGift(
         }
 
         showNow(answer.config);
+        setFeeToo(changeOfFee(answer.config, shownFee.current.earlier));
         cardFee.renew(answer.config.offeredFee);
 
         return true;
@@ -3960,8 +3999,21 @@ function CheckoutGift(
               coverFees={coverFees}
               anonymous={anonymous}
               cardRateBps={cardRateBps}
+              feeToo={feeToo}
               onFeeChanged={cardFee.change}
-              onFreshFee={cardFee.renew}
+              onFreshFee={({ offeredFee }) => cardFee.renew(offeredFee)}
+              onCanceled={(read) => {
+                const words = changeOfFee(
+                  read ?? { offeredFee: offered, feeOff: false },
+                  null,
+                );
+
+                if (read) {
+                  cardFee.renew(read.offeredFee);
+                }
+
+                return words;
+              }}
               mode={mode}
               sourceSiteId={sourceSiteId}
               signInHref={props.accountLinks ? signInHref : null}
