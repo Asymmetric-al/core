@@ -197,7 +197,7 @@ describe.skipIf(!ADMIN_URL)(
         expect((await days(f)).slice(-4)).toEqual(
           Array.from({ length: 4 }, () => ({
             kind: "dispute_reinstatement",
-            cents: expect.any(Number),
+            cents: expect.any(Number) as unknown,
             at: day(9),
           })),
         );
@@ -492,7 +492,7 @@ describe.skipIf(!ADMIN_URL)(
           {
             summary: expect.stringContaining(
               "A lost dispute took this money, or part of it, from the gift.",
-            ),
+            ) as unknown,
           },
         ]);
       }));
