@@ -2,7 +2,11 @@ import { rpcArgs } from "@asym/database/types";
 import { z } from "zod";
 
 import { createDataToolsAccess } from "./data-tools-access";
-import type { ImportCaller, ImportCommandPorts } from "./import-commands";
+import type {
+  ImportCaller,
+  ImportCommandPorts,
+  ReviewCaller,
+} from "./import-commands";
 import { LISTED_KINDS } from "./import-list-answer";
 import type { ListAnswer, ListWanted } from "./import-list-answer";
 import {
@@ -17,6 +21,9 @@ import {
 import { createImportQueries } from "./import-queries";
 import { answered, discardFields, renameSchema } from "./import-records";
 import { STATUS_WORDS } from "./import-words";
+import { createReversalQueries } from "./reversal-queries";
+import type { ReversalQueryPorts } from "./reversal-queries";
+import { REVERSAL_WORDS } from "./reversal-words";
 import { refuse } from "./source-binding-ports";
 import type { Refused } from "./source-binding-ports";
 
@@ -86,13 +93,40 @@ const filtersOf = (
   })),
 });
 
-export function createImportsList(ports: ImportCommandPorts = {}) {
+type ListPorts = ImportCommandPorts & ReversalQueryPorts;
+
+export interface ListCaller extends ImportCaller {
+  readonly assignment?: ReviewCaller["assignment"] | undefined;
+}
+
+export function createImportsList(ports: ListPorts = {}) {
   const { decide } = createDataToolsAccess(ports.access);
   const queries = createImportQueries(ports);
+  const reversals = createReversalQueries(ports);
+
+  const preparedAmong = async (
+    { assignment, ...caller }: ListCaller,
+    imports: Listed["imports"],
+  ): Promise<ReadonlySet<string>> => {
+    if (assignment === undefined) {
+      return new Set();
+    }
+
+    try {
+      return await reversals.prepared(
+        { ...caller, assignment },
+        imports.flatMap(({ id, reversal_deadline: deadline }) =>
+          deadline === null ? [] : [id],
+        ),
+      );
+    } catch {
+      return new Set();
+    }
+  };
 
   return {
     async read(
-      caller: ImportCaller,
+      caller: ListCaller,
       wanted: ListWanted,
     ): Promise<ListAnswer | Refused> {
       const { subject, client } = caller;
@@ -139,13 +173,19 @@ export function createImportsList(ports: ImportCommandPorts = {}) {
       }
 
       const now = ports.access?.now() ?? new Date();
+      const prepared = await preparedAmong(caller, found.imports);
 
       return {
         any: found.any,
         total: found.total,
         page: found.page,
         pageSize: wanted.size,
-        imports: found.imports.map((row) => rowOf(row, found.time_zone, now)),
+        imports: found.imports.map((row) => ({
+          ...rowOf(row, found.time_zone, now),
+          ...(prepared.has(row.id) && {
+            reversalLabel: REVERSAL_WORDS.prepared,
+          }),
+        })),
         filters: filtersOf(found, wanted),
         offered: offered.map((each) => ({ ...each })),
       };

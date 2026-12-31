@@ -92,6 +92,7 @@ export const listAnswer = z.object({
       finishedAt: z.string().nullable().optional(),
       reversalDeadline: z.string().nullable(),
       reversalHint: z.string().nullable().optional(),
+      reversalLabel: z.string().optional(),
     }),
   ),
   filters: z.object({

@@ -88,6 +88,7 @@ describe("#2586 preparing an Import reversal", () => {
     ]);
     expect(reading(/\bopenImportReversal\b/)).toEqual([
       `${DOMAIN}reversal-commands.ts`,
+      `${DOMAIN}reversal-queries.ts`,
       "packages/api/src/identity/index.ts",
       "packages/api/src/identity/tenant-guard.ts",
     ]);
@@ -100,6 +101,7 @@ describe("#2586 preparing an Import reversal", () => {
       `${DOMAIN}reversal-commands.ts`,
       `${DOMAIN}reversal-families.ts`,
       `${DOMAIN}reversal-prepare-job.ts`,
+      `${DOMAIN}reversal-queries.ts`,
     ]);
   });
 });

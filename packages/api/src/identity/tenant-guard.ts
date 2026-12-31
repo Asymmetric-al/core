@@ -244,7 +244,8 @@ type ReviewArgs<
     | "read_import_people"
     | "read_import_reversals"
     | "read_import_review_records"
-    | "read_import_review_rows",
+    | "read_import_review_rows"
+    | "read_reversal_items",
 > = Omit<RpcArgs<Name>, "p_membership_id" | "p_actor_user_id">;
 
 export function openImportReview(
@@ -422,6 +423,15 @@ export function openImportReversal(
       return await database.rpc(
         "read_import_reversals",
         rpcArgs("read_import_reversals", { ...args, ...person }),
+      );
+    },
+
+    readItems: async (args: ReviewArgs<"read_reversal_items">) => {
+      const database: RpcClient = client ?? requireAdminClient();
+
+      return await database.rpc(
+        "read_reversal_items",
+        rpcArgs("read_reversal_items", { ...args, ...person }),
       );
     },
   };

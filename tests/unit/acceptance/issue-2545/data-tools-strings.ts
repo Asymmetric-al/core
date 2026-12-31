@@ -185,6 +185,28 @@ import {
 } from "../../../../packages/api/src/admin/imports-migration/outcome-codes";
 import { DATA_TOOLS_DESTINATION } from "../../../../packages/config/data-tools";
 import type { DataToolsString } from "./copy-rules";
+import {
+  RECORD_FAMILIES,
+  REVERSAL_REASONS,
+} from "../../../../packages/api/src/admin/imports-migration/reversal-families";
+import {
+  ALIAS_WORDS,
+  BECOMES_EMPTY,
+  BUCKET_WORDS,
+  CLOSED_CODES,
+  closedWords,
+  emptiesAgain,
+  familyWords,
+  happensWords,
+  itemsIn,
+  ownerLinkWords,
+  pageExpires,
+  reasonWords,
+  REVERSAL_ACTIONS,
+  REVERSAL_WORDS,
+  stepWords,
+  TARGET_WORDS,
+} from "../../../../packages/api/src/admin/imports-migration/reversal-words";
 
 const fileTooLarge = importFileTooLargeText({
   ok: false,
@@ -244,7 +266,42 @@ const changesSeen = [
   }),
 );
 
+const REVERSAL_STRINGS: readonly string[] = [
+  ...[REVERSAL_WORDS, BUCKET_WORDS, TARGET_WORDS].flatMap((words) =>
+    Object.values(words),
+  ),
+  ...Object.values(ALIAS_WORDS).flatMap(({ happens, reason }) => [
+    happens,
+    reason,
+  ]),
+  ...RECORD_FAMILIES.flatMap((family) => [
+    familyWords(family),
+    ownerLinkWords(family),
+  ]),
+  ...[...REVERSAL_REASONS].map(reasonWords),
+  ...REVERSAL_ACTIONS.map((action) => happensWords("now", action, false)),
+  BECOMES_EMPTY,
+  ...[1, 12, 1200].flatMap((count) => [emptiesAgain(count), itemsIn(count)]),
+  pageExpires("4 December 2026, 10:42 AM Indochina Time"),
+  ...CLOSED_CODES.flatMap((code) =>
+    [true, false].flatMap((mayPrepare) =>
+      [null, "4 December 2026, 10:42 AM Indochina Time"].flatMap((deadline) => {
+        const { happened, nextStep } = closedWords(code, {
+          mayPrepare,
+          deadline,
+        });
+
+        return [happened, nextStep];
+      }),
+    ),
+  ),
+  ...["prepare", "prepared", "abandoned", "expired"].flatMap(
+    (step) => stepWords(step) ?? [],
+  ),
+];
+
 export const DATA_TOOLS_STRINGS: readonly DataToolsString[] = [
+  ...REVERSAL_STRINGS.map((text) => ({ text })),
   ...Object.values(OUTCOMES).flatMap(({ reason, nextStep }) => [
     { text: reason },
     { text: nextStep },

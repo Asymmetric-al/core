@@ -1,0 +1,815 @@
+import { randomUUID } from "node:crypto";
+
+import { beforeEach, describe, expect, it } from "vitest";
+
+import {
+  excludedUnit,
+  STAY_CODES,
+} from "../../../../packages/api/src/admin/imports-migration/people-reversal";
+import {
+  FAMILY_REASONS,
+  RECORD_FAMILIES,
+  REVERSAL_BUCKETS,
+  REVERSAL_REASONS,
+} from "../../../../packages/api/src/admin/imports-migration/reversal-families";
+import { abandonCode } from "../../../../packages/api/src/admin/imports-migration/reversal-job-records";
+import {
+  CLOSED_CODES,
+  closedWords,
+  reasonWords,
+} from "../../../../packages/api/src/admin/imports-migration/reversal-words";
+import { routesWith, WORKING_OWNERS } from "./owners";
+import {
+  kept,
+  owned,
+  projectionWorld,
+  refusedAs,
+  restored,
+} from "./projection-world";
+import type { ItemFilters, ProjectionWorld, Stored } from "./projection-world";
+
+const HIDDEN = { sight: "hidden" } as const;
+
+const seen = (label: string) => ({ sight: "seen", label, now: [] }) as const;
+
+const many = (count: number, make: (record: string) => Stored) =>
+  Array.from({ length: count }, () => make(randomUUID()));
+
+const everyFamily = (person: string, item = randomUUID()): readonly Stored[] =>
+  RECORD_FAMILIES.flatMap((family) =>
+    REVERSAL_BUCKETS.flatMap((bucket) =>
+      FAMILY_REASONS[family][bucket].map((reason): Stored =>
+        family === "people" || family === "protections"
+          ? {
+              bucket,
+              family,
+              reason,
+              record: person,
+              target: family === "protections" ? "kept" : "field",
+              ...(bucket === "now" && { action: "restore" }),
+            }
+          : {
+              ...owned(family, reason, item, bucket),
+              ...(bucket === "now" && {
+                action: reason === "trash" ? "trash" : "private_revision",
+              }),
+            },
+      ),
+    ),
+  );
+
+describe("#2589 the summary of a prepared page", () => {
+  let w: ProjectionWorld;
+
+  beforeEach(() => {
+    w = projectionWorld();
+  });
+
+  it("puts everything in one of three groups that add up, with the nine families under them", async () => {
+    w.grant("imports.view");
+    w.prepared([
+      ...many(12, (id) => restored(id, { empties: true })),
+      ...many(3, (id) => restored(id)),
+      ...many(2, (id) => kept(id, "edited")),
+      ...many(1, (id) =>
+        kept(id, "never_removed", { family: "protections", target: "kept" }),
+      ),
+    ]);
+
+    const { counts, label, state } = await w.summary();
+
+    expect({ label, state }).toEqual({
+      label: "Reversal prepared",
+      state: "prepared",
+    });
+    expect(counts).toMatchObject({ total: 18, empties: 12 });
+    expect(counts?.groups.map((group) => [group.label, group.count])).toEqual([
+      ["Can be reversed now", 15],
+      ["Needs its owner's correction", 0],
+      ["Stays as it is", 3],
+    ]);
+    expect(
+      new Set(
+        counts?.groups.flatMap(({ families }) =>
+          families.map(({ family }) => family),
+        ),
+      ),
+    ).toEqual(new Set(RECORD_FAMILIES));
+    expect(
+      counts?.groups.map(({ families }) =>
+        families.flatMap(({ family, count }) =>
+          count === 0 ? [] : [[family, count]],
+        ),
+      ),
+    ).toEqual([
+      [["people", 15]],
+      [],
+      [
+        ["people", null],
+        ["protections", null],
+      ],
+    ]);
+  });
+
+  it("counts the same for a person who sees every record and for one who sees none", async () => {
+    w.grant("imports.view", "imports.prepare");
+    w.prepared([
+      ...many(4, (id) => restored(id)),
+      ...many(2, (id) => kept(id, "sent")),
+    ]);
+
+    w.answers.sight = () => seen("Ana");
+    const all = await w.summary();
+    const { rows } = await w.items();
+    w.answers.sight = () => HIDDEN;
+    const none = await w.summary();
+
+    expect(rows).toHaveLength(6);
+    await expect(w.items()).resolves.toMatchObject({ rows: [] });
+    expect(none.counts).toEqual(all.counts);
+  });
+
+  it("names dates in the time zone of the ministry", async () => {
+    w.grant("imports.view");
+    w.prepared();
+
+    await expect(w.summary()).resolves.toMatchObject({
+      expires: "5 March 2027, 4:00 PM Indochina Time",
+      deadline: "1 April 2027, 5:00 AM Indochina Time",
+      steps: [
+        {
+          label: "Started to prepare",
+          by: "You",
+          when: "4 March 2027, 3:00 PM Indochina Time",
+        },
+      ],
+    });
+  });
+
+  it("names nobody else who worked on it", async () => {
+    w.grant("imports.view");
+    const actor = randomUUID();
+    w.prepared([], {
+      prepared_by: actor,
+      steps: [
+        { step: "prepare", at: "2027-03-04T08:00:00Z", actor_id: actor },
+        { step: "prepared", at: "2027-03-04T08:01:00Z", actor_id: actor },
+      ],
+    });
+
+    const { steps } = await w.summary();
+
+    expect(steps.map(({ label, by }) => [label, by])).toEqual([
+      ["Started to prepare", "A colleague"],
+      ["Reversal prepared", null],
+    ]);
+    expect(w.said.join("")).not.toContain(actor);
+  });
+
+  it("offers Prepare reversal to a person who may reverse, with the revision to send", async () => {
+    w.grant("imports.reverse", "imports.view");
+
+    await expect(w.summary()).resolves.toMatchObject({
+      state: "none",
+      revision: 7,
+      offers: { prepare: true, items: false },
+    });
+  });
+
+  it.each<[string, (world: ProjectionWorld) => void]>([
+    [
+      "nobody may reverse",
+      (world) => {
+        world.grant("imports.view", "imports.prepare");
+      },
+    ],
+    [
+      "the switch is off",
+      (world) => {
+        world.grant("imports.view", "imports.reverse");
+        world.state.isOn = false;
+      },
+    ],
+    [
+      "the time to reverse is over",
+      (world) => {
+        world.grant("imports.view", "imports.reverse");
+        world.state.imported = { reversal_deadline: "2027-03-04T09:00:00Z" };
+      },
+    ],
+    [
+      "the import still saves rows",
+      (world) => {
+        world.grant("imports.view", "imports.reverse");
+        world.state.record = { status: "importing" };
+      },
+    ],
+    [
+      "nobody confirmed the import",
+      (world) => {
+        world.grant("imports.view", "imports.reverse");
+        world.state.record = { confirmed_at: null };
+      },
+    ],
+    [
+      "it isn't a People import",
+      (world) => {
+        world.grant("imports.view", "imports.reverse");
+        world.state.record = { kind: "gift_file" };
+      },
+    ],
+    [
+      "an attempt is already confirmed",
+      (world) => {
+        world.grant("imports.view", "imports.reverse");
+        world.prepared([], { state: "running" });
+      },
+    ],
+    [
+      "a prepared page is valid",
+      (world) => {
+        world.grant("imports.view", "imports.reverse");
+        world.prepared();
+      },
+    ],
+  ])("offers nothing while %s", async (_reason, change) => {
+    change(w);
+
+    await expect(w.summary()).resolves.toMatchObject({
+      offers: { prepare: false },
+    });
+  });
+
+  it("offers nothing as long as the correction of people isn't connected", async () => {
+    const live = projectionWorld({ hasPeople: false });
+    live.grant("imports.view", "imports.reverse");
+
+    await expect(live.summary()).resolves.toMatchObject({
+      offers: { prepare: false },
+    });
+  });
+
+  it.each(CLOSED_CODES)(
+    "says in words why a page with %s is closed, with one next step",
+    async (code) => {
+      w.grant("imports.view", "imports.reverse");
+      const isAbandoned = !["expired", "window_closed"].includes(code);
+      w.prepared(
+        [restored(randomUUID())],
+        isAbandoned
+          ? { state: "preparing", abandon_code: code, counts: null }
+          : { state: "prepared", closed: code, counts: null },
+      );
+
+      const { state, label, counts, problem, expires } = await w.summary();
+
+      expect({ state, label, counts, expires }).toEqual({
+        state: "closed",
+        label: null,
+        counts: null,
+        expires: null,
+      });
+      expect(problem?.happened).toMatch(/\.$/);
+      expect(problem?.nextStep).toMatch(/\.$/);
+    },
+  );
+
+  it("shows the past date and no action when the time is over", async () => {
+    w.grant("imports.view", "imports.reverse");
+    w.permissions.moveClockTo(new Date("2027-04-02T00:00:00Z"));
+    w.prepared([restored(randomUUID())], {
+      state: "expired",
+      closed: "expired",
+      counts: null,
+    });
+
+    await expect(w.summary()).resolves.toMatchObject({
+      state: "closed",
+      problem: {
+        happened:
+          "This import could be reversed until 1 April 2027, 5:00 AM Indochina Time.",
+        nextStep: "To correct these people, import a corrected file.",
+      },
+      offers: { prepare: false, items: false },
+    });
+  });
+
+  it("shows a person with Reverse alone only this summary, and reads nothing else of the import", async () => {
+    w.grant("imports.reverse");
+    w.prepared([restored(randomUUID())]);
+
+    await expect(w.summary()).resolves.toMatchObject({
+      state: "prepared",
+      revision: null,
+      counts: { total: 1 },
+    });
+    expect(w.calls.map(({ name }) => name)).toEqual(["read_import_reversals"]);
+  });
+
+  it("refuses a person without a right, before it reads anything", async () => {
+    w.grant("imports.run");
+
+    await expect(refusedAs(w.summary())).resolves.toBe("access_refused");
+    await expect(refusedAs(w.items())).resolves.toBe("access_refused");
+    expect(w.calls).toEqual([]);
+  });
+
+  it("shows the counts to a person who follows along, and no items", async () => {
+    w.grant("imports.view");
+    w.prepared([restored(randomUUID())]);
+
+    await expect(w.summary()).resolves.toMatchObject({
+      counts: { total: 1 },
+      offers: { prepare: false, items: false },
+    });
+    await expect(refusedAs(w.items())).resolves.toBe("access_refused");
+  });
+
+  it("asks for another try while rights can't be read", async () => {
+    w.grant("imports.view");
+    w.permissions.setState("unavailable");
+
+    await expect(refusedAs(w.summary())).resolves.toBe(
+      "temporarily_unavailable",
+    );
+    await expect(refusedAs(w.items())).resolves.toBe("temporarily_unavailable");
+  });
+
+  it("answers an unknown import and one of another ministry the same way", async () => {
+    w.grant("imports.view", "imports.reverse");
+    w.state.answers.set("read_import_reversals", { outcome: "not_found" });
+    w.state.answers.set("read_data_import", { outcome: "not_found" });
+    w.state.answers.set("read_reversal_items", { outcome: "not_found" });
+
+    await expect(refusedAs(w.summary())).resolves.toBe("import_not_found");
+    await expect(refusedAs(w.summary("none"))).resolves.toBe(
+      "import_not_found",
+    );
+    await expect(refusedAs(w.items())).resolves.toBe("import_not_found");
+    w.state.hidden = true;
+    await expect(refusedAs(w.items())).resolves.toBe("import_not_found");
+  });
+
+  it("shows nothing of an answer that carries another ministry", async () => {
+    w.grant("imports.view", "imports.reverse");
+    w.state.record = { tenant_id: randomUUID() };
+
+    await expect(refusedAs(w.summary())).resolves.toBe("unexpected_failure");
+  });
+});
+
+describe("#2589 the itemised results", () => {
+  let w: ProjectionWorld;
+
+  beforeEach(() => {
+    w = projectionWorld();
+    w.grant("imports.prepare");
+    w.answers.sight = () => seen("Ana Field");
+  });
+
+  it("shows each item once, with its group and one plain reason", async () => {
+    const items = everyFamily(randomUUID());
+    w.prepared(items);
+
+    const { rows, nextAfterRow } = await w.items();
+
+    expect(nextAfterRow).toBeNull();
+    expect(rows.map(({ bucket, reason }) => [bucket, reason])).toEqual(
+      items.map(({ bucket, reason }) => [bucket, reasonWords(reason)]),
+    );
+    expect(rows.every(({ tryAgain }) => !tryAgain)).toBe(true);
+  });
+
+  it("says what changed, for whom, and what happens", async () => {
+    const id = randomUUID();
+    w.prepared([
+      restored(id),
+      restored(id, { empties: true, field: "email" }),
+      restored(id, { field: "not_a_field_you_know" }),
+      kept(id, "later_import"),
+    ]);
+
+    const { rows } = await w.items();
+
+    expect(
+      rows.map(({ record, change, happens, reason }) => [
+        record,
+        change,
+        happens,
+        reason,
+      ]),
+    ).toEqual([
+      [
+        "Ana Field",
+        "Last name",
+        "Goes back to what it was before the import",
+        "Nobody changed this after the import.",
+      ],
+      [
+        "Ana Field",
+        "Email",
+        "Becomes empty again",
+        "Nobody changed this after the import.",
+      ],
+      [
+        "Ana Field",
+        "A field",
+        "Goes back to what it was before the import",
+        "Nobody changed this after the import.",
+      ],
+      [
+        "Ana Field",
+        "Last name",
+        "Stays as it is",
+        "A later import changed this field.",
+      ],
+    ]);
+    expect(w.said.join("")).not.toContain("not_a_field_you_know");
+  });
+
+  it("finds 50 visible items behind 1,000 hidden ones and pages on from there", async () => {
+    const visible = many(51, (id) => restored(id));
+    const shown = new Set(visible.map(({ record }) => record));
+    w.answers.sight = (id) => (shown.has(id) ? seen(id.slice(0, 8)) : HIDDEN);
+    w.prepared([...many(1000, (id) => restored(id)), ...visible]);
+
+    const first = await w.items();
+    const second = await w.items({ after: first.nextAfterRow ?? "" });
+
+    expect([...first.rows, ...second.rows].map(({ record }) => record)).toEqual(
+      visible.map(({ record }) => record?.slice(0, 8)),
+    );
+    expect(first.rows).toHaveLength(50);
+    expect(second.nextAfterRow).toBeNull();
+  });
+
+  it("offers no next page when only hidden items follow", async () => {
+    const visible = many(50, (id) => restored(id));
+    const shown = new Set(visible.map(({ record }) => record));
+    w.answers.sight = (id) => (shown.has(id) ? seen("Ana") : HIDDEN);
+    w.prepared([...visible, ...many(300, (id) => restored(id))]);
+
+    const page = await w.items();
+
+    expect(page.rows).toHaveLength(50);
+    expect(page.nextAfterRow).toBeNull();
+  });
+
+  it("says nothing about a hidden or restricted record", async () => {
+    const hidden = randomUUID();
+    const restrictedId = randomUUID();
+    w.answers.sight = (id) =>
+      id === hidden ? HIDDEN : { ...seen("Restricted Rita"), restricted: true };
+    w.prepared([
+      restored(hidden),
+      kept(restrictedId, "gift"),
+      restored(restrictedId),
+    ]);
+
+    await expect(w.items()).resolves.toEqual({ rows: [], nextAfterRow: null });
+    expect(w.said.join("")).not.toMatch(/Rita|gift/);
+  });
+
+  it("shows a restricted person only by the permitted alias, with nothing that gives them away", async () => {
+    const id = randomUUID();
+    const item = randomUUID();
+    w.answers.sight = () => ({ sight: "alias", alias: "Person 7" });
+    w.prepared([
+      kept(id, "gift", { target: "person", item }),
+      restored(id, { empties: true }),
+      kept(id, "never_removed", { family: "protections", target: "kept" }),
+    ]);
+
+    const { rows } = await w.items();
+    const [text] = w.said;
+
+    expect(rows.map(({ record }) => record)).toEqual([
+      "Person 7",
+      "Person 7",
+      "Person 7",
+    ]);
+    expect(rows[0]).toEqual({
+      ...rows[2],
+      record: "Person 7",
+    });
+    expect(rows.every(({ link }) => link === null)).toBe(true);
+    expect(text).not.toMatch(/gift|opt-out|empty|Last name/i);
+    expect(text).not.toContain(id);
+    expect(text).not.toContain(item);
+  });
+
+  it.each<ItemFilters>([
+    { reason: "gift" },
+    { family: "people" },
+    { reason: "never_removed" },
+    { family: "protections" },
+  ])(
+    "doesn't let %o tell what happened to a restricted person",
+    async (filter) => {
+      const id = randomUUID();
+      w.answers.sight = () => ({ sight: "alias", alias: "Person 7" });
+      w.prepared([
+        kept(id, "gift"),
+        kept(id, "never_removed", { family: "protections", target: "kept" }),
+      ]);
+
+      await expect(w.items(filter)).resolves.toMatchObject({ rows: [] });
+    },
+  );
+
+  it.each([
+    ["link", "parent"],
+    ["household", "item"],
+  ] as const)(
+    "leaves out a %s when the viewer can't see one of its two ends",
+    async (target, end) => {
+      const person = randomUUID();
+      const other = randomUUID();
+
+      const item = restored(person, {
+        action: "remove",
+        reason: "unused",
+        target,
+        item: randomUUID(),
+        [end]: other,
+      });
+
+      w.prepared([item]);
+      await expect(w.items()).resolves.toMatchObject({
+        rows: [{ record: "Ana Field" }],
+      });
+
+      for (const gone of [person, other]) {
+        w.answers.sight = (id) => (id === gone ? HIDDEN : seen("Ana Field"));
+
+        await expect(w.items()).resolves.toMatchObject({ rows: [] });
+      }
+
+      w.answers.sight = (id) =>
+        id === person ? { sight: "alias", alias: "Person 7" } : seen("Home");
+      await expect(w.items()).resolves.toMatchObject({ rows: [] });
+    },
+  );
+
+  it("sends no item while values are hidden, and all of them after", async () => {
+    w.prepared(many(3, (id) => restored(id)));
+
+    await expect(w.items()).resolves.toMatchObject({ rows: { length: 3 } });
+    w.state.hidden = true;
+    await expect(w.items()).resolves.toEqual({
+      valuesHidden: true,
+      rows: [],
+      nextAfterRow: null,
+    });
+    expect(w.said.at(-1)).not.toContain("Ana");
+    w.state.hidden = false;
+    await expect(w.items()).resolves.toMatchObject({ rows: { length: 3 } });
+  });
+
+  it("filters on the server and binds the next page to the filters, the version and the person", async () => {
+    w.prepared([
+      ...many(60, (id) => restored(id)),
+      ...many(5, (id) => kept(id, "sent")),
+    ]);
+
+    await expect(w.items({ reason: "sent" })).resolves.toMatchObject({
+      rows: { length: 5 },
+    });
+
+    const { nextAfterRow } = await w.items({ bucket: "now" });
+    const after = nextAfterRow ?? "";
+
+    await expect(w.items({ bucket: "now", after })).resolves.toMatchObject({
+      rows: { length: 10 },
+    });
+    await expect(refusedAs(w.items({ after }))).resolves.toBe(
+      "changed_elsewhere",
+    );
+    await expect(refusedAs(w.items({ bucket: "stays", after }))).resolves.toBe(
+      "changed_elsewhere",
+    );
+    await expect(
+      refusedAs(w.items({ bucket: "now", version: "3", after })),
+    ).resolves.toBe("changed_elsewhere");
+  });
+
+  it("starts again when the page was prepared again", async () => {
+    w.prepared(many(60, (id) => restored(id)));
+    const { nextAfterRow } = await w.items();
+    w.prepared(
+      many(60, (id) => restored(id)),
+      {},
+      3,
+    );
+
+    await expect(
+      refusedAs(w.items({ version: "2", after: nextAfterRow ?? "" })),
+    ).resolves.toBe("changed_elsewhere");
+  });
+
+  it.each<ItemFilters>([
+    { bucket: "ready" },
+    { family: "households" },
+    { reason: "x" },
+    { version: "0" },
+    { reversalId: "x" },
+    { other: "1" },
+  ])("refuses %o", async (query) => {
+    w.prepared(many(1, (id) => restored(id)));
+
+    await expect(refusedAs(w.items(query))).resolves.toBe("request_refused");
+  });
+});
+
+describe("#2589 an item that its owner corrects", () => {
+  const item = randomUUID();
+  const batch = owned("gift_batches", "batch", item);
+
+  const itemsWith = async (
+    owners: Parameters<typeof routesWith>[0],
+    items: readonly Stored[] = [batch],
+  ) => {
+    const w = projectionWorld({ routes: routesWith(owners) });
+    w.grant("imports.prepare");
+    w.prepared(items);
+    const { rows } = await w.items();
+
+    return { rows, text: w.said.join("") };
+  };
+
+  it("leads straight to the tool of its owner", async () => {
+    const { rows } = await itemsWith({});
+
+    expect(rows).toEqual([
+      {
+        bucket: "owner",
+        record: null,
+        change: "Gifts",
+        happens: "Needs its owner's correction",
+        reason: "These gifts are corrected in Contributions.",
+        link: {
+          label: "Open in Contributions",
+          path: `/contributions/batches/${item}`,
+        },
+        tryAgain: false,
+      },
+    ]);
+  });
+
+  it("asks each owner of notes, files and other records, and takes the one that knows it", async () => {
+    const hidden = {
+      ...WORKING_OWNERS.notes,
+      linksTo: async (
+        ...[, ids]: Parameters<typeof WORKING_OWNERS.notes.linksTo>
+      ) => await Promise.resolve(ids.map(() => HIDDEN)),
+    };
+
+    const { rows } = await itemsWith(
+      {
+        notes: hidden,
+        interactions: hidden,
+        applications: hidden,
+        care: hidden,
+      },
+      [owned("records", "correction_run", item)],
+    );
+
+    expect(rows[0]?.link?.path).toBe(`/files/${item}`);
+  });
+
+  it.each([
+    ["isn't connected", undefined],
+    [
+      "doesn't answer",
+      {
+        ...WORKING_OWNERS.gift_batches,
+        linksTo: async () => await Promise.reject(new Error("no answer")),
+      },
+    ],
+    [
+      "leads out of Asym",
+      {
+        ...WORKING_OWNERS.gift_batches,
+        linksTo: async () =>
+          await Promise.resolve([
+            { sight: "seen" as const, path: "//elsewhere.example" },
+          ]),
+      },
+    ],
+    [
+      "answers for another number of items",
+      {
+        ...WORKING_OWNERS.gift_batches,
+        linksTo: async () => await Promise.resolve([]),
+      },
+    ],
+  ])("says Try again while its owner %s", async (_reason, connection) => {
+    const { rows, text } = await itemsWith({ gift_batches: connection });
+
+    expect(rows).toMatchObject([{ link: null, tryAgain: true }]);
+    expect(text).not.toContain(item);
+  });
+
+  it("leaves out what its owner doesn't show this person", async () => {
+    const { rows, text } = await itemsWith({
+      gift_batches: {
+        ...WORKING_OWNERS.gift_batches,
+        linksTo: async () => await Promise.resolve([HIDDEN]),
+      },
+    });
+
+    expect(rows).toEqual([]);
+    expect(text).not.toContain(item);
+  });
+
+  it("leaves out website content that nobody can check", async () => {
+    const { rows } = await itemsWith({ website: undefined }, [
+      { ...owned("website", "trash", item, "now"), action: "trash" },
+      owned("website", "edited", item, "stays"),
+    ]);
+
+    expect(rows).toEqual([]);
+  });
+});
+
+describe("#2586 the label Reversal prepared in the list of imports", () => {
+  let w: ProjectionWorld;
+
+  const labels = async () =>
+    (await w.list()).map(({ reversalLabel }) => reversalLabel);
+
+  const readings = () =>
+    w.calls.filter(({ name }) => name === "read_import_reversals");
+
+  beforeEach(() => {
+    w = projectionWorld();
+    w.grant("imports.view");
+    w.state.list = [w.importId, randomUUID()];
+  });
+
+  it("stands beside an import with a valid page, after one reading for the whole list", async () => {
+    w.prepared();
+
+    await expect(labels()).resolves.toEqual(["Reversal prepared", undefined]);
+    expect(readings().map(({ args }) => args.p_import_ids)).toEqual([
+      w.state.list,
+    ]);
+  });
+
+  it.each([
+    { closed: "expired" },
+    { closed: "superseded" },
+    { state: "expired", closed: "expired" },
+    { state: "preparing" },
+    { state: "running" },
+  ])("isn't there with %o", async (changes) => {
+    w.prepared([], changes);
+
+    await expect(labels()).resolves.toEqual([undefined, undefined]);
+  });
+
+  it("leaves the list as it is when the label can't be read", async () => {
+    w.prepared();
+    w.state.failing = "read_import_reversals";
+
+    await expect(labels()).resolves.toEqual([undefined, undefined]);
+  });
+
+  it("asks nothing as long as the correction of people isn't connected", async () => {
+    w = projectionWorld({ hasPeople: false });
+    w.grant("imports.view");
+    w.state.list = [w.importId];
+    w.prepared();
+
+    await expect(labels()).resolves.toEqual([undefined]);
+    expect(readings()).toEqual([]);
+  });
+});
+
+describe("#2589 words", () => {
+  it("has another plain sentence for each reason", () => {
+    const words = [...REVERSAL_REASONS].map(reasonWords);
+
+    expect(new Set(words).size).toBe(words.length);
+    expect(words.filter((text) => !/^[A-Z].*\.$/.test(text))).toEqual([]);
+  });
+
+  it("covers each code that People, the job and the website plan can give", () => {
+    expect(
+      [
+        ...STAY_CODES,
+        ...excludedUnit.shape.code.options,
+        ...REVERSAL_BUCKETS.flatMap((bucket) => FAMILY_REASONS.website[bucket]),
+      ].filter((code) => !REVERSAL_REASONS.has(code)),
+    ).toEqual([]);
+    expect(CLOSED_CODES).toEqual(expect.arrayContaining(abandonCode.options));
+  });
+
+  it.each(CLOSED_CODES)("tells everybody one next step after %s", (code) => {
+    for (const mayPrepare of [true, false]) {
+      const { nextStep } = closedWords(code, { mayPrepare, deadline: null });
+
+      expect(nextStep.match(/[.!?]/g)).toHaveLength(1);
+    }
+  });
+});

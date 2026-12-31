@@ -17,7 +17,16 @@ export const list = withImportsOperation(
     const wanted = wantedIn(request.nextUrl.searchParams);
 
     const answer = await createImportsList(ports).read(
-      { subject, client: sessionClient },
+      {
+        subject,
+        client: sessionClient,
+        assignment: auth.assignment
+          ? {
+              assignmentId: auth.assignment.assignmentId,
+              userId: auth.userId,
+            }
+          : undefined,
+      },
       wanted,
     );
 

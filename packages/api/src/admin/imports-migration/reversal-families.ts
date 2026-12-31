@@ -145,7 +145,7 @@ export function createFamilyRoutes(connected: CorrectionOwners): FamilyRoutes {
   const rows = {
     people: {
       path: "command",
-      owners: new Map([["people", connected.people]]),
+      owners: new Map([["people", connected.people] as const]),
     },
     gift_batches: linkedTo("gift_batches"),
     website: {
