@@ -839,9 +839,9 @@ async function expectNothingCut(notice: Locator) {
 async function openPostedAmount(
   page: Page,
   mode: (typeof readingModes)[number],
-  access: "direct" | "request",
+  access: "direct" | "request" | "decide",
 ) {
-  const requestOnly = access === "request";
+  const requestOnly = access !== "direct";
   const { width, theme } = mode;
   await page.setViewportSize({ width, height: 844 });
   await page.emulateMedia({ colorScheme: theme });
@@ -895,7 +895,20 @@ async function openPostedAmount(
           directActions: requestOnly ? [] : ["amount_correction"],
           revision: 2,
           lines: [],
-          requests: [],
+          requests:
+            access === "decide"
+              ? [
+                  {
+                    id: "8f0d6c1e-6a0b-4c1d-9a53-2f7f0c2b7e11",
+                    status: "pending",
+                    action: "amount_correction",
+                    proposal: { amountCents: 11_400 },
+                    reason: "Bank statement",
+                    decisionReason: null,
+                    canDecide: true,
+                  },
+                ]
+              : [],
         },
       });
 
@@ -927,7 +940,12 @@ async function openPostedAmount(
   const panel = page.getByRole("region", { name: "Posted gift requests" });
   const amount = panel.getByLabel("Amount (USD)");
 
-  await expect(amount).toBeVisible();
+  const ready =
+    access === "decide"
+      ? panel.getByRole("button", { name: "Approve request" })
+      : amount;
+
+  await expect(ready).toBeVisible();
   await waitForOverlayOpen(page.getByRole("dialog").last());
 
   return { commands, panel, amount };
@@ -982,6 +1000,34 @@ for (const theme of ["light", "dark"] as const) {
     );
     await expectGiftSheetFits(page);
     expect(commands).toEqual([]);
+  });
+}
+
+for (const theme of ["light", "dark"] as const) {
+  test(`an approver can read and press both decisions at 200% (${theme})`, async ({
+    page,
+  }) => {
+    const { panel } = await openPostedAmount(
+      page,
+      { width: 320, text: "200%", theme, name: "320px-text-200" },
+      "decide",
+    );
+
+    const approve = panel.getByRole("button", { name: "Approve request" });
+    const refuse = panel.getByRole("button", { name: "Refuse request" });
+
+    await expect(panel.getByRole("note")).toContainText(
+      "What the donor will see if you approve",
+    );
+    await expectNothingCut(approve);
+    await expectNothingCut(refuse);
+    await expectGiftSheetFits(page);
+    await panel.getByLabel("Decision reason").fill("Matches the statement");
+    await panel
+      .getByRole("checkbox", { name: "Confirm this decision" })
+      .click();
+    await expect(approve).toBeEnabled();
+    await expect(refuse).toBeEnabled();
   });
 }
 

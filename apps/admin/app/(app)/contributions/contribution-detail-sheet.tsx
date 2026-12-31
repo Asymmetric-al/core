@@ -392,8 +392,8 @@ function ContributionDetailSheetFrame({
       >
         <div className="@container/gift-sheet flex min-h-0 flex-1 flex-col text-left">
           <div className="flex min-h-14 shrink-0 items-center justify-between gap-3 border-b px-4 @max-2xs/gift-sheet:gap-1 @max-2xs/gift-sheet:px-2 sm:px-6">
-            <SheetTitle className="text-base wrap-anywhere">
-              Contribution details
+            <SheetTitle className="text-base">
+              <span className="wrap-anywhere">Contribution details</span>
             </SheetTitle>
             <SheetDescription className="sr-only">
               Contribution details for {donorDisplayName}, including donor,

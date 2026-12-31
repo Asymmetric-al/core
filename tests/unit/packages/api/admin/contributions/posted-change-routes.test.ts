@@ -650,7 +650,6 @@ test.each([
     rpc.mockResolvedValue({
       data: {
         ...answer,
-        waitingCents: 0,
         feeCoverCents: 100,
         lines: {
           from: [line("a", 600), line("b", 400, true)],
@@ -664,7 +663,6 @@ test.each([
     expect(reply.status).toBe(200);
     await expect(reply.json()).resolves.toEqual({
       ...answer,
-      waitingCents: 0,
       shown: {
         from: {
           label: "2 purposes",
