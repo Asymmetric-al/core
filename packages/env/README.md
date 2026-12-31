@@ -70,6 +70,9 @@ key rotates: credentials are read with it and never written with it.
 
 When the owner opens program connections, set `AGENT_CONNECTIONS_ISSUER`
 on the donor server to the admin app’s origin in the same environment.
+A wrong value never stops a build or a start: the address for programs just
+stays closed (404) until the value is exactly that origin, without a slash at
+the end.
 Keep `AGENT_CONNECTIONS_ENABLED` off on both projects until then.
 
 A boolean setting takes `true` or `false`, and an empty value reads as unset

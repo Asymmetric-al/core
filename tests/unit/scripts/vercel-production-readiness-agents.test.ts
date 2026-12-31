@@ -43,10 +43,18 @@ describe("AL-2898: the sign-in address for programs in production", () => {
     "https://donor.asymmetric.al",
     "https://development-admin.asymmetric.al",
     "https://admin.asymmetric.al/sign-in",
+    "https://admin.asymmetric.al/",
+    " https://admin.asymmetric.al",
+    "https://Admin.asymmetric.al",
+    "http://admin.asymmetric.al",
     "https://admin.example.test",
   ])("rejects %s as the production issuer", (address) => {
     const { invalidEnv } = inspect("donor", { ...enabled, [issuer]: address });
-    expect(invalidEnv).toContainEqual(expect.objectContaining({ key: issuer }));
+    expect(invalidEnv).toContainEqual({
+      key: issuer,
+      reason:
+        "must be exactly https://admin.asymmetric.al, with no slash or space at the end",
+    });
   });
 
   it("accepts the production admin origin", () => {

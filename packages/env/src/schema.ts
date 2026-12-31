@@ -176,13 +176,7 @@ export const env = createEnv({
     RECEIPT_FILE_RENDERING_ENABLED: optionalBoolean,
     SETTLEMENT_EVIDENCE_ENABLED: optionalBoolean,
     AGENT_CONNECTIONS_ENABLED: optionalBoolean,
-    AGENT_CONNECTIONS_ISSUER: z
-      .string()
-      .refine(
-        (value) => canonicalUpstreamOrigin(value) !== null,
-        "AGENT_CONNECTIONS_ISSUER must be a canonical HTTPS origin or a loopback HTTP origin.",
-      )
-      .optional(),
+    AGENT_CONNECTIONS_ISSUER: z.string().optional(),
     UNSCANNED_FILE_UPLOADS_ENABLED: optionalBoolean,
     CRM_DUPLICATE_SCAN_ENABLED: optionalBoolean,
     // Required in protected deployments: a keyless deploy would store and

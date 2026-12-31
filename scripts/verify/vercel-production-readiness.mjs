@@ -557,7 +557,7 @@ export function summarizeProjectReadiness({
     requirements.push(
       required(
         "AGENT_CONNECTIONS_ISSUER",
-        "must be the production admin origin",
+        `must be exactly ${ADMIN_PRODUCTION_ORIGIN}, with no slash or space at the end`,
         (value) => value === ADMIN_PRODUCTION_ORIGIN,
       ),
     );

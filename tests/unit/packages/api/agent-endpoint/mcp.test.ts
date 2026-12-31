@@ -146,6 +146,29 @@ describe("AL-2898: the endpoint for agents", () => {
         "the issuer includes a path",
         { AGENT_CONNECTIONS_ISSUER: "https://admin.asymmetric.al/login" },
       ],
+      [
+        "the issuer ends in a slash",
+        { AGENT_CONNECTIONS_ISSUER: "https://admin.asymmetric.al/" },
+      ],
+      [
+        "the issuer has a space around it",
+        { AGENT_CONNECTIONS_ISSUER: " https://admin.asymmetric.al" },
+      ],
+      [
+        "the issuer has a capital letter",
+        { AGENT_CONNECTIONS_ISSUER: "https://Admin.asymmetric.al" },
+      ],
+      [
+        "the issuer has no https",
+        { AGENT_CONNECTIONS_ISSUER: "http://admin.asymmetric.al" },
+      ],
+      [
+        "the issuer is this computer in production",
+        {
+          AGENT_CONNECTIONS_ISSUER: "http://localhost:3030",
+          NODE_ENV: "production",
+        },
+      ],
       ["Core serves under paths", { CORE_SERVE_UNDER_PATHS: "1" }],
     ])("is nowhere while %s", async (_when, settings) => {
       for (const [name, value] of Object.entries(settings)) {
