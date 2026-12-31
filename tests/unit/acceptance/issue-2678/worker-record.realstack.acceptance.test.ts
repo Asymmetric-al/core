@@ -544,7 +544,7 @@ describe.skipIf(!ADMIN_URL)(
       }
     });
 
-    it("Q6 (D-18, AL-2678 r5b: the fill trigger is dropped and party_id is NOT NULL; service_role names party_id through public.donor_party_for_insert, a postgres-owned definer): the service key may not write a Party's level, its source, the alias or do-not-publish, by INSERT or UPDATE; it inserts the other columns and updates the display name; a donor row inserted under the service key still gets its Party through the Party writer", async () => {
+    it("Q6 (D-18, AL-2678 r5b: the fill trigger is dropped and party_id is NOT NULL; D-18, AL-2261: service_role EXECUTE on public.donor_party_for_insert is revoked so only postgres and tenant_guard call the Party writer): the service key may not write a Party's level, its source, the alias or do-not-publish, by INSERT or UPDATE; it inserts the other columns and updates the display name; a donor row inserted under tenant_guard still gets its Party through the Party writer while direct service_role calls to the Party writer are refused", async () => {
       const asService = async (sql: string, params: unknown[] = []) => {
         await db.query("savepoint q6");
 
@@ -614,22 +614,33 @@ describe.skipIf(!ADMIN_URL)(
           [id.pK],
         ),
       ).resolves.toMatchObject({ code: null });
-      const donorId = randomUUID();
+      await expect(
+        asService(
+          "select public.donor_party_for_insert($1, null, 'Q6 donor', $2)",
+          [id.TA, `q6-${randomUUID()}@example.test`],
+        ),
+      ).resolves.toMatchObject({ code: "42501" });
+
+      const donorEmail = `q6-${randomUUID()}@example.test`;
       await db.query("savepoint q6donor");
 
       try {
-        await db.query("grant insert on table public.donors to service_role");
-        await db.query("set local role service_role");
-        await db.query(
-          "insert into public.donors (id, tenant_id, party_id, name, email) values ($1, $2, public.donor_party_for_insert($2, null, 'Q6 donor', $3), 'Q6 donor', $3)",
-          [donorId, id.TA, `q6-${donorId}@example.test`],
+        await db.query("set local role tenant_guard");
+        await db.query("select tenant_guard.enter($1)", [id.TA]);
+
+        const created = await db.query(
+          "select public.donor_party_for_insert($1, null, 'Q6 donor', $2) as party_id",
+          [id.TA, donorEmail],
         );
+
+        const partyId = readColumn(created.rows[0], "party_id");
+
         await db.query("reset role");
         expect(
           (
             await db.query(
-              "select p.display_name from public.donors as d join public.parties as p on p.tenant_id = d.tenant_id and p.id = d.party_id where d.id = $1",
-              [donorId],
+              "select display_name from public.parties where tenant_id = $1 and id = $2",
+              [id.TA, partyId],
             )
           ).rows,
         ).toEqual([{ display_name: "Q6 donor" }]);

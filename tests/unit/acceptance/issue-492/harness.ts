@@ -110,7 +110,7 @@ export const BUNDLES = {
   contribution_admin: CONTRIB,
   staff_finance: [
     ...STAFF_CONTENT,
-    ...CONTRIB.slice(0, 5),
+    ...CONTRIB.slice(0, 7),
     ...ACCOUNTING,
     ...FIELD_ACCOUNTS,
     ...FIELD_ACCOUNT_PEOPLE,

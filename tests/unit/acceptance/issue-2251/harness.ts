@@ -148,7 +148,7 @@ export const D = words(`
   contribution_operation_prompt_settings
   contribution_operation_user_preferences crm_table_preference_audit_events
   currency_rate_snapshots donor_merge_audit
-  donor_merge_redirects email_events
+  email_events
   eve_policy_permission_grants eve_policy_tracer_artifacts
   mission_control_automation_previews mission_control_automation_rule_versions
   mission_control_automation_test_runs mission_control_task_comments
@@ -157,7 +157,7 @@ export const D = words(`
 
 export const F = words(`
   contribution_adjustments contribution_approval_policies contribution_correction_requests contribution_corrections contribution_receipt_snapshots contribution_refund_attempts
-  crm_table_named_views crm_table_tenant_defaults crm_table_user_preferences donor_merge_candidates
+  crm_table_named_views crm_table_tenant_defaults crm_table_user_preferences donor_merge_candidates donor_merge_redirects
   assets audit_logs campaigns crm_command_logs crm_notes donation_saga_outbox
   crm_record_links donation_crm_links donations donor_feed_preferences
   donor_pledges donors email_inbound_messages email_send_logs

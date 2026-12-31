@@ -5,7 +5,7 @@ import { z } from "zod";
 
 import { isGuestGivingOpen } from "./giving-open";
 
-import type { GivingConfigDeps, GivingConfigRpc } from "./config-handler";
+import type { GivingReadDeps, GivingConfigRpc } from "./giving-config";
 
 const checkoutGivingConfigArgsSchema = z.object({
   p_host: z.string(),
@@ -14,7 +14,7 @@ const checkoutGivingConfigArgsSchema = z.object({
   p_source_site: z.string().nullable(),
 });
 
-export const givingConfigDeps: GivingConfigDeps = {
+export const givingConfigDeps: GivingReadDeps = {
   enabled: () => isGuestGivingOpen(),
   publishableKey: () => clientEnv.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY,
   rpc: () => {

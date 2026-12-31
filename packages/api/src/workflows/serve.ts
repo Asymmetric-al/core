@@ -2,10 +2,12 @@ import { serve } from "inngest/next";
 import type { RequestHandler } from "inngest/next";
 import { NextRequest } from "next/server";
 
+import { checkInCleanup } from "./functions/check-in-cleanup";
 import {
   chunkContinuation,
   dispatchRecoveryScan,
 } from "./functions/dispatch-recovery-scan";
+import { duplicateScan } from "./functions/duplicate-scan";
 import { fileCleanup } from "./functions/file-cleanup";
 import { givingContractCheck } from "./functions/giving-contract-check";
 import { importSchedule } from "./functions/import-schedule";
@@ -37,6 +39,7 @@ export const functions = [
   dispatchRecoveryScan,
   chunkContinuation,
   importSchedule,
+  duplicateScan,
   inboundEmailProcessing,
   moneySchedule,
   mailSchedule,
@@ -45,6 +48,7 @@ export const functions = [
   receiptFileSchedule,
   mediaPurge,
   fileCleanup,
+  checkInCleanup,
   settlementSchedule,
   givingContractCheck,
 ];

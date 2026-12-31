@@ -998,4 +998,30 @@ export const MESSAGE_CENSUS_ROWS: readonly CensusRow[] = [
         "Keep it on the mail gateway under auth_monthly_gift_proof and assign a stable catalog key in the second part of #874.",
     },
   },
+  {
+    id: "RUN-041",
+    place:
+      "Mail with the address of a person's donor account, from each organization where the person has one, on the person's own request.",
+    anchors: [
+      {
+        file: "packages/api/src/auth/account-address-request.ts",
+        symbol: "accountAddressRoute",
+      },
+      {
+        file: "packages/api/src/auth/account-address-request.ts",
+        symbol: "liveMail",
+      },
+      {
+        file: "packages/api/src/auth/account-address-request.ts",
+        symbol: "mailPlace",
+      },
+    ],
+    owner: "Donor Portal",
+    disposition: "target_live_candidate",
+    closure: {
+      state: "open",
+      action:
+        "Keep it on the mail gateway under auth_account_address and assign a stable catalog key in the second part of #874.",
+    },
+  },
 ];

@@ -3,6 +3,7 @@ import { SESSION_CACHE_HEADERS } from "@asym/database/session-cookie";
 import type { JsonObject } from "@asym/database/types";
 import { z } from "zod";
 
+import { accountOrganizationOf } from "./account-organization";
 import { shownName } from "./config-handler";
 import type { GuestActor } from "./intake-handler";
 import type { RecurringRpc } from "./recurring-intake-handler";
@@ -78,7 +79,7 @@ export function createRestartTermsHandler(deps: Dependencies) {
       const { data, error } = body.success
         ? await rpc("recurring_restart_terms", {
             p_group: body.data.groupId,
-            p_actor: actor,
+            p_actor: { ...actor, ...accountOrganizationOf(request) },
           })
         : { data: null, error: { code: "P0002", message: "" } };
 

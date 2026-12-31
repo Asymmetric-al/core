@@ -398,7 +398,7 @@ describe.skipIf(!ADMIN_URL)(
 
       try {
         await db.query(
-          "UPDATE public.parties SET party_kind = NULL, party_kind_source = NULL WHERE tenant_id = ANY($1)",
+          "UPDATE public.parties SET merged_into_party_id = NULL, party_kind = NULL, party_kind_source = NULL WHERE tenant_id = ANY($1)",
           [sweep.tenants],
         );
 

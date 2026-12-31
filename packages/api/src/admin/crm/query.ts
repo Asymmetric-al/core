@@ -1,11 +1,7 @@
 import { z } from "zod";
+import { crmCursorEnvelope, decodeCursor, encodeCursor } from "./cursor";
 
-import {
-  decodeBase64Url,
-  encodeBase64Url,
-  getNormalizedValues,
-  parseLimit,
-} from "../shared/list-query";
+import { getNormalizedValues, parseLimit } from "../shared/list-query";
 
 export const SUPPORTED_CRM_SORT_FIELDS = [
   "updatedAt",
@@ -69,33 +65,18 @@ function parseSort(
   };
 }
 
-const crmCursorSchema = z.object({
-  id: z.string().min(1),
+const crmCursorSchema = crmCursorEnvelope.extend({
   field: z.enum(SUPPORTED_CRM_SORT_FIELDS),
-  direction: z.enum(["asc", "desc"]),
-  value: z.union([z.string(), z.number(), z.null()]),
 });
 
 export function encodeCrmCursor(cursor: CrmCursor) {
-  return encodeBase64Url(JSON.stringify(cursor));
+  return encodeCursor(cursor);
 }
 
 export function decodeCrmCursor(
   value: string | null | undefined,
 ): CrmCursor | null {
-  if (!value) {
-    return null;
-  }
-
-  try {
-    const parsed = crmCursorSchema.safeParse(
-      JSON.parse(decodeBase64Url(value)),
-    );
-
-    return parsed.success ? parsed.data : null;
-  } catch {
-    return null;
-  }
+  return decodeCursor(value, crmCursorSchema);
 }
 
 function parseHasPortal(value: string | null): boolean | null {

@@ -4,7 +4,11 @@ import {
   isOrganizationNameRequest,
   organizationNameRefusalResponse,
 } from "@asym/auth/organization-name";
-import { TENANT_HEADER } from "@asym/auth/request-headers";
+import {
+  accountTenantIdOf,
+  readAccountTenantState,
+  TENANT_HEADER,
+} from "@asym/auth/request-headers";
 import {
   appBasePath,
   isServeUnderPathsEnabled,
@@ -15,6 +19,7 @@ import { after } from "next/server";
 import { accountClaimMail, readAuthSender } from "./auth-mail";
 import type { AuthSender, AuthMail } from "./auth-mail";
 import { surfaceOfRequest } from "./doorway-page";
+import { issuanceLeaseKey, issuanceLimitKeys } from "./issuance-keys";
 import { linkOrigin } from "./link-request";
 import {
   CORE_LINK_GENERATION,
@@ -22,11 +27,7 @@ import {
   sealWithVerifier,
   verifierDigest,
 } from "./link-seal";
-import {
-  noStoreJson,
-  signInAccountKey,
-  signInClientAddress,
-} from "./sign-in-answers";
+import { noStoreJson, signInClientAddress } from "./sign-in-answers";
 import { endUnsentLink, mailNotSent } from "./unsent-link";
 import { readEntrySite } from "./website-hand-off";
 import type { MailOutcome } from "../email/gateway";
@@ -99,6 +100,7 @@ interface AskedClaim {
   tenantId: string;
   siteId: string;
   address: string;
+  addressTenantId: string | null;
   basePath: string;
 }
 
@@ -194,7 +196,11 @@ async function issueClaim(asked: AskedClaim): Promise<string> {
     return "no-sender";
   }
 
-  if (!(await takeLinkIssuance(signInAccountKey(asked.email), asked.address))) {
+  if (
+    !(await takeLinkIssuance(
+      ...issuanceLimitKeys(asked.addressTenantId, asked.email, asked.address),
+    ))
+  ) {
     return "limited";
   }
 
@@ -208,7 +214,13 @@ async function issueClaim(asked: AskedClaim): Promise<string> {
     return "suppressed";
   }
 
-  const lease = await takeLinkIssuanceLease(asked.email);
+  const leaseKey = issuanceLeaseKey(
+    "donor_account",
+    asked.tenantId,
+    asked.email,
+  );
+
+  const lease = await takeLinkIssuanceLease(leaseKey);
 
   if (!lease) {
     return "leased";
@@ -216,11 +228,11 @@ async function issueClaim(asked: AskedClaim): Promise<string> {
 
   try {
     return await openAndSend(asked, sender, () =>
-      extendLinkIssuanceLease(asked.email, lease, SEND_LEASE_SECONDS),
+      extendLinkIssuanceLease(leaseKey, lease, SEND_LEASE_SECONDS),
     );
   } finally {
     try {
-      await releaseLinkIssuanceLease(asked.email, lease);
+      await releaseLinkIssuanceLease(leaseKey, lease);
     } catch {
       console.error(`[auth] ${KIND}_lease_not_released`);
     }
@@ -297,6 +309,7 @@ export async function requestAccountClaim(
     tenantId: entry.tenantId,
     siteId: entry.siteId,
     address,
+    addressTenantId: accountTenantIdOf(readAccountTenantState(request.headers)),
     basePath: isServeUnderPathsEnabled() ? appBasePath() : "",
   };
 

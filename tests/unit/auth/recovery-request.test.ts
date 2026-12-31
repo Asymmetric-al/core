@@ -76,6 +76,7 @@ const h = vi.hoisted(() => ({
   extend: vi.fn(),
   release: vi.fn(),
   sole: vi.fn(),
+  held: vi.fn(),
   end: vi.fn(),
 }));
 
@@ -170,6 +171,7 @@ beforeEach(() => {
       releaseLinkIssuanceLease: h.release,
       extendLinkIssuanceLease: h.extend,
       readSoleRecoveryAssignment: h.sole,
+      readOrganizationAccount: h.held,
       endUnsentProtectedLink: h.end,
     },
     async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -259,6 +261,7 @@ beforeEach(() => {
     h.release,
     h.extend,
     h.sole,
+    h.held,
     h.end,
   ]) {
     fn.mockReset();
@@ -468,6 +471,141 @@ describe("AL-2671 N4 2a, amended by N5 part 2: asking for a recovery link on Cor
     assert.isDefined(firstCall3);
     expect(firstCall3[0].tenantId).toBe(TENANT);
     expect(JSON.stringify(h.deliver.mock.calls)).not.toContain(other);
+  });
+
+  const OTHER = "2f2e3d4c-5b6a-4978-8877-665544332211";
+  const MEMBERSHIP_OTHER = "b0b0b0b0-0000-4000-8000-0000000000b2";
+
+  const askAt = (account: string | undefined, email = "known@example.test") =>
+    ask(email, {
+      "x-asym-role-class": "donor",
+      ...(account === undefined
+        ? undefined
+        : { "x-asym-account-tenant": account }),
+    });
+
+  it("at an organization's donor address mails the account a person has there, whatever they have elsewhere, with one answer for everybody", async () => {
+    vi.stubEnv("DONOR_ACCOUNT_ZONE", "donor.asymmetric.al");
+    h.sole.mockResolvedValue(null);
+    h.held.mockImplementation(async (tenantId: string, email: string) => {
+      if (email !== "both@example.test") {
+        return null;
+      }
+
+      return tenantId === TENANT ? MEMBERSHIP : MEMBERSHIP_OTHER;
+    });
+    h.token.mockResolvedValue({
+      userId: USER,
+      email: "both@example.test",
+      tokenHash: HASH,
+    });
+
+    const answers = new Set<string>();
+
+    for (const [account, email, membership] of [
+      [TENANT, "both@example.test", MEMBERSHIP],
+      [OTHER, "both@example.test", MEMBERSHIP_OTHER],
+      [TENANT, "nobody@example.test", null],
+      ["not-an-id", "both@example.test", null],
+      [undefined, "both@example.test", null],
+    ] as const) {
+      for (const fn of [h.sender, h.issue, h.deliver]) {
+        fn.mockClear();
+      }
+
+      const response = await askAt(account, email);
+      answers.add(
+        JSON.stringify([
+          response.status,
+          await response.text(),
+          [...response.headers],
+        ]),
+      );
+      await settle();
+
+      expect(
+        h.sender.mock.calls.map(([tenant]) => tenant),
+        `${account} ${email}`,
+      ).toEqual(membership === null ? [] : [account]);
+      expect(h.issue.mock.calls.map(([link]) => link.anchor)).toEqual(
+        membership === null ? [] : [{ membership }],
+      );
+      expect(h.deliver.mock.calls.map(([mail]) => mail.tenantId)).toEqual(
+        membership === null ? [] : [account],
+      );
+    }
+
+    expect(answers.size).toBe(1);
+  });
+
+  it("asks at an organization's address for nobody's sole membership, and on the shared address for nobody's account at an organization", async () => {
+    vi.stubEnv("DONOR_ACCOUNT_ZONE", "donor.asymmetric.al");
+    h.held.mockResolvedValue(MEMBERSHIP);
+    h.token.mockResolvedValue(null);
+
+    await askAt(TENANT);
+    await settle();
+    expect(h.sole).not.toHaveBeenCalled();
+    expect(h.held).toHaveBeenCalledWith(TENANT, "known@example.test");
+    expect(h.token).toHaveBeenCalledOnce();
+
+    h.held.mockClear();
+    await askAt(undefined);
+    await settle();
+    expect(h.sole).toHaveBeenCalledOnce();
+    expect(h.held).not.toHaveBeenCalled();
+    expect(h.token).toHaveBeenCalledTimes(2);
+  });
+
+  it("counts what is asked at one organization's address apart from another's and from the shared address, and holds one send per organization", async () => {
+    vi.stubEnv("DONOR_ACCOUNT_ZONE", "donor.asymmetric.al");
+    h.held.mockResolvedValue(MEMBERSHIP);
+    h.token.mockResolvedValue(null);
+
+    for (const account of [TENANT, OTHER, undefined, TENANT]) {
+      await askAt(account);
+    }
+
+    await settle();
+    const limits = h.take.mock.calls.map((call) => JSON.stringify(call));
+    expect(limits).toHaveLength(4);
+    expect(new Set(limits).size).toBe(3);
+    expect(limits[3]).toBe(limits[0]);
+    expect(h.take.mock.calls[2]).toEqual([
+      "known@example.test",
+      "198.51.100.23",
+    ]);
+
+    const leases = h.lease.mock.calls.map(([key]) => String(key));
+    expect(leases[0]).not.toBe(leases[1]);
+    expect(leases[2]).toBe(leases[0]);
+    expect(h.release.mock.calls.map(([key]) => String(key))).toEqual(leases);
+  });
+
+  it("sends two mails when a person asks at two organizations at the same time", async () => {
+    vi.stubEnv("DONOR_ACCOUNT_ZONE", "donor.asymmetric.al");
+    const taken = new Set<string>();
+    h.held.mockResolvedValue(MEMBERSHIP);
+    h.token.mockResolvedValue({
+      userId: USER,
+      email: "known@example.test",
+      tokenHash: HASH,
+    });
+    h.lease.mockImplementation(async (key: string) => {
+      if (taken.has(key)) {
+        return null;
+      }
+
+      taken.add(key);
+
+      return LEASE;
+    });
+
+    await Promise.all([askAt(TENANT), askAt(OTHER), askAt(TENANT)]);
+    await settle();
+    expect(
+      h.deliver.mock.calls.map(([mail]) => mail.tenantId).toSorted(),
+    ).toEqual([TENANT, OTHER].toSorted());
   });
 
   it("logs no address when the store cannot answer, before or after the link is issued", async () => {

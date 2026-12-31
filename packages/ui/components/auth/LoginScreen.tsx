@@ -39,6 +39,7 @@ export interface LoginScreenProps {
   registerHref?: string;
   /** Null hides the link where password reset is not offered. */
   forgotPasswordHref?: string | null;
+  accountAddressHref?: string | null;
   showRegisterLink?: boolean;
   /** Shown in place of the register link when there is no self sign-up. */
   accountNote?: React.ReactNode;
@@ -206,6 +207,7 @@ export function LoginScreen({
   subtitle = "Sign in to continue",
   registerHref = "/register",
   forgotPasswordHref = "/forgot-password",
+  accountAddressHref,
   showRegisterLink = true,
   accountNote,
   endReason,
@@ -331,6 +333,7 @@ export function LoginScreen({
           demoLoading={isDemoSubmitting}
           registerHref={registerHref}
           forgotPasswordHref={forgotPasswordHref}
+          accountAddressHref={accountAddressHref}
           showRegisterLink={showRegisterLink}
           accountNote={accountNote}
           notice={notice}

@@ -400,7 +400,7 @@ that exposure is acceptable.
 - The canonical repository has no `main` branch; do not create, sync, merge, or
   deploy one. Deny-only deployment configuration may still mention it.
 - Refresh development on the chosen commit; a merge alone leaves the existing aliases in place.
-- All three `core-development` deployments require the Inngest Development pair. Setting the keys does not sync the development app to Inngest; that sync was not observed at the first release. Before shortening any schedule, compare the [ten schedules](./release-job.md#switching-it-on) (437 runs a day) plus steps, retries and events with the active plan's limit (D-141).
+- All three `core-development` deployments require the Inngest Development pair. Setting the keys does not sync the development app to Inngest; that sync was not observed at the first release. Before shortening any schedule, compare the [twelve schedules](./release-job.md#switching-it-on) (439 runs a day) plus steps, retries and events with the active plan's limit (D-141).
 
 ## 5.7 Production Vercel requirements
 
@@ -426,6 +426,7 @@ Set these Vercel variables in the **Production** scope before deploying:
 | `GUEST_GIVING_ENABLED`                 | No                                  | `false` until giving opens  | No                        | `true` opens the anonymous checkout config read; while `false` it answers "giving unavailable"                                                                                           |
 | `PUBLIC_RELEASES_ENABLED`              | No                                  | `false` until releases open | No                        | `true` admits by one `admit_public_request` read and renders live pages; other values keep the name lookup, 404 page paths and fail validation unless empty or `false`                   |
 | `RECEIPT_FILE_RENDERING_ENABLED`       | `false` until the owner turns it on | No                          | No                        | `true` lets the half-hourly receipt-file job render through the PDF provider when that provider is configured in production mode; unset or `false` renders nothing and calls no provider |
+| `CRM_DUPLICATE_SCAN_ENABLED`           | `false` until the owner turns it on | No                          | No                        | Enable only after the duplicate comparison page and its policy for protected people are live. While off, the job makes no database call and staff search returns 503.                    |
 | `SETTLEMENT_EVIDENCE_ENABLED`          | `false` until the owner turns it on | No                          | No                        | `true` lets the hourly settlement job read payouts and balance movements of test-mode accounts; unset or `false` calls neither provider nor database                                     |
 | `AGENT_CONNECTIONS_ENABLED`            | `false` until the owner turns it on | No                          | No                        | `true` lets programs connect as an organization's agent through the OAuth paths, while `CORE_SERVE_UNDER_PATHS` is off; unset or `false` answers none. A person can always disconnect    |
 | `UNSCANNED_FILE_UPLOADS_ENABLED`       | Unset; only the owner may set it    | No                          | No                        | `true` lets private files be added without a malware scan; unset or `false` refuses them ([Private files](../security/private-files.md))                                                 |
@@ -664,6 +665,103 @@ decision 13).
 Set it on the staff Vercel project for Production and for the development
 environment, leave Preview unset, and redeploy; the release owner's runbook is
 [platform operators](platform-operators.md#hosted-prerequisites-for-the-operator-area).
+
+### 5.10 Donor account addresses (`DONOR_ACCOUNT_ZONE`)
+
+Each organization's donor account has its own address, `<label>.<zone>`. The
+donor app reads the zone at run time. Unset, no such address exists: the shared
+address and every other address in use answer as they did before the variable,
+and a name two or more labels below a Core name answers `503`
+([ADR 0024](../../packages/auth/docs/adr/0024-the-donor-account-address-names-the-organization.md)).
+
+| Environment | Value on the `donor` project               |
+| ----------- | ------------------------------------------ |
+| Production  | `donor.asymmetric.al`                      |
+| Development | `development-donor.asymmetric.al`          |
+| Preview     | Unset: `*.vercel.app` has no second level  |
+| Local       | `account.localhost:<donor port>`, optional |
+
+The admin and missionary projects do not need it. One bare lower-case host, with
+a port only under `localhost`.
+
+Set it last. Do these in order, first for development:
+
+1. Release the app and the migration that adds `private.donor_account_names`
+   with the variable unset. Nothing changes for anybody. Read the labels back
+   from `private.donor_account_names`: one current label per organization.
+2. Add the wildcard `*.<zone>` to the `donor` project (Settings, Domains), for
+   development to its custom environment.
+3. Open the team's Domains page, select the domain, then DNS Records. Choose
+   "Set up Vercel DNS" if adding the wildcard has not switched it on already.
+   Keep the nameservers at the registrar as they are.
+4. At the DNS provider, delegate only the certificate check to Vercel: two `NS`
+   records for `_acme-challenge.<zone>`, to `ns1.vercel-dns.com.` and
+   `ns2.vercel-dns.com.`. The records must stay, because each renewal needs
+   them. From then on no other provider can issue a certificate through that
+   name. Skip this step if the domain already uses Vercel's nameservers.
+5. At the DNS provider, add the wildcard `CNAME` for `*.<zone>` to the value the
+   project's Domains page shows. The zone's own record stays as it is.
+6. Wait until Vercel shows the wildcard as valid with a certificate. Then open
+   one organization's address over HTTPS. Until step 8 it answers `503`.
+7. In the Turnstile widget of this environment, check that the zone's own name
+   is an allowed hostname. It covers every name below it, so one entry is
+   enough.
+8. Set `DONOR_ACCOUNT_ZONE` on the `donor` project for this environment and
+   redeploy the donor app.
+9. Check one organization's address, an unknown name under the zone (`404`), the
+   shared address, and the donor link on one organization's website.
+10. Last, add `donor_account_zone` with the same value to this environment's entry
+    in `scripts/release/core-surface-hosts.json` and release. The release writes
+    it to `private.core_surface_hosts.account_zone` and reads it back
+    ([release job](release-job.md#the-core-surface-hosts)). It refuses a zone
+    with a port, under `localhost` or outside Core's own names before it changes
+    the database. From then on new donor links open on the organization's own
+    address.
+11. Ask for a recovery link on one organization's address and for the account
+    address on the shared one, and check that both mails name that address.
+
+Keep that order. The release writes the zone before it deploys the apps, so the
+variable must be live and the addresses must answer first. A link mailed the
+other way round would open on an address that answers `503`. Between steps 8 and
+10 donor links still open on the shared address, and "Email me the address of my
+account" there answers as always but sends nothing.
+
+Choose a quiet hour for steps 8 to 10 and do them in one go. A person who starts
+to create an account from a checkout during those steps, and finishes it from the
+email, can land on the donor portal instead of the checkout. No gift is lost: it
+stays in the browser tab where it was begun, and the person can go on there.
+
+Leave both settings unset, in every environment, until the release that gives
+each organization's donor account its own login is live and is the oldest
+release you would go back to.
+
+Development has no entry in that file: until WP11 it uses the production
+release's database, so steps 10 and 11 are for production, and links that
+development mails open on the production names.
+
+Links that were mailed before step 10 keep working on the shared address until
+they expire. The longest donor link lives one hour.
+
+The way back below holds only until the first donor has a separate login for an
+organization. From then on both settings stay, nobody goes back to a release
+without separate logins, and a fault is repaired forward.
+
+Before that, go back in the reverse order. First remove `donor_account_zone`
+from the file and release: new links lead to the shared address again, and a
+link already mailed to an organization's own address stops working, so the
+person asks for a new one. Then unset the variable and redeploy the donor app.
+An older release does not clear the zone, because it does not know the column,
+so clear it with this release first.
+
+The addresses then answer `503`, the shared address works as before, and a
+person signed in on an organization's address signs in once more there. The DNS
+records, the certificate and the labels stay. The down file of the migration keeps the labels
+too, so an address never passes to another organization while its own exists.
+
+See Vercel's
+[wildcard domains with an external DNS provider](https://vercel.com/docs/domains/working-with-domains/add-a-domain#use-wildcard-domains-with-an-external-dns-provider)
+and Cloudflare's
+[hostname management](https://developers.cloudflare.com/turnstile/additional-configuration/hostname-management/).
 
 ## 6. Deploy Flows
 

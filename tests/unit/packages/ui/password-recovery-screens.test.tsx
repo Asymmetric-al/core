@@ -18,6 +18,7 @@ import {
   it,
   vi,
 } from "vitest";
+import { AccountAddressScreen } from "../../../../packages/ui/components/auth/AccountAddressScreen";
 import { ForgotPasswordScreen } from "../../../../packages/ui/components/auth/ForgotPasswordScreen";
 import { FullLoginCard } from "../../../../packages/ui/components/auth/FullLoginCard";
 import { ResetPasswordScreen } from "../../../../packages/ui/components/auth/ResetPasswordScreen";
@@ -51,6 +52,7 @@ const recoverySent = () => Response.json({ ok: true, message: RECOVERY_WORDS });
 
 const passwordRoute = vi.fn<(body: unknown) => Promise<Response>>();
 const recoveryRoute = vi.fn<(body: unknown) => Promise<Response>>();
+const accountAddressRoute = vi.fn<(body: unknown) => Promise<Response>>();
 
 const unexpected: string[] = [];
 
@@ -72,6 +74,10 @@ beforeEach(() => {
           return await recoveryRoute(JSON.parse(String(init.body)));
         }
 
+        if (input === "/api/auth/account-address" && init?.method === "POST") {
+          return await accountAddressRoute(JSON.parse(String(init.body)));
+        }
+
         unexpected.push(String(input));
         throw new Error(`Unexpected request from the screen: ${String(input)}`);
       },
@@ -91,6 +97,60 @@ afterEach(() => {
 
 const type = (label: string, value: string) =>
   fireEvent.change(screen.getByLabelText(label), { target: { value } });
+
+describe("asking for the address of a donor account", () => {
+  const SEND = { name: "Email me the address of my account" };
+  const WORDS = "If that address has a donor account, we’ve sent it an email.";
+
+  it("asks for the email address alone and shows Core's one answer, with no word about a link or a password", async () => {
+    accountAddressRoute.mockResolvedValue(
+      Response.json({ ok: true, message: WORDS }),
+    );
+    const view = render(<AccountAddressScreen />);
+    expect(screen.getAllByRole("textbox")).toHaveLength(1);
+    type("Email", " Ada@Example.com ");
+    fireEvent.click(screen.getByRole("button", SEND));
+
+    await screen.findByRole("heading", { name: "Check your email" });
+    expect(accountAddressRoute.mock.calls).toEqual([
+      [{ email: "ada@example.com" }],
+    ]);
+    expect(screen.getByRole("status").textContent).toContain(WORDS);
+    expect(screen.getByRole("status").textContent).toContain(
+      "Any email goes to ada@example.com.",
+    );
+    expect(view.container.textContent).not.toMatch(/password|link/i);
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Try another email address" }),
+    );
+    expect(screen.getByLabelText("Email")).toHaveProperty(
+      "value",
+      "Ada@Example.com",
+    );
+  });
+
+  it("says so when the email cannot be sent, in Core's words for its own refusal alone", async () => {
+    render(<AccountAddressScreen />);
+    type("Email", "ada@example.com");
+
+    for (const [code, shown] of [
+      ["ACCOUNT_ADDRESS_UNAVAILABLE", "Try again in a few minutes."],
+      ["SOMETHING", "The email couldn’t be sent. Try again in a moment."],
+    ] as const) {
+      accountAddressRoute.mockResolvedValueOnce(
+        Response.json(
+          { ok: false, code, error: "Try again in a few minutes." },
+          { status: 503 },
+        ),
+      );
+      fireEvent.click(screen.getByRole("button", SEND));
+      await waitFor(() =>
+        expect(screen.getByRole("alert").textContent).toBe(shown),
+      );
+    }
+  });
+});
 
 describe("asking for a reset link, with the switch off: Core's route and its mailed link, as with the switch on (AL-2671)", () => {
   beforeEach(() => {

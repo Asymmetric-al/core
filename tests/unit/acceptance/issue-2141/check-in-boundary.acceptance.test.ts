@@ -19,11 +19,12 @@ const naming = (pattern: string) =>
     .toSorted();
 
 describe("AL-2141: one way in to a private check-in", () => {
-  it("names its table and commands in its own service alone, besides the generated types", () => {
+  it("names its table and commands in its own service and the daily deletion, besides the generated types", () => {
     expect(
       naming("check_in_draft|check_ins_offered|private\\.check_in"),
     ).toStrictEqual([
       "packages/api/src/check-in/service.ts",
+      "packages/api/src/workflows/functions/check-in-cleanup.ts",
       "packages/database/types/supabase.generated.ts",
     ]);
   });

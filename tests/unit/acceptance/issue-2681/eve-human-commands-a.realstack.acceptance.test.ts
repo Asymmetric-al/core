@@ -904,7 +904,7 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     describe("the capability mapping", () => {
-      it("answers as before for every subject and every capability that existed but the retired contributions.retry_crm_post, and grants eve.manage to no subject (D-18, AL-2910 under ADR-0241:24, `tenantAdministrator` grants zero read or write access to Eve governance state: the administrator's eve.manage that this migration added is gone since 20270145010000; D-18, AL-2681 under ADR-0001, Twenty CRM is retired: contributions.retry_crm_post, which only live finance staff and tenant administrators held, has no holder since 20270185010000; D-18, AL-1041, AL-1052, AL-1134, AL-1136 and AL-3702: the four accounting and the three Field Accounts capabilities came later, held by live finance staff and tenant administrators, and are compared by themselves, as are AL-2147's workspace_guide.manage and AL-3702's accounting.open_closed_periods, held by live tenant administrators alone, and AL-1137's field_accounts.manage_people, held by live finance staff alone, and field_accounts.view_own, held by live missionaries alone)", () =>
+      it("keeps the previous mapping with Field Accounts access for Finance and missionaries (AL-1137) and Finance approvals (AL-2983), without contributions.retry_crm_post or eve.manage", () =>
         inTx(db, async () => {
           const tenant = await eveOrg(db, "capabilities");
           await db.query(
@@ -1008,6 +1008,18 @@ describe.skipIf(!ADMIN_URL)(
                 ? [...LATER_ADMINISTRATION]
                 : [],
             );
+
+            const expected = before.filter(
+              (capability) => capability !== RETIRED_CRM_POST,
+            );
+
+            if (isFinanceOrAdmin && !flag) {
+              expected.push(
+                "contributions.approve_corrections",
+                "contributions.run_refunds",
+              );
+            }
+
             expect(
               now.filter(
                 (capability) =>
@@ -1017,9 +1029,7 @@ describe.skipIf(!ADMIN_URL)(
                   !LATER_ADMINISTRATION.has(capability),
               ),
               label,
-            ).toEqual(
-              before.filter((capability) => capability !== RETIRED_CRM_POST),
-            );
+            ).toEqual(expected.sort());
             expect(now, label).not.toContain("eve.manage");
             compared += 1;
           }

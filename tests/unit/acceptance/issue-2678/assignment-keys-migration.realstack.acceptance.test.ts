@@ -314,6 +314,14 @@ console.log(JSON.stringify(await m.runTenantRlsCatalogGate({ databaseUrl: proces
 
       expect(failures.filter(supportHubPolicyAddedLater)).toHaveLength(4);
 
+      const redirectPolicyAddedLater = (f: { code: string; table?: string }) =>
+        f.code === "NO_POLICY_UNLISTED" && f.table === "donor_merge_redirects";
+
+      expect(
+        failures.filter(redirectPolicyAddedLater),
+        "20270357366735 adds the tenant guard policy on donor redirects",
+      ).toHaveLength(1);
+
       const later = (f: {
         code: string;
         table?: string;
@@ -331,6 +339,7 @@ console.log(JSON.stringify(await m.runTenantRlsCatalogGate({ databaseUrl: proces
         launchPolicyAddedLater(f) ||
         attentionPolicyAddedLater(f) ||
         supportHubPolicyAddedLater(f) ||
+        redirectPolicyAddedLater(f) ||
         reviewLater(f) ||
         (f.code === "ANON_ALLOWLIST_STALE" &&
           (f.function ===
@@ -339,6 +348,7 @@ console.log(JSON.stringify(await m.runTenantRlsCatalogGate({ databaseUrl: proces
               "public.list_public_organization_funds(p_host text)" ||
             f.function ===
               "public.check_website_hand_off(p_site_id uuid, p_host text)" ||
+            f.function === "public.resolve_donor_account_name(p_label text)" ||
             f.function ===
               "public.admit_public_request(p_host text, p_path text)" ||
             f.function ===
@@ -375,6 +385,7 @@ console.log(JSON.stringify(await m.runTenantRlsCatalogGate({ databaseUrl: proces
           .map((f) => f.table),
       ).toEqual([
         "contribution_receipt_snapshots",
+        "donor_merge_redirects",
         "email_inbound_messages",
         "email_send_logs",
         "eve_budget_emergency_overrides",

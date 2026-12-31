@@ -183,6 +183,7 @@ const NAMED_ROW = new Map<string, string | null>(
     "record_data_import_file.file_id": null,
     "read_data_imports.started_by":
       "public.imports_migration_imports:created_by",
+    "resolve_donor_account_name.label": "private.donor_account_names:label",
     "resume_recurring_gift.group": "paused gift",
     "sealed_care_case_log.before_id": "private.sealed_care_log",
     "search_support_tickets.after_id": "first ticket",
@@ -765,6 +766,10 @@ const VALUES = new Map<string, Json>(
     "crm_donor_giving_keys.sort": "total_given",
     "crm_donors_by_giving.after_value": "9000000000000000",
     "crm_donors_by_giving.sort": "total_given",
+    "crm_party_facets.kind": null,
+    "crm_party_facets.org_type": null,
+    "crm_party_rows.join_touch": true,
+    "crm_relationship_list.state": "all",
     "decide_follower_request.operation": "update",
     "decide_follower_request.status": "approved",
     "invite_worker.display_name": null,

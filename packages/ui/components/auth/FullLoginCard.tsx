@@ -37,6 +37,7 @@ export interface FullLoginCardProps {
   demoLoading?: boolean;
   /** Null hides the link where password reset is not offered. */
   forgotPasswordHref?: string | null;
+  accountAddressHref?: string | null;
   registerHref?: string;
   showRegisterLink?: boolean;
   /** Shown in place of the register link when there is no self sign-up. */
@@ -59,6 +60,7 @@ export function FullLoginCard({
   demoEnabled = false,
   demoLoading = false,
   forgotPasswordHref = "/forgot-password",
+  accountAddressHref = null,
   registerHref = "/register",
   showRegisterLink = true,
   accountNote,
@@ -187,6 +189,17 @@ export function FullLoginCard({
                 className="inline-flex items-center font-medium text-foreground underline-offset-4 hover:underline"
               >
                 Register
+              </Link>
+            </p>
+          ) : null}
+
+          {accountAddressHref ? (
+            <p className="text-center text-sm text-muted-foreground">
+              <Link
+                href={accountAddressHref}
+                className="inline-flex items-center font-medium text-foreground underline-offset-4 hover:underline"
+              >
+                Email me the address of my account
               </Link>
             </p>
           ) : null}
