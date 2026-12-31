@@ -14,6 +14,7 @@ import { assert, describe, expect, it } from "vitest";
 import { z } from "zod";
 
 import { SMOKE_GATE_NEEDS } from "../helpers/migrate-jobs";
+import { createStackedRepository } from "../helpers/stacked-repository";
 import {
   BUILD_APPS,
   parseBuildSelection,
@@ -195,51 +196,16 @@ function policyFolders(job: "compilation-plan" | "ci-gate") {
 
 describe("the base that Turborepo compares with", () => {
   it("is one commit after a pull request below this branch has merged", () => {
-    const root = mkdtempSync(path.join(tmpdir(), "affected-base-"));
-
-    const git = (...args: string[]) =>
-      execFileSync("git", args, {
-        cwd: root,
-        encoding: "utf-8",
-        stdio: ["ignore", "pipe", "ignore"],
-      }).trim();
-
-    const commit = (file: string) => {
-      writeFileSync(path.join(root, file), "text\n");
-      git("add", "-A");
-      git("commit", "-q", "-m", file);
-    };
-
-    const merge = (ref: string) =>
-      git("merge", "-q", "--no-ff", "-m", `merge ${ref}`, ref);
-
-    const bases = (ref: string) =>
-      git("merge-base", "--all", ref, "HEAD").split("\n");
+    const { root, mergeBases, remove } = createStackedRepository();
 
     try {
-      git("init", "-q", "-b", "develop");
-      git("config", "user.email", "test@example.invalid");
-      git("config", "user.name", "Test");
-      git("config", "commit.gpgsign", "false");
-      commit("start.md");
-      git("checkout", "-q", "-b", "below");
-      commit("below.md");
-      git("checkout", "-q", "develop");
-      commit("other.md");
-      git("checkout", "-q", "-b", "stacked", "below");
-      merge("develop");
-      commit("stacked.md");
-      git("checkout", "-q", "develop");
-      merge("below");
-      git("checkout", "-q", "stacked");
-
-      const several = bases("develop");
-      const base = resolveAffectedBase({ base: "develop", cwd: root });
+      const several = mergeBases("origin/develop");
+      const base = resolveAffectedBase({ cwd: root });
       expect(several).toHaveLength(2);
       expect(several).toContain(base);
-      expect(bases(base)).toEqual([base]);
+      expect(mergeBases(base)).toEqual([base]);
     } finally {
-      rmSync(root, { recursive: true, force: true });
+      remove();
     }
   });
 
@@ -247,11 +213,45 @@ describe("the base that Turborepo compares with", () => {
     const root = mkdtempSync(path.join(tmpdir(), "affected-base-"));
 
     try {
-      expect(resolveAffectedBase({ base: "origin/develop", cwd: root })).toBe(
-        "origin/develop",
-      );
+      expect(resolveAffectedBase({ cwd: root })).toBe("origin/develop");
     } finally {
       rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("is the same one commit in the typecheck of a pull request", () => {
+    const { root, mergeBases, remove } = createStackedRepository();
+    const stubs = mkdtempSync(path.join(tmpdir(), "affected-stubs-"));
+
+    try {
+      writeFileSync(
+        path.join(stubs, "bunx"),
+        '#!/usr/bin/env bash\nprintf "%s" "$TURBO_SCM_BASE"\n',
+        { mode: 0o755 },
+      );
+
+      const step = loadWorkflowJobs(
+        ".github/workflows/ci.yml",
+      ).typecheck?.steps?.find(
+        ({ name }) => name === "Run affected typecheck on pull requests",
+      );
+
+      assert(step?.run);
+
+      const base = execFileSync("bash", ["-e", "-c", step.run], {
+        cwd: root,
+        encoding: "utf-8",
+        env: {
+          PATH: `${stubs}${path.delimiter}${process.env.PATH ?? ""}`,
+          BASE_BRANCH: "develop",
+        },
+      });
+
+      expect(step.env).toEqual({ BASE_BRANCH: `\${{ github.base_ref }}` });
+      expect(mergeBases("origin/develop")).toContain(base);
+    } finally {
+      remove();
+      rmSync(stubs, { recursive: true, force: true });
     }
   });
 });

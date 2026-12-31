@@ -534,7 +534,7 @@ export function getFastStages({
   root = REPO_ROOT,
   exists = (file) => isExistingFile(root, file),
   typecheckPilot = false,
-  affectedBase = "origin/develop",
+  affectedBase = resolveAffectedBase({ cwd: root }),
 }) {
   const known = Array.isArray(changedFiles);
   const scopeKnown = known && changedFiles.length > 0;
@@ -980,7 +980,6 @@ async function main() {
   const preflightStart = Date.now();
   const { profile, full, only } = parsePreflightArgs(process.argv.slice(2));
   const changedFiles = readCompilationChanges({ includeWorkingTree: true });
-  const affectedBase = resolveAffectedBase();
 
   const typecheckPilot =
     profile === "fast" && process.env.CORE_TYPECHECK_PILOT === "1";
@@ -992,7 +991,7 @@ async function main() {
       "==> Profile: fast pre-push checks (the full preflight is `bun run ci:preflight`)",
     );
     console.log(`Scope: ${describeChanges(changedFiles)}`);
-    selected = getFastStages({ changedFiles, typecheckPilot, affectedBase });
+    selected = getFastStages({ changedFiles, typecheckPilot });
   } else {
     console.log(`==> Profile: full${full ? ", every app compiled" : ""}`);
 
@@ -1035,7 +1034,7 @@ async function main() {
       AFFECTED_FILTERS,
       preflightStart,
       only,
-      affectedBase,
+      resolveAffectedBase({ cwd: REPO_ROOT }),
     );
   }
 

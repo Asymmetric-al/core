@@ -125,7 +125,7 @@ export function readCompilationChanges({
 export function resolveAffectedBase({
   base = "origin/develop",
   head = "HEAD",
-  cwd,
+  cwd = process.cwd(),
 } = {}) {
   try {
     return (
