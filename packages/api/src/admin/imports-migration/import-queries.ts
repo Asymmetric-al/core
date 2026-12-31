@@ -1556,7 +1556,7 @@ const unsavedRestrictions = (
   return labels.length === 0 ? [] : [restrictionsNotSaved(labels)];
 };
 
-function emailOutcomeNotes(row: ReviewRow, omitted: OmittedIdentifiers) {
+function leftOutNotes(row: ReviewRow, omitted: OmittedIdentifiers) {
   if (!leavesEmailOut(row)) {
     return [];
   }
@@ -1595,7 +1595,7 @@ function outcomeRow(
   const tellsCells = seesCells && showsValues;
 
   const notes = [
-    ...emailOutcomeNotes(row, omitted),
+    ...leftOutNotes(row, omitted),
     ...(tellsCells ? unsavedRestrictions(row, outcome, fields) : []),
     ...(tellsCells && isAlone(row, fields)
       ? [ADDITION_WORDS.householdAlone]
