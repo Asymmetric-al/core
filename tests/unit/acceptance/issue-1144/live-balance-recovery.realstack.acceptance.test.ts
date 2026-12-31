@@ -33,7 +33,7 @@ test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
 
 const PUBLICATION = "20270357366789_al1153_support_publication.sql";
 
-const LATE_REFUND = "20270357366803_al3702_late_refund_excess.sql";
+const LATE_REFUND = "20270357366807_al3702_late_refund_excess.sql";
 
 describe.skipIf(!ADMIN_URL)(
   "AL-1144 live support from Giving — recovery and guards",
@@ -680,7 +680,7 @@ describe.skipIf(!ADMIN_URL)(
         };
 
         for (const name of undoing(filesFrom(LATE_REFUND))) {
-          await refused("20270357366803");
+          await refused("20270357366807");
           await db.query(inside(name));
         }
 

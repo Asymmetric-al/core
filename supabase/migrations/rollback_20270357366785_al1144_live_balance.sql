@@ -1,5 +1,5 @@
 -- Undo AL-1144 only before any activity or pending gift. Take the writer
--- locks before the check so a concurrent post cannot slip past it. Undo 20270357366803 and
+-- locks before the check so a concurrent post cannot slip past it. Undo 20270357366807 and
 -- 20270357366789 first: they change or call the functions that this file drops.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
@@ -16,7 +16,7 @@ BEGIN
   END IF;
 
   IF pg_catalog.to_regprocedure('private.gift_change_source(text,text)') IS NOT NULL THEN
-    RAISE EXCEPTION 'al1144: roll back 20270357366803 first' USING ERRCODE = '55000';
+    RAISE EXCEPTION 'al1144: roll back 20270357366807 first' USING ERRCODE = '55000';
   END IF;
 
   IF pg_catalog.to_regprocedure('private.published_support_account(uuid,uuid,timestamptz)') IS NOT NULL THEN
