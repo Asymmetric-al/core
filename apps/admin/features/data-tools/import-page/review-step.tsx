@@ -1,3 +1,4 @@
+import type { ColumnMode } from "@asym/api/admin/imports-migration/column-labels";
 import type { ImportAnswer } from "@asym/api/admin/imports-migration/import-answers";
 import {
   FILE_WORDS,
@@ -11,6 +12,7 @@ import { useEffect, useId, useRef, useState } from "react";
 
 import { CheckedColumns } from "./checked-columns";
 import { ColumnModes } from "./column-modes";
+import type { ModeColumn } from "./column-modes";
 import { GroupCounts } from "./group-counts";
 import { GroupLink } from "./group-link";
 import { GroupRows } from "./group-rows";
@@ -159,6 +161,9 @@ export function ReviewStep({
   checkedAgain,
   counted,
   unsaved,
+  modes,
+  onMode,
+  checkWaits,
   decisions,
   correction,
   refresh,
@@ -167,7 +172,6 @@ export function ReviewStep({
   behind,
   onRowAccess,
   outOfDate,
-  failed,
   sending,
   onCheck,
   onReplace,
@@ -179,6 +183,9 @@ export function ReviewStep({
   checkedAgain: boolean;
   counted: boolean;
   unsaved: string | undefined;
+  modes: ReadonlyMap<number, ColumnMode>;
+  onMode: (column: ModeColumn, mode: ColumnMode) => void;
+  checkWaits: boolean;
   decisions: Decisions;
   correction: CorrectionDraft;
   refresh: () => Promise<void>;
@@ -187,7 +194,6 @@ export function ReviewStep({
   behind: boolean;
   onRowAccess: (current: boolean) => void;
   outOfDate: boolean;
-  failed: boolean;
   sending: string | undefined;
   onCheck: () => void;
   onReplace: () => void;
@@ -230,6 +236,9 @@ export function ReviewStep({
 
   const waits = busy || decisions.busy || !counted || !current;
 
+  const mayCheck =
+    (outOfDate || (plan.needsCheck && !view.readingChanged)) && mayOpen;
+
   const besideConfirm = [
     ...(unsaved === undefined ? [] : [held]),
     ...(view.confirmNote === null ? [] : [note]),
@@ -256,12 +265,9 @@ export function ReviewStep({
       <CheckedColumns overrides={view.overrides ?? []} />
       <ColumnModes
         view={view}
-        planRevision={plan.revision}
         isOpen={mayOpen}
-        waits={waits}
-        failed={failed}
-        sending={sending}
-        change={change}
+        chosen={modes}
+        onChoose={onMode}
       />
       {view.cannotConfirm === null || view.readingChanged ? null : (
         <Notice
@@ -277,7 +283,9 @@ export function ReviewStep({
           readImportAgain={readImportAgain}
         />
       ) : null}
-      {view.confirm === null || unsaved === undefined || behind ? null : (
+      {unsaved === undefined ||
+      behind ||
+      (view.confirm === null && !(mayCheck && checkWaits)) ? null : (
         <p id={held} className="text-sm">
           {unsaved}
         </p>
@@ -331,12 +339,18 @@ export function ReviewStep({
             </SubmitButton>
           </form>
         )}
-        {(outOfDate || (plan.needsCheck && !view.readingChanged)) && mayOpen ? (
+        {mayCheck ? (
           <Button
             type="button"
             variant="outline"
             size="multiline"
-            onClick={onCheck}
+            aria-disabled={checkWaits ? true : undefined}
+            aria-describedby={checkWaits ? held : undefined}
+            onClick={() => {
+              if (!checkWaits) {
+                onCheck();
+              }
+            }}
           >
             {REVIEW_WORDS.checkAgain}
           </Button>

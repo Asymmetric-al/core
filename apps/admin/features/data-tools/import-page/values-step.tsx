@@ -4,9 +4,9 @@ import {
   columnValuesLabel,
   matchValueLabel,
   rowsWithValue,
+  savedChoiceIs,
 } from "@asym/api/admin/imports-migration/import-words";
 import { FilterBar } from "@asym/ui/components/primitives/filter-bar";
-import { useStatusAnnouncer } from "@asym/ui/components/primitives/status-announcer";
 import { Button } from "@asym/ui/components/shadcn/button";
 import { DataTableResponsive } from "@asym/ui/components/shadcn/data-table";
 import type { ColumnDef } from "@asym/ui/components/shadcn/data-table";
@@ -18,15 +18,16 @@ import {
   SelectValue,
 } from "@asym/ui/components/shadcn/select";
 import { useQuery } from "@tanstack/react-query";
-import { useId, useLayoutEffect, useRef, useState } from "react";
+import { useId, useLayoutEffect, useState } from "react";
+import type { ReactNode } from "react";
 
-import type { RefObject } from "react";
-import { chooseValue, importKey, readValues } from "./import-api";
+import { importKey, readValues } from "./import-api";
 import { optionColumns } from "./kept-step";
+import type { OwnPicks } from "./own-picks";
 import { Notice, TryAgain } from "./parts";
 import { PLAIN_TABLE } from "./row-values";
 import type { StepProps } from "./step-props";
-import { UnsavedNotice } from "./unsaved-notice";
+import { NotSaved } from "./unsaved-notice";
 import { useValueSearch } from "./use-value-search";
 
 type Value = ValuesAnswer["values"][number];
@@ -36,19 +37,21 @@ interface Choice extends Value {
   readonly choices: { value: string; label: string }[];
   readonly busy: boolean;
   readonly locked: boolean;
-  readonly select: (optionId: string | null) => void;
+  readonly noteId: string;
+  readonly saved: string | undefined;
+  readonly select: (optionId: string | null, option: string) => void;
 }
 
 const LEAVE = "leave";
 const matchKey = (id: string | null) => (id === null ? LEAVE : `option/${id}`);
 
 function Pick({ value }: { value: Choice }) {
-  const { decided, optionId, label, source, choices, select, locked, busy } =
+  const { decided, optionId, label, source, choices, busy, saved, noteId } =
     value;
 
   const current = decided ? matchKey(optionId) : null;
 
-  if (locked) {
+  if (value.locked) {
     return (
       <span className="wrap-anywhere">
         {choices.find((item) => item.value === current)?.label ??
@@ -58,32 +61,42 @@ function Pick({ value }: { value: Choice }) {
   }
 
   return (
-    <Select
-      items={choices}
-      value={current}
-      wrapLabels
-      readOnly={busy}
-      onValueChange={(picked) => {
-        if (!busy && picked !== null && picked !== current) {
-          select(picked === LEAVE ? null : picked.slice("option/".length));
-        }
-      }}
-    >
-      <SelectTrigger
-        data-value-row={value.row}
-        aria-label={matchValueLabel(source, label)}
-        className="w-full"
+    <div className="flex min-w-0 flex-col gap-2">
+      <Select
+        items={choices}
+        value={current}
+        wrapLabels
+        readOnly={busy}
+        onValueChange={(key) => {
+          const picked = choices.find((item) => item.value === key);
+
+          if (!busy && picked !== undefined && key !== current) {
+            value.select(
+              key === LEAVE ? null : picked.value.slice("option/".length),
+              picked.label,
+            );
+          }
+        }}
       >
-        <SelectValue placeholder={VALUE_WORDS.choose} />
-      </SelectTrigger>
-      <SelectContent>
-        {choices.map(({ value: key, label: name }) => (
-          <SelectItem key={key} value={key}>
-            {name}
-          </SelectItem>
-        ))}
-      </SelectContent>
-    </Select>
+        <SelectTrigger
+          aria-label={matchValueLabel(source, label)}
+          aria-describedby={saved === undefined ? undefined : noteId}
+          className="w-full"
+        >
+          <SelectValue placeholder={VALUE_WORDS.choose} />
+        </SelectTrigger>
+        <SelectContent>
+          {choices.map(({ value: key, label: name }) => (
+            <SelectItem key={key} value={key}>
+              {name}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+      {saved === undefined ? null : (
+        <NotSaved id={noteId} refused={undefined} saved={saved} />
+      )}
+    </div>
   );
 }
 
@@ -125,59 +138,42 @@ const NARROW = {
   ),
 };
 
-export interface PendingValue {
-  readonly column: number;
-  readonly row: number;
-  readonly source: string;
-  readonly revision: number;
-  readonly optionId: string | null;
-}
-
-interface LastChoice {
-  readonly error: Error | null;
-  readonly takeChoice: (
-    column: number,
-    revision: number,
-  ) => PendingValue | null;
-  readonly rememberChoice: (item: PendingValue) => void;
-  readonly heading: RefObject<HTMLHeadingElement | null>;
-  readonly failedChoice: string | undefined;
-  readonly showSaved: () => void;
-}
-
-interface PageProps extends StepProps, LastChoice {
-  readonly header: string;
-  readonly column: number;
+interface ValuesProps extends Pick<StepProps, "busy" | "view"> {
+  readonly picks: OwnPicks;
+  readonly isHeld: boolean;
+  readonly upTo: number;
+  readonly onPicked: (isOnlyOne: boolean) => void;
   readonly reload: () => void;
 }
+
+const rowId = ({ row }: Choice) => String(row);
 
 function ColumnValues({
   header,
   column,
+  field,
   view,
   busy,
-  change,
+  picks: { values: own, drop },
+  isHeld,
+  upTo,
+  onPicked,
   reload,
-  error,
-  takeChoice,
-  rememberChoice,
-  heading,
-  failedChoice,
-  showSaved,
-}: PageProps) {
+}: ValuesProps & {
+  readonly header: string;
+  readonly column: number;
+  readonly field: string;
+}) {
   const id = useId();
   const { typed, setTyped, search } = useValueSearch();
   const [pages, setPages] = useState<number[]>([]);
   const after = pages.at(-1) ?? 0;
+  const place = `${after}/${search}`;
 
-  const [choice, setChoice] = useState<{
-    row: number;
-    source: string;
-    optionId: string | null;
+  const [last, setLast] = useState<{
+    readonly place: string;
+    readonly list: ValuesAnswer;
   }>();
-
-  const section = useRef<HTMLElement>(null);
-  const announce = useStatusAnnouncer();
 
   const { data, isError, refetch } = useQuery({
     queryKey: [
@@ -194,126 +190,77 @@ function ColumnValues({
     retry: false,
   });
 
+  const isOther =
+    data !== undefined &&
+    (data.revision < view.revision || data.revision > upTo);
+
+  if (data !== undefined && !isOther && last?.list !== data) {
+    setLast({ place, list: data });
+  }
+
+  const failed = isError || isOther;
+  const list = !isOther && last?.place === place ? last.list : undefined;
+  const mine = list && own.shownIn(column, list);
+  const found = list && own.foundIn(column, list);
+
   useLayoutEffect(() => {
-    if (busy || !data) {
-      return;
+    if (found !== undefined && found.length > 0) {
+      drop(found);
     }
-
-    const last = takeChoice(column, data.revision);
-
-    if (!last) {
-      return;
-    }
-
-    const saved = data.values.find(
-      (item) => item.row === last.row && item.source === last.source,
-    );
-
-    if (saved?.decided && saved.optionId === last.optionId) {
-      announce(VALUE_WORDS.saved);
-    }
-
-    requestAnimationFrame(() => {
-      if (
-        document.activeElement === document.body ||
-        document.activeElement === heading.current
-      ) {
-        section.current
-          ?.querySelector<HTMLButtonElement>(`[data-value-row="${last.row}"]`)
-          ?.focus();
-      }
-    });
-  }, [data, busy, announce, column, takeChoice, heading]);
+  });
 
   const choices = [
-    ...(data?.options.map(({ id: key, label }) => ({
+    ...(list?.options.map(({ id: key, label }) => ({
       value: matchKey(key),
       label,
     })) ?? []),
     { value: LEAVE, label: VALUE_WORDS.leave },
   ];
 
-  const failure = failedChoice?.startsWith(`value/${column}/`) ? error : null;
-
-  const kept =
-    failure &&
-    choice &&
-    choices.some(({ value }) => value === matchKey(choice.optionId)) &&
-    !view.prepared?.mapping?.hasEdits
-      ? choice
+  const labelOf = ({
+    decided,
+    optionId,
+  }: Pick<Value, "decided" | "optionId">) =>
+    decided
+      ? choices.find(({ value }) => value === matchKey(optionId))?.label
       : undefined;
 
-  const rows = data?.values.map((item): Choice => ({
-    ...item,
-    ...(kept &&
-      kept.row === item.row &&
-      kept.source === item.source && {
-        optionId: kept.optionId,
-        decided: true,
-      }),
-    label: data.label,
-    choices,
-    busy,
-    locked: view.prepared?.mapping?.hasEdits === true,
-    select: (optionId) => {
-      setChoice({ row: item.row, source: item.source, optionId });
-      rememberChoice({
-        column,
-        row: item.row,
-        source: item.source,
-        revision: data.revision,
-        optionId,
-      });
-      announce(VALUE_WORDS.saving);
-      change({
-        same: `value/${column}/${JSON.stringify([view.id, data.revision, item.row, optionId])}`,
-        carryOut: async (operationId) =>
-          await chooseValue(
-            {
-              importId: view.id,
-              operationId: operationId(0),
-              expectedRevision: data.revision,
-            },
-            column,
-            item.row,
-            optionId,
+  const rows = list?.values.map((item): Choice => {
+    const kept = mine?.get(item.row);
+    const picked = kept && { decided: true, optionId: kept.optionId };
+    const saved = labelOf(item);
+
+    return {
+      ...item,
+      ...(picked && labelOf(picked) !== undefined && picked),
+      label: list.label,
+      choices,
+      busy,
+      locked: view.prepared?.mapping?.hasEdits === true,
+      noteId: `${id}-${item.row}`,
+      saved:
+        isHeld && kept !== undefined && kept.savedIn === undefined
+          ? savedChoiceIs(saved === undefined ? [] : [saved])
+          : undefined,
+      select: (optionId, option) => {
+        onPicked(
+          own.pick(
+            { column, field, option, optionId, seenIn: list.revision },
+            item,
           ),
-      });
-    },
-  }));
+        );
+      },
+    };
+  });
 
-  const failed =
-    isError || (data !== undefined && data.revision !== view.revision);
-
-  const unsaved =
-    kept && !failed
-      ? rows?.find(
-          (item) => item.row === kept.row && item.source === kept.source,
-        )
-      : undefined;
-
-  const next = data?.nextAfterRow ?? null;
-  const title = columnValuesLabel(data?.label ?? header);
+  const next = list?.nextAfterRow ?? null;
+  const title = columnValuesLabel(list?.label ?? header);
 
   return (
-    <section
-      ref={section}
-      aria-labelledby={id}
-      className="flex min-w-0 flex-col gap-3"
-    >
+    <section aria-labelledby={id} className="flex min-w-0 flex-col gap-3">
       <h4 id={id} className="font-medium wrap-anywhere">
         {title}
       </h4>
-      {failure && data ? (
-        <UnsavedNotice
-          error={failure}
-          changedMeanwhile={false}
-          hasUnsaved={unsaved !== undefined}
-          busy={busy}
-          onSave={() => unsaved?.select(unsaved.optionId)}
-          onShowSaved={showSaved}
-        />
-      ) : null}
       <FilterBar
         search={{
           value: typed,
@@ -325,7 +272,7 @@ function ColumnValues({
           },
         }}
       />
-      {!failed && !data ? <p role="status">{VALUE_WORDS.loading}</p> : null}
+      {!failed && !list ? <p role="status">{VALUE_WORDS.loading}</p> : null}
       {failed ? (
         <Notice title={VALUE_WORDS.failed} nextStep={VALUE_WORDS.reload}>
           <TryAgain
@@ -338,16 +285,17 @@ function ColumnValues({
           />
         </Notice>
       ) : null}
-      {!failed && rows && rows.length > 0 ? (
+      {rows && rows.length > 0 ? (
         <DataTableResponsive
           label={title}
           columns={COLUMNS}
           data={rows}
+          getRowId={rowId}
           config={PLAIN_TABLE}
           mobileCardConfig={NARROW}
         />
       ) : null}
-      {!failed && rows?.length === 0 ? (
+      {rows?.length === 0 ? (
         <p>{search === "" ? VALUE_WORDS.empty : VALUE_WORDS.noResults}</p>
       ) : null}
       {pages.length > 0 || next !== null ? (
@@ -377,42 +325,54 @@ function ColumnValues({
 }
 
 export function ValuesStep({
+  waits,
+  statusId,
   checkAgain,
   review,
-  reload,
+  children,
   ...step
-}: StepProps &
-  LastChoice & {
-    readonly checkAgain: () => void;
-    readonly review: () => void;
-    readonly reload: () => void;
-  }) {
+}: ValuesProps & {
+  readonly waits: boolean;
+  readonly statusId: string;
+  readonly checkAgain: () => void;
+  readonly review: () => void;
+  readonly children: ReactNode;
+}) {
   const { view, busy } = step;
   const checked = view.plan !== null;
+  const goOn = checked ? review : checkAgain;
 
   return (
     <>
       <p>{VALUE_WORDS.explain}</p>
       <p className="text-sm text-muted-foreground">{VALUE_WORDS.omitted}</p>
       {view.prepared?.mapping?.hasEdits ? <p>{VALUE_WORDS.edited}</p> : null}
-      {optionColumns(view).map(({ column, field, header }) => (
-        <ColumnValues
-          key={JSON.stringify([column, field])}
-          {...step}
-          header={header}
-          column={column}
-          reload={reload}
-        />
-      ))}
+      {optionColumns(view).map(({ column, field, header }) =>
+        field === null ? null : (
+          <ColumnValues
+            key={JSON.stringify([column, field])}
+            {...step}
+            header={header}
+            column={column}
+            field={field}
+          />
+        ),
+      )}
       {checked ? null : <p>{VALUE_WORDS.changed}</p>}
       <Button
         type="button"
         className="self-start"
-        disabled={busy || step.error !== null}
-        onClick={checked ? review : checkAgain}
+        aria-disabled={busy || waits ? true : undefined}
+        aria-describedby={waits ? statusId : undefined}
+        onClick={() => {
+          if (!busy && !waits) {
+            goOn();
+          }
+        }}
       >
         {checked ? VALUE_WORDS.review : VALUE_WORDS.check}
       </Button>
+      {children}
     </>
   );
 }

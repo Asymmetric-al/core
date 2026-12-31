@@ -1,0 +1,1614 @@
+// @vitest-environment jsdom
+
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  within,
+} from "@testing-library/react";
+import type { JSDOM } from "jsdom";
+import { Activity } from "react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
+
+import { ImportSteps } from "../../../../apps/admin/features/data-tools/import-page/import-steps";
+import {
+  QueryClient,
+  QueryClientProvider,
+} from "../../../../apps/admin/node_modules/@tanstack/react-query/build/modern/index.js";
+import { NuqsTestingAdapter } from "../../../../apps/admin/node_modules/nuqs/dist/adapters/testing.js";
+import { COLUMN_MODES } from "../../../../packages/api/src/admin/imports-migration/column-labels";
+import type { ColumnMode } from "../../../../packages/api/src/admin/imports-migration/column-labels";
+import type {
+  ImportAnswer,
+  ImportColumnAnswer,
+  ValuesAnswer,
+} from "../../../../packages/api/src/admin/imports-migration/import-answers";
+import { ARRIVED_BEFORE_CANCEL } from "../../../../packages/api/src/admin/imports-migration/import-words";
+import { OUTCOMES } from "../../../../packages/api/src/admin/imports-migration/outcome-codes";
+import { hasUnsavedWork } from "../../../../packages/database/unsaved-work";
+import {
+  answerSave,
+  changedBy,
+  readSave,
+  TOO_LATE,
+} from "./draft-saves-fixture";
+import { openUploadScope, readFile } from "./file-fixture";
+import {
+  checking,
+  decided,
+  ID,
+  importWith,
+  pageOf,
+  refuse,
+  waitingRow,
+} from "./review-page-fixture";
+
+declare const jsdom: JSDOM;
+
+Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+
+const NOT_SAVED =
+  "Your choices are still here, but they aren't saved. Save them now or show the saved choices.";
+
+const NO_ANSWER = "We didn't get an answer";
+const NOT_YET = "Not saved yet.";
+const SAVED = "Your choices are saved.";
+const SAVING = "Saving your choices…";
+const MODE_SAVED = "Choice saved. Check the rows again when you finish.";
+const SHOWS_LATEST = "This page now shows the latest version.";
+const SAVE_MINE = "Save my choices";
+const SHOW_SAVED = "Show the saved choices";
+const TO_VALUES = "Go to the Values step";
+const TO_REVIEW = "Go to the Review and import step";
+const CHANGED_MEANWHILE = "Somebody changed these choices meanwhile.";
+const VALUES_WAIT = "Your choices on the Values step aren't saved yet.";
+const NOT_LOADED = "We couldn't load these values.";
+
+const REVIEW_WAITS =
+  "Your choices on the Review and import step aren't saved yet.";
+
+const NO_LONGER_FITS =
+  "A choice that wasn't saved doesn't fit this import any more.";
+
+const VALUES = "Match your values";
+const COLUMNS = "Confirm your columns";
+const REVIEW = "Review and import";
+const CHECK = "Check the rows";
+const CHECK_AGAIN = "Check the rows again";
+const CONFIRM = "Add 3 people";
+
+type Prepared = NonNullable<ImportAnswer["prepared"]>;
+
+type Modes = NonNullable<ImportAnswer["columnModes"]>;
+
+const field = (key: string, label: string, kind: "option" | "text") => ({
+  key,
+  label,
+  required: false,
+  address: false,
+  kind,
+  blankTokens: ["N/A"],
+});
+
+const column = (
+  number: number,
+  header: string,
+  key: string,
+): ImportColumnAnswer => ({
+  column: number,
+  header,
+  empty: false,
+  proposed: key,
+  examples: [],
+  field: key,
+});
+
+const PREPARED: Prepared = {
+  file: readFile(),
+  fields: [
+    field("first_name", "First name", "text"),
+    field("notes", "Notes", "text"),
+    field("frequency", "Frequency", "option"),
+    field("status", "Status", "option"),
+  ],
+  picked: null,
+  lockedFields: [],
+  mapping: {
+    headerRow: 1,
+    separator: ",",
+    sheet: null,
+    confirmed: true,
+    fileId: "file-1",
+    version: 1,
+    columns: [
+      column(1, "Given name", "first_name"),
+      column(2, "Orders", "notes"),
+      column(3, "Giving", "frequency"),
+      column(4, "Step", "status"),
+    ],
+  },
+};
+
+const mode = (number: number, header: string, label: string) => ({
+  column: number,
+  header,
+  label,
+  mode: "fill_empty" as const,
+  mayChoose: true,
+  note: null,
+});
+
+const MODES: Modes = [
+  mode(2, "Orders", "Notes"),
+  mode(3, "Giving", "Frequency"),
+  mode(4, "Step", "Status"),
+];
+
+const READY = importWith(
+  { new: 3 },
+  { confirm: CONFIRM, prepared: PREPARED, columnModes: MODES },
+);
+
+const TO_MATCH = importWith(
+  { new: 2, needs_fixing: 1, needs_decision: 2 },
+  { prepared: PREPARED, columnModes: MODES },
+);
+
+type List = Pick<ValuesAnswer, "label" | "options" | "values">;
+
+const value = (row: number, source: string) => ({
+  row,
+  rows: 1,
+  source,
+  decided: false,
+  optionId: null,
+});
+
+const HIDDEN_MODES: Modes = MODES.map((each) => ({
+  ...each,
+  header: null,
+  modes: [],
+  mayChoose: false,
+}));
+
+const SOURCE = "00000000-0000-4000-8000-0000000000c1";
+
+const PART =
+  "http://127.0.0.1:54321/storage/v1/object/upload/sign/staff-import-files/tenant/file/part-0?token=signed";
+
+const LISTS: ReadonlyMap<number, List> = new Map([
+  [
+    3,
+    {
+      label: "Frequency",
+      options: [
+        { id: "monthly", label: "Monthly" },
+        { id: "quarterly", label: "Quarterly" },
+        { id: "yearly", label: "Yearly" },
+      ],
+      values: [
+        value(2, "MTH"),
+        value(3, "QTR"),
+        value(4, "YR"),
+        value(5, "WK"),
+      ],
+    },
+  ],
+  [
+    4,
+    {
+      label: "Status",
+      options: [
+        { id: "active", label: "Active" },
+        { id: "past", label: "Past" },
+      ],
+      values: [value(2, "A"), value(3, "P")],
+    },
+  ],
+]);
+
+const PAGE = 3;
+
+type Reply = (usual: () => Response) => Promise<Response> | Response;
+
+let view: ImportAnswer;
+let lists: ReadonlyMap<number, List>;
+let asked: { readonly address: string; readonly body: string }[];
+let once: Map<string, Reply[]>;
+let always: Map<string, Reply>;
+let recorded: Map<string, number>;
+
+const pass = async (ms = 50) => {
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(ms);
+  });
+};
+
+const open = async (shown = view) => {
+  view = shown;
+
+  const client = new QueryClient();
+
+  const page = (state: "hidden" | "visible", hidden: boolean) => (
+    <Activity mode={state}>
+      <NuqsTestingAdapter hasMemory>
+        <QueryClientProvider client={client}>
+          <ImportSteps importId={view.id} hidden={hidden} />
+        </QueryClientProvider>
+      </NuqsTestingAdapter>
+    </Activity>
+  );
+
+  const { rerender } = render(page("visible", shown.hidden));
+  await pass();
+
+  return {
+    turn: async (state: "hidden" | "visible", hidden = view.hidden) => {
+      rerender(page(state, hidden));
+      await pass();
+    },
+  };
+};
+
+const answerNext = (address: string, ...replies: readonly Reply[]) => {
+  once.set(address, [...(once.get(address) ?? []), ...replies]);
+};
+
+const lost: Reply = () => {
+  throw new TypeError("Failed to fetch");
+};
+
+const lostAfterwards: Reply = (usual) => {
+  usual();
+
+  throw new TypeError("Failed to fetch");
+};
+
+const neverAnswers = (address: string) => {
+  answerNext(address, lost, lost, lost, lost);
+};
+
+const slowly = (address: string, answer: Reply = (usual) => usual()) => {
+  const { promise, resolve } = Promise.withResolvers<undefined>();
+  answerNext(address, async (usual) => {
+    await promise;
+
+    return await answer(usual);
+  });
+
+  return async () => {
+    resolve(undefined);
+    await pass();
+  };
+};
+
+const answersLate = (address: string) => {
+  const { promise, resolve } = Promise.withResolvers<undefined>();
+  answerNext(address, async (usual) => {
+    const response = usual();
+    await promise;
+
+    return response;
+  });
+
+  return async () => {
+    resolve(undefined);
+    await pass();
+  };
+};
+
+const button = (name: RegExp | string) =>
+  screen.queryByRole("button", { name });
+
+const press = async (name: RegExp | string) => {
+  const pressed = screen.getByRole("button", { name });
+  pressed.focus();
+  fireEvent.click(pressed);
+  await pass();
+};
+
+const isHeld = (name: string) => {
+  const held = screen.getByRole<HTMLButtonElement>("button", { name });
+
+  return held.disabled || held.getAttribute("aria-disabled") === "true";
+};
+
+const goTo = async (
+  step: "Columns" | "File" | "Review and import" | "Values",
+) => {
+  await press(new RegExp(`^${step} (?:To do|Finished|Needs fixing)`));
+};
+
+const stepHeading = () => screen.getAllByRole("heading", { level: 3 })[0];
+const heading = () => stepHeading()?.textContent;
+
+const describedBy = (element: HTMLElement | null) =>
+  (element?.getAttribute("aria-describedby") ?? "")
+    .split(" ")
+    .map((id) => document.querySelector(`[id="${id}"]`)?.textContent)
+    .join(" ");
+
+const box = (source: string, label = "Frequency") =>
+  screen.getByRole("combobox", { name: `Match ${source} in ${label}` });
+
+const shownFor = (source: string, label?: string) =>
+  box(source, label).querySelector('[data-slot="select-value"]')?.textContent;
+
+const match = async (source: string, option: string, label?: string) => {
+  const trigger = box(source, label);
+  trigger.focus();
+  fireEvent.click(trigger);
+  await pass();
+  fireEvent.mouseMove(screen.getByRole("option", { name: option }));
+  await pass();
+  fireEvent.click(screen.getByRole("option", { name: option }));
+  await pass();
+};
+
+const search = async (text: string) => {
+  const [first] = screen.getAllByLabelText("Search values");
+  fireEvent.change(first ?? document.body, { target: { value: text } });
+  await pass(400);
+  await pass();
+};
+
+const radio = (name: string, choice: string) =>
+  within(screen.getByRole("radiogroup", { name })).getByRole("radio", {
+    name: choice,
+  });
+
+const isChosen = (name: string, choice: string) =>
+  radio(name, choice).getAttribute("aria-checked") === "true";
+
+const choose = async (name: string, choice: string) => {
+  radio(name, choice).focus();
+  fireEvent.click(radio(name, choice));
+  await pass();
+};
+
+const ORDERS = "Orders Use as Notes";
+const GIVING = "Giving Use as Frequency";
+
+const leaveOut = async (name: string) => {
+  const card = within(screen.getByRole("group", { name }));
+  fireEvent.click(card.getByRole("radio", { name: "Leave out" }));
+  await pass();
+  fireEvent.click(
+    card.getByRole("radio", { name: "We don't need it in Asym" }),
+  );
+  await pass();
+};
+
+const editSchema = z.object({
+  operationId: z.guid(),
+  expectedRevision: z.number(),
+});
+
+const valueSchema = editSchema.extend({
+  column: z.number(),
+  row: z.number(),
+  optionId: z.string().nullable(),
+});
+
+const modeSchema = editSchema.extend({
+  planRevision: z.number(),
+  column: z.number(),
+  mode: z.enum(COLUMN_MODES),
+});
+
+const sent = (address: string) =>
+  asked.flatMap((each) =>
+    each.address === address ? [z.json().parse(JSON.parse(each.body))] : [],
+  );
+
+const sentValues = () =>
+  sent("PATCH values").map((body) => {
+    const { expectedRevision, row, optionId } = valueSchema.parse(body);
+
+    return [expectedRevision, row, optionId];
+  });
+
+const sentModes = () =>
+  sent("POST mode").map((body) => {
+    const choice = modeSchema.parse(body);
+
+    return [choice.expectedRevision, choice.column, choice.mode];
+  });
+
+const asksToStay = () => {
+  const event = new Event("beforeunload", { cancelable: true });
+  window.dispatchEvent(event);
+
+  return event.defaultPrevented;
+};
+
+const alertText = () =>
+  screen
+    .queryAllByRole("alert")
+    .map(({ textContent }) => textContent)
+    .join(" ");
+
+const status = () =>
+  [...document.querySelectorAll('p[role="status"]')]
+    .map(({ textContent }) => textContent)
+    .join(" ");
+
+const spoken = () =>
+  document.querySelector('[data-ui-sdk-announcer=""]')?.textContent;
+
+const saveValue = (body: string): Response => {
+  const { operationId, expectedRevision, ...picked } = valueSchema.parse(
+    JSON.parse(body),
+  );
+
+  if (expectedRevision !== view.revision) {
+    return changedBy(TOO_LATE);
+  }
+
+  if (view.hidden) {
+    return refuse("access_refused");
+  }
+
+  if (view.prepared?.mapping?.confirmed !== true) {
+    return refuse("columns_not_confirmed");
+  }
+
+  lists = new Map(
+    [...lists].map(([number, list]) => [
+      number,
+      number === picked.column
+        ? {
+            ...list,
+            values: list.values.map((each) =>
+              each.row === picked.row
+                ? { ...each, decided: true, optionId: picked.optionId }
+                : each,
+            ),
+          }
+        : list,
+    ]),
+  );
+  view = {
+    ...view,
+    revision: view.revision + 1,
+    plan: null,
+    confirm: null,
+    columnModes: [],
+    prepared: { ...view.prepared, hasValueChoices: true },
+  };
+  recorded.set(operationId, view.revision);
+
+  return Response.json({ importId: ID, revision: view.revision });
+};
+
+const withMode = (
+  shown: ImportAnswer,
+  number: number,
+  chosen: ColumnMode,
+): ImportAnswer => ({
+  ...shown,
+  revision: shown.revision + 1,
+  confirm: null,
+  plan: shown.plan && { ...shown.plan, needsCheck: true },
+  prepared: shown.prepared && {
+    ...shown.prepared,
+    hasValueChoices: undefined,
+  },
+  columnModes: shown.columnModes?.map((each) =>
+    each.column === number ? { ...each, mode: chosen } : each,
+  ),
+});
+
+const saveMode = (body: string): Response => {
+  const choice = modeSchema.parse(JSON.parse(body));
+
+  if (
+    choice.expectedRevision !== view.revision ||
+    choice.planRevision !== view.plan?.revision
+  ) {
+    return changedBy(TOO_LATE);
+  }
+
+  view = withMode(view, choice.column, choice.mode);
+  recorded.set(choice.operationId, view.revision);
+
+  return Response.json({ importId: ID, revision: view.revision });
+};
+
+const saveColumns = (body: string): Response => {
+  const { operationId } = readSave("columns", body);
+  const answered = answerSave(view, "columns", body);
+  view = { ...answered.view, columnModes: [] };
+
+  if (answered.response.ok) {
+    view = { ...view, confirm: null };
+    recorded.set(operationId, view.revision);
+  }
+
+  return answered.response;
+};
+
+const checked = (shown: ImportAnswer): ImportAnswer => ({
+  ...READY,
+  revision: shown.revision + 1,
+  plan: READY.plan && {
+    ...READY.plan,
+    revision: (shown.plan?.revision ?? 2) + 1,
+  },
+  columnModes: shown.columnModes ?? MODES,
+  prepared: shown.prepared?.mapping
+    ? {
+        ...shown.prepared,
+        mapping: { ...shown.prepared.mapping, confirmed: true },
+      }
+    : shown.prepared,
+});
+
+const readList = (search_: string | null, query: URLSearchParams): Response => {
+  const list = lists.get(Number(query.get("column")));
+
+  if (list === undefined) {
+    return refuse("request_refused");
+  }
+
+  const wanted = decodeURIComponent(search_ ?? "");
+
+  const left = list.values.filter(
+    ({ row, source }) =>
+      row > Number(query.get("afterRow")) && source.includes(wanted),
+  );
+
+  return Response.json({
+    ...list,
+    revision: view.revision,
+    values: left.slice(0, PAGE),
+    nextAfterRow: left.length > PAGE ? (left[PAGE - 1]?.row ?? null) : null,
+  });
+};
+
+const usualAnswer = (address: string, body: string): Response => {
+  if (address.startsWith("GET rows")) {
+    return Response.json(pageOf([waitingRow(5), waitingRow(6)]));
+  }
+
+  if (address === "GET file") {
+    return Response.json({ separator: ",", rows: [] });
+  }
+
+  if (address.startsWith("GET")) {
+    return Response.json(view);
+  }
+
+  const known = editSchema.partial().parse(JSON.parse(body));
+  const before = recorded.get(known.operationId ?? "");
+
+  if (before !== undefined) {
+    return Response.json({ importId: ID, revision: before });
+  }
+
+  if (address === "PATCH values") {
+    return saveValue(body);
+  }
+
+  if (address === "POST mode") {
+    return saveMode(body);
+  }
+
+  if (address === "PATCH columns") {
+    return saveColumns(body);
+  }
+
+  if (address === "POST decisions") {
+    view = { ...view, revision: view.revision + 1 };
+
+    return Response.json(decided({ revision: view.revision }));
+  }
+
+  if (address === "POST plan") {
+    view = checked(view);
+
+    return Response.json({ importId: ID, revision: view.revision });
+  }
+
+  return address === "POST confirm"
+    ? Response.json({ importId: ID, revision: view.revision, started: true })
+    : refuse("request_refused");
+};
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  vi.stubGlobal("matchMedia", () =>
+    Object.assign(new EventTarget(), { matches: false }),
+  );
+  document.querySelector('[data-ui-sdk-announcer=""]')?.replaceChildren();
+  view = READY;
+  lists = LISTS;
+  asked = [];
+  once = new Map();
+  always = new Map();
+  recorded = new Map();
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+    const { pathname, searchParams } = new URL(
+      input instanceof Request ? input.url : input,
+      "https://core.example.test",
+    );
+
+    const place = /\/imports\/[^/]+\/?(.*)$/u.exec(pathname)?.[1] ?? "";
+    const address = `${init?.method ?? "GET"} ${place}`.trim();
+    const body = z.string().catch("").parse(init?.body);
+    const wanted = new Headers(init?.headers).get("x-import-search");
+    asked.push({ address, body });
+    await Promise.resolve();
+
+    const usual = () =>
+      address === "GET values"
+        ? readList(wanted, searchParams)
+        : usualAnswer(address, body);
+
+    const reply = once.get(address)?.shift() ?? always.get(address);
+
+    return reply === undefined ? usual() : await reply(usual);
+  });
+});
+
+afterEach(async () => {
+  cleanup();
+  window.history.replaceState(null, "", "/");
+  await pass(60_000);
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
+
+const theyChanged = () => {
+  view = { ...view, revision: view.revision + 1 };
+};
+
+describe("#2566 a value choice that is not saved", () => {
+  it("stays on Values with both ways out when a colleague was faster", async () => {
+    await open(READY);
+    await goTo("Values");
+    theyChanged();
+    await match("MTH", "Monthly");
+
+    expect(heading()).toBe(VALUES);
+    expect(alertText()).toContain(TOO_LATE);
+    expect(alertText()).toContain(NOT_SAVED);
+    expect(shownFor("MTH")).toBe("Monthly");
+    expect(describedBy(box("MTH"))).toContain(NOT_YET);
+    expect(describedBy(box("QTR"))).not.toContain(NOT_YET);
+    expect(isHeld(REVIEW)).toBe(true);
+
+    await press(SAVE_MINE);
+    expect(sentValues()).toEqual([
+      [7, 2, "monthly"],
+      [8, 2, "monthly"],
+    ]);
+    expect(alertText()).toBe("");
+    expect(status()).toContain(SAVED);
+    expect(shownFor("MTH")).toBe("Monthly");
+    expect(isHeld(CHECK)).toBe(false);
+  });
+
+  it("shows the saved choice again when the person asks for it", async () => {
+    await open(TO_MATCH);
+    theyChanged();
+    await match("MTH", "Monthly");
+    await press(SHOW_SAVED);
+
+    expect(shownFor("MTH")).toBe("Choose an option");
+    expect(alertText()).toBe("");
+    expect(document.activeElement).toBe(stepHeading());
+    expect(isHeld(REVIEW)).toBe(false);
+    expect(sentValues()).toHaveLength(1);
+  });
+
+  it("stays through a search, another page and a later choice", async () => {
+    await open(TO_MATCH);
+    theyChanged();
+    await match("MTH", "Monthly");
+    await search("Q");
+    expect(alertText()).toContain(NOT_SAVED);
+    expect(alertText()).toContain("MTH");
+    expect(button(SAVE_MINE)).not.toBeNull();
+
+    await match("QTR", "Quarterly");
+    expect(alertText()).toContain("MTH");
+    expect(alertText()).toContain("QTR");
+    expect(sentValues()).toHaveLength(1);
+
+    await search("");
+    await press("Next values");
+    expect(alertText()).toContain(NOT_SAVED);
+
+    await press(SAVE_MINE);
+    expect(sentValues().slice(1)).toEqual([
+      [8, 2, "monthly"],
+      [9, 3, "quarterly"],
+    ]);
+    expect(alertText()).toBe("");
+    expect(status()).toContain(SAVED);
+  });
+
+  it("holds Confirm on Review, and leads back to Values", async () => {
+    await open(READY);
+    await goTo("Values");
+    neverAnswers("PATCH values");
+    await match("MTH", "Monthly");
+    await pass(4000);
+    expect(alertText()).toContain(NO_ANSWER);
+
+    await goTo("Review and import");
+    expect(alertText()).toContain(VALUES_WAIT);
+    expect(isHeld(CONFIRM)).toBe(true);
+    expect(describedBy(button(CONFIRM))).toContain(VALUES_WAIT);
+
+    await press(CONFIRM);
+    expect(sent("POST confirm")).toEqual([]);
+
+    await press(TO_VALUES);
+    expect(heading()).toBe(VALUES);
+    expect(shownFor("MTH")).toBe("Monthly");
+    expect(alertText()).toContain(NO_ANSWER);
+
+    await goTo("Review and import");
+    await press(SHOW_SAVED);
+    expect(alertText()).toBe("");
+    expect(isHeld(CONFIRM)).toBe(false);
+    expect(asksToStay()).toBe(false);
+  });
+
+  it("holds no column choice, and Columns says that it waits", async () => {
+    await open(READY);
+    await goTo("Values");
+    neverAnswers("PATCH values");
+    await match("MTH", "Monthly");
+    await pass(4000);
+    await goTo("Columns");
+    expect(alertText()).toContain(VALUES_WAIT);
+    expect(button(SAVE_MINE)).toBeNull();
+
+    await leaveOut("Orders");
+    expect(sent("PATCH columns")).toMatchObject([{ expectedRevision: 7 }]);
+    expect(sentValues()).toHaveLength(4);
+    expect(status()).not.toContain(SAVED);
+    expect(asksToStay()).toBe(true);
+  });
+
+  it("says why, and holds nothing, when its column takes no options any more", async () => {
+    await open(TO_MATCH);
+    answerNext("PATCH values", () => {
+      view = {
+        ...view,
+        prepared: {
+          ...PREPARED,
+          fields: PREPARED.fields.filter(({ key }) => key !== "frequency"),
+        },
+      };
+
+      return refuse("field_not_editable");
+    });
+    await match("MTH", "Monthly");
+
+    expect(heading()).toBe(VALUES);
+    expect(screen.queryByRole("combobox", { name: /Frequency/ })).toBeNull();
+    expect(alertText()).toContain(OUTCOMES.field_not_editable.reason);
+    expect(alertText()).not.toContain(NOT_SAVED);
+    expect(isHeld(REVIEW)).toBe(false);
+    expect(asksToStay()).toBe(false);
+
+    await match("A", "Active", "Status");
+    expect(alertText()).toBe("");
+    expect(sentValues()).toHaveLength(2);
+    expect(status()).toContain(SAVED);
+  });
+});
+
+describe("#2566 a value choice that the person changes or takes up again", () => {
+  it("sends another option for the same value without a second press", async () => {
+    await open(TO_MATCH);
+    neverAnswers("PATCH values");
+    await match("MTH", "Monthly");
+    await pass(4000);
+    expect(alertText()).toContain(NO_ANSWER);
+
+    await match("MTH", "Yearly");
+    expect(sentValues().slice(4)).toEqual([[7, 2, "yearly"]]);
+    expect(shownFor("MTH")).toBe("Yearly");
+    expect(alertText()).toBe("");
+    expect(status()).toContain(SAVED);
+  });
+
+  it("keeps the other values held when one of them is chosen again", async () => {
+    await open(TO_MATCH);
+    neverAnswers("PATCH values");
+    await match("MTH", "Monthly");
+    await pass(4000);
+    await match("QTR", "Quarterly");
+    await match("QTR", "Yearly");
+
+    expect(sentValues()).toHaveLength(4);
+    expect(describedBy(box("MTH"))).toContain(NOT_YET);
+    expect(describedBy(box("QTR"))).toContain(NOT_YET);
+    expect(alertText()).toContain("QTR: Yearly");
+
+    await press(SAVE_MINE);
+    expect(sentValues().slice(4)).toEqual([
+      [7, 2, "monthly"],
+      [8, 3, "yearly"],
+    ]);
+    expect(document.activeElement).toBe(stepHeading());
+    expect(status()).toContain(SAVED);
+  });
+
+  it("asks for the value that waited when the lost one turns out to be saved", async () => {
+    await open(TO_MATCH);
+    answerNext(
+      "PATCH values",
+      lostAfterwards,
+      lostAfterwards,
+      lostAfterwards,
+      lostAfterwards,
+    );
+    await match("MTH", "Monthly");
+    await match("QTR", "Quarterly");
+    await pass(4000);
+
+    expect(alertText()).toContain("QTR: Quarterly");
+    expect(alertText()).not.toContain("MTH");
+    expect(shownFor("MTH")).toBe("Monthly");
+
+    await press(SAVE_MINE);
+    expect(sentValues().slice(4)).toEqual([[8, 3, "quarterly"]]);
+    expect(status()).toContain(SAVED);
+  });
+
+  it("asks about a value that was set back while the first choice got no answer", async () => {
+    await open(TO_MATCH);
+    await match("MTH", "Monthly");
+    answerNext(
+      "PATCH values",
+      lostAfterwards,
+      lostAfterwards,
+      lostAfterwards,
+      lostAfterwards,
+    );
+    await match("MTH", "Yearly");
+    await match("MTH", "Monthly");
+    await pass(4000);
+
+    expect(shownFor("MTH")).toBe("Monthly");
+    expect(alertText()).toContain(NOT_SAVED);
+    expect(describedBy(box("MTH"))).toContain("Saved choice: Yearly.");
+
+    await press(SAVE_MINE);
+    expect(sentValues().at(-1)).toEqual([9, 2, "monthly"]);
+    expect(shownFor("MTH")).toBe("Monthly");
+    expect(status()).toContain(SAVED);
+  });
+
+  it("tells when a choice that got no answer doesn't fit any more", async () => {
+    await open(READY);
+    await goTo("Values");
+    neverAnswers("PATCH values");
+    await match("MTH", "Monthly");
+    await pass(4000);
+    await goTo("Columns");
+    await leaveOut("Giving");
+
+    expect(alertText()).toContain(NO_LONGER_FITS);
+    expect(alertText()).not.toContain(VALUES_WAIT);
+    expect(asksToStay()).toBe(false);
+
+    await leaveOut("Orders");
+    expect(alertText()).toBe("");
+    expect(sentValues()).toHaveLength(4);
+  });
+
+  it("tells it too when the cells of these rows were corrected meanwhile", async () => {
+    await open(READY);
+    await goTo("Values");
+    neverAnswers("PATCH values");
+    await match("MTH", "Monthly");
+    await pass(4000);
+    view = {
+      ...view,
+      revision: 8,
+      prepared: view.prepared?.mapping
+        ? {
+            ...view.prepared,
+            mapping: { ...view.prepared.mapping, hasEdits: true },
+          }
+        : null,
+    };
+    await goTo("Review and import");
+
+    expect(alertText()).toContain(NO_LONGER_FITS);
+    expect(isHeld(CONFIRM)).toBe(false);
+    expect(asksToStay()).toBe(false);
+  });
+
+  it("tells it beside the news of a file that came before it was stopped", async () => {
+    await openUploadScope();
+    await open(READY);
+    await goTo("Values");
+    neverAnswers("PATCH values");
+    await match("MTH", "Monthly");
+    await pass(4000);
+    await goTo("File");
+    await press("Choose another file");
+    always.set("POST file", () =>
+      Response.json({
+        importId: ID,
+        revision: 7,
+        uploadId: SOURCE,
+        receivedBytes: 0,
+        finished: false,
+        nextPart: { address: PART, byteLength: 3 },
+      }),
+    );
+    always.set("PUT", async () => await new Promise<Response>(() => {}));
+    answerNext("DELETE file", () => {
+      view = {
+        ...view,
+        revision: 8,
+        plan: null,
+        confirm: null,
+        columnModes: [],
+        prepared: {
+          ...PREPARED,
+          file: readFile({ id: SOURCE, name: "families.csv" }),
+          mapping: null,
+        },
+      };
+
+      return refuse("changed_elsewhere");
+    });
+    fireEvent.change(
+      document.querySelector('input[type="file"]') ?? document.body,
+      { target: { files: [new File(["a,b"], "families.csv")] } },
+    );
+    await pass();
+    await press("Cancel");
+
+    expect(alertText()).toContain(ARRIVED_BEFORE_CANCEL.happened);
+    expect(alertText()).toContain(NO_LONGER_FITS);
+    expect(asksToStay()).toBe(false);
+  });
+});
+
+describe("#2566 values while they are saved", () => {
+  it("lets the person go on with the next value, and sends each on the answer before", async () => {
+    await open(TO_MATCH);
+    const answer = slowly("PATCH values");
+    await match("MTH", "Monthly");
+    await match("QTR", "Quarterly");
+
+    expect(shownFor("MTH")).toBe("Monthly");
+    expect(shownFor("QTR")).toBe("Quarterly");
+    expect(sentValues()).toEqual([[7, 2, "monthly"]]);
+    expect(status()).toContain(SAVING);
+    expect(isHeld(REVIEW)).toBe(true);
+    expect(describedBy(button(REVIEW))).toContain(SAVING);
+
+    await answer();
+    await pass();
+    expect(sentValues()).toEqual([
+      [7, 2, "monthly"],
+      [8, 3, "quarterly"],
+    ]);
+    expect(status()).toContain(SAVED);
+    expect(document.activeElement).toBe(box("QTR"));
+
+    await press(CHECK);
+    expect(sent("POST plan")).toMatchObject([{ expectedRevision: 9 }]);
+    expect(heading()).toBe(REVIEW);
+  });
+
+  it("sends the choices that waited when the page is left", async () => {
+    await open(TO_MATCH);
+    const answer = slowly("PATCH values");
+    await match("MTH", "Monthly");
+    await match("QTR", "Quarterly");
+    cleanup();
+    expect(asksToStay()).toBe(true);
+
+    await answer();
+    expect(sentValues()).toEqual([
+      [7, 2, "monthly"],
+      [8, 3, "quarterly"],
+    ]);
+    expect(asksToStay()).toBe(false);
+  });
+
+  it("keeps the list on screen when the reading after a save fails", async () => {
+    await open(TO_MATCH);
+    always.set("GET", () => Response.json({}, { status: 503 }));
+    always.set("GET values", () => Response.json({}, { status: 503 }));
+    await match("MTH", "Monthly");
+    await pass(8000);
+    expect(shownFor("MTH")).toBe("Monthly");
+
+    await match("QTR", "Quarterly");
+    expect(sentValues()).toEqual([
+      [7, 2, "monthly"],
+      [8, 3, "quarterly"],
+    ]);
+
+    always.clear();
+    await press("Try again");
+    expect(shownFor("MTH")).toBe("Monthly");
+    expect(shownFor("QTR")).toBe("Quarterly");
+    expect(alertText()).toBe("");
+    expect(isHeld(CHECK)).toBe(false);
+  });
+
+  it("keeps the list, and says why it may be old, when only the list can't be read", async () => {
+    await open(TO_MATCH);
+    always.set("GET values", () => Response.json({}, { status: 503 }));
+    await match("MTH", "Monthly");
+    await pass();
+
+    expect(shownFor("MTH")).toBe("Monthly");
+    expect(alertText()).toContain(NOT_LOADED);
+    expect(status()).toContain(SAVED);
+    expect(isHeld(CHECK)).toBe(false);
+
+    always.clear();
+
+    for (const again of screen.getAllByRole("button", { name: "Try again" })) {
+      fireEvent.click(again);
+    }
+
+    await pass();
+    expect(shownFor("MTH")).toBe("Monthly");
+    expect(alertText()).toBe("");
+  });
+
+  it("takes a list that is newer than the answer of a running save", async () => {
+    await open(TO_MATCH);
+    const read = slowly("GET values");
+    await match("MTH", "Monthly");
+    const answer = answersLate("PATCH values");
+    await match("QTR", "Quarterly");
+    await read();
+
+    expect(alertText()).toBe("");
+    expect(shownFor("MTH")).toBe("Monthly");
+    expect(shownFor("QTR")).toBe("Quarterly");
+    expect(status()).toContain(SAVING);
+
+    await answer();
+    await pass();
+    expect(alertText()).toBe("");
+    expect(shownFor("QTR")).toBe("Quarterly");
+    expect(status()).toContain(SAVED);
+    expect(sentValues()).toHaveLength(2);
+  });
+
+  it("takes a list that is newer than the page, and lets a choice wait for the page", async () => {
+    await open(READY);
+    theyChanged();
+    const answer = slowly("GET");
+    await goTo("Values");
+    expect(alertText()).toBe("");
+
+    await match("MTH", "Monthly");
+    expect(sentValues()).toEqual([]);
+    expect(status()).toContain(NOT_YET);
+
+    await answer();
+    await pass();
+    expect(sentValues()).toEqual([[8, 2, "monthly"]]);
+    expect(alertText()).toBe("");
+    expect(status()).toContain(SAVED);
+  });
+
+  it("saves a choice of what we do with a column first, then values, then columns", async () => {
+    await open(READY);
+    const answer = slowly("POST mode");
+    await choose(ORDERS, "Ignore");
+    await choose(GIVING, "Ignore");
+    await goTo("Values");
+    await match("A", "Active", "Status");
+    await goTo("Columns");
+    await leaveOut("Given name");
+    await answer();
+    await pass();
+    await pass();
+
+    expect(
+      asked
+        .filter(({ address }) => !address.startsWith("GET"))
+        .map(({ address, body }) => [
+          address,
+          editSchema.parse(JSON.parse(body)).expectedRevision,
+        ]),
+    ).toEqual([
+      ["POST mode", 7],
+      ["POST mode", 8],
+      ["PATCH values", 9],
+      ["PATCH columns", 10],
+    ]);
+    expect(heading()).toBe(COLUMNS);
+    expect(status()).toContain(SAVED);
+  });
+
+  it("knows a choice that was recorded although its answer was lost", async () => {
+    await open(TO_MATCH);
+    answerNext(
+      "PATCH values",
+      lostAfterwards,
+      lostAfterwards,
+      lostAfterwards,
+      lostAfterwards,
+    );
+    await match("MTH", "Monthly");
+    await pass(4000);
+
+    expect(shownFor("MTH")).toBe("Monthly");
+    expect(alertText()).toBe("");
+    expect(asksToStay()).toBe(false);
+    expect(isHeld(CHECK)).toBe(false);
+  });
+
+  it("saves a choice that is taken back while it is being saved", async () => {
+    await open(TO_MATCH);
+    await match("MTH", "Monthly");
+    const answer = slowly("PATCH values");
+    await match("MTH", "Yearly");
+    await match("MTH", "Monthly");
+    await answer();
+    await pass();
+
+    expect(sentValues()).toEqual([
+      [7, 2, "monthly"],
+      [8, 2, "yearly"],
+      [9, 2, "monthly"],
+    ]);
+    expect(shownFor("MTH")).toBe("Monthly");
+    expect(status()).toContain(SAVED);
+  });
+});
+
+describe("#2566 Values when it can't be opened", () => {
+  it("waits for a check that is running, and is there again after it", async () => {
+    await open(READY);
+    await goTo("Values");
+    neverAnswers("PATCH values");
+    await match("MTH", "Monthly");
+    await pass(4000);
+    view = { ...checking(true), revision: 8, prepared: PREPARED };
+    await goTo("Columns");
+
+    expect(alertText()).toContain(VALUES_WAIT);
+    expect(alertText()).toContain("Checking the rows…");
+    expect(button(TO_VALUES)).toBeNull();
+    expect(asksToStay()).toBe(true);
+
+    view = { ...READY, revision: 9 };
+    await pass(5000);
+    expect(heading()).toBe(COLUMNS);
+    expect(alertText()).not.toContain("Checking the rows…");
+
+    await press(TO_VALUES);
+    expect(shownFor("MTH")).toBe("Monthly");
+    await press(SAVE_MINE);
+    expect(sentValues().at(-1)).toEqual([9, 2, "monthly"]);
+    expect(status()).toContain(SAVED);
+  });
+
+  it("does not stand empty after values were hidden", async () => {
+    const { turn } = await open(READY);
+    await goTo("Values");
+    view = { ...view, hidden: true };
+    await turn("visible");
+
+    expect(heading()).toBe(REVIEW);
+  });
+
+  it("sends no choice while values are hidden, and says how to save it", async () => {
+    const { turn } = await open(READY);
+    await goTo("Values");
+    neverAnswers("PATCH values");
+    await match("MTH", "Monthly");
+    await pass(4000);
+    view = { ...view, hidden: true };
+    await turn("visible");
+
+    expect(heading()).toBe(REVIEW);
+    expect(alertText()).toContain(VALUES_WAIT);
+    expect(alertText()).toContain("Switch Hide values off");
+    expect(document.body.textContent).not.toContain("MTH");
+    expect(button(TO_VALUES)).toBeNull();
+    expect(isHeld(CONFIRM)).toBe(true);
+    expect(sentValues()).toHaveLength(4);
+
+    view = { ...view, hidden: false };
+    await turn("visible");
+    expect(heading()).toBe(VALUES);
+    expect(shownFor("MTH")).toBe("Monthly");
+    await press(SAVE_MINE);
+    expect(sentValues().at(-1)).toEqual([7, 2, "monthly"]);
+    expect(status()).toContain(SAVED);
+  });
+});
+
+describe("#2566 what we do with a column while it is saved", () => {
+  it("goes on with the next one when another step is opened", async () => {
+    await open(READY);
+    const answer = slowly("POST mode");
+    await choose(ORDERS, "Ignore");
+    await choose(GIVING, "Ignore");
+    await goTo("Columns");
+    await answer();
+    await pass();
+
+    expect(heading()).toBe(COLUMNS);
+    expect(sentModes()).toEqual([
+      [7, 2, "ignore"],
+      [8, 3, "ignore"],
+    ]);
+
+    await goTo("Review and import");
+    expect(isChosen(ORDERS, "Ignore")).toBe(true);
+    expect(isChosen(GIVING, "Ignore")).toBe(true);
+    expect(alertText()).toBe("");
+  });
+
+  it("goes on with the next one when the page is left", async () => {
+    await open(READY);
+    const answer = slowly("POST mode");
+    await choose(ORDERS, "Ignore");
+    await choose(GIVING, "Ignore");
+    expect(asksToStay()).toBe(true);
+    cleanup();
+    await answer();
+
+    expect(sentModes()).toEqual([
+      [7, 2, "ignore"],
+      [8, 3, "ignore"],
+    ]);
+    expect(spoken()).not.toBe(MODE_SAVED);
+  });
+
+  it("stays on Review with a value to match and a row to fix", async () => {
+    await open(TO_MATCH);
+    await goTo("Review and import");
+    const answer = slowly("POST mode");
+    await choose(ORDERS, "Ignore");
+    await choose(GIVING, "Ignore");
+    await answer();
+    await pass();
+
+    expect(heading()).toBe(REVIEW);
+    expect(sentModes()).toHaveLength(2);
+    expect(isChosen(GIVING, "Ignore")).toBe(true);
+    expect(document.activeElement).toBe(radio(GIVING, "Ignore"));
+  });
+
+  it("stays on Review after a decision about a row", async () => {
+    await open(TO_MATCH);
+    await goTo("Review and import");
+    fireEvent.click(screen.getByRole("link", { name: /^Needs your decision/ }));
+    await pass();
+    fireEvent.click(
+      screen.getAllByRole("button", { name: "Leave out" })[0] ?? document.body,
+    );
+    await pass();
+
+    expect(sent("POST decisions")).toHaveLength(1);
+    expect(heading()).toBe(REVIEW);
+    expect(screen.getByRole("heading", { name: "Row 6" })).toBeDefined();
+  });
+
+  it("keeps a choice that got no answer, with both ways out", async () => {
+    await open(READY);
+    neverAnswers("POST mode");
+    await choose(ORDERS, "Ignore");
+    await pass(4000);
+
+    expect(alertText()).toContain(NO_ANSWER);
+    expect(alertText()).toContain(NOT_SAVED);
+    expect(alertText()).toContain("Orders: Ignore");
+    expect(alertText()).toContain("Saved choice: Fill empty only.");
+    expect(isChosen(ORDERS, "Ignore")).toBe(true);
+    expect(isHeld(CONFIRM)).toBe(true);
+    expect(asksToStay()).toBe(true);
+
+    await goTo("Columns");
+    expect(button(TO_REVIEW)).not.toBeNull();
+
+    await press(TO_REVIEW);
+    await press(SAVE_MINE);
+    expect(sentModes().at(-1)).toEqual([7, 2, "ignore"]);
+    expect(isChosen(ORDERS, "Ignore")).toBe(true);
+    expect(isHeld(CHECK_AGAIN)).toBe(false);
+    expect(alertText()).toBe("");
+  });
+
+  it("opens Confirm again when the person takes the saved choice", async () => {
+    await open(READY);
+    neverAnswers("POST mode");
+    await choose(ORDERS, "Ignore");
+    await pass(4000);
+    await press(SHOW_SAVED);
+
+    expect(isChosen(ORDERS, "Fill empty only")).toBe(true);
+    expect(isHeld(CONFIRM)).toBe(false);
+    expect(alertText()).toBe("");
+    expect(asksToStay()).toBe(false);
+  });
+
+  it("says on the step that is open that a choice was refused, and holds no other", async () => {
+    await open(READY);
+
+    const answer = slowly("POST mode", () => {
+      theyChanged();
+
+      return changedBy(TOO_LATE);
+    });
+
+    await choose(ORDERS, "Ignore");
+    await choose(GIVING, "Ignore");
+    await goTo("Columns");
+    await answer();
+    await pass();
+
+    expect(heading()).toBe(COLUMNS);
+    expect(alertText()).toContain(TOO_LATE);
+    expect(alertText()).toContain(SHOWS_LATEST);
+    expect(sentModes()).toHaveLength(1);
+
+    await leaveOut("Orders");
+    expect(sent("PATCH columns")).toMatchObject([{ expectedRevision: 8 }]);
+    expect(alertText()).toBe("");
+  });
+
+  it("holds the next check until the choices are saved, and says why", async () => {
+    await open(READY);
+    await choose(ORDERS, "Ignore");
+    const answer = slowly("POST mode");
+    await choose(GIVING, "Ignore");
+
+    expect(isHeld(CHECK_AGAIN)).toBe(true);
+    expect(describedBy(button(CHECK_AGAIN))).toContain(SAVING);
+    await press(CHECK_AGAIN);
+    expect(sent("POST plan")).toEqual([]);
+
+    await answer();
+    await pass();
+    await press(CHECK_AGAIN);
+    expect(sent("POST plan")).toMatchObject([{ expectedRevision: 9 }]);
+    expect(isHeld(CONFIRM)).toBe(false);
+  });
+
+  it("is sent although a check or Confirm was refused before", async () => {
+    await open(READY);
+    answerNext("POST confirm", () => {
+      theyChanged();
+
+      return changedBy(TOO_LATE);
+    });
+    await press(CONFIRM);
+    expect(alertText()).toContain(TOO_LATE);
+
+    await choose(ORDERS, "Ignore");
+    expect(sentModes()).toEqual([[8, 2, "ignore"]]);
+    expect(alertText()).toBe("");
+
+    answerNext("POST plan", () => {
+      theyChanged();
+
+      return changedBy(TOO_LATE);
+    });
+    await press(CHECK_AGAIN);
+    await choose(GIVING, "Ignore");
+    expect(sentModes().slice(1)).toEqual([[10, 3, "ignore"]]);
+
+    await goTo("Values");
+    await match("A", "Active", "Status");
+    expect(sentValues()).toEqual([[11, 2, "active"]]);
+    expect(alertText()).toBe("");
+  });
+
+  it("waits until a decision about a row is counted", async () => {
+    await open(TO_MATCH);
+    await goTo("Review and import");
+    fireEvent.click(screen.getByRole("link", { name: /^Needs your decision/ }));
+    await pass();
+    const answer = slowly("POST decisions");
+    fireEvent.click(
+      screen.getAllByRole("button", { name: "Leave out" })[0] ?? document.body,
+    );
+    await pass();
+    await choose(ORDERS, "Ignore");
+    expect(sentModes()).toEqual([]);
+
+    await answer();
+    await pass();
+    expect(sentModes()).toEqual([[8, 2, "ignore"]]);
+    expect(heading()).toBe(REVIEW);
+  });
+
+  it("keeps Review on screen, and Confirm held, when the reading after a save fails", async () => {
+    await open(READY);
+    always.set("GET", () => Response.json({}, { status: 503 }));
+    await choose(ORDERS, "Ignore");
+    await pass(8000);
+
+    expect(heading()).toBe(REVIEW);
+    expect(isChosen(ORDERS, "Ignore")).toBe(true);
+    expect(isHeld(CONFIRM)).toBe(true);
+    expect(describedBy(button(CONFIRM))).toContain("Your change is saved.");
+
+    always.clear();
+    await press("Try again");
+    expect(isChosen(ORDERS, "Ignore")).toBe(true);
+    expect(isHeld(CHECK_AGAIN)).toBe(false);
+  });
+
+  it("is not sent while values are hidden, and can be given up there", async () => {
+    const { turn } = await open(READY);
+    neverAnswers("POST mode");
+    await choose(ORDERS, "Ignore");
+    await pass(4000);
+    view = { ...view, hidden: true, columnModes: HIDDEN_MODES };
+    await turn("visible");
+
+    expect(alertText()).toContain(REVIEW_WAITS);
+    expect(alertText()).toContain("Switch Hide values off");
+    expect(button(SAVE_MINE)).toBeNull();
+    expect(isHeld(CONFIRM)).toBe(true);
+    expect(sentModes()).toHaveLength(4);
+
+    await press(SHOW_SAVED);
+    expect(alertText()).toBe("");
+    expect(isHeld(CONFIRM)).toBe(false);
+    expect(asksToStay()).toBe(false);
+  });
+
+  it("asks first when a colleague chose for the same column meanwhile", async () => {
+    await open(READY);
+    neverAnswers("POST mode");
+    await choose(ORDERS, "Ignore");
+    await pass(4000);
+    view = withMode(view, 2, "replace");
+    await press(SAVE_MINE);
+
+    expect(sentModes()).toHaveLength(4);
+    expect(alertText()).toContain(CHANGED_MEANWHILE);
+    expect(alertText()).toContain(NOT_SAVED);
+    expect(alertText()).toContain("Orders: Ignore");
+    expect(alertText()).toContain("Saved choice: Replace.");
+    expect(isChosen(ORDERS, "Ignore")).toBe(true);
+
+    await press(SAVE_MINE);
+    expect(sentModes().at(-1)).toEqual([8, 2, "ignore"]);
+  });
+
+  it("asks about a choice that was set back while the first one got no answer", async () => {
+    await open(READY);
+    answerNext(
+      "POST mode",
+      lostAfterwards,
+      lostAfterwards,
+      lostAfterwards,
+      lostAfterwards,
+    );
+    await choose(ORDERS, "Ignore");
+    await choose(ORDERS, "Fill empty only");
+    await pass(4000);
+
+    expect(isChosen(ORDERS, "Fill empty only")).toBe(true);
+    expect(alertText()).toContain("Orders: Fill empty only");
+    expect(alertText()).toContain("Saved choice: Ignore.");
+    expect(isHeld(CHECK_AGAIN)).toBe(true);
+
+    await press(SAVE_MINE);
+    expect(sentModes().at(-1)).toEqual([8, 2, "fill_empty"]);
+    expect(isChosen(ORDERS, "Fill empty only")).toBe(true);
+    expect(alertText()).toBe("");
+    expect(isHeld(CHECK_AGAIN)).toBe(false);
+  });
+});
+
+describe("#2566 discarding a draft", () => {
+  it("is held on every step while a finished choice is not saved", async () => {
+    await open({ ...READY, mayDiscard: true });
+    await goTo("Values");
+    neverAnswers("PATCH values");
+    await match("MTH", "Monthly");
+    await pass(4000);
+
+    for (const step of ["Columns", "Review and import", "Values"] as const) {
+      await goTo(step);
+      expect(isHeld("Discard draft")).toBe(true);
+    }
+
+    await press(SHOW_SAVED);
+    expect(isHeld("Discard draft")).toBe(false);
+  });
+});
+
+describe("#2566 a session that ends with a value or a column choice", () => {
+  const BEFORE_SAVED = "You were signed out before we saved this.";
+
+  const signOut = () => {
+    for (const address of ["GET", "GET values", "PATCH values", "POST mode"]) {
+      always.set(address, () => refuse("sign_in_needed"));
+    }
+  };
+
+  const comeBack = async () => {
+    always.clear();
+    await press("Try again");
+  };
+
+  it("brings a value choice back to the same person", async () => {
+    await openUploadScope();
+    await open(TO_MATCH);
+    signOut();
+    await match("MTH", "Monthly");
+    expect(document.body.textContent).not.toContain("MTH");
+    expect(hasUnsavedWork()).toBe(true);
+    expect(asksToStay()).toBe(true);
+
+    await comeBack();
+    expect(heading()).toBe(VALUES);
+    expect(alertText()).toContain(BEFORE_SAVED);
+    expect(shownFor("MTH")).toBe("Monthly");
+    expect(sentValues()).toHaveLength(1);
+
+    await press(SAVE_MINE);
+    expect(sentValues()).toEqual([
+      [7, 2, "monthly"],
+      [7, 2, "monthly"],
+    ]);
+    expect(status()).toContain(SAVED);
+    expect(asksToStay()).toBe(false);
+  });
+
+  it("brings a column choice back to the same person", async () => {
+    await openUploadScope();
+    await open(READY);
+    signOut();
+    await choose(ORDERS, "Ignore");
+    await comeBack();
+
+    expect(alertText()).toContain(BEFORE_SAVED);
+    expect(isChosen(ORDERS, "Ignore")).toBe(true);
+    expect(isHeld(CONFIRM)).toBe(true);
+    await press(SAVE_MINE);
+    expect(sentModes()).toHaveLength(2);
+    expect(alertText()).toBe("");
+  });
+
+  it("shows and sends nothing of it when another person signs in", async () => {
+    await openUploadScope();
+    await open(TO_MATCH);
+    const answer = slowly("PATCH values");
+    await match("MTH", "Monthly");
+    await match("QTR", "Quarterly");
+    signOut();
+    await goTo("Columns");
+    expect(hasUnsavedWork()).toBe(true);
+
+    always.clear();
+    jsdom.cookieJar.setCookieSync(
+      "asym-session=session-of-another-person; path=/",
+      document.URL,
+    );
+    await press("Try again");
+    await answer();
+    await pass(10_000);
+
+    expect(sentValues()).toEqual([[7, 2, "monthly"]]);
+    expect(document.body.textContent).not.toContain("MTH");
+    expect(hasUnsavedWork()).toBe(false);
+    expect(asksToStay()).toBe(false);
+  });
+});

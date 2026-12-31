@@ -1,6 +1,8 @@
 import type { SavedAnswer } from "@asym/api/admin/imports-migration/import-answers";
+import { MODE_WORDS } from "@asym/api/admin/imports-migration/import-words";
 import { isDocumentScopeRetired } from "@asym/database/document-scope";
 import { registerUnsavedWork } from "@asym/database/unsaved-work";
+import { useStatusAnnouncer } from "@asym/ui/components/primitives/status-announcer";
 import {
   useCallback,
   useEffect,
@@ -11,9 +13,23 @@ import {
 
 import { choiceFor, isComplete } from "./column-decisions";
 import type { DecidedColumn } from "./column-decisions";
-import { refusalOf, saveColumns, saveRowPick } from "./import-api";
+import {
+  chooseMode,
+  chooseValue,
+  refusalOf,
+  saveColumns,
+  saveRowPick,
+} from "./import-api";
 import type { Edit } from "./import-api";
-import type { Advice, KeptState, KeptStep, SentChoices } from "./kept-step";
+import type {
+  Advice,
+  KeptState,
+  KeptStep,
+  OwnPick,
+  SentChoices,
+} from "./kept-step";
+import type { OwnPicks } from "./own-picks";
+import { isSignedOut } from "./polling";
 import { sourceOf } from "./source-question";
 import type { Prepared } from "./step-props";
 import { useImportChange } from "./use-import-change";
@@ -34,9 +50,16 @@ const ABOUT_THE_CHOICE: ReadonlySet<string | undefined> = new Set([
   "source_not_named",
 ]);
 
-export const CHOICE_STEPS = ["file", "columns"] as const;
+export const CHOICE_STEPS = ["file", "columns", "values", "review"] as const;
 
 export type ChoiceStep = (typeof CHOICE_STEPS)[number];
+
+const SAVE_ORDER = [
+  "review",
+  "values",
+  "file",
+  "columns",
+] as const satisfies readonly ChoiceStep[];
 
 export interface ChoiceSave {
   readonly step: ChoiceStep;
@@ -44,9 +67,13 @@ export interface ChoiceSave {
   readonly sent: SentChoices;
   readonly isRefused: boolean;
   readonly same: string;
+  readonly seenIn?: number;
+  readonly news?: string;
   readonly carryOut: (edit: Edit) => Promise<SavedAnswer>;
   readonly saved: (revision: number) => void;
-  readonly refused: (advice: Advice) => void;
+  readonly lost?: (expectedRevision: number) => void;
+  readonly refused?: (advice: Advice) => void;
+  readonly takeBack?: () => void;
   readonly drop: () => void;
 }
 
@@ -201,6 +228,55 @@ export function columnsSaves(
   );
 }
 
+const pickSave = (
+  { saved, lost, drop }: OwnPicks,
+  own: OwnPick,
+): Pick<
+  ChoiceSave,
+  "act" | "drop" | "isRefused" | "lost" | "saved" | "sent"
+> => ({
+  act: own.act,
+  sent: { pick: own, columns: new Map() },
+  isRefused: false,
+  saved: (revision) => {
+    saved(own, revision);
+  },
+  lost: (expectedRevision) => {
+    lost(own, expectedRevision);
+  },
+  drop: () => {
+    drop([own]);
+  },
+});
+
+export const valueSaves = (picks: OwnPicks): readonly ChoiceSave[] =>
+  picks.values.unsaved.map((own) => ({
+    ...pickSave(picks, own),
+    step: "values",
+    same: `value/${JSON.stringify([own.column, own.row, own.optionId])}`,
+    seenIn: own.seenIn,
+    carryOut: async (edit) =>
+      await chooseValue(edit, own.column, own.row, own.optionId),
+  }));
+
+export const modeSaves = (
+  picks: OwnPicks,
+  planRevision: number,
+): readonly ChoiceSave[] =>
+  picks.modes.unsaved.map((own) => ({
+    ...pickSave(picks, own),
+    step: "review",
+    same: `mode/${JSON.stringify([planRevision, own.column, own.mode])}`,
+    news: MODE_WORDS.saved,
+    carryOut: async (edit) =>
+      await chooseMode(edit, {
+        planRevision,
+        column: own.column,
+        mode: own.mode,
+      }),
+    takeBack: picks.modes.showSaved,
+  }));
+
 export interface StepChoices {
   readonly finished: readonly ChoiceSave[];
   readonly due: readonly ChoiceSave[];
@@ -211,8 +287,12 @@ export interface StepChoices {
 
 export type UnsavedChoices = Readonly<Record<ChoiceStep, StepChoices>>;
 
-export interface LeftChoices {
+interface OwnChoices {
   readonly draft: KeptState;
+  readonly picks: readonly OwnPick[];
+}
+
+export interface LeftChoices extends OwnChoices {
   readonly finished: readonly ChoiceStep[];
 }
 
@@ -223,6 +303,12 @@ export interface EarlierChoices extends LeftChoices {
 interface Refusal {
   readonly error: Error;
   readonly holds: boolean;
+}
+
+export interface News {
+  readonly happened: string;
+  readonly nextStep?: string | undefined;
+  readonly error?: Error | undefined;
 }
 
 export function settled(
@@ -243,8 +329,7 @@ export function settled(
 export const hasOpenWork = (choices: UnsavedChoices): boolean =>
   CHOICE_STEPS.some((step) => choices[step].hasWork);
 
-interface Offered {
-  readonly draft: KeptState;
+interface Offered extends OwnChoices {
   readonly choices: UnsavedChoices;
 }
 
@@ -252,6 +337,7 @@ const leftOf = (offered: Offered | null): LeftChoices | undefined =>
   offered !== null && hasOpenWork(offered.choices)
     ? {
         draft: offered.draft,
+        picks: offered.picks,
         finished: CHOICE_STEPS.filter(
           (step) => offered.choices[step].finished.length > 0,
         ),
@@ -295,6 +381,7 @@ export function useChoiceSaves({
   const own = useRef(0);
   const latest = useRef(0);
   const seen = useRef(0);
+  const links = useRef(new Map<number, number>());
   const sending = useRef<Promise<void>>(null);
   const rest = useRef<readonly ChoiceSave[]>([]);
   const isLeft = useRef(false);
@@ -303,6 +390,9 @@ export function useChoiceSaves({
   const [running, setRunning] = useState<SentChoices>();
   const [asks, setAsks] = useState(false);
   const [hasSaved, setHasSaved] = useState(false);
+  const [savedIn, setSavedIn] = useState(0);
+  const [told, setTold] = useState<News>();
+  const announce = useStatusAnnouncer();
 
   const [refusals, setRefusals] = useState<
     Partial<Record<ChoiceStep, Refusal | undefined>>
@@ -350,10 +440,19 @@ export function useChoiceSaves({
     };
   }, []);
 
+  const follow = (from: number): number => {
+    const after = links.current.get(from);
+
+    return after === undefined ? from : follow(after);
+  };
+
   const saveInTurn = async (
     save: ChoiceSave,
-    expectedRevision: number,
+    newest: number,
   ): Promise<void> => {
+    const expectedRevision =
+      save.seenIn === undefined ? newest : follow(save.seenIn);
+
     let revision = expectedRevision;
     let next: ChoiceSave | undefined;
     setRunning(save.sent);
@@ -375,8 +474,21 @@ export function useChoiceSaves({
       revision = Math.min(answer.revision, expectedRevision + 1);
       own.current = revision;
       latest.current = answer.revision;
+
+      if (revision > expectedRevision) {
+        links.current.set(expectedRevision, revision);
+      }
+
       save.saved(revision);
+      setSavedIn(revision);
       setHasSaved(true);
+      setTold(undefined);
+
+      if (save.news !== undefined && !isLeft.current) {
+        announce("");
+        announce(save.news);
+      }
+
       rest.current = rest.current.filter(({ act }) => act !== save.act);
       next = isLeft.current ? rest.current[0] : undefined;
     } catch (error_) {
@@ -385,8 +497,20 @@ export function useChoiceSaves({
 
       const refusal = refusalOf(error);
 
-      if (refusal !== undefined && ABOUT_THE_CHOICE.has(refusal.code)) {
-        save.refused({ happened: refusal.error, nextStep: refusal.nextStep });
+      const advice = refusal && {
+        happened: refusal.error,
+        nextStep: refusal.nextStep,
+      };
+
+      if (advice !== undefined && save.takeBack && !isSignedOut(error)) {
+        save.takeBack();
+        setTold({ ...advice, error });
+      } else if (
+        advice !== undefined &&
+        save.refused &&
+        ABOUT_THE_CHOICE.has(refusal?.code)
+      ) {
+        save.refused(advice);
       } else {
         setRefusals((before) => ({
           ...before,
@@ -397,6 +521,7 @@ export function useChoiceSaves({
       setHasSaved(false);
 
       if (isUnknownOutcome(error)) {
+        save.lost?.(expectedRevision);
         runDetached(refresh());
       }
     }
@@ -416,6 +541,9 @@ export function useChoiceSaves({
     running,
     isSaving: isPending,
     hasSaved,
+    savedIn,
+    told,
+    tell: setTold,
     onRowAccess: endWithAccess,
     letGo: (step: ChoiceStep) => {
       setRefusals((before) => ({ ...before, [step]: undefined }));
@@ -428,12 +556,12 @@ export function useChoiceSaves({
     },
     offer: (
       revision: number,
-      draft: KeptState,
+      left: OwnChoices,
       choices: UnsavedChoices,
       waits: boolean,
     ) => {
-      offered.current = { draft, choices };
-      rest.current = CHOICE_STEPS.flatMap((step) => choices[step].due);
+      offered.current = { ...left, choices };
+      rest.current = SAVE_ORDER.flatMap((step) => choices[step].due);
       setAsks(isUnsaved(choices));
 
       for (const step of CHOICE_STEPS) {

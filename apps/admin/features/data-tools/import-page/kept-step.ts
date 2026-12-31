@@ -1,4 +1,7 @@
-import type { LeftOutReason } from "@asym/api/admin/imports-migration/column-labels";
+import type {
+  ColumnMode,
+  LeftOutReason,
+} from "@asym/api/admin/imports-migration/column-labels";
 import type { ImportAnswer } from "@asym/api/admin/imports-migration/import-answers";
 import { useCallback, useState } from "react";
 
@@ -95,7 +98,31 @@ export interface OwnRow extends RowDraft, Kept {
   readonly sheet: PreparedFile["sheet"];
 }
 
+interface OfColumn extends Kept {
+  readonly column: number;
+  readonly fit: string;
+}
+
+export interface OwnValue extends OfColumn {
+  readonly about: "value";
+  readonly field: string;
+  readonly row: number;
+  readonly source: string;
+  readonly optionId: string | null;
+  readonly option: string;
+  readonly seenIn: number;
+}
+
+export interface OwnMode extends OfColumn {
+  readonly about: "mode";
+  readonly label: string;
+  readonly mode: ColumnMode;
+}
+
+export type OwnPick = OwnMode | OwnValue;
+
 export interface SentChoices {
+  readonly pick?: OwnPick | undefined;
   readonly row?: OwnRow | undefined;
   readonly columns: ReadonlyMap<
     number,
@@ -105,7 +132,7 @@ export interface SentChoices {
   readonly address?: OwnAnswer<boolean> | undefined;
 }
 
-const fitOf = ({ fileId, headerRow, separator, sheet }: Mapping) =>
+export const fitOf = ({ fileId, headerRow, separator, sheet }: Mapping) =>
   JSON.stringify([fileId, headerRow, separator, sheet]);
 
 type MappedColumn = Mapping["columns"][number];
@@ -220,7 +247,7 @@ const heldAt = <Each extends Kept>(kept: Each | undefined, revision: number) =>
 const isUnsaved = (kept: Kept | undefined) =>
   kept !== undefined && kept.savedIn === undefined;
 
-const isAfter = (own: Kept, sent: Kept | undefined, revision: number) =>
+export const isAfter = (own: Kept, sent: Kept | undefined, revision: number) =>
   own.savedIn === undefined &&
   (own.baseIn > revision || (sent !== undefined && sent !== own));
 
@@ -357,7 +384,7 @@ function draftOver(
   };
 }
 
-const isReplaced = (
+export const isReplaced = (
   { base, baseIn }: Kept,
   now: SavedState,
   revision: number,
@@ -486,6 +513,10 @@ function placeOf(
     return furthest;
   }
 
+  if (at.place === "values" && !canMatchValues(view)) {
+    return furthest;
+  }
+
   const movesOn = at.revision < savedIn && savedIn <= view.revision;
   const hasColumns = Boolean(prepared.mapping) && isReady(prepared);
 
@@ -493,10 +524,21 @@ function placeOf(
     at.revision === view.revision ||
     (!movesOn &&
       ((at.place === "columns" && hasColumns) ||
-        (at.place === "file" && keepsRow)));
+        (at.place === "file" && keepsRow) ||
+        (at.place === "review" && view.plan !== null) ||
+        at.place === "values"));
 
   return stays ? at.place : furthest;
 }
+
+const WORK_PLACES: ReadonlySet<Place> = new Set([
+  "columns",
+  "values",
+  "review",
+]);
+
+const isWorkedOn = (place: Place, { plan }: ImportAnswer): boolean =>
+  WORK_PLACES.has(place) && (place === "columns" || plan !== null);
 
 type Cell<Value> = ReturnType<typeof useState<Value>>;
 
@@ -1067,10 +1109,16 @@ export function useKeptStep(
 
   const place = placeOf(view, at, savedIn, row?.isHeld === true);
 
-  const hasMovedOn =
-    at?.place === "columns" && at.revision < savedIn && savedIn <= revision;
+  const isOther =
+    at?.place !== place && (place === "columns" || at?.place !== "values");
 
-  if (place === "columns" && (at?.place !== "columns" || hasMovedOn)) {
+  const hasMovedOn =
+    at !== undefined &&
+    WORK_PLACES.has(at.place) &&
+    at.revision < savedIn &&
+    savedIn <= revision;
+
+  if (isWorkedOn(place, view) && (isOther || hasMovedOn)) {
     setAt({ place, revision });
   } else if (hasMovedOn) {
     setAt(undefined);
@@ -1103,6 +1151,9 @@ export function useKeptStep(
     pick: (next: Place) => {
       setAt({ place: next, revision, picked: true });
       setResetIn(undefined);
+    },
+    stay: (here: Place) => {
+      setAt({ place: here, revision });
     },
     ownSave,
     resetsEdits:

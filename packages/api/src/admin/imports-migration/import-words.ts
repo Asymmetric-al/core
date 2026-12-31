@@ -527,8 +527,13 @@ export const STEP_WORDS = {
   noPrepare: "You don't have permission to change this.",
   fileUnsaved: "Your choices on the File step aren't saved yet.",
   columnsUnsaved: "Your choices on the Columns step aren't saved yet.",
+  valuesUnsaved: "Your choices on the Values step aren't saved yet.",
+  reviewUnsaved: "Your choices on the Review and import step aren't saved yet.",
   toFile: "Go to the File step",
   toColumns: "Go to the Columns step",
+  toValues: "Go to the Values step",
+  toReview: "Go to the Review and import step",
+  showToSave: "Switch Hide values off to save them.",
 } as const;
 
 export const VALUE_WORDS = {
@@ -556,8 +561,6 @@ export const VALUE_WORDS = {
   reload: "Reload the import to see the latest values.",
   edited:
     "These rows have corrections. Review them before changing how values match.",
-  saved: "Value saved.",
-  saving: "Saving the value…",
 } as const;
 
 export const matchValueLabel = (source: string, label: string) =>
@@ -803,6 +806,7 @@ export const COLUMN_WORDS = {
   notSavedNextStep:
     "Your choices are still here, but they aren't saved. Save them now or show the saved choices.",
   notSavedYet: "Not saved yet.",
+  noLongerFits: "A choice that wasn't saved doesn't fit this import any more.",
   signedOutBefore: "You were signed out before we saved this.",
   maybeLost: "Your last choice may not be saved.",
   lookAgain: "Look at the saved choices and choose again if yours is missing.",
