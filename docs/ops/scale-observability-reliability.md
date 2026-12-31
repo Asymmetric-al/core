@@ -845,7 +845,8 @@ intent and the further steps are in the change
 
    It prints for each table how many records are missing, changed or new, and writes
    the missing updates to the plan: title, date, and when each was deleted and by which
-   login, if the audit log says so.
+   login, if the audit log says so. It skips both private check-ins and their
+   operation IDs. Only the writer can read a check-in.
 
 3. **Let the organization choose.** Missionaries delete updates on purpose. Take
    those out of `updates` in the plan. Every update that stays in the plan comes
