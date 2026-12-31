@@ -61,6 +61,8 @@ import {
   termsServiceFor,
 } from "./donor-terms-harness";
 import {
+  DISPUTE_FUND_MIGRATION,
+  LOCKS_MIGRATION,
   MISSIONARY_MIGRATION,
   NO_WORDS_TO_A_FUND,
   NO_WORDS_TO_MISSIONARIES,
@@ -1190,8 +1192,18 @@ describe.skipIf(!ADMIN_URL)(
       }));
 
     describe("the migration", () => {
-      const up = sqlOf(MISSIONARY_MIGRATION);
-      const down = sqlOf(`rollback_${MISSIONARY_MIGRATION}`);
+      const files = [
+        MISSIONARY_MIGRATION,
+        DISPUTE_FUND_MIGRATION,
+        LOCKS_MIGRATION,
+      ];
+
+      const up = files.map(sqlOf).join("\n");
+
+      const down = files
+        .toReversed()
+        .map((name) => sqlOf(`rollback_${name}`))
+        .join("\n");
 
       const definitions = async () =>
         readRows(

@@ -35,6 +35,12 @@ import { POSTING_MIGRATION } from "./posted-gifts-harness";
 export const MISSIONARY_MIGRATION =
   "20270357366140_al3702_missionary_gifts.sql";
 
+export const DISPUTE_FUND_MIGRATION =
+  "20270357366759_al3702_dispute_program_fund.sql";
+
+export const LOCKS_MIGRATION =
+  "20270357366760_al3702_books_locks_and_speed.sql";
+
 export const NO_WORDS_TO_A_FUND = "no_words_saved";
 
 export const NO_WORDS_TO_MISSIONARIES = "missionary:no_words_saved";

@@ -663,7 +663,7 @@ describe.skipIf(!ADMIN_URL)(
         });
       });
 
-      it("can't open with the share of a worker, by Fund or directly, and still asks for the other Fund's share", async () => {
+      it("can't open with the share of a missionary, by Fund or directly, while no Fund was chosen, and still asks for the other Fund's share", async () => {
         await inTx(db, async () => {
           const org = await ready();
           const missionary = await worker(db, org, "standard", "Sam Hills");
@@ -683,7 +683,7 @@ describe.skipIf(!ADMIN_URL)(
           await giving.dispute(org, stage, disputed(1000));
 
           const stopped = {
-            reason: "fund_of_one_worker",
+            reason: "dispute_without_program_fund",
             amount: 500,
             reference: stage.donation,
           };
@@ -836,7 +836,9 @@ describe.skipIf(!ADMIN_URL)(
             await expect(findingsOf(db, org, split(2500))).resolves.toEqual([]);
             await expect(listed(org, [])).resolves.toMatchObject([
               {
-                parts: [{ fund_id: null, of_one_worker: false, amount: 7500 }],
+                parts: [
+                  { fund_id: null, without_program_fund: false, amount: 7500 },
+                ],
               },
             ]);
           });

@@ -42,7 +42,11 @@ import {
 import { hardClose, month, softClose } from "./accounting-periods-harness";
 import { accountFor, accountsOf, addFund } from "./chart-of-accounts-harness";
 import { confirmNativePolicy } from "./native-books-harness";
-import { MISSIONARY_MIGRATION } from "./missionary-gifts-harness";
+import {
+  DISPUTE_FUND_MIGRATION,
+  LOCKS_MIGRATION,
+  MISSIONARY_MIGRATION,
+} from "./missionary-gifts-harness";
 import {
   AGENT,
   CONDITIONAL,
@@ -619,6 +623,8 @@ describe.skipIf(!ADMIN_URL)(
         "20270357366510_al3702_settle_provider_message.sql",
         "20270357366674_al3702_refund_totals.sql",
         OCCURRENCES_MIGRATION,
+        DISPUTE_FUND_MIGRATION,
+        LOCKS_MIGRATION,
       ];
 
       const later = [

@@ -83,7 +83,11 @@ import {
   changing,
   retiring,
 } from "./chart-of-accounts-harness";
-import { MISSIONARY_MIGRATION } from "./missionary-gifts-harness";
+import {
+  DISPUTE_FUND_MIGRATION,
+  LOCKS_MIGRATION,
+  MISSIONARY_MIGRATION,
+} from "./missionary-gifts-harness";
 import {
   addDonor,
   insertOutsideBooks,
@@ -2248,6 +2252,8 @@ describe.skipIf(!ADMIN_URL)("AL-3702: the entries of Native books", () => {
       const down = sqlOf(`rollback_${NATIVE_MIGRATION}`);
 
       const laterUndone = [
+        LOCKS_MIGRATION,
+        DISPUTE_FUND_MIGRATION,
         MISSIONARY_MIGRATION,
         OPENINGS_MIGRATION,
         POSTING_MIGRATION,
