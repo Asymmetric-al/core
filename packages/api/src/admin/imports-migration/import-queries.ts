@@ -2479,13 +2479,13 @@ export function createImportQueries({
 
     const together = reasoned?.visible.some(isDecidedTogether)
       ? await readTogether(
-          async (other) =>
-            other === group
+          async (inGroup) =>
+            inGroup === group
               ? reasoned
               : await readGroupSight(review, owners, subject, {
                   importId: wanted.importId,
                   planRevision: wanted.planRevision,
-                  group: other,
+                  group: inGroup,
                 }),
           TOGETHER_GROUPS.filter((one) => one === group),
         )

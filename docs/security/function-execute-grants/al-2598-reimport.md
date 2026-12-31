@@ -1,4 +1,4 @@
-## AL-2598 the same file again after an Import reversal
+## AL-2598 reimport of the same file after an Import reversal
 
 | Function                                                                                                             | Security | EXECUTE grantees (exact)               |
 | -------------------------------------------------------------------------------------------------------------------- | -------- | -------------------------------------- |
