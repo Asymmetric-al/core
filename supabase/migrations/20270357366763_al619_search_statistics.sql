@@ -3,7 +3,7 @@
 -- Otherwise drop and build that index again by repeating its own migration, then run this file again.
 -- Recovery. This transaction can be run again. Check for a completed run with
 -- SELECT count(*) = 7 FROM pg_attribute WHERE attrelid IN ('public.crm_search_party_name_idx'::regclass, 'public.crm_search_donor_email_idx'::regclass, 'public.crm_search_donor_phone_idx'::regclass) AND attnum > 1 AND attstattarget = 0;
--- Down: rollback_20270357475150_al619_search_statistics.sql
+-- Down: rollback_20270357366763_al619_search_statistics.sql
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';

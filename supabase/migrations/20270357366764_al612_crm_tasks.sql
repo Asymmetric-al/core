@@ -6,7 +6,7 @@
 -- table or column grants.
 -- Recovery. A second run stops at CREATE FUNCTION (42723). Check for commit with
 --   SELECT to_regprocedure('public.crm_task_rows(uuid,text)') IS NOT NULL;
--- Down: rollback_20270357475155_al612_crm_tasks.sql
+-- Down: rollback_20270357366764_al612_crm_tasks.sql
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';

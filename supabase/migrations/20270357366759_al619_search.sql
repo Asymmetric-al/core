@@ -4,7 +4,7 @@
 -- Have the database owner enable pg_trgm and btree_gin in extensions, then retry.
 -- Recovery. This transaction can be run again. Check for a completed run with
 -- SELECT to_regprocedure('public.search_crm_records(uuid,text,integer,uuid[])') IS NOT NULL;
--- Down: remove the three indexes first, then rollback_20270357475110_al619_search.sql.
+-- Down: remove the three indexes first, then rollback_20270357366759_al619_search.sql.
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';
