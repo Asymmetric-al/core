@@ -1200,12 +1200,8 @@ function OpenImport({
       >
         {isUnread ? <p role="status">{PAGE_WORDS.saved}</p> : null}
         {beingPrepared ? <p>{PAGE_WORDS.beingPrepared}</p> : null}
-        {shownNews.map(({ happened, nextStep, error = null }) => (
-          <Notice
-            key={happened}
-            title={happened}
-            nextStep={latestShown(error, isRefreshed) ?? nextStep}
-          />
+        {shownNews.map(({ happened, nextStep }) => (
+          <Notice key={happened} title={happened} nextStep={nextStep} />
         ))}
         {shown === undefined || view.confirmed ? null : unsavedNotice}
         {readingChanged && (shown === "review" || shown === "columns") ? (

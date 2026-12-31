@@ -311,7 +311,6 @@ interface Refusal {
 export interface News {
   readonly happened: string;
   readonly nextStep?: string | undefined;
-  readonly error?: Error | undefined;
 }
 
 export function settled(
