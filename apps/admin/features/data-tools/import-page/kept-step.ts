@@ -452,7 +452,13 @@ interface At {
   readonly place: Place;
   readonly revision: number;
   readonly picked?: boolean;
+  readonly leftIn?: number;
 }
+
+const isLeft = (
+  { leftIn = Number.POSITIVE_INFINITY }: At,
+  { revision }: ImportAnswer,
+) => leftIn <= revision;
 
 function waitingAmong(
   unsaved: readonly (Kept | undefined)[],
@@ -503,7 +509,6 @@ function savedRow({ mapping, picked }: Prepared, file: PreparedFile): RowDraft {
 function placeOf(
   view: ImportAnswer,
   at: At | undefined,
-  savedIn: number,
   keepsRow: boolean,
 ): Place {
   const furthest = furthestPlace(view, checkOf(view) !== null);
@@ -518,12 +523,11 @@ function placeOf(
     return furthest;
   }
 
-  const movesOn = at.revision < savedIn && savedIn <= view.revision;
   const hasColumns = Boolean(prepared.mapping) && isReady(prepared);
 
   const stays =
     at.revision === view.revision ||
-    (!movesOn &&
+    (!isLeft(at, view) &&
       ((at.place === "columns" && hasColumns) ||
         (at.place === "file" && keepsRow) ||
         (at.place === "review" && view.plan !== null) ||
@@ -1078,7 +1082,6 @@ export type KeptColumns = NonNullable<
 
 export interface KeptState {
   readonly at: At | undefined;
-  readonly savedIn: number;
   readonly row: OwnRow | undefined;
   readonly earlierRow: OwnRow | undefined;
   readonly columns: KeptDraft | undefined;
@@ -1090,7 +1093,6 @@ export function useKeptStep(
   running: SentChoices | undefined,
 ) {
   const [at, setAt] = useState<At>();
-  const [savedIn, setSavedIn] = useState(0);
   const [resetIn, setResetIn] = useState<number>();
   const ownRow = useState<OwnRow>();
   const earlierRow = useState<OwnRow>();
@@ -1108,16 +1110,13 @@ export function useKeptStep(
     return null;
   }
 
-  const place = placeOf(view, at, savedIn, row?.isHeld === true);
+  const place = placeOf(view, at, row?.isHeld === true);
 
   const isOther =
     at?.place !== place && (place === "columns" || at?.place !== "values");
 
   const hasMovedOn =
-    at !== undefined &&
-    WORK_PLACES.has(at.place) &&
-    at.revision < savedIn &&
-    savedIn <= revision;
+    at !== undefined && WORK_PLACES.has(at.place) && isLeft(at, view);
 
   if (isWorkedOn(place, view) && (isOther || hasMovedOn)) {
     setAt({ place, revision });
@@ -1128,17 +1127,13 @@ export function useKeptStep(
   if (earlier !== undefined && !isRestored) {
     setIsRestored(true);
     setAt(earlier.at);
-    setSavedIn(earlier.savedIn);
     ownRow[1](earlier.row);
     earlierRow[1](earlier.earlierRow);
     draft[1](earlier.columns);
   }
 
-  const ownSave: (after: number) => void = setSavedIn;
-
   const state: KeptState = {
     at,
-    savedIn,
     row: ownRow[0],
     earlierRow: earlierRow[0],
     columns: draft[0],
@@ -1156,7 +1151,13 @@ export function useKeptStep(
     stay: (here: Place) => {
       setAt({ place: here, revision });
     },
-    ownSave,
+    leave: (places: readonly Place[], leftIn: number) => {
+      setAt((before) =>
+        before !== undefined && places.includes(before.place)
+          ? { ...before, leftIn }
+          : before,
+      );
+    },
     resetsEdits:
       view.prepared?.mapping?.hasEdits === true && resetIn === revision,
     chooseReset: (isChosen: boolean) => {

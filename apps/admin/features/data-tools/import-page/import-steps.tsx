@@ -433,6 +433,15 @@ const SAVED_STEP: ReadonlyMap<string | undefined, ChoiceStep> = new Map([
   ["columns", "columns"],
 ]);
 
+const LEAVES: ReadonlyMap<string | undefined, readonly Place[]> = new Map([
+  ["check", ["values", "review"]],
+  ["columns", ["columns"]],
+  ["letters", ["file"]],
+  ["read", ["file"]],
+  ["row", ["file"]],
+  ["separator", ["file"]],
+]);
+
 function whyGone(
   step: ChoiceStep,
   { refusals }: ChoiceSaves,
@@ -660,8 +669,9 @@ function OpenImport({
     onRowAccess,
     onRunRefused: () => revalidate("confirm"),
     onSaved: async (answer, { same }) => {
-      kept.ownSave(answer.revision);
-      const next = NEXT_PLACE.get(same.split("/", 1)[0]);
+      const [asked] = same.split("/", 1);
+      const next = NEXT_PLACE.get(asked);
+      kept.leave(LEAVES.get(asked) ?? [], answer.revision);
 
       if (answer.revision === view.revision && next !== undefined) {
         kept.pick(next);

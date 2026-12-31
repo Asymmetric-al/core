@@ -1697,6 +1697,63 @@ describe("#2566 what we do with a column while it is saved", () => {
   });
 });
 
+describe("#2575 the step that is open while the import changes", () => {
+  it("is still Columns when a new check was asked for just before", async () => {
+    await open(TO_MATCH);
+    await goTo("Review and import");
+    await choose(ORDERS, "Ignore");
+    const answer = slowly("POST plan");
+    await press(CHECK_AGAIN);
+    await goTo("Columns");
+    await answer();
+    await pass();
+
+    expect(sent("POST plan")).toHaveLength(1);
+    expect(heading()).toBe(COLUMNS);
+  });
+
+  it("is still Review when the row of names that was checked is used again", async () => {
+    await open({
+      ...TO_MATCH,
+      readingChanged: true,
+      cannotConfirm: {
+        happened: "The row of names was changed.",
+        nextStep: "",
+      },
+      prepared: { ...PREPARED, picked: { headerRow: 2, separator: "," } },
+    });
+    await goTo("Review and import");
+    always.set("PATCH header-row", () => {
+      view = { ...TO_MATCH, revision: 8 };
+
+      return Response.json({ importId: ID, revision: 8 });
+    });
+    await press("Go back to what was checked");
+
+    expect(sent("PATCH header-row")).toHaveLength(1);
+    expect(alertText()).toBe("");
+    expect(heading()).toBe(REVIEW);
+  });
+
+  it("is Values after a new check that finds rows to fix", async () => {
+    await open(TO_MATCH);
+    await goTo("Review and import");
+    await choose(ORDERS, "Ignore");
+    answerNext("POST plan", () => {
+      view = {
+        ...TO_MATCH,
+        revision: view.revision + 1,
+        plan: TO_MATCH.plan && { ...TO_MATCH.plan, revision: 3 },
+      };
+
+      return Response.json({ importId: ID, revision: view.revision });
+    });
+    await press(CHECK_AGAIN);
+
+    expect(heading()).toBe(VALUES);
+  });
+});
+
 describe("#2566 a name for the source of a file without IDs", () => {
   const NAMED: ImportAnswer = {
     ...READY,
