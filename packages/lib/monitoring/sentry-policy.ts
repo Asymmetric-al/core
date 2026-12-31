@@ -25,7 +25,7 @@ const SIGN_IN_SCREEN =
   /^\/(?:login|register|forgot-password(?:\/reset)?|invite\/[^/]+|auth\/.+|operator(?:\/.*)?)$/;
 
 const OPERATOR_AREA = /^\/operator(?:\/.*)?$/;
-const CARE_AREA = /^\/care(?:\/.*)?$/;
+const CONFIDENTIAL_AREA = /^\/(?:care|check-in)(?:\/.*)?$/;
 
 function plainOrPercentEncoded(address: string): string {
   return Array.from(address, (character) => {
@@ -161,17 +161,17 @@ function isOperatorArea(pathname: string): boolean {
   return matchesAsServedOrDecoded(OPERATOR_AREA, pathname);
 }
 
-function isCareArea(pathname: string): boolean {
+function isConfidentialArea(pathname: string): boolean {
   return [pathname, decodedPathname(pathname)].some((form) => {
     const served = normalizedAppPathname(form);
     const address = parseTenantAddress(served) ?? parseSubRoleAddress(served);
 
-    return CARE_AREA.test(address?.innerPathname ?? served);
+    return CONFIDENTIAL_AREA.test(address?.innerPathname ?? served);
   });
 }
 
 function isUnrecordedScreen(pathname: string): boolean {
-  return isSignInScreen(pathname) || isCareArea(pathname);
+  return isSignInScreen(pathname) || isConfidentialArea(pathname);
 }
 
 export function scrubInviteFragmentFromUrl(value: string): string {
@@ -551,7 +551,7 @@ export function replayOffSignInScreens<Replay extends ReplayLifecycle>(
   let unrecordedAreaShown = false;
 
   const replayOff = (pathname: string): boolean => {
-    if (isOperatorArea(pathname) || isCareArea(pathname)) {
+    if (isOperatorArea(pathname) || isConfidentialArea(pathname)) {
       unrecordedAreaShown = true;
     }
 

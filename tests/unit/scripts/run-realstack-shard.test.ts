@@ -149,22 +149,23 @@ describe("selectShardFiles and runShard", () => {
     );
   });
 
-  it("runs vitest with --no-file-parallelism, strips VITEST_MAX_WORKERS, and rejects empty shards", () => {
-    const workflow = `jobs:
+  const repoWithOneProgramSuite = () =>
+    makeTempRepo({
+      ".github/workflows/ci-integration.yml": `jobs:
   migrate:
     steps:
       - run: bun x vitest run tests/unit/acceptance/issue-1/a.realstack.acceptance.test.ts
   migrate-release:
     steps:
       - run: bun x vitest run tests/unit/scripts/release/release-database.realstack.test.ts
-`;
-
-    const root = makeTempRepo({
-      ".github/workflows/ci-integration.yml": workflow,
+`,
       "tests/unit/acceptance/issue-1/a.realstack.acceptance.test.ts": "",
       "tests/unit/scripts/release/release-database.realstack.test.ts": "",
       "tests/unit/acceptance/issue-2/only.realstack.acceptance.test.ts": "",
     });
+
+  it("runs vitest with --no-file-parallelism, strips VITEST_MAX_WORKERS, and rejects empty shards", () => {
+    const root = repoWithOneProgramSuite();
 
     const calls: { cmd: string; args: string[]; env: NodeJS.ProcessEnv }[] = [];
 
@@ -199,5 +200,18 @@ describe("selectShardFiles and runShard", () => {
         run: () => ({ status: 0 }),
       }),
     ).toThrow(/matched no test files/);
+  });
+
+  it("fails when a suite fails, when the run was cut off and when it never started", () => {
+    const root = repoWithOneProgramSuite();
+
+    const ended = (result: { status: number | null; error?: Error }) =>
+      runShard({ spec: "1/1", root, run: () => result });
+
+    expect(ended({ status: 1 })).toBe(1);
+    expect(ended({ status: null })).toBe(1);
+    expect(() =>
+      ended({ status: null, error: new Error("spawn failed") }),
+    ).toThrow("spawn failed");
   });
 });

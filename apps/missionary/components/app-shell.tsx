@@ -35,9 +35,11 @@ export function AppShell({
 
   const support = useSupportOffered({ enabled: role === "missionary" });
 
-  const sectionLabel = getNavItems(role, { resources: true, support }).find(
-    (item) => isActivePath(pathname, item.href),
-  )?.title;
+  const sectionLabel = getNavItems(role, {
+    resources: true,
+    checkIn: true,
+    support,
+  }).find((item) => isActivePath(pathname, item.href))?.title;
 
   return (
     <SidebarProvider>

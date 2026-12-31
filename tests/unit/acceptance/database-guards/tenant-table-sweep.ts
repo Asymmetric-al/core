@@ -50,10 +50,16 @@ const positive = new Map(
     "operator-only": ["public.profiles"],
     entered: ["public.workflow_work_claims", "public.parties"],
     "entered-user": ["private.hidden_guide_invitations", "public.staged_gifts"],
+    "entered-missionary": [
+      "private.check_in_drafts",
+      "private.check_in_draft_operations",
+    ],
   }),
 );
 
 const noDirectRead = new Map([
+  ["private.check_in_drafts", "entered-user"],
+  ["private.check_in_draft_operations", "entered-user"],
   ["public.account_claim_requests", "donor"],
   ["public.donor_pledges", "missionary"],
   ["public.donors", "donor"],
@@ -221,6 +227,14 @@ async function callersFor(
     };
 
     callers.push(actor);
+
+    if (kind === "missionary") {
+      callers.push({
+        ...actor,
+        kind: "entered-missionary",
+        dbRole: "tenant_guard",
+      });
+    }
 
     if (
       kind === "staff" ||
@@ -401,8 +415,10 @@ export async function checkTableIsolation(
     await db.query("SAVEPOINT tenant_table");
 
     try {
-      const callers = sweep.callers.filter(
-        ({ kind, dbRole }) => always.has(kind) || !enabled || roles.has(dbRole),
+      const callers = sweep.callers.filter(({ kind, dbRole }) =>
+        kind === "entered-missionary"
+          ? positive.get(kind)?.includes(name)
+          : always.has(kind) || !enabled || roles.has(dbRole),
       );
 
       const required = callers.flatMap(({ direction, kind }) =>
