@@ -931,7 +931,7 @@ describe.skipIf(!ADMIN_URL)(
       } finally {
         for (const file of [
           "20270357366739_al1353_articles.sql",
-          "20270357480360_al1353_validate_article_checks.sql",
+          "20270357366740_al1353_validate_article_checks.sql",
         ]) {
           await db.query(readFileSync(`supabase/migrations/${file}`, "utf-8"));
         }
