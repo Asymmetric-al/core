@@ -245,7 +245,9 @@ describe("requireWebStudioAccess", () => {
       "/web-studio/organization?next=%2Fweb-studio%2Fcollections%2Fpages&website=1",
     );
     await expect(readWebStudioSelection(directory)).resolves.toEqual({
-      kind: "none",
+      kind: "choose_website",
+      tenantId: TA,
+      assignmentId: A.assignmentId,
     });
   });
 
@@ -267,7 +269,9 @@ describe("requireWebStudioAccess", () => {
       "/web-studio/organization?next=%2Fweb-studio%2Fcollections%2Fpages&refused=1&website=1",
     );
     await expect(readWebStudioSelection(directory)).resolves.toEqual({
-      kind: "none",
+      kind: "choose_website",
+      tenantId: TB,
+      assignmentId: B.assignmentId,
     });
   });
 
