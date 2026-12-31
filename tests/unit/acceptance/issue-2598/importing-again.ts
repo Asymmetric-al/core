@@ -149,6 +149,23 @@ export function importingAgain(
     });
   };
 
+  const decideOne = async (
+    importId: string,
+    row: number,
+    choice: RowChoice,
+  ) => {
+    const { plan: known } = await readImport(s, importId);
+
+    return await s.commands.decideRow(s.caller(), {
+      operationId: randomUUID(),
+      importId,
+      planRevision: known?.revision,
+      row,
+      seenDecision: null,
+      choice,
+    });
+  };
+
   const groupsOf = async (importId: string) =>
     (await readImport(s, importId)).plan?.groups;
 
@@ -190,6 +207,7 @@ export function importingAgain(
     again,
     rowsIn,
     decide,
+    decideOne,
     groupsOf,
     stored,
     restoredIn,

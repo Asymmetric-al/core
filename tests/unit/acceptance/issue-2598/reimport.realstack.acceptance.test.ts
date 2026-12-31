@@ -34,6 +34,7 @@ import {
   ARCHIVED,
   BEN,
   CARA,
+  DORA,
   FILE,
   importsAgain,
 } from "./importing-again";
@@ -301,15 +302,18 @@ describe.skipIf(!ADMIN_URL)(
 
       it("tells the worker whom a row restores", async () => {
         const { world, file } = await opened();
+        file.inAsym.know("Dora");
 
         const { id } = await file.again([
           ANA,
           BEN,
           { ...CARA, employer: "North" },
           { first_name: "Eve", donor: "D-5", phone: "555-0105" },
+          { ...DORA, employer: "South" },
         ]);
 
         await file.decide(id, "use_match");
+        await file.decideOne(id, 6, "use_match");
         const told: unknown[] = [];
 
         await file.run(
@@ -330,6 +334,7 @@ describe.skipIf(!ADMIN_URL)(
             [3, true],
             [4, false],
             [5, undefined],
+            [6, false],
           ],
         ]);
       });
@@ -396,11 +401,13 @@ describe.skipIf(!ADMIN_URL)(
 
       it("counts somebody who is only restored as somebody the import writes to", async () => {
         const { file } = await opened();
+        file.inAsym.know("Dora", { phone: DORA.phone });
 
         const { id } = await file.again([
           { ...ANA, employer: "North" },
           { ...BEN, no_mail: "yes" },
           { ...CARA, employer: "South" },
+          { ...DORA, employer: "West" },
         ]);
 
         const counts = async (...leftOut: readonly string[]) => {
@@ -426,26 +433,27 @@ describe.skipIf(!ADMIN_URL)(
           updates: 0,
         });
         await file.decide(id, "use_match");
+        await file.decideOne(id, 5, "use_match");
 
         await expect(counts()).resolves.toEqual({
           not_writable: 0,
           new: 0,
-          updates: 3,
+          updates: 4,
         });
         await expect(counts("employer")).resolves.toEqual({
-          not_writable: 1,
+          not_writable: 2,
           new: 0,
           updates: 2,
         });
         await expect(counts("employer", "no_mail")).resolves.toEqual({
-          not_writable: 2,
+          not_writable: 3,
           new: 0,
           updates: 1,
         });
 
         await file.decide(id, "leave_out");
         await expect(counts("employer")).resolves.toEqual({
-          not_writable: 1,
+          not_writable: 2,
           new: 0,
           updates: 0,
         });

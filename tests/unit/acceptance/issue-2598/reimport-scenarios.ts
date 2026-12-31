@@ -1,5 +1,3 @@
-import { randomUUID } from "node:crypto";
-
 import { beforeEach, describe, expect, test } from "vitest";
 
 import type {
@@ -140,16 +138,7 @@ export function describeReimport(
       file.inAsym.know("Dora");
       const { id } = await file.again([ANA, BEN, DORA]);
       await file.decide(id, "use_match");
-      const { plan } = await readImport(s, id);
-
-      await s.commands.decideRow(s.caller(), {
-        operationId: randomUUID(),
-        importId: id,
-        planRevision: plan?.revision,
-        row: 4,
-        seenDecision: null,
-        choice: "add_as_new",
-      });
+      saved(await file.decideOne(id, 4, "add_as_new"));
 
       await expect(
         readsFor(async () => await s.queries.readImport(s.caller(), id)),
@@ -161,7 +150,7 @@ export function describeReimport(
     });
 
     test("restores and adds nobody while the decision is open", async () => {
-      const { ana, ben, id, record } = await file.again();
+      const { ana, ben, id } = await file.again();
       const known = s.people.size;
 
       await expect(pressConfirm(s, id)).resolves.toMatchObject({
@@ -169,16 +158,9 @@ export function describeReimport(
       });
 
       for (const choice of ["add_as_new", "use_match", "leave_out"] as const) {
-        await expect(
-          s.commands.decideRow(s.caller(), {
-            operationId: randomUUID(),
-            importId: id,
-            planRevision: record.plan?.revision,
-            row: 2,
-            seenDecision: null,
-            choice,
-          }),
-        ).resolves.toMatchObject(refused("changed_elsewhere"));
+        await expect(file.decideOne(id, 2, choice)).resolves.toMatchObject(
+          refused("changed_elsewhere"),
+        );
       }
 
       await expect(file.groupsOf(id)).resolves.toMatchObject({
@@ -298,18 +280,8 @@ export function describeReimport(
     test("asks about the restored people alone where rows are already decided", async () => {
       file.inAsym.know("Dora");
 
-      const { id, record } = await file.again([ANA, BEN, DORA]);
-
-      saved(
-        await s.commands.decideRow(s.caller(), {
-          operationId: randomUUID(),
-          importId: id,
-          planRevision: record.plan?.revision,
-          row: 4,
-          seenDecision: null,
-          choice: "leave_out",
-        }),
-      );
+      const { id } = await file.again([ANA, BEN, DORA]);
+      saved(await file.decideOne(id, 4, "leave_out"));
 
       const alone = await file.rowsIn(id, "left_out");
       expect(alone.rows.map(({ row }) => row)).toEqual([4]);
@@ -319,6 +291,53 @@ export function describeReimport(
       const both = await file.rowsIn(id, "left_out");
       expect(both.rows.map(({ row }) => row)).toEqual([2, 3, 4]);
       expect(both.reasons).toMatchObject([{ code: ARCHIVED, rows: 2 }]);
+    });
+
+    test("keeps one decision while a restored person waits for a shared address", async () => {
+      const email = "home@example.org";
+
+      const { id } = await file.again([
+        { ...ANA, email },
+        BEN,
+        { first_name: "Eve", donor: "D-5", email },
+      ]);
+
+      await expect(file.decide(id, "use_match")).resolves.toMatchObject({
+        decided: 2,
+      });
+      await expect(file.groupsOf(id)).resolves.toMatchObject({
+        needs_decision: 2,
+        fill_in: 1,
+        new: 0,
+      });
+
+      const restored = {
+        code: ARCHIVED,
+        rows: 2,
+        decided: "Restore the person in Asym",
+        choices: [{ choice: "leave_out", rows: 2 }],
+      };
+
+      const waiting = await file.rowsIn(id, "needs_decision");
+      expect(waiting.rows.map(({ row }) => row)).toEqual([2, 4]);
+      expect(waiting.reasons).toMatchObject([
+        { code: "same_address", rows: 2 },
+        restored,
+      ]);
+
+      const ready = await file.rowsIn(id, "fill_in");
+      expect(ready.rows.map(({ row }) => row)).toEqual([3]);
+      expect(ready.reasons).toMatchObject([restored]);
+
+      await expect(file.decide(id, "leave_out")).resolves.toMatchObject({
+        decided: 2,
+      });
+      await expect(file.groupsOf(id)).resolves.toMatchObject({
+        needs_decision: 0,
+        fill_in: 0,
+        left_out: 2,
+        new: 1,
+      });
     });
 
     test("doesn't replace a newer decision of a colleague", async () => {
