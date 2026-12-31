@@ -483,8 +483,7 @@ export const NOT_STARTED_WORDS = {
   askForNew: "Ask a person who prepares imports to start a new one.",
 } as const;
 
-const SAVED_STAY =
-  "Rows that are already saved stay. Prepare reversal is the way to take them back.";
+const SAVED_STAY = "Rows that are already saved stay.";
 
 export const END_WORDS = {
   cancel: {

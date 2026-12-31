@@ -2145,8 +2145,7 @@ for (const width of [1280, 320]) {
 
     const stop = page.getByRole("button", {
       name: "Stop after this batch",
-      description:
-        "Rows that are already saved stay. Prepare reversal is the way to take them back.",
+      description: "Rows that are already saved stay.",
     });
 
     await expect(stop).toBeVisible();
@@ -2155,7 +2154,7 @@ for (const width of [1280, 320]) {
     await press(page, stop);
     await expect(
       page.getByText(
-        "A person stopped this import. Rows that are already saved stay. Prepare reversal is the way to take them back.",
+        "A person stopped this import. Rows that are already saved stay.",
       ),
     ).toBeVisible();
     await expect(heading(page, "Review and import")).toBeFocused();
@@ -2164,7 +2163,7 @@ for (const width of [1280, 320]) {
     await expect(counted(page, "Not reached")).toHaveText("150");
     await expect(
       page.getByText(/^You can reverse this import until/),
-    ).toBeVisible();
+    ).toHaveCount(0);
 
     await checkEachWidth(page, width);
     await imports().finish();
@@ -2226,7 +2225,7 @@ test("says who lost the right to import, and keeps what was saved", async ({
 
   await expect(
     page.getByText(
-      /^This import stopped because .+ no longer had permission \(.+\)\. Rows that are already saved stay\. Prepare reversal is the way to take them back\.$/,
+      /^This import stopped because .+ no longer had permission \(.+\)\. Rows that are already saved stay\.$/,
     ),
   ).toBeVisible();
   await expect(counted(page, "Added")).toHaveText("100");

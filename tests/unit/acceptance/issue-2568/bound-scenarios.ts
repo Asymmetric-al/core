@@ -455,7 +455,7 @@ export function describeBound(
           }
 
           expect(page.notice).toContain(
-            "A part of at least one row was saved. Rows that are already saved stay. Prepare reversal is the way to take them back.",
+            "A part of at least one row was saved. Rows that are already saved stay.",
           );
         },
       );

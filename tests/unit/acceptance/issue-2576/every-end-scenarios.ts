@@ -2423,7 +2423,7 @@ export function describeEveryEnd(
           end: {
             wish: "stop",
             label: "Stop after this batch",
-            note: "Rows that are already saved stay. Prepare reversal is the way to take them back.",
+            note: "Rows that are already saved stay.",
           },
         });
       });
@@ -2519,7 +2519,7 @@ export function describeEveryEnd(
         await expect(pageOf(all, id)).resolves.toEqual({
           status: "Needs attention",
           notice:
-            "A person stopped this import. Rows that are already saved stay. Prepare reversal is the way to take them back.",
+            "A person stopped this import. Rows that are already saved stay.",
           end: undefined,
           rowsUnsure: false,
         });
@@ -2535,7 +2535,7 @@ export function describeEveryEnd(
         await expect(pageOf(all, id)).resolves.toMatchObject({
           status: "Needs attention",
           notice:
-            "This import stopped, because this kind of import was switched off for your ministry. Rows that are already saved stay. Prepare reversal is the way to take them back.",
+            "This import stopped, because this kind of import was switched off for your ministry. Rows that are already saved stay.",
         });
       });
 
@@ -2588,7 +2588,7 @@ export function describeEveryEnd(
         await expect(pageOf(unsure, second)).resolves.toMatchObject({
           status: "Needs attention",
           notice:
-            "We couldn't confirm whether some rows were saved. If this import goes on, no row is added twice. Rows that are already saved stay. Prepare reversal is the way to take them back.",
+            "We couldn't confirm whether some rows were saved. If this import goes on, no row is added twice. Rows that are already saved stay.",
           rowsUnsure: true,
         });
       });
@@ -2849,9 +2849,7 @@ export function describeEveryEnd(
           { outcome: "kept" },
         ]);
         const { notice } = await pageOf(all, id);
-        expect(notice).toContain(
-          "Rows that are already saved stay. Prepare reversal is the way to take them back.",
-        );
+        expect(notice).toContain("Rows that are already saved stay.");
       });
 
       const halfSaved = async (
@@ -3061,7 +3059,7 @@ export function describeEveryEnd(
           });
           const { notice, rowsUnsure } = await pageOf(all, id);
           expect(notice).toContain(
-            "A part of at least one row was saved. Rows that are already saved stay. Prepare reversal is the way to take them back.",
+            "A part of at least one row was saved. Rows that are already saved stay.",
           );
           expect(rowsUnsure).toBe(true);
           await expect(resultsOf(all, id)).resolves.toMatchObject({

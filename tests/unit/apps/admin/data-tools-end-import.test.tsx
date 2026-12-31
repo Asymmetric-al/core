@@ -28,8 +28,7 @@ const CANCEL = "Cancel import";
 const STOP = "Stop after this batch";
 const RESUME = "Go on with this import";
 
-const STAYS =
-  "Rows that are already saved stay. Prepare reversal is the way to take them back.";
+const STAYS = "Rows that are already saved stay.";
 
 const NOTHING_YET = "Nothing has been saved yet, and nothing will be.";
 
@@ -157,7 +156,7 @@ describe("#2576 ending an import from its page", () => {
     expect(screen.queryByText("Still to do")).toBeNull();
   });
 
-  it("shows both uncertain and untouched rows and the ministry deadline", async () => {
+  it("shows both uncertain and untouched rows, and promises no reversal before it is possible", async () => {
     server.shows(
       running(40, {
         status: { code: "needs_attention", label: "Needs attention" },
@@ -169,7 +168,8 @@ describe("#2576 ending an import from its page", () => {
           { code: "no_result", label: "No result", count: 59 },
           { code: "not_reached", label: "Not reached", count: 50 },
         ],
-        reversalDeadline: "4 Dec 2026, 10:42 Indochina Time",
+        reversalDeadline: "4 December 2026, 10:42 AM Indochina Time",
+        reversalHint: "in 30 days",
       }),
     );
     await openReview(server);
@@ -188,11 +188,9 @@ describe("#2576 ending an import from its page", () => {
       ).toBe("attention");
     }
 
-    expect(
-      screen.getByText(
-        "You can reverse this import until 4 Dec 2026, 10:42 Indochina Time.",
-      ),
-    ).toBeDefined();
+    expect(document.body.textContent).not.toMatch(
+      /revers|4 December 2026|in 30 days/iu,
+    );
   });
 
   it.each([0, 100])(

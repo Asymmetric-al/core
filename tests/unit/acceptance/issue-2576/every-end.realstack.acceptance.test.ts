@@ -652,7 +652,7 @@ describe.skipIf(!ADMIN_URL)("#2576 every end on a real database", () => {
         s.queries.readImport(s.caller(), one),
       ).resolves.toMatchObject({
         notice:
-          "This import stopped because your ministry's access was suspended. Rows that are already saved stay. Prepare reversal is the way to take them back.",
+          "This import stopped because your ministry's access was suspended. Rows that are already saved stay.",
       });
       await world.work.expireLeases();
       await recover(world.work, box, { jobs: [job] });
