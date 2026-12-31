@@ -1,4 +1,4 @@
--- Rollback of 20270357468900_al2566_two_people.sql.
+-- Rollback of 20270357366747_al2566_two_people.sql.
 -- It refuses when a step with one of the new names was recorded: steps are kept for good, and the
 -- earlier CHECK does not know them. Repair forward then. Roll the application back first and run
 -- this before the rollback of 20270357366714_al2580_one_summary.sql.

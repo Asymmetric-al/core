@@ -30,7 +30,7 @@
 -- Recovery. A second run stops at ADD COLUMN file_choice (42701) and changes nothing.
 -- This file has committed when this read-only check is true:
 --   SELECT to_regprocedure('tenant_guard.import_history(public.imports_migration_imports, uuid)') IS NOT NULL;
--- Down: rollback_20270357468900_al2566_two_people.sql, only before the first step with a new name.
+-- Down: rollback_20270357366747_al2566_two_people.sql, only before the first step with a new name.
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';

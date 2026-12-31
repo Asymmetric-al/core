@@ -6,7 +6,7 @@
 -- ALTER TABLE uses ACCESS EXCLUSIVE for the new column and the widened step check.
 -- Recovery. A second run stops at ADD COLUMN value_choice (42701) without changing data.
 -- Check: SELECT pg_catalog.to_regprocedure('public.record_data_import_value(uuid,uuid,uuid,integer,integer,integer,text)') IS NOT NULL;
--- Down: rollback_20270357469400_al2565_value_choices.sql before the first choice.
+-- Down: rollback_20270357366752_al2565_value_choices.sql before the first choice.
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';

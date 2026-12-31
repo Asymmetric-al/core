@@ -36,7 +36,7 @@
 -- Recovery. A second run stops at ADD COLUMN (42701) and changes nothing. This file has committed when
 -- this read-only check is true:
 --   SELECT to_regprocedure('public.write_imported_person(uuid, bigint, uuid, integer, integer, uuid, jsonb, uuid[])') IS NOT NULL;
--- Down: rollback_20270357468700_al620_shared_mailbox_import.sql, and only before the first left-out
+-- Down: rollback_20270357366746_al620_shared_mailbox_import.sql, and only before the first left-out
 -- field or batch key is stored. After that, repair forward.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
