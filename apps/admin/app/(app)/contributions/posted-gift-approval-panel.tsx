@@ -879,6 +879,7 @@ function RequestForm({
         <Field>
           <FieldLabel htmlFor={id}>Proposed change</FieldLabel>
           <Select
+            wrapLabels
             disabled={make.isPending}
             value={action}
             items={Object.fromEntries(choices)}
@@ -916,6 +917,7 @@ function RequestForm({
             {action === "fund_correction" ||
             action === "anonymity_correction" ? (
               <Select
+                wrapLabels
                 disabled={make.isPending}
                 value={value || null}
                 items={Object.fromEntries(
@@ -980,6 +982,7 @@ function RequestForm({
           <Field>
             <FieldLabel htmlFor={`${id}-line`}>Allocation</FieldLabel>
             <Select
+              wrapLabels
               disabled={make.isPending}
               value={lineId || null}
               onValueChange={(v) => edit(() => setLineId(v ?? ""))}
@@ -1044,6 +1047,7 @@ function RequestForm({
         />
         <Button
           type="submit"
+          size="multiline"
           disabled={
             make.isPending ||
             (!retryBody && (!valid || !confirmed || !validReason(reason)))

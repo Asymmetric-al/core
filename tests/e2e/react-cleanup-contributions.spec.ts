@@ -836,95 +836,167 @@ async function expectNothingCut(notice: Locator) {
   expect(cut).toEqual([]);
 }
 
+async function openPostedAmount(
+  page: Page,
+  mode: (typeof readingModes)[number],
+  access: "direct" | "request",
+) {
+  const requestOnly = access === "request";
+  const { width, theme } = mode;
+  await page.setViewportSize({ width, height: 844 });
+  await page.emulateMedia({ colorScheme: theme });
+  const commands: z.infer<typeof postedChangeCommandSchema>[] = [];
+
+  await page.route("**/*", async (route) => {
+    const pathname = new URL(route.request().url()).pathname;
+
+    if (pathname === "/react-cleanup-fixture") {
+      await route.fulfill({
+        contentType: "text/html",
+        body: '<!doctype html><html lang="en"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Gift review</title><div id="root"></div></html>',
+      });
+
+      return;
+    }
+
+    if (
+      pathname === "/api/admin/contribution-operations/posted-changes/preview"
+    ) {
+      await answerDonorEffect(route);
+
+      return;
+    }
+
+    if (pathname === "/api/admin/contribution-operations/posted-changes") {
+      if (route.request().method() === "POST") {
+        commands.push(
+          postedChangeCommandSchema.parse(route.request().postDataJSON()),
+        );
+        await route.fulfill({ json: { id, status: "applied" } });
+
+        return;
+      }
+
+      await route.fulfill({
+        json: {
+          giftId: id,
+          currency: "usd",
+          onlinePayment: {
+            currency: "usd",
+            paidCents: 15_000,
+            refundedCents: requestOnly ? null : 3600,
+            lostCents: requestOnly ? null : 0,
+            maximumCents: 11_400,
+          },
+          imported: false,
+          funds: [],
+          canRequest: true,
+          canRefund: false,
+          directActions: requestOnly ? [] : ["amount_correction"],
+          revision: 2,
+          lines: [],
+          requests: [],
+        },
+      });
+
+      return;
+    }
+
+    if (pathname.startsWith("/api/admin/contribution-operations/")) {
+      await route.fulfill({
+        json: {
+          requestId: "req-posted-detail",
+          contribution: {
+            ...fullContributionDetail(id),
+            isPostedLineBasedGift: true,
+            canReviewPostedChanges: true,
+          },
+        },
+      });
+
+      return;
+    }
+
+    await route.abort();
+  });
+  await page.goto("http://localhost:48329/react-cleanup-fixture");
+  await page.addStyleTag({ content: bundleState.css });
+  await page.addScriptTag({ content: bundleState.javascript });
+  await setReadingMode(page, mode);
+  await page.getByRole("button", { name: "Open Hub gift" }).click();
+  const panel = page.getByRole("region", { name: "Posted gift requests" });
+  const amount = panel.getByLabel("Amount (USD)");
+
+  await expect(amount).toBeVisible();
+  await waitForOverlayOpen(page.getByRole("dialog").last());
+
+  return { commands, panel, amount };
+}
+
+async function expectGiftSheetFits(page: Page) {
+  const sheet = page.getByRole("dialog").last();
+  const viewport = sheet.locator('[data-slot="scroll-area-viewport"]').first();
+
+  for (const area of [sheet, viewport]) {
+    expect(
+      await area.evaluate((node) => node.scrollWidth - node.clientWidth),
+    ).toBeLessThanOrEqual(1);
+  }
+}
+
+for (const theme of ["light", "dark"] as const) {
+  test(`a requester can read the payment limit without sideways scrolling at 200% (${theme})`, async ({
+    page,
+  }) => {
+    const { commands, panel, amount } = await openPostedAmount(
+      page,
+      { width: 320, text: "200%", theme, name: "320px-text-200" },
+      "request",
+    );
+
+    const notice =
+      "The donor paid $150.00 online. The amount can be corrected up to $114.00.";
+
+    const refusal =
+      "This gift was paid online. The amount can't be higher than $114.00.";
+
+    await expectNothingCut(panel.getByText(notice, { exact: true }));
+    await expectGiftSheetFits(page);
+    await amount.fill("114.01");
+    await expect(amount).toHaveAttribute("aria-invalid", "true");
+    await expectNothingCut(panel.getByText(refusal, { exact: true }));
+    await expectGiftSheetFits(page);
+    await expect(panel).not.toContainText(
+      /lost in a dispute|and got \$|\$36\.00/,
+    );
+    await expect(
+      panel.getByRole("button", { name: "Apply correction" }),
+    ).toHaveCount(0);
+    await expectNothingCut(
+      panel.getByRole("button", { name: "Submit for approval" }),
+    );
+    await amount.fill("114.00");
+    await expect(amount).toHaveAttribute("aria-invalid", "false");
+    await expect(panel.getByRole("note")).toContainText(
+      "What the donor will see",
+    );
+    await expectGiftSheetFits(page);
+    expect(commands).toEqual([]);
+  });
+}
+
 for (const mode of readingModes) {
-  const { theme, width, name } = mode;
+  const { theme, name } = mode;
 
   test(`applies the reviewed posted amount after showing what the donor will see (${theme}, ${name})`, async ({
     page,
   }, testInfo) => {
-    await page.setViewportSize({ width, height: 844 });
-    await page.emulateMedia({ colorScheme: theme });
-    const commands: z.infer<typeof postedChangeCommandSchema>[] = [];
+    const { commands, panel, amount } = await openPostedAmount(
+      page,
+      mode,
+      "direct",
+    );
 
-    await page.route("**/*", async (route) => {
-      const pathname = new URL(route.request().url()).pathname;
-
-      if (pathname === "/react-cleanup-fixture") {
-        await route.fulfill({
-          contentType: "text/html",
-          body: '<!doctype html><html lang="en"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Gift review</title><div id="root"></div></html>',
-        });
-
-        return;
-      }
-
-      if (
-        pathname === "/api/admin/contribution-operations/posted-changes/preview"
-      ) {
-        await answerDonorEffect(route);
-
-        return;
-      }
-
-      if (pathname === "/api/admin/contribution-operations/posted-changes") {
-        if (route.request().method() === "POST") {
-          commands.push(
-            postedChangeCommandSchema.parse(route.request().postDataJSON()),
-          );
-          await route.fulfill({ json: { id, status: "applied" } });
-
-          return;
-        }
-
-        await route.fulfill({
-          json: {
-            giftId: id,
-            currency: "usd",
-            onlinePayment: {
-              currency: "usd",
-              paidCents: 15_000,
-              refundedCents: 3600,
-              lostCents: 0,
-              maximumCents: 11_400,
-            },
-            imported: false,
-            funds: [],
-            canRequest: true,
-            canRefund: false,
-            directActions: ["amount_correction"],
-            revision: 2,
-            lines: [],
-            requests: [],
-          },
-        });
-
-        return;
-      }
-
-      if (pathname.startsWith("/api/admin/contribution-operations/")) {
-        await route.fulfill({
-          json: {
-            requestId: "req-posted-detail",
-            contribution: {
-              ...fullContributionDetail(id),
-              isPostedLineBasedGift: true,
-              canReviewPostedChanges: true,
-            },
-          },
-        });
-
-        return;
-      }
-
-      await route.abort();
-    });
-    await page.goto("http://localhost:48329/react-cleanup-fixture");
-    await page.addStyleTag({ content: bundleState.css });
-    await page.addScriptTag({ content: bundleState.javascript });
-    await setReadingMode(page, mode);
-    await page.getByRole("button", { name: "Open Hub gift" }).click();
-    const panel = page.getByRole("region", { name: "Posted gift requests" });
-    const amount = panel.getByLabel("Amount (USD)");
     await expect(amount).toHaveAccessibleDescription(
       /The donor paid \$150\.00 online and got \$36\.00 back\./,
     );
@@ -957,6 +1029,7 @@ for (const mode of readingModes) {
     );
     await expect(confirm).toBeEnabled();
     await expectNothingCut(consequence);
+    await expectGiftSheetFits(page);
 
     const axe = await new AxeBuilder({ page })
       .include('[role="dialog"]')

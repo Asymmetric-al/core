@@ -390,9 +390,11 @@ function ContributionDetailSheetFrame({
         initialFocus={contentRef}
         className="w-full sm:max-w-xl"
       >
-        <div className="flex min-h-0 flex-1 flex-col text-left">
-          <div className="flex h-14 shrink-0 items-center justify-between gap-3 border-b px-4 sm:px-6">
-            <SheetTitle className="text-base">Contribution details</SheetTitle>
+        <div className="@container/gift-sheet flex min-h-0 flex-1 flex-col text-left">
+          <div className="flex min-h-14 shrink-0 items-center justify-between gap-3 border-b px-4 @max-2xs/gift-sheet:gap-1 @max-2xs/gift-sheet:px-2 sm:px-6">
+            <SheetTitle className="text-base wrap-anywhere">
+              Contribution details
+            </SheetTitle>
             <SheetDescription className="sr-only">
               Contribution details for {donorDisplayName}, including donor,
               receipt, staged gift, and payment information.
@@ -667,7 +669,7 @@ function ContributionDonorSummary({
         </div>
       </div>
 
-      <div className="flex flex-col gap-2 rounded-xl border bg-muted/30 p-4">
+      <div className="flex flex-col gap-2 rounded-xl border bg-muted/30 p-4 @max-2xs/gift-sheet:px-2">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <p className="text-sm text-muted-foreground">Amount</p>
           <div className="flex flex-wrap items-center gap-1.5">
@@ -687,7 +689,7 @@ function ContributionDonorSummary({
             <Badge variant="outline">{contribution.type}</Badge>
           </div>
         </div>
-        <p className="text-3xl font-semibold tracking-tight text-foreground tabular-nums">
+        <p className="text-3xl font-semibold tracking-tight wrap-anywhere text-foreground tabular-nums">
           {unconfirmed.amount
             ? NOT_CONFIRMED
             : formatSharedContributionAmount(
@@ -886,24 +888,24 @@ function ContributionDesignationsSection({
             const supports = designationLineSupports(line);
 
             const lineSummary = (
-              <>
+              <span className="flex min-w-0 flex-1 gap-3 @max-xs/gift-sheet:flex-col @max-xs/gift-sheet:gap-1">
                 <span className="flex min-w-0 flex-1 flex-col">
                   <span className="text-sm font-medium wrap-anywhere text-foreground">
                     {designationLineLabel(line)}
                   </span>
                   {lineType ? (
-                    <span className="text-xs text-muted-foreground">
+                    <span className="text-xs wrap-anywhere text-muted-foreground">
                       {lineType}
                     </span>
                   ) : null}
                 </span>
-                <span className="shrink-0 text-sm font-medium text-foreground tabular-nums">
+                <span className="max-w-full shrink-0 text-sm font-medium wrap-anywhere text-foreground tabular-nums">
                   {formatSharedContributionAmount(
                     line.amountCents,
                     line.currencyCode,
                   )}
                 </span>
-              </>
+              </span>
             );
 
             // Only lines with context to reveal are disclosures; a line with
@@ -912,8 +914,6 @@ function ContributionDesignationsSection({
             return (
               <li key={line.id}>
                 {hasContext ? (
-                  // Top-aligned with the chevron nudged to the fund name's
-                  // line, so every row reads name, amount, chevron on line 1.
                   <DetailDisclosure
                     triggerClassName="items-start gap-3 px-3 py-2.5 [&>svg]:mt-0.5"
                     trigger={lineSummary}
@@ -1789,7 +1789,7 @@ export function ContributionDetailSheet({
       onClose={onClose}
       open={open}
     >
-      <div className="flex flex-col gap-6 p-4 sm:p-6">
+      <div className="flex flex-col gap-6 p-4 @max-2xs/gift-sheet:px-2 sm:p-6">
         {writeHold?.write ? (
           <UnconfirmedWriteAlert
             title={heldWriteTitle(writeHold.write.thing)}
