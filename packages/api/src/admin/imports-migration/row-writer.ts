@@ -6,16 +6,18 @@ import type {
   MatchedResult,
   RowOutcome,
 } from "./import-job-records";
-import { ADDITION_RESULTS, PERSON_REFUSALS } from "./import-owners";
+import { FIELD_RESULTS, PERSON_REFUSALS } from "./import-owners";
 import type {
-  AdditionResult,
+  FieldResult,
   BoundWrite,
   HouseholdAnswer,
   HouseholdMember,
   ImportOwners,
   ImportWrite,
+  PersonAnswer,
   PersonFilledIn,
   PersonRefusal,
+  PersonValue,
   RowReason,
 } from "./import-owners";
 import {
@@ -24,10 +26,11 @@ import {
   needsFillIn,
   ownPortWrites,
   partIdentity,
-  personAdditions,
+  personChanges,
   sourceFieldsOf,
 } from "./row-writes";
 import type { RowWrites } from "./row-writes";
+import { matchesRequest } from "./write-gate";
 import type { GatedWrite, KnownWrites, WriteGate } from "./write-gate";
 
 type AdditionOwners = Pick<
@@ -35,7 +38,8 @@ type AdditionOwners = Pick<
   "addToHousehold" | "keepOptInEvidence" | "restrictPerson"
 >;
 
-export type FillInOwners = AdditionOwners & Pick<ImportOwners, "fillInPerson">;
+export type FillInOwners = AdditionOwners &
+  Pick<ImportOwners, "fillInPerson" | "replacePersonFields">;
 
 export interface WrittenRow {
   readonly outcome: RowOutcome | undefined;
@@ -70,7 +74,7 @@ const fillInAnswer = z.discriminatedUnion("outcome", [
     fields: z.array(
       z.object({
         field: z.string(),
-        did: z.enum([...ADDITION_RESULTS, ...PERSON_REFUSALS]).catch(CHANGED),
+        did: z.enum([...FIELD_RESULTS, ...PERSON_REFUSALS]).catch(CHANGED),
       }),
     ),
   }),
@@ -78,27 +82,24 @@ const fillInAnswer = z.discriminatedUnion("outcome", [
   z.object({ outcome: z.literal("authority_lost") }),
 ]);
 
-const isEqualSet = (first: readonly string[], second: readonly string[]) =>
-  first.length === second.length &&
-  new Set(first).size === new Set([...first, ...second]).size;
-
-const WROTE: ReadonlySet<AdditionResult> = new Set([
+const WROTE: ReadonlySet<FieldResult> = new Set([
   "added",
+  "replaced",
   "added_not_current",
   "added_not_main",
 ]);
 
-export const isAddition = (result: AdditionResult) => WROTE.has(result);
+export const isWritten = (result: FieldResult) => WROTE.has(result);
 
-const KEPT: ReadonlySet<AdditionResult> = new Set([
+const KEPT: ReadonlySet<FieldResult> = new Set([
   "added_not_current",
   "added_not_main",
   "kept",
 ]);
 
 export const isResult = (
-  did: AdditionResult | PersonRefusal,
-): did is AdditionResult => ADDITION_RESULTS.some((result) => result === did);
+  did: FieldResult | PersonRefusal,
+): did is FieldResult => FIELD_RESULTS.some((result) => result === did);
 
 export function createProgress() {
   let wrote = false;
@@ -110,8 +111,8 @@ export function createProgress() {
   let code: PersonRefusal | undefined;
 
   return {
-    did(result: AdditionResult) {
-      wrote ||= isAddition(result);
+    did(result: FieldResult) {
+      wrote ||= isWritten(result);
       kept ||= KEPT.has(result);
     },
     refused(reason: PersonRefusal) {
@@ -135,7 +136,7 @@ export type Progress = ReturnType<typeof createProgress>;
 
 export const didAll = (
   progress: Progress,
-  did: readonly (AdditionResult | PersonRefusal)[],
+  did: readonly (FieldResult | PersonRefusal)[],
 ) => {
   for (const result of did) {
     if (isResult(result)) {
@@ -290,13 +291,18 @@ const refusedStop = ({
   return code === CHANGED ? CHANGED : "restriction_not_saved";
 };
 
+type PersonAdded = Omit<
+  Extract<PersonAnswer, { readonly outcome: "added" }>,
+  "outcome"
+>;
+
 export async function finishAddedRow(
   owners: Omit<AdditionOwners, "restrictPerson">,
   gate: WriteGate,
   write: ImportWrite,
   { use }: ImportChunkRows,
   { ordinal, effects, household_rows: householdRows }: ChunkRow,
-  personId: string,
+  { personId, leftOut }: PersonAdded,
 ): Promise<WrittenRow> {
   const progress = createProgress();
   const writes = ownPortWrites(use, { effects, householdRows });
@@ -320,6 +326,7 @@ export async function finishAddedRow(
         outcome: {
           row: ordinal,
           addedRecordId: personId,
+          leftOut,
           reasonCode: reasonOf(progress),
         },
         isLost,
@@ -343,6 +350,7 @@ export function matchedOutcome(
 const answerFor = (
   progress: Progress,
   { additions, binding }: PersonFilledIn,
+  replacements: readonly PersonValue[],
   answer: z.output<typeof fillInAnswer>,
 ): boolean => {
   if (answer.outcome === "authority_lost") {
@@ -357,11 +365,14 @@ const answerFor = (
     return true;
   }
 
+  const results = answer.fields.map(({ did }) => did);
+
   if (
     (answer.bindingSaved && binding === undefined) ||
-    !isEqualSet(
+    !matchesRequest(
+      { additions, replacements },
       answer.fields.map(({ field }) => field),
-      additions.map(({ field }) => field),
+      results,
     )
   ) {
     throw new Error("unexpected_failure");
@@ -371,25 +382,35 @@ const answerFor = (
     progress.savedBinding();
   }
 
-  didAll(
-    progress,
-    answer.fields.map(({ did }) => did),
-  );
+  didAll(progress, results);
 
   return false;
 };
 
 async function fillIn(
-  owners: Pick<FillInOwners, "fillInPerson">,
+  owners: Pick<FillInOwners, "fillInPerson" | "replacePersonFields">,
   gate: WriteGate,
   progress: Progress,
   request: PersonFilledIn,
+  replacements: readonly PersonValue[],
   fields: readonly string[],
 ): Promise<boolean> {
   const passed = await gate({
     identity: request.identity,
     fields,
-    write: async () => fillInAnswer.parse(await owners.fillInPerson(request)),
+    write: async () => {
+      const [first, ...rest] = replacements;
+
+      const answer =
+        first === undefined
+          ? await owners.fillInPerson(request)
+          : await owners.replacePersonFields({
+              ...request,
+              replacements: [first, ...rest],
+            });
+
+      return fillInAnswer.parse(answer);
+    },
   });
 
   if (passed.by === "right_ended") {
@@ -421,7 +442,7 @@ async function fillIn(
     return false;
   }
 
-  return answerFor(progress, request, passed.answer);
+  return answerFor(progress, request, replacements, passed.answer);
 }
 
 const notYet = (locked: readonly string[]): WrittenRow => ({
@@ -453,7 +474,8 @@ export async function fillInRow(
     changes,
   );
 
-  const additions = personAdditions(use, effects, changes, today);
+  const updates = personChanges(use, effects, changes, today);
+  const { additions, replacements } = updates;
 
   const sourceFields =
     bound.binding === undefined ? [] : sourceFieldsOf(use, effects);
@@ -482,7 +504,7 @@ export async function fillInRow(
   }
 
   const isDue =
-    needsFillIn(additions, writes, bound.binding !== undefined) ||
+    needsFillIn(updates, writes, bound.binding !== undefined) ||
     known.has(bound.identity);
 
   const isRefused =
@@ -497,7 +519,12 @@ export async function fillInRow(
         record: { id: personId, revision: row.record_revision },
         additions,
       },
-      [...additionFields(use, effects, additions), ...sourceFields],
+      replacements,
+      [
+        ...additionFields(use, effects, additions),
+        ...replacements.map(({ field }) => field),
+        ...sourceFields,
+      ],
     ));
 
   if (progress.now().isLost) {

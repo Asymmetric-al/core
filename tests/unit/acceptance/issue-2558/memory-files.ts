@@ -77,6 +77,7 @@ export interface FileCall {
   readonly person: string;
   readonly member: { readonly user: string; readonly assignment: string };
   readonly recordFile: (file: Arguments) => Json;
+  readonly recordLetters: () => void;
 }
 
 const UPLOAD_COMMANDS = new Set([
@@ -516,7 +517,12 @@ export function memoryFiles(
           return CHANGED;
         }
 
+        if (file.encoding_confirmed) {
+          return answer("existing", call, file);
+        }
+
         Object.assign(file, { encoding_confirmed: true, samples: null });
+        call.recordLetters();
 
         return answer("recorded", call, file);
       }
@@ -688,6 +694,11 @@ export function memoryFiles(
 
       return file !== undefined && (await hasEnded(file));
     },
+    readRevisionOf: (fileId: string | null) =>
+      files.find(({ id }) => id === fileId)?.read_revision ?? null,
+    isReadAgain: (fileId: string | null, operation: string) =>
+      files.some(({ id }) => id === fileId) &&
+      files.every(({ operation_id: sent }) => sent !== operation),
     recorded: () => files.map((file) => ({ ...file })),
   };
 }

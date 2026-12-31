@@ -21,6 +21,7 @@ export const scenarioSchema = z.strictObject({
     ]),
   ),
   switches: z.json(),
+  clearedManageHolder: z.boolean().nullable(),
   failImportRead: z.boolean(),
   startedImport: z.strictObject({ id: z.guid(), name: z.string() }).nullable(),
   streamedStatus: z

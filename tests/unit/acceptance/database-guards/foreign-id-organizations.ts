@@ -862,6 +862,16 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
       gate_id: "sweep_gate",
       evidence_reference: `${marker}/evidence`,
     }),
+    "public.imports_migration_held_reviews": ({ rows }) => ({
+      ...runEvidence,
+      import_id: rows.get("public.imports_migration_imports")?.id,
+      plan_revision: 1,
+      row_number: 1,
+      import_revision: 1,
+      decision: "leave_out",
+      outcome: "left_out",
+      actor_id: randomUUID(),
+    }),
     "public.imports_migration_held_rows": ({ rows }) => ({
       ...importStaging(rows),
       plan_revision: 1,
@@ -869,9 +879,14 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
       record_revision: "r1",
       state: "held",
     }),
+    "public.imports_migration_import_activity": () => ({
+      ...runEvidence,
+      activity: "renamed",
+    }),
     "public.imports_migration_import_steps": () => ({
       ...runEvidence,
       step: "draft_started",
+      actor_id: randomUUID(),
     }),
     "public.imports_migration_imports": () => ({
       ...runEvidence,
@@ -904,6 +919,34 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
       row_number: 1,
       column_number: 1,
       edit_kind: "fix",
+    }),
+    "public.imports_migration_remembered_activity": ({ rows }) => ({
+      ...runEvidence,
+      mapping_id: rows.get("public.imports_migration_remembered_mappings")?.id,
+      sequence: 1,
+      version: 1,
+      activity: "renamed",
+    }),
+    "public.imports_migration_remembered_mappings": ({ rows, marker }) => ({
+      ...runEvidence,
+      kind: "people_import",
+      headers: '["Name"]',
+      header_digest: createHash("sha256").update('["Name"]').digest(),
+      source_namespace_id: rows.get(
+        "public.imports_migration_source_namespaces",
+      )?.id,
+      mapping_name: marker,
+      deleted_at: null,
+    }),
+    "public.imports_migration_remembered_versions": ({ rows }) => ({
+      ...runEvidence,
+      import_id: rows.get("public.imports_migration_imports")?.id,
+      mapping_id: rows.get("public.imports_migration_remembered_mappings")?.id,
+      version: 1,
+      mapping_version: 1,
+      parent_version: null,
+      fields: '["name"]',
+      value_choice: null,
     }),
     "public.imports_migration_review_counts": ({ rows }) => ({
       ...importStaging(rows),

@@ -1,6 +1,9 @@
+import { validations } from "payload";
 import { z } from "zod";
 
+import { isJsonBodyRecord } from "../../../lib/value-guards";
 import { readEditingActor } from "../access/tenant-context";
+import { ARTICLE_SECTIONS } from "../page-family";
 import { pageEditor } from "../page-editor";
 import {
   coreRichTextDocumentSchema,
@@ -18,7 +21,8 @@ import type {
 } from "payload";
 
 export const PAGE_FAMILY_OPTIONS = [
-  { label: "Standard page", value: "standard" },
+  { label: "Page", value: "standard" },
+  { label: "Article", value: "article" },
   { label: "Missionary page", value: "missionary" },
   { label: "Project page", value: "project" },
 ] as const;
@@ -134,6 +138,13 @@ const pageLayoutBlocks: Block[] = [
         type: "richText",
         editor: pageEditor,
         required: true,
+        validate: (value, options) =>
+          validations.richText(value, {
+            ...options,
+            required:
+              !isJsonBodyRecord(options.data) ||
+              options.data.family !== "article",
+          }),
         jsonSchema: [coreRichTextDocumentSchema],
         hooks: { afterRead: [prepareDraftEditor] },
       },
@@ -164,6 +175,29 @@ const pageLayoutBlocks: Block[] = [
       {
         name: "mediaCaption",
         type: "text",
+      },
+    ],
+  },
+  {
+    slug: PAGE_LAYOUT_BLOCK_SLUGS.gallery,
+    labels: { singular: "Gallery", plural: "Galleries" },
+    fields: [
+      {
+        name: "images",
+        type: "array",
+        labels: { singular: "Picture", plural: "Pictures" },
+        required: true,
+        minRows: 1,
+        fields: [
+          {
+            name: "media",
+            label: "Picture",
+            type: "relationship",
+            relationTo: "media",
+            required: true,
+            filterOptions: sameTenantOptions,
+          },
+        ],
       },
     ],
   },
@@ -339,6 +373,10 @@ export function createPageLayoutField(name = "layout"): Field {
     name,
     type: "blocks",
     blocks: pageLayoutBlocks,
+    filterOptions: ({ data }) =>
+      isJsonBodyRecord(data) && data.family === "article"
+        ? ARTICLE_SECTIONS
+        : true,
     hooks: { beforeValidate: [checkSectionTypes] },
     labels: {
       singular: "Layout section",

@@ -1,4 +1,7 @@
+import { createContext, useContext } from "react";
 import type { ReactNode } from "react";
+
+export const DocumentKind = createContext<string | null>(null);
 
 /**
  * A note after the document type ("· /slug"). The dot travels with its note,
@@ -41,7 +44,7 @@ export function NativeDocumentSubtitle({
   return (
     <p className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted-foreground">
       <span className="inline-flex min-w-0 flex-wrap items-center gap-1">
-        <span>{titleSingular}</span>
+        <span>{useContext(DocumentKind) ?? titleSingular}</span>
         {reference}
       </span>
       {slug ? (

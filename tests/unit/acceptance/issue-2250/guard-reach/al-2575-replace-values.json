@@ -1,0 +1,6 @@
+{
+  "reasons": [
+    "AL-2575: import_plan_needs turns the content of a checked plan into the rights the import needs: the right to run, and the right to replace values when the plan replaces a field. It is a postgres-owned SECURITY INVOKER function with an empty search path that reads only its argument, and only the guard may execute it. The nine functions replaced beside it keep their owners and grants, and the guard gains no privilege on a table."
+  ],
+  "entries": ["tenant_guard.import_plan_needs(jsonb) EXECUTE"]
+}

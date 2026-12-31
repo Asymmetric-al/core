@@ -9,6 +9,7 @@ import type {
   PersonAddition,
   PersonFilledIn,
   PersonRestricted,
+  PersonWithReplacements,
 } from "../../../../packages/api/src/admin/imports-migration/import-owners";
 
 expectTypeOf<keyof ImportOwners>().toEqualTypeOf<
@@ -25,6 +26,7 @@ expectTypeOf<keyof ImportOwners>().toEqualTypeOf<
   | "mayEditFields"
   | "ministryCountry"
   | "peopleFields"
+  | "replacePersonFields"
   | "restrictPerson"
   | "revisionsOf"
   | "sightOf"
@@ -41,6 +43,10 @@ type Write = "actingPerson" | "fence" | "identity" | "origin";
 
 expectTypeOf<keyof PersonFilledIn>().toEqualTypeOf<
   Write | "additions" | "binding" | "chosen" | "record"
+>();
+
+expectTypeOf<keyof PersonWithReplacements>().toEqualTypeOf<
+  keyof PersonFilledIn | "replacements"
 >();
 
 expectTypeOf<keyof AboutPerson>().toEqualTypeOf<Write | "personId">();

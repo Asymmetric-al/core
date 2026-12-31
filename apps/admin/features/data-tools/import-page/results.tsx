@@ -1,19 +1,25 @@
 import type { ImportAnswer } from "@asym/api/admin/imports-migration/import-answers";
 import { progressOf } from "@asym/api/admin/imports-migration/import-progress";
 import {
+  EXPIRED_ROW_WORDS,
   GROUP_WORDS,
+  HELD_REVIEW_WORDS,
   RESULT_WORDS,
   REVIEW_WORDS,
+  reviewEndedOn,
+  reviewUntil,
   reversalUntil,
 } from "@asym/api/admin/imports-migration/import-words";
 import { TenantLink } from "@asym/auth/tenant-navigation";
 import { Button } from "@asym/ui/components/shadcn/button";
 import { Progress } from "@asym/ui/components/shadcn/progress";
 import { useId, useState } from "react";
+import type { ComponentProps } from "react";
 
 import { Counts } from "./counts";
 import { isEnded } from "./ended-banner";
-import { EndImport } from "./end-import";
+import { RunAction } from "./end-import";
+import { HeldReview } from "./held-review";
 import { importKey, readOutcomes } from "./import-api";
 import type { RowOutcome } from "./import-api";
 import { TryAgain } from "./parts";
@@ -138,11 +144,23 @@ function OutcomeRows({
 function OtherRows({
   title,
   groups,
+  view: {
+    reviewDeadline,
+    reviewEnded,
+    leftOutInReview = 0,
+    notReviewedInTime = 0,
+  },
 }: {
   title: string;
   groups: NonNullable<ImportAnswer["summary"]>;
+  view: ImportAnswer;
 }) {
   const id = useId();
+
+  const leftOut = [
+    { label: HELD_REVIEW_WORDS.leftOut, count: leftOutInReview },
+    { label: EXPIRED_ROW_WORDS, count: notReviewedInTime },
+  ].filter(({ count }) => count > 0);
 
   if (groups.length === 0) {
     return null;
@@ -155,11 +173,34 @@ function OtherRows({
       </h4>
       <ul className="flex max-w-md flex-col divide-y text-sm">
         {groups.map(({ code, label, count }) => (
-          <li key={code} className="flex justify-between gap-4 py-2">
-            <span className="min-w-0 wrap-anywhere">{label}</span>
-            <span className="tabular-nums">
-              {count.toLocaleString("en-US")}
-            </span>
+          <li key={code} className="flex flex-col gap-1 py-2">
+            <div className="flex justify-between gap-4">
+              <span className="min-w-0 wrap-anywhere">{label}</span>
+              <span className="tabular-nums">
+                {count.toLocaleString("en-US")}
+              </span>
+            </div>
+            {code === "held" && reviewDeadline ? (
+              <p className="text-muted-foreground">
+                {reviewEnded
+                  ? reviewEndedOn(reviewDeadline)
+                  : reviewUntil(reviewDeadline)}
+              </p>
+            ) : null}
+            {code === "left_out" && leftOut.length > 0 ? (
+              <ul className="pl-4 text-muted-foreground">
+                {leftOut.map((reason) => (
+                  <li key={reason.label} className="flex justify-between gap-4">
+                    <span className="min-w-0 wrap-anywhere">
+                      {reason.label}
+                    </span>
+                    <span className="tabular-nums">
+                      {reason.count.toLocaleString("en-US")}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            ) : null}
           </li>
         ))}
       </ul>
@@ -172,7 +213,14 @@ export function Results({
   busy,
   change,
   readImportAgain,
-}: StepProps & { readImportAgain: () => Promise<object> }) {
+  heading,
+  refresh,
+  onRowAccess,
+}: StepProps &
+  Pick<
+    ComponentProps<typeof HeldReview>,
+    "heading" | "onRowAccess" | "refresh"
+  > & { readImportAgain: () => Promise<object> }) {
   const { outcomes, plan, status, notice, end } = view;
   const updates = plan?.updates ?? 0;
   const ended = isEnded(status.code);
@@ -196,94 +244,101 @@ export function Results({
   );
 
   return (
-    <div className="flex max-w-2xl flex-col gap-6">
-      {notice === null || ended ? null : <p>{notice}</p>}
-      {view.reversalDeadline ? (
-        <p>{reversalUntil(view.reversalDeadline)}</p>
-      ) : null}
-      {view.endUnchecked ? (
-        <div className="text-sm">
-          <p className="font-medium">{REVIEW_WORDS.endUnchecked}</p>
-          <TryAgain query={{ refetch: readImportAgain }} />
-        </div>
-      ) : null}
-      {end === null ? null : (
-        <EndImport
-          key={end.wish}
-          importId={view.id}
-          end={end}
+    <>
+      <div className="flex max-w-2xl flex-col gap-6">
+        {notice === null || ended ? null : <p>{notice}</p>}
+        {view.reversalDeadline ? (
+          <p>{reversalUntil(view.reversalDeadline)}</p>
+        ) : null}
+        {view.endUnchecked ? (
+          <div className="text-sm">
+            <p className="font-medium">{REVIEW_WORDS.endUnchecked}</p>
+            <TryAgain query={{ refetch: readImportAgain }} />
+          </div>
+        ) : null}
+        <RunAction
+          key={end?.wish ?? "resume"}
+          view={view}
           busy={busy}
           change={change}
         />
-      )}
-      {words === undefined || (ended && done === 0) ? null : (
-        <div className="flex flex-col gap-2">
-          <Progress
-            aria-label={RESULT_WORDS.progress}
-            value={(done / rows) * 100}
-          />
-          <p className="text-sm">{words}</p>
-        </div>
-      )}
-      <Counts
-        label={RESULT_WORDS.results}
-        counts={[
-          [RESULT_WORDS.added, outcomes.written],
-          [RESULT_WORDS.notAdded, outcomes.notWritten, "attention"],
-          ...(updates === 0
-            ? []
-            : ([
-                [RESULT_WORDS.filledIn, outcomes.filledIn],
-                [RESULT_WORDS.notFilledIn, outcomes.notFilledIn, "attention"],
-                [GROUP_WORDS.kept, outcomes.allKept],
-              ] as const)),
-          ...pending.map(({ code, label, count }) =>
-            code === "no_result" || code === "partly_saved"
-              ? ([label, count, "attention"] as const)
-              : ([label, count] as const),
-          ),
-        ]}
-      />
-      <OutcomeRows
+        {words === undefined || (ended && done === 0) ? null : (
+          <div className="flex flex-col gap-2">
+            <Progress
+              aria-label={RESULT_WORDS.progress}
+              value={(done / rows) * 100}
+            />
+            <p className="text-sm">{words}</p>
+          </div>
+        )}
+        <Counts
+          label={RESULT_WORDS.results}
+          counts={[
+            [RESULT_WORDS.added, outcomes.written],
+            [RESULT_WORDS.notAdded, outcomes.notWritten, "attention"],
+            ...(updates === 0
+              ? []
+              : ([
+                  [RESULT_WORDS.filledIn, outcomes.filledIn],
+                  [RESULT_WORDS.notFilledIn, outcomes.notFilledIn, "attention"],
+                  [GROUP_WORDS.kept, outcomes.allKept],
+                ] as const)),
+            ...pending.map(({ code, label, count }) =>
+              code === "no_result" || code === "partly_saved"
+                ? ([label, count, "attention"] as const)
+                : ([label, count] as const),
+            ),
+          ]}
+        />
+        <OutcomeRows
+          view={view}
+          outcome="not_added"
+          title={RESULT_WORDS.notAdded}
+          count={outcomes.notWritten}
+        />
+        <OutcomeRows
+          view={view}
+          outcome="added"
+          title={RESULT_WORDS.added}
+          count={outcomes.written}
+        />
+        {updates === 0 ? null : (
+          <>
+            <OutcomeRows
+              view={view}
+              outcome="not_filled_in"
+              title={RESULT_WORDS.notFilledIn}
+              count={outcomes.notFilledIn}
+            />
+            <OutcomeRows
+              view={view}
+              outcome="filled_in"
+              title={RESULT_WORDS.filledIn}
+              count={outcomes.filledIn}
+            />
+            <OutcomeRows
+              view={view}
+              outcome="kept"
+              title={GROUP_WORDS.kept}
+              count={outcomes.allKept}
+            />
+          </>
+        )}
+        <OtherRows
+          title={
+            updates === 0 ? RESULT_WORDS.others : RESULT_WORDS.othersWithUpdates
+          }
+          groups={others}
+          view={view}
+        />
+      </div>
+      <HeldReview
         view={view}
-        outcome="not_added"
-        title={RESULT_WORDS.notAdded}
-        count={outcomes.notWritten}
+        busy={busy}
+        heading={heading}
+        refresh={refresh}
+        onRowAccess={onRowAccess}
       />
-      <OutcomeRows
-        view={view}
-        outcome="added"
-        title={RESULT_WORDS.added}
-        count={outcomes.written}
-      />
-      {updates === 0 ? null : (
-        <>
-          <OutcomeRows
-            view={view}
-            outcome="not_filled_in"
-            title={RESULT_WORDS.notFilledIn}
-            count={outcomes.notFilledIn}
-          />
-          <OutcomeRows
-            view={view}
-            outcome="filled_in"
-            title={RESULT_WORDS.filledIn}
-            count={outcomes.filledIn}
-          />
-          <OutcomeRows
-            view={view}
-            outcome="kept"
-            title={GROUP_WORDS.kept}
-            count={outcomes.allKept}
-          />
-        </>
-      )}
-      <OtherRows
-        title={
-          updates === 0 ? RESULT_WORDS.others : RESULT_WORDS.othersWithUpdates
-        }
-        groups={others}
-      />
-    </div>
+    </>
   );
 }

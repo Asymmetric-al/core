@@ -11,13 +11,23 @@ import type {
   DateFormat,
 } from "@asym/lib/import/cells";
 
+import { rememberedColumns } from "./remembered-columns";
+import type { ColumnMode } from "./column-labels";
+import { alwaysUsed, findsPeople, modeOf, whyNotReplace } from "./column-modes";
 import { findingsOf } from "./column-rules";
-import { readAs, restrictionFor, restrictionKeys } from "./column-use";
+import {
+  hiddenColumns,
+  readAs,
+  restrictionFor,
+  restrictionKeys,
+} from "./column-use";
 import type { PeopleField } from "./import-owners";
 import type {
   FoundImport,
   ImportColumn,
   ImportMapping,
+  ImportRecord,
+  RememberedVersion,
 } from "./import-records";
 import {
   columnName,
@@ -27,10 +37,14 @@ import {
   doubtfulColumn,
   idsWithoutZeros,
   LEFT_OUT_WORDS,
+  MODE_NOTES,
   paddedNumbers,
   refusedColumn,
   REPAIR_WORDS,
+  REPLACE_WORDS,
   shortenedIds,
+  valuesToChange,
+  valuesWillChange,
 } from "./import-words";
 import type { Advice, ProtectedColumn } from "./import-words";
 
@@ -73,7 +87,7 @@ export interface RulesView {
 
 export interface ColumnView extends Omit<
   ImportColumn,
-  "found" | "refused" | "rules" | "restrictionField"
+  "found" | "mode" | "refused" | "rules" | "restrictionField"
 > {
   readonly restriction?: string | null | undefined;
   readonly refused?: Advice | undefined;
@@ -82,7 +96,11 @@ export interface ColumnView extends Omit<
   readonly rules?: RulesView | undefined;
 }
 
-export interface MappingView extends Omit<ImportMapping, "columns"> {
+export interface MappingView extends Omit<
+  ImportMapping,
+  "columns" | "remembered"
+> {
+  readonly offer?: RememberedVersion | undefined;
   readonly fileId: string | undefined;
   readonly columns: readonly ColumnView[];
 }
@@ -158,6 +176,143 @@ export const leftOutView = (
         ];
   });
 
+export type ReplaceRight = "held" | "not_held" | "unreadable";
+
+export interface ModesViewer {
+  readonly seesFile: boolean;
+  readonly isOpen: boolean;
+  readonly isChecked: boolean;
+  readonly replaces: Readonly<Record<string, number>> | undefined;
+  readonly mayReplace: ReplaceRight | undefined;
+}
+
+export interface ColumnModeView {
+  readonly column: number;
+  readonly header: string | null;
+  readonly label: string;
+  readonly mode: ColumnMode;
+  readonly modes: readonly ColumnMode[];
+  readonly mayChoose: boolean;
+  readonly changes: string | null;
+  readonly note: string | null;
+}
+
+export function columnModesView(
+  { columns, confirmed }: Pick<ImportMapping, "columns" | "confirmed">,
+  fields: readonly PeopleField[],
+  locked: readonly Pick<PeopleField, "key">[],
+  { seesFile, isOpen, isChecked, replaces, mayReplace }: ModesViewer,
+): readonly ColumnModeView[] {
+  const closed = new Set(locked.map(({ key }) => key));
+  const hidden = hiddenColumns(columns, fields, closed);
+
+  return columns.flatMap((stored) => {
+    const { column, header, field: key } = stored;
+    const field = fields.find((each) => each.key === key);
+
+    if (!confirmed || field === undefined || hidden.has(column)) {
+      return [];
+    }
+
+    const always = alwaysUsed(stored, fields);
+    const mode = modeOf(stored, columns, fields);
+    const notReplaced = whyNotReplace(stored, columns, fields);
+    const isEditable = isOpen && !closed.has(field.key);
+    const isOffered = isEditable && seesFile && always !== "restriction";
+
+    const offered: ColumnMode[] = [
+      "fill_empty",
+      ...(mayReplace === "held" && notReplaced === undefined
+        ? (["replace"] as const)
+        : []),
+      ...(always === undefined ? (["ignore"] as const) : []),
+    ];
+
+    const modes = isOffered ? offered : [];
+
+    const noteOf = (): keyof typeof MODE_NOTES | undefined => {
+      if (mode === "replace" && mayReplace === "not_held") {
+        return modes.length > 0 ? "replace_not_yours" : "replace_set";
+      }
+
+      if (mode === "replace" && mayReplace === "unreadable") {
+        return "replace_unchecked";
+      }
+
+      if (always !== undefined) {
+        return always;
+      }
+
+      if (mode === "ignore" && findsPeople(stored, fields)) {
+        return "still_finds";
+      }
+
+      if (!isOffered || notReplaced === "not_replaceable") {
+        return undefined;
+      }
+
+      if (mayReplace === "unreadable") {
+        return "replace_unchecked";
+      }
+
+      return mayReplace === "held" &&
+        notReplaced === "another_column" &&
+        mode !== "ignore"
+        ? "another_column"
+        : undefined;
+    };
+
+    const count = isChecked ? replaces?.[field.key] : undefined;
+
+    const promised =
+      count === undefined ? REPLACE_WORDS.nextCheck : valuesWillChange(count);
+
+    const note = noteOf();
+
+    return [
+      {
+        column,
+        header: seesFile ? header : null,
+        label: field.label,
+        mode,
+        modes,
+        mayChoose: modes.some((each) => each !== mode),
+        changes: mode === "replace" && isEditable ? promised : null,
+        note: note === undefined ? null : MODE_NOTES[note],
+      },
+    ];
+  });
+}
+
+export interface ValuesChanged {
+  readonly column: number;
+  readonly label: string;
+  readonly before: number;
+  readonly now: number;
+}
+
+export function valuesChangedView(
+  views: readonly ColumnModeView[],
+  columns: ImportMapping["columns"],
+  last: ModesViewer["replaces"],
+  { isChecked, replaces }: Pick<ModesViewer, "isChecked" | "replaces">,
+): readonly ValuesChanged[] | undefined {
+  const changed = views.flatMap(({ column, label, changes }) => {
+    const key = columns.find((each) => each.column === column)?.field ?? "";
+    const before = last?.[key];
+    const now = replaces?.[key];
+
+    return changes === null ||
+      before === undefined ||
+      now === undefined ||
+      before === now
+      ? []
+      : [{ column, label: valuesToChange(label), before, now }];
+  });
+
+  return isChecked && changed.length > 0 ? changed : undefined;
+}
+
 export const overridesView = (
   mapping: FoundImport["confirmationMapping"],
   reader: Reader,
@@ -227,20 +382,29 @@ function rulesView(
 }
 
 export function mappingView(
-  { columns, ...mapping }: ImportMapping,
-  fileId: string | undefined,
-  fields: readonly Pick<PeopleField, "key" | "kind">[],
+  source: ImportMapping,
+  record: ImportRecord,
+  fields: readonly PeopleField[],
   reader: Reader,
   locked: readonly Pick<PeopleField, "key">[],
   hidden: ReadonlySet<number>,
 ): MappingView {
+  const {
+    columns: storedColumns,
+    remembered: _remembered,
+    ...mapping
+  } = source;
+
+  const remembered = rememberedColumns(record, source, fields);
+  const columns = remembered?.columns ?? storedColumns;
   const kinds = new Map(fields.map(({ key, kind }) => [key, readAs(kind)]));
   const restrictions = restrictionKeys(fields);
   const unavailable = new Set(locked.map(({ key }) => key));
 
   return {
     ...mapping,
-    fileId,
+    fileId: record.file?.id,
+    ...(remembered && { offer: remembered.offer }),
     columns: columns.map((stored) => {
       const restriction = restrictionFor(stored, restrictions);
 
@@ -260,6 +424,7 @@ export function mappingView(
         found: _,
         rules: __,
         restrictionField: ___,
+        mode: ____,
         refused,
         ...column
       } = stored;
@@ -352,14 +517,15 @@ export function idReport(
   const kinds = new Map(fields.map(({ key, kind }) => [key, readAs(kind)]));
 
   return columns.flatMap((stored) => {
-    const { column, header, field, proposed } = stored;
-    const matched = confirmed ? field : proposed;
+    const { column, header, field, proposed, reason } = stored;
+    const isDecided = confirmed || field !== null || reason !== undefined;
+    const matched = isDecided ? field : proposed;
 
     const kind = matched === null ? undefined : kinds.get(matched);
 
     const holdsIds =
       kind === "source_id" ||
-      (!confirmed && matched === null && namesIdColumn(header));
+      (!isDecided && matched === null && namesIdColumn(header));
 
     const postal = kind === "postal_code";
     const found = findingsOf(stored);

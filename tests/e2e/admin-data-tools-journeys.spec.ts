@@ -1,3 +1,4 @@
+import { AxeBuilder } from "@axe-core/playwright";
 import { expect as baseExpect, test } from "@playwright/test";
 import type { Locator, Page } from "@playwright/test";
 
@@ -93,6 +94,9 @@ const button = (page: Page, name: string) =>
 
 const radio = (page: Page, name: string) =>
   main(page).getByRole("radio", { name, exact: true });
+
+const nameField = (page: Page) =>
+  main(page).getByRole("textbox", { name: "Import name", exact: true });
 
 const words = (page: Page, text: string) =>
   main(page).getByText(text, { exact: true });
@@ -216,6 +220,16 @@ async function meetSignIn(page: Page) {
   return new URL(page.url()).searchParams.get("next") ?? "";
 }
 
+async function expectChosen(page: Page) {
+  for (const field of ["First name", "Last name", "Email"]) {
+    await expect(radio(page, `Use as ${field}`)).toBeChecked();
+  }
+
+  await expect(
+    column(page, "Shoe size").getByRole("radio", { name: NO_FIT }),
+  ).toBeChecked();
+}
+
 test("comes back through the list and after a new sign-in to the same step, with everything saved", async ({
   page,
 }) => {
@@ -229,6 +243,7 @@ test("comes back through the list and after a new sign-in to the same step, with
   await expect(heading(page, "Confirm your columns")).toBeVisible();
   await expect(step(page, "Columns")).toHaveAttribute("aria-current", "step");
   await decideColumns(page);
+  await expect(words(page, "Your choices are saved.")).toBeVisible();
 
   await own.endSession();
   await button(page, "Check the rows").click();
@@ -244,7 +259,7 @@ test("comes back through the list and after a new sign-in to the same step, with
   await expect(words(page, "people.csv")).toBeVisible();
   await expect(radio(page, "Row 1")).toBeChecked();
   await step(page, "Columns").click();
-  await decideColumns(page);
+  await expectChosen(page);
   await checkRows(page);
   await expect(groupCount(page, "New")).toHaveText("New3");
 
@@ -255,14 +270,7 @@ test("comes back through the list and after a new sign-in to the same step, with
   await expect(heading(page, "Review and import")).toBeVisible();
   await expect(groupCount(page, "New")).toHaveText("New3");
   await step(page, "Columns").click();
-
-  for (const field of ["First name", "Last name", "Email"]) {
-    await expect(radio(page, `Use as ${field}`)).toBeChecked();
-  }
-
-  await expect(
-    column(page, "Shoe size").getByRole("radio", { name: NO_FIT }),
-  ).toBeChecked();
+  await expectChosen(page);
   expect(own.people.size).toBe(0);
 });
 
@@ -379,10 +387,186 @@ test("takes a person who may only prepare to Review with the keyboard, and says 
   expect(await controls(page)).toEqual([
     ...AROUND_IT,
     "New1",
+    "Fill empty only",
+    "Ignore",
     "Choose another file",
+    "Discard draft",
+    "Earlier steps",
   ]);
   expect(own.asked).not.toContain("POST confirm");
 });
+
+const MAPPINGS = tenantPath(TENANTS.demo, "/data-tools/remembered-mappings");
+
+test("#2565 shows the remembered source without edit actions to View", async ({
+  page,
+}) => {
+  const own = await serve(page);
+  await own.seedMapping();
+  await own.become("view");
+  await page.goto(MAPPINGS);
+  await expect(words(page, "Spring file").first()).toBeVisible();
+  await expect(
+    main(page).getByRole("button", { name: /^(?:Rename|Delete) / }),
+  ).toHaveCount(0);
+  await expect(
+    main(page).getByRole("columnheader", { name: "Actions" }),
+  ).toHaveCount(0);
+  expect(own.asked).not.toContain("POST remembered-mappings");
+});
+
+for (const width of [390, 1280]) {
+  test(`#2565 manages remembered mappings by keyboard at ${width} px`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 840 });
+    const own = await serve(page);
+    await own.seedMapping();
+    await page.goto(MAPPINGS);
+    await expect(words(page, "Spring file").first()).toBeVisible({
+      timeout: 15_000,
+    });
+    await expect(words(page, "Grace Field").first()).toBeVisible();
+
+    const name = "Spring letter";
+    await press(
+      page,
+      main(page).getByRole("button", { name: /^Rename People import/ }),
+    );
+
+    const rename = main(page).getByRole("textbox", {
+      name: "Mapping name",
+      exact: true,
+    });
+
+    await expect(rename).toBeFocused();
+    await rename.fill(name);
+    await page.keyboard.press("Enter");
+    await expect(words(page, name).first()).toBeVisible();
+    await page.reload();
+    await expect(words(page, name).first()).toBeVisible();
+    const find = main(page).getByRole("searchbox", { name: "Find a mapping" });
+    await find.fill("No such list");
+    await page.keyboard.press("Enter");
+    await expect(words(page, "No mappings match your search.")).toBeVisible();
+    expect(page.url()).toBe(new URL(MAPPINGS, baseURL()).href);
+    await press(page, button(page, "Clear search"));
+    const remove = button(page, `Delete ${name}`);
+    await expect(remove).toBeVisible();
+
+    const { violations } = await new AxeBuilder({ page })
+      .include("main")
+      .analyze();
+
+    expect(violations).toEqual([]);
+    expect(
+      await page.evaluate(
+        () =>
+          document.documentElement.scrollWidth -
+          document.documentElement.clientWidth,
+      ),
+    ).toBeLessThanOrEqual(0);
+
+    await press(page, remove);
+
+    await press(page, button(page, "Cancel"));
+    await expect(remove).toBeFocused();
+    await press(page, remove);
+
+    const confirm = main(page).getByRole("textbox", {
+      name: "Enter the mapping name",
+    });
+
+    await expect(confirm).toBeFocused();
+    await confirm.fill("Other");
+    await page.keyboard.press("Enter");
+    await expectErrorOn(confirm, /^Enter the name shown above/);
+    expect(
+      own.asked.filter((key) => key === "POST remembered-mappings"),
+    ).toHaveLength(1);
+    await confirm.fill(name);
+    await press(page, button(page, "Delete mapping"));
+    await expect(words(page, "No remembered mappings yet.")).toBeVisible();
+    expect(
+      own.asked.filter((key) => key === "POST remembered-mappings"),
+    ).toHaveLength(2);
+  });
+}
+
+for (const width of [1280, 768, 390]) {
+  test(`#2580 renames an import with the keyboard at ${width} px`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 800 });
+    const own = await serve(page);
+    await startImport(page);
+    const address = page.url();
+    const { name } = own.startedImport();
+    const newName = `Familie Müller, ${"spring letter ".repeat(6)}2027`;
+
+    const looks = async (picture: string) => {
+      expect(
+        await page.evaluate(
+          () =>
+            document.documentElement.scrollWidth -
+            document.documentElement.clientWidth,
+        ),
+      ).toBeLessThanOrEqual(0);
+
+      const { violations } = await new AxeBuilder({ page })
+        .include("main")
+        .analyze();
+
+      expect(violations).toEqual([]);
+      await page.screenshot({
+        path: test.info().outputPath(`${picture}-${width}.png`),
+      });
+    };
+
+    await press(page, button(page, "Rename import"));
+    await expect(nameField(page)).toBeFocused();
+    await expect(nameField(page)).toHaveValue(name);
+    await page.keyboard.press("Space");
+    await page.keyboard.press("Enter");
+    await expectErrorOn(nameField(page), /^A name is needed\.$/);
+    await expect(nameField(page)).toBeFocused();
+    await expect(heading(page, name)).toBeVisible();
+    expect(own.asked).not.toContain("POST name");
+    await looks("name-needed");
+
+    await page.keyboard.type(newName);
+    await expectNoErrorOn(nameField(page), /A name is needed/);
+    await page.keyboard.press("Enter");
+    await expect(heading(page, newName)).toBeVisible();
+    await expect(nameField(page)).toHaveCount(0);
+    await expect(button(page, "Rename import")).toBeFocused();
+    await expect(
+      page.getByRole("status").filter({ hasText: "The new name is saved." }),
+    ).toHaveCount(1);
+    await expect(
+      main(page).getByText(/^Renamed by Grace Field, \d+ \w+ \d{4}, /),
+    ).toBeVisible();
+    await expect(
+      main(page).getByText("Started by Grace Field", { exact: true }),
+    ).toBeVisible();
+    await looks("name-saved");
+
+    await own.become("view");
+    await page.goto(address);
+    await expect(heading(page, newName)).toBeVisible();
+    await expect(main(page).getByText(/^Renamed by Grace Field/)).toBeVisible();
+    await expect(button(page, "Rename import")).toHaveCount(0);
+
+    await own.become("manage");
+    await page.goto(address);
+    await expect(button(page, "Rename import")).toBeVisible();
+    await hideValues(page).click();
+    await expect(heading(page, "Import name hidden")).toBeVisible();
+    await expect(button(page, "Rename import")).toHaveCount(0);
+    expect(await page.content()).not.toContain("Müller");
+    expect(await page.content()).not.toContain("Grace Field");
+  });
+}
 
 test("keeps values hidden on the Import page and on the list until the person shows them", async ({
   page,
@@ -528,6 +712,10 @@ async function visitEachStep(
   await look("New import with a kind");
 
   await startImport(page);
+  await button(page, "Rename import").click();
+  await expect(nameField(page)).toBeVisible();
+  await look("the name of an import");
+  await button(page, "Cancel").click();
   await input(page).setInputFiles(csv("people.pdf", PEOPLE));
   await expect(button(page, "Choose a file")).toHaveAccessibleDescription(
     /We can't read this type of file\./,
@@ -724,7 +912,12 @@ test("ties what is wrong with a file to the file, with one next step", async ({
     "The File safety check found something harmful in this file.Choose another file.",
   );
   await expect(harmful.locator("xpath=following-sibling::*")).toHaveCount(0);
-  expect(await controls(page)).toEqual([...AROUND_IT, "Choose another file"]);
+  expect(await controls(page)).toEqual([
+    ...AROUND_IT,
+    "Rename import",
+    "Choose another file",
+    "Discard draft",
+  ]);
   await expect(words(page, "people.csv")).toBeVisible();
   await expect(step(page, "File")).toContainText("Needs fixing");
 });

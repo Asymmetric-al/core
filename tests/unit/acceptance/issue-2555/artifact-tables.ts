@@ -1,4 +1,9 @@
-export const WITHOUT_A_SOURCE: ReadonlyMap<string, string> = new Map();
+export const WITHOUT_A_SOURCE: ReadonlyMap<string, string> = new Map([
+  [
+    "imports_migration_imports",
+    "Discard keeps the import summary as evidence. Its file and rows have their own sources.",
+  ],
+]);
 
 export const IN_CUSTODY: ReadonlyMap<string, string> = new Map([
   [
@@ -22,17 +27,34 @@ export const STAYS_WITH_THE_IMPORT: ReadonlyMap<string, string> = new Map([
   ],
   [
     "imports_migration_uploads",
-    "It stops no deletion: deleting a draft empties the reference (ON DELETE SET NULL). The row stays until custody has deleted the bytes.",
+    "The reference points to the retained summary. The upload stays until custody has deleted the bytes.",
+  ],
+  [
+    "imports_migration_held_reviews",
+    "Only a confirmed import has reviews, and the row of a confirmed import is never deleted.",
   ],
 ]);
 
 export const STATUS_RULES: ReadonlyMap<string, string> = new Map([
-  ["draft", "An unconfirmed import: 14 days after its last step."],
-  ["checking_file", "An unconfirmed import: 14 days after its last step."],
-  ["ready_to_review", "An unconfirmed import: 14 days after its last step."],
+  [
+    "draft",
+    "An unconfirmed import: 14 days after its last step or change of name.",
+  ],
+  [
+    "checking_file",
+    "An unconfirmed import: 14 days after its last step or change of name.",
+  ],
+  [
+    "ready_to_review",
+    "An unconfirmed import: 14 days after its last step or change of name.",
+  ],
   [
     "waiting_to_start",
     "In use: its staging stays until the import has started and ended.",
+  ],
+  [
+    "discarded",
+    "The summary stays. Its staging and file are due once discarded.",
   ],
   ["importing", "In use: its staging stays until the import has ended."],
   ["stopping", "In use: its staging stays until the import has ended."],
@@ -49,6 +71,6 @@ export const STATUS_RULES: ReadonlyMap<string, string> = new Map([
 ]);
 
 export const REVIEWED_RULES = {
-  version: 7,
-  digest: "84e9411c436d358b91ae027311ab72b450b47447c4b021642c0f3edca6e3e58c",
+  version: 13,
+  digest: "a96eddae23fd03d9f90e1e2ac2b2163431d4f20ed9179403286f5cdd5baeb047",
 } as const;

@@ -22,6 +22,7 @@ import type {
   ImportColumnAnswer,
 } from "../../../../packages/api/src/admin/imports-migration/import-answers";
 import { OUTCOMES } from "../../../../packages/api/src/admin/imports-migration/outcome-codes";
+import { answerSave, TOO_LATE } from "./draft-saves-fixture";
 import { readFile } from "./file-fixture";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
@@ -88,6 +89,8 @@ const importWith = (
   id: ID,
   hidden: false,
   startedBy: "Grace Field",
+  history: [],
+  rebuilt: null,
   followOnly: false,
   name: "People import",
   kind: "People import",
@@ -118,6 +121,7 @@ const importWith = (
   prepared: {
     file: readFile(),
     fields: FIELDS,
+    picked: null,
     lockedFields: [],
     mapping: {
       headerRow: 1,
@@ -224,6 +228,18 @@ beforeEach(() => {
 
     await Promise.resolve();
 
+    if (init?.method === "PATCH") {
+      const { response, view: next } = answerSave(
+        view,
+        pathname,
+        z.string().parse(init.body),
+      );
+
+      view = next;
+
+      return response;
+    }
+
     if (pathname.endsWith("/columns")) {
       sent.push(sentBody.parse(JSON.parse(z.string().parse(init?.body))));
 
@@ -239,7 +255,9 @@ beforeEach(() => {
     }
 
     return Response.json(
-      init?.method === "POST" ? { importId: ID, revision: 4 } : view,
+      init?.method === "POST"
+        ? { importId: ID, revision: view.revision + 1 }
+        : view,
     );
   });
 });
@@ -489,6 +507,7 @@ describe("#2560 going on from the Columns step", () => {
     await open(
       importWith({
         fields: FIELDS.filter(({ key }) => key !== "last_name"),
+        picked: null,
         lockedFields: ["Last name"],
       }),
     );
@@ -819,28 +838,45 @@ describe("#2560 keeping restrictions in Columns", () => {
 
   it("drops a stale exclusion when a colleague confirmed a restriction", async () => {
     await open(importWith({ fields }));
-    await decideAll();
-    view = importWith(
-      { fields },
-      COLUMNS.map((each) =>
-        each.column === 4
-          ? { ...each, restriction: "no_mail", field: "no_mail", chosen: true }
-          : each,
-      ),
-      { revision: 4 },
-      true,
-    );
-    refusal = { code: "restriction_required", present: { columns: [4] } };
-    fireEvent.click(nextButton());
-    await pass(100);
+    await choose("First name", "Use as First name");
+    await choose("Surname", "Use as Last name");
+    await leaveOut("Shoe size");
 
+    const { prepared, revision } = view;
+
+    view = {
+      ...view,
+      revision: revision + 1,
+      prepared: prepared?.mapping
+        ? {
+            ...prepared,
+            mapping: {
+              ...prepared.mapping,
+              columns: prepared.mapping.columns.map((each) =>
+                each.column === 4
+                  ? {
+                      ...each,
+                      restriction: "no_mail",
+                      field: "no_mail",
+                      chosen: true,
+                    }
+                  : each,
+              ),
+            },
+          }
+        : prepared,
+    };
+    await leaveOut("Notes", "No field in Asym fits");
+
+    expect(screen.getByText(TOO_LATE)).toBeDefined();
     expect(
       within(card("Notes")).queryByRole("radio", { name: "Leave out" }),
     ).toBeNull();
     expect(toDo()).toContain("Confirm the restriction");
     fireEvent.click(nextButton());
     await pass();
-    expect(sent).toHaveLength(1);
+    expect(sent).toEqual([]);
+    expect(view.revision).toBe(revision + 1);
     await choose("Notes", "Use as No mail");
     expect(labelsIn("Notes")).toEqual(["Chosen by you"]);
     expect(toDo()).toBe("");

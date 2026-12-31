@@ -2,7 +2,9 @@ import { z } from "zod";
 
 import type { JsonBodyValue } from "../../lib/value-guards";
 
-export type CmsPageFamily = "standard" | "missionary" | "project";
+import type { PageFamily } from "./page-family";
+
+export type CmsPageFamily = PageFamily;
 
 export type CmsRichTextNode = {
   type: JsonBodyValue;
@@ -142,7 +144,10 @@ export type PageCreateFields = {
   title: string;
   slug: string;
   summary?: string | null;
+  articleDate?: string | null;
   templateKey: string;
+  templateVersion: number;
+  templateDigest: string;
   missionaryId?: string | null;
   fundId?: string | null;
   layout: CmsLayoutBlocks;

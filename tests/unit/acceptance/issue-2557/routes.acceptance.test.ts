@@ -1,12 +1,16 @@
 import { randomUUID } from "node:crypto";
 
+import type { JsonObject } from "@asym/database/types";
 import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { z } from "zod";
 
 import {
   confirmedAnswer,
+  editRefusalAnswer,
+  refusalAnswer,
   fileStartAnswer,
+  heldRowsAnswer,
   importAnswer,
   kindsAnswer,
   outcomesAnswer,
@@ -30,11 +34,21 @@ import {
   POST as startFile,
   PUT as nextPart,
 } from "../../../../apps/admin/app/api/admin/data-tools/imports/[importId]/file/route";
-import { POST as sendHeaderRow } from "../../../../apps/admin/app/api/admin/data-tools/imports/[importId]/header-row/route";
-import { POST as sendColumns } from "../../../../apps/admin/app/api/admin/data-tools/imports/[importId]/columns/route";
+import {
+  PATCH as saveFileChoice,
+  POST as sendHeaderRow,
+} from "../../../../apps/admin/app/api/admin/data-tools/imports/[importId]/header-row/route";
+import {
+  PATCH as saveColumns,
+  POST as sendColumns,
+} from "../../../../apps/admin/app/api/admin/data-tools/imports/[importId]/columns/route";
 import { POST as checkRows } from "../../../../apps/admin/app/api/admin/data-tools/imports/[importId]/plan/route";
 import { GET as readProblems } from "../../../../apps/admin/app/api/admin/data-tools/imports/[importId]/problems/route";
 import { POST as confirmImport } from "../../../../apps/admin/app/api/admin/data-tools/imports/[importId]/confirm/route";
+import {
+  GET as readHeldRows,
+  POST as reviewHeldRow,
+} from "../../../../apps/admin/app/api/admin/data-tools/imports/[importId]/held-rows/route";
 import { GET as readOutcomes } from "../../../../apps/admin/app/api/admin/data-tools/imports/[importId]/outcomes/route";
 import { GET as readImport } from "../../../../apps/admin/app/api/admin/data-tools/imports/[importId]/route";
 import { POST as startImport } from "../../../../apps/admin/app/api/admin/data-tools/imports/route";
@@ -44,6 +58,10 @@ import { dataToolsModule } from "../issue-2548/data-tools-module";
 import { answerRpc, REGISTRY } from "../issue-2552/harness";
 import { drain } from "../issue-2547/harness";
 import { PERSON } from "../issue-2560/harness";
+import { knownPeople, NOW_VALUE, recordIdOf } from "../issue-2561/people";
+import type { KindName } from "../issue-2561/people";
+import { endReviewIn, finishedWithHeld } from "../issue-2579/expiry-scenarios";
+import { giveLevel, leaveOutRow } from "../issue-2579/held-review";
 import { FILE, MATCHES, stage, start, toReview, turnOn } from "./harness";
 import type { Stage } from "./harness";
 import { memoryWorld } from "./memory-world";
@@ -72,9 +90,9 @@ const at = (path: string) => `http://localhost/api/admin/data-tools/${path}`;
 const get = (path: string) =>
   new NextRequest(at(path), { headers: callerHeaders() });
 
-const post = (path: string, body: unknown) =>
+const post = (path: string, body: unknown, method = "POST") =>
   new NextRequest(at(path), {
-    method: "POST",
+    method,
     headers: { ...callerHeaders(), "content-type": "application/json" },
     body: JSON.stringify(body),
   });
@@ -126,6 +144,18 @@ async function refusedWith(route: Route, request: NextRequest) {
 
   return { status: response.status, body };
 }
+
+const heldRows = (id: string, query = "planRevision=1") =>
+  get(`imports/${id}/held-rows?${query}`);
+
+const review = (id: string, row: number, changes: JsonObject = {}) =>
+  post(`imports/${id}/held-rows`, {
+    operationId: randomUUID(),
+    planRevision: 1,
+    row,
+    choice: "leave_out",
+    ...changes,
+  });
 
 const edit = (revision: number) => ({
   operationId: randomUUID(),
@@ -514,6 +544,7 @@ describe("#2557 import routes", () => {
   it("answers an unknown import, another ministry's and a broken address with the same 404", async () => {
     const foreign = await start({ ...s, caller: () => s.caller(s.world.B) });
     const before = await s.world.recorded();
+    giveLevel(s);
 
     const routes = (id: string): [string, Route, NextRequest][] => [
       ["import", readImport, get(`imports/${id}`)],
@@ -538,10 +569,26 @@ describe("#2557 import routes", () => {
         sendColumns,
         post(`imports/${id}/columns`, { ...edit(1), columns: [] }),
       ],
+      [
+        "saved columns",
+        saveColumns,
+        post(
+          `imports/${id}/columns`,
+          { ...edit(1), columns: MATCHES },
+          "PATCH",
+        ),
+      ],
+      [
+        "picked header row",
+        saveFileChoice,
+        post(`imports/${id}/header-row`, { ...edit(1), headerRow: 1 }, "PATCH"),
+      ],
       ["plan", checkRows, post(`imports/${id}/plan`, edit(1))],
       ["problems", readProblems, get(`imports/${id}/problems`)],
       ["confirm", confirmImport, confirmation(id)],
       ["outcomes", readOutcomes, get(`imports/${id}/outcomes?outcome=added`)],
+      ["held rows", readHeldRows, heldRows(id)],
+      ["review", reviewHeldRow, review(id, 3)],
     ];
 
     for (const id of [randomUUID(), foreign.id, "not-an-import"]) {
@@ -600,11 +647,193 @@ describe("#2557 import routes", () => {
     const stopped = await noticeOf(first);
 
     expect(stopped.open).toMatch(
-      /^Stopped: Grace Field no longer has permission/u,
+      /^This import stopped because Grace Field no longer had permission/u,
     );
     expect(stopped.unnamed).toBe(
-      stopped.open?.replace("Grace Field", "the person who started it"),
+      stopped.open?.replace("Grace Field", "the person running it"),
     );
+  });
+
+  it("#2566 says in Confirm and in a new check that the reading was changed, and how to go on", async () => {
+    const id = await checked();
+
+    const picked = await answered(
+      saveFileChoice,
+      post(
+        `imports/${id}/header-row`,
+        { ...edit(CHECKED_REVISION), headerRow: 3 },
+        "PATCH",
+      ),
+      savedAnswer,
+    );
+
+    await expect(view(id)).resolves.toMatchObject({
+      confirm: null,
+      readingChanged: true,
+    });
+
+    const requests: [Route, NextRequest][] = [
+      [
+        confirmImport,
+        post(`imports/${id}/confirm`, {
+          ...edit(picked.revision),
+          planRevision: 1,
+        }),
+      ],
+      [checkRows, post(`imports/${id}/plan`, edit(picked.revision))],
+    ];
+
+    const happened =
+      "The row of names or the separator was changed after this check.";
+
+    const nextStep = "Finish the File step, or go back to what was checked.";
+
+    for (const [route, request] of requests) {
+      const response = await ask(route, request);
+
+      expect(response.status).toBe(409);
+      expect(refusalAnswer.parse(await response.json())).toMatchObject({
+        error: happened,
+        code: "check_out_of_date",
+        nextStep,
+      });
+    }
+  });
+
+  it("#2566 saves choices on their way, and tells a later one who was first, when and what to do", async () => {
+    const { importId: id } = await started();
+    const file = await sent(id);
+    const header = { headerRow: 2, separator: "," };
+
+    const picked = await answered(
+      saveFileChoice,
+      post(
+        `imports/${id}/header-row`,
+        { ...edit(file.revision), headerRow: 2 },
+        "PATCH",
+      ),
+      savedAnswer,
+    );
+
+    await expect(view(id)).resolves.toMatchObject({
+      revision: picked.revision,
+      prepared: { picked: { headerRow: 2, separator: null }, mapping: null },
+      rebuilt: null,
+    });
+
+    const { revision } = await answered(
+      sendHeaderRow,
+      post(`imports/${id}/header-row`, { ...edit(picked.revision), ...header }),
+      savedAnswer,
+    );
+
+    const tom = await s.seat("Tom Okoro");
+    await s.seat("Maria Lopez");
+
+    const first = await answered(
+      saveColumns,
+      post(
+        `imports/${id}/columns`,
+        { ...edit(revision), columns: MATCHES.slice(0, 1) },
+        "PATCH",
+      ),
+      savedAnswer,
+    );
+
+    expect(first.revision).toBe(revision + 1);
+    tom();
+
+    const late = () =>
+      [
+        [
+          saveColumns,
+          post(
+            `imports/${id}/columns`,
+            { ...edit(revision), columns: MATCHES.slice(1, 2) },
+            "PATCH",
+          ),
+        ],
+        [
+          sendColumns,
+          post(`imports/${id}/columns`, {
+            ...edit(revision),
+            columns: MATCHES,
+          }),
+        ],
+        [
+          saveFileChoice,
+          post(
+            `imports/${id}/header-row`,
+            { ...edit(revision), headerRow: 3 },
+            "PATCH",
+          ),
+        ],
+        [
+          sendHeaderRow,
+          post(`imports/${id}/header-row`, {
+            ...edit(revision),
+            ...header,
+            headerRow: 3,
+          }),
+        ],
+        [checkRows, post(`imports/${id}/plan`, edit(revision))],
+        [startFile, upload(id, { revision })],
+      ] as const;
+
+    const written = recordedTelemetry();
+    const before = await s.world.recorded();
+
+    for (const [name, words] of [
+      [
+        "Maria Lopez",
+        /^Maria Lopez changed this at \d{2}:\d{2}\. Reload to see their changes\.$/u,
+      ],
+      [
+        undefined,
+        /^A colleague changed this at \d{2}:\d{2}\. Name not available\. Reload to see their changes\.$/u,
+      ],
+    ] as const) {
+      hidden = name === undefined;
+
+      for (const [route, request] of late()) {
+        const response = await ask(route, request);
+        const body = editRefusalAnswer.parse(await response.json());
+        expect(response.status).toBe(409);
+        expect(body.code).toBe("changed_elsewhere");
+        expect(`${body.error} ${body.nextStep}`).toMatch(words);
+      }
+    }
+
+    await expect(s.world.recorded()).resolves.toEqual(before);
+    expect(written.written()).not.toContain("Maria");
+    hidden = false;
+
+    await expect(view(id)).resolves.toMatchObject({
+      revision: first.revision,
+      history: [
+        {
+          who: "Maria Lopez",
+          did: "Chose what the columns hold",
+          revision: first.revision,
+        },
+        { did: "Confirmed the header row" },
+        { did: "Picked how to read the file" },
+        { did: "Chose a file" },
+        { did: "Created this import" },
+      ],
+    });
+
+    const second = await answered(
+      saveColumns,
+      post(
+        `imports/${id}/columns`,
+        { ...edit(first.revision), columns: MATCHES.slice(1, 2) },
+        "PATCH",
+      ),
+      savedAnswer,
+    );
+
+    expect(second.revision).toBe(first.revision + 1);
   });
 
   it("gives no cell value and no name while values are hidden", async () => {
@@ -686,7 +915,7 @@ describe("#2557 import routes", () => {
 
     const { notice } = await view(id);
     expect(notice).toMatch(
-      /^Stopped: Grace Field no longer has permission \(/u,
+      /^This import stopped because Grace Field no longer had permission \(/u,
     );
 
     hidden = true;
@@ -695,7 +924,7 @@ describe("#2557 import routes", () => {
     expect(JSON.stringify(body)).not.toContain("Grace Field");
     expect(importAnswer.parse(body)).toMatchObject({
       hidden: true,
-      notice: notice?.replace("Grace Field", "the person who started it"),
+      notice: notice?.replace("Grace Field", "the person running it"),
     });
 
     hidden = false;
@@ -885,5 +1114,215 @@ describe("#2557 import routes", () => {
     }
 
     expect(written.lines()).not.toEqual([]);
+  });
+
+  describe("#2579 held rows", () => {
+    const withHeld = async (kinds?: readonly KindName[]) => {
+      const finished = await finishedWithHeld(s.world, kinds);
+      const people = knownPeople(finished);
+      s = finished;
+      held = live();
+
+      return { id: finished.id, people, manage: giveLevel(s) };
+    };
+
+    it("are listed for a person who may review them, and left out one at a time", async () => {
+      const { id } = await withHeld();
+      const { revision } = await view(id);
+
+      const listed = await answered(readHeldRows, heldRows(id), heldRowsAnswer);
+
+      expect(listed).toMatchObject({
+        rows: [
+          {
+            row: 3,
+            cells: [
+              { column: 1, label: "First name", value: "Held3x" },
+              { column: 2, label: "Last name", value: "Reyes" },
+              { column: 3, label: "Email" },
+            ],
+            person: { now: [{}, {}, { label: "Email", value: NOW_VALUE }] },
+          },
+          { row: 5 },
+        ],
+        nextAfterRow: null,
+      });
+      await expect(
+        answered(
+          readHeldRows,
+          heldRows(id, "planRevision=1&afterRow=3"),
+          heldRowsAnswer,
+        ),
+      ).resolves.toMatchObject({ rows: [{ row: 5 }] });
+
+      await expect(
+        answered(
+          reviewHeldRow,
+          review(id, 3, { tenantId: s.world.B, reviewedAt: "2020-01-01" }),
+          savedAnswer.strict(),
+        ),
+      ).resolves.toEqual({ importId: id, revision });
+      await expect(
+        answered(readHeldRows, heldRows(id), heldRowsAnswer),
+      ).resolves.toMatchObject({ rows: [{ row: 5 }] });
+      await expect(view(id)).resolves.toMatchObject({
+        reviewsHeld: true,
+        leftOutInReview: 1,
+      });
+    });
+
+    it("leave no trace in the answer to a person who sees none of the matches", async () => {
+      const without = await withHeld(["Fresh", "Gone"]);
+
+      const textOf = async (id: string) =>
+        await (await ask(readHeldRows, heldRows(id))).text();
+
+      const nothing = await textOf(without.id);
+      expect(nothing).toBe('{"rows":[],"nextAfterRow":null}');
+
+      const { id, people } = await withHeld();
+      people.hide("Held3x");
+      people.hide("Held5x", { sight: "alias", alias: "Protected 7" });
+
+      for (const isHidden of [false, true]) {
+        hidden = isHidden;
+        await expect(textOf(id)).resolves.toBe(nothing);
+      }
+
+      hidden = false;
+      const seen = await view(id);
+      people.show("Held3x");
+      people.show("Held5x");
+      await expect(view(id)).resolves.toEqual(seen);
+    });
+
+    it("are refused with a safe code and the next step", async () => {
+      const { id, people, manage } = await withHeld([
+        "Fresh",
+        "Held",
+        "Held",
+        "Held",
+      ]);
+
+      people.hide("Held4x");
+
+      const refused = async (request: NextRequest) =>
+        await refusedWith(reviewHeldRow, request);
+
+      for (const row of [2, 4, 99]) {
+        await expect(refused(review(id, row)), `row ${row}`).resolves.toEqual({
+          status: 404,
+          body: {
+            error: "We couldn't find this row.",
+            code: "held_row_not_found",
+            nextStep: "Reload this page to see the rows you can review.",
+          },
+        });
+      }
+
+      const operationId = randomUUID();
+      await answered(
+        reviewHeldRow,
+        review(id, 3, { operationId }),
+        savedAnswer,
+      );
+
+      for (const [route, request] of [
+        [readHeldRows, heldRows(id, "")],
+        [reviewHeldRow, review(id, 5, { operationId })],
+        [reviewHeldRow, review(id, 5, { operationId: "x" })],
+        [reviewHeldRow, review(id, 5, { choice: "bring_in" })],
+      ] as const) {
+        await expect(refusedWith(route, request)).resolves.toMatchObject({
+          status: 400,
+          body: { code: "request_refused" },
+        });
+      }
+
+      hidden = true;
+      await expect(
+        answered(readHeldRows, heldRows(id), heldRowsAnswer.strict()),
+      ).resolves.toEqual({ rows: [], nextAfterRow: null, valuesHidden: true });
+      await expect(refused(review(id, 5))).resolves.toEqual({
+        status: 409,
+        body: {
+          error: "You can't review rows while values are hidden.",
+          code: "review_hidden",
+          nextStep: "Switch Hide values off to review these rows.",
+        },
+      });
+      hidden = false;
+
+      await s.seat("Ada Moss");
+      giveLevel(s);
+      await expect(leaveOutRow(s, id, 5)).resolves.toMatchObject({
+        outcome: "recorded",
+      });
+      await expect(refused(review(id, 5))).resolves.toEqual({
+        status: 409,
+        body: {
+          error: "Somebody has already reviewed this row.",
+          code: "held_row_already_reviewed",
+          nextStep: "This page now shows the rows you can still review.",
+        },
+      });
+
+      people.show("Held4x");
+      await endReviewIn(s.world, id, -1000);
+      await expect(refused(review(id, 4))).resolves.toEqual({
+        status: 409,
+        body: {
+          error: "The time to review this row is over.",
+          code: "not_reviewed_in_time",
+          nextStep: "Rows that are still held will be left out.",
+        },
+      });
+
+      manage.revoke();
+
+      for (const [route, request] of [
+        [readHeldRows, heldRows(id)],
+        [reviewHeldRow, review(id, 4)],
+      ] as const) {
+        await expect(refusedWith(route, request)).resolves.toMatchObject({
+          status: 403,
+          body: { code: "access_refused" },
+        });
+      }
+    });
+
+    it("put no record, name or value into a log when the people can't be read", async () => {
+      const { id } = await withHeld();
+      const written = recordedTelemetry();
+      const record = recordIdOf("Held3x");
+
+      held = {
+        ...live(),
+        owners: {
+          ...s.owners,
+          sightOf: async () =>
+            await Promise.reject(new Error(`${record} Held3x ${NOW_VALUE}`)),
+        },
+      };
+
+      const answers = [
+        await refusedWith(readHeldRows, heldRows(id)),
+        await refusedWith(reviewHeldRow, review(id, 3)),
+      ];
+
+      expect(answers).toMatchObject(
+        answers.map(() => ({
+          status: 503,
+          body: { code: "temporarily_unavailable" },
+        })),
+      );
+      expect(written.lines()).not.toEqual([]);
+
+      const said = `${JSON.stringify(answers)}${written.written()}`;
+
+      for (const value of [record, "Held3x", NOW_VALUE, "held3x@"]) {
+        expect(said).not.toContain(value);
+      }
+    });
   });
 });

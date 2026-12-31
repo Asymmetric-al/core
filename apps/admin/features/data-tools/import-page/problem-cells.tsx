@@ -2,7 +2,6 @@ import type { ImportAnswer } from "@asym/api/admin/imports-migration/import-answ
 import {
   cellName,
   cellsWillChange,
-  changedByColleague,
   columnChoice,
   CORRECTION_WORDS,
   leaveOutAlike,
@@ -27,7 +26,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@asym/ui/components/shadcn/select";
-import { useEffect, useLayoutEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { z } from "zod";
 
 import { UnsavedCorrection } from "./correction-draft";
@@ -192,7 +191,7 @@ export function useRowEdits({
     });
   };
 
-  const time = changedAt(change.error);
+  const isLate = changedAt(change.error) !== undefined;
 
   const winner =
     draft && current
@@ -230,18 +229,13 @@ export function useRowEdits({
           <TryAgain query={{ refetch: refresh }} />
         </Notice>
       ) : null}
-      {time ? (
-        <Notice
-          title={changedByColleague(new Date(time).toLocaleString())}
-          nextStep={CORRECTION_WORDS.checkLatest}
-        >
-          <TryAgain query={{ refetch: refresh }} />
-        </Notice>
-      ) : (
-        <Problem error={change.error} otherwise={changeProblem(change.error)}>
-          <TryAgain query={{ refetch: refresh }} />
-        </Problem>
-      )}
+      <Problem
+        error={change.error}
+        otherwise={changeProblem(change.error)}
+        nextStep={isLate ? CORRECTION_WORDS.checkLatest : undefined}
+      >
+        <TryAgain query={{ refetch: refresh }} />
+      </Problem>
       {editable &&
       !withheld &&
       draft &&
@@ -445,6 +439,16 @@ export function ProblemGrid({
   rows: readonly ReviewRow[];
   edits: Edits;
 }) {
+  const grid = useRef<HTMLDivElement>(null);
+
+  useLayoutEffect(() => {
+    if (!edits.busy) {
+      grid.current
+        ?.querySelector('[role="gridcell"]:focus')
+        ?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+    }
+  }, [edits.busy]);
+
   const cells = rows.flatMap((row) =>
     (row.repairs ?? []).map((repair, index) => ({
       ...repair,
@@ -529,7 +533,7 @@ export function ProblemGrid({
   ];
 
   return (
-    <div className="flex min-w-0 flex-col gap-3">
+    <div ref={grid} className="flex min-w-0 flex-col gap-3">
       <FindAndReplace
         names={names}
         first={

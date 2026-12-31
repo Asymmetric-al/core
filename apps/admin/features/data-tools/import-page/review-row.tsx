@@ -16,7 +16,13 @@ import { Choice, Notice } from "./parts";
 import { Cells, Changes } from "./row-values";
 import type { Decisions } from "./use-decisions";
 
-function Side({ title, children }: { title: string; children: ReactNode }) {
+export function Side({
+  title,
+  children,
+}: {
+  title: string;
+  children: ReactNode;
+}) {
   return (
     <div className="flex min-w-0 flex-col gap-2">
       <h6 className="text-xs font-medium text-muted-foreground">{title}</h6>
@@ -55,8 +61,13 @@ function EarlierDecision({ yours }: { yours: boolean }) {
   );
 }
 
+const noticeOf = ({ decision, choices, notice }: ReviewRow) =>
+  choices?.find(({ choice }) => choice === decision?.choice)?.noticeIfChosen ??
+  notice;
+
 function DecideRow({
   recordId,
+  noticeId,
   row,
   contested,
   search,
@@ -65,6 +76,7 @@ function DecideRow({
 }: {
   row: ReviewRow;
   recordId: string | undefined;
+  noticeId: string | undefined;
   contested: boolean;
   search: string;
   current: boolean;
@@ -117,6 +129,9 @@ function DecideRow({
               type="button"
               variant="outline"
               size="multiline"
+              aria-describedby={
+                offered.choice === "add_as_new" ? noticeId : undefined
+              }
               aria-disabled={canChoose(offered.choice) ? undefined : true}
               onClick={() => {
                 if (canChoose(offered.choice)) {
@@ -173,18 +188,11 @@ export function ReviewRowDetail({
   current: boolean;
   decisions: Decisions;
 }) {
-  const {
-    cells,
-    problems,
-    reason,
-    address,
-    notice,
-    match,
-    fits,
-    matches,
-    decision,
-  } = row;
+  const { cells, problems, reason, address, match, fits, matches, decision } =
+    row;
 
+  const notice = noticeOf(row);
+  const noticeId = useId();
   const groupId = useId();
   const [picked, setPicked] = useState<string>();
 
@@ -240,7 +248,7 @@ export function ReviewRowDetail({
       {decision === null ? null : (
         <p className="font-medium">{decisionMade(decision.label)}</p>
       )}
-      {notice === undefined ? null : <p>{notice}</p>}
+      {notice === undefined ? null : <p id={noticeId}>{notice}</p>}
       {[reason, address].map((why) =>
         why === null || why === undefined ? null : (
           <p key={why.happened}>
@@ -275,6 +283,7 @@ export function ReviewRowDetail({
       )}
       <DecideRow
         recordId={selected?.id}
+        noticeId={notice === undefined ? undefined : noticeId}
         row={row}
         contested={collision !== undefined}
         search={search}

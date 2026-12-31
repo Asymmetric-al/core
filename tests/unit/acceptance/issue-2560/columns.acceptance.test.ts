@@ -444,9 +444,15 @@ describe("an identified restriction column", () => {
     });
   });
 
-  it("keeps a chosen restriction even when the same header is read again", async () => {
+  it("keeps a chosen restriction even when the same names are read from another row", async () => {
     const world = await columnsStage();
-    const record = await named(world, content("Email"));
+    const header = "first_name,last_name,Email";
+
+    const record = await named(
+      world,
+      [header, header, "Ana,Reyes,yes"].join("\n"),
+    );
+
     const confirmed = saved(await confirmWith(world, record, keep));
 
     await expect(confirmWith(world, confirmed, omitted)).resolves.toEqual(
@@ -455,7 +461,15 @@ describe("an identified restriction column", () => {
     await expect(
       confirmWith(world, confirmed, [...names, { column: 3, field: "email" }]),
     ).resolves.toEqual(refused);
-    const reread = saved(await confirmHeader(world, confirmed, 1));
+
+    const again = await confirmHeader(world, confirmed, 1);
+    expect(again.outcome).toBe("existing");
+    expect((await preparedOf(world, record.id)).columns[2]).toMatchObject({
+      field: "no_mail",
+      restriction: "no_mail",
+    });
+
+    const reread = saved(await confirmHeader(world, confirmed, 2));
 
     expect((await preparedOf(world, record.id)).columns[2]).toMatchObject({
       field: null,
@@ -892,7 +906,7 @@ describe("columns after they were confirmed or read again", () => {
 
     const again = await world.commands.confirmHeader(world.caller(), {
       ...target(record),
-      headerRow: 1,
+      headerRow: 2,
       separator: ",",
     });
 

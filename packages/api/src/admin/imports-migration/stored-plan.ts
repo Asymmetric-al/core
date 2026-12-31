@@ -2,6 +2,8 @@ import { CELL_RULES_VERSION } from "@asym/lib/import/cells";
 import type { ImportStagedPlan } from "@asym/lib/import/text";
 import { z } from "zod";
 
+import { COLUMN_MODES } from "./column-labels";
+import type { ChosenMode } from "./column-modes";
 import type { ColumnUse } from "./column-use";
 import { rulesSchema } from "./column-schemas";
 import { SEPARATORS } from "./import-records";
@@ -73,6 +75,7 @@ export const storedPlan = (
   plan: ImportStagedPlan,
   decisionsFrom: number | null,
   use: ColumnUse,
+  columnModes: readonly ChosenMode[] = [],
   hasEdits = false,
 ): string =>
   JSON.stringify({
@@ -81,6 +84,7 @@ export const storedPlan = (
     rulesVersion: CELL_RULES_VERSION,
     decisionsFrom,
     ...(hasEdits && { hasEdits }),
+    ...(columnModes.length > 0 && { columnModes }),
     use,
   });
 
@@ -91,6 +95,15 @@ const editedPlanSchema = z.object({
 
 export const editedStoredPlan = (content: string) =>
   editedPlanSchema.safeParse(JSON.parse(content)).data;
+
+const modesSchema = z.object({
+  columnModes: z
+    .array(z.object({ column: z.int().positive(), mode: z.enum(COLUMN_MODES) }))
+    .default([]),
+});
+
+export const modesInPlan = (content: string): readonly ChosenMode[] =>
+  modesSchema.parse(JSON.parse(content)).columnModes;
 
 export const currentStoredPlan = (
   content: string,
