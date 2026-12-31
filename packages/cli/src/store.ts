@@ -7,6 +7,7 @@ import {
   rename,
   rm,
   stat,
+  utimes,
   writeFile,
 } from "node:fs/promises";
 import path from "node:path";
@@ -152,9 +153,8 @@ export async function requireRoom(ports: Ports, address: string) {
   }
 }
 
-export async function saveConnection(ports: Ports, connection: Connection) {
-  const file = fileOf(ports, connection.address);
-  const draft = await writeDraft(file, JSON.stringify(connection));
+async function replaceFile(file: string, text: string) {
+  const draft = await writeDraft(file, text);
 
   try {
     await rename(draft, file);
@@ -164,6 +164,9 @@ export async function saveConnection(ports: Ports, connection: Connection) {
     throw error;
   }
 }
+
+export const saveConnection = (ports: Ports, connection: Connection) =>
+  replaceFile(fileOf(ports, connection.address), JSON.stringify(connection));
 
 export async function forgetLogin(
   ports: Ports,
@@ -192,6 +195,28 @@ const ageOf = (lock: string): Promise<number> =>
 
 const isDead = async (lock: string) => (await ageOf(lock)) > LOCK_IS_DEAD_MS;
 
+async function guarded(
+  lock: string,
+  owner: string,
+  change: () => Promise<boolean>,
+): Promise<boolean> {
+  const guard = `${lock}.dead`;
+
+  if (!(await createLock(guard, owner))) {
+    if (await isDead(guard)) {
+      await rm(guard, { force: true });
+    }
+
+    return false;
+  }
+
+  try {
+    return await change();
+  } finally {
+    await rm(guard, { force: true }).catch(() => null);
+  }
+}
+
 async function takeLock(lock: string, owner: string): Promise<boolean> {
   if (await createLock(lock, owner)) {
     return true;
@@ -201,27 +226,40 @@ async function takeLock(lock: string, owner: string): Promise<boolean> {
     return false;
   }
 
-  const removal = `${lock}.dead`;
+  return await guarded(lock, owner, async () => {
+    const isFree = await isDead(lock);
 
-  if (await createLock(removal, owner)) {
-    if (await isDead(lock)) {
-      await rm(lock, { force: true });
+    if (isFree) {
+      await replaceFile(lock, owner);
     }
 
-    await rm(removal, { force: true });
-  } else if (await isDead(removal)) {
-    await rm(removal, { force: true });
-  }
-
-  return false;
+    return isFree;
+  });
 }
 
 const isOwn = async (lock: string, owner: string) =>
   (await readFile(lock, "utf-8").catch(() => "")) === owner;
 
+async function keepLock(lock: string, owner: string): Promise<boolean> {
+  if ((await ageOf(lock)) < LOCK_IS_SURE_MS) {
+    return await isOwn(lock, owner);
+  }
+
+  return await guarded(lock, owner, async () => {
+    const isKept = await isOwn(lock, owner);
+
+    if (isKept) {
+      const now = new Date();
+      await utimes(lock, now, now);
+    }
+
+    return isKept;
+  }).catch(() => false);
+}
+
 async function leaveLock(lock: string, owner: string) {
-  if (await isOwn(lock, owner)) {
-    await rm(lock, { force: true });
+  if (await keepLock(lock, owner)) {
+    await rm(lock, { force: true }).catch(() => null);
   }
 }
 
@@ -249,7 +287,7 @@ export async function alone<Answer>(
   }
 
   const stillAlone: StillAlone = async (step) =>
-    (await ageOf(lock)) < LOCK_IS_SURE_MS && (await isOwn(lock, owner))
+    (await keepLock(lock, owner))
       ? await step()
       : await alone(ports, address, step);
 

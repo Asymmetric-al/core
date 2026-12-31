@@ -308,10 +308,12 @@ async function keepRenewed(
 
   try {
     saved = await stillAlone(() => saveOverLogin(ports, renewed));
-  } catch {
+  } catch (error) {
+    const isStillLocked = error instanceof ProblemError;
+
     const [problem] = await Promise.all([
       giveUp(ports, renewed),
-      forgetEnded(ports, stillAlone, renewed),
+      isStillLocked ? null : forgetEnded(ports, stillAlone, renewed),
     ]);
 
     throw problem;

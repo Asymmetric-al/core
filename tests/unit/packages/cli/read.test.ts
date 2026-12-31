@@ -1,4 +1,5 @@
 import {
+  chmod,
   copyFile,
   mkdir,
   readFile,
@@ -47,6 +48,9 @@ const RENEW = "exchange_agent_refresh";
 const END = "end_agent_connection_by_token";
 
 const ANOTHER_LOGIN = "50000000-0000-4000-8000-000000000001";
+
+const FOLDER_CAN_BE_CLOSED =
+  process.platform !== "win32" && process.getuid?.() !== 0;
 
 const recorded = (handler: string) =>
   says(
@@ -428,26 +432,41 @@ describe("AL-2898: a program reads with the asym command line", () => {
     },
   );
 
-  it("takes its lock again when it became too old during the renewal", async () => {
-    const home = await connectedHome(10);
-    const before = await savedIn(home);
-    const longAgo = new Date(Date.now() - 120_000);
-    const locks: string[] = [];
+  it.skipIf(!FOLDER_CAN_BE_CLOSED).each([
+    {
+      core: refusal("credential"),
+      end: says({ outcome: "done" }),
+      exit: 10,
+      code: "not_connected",
+      message: `There is no working connection to ${HOST}.`,
+    },
+    {
+      core: issued(600),
+      end: new Error("unavailable"),
+      exit: 1,
+      code: "not_kept",
+      message: `asym couldn’t keep the connection to ${HOST}, and couldn’t end it either.`,
+    },
+  ])(
+    "still says $code when its folder can't be written to any more",
+    async ({ core, end, exit, code, message }) => {
+      const home = await connectedHome(10);
+      const folder = path.join(home, ".config", "asym");
+      replies.set(RENEW, core);
+      replies.set(END, end);
 
-    const answer = await asym(home, REPORT, {
-      web: during("/oauth/token", async () => {
-        locks.push(await readFile(lockOf(home), "utf-8"));
-        await utimes(lockOf(home), longAgo, longAgo);
-      }),
-    });
+      try {
+        const answer = await asym(home, REPORT, {
+          web: during("/oauth/token", () => chmod(folder, 0o500)),
+        });
 
-    expect(answer.exit).toBe(0);
-    expect(locks).toHaveLength(1);
-    expect((await savedIn(home)).refreshToken).not.toBe(before.refreshToken);
-    await expect(readdir(path.join(home, ".config", "asym"))).resolves.toEqual([
-      `${HOST}.json`,
-    ]);
-  });
+        expect(answer.exit).toBe(exit);
+        expect(problemIn(answer.err)).toMatchObject({ code, message });
+      } finally {
+        await chmod(folder, 0o700);
+      }
+    },
+  );
 
   it("ends the connection at Core when it can't keep the new tokens", async () => {
     const home = await connectedHome(10);
