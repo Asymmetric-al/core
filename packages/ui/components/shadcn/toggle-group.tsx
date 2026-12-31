@@ -4,6 +4,7 @@ import { Toggle as TogglePrimitive } from "@base-ui/react/toggle";
 import { ToggleGroup as ToggleGroupPrimitive } from "@base-ui/react/toggle-group";
 import type { VariantProps } from "class-variance-authority";
 import * as React from "react";
+import { flushSync } from "react-dom";
 
 import { cn } from "@asym/ui/lib/utils";
 
@@ -79,7 +80,9 @@ function ToggleGroup({
 
     const timer = window.setTimeout(() => {
       if (!rootRef.current?.contains(document.activeElement)) {
-        setPlacement((count) => count + 1);
+        flushSync(() => {
+          setPlacement((count) => count + 1);
+        });
       }
     }, 0);
 

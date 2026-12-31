@@ -17,7 +17,14 @@ export { useAdminContributionsInfiniteGrid } from "./admin-contributions-infinit
 
 export { useAdminCrmSearch, rememberCrmRecord } from "./admin-crm-search";
 
-export { useCrmParties, useCrmPartyFacets } from "./admin-crm-parties";
+export { useCrmRelationshipEdges } from "./admin-crm-relationship-edges";
+
+export {
+  useCrmParties,
+  useCrmPartyFacets,
+  useSetCrmPartyKind,
+  type PartyListQuery,
+} from "./admin-crm-parties";
 
 export {
   ADMIN_CRM_TASKS_QUERY_KEY,
@@ -30,6 +37,16 @@ export {
   PartyViewError,
   type PartyViewEdit,
 } from "./admin-crm-party-views";
+
+export {
+  ADMIN_CRM_DUPLICATES_QUERY_KEY,
+  ADMIN_CRM_DUPLICATE_PAIR_QUERY_KEY,
+  useCrmDuplicatePair,
+  useCrmDuplicatePairs,
+  useRunCrmDuplicateScan,
+  type DuplicatePairsListQuery,
+  type DuplicateScanOutcome,
+} from "./admin-crm-duplicates";
 
 export {
   ImportRequestError,

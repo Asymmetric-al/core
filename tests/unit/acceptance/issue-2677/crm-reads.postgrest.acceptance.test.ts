@@ -1166,6 +1166,206 @@ describe.skipIf(!url && process.env.CRM_READ_IT_REQUIRED !== "1")(
       expect(privilegedRead).not.toHaveBeenCalled();
     });
 
+    it("shows the list name on a worker’s record, gifts and assignment across a merge", async () => {
+      const current = randomUUID();
+      const login = randomUUID();
+      const earlier = randomUUID();
+      const ids = [current, earlier];
+      const workers = [randomUUID(), randomUUID()];
+
+      try {
+        await db.query(
+          `insert into public.parties (id, tenant_id, display_name, party_kind, party_kind_source, security_level, public_alias)
+           values ($1,$3,'Fixture Current','person','staff','restricted','Valley team'),
+                  ($2,$3,'Fixture Earlier','person','staff','standard',null)`,
+          [current, earlier, tenantA],
+        );
+        await db.query(
+          "insert into auth.users(id,email,raw_user_meta_data) values ($1,$2,'{}'::jsonb)",
+          [login, `${login}@crm-fixture.invalid`],
+        );
+        await db.query(
+          "insert into authz.memberships(user_id,tenant_id,role) values ($1,$2,'missionary')",
+          [login, tenantA],
+        );
+        await db.query(
+          "insert into public.account_links(tenant_id,user_id,party_id,linked_via) select $1,id,$2,'profile_backfill' from public.profiles where user_id=$3",
+          [tenantA, current, login],
+        );
+        await db.query(
+          "insert into public.missionaries(id, tenant_id, legal_entity_id, party_id) values ($1,$2,$3,$4),($5,$2,$3,$6)",
+          [workers[0], tenantA, entityA, current, workers[1], earlier],
+        );
+        await db.query(
+          `insert into public.donors (id, tenant_id, party_id, name, email, phone, location, title, avatar_url, notes, tags, ministry_assignment_id, status)
+           select id,tenant_id,id,display_name,id::text || '@example.test','56789','Old Town','Director','https://example.test/photo','Old note','{old}',case when id=$3 then $2::uuid else $4::uuid end,'active'
+           from public.parties where id = any($1)`,
+          [ids, workers[0], current, workers[1]],
+        );
+        await db.query(
+          "update public.parties set merged_into_party_id=$1 where id=$2",
+          [current, earlier],
+        );
+        await db.query(
+          `insert into public.donations(tenant_id,donor_id,missionary_id,amount,currency,status,gift_date)
+           select $1, id, ministry_assignment_id, 2468, 'usd','completed','2038-02-18' from public.donors where id=any($2)`,
+          [tenantA, ids],
+        );
+        await db.query(
+          `insert into public.crm_notes(tenant_id,linked_record_id,linked_record_type,title,body,visibility)
+           select $1,id::text,'donor_profile','Visit',name,'standard' from public.donors where id=any($2)`,
+          [tenantA, ids],
+        );
+
+        for (const [id, name] of [
+          [current, "Valley team"],
+          [earlier, "Name withheld"],
+        ] as const) {
+          const res = await detail(request(`/api/admin/crm/records/${id}`));
+          expect(res.status).toBe(200);
+          const body: unknown = await res.json();
+
+          expect(body).toMatchObject({
+            donor: {
+              id,
+              name,
+              email: null,
+              phone: null,
+              location: null,
+              title: null,
+              avatarUrl: null,
+              notesPreview: null,
+              tags: [],
+              profileId: null,
+              status: id === current ? "active" : "merged",
+              hasLogin: id === current,
+              detailsWithheld: true,
+              missionaryName: name,
+            },
+            giftHistory: [
+              {
+                amountCents: 2468,
+                missionaryName: name,
+                shared: { donorName: name },
+              },
+            ],
+            support: {
+              byMissionary: [{ missionaryName: name, amountCents: 2468 }],
+            },
+            timeline: [{ kind: "gift" }],
+            duplicateWarnings: [],
+          });
+          expect(JSON.stringify(body)).not.toContain(login);
+          expect(JSON.stringify(body)).not.toMatch(
+            /Fixture Current|Fixture Earlier|Old Town|@example.test/,
+          );
+        }
+      } finally {
+        await db.query(
+          "delete from public.crm_notes where tenant_id=$1 and linked_record_id=any($2)",
+          [tenantA, ids],
+        );
+        await db.query("delete from public.donations where donor_id=any($1)", [
+          ids,
+        ]);
+        await db.query(
+          "delete from public.giving_target_entity_locks where missionary_id=any($1)",
+          [workers],
+        );
+        await db.query("delete from public.donors where id=any($1)", [ids]);
+        await db.query("delete from public.missionaries where id=any($1)", [
+          workers,
+        ]);
+        await db.query("delete from public.account_links where party_id=$1", [
+          current,
+        ]);
+        await db.query("delete from authz.memberships where user_id=$1", [
+          login,
+        ]);
+        await db.query("delete from auth.users where id=$1", [login]);
+        await db.query("delete from public.parties where id=any($1)", [ids]);
+      }
+    });
+
+    it("reads the party and its organization on both versions of the record", async () => {
+      const church = randomUUID();
+      const other = randomUUID();
+      const ids = [church, other];
+
+      try {
+        await db.query(
+          `insert into public.parties (id, tenant_id, display_name, party_kind, party_kind_source)
+            values ($1,$3,'River','org','staff'), ($2,$3,'Oak',null,null)`,
+          [church, other, tenantA],
+        );
+        await db.query(
+          "insert into public.org_profiles(tenant_id,id,org_type,legal_name) values ($1,$2,'church','River Fellowship')",
+          [tenantA, church],
+        );
+        await db.query(
+          `insert into public.donors(id,tenant_id,party_id,name,type,organization)
+           select id,tenant_id,id,'Old name','Individual','Old label' from public.parties where id=any($1)`,
+          [ids],
+        );
+
+        const read = async (id: string) => {
+          const res = await detail(request(`/api/admin/crm/records/${id}`));
+          expect(res.status).toBe(200);
+
+          return readColumn(await res.json(), "donor");
+        };
+
+        await expect(read(church)).resolves.toMatchObject({
+          name: "River",
+          kind: "org",
+          orgType: "church",
+          primaryOrganization: "River Fellowship",
+          type: "church",
+          organization: "River Fellowship",
+        });
+        await expect(read(other)).resolves.toMatchObject({
+          name: "Oak",
+          kind: null,
+          orgType: null,
+          primaryOrganization: null,
+          type: "kind not known",
+          organization: null,
+        });
+        await db.query(
+          "update public.parties set tags=array[null]::text[] where id=$1",
+          [other],
+        );
+
+        const malformed = await detail(
+          request(`/api/admin/crm/records/${other}`),
+        );
+
+        const requestId: unknown = expect.any(String);
+
+        expect(malformed.status).toBe(500);
+        await expect(malformed.json()).resolves.toEqual({
+          error: "Internal error",
+          requestId,
+        });
+
+        await db.query(
+          "update public.parties set security_level='restricted',public_alias='River team' where id=$1",
+          [church],
+        );
+        await expect(read(church)).resolves.toMatchObject({
+          name: "River team",
+          kind: "org",
+          orgType: "church",
+          primaryOrganization: null,
+          organization: null,
+        });
+      } finally {
+        await db.query("delete from public.donors where id=any($1)", [ids]);
+        await db.query("delete from public.org_profiles where id=$1", [church]);
+        await db.query("delete from public.parties where id=any($1)", [ids]);
+      }
+    });
+
     it("reads donor detail, gifts and either side of an open native duplicate candidate", async () => {
       const path = (id: string) => `/api/admin/crm/records/${id}`;
       const denied = await detail(request(path(donorIds[2]), sole, tenantB));

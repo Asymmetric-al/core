@@ -21,6 +21,7 @@ import type { GivingWorld } from "./guest-giving";
 import {
   firstRow,
   pageBody,
+  pageHolding,
   releaseOrigin,
   withdrawPath,
 } from "./public-release";
@@ -197,6 +198,7 @@ export async function releaseAbout({ db, studio }: Visitors, site: Site) {
 
   const release = await insertRelease(db, site, {
     ...site,
+    ...(await pageHolding(db, site, path)),
     kind: "page",
     path,
     body,

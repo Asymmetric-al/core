@@ -45,6 +45,8 @@ export type SiteNavigationSummary = {
 };
 
 export type DocumentReleaseHeadPayload = {
+  addressChanging?: boolean | undefined;
+  oldLinksCanFollow?: boolean | undefined;
   confirmationScope?: string | undefined;
   canPublish: boolean;
   orgDefaultReach: "listed" | "link_only" | null;
@@ -112,6 +114,8 @@ const siteNavigationValue = z.object({
 });
 
 export const releaseHeadPayload = z.object({
+  addressChanging: z.boolean().optional(),
+  oldLinksCanFollow: z.boolean().optional(),
   confirmationScope: z.string().optional(),
   canPublish: z.boolean(),
   orgDefaultReach: reachValue,

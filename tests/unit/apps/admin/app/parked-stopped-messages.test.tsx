@@ -116,8 +116,8 @@ test("says in words what was told, what stopped it, what Core holds and what to 
     Response.json({
       items: [
         row({
-          what: "dispute",
-          told: "open",
+          what: "refund",
+          told: "succeeded",
           cause: "above_balance",
           giftLowered: true,
           amount: 8000,
@@ -134,10 +134,10 @@ test("says in words what was told, what stopped it, what Core holds and what to 
   const item = await ui.findByRole("listitem");
   const text = item.textContent ?? "";
 
-  expect(text).toContain("Dispute of $80.00");
+  expect(text).toContain("Refund of $80.00");
   expect(text).toContain("December 4, 2026");
   expect(text).toContain("Test payment");
-  expect(text).toContain("The dispute is open.");
+  expect(text).toContain("The money was paid back.");
   expect(text).toContain("The amount is more than what is left of the gift.");
   expect(text).toContain("Core holds nothing of it.");
   expect(text).toContain("$100.00 was paid for the gift.");
@@ -155,14 +155,15 @@ test("says in words what was told, what stopped it, what Core holds and what to 
   ).toBeNull();
 });
 
-test("never sends a person to raise a gift above what was paid", async () => {
+test("offers to try a dispute again that Core once refused for its amount", async () => {
   request.mockResolvedValue(
     Response.json({
       items: [
         row({
           what: "dispute",
           told: "lost",
-          cause: "above_gift",
+          cause: "ready",
+          canRetry: true,
           contributionId: gift,
         }),
       ],
@@ -172,11 +173,9 @@ test("never sends a person to raise a gift above what was paid", async () => {
   const ui = show();
   const text = (await ui.findByRole("listitem")).textContent ?? "";
 
-  expect(text).toContain("The amount is more than was paid for the gift.");
-  expect(text).toContain(
-    "Core can't record this yet. Support has to look at it.",
-  );
-  expect(text).not.toContain("Correct it");
+  expect(text).toContain("Try it again. Giving then records it itself.");
+  expect(text).not.toContain("Core can't record this yet");
+  expect(ui.getByRole("button", { name: "Try message again" })).toBeTruthy();
 });
 
 test("keeps the list readable when a message offers a decision this page doesn't know", async () => {

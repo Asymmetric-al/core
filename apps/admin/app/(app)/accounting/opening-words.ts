@@ -36,7 +36,7 @@ const FINDING_WORDS: Record<OpeningFinding["reason"], string> = {
   fund_missing: "Choose a fund.",
   fund_unknown: "This fund isn’t one of this legal entity’s funds.",
   fund_of_one_worker:
-    "This fund serves one worker. These books can’t open with a balance in that fund.",
+    "This fund serves one worker. Use the fund you chose for this person under “Funds for your missionaries”.",
   balance_missing: "Enter the balance.",
   balance_on_wrong_side: "The balance is on the wrong side for this account.",
   closing_not_expected:
@@ -60,7 +60,8 @@ const FINDING_WORDS: Record<OpeningFinding["reason"], string> = {
   gift_unknown: "Asym has no posted gift with this address.",
   gift_after_opening:
     "This gift is dated on or after the opening, so it can’t be in the opening balances.",
-  gift_of_other_fund: "This gift didn’t go to this fund.",
+  gift_of_other_fund:
+    "This gift doesn’t count for this fund. If it was for a missionary, use the open fund you chose for them under “Funds for your missionaries”.",
   gift_repeated: "Another line already names this gift for this fund.",
   gift_amount_too_large:
     "This is more than what was left of the gift in this fund before the opening.",

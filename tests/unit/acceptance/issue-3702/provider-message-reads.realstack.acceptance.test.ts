@@ -142,6 +142,79 @@ describe.skipIf(!ADMIN_URL)(
       return { answer, rows };
     }
 
+    it("reads a stored refund list once alongside a direct refund without account statistics", () =>
+      inTx(db, async () => {
+        const f = await kit.gift();
+        const charge = reference("ch");
+
+        const listed = {
+          object: "refund",
+          id: reference("re"),
+          status: "succeeded",
+          amount: 1000,
+          currency: "usd",
+          payment_intent: f.pi,
+          charge,
+          created: 1_700_000_001,
+        };
+
+        await kit.deliver(
+          f,
+          "charge.refunded",
+          {
+            object: "charge",
+            id: charge,
+            amount: 10_000,
+            amount_refunded: listed.amount,
+            refunds: { has_more: false, data: [listed] },
+          },
+          { created: listed.created + 1 },
+        );
+        const direct = reference("re");
+
+        await kit.refund(f, { id: direct, charge }, listed.created + 2);
+        await others(f);
+        await db.query(
+          `WITH relations AS (
+             SELECT 'public.stripe_connect_events'::regclass AS id
+             UNION ALL SELECT indexrelid FROM pg_index WHERE indrelid = 'public.stripe_connect_events'::regclass
+           ), gone AS (
+             DELETE FROM pg_statistic WHERE starelid IN (SELECT id FROM relations)
+           )
+           UPDATE pg_class SET reltuples = -1, relpages = 0, relallvisible = 0 WHERE oid IN (SELECT id FROM relations)`,
+        );
+        await db.query("DISCARD PLANS");
+
+        const keptEventLookups = async () => {
+          const { rows } = await db.query(
+            "SELECT pg_stat_get_xact_numscans('public.stripe_connect_events_pkey'::regclass)::int AS n",
+          );
+
+          return z.number().parse(readRow(rows[0]).n);
+        };
+
+        const before = await keptEventLookups();
+
+        const answer = await db.query(
+          `SELECT r.refund_id, a.status, extract(epoch FROM a.told_at)::int AS told
+             FROM private.gift_refunds AS r
+            CROSS JOIN LATERAL private.gift_refund_answers(r) AS a
+            WHERE r.tenant_id = $1 AND r.donation_id = $2 AND r.first_event_id = r.last_event_id
+            ORDER BY a.told_at`,
+          [f.A.tenant, f.id],
+        );
+
+        expect(readRows(answer.rows)).toEqual([
+          {
+            refund_id: listed.id,
+            status: "succeeded",
+            told: listed.created + 1,
+          },
+          { refund_id: direct, status: "succeeded", told: listed.created + 2 },
+        ]);
+        expect((await keptEventLookups()) - before).toBe(2);
+      }));
+
     it.each([false, true])("records a refund (posted: %s)", (post) =>
       inTx(db, async () => {
         const f = await crowded({ post });

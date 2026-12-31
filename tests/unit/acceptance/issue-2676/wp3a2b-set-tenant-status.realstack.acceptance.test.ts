@@ -1060,8 +1060,8 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         const loss = await db.query(
-          `insert into public.gift_disputes(tenant_id,donation_id,provider_account_ref,livemode,payment_intent_id,dispute_id,amount_cents,currency,status,last_event_id,observed_at)
-        values ($1,$2,$3,false,$4,'dp_loss',100,'usd','lost',$5,now()) returning id`,
+          `insert into public.gift_disputes(tenant_id,donation_id,provider_account_ref,livemode,payment_intent_id,dispute_id,amount_cents,gift_cents,currency,status,last_event_id,observed_at)
+        values ($1,$2,$3,false,$4,'dp_loss',100,100,'usd','lost',$5,now()) returning id`,
           [A.tenant, intake.donationId, A.account, event.pi, event.id],
         );
 

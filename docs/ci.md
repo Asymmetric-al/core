@@ -1252,6 +1252,8 @@ The mail specs are divided by measured minutes, not by count. Give a new spec to
   in each organization, read relationships, and create and read a note.
   The CRM list journeys check all five scopes with staff sign-ins, shared
   addresses, organization changes, access refusal and accessible controls.
+  The relationships journey covers both tabs, shared filters, ended records,
+  protected aliases and Member Care access at phone, tablet and desktop widths.
 - _Support reply by email (AL-1743)._ In `local-supabase-auth-mail-b-3`, staff
   with real logins answer an email that came in through the signed webhook and the
   inbound job. The journey covers a send whose answers are lost, a newer message,

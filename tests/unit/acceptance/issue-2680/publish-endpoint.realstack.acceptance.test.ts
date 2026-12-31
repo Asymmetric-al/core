@@ -1248,6 +1248,60 @@ describe("AL-2680 R2: Web Studio publish endpoint against real request_site_publ
         await expect(releasesOf(page.id)).resolves.toHaveLength(1);
       });
 
+      it("names the owner on a refused return and publishes a corrected address immediately", async () => {
+        const { page, seen, newest } = await autosavedPage();
+        const original = readText(page.slug);
+
+        const { webStudioHeadsEndpoint } =
+          await import("../../../../apps/admin/src/cms/publish-endpoints");
+
+        const changing = async () => {
+          const req = await publishRequest(
+            new Request(
+              `https://admin.example.org/web-studio/api/web-studio/heads?docKind=page&docId=${page.id}&siteId=${SITE_A}`,
+              { headers: { cookie: "sb-test-user=pub-a" } },
+            ),
+          );
+
+          const response = await webStudioHeadsEndpoint.handler(req);
+          expect(response.status).toBe(200);
+
+          return readRow(await response.json()).addressChanging;
+        };
+
+        const rename = async (slug: string) => {
+          await s.payload.update({
+            collection: "pages",
+            id: page.id,
+            data: { slug },
+            draft: true,
+            overrideAccess: false,
+            user: publisherA,
+          });
+
+          return await newest();
+        };
+
+        expect((await publishPage(page.id, seen)).status).toBe(200);
+        await expect(changing()).resolves.toBeFalsy();
+        const next = await rename(`${original}-now`);
+        await expect(changing()).resolves.toBe(true);
+        expect((await publishPage(page.id, next)).status).toBe(200);
+        await expect(changing()).resolves.toBeFalsy();
+        const again = await rename(original);
+        await expect(publishPage(page.id, again)).resolves.toEqual({
+          status: 409,
+          body: {
+            code: "address_reserved",
+            error: `“/${original}” is an old address of the page “${next.title}”. It can't be used again.`,
+          },
+        });
+        await expect(releasesOf(page.id)).resolves.toHaveLength(2);
+        const corrected = await rename(`${original}-corrected`);
+        expect((await publishPage(page.id, corrected)).status).toBe(200);
+        await expect(releasesOf(page.id)).resolves.toHaveLength(3);
+      });
+
       it("keeps one result for ten concurrent requests, a changed save and a deleted draft", async () => {
         const { page, seen, autosave } = await autosavedPage();
         const requestKey = randomUUID();
