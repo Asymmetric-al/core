@@ -1,6 +1,7 @@
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
+import { beforeOnlinePaymentLimit } from "../issue-2681/gift-payment-migration";
 import {
   ADMIN_URL,
   IN_MIGRATE_JOB,
@@ -75,9 +76,11 @@ describe.skipIf(!ADMIN_URL)(
         const { stage, gift } = await giving.posted(org, GIVEN);
         await giving.directCorrections(org.admin);
         await expect(
-          giving.correct(org.admin, gift, "amount_correction", {
-            amountCents: 15_000,
-          }),
+          beforeOnlinePaymentLimit(db, () =>
+            giving.correct(org.admin, gift, "amount_correction", {
+              amountCents: 15_000,
+            }),
+          ),
         ).resolves.toMatchObject({ status: "applied" });
 
         const { id } = await giving.dispute(org, stage, {
@@ -140,9 +143,11 @@ describe.skipIf(!ADMIN_URL)(
         const { id } = await giving.dispute(org, stage, disputed(13_000));
         await giving.directCorrections(org.admin);
         await expect(
-          giving.correct(org.admin, gift, "amount_correction", {
-            amountCents: 15_000,
-          }),
+          beforeOnlinePaymentLimit(db, () =>
+            giving.correct(org.admin, gift, "amount_correction", {
+              amountCents: 15_000,
+            }),
+          ),
         ).resolves.toMatchObject({ status: "applied" });
 
         const version = await saved(
