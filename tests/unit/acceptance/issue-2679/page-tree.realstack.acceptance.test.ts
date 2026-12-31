@@ -47,6 +47,42 @@ describe.skipIf(!ADMIN_URL)("Page placement in the newest draft", () => {
       overrideAccess: false,
     });
 
+  const waitUntilBlocked = async (pending: { done: boolean }) => {
+    for (let attempt = 0; attempt < 400 && !pending.done; attempt++) {
+      await delay(25);
+
+      const blocked = await s.admin.query(
+        "select from pg_stat_activity where pg_backend_pid()=any(pg_blocking_pids(pid))",
+      );
+
+      if (blocked.rows.length > 0) {
+        return true;
+      }
+    }
+
+    return false;
+  };
+
+  const readPlacement = async (id: string) =>
+    (
+      await s.admin.query<{
+        slug: string;
+        parent_page_id: string | null;
+        version_slug: string;
+        version_parent_page_id: string | null;
+        version_title: string;
+      }>(
+        `select p.slug,
+                p.parent_page_id,
+                v.version_slug,
+                v.version_parent_page_id,
+                v.version_title
+           from cms.pages p join cms._pages_v v on v.parent_id=p.id and v.latest
+          where p.id=$1`,
+        [id],
+      )
+    ).rows[0];
+
   it("resolves competing drafts with the same original address including home and full-length names", async () => {
     const { id } = await s.site(tenant);
 
@@ -494,42 +530,6 @@ describe.skipIf(!ADMIN_URL)("Page placement in the newest draft", () => {
     const parent = await s.page(tenant, id, { slug: "root" });
     const child = await s.page(tenant, id, { slug: "leaf", title: "Start" });
 
-    const waitUntilBlocked = async (pending: { done: boolean }) => {
-      for (let attempt = 0; attempt < 400 && !pending.done; attempt++) {
-        await delay(25);
-
-        const blocked = await s.admin.query(
-          "select from pg_stat_activity where pg_backend_pid()=any(pg_blocking_pids(pid))",
-        );
-
-        if (blocked.rows.length > 0) {
-          return true;
-        }
-      }
-
-      return false;
-    };
-
-    const readPlacement = async () =>
-      (
-        await s.admin.query<{
-          slug: string;
-          parent_page_id: string | null;
-          version_slug: string;
-          version_parent_page_id: string | null;
-          version_title: string;
-        }>(
-          `select p.slug,
-                  p.parent_page_id,
-                  v.version_slug,
-                  v.version_parent_page_id,
-                  v.version_title
-             from cms.pages p join cms._pages_v v on v.parent_id=p.id and v.latest
-            where p.id=$1`,
-          [child.id],
-        )
-      ).rows[0];
-
     await s.admin.query("begin");
     const firstState = { done: false };
     let firstSave: Promise<unknown> | null = null;
@@ -561,7 +561,7 @@ describe.skipIf(!ADMIN_URL)("Page placement in the newest draft", () => {
     }
 
     await firstSave;
-    await expect(readPlacement()).resolves.toEqual({
+    await expect(readPlacement(child.id)).resolves.toEqual({
       slug: "moved",
       parent_page_id: parent.id,
       version_slug: "moved",
@@ -608,7 +608,7 @@ describe.skipIf(!ADMIN_URL)("Page placement in the newest draft", () => {
     }
 
     await expect(secondSave).resolves.toMatchObject({ ok: false, status: 409 });
-    await expect(readPlacement()).resolves.toEqual({
+    await expect(readPlacement(child.id)).resolves.toEqual({
       slug: "moved-again",
       parent_page_id: null,
       version_slug: "moved-again",
@@ -616,6 +616,80 @@ describe.skipIf(!ADMIN_URL)("Page placement in the newest draft", () => {
       version_title: "New words",
     });
   }, 30_000);
+
+  it.each([
+    {
+      name: "refuses a rename after an unseen move",
+      data: () => ({ title: "Late", slug: "renamed" }),
+      elsewhere: (parent: string) => ({ slug: "leaf", parent }),
+      accepted: false,
+    },
+    {
+      name: "refuses a move after an unseen rename",
+      data: (parent: string) => ({ title: "Late", parentPage: parent }),
+      elsewhere: () => ({ slug: "changed", parent: null }),
+      accepted: false,
+    },
+    {
+      name: "keeps an address and parent both stated",
+      data: () => ({ title: "Late", slug: "renamed", parentPage: null }),
+      elsewhere: (parent: string) => ({ slug: "leaf", parent }),
+      accepted: true,
+    },
+  ])(
+    "$name",
+    async ({ data, elsewhere, accepted }) => {
+      const { id } = await s.site(tenant);
+      const parent = await s.page(tenant, id, { slug: "root" });
+      const child = await s.page(tenant, id, { slug: "leaf", title: "Start" });
+      const moved = elsewhere(parent.id);
+      const state = { done: false };
+      let late: ReturnType<typeof s.settle> | null = null;
+
+      await s.admin.query("begin");
+
+      try {
+        await s.admin.query(
+          "select pg_advisory_xact_lock(hashtextextended('page_tree:'||$1,0))",
+          [id],
+        );
+
+        late = s.settle(save(child.id, data(parent.id))).finally(() => {
+          state.done = true;
+        });
+
+        await expect(waitUntilBlocked(state)).resolves.toBe(true);
+
+        await s.admin.query(
+          `update cms._pages_v
+            set version_slug=$2,
+                version_parent_page_id=$3,
+                version_updated_at=now() + interval '1 second'
+          where parent_id=$1 and latest`,
+          [child.id, moved.slug, moved.parent],
+        );
+        await s.admin.query("commit");
+      } catch (error) {
+        await s.admin.query("rollback");
+        throw error;
+      }
+
+      await expect(late).resolves.toMatchObject(
+        accepted ? { ok: true } : { ok: false, status: 409 },
+      );
+
+      const kept = accepted ? { slug: "renamed", parent: null } : moved;
+
+      await expect(readPlacement(child.id)).resolves.toEqual({
+        slug: kept.slug,
+        parent_page_id: kept.parent,
+        version_slug: kept.slug,
+        version_parent_page_id: kept.parent,
+        version_title: accepted ? "Late" : "Start",
+      });
+    },
+    30_000,
+  );
 
   it("names the edited field when a page with children changes role", async () => {
     const { id } = await s.site(tenant);
