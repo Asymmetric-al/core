@@ -181,7 +181,13 @@ function ReversalActions({
   return (
     <>
       {tells ? (
-        <Problem ref={message} error={error} otherwise={changeProblem(error)} />
+        <div className="max-w-2xl empty:hidden">
+          <Problem
+            ref={message}
+            error={error}
+            otherwise={changeProblem(error)}
+          />
+        </div>
       ) : null}
       {offers.prepare && revision !== null ? (
         <div className="flex flex-col items-start gap-2">
@@ -230,10 +236,12 @@ function Prepared({
         <p className="text-sm">{pageExpires(expires)}</p>
       )}
       {hasNothingToReverse(counts) ? (
-        <Notice
-          title={REVERSAL_WORDS.nothing}
-          nextStep={REVERSAL_WORDS.correctPeople}
-        />
+        <div className="max-w-2xl">
+          <Notice
+            title={REVERSAL_WORDS.nothing}
+            nextStep={REVERSAL_WORDS.correctPeople}
+          />
+        </div>
       ) : null}
       <div className="grid gap-6 lg:grid-cols-3">
         {counts.groups.map((group) => (
@@ -316,7 +324,9 @@ function ReversalSection(props: ShownProps) {
         {REVERSAL_WORDS.title}
       </h3>
       {problem === null ? null : (
-        <Notice title={problem.happened} nextStep={problem.nextStep} />
+        <div className="max-w-2xl">
+          <Notice title={problem.happened} nextStep={problem.nextStep} />
+        </div>
       )}
       {state === "preparing" ? (
         <p className="text-sm">

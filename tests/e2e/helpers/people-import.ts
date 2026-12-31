@@ -44,6 +44,9 @@ import {
   GET as readValues,
   PATCH as chooseValue,
 } from "../../../apps/admin/app/api/admin/data-tools/imports/[importId]/values/route";
+import { GET as readReversalItems } from "../../../apps/admin/app/api/admin/data-tools/imports/[importId]/reversal/items/route";
+import { POST as prepareReversal } from "../../../apps/admin/app/api/admin/data-tools/imports/[importId]/reversal/prepare/route";
+import { GET as readReversal } from "../../../apps/admin/app/api/admin/data-tools/imports/[importId]/reversal/route";
 import { GET as readRows } from "../../../apps/admin/app/api/admin/data-tools/imports/[importId]/rows/route";
 import { POST as decideRows } from "../../../apps/admin/app/api/admin/data-tools/imports/[importId]/decisions/route";
 import { POST as checkRows } from "../../../apps/admin/app/api/admin/data-tools/imports/[importId]/plan/route";
@@ -63,6 +66,7 @@ import {
   savedAnswer,
 } from "../../../packages/api/src/admin/imports-migration/import-answers";
 import { runWithImportPorts } from "../../../packages/api/src/admin/imports-migration/import-bindings";
+import type { ImportHandlerPorts } from "../../../packages/api/src/admin/imports-migration/import-handlers";
 import { createImportPlanJob } from "../../../packages/api/src/admin/imports-migration/import-plan-job";
 import type { PersonRefusal } from "../../../packages/api/src/admin/imports-migration/import-owners";
 import {
@@ -140,6 +144,9 @@ const ROUTES = {
   "POST discard": discardImport,
   "POST name": renameImport,
   "GET outcomes": readOutcomes,
+  "GET reversal": readReversal,
+  "GET reversal/items": readReversalItems,
+  "POST reversal/prepare": prepareReversal,
   "GET held-rows": listHeldRows,
   "POST held-rows": leaveOutHeldRow,
 } satisfies Readonly<Record<string, Route>>;
@@ -182,6 +189,9 @@ const routeName = z.enum([
   "POST discard",
   "POST name",
   "GET outcomes",
+  "GET reversal",
+  "GET reversal/items",
+  "POST reversal/prepare",
   "GET held-rows",
   "POST held-rows",
 ]);
@@ -423,11 +433,16 @@ export async function serveImports(
     dispatch: box.dispatcher,
   };
 
+  let reversal: Partial<ImportHandlerPorts> = {};
+
   const downloadAudits: unknown[] = [];
 
   const askRoute = async (route: Route, request: NextRequest) => {
     const run = () =>
-      runWithImportPorts(ports, async () => await route(request));
+      runWithImportPorts(
+        { ...ports, ...reversal },
+        async () => await route(request),
+      );
 
     if (route !== downloadRows && route !== downloadResults) {
       return await run();
@@ -689,6 +704,13 @@ export async function serveImports(
       );
     },
     seedList: listed.seed,
+    connectReversal: ({ people, openReversal, routes }: typeof reversal) => {
+      reversal = {
+        ...(people && { people }),
+        ...(openReversal && { openReversal }),
+        ...(routes && { routes }),
+      };
+    },
     rightsUnavailable: async () => {
       await showAs({ module: "unavailable" });
     },

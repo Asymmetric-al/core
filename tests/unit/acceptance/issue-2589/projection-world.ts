@@ -147,11 +147,19 @@ const askedSchema = z.object({
 export function projectionWorld({
   hasPeople = true,
   routes = WORKING_ROUTES,
-}: { hasPeople?: boolean; routes?: FamilyRoutes } = {}) {
+  importId = randomUUID(),
+  tenantId: givenTenant,
+  deadline = DEADLINE,
+}: {
+  hasPeople?: boolean;
+  routes?: FamilyRoutes;
+  importId?: string;
+  tenantId?: string;
+  deadline?: string;
+} = {}) {
   const work = memoryWorld();
-  const { A: tenantId } = work;
+  const tenantId = givenTenant ?? work.A;
   const personId = identifier(randomUUID());
-  const importId = randomUUID();
   const reversalId = randomUUID();
   const assignment = { assignmentId: randomUUID(), userId: randomUUID() };
   const permissions = dataToolsModule({ ownerGroups: {}, now: NOW });
@@ -221,6 +229,29 @@ export function projectionWorld({
 
       case "read_reversal_items": {
         return itemsAsked(args);
+      }
+
+      case "prepare_import_reversal": {
+        state.attempt = {
+          import_id: importId,
+          reversal_id: reversalId,
+          state: "preparing",
+          version: 1,
+          deadline,
+          expires_at: null,
+          abandon_code: null,
+          closed: null,
+          counts: null,
+          steps: [],
+        };
+
+        return {
+          outcome: "preparing",
+          tenant_id: tenantId,
+          reversal_id: reversalId,
+          version: 1,
+          request_id: randomUUID(),
+        };
       }
 
       case "read_data_import": {
@@ -335,6 +366,7 @@ export function projectionWorld({
 
   return {
     ...doubles,
+    ports,
     tenantId,
     personId,
     importId,
@@ -365,7 +397,7 @@ export function projectionWorld({
         reversal_id: reversalId,
         state: "prepared",
         version,
-        deadline: DEADLINE,
+        deadline,
         expires_at: "2027-03-05T09:00:00.000000Z",
         abandon_code: null,
         closed: null,
