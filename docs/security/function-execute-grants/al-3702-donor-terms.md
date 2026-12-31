@@ -9,7 +9,7 @@
 | `tenant_guard.read_accounting_donor_terms(uuid, uuid)`  | DEFINER  | `tenant_guard` (owner), `authenticated` |
 | `public.read_accounting_donor_terms(uuid, uuid)`        | INVOKER  | `postgres` (owner), `authenticated`     |
 
-Migration `20270357352690_al3702_donor_terms.sql` adds two guarded human commands with their `public` wrappers. `read_accounting_donor_terms` needs `accounting.view` and writes nothing. `decide_accounting_donor_terms` needs `accounting.confirm_policy` and a fresh staff proof, as confirming the accounting policy does, and appends one decision and one audit row, or nothing. Its signature is in `al-3702-restrictions.md`, whose migration `20270357366801` made it again with how the restriction ends. The audit row holds ids, the digest of the words and the three answers, never the words, the reason or an amount.
+Migration `20270357352690_al3702_donor_terms.sql` adds two guarded human commands with their `public` wrappers. `read_accounting_donor_terms` needs `accounting.view` and writes nothing. `decide_accounting_donor_terms` needs `accounting.confirm_policy` and a fresh staff proof, as confirming the accounting policy does, and appends one decision and one audit row, or nothing. Its signature is in `al-3702-restrictions.md`, whose migration `20270357366805` made it again with how the restriction ends. The audit row holds ids, the digest of the words and the three answers, never the words, the reason or an amount.
 
 `private.accounting_terms_decisions` is never changed or removed: triggers that stay on in replica mode refuse it for every role. No request role reads it, the service role included. It keeps no copy of the donor's words, only their digest and the id of one posted line that carries them.
 

@@ -11,9 +11,9 @@ import {
 import { filesFrom, undoing } from "./books-files";
 import { sqlOf } from "./posted-gifts-harness";
 
-const RESTRICTIONS = "20270357366801_al3702_restrictions.sql";
+const RESTRICTIONS = "20270357366805_al3702_restrictions.sql";
 
-const OPENING = "20270357366802_al3702_opening_ends_by_date.sql";
+const OPENING = "20270357366806_al3702_opening_ends_by_date.sql";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires the migrated database", () =>
   expect(ADMIN_URL).toBeTruthy(),
@@ -60,7 +60,7 @@ describe.skipIf(!ADMIN_URL)(
           db.query(sqlOf(`rollback_${RESTRICTIONS}`)),
         ).rejects.toMatchObject({
           code: "55000",
-          message: "al3702: roll back 20270357366802 first",
+          message: "al3702: roll back 20270357366806 first",
         });
         await db.query("ROLLBACK TO SAVEPOINT early");
 
