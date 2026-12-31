@@ -386,6 +386,7 @@ export function describeBound(
                     personId: idOf("Ana"),
                     requested: 0,
                     did: [],
+                    effects: [],
                   }
                 : undefined;
           }

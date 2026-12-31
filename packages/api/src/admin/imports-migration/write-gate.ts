@@ -4,6 +4,8 @@ import { detailOf } from "./column-use";
 import type { AccessSubject } from "./data-tools-access";
 import { lockedAmong } from "./field-rights";
 import type { FieldRights } from "./field-rights";
+import { effectsFit, effectsSchema } from "./import-effects";
+import type { Written } from "./import-effects";
 import type { ImportChunkRows } from "./import-job-records";
 import { FIELD_RESULTS, PERSON_REFUSALS } from "./import-owners";
 import type {
@@ -15,8 +17,6 @@ import type {
 import { fieldClearedBy, personChanges } from "./row-writes";
 
 export type GateOwners = FieldRights & Pick<ImportOwners, "writesOf">;
-
-export type Written = Extract<FoundWrite, { outcome: "written" }>;
 
 export type KnownWrites = ReadonlyMap<string, Written>;
 
@@ -48,6 +48,7 @@ export const foundWrites: z.ZodType<readonly FoundWrite[]> = z.array(
       fieldKeys: z.array(z.string()).optional(),
       bindingSaved: z.boolean().optional(),
       did: z.array(z.enum([...FIELD_RESULTS, ...PERSON_REFUSALS])),
+      effects: effectsSchema,
     }),
     z.object({ outcome: z.literal("not_written") }),
     z.object({ outcome: z.literal("unknown") }),
@@ -59,7 +60,7 @@ interface RequestedFields {
   readonly replacements: readonly PersonValue[];
 }
 
-interface ReviewedReplacements extends RequestedFields {
+export interface ReviewedReplacements extends RequestedFields {
   readonly identity: string;
   readonly withdrawn: ReadonlyMap<string, boolean>;
 }
@@ -185,6 +186,10 @@ export function receiptFits(
   identity: string,
   reviewed?: ReviewedReplacements,
 ): boolean {
+  if (!effectsFit(identity, written)) {
+    return false;
+  }
+
   const { did, fieldKeys } = written;
   const cleared = fieldClearedBy(identity);
 

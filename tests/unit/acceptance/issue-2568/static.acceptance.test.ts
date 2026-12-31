@@ -73,6 +73,7 @@ const declaredNames = () =>
 describe("#2568 what an import can say to the owner of People", () => {
   it("is asked in one place for each port", () => {
     for (const port of [
+      "addPerson",
       "fillInPerson",
       "replacePersonFields",
       "restrictPerson",
@@ -81,8 +82,6 @@ describe("#2568 what an import can say to the owner of People", () => {
     ]) {
       expect(callersOf(port), port).toEqual([`${DOMAIN}row-writer.ts`]);
     }
-
-    expect(callersOf("addPerson")).toEqual([`${DOMAIN}people-import-job.ts`]);
   });
 
   it("names no command that takes away, replaces, consents or lifts", () => {

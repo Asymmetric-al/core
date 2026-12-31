@@ -17,6 +17,8 @@ import {
   strippedRow,
 } from "../issue-2560/memory-rights";
 import type { StoredHold, StoredReview } from "./harness";
+import { capturedIn } from "./memory-effects";
+import type { Captured } from "./memory-effects";
 import { columnUse, householdRows, visible } from "./memory-plan";
 import type { Plan, StagedRow } from "./memory-plan";
 import type { Stored } from "./memory-world";
@@ -357,6 +359,7 @@ const resultSchema = z.strictObject({
   changed: z.boolean(),
   saved_with_kept: z.boolean().optional(),
   left_out_fields: z.tuple([z.literal("email")]).optional(),
+  effects: z.json().optional(),
 });
 
 function lineFor(
@@ -364,7 +367,7 @@ function lineFor(
   hold: MemoryHold,
   request: Receipt,
   result: Json | undefined,
-): MemoryReview | null {
+): { readonly line: MemoryReview; readonly captured: Captured } | null {
   const parsed = resultSchema.safeParse(result).data;
 
   if (
@@ -408,7 +411,7 @@ function lineFor(
     return null;
   }
 
-  return {
+  const line = {
     decision: "bring_in",
     outcome,
     reason_code: reason,
@@ -423,6 +426,27 @@ function lineFor(
     actor_id: request.actor,
     reviewed_at: new Date().toISOString(),
   };
+
+  const captured = capturedIn(
+    {
+      ...line,
+      record_id: hold.record_id,
+      changes: hold.review.changes,
+      effects: parsed.effects,
+    },
+    "held_review",
+    request.actor,
+  );
+
+  return (
+    captured && {
+      line,
+      captured: {
+        ...captured,
+        captured_effects: captured.captured_effects ?? (writes ? null : 0),
+      },
+    }
+  );
 }
 
 function recordLine(stored: Stored, hold: MemoryHold, line: MemoryReview) {
@@ -999,23 +1023,23 @@ export function memoryReviews(store: ReviewStore) {
 
     const code = refusal ?? refusals.nullable().parse(args.p_code);
 
-    const line = code
+    const settled = code
       ? undefined
       : lineFor(stored, hold, request, args.p_result);
 
-    if (!code && !line) {
+    if (!code && !settled) {
       return bad;
     }
 
     const affected = code && releaseAll.has(code) ? rows : [hold];
     const released = code ? affected : [];
-    const more = rows.length > (line ? 1 : released.length);
+    const more = rows.length > (settled ? 1 : released.length);
 
     const completion = await workflows.rpc("complete_workflow_chunk", {
       p_expected_tenant_id: tenant,
       p_dispatch_request_id: dispatch.id,
       p_fencing_token: args.p_fencing_token,
-      p_result: { reviewed: line ? 1 : 0, released: released.length },
+      p_result: { reviewed: settled ? 1 : 0, released: released.length },
       p_has_next: more,
     });
 
@@ -1023,8 +1047,9 @@ export function memoryReviews(store: ReviewStore) {
       return completion;
     }
 
-    if (line) {
-      recordLine(stored, hold, line);
+    if (settled) {
+      recordLine(stored, hold, settled.line);
+      stored.captured.push(settled.captured);
     } else if (code) {
       release(stored, released, code);
     }

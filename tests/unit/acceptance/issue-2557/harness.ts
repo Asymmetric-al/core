@@ -20,6 +20,7 @@ import type {
   ImportOwners,
   MatchAnswer,
   PersonAnswer,
+  PersonEffect,
   PersonFound,
   PersonToFind,
   PersonToMatch,
@@ -108,6 +109,37 @@ export interface StoredOutcome {
   readonly added_record_id: string | null;
   readonly changed_record_id: string | null;
   readonly left_out_fields: readonly string[] | null;
+}
+
+export interface StoredCount {
+  readonly row_number: number;
+  readonly captured_effects: number | null;
+}
+
+export interface StoredEffect {
+  readonly row_number: number;
+  readonly ordinal: number;
+  readonly part: string;
+  readonly kind: string;
+  readonly stays: boolean;
+  readonly person_id: string;
+  readonly write_id: string | null;
+  readonly field_key: string | null;
+  readonly item_id: string | null;
+  readonly parent_id: string | null;
+  readonly written_in: string;
+  readonly written_by: string;
+  readonly before: {
+    readonly state: string;
+    readonly type: string | null;
+    readonly value: string | null;
+    readonly write_id: string | null;
+  } | null;
+}
+
+export interface StoredCapture {
+  readonly counts: readonly StoredCount[];
+  readonly effects: readonly StoredEffect[];
 }
 
 export interface StoredHold {
@@ -209,6 +241,8 @@ export interface World extends SwitchWorld {
   readonly receiving: (part: FilePart) => Promise<boolean>;
   readonly needsOf: (importId: string) => Promise<readonly DataToolsKey[]>;
   readonly outcomes: (importId: string) => Promise<readonly StoredOutcome[]>;
+  readonly captured: (importId: string) => Promise<StoredCapture>;
+  readonly failEffects: (fails: boolean) => Promise<void>;
   readonly personOf: (tenantId: string) => string;
   readonly assignmentOf: (tenantId: string) => ReviewCaller["assignment"];
   readonly addColleague: (
@@ -298,6 +332,7 @@ export function ownerDoubles(
   const people = new Map<string, string>();
   const cameFrom = new Map<string, ImportedPerson>();
   const addedWithout = new Map<string, readonly string[]>();
+  const addedWith = new Map<string, readonly PersonEffect[]>();
   const broken: boolean[] = [];
   const unrestricted: boolean[] = [];
   const erased = new Set<string>();
@@ -312,16 +347,20 @@ export function ownerDoubles(
 
   const answers: OwnerAnswers = {};
 
-  const crm = createPeopleOwner(bound, ({ field, actingPerson }) => {
-    const current = fields.find(({ key }) => key === field);
+  const crm = createPeopleOwner(
+    bound,
+    ({ field, actingPerson }) => {
+      const current = fields.find(({ key }) => key === field);
 
-    return (
-      current !== undefined &&
-      !current.required &&
-      canReplace(current) &&
-      (answers.mayEdit?.(field, actingPerson.personId) ?? true)
-    );
-  });
+      return (
+        current !== undefined &&
+        !current.required &&
+        canReplace(current) &&
+        (answers.mayEdit?.(field, actingPerson.personId) ?? true)
+      );
+    },
+    (field) => fields.find(({ key }) => key === field)?.kind,
+  );
 
   crm.hooks.isProtected = (id, viewer) =>
     !cameFrom.has(id) &&
@@ -405,6 +444,7 @@ export function ownerDoubles(
       outcome: "added",
       personId,
       ...(leftOut !== undefined && { leftOut }),
+      effects: addedWith.get(personId) ?? [],
     };
   };
 
@@ -484,7 +524,7 @@ export function ownerDoubles(
 
     people.set(known, personId);
     cameFrom.set(personId, person);
-    crm.add(personId, person);
+    addedWith.set(personId, crm.add(personId, person));
 
     if ((!shared && holders.length > 0) || shared?.keeps === false) {
       addedWithout.set(personId, ["email"]);
@@ -643,6 +683,7 @@ export function ownerDoubles(
                 leftOut: addedWithout.get(added),
                 requested: 1,
                 did: ["added"],
+                effects: addedWith.get(added) ?? [],
               })
         );
       });

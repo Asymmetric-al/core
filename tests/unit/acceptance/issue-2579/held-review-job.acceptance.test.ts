@@ -181,6 +181,7 @@ describe("#2579 the held review job", () => {
           changed: false,
           added_record_id: null,
           reason_code: null,
+          effects: [],
           ...(outcome === "kept" && { saved_with_kept: false }),
         },
       ]);

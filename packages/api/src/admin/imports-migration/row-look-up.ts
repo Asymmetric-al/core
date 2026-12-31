@@ -1,14 +1,7 @@
 import type { AccessSubject } from "./data-tools-access";
 import type { ImportChunkRows, RowOutcome } from "./import-job-records";
 import type { FoundWrite, ImportOwners } from "./import-owners";
-import {
-  createProgress,
-  didAll,
-  isWritten,
-  isResult,
-  matchedOutcome,
-  reasonOf,
-} from "./row-writer";
+import { createProgress, matchedOutcome, reasonOf } from "./row-writer";
 import {
   fieldsToClear,
   needsFillIn,
@@ -181,7 +174,7 @@ function partsOf(
 const savedEffect = ({ part, found }: Known) =>
   found.outcome === "written" &&
   ((part.checksBinding === true && found.bindingSaved === true) ||
-    found.did.some((did) => isResult(did) && isWritten(did)));
+    found.effects.length > 0);
 
 const uncertain = ({ part, found }: Known) =>
   found.outcome === "unknown" ||
@@ -195,9 +188,11 @@ const isWhole = ({ part, found }: Known) =>
 
 function foundOutcome(
   { ordinal, planned }: ChunkRow,
+  personId: string | undefined,
   known: readonly Known[],
 ): RowOutcome | undefined {
   if (
+    personId === undefined ||
     known.some(
       ({ part, found }) => part.isNeeded && found.outcome !== "written",
     )
@@ -205,7 +200,7 @@ function foundOutcome(
     return undefined;
   }
 
-  const progress = createProgress();
+  const progress = createProgress(personId);
 
   for (const { part, found } of known) {
     if (found.outcome === "written") {
@@ -213,7 +208,7 @@ function foundOutcome(
         progress.savedBinding();
       }
 
-      didAll(progress, found.did);
+      progress.found(part.identity, found);
     }
   }
 
@@ -223,11 +218,12 @@ function foundOutcome(
     return person?.outcome === "written"
       ? {
           row: ordinal,
-          addedRecordId: person.personId,
+          addedRecordId: personId,
           leftOut: person.leftOut,
           reasonCode: known.every(isWhole)
             ? reasonOf(progress)
             : "row_unfinished",
+          effects: progress.now().effects,
         }
       : undefined;
   }
@@ -331,7 +327,7 @@ export async function lookUpRows(
       continue;
     }
 
-    const outcome = foundOutcome(row, known);
+    const outcome = foundOutcome(row, person, known);
 
     if (outcome === undefined) {
       partRows += 1;

@@ -345,6 +345,39 @@ const auditSchema = z.array(
   }),
 );
 
+const captureSchema = z.object({
+  counts: z.array(
+    z.object({
+      row_number: z.number(),
+      captured_effects: z.number().nullable(),
+    }),
+  ),
+  effects: z.array(
+    z.object({
+      row_number: z.number(),
+      ordinal: z.number(),
+      part: z.string(),
+      kind: z.string(),
+      stays: z.boolean(),
+      person_id: z.guid(),
+      write_id: z.guid().nullable(),
+      field_key: z.string().nullable(),
+      item_id: z.guid().nullable(),
+      parent_id: z.guid().nullable(),
+      written_in: z.string(),
+      written_by: z.guid(),
+      before: z
+        .object({
+          state: z.string(),
+          type: z.string().nullable(),
+          value: z.string().nullable(),
+          write_id: z.guid().nullable(),
+        })
+        .nullable(),
+    }),
+  ),
+});
+
 const outcomesSchema = z.array(
   z.object({
     row_number: z.number(),
@@ -558,6 +591,43 @@ export async function realWorld(
       );
 
       return outcomesSchema.parse(rows);
+    },
+    captured: async (importId) => {
+      const { rows: counts } = await db.query(
+        `select row_number, captured_effects
+           from public.imports_migration_row_outcomes where import_id = $1
+         union all
+         select row_number, captured_effects
+           from public.imports_migration_held_reviews where import_id = $1
+          order by row_number`,
+        [importId],
+      );
+
+      const { rows: effects } = await db.query(
+        `select e.row_number, e.ordinal, e.part, e.kind, e.stays, e.person_id, e.write_id, e.field_key,
+                e.item_id, e.parent_id, e.written_in, e.written_by,
+                case when v.before_state is not null then jsonb_build_object(
+                  'state', v.before_state, 'type', v.value_type, 'value', v.before_value,
+                  'write_id', v.before_write_id) end as before
+           from public.imports_migration_import_effects e
+           left join public.imports_migration_reversal_prior_values v
+                using (tenant_id, environment, import_id, row_number, ordinal)
+          where e.import_id = $1 order by e.write_order`,
+        [importId],
+      );
+
+      return captureSchema.parse({ counts, effects });
+    },
+    failEffects: async (fails) => {
+      await db.query(
+        fails
+          ? `create function pg_temp.refuse_effects() returns trigger language plpgsql
+               as $$ begin raise exception 'effects'; end $$;
+             create trigger refuse_effects before insert on public.imports_migration_import_effects
+               for each statement execute function pg_temp.refuse_effects()`
+          : `drop trigger refuse_effects on public.imports_migration_import_effects;
+             drop function pg_temp.refuse_effects()`,
+      );
     },
     activity: async (importId) => {
       const { rows } = await db.query(

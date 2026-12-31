@@ -1,5 +1,8 @@
+import { randomUUID } from "node:crypto";
+
 import type {
   AdditionAnswer,
+  Before,
   BoundWrite,
   ClearAnswer,
   FieldToClear,
@@ -11,7 +14,9 @@ import type {
   ImportOwners,
   ImportWrite,
   OptInEvidence,
+  PeopleFieldKind,
   PersonAddition,
+  PersonEffect,
   PersonFilledIn,
   PersonRestricted,
   PersonValue,
@@ -44,6 +49,14 @@ interface Person {
   readonly households: Set<string>;
   readonly evidence: PersonValue[];
   readonly staffChangedIn: Map<string, number>;
+  readonly marks: Map<string, string>;
+}
+
+interface Writing {
+  readonly id: string;
+  readonly revision: string;
+  readonly write: string;
+  readonly effects: PersonEffect[];
 }
 
 export type Asked =
@@ -83,6 +96,18 @@ const setMain = ({ details }: Person, field: string) => {
 };
 
 const versionOf = (revision: string) => Number(revision.replace("r", ""));
+
+const markOf = (marks: Map<string, string>, key: string) => {
+  const known = marks.get(key) ?? randomUUID();
+  marks.set(key, known);
+
+  return known;
+};
+
+const itemOf = (
+  marks: Map<string, string>,
+  { field, values }: Pick<Detail, "field" | "values">,
+) => markOf(marks, `item/${JSON.stringify([field, values])}`);
 
 const CHANGED = {
   outcome: "refused",
@@ -162,7 +187,10 @@ async function bindsTo(
 export function createPeopleOwner(
   bound: BindingPorts | undefined,
   mayClear: (request: FieldToClear) => boolean,
+  kindOf: (field: string) => PeopleFieldKind | undefined,
+  places: ReadonlyMap<string, string> = new Map(),
 ) {
+  const known = new Map(places);
   const people = new Map<string, Person>();
   const asked: Asked[] = [];
   const outbox: string[] = [];
@@ -180,10 +208,10 @@ export function createPeopleOwner(
   const hooks: Hooks = {};
 
   const personOf = (id: string): Person => {
-    const known = people.get(id);
+    const earlier = people.get(id);
 
-    if (known !== undefined) {
-      return known;
+    if (earlier !== undefined) {
+      return earlier;
     }
 
     const person: Person = {
@@ -194,6 +222,7 @@ export function createPeopleOwner(
       households: new Set(),
       evidence: [],
       staffChangedIn: new Map(),
+      marks: new Map(),
     };
 
     people.set(id, person);
@@ -207,12 +236,129 @@ export function createPeopleOwner(
     }
   };
 
-  const addOne = (
-    id: string,
-    revision: string,
-    addition: PersonAddition,
-  ): Did => {
+  const valueOf = ({ fields, marks }: Person, field: string): Before => {
+    const now = fields.get(field);
+
+    if (now === undefined) {
+      return { state: "absent" };
+    }
+
+    const write = markOf(marks, `field/${field}`);
+
+    if (now.value !== "") {
+      return {
+        state: "value",
+        type: kindOf(field) ?? "text",
+        value: now.value,
+        write,
+      };
+    }
+
+    return { state: field.startsWith("custom") ? "empty" : "null", write };
+  };
+
+  const tagsOf = ({ details, marks }: Person): Before => {
+    const tags = details
+      .filter(({ field }) => kindOf(field) === "tag")
+      .flatMap(({ values }) => values.map((tag) => markOf(known, `tag/${tag}`)))
+      .toSorted();
+
+    if (tags.length > 0) {
+      return {
+        state: "value",
+        type: "tag_set",
+        value: JSON.stringify(tags),
+        write: markOf(marks, "tags"),
+      };
+    }
+
+    const write = marks.get("tags");
+
+    return write === undefined
+      ? { state: "absent" }
+      : { state: "empty", write };
+  };
+
+  const setField = (
+    { id, write, effects }: Writing,
+    kind: "field_cleared" | "field_filled" | "field_replaced",
+    field: string,
+    value: string,
+  ) => {
     const person = personOf(id);
+    const before = valueOf(person, field);
+    effects.push({ kind, personId: id, write, field, before });
+    person.fields.set(field, { value, changedIn: person.version + 1 });
+    person.marks.set(`field/${field}`, write);
+  };
+
+  const share = (
+    { id, write, effects }: Writing,
+    field: string,
+    address: string,
+  ): Did => {
+    const { marks } = personOf(id);
+
+    if (marks.has(`shares/${address}`)) {
+      return "already_there";
+    }
+
+    marks.set(`shares/${address}`, write);
+    effects.push({ kind: "mailbox_shared", personId: id, write, field });
+
+    return "shares_address";
+  };
+
+  const joinHousehold = ({
+    personId,
+    household,
+    actingPerson: { tenantId },
+  }: HouseholdMember) => {
+    const write = randomUUID();
+    const { secondPerson } = household;
+
+    const place = `home/${tenantId}/${
+      "sourceId" in household ? household.sourceId : personId
+    }`;
+
+    const isNew = !known.has(place);
+    const home = markOf(known, place);
+    const second = secondPerson === undefined ? [] : [randomUUID()];
+
+    for (const id of second) {
+      personOf(id);
+    }
+
+    return [
+      ...second.map((id): PersonEffect => ({
+        kind: "person_created",
+        personId: id,
+        write,
+      })),
+      ...(isNew
+        ? [
+            {
+              kind: "household_created",
+              personId,
+              write,
+              itemId: home,
+            } as const,
+          ]
+        : []),
+      ...[personId, ...second].map((id): PersonEffect => ({
+        kind: "household_linked",
+        personId: id,
+        write,
+        itemId: randomUUID(),
+        parentId: home,
+      })),
+    ];
+  };
+
+  const addOne = (writing: Writing, addition: PersonAddition): Did => {
+    const { id, revision, write, effects } = writing;
+    const person = personOf(id);
+    const { marks } = person;
 
     const staffChanged = (what: string) =>
       (person.staffChangedIn.get(what) ?? 0) > versionOf(revision);
@@ -235,10 +381,7 @@ export function createPeopleOwner(
           return "kept";
         }
 
-        person.fields.set(addition.field, {
-          value: addition.value.value,
-          changedIn: person.version + 1,
-        });
+        setField(writing, "field_filled", addition.field, addition.value.value);
 
         return "added";
       }
@@ -255,18 +398,45 @@ export function createPeopleOwner(
           return "already_there";
         }
 
-        const isPrimary =
-          addition.primary && !staffChanged(`main/${addition.field}`);
+        const { field } = addition;
+        const isPrimary = addition.primary && !staffChanged(`main/${field}`);
+        const itemId = itemOf(marks, { field, values: [value] });
+
+        effects.push({
+          kind: "contact_added",
+          personId: id,
+          write,
+          field,
+          itemId,
+        });
 
         if (isPrimary) {
-          setMain(person, addition.field);
+          const main = person.details.find(
+            (detail) => detail.field === field && detail.isPrimary === true,
+          );
+
+          effects.push({
+            kind: "contact_made_main",
+            personId: id,
+            write,
+            field,
+            itemId,
+            before:
+              main === undefined
+                ? { state: "absent" }
+                : {
+                    state: "value",
+                    type: "detail",
+                    value: itemOf(marks, main),
+                    write: markOf(marks, `main/${field}`),
+                  },
+          });
+
+          setMain(person, field);
+          marks.set(`main/${field}`, write);
         }
 
-        person.details.push({
-          field: addition.field,
-          values: [value],
-          isPrimary,
-        });
+        person.details.push({ field, values: [value], isPrimary });
 
         return addition.primary && !isPrimary ? "added_not_main" : "added";
       }
@@ -280,11 +450,36 @@ export function createPeopleOwner(
         }
 
         const staysCurrent = staffChanged(`current/${field}`);
+        const address = itemOf(marks, { field, values });
+
+        effects.push({
+          kind: "address_added",
+          personId: id,
+          write,
+          field,
+          itemId: address,
+        });
 
         if (endsOn !== undefined && !staysCurrent) {
           for (const [index, detail] of person.details.entries()) {
             if (detail.field === field && detail.endsOn === undefined) {
+              const itemId = itemOf(marks, detail);
+
+              effects.push({
+                kind: "address_ended",
+                personId: id,
+                write,
+                field,
+                itemId,
+                parentId: address,
+                before: {
+                  state: "null",
+                  write: markOf(marks, `end/${itemId}`),
+                },
+              });
+
               person.details[index] = { ...detail, endsOn };
+              marks.set(`end/${itemId}`, write);
             }
           }
         }
@@ -298,14 +493,35 @@ export function createPeopleOwner(
 
       case "list":
       case "tag": {
-        if (has(addition.field, [addition.value.value])) {
+        const { field } = addition;
+        const { value } = addition.value;
+
+        if (has(field, [value])) {
           return "already_there";
         }
 
-        person.details.push({
-          field: addition.field,
-          values: [addition.value.value],
-        });
+        if (addition.add === "list") {
+          effects.push({
+            kind: "list_joined",
+            personId: id,
+            write,
+            field,
+            itemId: itemOf(marks, { field, values: [value] }),
+            parentId: markOf(known, `list/${value}`),
+          });
+        } else if (effects.every(({ kind }) => kind !== "tags_changed")) {
+          effects.push({
+            kind: "tags_changed",
+            personId: id,
+            write,
+            field,
+            before: tagsOf(person),
+          });
+
+          marks.set("tags", write);
+        }
+
+        person.details.push({ field, values: [value] });
 
         return "added";
       }
@@ -315,6 +531,29 @@ export function createPeopleOwner(
       }
     }
   };
+
+  const addAll = (
+    writing: Writing,
+    { additions, sharedAddress }: PersonFilledIn,
+  ) =>
+    additions.map((addition) => ({
+      field: addition.field,
+      did:
+        sharedAddress?.keeps === false &&
+        addition.add === "contact" &&
+        addition.field === "email"
+          ? share(writing, addition.field, addition.value.value)
+          : addOne(writing, addition),
+    }));
+
+  const writingTo = ({
+    record: { id, revision },
+  }: PersonFilledIn): Writing => ({
+    id,
+    revision,
+    write: randomUUID(),
+    effects: [],
+  });
 
   let binds: Promise<unknown> = Promise.resolve();
 
@@ -359,12 +598,12 @@ export function createPeopleOwner(
           });
 
     const key = `${actingPerson.tenantId}/${identity}`;
-    const known = answered.get(key);
+    const earlier = answered.get(key);
 
-    if (known !== undefined) {
+    if (earlier !== undefined) {
       hooks.after?.(call);
 
-      return known;
+      return earlier;
     }
 
     hooks.before?.(call);
@@ -416,8 +655,9 @@ export function createPeopleOwner(
         replaced,
         { port: "replacePersonFields", request },
         (bindingSaved) => {
-          const { record, additions, replacements } = request;
+          const { record, replacements } = request;
           const person = personOf(record.id);
+          const writing = writingTo(request);
 
           const fields = replacements.map(({ field, value }) => {
             const now = person.fields.get(field);
@@ -431,19 +671,12 @@ export function createPeopleOwner(
               return { field, did: "kept" as const };
             }
 
-            person.fields.set(field, { value, changedIn: person.version + 1 });
+            setField(writing, "field_replaced", field, value);
 
             return { field, did: "replaced" as const };
           });
 
-          const extra = additions.map((addition) => ({
-            field: addition.field,
-            did:
-              request.sharedAddress?.keeps === false &&
-              addition.field === "email"
-                ? ("shares_address" as const)
-                : addOne(record.id, record.revision, addition),
-          }));
+          const extra = addAll(writing, request);
 
           person.version += 1;
 
@@ -451,6 +684,7 @@ export function createPeopleOwner(
             outcome: "answered",
             bindingSaved,
             fields: [...fields, ...extra],
+            effects: writing.effects,
           };
         },
       ),
@@ -459,20 +693,17 @@ export function createPeopleOwner(
         filledIn,
         { port: "fillInPerson", request },
         (bindingSaved) => {
-          const { record, additions } = request;
+          const writing = writingTo(request);
+          const fields = addAll(writing, request);
 
-          const fields = additions.map((addition) => ({
-            field: addition.field,
-            did:
-              request.sharedAddress?.keeps === false &&
-              addition.field === "email"
-                ? ("shares_address" as const)
-                : addOne(record.id, record.revision, addition),
-          }));
+          personOf(request.record.id).version += 1;
 
-          personOf(record.id).version += 1;
-
-          return { outcome: "answered" as const, bindingSaved, fields };
+          return {
+            outcome: "answered" as const,
+            bindingSaved,
+            fields,
+            effects: writing.effects,
+          };
         },
       );
 
@@ -497,11 +728,18 @@ export function createPeopleOwner(
             return { outcome: "kept" };
           }
 
-          clearedUnder.set(key, already + 1);
-          person.version += 1;
-          person.fields.set(field, { value: "", changedIn: person.version });
+          const effects: PersonEffect[] = [];
 
-          return { outcome: "cleared" };
+          clearedUnder.set(key, already + 1);
+          setField(
+            { id: personId, revision, write: randomUUID(), effects },
+            "field_cleared",
+            field,
+            "",
+          );
+          person.version += 1;
+
+          return { outcome: "cleared", effects };
         },
       ),
     restrictPerson: async (request) =>
@@ -509,9 +747,21 @@ export function createPeopleOwner(
         added,
         { port: "restrictPerson", request },
         () => {
-          personOf(request.personId).restrictions.add(request.restriction);
+          const { personId, restriction } = request;
+          personOf(personId).restrictions.add(restriction);
 
-          return { outcome: "added" as const };
+          return {
+            outcome: "added" as const,
+            effects: [
+              {
+                kind: "restriction_added" as const,
+                personId,
+                write: randomUUID(),
+                field: restriction,
+                itemId: randomUUID(),
+              },
+            ],
+          };
         },
       ),
     addToHousehold: async (request) =>
@@ -537,7 +787,7 @@ export function createPeopleOwner(
 
           households.add(named);
 
-          return { outcome: "added" as const };
+          return { outcome: "added" as const, effects: joinHousehold(request) };
         },
       ),
     keepOptInEvidence: async (request) =>
@@ -545,9 +795,21 @@ export function createPeopleOwner(
         added,
         { port: "keepOptInEvidence", request },
         () => {
-          personOf(request.personId).evidence.push(request.given);
+          const { personId, given } = request;
+          personOf(personId).evidence.push(given);
 
-          return { outcome: "added" as const };
+          return {
+            outcome: "added" as const,
+            effects: [
+              {
+                kind: "evidence_kept" as const,
+                personId,
+                write: randomUUID(),
+                field: given.field,
+                itemId: randomUUID(),
+              },
+            ],
+          };
         },
       ),
   };
@@ -560,6 +822,8 @@ export function createPeopleOwner(
     emails,
     gone,
     hooks,
+    kindOf,
+    known,
     personOf,
     wrote: (key: string): FoundWrite => {
       const recorded = holders.get(key);
@@ -577,6 +841,7 @@ export function createPeopleOwner(
           bindingSaved: filled.bindingSaved,
           fieldKeys: filled.fields.map(({ field }) => field),
           did: filled.fields.map(({ did }) => did),
+          effects: filled.effects,
         };
       }
 
@@ -584,10 +849,17 @@ export function createPeopleOwner(
 
       return did === undefined
         ? { outcome: "unknown" }
-        : { outcome: "written", ...recorded, did: [did] };
+        : {
+            outcome: "written",
+            ...recorded,
+            did: [did],
+            effects:
+              answer !== undefined && "effects" in answer ? answer.effects : [],
+          };
     },
-    add: (id: string, person: ImportedPerson) => {
-      const { fields, restrictions } = personOf(id);
+    add: (id: string, person: ImportedPerson): readonly PersonEffect[] => {
+      const { fields, restrictions, marks } = personOf(id);
+      const write = randomUUID();
       announce("addPerson", person);
 
       for (const restriction of person.restrictions) {
@@ -600,12 +872,25 @@ export function createPeopleOwner(
         }
 
         fields.set(field, { value, changedIn: 1 });
+        marks.set(`field/${field}`, write);
       }
+
+      return [
+        { kind: "person_created", personId: id, write },
+        ...[...new Set(person.restrictions)].map((field): PersonEffect => ({
+          kind: "restriction_added",
+          personId: id,
+          write,
+          field,
+          itemId: randomUUID(),
+        })),
+      ];
     },
     edit: (id: string, field: string, value: string) => {
       const person = personOf(id);
       person.version += 1;
       person.fields.set(field, { value, changedIn: person.version });
+      person.marks.set(`field/${field}`, randomUUID());
     },
     staffSets: (
       id: string,
@@ -626,6 +911,7 @@ export function createPeopleOwner(
 
       person.staffChangedIn.set(`${what}/${field}`, person.version);
       setMain(person, field);
+      person.marks.set(`main/${field}`, randomUUID());
       person.details.push({
         field,
         values: [value],

@@ -32,6 +32,7 @@ import { memoryWorld } from "../issue-2557/memory-world";
 import { idOf, knownPeople } from "../issue-2568/known-people";
 import { importRun } from "../issue-2580/import-run";
 import type { ImportRun } from "../issue-2580/import-run";
+import { personCreated } from "../issue-2586/receipts";
 
 const PERSON = "00000000-0000-4000-8000-000000000011";
 const SESSION = "session-signal";
@@ -209,6 +210,7 @@ describe("#2584 what a note may say while values are hidden", () => {
       outcome: "added",
       personId: idOf("Ben"),
       leftOut: ["email"],
+      effects: [personCreated(idOf("Ben"))],
     });
     const id = await run.imported([{ first_name: "Ben" }]);
 

@@ -4,8 +4,9 @@ import { z } from "zod";
 
 import { columnUseSchema } from "./column-use";
 import type { JobAuthority } from "./acting-person";
+import { storedEffect } from "./import-effects";
 import { DUPLICATE_KINDS, MATCH_REASONS } from "./import-owners";
-import type { DuplicateAnswer, RowReason } from "./import-owners";
+import type { DuplicateAnswer, RowEffect, RowReason } from "./import-owners";
 import { clearsConfirmedSchema, needSchema } from "./import-records";
 import { namespaceOf, namespaceSchema } from "./source-namespaces";
 import { outcomeCode } from "./outcome-codes";
@@ -288,21 +289,25 @@ const lostSchema = z.object({ outcome: z.literal("authority_lost") });
 
 const endedSchema = z.object({ outcome: z.literal("ended") });
 
-export type MatchedResult = { readonly changed: boolean } & (
-  | { readonly matched: "filled_in" | "not_filled_in" }
-  | { readonly matched: "kept"; readonly savedWithKept: boolean }
-);
+interface Captured {
+  readonly effects: readonly RowEffect[];
+}
+
+export type MatchedResult = Captured & { readonly changed: boolean } & (
+    | { readonly matched: "filled_in" | "not_filled_in" }
+    | { readonly matched: "kept"; readonly savedWithKept: boolean }
+  );
 
 export type MatchedOutcome = MatchedResult["matched"];
 
 export type RowOutcome =
-  | {
+  | (Captured & {
       readonly row: number;
       readonly addedRecordId: string;
       readonly leftOut?: readonly string[] | undefined;
       readonly reasonCode?: RowReason | undefined;
-    }
-  | { readonly row: number; readonly reasonCode: RowReason }
+    })
+  | (Captured & { readonly row: number; readonly reasonCode: RowReason })
   | (MatchedResult & {
       readonly leftOut?: readonly string[] | undefined;
       readonly row: number;
@@ -314,6 +319,7 @@ export const storedOutcome = (outcome: RowOutcome) => {
     row_number: outcome.row,
     reason_code: outcome.reasonCode ?? null,
     added_record_id: null,
+    effects: outcome.effects.map(storedEffect),
   };
 
   if ("matched" in outcome) {

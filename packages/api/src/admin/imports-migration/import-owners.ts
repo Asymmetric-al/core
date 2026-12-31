@@ -132,12 +132,65 @@ export interface ImportedPerson extends ImportWrite {
   readonly separateFrom: readonly string[];
 }
 
-export type PersonAnswer =
+export const EFFECT_KINDS = [
+  "person_created",
+  "restriction_added",
+  "evidence_kept",
+  "household_created",
+  "household_linked",
+  "field_filled",
+  "field_replaced",
+  "field_cleared",
+  "tags_changed",
+  "mailbox_shared",
+  "contact_added",
+  "contact_made_main",
+  "address_added",
+  "address_ended",
+  "list_joined",
+] as const;
+
+export type EffectKind = (typeof EFFECT_KINDS)[number];
+
+export type Before =
+  | { readonly state: "absent"; readonly write?: string | undefined }
+  | { readonly state: "null" | "empty"; readonly write: string }
   | {
+      readonly state: "value";
+      readonly type: string;
+      readonly value: string;
+      readonly write: string;
+    };
+
+export interface PersonEffect {
+  readonly kind: EffectKind;
+  readonly personId: string;
+  readonly write: string;
+  readonly field?: string | undefined;
+  readonly itemId?: string | undefined;
+  readonly parentId?: string | undefined;
+  readonly before?: Before | undefined;
+}
+
+export type EffectPart =
+  | "person"
+  | "restriction"
+  | "fill_in"
+  | "opt_in"
+  | "household";
+
+export type RowEffect = PersonEffect & { readonly part: EffectPart };
+
+interface Receipts {
+  readonly effects: readonly PersonEffect[];
+}
+
+export type PersonAnswer =
+  | (Receipts & {
       readonly outcome: "added";
       readonly personId: string;
       readonly leftOut?: readonly string[] | undefined;
-    }
+    })
   | { readonly outcome: "refused"; readonly code: PersonRefusal }
   | { readonly outcome: "authority_lost" };
 
@@ -214,14 +267,14 @@ export type FieldResult = (typeof FIELD_RESULTS)[number];
 export type ReplaceResult = Exclude<FieldResult, "cleared">;
 
 export type FillInAnswer<Result extends ReplaceResult = AdditionResult> =
-  | {
+  | (Receipts & {
       readonly outcome: "answered";
       readonly bindingSaved: boolean;
       readonly fields: readonly {
         readonly field: string;
         readonly did: Result | PersonRefusal;
       }[];
-    }
+    })
   | { readonly outcome: "refused"; readonly code: PersonRefusal }
   | { readonly outcome: "authority_lost" };
 
@@ -259,7 +312,7 @@ export interface FieldToClear extends AboutPerson {
 }
 
 export type AdditionAnswer =
-  | { readonly outcome: "added" }
+  | (Receipts & { readonly outcome: "added" })
   | { readonly outcome: "refused"; readonly code: PersonRefusal }
   | { readonly outcome: "authority_lost" };
 
@@ -269,7 +322,7 @@ export type HouseholdAnswer =
   | { readonly outcome: "kept" };
 
 export type ClearAnswer =
-  | { readonly outcome: "cleared" }
+  | (Receipts & { readonly outcome: "cleared" })
   | { readonly outcome: "kept" }
   | { readonly outcome: "refused"; readonly code: PersonRefusal }
   | { readonly outcome: "authority_lost" };
@@ -446,7 +499,7 @@ export interface WriteQuestion {
 }
 
 export type FoundWrite =
-  | {
+  | (Receipts & {
       readonly outcome: "written";
       readonly personId: string;
       readonly leftOut?: readonly string[] | undefined;
@@ -454,7 +507,7 @@ export type FoundWrite =
       readonly requested: number;
       readonly fieldKeys?: readonly string[] | undefined;
       readonly did: readonly (FieldResult | PersonRefusal)[];
-    }
+    })
   | { readonly outcome: "not_written" }
   | { readonly outcome: "unknown" };
 

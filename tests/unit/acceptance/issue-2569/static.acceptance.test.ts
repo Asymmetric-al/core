@@ -209,11 +209,11 @@ describe("#2569 what an import can't do", () => {
 });
 
 describe("#2569 one place for each question", () => {
-  it("asks the owners about a person in the matcher, and files in the import job", () => {
+  it("asks the owners about a person in the matcher, adds them in the row writer, and files in the import job", () => {
     for (const [port, file] of [
       ["findPeople", "import-matcher.ts"],
       ["revisionsOf", "import-matcher.ts"],
-      ["addPerson", "people-import-job.ts"],
+      ["addPerson", "row-writer.ts"],
       ["fileDuplicates", "people-import-job.ts"],
       ["duplicateLinks", "record-sight.ts"],
     ] as const) {

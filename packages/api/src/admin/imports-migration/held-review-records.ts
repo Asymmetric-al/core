@@ -110,7 +110,7 @@ const givenUp = z.discriminatedUnion("outcome", [
 
 export type ReviewResult =
   | Extract<RowOutcome, { matched: string }>
-  | { row: number; matched: "no_change"; changed: false };
+  | { row: number; matched: "no_change"; changed: false; effects: [] };
 
 export function reviewResult(result: ReviewResult) {
   return result.matched === "no_change"
@@ -120,6 +120,7 @@ export function reviewResult(result: ReviewResult) {
         changed: false,
         reason_code: null,
         added_record_id: null,
+        effects: result.effects,
       }
     : storedOutcome(result);
 }

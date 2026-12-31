@@ -1,6 +1,5 @@
 import { importProfiles } from "@asym/lib/import/profiles";
 import { NonRetriableError, RetryAfterError } from "inngest";
-import { z } from "zod";
 
 import { createActingPersonCarrier } from "./acting-person";
 import type { ActingWork, ImportJob } from "./acting-person";
@@ -8,6 +7,7 @@ import type { ActivationRegistry } from "./activation-registry";
 import { canReplace } from "./column-modes";
 import type { AccessPorts, AccessSubject } from "./data-tools-access";
 import { whyNotWritten, whyUnfinished } from "./field-rights";
+import { inRow } from "./import-effects";
 import { protectionAmong } from "./hold-rule";
 import type { ProtectionOwners } from "./hold-rule";
 import { openCleanFile } from "./import-files";
@@ -28,11 +28,10 @@ import type {
   RowOutcome,
   WaitingImport,
 } from "./import-job-records";
-import { LIVE_IMPORT_OWNERS, PERSON_REFUSALS } from "./import-owners";
+import { LIVE_IMPORT_OWNERS } from "./import-owners";
 import type {
   ImportedPerson,
   ImportOwners,
-  ImportWrite,
   PeopleField,
 } from "./import-owners";
 import { LIVE_IMPORT_SOURCES, openSource } from "./import-sources";
@@ -41,39 +40,27 @@ import { runImportsStep } from "./job-step";
 import type { OutcomeCode } from "./outcome-codes";
 import { planRefusal } from "./plan-currency";
 import { lookUpRows } from "./row-look-up";
-import { fillInRow, finishAddedRow, isResult, isWritten } from "./row-writer";
-import type { FillInOwners, WrittenRow } from "./row-writer";
+import { applyImportRow } from "./row-writer";
+import type { WritePorts, WrittenRow } from "./row-writer";
 import {
   sharedAddressOf,
   matchedIdentities,
-  ownPortWrites,
   personIdentity,
-  personValues,
   planIdentity,
-  sourceFieldsOf,
 } from "./row-writes";
 import { checkTarget, jobSwitchReader, NO_SWITCH_PAUSE } from "./switch-state";
 import type { SwitchPause } from "./switch-state";
 import { createTelemetry, identifier, signalImportFailure } from "./telemetry";
 import type { Identifier, SafeFacts, TelemetryPorts } from "./telemetry";
-import {
-  createWriteGate,
-  leftOutOnAdd,
-  reviewedReplacements,
-  writtenAmong,
-} from "./write-gate";
+import { reviewedReplacements, writtenAmong } from "./write-gate";
 import type { GateOwners, KnownWrites } from "./write-gate";
 
 export interface PeopleImportJobPorts {
   readonly owners?:
-    | (FillInOwners &
+    | (WritePorts &
         Pick<
           ImportOwners,
-          | "addPerson"
-          | "custody"
-          | "fileDuplicates"
-          | "peopleFields"
-          | "writesOf"
+          "custody" | "fileDuplicates" | "peopleFields" | "writesOf"
         > &
         GateOwners &
         ProtectionOwners)
@@ -127,19 +114,6 @@ async function whyOutOfDate(
     ? file.code
     : planRefusal(content, file, catalog, { version: mappingVersion });
 }
-
-const personAnswer = z.discriminatedUnion("outcome", [
-  z.object({
-    outcome: z.literal("added"),
-    personId: z.guid(),
-    leftOut: leftOutOnAdd,
-  }),
-  z.object({
-    outcome: z.literal("refused"),
-    code: z.enum(PERSON_REFUSALS).catch("changed_since_check"),
-  }),
-  z.object({ outcome: z.literal("authority_lost") }),
-]);
 
 const mayHaveSaved = (
   { lost_fields: lost, resuming = false }: ImportChunkRows,
@@ -332,102 +306,6 @@ export function createPeopleImportJob({
 
   const reports = createTelemetry(telemetry);
 
-  const addPerson = async (
-    ports: NonNullable<typeof owners>,
-    chunk: ImportChunkRows,
-    row: ChunkRow,
-    write: ImportWrite & Pick<ImportedPerson, "sharedAddress">,
-    known: KnownWrites,
-    person: () => Promise<Pick<ImportedPerson, "binding" | "separateFrom">>,
-  ): Promise<WrittenRow> => {
-    const { actingPerson, origin } = write;
-    const { ordinal, effects, household_rows: householdRows } = row;
-    const identity = personIdentity(origin.importId, ordinal);
-    const question = { actingPerson, importId: origin.importId };
-
-    const finish = async (added: Parameters<typeof finishAddedRow>[5]) => {
-      if (
-        write.sharedAddress &&
-        write.sharedAddress.keeps ===
-          (added.leftOut?.includes("email") === true)
-      ) {
-        throw new Error("unexpected_failure");
-      }
-
-      return await finishAddedRow(
-        ports,
-        createWriteGate(ports, question, known, false),
-        write,
-        chunk,
-        row,
-        added,
-      );
-    };
-
-    const earlier = known.get(identity);
-
-    if (earlier !== undefined) {
-      return await finish(earlier);
-    }
-
-    const { binding, separateFrom } = await person();
-    const values = personValues(chunk.use, effects);
-
-    const { restrictions } = ownPortWrites(chunk.use, {
-      effects,
-      householdRows,
-    });
-
-    const passed = await createWriteGate(
-      ports,
-      question,
-      known,
-      false,
-    )({
-      identity,
-      fields: [
-        ...values.map(({ field }) => field),
-        ...restrictions,
-        ...(binding === undefined ? [] : sourceFieldsOf(chunk.use, effects)),
-      ],
-      write: async () =>
-        personAnswer.parse(
-          await ports.addPerson({
-            ...write,
-            identity,
-            values,
-            restrictions,
-            binding,
-            separateFrom,
-          }),
-        ),
-    });
-
-    if (passed.by === "right_ended") {
-      return { outcome: undefined, isLost: false, locked: passed.locked };
-    }
-
-    if (passed.by === "earlier_write") {
-      return await finish(passed.found);
-    }
-
-    const answer =
-      passed.by === "protection"
-        ? ({ outcome: "refused", code: "changed_since_check" } as const)
-        : passed.answer;
-
-    if (answer.outcome === "refused") {
-      return {
-        outcome: { row: ordinal, reasonCode: answer.code },
-        isLost: false,
-      };
-    }
-
-    return answer.outcome === "authority_lost"
-      ? { outcome: undefined, isLost: true }
-      : await finish(answer);
-  };
-
   const addRow = async (
     work: ActingWork,
     facts: ReturnType<typeof factsOf>,
@@ -481,9 +359,11 @@ export function createPeopleImportJob({
             )
           : NOTHING_KNOWN;
 
-        const changed = [...known.values()].some(({ did }) =>
-          did.some((result) => isResult(result) && isWritten(result)),
+        const effects = [...known].flatMap(([name, found]) =>
+          inRow(name, found.effects),
         );
+
+        const changed = effects.length > 0;
 
         const afterProtection =
           changed && row.planned !== "new"
@@ -498,39 +378,34 @@ export function createPeopleImportJob({
           return {
             outcome:
               row.planned === "new"
-                ? { row: ordinal, reasonCode }
+                ? { row: ordinal, reasonCode, effects: [] }
                 : {
                     row: ordinal,
                     matched: "not_filled_in",
                     changed,
                     reasonCode,
+                    effects,
                   },
             isLost: false,
           };
         }
 
-        const prepared = async () => ({
-          binding:
-            sourceId === undefined
-              ? undefined
-              : await bindingOf(facts.importId, actingPerson, source, sourceId),
-          separateFrom,
-        });
-
-        if (row.planned === "new") {
-          return await addPerson(owners, chunk, row, write, known, prepared);
-        }
-
-        const { binding } = await prepared();
-
-        return await fillInRow(
-          owners,
-          createWriteGate(owners, question, known, isProtected, reviewed),
-          known,
-          { ...write, binding, chosen },
+        return await applyImportRow(owners, {
+          write,
+          chosen,
           chunk,
           row,
-        );
+          known,
+          reviewed,
+          isProtected,
+          prepared: async () => ({
+            binding:
+              sourceId === undefined
+                ? undefined
+                : await bindingOf(importId, actingPerson, source, sourceId),
+            separateFrom,
+          }),
+        });
       },
       telemetry,
     );
@@ -546,12 +421,13 @@ export function createPeopleImportJob({
     const outcomes = chunk.omitted.map(
       ({ ordinal: row, planned }): RowOutcome =>
         planned === "new"
-          ? { row, reasonCode: "changed_since_check" }
+          ? { row, reasonCode: "changed_since_check", effects: [] }
           : {
               row,
               matched: "not_filled_in",
               changed: false,
               reasonCode: "changed_since_check",
+              effects: [],
             },
     );
 
@@ -576,6 +452,7 @@ export function createPeopleImportJob({
           outcomes.push({
             row: row.row.ordinal,
             reasonCode: "same_person_in_file",
+            effects: [],
           });
           cameIn.add(row.row.ordinal);
           continue;

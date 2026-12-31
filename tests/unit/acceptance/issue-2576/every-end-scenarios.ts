@@ -47,6 +47,7 @@ import {
   FIELDS,
   fileOf,
 } from "../issue-2569/people";
+import { fieldFilled } from "../issue-2586/receipts";
 import { PAPER, PAPER_CASES } from "./paper";
 import type { PaperCase } from "./paper";
 
@@ -2671,6 +2672,7 @@ export function describeEveryEnd(
               personId: request.personId,
               requested: 1,
               did: [code],
+              effects: [],
             });
 
             return { outcome: "refused", code };
@@ -3242,6 +3244,7 @@ export function describeEveryEnd(
                   personId: other,
                   requested: 1,
                   did: ["added"],
+                  effects: [fieldFilled(other, "phone")],
                 }
               : undefined;
         });

@@ -13,6 +13,7 @@ import { asServiceWithin } from "../issue-2547/database-world";
 import { clientOf } from "../issue-2547/harness";
 import { addMember, realWorld } from "../issue-2557/real-world";
 import type { RealWorld } from "../issue-2557/real-world";
+import { personCreated } from "../issue-2586/receipts";
 import type { MatchWorld } from "./match-owner-contract";
 
 export interface NewPerson {
@@ -120,6 +121,16 @@ export const profileOf = async (db: pg.Client, user: string) => {
 
   return z.object({ id: z.guid() }).parse(rows[0]).id;
 };
+
+export async function creationOf(db: pg.Client, personId: string) {
+  const { rows } = await db.query(
+    `select id from public.crm_audit_events
+      where resource_type = 'party' and resource_id = $1 order by created_at, id limit 1`,
+    [personId],
+  );
+
+  return personCreated(personId, z.object({ id: z.guid() }).parse(rows[0]).id);
+}
 
 const forget = async (db: pg.Client) =>
   await db.query("select set_config('app.current_tenant_id', '', true)");

@@ -397,6 +397,7 @@ describe.skipIf(!ADMIN_URL)(
         row: 3,
         matched: "no_change",
         changed: false,
+        effects: [],
       };
 
       await expect(read(fence, true)).resolves.toMatchObject({
@@ -417,7 +418,12 @@ describe.skipIf(!ADMIN_URL)(
         false,
       );
       await expect(
-        completedLine(proof, { row: 3, matched: "filled_in", changed: true }),
+        completedLine(proof, {
+          row: 3,
+          matched: "filled_in",
+          changed: true,
+          effects: [],
+        }),
       ).resolves.toBe(false);
 
       for (const changed of [

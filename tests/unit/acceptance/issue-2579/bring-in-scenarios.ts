@@ -232,6 +232,7 @@ export function describeBringIn<W extends World>(
             row: 3,
             matched: "filled_in",
             changed: true,
+            effects: [],
           },
         ),
       ).resolves.toBe(false);

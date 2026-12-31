@@ -19,8 +19,13 @@ import { pressConfirm, stage } from "../issue-2557/harness";
 import type { Stage } from "../issue-2557/harness";
 import { withoutTriggers } from "../issue-2557/real-world";
 import type { RealWorld } from "../issue-2557/real-world";
-import { clientWithin, ownerWithin } from "../issue-2569/live-people";
+import {
+  clientWithin,
+  creationOf,
+  ownerWithin,
+} from "../issue-2569/live-people";
 import { boundSources, SOURCE_FIELD } from "../issue-2569/people";
+import { fieldFilled } from "../issue-2586/receipts";
 import { DONORS, STAGED } from "./harness";
 
 const field = z.enum(PERSON_FIELDS);
@@ -132,18 +137,22 @@ export function liveImport(
         separateFrom,
       });
 
-      if (answer.outcome !== "added" && answer.outcome !== "refused") {
+      if (answer.outcome === "refused") {
+        return answer;
+      }
+
+      if (answer.outcome !== "added") {
         throw new Error(answer.outcome);
       }
 
-      if (answer.outcome === "added" && binding !== undefined) {
+      if (binding !== undefined) {
         await bound.owners.bindingCommand.record({
           ...binding,
           target: { kind: "person", id: answer.personId },
         });
       }
 
-      return answer;
+      return { ...answer, effects: [await creationOf(db, answer.personId)] };
     },
     fillInPerson: async ({ record, additions, binding }) => {
       const target = binding === undefined ? undefined : await boundTo(binding);
@@ -175,7 +184,14 @@ export function liveImport(
         });
       }
 
-      return { outcome: "answered", bindingSaved: isNew, fields };
+      return {
+        outcome: "answered",
+        bindingSaved: isNew,
+        fields,
+        effects: fields.flatMap((filled) =>
+          filled.did === "added" ? [fieldFilled(record.id, filled.field)] : [],
+        ),
+      };
     },
   };
 

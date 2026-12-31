@@ -25,6 +25,8 @@ import {
   isUploadCommand,
   memoryFiles,
 } from "../issue-2558/memory-files";
+import { capturedIn } from "./memory-effects";
+import type { Captured } from "./memory-effects";
 import { hasManage, heldIn, isOpen, memoryReviews } from "./memory-reviews";
 import { FOLLOWED_IMPORT } from "./harness";
 import type { StoredActivity, StoredAudit, World } from "./harness";
@@ -93,6 +95,7 @@ const heldSchema = z.object({
         added_record_id: text.nullable(),
         saved_with_kept: z.boolean().optional(),
         changed: z.boolean().default(false),
+        effects: z.json().optional(),
         left_out_fields: z
           .array(text)
           .nullish()
@@ -491,7 +494,7 @@ const claimed = ({ p_tenant_id: tenant }: Arguments): Answer => ({
 
 type GivenOutcome = z.output<typeof heldSchema>["p_outcomes"][number];
 
-type RowOutcome = Omit<GivenOutcome, "changed"> & {
+type RowOutcome = Omit<GivenOutcome, "changed" | "effects"> & {
   readonly changed_record_id: string | null;
 };
 
@@ -831,6 +834,7 @@ export interface Stored extends Reviewed {
   readonly lastClearChange: Map<string, number>;
   readonly mappings: JsonObject[];
   readonly outcomes: Map<number, RowOutcome>;
+  readonly captured: Captured[];
   readonly duplicates: Map<number, z.output<typeof duplicatesSchema>[number]>;
   leftOut: Map<string, LeftOutField>;
   omittedRows: ReadonlySet<number>;
@@ -1118,6 +1122,7 @@ export function memoryWorld(
   const audits: (StoredAudit & { readonly importId: string })[] = [];
   const columnVersions = new Map<string, number>();
   const steps = new Map<string, string>();
+  let effectsFail = false;
 
   const remembered = new Map<
     string,
@@ -3508,21 +3513,41 @@ export function memoryWorld(
     const isLost = stored.row.importing_stopped === "authority_lost";
     const before = outcomes.size;
 
-    for (const each of held.p_outcomes) {
-      if (
-        !outcomes.has(each.row_number) &&
-        (!isLost || !NOTHING_WRITTEN.has(each.outcome))
-      ) {
-        const { changed, ...recorded } = each;
+    const fresh = held.p_outcomes.filter(
+      ({ row_number: number, outcome: happened }) =>
+        !outcomes.has(number) && (!isLost || !NOTHING_WRITTEN.has(happened)),
+    );
 
-        outcomes.set(each.row_number, {
-          ...recorded,
-          changed_record_id:
-            changed || each.outcome === "filled_in"
-              ? matchOf(each.row_number)
-              : null,
-        });
-      }
+    const captures = fresh.map((each) =>
+      capturedIn(
+        {
+          ...each,
+          record_id: each.added_record_id ?? matchOf(each.row_number),
+          changes: plan.rows.get(each.row_number)?.changes ?? [],
+        },
+        "import",
+        stored.row.confirmed_by ?? "",
+      ),
+    );
+
+    if (captures.includes(null)) {
+      return { code: "22023", message: "refused" };
+    }
+
+    if (effectsFail && fresh.length > 0) {
+      return { code: "XX000", message: "effects" };
+    }
+
+    stored.captured.push(...captures.filter((each) => each !== null));
+
+    for (const { changed, effects: _, ...recorded } of fresh) {
+      const { row_number: number, outcome: happened } = recorded;
+
+      outcomes.set(number, {
+        ...recorded,
+        changed_record_id:
+          changed || happened === "filled_in" ? matchOf(number) : null,
+      });
     }
 
     if (!isLost && name === "record_import_lost_fields") {
@@ -4645,6 +4670,7 @@ export function memoryWorld(
         lastClearChange: new Map(),
         reviews: [],
         outcomes: new Map(),
+        captured: [],
         duplicates: new Map(),
         leftOut: new Map(),
         omittedRows: new Set(),
@@ -5056,6 +5082,25 @@ export function memoryWorld(
           .flatMap(({ outcomes }) => [...outcomes.values()])
           .toSorted((first, second) => first.row_number - second.row_number),
       ),
+    captured: async (importId) => {
+      const rows = [...imports.values()]
+        .filter(({ row }) => row.id === importId)
+        .flatMap(({ captured }) => captured);
+
+      return await Promise.resolve({
+        counts: rows
+          .map(({ row_number, captured_effects }) => ({
+            row_number,
+            captured_effects,
+          }))
+          .toSorted((first, second) => first.row_number - second.row_number),
+        effects: rows.flatMap(({ effects }) => effects),
+      });
+    },
+    failEffects: async (fails) => {
+      effectsFail = fails;
+      await Promise.resolve();
+    },
     receiving: async ({ tenantId, importId, fileId, from }) => {
       const draft = imports.get(`${tenantId}/${importId}`)?.row;
 

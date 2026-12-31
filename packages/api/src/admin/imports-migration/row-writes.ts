@@ -1,6 +1,8 @@
 import { detailOf, isYes } from "./column-use";
 import type { ColumnUse, UsedField } from "./column-use";
 import type {
+  EffectKind,
+  EffectPart,
   FieldChange,
   HouseholdNamed,
   PeopleFieldKind,
@@ -108,11 +110,52 @@ export const planIdentity = (
   row: number,
 ) => `import/${importId}/plan/${planRevision}/row/${row}`;
 
-const CLEARED =
-  /^import\/[^/]+\/plan\/[^/]+\/row\/[^/]+\/clear\/(?<field>.+)$/u;
+const IDENTITY =
+  /^import\/[^/]+(?<plan>\/plan\/[^/]+)?\/row\/[^/]+(?:\/(?<name>restriction|opt-in|clear)\/(?<field>.+)|(?<household>\/household))?$/u;
 
-export const fieldClearedBy = (identity: string): string | undefined =>
-  CLEARED.exec(identity)?.groups?.field;
+export interface WrittenPart {
+  readonly part: EffectPart;
+  readonly gives?: { readonly kind: EffectKind; readonly field: string };
+}
+
+const ONE_EFFECT: ReadonlyMap<
+  string | undefined,
+  { readonly part: EffectPart; readonly kind: EffectKind }
+> = new Map([
+  ["restriction", { part: "restriction", kind: "restriction_added" }],
+  ["opt-in", { part: "opt_in", kind: "evidence_kept" }],
+  ["clear", { part: "fill_in", kind: "field_cleared" }],
+]);
+
+export function partOf(identity: string): WrittenPart | undefined {
+  const groups = IDENTITY.exec(identity)?.groups;
+
+  if (groups === undefined) {
+    return undefined;
+  }
+
+  const { plan, name, field, household } = groups;
+
+  if (plan === undefined) {
+    return name === undefined && household === undefined
+      ? { part: "person" }
+      : undefined;
+  }
+
+  const one = ONE_EFFECT.get(name);
+
+  if (one !== undefined && field !== undefined) {
+    return { part: one.part, gives: { kind: one.kind, field } };
+  }
+
+  return { part: household === undefined ? "fill_in" : "household" };
+}
+
+export function fieldClearedBy(identity: string): string | undefined {
+  const gives = partOf(identity)?.gives;
+
+  return gives?.kind === "field_cleared" ? gives.field : undefined;
+}
 
 export const fieldsToClear = (
   changes: readonly FieldChange[] | undefined,

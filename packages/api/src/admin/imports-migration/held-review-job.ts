@@ -24,22 +24,23 @@ import type {
 import { protectionAmong } from "./hold-rule";
 import { findImportPeople, importRevisions } from "./import-matcher";
 import type { Anchor } from "./import-job-records";
-import type { BoundWrite, ImportOwners, SharedAddress } from "./import-owners";
+import type {
+  BoundWrite,
+  ImportOwners,
+  ImportWrite,
+  SharedAddress,
+} from "./import-owners";
 import { LIVE_IMPORT_SOURCES, openSource } from "./import-sources";
 import type { ImportSources } from "./import-sources";
 import { runImportsStep } from "./job-step";
 import { bindingOf } from "./people-import-job";
 import { confirmedAddress, reviewPlan } from "./held-review-row";
 import type { ReviewPlan } from "./held-review-row";
-import { fillInRow } from "./row-writer";
+import { applyImportRow } from "./row-writer";
 import type { FillInOwners } from "./row-writer";
 import { matchedIdentities, planIdentity } from "./row-writes";
 import { namespaceOf } from "./source-namespaces";
-import {
-  createWriteGate,
-  reviewedReplacements,
-  writtenAmong,
-} from "./write-gate";
+import { reviewedReplacements, writtenAmong } from "./write-gate";
 import type { GateOwners } from "./write-gate";
 import { checkTarget, jobSwitchReader, NO_SWITCH_PAUSE } from "./switch-state";
 import type { SwitchPause } from "./switch-state";
@@ -195,12 +196,10 @@ async function applyReviewedRow(
       ? undefined
       : await bindingOf(importId, actingPerson, source, review.source_id);
 
-  const write: BoundWrite = {
+  const write: ImportWrite = {
     identity,
     actingPerson,
     reviewedHeldRow: true,
-    chosen: true,
-    binding,
     origin: { kind: "import", importId, row: row.ordinal },
     fence: {
       dispatchRequestId: work.dispatchRequestId,
@@ -214,7 +213,7 @@ async function applyReviewedRow(
   try {
     batch = await owners.lockBatch({
       reviewId: work.subject.id,
-      write,
+      write: { ...write, binding, chosen: true },
       review,
     });
   } catch (error) {
@@ -257,16 +256,16 @@ async function applyReviewedRow(
       throw new Error("temporarily_unavailable");
     }
 
-    const gate = createWriteGate(ports, question, known, false, reviewed);
-
-    const result = await fillInRow(
-      ports,
-      gate,
-      known,
-      { ...write, ...(sharedAddress && { sharedAddress }) },
+    const result = await applyImportRow(ports, {
+      write: { ...write, ...(sharedAddress && { sharedAddress }) },
+      chosen: true,
       chunk,
       row,
-    );
+      known,
+      reviewed,
+      isProtected: false,
+      prepared: async () => ({ binding, separateFrom: [] }),
+    });
 
     const denied = (await authority()) ?? (await batch.check());
 

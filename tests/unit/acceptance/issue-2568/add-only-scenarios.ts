@@ -25,6 +25,7 @@ import {
 } from "../issue-2557/harness";
 import type { Stage, World } from "../issue-2557/harness";
 import { recoverImport } from "../issue-2557/job-scenarios";
+import { fieldFilled } from "../issue-2586/receipts";
 import { csv, FIELDS, idOf, knownPeople, PHONE_RULES } from "./known-people";
 
 const A_DAY: unknown = expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/);
@@ -453,6 +454,7 @@ export function describeAddOnly(
               outcome: "answered" as const,
               bindingSaved: false,
               fields: [{ field: "employer", did: "added" as const }],
+              effects: [fieldFilled(request.record.id, "employer")],
             };
           },
         };
@@ -1710,6 +1712,7 @@ export function describeAddOnly(
               outcome: "answered",
               bindingSaved: false,
               fields: [{ field: "phone", did: "value_not_accepted" }],
+              effects: [],
             }),
         });
 
@@ -1765,6 +1768,7 @@ export function describeAddOnly(
               outcome: "answered",
               bindingSaved: false,
               fields: [{ field: "phone", ...ANOTHER_ANSWER }],
+              effects: [],
             }),
         });
 
