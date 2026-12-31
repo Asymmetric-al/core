@@ -73,6 +73,8 @@ describe("#2586 preparing an Import reversal", () => {
   it("is reached from Mission Control only", () => {
     expect(reading(/\bprepareReversal\b/)).toEqual([
       "apps/admin/app/api/admin/data-tools/imports/[importId]/reversal/prepare/route.ts",
+      "apps/admin/features/data-tools/import-page/import-api.ts",
+      "apps/admin/features/data-tools/import-page/reversal.tsx",
       `${DOMAIN}import-handlers.ts`,
       `${DOMAIN}import-routes.ts`,
     ]);

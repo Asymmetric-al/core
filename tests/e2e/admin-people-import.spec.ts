@@ -4518,7 +4518,12 @@ for (const width of [1280, 390]) {
   }) => {
     test.setTimeout(360_000);
     await page.setViewportSize({ width, height: 800 });
-    opensEverybody(imports());
+    await openAsAdmin(page);
+    imports().answers.sight = (id) => ({
+      sight: "seen",
+      label: `Person ${[...imports().people.values()].indexOf(id) + 1}`,
+      now: [],
+    });
     await startImport(page);
     await giveFile(page, "people.csv", manyPeople(3));
     await confirmEach(page);
@@ -4550,7 +4555,7 @@ for (const width of [1280, 390]) {
     await check(page);
     await shot(page, `reversal-preparing-${width}`);
 
-    const records = [...imports().people.keys()];
+    const records = [...imports().people.values()];
 
     const items = [
       ...records.map((record) => restored(record)),
