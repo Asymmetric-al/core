@@ -29,12 +29,15 @@ const FORWARD = "supabase/migrations/20270357366804_al1668_support_cover.sql";
 const ROLLBACK =
   "supabase/migrations/rollback_20270357366804_al1668_support_cover.sql";
 
-const LATER_ROLLBACK =
-  "supabase/migrations/rollback_20270357366805_al1835_recorded_requests.sql";
+const LATER_ROLLBACKS = [
+  "supabase/migrations/rollback_20270357366807_al1668_unassigned_conversations.sql",
+  "supabase/migrations/rollback_20270357366805_al1835_recorded_requests.sql",
+];
 
 const LATER_MIGRATIONS = [
   "supabase/migrations/20270357366805_al1835_recorded_requests.sql",
   "supabase/migrations/20270357366806_al1835_validate_request_checks.sql",
+  "supabase/migrations/20270357366807_al1668_unassigned_conversations.sql",
 ];
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires the migrated database", () =>
@@ -819,6 +822,20 @@ describe.skipIf(!ADMIN_URL)(
       });
     });
 
+    it("does not go down before the recorded requests, whose commands need it", async () => {
+      await db.query("BEGIN");
+
+      try {
+        await db.query("DELETE FROM private.support_inbox_cover");
+        await expect(db.query(migrationBody(ROLLBACK))).rejects.toMatchObject({
+          code: "55000",
+          message: "al1668: roll back 20270357366805 first",
+        });
+      } finally {
+        await db.query("ROLLBACK");
+      }
+    });
+
     it("goes down only when nobody covers an inbox, and up again, and keeps the agents and the assignments", async () => {
       await makeAgent(desk.ana);
       await setCover(desk.admin, [desk.ana]);
@@ -840,14 +857,18 @@ describe.skipIf(!ADMIN_URL)(
       await db.query("BEGIN");
 
       try {
+        for (const later of LATER_ROLLBACKS) {
+          await db.query(migrationBody(later));
+        }
+
         await db.query("SAVEPOINT covered");
         await expect(db.query(migrationBody(ROLLBACK))).rejects.toMatchObject({
           code: "55000",
           message: "support_cover_still_exists",
+          hint: "Give this release back its pages, or delete the rows of private.support_inbox_cover once that is agreed. public.support_audit_log still says who they were.",
         });
         await db.query("ROLLBACK TO covered");
         await db.query("DELETE FROM private.support_inbox_cover");
-        await db.query(migrationBody(LATER_ROLLBACK));
         await db.query(migrationBody(ROLLBACK));
         await expect(functions()).resolves.toStrictEqual([]);
         await expect(agentsOf(desk.tenant)).resolves.toStrictEqual([ana]);

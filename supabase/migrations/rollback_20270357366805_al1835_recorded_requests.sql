@@ -15,7 +15,8 @@
 -- for the older rules. Each wait ends after five seconds (55P03) and changes nothing: run the file
 -- again.
 --
--- Undo 20270357366807 first: the search of the Unassigned view reads request_callback.
+-- Undo 20270357366807 first: the search of the Unassigned view reads request_callback. This file
+-- refuses (55000) while that view's function is there.
 --
 -- 20270357366805 and 20270357366806 can run again after this file.
 
@@ -27,10 +28,15 @@ LOCK TABLE public.support_inboxes, public.support_conversations, public.support_
   private.sealed_care_intakes IN ACCESS EXCLUSIVE MODE;
 DO $$
 BEGIN
+  IF pg_catalog.to_regprocedure('public.unassigned_support_conversations(uuid, text, text, text[], text, timestamptz, text, integer)') IS NOT NULL THEN
+    RAISE EXCEPTION 'al1835: roll back 20270357366807 first' USING ERRCODE = '55000';
+  END IF;
+
   IF EXISTS (SELECT FROM public.support_conversations WHERE channel <> 'email')
      OR EXISTS (SELECT FROM public.support_inboxes WHERE inbound_address IS NULL)
      OR EXISTS (SELECT FROM private.sealed_care_intakes WHERE sender_email IS NULL) THEN
-    RAISE EXCEPTION 'support_requests_still_exist' USING ERRCODE = '55000';
+    RAISE EXCEPTION 'support_requests_still_exist' USING ERRCODE = '55000',
+      HINT = 'Turn SUPPORT_REQUESTS_ENABLED off and repair forward instead.';
   END IF;
 END;
 $$;

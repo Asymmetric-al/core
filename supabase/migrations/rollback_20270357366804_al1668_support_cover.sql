@@ -15,6 +15,9 @@
 -- scanned but the new table. Each wait ends after five seconds (55P03) and changes nothing: run the
 -- file again.
 --
+-- Undo 20270357366807 first, then 20270357366805, then this file. It refuses (55000) while
+-- 20270357366805 is there, because the commands for recorded requests call the helpers dropped here.
+--
 -- 20270357366804 can run again after this file.
 
 BEGIN;
@@ -24,8 +27,13 @@ SET LOCAL search_path = '';
 LOCK TABLE private.support_inbox_cover IN ACCESS EXCLUSIVE MODE;
 DO $$
 BEGIN
+  IF pg_catalog.to_regprocedure('tenant_guard.record_support_request(uuid, uuid, text, text, text, text, text, text, timestamptz, date)') IS NOT NULL THEN
+    RAISE EXCEPTION 'al1668: roll back 20270357366805 first' USING ERRCODE = '55000';
+  END IF;
+
   IF EXISTS (SELECT FROM private.support_inbox_cover) THEN
-    RAISE EXCEPTION 'support_cover_still_exists' USING ERRCODE = '55000';
+    RAISE EXCEPTION 'support_cover_still_exists' USING ERRCODE = '55000',
+      HINT = 'Give this release back its pages, or delete the rows of private.support_inbox_cover once that is agreed. public.support_audit_log still says who they were.';
   END IF;
 END;
 $$;

@@ -27,6 +27,12 @@ const VALIDATE =
 const ROLLBACK =
   "supabase/migrations/rollback_20270357366805_al1835_recorded_requests.sql";
 
+const LATER_ROLLBACK =
+  "supabase/migrations/rollback_20270357366807_al1668_unassigned_conversations.sql";
+
+const LATER =
+  "supabase/migrations/20270357366807_al1668_unassigned_conversations.sql";
+
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires the migrated database", () =>
   expect(ADMIN_URL).toBeTruthy(),
 );
@@ -813,6 +819,19 @@ describe.skipIf(!ADMIN_URL)(
       });
     });
 
+    it("does not go down before the Unassigned list, which reads what it adds", async () => {
+      await db.query("BEGIN");
+
+      try {
+        await expect(db.query(migrationBody(ROLLBACK))).rejects.toMatchObject({
+          code: "55000",
+          message: "al1835: roll back 20270357366807 first",
+        });
+      } finally {
+        await db.query("ROLLBACK");
+      }
+    });
+
     it("goes down only when no request, here or with Member Care, and no inbox without an address is left, and up again", async () => {
       await handToCare(await record(desk.ana));
 
@@ -845,11 +864,13 @@ describe.skipIf(!ADMIN_URL)(
         await expect(db.query(migrationBody(ROLLBACK))).rejects.toMatchObject({
           code: "55000",
           message: "support_requests_still_exist",
+          hint: "Turn SUPPORT_REQUESTS_ENABLED off and repair forward instead.",
         });
         await db.query("ROLLBACK TO kept");
       };
 
       try {
+        await db.query(migrationBody(LATER_ROLLBACK));
         await refused();
         await db.query(
           `DELETE FROM public.communication_events
@@ -884,6 +905,7 @@ describe.skipIf(!ADMIN_URL)(
 
         await db.query(migrationBody(FORWARD));
         await db.query(migrationBody(VALIDATE));
+        await db.query(migrationBody(LATER));
         await expect(definitions()).resolves.toStrictEqual(before);
       } finally {
         await db.query("ROLLBACK");
