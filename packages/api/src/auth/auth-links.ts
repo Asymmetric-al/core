@@ -3,7 +3,16 @@ import { z } from "zod";
 
 import { unkeptPassword } from "./unkept-password";
 
-export type ProviderTokenKind = "recovery" | "signup";
+const TOKEN_KINDS = ["recovery", "signup", "magiclink"] as const;
+
+export type ProviderTokenKind = (typeof TOKEN_KINDS)[number];
+
+export interface ProviderToken {
+  userId: string;
+  email: string;
+  tokenHash: string;
+  verificationType: ProviderTokenKind;
+}
 
 const TIMEOUT_MS = 8000;
 
@@ -86,8 +95,12 @@ const generatedLinkSchema = z.object({
   id: z.string().min(1),
   email: z.string().min(1),
   hashed_token: z.string().min(1).optional(),
+  verification_type: z.enum(TOKEN_KINDS).optional(),
   properties: z
-    .object({ hashed_token: z.string().min(1).optional() })
+    .object({
+      hashed_token: z.string().min(1).optional(),
+      verification_type: z.enum(TOKEN_KINDS).optional(),
+    })
     .optional(),
 });
 
@@ -101,9 +114,7 @@ export async function generateProviderToken(
   kind: ProviderTokenKind,
   email: string,
   visitor: string | null,
-): Promise<
-  { userId: string; email: string; tokenHash: string } | null | "unavailable"
-> {
+): Promise<ProviderToken | null | "unavailable"> {
   const answer = await callProvider(
     "/admin/generate_link",
     kind === "signup"
@@ -137,7 +148,15 @@ export async function generateProviderToken(
     return "unavailable";
   }
 
-  return { userId: link.data.id, email: link.data.email, tokenHash };
+  return {
+    userId: link.data.id,
+    email: link.data.email,
+    tokenHash,
+    verificationType:
+      link.data.verification_type ??
+      link.data.properties?.verification_type ??
+      kind,
+  };
 }
 
 export async function redeemProviderToken(
@@ -147,6 +166,7 @@ export async function redeemProviderToken(
 ): Promise<
   | { accessToken: string; refreshToken: string; userId: string }
   | "refused"
+  | "busy"
   | "unavailable"
 > {
   const answer = await callProvider(
@@ -157,6 +177,10 @@ export async function redeemProviderToken(
 
   if (!answer) {
     return "unavailable";
+  }
+
+  if (answer.status === 429) {
+    return "busy";
   }
 
   if (refusedByProvider(answer.status)) {
@@ -180,6 +204,8 @@ export async function redeemProviderToken(
   };
 }
 
+const UNIQUE_VIOLATION = "23505";
+
 const LOGIN_ID =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
@@ -189,6 +215,14 @@ const changedLoginSchema = z.object({
 });
 
 const refusalCodeSchema = z.object({ error_code: z.string() });
+const databaseCodeSchema = z.object({ code: z.string() });
+
+const addressTaken = (answer: { status: number; json: JsonValue }): boolean =>
+  answer.status === 500
+    ? databaseCodeSchema.safeParse(answer.json).data?.code === UNIQUE_VIOLATION
+    : answer.status === 422 &&
+      refusalCodeSchema.safeParse(answer.json).data?.error_code ===
+        "email_exists";
 
 export type LoginAddressChange =
   | "changed"
@@ -215,10 +249,7 @@ export async function setLoginAddress(
     return "unavailable";
   }
 
-  if (
-    answer.status === 422 &&
-    refusalCodeSchema.safeParse(answer.json).data?.error_code === "email_exists"
-  ) {
+  if (addressTaken(answer)) {
     return "taken";
   }
 

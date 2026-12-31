@@ -4,7 +4,7 @@ import type { FoundWrite, ImportOwners } from "./import-owners";
 import {
   createProgress,
   didAll,
-  isAddition,
+  isWritten,
   isResult,
   matchedOutcome,
   reasonOf,
@@ -13,13 +13,13 @@ import {
   needsFillIn,
   ownPortWrites,
   partIdentity,
-  personAdditions,
+  personChanges,
   personIdentity,
   planIdentity,
 } from "./row-writes";
 import type { RowWrites } from "./row-writes";
 
-import { foundWrites } from "./write-gate";
+import { foundWrites, receiptFits, reviewedReplacements } from "./write-gate";
 
 type ChunkRow = ImportChunkRows["rows"][number];
 
@@ -127,7 +127,7 @@ function partsOf(
   }
 
   const writes = ownPortWrites(use, given, row.changes);
-  const additions = personAdditions(use, effects, row.changes, today);
+  const changes = personChanges(use, effects, row.changes, today);
 
   const mayHaveBinding =
     row.has_source_id &&
@@ -144,11 +144,11 @@ function partsOf(
       answers: 1,
       isNeeded: true,
     })),
-    ...(needsFillIn(additions, writes, mayHaveBinding)
+    ...(needsFillIn(changes, writes, mayHaveBinding)
       ? [
           {
             identity,
-            answers: additions.length,
+            answers: changes.additions.length + changes.replacements.length,
             isNeeded: true,
             checksBinding: mayHaveBinding,
           },
@@ -161,7 +161,7 @@ function partsOf(
 const savedEffect = ({ part, found }: Known) =>
   found.outcome === "written" &&
   ((part.checksBinding === true && found.bindingSaved === true) ||
-    found.did.some((did) => isResult(did) && isAddition(did)));
+    found.did.some((did) => isResult(did) && isWritten(did)));
 
 const uncertain = ({ part, found }: Known) =>
   found.outcome === "unknown" ||
@@ -287,12 +287,20 @@ export async function lookUpRows(
     const addedId = added?.outcome === "written" ? added.personId : undefined;
     const person = row.planned === "new" ? addedId : row.record_id;
 
+    const reviewed = reviewedReplacements(
+      chunk,
+      row,
+      planIdentity(importId, chunk.plan_revision, row.ordinal),
+    );
+
     const known = parts.flatMap((part) => {
       const found = answerOf.get(part.identity);
 
       if (
         found === undefined ||
-        (found.outcome === "written" && found.personId !== person)
+        (found.outcome === "written" &&
+          (found.personId !== person ||
+            !receiptFits(found, part.identity, reviewed)))
       ) {
         return [{ part, found: { outcome: "unknown" as const } }];
       }

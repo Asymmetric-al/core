@@ -167,7 +167,6 @@ function giftDetail(
     stagedGift: {
       id: STAGED_GIFT_ID,
       status: stagedStatus,
-      receiptStatus: "sent",
       crmPostStatus: null,
       reviewReason: null,
       twentyRecordId: null,

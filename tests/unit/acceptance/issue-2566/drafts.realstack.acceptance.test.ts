@@ -15,12 +15,18 @@ import {
 } from "vitest";
 import { z } from "zod";
 
+import { createImportsList } from "../../../../packages/api/src/admin/imports-migration/import-list";
+import { wantedIn } from "../../../../packages/api/src/admin/imports-migration/import-list-answer";
 import { IN_MIGRATE_JOB } from "../../helpers/migrate-jobs";
 import { giveImportRights } from "../issue-2543/import-rights";
+import { holding, holdOf } from "../issue-2555/hold-world";
+import { age, countOf, sweeping, T } from "../issue-2555/sweep-world";
 import {
+  readImport,
   saved,
   stage,
   start,
+  target,
   toColumns,
   toReview,
   turnOn,
@@ -35,7 +41,12 @@ import {
   removeWorld,
 } from "../issue-2557/real-world";
 import type { Member, RealWorld, Step } from "../issue-2557/real-world";
-import { describeDrafts, LETTERS_FILE } from "./drafts-scenarios";
+import {
+  describeDrafts,
+  LETTERS_FILE,
+  shown,
+  workedOn,
+} from "./drafts-scenarios";
 
 const ADMIN_URL = process.env.TENANT_GUARD_IT_ADMIN_DATABASE_URL ?? "";
 const IMPORTS = "public.imports_migration_imports";
@@ -105,6 +116,255 @@ describe.skipIf(!ADMIN_URL)("#2566 one draft in one transaction", () => {
         p_import_id: id,
       }),
     ).data.history;
+
+  it("closes the earlier plan even when its staging is still retained", async () => {
+    const world = await realWorld(db);
+    await turnOn(world);
+    const { id, revision } = await toReview(stage(world));
+    const member = world.staffOf(world.A);
+    const named = { p_tenant_id: world.A, p_import_id: id };
+
+    const read = async () =>
+      await callAs(db, member, "read_data_import_plan", {
+        ...named,
+        p_plan_revision: 1,
+      });
+
+    await expect(read()).resolves.toMatchObject({ data: { outcome: "found" } });
+    await expect(
+      callAs(db, member, "discard_data_import", {
+        ...named,
+        p_operation_id: randomUUID(),
+        p_expected_revision: revision,
+      }),
+    ).resolves.toMatchObject(WON);
+    await expect(read()).resolves.toMatchObject({
+      data: { outcome: "not_found" },
+    });
+  });
+
+  it("tells the same history after the rows of the draft are deleted", async () => {
+    const world = await realWorld(db);
+    await turnOn(world);
+    const s = stage(world);
+    const nobody = () => undefined;
+    const id = await workedOn(s, { maria: nobody, tom: nobody });
+    const member = world.staffOf(world.A);
+
+    const { revision } = await readImport(s, id);
+    saved(
+      await s.commands.discard(s.caller(), {
+        operationId: randomUUID(),
+        importId: id,
+        expectedRevision: revision,
+      }),
+    );
+
+    const before = await historyFor(member, id);
+    const kinds = before.map(({ kind }) => kind);
+    expect(kinds).toEqual(
+      expect.arrayContaining([
+        "file_read_again",
+        "rows_corrected",
+        "check_asked",
+        "draft_discarded",
+      ]),
+    );
+
+    const left = async () =>
+      await countOf(db, T("plan_edits"), "import_id = $1", [id]);
+
+    await expect(left()).resolves.toBe(1);
+
+    const sweeps = sweeping(db, world);
+    await sweeps.startDeleting("import_draft", "run_staging");
+    await sweeps.sweep();
+    await expect(left()).resolves.toBe(0);
+    await expect(historyFor(member, id)).resolves.toEqual(before);
+  });
+
+  it("preserves pre-upgrade history across upgrade and after the draft is discarded and swept", async () => {
+    const world = await realWorld(db);
+    await turnOn(world);
+    const s = stage(world);
+    const nobody = () => undefined;
+    const id = await workedOn(s, { maria: nobody, tom: nobody });
+    const member = world.staffOf(world.A);
+
+    await db.query(
+      `alter table ${STEPS} disable trigger imports_migration_import_steps_no_mutate`,
+    );
+
+    try {
+      await db.query(
+        `update ${STEPS} set history_kind = null where import_id = $1`,
+        [id],
+      );
+    } finally {
+      await db.query(
+        `alter table ${STEPS} enable always trigger imports_migration_import_steps_no_mutate`,
+      );
+    }
+
+    const beforeDiscard = await historyFor(member, id);
+    expect(beforeDiscard.map(({ kind }) => kind)).toEqual(
+      expect.arrayContaining([
+        "file_read_again",
+        "rows_corrected",
+        "check_asked",
+      ]),
+    );
+
+    const { revision } = await readImport(s, id);
+    saved(
+      await s.commands.discard(s.caller(), {
+        operationId: randomUUID(),
+        importId: id,
+        expectedRevision: revision,
+      }),
+    );
+
+    const afterDiscard = await historyFor(member, id);
+    expect(afterDiscard.map(({ kind }) => kind)).toEqual(
+      expect.arrayContaining([
+        "file_read_again",
+        "rows_corrected",
+        "check_asked",
+        "draft_discarded",
+      ]),
+    );
+
+    const sweeps = sweeping(db, world);
+    await sweeps.startDeleting("import_draft", "run_staging");
+    await sweeps.sweep();
+    await expect(
+      countOf(db, T("plan_edits"), "import_id = $1", [id]),
+    ).resolves.toBe(0);
+    await expect(historyFor(member, id)).resolves.toEqual(afterDiscard);
+  });
+
+  it("keeps who had asked for a check when the daily report ends the draft", async () => {
+    const world = await realWorld(db);
+    await turnOn(world);
+    const s = stage(world);
+    const nobody = () => undefined;
+    const id = await workedOn(s, { maria: nobody, tom: nobody });
+    const member = world.staffOf(world.A);
+
+    await db.query(
+      `update public.workflow_dispatch_requests
+          set status = 'dead_letter', dead_letter_at = now(), lease_expires_at = null
+        where subject_type = 'import_plan' and subject_id = $1`,
+      [id],
+    );
+    await age(db, id, 40);
+    const before = await historyFor(member, id);
+    expect(before.at(-1)).toMatchObject({ kind: "check_asked", yours: true });
+
+    await sweeping(db, world).sweep();
+    const after = await historyFor(member, id);
+    expect(after.at(-1)).toMatchObject({ kind: "draft_expired", yours: false });
+    expect(after.slice(0, -1)).toEqual(before);
+  });
+
+  it("discards no draft that a Legal hold covers, and gives no date for it", async () => {
+    const world = await realWorld(db);
+    await turnOn(world);
+    const s = stage(world);
+    const draft = await toReview(s);
+    const holds = holding(db, world, sweeping(db, world));
+
+    const datesOf = async () => {
+      const { discard } = await shown(s, draft.id);
+
+      const list = await createImportsList(s.ports).read(
+        s.caller(),
+        wantedIn(new URLSearchParams()),
+      );
+
+      return [
+        discard,
+        "outcome" in list ? list.code : list.imports[0]?.discard,
+      ];
+    };
+
+    const discard = async () =>
+      await s.commands.discard(
+        s.caller(),
+        target(await readImport(s, draft.id)),
+      );
+
+    const stored = async () => {
+      const { rows } = await db.query(
+        `select i.status, i.file_name, u.header_reads is not null as reads
+           from ${IMPORTS} i join ${T("uploads")} u on u.id = i.file_id where i.id = $1`,
+        [draft.id],
+      );
+
+      return z
+        .array(z.object({ status: z.string(), reads: z.boolean() }).loose())
+        .parse(rows);
+    };
+
+    await age(db, draft.id, 40);
+    const before = await stored();
+    const due = await datesOf();
+    expect(due).toMatchObject([{ state: "due" }, { state: "due" }]);
+
+    const hold = holdOf(await holds.placeOn(draft.id));
+    await expect(datesOf()).resolves.toEqual([null, null]);
+    await expect(discard()).resolves.toEqual({
+      outcome: "refused",
+      code: "draft_must_be_kept",
+    });
+    await expect(stored()).resolves.toEqual(before);
+
+    await holds.release(hold.id);
+    await expect(datesOf()).resolves.toEqual(due);
+    await expect(discard()).resolves.toMatchObject({ outcome: "recorded" });
+  });
+
+  it("requires Prepare on every discard attempt and attributes the one change", async () => {
+    const world = await realWorld(db);
+    await turnOn(world);
+    const { id, revision } = await start(stage(world));
+    const member = world.staffOf(world.A);
+    const colleague = await addMember(db, world.A);
+
+    const request = {
+      p_tenant_id: world.A,
+      p_import_id: id,
+      p_expected_revision: revision,
+      p_operation_id: randomUUID(),
+    };
+
+    const discard = async (who: Member) =>
+      await callAs(db, who, "discard_data_import", request);
+
+    await giveImportRights(db, colleague.user, world.A, [
+      "imports.view",
+      "imports.run",
+    ]);
+    await expect(discard(colleague)).resolves.toMatchObject({ code: "42501" });
+    await giveImportRights(db, colleague.user, world.A, ["imports.prepare"]);
+    await expect(discard(colleague)).resolves.toMatchObject({
+      data: {
+        outcome: "recorded",
+        import: { status: "discarded", revision: revision + 1 },
+      },
+    });
+    await expect(discard(colleague)).resolves.toMatchObject({
+      data: { outcome: "existing" },
+    });
+    await expect(discard(member)).resolves.toMatchObject({ code: "22023" });
+    await giveImportRights(db, colleague.user, world.A, ["imports.view"]);
+    await expect(discard(colleague)).resolves.toMatchObject({ code: "42501" });
+
+    await expect(historyFor(member, id)).resolves.toMatchObject([
+      { kind: "draft_started", yours: true },
+      { kind: "draft_discarded", yours: false },
+    ]);
+  });
 
   it("answers the history only to somebody who may prepare or confirm in this organization", async () => {
     const world = await realWorld(db);
@@ -443,6 +703,52 @@ describe.skipIf(!ADMIN_URL)("#2566 two connections on one draft", () => {
     ]);
   });
 
+  it("remembers simultaneous layouts under one new source without using it for people", async () => {
+    const { s, maria, tom } = await opened();
+    const firstDraft = await toColumns(s);
+    const secondDraft = await toColumns(s);
+
+    const remember = async ({ id, revision }: typeof firstDraft) => {
+      const mapping = await mappingOf(id);
+
+      return sends(id, revision, mapping, {
+        confirmed: true,
+        columns: {
+          mappingOnly: true,
+          newSource: "new_sheet",
+          columns: mapping.columns.map((column, index) => ({
+            ...column,
+            field: ["first_name", "last_name"][index] ?? null,
+            chosen: true,
+          })),
+        },
+      });
+    };
+
+    const a = await remember(firstDraft);
+    const b = await remember(secondDraft);
+    await expect(
+      inOrder({ first, second, watcher: db }, a(maria), b(tom)),
+    ).resolves.toMatchObject([WON, WON]);
+
+    const { rows } = await db.query(
+      `select n.source_system, v.version, i.source_namespace_id
+         from public.imports_migration_source_namespaces n
+         join public.imports_migration_remembered_mappings r
+           on r.tenant_id = n.tenant_id and r.environment = n.environment and r.source_namespace_id = n.id
+         join public.imports_migration_remembered_versions v
+           on v.tenant_id = r.tenant_id and v.environment = r.environment and v.mapping_id = r.id
+         join ${IMPORTS} i on i.tenant_id = v.tenant_id and i.environment = v.environment and i.id = v.import_id
+        where n.tenant_id = $1 order by v.version`,
+      [maria.tenant],
+    );
+
+    expect(rows).toEqual([
+      { source_system: "new_sheet", version: 1, source_namespace_id: null },
+      { source_system: "new_sheet", version: 2, source_namespace_id: null },
+    ]);
+  });
+
   it("leaves no source behind when the saved choice is refused, and takes no unusable name", async () => {
     const { s, maria } = await opened();
     const { id, revision } = await toColumns(s);
@@ -455,6 +761,25 @@ describe.skipIf(!ADMIN_URL)("#2566 two connections on one draft", () => {
           [maria.tenant],
         )
       ).rows;
+
+    await db.query("begin");
+    await expect(
+      sends(id, revision, mapping, {
+        confirmed: true,
+        columns: {
+          mappingOnly: true,
+          newSource: "unknown_sheet",
+          remembered: { id: randomUUID(), version: 1 },
+          columns: mapping.columns.map((column, index) => ({
+            ...column,
+            field: ["first_name", "last_name"][index] ?? null,
+            chosen: true,
+          })),
+        },
+      })(maria)(db),
+    ).resolves.toMatchObject(LOST);
+    await db.query("commit");
+    await expect(sources()).resolves.toEqual([]);
 
     for (const [newSource, given, answer] of [
       ["old_donors", revision - 1, LOST],
@@ -471,6 +796,53 @@ describe.skipIf(!ADMIN_URL)("#2566 two connections on one draft", () => {
       await expect(sources()).resolves.toEqual([]);
     }
   });
+
+  it.each(["discard", "confirm"] as const)(
+    "lets %s win the race between discarding and confirming",
+    async (winner) => {
+      const { s, maria, tom } = await opened();
+      const { id, revision } = await toReview(s);
+
+      const args = {
+        p_tenant_id: maria.tenant,
+        p_import_id: id,
+        p_expected_revision: revision,
+      };
+
+      const discard: Step = async (client) =>
+        await callAs(client, maria, "discard_data_import", {
+          ...args,
+          p_operation_id: randomUUID(),
+        });
+
+      const confirm: Step = async (client) =>
+        await callAs(client, tom, "confirm_data_import", {
+          ...args,
+          p_operation_id: randomUUID(),
+          p_plan_revision: 1,
+          p_may_wait: true,
+          p_left_out_fields: [],
+          p_omitted_rows: [],
+        });
+
+      const [early, late] = await inOrder(
+        { first, second, watcher: db },
+        winner === "discard" ? discard : confirm,
+        winner === "discard" ? confirm : discard,
+      );
+
+      expect(early).toMatchObject(WON);
+      expect(late).toMatchObject(LOST);
+
+      const result = await stateOf(id);
+      expect(result.steps.at(-1)).toEqual(
+        winner === "discard"
+          ? [revision + 1, "draft_discarded", maria.user]
+          : [revision + 1, "import_confirmed", tom.user],
+      );
+      expect(result.revision).toBe(revision + 1);
+    },
+  );
 
   it("records the letters once when two people confirm them together", async () => {
     const { s, maria, tom } = await opened();

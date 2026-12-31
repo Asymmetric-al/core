@@ -22,10 +22,7 @@ import {
   supportSavedViewsAnswer,
 } from "../../../../packages/api/src/admin/support-hub/answers";
 import { workflowSummariesAnswerSchema } from "../../../../packages/api/src/admin/workflows/summaries-answers";
-import {
-  pageSchema as recordPage,
-  recordsSchema,
-} from "../../../../packages/database/hooks/admin-crm-infinite";
+import type {CrmGridRow} from "../../../../packages/database/types";
 import {
   notesSchema,
   pageSchema as notePage,
@@ -44,6 +41,53 @@ import { z } from "../../../../packages/api/node_modules/zod";
 import { buildFixtureBundle, type FixtureBundle } from "./crm-contrib-fixtures";
 import { installModuleFixtures } from "./module-fixtures.mjs";
 import { installApiFixtures } from "./route-fixtures.mjs";
+
+const recordSchema = z.looseObject({
+  id: z.string(),
+  recordType: z.string().nullable(),
+  displayName: z.string().nullable(),
+  title: z.string().nullable(),
+  primaryOrganization: z.string().nullable(),
+  primaryContactLine: z.string().nullable(),
+  location: z.string().nullable(),
+  lifecycleStatus: z.string().nullable(),
+  lastGiftAt: z.string().nullable(),
+  lifetimeGiving: z.number(),
+  fundsGivenToSummary: z.string().nullable(),
+  lastTouchAt: z.string().nullable(),
+  nextTaskSummary: z.string().nullable(),
+  portalAccessLabel: z.enum(["linked", "none"]),
+  linkedAuthUserId: z.string().nullable(),
+  tags: z.array(z.string()),
+  assignedMissionaryName: z.string().nullable(),
+  ownerAssignmentId: z.string().nullish(),
+  avatarUrl: z.string().nullable(),
+  email: z.string().nullable(),
+  phone: z.string().nullable(),
+  notesPreview: z.string().nullable(),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+}) satisfies z.ZodType<CrmGridRow>;
+
+const recordsSchema = z.array(recordSchema);
+
+const recordPage = z.looseObject({
+  rows: z.array(recordSchema.partial().required({ id: true })),
+  nextCursor: z.string().nullable(),
+  hasMore: z.boolean(),
+  limit: z.number().optional(),
+  sort: z
+    .looseObject({ field: z.string(), direction: z.enum(["asc", "desc"]) })
+    .optional(),
+  filters: z
+    .looseObject({
+      recordTypes: z.array(z.string()),
+      lifecycleStatuses: z.array(z.string()),
+      tags: z.array(z.string()),
+      hasPortal: z.boolean().nullable(),
+    })
+    .optional(),
+});
 
 const here = dirname(fileURLToPath(import.meta.url));
 const failures: string[] = [];

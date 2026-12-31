@@ -1,3 +1,6 @@
+import { agentEndpointIssuer } from "@asym/api/agent-access/connections-open";
+import { ownDonorOrigin } from "@asym/api/auth/donor-account-origin";
+import { isAgentPath } from "@asym/auth/agent-paths";
 import { isUnswitchedDonorAddress } from "@asym/auth/core-names";
 import {
   answerDomainProbe,
@@ -41,6 +44,7 @@ import { isServeUnderPathsEnabled } from "@asym/database/document-reload";
 import { NextResponse } from "next/server";
 
 import { ACCOUNT_ADDRESS_PATH } from "./lib/account-address";
+import { answerAgentPath } from "./lib/agent-endpoint";
 import {
   publicRequestHost,
   resolvePublicSitePath,
@@ -100,6 +104,7 @@ const authOptions: AuthMiddlewareOptions = {
   suspendedDonorRedirectTo: "/auth/monthly-gifts",
   rootRedirect: { signedOut: "/login" },
   roleClass: "donor",
+  donorAccountOrigin: ownDonorOrigin,
   allowedRoles: ["donor"],
   resolveUserRole: resolveUserRoleFromDatabase,
 };
@@ -134,6 +139,11 @@ async function organizationName(request: NextRequest) {
   }
 
   const { pathname } = request.nextUrl;
+
+  if (isAgentPath(pathname) && agentEndpointIssuer() !== null) {
+    return await answerAgentPath(request);
+  }
+
   const resolved = resolvePublicSitePath(pathname);
   const host = publicRequestHost(request.headers);
   const onPaths = isServeUnderPathsEnabled();

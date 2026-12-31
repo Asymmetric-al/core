@@ -1,3 +1,5 @@
+import { randomUUID } from "node:crypto";
+
 import { createAuditLogger } from "@asym/lib/audit/logger";
 import { NextRequest } from "next/server";
 import { afterAll, beforeAll, expect, test, vi } from "vitest";
@@ -14,7 +16,10 @@ import {
   effectiveContributionStatus,
   summarizeContributions,
 } from "../../../apps/admin/app/(app)/contributions/hub-model";
-import { GET as detailGET } from "../../../packages/api/src/admin/contribution-operations/route";
+import {
+  GET as detailGET,
+  POST as actionPOST,
+} from "../../../packages/api/src/admin/contribution-operations/route";
 import { sharedGiftStatus } from "../../../packages/api/src/admin/contribution-shared";
 import { sharedContributionRowFieldsSchema } from "../../../packages/api/src/admin/contribution-shared/row-schema";
 import { parseAdminContributionsParams } from "../../../packages/api/src/admin/contributions/query";
@@ -34,7 +39,10 @@ import {
   staff,
 } from "../../unit/acceptance/issue-2681/wp8a-rest2a-harness";
 
-import type { SharedContributionRowFields } from "@asym/database/types";
+import type {
+  JsonObject,
+  SharedContributionRowFields,
+} from "@asym/database/types";
 import type pg from "pg";
 
 const BASE = "http://gift-state-session.invalid";
@@ -46,9 +54,24 @@ vi.hoisted(() => {
 const sheetAnswer = z.looseObject({
   contribution: z.looseObject({
     shared: sharedContributionRowFieldsSchema,
+    revision: z.string(),
+    actionAvailability: z.array(z.unknown()),
     stagedGift: z
-      .looseObject({ reviewReason: z.string().nullable() })
+      .looseObject({
+        reviewReason: z.string().nullable(),
+        updatedAt: z.string(),
+      })
       .nullable(),
+  }),
+});
+
+const actionAnswer = z.looseObject({
+  result: z.looseObject({
+    canonicalContribution: z.looseObject({
+      shared: z.looseObject({}),
+      stagedGift: z.looseObject({}).nullable(),
+      actionAvailability: z.array(z.looseObject({ actionType: z.string() })),
+    }),
   }),
 });
 
@@ -232,7 +255,7 @@ describeLive(
       return row;
     }
 
-    async function openSheet(reader: Reader, donationId: string) {
+    async function through(reader: Reader, call: () => Promise<Response>) {
       vi.stubGlobal(
         "fetch",
         async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -271,25 +294,46 @@ describeLive(
               error: "reads use the session only",
             }),
           },
-          () =>
-            detailGET(
-              new NextRequest(
-                `http://localhost/api/admin/contribution-operations/${donationId}`,
-                {
-                  headers: {
-                    authorization: `Bearer ${reader.token}`,
-                    "x-asym-tenant": reader.tenant,
-                    "x-asym-role-class": "staff",
-                  },
-                },
-              ),
-              { params: Promise.resolve({ contributionId: donationId }) },
-            ),
+          call,
         );
       } finally {
         vi.unstubAllGlobals();
       }
     }
+
+    const staffHeaders = (reader: Reader) => ({
+      authorization: `Bearer ${reader.token}`,
+      "x-asym-tenant": reader.tenant,
+      "x-asym-role-class": "staff",
+    });
+
+    const openSheet = (reader: Reader, donationId: string) =>
+      through(reader, () =>
+        detailGET(
+          new NextRequest(
+            `http://localhost/api/admin/contribution-operations/${donationId}`,
+            { headers: staffHeaders(reader) },
+          ),
+          { params: Promise.resolve({ contributionId: donationId }) },
+        ),
+      );
+
+    const act = (reader: Reader, body: JsonObject) =>
+      through(reader, () =>
+        actionPOST(
+          new NextRequest(
+            "http://localhost/api/admin/contribution-operations/actions",
+            {
+              method: "POST",
+              headers: {
+                ...staffHeaders(reader),
+                "content-type": "application/json",
+              },
+              body: JSON.stringify(body),
+            },
+          ),
+        ),
+      );
 
     async function sheet(reader: Reader, donationId: string) {
       const response = await openSheet(reader, donationId);
@@ -452,6 +496,56 @@ describeLive(
       expect(
         attention.items.some((item) => ids.has(item.contributionId ?? "")),
       ).toBe(false);
+    });
+
+    test("the answer to an action says nothing about the gift that a fresh read of the sheet denies", async () => {
+      const kit = postingKit(db);
+      let approving = "";
+      let reader: Reader;
+
+      await db.query("BEGIN");
+
+      try {
+        const world = await kit.world();
+        approving = (
+          await kit.stage(world.A, world.admin, { lines: [{ amount: 1200 }] })
+        ).donation;
+        await role(db, null);
+        await db.query("COMMIT");
+        reader = await signIn(world.admin);
+      } catch (error) {
+        await db.query("ROLLBACK");
+        throw error;
+      }
+
+      const before = await sheet(reader, approving);
+
+      const response = await act(reader, {
+        actionType: "approve_staged_gift",
+        contributionId: approving,
+        sourceSurface: "contribution_hub",
+        reason: "Matched the bank record",
+        confirmationToken: "confirmed",
+        idempotencyKey: randomUUID(),
+        expectedRevision: before.revision,
+        expectedStagedGiftUpdatedAt: before.stagedGift?.updatedAt,
+      });
+
+      const body: unknown = await response.json();
+      expect(response.status, JSON.stringify(body)).toBe(200);
+
+      const { canonicalContribution: answered } =
+        actionAnswer.parse(body).result;
+
+      const { actionAvailability, ...fields } = answered;
+      const fresh = await sheet(reader, approving);
+
+      expect(fresh.shared.receiptStatus).not.toBe("unavailable");
+      expect(fresh).toMatchObject(fields);
+      expect(fresh.actionAvailability).toEqual(
+        expect.arrayContaining(actionAvailability),
+      );
+      expect(JSON.stringify(answered)).not.toMatch(/receiptStatus|unavailable/);
     });
 
     test("Tasks reaches the second page through PostgREST when two gifts share updated_at to the microsecond (AL-2671 FR-144)", async () => {

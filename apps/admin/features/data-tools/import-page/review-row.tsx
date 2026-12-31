@@ -16,7 +16,13 @@ import { Choice, Notice } from "./parts";
 import { Cells, Changes } from "./row-values";
 import type { Decisions } from "./use-decisions";
 
-function Side({ title, children }: { title: string; children: ReactNode }) {
+export function Side({
+  title,
+  children,
+}: {
+  title: string;
+  children: ReactNode;
+}) {
   return (
     <div className="flex min-w-0 flex-col gap-2">
       <h6 className="text-xs font-medium text-muted-foreground">{title}</h6>

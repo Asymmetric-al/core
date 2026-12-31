@@ -58,3 +58,8 @@ export function readEmail(value: string | null | undefined): string | null {
 
   return email && email.length <= SIGN_IN_EMAIL_MAX_LENGTH ? email : null;
 }
+
+export const wait = (milliseconds: number) =>
+  new Promise<void>((resolve) => {
+    setTimeout(resolve, Math.max(0, milliseconds));
+  });

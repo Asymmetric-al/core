@@ -93,6 +93,28 @@ const FIELD_ACCOUNT_CALLS = {
       "p_correlation_id",
     ],
   },
+  read_expense_program: {
+    sql: "SELECT public.read_expense_program(p_tenant_id => $1, p_legal_entity_id => $2) AS r",
+    names: ["p_tenant_id", "p_legal_entity_id"],
+  },
+  save_expense_program: {
+    sql: `SELECT public.save_expense_program(
+            p_tenant_id => $1, p_legal_entity_id => $2, p_expected_version => $3, p_state => $4,
+            p_starts_on => $5, p_reviewer_id => $6, p_expected_time_zone => $7,
+            p_expected_currency => $8, p_command_id => $9, p_correlation_id => $10) AS r`,
+    names: [
+      "p_tenant_id",
+      "p_legal_entity_id",
+      "p_expected_version",
+      "p_state",
+      "p_starts_on",
+      "p_reviewer_id",
+      "p_expected_time_zone",
+      "p_expected_currency",
+      "p_command_id",
+      "p_correlation_id",
+    ],
+  },
 } as const;
 
 const fieldAccountCall = z.enum([
@@ -104,6 +126,8 @@ const fieldAccountCall = z.enum([
   "read_own_support_accounts",
   "read_field_support_sources",
   "set_field_support_source",
+  "read_expense_program",
+  "save_expense_program",
 ]);
 
 export async function callFieldAccounts(

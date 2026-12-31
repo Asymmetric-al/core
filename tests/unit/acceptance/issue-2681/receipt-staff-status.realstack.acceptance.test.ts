@@ -11,7 +11,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 
 import { Client } from "pg";
-import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, test, vi } from "vitest";
 
 import {
   ADMIN_URL,
@@ -33,6 +33,7 @@ import {
   storeEvent,
 } from "./wp8a-rest2a-harness";
 import type { Side, Staff } from "./wp8a-rest2a-harness";
+import { loadStaffReceiptDeliveryStates } from "../../../../packages/api/src/admin/contribution-shared/receipt-delivery-state";
 import { staffReceiptDeliveryStatesArgs } from "../../../../packages/api/src/admin/contributions/service";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires the migrated database", () =>
@@ -258,6 +259,53 @@ describe.skipIf(!ADMIN_URL)(
       );
     }
 
+    async function filtered(who: Staff, statuses: string[]) {
+      const r = await asCaller(db, who, FILTER_SQL, [statuses]);
+      expect(r.ok, r.message).toBe(true);
+      await role(db, null);
+
+      return r.rows.map(readRowId);
+    }
+
+    async function expectOnlyFilter(
+      who: Staff,
+      donation: string,
+      expected: string,
+    ) {
+      for (const status of [
+        "sent",
+        "pending",
+        "failed",
+        "not_sent",
+        "unavailable",
+      ]) {
+        const ids = await filtered(who, [status]);
+
+        expect(ids.includes(donation), `filter ${status}`).toBe(
+          status === expected,
+        );
+      }
+    }
+
+    async function setFile(
+      factsId: string,
+      file: { status: "pending" | "rendering"; reason?: string },
+    ) {
+      await role(db, null);
+
+      const changed = await db.query(
+        `update public.gift_receipt_files
+            set status=$2, pending_reason=$3,
+                claim_token=case when $2='rendering' then gen_random_uuid() end,
+                claimed_at=case when $2='rendering' then clock_timestamp() end,
+                prior_delivery_checked_at=case when $2='rendering' then clock_timestamp() end
+          where facts_id=$1`,
+        [factsId, file.status, file.reason ?? null],
+      );
+
+      expect(changed.rowCount).toBe(1);
+    }
+
     async function holdBeforeAutomaticDelivery(s: Stage, factsId: string) {
       await role(db, null);
 
@@ -392,12 +440,32 @@ describe.skipIf(!ADMIN_URL)(
       return r.rows;
     }
 
-    async function filtered(who: Staff, statuses: string[]) {
-      const r = await asCaller(db, who, FILTER_SQL, [statuses]);
-      expect(r.ok, r.message).toBe(true);
-      await role(db, null);
+    async function loaded(who: Staff, id: string) {
+      const rpc = vi
+        .fn()
+        .mockImplementation(
+          async (
+            _name: string,
+            args: ReturnType<typeof staffReceiptDeliveryStatesArgs>,
+          ) => {
+            const r = await asCaller(
+              db,
+              who,
+              "SELECT to_jsonb(s) AS row FROM public.staff_receipt_delivery_states($1::uuid[], $2) AS s",
+              [args.p_contribution_ids, args.p_include_attempts],
+            );
 
-      return r.rows.map(readRowId);
+            expect(r.ok, r.message).toBe(true);
+            await role(db, null);
+
+            return {
+              data: r.rows.map((found) => readRow(found).row),
+              error: null,
+            };
+          },
+        );
+
+      return (await loadStaffReceiptDeliveryStates({ rpc }, [id])).get(id);
     }
 
     async function stageStatus(s: Stage) {
@@ -474,9 +542,18 @@ describe.skipIf(!ADMIN_URL)(
             facts_version: 2,
           }),
         ]);
+        await expectOnlyFilter(s.finance, s.donation, "pending");
 
         const claimed = await claim(s, openedId);
         expect(claimed).toMatchObject({ claimed: true });
+        await expect(read(s.finance, [s.donation])).resolves.toEqual([
+          expect.objectContaining({
+            state: "sending",
+            receipt_status: "pending",
+            facts_version: 2,
+          }),
+        ]);
+        await expectOnlyFilter(s.finance, s.donation, "pending");
         await settleSent(s, openedId, readText(claimed.claimed_at));
 
         await expect(read(s.finance, [s.donation])).resolves.toEqual([
@@ -571,6 +648,355 @@ describe.skipIf(!ADMIN_URL)(
         await expect(filtered(part.finance, ["failed"])).resolves.toContain(
           part.donation,
         );
+      }));
+
+    async function setStoredStatus(donation: string, status: string) {
+      await role(db, null);
+      await db.query("set local session_replication_role=replica");
+      await db.query(
+        "update public.staged_gifts set receipt_status=$2 where donation_id=$1",
+        [donation, status],
+      );
+      await db.query("set local session_replication_role=origin");
+    }
+
+    async function unpostedGift(side: Side, surname: string) {
+      const email = `${randomUUID()}@example.test`;
+      await existingDonor(db, side, { name: `Ada ${surname}`, email });
+
+      const intake = await giftIntake(db, side, {
+        lines: [{ amount: 6000 }],
+        contact: { email, first: "Ada", last: surname },
+      });
+
+      await pay(db, intake);
+
+      return intake.donationId;
+    }
+
+    async function olderGift(side: Side, stored: string | null) {
+      await role(db, null);
+
+      const donation = readRowId(
+        (
+          await db.query(
+            `insert into public.donations (tenant_id, amount, currency, status, donation_type, gift_date)
+             values ($1, 4000, 'usd', 'completed', 'one_time', '2025-03-04') returning id`,
+            [side.tenant],
+          )
+        ).rows[0],
+      );
+
+      if (stored) {
+        await db.query(
+          `insert into public.staged_gifts (tenant_id, donation_id, intake_format, amount, currency, status, receipt_status)
+           values ($1, $2, 'legacy_header', 4000, 'usd', 'posted', $3)`,
+          [side.tenant, donation, stored],
+        );
+      }
+
+      return donation;
+    }
+
+    const STORED_STATUSES = [
+      "pending",
+      "sent",
+      "failed",
+      "suppressed",
+      "not_required",
+    ];
+
+    it("says unavailable for a posted gift whose first receipt has no delivery or queue row, whatever the staged gift's stored status says", () =>
+      inTx(db, async () => {
+        const { A, B } = await seedTwoTenants(db);
+        const s = await stage(A, "NoDelivery");
+        const other = await stage(B, "Untouched");
+        await sendV1(other);
+        const v1 = requiredFixture((await facts(s))[0]);
+        await role(db, null);
+        await db.query(
+          "delete from private.receipt_reissues where successor_facts_id=$1",
+          [readRowId(v1)],
+        );
+        const development = await staff(db, A, "development");
+
+        for (const stored of STORED_STATUSES) {
+          await setStoredStatus(s.donation, stored);
+
+          await expect(
+            read(s.finance, [s.donation]),
+            `stored ${stored}`,
+          ).resolves.toEqual([
+            expect.objectContaining({
+              contribution_id: s.donation,
+              state: null,
+              receipt_status: "pending",
+              facts_version: 1,
+              receipt_number: v1.num,
+              reason: "no_delivery_record",
+              attempted_at: null,
+            }),
+          ]);
+          await expectOnlyFilter(s.finance, s.donation, "unavailable");
+        }
+
+        await expect(read(development, [s.donation])).resolves.toEqual([
+          expect.objectContaining({
+            state: null,
+            facts_version: null,
+            receipt_number: null,
+            reason: "no_delivery_record",
+          }),
+        ]);
+
+        await expect(read(other.finance, [other.donation])).resolves.toEqual([
+          expect.objectContaining({ state: "sent", facts_version: 1 }),
+        ]);
+        await expect(
+          filtered(other.finance, ["unavailable"]),
+        ).resolves.not.toContain(s.donation);
+      }));
+
+    it("keeps the queue's answer for a first receipt without a delivery row, whatever the stored status says", () =>
+      inTx(db, async () => {
+        const { A } = await seedTwoTenants(db);
+        const s = await stage(A, "QueuedFirst");
+
+        for (const stored of STORED_STATUSES) {
+          await setStoredStatus(s.donation, stored);
+
+          await expect(
+            read(s.finance, [s.donation]),
+            `stored ${stored}`,
+          ).resolves.toEqual([
+            expect.objectContaining({
+              state: "queued",
+              receipt_status: "pending",
+              facts_version: 1,
+              reason: null,
+            }),
+          ]);
+          await expectOnlyFilter(s.finance, s.donation, "pending");
+        }
+      }));
+
+    it("reads a queued mail as failed only when the PDF of its own facts version failed for good", () =>
+      inTx(db, async () => {
+        const { A } = await seedTwoTenants(db);
+        const s = await stage(A, "NoFile");
+        const v1 = readRowId(requiredFixture((await facts(s))[0]));
+
+        const expectState = async (
+          state: string,
+          status: "pending" | "failed" | "sent",
+          reason: string | null,
+        ) => {
+          await expect(read(s.finance, [s.donation])).resolves.toEqual([
+            expect.objectContaining({ state, receipt_status: status, reason }),
+          ]);
+          await expectOnlyFilter(s.finance, s.donation, status);
+        };
+
+        for (const reason of ["render_failed", "template_unknown"]) {
+          await setFile(v1, { status: "pending", reason });
+          await expectState("failed", "failed", reason);
+        }
+
+        for (const reason of ["awaiting_render", "renderer_not_configured"]) {
+          await setFile(v1, { status: "pending", reason });
+          await expectState("queued", "pending", null);
+        }
+
+        await setFile(v1, { status: "rendering" });
+        await expectState("queued", "pending", null);
+
+        await setFile(v1, { status: "pending", reason: "render_failed" });
+        await holdBeforeAutomaticDelivery(s, v1);
+        await expectState("held", "pending", null);
+        await release(v1);
+
+        await refund(s, 3000);
+        const v2 = readRowId(requiredFixture((await facts(s))[1]));
+        await expectState("queued", "pending", null);
+        await setFile(v2, { status: "pending", reason: "render_failed" });
+        await expectState("failed", "failed", "render_failed");
+      }));
+
+    it("keeps a proven acceptance sent when the PDF failed for good, and never proves one by a PDF", () =>
+      inTx(db, async () => {
+        const { A } = await seedTwoTenants(db);
+        const s = await stage(A, "Accepted");
+        const v1 = readRowId(requiredFixture((await facts(s))[0]));
+        await markFileReady(v1);
+        await expect(read(s.finance, [s.donation])).resolves.toEqual([
+          expect.objectContaining({
+            state: "queued",
+            receipt_status: "pending",
+          }),
+        ]);
+
+        const accepted = await stage(A, "AcceptedFirst");
+        await sendV1(accepted);
+        const sent = readRowId(requiredFixture((await facts(accepted))[0]));
+        await role(db, null);
+        await db.query("set local session_replication_role=replica");
+        await db.query(
+          `update public.gift_receipt_files
+              set status='pending', pending_reason='render_failed', sha256=null, byte_size=null, rendered_at=null
+            where facts_id=$1`,
+          [sent],
+        );
+        await db.query("set local session_replication_role=origin");
+        await expect(
+          read(accepted.finance, [accepted.donation]),
+        ).resolves.toEqual([
+          expect.objectContaining({ state: "sent", receipt_status: "sent" }),
+        ]);
+        await db.query(
+          `update private.receipt_reissues set active_dispatch_id=gen_random_uuid()
+            where successor_facts_id=$1`,
+          [sent],
+        );
+        await expect(
+          read(accepted.finance, [accepted.donation]),
+        ).resolves.toEqual([
+          expect.objectContaining({
+            state: "failed",
+            receipt_status: "sent",
+            reason: "render_failed",
+          }),
+        ]);
+        await expectOnlyFilter(accepted.finance, accepted.donation, "sent");
+      }));
+
+    it("answers no state for a gift that is not posted yet, and never sent or not sent from its stored status", () =>
+      inTx(db, async () => {
+        const { A } = await seedTwoTenants(db);
+        const finance = await staff(db, A, "finance");
+        const donation = await unpostedGift(A, "NotPosted");
+
+        for (const stored of STORED_STATUSES) {
+          await setStoredStatus(donation, stored);
+
+          await expect(
+            read(finance, [donation]),
+            `stored ${stored}`,
+          ).resolves.toEqual([
+            expect.objectContaining({
+              state: null,
+              receipt_status: "pending",
+              facts_version: null,
+              reason: null,
+            }),
+          ]);
+          await expectOnlyFilter(finance, donation, "pending");
+        }
+      }));
+
+    it("says unavailable for a gift in the older format, which never had receipt facts, with or without a stored status", () =>
+      inTx(db, async () => {
+        const { A } = await seedTwoTenants(db);
+        const finance = await staff(db, A, "finance");
+
+        for (const stored of [null, ...STORED_STATUSES]) {
+          const donation = await olderGift(A, stored);
+
+          await expect(
+            read(finance, [donation]),
+            `stored ${stored}`,
+          ).resolves.toEqual([
+            expect.objectContaining({
+              state: null,
+              receipt_status: "pending",
+              facts_version: null,
+              reason: "no_receipt_facts",
+            }),
+          ]);
+          await expect(
+            loaded(finance, donation),
+            `the page's reader, stored ${stored}`,
+          ).resolves.toMatchObject({
+            receiptStatus: "unavailable",
+            delivery: { state: "unavailable", reason: "no_receipt_facts" },
+          });
+          await expectOnlyFilter(finance, donation, "unavailable");
+        }
+      }));
+
+    it("names why a posted gift got no receipt when its posting recorded that, and says unavailable when an eligible gift's facts are missing", () =>
+      inTx(db, async () => {
+        const { A } = await seedTwoTenants(db);
+        const finance = await staff(db, A, "finance");
+        const admin = await staff(db, A, "admin");
+
+        outcomeOf(
+          await asCaller(
+            db,
+            admin,
+            "select public.set_auto_posting_enabled($1,$2,$3) r",
+            [A.tenant, false, "Configure posting lane"],
+          ),
+        );
+
+        const donation = await unpostedGift(A, "NoTaxId");
+        await role(db, null);
+        await db.query(
+          "update public.legal_entities set tax_id=null where id=$1",
+          [A.entity],
+        );
+        const row = readStagedGift(await giftOf(db, donation));
+
+        const rev = readText(
+          readRow(
+            (
+              await db.query(
+                "select updated_at::text rev from public.staged_gifts where id=$1",
+                [row.id],
+              )
+            ).rows[0],
+          ).rev,
+        );
+
+        const approved = await asCaller(
+          db,
+          finance,
+          "select public.approve_and_post_staged_gift($1,$2,$3,$4,$5) r",
+          [A.tenant, row.id, rev, randomUUID(), "Post without a tax id"],
+        );
+
+        expect(approved.ok, approved.message).toBe(true);
+        await setStoredStatus(donation, "sent");
+
+        await expect(read(finance, [donation])).resolves.toEqual([
+          expect.objectContaining({
+            state: "withheld",
+            receipt_status: "not_sent",
+            facts_version: null,
+            reason: "issuer_tax_id_missing",
+          }),
+        ]);
+        await expectOnlyFilter(finance, donation, "not_sent");
+
+        await role(db, null);
+        await db.query("set constraints all immediate");
+        await db.query(
+          "alter table public.posted_gifts disable trigger posted_gifts_no_mutate",
+        );
+        await db.query(
+          "update public.posted_gifts set receipt_eligibility='eligible', receipt_ineligibility_reason=null where donation_id=$1",
+          [donation],
+        );
+        await db.query(
+          "alter table public.posted_gifts enable always trigger posted_gifts_no_mutate",
+        );
+
+        await expect(read(finance, [donation])).resolves.toEqual([
+          expect.objectContaining({
+            state: null,
+            reason: "no_receipt_facts",
+          }),
+        ]);
+        await expectOnlyFilter(finance, donation, "unavailable");
       }));
 
     it("gives staff without the organization's receipt PDF permission the gift's receipt state and status but no receipt number, version or mail outcome, and gives them to staff who hold it", () =>

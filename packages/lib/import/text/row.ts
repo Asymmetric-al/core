@@ -15,6 +15,7 @@ export interface MappedColumn {
   readonly field: ImportTargetField;
   readonly longest: number;
   readonly isBlank: (cell: string) => boolean;
+  readonly readOption?: (cell: string) => string | null | undefined;
   readonly readCell?: (cell: string, padded?: boolean) => CellReading;
 }
 
@@ -48,7 +49,7 @@ export function toWidth(row: ImportTextRow, width: number): ImportTextRow {
 
 const NUMBER_KINDS = new Set([...DIGIT_KINDS, "source_id"]);
 
-const WORD_KINDS = new Set(["email", "text", "yes_no"]);
+const WORD_KINDS = new Set(["email", "text", "yes_no", "option"]);
 
 const PHONE_BREAK = /[^\p{Nd}\s().+\-\u2010-\u2015]+|[\r\n]+|(?=\+)/u;
 
@@ -127,10 +128,14 @@ function missing(
     const found = [...mapped].filter(([, { field }]) => field.key === key);
     const columns = found.map(([column]) => column);
 
-    return found.every(
-      ([column, target]) =>
-        !errors.has(column) && target.isBlank(cells[column - 1] ?? ""),
-    )
+    return found.every(([column, target]) => {
+      const cell = cells[column - 1] ?? "";
+
+      return (
+        !errors.has(column) &&
+        (target.isBlank(cell) || target.readOption?.(cell) === null)
+      );
+    })
       ? [
           {
             code: "missing_value",
@@ -281,6 +286,17 @@ export function planRow(
     const { key, cardinality, kind } = target.field;
     const named = { field: key, column, value };
 
+    const chosen = kind === "option" ? target.readOption?.(value) : value;
+
+    if (chosen === undefined) {
+      problems.push({ code: "unknown_option", ...named });
+      continue;
+    }
+
+    if (chosen === null) {
+      continue;
+    }
+
     const padded = row.paddedColumns?.includes(column);
 
     const { problem, ...reading } =
@@ -288,7 +304,7 @@ export function planRow(
         ? { problem: "partial_date" as const }
         : (target.readCell?.(value, padded) ?? {});
 
-    const effect = { ...named, ...reading };
+    const effect = { ...named, value: chosen, ...reading };
 
     const warning =
       kind === "postal_code" && padded

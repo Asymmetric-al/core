@@ -1,5 +1,10 @@
 import type { ImportAnswer } from "@asym/api/admin/imports-migration/import-answers";
 import {
+  COLUMN_WORDS,
+  STEP_WORDS,
+  VALUE_WORDS,
+} from "@asym/api/admin/imports-migration/import-words";
+import {
   getDocumentScope,
   useFixedDocumentScope,
 } from "@asym/database/document-scope";
@@ -11,7 +16,9 @@ import {
   askBeforeUnload,
   CHOICE_STEPS,
   columnsSaves,
+  modeSaves,
   rowSaves,
+  valueSaves,
 } from "./choice-saves";
 import type {
   ChoiceSave,
@@ -22,7 +29,9 @@ import type {
   UnsavedChoices,
 } from "./choice-saves";
 import type { DecidedColumn } from "./column-decisions";
+import { canMatchValues } from "./kept-step";
 import type { KeptStep } from "./kept-step";
+import type { OwnPicks } from "./own-picks";
 import { isSignedOut } from "./polling";
 
 const NONE: StepChoices = {
@@ -33,16 +42,34 @@ const NONE: StepChoices = {
   hasWork: false,
 };
 
+export type ClosedSteps = Readonly<Partial<Record<ChoiceStep, string>>>;
+
+export function closedSteps(view: ImportAnswer): ClosedSteps {
+  if (view.hidden) {
+    return { values: STEP_WORDS.showToSave, review: STEP_WORDS.showToSave };
+  }
+
+  const why =
+    view.check?.state === "running" ? COLUMN_WORDS.checking : VALUE_WORDS.first;
+
+  return {
+    ...(!canMatchValues(view) && { values: why }),
+    ...(view.plan === null && { review: why }),
+  };
+}
+
 export function unsavedChoices(
-  { confirmed, prepared }: ImportAnswer,
+  view: ImportAnswer,
   kept: KeptStep,
+  picks: OwnPicks,
   decided: readonly DecidedColumn[],
   isHeld: (step: ChoiceStep) => boolean,
 ): UnsavedChoices {
-  if (confirmed) {
-    return { file: NONE, columns: NONE };
+  if (view.confirmed) {
+    return { file: NONE, columns: NONE, values: NONE, review: NONE };
   }
 
+  const closed = closedSteps(view);
   const { row, columns, apart, resetsEdits } = kept;
   const needsTick = columns?.mapping.hasEdits === true && !resetsEdits;
 
@@ -60,6 +87,16 @@ export function unsavedChoices(
         : finished.filter(({ isRefused }) => !isRefused),
   });
 
+  const picked = (
+    step: "review" | "values",
+    finished: readonly ChoiceSave[],
+    changedMeanwhile: boolean,
+  ) => ({
+    ...choicesOf(step, finished, changedMeanwhile, closed[step] !== undefined),
+    isApart: false,
+    hasWork: finished.length > 0,
+  });
+
   return {
     file: {
       ...choicesOf(
@@ -74,7 +111,7 @@ export function unsavedChoices(
     columns: {
       ...choicesOf(
         "columns",
-        columnsSaves(kept, decided, prepared?.sources),
+        columnsSaves(kept, decided, view.prepared?.sources),
         columns?.changedMeanwhile === true,
         needsTick,
       ),
@@ -84,6 +121,12 @@ export function unsavedChoices(
         apart !== undefined ||
         decided.some(({ typed }) => typed.trim() !== ""),
     },
+    values: picked("values", valueSaves(picks), false),
+    review: picked(
+      "review",
+      modeSaves(picks, view.plan?.revision ?? 0),
+      picks.modes.changedMeanwhile,
+    ),
   };
 }
 

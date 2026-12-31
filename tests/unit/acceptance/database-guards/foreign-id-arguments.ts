@@ -101,6 +101,7 @@ const NAMED_ROW = new Map<string, string | null>(
     profile_id: "public.profiles",
     public_id: "public.support_tickets:public_id",
     queue_id: "public.mission_control_queues",
+    recent_id: "public.parties",
     referenced_fund_id: "public.funds",
     referenced_worker_id: "public.missionaries",
     release_id: "public.site_releases",
@@ -179,12 +180,14 @@ const NAMED_ROW = new Map<string, string | null>(
     "add_crm_organization_contact.person_id": "public.parties",
     "end_crm_organization_contact.contact_id": "public.org_contacts",
     "set_crm_party_kind.party_ids": "public.parties",
+    "record_data_import_value.option_id": null,
     "record_data_import_file.file_id": null,
     "read_data_imports.started_by":
       "public.imports_migration_imports:created_by",
     "resolve_donor_account_name.label": "private.donor_account_names:label",
     "resume_recurring_gift.group": "paused gift",
     "sealed_care_case_log.before_id": "private.sealed_care_log",
+    "save_expense_program.reviewer_id": "colleague membership",
     "search_support_tickets.after_id": "first ticket",
     "search_support_tickets.queue_id": null,
     "set_assignment_legal_entity.membership_id": "colleague membership",
@@ -250,6 +253,8 @@ const NAMED_ROW = new Map<string, string | null>(
     "clear_eve_retention_hold.hold_id": "public.eve_retention_holds",
     "decide_contribution_change_request.request_id":
       "public.contribution_correction_requests",
+    "decide_reviewed_gift_change.request_id":
+      "public.contribution_correction_requests",
     "decide_follower_request.request_id": "public.follower_requests",
     "allow_agent_connection.request_id": "authz.agent_authorization_requests",
     "check_agent_client.request_id": "authz.agent_authorization_requests",
@@ -259,6 +264,8 @@ const NAMED_ROW = new Map<string, string | null>(
     "start_agent_connection.client_id": null,
     "end_program_connections.client_id": "authz.agent_connections:client_id",
     "issue_operator_handoff.target_id": "public.membership_invitations",
+    "preview_posted_gift_change.request_id":
+      "public.contribution_correction_requests",
     "operator_handoff_target.target_id": "public.membership_invitations",
     "run_local_giving_reconciliation.after": "public.donations",
     "support_finish_inbound_dispatch.request_id":
@@ -272,6 +279,9 @@ const NAMED_ROW = new Map<string, string | null>(
     "admit_donor_avatar_finalize.asset_id": "donor photo",
     "read_data_import_header.import_id": "import with a read file",
     "read_data_import_header.upload_id": "read import file",
+    "change_remembered_mapping.mapping_id":
+      "public.imports_migration_remembered_mappings:id",
+    "record_data_import_value.import_id": "import with a read file",
     "read_data_import_first_rows.import_id": "import with a read file",
     "read_data_import_first_rows.upload_id": "read import file",
     "admit_own_media_finalize.asset_id": "missionary photo",
@@ -375,6 +385,8 @@ const NEW_ROW_ID = new Map(
     "add_partner.idempotency_key": "public.crm_command_logs:idempotency_key",
     "add_partner.request_id": "public.crm_command_logs:request_id",
     "apply_posted_gift_item.command": "private.posted_item_commands:command_id",
+    "apply_reviewed_gift_item.command":
+      "private.posted_item_commands:command_id",
     "approve_native_books.command_id":
       "private.accounting_native_decisions:command_id",
     "change_accounting_account.command_id":
@@ -427,9 +439,13 @@ const NEW_ROW_ID = new Map(
     "request_site_publish.request_key": "public.publish_intents:request_key",
     "request_contribution_change.key":
       "public.contribution_correction_requests:request_command_id",
+    "request_reviewed_gift_change.command":
+      "public.contribution_correction_requests:request_command_id",
     "request_gift_refund.command":
       "private.posted_refund_reservations:command_id",
     "save_check_in_draft.operation_id": "private.check_in_drafts:operation_id",
+    "save_expense_program.command_id":
+      "private.expense_program_versions:command_id",
     "save_field_support_person.command_id":
       "private.field_support_participants:command_id",
     "save_workspace_guide_draft.command_id":
@@ -453,6 +469,8 @@ const NEW_ROW_ID = new Map(
       "public.imports_migration_import_steps:operation_id",
     "record_data_import_columns.operation_id":
       "public.imports_migration_import_steps:operation_id",
+    "set_data_import_column_mode.operation_id":
+      "public.imports_migration_import_steps:operation_id",
     "finish_data_import_plan.operation_id":
       "public.imports_migration_import_steps:operation_id",
     "request_data_import_plan.operation_id":
@@ -461,8 +479,14 @@ const NEW_ROW_ID = new Map(
       "public.imports_migration_import_steps:operation_id",
     "end_data_import.operation_id":
       "public.imports_migration_import_steps:operation_id",
+    "record_data_import_value.operation_id":
+      "public.imports_migration_import_steps:operation_id",
+    "discard_data_import.operation_id":
+      "public.imports_migration_import_steps:operation_id",
     "resume_data_import.operation_id":
       "public.imports_migration_import_steps:operation_id",
+    "change_remembered_mapping.operation_id":
+      "public.imports_migration_remembered_activity:operation_id",
     "rename_data_import.operation_id":
       "public.imports_migration_import_activity:operation_id",
     "place_import_legal_hold.operation_id":
@@ -581,6 +605,7 @@ const VALUES_AT_THE_CALL = new Map<string, () => Json>(
     "missionary_supporter_summary.month": today,
     "pause_recurring_gift.starts_on": today,
     "resume_recurring_gift.ends_on": today,
+    "save_expense_program.starts_on": firstOfNextMonth,
     "skip_recurring_gift.date": firstOfNextMonth,
   }),
 );
@@ -659,6 +684,8 @@ const VALUES = new Map<string, Json>(
     "set_agent_rights.expires_at": "2100-01-01",
     "apply_posted_gift_item.action": "fund_correction",
     "apply_posted_gift_item.revision": 0,
+    "apply_reviewed_gift_item.action": "fund_correction",
+    "apply_reviewed_gift_item.revision": 0,
     "authorize_receipt_resend.kind": "provider_case",
     "authorize_receipt_resend.reference": "sweep-case-0001",
     "apply_eve_budget_emergency_override.expires_at": new Date(
@@ -751,6 +778,8 @@ const VALUES = new Map<string, Json>(
     "decide_accounting_donor_terms.held_as": "own",
     "decide_accounting_donor_terms.support_condition": "unconditional",
     "decide_accounting_donor_terms.terms_key": "no_words_saved",
+    "crm_search_ids.term": "Donor",
+    "search_crm_records.term": "Donor",
     "crm_donor_giving_keys.after_value": "9000000000000000",
     "crm_donor_giving_keys.sort": "total_given",
     "crm_donors_by_giving.after_value": "9000000000000000",
@@ -758,6 +787,7 @@ const VALUES = new Map<string, Json>(
     "crm_party_facets.kind": null,
     "crm_party_facets.org_type": null,
     "crm_party_rows.join_touch": true,
+    "crm_task_rows.term": null,
     "crm_relationship_list.state": "all",
     "decide_follower_request.operation": "update",
     "decide_follower_request.status": "approved",
@@ -787,6 +817,8 @@ const VALUES = new Map<string, Json>(
     "place_import_legal_hold.reason": "audit",
     "place_import_legal_hold.review_on": "2100-01-01",
     "place_import_legal_hold.scope": "import",
+    "preview_posted_gift_change.action": "fund_correction",
+    "preview_posted_gift_change.revision": 0,
     "preview_posted_gift_split.action": "amount_correction",
     "preview_posted_gift_split.revision": 0,
     "preview_recurring_pause.action": "pause",
@@ -803,11 +835,19 @@ const VALUES = new Map<string, Json>(
     "record_board_designation.decided_by": "The board",
     "record_board_designation.decided_on": "2026-02-15",
     "record_board_designation.name": "Building reserve",
+    "change_remembered_mapping.expected_sequence": 1,
+    "change_remembered_mapping.expected_version": 1,
+    "change_remembered_mapping.activity": "renamed",
+    "read_remembered_mappings.search": "",
     "read_data_imports.from": null,
     "read_data_imports.kind": null,
     "read_data_imports.needs_attention": false,
     "read_data_imports.status": null,
     "read_data_imports.to": null,
+    "record_data_import_value.option_id": "freq_m",
+    "record_data_import_value.expected_revision": 1,
+    "record_data_import_value.column": 2,
+    "record_data_import_value.row": 2,
     "record_data_import_columns.separator": ",",
     "record_data_import_columns.text_encoding": "windows-1252",
     "record_data_import_file.file_type": "csv",
@@ -820,6 +860,8 @@ const VALUES = new Map<string, Json>(
     "register_imports_source_namespace.source_system": "sweep_system",
     "release_import_legal_hold.reason": "matter_ended",
     "request_contribution_change.action": "fund_correction",
+    "request_reviewed_gift_change.action": "fund_correction",
+    "request_reviewed_gift_change.revision": 0,
     "resolve_parked_provider_work.kind": "event_case",
     "resolve_parked_provider_work.action": "adopt",
     "restrict_worker_publication.alias_is_pseudonym": false,
@@ -827,6 +869,10 @@ const VALUES = new Map<string, Json>(
     "reverse_import.action": "reverse",
     "review_profile_revision.decision": "approve",
     "save_contribution_approval_policy.mode": "separation_of_duties",
+    "save_expense_program.expected_currency": "usd",
+    "save_expense_program.expected_time_zone": "UTC",
+    "save_expense_program.expected_version": 1,
+    "save_expense_program.state": "on",
     "save_ministry_update.visibility": "public",
     "save_workspace_resource_draft.expected_revision": 4,
     "save_mission_control_automation_rule.enabled": false,
@@ -848,6 +894,8 @@ const VALUES = new Map<string, Json>(
     "sealed_care_intakes.closed": false,
     "set_assignment_legal_entity.scope": "legal_entity",
     "set_contribution_approval_policy.mode": "separation_of_duties",
+    "set_data_import_column_mode.column": 1,
+    "set_data_import_column_mode.mode": "ignore",
     "set_deductibility_default.policy": "fully_deductible",
     "set_eve_retention_hold.scope_type": "artifact",
     "set_legal_entity_tax_time_zone.time_zone": "America/Chicago",

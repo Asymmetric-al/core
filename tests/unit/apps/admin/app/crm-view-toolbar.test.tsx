@@ -1,59 +1,30 @@
 // @vitest-environment jsdom
+import { render, screen, within } from "@testing-library/react";
+import { expect, test } from "vitest";
+import Layout from "../../../../../apps/admin/app/(app)/crm/layout";
+import Drawer from "../../../../../apps/admin/app/(app)/crm/@drawer/default";
 
-import {
-  cleanup,
-  fireEvent,
-  render,
-  screen,
-  within,
-} from "@testing-library/react";
-import { afterEach, expect, test, vi } from "vitest";
+test("the shared CRM layout has five lists, Notes, Relationships and a parallel drawer slot", () => {
+  render(<Layout drawer={<span>Drawer content</span>}>Page content</Layout>);
+  const nav = within(screen.getByRole("navigation", { name: "CRM lists" }));
 
-afterEach(cleanup);
+  for (const path of [
+    "",
+    "/people",
+    "/churches",
+    "/organizations",
+    "/households",
+    "/notes",
+    "/relationships",
+  ]) {
+    expect(
+      nav
+        .getAllByRole("link")
+        .some((link) => link.getAttribute("href") === `/crm${path}`),
+    ).toBe(true);
+  }
 
-test("announces the selected CRM view and preserves single selection", async () => {
-  const { CrmViewToolbar } =
-    await import("../../../../../apps/admin/app/(app)/crm/page-client");
-
-  const setView = vi.fn<() => void>();
-
-  const { rerender } = render(
-    <CrmViewToolbar view="table" setView={setView} />,
-  );
-
-  const table = screen.getByRole("button", { name: "Show CRM table view" });
-
-  const kanban = screen.getByRole("button", {
-    name: "Show CRM kanban board by status",
-  });
-
-  expect(table.getAttribute("aria-pressed")).toBe("true");
-  expect(kanban.getAttribute("aria-pressed")).toBe("false");
-  fireEvent.click(kanban);
-  expect(setView).toHaveBeenCalledWith("kanban");
-  rerender(<CrmViewToolbar view="kanban" setView={setView} />);
-  expect(kanban.getAttribute("aria-pressed")).toBe("true");
-  setView.mockClear();
-  fireEvent.click(kanban);
-  expect(setView).not.toHaveBeenCalled();
-  expect(
-    screen.getByRole("link", { name: "Relationships" }).getAttribute("href"),
-  ).toBe("/crm/relationships");
-  expect(screen.getByRole("link", { name: "Notes" }).getAttribute("href")).toBe(
-    "/crm/notes",
-  );
-});
-
-test("labels both CRM views before hover or focus", async () => {
-  const { CrmViewToolbar } =
-    await import("../../../../../apps/admin/app/(app)/crm/page-client");
-
-  render(<CrmViewToolbar view="table" setView={vi.fn<() => void>()} />);
-  const views = within(screen.getByRole("group", { name: "CRM view" }));
-  expect(views.getByRole("button", { pressed: true }).textContent).toBe(
-    "Table",
-  );
-  expect(views.getByRole("button", { pressed: false }).textContent).toBe(
-    "Board by status",
-  );
+  expect(screen.getByText("Drawer content")).toBeTruthy();
+  expect(screen.getByText("Page content")).toBeTruthy();
+  expect(Drawer()).toBeNull();
 });

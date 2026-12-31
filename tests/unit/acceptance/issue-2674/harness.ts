@@ -41,6 +41,14 @@ export function migrationBody(file: string) {
 }
 
 const LATER_WORKFLOW_READERS_NEWEST_FIRST = [
+  "20270357366752_al2575_replace_values.sql",
+  "20270357366753_al2579_held_review.sql",
+  "20270357366751_al2579_held_expiry.sql",
+  "20270357366750_al2575_fill_or_ignore.sql",
+  "20270357366749_al2565_manage_mappings.sql",
+  "20270357366748_al2565_remembered_mappings.sql",
+  "20270357366747_al2565_value_choices.sql",
+  "20270357366746_al2566_discard_drafts.sql",
   "20270357366745_al2580_rename_import.sql",
   "20270357366744_al2576_resume.sql",
   "20270357366743_al2576_suspended_organization.sql",
@@ -56,7 +64,9 @@ const LATER_WORKFLOW_READERS_NEWEST_FIRST = [
   "20270357366679_al3339_inbound_dispatch_order.sql",
   "20270357366678_al2564_xlsx_files.sql",
   "20270357366677_al2576_every_end.sql",
-];
+]
+  .toSorted()
+  .toReversed();
 
 const undoAndRedo = (newestFirst: readonly string[]) => ({
   back: newestFirst

@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 import type { Locator, Page, Response, Route } from "@playwright/test";
 
+import { emptyFacets, partyList } from "./helpers/crm-party-list";
 import { adminBaseURL } from "./base-urls";
 import { installDemoSessionInBrowser } from "./helpers/install-demo-session";
 import { hideNextDevOverlay } from "./helpers/next-dev-overlay";
@@ -49,6 +50,20 @@ function detailBody(pathname: string): DetailBody | undefined {
 async function answerFixtureRead(route: Route): Promise<void> {
   const request = route.request();
   const { pathname } = new URL(request.url());
+
+  if (pathname === "/api/admin/crm/parties") {
+    await route.fulfill({
+      json: partyList(bodies.endpoints["GET /api/admin/crm/records"].rows),
+    });
+
+    return;
+  }
+
+  if (pathname === "/api/admin/crm/parties/facets") {
+    await route.fulfill({ json: emptyFacets });
+
+    return;
+  }
 
   const listBody = Object.entries(bodies.endpoints).find(
     ([key]) => key === `GET ${pathname}`,

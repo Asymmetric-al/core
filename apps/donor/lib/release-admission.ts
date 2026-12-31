@@ -1,4 +1,5 @@
 import { readPublicOldAddress } from "@asym/api/cms/public/old-address";
+import { donorRedirectSearch } from "@asym/auth/donor-redirect";
 import { frontNotFound } from "@asym/auth/front";
 import { anonymousPassThrough } from "@asym/auth/middleware";
 import { anonymousRequest } from "@asym/auth/organization-name";
@@ -40,6 +41,7 @@ function redirectToPath(
 ) {
   const target = new URL(request.nextUrl.href);
   target.pathname = path;
+  target.search = donorRedirectSearch(request);
 
   return NextResponse.redirect(target, {
     status: 308,

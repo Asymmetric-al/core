@@ -26,7 +26,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@asym/ui/components/shadcn/select";
-import { useEffect, useLayoutEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { z } from "zod";
 
 import { UnsavedCorrection } from "./correction-draft";
@@ -439,6 +439,16 @@ export function ProblemGrid({
   rows: readonly ReviewRow[];
   edits: Edits;
 }) {
+  const grid = useRef<HTMLDivElement>(null);
+
+  useLayoutEffect(() => {
+    if (!edits.busy) {
+      grid.current
+        ?.querySelector('[role="gridcell"]:focus')
+        ?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+    }
+  }, [edits.busy]);
+
   const cells = rows.flatMap((row) =>
     (row.repairs ?? []).map((repair, index) => ({
       ...repair,
@@ -523,7 +533,7 @@ export function ProblemGrid({
   ];
 
   return (
-    <div className="flex min-w-0 flex-col gap-3">
+    <div ref={grid} className="flex min-w-0 flex-col gap-3">
       <FindAndReplace
         names={names}
         first={

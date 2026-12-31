@@ -5,8 +5,8 @@ import Link from "next/link";
 import type { Metadata } from "next";
 
 export const APPLICATION_NOT_FOUND_METADATA: Metadata = {
-  title: { absolute: "Not Found | Give Hope" },
-  description: "The requested Give Hope page does not exist.",
+  title: { absolute: "Page not found" },
+  description: "The requested page does not exist.",
   robots: { index: false },
 };
 

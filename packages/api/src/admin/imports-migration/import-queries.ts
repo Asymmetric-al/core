@@ -6,6 +6,7 @@ import { z } from "zod";
 
 import { openImportReview } from "../../identity/tenant-guard";
 import { templateKey } from "./column-matcher";
+import { columnsToWrite, withModes } from "./column-modes";
 import {
   detailOf,
   fileVisibility,
@@ -14,20 +15,25 @@ import {
   readAs,
 } from "./column-use";
 import {
+  columnModesView,
   idReport,
   leftOutView,
   mappingView,
   overridesView,
   protectedIn,
+  valuesChangedView,
 } from "./column-views";
 import type {
+  ColumnModeView,
   IdReportView,
   LeftOutView,
   MappingView,
+  ModesViewer,
   OverrideView,
+  ValuesChanged,
 } from "./column-views";
 import { createDataToolsAccess } from "./data-tools-access";
-import type { AccessSubject } from "./data-tools-access";
+import type { AccessSubject, RightEnd } from "./data-tools-access";
 import type { DataToolsKey } from "./data-tools-levels";
 import type {
   ImportCaller,
@@ -37,7 +43,13 @@ import type {
 } from "./import-commands";
 import { historyView, latestChangeIn, whyBuiltAgain } from "./import-history";
 import type { HistoryEntry, LatestChange } from "./import-history";
-import { LIST_WORDS, renamedOf, resultOf } from "./import-list-words";
+import {
+  discardOf,
+  LIST_WORDS,
+  momentIn,
+  renamedOf,
+  resultOf,
+} from "./import-list-words";
 import type { Renamed } from "./import-list-words";
 import { progressOf } from "./import-progress";
 import { createFileRecords, readFileValues } from "./import-file-records";
@@ -58,6 +70,7 @@ import {
   checkResume,
   remainingIn,
   isWriteWithheld,
+  optionFieldFor,
   lockedAmong,
   fitsSeen,
   visibleFits,
@@ -73,6 +86,7 @@ import type {
 } from "./import-owners";
 import {
   createImportRecords,
+  needsBesideRun,
   PROBLEM_CODES,
   ROW_OUTCOMES,
   SEPARATORS,
@@ -105,10 +119,12 @@ import {
   FILE_STOPPED_WORDS,
   DUPLICATE_WORDS,
   DUPLICATE_UNFINISHED,
+  EXPIRED_ROW_WORDS,
   FILING_ACCESS_LOST,
   FILING_UNFINISHED,
   FILING_WORDS,
   GROUP_WORDS,
+  HELD_REVIEW_WORDS,
   HELD_ROW_WORDS,
   IMPORT_WORDS,
   KEPT_WORDS,
@@ -128,10 +144,12 @@ import {
   problemWords,
   REASON_WORDS,
   REFUSAL_WORDS,
+  REPLACE_WORDS,
   restrictionsNotSaved,
   rowNotWritten,
   rowsNotWritten,
   SOURCE_CONFLICT_WORDS,
+  startReplacing,
   startWords,
   stepWithoutEmail,
   STATUS_WORDS,
@@ -156,6 +174,15 @@ import {
 import type { DuplicateSight, Sights } from "./record-sight";
 import { choicesOf, createReviewRecords, groupChoices } from "./review-records";
 import type { ReviewRecord, ReviewRow, RowsWanted } from "./review-records";
+import {
+  asksForNoContact,
+  cellLabels,
+  hiddenFieldsIn,
+  joined,
+  PAGE_ROWS,
+  shownCells,
+} from "./row-cells";
+import type { KnownFields } from "./row-cells";
 import { newMainValues } from "./row-writes";
 import { refuse } from "./source-binding-ports";
 import type { Refused } from "./source-binding-ports";
@@ -168,11 +195,15 @@ import {
 } from "./switch-state";
 import { identifier } from "./telemetry";
 
-const PAGE_ROWS = 100;
-
 const problemsSchema = z.strictObject({
   importId: z.guid(),
   afterRow: z.int32().nonnegative().default(0),
+});
+
+const valuesSchema = problemsSchema.extend({
+  column: z.int32().positive(),
+  search: z.string().trim().max(200).optional(),
+  spellingAfter: z.int32().nonnegative().default(0),
 });
 
 const outcomesSchema = problemsSchema.extend({
@@ -452,6 +483,8 @@ export interface ImportView {
   readonly startedBy: string;
   readonly history: readonly HistoryEntry[];
   readonly rebuilt: string | undefined;
+  readonly discard: ReturnType<typeof discardOf>;
+  readonly mayDiscard: boolean;
   readonly renamed: Renamed | null;
   readonly rename: { readonly version: number } | null;
   readonly followOnly: boolean;
@@ -475,6 +508,11 @@ export interface ImportView {
   readonly summary: ReturnType<typeof resultOf>["outcomes"];
   readonly finishedAt: string | null;
   readonly reversalDeadline: string | null;
+  readonly reviewDeadline: string | null;
+  readonly reviewEnded: boolean;
+  readonly notReviewedInTime: number;
+  readonly leftOutInReview: number;
+  readonly reviewsHeld?: true;
   readonly outcomes: {
     readonly written: number;
     readonly notWritten: number;
@@ -492,7 +530,9 @@ export interface ImportView {
       }[]
     | undefined;
   readonly readingChanged: boolean;
+  readonly valuesChanged: readonly ValuesChanged[] | undefined;
   readonly confirm: string | undefined;
+  readonly confirmWarns: boolean;
   readonly accessEnds: string | undefined;
   readonly confirmUnchecked: boolean;
   readonly resume?: { readonly remaining: number } | undefined;
@@ -503,6 +543,7 @@ export interface ImportView {
   readonly rowsUnsure: boolean;
   readonly overrides: readonly OverrideView[];
   readonly leftOut: readonly LeftOutView[];
+  readonly columnModes: readonly ColumnModeView[];
   readonly notWritten: readonly {
     readonly field: string;
     readonly happened: string;
@@ -512,6 +553,7 @@ export interface ImportView {
   readonly prepared:
     | {
         readonly file: FileView | undefined;
+        readonly hasValueChoices?: true;
         readonly maySeeFileName: boolean;
         readonly hasFile: boolean;
         readonly fileName: string | null | undefined;
@@ -688,6 +730,11 @@ function checkOf(
     ...(own[stopped] ?? { happened: reason, nextStep }),
   };
 }
+
+const NO_MODES: Pick<ImportView, "columnModes" | "valuesChanged"> = {
+  columnModes: [],
+  valuesChanged: undefined,
+};
 
 function changedIn({
   plan,
@@ -889,17 +936,6 @@ function matchOf(
     : undefined;
 }
 
-const joined = (
-  values: readonly { readonly field: string | null; readonly value: string }[],
-  key: string,
-) => {
-  const found = values.flatMap(({ field, value }) =>
-    field === key ? [value] : [],
-  );
-
-  return found.length === 0 ? undefined : found.join(", ");
-};
-
 const BESIDE: ReadonlySet<PeopleFieldKind> = new Set([
   "address",
   "email",
@@ -908,8 +944,6 @@ const BESIDE: ReadonlySet<PeopleFieldKind> = new Set([
   "postal_code",
   "tag",
 ] as const);
-
-type KnownFields = ReadonlyMap<string, PeopleField>;
 
 const COUNTED_IN_HOUSEHOLD: ReadonlySet<ReviewGroup> = new Set([
   "needs_decision",
@@ -987,11 +1021,8 @@ const besideNote = (row: ReviewRow, field: PeopleField, fields: KnownFields) =>
     ? ADDITION_WORDS.movedHere
     : ADDITION_WORDS.beside;
 
-const isRestricted = ({ record_id: id }: ReviewRow, sights: Sights) => {
-  const sight = id === null ? undefined : sights.get(id);
-
-  return sight?.sight === "seen" && sight.doNotContact === true;
-};
+const isRestricted = ({ record_id: id }: ReviewRow, sights: Sights) =>
+  asksForNoContact(id === null ? undefined : sights.get(id));
 
 interface NotEditable {
   readonly fields: readonly PeopleField[];
@@ -1046,6 +1077,10 @@ function changesOf(
         result: change.result,
         note: ADDITION_WORDS.becomesMain,
       };
+    }
+
+    if (change.replaces === true) {
+      return { ...shown, result: change.result, note: ADDITION_WORDS.replaces };
     }
 
     return {
@@ -1146,6 +1181,21 @@ const isFoundByHidden = (
   hidden.size > 0 &&
   (foundIn ?? []).every((column) => hidden.has(column));
 
+const rowNotice = (
+  { expired, group, left_out_in_review: isReviewed }: ReviewRow,
+  notice: string | undefined,
+) => {
+  if (expired) {
+    return EXPIRED_ROW_WORDS;
+  }
+
+  if (isReviewed) {
+    return HELD_REVIEW_WORDS.leftOut;
+  }
+
+  return group === "held" ? HELD_ROW_WORDS : notice;
+};
+
 function rowView(
   row: ReviewRow,
   sights: Sights,
@@ -1163,11 +1213,7 @@ function rowView(
   const offers = reason !== null && mayDecide;
   const people = reason === null ? 0 : (fitting.get(row.row) ?? 0);
 
-  const hiddenFields = new Set(
-    row.cells.flatMap(({ field, column }) =>
-      field !== null && hidden.has(column) ? [field] : [],
-    ),
-  );
+  const hiddenFields = hiddenFieldsIn(row.cells, hidden);
 
   const matches =
     offers && row.multiple
@@ -1204,10 +1250,7 @@ function rowView(
         })
       : undefined;
 
-  const labelOf = (field: string | null, column: number) =>
-    (field === null || hidden.has(column)
-      ? undefined
-      : fields.get(field)?.label) ?? columnName(column);
+  const labelOf = cellLabels(fields, hidden);
 
   const blocked = seesCells
     ? blockingFields(row, [...fields.values()], locked)
@@ -1281,15 +1324,7 @@ function rowView(
                 null),
         })),
       }),
-    cells: seesCells
-      ? row.cells
-          .filter(({ column }) => !hidden.has(column))
-          .map(({ field, column, value }) => ({
-            column,
-            label: labelOf(field, column),
-            value,
-          }))
-      : undefined,
+    cells: seesCells ? shownCells(row.cells, fields, hidden) : undefined,
     problems: seesCells
       ? row.problems.map((problem) => {
           const label = labelOf(problem.field, problem.column);
@@ -1308,7 +1343,7 @@ function rowView(
       row.address_from_service
         ? REASON_WORDS.address_from_service
         : undefined,
-    notice: row.group === "held" ? HELD_ROW_WORDS : notice,
+    notice: rowNotice(row, notice),
     match: matchOf(row, sights),
     ...(matches && { matches }),
     fits: people > 1 ? peopleFit(people) : undefined,
@@ -1474,6 +1509,14 @@ const confirmWords = (people: NonNullable<FoundImport["people"]>) =>
     ? IMPORT_WORDS.writeAccessible
     : startWords(people.new, people.updates);
 
+const firstEnd = (
+  runEndsAt: Date | null,
+  other: RightEnd | null,
+): RightEnd | null =>
+  runEndsAt !== null && (other === null || runEndsAt <= other.at)
+    ? { key: "imports.run", at: runEndsAt }
+    : other;
+
 export function createImportQueries({
   owners = LIVE_IMPORT_OWNERS,
   profiles = importProfiles,
@@ -1482,7 +1525,7 @@ export function createImportQueries({
   openReview = openImportReview,
   switchPause = NO_SWITCH_PAUSE,
 }: ImportCommandPorts = {}) {
-  const { decide, decideManage } = createDataToolsAccess(access);
+  const { decide, decideManage, decideNeeds } = createDataToolsAccess(access);
 
   const refusedFor = async (
     subject: AccessSubject,
@@ -1540,6 +1583,7 @@ export function createImportQueries({
   const whyWaiting = async (
     { subject: { tenantId }, client }: ImportCaller,
     { kind, actingPersonId }: ImportRecord,
+    needs: FoundImport["needs"],
     waitsFor: WaitsFor | null,
     timeZone: string,
   ): Promise<string> => {
@@ -1578,15 +1622,15 @@ export function createImportQueries({
     const right =
       actingPersonId === undefined
         ? undefined
-        : await refusedFor(
+        : await decideNeeds(
             {
               tenantId: identifier(tenantId),
               personId: identifier(actingPersonId),
             },
-            "imports.run",
+            needs,
           );
 
-    return right?.code === "temporarily_unavailable"
+    return right?.allowed === false && right.reason !== "not_held"
       ? WAITING_WORDS.rightsUnreadable
       : WAITING_WORDS.soon;
   };
@@ -1596,6 +1640,7 @@ export function createImportQueries({
     {
       import: record,
       mapping,
+      needs,
       waits_for: waitsFor,
       stopped_for: person,
       time_zone: zone,
@@ -1606,7 +1651,7 @@ export function createImportQueries({
     },
   ): Promise<string | undefined> => {
     if (record.status === "waiting_to_start") {
-      return `${await whyWaiting(caller, record, waitsFor, zone)} ${IMPORT_WORDS.canLeave}`;
+      return `${await whyWaiting(caller, record, needs, waitsFor, zone)} ${IMPORT_WORDS.canLeave}`;
     }
 
     const notice = noticeOf(
@@ -1635,15 +1680,11 @@ export function createImportQueries({
     { subject, client }: ImportCaller,
     { sourceNamespaceId }: ImportRecord,
   ): Promise<SourcesView | Refused | undefined> => {
-    const fields =
-      owners === undefined
-        ? []
-        : sourceFields(await owners.peopleFields(subject));
-
-    if (fields.length === 0) {
+    if (owners === undefined) {
       return undefined;
     }
 
+    const fields = sourceFields(await owners.peopleFields(subject));
     const listed = await listSourceNamespaces(client, subject.tenantId);
 
     return listed.outcome === "refused"
@@ -1731,7 +1772,7 @@ export function createImportQueries({
 
   const startOf = async (
     { client, subject, assignment }: ReviewCaller,
-    { import: record, people }: FoundImport,
+    { import: record, people, replaces }: FoundImport,
     locked: readonly PeopleField[],
     fields: readonly PeopleField[],
     prepares: boolean,
@@ -1769,11 +1810,17 @@ export function createImportQueries({
       return { ...nothing, cannotConfirm: { happened, nextStep } };
     }
 
-    let writable = { ...people, not_writable: 0 };
+    let writable: typeof people & { readonly not_writable: number } = {
+      ...people,
+      replaces,
+      not_writable: 0,
+    };
 
     if (
       locked.length > 0 &&
-      (visible.outcome === "all" || people.source_conflict)
+      (visible.outcome === "all" ||
+        people.source_conflict ||
+        replaces !== undefined)
     ) {
       const counted = await createImportRecords(
         client,
@@ -1802,8 +1849,20 @@ export function createImportQueries({
       };
     }
 
+    const replacing = (start: string) =>
+      writable.replaces === undefined
+        ? start
+        : startReplacing(
+            start,
+            Object.values(writable.replaces).reduce(
+              (total, count) => total + count,
+              0,
+            ),
+            visible.outcome === "some",
+          );
+
     if (visible.outcome === "some") {
-      return { ...nothing, confirm: IMPORT_WORDS.writeAccessible };
+      return { ...nothing, confirm: replacing(IMPORT_WORDS.writeAccessible) };
     }
 
     const { new: added, updates, not_writable: left } = writable;
@@ -1815,7 +1874,7 @@ export function createImportQueries({
         }
       : {
           ...nothing,
-          confirm: confirmWords(writable),
+          confirm: replacing(confirmWords(writable)),
           confirmNote: left === 0 ? undefined : rowsNotWritten(left),
         };
   };
@@ -1870,7 +1929,10 @@ export function createImportQueries({
       };
     }
 
-    const mapped = new Set(mapping.columns.map(({ field }) => field));
+    const mapped = new Set(
+      columnsToWrite(mapping.columns, fields).map(({ field }) => field),
+    );
+
     const used = fields.filter(({ key }) => mapped.has(key));
     const locked = await lockedAmong(owners, subject, used);
     const needed = locked.filter(({ required }) => required);
@@ -1892,15 +1954,61 @@ export function createImportQueries({
     };
   };
 
+  const mayReplace = async (subject: AccessSubject) => {
+    const right = await decide(subject, { key: "imports.replace_values" });
+
+    if (right.allowed) {
+      return "held";
+    }
+
+    return right.reason === "not_held" ? "not_held" : "unreadable";
+  };
+
+  const modesFor = async (
+    subject: AccessSubject,
+    { import: record, confirmationMapping: mapping, replaces }: FoundImport,
+    prepares: boolean,
+    seesFile: boolean,
+  ) => {
+    if (owners === undefined || mapping === null) {
+      return NO_MODES;
+    }
+
+    const { fields } = await owners.peopleFields(subject);
+    const locked = await lockedAmong(owners, subject, fields);
+
+    const viewer: ModesViewer = {
+      seesFile,
+      isOpen: !record.confirmed,
+      isChecked: record.plan?.needsCheck !== true,
+      replaces,
+      mayReplace:
+        prepares && !record.confirmed ? await mayReplace(subject) : undefined,
+    };
+
+    const columnModes = columnModesView(mapping, fields, locked, viewer);
+
+    return {
+      columnModes,
+      valuesChanged: valuesChangedView(
+        columnModes,
+        mapping.columns,
+        record.replaced?.replaces,
+        viewer,
+      ),
+    };
+  };
+
   const preparedFor = async (
     subject: AccessSubject,
-    { file, confirmed }: ImportRecord,
+    record: ImportRecord,
     mapping: ImportMapping | null,
     showFileName: boolean,
     timeZone: string,
     fileName: string | null,
     restrictions: FileRestrictions,
   ) => {
+    const { confirmed } = record;
     const isOpen = mapping !== null && !confirmed;
 
     const known =
@@ -1927,14 +2035,14 @@ export function createImportQueries({
       hideSamples: all || hidden.size > 0,
       details: {
         maySeeFileName: showFileName,
-        hasFile: file !== undefined,
+        hasFile: record.file !== undefined,
         fileName: showFileName ? fileName : null,
         mapping:
           mapping === null
             ? undefined
             : mappingView(
                 mapping,
-                file?.id,
+                record,
                 fields,
                 { personId: subject.personId, timeZone },
                 locked,
@@ -2065,16 +2173,19 @@ export function createImportQueries({
     } as const;
   };
 
-  const resumeFor = async (caller: ReviewCaller, found: FoundImport) => {
+  const resumeFor = async (
+    caller: ReviewCaller,
+    found: FoundImport,
+  ): Promise<Pick<ImportView, "resume"> & { readonly ask?: string }> => {
     if (owners === undefined || remainingIn(found.import) <= 0) {
-      return null;
+      return {};
     }
 
     const { subject, assignment, client } = caller;
     const right = await decide(subject, { key: "imports.run" });
 
     if (!right.allowed) {
-      return null;
+      return {};
     }
 
     const target = await checkTarget(
@@ -2085,23 +2196,61 @@ export function createImportQueries({
     );
 
     if (!target.on) {
-      return null;
+      return {};
     }
 
-    return await checkResume(
+    const checked = await checkResume(
       createReviewRecords(openReview(assignment), subject.tenantId),
       owners,
       subject,
       found,
     );
+
+    if (checked.outcome === "refused") {
+      const { advice } = checked;
+
+      return advice === undefined
+        ? {}
+        : { ask: [advice.happened, advice.nextStep].join(" ") };
+    }
+
+    const more = await decideNeeds(subject, needsBesideRun(found));
+
+    if (more.allowed) {
+      return { resume: { remaining: checked.remaining } };
+    }
+
+    return more.reason === "not_held"
+      ? { ask: REPLACE_WORDS.askToContinue }
+      : {};
   };
+
+  const mayReviewHeld = async (
+    { subject, client }: ImportCaller,
+    {
+      import: { kind },
+      review_deadline: deadline,
+      review_ended: ended,
+    }: FoundImport,
+  ) =>
+    owners !== undefined &&
+    deadline !== null &&
+    !ended &&
+    (
+      await checkTarget(
+        staffSwitchReader(client),
+        subject.tenantId,
+        kind,
+        registry,
+      )
+    ).on;
 
   const snapshot = async (
     caller: ReviewCaller,
     importId: string,
     { hidden = false }: { readonly hidden?: boolean },
   ): Promise<ImportView | Refused | undefined> => {
-    const { subject } = caller;
+    const { subject, client } = caller;
     const summary = await openImport(caller, importId);
 
     if (summary.outcome === "refused") {
@@ -2143,7 +2292,13 @@ export function createImportQueries({
       return undefined;
     }
 
-    const mapping = file?.mapping ?? null;
+    const mapping =
+      file === undefined || file.mapping === null
+        ? null
+        : {
+            ...file.mapping,
+            columns: withModes(file.mapping.columns, record.columnModes),
+          };
 
     const found = {
       ...summary,
@@ -2163,11 +2318,17 @@ export function createImportQueries({
 
     const run = await decide(subject, { key: "imports.run" });
     const mayRun = ready ? run : undefined;
+    const extraNeeds = needsBesideRun(found);
+
+    const extraRights =
+      mayRun?.allowed === true
+        ? await decideNeeds(subject, extraNeeds)
+        : undefined;
 
     const { fields, locked, ...left } = await notWrittenFor(subject, found);
 
     const start =
-      mayRun?.allowed === true && left.cannotConfirm === undefined
+      extraRights?.allowed === true && left.cannotConfirm === undefined
         ? await startOf(caller, found, locked, fields, prepares)
         : undefined;
 
@@ -2175,10 +2336,13 @@ export function createImportQueries({
       return start;
     }
 
-    const mayStart =
+    const ends =
       mayRun?.allowed === true &&
+      extraRights?.allowed === true &&
       left.cannotConfirm === undefined &&
-      start?.cannotConfirm === undefined;
+      start?.cannotConfirm === undefined
+        ? firstEnd(mayRun.endsAt, extraRights.ends)
+        : null;
 
     const sources =
       prepares && mapping !== null && !confirmed
@@ -2210,20 +2374,40 @@ export function createImportQueries({
 
     const manage = await decideManage(subject);
 
-    const display = prepares
-      ? await preparedFor(
-          subject,
-          record,
-          mapping,
-          manage.allowed,
-          found.time_zone,
-          file?.fileName ?? null,
-          file?.restrictions ?? [],
-        )
-      : undefined;
+    const discarded = status === "discarded";
+
+    const latestMapping = [...found.history]
+      .reverse()
+      .find(
+        ({ kind: step }) =>
+          step === "value_saved" ||
+          step === "columns_confirmed" ||
+          step === "columns_saved" ||
+          step === "header_confirmed" ||
+          step === "file_recorded" ||
+          step === "file_read_again",
+      );
+
+    const display =
+      prepares && !discarded
+        ? await preparedFor(
+            subject,
+            record,
+            mapping,
+            manage.allowed,
+            found.time_zone,
+            file?.fileName ?? null,
+            file?.restrictions ?? [],
+          )
+        : undefined;
 
     const prepared = display
       ? {
+          ...(!hidden &&
+            mapping?.confirmed &&
+            latestMapping?.kind === "value_saved" && {
+              hasValueChoices: true as const,
+            }),
           ...display.details,
           file:
             file?.file &&
@@ -2253,10 +2437,32 @@ export function createImportQueries({
       return undefined;
     }
 
-    const resume = await resumeFor(caller, found);
-    const advice = resume?.outcome === "refused" ? resume.advice : undefined;
     const named = hidden ? unnamed(found) : found;
     const history = prepares || run.allowed ? named.history : [];
+
+    const { columnModes, valuesChanged } =
+      plan === undefined || discarded || !(prepares || run.allowed)
+        ? NO_MODES
+        : await modesFor(subject, found, prepares, prepares && !hidden);
+
+    const mayTakeBack =
+      prepares &&
+      !hidden &&
+      columnModes.every(
+        ({ mode, mayChoose }) => mode !== "replace" || mayChoose,
+      );
+
+    const notHeld =
+      extraRights?.allowed === false && extraRights.reason === "not_held"
+        ? {
+            happened: REPLACE_WORDS.notHeld,
+            nextStep: mayTakeBack
+              ? REPLACE_WORDS.chooseOrAsk
+              : REPLACE_WORDS.ask,
+          }
+        : undefined;
+
+    const { ask, resume } = await resumeFor(caller, found);
 
     const notice = await noticeFor(caller, named, {
       filing,
@@ -2268,11 +2474,31 @@ export function createImportQueries({
       id: record.id,
       name: record.name,
       startedBy: named.started_by_name ?? LIST_WORDS.noStarterName,
-      history: historyView(history, found.time_zone),
+      history: historyView(history, found.time_zone, found.needs),
       rebuilt: plan && whyBuiltAgain(history),
+      discard: discardOf(
+        { ...found, row_count: record.discardedRows },
+        found.time_zone,
+        access?.now() ?? new Date(),
+      ),
+      mayDiscard:
+        prepares &&
+        !hidden &&
+        !confirmed &&
+        !discarded &&
+        Boolean(found.discard_at) &&
+        owners !== undefined &&
+        (
+          await checkTarget(
+            staffSwitchReader(client),
+            subject.tenantId,
+            kind,
+            registry,
+          )
+        ).on,
       renamed: renamedOf(named.last_rename, found.time_zone),
       rename:
-        manage.allowed && !hidden
+        manage.allowed && !hidden && !discarded
           ? { version: found.last_rename?.version ?? 0 }
           : null,
       followOnly: !prepares && !run.allowed && run.reason === "not_held",
@@ -2293,6 +2519,15 @@ export function createImportQueries({
       summary: results.outcomes,
       finishedAt: results.finishedAt,
       reversalDeadline: results.reversalDeadline,
+      reviewDeadline:
+        found.review_deadline === null
+          ? null
+          : momentIn(found.review_deadline, found.time_zone),
+      reviewEnded: found.review_ended,
+      notReviewedInTime: record.notReviewedInTime,
+      leftOutInReview: record.leftOutInReview,
+      ...(manage.allowed &&
+        (await mayReviewHeld(caller, found)) && { reviewsHeld: true as const }),
       outcomes: {
         ...outcomesOf(found),
         allKept:
@@ -2303,23 +2538,21 @@ export function createImportQueries({
       },
       whatChanged: changedIn(record),
       readingChanged,
+      valuesChanged,
       confirm: start?.confirm,
+      confirmWarns: start?.confirm !== undefined && extraNeeds.length > 0,
       confirmNote: start?.confirmNote,
       accessEnds:
-        mayStart && mayRun.endsAt !== null
-          ? accessEnds(mayRun.endsAt, found.time_zone)
-          : undefined,
-      confirmUnchecked:
-        mayRun?.allowed === false && mayRun.reason !== "not_held",
-      notice: advice
-        ? [notice, advice.happened, advice.nextStep].filter(Boolean).join(" ")
-        : notice,
+        ends === null
+          ? undefined
+          : accessEnds(ends.at, found.time_zone, ends.key),
+      confirmUnchecked: [mayRun, extraRights].some(
+        (right) => right?.allowed === false && right.reason !== "not_held",
+      ),
+      notice: ask === undefined ? notice : [notice, ask].join(" ").trim(),
       filing: filing === true,
       rowsUnsure: mayHaveSavedMore(record) && !isEveryRowDecided(record),
-      resume:
-        resume?.outcome === "allowed"
-          ? { remaining: resume.remaining }
-          : undefined,
+      resume,
       end: mayEnd?.allowed === true ? possibleEnd : undefined,
       endUnchecked: mayEnd?.allowed === false && mayEnd.reason !== "not_held",
       overrides:
@@ -2334,13 +2567,14 @@ export function createImportQueries({
         mapping === null || !prepares
           ? []
           : leftOutView(mapping, prepared?.mapping),
+      columnModes,
       notWritten: left.notWritten,
       cannotConfirm: readingChanged
         ? {
             happened: READING_CHANGED.happened,
             nextStep: prepares ? READING_CHANGED.nextStep : READING_WORDS.ask,
           }
-        : (left.cannotConfirm ?? start?.cannotConfirm),
+        : (left.cannotConfirm ?? notHeld ?? start?.cannotConfirm),
       prepared,
     };
   };
@@ -2645,6 +2879,112 @@ export function createImportQueries({
           })),
         })),
         nextAfterRow: nextAfter(found.rows),
+      };
+    },
+
+    async readValues(
+      caller: ReviewCaller,
+      given: Json,
+      { hidden = false }: { readonly hidden?: boolean } = {},
+    ) {
+      const { subject, assignment } = caller;
+      const denied = await refusedFor(subject, "imports.prepare");
+
+      if (denied !== undefined || hidden) {
+        return denied ?? refuse("access_refused");
+      }
+
+      const request = valuesSchema.safeParse(given).data;
+
+      if (request === undefined) {
+        return refuse("request_refused");
+      }
+
+      if (owners === undefined) {
+        return refuse("people_import_not_ready");
+      }
+
+      const found = await openImport(caller, request.importId);
+
+      if (found.outcome === "refused") {
+        return found;
+      }
+
+      if (!found.import.prepares || found.import.file === undefined) {
+        return refuse("access_refused");
+      }
+
+      const file = await readFileValues(
+        openReview(assignment),
+        subject.tenantId,
+        request.importId,
+        found.import.file.id,
+      );
+
+      if (file.outcome === "refused") {
+        return file;
+      }
+
+      if (file.importRevision !== found.import.revision) {
+        return refuse("changed_elsewhere");
+      }
+
+      const field = await optionFieldFor(owners, subject, file, request.column);
+
+      if (field.outcome === "refused") {
+        return field;
+      }
+
+      const single = request.spellingAfter > 0;
+      const pageSize = single ? 1 : 50;
+
+      const review = createReviewRecords(
+        openReview(assignment),
+        subject.tenantId,
+      );
+
+      const page = await review.readValues(request, single ? 1 : pageSize + 1);
+
+      if (page.outcome === "refused") {
+        return page;
+      }
+
+      if (
+        page.revision !== found.import.revision ||
+        page.values.some((value) => value.field !== field.key)
+      ) {
+        return refuse("changed_elsewhere");
+      }
+
+      const available = new Set(field.options.map((option) => option.id));
+
+      const values = page.values.slice(0, pageSize).map((value) => {
+        const { row, rows, source, optionId, decided } = value;
+
+        const current =
+          decided && (optionId === null || available.has(optionId));
+
+        return {
+          row,
+          rows,
+          source,
+          spellings: value.spellings,
+          otherSpellings: value.other_spellings,
+          decided: current,
+          optionId: current ? optionId : null,
+        };
+      });
+
+      return {
+        outcome: "found" as const,
+        revision: page.revision,
+        label: field.label,
+        options: field.options,
+        values,
+        nextAfterRow:
+          !single && page.values.length > pageSize
+            ? values.at(-1)?.row
+            : undefined,
       };
     },
 

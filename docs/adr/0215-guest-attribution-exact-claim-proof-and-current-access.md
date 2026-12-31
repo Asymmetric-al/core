@@ -100,6 +100,21 @@ remains required. Document publication and mock success cannot activate any lane
   proves no claim. The claim runs through the same start, token and redemption checks as
   one with its own link, and only while that link's landing is open. A record
   that can't be claimed changes nothing in the answer.
+- **28 December 2026 (AL-2671): one mail to sign in on an organization's donor
+  address.** The email-first entry this decision qualifies is one mail from that
+  organization with a link and a secondary code for the same issuance. Using
+  either, or asking for a newer mail, ends both. The mail names both purposes:
+  it signs the person in, creating the account if there is none, and it adds
+  any giving history the organization can match to the person by that address.
+  Pressing the button behind the link, or entering the code, is the deliberate
+  act; opening the link alone changes nothing. The claim runs through the same start, token
+  and redemption checks as one with its own link. A record that can't be claimed
+  changes nothing in the answer. The answer to the request is the same for every
+  address and is given before Core reads anything about it. A password signs in
+  a person who has a donor account at that organization; for anybody else the
+  answer is the one for a wrong password. A password is never proof of the
+  mailbox, and setting one comes after a sign-in by mail. The mail proves
+  control of a mailbox. It is not a second factor.
 
 ## Related contracts
 

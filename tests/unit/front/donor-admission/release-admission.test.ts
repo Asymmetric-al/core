@@ -565,6 +565,20 @@ describe.each([
       },
     );
 
+    it("leaves the router key out of the website home address", async () => {
+      vi.stubEnv("DONOR_ACCOUNT_ZONE", "account.localhost:25160");
+
+      const response = await donorModule.proxy(
+        donorRequest(SITE_A, "/home?from=mail&_rsc=cache", {
+          headers: { rsc: "1" },
+        }),
+      );
+
+      expect(response.headers.get("location")).toBe(
+        `http://${SITE_A}/?from=mail`,
+      );
+    });
+
     it.each(["/home?from=mail", "/home/?from=mail"])(
       "%s answers 308 to the Site's home, keeping the query, after one admission read of the home page",
       async (path) => {

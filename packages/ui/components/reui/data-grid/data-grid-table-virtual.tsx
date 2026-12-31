@@ -308,6 +308,8 @@ interface DataGridTableVirtualProps<TData extends object> {
   scrollToRowAlign?: DataGridTableVirtualScrollAlignment;
   /** Index within the center (non-pinned) row section to reveal. */
   scrollToRowIndex?: number;
+  onRowRevealed?: (row: HTMLElement) => void;
+  onFirstVisibleRowChange?: (index: number) => void;
   /**
    * Opt-in horizontal virtualization of the CENTER columns. Activates only
    * under a fixed table layout with a single ungrouped header row; pinned
@@ -676,6 +678,8 @@ function DataGridTableVirtual<TData extends object>({
   scrollBehavior = "auto",
   scrollToRowAlign = "auto",
   scrollToRowIndex,
+  onRowRevealed,
+  onFirstVisibleRowChange,
   columnVirtualizerOptions,
   scrollToColumnAlign = "auto",
   scrollToColumnIndex,
@@ -865,6 +869,32 @@ function DataGridTableVirtual<TData extends object>({
     isVirtualizationEnabled && scrollToRowIndex !== undefined
       ? virtualItems.find((item) => item.index === scrollToRowIndex)
       : undefined;
+  const firstVisible = virtualizer.range?.startIndex;
+
+  useEffect(() => {
+    if (firstVisible !== undefined) {
+      onFirstVisibleRowChange?.(firstVisible);
+    }
+  }, [firstVisible, onFirstVisibleRowChange]);
+
+  useEffect(() => {
+    if (!onRowRevealed || !scrollToRowVirtualItem) {
+      return;
+    }
+
+    const row = viewportElements.containerElement?.querySelector<HTMLElement>(
+      `tr[aria-rowindex="${scrollToRowVirtualItem.index + 2}"]`,
+    );
+
+    if (row) {
+      onRowRevealed(row);
+    }
+  }, [
+    scrollToRowVirtualItem,
+    onRowRevealed,
+    viewportElements.containerElement,
+  ]);
+
   const pendingScrollToRowIndexRef = useRef<number | null>(null);
   const lastScrollRequestRef = useRef<DataGridTableVirtualScrollRequest | null>(
     null,

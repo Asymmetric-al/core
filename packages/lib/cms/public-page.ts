@@ -37,6 +37,7 @@ const SEGMENTS_THE_LINK_PARSERS_NEVER_READ_AS_PAGES = [
 ] as const;
 
 export const PERMANENT_PUBLIC_PAGE_SEGMENTS = [
+  ".well-known",
   "_next",
   "admin",
   "api",

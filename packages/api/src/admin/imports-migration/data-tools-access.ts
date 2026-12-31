@@ -37,9 +37,15 @@ export type ModuleAnswer =
       readonly grants: readonly AccessGrant[];
     };
 
+export interface AboutUse {
+  readonly importId: Identifier;
+  readonly operationId: Identifier;
+}
+
 export interface SensitiveUse extends AccessSubject {
   readonly key: SensitiveKey;
   readonly usedAt: Date;
+  readonly about?: AboutUse;
 }
 
 export interface AccessPorts {
@@ -61,6 +67,19 @@ export type AccessRefusal =
 export type AccessDecision =
   | { readonly allowed: true; readonly endsAt: Date | null }
   | { readonly allowed: false; readonly reason: AccessRefusal };
+
+export interface RightEnd {
+  readonly key: DataToolsKey;
+  readonly at: Date;
+}
+
+export type NeedsDecision =
+  | { readonly allowed: true; readonly ends: RightEnd | null }
+  | {
+      readonly allowed: false;
+      readonly reason: AccessRefusal;
+      readonly key: DataToolsKey;
+    };
 
 export const SWITCH_DECISIONS = {
   start_switch: [],
@@ -202,6 +221,37 @@ export function createDataToolsAccess(
   return {
     decide,
 
+    decideNeeds: async (
+      subject: AccessSubject,
+      keys: readonly DataToolsKey[],
+    ): Promise<NeedsDecision> => {
+      const decisions = await Promise.all(
+        keys.map(async (key) => ({ key, ...(await decide(subject, { key })) })),
+      );
+
+      const refused = decisions.flatMap((decision) =>
+        decision.allowed ? [] : [decision],
+      );
+
+      const [first] = refused;
+
+      if (first !== undefined) {
+        return refused.find(({ reason }) => reason === "not_held") ?? first;
+      }
+
+      let ends: RightEnd | null = null;
+
+      for (const decision of decisions) {
+        const at = decision.allowed ? decision.endsAt : null;
+
+        if (at !== null && (ends === null || at < ends.at)) {
+          ends = { key: decision.key, at };
+        }
+      }
+
+      return { allowed: true, ends };
+    },
+
     decideManage: async (subject: AccessSubject): Promise<AccessDecision> => {
       const found = await liveGrants(subject, "member");
 
@@ -223,6 +273,7 @@ export function createDataToolsAccess(
     async use(
       subject: AccessSubject,
       need: AccessNeed,
+      about?: AboutUse,
     ): Promise<AccessDecision> {
       const decision = await decide(subject, need);
       const key = sensitiveKey(need.key);
@@ -237,6 +288,7 @@ export function createDataToolsAccess(
           personId: subject.personId,
           key,
           usedAt: ports.now(),
+          ...(about !== undefined && { about }),
         });
       } catch {
         return refuse("service_unavailable");

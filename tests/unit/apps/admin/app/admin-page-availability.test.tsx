@@ -32,6 +32,7 @@ function signInAs({ role, capabilities }: Workspace) {
 
 const NO_AGENTS = {
   canConnect: false,
+  programAddress: null,
   rightsToGive: [],
   agents: [],
   next: null,
@@ -131,6 +132,7 @@ test("links only to administration pages that exist", () => {
     "/settings/payments",
     "/settings/funds",
     "/settings/approval-policy",
+    "/settings/expenses",
     "/settings/sites",
   ]);
 

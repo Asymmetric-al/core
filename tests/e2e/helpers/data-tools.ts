@@ -66,6 +66,7 @@ export async function setScenario(
     level: PERSONAS[persona].level,
     permissions: [...PERSONAS[persona].permissions],
     switches: await switchesWith(["people_import"]),
+    clearedManageHolder: null,
     failImportRead: false,
     startedImport: null,
     streamedStatus: null,

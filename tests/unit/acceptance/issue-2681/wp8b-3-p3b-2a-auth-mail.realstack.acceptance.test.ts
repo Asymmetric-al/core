@@ -229,7 +229,7 @@ describe.skipIf(!ADMIN_URL)(
     const ask = async (
       s: MailSide,
       purpose: "auth_recovery" | "auth_invitation" | "auth_account_claim",
-      recipient: AuthMailRequest["recipient"],
+      recipient: Exclude<AuthMailRequest["recipient"], { kind: "link" }>,
     ) => {
       const source =
         purpose === "auth_invitation"
