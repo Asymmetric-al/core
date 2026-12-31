@@ -9,7 +9,7 @@
 | `private.gift_refund_answers(private.gift_refunds)`                    | INVOKER  | `postgres` (owner)                 |
 | `private.staff_refund_outcome_at(public.contribution_refund_attempts)` | INVOKER  | `postgres` (owner)                 |
 
-Migration `20270357366759_al3702_dispute_program_fund.sql` adds no command and no table.
+Migration `20270357366765_al3702_dispute_program_fund.sql` adds no command and no table.
 
 `private.staff_refund_outcome_at` dates a staff refund from its final answer. An immediate answer with no linked correction uses the attempt’s finalization. A refund that was pending uses the linked correction’s `applied_at` or `failed_at`. If the processor paid and the local update failed, `public.converge_contribution_refund_attempt_locked` now records the correction’s failure time just as direct finalization does. It keeps its owner, arguments, lock order and service-only grant. Adoption for review and audit completion can both change `updated_at` without changing the day the money left.
 

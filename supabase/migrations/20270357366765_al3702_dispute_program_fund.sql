@@ -57,14 +57,14 @@
 -- Deploy the opening reader that accepts both of_one_worker and without_program_fund
 -- before applying this migration. Keep that reader through any rollback. It reads the
 -- former field before this change and the latter afterwards. Apply the Fund lock order
--- in 20270357366760 next. private.native_books_can_start still prevents approval.
+-- in 20270357366766 next. private.native_books_can_start still prevents approval.
 --
 -- Recovery. The whole file is one transaction, so a run that fails leaves nothing
 -- behind and can run again as it is. After a run that committed, a second run stops at
 -- CREATE FUNCTION private.accounting_open_program_funds with SQLSTATE 42723
 -- (duplicate_function) and changes nothing. Whether the file has committed:
 -- SELECT to_regprocedure('private.accounting_open_program_funds(uuid,uuid,uuid[])') IS NOT NULL;
--- Down: rollback_20270357366759_al3702_dispute_program_fund.sql.
+-- Down: rollback_20270357366765_al3702_dispute_program_fund.sql.
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';

@@ -5,7 +5,7 @@
 | `private.rebuild_gift_dispute_steps(public.gift_disputes)`                                      | INVOKER  | `postgres` (owner)       |
 | `private.gift_dispute_opening_shares(public.gift_disputes, uuid, public.stripe_connect_events)` | INVOKER  | `postgres` (owner)       |
 
-Migration `20270357366761_al3702_dispute_above_balance.sql` uses the same reconstruction for the initial backfill and the rollback check. Only the migration owner can run it. Rollback refuses any difference in the ordered rows before dropping the functions and table.
+Migration `20270357366767_al3702_dispute_above_balance.sql` uses the same reconstruction for the initial backfill and the rollback check. Only the migration owner can run it. Rollback refuses any difference in the ordered rows before dropping the functions and table.
 
 The migration also patches `private.available_dispute_cents(uuid, uuid, text, text, uuid)` (INVOKER, `postgres` owner and `tenant_guard` only). When an open dispute loses, its accepted reservation is still available to it even if another dispute stopped for review. A later release can increase that share up to the amount disputed. Deferred claims still count against new refunds and corrections.
 

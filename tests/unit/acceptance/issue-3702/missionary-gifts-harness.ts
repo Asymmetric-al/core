@@ -36,10 +36,10 @@ export const MISSIONARY_MIGRATION =
   "20270357366140_al3702_missionary_gifts.sql";
 
 export const DISPUTE_FUND_MIGRATION =
-  "20270357366759_al3702_dispute_program_fund.sql";
+  "20270357366765_al3702_dispute_program_fund.sql";
 
 export const LOCKS_MIGRATION =
-  "20270357366760_al3702_books_locks_and_speed.sql";
+  "20270357366766_al3702_books_locks_and_speed.sql";
 
 export const NO_WORDS_TO_A_FUND = "no_words_saved";
 

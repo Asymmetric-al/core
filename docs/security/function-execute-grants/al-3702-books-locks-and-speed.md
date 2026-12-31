@@ -4,7 +4,7 @@
 | --------------------------------------------------- | -------- | ---------------------------------- |
 | `private.accounting_gifts_before(uuid, uuid, date)` | DEFINER  | `postgres` (owner), `tenant_guard` |
 
-Migration `20270357366760_al3702_books_locks_and_speed.sql` adds no command and no table, and changes no answer about what Giving wrote before.
+Migration `20270357366766_al3702_books_locks_and_speed.sql` adds no command and no table, and changes no answer about what Giving wrote before.
 
 `private.accounting_gifts_before` says how many gifts of one Legal Entity dated before a day still had money in each Fund that Giving names, and how much. It is a definer because `tenant_guard` does not read gift lines, and it refuses any organization but the one entered. A row without a Fund stands for all gifts given directly to missionaries together. Only `tenant_guard.read_opening_package` calls it, which showed the same figures before. For gifts with a refund, a dispute or a correction it asks `private.accounting_gifts_left`.
 
