@@ -21,6 +21,7 @@ export interface RichTextEditorProps {
   "aria-label"?: string;
   /** Ids of text describing the editable textbox, forwarded like `aria-label`. */
   "aria-describedby"?: string;
+  "aria-required"?: boolean;
   /** Stored value — JSON string or legacy plain text / HTML. */
   value: string;
   /** Called with a JSON string whenever the content changes. */
@@ -55,6 +56,7 @@ export function EditorRoot({
   ref,
   "aria-label": ariaLabel,
   "aria-describedby": ariaDescribedBy,
+  "aria-required": ariaRequired,
   value,
   onChange,
   disabled,
@@ -90,6 +92,10 @@ export function EditorRoot({
 
   if (ariaDescribedBy) {
     editorAttributes.set("aria-describedby", ariaDescribedBy);
+  }
+
+  if (ariaRequired) {
+    editorAttributes.set("aria-required", "true");
   }
 
   if (placeholder) {

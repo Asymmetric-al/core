@@ -950,11 +950,11 @@ const NOT_CALLED = {
   "authz.post_comment_author_names(uuid)":
     "reached through post_comments_for_reader, swept here",
   "tenant_guard.support_reply_desk(uuid,text)":
-    "needs a received email; names nobody but the person who asks, only through private.support_reply_author, swept here; issue-2681/support-reply.realstack covers a restricted writer",
+    "needs a received email; names nobody but the person who asks, only through private.support_reply_author, swept here; issue-2681/support-reply-review.realstack covers a restricted writer",
   "tenant_guard.support_prepare_reply(uuid,text,uuid,integer,text)":
-    "needs a received email and a saved reply; names its writer only through private.support_reply_author, swept here; issue-2681/support-reply.realstack covers a restricted writer",
+    "needs a received email and a saved reply; names its writer only through private.support_reply_author, swept here; issue-2681/support-reply-review.realstack covers a restricted writer",
   "tenant_guard.support_admit_reply(uuid,text,uuid,integer,text,jsonb,jsonb)":
-    "needs a received email and a reviewed reply; names its writer only through private.support_reply_author, swept here; issue-2681/support-reply.realstack covers a restricted writer",
+    "needs a received email and a reviewed reply; names its writer only through private.support_reply_author, swept here; issue-2681/support-reply-review.realstack covers a restricted writer",
 } satisfies Record<string, string>;
 
 const SERVES_NO_WORKER_NAME = {
