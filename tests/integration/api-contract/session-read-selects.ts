@@ -115,4 +115,12 @@ export const SESSION_READ_SELECTS: readonly SessionReadSelect[] = [
     reason:
       "The Web Studio dashboard reads withdrawn page release heads on the caller's session; service_role has no privilege on site_release_heads.",
   },
+  {
+    file: "packages/api/src/admin/crm/detail/person-record.ts",
+    table: "org_profiles",
+    match: "legal_name",
+    whole: true,
+    reason:
+      "Mission Control reads an organization's legal name on the caller's session; service_role has no privilege on org_profiles.",
+  },
 ];

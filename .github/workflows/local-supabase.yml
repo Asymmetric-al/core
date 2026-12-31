@@ -73,7 +73,7 @@ jobs:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: postgres # pragma: allowlist secret
           POSTGRES_DB: release_replay
-          POSTGRES_INITDB_ARGS: "--locale-provider=icu --icu-locale=en-US --locale=en_US.UTF-8"
+          POSTGRES_INITDB_ARGS: "--locale-provider=icu --icu-locale=en-US --locale=en_US.UTF-8 -c jit=off -c fsync=off -c synchronous_commit=off -c full_page_writes=off"
         ports:
           - 5432:5432
         options: >-
@@ -436,8 +436,6 @@ jobs:
           bun run test:e2e:auth-mail
           tests/e2e/auth-agents-settings.spec.ts
           tests/e2e/auth-approval-policy-settings.spec.ts
-          tests/e2e/auth-crm-reads.spec.ts
-          tests/e2e/auth-crm-lists.spec.ts
           tests/e2e/auth-crm-relationships.spec.ts
           tests/e2e/auth-crm-duplicates.spec.ts
           tests/e2e/auth-members-invitations.spec.ts
@@ -533,6 +531,8 @@ jobs:
         run: >-
           bun run test:e2e:auth-mail
           tests/e2e/auth-add-partner.spec.ts
+          tests/e2e/auth-crm-lists.spec.ts
+          tests/e2e/auth-crm-reads.spec.ts
           tests/e2e/auth-named-givers.spec.ts
           tests/e2e/auth-operator-area.spec.ts
           tests/e2e/auth-password-recovery.spec.ts
