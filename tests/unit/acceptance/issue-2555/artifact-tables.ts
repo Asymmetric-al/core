@@ -26,6 +26,26 @@ export const STAYS_WITH_THE_IMPORT: ReadonlyMap<string, string> = new Map([
     "Only a confirmed import has effects, and the row of a confirmed import is never deleted. Their earlier values have a source of their own.",
   ],
   [
+    "imports_migration_import_reversals",
+    "Only a confirmed import has reversals, and the row of a confirmed import is never deleted.",
+  ],
+  [
+    "imports_migration_reversal_items",
+    "The corrections of a reversal. They hold no value and stay with the reversal of a confirmed import.",
+  ],
+  [
+    "imports_migration_reversal_outcomes",
+    "What became of a correction. It stays with the reversal of a confirmed import.",
+  ],
+  [
+    "imports_migration_reversal_steps",
+    "Who prepared, confirmed or stopped a reversal and when. It stays with the reversal of a confirmed import.",
+  ],
+  [
+    "imports_migration_job_turns",
+    "When a long job of a confirmed import waited, ran and ended. The row of a confirmed import is never deleted.",
+  ],
+  [
     "imports_migration_left_out_fields",
     "Only a confirmed import has them, and the row of a confirmed import is never deleted.",
   ],

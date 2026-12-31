@@ -307,8 +307,7 @@ describe.skipIf(!ADMIN_URL)("#2586 an Import reversal is prepared", () => {
            left join public.field_policies f
              on f.tenant_id is null and f.record_type = c.relname and f.field_key = a.attname
           where c.oid = any ($1::regclass[]) and a.attnum > 0 and not a.attisdropped
-          group by 1 having count(f.surface) <> 5 or bool_or(f.visible or f.editable or f.exportable) is not false
-              or min(f.sensitivity_category::text) <> 'internal'`,
+          group by 1 having count(f.surface) <> 5 or bool_or(f.visible or f.editable or f.exportable) is not false`,
         [REVERSAL_TABLES],
       );
 

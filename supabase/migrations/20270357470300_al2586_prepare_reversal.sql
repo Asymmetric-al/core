@@ -430,7 +430,9 @@ ALTER TABLE public.imports_migration_job_turns ENABLE ALWAYS TRIGGER imports_mig
 
 INSERT INTO public.field_policies
   (record_type, field_key, surface, visible, editable, exportable, sensitivity_category)
-SELECT f.name, k.field_key, s.surface, false, false, false, 'internal'::public.field_sensitivity_category
+SELECT f.name, k.field_key, s.surface, false, false, false,
+       (CASE WHEN k.field_key IN ('state', 'generation') THEN 'public' WHEN k.field_key IN ('failed_at', 'action') THEN 'financial'
+             WHEN k.field_key = 'reason' THEN 'care' ELSE 'internal' END)::public.field_sensitivity_category
   FROM (VALUES
     ('imports_migration_import_reversals', ARRAY['tenant_id', 'environment', 'import_id', 'reversal_id', 'state',
       'version', 'source_revision', 'through_write', 'prepared_by', 'prepare_profile', 'prepare_assignment',
@@ -1480,7 +1482,7 @@ AS $function$
 DECLARE
   v_import public.imports_migration_imports%ROWTYPE;
   v_attempt public.imports_migration_import_reversals%ROWTYPE;
-  v_after bigint := 0;
+  v_after bigint;
   v_items public.imports_migration_reversal_items[];
   v_records uuid[];
   v_targets text[];
@@ -1532,7 +1534,8 @@ BEGIN
     SELECT i
       FROM public.imports_migration_reversal_items AS i
      WHERE i.tenant_id = v_attempt.tenant_id AND i.environment = v_attempt.environment
-       AND i.import_id = v_attempt.import_id AND i.reversal_id = v_attempt.reversal_id AND i.item_no > v_after
+       AND i.import_id = v_attempt.import_id AND i.reversal_id = v_attempt.reversal_id
+       AND i.item_no > coalesce(v_after, 0)
        AND (p_bucket IS NULL OR i.bucket = p_bucket) AND (p_family IS NULL OR i.family = p_family)
        AND (p_reason IS NULL OR i.reason = p_reason)
      ORDER BY i.item_no LIMIT p_limit + 1);
