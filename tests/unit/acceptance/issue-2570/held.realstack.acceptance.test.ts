@@ -187,6 +187,7 @@ describe.skipIf(!ADMIN_URL)("#2570 held rows on a real database", () => {
         "tenant_guard.delete_sweep_piece(uuid,text,uuid,integer)",
         "tenant_guard.expire_held_import_rows(uuid,uuid,integer)",
         "tenant_guard.hold_held_review(uuid,uuid,bigint,boolean,boolean)",
+        "tenant_guard.import_still_writes(imports_migration_imports)",
         "tenant_guard.import_with_open_review(uuid)",
         "tenant_guard.leave_out_held_import_row(uuid,uuid,uuid,uuid,uuid,integer,integer,uuid)",
         "tenant_guard.list_sweep_artifacts(uuid,text,uuid,integer,uuid)",

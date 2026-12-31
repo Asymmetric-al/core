@@ -34,6 +34,7 @@ import {
   RECORDS,
   removeWorld,
   SEALED,
+  withoutTriggers,
 } from "./real-world";
 import type { Member, RealWorld } from "./real-world";
 
@@ -46,6 +47,8 @@ const PLANS = "public.imports_migration_plan_revisions";
 const MAPPINGS = "public.imports_migration_mapping_versions";
 const ROWS = "public.imports_migration_staged_rows";
 const OUTCOMES = "public.imports_migration_row_outcomes";
+const REVERSED = "public.imports_migration_reversal_outcomes";
+const TURNS = "public.imports_migration_job_turns";
 
 const EVIDENCE = "'preview', $2, 'run_evidence'";
 
@@ -933,6 +936,48 @@ describe.skipIf(!ADMIN_URL)("#2557 import records on a real database", () => {
       [world.A, id, randomUUID()],
     );
 
+    const reversal = randomUUID();
+    await db.query(
+      `insert into public.imports_migration_import_reversals
+         (tenant_id, environment, import_id, reversal_id, state, version, source_revision, through_write,
+          prepared_by, prepare_profile, prepare_assignment, acting_user, acting_profile, acting_assignment,
+          requested_at, last_progress_at, generation, next_chunk, total, effects, ready, owner_count, stays,
+          restores, empties, removals, people, households, trashes, revisions, work_rank, work_no,
+          examined, applied, skipped, retention_class)
+       values ($1, 'preview', $2, $3, 'preparing', 1, 1, 1, $3, $3, $3, $3, $3, $3, now(), now(), 1, 1,
+               0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 'run_evidence')`,
+      [world.A, id, reversal],
+    );
+    await db.query(
+      `insert into public.imports_migration_reversal_items
+         (tenant_id, environment, import_id, reversal_id, item_no, page_key, family, bucket, reason, action,
+          empties, work_rank, covered, row_number, ordinal, retention_class)
+       values ($1, 'preview', $2, $3, 1, $3, 'people', 'now', 'last_write', 'restore', false, 1, 1, 3, 1, 'run_evidence')`,
+      [world.A, id, reversal],
+    );
+    await db.query(
+      `insert into public.imports_migration_reversal_steps
+         (tenant_id, environment, import_id, reversal_id, step, actor_id, at, generation, version,
+          operation_id, expected_import_revision, result, retention_class)
+       values ($1, 'preview', $2, $3, 'prepare', $3, now(), 1, 1, $3, 1, 'preparing', 'run_evidence')`,
+      [world.A, id, reversal],
+    );
+    await db.query(
+      `insert into ${TURNS}
+         (tenant_id, environment, import_id, job_id, turn_no, kind, generation, first_chunk,
+          actor_profile, confirmed_user, queued_at, retention_class)
+       values ($1, 'preview', $2, $3, 1, 'import_reversal', 2, 1, $3, $3, now(), 'run_evidence')`,
+      [world.A, id, reversal],
+    );
+    await withoutTriggers(db, [REVERSED], async () => {
+      await db.query(
+        `insert into ${REVERSED}
+           (tenant_id, environment, import_id, reversal_id, item_no, generation, chunk, actor_id, happened_at, code, retention_class)
+         values ($1, 'preview', $2, $3, 1, 2, 1, $3, now(), 'edited', 'run_evidence')`,
+        [world.A, id, reversal],
+      );
+    });
+
     for (const table of RECORDS.filter((name) => name !== UPLOADS)) {
       const { rows } = await db.query(
         `select string_agg(quote_ident(attname), ', ') filter (where attname <> 'retention_class') as columns
@@ -959,14 +1004,20 @@ describe.skipIf(!ADMIN_URL)("#2557 import records on a real database", () => {
             ? "tenant_id, environment, id, kind, name, created_by"
             : columns;
 
-        await expect(
-          attempt(
-            "postgres",
-            `insert into ${table} (${names}, retention_class) ${source}`,
-            [id],
-          ),
-          `${table} ${value}`,
-        ).resolves.toBe(code);
+        await withoutTriggers(
+          db,
+          [REVERSED, TURNS].filter((guarded) => guarded === table),
+          async () => {
+            await expect(
+              attempt(
+                "postgres",
+                `insert into ${table} (${names}, retention_class) ${source}`,
+                [id],
+              ),
+              `${table} ${value}`,
+            ).resolves.toBe(code);
+          },
+        );
       }
     }
   });

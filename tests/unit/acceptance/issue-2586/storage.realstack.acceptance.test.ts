@@ -94,6 +94,13 @@ const OUTCOMES = T("row_outcomes");
 const REVIEWS = T("held_reviews");
 const IMPORTS = T("imports");
 const NAMES = "imports_migration_(import_effects|reversal_prior_values)";
+
+const SERVED = new Set([
+  "tenant_guard.prepare_import_reversal",
+  "tenant_guard.read_reversal_items",
+  "tenant_guard.record_reversal_page",
+]);
+
 const CLIENTS = ["anon", "authenticated", "service_role"];
 const SOURCE = "reversal_prior_values";
 const PARTS = ["person", "restriction", "fill_in", "opt_in", "household"];
@@ -306,7 +313,7 @@ describe.skipIf(!ADMIN_URL)("#2586 what an import changed is stored", () => {
       }
     });
 
-    it("are named by no view, and by no function that a client role can call", async () => {
+    it("are named by no view, and by no function that a client role can call except the three server commands of a reversal", async () => {
       const { rows } = await db.query(
         `select p.oid::regproc::text as name,
                 (select coalesce(jsonb_agg(r.role), '[]') from unnest($1::text[]) r (role)
@@ -319,10 +326,20 @@ describe.skipIf(!ADMIN_URL)("#2586 what an import changed is stored", () => {
         [
           "tenant_guard.delete_sweep_piece",
           "tenant_guard.list_sweep_artifacts",
+          "tenant_guard.prepare_import_reversal",
+          "tenant_guard.read_reversal_items",
+          "tenant_guard.record_reversal_page",
+          "tenant_guard.reversal_closed",
+          "tenant_guard.reversal_evidence_fits",
+          "tenant_guard.reversal_keys",
+          "tenant_guard.reversal_units",
           "tenant_guard.store_import_effects",
           "tenant_guard.sweep_artifact_size",
           "tenant_guard.sweep_sources",
-        ].map((name) => ({ name, open_to: [] })),
+        ].map((name) => ({
+          name,
+          open_to: SERVED.has(name) ? ["service_role"] : [],
+        })),
       );
       await expect(
         valueOf(

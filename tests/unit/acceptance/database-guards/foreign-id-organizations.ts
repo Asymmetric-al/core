@@ -344,6 +344,61 @@ const importStaging = (rows: Organization["rows"]) => ({
   retention_class: "run_staging",
 });
 
+const REVERSAL_OUTCOMES = "public.imports_migration_reversal_outcomes";
+
+const reversalOf = (rows: Organization["rows"]) => ({
+  ...runEvidence,
+  import_id: rows.get("public.imports_migration_imports")?.id,
+  reversal_id: rows.get("public.imports_migration_import_reversals")
+    ?.reversal_id,
+});
+
+const reversalAttempt = (rows: Organization["rows"]): Row => {
+  const preparer = {
+    user: randomUUID(),
+    profile: randomUUID(),
+    assignment: randomUUID(),
+  };
+
+  const asked = new Date().toISOString();
+
+  return {
+    ...reversalOf(rows),
+    reversal_id: randomUUID(),
+    state: "preparing",
+    version: 1,
+    source_revision: 1,
+    through_write: 1,
+    prepared_by: preparer.user,
+    prepare_profile: preparer.profile,
+    prepare_assignment: preparer.assignment,
+    acting_user: preparer.user,
+    acting_profile: preparer.profile,
+    acting_assignment: preparer.assignment,
+    requested_at: asked,
+    last_progress_at: asked,
+    generation: 1,
+    next_chunk: 1,
+    total: 0,
+    effects: 0,
+    ready: 0,
+    owner_count: 0,
+    stays: 0,
+    restores: 0,
+    empties: 0,
+    removals: 0,
+    people: 0,
+    households: 0,
+    trashes: 0,
+    revisions: 0,
+    work_rank: 0,
+    work_no: 0,
+    examined: 0,
+    applied: 0,
+    skipped: 0,
+  };
+};
+
 const ministryHold = () => ({
   ...runEvidence,
   scope: "ministry",
@@ -913,6 +968,54 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
       before_value: "old",
       before_write_id: randomUUID(),
       retention_class: "reversal_prior_values",
+    }),
+    "public.imports_migration_import_reversals": ({ rows }) =>
+      reversalAttempt(rows),
+    "public.imports_migration_reversal_items": ({ rows }) => ({
+      ...reversalOf(rows),
+      item_no: 1,
+      page_key: randomUUID(),
+      family: "people",
+      bucket: "now",
+      reason: "last_write",
+      action: "restore",
+      empties: false,
+      work_rank: 1,
+      covered: 1,
+      row_number: 1,
+      ordinal: 1,
+    }),
+    [REVERSAL_OUTCOMES]: ({ rows }) => ({
+      ...reversalOf(rows),
+      item_no: 1,
+      generation: 2,
+      chunk: 1,
+      actor_id: randomUUID(),
+      happened_at: new Date().toISOString(),
+      code: "edited",
+    }),
+    "public.imports_migration_reversal_steps": ({ rows }) => ({
+      ...reversalOf(rows),
+      step: "prepare",
+      actor_id: randomUUID(),
+      at: new Date().toISOString(),
+      generation: 1,
+      version: 1,
+      operation_id: randomUUID(),
+      expected_import_revision: 1,
+      result: "preparing",
+    }),
+    "public.imports_migration_job_turns": ({ rows }) => ({
+      ...runEvidence,
+      import_id: rows.get("public.imports_migration_imports")?.id,
+      job_id: randomUUID(),
+      turn_no: 1,
+      kind: "import_reversal",
+      generation: 2,
+      first_chunk: 1,
+      actor_profile: randomUUID(),
+      confirmed_user: randomUUID(),
+      queued_at: new Date().toISOString(),
     }),
     "public.imports_migration_import_steps": () => ({
       ...runEvidence,
@@ -2662,6 +2765,12 @@ async function seedOrganization(
         continue;
       }
 
+      if (table === REVERSAL_OUTCOMES) {
+        await db.query(
+          `ALTER TABLE ${table} DISABLE TRIGGER imports_migration_reversal_outcomes_guard`,
+        );
+      }
+
       const inserted = await insertRow(
         db,
         tables,
@@ -2669,6 +2778,12 @@ async function seedOrganization(
         table,
         EXPLICIT.get(table)?.(organization),
       );
+
+      if (table === REVERSAL_OUTCOMES) {
+        await db.query(
+          `ALTER TABLE ${table} ENABLE ALWAYS TRIGGER imports_migration_reversal_outcomes_guard`,
+        );
+      }
 
       if (!inserted.ok) {
         refusals.set(table, `${refusal(inserted)} ${inserted.constraint}`);

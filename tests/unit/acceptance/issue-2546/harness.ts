@@ -118,14 +118,26 @@ export const PLATFORM_HELPERS: readonly ReviewedHelper[] = [
 
 const BODY = "lower(p.prosrc || coalesce(pg_get_function_sqlbody(p.oid), ''))";
 
-const STATISTICS_BODY = `
+const STATISTICS_BODIES = {
+  analyze_import_rows_once: `
 BEGIN
   IF NOT EXISTS (SELECT FROM pg_catalog.pg_stats AS s
                   WHERE s.schemaname = 'public' AND s.tablename = 'imports_migration_staged_rows' AND s.attname = 'import_id') THEN
     ANALYZE (SKIP_LOCKED) public.imports_migration_staged_rows
       (tenant_id, environment, import_id, plan_revision, row_number, position, planned, content_key, file_source_id, address_key, household_key);
   END IF;
-END `;
+END `,
+  analyze_import_effects_once: `
+BEGIN
+  IF NOT EXISTS (SELECT FROM pg_catalog.pg_stats AS s
+                  WHERE s.schemaname = 'public' AND s.tablename = 'imports_migration_import_effects'
+                    AND s.attname = 'import_id' AND s.n_distinct > 0) THEN
+    ANALYZE (SKIP_LOCKED) public.imports_migration_import_effects
+      (tenant_id, environment, import_id, row_number, ordinal, kind, record_id, field_key, item_id, parent_id, write_order);
+  END IF;
+END;
+`,
+};
 
 const CATALOG_SQL = `
 with recursive tables as (
@@ -212,11 +224,11 @@ select jsonb_build_object(
       'schema', n.nspname, 'owner', p.proowner::regrole::text, 'definer', p.prosecdef,
       'trigger', p.prorettype = 'trigger'::regtype,
       'body', ${BODY},
-      'statisticsOnly', case when n.nspname = 'private' and p.proname = 'analyze_import_rows_once' then
+      'statisticsOnly', case when n.nspname = 'private' and $2::jsonb ? p.proname then
         p.pronargs = 0 and p.prorettype = 'void'::regtype
         and p.prolang = (select oid from pg_language where lanname = 'plpgsql')
         and p.prosecdef and p.proowner = 'postgres'::regrole
-        and p.proconfig = array['search_path=""'] and p.prosrc = $2
+        and p.proconfig = array['search_path=""'] and p.prosrc = $2::jsonb ->> p.proname
         and (select array_agg(a.grantee::regrole::text order by a.grantee::regrole::text)
                from aclexplode(p.proacl) a) = array['postgres', 'tenant_guard']
         else false end is true,
@@ -726,7 +738,7 @@ export async function readPhase30Contract(
 ): Promise<Phase30Contract> {
   const result = await db.query(CATALOG_SQL, [
     PHASE_30_TABLE_PREFIX,
-    STATISTICS_BODY,
+    JSON.stringify(STATISTICS_BODIES),
   ]);
 
   const { tables, views, functions } = z

@@ -577,6 +577,14 @@ CREATE TRIGGER imports_migration_import_reversals_guard
   BEFORE INSERT OR UPDATE ON public.imports_migration_import_reversals
   FOR EACH ROW EXECUTE FUNCTION private.guard_import_reversal();
 ALTER TABLE public.imports_migration_import_reversals ENABLE ALWAYS TRIGGER imports_migration_import_reversals_guard;
+CREATE TRIGGER imports_migration_import_reversals_forward_only
+  AFTER UPDATE ON public.imports_migration_import_reversals
+  FOR EACH ROW EXECUTE FUNCTION private.imports_migration_forward_only(
+    'state',
+    '{"states": ["preparing", "prepared", "expired", "running", "stopping", "stopped", "failed", "finished", "finished_left"], "forward": ["preparing>prepared", "prepared>expired", "prepared>running", "running>stopping", "running>failed", "running>finished", "running>finished_left", "stopping>stopped"], "exceptions": ["stopped>running", "failed>running"], "terminal": ["expired", "finished", "finished_left"]}'
+  );
+ALTER TABLE public.imports_migration_import_reversals
+  ENABLE ALWAYS TRIGGER imports_migration_import_reversals_forward_only;
 
 -- An outcome belongs to a correction that was to be made, and to the chunk that runs now.
 CREATE FUNCTION private.guard_reversal_outcome()
@@ -655,6 +663,28 @@ CREATE TRIGGER imports_migration_job_turns_guard
   BEFORE INSERT OR UPDATE ON public.imports_migration_job_turns
   FOR EACH ROW EXECUTE FUNCTION private.guard_job_turn();
 ALTER TABLE public.imports_migration_job_turns ENABLE ALWAYS TRIGGER imports_migration_job_turns_guard;
+
+-- PostgreSQL itself looks up the effect of every new correction, for the foreign key. While the effects have no
+-- statistics it takes any index and reads the whole import for each line. One ANALYZE ends that, also when it is
+-- old afterwards. Only statistics of a handful of rows mislead it again: the number of imports is then stored as
+-- a share of the rows, below zero, and grows with the table. tenant_guard may not analyse a table, its owner may.
+CREATE FUNCTION private.analyze_import_effects_once()
+ RETURNS void
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+BEGIN
+  IF NOT EXISTS (SELECT FROM pg_catalog.pg_stats AS s
+                  WHERE s.schemaname = 'public' AND s.tablename = 'imports_migration_import_effects'
+                    AND s.attname = 'import_id' AND s.n_distinct > 0) THEN
+    ANALYZE (SKIP_LOCKED) public.imports_migration_import_effects
+      (tenant_id, environment, import_id, row_number, ordinal, kind, record_id, field_key, item_id, parent_id, write_order);
+  END IF;
+END;
+$function$;
+REVOKE ALL ON FUNCTION private.analyze_import_effects_once() FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION private.analyze_import_effects_once() TO tenant_guard;
 
 -- The Import reversal is on unless this ministry or everybody was switched off. Whoever acts on the
 -- answer holds both switch locks first, in the order of the command that moves a switch.
@@ -759,6 +789,8 @@ CREATE FUNCTION tenant_guard.reversal_closed(p_attempt public.imports_migration_
  LANGUAGE sql
  STABLE
  SET search_path TO ''
+ SET enable_sort TO 'off'
+ SET jit TO 'off'
 AS $function$
   SELECT CASE
     WHEN p_now >= p_import.reversal_deadline THEN 'window_closed'
@@ -768,10 +800,12 @@ AS $function$
            SELECT FROM public.imports_migration_import_steps AS s
             WHERE s.tenant_id = p_import.tenant_id AND s.environment = p_import.environment
               AND s.import_id = p_import.id AND s.revision > p_attempt.source_revision AND s.step = 'import_resumed')
-         OR EXISTS (
-           SELECT FROM public.imports_migration_import_effects AS e
+         OR (
+           SELECT e.write_order
+             FROM public.imports_migration_import_effects AS e
             WHERE e.tenant_id = p_import.tenant_id AND e.environment = p_import.environment
-              AND e.import_id = p_import.id AND e.write_order > p_attempt.through_write) THEN 'superseded' END;
+              AND e.import_id = p_import.id
+            ORDER BY e.write_order DESC LIMIT 1) > p_attempt.through_write THEN 'superseded' END;
 $function$;
 REVOKE ALL ON FUNCTION tenant_guard.reversal_closed(public.imports_migration_import_reversals, public.imports_migration_imports, timestamptz)
   FROM PUBLIC, anon, authenticated, service_role;
@@ -878,6 +912,7 @@ CREATE FUNCTION tenant_guard.reversal_units(p_attempt public.imports_migration_i
  STABLE
  SET search_path TO ''
  SET enable_sort TO 'off'
+ SET enable_nestloop TO 'off'
  SET jit TO 'off'
  SET plan_cache_mode TO 'force_custom_plan'
 AS $function$
@@ -1369,6 +1404,7 @@ BEGIN
     PERFORM tenant_guard.seal_reversal(v_attempt, v_code);
   END IF;
 
+  PERFORM private.analyze_import_effects_once();
   v_now := pg_catalog.clock_timestamp();
   INSERT INTO public.imports_migration_import_reversals (
     tenant_id, environment, import_id, reversal_id, state, version, source_revision, through_write,
@@ -1478,6 +1514,8 @@ CREATE FUNCTION tenant_guard.read_reversal_items(p_tenant_id uuid, p_membership_
  LANGUAGE plpgsql
  SECURITY DEFINER
  SET search_path TO ''
+ SET enable_sort TO 'off'
+ SET jit TO 'off'
 AS $function$
 DECLARE
   v_import public.imports_migration_imports%ROWTYPE;
@@ -1548,8 +1586,8 @@ BEGIN
      SELECT e.record_id, e.kind, e.field_key, e.item_id, e.parent_id
        FROM public.imports_migration_import_effects AS e
       WHERE e.tenant_id = i.tenant_id AND e.environment = i.environment AND e.import_id = i.import_id
-        AND e.row_number = i.row_number AND e.ordinal = i.ordinal
-      LIMIT 1) AS e;
+        AND e.row_number BETWEEN i.row_number AND i.row_number AND e.ordinal = i.ordinal
+      ORDER BY e.row_number LIMIT 1) AS e;
 
   RETURN pg_catalog.jsonb_build_object(
     'outcome', 'found', 'tenant_id', p_tenant_id, 'version', v_attempt.version,
