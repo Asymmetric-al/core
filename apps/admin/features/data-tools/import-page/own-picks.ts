@@ -41,6 +41,12 @@ const ownState = (own: OwnPick) =>
     ? modeState(own)
     : valueState({ decided: true, optionId: own.optionId });
 
+const listedAs = ({ row }: OwnValue, { values }: ValuesAnswer) => {
+  const item = values.find((each) => each.row === row);
+
+  return item && valueState(item).shown;
+};
+
 const isForSame = (one: OwnPick, other: OwnPick): boolean =>
   one.column === other.column &&
   (one.about === "value"
@@ -83,11 +89,8 @@ function fits(view: ImportAnswer, own: OwnPick): boolean {
   }
 
   if (own.about === "value") {
-    return (
-      mapping.hasEdits !== true &&
-      optionColumns({ ...view, hidden: false }).some(
-        ({ column, field }) => column === own.column && field === own.field,
-      )
+    return optionColumns({ ...view, hidden: false }).some(
+      ({ column, field }) => column === own.column && field === own.field,
     );
   }
 
@@ -128,7 +131,7 @@ export function useOwnPicks(
     );
 
   const open =
-    view === undefined || view.confirmed || view.prepared === null
+    view === undefined || view.confirmed
       ? NONE
       : picks.filter(({ savedIn }) => savedIn === undefined);
 
@@ -142,7 +145,8 @@ export function useOwnPicks(
     return saved?.shown !== ownState(own).shown || isLater(own, revision);
   });
 
-  const values = unsaved.filter((own) => own.about === "value");
+  const fittingValues = fitting.filter((own) => own.about === "value");
+  const values = fittingValues.filter((own) => unsaved.includes(own));
   const modes = unsaved.filter((own) => own.about === "mode");
 
   const shownOver = (seen: number) => (own: OwnPick) =>
@@ -159,6 +163,14 @@ export function useOwnPicks(
     const acts = new Set(dropped.map(({ act }) => act));
     setPicks((before) => before.filter(({ act }) => !acts.has(act)));
   };
+
+  const known = fitting.filter(
+    (own) => !unsaved.includes(own) && own.base?.shown !== ownState(own).shown,
+  );
+
+  if (known.length > 0) {
+    drop(known);
+  }
 
   const dropUnsaved = (about: OwnPick["about"]) => {
     setPicks((before) =>
@@ -203,17 +215,25 @@ export function useOwnPicks(
             .map((own) => [own.row, own]),
         ),
       foundIn: (column: number, list: ValuesAnswer) =>
-        values.filter(
+        fittingValues.filter(
           (own) =>
             own.column === column &&
             !isSent(own) &&
             !isLater(own, list.revision) &&
-            list.values.some(
-              (item) =>
-                item.row === own.row &&
-                valueState(item).shown === ownState(own).shown,
-            ),
+            own.seenIn < list.revision &&
+            listedAs(own, list) === ownState(own).shown,
         ),
+      missedIn: (column: number, list: ValuesAnswer) =>
+        fittingValues.filter((own) => {
+          const shown = listedAs(own, list);
+
+          return (
+            own.column === column &&
+            !values.includes(own) &&
+            shown !== undefined &&
+            shown !== ownState(own).shown
+          );
+        }),
       pick: (
         picked: Pick<
           OwnValue,
@@ -246,9 +266,13 @@ export function useOwnPicks(
         return values.every((each) => isForSame(each, own));
       },
       takeNewest: () => {
+        const acts = new Set(values.map(({ act }) => act));
+
         setPicks((before) =>
           before.map((own) =>
-            own.about === "value" ? { ...own, seenIn: revision } : own,
+            own.about === "value" && acts.has(own.act)
+              ? { ...own, seenIn: revision }
+              : own,
           ),
         );
       },
@@ -261,6 +285,7 @@ export function useOwnPicks(
       shown: new Map(
         picks
           .filter((own) => own.about === "mode")
+          .filter((own) => own.isAside !== true)
           .filter(shownOver(revision))
           .map((own) => [own.column, own.mode]),
       ),
@@ -297,14 +322,29 @@ export function useOwnPicks(
 
         return modes.every((each) => isForSame(each, own));
       },
+      setAside: () => {
+        setPicks((before) =>
+          before.map((own) =>
+            own.about === "mode" && own.savedIn === undefined
+              ? { ...own, isAside: true }
+              : own,
+          ),
+        );
+      },
       takeNewest: () => {
         setPicks((before) =>
           before.map((own) => {
+            if (own.about !== "mode") {
+              return own;
+            }
+
             const now = columnOf(view, own);
 
-            return now === undefined
-              ? own
-              : { ...own, base: modeState(now), baseIn: revision };
+            return {
+              ...own,
+              ...(now && { base: modeState(now), baseIn: revision }),
+              isAside: false,
+            };
           }),
         );
       },

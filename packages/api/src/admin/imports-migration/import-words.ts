@@ -559,9 +559,9 @@ export const VALUE_WORDS = {
   next: "Next values",
   loading: "Loading values…",
   failed: "We couldn't load these values.",
+  hidden: "Values are hidden.",
+  showToMatch: "Switch Hide values off to match them.",
   reload: "Reload the import to see the latest values.",
-  edited:
-    "These rows have corrections. Review them before changing how values match.",
 } as const;
 
 export const matchValueLabel = (source: string, label: string) =>
@@ -1004,12 +1004,18 @@ export const PAGE_WORDS = {
   beingPrepared: "Someone in your ministry is preparing this import.",
 } as const;
 
+export const mappingGone = (name: string): string =>
+  `We can't find “${name}” any more.`;
+
 export const DISCARD_WORDS = {
   discard: "Discard draft",
   ask: "Discard this draft?",
   consequences:
     "You cannot reopen this draft or use its file again. Asym keeps a summary and the history of changes. Nothing will be imported.",
   keep: "Keep draft",
+  changed: "This import changed while this question was open.",
+  lookFirst: "Keep the draft to look at the change first.",
+  notAnyMore: "You can't discard this draft any more.",
   closed: "Draft discarded",
   manual: "A staff member discarded this draft. Nothing was imported.",
   expired:
@@ -1247,6 +1253,12 @@ export const rowName = (row: number): string => `Row ${whole(row)}`;
 export const valuesIn = (count: number): string =>
   count === 1 ? "1 value" : `${whole(count)} values`;
 
+export const valuesShown = (count: number, page?: number): string => {
+  const shown = `${valuesIn(count)} shown.`;
+
+  return page === undefined ? shown : `${shown} Page ${whole(page)}.`;
+};
+
 export const columnName = (column: number): string => `Column ${whole(column)}`;
 
 const SI_STEP = 1000;
@@ -1474,6 +1486,17 @@ export const columnParts = (names: readonly string[]) =>
   inWords.formatToParts(names);
 
 export const moreColumns = (count: number) => `${whole(count)} more`;
+
+export const alsoWrittenAs = (spellings: readonly string[], others: number) => {
+  const more = others - spellings.length;
+  const quoted = spellings.map((spelling) => `“${spelling}”`);
+
+  return columnSentence(
+    more > 0 ? [...quoted, moreColumns(more)] : quoted,
+    "Also written as ",
+    "",
+  );
+};
 
 export const noColumnFor = (fields: readonly string[]): string =>
   `No column is used for ${inWords.format(fields)}.`;

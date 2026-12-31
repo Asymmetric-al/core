@@ -5,7 +5,12 @@ import {
   MAPPING_WORDS,
 } from "@asym/api/admin/imports-migration/data-tools-words";
 import { DEFAULT_PAGE_SIZE } from "@asym/api/admin/imports-migration/import-list-answer";
+import {
+  mappingGone,
+  PAGE_WORDS,
+} from "@asym/api/admin/imports-migration/import-words";
 import { MAPPING_NAME_LIMIT } from "@asym/api/admin/imports-migration/mapping-answers";
+import type { MappingsAnswer } from "@asym/api/admin/imports-migration/mapping-answers";
 import { useStatusAnnouncer } from "@asym/ui/components/primitives/status-announcer";
 import { Button } from "@asym/ui/components/shadcn/button";
 import { Input } from "@asym/ui/components/shadcn/input";
@@ -16,11 +21,34 @@ import { useEffect, useId, useRef, useState } from "react";
 
 import { flushSync } from "react-dom";
 
-import { Problem, TryAgain } from "../import-page/parts";
+import { isOutOfDate, refusalOf } from "../import-page/import-api";
+import { Notice, Problem, TryAgain } from "../import-page/parts";
+import { isWithdrawn } from "../import-page/polling";
 import { EditMapping } from "./edit-mapping";
 import { LOAD_ERROR, readMappings } from "./mapping-api";
 import { MappingRows } from "./mapping-rows";
 import type { Edit } from "./mapping-rows";
+
+import { runDetached } from "@/lib/detached";
+
+const isGone = (
+  { target }: Edit,
+  { mappings, total }: MappingsAnswer,
+): boolean => {
+  const editable = mappings.flatMap(({ edit }) => edit?.mappingId ?? []);
+
+  return editable.length === total && !editable.includes(target.mappingId);
+};
+
+function newestOf(edit: Edit, answer: MappingsAnswer | undefined): Edit {
+  const row = answer?.mappings.find(
+    (each) => each.edit?.mappingId === edit.target.mappingId,
+  );
+
+  return row?.edit
+    ? { ...edit, name: row.name ?? edit.name, target: row.edit }
+    : edit;
+}
 
 export function Mappings({ hidden }: { hidden: boolean }) {
   const announce = useStatusAnnouncer();
@@ -36,6 +64,7 @@ export function Mappings({ hidden }: { hidden: boolean }) {
   });
 
   const [edit, setEdit] = useState<Edit>();
+  const [gone, setGone] = useState<string>();
   const { page, size, search, revision } = wanted;
 
   const readPage = async ({ signal }: { signal: AbortSignal }) =>
@@ -58,17 +87,22 @@ export function Mappings({ hidden }: { hidden: boolean }) {
   });
 
   const { data } = list;
+  const withdrawn = isWithdrawn(list.error);
 
-  if (
-    edit &&
-    (list.isError ||
-      (data &&
-        !data.mappings.some(
-          (row) => row.edit?.mappingId === edit.target.mappingId,
-        )))
-  ) {
+  if (edit && withdrawn) {
     setEdit(undefined);
   }
+
+  if (edit && data && search === "" && isGone(edit, data)) {
+    setGone(edit.name);
+    setEdit(undefined);
+  }
+
+  useEffect(() => {
+    if (gone !== undefined && document.activeElement === document.body) {
+      summary.current?.focus();
+    }
+  }, [gone]);
 
   const count = data?.total;
 
@@ -81,6 +115,7 @@ export function Mappings({ hidden }: { hidden: boolean }) {
   }, [count, announce]);
 
   const filter = (text: string) => {
+    setGone(undefined);
     setFind(text);
     setWanted({ page: 1, size, search: text.trim(), revision: revision + 1 });
   };
@@ -97,11 +132,25 @@ export function Mappings({ hidden }: { hidden: boolean }) {
       setEdit(undefined);
     } else {
       flushSync(() => setEdit(undefined));
-      edit?.trigger.focus();
+      (edit?.trigger.isConnected ? edit.trigger : summary.current)?.focus();
     }
   };
 
-  if (list.isError) {
+  const onRefused = async (error: Error) => {
+    const isMissing = refusalOf(error)?.code === "mapping_not_found";
+
+    if (isMissing) {
+      setGone(edit?.name);
+      setEdit(undefined);
+    }
+
+    if (isMissing || isOutOfDate(error) || isWithdrawn(error)) {
+      const { data: newest } = await list.refetch();
+      setEdit((before) => before && newestOf(before, newest));
+    }
+  };
+
+  if (withdrawn) {
     return (
       <Problem error={list.error} otherwise={LOAD_ERROR}>
         <TryAgain query={list} />
@@ -116,9 +165,30 @@ export function Mappings({ hidden }: { hidden: boolean }) {
           ? DATA_TOOLS_WORDS.rememberedMappingsEmpty
           : MAPPING_WORDS.help}
       </p>
+      {gone === undefined ? null : (
+        <Notice title={mappingGone(gone)} nextStep={PAGE_WORDS.showsLatest} />
+      )}
       {edit && !hidden ? (
-        <EditMapping key={edit.target.mappingId} edit={edit} close={close} />
+        <EditMapping
+          key={edit.target.mappingId}
+          edit={edit}
+          isRefreshed={list.isSuccess && !list.isFetching}
+          close={close}
+          onRefused={(error) => {
+            runDetached(onRefused(error));
+          }}
+        />
       ) : null}
+      <Problem error={list.error} otherwise={LOAD_ERROR}>
+        <TryAgain
+          query={{
+            refetch: async () => {
+              summary.current?.focus();
+              await list.refetch();
+            },
+          }}
+        />
+      </Problem>
       {!hidden && (data?.any || search) && !edit ? (
         <form
           role="search"
@@ -172,9 +242,13 @@ export function Mappings({ hidden }: { hidden: boolean }) {
         <div inert={edit !== undefined}>
           <MappingRows
             answer={data}
-            open={setEdit}
+            open={(asked) => {
+              setGone(undefined);
+              setEdit(asked);
+            }}
             turn={(next, limit) => {
               summary.current?.focus();
+              setGone(undefined);
               setWanted({ ...wanted, page: next, size: limit });
             }}
           />

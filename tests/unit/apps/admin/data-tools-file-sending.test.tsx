@@ -11,7 +11,9 @@ import type {
   FileStartAnswer,
   ImportAnswer,
 } from "../../../../packages/api/src/admin/imports-migration/import-answers";
+import { DONE_WORDS } from "../../../../packages/api/src/admin/imports-migration/import-history";
 import { FILE_STATE_WORDS } from "../../../../packages/api/src/admin/imports-migration/import-words";
+import type { OutcomeCode } from "../../../../packages/api/src/admin/imports-migration/outcome-codes";
 import { openUploadScope, readFile } from "./file-fixture";
 import {
   answer,
@@ -447,6 +449,88 @@ describe("#2558 another step is opened while a file is being sent", () => {
     server.shows(draft(readFile(), { revision: 8 }));
     await readAgain();
     expect(screen.getByText(STOPPED)).toBeDefined();
+  });
+});
+
+describe("#2566 a colleague discards the draft while a file is being sent", () => {
+  const WHEN = "July 31, 2026 at 12:00 PM UTC";
+
+  const discards = (address: string, code: OutcomeCode) => {
+    server.on(address, () => {
+      server.shows(
+        draft(null, {
+          revision: 8,
+          status: { code: "discarded", label: "Discarded" },
+          prepared: null,
+          discard: { state: "manual", when: WHEN, relative: null, rows: 5 },
+          history: [
+            {
+              revision: 8,
+              who: "Maria Santos",
+              did: DONE_WORDS.draft_discarded,
+              when: WHEN,
+              at: "2026-07-31T12:00:00.000Z",
+            },
+          ],
+        }),
+      );
+
+      return refuse(code);
+    });
+  };
+
+  beforeEach(async () => {
+    server.shows(mapped());
+    await openReview(server);
+    await replaceFile();
+  });
+
+  it.each([
+    ["PUT file", "changed_elsewhere"],
+    ["PUT file", "import_not_found"],
+    ["POST file", "changed_elsewhere"],
+    ["POST file", "import_not_found"],
+  ] as const)(
+    "shows who discarded it and when after %s was refused with %s",
+    async (address, code) => {
+      discards(address, code);
+      await give(csv());
+      await pass();
+
+      expect(document.activeElement).toBe(heading("Draft discarded"));
+      expect(screen.getByText(`Discarded on ${WHEN}`)).toBeDefined();
+      expect(screen.getByRole("listitem").textContent).toBe(
+        `Maria Santos: Discarded the draft${WHEN}`,
+      );
+      expect(alerts()).toEqual([]);
+      expect(hasUnsavedWork()).toBe(false);
+      expect(server.askedFor(address)).toHaveLength(1);
+    },
+  );
+
+  it("shows it to a person who cancels the file", async () => {
+    await give(csv());
+    discards("DELETE file", "changed_elsewhere");
+    await press(button("Cancel"));
+    await pass();
+
+    expect(document.activeElement).toBe(heading("Draft discarded"));
+    expect(alerts()).toEqual([]);
+  });
+
+  it("shows nothing of an import that can't be found any more", async () => {
+    server.on("PUT file", () => {
+      server.on("GET", () => refuse("import_not_found"));
+
+      return refuse("import_not_found");
+    });
+    await give(csv());
+    await pass();
+
+    expect(heading("Choose your file")).toBeNull();
+    expect(document.querySelector('input[type="file"]')).toBeNull();
+    expect(screen.getByText("We couldn't find this import.")).toBeDefined();
+    expect(alerts()).toHaveLength(1);
   });
 });
 

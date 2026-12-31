@@ -1,10 +1,13 @@
 import type { ValuesAnswer } from "@asym/api/admin/imports-migration/import-answers";
 import {
   VALUE_WORDS,
+  alsoWrittenAs,
+  columnParts,
   columnValuesLabel,
   matchValueLabel,
   rowsWithValue,
   savedChoiceIs,
+  valuesShown,
 } from "@asym/api/admin/imports-migration/import-words";
 import { FilterBar } from "@asym/ui/components/primitives/filter-bar";
 import { Button } from "@asym/ui/components/shadcn/button";
@@ -25,9 +28,11 @@ import { importKey, readValues } from "./import-api";
 import { optionColumns } from "./kept-step";
 import type { OwnPicks } from "./own-picks";
 import { Notice, TryAgain } from "./parts";
+import { isWithdrawn } from "./polling";
 import { PLAIN_TABLE } from "./row-values";
 import type { StepProps } from "./step-props";
 import { NotSaved } from "./unsaved-notice";
+import { useSayShown } from "./use-say-shown";
 import { useValueSearch } from "./use-value-search";
 
 type Value = ValuesAnswer["values"][number];
@@ -36,8 +41,8 @@ interface Choice extends Value {
   readonly label: string;
   readonly choices: { value: string; label: string }[];
   readonly busy: boolean;
-  readonly locked: boolean;
   readonly noteId: string;
+  readonly alsoId: string | undefined;
   readonly saved: string | undefined;
   readonly select: (optionId: string | null, option: string) => void;
 }
@@ -46,19 +51,23 @@ const LEAVE = "leave";
 const matchKey = (id: string | null) => (id === null ? LEAVE : `option/${id}`);
 
 function Pick({ value }: { value: Choice }) {
-  const { decided, optionId, label, source, choices, busy, saved, noteId } =
-    value;
+  const {
+    alsoId,
+    busy,
+    choices,
+    decided,
+    label,
+    noteId,
+    optionId,
+    saved,
+    source,
+  } = value;
 
   const current = decided ? matchKey(optionId) : null;
 
-  if (value.locked) {
-    return (
-      <span className="wrap-anywhere">
-        {choices.find((item) => item.value === current)?.label ??
-          VALUE_WORDS.choose}
-      </span>
-    );
-  }
+  const told = [alsoId, saved === undefined ? undefined : noteId]
+    .filter((id) => id !== undefined)
+    .join(" ");
 
   return (
     <div className="flex min-w-0 flex-col gap-2">
@@ -80,7 +89,7 @@ function Pick({ value }: { value: Choice }) {
       >
         <SelectTrigger
           aria-label={matchValueLabel(source, label)}
-          aria-describedby={saved === undefined ? undefined : noteId}
+          aria-describedby={told === "" ? undefined : told}
           className="w-full"
         >
           <SelectValue placeholder={VALUE_WORDS.choose} />
@@ -100,11 +109,36 @@ function Pick({ value }: { value: Choice }) {
   );
 }
 
-function Source({ value }: { value: string }) {
+function Source({
+  value: { alsoId, otherSpellings, source, spellings },
+}: {
+  value: Choice;
+}) {
+  const { before, names } = alsoWrittenAs(spellings, otherSpellings);
+
   return (
-    <bdi className="block font-medium whitespace-pre-wrap wrap-anywhere">
-      {value}
-    </bdi>
+    <div className="min-w-0">
+      <bdi className="block font-medium whitespace-pre-wrap wrap-anywhere">
+        {source}
+      </bdi>
+      {alsoId === undefined ? null : (
+        <p
+          id={alsoId}
+          className="text-sm whitespace-normal wrap-anywhere text-muted-foreground"
+        >
+          {before}
+          {columnParts(names).map(({ type, value }, part) =>
+            type === "element" ? (
+              <bdi key={`${part}/${value}`} className="whitespace-pre-wrap">
+                {value}
+              </bdi>
+            ) : (
+              value
+            ),
+          )}
+        </p>
+      )}
+    </div>
   );
 }
 
@@ -112,7 +146,7 @@ const COLUMNS: ColumnDef<Choice>[] = [
   {
     id: "source",
     header: VALUE_WORDS.source,
-    cell: ({ row }) => <Source value={row.original.source} />,
+    cell: ({ row }) => <Source value={row.original} />,
   },
   {
     id: "rows",
@@ -129,7 +163,7 @@ const COLUMNS: ColumnDef<Choice>[] = [
 const NARROW = {
   renderCard: ({ original }: { original: Choice }) => (
     <div className="flex min-w-0 flex-col gap-2">
-      <Source value={original.source} />
+      <Source value={original} />
       <span className="text-muted-foreground">
         {rowsWithValue(original.rows)}
       </span>
@@ -144,6 +178,7 @@ interface ValuesProps extends Pick<StepProps, "busy" | "view"> {
   readonly upTo: number;
   readonly onPicked: (isOnlyOne: boolean) => void;
   readonly reload: () => void;
+  readonly reading: boolean;
 }
 
 const rowId = ({ row }: Choice) => String(row);
@@ -154,11 +189,12 @@ function ColumnValues({
   field,
   view,
   busy,
-  picks: { values: own, drop },
+  picks: { values: own, drop, lost },
   isHeld,
   upTo,
   onPicked,
   reload,
+  reading,
 }: ValuesProps & {
   readonly header: string;
   readonly column: number;
@@ -166,8 +202,8 @@ function ColumnValues({
 }) {
   const id = useId();
   const { typed, setTyped, search } = useValueSearch();
-  const [pages, setPages] = useState<number[]>([]);
-  const after = pages.at(-1) ?? 0;
+  const [pages, setPages] = useState<readonly number[]>();
+  const after = pages?.at(-1) ?? 0;
   const place = `${after}/${search}`;
 
   const [last, setLast] = useState<{
@@ -175,7 +211,7 @@ function ColumnValues({
     readonly list: ValuesAnswer;
   }>();
 
-  const { data, isError, refetch } = useQuery({
+  const { data, error, refetch } = useQuery({
     queryKey: [
       ...importKey(view.id, view.hidden),
       "values",
@@ -184,8 +220,17 @@ function ColumnValues({
       after,
       search,
     ],
-    queryFn: async ({ signal }) =>
-      await readValues(view.id, column, after, search, signal),
+    queryFn: async ({ signal }) => {
+      try {
+        return await readValues(view.id, column, after, search, signal);
+      } catch (error_) {
+        if (error_ instanceof Error && isWithdrawn(error_)) {
+          reload();
+        }
+
+        throw error_;
+      }
+    },
     gcTime: 0,
     retry: false,
   });
@@ -194,18 +239,30 @@ function ColumnValues({
     data !== undefined &&
     (data.revision < view.revision || data.revision > upTo);
 
-  if (data !== undefined && !isOther && last?.list !== data) {
-    setLast({ place, list: data });
+  const isWithheld = isWithdrawn(error);
+  const newest = isOther || isWithheld ? undefined : data;
+
+  if (
+    newest === undefined
+      ? isWithheld && last !== undefined
+      : last?.list !== newest
+  ) {
+    setLast(newest && { place, list: newest });
   }
 
-  const failed = isError || isOther;
+  const failed = isOther || (error !== null && !(isWithheld && reading));
   const list = !isOther && last?.place === place ? last.list : undefined;
   const mine = list && own.shownIn(column, list);
   const found = list && own.foundIn(column, list);
+  const missed = list && own.missedIn(column, list);
 
   useLayoutEffect(() => {
     if (found !== undefined && found.length > 0) {
       drop(found);
+    }
+
+    for (const each of missed ?? []) {
+      lost(each, each.seenIn);
     }
   });
 
@@ -236,8 +293,8 @@ function ColumnValues({
       label: list.label,
       choices,
       busy,
-      locked: view.prepared?.mapping?.hasEdits === true,
       noteId: `${id}-${item.row}`,
+      alsoId: item.spellings.length > 0 ? `${id}-${item.row}-also` : undefined,
       saved:
         isHeld && kept !== undefined && kept.savedIn === undefined
           ? savedChoiceIs(saved === undefined ? [] : [saved])
@@ -254,7 +311,20 @@ function ColumnValues({
   });
 
   const next = list?.nextAfterRow ?? null;
+  const isPaged = pages !== undefined || next !== null;
   const title = columnValuesLabel(list?.label ?? header);
+  const none = search === "" ? VALUE_WORDS.empty : VALUE_WORDS.noResults;
+
+  const shown =
+    rows?.length === 0
+      ? none
+      : rows &&
+        valuesShown(
+          rows.length,
+          isPaged ? (pages?.length ?? 0) + 1 : undefined,
+        );
+
+  useSayShown(place, shown);
 
   return (
     <section aria-labelledby={id} className="flex min-w-0 flex-col gap-3">
@@ -268,7 +338,7 @@ function ColumnValues({
           placeholder: VALUE_WORDS.search,
           onChange: (input) => {
             setTyped(input.slice(0, 200));
-            setPages([]);
+            setPages(undefined);
           },
         }}
       />
@@ -295,24 +365,24 @@ function ColumnValues({
           mobileCardConfig={NARROW}
         />
       ) : null}
-      {rows?.length === 0 ? (
-        <p>{search === "" ? VALUE_WORDS.empty : VALUE_WORDS.noResults}</p>
-      ) : null}
-      {pages.length > 0 || next !== null ? (
+      {rows?.length === 0 ? <p>{none}</p> : null}
+      {isPaged ? (
         <div className="flex flex-wrap gap-2">
           <Button
             variant="outline"
-            disabled={pages.length === 0 || busy}
-            onClick={() => setPages(pages.slice(0, -1))}
+            disabled={after === 0 || busy}
+            focusableWhenDisabled
+            onClick={() => setPages(pages?.slice(0, -1))}
           >
             {VALUE_WORDS.previous}
           </Button>
           <Button
             variant="outline"
             disabled={next === null || busy}
+            focusableWhenDisabled
             onClick={() => {
               if (next !== null) {
-                setPages([...pages, next]);
+                setPages([...(pages ?? []), next]);
               }
             }}
           >
@@ -346,7 +416,6 @@ export function ValuesStep({
     <>
       <p>{VALUE_WORDS.explain}</p>
       <p className="text-sm text-muted-foreground">{VALUE_WORDS.omitted}</p>
-      {view.prepared?.mapping?.hasEdits ? <p>{VALUE_WORDS.edited}</p> : null}
       {optionColumns(view).map(({ column, field, header }) =>
         field === null ? null : (
           <ColumnValues

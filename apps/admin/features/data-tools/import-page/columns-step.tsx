@@ -465,6 +465,10 @@ export function ColumnsStep({
 
           return checked;
         } catch (error) {
+          if (!isUnknownOutcome(error)) {
+            setAccepted(undefined);
+          }
+
           if (
             !isUnknownOutcome(error) &&
             !(
@@ -647,6 +651,7 @@ export function ColumnsStep({
             type="button"
             variant="outline"
             size="multiline"
+            focusableWhenDisabled
             disabled={busy || needsReview}
             aria-describedby={`${id}-remembered`}
             onClick={accept}

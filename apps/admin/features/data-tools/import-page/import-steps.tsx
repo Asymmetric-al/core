@@ -23,7 +23,7 @@ import { useStatusAnnouncer } from "@asym/ui/components/primitives/status-announ
 import { Button } from "@asym/ui/components/shadcn/button";
 import { Badge } from "@asym/ui/components/shadcn/badge";
 import { Skeleton } from "@asym/ui/components/shadcn/skeleton";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useIsFetching, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { QueryClient } from "@tanstack/react-query";
 import {
   useCallback,
@@ -57,6 +57,7 @@ import type {
   EarlierChoices,
   LeftChoices,
   News,
+  UnsavedChoices,
 } from "./choice-saves";
 import { decideColumn } from "./column-decisions";
 import type { DecidedColumn } from "./column-decisions";
@@ -84,7 +85,7 @@ import {
   useKeptStep,
   optionColumns,
 } from "./kept-step";
-import type { KeptColumns, KeptStep, Place } from "./kept-step";
+import type { KeptColumns, KeptStep, OwnPick, Place } from "./kept-step";
 import { useOwnPicks } from "./own-picks";
 import type { OwnPicks } from "./own-picks";
 import { latestShown, Notice, Problem, TryAgain } from "./parts";
@@ -417,6 +418,11 @@ const fileKeyOf = ({ prepared }: ImportAnswer) =>
     prepared?.mapping?.sheet,
   ]);
 
+const PICKED_ON = {
+  mode: "review",
+  value: "values",
+} as const satisfies Record<OwnPick["about"], ChoiceStep>;
+
 const NEXT_PLACE: ReadonlyMap<string | undefined, Place> = new Map([
   ["row", "columns"],
   ["columns", "review"],
@@ -426,6 +432,35 @@ const SAVED_STEP: ReadonlyMap<string | undefined, ChoiceStep> = new Map([
   ["row", "file"],
   ["columns", "columns"],
 ]);
+
+const LEAVES: ReadonlyMap<string | undefined, readonly Place[]> = new Map([
+  ["check", ["values", "review"]],
+  ["columns", ["columns"]],
+  ["letters", ["file"]],
+  ["read", ["file"]],
+  ["row", ["file"]],
+  ["separator", ["file"]],
+]);
+
+function whyGone(
+  step: ChoiceStep,
+  { refusals }: ChoiceSaves,
+  choices: UnsavedChoices,
+): News | undefined {
+  const error = refusals[step]?.error ?? null;
+  const why = refusalOf(error);
+
+  if (why === undefined || isSignedOut(error) || isOutOfDate(error)) {
+    return {
+      happened: COLUMN_WORDS.noLongerFits,
+      nextStep: PAGE_WORDS.showsLatest,
+    };
+  }
+
+  return choices[step].finished.length > 0
+    ? undefined
+    : { happened: why.error, nextStep: why.nextStep };
+}
 
 function builtFrom(
   view: ImportAnswer,
@@ -441,7 +476,10 @@ function builtFrom(
   }
 
   if (place === "values") {
-    return fileKeyOf(view);
+    return JSON.stringify([
+      fileKeyOf(view),
+      optionColumns(view).map(({ column }) => column),
+    ]);
   }
 
   if (place === "review") {
@@ -634,8 +672,9 @@ function OpenImport({
     onRowAccess,
     onRunRefused: () => revalidate("confirm"),
     onSaved: async (answer, { same }) => {
-      kept.ownSave(answer.revision);
-      const next = NEXT_PLACE.get(same.split("/", 1)[0]);
+      const [asked] = same.split("/", 1);
+      const next = NEXT_PLACE.get(asked);
+      kept.leave(LEAVES.get(asked) ?? [], answer.revision);
 
       if (answer.revision === view.revision && next !== undefined) {
         kept.pick(next);
@@ -747,6 +786,11 @@ function OpenImport({
   const decided = decidedIn(view, columns);
   const resetsEdits = kept.resetsEdits;
 
+  const readsValues =
+    useIsFetching({
+      queryKey: [...importKey(view.id, view.hidden), "values"],
+    }) > 0;
+
   const hasUnsaved =
     place === "columns"
       ? columns?.hasDraft === true
@@ -773,18 +817,15 @@ function OpenImport({
     prepared === null;
 
   useLayoutEffect(() => {
-    if (picks.gone.length > 0) {
-      const error = saves.refusals.values?.error ?? null;
-      const why = refusalOf(error);
+    for (const own of picks.gone) {
+      const why = whyGone(PICKED_ON[own.about], saves, choices);
 
-      saves.tell(
-        why === undefined || isSignedOut(error) || isOutOfDate(error)
-          ? {
-              happened: COLUMN_WORDS.noLongerFits,
-              nextStep: PAGE_WORDS.showsLatest,
-            }
-          : { happened: why.error, nextStep: why.nextStep },
-      );
+      if (why !== undefined) {
+        saves.tell(why);
+      }
+    }
+
+    if (picks.gone.length > 0) {
       picks.drop(picks.gone);
     }
 
@@ -958,7 +999,7 @@ function OpenImport({
         }
         picks={picks.named.filter(({ step: on }) => on === chosenOn)}
         hasUnsaved={isHeld}
-        busy={change.isPending || reading}
+        busy={change.isPending || reading || readsValues}
         onSave={() => {
           const save = async () => {
             if (choiceError !== null && !isOutOfDate(choiceError)) {
@@ -1132,9 +1173,14 @@ function OpenImport({
 
   const wasStopped = sending !== undefined && sending.at !== view.revision;
 
+  const saysHidden = kept.hidesValues && !stuckElsewhere.includes("values");
+
   const shownNews: readonly News[] = [
     news ?? (wasStopped ? SENDING_STOPPED : undefined),
     saves.told,
+    saysHidden
+      ? { happened: VALUE_WORDS.hidden, nextStep: VALUE_WORDS.showToMatch }
+      : undefined,
   ].filter((each) => each !== undefined);
 
   return (
@@ -1159,12 +1205,8 @@ function OpenImport({
       >
         {isUnread ? <p role="status">{PAGE_WORDS.saved}</p> : null}
         {beingPrepared ? <p>{PAGE_WORDS.beingPrepared}</p> : null}
-        {shownNews.map(({ happened, nextStep, error = null }) => (
-          <Notice
-            key={happened}
-            title={happened}
-            nextStep={latestShown(error, isRefreshed) ?? nextStep}
-          />
+        {shownNews.map(({ happened, nextStep }) => (
+          <Notice key={happened} title={happened} nextStep={nextStep} />
         ))}
         {shown === undefined || view.confirmed ? null : unsavedNotice}
         {readingChanged && (shown === "review" || shown === "columns") ? (
@@ -1199,7 +1241,9 @@ function OpenImport({
               runDetached(refresh());
             }}
             onRefused={(error) => {
-              if (refusalOf(error)?.code === "changed_elsewhere") {
+              const code = refusalOf(error)?.code;
+
+              if (code === "changed_elsewhere" || code === "import_not_found") {
                 runDetached(refresh());
               }
             }}
@@ -1262,6 +1306,7 @@ function OpenImport({
             checkAgain={checkAgain}
             review={() => pick("review")}
             reload={() => revalidate("step")}
+            reading={reading}
           >
             {savedStatus}
           </ValuesStep>
@@ -1346,22 +1391,21 @@ function OpenImport({
         ) : null}
         {showsResults ? null : problem}
       </Section>
-      {current && isRefreshed && view.mayDiscard ? (
-        <DiscardDraft
-          key={view.revision}
-          {...step}
-          busy={
-            step.busy ||
-            behind ||
-            isUnread ||
-            isSaving ||
-            isUnseen ||
-            isWaiting ||
-            hasUnsaved ||
-            sending !== undefined
-          }
-        />
-      ) : null}
+      <DiscardDraft
+        {...step}
+        heading={heading}
+        isOffered={current && isRefreshed && view.mayDiscard === true}
+        busy={
+          step.busy ||
+          behind ||
+          isUnread ||
+          isSaving ||
+          isUnseen ||
+          isWaiting ||
+          hasUnsaved ||
+          sending !== undefined
+        }
+      />
     </>
   );
 }
@@ -1475,7 +1519,7 @@ function CurrentImport({
 
   const kept = useKeptStep(found.data?.view, earlier?.draft, saves.running);
   const picks = useOwnPicks(found.data?.view, earlier?.picks, saves.running);
-  const { onRowAccess } = saves;
+  const { end, onRowAccess } = saves;
   const refused = isWithdrawn(found.error);
   const isUsed = kept !== null || (refused && !isSignedOut(found.error));
 
@@ -1505,6 +1549,12 @@ function CurrentImport({
 
     wasOpen.current = shown !== undefined && !discarded;
   }, [discarded, shown]);
+
+  useLayoutEffect(() => {
+    if (discarded) {
+      end();
+    }
+  }, [discarded, end]);
 
   useLayoutEffect(() => {
     if (withdrawn) {

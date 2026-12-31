@@ -29,7 +29,6 @@ import type {
   SentChoices,
 } from "./kept-step";
 import type { OwnPicks } from "./own-picks";
-import { isSignedOut } from "./polling";
 import { sourceOf } from "./source-question";
 import type { Prepared } from "./step-props";
 import { useImportChange } from "./use-import-change";
@@ -76,7 +75,7 @@ export interface ChoiceSave {
   readonly saved: (revision: number) => void;
   readonly lost?: (expectedRevision: number) => void;
   readonly refused?: (advice: Advice) => void;
-  readonly takeBack?: () => void;
+  readonly setAside?: () => void;
   readonly drop: () => void;
 }
 
@@ -277,7 +276,7 @@ export const modeSaves = (
         column: own.column,
         mode: own.mode,
       }),
-    takeBack: picks.modes.showSaved,
+    setAside: picks.modes.setAside,
   }));
 
 export interface StepChoices {
@@ -311,7 +310,6 @@ interface Refusal {
 export interface News {
   readonly happened: string;
   readonly nextStep?: string | undefined;
-  readonly error?: Error | undefined;
 }
 
 export function settled(
@@ -443,6 +441,12 @@ export function useChoiceSaves({
     };
   }, []);
 
+  const end = useCallback(() => {
+    offered.current = null;
+    rest.current = [];
+    setAsks(false);
+  }, []);
+
   const follow = (from: number): number => {
     const after = links.current.get(from);
 
@@ -463,6 +467,7 @@ export function useChoiceSaves({
     try {
       const answer = await mutateAsync({
         same: `${expectedRevision}/${save.same}`,
+        isForColumn: save.sent.pick !== undefined,
         carryOut: async (operationId) => {
           access.signal.throwIfAborted();
 
@@ -511,10 +516,7 @@ export function useChoiceSaves({
         nextStep: refusal.nextStep,
       };
 
-      if (advice !== undefined && save.takeBack && !isSignedOut(error)) {
-        save.takeBack();
-        setTold({ ...advice, error });
-      } else if (
+      if (
         advice !== undefined &&
         save.refused &&
         ABOUT_THE_CHOICE.has(refusal?.code)
@@ -532,6 +534,8 @@ export function useChoiceSaves({
       if (isUnknownOutcome(error)) {
         save.lost?.(expectedRevision);
         runDetached(refresh());
+      } else {
+        save.setAside?.();
       }
     }
 
@@ -554,6 +558,7 @@ export function useChoiceSaves({
     told,
     tell: setTold,
     onRowAccess: endWithAccess,
+    end,
     letGo: (step: ChoiceStep) => {
       setRefusals((before) => ({ ...before, [step]: undefined }));
       setHasSaved(false);
