@@ -38,8 +38,12 @@ const OWNER_ONLY =
 
 const folderIn = (home: string) => path.join(home, ".config", "asym");
 
-const savedIn = async (home: string) =>
-  await readdir(folderIn(home)).catch((): string[] => []);
+const LOCK = `${HOST}.json.lock`;
+
+const namesIn = async (folder: string) =>
+  (await readdir(folder).catch((): string[] => [])).toSorted();
+
+const savedIn = (home: string) => namesIn(folderIn(home));
 
 describe("AL-2898: a person connects the asym command line", () => {
   beforeEach(openCore);
@@ -62,7 +66,7 @@ describe("AL-2898: a person connects the asym command line", () => {
     });
     expect(calls).toEqual(["exchange_agent_code"]);
 
-    await expect(savedIn(home)).resolves.toEqual([`${HOST}.json`]);
+    await expect(savedIn(home)).resolves.toEqual([`${HOST}.json`, LOCK]);
     const file = path.join(folderIn(home), `${HOST}.json`);
     const text = await readFile(file, "utf-8");
     expect(text).toContain("asyma_");
@@ -89,7 +93,7 @@ describe("AL-2898: a person connects the asym command line", () => {
     expect(login).toMatchObject({ exit: 0, err: "" });
     expect(JSON.parse(login.out)).toMatchObject({ address: HOST });
     expect(given.get("exchange_agent_code")).toMatchObject({ p_address: HOST });
-    await expect(savedIn(home)).resolves.toEqual([`${HOST}.json`]);
+    await expect(savedIn(home)).resolves.toEqual([`${HOST}.json`, LOCK]);
     await expect(
       asym(home, `auth logout --address ${HOST}`),
     ).resolves.toMatchObject({
@@ -213,7 +217,7 @@ describe("AL-2898: a person connects the asym command line", () => {
       "exchange_agent_code",
       "end_agent_connection_by_token",
     ]);
-    await expect(savedIn(home)).resolves.toEqual([`${HOST}.json`]);
+    await expect(savedIn(home)).resolves.toEqual([`${HOST}.json`, LOCK]);
 
     const lost = await asym(await newHome(), LOGIN, {
       person: allows,
@@ -247,7 +251,7 @@ describe("AL-2898: a person connects the asym command line", () => {
       });
 
       expect(login.exit).toBe(0);
-      await expect(savedIn(home)).resolves.toEqual([`${HOST}.json`]);
+      await expect(savedIn(home)).resolves.toEqual([`${HOST}.json`, LOCK]);
     }
 
     const home = await newHome();
@@ -258,8 +262,9 @@ describe("AL-2898: a person connects the asym command line", () => {
     });
 
     expect(xdg.exit).toBe(0);
-    await expect(readdir(path.join(home, "mine", "asym"))).resolves.toEqual([
+    await expect(namesIn(path.join(home, "mine", "asym"))).resolves.toEqual([
       `${HOST}.json`,
+      LOCK,
     ]);
 
     const relative = await asym(home, LOGIN, {
@@ -450,7 +455,7 @@ describe("AL-2898: a person connects the asym command line", () => {
 
     const failed = await asym(home, "auth logout --json");
     expect(failed.exit).toBe(40);
-    await expect(savedIn(home)).resolves.toEqual([`${HOST}.json`]);
+    await expect(savedIn(home)).resolves.toEqual([`${HOST}.json`, LOCK]);
 
     replies.set("end_agent_connection_by_token", issued(1));
     openCore();
@@ -459,7 +464,7 @@ describe("AL-2898: a person connects the asym command line", () => {
     expect(logout.exit).toBe(0);
     expect(JSON.parse(logout.out)).toEqual({ address: HOST, connected: false });
     expect(calls).toEqual(["end_agent_connection_by_token"]);
-    await expect(savedIn(home)).resolves.toEqual([]);
+    await expect(savedIn(home)).resolves.toEqual([LOCK]);
 
     const after = await asym(home, "auth logout");
     expect(after.exit).toBe(10);

@@ -108,7 +108,7 @@ async function logout(ports: Ports, flags: readonly string[]): Promise<Output> {
     readFlags(flags, { address: "string", json: "boolean" }, SEE_HELP),
   );
 
-  return await alone(ports, address, async (stillAlone) => {
+  return await alone(ports, address, async () => {
     const connection = await readConnection(ports, address);
 
     if (!connection) {
@@ -117,7 +117,7 @@ async function logout(ports: Ports, flags: readonly string[]): Promise<Output> {
 
     await endConnection(ports, connection);
 
-    if (await stillAlone(() => forgetLogin(ports, connection))) {
+    if (await forgetLogin(ports, connection)) {
       throw connectionReplaced(address);
     }
 

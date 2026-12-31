@@ -5,11 +5,9 @@ import {
   readFile,
   readdir,
   rm,
-  utimes,
   writeFile,
 } from "node:fs/promises";
 import path from "node:path";
-import { setTimeout as pause } from "node:timers/promises";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
@@ -62,11 +60,13 @@ const connectionSchema = z
   .string()
   .transform((text) => z.record(z.string(), z.json()).parse(JSON.parse(text)));
 
-const lockOf = (home: string) =>
-  path.join(home, ".config", "asym", `${HOST}.json.lock`);
-
 const fileOf = (home: string) =>
   path.join(home, ".config", "asym", `${HOST}.json`);
+
+const LOCK = `${HOST}.json.lock`;
+
+const filesIn = async (home: string) =>
+  (await readdir(path.join(home, ".config", "asym"))).toSorted();
 
 const savedIn = async (home: string) =>
   connectionSchema.parse(await readFile(fileOf(home), "utf-8"));
@@ -358,80 +358,6 @@ describe("AL-2898: a program reads with the asym command line", () => {
     expect(problemIn(refused.err).message).toBe(steering);
   });
 
-  it("goes on after a run that died with the lock, and leaves a living one alone", async () => {
-    const home = await connectedHome(10);
-    const folder = path.join(home, ".config", "asym");
-    const lock = path.join(folder, `${HOST}.json.lock`);
-    await writeFile(lock, "a dead run");
-    const longAgo = new Date(Date.now() - 120_000);
-    await utimes(lock, longAgo, longAgo);
-
-    const answers = await Promise.all([
-      asym(home, REPORT),
-      asym(home, REPORT),
-      asym(home, REPORT),
-    ]);
-
-    expect(answers.map(({ exit }) => exit)).toEqual([0, 0, 0]);
-    expect(calls.filter((name) => name === RENEW)).toHaveLength(1);
-    await expect(readdir(folder)).resolves.toEqual([`${HOST}.json`]);
-  });
-
-  it("takes away no lock that another run has taken meanwhile", async () => {
-    const home = await connectedHome(10);
-
-    const answer = await asym(home, REPORT, {
-      web: async () => {
-        await writeFile(lockOf(home), "another run");
-
-        throw new TypeError("fetch failed");
-      },
-    });
-
-    expect(answer.exit).toBe(40);
-    await expect(readFile(lockOf(home), "utf-8")).resolves.toBe("another run");
-  });
-
-  it.each([
-    { command: REPORT, ending: "/oauth/token", sent: [RENEW, END] },
-    { command: "auth logout", ending: "/oauth/revoke", sent: [END] },
-  ])(
-    "waits in $command for a run that took over its lock, and leaves what that one saved",
-    async ({ command, ending, sent }) => {
-      const home = await connectedHome(10);
-
-      const newer = JSON.stringify({
-        ...(await savedIn(home)),
-        loginId: ANOTHER_LOGIN,
-      });
-
-      const saveAndLeave = async () => {
-        await pause(300);
-        await writeFile(fileOf(home), newer);
-        await rm(lockOf(home));
-      };
-
-      let other = Promise.resolve();
-
-      const answer = await asym(home, command, {
-        web: during(ending, async () => {
-          if (calls.length > 0) {
-            return;
-          }
-
-          await writeFile(lockOf(home), "another run");
-          other = saveAndLeave();
-        }),
-      });
-
-      await other;
-      expect(answer).toMatchObject({ exit: 10, out: "" });
-      expect(problemIn(answer.err).code).toBe("connection_replaced");
-      expect(calls).toEqual(sent);
-      await expect(readFile(fileOf(home), "utf-8")).resolves.toBe(newer);
-    },
-  );
-
   it.skipIf(!FOLDER_CAN_BE_CLOSED).each([
     {
       core: refusal("credential"),
@@ -550,9 +476,7 @@ describe("AL-2898: a program reads with the asym command line", () => {
       expect(problem.code).toBe("not_connected");
       expect(problem.suggestion.includes("may still be open")).toBe(isOpen);
       expect(calls).toEqual([RENEW, END]);
-      await expect(
-        readdir(path.join(home, ".config", "asym")),
-      ).resolves.toEqual([]);
+      await expect(filesIn(home)).resolves.toEqual([LOCK]);
     },
   );
 
@@ -585,9 +509,7 @@ describe("AL-2898: a program reads with the asym command line", () => {
     expect(answer.exit).toBe(10);
     expect(problemIn(answer.err).code).toBe("not_connected");
     expect(calls).toEqual([RENEW]);
-    await expect(readdir(path.join(home, ".config", "asym"))).resolves.toEqual(
-      [],
-    );
+    await expect(filesIn(home)).resolves.toEqual([LOCK]);
   });
 
   it("says that Core has ended the connection when its file can't be read", async () => {
@@ -719,9 +641,7 @@ describe("AL-2898: a program reads with the asym command line", () => {
 
     expect(answer.exit).toBe(10);
     expect(calls).toEqual([TAKE, READ, RENEW]);
-    await expect(readdir(path.join(home, ".config", "asym"))).resolves.toEqual(
-      [],
-    );
+    await expect(filesIn(home)).resolves.toEqual([LOCK]);
   });
 
   it("keeps the connection while Core can't be reached", async () => {
@@ -732,9 +652,7 @@ describe("AL-2898: a program reads with the asym command line", () => {
     });
 
     expect(answer.exit).toBe(40);
-    await expect(readdir(path.join(home, ".config", "asym"))).resolves.toEqual([
-      `${HOST}.json`,
-    ]);
+    await expect(filesIn(home)).resolves.toEqual([`${HOST}.json`, LOCK]);
   });
 
   it("follows no redirect", async () => {

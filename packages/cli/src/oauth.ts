@@ -13,7 +13,7 @@ import {
   unexpectedAnswer,
 } from "./problem";
 import { alone, forgetLogin, readConnection, saveConnection } from "./store";
-import type { Connection, StillAlone } from "./store";
+import type { Connection } from "./store";
 import { ask, isPaused, read, secondsToWait } from "./web";
 
 const CLIENT_ID = PUBLISHED.clientId;
@@ -257,16 +257,10 @@ export async function sameLogin(
 
 const forgetEnded = (
   ports: Ports,
-  stillAlone: StillAlone,
   ended: Connection,
-): Promise<Connection | null> =>
-  stillAlone(() => forgetLogin(ports, ended)).catch(() => null);
+): Promise<Connection | null> => forgetLogin(ports, ended).catch(() => null);
 
-async function askRenewal(
-  ports: Ports,
-  stillAlone: StillAlone,
-  held: Connection,
-): Promise<Connection> {
+async function askRenewal(ports: Ports, held: Connection): Promise<Connection> {
   try {
     return await requestTokens(ports, held, {
       grant_type: "refresh_token",
@@ -275,7 +269,7 @@ async function askRenewal(
   } catch (error) {
     const isEnded = error instanceof ProblemError && error.exit === EXIT.signIn;
 
-    if (isEnded && (await forgetEnded(ports, stillAlone, held))) {
+    if (isEnded && (await forgetEnded(ports, held))) {
       throw connectionReplaced(held.address);
     }
 
@@ -300,20 +294,17 @@ async function saveOverLogin(
 
 async function keepRenewed(
   ports: Ports,
-  stillAlone: StillAlone,
   renewed: Connection,
 ): Promise<Connection> {
   const { address } = renewed;
   let saved: Connection | null;
 
   try {
-    saved = await stillAlone(() => saveOverLogin(ports, renewed));
-  } catch (error) {
-    const isStillLocked = error instanceof ProblemError;
-
+    saved = await saveOverLogin(ports, renewed);
+  } catch {
     const [problem] = await Promise.all([
       giveUp(ports, renewed),
-      isStillLocked ? null : forgetEnded(ports, stillAlone, renewed),
+      forgetEnded(ports, renewed),
     ]);
 
     throw problem;
@@ -333,18 +324,14 @@ export async function renew(
   ports: Ports,
   used: Connection,
 ): Promise<Connection> {
-  return await alone(ports, used.address, async (stillAlone) => {
+  return await alone(ports, used.address, async () => {
     const held = await sameLogin(ports, used);
 
     if (held.refreshToken !== used.refreshToken) {
       return held;
     }
 
-    return await keepRenewed(
-      ports,
-      stillAlone,
-      await askRenewal(ports, stillAlone, held),
-    );
+    return await keepRenewed(ports, await askRenewal(ports, held));
   });
 }
 

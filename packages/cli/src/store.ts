@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
+import { chmodSync, existsSync, writeFileSync } from "node:fs";
 import {
   chmod,
   mkdir,
@@ -6,11 +7,10 @@ import {
   readdir,
   rename,
   rm,
-  stat,
-  utimes,
   writeFile,
 } from "node:fs/promises";
 import path from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { setTimeout as pause } from "node:timers/promises";
 
 import { z } from "zod";
@@ -24,9 +24,7 @@ const OWNER_ONLY_FILE = 0o600;
 
 const ROOM_BYTES = 8192;
 
-const LOCK_IS_DEAD_MS = 60_000;
-
-const LOCK_IS_SURE_MS = 50_000;
+const ANOTHER_HOLDS_IT = 5;
 
 const WAIT_FOR_LOCK_MS = 30_000;
 
@@ -183,117 +181,73 @@ export async function forgetLogin(
   return null;
 }
 
-const createLock = (lock: string, owner: string): Promise<boolean> =>
-  writeFile(lock, owner, { flag: "wx", mode: OWNER_ONLY_FILE })
-    .then(() => true)
-    .catch(onlyWhen("EEXIST", false));
+function openLock(file: string): DatabaseSync {
+  if (!existsSync(file)) {
+    writeFileSync(file, "", { flag: "a", mode: OWNER_ONLY_FILE });
+  }
 
-const ageOf = (lock: string): Promise<number> =>
-  stat(lock)
-    .then(({ mtimeMs }) => Date.now() - mtimeMs)
-    .catch(() => 0);
+  chmodSync(file, OWNER_ONLY_FILE);
 
-const isDead = async (lock: string) => (await ageOf(lock)) > LOCK_IS_DEAD_MS;
+  return new DatabaseSync(file, { timeout: 0 });
+}
 
-async function guarded(
-  lock: string,
-  owner: string,
-  change: () => Promise<boolean>,
-): Promise<boolean> {
-  const guard = `${lock}.dead`;
+function takeLock(lock: DatabaseSync): boolean {
+  try {
+    lock.exec("BEGIN EXCLUSIVE");
 
-  if (!(await createLock(guard, owner))) {
-    if (await isDead(guard)) {
-      await rm(guard, { force: true });
+    return true;
+  } catch (error) {
+    if (
+      error instanceof Error &&
+      "errcode" in error &&
+      error.errcode === ANOTHER_HOLDS_IT
+    ) {
+      return false;
     }
 
-    return false;
+    throw error;
   }
+}
+
+async function waitForLock(
+  ports: Ports,
+  address: string,
+): Promise<DatabaseSync> {
+  const until = Date.now() + WAIT_FOR_LOCK_MS;
+  let lock: DatabaseSync | undefined;
 
   try {
-    return await change();
-  } finally {
-    await rm(guard, { force: true }).catch(() => null);
-  }
-}
+    lock = openLock(`${fileOf(ports, address)}.lock`);
 
-async function takeLock(lock: string, owner: string): Promise<boolean> {
-  if (await createLock(lock, owner)) {
-    return true;
-  }
+    while (!takeLock(lock)) {
+      if (Date.now() > until) {
+        throw tryLater(address);
+      }
 
-  if (!(await isDead(lock))) {
-    return false;
-  }
-
-  return await guarded(lock, owner, async () => {
-    const isFree = await isDead(lock);
-
-    if (isFree) {
-      await replaceFile(lock, owner);
+      await pause(LOOK_AGAIN_MS);
     }
 
-    return isFree;
-  });
-}
+    return lock;
+  } catch (error) {
+    lock?.close();
 
-const isOwn = async (lock: string, owner: string) =>
-  (await readFile(lock, "utf-8").catch(() => "")) === owner;
-
-async function keepLock(lock: string, owner: string): Promise<boolean> {
-  if ((await ageOf(lock)) < LOCK_IS_SURE_MS) {
-    return await isOwn(lock, owner);
-  }
-
-  return await guarded(lock, owner, async () => {
-    const isKept = await isOwn(lock, owner);
-
-    if (isKept) {
-      const now = new Date();
-      await utimes(lock, now, now);
-    }
-
-    return isKept;
-  }).catch(() => false);
-}
-
-async function leaveLock(lock: string, owner: string) {
-  if (await keepLock(lock, owner)) {
-    await rm(lock, { force: true }).catch(() => null);
+    throw error instanceof ProblemError
+      ? error
+      : folderNotUsable(folderOf(ports));
   }
 }
-
-export type StillAlone = <Answer>(
-  step: () => Promise<Answer>,
-) => Promise<Answer>;
 
 export async function alone<Answer>(
   ports: Ports,
   address: string,
-  work: (stillAlone: StillAlone) => Promise<Answer>,
+  work: () => Promise<Answer>,
 ): Promise<Answer> {
-  const lock = `${fileOf(ports, address)}.lock`;
-  const owner = randomUUID();
-  const until = Date.now() + WAIT_FOR_LOCK_MS;
-
   await requireRoom(ports, address);
-
-  while (!(await takeLock(lock, owner))) {
-    if (Date.now() > until) {
-      throw tryLater(address);
-    }
-
-    await pause(LOOK_AGAIN_MS);
-  }
-
-  const stillAlone: StillAlone = async (step) =>
-    (await keepLock(lock, owner))
-      ? await step()
-      : await alone(ports, address, step);
+  const lock = await waitForLock(ports, address);
 
   try {
-    return await work(stillAlone);
+    return await work();
   } finally {
-    await leaveLock(lock, owner);
+    lock.close();
   }
 }
