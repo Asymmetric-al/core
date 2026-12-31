@@ -7,7 +7,10 @@
 -- right brings an entry of its own. The proof holds nothing after the answer: each read proves the
 -- token again.
 --
--- It takes no table lock and reads no business row. It needs 20270357366430.
+-- The donor app serves the resource description under /.well-known. The site path rule from
+-- 20270357352650 already refuses dots. Name the directory too so the database, page editor
+-- and donor routes reserve the same addresses. The signature, owner and grants stay the same.
+-- This migration takes no table lock and reads no business row. It needs 20270357366430.
 --
 -- Recovery. The file is one transaction, so a run that fails leaves nothing behind. After one that
 -- committed, a second run stops at CREATE FUNCTION (42723) and changes nothing. This file has
@@ -17,6 +20,60 @@
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';
+
+CREATE OR REPLACE FUNCTION private.normalize_site_page_path(p_slug TEXT)
+RETURNS TEXT
+LANGUAGE plpgsql
+IMMUTABLE
+PARALLEL SAFE
+SECURITY INVOKER
+SET search_path = ''
+AS $$
+DECLARE
+  v_segments TEXT[];
+  v_seg TEXT;
+  v_first TEXT;
+BEGIN
+  IF p_slug IS NULL
+     OR p_slug IN ('', 'index')
+     OR pg_catalog.octet_length(p_slug) > 200 THEN
+    RETURN NULL;
+  END IF;
+  IF p_slug = 'home' THEN
+    RETURN '/' COLLATE "C";
+  END IF;
+  IF pg_catalog.left(p_slug, 1) = '/' OR pg_catalog.right(p_slug, 1) = '/' THEN
+    RETURN NULL;
+  END IF;
+  v_segments := pg_catalog.string_to_array(p_slug, '/');
+  IF pg_catalog.cardinality(v_segments) < 1 OR pg_catalog.cardinality(v_segments) > 10 THEN
+    RETURN NULL;
+  END IF;
+  FOREACH v_seg IN ARRAY v_segments LOOP
+    IF v_seg IS NULL
+       OR pg_catalog.char_length(v_seg) < 1
+       OR pg_catalog.char_length(v_seg) > 80
+       OR (v_seg COLLATE "C") !~ '^[a-z0-9]+(-[a-z0-9]+)*$' THEN
+      RETURN NULL;
+    END IF;
+  END LOOP;
+  v_first := v_segments[1];
+  IF v_first IN ('give', 'missionaries') AND pg_catalog.cardinality(v_segments) > 1 THEN
+    RETURN NULL;
+  END IF;
+  IF v_first = ANY (ARRAY[
+       '.well-known', '_next', 'admin', 'api', 'auth', 'care', 'checkout',
+       'choose-organization', 'cookies',
+       'donor-dashboard', 'forgot-password', 'funds', 'help', 'home',
+       'invite', 'lang', 'login', 'maplibre', 'missionary',
+       'no-access', 'operator', 'privacy', 'projects', 'register', 'sign', 'terms',
+       'web-studio', 'workers'
+     ]) THEN
+    RETURN NULL;
+  END IF;
+  RETURN ('/' || p_slug) COLLATE "C";
+END;
+$$;
 
 CREATE FUNCTION tenant_guard.agent_can_view_accounting(
   p_tenant_id UUID,

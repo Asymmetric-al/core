@@ -9,6 +9,7 @@ import {
 } from "@asym/lib/cms/public-page";
 
 export const DONOR_ROUTED_FIRST_SEGMENTS = [
+  ".well-known",
   "api",
   "auth",
   "checkout",
