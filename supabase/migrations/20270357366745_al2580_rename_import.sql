@@ -29,7 +29,7 @@
 -- Recovery. A second run stops at CREATE TABLE (42P07) and changes nothing.
 -- This file has committed when this read-only check is true:
 --   SELECT to_regclass('public.imports_migration_import_activity') IS NOT NULL;
--- Down: rollback_20270357366750_al2580_rename_import.sql, only while nobody has renamed an import.
+-- Down: rollback_20270357366745_al2580_rename_import.sql, only while nobody has renamed an import.
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';
