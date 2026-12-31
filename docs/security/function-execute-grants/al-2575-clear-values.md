@@ -17,7 +17,7 @@
 | `tenant_guard.record_import_lost_fields(uuid, uuid, bigint, jsonb, jsonb)`                              | DEFINER  | `tenant_guard` (owner), `service_role`  |
 | `tenant_guard.read_import_chunk(uuid, uuid, bigint)`                                                    | DEFINER  | `tenant_guard` (owner), `service_role`  |
 
-Migration `20270357469975_al2575_clear_values.sql` adds one human command and one helper. The eleven other functions are replaced with the same owner, security and grants.
+Migration `20270357366761_al2575_clear_values.sql` adds one human command and one helper. The eleven other functions are replaced with the same owner, security and grants.
 
 `set_data_import_column_clear` adds, confirms or takes back the Clear of one column's field. It enters the organization, locks the live assignment and then the import, and compares the import revision and the plan revision that the person saw. All three actions need `imports.prepare`. Adding and confirming also need `imports.clear_values`, and the refusal comes before the import is read. A column that holds a restriction is refused, also when the command is called directly. Which other fields can be cleared is known to their owner, so the API, the check and the worker decide that.
 

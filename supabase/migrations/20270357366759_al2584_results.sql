@@ -47,7 +47,7 @@
 -- Recovery. A second run stops at ADD COLUMN changed_record_id (42701) and changes nothing.
 -- This file has committed when this read-only check is true:
 --   SELECT to_regprocedure('public.read_import_people(uuid, uuid, uuid, uuid, integer)') IS NOT NULL;
--- Down: rollback_20270357469960_al2584_results.sql, only while nobody has downloaded rows or results since:
+-- Down: rollback_20270357366759_al2584_results.sql, only while nobody has downloaded rows or results since:
 -- such a line can't be deleted, and the earlier check doesn't allow it. It drops changed_record_id, and whom
 -- the imports changed until then can't be worked out again after their staged rows are deleted.
 

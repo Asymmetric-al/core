@@ -37,7 +37,7 @@
 | `tenant_guard.stage_import_plan_rows(uuid, uuid, bigint, integer, jsonb)`                                               | DEFINER  | `tenant_guard` (owner), `service_role`  |
 | `tenant_guard.unfiled_import_rows(public.imports_migration_imports)`                                                    | INVOKER  | `postgres` (owner), `tenant_guard`      |
 
-Migration `20270357469970_al2569_same_file.sql` links the rows of one file that name the same person, and gives an email address that several of them use one holder.
+Migration `20270357366760_al2569_same_file.sql` links the rows of one file that name the same person, and gives an email address that several of them use one holder.
 
 `decide_import_address_holder` is the one new command, with a wrapper in `public`. It records which row keeps the address and needs `imports.prepare`. It follows the lane of `decide_import_review_rows`: only the server calls it, with the person it has signed in.
 
