@@ -653,6 +653,18 @@ const READERS = {
         `select public.staff_crm_person_record('${ids[x].donor}') as r`,
     ),
   },
+  "public.crm_party_rows(uuid,text,boolean)": {
+    audience: "staff_directory",
+    calls: asStaff(
+      (o) => `select * from public.crm_party_rows(${t(o)})`,
+      { capability: "admin.crm.manage" },
+      staffWorkerNames,
+    ),
+    cross: crossAs(
+      ADMIN,
+      (_o, x) => `select * from public.crm_party_rows(${t(x)})`,
+    ),
+  },
   "tenant_guard.gift_deductibility_inputs(uuid,uuid)": {
     audience: "public",
     showsStoredFundNames: true,
@@ -721,6 +733,21 @@ const READERS = {
         `select * from public.admin_comment_authors(${list(loginsOf(x))})`,
     ),
   },
+  "public.crm_relationship_list(uuid,uuid,text,text[],text,text,boolean,text,text,integer)":
+    {
+      audience: "staff_directory",
+      calls: asStaff(
+        (o) =>
+          `select * from public.crm_relationship_list(${t(o)}, '${ids[o].donorParty}')`,
+        { capability: "admin.crm.manage" },
+        staffWorkerNames,
+      ),
+      cross: crossAs(
+        ADMIN,
+        (_o, x) =>
+          `select * from public.crm_relationship_list(${t(x)}, '${ids[x].donorParty}')`,
+      ),
+    },
   "public.crm_relationships_page(uuid,text,text[],text,boolean,integer,integer,timestamp with time zone)":
     {
       audience: "staff_directory",
@@ -914,6 +941,10 @@ const SERVES_NO_WORKER_NAME = {
     "the import's own record; asks tenant_guard.running_heavy_job only whether an import runs",
   "private.online_gift_payment(uuid,uuid,bigint)":
     "the amount paid, returned, lost and left in the gift's currency",
+  "public.crm_derived_roles(uuid,uuid)":
+    "display roles for one party, with dates and sources only (AL-609)",
+  "private.crm_relationship_edges(uuid,uuid,integer,text,text,text)":
+    "Only relationship labels and party IDs. The checked list supplies both names and is swept here.",
   "public.worker_public_display_name(text,text,text)":
     "a pure function of the names it is given",
   "public.worker_public_profile(public.missionaries)":
@@ -1169,6 +1200,8 @@ const SERVES_NO_WORKER_NAME = {
     "outcome or refusal code only",
   "tenant_guard.set_crm_party_kind(uuid,uuid[],text,text)":
     "outcomes and codes for the supplied party ids",
+  "tenant_guard.scan_crm_duplicates_now(uuid,integer)":
+    "only counts, work left or a busy response",
   "tenant_guard.create_crm_person(uuid,uuid,jsonb)":
     "an outcome or a refusal's code, the new person's id and whether they are still there",
   "tenant_guard.approve_and_post_staged_gift(uuid,uuid,timestamp with time zone,uuid,text)":
@@ -1274,6 +1307,17 @@ describe.skipIf(!ADMIN_URL)(
 
       for (const org of ORGS) {
         const o = ids[org];
+        await db.query(
+          "update public.parties set party_kind='person',party_kind_source='staff' where id=$1 and party_kind is null",
+          [o.donorParty],
+        );
+        await db.query(
+          `insert into public.crm_relationships (tenant_id,from_party_id,to_party_id,relationship_type_id,relationship_role,staff_from)
+          select t.tenant_id,$2,w.party_id,t.id,'field_leader',false from public.crm_relationship_types t
+          join public.missionaries w on w.tenant_id=t.tenant_id
+          where t.tenant_id=$1 and t.key='reports_to'`,
+          [o.tenant, o.donorParty],
+        );
         await db.query("set local role tenant_guard");
         await db.query("select tenant_guard.enter($1::uuid)", [o.tenant]);
 

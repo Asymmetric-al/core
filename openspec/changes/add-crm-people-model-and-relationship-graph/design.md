@@ -25,10 +25,10 @@ repository's apps, packages, database objects, and security boundaries.
   associations `household_members` and `org_contacts` with IDs of their own, under
   composite tenant keys, FORCE RLS, and guarded commands.
 - Add `crm_relationship_types` (seeded catalog rejecting derived kinds) and
-  `crm_relationships` (single time-bound edge), plus three separately named
-  `security_invoker = true` views that derive supports, household membership, and
-  organization contacts, one `UNION ALL` relationship read surface with
-  provenance, and the frozen derived-roles view.
+  `crm_relationships` (single time-bound edge), plus checked read-only functions
+  (ADR-0247) that combine stored edges with supports, open household
+  memberships, and open organization contacts in one `UNION ALL` surface with
+  provenance, and the frozen derived-roles function (ADR-0247).
 - Deliver Mission Control staff lists (`/crm` for every record, and
   `/crm/people`, `/crm/households`, `/crm/organizations`, `/crm/churches`) with
   search, filters, URL state, and parameterized keyset pagination, one CRM record
@@ -76,15 +76,24 @@ All five topology rulings are locked in ADR-0247 and are not duplicated here:
   insert and on update, and a worker's party is always a person. Gifts keep a
   single legal-donor key (`donor_id`). A household may own a commitment with
   explicitly captured household intent.
-- **Relationships and derived views:** `crm_relationships` stores one canonical
+- **Relationships and derived reads:** `crm_relationships` stores one canonical
   time-bound row per edge (never mirrored pairs; ended with `ended_at`).
   `crm_relationship_types` blocks derived kinds at DB (`CHECK`), API, and test
-  layers. Three derived views (`security_invoker = true`, each with a name of its
-  own) compute supports under `supports_policy_v1`, household membership from the
-  table `household_members`, and contacts from the table `org_contacts`, and union
-  with stored edges carrying provenance. Derived display roles expose the frozen
-  contract `(party_id, role_key, since, until, provenance)` and never feed
-  `packages/auth`.
+  layers. Checked read-only functions (`public.crm_relationship_list`,
+  `SECURITY DEFINER` granted to `authenticated`, backed by `postgres`-only
+  `SECURITY INVOKER` `private.crm_relationship_edges`,
+  `private.crm_support_edges`, and `private.crm_giving_hidden`) compute supports
+  under `supports_policy_v1`, open memberships from `household_members`, and
+  open contacts from `org_contacts`, and union them with stored edges carrying
+  provenance (ADR-0247). Derived display roles come from
+  `public.crm_derived_roles(uuid, uuid)` (`SECURITY DEFINER`, granted to
+  `authenticated`), exposing the frozen six-column contract
+  `(tenant_id, party_id, role_key, since, until, provenance)` and never feeding
+  authorization code or policies.
+- **Duplicate search:** The nightly job uses stored scan IDs. A staff search
+  runs in the caller's organization with `admin.crm.manage`. Both use the
+  same guarded command and write only scan progress and review pairs, even
+  for imported records. Each pair carries match reasons without the values.
 - **Duplicate review:** `public.donor_merge_candidates` is the read source for
   side-by-side duplicate review. `crm_merge_candidates` stays dropped. The read
   runs on the caller's token. A pair is visible only when it is open, the caller
@@ -101,7 +110,7 @@ All five topology rulings are locked in ADR-0247 and are not duplicated here:
 - **Database (`supabase/migrations/`):** additive migrations and rollbacks for
   `public.parties` columns/triggers, `households`, `household_members`,
   `org_profiles`, `org_contacts`, `crm_relationship_types`, `crm_relationships`,
-  derived edge and role views, guarded SQL commands in `tenant_guard` with
+  derived-edge and derived-role functions, guarded SQL commands in `tenant_guard` with
   `public` wrappers, field-policy manifest entries, and function-execute grant
   fragments.
 - **API (`packages/api/src/`):** party and subtype command callers, relationship
@@ -138,8 +147,10 @@ All five topology rulings are locked in ADR-0247 and are not duplicated here:
   `authz.memberships` with the capability, tenant, Legal Entity, subject, purpose,
   and projection checks; public, service, and operator requests keep their own
   admission rules. CRM relationships and
-  derived display roles never grant or widen access (a CI import gate forbids
-  `packages/auth` from importing derived roles). Giving-derived edges require
+  derived display roles never grant or widen access (an Oxlint import gate
+  forbids `packages/auth`, `packages/api/src/auth`, and
+  `packages/api/src/principal` from importing derived-role or relationship-graph
+  readers, and a catalog test checks SQL policies and authorization functions). Giving-derived edges require
   FINANCE visibility and honor anonymity; Member Care remains absent from every
   CRM read, count, filter, and search; a field the caller cannot read never
   produces a search match; no staff card-data entry surface is introduced
@@ -171,7 +182,7 @@ All five topology rulings are locked in ADR-0247 and are not duplicated here:
   policy rows, grant fragments, and a tested rollback script
   (forward -> rollback -> forward catalog equality).
 - **Verification:** red-green-refactor TDD with two-tenant real-database tests
-  for every new table, trigger, view, and guarded command; permanent negative
+  for every new table, trigger, function, and guarded command; permanent negative
   tests for unknown-kind merge/redirect refusal, immutability, refusal of a
   household as a donor's or worker's party, derived-kind catalog rejection,
   FINANCE visibility/anonymity, Member Care exclusion, hidden duplicate pairs,

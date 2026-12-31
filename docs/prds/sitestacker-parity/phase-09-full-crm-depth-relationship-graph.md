@@ -123,7 +123,7 @@ outright. Ten moving parts:
    single canonical edge (never mirrored pairs), typed by a seeded
    `crm_relationship_types` catalog, time-bound and never hard-deleted;
    derived edges (supports-from-ledger, household membership, org contacts)
-   are `security_invoker` SQL views, merged with stored edges in **one
+   come from read-only functions that merge them with stored edges in **one
    UNION ALL surface** carrying provenance and keyset pagination. "Supports"
    is a named, versioned policy (`supports_policy_v1`). (A4–A6.)
 
@@ -388,29 +388,53 @@ outright. Ten moving parts:
   catalog is edited via migrations/seed only (staff-facing catalog UI is
   Phase 11/12). (D2, D7.2.)
 
-- **A6 — Derived edges are views, merged with provenance.** Supports,
-  household-membership, and org-contact edges are `security_invoker=true` SQL
-  views, **never persisted**, merged with stored edges in ONE UNION ALL
-  surface with provenance labels and keyset pagination. Giving-derived edges
-  inherit **FINANCE visibility**; anonymity is respected; both are negative-
-  tested. Where the supports policy counts a gift, it reads **settled,
-  adjustment-folded facts only**; B3 names its two other paths, eligible
-  recurring intent and a qualifying fixed-total pledge. The policy
-  is provider-isolated (Phase 13/14 re-model gift facts behind it); the
-  shipped `buildSupportSummary` defects (100-gift truncation, raw
-  `missionary_id` grouping) are not carried. (D2.)
+- **A6 — Read derived edges with provenance.** A checked function combines
+  stored links, support, open household memberships and open organization
+  contacts in one `UNION ALL` with stable keyset pagination. Derived edges
+  are never stored. The grant rules prohibit staff access to views and
+  #3859 restricts direct reads of giver IDs. The function checks the current
+  organization, staff assignment and `admin.crm.manage`. It searches only
+  the names displayed by `authz.staff_party_name`. Search terms have a
+  100-character limit. Each query parameter may appear once. The server
+  rejects unknown parameters and caps positive page sizes at 100.
+  A merged party can be named only when the record itself and every record
+  it was merged into can be named.
+  If either party is protected, omit family and household links from both
+  ends before pagination, and apply the same rule to any future type that
+  discloses kinship. Other links use the alias or “Name withheld”.
+  Support requires one party and `contributions.view_detail`. The response
+  reports `supportsIncluded`. Protected givers are always omitted. Anonymous
+  giving follows the staff giving readers, including giver preferences.
+  Names and kinship follow the party's security level. Giving is hidden if
+  the record itself or a record it was merged into is protected, including
+  through a login in another organization. A broken or circular chain also
+  hides giving. A protected predecessor does not hide a survivor's own gifts.
+  Exclude hidden pairs before counting or choosing a cursor. The policy resolves both parties without
+  the 100-gift limit or raw worker grouping in `buildSupportSummary`. (D2.)
 
-- **A7 — Roles are derived, display-only, never authorization.** Donor (from
-  the ledger), missionary (from records), board/volunteer/reference (from
-  edges), **staff-person derived** from authz/tenant membership joined through
-  `account_links` to the party, **partner derived** from a partner edge/tag (no
-  first-class partner type). Stored `party_roles` REJECTED (reserve-seam: the
-  derived view's output shape `(party_id, role_key, since/until, provenance)`
-  is a frozen contract and the backfill script if ever needed); role-instance
-  edges REJECTED outright; classifications REJECTED (Phase 11 collision);
-  contact normalization REJECTED-now (Phase 4 `contact_points` reservation
-  stands; `donors.email` stays the claiming/consent key). `applicant` is a
-  reserved mobilization **domain table**, not a role row. (D3.)
+- **A7 — Roles are derived, display-only, never authorization.** As of
+  28 December 2026, staff call `crm_derived_roles(tenant_id, party_id)`.
+  The catalog disallows view grants to staff. The function checks the
+  selected organization, staff assignment and `admin.crm.manage` before
+  reading a party. Even after a merge, the answer covers only the requested
+  party's own facts. A donor needs a positive settled balance on at least
+  one gift of any age after corrections and reversals. The reader needs
+  `contributions.view_detail`. Count only gifts whose giver the reader
+  may identify. Omit the donor role if the record itself or a record it
+  was merged into is protected, including through a login in another
+  organization. A protected predecessor does not hide the survivor's own
+  giving. Check giver preferences on both ledgers. An unreadable correction
+  stops a role read only when the caller may see the gift.
+  `missionary` comes from `missionaries.party_id`. `board_member`,
+  `volunteer` and `reference` use the person on the source end of the
+  corresponding edge. The reserved `applicant_reference` key stays inert
+  until the type exists. `staff` requires an active staff membership in
+  this organization through `account_links`. Only an organization with
+  the `partner` tag receives that role. A tenant is not a party.
+  Stored `party_roles`, role-instance edges and classifications remain
+  rejected. Phase 4 reserves `contact_points` and `donors.email` stays
+  the claiming and consent key. Mobilization reserves `applicant` as a
+  domain table. It is never a role. (D3.)
 
 - **A8 — Groups guardrail.** `household` IS a party_kind; `household_members`
   is **grandfathered** for that one kind forever (receipt-compliance
@@ -631,15 +655,33 @@ outright. Ten moving parts:
   parties)**; lifecycle-status transitions.
 - **B2 — Stored-edge service.** Add/end/re-role edges against the catalog's
   allowed endpoint kinds; partial-unique enforcement; never hard-deletes.
-- **B3 — Derived-edge views + provenance UNION surface.** Pins
-  **`supports_policy_v1` = "a settled (adjustment-folded) gift in the
-  trailing 365 days OR eligible current recurring intent OR an explicitly
-  qualifying fixed-total pledge"** — named, versioned, and **displayed on the
-  edge** with provenance. A fixed pledge or scheduled occurrence never enters
-  a cash-received total; unknown/stale provider control is not healthy current
-  recurring support. FINANCE-provenance visibility.
-- **B4 — Derived-roles view.** Frozen output contract
-  `(party_id, role_key, since/until, provenance)`; schema-shape-tested.
+- **B3 — Relationship read functions.** `public.crm_relationship_list` reads
+  the graph through two private functions. Each support edge carries
+  `supports_policy_v1` and its provenance. Count positive settled gift lines
+  after corrections and reversals, from today minus 364 days through today
+  in UTC. Resolve a line to its own worker or the worker of its fund.
+  The person record uses only the direct worker for older gifts.
+  A monthly gift must be active and proven, with a next payment date.
+  Use its newest cohort only. It must be managed in test mode, on a
+  connected account with a schedule. At least one current leg must
+  exist and each needs a subscription. A requested pause still counts
+  until it takes effect. Paused gifts and uncertain control do not count.
+  Older pledges give no proof of control. No field marks a qualifying
+  fixed-total pledge today. Promises never enter cash-received totals.
+  An unreadable correction stops the support read for a reader who may see
+  the gift. An ended-only list or a type filter that excludes support skips
+  giving entirely.
+  A stored link is open when its start is absent or has arrived and its
+  end is absent or still in the future.
+- **B4 — Display roles (28 December 2026).** The checked, read-only
+  function `public.crm_derived_roles(uuid, uuid)` returns the frozen
+  columns `(tenant_id, party_id, role_key, since, until, provenance)`.
+  For each role and source (`ledger`, `record`, `edge`, `membership` or
+  `tag`), take the earliest visible start. Leave the end null while any
+  supporting fact is open, otherwise use the latest end. A tag has no
+  dates. If storage is ever approved, the backfill is
+  `parties p CROSS JOIN LATERAL crm_derived_roles(p.tenant_id, p.id)`
+  under an authorized assignment in each organization.
 - **B5 — Header/overview read model.** The A10 header contract in one query
   surface; server-computed `lastTouchAt` / `nextTaskSummary`.
 - **B6 — Party-scoped access-check helper.** The one shared gate every tab
@@ -783,7 +825,11 @@ outright. Ten moving parts:
   `tags` (flat labels), `merged_into_party_id`. **Zero
   denormalized giving/engagement columns — all giving-derived display reads
   through the supports policy or Phase 13 facts.** No new inline contact
-  columns, ever (migration lint).
+  columns, ever (migration lint). Check new and renamed columns on the
+  seven party tables, including static SQL in migration blocks. List
+  columns explicitly instead of copying them with `LIKE`. Review
+  `CREATE TABLE AS SELECT` and SQL assembled at runtime separately. Names
+  written as one word (`homephone`, `postalcode`) are not recognized.
 - `households` / org subtype (the reserved `persons` table is retired, ADR-0213) — shared-PK subtype rows
   (`id = parties.id`, composite tenant FK); org subtype carries `org_type`.
   `household_members` grandfathered per A8; `org_contacts` kept (receipt/
@@ -802,7 +848,7 @@ public and document facts. Reached compatibility fields migrate only from proved
 source provenance; no new inline Party contact columns or generic command log.
 
 **Graph:** `crm_relationships` + `crm_relationship_types` per A4/A5; seeded
-catalog per the disposition table below; derived views per A6.
+catalog per the disposition table below; derived links per A6.
 
 **Engagement:**
 
@@ -846,7 +892,7 @@ one each):**
 
 | Launch type(s)                                                                      | Disposition                                                                                                                                      |
 | ----------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
-| donor/church/household supports missionary or project (covers 3)                    | **Derived** (`supports_policy_v1` over the ledger)                                                                                               |
+| giver supports missionary (v1 covers missionary recipients only)                    | **Derived** (`supports_policy_v1` over the ledger)                                                                                               |
 | person belongs to household                                                         | **Derived** (`household_members`)                                                                                                                |
 | contact/signer for church, org, foundation (covers 3)                               | **Derived** (`org_contacts`)                                                                                                                     |
 | person belongs to church (member/attender via `relationship_role`)                  | **Stored seed**                                                                                                                                  |
@@ -856,7 +902,7 @@ one each):**
 | board member of org                                                                 | **Stored seed**                                                                                                                                  |
 | volunteer of org                                                                    | **Stored seed** (event-scoped volunteering → P37)                                                                                                |
 | staff-assignment family (`donor_rep`/`regional_rep`/`church_relations`/`mobilizer`) | **Stored seed** (A12)                                                                                                                            |
-| partner org of tenant                                                               | **Stored edge/tag**; `partner` = derived display role (no kind)                                                                                  |
+| partner org of tenant                                                               | **Tag** on the organization. `partner` is a display role only.                                                                                   |
 | missionary belongs to team / region (covers 2)                                      | **Deferred** — P37-gated group kinds                                                                                                             |
 | church/volunteer connected to event or trip (covers 2)                              | **Deferred** — P37                                                                                                                               |
 | donor connected to advocacy campaign                                                | **Not a P9 edge** — Phase 36 owns advocacy participation                                                                                         |
@@ -920,15 +966,23 @@ additive against the existing migration chain, with named constraints:
 Good tests assert **behavioral invariants and privacy boundaries**, not
 implementation details; failures here are silent by design, so assertions are
 refusal/absence-shaped. Deepest coverage goes to the pure surfaces (B3
-derived edges, B4 roles view, B7 timeline, B10 predicates).
+derived edges, B4 roles function, B7 timeline, B10 predicates).
 
 **Permanent negative/safety tier (a failure fails the build):**
 
 - Cross-tenant isolation: no party, edge, note, activity, audit, or search
   row ever crosses a tenant (extends the Phase 4 tier).
-- **Derived roles never authorize**: the authz package cannot import the
-  roles view (CI dependency gate) + a runtime negative test.
-- The roles view's output shape is frozen (schema-shape unit test).
+- **Derived roles never authorize.** Authorization code cannot import the
+  roles or graph readers. The static import rule covers `packages/auth`,
+  `packages/api/src/auth` and `packages/api/src/principal`. Review
+  `typeof import(...)`, `createRequire`, computed imports and re-exports
+  outside those directories separately. Policies and permission checks
+  cannot call the readers, even through other functions. This check reads
+  function and policy text. Review views, operators, triggers, calls without
+  a schema and names built at run time separately.
+  The same logins retain identical capabilities, visible parties and portal
+  records before and after adding display facts.
+- A catalog test freezes the six columns of the roles function.
 - Derived edge kinds are rejected from the stored catalog (CHECK + API +
   test).
 - The composed timeline surface references **no `member_care%` relation**
@@ -966,8 +1020,8 @@ derived edges, B4 roles view, B7 timeline, B10 predicates).
 - Merge re-point: colliding active edges deduped, self-edges eliminated,
   tombstones written, `merge_operations` replayable.
 
-**Structural CI gates:** the authz-import dependency gate; the roles-view
-schema-shape test; the no-new-inline-contact-columns migration lint; every
+**Structural CI gates:** the authorization import and catalog checks, the
+frozen role contract, the ban on new inline contact columns in migrations, every
 `/crm*` route registered in the e2e a11y spec; the D6 legacy deletion (no
 references to the old donor grid/drawer/detail service symbols remain).
 
@@ -1028,7 +1082,7 @@ tenant-isolation plumbing; (b) migration-chain hygiene (additive, named
 constraints, seed regeneration; no squash); (c) merge auditability + receipt
 integrity through merge; (d) Phase 7's canonical frozen receipt facts + the
 three-document wall; (e) consent/suppression gates; (f) RLS discipline
-(`security_invoker` views, member-care revocation, FINANCE provenance,
+(checked relationship reads, member-care revocation, FINANCE provenance,
 anonymity); (g) the D3 enforcement tiers; (h) the A11 PCI guardrails;
 (i) the irreversible graph-topology axes. **"No users" softens nothing about
 "100% right the first time" on topology.** Contact normalization (D3
@@ -1134,7 +1188,7 @@ dispatch/outcomes/history with Phase 6)._
 > **Final slicing (created 2026-07-06): epic #604 + children #605–#627.**
 > The published set refines the first-pass skeleton below (house precedent:
 > Phase 4 renumbered at `/to-issues` too): T3 split into **#607**
-> (stored graph) + **#608** (derived views/UNION); T5+T6 merged into **#611**
+> (stored graph) + **#608** (derived links/UNION); T5+T6 merged into **#611**
 > (list engine + saved views); T7's legacy deletion split out as **#623**;
 > T11 split into **#616** (Notes) + **#617** (timeline); a dedicated
 > **merge-membership** ticket **#610** was added (extends Phase 4
@@ -1163,9 +1217,9 @@ dispatch/outcomes/history with Phase 6)._
   C1/C2)_
 - **{{T3}}** — Relationship graph: `crm_relationships` +
   `crm_relationship_types` + catalog seed per the disposition table + derived
-  views + the provenance UNION surface + `supports_policy_v1` (B2/B3).
+  readers + the provenance UNION surface + `supports_policy_v1` (B2/B3).
   _(blocked on T2)_
-- **{{T4}}** — Derived-roles view (B4) + the D3 enforcement tiers (authz
+- **{{T4}}** — Display roles function (B4) + the D3 enforcement tiers (authz
   import gate, schema-shape test, contact-column migration lint). _(blocked
   on T3)_
 - **{{T5}}** — List-engine core: parameterized predicates + cursor-envelope

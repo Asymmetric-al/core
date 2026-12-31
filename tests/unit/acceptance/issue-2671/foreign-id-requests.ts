@@ -14,6 +14,13 @@ const commands = z.array(
   }),
 );
 
+const columnTypes = z.array(
+  z.object({
+    name: z.string(),
+    type: z.string(),
+  }),
+);
+
 const refusal = z.object({
   code: z.string(),
   message: z.string(),
@@ -37,11 +44,25 @@ function name(text: string) {
     return `"${arrow[1]}"${arrow[2]}'${arrow[3]}'`;
   }
 
+  const dotted = /^([a-z_][a-z0-9_]*)\.([a-z_][a-z0-9_]*)$/.exec(text);
+
+  if (dotted?.[1] && dotted[2]) {
+    return `"${dotted[1]}"."${dotted[2]}"`;
+  }
+
   if (!/^[a-z_][a-z0-9_]*$/.test(text)) {
     throw new Error(`This request reader does not know "${text}"`);
   }
 
   return `"${text}"`;
+}
+
+function columnRef(text: string) {
+  if (/^[a-z_][a-z0-9_]*$/.test(text)) {
+    return `result."${text}"`;
+  }
+
+  return name(text);
 }
 
 const literal = (text: string) => `'${text.replaceAll("'", "''")}'`;
@@ -52,7 +73,7 @@ function condition(column: string, filter: string): string {
   const comparison = COMPARISONS.get(operator);
 
   if (comparison) {
-    return `${name(column)} ${comparison} ${literal(value)}`;
+    return `${columnRef(column)} ${comparison} ${literal(value)}`;
   }
 
   if (operator === "not") {
@@ -60,13 +81,13 @@ function condition(column: string, filter: string): string {
   }
 
   if (operator === "is" && ["null", "true", "false"].includes(value)) {
-    return `${name(column)} IS ${value}`;
+    return `${columnRef(column)} IS ${value}`;
   }
 
   if (operator === "in") {
     const listed = value.slice(1, -1).replaceAll('"', "").split(",");
 
-    return `${name(column)} IN (${listed.map(literal).join(", ")})`;
+    return `${columnRef(column)} IN (${listed.map(literal).join(", ")})`;
   }
 
   if (operator === "cs") {
@@ -80,23 +101,63 @@ function sortTerm(term: string) {
   const [column = "", ...modes] = term.split(".");
 
   return [
-    name(column),
+    columnRef(column),
     modes.includes("desc") ? "DESC" : "ASC",
     modes.includes("nullsfirst") ? "NULLS FIRST" : "",
     modes.includes("nullslast") ? "NULLS LAST" : "",
   ].join(" ");
 }
 
-async function selected(db: pg.Client, column: string) {
-  if (column === "*") {
+async function foreignKeyJoin(
+  db: pg.Client,
+  sourceTable: string,
+  targetTable: string,
+) {
+  const { rows } = await db.query(
+    `SELECT string_agg(format('%I.%I = result.%I', $2::text, theirs.attname, ours.attname), ' AND ') AS answer
+       FROM pg_catalog.pg_constraint AS k
+      CROSS JOIN LATERAL unnest(k.conkey, k.confkey) AS pair (ours, theirs)
+       JOIN pg_catalog.pg_attribute AS ours ON ours.attrelid = k.conrelid AND ours.attnum = pair.ours
+       JOIN pg_catalog.pg_attribute AS theirs ON theirs.attrelid = k.confrelid AND theirs.attnum = pair.theirs
+      WHERE k.contype = 'f'
+        AND k.conrelid = $1::regclass
+        AND k.confrelid = ('public.' || $2::text)::regclass`,
+    [sourceTable, targetTable],
+  );
+
+  const [link] = z.tuple([z.object({ answer: z.string() })]).parse(rows);
+
+  return link.answer;
+}
+
+async function selected(
+  db: pg.Client,
+  source: string,
+  column: string,
+  joins: string[],
+) {
+  const trimmed = column.trim();
+
+  if (trimmed === "*") {
     return "result.*";
   }
 
+  const inner = /^([a-z_][a-z0-9_]*)!inner\(([\w,\s]+)\)$/.exec(trimmed);
+
+  if (inner?.[1] && inner[2]) {
+    const target = inner[1];
+    const cols = inner[2].split(",").map((entry) => entry.trim());
+    const on = await foreignKeyJoin(db, source, target);
+    joins.push(`JOIN public.${name(target)} AS ${name(target)} ON ${on}`);
+
+    return `jsonb_build_object(${cols.map((col) => `${literal(col)}, ${name(target)}.${name(col)}`).join(", ")}) AS ${name(target)}`;
+  }
+
   const [, alias, table, constraint, columns] =
-    /^(\w+):(\w+)!(\w+)\(([\w,]+)\)$/.exec(column) ?? [];
+    /^(\w+):(\w+)!(\w+)\(([\w,]+)\)$/.exec(trimmed) ?? [];
 
   if (!alias || !table || !constraint || !columns) {
-    return name(column);
+    return `result.${name(trimmed)}`;
   }
 
   const { rows } = await db.query(
@@ -123,6 +184,7 @@ async function readFrom(
   parameters: URLSearchParams,
 ) {
   const conditions = ["true"];
+  const joins: string[] = [];
   let columns = "result.*";
   let order = "";
   let page = "";
@@ -133,7 +195,7 @@ async function readFrom(
       const wanted: string[] = [];
 
       for (const column of value.match(/[^,(]+(?:\([^)]*\))?/g) ?? []) {
-        wanted.push(await selected(db, column));
+        wanted.push(await selected(db, source, column, joins));
       }
 
       columns = wanted.join(", ");
@@ -158,22 +220,40 @@ async function readFrom(
         });
 
       conditions.push(`(${either.join(" OR ")})`);
-    } else {
+    } else if (key !== "on_conflict" && key !== "columns") {
       conditions.push(condition(key, value));
     }
   }
 
+  const fromClause = [`${source} AS result`, ...joins].join(" ");
   const where = conditions.join(" AND ");
 
   return {
     offset,
+    columns,
+    where,
     query: `SELECT to_jsonb(answer) AS answer
-              FROM (SELECT ${columns} FROM ${source} AS result
+              FROM (SELECT ${columns} FROM ${fromClause}
                      WHERE ${where} ${order} ${page}) AS answer`,
     countQuery: `SELECT pg_catalog.count(*)::int AS total
-                   FROM ${source} AS result
+                   FROM ${fromClause}
                   WHERE ${where}`,
   };
+}
+
+async function tableColumns(db: pg.Client, table: string) {
+  const { rows } = await db.query(
+    `SELECT a.attname AS name, pg_catalog.format_type(a.atttypid, a.atttypmod) AS type
+       FROM pg_catalog.pg_attribute AS a
+      WHERE a.attrelid = ('public.' || $1)::regclass
+        AND a.attnum > 0
+        AND NOT a.attisdropped`,
+    [table],
+  );
+
+  return new Map(
+    columnTypes.parse(rows).map((entry) => [entry.name, entry.type]),
+  );
 }
 
 async function commandSource(db: pg.Client, command: string, body: string) {
@@ -212,19 +292,245 @@ async function commandSource(db: pg.Client, command: string, body: string) {
   };
 }
 
-export function databaseRequests(db: pg.Client) {
+function formatReadResponse(
+  found: unknown[],
+  request: Request,
+  manyRows: boolean,
+  offset: number,
+  total: number | null,
+) {
+  if (!manyRows) {
+    return Response.json(found[0] ?? null);
+  }
+
+  if (!request.headers.get("accept")?.includes("pgrst.object")) {
+    const headers =
+      total === null
+        ? undefined
+        : {
+            "content-range":
+              found.length > 0
+                ? `${offset}-${offset + found.length - 1}/${total}`
+                : `*/${total}`,
+          };
+
+    return Response.json(found, headers ? { headers } : undefined);
+  }
+
+  return found.length === 1
+    ? Response.json(found[0])
+    : Response.json(
+        {
+          code: "PGRST116",
+          details: `The result contains ${found.length} rows`,
+          message: `${found.length} rows`,
+        },
+        { status: 406 },
+      );
+}
+
+export function databaseRequests(
+  db: pg.Client,
+  options: { role?: "caller" | "service_role" } = {},
+) {
+  const mode = options.role ?? "caller";
   let caller = { user: "", claims: "" };
   let turn: Promise<unknown> = Promise.resolve();
   const unexpected: string[] = [];
   const seen: string[] = [];
+
+  async function enterRequestRole(request: Request) {
+    if (mode === "service_role") {
+      await db.query(
+        `SELECT set_config('request.jwt.claims', '{"role":"service_role"}', true),
+                set_config('request.jwt.claim.role', 'service_role', true),
+                set_config('request.jwt.claim.sub', '', true),
+                set_config('request.headers', $1, true),
+                set_config('app.current_tenant_id', '', true)`,
+        [JSON.stringify(Object.fromEntries(request.headers))],
+      );
+      await db.query("SET LOCAL ROLE service_role");
+
+      return;
+    }
+
+    await db.query(
+      `SELECT set_config('request.jwt.claims', $1, true),
+              set_config('request.jwt.claim.sub', '', true),
+              set_config('request.headers', $2, true),
+              set_config('app.current_tenant_id', '', true)`,
+      [caller.claims, JSON.stringify(Object.fromEntries(request.headers))],
+    );
+    await db.query("SET LOCAL ROLE authenticated");
+  }
+
+  async function mutateTable(
+    request: Request,
+    url: URL,
+    table: string,
+  ): Promise<Response> {
+    const prefer = request.headers.get("prefer") ?? "";
+
+    const wantsReturn =
+      prefer.includes("return=representation") ||
+      url.searchParams.has("select");
+
+    const wantsCount = prefer.includes("count=");
+
+    const { where } = await readFrom(
+      db,
+      `public.${name(table)}`,
+      url.searchParams,
+    );
+
+    const cols = await tableColumns(db, table);
+    const rawBody = request.method === "DELETE" ? "" : await request.text();
+
+    await db.query("SAVEPOINT request");
+
+    try {
+      await enterRequestRole(request);
+      let rows: unknown[] = [];
+
+      if (request.method === "POST") {
+        const parsed = z
+          .union([
+            z.record(z.string(), z.json()),
+            z.array(z.record(z.string(), z.json())),
+          ])
+          .parse(JSON.parse(rawBody));
+
+        const items = Array.isArray(parsed) ? parsed : [parsed];
+        const keys = [...new Set(items.flatMap((entry) => Object.keys(entry)))];
+
+        const typed = keys.map((key) => {
+          const type = cols.get(key);
+
+          if (!type) {
+            throw new Error(`Unknown column ${table}.${key}`);
+          }
+
+          return `${name(key)} ${type}`;
+        });
+
+        const colList = keys.map(name).join(", ");
+        const onConflict = url.searchParams.get("on_conflict");
+        let conflictClause = "";
+
+        if (onConflict) {
+          const conflictCols = onConflict
+            .split(",")
+            .map((entry) => name(entry.trim()))
+            .join(", ");
+
+          conflictClause = prefer.includes("resolution=ignore-duplicates")
+            ? ` ON CONFLICT (${conflictCols}) DO NOTHING`
+            : ` ON CONFLICT (${conflictCols}) DO UPDATE SET ${keys.map((key) => `${name(key)} = EXCLUDED.${name(key)}`).join(", ")}`;
+        }
+
+        const result = await db.query(
+          `INSERT INTO public.${name(table)} (${colList})
+           SELECT ${colList}
+             FROM jsonb_to_recordset($1::jsonb) AS v(${typed.join(", ")})
+           ${conflictClause}
+           RETURNING to_jsonb(public.${name(table)}.*) AS answer`,
+          [JSON.stringify(items)],
+        );
+
+        rows = result.rows;
+      } else if (request.method === "PATCH") {
+        const patch = z.record(z.string(), z.json()).parse(JSON.parse(rawBody));
+        const keys = Object.keys(patch);
+
+        const typed = keys.map((key) => {
+          const type = cols.get(key);
+
+          if (!type) {
+            throw new Error(`Unknown column ${table}.${key}`);
+          }
+
+          return `${name(key)} ${type}`;
+        });
+
+        const assignments = keys
+          .map((key) => `${name(key)} = v.${name(key)}`)
+          .join(", ");
+
+        const result = await db.query(
+          `UPDATE public.${name(table)} AS result
+              SET ${assignments}
+             FROM jsonb_to_record($1::jsonb) AS v(${typed.join(", ")})
+            WHERE ${where}
+            RETURNING to_jsonb(result.*) AS answer`,
+          [JSON.stringify(patch)],
+        );
+
+        rows = result.rows;
+      } else if (request.method === "DELETE") {
+        const result = await db.query(
+          `DELETE FROM public.${name(table)} AS result
+            WHERE ${where}
+            RETURNING to_jsonb(result.*) AS answer`,
+        );
+
+        rows = result.rows;
+      }
+
+      await db.query("RESET ROLE");
+      const found = answers.parse(rows).map((row) => row.answer);
+
+      if (!wantsReturn) {
+        const headers = wantsCount
+          ? {
+              "content-range":
+                found.length > 0
+                  ? `0-${found.length - 1}/${found.length}`
+                  : "*/0",
+            }
+          : undefined;
+
+        return new Response(null, { status: 204, headers });
+      }
+
+      return formatReadResponse(
+        found,
+        request,
+        true,
+        0,
+        wantsCount ? found.length : null,
+      );
+    } catch (error) {
+      await db.query("ROLLBACK TO SAVEPOINT request");
+
+      return Response.json(refusal.parse(error), { status: 400 });
+    }
+  }
 
   async function answerFromDatabase(request: Request, url: URL) {
     seen.push(`${request.method} ${url.pathname}`);
     const command = /^\/rest\/v1\/rpc\/(\w+)$/.exec(url.pathname)?.[1];
     const table = /^\/rest\/v1\/(\w+)$/.exec(url.pathname)?.[1];
 
-    if (request.headers.get("authorization") !== "Bearer caller") {
-      throw new Error("The request does not act as its caller");
+    const expectedAuth =
+      mode === "service_role" ? "Bearer service-role" : "Bearer caller";
+
+    if (request.headers.get("authorization") !== expectedAuth) {
+      throw new Error(
+        mode === "service_role"
+          ? "The request does not act as the service role"
+          : "The request does not act as its caller",
+      );
+    }
+
+    if (
+      command === undefined &&
+      table !== undefined &&
+      mode === "service_role" &&
+      (request.method === "POST" ||
+        request.method === "PATCH" ||
+        request.method === "DELETE")
+    ) {
+      return await mutateTable(request, url, table);
     }
 
     if (
@@ -252,14 +558,7 @@ export function databaseRequests(db: pg.Client) {
     await db.query("SAVEPOINT request");
 
     try {
-      await db.query(
-        `SELECT set_config('request.jwt.claims', $1, true),
-                set_config('request.jwt.claim.sub', '', true),
-                set_config('request.headers', $2, true),
-                set_config('app.current_tenant_id', '', true)`,
-        [caller.claims, JSON.stringify(Object.fromEntries(request.headers))],
-      );
-      await db.query("SET LOCAL ROLE authenticated");
+      await enterRequestRole(request);
 
       const total = wantsCount
         ? totals.parse((await db.query(countQuery)).rows)[0].total
@@ -284,30 +583,7 @@ export function databaseRequests(db: pg.Client) {
         return scalar.success ? scalar.data.result : row.answer;
       });
 
-      if (!manyRows) {
-        return Response.json(found[0] ?? null);
-      }
-
-      if (!request.headers.get("accept")?.includes("pgrst.object")) {
-        const headers =
-          total === null
-            ? undefined
-            : {
-                "content-range":
-                  found.length > 0
-                    ? `${offset}-${offset + found.length - 1}/${total}`
-                    : `*/${total}`,
-              };
-
-        return Response.json(found, headers ? { headers } : undefined);
-      }
-
-      return found.length === 1
-        ? Response.json(found[0])
-        : Response.json(
-            { code: "PGRST116", message: `${found.length} rows` },
-            { status: 406 },
-          );
+      return formatReadResponse(found, request, manyRows, offset, total);
     } catch (error) {
       await db.query("ROLLBACK TO SAVEPOINT request");
 
@@ -318,7 +594,7 @@ export function databaseRequests(db: pg.Client) {
   async function answer(request: Request) {
     const url = new URL(request.url);
 
-    if (url.href === `${PROJECT_URL}/auth/v1/user`) {
+    if (mode === "caller" && url.href === `${PROJECT_URL}/auth/v1/user`) {
       return Response.json({ id: caller.user });
     }
 
