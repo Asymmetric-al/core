@@ -53,6 +53,7 @@ describe("a Support reply by email", () => {
         revision: 7,
         answersMessageId: "message-1",
         messagesSeen: 1,
+        to: target.to,
         body: wordsOf("The newer words."),
         withSignature: true,
         updatedAt: "2026-12-27T09:30:00.000Z",
@@ -65,7 +66,9 @@ describe("a Support reply by email", () => {
     });
     await press("Send reply");
     await waitFor(() => {
-      expect(server.sends).toEqual([{ draftId, revision: 8, digest: DIGEST }]);
+      expect(server.sends).toEqual([
+        { draftId, revision: 8, digest: DIGEST, to: target.to },
+      ]);
     });
   });
 
@@ -156,6 +159,7 @@ describe("a Support reply by email", () => {
         revision: 1,
         answersMessageId: "message-1",
         messagesSeen: 1,
+        to: target.to,
         body: wordsOf("Sent while away."),
         withSignature: true,
         updatedAt: "2026-12-27T09:00:00.000Z",
@@ -336,6 +340,7 @@ describe("a Support reply by email", () => {
         revision: 1,
         answersMessageId: "message-1",
         messagesSeen: 1,
+        to: target.to,
         body: wordsOf("Sent from the other window."),
         withSignature: true,
         updatedAt: NOW,

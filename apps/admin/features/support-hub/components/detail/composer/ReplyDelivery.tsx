@@ -10,11 +10,8 @@ import { AlertTriangle, MailQuestion } from "lucide-react";
 
 import type { SupportReplyDestination } from "@asym/api/admin/support-hub/answers";
 
+import { sameAddress } from "./reply-writing";
 import type { EmailReply } from "./use-email-reply";
-
-function sameAddress(left: string | null, right: string | null) {
-  return left?.toLowerCase() === right?.toLowerCase();
-}
 
 function whoElse(others: number) {
   return others === 1
@@ -59,6 +56,16 @@ export function ReplyAddresses({
   );
 }
 
+function MovedReply({ moved }: { moved: NonNullable<EmailReply["moved"]> }) {
+  return (
+    <p>
+      {moved.from
+        ? `This reply now goes to ${moved.to}, not to ${moved.from}.`
+        : `This reply now goes to ${moved.to}. When you wrote it, there was no address yet.`}
+    </p>
+  );
+}
+
 function ReplyNotice({ disabled, onDone, reply }: ReplyDeliveryProps) {
   if (reply.newerMessage) {
     return (
@@ -70,6 +77,7 @@ function ReplyNotice({ disabled, onDone, reply }: ReplyDeliveryProps) {
             Read it above. Then change your reply if you need to, or keep it as
             it is.
           </p>
+          {reply.moved ? <MovedReply moved={reply.moved} /> : null}
           <Button
             type="button"
             variant="outline"
@@ -88,7 +96,16 @@ function ReplyNotice({ disabled, onDone, reply }: ReplyDeliveryProps) {
   }
 
   if (!reply.problem) {
-    return null;
+    return reply.moved ? (
+      <Alert variant="warning">
+        <MailQuestion aria-hidden="true" />
+        <AlertTitle>This reply goes to another address</AlertTitle>
+        <AlertDescription>
+          <MovedReply moved={reply.moved} />
+          <p>You check it once more before it is sent.</p>
+        </AlertDescription>
+      </Alert>
+    ) : null;
   }
 
   const wasSent = reply.problem.code === "draft_sent";

@@ -60,6 +60,7 @@ const deskSchema = z.object({
       revision: z.int(),
       answers_message_id: nullableText,
       messages_seen: z.int(),
+      to_address: nullableText,
       body: z.json(),
       with_signature: z.boolean(),
       updated_at: z.string(),
@@ -117,7 +118,7 @@ export interface ReplyMailPorts {
 
 interface PreparedReply {
   composed: ComposedReply;
-  destination: SupportReplyDestination;
+  destination: SupportReplyDestination & { to: string };
   digest: string;
   email: PreparedEmail;
   sender: FrozenMailSender;
@@ -244,6 +245,7 @@ export async function readReplyDesk(
       revision: draft.revision,
       answersMessageId: draft.answers_message_id,
       messagesSeen: draft.messages_seen,
+      to: draft.to_address,
       body: draft.body,
       withSignature: draft.with_signature,
       updatedAt: draft.updated_at,
@@ -318,6 +320,7 @@ async function buildReply(
     composed,
     destination: {
       ...destinationOf(target, agent),
+      to: target.to,
       subject,
       senderEmail: from.email,
       senderName: from.name,
@@ -404,6 +407,7 @@ export async function saveReplyDraft(
       p_revision: input.revision,
       p_answers_message_id: input.answersMessageId,
       p_messages_seen: input.messagesSeen,
+      p_to_address: input.to,
       p_body: toJson(input.body),
       p_with_signature: input.withSignature,
     }),
@@ -460,7 +464,7 @@ async function deliverTaken(
 export async function sendPreparedReply(
   ports: ReplyMailPorts,
   conversationId: string,
-  { digest, draftId, revision }: z.infer<typeof sendPreparedReplySchema>,
+  { digest, draftId, revision, to }: z.infer<typeof sendPreparedReplySchema>,
 ): Promise<SupportReplyReceipt> {
   requireOn(ports);
 
@@ -471,7 +475,10 @@ export async function sendPreparedReply(
     return await deliverTaken(ports, prepared.answer);
   }
 
-  if (prepared.digest !== digest) {
+  if (
+    prepared.digest !== digest ||
+    prepared.target.to.toLowerCase() !== to.toLowerCase()
+  ) {
     throw new SupportReplyRefusalError("review_changed");
   }
 

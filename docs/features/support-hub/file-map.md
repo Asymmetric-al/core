@@ -150,7 +150,8 @@ Patterns:
   (`requireSupportHubAccess()`, `parseJson()`, `toApiErrorResponse()`).
 - While `SUPPORT_REPLY_SENDING_ENABLED` is not `true`, a reply is only recorded:
   `sendSupportReply` in `mutations/conversations.ts` stores the message, and no
-  mail goes out. With it on, `reply-mail.ts` prepares the reply and sends it
+  mail goes out. With it on, `sendSupportReply` refuses, so nobody takes a stored
+  reply for a sent one, and `reply-mail.ts` prepares the reply and sends it
   (#1743). `support_admit_reply` opens the mail record first and stores the
   message with that record's ID in `support_messages.outbound_send_log_id`, in
   the same transaction. It never writes the ID back to a stored message, because

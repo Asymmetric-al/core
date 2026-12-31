@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+
 import { beforeEach, describe, expect, it, test } from "vitest";
 import { readRows, readText } from "../../../fixtures/pg-results";
 import { migrationBody } from "../issue-2674/harness";
@@ -154,6 +156,52 @@ describe.skipIf(!ADMIN_URL)(
 
           await expect(functions()).resolves.toStrictEqual(before);
           await expect(stateOf(message.id)).resolves.toBe("unknown");
+        } finally {
+          await db.query("ROLLBACK");
+        }
+      });
+
+      it("counts the replies that the release before cannot read", async () => {
+        const [, query = ""] =
+          /^-- Count begins$([\s\S]*?)^-- Count ends$/mu.exec(
+            readFileSync(ROLLBACK, "utf-8"),
+          ) ?? [];
+
+        const { conversation, message } = await queued(desk);
+
+        const count = async () =>
+          readRows((await db.query(query.replaceAll(/^-- /gmu, ""))).rows).at(
+            0,
+          );
+
+        await db.query("BEGIN");
+
+        try {
+          await db.query(
+            "DELETE FROM public.support_messages WHERE delivery_state IN ('delayed', 'not_sent', 'unknown', 'suppressed')",
+          );
+
+          for (const [state, hidden] of [
+            ["queued", 0],
+            ["sending", 0],
+            ["sent", 0],
+            ["delivered", 0],
+            ["bounced", 0],
+            ["failed", 0],
+            ["delayed", 1],
+            ["not_sent", 1],
+            ["unknown", 1],
+            ["suppressed", 1],
+          ] as const) {
+            await db.query(
+              "UPDATE public.support_messages SET delivery_state = $2 WHERE id = $1 AND conversation_id = $3",
+              [message.id, state, conversation],
+            );
+            await expect(count()).resolves.toEqual({
+              messages: String(hidden),
+              conversations: String(hidden),
+            });
+          }
         } finally {
           await db.query("ROLLBACK");
         }

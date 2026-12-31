@@ -80,12 +80,18 @@ describe("a Support reply by email", () => {
         answersMessageId: "message-1",
         messagesSeen: 1,
         fingerprint: FINGERPRINT,
+        to: target.to,
         body: wordsOf("Your receipt is on its way."),
         withSignature: true,
       },
     ]);
     expect(server.sends).toEqual([
-      { draftId: server.saves[0]?.draftId, revision: 1, digest: DIGEST },
+      {
+        draftId: server.saves[0]?.draftId,
+        revision: 1,
+        digest: DIGEST,
+        to: target.to,
+      },
     ]);
     expect(editor.getText()).toBe("");
     expect(button("Send reply").hasAttribute("disabled")).toBe(true);
@@ -117,6 +123,7 @@ describe("a Support reply by email", () => {
         revision: 4,
         answersMessageId: "message-1",
         messagesSeen: 1,
+        to: target.to,
         body: wordsOf("Half a thought"),
         withSignature: false,
         updatedAt: "2026-12-27T09:00:00.000Z",

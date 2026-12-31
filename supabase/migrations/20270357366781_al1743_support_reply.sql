@@ -11,8 +11,9 @@
 --    dispatch must own both writes. For mail without a dispatch the service role still has
 --    inbound_email_record_reply_to(uuid, uuid, text[]).
 -- 3. private.support_reply_drafts: what one person is writing in one conversation. One draft at
---    a time, with a revision, the message it answers and how many messages the person had seen.
---    Only its writer gets it back.
+--    a time, with a revision, the message it answers, how many messages the person had seen
+--    and the address they saw it go to, so a draft that is opened later still shows when it would
+--    go to somebody else. Only its writer gets it back.
 -- 4. private.support_reply_sends: one row per reply taken for sending, under the id of the draft
 --    it took, so one draft can leave once. The gateway's source id is a UUID; Support's own ids
 --    are text. It holds no address and no text, only the digest of the email that was reviewed.
@@ -116,6 +117,7 @@ CREATE TABLE private.support_reply_drafts (
   revision integer NOT NULL DEFAULT 1 CHECK (revision > 0),
   answers_message_id text,
   messages_seen integer NOT NULL CHECK (messages_seen >= 0),
+  to_address text CHECK (pg_catalog.length(to_address) <= 320),
   body jsonb NOT NULL CHECK (pg_catalog.jsonb_typeof(body) = 'object'),
   with_signature boolean NOT NULL,
   created_at timestamptz NOT NULL DEFAULT pg_catalog.clock_timestamp(),
@@ -1057,7 +1059,7 @@ BEGIN
   END IF;
   SELECT pg_catalog.jsonb_build_object(
            'id', d.id, 'revision', d.revision, 'answers_message_id', d.answers_message_id,
-           'messages_seen', d.messages_seen, 'body', d.body, 'with_signature', d.with_signature,
+           'messages_seen', d.messages_seen, 'to_address', d.to_address, 'body', d.body, 'with_signature', d.with_signature,
            'updated_at', d.updated_at) INTO v_draft
     FROM private.support_reply_drafts AS d
    WHERE d.tenant_id = v_ctx.tenant_id AND d.conversation_id = p_conversation_id AND d.user_id = v_ctx.actor_id;
@@ -1081,6 +1083,7 @@ CREATE FUNCTION tenant_guard.support_save_reply_draft(
   p_revision integer,
   p_answers_message_id text,
   p_messages_seen integer,
+  p_to_address text,
   p_body jsonb,
   p_with_signature boolean
 )
@@ -1094,7 +1097,8 @@ BEGIN
   PERFORM tenant_guard.lock_live_assignment(v_ctx, 'admin.dashboard.access');
   PERFORM tenant_guard.lock_support_handover(v_ctx.tenant_id, false);
   IF p_draft_id IS NULL OR p_revision IS NULL OR p_revision < 0 OR p_messages_seen IS NULL
-     OR p_with_signature IS NULL OR pg_catalog.jsonb_typeof(p_body) IS DISTINCT FROM 'object'
+     OR pg_catalog.length(p_to_address) > 320 OR p_with_signature IS NULL
+     OR pg_catalog.jsonb_typeof(p_body) IS DISTINCT FROM 'object'
      OR pg_catalog.octet_length(p_body::text) > 1000000 THEN
     RAISE EXCEPTION 'support_reply_invalid' USING ERRCODE = '22023';
   END IF;
@@ -1120,10 +1124,11 @@ BEGIN
       PERFORM private.support_reply_refused('draft_changed');
     END IF;
     INSERT INTO private.support_reply_drafts (
-      tenant_id, id, conversation_id, user_id, answers_message_id, messages_seen, body, with_signature)
+      tenant_id, id, conversation_id, user_id, answers_message_id, messages_seen, to_address, body,
+      with_signature)
     VALUES (
       v_ctx.tenant_id, p_draft_id, p_conversation_id, v_ctx.actor_id, p_answers_message_id, p_messages_seen,
-      p_body, p_with_signature)
+      p_to_address, p_body, p_with_signature)
     ON CONFLICT DO NOTHING
     RETURNING * INTO v_draft;
     IF NOT FOUND THEN
@@ -1132,12 +1137,12 @@ BEGIN
   ELSIF v_draft.id = p_draft_id AND v_draft.revision = p_revision THEN
     UPDATE private.support_reply_drafts AS d
        SET revision = d.revision + 1, answers_message_id = p_answers_message_id, messages_seen = p_messages_seen,
-           body = p_body, with_signature = p_with_signature, updated_at = pg_catalog.clock_timestamp()
+           to_address = p_to_address, body = p_body, with_signature = p_with_signature, updated_at = pg_catalog.clock_timestamp()
      WHERE d.tenant_id = v_ctx.tenant_id AND d.id = p_draft_id
     RETURNING * INTO v_draft;
   ELSIF v_draft.id <> p_draft_id OR v_draft.revision <> p_revision + 1
-     OR (v_draft.answers_message_id, v_draft.messages_seen, v_draft.body, v_draft.with_signature)
-        IS DISTINCT FROM (p_answers_message_id, p_messages_seen, p_body, p_with_signature) THEN
+     OR (v_draft.answers_message_id, v_draft.messages_seen, v_draft.to_address, v_draft.body, v_draft.with_signature)
+        IS DISTINCT FROM (p_answers_message_id, p_messages_seen, p_to_address, p_body, p_with_signature) THEN
     PERFORM private.support_reply_refused('draft_changed');
   END IF;
 
@@ -1145,11 +1150,11 @@ BEGIN
     'id', v_draft.id, 'revision', v_draft.revision, 'updated_at', v_draft.updated_at);
 END;
 $$;
-COMMENT ON FUNCTION tenant_guard.support_save_reply_draft(uuid, text, uuid, integer, text, integer, jsonb, boolean) IS
+COMMENT ON FUNCTION tenant_guard.support_save_reply_draft(uuid, text, uuid, integer, text, integer, text, jsonb, boolean) IS
   'Human command (AL-1743): keeps the caller''s own reply draft. A save over a newer revision, or of a draft that was sent, is refused.';
-REVOKE ALL ON FUNCTION tenant_guard.support_save_reply_draft(uuid, text, uuid, integer, text, integer, jsonb, boolean)
+REVOKE ALL ON FUNCTION tenant_guard.support_save_reply_draft(uuid, text, uuid, integer, text, integer, text, jsonb, boolean)
   FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION tenant_guard.support_save_reply_draft(uuid, text, uuid, integer, text, integer, jsonb, boolean)
+GRANT EXECUTE ON FUNCTION tenant_guard.support_save_reply_draft(uuid, text, uuid, integer, text, integer, text, jsonb, boolean)
   TO authenticated;
 
 CREATE FUNCTION tenant_guard.support_prepare_reply(
@@ -1361,18 +1366,19 @@ CREATE FUNCTION public.support_save_reply_draft(
   p_revision integer,
   p_answers_message_id text,
   p_messages_seen integer,
+  p_to_address text,
   p_body jsonb,
   p_with_signature boolean
 )
 RETURNS jsonb LANGUAGE sql VOLATILE PARALLEL UNSAFE SET search_path = ''
 AS $$
   SELECT tenant_guard.support_save_reply_draft(
-    p_tenant_id, p_conversation_id, p_draft_id, p_revision, p_answers_message_id, p_messages_seen, p_body,
-    p_with_signature);
+    p_tenant_id, p_conversation_id, p_draft_id, p_revision, p_answers_message_id, p_messages_seen, p_to_address,
+    p_body, p_with_signature);
 $$;
-REVOKE ALL ON FUNCTION public.support_save_reply_draft(uuid, text, uuid, integer, text, integer, jsonb, boolean)
+REVOKE ALL ON FUNCTION public.support_save_reply_draft(uuid, text, uuid, integer, text, integer, text, jsonb, boolean)
   FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION public.support_save_reply_draft(uuid, text, uuid, integer, text, integer, jsonb, boolean)
+GRANT EXECUTE ON FUNCTION public.support_save_reply_draft(uuid, text, uuid, integer, text, integer, text, jsonb, boolean)
   TO authenticated;
 
 CREATE FUNCTION public.support_prepare_reply(

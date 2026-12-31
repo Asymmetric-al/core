@@ -371,7 +371,9 @@ code that sends it.
 ### Support replies by email
 
 While `SUPPORT_REPLY_SENDING_ENABLED` is not `true`, a reply is stored in Support
-Hub and nobody gets an email. With it on, a reply goes out like this
+Hub and nobody gets an email. With it on, the old route
+(`/conversations/[id]/replies`) refuses, so a page that was open since before
+cannot store a reply that looks sent, and a reply goes out like this
 (`20270357366781`,
 [`reply-mail.ts`](../../../packages/api/src/admin/support-hub/reply-mail.ts)):
 
@@ -392,9 +394,15 @@ Hub and nobody gets an email. With it on, a reply goes out like this
    what the finished email looks like and its digest, and says whether it still
    goes the way the composer showed before. When it does not, or when the words
    hold a field, the writer sees the finished email before they send it.
-3. Sending names the draft, its revision and that digest. The reply is made again
-   and stops when anything differs: a newer message from the donor or a colleague,
-   another address, a changed sender or signature.
+   The draft also keeps the address its writer saw. A newer message can come from
+   somebody else and change the recipient. The composer then names both addresses
+   and shows the finished email first, also after a reload or in another window. A
+   newer message from the same address does not ask for that.
+3. Sending names the draft, its revision, that digest and the address its writer
+   confirmed. The reply is made again and stops when anything differs: a newer
+   message from the donor or a colleague, another address, a changed sender or
+   signature. The server compares the address itself, so a page that skips the
+   check cannot send the words to somebody else.
 4. One transaction takes the draft, writes the message into the conversation and
    stores the sealed email. It answers with IDs only, because the conversation may
    be with Member Care by the time that answer arrives. A repeat with the same

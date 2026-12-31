@@ -626,6 +626,7 @@ describe.skipIf(!ADMIN_URL)(
             answersMessageId: null,
             messagesSeen: 1,
             fingerprint,
+            to: null,
             body: words(WORDS),
             withSignature: false,
           }),

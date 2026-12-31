@@ -8,6 +8,7 @@ export interface Answered {
   messageId: string | null;
   messagesSeen: number;
   fingerprint: string;
+  to: string | null;
 }
 
 export interface Writing {
@@ -27,7 +28,12 @@ export function answeredBy(target: ReplyTarget): Answered {
     messageId: target.messageId,
     messagesSeen: target.messagesSeen,
     fingerprint: target.fingerprint,
+    to: target.to,
   };
+}
+
+export function sameAddress(left: string | null, right: string | null) {
+  return left?.toLowerCase() === right?.toLowerCase();
 }
 
 export function sameMessage(left: Answered, right: Answered) {
@@ -43,6 +49,7 @@ export function sameReply(left: Written, right: Written) {
     left.value === right.value &&
     left.withSignature === right.withSignature &&
     left.answers.fingerprint === right.answers.fingerprint &&
+    left.answers.to === right.answers.to &&
     sameMessage(left.answers, right.answers)
   );
 }
@@ -69,6 +76,7 @@ export function startWriting(freshId: string, desk?: OpenDesk): Writing {
       messageId: draft.answersMessageId,
       messagesSeen: draft.messagesSeen,
       fingerprint: target.fingerprint,
+      to: draft.to,
     },
   };
 }

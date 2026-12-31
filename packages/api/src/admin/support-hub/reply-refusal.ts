@@ -32,6 +32,8 @@ const REFUSALS = {
   sender_not_ready:
     "Your organization cannot send email yet. An administrator has to connect it first.",
   sending_off: "Replies by email are not switched on.",
+  sending_on:
+    "Replies now go out by email, so this one was not stored and not sent. Copy your words, load this page again and send the reply from there.",
   suppressed:
     "Email to this address is blocked, because an earlier one came back or the person objected.",
   unknown: "This reply could not be sent.",

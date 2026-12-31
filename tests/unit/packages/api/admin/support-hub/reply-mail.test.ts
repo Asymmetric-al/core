@@ -37,6 +37,7 @@ const WORDS = {
   answersMessageId: "message-1",
   messagesSeen: 1,
   fingerprint: "0".repeat(64),
+  to: "jane@writer.example.test",
   body: BODY,
   withSignature: false,
 };
@@ -181,6 +182,7 @@ describe("the answer when a reply is taken", () => {
           draftId: DRAFT,
           revision: 1,
           digest,
+          to: WORDS.to,
         }),
       ).resolves.toStrictEqual({
         id: `msg-reply-${DRAFT}`,
@@ -192,6 +194,45 @@ describe("the answer when a reply is taken", () => {
       });
     },
   );
+});
+
+describe("the recipient that the writer confirmed", () => {
+  it.each([
+    ["another address", "stranger@elsewhere.example.test"],
+    ["a name before the address", "Jane <jane@writer.example.test>"],
+  ])("is not the one of the email: %s", async (_what, to) => {
+    const { answers, deliver, ports } = world();
+    const digest = await digestOf(ports);
+    answers.delete("support_admit_reply");
+
+    await expect(
+      answerTo(
+        sendPreparedReply(ports, CONVERSATION, {
+          draftId: DRAFT,
+          revision: 1,
+          digest,
+          to,
+        }),
+      ),
+    ).resolves.toMatchObject({
+      status: 409,
+      body: { code: "review_changed" },
+    });
+    expect(deliver).not.toHaveBeenCalled();
+  });
+
+  it("is the same person in other letters", async () => {
+    const { deliver, ports } = world();
+    const digest = await digestOf(ports);
+
+    await sendPreparedReply(ports, CONVERSATION, {
+      draftId: DRAFT,
+      revision: 1,
+      digest,
+      to: "Jane@Writer.example.test",
+    });
+    expect(deliver).toHaveBeenCalledOnce();
+  });
 });
 
 describe("an answer of the database that cannot be read", () => {
@@ -212,6 +253,7 @@ describe("an answer of the database that cannot be read", () => {
             draftId: DRAFT,
             revision: 1,
             digest,
+            to: WORDS.to,
           }),
         ),
       ).resolves.toStrictEqual(OPEN);
@@ -261,6 +303,7 @@ describe("a reply that cannot be prepared", () => {
           draftId: DRAFT,
           revision: 1,
           digest,
+          to: WORDS.to,
         }),
       ),
     ).resolves.toMatchObject({

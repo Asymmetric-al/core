@@ -16,6 +16,7 @@ import { useSupportReplyDesk } from "../../../hooks/use-support-reply-desk";
 import { isRichTextPayloadDirty } from "../../../lib/rich-text-dirty";
 import {
   answeredBy,
+  sameAddress,
   sameMessage,
   sameReply,
   startWriting,
@@ -61,6 +62,7 @@ export interface EmailReply {
   isBlocked: boolean;
   problem: ReplyProblem | null;
   newerMessage: boolean;
+  moved: { from: string | null; to: string } | null;
   keepWriting: () => void;
   changedElsewhere: boolean;
   loadStored: () => void;
@@ -104,6 +106,9 @@ function refusalOf(error: Error): ReplyProblem | null {
     ? { code: refused.data.code, message: refused.data.error }
     : null;
 }
+
+const goesElsewhere = ({ answers, review }: ReadyReply) =>
+  !sameAddress(answers.to, review.target.to);
 
 export function useEmailReply({
   attempt,
@@ -262,6 +267,7 @@ export function useEmailReply({
       answersMessageId: written.answers.messageId,
       messagesSeen: written.answers.messagesSeen,
       fingerprint: written.answers.fingerprint,
+      to: written.answers.to,
       body: storedBody.parse(written.value),
       withSignature: written.withSignature,
     };
@@ -314,7 +320,7 @@ export function useEmailReply({
     return next;
   };
 
-  const submit = async (ready: ReadyReply) => {
+  const submit = async (ready: ReadyReply, to: string) => {
     setSubmitted(ready);
     await rememberSent(
       ready.draftId,
@@ -324,6 +330,7 @@ export function useEmailReply({
           draftId: ready.draftId,
           revision: ready.revision,
           digest: ready.review.digest,
+          to,
         },
       }),
     );
@@ -425,8 +432,12 @@ export function useEmailReply({
       problem: refusal ?? target.problem,
       isBlocked: target.problem !== null || newerMessage || changedElsewhere,
       newerMessage,
+      moved:
+        target.to !== null && !sameAddress(answers.to, target.to)
+          ? { from: answers.to, to: target.to }
+          : null,
       keepWriting: () => {
-        change({ answers: answeredBy(target) });
+        change({ answers: { ...answeredBy(target), to: answers.to } });
       },
       changedElsewhere,
       loadStored: () => {
@@ -437,7 +448,10 @@ export function useEmailReply({
           ? {
               review: preview.ready.review,
               needsCheck: preview.needsCheck,
-              isChanged: preview.ready.review.changed || mustCheck,
+              isChanged:
+                preview.ready.review.changed ||
+                goesElsewhere(preview.ready) ||
+                mustCheck,
             }
           : null,
       closePreview: () => {
@@ -476,14 +490,22 @@ export function useEmailReply({
               return;
             }
 
-            if (ready.review.hasFields || ready.review.changed || mustCheck) {
+            const { to } = ready.answers;
+
+            if (
+              to === null ||
+              ready.review.hasFields ||
+              ready.review.changed ||
+              goesElsewhere(ready) ||
+              mustCheck
+            ) {
               show(ready, true);
 
               return;
             }
 
             asked = ready;
-            await submit(ready);
+            await submit(ready, to);
           },
           "Could not send the reply.",
         );
@@ -492,7 +514,7 @@ export function useEmailReply({
         if (preview) {
           await run(
             "send",
-            () => submit(preview.ready),
+            () => submit(preview.ready, preview.ready.review.target.to),
             "Could not send the reply.",
           );
         }

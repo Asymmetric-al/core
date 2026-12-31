@@ -76,6 +76,7 @@ const save = (text: string) =>
     answersMessageId: null,
     messagesSeen: 0,
     fingerprint: "f".repeat(64),
+    to: null,
     body: { type: "doc", content: [{ type: "paragraph", text }] },
     withSignature: true,
   });
@@ -84,6 +85,7 @@ const send = JSON.stringify({
   draftId: DRAFT,
   revision: 1,
   digest: "a".repeat(64),
+  to: "jane@writer.example.test",
 });
 
 describe("the email reply of a Support conversation", () => {
@@ -127,12 +129,28 @@ describe("the email reply of a Support conversation", () => {
   it("refuses what is not a draft or a reviewed reply", async () => {
     const unread = await PATCH(call("PATCH", send), context);
 
+    const reviewed = { draftId: DRAFT, revision: 1, digest: "a".repeat(64) };
+
     const unreviewed = await POST(
-      call("POST", JSON.stringify({ draftId: DRAFT, revision: 1 })),
+      call(
+        "POST",
+        JSON.stringify({
+          ...reviewed,
+          digest: undefined,
+          to: "jane@writer.example.test",
+        }),
+      ),
       context,
     );
 
-    expect([unread.status, unreviewed.status]).toEqual([422, 422]);
+    const toNobody = await POST(
+      call("POST", JSON.stringify(reviewed)),
+      context,
+    );
+
+    expect([unread.status, unreviewed.status, toNobody.status]).toEqual([
+      422, 422, 422,
+    ]);
     expect(requests).toEqual([]);
   });
 });

@@ -403,6 +403,7 @@ export function supportReplyStack() {
       answersMessageId: target.messageId,
       messagesSeen: target.messagesSeen,
       fingerprint: target.fingerprint,
+      to: target.to,
       body: words(text),
       withSignature: false,
       ...rest,
@@ -424,11 +425,13 @@ export function supportReplyStack() {
 
   async function reviewed(...args: Parameters<typeof draft>) {
     const saved = await draft(...args);
+    const { digest, target } = readyReview(saved);
 
     return {
       draftId: saved.draft.id,
       revision: saved.draft.revision,
-      digest: readyReview(saved).digest,
+      digest,
+      to: target.to,
     };
   }
 

@@ -862,13 +862,14 @@ export function useSaveSupportReplyDraft() {
         ),
       );
 
-      const { answersMessageId, body, messagesSeen, withSignature } = draft;
+      const { answersMessageId, body, messagesSeen, to, withSignature } = draft;
 
       keepReplyDraft(queryClient, conversationId, {
         ...saved.draft,
         answersMessageId,
         body,
         messagesSeen,
+        to,
         withSignature,
       });
 

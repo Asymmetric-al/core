@@ -29257,6 +29257,7 @@ export type Database = {
           p_messages_seen: number | null;
           p_revision: number | null;
           p_tenant_id: string;
+          p_to_address: string | null;
           p_with_signature: boolean | null;
         };
         Returns: Json;

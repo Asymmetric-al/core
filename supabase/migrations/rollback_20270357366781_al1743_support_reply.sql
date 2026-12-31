@@ -18,6 +18,18 @@
 -- its sealed copy. An answer from an address that only our reply had reached goes to Support, not
 -- to Member Care, unless it names a message of the sealed conversation.
 --
+-- Before you roll the application back, count the replies that the older release cannot read. It
+-- does not know the states delayed, not_sent, unknown and suppressed, and one message in such a
+-- state hides its whole conversation there. This file keeps those states, because they are what
+-- became of the reply. If the count is not zero, keep the newer application with its switch off,
+-- or go back in the knowledge that staff cannot open those conversations until it returns.
+-- Count begins
+-- SELECT pg_catalog.count(*) AS messages,
+--        pg_catalog.count(DISTINCT (m.tenant_id, m.conversation_id)) AS conversations
+--   FROM public.support_messages AS m
+--  WHERE m.delivery_state IN ('delayed', 'not_sent', 'unknown', 'suppressed');
+-- Count ends
+--
 -- Lost for good: unsent drafts, the Reply-To of messages received since, and which draft and
 -- message a sent reply came from. Sent replies stay in their conversations, with their mail
 -- records and history. It keeps the wider checks on public.communication_events and
@@ -59,7 +71,7 @@ END $check$;
 
 DROP FUNCTION public.support_admit_reply(uuid, text, uuid, integer, text, jsonb, jsonb);
 DROP FUNCTION public.support_prepare_reply(uuid, text, uuid, integer, text);
-DROP FUNCTION public.support_save_reply_draft(uuid, text, uuid, integer, text, integer, jsonb, boolean);
+DROP FUNCTION public.support_save_reply_draft(uuid, text, uuid, integer, text, integer, text, jsonb, boolean);
 DROP FUNCTION public.support_reply_desk(uuid, text);
 DROP FUNCTION public.inbound_email_answered_inbox(uuid, uuid);
 DROP FUNCTION public.inbound_email_record_reply_to(uuid, uuid, text[]);
@@ -69,7 +81,7 @@ GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
 SET LOCAL ROLE tenant_guard;
 DROP FUNCTION tenant_guard.support_admit_reply(uuid, text, uuid, integer, text, jsonb, jsonb);
 DROP FUNCTION tenant_guard.support_prepare_reply(uuid, text, uuid, integer, text);
-DROP FUNCTION tenant_guard.support_save_reply_draft(uuid, text, uuid, integer, text, integer, jsonb, boolean);
+DROP FUNCTION tenant_guard.support_save_reply_draft(uuid, text, uuid, integer, text, integer, text, jsonb, boolean);
 DROP FUNCTION tenant_guard.support_reply_desk(uuid, text);
 DROP FUNCTION tenant_guard.inbound_email_answered_inbox(uuid, uuid);
 DROP FUNCTION tenant_guard.inbound_email_record_reply_to(uuid, uuid, text[]);

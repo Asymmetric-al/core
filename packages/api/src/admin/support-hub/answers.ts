@@ -291,6 +291,7 @@ export const supportReplyDeskAnswer = z.discriminatedUnion("enabled", [
         revision: z.int(),
         answersMessageId: storedText.nullable(),
         messagesSeen: z.int(),
+        to: storedText.nullable(),
         body: z.json(),
         withSignature: z.boolean(),
         updatedAt: storedText,
@@ -307,7 +308,7 @@ export const supportReplyDraftAnswer = z.object({
     z.object({
       ready: z.literal(true),
       digest: writtenId,
-      target: replyDestination,
+      target: replyDestination.extend({ to: storedText }),
       html: storedText,
       hasFields: z.boolean(),
       changed: z.boolean(),

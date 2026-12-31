@@ -64,6 +64,7 @@ export const desk = {
     revision: 1,
     answersMessageId: message.id,
     messagesSeen: 1,
+    to: destination.to,
     body: {
       type: "doc",
       content: [

@@ -14,6 +14,8 @@ test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires the migrated database", () =>
   expect(ADMIN_URL).toBeTruthy(),
 );
 
+const STRANGER = "stranger@elsewhere.example.test";
+
 describe.skipIf(!ADMIN_URL)(
   "AL-1743 one prepared Support reply",
   { timeout: 120_000 },
@@ -33,6 +35,7 @@ describe.skipIf(!ADMIN_URL)(
       leftNothing,
       protect,
       moveAway,
+      arrive,
       openDesk,
     } = supportReplyStack();
 
@@ -108,7 +111,7 @@ describe.skipIf(!ADMIN_URL)(
             text: "{{agent.name}} read your letter.",
           });
 
-          const { digest, html } = readyReview(saved);
+          const { digest, html, target } = readyReview(saved);
 
           const { id } = await sendPreparedReply(
             desk.first.ports,
@@ -117,6 +120,7 @@ describe.skipIf(!ADMIN_URL)(
               draftId: saved.draft.id,
               revision: saved.draft.revision,
               digest,
+              to: target.to,
             },
           );
 
@@ -378,6 +382,7 @@ describe.skipIf(!ADMIN_URL)(
             draftId: saved.draft.id,
             revision: saved.draft.revision,
             digest,
+            to: target.to,
           });
 
           expect(calls).toMatchObject([
@@ -389,6 +394,94 @@ describe.skipIf(!ADMIN_URL)(
           ]);
         },
       );
+
+      it("goes to nobody but the person whom its writer confirmed", async () => {
+        const first = await arrive(desk);
+
+        const { id: conversation } = readRow(
+          await rowOf(
+            "SELECT id FROM public.support_conversations WHERE tenant_id = $1",
+            [desk.tenant],
+          ),
+        );
+
+        const thread = readText(conversation);
+        const before = await shown(desk.first, thread);
+
+        expect(before.to).toBe(WRITER);
+
+        await arrive(desk, {
+          from: `Stranger <${STRANGER}>`,
+          thread: first.header,
+        });
+
+        const saved = await draft(desk.first, thread, {
+          text: "Private words for Jane",
+          to: before.to,
+        });
+
+        const { changed, digest, target } = readyReview(saved);
+
+        expect({ changed, to: target.to }).toEqual({
+          changed: false,
+          to: STRANGER,
+        });
+
+        const request = {
+          draftId: saved.draft.id,
+          revision: saved.draft.revision,
+          digest,
+        };
+
+        await expect(
+          sendPreparedReply(desk.first.ports, thread, {
+            ...request,
+            to: WRITER,
+          }),
+        ).rejects.toMatchObject({ code: "review_changed" });
+        await leftNothing(desk);
+        await expect(
+          readReplyDesk(desk.first.ports, thread),
+        ).resolves.toMatchObject({
+          target: { to: STRANGER },
+          draft: { id: saved.draft.id, to: WRITER },
+        });
+
+        await sendPreparedReply(desk.first.ports, thread, {
+          ...request,
+          to: STRANGER,
+        });
+        expect(calls).toMatchObject([{ to: STRANGER }]);
+      });
+
+      it("keeps the address its writer saw through every save", async () => {
+        const { conversation } = await receive(desk);
+        const saved = await draft(desk.first, conversation, { to: null });
+
+        const later = {
+          draftId: saved.draft.id,
+          revision: saved.draft.revision,
+        };
+
+        await expect(
+          readReplyDesk(desk.first.ports, conversation),
+        ).resolves.toMatchObject({ draft: { to: null } });
+
+        const again = await draft(desk.first, conversation, later);
+
+        await expect(
+          readReplyDesk(desk.first.ports, conversation),
+        ).resolves.toMatchObject({ draft: { to: WRITER } });
+        await expect(
+          saveReplyDraft(desk.first.ports, conversation, again.input),
+        ).resolves.toMatchObject({ draft: { revision: 2 } });
+        await expect(
+          saveReplyDraft(desk.first.ports, conversation, {
+            ...again.input,
+            to: STRANGER,
+          }),
+        ).rejects.toMatchObject({ code: "draft_changed" });
+      });
 
       it("stops when the draft was changed in another window", async () => {
         const { conversation } = await receive(desk);

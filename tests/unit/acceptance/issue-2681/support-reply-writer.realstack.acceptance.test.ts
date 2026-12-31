@@ -109,6 +109,7 @@ describe.skipIf(!ADMIN_URL)(
           answersMessageId: null,
           messagesSeen: 0,
           fingerprint,
+          to: null,
           body: words("Hello"),
           withSignature: false,
         };
@@ -164,6 +165,7 @@ describe.skipIf(!ADMIN_URL)(
             answersMessageId: null,
             messagesSeen: 0,
             fingerprint,
+            to: null,
             body: words("Hello"),
             withSignature: false,
           }),
@@ -427,6 +429,7 @@ describe.skipIf(!ADMIN_URL)(
           answersMessageId: message,
           messagesSeen: 1,
           fingerprint: readText(readRow(opened.body.target).fingerprint),
+          to: WRITER,
           body: words("It did, {{donor.name}}."),
           withSignature: false,
         });
@@ -437,7 +440,14 @@ describe.skipIf(!ADMIN_URL)(
         });
 
         const { digest } = readRow(saved.body.review);
-        const request = { draftId, revision: 1, digest: readText(digest) };
+
+        const request = {
+          draftId,
+          revision: 1,
+          digest: readText(digest),
+          to: WRITER,
+        };
+
         const taken = await ask("POST", conversation, request);
 
         expect(taken).toStrictEqual(receiptOf(conversation, request));
