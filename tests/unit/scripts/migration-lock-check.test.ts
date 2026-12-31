@@ -86,6 +86,7 @@ describe("the large-table list", () => {
     "private.crm_donor_giving",
     "private.ministry_update_create_keys",
     "private.workflow_mail_outcomes",
+    "private.outside_journal_sources",
     "public.communication_events",
     "public.communication_event_relations",
     "public.imports_migration_deletion_log",

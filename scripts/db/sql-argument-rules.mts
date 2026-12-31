@@ -19,6 +19,11 @@ export const sqlArgumentRules: SqlArgumentRules = {
         reason:
           "current_user_memberships takes its tenant id as target_tenant uuid.",
       },
+      {
+        name: "p_account_organization",
+        reason:
+          "The donor account address selects the tenant for a signed-in checkout payment read.",
+      },
     ],
   },
   tenantArgumentsAcceptingNull: [
@@ -41,6 +46,13 @@ export const sqlArgumentRules: SqlArgumentRules = {
       nullTenant: "intended",
       meaning:
         "A null tenant checks the staff session with no organization. A user with no active staff membership and no staff session is answered unrestricted (with a tenant: forbidden), which the session gates read as not subject to staff-session limits. Otherwise there is no per-organization membership or proof check, the session deadlines still apply, and only this form touches the session's last-seen time.",
+    },
+    {
+      function: "checkout_payment_state",
+      argument: "p_account_organization",
+      nullTenant: "intended",
+      meaning:
+        "On the shared address the designation selects the tenant for a signed-in donor. A guest's site selects its own tenant.",
     },
     {
       function: "claim_media_generation_purges",

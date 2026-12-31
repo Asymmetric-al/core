@@ -392,6 +392,25 @@ describe.skipIf(!ADMIN_URL)(
         await db.query("ROLLBACK TO catalog_fault; RELEASE catalog_fault");
       }
     });
+
+    it("names a merged party even when every seeded party has an unknown kind", async () => {
+      await db.query("SAVEPOINT unknown_party_kind");
+
+      try {
+        await db.query(
+          "UPDATE public.parties SET party_kind = NULL, party_kind_source = NULL WHERE tenant_id = ANY($1)",
+          [sweep.tenants],
+        );
+
+        const result = await checkTableIsolation(db, sweep, "public.parties");
+
+        expect(result.problems).toEqual([]);
+      } finally {
+        await db.query(
+          "ROLLBACK TO unknown_party_kind; RELEASE unknown_party_kind",
+        );
+      }
+    });
   },
 );
 

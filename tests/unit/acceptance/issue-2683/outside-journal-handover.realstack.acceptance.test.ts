@@ -1,0 +1,675 @@
+import { randomUUID } from "node:crypto";
+
+import type { Client } from "pg";
+import { afterEach, beforeEach, describe, expect, it, test } from "vitest";
+import { z } from "zod";
+
+import { dumpDatabase } from "../../../../scripts/verify/backup-restore-proof.mjs";
+import { readRows, readText } from "../../../fixtures/pg-results";
+import {
+  ADMIN_URL,
+  IN_MIGRATE_JOB,
+  migrationBody,
+} from "../issue-2674/harness";
+import {
+  OUR_REPLY,
+  actAs,
+  deliver,
+  fixture,
+  run,
+  work,
+} from "../issue-2677/support-handover-fixture";
+import type { FixtureIds } from "../issue-2677/support-handover-fixture";
+import { rowsOf } from "../issue-2685/al813-skip-harness";
+import {
+  committed,
+  connected,
+  newGift,
+  openJournalBench,
+  stateOf,
+  stop,
+} from "./outside-journal-bench";
+import type { Command, JournalBench } from "./outside-journal-bench";
+import {
+  FIRST,
+  KIND,
+  LONG,
+  command,
+  linkCase,
+  ordinary,
+  startThread,
+  transfer,
+  withCopy,
+} from "./outside-journal-handover-fixture";
+
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+  "requires the migration database (fails, never skips)",
+  () => expect(ADMIN_URL).not.toBe(""),
+);
+
+const visible = (db: Client, conversation: string) =>
+  rowsOf(
+    db,
+    `select tenant_id,subject from public.support_conversations where id=$1 order by subject`,
+    [conversation],
+  );
+
+async function reportInputs(db: Client, ids: FixtureIds) {
+  return await committed(db, async () => {
+    await actAs(db, ids, "COLLEAGUE");
+
+    const { rows } = await db.query(
+      `select
+        current_user as reader,
+        (select count(*)::int from public.support_conversations where tenant_id=$1) as volume,
+        (select count(*)::int from public.support_conversations where tenant_id=$1 and subject ilike '%Quokka%') as matches,
+        (select count(*)::int from public.support_messages where tenant_id=$1 and type='email' and not is_private) as messages`,
+      [ids.TA],
+    );
+
+    return readRows(rows);
+  });
+}
+
+describe.skipIf(!ADMIN_URL)(
+  "AL-2683: confidential handover after a restore",
+  { timeout: LONG },
+  () => {
+    let bench: JournalBench;
+
+    const journal = (commandLine: Command) => bench.run(commandLine);
+
+    beforeEach(async () => {
+      bench = await openJournalBench();
+    }, LONG);
+    afterEach(() => bench?.close(), LONG);
+
+    it("keeps a stale bulk move out of the handed-over conversation's history", async () => {
+      const { ids, conversation } = await startThread(bench);
+      const { db, url } = bench;
+
+      const neighbour = await committed(db, async () => {
+        await db.query(
+          `insert into public.support_inboxes
+             (tenant_id, id, name, inbound_address, from_address, from_name, is_default)
+           values ($1, 'billing', 'Billing', 'billing@org.example.test', 'billing@org.example.test', 'Billing', false)`,
+          [ids.TA],
+        );
+
+        const invoice = await deliver(db, readText(ids.TA), {
+          messageId: "<invoice@field.example.test>",
+          subject: "An invoice",
+        });
+
+        return readText(invoice.conversation);
+      });
+
+      await committed(db, () => transfer(db, ids, conversation));
+
+      const move = (selection: string[], destination = "billing") =>
+        committed(db, () =>
+          command(db, ids, "COLLEAGUE", "support_bulk_move_conversations", [
+            ids.TA,
+            selection,
+            destination,
+            "Filing bills",
+            false,
+          ]),
+        );
+
+      const missing = {
+        conversationId: conversation,
+        status: "failed",
+        code: "conversation_not_found",
+      };
+
+      const moved = { conversationId: neighbour, status: "moved" };
+      const unknown = { ...missing, conversationId: "unknown" };
+      const stale = await move([conversation]);
+      const shared = await move([conversation, neighbour, "unknown"]);
+
+      expect(shared).toMatchObject({
+        status: "partial",
+        moved: 1,
+        failed: 2,
+        items: [missing, moved, unknown],
+      });
+
+      const { batchOperationId } = z
+        .object({ batchOperationId: z.uuid() })
+        .parse(shared);
+
+      const retried = await committed(db, () =>
+        command(db, ids, "COLLEAGUE", "support_retry_bulk_move", [
+          ids.TA,
+          batchOperationId,
+          false,
+        ]),
+      );
+
+      await expect(journal([url, "write"])).resolves.toMatchObject({
+        status: 0,
+      });
+      expect(stale).toMatchObject({
+        batchOperationId: null,
+        status: "partial",
+        moved: 0,
+        failed: 1,
+        items: [missing],
+      });
+      expect(retried).toMatchObject({
+        status: "retried",
+        moved: 1,
+        failed: 1,
+        items: [moved, unknown],
+      });
+      await expect(
+        rowsOf(
+          db,
+          "select id, items, status from public.support_bulk_move_operations where tenant_id = $1",
+          [ids.TA],
+        ),
+      ).resolves.toMatchObject([
+        { id: batchOperationId, items: [moved, unknown], status: "partial" },
+      ]);
+      await expect(
+        move([neighbour, conversation], "inbox"),
+      ).resolves.toMatchObject({
+        status: "partial",
+        items: [moved, missing],
+      });
+      await expect(
+        rowsOf(
+          db,
+          `select items, status from public.support_bulk_move_operations
+             where tenant_id = $1 and destination_inbox_id = 'inbox'`,
+          [ids.TA],
+        ),
+      ).resolves.toMatchObject([{ items: [moved], status: "completed" }]);
+
+      const target = await bench.copy();
+      await expect(journal([url, "expect-restore"])).resolves.toMatchObject({
+        status: 0,
+      });
+      await expect(
+        journal([target, "replay", "--apply"]),
+      ).resolves.toMatchObject({ status: 0 });
+      await expect(
+        journal([target, "write", "--take-over"]),
+      ).resolves.toMatchObject({ status: 0 });
+    });
+
+    it("matches the withdrawn provider ID before replay and again before takeover", async () => {
+      const { ids, conversation, inbound } = await startThread(bench);
+      const { db, url, store } = bench;
+      await committed(db, () => transfer(db, ids, conversation));
+
+      const reply = await committed(db, () =>
+        deliver(db, readText(ids.TA), { answers: OUR_REPLY }),
+      );
+
+      await expect(journal([url, "write"])).resolves.toMatchObject({
+        status: 0,
+      });
+      const target = await bench.copy();
+      const copy = await connected(target);
+
+      try {
+        await expect(journal([url, "expect-restore"])).resolves.toMatchObject({
+          status: 0,
+        });
+
+        const [held] = await rowsOf(
+          copy,
+          "select resend_email_id from public.email_inbound_messages where tenant_id=$1 and id=$2",
+          [ids.TA, inbound],
+        );
+
+        const provider = readText(held?.resend_email_id);
+
+        const changeProvider = (connection: Client, message: string) =>
+          connection.query(
+            "update public.email_inbound_messages set resend_email_id=gen_random_uuid()::text where tenant_id=$1 and id=$2",
+            [ids.TA, message],
+          );
+
+        await changeProvider(copy, inbound);
+
+        const replay = await journal([target, "replay", "--apply"]);
+        const takeover = await journal([target, "write", "--take-over"]);
+        expect([replay.status, takeover.status]).toEqual([1, "refused"]);
+        expect(
+          replay.output + takeover.output + JSON.stringify([...store.held]),
+        ).not.toContain(provider);
+
+        await expect(
+          journal([url, "replay", "--apply"]),
+        ).resolves.toMatchObject({ status: 0 });
+        await committed(bench.db, async () => {
+          await expect(
+            work(bench.db, "mail_inbound_store", [
+              {
+                tenant_id: ids.TA,
+                resend_email_id: provider,
+                event_id: randomUUID(),
+              },
+            ]),
+          ).resolves.toMatchObject({
+            code: null,
+            r: { created: false, id: inbound },
+          });
+        });
+        await changeProvider(bench.db, reply.inbound);
+        await expect(journal([url, "replay"])).resolves.toMatchObject({
+          status: 1,
+        });
+        await expect(
+          journal([url, "write", "--take-over"]),
+        ).resolves.toMatchObject({ status: "refused" });
+      } finally {
+        await copy.end();
+      }
+    });
+
+    it("records only a committed human transfer and never reuses the source key", async () => {
+      const { db, url, store } = bench;
+      const first = fixture();
+      const early = await ordinary(db, first);
+      await committed(db, () => transfer(db, first, early.conversation));
+      await expect(
+        rowsOf(db, "SELECT kind FROM private.outside_journal_records"),
+      ).resolves.toEqual([]);
+      await expect(journal([url, "start"])).resolves.toMatchObject({
+        status: 0,
+      });
+
+      const ids = fixture();
+      const { conversation } = await ordinary(db, ids);
+
+      const sources = () =>
+        rowsOf(
+          db,
+          "select source_id from private.outside_journal_sources where tenant_id=$1 and conversation_id=$2",
+          [ids.TB, conversation],
+        );
+
+      const original = await sources();
+      expect(original).toHaveLength(1);
+      await db.query(
+        "delete from public.support_conversations where tenant_id=$1 and id=$2",
+        [ids.TB, conversation],
+      );
+      await db.query(
+        "insert into public.support_conversations (tenant_id,id,inbox_id,subject,external_contact_email) values ($1,$2,'inbox','Different','other@example.test')",
+        [ids.TB, conversation],
+      );
+      await expect(sources()).resolves.toHaveLength(1);
+      await expect(sources()).resolves.not.toEqual(original);
+      await db.query("begin");
+
+      try {
+        await transfer(db, ids, conversation);
+        await expect(
+          rowsOf(db, "select kind from private.outside_journal_records"),
+        ).resolves.toEqual([{ kind: KIND }]);
+      } finally {
+        await db.query("rollback");
+      }
+
+      await db.query(
+        "insert into private.sealed_care_intakes (tenant_id,source,subject,sender_email,support_record) values ($1,'email','Separate','mail@example.test','{}')",
+        [ids.TB],
+      );
+      await expect(
+        rowsOf(db, "select kind from private.outside_journal_records"),
+      ).resolves.toEqual([]);
+
+      const second = await connected(url);
+
+      try {
+        await Promise.all(
+          [db, second].map(async (client) => {
+            await committed(client, async () => {
+              await expect(
+                command(client, ids, "AGENT", "transfer_support_conversation", [
+                  conversation,
+                ]),
+              ).resolves.toEqual({ transferred: true });
+            });
+          }),
+        );
+      } finally {
+        await second.end();
+      }
+
+      await expect(journal([url, "write"])).resolves.toMatchObject({
+        status: 0,
+      });
+      await expect(journal([url, "write"])).resolves.toMatchObject({
+        status: 0,
+      });
+      expect(bench.head().last).toBe(1);
+      const outside = JSON.stringify([...store.held]);
+
+      for (const word of [
+        conversation,
+        ids.CARER,
+        ids.AGENT,
+        "Quokka",
+        "wren@",
+        "Lantern",
+        "case_id",
+        "intake_id",
+      ]) {
+        expect(outside).not.toContain(word);
+      }
+    });
+
+    it("will not bless a missing, disguised or changed handover, even in a closed organization", async () => {
+      const { db, url, store } = bench;
+      const ids = fixture();
+      const { conversation } = await ordinary(db, ids);
+      await expect(journal([url, "start"])).resolves.toMatchObject({
+        status: 0,
+      });
+      const intake = await committed(db, () => transfer(db, ids, conversation));
+      await db.query("update public.tenants set status='closed' where id=$1", [
+        ids.TA,
+      ]);
+      await expect(journal([url, "write"])).resolves.toMatchObject({
+        status: 0,
+      });
+      const file = store.held.get(FIRST) ?? "";
+      const head = store.held.get("head.json") ?? "";
+      await expect(journal([url, "expect-restore"])).resolves.toMatchObject({
+        status: 0,
+      });
+
+      const check = async () => {
+        const replay = await journal([url, "replay", "--apply"]);
+        expect(replay.status, replay.output).toBe(1);
+        expect(replay.output).not.toContain(KIND);
+        await expect(journal([url, "resume-original"])).resolves.toMatchObject({
+          status: "refused",
+        });
+        await expect(
+          journal([url, "write", "--take-over"]),
+        ).resolves.toMatchObject({ status: "refused" });
+      };
+
+      for (const wrong of [
+        file.replace(readText(ids.TA), readText(ids.TB)),
+        file.replace(/"subject":"[^"]+"/, `"subject":"${randomUUID()}"`),
+      ]) {
+        store.held.set(FIRST, wrong);
+        await check();
+      }
+
+      store.held.set(FIRST, file);
+      store.held.set(
+        "head.json",
+        head.replace(/"checkpoint":"[^"]+"/, `"checkpoint":"${randomUUID()}"`),
+      );
+      await check();
+      store.held.set("head.json", head);
+
+      await db.query(
+        "delete from private.outside_journal_records where kind=$1",
+        [KIND],
+      );
+      await check();
+      await db.query(
+        "delete from private.outside_journal_kinds where kind=$1",
+        [KIND],
+      );
+      await expect(
+        journal([url, "replay", "--apply", "--older-backup"]),
+      ).resolves.toMatchObject({ status: "refused" });
+      await expect(
+        journal([url, "write", "--take-over"]),
+      ).resolves.toMatchObject({ status: "refused" });
+      await expect(
+        rowsOf(db, "select id from private.sealed_care_intakes where id=$1", [
+          intake,
+        ]),
+      ).resolves.toEqual([{ id: intake }]);
+    });
+
+    it("rolls back and reapplies an unused installation, refusing to discard active evidence", async () => {
+      const { db, url } = bench;
+      const migration = "20270357366701_al2683_journal_handover.sql";
+      const down = migrationBody(`supabase/migrations/rollback_${migration}`);
+
+      await db.query("begin");
+
+      try {
+        await db.query(down);
+        await expect(
+          rowsOf(
+            db,
+            "select to_regclass('private.outside_journal_sources') as sources",
+          ),
+        ).resolves.toEqual([{ sources: null }]);
+        await db.query(migrationBody(`supabase/migrations/${migration}`));
+        await expect(
+          rowsOf(
+            db,
+            "select private.outside_journal_handover_state() = ''::bytea as empty",
+          ),
+        ).resolves.toEqual([{ empty: true }]);
+      } finally {
+        await db.query("rollback");
+      }
+
+      await expect(journal([url, "start"])).resolves.toMatchObject({
+        status: 0,
+      });
+      await db.query("begin");
+
+      try {
+        await expect(db.query(down)).rejects.toMatchObject({ code: "55000" });
+      } finally {
+        await db.query("rollback");
+      }
+    });
+
+    it("refuses the public and the old receiver copies, then reconciles the final confidential backup without the old writer", async ({
+      onTestFinished,
+    }) => {
+      const { db, url, store } = bench;
+      const ids = fixture();
+      const { conversation, inbound } = await ordinary(db, ids);
+      await expect(reportInputs(db, ids)).resolves.toEqual([
+        { reader: "authenticated", volume: 1, matches: 1, messages: 3 },
+      ]);
+
+      const gift = await newGift(db);
+
+      const backup = () => {
+        const dump = dumpDatabase(url);
+        onTestFinished(() => dump.remove());
+
+        return dump;
+      };
+
+      await expect(journal([url, "start"])).resolves.toMatchObject({
+        status: 0,
+      });
+      const before = backup();
+      const intake = await committed(db, () => transfer(db, ids, conversation));
+      await expect(journal([url, "write"])).resolves.toMatchObject({
+        status: 0,
+      });
+      const waiting = backup();
+
+      const caseId = await committed(db, async () => {
+        const id = await linkCase(db, ids, intake);
+
+        for (const role of ["counselor", null]) {
+          await command(db, ids, "CARER", "set_sealed_care_participant", [
+            id,
+            ids.OUTSIDE,
+            role,
+          ]);
+        }
+
+        return id;
+      });
+
+      await stop(db, gift);
+      await expect(journal([url, "write"])).resolves.toMatchObject({
+        status: 0,
+      });
+      const final = backup();
+      await db.end();
+      const neighbour = [{ tenant_id: ids.TB, subject: "Neighbour" }];
+
+      for (const dump of [before, waiting]) {
+        await expect(journal([url, "expect-restore"])).resolves.toMatchObject({
+          status: 0,
+        });
+        await withCopy(dump, async (copy, target) => {
+          const old = await visible(copy, conversation);
+          expect(old).toHaveLength(dump === before ? 2 : 1);
+
+          for (const flags of [[], ["--apply"]]) {
+            const result = await journal([target, "replay", ...flags]);
+            expect(result.status, result.output).toBe(1);
+            expect(result.output).toContain("Not complete.");
+
+            for (const value of [
+              KIND,
+              conversation,
+              inbound,
+              intake,
+              caseId,
+              ids.TA,
+              "Quokka",
+            ]) {
+              expect(result.output).not.toContain(value);
+            }
+
+            await expect(visible(copy, conversation)).resolves.toEqual(old);
+            await expect(stateOf(copy, gift)).resolves.toMatchObject({
+              gift: flags.length ? "stop_pending" : "active",
+            });
+          }
+
+          await expect(
+            journal([target, "replay", "--apply", "--leave-out", "1"]),
+          ).resolves.toMatchObject({ status: "refused" });
+          await expect(
+            journal([target, "write", "--take-over"]),
+          ).resolves.toMatchObject({ status: "refused" });
+        });
+      }
+
+      const entry = z
+        .strictObject({
+          version: z.literal(1),
+          position: z.literal(1),
+          kind: z.literal(KIND),
+          subject: z.uuid(),
+          organization: z.literal(readText(ids.TA)),
+          recordedAt: z.iso.datetime(),
+        })
+        .parse(JSON.parse(store.held.get(FIRST) ?? "null"));
+
+      expect([conversation, intake, caseId, ids.WORKER, inbound]).not.toContain(
+        entry.subject,
+      );
+
+      for (const dump of [final, final]) {
+        await expect(journal([url, "expect-restore"])).resolves.toMatchObject({
+          status: 0,
+        });
+        await withCopy(dump, async (copy, target) => {
+          const result = await journal([target, "replay", "--apply"]);
+          expect(result.status, result.output).toBe(0);
+          await expect(
+            journal([target, "replay", "--apply"]),
+          ).resolves.toMatchObject({ status: "refused" });
+          await expect(journal([target, "replay"])).resolves.toMatchObject({
+            status: 0,
+          });
+          await expect(
+            journal([target, "write", "--take-over"]),
+          ).resolves.toMatchObject({ status: 0 });
+          await expect(visible(copy, conversation)).resolves.toEqual(neighbour);
+          await expect(
+            rowsOf(
+              copy,
+              "select id from public.support_messages where tenant_id=$1",
+              [ids.TA],
+            ),
+          ).resolves.toEqual([]);
+          await expect(
+            rowsOf(
+              copy,
+              "select id from public.email_inbound_messages where id=$1 and withdrawn_at is not null and parsed_text is null",
+              [inbound],
+            ),
+          ).resolves.toEqual([{ id: inbound }]);
+          await expect(
+            rowsOf(
+              copy,
+              "select action from private.sealed_care_log where intake_id=$1 and action='intake_transferred'",
+              [intake],
+            ),
+          ).resolves.toEqual([{ action: "intake_transferred" }]);
+          await committed(copy, async () => {
+            await expect(
+              command(
+                copy,
+                ids,
+                "AGENT",
+                "support_conversation_was_transferred",
+                [conversation],
+              ),
+            ).resolves.toBe(true);
+
+            for (const who of [
+              "SECOND",
+              "OUTSIDE",
+              "ADMIN",
+              "BRAVO",
+            ] as const) {
+              const missing = await run(copy, ids, who, "sealed_care_intake", [
+                randomUUID(),
+                null,
+              ]);
+
+              expect(missing.r).toBeNull();
+              await expect(
+                run(copy, ids, who, "sealed_care_intake", [intake, null]),
+              ).resolves.toEqual(missing);
+            }
+
+            await deliver(copy, readText(ids.TA), { answers: OUR_REPLY });
+
+            const opened = await command(
+              copy,
+              ids,
+              "CARER",
+              "sealed_care_intake",
+              [intake, null],
+            );
+
+            expect(opened).toMatchObject({
+              case: { id: caseId },
+              standing: "lead",
+            });
+            expect(
+              z.object({ messages: z.array(z.unknown()) }).parse(opened)
+                .messages,
+            ).toHaveLength(4);
+          });
+          await expect(visible(copy, conversation)).resolves.toEqual(neighbour);
+          await expect(reportInputs(copy, ids)).resolves.toEqual([
+            { reader: "authenticated", volume: 0, matches: 0, messages: 0 },
+          ]);
+        });
+      }
+    });
+  },
+);

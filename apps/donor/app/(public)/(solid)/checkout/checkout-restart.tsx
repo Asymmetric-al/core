@@ -14,6 +14,7 @@ import { CheckoutFrame } from "./checkout-frame";
 import {
   forgetGiftKey,
   forgetPayment,
+  keepAnonymousInAddress,
   pageGifts,
   rememberedPayment,
   safeStorage,
@@ -35,10 +36,13 @@ export type RestartedGift = {
   renderIntro: (gift: { unfinished: boolean }) => ReactNode;
   renderAfterGift: (gift: { known: boolean; again: () => void }) => ReactNode;
   onRestartRefused: () => void;
+  anonymousChoice: boolean | null;
+  onAnonymousChoice: (choice: boolean) => void;
 };
 
 type RestartCheckoutProps = {
   groupId: string;
+  anonymous: boolean;
   onCore: boolean;
   signedInUserId: string | null;
   sessionUnavailable: boolean;
@@ -136,12 +140,12 @@ function Notice({
   );
 }
 
-function SignInNotice({ groupId }: { groupId: string }) {
+function SignInNotice({ next }: { next: string }) {
   return (
     <Notice text={RESTART_WORDS.signIn}>
       <TenantLink
         className={LINK}
-        href={`/login?next=${encodeURIComponent(restartPath(groupId))}`}
+        href={`/login?next=${encodeURIComponent(next)}`}
       >
         Sign in
       </TenantLink>
@@ -448,15 +452,21 @@ function RestartSteps({
   terms,
   userId,
   step,
+  anonymous,
+  anonymousChoice,
+  onAnonymousChoice,
   readAgain,
-  refreshGifts,
+  onGiftEnded,
   renderGift,
 }: {
   terms: Ready;
   userId: string;
   step: Step;
+  anonymous: boolean;
+  anonymousChoice: RestartedGift["anonymousChoice"];
+  onAnonymousChoice: RestartedGift["onAnonymousChoice"];
   readAgain: (chosen: number | null, refused: boolean) => void;
-  refreshGifts: () => void;
+  onGiftEnded: () => void;
   renderGift: RestartCheckoutProps["renderGift"];
 }) {
   const several = terms.destinations.length > 1;
@@ -573,6 +583,7 @@ function RestartSteps({
       amountCents: destination?.amountCents ?? null,
       monthly: true,
       coverFees: terms.coverFees,
+      anonymous,
       sourceSiteId: null,
       returnUrl: null,
       restart: {
@@ -601,7 +612,7 @@ function RestartSteps({
     ),
     renderAfterGift: ({ known: received, again }) => (
       <AfterGift
-        onShown={refreshGifts}
+        onShown={onGiftEnded}
         next={several ? RESTART_WORDS.next : RESTART_WORDS.another}
         onNext={
           several || received
@@ -618,22 +629,34 @@ function RestartSteps({
         }
       />
     ),
+    anonymousChoice,
+    onAnonymousChoice,
     onRestartRefused: () => readAgain(chosen === -1 ? null : chosen, true),
   });
 }
 
 function OwnRestart({
   groupId,
+  anonymous,
   userId,
   renderGift,
 }: {
   groupId: string;
+  anonymous: boolean;
   userId: string;
   renderGift: RestartCheckoutProps["renderGift"];
 }) {
   const { terms, refreshGifts } = useMonthlyRestart(groupId, userId);
   const [step, setStep] = useState(FIRST_STEP);
   const [reading, setReading] = useState(false);
+
+  const [anonymousChoice, setAnonymousChoice] =
+    useState<RestartedGift["anonymousChoice"]>(null);
+
+  const staysAnonymous = anonymousChoice ?? anonymous;
+  useEffect(() => {
+    keepAnonymousInAddress(staysAnonymous);
+  }, [staysAnonymous]);
 
   const retry = () => {
     terms.refetch().catch(() => undefined);
@@ -690,7 +713,7 @@ function OwnRestart({
     const status = "status" in terms.error ? terms.error.status : null;
 
     if (status === 401) {
-      return <SignInNotice groupId={groupId} />;
+      return <SignInNotice next={restartPath(groupId, staysAnonymous)} />;
     }
 
     if (status === 404) {
@@ -741,22 +764,27 @@ function OwnRestart({
       terms={terms.data}
       userId={userId}
       step={step}
+      anonymous={anonymous}
+      anonymousChoice={anonymousChoice}
+      onAnonymousChoice={setAnonymousChoice}
       readAgain={readAgain}
-      refreshGifts={refreshGifts}
+      onGiftEnded={() => {
+        setAnonymousChoice((choice) => choice || null);
+        refreshGifts();
+      }}
       renderGift={renderGift}
     />
   );
 }
 
 export function RestartCheckout(props: RestartCheckoutProps) {
+  const next = restartPath(props.groupId, props.anonymous);
+
   if (!props.onCore) {
     return (
       <Notice text={RESTART_WORDS.onCoreOnly}>
         {props.accountOrigin ? (
-          <a
-            className={LINK}
-            href={`${props.accountOrigin}${restartPath(props.groupId)}`}
-          >
+          <a className={LINK} href={`${props.accountOrigin}${next}`}>
             Go to your Donor Portal
           </a>
         ) : null}
@@ -769,13 +797,14 @@ export function RestartCheckout(props: RestartCheckoutProps) {
   }
 
   if (!props.signedInUserId) {
-    return <SignInNotice groupId={props.groupId} />;
+    return <SignInNotice next={next} />;
   }
 
   return (
     <OwnRestart
       key={props.signedInUserId}
       groupId={props.groupId}
+      anonymous={props.anonymous}
       userId={props.signedInUserId}
       renderGift={props.renderGift}
     />

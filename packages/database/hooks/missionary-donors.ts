@@ -5,13 +5,21 @@ import {
   useInfiniteQuery,
   useQueryClient,
 } from "@tanstack/react-query";
-import { useCallback, useEffect, useMemo } from "react";
+import {
+  useCallback,
+  useEffect,
+  useEffectEvent,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { z } from "zod";
 
 import { ownApiFetch } from "@asym/database/own-api";
 
 import { isFinalAnswer } from "../command-keys";
 import { runDetached } from "../detached";
+import { useInterruptedRead, wasReadInterrupted } from "../interrupted-read";
 import {
   isTransientLoadFailure,
   readKeptLoad,
@@ -78,7 +86,7 @@ export interface MissionaryDonorRow {
   id: string;
   name: string;
   initials: string;
-  type: "Individual" | "Organization" | "Church" | null;
+  type: "Person" | "Household" | "Organization" | "Church" | null;
   status: "Active" | "Lapsed" | "New" | "At Risk";
   total_given: number | null;
   last_gift_date: string | null;
@@ -96,18 +104,21 @@ export interface MissionaryDonorRow {
   address: MissionaryDonorAddress;
   work_address?: MissionaryDonorAddress;
   website?: string;
-  organization?: string;
+  legal_name?: string;
+  org_type?: string;
   title?: string;
   joined_date: string;
   birthday?: string;
   anniversary?: string;
-  spouse?: string;
   notes?: string;
   tags: string[];
   score: number;
   activities: MissionaryDonorActivity[];
   recurring_donations: MissionaryRecurringDonation[];
   has_active_pledge: boolean;
+  own_partner?: boolean;
+  can_edit?: boolean;
+  contact_wish?: "no_contact" | "no_email" | null;
   /** True when the row is redacted because the donor is anonymous to this missionary. */
   is_anonymous?: boolean;
 }
@@ -116,6 +127,7 @@ interface MissionaryDonorRowsPage {
   donors: MissionaryDonorRow[];
   hasMore: boolean;
   nextOffset: number | null;
+  listMark?: string | null;
 }
 
 const addressSchema = z.looseObject({
@@ -159,7 +171,7 @@ const partnerSchema = z.looseObject({
   id: z.string(),
   name: z.string(),
   initials: z.string(),
-  type: z.enum(["Individual", "Organization", "Church"]).nullable(),
+  type: z.enum(["Person", "Household", "Organization", "Church"]).nullable(),
   status: z.enum(["Active", "Lapsed", "New", "At Risk"]),
   total_given: z.number().nullable(),
   last_gift_date: z.string().nullable(),
@@ -177,18 +189,21 @@ const partnerSchema = z.looseObject({
   address: addressSchema,
   work_address: addressSchema.optional(),
   website: z.string().optional(),
-  organization: z.string().optional(),
+  legal_name: z.string().optional(),
+  org_type: z.string().optional(),
   title: z.string().optional(),
   joined_date: z.string(),
   birthday: z.string().optional(),
   anniversary: z.string().optional(),
-  spouse: z.string().optional(),
   notes: z.string().optional(),
   tags: z.array(z.string()),
   score: z.number(),
   activities: z.array(activitySchema),
   recurring_donations: z.array(recurringDonationSchema),
   has_active_pledge: z.boolean(),
+  own_partner: z.boolean().optional(),
+  can_edit: z.boolean().optional(),
+  contact_wish: z.enum(["no_contact", "no_email"]).nullish(),
   is_anonymous: z.boolean().optional(),
 });
 
@@ -196,13 +211,18 @@ const partnersPageSchema = z.looseObject({
   donors: z.array(partnerSchema).nullish(),
   hasMore: z.boolean().nullish(),
   nextOffset: z.number().nullable().catch(null),
+  listMark: z.string().nullish(),
 });
 
 const MISSIONARY_DONOR_PAGE_SIZE = 50;
+const MISSIONARY_DONOR_STALE_MS = 30_000;
+const AUTOMATIC_RESTARTS = 2;
 
 type RosterData = InfiniteData<MissionaryDonorRowsPage>;
 
 type RosterQuery = Query<MissionaryDonorRowsPage, Error, RosterData>;
+
+export type UpdateRemovalMessage = "none" | "unnamed" | "named";
 
 interface AccessAttempt {
   sequence: number;
@@ -221,12 +241,48 @@ const accessChangesByRoster = new WeakMap<
   Map<string, AccessChanges>
 >();
 
-const pausedRosterReads = new WeakMap<RosterQuery, number>();
+const nextPageFailures = new WeakSet<Error>();
+
+const CONNECTION_LOST =
+  "Your connection was lost. Your partners will be back once they can be loaded.";
+
+function readsNextPage(cached: RosterQuery) {
+  return cached.state.fetchMeta?.fetchMore?.direction === "forward";
+}
+
+function isRosterOutdated(cached: RosterQuery) {
+  const { error, fetchStatus } = cached.state;
+
+  return (
+    wasReadInterrupted(cached) ||
+    (fetchStatus === "paused" && !readsNextPage(cached)) ||
+    (error !== null && !readsNextPage(cached) && !nextPageFailures.has(error))
+  );
+}
+
+function newestAnswers(pages: MissionaryDonorRowsPage[] = []) {
+  const newest = new Map<
+    string,
+    { row: MissionaryDonorRow; isFirstMark: boolean }
+  >();
+
+  for (const page of pages) {
+    const isFirstMark = page.listMark === pages[0]?.listMark;
+
+    for (const row of page.donors) {
+      newest.set(row.id, { row, isFirstMark });
+    }
+  }
+
+  return newest;
+}
 
 function findDonor(cached: RosterQuery, donorId: string) {
-  return cached.state.data?.pages
-    .flatMap((page) => page.donors)
-    .find((row) => row.id === donorId);
+  return newestAnswers(cached.state.data?.pages).get(donorId);
+}
+
+function changedBetweenPages(pages: MissionaryDonorRowsPage[] = []) {
+  return pages.some((page) => page.listMark !== pages[0]?.listMark);
 }
 
 async function fetchMissionaryDonorRowsPage(
@@ -267,6 +323,7 @@ async function fetchMissionaryDonorRowsPage(
     donors: body.data.donors ?? [],
     hasMore: body.data.hasMore ?? false,
     nextOffset: body.data.nextOffset,
+    listMark: body.data.listMark,
   };
 }
 
@@ -288,7 +345,8 @@ export function useMissionaryDonorRows(
     initialPageParam: 0,
     getNextPageParam: (lastPage) => lastPage.nextOffset ?? undefined,
     enabled: Boolean(missionaryId),
-    staleTime: 30_000,
+    staleTime: MISSIONARY_DONOR_STALE_MS,
+    refetchOnWindowFocus: true,
     structuralSharing: false,
   });
 
@@ -302,12 +360,14 @@ export function useMissionaryDonorRows(
   const refetchInBackground = () =>
     client.infiniteQuery({ ...options, staleTime: 0 });
 
-  const kept = readKeptLoad(query);
-
-  const data = useMemo(
-    () => kept.data?.pages.flatMap((page) => page.donors) ?? [],
-    [kept.data],
-  );
+  const refetchIfStale = async () => {
+    if (
+      query.data &&
+      Date.now() - query.dataUpdatedAt >= MISSIONARY_DONOR_STALE_MS
+    ) {
+      await refetchInBackground();
+    }
+  };
 
   const roster = { queryKey, exact: true };
 
@@ -317,21 +377,74 @@ export function useMissionaryDonorRows(
       exact: roster.exact,
     });
 
-  const refreshing =
-    kept.data !== undefined && (query.isPaused || query.isFetching)
-      ? findRoster()
-      : undefined;
+  const kept = readKeptLoad(query);
+  const cachedRoster = kept.data ? findRoster() : undefined;
+
+  const isNextPage = cachedRoster !== undefined && readsNextPage(cachedRoster);
+
+  const wasInterrupted = useInterruptedRead(
+    cachedRoster,
+    query.isPaused && !isNextPage,
+  );
+
+  const isOutdated =
+    cachedRoster !== undefined && isRosterOutdated(cachedRoster);
+
+  const loadedPages = kept.data?.pages;
+  const pages = isOutdated ? undefined : loadedPages;
 
   useEffect(() => {
-    if (refreshing && query.isPaused) {
-      pausedRosterReads.set(refreshing, refreshing.state.dataUpdateCount);
+    if (query.isFetchNextPageError) {
+      nextPageFailures.add(query.error);
     }
-  }, [refreshing, query.isPaused]);
+  }, [query.isFetchNextPageError, query.error]);
 
-  const interrupted =
-    refreshing !== undefined &&
-    (query.isPaused ||
-      pausedRosterReads.get(refreshing) === refreshing.state.dataUpdateCount);
+  let { loadError } = kept;
+
+  if (isOutdated) {
+    const cannotConnect = wasInterrupted || query.error instanceof TypeError;
+    loadError =
+      (cannotConnect ? null : query.error) ?? new Error(CONNECTION_LOST);
+  }
+
+  const automaticRestarts = useRef(0);
+  const [leftChanged, setLeftChanged] = useState<typeof pages>();
+  const changed = changedBetweenPages(pages);
+  const listChanged = changed && leftChanged === pages;
+  const settling = changed && !listChanged && !query.error;
+
+  const checkRead = useEffectEvent((read: typeof pages) => {
+    const used = automaticRestarts.current;
+    automaticRestarts.current = 0;
+
+    if (!changedBetweenPages(read)) {
+      return;
+    }
+
+    if (used === AUTOMATIC_RESTARTS) {
+      setLeftChanged(read);
+
+      return;
+    }
+
+    automaticRestarts.current = used + 1;
+    refetchInBackground().catch(() => {
+      automaticRestarts.current = 0;
+    });
+  });
+
+  useEffect(() => checkRead(pages), [pages]);
+
+  const { data, leftOut } = useMemo(() => {
+    const sameMark: MissionaryDonorRow[] = [];
+    const otherMark: MissionaryDonorRow[] = [];
+
+    for (const { row, isFirstMark } of newestAnswers(pages).values()) {
+      (isFirstMark ? sameMark : otherMark).push(row);
+    }
+
+    return { data: sameMark, leftOut: otherMark };
+  }, [pages]);
 
   function setCachedUpdateRemoval(
     cached: RosterQuery,
@@ -362,6 +475,27 @@ export function useMissionaryDonorRows(
     });
   }
 
+  async function readAgainOrWait(cached: RosterQuery) {
+    let unsubscribe: (() => void) | undefined;
+
+    const waitsForConnection = new Promise<void>((resolve) => {
+      unsubscribe = client.getQueryCache().subscribe(() => {
+        if (cached.state.fetchStatus === "paused") {
+          resolve();
+        }
+      });
+    });
+
+    try {
+      await Promise.race([
+        client.invalidateQueries(roster),
+        waitsForConnection,
+      ]);
+    } finally {
+      unsubscribe?.();
+    }
+  }
+
   function beginUpdateRemoval(donorId: string, removed: boolean) {
     const cached = findRoster();
 
@@ -385,7 +519,7 @@ export function useMissionaryDonorRows(
     };
 
     if (previous?.removed === removed) {
-      previous.rowAtRetry = findDonor(cached, donorId);
+      previous.rowAtRetry = findDonor(cached, donorId)?.row;
     }
 
     accessChangesByRoster.set(cached, changes);
@@ -393,23 +527,27 @@ export function useMissionaryDonorRows(
     order.latestStarted = attempt;
     order.pending += 1;
 
-    return async (answer: { ok: boolean; status?: number }) => {
+    return async (answer: {
+      ok: boolean;
+      status?: number;
+    }): Promise<UpdateRemovalMessage> => {
       try {
         if (
           findRoster() !== cached ||
           attempt.sequence < order.latestConfirmed
         ) {
-          return false;
+          return "none";
         }
 
         const latest = attempt === order.latestStarted;
+        const notSaved = latest ? "unnamed" : "none";
 
         if (
           !answer.ok &&
           answer.status !== undefined &&
           isFinalAnswer(answer.status)
         ) {
-          return latest;
+          return notSaved;
         }
 
         runDetached(
@@ -421,7 +559,7 @@ export function useMissionaryDonorRows(
         if (!answer.ok) {
           runDetached(client.invalidateQueries(roster));
 
-          return latest;
+          return notSaved;
         }
 
         order.latestConfirmed = attempt.sequence;
@@ -429,26 +567,30 @@ export function useMissionaryDonorRows(
         if (
           latest ||
           (attempt.rowAtRetry &&
-            attempt.rowAtRetry === findDonor(cached, donorId))
+            attempt.rowAtRetry === findDonor(cached, donorId)?.row)
         ) {
           setCachedUpdateRemoval(cached, donorId, removed);
         }
 
-        await client.invalidateQueries(roster);
+        await readAgainOrWait(cached);
 
         if (attempt !== order.latestStarted || findRoster() !== cached) {
-          return false;
+          return "none";
+        }
+
+        if (cached.state.data && isRosterOutdated(cached)) {
+          return "unnamed";
         }
 
         const current = findDonor(cached, donorId);
 
-        return (
-          current !== undefined &&
-          !current.is_anonymous &&
-          (current.updates_removed === null ||
-            current.updates_removed === undefined ||
-            current.updates_removed === removed)
-        );
+        if (!current || (current.row.updates_removed ?? removed) !== removed) {
+          return "none";
+        }
+
+        return current.isFirstMark && !current.row.is_anonymous
+          ? "named"
+          : "unnamed";
       } finally {
         order.pending -= 1;
 
@@ -459,24 +601,47 @@ export function useMissionaryDonorRows(
     };
   }
 
-  const { fetchNextPage, hasNextPage, isFetchingNextPage } = query;
+  const { fetchNextPage, hasNextPage, isFetchingNextPage, refetch } = query;
 
   const loadMore = useCallback(
     async (fetchOptions?: FetchNextPageOptions) => {
+      if (settling || isOutdated) {
+        return;
+      }
+
+      if (listChanged) {
+        await refetch(fetchOptions);
+
+        return;
+      }
+
       if (!hasNextPage || isFetchingNextPage) {
         return;
       }
 
       await fetchNextPage(fetchOptions);
     },
-    [fetchNextPage, hasNextPage, isFetchingNextPage],
+    [
+      fetchNextPage,
+      hasNextPage,
+      isFetchingNextPage,
+      isOutdated,
+      listChanged,
+      refetch,
+      settling,
+    ],
   );
 
   return {
     data,
-    pageCount: kept.data?.pages.length ?? 0,
-    hasMore: hasNextPage,
-    isLoadingMore: isFetchingNextPage,
+    leftOut,
+    pageCount: loadedPages?.length ?? 0,
+    isOutdated,
+    isSettled: !changed && !isOutdated,
+    hasMore: hasNextPage || changed,
+    isLoadingMore:
+      isFetchingNextPage || settling || (listChanged && query.isFetching),
+    listChanged,
     loadMore,
     beginUpdateRemoval,
     /**
@@ -485,19 +650,16 @@ export function useMissionaryDonorRows(
      * TanStack's `isLoading`, yet it has not answered.
      */
     isLoading: query.isLoading || (query.isPending && query.isPaused),
-    error: kept.loadError,
-    refreshError:
-      kept.refreshError ?? (interrupted ? query.failureReason : null),
-    isRefreshPaused: interrupted,
-    isLoadMoreError:
-      query.isFetchNextPageError ||
-      (interrupted &&
-        client.getQueryState(queryKey)?.fetchMeta?.fetchMore?.direction ===
-          "forward"),
+    error: loadError,
+    loadMoreFailed:
+      kept.data !== undefined &&
+      !isOutdated &&
+      (query.isError || (query.isPaused && isNextPage)),
     isFetching: query.isFetching,
     dataUpdatedAt: query.dataUpdatedAt,
-    refetch: query.refetch,
+    refetch,
     resetAfterRefusal,
     refetchInBackground,
+    refetchIfStale,
   };
 }
