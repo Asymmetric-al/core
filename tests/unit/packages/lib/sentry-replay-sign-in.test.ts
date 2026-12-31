@@ -857,3 +857,37 @@ describe.each(["session", "buffer"] as const)(
     });
   },
 );
+
+const CHECK_IN = "replay-proof-check-in-page";
+const CHECK_IN_ORGANIZATION = "7d0e2b96-1f43-4c5a-a8e7-3b6c9d2f5e10";
+
+describe.each(["session", "buffer"] as const)(
+  "missionary Replay records no private check-in, sampled for %s, with the real SDK (AL-2141)",
+  (mode) => {
+    it.each(["/check-in", `/${CHECK_IN_ORGANIZATION}/check-in`])(
+      "stops on a navigation into %s, and starts nothing in a document opened there",
+      async (address) => {
+        sampleAs(mode);
+        const client = await open("missionary", "/donors", PAGE);
+        await expectRecords(mode, PAGE);
+        const replay = sdk.replays.at(-1);
+        assert.isDefined(replay);
+        await navigate(client, address, CHECK_IN);
+        await errorOn(CHECK_IN);
+        expect(replay.getRecordingMode()).toBeUndefined();
+
+        await open("missionary", address, CHECK_IN);
+        await errorOn(CHECK_IN);
+        expect(sdk.replays.at(-1)?.getRecordingMode()).toBeUndefined();
+
+        const sent = sdk.sent.flatMap(([, entries]) =>
+          entries
+            .filter(([header]) => header.type.startsWith("replay_"))
+            .map(([, payload]) => payloadText(payload)),
+        );
+
+        expect(sent.join("\n")).not.toContain(CHECK_IN);
+      },
+    );
+  },
+);

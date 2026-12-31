@@ -8,6 +8,7 @@ import {
   Info,
   ListChecks,
   Newspaper,
+  NotebookPen,
   NotebookTabs,
   Settings,
   UserRoundPen,
@@ -94,9 +95,22 @@ const missionaryNavGroups: NavGroup[] = [
   },
 ];
 
-const resourcesNavGroup: NavGroup = {
-  label: "Help",
-  items: [{ title: "Resources", href: "/resources", icon: BookOpen }],
+export interface NavOffer {
+  resources?: boolean;
+  checkIn?: boolean;
+  support?: boolean;
+}
+
+const resourcesNavItem: NavItem = {
+  title: "Resources",
+  href: "/resources",
+  icon: BookOpen,
+};
+
+const checkInNavItem: NavItem = {
+  title: "Check-in",
+  href: "/check-in",
+  icon: NotebookPen,
 };
 
 const supportNavGroup: NavGroup = {
@@ -104,23 +118,23 @@ const supportNavGroup: NavGroup = {
   items: [{ title: "Support account", href: "/support", icon: NotebookTabs }],
 };
 
-export interface NavOffer {
-  resources?: boolean;
-  support?: boolean;
-}
-
 export function getNavGroups(
   role: UserRole,
-  { resources = false, support = false }: NavOffer = {},
+  { resources = false, checkIn = false, support = false }: NavOffer = {},
 ): NavGroup[] {
   if (role !== "missionary") {
     return [{ items: donorNavItems }];
   }
 
+  const help = [
+    ...(resources ? [resourcesNavItem] : []),
+    ...(checkIn ? [checkInNavItem] : []),
+  ];
+
   return [
     ...missionaryNavGroups,
     ...(support ? [supportNavGroup] : []),
-    ...(resources ? [resourcesNavGroup] : []),
+    ...(help.length > 0 ? [{ label: "Help", items: help }] : []),
   ];
 }
 

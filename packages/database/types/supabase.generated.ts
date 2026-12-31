@@ -21243,6 +21243,7 @@ export type Database = {
         };
         Returns: Json;
       };
+      check_ins_offered: { Args: { p_tenant_id: string }; Returns: boolean };
       check_posted_gifts_contract: {
         Args: { p_legal_entity_id: string | null };
         Returns: Json;
@@ -22575,6 +22576,10 @@ export type Database = {
           p_expected_version: number | null;
           p_tenant_id: string;
         };
+        Returns: number;
+      };
+      delete_expired_check_in_drafts: {
+        Args: Record<PropertyKey, never>;
         Returns: number;
       };
       delete_import_sweep_artifact: {
@@ -25787,6 +25792,7 @@ export type Database = {
         };
         Returns: Json;
       };
+      read_check_in_draft: { Args: { p_tenant_id: string }; Returns: Json };
       read_contribution_approval_policy: {
         Args: Record<PropertyKey, never>;
         Returns: Json;
@@ -27338,6 +27344,15 @@ export type Database = {
       };
       run_local_giving_reconciliation: {
         Args: { p_after?: string | null };
+        Returns: Json;
+      };
+      save_check_in_draft: {
+        Args: {
+          p_body: string | null;
+          p_expected_revision: string | null;
+          p_operation_id: string | null;
+          p_tenant_id: string;
+        };
         Returns: Json;
       };
       save_crm_tenant_table_default: {
