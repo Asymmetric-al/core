@@ -189,6 +189,7 @@ const NAMED_ROW = new Map<string, string | null>(
     "resolve_donor_account_name.label": "private.donor_account_names:label",
     "resume_recurring_gift.group": "paused gift",
     "sealed_care_case_log.before_id": "private.sealed_care_log",
+    "save_expense_program.reviewer_id": "colleague membership",
     "search_support_tickets.after_id": "first ticket",
     "search_support_tickets.queue_id": null,
     "set_assignment_legal_entity.membership_id": "colleague membership",
@@ -444,6 +445,8 @@ const NEW_ROW_ID = new Map(
     "request_gift_refund.command":
       "private.posted_refund_reservations:command_id",
     "save_check_in_draft.operation_id": "private.check_in_drafts:operation_id",
+    "save_expense_program.command_id":
+      "private.expense_program_versions:command_id",
     "save_field_support_person.command_id":
       "private.field_support_participants:command_id",
     "save_workspace_guide_draft.command_id":
@@ -603,6 +606,7 @@ const VALUES_AT_THE_CALL = new Map<string, () => Json>(
     "missionary_supporter_summary.month": today,
     "pause_recurring_gift.starts_on": today,
     "resume_recurring_gift.ends_on": today,
+    "save_expense_program.starts_on": firstOfNextMonth,
     "skip_recurring_gift.date": firstOfNextMonth,
   }),
 );
@@ -870,6 +874,10 @@ const VALUES = new Map<string, Json>(
     "reverse_import.action": "reverse",
     "review_profile_revision.decision": "approve",
     "save_contribution_approval_policy.mode": "separation_of_duties",
+    "save_expense_program.expected_currency": "usd",
+    "save_expense_program.expected_time_zone": "UTC",
+    "save_expense_program.expected_version": 1,
+    "save_expense_program.state": "on",
     "save_ministry_update.visibility": "public",
     "save_workspace_resource_draft.expected_revision": 4,
     "save_mission_control_automation_rule.enabled": false,

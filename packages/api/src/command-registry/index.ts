@@ -16,7 +16,12 @@ export const COMMAND_REGISTRY: readonly Entry[] = Object.freeze([
   ACCOUNTING_MONTH_CHANGE,
 ]);
 
-export function publishedSchemas({ input, answer, serverFills }: Entry) {
+export function publishedSchemas({
+  input,
+  answer,
+  serverFills,
+  agents,
+}: Entry) {
   const filled: Record<string, true> = Object.fromEntries(
     serverFills.map((field) => [field, true]),
   );
@@ -26,6 +31,9 @@ export function publishedSchemas({ input, answer, serverFills }: Entry) {
       target: "draft-2020-12",
       io: "input",
     }),
-    answer: z.toJSONSchema(answer, { target: "draft-2020-12", io: "output" }),
+    answer: z.toJSONSchema(agents.open ? agents.answer : answer, {
+      target: "draft-2020-12",
+      io: "output",
+    }),
   };
 }

@@ -47,6 +47,7 @@ import {
   stopAgent,
   stopAllAgents,
 } from "./agents-api";
+import { ProgramAddress } from "./program-address";
 import { useAgentDates } from "./use-agent-dates";
 
 const MOST_LIVE_AGENTS = 50;
@@ -252,7 +253,7 @@ function AgentsScreen() {
     );
   }
 
-  const { canConnect, rightsToGive } = first;
+  const { canConnect, programAddress, rightsToGive } = first;
   const agents = pages.flatMap((page) => page.agents);
   const working = agents.filter(({ isActive }) => isActive);
   const stopped = agents.filter(({ isActive }) => !isActive);
@@ -309,7 +310,9 @@ function AgentsScreen() {
           onAction={() => runDetached(query.refetch())}
         />
       ) : null}
-      {canConnect ? null : (
+      {programAddress ? (
+        <ProgramAddress program={programAddress} />
+      ) : (
         <Alert role="note">
           <AlertTitle>Connecting programs is switched off</AlertTitle>
           <AlertDescription>

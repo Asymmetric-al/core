@@ -109,6 +109,11 @@ const NEW_CAPABILITIES = {
   "field_accounts.manage_assignments": (s) =>
     s.staffRole === "finance" || s.isTenantAdmin,
   "field_accounts.manage_people": (s) => s.staffRole === "finance",
+  "expenses.activate_program": (s) => s.staffRole === "finance",
+  "expenses.assign_reviewer": (s) => s.staffRole === "finance",
+  "expenses.cancel_program": (s) => s.staffRole === "finance",
+  "expenses.manage_program": (s) => s.staffRole === "finance",
+  "expenses.review": (s) => s.staffRole === "finance",
   "field_accounts.view_own": (s) => s.role === "missionary",
 } satisfies Record<
   string,

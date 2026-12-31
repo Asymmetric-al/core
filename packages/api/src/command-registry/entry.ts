@@ -6,9 +6,11 @@ interface PeopleOnly {
   readonly because: string;
 }
 
-interface OpenToAgents {
+interface OpenToAgents<Shown extends z.ZodType> {
   readonly open: true;
   readonly tier: 1;
+  readonly answer: Shown;
+  readonly leftOut: string | null;
 }
 
 interface Described<Input extends z.ZodObject, Answer extends z.ZodType> {
@@ -29,14 +31,15 @@ interface Read<
   Answer extends z.ZodType,
 > extends Described<Input, Answer> {
   readonly kind: "read";
-  readonly agents: PeopleOnly | OpenToAgents;
+  readonly agents: PeopleOnly | OpenToAgents<z.ZodType>;
 }
 
 export interface OpenRead<
   Input extends z.ZodObject = z.ZodObject,
   Answer extends z.ZodType = z.ZodType,
+  Shown extends z.ZodType = z.ZodType,
 > extends Read<Input, Answer> {
-  readonly agents: OpenToAgents;
+  readonly agents: OpenToAgents<Shown>;
 }
 
 interface Command<
@@ -54,10 +57,15 @@ export type Entry<
 
 export type AnswerOf<Named extends Entry> = z.infer<Named["answer"]>;
 
+export type ShownToAgents<Named extends OpenRead> = z.infer<
+  Named["agents"]["answer"]
+>;
+
 export function defineEntry<
   Input extends z.ZodObject,
   Answer extends z.ZodType,
->(entry: OpenRead<Input, Answer>): OpenRead<Input, Answer>;
+  Shown extends z.ZodType,
+>(entry: OpenRead<Input, Answer, Shown>): OpenRead<Input, Answer, Shown>;
 export function defineEntry<
   Input extends z.ZodObject,
   Answer extends z.ZodType,

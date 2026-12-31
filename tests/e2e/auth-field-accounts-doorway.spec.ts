@@ -29,8 +29,10 @@ const UNCHANGED =
   "Responsibilities and notification preferences stay the same.";
 
 const SUPPORT_SOURCES = `${API}/support-sources`;
+const EXPENSE_PROGRAM = `${API}/expense-program`;
 
 const TABLES = [
+  "expense_program_versions",
   "field_support_participant_ends",
   "field_support_participants",
   "field_support_sources",
@@ -214,6 +216,62 @@ async function warmUpSignedIn(
   }
 }
 
+async function tabTo(page: Page, target: Locator) {
+  for (let step = 0; step < 60; step += 1) {
+    if (await target.evaluate((node) => node === document.activeElement)) {
+      return;
+    }
+
+    await page.keyboard.press("Tab");
+  }
+
+  await expect(target).toBeFocused();
+}
+
+async function missionaryView(page: Page, address: string) {
+  const [answer, route] = await Promise.all(
+    [`/${DEMO}/${address}`, `/api/missionary/${address}`].map(async (path) => {
+      const response = await page.request.get(`${missionaryURL}${path}`, {
+        maxRedirects: 0,
+      });
+
+      return { status: response.status(), body: await response.text() };
+    }),
+  );
+
+  await page.goto(`/${DEMO}/${address}`);
+  await expect(
+    page.getByRole("heading", { name: "Page not found" }),
+  ).toBeVisible();
+
+  const title = await page.title();
+  const content = await page.getByRole("main").textContent();
+
+  await page.goto(`/${DEMO}`);
+  await expect(
+    page.getByRole("link", { name: "Partners", exact: true }),
+  ).toBeVisible();
+
+  return {
+    status: answer?.status,
+    trace: /expenses?[ _-]?(?:program|claim)|reviewer/iu.test(
+      answer?.body ?? "",
+    ),
+    route: {
+      ...route,
+      body: route?.body
+        .replaceAll(address, "address")
+        .replaceAll(/__next_r=\\?"[\w-]+\\?"/gu, "__next_r"),
+    },
+    title,
+    content,
+    menu: await page
+      .getByRole("navigation")
+      .getByRole("link")
+      .allTextContents(),
+  };
+}
+
 async function openMissionary(browser: Browser, person: Person | null) {
   const context = await browser.newContext({
     baseURL: missionaryURL,
@@ -266,7 +324,7 @@ async function expectFitsAndAccessible(page: Page, scope = "main") {
   expect(violations).toEqual([]);
 }
 
-test.describe("AL-1134, AL-1136, AL-1137 and AL-1144: the Field Accounts doorway in Mission Control", () => {
+test.describe("AL-1134, AL-1136, AL-1137, AL-1144 and AL-1184: the Field Accounts doorway in Mission Control", () => {
   test.describe.configure({ mode: "serial" });
 
   test.beforeAll(async ({ browser }) => {
@@ -304,6 +362,7 @@ test.describe("AL-1134, AL-1136, AL-1137 and AL-1144: the Field Accounts doorway
       SUPPORT_ASSIGNMENTS,
       PEOPLE,
       SUPPORT_SOURCES,
+      EXPENSE_PROGRAM,
     ]);
     await warmUpRoutes(missionaryURL, [
       "/login",
@@ -314,6 +373,8 @@ test.describe("AL-1134, AL-1136, AL-1137 and AL-1144: the Field Accounts doorway
     await warmUpSignedIn(browser, baseURL, finance, [
       `/${DEMO}/field-accounts`,
       `/${DEMO}/contributions`,
+      `/${DEMO}/settings`,
+      `/${DEMO}/settings/expenses`,
     ]);
     await warmUpSignedIn(browser, missionaryURL, missionary, [
       `/${DEMO}/support`,
@@ -839,6 +900,77 @@ test.describe("AL-1134, AL-1136, AL-1137 and AL-1144: the Field Accounts doorway
     );
   });
 
+  test("finance staff turn expenses on and off by keyboard alone at 320 pixels, and a missionary sees no trace", async ({
+    browser,
+    page,
+  }) => {
+    test.setTimeout(900_000);
+    const own = await openMissionary(browser, missionary);
+    const before = await missionaryView(own, "expenses");
+    expect(before.trace).toBe(false);
+    expect(before.menu).toContain("Partners");
+    expect(before.menu.join(" ")).not.toMatch(/expense/iu);
+    await expect(missionaryView(own, "nothing-here")).resolves.toEqual(before);
+
+    await page.setViewportSize({ width: 320, height: 900 });
+    await signInPerson(page, finance);
+    await page.goto(`/${DEMO}/settings`);
+    const main = page.getByRole("main");
+    await tabTo(page, main.getByRole("link", { name: /^Expenses/u }));
+    await page.keyboard.press("Enter");
+    await expect(
+      main.getByRole("heading", { level: 1, name: "Expenses" }),
+    ).toBeVisible();
+    await expect(main.getByText("Off.", { exact: true })).toBeVisible();
+    await expectFitsAndAccessible(page);
+    await capture(page, "expenses-off-320");
+
+    const turnOn = main.getByRole("button", { name: "Turn on" });
+    await tabTo(page, turnOn);
+    await page.keyboard.press("Enter");
+    const missing = main.getByRole("link", { name: "Choose who reviews." });
+    await expect(missing).toBeVisible();
+    await expectFitsAndAccessible(page);
+    await capture(page, "expenses-missing-320");
+    await page.keyboard.press("Tab");
+    await expect(missing).toBeFocused();
+    await page.keyboard.press("Enter");
+    const reviewer = main.getByRole("combobox", { name: "Reviewer" });
+    await expect(reviewer).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(page.getByRole("listbox")).toBeVisible();
+    await page.keyboard.press("Home");
+    await page.keyboard.press("Enter");
+    await expect(reviewer).not.toContainText("Choose a person");
+    await tabTo(page, turnOn);
+    await page.keyboard.press("Enter");
+    await expect(
+      main.getByRole("status").filter({ hasText: "Saved" }),
+    ).toBeFocused();
+    await expect(main.getByText(/^These settings began on/u)).toBeVisible();
+
+    for (const width of [320, 1280]) {
+      await page.setViewportSize({ width, height: 900 });
+      await expectFitsAndAccessible(page);
+      await capture(page, `expenses-on-${width}`);
+    }
+
+    await expect(missionaryView(own, "expenses")).resolves.toEqual(before);
+    await own.context().close();
+
+    await page.setViewportSize({ width: 320, height: 900 });
+    await tabTo(page, main.getByRole("button", { name: "Turn off" }));
+    await page.keyboard.press("Enter");
+    const question = page.getByRole("alertdialog");
+    await expect(question).toBeVisible();
+    await tabTo(page, question.getByRole("button", { name: "Turn off" }));
+    await page.keyboard.press("Enter");
+    await expect(main.getByText("Off.", { exact: true })).toBeVisible();
+    await expect(
+      main.getByRole("status").filter({ hasText: "Saved" }),
+    ).toBeFocused();
+  });
+
   test("a missionary without access gets no menu entry, and the page answers not found", async ({
     browser,
   }) => {
@@ -889,9 +1021,22 @@ test.describe("AL-1134, AL-1136, AL-1137 and AL-1144: the Field Accounts doorway
     await page.goto(`/${DEMO}/field-accounts`);
     await expect(page.getByText("No access to Field Accounts")).toBeVisible();
     await expect(page.getByText(NOT_STARTED)).toHaveCount(0);
+    await page.goto(`/${DEMO}/settings/expenses`);
+    await expect(
+      page.getByRole("heading", { name: "Page not found" }),
+    ).toBeVisible();
+    await expect(page.getByText(/support assignment|reviewer/iu)).toHaveCount(
+      0,
+    );
     expect(asked).toEqual([]);
 
-    for (const route of [API, SUPPORT_ASSIGNMENTS, PEOPLE, SUPPORT_SOURCES]) {
+    for (const route of [
+      API,
+      SUPPORT_ASSIGNMENTS,
+      PEOPLE,
+      SUPPORT_SOURCES,
+      EXPENSE_PROGRAM,
+    ]) {
       expect(
         await page.evaluate(async (url) => (await fetch(url)).status, route),
       ).toBe(403);

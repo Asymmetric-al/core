@@ -386,4 +386,13 @@ describe("#2565 an open form for a remembered mapping", () => {
     expect(isOpen()).toBeNull();
     expect(alertText()).toBe("");
   });
+
+  it("returns focus to the Delete button when Cancel is pressed on a wide screen", async () => {
+    await press(DELETE);
+    await press("Cancel");
+    expect(isOpen()).toBeNull();
+    expect(document.activeElement).toBe(
+      screen.getByRole("button", { name: DELETE }),
+    );
+  });
 });

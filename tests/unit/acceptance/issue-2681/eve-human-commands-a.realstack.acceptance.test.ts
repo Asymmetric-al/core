@@ -51,7 +51,14 @@ const LATER_FINANCE = new Set([
   "field_accounts.view_assignments",
 ]);
 
-const LATER_FINANCE_ALONE = new Set(["field_accounts.manage_people"]);
+const LATER_FINANCE_ALONE = new Set([
+  "expenses.activate_program",
+  "expenses.assign_reviewer",
+  "expenses.cancel_program",
+  "expenses.manage_program",
+  "expenses.review",
+  "field_accounts.manage_people",
+]);
 
 const LATER_MISSIONARY = new Set(["field_accounts.view_own"]);
 

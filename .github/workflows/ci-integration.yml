@@ -1052,7 +1052,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        shard: [1, 2, 3, 4, 5, 6]
     services:
       postgres:
         image: ghcr.io/asymmetric-al/core-ci-postgres:17.11-alpine@sha256:b0f9560a2de083e2cc7382e75f808c7381a32852a7ec49117deedb300e552b24
@@ -1108,10 +1108,9 @@ jobs:
         id: admin-ready
         run: bash scripts/github/e2e-dev-server.sh admin wait 3030
       # With the test permission module (AL-2556): the doubles are bound only on a
-      # dev server. A hosted runner took up to 6 minutes for the shell and the
-      # list of imports and up to 14 for 27 people imports on 30 December 2026,
-      # so the tests are split over the runners. Every test may be the first on
-      # its server.
+      # dev server. The 145 tests took 46 minutes on hosted runners on
+      # 31 December 2026, 37 of them for the people imports, so the tests are
+      # split over the runners. Every test may be the first on its server.
       - name: Data Tools (admin app)
         if: ${{ !cancelled() && steps.admin-ready.outcome == 'success' }}
         timeout-minutes: 20

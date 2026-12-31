@@ -1115,6 +1115,8 @@ const SERVES_NO_WORKER_NAME = {
   "tenant_guard.read_accounting_report_lines(uuid,uuid,date,uuid,bigint,date,date,text[],uuid,uuid,text,text,uuid,integer)":
     "entry lines, accounts and the names of funds that have no worker (funds_missionary_kind_check); a worker's fund comes back without its name (AL-3702)",
   "tenant_guard.read_accounting_report_gaps(uuid,uuid,date)": "counts",
+  "tenant_guard.agent_can_view_accounting(uuid,bytea,text)":
+    "one word: allowed, or why not",
   "tenant_guard.agent_read_accounting_report(uuid,bytea,text,date,date)":
     "for an agent, what read_accounting_report answers its owner: no name of a fund that has a worker (agent-reads.realstack.acceptance.test.ts)",
   "tenant_guard.agent_read_accounting_report_gaps(uuid,bytea,text,date)":
@@ -1138,6 +1140,10 @@ const SERVES_NO_WORKER_NAME = {
     "ids and a currency, never the name it was given",
   "tenant_guard.set_field_support_source(uuid,uuid,uuid,jsonb,uuid,uuid)":
     "ids and a number",
+  "tenant_guard.read_expense_program(uuid,uuid)":
+    "legal entities' names and the login names of the finance staff who can review expenses; one who is also a protected worker shows by public alias, which issue-1184/expense-program-rights.realstack covers",
+  "tenant_guard.save_expense_program(uuid,uuid,bigint,text,date,uuid,text,text,uuid,uuid)":
+    "a state, a number and a day",
   "tenant_guard.read_accounting_donor_terms(uuid,uuid)":
     "organization funds' names and words, and the login name of the staff member who decided; it leaves out the name, words and reason of a missionary's fund, which issue-3702/donor-terms.realstack covers",
   "tenant_guard.read_accounting_policy(uuid,uuid,text,integer,jsonb)":

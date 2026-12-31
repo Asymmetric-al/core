@@ -137,6 +137,7 @@ export function MappingRows({
     <DataTableResponsive
       columns={mappings.some((entry) => entry.edit) ? editable : columns}
       data={mappings}
+      getRowId={(entry, index) => entry.edit?.mappingId ?? String(index)}
       label={DATA_TOOLS_WORDS.rememberedMappings}
       rowCount={total}
       state={{ pagination: { pageIndex: page - 1, pageSize } }}

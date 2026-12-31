@@ -31,7 +31,8 @@ import {
   parseE2EAuthCookieValue,
 } from "./e2e-auth";
 import type { E2EAuthSession } from "./e2e-auth";
-import { frontNotFound } from "./front";
+import { AGENT_ENDPOINT_PATH } from "./agent-paths";
+import { frontNotFound, withoutCookies } from "./front";
 import {
   admitApiMutation,
   admitPolicyReport,
@@ -283,6 +284,24 @@ export async function anonymousPassThrough(
       ),
     },
   });
+}
+
+export function agentPassThrough(request: NextRequest): NextResponse {
+  const { pathname } = request.nextUrl;
+
+  const headers = forwardedRequestHeaders(
+    withoutCookies(request),
+    pathname,
+    null,
+    false,
+    {},
+  );
+
+  if (pathname !== AGENT_ENDPOINT_PATH) {
+    headers.delete("authorization");
+  }
+
+  return NextResponse.next({ request: { headers } });
 }
 
 export function appUrl(request: NextRequest, path: string): URL {

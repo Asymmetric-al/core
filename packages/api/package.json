@@ -5,6 +5,9 @@
   "type": "module",
   "exports": {
     "./agent-access": "./src/agent-access/index.ts",
+    "./agent-access/connections-open": "./src/agent-access/connections-open.ts",
+    "./agent-endpoint/mcp": "./src/agent-endpoint/mcp.ts",
+    "./agent-endpoint/metadata": "./src/agent-endpoint/metadata.ts",
     "./admin/agents/allow-connection": "./src/admin/agents/allow-connection.ts",
     "./admin/agents/answers": "./src/admin/agents/answers.ts",
     "./admin/agents/connections": "./src/admin/agents/connections.ts",
@@ -199,6 +202,8 @@
     "./admin/accounting/terms-answer": "./src/admin/accounting/terms-answer.ts",
     "./field-accounts": "./src/field-accounts/index.ts",
     "./field-accounts/answer": "./src/field-accounts/answer.ts",
+    "./field-accounts/expenses/program": "./src/field-accounts/expenses/program.ts",
+    "./field-accounts/expenses/program-answer": "./src/field-accounts/expenses/program-answer.ts",
     "./field-accounts/own-accounts": "./src/field-accounts/own-accounts.ts",
     "./field-accounts/own-answer": "./src/field-accounts/own-answer.ts",
     "./field-accounts/people": "./src/field-accounts/people.ts",

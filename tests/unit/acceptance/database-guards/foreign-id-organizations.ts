@@ -429,6 +429,28 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
       operation_days: CHECK_IN_DAYS,
       kept_until: minutesFromNow(CHECK_IN_DAYS * 24 * 60),
     }),
+    "private.expense_program_versions": ({ rows, finance }) => ({
+      version: 1,
+      state: "on",
+      starts_on: "2026-01-01",
+      time_zone: "UTC",
+      currency: rows.get("private.field_account_default_currencies")?.currency,
+      currency_version: rows.get("private.field_account_default_currencies")
+        ?.version,
+      rules: JSON.stringify({
+        rules_version: 1,
+        required: [
+          "business_purpose",
+          "merchant",
+          "incurred_on",
+          "amount",
+          "currency",
+          "paid_by_claimant",
+        ],
+      }),
+      reviewer_assignment_id: finance.assignment,
+      recorded_by_assignment_id: finance.assignment,
+    }),
     "private.field_support_sources": ({ rows }) => ({
       target_kind: "fund",
       fund_id: rows.get("closed fund")?.id,

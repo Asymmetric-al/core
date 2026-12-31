@@ -14,4 +14,4 @@
 | `tenant_guard.record_data_import_value(uuid, uuid, uuid, integer, integer, integer, text)`                 | DEFINER  | `tenant_guard` (owner), `authenticated` |
 | `tenant_guard.stage_import_plan_rows(uuid, uuid, bigint, integer, jsonb)`                                  | DEFINER  | `tenant_guard` (owner), `service_role`  |
 
-Migration `20270357366747_al2565_value_choices.sql` grants Prepare holders a save against one checked cell. Only the delegated server read can return source words for a page of options, with paged pages of other spellings that count as the same value. Helpers run as the caller under tenant isolation. The rollback refuses to remove a recorded decision.
+Migration `20270357366747_al2565_value_choices.sql` grants Prepare holders a save against one checked cell. Only the delegated server read can return source words for a page of options, with paged lists of other spellings that count as the same value. Helpers run as the caller under tenant isolation. The rollback refuses to remove a recorded decision.

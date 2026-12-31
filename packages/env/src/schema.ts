@@ -178,6 +178,7 @@ export const env = createEnv({
     RECEIPT_FILE_RENDERING_ENABLED: optionalBoolean,
     SETTLEMENT_EVIDENCE_ENABLED: optionalBoolean,
     AGENT_CONNECTIONS_ENABLED: optionalBoolean,
+    AGENT_CONNECTIONS_ISSUER: z.string().optional(),
     UNSCANNED_FILE_UPLOADS_ENABLED: optionalBoolean,
     CRM_DUPLICATE_SCAN_ENABLED: optionalBoolean,
     // Required in protected deployments: a keyless deploy would store and
@@ -407,6 +408,7 @@ export const env = createEnv({
     RECEIPT_FILE_RENDERING_ENABLED: process.env.RECEIPT_FILE_RENDERING_ENABLED,
     SETTLEMENT_EVIDENCE_ENABLED: process.env.SETTLEMENT_EVIDENCE_ENABLED,
     AGENT_CONNECTIONS_ENABLED: process.env.AGENT_CONNECTIONS_ENABLED,
+    AGENT_CONNECTIONS_ISSUER: process.env.AGENT_CONNECTIONS_ISSUER,
     UNSCANNED_FILE_UPLOADS_ENABLED: process.env.UNSCANNED_FILE_UPLOADS_ENABLED,
     CRM_DUPLICATE_SCAN_ENABLED: process.env.CRM_DUPLICATE_SCAN_ENABLED,
     DOCRAPTOR_API_KEY: process.env.DOCRAPTOR_API_KEY,

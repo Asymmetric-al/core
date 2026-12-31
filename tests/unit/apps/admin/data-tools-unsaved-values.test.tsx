@@ -861,15 +861,26 @@ describe("#2565 the list of values", () => {
     );
     expect(screen.queryByText("“-15”")).toBeNull();
 
+    const toggle = screen.getByRole("button", { name: "Show 1 more for 1.5" });
+    toggle.focus();
     await press("Show 1 more for 1.5");
     expect(describedBy(box("1.5"))).toBe(
       "Also written as “15”, “.15”, “1-5”, “(15)”, “1_5”, and “-15”",
     );
     expect(screen.getByText("“-15”")).not.toBeNull();
+    expect(document.activeElement).toBe(
+      screen.getByRole("button", { name: "Show fewer for 1.5" }),
+    );
+
+    await match("1.5", "Monthly");
+    expect(screen.getByText("“-15”")).not.toBeNull();
 
     await press("Show fewer for 1.5");
     expect(describedBy(box("1.5"))).toBe(
       "Also written as “15”, “.15”, “1-5”, “(15)”, and “1_5”",
+    );
+    expect(document.activeElement).toBe(
+      screen.getByRole("button", { name: "Show 1 more for 1.5" }),
     );
   });
 
@@ -902,14 +913,22 @@ describe("#2565 the list of values", () => {
     await open(TO_MATCH);
 
     expect(screen.queryByText("“15”")).toBeNull();
-    await press("Show 96 more for 1.5");
+    await press("Show 95 more for 1.5");
     expect(describedBy(box("1.5"))).toContain("and 1 more");
     expect(screen.queryByText("“15”")).toBeNull();
 
+    const loadButton = screen.getByRole("button", {
+      name: "Show 1 more for 1.5",
+    });
+
+    loadButton.focus();
     await press("Show 1 more for 1.5");
     expect(describedBy(box("1.5"))).toContain("“15”");
     expect(describedBy(box("1.5"))).not.toContain("and 1 more");
     expect(screen.getByText("“15”")).not.toBeNull();
+    expect(document.activeElement).toBe(
+      screen.getByRole("button", { name: "Show fewer for 1.5" }),
+    );
 
     await press("Show fewer for 1.5");
     expect(screen.queryByText("“15”")).toBeNull();

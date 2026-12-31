@@ -1015,6 +1015,8 @@ export const ownApiWorkspaces = {
   excluded: {
     "packages/api":
       "The server side of the own API: route handlers and the reads behind them. Its /api strings are addresses it hands to pages (a receipt, a batch's next step), never calls; its only client file is a test fixture.",
+    "packages/cli":
+      "The asym program, on a person's own computer; it calls an organization's agent endpoint by its full address, never an app's own API.",
     "packages/config":
       "Configuration values shared by the apps; it makes no request.",
     "packages/email":

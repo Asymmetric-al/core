@@ -44,6 +44,8 @@ import {
 } from "./agent-proof-harness";
 import {
   ADMITTED,
+  ALLOWED,
+  CAN,
   GAPS,
   REPORT,
   TAKE,
@@ -69,6 +71,7 @@ import {
 } from "./nhi-harness";
 
 const NEW_FUNCTIONS = [
+  "public.agent_can_view_accounting(bytea,text)",
   "public.take_agent_request(bytea,text)",
   "public.agent_read_accounting_report(bytea,text,date,date)",
   "public.agent_read_accounting_report_gaps(bytea,text,date)",
@@ -206,12 +209,18 @@ describe.skipIf(!ADMIN_URL)(
       { digest = connected.digest, address = website.host } = {},
     ) => asServer(db, GAPS, [digest, address, last]);
 
-    const everyRead = async (world: AgentWithBooks, asked = {}) => [
+    const proof = (
+      { website, connected }: Pick<AgentWithBooks, "website" | "connected">,
+      { digest = connected.digest, address = website.host } = {},
+    ) => asServer(db, CAN, [digest, address]);
+
+    const everyCall = async (world: AgentWithBooks, asked = {}) => [
       answerOf(await report(world, [null, null], asked)),
       answerOf(await gaps(world, LAST_MONTH, asked)),
+      answerOf(await proof(world, asked)),
     ];
 
-    const both = (answer: unknown) => [answer, answer];
+    const every = (answer: unknown) => [answer, answer, answer];
 
     it("gives the agent what its owner reads, whatever the order of the figures", async () => {
       await inTx(db, async () => {
@@ -258,18 +267,19 @@ describe.skipIf(!ADMIN_URL)(
     }, 60_000);
 
     it.each(PAPER)(
-      "refuses both when %s: %s, with the cause %s in the audit",
+      "refuses both reads and the proof when %s: %s, with the cause %s in the audit",
       async (_name, reason, cause, change) => {
         await inTx(db, async () => {
           const world = await agentWithBooks(db);
           await role(db, null);
           await change(db, world);
-          await expect(everyRead(world)).resolves.toEqual(
-            both(refusedFor(reason)),
+          await expect(everyCall(world)).resolves.toEqual(
+            every(refusedFor(reason)),
           );
           await expect(
             auditOf(db, world.tenant, "agent_request_refused"),
           ).resolves.toMatchObject([
+            { details: { cause, right: "accounting.view" } },
             { details: { cause, right: "accounting.view" } },
             { details: { cause, right: "accounting.view" } },
           ]);
@@ -278,24 +288,24 @@ describe.skipIf(!ADMIN_URL)(
       60_000,
     );
 
-    it("refuses both at another address, and for a token nobody has, which leaves no trace", async () => {
+    it("refuses all three at another address, and for a token nobody has, which leaves no trace", async () => {
       await inTx(db, async () => {
         const world = await agentWithBooks(db);
         await expect(
-          everyRead(world, { address: "b.example" }),
-        ).resolves.toEqual(both(refusedFor("credential")));
+          everyCall(world, { address: "b.example" }),
+        ).resolves.toEqual(every(refusedFor("credential")));
         await expect(
           auditOf(db, world.tenant, "agent_request_refused"),
-        ).resolves.toHaveLength(2);
-        await expect(everyRead(world, { digest: UNKNOWN })).resolves.toEqual(
-          both(refusedFor("credential")),
+        ).resolves.toHaveLength(3);
+        await expect(everyCall(world, { digest: UNKNOWN })).resolves.toEqual(
+          every(refusedFor("credential")),
         );
-        await expect(everyRead(world, { digest: null })).resolves.toEqual(
-          both(refusedFor("credential")),
+        await expect(everyCall(world, { digest: null })).resolves.toEqual(
+          every(refusedFor("credential")),
         );
         await expect(
           auditOf(db, world.tenant, "agent_request_refused"),
-        ).resolves.toHaveLength(2);
+        ).resolves.toHaveLength(3);
         await expect(countsOf(db, world.agent.id)).resolves.toEqual([]);
       });
     }, 60_000);
@@ -311,25 +321,28 @@ describe.skipIf(!ADMIN_URL)(
           connected: await connect(db, world, { legal_entity_id: south }),
         };
 
-        await expect(everyRead(world)).resolves.toMatchObject([
+        await expect(everyCall(world)).resolves.toMatchObject([
           { outcome: "found", legal_entity_id: world.north },
           { outcome: "found" },
+          ALLOWED,
         ]);
-        await expect(everyRead(elsewhere)).resolves.toEqual(
-          both({ outcome: "multi_entity_not_ready" }),
-        );
+        await expect(everyCall(elsewhere)).resolves.toEqual([
+          { outcome: "multi_entity_not_ready" },
+          { outcome: "multi_entity_not_ready" },
+          ALLOWED,
+        ]);
         await role(db, null);
         await db.query(
           "UPDATE authz.assignment_legal_entity_grants SET withdrawn_at = clock_timestamp(), withdrawn_by = $3 WHERE assignment_id = $1 AND legal_entity_id = $2",
           [world.anna.assignment, world.north, world.ben.user],
         );
-        await expect(everyRead(world)).resolves.toEqual(
-          both(refusedFor("right")),
+        await expect(everyCall(world)).resolves.toEqual(
+          every(refusedFor("right")),
         );
         const refusal = { details: { reason: "right", cause: "entity" } };
         await expect(
           auditOf(db, world.tenant, "agent_request_refused"),
-        ).resolves.toMatchObject([refusal, refusal]);
+        ).resolves.toMatchObject([refusal, refusal, refusal]);
         await expect(annasReport(db, world, [null, null])).resolves.toEqual({
           outcome: "not_found",
         });
@@ -346,7 +359,7 @@ describe.skipIf(!ADMIN_URL)(
           "UPDATE public.funds SET name = 'Support of Sam Ortiz', fund_kind = 'missionary', missionary_id = $2 WHERE id = $1",
           [relief, missionary],
         );
-        const said = JSON.stringify(await everyRead(world));
+        const said = JSON.stringify(await everyCall(world));
         expect(said).toContain(relief);
         expect(said).not.toContain("Ortiz");
       });
@@ -379,6 +392,7 @@ describe.skipIf(!ADMIN_URL)(
           [TAKE, [connected.digest, world.website.host]],
           [REPORT, [connected.digest, world.website.host, null, null]],
           [GAPS, [connected.digest, world.website.host, LAST_MONTH]],
+          [CAN, [connected.digest, world.website.host]],
         ] as const;
 
         const denied = { ok: false, code: "42501" };
@@ -631,6 +645,7 @@ describe.skipIf(!ADMIN_URL)(
       for (const [text, values] of [
         [REPORT, [connected.digest, website.host, null, null]],
         [GAPS, [connected.digest, website.host, LAST_MONTH]],
+        [CAN, [connected.digest, website.host]],
       ] as const) {
         const started = performance.now();
         await server.query("BEGIN");

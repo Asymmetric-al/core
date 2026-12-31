@@ -20383,6 +20383,10 @@ export type Database = {
         Args: { p_user_id: string | null };
         Returns: number;
       };
+      agent_can_view_accounting: {
+        Args: { p_access_digest: string | null; p_address: string | null };
+        Returns: Json;
+      };
       agent_read_accounting_report: {
         Args: {
           p_access_digest: string | null;
@@ -26020,6 +26024,10 @@ export type Database = {
         Args: { p_tenant_id: string };
         Returns: Json;
       };
+      read_expense_program: {
+        Args: { p_legal_entity_id: string | null; p_tenant_id: string };
+        Returns: Json;
+      };
       read_field_accounts_doorway: {
         Args: { p_legal_entity_id: string | null; p_tenant_id: string };
         Returns: Json;
@@ -27521,6 +27529,21 @@ export type Database = {
           isOneToOne: true;
           isSetofReturn: false;
         };
+      };
+      save_expense_program: {
+        Args: {
+          p_command_id: string | null;
+          p_correlation_id: string | null;
+          p_expected_currency: string | null;
+          p_expected_time_zone: string | null;
+          p_expected_version: number | null;
+          p_legal_entity_id: string | null;
+          p_reviewer_id: string | null;
+          p_starts_on: string | null;
+          p_state: string | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
       };
       save_field_support_person: {
         Args: {
