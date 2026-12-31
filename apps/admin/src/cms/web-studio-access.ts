@@ -68,6 +68,12 @@ export type WebStudioSelectionState =
       generation?: number;
       siteId?: string;
     }
+  | {
+      kind: "choose_website";
+      tenantId: string;
+      assignmentId: string;
+      generation?: number;
+    }
   | { kind: "signed_out" }
   | { kind: "none" }
   /** The person's rows, or their organizations' names, could not be read (L3). */
@@ -288,7 +294,20 @@ export async function readWebStudioSelection(
   }
 
   if (choice.kind === "choose") {
-    return { kind: "none" };
+    const choosing: Extract<
+      WebStudioSelectionState,
+      { kind: "choose_website" }
+    > = {
+      kind: "choose_website",
+      tenantId: decision.assignment.tenantId,
+      assignmentId: decision.assignment.assignmentId,
+    };
+
+    if (generation !== null) {
+      choosing.generation = generation;
+    }
+
+    return choosing;
   }
 
   const selected: Extract<WebStudioSelectionState, { kind: "selected" }> = {

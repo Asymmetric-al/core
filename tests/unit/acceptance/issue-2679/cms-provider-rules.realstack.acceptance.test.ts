@@ -99,6 +99,7 @@ describe.skipIf(!ADMIN_URL)(
     it("keeps one menu per purpose even for simultaneous creates and protects pages in groups", async () => {
       const site = await s.site(A);
       const page = await s.page(A, site.id);
+      const anaOnSite = { ...ana, selectedWebsite: site.id };
 
       const data = {
         site: site.id,
@@ -113,7 +114,9 @@ describe.skipIf(!ADMIN_URL)(
         ],
       };
 
-      const create = () => s.restAs(ana, "POST", `${API}/navigation`, data);
+      const create = () =>
+        s.restAs(anaOnSite, "POST", `${API}/navigation`, data);
+
       const results = await Promise.all([create(), create()]);
 
       for (const result of results) {
@@ -147,7 +150,7 @@ describe.skipIf(!ADMIN_URL)(
 
       for (const foreign of [anasPage, pageB.id]) {
         const change = await s.restAs(
-          ana,
+          anaOnSite,
           "PATCH",
           `${API}/navigation/${menu}`,
           {
@@ -168,7 +171,7 @@ describe.skipIf(!ADMIN_URL)(
 
       for (const change of [{ site: siteA.id }, { purpose: "primary" }]) {
         const result = await s.restAs(
-          ana,
+          anaOnSite,
           "PATCH",
           `${API}/navigation/${menu}`,
           change,
@@ -187,9 +190,14 @@ describe.skipIf(!ADMIN_URL)(
         id: page.id,
       });
 
-      const broken = await s.restAs(ana, "PATCH", `${API}/navigation/${menu}`, {
-        label: "Edited",
-      });
+      const broken = await s.restAs(
+        anaOnSite,
+        "PATCH",
+        `${API}/navigation/${menu}`,
+        {
+          label: "Edited",
+        },
+      );
 
       expect(broken.status).toBe(400);
       expect(JSON.stringify(broken.json)).toContain("This page was deleted.");

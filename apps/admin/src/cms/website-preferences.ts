@@ -97,7 +97,7 @@ const scopeListFilter: CollectionBeforeOperationHook = async ({
 const writeList: CollectionBeforeChangeHook<{
   id: string | number;
   key?: string;
-}> = ({ req, data, originalDoc }) => {
+}> = ({ req, data, operation, originalDoc }) => {
   if (!activityKey(data.key)) {
     return data;
   }
@@ -110,7 +110,7 @@ const writeList: CollectionBeforeChangeHook<{
 
   const key = storedKey(actor, data.key);
 
-  if (originalDoc && originalDoc.key !== key) {
+  if (operation === "update" && originalDoc?.key !== key) {
     return unavailable();
   }
 

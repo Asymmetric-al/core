@@ -36,6 +36,7 @@ const request = vi.hoisted(() => ({ headers: new Headers(), selection: "" }));
 let unexpected: Error | undefined;
 const userId = "00000000-0000-4000-8000-0000000000c1";
 let unavailable = false;
+let includeSecondOrg = false;
 
 function sessionCookies() {
   return [
@@ -88,6 +89,7 @@ function claims(tenant?: string, assignment?: string): Headers {
 
 beforeEach(async () => {
   unavailable = false;
+  includeSecondOrg = false;
   request.headers = claims(TA, ROW_A);
   request.selection = await signWebStudioSelection(
     { tenantId: TA, assignmentId: ROW_A },
@@ -125,6 +127,19 @@ beforeEach(async () => {
             is_tenant_admin: false,
             updated_at: "1",
           },
+          ...(includeSecondOrg
+            ? [
+                {
+                  id: ROW_B,
+                  user_id: userId,
+                  tenant_id: TB,
+                  role: "staff",
+                  staff_role: "development",
+                  is_tenant_admin: false,
+                  updated_at: "1",
+                },
+              ]
+            : []),
         ]);
       }
 
@@ -132,7 +147,12 @@ beforeEach(async () => {
         method === "POST" &&
         url === `${project}/rest/v1/rpc/current_user_organizations`
       ) {
-        return Response.json([{ tenant_id: TA, name: "Alpha Mission" }]);
+        return Response.json([
+          { tenant_id: TA, name: "Alpha Mission" },
+          ...(includeSecondOrg
+            ? [{ tenant_id: TB, name: "Bravo Mission" }]
+            : []),
+        ]);
       }
 
       unexpected = new Error(`Unexpected request: ${method} ${url}`);
@@ -262,6 +282,37 @@ describe("which server function a Web Studio document may run", () => {
         assignmentId: ROW_A,
       }),
     ).toBeNull();
+  });
+
+  it("reports a scope mismatch when another tab switched to an organization with several websites before choosing one", async () => {
+    includeSecondOrg = true;
+
+    request.selection = await signWebStudioSelection(
+      { tenantId: TB, assignmentId: ROW_B },
+      "unit-test-payload-secret",
+    );
+
+    const twoSites = async () => [
+      { id: "00000000-0000-4000-8000-0000000000d1", label: "Site 1" },
+      { id: "00000000-0000-4000-8000-0000000000d2", label: "Site 2" },
+    ];
+
+    const run = vi.fn(async () => "ran");
+
+    await expect(runForWebStudioDocument(run, twoSites)).rejects.toMatchObject({
+      refusal: "scope_mismatch",
+    });
+
+    request.headers = claims(TB, ROW_B);
+    request.headers.set(
+      "x-asym-web-studio-site",
+      "00000000-0000-4000-8000-0000000000d1",
+    );
+
+    await expect(runForWebStudioDocument(run, twoSites)).rejects.toMatchObject({
+      refusal: "site_mismatch",
+    });
+    expect(run).not.toHaveBeenCalled();
   });
 });
 

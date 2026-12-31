@@ -147,4 +147,61 @@ describe("the same editor's Studio activity on two websites", () => {
       '"key":{"equals":"nav"}',
     );
   });
+
+  it("records a first recently-viewed entry on create and still blocks cross-website updates", async () => {
+    const create = vi
+      .spyOn(payload.db, "create")
+      .mockImplementation(async ({ data }) => ({ id: first, ...data }));
+
+    const req = await editorRequest(first);
+    const { user } = req;
+    assert(user, "editor request has a user");
+
+    await payload.create({
+      collection,
+      data: {
+        key: "recently-viewed",
+        user: { relationTo: "principal-links", value: user.id },
+        value: { items: [{ id: second, collectionSlug: "pages" }] },
+      },
+      depth: 0,
+      disableTransaction: true,
+      overrideAccess: true,
+      user,
+    });
+
+    expect(create.mock.lastCall?.[0].data.key).toBe(
+      `ws-activity.${tenantId}.${first}.recently-viewed`,
+    );
+
+    const foreignPreference = {
+      id: first,
+      key: `ws-activity.${tenantId}.${second}.recently-viewed`,
+      user: { relationTo: "principal-links", value: user.id },
+      value: { items: [] },
+    };
+
+    vi.spyOn(payload.db, "findOne").mockResolvedValue(foreignPreference);
+
+    const update = vi
+      .spyOn(payload.db, "updateOne")
+      .mockResolvedValue({ id: first });
+
+    await expect(
+      payload.update({
+        id: first,
+        collection,
+        data: {
+          key: "recently-viewed",
+          user: { relationTo: "principal-links", value: user.id },
+          value: { items: [] },
+        },
+        depth: 0,
+        disableTransaction: true,
+        overrideAccess: true,
+        user,
+      }),
+    ).rejects.toMatchObject({ status: 409 });
+    expect(update).not.toHaveBeenCalled();
+  });
 });

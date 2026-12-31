@@ -1462,8 +1462,10 @@ describe.skipIf(!ADMIN_URL)(
       });
 
       it("a link saved with an address switches to a page when its address is cleared, and stores no address", async () => {
+        const editorA2 = { ...editorA, selectedWebsite: siteA2.id };
+
         const saved = await s.restAs(
-          editorA,
+          editorA2,
           "POST",
           "/web-studio/api/navigation",
           {
@@ -1493,7 +1495,7 @@ describe.skipIf(!ADMIN_URL)(
 
         for (const href of ["", "   "]) {
           const switched = await s.restAs(
-            editorA,
+            editorA2,
             "PATCH",
             `/web-studio/api/navigation/${id}`,
             { items: [{ label: "Give", page: pageA2.id, href }] },
@@ -1589,8 +1591,10 @@ describe.skipIf(!ADMIN_URL)(
           tenant: single,
         });
 
+        const confirmedSite = await s.site(A);
+
         const several = await s.restAs(
-          editorA,
+          { ...editorA, selectedWebsite: confirmedSite.id },
           "POST",
           "/web-studio/api/navigation",
           { label: "Main", items: [{ label: "Out", href: "https://x.test" }] },
@@ -1600,7 +1604,7 @@ describe.skipIf(!ADMIN_URL)(
         const selectedMenu = readRowId(several.json?.doc);
         s.created.push(["navigation", selectedMenu]);
         await expect(row("navigation", selectedMenu)).resolves.toMatchObject({
-          site_id: siteA.id,
+          site_id: confirmedSite.id,
           tenant: A,
         });
 

@@ -92,6 +92,10 @@ export function webStudioServerFunctionRefusal(
     return "scope_mismatch";
   }
 
+  if (selection.kind === "choose_website") {
+    return "site_mismatch";
+  }
+
   return claims.get(WEB_STUDIO_CLAIM_SITE_HEADER) === (selection.siteId ?? null)
     ? null
     : "site_mismatch";
