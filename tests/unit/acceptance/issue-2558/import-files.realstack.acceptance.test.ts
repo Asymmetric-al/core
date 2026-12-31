@@ -91,6 +91,7 @@ const CORRECTIONS = "20270357366709_al2567_plan_edits.sql";
 const LATER = "20270357366678_al2564_xlsx_files.sql";
 
 const DIGEST = "a".repeat(64);
+const ANY_ID = /[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}/gu;
 const OTHER_DIGEST = "b".repeat(64);
 
 const STATES = [
@@ -723,10 +724,10 @@ describe.skipIf(!ADMIN_URL)(
         },
       });
 
-      const kept = JSON.stringify(row);
+      const kept = JSON.stringify(row).replaceAll(ANY_ID, "");
 
       expect(kept).not.toMatch(/Bangkok|csv/u);
-      expect(kept).not.toContain(DIGEST);
+      expect(kept).not.toContain(DIGEST.slice(0, 4));
 
       await expect(
         ask(member, "finish_data_import_upload", { ...session, ...sealed }),
