@@ -362,9 +362,8 @@ describe.skipIf(!ADMIN_URL)(
       inTx(db, async () => {
         const g = await posted([10_000]);
         const user = await kit.login(g.A, g.donor);
-        const { id } = await kit.event(g.stage, "refund", "succeeded", 3500);
+        await kit.event(g.stage, "refund", "pending", 3500);
         await kit.event(g.stage, "dispute", "lost", 10_000);
-        await kit.event(g.stage, "refund", "failed", 3500, id);
         await expect(
           expectPreviewThenDonorSees(g, user, "fund_correction", {
             fundId: await newFund(g.A, "Clean Water"),
@@ -975,8 +974,9 @@ describe.skipIf(!ADMIN_URL)(
 
         const forward = await functions();
         expect(forward).toHaveLength(7);
-        await db.query(transactionBody(`rollback_${LATER_MIGRATION}`));
+
         await beforeOnlinePaymentLimit(db, async () => {
+          await db.query(transactionBody(`rollback_${LATER_MIGRATION}`));
           await db.query(transactionBody(`rollback_${MIGRATION}`));
           const back = await functions();
           expect(back.map((row) => row.name)).toHaveLength(2);
@@ -986,8 +986,8 @@ describe.skipIf(!ADMIN_URL)(
               .map(({ grants, owner }) => ({ grants, owner })),
           );
           await db.query(transactionBody(MIGRATION));
+          await db.query(transactionBody(LATER_MIGRATION));
         });
-        await db.query(transactionBody(LATER_MIGRATION));
         await expect(functions()).resolves.toEqual(forward);
       }));
   },

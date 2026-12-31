@@ -1,0 +1,10 @@
+{
+  "reasons": [
+    "AL-3702 (20270357366797): money that comes back to a gift goes first to a lost dispute that took more than the gift had. The dispute reducer calls private.take_lost_excess when another dispute of the gift is won or called off. It runs as its caller, refuses an organization other than the one entered, and writes only what the reducer may already write: gift_cents of the dispute, the entries of the gift through private.book_gift_effect, one step, and the text of the follow-up tasks. The refund reducer asks private.late_excess_note what to say in the task. The first reads the shares of a step through private.gift_dispute_late_shares. The guard gains no table privilege."
+  ],
+  "entries": [
+    "private.gift_dispute_late_shares(uuid,uuid,text,integer) EXECUTE",
+    "private.late_excess_note(uuid,uuid,uuid) EXECUTE",
+    "private.take_lost_excess(uuid,uuid,text,uuid,bigint) EXECUTE"
+  ]
+}

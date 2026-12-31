@@ -251,7 +251,7 @@ describe.skipIf(!ADMIN_URL)("the life of a dispute above its gift", () => {
         );
       }));
 
-    it("takes only the gift's part when the gift is posted after a refund came back", () =>
+    it("takes all it claimed when the gift is posted after a refund came back", () =>
       inTx(db, async () => {
         const f = await kit.gift();
         const refund = reference("re");
@@ -265,21 +265,22 @@ describe.skipIf(!ADMIN_URL)("the life of a dispute above its gift", () => {
         );
 
         await expect(approve(f)).resolves.toMatchObject({ duplicate: false });
-        await expect(kit.left(f)).resolves.toEqual([4000]);
+        await expect(kit.left(f)).resolves.toEqual([3000]);
         await expect(kit.entries(f, id)).resolves.toEqual([
-          { kind: "dispute_reversal", cents: [-6000] },
+          { kind: "dispute_reversal", cents: [-7000] },
         ]);
         await expect(kit.disputeRow(f, id)).resolves.toMatchObject({
           amount: 7000,
-          gift: 6000,
+          gift: 7000,
           loss_posted: true,
         });
 
         await kit.tell(f, id, "won", 7000, LAST);
 
         await expect(kit.steps(f, id)).resolves.toMatchObject([
-          { kind: "lost", lines: null },
-          { kind: "won_after_loss", gift: 6000, lines: [6000] },
+          { kind: "lost", gift: 6000, lines: null },
+          { kind: "lost_more", gift: 7000, lines: null },
+          { kind: "won_after_loss", gift: 7000, lines: [7000] },
         ]);
         await expect(kit.left(f)).resolves.toEqual([10_000]);
       }));
@@ -397,7 +398,7 @@ describe.skipIf(!ADMIN_URL)("the life of a dispute above its gift", () => {
       await expect(kit.left(f)).resolves.toEqual([0]);
     }));
 
-  it("never changes after the loss, and says in words that a refund that failed later may be with the provider", () =>
+  it("takes a refund that failed after the loss, and says in words where it went", () =>
     inTx(db, async () => {
       const f = await kit.gift({ post: true });
       const refund = reference("re");
@@ -413,21 +414,19 @@ describe.skipIf(!ADMIN_URL)("the life of a dispute above its gift", () => {
 
       expect(failed.outcome).toBe("applied");
       await expect(kit.disputeRow(f, id)).resolves.toMatchObject({
-        gift: 6000,
+        gift: 10_000,
       });
-      await expect(kit.left(f)).resolves.toEqual([4000]);
-      await expect(excessShownToStaff(f)).resolves.toBe(
-        "$100.00 disputed, $60.00 of it from this gift. The remaining $40.00 exceeded the gift balance when each dispute was lost.",
-      );
+      await expect(kit.left(f)).resolves.toEqual([0]);
+      await expect(excessShownToStaff(f)).resolves.toBeNull();
       await expect(taskText(failed.id)).resolves.toEqual([
-        "Reinstated 4000 minor units after refund failure. Review the gift balance. A lost dispute took 40.00 more than the gift had left. The payment provider may already have the reinstated money.",
+        "Reinstated 4000 minor units after refund failure. Review the gift balance. A lost dispute took 40.00 of it, because the payment provider had taken more than the gift had left.",
       ]);
       expect((await attention(failed.id)).join(" ")).toContain(
-        "A lost dispute took more than the gift had left, so the payment provider may already have this money.",
+        "A lost dispute took this money, or part of it, from the gift.",
       );
     }));
 
-  it("leaves to another dispute what the loss didn't take from the gift", () =>
+  it("leaves nothing to another dispute when the loss took all that came back", () =>
     inTx(db, async () => {
       const f = await kit.gift({ post: true });
       const refund = reference("re");
@@ -438,7 +437,7 @@ describe.skipIf(!ADMIN_URL)("the life of a dispute above its gift", () => {
       await kit.tell(f, other, "lost", 5000, LAST);
 
       await expect(kit.disputeRow(f, other)).resolves.toMatchObject({
-        gift: 4000,
+        gift: 0,
       });
       await expect(kit.left(f)).resolves.toEqual([0]);
     }));

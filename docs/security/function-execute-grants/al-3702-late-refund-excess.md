@@ -1,0 +1,17 @@
+## AL-3702 late refunds: money that comes back after a dispute took more than its gift had
+
+| Function                                                      | Security | EXECUTE grantees (exact)           |
+| ------------------------------------------------------------- | -------- | ---------------------------------- |
+| `private.take_lost_excess(uuid, uuid, text, uuid, bigint)`    | INVOKER  | `postgres` (owner), `tenant_guard` |
+| `private.late_excess_note(uuid, uuid, uuid)`                  | INVOKER  | `postgres` (owner), `tenant_guard` |
+| `private.gift_dispute_late_shares(uuid, uuid, text, integer)` | INVOKER  | `postgres` (owner), `tenant_guard` |
+| `private.gift_dispute_late_day(private.gift_dispute_steps)`   | INVOKER  | `postgres` (owner)                 |
+| `private.take_lost_excess_after_request()`                    | DEFINER  | `postgres` (owner)                 |
+
+Migration `20270357366797_al3702_late_refund_excess.sql` lets a lost dispute take money that comes back to its gift, up to what the bank took above the gift. Every function in the table is new.
+
+Only `private.take_lost_excess` writes. It raises `gift_cents` of the lost dispute, books the entries of a posted gift through `private.book_gift_effect`, adds one step `lost_more`, closes an unposted gift with nothing left, and corrects the text of the follow-up tasks. It refuses an organization other than the one entered. `tenant_guard` runs it when another dispute of the gift is won or called off. `private.take_lost_excess_after_request` is a trigger function: a refund request that ended without a refund frees money outside any provider message. It runs as its owner because the roles that end a request may not write to a dispute. It enters the organization of the row for the call and restores the setting it found.
+
+It replaces these functions with the same owner, mode and grantees: `tenant_guard.reduce_deferred_dispute`, `tenant_guard.reduce_deferred_refund`, `private.apply_refund_evidence`, `private.book_gift_effect_entries`, `private.gift_dispute_entry_shares`, `private.gift_dispute_step_complete`, `private.gift_change_happened_at`, `private.posted_gift_change_history`, `private.current_receipt_source`, `private.serialize_receipt_fact_version`, `private.settlement_payout_composition`, `private.online_gift_payment`, `private.rebuild_gift_dispute_steps`, `private.refresh_deferred_payment_attention` and `private.deferred_payment_attention_changed`.
+
+`private.effective_gift_dispute_steps` gives a `lost_more` step the day on which the money came back. No role but the owner can read that view.
