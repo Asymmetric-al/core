@@ -21,7 +21,6 @@ const COLUMNS = [
   "When",
   "Rows",
   "Outcome counts",
-  "Reversal deadline",
 ];
 
 const LONG_NAME =
@@ -299,6 +298,7 @@ for (const [width, size, columnOf] of [
         .toBe(true);
     }
 
+    await expect(main(page).getByText("Reversal deadline")).toHaveCount(0);
     expect(await squeezed(page)).toBe(0);
     await check(page, `list-${width}-${size.replace("%", "")}`);
   });

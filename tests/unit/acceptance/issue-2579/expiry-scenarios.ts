@@ -266,7 +266,9 @@ export function describeHeldExpiry(
       async (expired) => {
         const s = await stoppedWithHeld(world);
         const deadline = await endsIn(s.id, expired ? -HOUR : HOUR);
-        await expect(viewOf(s, s.id)).resolves.toMatchObject({
+        const { reversalDeadline, ...before } = await viewOf(s, s.id);
+        expect(reversalDeadline).not.toBeNull();
+        expect(before).toMatchObject({
           status: { code: "needs_attention" },
           reviewDeadline: deadline,
         });
@@ -282,7 +284,7 @@ export function describeHeldExpiry(
         expect(final).toMatchObject({
           status: { code: "needs_attention" },
           reviewDeadline: expired ? null : deadline,
-          reversalDeadline: deadline,
+          reversalDeadline,
           notReviewedInTime: expired ? 1 : 0,
         });
         expect(final.summary).toMatchObject([

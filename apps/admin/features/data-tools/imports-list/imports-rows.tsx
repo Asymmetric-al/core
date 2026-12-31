@@ -90,15 +90,6 @@ const DETAILS: readonly {
         <Outcomes outcomes={outcomes} />
       ),
   },
-  {
-    id: "reversalDeadline",
-    label: LIST_WORDS.reversalDeadline,
-    show: ({ reversalDeadline, finishedAt, status }) =>
-      reversalDeadline ??
-      (finishedAt || status.code === "discarded"
-        ? LIST_WORDS.noDeadline
-        : LIST_WORDS.deadlineNotSet),
-  },
 ];
 
 const COLUMNS: ColumnDef<ListedImport>[] = [

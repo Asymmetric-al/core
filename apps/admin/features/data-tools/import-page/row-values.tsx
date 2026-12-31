@@ -171,7 +171,10 @@ const NARROW = {
   ),
 };
 
-const IN_CELL = { ...PLAIN_TABLE, defaultViewMode: "card" } as const;
+export const PLAIN_CARDS = {
+  ...PLAIN_TABLE,
+  defaultViewMode: "card",
+} as const;
 
 export function Changes({
   label,
@@ -191,7 +194,7 @@ export function Changes({
       label={label}
       columns={COLUMNS}
       data={changes}
-      config={inCell ? IN_CELL : PLAIN_TABLE}
+      config={inCell ? PLAIN_CARDS : PLAIN_TABLE}
       mobileCardConfig={NARROW}
     />
   );

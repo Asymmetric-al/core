@@ -40,7 +40,8 @@ const ROW: ListAnswer["imports"][number] = {
     { code: "added", label: "Added", count: 1197 },
     { code: "not_added", label: "Not added", count: 3 },
   ],
-  reversalDeadline: "4 Dec 2026, 10:42 Indochina Time",
+  reversalDeadline: "4 December 2026, 10:42 AM Indochina Time",
+  reversalHint: "in 30 days",
 };
 
 const LIST: ListAnswer = {
@@ -192,7 +193,6 @@ describe("the Imports list page", () => {
       "When",
       "Rows",
       "Outcome counts",
-      "Reversal deadline",
     ]);
     expect(
       within(table).getByRole("link", { name: NAME }).getAttribute("href"),
@@ -206,28 +206,40 @@ describe("the Imports list page", () => {
       "1,200",
       "Added: 1,197",
       "Not added: 3",
-      ROW.reversalDeadline ?? "",
     ]) {
       expect(within(table).getByText(words)).toBeTruthy();
     }
   });
 
   it.each([
-    [null, "Not set yet"],
-    ["2026-11-04T03:42:00Z", "Does not apply"],
+    ["wide", false],
+    ["narrow", true],
   ])(
-    "says why there is no reversal deadline, finished at %s",
-    async (finishedAt, words) => {
+    "says nothing about taking an import back before that is possible, on a %s screen",
+    async (_width, isNarrow) => {
+      narrow(isNarrow);
       reply = () =>
         Response.json({
           ...LIST,
-          imports: [{ ...ROW, finishedAt, reversalDeadline: null }],
+          total: 2,
+          imports: [
+            { ...ROW, finishedAt: "2026-11-04T03:42:00Z" },
+            {
+              ...ROW,
+              id: PERSON,
+              name: "Summer letter",
+              finishedAt: null,
+              reversalDeadline: null,
+              reversalHint: null,
+            },
+          ],
         });
       await open();
 
-      expect(
-        within(screen.getByRole("table", { name: "Imports" })).getByText(words),
-      ).toBeTruthy();
+      expect(screen.getByRole("link", { name: "Summer letter" })).toBeTruthy();
+      expect(document.body.textContent).not.toMatch(
+        /revers|4 December 2026|in 30 days|Not set yet|Does not apply/iu,
+      );
     },
   );
 
@@ -247,7 +259,6 @@ describe("the Imports list page", () => {
       "When",
       "Rows",
       "Outcome counts",
-      "Reversal deadline",
     ]);
   });
 

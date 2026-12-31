@@ -140,9 +140,7 @@ describe.skipIf(!ADMIN_URL)("#2562 the Imports list on a real database", () => {
     });
 
     await expect(shown(stage(world))).resolves.toMatchObject({
-      imports: [
-        { reversalDeadline: "17 Mar 2026, 11:00 Eastern Daylight Time" },
-      ],
+      imports: [{ reversalDeadline: "17 March 2026, 11:00 AM Eastern Time" }],
     });
   });
 
