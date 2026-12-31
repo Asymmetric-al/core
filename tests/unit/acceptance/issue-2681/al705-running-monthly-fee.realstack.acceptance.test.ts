@@ -53,6 +53,12 @@ describe.skipIf(!ADMIN_URL)(
         await expect(monthlyAmounts(gift.group)).resolves.toEqual(signedUp);
       }));
 
+    const REFUSED = {
+      ok: false,
+      code: "55000",
+      message: "recurring_fee_changed",
+    };
+
     it("works out the fee of an amount the donor changes with the rate of now, and says that rate on the donor's page", () =>
       inTx(db, async () => {
         const w = await world();
@@ -96,11 +102,7 @@ describe.skipIf(!ADMIN_URL)(
           await expect(
             kit.askAmount(gift, 0, 20_000, fee),
             String(fee),
-          ).resolves.toMatchObject({
-            ok: false,
-            code: "22023",
-            message: "Invalid monthly amount or line",
-          });
+          ).resolves.toMatchObject(REFUSED);
         }
 
         const effective = await kit.changeAmount(gift, 0, 20_000, 481);
@@ -110,12 +112,6 @@ describe.skipIf(!ADMIN_URL)(
           ),
         ).resolves.toEqual([20_000, 481]);
       }));
-
-    const REFUSED = {
-      ok: false,
-      code: "22023",
-      message: "Invalid monthly amount or line",
-    };
 
     const withTheFee = async (
       w: FeeChoiceWorld,
@@ -217,6 +213,36 @@ describe.skipIf(!ADMIN_URL)(
         await expect(amountsOfDonation(await kit.paid(gift))).resolves.toEqual([
           10_000, 330,
         ]);
+      }));
+
+    it("keeps its own refusal for an amount that can't be right at the fee of now", () =>
+      inTx(db, async () => {
+        const w = await world();
+        const mistake = { ok: false, code: "22023" };
+        const covered = await withTheFee(w, [10_000], 330);
+
+        await expect(
+          kit.askAmount(covered, 0, 10_000, 330),
+        ).resolves.toMatchObject({ ...mistake, message: "Amount unchanged" });
+
+        await expect(
+          kit.askAmount(covered, 0, 99_999_000, 2_986_613),
+        ).resolves.toMatchObject({
+          ...mistake,
+          message: "Invalid monthly amount or line",
+        });
+
+        const plain = await kit.signUp(w.A, [{ fund: w.fund, cents: 10_000 }], {
+          coverFees: false,
+        });
+
+        await kit.paid(plain);
+        await expect(
+          kit.askAmount(plain, 0, 20_000, 628),
+        ).resolves.toMatchObject({
+          ...mistake,
+          message: "Invalid monthly amount or line",
+        });
       }));
 
     it.each(["optional_opt_in", "optional_opt_out"] as const)(

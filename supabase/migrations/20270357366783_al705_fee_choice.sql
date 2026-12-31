@@ -33,7 +33,10 @@
 -- 6. private.queue_recurring_change checks a donor's own change of a monthly
 --    amount with the organization's present rate, where it had 2.9 % written
 --    in. While donors don't pay the fee, the fee of a running gift can only
---    stay or go down: a higher one than the gift has now is refused.
+--    stay or go down: a higher one than the gift has now is refused. A fee
+--    other than the one due now is refused by a name of its own (55000
+--    recurring_fee_changed), so the page can show the new total. 22023 stays
+--    for an amount or a line that can't be right.
 --    private.recurring_donor_page answers the rate and whether the fee is
 --    offered. A monthly gift that nobody changes keeps its amount: no setting
 --    touches a running one.
@@ -359,6 +362,9 @@ BEGIN
         INTO v_due
         FROM (SELECT f.fee,round((v_total+30)*10000::numeric/(10000-(f.fee->>'rate_bps')::integer))::bigint-v_total AS due
                 FROM (SELECT private.checkout_card_fee(p_tenant) AS fee) f) s;
+      IF v_effective IS NOT NULL AND g.cover_fees AND v_fee<>v_due THEN
+        RAISE EXCEPTION 'recurring_fee_changed' USING ERRCODE='55000';
+      END IF;
       IF v_effective IS NULL OR v_total IS NULL OR v_fee IS DISTINCT FROM v_due
          OR v_total+v_fee NOT BETWEEN 50 AND 99999999 OR jsonb_array_length(v_item) IS DISTINCT FROM (CASE WHEN g.cover_fees THEN 2 ELSE 1 END) THEN
         RAISE EXCEPTION 'Invalid monthly amount or line' USING ERRCODE='22023';

@@ -15,6 +15,13 @@ export function useCardFee(
     chosen,
     choose: setChosen,
     offered,
+    renew: (next: OfferedFee | null) => {
+      if (offered || next) {
+        setChosen((said) => said ?? offered?.startsTicked ?? false);
+      }
+
+      setChanged({ offered: next });
+    },
     coverFees: offered !== null && (chosen ?? offered.startsTicked),
     change: (next: OfferedFee | null) => {
       setChanged({ offered: next });

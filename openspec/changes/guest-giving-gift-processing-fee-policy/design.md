@@ -67,7 +67,9 @@ of the design changed with it:
 - **A monthly gift that runs keeps its amount.** When its donor changes the
   amount, `private.queue_recurring_change` checks the fee at the organization's
   present rate. It had 2.9% written in. While donors don't pay the fee, it takes
-  the lower of that fee and the one the gift has now. Taking the fee off a
+  the lower of that fee and the one the gift has now. Another fee is refused as
+  `recurring_fee_changed`, answered with `409`, and the page shows the new total.
+  Taking the fee off a
   running gift isn't built: the provider request, the stored terms and the
   invoice check all expect the fee line of a gift that began with one.
 - **`mandatory` is left out,** in the table's check too.

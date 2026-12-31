@@ -1600,6 +1600,7 @@ describe("AL-2681 PR 2b: the guest checkout page", () => {
       fundTerms: unknown,
       recipientName?: string | null,
       feeChoice = "optional_opt_out",
+      rateBps = 290,
     ) => {
       const [first] = z
         .array(z.looseObject({ name: z.string().optional() }))
@@ -1612,7 +1613,7 @@ describe("AL-2681 PR 2b: the guest checkout page", () => {
           publishableKey: "pk_test_1",
           connectedAccountId: "acct_1",
           wayBackHost: null,
-          cardFee: feeSetting(feeChoice),
+          cardFee: feeSetting(feeChoice, rateBps),
           recipientName:
             recipientName === undefined
               ? (first?.name ?? "Clean water")
@@ -2599,6 +2600,105 @@ describe("AL-2681 PR 2b: the guest checkout page", () => {
           expect(stripe.confirms).toHaveLength(1);
         },
       );
+
+      const changesWithTheFee = (choice: string, monthly: boolean) => {
+        donateAnswers = [
+          changedNow([NEW_STATEMENT], "Field Team North"),
+          created(SECRET, "acct_1", monthly ? "2027-04-30" : undefined),
+        ];
+        withTerms([NEW_STATEMENT], "Field Team North", choice, 220);
+      };
+
+      const giveAt = async (total: string, monthly: boolean) => {
+        const give = await screen.findByRole("button", {
+          name: `Give ${total}${monthly ? " monthly" : ""}`,
+        });
+
+        await waitFor(() => expect(give).toHaveProperty("disabled", false));
+        fireEvent.click(give);
+      };
+
+      const coverBox = () =>
+        screen.getByRole("checkbox", { name: /card processing fee$/ });
+
+      it.each([
+        ["a single gift", false, "optional_opt_out"],
+        ["a monthly gift", true, "optional_opt_out"],
+        ["a gift whose box now starts empty", false, "optional_opt_in"],
+      ])(
+        "shows and sends the newer card rate that came with the new words: %s (AL-705)",
+        async (_gift, monthly, choice) => {
+          withTerms([STATEMENT], "Field Team North");
+          await openFor(toMissionary, { monthly, useDefault: true });
+          const challengeArrives = nextChallenge();
+          changesWithTheFee(choice, monthly);
+          await giveAt("$26.06", monthly);
+          await changedNotice();
+          await screen.findByText(TEAM);
+          expect(coverBox().getAttribute("aria-checked")).toBe("true");
+          await challengeArrives();
+          await giveAt("$25.87", monthly);
+          await screen.findByText("Your gift was received.");
+          expect(sent()).toHaveLength(2);
+          expect(sent()[0]).toMatchObject({ cardRateBps: 290 });
+          expect(sent()[1]).toMatchObject({
+            key: sent()[0]?.key,
+            coverFees: true,
+            cardRateBps: 220,
+          });
+          expect(stripe.confirms).toHaveLength(1);
+        },
+      );
+
+      it.each([
+        ["took it off", "optional_opt_out", true, "false", "$25.00"],
+        ["added it", "optional_opt_in", true, "true", "$25.87"],
+        ["left it empty", "optional_opt_in", false, "false", "$25.00"],
+      ])(
+        "keeps the fee as it stood for a donor who %s when the newer setting would start it the other way (AL-705)",
+        async (_how, before, pressed, after, total) => {
+          withTerms([STATEMENT], "Field Team North", before);
+          await openFor(toMissionary, { useDefault: true });
+
+          if (pressed) {
+            fireEvent.click(coverBox());
+          }
+
+          const challengeArrives = nextChallenge();
+          changesWithTheFee(
+            after === "true" ? "optional_opt_in" : "optional_opt_out",
+            false,
+          );
+          await giveAt(after === "true" ? "$26.06" : "$25.00", false);
+          await changedNotice();
+          await screen.findByText(TEAM);
+          expect(coverBox().getAttribute("aria-checked")).toBe(after);
+          await challengeArrives();
+          await giveAt(total, false);
+          await screen.findByText("Your gift was received.");
+          expect(sent()).toHaveLength(2);
+          expect(sent()[1]).toMatchObject({ coverFees: after === "true" });
+        },
+      );
+
+      it("takes the fee away with the new words once the organization stopped asking for it (AL-705)", async () => {
+        withTerms([STATEMENT], "Field Team North");
+        await openFor(toMissionary, { useDefault: true });
+        const challengeArrives = nextChallenge();
+        changesWithTheFee("off", false);
+        await giveAt("$26.06", false);
+        await changedNotice();
+        await screen.findByText(TEAM);
+        expect(
+          screen.queryByRole("checkbox", { name: /card processing fee$/ }),
+        ).toBeNull();
+        await challengeArrives();
+        await giveAt("$25.00", false);
+        await screen.findByText("Your gift was received.");
+        expect(sent()).toHaveLength(2);
+        expect(sent()[1]).toMatchObject({ coverFees: false });
+        expect(stripe.confirms).toHaveLength(1);
+      });
 
       it("accepts a confirmed clearing on the first read after reopening the guest checkout", async () => {
         await leaveAfterRefusal(false);
@@ -6682,6 +6782,44 @@ describe("AL-705: the organization decides whether donors pay the card processin
 
         return view;
       };
+
+      describe("a newer rate read while the earlier payment is still open", () => {
+        beforeEach(setupCheckoutSessionSignal);
+
+        const readAgainAt220 = async (status: string) => {
+          decided(feeSetting("optional_opt_out"));
+          stripe.outcomes = ["lost"];
+          donateAnswers = [paid(10_330, monthly), paid(10_256, monthly)];
+          await openAccount();
+          await giveNow(`Give $103.30${often}`);
+          await screen.findByText(/We lost the connection/);
+          decided(feeSetting("optional_opt_out", 220));
+          stripe.intents.set(SECRET, { status });
+          await giveNow(`Give $103.30${often}`);
+        };
+
+        it("asks for the new total once that payment is canceled", async () => {
+          await readAgainAt220("canceled");
+          await screen.findByRole("button", { name: `Give $102.56${often}` });
+          expect(ticked()).toBe("true");
+          expect(rows().slice(1)).toEqual([
+            "Card processing fee | $2.56",
+            `Total${listed} | $102.56`,
+          ]);
+          expect(stripe.confirms).toHaveLength(1);
+          expect(sent()).toHaveLength(1);
+        });
+
+        it("confirms that payment at the amount it was made for", async () => {
+          await readAgainAt220("requires_action");
+          await screen.findByText("Your gift was received.");
+          expect(stripe.confirms).toHaveLength(2);
+          expect(stripe.elementsOptions.at(-1)).toMatchObject({
+            amount: 10_330,
+          });
+          expect(sent()).toHaveLength(1);
+        });
+      });
 
       describe.each(["guest", "signed-in"])("%s fee recovery", (mode) => {
         beforeEach(

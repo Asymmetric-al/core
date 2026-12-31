@@ -76,6 +76,11 @@ setting. If the fee is not offered any more or has another rate, the answer is
 `409` (`fee_changed`) with the present setting, and no gift and no payment
 request exist. The page then shows the new total and the donor decides again.
 
+When the page reads its configuration again, because the words for a gift changed
+or an earlier payment was canceled, it takes over the present setting too. The
+fee stays added or left out as it stood. A payment that is still open keeps the
+amount it was made for.
+
 Before each confirmation the page compares the amount of the payment, as the
 server or Stripe gives it, with the total on the button. If they differ, it
 confirms nothing, shows the amount of that payment and asks again. If an earlier
@@ -101,9 +106,11 @@ The policy can quote ACH and wallet but checkout accepts only cards. Monthly
 card gifts use the same quote in `packages/api/src/donate/guest/recurring-intake-handler.ts`.
 A monthly gift that already runs keeps its amount when the setting changes. When
 a donor changes its amount, the fee is worked out at the present rate. While the
-organization doesn't ask donors for the fee, it can only stay or go down. A
-donor can't take the fee off a running monthly gift yet. They can stop it and
-start a new one.
+organization doesn't ask donors for the fee, it can only stay or go down. If the
+setting changed after the donor opened the page, the answer is `409`
+(`fee_changed`) and nothing is changed. The page says so, reads the gift again
+and shows the new total. A donor can't take the fee off a running monthly gift
+yet. They can stop it and start a new one.
 
 Hosted giving remains closed. Staff do not apply this policy. The staff
 `POST /api/donations` route was retired and `GET /api/donations` only reads

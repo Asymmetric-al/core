@@ -1143,6 +1143,7 @@ function GiveForm(props: {
   anonymous: boolean;
   cardRateBps: number | null;
   onFeeChanged: (offered: OfferedFee | null) => void;
+  onFreshFee: (offered: OfferedFee | null) => void;
   mode: "guest" | "signed_in";
   sourceSiteId: string | null;
   signInHref: string | null;
@@ -1954,6 +1955,8 @@ function GiveForm(props: {
           return;
         }
 
+        let freshFee: OfferedFee | null | undefined;
+
         if (signedIn) {
           const answer = await mayStillGive(
             props.client.link.target,
@@ -1999,6 +2002,7 @@ function GiveForm(props: {
           }
 
           props.onFreshAnswer(answer);
+          freshFee = answer.offeredFee;
         }
 
         const current = await readHeld(held, props.owner, gone).catch(
@@ -2018,12 +2022,21 @@ function GiveForm(props: {
         if (paymentOver(current.status)) {
           settle(current, held);
 
+          if (current.status === "canceled" && freshFee !== undefined) {
+            props.onFreshFee(freshFee);
+          }
+
           return;
         }
 
         if (held.account !== props.config.account) {
           forgetPayment(tab);
           pageGifts.release(key);
+
+          if (freshFee !== undefined) {
+            props.onFreshFee(freshFee);
+          }
+
           setOutcome(say(CHECKOUT_WORDS.accountChanged));
 
           return;
@@ -3670,6 +3683,7 @@ function CheckoutGift(
         }
 
         showNow(answer.config);
+        cardFee.renew(answer.config.offeredFee);
 
         return true;
       }
@@ -3947,6 +3961,7 @@ function CheckoutGift(
               anonymous={anonymous}
               cardRateBps={cardRateBps}
               onFeeChanged={cardFee.change}
+              onFreshFee={cardFee.renew}
               mode={mode}
               sourceSiteId={sourceSiteId}
               signInHref={props.accountLinks ? signInHref : null}

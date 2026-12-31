@@ -77,6 +77,8 @@ const cardStatus = {
 
 type Gift = DonorCommitmentRow;
 
+const FEE_CHANGED = "fee_changed";
+
 const skipStatus = {
   requested: (date: string) =>
     `Skip requested for your gift on ${date}. We’ll show here when it is set.`,
@@ -637,8 +639,21 @@ function Controls({
       close();
       notify(line ? "amount" : (edit?.kind ?? null));
     } catch (error_) {
-      if (edit?.kind === "skip") {
-        settleRefusal(error_ instanceof Error ? error_ : null);
+      const refused = error_ instanceof Error ? error_ : null;
+
+      if (
+        line &&
+        refused &&
+        "code" in refused &&
+        refused.code === FEE_CHANGED
+      ) {
+        setError(refused.message);
+
+        return;
+      }
+
+      if (line || edit?.kind === "skip") {
+        settleRefusal(refused);
 
         return;
       }
@@ -700,6 +715,7 @@ function Controls({
             onChange={(event) => {
               setAmount(event.target.value);
               setKey(crypto.randomUUID());
+              setError("");
             }}
           />
         </label>

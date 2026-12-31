@@ -39,6 +39,7 @@ const intent = {
 };
 
 const key = randomUUID();
+const lineId = randomUUID();
 const confirm = { revision: 2, key, setupId, setupIntentId: intent.id };
 
 const parkedStop = {
@@ -826,6 +827,47 @@ test.each([
     expect(dispatch.sendOperation).not.toHaveBeenCalled();
   },
 );
+
+test("tells a donor whose card fee changed meanwhile, with a code of its own", async () => {
+  const { request, rpc, stripe } = signIn("donor");
+  rpc.mockResolvedValueOnce({
+    data: null,
+    error: { code: "55000", message: "recurring_fee_changed" },
+  });
+
+  const response = await routes.changeRecurringAmount(
+    request(`/${groupId}/amount`, {
+      revision: 2,
+      key,
+      lineId,
+      cents: 20_000,
+      fee: 628,
+    }),
+    { params: Promise.resolve({ groupId }) },
+  );
+
+  expect(response.status).toBe(409);
+  await expect(response.json()).resolves.toMatchObject({
+    error: "The card fee changed. Check the new total.",
+    code: "fee_changed",
+  });
+  expect(stripe).not.toHaveBeenCalled();
+});
+
+test("still calls an amount that can't be right a mistake in the request", async () => {
+  const { portal, rpc } = fixture();
+  rpc.mockResolvedValueOnce({
+    data: null,
+    error: { code: "22023", message: "Invalid monthly amount or line" },
+  });
+
+  await expect(
+    portal.amount(groupId, { revision: 2, key, lineId, cents: 20_000, fee: 0 }),
+  ).rejects.toMatchObject({
+    status: 400,
+    message: "Check the amount and try again.",
+  });
+});
 
 test("says why a paused gift cannot be skipped", async () => {
   const { portal, rpc } = fixture();
