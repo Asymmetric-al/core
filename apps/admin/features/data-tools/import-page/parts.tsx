@@ -171,15 +171,28 @@ export function SubmitButton({
 
 export function ResetEdits({
   checked,
+  noteId,
   onChange,
 }: {
   checked: boolean;
+  noteId?: string | undefined;
   onChange: (checked: boolean) => void;
 }) {
   return (
-    <FieldLabel>
-      <Checkbox checked={checked} onCheckedChange={onChange} />
-      {CORRECTION_WORDS.startFromFile}
-    </FieldLabel>
+    <div className="flex flex-col gap-2">
+      {noteId === undefined ? null : (
+        <p id={noteId} className="text-sm font-medium">
+          {CORRECTION_WORDS.tickToSave}
+        </p>
+      )}
+      <FieldLabel>
+        <Checkbox
+          checked={checked}
+          aria-describedby={noteId}
+          onCheckedChange={onChange}
+        />
+        {CORRECTION_WORDS.startFromFile}
+      </FieldLabel>
+    </div>
   );
 }

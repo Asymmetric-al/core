@@ -1,11 +1,12 @@
 import { after } from "next/server";
 
 import { setLoginAddress } from "./auth-links";
-import { addressChangedMail, readAuthSender } from "./auth-mail";
+import { addressChangedMail } from "./auth-mail";
 import {
   clearLanding,
   doorwayRefused,
   doorwayResponse,
+  otherAccountView,
   doorwayUnavailable,
 } from "./doorway-page";
 import type {
@@ -14,7 +15,8 @@ import type {
   DoorwayProducer,
   DoorwayView,
 } from "./doorway-page";
-import { defaultHome, landingKey, signInPath } from "./doorway-password";
+import { defaultHome, landingKey, signInLink } from "./doorway-password";
+import { readNamedSender } from "./organization-name";
 import { signedInPerson } from "./signed-in-person";
 import type { SignedInPerson } from "./signed-in-person";
 import type { MailOutcome } from "../email/gateway";
@@ -56,7 +58,7 @@ const signInView = (): DoorwayView => ({
   title: "Sign in to continue",
   message:
     "Sign in, in this browser, with the account this link is for. Then open the link from your e-mail again.",
-  link: { href: signInPath(), label: "Sign in" },
+  link: signInLink(),
 });
 
 const waitingView = (): DoorwayView => ({
@@ -143,7 +145,7 @@ async function tellOldAddress(
   requestId: string,
 ): Promise<void> {
   try {
-    const sender = await readAuthSender(tenantId);
+    const sender = await readNamedSender(tenantId);
 
     if (!sender) {
       return;
@@ -156,7 +158,7 @@ async function tellOldAddress(
         requestId,
         recipient: { kind: "login", id: userId, email: oldEmail },
       },
-      addressChangedMail(sender.fromName),
+      addressChangedMail(sender.organization),
     );
 
     if (told.status !== "sent" && told.status !== "suppressed") {
@@ -187,15 +189,30 @@ export function addressChangeProducer(
   const done = (context: DoorwayContext, view: DoorwayView) =>
     doorwayResponse(view, { cookies: [clearLanding(context.path)] });
 
-  async function admit({ recipientUserId, recoveryPath }: DoorwayAdmission) {
+  async function admit({
+    recipientUserId,
+    recoveryPath,
+    path,
+    csrf,
+  }: DoorwayAdmission) {
     const person = await signedInPerson();
 
     if (person === "unavailable") {
       return doorwayUnavailable(recoveryPath);
     }
 
-    if (!person || !recipientUserId || person.id !== recipientUserId) {
+    if (!person) {
       return doorwayResponse(signInView(), { status: 401 });
+    }
+
+    if (person.id !== recipientUserId) {
+      return doorwayResponse(
+        otherAccountView(
+          { path, csrf },
+          "This link is for another account. Sign out, sign in with the account it was sent to, then open the link in your email again.",
+        ),
+        { status: 401 },
+      );
     }
 
     return null;

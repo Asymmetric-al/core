@@ -2,9 +2,18 @@
 -- delivery and an attributed step for each staff resume. Lock the ministry
 -- and assignment, the import, then its heavy-job slot. A sweep rechecks the
 -- same import under its row lock. Worker request and lease locks stay first.
--- The open duplicate filing check now follows the resumed request. Rule version 9
+-- The open duplicate filing check now follows the resumed request. An import that
+-- still files its own possible duplicates may go on, another one waits for it. A
+-- suspension keeps that filing for later, also inside a batch. Rule version 9
 -- puts affected retention classes back into report-only mode until reviewed.
--- EXPAND-EXCEPTION: extend the import step CHECK and replace the status transition trigger in this transaction. The existing guard still enforces every old transition. Default grants on the two new functions are cleared before granting the human role. issue=AL-2576
+--
+-- A run starts with Confirm or with a resume. A field right that ended belongs to the
+-- run that lost it: imports_migration_left_out_fields.run_revision is the revision of the
+-- step import_resumed that started this run, or 0 for the run that Confirm started.
+-- A later run writes the field again if its person may edit it, and can lose it again.
+-- The step keeps the last row with a result before it, so a loss is shown with its rows.
+-- EXPAND-EXCEPTION: extend the import step CHECK, replace the status transition trigger and put the run into the primary key of the fields left out, all in this transaction. The existing guard still enforces every old transition, and the wider key accepts every row that the old one did. Only the functions below name the key. Default grants on the three new functions are cleared before granting the human role and the guard. issue=AL-2576
+-- LOCK-REVIEWED: issue=AL-2576 imports_migration_left_out_fields holds at most one row for each field and run of an import, so the new key and CHECK read few rows. ACCESS EXCLUSIVE on it, the imports and their steps lasts until COMMIT, with a lock_timeout of 5 seconds.
 -- Recovery. A second run stops at ADD COLUMN resumed_by (42701) and rolls back.
 -- The following read-only check is true after commit:
 --   SELECT pg_catalog.to_regprocedure('public.resume_data_import(uuid,uuid,uuid,integer,jsonb)') IS NOT NULL;
@@ -31,11 +40,31 @@ SELECT 'imports_migration_imports', fields.key, surfaces.surface, false, false, 
 ON CONFLICT ON CONSTRAINT field_policies_lookup_key DO NOTHING;
 
 ALTER TABLE public.imports_migration_import_steps
+  ADD COLUMN last_row integer,
+  ADD CONSTRAINT imports_migration_import_steps_last_row_check
+    CHECK ((last_row IS NOT NULL) = (step = 'import_resumed') AND coalesce(last_row, 0) >= 0),
   DROP CONSTRAINT imports_migration_import_steps_step_check,
   ADD CONSTRAINT imports_migration_import_steps_step_check
     CHECK (step IN ('draft_started', 'file_recorded', 'file_choice_saved', 'letters_confirmed', 'header_confirmed',
                     'columns_saved', 'columns_confirmed', 'plan_built',
                     'rows_decided', 'import_confirmed', 'import_cancelled', 'import_stop_asked', 'import_resumed'));
+
+ALTER TABLE public.imports_migration_left_out_fields
+  ADD COLUMN run_revision integer NOT NULL DEFAULT 0,
+  ADD CONSTRAINT imports_migration_left_out_fields_run_check
+    CHECK (run_revision = 0 OR (run_revision > 0 AND reason_code = 'right_ended')),
+  DROP CONSTRAINT imports_migration_left_out_fields_pkey,
+  ADD CONSTRAINT imports_migration_left_out_fields_pkey
+    PRIMARY KEY (tenant_id, environment, import_id, field_key, run_revision);
+
+INSERT INTO public.field_policies
+  (record_type, field_key, surface, visible, editable, exportable, sensitivity_category)
+SELECT fields.record_type, fields.field_key, surfaces.surface, false, false, false,
+       'internal'::public.field_sensitivity_category
+  FROM (VALUES ('imports_migration_import_steps', 'last_row'),
+               ('imports_migration_left_out_fields', 'run_revision')) AS fields (record_type, field_key)
+ CROSS JOIN pg_catalog.unnest(ARRAY['mission_control', 'donor', 'missionary', 'public', 'export']) AS surfaces (surface)
+ON CONFLICT ON CONSTRAINT field_policies_lookup_key DO NOTHING;
 
 DROP TRIGGER imports_migration_imports_status_forward_only ON public.imports_migration_imports;
 CREATE TRIGGER imports_migration_imports_status_forward_only
@@ -460,6 +489,24 @@ AS $function$
     FROM (SELECT authz.assignment_capabilities(p_assignment_id) AS rights) AS held;
 $function$;
 
+CREATE FUNCTION tenant_guard.import_run_revision(p_import public.imports_migration_imports)
+ RETURNS integer
+ LANGUAGE sql
+ STABLE
+ SET search_path TO ''
+AS $function$
+  SELECT coalesce(pg_catalog.max(s.revision), 0)
+    FROM public.imports_migration_import_steps AS s
+   WHERE s.tenant_id = p_import.tenant_id
+     AND s.environment = p_import.environment
+     AND s.import_id = p_import.id
+     AND s.step = 'import_resumed';
+$function$;
+
+ALTER FUNCTION tenant_guard.import_run_revision(public.imports_migration_imports) OWNER TO postgres;
+REVOKE ALL ON FUNCTION tenant_guard.import_run_revision(public.imports_migration_imports) FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION tenant_guard.import_run_revision(public.imports_migration_imports) TO tenant_guard;
+
 CREATE OR REPLACE FUNCTION tenant_guard.hold_import(p_tenant_id uuid, p_dispatch_request_id uuid, p_fencing_token bigint, p_needs_lease boolean, OUT outcome text, OUT import public.imports_migration_imports, OUT lease public.workflow_chunk_leases)
  RETURNS record
  LANGUAGE plpgsql
@@ -566,8 +613,9 @@ BEGIN
   END IF;
 
   -- Keep the first waiting dispatch alive. The next attempt checks the same
-  -- assignment, file, plan age and heavy-job slot before it can start.
-  IF v_suspended AND p_needs_lease IS FALSE AND (
+  -- assignment, file, plan age and heavy-job slot before it can start. A filing
+  -- waits too, whether the suspension came before its batch or inside it.
+  IF v_suspended AND (
        import.status = 'waiting_to_start' OR
        (import.finished_at IS NOT NULL AND
         tenant_guard.import_still_files_duplicates(p_tenant_id, import.id))) THEN
@@ -592,8 +640,8 @@ BEGIN
   IF v_proved IS NOT TRUE THEN
     outcome := 'authority_lost';
 
-    -- Keep the existing no-write result for every leased caller. The reason
-    -- stored for staff distinguishes a suspension from a revoked assignment.
+    -- No caller writes another row. The reason stored for staff
+    -- distinguishes a suspension from a revoked assignment.
     PERFORM tenant_guard.ask_import_to_stop(import,
       CASE WHEN v_suspended THEN 'organization_suspended' ELSE outcome END);
 
@@ -606,7 +654,7 @@ BEGIN
 
     -- The stop itself may leave a possible duplicate on a row already saved.
     -- Keep this dispatch open to file it when the ministry returns.
-    IF v_suspended AND p_needs_lease IS FALSE AND import.finished_at IS NOT NULL
+    IF v_suspended AND import.finished_at IS NOT NULL
        AND tenant_guard.import_still_files_duplicates(p_tenant_id, import.id) THEN
       outcome := 'paused';
     END IF;
@@ -1246,6 +1294,7 @@ DECLARE
   v_is_stopping boolean;
   v_replay boolean;
   v_content jsonb;
+  v_run integer;
   v_left_out text[];
   v_restrictions jsonb;
 BEGIN
@@ -1297,12 +1346,14 @@ BEGIN
     RAISE EXCEPTION 'imports: the plan is missing' USING ERRCODE = 'P0002';
   END IF;
 
+  v_run := tenant_guard.import_run_revision(v_import);
   v_left_out := ARRAY(
     SELECT l.field_key
       FROM public.imports_migration_left_out_fields AS l
      WHERE l.tenant_id = v_import.tenant_id
        AND l.environment = v_import.environment
        AND l.import_id = v_import.id
+       AND (l.reason_code = 'confirmer_cannot_edit' OR l.run_revision = v_run)
      ORDER BY l.recorded_at, l.field_key);
 
   v_restrictions := tenant_guard.import_fields_of_kinds(v_content, ARRAY['restriction']);
@@ -1326,7 +1377,20 @@ BEGIN
        WHERE l.tenant_id = v_import.tenant_id
          AND l.environment = v_import.environment
          AND l.import_id = v_import.id
-         AND l.reason_code = 'right_ended'),
+         AND l.reason_code = 'right_ended'
+         AND l.run_revision = v_run),
+    -- Only the first batch after a resume can hold a person whom an earlier run had already
+    -- written without one of these fields, and whose answer it had lost.
+    'lost_before', (
+      SELECT coalesce(pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object(
+               'field', l.field_key, 'first_row', l.first_row) ORDER BY l.run_revision, l.field_key), '[]'::jsonb)
+        FROM public.imports_migration_left_out_fields AS l
+       WHERE v_lease.chunk_key + v_import.resume_chunk_shift = v_import.resume_first_chunk
+         AND l.tenant_id = v_import.tenant_id
+         AND l.environment = v_import.environment
+         AND l.import_id = v_import.id
+         AND l.reason_code = 'right_ended'
+         AND l.run_revision < v_run),
     'required_fields', v_content -> 'requiredFields',
     'rows', (
       SELECT coalesce(pg_catalog.jsonb_agg(
@@ -1387,6 +1451,101 @@ BEGIN
          AND s.plan_revision = v_import.plan_revision
          AND s.position > v_from
          AND s.position <= LEAST(v_from + v_lease.chunk_size, v_import.handed_out_to)
+         AND (s.planned IN ('new', 'fill_in')
+              OR (s.planned = 'kept' AND s.changes @> '[{"kept": false}]'::jsonb))
+         AND NOT EXISTS (
+           SELECT FROM public.imports_migration_row_outcomes AS o
+            WHERE o.tenant_id = s.tenant_id
+              AND o.environment = s.environment
+              AND o.import_id = s.import_id
+              AND o.row_number = s.row_number)));
+END;
+$function$;
+
+CREATE OR REPLACE FUNCTION tenant_guard.read_import_chunk_sources(p_tenant_id uuid, p_dispatch_request_id uuid, p_fencing_token bigint)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+DECLARE
+  v_kind text;
+  v_held record;
+  v_lease public.workflow_chunk_leases%ROWTYPE;
+  v_import public.imports_migration_imports%ROWTYPE;
+  v_from bigint;
+  v_sources_left_out text[];
+BEGIN
+  PERFORM tenant_guard.enter(p_tenant_id);
+
+  SELECT r.subject_type
+    INTO v_kind
+    FROM public.workflow_dispatch_requests AS r
+   WHERE r.id = p_dispatch_request_id
+     AND r.tenant_id = p_tenant_id;
+
+  IF v_kind = 'import_plan' THEN
+    v_held := tenant_guard.hold_import_plan(p_tenant_id, p_dispatch_request_id, p_fencing_token, true);
+  ELSE
+    v_held := tenant_guard.hold_import(p_tenant_id, p_dispatch_request_id, p_fencing_token, true);
+  END IF;
+
+  IF v_held.outcome <> 'held' THEN
+    RETURN pg_catalog.jsonb_build_object('outcome', v_held.outcome);
+  END IF;
+
+  v_import := v_held.import;
+  v_lease := v_held.lease;
+  v_from := (v_lease.chunk_key::bigint - 1) * v_lease.chunk_size;
+
+  v_sources_left_out := ARRAY(
+    SELECT l.field_key
+      FROM public.imports_migration_left_out_fields AS l
+      JOIN public.imports_migration_plan_revisions AS p
+        ON p.tenant_id = l.tenant_id
+       AND p.environment = l.environment
+       AND p.import_id = l.import_id
+       AND p.revision = v_import.plan_revision
+     CROSS JOIN pg_catalog.jsonb_array_elements(p.content::jsonb #> '{use,fields}') AS f (item)
+     WHERE l.tenant_id = v_import.tenant_id
+       AND l.environment = v_import.environment
+       AND l.import_id = v_import.id
+       AND f.item ->> 'key' = l.field_key
+       AND f.item ->> 'kind' = 'source_id'
+       AND (l.reason_code = 'confirmer_cannot_edit'
+            OR l.run_revision = tenant_guard.import_run_revision(v_import)));
+
+  RETURN pg_catalog.jsonb_build_object(
+    'outcome', 'found',
+    'tenant_id', v_import.tenant_id,
+    'namespace', (
+      SELECT pg_catalog.jsonb_build_object(
+               'id', n.id, 'tenant_id', n.tenant_id, 'environment', n.environment,
+               'source_system', n.source_system, 'installation', n.installation, 'mode', n.mode)
+        FROM public.imports_migration_source_namespaces AS n
+       WHERE n.tenant_id = v_import.tenant_id
+         AND n.environment = v_import.environment
+         AND n.id = v_import.source_namespace_id),
+    'rows', (
+      SELECT coalesce(pg_catalog.jsonb_agg(
+               pg_catalog.jsonb_build_object(
+                 'row', s.row_number,
+                 'source_id', CASE WHEN pg_catalog.cardinality(v_sources_left_out) = 0 OR NOT EXISTS (
+                    SELECT FROM pg_catalog.jsonb_array_elements(s.content -> 'effects') AS e (item)
+                     WHERE e.item ->> 'field' = ANY (v_sources_left_out))
+                   THEN s.file_source_id END,
+                 'separate_from', CASE WHEN s.decision = 'add_as_new' THEN s.fitted_record_ids END,
+                 'chosen', coalesce(s.decision = 'use_match' AND s.reason_code <> 'address_from_service', false))
+               ORDER BY s.position), '[]'::jsonb)
+        FROM public.imports_migration_staged_rows AS s
+       WHERE v_kind = 'import' AND v_import.finished_at IS NULL
+         AND NOT s.omitted_at_confirmation
+         AND s.tenant_id = v_import.tenant_id
+         AND s.environment = v_import.environment
+         AND s.import_id = v_import.id
+         AND s.plan_revision = v_import.plan_revision
+         AND s.position > v_from
+         AND s.position <= v_from + v_lease.chunk_size
          AND (s.planned IN ('new', 'fill_in')
               OR (s.planned = 'kept' AND s.changes @> '[{"kept": false}]'::jsonb))
          AND NOT EXISTS (
@@ -1621,6 +1780,88 @@ BEGIN
 END;
 $function$;
 
+CREATE OR REPLACE FUNCTION tenant_guard.record_import_lost_fields(p_tenant_id uuid, p_dispatch_request_id uuid, p_fencing_token bigint, p_fields jsonb, p_outcomes jsonb)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+DECLARE
+  v_held record;
+  v_lease public.workflow_chunk_leases%ROWTYPE;
+  v_import public.imports_migration_imports%ROWTYPE;
+  v_from bigint;
+  v_recorded jsonb;
+BEGIN
+  PERFORM tenant_guard.enter(p_tenant_id);
+
+  v_recorded := tenant_guard.record_import_outcomes(
+    p_tenant_id, p_dispatch_request_id, p_fencing_token, p_outcomes);
+
+  IF v_recorded ->> 'outcome' IS DISTINCT FROM 'recorded' THEN
+    RETURN v_recorded;
+  END IF;
+
+  v_held := tenant_guard.hold_import(p_tenant_id, p_dispatch_request_id, p_fencing_token, true);
+
+  -- The right ended after these rows were written: they are recorded and the import is
+  -- stopping. The worker has to hear that, because it settles the stop.
+  IF v_held.outcome = 'authority_lost' AND v_recorded ->> 'status' = 'stopping' THEN
+    RETURN v_recorded;
+  END IF;
+
+  IF v_held.outcome <> 'held' THEN
+    RETURN pg_catalog.jsonb_build_object('outcome', v_held.outcome);
+  END IF;
+
+  v_import := v_held.import;
+  v_lease := v_held.lease;
+  v_from := (v_lease.chunk_key::bigint - 1) * v_lease.chunk_size;
+
+  IF pg_catalog.jsonb_typeof(p_fields) IS DISTINCT FROM 'array' THEN
+    RAISE EXCEPTION 'imports: the lost fields are not a list' USING ERRCODE = '22023';
+  END IF;
+
+  INSERT INTO public.imports_migration_left_out_fields (
+    tenant_id, environment, import_id, field_key, reason_code, first_row, run_revision, retention_class
+  )
+  SELECT v_import.tenant_id, v_import.environment, v_import.id,
+         f.field_key, 'right_ended', pg_catalog.min(s.row_number),
+         tenant_guard.import_run_revision(v_import), 'run_evidence'
+    FROM pg_catalog.jsonb_array_elements_text(p_fields) AS f (field_key)
+    JOIN public.imports_migration_staged_rows AS s
+      ON s.tenant_id = v_import.tenant_id
+     AND s.environment = v_import.environment
+     AND s.import_id = v_import.id
+     AND s.plan_revision = v_import.plan_revision
+     AND s.position > v_from
+     AND s.position <= v_from + v_lease.chunk_size
+     AND (s.planned IN ('new', 'fill_in')
+          OR (s.planned = 'kept' AND s.changes @> '[{"kept": false}]'::jsonb))
+     AND EXISTS (
+       SELECT FROM pg_catalog.jsonb_array_elements(s.content -> 'effects') AS e (item)
+        WHERE e.item ->> 'field' = f.field_key)
+     AND NOT EXISTS (
+       SELECT FROM public.imports_migration_row_outcomes AS o
+        WHERE o.tenant_id = s.tenant_id
+          AND o.environment = s.environment
+          AND o.import_id = s.import_id
+          AND o.row_number = s.row_number)
+     -- Whoever confirmed had already left this field out of every run.
+     AND NOT EXISTS (
+       SELECT FROM public.imports_migration_left_out_fields AS l
+        WHERE l.tenant_id = v_import.tenant_id
+          AND l.environment = v_import.environment
+          AND l.import_id = v_import.id
+          AND l.field_key = f.field_key
+          AND l.reason_code = 'confirmer_cannot_edit')
+   GROUP BY f.field_key
+  ON CONFLICT (tenant_id, environment, import_id, field_key, run_revision) DO NOTHING;
+
+  RETURN v_recorded;
+END;
+$function$;
+
 CREATE OR REPLACE FUNCTION tenant_guard.read_data_import(p_tenant_id uuid, p_import_id uuid)
  RETURNS jsonb
  LANGUAGE plpgsql
@@ -1717,7 +1958,18 @@ BEGIN
     'left_out_fields', (
       SELECT coalesce(pg_catalog.jsonb_agg(
                pg_catalog.jsonb_build_object(
-                 'field_key', l.field_key, 'reason_code', l.reason_code, 'first_row', l.first_row)
+                 'field_key', l.field_key, 'reason_code', l.reason_code, 'first_row', l.first_row,
+                 -- The next resume ended the run that had lost this field.
+                 'last_row', CASE WHEN l.reason_code = 'right_ended' THEN (
+                   SELECT s.last_row
+                     FROM public.imports_migration_import_steps AS s
+                    WHERE s.tenant_id = l.tenant_id
+                      AND s.environment = l.environment
+                      AND s.import_id = l.import_id
+                      AND s.step = 'import_resumed'
+                      AND s.revision > l.run_revision
+                    ORDER BY s.revision
+                    LIMIT 1) END)
                ORDER BY l.recorded_at, l.field_key), '[]'::jsonb)
         FROM public.imports_migration_left_out_fields AS l
        WHERE ('imports.prepare' = ANY(v_rights)
@@ -1962,7 +2214,14 @@ BEGIN
      OR EXISTS (SELECT FROM public.imports_migration_imports AS i
                  WHERE i.tenant_id = v_ctx.tenant_id AND i.environment = v_import.environment
                    AND i.status = 'waiting_to_start')
-     OR tenant_guard.import_still_files_duplicates(v_ctx.tenant_id) THEN
+     -- This import may go on while it files its own possible duplicates. Its first batch files the rest.
+     OR EXISTS (SELECT FROM public.workflow_dispatch_requests AS r
+                 WHERE r.tenant_id = v_ctx.tenant_id AND r.workflow_name = 'workflows/chunk.requested'
+                   AND r.subject_type = 'import' AND r.subject_id <> v_import.id::text
+                   AND r.status <> 'dead_letter' AND r.lease_expires_at IS NOT NULL
+                   AND CASE WHEN pg_catalog.pg_input_is_valid(r.subject_id, 'uuid')
+                            THEN tenant_guard.import_still_files_duplicates(v_ctx.tenant_id, r.subject_id::uuid)
+                            ELSE false END) THEN
     RETURN pg_catalog.jsonb_build_object('outcome', 'other_import_running');
   END IF;
 
@@ -2024,10 +2283,16 @@ BEGIN
     'planRevision', v_import.plan_revision, 'chunk', v_chunk, 'actorId', v_profile);
 
   INSERT INTO public.imports_migration_import_steps (
-    tenant_id, environment, import_id, revision, operation_id, step, actor_id, retention_class
+    tenant_id, environment, import_id, revision, operation_id, step, actor_id, retention_class, last_row
   ) VALUES (
     v_import.tenant_id, v_import.environment, v_import.id, v_import.revision + 1, p_operation_id,
-    'import_resumed', v_ctx.actor_id, 'run_evidence'
+    'import_resumed', v_ctx.actor_id, 'run_evidence',
+    coalesce((SELECT o.row_number
+                FROM public.imports_migration_row_outcomes AS o
+               WHERE o.tenant_id = v_import.tenant_id AND o.environment = v_import.environment
+                 AND o.import_id = v_import.id
+               ORDER BY o.row_number DESC
+               LIMIT 1), 0)
   );
 
   UPDATE public.imports_migration_imports AS i

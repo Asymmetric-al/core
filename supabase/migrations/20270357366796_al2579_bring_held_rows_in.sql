@@ -1312,7 +1312,10 @@ BEGIN
   v_left_out := ARRAY(
     SELECT l.field_key FROM public.imports_migration_left_out_fields AS l
      WHERE l.tenant_id = p_tenant_id AND l.environment = v_parent.environment
-       AND l.import_id = v_parent.id ORDER BY l.recorded_at, l.field_key);
+       AND l.import_id = v_parent.id
+       AND (l.reason_code = 'confirmer_cannot_edit'
+            OR l.run_revision = tenant_guard.import_run_revision(v_parent))
+     ORDER BY l.recorded_at, l.field_key);
 
   v_payload := tenant_guard.held_review_row(v_row,
     tenant_guard.import_fields_of_kinds(v_content, ARRAY['restriction']), v_left_out,
@@ -2689,7 +2692,10 @@ BEGIN
 
   RETURN tenant_guard.import_results(v_import) || tenant_guard.import_last_rename(v_import)
     || pg_catalog.jsonb_build_object(
-      'discard_at', CASE WHEN v_import.discarded_at IS NULL THEN tenant_guard.draft_discard_due(v_import) END,
+      -- A draft that has to be kept shows no discard date.
+      'discard_at', CASE WHEN v_import.discarded_at IS NULL
+                          AND NOT tenant_guard.artifact_is_held(v_import.tenant_id, 'imports', v_import.id)
+                         THEN tenant_guard.draft_discard_due(v_import) END,
       'discarded_at', v_import.discarded_at,
       'expired', v_import.discarded_at IS NOT NULL AND EXISTS (
         SELECT FROM public.imports_migration_import_steps AS ending
@@ -2706,7 +2712,20 @@ BEGIN
              SELECT c.item ->> 'field' AS field, pg_catalog.min(c.place) AS first_place
                FROM pg_catalog.jsonb_array_elements(v_import.mapped_fields) WITH ORDINALITY AS c(item, place)
               WHERE c.item ->> 'field' IS NOT NULL
-              GROUP BY c.item ->> 'field') AS keys))
+              GROUP BY c.item ->> 'field') AS keys),
+         -- The fields whose values this import replaces, with the kind that Review saw.
+         'resume_replaces', (
+         SELECT coalesce(pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object(
+                  'key', used.item -> 'key', 'kind', used.item -> 'kind') ORDER BY used.place), '[]'::jsonb)
+           FROM public.imports_migration_plan_revisions AS p
+          CROSS JOIN LATERAL (SELECT p.content::jsonb -> 'use' AS use) AS c
+          CROSS JOIN LATERAL pg_catalog.jsonb_array_elements(c.use -> 'fields')
+                       WITH ORDINALITY AS used (item, place)
+          WHERE p.tenant_id = v_import.tenant_id
+            AND p.environment = v_import.environment
+            AND p.import_id = v_import.id
+            AND p.revision = v_import.plan_revision
+            AND c.use -> 'replace' ? (used.item ->> 'key')))
        ELSE '{}'::jsonb END
     || CASE WHEN v_rights && ARRAY['imports.prepare', 'imports.run'] THEN pg_catalog.jsonb_build_object(
          'needs', v_needs, 'replaces', CASE WHEN v_replaces THEN v_people -> 'replaces' END,
@@ -2794,7 +2813,18 @@ BEGIN
     'left_out_fields', (
       SELECT coalesce(pg_catalog.jsonb_agg(
                pg_catalog.jsonb_build_object(
-                 'field_key', l.field_key, 'reason_code', l.reason_code, 'first_row', l.first_row)
+                 'field_key', l.field_key, 'reason_code', l.reason_code, 'first_row', l.first_row,
+                 -- The next resume ended the run that had lost this field.
+                 'last_row', CASE WHEN l.reason_code = 'right_ended' THEN (
+                   SELECT s.last_row
+                     FROM public.imports_migration_import_steps AS s
+                    WHERE s.tenant_id = l.tenant_id
+                      AND s.environment = l.environment
+                      AND s.import_id = l.import_id
+                      AND s.step = 'import_resumed'
+                      AND s.revision > l.run_revision
+                    ORDER BY s.revision
+                    LIMIT 1) END)
                ORDER BY l.recorded_at, l.field_key), '[]'::jsonb)
         FROM public.imports_migration_left_out_fields AS l
        WHERE ('imports.prepare' = ANY(v_rights)
@@ -2964,7 +2994,10 @@ BEGIN
   v_left_out := ARRAY(
     SELECT l.field_key FROM public.imports_migration_left_out_fields AS l
      WHERE l.tenant_id = v_import.tenant_id AND l.environment = v_import.environment
-       AND l.import_id = v_import.id ORDER BY l.recorded_at, l.field_key);
+       AND l.import_id = v_import.id
+       AND (l.reason_code = 'confirmer_cannot_edit'
+            OR l.run_revision = tenant_guard.import_run_revision(v_import))
+     ORDER BY l.recorded_at, l.field_key);
   v_clears := coalesce(v_content #> '{use,clear}', '[]'::jsonb);
   v_restrictions := tenant_guard.import_fields_of_kinds(v_content, ARRAY['restriction']);
 
@@ -3208,18 +3241,29 @@ BEGIN
     'revision', v_import.revision,
     'brought_in_count', v_import.reviewed_count - v_import.review_left_out_count,
     'confirmed', v_import.confirmed_at IS NOT NULL,
-    -- A field left out at Confirm applies to every row. A later loss of access starts
-    -- at the first affected row. Keep this distinction for readers with View alone.
+    -- A field left out at Confirm applies to every row: null. A later loss of access starts at
+    -- the first affected row and ends where the next resume began. Keep this distinction for
+    -- readers with View alone.
     'omitted_identifiers', (
-      SELECT coalesce(pg_catalog.jsonb_object_agg(o.kind, o.first_row), '{}'::jsonb)
+      SELECT coalesce(pg_catalog.jsonb_object_agg(o.kind, o.spans), '{}'::jsonb)
         FROM (
           SELECT f.item ->> 'kind' AS kind,
-                 CASE WHEN pg_catalog.bool_and(l.first_row IS NOT NULL) THEN pg_catalog.min(l.first_row) END AS first_row
+                 CASE WHEN pg_catalog.bool_and(l.first_row IS NOT NULL) THEN
+                   pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object(
+                     'first_row', l.first_row, 'last_row', next_run.last_row) ORDER BY l.first_row, l.field_key) END AS spans
             FROM public.imports_migration_left_out_fields AS l
             JOIN public.imports_migration_plan_revisions AS p
               ON p.tenant_id = l.tenant_id AND p.environment = l.environment
              AND p.import_id = l.import_id AND p.revision = v_import.plan_revision
            CROSS JOIN pg_catalog.jsonb_array_elements(p.content::jsonb #> '{use,fields}') AS f (item)
+            LEFT JOIN LATERAL (
+              SELECT s.last_row
+                FROM public.imports_migration_import_steps AS s
+               WHERE s.tenant_id = l.tenant_id AND s.environment = l.environment
+                 AND s.import_id = l.import_id AND s.step = 'import_resumed'
+                 AND s.revision > l.run_revision
+               ORDER BY s.revision
+               LIMIT 1) AS next_run ON true
            WHERE l.tenant_id = v_import.tenant_id AND l.environment = v_import.environment
              AND l.import_id = v_import.id AND f.item ->> 'key' = l.field_key
              AND f.item ->> 'kind' IN ('source_id', 'email')

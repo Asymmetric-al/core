@@ -304,7 +304,10 @@ BEGIN
 
   RETURN tenant_guard.import_results(v_import) || tenant_guard.import_last_rename(v_import)
     || pg_catalog.jsonb_build_object(
-      'discard_at', CASE WHEN v_import.discarded_at IS NULL THEN tenant_guard.draft_discard_due(v_import) END,
+      -- A draft that has to be kept shows no discard date.
+      'discard_at', CASE WHEN v_import.discarded_at IS NULL
+                          AND NOT tenant_guard.artifact_is_held(v_import.tenant_id, 'imports', v_import.id)
+                         THEN tenant_guard.draft_discard_due(v_import) END,
       'discarded_at', v_import.discarded_at,
       'expired', v_import.discarded_at IS NOT NULL AND EXISTS (
         SELECT FROM public.imports_migration_import_steps AS ending
@@ -321,7 +324,20 @@ BEGIN
              SELECT c.item ->> 'field' AS field, pg_catalog.min(c.place) AS first_place
                FROM pg_catalog.jsonb_array_elements(v_import.mapped_fields) WITH ORDINALITY AS c(item, place)
               WHERE c.item ->> 'field' IS NOT NULL
-              GROUP BY c.item ->> 'field') AS keys))
+              GROUP BY c.item ->> 'field') AS keys),
+         -- The fields whose values this import replaces, with the kind that Review saw.
+         'resume_replaces', (
+         SELECT coalesce(pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object(
+                  'key', used.item -> 'key', 'kind', used.item -> 'kind') ORDER BY used.place), '[]'::jsonb)
+           FROM public.imports_migration_plan_revisions AS p
+          CROSS JOIN LATERAL (SELECT p.content::jsonb -> 'use' AS use) AS c
+          CROSS JOIN LATERAL pg_catalog.jsonb_array_elements(c.use -> 'fields')
+                       WITH ORDINALITY AS used (item, place)
+          WHERE p.tenant_id = v_import.tenant_id
+            AND p.environment = v_import.environment
+            AND p.import_id = v_import.id
+            AND p.revision = v_import.plan_revision
+            AND c.use -> 'replace' ? (used.item ->> 'key')))
        ELSE '{}'::jsonb END
     || CASE WHEN v_rights && ARRAY['imports.prepare', 'imports.run'] THEN pg_catalog.jsonb_build_object(
          'needs', v_needs, 'replaces', CASE WHEN v_replaces THEN v_people -> 'replaces' END)
@@ -393,7 +409,18 @@ BEGIN
     'left_out_fields', (
       SELECT coalesce(pg_catalog.jsonb_agg(
                pg_catalog.jsonb_build_object(
-                 'field_key', l.field_key, 'reason_code', l.reason_code, 'first_row', l.first_row)
+                 'field_key', l.field_key, 'reason_code', l.reason_code, 'first_row', l.first_row,
+                 -- The next resume ended the run that had lost this field.
+                 'last_row', CASE WHEN l.reason_code = 'right_ended' THEN (
+                   SELECT s.last_row
+                     FROM public.imports_migration_import_steps AS s
+                    WHERE s.tenant_id = l.tenant_id
+                      AND s.environment = l.environment
+                      AND s.import_id = l.import_id
+                      AND s.step = 'import_resumed'
+                      AND s.revision > l.run_revision
+                    ORDER BY s.revision
+                    LIMIT 1) END)
                ORDER BY l.recorded_at, l.field_key), '[]'::jsonb)
         FROM public.imports_migration_left_out_fields AS l
        WHERE ('imports.prepare' = ANY(v_rights)
@@ -456,7 +483,7 @@ BEGIN
                  'row', page.row_number,
                  'group', CASE WHEN page.outcome = 'kept' THEN 'kept'
                                WHEN page.expired OR page.left_out_in_review THEN 'left_out' ELSE page.planned END,
-                 'expired', coalesce(page.expired, false),
+                 'expired', page.expired,
                  'left_out_in_review', page.left_out_in_review,
                  'cells', page.visible_cells,
                  'file_cells', CASE WHEN page.planned IN ('held','left_out') THEN
@@ -495,8 +522,7 @@ BEGIN
         FROM (
           -- The columns that hold the search term, so the caller can leave out
           -- a row that only a column closed to the person matches.
-          SELECT s.*, o.outcome, o.reason_code AS outcome_code, o.left_out_fields AS outcome_left_out, h.state = 'expired' AS expired,
-                 r.row_number IS NOT NULL AS left_out_in_review,
+          SELECT s.*, o.outcome, o.reason_code AS outcome_code, o.left_out_fields AS outcome_left_out, h.expired, h.left_out_in_review,
                  CASE WHEN p_search IS NOT NULL THEN (
                    SELECT pg_catalog.jsonb_agg(c.cell -> 'column')
                      FROM pg_catalog.jsonb_array_elements(s.visible_cells) AS c (cell)
@@ -508,24 +534,26 @@ BEGIN
              AND o.environment = s.environment
              AND o.import_id = s.import_id
              AND o.row_number = s.row_number
-            LEFT JOIN public.imports_migration_held_rows AS h
-              ON v_import.expired_count > 0
-             AND s.planned = 'held'
-             AND h.tenant_id = s.tenant_id
-             AND h.environment = s.environment
-             AND h.import_id = s.import_id
-             AND h.plan_revision = s.plan_revision
-             AND h.row_number = s.row_number
-             AND h.state = 'expired'
-            LEFT JOIN public.imports_migration_held_reviews AS r
-              ON v_import.review_left_out_count > 0
-             AND s.planned = 'held'
-             AND r.tenant_id = s.tenant_id
-             AND r.environment = s.environment
-             AND r.import_id = s.import_id
-             AND r.plan_revision = s.plan_revision
-             AND r.row_number = s.row_number
-             AND r.outcome = 'left_out'
+           CROSS JOIN LATERAL (
+             -- Each set is read once. As joins they were looked up by import alone while the
+             -- statistics do not know the expired rows yet: all of them for each row.
+             SELECT v_import.expired_count > 0 AND s.planned = 'held' AND s.row_number IN (
+                      SELECT q.row_number
+                        FROM public.imports_migration_held_rows AS q
+                       WHERE q.tenant_id = v_import.tenant_id
+                         AND q.environment = v_import.environment
+                         AND q.import_id = v_import.id
+                         AND q.plan_revision = v_import.plan_revision
+                         AND q.state = 'expired') AS expired,
+                    v_import.review_left_out_count > 0 AND s.planned = 'held' AND s.row_number IN (
+                      SELECT q.row_number
+                        FROM public.imports_migration_held_reviews AS q
+                       WHERE q.tenant_id = v_import.tenant_id
+                         AND q.environment = v_import.environment
+                         AND q.import_id = v_import.id
+                         AND q.plan_revision = v_import.plan_revision
+                         AND q.outcome = 'left_out') AS left_out_in_review
+           ) AS h
            WHERE s.tenant_id = v_import.tenant_id
              AND s.environment = v_import.environment
              AND s.import_id = v_import.id
@@ -533,7 +561,7 @@ BEGIN
              AND (p_group IS NULL
                   OR (s.planned = ANY (v_planned)
                       AND CASE WHEN o.outcome = 'kept' THEN 'kept'
-                               WHEN h.state = 'expired' OR r.row_number IS NOT NULL THEN 'left_out'
+                               WHEN h.expired OR h.left_out_in_review THEN 'left_out'
                                ELSE s.planned END = p_group))
              AND s.row_number > p_after_row
              AND (p_reason_code IS NULL OR s.reason_code = p_reason_code)
@@ -692,8 +720,7 @@ BEGIN
         FROM (
           SELECT coalesce(pg_catalog.cardinality(s.fitted_record_ids) > 1, false) AS multiple,
                  s.record_id, s.reason_code, s.refused_choice, s.left_out_fields, s.content ? 'excluded' AS excluded, f.address_from_service,
-                 coalesce(h.state = 'expired', false) AS expired,
-                 review.row_number IS NOT NULL AS left_out_in_review,
+                 h.expired, h.left_out_in_review,
                  pg_catalog.count(*) AS found, pg_catalog.max(s.row_number) AS last_row
             FROM private.import_review_source AS s
             LEFT JOIN public.imports_migration_row_outcomes AS o
@@ -701,24 +728,26 @@ BEGIN
              AND o.environment = s.environment
              AND o.import_id = s.import_id
              AND o.row_number = s.row_number
-            LEFT JOIN public.imports_migration_held_rows AS h
-              ON v_import.expired_count > 0
-             AND s.planned = 'held'
-             AND h.tenant_id = s.tenant_id
-             AND h.environment = s.environment
-             AND h.import_id = s.import_id
-             AND h.plan_revision = s.plan_revision
-             AND h.row_number = s.row_number
-             AND h.state = 'expired'
-            LEFT JOIN public.imports_migration_held_reviews AS review
-              ON v_import.review_left_out_count > 0
-             AND s.planned = 'held'
-             AND review.tenant_id = s.tenant_id
-             AND review.environment = s.environment
-             AND review.import_id = s.import_id
-             AND review.plan_revision = s.plan_revision
-             AND review.row_number = s.row_number
-             AND review.outcome = 'left_out'
+           CROSS JOIN LATERAL (
+             -- Each set is read once. As joins they were looked up by import alone while the
+             -- statistics do not know the expired rows yet: all of them for each row.
+             SELECT v_import.expired_count > 0 AND s.planned = 'held' AND s.row_number IN (
+                      SELECT q.row_number
+                        FROM public.imports_migration_held_rows AS q
+                       WHERE q.tenant_id = v_import.tenant_id
+                         AND q.environment = v_import.environment
+                         AND q.import_id = v_import.id
+                         AND q.plan_revision = v_import.plan_revision
+                         AND q.state = 'expired') AS expired,
+                    v_import.review_left_out_count > 0 AND s.planned = 'held' AND s.row_number IN (
+                      SELECT q.row_number
+                        FROM public.imports_migration_held_reviews AS q
+                       WHERE q.tenant_id = v_import.tenant_id
+                         AND q.environment = v_import.environment
+                         AND q.import_id = v_import.id
+                         AND q.plan_revision = v_import.plan_revision
+                         AND q.outcome = 'left_out') AS left_out_in_review
+           ) AS h
            CROSS JOIN LATERAL (
              SELECT coalesce((s.content ->> 'address_from_service')::boolean, false)
            ) AS f (address_from_service)
@@ -729,7 +758,7 @@ BEGIN
              AND (p_group IS NULL
                   OR (s.planned = ANY (v_planned)
                       AND CASE WHEN o.outcome = 'kept' THEN 'kept'
-                               WHEN h.state = 'expired' OR review.row_number IS NOT NULL THEN 'left_out'
+                               WHEN h.expired OR h.left_out_in_review THEN 'left_out'
                                ELSE s.planned END = p_group))
              AND (p_outcome IS NULL
                   OR o.outcome = p_outcome
@@ -737,7 +766,7 @@ BEGIN
                       AND s.planned = 'kept'
                       AND NOT s.changes @> '[{"kept": false}]'::jsonb))
            GROUP BY coalesce(pg_catalog.cardinality(s.fitted_record_ids) > 1, false), s.record_id, s.reason_code, s.refused_choice, s.left_out_fields, f.address_from_service, s.content ? 'excluded',
-                    coalesce(h.state = 'expired', false), review.row_number IS NOT NULL
+                    h.expired, h.left_out_in_review
         ) AS r));
 END;
 $function$;
@@ -838,28 +867,38 @@ CREATE OR REPLACE FUNCTION tenant_guard.import_history(p_import public.imports_m
  STABLE
  SET search_path TO ''
 AS $function$
-  WITH done AS (
+  WITH snap AS (
+    SELECT s.prior_history_kinds AS kinds
+      FROM public.imports_migration_import_steps AS s
+     WHERE s.tenant_id = p_import.tenant_id
+       AND s.environment = p_import.environment
+       AND s.import_id = p_import.id
+       AND s.prior_history_kinds IS NOT NULL
+     ORDER BY s.revision DESC
+     LIMIT 1
+  ), done AS (
     SELECT s.revision, s.actor_id, s.recorded_at,
-           CASE
-             WHEN s.step = 'rows_decided' AND s.revision IN (
-               SELECT e.revision
-                 FROM public.imports_migration_plan_edits AS e
-                WHERE e.tenant_id = p_import.tenant_id
-                  AND e.environment = p_import.environment
-                  AND e.import_id = p_import.id
-                  AND e.edit_kind <> 'exclude') THEN 'rows_corrected'
-             -- Every file has an upload of its own. Reading it again only records a step.
-             WHEN s.step = 'file_recorded' AND NOT EXISTS (
-               SELECT FROM public.imports_migration_uploads AS u
-                WHERE u.tenant_id = s.tenant_id
-                  AND u.environment = s.environment
-                  AND u.operation_id = s.operation_id) AND EXISTS (
-               SELECT FROM public.imports_migration_uploads AS u
-                WHERE u.tenant_id = p_import.tenant_id
-                  AND u.environment = p_import.environment
-                  AND u.id = p_import.file_id) THEN 'file_read_again'
-             ELSE s.step
-           END AS kind
+           coalesce(
+             s.history_kind,
+             (SELECT snap.kinds ->> s.revision::text FROM snap),
+             CASE
+               WHEN s.step = 'rows_decided' AND s.revision IN (
+                 SELECT e.revision
+                   FROM public.imports_migration_plan_edits AS e
+                  WHERE e.tenant_id = p_import.tenant_id
+                    AND e.environment = p_import.environment
+                    AND e.import_id = p_import.id
+                    AND e.edit_kind <> 'exclude') THEN 'rows_corrected'
+               WHEN s.step = 'file_recorded' AND NOT EXISTS (
+                 SELECT FROM public.imports_migration_uploads AS u
+                  WHERE u.tenant_id = s.tenant_id
+                    AND u.environment = s.environment
+                    AND u.operation_id = s.operation_id) AND EXISTS (
+                 SELECT FROM public.imports_migration_uploads AS u
+                  WHERE u.tenant_id = p_import.tenant_id
+                    AND u.environment = p_import.environment
+                    AND u.id = p_import.file_id) THEN 'file_read_again'
+               ELSE s.step END) AS kind
       FROM public.imports_migration_import_steps AS s
      WHERE s.tenant_id = p_import.tenant_id
        AND s.environment = p_import.environment
@@ -867,6 +906,14 @@ AS $function$
     UNION ALL
     SELECT p_import.revision, p_import.checking_actor_id, p_import.checking_started_at, 'check_asked'
      WHERE p_import.checking_started_at IS NOT NULL
+    UNION ALL
+    -- A discarded draft keeps no open check. Its last step says who had asked for one.
+    SELECT s.revision - 1, s.check_asked_by, s.check_asked_at, 'check_asked'
+      FROM public.imports_migration_import_steps AS s
+     WHERE s.tenant_id = p_import.tenant_id
+       AND s.environment = p_import.environment
+       AND s.import_id = p_import.id
+       AND s.check_asked_at IS NOT NULL
     UNION ALL
     -- One line for each reviewer, decision and revision: reviewers who take turns push no line out.
     SELECT r.import_revision, r.actor_id, pg_catalog.max(r.reviewed_at),

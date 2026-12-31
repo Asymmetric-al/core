@@ -384,7 +384,6 @@ export const cameFromRow = (row: number) =>
   `This person came in from row ${row}.`;
 
 export const EMAIL_LEFT_OUT_WORDS = {
-  withoutEmail: "Added without the email address.",
   shared: "Added without the email address, which another person has.",
   beforeChoice:
     "If you add this person as new, the email address stays with the person who has it now.",
@@ -394,6 +393,7 @@ export const EMAIL_LEFT_OUT_WORDS = {
     "The email address stays with the person who has it now. This person is added without it.",
   inResults:
     "Added without the email address, which belongs to somebody already in Asym.",
+  inResultsAlone: "Added without the email address.",
 } as const;
 
 export const stepWithoutEmail = (nextStep: string) =>
@@ -660,6 +660,15 @@ export const STEP_WORDS = {
   columnsFirst: "First confirm your columns.",
   confirmed: "This import is confirmed.",
   noPrepare: "You don't have permission to change this.",
+  fileUnsaved: "Your choices on the File step aren't saved yet.",
+  columnsUnsaved: "Your choices on the Columns step aren't saved yet.",
+  valuesUnsaved: "Your choices on the Values step aren't saved yet.",
+  reviewUnsaved: "Your choices on the Review and import step aren't saved yet.",
+  toFile: "Go to the File step",
+  toColumns: "Go to the Columns step",
+  toValues: "Go to the Values step",
+  toReview: "Go to the Review and import step",
+  showToSave: "Switch Hide values off to save them.",
 } as const;
 
 export const VALUE_WORDS = {
@@ -684,11 +693,9 @@ export const VALUE_WORDS = {
   next: "Next values",
   loading: "Loading values…",
   failed: "We couldn't load these values.",
+  hidden: "Values are hidden.",
+  showToMatch: "Switch Hide values off to match them.",
   reload: "Reload the import to see the latest values.",
-  edited:
-    "These rows have corrections. Review them before changing how values match.",
-  saved: "Value saved.",
-  saving: "Saving the value…",
 } as const;
 
 export const matchValueLabel = (source: string, label: string) =>
@@ -893,6 +900,7 @@ export const COLUMN_WORDS = {
   searchField: "Search the fields",
   noFields: "There is no field in Asym that you can edit.",
   lostField: "You can't edit the field that was chosen for this column.",
+  lostFieldShort: "a field you can't edit",
   whyLeaveOut: "Why do you leave it out?",
   whyLeaveThem: "Why do you leave them out?",
   leaveSeveral: "Leave out several columns",
@@ -933,6 +941,10 @@ export const COLUMN_WORDS = {
   notSavedNextStep:
     "Your choices are still here, but they aren't saved. Save them now or show the saved choices.",
   notSavedYet: "Not saved yet.",
+  noLongerFits: "A choice that wasn't saved doesn't fit this import any more.",
+  signedOutBefore: "You were signed out before we saved this.",
+  maybeLost: "Your last choice may not be saved.",
+  lookAgain: "Look at the saved choices and choose again if yours is missing.",
   saving: "Saving your choices…",
   allSaved: "Your choices are saved.",
   startAgain: "The file or its row of names changed. Choose again.",
@@ -992,6 +1004,7 @@ export const REVIEW_WORDS = {
   back: "Go back",
   whatChanged: "What changed since the last check",
   newCheck: "This import hasn't started. Your rows need a new check first.",
+  saveFirst: "Save them there before you start this import.",
   changeLater: "You can change each decision until you start the import.",
 } as const;
 
@@ -1023,6 +1036,8 @@ export const CORRECTION_WORDS = {
   checkAccess: "Refresh to check your access.",
   startFromFile:
     "Start again from the original file. I understand that saving these settings will set aside all saved fixes and put excluded rows back for review.",
+  tickToSave:
+    "To save your choices, tick the box to start again from the original file.",
   fixSaved: "Fix saved. Check the rows again when you finish.",
   fixUndone: "Last fix taken back.",
   putBack: "Row put back.",
@@ -1161,12 +1176,18 @@ export const PAGE_WORDS = {
   beingPrepared: "Someone in your ministry is preparing this import.",
 } as const;
 
+export const mappingGone = (name: string): string =>
+  `We can't find “${name}” any more.`;
+
 export const DISCARD_WORDS = {
   discard: "Discard draft",
   ask: "Discard this draft?",
   consequences:
     "You cannot reopen this draft or use its file again. Asym keeps a summary and the history of changes. Nothing will be imported.",
   keep: "Keep draft",
+  changed: "This import changed while this question was open.",
+  lookFirst: "Keep the draft to look at the change first.",
+  notAnyMore: "You can't discard this draft any more.",
   closed: "Draft discarded",
   manual: "A staff member discarded this draft. Nothing was imported.",
   expired:
@@ -1404,6 +1425,12 @@ export const rowName = (row: number): string => `Row ${whole(row)}`;
 export const valuesIn = (count: number): string =>
   count === 1 ? "1 value" : `${whole(count)} values`;
 
+export const valuesShown = (count: number, page?: number): string => {
+  const shown = `${valuesIn(count)} shown.`;
+
+  return page === undefined ? shown : `${shown} Page ${whole(page)}.`;
+};
+
 export const columnName = (column: number): string => `Column ${whole(column)}`;
 
 const SI_STEP = 1000;
@@ -1578,10 +1605,25 @@ export const rowsNotWritten = (count: number): string =>
     ? "1 row won't be written, because you can't edit a field it needs."
     : `${whole(count)} rows won't be written, because you can't edit a field they need.`;
 
-export const wasNotWritten = (field: string, firstRow?: number): string =>
-  firstRow === undefined
-    ? `Not written: ${field}. The person who confirmed this import can't edit it.`
-    : `Not written from row ${whole(firstRow)} on: ${field}. The person importing these rows couldn't edit this field.`;
+export const wasNotWritten = (field: string): string =>
+  `Not written: ${field}. The person who confirmed this import can't edit it.`;
+
+function rowsBetween(firstRow: number, lastRow?: number | null): string {
+  if (lastRow === firstRow) {
+    return `in row ${whole(firstRow)}`;
+  }
+
+  return lastRow === null || lastRow === undefined
+    ? `from row ${whole(firstRow)} on`
+    : `from row ${whole(firstRow)} to row ${whole(lastRow)}`;
+}
+
+export const lostWhileWriting = (
+  field: string,
+  firstRow: number,
+  lastRow?: number | null,
+): string =>
+  `Not written ${rowsBetween(firstRow, lastRow)}: ${field}. The person importing ${lastRow === firstRow ? "this row" : "these rows"} couldn't edit this field.`;
 
 export const columnSentence = (
   names: readonly string[],
@@ -1617,6 +1659,27 @@ export const columnParts = (names: readonly string[]) =>
 
 export const moreColumns = (count: number) => `${whole(count)} more`;
 
+export const alsoWrittenAs = (spellings: readonly string[], others: number) => {
+  const more = others - spellings.length;
+  const quoted = spellings.map((spelling) => `“${spelling}”`);
+
+  return columnSentence(
+    more > 0 ? [...quoted, moreColumns(more)] : quoted,
+    "Also written as ",
+    "",
+  );
+};
+
+export const showMoreSpellings = (count: number) => `Show ${whole(count)} more`;
+
+export const showMoreSpellingsFor = (source: string, count: number) =>
+  `${showMoreSpellings(count)} for ${source}`;
+
+export const showFewerSpellings = "Show fewer";
+
+export const showFewerSpellingsFor = (source: string) =>
+  `${showFewerSpellings} for ${source}`;
+
 export const noColumnFor = (fields: readonly string[]): string =>
   `No column is used for ${inWords.format(fields)}.`;
 
@@ -1641,6 +1704,11 @@ export const aboutFields = (fields: readonly string[]): string =>
 export const cannotResumeWithout = (fields: readonly string[]): Advice => ({
   happened: `You can't edit ${inWords.format(fields)}, so you can't go on with this import.`,
   nextStep: "Ask someone who can.",
+});
+
+export const cannotResumeReplacing = (fields: readonly string[]): Advice => ({
+  happened: `You can't go on with this import, because we can no longer replace values in ${fields.length === 0 ? "one of its fields" : inWords.format(fields)}.`,
+  nextStep: "Start a new import with the rows that are left.",
 });
 
 export const cannotConfirmWithout = (fields: readonly string[]): Advice => ({
@@ -1836,8 +1904,11 @@ export const startReplacing = (
 ): string =>
   `${start}: ${isUpTo && count > 0 ? "up to " : ""}${valuesWillChange(count)}`;
 
-export const emailLeftOutFrom = (row: number) =>
-  `Email was left out from row ${whole(row)} on.`;
+export const emailLeftOut = (firstRow: number, lastRow: number | null) =>
+  `Email was left out ${rowsBetween(firstRow, lastRow)}.`;
+
+export const holderWithoutEmail = (holder: number) =>
+  `Comes in without the email address. It belongs to row ${holder}, where Email was left out.`;
 
 export const holderChosen = (row: number) =>
   `Row ${row} keeps the email address.`;

@@ -7,7 +7,6 @@ const root = fileURLToPath(new URL("../../../../../../", import.meta.url));
 
 const REPLACEMENT_ROUTES = [
   "apps/admin/app/api/admin/contributions/review/route.ts",
-  "apps/admin/app/api/admin/contributions/relink/route.ts",
   "apps/admin/app/api/admin/contributions/approve/route.ts",
   "apps/admin/app/api/admin/contributions/auto-posting/route.ts",
   "apps/admin/app/api/admin/contributions/resolve-hold/route.ts",

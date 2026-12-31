@@ -493,6 +493,7 @@ describe.skipIf(!ADMIN_URL)(
               status: kind === "refund" ? "succeeded" : "needs_response",
               cents: 10_001,
               at: FIRST_MOMENT,
+              currency: kind === "refund" ? "usd" : "eur",
             });
 
             expect(outcome).toBe("needs_review");

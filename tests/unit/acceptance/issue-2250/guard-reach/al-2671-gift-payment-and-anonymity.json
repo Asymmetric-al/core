@@ -1,0 +1,6 @@
+{
+  "reasons": [
+    "D-18, AL-2671. The gift correction commands use private.online_gift_payment(uuid,uuid,bigint) to show and enforce the amount still available after confirmed refunds and lost disputes. The function runs with the caller's privileges and checks the current organization. The guard needs EXECUTE and no additional table grants."
+  ],
+  "entries": ["private.online_gift_payment(uuid,uuid,bigint) EXECUTE"]
+}

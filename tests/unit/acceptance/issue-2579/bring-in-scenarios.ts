@@ -55,7 +55,11 @@ export function describeBringIn<W extends World>(
       planRevision = 1,
     ) => await reviewStage(world, s, committed, planRevision);
 
-    const setup = async (finish = finishedWithHeld) => {
+    const setup = async (
+      finish: (
+        world: World,
+      ) => ReturnType<typeof finishedWithHeld> = finishedWithHeld,
+    ) => {
       const world = await makeWorld();
       await turnOn(world);
 
@@ -239,6 +243,31 @@ export function describeBringIn<W extends World>(
         reversal_deadline: first.reversal_deadline,
         review_deadline: null,
       });
+    });
+
+    it("offers and writes a field that only an earlier run had to leave out", async () => {
+      const world = await makeWorld();
+      await turnOn(world);
+
+      const stopped = await stoppedWithHeld(world, ({ answers }) => {
+        answers.mayEdit = (field) => field !== "email";
+      });
+
+      stopped.answers.mayEdit = undefined;
+      await resumeRemaining(stopped);
+      await stopped.drain();
+      const { s, start, select, drain } = await forReview(world, stopped);
+      await expect(listHeld(s, s.id)).resolves.toMatchObject({
+        rows: [{ row: 104, changes: [{ label: "Email" }] }],
+      });
+      await start(await select(104));
+      await drain();
+      expect(s.crm.personOf(recordIdOf("Held104x")).details).toMatchObject([
+        { field: "email", values: ["held104x@file.example.org"] },
+      ]);
+      await expect(world.heldReviews(s.id)).resolves.toMatchObject([
+        { row_number: 104, outcome: "filled_in" },
+      ]);
     });
 
     it("sorts a selection and records no change and entirely kept rows without calling People", async () => {

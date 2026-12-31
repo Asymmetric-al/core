@@ -33,6 +33,7 @@ const ALERTS = ["approval_notice", "operator_notification"];
 const ACCOUNT_ACCESS = [
   "auth_recovery",
   "auth_monthly_gift_proof",
+  "auth_account_address",
   "auth_address_change_current",
   "auth_address_change_new",
   "auth_address_changed",
@@ -43,6 +44,7 @@ const UNRECORDED = [
   "auth_registration",
   "auth_invitation",
   "auth_account_claim",
+  "auth_sign_in",
 ];
 
 const FROZEN_WITHOUT_HISTORY = [
@@ -77,6 +79,7 @@ const RECIPIENT_KINDS = new Map([
   ["test_send", "typed"],
   ["auth_invitation", "typed"],
   ["auth_address_change_new", "typed"],
+  ["auth_sign_in", "typed"],
 ]);
 
 const DIGEST = "a".repeat(64);
@@ -284,7 +287,7 @@ describe.skipIf(!ADMIN_URL)(
         ...readText(readRow(rows[0]).definition).matchAll(/'([a-z_]+)'::text/g),
       ].map((match) => match[1]);
 
-      expect(allowed).toHaveLength(19);
+      expect(allowed).toHaveLength(21);
       expect(
         new Set([
           ...OFFICIAL,

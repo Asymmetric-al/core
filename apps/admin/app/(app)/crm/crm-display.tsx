@@ -123,6 +123,10 @@ export function formatCrmDate(value: string | null | undefined): string | null {
   return isValid(date) ? format(date, "MMM d, yyyy") : null;
 }
 
+export function crmMembersLabel(count: number) {
+  return count === 1 ? "1 member" : `${count} members`;
+}
+
 export function crmDateOrder(value: string): number {
   const moment = parseISO(value).getTime();
 
@@ -134,13 +138,6 @@ export function toCrmLabel(value: string): string {
   const spaced = value.replaceAll(/[_-]+/g, " ").trim();
 
   return spaced.charAt(0).toUpperCase() + spaced.slice(1);
-}
-
-export function crmRecordTypeLabel(
-  recordType: string | null | undefined,
-  missing = "Type not known",
-): string {
-  return recordType?.trim() ? toCrmLabel(recordType) : missing;
 }
 
 /** Two-letter initials for avatar fallbacks. */

@@ -341,7 +341,7 @@ describe("createImportedPerson", () => {
   });
 });
 
-test("sends the mailbox evidence only for rows that supply it", async () => {
+test("sends the version of every known person, and the mailbox evidence only for rows that supply it", async () => {
   const { client, sent } = answering({
     outcome: "answered",
     tenant_id: tenantId,
@@ -372,7 +372,12 @@ test("sends the mailbox evidence only for rows that supply it", async () => {
     ],
   });
   expect(sent[0]?.args.p_rows).toEqual([
-    { row_number: 0, record_id: personId, given: [] },
+    {
+      row_number: 0,
+      record_id: personId,
+      record_revision: "latest",
+      given: [],
+    },
     { row_number: 1, record_id: null, given: [], separate_from: [] },
     {
       row_number: 2,

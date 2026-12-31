@@ -5,7 +5,6 @@ import {
   TenantLink as Link,
   useTenantRouter,
 } from "@asym/auth/tenant-navigation";
-import { siteConfig } from "@asym/config/site-client";
 import { useDonorPortalSnapshot } from "@asym/database/hooks";
 import { useAuth } from "@asym/lib/hooks";
 import { AccountMenu } from "@asym/ui/components/app-shell/account-menu";
@@ -32,6 +31,8 @@ import {
 } from "lucide-react";
 import { usePathname } from "next/navigation";
 import { useRef, useTransition } from "react";
+
+import type { ReactNode } from "react";
 
 const SECTIONS = [
   {
@@ -89,7 +90,7 @@ function currentBar(active: boolean) {
  * The donor portal's navigation: brand, sections, Give, Settings and the
  * account menu. On phones the sections move to a bottom tab bar.
  */
-export function DonorPortalHeader() {
+export function DonorPortalHeader({ brand }: { brand: ReactNode }) {
   const pathname = usePathname();
   const router = useTenantRouter();
   const { profile, user } = useAuth();
@@ -129,19 +130,7 @@ export function DonorPortalHeader() {
     <>
       <header className="sticky top-0 z-40 border-b border-border bg-background">
         <div className="container-responsive flex h-16 items-center gap-6 md:max-lg:gap-3">
-          <Link
-            href="/donor-dashboard"
-            className="flex shrink-0 items-center justify-center gap-2 pointer-coarse:min-w-11"
-            aria-label={`${siteConfig.shortName} ${siteConfig.name} donor portal`}
-          >
-            <span className="flex size-8 items-center justify-center rounded-lg bg-primary text-sm font-bold text-primary-foreground">
-              {siteConfig.shortName}
-            </span>{" "}
-            {/* Tablets need the room for the tabs; the mark keeps the link named. */}
-            <span className="hidden text-base font-semibold tracking-tight text-foreground sm:inline md:hidden xl:inline">
-              {siteConfig.name}
-            </span>
-          </Link>
+          {brand}
 
           <nav
             aria-label="Donor workspace"

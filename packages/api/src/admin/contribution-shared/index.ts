@@ -59,7 +59,6 @@ export {
   normalizeSharedCrmPostStatus,
   normalizeSharedCurrencyCode,
   normalizeSharedPaymentStatus,
-  normalizeSharedReceiptStatus,
   resolveSharedDesignationLabel,
   resolveSharedFundDisplayName,
   SHARED_CORRECTION_STATE_LABELS,
@@ -97,6 +96,7 @@ export {
 } from "./gift-state";
 
 export {
+  sharedDisputeExcessText,
   sharedDisputeLabel,
   sharedGiftDatePhrase,
   sharedGiftDateText,

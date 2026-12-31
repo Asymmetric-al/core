@@ -1,3 +1,5 @@
+import { isUnswitchedDonorAddress } from "@asym/auth/core-names";
+import { lookUpDonorAccountName } from "@asym/auth/donor-account-name";
 import {
   admitFromFront,
   asStampedRequest,
@@ -189,6 +191,20 @@ async function websiteNameAdmitted(request: NextRequest): Promise<boolean> {
   return (await lookUpVerifiedName(host, "website")).kind === "admitted";
 }
 
+async function donorNameAdmitted(request: NextRequest): Promise<boolean> {
+  if (isUnswitchedDonorAddress(requestHost(request))) {
+    return false;
+  }
+
+  if (isOrganizationNameRequest(request, process.env)) {
+    return await websiteNameAdmitted(request);
+  }
+
+  const { kind } = await lookUpDonorAccountName(requestHost(request));
+
+  return kind === "none" || kind === "named";
+}
+
 function onOrigin(request: Request, origin: string): Request {
   const { pathname, search } = new URL(request.url);
 
@@ -203,11 +219,7 @@ async function fromOwnPage(
   app: AppSurface,
 ): Promise<boolean> {
   if (app === "donor") {
-    return (
-      sameOriginReport(request) &&
-      (!isOrganizationNameRequest(request, process.env) ||
-        (await websiteNameAdmitted(request)))
-    );
+    return sameOriginReport(request) && (await donorNameAdmitted(request));
   }
 
   if (!isServeUnderPathsEnabled()) {

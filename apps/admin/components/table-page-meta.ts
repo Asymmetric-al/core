@@ -11,8 +11,15 @@ interface TablePageMeta {
 }
 
 export const CRM_PAGE_META: TablePageMeta = {
-  title: "CRM",
-  description: "Search records by name, email, phone or organization.",
+  title: "All records",
+  description: "Search records by name, email or phone.",
+  density: "compact",
+};
+
+export const CRM_TASKS_PAGE_META: TablePageMeta = {
+  title: "Tasks",
+  description:
+    "Review open CRM work assigned to you or across your organization.",
   density: "compact",
 };
 
@@ -25,8 +32,13 @@ export const CRM_NOTES_PAGE_META: TablePageMeta = {
 
 export const CRM_RELATIONSHIPS_PAGE_META: TablePageMeta = {
   title: "CRM relationships",
-  description:
-    "Search relationships and review households, monthly gifts and pledges.",
+  description: "Find connections and review giving commitments.",
+  density: "compact",
+};
+
+export const CRM_DUPLICATES_PAGE_META: TablePageMeta = {
+  title: "Possible duplicates",
+  description: "Review possible duplicate records side by side.",
   density: "compact",
 };
 

@@ -5,7 +5,10 @@ import type Stripe from "stripe";
 import { z } from "zod";
 
 import { SettlementEvidenceMalformedError } from "../../admin/accounting/settlement-malformed-error";
-import { runSettlementSchedule } from "../../admin/accounting/settlement-schedule";
+import {
+  runSettlementSchedule,
+  settlementTransactionId,
+} from "../../admin/accounting/settlement-schedule";
 import type {
   SettlementReader,
   SettlementRpc,
@@ -25,7 +28,6 @@ const word = z.string().regex(/^[a-z][a-z0-9_]{0,99}$/);
 const currency = z.string().regex(/^[a-z]{3}$/);
 const reference = z.string().regex(/^[A-Za-z0-9_]{1,255}$/);
 const payoutKey = z.string().regex(/^po_[A-Za-z0-9_]{1,250}$/);
-const transactionKey = z.string().regex(/^txn_[A-Za-z0-9_]{1,250}$/);
 
 const objectId = z
   .union([
@@ -51,7 +53,7 @@ const source = z
 
 const balanceTransaction = z
   .object({
-    id: transactionKey,
+    id: settlementTransactionId,
     amount: wholeNumber,
     fee: wholeNumber,
     net: wholeNumber,
@@ -114,7 +116,9 @@ const unreadablePayout = z
   .refine(({ livemode }) => livemode !== true)
   .transform(({ id, created }) => ({ id, created, unread: "malformed" }));
 
-const namedObject = z.object({ id: z.union([payoutKey, transactionKey]) });
+const namedObject = z.object({
+  id: z.union([payoutKey, settlementTransactionId]),
+});
 
 async function evidence<Facts extends JsonObject>(
   facts: z.ZodType<Facts>,
@@ -174,6 +178,28 @@ const missingObject = z.object({
   code: z.literal("resource_missing"),
 });
 
+async function retrieve<Received>(
+  read: () => Promise<Received>,
+  facts: (received: Received) => Promise<JsonObject>,
+) {
+  let received;
+
+  try {
+    received = await read();
+  } catch (error) {
+    if (missingObject.safeParse(error).success) {
+      return { item: null, requestId: null };
+    }
+
+    throw error;
+  }
+
+  return {
+    item: await facts(received),
+    requestId: answeredRequest.parse(received),
+  };
+}
+
 function listParams(window: SettlementWindow) {
   const created =
     window.createdGte === null
@@ -204,6 +230,16 @@ export function settlementReaderFor(secretKey: string): SettlementReader {
         requestId: answeredRequest.parse(listed),
       };
     },
+    retrieveBalanceTransaction: (account, id) =>
+      retrieve(
+        () =>
+          stripe.balanceTransactions.retrieve(
+            id,
+            { expand: ["source"] },
+            { stripeAccount: account },
+          ),
+        component,
+      ),
     listPayouts: async (account, window) => {
       const listed = await stripe.payouts.list(listParams(window), {
         stripeAccount: account,
@@ -236,26 +272,14 @@ export function settlementReaderFor(secretKey: string): SettlementReader {
         requestId: answeredRequest.parse(listed),
       };
     },
-    retrievePayout: async (account, payoutId) => {
-      let received;
-
-      try {
-        received = await stripe.payouts.retrieve(payoutId, undefined, {
-          stripeAccount: account,
-        });
-      } catch (error) {
-        if (missingObject.safeParse(error).success) {
-          return { item: null, requestId: null };
-        }
-
-        throw error;
-      }
-
-      return {
-        item: await payout(received),
-        requestId: answeredRequest.parse(received),
-      };
-    },
+    retrievePayout: (account, payoutId) =>
+      retrieve(
+        () =>
+          stripe.payouts.retrieve(payoutId, undefined, {
+            stripeAccount: account,
+          }),
+        payout,
+      ),
   };
 }
 

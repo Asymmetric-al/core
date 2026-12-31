@@ -2410,6 +2410,7 @@ describe("ContributionOperationShell", () => {
     assert.isNotNull(draft);
     expect(draft.className.split(" ")).toEqual(
       expect.arrayContaining([
+        "[&>:not([data-slot=operation-form-actions])_*]:scroll-mt-40",
         "[&>:not([data-slot=operation-form-actions])_*]:scroll-mb-48",
         "sm:[&>:not([data-slot=operation-form-actions])_*]:scroll-mb-28",
       ]),

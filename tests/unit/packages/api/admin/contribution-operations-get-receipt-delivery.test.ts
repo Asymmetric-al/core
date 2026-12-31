@@ -232,7 +232,6 @@ function detail(input: {
     stagedGift: {
       id: "staged-1",
       status: input.stagedStatus ?? "posted",
-      receiptStatus: input.receiptStatus,
       crmPostStatus: null,
       reviewReason: null,
       twentyRecordId: null,

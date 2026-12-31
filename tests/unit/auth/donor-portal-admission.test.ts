@@ -16,11 +16,12 @@ const state = vi.hoisted(() => ({
   link: vi.fn(),
   donor: vi.fn<(...call: unknown[]) => Promise<Answer>>(),
   filters: vi.fn(),
+  headers: new Headers({ host: "localhost:3000" }),
 }));
 
 // oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Portal admission opens a cookie-backed server client before reading account links. Vitest has no Next request carrying the loopback host and empty jar.
 vi.mock("next/headers", () => ({
-  headers: async () => new Headers({ host: "localhost:3000" }),
+  headers: async () => state.headers,
   cookies: async () => ({ getAll: () => [] }),
 }));
 
@@ -154,4 +155,64 @@ test("sends the dashboard's suspended-organization donor to the one monthly-gift
 
     await expect(unassignedDonorRedirect()).resolves.toBe(expected);
   }
+});
+
+test("asks about the address's own organization, whatever the person holds elsewhere", async () => {
+  vi.stubEnv("DONOR_ACCOUNT_ZONE", "donor.asymmetric.al");
+  const A = "00000000-0000-0000-0000-000000000001";
+  const B = "00000000-0000-0000-0000-000000000002";
+
+  const row = (tenant: string) => ({
+    id: `00000000-0000-4000-8000-00000000000${tenant.at(-1)}`,
+    user_id: "00000000-0000-4000-8000-0000000000aa",
+    tenant_id: tenant,
+    role: "donor",
+    staff_role: null,
+    is_tenant_admin: false,
+    updated_at: "2026-12-22T09:00:00Z",
+  });
+
+  const asked: unknown[] = [];
+
+  for (const [active, suspended, history, expected] of [
+    [[], [A, B], [A, B], "/auth/monthly-gifts"],
+    [[B], [A], [A, B], "/auth/monthly-gifts"],
+    [[], [B], [B], "/auth/claim"],
+    [[B], [], [B], "/auth/claim"],
+    [[], [], [], "/auth/claim"],
+    [[], [], [A], "/no-access"],
+  ] as const) {
+    state.headers = new Headers({
+      host: "a.donor.asymmetric.al",
+      "x-asym-account-tenant": A,
+    });
+    state.operator.mockImplementation(async (name, args) => {
+      if (name === "caller_has_donor_history_at") {
+        asked.push(args);
+
+        return {
+          data: history.some((tenant) => tenant === A),
+          error: null,
+        };
+      }
+
+      return {
+        data:
+          {
+            current_user_assignments: active.map(row),
+            current_user_suspended_donor_assignments: suspended.map(row),
+            caller_is_platform_operator: false,
+            caller_has_donor_history: history.length > 0,
+          }[name] ?? null,
+        error: null,
+      };
+    });
+
+    await expect(unassignedDonorRedirect()).resolves.toBe(expected);
+  }
+
+  expect(asked).toEqual(asked.map(() => ({ p_tenant_id: A })));
+  expect(asked).not.toEqual([]);
+  state.headers = new Headers({ host: "localhost:3000" });
+  vi.unstubAllEnvs();
 });

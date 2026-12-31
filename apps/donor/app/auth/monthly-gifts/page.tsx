@@ -1,5 +1,6 @@
 import { getAuthContext } from "@asym/auth/context";
 import { readPortalDocumentScope } from "@asym/auth/tenant-server";
+import { SignedInNotice } from "@asym/ui/components/auth/SignedInNotice";
 import { PageHeader } from "@asym/ui/components/page-header";
 import { Skeleton } from "@asym/ui/components/shadcn/skeleton";
 import { redirect } from "next/navigation";
@@ -7,14 +8,23 @@ import { connection } from "next/server";
 import { Suspense } from "react";
 
 import { SuspendedMonthlyGifts } from "./suspended-monthly-gifts";
+import { RequestOrganizationName } from "../../../features/donor/components/request-organization-name";
 
 import type { Metadata } from "next";
 
-export const metadata: Metadata = {
-  title: "Your monthly gifts",
-  description: "Stop a monthly gift while this organization is suspended.",
-  robots: { index: false, follow: false },
-};
+import { hostLeafMetadata } from "@/lib/core-metadata";
+
+export async function generateMetadata(): Promise<Metadata> {
+  return {
+    ...(await hostLeafMetadata({
+      title: "Your monthly gifts",
+      description: "Stop a monthly gift while this organization is suspended.",
+    })),
+    robots: { index: false, follow: false },
+  };
+}
+
+const THIS_ORGANIZATION = "This organization";
 
 function MonthlyGiftsSkeleton() {
   return (
@@ -49,9 +59,19 @@ async function SuspendedMonthlyGiftsGate() {
 export default function MonthlyGiftsPage() {
   return (
     <main className="mx-auto flex min-h-dvh w-full max-w-3xl flex-col gap-6 px-4 py-8">
+      <SignedInNotice />
       <PageHeader
         title="Your monthly gifts"
-        description="This organization is suspended, so only your monthly gifts are available here. You can stop a gift. Payments may continue until the payment provider confirms the stop."
+        description={
+          <>
+            <Suspense fallback={THIS_ORGANIZATION}>
+              <RequestOrganizationName otherwise={THIS_ORGANIZATION} />
+            </Suspense>{" "}
+            is suspended, so only your monthly gifts are available here. You can
+            stop a gift. Payments may continue until the payment provider
+            confirms the stop.
+          </>
+        }
       />
       <Suspense fallback={<MonthlyGiftsSkeleton />}>
         <SuspendedMonthlyGiftsGate />

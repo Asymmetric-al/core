@@ -2,6 +2,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const SITE = "aaaaaaaa-1111-4111-8111-111111111111";
+const TENANT = "00000000-0000-4000-8000-000000000001";
 const ORGANIZATION_NAME = "give.hope-mission.example.org";
 
 const request = vi.hoisted<{
@@ -104,6 +105,21 @@ describe("N5 part 2 invariant 4 (AL-2671): the website's Donor Portal links hand
       "Go to the donor portal",
     ],
   ] as const)("%s", (name, component, label) => {
+    it("leaves the account address lookup to the hand-off even with donor addresses enabled", async () => {
+      vi.stubEnv("DONOR_ACCOUNT_ZONE", "donor.asymmetric.al");
+      request.rows = [{ ...activeWebsite, tenant_id: TENANT }];
+      const html = await markup(component);
+      expect(html).toContain(`href="${handOff}"`);
+      expect(request.lookups).toEqual([
+        `resolve_verified_host:${ORGANIZATION_NAME}`,
+      ]);
+    });
+
+    it("keeps the hand-off when the active website only supplies its site ID", async () => {
+      vi.stubEnv("DONOR_ACCOUNT_ZONE", "donor.asymmetric.al");
+      await expect(markup(component)).resolves.toContain(handOff);
+    });
+
     it(`${name}, on an organization's name, is the hand-off for the name's entry Site, naming the website for the way back without asking whether its home page is live (FR-111, FR-218)`, async () => {
       const html = await markup(component);
       expect(html).toContain(`href="${handOff}"`);

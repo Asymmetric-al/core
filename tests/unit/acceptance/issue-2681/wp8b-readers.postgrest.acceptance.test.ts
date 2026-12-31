@@ -1204,13 +1204,14 @@ describe.skipIf(!ready)(
           const relinked = await asCaller(
             db,
             financeCaller,
-            "SELECT public.relink_staged_gift_donor($1, $2, $3, $4::timestamptz, $5) AS r",
+            "SELECT public.relink_staged_gift_donor($1, $2, $3, $4::timestamptz, $5, $6, true) AS r",
             [
               fx.A.tenant,
               heldStagedGiftId,
               spouseDonorId,
               rev,
               "Confirmed gift belongs to Pat Spouse",
+              "contribution_hub",
             ],
           );
 

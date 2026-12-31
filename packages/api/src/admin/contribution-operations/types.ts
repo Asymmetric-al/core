@@ -1,10 +1,13 @@
 import { z } from "zod";
 
+import { onlinePaymentSchema } from "./online-payment";
 import { postedApprovalFactsSchema } from "./approval-policy-answer";
 
 import type { ContributionProviderData } from "./answers";
 import type { ReceiptDeliveryOutcome } from "./receipt-delivery";
 import type { JsonObject } from "@asym/database/types";
+
+export { onlinePaymentText } from "./online-payment";
 
 export type { ReceiptDeliveryOutcome } from "./receipt-delivery";
 
@@ -248,10 +251,73 @@ export const postedChangesViewSchema = z.object({
   historyTruncated: z.boolean().nullish(),
   corrected: z.boolean().nullish(),
   originalAmountCents: z.number().int().nullish(),
+  onlinePayment: onlinePaymentSchema.nullish(),
   approval: postedApprovalFactsSchema.optional(),
 });
 
 export type PostedChangesView = z.infer<typeof postedChangesViewSchema>;
+
+const shownCents = z.object({
+  from: z.number().int().nonnegative(),
+  to: z.number().int().nonnegative(),
+});
+
+const receiptChange = z.enum(["none", "unchanged", "replaced", "withdrawn"]);
+
+const shownPurposes = z.object({
+  label: z.string(),
+  purposes: z.array(
+    z.object({
+      name: z.string(),
+      amountCents: z.number().int().nonnegative().nullable(),
+    }),
+  ),
+  feeCoverCents: z.number().int().nonnegative(),
+});
+
+const effectFields = {
+  giftId: z.guid(),
+  currency: z.string().regex(/^[a-z]{3}$/i),
+  revision: z.number().int().nonnegative(),
+  version: z.string().min(1),
+  receipt: receiptChange,
+};
+
+const purposeFields = {
+  ...effectFields,
+  amount: shownCents,
+  shown: z.object({ from: shownPurposes, to: shownPurposes }),
+};
+
+export const postedChangeEffectSchema = z.discriminatedUnion("action", [
+  z.object({ ...purposeFields, action: z.literal("amount_correction") }),
+  z.object({ ...purposeFields, action: z.literal("fund_correction") }),
+  z.object({ ...purposeFields, action: z.literal("designation_correction") }),
+  z.object({
+    ...effectFields,
+    action: z.literal("refund"),
+    refunded: shownCents,
+    later: z
+      .object({
+        waitingCents: z.number().int().positive(),
+        refundedCents: z.number().int().positive(),
+        receipt: receiptChange,
+      })
+      .nullable(),
+  }),
+  z.object({
+    ...effectFields,
+    action: z.literal("anonymity_correction"),
+    anonymous: z.object({ from: z.boolean(), to: z.boolean() }),
+  }),
+  z.object({
+    ...effectFields,
+    action: z.literal("imported_void"),
+    voided: z.literal(true),
+  }),
+]);
+
+export type PostedChangeEffect = z.infer<typeof postedChangeEffectSchema>;
 
 export const postedDecisionResult = z.object({
   id: z.guid(),

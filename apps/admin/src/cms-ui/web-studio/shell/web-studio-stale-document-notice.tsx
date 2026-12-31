@@ -18,7 +18,15 @@ import {
   readInstant,
   STALE_DOCUMENT_MESSAGE,
 } from "../../../cms/stale-document";
+import type { SaveCheckedCollection } from "../../../cms/stale-document";
 import { reloadWebStudioDocument } from "../../../cms/web-studio-document-load";
+
+const DOCUMENT_NAMES: Record<SaveCheckedCollection, string> = {
+  forms: "form",
+  media: "image",
+  navigation: "menu",
+  pages: "page",
+};
 
 export function WebStudioStaleDocumentNotice() {
   const stale = useStaleDocument();
@@ -35,10 +43,6 @@ export function WebStudioStaleDocumentNotice() {
 
   const confirmed = readInstant(stale.acknowledgedAt) !== null;
 
-  const name = { pages: "page", navigation: "menu", media: "image" }[
-    stale.collection
-  ];
-
   const message = status?.isOutcomeUnknown
     ? LOST_ANSWER_MESSAGE
     : STALE_DOCUMENT_MESSAGE;
@@ -53,7 +57,7 @@ export function WebStudioStaleDocumentNotice() {
         </AlertTitle>
         <AlertDescription>
           {confirmed
-            ? `Your last change was saved. After that, somebody else saved this ${name}. Copy anything else you want to keep, then reload.`
+            ? `Your last change was saved. After that, somebody else saved this ${DOCUMENT_NAMES[stale.collection]}. Copy anything else you want to keep, then reload.`
             : message}
           <Button
             className="mt-2"

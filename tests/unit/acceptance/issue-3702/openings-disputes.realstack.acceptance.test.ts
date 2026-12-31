@@ -317,7 +317,7 @@ describe.skipIf(!ADMIN_URL)(
             parts: [
               expect.objectContaining({
                 fund_id: org.fund,
-                of_one_worker: false,
+                without_program_fund: false,
                 amount: 5000,
                 carried: 5000,
               }),
@@ -383,7 +383,7 @@ describe.skipIf(!ADMIN_URL)(
       });
     });
 
-    it("can't open with the share of a Fund that serves one worker, and never says which Fund", async () => {
+    it("can't open with the share of a missionary's own Fund while no Fund was chosen for them, and never says which one", async () => {
       await inTx(db, async () => {
         const { org, gift, second, stage } = await disputedGift(
           5000,
@@ -401,7 +401,7 @@ describe.skipIf(!ADMIN_URL)(
         const shown = await packageAt(db, org, await saved(db, org, lines));
         expect(shown.findings).toEqual([
           {
-            reason: "fund_of_one_worker",
+            reason: "dispute_without_program_fund",
             amount: 3000,
             reference: stage.donation,
           },
@@ -413,7 +413,7 @@ describe.skipIf(!ADMIN_URL)(
               {
                 fund_id: null,
                 fund_name: null,
-                of_one_worker: true,
+                without_program_fund: true,
                 amount: 3000,
               },
             ],
@@ -430,7 +430,7 @@ describe.skipIf(!ADMIN_URL)(
           ]),
         ).resolves.toEqual([
           {
-            reason: "fund_of_one_worker",
+            reason: "dispute_without_program_fund",
             amount: 3000,
             reference: stage.donation,
           },
@@ -438,7 +438,7 @@ describe.skipIf(!ADMIN_URL)(
       });
     });
 
-    it("can't open with the share of a gift given directly to a missionary, says so without naming anyone, and still asks for the other Fund's share", async () => {
+    it("can't open with the share of a missionary for whom no Fund was chosen, says so without naming anyone, and still asks for the other Fund's share", async () => {
       await inTx(db, async () => {
         const org = await ready();
 
@@ -457,7 +457,7 @@ describe.skipIf(!ADMIN_URL)(
         await giving.dispute(org, stage, disputed(5000));
 
         const stopped = {
-          reason: "fund_of_one_worker",
+          reason: "dispute_without_program_fund",
           amount: 2000,
           reference: stage.donation,
         };
@@ -499,14 +499,14 @@ describe.skipIf(!ADMIN_URL)(
             parts: [
               {
                 fund_id: org.fund,
-                of_one_worker: false,
+                without_program_fund: false,
                 amount: 3000,
                 carried: 3000,
               },
               {
                 fund_id: null,
                 fund_name: null,
-                of_one_worker: true,
+                without_program_fund: true,
                 amount: 2000,
                 carried: 0,
               },
@@ -518,7 +518,7 @@ describe.skipIf(!ADMIN_URL)(
       });
     });
 
-    it("can't open with a dispute of a gift that went to missionaries alone, by Fund and directly", async () => {
+    it("can't open with a dispute of a gift that went to missionaries alone, by Fund and directly, while no Fund was chosen", async () => {
       await inTx(db, async () => {
         const org = await ready();
 
@@ -533,7 +533,7 @@ describe.skipIf(!ADMIN_URL)(
         await giving.dispute(org, stage, disputed(5000));
 
         const stopped = {
-          reason: "fund_of_one_worker",
+          reason: "dispute_without_program_fund",
           amount: 5000,
           reference: stage.donation,
         };

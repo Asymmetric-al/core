@@ -23,7 +23,7 @@ import {
   ACCOUNTING_REPORT_GAPS_READ,
   ACCOUNTING_REPORT_READ,
 } from "../command-registry/accounting";
-import type { AnswerOf, OpenRead } from "../command-registry/entry";
+import type { OpenRead, ShownToAgents } from "../command-registry/entry";
 
 export interface AgentRequest {
   readonly token: string;
@@ -89,6 +89,7 @@ const EXCHANGE_LIMIT_MS = 9000;
 
 const CALL_LIMIT_MS = {
   take_agent_request: READ_LIMIT_MS,
+  agent_can_view_accounting: READ_LIMIT_MS,
   agent_read_accounting_report: READ_LIMIT_MS,
   agent_read_accounting_report_gaps: READ_LIMIT_MS,
   exchange_agent_code: EXCHANGE_LIMIT_MS,
@@ -175,7 +176,14 @@ const callerOf = ({ token, address }: AgentRequest) => ({
 
 type Caller = ReturnType<typeof callerOf>;
 
-async function stoppedByLimit(caller: Caller): Promise<AgentStopped | null> {
+type StoppedBeforeReading = Exclude<
+  AgentStopped,
+  { readonly outcome: "too_long" }
+>;
+
+async function stoppedByLimit(
+  caller: Caller,
+): Promise<StoppedBeforeReading | null> {
   const { data, code } = await callDatabase("take_agent_request", caller);
 
   if (code === LOCK_NOT_AVAILABLE || code === QUERY_CANCELED) {
@@ -228,17 +236,17 @@ function inputOf<Input extends z.ZodObject>(
     : null;
 }
 
-interface Call<Named extends OpenRead> {
-  readonly entry: Named;
+interface Call<Answer, Shown> {
   readonly name: AgentReadName;
+  readonly shown: z.ZodType<Shown>;
   readonly read: () => Promise<Returned>;
-  readonly answerOf: (data: Json) => ReadAnswer<AnswerOf<Named>>;
+  readonly answerOf: (data: Json) => ReadAnswer<Answer>;
 }
 
-async function readForAgent<Named extends OpenRead>(
+async function readForAgent<Answer, Shown>(
   caller: Caller,
-  { entry, name, read, answerOf }: Call<Named>,
-): Promise<AgentRead<AnswerOf<Named>>> {
+  { name, shown, read, answerOf }: Call<Answer, Shown>,
+): Promise<AgentRead<Shown>> {
   const stopped = await stoppedByLimit(caller);
 
   if (stopped) {
@@ -271,23 +279,25 @@ async function readForAgent<Named extends OpenRead>(
     throw new AgentAccessUnavailableError("unknown_answer", result);
   }
 
-  if (result.outcome === "answered") {
-    const promised = entry.answer.safeParse(result.answer);
-
-    if (!promised.success) {
-      throw new AgentAccessUnavailableError("unknown_answer", {
-        cause: promised.error,
-      });
-    }
+  if (result.outcome !== "answered") {
+    return result;
   }
 
-  return result;
+  const promised = shown.safeParse(result.answer);
+
+  if (!promised.success) {
+    throw new AgentAccessUnavailableError("unknown_answer", {
+      cause: promised.error,
+    });
+  }
+
+  return { outcome: "answered", answer: promised.data };
 }
 
 export async function readReportForAgent(
   request: AgentRequest,
   asked: Json,
-): Promise<AgentRead<AnswerOf<typeof ACCOUNTING_REPORT_READ>>> {
+): Promise<AgentRead<ShownToAgents<typeof ACCOUNTING_REPORT_READ>>> {
   const input = inputOf(ACCOUNTING_REPORT_READ, asked);
 
   if (!input) {
@@ -297,8 +307,8 @@ export async function readReportForAgent(
   const caller = callerOf(request);
 
   return await readForAgent(caller, {
-    entry: ACCOUNTING_REPORT_READ,
     name: "accounting.report.read",
+    shown: ACCOUNTING_REPORT_READ.agents.answer,
     read: () =>
       callDatabase("agent_read_accounting_report", {
         ...caller,
@@ -312,7 +322,7 @@ export async function readReportForAgent(
 export async function readReportGapsForAgent(
   request: AgentRequest,
   asked: Json,
-): Promise<AgentRead<AnswerOf<typeof ACCOUNTING_REPORT_GAPS_READ>>> {
+): Promise<AgentRead<ShownToAgents<typeof ACCOUNTING_REPORT_GAPS_READ>>> {
   const input = inputOf(ACCOUNTING_REPORT_GAPS_READ, asked);
 
   if (!input) {
@@ -322,8 +332,8 @@ export async function readReportGapsForAgent(
   const caller = callerOf(request);
 
   return await readForAgent(caller, {
-    entry: ACCOUNTING_REPORT_GAPS_READ,
     name: "accounting.report_gaps.read",
+    shown: ACCOUNTING_REPORT_GAPS_READ.agents.answer,
     read: () =>
       callDatabase("agent_read_accounting_report_gaps", {
         ...caller,
@@ -331,6 +341,47 @@ export async function readReportGapsForAgent(
       }),
     answerOf: (data) => gapsAnswerOf(gapsResultOf({ data, error: null })),
   });
+}
+
+const proofRow = z.discriminatedUnion("outcome", [
+  z.strictObject({ outcome: z.literal("allowed") }),
+  refusedRow,
+]);
+
+export async function proveAgentRequest(
+  request: AgentRequest,
+): Promise<{ readonly outcome: "allowed" } | StoppedBeforeReading> {
+  const caller = callerOf(request);
+  const stopped = await stoppedByLimit(caller);
+
+  if (stopped) {
+    return stopped;
+  }
+
+  const { data, code } = await callDatabase(
+    "agent_can_view_accounting",
+    caller,
+  );
+
+  if (code === LOCK_NOT_AVAILABLE || code === QUERY_CANCELED) {
+    return { outcome: "busy" };
+  }
+
+  if (code !== null) {
+    throw new AgentAccessUnavailableError("database_error", { code });
+  }
+
+  const proof = proofRow.safeParse(data);
+
+  if (!proof.success) {
+    throw new AgentAccessUnavailableError("unknown_answer", {
+      cause: proof.error,
+    });
+  }
+
+  return proof.data.outcome === "allowed"
+    ? { outcome: "allowed" }
+    : { outcome: proof.data.reason };
 }
 
 export interface NewTokenDigests {

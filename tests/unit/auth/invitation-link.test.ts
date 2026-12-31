@@ -59,6 +59,7 @@ const h = {
       typeof import("../../../packages/api/src/auth/auth-mail").readAuthSender
     >(),
   end: vi.fn<(selector: string, digest: Buffer) => Promise<boolean>>(),
+  tenantName: vi.fn<() => string | null>(),
 };
 
 const TENANT = "1f1e2d3c-4b5a-4968-8776-655443322110";
@@ -73,6 +74,8 @@ const SENDER = {
   fromEmail: "care@a.example.test",
   fromName: "Give Hope",
   replyTo: null,
+  id: "sender",
+  organization: "Give Hope",
 };
 
 const INVITATION = {
@@ -223,6 +226,19 @@ beforeEach(() => {
       const request = new Request(input, init);
 
       if (
+        request.method === "GET" &&
+        request.headers.get("authorization") === "Bearer fixture-sender-key" &&
+        request.url ===
+          `https://sender.example.test/rest/v1/tenants?select=name&id=eq.${TENANT}`
+      ) {
+        const name = h.tenantName();
+
+        return name === "unavailable"
+          ? Response.json({ message: "Down" }, { status: 400 })
+          : Response.json(name === null ? [] : [{ name }]);
+      }
+
+      if (
         request.method === "POST" &&
         request.headers.get("apikey") === "fixture-sender-key" &&
         request.headers.get("authorization") === "Bearer fixture-sender-key"
@@ -317,6 +333,7 @@ beforeEach(() => {
     userId: USER,
     email: ADDRESS,
     tokenHash: HASH,
+    verificationType: "recovery",
   });
   h.issue.mockResolvedValue({ host: "a.example.test", expiresAt: inDays(3) });
   h.deliver.mockResolvedValue({
@@ -762,6 +779,26 @@ describe("AL-2671 N4 2b fix round F5 (ruling Q1), amended by N5 part 2: ready to
     ).resolves.toMatchObject({
       refusal: { status: 503, body: { code: "INVITATION_UNAVAILABLE" } },
     });
+  });
+
+  it("refuses while the organization's name cannot be read, and lets one without a name invite (FR-59)", async () => {
+    h.sender.mockResolvedValue({ ...SENDER, fromName: null });
+    h.tenantName.mockReturnValueOnce("unavailable");
+    await expect(
+      readyToInvite(asked(), TENANT, "staff"),
+    ).resolves.toMatchObject({
+      refusal: { status: 503, body: { code: "INVITATION_UNAVAILABLE" } },
+    });
+
+    for (const [name, organization] of [
+      ["Hope Trust", "Hope Trust"],
+      [null, null],
+    ]) {
+      h.tenantName.mockReturnValueOnce(name ?? null);
+      await expect(
+        readyToInvite(asked(), TENANT, "staff"),
+      ).resolves.toMatchObject({ sender: { organization } });
+    }
   });
 });
 

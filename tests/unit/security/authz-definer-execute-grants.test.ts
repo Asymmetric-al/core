@@ -145,6 +145,7 @@ describe("authz SECURITY DEFINER EXECUTE grants (#2270)", () => {
         "caller_member_care_tenant_ids",
         "caller_partner_assignments",
         "crm_note_author_names",
+        "crm_search_ids",
         "approved_profile_photo_uses",
         "media_asset_candidates",
         "post_comment_author_names",
@@ -379,6 +380,48 @@ describe("authz SECURITY DEFINER EXECUTE grants (#2270)", () => {
     expect(all.filter((s) => /^GRANT\b/i.test(s) && s.includes(fn))).toEqual([
       `GRANT EXECUTE ON FUNCTION ${fn} TO authenticated`,
     ]);
+  });
+
+  it("grants CRM search candidate lookup to the signed-in user role only, revoked from every role by name first (AL-619)", () => {
+    const migration = forwardMigrations().find(({ filename }) =>
+      filename.endsWith("_al619_search.sql"),
+    );
+
+    assert.isDefined(migration);
+    const all = statements(migration.sql);
+    const fn = "authz.crm_search_ids(uuid,text,integer,uuid[])";
+
+    const revokes = all.filter(
+      (s) => /^REVOKE ALL ON FUNCTION\b/i.test(s) && s.includes(fn),
+    );
+
+    expect(revokes).toHaveLength(1);
+    assert.isDefined(revokes[0]);
+
+    const revokedRoles = (/\bFROM\s+(.*)$/i.exec(revokes[0])?.[1] ?? "")
+      .split(",")
+      .map((role) => role.trim().toLowerCase());
+
+    expect(revokedRoles).toEqual(
+      expect.arrayContaining([
+        "public",
+        "anon",
+        "authenticated",
+        "service_role",
+        "tenant_guard",
+      ]),
+    );
+
+    const grants = all.filter((s) => /^GRANT\b/i.test(s) && s.includes(fn));
+
+    expect(grants).toHaveLength(1);
+    assert.isDefined(grants[0]);
+
+    const grantedRoles = (/\bTO\s+(.*)$/i.exec(grants[0])?.[1] ?? "")
+      .split(",")
+      .map((role) => role.trim().toLowerCase());
+
+    expect(grantedRoles).toEqual(["authenticated"]);
   });
 
   it("takes EXECUTE on authz.post_comment_author_names back from every role and grants it to none, as only the postgres-owned member comment read calls it (AL-2671)", () => {

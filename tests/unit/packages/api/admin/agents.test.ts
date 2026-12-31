@@ -67,6 +67,7 @@ describe("AL-2310: an administrator makes an agent, limits it and stops it", () 
   const calls: { name: string; args: Json }[] = [];
   let answer: Answer = { data: null };
   let proof: string | null = "password";
+  let website: Json = [];
 
   const serve = (caller: Caller = administrator) => {
     vi.stubGlobal(
@@ -82,6 +83,10 @@ describe("AL-2310: an administrator makes an agent, limits it and stops it", () 
             },
             error: null,
           };
+        }
+
+        if (name === "organization_website_host") {
+          return { data: website, error: null };
         }
 
         calls.push({ name, args });
@@ -104,6 +109,7 @@ describe("AL-2310: an administrator makes an agent, limits it and stops it", () 
   beforeEach(() => {
     calls.length = 0;
     proof = "password";
+    website = [{ host: "give.sample-mission.org" }];
     vi.stubEnv("AGENT_CONNECTIONS_ENABLED", "true");
     vi.stubEnv("NEXT_PUBLIC_APP_URL", CORE);
     serve();
@@ -134,6 +140,10 @@ describe("AL-2310: an administrator makes an agent, limits it and stops it", () 
 
     expect(shown).toEqual({
       canConnect: true,
+      programAddress: {
+        state: "live",
+        address: "https://give.sample-mission.org/api/mcp",
+      },
       rightsToGive: ["accounting.view"],
       agents: [
         {
@@ -170,6 +180,28 @@ describe("AL-2310: an administrator makes an agent, limits it and stops it", () 
     ]);
     expect((await list(call("?after=live~1~2"))).status).toBe(404);
     expect(calls).toHaveLength(2);
+  });
+
+  it("has no address for programs while the organization has no website", async () => {
+    answer = { data: { agents: [], next: null } };
+    website = [];
+
+    await expect((await list(call(""))).json()).resolves.toMatchObject({
+      canConnect: true,
+      programAddress: { state: "none" },
+    });
+  });
+
+  it("says so when it can't read the organization's website", async () => {
+    answer = { data: { agents: [], next: null } };
+
+    for (const unread of [null, [{ host: 1 }]]) {
+      website = unread;
+
+      await expect((await list(call(""))).json()).resolves.toMatchObject({
+        programAddress: { state: "unread" },
+      });
+    }
   });
 
   it("makes an agent and changes its rights with what the person chose", async () => {
@@ -229,6 +261,7 @@ describe("AL-2310: an administrator makes an agent, limits it and stops it", () 
     answer = { data: { agents: [], next: null } };
     await expect((await sends.list()).json()).resolves.toEqual({
       canConnect: false,
+      programAddress: null,
       rightsToGive: ["accounting.view"],
       agents: [],
       next: null,

@@ -925,7 +925,16 @@ describe.skipIf(!ADMIN_URL)("AL-578: what a receipt states and why", () => {
       inTx(db, async () => {
         const { A, admin } = await world();
         await setFund(admin, A.fund, DINNER);
-        const gift = await post(admin, await paid(A, [{ amount: 10_000 }]));
+        const gift = await post(admin, await paid(A, [{ amount: 16_000 }]));
+        await correct(admin, gift, "amount_correction", {
+          amountCents: 10_000,
+        });
+        await expect(stated(gift)).resolves.toEqual([
+          "correction",
+          10_000,
+          6000,
+          "current",
+        ]);
         await signed(gift, "refund", 7000, "succeeded");
         await expect(stated(gift)).resolves.toEqual([
           "refund",

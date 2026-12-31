@@ -7,6 +7,7 @@ import {
   SHARED_CONTRIBUTION_FILTERS,
 } from "../../../../../packages/api/src/admin/contribution-shared/filters";
 import type { SharedContributionFilter } from "../../../../../packages/api/src/admin/contribution-shared/filters";
+import { projectCurrentReceiptFields } from "../../../../../packages/api/src/admin/contribution-shared/row-contract";
 import { buildContributionGridRow } from "../../../../../packages/api/src/admin/contributions/model";
 import { shownGiver } from "./contribution-giver-fixture";
 import { buildCrmGiftHistoryRow } from "../../../../../packages/api/src/admin/crm/detail/gift-history";
@@ -208,11 +209,19 @@ describe("admin/contribution-shared/filters", () => {
     const stagedGift = {
       id: "staged-9",
       status: "posted",
-      receipt_status: "sent",
       crm_post_status: "failed",
     };
 
     const corrections = [{ status: "pending" }];
+
+    const sentReceipt = {
+      state: "sent" as const,
+      factsVersion: 1,
+      receiptNumber: 1,
+      reason: null,
+      attemptedAt: null,
+      nextAttemptAt: null,
+    };
 
     const crmRow = buildCrmGiftHistoryRow({
       donation,
@@ -221,9 +230,10 @@ describe("admin/contribution-shared/filters", () => {
       missionary: null,
       stagedGift: { ...stagedGift, twenty_record_id: null },
       corrections,
+      currentReceipt: { receiptStatus: "sent", delivery: sentReceipt },
     });
 
-    const hubRow = buildContributionGridRow({
+    const builtHubRow = buildContributionGridRow({
       giver: shownGiver(),
       donation: {
         ...donation,
@@ -258,6 +268,15 @@ describe("admin/contribution-shared/filters", () => {
       },
       corrections,
     });
+
+    const hubRow = {
+      ...builtHubRow,
+      shared: projectCurrentReceiptFields(
+        builtHubRow.shared,
+        "sent",
+        sentReceipt,
+      ),
+    };
 
     const filters: SharedContributionFilter[][] = [
       [{ id: "receipt_affected" }],

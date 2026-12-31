@@ -562,6 +562,8 @@ export function registrationStack() {
         fromEmail: "accounts@d4.example.test",
         fromName: "D4 Organization",
         replyTo: null,
+        id: "sender",
+        organization: "D4 Organization",
       },
     });
 

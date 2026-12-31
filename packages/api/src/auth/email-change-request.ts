@@ -7,6 +7,10 @@ import {
   organizationNameRefusalResponse,
 } from "@asym/auth/organization-name";
 import {
+  accountTenantIdOf,
+  readAccountTenantState,
+} from "@asym/auth/request-headers";
+import {
   appBasePath,
   isServeUnderPathsEnabled,
 } from "@asym/database/app-base-path";
@@ -14,13 +18,10 @@ import { createClient } from "@asym/database/supabase/server";
 import { after } from "next/server";
 import { z } from "zod";
 
-import {
-  addressChangeCurrentMail,
-  addressChangeNewMail,
-  readAuthSender,
-} from "./auth-mail";
-import type { AuthSender, AuthMail } from "./auth-mail";
+import { addressChangeCurrentMail, addressChangeNewMail } from "./auth-mail";
+import type { AuthMail } from "./auth-mail";
 import { surfaceOfRequest } from "./doorway-page";
+import { issuanceLeaseKey, issuanceLimitKeys } from "./issuance-keys";
 import { linkOrigin } from "./link-request";
 import {
   CORE_LINK_GENERATION,
@@ -28,13 +29,14 @@ import {
   sealWithVerifier,
   verifierDigest,
 } from "./link-seal";
+import { readNamedSender } from "./organization-name";
+import type { NamedSender } from "./organization-name";
 import { checkCurrentPassword } from "./password";
 import {
   noStoreJson,
   providerUnavailable,
   readEmail,
   readPassword,
-  signInAccountKey,
   signInClientAddress,
 } from "./sign-in-answers";
 import { endUnsentLink, mailNotSent } from "./unsent-link";
@@ -159,7 +161,8 @@ interface AddressChangeIssue {
   currentEmail: string;
   newEmail: string;
   address: string;
-  sender: AuthSender;
+  addressTenantId: string | null;
+  organization: string;
   expectedEpoch: number;
 }
 
@@ -185,8 +188,11 @@ function sealedLink(issue: AddressChangeIssue, kind: AddressChangeKind) {
 async function issueAndSend(issue: AddressChangeIssue): Promise<string> {
   if (
     !(await takeLinkIssuance(
-      signInAccountKey(issue.currentEmail),
-      issue.address,
+      ...issuanceLimitKeys(
+        issue.addressTenantId,
+        issue.currentEmail,
+        issue.address,
+      ),
     ))
   ) {
     return "limited";
@@ -214,7 +220,14 @@ async function issueAndSend(issue: AddressChangeIssue): Promise<string> {
   }
 
   const deliverNew = !(await issue.mail.refuseAuthMail(toNew, membership));
-  const lease = await takeLinkIssuanceLease(issue.currentEmail);
+
+  const leaseKey = issuanceLeaseKey(
+    issue.surface,
+    issue.tenantId,
+    issue.currentEmail,
+  );
+
+  const lease = await takeLinkIssuanceLease(leaseKey);
 
   if (!lease) {
     return "leased";
@@ -249,11 +262,7 @@ async function issueAndSend(issue: AddressChangeIssue): Promise<string> {
 
     try {
       if (
-        !(await extendLinkIssuanceLease(
-          issue.currentEmail,
-          lease,
-          SEND_LEASE_SECONDS,
-        ))
+        !(await extendLinkIssuanceLease(leaseKey, lease, SEND_LEASE_SECONDS))
       ) {
         return "lease-lost";
       }
@@ -265,7 +274,7 @@ async function issueAndSend(issue: AddressChangeIssue): Promise<string> {
 
       const toCurrentMail = await issue.mail.deliverAuthMail(
         toCurrent,
-        addressChangeCurrentMail(issue.sender.fromName, urlOf(current)),
+        addressChangeCurrentMail(issue.organization, urlOf(current)),
         { selector: current.link.selector },
       );
 
@@ -282,7 +291,7 @@ async function issueAndSend(issue: AddressChangeIssue): Promise<string> {
 
         const toNewMail = await issue.mail.deliverAuthMail(
           toNew,
-          addressChangeNewMail(issue.sender.fromName, urlOf(fresh)),
+          addressChangeNewMail(issue.organization, urlOf(fresh)),
           { selector: fresh.link.selector },
         );
 
@@ -313,7 +322,7 @@ async function issueAndSend(issue: AddressChangeIssue): Promise<string> {
     }
   } finally {
     try {
-      await releaseLinkIssuanceLease(issue.currentEmail, lease);
+      await releaseLinkIssuanceLease(leaseKey, lease);
     } catch {
       console.error("[auth] address_change_lease_not_released");
     }
@@ -449,16 +458,20 @@ export async function requestEmailChange(
     return refuse(ANSWERS.unavailable);
   }
 
-  let sender: AuthSender | null;
+  let sender: NamedSender | null;
 
   try {
-    sender = await readAuthSender(assignment.tenantId);
+    sender = await readNamedSender(assignment.tenantId);
   } catch {
     return refuse(ANSWERS.unavailable);
   }
 
   if (!sender) {
     return refuse(ANSWERS.senderUnready);
+  }
+
+  if (!sender.organization) {
+    return refuse(ANSWERS.unavailable);
   }
 
   let expectedEpoch: number;
@@ -494,7 +507,8 @@ export async function requestEmailChange(
     currentEmail,
     newEmail: change.newEmail,
     address,
-    sender,
+    addressTenantId: accountTenantIdOf(readAccountTenantState(request.headers)),
+    organization: sender.organization,
     expectedEpoch,
   };
 

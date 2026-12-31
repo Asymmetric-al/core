@@ -444,7 +444,7 @@ describe.skipIf(!ADMIN_URL)(
       });
       await expect(
         ask(member, "record_data_import_upload_part", partArgs(session, 0, 10)),
-      ).resolves.toMatchObject({ outcome: "not_found" });
+      ).resolves.toMatchObject({ outcome: "changed_elsewhere" });
       await expect(rowOf(session.p_upload_id)).resolves.toEqual(stopped);
     });
 
@@ -1280,7 +1280,7 @@ describe.skipIf(!ADMIN_URL)(
       });
       await expect(
         ask(member, "record_data_import_upload_part", partArgs(open, 0, 10)),
-      ).resolves.toEqual({ outcome: "not_found" });
+      ).resolves.toEqual({ outcome: "changed_elsewhere" });
       await expect(
         s.queries.readImport(s.caller(), draft.id),
       ).resolves.toMatchObject({

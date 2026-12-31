@@ -158,6 +158,21 @@ describeLive(
       expect(gifts.completeness.complete).toBe(true);
     });
 
+    test("filters by a fund to the same gifts as that fund's total", async () => {
+      const counted = await buildOrganizationFundGifts({
+        sessionClient: await f.session(f.finance),
+        tenantId: f.A.tenant,
+        fundId: f.A.fund,
+      });
+
+      const listed = await names("finance", `limit=100&fundId=${f.A.fund}`);
+
+      expect(listed.toSorted()).toEqual(
+        counted.donationIds.map(nameOf).toSorted(),
+      );
+      expect(listed).toHaveLength(counted.giftCount);
+    });
+
     test("hides the giver of an anonymous gift from the staff who may not see one", async () => {
       await expect(rowOf("finance", "anonymous")).resolves.toMatchObject({
         donorId: f.hidden.id,
@@ -349,17 +364,19 @@ describeLive(
         kind: "a voided imported gift",
         giftOf: async () => f.gift.voided,
         own: ["imported_void", {}] as const,
+        amountRefusal: VOIDED,
         refusal: VOIDED,
       },
       {
         kind: "an online gift refunded in full",
         giftOf: refundedInFull,
         own: ["refund", { amountCents: 100 }] as const,
+        amountRefusal: "P2671 Online gift payment limit",
         refusal: "22023 Refund exceeds available balance",
       },
     ])(
       "$kind takes no change and no request for one",
-      async ({ giftOf, own, refusal }) => {
+      async ({ giftOf, own, amountRefusal, refusal }) => {
         await rolledBack(async () => {
           const gift = await giftOf();
           const revision = await f.kit.revision(f.A.tenant, gift);
@@ -397,7 +414,7 @@ describeLive(
           }
 
           expect(answers).toEqual({
-            amount_correction: [VOIDED, VOIDED],
+            amount_correction: [VOIDED, amountRefusal],
             fund_correction: [VOIDED, VOIDED],
             designation_correction: [VOIDED, VOIDED],
             anonymity_correction: [VOIDED, VOIDED],

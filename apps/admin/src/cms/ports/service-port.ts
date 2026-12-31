@@ -572,6 +572,37 @@ function readPayloadPgPool(payload: PublishPayloadStore): PgQueryPool | null {
   return isPgQueryPool(payload.db.pool) ? payload.db.pool : null;
 }
 
+export async function readStarterContracts(payload: BasePayload) {
+  const pool = readPayloadPgPool(payload);
+
+  try {
+    const result = await pool?.query(
+      `select
+         exists (
+           select from pg_catalog.pg_proc
+           where oid = to_regprocedure('public.web_studio_missionary_subject(uuid,uuid)')
+             and has_function_privilege('authenticated', oid, 'EXECUTE')
+             and pg_get_function_arguments(oid) = 'p_tenant_id uuid, p_missionary_id uuid'
+             and pg_get_function_result(oid) = 'TABLE(id uuid, public_name text, security_level text, security_level_source text)'
+         ) as missionary,
+         exists (
+           select from pg_catalog.pg_proc
+           where oid = to_regprocedure('public.web_studio_fund_subject(uuid,uuid)')
+             and has_function_privilege('authenticated', oid, 'EXECUTE')
+             and pg_get_function_arguments(oid) = 'p_tenant_id uuid, p_fund_id uuid'
+             and pg_get_function_result(oid) = 'TABLE(id uuid, public_name text, public_description text, is_active boolean, missionary_id uuid, worker_security_level text, worker_security_level_source text)'
+         ) as project`,
+      [],
+    );
+
+    return z
+      .object({ missionary: z.boolean(), project: z.boolean() })
+      .parse(result?.rows[0]);
+  } catch {
+    return { missionary: false, project: false };
+  }
+}
+
 type WriteSession = {
   db: {
     execute: (
@@ -606,6 +637,14 @@ const NEWEST_SAVE = {
         ) as v on true
        where p.id = ${id}`,
   },
+  forms: {
+    lock: (id: string) =>
+      sql`select id from cms.forms where id = ${id} for no key update`,
+    read: (id: string) => sql`
+      select (extract(epoch from updated_at) * 1000)::float8 as saved_at
+        from cms.forms
+       where id = ${id}`,
+  },
   navigation: {
     lock: (id: string) =>
       sql`select id from cms.navigation where id = ${id} for no key update`,
@@ -637,6 +676,35 @@ async function saveTransaction(req: PayloadRequest): Promise<WriteSession> {
   }
 
   return session;
+}
+
+export async function lockWebsiteForm(
+  req: PayloadRequest,
+  id: string,
+  tenant: string,
+  site: string,
+  placing: boolean,
+) {
+  const { db } = await saveTransaction(req);
+
+  const { rows } = await db.execute(sql`
+    select purpose_locked as locked from cms.forms
+      where id=${id} and tenant=${tenant} and site_id=${site} and locale='en'
+      for no key update`);
+
+  const state = rows[0];
+
+  if (!state) {
+    return null;
+  }
+
+  if (placing && state.locked !== true) {
+    await db.execute(
+      sql`update cms.forms set purpose_locked=true where id=${id} and tenant=${tenant} and site_id=${site}`,
+    );
+  }
+
+  return { locked: state.locked === true };
 }
 
 export type SaveCommand = {

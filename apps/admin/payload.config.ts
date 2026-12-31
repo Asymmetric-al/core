@@ -6,6 +6,7 @@ import { lexicalEditor } from "@payloadcms/richtext-lexical";
 import { buildConfig } from "payload";
 
 import { webStudioRefusalAfterError } from "./src/cms/auth/web-studio-refusal";
+import { Forms } from "./src/cms/collections/forms";
 import { Media } from "./src/cms/collections/media";
 import { Navigation } from "./src/cms/collections/navigation";
 import { Pages } from "./src/cms/collections/pages";
@@ -156,7 +157,14 @@ export default buildConfig({
       },
     },
   },
-  collections: [PrincipalLinks, SitePresentations, Pages, Navigation, Media],
+  collections: [
+    PrincipalLinks,
+    SitePresentations,
+    Pages,
+    Navigation,
+    Forms,
+    Media,
+  ],
   db: guardedDatabaseAdapter,
   editor: lexicalEditor(),
   email: resolvePayloadEmailAdapter(),

@@ -167,15 +167,7 @@ export function relativeDue(due: Date, now: Date, zone: string): string {
     return "today";
   }
 
-  if (days === 1) {
-    return "tomorrow";
-  }
-
-  const remaining = due.getTime() - now.getTime();
-
-  return remaining <= DAY_MS
-    ? `in ${Math.ceil(remaining / 3_600_000)} hours`
-    : `in ${Math.ceil(remaining / DAY_MS)} days`;
+  return days === 1 ? "tomorrow" : `in ${days} days`;
 }
 
 export function discardOf(

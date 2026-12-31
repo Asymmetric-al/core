@@ -162,7 +162,7 @@ organizations (the interim single-organization fallback until WP3).
      `ready` name, a name without `website` and an unknown name never
      redirect.
    - **No request header decides, and why.** Unless `skipProxyUrlNormalize`
-     is set, which `apps/donor/next.config.ts` does not do, Next.js's adapter
+     is set, as it is for donor account addresses (ADR 0024), Next.js's adapter
      deletes the flight headers (`rsc`, `next-router-state-tree`,
      `next-router-prefetch`, `next-hmr-refresh`,
      `next-router-segment-prefetch`) and strips `_rsc` before `proxy()` runs

@@ -2829,7 +2829,6 @@ function buildHubRow(donation: DonationRecord): ContributionGridRow {
           id: staged.id,
           status: staged.status,
           review_reason: staged.review_reason,
-          receipt_status: staged.receipt_status,
           crm_post_status: staged.crm_post_status,
         }
       : null,
@@ -2943,7 +2942,6 @@ function buildContributionDetailBody(
       ? {
           id: staged.id,
           status: staged.status,
-          receiptStatus: staged.receipt_status,
           crmPostStatus: staged.crm_post_status,
           reviewReason: staged.review_reason,
           twentyRecordId: null,
@@ -3175,7 +3173,6 @@ function buildCrmDetailBody(
         ? {
             id: staged.id,
             status: staged.status,
-            receipt_status: staged.receipt_status,
             crm_post_status: staged.crm_post_status,
             twenty_record_id: null,
           }
@@ -3323,13 +3320,17 @@ function buildCrmDetailBody(
       missionaryName: missionaryNameForDonor(donor),
       name: donor.name,
       notesPreview: previewDonorNotes(donor.notes),
-      organization: donor.organization,
+      kind: spec.type === "individual" ? "person" : "org",
+      orgType: spec.type === "Church" ? "church" : null,
+      hasLogin: Boolean(donor.profile_id),
+      detailsWithheld: false,
+      primaryOrganization:
+        spec.type === "individual" ? null : (spec.organization ?? null),
       phone: donor.phone,
       profileId: donor.profile_id,
       status: donor.status,
       tags: donor.tags,
       title: donor.title,
-      type: donor.type,
       updatedAt: donor.updated_at,
     },
     duplicateWarnings: DUPLICATE_CANDIDATES[spec.key]

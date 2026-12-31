@@ -1421,6 +1421,12 @@ describe("AL-3339 ISM-03: a publish that would lose content answers 400 with the
       `Body text — ${repairVideo}`,
     ],
     [
+      "a page with a form and the accompanying menu before opening an intent",
+      { layout: [{ blockType: "form", form: PAGE_DOC }] },
+      { items: [{ label: "About", href: "/about" }] },
+      "This page has a form that can't receive messages yet. Remove the form to publish the page, or keep the page as a draft.",
+    ],
+    [
       "an unknown section before requesting a release",
       { layout: [{ blockType: "carousel" }] },
       null,
@@ -1512,6 +1518,56 @@ describe("FR-80: before a publish, the heads answer names the pages this page li
 
     return z.looseObject({}).parse(await response.json());
   }
+
+  it("points to the first form on the saved page before publication and says nothing about its links", async () => {
+    const answer = await heads({
+      version: draft([button("/about"), { blockType: "form" }]),
+    });
+
+    expect(answer).toMatchObject({ formSection: 1 });
+    expect(answer).not.toHaveProperty("missingPagePaths");
+  });
+
+  it.each([
+    ["standard", "/about", "about", false, false],
+    ["standard", "/about", "today", true, true],
+    [null, "/about", "today", true, true],
+    ["article", "/about", "today", true, true],
+    ["standard", "/", "today", true, false],
+    ["standard", "/about", "home", true, false],
+    ["missionary", "/about", "today", true, false],
+    ["project", "/about", "today", true, false],
+  ] as const)(
+    "reports a changed address and whether old links can follow for %s from %s to %s",
+    async (family, path, slug, addressChanging, oldLinksCanFollow) => {
+      mocks.rpc.mockResolvedValue({ data: [], error: null });
+      mocks.from.mockImplementation(async (table) => ({
+        data:
+          table === "site_release_heads"
+            ? {
+                id: randomUUID(),
+                status: "live",
+                path,
+                release_id: PAGE_REL,
+                head_revision: 3,
+                updated_at: PAGE_SAVED_AT,
+                release: {
+                  id: PAGE_REL,
+                  reach: "listed",
+                  doc_version_id: PAGE_VER,
+                  doc_updated_at: PAGE_SAVED_AT,
+                  published_at: PAGE_SAVED_AT,
+                },
+              }
+            : null,
+        error: null,
+      }));
+
+      await expect(
+        heads({ version: { ...draft([], slug), family }, keepAnswers: true }),
+      ).resolves.toMatchObject({ addressChanging, oldLinksCanFollow });
+    },
+  );
 
   it("lists each address once, sorted, and no longer once a page is live there", async () => {
     const version = draft([

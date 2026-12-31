@@ -345,13 +345,14 @@ describe.skipIf(!ADMIN_URL)(
           const relink = (client: Client) =>
             launch(
               client,
-              "SELECT public.relink_staged_gift_donor($1, $2, $3, $4, $5) AS r",
+              "SELECT public.relink_staged_gift_donor($1, $2, $3, $4, $5, $6, true) AS r",
               [
                 fx.A.tenant,
                 gift.id,
                 target,
                 gift.rev,
                 "Relinked to the right giver",
+                "contribution_hub",
               ],
             );
 

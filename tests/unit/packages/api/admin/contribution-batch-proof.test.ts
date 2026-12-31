@@ -88,6 +88,6 @@ test("the batch route sends receipts only and reaches no refund or posted-gift c
       "utf-8",
     ),
   ).not.toMatch(
-    /executePostedBatchItem|apply_posted_gift_item|findPostedGiftId|"refund"/,
+    /executePostedBatchItem|apply_(?:posted|reviewed)_gift_item|findPostedGiftId|"refund"/,
   );
 });

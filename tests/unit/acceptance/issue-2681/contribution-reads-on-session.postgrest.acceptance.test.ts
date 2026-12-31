@@ -1424,28 +1424,25 @@ describe.skipIf(!ready)(
           contributionRows(workerRes.body.rows).map((row) => readRowId(row)),
         ).toEqual([adjustedGift]);
 
-        const sentRes = await list(
-          callers.financeA,
-          "limit=100&receiptStatus=sent",
-        );
+        const listedBy = async (receiptStatus: string) => {
+          const response = await list(
+            callers.financeA,
+            `limit=100&receiptStatus=${receiptStatus}`,
+          );
 
-        expect(sentRes.status).toBe(200);
-        expect(
-          contributionRows(sentRes.body.rows).map((row) => readRowId(row)),
-        ).toContain(sentGift);
-        expect(
-          contributionRows(sentRes.body.rows).map((row) => readRowId(row)),
-        ).not.toContain(foreignSentGift);
+          expect(response.status).toBe(200);
 
-        const failedRes = await list(
-          callers.financeA,
-          "limit=100&receiptStatus=failed",
-        );
+          return contributionRows(response.body.rows).map((row) =>
+            readRowId(row),
+          );
+        };
 
-        expect(failedRes.status).toBe(200);
-        expect(
-          contributionRows(failedRes.body.rows).map((row) => readRowId(row)),
-        ).toContain(adjustedGift);
+        const pending = await listedBy("pending");
+        expect(pending).toContain(sentGift);
+        expect(pending).not.toContain(foreignSentGift);
+        await expect(listedBy("unavailable")).resolves.toContain(adjustedGift);
+        await expect(listedBy("sent")).resolves.not.toContain(sentGift);
+        await expect(listedBy("failed")).resolves.not.toContain(adjustedGift);
 
         const foreignRes = await list(
           callers.financeA,

@@ -344,7 +344,7 @@ describe.skipIf(!ADMIN_URL)(
         }
       }));
 
-    it("set_eve_kill_switch answers the service role, which the server uses when there is no signed-in session", () =>
+    it("set_eve_kill_switch refuses service_role (D-18, AL-2261: live operator calls run through set_eve_kill_switch_for_operator on caller sessions)", () =>
       inTx(db, async () => {
         await role(db, "service_role");
 
@@ -355,7 +355,7 @@ describe.skipIf(!ADMIN_URL)(
                FROM public.eve_governance_state WHERE id = 'global'`,
             [randomUUID()],
           ),
-        ).resolves.toBe("accepted 1");
+        ).resolves.toMatch(/^42501 /);
       }));
 
     it("Eve's release switch, a new launch permission and a new notification channel start switched off, so a person must switch each on", () =>

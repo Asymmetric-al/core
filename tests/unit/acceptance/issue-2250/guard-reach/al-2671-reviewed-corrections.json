@@ -1,0 +1,9 @@
+{
+  "reasons": [
+    "AL-2671 (20270357366757): a correction is confirmed against what the person read. private.hold_reviewed_gift, a postgres-owned SECURITY DEFINER function with an empty search path, takes the locks of the commands in force in their order (the workers or the payment account, the donation, the gift, the funds), so the guard gains no table privilege. It answers nothing, changes no row and refuses any tenant but the one the command entered. private.require_reviewed_effect, a postgres-owned invoker that touches no table itself, compares the version the person read with the one tenant_guard.preview_posted_gift_change answers then."
+  ],
+  "entries": [
+    "private.hold_reviewed_gift(uuid,uuid,text,jsonb) EXECUTE",
+    "private.require_reviewed_effect(uuid,uuid,integer,text,jsonb,uuid,text) EXECUTE"
+  ]
+}

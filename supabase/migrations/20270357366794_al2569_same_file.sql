@@ -611,7 +611,8 @@ BEGIN
          WHERE p.tenant_id = v_import.tenant_id AND p.environment = v_import.environment
            AND p.import_id = v_import.id AND p.revision = v_import.reviewed_plan_revision
            AND p.revision IS DISTINCT FROM v_import.edits_set_aside_revision
-           AND (p.mapping_version = v_import.mapping_version OR p.content::jsonb ->> 'sourceRef' <> v_import.file_id::text)
+           AND (p.mapping_version BETWEEN (SELECT tenant_guard.import_mapping_base(v_import)) AND v_import.mapping_version
+                OR p.content::jsonb ->> 'sourceRef' <> v_import.file_id::text)
            AND (EXISTS (
              SELECT FROM public.imports_migration_plan_edits AS e
               WHERE e.tenant_id = p.tenant_id AND e.environment = p.environment
@@ -707,6 +708,7 @@ DECLARE
   v_emails jsonb;
   v_lease public.workflow_chunk_leases%ROWTYPE;
   v_import public.imports_migration_imports%ROWTYPE;
+  v_base integer;
 BEGIN
   PERFORM tenant_guard.enter(p_tenant_id);
 
@@ -718,6 +720,7 @@ BEGIN
 
   v_import := v_held.import;
   v_lease := v_held.lease;
+  v_base := tenant_guard.import_mapping_base(v_import);
 
   IF v_lease.chunk_key <> 1 THEN
     RAISE EXCEPTION 'imports: only the first chunk stores the rows of a plan' USING ERRCODE = '22023';
@@ -748,7 +751,7 @@ BEGIN
       SELECT e.edit_kind FROM private.import_mapped_edits AS e
        WHERE e.tenant_id = v_import.tenant_id AND e.environment = v_import.environment
          AND e.import_id = v_import.id AND e.file_id = v_import.file_id AND e.column_number = 0
-         AND e.mapping_version = v_import.mapping_version
+         AND e.mapping_version BETWEEN v_base AND v_import.mapping_version
          AND e.row_number = (r.item #>> '{content,ordinal}')::integer
        ORDER BY e.revision DESC LIMIT 1
     ) AS last ON true
@@ -1838,18 +1841,29 @@ BEGIN
     'tenant_id', v_import.tenant_id,
     'revision', v_import.revision,
     'confirmed', v_import.confirmed_at IS NOT NULL,
-    -- A field left out at Confirm applies to every row. A later loss of access starts
-    -- at the first affected row. Keep this distinction for readers with View alone.
+    -- A field left out at Confirm applies to every row: null. A later loss of access starts at
+    -- the first affected row and ends where the next resume began. Keep this distinction for
+    -- readers with View alone.
     'omitted_identifiers', (
-      SELECT coalesce(pg_catalog.jsonb_object_agg(o.kind, o.first_row), '{}'::jsonb)
+      SELECT coalesce(pg_catalog.jsonb_object_agg(o.kind, o.spans), '{}'::jsonb)
         FROM (
           SELECT f.item ->> 'kind' AS kind,
-                 CASE WHEN pg_catalog.bool_and(l.first_row IS NOT NULL) THEN pg_catalog.min(l.first_row) END AS first_row
+                 CASE WHEN pg_catalog.bool_and(l.first_row IS NOT NULL) THEN
+                   pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object(
+                     'first_row', l.first_row, 'last_row', next_run.last_row) ORDER BY l.first_row, l.field_key) END AS spans
             FROM public.imports_migration_left_out_fields AS l
             JOIN public.imports_migration_plan_revisions AS p
               ON p.tenant_id = l.tenant_id AND p.environment = l.environment
              AND p.import_id = l.import_id AND p.revision = v_import.plan_revision
            CROSS JOIN pg_catalog.jsonb_array_elements(p.content::jsonb #> '{use,fields}') AS f (item)
+            LEFT JOIN LATERAL (
+              SELECT s.last_row
+                FROM public.imports_migration_import_steps AS s
+               WHERE s.tenant_id = l.tenant_id AND s.environment = l.environment
+                 AND s.import_id = l.import_id AND s.step = 'import_resumed'
+                 AND s.revision > l.run_revision
+               ORDER BY s.revision
+               LIMIT 1) AS next_run ON true
            WHERE l.tenant_id = v_import.tenant_id AND l.environment = v_import.environment
              AND l.import_id = v_import.id AND f.item ->> 'key' = l.field_key
              AND f.item ->> 'kind' IN ('source_id', 'email')
@@ -3103,7 +3117,9 @@ BEGIN
        AND l.environment = v_import.environment
        AND l.import_id = v_import.id
        AND f.item ->> 'key' = l.field_key
-       AND f.item ->> 'kind' = 'source_id');
+       AND f.item ->> 'kind' = 'source_id'
+       AND (l.reason_code = 'confirmer_cannot_edit'
+            OR l.run_revision = tenant_guard.import_run_revision(v_import)));
 
   v_email_left_out := EXISTS(
     SELECT l.field_key
@@ -3118,7 +3134,9 @@ BEGIN
        AND l.environment = v_import.environment
        AND l.import_id = v_import.id
        AND f.item ->> 'key' = l.field_key
-       AND f.item ->> 'kind' = 'email');
+       AND f.item ->> 'kind' = 'email'
+       AND (l.reason_code = 'confirmer_cannot_edit'
+            OR l.run_revision = tenant_guard.import_run_revision(v_import)));
 
   RETURN pg_catalog.jsonb_build_object(
     'outcome', 'found',

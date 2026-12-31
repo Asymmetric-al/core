@@ -158,7 +158,7 @@ describe.skipIf(!ADMIN_URL)("the edges of settling a stopped message", () => {
 
         const { id } = await kit.dispute(f, {
           status: "won",
-          amount: 12_000,
+          currency: "eur",
         });
 
         const seen = await kit.stopped(f.finance, id);
@@ -393,7 +393,7 @@ describe.skipIf(!ADMIN_URL)("the edges of settling a stopped message", () => {
   it("refuses the page a person saw before the gift showed another amount paid back", () =>
     inTx(db, async () => {
       const f = await kit.gift();
-      const { id } = await kit.dispute(f, { status: "won", amount: 12_000 });
+      const { id } = await kit.dispute(f, { status: "won", currency: "eur" });
       const seen = await kit.stopped(f.finance, id);
 
       expect(seen.message.settle).toBe("no_money_moved");
@@ -522,7 +522,7 @@ describe.skipIf(!ADMIN_URL)("the edges of settling a stopped message", () => {
 
   it.each([
     ["refund", { status: "failed", currency: "eur" }, "succeeded"],
-    ["dispute", { status: "won", amount: 12_000 }, "needs_response"],
+    ["dispute", { status: "won", currency: "eur" }, "needs_response"],
   ] as const)(
     "keeps the settled end of a %s over a message of the same second",
     (kind, end, status) =>

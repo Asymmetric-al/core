@@ -70,7 +70,7 @@ const auth = (
 });
 
 const INCUMBENT_TIER = {
-  "staff:finance": 5,
+  "staff:finance": 7,
   "staff:mobilizer": 3,
   "staff:development": 3,
   "staff:hr": 3,

@@ -5,6 +5,8 @@ const held = vi.hoisted(() => ({
   suspended: new Array<string>(),
   operator: false,
   history: false,
+  rows: new Array<{ role: string; tenant: string }>(),
+  historyAt: new Array<string>(),
   link: vi.fn(),
 }));
 
@@ -14,7 +16,14 @@ vi.mock("next/headers", () => ({
   cookies: async () => ({ getAll: () => [] }),
 }));
 
-async function callerAnswer(name: string) {
+async function callerAnswer(name: string, args?: { p_tenant_id?: string }) {
+  if (name === "caller_has_donor_history_at") {
+    return {
+      data: held.historyAt.includes(args?.p_tenant_id ?? ""),
+      error: null,
+    };
+  }
+
   if (name === "current_user_suspended_donor_assignments") {
     return {
       data: held.suspended.map((tenant) => ({
@@ -32,10 +41,16 @@ async function callerAnswer(name: string) {
 
   if (name === "current_user_assignments") {
     return {
-      data: held.roles.map((role) => ({
+      data: [
+        ...held.roles.map((role) => ({
+          role,
+          tenant: "00000000-0000-0000-0000-000000000001",
+        })),
+        ...held.rows,
+      ].map(({ role, tenant }) => ({
         id: "00000000-0000-4000-8000-000000000002",
         user_id: "44444444-4444-4444-8444-444444444444",
-        tenant_id: "00000000-0000-0000-0000-000000000001",
+        tenant_id: tenant,
         role,
         staff_role: null,
         is_tenant_admin: false,
@@ -67,14 +82,14 @@ vi.mock("@supabase/ssr", () => ({
 
       return query;
     },
-    rpc: (name: string) => {
+    rpc: (name: string, args?: { p_tenant_id?: string }) => {
       if (name === "donor_own_record") {
         return {
           maybeSingle: async () => ({ data: { id: "donor" }, error: null }),
         };
       }
 
-      return callerAnswer(name);
+      return callerAnswer(name, args);
     },
     auth: {
       exchangeCodeForSession: async () => ({ error: null }),
@@ -102,6 +117,8 @@ beforeEach(() => {
   held.suspended = [];
   held.operator = false;
   held.history = false;
+  held.rows = [];
+  held.historyAt = [];
 
   return () => vi.unstubAllEnvs();
 });
@@ -186,5 +203,97 @@ describe("the donor app's sign-in callback landing", () => {
     held.roles = ["donor"];
     const response = await GET(callbackRequest("/auth/callback?code=abc"));
     expect(response.headers.get("location")).toBe("/donor-dashboard");
+  });
+});
+
+describe("the landing on an organization's own donor address", () => {
+  const A = "00000000-0000-0000-0000-000000000001";
+  const B = "00000000-0000-0000-0000-000000000002";
+
+  const land = async (tenant: string, next?: string) =>
+    (
+      await GET(
+        new Request(
+          `https://a.donor.asymmetric.al/auth/callback?code=abc${next ? `&next=${next}` : ""}`,
+          {
+            headers: {
+              host: "a.donor.asymmetric.al",
+              "x-asym-role-class": "donor",
+              "x-asym-account-tenant": tenant,
+            },
+          },
+        ),
+      )
+    ).headers.get("location");
+
+  beforeEach(() => {
+    vi.stubEnv("DONOR_ACCOUNT_ZONE", "donor.asymmetric.al");
+  });
+
+  it("opens each account of a person who has two", async () => {
+    held.rows = [
+      { role: "donor", tenant: A },
+      { role: "donor", tenant: B },
+    ];
+    await expect(land(A)).resolves.toBe("/donor-dashboard");
+    await expect(land(B, "/donor-dashboard/history")).resolves.toBe(
+      "/donor-dashboard/history",
+    );
+  });
+
+  it("leads to the monthly gifts of the suspended organization although another account is active", async () => {
+    held.rows = [{ role: "donor", tenant: A }];
+    held.suspended = [B];
+    held.historyAt = [A, B];
+    await expect(land(B)).resolves.toBe("/auth/monthly-gifts");
+    await expect(land(A)).resolves.toBe("/donor-dashboard");
+  });
+
+  it.each([
+    ["an account only at another organization", "donor", B],
+    ["only staff work here", "staff", A],
+    ["only missionary work here", "missionary", A],
+    ["only staff work elsewhere", "staff", B],
+  ])("treats a person with %s as a stranger", async (_label, role, tenant) => {
+    const stranger = [
+      await land(A),
+      await land(A, "/donor-dashboard"),
+      await land(A, "/checkout"),
+    ];
+
+    held.rows = [{ role, tenant }];
+    held.history = true;
+    await expect(land(A)).resolves.toBe("/auth/claim");
+    expect([
+      await land(A),
+      await land(A, "/donor-dashboard"),
+      await land(A, "/checkout"),
+    ]).toEqual(stranger);
+  });
+
+  it("refuses a person whose account here was ended", async () => {
+    held.historyAt = [A];
+    await expect(land(A)).resolves.toBe("/no-access");
+  });
+
+  it("reads no organization from the header while no zone is set", async () => {
+    vi.stubEnv("DONOR_ACCOUNT_ZONE", undefined);
+    held.rows = [{ role: "donor", tenant: A }];
+    await expect(land(B)).resolves.toBe("/donor-dashboard");
+  });
+
+  it("answers a person with two accounts and one with none alike on the bare address", async () => {
+    const bare = async () =>
+      (await GET(callbackRequest("/auth/callback?code=abc"))).headers.get(
+        "location",
+      );
+
+    await expect(bare()).resolves.toBe("/no-access");
+    held.rows = [
+      { role: "donor", tenant: A },
+      { role: "donor", tenant: B },
+    ];
+    held.history = true;
+    await expect(bare()).resolves.toBe("/no-access");
   });
 });

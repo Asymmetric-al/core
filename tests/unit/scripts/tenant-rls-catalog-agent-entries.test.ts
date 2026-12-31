@@ -374,7 +374,9 @@ describe("AL-2898: only an agent's entry opens with tenant_guard.begin_agent_com
         },
       ).failures.map(({ code }: { code: string }) => code);
 
-    expect(AGENT_ENTRIES_WITHOUT_ENTITY).toEqual({});
+    expect(Object.keys(AGENT_ENTRIES_WITHOUT_ENTITY)).toEqual([
+      "tenant_guard.agent_can_view_accounting(p_tenant_id uuid, p_access_digest bytea, p_address text)",
+    ]);
     expect(judge()).toEqual(["AGENT_ENTRY_SHAPE"]);
     expect(judge({ [ENTRY]: " " })).toEqual(["AGENT_ENTRY_SHAPE"]);
     expect(judge({ [ENTRY]: "it writes no entity's facts" })).toEqual([]);
@@ -453,6 +455,8 @@ describe("AL-2898: service_role finds a token through the listed functions only"
         "Maintenance deletes a bounded batch with SKIP LOCKED, outside the queues, and holds no live credential.",
     };
     expect(AGENT_TOKEN_READERS).toEqual({
+      "public.agent_can_view_accounting(p_access_digest bytea, p_address text)":
+        LIMITS,
       "public.agent_read_accounting_report(p_access_digest bytea, p_address text, p_first_month date, p_last_month date)":
         LIMITS,
       "public.agent_read_accounting_report_gaps(p_access_digest bytea, p_address text, p_last_month date)":

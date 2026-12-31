@@ -27,7 +27,7 @@ test.describe("@cms CMS unknown address", () => {
     expect(response?.status()).toBe(404);
     expect(response?.headers()["cache-control"]).toBe("no-store");
     expect(await response?.text()).not.toMatch(/<article\b/);
-    await expect(page).toHaveTitle("Not Found | Give Hope");
+    await expect(page).toHaveTitle("Page not found");
     await expect(
       page
         .getByRole("main")

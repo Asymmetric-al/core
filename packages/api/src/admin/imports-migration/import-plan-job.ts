@@ -18,7 +18,12 @@ import {
   replacedFields,
   withModes,
 } from "./column-modes";
-import { columnUseOf, restrictionFor, restrictionKeys } from "./column-use";
+import {
+  columnUseOf,
+  hasEmail,
+  restrictionFor,
+  restrictionKeys,
+} from "./column-use";
 import { contentKey } from "./content-key";
 import type { AccessPorts, AccessSubject } from "./data-tools-access";
 import { holdRows } from "./hold-rule";
@@ -254,9 +259,11 @@ async function groupRows(
     : [];
 
   const mailboxMatchOf = (
+    { effects }: ChunkRow,
     match: MatchAnswer,
   ): Pick<PersonToValidate, "emailMatch"> =>
-    "by" in match && match.by === "source_id"
+    ("by" in match && match.by === "source_id") ||
+    !hasEmail(source.use, effects)
       ? {}
       : {
           emailMatch: {
@@ -275,7 +282,7 @@ async function groupRows(
               row: staged.row,
               values: valuesOf(staged.effects),
               separateFrom: fittedBy(match).map(({ id }) => id),
-              ...mailboxMatchOf(match),
+              ...mailboxMatchOf(staged, match),
             },
           ]
         : [],
@@ -289,7 +296,7 @@ async function groupRows(
   const candidates = free.map(({ staged, match }) => ({
     staged,
     records: fittedBy(match),
-    emailMatch: mailboxMatchOf(match),
+    emailMatch: mailboxMatchOf(staged, match),
   }));
 
   const validations = new Map<

@@ -1,134 +1,94 @@
-import type {
-  CmsLayoutBlocks,
-  CmsRichTextDocument,
-} from "../create-from-template-payload-shapes";
-import type { PageFamily } from "../tenancy/page-rules";
+import { createHash } from "node:crypto";
 
-export type PageStarter = {
-  key: string;
-  name: string;
-  description: string;
-  family: PageFamily;
-  summary: string;
-  layout: () => CmsLayoutBlocks;
-};
+import { PAGE_FAMILIES } from "../page-family";
+import { readStarterContracts } from "../ports/service-port";
+import { STARTER_SEEDS } from "./catalog";
+import type { DocumentRule } from "../tenancy/tenant-scoped";
+import type { StarterSeed } from "./catalog";
+import type { PayloadRequest } from "payload";
 
-function richText(text: string): CmsRichTextDocument {
-  return {
-    root: {
-      type: "root",
-      children: [
-        {
-          type: "paragraph",
-          children: [
-            {
-              type: "text",
-              detail: 0,
-              format: 0,
-              mode: "normal",
-              style: "",
-              text,
-              version: 1,
-            },
-          ],
-          direction: null,
-          format: "",
-          indent: 0,
-          textFormat: 0,
-          textStyle: "",
-          version: 1,
-        },
-      ],
-      direction: null,
-      format: "",
-      indent: 0,
-      version: 1,
-    },
-  };
+export type PageStarter = StarterSeed & { version: number; digest: string };
+
+export const PAGE_STARTERS: readonly PageStarter[] = Object.freeze(
+  STARTER_SEEDS.map((starter) => {
+    const version = 1;
+    const layout = starter.layout();
+
+    const digest = createHash("sha256")
+      .update(
+        JSON.stringify({
+          family: starter.family,
+          summary: starter.summary,
+          layout,
+        }),
+      )
+      .digest("hex");
+
+    return Object.freeze({
+      ...starter,
+      version,
+      digest,
+      layout: () => structuredClone(layout),
+    });
+  }),
+);
+
+export async function availableStarterFamilies(
+  payload: PayloadRequest["payload"],
+) {
+  const contracts = await readStarterContracts(payload);
+
+  return PAGE_FAMILIES.filter(
+    (family) =>
+      family === "standard" || family === "article" || contracts[family],
+  );
 }
-
-function starterLayout({
-  headline,
-  overview,
-  ctaHref,
-  ctaLabel,
-}: {
-  headline: string;
-  overview: string;
-  ctaHref: string;
-  ctaLabel: string;
-}): CmsLayoutBlocks {
-  return [
-    {
-      blockType: "hero",
-      eyebrow: null,
-      headline,
-      subheading: null,
-      primaryCtaLabel: ctaLabel,
-      primaryCtaHref: ctaHref,
-    },
-    {
-      blockType: "rich-text",
-      heading: "Overview",
-      body: richText(overview),
-    },
-    {
-      blockType: "call-to-action",
-      headline: "Take the next step",
-      copy: null,
-      buttonLabel: ctaLabel,
-      buttonHref: ctaHref,
-      openInNewTab: false,
-    },
-  ];
-}
-
-export const PAGE_STARTERS: readonly PageStarter[] = Object.freeze([
-  {
-    key: "standard",
-    name: "Standard page",
-    description: "About, events and campaign pages.",
-    family: "standard",
-    summary: "",
-    layout: () =>
-      starterLayout({
-        headline: "Page headline",
-        overview: "Tell visitors what this page is about.",
-        ctaHref: "/#support-our-ministry",
-        ctaLabel: "Give",
-      }),
-  },
-  {
-    key: "missionary-giving",
-    name: "Missionary giving page",
-    description: "A support page for one missionary.",
-    family: "missionary",
-    summary: "",
-    layout: () =>
-      starterLayout({
-        headline: "Support this ministry",
-        overview: "Share how gifts support this missionary's work.",
-        ctaHref: "/give",
-        ctaLabel: "Give",
-      }),
-  },
-  {
-    key: "project",
-    name: "Project page",
-    description: "A landing page for one fund.",
-    family: "project",
-    summary: "",
-    layout: () =>
-      starterLayout({
-        headline: "Support this project",
-        overview:
-          "Explain what this project does and what gifts make possible.",
-        ctaHref: "/give",
-        ctaLabel: "Give",
-      }),
-  },
-]);
 
 export function findPageStarter(key: string): PageStarter | null {
   return PAGE_STARTERS.find((starter) => starter.key === key) ?? null;
 }
+
+export const startingTemplateByRequest = new WeakMap<
+  PayloadRequest,
+  PageStarter
+>();
+
+export const validateStartingTemplate: DocumentRule = ({
+  req,
+  operation,
+  merged,
+  originalDoc,
+}) => {
+  if (operation !== "create" || originalDoc?.family !== undefined) {
+    return [];
+  }
+
+  const { templateKey, templateVersion, templateDigest } = merged;
+
+  if (
+    [templateKey, templateVersion, templateDigest].every(
+      (value) => value === null || value === undefined,
+    )
+  ) {
+    return [];
+  }
+
+  const starter = startingTemplateByRequest.get(req);
+
+  if (
+    !starter ||
+    starter.key !== templateKey ||
+    starter.family !== merged.family ||
+    starter.version !== templateVersion ||
+    starter.digest !== templateDigest
+  ) {
+    return [
+      {
+        path: "templateKey",
+        message: "Choose a current template for this kind of document.",
+      },
+    ];
+  }
+
+  return [];
+};

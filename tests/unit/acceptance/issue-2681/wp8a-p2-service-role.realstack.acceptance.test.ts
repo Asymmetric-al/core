@@ -904,6 +904,14 @@ describe.skipIf(!ADMIN_URL)(
 
       expect(gate.failures.filter(supportHubPolicyAddedLater)).toHaveLength(4);
 
+      const redirectPolicyAddedLater = (f: { code: string; table?: string }) =>
+        f.code === "NO_POLICY_UNLISTED" && f.table === "donor_merge_redirects";
+
+      expect(
+        gate.failures.filter(redirectPolicyAddedLater),
+        "20270357366735 adds the tenant guard policy on donor redirects",
+      ).toHaveLength(1);
+
       const later = (f: {
         code: string;
         table?: string;
@@ -915,6 +923,7 @@ describe.skipIf(!ADMIN_URL)(
         launchPolicyAddedLater(f) ||
         attentionPolicyAddedLater(f) ||
         supportHubPolicyAddedLater(f) ||
+        redirectPolicyAddedLater(f) ||
         redeemReviewedLater(f) ||
         startReviewedLater(f) ||
         acceptReviewedLater(f) ||
@@ -930,10 +939,13 @@ describe.skipIf(!ADMIN_URL)(
               "public.list_public_organization_funds(p_host text)" ||
             f.function ===
               "public.check_website_hand_off(p_site_id uuid, p_host text)" ||
+            f.function === "public.resolve_donor_account_name(p_label text)" ||
             f.function ===
               "public.admit_public_request(p_host text, p_path text)" ||
             f.function ===
               "public.admit_public_request_v2(p_host text, p_path text)" ||
+            f.function ===
+              "public.read_public_old_address(p_host text, p_path text)" ||
             f.function ===
               "public.read_public_release(p_host text, p_path text, p_release_id uuid)" ||
             f.function ===
@@ -957,6 +969,7 @@ describe.skipIf(!ADMIN_URL)(
           .map((f) => f.table),
       ).toEqual([
         "contribution_receipt_snapshots",
+        "donor_merge_redirects",
         "email_inbound_messages",
         "email_send_logs",
         "eve_budget_emergency_overrides",

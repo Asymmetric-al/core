@@ -361,3 +361,18 @@ test("keeps its name and shortcut and gives touch users a 44px target", async ()
   // Fine pointers keep the small ghost button.
   expect(sizes.fine.minWidth).toBe(0);
 });
+
+test("names the button by its own text, so the visible word belongs to the name", () => {
+  const view = render(
+    <NavigationCommandPalette
+      title="Workspace navigation"
+      triggerLabel="Search workspace pages"
+      items={[]}
+      onNavigate={vi.fn<() => void>()}
+    />,
+  );
+
+  const trigger = view.getByRole("button", { name: "Search workspace pages" });
+  expect(trigger.hasAttribute("aria-label")).toBe(false);
+  expect(trigger.getAttribute("aria-keyshortcuts")).not.toBeNull();
+});

@@ -1,10 +1,13 @@
 import { z } from "zod";
 
+import { canReplace } from "./column-modes";
+import { fileVisibility } from "./column-use";
 import type { AccessSubject } from "./data-tools-access";
+import type { FileRestrictions } from "./import-file-records";
 import type { ImportChunkRows } from "./import-job-records";
 import type { ImportOwners, PeopleField, RowReason } from "./import-owners";
 import type { FoundImport, ImportRecord } from "./import-records";
-import { cannotResumeWithout } from "./import-words";
+import { cannotResumeReplacing, cannotResumeWithout } from "./import-words";
 import {
   readGroupSight,
   readSights,
@@ -68,9 +71,31 @@ export async function lockedAmong<Field extends Pick<PeopleField, "key">>(
 export async function optionFieldFor(
   owners: Pick<ImportOwners, "mayEditFields" | "peopleFields">,
   subject: AccessSubject,
-  mapping: FoundImport["mapping"],
+  {
+    mapping,
+    restrictions,
+  }: Pick<FoundImport, "mapping"> & {
+    readonly restrictions?: FileRestrictions;
+  },
   column: number,
 ) {
+  const { fields } = await owners.peopleFields(subject);
+
+  const locked = new Set(
+    (await lockedAmong(owners, subject, fields)).map(({ key }) => key),
+  );
+
+  const { hidden } = fileVisibility(
+    mapping,
+    restrictions ?? [],
+    fields,
+    locked,
+  );
+
+  if (hidden.has(column)) {
+    return refuse("access_refused");
+  }
+
   const chosen = mapping?.columns.find((item) => item.column === column);
   const key = chosen?.field;
 
@@ -83,13 +108,9 @@ export async function optionFieldFor(
     return refuse("columns_not_confirmed");
   }
 
-  const editable = await editableAmong(owners, subject, [key]);
-
-  if (!editable.has(key)) {
+  if (locked.has(key)) {
     return refuse("field_not_editable");
   }
-
-  const { fields } = await owners.peopleFields(subject);
 
   const field = fields.find(
     (candidate) => candidate.key === key && candidate.kind === "option",
@@ -246,6 +267,33 @@ type Review = ReturnType<typeof createReviewRecords>;
 
 type Sight = Pick<ImportOwners, "sightOf"> | undefined;
 
+type Fitted = Exclude<
+  Awaited<ReturnType<Review["readDuplicates"]>>,
+  Refused
+>["fitted"];
+
+export async function fitsSeen(
+  owners: Sight,
+  subject: AccessSubject,
+  fitted: Fitted,
+): Promise<ReadonlyMap<number, number>> {
+  const sights = await readSights(
+    owners,
+    subject,
+    fitted.flatMap(({ record_ids: ids }) =>
+      ids.map((id) => ({ record_id: id })),
+    ),
+  );
+
+  return new Map(
+    fitted.flatMap(({ row, record_ids: ids }) =>
+      ids.every((id) => seesMatch({ record_id: id }, sights))
+        ? [[row, ids.length] as const]
+        : [],
+    ),
+  );
+}
+
 export async function visibleFits(
   review: Review,
   owners: Sight,
@@ -267,21 +315,7 @@ export async function visibleFits(
     return refuse("changed_elsewhere");
   }
 
-  const sights = await readSights(
-    owners,
-    subject,
-    found.fitted.flatMap(({ record_ids: ids }) =>
-      ids.map((id) => ({ record_id: id })),
-    ),
-  );
-
-  return new Map(
-    found.fitted.flatMap(({ row, record_ids: ids }) =>
-      ids.every((id) => seesMatch({ record_id: id }, sights))
-        ? [[row, ids.length] as const]
-        : [],
-    ),
-  );
+  return await fitsSeen(owners, subject, found.fitted);
 }
 
 const isDecidedWrite = (row: ReviewRow) =>
@@ -322,7 +356,8 @@ export async function checkResume(
   {
     import: record,
     resume_fields: resumeFields,
-  }: Pick<FoundImport, "import" | "resume_fields">,
+    resume_replaces: replaced,
+  }: Pick<FoundImport, "import" | "resume_fields" | "resume_replaces">,
 ): Promise<
   Refused | { outcome: "allowed"; fields: string[]; remaining: number }
 > {
@@ -346,6 +381,28 @@ export async function checkResume(
   }
 
   const { fields } = await owners.peopleFields(subject);
+
+  const replaceable = new Map(
+    fields.flatMap((field) =>
+      canReplace(field) ? [[field.key, field.kind] as const] : [],
+    ),
+  );
+
+  const changed = new Set(
+    replaced.flatMap(({ key, kind }) =>
+      replaceable.get(key) === kind ? [] : [key],
+    ),
+  );
+
+  if (changed.size > 0) {
+    return {
+      ...refuse("access_refused"),
+      advice: cannotResumeReplacing(
+        fields.flatMap(({ key, label }) => (changed.has(key) ? [label] : [])),
+      ),
+    };
+  }
+
   const omitted = new Set(matches.left_out_fields);
   const needed = new Set(resumeFields.filter((key) => !omitted.has(key)));
   const used = fields.filter(({ key }) => needed.has(key));

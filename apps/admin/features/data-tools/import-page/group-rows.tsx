@@ -12,7 +12,6 @@ import {
 } from "@asym/api/admin/imports-migration/import-words";
 import { Button } from "@asym/ui/components/shadcn/button";
 import { FilterBar } from "@asym/ui/components/primitives/filter-bar";
-import { useStatusAnnouncer } from "@asym/ui/components/primitives/status-announcer";
 import {
   Select,
   SelectContent,
@@ -25,6 +24,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { RefObject } from "react";
 
 import { saysHidden } from "./hidden-values";
+import { useSayShown } from "./use-say-shown";
 import { useValueSearch } from "./use-value-search";
 import { readRows, rowsKey, importKey, refusalOf } from "./import-api";
 import type { ReviewRow, RowGroup, RowsWanted } from "./import-api";
@@ -57,24 +57,6 @@ const REASONS = Object.entries(REASON_WORDS).map(([code, { happened }]) => ({
   value: code,
   label: happened,
 }));
-
-function useSayShown(asked: string, shown: string | undefined) {
-  const announce = useStatusAnnouncer();
-  const spoken = useRef<string>(null);
-
-  useEffect(() => {
-    if (shown === undefined || spoken.current === asked) {
-      return;
-    }
-
-    if (spoken.current !== null) {
-      announce("");
-      announce(shown);
-    }
-
-    spoken.current = asked;
-  }, [announce, asked, shown]);
-}
 
 function Filter({
   label,
@@ -217,7 +199,7 @@ export function GroupRows({
   refresh: () => Promise<void>;
 
   isRefreshed: boolean;
-  onRowAccess: (current: boolean) => void;
+  onRowAccess: (current: boolean, error?: Error | null) => void;
 }) {
   const section = useRef<HTMLElement>(null);
 
@@ -295,11 +277,13 @@ export function GroupRows({
     !pages.isPlaceholderData &&
     (group !== "needs_decision" || !filtered || whole.isSuccess);
 
+  const refusal = pages.error ?? whole.error;
+
   useLayoutEffect(() => {
     if (withdrawn || current) {
-      onRowAccess(!withdrawn);
+      onRowAccess(!withdrawn, refusal);
     }
-  }, [current, onRowAccess, withdrawn]);
+  }, [current, onRowAccess, refusal, withdrawn]);
 
   const rows = withdrawn
     ? []

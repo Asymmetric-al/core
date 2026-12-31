@@ -60,6 +60,7 @@ const document = z.looseObject({
       donation_id: z.string().nullable(),
       id: z.string().optional(),
       is_posted: z.boolean().optional(),
+      is_anonymous: z.boolean().optional(),
       posted_cents: z.number().optional(),
       current_cents: z.number().optional(),
     }),
@@ -91,6 +92,7 @@ const document = z.looseObject({
       donation_id: z.string(),
       status: z.string(),
       amount_cents: z.number(),
+      gift_cents: z.number(),
       reserved_cents: z.number(),
       currency: z.string(),
     }),
@@ -208,6 +210,7 @@ describe.skipIf(!ADMIN_URL)(
             .map((gift) =>
               gift.posted ? (gift.donation ?? gift.id) : gift.id,
             ),
+          anonymity: ordered.slice(0, limit).map((gift) => gift.anonymous),
           truncated: gifts.length > limit,
           last:
             lines
@@ -238,6 +241,7 @@ describe.skipIf(!ADMIN_URL)(
 
       const answered = (record: PersonRecord) => ({
         ids: giftIds(record),
+        anonymity: record.gifts.map((gift) => gift.is_anonymous),
         truncated: record.gifts_truncated,
         last: record.last_gift_on,
         lifetime: sumBy(
@@ -402,6 +406,14 @@ describe.skipIf(!ADMIN_URL)(
           const seen = await open(db, finance, giver.id);
 
           expect(giftIds(seen)).toHaveLength(5);
+
+          const anonymous = seen.gifts.flatMap((gift) =>
+            gift.is_anonymous ? [gift.donation_id ?? gift.id] : [],
+          );
+
+          expect(new Set(anonymous)).toEqual(
+            new Set([waiting.donation, posted.donation, imported]),
+          );
           expect(giftIds(seen)).toEqual(
             expect.arrayContaining([
               waiting.donation,
@@ -439,6 +451,13 @@ describe.skipIf(!ADMIN_URL)(
           const record = await open(db, development, giver);
 
           expect(giftIds(record)).toEqual([shown]);
+          expect(record.gifts[0]?.is_anonymous).toBe(false);
+          const all = await open(db, finance, giver);
+
+          expect(all.gifts).toMatchObject([
+            { id: shown, is_anonymous: false },
+            { id: hidden, is_anonymous: true },
+          ]);
           expect(record.by_currency).toEqual([
             { currency: "usd", lifetime_cents: 800, unlisted_cents: 0 },
           ]);
@@ -808,8 +827,8 @@ describe.skipIf(!ADMIN_URL)(
           );
           await db.query(
             `INSERT INTO public.gift_disputes (tenant_id, donation_id, provider_account_ref, livemode,
-               payment_intent_id, dispute_id, amount_cents, currency, status, last_event_id, observed_at)
-             VALUES ($1, $2, $3, false, $4, 'dp_personrecord', 10000, 'usd', 'open', $5, now())`,
+               payment_intent_id, dispute_id, amount_cents, gift_cents, currency, status, last_event_id, observed_at)
+             VALUES ($1, $2, $3, false, $4, 'dp_personrecord', 10000, 6000, 'usd', 'open', $5, now())`,
             [A.tenant, gift.donation, A.account, gift.pi, event.id],
           );
 
@@ -837,7 +856,8 @@ describe.skipIf(!ADMIN_URL)(
                       donation_id: gift.donation,
                       status: "open",
                       amount_cents: 10_000,
-                      reserved_cents: 10_000,
+                      gift_cents: 6000,
+                      reserved_cents: 6000,
                       currency: "usd",
                     },
                   ]
@@ -875,8 +895,8 @@ describe.skipIf(!ADMIN_URL)(
           await role(db, null);
           await db.query(
             `INSERT INTO public.gift_disputes (tenant_id, donation_id, provider_account_ref, livemode,
-               payment_intent_id, dispute_id, amount_cents, currency, status, last_event_id, observed_at)
-             SELECT $1, $2, $3, false, $4, 'dp_' || made.status, 10000, 'usd', made.status, $5, now()
+               payment_intent_id, dispute_id, amount_cents, gift_cents, currency, status, last_event_id, observed_at)
+             SELECT $1, $2, $3, false, $4, 'dp_' || made.status, 10000, 10000, 'usd', made.status, $5, now()
                FROM unnest(ARRAY['warning', 'closed', 'open', 'lost', 'won']) AS made(status)`,
             [A.tenant, gift.donation, A.account, gift.pi, event.id],
           );

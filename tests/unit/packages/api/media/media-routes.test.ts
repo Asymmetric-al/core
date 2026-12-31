@@ -1495,6 +1495,40 @@ describe("WP7 2a: /api/media/[assetId] serves a ministry image to whoever may re
     expect(Buffer.from(await response.arrayBuffer())).toEqual(bytes);
   });
 
+  it("never asks for staff work on an organization's own donor address, and asks for it as before while no zone is set", async () => {
+    mocks.getAuthContext.mockResolvedValue(
+      makeMemberAuth(tenantA, assignmentA, "donor"),
+    );
+    scopedRpc.mockResolvedValue({ data: true, error: null });
+
+    const view = async (host: string) =>
+      await mediaGet(
+        new NextRequest(`http://${host}/api/media/${assetId}`, {
+          headers: {
+            host,
+            cookie: "session=fixture",
+            "x-asym-role-class": "donor",
+            "x-asym-account-tenant": tenantA,
+          },
+        }),
+        { params: Promise.resolve({ assetId }) },
+      );
+
+    vi.stubEnv("DONOR_ACCOUNT_ZONE", "account.localhost:3000");
+    expect((await view("hope.account.localhost:3000")).status).toBe(200);
+    expect(mocks.sessionRpc.mock.calls.map(([name]) => name)).toEqual([
+      "resolve_signed_in_media_tenant",
+    ]);
+
+    vi.stubEnv("DONOR_ACCOUNT_ZONE", undefined);
+    mocks.sessionRpc.mockClear();
+    await view("localhost:3000");
+    expect(mocks.sessionRpc.mock.calls[0]?.[0]).toBe(
+      "resolve_staff_media_access",
+    );
+    vi.unstubAllEnvs();
+  });
+
   it("answers the missing-asset answer (404, no bytes, uncached) when the scoped resolver refuses, when the asset has no organization the caller can see, and when the resolved assignment is not in it", async () => {
     mocks.getAuthContext.mockResolvedValue(
       makeMemberAuth(tenantA, assignmentA, "donor"),

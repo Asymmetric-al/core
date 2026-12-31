@@ -11,9 +11,9 @@ test("serves a real 1200 by 630 PNG at the declared donor social preview URL", a
   expect(bytes.readUInt32BE(20)).toBe(630);
 });
 
-test("provides the accepted GiveHope icon through Next's icon file convention", async () => {
+test("serves the accepted GiveHope icon, which only the metadata of Core's addresses names", async () => {
   const icon = await readFile(
-    new URL("../../../../apps/donor/app/icon.svg", import.meta.url),
+    new URL("../../../../apps/donor/public/icon.svg", import.meta.url),
     "utf-8",
   );
 

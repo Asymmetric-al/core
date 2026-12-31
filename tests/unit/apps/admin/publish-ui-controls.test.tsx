@@ -301,7 +301,14 @@ describe("Web Studio publish recovery", () => {
     navigationHeadRevision: null,
   };
 
-  const editor = (scope = "first", current: string | null = null) => (
+  const editor = (
+    scope = "first",
+    current: string | null = null,
+    addressChanging = false,
+    reach: "listed" | "link_only" = "listed",
+    orgDefaultReach: "listed" | "link_only" = "listed",
+    oldLinksCanFollow = true,
+  ) => (
     <StandalonePublishControls
       headAvailable
       apiRoute="/web-studio/api"
@@ -316,9 +323,11 @@ describe("Web Studio publish recovery", () => {
       headState={{
         siteHost: null,
         canPublish: true,
-        orgDefaultReach: "listed",
+        orgDefaultReach,
         latestVersionId: VER_ID,
         confirmationScope: scope,
+        addressChanging,
+        oldLinksCanFollow,
         head: current
           ? {
               id: VER_ID,
@@ -326,7 +335,7 @@ describe("Web Studio publish recovery", () => {
               path: "/about",
               releaseId: current,
               headRevision: 1,
-              reach: "listed",
+              reach,
               sourceVersionId: VER_ID,
               sourceUpdatedAt: savedAt,
               withdrawalCause: null,
@@ -710,6 +719,64 @@ describe("Web Studio publish recovery", () => {
       expected: { navigationReleaseId: ASSET_ID },
     });
   });
+
+  it("describes the fate of old links as the publisher changes reach, including the organization default", async () => {
+    const { rerender } = render(
+      editor("first", ASSET_ID, true, "listed", "link_only"),
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Publish" }));
+    const dialog = await screen.findByRole("dialog");
+    const options = within(dialog);
+    const stops = "Old links to this page will stop working.";
+    const follows = "Old links will keep working automatically.";
+
+    const expectNotice = (text: string) => {
+      expect(options.getByText(text)).toBeTruthy();
+      expect(
+        screen.getByRole("dialog", {
+          description: (value) => value.includes(text),
+        }),
+      ).toBe(dialog);
+    };
+
+    expectNotice(stops);
+    fireEvent.click(options.getByRole("radio", { name: /^Listed/ }));
+    expectNotice(follows);
+    fireEvent.click(options.getByRole("radio", { name: /^Link only/ }));
+    expectNotice(stops);
+    rerender(editor("first", ASSET_ID, true, "link_only"));
+    expectNotice(follows);
+    rerender(editor("first", ASSET_ID, true, "link_only", "listed", false));
+    expectNotice(stops);
+    fireEvent.click(options.getByRole("radio", { name: /^Listed/ }));
+    expectNotice(stops);
+  });
+
+  it.each(["listed", "link_only"] as const)(
+    "explains a changed %s address before publishing and shows the named refusal once",
+    async (reach) => {
+      const refusal =
+        "“/about” is an old address of the page “About us”. It can't be used again.";
+
+      const { rerender } = render(editor("first", ASSET_ID, false, reach));
+      fireEvent.click(screen.getByRole("button", { name: "Publish" }));
+      const dialog = within(await screen.findByRole("dialog"));
+      const notice = "Old links will keep working automatically.";
+      expect(dialog.queryByText(notice)).toBeNull();
+      rerender(editor("first", ASSET_ID, true, reach));
+      expect(dialog.getByText(notice)).toBeTruthy();
+      fetchMock.mockResolvedValueOnce(
+        Response.json(
+          { code: "address_reserved", error: refusal },
+          { status: 409 },
+        ),
+      );
+      fireEvent.click(dialog.getByRole("button", { name: "Publish now" }));
+      await expect(dialog.findByText(refusal)).resolves.toBeTruthy();
+      expect(fetchMock).toHaveBeenCalledOnce();
+    },
+  );
 
   it("keeps the version seen on opening, explains a conflict and never retries a refusal", async () => {
     const { button, rerender } = await start();
@@ -1606,9 +1673,11 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
       {
         docKind = "page",
         hiddenPagePaths,
+        formSection,
       }: {
         docKind?: "page" | "navigation";
         hiddenPagePaths?: string[];
+        formSection?: number;
       } = {},
     ) => {
       render(
@@ -1630,6 +1699,7 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
             orgDefaultReach: "listed",
             latestVersionId: VER_ID,
             missingPagePaths,
+            formSection,
             hiddenPagePaths,
             linksToEmptyGivingList,
             head: null,
@@ -1644,6 +1714,22 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
         name: /Publish (?:page|navigation)/i,
       });
     };
+
+    it("keeps a page with a form in draft and gives staff a way back to the section", async () => {
+      const dialog = await openDialog(undefined, undefined, { formSection: 0 });
+      expect(
+        within(dialog).getByText(
+          /This page has a form that can't receive messages yet/,
+        ),
+      ).toBeTruthy();
+      expect(
+        within(dialog).getByRole("button", { name: "Go to form" }),
+      ).toBeTruthy();
+      expect(
+        within(dialog).getByRole("button", { name: "Publish now" }),
+      ).toHaveProperty("disabled", true);
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
 
     const publishes = async (dialog: HTMLElement) => {
       fetchMock.mockResolvedValueOnce(jsonResponse({ intentId: "x" }, 200));

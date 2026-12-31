@@ -235,7 +235,6 @@ const tables = new Set([
   "posts",
   "donations",
   "posted_gifts",
-  "donor_merge_candidates",
   "contribution_approval_policies",
   "donor_avatar_uploads",
   "donor_avatar_clears",
@@ -264,6 +263,7 @@ const functions = new Set([
   "admin_missionary_directory_rows",
   "staff_crm_person_record",
   "staff_donor_activities",
+  "crm_duplicate_pairs",
   "staff_person_communications",
 ]);
 
@@ -892,9 +892,7 @@ describe("missionary handler delegation", () => {
       expect(response.status).toBe(role === "staff" ? 404 : 403);
       expect(
         observed.from.mock.calls.map(([table]: unknown[]) => table),
-      ).toEqual(
-        role === "staff" ? ["donor_merge_candidates", "field_policies"] : [],
-      );
+      ).toEqual(role === "staff" ? ["field_policies", "donors"] : []);
       expect(observed.rpc.mock.calls.map(([name]) => name)).toEqual(
         role === "staff"
           ? [

@@ -100,6 +100,7 @@ const SENDER = {
   fromEmail: "care@a.example.test",
   fromName: "Give Hope",
   replyTo: null,
+  id: "sender",
 };
 
 const CURRENT = "person@example.test";
@@ -229,6 +230,14 @@ beforeEach(() => {
           reply_to_email: sender.replyTo,
           resend_api_key_encrypted: encryptResendApiKey(sender.apiKey),
         });
+      }
+
+      if (
+        senderRequest.url.startsWith(
+          "https://sender.example.test/rest/v1/tenants?",
+        )
+      ) {
+        return Response.json({ message: "Unavailable" }, { status: 500 });
       }
 
       unexpected.push(senderRequest.url);
@@ -640,6 +649,31 @@ describe("AL-2671 N4 2c (ruling D3), amended by N5 part 2: asking to change a lo
     expect(h.release).toHaveBeenCalledWith(CURRENT, LEASE);
   });
 
+  it("counts and holds a change asked at an organization's donor address for that organization alone, and a staff member's as before", async () => {
+    vi.stubEnv("DONOR_ACCOUNT_ZONE", "donor.asymmetric.al");
+    h.context.mockResolvedValue(holding("donor"));
+    await ask(
+      { currentPassword: "the current phrase", newEmail: "next@example.test" },
+      { "x-asym-role-class": "donor", "x-asym-account-tenant": TENANT },
+    );
+    await runAfter();
+
+    const [own] = h.take.mock.calls;
+    expect(own).not.toContain(CURRENT);
+    expect(own).not.toContain("198.51.100.23");
+    const [[held] = []] = h.lease.mock.calls;
+    expect(held).not.toBe(CURRENT);
+    expect(h.extend.mock.calls[0]?.[0]).toBe(held);
+    expect(h.release.mock.calls[0]?.[0]).toBe(held);
+
+    h.lease.mockClear();
+    h.context.mockResolvedValue(holding("staff"));
+    await change();
+    await runAfter();
+    expect(h.take).toHaveBeenLastCalledWith(CURRENT, "198.51.100.23");
+    expect(h.lease).toHaveBeenCalledWith(CURRENT);
+  });
+
   it("issues and mails nothing past the limits per login and per visitor address, to a suppressed current address, or while another issuance holds the lease", async () => {
     for (const [setup, why] of [
       [() => h.take.mockResolvedValue(false), "limited"],
@@ -805,6 +839,17 @@ describe("AL-2671 N4 2c (ruling D3), amended by N5 part 2: asking to change a lo
       "EMAIL_CHANGE_MAIL_UNAVAILABLE",
     );
     expect(h.check).not.toHaveBeenCalled();
+    expect(requests.scheduled()).toEqual([]);
+  });
+
+  it("answers unavailable, and issues nothing, while the organization's name cannot be read", async () => {
+    h.sender.mockResolvedValue({ ...SENDER, fromName: null });
+    const response = await change();
+    expect(response.status).toBe(503);
+    await expect(response.json()).resolves.toHaveProperty(
+      "code",
+      "EMAIL_CHANGE_UNAVAILABLE",
+    );
     expect(requests.scheduled()).toEqual([]);
   });
 

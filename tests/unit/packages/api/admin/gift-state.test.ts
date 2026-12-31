@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   buildSharedContributionRowFields,
   matchesSharedContributionFilter,
+  sharedDisputeExcessText,
   sharedDisputeLabel,
   sharedGiftDateText,
   sharedGiftMoneyBucket,
@@ -30,7 +31,7 @@ interface GiftFacts {
   payment?: string;
   giftDate?: string | null;
   refunded?: number;
-  staged?: { status: string; giftDate: string | null; receipt?: string } | null;
+  staged?: { status: string; giftDate: string | null } | null;
   isPosted?: boolean;
   dispute?: BuildSharedContributionRowFieldsInput["dispute"];
 }
@@ -74,7 +75,6 @@ function gift({
       ? {
           id: "staged-1",
           status: staged.status,
-          receipt_status: staged.receipt ?? "pending",
           crm_post_status: null,
           gift_date: staged.giftDate,
         }
@@ -178,7 +178,7 @@ const STATES: [string, GiftFacts, Expected][] = [
       status: "completed",
       money: "received",
       pendingDate: undefined,
-      receipt: "Not yet",
+      receipt: "Unavailable",
     },
   ],
   [
@@ -189,7 +189,7 @@ const STATES: [string, GiftFacts, Expected][] = [
       status: "completed",
       money: "received",
       pendingDate: undefined,
-      receipt: "Not yet",
+      receipt: "Unavailable",
     },
   ],
   [
@@ -296,10 +296,10 @@ describe("one derivation of a gift's state (FR-68, FR-77)", () => {
     expect(sharedReceiptDisplay(shared, null).label).toBe("Not due");
   });
 
-  it("a recorded receipt keeps its own word when the reader has no delivery state", () => {
+  it("a coarse word without a delivery state behind it is not shown", () => {
     const shared = projectCurrentReceiptFields(
       gift({
-        staged: { status: "posted", giftDate: DATED, receipt: "sent" },
+        staged: { status: "posted", giftDate: DATED },
         isPosted: true,
       }),
       "sent",
@@ -307,12 +307,12 @@ describe("one derivation of a gift's state (FR-68, FR-77)", () => {
     );
 
     expect(sharedReceiptDisplay(shared, null)).toEqual({
-      status: "sent",
-      label: "Sent",
+      status: "unavailable",
+      label: "Unavailable",
     });
   });
 
-  it("a gift in the older format carries no state, date or dispute of its own, and no receipt is due for it (red: Queued, though none is ever made)", () => {
+  it("a gift in the older format carries no state, date or dispute of its own, and its receipt reads Unavailable, never Not due, because no record proves either", () => {
     const shared = gift({
       intakeFormat: "legacy_header",
       staged: { status: "needs_review", giftDate: null },
@@ -326,27 +326,20 @@ describe("one derivation of a gift's state (FR-68, FR-77)", () => {
     expect(sharedGiftStatus(shared)).toBe("completed");
     expect(sharedGiftMoneyBucket(shared)).toBe("received");
     expect(sharedReceiptDisplay(shared, null)).toEqual({
-      status: "not_sent",
-      label: "Not due",
+      status: "unavailable",
+      label: "Unavailable",
     });
   });
 
-  it.each([
-    ["sent", "Sent"],
-    ["failed", "Failed"],
-    ["suppressed", "Not sent"],
-  ])(
-    "an older gift whose receipt is recorded as %s keeps saying %s",
-    (receipt, label) => {
-      const shared = gift({
-        intakeFormat: "legacy_header",
-        staged: { status: "posted", giftDate: DATED, receipt },
-      });
+  it("a posted gift with no answer about its receipt reads Unavailable, never Queued or Not due", () => {
+    const shared = gift({
+      staged: { status: "posted", giftDate: DATED },
+      isPosted: true,
+    });
 
-      expect(shared).not.toHaveProperty("receiptDue");
-      expect(sharedReceiptDisplay(shared, null).label).toBe(label);
-    },
-  );
+    expect(shared).not.toHaveProperty("receiptDue");
+    expect(shared.receiptStatus).toBe("unavailable");
+  });
 
   it.each([
     ["failed", "failed", "Failed · v1"],
@@ -415,7 +408,7 @@ describe("one derivation of a gift's state (FR-68, FR-77)", () => {
     expect(lostAndPartlyRefunded.paymentStatus).toBe("reversed");
     expect(refunded.paymentStatus).toBe("refunded");
     expect(sharedGiftMoneyBucket(lost)).toBeNull();
-    expect(sharedReceiptDisplay(lost, null).label).toBe("Not due");
+    expect(sharedReceiptDisplay(lost, null).label).toBe("Unavailable");
   });
 
   it("a refund or a reversal wins over a gift that still waits for review", () => {
@@ -548,6 +541,89 @@ describe("a dispute is named (FR-116)", () => {
         }),
       ),
     ).toBe("Dispute lost · $40.00");
+  });
+
+  it.each([
+    ["JPY", "¥10,300", "¥6,300", "¥4,000"],
+    ["KWD", "KWD\u00A010.300", "KWD\u00A06.300", "KWD\u00A04.000"],
+    [
+      "ZZZ",
+      "10300 ZZZ minor units",
+      "6300 ZZZ minor units",
+      "4000 ZZZ minor units",
+    ],
+  ])(
+    "shows the provider's minor units for %s",
+    (currencyCode, full, held, excess) => {
+      const row = gift({
+        staged: { status: "posted", giftDate: DATED },
+        isPosted: true,
+        dispute: {
+          state: "open",
+          currencyCode,
+          amountCents: 6300,
+          disputedCents: 10_300,
+        },
+      });
+
+      expect(sharedDisputeLabel(row)).toBe(`Dispute open · ${held} held`);
+      expect(sharedDisputeExcessText(row)).toBe(
+        `${full} disputed, ${held} of it from this gift. The remaining ${excess} exceeded the gift balance when each dispute opened.`,
+      );
+    },
+  );
+
+  it("says what is above the gift only when something is", () => {
+    const words = (dispute: SharedContributionRowFields["dispute"]) =>
+      sharedDisputeExcessText(
+        gift({
+          staged: { status: "posted", giftDate: DATED },
+          isPosted: true,
+          dispute,
+        }),
+      );
+
+    expect(
+      words({
+        state: "open",
+        amountCents: 6300,
+        disputedCents: 10_300,
+        currencyCode: "USD",
+      }),
+    ).toBe(
+      "$103.00 disputed, $63.00 of it from this gift. The remaining $40.00 exceeded the gift balance when each dispute opened.",
+    );
+    expect(
+      words({
+        state: "lost",
+        amountCents: 0,
+        disputedCents: 500,
+        currencyCode: "EUR",
+      }),
+    ).toBe(
+      "€5.00 disputed, €0.00 of it from this gift. The remaining €5.00 exceeded the gift balance when each dispute was lost.",
+    );
+    expect(
+      words({ state: "open", amountCents: 6300, currencyCode: "USD" }),
+    ).toBeNull();
+    expect(words(undefined)).toBeNull();
+  });
+
+  it("an answer carries the disputed amount as it was read", () => {
+    const row = gift({
+      staged: { status: "posted", giftDate: DATED },
+      isPosted: true,
+      dispute: {
+        state: "open",
+        amountCents: 6300,
+        disputedCents: 10_300,
+        currencyCode: "USD",
+      },
+    });
+
+    expect(sharedContributionRowFieldsSchema.parse(row).dispute).toEqual(
+      row.dispute,
+    );
   });
 
   it("a gift in the older format never carries a dispute", () => {

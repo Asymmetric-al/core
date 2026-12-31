@@ -1,0 +1,8 @@
+{
+  "reasons": [
+    "Each organization's donor account has its own address: private.protected_link_host_admits (a definer reading the shared address and the organization's own labels) answers whether the address of an existing link still belongs to its organization"
+  ],
+  "entries": [
+    "private.protected_link_host_admits(uuid,bigint,text,text) EXECUTE"
+  ]
+}

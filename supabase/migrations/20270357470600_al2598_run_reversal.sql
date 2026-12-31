@@ -1135,29 +1135,39 @@ CREATE OR REPLACE FUNCTION tenant_guard.import_history(p_import public.imports_m
  STABLE
  SET search_path TO ''
 AS $function$
-  WITH done AS (
+  WITH snap AS (
+    SELECT s.prior_history_kinds AS kinds
+      FROM public.imports_migration_import_steps AS s
+     WHERE s.tenant_id = p_import.tenant_id
+       AND s.environment = p_import.environment
+       AND s.import_id = p_import.id
+       AND s.prior_history_kinds IS NOT NULL
+     ORDER BY s.revision DESC
+     LIMIT 1
+  ), done AS (
     SELECT s.revision, s.actor_id, s.recorded_at,
-           CASE
-             WHEN s.step = 'rows_decided' AND s.revision IN (
-               SELECT e.revision
-                 FROM public.imports_migration_plan_edits AS e
-                WHERE e.tenant_id = p_import.tenant_id
-                  AND e.environment = p_import.environment
-                  AND e.import_id = p_import.id
-                  AND e.edit_kind <> 'exclude') THEN 'rows_corrected'
-             -- Every file has an upload of its own. Reading it again only records a step.
-             WHEN s.step = 'file_recorded' AND NOT EXISTS (
-               SELECT FROM public.imports_migration_uploads AS u
-                WHERE u.tenant_id = s.tenant_id
-                  AND u.environment = s.environment
-                  AND u.operation_id = s.operation_id) AND EXISTS (
-               SELECT FROM public.imports_migration_uploads AS u
-                WHERE u.tenant_id = p_import.tenant_id
-                  AND u.environment = p_import.environment
-                  AND u.id = p_import.file_id) THEN 'file_read_again'
-             WHEN s.clear_choice IS NOT NULL THEN 'clear_' || (s.clear_choice ->> 'action')
-             ELSE s.step
-           END AS kind
+           coalesce(
+             s.history_kind,
+             (SELECT snap.kinds ->> s.revision::text FROM snap),
+             CASE
+               WHEN s.step = 'rows_decided' AND s.revision IN (
+                 SELECT e.revision
+                   FROM public.imports_migration_plan_edits AS e
+                  WHERE e.tenant_id = p_import.tenant_id
+                    AND e.environment = p_import.environment
+                    AND e.import_id = p_import.id
+                    AND e.edit_kind <> 'exclude') THEN 'rows_corrected'
+               WHEN s.step = 'file_recorded' AND NOT EXISTS (
+                 SELECT FROM public.imports_migration_uploads AS u
+                  WHERE u.tenant_id = s.tenant_id
+                    AND u.environment = s.environment
+                    AND u.operation_id = s.operation_id) AND EXISTS (
+                 SELECT FROM public.imports_migration_uploads AS u
+                  WHERE u.tenant_id = p_import.tenant_id
+                    AND u.environment = p_import.environment
+                    AND u.id = p_import.file_id) THEN 'file_read_again'
+               WHEN s.clear_choice IS NOT NULL THEN 'clear_' || (s.clear_choice ->> 'action')
+               ELSE s.step END) AS kind
       FROM public.imports_migration_import_steps AS s
      WHERE s.tenant_id = p_import.tenant_id
        AND s.environment = p_import.environment
@@ -1165,6 +1175,14 @@ AS $function$
     UNION ALL
     SELECT p_import.revision, p_import.checking_actor_id, p_import.checking_started_at, 'check_asked'
      WHERE p_import.checking_started_at IS NOT NULL
+    UNION ALL
+    -- A discarded draft keeps no open check. Its last step says who had asked for one.
+    SELECT s.revision - 1, s.check_asked_by, s.check_asked_at, 'check_asked'
+      FROM public.imports_migration_import_steps AS s
+     WHERE s.tenant_id = p_import.tenant_id
+       AND s.environment = p_import.environment
+       AND s.import_id = p_import.id
+       AND s.check_asked_at IS NOT NULL
     UNION ALL
     -- One line for each reviewer, decision and revision: reviewers who take turns push no line out.
     SELECT r.import_revision, r.actor_id, pg_catalog.max(r.reviewed_at),
@@ -2585,7 +2603,10 @@ BEGIN
   v_left_out := ARRAY(
     SELECT l.field_key FROM public.imports_migration_left_out_fields AS l
      WHERE l.tenant_id = v_import.tenant_id AND l.environment = v_import.environment
-       AND l.import_id = v_import.id ORDER BY l.recorded_at, l.field_key);
+       AND l.import_id = v_import.id
+       AND (l.reason_code = 'confirmer_cannot_edit'
+            OR l.run_revision = tenant_guard.import_run_revision(v_import))
+     ORDER BY l.recorded_at, l.field_key);
   v_clears := coalesce(v_content #> '{use,clear}', '[]'::jsonb);
   v_restrictions := tenant_guard.import_fields_of_kinds(v_content, ARRAY['restriction']);
 
@@ -3293,10 +3314,16 @@ BEGIN
     'planRevision', v_import.plan_revision, 'chunk', v_chunk, 'actorId', v_profile);
 
   INSERT INTO public.imports_migration_import_steps (
-    tenant_id, environment, import_id, revision, operation_id, step, actor_id, retention_class
+    tenant_id, environment, import_id, revision, operation_id, step, actor_id, retention_class, last_row
   ) VALUES (
     v_import.tenant_id, v_import.environment, v_import.id, v_import.revision + 1, p_operation_id,
-    'import_resumed', v_ctx.actor_id, 'run_evidence'
+    'import_resumed', v_ctx.actor_id, 'run_evidence',
+    coalesce((SELECT o.row_number
+                FROM public.imports_migration_row_outcomes AS o
+               WHERE o.tenant_id = v_import.tenant_id AND o.environment = v_import.environment
+                 AND o.import_id = v_import.id
+               ORDER BY o.row_number DESC
+               LIMIT 1), 0)
   );
 
   UPDATE public.imports_migration_imports AS i

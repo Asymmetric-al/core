@@ -101,6 +101,7 @@ function afterRender(run: () => void) {
 export interface DataGridRowKeyboardOptions {
   /** Toggles every row's selection; called for Ctrl/Cmd+A when selection is on. */
   onSelectAll?: () => void;
+  indexed?: { count: number; reveal: (index: number) => void };
 }
 
 /**
@@ -147,11 +148,21 @@ export function handleDataGridRowKeyDown(
     return false;
   }
 
-  const currentIndex = targets.findIndex(
-    (element) => rowOf(element) === currentRow,
-  );
+  const position = Number(currentRow.getAttribute("aria-rowindex")) - 2;
+  const indexed = position >= 0 ? options.indexed : undefined;
+
+  const currentIndex = indexed
+    ? position
+    : targets.findIndex((element) => rowOf(element) === currentRow);
 
   const moveTo = (index: number) => {
+    if (indexed) {
+      const destination = Math.max(0, Math.min(indexed.count - 1, index));
+      indexed.reveal(destination);
+
+      return;
+    }
+
     const next = targets[Math.max(0, Math.min(targets.length - 1, index))];
 
     if (!next) {
@@ -192,6 +203,12 @@ export function handleDataGridRowKeyDown(
       }
 
       const toEnd = event.key === "End";
+
+      if (indexed) {
+        moveTo(toEnd ? indexed.count - 1 : 0);
+        break;
+      }
+
       moveTo(toEnd ? targets.length - 1 : 0);
       // Virtualized: scroll the body to that edge, then focus the row the
       // virtualizer mounts there (the logical first or last loaded row).

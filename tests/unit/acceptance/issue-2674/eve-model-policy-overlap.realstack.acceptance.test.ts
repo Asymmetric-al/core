@@ -26,11 +26,8 @@ import {
   eveOrg,
 } from "../issue-2681/eve-human-commands-harness";
 import type { Caller } from "../issue-2681/eve-human-commands-harness";
-import {
-  asService,
-  committing,
-  openEveGovernance,
-} from "./database-rules-harness";
+import { attempt } from "../issue-2681/wp8a-p2r1a-harness";
+import { committing, openEveGovernance } from "./database-rules-harness";
 
 const POLICY = { roles: { agent: {} }, subagentOverrides: {} };
 const HASH = "c".repeat(64);
@@ -205,7 +202,7 @@ describe.skipIf(!ADMIN_URL)(
       const next = params.length;
 
       const answer = await committing(client, () =>
-        asService(
+        attempt(
           client,
           `SELECT public.${sql}, $${next + 1}::uuid, $${next + 2}, $${next + 3}::uuid, 'admin',
                   $${next + 4}::uuid, 'authenticated_admin', $${next + 2}) AS r`,

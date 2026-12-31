@@ -1,1 +1,4 @@
-export { postedSplitPreviewGET as GET } from "@asym/api/admin/contribution-operations/route";
+export {
+  postedSplitPreviewGET as GET,
+  postedChangeEffectPOST as POST,
+} from "@asym/api/admin/contribution-operations/route";

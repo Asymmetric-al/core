@@ -44,6 +44,33 @@ const exceptionsDocument = z.object({
 const readExceptions = () =>
   exceptionsDocument.parse(JSON.parse(readFileSync(EXCEPTIONS_PATH, "utf-8")));
 
+type ExceptionKey = { function: string; group: string };
+
+const REVIEWED_ADDITION: ExceptionKey = {
+  function: "public.resolve_donor_account_name(p_label text)",
+  group: "donor-account-routing",
+};
+
+const OLD_ADDRESS_ADDITION: ExceptionKey = {
+  function: "public.read_public_old_address(p_host text, p_path text)",
+  group: "public-site-releases",
+};
+
+const refusedExceptions = <T extends ExceptionKey>(
+  previous: readonly ExceptionKey[],
+  current: readonly T[],
+): T[] => {
+  const admitted = [...previous, REVIEWED_ADDITION, OLD_ADDRESS_ADDITION];
+
+  return current.filter(
+    (entry) =>
+      !admitted.some(
+        (known) =>
+          known.function === entry.function && known.group === entry.group,
+      ),
+  );
+};
+
 const definerRow = (
   fn: string,
   body: string,
@@ -458,7 +485,7 @@ describe("the reviewed definer caller-check exceptions file", () => {
     }
   });
 
-  it("allows removal but no new or repurposed exception relative to origin/develop", (ctx) => {
+  it("allows only removals and the reviewed old-address reader beyond origin/develop", (ctx) => {
     const base = "origin/develop";
 
     const listing = spawnSync(
@@ -493,10 +520,54 @@ describe("the reviewed definer caller-check exceptions file", () => {
           ),
         ).entries;
 
-    const allowed = new Set(previous.map((e) => e.function));
-    const added = current.filter((e) => !allowed.has(e.function));
-    expect(initial ? current.length : added).toEqual(initial ? 12 : []);
+    expect(
+      initial ? current.length : refusedExceptions(previous, current),
+    ).toEqual(initial ? 14 : []);
   });
+
+  it.each([
+    ["before they are on develop", []],
+    ["once they are on develop", [REVIEWED_ADDITION, OLD_ADDRESS_ADDITION]],
+  ])(
+    "admits the reviewed additions, and them alone, %s",
+    (_label, addition: ExceptionKey[]) => {
+      const known = {
+        function: "public.resolve_verified_host(p_host text)",
+        group: "public-host-routing",
+      };
+
+      const previous = [known, ...addition];
+
+      const refused = [
+        { ...REVIEWED_ADDITION, group: "public-host-routing" },
+        {
+          ...REVIEWED_ADDITION,
+          function:
+            "public.resolve_donor_account_name(p_label text, p_all boolean)",
+        },
+        {
+          ...REVIEWED_ADDITION,
+          function: "public.donor_account_label(p_tenant_id uuid)",
+        },
+        { ...OLD_ADDRESS_ADDITION, group: "public-host-routing" },
+        {
+          ...OLD_ADDRESS_ADDITION,
+          function:
+            "public.read_public_old_address(p_host text, p_path text, p_all boolean)",
+        },
+        { ...known, group: REVIEWED_ADDITION.group },
+      ];
+
+      expect(
+        refusedExceptions(previous, [
+          known,
+          REVIEWED_ADDITION,
+          OLD_ADDRESS_ADDITION,
+        ]),
+      ).toEqual([]);
+      expect(refusedExceptions(previous, refused)).toEqual(refused);
+    },
+  );
 
   it("holds in evaluateTenantRlsCatalog from CATALOG_RULES_SINCE.DEFINER_CALLER_CHECK onward and skips earlier replays", () => {
     const since = api.CATALOG_RULES_SINCE.DEFINER_CALLER_CHECK;

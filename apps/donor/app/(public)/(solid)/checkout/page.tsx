@@ -1,7 +1,8 @@
+import { SignedInNotice } from "@asym/ui/components/auth/SignedInNotice";
 import {
   coreDonorOrigin,
   readEntrySite,
-  readWebsiteSiteId,
+  readWebsiteAccount,
   servedReturnUrl,
   websiteHomeName,
 } from "@asym/api/auth/website-hand-off";
@@ -85,7 +86,7 @@ async function CheckoutRequest({ searchParams }: CheckoutPageProps) {
   const host = requestHeaders.get("host")?.trim() ?? "";
   const coreName = isCoreName(host);
 
-  const siteId = coreName ? null : await readWebsiteSiteId(host);
+  const website = coreName ? null : await readWebsiteAccount(host);
   const session = coreName ? await readSession() : SIGNED_OUT;
   const email = session.state === "signed_in" ? session.email : null;
 
@@ -95,12 +96,16 @@ async function CheckoutRequest({ searchParams }: CheckoutPageProps) {
       )
     : null;
 
+  const accountOrigin =
+    website?.accountOrigin ??
+    (website && !link.restart ? coreDonorOrigin() : null);
+
   const checkout = (
     <CheckoutPageClient
       link={link}
       surface={checkoutSurface({ coreName })}
-      siteId={entry?.siteId ?? siteId}
-      accountOrigin={siteId ? coreDonorOrigin() : null}
+      siteId={entry?.siteId ?? website?.siteId ?? null}
+      accountOrigin={accountOrigin}
       websiteHost={coreName ? null : host}
       websiteHomeName={coreName ? null : websiteHomeName(host)}
       accountLinks={coreName}
@@ -114,6 +119,13 @@ async function CheckoutRequest({ searchParams }: CheckoutPageProps) {
   return email ? await bindSignedInDocument(checkout) : checkout;
 }
 
+async function CheckoutSignInNotice() {
+  const host = (await headers()).get("host")?.trim() ?? "";
+  const coreName = isCoreName(host);
+
+  return coreName ? <SignedInNotice /> : null;
+}
+
 export default function CheckoutPage({ searchParams }: CheckoutPageProps) {
   return (
     <>
@@ -122,6 +134,7 @@ export default function CheckoutPage({ searchParams }: CheckoutPageProps) {
       </Suspense>
       <Suspense fallback={null}>
         <SiteChromeSync />
+        <CheckoutSignInNotice />
       </Suspense>
     </>
   );

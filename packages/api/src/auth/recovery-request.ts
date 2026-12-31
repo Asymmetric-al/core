@@ -25,10 +25,10 @@ const RECOVERY: MailedLink = {
       "recovery",
       request.email,
     ),
-  mail:
-    ({ sender }) =>
-    (url) =>
-      recoveryMail(sender.fromName, url),
+  mail: ({ sender: { organization }, addressTenantId }) =>
+    organization === null && addressTenantId !== null
+      ? null
+      : (url) => recoveryMail(organization, url),
   answers: {
     sent: RECOVERY_SENT,
     invalid: {

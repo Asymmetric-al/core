@@ -585,14 +585,15 @@ describe.skipIf(!READY)(
         await run();
       }
 
-      const notice = h.sent.filter((mail) => mail.to === person.email);
-      expect(notice.map((mail) => mail.subject)).toContain(
-        "Your sign-in e-mail was changed",
+      const notices = h.sent.filter(
+        ({ to, subject }) =>
+          to === person.email &&
+          /^Your sign-in e-mail for .+ was changed$/.test(subject),
       );
 
-      for (const mail of notice.filter(
-        (m) => m.subject === "Your sign-in e-mail was changed",
-      )) {
+      expect(notices).not.toEqual([]);
+
+      for (const mail of notices) {
         expect(mail.text).not.toMatch(/https?:\/\//);
         expect(mail.text).not.toContain(newEmail);
       }

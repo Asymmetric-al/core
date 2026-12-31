@@ -9,6 +9,7 @@ import {
 } from "@asym/database/request-scope-headers";
 
 import { getBearerToken } from "./bearer";
+import { isDonorAccountZoneSet } from "./donor-account-zone";
 
 import type { RoleClass } from "./principal/types";
 
@@ -143,6 +144,8 @@ export const NAME_TENANT_HEADER = "x-asym-name-tenant";
 
 export const NAME_GENERATION_HEADER = "x-asym-name-generation";
 
+export const ACCOUNT_TENANT_HEADER = "x-asym-account-tenant";
+
 export const SITE_ID_HEADER = "x-asym-site-id";
 
 export const RELEASE_ID_HEADER = "x-asym-release-id";
@@ -156,6 +159,7 @@ export const PAGE_SCOPE_HEADERS = [
   TENANT_REWRITE_HEADER,
   NAME_TENANT_HEADER,
   NAME_GENERATION_HEADER,
+  ACCOUNT_TENANT_HEADER,
   SITE_ID_HEADER,
   SCOPE_GENERATION_HEADER,
   RELEASE_ID_HEADER,
@@ -187,6 +191,7 @@ export function stripTrustedProxyHeaders(
 export interface VerifiedNameFacts {
   nameTenantId?: string;
   nameGeneration?: number;
+  accountTenantId?: string;
   siteId?: string;
   releaseId?: string;
   siteChromeStamp?: string;
@@ -205,11 +210,16 @@ export function setVerifiedNameHeaders(
   {
     nameTenantId,
     nameGeneration,
+    accountTenantId,
     siteId,
     releaseId,
     siteChromeStamp,
   }: VerifiedNameFacts,
 ): void {
+  if (accountTenantId) {
+    headers.set(ACCOUNT_TENANT_HEADER, accountTenantId);
+  }
+
   if (releaseId) {
     headers.set(RELEASE_ID_HEADER, releaseId);
   }
@@ -273,6 +283,37 @@ export function isNameTenantRefused(state: NameTenantState): boolean {
 }
 
 export function nameTenantIdOf(state: NameTenantState): string | null {
+  return state.kind === "valid" ? state.tenantId : null;
+}
+
+export type AccountTenantState =
+  | { readonly kind: "valid"; readonly tenantId: string }
+  | { readonly kind: "absent" }
+  | { readonly kind: "invalid" };
+
+export function readAccountTenantState(
+  headers: RequestHeaderReader,
+): AccountTenantState {
+  if (!isDonorAccountZoneSet()) {
+    return { kind: "absent" };
+  }
+
+  const value = headers.get(ACCOUNT_TENANT_HEADER);
+
+  if (value === null) {
+    return { kind: "absent" };
+  }
+
+  return NAME_TENANT_ID.test(value)
+    ? { kind: "valid", tenantId: value }
+    : { kind: "invalid" };
+}
+
+export function isSharedDonorAddress(state: AccountTenantState): boolean {
+  return state.kind === "absent" && isDonorAccountZoneSet();
+}
+
+export function accountTenantIdOf(state: AccountTenantState): string | null {
   return state.kind === "valid" ? state.tenantId : null;
 }
 

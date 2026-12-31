@@ -151,7 +151,15 @@ BEGIN
     WHEN tenant_guard.import_with_open_review(p_tenant_id) IS NOT NULL THEN 'review'
     WHEN p_type <> 'first_importer' AND EXISTS (
       SELECT FROM tenant_guard.running_heavy_job(p_tenant_id)) THEN 'first_importer'
-    WHEN tenant_guard.import_still_files_duplicates(p_tenant_id) THEN 'duplicate_filing'
+    -- An import may go on while it files its own possible duplicates. Its first batch files the rest.
+    WHEN EXISTS (
+      SELECT FROM public.workflow_dispatch_requests AS r
+       WHERE r.tenant_id = p_tenant_id AND r.workflow_name = 'workflows/chunk.requested'
+         AND r.subject_type = 'import' AND (p_type <> 'import' OR r.subject_id <> p_id::text)
+         AND r.status <> 'dead_letter' AND r.lease_expires_at IS NOT NULL
+         AND CASE WHEN pg_catalog.pg_input_is_valid(r.subject_id, 'uuid')
+                  THEN tenant_guard.import_still_files_duplicates(p_tenant_id, r.subject_id::uuid)
+                  ELSE false END) THEN 'duplicate_filing'
     WHEN EXISTS (
       SELECT FROM tenant_guard.first_waiting_job(p_tenant_id) AS w
        WHERE (w.job_type, w.job_id) IS DISTINCT FROM (p_type, p_id)) THEN 'older_job' END;
@@ -959,10 +967,16 @@ BEGIN
     'planRevision', v_import.plan_revision, 'chunk', v_chunk, 'actorId', v_profile);
 
   INSERT INTO public.imports_migration_import_steps (
-    tenant_id, environment, import_id, revision, operation_id, step, actor_id, retention_class
+    tenant_id, environment, import_id, revision, operation_id, step, actor_id, retention_class, last_row
   ) VALUES (
     v_import.tenant_id, v_import.environment, v_import.id, v_import.revision + 1, p_operation_id,
-    'import_resumed', v_ctx.actor_id, 'run_evidence'
+    'import_resumed', v_ctx.actor_id, 'run_evidence',
+    coalesce((SELECT o.row_number
+                FROM public.imports_migration_row_outcomes AS o
+               WHERE o.tenant_id = v_import.tenant_id AND o.environment = v_import.environment
+                 AND o.import_id = v_import.id
+               ORDER BY o.row_number DESC
+               LIMIT 1), 0)
   );
 
   UPDATE public.imports_migration_imports AS i
@@ -1129,7 +1143,10 @@ BEGIN
 
   RETURN tenant_guard.import_results(v_import) || tenant_guard.import_last_rename(v_import)
     || pg_catalog.jsonb_build_object(
-      'discard_at', CASE WHEN v_import.discarded_at IS NULL THEN tenant_guard.draft_discard_due(v_import) END,
+      -- A draft that has to be kept shows no discard date.
+      'discard_at', CASE WHEN v_import.discarded_at IS NULL
+                          AND NOT tenant_guard.artifact_is_held(v_import.tenant_id, 'imports', v_import.id)
+                         THEN tenant_guard.draft_discard_due(v_import) END,
       'discarded_at', v_import.discarded_at,
       'expired', v_import.discarded_at IS NOT NULL AND EXISTS (
         SELECT FROM public.imports_migration_import_steps AS ending
@@ -1146,7 +1163,20 @@ BEGIN
              SELECT c.item ->> 'field' AS field, pg_catalog.min(c.place) AS first_place
                FROM pg_catalog.jsonb_array_elements(v_import.mapped_fields) WITH ORDINALITY AS c(item, place)
               WHERE c.item ->> 'field' IS NOT NULL
-              GROUP BY c.item ->> 'field') AS keys))
+              GROUP BY c.item ->> 'field') AS keys),
+         -- The fields whose values this import replaces, with the kind that Review saw.
+         'resume_replaces', (
+         SELECT coalesce(pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object(
+                  'key', used.item -> 'key', 'kind', used.item -> 'kind') ORDER BY used.place), '[]'::jsonb)
+           FROM public.imports_migration_plan_revisions AS p
+          CROSS JOIN LATERAL (SELECT p.content::jsonb -> 'use' AS use) AS c
+          CROSS JOIN LATERAL pg_catalog.jsonb_array_elements(c.use -> 'fields')
+                       WITH ORDINALITY AS used (item, place)
+          WHERE p.tenant_id = v_import.tenant_id
+            AND p.environment = v_import.environment
+            AND p.import_id = v_import.id
+            AND p.revision = v_import.plan_revision
+            AND c.use -> 'replace' ? (used.item ->> 'key')))
        ELSE '{}'::jsonb END
     || CASE WHEN v_rights && ARRAY['imports.prepare', 'imports.run'] THEN pg_catalog.jsonb_build_object(
          'needs', v_needs, 'replaces', CASE WHEN v_replaces THEN v_people -> 'replaces' END,
@@ -1218,7 +1248,18 @@ BEGIN
     'left_out_fields', (
       SELECT coalesce(pg_catalog.jsonb_agg(
                pg_catalog.jsonb_build_object(
-                 'field_key', l.field_key, 'reason_code', l.reason_code, 'first_row', l.first_row)
+                 'field_key', l.field_key, 'reason_code', l.reason_code, 'first_row', l.first_row,
+                 -- The next resume ended the run that had lost this field.
+                 'last_row', CASE WHEN l.reason_code = 'right_ended' THEN (
+                   SELECT s.last_row
+                     FROM public.imports_migration_import_steps AS s
+                    WHERE s.tenant_id = l.tenant_id
+                      AND s.environment = l.environment
+                      AND s.import_id = l.import_id
+                      AND s.step = 'import_resumed'
+                      AND s.revision > l.run_revision
+                    ORDER BY s.revision
+                    LIMIT 1) END)
                ORDER BY l.recorded_at, l.field_key), '[]'::jsonb)
         FROM public.imports_migration_left_out_fields AS l
        WHERE ('imports.prepare' = ANY(v_rights)
@@ -1327,7 +1368,9 @@ BEGIN
                       ) || tenant_guard.import_results(i)
                           || tenant_guard.import_last_rename(i)
     || pg_catalog.jsonb_build_object(
-      'discard_at', CASE WHEN i.discarded_at IS NULL THEN tenant_guard.draft_discard_due(i) END,
+      'discard_at', CASE WHEN i.discarded_at IS NULL
+                          AND NOT tenant_guard.artifact_is_held(i.tenant_id, 'imports', i.id)
+                         THEN tenant_guard.draft_discard_due(i) END,
       'discarded_at', i.discarded_at,
       'expired', i.discarded_at IS NOT NULL AND EXISTS (
         SELECT FROM public.imports_migration_import_steps AS ending

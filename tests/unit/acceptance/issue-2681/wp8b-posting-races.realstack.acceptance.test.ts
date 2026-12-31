@@ -242,13 +242,27 @@ describe.skipIf(!ADMIN_URL)(
 
             pending = launch(
               s2,
-              "SELECT public.relink_staged_gift_donor($1, $2, $3, $4, $5) AS r",
-              [fx.A.tenant, gift.id, donor2, rev, "Relink loses"],
+              "SELECT public.relink_staged_gift_donor($1, $2, $3, $4, $5, $6, true) AS r",
+              [
+                fx.A.tenant,
+                gift.id,
+                donor2,
+                rev,
+                "Relink loses",
+                "contribution_hub",
+              ],
             );
           } else {
             await s1.query(
-              "SELECT public.relink_staged_gift_donor($1, $2, $3, $4, $5) AS r",
-              [fx.A.tenant, gift.id, donor2, rev, "Relink wins"],
+              "SELECT public.relink_staged_gift_donor($1, $2, $3, $4, $5, $6, true) AS r",
+              [
+                fx.A.tenant,
+                gift.id,
+                donor2,
+                rev,
+                "Relink wins",
+                "contribution_hub",
+              ],
             );
             await prepareCallerTx(s2, financeA);
 
@@ -688,8 +702,15 @@ describe.skipIf(!ADMIN_URL)(
             ];
           } else if (cmd === "relink_staged_gift_donor") {
             sql =
-              "SELECT public.relink_staged_gift_donor($1, $2, $3, $4, $5) AS r";
-            args = [fx.A.tenant, gift.id, donor2, rev, "Revoked mid-flight"];
+              "SELECT public.relink_staged_gift_donor($1, $2, $3, $4, $5, $6, true) AS r";
+            args = [
+              fx.A.tenant,
+              gift.id,
+              donor2,
+              rev,
+              "Revoked mid-flight",
+              "contribution_hub",
+            ];
           } else {
             sql =
               "SELECT public.approve_and_post_staged_gift($1, $2, $3, $4, $5) AS r";

@@ -1,0 +1,11 @@
+{
+  "reasons": [
+    "AL-1184: two commands read and change a Legal Entity's optional Expense Program. They ask four postgres-owned invokers: private.expense_program_version_on answers which version counts on a day, private.expense_program_time_zone the zone those days are in, private.expense_program_can_start whether the program may be turned on in this environment, and private.expense_reviewer_problem why a staff assignment can't review for an entity. Each reads only what the guard may already read, under the guard's own row security, and writes nothing."
+  ],
+  "entries": [
+    "private.expense_program_can_start(uuid,uuid) EXECUTE",
+    "private.expense_program_time_zone(uuid,uuid) EXECUTE",
+    "private.expense_program_version_on(uuid,uuid,date) EXECUTE",
+    "private.expense_reviewer_problem(uuid,uuid,uuid) EXECUTE"
+  ]
+}

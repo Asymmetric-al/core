@@ -34,6 +34,7 @@ import { withAccents } from "../shared/with-accents";
 const MIGRATION = "20270356510000_al3552_staff_gift_giver_readers.sql";
 const LATER_PAGE = "20270357290000_al2671_staff_worker_names.sql";
 const MONTHLY_GIFTS = "20270357364356_al2671_monthly_commitments.sql";
+const COMMITMENT_NAMES = "20270357366776_al625_commitment_names.sql";
 
 const PAGE =
   "public.crm_relationships_page(uuid,text,text[],text,boolean,integer,integer,timestamptz)";
@@ -460,6 +461,9 @@ describe.skipIf(!ADMIN_URL)(
 
         await during(
           async () => {
+            await db.query(
+              migrationBody(`${MIG}/rollback_${COMMITMENT_NAMES}`),
+            );
             await db.query(migrationBody(REOPEN_DIRECT_READS));
             await db.query(migrationBody(`${MIG}/rollback_${MONTHLY_GIFTS}`));
           },
@@ -506,6 +510,7 @@ describe.skipIf(!ADMIN_URL)(
 
       await during(
         async () => {
+          await db.query(migrationBody(`${MIG}/rollback_${COMMITMENT_NAMES}`));
           await db.query(migrationBody(`${MIG}/rollback_${LATER_PAGE}`));
         },
         async () => {

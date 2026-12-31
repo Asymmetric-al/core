@@ -15,6 +15,7 @@ export const sharedContributionReceiptStatusSchema = z.enum([
   "pending",
   "failed",
   "not_sent",
+  "unavailable",
 ]);
 
 export const sharedContributionCrmPostStatusSchema = z.enum([
@@ -50,6 +51,7 @@ export const sharedContributionRowFieldsSchema = z.object({
     .object({
       state: z.enum(["open", "lost"]),
       amountCents: z.number(),
+      disputedCents: z.number().optional(),
       currencyCode: z.string(),
     })
     .optional(),

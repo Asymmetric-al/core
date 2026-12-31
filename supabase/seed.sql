@@ -77,6 +77,9 @@ BEGIN
   IF to_regclass('private.donor_giving') IS NOT NULL THEN
     DELETE FROM private.donor_giving;
   END IF;
+  IF to_regclass('private.crm_duplicate_scans') IS NOT NULL THEN
+    DELETE FROM private.crm_duplicate_scans;
+  END IF;
   IF to_regclass('private.crm_donor_giving_pending') IS NOT NULL THEN
     DELETE FROM private.crm_donor_giving_pending;
   END IF;

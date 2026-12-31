@@ -386,6 +386,25 @@ test("assigns every configured mail spec to exactly one of the independent mail 
   expect(mailConfig.retries).toBe(0);
 });
 
+test("the donor account addresses run with their zone, beside no spec that needs the donor app without it", () => {
+  const asking = MAIL_JOBS.map((id) =>
+    requireStepByName(jobs[id]?.steps ?? [], mailStep),
+  ).filter(({ env }) => env?.AUTH_MAIL_DONOR_ACCOUNT_ADDRESSES !== undefined);
+
+  expect(asking).toHaveLength(1);
+  expect(asking[0]?.env?.AUTH_MAIL_DONOR_ACCOUNT_ADDRESSES).toBe("1");
+
+  const specs = (asking[0]?.run ?? "").trim().split(/\s+/).slice(3);
+  expect(
+    specs.filter((spec) =>
+      readFileSync(spec, "utf-8").includes("auth-mail-donor"),
+    ),
+  ).toEqual([
+    "tests/e2e/auth-donor-account-addresses.spec.ts",
+    "tests/e2e/auth-donor-email-sign-in.spec.ts",
+  ]);
+});
+
 test("the required check over the split mail jobs only reads their results and names the one that did not succeed", () => {
   const gate = jobs[MAIL_GATE];
   assert.isDefined(gate, MAIL_GATE);

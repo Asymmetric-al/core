@@ -14,6 +14,10 @@ import path from "node:path";
 import { assert, describe, expect, it, onTestFinished, vi } from "vitest";
 import { z } from "zod";
 
+import {
+  CORE_SUFFIXES,
+  donorAccountZone,
+} from "../../../../packages/auth/core-names";
 import { resolveCmsMigrationDatabaseUrl } from "../../../../scripts/cms/lib/migration-connection.mjs";
 import { assertCmsMigrationTarget } from "../../../../scripts/cms/lib/migration-target.mjs";
 import {
@@ -23,6 +27,7 @@ import {
 import { queryJson } from "../../../../scripts/release/lib/postgres.mjs";
 import { listSourceMigrations } from "../../../../scripts/release/migration-heads.mjs";
 import {
+  ACCOUNT_ZONE_SUFFIXES,
   HOSTED_DEFAULT_PRIVILEGES,
   RELEASE_ENVIRONMENTS,
   ROLE_LOGIN_VERIFICATION,
@@ -206,10 +211,16 @@ type FakeDatabase = {
   presentations: { id: string; tenant: string }[];
   sites: { id: string; tenantId: string }[];
   coreSurfaceHostsTable: boolean;
-  coreSurfaceHosts: { surface: string; host: string }[];
+  coreSurfaceHosts: SurfaceHostRow[];
   hostWriteLost: boolean;
   rescreenWithdrawn: unknown;
   rescreenFails: string | undefined;
+};
+
+type SurfaceHostRow = {
+  surface: string;
+  host: string;
+  account_zone?: string | null;
 };
 
 function fakeDatabase(state: Partial<FakeDatabase>) {
@@ -440,7 +451,14 @@ function fakeDatabase(state: Partial<FakeDatabase>) {
 
             db.coreSurfaceHosts = [
               ...db.coreSurfaceHosts.filter((row) => row.surface !== surface),
-              { surface, host },
+              surface === "donor_account" &&
+              variables.RELEASE_CORE_ACCOUNT_ZONE !== undefined
+                ? {
+                    surface,
+                    host,
+                    account_zone: variables.RELEASE_CORE_ACCOUNT_ZONE,
+                  }
+                : { surface, host },
             ];
           }
         }
@@ -4376,6 +4394,201 @@ describe("Core surface hosts: the reviewed file, the write after the push, the r
     ).not.toThrow();
   });
 
+  const ACCOUNT_ZONE = "donor.asymmetric.al";
+
+  const WITH_ZONE = {
+    production: { ...HOSTS.production, donor_account_zone: ACCOUNT_ZONE },
+  };
+
+  const ZONED_PAIRS = PAIRS.map((pair) =>
+    pair.surface === "donor_account"
+      ? { ...pair, account_zone: ACCOUNT_ZONE }
+      : pair,
+  );
+
+  it("writes the donor account zone the file names with the hosts, reads it back, and says what changes for donors", () => {
+    const result = migrateHosts({
+      surfaceHosts: WITH_ZONE,
+      state: { coreSurfaceHosts: [...PAIRS] },
+    });
+
+    expect(result.stopped).toBeNull();
+    expect(result.rows).toEqual(ZONED_PAIRS);
+
+    const [write] = result.fake.run.mock.calls
+      .filter(([call]) => isHostWrite(call))
+      .map(([call]) => call);
+
+    expect(write?.variables).toMatchObject({
+      RELEASE_CORE_HOST_DONOR_ACCOUNT: "donor.asymmetric.al",
+      RELEASE_CORE_ACCOUNT_ZONE: ACCOUNT_ZONE,
+    });
+    expect(write?.sql).toContain(
+      String.raw`\getenv account_zone RELEASE_CORE_ACCOUNT_ZONE`,
+    );
+    expect(result.lines).toContainEqual(
+      expect.stringMatching(
+        /verified donor_account donor\.asymmetric\.al with the account zone donor\.asymmetric\.al/,
+      ),
+    );
+    expect(result.lines).toContainEqual(
+      expect.stringMatching(
+        /account zone written: new donor links lead below donor\.asymmetric\.al/,
+      ),
+    );
+
+    const unchanged = migrateHosts({
+      surfaceHosts: WITH_ZONE,
+      state: { coreSurfaceHosts: [...ZONED_PAIRS] },
+    });
+
+    expect(unchanged.stopped).toBeNull();
+    expect(
+      unchanged.lines.filter((line) => line.includes("account zone written")),
+    ).toEqual([]);
+  });
+
+  it("takes the donor account zone out when the file no longer names it, and says which links end", () => {
+    const result = migrateHosts({
+      surfaceHosts: HOSTS,
+      state: { coreSurfaceHosts: [...ZONED_PAIRS] },
+    });
+
+    expect(result.stopped).toBeNull();
+    expect(result.rows).toEqual(PAIRS);
+
+    const [write] = result.fake.run.mock.calls
+      .filter(([call]) => isHostWrite(call))
+      .map(([call]) => call);
+
+    expect(write?.variables).not.toHaveProperty("RELEASE_CORE_ACCOUNT_ZONE");
+    expect(write?.sql).toContain("('donor_account', :'donor_account', NULL)");
+    expect(result.lines).toContainEqual(
+      expect.stringMatching(
+        /account zone taken out: links issued below donor\.asymmetric\.al stop working/,
+      ),
+    );
+  });
+
+  it("stops when the donor account zone does not read back as the file has it", () => {
+    for (const [file, rows, pattern] of [
+      [
+        WITH_ZONE,
+        PAIRS,
+        /donor_account: expected the account zone donor\.asymmetric\.al, found none/,
+      ],
+      [
+        HOSTS,
+        ZONED_PAIRS,
+        /donor_account: expected no account zone, found donor\.asymmetric\.al/,
+      ],
+    ] as const) {
+      const result = migrateHosts({
+        surfaceHosts: file,
+        state: { hostWriteLost: true, coreSurfaceHosts: [...rows] },
+      });
+
+      expect(result.stopped?.message).toMatch(
+        /private\.core_surface_hosts did not read back as written/,
+      );
+      expect(result.stopped?.message).toMatch(pattern);
+    }
+  });
+
+  it("takes a donor account zone apart from the shared donor host as well", () => {
+    const zone = "account.asymmetric.al";
+
+    const result = migrateHosts({
+      surfaceHosts: {
+        production: { ...HOSTS.production, donor_account_zone: zone },
+      },
+      state: { coreSurfaceHosts: [...PAIRS] },
+    });
+
+    expect(result.stopped).toBeNull();
+    expect(result.rows).toContainEqual({
+      surface: "donor_account",
+      host: "donor.asymmetric.al",
+      account_zone: zone,
+    });
+  });
+
+  it.each([
+    "",
+    null,
+    42,
+    "https://account.asymmetric.al",
+    "account.asymmetric.al:443",
+    "Account.asymmetric.al",
+    "account",
+    "account.localhost",
+    ["a".repeat(63), "b".repeat(63), "c".repeat(61), "d"].join("."),
+    "asymmetric.al",
+    "admin.asymmetric.al",
+    "missionary.asymmetric.al",
+    "donor.example.org",
+    "donor.notasymmetric.al",
+    "donor.asymmetric.al.example.org",
+  ])("refuses before the push a wrong donor account zone (%j)", (zone) => {
+    expect.assertions(6);
+    expectRefusedBeforePush(
+      migrateHosts({
+        surfaceHosts: {
+          production: { ...HOSTS.production, donor_account_zone: zone },
+        },
+      }),
+      /donor_account_zone/,
+    );
+  });
+
+  it("says below which names a donor account zone may stand", () => {
+    const { stopped } = migrateHosts({
+      surfaceHosts: {
+        production: {
+          ...HOSTS.production,
+          donor_account_zone: "donor.example.org",
+        },
+      },
+    });
+
+    expect(stopped?.message).toContain(
+      'donor_account_zone: host "donor.example.org" must end in .asymmetric.al or .asymmetrical.org',
+    );
+  });
+
+  it.each([
+    "donor.asymmetric.al",
+    "development-donor.asymmetric.al",
+    "account.asymmetrical.org",
+    "asymmetric.al",
+    "asymmetrical.org",
+    "donor.example.org",
+    "donor.notasymmetric.al",
+    "donor.asymmetric.al:443",
+    "account.localhost",
+    "account.localhost:3005",
+  ])(
+    "takes the donor account zone %s only if the donor app serves it, with a local one refused",
+    (zone) => {
+      const served = donorAccountZone({ DONOR_ACCOUNT_ZONE: zone });
+
+      const { stopped } = migrateHosts({
+        surfaceHosts: {
+          production: { ...HOSTS.production, donor_account_zone: zone },
+        },
+        state: { coreSurfaceHosts: [...PAIRS] },
+      });
+
+      expect(stopped === null).toBe(
+        served !== null && !served.host.endsWith(".localhost"),
+      );
+    },
+  );
+
+  it("knows the same Core names as the donor app", () => {
+    expect(ACCOUNT_ZONE_SUFFIXES).toEqual(CORE_SUFFIXES);
+  });
+
   const OLD_STAFF = [
     { surface: "donor_account", host: "donor.asymmetric.al" },
     { surface: "missionary", host: "missionary.asymmetric.al" },
@@ -4499,7 +4712,7 @@ describe("Core surface hosts: the reviewed file, the write after the push, the r
     );
     expect(message).toMatch(/whether the write committed is not known/i);
     expect(message).toContain(
-      "SELECT surface, host FROM private.core_surface_hosts ORDER BY surface;",
+      "SELECT surface, host, account_zone FROM private.core_surface_hosts ORDER BY surface;",
     );
     expect(message).toMatch(/before acting on/);
     expect(message).toMatch(/start a fresh dispatch/);

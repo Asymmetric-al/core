@@ -139,7 +139,7 @@ async function expectTheApplicationsNotFoundPage(
   expect(response.request().redirectedFrom(), address).toBeNull();
   expect(new URL(page.url()).pathname, address).toBe(address);
   expect(response.status(), address).toBe(404);
-  await expect(page, address).toHaveTitle("Not Found | Give Hope");
+  await expect(page, address).toHaveTitle("Page not found");
   const main = page.getByRole("main");
   await expect(
     main.getByRole("heading", { level: 1, name: "Page not found" }),

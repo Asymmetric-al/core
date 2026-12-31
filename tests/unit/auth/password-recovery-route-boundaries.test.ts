@@ -24,7 +24,7 @@ describe("the reset-password route streams behind its own boundary", () => {
     "%s reads the recovery session in the page",
     (_app, dir) => {
       const page = readFileSync(path.join(REPO_ROOT, dir, "page.tsx"), "utf-8");
-      expect(page).toContain("await readPasswordRecovery()");
+      expect(page).toContain("await readPasswordRecovery(");
     },
   );
 

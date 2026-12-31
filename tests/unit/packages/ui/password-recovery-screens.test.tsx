@@ -18,9 +18,12 @@ import {
   it,
   vi,
 } from "vitest";
+import { AccountAddressScreen } from "../../../../packages/ui/components/auth/AccountAddressScreen";
 import { ForgotPasswordScreen } from "../../../../packages/ui/components/auth/ForgotPasswordScreen";
 import { FullLoginCard } from "../../../../packages/ui/components/auth/FullLoginCard";
 import { ResetPasswordScreen } from "../../../../packages/ui/components/auth/ResetPasswordScreen";
+
+import { observeDocumentLoads } from "../../apps/donor/donor-policy-navigation-fixture";
 
 import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime";
 
@@ -51,6 +54,7 @@ const recoverySent = () => Response.json({ ok: true, message: RECOVERY_WORDS });
 
 const passwordRoute = vi.fn<(body: unknown) => Promise<Response>>();
 const recoveryRoute = vi.fn<(body: unknown) => Promise<Response>>();
+const accountAddressRoute = vi.fn<(body: unknown) => Promise<Response>>();
 
 const unexpected: string[] = [];
 
@@ -72,6 +76,10 @@ beforeEach(() => {
           return await recoveryRoute(JSON.parse(String(init.body)));
         }
 
+        if (input === "/api/auth/account-address" && init?.method === "POST") {
+          return await accountAddressRoute(JSON.parse(String(init.body)));
+        }
+
         unexpected.push(String(input));
         throw new Error(`Unexpected request from the screen: ${String(input)}`);
       },
@@ -91,6 +99,60 @@ afterEach(() => {
 
 const type = (label: string, value: string) =>
   fireEvent.change(screen.getByLabelText(label), { target: { value } });
+
+describe("asking for the address of a donor account", () => {
+  const SEND = { name: "Email me the address of my account" };
+  const WORDS = "If that address has a donor account, we’ve sent it an email.";
+
+  it("asks for the email address alone and shows Core's one answer, with no word about a link or a password", async () => {
+    accountAddressRoute.mockResolvedValue(
+      Response.json({ ok: true, message: WORDS }),
+    );
+    const view = render(<AccountAddressScreen />);
+    expect(screen.getAllByRole("textbox")).toHaveLength(1);
+    type("Email", " Ada@Example.com ");
+    fireEvent.click(screen.getByRole("button", SEND));
+
+    await screen.findByRole("heading", { name: "Check your email" });
+    expect(accountAddressRoute.mock.calls).toEqual([
+      [{ email: "ada@example.com" }],
+    ]);
+    expect(screen.getByRole("status").textContent).toContain(WORDS);
+    expect(screen.getByRole("status").textContent).toContain(
+      "Any email goes to ada@example.com.",
+    );
+    expect(view.container.textContent).not.toMatch(/password|link/i);
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Try another email address" }),
+    );
+    expect(screen.getByLabelText("Email")).toHaveProperty(
+      "value",
+      "Ada@Example.com",
+    );
+  });
+
+  it("says so when the email cannot be sent, in Core's words for its own refusal alone", async () => {
+    render(<AccountAddressScreen />);
+    type("Email", "ada@example.com");
+
+    for (const [code, shown] of [
+      ["ACCOUNT_ADDRESS_UNAVAILABLE", "Try again in a few minutes."],
+      ["SOMETHING", "The email couldn’t be sent. Try again in a moment."],
+    ] as const) {
+      accountAddressRoute.mockResolvedValueOnce(
+        Response.json(
+          { ok: false, code, error: "Try again in a few minutes." },
+          { status: 503 },
+        ),
+      );
+      fireEvent.click(screen.getByRole("button", SEND));
+      await waitFor(() =>
+        expect(screen.getByRole("alert").textContent).toBe(shown),
+      );
+    }
+  });
+});
 
 describe("asking for a reset link, with the switch off: Core's route and its mailed link, as with the switch on (AL-2671)", () => {
   beforeEach(() => {
@@ -360,6 +422,12 @@ describe("asking for a reset link on the organization's name, with the switch on
 });
 
 describe("choosing a new password", () => {
+  let page: ReturnType<typeof observeDocumentLoads>;
+
+  beforeEach(() => {
+    page = observeDocumentLoads();
+  });
+
   it("says the link cannot be checked right now, never that it expired, when the provider could not be reached, and offers to try again (N4 1b, issue 2877 item 8)", () => {
     render(<ResetPasswordScreen appId="donor" recovery="unavailable" />);
 
@@ -374,23 +442,10 @@ describe("choosing a new password", () => {
   });
 
   it("tries again by reloading the page, so the link is read again, never by a link to the address it is on (fix round R3; base: a link to /forgot-password/reset)", () => {
-    const reload = vi.fn();
-    const original = window.location;
-    Object.defineProperty(window, "location", {
-      configurable: true,
-      value: Object.assign(new URL(original.href), { reload }),
-    });
-
-    try {
-      render(<ResetPasswordScreen appId="donor" recovery="unavailable" />);
-      fireEvent.click(screen.getByRole("button", { name: "Try again" }));
-      expect(reload).toHaveBeenCalledOnce();
-    } finally {
-      Object.defineProperty(window, "location", {
-        configurable: true,
-        value: original,
-      });
-    }
+    render(<ResetPasswordScreen appId="donor" recovery="unavailable" />);
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(page.reload).toHaveBeenCalledOnce();
+    expect(page.loadDocument).not.toHaveBeenCalled();
   });
 
   it("guides visitors without a recovery session instead of calling the link expired", () => {
@@ -477,11 +532,14 @@ describe("choosing a new password", () => {
     type("Confirm new password", "long enough phrase");
     fireEvent.click(screen.getByRole("button", { name: "Save new password" }));
 
-    await waitFor(() => expect(router.replace).toHaveBeenCalledWith("/"));
+    await waitFor(() =>
+      expect(page.loadDocument).toHaveBeenCalledExactlyOnceWith("/", {
+        replace: true,
+      }),
+    );
     expect(passwordRoute).toHaveBeenCalledWith({
       newPassword: "long enough phrase",
     });
-    expect(router.refresh).toHaveBeenCalledWith();
   });
 
   it("says the save could not be confirmed when the answer is lost, and what to try", async () => {
@@ -501,7 +559,7 @@ describe("choosing a new password", () => {
     expect((await screen.findByRole("alert")).textContent).toContain(
       "We couldn’t confirm whether your new password was saved. Sign in with it; if that doesn’t work, ask for a new link.",
     );
-    expect(router.replace).not.toHaveBeenCalled();
+    expect(page.loadDocument).not.toHaveBeenCalled();
   });
 
   describe("the words after a save was sent (N4 closing round, J5)", () => {
@@ -531,7 +589,7 @@ describe("choosing a new password", () => {
     it("an answer from in front of Core's route (404) is a known failure, never 'couldn't confirm'", async () => {
       const alert = await saveAnswered(new Response(null, { status: 404 }));
       expect(alert.textContent).toBe(NOT_SAVED);
-      expect(router.replace).not.toHaveBeenCalled();
+      expect(page.loadDocument).not.toHaveBeenCalled();
     });
 
     it("an ended recovery window says the link has expired and offers a new one, never 'Enter your current password.'", async () => {
@@ -574,7 +632,7 @@ describe("choosing a new password", () => {
           .getByRole("link", { name: "Send a new link" })
           .getAttribute("href"),
       ).toBe("/forgot-password");
-      expect(router.replace).not.toHaveBeenCalled();
+      expect(page.loadDocument).not.toHaveBeenCalled();
     });
 
     it("a provider that could not be reached reads unavailable, not expired (twin)", async () => {
@@ -628,7 +686,7 @@ describe("choosing a new password", () => {
     expect((await screen.findByRole("alert")).textContent).toContain(
       "Choose a password you haven’t used here.",
     );
-    expect(router.replace).not.toHaveBeenCalled();
+    expect(page.loadDocument).not.toHaveBeenCalled();
   });
 
   // Council round 2, B3: as the change-password form does, an error marks
@@ -694,7 +752,7 @@ describe("choosing a new password", () => {
           .getAttribute("href"),
       ).toBe("/forgot-password");
       expect(passwordRoute).not.toHaveBeenCalled();
-      expect(router.replace).not.toHaveBeenCalled();
+      expect(page.loadDocument).not.toHaveBeenCalled();
       expect(
         screen.getByLabelText("New password").hasAttribute("aria-invalid"),
       ).toBe(false);
@@ -760,7 +818,7 @@ describe("choosing a new password", () => {
       const alert = await screen.findByRole("alert");
       expect(alert.textContent).toContain("This link has expired");
       expect(passwordRoute).not.toHaveBeenCalled();
-      expect(router.replace).not.toHaveBeenCalled();
+      expect(page.loadDocument).not.toHaveBeenCalled();
     } finally {
       vi.useRealTimers();
     }

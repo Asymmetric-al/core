@@ -159,6 +159,36 @@ describe("the auth email suite's dev servers", () => {
   );
 });
 
+describe("AL-2671 FR-59: the donor account address journey", () => {
+  const donorPort = Number(process.env.AUTH_MAIL_DONOR_PORT || 3105);
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.resetModules();
+  });
+
+  it.each([
+    ["1", `account.localhost:${donorPort}`],
+    ["", undefined],
+  ])(
+    "gives the donor server alone its zone when the run asks for it (%j), whatever the shell exports",
+    async (asked, zone) => {
+      vi.stubEnv("AUTH_MAIL_DONOR_ACCOUNT_ADDRESSES", asked);
+      vi.stubEnv("DONOR_ACCOUNT_ZONE", "donor.example");
+      vi.resetModules();
+
+      const { default: fresh } =
+        await import("../../playwright.auth-mail.config");
+
+      expect(server("donor", fresh).env?.DONOR_ACCOUNT_ZONE).toBe(zone);
+      expect(server("admin", fresh).env?.DONOR_ACCOUNT_ZONE).toBeUndefined();
+      expect(
+        server("missionary", fresh).env?.DONOR_ACCOUNT_ZONE,
+      ).toBeUndefined();
+    },
+  );
+});
+
 describe("AL-2675 WP2c part 2a, T7: the operator area journey", () => {
   const adminPort = Number(process.env.AUTH_MAIL_ADMIN_PORT || 3130);
 

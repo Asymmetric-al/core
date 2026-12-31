@@ -1,6 +1,9 @@
+import { formPreview, MISSING_FORM } from "@asym/lib/cms/public-form";
+import { PublicFormPreview } from "@asym/ui/components/public/blocks/public-form-preview";
 import { TenantLink as Link } from "@asym/auth/tenant-navigation";
 import { redirectInTenant } from "@asym/auth/tenant-server";
 import { videoUrls } from "@asym/database/cms-video";
+import { formatArticleDate } from "@asym/lib/cms/public-page";
 import { renderPublicBlocks } from "@asym/ui/components/public/blocks";
 import type { PublicBlockSurface } from "@asym/ui/components/public/blocks";
 import {
@@ -107,6 +110,15 @@ async function readPreviewPublication(req: PayloadRequest, id: string) {
  * written beside each one.
  */
 const previewSurface: PublicBlockSurface = {
+  renderFormPreview: (block, key) => {
+    const form = formPreview.safeParse(block);
+
+    return form.success ? (
+      <PublicFormPreview key={key} {...form.data} />
+    ) : (
+      <p key={key}>{MISSING_FORM}</p>
+    );
+  },
   renderVideo: (video, key) => {
     const { name, watch } = videoUrls(video);
     const title = video.children[0].text;
@@ -252,7 +264,10 @@ export default async function WebStudioAuthenticatedPreviewPage({
   ]);
 
   const preview = { ...page, layout };
-  const label = getWebStudioPreviewCollectionLabel(collection);
+
+  const label = page.isArticle
+    ? "Article"
+    : getWebStudioPreviewCollectionLabel(collection);
 
   return (
     <WebStudioPageScope scope={access.scope}>
@@ -264,6 +279,14 @@ export default async function WebStudioAuthenticatedPreviewPage({
         <header className="border-border border-b bg-card px-4 py-4 sm:px-6">
           <div className="mx-auto flex max-w-5xl flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <div className="space-y-1">
+              {preview.articleDate ? (
+                <time
+                  className="text-sm text-muted-foreground"
+                  dateTime={preview.articleDate}
+                >
+                  {formatArticleDate(preview.articleDate)}
+                </time>
+              ) : null}
               <h1 className="text-2xl font-semibold tracking-tight">
                 {preview.title}
               </h1>

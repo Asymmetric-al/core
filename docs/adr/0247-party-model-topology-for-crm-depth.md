@@ -179,39 +179,49 @@ topology rulings.
   `church_relations`, and `mobilizer`). Asks and gift-level facts (such as DAF
   gift recommendations) are never party edges.
 
-### 4. Derived edges and derived roles are read-only views and never grant permissions (PRD A6–A7, section D)
+### 4. Derived edges and derived roles are read-only functions and never grant permissions (PRD A6–A7, section D)
 
-- **Derived edges.** Three separately named `security_invoker = true` views
-  derive supports, household membership from the table `household_members`, and
-  organization contacts from the table `org_contacts`. Those two tables own the
-  time-bound source records. No derived edge is stored as a `crm_relationships`
-  row. Derived and stored edges meet in one `UNION ALL` read surface with
-  provenance labels and stable keyset pagination.
+- **Derived edges.** Checked read-only functions (`public.crm_relationship_list`)
+  derive supports, open household memberships from `household_members`, and open
+  organization contacts from `org_contacts`. They replace the SQL views planned
+  here (amended 29 December 2026,
+  [#608](https://github.com/Asymmetric-al/core/issues/608)): the catalog gate
+  allows no staff rights on a view, and
+  [#3859](https://github.com/Asymmetric-al/core/pull/3859) restricts direct
+  reads of giver IDs. Those source tables own the time-bound records; no derived
+  edge is stored in `crm_relationships`. Derived and stored edges meet in one
+  `UNION ALL` read surface with provenance labels and stable keyset pagination.
 - **Supports policy.** The supports edge follows a named, versioned policy
-  (`supports_policy_v1`: a settled, adjustment-folded gift in the trailing 365
-  days, or eligible current recurring intent, or an explicitly qualifying
-  fixed-total pledge) displayed on the edge with provenance. Unknown or stale
-  provider control never appears as healthy current recurring support, and
-  expectations never enter cash-received totals.
+  (`supports_policy_v1`: a settled gift in the last 365 days that is still
+  positive after refunds, or an active monthly gift that Core manages itself
+  and that has a next payment date) displayed on the edge with provenance.
+  Pledges with a fixed total count once something marks them as qualifying;
+  today nothing does. Unknown or stale provider control never appears as
+  healthy current recurring support, and promises never enter cash-received
+  totals.
 - **FINANCE visibility and anonymity.** Giving-derived edges inherit FINANCE
   visibility and respect donor anonymity. Both are enforced by permanent
   negative tests.
-- **Derived display roles.** Roles (`donor`, `missionary`, `board`,
-  `volunteer`, `staff`, `partner`, `reference`) are derived display roles read
-  from a view over ledger facts, records, `account_links` plus
-  `authz.memberships`, and edges. Stored `party_roles` tables and role-instance
+- **Derived display roles.** Roles (`donor`, `missionary`, `board_member`,
+  `volunteer`, `reference`, `staff`, `partner`) are derived display roles read
+  from the checked read-only function `public.crm_derived_roles` in place of a
+  SQL view for the same catalog-gate reason (amended 29 December 2026,
+  [#609](https://github.com/Asymmetric-al/core/issues/609)), over ledger facts,
+  records, `account_links` plus active `authz.memberships`, edges, and the
+  `partner` tag on organizations. Stored `party_roles` tables and role-instance
   edges are rejected.
-- **Frozen view contract.** The derived-roles view output shape
-  `(party_id, role_key, since, until, provenance)` is a frozen contract verified
-  by a schema-shape unit test.
+- **Frozen function contract.** The `public.crm_derived_roles` output shape
+  `(tenant_id, party_id, role_key, since, until, provenance)` is a frozen
+  six-column contract verified by catalog and API tests.
 - **Authorization boundary.** `authz.memberships` remains the source of a
   person's roles in a tenant. A membership-backed request uses the selected
   active assignment and the existing capability, tenant, Legal Entity, subject,
   purpose, and projection checks. Public, service, and operator requests keep
-  their own admission rules. **CRM relationships and derived display roles never grant
-  access and never widen an existing grant.** A CI dependency gate prevents
-  `packages/auth` from importing the derived-roles view, paired with a runtime
-  negative test.
+  their own admission rules. **CRM relationships and derived display roles never
+  grant access and never widen an existing grant.** An Oxlint import gate
+  prevents `packages/auth`, `packages/api/src/auth`, and
+  `packages/api/src/principal` from importing derived-role or relationship-graph
+  readers, paired with SQL policy checks and runtime negative tests.
 - `applicant` is a reserved mobilization domain table, not a role row.
 
 ### 5. Groups guardrail: `household_members` grandfathered once; future group kinds wait for Phase 37 (PRD A8)
@@ -303,7 +313,7 @@ Rejected alternatives map directly to documented failure modes:
 - Imports and legacy paths that lack a documented kind leave `party_kind` as
   `NULL` until staff or a documented source classifies the party. The database
   refuses a merge or redirect with an unknown kind at either end.
-- Every future relationship screen, derived view, and staff list reads one
+- Every future relationship screen, derived read, and staff list reads one
   tenant-scoped party spine and one `UNION ALL` graph surface with explicit
   provenance and caller-token or guarded-command enforcement.
 - Structural CI checks (authz import gate, derived-roles schema-shape test,

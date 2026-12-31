@@ -7,7 +7,7 @@ import { isEmptyNode } from "../lib/react-node";
 
 interface PageHeaderProps {
   title: string;
-  description?: string;
+  description?: React.ReactNode;
   children?: React.ReactNode;
   className?: string;
   /** When set, wraps the title in a named shared View Transition (list ↔ detail continuity). */
@@ -40,7 +40,7 @@ export function PageHeader({
         <h1 className="text-xl font-semibold tracking-tight text-foreground wrap-break-word sm:text-2xl lg:text-3xl">
           {titleNode}
         </h1>
-        {description && (
+        {isEmptyNode(description) ? null : (
           <p className="text-sm leading-relaxed text-muted-foreground">
             {description}
           </p>

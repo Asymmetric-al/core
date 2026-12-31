@@ -5,7 +5,11 @@ import {
   organizationNameRefusalResponse,
   requestHost,
 } from "@asym/auth/organization-name";
-import { requestOrigin } from "@asym/auth/request-headers";
+import {
+  accountTenantIdOf,
+  readAccountTenantState,
+  requestOrigin,
+} from "@asym/auth/request-headers";
 import {
   appBasePath,
   isServeUnderPathsEnabled,
@@ -34,7 +38,9 @@ import {
   SWITCH_STEP,
 } from "./doorway-page";
 import type { DoorwayContext, DoorwaySurface } from "./doorway-page";
+import { withDoorwayName } from "./doorway-name";
 import { doorwayProducer } from "./doorway-producers";
+import { pressSignIn } from "./doorway-sign-in";
 import {
   CORE_LINK_GENERATION,
   isLinkSecret,
@@ -95,7 +101,7 @@ function served(request: Request): DoorwaySurface | null {
 
 type Selector = { params: Promise<{ selector: string }> };
 
-export async function GET(request: Request, route: Selector) {
+async function showDoorway(request: Request, route: Selector) {
   const { selector } = await route.params;
 
   if (served(request) === null) {
@@ -122,6 +128,19 @@ export async function GET(request: Request, route: Selector) {
     },
   );
 }
+
+async function answerWithoutName(route: Selector) {
+  const { selector } = await route.params;
+
+  return doorwayUnavailable(paths(selector).recoveryPath);
+}
+
+export const GET = (request: Request, route: Selector) =>
+  withDoorwayName(
+    request,
+    () => showDoorway(request, route),
+    () => answerWithoutName(route),
+  );
 
 export async function HEAD(request: Request) {
   if (served(request) === null) {
@@ -173,6 +192,16 @@ function trustedPost(request: Request, form: URLSearchParams): boolean {
   return !!sent && !!kept && sameText(sent, kept);
 }
 
+function onAddressOf(
+  request: Request,
+  link: { tenantId: string; host: string },
+): boolean {
+  return (
+    link.host === requestHost(request).toLowerCase() ||
+    link.tenantId === accountTenantIdOf(readAccountTenantState(request.headers))
+  );
+}
+
 type SignedOutAnswer = (response: NextResponse) => NextResponse;
 
 async function switchAccount(
@@ -207,11 +236,11 @@ async function switchAccount(
   return doorwayResponse(signOutFailedView(place), { status: 503 });
 }
 
-export async function postToDoorway(
+async function answerPost(
   request: Request,
   route: Selector,
   producerFor: typeof doorwayProducer,
-  onSignedOut: SignedOutAnswer = (response) => response,
+  onSignedOut: SignedOutAnswer,
 ) {
   const { selector } = await route.params;
   const surface = served(request);
@@ -258,7 +287,7 @@ export async function postToDoorway(
 
     if (
       !origin ||
-      origin.host !== requestHost(request).toLowerCase() ||
+      !onAddressOf(request, origin) ||
       origin.surface !== surface
     ) {
       return refused();
@@ -286,6 +315,26 @@ export async function postToDoorway(
 
       if (!isLinkSecret(verifier)) {
         return doorwayResponse(refusedView(recoveryPath), { status: 400 });
+      }
+
+      const accountTenantId = accountTenantIdOf(
+        readAccountTenantState(request.headers),
+      );
+
+      const signIn =
+        surface === "donor_account" && accountTenantId === origin.tenantId
+          ? await pressSignIn({
+              request,
+              tenantId: origin.tenantId,
+              selector,
+              verifier,
+              path,
+              csrf,
+            })
+          : null;
+
+      if (signIn) {
+        return signIn;
       }
 
       const fresh = newLandingId();
@@ -452,6 +501,18 @@ export async function postToDoorway(
     );
   }
 }
+
+export const postToDoorway = (
+  request: Request,
+  route: Selector,
+  producerFor: typeof doorwayProducer,
+  onSignedOut: SignedOutAnswer = (response) => response,
+): Promise<Response> =>
+  withDoorwayName(
+    request,
+    () => answerPost(request, route, producerFor, onSignedOut),
+    () => answerWithoutName(route),
+  );
 
 export function doorwayPost(onSignedOut?: SignedOutAnswer) {
   return async (request: Request, route: Selector) =>

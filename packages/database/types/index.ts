@@ -17,6 +17,109 @@ export type {
   SharedContributionRowFields,
 } from "./contribution-shared";
 
+export {
+  PARTY_FILTER_URL_LIMIT,
+  partyCursorSchema,
+  readPartyCursor,
+  partyDefinitionSchema,
+  partyFilterFitsInUrl,
+  partyFiltersSchema,
+  partyFacetsSchema,
+  partyInstantSchema,
+  partyKindSchema,
+  partyLifecycleSchema,
+  partyOrgTypeSchema,
+  partyScopeSchema,
+  partySortSchema,
+  partyTextSchema,
+  partyViewTableSchema,
+} from "./crm-parties";
+
+export type {
+  PartyDefinition,
+  PartyFilter,
+  PartyFilters,
+  PartyPredicate,
+  PartySort,
+  PartyScope,
+  PartyFacets,
+  PartyListRow,
+  PartyListResponse,
+  PartyView,
+  PartyViewsResponse,
+  PartyViewTableId,
+} from "./crm-parties";
+
+export {
+  crmTaskCursorSchema,
+  crmTaskDefinitionSchema,
+  crmTaskFiltersSchema,
+  crmTaskPageSchema,
+  crmTaskRowSchema,
+  crmTaskScopeSchema,
+  crmTaskSortSchema,
+  crmTaskStatusSchema,
+  crmTaskUrgencySchema,
+  readCrmTaskCursor,
+} from "./crm-tasks";
+
+export type {
+  CrmTaskColumnId,
+  CrmTaskCursor,
+  CrmTaskDefinition,
+  CrmTaskFilter,
+  CrmTaskFilters,
+  CrmTaskListResponse,
+  CrmTaskPredicate,
+  CrmTaskRow,
+  CrmTaskScope,
+  CrmTaskSort,
+  CrmTaskStatus,
+  CrmTaskUrgency,
+} from "./crm-tasks";
+
+export {
+  CRM_SEARCH_MAX_LENGTH,
+  crmSearchMatch,
+  crmSearchPrefix,
+  crmSearchResponse,
+  isCrmSearchTerm,
+} from "./crm-search";
+
+export type { CrmSearchGroup, CrmSearchRecord } from "./crm-search";
+
+export {
+  duplicateAddressSchema,
+  duplicateConfidenceSchema,
+  duplicateGivingTotalSchema,
+  duplicateHouseholdSchema,
+  duplicateKindFilterSchema,
+  duplicateOriginSchema,
+  duplicatePairDetailSchema,
+  duplicatePairSideDetailSchema,
+  duplicatePairSideSummarySchema,
+  duplicatePairSummarySchema,
+  duplicatePairsPageSchema,
+  duplicateScanResponseSchema,
+  duplicateSideGivingSchema,
+} from "./crm-duplicates";
+
+export type {
+  DuplicateAddress,
+  DuplicateConfidence,
+  DuplicateGivingTotal,
+  DuplicateHousehold,
+  DuplicateKindFilter,
+  DuplicateOrigin,
+  DuplicatePairDetail,
+  DuplicatePairSideDetail,
+  DuplicatePairSideSummary,
+  DuplicatePairSummary,
+  DuplicatePairsPage,
+  DuplicateScanResponse,
+  DuplicateSideGiving,
+} from "./crm-duplicates";
+
 export type { CrmGridRow, AdminCrmListResponse } from "./crm-grid";
 
 export type {
@@ -246,3 +349,25 @@ export type {
   Tick,
   Upload,
 } from "./imports";
+
+export {
+  PARTY_KIND_LIMIT,
+  partyKindRequestSchema,
+  readPartyKindAnswer,
+} from "./crm-party-kind";
+
+export type { PartyKindRequest, PartyKindResult } from "./crm-party-kind";
+
+export {
+  DERIVED_RELATIONSHIP_KINDS,
+  RELATIONSHIP_PROVENANCE,
+  relationshipEdgeSchema,
+  relationshipFilterLabels,
+  relationshipPageSchema,
+  partyRoleSchema,
+} from "./crm-relationship-edges";
+
+export type {
+  RelationshipPage,
+  RelationshipEdge,
+} from "./crm-relationship-edges";

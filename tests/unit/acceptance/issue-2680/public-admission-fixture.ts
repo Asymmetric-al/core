@@ -148,11 +148,12 @@ export async function insertRelease(
     path: string | null;
     kind: "page" | "navigation";
     locale?: string;
+    pageId?: string;
   },
 ) {
   const intent = randomUUID();
   const release = randomUUID();
-  const doc = randomUUID();
+  const doc = page.pageId ?? randomUUID();
   const isPage = page.kind === "page";
   const subject = page.subject ?? { kind: "standard" as const };
   const ministry = subject.kind === "missionary" ? subject.worker : null;
@@ -216,6 +217,22 @@ export async function insertRelease(
       JSON.stringify(page.body ?? {}),
     ],
   );
+
+  if (page.pageId) {
+    const moved = await db.query(
+      `update public.site_release_heads
+          set release_id = $1, path = $2, status = 'live', withdrawal_cause = null, head_revision = head_revision + 1
+        where tenant_id = $3 and site_id = $4 and locale = $5 and doc_kind = 'page' and doc_id = $6`,
+      [release, page.path, page.tenant, page.site, locale, page.pageId],
+    );
+
+    if (moved.rowCount !== 1) {
+      throw new Error("Expected an existing page to move");
+    }
+
+    return release;
+  }
+
   await db.query(
     `insert into public.site_release_heads
        (tenant_id, site_id, doc_kind, doc_id, locale, path, release_id, status, withdrawal_cause)

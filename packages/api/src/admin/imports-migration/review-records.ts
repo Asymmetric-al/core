@@ -115,6 +115,8 @@ const optionPage = z.object({
       row: z.int().positive(),
       field: z.string(),
       source: z.string(),
+      spellings: z.array(z.string()),
+      other_spellings: z.int().nonnegative(),
       rows: z.int().positive(),
       decided: z.boolean(),
       optionId: z.string().nullable(),
@@ -122,12 +124,23 @@ const optionPage = z.object({
   ),
 });
 
+const omittedRowsSchema = z
+  .array(
+    z.object({
+      first_row: z.int().positive(),
+      last_row: z.int().nonnegative().nullable(),
+    }),
+  )
+  .nullish();
+
 const omittedSchema = z.object({
-  email: z.int().positive().nullish(),
-  source_id: z.int().positive().nullish(),
+  email: omittedRowsSchema,
+  source_id: omittedRowsSchema,
 });
 
 export type OmittedIdentifiers = z.output<typeof omittedSchema>;
+
+export type OmittedRows = z.output<typeof omittedRowsSchema>;
 
 const reviewRowsSchema = z.object({
   outcome: z.literal("found"),
@@ -402,6 +415,7 @@ export function createReviewRecords(review: ImportReview, tenantId: string) {
         readonly column: number;
         readonly afterRow: number;
         readonly search?: string | undefined;
+        readonly spellingAfter?: number | undefined;
       },
       limit: number,
     ) =>
@@ -414,6 +428,7 @@ export function createReviewRecords(review: ImportReview, tenantId: string) {
             p_after_row: wanted.afterRow,
             p_limit: limit,
             p_search: wanted.search ?? null,
+            p_spelling_after: wanted.spellingAfter ?? 0,
           }),
         ),
       ),

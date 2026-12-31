@@ -83,7 +83,7 @@ describe("AL-2898: what the type of an entry refuses", () => {
           : [],
       );
 
-    expect(marked).toHaveLength(9);
+    expect(marked).toHaveLength(10);
     expect(refused, output).toEqual(marked);
   }, 120_000);
 });

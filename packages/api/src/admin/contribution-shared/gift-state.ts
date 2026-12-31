@@ -2,7 +2,6 @@ import type {
   SharedContributionPaymentStatus,
   SharedContributionPostingState,
   SharedContributionReceiptDue,
-  SharedContributionReceiptStatus,
   SharedContributionRowFields,
 } from "@asym/database/types";
 
@@ -74,17 +73,11 @@ export function deriveSharedReceiptDue(input: {
   intakeFormat: string | null | undefined;
   postingState: SharedContributionPostingState | undefined;
   paymentStatus: SharedContributionPaymentStatus;
-  receiptStatus: SharedContributionReceiptStatus;
 }): SharedContributionReceiptDue | undefined {
-  if (input.receiptStatus !== "pending") {
-    return undefined;
-  }
-
-  if (input.intakeFormat === "legacy_header") {
-    return "not_due";
-  }
-
-  if (!isLineBasedIntake(input.intakeFormat)) {
+  if (
+    !isLineBasedIntake(input.intakeFormat) ||
+    input.postingState === "posted"
+  ) {
     return undefined;
   }
 

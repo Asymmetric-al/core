@@ -98,6 +98,36 @@ export async function reapplyGiftDateAtPayment(db: pg.Client) {
   await db.query(currentAttentionPolicy());
 }
 
+async function functionDefinitions(db: pg.Client) {
+  const { rows } = await db.query(
+    `select p.oid::regprocedure::text as name, pg_get_functiondef(p.oid) as definition
+       from pg_proc p join pg_namespace n on n.oid=p.pronamespace
+      where p.prokind='f' and n.nspname in ('public','private','tenant_guard')`,
+  );
+
+  return new Map(
+    rows.map((row) => {
+      const read = readRow(row);
+
+      return [readText(read.name), readText(read.definition)];
+    }),
+  );
+}
+
+export async function rememberFunctions(db: pg.Client) {
+  const before = await functionDefinitions(db);
+
+  return async () => {
+    const after = await functionDefinitions(db);
+
+    for (const [name, definition] of before) {
+      if (after.get(name) !== definition) {
+        await db.query(definition);
+      }
+    }
+  };
+}
+
 export type Row = ReturnType<typeof readRow>;
 
 export type Outcome = ReturnType<typeof readCommand>;
@@ -107,6 +137,7 @@ export type Attempt = {
   rows: Row[];
   code?: string;
   message?: string;
+  detail?: string;
   constraint?: string;
   hint?: string;
 };
@@ -193,6 +224,7 @@ export async function attempt(
       rows: [],
       code: optionalText(e.code),
       message: optionalText(e.message),
+      detail: optionalText(e.detail),
       constraint: optionalText(e.constraint),
       hint: optionalText(e.hint),
     };

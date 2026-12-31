@@ -1781,7 +1781,7 @@ describe.skipIf(!ADMIN_URL)(
           reason: string;
         }) =>
           run(
-            "SELECT public.relink_staged_gift_donor($1, $2, $3, $4::timestamptz, $5, $6) AS r",
+            "SELECT public.relink_staged_gift_donor($1, $2, $3, $4::timestamptz, $5, $6, true) AS r",
             [
               input.tenantId,
               input.stagedGiftId,
@@ -5150,6 +5150,30 @@ describe.skipIf(!ADMIN_URL)(
             () => receiptBody(MIGRATION_FILE, name),
           );
         }
+
+        const converge = "converge_contribution_refund_attempt_locked";
+
+        const convergeAt = addedFns.findIndex((signature) =>
+          signature.startsWith(`public.${converge}(`),
+        );
+
+        expect(convergeAt).toBeGreaterThanOrEqual(0);
+
+        const originalConverge = receiptBody(MIGRATION_FILE, converge);
+
+        const datedConverge = originalConverge.replace(
+          "failed_at = CASE WHEN v_next_status IN ('failed', 'canceled') THEN v_now ELSE NULL END",
+          "failed_at = CASE WHEN v_next_status IN ('failed', 'canceled', 'local_update_failed') THEN v_now ELSE NULL END",
+        );
+
+        const convergence = must(expectedAfterUp.added[convergeAt]);
+
+        expect(datedConverge).not.toBe(originalConverge);
+        expect(convergence.definition).toContain(datedConverge);
+        convergence.definition = convergence.definition.replace(
+          datedConverge,
+          () => originalConverge,
+        );
 
         const approveBefore = await liveApproveBody();
         expect(approveBefore).toBe(

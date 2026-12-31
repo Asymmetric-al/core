@@ -102,6 +102,7 @@ const AL_2266_TABLES = new Set([
 ]);
 
 const AL_570_TABLES = new Set(["private.party_kind_donor_exclusions"]);
+const AL_1355_BOOK_TABLES = new Set(["private.site_page_addresses"]);
 
 const AL_1140_TABLES = new Set([
   "private.field_account_coverage",
@@ -110,12 +111,20 @@ const AL_1140_TABLES = new Set([
 ]);
 
 function reviewer(table: string) {
+  if (table === "private.donor_account_names") {
+    return /^Coordinator's AL-2671 donor account review, 2026-12-29$/;
+  }
+
   if (AL_1140_TABLES.has(table)) {
     return /^AL-1140 Field Accounts access review, 2026-12-30$/;
   }
 
   if (AL_570_TABLES.has(table)) {
     return /^AL-570 party-kind fill review, 2026-12-29$/;
+  }
+
+  if (AL_1355_BOOK_TABLES.has(table)) {
+    return /^AL-1355 address book review, 2026-12-30$/;
   }
 
   if (AL_2266_TABLES.has(table)) {

@@ -32,7 +32,9 @@ test("Mission Control search names permitted routes, supports keyboard selection
   const scope = page.locator("#admin-shadscan-contracts");
 
   const trigger = scope
-    .getByRole("button", { name: "Search pages in Mission Control" })
+    .getByRole("button", {
+      name: "Search pages and records in Mission Control",
+    })
     .filter({ visible: true });
 
   await trigger.focus();
@@ -45,7 +47,7 @@ test("Mission Control search names permitted routes, supports keyboard selection
   await expect(dialog).toBeVisible();
 
   const search = dialog.getByRole("combobox", {
-    name: "Search Mission Control pages",
+    name: "Search Mission Control pages and records",
   });
 
   await expect(search).toBeFocused();

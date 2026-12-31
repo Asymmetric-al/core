@@ -14,7 +14,8 @@ import {
 
 import { buildPopulatedBodies } from "../../../../docs/qa/admin-workspaces-hillclimb/fixtures/crm-contrib-fixtures";
 import { useAdminCrmRecordDetail } from "../../../../packages/database/hooks/admin-crm-detail";
-import { useAdminCrmRecordsInfiniteGrid } from "../../../../packages/database/hooks/admin-crm-infinite";
+import { partyQuery, partyRow } from "./party-list-fixtures";
+import { useCrmParties } from "../../../../packages/database/hooks/admin-crm-parties";
 import { useAdminCrmNotesGrid } from "../../../../packages/database/hooks/admin-crm-notes";
 import { useAdminCrmRelationshipsGrid } from "../../../../packages/database/hooks/admin-crm-relationships";
 import { getQueryClient } from "../../../../packages/database/providers/query-client";
@@ -27,6 +28,15 @@ function Wrapper({ children }: { children: React.ReactNode }) {
 const { endpoints, details } = buildPopulatedBodies();
 
 function page(name: "records" | "notes" | "relationships") {
+  if (name === "records") {
+    return {
+      rows: [partyRow, { ...partyRow, id: "party-2" }],
+      hasMore: false,
+      nextCursor: null,
+      limit: 50,
+    };
+  }
+
   const first = endpoints[`GET /api/admin/crm/${name}`];
 
   return {
@@ -77,7 +87,7 @@ describe("CRM drawer data after a refusal", () => {
   const second = donorId(1);
 
   function useRecords() {
-    const grid = useAdminCrmRecordsInfiniteGrid();
+    const grid = useCrmParties(partyQuery);
     const donor = useAdminCrmRecordDetail(first);
     const other = useAdminCrmRecordDetail(second);
 
@@ -163,17 +173,16 @@ const grids = [
   {
     name: "records",
     useGrid: () => {
-      const grid = useAdminCrmRecordsInfiniteGrid();
+      const [search, filter] = React.useState("");
+      const grid = useCrmParties({ ...partyQuery, search });
 
       return {
         ...grid,
         shown: grid.rows,
         totals: null,
         report: null,
-        filter: (search: string) =>
-          grid.onFiltersChange(
-            search ? [{ id: "displayName", value: search }] : [],
-          ),
+        filter,
+        hasIncompleteRows: false,
       };
     },
   },

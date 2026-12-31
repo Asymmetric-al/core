@@ -614,6 +614,7 @@ export function ContributionDetailOverlay({
           })
         }
         linkedResend={{ sourceSurface, onQueued: watchQueuedReceipt }}
+        sourceSurface={sourceSurface}
         onRefund={(contributionId) => setRefundDonationId(contributionId)}
         onLinkDonor={(contributionId) => setLinkDonorDonationId(contributionId)}
         isActionPending={approveMutation.isPending || receiptMutation.isPending}

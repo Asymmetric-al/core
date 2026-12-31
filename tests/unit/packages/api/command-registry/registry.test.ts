@@ -11,6 +11,10 @@ import {
   reportScopeSchema,
 } from "../../../../../packages/api/src/admin/accounting/asked";
 import {
+  reportAnswerForAgentsSchema,
+  reportGapsAnswerSchema,
+} from "../../../../../packages/api/src/admin/accounting/reports-answer";
+import {
   COMMAND_REGISTRY,
   publishedSchemas,
 } from "../../../../../packages/api/src/command-registry";
@@ -20,7 +24,33 @@ import {
   REPORT,
 } from "../../../apps/admin/app/accounting-reports-fixture";
 import { CLOSING, LAST_MONTH, MONTHS, RECORDED } from "./accounting-answers";
+import { freeTexts, requireNoLooseRecord } from "./free-texts";
 import { ANY_FIELD, serverKnownFields } from "./server-known-fields";
+
+const ACCOUNT_NUMBER = /^\d(?:[\d.-]{0,18}\d)?$/u;
+
+const TREE_WITH_NAMES = z.object({
+  name: z.string(),
+  get parts() {
+    return z.array(TREE_WITH_NAMES);
+  },
+});
+
+const TREE_OF_NUMBERS = z.object({
+  count: z.number(),
+  get parts() {
+    return z.array(TREE_OF_NUMBERS);
+  },
+});
+
+const withoutNames = (json: string) =>
+  z
+    .record(z.string(), z.json())
+    .parse(
+      JSON.parse(json, (field, value: unknown) =>
+        field === "name" ? undefined : value,
+      ),
+    );
 
 const NAMES = COMMAND_REGISTRY.map(({ name }) => name);
 
@@ -48,7 +78,12 @@ const publishedInputOf = (input: z.ZodObject) =>
       input,
       answer: z.object({ count: z.number() }),
       serverFills: [],
-      agents: { open: true, tier: 1 },
+      agents: {
+        open: true,
+        tier: 1,
+        answer: z.object({ count: z.number() }),
+        leftOut: null,
+      },
     }),
   ).input;
 
@@ -79,14 +114,25 @@ describe("AL-2898: the list of actions and reads", () => {
         kind: "read",
         capability: "accounting.view",
         roleClasses: ["staff"],
-        agents: { open: true, tier: 1 },
+        agents: {
+          open: true,
+          tier: 1,
+          answer: reportAnswerForAgentsSchema,
+          leftOut:
+            "The names of accounts, funds and designations are left out, because people type them and a name can say who a protected worker is. A person sees them on the page.",
+        },
       },
       {
         name: "accounting.report_gaps.read",
         kind: "read",
         capability: "accounting.view",
         roleClasses: ["staff"],
-        agents: { open: true, tier: 1 },
+        agents: {
+          open: true,
+          tier: 1,
+          answer: reportGapsAnswerSchema,
+          leftOut: null,
+        },
       },
       {
         name: "accounting.month.change",
@@ -182,9 +228,7 @@ describe("AL-2898: the list of actions and reads", () => {
 
       const answers = RECORDED.filter(
         ({ handler, status }) => handler === entry.name && status === 200,
-      ).map(({ body }) =>
-        z.record(z.string(), z.json()).parse(JSON.parse(body)),
-      );
+      ).map(({ body }) => withoutNames(body));
 
       expect(answers).not.toHaveLength(0);
 
@@ -232,12 +276,162 @@ describe("AL-2898: the answers the pages are tested with", () => {
   it.each([
     ["accounting.report.read", { state: "found", report: REPORT }],
     ["accounting.report_gaps.read", { gaps: GAPS }],
-  ])("fit the published answer of %s", (name, answer) => {
+  ])("fit the published answer of %s without the names", (name, answer) => {
     const published = z.fromJSONSchema(
       publishedSchemas(entryNamed(name)).answer,
     );
 
-    expect(published.parse(answer)).toEqual(answer);
+    const shown = withoutNames(JSON.stringify(answer));
+
+    expect(published.parse(shown)).toEqual(shown);
+  });
+
+  it("say in words what each field means that a program may fill in", () => {
+    const open = COMMAND_REGISTRY.filter(({ agents }) => agents.open);
+    expect(open).not.toHaveLength(0);
+
+    for (const entry of open) {
+      const { properties = {} } = publishedSchemas(entry).input;
+      expect(Object.keys(properties), entry.name).not.toHaveLength(0);
+
+      for (const [field, schema] of Object.entries(properties)) {
+        const { description } = z
+          .object({ description: z.string().default("") })
+          .parse(schema);
+
+        expect(description, `${entry.name} ${field}`).toMatch(/\S{3,}.*\./);
+      }
+    }
+  });
+
+  it("let no text that a person typed reach an agent", () => {
+    const open = COMMAND_REGISTRY.filter(({ agents }) => agents.open);
+    expect(open).not.toHaveLength(0);
+
+    expect(
+      open.flatMap((entry) => freeTexts(publishedSchemas(entry).answer)),
+    ).toEqual([]);
+
+    for (const { answer, agents } of open) {
+      requireNoLooseRecord(agents.open ? agents.answer : answer);
+    }
+
+    const typed = z.object({
+      rows: z.array(z.object({ fundId: z.string(), note: z.string() })),
+      name: z.string().nullable(),
+    });
+
+    expect(freeTexts(z.toJSONSchema(typed))).toEqual(["note", "name"]);
+  });
+
+  it.each([
+    ["a pattern that takes any text", z.string().regex(/.+/u), ["note"]],
+    [
+      "a pattern that takes one name",
+      z.string().regex(/^[A-Za-z]+$/u),
+      ["note"],
+    ],
+    [
+      "a pattern that takes small letters",
+      z.string().regex(/^[a-z-]+$/u),
+      ["note"],
+    ],
+    [
+      "a pattern that takes John",
+      z.string().regex(/^[A-Z][a-z]{3,}$/u),
+      ["note"],
+    ],
+    [
+      "a pattern that no answer uses today",
+      z.string().regex(/^[0-9]+$/u),
+      ["note"],
+    ],
+    ["an email address", z.email(), ["note"]],
+    ["a web address", z.url(), ["note"]],
+    ["a date", z.iso.date(), []],
+    ["one of a few words", z.enum(["open", "closed"]).nullable(), []],
+    ["texts by a known key", z.record(z.enum(["a"]), z.string()), ["note"]],
+    ["numbers by a typed key", z.record(z.string(), z.number()), ["note"]],
+    ["a pair", z.tuple([z.number(), z.string()]), ["note"]],
+    ["a field that takes anything", z.unknown().optional(), ["note"]],
+    [
+      "a field that takes anything and says so",
+      z.any().describe("Anything"),
+      ["note"],
+    ],
+    ["a list of anything", z.array(z.unknown()), ["note"]],
+    ["any JSON", z.json().optional(), ["note"]],
+    [
+      "an object that takes any other field",
+      z.looseObject({ count: z.number() }),
+      ["note"],
+    ],
+    [
+      "an object that takes numbers under any other name",
+      z.object({ count: z.number() }).catchall(z.number()),
+      ["note"],
+    ],
+    ["a number of an account", z.string().regex(ACCOUNT_NUMBER), []],
+    ["a list that holds itself", TREE_WITH_NAMES, ["name"]],
+    ["a list that holds itself, without a text", TREE_OF_NUMBERS, []],
+  ])("find typed text in %s", (_what, note, found) => {
+    expect(freeTexts(z.toJSONSchema(z.object({ note })))).toEqual(found);
+  });
+
+  it("find typed text in a field that is only called number", () => {
+    expect(freeTexts(z.toJSONSchema(z.object({ number: z.string() })))).toEqual(
+      ["number"],
+    );
+  });
+
+  it.each([
+    z.unknown(),
+    z.json(),
+    z.record(z.string(), z.number()),
+    z.array(z.string()),
+    z.tuple([z.number(), z.string()]),
+    z.union([z.number(), z.string()]),
+    z.intersection(z.string(), z.string()),
+    z.email(),
+    z.url().nullable(),
+    z.string().regex(/^.*$/u),
+  ])("find typed text behind a field with the name of an ID (%#)", (fundId) => {
+    expect(freeTexts(z.toJSONSchema(z.object({ fundId })))).toEqual(["fundId"]);
+  });
+
+  it.each([
+    ["true", true],
+    ["a reference to nothing", { $ref: "#/$defs/gone" }],
+    ["a reference to another document", { $ref: "https://example.org/a" }],
+    ["an object that doesn't refuse other fields", { type: "object" }],
+    [
+      "an object with known keys that doesn't say what they hold",
+      { type: "object", propertyNames: { type: "string", enum: ["a"] } },
+    ],
+    ["a list that doesn't say of what", { type: "array" }],
+  ])("find typed text in a schema that is %s", (_what, note) => {
+    expect(
+      freeTexts({
+        type: "object",
+        properties: { note },
+        additionalProperties: false,
+      }),
+    ).toEqual(["note"]);
+  });
+
+  it("stop at a record that takes keys which its schema doesn't show", () => {
+    const loose = z.looseRecord(z.enum(["a"]), z.number());
+
+    expect(loose.safeParse({ a: 1, "John Doe": "typed" }).success).toBe(true);
+    expect(() => requireNoLooseRecord(z.object({ note: loose }))).toThrow(
+      /loose record/u,
+    );
+  });
+
+  it("stop at a keyword that the check doesn't know, and name it", () => {
+    expect(() =>
+      freeTexts(z.toJSONSchema(z.object({ note: z.base64() }))),
+    ).toThrow(/contentEncoding/u);
   });
 });
 

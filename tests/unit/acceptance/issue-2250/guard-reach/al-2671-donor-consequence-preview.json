@@ -1,0 +1,9 @@
+{
+  "reasons": [
+    "AL-2671 (20270357366756): the rule that says whether a change writes a new receipt version moved out of private.write_posted_correction and private.book_gift_effect into private.receipt_version_reason, a postgres-owned IMMUTABLE SECURITY INVOKER function that touches no table. tenant_guard.preview_posted_gift_change reads what the donor will see from private.posted_change_effect, a postgres-owned SECURITY DEFINER reader that writes nothing and refuses any tenant but the one the command entered. Both have an empty search path, so the guard gains no table privilege."
+  ],
+  "entries": [
+    "private.posted_change_effect(uuid,uuid,text,jsonb) EXECUTE",
+    "private.receipt_version_reason(text,text,bigint) EXECUTE"
+  ]
+}

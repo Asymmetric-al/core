@@ -322,18 +322,29 @@ BEGIN
     'tenant_id', v_import.tenant_id,
     'revision', v_import.revision,
     'confirmed', v_import.confirmed_at IS NOT NULL,
-    -- A field left out at Confirm applies to every row. A later loss of access starts
-    -- at the first affected row. Keep this distinction for readers with View alone.
+    -- A field left out at Confirm applies to every row: null. A later loss of access starts at
+    -- the first affected row and ends where the next resume began. Keep this distinction for
+    -- readers with View alone.
     'omitted_identifiers', (
-      SELECT coalesce(pg_catalog.jsonb_object_agg(o.kind, o.first_row), '{}'::jsonb)
+      SELECT coalesce(pg_catalog.jsonb_object_agg(o.kind, o.spans), '{}'::jsonb)
         FROM (
           SELECT f.item ->> 'kind' AS kind,
-                 CASE WHEN pg_catalog.bool_and(l.first_row IS NOT NULL) THEN pg_catalog.min(l.first_row) END AS first_row
+                 CASE WHEN pg_catalog.bool_and(l.first_row IS NOT NULL) THEN
+                   pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object(
+                     'first_row', l.first_row, 'last_row', next_run.last_row) ORDER BY l.first_row, l.field_key) END AS spans
             FROM public.imports_migration_left_out_fields AS l
             JOIN public.imports_migration_plan_revisions AS p
               ON p.tenant_id = l.tenant_id AND p.environment = l.environment
              AND p.import_id = l.import_id AND p.revision = v_import.plan_revision
            CROSS JOIN pg_catalog.jsonb_array_elements(p.content::jsonb #> '{use,fields}') AS f (item)
+            LEFT JOIN LATERAL (
+              SELECT s.last_row
+                FROM public.imports_migration_import_steps AS s
+               WHERE s.tenant_id = l.tenant_id AND s.environment = l.environment
+                 AND s.import_id = l.import_id AND s.step = 'import_resumed'
+                 AND s.revision > l.run_revision
+               ORDER BY s.revision
+               LIMIT 1) AS next_run ON true
            WHERE l.tenant_id = v_import.tenant_id AND l.environment = v_import.environment
              AND l.import_id = v_import.id AND f.item ->> 'key' = l.field_key
              AND f.item ->> 'kind' IN ('source_id', 'email')
@@ -758,30 +769,46 @@ BEGIN
       SELECT coalesce(pg_catalog.jsonb_agg(
                pg_catalog.jsonb_build_object(
                  'row', page.row_number,
-                 'record_id', page.record_id,
-                 'state', page.state,
-                 'cells', s.visible_cells)
+                 'record_id', held.record_id,
+                 'state', held.state,
+                 'cells', page.visible_cells)
                ORDER BY page.row_number), '[]'::jsonb)
         FROM (
-          SELECT h.row_number, h.record_id, h.state
-            FROM public.imports_migration_held_rows AS h
-           WHERE h.tenant_id = v_import.tenant_id
-             AND h.environment = v_import.environment
-             AND h.import_id = v_import.id
-             AND h.plan_revision = v_import.plan_revision
-             AND h.row_number >= coalesce(p_row_number, p_after_row)
-             AND h.row_number <= coalesce(p_row_number, 2147483647)
-             AND (p_row_number IS NOT NULL
-                  OR (v_open AND h.state = 'held' AND h.row_number > p_after_row))
-           ORDER BY h.row_number
+          SELECT s.row_number, s.visible_cells
+            FROM private.import_review_source AS s
+           WHERE s.tenant_id = v_import.tenant_id
+             AND s.environment = v_import.environment
+             AND s.import_id = v_import.id
+             AND s.plan_revision = v_import.plan_revision
+             AND s.planned = 'held'
+             AND s.row_number >= coalesce(p_row_number, p_after_row)
+             AND s.row_number <= coalesce(p_row_number, 2147483647)
+             AND (p_row_number IS NOT NULL OR (v_open AND s.row_number > p_after_row))
+             -- IS TRUE reads the held rows once, as a set. As a join they were looked up by import
+             -- alone while the statistics do not know a large import yet: all its rows for each one.
+             AND (s.row_number IN (
+                    SELECT h.row_number
+                      FROM public.imports_migration_held_rows AS h
+                     WHERE h.tenant_id = v_import.tenant_id
+                       AND h.environment = v_import.environment
+                       AND h.import_id = v_import.id
+                       AND h.plan_revision = v_import.plan_revision
+                       AND h.row_number >= coalesce(p_row_number, p_after_row)
+                       AND h.row_number <= coalesce(p_row_number, 2147483647)
+                       AND (p_row_number IS NOT NULL OR h.state = 'held'))) IS TRUE
+           ORDER BY s.row_number
            LIMIT CASE WHEN p_row_number IS NULL THEN p_limit ELSE 1 END
         ) AS page
-        JOIN private.import_review_source AS s
-          ON s.tenant_id = v_import.tenant_id
-         AND s.environment = v_import.environment
-         AND s.import_id = v_import.id
-         AND s.plan_revision = v_import.plan_revision
-         AND s.row_number = page.row_number));
+       CROSS JOIN LATERAL (
+         SELECT h.record_id, h.state
+           FROM public.imports_migration_held_rows AS h
+          WHERE h.tenant_id = v_import.tenant_id
+            AND h.environment = v_import.environment
+            AND h.import_id = v_import.id
+            AND h.plan_revision = v_import.plan_revision
+            AND h.row_number = page.row_number
+         OFFSET 0
+       ) AS held));
 END;
 $function$;
 
@@ -864,7 +891,10 @@ BEGIN
 
   RETURN tenant_guard.import_results(v_import) || tenant_guard.import_last_rename(v_import)
     || pg_catalog.jsonb_build_object(
-      'discard_at', CASE WHEN v_import.discarded_at IS NULL THEN tenant_guard.draft_discard_due(v_import) END,
+      -- A draft that has to be kept shows no discard date.
+      'discard_at', CASE WHEN v_import.discarded_at IS NULL
+                          AND NOT tenant_guard.artifact_is_held(v_import.tenant_id, 'imports', v_import.id)
+                         THEN tenant_guard.draft_discard_due(v_import) END,
       'discarded_at', v_import.discarded_at,
       'expired', v_import.discarded_at IS NOT NULL AND EXISTS (
         SELECT FROM public.imports_migration_import_steps AS ending
@@ -881,7 +911,20 @@ BEGIN
              SELECT c.item ->> 'field' AS field, pg_catalog.min(c.place) AS first_place
                FROM pg_catalog.jsonb_array_elements(v_import.mapped_fields) WITH ORDINALITY AS c(item, place)
               WHERE c.item ->> 'field' IS NOT NULL
-              GROUP BY c.item ->> 'field') AS keys))
+              GROUP BY c.item ->> 'field') AS keys),
+         -- The fields whose values this import replaces, with the kind that Review saw.
+         'resume_replaces', (
+         SELECT coalesce(pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object(
+                  'key', used.item -> 'key', 'kind', used.item -> 'kind') ORDER BY used.place), '[]'::jsonb)
+           FROM public.imports_migration_plan_revisions AS p
+          CROSS JOIN LATERAL (SELECT p.content::jsonb -> 'use' AS use) AS c
+          CROSS JOIN LATERAL pg_catalog.jsonb_array_elements(c.use -> 'fields')
+                       WITH ORDINALITY AS used (item, place)
+          WHERE p.tenant_id = v_import.tenant_id
+            AND p.environment = v_import.environment
+            AND p.import_id = v_import.id
+            AND p.revision = v_import.plan_revision
+            AND c.use -> 'replace' ? (used.item ->> 'key')))
        ELSE '{}'::jsonb END
     || CASE WHEN v_rights && ARRAY['imports.prepare', 'imports.run'] THEN pg_catalog.jsonb_build_object(
          'needs', v_needs, 'replaces', CASE WHEN v_replaces THEN v_people -> 'replaces' END,
@@ -967,7 +1010,18 @@ BEGIN
     'left_out_fields', (
       SELECT coalesce(pg_catalog.jsonb_agg(
                pg_catalog.jsonb_build_object(
-                 'field_key', l.field_key, 'reason_code', l.reason_code, 'first_row', l.first_row)
+                 'field_key', l.field_key, 'reason_code', l.reason_code, 'first_row', l.first_row,
+                 -- The next resume ended the run that had lost this field.
+                 'last_row', CASE WHEN l.reason_code = 'right_ended' THEN (
+                   SELECT s.last_row
+                     FROM public.imports_migration_import_steps AS s
+                    WHERE s.tenant_id = l.tenant_id
+                      AND s.environment = l.environment
+                      AND s.import_id = l.import_id
+                      AND s.step = 'import_resumed'
+                      AND s.revision > l.run_revision
+                    ORDER BY s.revision
+                    LIMIT 1) END)
                ORDER BY l.recorded_at, l.field_key), '[]'::jsonb)
         FROM public.imports_migration_left_out_fields AS l
        WHERE ('imports.prepare' = ANY(v_rights)
@@ -980,12 +1034,16 @@ BEGIN
 END;
 $function$;
 
-CREATE OR REPLACE FUNCTION tenant_guard.request_waiting_import(p_tenant_id uuid, p_dispatch_request_id uuid)
- RETURNS jsonb
- LANGUAGE plpgsql
- SECURITY DEFINER
- SET search_path TO ''
-AS $function$
+CREATE OR REPLACE FUNCTION tenant_guard.request_waiting_import(
+  p_tenant_id uuid,
+  p_dispatch_request_id uuid
+)
+RETURNS jsonb
+LANGUAGE plpgsql
+VOLATILE
+SECURITY DEFINER
+SET search_path = ''
+AS $$
 DECLARE
   v_import public.imports_migration_imports%ROWTYPE;
   v_request_id uuid;
@@ -1054,16 +1112,20 @@ BEGIN
      WHERE r.id = v_request_id
        AND r.tenant_id = p_tenant_id);
 END;
-$function$;
+$$;
 
 RESET ROLE;
 REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
 
-CREATE OR REPLACE FUNCTION public.list_given_up_import_starts(p_limit integer)
- RETURNS jsonb
- LANGUAGE sql
- SET search_path TO ''
-AS $function$
+CREATE OR REPLACE FUNCTION public.list_given_up_import_starts(
+  p_limit integer
+)
+RETURNS jsonb
+LANGUAGE sql
+VOLATILE
+SECURITY INVOKER
+SET search_path = ''
+AS $$
   SELECT coalesce(pg_catalog.jsonb_agg(
            pg_catalog.jsonb_build_object('tenant_id', g.tenant_id, 'request_id', g.id)), '[]'::jsonb)
     FROM (
@@ -1086,7 +1148,7 @@ AS $function$
        ORDER BY pg_catalog.random()
        LIMIT GREATEST(p_limit, 0)
     ) AS g;
-$function$;
+$$;
 
 DROP FUNCTION public.give_up_held_review(uuid, uuid, bigint);
 
@@ -1791,11 +1853,21 @@ DROP FUNCTION tenant_guard.read_held_review(uuid, uuid, bigint, boolean);
 RESET ROLE;
 REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
 
-CREATE OR REPLACE FUNCTION tenant_guard.hold_import_write(p_tenant_id uuid, p_dispatch_request_id uuid, p_fencing_token bigint, p_import_id uuid, p_plan_revision integer, p_acting_profile_id uuid, p_row_number integer)
- RETURNS text
- LANGUAGE plpgsql
- SET search_path TO ''
-AS $function$
+CREATE OR REPLACE FUNCTION tenant_guard.hold_import_write(
+  p_tenant_id uuid,
+  p_dispatch_request_id uuid,
+  p_fencing_token bigint,
+  p_import_id uuid,
+  p_plan_revision integer,
+  p_acting_profile_id uuid,
+  p_row_number integer
+)
+RETURNS text
+LANGUAGE plpgsql
+VOLATILE
+SECURITY INVOKER
+SET search_path = ''
+AS $$
 DECLARE
   v_held record;
   v_import public.imports_migration_imports%ROWTYPE;
@@ -1841,7 +1913,7 @@ BEGIN
 
   RETURN 'held';
 END;
-$function$;
+$$;
 
 DROP FUNCTION tenant_guard.hold_held_row_write(uuid, uuid, bigint, uuid, integer, uuid, integer);
 
@@ -2248,10 +2320,12 @@ END;
 $function$;
 
 CREATE OR REPLACE FUNCTION private.guard_first_importer_start()
- RETURNS trigger
- LANGUAGE plpgsql
- SET search_path TO ''
-AS $function$
+RETURNS trigger
+LANGUAGE plpgsql
+VOLATILE
+SECURITY INVOKER
+SET search_path = ''
+AS $$
 BEGIN
   IF pg_catalog.current_setting('transaction_isolation') <> 'read committed' THEN
     RAISE EXCEPTION 'read_committed_required' USING ERRCODE = '25001';
@@ -2268,14 +2342,15 @@ BEGIN
 
   RETURN NEW;
 END;
-$function$;
+$$;
 
 CREATE OR REPLACE FUNCTION tenant_guard.running_heavy_job(p_tenant_id uuid)
- RETURNS TABLE(import_id uuid, kind text, started_at timestamp with time zone, started_by_name text)
- LANGUAGE sql
- STABLE
- SET search_path TO ''
-AS $function$
+RETURNS TABLE (import_id uuid, kind text, started_at timestamptz, started_by_name text)
+LANGUAGE sql
+STABLE
+SECURITY INVOKER
+SET search_path = ''
+AS $$
   SELECT i.id, i.kind, i.started_at,
          tenant_guard.import_person_name(i.tenant_id, i.confirmed_by)
     FROM public.imports_migration_imports AS i
@@ -2289,7 +2364,7 @@ AS $function$
       AND (b.state IN ('committing', 'reversing')
            OR (b.state = 'paused' AND b.phase IN ('apply', 'reverse')))
     LIMIT 1);
-$function$;
+$$;
 
 DROP FUNCTION tenant_guard.held_review_saved(public.imports_migration_held_reviews);
 DROP FUNCTION tenant_guard.import_with_open_review(uuid);

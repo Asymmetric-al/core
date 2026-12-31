@@ -19,7 +19,6 @@ import {
   buildSharedContributionRowFields,
   canonicalizeSharedPaymentStatusInput,
   normalizeSharedPaymentStatus,
-  normalizeSharedReceiptStatus,
 } from "../../../../../packages/api/src/admin/contribution-shared/row-contract";
 import {
   applyEffectiveContributionToDonation,
@@ -613,9 +612,6 @@ describe("contributions lint repair preservation contracts", () => {
       expect(normalizeSharedPaymentStatus(null)).toBe("pending");
       expect(normalizeSharedPaymentStatus(undefined)).toBe("pending");
       expect(normalizeSharedPaymentStatus(" Succeeded ")).toBe("completed");
-      expect(normalizeSharedReceiptStatus(null)).toBe("pending");
-      expect(normalizeSharedReceiptStatus(undefined)).toBe("pending");
-      expect(normalizeSharedReceiptStatus("suppressed")).toBe("not_sent");
 
       const baseInput = {
         donation: {
@@ -639,7 +635,6 @@ describe("contributions lint repair preservation contracts", () => {
         stagedGift: {
           id: "sg-1",
           status: "posted",
-          receipt_status: "sent",
           crm_post_status: "posted",
         },
       };
@@ -651,17 +646,15 @@ describe("contributions lint repair preservation contracts", () => {
 
       const flaggedRow = buildSharedContributionRowFields({
         ...baseInput,
-        stagedGift: {
-          ...baseInput.stagedGift,
-          receipt_status: "suppressed",
-        },
+        recordedOutsideAsym: true,
         amountNetOfRefunds: true,
       });
 
       expect(flaggedRow.receiptSuppressed).toBe(true);
       expect(flaggedRow.amountNetOfRefunds).toBe(true);
-      expect(Object.keys(flaggedRow).slice(-2)).toEqual([
+      expect(Object.keys(flaggedRow).slice(-3)).toEqual([
         "receiptSuppressed",
+        "recordedOutsideAsym",
         "amountNetOfRefunds",
       ]);
 

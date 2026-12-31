@@ -1,26 +1,35 @@
 import { markSharedOriginSessionChange } from "@asym/auth/clipboard-reset";
+import {
+  accountTenantIdOf,
+  readAccountTenantState,
+} from "@asym/auth/request-headers";
+import { createAnonymousClient } from "@asym/database/supabase/anonymous";
 import { createClient } from "@asym/database/supabase/server";
+import { after } from "next/server";
+import type { NextResponse } from "next/server";
 import { z } from "zod";
 
+import { loginAddressAt } from "./account-login";
 import { visitorForwardingFetch } from "./auth-links";
 import { refuseUnlessCoreName } from "./core-name-only";
+import { passwordLimitKey } from "./issuance-keys";
+import { endSession } from "./password";
 import {
   noStoreJson,
   providerUnavailable,
   readEmail,
   readPassword,
   signInClientAddress,
-  signInAccountKey,
   visitorAddress,
+  wait,
 } from "./sign-in-answers";
+import { endSignInAsk } from "./sign-in-ask-cookie";
+import { readOrganizationAccount } from "../identity/protected-links";
 import {
-  settleSignInAttempt,
+  settleSignInQuietly,
   takeSignInAttempt,
 } from "../identity/sign-in-limits";
-import type {
-  SignInOutcome,
-  SignInReservation,
-} from "../identity/sign-in-limits";
+import type { SignInReservation } from "../identity/sign-in-limits";
 import { ApiHttpError, ensureJsonBody } from "../shared/http-errors";
 
 export const SIGN_IN_REFUSED = {
@@ -78,22 +87,149 @@ async function readCredentials(
   return { email, password };
 }
 
-async function settle(
-  reservation: SignInReservation,
-  outcome: SignInOutcome,
-): Promise<void> {
-  try {
-    await settleSignInAttempt(reservation, outcome);
-  } catch {
-    console.error("[auth] sign_in_release_failed");
+type Credentials = { email: string; password: string };
+
+type VisitorTransport = Parameters<typeof createAnonymousClient>[0];
+
+type Outcome = "accepted" | "refused" | "provider_failed";
+
+async function signInHere(
+  transport: VisitorTransport,
+  credentials: Credentials,
+): Promise<Outcome> {
+  const supabase = await createClient(null, transport);
+
+  const { error } = await supabase.auth.signInWithPassword(credentials);
+
+  if (error) {
+    return providerUnavailable(error) ? "provider_failed" : "refused";
   }
+
+  return "accepted";
 }
 
-export async function POST(request: Request) {
+async function signInAtOrganization(
+  transport: VisitorTransport,
+  tenantId: string,
+  { email, password }: Credentials,
+): Promise<Outcome> {
+  const membership = await readOrganizationAccount(tenantId, email);
+
+  const provider = createAnonymousClient(transport);
+
+  if (!provider) {
+    return "provider_failed";
+  }
+
+  const { data, error } = await provider.auth.signInWithPassword({
+    email: loginAddressAt(tenantId, email),
+    password,
+  });
+
+  if (error) {
+    return providerUnavailable(error) ? "provider_failed" : "refused";
+  }
+
+  const { access_token, refresh_token } = data.session;
+
+  const end = () =>
+    after(() =>
+      endSession(provider, access_token, "sign_in_session_not_ended"),
+    );
+
+  if (membership === null) {
+    end();
+
+    return "refused";
+  }
+
+  const browser = await createClient(null, transport);
+
+  const { error: notKept } = await browser.auth.setSession({
+    access_token,
+    refresh_token,
+  });
+
+  if (notKept) {
+    end();
+
+    return "provider_failed";
+  }
+
+  return "accepted";
+}
+
+const REFUSAL_FLOOR_MS = 1000;
+
+async function answerPassword(
+  request: Request,
+  tenantId: string | null,
+  credentials: Credentials,
+): Promise<NextResponse> {
+  if (!ASCII_ADDRESS.test(credentials.email)) {
+    return refused();
+  }
+
+  const address = signInClientAddress(request);
+
+  if (!address) {
+    return unavailable();
+  }
+
+  let reservation: SignInReservation | null;
+
+  try {
+    reservation = await takeSignInAttempt(
+      passwordLimitKey(tenantId, credentials.email, address),
+    );
+  } catch {
+    console.error("[auth] Core's sign-in limits are unavailable.");
+
+    return unavailable();
+  }
+
+  if (!reservation) {
+    return refused();
+  }
+
+  const transport = { fetch: visitorForwardingFetch(visitorAddress(request)) };
+  let outcome: Outcome;
+
+  try {
+    outcome = await (tenantId === null
+      ? signInHere(transport, credentials)
+      : signInAtOrganization(transport, tenantId, credentials));
+  } catch {
+    outcome = "provider_failed";
+  }
+
+  await settleSignInQuietly(reservation, outcome);
+
+  if (outcome !== "accepted") {
+    return outcome === "refused" ? refused() : unavailable();
+  }
+
+  const signedIn = markSharedOriginSessionChange(noStoreJson({ ok: true }));
+
+  if (tenantId !== null) {
+    signedIn.headers.append("set-cookie", endSignInAsk(request));
+  }
+
+  return signedIn;
+}
+
+export async function POST(request: Request): Promise<NextResponse> {
+  const startedAt = Date.now();
   const refusal = refuseUnlessCoreName(request);
 
   if (refusal) {
     return refusal;
+  }
+
+  const account = readAccountTenantState(request.headers);
+
+  if (account.kind === "invalid") {
+    return unavailable();
   }
 
   const credentials = await readCredentials(request);
@@ -105,59 +241,12 @@ export async function POST(request: Request) {
     );
   }
 
-  if (!ASCII_ADDRESS.test(credentials.email)) {
-    return refused();
+  const tenantId = accountTenantIdOf(account);
+  const answer = await answerPassword(request, tenantId, credentials);
+
+  if (tenantId !== null && answer.status === 401) {
+    await wait(startedAt + REFUSAL_FLOOR_MS - Date.now());
   }
 
-  const address = signInClientAddress(request);
-
-  if (!address) {
-    return unavailable();
-  }
-
-  const key = { account: signInAccountKey(credentials.email), address };
-
-  let reservation: SignInReservation | null;
-
-  try {
-    reservation = await takeSignInAttempt(key);
-  } catch {
-    console.error("[auth] Core's sign-in limits are unavailable.");
-
-    return unavailable();
-  }
-
-  if (!reservation) {
-    return refused();
-  }
-
-  let error: { status?: number; name?: string } | null;
-
-  try {
-    const supabase = await createClient(null, {
-      fetch: visitorForwardingFetch(visitorAddress(request)),
-    });
-
-    ({ error } = await supabase.auth.signInWithPassword(credentials));
-  } catch {
-    await settle(reservation, "provider_failed");
-
-    return unavailable();
-  }
-
-  if (error) {
-    if (!providerUnavailable(error)) {
-      await settle(reservation, "refused");
-
-      return refused();
-    }
-
-    await settle(reservation, "provider_failed");
-
-    return unavailable();
-  }
-
-  await settle(reservation, "accepted");
-
-  return markSharedOriginSessionChange(noStoreJson({ ok: true }));
+  return answer;
 }

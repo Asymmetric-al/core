@@ -10,7 +10,8 @@ import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import * as React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { useAdminCrmRecordsInfiniteGrid } from "../../../../packages/database/hooks/admin-crm-infinite";
+import { partyQuery, partyRow } from "./party-list-fixtures";
+import { useCrmParties } from "../../../../packages/database/hooks/admin-crm-parties";
 import { useAdminCrmReport } from "../../../../packages/database/hooks/admin-crm-report";
 import { useOrganizationFundsSummary } from "../../../../packages/database/hooks/organization-funds";
 import { useAdminCrmNotesGrid } from "../../../../packages/database/hooks/admin-crm-notes";
@@ -19,7 +20,6 @@ import { getQueryClient } from "../../../../packages/database/providers/query-cl
 import { QueryProvider } from "../../../../packages/database/providers/query-provider";
 import type {
   AdminCrmReportResponse,
-  CrmGridRow,
   CrmNoteRow,
   CrmRelationshipReport,
   CrmRelationshipRow,
@@ -138,31 +138,7 @@ describe("CRM notes and relationships paging", () => {
 
 const timestamp = "2026-10-01T12:00:00.000Z";
 
-const record = {
-  id: "donor-1",
-  recordType: "individual",
-  displayName: "Ada",
-  title: null,
-  primaryOrganization: null,
-  primaryContactLine: null,
-  location: null,
-  lifecycleStatus: "active",
-  lastGiftAt: null,
-  lifetimeGiving: -125,
-  fundsGivenToSummary: null,
-  lastTouchAt: timestamp,
-  nextTaskSummary: null,
-  portalAccessLabel: "none",
-  linkedAuthUserId: null,
-  tags: ["volunteer"],
-  assignedMissionaryName: null,
-  avatarUrl: null,
-  email: null,
-  phone: null,
-  notesPreview: null,
-  createdAt: timestamp,
-  updatedAt: timestamp,
-} satisfies CrmGridRow;
+const record = partyRow;
 
 const note = {
   id: "note-1",
@@ -295,7 +271,7 @@ function keys() {
 }
 
 describe.each([
-  { name: "records", useRead: useAdminCrmRecordsInfiniteGrid },
+  { name: "records", useRead: () => useCrmParties(partyQuery) },
   { name: "notes", useRead: useAdminCrmNotesGrid },
   { name: "relationships", useRead: useAdminCrmRelationshipsGrid },
   { name: "report", useRead: useAdminCrmReport },
@@ -375,48 +351,35 @@ describe("CRM HTTP contracts", () => {
     return () => client.setDefaultOptions(previous);
   });
 
-  it("preserves signed giving and pages records by the opaque cursor", async () => {
-    const second = {
-      id: "donor-2",
-      displayName: null,
-      lifecycleStatus: "lapsed",
-    };
-
+  it("pages by opaque cursor and keeps the first occurrence of a party", async () => {
+    const second = { ...record, id: "party-2" };
     const requests: string[] = [];
     vi.stubGlobal("fetch", async (path: string) => {
-      const url = new URL(path, "http://localhost");
-      requests.push(url.search);
+      const params = new URL(path, "http://localhost").searchParams;
+      const next = params.get("after");
+      requests.push(next ?? "");
 
       return Response.json({
-        filters: {
-          recordTypes: [],
-          lifecycleStatuses: [],
-          tags: [],
-          hasPortal: null,
-        },
-        sort: { field: "updatedAt", direction: "desc" },
+        rows: next
+          ? [{ ...record, displayName: "duplicate" }, second]
+          : [record],
         limit: 50,
-        ...(url.searchParams.get("after") === "next/+"
-          ? { rows: [second], hasMore: false, nextCursor: null }
-          : { rows: [record], hasMore: true, nextCursor: "next/+" }),
+        hasMore: !next,
+        nextCursor: next ? null : "next/+",
       });
     });
 
-    const { result } = renderHook(() => useAdminCrmRecordsInfiniteGrid(), {
+    const { result } = renderHook(() => useCrmParties(partyQuery), {
       wrapper: Wrapper,
     });
 
     await waitFor(() => expect(result.current.rows).toStrictEqual([record]));
-    expect(result.current.hasMore).toBe(true);
     act(() => result.current.loadMore());
     await waitFor(() =>
       expect(result.current.rows).toStrictEqual([record, second]),
     );
     expect(result.current.hasMore).toBe(false);
-    expect(requests).toEqual([
-      "?limit=50&sort=updatedAt&dir=desc",
-      "?limit=50&sort=updatedAt&dir=desc&after=next%2F%2B",
-    ]);
+    expect(requests).toEqual(["", "next/+"]);
   });
 
   it("preserves restricted notes, their tenant, and the raw note sort key", async () => {
@@ -497,7 +460,7 @@ describe("CRM HTTP contracts", () => {
 
     const { result } = renderHook(
       () => ({
-        records: useAdminCrmRecordsInfiniteGrid().tableError,
+        records: useCrmParties(partyQuery).tableError,
         notes: useAdminCrmNotesGrid().tableError,
         relationships: useAdminCrmRelationshipsGrid().tableError,
         report: useAdminCrmReport().error,
@@ -522,59 +485,49 @@ describe("CRM HTTP contracts", () => {
     );
   });
 
-  it("rejects text money on an otherwise valid record before staging", async () => {
+  it.each([
+    { lifetimeGiving: 300 },
+    { lifecycleStatus: "prospect" },
+    { displayName: null },
+  ])("rejects unexpected or incomplete party data %j", async (extra) => {
     vi.stubGlobal("fetch", async () =>
       Response.json({
-        rows: [{ ...record, lifetimeGiving: "-125" }],
+        rows: [{ ...record, ...extra }],
+        limit: 50,
         hasMore: false,
         nextCursor: null,
       }),
     );
 
-    const { result } = renderHook(() => useAdminCrmRecordsInfiniteGrid(), {
-      wrapper: Wrapper,
-    });
-
-    await waitFor(() => expect(result.current.isError).toBe(true));
-    expect(result.current.rows).toEqual([]);
-    expect(result.current.tableError).toBeInstanceOf(Error);
-  });
-
-  it("replaces a refreshed record without retaining fields absent from the latest response", async () => {
-    const partial = {
-      id: record.id,
-      displayName: null,
-      lifecycleStatus: "lapsed",
-    };
-
-    let refreshed = false;
-    vi.stubGlobal("fetch", async () =>
-      Response.json({
-        rows: refreshed
-          ? [partial]
-          : [
-              {
-                ...record,
-                email: "ada@example.test",
-                ownerAssignmentId: "owner-1",
-              },
-            ],
-        hasMore: false,
-        nextCursor: null,
-      }),
-    );
-
-    const { result } = renderHook(() => useAdminCrmRecordsInfiniteGrid(), {
+    const { result } = renderHook(() => useCrmParties(partyQuery), {
       wrapper: Wrapper,
     });
 
     await waitFor(() =>
-      expect(result.current.rows[0]?.email).toBe("ada@example.test"),
+      expect(result.current.tableError).toBeInstanceOf(Error),
     );
-    refreshed = true;
+    expect(result.current.rows).toEqual([]);
+  });
+
+  it("does not retain contact fields after a protected refresh", async () => {
+    let email: string | null = "ada@example.test";
+    vi.stubGlobal("fetch", async () =>
+      Response.json({
+        rows: [{ ...record, email }],
+        limit: 50,
+        hasMore: false,
+        nextCursor: null,
+      }),
+    );
+
+    const { result } = renderHook(() => useCrmParties(partyQuery), {
+      wrapper: Wrapper,
+    });
+
+    await waitFor(() => expect(result.current.rows[0]?.email).toBe(email));
+    email = null;
     await act(() => result.current.onRefresh());
-    await waitFor(() => expect(result.current.rows).toStrictEqual([partial]));
-    expect(result.current.hasIncompleteRows).toBe(true);
+    await waitFor(() => expect(result.current.rows).toStrictEqual([record]));
   });
 
   it("rejects invalid note visibility on a later page and keeps the first page intact", async () => {

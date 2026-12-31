@@ -26,6 +26,7 @@ import {
   ContributionStatusBadge,
   RecordedOutsideAsymBadge,
 } from "../contributions/contribution-status";
+import { ASKED_TO_BE_ANONYMOUS } from "../contributions/hub-model";
 
 import type { OperationDefinition } from "@asym/api/admin/contribution-operations/catalog";
 import type {
@@ -46,6 +47,7 @@ const RECEIPT_TONES = new Map<string, StatusTone>([
   ["sent", "ok"],
   ["pending", "warning"],
   ["not_sent", "warning"],
+  ["unavailable", "warning"],
   ["failed", "destructive-subtle"],
 ]);
 
@@ -138,12 +140,17 @@ function GiftStatusLine({ id, gift }: { id: string; gift: CrmGiftHistoryRow }) {
   );
 }
 
-function hasPaymentState({ shared, recordedOutsideAsym }: CrmGiftHistoryRow) {
+function hasPaymentState({
+  shared,
+  recordedOutsideAsym,
+  isAnonymous,
+}: CrmGiftHistoryRow) {
   return (
     sharedGiftStatus(shared) !== "completed" ||
     shared.refundState === "partial_refund" ||
     shared.correctionState !== "none" ||
     Boolean(shared.dispute) ||
+    isAnonymous === true ||
     recordedOutsideAsym === true
   );
 }
@@ -174,6 +181,9 @@ function GiftPaymentState({
   return (
     <span id={id} className="flex flex-wrap items-center gap-1">
       {payment}
+      {gift.isAnonymous ? (
+        <Badge variant="outline">{ASKED_TO_BE_ANONYMOUS}</Badge>
+      ) : null}
       {partlyRefunded ? (
         <Badge variant="outline">
           {SHARED_REFUND_STATE_LABELS.partial_refund}

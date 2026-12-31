@@ -1,11 +1,8 @@
 import { describe, expect, it } from "vitest";
 
 import { crmInitials } from "../../../../../apps/admin/app/(app)/crm/crm-display";
-import { writeCrmUrlState } from "../../../../../apps/admin/app/(app)/crm/crm-url-state";
-import { getCrmSearchValue } from "../../../../../apps/admin/app/(app)/crm/records-grid";
 import {
   crmRelationshipAuthority,
-  crmRelationshipColumnTiers,
   crmRelationshipSecondaryLabel,
 } from "../../../../../apps/admin/app/(app)/crm/relationships/columns";
 import {
@@ -56,38 +53,6 @@ describe("crm lint repair preservation", () => {
     expect(crmInitials("Grace Brewster Murray Hopper")).toBe("GH");
   });
 
-  it("preserves key absence in crmRelationshipColumnTiers without emitting undefined keys", () => {
-    const both = crmRelationshipColumnTiers([
-      relationshipRow({
-        primaryContactName: "Jordan",
-        commitmentAmountCents: 5000,
-      }),
-    ]);
-
-    const contactOnly = crmRelationshipColumnTiers([
-      relationshipRow({ primaryContactName: "Jordan" }),
-    ]);
-
-    const commitmentOnly = crmRelationshipColumnTiers([
-      relationshipRow({ commitmentAmountCents: 0 }),
-    ]);
-
-    const neither = crmRelationshipColumnTiers([relationshipRow()]);
-
-    expect(Object.hasOwn(both[0] ?? {}, "primaryContactName")).toBe(false);
-    expect(Object.hasOwn(both[0] ?? {}, "commitmentAmountCents")).toBe(false);
-    expect(Object.hasOwn(contactOnly[0] ?? {}, "primaryContactName")).toBe(
-      false,
-    );
-    expect(contactOnly[0]?.commitmentAmountCents).toBe(false);
-    expect(commitmentOnly[0]?.primaryContactName).toBe(false);
-    expect(
-      Object.hasOwn(commitmentOnly[0] ?? {}, "commitmentAmountCents"),
-    ).toBe(false);
-    expect(neither[0]?.primaryContactName).toBe(false);
-    expect(neither[0]?.commitmentAmountCents).toBe(false);
-  });
-
   it("maps every relationship authorityScope including crm_relationship", () => {
     expect(
       crmRelationshipAuthority(
@@ -120,23 +85,7 @@ describe("crm lint repair preservation", () => {
     ).toBe("Lead Pastor");
   });
 
-  it("preserves CRM URL search and grid layout width resolution", () => {
-    expect(
-      getCrmSearchValue([{ id: "displayName", value: ["not-a-string"] }]),
-    ).toBe("");
-    expect(getCrmSearchValue([{ id: "displayName", value: "grace" }])).toBe(
-      "grace",
-    );
-
-    const params = writeCrmUrlState(new URLSearchParams("donor=123"), {
-      columnFilters: [{ id: "displayName", value: "  hopper  " }],
-      sorting: [],
-      view: "table",
-    });
-
-    expect(params.get("donor")).toBe("123");
-    expect(params.get("q")).toBe("hopper");
-
+  it("preserves grid layout width resolution", () => {
     const layout = resolveCrmGridLayout({
       width: null,
       columns: [

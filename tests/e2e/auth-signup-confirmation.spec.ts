@@ -179,7 +179,9 @@ test("a new address registers only after arriving from the organization's websit
     expect(await passwordSignInStatus(activeEnv, email, password)).toBe(400);
 
     const sent = await mail.link(email);
-    expect(sent.subject).toBe("Finish creating your account");
+    expect(sent.subject).toBe(
+      `Finish creating your account with ${CORE_SENDER_NAME}`,
+    );
     expect(new URL(sent.link).origin).toBe(origin);
 
     const press = await pressing.newPage();
@@ -339,10 +341,14 @@ test("a signed-in donor changes the sign-in e-mail on Core's donor name: the set
     );
 
     const toCurrent = await mail.link(email);
-    expect(toCurrent.subject).toBe("Confirm the change of your sign-in e-mail");
+    expect(toCurrent.subject).toBe(
+      `Confirm the change of your sign-in e-mail for ${CORE_SENDER_NAME}`,
+    );
     expectLinkOnOrigin(toCurrent, origin);
     const toNew = await mail.link(newEmail);
-    expect(toNew.subject).toBe("Confirm your new sign-in e-mail");
+    expect(toNew.subject).toBe(
+      `Confirm your new sign-in e-mail for ${CORE_SENDER_NAME}`,
+    );
     expectLinkOnOrigin(toNew, origin);
     expect(mailTo(email).map((one) => one.body.to)).toEqual([[email]]);
     expect(mailTo(newEmail).map((one) => one.body.to)).toEqual([[newEmail]]);
@@ -398,7 +404,9 @@ test("a signed-in donor changes the sign-in e-mail on Core's donor name: the set
     expect(notice.authorization).toBe(`Bearer ${mail.senderKey}`);
     expect(notice.body.from).toBe(`${CORE_SENDER_NAME} <${CORE_SENDER}>`);
     expect(notice.body.to).toEqual([email]);
-    expect(notice.body.subject).toBe("Your sign-in e-mail was changed");
+    expect(notice.body.subject).toBe(
+      `Your sign-in e-mail for ${CORE_SENDER_NAME} was changed`,
+    );
     expect(notice.body.text).not.toMatch(/https?:\/\//);
     expect(notice.body.html).not.toContain("href=");
     expect(mailTo(newEmail)).toHaveLength(1);

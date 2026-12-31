@@ -373,6 +373,22 @@ const PUBLIC_EDGES = new Map([
     },
   ],
   [
+    "@asym/auth/donor-account-zone",
+    {
+      follow: true,
+      reason: "Keep account addresses separate from published website hosts.",
+      callers: { [chrome]: ["donorAccountAddress"] },
+    },
+  ],
+  [
+    "@asym/auth/donor-account-name",
+    {
+      follow: true,
+      reason: "Match an account host to its organization by anonymous lookup.",
+      callers: { "apps/donor/lib/address-name.ts": ["lookUpDonorAccountName"] },
+    },
+  ],
+  [
     "@asym/auth/release-admission",
     {
       follow: true,
@@ -383,6 +399,9 @@ const PUBLIC_EDGES = new Map([
         [links]: ["isPublicReleaseAdmissionOn"],
         [guest]: ["withinPublicReadDeadline"],
         "packages/api/src/donate/guest/giving-accepted.ts": [
+          "withinPublicReadDeadline",
+        ],
+        "packages/api/src/cms/public/old-address.ts": [
           "withinPublicReadDeadline",
         ],
         "packages/api/src/cms/public/site.ts": ["withinPublicReadDeadline"],
@@ -423,6 +442,7 @@ const PUBLIC_EDGES = new Map([
         [page]: [...commonFields, "RELEASE_ID_HEADER"],
         [chrome]: [
           ...commonFields,
+          "ACCOUNT_TENANT_HEADER",
           "PATHNAME_HEADER",
           "SITE_CHROME_STAMP_HEADER",
         ],

@@ -287,7 +287,9 @@ describe("contribution operations permissions", () => {
 
     expect(financeStaff).toContain("contributions.apply_corrections");
     expect(financeStaff).toContain("contributions.manage_receipts");
-    expect(financeStaff).not.toContain("contributions.approve_corrections");
+    expect(financeStaff).toContain("contributions.approve_corrections");
+    expect(financeStaff).toContain("contributions.run_refunds");
+    expect(financeStaff).not.toContain("contributions.use_provider_actions");
     expect(financeStaff).not.toContain("contributions.retry_crm_post");
 
     // AL-2675: the tenant administrator holds the contribution-settings set

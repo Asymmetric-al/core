@@ -30,6 +30,8 @@ declare const Bun: {
   }) => Promise<BunBuildResult>;
 };
 
+const root = process.cwd();
+
 const FIXTURE_MODULES = new Map<string, string>([
   [
     "image",
@@ -37,7 +39,7 @@ const FIXTURE_MODULES = new Map<string, string>([
   ],
   [
     "keys",
-    'export const ADMIN_CRM_RECORD_DETAIL_QUERY_KEY=["admin","crm","records","detail"], ADMIN_CRM_RECORDS_QUERY_KEY=["admin","crm","records"], MISSION_CONTROL_NEEDS_ATTENTION_QUERY_KEY=["admin","mission-control","needs-attention"];export function useOrganizationFundsSummary(){return{data:undefined}}',
+    `export const ADMIN_CRM_RECORD_DETAIL_QUERY_KEY=["admin","crm","records","detail"], ADMIN_CRM_RECORDS_QUERY_KEY=["admin","crm","records"], MISSION_CONTROL_NEEDS_ATTENTION_QUERY_KEY=["admin","mission-control","needs-attention"];export function useOrganizationFundsSummary(){return{data:undefined}}export { useDebouncedValue } from "${root}/packages/database/hooks/use-debounced-value.ts";`,
   ],
   [
     "env",
@@ -52,7 +54,6 @@ const FIXTURE_MODULES = new Map<string, string>([
 const FALLBACK_LINK_MODULE =
   'import React from "react";export default function Link({href,prefetch,replace,scroll,as,children,...props}) {return <a {...props} href={typeof href==="string"?href:href.pathname}>{children}</a>;}';
 
-const root = process.cwd();
 const databaseRequire = createRequire(`${root}/packages/database/package.json`);
 const outdir = process.argv[2];
 

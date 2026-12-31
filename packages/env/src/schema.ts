@@ -131,6 +131,8 @@ const skipValidation =
   process.env.SKIP_ENV_VALIDATION === "1" ||
   process.env.SKIP_ENV_VALIDATION === "true";
 
+const supabaseServiceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+
 export const env = createEnv({
   server: {
     NODE_ENV: nodeEnvSchema,
@@ -176,7 +178,9 @@ export const env = createEnv({
     RECEIPT_FILE_RENDERING_ENABLED: optionalBoolean,
     SETTLEMENT_EVIDENCE_ENABLED: optionalBoolean,
     AGENT_CONNECTIONS_ENABLED: optionalBoolean,
+    AGENT_CONNECTIONS_ISSUER: z.string().optional(),
     UNSCANNED_FILE_UPLOADS_ENABLED: optionalBoolean,
+    CRM_DUPLICATE_SCAN_ENABLED: optionalBoolean,
     // Required in protected deployments: a keyless deploy would store and
     // ACK provider events whose workflow dispatch can never succeed.
     INNGEST_EVENT_KEY: requireInProtectedDeployments("INNGEST_EVENT_KEY"),
@@ -278,6 +282,13 @@ export const env = createEnv({
     ),
     /** Server-only donor origin for CMS preview links (fallback after `NEXT_PUBLIC_DONOR_URL`). */
     DONOR_APP_URL: z.url().optional(),
+    DONOR_ACCOUNT_ZONE: z
+      .string()
+      .regex(
+        /^[a-z0-9-]+(?:\.[a-z0-9-]+)+(?::[0-9]{1,5})?$/,
+        "DONOR_ACCOUNT_ZONE must be one bare lower-case host, such as donor.asymmetric.al or account.localhost:3000.",
+      )
+      .optional(),
     APP_VERSION: z.string().optional(),
     GIT_REF: z.string().optional(),
     GIT_SHA: z.string().optional(),
@@ -377,7 +388,7 @@ export const env = createEnv({
     NEXT_PUBLIC_VERCEL_ENV: publicVercelClientSignals.NEXT_PUBLIC_VERCEL_ENV,
     NEXT_PUBLIC_VERCEL_TARGET_ENV:
       publicVercelClientSignals.NEXT_PUBLIC_VERCEL_TARGET_ENV,
-    SUPABASE_SERVICE_ROLE_KEY: process.env.SUPABASE_SERVICE_ROLE_KEY,
+    SUPABASE_SERVICE_ROLE_KEY: supabaseServiceKey,
     DEMO_ADMIN_EMAIL: process.env.DEMO_ADMIN_EMAIL,
     DEMO_MISSIONARY_EMAIL: process.env.DEMO_MISSIONARY_EMAIL,
     DEMO_DONOR_EMAIL: process.env.DEMO_DONOR_EMAIL,
@@ -397,7 +408,9 @@ export const env = createEnv({
     RECEIPT_FILE_RENDERING_ENABLED: process.env.RECEIPT_FILE_RENDERING_ENABLED,
     SETTLEMENT_EVIDENCE_ENABLED: process.env.SETTLEMENT_EVIDENCE_ENABLED,
     AGENT_CONNECTIONS_ENABLED: process.env.AGENT_CONNECTIONS_ENABLED,
+    AGENT_CONNECTIONS_ISSUER: process.env.AGENT_CONNECTIONS_ISSUER,
     UNSCANNED_FILE_UPLOADS_ENABLED: process.env.UNSCANNED_FILE_UPLOADS_ENABLED,
+    CRM_DUPLICATE_SCAN_ENABLED: process.env.CRM_DUPLICATE_SCAN_ENABLED,
     DOCRAPTOR_API_KEY: process.env.DOCRAPTOR_API_KEY,
     PDF_STUDIO_NATIVE_BUILDER_ENABLED:
       process.env.PDF_STUDIO_NATIVE_BUILDER_ENABLED,
@@ -456,6 +469,7 @@ export const env = createEnv({
     PAYLOAD_DATABASE_SSL_CA: process.env.PAYLOAD_DATABASE_SSL_CA,
     PAYLOAD_DATABASE_POOL_MAX: process.env.PAYLOAD_DATABASE_POOL_MAX,
     DONOR_APP_URL: process.env.DONOR_APP_URL,
+    DONOR_ACCOUNT_ZONE: process.env.DONOR_ACCOUNT_ZONE,
     APP_VERSION: process.env.APP_VERSION,
     GIT_REF: process.env.GIT_REF,
     GIT_SHA: process.env.GIT_SHA,
@@ -565,6 +579,7 @@ export const clientEnv: Pick<typeof env, ClientEnvKey> = env;
 export const serverEnv = env;
 
 export const runtimeEnvFlags = {
+  hasSupabaseServiceKey: Boolean(supabaseServiceKey?.trim()),
   NODE_ENV: runtimeContext.NODE_ENV,
   VERCEL_ENV: runtimeContext.VERCEL_ENV,
   VERCEL_TARGET_ENV: runtimeContext.VERCEL_TARGET_ENV,

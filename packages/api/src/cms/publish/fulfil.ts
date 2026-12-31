@@ -149,6 +149,10 @@ export async function fulfilSitePublish(
   );
 
   if (rpcError) {
+    if (rpcError.code === "23505" && rpcError.hint === "address_reserved") {
+      throw new ApiHttpError(409, rpcError.message, undefined, rpcError.hint);
+    }
+
     if (rpcError.code === "40001" && rpcError.hint === "head_cas_conflict") {
       throw new ApiHttpError(
         409,

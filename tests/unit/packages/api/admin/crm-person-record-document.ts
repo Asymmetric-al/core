@@ -140,6 +140,7 @@ const DISPUTE = [
   "donation_id",
   "status",
   "amount_cents",
+  "gift_cents",
   "reserved_cents",
   "currency",
 ];
@@ -196,6 +197,7 @@ function idsNamed(value: Json, names: ReadonlySet<string>): string[] {
 }
 
 type Gift = {
+  anonymous: boolean;
   posted: boolean;
   id: string;
   donation: string | null;
@@ -253,6 +255,7 @@ function giftsOf(tables: Tables, donorId: string, seesGivers: boolean): Gift[] {
     )
     .map((row) => ({
       posted: false,
+      anonymous: row.is_anonymous === true,
       id: row.id,
       donation: row.id,
       day: (row.gift_date ?? row.created_at ?? "").slice(0, 10),
@@ -355,6 +358,7 @@ function postedOnlyGift(tables: Tables, gift: Gift) {
 
   return {
     donation_id: null,
+    is_anonymous: gift.anonymous,
     id: gift.id,
     gift_date: gift.day,
     posted_at: gift.seq,
@@ -477,7 +481,11 @@ export function crmPersonRecordDocument(
     gifts: listed.map((gift) =>
       gift.donation === null
         ? postedOnlyGift(tables, gift)
-        : { donation_id: gift.donation, is_posted: gift.posted },
+        : {
+            donation_id: gift.donation,
+            is_posted: gift.posted,
+            is_anonymous: gift.anonymous,
+          },
     ),
     donations: byId(
       (tables.donations ?? []).filter((row) => donationIds.has(textOf(row.id))),

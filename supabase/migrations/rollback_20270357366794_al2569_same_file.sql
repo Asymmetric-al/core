@@ -154,7 +154,8 @@ BEGIN
          WHERE p.tenant_id = v_import.tenant_id AND p.environment = v_import.environment
            AND p.import_id = v_import.id AND p.revision = v_import.reviewed_plan_revision
            AND p.revision IS DISTINCT FROM v_import.edits_set_aside_revision
-           AND (p.mapping_version = v_import.mapping_version OR p.content::jsonb ->> 'sourceRef' <> v_import.file_id::text)
+           AND (p.mapping_version BETWEEN (SELECT tenant_guard.import_mapping_base(v_import)) AND v_import.mapping_version
+                OR p.content::jsonb ->> 'sourceRef' <> v_import.file_id::text)
            AND (EXISTS (
              SELECT FROM public.imports_migration_plan_edits AS e
               WHERE e.tenant_id = p.tenant_id AND e.environment = p.environment
@@ -245,6 +246,7 @@ DECLARE
   v_held record;
   v_lease public.workflow_chunk_leases%ROWTYPE;
   v_import public.imports_migration_imports%ROWTYPE;
+  v_base integer;
 BEGIN
   PERFORM tenant_guard.enter(p_tenant_id);
 
@@ -256,6 +258,7 @@ BEGIN
 
   v_import := v_held.import;
   v_lease := v_held.lease;
+  v_base := tenant_guard.import_mapping_base(v_import);
 
   IF v_lease.chunk_key <> 1 THEN
     RAISE EXCEPTION 'imports: only the first chunk stores the rows of a plan' USING ERRCODE = '22023';
@@ -278,7 +281,7 @@ BEGIN
       SELECT e.edit_kind FROM private.import_mapped_edits AS e
        WHERE e.tenant_id = v_import.tenant_id AND e.environment = v_import.environment
          AND e.import_id = v_import.id AND e.file_id = v_import.file_id AND e.column_number = 0
-         AND e.mapping_version = v_import.mapping_version
+         AND e.mapping_version BETWEEN v_base AND v_import.mapping_version
          AND e.row_number = (r.item #>> '{content,ordinal}')::integer
        ORDER BY e.revision DESC LIMIT 1
     ) AS last ON true
@@ -548,12 +551,17 @@ BEGIN
 END;
 $function$;
 
-CREATE OR REPLACE FUNCTION tenant_guard.finish_import_plan(p_tenant_id uuid, p_dispatch_request_id uuid, p_fencing_token bigint)
- RETURNS jsonb
- LANGUAGE plpgsql
- SECURITY DEFINER
- SET search_path TO ''
-AS $function$
+CREATE OR REPLACE FUNCTION tenant_guard.finish_import_plan(
+  p_tenant_id uuid,
+  p_dispatch_request_id uuid,
+  p_fencing_token bigint
+)
+RETURNS jsonb
+LANGUAGE plpgsql
+VOLATILE
+SECURITY DEFINER
+SET search_path = ''
+AS $$
 DECLARE
   v_held record;
   v_lease public.workflow_chunk_leases%ROWTYPE;
@@ -596,7 +604,7 @@ BEGIN
   RETURN pg_catalog.jsonb_build_object(
     'outcome', 'finished', 'tenant_id', v_import.tenant_id, 'row_count', v_import.row_count);
 END;
-$function$;
+$$;
 
 RESET ROLE;
 REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
@@ -2226,7 +2234,9 @@ BEGIN
        AND l.environment = v_import.environment
        AND l.import_id = v_import.id
        AND f.item ->> 'key' = l.field_key
-       AND f.item ->> 'kind' = 'source_id');
+       AND f.item ->> 'kind' = 'source_id'
+       AND (l.reason_code = 'confirmer_cannot_edit'
+            OR l.run_revision = tenant_guard.import_run_revision(v_import)));
 
   RETURN pg_catalog.jsonb_build_object(
     'outcome', 'found',
@@ -2527,11 +2537,12 @@ RESET ROLE;
 REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
 
 CREATE OR REPLACE FUNCTION tenant_guard.unfiled_import_rows(p_import public.imports_migration_imports)
- RETURNS SETOF integer
- LANGUAGE sql
- STABLE
- SET search_path TO ''
-AS $function$
+RETURNS SETOF integer
+LANGUAGE sql
+STABLE
+SECURITY INVOKER
+SET search_path = ''
+AS $$
   SELECT s.row_number
     FROM public.imports_migration_staged_rows AS s
     JOIN public.imports_migration_row_outcomes AS o
@@ -2545,7 +2556,7 @@ AS $function$
        SELECT FROM public.imports_migration_row_duplicates AS d
         WHERE d.tenant_id = s.tenant_id AND d.environment = s.environment
           AND d.import_id = s.import_id AND d.row_number = s.row_number);
-$function$;
+$$;
 
 CREATE OR REPLACE FUNCTION tenant_guard.import_still_files_duplicates(p_tenant_id uuid, p_import_id uuid DEFAULT NULL::uuid)
  RETURNS boolean
@@ -2593,12 +2604,17 @@ $function$;
 GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
 SET LOCAL ROLE tenant_guard;
 
-CREATE OR REPLACE FUNCTION tenant_guard.read_import_unfiled_duplicates(p_tenant_id uuid, p_dispatch_request_id uuid, p_fencing_token bigint)
- RETURNS jsonb
- LANGUAGE plpgsql
- SECURITY DEFINER
- SET search_path TO ''
-AS $function$
+CREATE OR REPLACE FUNCTION tenant_guard.read_import_unfiled_duplicates(
+  p_tenant_id uuid,
+  p_dispatch_request_id uuid,
+  p_fencing_token bigint
+)
+RETURNS jsonb
+LANGUAGE plpgsql
+VOLATILE
+SECURITY DEFINER
+SET search_path = ''
+AS $$
 DECLARE
   v_held record;
   v_lease public.workflow_chunk_leases%ROWTYPE;
@@ -2663,14 +2679,20 @@ BEGIN
     'rows', CASE WHEN pg_catalog.jsonb_array_length(v_found) > v_lease.chunk_size
                  THEN v_found - v_lease.chunk_size ELSE v_found END);
 END;
-$function$;
+$$;
 
-CREATE OR REPLACE FUNCTION tenant_guard.record_import_duplicates(p_tenant_id uuid, p_dispatch_request_id uuid, p_fencing_token bigint, p_duplicates jsonb)
- RETURNS jsonb
- LANGUAGE plpgsql
- SECURITY DEFINER
- SET search_path TO ''
-AS $function$
+CREATE OR REPLACE FUNCTION tenant_guard.record_import_duplicates(
+  p_tenant_id uuid,
+  p_dispatch_request_id uuid,
+  p_fencing_token bigint,
+  p_duplicates jsonb
+)
+RETURNS jsonb
+LANGUAGE plpgsql
+VOLATILE
+SECURITY DEFINER
+SET search_path = ''
+AS $$
 DECLARE
   v_held record;
   v_import public.imports_migration_imports%ROWTYPE;
@@ -2723,7 +2745,7 @@ BEGIN
 
   RETURN pg_catalog.jsonb_build_object('outcome', 'recorded', 'tenant_id', v_import.tenant_id);
 END;
-$function$;
+$$;
 
 CREATE OR REPLACE FUNCTION tenant_guard.read_import_duplicates(p_tenant_id uuid, p_membership_id uuid, p_actor_user_id uuid, p_import_id uuid, p_rows jsonb)
  RETURNS jsonb

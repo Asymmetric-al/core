@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   PASSWORD_RECOVERY_WINDOW_SECONDS,
   passwordRecoverySecondsLeft,
+  passwordRecoveryStartedAt,
 } from "../../../packages/auth/password-recovery";
 
 const NOW = 1_800_000_000;
@@ -93,6 +94,38 @@ describe("time left to choose the new password (council round 2, B2)", () => {
         [{ method: "password", timestamp: NOW }],
         NOW,
       ),
+    ).toBeNull();
+  });
+});
+
+describe("the sign-ins that open the window to set a password (AL-2671)", () => {
+  const mailed = [{ method: "otp", timestamp: NOW - 60 }];
+
+  it("leaves a sign-in by mail out unless the caller names it", () => {
+    expect(passwordRecoveryStartedAt(mailed, NOW)).toBeNull();
+    expect(passwordRecoverySecondsLeft(mailed, NOW)).toBeNull();
+    expect(passwordRecoveryStartedAt(mailed, NOW, ["recovery", "otp"])).toBe(
+      NOW - 60,
+    );
+    expect(passwordRecoverySecondsLeft(mailed, NOW, ["recovery", "otp"])).toBe(
+      PASSWORD_RECOVERY_WINDOW_SECONDS - 60,
+    );
+  });
+
+  it.each([
+    ["a password", [{ method: "password", timestamp: NOW - 10 }]],
+    [
+      "a sign-in by mail older than the window",
+      [
+        {
+          method: "otp",
+          timestamp: NOW - PASSWORD_RECOVERY_WINDOW_SECONDS - 1,
+        },
+      ],
+    ],
+  ])("still refuses %s", (_label, amr) => {
+    expect(
+      passwordRecoverySecondsLeft(amr, NOW, ["recovery", "otp"]),
     ).toBeNull();
   });
 });

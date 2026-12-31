@@ -199,7 +199,7 @@ describe.skipIf(!ADMIN_URL)(
         ]);
       }));
 
-    it("the writer is a postgres-owned definer with an empty search path, EXECUTE for tenant_guard and service_role only, reading nothing from auth (red: 42883, no writer)", async () => {
+    it("the writer is a postgres-owned definer with an empty search path, EXECUTE for tenant_guard only (D-18, AL-2261: service_role EXECUTE revoked; all SQL callers run as postgres or tenant_guard), reading nothing from auth (red: 42883, no writer)", async () => {
       const r = await db.query(
         `select p.prosecdef, pg_get_userbyid(p.proowner) owner, p.proconfig, p.prosrc,
                 (select coalesce(string_agg(distinct case when a.grantee = 0 then 'PUBLIC' else a.grantee::regrole::text end, '+' order by case when a.grantee = 0 then 'PUBLIC' else a.grantee::regrole::text end), '-')
@@ -213,7 +213,7 @@ describe.skipIf(!ADMIN_URL)(
       expect(w.prosecdef).toBe(true);
       expect(w.owner).toBe("postgres");
       expect(w.proconfig).toEqual(['search_path=""']);
-      expect(w.grantees).toBe("service_role+tenant_guard");
+      expect(w.grantees).toBe("tenant_guard");
       expect(w.prosrc).not.toMatch(/\bauth\s*\./i);
     });
 

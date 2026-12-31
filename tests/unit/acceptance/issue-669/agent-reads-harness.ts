@@ -14,6 +14,8 @@ import { connect, websiteOf } from "./agent-proof-harness";
 
 export const TAKE = "SELECT public.take_agent_request($1, $2) AS r";
 
+export const CAN = "SELECT public.agent_can_view_accounting($1, $2) AS r";
+
 export const REPORT =
   "SELECT public.agent_read_accounting_report($1, $2, $3, $4) AS r";
 
@@ -26,6 +28,8 @@ const ANNAS_REPORT =
 const ANNAS_GAPS = "SELECT public.read_accounting_report_gaps($1, $2, $3) AS r";
 
 export const ADMITTED = { outcome: "admitted" };
+
+export const ALLOWED = { outcome: "allowed" };
 
 export const refusedFor = (reason: "credential" | "right" | "busy") => ({
   outcome: "agent_refused",

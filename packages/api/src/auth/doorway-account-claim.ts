@@ -20,6 +20,7 @@ import {
   defaultHome,
   endOtherSessions,
   landingKey,
+  signInLink,
   linkOf,
   sharedOriginChanged,
 } from "./doorway-password";
@@ -50,6 +51,24 @@ const refusedClaimView = (): DoorwayView => ({
     "It may have expired, been used already or been replaced by a newer one, or the organization’s record may have changed. Check whether your giving history is on your account. If it isn’t, ask for another link or contact the organization.",
   link: { href: claimPath(), label: "Check your request" },
 });
+
+const connectedView = (surface: string): DoorwayView => ({
+  title: "A record of your giving is already on your account",
+  message:
+    "You don’t need this link any more. If a gift is missing, contact the organization.",
+  link: { href: defaultHome(surface), label: "Go to your giving" },
+});
+
+export async function historyIsConnected(
+  tenantId: string,
+  supabase: Pick<Supabase, "rpc">,
+): Promise<boolean> {
+  const { data, error } = await supabase
+    .rpc("account_claim_status", { p_tenant_id: tenantId })
+    .setHeader(TENANT_HEADER, tenantId);
+
+  return !error && data.some(({ status }) => status === "verified");
+}
 
 export const refusedClaim = (path: string) =>
   doorwayResponse(refusedClaimView(), {
@@ -88,7 +107,7 @@ const signInView = (): DoorwayView => ({
   title: "Sign in to add your giving history",
   message:
     "This link is for the account it was sent to. Sign in with that account in this browser, then open the link in your email again.",
-  link: { href: `${appBasePath()}/login`, label: "Sign in" },
+  link: signInLink(),
 });
 
 const notRecipientView = (
@@ -132,17 +151,17 @@ async function admit({
 const redeemStatusSchema = z.object({ status: z.string() });
 
 export async function redeemAccountClaim(
-  context: DoorwayContext,
+  tenantId: string,
   supabase: Supabase,
   token: string,
 ): Promise<"linked" | "refused" | "unavailable"> {
   try {
     const { data, error } = await supabase
       .rpc("redeem_account_claim", {
-        p_tenant_id: context.tenantId,
+        p_tenant_id: tenantId,
         p_token: token,
       })
-      .setHeader(TENANT_HEADER, context.tenantId);
+      .setHeader(TENANT_HEADER, tenantId);
 
     if (error) {
       return "unavailable";
@@ -223,14 +242,22 @@ async function claim(
     return doorwayUnavailable(claimPath());
   }
 
-  const outcome = await redeemAccountClaim(context, person.supabase, token);
+  const outcome = await redeemAccountClaim(
+    context.tenantId,
+    person.supabase,
+    token,
+  );
 
   if (outcome === "unavailable") {
     return doorwayUnavailable(claimPath());
   }
 
   if (outcome === "refused") {
-    return refusedClaim(context.path);
+    return (await historyIsConnected(context.tenantId, person.supabase))
+      ? doorwayResponse(connectedView(context.surface), {
+          cookies: [clearLanding(context.path)],
+        })
+      : refusedClaim(context.path);
   }
 
   await spendLanding(context, route.recipientUserId);
@@ -263,9 +290,13 @@ export const accountClaimProducer: DoorwayProducer = {
       return unavailableView(claimPath());
     }
 
-    return person?.id === route.recipientUserId
-      ? claimView(context, error)
-      : notRecipientView(person, context);
+    if (person?.id !== route.recipientUserId) {
+      return notRecipientView(person, context);
+    }
+
+    return (await historyIsConnected(context.tenantId, person.supabase))
+      ? connectedView(context.surface)
+      : claimView(context, error);
   },
   async act(context, form) {
     const route = await routeOf(context);

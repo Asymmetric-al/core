@@ -64,7 +64,7 @@ describe("donor shell contract: public static shell + dashboard gate ordering", 
   });
 
   it("ships a neutral donor icon with no text element", () => {
-    const icon = readRaw("apps/donor/app/icon.svg");
+    const icon = readRaw("apps/donor/public/icon.svg");
     expect(icon).not.toMatch(/<text\b/i);
   });
 
@@ -158,6 +158,44 @@ describe("donor shell contract: public static shell + dashboard gate ordering", 
     }
   });
 
+  it("lets host metadata wait for a request without blocking the page shell", () => {
+    const source = read("apps/donor/app/request-host-metadata.tsx");
+
+    expect(source).toMatch(/await connection\(\)/);
+    expect(source).toMatch(
+      /<Suspense fallback=\{null\}>\s*<RequestHostMetadataMarker \/>\s*<\/Suspense>/,
+    );
+  });
+
+  it.each([
+    "(dashboard)/donor-dashboard/portal-page.tsx",
+    "(auth)/forgot-password/page.tsx",
+    "no-access/page.tsx",
+  ])("streams the request for host-specific metadata in %s", (route) => {
+    const source = read(`apps/donor/app/${route}`);
+
+    expect(source).toContain("<RequestHostMetadata />");
+  });
+
+  it("puts every dashboard page inside the server check for a linked donor", () => {
+    const root = "apps/donor/app/(dashboard)/donor-dashboard";
+
+    const pages = readdirSync(
+      fileURLToPath(new URL(`../../../../${root}`, import.meta.url)),
+      { recursive: true, encoding: "utf-8" },
+    ).filter((path) => /(?:^|[\\/])page\.[jt]sx?$/.test(path));
+
+    expect(pages).toContain("page.tsx");
+
+    for (const path of pages) {
+      const source = read(`${root}/${path.replaceAll("\\", "/")}`);
+      expect(source, path).toMatch(
+        /import \{ PortalPage \} from ".*\/portal-page";/,
+      );
+      expect(source, path).toMatch(/return \(\s*<PortalPage fallback=\{/);
+    }
+  });
+
   it("keeps the dashboard group's Suspense boundary in place", () => {
     const source = read("apps/donor/app/(dashboard)/layout.tsx");
 
@@ -166,6 +204,28 @@ describe("donor shell contract: public static shell + dashboard gate ordering", 
     // a loading.tsx cannot wrap its own segment's layout.
     expect(source).toMatch(/<Suspense/);
     expect(source).toMatch(/DashboardShellSkeleton/);
+  });
+
+  it("leaves the sign-in notice for the destination when the dashboard redirects", () => {
+    expect(read("apps/donor/app/(dashboard)/layout.tsx")).not.toContain(
+      "SignedInNotice",
+    );
+  });
+
+  it.each([
+    "no-access/page.tsx",
+    "auth/monthly-gifts/page.tsx",
+    "auth/claim/page.tsx",
+  ])("keeps the sign-in notice at the private arrival %s", (file) => {
+    expect(read(`apps/donor/app/${file}`)).toContain("<SignedInNotice");
+  });
+
+  it("keeps the notice off public websites, including their checkout", () => {
+    expect(read("apps/donor/app/layout.tsx")).not.toContain("SignedInNotice");
+
+    const page = read("apps/donor/app/(public)/(solid)/checkout/page.tsx");
+    expect(page).toContain("<CheckoutSignInNotice />");
+    expect(page).toMatch(/coreName\s*\?\s*<SignedInNotice/);
   });
 
   it("keeps the donor dashboard role gate in the layout", () => {
@@ -177,8 +237,14 @@ describe("donor shell contract: public static shell + dashboard gate ordering", 
     // pages inside the portal's document scope; the footer stays in the static
     // shell. That is only safe while the edge below is the primary gate — the
     // two assertions have to move together.
-    expect(source).toMatch(/hasAnyContextRole/);
-    expect(source).toMatch(/redirect\("\/no-access"\)/);
+    expect(source).toMatch(/await readPortalAdmission\(\)/);
+
+    const admission = read(
+      "apps/donor/app/(dashboard)/donor-dashboard/portal-page.tsx",
+    );
+
+    expect(admission).toMatch(/hasAnyContextRole/);
+    expect(admission).toMatch(/redirect\("\/no-access"\)/);
   });
 
   it("gives every live Navbar consumer a real main skip target", () => {

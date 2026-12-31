@@ -28,6 +28,7 @@ import { markWebStudioRefusal } from "./auth/web-studio-refusal";
 import { readPagePublication } from "./page-publication";
 import { readPayloadJsonBody } from "./payload-request-json";
 import { actorFind, requireEditingActor } from "./ports/actor-port";
+import { firstFormSection, FORM_PUBLICATION_REFUSAL } from "./form-placement";
 import { readPublishDocuments } from "./ports/service-port";
 import {
   computePublishDigest,
@@ -49,7 +50,7 @@ import {
   readPublishHosts,
 } from "./tenancy/core-session";
 
-import type { JsonBodyValue } from "../../lib/value-guards";
+import type { JsonBodyObject, JsonBodyValue } from "../../lib/value-guards";
 import type {
   ReferenceSourceMap,
   SerializedNavigationPublish,
@@ -582,6 +583,10 @@ function publishHandler({
       return await draftRefusal(mapReadRefusal(initialRead.reason));
     }
 
+    if (firstFormSection(initialRead.pageVersion?.version) !== undefined) {
+      return json({ error: FORM_PUBLICATION_REFUSAL }, 400);
+    }
+
     const chosenPage = page
       ? {
           ...page,
@@ -803,6 +808,10 @@ function publishHandler({
           return publishConflict(error.code);
         }
 
+        if (error.code === "address_reserved") {
+          return json({ code: error.code, error: error.message }, 409);
+        }
+
         if (confirmation && error.code === "intent_already_fulfilled") {
           return (
             (await previousReceipt(session, confirmation)) ?? unconfirmed()
@@ -868,7 +877,7 @@ function withdrawHandler(open: typeof openCoreSession): Endpoint["handler"] {
 }
 
 type DraftLinkChecks = {
-  missingPagePaths: (string | null)[] | null;
+  missingPagePaths?: (string | null)[] | null;
   hiddenPagePaths?: string[];
   linksToEmptyGivingList?: boolean | null;
 };
@@ -934,6 +943,11 @@ async function checkDraftLinks(
     }
 
     const isPage = input.docKind === "page";
+
+    if (isPage && firstFormSection(saved) !== undefined) {
+      return {};
+    }
+
     const pagePath = isPage ? normalizeSitePagePath(saved.slug) : "/";
     const sitePagePaths = new Map(livePages);
 
@@ -1022,6 +1036,37 @@ async function checkDraftLinks(
   }
 }
 
+function addressChange(
+  livePath: string | null,
+  saved: JsonBodyObject | undefined,
+) {
+  const unchanged = { addressChanging: false, oldLinksCanFollow: false };
+
+  if (!livePath || !saved) {
+    return unchanged;
+  }
+
+  try {
+    const next = normalizeSitePagePath(saved.slug);
+
+    if (next === livePath) {
+      return unchanged;
+    }
+
+    const family = saved.family ?? "standard";
+
+    return {
+      addressChanging: true,
+      oldLinksCanFollow:
+        (family === "standard" || family === "article") &&
+        livePath !== "/" &&
+        next !== "/",
+    };
+  } catch {
+    return unchanged;
+  }
+}
+
 function headsHandler({
   open,
   find,
@@ -1093,7 +1138,9 @@ function headsHandler({
                 ? {
                     id: newest.id.toLowerCase(),
                     updatedAt: pageVersionSave.parse(newest),
-                    version: newest.version,
+                    version: isJsonBodyRecord(newest.version)
+                      ? newest.version
+                      : undefined,
                   }
                 : null;
             })
@@ -1148,6 +1195,12 @@ function headsHandler({
       canPublish,
       ...(canPublish
         ? {
+            ...addressChange(
+              headRead.value.head?.status === "live"
+                ? headRead.value.head.path
+                : null,
+              latestPageVersion?.version,
+            ),
             confirmationScope: createHash("sha256")
               .update(
                 [actor.tenantId, actor.userId, actor.assignmentId].join(":"),
@@ -1156,6 +1209,7 @@ function headsHandler({
           }
         : undefined),
       orgDefaultReach: headRead.value.orgDefaultReach,
+      formSection: firstFormSection(latestPageVersion?.version),
       latestVersionId: latestPageVersion?.id ?? null,
       latestVersionUpdatedAt: latestPageVersion?.updatedAt ?? null,
       ...linkChecks,

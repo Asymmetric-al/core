@@ -17,6 +17,7 @@ import {
   QueryClient,
   QueryClientProvider,
 } from "../../../../packages/database/node_modules/@tanstack/react-query/build/modern/index.js";
+import { DonorPortalBrand } from "../../../../apps/donor/features/donor/components/donor-portal-brand";
 import { DonorPortalHeader } from "../../../../apps/donor/features/donor/components/donor-portal-header";
 
 const navigation = { pathname: "/donor-dashboard/settings" };
@@ -59,7 +60,7 @@ function renderHeader(displayName?: string) {
     <AppRouterContext value={adaptForAppRouterInstance(pagesRouter)}>
       <PathnameContext value={navigation.pathname}>
         <QueryClientProvider client={client}>
-          <DonorPortalHeader />
+          <DonorPortalHeader brand={<DonorPortalBrand organization={null} />} />
         </QueryClientProvider>
       </PathnameContext>
     </AppRouterContext>,
@@ -213,4 +214,13 @@ test("FR-95: the brand link's name contains its letter mark and the brand, and s
 
   expect(brand.getAttribute("href")).toBe("/donor-dashboard");
   expect(brand.textContent).toBe("GH GiveHope");
+});
+
+test("shows the organization's initials and name on its own donor address", () => {
+  render(<DonorPortalBrand organization="Bethel Mission" />);
+
+  expect(
+    screen.getByRole("link", { name: "BM Bethel Mission donor portal" })
+      .textContent,
+  ).toBe("BM Bethel Mission");
 });

@@ -6,10 +6,10 @@ import { z } from "zod";
 import type { Answer, RequestRow } from "../issue-2547/harness";
 import type { Arguments } from "../issue-2552/harness";
 import { omittedIdentifiers } from "../issue-2560/memory-rights";
-import type { LeftOutField } from "../issue-2560/memory-rights";
+import type { EarlierLoss, LeftOutField } from "../issue-2560/memory-rights";
 import { linkRows, peers } from "./memory-addresses";
 import type { Link } from "./memory-addresses";
-import { optionChoices } from "./memory-values";
+import { optionChoices, stillFits } from "./memory-values";
 import type { MemoryHold, MemoryReview } from "./memory-reviews";
 
 const text = z.string();
@@ -912,7 +912,10 @@ export interface RowsInDoubt {
 }
 
 export function rowsOf(
-  reviewed: Reviewed & { readonly leftOut: ReadonlyMap<string, LeftOutField> },
+  reviewed: Reviewed & {
+    readonly leftOut: ReadonlyMap<string, LeftOutField>;
+    readonly earlierLosses: readonly EarlierLoss[];
+  },
   args: Arguments,
   viewer: string,
   doubt: RowsInDoubt | null = null,
@@ -978,10 +981,13 @@ export function rowsOf(
     confirmed: row.confirmed_at !== null,
     revision: row.revision,
     brought_in_count: row.reviewed_count - row.review_left_out_count,
-    omitted_identifiers:
-      plan && reviewed.leftOut.size > 0
-        ? omittedIdentifiers(plan.content, reviewed.leftOut)
-        : {},
+    omitted_identifiers: plan
+      ? omittedIdentifiers(
+          plan.content,
+          reviewed.leftOut,
+          reviewed.earlierLosses,
+        )
+      : {},
     rows: wanted.map((staged) => {
       const last = lastDecision(
         reviewed,
@@ -1368,13 +1374,14 @@ export const hasCorrections = (plan: Plan) =>
       (content.correction?.applied?.length ?? 0) > 0,
   );
 
-function sourceOf({ row, mappings, plans }: Reviewed): Json {
+function sourceOf(reviewed: Reviewed): Json {
+  const { row, mappings, plans } = reviewed;
   const previous = plans.get(row.reviewed_plan_revision ?? 0);
 
   const usePrevious =
     previous &&
     row.edits_set_aside_revision !== row.reviewed_plan_revision &&
-    (previous.mapping === row.mapping_version ||
+    (stillFits(reviewed, previous.mapping) ||
       madeFrom(previous.content).file_id !== row.file_id) &&
     hasCorrections(previous);
 
@@ -1385,7 +1392,7 @@ function sourceOf({ row, mappings, plans }: Reviewed): Json {
     file_id: row.file_id,
     file_type: row.file_type,
     decisions_from: row.reviewed_plan_revision,
-    option_choices: optionChoices(mappings[(row.mapping_version ?? 0) - 1]),
+    option_choices: optionChoices(reviewed),
     mapping: mappings[(row.mapping_version ?? 0) - 1] ?? null,
     column_modes: row.column_modes,
     column_clears: row.column_clears,

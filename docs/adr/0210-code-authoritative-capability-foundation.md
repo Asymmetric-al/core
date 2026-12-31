@@ -97,9 +97,10 @@ evidence. Publication of this record does not complete those qualification tasks
   separate roles. The tenant administrator keeps both.
 - `contributions.use_provider_actions` is not named by that ruling and stays
   with the tenant administrator.
-- This records accepted intent, not implementation. The code bundles still give
-  the finance sub-role preparation only; the change is tracked in
-  [AL-2983](https://github.com/Asymmetric-al/core/issues/2983).
+- [AL-2983](https://github.com/Asymmetric-al/core/issues/2983) implements
+  these defaults in the `staff_finance` bundle and its SQL counterpart,
+  `authz.assignment_capabilities`. The organization's approval policy still
+  determines when a second person must decide.
 
 ### 2026-12-23: The seven Data Tools keys (AL-2548)
 
@@ -116,6 +117,18 @@ evidence. Publication of this record does not complete those qualification tasks
   grant for that Support Assignment; neither gives the other.
 - `field_accounts.manage_people` (the finance sub-role) records who takes part
   and gives or withdraws that access.
+
+### 2026-12-26: Setting up expenses (AL-1184)
+
+- `expenses.manage_program` (the finance sub-role) opens a Legal Entity's
+  optional Expense Program and is needed for every change to it.
+- `expenses.activate_program`, `expenses.assign_reviewer` and
+  `expenses.cancel_program` (the finance sub-role) are authorized separately,
+  as the Phase 21 decision log asks: turning the program on or replacing its
+  setup, choosing its reviewer, and turning it off or dropping a start that is
+  still to come. One command saves the setup and checks each right it needs.
+- `expenses.review` (the finance sub-role) makes a person eligible as the
+  reviewer. It opens nothing by itself, because no decision exists yet.
 
 ## Related contracts
 

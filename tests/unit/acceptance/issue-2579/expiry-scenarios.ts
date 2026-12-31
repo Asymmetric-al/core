@@ -61,7 +61,10 @@ export async function finishedWithHeld(
   return s;
 }
 
-export async function stoppedWithHeld(world: World) {
+export async function stoppedWithHeld(
+  world: World,
+  confirmed: (s: Stage) => void = nothing,
+) {
   const kinds: KindName[] = Array.from({ length: 102 }, () => "Fresh");
   kinds.push("Held");
 
@@ -69,6 +72,7 @@ export async function stoppedWithHeld(world: World) {
     knownPeople(prepared);
   });
 
+  confirmed(s);
   await s.start();
   await s.run(nextEvent(s));
   nextEvent(s);

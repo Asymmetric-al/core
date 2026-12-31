@@ -271,7 +271,9 @@ async function fetchCrmRelationships({
 
 const NO_RELATIONSHIPS: CrmRelationshipRow[] = [];
 
-export function useAdminCrmRelationshipsGrid() {
+export function useAdminCrmRelationshipsGrid(
+  fixedDomain?: CrmRelationshipDomain,
+) {
   const [search, setSearch] = React.useState("");
   const [domains, setDomains] = React.useState<CrmRelationshipDomain[]>([]);
 
@@ -285,7 +287,10 @@ export function useAdminCrmRelationshipsGrid() {
   // Toggling appends/removes domains, so the raw array's order depends on the
   // toggle sequence. Normalize the key to a sorted serialization so equivalent
   // selections (e.g. people+churches vs churches+people) share one cache entry.
-  const selectedDomains = React.useMemo(() => [...domains].sort(), [domains]);
+  const selectedDomains = React.useMemo(
+    () => (fixedDomain ? [fixedDomain] : [...domains].sort()),
+    [domains, fixedDomain],
+  );
 
   const queryKey = [
     ...CRM_RELATIONSHIPS_QUERY_KEY,
@@ -341,10 +346,11 @@ export function useAdminCrmRelationshipsGrid() {
 
     const complete = relationshipsSchema.safeParse(relationships);
 
-    return complete.success
+    return complete.success &&
+      (!fixedDomain || complete.data.every((row) => row.domain === fixedDomain))
       ? { relationships: complete.data, hasIncompleteRows: false as const }
       : { relationships, hasIncompleteRows: true as const };
-  }, [relationshipsQuery.data]);
+  }, [relationshipsQuery.data, fixedDomain]);
 
   const failure = readLoadFailure(relationshipsQuery.error, {
     hasRows: grid.relationships.length > 0,

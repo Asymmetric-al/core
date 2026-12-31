@@ -34,13 +34,13 @@ export function ColumnClear({
   id,
   label,
   clear: { isOn, may, note, values, words },
-  isSending,
+  waits,
   onPress,
 }: {
   id: string;
   label: string;
   clear: Clear;
-  isSending: boolean;
+  waits: boolean;
   onPress: ((press: ClearPress) => void) | undefined;
 }) {
   const describedBy =
@@ -57,12 +57,12 @@ export function ColumnClear({
     className: FULL_WIDTH,
     "aria-labelledby": `${id}-clear-${action} ${id}-name ${id}-field`,
     "aria-describedby": describedBy,
-    "aria-disabled": isSending ? true : undefined,
+    "aria-disabled": waits ? true : undefined,
     "data-clear": action,
   });
 
   const press = (asked: ClearPress) => {
-    if (!isSending) {
+    if (!waits) {
       onPress?.(asked);
     }
   };

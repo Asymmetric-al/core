@@ -1,0 +1,13 @@
+{
+  "extends": "@asym/typescript-config/library.json",
+  "compilerOptions": {
+    "lib": ["ES2024"],
+    "types": ["node"],
+    "composite": false,
+    "isolatedDeclarations": false,
+    "outDir": "dist",
+    "rootDir": "."
+  },
+  "include": ["./src/**/*.ts", "./src/**/*.json", "./package.json"],
+  "exclude": ["node_modules", "dist"]
+}

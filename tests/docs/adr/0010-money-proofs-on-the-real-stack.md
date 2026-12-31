@@ -25,7 +25,7 @@ table.
    `tests/unit/acceptance/issue-2681/wp8c2-direct-refund-guards.realstack.acceptance.test.ts`
    calls `public.request_gift_refund` and `public.apply_posted_gift_item`
    (`refund`) as the signed-in API role with real staff assignments, never as
-   a superuser. A finance member without `contributions.run_refunds` is
+   a superuser. A development staff member without `contributions.run_refunds` is
    refused `42501` under `no_approval_required` with nothing reserved, queued
    or itemized; an administrator under the default policy (one approver since
    AL-2896) gets the refund queued at once; under `separation_of_duties` the

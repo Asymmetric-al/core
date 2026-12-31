@@ -10,7 +10,10 @@ import {
   localStackKeys,
   playwrightServerEnv,
 } from "./scripts/e2e/server-env.mjs";
-import { adminServerLogFile } from "./tests/e2e/helpers/auth-mail";
+import {
+  adminServerLogFile,
+  donorAccountZoneOf,
+} from "./tests/e2e/helpers/auth-mail";
 import {
   devServerCommand,
   reuseExistingServerFor,
@@ -84,6 +87,7 @@ if (adminSurface === undefined) {
 }
 
 const ADMIN_PORT = adminSurface.port;
+const DONOR_ACCOUNT_ZONE = donorAccountZoneOf(ports.donor);
 const TEE = "node scripts/e2e/tee-dev-server.mjs";
 
 interface ServerBinding {
@@ -127,7 +131,12 @@ function binding(app: string): ServerBinding {
   };
 
   if (app !== "admin") {
-    return { hostname: "localhost", env: playwrightServerEnv(env) };
+    return {
+      hostname: "localhost",
+      env: playwrightServerEnv(
+        app === "donor" ? { ...env, DONOR_ACCOUNT_ZONE } : env,
+      ),
+    };
   }
 
   return {
@@ -161,8 +170,13 @@ export default defineConfig({
     "**/auth-sign-in-through-core.spec.ts",
     "**/auth-signup-confirmation.spec.ts",
     "**/auth-two-organizations.spec.ts",
+    "**/auth-donor-account-addresses.spec.ts",
+    "**/auth-donor-email-sign-in.spec.ts",
     "**/auth-request-scope-reads.spec.ts",
     "**/auth-crm-reads.spec.ts",
+    "**/auth-crm-lists.spec.ts",
+    "**/auth-crm-relationships.spec.ts",
+    "**/auth-crm-duplicates.spec.ts",
     "**/auth-member-care.spec.ts",
     "**/auth-sealed-care.spec.ts",
     "**/auth-worker-record.spec.ts",

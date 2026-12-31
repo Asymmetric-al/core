@@ -10,9 +10,11 @@ import {
 } from "@asym/auth/organization-name";
 import { createRpcAssignmentReader } from "@asym/auth/principal";
 import {
+  accountTenantIdOf,
   isNameTenantRefused,
   nameTenantIdOf,
   parseRoleClass,
+  readAccountTenantState,
   readNameTenantState,
   ROLE_CLASS_HEADER,
 } from "@asym/auth/request-headers";
@@ -87,16 +89,25 @@ async function callbackLanding(
   (typeof CLASS_PRECEDENCE)[number] | "claim" | "suspended" | "refused" | null
 > {
   const name = readNameTenantState(request.headers);
+  const account = readAccountTenantState(request.headers);
 
-  if (isNameTenantRefused(name)) {
+  if (isNameTenantRefused(name) || account.kind === "invalid") {
     return null;
   }
 
   const nameTenantId = nameTenantIdOf(name);
+  const accountTenantId = accountTenantIdOf(account);
 
   try {
-    const rows =
+    const active =
       await createRpcAssignmentReader(supabase).listActiveAssignments();
+
+    const rows =
+      accountTenantId === null
+        ? active
+        : active.filter(
+            (row) => row.role === "donor" && row.tenant_id === accountTenantId,
+          );
 
     const held = new Set<string>(
       rows
@@ -114,11 +125,13 @@ async function callbackLanding(
       rows.length === 0 &&
       nameTenantId === null
     ) {
-      if (await isSuspendedTenantDonor(supabase)) {
+      if (await isSuspendedTenantDonor(supabase, accountTenantId)) {
         return "suspended";
       }
 
-      return (await canClaimWithoutAssignment(supabase)) ? "claim" : "refused";
+      return (await canClaimWithoutAssignment(supabase, accountTenantId))
+        ? "claim"
+        : "refused";
     }
 
     if (surface === "donor" && enteringPortal && held.has(surface)) {

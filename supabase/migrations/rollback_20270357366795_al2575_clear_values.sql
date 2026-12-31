@@ -582,28 +582,38 @@ CREATE OR REPLACE FUNCTION tenant_guard.import_history(p_import public.imports_m
  STABLE
  SET search_path TO ''
 AS $function$
-  WITH done AS (
+  WITH snap AS (
+    SELECT s.prior_history_kinds AS kinds
+      FROM public.imports_migration_import_steps AS s
+     WHERE s.tenant_id = p_import.tenant_id
+       AND s.environment = p_import.environment
+       AND s.import_id = p_import.id
+       AND s.prior_history_kinds IS NOT NULL
+     ORDER BY s.revision DESC
+     LIMIT 1
+  ), done AS (
     SELECT s.revision, s.actor_id, s.recorded_at,
-           CASE
-             WHEN s.step = 'rows_decided' AND s.revision IN (
-               SELECT e.revision
-                 FROM public.imports_migration_plan_edits AS e
-                WHERE e.tenant_id = p_import.tenant_id
-                  AND e.environment = p_import.environment
-                  AND e.import_id = p_import.id
-                  AND e.edit_kind <> 'exclude') THEN 'rows_corrected'
-             -- Every file has an upload of its own. Reading it again only records a step.
-             WHEN s.step = 'file_recorded' AND NOT EXISTS (
-               SELECT FROM public.imports_migration_uploads AS u
-                WHERE u.tenant_id = s.tenant_id
-                  AND u.environment = s.environment
-                  AND u.operation_id = s.operation_id) AND EXISTS (
-               SELECT FROM public.imports_migration_uploads AS u
-                WHERE u.tenant_id = p_import.tenant_id
-                  AND u.environment = p_import.environment
-                  AND u.id = p_import.file_id) THEN 'file_read_again'
-             ELSE s.step
-           END AS kind
+           coalesce(
+             s.history_kind,
+             (SELECT snap.kinds ->> s.revision::text FROM snap),
+             CASE
+               WHEN s.step = 'rows_decided' AND s.revision IN (
+                 SELECT e.revision
+                   FROM public.imports_migration_plan_edits AS e
+                  WHERE e.tenant_id = p_import.tenant_id
+                    AND e.environment = p_import.environment
+                    AND e.import_id = p_import.id
+                    AND e.edit_kind <> 'exclude') THEN 'rows_corrected'
+               WHEN s.step = 'file_recorded' AND NOT EXISTS (
+                 SELECT FROM public.imports_migration_uploads AS u
+                  WHERE u.tenant_id = s.tenant_id
+                    AND u.environment = s.environment
+                    AND u.operation_id = s.operation_id) AND EXISTS (
+                 SELECT FROM public.imports_migration_uploads AS u
+                  WHERE u.tenant_id = p_import.tenant_id
+                    AND u.environment = p_import.environment
+                    AND u.id = p_import.file_id) THEN 'file_read_again'
+               ELSE s.step END) AS kind
       FROM public.imports_migration_import_steps AS s
      WHERE s.tenant_id = p_import.tenant_id
        AND s.environment = p_import.environment
@@ -611,6 +621,14 @@ AS $function$
     UNION ALL
     SELECT p_import.revision, p_import.checking_actor_id, p_import.checking_started_at, 'check_asked'
      WHERE p_import.checking_started_at IS NOT NULL
+    UNION ALL
+    -- A discarded draft keeps no open check. Its last step says who had asked for one.
+    SELECT s.revision - 1, s.check_asked_by, s.check_asked_at, 'check_asked'
+      FROM public.imports_migration_import_steps AS s
+     WHERE s.tenant_id = p_import.tenant_id
+       AND s.environment = p_import.environment
+       AND s.import_id = p_import.id
+       AND s.check_asked_at IS NOT NULL
     UNION ALL
     -- One line for each reviewer, decision and revision: reviewers who take turns push no line out.
     SELECT r.import_revision, r.actor_id, pg_catalog.max(r.reviewed_at),
@@ -777,7 +795,10 @@ BEGIN
 
   RETURN tenant_guard.import_results(v_import) || tenant_guard.import_last_rename(v_import)
     || pg_catalog.jsonb_build_object(
-      'discard_at', CASE WHEN v_import.discarded_at IS NULL THEN tenant_guard.draft_discard_due(v_import) END,
+      -- A draft that has to be kept shows no discard date.
+      'discard_at', CASE WHEN v_import.discarded_at IS NULL
+                          AND NOT tenant_guard.artifact_is_held(v_import.tenant_id, 'imports', v_import.id)
+                         THEN tenant_guard.draft_discard_due(v_import) END,
       'discarded_at', v_import.discarded_at,
       'expired', v_import.discarded_at IS NOT NULL AND EXISTS (
         SELECT FROM public.imports_migration_import_steps AS ending
@@ -794,7 +815,20 @@ BEGIN
              SELECT c.item ->> 'field' AS field, pg_catalog.min(c.place) AS first_place
                FROM pg_catalog.jsonb_array_elements(v_import.mapped_fields) WITH ORDINALITY AS c(item, place)
               WHERE c.item ->> 'field' IS NOT NULL
-              GROUP BY c.item ->> 'field') AS keys))
+              GROUP BY c.item ->> 'field') AS keys),
+         -- The fields whose values this import replaces, with the kind that Review saw.
+         'resume_replaces', (
+         SELECT coalesce(pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object(
+                  'key', used.item -> 'key', 'kind', used.item -> 'kind') ORDER BY used.place), '[]'::jsonb)
+           FROM public.imports_migration_plan_revisions AS p
+          CROSS JOIN LATERAL (SELECT p.content::jsonb -> 'use' AS use) AS c
+          CROSS JOIN LATERAL pg_catalog.jsonb_array_elements(c.use -> 'fields')
+                       WITH ORDINALITY AS used (item, place)
+          WHERE p.tenant_id = v_import.tenant_id
+            AND p.environment = v_import.environment
+            AND p.import_id = v_import.id
+            AND p.revision = v_import.plan_revision
+            AND c.use -> 'replace' ? (used.item ->> 'key')))
        ELSE '{}'::jsonb END
     || CASE WHEN v_rights && ARRAY['imports.prepare', 'imports.run'] THEN pg_catalog.jsonb_build_object(
          'needs', v_needs, 'replaces', CASE WHEN v_replaces THEN v_people -> 'replaces' END)
@@ -873,7 +907,18 @@ BEGIN
     'left_out_fields', (
       SELECT coalesce(pg_catalog.jsonb_agg(
                pg_catalog.jsonb_build_object(
-                 'field_key', l.field_key, 'reason_code', l.reason_code, 'first_row', l.first_row)
+                 'field_key', l.field_key, 'reason_code', l.reason_code, 'first_row', l.first_row,
+                 -- The next resume ended the run that had lost this field.
+                 'last_row', CASE WHEN l.reason_code = 'right_ended' THEN (
+                   SELECT s.last_row
+                     FROM public.imports_migration_import_steps AS s
+                    WHERE s.tenant_id = l.tenant_id
+                      AND s.environment = l.environment
+                      AND s.import_id = l.import_id
+                      AND s.step = 'import_resumed'
+                      AND s.revision > l.run_revision
+                    ORDER BY s.revision
+                    LIMIT 1) END)
                ORDER BY l.recorded_at, l.field_key), '[]'::jsonb)
         FROM public.imports_migration_left_out_fields AS l
        WHERE ('imports.prepare' = ANY(v_rights)
@@ -999,7 +1044,8 @@ BEGIN
          WHERE p.tenant_id = v_import.tenant_id AND p.environment = v_import.environment
            AND p.import_id = v_import.id AND p.revision = v_import.reviewed_plan_revision
            AND p.revision IS DISTINCT FROM v_import.edits_set_aside_revision
-           AND (p.mapping_version = v_import.mapping_version OR p.content::jsonb ->> 'sourceRef' <> v_import.file_id::text)
+           AND (p.mapping_version BETWEEN (SELECT tenant_guard.import_mapping_base(v_import)) AND v_import.mapping_version
+                OR p.content::jsonb ->> 'sourceRef' <> v_import.file_id::text)
            AND (EXISTS (
              SELECT FROM public.imports_migration_plan_edits AS e
               WHERE e.tenant_id = p.tenant_id AND e.environment = p.environment
@@ -1512,7 +1558,14 @@ BEGIN
      OR EXISTS (SELECT FROM public.imports_migration_imports AS i
                  WHERE i.tenant_id = v_ctx.tenant_id AND i.environment = v_import.environment
                    AND i.status = 'waiting_to_start')
-     OR tenant_guard.import_still_files_duplicates(v_ctx.tenant_id) THEN
+     -- This import may go on while it files its own possible duplicates. Its first batch files the rest.
+     OR EXISTS (SELECT FROM public.workflow_dispatch_requests AS r
+                 WHERE r.tenant_id = v_ctx.tenant_id AND r.workflow_name = 'workflows/chunk.requested'
+                   AND r.subject_type = 'import' AND r.subject_id <> v_import.id::text
+                   AND r.status <> 'dead_letter' AND r.lease_expires_at IS NOT NULL
+                   AND CASE WHEN pg_catalog.pg_input_is_valid(r.subject_id, 'uuid')
+                            THEN tenant_guard.import_still_files_duplicates(v_ctx.tenant_id, r.subject_id::uuid)
+                            ELSE false END) THEN
     RETURN pg_catalog.jsonb_build_object('outcome', 'other_import_running');
   END IF;
 
@@ -1574,10 +1627,16 @@ BEGIN
     'planRevision', v_import.plan_revision, 'chunk', v_chunk, 'actorId', v_profile);
 
   INSERT INTO public.imports_migration_import_steps (
-    tenant_id, environment, import_id, revision, operation_id, step, actor_id, retention_class
+    tenant_id, environment, import_id, revision, operation_id, step, actor_id, retention_class, last_row
   ) VALUES (
     v_import.tenant_id, v_import.environment, v_import.id, v_import.revision + 1, p_operation_id,
-    'import_resumed', v_ctx.actor_id, 'run_evidence'
+    'import_resumed', v_ctx.actor_id, 'run_evidence',
+    coalesce((SELECT o.row_number
+                FROM public.imports_migration_row_outcomes AS o
+               WHERE o.tenant_id = v_import.tenant_id AND o.environment = v_import.environment
+                 AND o.import_id = v_import.id
+               ORDER BY o.row_number DESC
+               LIMIT 1), 0)
   );
 
   UPDATE public.imports_migration_imports AS i
@@ -1648,10 +1707,11 @@ BEGIN
   END IF;
 
   INSERT INTO public.imports_migration_left_out_fields (
-    tenant_id, environment, import_id, field_key, reason_code, first_row, retention_class
+    tenant_id, environment, import_id, field_key, reason_code, first_row, run_revision, retention_class
   )
   SELECT v_import.tenant_id, v_import.environment, v_import.id,
-         f.field_key, 'right_ended', pg_catalog.min(s.row_number), 'run_evidence'
+         f.field_key, 'right_ended', pg_catalog.min(s.row_number),
+         tenant_guard.import_run_revision(v_import), 'run_evidence'
     FROM pg_catalog.jsonb_array_elements_text(p_fields) AS f (field_key)
     JOIN public.imports_migration_staged_rows AS s
       ON s.tenant_id = v_import.tenant_id
@@ -1671,8 +1731,16 @@ BEGIN
           AND o.environment = s.environment
           AND o.import_id = s.import_id
           AND o.row_number = s.row_number)
+     -- Whoever confirmed had already left this field out of every run.
+     AND NOT EXISTS (
+       SELECT FROM public.imports_migration_left_out_fields AS l
+        WHERE l.tenant_id = v_import.tenant_id
+          AND l.environment = v_import.environment
+          AND l.import_id = v_import.id
+          AND l.field_key = f.field_key
+          AND l.reason_code = 'confirmer_cannot_edit')
    GROUP BY f.field_key
-  ON CONFLICT (tenant_id, environment, import_id, field_key) DO NOTHING;
+  ON CONFLICT (tenant_id, environment, import_id, field_key, run_revision) DO NOTHING;
 
   RETURN v_recorded;
 END;
@@ -1692,6 +1760,7 @@ DECLARE
   v_is_stopping boolean;
   v_replay boolean;
   v_content jsonb;
+  v_run integer;
   v_left_out text[];
   v_restrictions jsonb;
 BEGIN
@@ -1743,12 +1812,14 @@ BEGIN
     RAISE EXCEPTION 'imports: the plan is missing' USING ERRCODE = 'P0002';
   END IF;
 
+  v_run := tenant_guard.import_run_revision(v_import);
   v_left_out := ARRAY(
     SELECT l.field_key
       FROM public.imports_migration_left_out_fields AS l
      WHERE l.tenant_id = v_import.tenant_id
        AND l.environment = v_import.environment
        AND l.import_id = v_import.id
+       AND (l.reason_code = 'confirmer_cannot_edit' OR l.run_revision = v_run)
      ORDER BY l.recorded_at, l.field_key);
 
   v_restrictions := tenant_guard.import_fields_of_kinds(v_content, ARRAY['restriction']);
@@ -1772,7 +1843,20 @@ BEGIN
        WHERE l.tenant_id = v_import.tenant_id
          AND l.environment = v_import.environment
          AND l.import_id = v_import.id
-         AND l.reason_code = 'right_ended'),
+         AND l.reason_code = 'right_ended'
+         AND l.run_revision = v_run),
+    -- Only the first batch after a resume can hold a person whom an earlier run had already
+    -- written without one of these fields, and whose answer it had lost.
+    'lost_before', (
+      SELECT coalesce(pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object(
+               'field', l.field_key, 'first_row', l.first_row) ORDER BY l.run_revision, l.field_key), '[]'::jsonb)
+        FROM public.imports_migration_left_out_fields AS l
+       WHERE v_lease.chunk_key + v_import.resume_chunk_shift = v_import.resume_first_chunk
+         AND l.tenant_id = v_import.tenant_id
+         AND l.environment = v_import.environment
+         AND l.import_id = v_import.id
+         AND l.reason_code = 'right_ended'
+         AND l.run_revision < v_run),
     'required_fields', v_content -> 'requiredFields',
     'rows', (
       SELECT coalesce(pg_catalog.jsonb_agg(

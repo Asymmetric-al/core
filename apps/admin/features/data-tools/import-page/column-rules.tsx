@@ -468,7 +468,9 @@ export function ColumnRules(props: RuleProps) {
 
   return (
     <>
-      {doubt === undefined ? null : <SomethingElse {...props} />}
+      {doubt === undefined ? null : (
+        <SomethingElse key={props.hidden ? "hidden" : "shown"} {...props} />
+      )}
       {kind === "date" ? <DateFormatChoice {...props} /> : null}
       {kind === "phone" ? <CountryChoice {...props} /> : null}
       {blankTokens.length === 0 ? null : <BlankTokens {...props} />}

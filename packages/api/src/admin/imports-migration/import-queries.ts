@@ -66,6 +66,7 @@ import {
   isWriteWithheld,
   optionFieldFor,
   lockedAmong,
+  fitsSeen,
   visibleFits,
   visibleWrites,
 } from "./field-rights";
@@ -123,6 +124,7 @@ import {
   IMPORT_WORDS,
   KIND_WORDS,
   lockedColumnLabel,
+  lostWhileWriting,
   MATCHED_BY_WORDS,
   NOT_RESTRICTED_WORDS,
   NOT_STARTED_WORDS,
@@ -139,7 +141,8 @@ import {
   relatedWords,
   separateRows,
   relatedCount,
-  emailLeftOutFrom,
+  emailLeftOut,
+  holderWithoutEmail,
   sharingWords,
   householdWords,
   REFUSAL_WORDS,
@@ -178,6 +181,7 @@ import { choicesOf, createReviewRecords, groupChoices } from "./review-records";
 import type {
   HeldStatus,
   OmittedIdentifiers,
+  OmittedRows,
   ReviewRecord,
   ReviewRow,
   RowsWanted,
@@ -211,6 +215,7 @@ const problemsSchema = z.strictObject({
 const valuesSchema = problemsSchema.extend({
   column: z.int32().positive(),
   search: z.string().trim().max(200).optional(),
+  spellingAfter: z.int32().nonnegative().default(0),
 });
 
 const outcomesSchema = problemsSchema.extend({
@@ -1013,6 +1018,7 @@ const isOtherReason = (reason: MatchReason) =>
 function reasonsOf(
   records: readonly ReviewRecord[],
   mayDecide: boolean,
+  hasEmails: boolean,
 ): readonly ReasonView[] {
   const open = records
     .filter((r) => r.address_open)
@@ -1054,10 +1060,9 @@ function reasonsOf(
               code,
               ...REASON_WORDS[code],
               ...(mayDecide &&
-                found.some(
-                  (record) =>
-                    leavesEmailOut(record) &&
-                    groupChoices(record).includes("add_as_new"),
+                hasEmails &&
+                found.some((record) =>
+                  groupChoices(record).includes("add_as_new"),
                 ) && {
                   nextStep: stepWithoutEmail(REASON_WORDS[code].nextStep),
                 }),
@@ -1114,8 +1119,14 @@ const rowNotice = (
   return group === "held" ? HELD_ROW_WORDS : notice;
 };
 
-const omittedAt = (first: number | null | undefined, row: number) =>
-  first === null || (first !== undefined && first <= row);
+const omittedIn = (omitted: OmittedRows, row: number) =>
+  omitted?.find(
+    ({ first_row: first, last_row: last }) =>
+      first <= row && (last === null || row <= last),
+  );
+
+const omittedAt = (omitted: OmittedRows, row: number) =>
+  omitted === null || omittedIn(omitted, row) !== undefined;
 
 function sharedAddressView(
   {
@@ -1133,17 +1144,21 @@ function sharedAddressView(
   {
     mayDecide,
     locked,
-    emailFrom,
+    emailOmitted,
     showsValues,
   }: {
     mayDecide: boolean;
     locked: boolean;
-    emailFrom: number | null | undefined;
+    emailOmitted: OmittedRows;
     showsValues: boolean;
   },
 ) {
   const words = SHARED_ADDRESS_WORDS;
-  const omitted = omittedAt(emailFrom, Math.max(row, holderRow ?? row));
+
+  const withoutHolder =
+    holderRow !== null && omittedAt(emailOmitted, holderRow);
+
+  const omitted = omittedAt(emailOmitted, row) || withoutHolder;
   const canChoose = mayDecide && !locked && !omitted;
 
   const summary = () => {
@@ -1151,13 +1166,19 @@ function sharedAddressView(
       return words.hidden;
     }
 
-    if (omitted) {
-      return emailFrom !== null && emailFrom !== undefined
-        ? emailLeftOutFrom(emailFrom)
-        : words.omitted;
+    if (emailOmitted === null) {
+      return words.omitted;
     }
 
-    return sharingWords(row, state, firstRows, rows, holderRow);
+    const own = omittedIn(emailOmitted, row);
+
+    if (own !== undefined) {
+      return emailLeftOut(own.first_row, own.last_row);
+    }
+
+    return withoutHolder
+      ? holderWithoutEmail(holderRow)
+      : sharingWords(row, state, firstRows, rows, holderRow);
   };
 
   return {
@@ -1352,7 +1373,7 @@ function rowView(
         {
           mayDecide,
           locked: emailClosed,
-          emailFrom: omitted.email,
+          emailOmitted: omitted.email,
           showsValues,
         },
       ),
@@ -1560,7 +1581,11 @@ const unsavedRestrictions = (
   return labels.length === 0 ? [] : [restrictionsNotSaved(labels)];
 };
 
-function leftOutNotes(row: ReviewRow, omitted: OmittedIdentifiers) {
+function leftOutNotes(
+  row: ReviewRow,
+  omitted: OmittedIdentifiers,
+  fitting: ReadonlyMap<number, number>,
+) {
   if (!leavesEmailOut(row)) {
     return [];
   }
@@ -1568,12 +1593,16 @@ function leftOutNotes(row: ReviewRow, omitted: OmittedIdentifiers) {
   const { address } = row;
 
   if (address?.state !== "shares" || address.basis === "in_asym") {
-    return [EMAIL_LEFT_OUT_WORDS.inResults];
+    return [
+      fitting.has(row.row)
+        ? EMAIL_LEFT_OUT_WORDS.inResults
+        : EMAIL_LEFT_OUT_WORDS.inResultsAlone,
+    ];
   }
 
   return [
     address.holder_row !== null && omittedAt(omitted.email, address.holder_row)
-      ? EMAIL_LEFT_OUT_WORDS.withoutEmail
+      ? EMAIL_LEFT_OUT_WORDS.inResultsAlone
       : EMAIL_LEFT_OUT_WORDS.shared,
   ];
 }
@@ -1587,11 +1616,13 @@ function outcomeRow(
     seesCells,
     showsValues,
     omitted,
+    fitting,
   }: {
     fields: KnownFields;
     seesCells: boolean;
     showsValues: boolean;
     omitted: OmittedIdentifiers;
+    fitting: ReadonlyMap<number, number>;
   },
 ): OutcomeView["rows"][number] {
   const { outcome_code: code } = row;
@@ -1599,7 +1630,7 @@ function outcomeRow(
   const tellsCells = seesCells && showsValues;
 
   const notes = [
-    ...leftOutNotes(row, omitted),
+    ...leftOutNotes(row, omitted, fitting),
     ...(tellsCells ? unsavedRestrictions(row, outcome, fields) : []),
     ...(tellsCells && isAlone(row, fields)
       ? [ADDITION_WORDS.householdAlone]
@@ -1636,6 +1667,13 @@ function outcomeRow(
         : [`${reason.happened} ${reason.nextStep}`, ...notes],
   };
 }
+
+interface Duplicates {
+  readonly shown: ReadonlyMap<number, DuplicateSight | "unfinished">;
+  readonly fitting: ReadonlyMap<number, number>;
+}
+
+const NO_DUPLICATES: Duplicates = { shown: new Map(), fitting: new Map() };
 
 const outcomesOf = ({ import: record, outcomes }: FoundImport) => ({
   written: outcomes?.added ?? 0,
@@ -1881,13 +1919,13 @@ export function createImportQueries({
     { subject, assignment }: ReviewCaller,
     importId: string,
     listed: readonly { readonly row: ReviewRow }[],
-  ): Promise<ReadonlyMap<number, DuplicateSight | "unfinished"> | Refused> => {
+  ): Promise<Duplicates | Refused> => {
     const rows = listed.flatMap(({ row: { row, reason_code: reason } }) =>
       reason === null ? [] : [row],
     );
 
     if (rows.length === 0) {
-      return new Map();
+      return NO_DUPLICATES;
     }
 
     const found = await createReviewRecords(
@@ -1907,7 +1945,17 @@ export function createImportQueries({
       shown.set(row, "unfinished");
     }
 
-    return shown;
+    const without = new Set(
+      listed.flatMap(({ row }) => (leavesEmailOut(row) ? [row.row] : [])),
+    );
+
+    const fitting = await fitsSeen(
+      owners,
+      subject,
+      found.fitted.filter(({ row }) => without.has(row)),
+    );
+
+    return { shown, fitting };
   };
 
   const fieldsFor = async (subject: AccessSubject) =>
@@ -2057,13 +2105,20 @@ export function createImportQueries({
       const labels = new Map(fields.map(({ key, label }) => [key, label]));
 
       return {
-        notWritten: recorded.map((left) => ({
-          field: left.field_key,
-          happened: wasNotWritten(
-            labels.get(left.field_key) ?? left.field_key,
-            left.reason_code === "right_ended" ? left.first_row : undefined,
-          ),
-        })),
+        notWritten: recorded.flatMap((left) => {
+          const field = left.field_key;
+          const label = labels.get(field) ?? field;
+
+          if (left.reason_code === "confirmer_cannot_edit") {
+            return [{ field, happened: wasNotWritten(label) }];
+          }
+
+          const { first_row: first, last_row: last } = left;
+
+          return last !== null && last !== undefined && last < first
+            ? []
+            : [{ field, happened: lostWhileWriting(label, first, last) }];
+        }),
         cannotConfirm: undefined,
         fields,
         locked: [],
@@ -3232,25 +3287,21 @@ export function createImportQueries({
         return refuse("changed_elsewhere");
       }
 
-      const field = await optionFieldFor(
-        owners,
-        subject,
-        file.mapping,
-        request.column,
-      );
+      const field = await optionFieldFor(owners, subject, file, request.column);
 
       if (field.outcome === "refused") {
         return field;
       }
 
-      const pageSize = 50;
+      const single = request.spellingAfter > 0;
+      const pageSize = single ? 1 : 50;
 
       const review = createReviewRecords(
         openReview(assignment),
         subject.tenantId,
       );
 
-      const page = await review.readValues(request, pageSize + 1);
+      const page = await review.readValues(request, single ? 1 : pageSize + 1);
 
       if (page.outcome === "refused") {
         return page;
@@ -3265,20 +3316,22 @@ export function createImportQueries({
 
       const available = new Set(field.options.map((option) => option.id));
 
-      const values = page.values
-        .slice(0, pageSize)
-        .map(({ row, rows, source, optionId, decided }) => {
-          const current =
-            decided && (optionId === null || available.has(optionId));
+      const values = page.values.slice(0, pageSize).map((value) => {
+        const { row, rows, source, optionId, decided } = value;
 
-          return {
-            row,
-            rows,
-            source,
-            decided: current,
-            optionId: current ? optionId : null,
-          };
-        });
+        const current =
+          decided && (optionId === null || available.has(optionId));
+
+        return {
+          row,
+          rows,
+          source,
+          spellings: value.spellings,
+          otherSpellings: value.other_spellings,
+          decided: current,
+          optionId: current ? optionId : null,
+        };
+      });
 
       return {
         outcome: "found" as const,
@@ -3287,7 +3340,9 @@ export function createImportQueries({
         options: field.options,
         values,
         nextAfterRow:
-          page.values.length > pageSize ? values.at(-1)?.row : undefined,
+          !single && page.values.length > pageSize
+            ? values.at(-1)?.row
+            : undefined,
       };
     },
 
@@ -3430,6 +3485,11 @@ export function createImportQueries({
 
       const emailClosed = !seesCells || closedKinds.has("email");
 
+      const hasEmails =
+        mapping?.columns.some(
+          ({ field }) => field !== null && known.get(field)?.kind === "email",
+        ) === true;
+
       return {
         outcome: "found",
         seesCells,
@@ -3459,7 +3519,8 @@ export function createImportQueries({
             action: SHARED_ADDRESS_WORDS.related,
           },
         }),
-        reasons: found.reasoned && reasonsOf(found.reasoned, mayDecide),
+        reasons:
+          found.reasoned && reasonsOf(found.reasoned, mayDecide, hasEmails),
       };
     },
 
@@ -3532,22 +3593,25 @@ export function createImportQueries({
       const duplicates =
         outcome === "added"
           ? await duplicatesOf(caller, importId, listed)
-          : new Map<number, DuplicateSight>();
+          : NO_DUPLICATES;
 
       if ("outcome" in duplicates) {
         return duplicates;
       }
 
+      const { shown, fitting } = duplicates;
+
       return {
         outcome: "found",
         rows: listed.map(({ row, sights }) => {
-          const duplicate = duplicates.get(row.row);
+          const duplicate = shown.get(row.row);
 
           const result = outcomeRow(row, outcome, sights, {
             fields,
             omitted,
             seesCells,
             showsValues: !hidden,
+            fitting,
           });
 
           if (duplicate === "unfinished") {

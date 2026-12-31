@@ -167,6 +167,28 @@ export function isCoreDevelopmentHost(host: string): boolean {
   return isIpv6Loopback(host);
 }
 
+export interface DonorAccountZone {
+  readonly host: string;
+  readonly port: string | null;
+}
+
+export function donorAccountZone(
+  env: Record<string, string | undefined> = process.env,
+): DonorAccountZone | null {
+  const raw = trimSpaceAndTab(env.DONOR_ACCOUNT_ZONE ?? "");
+  const host = coreHostText(raw);
+  const port = /:(\d{1,5})$/.exec(raw)?.[1] ?? null;
+
+  if (host.endsWith(".localhost")) {
+    return { host, port };
+  }
+
+  return port === null &&
+    CORE_SUFFIXES.some((suffix) => host.endsWith(`.${suffix}`))
+    ? { host, port }
+    : null;
+}
+
 function configuredHost(raw: string | undefined): string {
   if (!raw) {
     return "";
@@ -175,6 +197,31 @@ function configuredHost(raw: string | undefined): string {
   const withoutScheme = trimSpaceAndTab(raw).replace(/^https?:\/\//i, "");
 
   return coreHostText(withoutScheme.split("/")[0] ?? "");
+}
+
+export function isUnswitchedDonorAddress(
+  rawHost: string,
+  env: Record<string, string | undefined> = process.env,
+): boolean {
+  const host = coreHostText(rawHost);
+
+  if (
+    donorAccountZone(env) ||
+    !CORE_SUFFIXES.some(
+      (suffix) =>
+        host.endsWith(`.${suffix}`) &&
+        host.slice(0, -(suffix.length + 1)).includes("."),
+    )
+  ) {
+    return false;
+  }
+
+  return ![
+    configuredHost(env.NEXT_PUBLIC_DONOR_URL),
+    configuredHost(env.DONOR_APP_URL),
+    configuredHost(env.VERCEL_PROJECT_PRODUCTION_URL),
+    ...parseOperationsNames(env.OPERATIONS_NAMES).names.map(coreHostText),
+  ].includes(host);
 }
 
 export function isCoreName(
@@ -195,6 +242,12 @@ export function isCoreName(
     if (host === suffix || host.endsWith(`.${suffix}`)) {
       return true;
     }
+  }
+
+  const zone = donorAccountZone(env);
+
+  if (zone && host.endsWith(`.${zone.host}`)) {
+    return true;
   }
 
   for (const entry of parseOperationsNames(env.OPERATIONS_NAMES).names) {

@@ -7,56 +7,24 @@ import {
   MODE_NAMES,
   MODE_WORDS,
 } from "@asym/api/admin/imports-migration/import-words";
-import { useStatusAnnouncer } from "@asym/ui/components/primitives/status-announcer";
 import { RadioGroup } from "@asym/ui/components/shadcn/radio-group";
-import { useEffect, useEffectEvent, useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 
 import { ColumnClear } from "./column-clear";
 import type { ClearPress } from "./column-clear";
-import { chooseMode, clearColumn } from "./import-api";
 import { Choice } from "./parts";
-import type { StepProps } from "./step-props";
+import type { ColumnClears } from "./use-column-clear";
 
-type Column = NonNullable<ImportAnswer["columnModes"]>[number];
+export type ModeColumn = NonNullable<ImportAnswer["columnModes"]>[number];
 
-interface ModeWish {
-  readonly column: number;
-  readonly mode: ColumnMode;
-}
-
-interface ClearWish extends ClearPress {
-  readonly column: number;
-}
-
-type Wish = ClearWish | ModeWish;
-
-const NONE: readonly Wish[] = [];
 const NO_MODES: readonly ColumnMode[] = [];
 const MODES_BEFORE_REPLACE: readonly ColumnMode[] = ["fill_empty", "ignore"];
 
-const modesOf = ({ mayChoose, modes }: Column): readonly ColumnMode[] =>
+export const modesOf = ({
+  mayChoose,
+  modes,
+}: ModeColumn): readonly ColumnMode[] =>
   modes ?? (mayChoose ? MODES_BEFORE_REPLACE : NO_MODES);
-
-const requestFor = (planRevision: number, { column, mode }: ModeWish) =>
-  `mode/${planRevision}/${column}/${mode}`;
-
-const clearFor = (
-  revision: number,
-  { column, action }: Pick<ClearWish, "action" | "column">,
-) => `clear/${revision}/${column}/${action}`;
-
-const canSend = (columns: readonly Column[], wish: Wish) => {
-  const clear = columns.find(({ column }) => column === wish.column)?.clear;
-
-  if ("mode" in wish) {
-    return !clear?.isOn;
-  }
-
-  return (
-    clear?.may.includes(wish.action) === true &&
-    (wish.values === undefined || clear.values === wish.values)
-  );
-};
 
 const A_MODE = '[role="radio"]';
 
@@ -64,14 +32,14 @@ function ColumnChoice({
   id,
   column,
   mode,
-  isClearSent,
+  clearWaits,
   onChoose,
   onClear,
 }: {
   id: string;
-  column: Column;
+  column: ModeColumn;
   mode: ColumnMode;
-  isClearSent: boolean;
+  clearWaits: boolean;
   onChoose: ((mode: ColumnMode) => void) | undefined;
   onClear: ((press: ClearPress) => void) | undefined;
 }) {
@@ -187,7 +155,7 @@ function ColumnChoice({
             id={id}
             label={column.label}
             clear={clear}
-            isSending={isClearSent}
+            waits={clearWaits}
             onPress={onClear}
           />
         )}
@@ -198,110 +166,22 @@ function ColumnChoice({
 
 export function ColumnModes({
   view,
-  planRevision,
   isOpen,
-  waits,
-  failed,
-  sending,
-  change,
-}: Pick<StepProps, "view" | "change"> & {
-  planRevision: number;
+  chosen,
+  clears,
+  onChoose,
+}: {
+  view: ImportAnswer;
   isOpen: boolean;
-  waits: boolean;
-  failed: boolean;
-  sending: string | undefined;
+  chosen: ReadonlyMap<number, ColumnMode>;
+  clears: ColumnClears;
+  onChoose: (column: ModeColumn, mode: ColumnMode) => void;
 }) {
   const id = useId();
-  const announce = useStatusAnnouncer();
-  const [waiting, setWaiting] = useState(NONE);
   const columns = view.columnModes ?? [];
 
-  const due = failed ? NONE : waiting.filter((wish) => canSend(columns, wish));
-
-  if (due.length < waiting.length) {
-    setWaiting(due);
-  }
-
-  const send = (wish: Wish) => {
-    const isClear = "action" in wish;
-
-    change({
-      same: isClear
-        ? clearFor(view.revision, wish)
-        : requestFor(planRevision, wish),
-      carryOut: async (operationId) => {
-        setWaiting((before) => before.filter((each) => each !== wish));
-
-        const edit = {
-          importId: view.id,
-          operationId: operationId(0),
-          expectedRevision: view.revision,
-        };
-
-        const saved = isClear
-          ? await clearColumn(edit, { ...wish, planRevision })
-          : await chooseMode(edit, { ...wish, planRevision });
-
-        announce("");
-        announce(
-          isClear && wish.action === "confirm"
-            ? CLEAR_WORDS.saved
-            : MODE_WORDS.saved,
-        );
-
-        return saved;
-      },
-    });
-  };
-
-  const sendNext = useEffectEvent(() => {
-    const [next] = waiting;
-
-    if (next !== undefined) {
-      send(next);
-    }
-  });
-
-  useEffect(() => {
-    if (!waits && !failed && waiting.length > 0) {
-      sendNext();
-    }
-  }, [failed, waiting, waits]);
-
-  const modeShown = (each: Column): ColumnMode => {
-    const { column, mode } = each;
-    const modes = modesOf(each);
-
-    const wish = waiting.find(
-      (other): other is ModeWish => other.column === column && "mode" in other,
-    );
-
-    return (
-      modes.find((other) => other === wish?.mode) ??
-      modes.find(
-        (other) =>
-          sending === requestFor(planRevision, { column, mode: other }),
-      ) ??
-      mode
-    );
-  };
-
-  const isClearSent = ({ column, clear }: Column) =>
-    waiting.some((other) => other.column === column && "action" in other) ||
-    (clear?.may ?? []).some(
-      (action) => sending === clearFor(view.revision, { column, action }),
-    );
-
-  const choose = (wish: Wish) => {
-    if (waits) {
-      setWaiting((before) => [
-        ...before.filter(({ column }) => column !== wish.column),
-        wish,
-      ]);
-    } else {
-      send(wish);
-    }
-  };
+  const modeShown = (each: ModeColumn): ColumnMode =>
+    modesOf(each).find((mode) => mode === chosen.get(each.column)) ?? each.mode;
 
   return columns.length === 0 ? null : (
     <section
@@ -329,18 +209,18 @@ export function ColumnModes({
             id={`${id}-${each.column}`}
             column={each}
             mode={modeShown(each)}
-            isClearSent={isClearSent(each)}
+            clearWaits={clears.wait(each.column)}
             onChoose={
               isOpen
                 ? (mode) => {
-                    choose({ column: each.column, mode });
+                    onChoose(each, mode);
                   }
                 : undefined
             }
             onClear={
               isOpen
                 ? (press) => {
-                    choose({ ...press, column: each.column });
+                    clears.press({ ...press, column: each.column });
                   }
                 : undefined
             }

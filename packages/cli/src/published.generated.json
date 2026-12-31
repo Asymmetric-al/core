@@ -1,0 +1,634 @@
+{
+  "clientId": "asym",
+  "endpointPath": "/api/mcp",
+  "commands": [
+    {
+      "name": "accounting.report.read",
+      "tool": "accounting_report_read",
+      "title": "Accounting report",
+      "description": "A working report showing what each account and fund holds in the books kept in Asym for the months you choose in one fiscal year. It isn’t: A tax form; An audited statement. The names of accounts, funds and designations are left out, because people type them and a name can say who a protected worker is. A person sees them on the page.",
+      "readOnly": true,
+      "input": {
+        "type": "object",
+        "properties": {
+          "firstMonth": {
+            "description": "The first month to show, written as its first day: 2026-01-01. The first month of the fiscal year when you leave it out.",
+            "type": "string",
+            "format": "date",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+          },
+          "lastMonth": {
+            "description": "The last month to show, written as its first day: 2026-03-01. The last month that is over when you leave it out, or the current month while none is over yet.",
+            "type": "string",
+            "format": "date",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+          },
+          "limit": {
+            "description": "How many rows of each list to answer with. 100 when you leave it out.",
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 500
+          },
+          "cursor": {
+            "description": "nextCursor of the answer before. You then get the next rows of every list. Leave every other argument except limit as it was.",
+            "type": "string",
+            "pattern": "^(?<from>[1-9]\\d{0,6})\\.(?<mark>[A-Za-z0-9_-]{22})$"
+          },
+          "fields": {
+            "description": "Only these fields of the answer. You get all of them when you leave it out.",
+            "minItems": 1,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "state",
+                "report",
+                "report.legalEntityId",
+                "report.openingDate",
+                "report.months",
+                "report.months.periodStart",
+                "report.months.periodEnd",
+                "report.months.fiscalYearStart",
+                "report.months.state",
+                "report.months.outOfDate",
+                "report.firstMonth",
+                "report.lastMonth",
+                "report.mark",
+                "report.mark.entryId",
+                "report.mark.entries",
+                "report.cashDefinition",
+                "report.roles",
+                "report.roles.accountRole",
+                "report.roles.accountClass",
+                "report.accounts",
+                "report.accounts.accountId",
+                "report.accounts.accountRole",
+                "report.accounts.number",
+                "report.accounts.retired",
+                "report.funds",
+                "report.funds.fundId",
+                "report.funds.closed",
+                "report.designations",
+                "report.designations.designationId",
+                "report.designations.amountCents",
+                "report.figures",
+                "report.figures.accountId",
+                "report.figures.fundId",
+                "report.figures.donorRestriction",
+                "report.figures.expenseFunction",
+                "report.figures.beforeCents",
+                "report.figures.debitCents",
+                "report.figures.creditCents",
+                "books",
+                "books.legalEntityId",
+                "books.openingDate",
+                "books.months",
+                "books.months.periodStart",
+                "books.months.periodEnd",
+                "books.months.fiscalYearStart",
+                "books.months.state",
+                "books.months.outOfDate",
+                "reason"
+              ]
+            }
+          }
+        },
+        "additionalProperties": false
+      },
+      "answer": {
+        "type": "object",
+        "properties": {
+          "answer": {
+            "oneOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "state": {
+                    "type": "string",
+                    "const": "found"
+                  },
+                  "report": {
+                    "type": "object",
+                    "properties": {
+                      "legalEntityId": {
+                        "type": "string"
+                      },
+                      "openingDate": {
+                        "type": "string",
+                        "format": "date",
+                        "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                      },
+                      "months": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "periodStart": {
+                              "type": "string",
+                              "format": "date",
+                              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                            },
+                            "periodEnd": {
+                              "type": "string",
+                              "format": "date",
+                              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                            },
+                            "fiscalYearStart": {
+                              "type": "string",
+                              "format": "date",
+                              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                            },
+                            "state": {
+                              "type": "string",
+                              "enum": [
+                                "open",
+                                "soft_closed",
+                                "hard_closed"
+                              ]
+                            },
+                            "outOfDate": {
+                              "type": "boolean"
+                            }
+                          },
+                          "required": [],
+                          "additionalProperties": false
+                        }
+                      },
+                      "firstMonth": {
+                        "type": "string",
+                        "format": "date",
+                        "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                      },
+                      "lastMonth": {
+                        "type": "string",
+                        "format": "date",
+                        "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                      },
+                      "mark": {
+                        "type": "object",
+                        "properties": {
+                          "entryId": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "entries": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          }
+                        },
+                        "required": [],
+                        "additionalProperties": false
+                      },
+                      "cashDefinition": {
+                        "type": "string",
+                        "enum": [
+                          "accepted",
+                          "not_accepted",
+                          "not_decided"
+                        ]
+                      },
+                      "roles": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "accountRole": {
+                              "type": "string",
+                              "enum": [
+                                "bank",
+                                "undeposited_funds",
+                                "processor_clearing",
+                                "payout_in_transit",
+                                "processor_dispute_receivable",
+                                "promise_receivable",
+                                "due_from_other_funds",
+                                "other_asset",
+                                "property_and_equipment",
+                                "accumulated_depreciation",
+                                "payable",
+                                "accrued_expense",
+                                "organization_card",
+                                "conditional_gift_liability",
+                                "agent_gift_liability",
+                                "due_to_other_funds",
+                                "other_liability",
+                                "net_assets_without_donor_restrictions",
+                                "net_assets_with_donor_restrictions",
+                                "contribution_income",
+                                "refund",
+                                "dispute",
+                                "gift_in_kind_income",
+                                "other_income",
+                                "release_from_restriction",
+                                "expense",
+                                "processor_fee",
+                                "dispute_fee"
+                              ]
+                            },
+                            "accountClass": {
+                              "type": "string",
+                              "enum": [
+                                "asset",
+                                "liability",
+                                "net_assets",
+                                "revenue",
+                                "reduction_of_contributions",
+                                "reclassification",
+                                "expense"
+                              ]
+                            }
+                          },
+                          "required": [],
+                          "additionalProperties": false
+                        }
+                      },
+                      "accounts": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "accountId": {
+                              "type": "string"
+                            },
+                            "accountRole": {
+                              "type": "string",
+                              "enum": [
+                                "bank",
+                                "undeposited_funds",
+                                "processor_clearing",
+                                "payout_in_transit",
+                                "processor_dispute_receivable",
+                                "promise_receivable",
+                                "due_from_other_funds",
+                                "other_asset",
+                                "property_and_equipment",
+                                "accumulated_depreciation",
+                                "payable",
+                                "accrued_expense",
+                                "organization_card",
+                                "conditional_gift_liability",
+                                "agent_gift_liability",
+                                "due_to_other_funds",
+                                "other_liability",
+                                "net_assets_without_donor_restrictions",
+                                "net_assets_with_donor_restrictions",
+                                "contribution_income",
+                                "refund",
+                                "dispute",
+                                "gift_in_kind_income",
+                                "other_income",
+                                "release_from_restriction",
+                                "expense",
+                                "processor_fee",
+                                "dispute_fee"
+                              ]
+                            },
+                            "number": {
+                              "type": "string",
+                              "pattern": "^\\d(?:[\\d.-]{0,18}\\d)?$"
+                            },
+                            "retired": {
+                              "type": "boolean"
+                            }
+                          },
+                          "required": [],
+                          "additionalProperties": false
+                        }
+                      },
+                      "funds": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "fundId": {
+                              "type": "string"
+                            },
+                            "closed": {
+                              "type": "boolean"
+                            }
+                          },
+                          "required": [],
+                          "additionalProperties": false
+                        }
+                      },
+                      "designations": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "designationId": {
+                              "type": "string"
+                            },
+                            "amountCents": {
+                              "type": "integer",
+                              "exclusiveMinimum": 0,
+                              "maximum": 9007199254740991
+                            }
+                          },
+                          "required": [],
+                          "additionalProperties": false
+                        }
+                      },
+                      "figures": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "accountId": {
+                              "type": "string"
+                            },
+                            "fundId": {
+                              "type": "string"
+                            },
+                            "donorRestriction": {
+                              "type": "string",
+                              "enum": [
+                                "with_donor_restrictions",
+                                "without_donor_restrictions",
+                                "not_applicable"
+                              ]
+                            },
+                            "expenseFunction": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "enum": [
+                                    "program",
+                                    "management",
+                                    "fundraising",
+                                    "shared_cost_pool"
+                                  ]
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "beforeCents": {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991,
+                              "description": "Debits minus credits in cents before the first month. A credit balance is negative. This is 0 when firstMonth equals openingDate because opening balances are dated that day."
+                            },
+                            "debitCents": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 9007199254740991,
+                              "description": "Total debits in cents during the selected months, including any opening balances when firstMonth equals openingDate."
+                            },
+                            "creditCents": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 9007199254740991,
+                              "description": "Total credits in cents during the selected months, including any opening balances when firstMonth equals openingDate."
+                            }
+                          },
+                          "required": [],
+                          "additionalProperties": false
+                        }
+                      }
+                    },
+                    "required": [],
+                    "additionalProperties": false
+                  }
+                },
+                "required": [
+                  "state"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "state": {
+                    "type": "string",
+                    "const": "before_opening"
+                  },
+                  "books": {
+                    "type": "object",
+                    "properties": {
+                      "legalEntityId": {
+                        "type": "string"
+                      },
+                      "openingDate": {
+                        "type": "string",
+                        "format": "date",
+                        "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                      },
+                      "months": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "periodStart": {
+                              "type": "string",
+                              "format": "date",
+                              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                            },
+                            "periodEnd": {
+                              "type": "string",
+                              "format": "date",
+                              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                            },
+                            "fiscalYearStart": {
+                              "type": "string",
+                              "format": "date",
+                              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                            },
+                            "state": {
+                              "type": "string",
+                              "enum": [
+                                "open",
+                                "soft_closed",
+                                "hard_closed"
+                              ]
+                            },
+                            "outOfDate": {
+                              "type": "boolean"
+                            }
+                          },
+                          "required": [],
+                          "additionalProperties": false
+                        }
+                      }
+                    },
+                    "required": [],
+                    "additionalProperties": false
+                  }
+                },
+                "required": [
+                  "state"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "state": {
+                    "type": "string",
+                    "const": "books_not_started"
+                  }
+                },
+                "required": [
+                  "state"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "state": {
+                    "type": "string",
+                    "const": "blocked"
+                  },
+                  "reason": {
+                    "type": "string",
+                    "enum": [
+                      "legal_entity_missing",
+                      "multi_entity_not_ready",
+                      "setup_not_started"
+                    ]
+                  }
+                },
+                "required": [
+                  "state"
+                ],
+                "additionalProperties": false
+              }
+            ]
+          },
+          "nextCursor": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "answer"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "accounting.report_gaps.read",
+      "tool": "accounting_report_gaps_read",
+      "title": "What a report may be missing",
+      "description": "Counts what Asym knows to be missing or unfinished in the books up to a month, such as gifts that aren’t released and shared costs that aren’t divided. It isn’t: A list of errors; Proof that nothing else is missing.",
+      "readOnly": true,
+      "input": {
+        "type": "object",
+        "properties": {
+          "lastMonth": {
+            "type": "string",
+            "format": "date",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$",
+            "description": "The last month to look at, written as its first day: 2026-03-01."
+          },
+          "fields": {
+            "description": "Only these fields of the answer. You get all of them when you leave it out.",
+            "minItems": 1,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "gaps",
+                "gaps.legalEntityId",
+                "gaps.entries",
+                "gaps.openingRecorded",
+                "gaps.giftsNotReleased",
+                "gaps.giftsChanged",
+                "gaps.termsNotDecided",
+                "gaps.giftsWithoutTerms",
+                "gaps.sharedCostMonths",
+                "gaps.activityLocation"
+              ]
+            }
+          }
+        },
+        "required": [
+          "lastMonth"
+        ],
+        "additionalProperties": false
+      },
+      "answer": {
+        "type": "object",
+        "properties": {
+          "answer": {
+            "type": "object",
+            "properties": {
+              "gaps": {
+                "type": "object",
+                "properties": {
+                  "legalEntityId": {
+                    "type": "string"
+                  },
+                  "entries": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991,
+                    "description": "Ledger entries from the opening through the last month, inclusive."
+                  },
+                  "openingRecorded": {
+                    "type": "boolean",
+                    "description": "True when an entry records opening balances. False when a person approved opening these books at zero. Both are complete ways to start the books."
+                  },
+                  "giftsNotReleased": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991,
+                    "description": "Gifts still waiting for release to these books."
+                  },
+                  "giftsChanged": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991,
+                    "description": "Posted gifts with changes the books may not fully reflect, such as refunds or corrections. This count gives no amounts."
+                  },
+                  "termsNotDecided": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991,
+                    "description": "Sets of donor terms awaiting a decision. A single set can cover several gifts."
+                  },
+                  "giftsWithoutTerms": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991,
+                    "description": "Gifts waiting because Asym cannot match them to a set of donor terms for a decision. These gifts are also included in giftsNotReleased."
+                  },
+                  "sharedCostMonths": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991,
+                    "description": "Months with shared costs still to divide."
+                  },
+                  "activityLocation": {
+                    "type": "string",
+                    "enum": [
+                      "where_the_work_was_done",
+                      "where_the_money_was_sent",
+                      "not_decided"
+                    ],
+                    "description": "Which place counts for activity abroad, where the work happened or where the money went. The organization may still need to decide."
+                  }
+                },
+                "required": [],
+                "additionalProperties": false
+              }
+            },
+            "required": [],
+            "additionalProperties": false
+          },
+          "nextCursor": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "answer"
+        ],
+        "additionalProperties": false
+      }
+    }
+  ]
+}

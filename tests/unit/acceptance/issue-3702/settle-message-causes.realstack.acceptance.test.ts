@@ -109,15 +109,6 @@ describe.skipIf(!ADMIN_URL)(
     }
 
     const stops = {
-      "a dispute above the gift": async () => {
-        const f = await kit.gift({ post: true });
-
-        return {
-          f,
-          id: (await kit.dispute(f, { amount: 12_000 })).id,
-          cause: "above_gift",
-        };
-      },
       "a refund above what the gift still holds": async () => {
         const f = await kit.gift({ post: true });
         await kit.refund(f, { amount: 7000 });
@@ -126,16 +117,6 @@ describe.skipIf(!ADMIN_URL)(
         await kit.exhaust(sent, "needs_review");
 
         return { f, id: sent.id, cause: "above_balance" };
-      },
-      "a dispute above what the gift still holds": async () => {
-        const f = await kit.gift();
-        await kit.refund(f);
-
-        return {
-          f,
-          id: (await kit.dispute(f, { amount: 7000 })).id,
-          cause: "above_balance",
-        };
       },
       "a refund in another currency": async () => {
         const f = await kit.gift();
@@ -272,16 +253,16 @@ describe.skipIf(!ADMIN_URL)(
         }),
     );
 
-    it("records a dispute after the gift, entered lower than what was paid, is corrected", () =>
+    it("records a refund after the gift, entered lower than what was paid, is corrected", () =>
       inTx(db, async () => {
         const f = await kit.gift({ post: true });
         await correct(f, 6000);
-        const { id } = await kit.dispute(f, { amount: 8000 });
+        const { id } = await kit.refund(f, { amount: 8000 });
         const first = await kit.stopped(f.finance, id);
 
         expect(first.message).toMatchObject({
-          what: "dispute",
-          told: "open",
+          what: "refund",
+          told: "succeeded",
           cause: "above_balance",
           giftLowered: true,
           amount: 8000,
@@ -297,22 +278,9 @@ describe.skipIf(!ADMIN_URL)(
 
         await expect(kit.row(f.finance, id)).resolves.toBeUndefined();
         expect((await kit.run(id)).outcome).toBe("applied");
-        await expect(kit.disputes(f.A)).resolves.toMatchObject([
-          { status: "open", cents: 8000 },
+        await expect(kit.refundRows(f)).resolves.toMatchObject([
+          { state: "confirmed", amount: 8000 },
         ]);
-      }));
-
-    it("doesn't point to the gift when a dispute is above what was paid, because no correction helps", () =>
-      inTx(db, async () => {
-        const f = await kit.gift({ post: true });
-        const { id } = await kit.dispute(f, { amount: 12_000 });
-        await correct(f, 12_000);
-        const seen = await kit.stopped(f.finance, id);
-
-        expect(seen.message.cause).toBe("above_gift");
-        expect(seen.message).not.toHaveProperty("giftLowered");
-        answerOf(await kit.retry(f.finance, seen));
-        expect((await kit.run(id)).outcome).toBe("needs_review");
       }));
 
     it("names a refund whose chosen lines no longer hold its amount", () =>

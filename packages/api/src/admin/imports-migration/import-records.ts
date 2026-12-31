@@ -411,6 +411,7 @@ const REFUSALS = {
   already_finished: "reversal_already_finished",
   already_stopped: "reversal_already_stopped",
   import_reversal_confirmed: "import_reversal_confirmed",
+  has_to_be_kept: "draft_must_be_kept",
 } as const satisfies Readonly<Record<string, OutcomeCode>>;
 
 const refusedSchema = z.object({
@@ -453,6 +454,7 @@ const refusedSchema = z.object({
     "already_finished",
     "already_stopped",
     "import_reversal_confirmed",
+    "has_to_be_kept",
   ]),
   reading_changed: z.literal(true).optional(),
 });
@@ -597,6 +599,9 @@ const foundSchema = z
     shown_status: z.enum(IMPORT_STATUSES),
     history: historySchema.default([]),
     resume_fields: z.array(z.string()).optional(),
+    resume_replaces: z
+      .array(z.object({ key: z.string(), kind: z.string() }))
+      .default([]),
     time_zone: z.string(),
     stopped_for: z.string().nullable(),
     waits_for: waitsForSchema.nullable(),
@@ -625,6 +630,7 @@ const foundSchema = z
           field_key: z.string(),
           reason_code: z.literal("right_ended"),
           first_row: z.int().positive(),
+          last_row: z.int().nonnegative().nullish(),
         }),
       ]),
     ),

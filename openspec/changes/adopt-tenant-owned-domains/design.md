@@ -385,7 +385,9 @@ or the person (`ADR-0214`). Two cases are defined and tested before this path is
 built: a person with donor memberships in several organizations (not refused:
 the designation decides), and a signed-in person with no donor membership in the
 designation's organization (ruled in the brief of N5 part 2; refused until it
-is). Guest giving on the organization's public website is unchanged.
+is). On an organization's own donor account address the designation must belong
+to that organization (amended 28 December 2026, last section). Guest giving on
+the organization's public website is unchanged.
 
 **What this supersedes in this file, by section.** Earlier sections remain in
 this file as dated 21/24 November 2026 provenance; wherever they conflict with
@@ -517,8 +519,63 @@ session (registration, recovery, invitation or change of email) is sign-in, so
 its place is a name Core controls, issued and redeemed there before any
 organization-owned name is activated (`tasks.md` task 7.3 (d)). Left open, and
 the owner's: (1) whether the serving-under-paths routing built for signed-in
-pages on an organization's name is removed (asked 3 December 2026); (2) whether
+pages on an organization's name is removed (asked 3 December 2026); and (2) whether
 an organization without a verified domain may use a Core address for the
-Platform API and Remote MCP (no fallback approved in #2898); and (3) how a person with donor memberships
-in several organizations reaches each organization's donor account on Core's
-names (refused today; asked when N5 part 2 is groomed).
+Platform API and Remote MCP (no fallback approved in #2898). How a person with
+donor memberships in several organizations reaches each organization's donor
+account was the third open point; the next section decides it.
+
+## Amendment (2026-12-28 Owner Decision: One Donor Account Address Per Organization)
+
+Donor accounts of different organizations are fully separate for the donor. This
+section governs wherever an earlier one leaves the point open.
+
+1. **The address.** Each organization's donor account is served at
+   `<label>.<zone>` on a name Core controls, for example
+   `give-hope-demo.donor.asymmetric.al`. The zone is set for each environment
+   (`DONOR_ACCOUNT_ZONE`). The label is copied once from the organization's slug
+   and does not follow a later change of the slug. It is not a Site name, has no
+   `site_domains` row and serves no Site.
+2. **What it decides.** The address selects the organization and authorizes
+   nothing. A live donor membership there admits the person, read again on the
+   server for every request.
+3. **No choice between organizations.** No page, message or answer on one
+   organization's address depends on whether the person gives to another. There
+   is no organization chooser, list or switch in the donor account.
+4. **An unknown address** answers like any page that does not exist and never
+   falls back to the shared address.
+5. **The shared address** (the zone's own name) sends signed-in portal
+   visits to the organization's address when the person has an active or
+   suspended donor account at exactly one organization. The path and query
+   go along, except that `/no-access` leads to `/` and a `next` pointing to
+   `/no-access` drops out. A page load ends the shared sign-in before the
+   person signs in at the organization. A person with an active staff or
+   missionary role on a host shared under paths keeps that sign-in and can
+   still switch accounts at `/no-access`. HEAD and navigation data requests
+   leave the sign-in alone. Prefetches and transport paths stay put.
+   People with several donor accounts or none see the same invitation to
+   open their account from the organization's website or an email it sent.
+   Protected links, APIs and hand-offs stay where they were opened. The
+   website hand-off sends the person to the organization's address.
+6. **Checkout.** On an organization's address the designation must belong to that
+   organization. A designation of another organization and an unknown one get the
+   same answer: `400 target_not_found` when a gift is started,
+   `503 giving_unavailable` from the checkout settings,
+   `403 monthly_account_required` for a monthly gift and
+   `404 restart_unavailable` for a restart. On the shared address the designation
+   still decides, as in item (b) of `tasks.md` task 7.3.
+7. **When the address cannot be read.** A hand-off from a website, or a request
+   at an organization's address, answers `503` and offers no shared page instead.
+   The hand-off page has a link that tries again.
+8. **An address stays with its organization.** Taking the migration back keeps
+   the labels. An address that has led to one organization never leads to
+   another while the first one exists.
+
+With the zone unset, every address in use answers as before this amendment. A
+name two or more labels below a Core name, which no environment served before,
+answers `503` in the donor app unless the environment's own settings name it.
+
+This amendment settles the address only. The owner decided on the same day that
+each organization's donor account also has its own login. That follows as an
+amendment of its own; until then the shared native credential of `ADR-0214`
+still applies, and nothing here confirms it.

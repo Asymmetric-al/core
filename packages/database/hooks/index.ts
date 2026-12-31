@@ -15,7 +15,38 @@ export {
 
 export { useAdminContributionsInfiniteGrid } from "./admin-contributions-infinite";
 
-export { useAdminCrmRecordsInfiniteGrid } from "./admin-crm-infinite";
+export { useAdminCrmSearch, rememberCrmRecord } from "./admin-crm-search";
+
+export { useCrmRelationshipEdges } from "./admin-crm-relationship-edges";
+
+export {
+  useCrmParties,
+  useCrmPartyFacets,
+  useSetCrmPartyKind,
+  type PartyListQuery,
+} from "./admin-crm-parties";
+
+export {
+  ADMIN_CRM_TASKS_QUERY_KEY,
+  useCrmTasks,
+  type CrmTaskListQuery,
+} from "./admin-crm-tasks";
+
+export {
+  useCrmPartyViews,
+  PartyViewError,
+  type PartyViewEdit,
+} from "./admin-crm-party-views";
+
+export {
+  ADMIN_CRM_DUPLICATES_QUERY_KEY,
+  ADMIN_CRM_DUPLICATE_PAIR_QUERY_KEY,
+  useCrmDuplicatePair,
+  useCrmDuplicatePairs,
+  useRunCrmDuplicateScan,
+  type DuplicatePairsListQuery,
+  type DuplicateScanOutcome,
+} from "./admin-crm-duplicates";
 
 export {
   ImportRequestError,
@@ -26,11 +57,6 @@ export {
   useActiveImport,
   useImportBatch,
 } from "./use-import-batch";
-
-export {
-  ADMIN_CRM_TAG_OPTIONS_QUERY_KEY,
-  useAdminCrmTagOptions,
-} from "./admin-crm-tags";
 
 export {
   ADMIN_CRM_RECORD_DETAIL_QUERY_KEY,
@@ -311,3 +337,5 @@ export type {
   MissionaryRecurringDonation,
   UpdateRemovalMessage,
 } from "./missionary-donors";
+
+export { useDebouncedValue } from "./use-debounced-value";

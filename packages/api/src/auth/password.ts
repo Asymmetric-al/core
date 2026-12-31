@@ -2,18 +2,22 @@ import {
   keySetWatch,
   readRecoveryWindow,
 } from "@asym/auth/password-recovery-session";
+import {
+  accountTenantIdOf,
+  readAccountTenantState,
+} from "@asym/auth/request-headers";
 import { createAnonymousClient } from "@asym/database/supabase/anonymous";
 import { createClient } from "@asym/database/supabase/server";
 import { z } from "zod";
 
 import { visitorForwardingFetch } from "./auth-links";
 import { refuseUnlessCoreName } from "./core-name-only";
+import { mailboxKey, passwordLimitKey } from "./issuance-keys";
 import {
   noStoreJson,
   providerUnavailable,
   readPassword,
   signInClientAddress,
-  signInAccountKey,
   visitorAddress,
 } from "./sign-in-answers";
 import {
@@ -22,13 +26,10 @@ import {
 } from "../identity/protected-links";
 import {
   clearSignInAccount,
-  settleSignInAttempt,
+  settleSignInQuietly,
   takeSignInAttempt,
 } from "../identity/sign-in-limits";
-import type {
-  SignInOutcome,
-  SignInReservation,
-} from "../identity/sign-in-limits";
+import type { SignInReservation } from "../identity/sign-in-limits";
 import { ApiHttpError, ensureJsonBody } from "../shared/http-errors";
 
 export const PASSWORD_MIN_LENGTH = 8;
@@ -246,7 +247,7 @@ function alreadyEnded(error: ProviderError): boolean {
   );
 }
 
-async function endSession(
+export async function endSession(
   client: SessionEnder,
   accessToken: string | null,
   code: string,
@@ -272,17 +273,6 @@ async function endSession(
   console.error(`[auth] ${code}`);
 }
 
-async function settle(
-  reservation: SignInReservation,
-  outcome: SignInOutcome,
-): Promise<void> {
-  try {
-    await settleSignInAttempt(reservation, outcome);
-  } catch {
-    console.error("[auth] sign_in_release_failed");
-  }
-}
-
 export async function checkCurrentPassword(
   request: Request,
   subject: string,
@@ -295,7 +285,12 @@ export async function checkCurrentPassword(
     return REFUSALS.unavailable;
   }
 
-  const key = { account: signInAccountKey(email), address };
+  const key = passwordLimitKey(
+    accountTenantIdOf(readAccountTenantState(request.headers)),
+    email,
+    address,
+  );
+
   let reservation: SignInReservation | null;
 
   try {
@@ -315,7 +310,7 @@ export async function checkCurrentPassword(
   });
 
   if (!verifier) {
-    await settle(reservation, "provider_failed");
+    await settleSignInQuietly(reservation, "provider_failed");
 
     return REFUSALS.unavailable;
   }
@@ -328,33 +323,33 @@ export async function checkCurrentPassword(
       password: current,
     });
   } catch {
-    await settle(reservation, "provider_failed");
+    await settleSignInQuietly(reservation, "provider_failed");
 
     return REFUSALS.unavailable;
   }
 
   if (checked.error?.name === "AuthInvalidTokenResponseError") {
-    await settle(reservation, "provider_failed");
+    await settleSignInQuietly(reservation, "provider_failed");
 
     return REFUSALS.checkRefused;
   }
 
   if (checked.error) {
     if (!providerUnavailable(checked.error)) {
-      await settle(reservation, "refused");
+      await settleSignInQuietly(reservation, "refused");
 
       return checked.error.code === "invalid_credentials"
         ? REFUSALS.currentRefused
         : REFUSALS.checkRefused;
     }
 
-    await settle(reservation, "provider_failed");
+    await settleSignInQuietly(reservation, "provider_failed");
 
     return REFUSALS.unavailable;
   }
 
   const ownSubject = checked.data.user?.id === subject;
-  await settle(reservation, ownSubject ? "accepted" : "refused");
+  await settleSignInQuietly(reservation, ownSubject ? "accepted" : "refused");
 
   await endSession(
     verifier,
@@ -470,13 +465,16 @@ async function recordPasswordChange(userId: string): Promise<boolean> {
   return false;
 }
 
-async function clearAfterRecovery(email: string | undefined): Promise<void> {
+async function clearAfterRecovery(
+  addressTenantId: string | null,
+  email: string | undefined,
+): Promise<void> {
   if (!email) {
     return;
   }
 
   try {
-    await clearSignInAccount(signInAccountKey(email));
+    await clearSignInAccount(mailboxKey(addressTenantId, email));
   } catch {
     console.error("[auth] sign_in_clear_failed");
   }
@@ -519,6 +517,10 @@ export async function POST(request: Request) {
     return refuse(REFUSALS.signedOut);
   }
 
+  const addressTenantId = accountTenantIdOf(
+    readAccountTenantState(request.headers),
+  );
+
   let recoveryToken: string | null = null;
 
   if (change.current === null) {
@@ -526,7 +528,12 @@ export async function POST(request: Request) {
     let unused: boolean;
 
     try {
-      recovery = await readRecoveryWindow(supabase, undefined, keySet);
+      recovery = await readRecoveryWindow(
+        supabase,
+        undefined,
+        keySet,
+        addressTenantId === null ? undefined : ["recovery", "otp"],
+      );
       recoveryToken =
         (await supabase.auth.getSession()).data.session?.access_token ?? null;
       unused =
@@ -585,7 +592,7 @@ export async function POST(request: Request) {
   const recorded = await recordPasswordChange(person.id);
 
   if (change.current === null) {
-    await clearAfterRecovery(person.email);
+    await clearAfterRecovery(addressTenantId, person.email);
 
     await (recorded
       ? replaceRecoverySession(

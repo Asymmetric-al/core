@@ -5,6 +5,7 @@ import type {
   CallToActionBlockData,
   CardsBlockData,
   FaqBlockData,
+  parseGalleryBlock,
   HeroBlockData,
   ImpactStatsBlockData,
   MediaFeatureBlockData,
@@ -78,6 +79,21 @@ export function RichTextSection({
       ) : null}
       {body ? <div className="prose prose-zinc max-w-none">{body}</div> : null}
     </section>
+  );
+}
+
+export function GallerySection({
+  data,
+  surface,
+}: PublicBlockSectionProps<ReturnType<typeof parseGalleryBlock>>) {
+  return (
+    <div className="grid gap-4 sm:grid-cols-2">
+      {data.map(({ id, ...image }, index) => (
+        <figure key={`${id}-${index}`}>
+          {surface.renderMedia({ ...image, slot: "feature" })}
+        </figure>
+      ))}
+    </div>
   );
 }
 

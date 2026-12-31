@@ -521,7 +521,7 @@ describe.skipIf(!ADMIN_URL)("AL-2674 catalog gate (real stack)", () => {
     }
   });
 
-  it("only the verified-host lookup, the home read, the checkout config read, and the public org-funds list are on the anonymous definer allowlist (D-18: AL-2676: WP3b part 2 adds public.resolve_home_host, ruling Q6; AL-2681 PR 2a adds public.checkout_giving_config, ruling W8-R18; AL-2681 PR 2b names it in its four-argument form; AL-2681 WP8d PR 1 adds public.list_public_organization_funds, Ruling 4; AL-2671 N5 part 2 PR 1 adds public.check_website_hand_off; AL-2680 WP7 4c adds public.admit_public_request; AL-2680 WP7 4d adds public.read_public_release; AL-2680 WP7 4e part 1 adds public.read_public_worker_frame and public.read_public_project_frame; AL-2680 WP7 4e part 2 adds public.read_public_site; AL-2680 WP7 4f part 1 adds public.admit_public_media)", () => {
+  it("pins every approved anonymous definer function and its exact signature (D-18)", () => {
     expect(json(ANON_DEFINER_ALLOWLIST_PATH)).toMatchObject({
       entries: [
         { function: "public.resolve_verified_host(p_host text)" },
@@ -540,6 +540,9 @@ describe.skipIf(!ADMIN_URL)("AL-2674 catalog gate (real stack)", () => {
           function: "public.admit_public_request_v2(p_host text, p_path text)",
         },
         {
+          function: "public.read_public_old_address(p_host text, p_path text)",
+        },
+        {
           function:
             "public.read_public_release(p_host text, p_path text, p_release_id uuid)",
         },
@@ -553,10 +556,11 @@ describe.skipIf(!ADMIN_URL)("AL-2674 catalog gate (real stack)", () => {
         },
         { function: "public.read_public_site(p_host text)" },
         { function: "public.admit_public_media(p_host text, p_asset_id uuid)" },
+        { function: "public.resolve_donor_account_name(p_label text)" },
       ],
     });
     expect(allowlistEntries(json(ANON_DEFINER_ALLOWLIST_PATH))).toHaveLength(
-      12,
+      14,
     );
   });
 
@@ -649,7 +653,7 @@ describe.skipIf(!ADMIN_URL)("AL-2674 catalog gate (real stack)", () => {
     }
   });
 
-  it("an allowlisted read function that is STABLE with an empty search path passes (D-18: AL-2676: the repository's allowlist holds two entries since WP3b part 2; AL-2681 PR 2a's config read makes three, its public fund list four, and AL-2671 N5 part 2's website hand-off check five, and AL-2680 WP7 4c's public admission read six, and WP7 4d's public body read seven, and WP7 4e part 1's two frames nine, and WP7 4e part 2's Site read ten, and WP7 4f part 1's media admission eleven, A7b's page and Site read twelve, so the fixture's makes thirteen)", async () => {
+  it("counts a STABLE fixture with an empty search path alongside all approved reads (D-18)", async () => {
     const r = await judge(
       `create function public.acc2674_ok() returns int language sql stable security definer set search_path = '' as 'select 1';
        ${REVOKE("public.acc2674_ok()")} grant execute on function public.acc2674_ok() to anon;`,
@@ -662,6 +666,6 @@ describe.skipIf(!ADMIN_URL)("AL-2674 catalog gate (real stack)", () => {
     );
 
     expect(r.failures).toEqual([]);
-    expect(r.counts.anonAllowed).toBe(13);
+    expect(r.counts.anonAllowed).toBe(15);
   });
 });

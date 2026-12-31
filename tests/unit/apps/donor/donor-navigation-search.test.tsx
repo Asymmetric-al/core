@@ -17,6 +17,7 @@ import {
   QueryClient,
   QueryClientProvider,
 } from "../../../../packages/database/node_modules/@tanstack/react-query/build/modern/index.js";
+import { DonorPortalBrand } from "../../../../apps/donor/features/donor/components/donor-portal-brand";
 import { DonorPortalHeader } from "../../../../apps/donor/features/donor/components/donor-portal-header";
 
 const scrollDescriptor = Object.getOwnPropertyDescriptor(
@@ -98,7 +99,7 @@ function renderHeader(children?: React.ReactNode) {
     <AppRouterContext value={navigation}>
       <PathnameContext value={navigation.pathname}>
         <QueryClientProvider client={client}>
-          <DonorPortalHeader />
+          <DonorPortalHeader brand={<DonorPortalBrand organization={null} />} />
           {children}
         </QueryClientProvider>
       </PathnameContext>

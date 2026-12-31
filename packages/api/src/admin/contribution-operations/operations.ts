@@ -621,7 +621,7 @@ async function loadContributionOperationDetail(
     reader
       .from("staged_gifts")
       .select(
-        "id, donation_id, status, review_reason, receipt_status, crm_post_status, twenty_record_id, updated_at, gift_date, paid_at",
+        "id, donation_id, status, review_reason, crm_post_status, twenty_record_id, updated_at, gift_date, paid_at",
       )
       .eq("tenant_id", input.tenantId)
       .eq("donation_id", input.contributionId)
@@ -674,7 +674,6 @@ async function loadContributionOperationDetail(
     ? {
         id: asString(stagedGiftResult.data.id) ?? "",
         status: asString(stagedGiftResult.data.status),
-        receiptStatus: asString(stagedGiftResult.data.receipt_status),
         crmPostStatus: asString(stagedGiftResult.data.crm_post_status),
         reviewReason: asString(stagedGiftResult.data.review_reason),
         twentyRecordId: asString(stagedGiftResult.data.twenty_record_id),

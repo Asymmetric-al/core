@@ -11,6 +11,7 @@ import {
   claimEvent,
   enqueue,
   existingDonor,
+  feeFund,
   giftIntake,
   giftOf,
   outcomeOf,
@@ -104,15 +105,34 @@ export function settleKit(db: pg.Client) {
   }
 
   async function gift(
-    options: { post?: boolean; lines?: number[]; paid?: boolean } = {},
+    options: {
+      post?: boolean;
+      lines?: number[];
+      feeCover?: number;
+      paid?: boolean;
+    } = {},
   ) {
     const { A, B, finance } = await organization();
     const admin = await staff(db, A, "admin");
     const email = `${randomUUID()}@example.test`;
     const donor = await existingDonor(db, A, { name: "Refund Donor", email });
 
+    const feeCover =
+      options.feeCover === undefined
+        ? []
+        : [
+            {
+              amount: options.feeCover,
+              fund: await feeFund(db, A),
+              fee: true,
+            },
+          ];
+
     const intake = await giftIntake(db, A, {
-      lines: (options.lines ?? [10_000]).map((amount) => ({ amount })),
+      lines: [
+        ...(options.lines ?? [10_000]).map((amount) => ({ amount })),
+        ...feeCover,
+      ],
       contact: { email, first: "Refund", last: "Donor" },
     });
 

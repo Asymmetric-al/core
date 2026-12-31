@@ -19,7 +19,7 @@ test("announces a pending claim, blocks a second press and announces receipt", a
   const request = Promise.withResolvers<Response>();
   const send = vi.fn<typeof fetch>().mockReturnValue(request.promise);
   vi.stubGlobal("fetch", send);
-  render(<ClaimRequest />);
+  render(<ClaimRequest organization={null} />);
   const button = screen.getByRole("button", { name: "Email me a link" });
 
   const status = screen.getByRole("status");
@@ -49,7 +49,7 @@ test("announces a pending claim, blocks a second press and announces receipt", a
 });
 
 test("promises a link only if there is a match, and says whom to ask if none arrives", () => {
-  render(<ClaimRequest />);
+  render(<ClaimRequest organization={null} />);
 
   expect(
     screen.getByText(

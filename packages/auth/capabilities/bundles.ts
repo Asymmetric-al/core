@@ -15,10 +15,14 @@ const FINANCE_STAFF = [
   "contributions.manage_receipts",
 ] as const;
 
-const FINANCE_APPROVER = [
+const FINANCE_WITH_APPROVAL = [
   ...FINANCE_STAFF,
   "contributions.approve_corrections",
   "contributions.run_refunds",
+] as const;
+
+const FINANCE_APPROVER = [
+  ...FINANCE_WITH_APPROVAL,
   "contributions.use_provider_actions",
 ] as const;
 
@@ -62,10 +66,15 @@ export const CAPABILITY_BUNDLES = deepFreeze({
   ],
   staff_finance: [
     ...STAFF_CONTENT,
-    ...FINANCE_STAFF,
+    ...FINANCE_WITH_APPROVAL,
     ...ACCOUNTING,
     ...FIELD_ACCOUNTS,
     "field_accounts.manage_people",
+    "expenses.manage_program",
+    "expenses.activate_program",
+    "expenses.assign_reviewer",
+    "expenses.cancel_program",
+    "expenses.review",
   ],
   staff_mobilizer: [...STAFF_CONTENT, ...DONOR_CARE],
   staff_development: [...STAFF_CONTENT, ...DONOR_CARE, "web_studio.publish"],

@@ -7,6 +7,31 @@ export interface LeftOutField {
   readonly first_row: number | null;
 }
 
+export interface EarlierLoss {
+  readonly field_key: string;
+  readonly reason_code: "right_ended";
+  readonly first_row: number;
+  readonly last_row: number;
+}
+
+export const earlierLosses = (
+  stored: ReadonlyMap<string, LeftOutField>,
+  lastRow: number,
+): readonly EarlierLoss[] =>
+  [...stored.values()].flatMap(
+    ({ field_key: field, reason_code: reason, first_row: first }) =>
+      reason === "right_ended" && first !== null
+        ? [
+            {
+              field_key: field,
+              reason_code: reason,
+              first_row: first,
+              last_row: lastRow,
+            },
+          ]
+        : [],
+  );
+
 const planSchema = z.object({
   requiredFields: z.array(z.string()),
   columnModes: z
@@ -20,6 +45,7 @@ const planSchema = z.object({
   use: z.object({
     clear: z.array(z.string()).default([]),
     fields: z.array(z.object({ key: z.string(), kind: z.string() })),
+    replace: z.array(z.string()).default([]),
   }),
 });
 
@@ -57,6 +83,14 @@ export const mappedFieldsIn = (content: string) => {
   ];
 };
 
+export const replacedFieldsIn = (content: string) => {
+  const { fields, replace } = contentOf(content).use;
+
+  return fields.flatMap(({ key, kind }) =>
+    replace.includes(key) ? [{ key, kind }] : [],
+  );
+};
+
 export const requiredIn = (content: string) =>
   contentOf(content).requiredFields;
 
@@ -68,27 +102,34 @@ export const sourceFieldsIn = (content: string) =>
 export function omittedIdentifiers(
   content: string,
   leftOut: ReadonlyMap<string, LeftOutField>,
+  earlier: readonly EarlierLoss[],
 ) {
-  const first = new Map<string, number | null>();
+  const { fields } = contentOf(content).use;
 
-  for (const { key, kind } of contentOf(content).use.fields) {
-    const left = leftOut.get(key);
+  const losses = [
+    ...earlier,
+    ...[...leftOut.values()].map((left) => ({ ...left, last_row: null })),
+  ];
 
-    if (!left || (kind !== "source_id" && kind !== "email")) {
-      continue;
-    }
+  return Object.fromEntries(
+    ["email", "source_id"].flatMap((wanted) => {
+      const rows = losses.flatMap(
+        ({ field_key: field, first_row: first, last_row: last }) =>
+          fields.some(({ key, kind }) => key === field && kind === wanted)
+            ? [{ first_row: first, last_row: last }]
+            : [],
+      );
 
-    const prior = first.get(kind);
-
-    if (
-      prior === undefined ||
-      (prior !== null && (left.first_row === null || left.first_row < prior))
-    ) {
-      first.set(kind, left.first_row);
-    }
-  }
-
-  return Object.fromEntries(first);
+      return rows.length === 0
+        ? []
+        : [
+            [
+              wanted,
+              rows.some(({ first_row: first }) => first === null) ? null : rows,
+            ],
+          ];
+    }),
+  );
 }
 
 export function sameFieldsAtConfirm(

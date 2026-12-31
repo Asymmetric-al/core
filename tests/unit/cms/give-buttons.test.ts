@@ -14,6 +14,7 @@ const WORKER = "66666666-6666-4666-8666-666666666666";
 const FUND = "77777777-7777-4777-8777-777777777777";
 
 const SUBJECTS = {
+  article: { missionaryId: null, fundId: null },
   standard: { missionaryId: null, fundId: null },
   missionary: { missionaryId: WORKER, fundId: null },
   project: { missionaryId: null, fundId: FUND },
@@ -23,10 +24,11 @@ const SUBJECTS = {
 >;
 
 const STARTER_ADDRESS = {
+  article: null,
   standard: "/#support-our-ministry",
   missionary: `/checkout?missionary_id=${WORKER}`,
   project: `/checkout?fund_id=${FUND}`,
-} as const satisfies Record<PageFamily, string>;
+} as const satisfies Record<PageFamily, string | null>;
 
 const layoutSchema = z.array(
   z.looseObject({
@@ -51,6 +53,7 @@ function pageOf(family: PageFamily, layout: PageLayout) {
     title: "A page",
     slug: "a-page",
     family,
+    articleDate: "2026-10-15",
     ...SUBJECTS[family],
     layout,
   };
@@ -91,10 +94,10 @@ function buttons(label: string, href: string): PageLayout {
 
 describe("FR-80: a page's Give buttons lead to a place that exists, the same in the preview and once published", () => {
   it.each(PAGE_STARTERS)(
-    "sends both buttons of an untouched $key page to the same place, previewed or published",
+    "keeps the buttons of an untouched $key starter consistent, including no buttons on an article",
     (starter) => {
       const address = STARTER_ADDRESS[starter.family];
-      const both = [address, address];
+      const both = address ? [address, address] : [];
 
       expect(everyReading(starter.family, starter.layout())).toEqual({
         preview: both,

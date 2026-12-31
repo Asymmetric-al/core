@@ -3,6 +3,7 @@
 import { formatSharedContributionAmount } from "@asym/api/admin/contribution-shared";
 import { ownApiFetch } from "@asym/database/own-api";
 import { useLocaleFormat } from "@asym/lib/hooks/use-locale-format";
+import { Alert, AlertDescription } from "@asym/ui/components/shadcn/alert";
 import { Button } from "@asym/ui/components/shadcn/button";
 import {
   Field,
@@ -28,10 +29,12 @@ import type {
   OperationDonorChoice,
   OperationFieldValues,
 } from "@asym/api/admin/contribution-operations/catalog";
+import type { ContributionSourceSurface } from "@asym/api/admin/contribution-operations/types";
 
 import { readRoute } from "@/features/mission-control/route-answer";
 import { runDetached } from "@/lib/detached";
 
+import { entryPointSentence } from "./posted-change-consequence";
 import type { useContributionDetail } from "./contribution-detail-query";
 
 type OperationDetail = ReturnType<typeof useContributionDetail>["data"];
@@ -349,7 +352,7 @@ export function OperationDonorField({
       </FieldLegend>
       <Field data-invalid={Boolean(donorError)}>
         <FieldLabel htmlFor={searchId}>Find the donor</FieldLabel>
-        <div className="flex gap-2">
+        <div className="flex gap-2 @max-[12rem]/operation:flex-col">
           <Input
             id={searchId}
             type="search"
@@ -451,5 +454,67 @@ export function OperationDonorLinkSummary({
         {detail.shared.designationSummary.fundName}
       </dd>
     </dl>
+  );
+}
+
+const HELD_FROM_HISTORY = new Set(["name_mismatch", "possible_duplicate"]);
+
+export function OperationDonorLinkEffect({
+  id,
+  operation,
+  detail,
+  donor,
+  sourceSurface,
+}: {
+  id: string;
+  operation: OperationDefinition;
+  detail: OperationDetail;
+  donor: OperationDonorChoice | null | undefined;
+  sourceSurface: ContributionSourceSurface;
+}) {
+  if (operation.actionType !== "donor_relink" || !detail) {
+    return null;
+  }
+
+  const entryPoint = entryPointSentence(sourceSurface);
+
+  const held = detail.stagedGift?.holds?.some(
+    ({ reason, resolvedAt }) =>
+      resolvedAt === null && HELD_FROM_HISTORY.has(reason),
+  );
+
+  const leavesEarlierDonor =
+    detail.shared.donorId !== null && detail.shared.donorId !== donor?.id;
+
+  return (
+    <div id={id} aria-live="polite">
+      {donor ? (
+        <Alert role="note">
+          <AlertDescription>
+            <strong>What the donor will see</strong>
+            <p>
+              {held
+                ? `Once its review is finished, this gift shows in ${donor.displayName}’s giving history.`
+                : `This gift then shows in ${donor.displayName}’s giving history.`}
+            </p>
+            {leavesEarlierDonor && (
+              <p>
+                It no longer shows in the giving history of the donor it is
+                linked to now.
+              </p>
+            )}
+            <p>
+              Linking sends no receipt. A receipt made when the gift is posted
+              is made out to {donor.displayName}.
+            </p>
+            {entryPoint && <p>{entryPoint}</p>}
+          </AlertDescription>
+        </Alert>
+      ) : (
+        <p className="text-sm text-muted-foreground">
+          Choose a donor to see what they will see. Then you can confirm.
+        </p>
+      )}
+    </div>
   );
 }
