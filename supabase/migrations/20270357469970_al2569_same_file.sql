@@ -352,7 +352,7 @@ CREATE OR REPLACE FUNCTION tenant_guard.relate_address_rows(p_tenant uuid, p_env
         WHERE c.row_number < o.row_number
           AND CASE WHEN c.first = o.first AND c.last IS NOT DISTINCT FROM o.last THEN true
                    WHEN NOT pg_catalog.starts_with(c.whole, o.given) THEN false
-                   ELSE private.crm_first_name_agrees('individual', pg_catalog.concat_ws(' ', c.first, c.last), o.first, o.last) END
+                   ELSE private.crm_first_name_agrees('person', pg_catalog.concat_ws(' ', c.first, c.last), o.first, o.last) END
         LIMIT 1) AS m
      WHERE o.asks AND (o.record_id IS NULL OR o.is_new OR o.record_id IS DISTINCT FROM m.record_id)
   ), written AS (
