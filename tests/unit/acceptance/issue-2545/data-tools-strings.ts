@@ -315,6 +315,7 @@ export const DATA_TOOLS_STRINGS: readonly DataToolsString[] = [
     fieldUse("Email"),
     savedChoiceIs([]),
     savedChoiceIs(["Birthday", "Day first"]),
+    savedChoiceIs([COLUMN_WORDS.lostFieldShort]),
     ...[
       confirmFields(["Surname", "Notes"]),
       chooseFields(["Surname"]),

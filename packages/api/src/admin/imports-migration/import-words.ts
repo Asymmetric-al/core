@@ -657,6 +657,7 @@ export const COLUMN_WORDS = {
   searchField: "Search the fields",
   noFields: "There is no field in Asym that you can edit.",
   lostField: "You can't edit the field that was chosen for this column.",
+  lostFieldShort: "a field you can't edit",
   whyLeaveOut: "Why do you leave it out?",
   whyLeaveThem: "Why do you leave them out?",
   leaveSeveral: "Leave out several columns",

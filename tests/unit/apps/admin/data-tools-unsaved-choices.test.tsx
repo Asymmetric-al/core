@@ -637,6 +637,45 @@ describe("#2566 the error of a save", () => {
   });
 });
 
+describe("#2566 the saved choice beside one that isn't saved", () => {
+  const forTom = (mail: Partial<ImportColumnAnswer>): Prepared => {
+    const prepared = preparedWith({
+      columns: [
+        column(1, "Given name", "first_name"),
+        column(2, "Mail", null, mail),
+      ],
+    });
+
+    return {
+      ...prepared,
+      fields: prepared.fields.filter(({ key }) => key !== "email"),
+    };
+  };
+
+  it.each([
+    [
+      "a field that this person can't edit",
+      { field: "email" },
+      "Saved choice: a field you can't edit.",
+    ],
+    ["nothing at all", {}, "Saved choice: none."],
+    [
+      "a column that is left out",
+      { reason: "not_sure" as const },
+      "Saved choice: Leave out, We aren't sure what it holds.",
+    ],
+  ])("is named when it is %s", async (_what, mail, words) => {
+    await open(draftAt(3, forTom({})));
+    view = draftAt(4, forTom(mail));
+    await leaveOut("Mail");
+
+    expect(alertText()).toContain(TOO_LATE);
+    expect(within(card("Mail")).getByText(NOT_YET)).toBeTruthy();
+    expect(within(card("Mail")).getByText(words)).toBeTruthy();
+    expect(view.prepared?.mapping?.columns[1]).toMatchObject(mail);
+  });
+});
+
 describe("#2566 choices on two steps", () => {
   const theirRow = () => {
     view = {

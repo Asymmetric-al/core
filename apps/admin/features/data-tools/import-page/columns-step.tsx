@@ -238,11 +238,10 @@ function savedWords(
     );
   }
 
-  const label = fields.get(field)?.label;
   const format = rules?.dateFormat;
 
   return savedChoiceIs([
-    ...(label === undefined ? [] : [label]),
+    fields.get(field)?.label ?? COLUMN_WORDS.lostFieldShort,
     ...(format === undefined ? [] : [DATE_FORMAT_WORDS[format]]),
   ]);
 }
