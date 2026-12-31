@@ -4,12 +4,18 @@ import {
   USD_GIFT_BOUNDS_CENTS,
 } from "@asym/api/donate/fee-policy";
 
-import { isCheckoutNumber, isCheckoutRecordValue } from "./checkout-words";
+import {
+  CHECKOUT_WORDS,
+  isCheckoutNumber,
+  isCheckoutRecordValue,
+} from "./checkout-words";
 import type { CheckoutJsonValue } from "./checkout-words";
 
 export const CARD_RATE_BEFORE_THE_CHOICE_BPS = 290;
 
 export type OfferedFee = { startsTicked: boolean; rateBps: number };
+
+export type FeeSetting = { offeredFee: OfferedFee | null; feeOff: boolean };
 
 export const isCardRate = (value: CheckoutJsonValue): value is number =>
   isCheckoutNumber(value) &&
@@ -32,6 +38,29 @@ export function offeredFeeFrom(value: CheckoutJsonValue): OfferedFee | null {
   }
 
   return { startsTicked: choice === "optional_opt_out", rateBps };
+}
+
+export function feeSettingFrom(value: CheckoutJsonValue): FeeSetting {
+  return {
+    offeredFee: offeredFeeFrom(value),
+    feeOff: isCheckoutRecordValue(value) && value.choice === "off",
+  };
+}
+
+export function feeChangeWords(
+  beforeCents: number,
+  afterCents: number,
+  feeOff: boolean,
+): string | null {
+  if (beforeCents === afterCents) {
+    return null;
+  }
+
+  if (afterCents > 0) {
+    return CHECKOUT_WORDS.feeChangedToo;
+  }
+
+  return feeOff ? CHECKOUT_WORDS.feeGoneToo : CHECKOUT_WORDS.feeNotAdded;
 }
 
 export function feeCents(amountCents: number, cardRateBps: number | null) {

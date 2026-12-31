@@ -11,18 +11,24 @@ export function useCardFee(
 
   const offered = changed ? changed.offered : given;
 
+  const coversWith = (next: OfferedFee | null) =>
+    offered !== null && next !== null && (chosen ?? offered.startsTicked);
+
   return {
     chosen,
     choose: setChosen,
     offered,
     renew: (next: OfferedFee | null) => {
-      if (offered || next) {
-        setChosen((said) => said ?? offered?.startsTicked ?? false);
+      if (offered) {
+        setChosen((said) => said ?? offered.startsTicked);
+      } else if (next) {
+        setChosen(false);
       }
 
       setChanged({ offered: next });
     },
-    coverFees: offered !== null && (chosen ?? offered.startsTicked),
+    coversWith,
+    coverFees: coversWith(offered),
     change: (next: OfferedFee | null) => {
       setChanged({ offered: next });
 

@@ -877,6 +877,12 @@ Return all moved accounts before rolling back the migrations, validation
 first. Rollback refuses while any account remains moved. It keeps the
 previous login and reservation details on bound logins for reuse.
 
+Undo `20270357366802` and `20270357366801` before the rollback of the inbox
+cover (`20270357366795`) or of Support replies (`20270357366781`). The move
+changes functions of both in place. In another order its rollback fails, and
+running those migrations again can show a protected worker's name or address.
+If accounts have been moved, repair forward instead.
+
 ### 5.11 Auth server settings and donor logins
 
 A donor account may have a login of its own, with a generated address at the
