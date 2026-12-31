@@ -10,4 +10,6 @@
 | `tenant_guard.read_contribution_change_approvals(uuid, uuid, boolean)`                                  | DEFINER  | `tenant_guard` (owner), `authenticated` |
 | `tenant_guard.preview_posted_gift_change(uuid, uuid, integer, text, jsonb, uuid)`                       | DEFINER  | `tenant_guard` (owner), `authenticated` |
 
-Migration `20270357366758_al2671_gift_payment_and_anonymity.sql` uses the same online payment figures for the correction form, previews, requests and posted changes. Only confirmed refunds and lost disputes reduce the original payment. The person record includes the current anonymity choice for each gift the caller can see. Existing functions retain their grants and search paths. The rollback restores their earlier definitions and removes the private payment helper.
+Migration `20270357366758_al2671_gift_payment_and_anonymity.sql` uses the same online payment limit for the correction form, previews, requests and posted changes. Only confirmed refunds and lost disputes reduce the original payment. The form and refusal show the payment and limit to staff who can request corrections. Only assignments with `contributions.apply_corrections` receive the two deductions. Returning either deduction separately would reveal the other by subtraction.
+
+The person record includes the current anonymity choice for each gift the caller can see. Existing functions retain their grants and search paths. The rollback restores their earlier definitions and removes the private payment helper.

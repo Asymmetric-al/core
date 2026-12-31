@@ -173,6 +173,26 @@ test.each([
     "The donor paid $200.00 and $50.00 was lost in a dispute, so the amount can't be higher than $150.00.",
   ],
   [
+    "USD",
+    10_000,
+    null,
+    null,
+    10_000,
+    "100.01",
+    "The donor paid $100.00 online.",
+    "The donor paid $100.00, so the amount can't be higher than that.",
+  ],
+  [
+    "USD",
+    20_000,
+    null,
+    null,
+    15_000,
+    "150.01",
+    "The donor paid $200.00 online. The amount can be corrected up to $150.00.",
+    "The amount can't be higher than $150.00.",
+  ],
+  [
     "JPY",
     2000,
     500,
@@ -183,7 +203,7 @@ test.each([
     "The donor paid ¥2,000 and got ¥500 back, and ¥250 was lost in a dispute, so the amount can't be higher than ¥1,250.",
   ],
 ] as const)(
-  "describes a %s online payment of %i after %i back and %i lost",
+  "describes a %s online payment of %i after %s back and %s lost",
   async (
     currency,
     paidCents,

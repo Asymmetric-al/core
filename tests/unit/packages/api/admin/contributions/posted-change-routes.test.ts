@@ -777,6 +777,26 @@ test.each([
     "This gift was paid online. The donor paid $200.00 and got $50.00 back, so the amount can't be higher than $150.00.",
   ],
   [
+    JSON.stringify({
+      currency: "usd",
+      paidCents: 10_000,
+      refundedCents: null,
+      lostCents: null,
+      maximumCents: 7000,
+    }),
+    "This gift was paid online. The amount can't be higher than $70.00.",
+  ],
+  [
+    JSON.stringify({
+      currency: "usd",
+      paidCents: 10_000,
+      refundedCents: null,
+      lostCents: null,
+      maximumCents: 0,
+    }),
+    "This gift was paid online. Its amount can't be corrected any more.",
+  ],
+  [
     "private diagnostic",
     "This amount is higher than the online payment left for this gift.",
   ],

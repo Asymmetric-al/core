@@ -74,6 +74,7 @@ DECLARE
   lost bigint;
   maximum bigint;
   currency_code text;
+  sees_breakdown boolean;
   payment jsonb;
 BEGIN
   IF pg_catalog.current_setting('app.current_tenant_id', true) IS DISTINCT FROM p_tenant::text THEN
@@ -95,9 +96,16 @@ BEGIN
   IF NOT FOUND THEN RETURN NULL; END IF;
 
   maximum := GREATEST(0, paid - refunded - lost);
+  -- Requesters need the limit. Showing the refund alongside it would let
+  -- them calculate the dispute loss, even if the loss itself were hidden.
+  sees_breakdown := 'contributions.apply_corrections' = ANY(
+    authz.assignment_capabilities(tenant_guard.request_assignment_id())
+  );
   payment := pg_catalog.jsonb_build_object(
-    'currency', currency_code, 'paidCents', paid, 'refundedCents', refunded,
-    'lostCents', lost, 'maximumCents', maximum
+    'currency', currency_code, 'paidCents', paid,
+    'refundedCents', CASE WHEN sees_breakdown THEN refunded END,
+    'lostCents', CASE WHEN sees_breakdown THEN lost END,
+    'maximumCents', maximum
   );
   IF p_total > maximum THEN
     RAISE EXCEPTION 'Online gift payment limit' USING ERRCODE = 'P2671', DETAIL = payment::text;

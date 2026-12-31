@@ -744,6 +744,51 @@ describe.skipIf(!ADMIN_URL)(
         }),
     );
 
+    it.each(["lost", "won"] as const)(
+      "limits a request without telling a mobilizer whether a dispute was %s",
+      (status) =>
+        inTx(db, async () => {
+          const { A, stage, gift } = await posted([10_000]);
+          const requester = await staff(db, A, "mobilizer");
+          const finance = await staff(db, A, "finance");
+          const lost = status === "lost" ? 3000 : 0;
+          const maximumCents = 10_000 - lost;
+          expect(
+            (await kit.event(stage, "dispute", status, 3000)).reduced,
+          ).toMatchObject({ outcome: "applied" });
+
+          for (const who of [requester, finance]) {
+            const expected = {
+              currency: "usd",
+              paidCents: 10_000,
+              refundedCents: who === finance ? 0 : null,
+              lostCents: who === finance ? lost : null,
+              maximumCents,
+            };
+
+            const answer = await asCaller(
+              db,
+              who,
+              "select public.read_contribution_change_approvals($1,false) r",
+              [gift],
+            );
+
+            expect(answer.ok, answer.message).toBe(true);
+            expect(readCommand(answer.rows[0]).onlinePayment).toEqual(expected);
+
+            const tooMuch = await preview(
+              who,
+              gift,
+              "amount_correction",
+              maximumCents + 1,
+            );
+
+            expect(tooMuch).toMatchObject({ ok: false, code: "P2671" });
+            expect(JSON.parse(readText(tooMuch.detail))).toEqual(expected);
+          }
+        }),
+    );
+
     it.each(["donation", "confirmed refund", "pending refund"] as const)(
       "counts a return recorded only as a %s when it went through",
       (source) =>
