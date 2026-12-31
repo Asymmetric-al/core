@@ -437,6 +437,7 @@ describe.skipIf(!ADMIN_URL)("AL-2543 import rights by assignment", () => {
         p_membership_id: member.assignment ?? null,
         p_operation_id: randomUUID(),
         p_import_id: randomUUID(),
+        p_import_ids: [randomUUID()],
         p_wish: "cancel",
         p_left_out_fields: "[]",
         p_kind: "people_import",
