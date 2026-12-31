@@ -1384,22 +1384,21 @@ function OpenImport({
         ) : null}
         {showsResults ? null : problem}
       </Section>
-      {current && isRefreshed && view.mayDiscard ? (
-        <DiscardDraft
-          key={view.revision}
-          {...step}
-          busy={
-            step.busy ||
-            behind ||
-            isUnread ||
-            isSaving ||
-            isUnseen ||
-            isWaiting ||
-            hasUnsaved ||
-            sending !== undefined
-          }
-        />
-      ) : null}
+      <DiscardDraft
+        {...step}
+        heading={heading}
+        isOffered={current && isRefreshed && view.mayDiscard === true}
+        busy={
+          step.busy ||
+          behind ||
+          isUnread ||
+          isSaving ||
+          isUnseen ||
+          isWaiting ||
+          hasUnsaved ||
+          sending !== undefined
+        }
+      />
     </>
   );
 }

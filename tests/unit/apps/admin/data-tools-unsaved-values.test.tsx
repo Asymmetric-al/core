@@ -66,6 +66,8 @@ const CHANGED_MEANWHILE = "Somebody changed these choices meanwhile.";
 const VALUES_WAIT = "Your choices on the Values step aren't saved yet.";
 const NOT_LOADED = "We couldn't load these values.";
 const VALUES_HIDDEN = "Values are hidden.";
+const DRAFT_CHANGED = "This import changed while this question was open.";
+const NOT_ANY_MORE = "You can't discard this draft any more.";
 const NAME = "Name of the system";
 
 const REVIEW_WAITS =
@@ -2067,6 +2069,89 @@ describe("#2566 discarding a draft", () => {
 
     await press(SHOW_SAVED);
     expect(isHeld("Discard draft")).toBe(false);
+  });
+
+  describe("with its question open", () => {
+    const question = () =>
+      screen.queryByRole("alertdialog", { name: "Discard this draft?" });
+
+    beforeEach(async () => {
+      await open({ ...checking(true), prepared: PREPARED, mayDiscard: true });
+      await press("Discard draft");
+    });
+
+    it("starts on keeping the draft, without a warning", () => {
+      expect(document.activeElement).toBe(button("Keep draft"));
+      expect(question()?.textContent).not.toContain(DRAFT_CHANGED);
+    });
+
+    it("stays over a change, says so, and sends the newest version", async () => {
+      view = { ...READY, revision: 8, mayDiscard: true };
+      await pass(5000);
+      expect(question()?.textContent).toContain(DRAFT_CHANGED);
+      expect(document.activeElement).toBe(button("Keep draft"));
+
+      await press("Discard draft");
+      expect(sent("POST discard")).toMatchObject([{ expectedRevision: 8 }]);
+    });
+
+    it("keeps the focus when the page behind it opens another step", async () => {
+      view = { ...TO_MATCH, revision: 8, mayDiscard: true };
+      await pass(5000);
+      expect(question()?.textContent).toContain(DRAFT_CHANGED);
+      expect(document.activeElement).toBe(button("Keep draft"));
+
+      await press("Keep draft");
+      expect(heading()).toBe(VALUES);
+      expect(document.activeElement).toBe(button("Discard draft"));
+    });
+
+    it("asks without a warning again after the draft was kept", async () => {
+      view = { ...READY, revision: 8, mayDiscard: true };
+      await pass(5000);
+      await press("Keep draft");
+      expect(question()).toBeNull();
+      expect(document.activeElement).toBe(button("Discard draft"));
+
+      await press("Discard draft");
+      expect(question()?.textContent).not.toContain(DRAFT_CHANGED);
+      expect(sent("POST discard")).toEqual([]);
+    });
+
+    it("stays when the import can't be read", async () => {
+      always.set("GET", lost);
+      await pass(20_000);
+      expect(question()).not.toBeNull();
+      expect(document.activeElement).toBe(button("Keep draft"));
+
+      await press("Keep draft");
+      expect(question()).toBeNull();
+      expect(document.activeElement).toBe(stepHeading());
+    });
+
+    it("says when the draft can't be discarded any more", async () => {
+      view = { ...READY, revision: 8, confirmed: true, mayDiscard: false };
+      await pass(5000);
+      expect(question()?.textContent).toContain(NOT_ANY_MORE);
+      expect(button("Discard draft")).toBeNull();
+      expect(document.activeElement).toBe(button("Keep draft"));
+
+      await press("Keep draft");
+      expect(question()).toBeNull();
+      expect(document.activeElement).toBe(stepHeading());
+      expect(sent("POST discard")).toEqual([]);
+    });
+
+    it("gives the focus back when discarding is refused", async () => {
+      answerNext(
+        "POST discard",
+        saveLast(() => changedBy(TOO_LATE)),
+      );
+      await press("Discard draft");
+      expect(alertText()).toContain(TOO_LATE);
+      expect(question()).toBeNull();
+      expect(document.activeElement).toBe(button("Discard draft"));
+    });
   });
 });
 

@@ -1010,6 +1010,9 @@ export const DISCARD_WORDS = {
   consequences:
     "You cannot reopen this draft or use its file again. Asym keeps a summary and the history of changes. Nothing will be imported.",
   keep: "Keep draft",
+  changed: "This import changed while this question was open.",
+  lookFirst: "Keep the draft to look at the change first.",
+  notAnyMore: "You can't discard this draft any more.",
   closed: "Draft discarded",
   manual: "A staff member discarded this draft. Nothing was imported.",
   expired:
