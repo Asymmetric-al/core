@@ -6,6 +6,7 @@ import { Client } from "pg";
 import { z } from "zod";
 
 import { adminBaseURL } from "./base-urls";
+import { waitForHydratedControl } from "./helpers/auth-mail";
 import { TENANTS } from "./helpers/tenant-address";
 import {
   chooseSecondWebsite,
@@ -79,6 +80,10 @@ async function newMenu(page: Page, title: string, footer = false) {
       .getByText("Site 2", { exact: true }),
   ).toBeVisible();
 
+  const name = page.getByRole("textbox", { name: /^Label/ }).first();
+  await waitForHydratedControl(name);
+  await expect(button(builder(page), "Add link")).toBeEnabled();
+
   if (footer) {
     const purpose = page.getByRole("combobox", { name: "Menu", exact: true });
     await purpose.pressSequentially("Footer menu");
@@ -86,10 +91,9 @@ async function newMenu(page: Page, title: string, footer = false) {
     await expect(page.getByText("Footer menu", { exact: true })).toBeVisible();
   }
 
-  await page
-    .getByRole("textbox", { name: /^Label/ })
-    .first()
-    .pressSequentially(title);
+  await name.click();
+  await name.pressSequentially(title);
+  await expect(name).toHaveValue(title);
 }
 
 async function addLink(
