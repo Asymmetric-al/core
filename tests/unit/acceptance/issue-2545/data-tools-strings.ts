@@ -192,12 +192,19 @@ const changesSeen = [
   { yours: false, name: "Maria Lopez" },
   { yours: false, name: null },
 ].flatMap((by) =>
-  [CHANGED_AT, "2027-05-04T03:42:00Z"].flatMap((now) => {
+  (
+    [
+      ["columns_saved", CHANGED_AT],
+      ["columns_saved", "2027-05-04T03:42:00Z"],
+      ["draft_discarded", CHANGED_AT],
+      ["draft_expired", CHANGED_AT],
+    ] as const
+  ).flatMap(([kind, now]) => {
     const change = latestChangeIn(
       [
         {
           ...by,
-          kind: "columns_saved",
+          kind,
           first_at: CHANGED_AT,
           last_at: CHANGED_AT,
           revision: 5,

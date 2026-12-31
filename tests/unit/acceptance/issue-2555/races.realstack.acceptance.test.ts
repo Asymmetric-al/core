@@ -593,6 +593,35 @@ describe.skipIf(!ADMIN_URL)("#2555 two sessions at once", () => {
     });
   });
 
+  it("keeps a draft that somebody discards while a Legal hold is being placed", async () => {
+    const world = await setup();
+    const { id, revision } = await toReview(stage(world), peopleFile(2), 1);
+    await other.query("begin");
+    await expect(placeAs(other, world, id)).resolves.toMatchObject({
+      data: { outcome: "recorded" },
+    });
+
+    const discarding = world.backend(
+      { staffOf: world.A },
+      "discard_data_import",
+      {
+        p_tenant_id: world.A,
+        p_import_id: id,
+        p_operation_id: randomUUID(),
+        p_expected_revision: revision,
+      },
+    );
+
+    await expect(waits(discarding)).resolves.toBe("waits");
+    await other.query("commit");
+    await expect(discarding).resolves.toEqual({
+      data: { outcome: "has_to_be_kept" },
+    });
+    await expect(
+      countOf(db, T("imports"), "id = $1 and status = 'ready_to_review'", [id]),
+    ).resolves.toBe(1);
+  });
+
   it.each(["placed", "released"])(
     "lets no hold be %s by a person whose assignment ends at that moment",
     async (change) => {

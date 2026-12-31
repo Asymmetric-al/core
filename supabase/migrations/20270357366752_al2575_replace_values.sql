@@ -987,7 +987,10 @@ BEGIN
 
   RETURN tenant_guard.import_results(v_import) || tenant_guard.import_last_rename(v_import)
     || pg_catalog.jsonb_build_object(
-      'discard_at', CASE WHEN v_import.discarded_at IS NULL THEN tenant_guard.draft_discard_due(v_import) END,
+      -- A draft that has to be kept shows no discard date.
+      'discard_at', CASE WHEN v_import.discarded_at IS NULL
+                          AND NOT tenant_guard.artifact_is_held(v_import.tenant_id, 'imports', v_import.id)
+                         THEN tenant_guard.draft_discard_due(v_import) END,
       'discarded_at', v_import.discarded_at,
       'expired', v_import.discarded_at IS NOT NULL AND EXISTS (
         SELECT FROM public.imports_migration_import_steps AS ending

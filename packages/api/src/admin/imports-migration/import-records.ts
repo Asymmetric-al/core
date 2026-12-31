@@ -369,6 +369,7 @@ const REFUSALS = {
   held_row_not_found: "held_row_not_found",
   already_reviewed: "held_row_already_reviewed",
   review_time_over: "not_reviewed_in_time",
+  has_to_be_kept: "draft_must_be_kept",
 } as const satisfies Readonly<Record<string, OutcomeCode>>;
 
 const refusedSchema = z.object({
@@ -395,6 +396,7 @@ const refusedSchema = z.object({
     "held_row_not_found",
     "already_reviewed",
     "review_time_over",
+    "has_to_be_kept",
   ]),
   reading_changed: z.literal(true).optional(),
 });

@@ -15,12 +15,18 @@ import {
 } from "vitest";
 import { z } from "zod";
 
+import { createImportsList } from "../../../../packages/api/src/admin/imports-migration/import-list";
+import { wantedIn } from "../../../../packages/api/src/admin/imports-migration/import-list-answer";
 import { IN_MIGRATE_JOB } from "../../helpers/migrate-jobs";
 import { giveImportRights } from "../issue-2543/import-rights";
+import { holding, holdOf } from "../issue-2555/hold-world";
+import { age, countOf, sweeping, T } from "../issue-2555/sweep-world";
 import {
+  readImport,
   saved,
   stage,
   start,
+  target,
   toColumns,
   toReview,
   turnOn,
@@ -35,7 +41,12 @@ import {
   removeWorld,
 } from "../issue-2557/real-world";
 import type { Member, RealWorld, Step } from "../issue-2557/real-world";
-import { describeDrafts, LETTERS_FILE } from "./drafts-scenarios";
+import {
+  describeDrafts,
+  LETTERS_FILE,
+  shown,
+  workedOn,
+} from "./drafts-scenarios";
 
 const ADMIN_URL = process.env.TENANT_GUARD_IT_ADMIN_DATABASE_URL ?? "";
 const IMPORTS = "public.imports_migration_imports";
@@ -111,18 +122,18 @@ describe.skipIf(!ADMIN_URL)("#2566 one draft in one transaction", () => {
     await turnOn(world);
     const { id, revision } = await toReview(stage(world));
     const member = world.staffOf(world.A);
-    const target = { p_tenant_id: world.A, p_import_id: id };
+    const named = { p_tenant_id: world.A, p_import_id: id };
 
     const read = async () =>
       await callAs(db, member, "read_data_import_plan", {
-        ...target,
+        ...named,
         p_plan_revision: 1,
       });
 
     await expect(read()).resolves.toMatchObject({ data: { outcome: "found" } });
     await expect(
       callAs(db, member, "discard_data_import", {
-        ...target,
+        ...named,
         p_operation_id: randomUUID(),
         p_expected_revision: revision,
       }),
@@ -130,6 +141,127 @@ describe.skipIf(!ADMIN_URL)("#2566 one draft in one transaction", () => {
     await expect(read()).resolves.toMatchObject({
       data: { outcome: "not_found" },
     });
+  });
+
+  it("tells the same history after the rows of the draft are deleted", async () => {
+    const world = await realWorld(db);
+    await turnOn(world);
+    const s = stage(world);
+    const nobody = () => undefined;
+    const id = await workedOn(s, { maria: nobody, tom: nobody });
+    const member = world.staffOf(world.A);
+
+    const { revision } = await readImport(s, id);
+    saved(
+      await s.commands.discard(s.caller(), {
+        operationId: randomUUID(),
+        importId: id,
+        expectedRevision: revision,
+      }),
+    );
+
+    const before = await historyFor(member, id);
+    const kinds = before.map(({ kind }) => kind);
+    expect(kinds).toEqual(
+      expect.arrayContaining([
+        "file_read_again",
+        "rows_corrected",
+        "check_asked",
+        "draft_discarded",
+      ]),
+    );
+
+    const left = async () =>
+      await countOf(db, T("plan_edits"), "import_id = $1", [id]);
+
+    await expect(left()).resolves.toBe(1);
+
+    const sweeps = sweeping(db, world);
+    await sweeps.startDeleting("import_draft", "run_staging");
+    await sweeps.sweep();
+    await expect(left()).resolves.toBe(0);
+    await expect(historyFor(member, id)).resolves.toEqual(before);
+  });
+
+  it("keeps who had asked for a check when the daily report ends the draft", async () => {
+    const world = await realWorld(db);
+    await turnOn(world);
+    const s = stage(world);
+    const nobody = () => undefined;
+    const id = await workedOn(s, { maria: nobody, tom: nobody });
+    const member = world.staffOf(world.A);
+
+    await db.query(
+      `update public.workflow_dispatch_requests
+          set status = 'dead_letter', dead_letter_at = now(), lease_expires_at = null
+        where subject_type = 'import_plan' and subject_id = $1`,
+      [id],
+    );
+    await age(db, id, 40);
+    const before = await historyFor(member, id);
+    expect(before.at(-1)).toMatchObject({ kind: "check_asked", yours: true });
+
+    await sweeping(db, world).sweep();
+    const after = await historyFor(member, id);
+    expect(after.at(-1)).toMatchObject({ kind: "draft_expired", yours: false });
+    expect(after.slice(0, -1)).toEqual(before);
+  });
+
+  it("discards no draft that a Legal hold covers, and gives no date for it", async () => {
+    const world = await realWorld(db);
+    await turnOn(world);
+    const s = stage(world);
+    const draft = await toReview(s);
+    const holds = holding(db, world, sweeping(db, world));
+
+    const datesOf = async () => {
+      const { discard } = await shown(s, draft.id);
+
+      const list = await createImportsList(s.ports).read(
+        s.caller(),
+        wantedIn(new URLSearchParams()),
+      );
+
+      return [
+        discard,
+        "outcome" in list ? list.code : list.imports[0]?.discard,
+      ];
+    };
+
+    const discard = async () =>
+      await s.commands.discard(
+        s.caller(),
+        target(await readImport(s, draft.id)),
+      );
+
+    const stored = async () => {
+      const { rows } = await db.query(
+        `select i.status, i.file_name, u.header_reads is not null as reads
+           from ${IMPORTS} i join ${T("uploads")} u on u.id = i.file_id where i.id = $1`,
+        [draft.id],
+      );
+
+      return z
+        .array(z.object({ status: z.string(), reads: z.boolean() }).loose())
+        .parse(rows);
+    };
+
+    await age(db, draft.id, 40);
+    const before = await stored();
+    const due = await datesOf();
+    expect(due).toMatchObject([{ state: "due" }, { state: "due" }]);
+
+    const hold = holdOf(await holds.placeOn(draft.id));
+    await expect(datesOf()).resolves.toEqual([null, null]);
+    await expect(discard()).resolves.toEqual({
+      outcome: "refused",
+      code: "draft_must_be_kept",
+    });
+    await expect(stored()).resolves.toEqual(before);
+
+    await holds.release(hold.id);
+    await expect(datesOf()).resolves.toEqual(due);
+    await expect(discard()).resolves.toMatchObject({ outcome: "recorded" });
   });
 
   it("requires Prepare on every discard attempt and attributes the one change", async () => {

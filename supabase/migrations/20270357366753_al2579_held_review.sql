@@ -610,27 +610,7 @@ CREATE OR REPLACE FUNCTION tenant_guard.import_history(p_import public.imports_m
  SET search_path TO ''
 AS $function$
   WITH done AS (
-    SELECT s.revision, s.actor_id, s.recorded_at,
-           CASE
-             WHEN s.step = 'rows_decided' AND s.revision IN (
-               SELECT e.revision
-                 FROM public.imports_migration_plan_edits AS e
-                WHERE e.tenant_id = p_import.tenant_id
-                  AND e.environment = p_import.environment
-                  AND e.import_id = p_import.id
-                  AND e.edit_kind <> 'exclude') THEN 'rows_corrected'
-             -- Every file has an upload of its own. Reading it again only records a step.
-             WHEN s.step = 'file_recorded' AND NOT EXISTS (
-               SELECT FROM public.imports_migration_uploads AS u
-                WHERE u.tenant_id = s.tenant_id
-                  AND u.environment = s.environment
-                  AND u.operation_id = s.operation_id) AND EXISTS (
-               SELECT FROM public.imports_migration_uploads AS u
-                WHERE u.tenant_id = p_import.tenant_id
-                  AND u.environment = p_import.environment
-                  AND u.id = p_import.file_id) THEN 'file_read_again'
-             ELSE s.step
-           END AS kind
+    SELECT s.revision, s.actor_id, s.recorded_at, coalesce(s.history_kind, s.step) AS kind
       FROM public.imports_migration_import_steps AS s
      WHERE s.tenant_id = p_import.tenant_id
        AND s.environment = p_import.environment
@@ -638,6 +618,14 @@ AS $function$
     UNION ALL
     SELECT p_import.revision, p_import.checking_actor_id, p_import.checking_started_at, 'check_asked'
      WHERE p_import.checking_started_at IS NOT NULL
+    UNION ALL
+    -- A discarded draft keeps no open check. Its last step says who had asked for one.
+    SELECT s.revision - 1, s.check_asked_by, s.check_asked_at, 'check_asked'
+      FROM public.imports_migration_import_steps AS s
+     WHERE s.tenant_id = p_import.tenant_id
+       AND s.environment = p_import.environment
+       AND s.import_id = p_import.id
+       AND s.check_asked_at IS NOT NULL
     UNION ALL
     -- One line for each reviewer, decision and revision: reviewers who take turns push no line out.
     SELECT r.import_revision, r.actor_id, pg_catalog.max(r.reviewed_at),

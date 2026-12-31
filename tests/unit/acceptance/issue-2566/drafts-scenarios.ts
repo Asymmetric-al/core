@@ -22,6 +22,7 @@ import {
   saved,
   stage,
   start,
+  startCheck,
   target,
   toColumns,
   toReview,
@@ -116,6 +117,43 @@ const mappingOf = async (s: Stage, importId: string) =>
 const doneIn = async (s: Stage, importId: string) =>
   (await shown(s, importId)).history.map(({ who, did }) => [who, did]);
 
+export const workedOn = async (
+  s: Stage,
+  { maria, tom }: { readonly maria: () => void; readonly tom: () => void },
+) => {
+  const first = await toReview(s, `${FILE}\nDee,,dee@example.org,,`);
+  tom();
+  const semicolon = saved(await readWith(s, first, ";"));
+  const comma = saved(await readWith(s, semicolon, ","));
+  maria();
+
+  const confirmed = saved(
+    await s.commands.confirmColumns(s.caller(), {
+      ...target(saved(await confirmHeader(s, comma))),
+      columns: MATCHES,
+    }),
+  );
+
+  const checked = await checkRows(s, target(confirmed));
+  tom();
+
+  const corrected = saved(
+    await s.commands.editRows(s.caller(), {
+      ...target(checked),
+      planRevision: checked.plan?.revision ?? 0,
+      action: "fix",
+      row: 7,
+      column: 2,
+      seen: "",
+      value: "Moss",
+    }),
+  );
+
+  await startCheck(s, target(corrected));
+
+  return first.id;
+};
+
 export function describeDrafts(
   title: string,
   makeWorld: () => Promise<World> | World,
@@ -189,6 +227,78 @@ export function describeDrafts(
       await expect(discard()).resolves.toMatchObject(
         refused("request_refused"),
       );
+    });
+
+    it("tells the same history after the draft is discarded", async () => {
+      const id = await workedOn(s, { maria, tom });
+      const { history: before } = await shown(s, id);
+
+      expect(before.map(({ who, did }) => [who, did])).toEqual([
+        [TOM, "Asked for a check of the rows"],
+        [TOM, "Corrected cells"],
+        [MARIA, "Checked the rows"],
+        [MARIA, "Confirmed the columns"],
+        [MARIA, "Confirmed the header row"],
+        [TOM, "Had the file read in another way"],
+        [MARIA, "Checked the rows"],
+        [MARIA, "Confirmed the columns"],
+        [MARIA, "Confirmed the header row"],
+        [MARIA, "Chose a file"],
+        [MARIA, "Created this import"],
+      ]);
+
+      maria();
+      saved(
+        await s.commands.discard(s.caller(), target(await readImport(s, id))),
+      );
+
+      const [discarded, ...rest] = (await shown(s, id)).history;
+
+      expect(discarded).toMatchObject({
+        who: MARIA,
+        did: "Discarded the draft",
+      });
+      expect(rest).toEqual(before);
+    });
+
+    it("tells a colleague who is still sending a file that the draft was changed", async () => {
+      const draft = await start(s);
+      tom();
+
+      const sending = await s.commands.startUpload(s.caller(), {
+        ...target(draft),
+        fileName: "people.csv",
+        fileType: "csv",
+        sizeBytes: 100,
+      });
+
+      if (sending.outcome === "refused") {
+        throw new Error(sending.code);
+      }
+
+      maria();
+      saved(
+        await s.commands.discard(
+          s.caller(),
+          target(await readImport(s, draft.id)),
+        ),
+      );
+      tom();
+
+      await expect(
+        s.commands.nextPart(s.caller(), {
+          importId: draft.id,
+          uploadId: sending.upload.id,
+        }),
+      ).resolves.toEqual(refused("changed_elsewhere"));
+      await expect(
+        s.commands.startUpload(s.caller(), {
+          ...target(await readImport(s, draft.id)),
+          fileName: "people.csv",
+          fileType: "csv",
+          sizeBytes: 100,
+        }),
+      ).resolves.toEqual(refused("changed_elsewhere"));
     });
 
     it("keeps the starter, rename and column choices distinct when two people share a draft", async () => {

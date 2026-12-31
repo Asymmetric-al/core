@@ -1091,7 +1091,7 @@ describe.skipIf(!ADMIN_URL)("#2555 the Legal hold on a real database", () => {
         {
           role: "authenticated",
           names:
-            "place_import_legal_hold, release_import_legal_hold, tenant_guard.list_import_legal_holds, tenant_guard.place_import_legal_hold, tenant_guard.release_import_legal_hold",
+            "place_import_legal_hold, release_import_legal_hold, tenant_guard.discard_data_import, tenant_guard.list_import_legal_holds, tenant_guard.place_import_legal_hold, tenant_guard.release_import_legal_hold",
         },
         {
           role: "service_role",

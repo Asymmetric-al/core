@@ -495,6 +495,7 @@ interface Row extends PlannedImport {
 
 interface StoredStep {
   readonly step: string;
+  readonly kind: string;
   readonly actor: string;
   readonly at: string;
   readonly revision: number;
@@ -651,8 +652,22 @@ const heldIn = (stored: Stored, args: Arguments): Json => {
 
 const NEWEST_LINES = 200;
 
+const openCheck = ({ row, checker = "" }: Stored): readonly StoredStep[] =>
+  row.checking_started_at === null
+    ? []
+    : [
+        {
+          step: "check_asked",
+          kind: "check_asked",
+          actor: checker,
+          at: row.checking_started_at,
+          revision: row.revision,
+          operation: "",
+        },
+      ];
+
 const reviewLines = ({ reviews }: Stored) => {
-  const lines = new Map<string, StoredStep & { readonly kind: string }>();
+  const lines = new Map<string, StoredStep>();
 
   for (const made of reviews) {
     const kind =
@@ -1026,10 +1041,15 @@ export function memoryWorld(
     operation: string,
     step: string,
     actor = userOf(stored.row.tenant_id),
+    kind = step === "file_recorded" &&
+    files.isReadAgain(stored.row.file_id, operation)
+      ? "file_read_again"
+      : step,
   ) => {
     steps.set(operation, stored.row.id);
     stored.history.push({
       step,
+      kind,
       actor,
       at: staffTime().toISOString(),
       revision: stored.row.revision,
@@ -1043,13 +1063,14 @@ export function memoryWorld(
     step: string,
     changes: Partial<Row>,
     actor?: string,
+    kind?: string,
   ) => {
     stored.row = {
       ...stored.row,
       ...changes,
       revision: stored.row.revision + 1,
     };
-    recordStep(stored, operation, step, actor);
+    recordStep(stored, operation, step, actor, kind);
 
     return answer("recorded", stored);
   };
@@ -1933,6 +1954,9 @@ export function memoryWorld(
           }),
         },
         user,
+        text.parse(args.p_action).startsWith("exclude")
+          ? undefined
+          : "rows_corrected",
       );
 
       const { revision, id } = stored.row;
@@ -3635,40 +3659,7 @@ export function memoryWorld(
   };
 
   const historyOf = (stored: Stored, viewer: string): Json => {
-    const { row } = stored;
-
-    const kindOf = ({ step, operation }: StoredStep) => {
-      if (
-        step === "file_recorded" &&
-        files.isReadAgain(row.file_id, operation)
-      ) {
-        return "file_read_again";
-      }
-
-      const action = editReceipts.get(operation)?.action;
-
-      return step === "rows_decided" &&
-        action !== undefined &&
-        !action.startsWith("exclude")
-        ? "rows_corrected"
-        : step;
-    };
-
-    const done = stored.history.map((each) => ({
-      ...each,
-      kind: kindOf(each),
-    }));
-
-    if (row.checking_started_at !== null) {
-      done.push({
-        step: "check_asked",
-        kind: "check_asked",
-        actor: stored.checker ?? "",
-        at: row.checking_started_at,
-        revision: row.revision,
-        operation: "",
-      });
-    }
+    const done = [...stored.history, ...openCheck(stored)];
 
     for (const line of reviewLines(stored)) {
       const before = done.findLastIndex(
@@ -4162,6 +4153,8 @@ export function memoryWorld(
       ) {
         return { outcome: "changed_elsewhere" };
       }
+
+      stored.history.push(...openCheck(stored));
 
       return change(stored, operation, "draft_discarded", {
         status: "discarded",
