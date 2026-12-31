@@ -507,6 +507,9 @@ for (const width of [390, 768, 1280]) {
     await page.keyboard.press("Enter");
     await expect(choice("Every month")).toContainText("Monthly");
     await expect(choice("Every month")).toBeFocused();
+    await expect(
+      page.getByRole("status").filter({ hasText: "Your choices are saved." }),
+    ).toBeVisible();
     await page.reload();
     await expect(choice("Every month")).toContainText("Monthly");
     await press(page, choice("Other"));
