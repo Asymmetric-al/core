@@ -21,7 +21,7 @@
 --    permission to start. A view that is off, or was never chosen, is no objection: publication
 --    is an optional part (ADR-0116).
 --
--- A visit takes no lock. One that overlaps a save can still show the view before it. Every visit
+-- A visit takes no lock on the view. One that overlaps a save can still show the view before it. Every visit
 -- that begins after the save was confirmed follows the new one.
 --
 -- Recovery. The file is one transaction, so a run that fails leaves nothing behind and can run

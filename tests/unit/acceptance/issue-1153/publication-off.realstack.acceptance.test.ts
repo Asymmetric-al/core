@@ -306,7 +306,7 @@ describe.skipIf(!ADMIN_URL)(
         const names = async (who: typeof neighbour) => {
           const own = await listOf(db, who);
 
-          return own.outcome === "found"
+          return own.outcome === "found" && own.answer.state === "found"
             ? own.answer.accounts.map(({ legalEntityName }) => legalEntityName)
             : own.outcome;
         };
@@ -356,6 +356,61 @@ describe.skipIf(!ADMIN_URL)(
         await expect(linkOf(db, org.reader)).resolves.toEqual({
           outcome: "not_found",
         });
+      });
+    });
+
+    it("gives the content of a published, started account to nobody without access to it", async () => {
+      await inTx(db, async () => {
+        const org = await world();
+        const account = await accountOf(db, org.x);
+        const stranger = await missionary(db, org);
+        await db.query(startsAt(LONG_AGO));
+        await publish(db, org.finance, org.entity, "balance_and_activity");
+
+        await expect(contentOf(db, org.reader, account)).resolves.toMatchObject(
+          { status: "published", balance: { amountMinor: "0" } },
+        );
+        await expect(contentOf(db, stranger, account)).resolves.toBe(ABSENT);
+      });
+    });
+
+    it("names no account while two that finance shows look the same, and doesn't count the ones it hides", async () => {
+      await inTx(db, async () => {
+        const org = await world();
+        const branch = await addEntity(db, org.tenant);
+        await grantAllEntities(db, org.finance);
+
+        const z = await supportAssignment(
+          db,
+          { ...org, entity: branch },
+          "Branch work",
+        );
+
+        for (const assignment of [org.y, z]) {
+          await savePerson(
+            db,
+            org.finance,
+            adding(assignment, org.reader.worker),
+          );
+        }
+
+        const away = await accountOf(db, z);
+        await publish(db, org.finance, branch, "activity_only");
+        await publish(db, org.finance, org.entity, "activity_only");
+        await expect(listOf(db, org.reader)).resolves.toEqual({
+          outcome: "found",
+          answer: { state: "multiple" },
+        });
+        await expect(linkOf(db, org.reader)).resolves.toEqual({
+          outcome: "offered",
+        });
+
+        await publish(db, org.finance, org.entity, "hidden");
+        const own = await listOf(db, org.reader);
+        expect(own).toMatchObject({
+          answer: { state: "found", accounts: [{ fieldAccountId: away }] },
+        });
+        expect(JSON.stringify(own)).not.toContain("Quiet Org");
       });
     });
 

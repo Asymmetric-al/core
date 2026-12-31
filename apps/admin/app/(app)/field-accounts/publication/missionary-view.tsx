@@ -6,6 +6,7 @@ import {
 import { ownApiFetch } from "@asym/database/own-api";
 import { useLocaleFormat } from "@asym/lib/hooks/use-locale-format";
 import { Button } from "@asym/ui/components/shadcn/button";
+import { Skeleton } from "@asym/ui/components/shadcn/skeleton";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useId, useRef, useState } from "react";
 
@@ -250,7 +251,7 @@ function Choice({
 export function MissionaryView() {
   const heading = useId();
 
-  const { data, error, refetch } = useQuery({
+  const { data, error, isPending, refetch } = useQuery({
     queryKey: [...FIELD_ACCOUNTS_QUERY_KEY, "publication"],
     queryFn: ({ signal }) =>
       readRoute(() => ownApiFetch(route, { signal }), publicationSchema, {
@@ -272,6 +273,12 @@ export function MissionaryView() {
       </h2>
       {error ? (
         <p role="alert">{unread} Refresh Field Accounts to try again.</p>
+      ) : null}
+      {isPending ? (
+        <div role="status">
+          <span className="sr-only">Loading what missionaries can see</span>
+          <Skeleton aria-busy="true" className="h-20 rounded-lg" />
+        </div>
       ) : null}
       {data && !error
         ? data.legalEntities.map((entity) => (

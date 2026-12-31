@@ -254,6 +254,23 @@ describe("AL-1161 missionary view", () => {
 
   const initial = { outcome: "found", legalEntities: [entity] };
 
+  it("says in words that it is still reading what missionaries can see", async () => {
+    const reading = Promise.withResolvers<Response>();
+    const view = show(permissions, () => reading.promise);
+
+    const section = await view.findByRole("region", {
+      name: "What missionaries can see",
+    });
+
+    expect(section.querySelector('[role="status"]')?.textContent).toBe(
+      "Loading what missionaries can see",
+    );
+    expect(section.querySelector('[aria-busy="true"]')).toBeTruthy();
+    reading.resolve(Response.json(initial));
+    await view.findByRole("button", { name: "Choose missionary view" });
+    expect(textOf(view)).not.toContain("Loading what missionaries can see");
+  });
+
   it("previews without a default or a write and reuses the exact command after a lost answer", async () => {
     const writes: string[] = [];
 

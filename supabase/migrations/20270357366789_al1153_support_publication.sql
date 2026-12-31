@@ -322,6 +322,7 @@ DECLARE
   v_ctx tenant_guard.command_context;
   v_allowed UUID[];
   v_accounts JSONB;
+  v_alike BOOLEAN;
   v_as_of TIMESTAMPTZ;
 BEGIN
   v_ctx := tenant_guard.begin_human_command(p_tenant_id, 'field_accounts.view_own');
@@ -345,7 +346,10 @@ BEGIN
     RETURN pg_catalog.jsonb_build_object('outcome', 'not_found');
   END IF;
 
-  SELECT pg_catalog.jsonb_agg(
+  -- Accounts with the same legal entity and currency read the same until each has
+  -- a name that is written for missionaries, so none of them is shown then.
+  SELECT pg_catalog.count(*) > pg_catalog.count(DISTINCT (a.legal_entity_id, a.currency)),
+         pg_catalog.jsonb_agg(
            pg_catalog.jsonb_build_object(
              'field_account_id', a.id,
              'legal_entity_name', COALESCE(NULLIF(pg_catalog.btrim(le.legal_name), ''), le.name),
@@ -353,7 +357,7 @@ BEGIN
            ) || private.published_support_account(a.tenant_id, a.id, v_as_of)
            ORDER BY COALESCE(NULLIF(pg_catalog.btrim(le.legal_name), ''), le.name), a.currency COLLATE "C", a.id
          )
-    INTO v_accounts
+    INTO v_alike, v_accounts
     FROM private.field_accounts AS a
     JOIN public.legal_entities AS le
       ON le.tenant_id = a.tenant_id
@@ -363,6 +367,8 @@ BEGIN
 
   IF v_accounts IS NULL THEN
     RETURN pg_catalog.jsonb_build_object('outcome', 'not_found');
+  ELSIF v_alike THEN
+    RETURN pg_catalog.jsonb_build_object('outcome', 'multiple');
   END IF;
 
   RETURN pg_catalog.jsonb_build_object(

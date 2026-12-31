@@ -1,6 +1,18 @@
--- AL-1153 and AL-1161. After the first decision, repair forward.
+-- AL-1153 and AL-1161. Run it only while 20270357366789 is the newest applied: undo
+-- 20270357366792, 20270357366791 and 20270357366790 first. It refuses while functions of the
+-- first two still read the table that it drops. After the first decision, repair forward.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
+DO $$
+BEGIN
+  IF pg_catalog.to_regprocedure('private.field_account_shown_profile(uuid,uuid)') IS NOT NULL
+     OR pg_catalog.to_regprocedure(
+          'private.field_support_notice_objection(uuid,uuid,uuid,uuid,text)') IS NOT NULL THEN
+    RAISE EXCEPTION 'later_publication_migrations_applied'
+      USING ERRCODE = '55000', HINT = 'Undo 20270357366792, 20270357366791 and 20270357366790 first.';
+  END IF;
+END;
+$$;
 LOCK TABLE private.field_account_publications IN ACCESS EXCLUSIVE MODE;
 DO $$
 BEGIN

@@ -188,10 +188,11 @@ describe.skipIf(!ADMIN_URL)(
             service.createSupportAssignment(creation(org.entity)),
           ).resolves.toEqual(NOT_FOUND);
 
-          const own = await service.listOwnSupportAccounts();
-          expect(
-            own.outcome === "found" ? own.answer.accounts : [],
-          ).toHaveLength(who === org.teammate ? 1 : 0);
+          await expect(service.listOwnSupportAccounts()).resolves.toMatchObject(
+            who === org.teammate
+              ? { answer: { accounts: { length: 1 } } }
+              : NOT_FOUND,
+          );
           expect(changedBetween(before, await factsOf(db, org.tenant))).toEqual(
             [],
           );

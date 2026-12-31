@@ -87,7 +87,7 @@ export const supportPersonRow = z.union([
   }),
 ]);
 
-export const ownSupportAccountsRow = z
+const accountsRow = z
   .strictObject({
     outcome: z.literal("found"),
     accounts: z.array(
@@ -110,3 +110,10 @@ export const ownSupportAccountsRow = z
     observedAt: row.observed_at,
   }))
   .pipe(ownSupportAccountsSchema);
+
+export const ownSupportAccountsRow = z.union([
+  accountsRow,
+  z
+    .strictObject({ outcome: z.literal("multiple") })
+    .transform(({ outcome }) => ({ state: outcome })),
+]);

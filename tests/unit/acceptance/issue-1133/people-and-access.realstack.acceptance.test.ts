@@ -715,7 +715,7 @@ describe.skipIf(!ADMIN_URL)(
       });
     });
 
-    it("shows each published account separately and removes only the withdrawn grant", async () => {
+    it("limits the view to one live account without identifying several accounts in the same currency", async () => {
       await inTx(db, async () => {
         const org = await peopleOrg(db);
         await publish(db, org.finance, org.entity, "activity_only");
@@ -732,25 +732,19 @@ describe.skipIf(!ADMIN_URL)(
 
         await expect(ownOf(db, who)).resolves.toMatchObject(visible);
         await save(db, org.finance, adding(org.y, who.worker));
-        const both = await ownOf(db, who);
-        expect(both.outcome).toBe("found");
-
-        if (both.outcome !== "found") {
-          throw new Error(both.outcome);
-        }
-
-        expect(both.answer.accounts).toHaveLength(2);
-        expect(
-          new Set(both.answer.accounts.map((entry) => entry.fieldAccountId))
-            .size,
-        ).toBe(2);
+        await expect(
+          asCaller(db, who, OWN_READ, [org.tenant]),
+        ).resolves.toMatchObject({
+          rows: [{ r: { outcome: "multiple" } }],
+        });
+        await expect(ownOf(db, who)).resolves.toEqual({
+          outcome: "found",
+          answer: { state: "multiple" },
+        });
         signInMissionary(who);
         const response = await readOwn();
         expect(response.headers.get("cache-control")).toBe("private, no-store");
-        await expect(response.json()).resolves.toMatchObject({
-          state: "found",
-          accounts: both.answer.accounts,
-        });
+        await expect(response.json()).resolves.toEqual({ state: "multiple" });
 
         const version = await reviewedGrant(
           db,
@@ -765,6 +759,44 @@ describe.skipIf(!ADMIN_URL)(
           withdrawing(org.y, who.assignment, version),
         );
         await expect(ownOf(db, who)).resolves.toMatchObject(visible);
+      });
+    });
+
+    it("shows the accounts of one legal entity apart while each has its own currency", async () => {
+      await inTx(db, async () => {
+        const org = await peopleOrg(db);
+        await publish(db, org.finance, org.entity, "activity_only");
+        const who = await missionary(db, org);
+        await save(db, org.finance, adding(org.x, who.worker));
+        await role(db, null);
+        await db.query(
+          `INSERT INTO private.field_account_default_currencies
+             (tenant_id, legal_entity_id, version, currency, effective_from, confirmed_by, confirmed_by_assignment_id, command_id)
+           SELECT tenant_id, legal_entity_id, 2, 'eur', now(), confirmed_by, confirmed_by_assignment_id, gen_random_uuid()
+             FROM private.field_account_default_currencies WHERE tenant_id = $1`,
+          [org.tenant],
+        );
+        await db.query(
+          `INSERT INTO private.field_accounts (tenant_id, legal_entity_id, support_assignment_id, currency, currency_version)
+           VALUES ($1, $2, $3, 'eur', 2)`,
+          [org.tenant, org.entity, org.x],
+        );
+
+        await expect(ownOf(db, who)).resolves.toMatchObject({
+          answer: {
+            state: "found",
+            accounts: [
+              { legalEntityName: "Quiet Org Inc.", currency: "eur" },
+              { legalEntityName: "Quiet Org Inc.", currency: "usd" },
+            ],
+          },
+        });
+
+        await save(db, org.finance, adding(org.y, who.worker));
+        await expect(ownOf(db, who)).resolves.toEqual({
+          outcome: "found",
+          answer: { state: "multiple" },
+        });
       });
     });
 

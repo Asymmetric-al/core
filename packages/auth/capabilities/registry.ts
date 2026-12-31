@@ -137,7 +137,7 @@ export const CAPABILITY_REGISTRY = deepFreeze({
   "field_accounts.manage_publication": {
     label: "Choose what missionaries see",
     description:
-      "Choose whether missionaries with access see recorded activity alone or also the support balance for each currency.",
+      "Choose whether missionaries with access see nothing, recorded activity alone, or also the support balance for each currency.",
     domain: "field_accounts",
     source: "code",
   },

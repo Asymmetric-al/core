@@ -212,6 +212,24 @@ describe("AL-1137: a missionary's own support account", () => {
     expect(view.queryByRole("link", entry)).toBeNull();
   });
 
+  it("gives a notice in place of accounts that look the same, and shows the account after a fresh read", async () => {
+    own = () => Response.json({ state: "multiple" });
+    const view = show();
+
+    const notice = await view.findByText(
+      "This page can’t show your support accounts separately yet. Contact the finance team at your organization for details.",
+    );
+
+    expect(notice.closest('[role="status"]')).toBeTruthy();
+    expect(view.queryByRole("list", { name: "Support accounts" })).toBeNull();
+    expect(view.container.textContent).not.toMatch(/Quiet Org Inc|USD|f1/u);
+    expect(view.getByRole("link", entry)).toBeTruthy();
+    own = () => Response.json(FOUND);
+    await client.invalidateQueries();
+    await view.findByText(NOT_STARTED);
+    expect(notice.isConnected).toBe(false);
+  });
+
   it("shows each of several accounts", async () => {
     own = () =>
       Response.json({

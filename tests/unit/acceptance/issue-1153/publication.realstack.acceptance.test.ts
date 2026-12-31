@@ -135,13 +135,24 @@ describe.skipIf(!ADMIN_URL)("AL-1161 prospective support publication", () => {
         "UPDATE private.field_account_publications SET version=4 WHERE version=1",
         "DELETE FROM private.field_account_publications",
         "TRUNCATE private.field_account_publications",
-        migration("rollback_"),
       ]) {
         await expect(attempt(db, sql)).resolves.toMatchObject({
           ok: false,
           code: "23514",
         });
       }
+
+      for (const later of filesFrom(
+        "20270357366790_al1139_reader_proof.sql",
+      ).toReversed()) {
+        await db.query(migration("rollback_", later));
+      }
+
+      await expect(attempt(db, migration("rollback_"))).resolves.toMatchObject({
+        ok: false,
+        code: "23514",
+        message: "publication_already_in_use",
+      });
     }));
 
   it("rejects the wrong scope, fabricated profiles and lost authority even on replay", () =>
@@ -297,6 +308,28 @@ describe.skipIf(!ADMIN_URL)("AL-1161 prospective support publication", () => {
       });
     },
   );
+
+  it("refuses to go back while a later migration still reads the published views", () =>
+    inTx(db, async () => {
+      for (const later of filesFrom(
+        "20270357366791_al1139_support_updates.sql",
+      ).toReversed()) {
+        const before = await catalogOf(db);
+        await expect(
+          attempt(db, migration("rollback_")),
+        ).resolves.toMatchObject({
+          ok: false,
+          code: "55000",
+          message: "later_publication_migrations_applied",
+        });
+        await expect(catalogOf(db)).resolves.toEqual(before);
+        await db.query(migration("rollback_", later));
+      }
+
+      await expect(attempt(db, migration("rollback_"))).resolves.toMatchObject({
+        ok: true,
+      });
+    }));
 
   it("restores the exact earlier reader and permission mapping before use", () =>
     inTx(db, async () => {

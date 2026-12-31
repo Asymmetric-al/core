@@ -77,5 +77,5 @@ export function useSupportOffered({ enabled }: { enabled: boolean }) {
   const here = useRoutePathname();
   const { data } = useSupportRead(enabled, here !== "/support");
 
-  return data?.state === "found" || data?.state === "offered";
+  return data !== undefined && data.state !== "not_found";
 }

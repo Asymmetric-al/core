@@ -52,6 +52,7 @@ export type OwnSupportAccounts = z.infer<typeof ownSupportAccountsSchema>;
 
 export const ownSupportAccountsAnswerSchema = z.discriminatedUnion("state", [
   ownSupportAccountsSchema,
+  z.strictObject({ state: z.literal("multiple") }),
   z.strictObject({ state: z.literal("not_found") }),
 ]);
 

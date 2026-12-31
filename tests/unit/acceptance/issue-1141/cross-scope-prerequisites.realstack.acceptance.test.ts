@@ -567,11 +567,9 @@ describe.skipIf(!ADMIN_URL)(
         const own2List = await ownSvc2.listOwnSupportAccounts();
         expect(own2List).toMatchObject({ outcome: "found" });
 
-        if (own2List.outcome !== "found") {
-          throw new Error(
-            `Expected found own accounts, got ${own2List.outcome}`,
-          );
-        }
+        expect.assert(
+          own2List.outcome === "found" && own2List.answer.state === "found",
+        );
 
         expect(
           own2List.answer.accounts.map((a) => a.fieldAccountId),

@@ -269,6 +269,7 @@ describe.skipIf(!ADMIN_URL)(
 
       return (
         own.outcome === "found" &&
+        own.answer.state === "found" &&
         own.answer.accounts.some(
           (account) =>
             account.status === "published" && account.activity.length > 0,
