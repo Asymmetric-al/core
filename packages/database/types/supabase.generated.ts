@@ -26276,6 +26276,7 @@ export type Database = {
               p_donor_id: string | null;
               p_expected_updated_at: string | null;
               p_reason: string | null;
+              p_source_surface: string | null;
               p_staged_gift_id: string | null;
               p_tenant_id: string;
             };
@@ -26283,6 +26284,7 @@ export type Database = {
           }
         | {
             Args: {
+              p_confirmed: boolean | null;
               p_donor_id: string | null;
               p_expected_updated_at: string | null;
               p_reason: string | null;

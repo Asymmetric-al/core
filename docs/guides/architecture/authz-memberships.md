@@ -44,7 +44,7 @@ Every staff sub-role keeps full admin-dashboard access. Since AL-2675 each has i
 - HR
 - Member Care
 
-Finance holds the finance-staff contribution capabilities, development can publish in Web Studio, member care holds `care.access`; mobilizer and hr hold the shared staff set. The tenant-administrator flag adds the administrator's bundle.
+Finance prepares contributions and approves refunds and posted-gift corrections, while settings and provider actions stay with tenant administrators. Development can publish in Web Studio, Member Care holds `care.access`, and Mobilizer and HR hold the shared staff set. The tenant-administrator flag adds the administrator's bundle.
 
 ## Enforcement layers
 

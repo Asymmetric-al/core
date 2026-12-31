@@ -21,12 +21,8 @@ const SUBROLES_NAMED_IN_THE_PLAN = [
 const ADMINISTRATOR_ONLY = {
   "contributions.manage_settings":
     "PLAN:886 and ADR-0210 (2026-11-17): the contribution-settings bundle moves to the tenant administrator",
-  "contributions.approve_corrections":
-    "ADR-0210 (2026-11-17) and D-06: the tenant administrator alone holds the finance-approver bundle",
-  "contributions.run_refunds":
-    "ADR-0210 (2026-11-17) and D-06: the tenant administrator alone holds the finance-approver bundle",
   "contributions.use_provider_actions":
-    "ADR-0210 (2026-11-17) and D-06: the tenant administrator alone holds the finance-approver bundle",
+    "ADR-0210 (2026-11-30) keeps provider actions with the tenant administrator",
 } as const;
 
 const HELD_BY_NO_ONE = {
@@ -106,6 +102,23 @@ describe("capability holders, derived from the accepted text rather than the bun
           for (const flag of [false, true]) {
             expect(held(role, null, flag).has(capability)).toBe(false);
           }
+        },
+      );
+    },
+  );
+
+  describe.each([
+    "contributions.approve_corrections",
+    "contributions.run_refunds",
+  ])(
+    "%s belongs to Finance and tenant administrators (ADR-0245 section 3)",
+    (capability) => {
+      it.each(STAFF_ROWS)(
+        "staff:$subrole with administrator flag $flag",
+        ({ subrole, flag }) => {
+          expect(held("staff", subrole, flag).has(capability)).toBe(
+            flag || subrole === "finance",
+          );
         },
       );
     },

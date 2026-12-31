@@ -1016,8 +1016,6 @@ address. `public.login_link_epoch` reads a login's link epoch for
 | `public.set_legal_entity_tax_id(uuid, uuid, text, text)`                            | INVOKER  | `postgres` (owner), `authenticated`     |
 | `tenant_guard.review_staged_gift_allocations(uuid, uuid, jsonb, timestamptz, text)` | DEFINER  | `tenant_guard` (owner), `authenticated` |
 | `public.review_staged_gift_allocations(uuid, uuid, jsonb, timestamptz, text)`       | INVOKER  | `postgres` (owner), `authenticated`     |
-| `tenant_guard.relink_staged_gift_donor(uuid, uuid, uuid, timestamptz, text)`        | DEFINER  | `tenant_guard` (owner), `authenticated` |
-| `public.relink_staged_gift_donor(uuid, uuid, uuid, timestamptz, text)`              | INVOKER  | `postgres` (owner), `authenticated`     |
 | `tenant_guard.approve_and_post_staged_gift(uuid, uuid, timestamptz, uuid, text)`    | DEFINER  | `tenant_guard` (owner), `authenticated` |
 | `public.approve_and_post_staged_gift(uuid, uuid, timestamptz, uuid, text)`          | INVOKER  | `postgres` (owner), `authenticated`     |
 | `tenant_guard.set_auto_posting_enabled(uuid, boolean, text)`                        | DEFINER  | `tenant_guard` (owner), `authenticated` |

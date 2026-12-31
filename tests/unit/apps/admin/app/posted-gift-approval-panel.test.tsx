@@ -11,6 +11,11 @@ import {
 } from "@testing-library/react";
 import { afterEach, assert, expect, test, vi } from "vitest";
 import { z } from "zod";
+import { resolveAssignmentCapabilities } from "../../../../../packages/auth/capabilities/effective-capabilities";
+import {
+  correctionRequiresApproval,
+  resolveCorrectionApprovalPolicy,
+} from "../../../../../packages/api/src/admin/contribution-operations/approval-policy";
 import { PostedGiftApprovalPanel } from "../../../../../apps/admin/app/(app)/contributions/posted-gift-approval-panel";
 
 const giftId = "10000000-0000-4000-8000-000000000001";
@@ -1424,6 +1429,46 @@ async function chooseRefund(amountText: string) {
     target: { value: amountText },
   });
 }
+
+test("Finance can correct, refund and decide another person's request under the default policy", async () => {
+  const actorCapabilities = resolveAssignmentCapabilities({
+    tenantId: "finance-tenant",
+    assignmentId: "finance-assignment",
+    membershipRole: "staff",
+    staffRole: "finance",
+    isTenantAdmin: false,
+  });
+
+  const policy = resolveCorrectionApprovalPolicy(null);
+  const actions = ["amount_correction", "refund"] as const;
+
+  const canDecide = actorCapabilities.includes(
+    "contributions.approve_corrections",
+  );
+
+  show(vi.fn(), {
+    ...governed,
+    canRefund: actorCapabilities.includes("contributions.run_refunds"),
+    directActions: actions.filter(
+      (actionType) =>
+        !correctionRequiresApproval({ actionType, actorCapabilities, policy }),
+    ),
+    approval: {
+      ...governed.approval,
+      secondApproverAmountCents: null,
+      canChange: false,
+    },
+    requests: [{ ...gift.requests[0], canDecide }],
+  });
+
+  await expect(
+    screen.findByRole("button", { name: "Apply correction" }),
+  ).resolves.toBeTruthy();
+  expect(screen.getByRole("button", { name: "Approve request" })).toBeTruthy();
+  await chooseRefund("12.50");
+  expect(screen.getByRole("button", { name: "Queue refund" })).toBeTruthy();
+  expect(screen.queryByRole("link", { name: /approval policy/ })).toBeNull();
+});
 
 test.each([
   ["200.00", "Queue refund", "Refund gift"],

@@ -537,13 +537,14 @@ export function monthlyKit(db: Client) {
       await asCaller(
         db,
         who,
-        "select public.relink_staged_gift_donor($1,$2,$3,$4,$5) as r",
+        "select public.relink_staged_gift_donor($1,$2,$3,$4,$5,$6,true) as r",
         [
           side.tenant,
           readRowId(stage),
           donor,
           readText(readRow(stage).rev),
           "Reviewed donor evidence",
+          "contribution_hub",
         ],
       ),
     );

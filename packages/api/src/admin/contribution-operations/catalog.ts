@@ -539,6 +539,11 @@ export const POSTING_COMMAND_REFUSAL_MAP = {
       "The selected donor could not be found in your organization. Choose another donor and try again.",
     stale: false,
   },
+  donor_archived: {
+    status: 409,
+    message: "That donor is archived. Choose another donor.",
+    stale: false,
+  },
   legal_entity_not_found: {
     status: 404,
     message:
