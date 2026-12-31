@@ -1,5 +1,6 @@
 import {
   assert,
+  afterAll,
   beforeAll,
   beforeEach,
   describe,
@@ -18,6 +19,8 @@ import {
 import {
   BasePayload,
   createPayloadRequest,
+  getPayload,
+  handleEndpoints,
 } from "../../../apps/admin/node_modules/payload/dist/index.js";
 import { isString } from "../../../apps/admin/lib/value-guards";
 
@@ -45,6 +48,7 @@ type CustodyRead = {
 
 interface CustodyFixture {
   session: boolean;
+  failure: "returned" | "rejected" | null;
   rows: CustodyRow[];
   readError: null | { message: string };
   headers: Record<string, string>;
@@ -54,6 +58,7 @@ interface CustodyFixture {
 const store = vi.hoisted(() => {
   const custody: CustodyFixture = {
     session: true,
+    failure: null,
     rows: [],
     readError: null,
     headers: {},
@@ -86,9 +91,16 @@ vi.mock("@supabase/ssr", () => ({
 
       return {
         auth: {
-          getSession: async () => ({
-            data: { session: store.session ? { user: { id: USER } } : null },
-          }),
+          getSession: async () => {
+            if (store.failure === "rejected") {
+              throw new Error("offline");
+            }
+
+            return {
+              data: { session: store.session ? { user: { id: USER } } : null },
+              error: store.failure ? new Error("offline") : null,
+            };
+          },
         },
         rpc: async () => ({
           data: store.rows
@@ -181,6 +193,7 @@ beforeAll(async () => {
 beforeEach(() => {
   store.receiptError = "";
   store.session = true;
+  store.failure = null;
   store.rows = [];
   store.readError = null;
   store.headers = {};
@@ -227,6 +240,92 @@ async function call(handler: Handler, ...args: Parameters<typeof makeReq>) {
 
   return { status: response.status, body };
 }
+
+describe("a second session check during a Web Studio request", () => {
+  const key = "studio-second-read";
+  let rest: BasePayload;
+
+  beforeAll(async () => {
+    rest = await getPayload({
+      config: payload.config,
+      key,
+      disableDBConnect: true,
+      disableOnInit: true,
+    });
+    rest.authStrategies = [
+      { name: "editor", authenticate: () => ({ user: editor }) },
+    ];
+  });
+
+  afterAll(async () => {
+    await rest.destroy();
+  });
+
+  it.each([
+    [
+      "publish",
+      {
+        siteId: TENANT_A,
+        page: { docId: ASSET, versionId: ASSIGNMENT },
+        reach: "listed",
+      },
+    ],
+    ["publish-result", { siteId: TENANT_A, requestKey: ASSIGNMENT }],
+    [
+      "withdraw",
+      {
+        siteId: TENANT_A,
+        docKind: "page",
+        docId: ASSET,
+        reason: "Retract",
+        expectedReleaseId: ASSIGNMENT,
+      },
+    ],
+    ["media/register", { assetId: ASSET, alt: "Alt" }],
+    ["media/remove", { assetId: ASSET }],
+  ] as const)(
+    "answers %s with a retryable outage or a definite end of session",
+    async (path, body) => {
+      store.session = false;
+
+      const send = () =>
+        handleEndpoints({
+          config: payload.config,
+          payloadInstanceCacheKey: key,
+          request: new Request(
+            `https://admin.test/web-studio/api/web-studio/${path}`,
+            {
+              method: "POST",
+              headers: {
+                "content-type": "application/json",
+                cookie: "sb-token=1",
+              },
+              body: JSON.stringify(body),
+            },
+          ),
+        });
+
+      const ended = await send();
+
+      expect(ended.status).toBe(401);
+      expect(ended.headers.get(WEB_STUDIO_REFUSAL_HEADER)).toBe("no_session");
+
+      for (const failure of ["returned", "rejected"] as const) {
+        store.failure = failure;
+        const response = await send();
+
+        expect.soft(response.status, failure).toBe(503);
+        expect
+          .soft(response.headers.has(WEB_STUDIO_REFUSAL_HEADER), failure)
+          .toBe(false);
+        await expect.soft(response.json()).resolves.toMatchObject({
+          message:
+            "Web Studio couldn't verify your access just now. Try again.",
+        });
+      }
+    },
+  );
+});
 
 describe("the media library's registration and removal under /web-studio/api (WP6 rest, pull request 2)", () => {
   it.each([

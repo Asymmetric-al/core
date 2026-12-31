@@ -1,8 +1,16 @@
 import {
   BasePayload,
   createPayloadRequest,
+  getPayload,
+  handleEndpoints,
 } from "../../../apps/admin/node_modules/payload/dist/index.js";
-import { AuthSessionMissingError, createClient } from "@supabase/supabase-js";
+import {
+  AuthApiError,
+  AuthRetryableFetchError,
+  AuthSessionMissingError,
+  createClient,
+} from "@supabase/supabase-js";
+import type { AuthError } from "@supabase/supabase-js";
 import type { Database } from "@asym/database/types";
 import { createE2EAuthCookieValue } from "@asym/auth/e2e-auth";
 import {
@@ -56,10 +64,12 @@ let createSupabaseAuthStrategy: typeof import("../../../apps/admin/src/cms/auth/
 
 let readWebStudioRefusal: typeof import("../../../apps/admin/src/cms/auth/web-studio-refusal").readWebStudioRefusal;
 
+let webStudioRefusalAfterError: typeof import("../../../apps/admin/src/cms/auth/web-studio-refusal").webStudioRefusalAfterError;
+
 beforeAll(async () => {
   ({ createSupabaseAuthStrategy } =
     await import("../../../apps/admin/src/cms/auth/supabase-strategy"));
-  ({ readWebStudioRefusal } =
+  ({ readWebStudioRefusal, webStudioRefusalAfterError } =
     await import("../../../apps/admin/src/cms/auth/web-studio-refusal"));
 });
 
@@ -67,10 +77,12 @@ function fakes({
   rows,
   signedIn = true,
   readFails = false,
+  signInError = new AuthSessionMissingError(),
 }: {
   rows: ReturnType<typeof row>[];
   signedIn?: boolean;
   readFails?: boolean;
+  signInError?: AuthError;
 }) {
   const reads = { assignments: 0 };
 
@@ -106,7 +118,7 @@ function fakes({
     },
   );
 
-  vi.spyOn(client.auth, "getUser").mockResolvedValue(
+  const getUser = vi.spyOn(client.auth, "getUser").mockResolvedValue(
     signedIn
       ? {
           data: {
@@ -121,8 +133,9 @@ function fakes({
           },
           error: null,
         }
-      : { data: { user: null }, error: new AuthSessionMissingError() },
+      : { data: { user: null }, error: signInError },
   );
+
   const payload = new BasePayload();
   vi.spyOn(payload, "find").mockResolvedValue({
     docs: [],
@@ -146,7 +159,7 @@ function fakes({
     createSupabaseClient: vi.fn(() => client),
   });
 
-  return { strategy, payload, reads };
+  return { strategy, payload, reads, getUser };
 }
 
 async function webStudioCookie(tenantId: string, assignmentId: string) {
@@ -159,6 +172,33 @@ async function req(payload: BasePayload, method: string) {
   ).default;
 
   return await createPayloadRequest({ payload, req: { method } });
+}
+
+async function writeHeaders({ id }: ReturnType<typeof row>) {
+  return new Headers({
+    cookie: `sb=1; ${await webStudioCookie(TA, id)}`,
+    "x-asym-tenant": TA,
+    "x-asym-assignment": id,
+  });
+}
+
+async function expectTryAgain(request: Awaited<ReturnType<typeof req>>) {
+  const message = "Web Studio couldn't verify your access just now. Try again.";
+
+  const answer = await webStudioRefusalAfterError({
+    context: request.context,
+    error: Object.assign(new Error("not allowed"), { name: "Forbidden" }),
+    req: request,
+  });
+
+  expect(answer).toEqual({
+    response: { docs: [], errors: [{ message }], message },
+    status: 503,
+  });
+  expect(readWebStudioRefusal(request)).toBeNull();
+  expect(
+    request.responseHeaders?.has("x-asym-web-studio-refusal") ?? false,
+  ).toBe(false);
 }
 
 beforeEach(() => {
@@ -286,6 +326,95 @@ describe("the organization a Web Studio request acts in", () => {
     expect(readWebStudioRefusal(request)).toBeNull();
   });
 
+  it.each<[string, Omit<Parameters<typeof fakes>[0], "rows">]>([
+    ["the person's rows cannot be read", { readFails: true }],
+    [
+      "the sign-in service cannot be reached",
+      {
+        signedIn: false,
+        signInError: new AuthRetryableFetchError("fetch failed", 0),
+      },
+    ],
+    [
+      "the sign-in service is down",
+      {
+        signedIn: false,
+        signInError: new AuthRetryableFetchError("down", 503),
+      },
+    ],
+    [
+      "the sign-in service turns calls away",
+      {
+        signedIn: false,
+        signInError: new AuthApiError(
+          "slow down",
+          429,
+          "over_request_rate_limit",
+        ),
+      },
+    ],
+  ])(
+    "is not known while %s: nobody is signed in, and the answer is a 503 to try again, never the end of a session or of access (AL-1351)",
+    async (_outage, state) => {
+      const a = row(TA);
+      const { strategy, payload } = fakes({ rows: [a], ...state });
+      const request = await req(payload, "PATCH");
+
+      const { user } = await strategy.authenticate({
+        headers: await writeHeaders(a),
+        payload,
+        req: request,
+      });
+
+      expect(user).toBeNull();
+      await expectTryAgain(request);
+    },
+  );
+
+  it("is not known while the content database cannot be read: the error is passed on to be logged, and the answer is a 503 to try again (AL-1351)", async () => {
+    const a = row(TA);
+    const { strategy, payload } = fakes({ rows: [a] });
+    vi.spyOn(payload, "find").mockRejectedValue(new Error("no connection"));
+    const request = await req(payload, "PATCH");
+
+    await expect(
+      strategy.authenticate({
+        headers: await writeHeaders(a),
+        payload,
+        req: request,
+      }),
+    ).rejects.toThrow("no connection");
+    await expectTryAgain(request);
+  });
+
+  it.each([
+    [
+      "a token the sign-in service refuses",
+      new AuthApiError("bad jwt", 403, "bad_jwt"),
+    ],
+    [
+      "a session that was ended elsewhere",
+      new AuthApiError("not found", 400, "refresh_token_not_found"),
+    ],
+  ])("ends with %s: 401, sign in again", async (_case, signInError) => {
+    const { strategy, payload } = fakes({
+      rows: [row(TA)],
+      signedIn: false,
+      signInError,
+    });
+
+    const request = await req(payload, "PATCH");
+
+    const { user } = await strategy.authenticate({
+      headers: new Headers({ cookie: "sb=expired" }),
+      payload,
+      req: request,
+    });
+
+    expect(user).toBeNull();
+    expect(readWebStudioRefusal(request)).toBe("no_session");
+  });
+
   it("is read from live rows on every request, so a revoked row stops working at the next one", async () => {
     const a = row(TA);
     const rows = [a, row(TB)];
@@ -317,6 +446,64 @@ describe("the organization a Web Studio request acts in", () => {
     expect(readWebStudioRefusal(request)).toBe("no_session");
   });
 
+  it("keeps a failed /me check apart from sign-out and a later scope mismatch", async () => {
+    const key = "studio-me";
+    const config = (await import("../../../apps/admin/payload.config")).default;
+
+    const rest = await getPayload({
+      config,
+      key,
+      disableDBConnect: true,
+      disableOnInit: true,
+    });
+
+    const a = row(TA);
+    const { strategy, getUser } = fakes({ rows: [a] });
+    rest.authStrategies = [strategy];
+
+    const dispatch = (path: string, init?: RequestInit) =>
+      handleEndpoints({
+        config,
+        payloadInstanceCacheKey: key,
+        request: new Request(`https://admin.test/web-studio/api/${path}`, init),
+      });
+
+    try {
+      getUser.mockRejectedValueOnce(new Error("offline"));
+      const unavailable = await dispatch("principal-links/me");
+
+      expect(unavailable.status).toBe(503);
+      expect(unavailable.headers.has("x-asym-web-studio-refusal")).toBe(false);
+      await expect(unavailable.json()).resolves.toMatchObject({
+        message: "Web Studio couldn't verify your access just now. Try again.",
+      });
+
+      getUser.mockResolvedValueOnce({
+        data: { user: null },
+        error: new AuthSessionMissingError(),
+      });
+      const ended = await dispatch("principal-links/me");
+
+      expect(ended.status).toBe(200);
+      await expect(ended.json()).resolves.toMatchObject({ user: null });
+
+      const headers = await writeHeaders(a);
+      headers.set("x-asym-tenant", TB);
+
+      const mismatch = await dispatch("web-studio/media/remove", {
+        method: "POST",
+        headers,
+      });
+
+      expect(mismatch.status).toBe(409);
+      expect(mismatch.headers.get("x-asym-web-studio-refusal")).toBe(
+        "scope_mismatch",
+      );
+    } finally {
+      await rest.destroy();
+    }
+  });
+
   it("takes an E2E bypass identity's organization from the cookie too, never from its signed default", async () => {
     process.env.E2E_AUTH_BYPASS = "true";
     process.env.E2E_AUTH_SECRET = "cms-strategy-test-secret";
@@ -346,7 +533,7 @@ describe("the organization a Web Studio request acts in", () => {
       memberships,
     })}`;
 
-    const { strategy, payload } = fakes({ rows: [], signedIn: false });
+    const { strategy, payload, getUser } = fakes({ rows: [], signedIn: false });
     const host = "localhost:3030";
 
     const none = await strategy.authenticate({
@@ -359,15 +546,26 @@ describe("the organization a Web Studio request acts in", () => {
     const membership = memberships[1];
     assert.isDefined(membership);
 
-    const chosen = await strategy.authenticate({
-      headers: new Headers({
-        cookie: `${e2e}; ${await webStudioCookie(TB, membership.id)}`,
-        host,
-      }),
-      payload,
+    const headers = new Headers({
+      cookie: `${e2e}; ${await webStudioCookie(TB, membership.id)}`,
+      host,
     });
 
+    const chosen = await strategy.authenticate({ headers, payload });
+
     expect(chosen.user).toMatchObject({ tenantId: TB });
+
+    getUser.mockRejectedValueOnce(new Error("offline"));
+    const request = await req(payload, "GET");
+
+    const unanswered = await strategy.authenticate({
+      headers,
+      payload,
+      req: request,
+    });
+
+    expect(unanswered.user).toBeNull();
+    await expectTryAgain(request);
   });
 });
 

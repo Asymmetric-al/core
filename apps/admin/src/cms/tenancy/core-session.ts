@@ -1,4 +1,8 @@
 import { readHasLiveSiteHead } from "@asym/api/cms/publish/reads";
+import {
+  providerDidNotAnswer,
+  rejectedUserRead,
+} from "@asym/auth/provider-answer";
 import { admitPublicRequest } from "@asym/auth/release-admission";
 import { requestScopeHeaders } from "@asym/database/request-scope-headers";
 import {
@@ -14,6 +18,7 @@ import { createServerClient } from "@supabase/ssr";
 
 import { isString } from "../../../lib/value-guards";
 import { readEditingActor } from "../access/tenant-context";
+import { markWebStudioUnavailable } from "../auth/web-studio-refusal";
 
 import type { ServerSupabaseClient } from "@asym/database/supabase/server";
 import type { Database } from "@asym/database/types";
@@ -112,9 +117,15 @@ export async function openCoreSession(
     },
   });
 
-  const { data } = await client.auth.getSession();
+  const { data, error } = await client.auth
+    .getSession()
+    .catch(rejectedUserRead);
 
-  if (data.session?.user?.id !== actor.userId) {
+  if (!("session" in data) || data.session?.user?.id !== actor.userId) {
+    if (providerDidNotAnswer(error)) {
+      markWebStudioUnavailable(req);
+    }
+
     return null;
   }
 
