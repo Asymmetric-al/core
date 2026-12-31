@@ -20,13 +20,19 @@ export function ImportPage({
 }) {
   const [view, setView] = useState<ImportAnswer>();
   const [hiddenId, setHiddenId] = useState<string>();
+  const [newest, setNewest] = useState<Pick<ImportAnswer, "id" | "name">>();
   const isHidden = hidden || hiddenId === importId;
+
+  if (newest !== undefined && (hidden || newest.id !== importId)) {
+    setNewest(undefined);
+  }
 
   const show = useCallback((next: ImportAnswer | undefined) => {
     setView(next);
 
     if (next !== undefined) {
       setHiddenId(next.hidden ? next.id : undefined);
+      setNewest(next.hidden ? undefined : { id: next.id, name: next.name });
     }
   }, []);
 
@@ -38,7 +44,7 @@ export function ImportPage({
       <ImportName
         importId={importId}
         hidden={hidden}
-        name={isHidden ? null : name}
+        name={isHidden ? null : (newest?.name ?? name)}
         view={shown}
       />
       <ImportSteps
