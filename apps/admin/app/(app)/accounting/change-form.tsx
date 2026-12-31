@@ -128,6 +128,7 @@ export function ChangeForm<Change>({
       {renderFields?.(problemOf)}
       <TextField
         id={reasonId}
+        required
         label={reasonLabel}
         description={reasonDescription}
         value={reason}

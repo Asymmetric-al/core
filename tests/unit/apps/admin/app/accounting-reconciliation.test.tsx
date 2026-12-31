@@ -735,6 +735,82 @@ describe("AL-3702: finishing and reopening a reconciliation", () => {
     ).toBeNull();
   });
 
+  it("marks every mandatory bank reconciliation control required and leaves optional filters optional", async () => {
+    const overview = show();
+    await overview.findByText("In your books: 1000 Bank account");
+    click(overview, "Change its account");
+    expect(
+      overview
+        .getByRole("combobox", { name: "Account of your books" })
+        .getAttribute("aria-required"),
+    ).toBe("true");
+    expect(
+      overview
+        .getByLabelText("How do you know it’s this one?")
+        .hasAttribute("required"),
+    ).toBe(true);
+    click(overview, "Cancel");
+
+    click(overview, "Reconcile a statement");
+    expect(
+      overview
+        .getByLabelText("Last day of the statement")
+        .hasAttribute("required"),
+    ).toBe(true);
+    expect(
+      overview.getByLabelText("Closing balance").hasAttribute("required"),
+    ).toBe(true);
+    expect(
+      overview
+        .getByLabelText("The bank’s balance at the end of the day before")
+        .hasAttribute("required"),
+    ).toBe(true);
+    click(overview, "Add an open item");
+    expect(
+      overview
+        .getByRole("combobox", { name: "What is it?" })
+        .getAttribute("aria-required"),
+    ).toBe("true");
+    expect(overview.getByLabelText("Date").hasAttribute("required")).toBe(true);
+    expect(overview.getByLabelText("Reference").hasAttribute("required")).toBe(
+      true,
+    );
+    expect(overview.getByLabelText("Amount").hasAttribute("required")).toBe(
+      true,
+    );
+    cleanup();
+
+    const matchingView = await work("match", "Match the bank with your books");
+    expect(matchingView.getByLabelText("Amount").hasAttribute("required")).toBe(
+      false,
+    );
+    expect(matchingView.getByLabelText("From").hasAttribute("required")).toBe(
+      false,
+    );
+    expect(
+      matchingView.getByLabelText("Through").hasAttribute("required"),
+    ).toBe(false);
+    endPage();
+    startPage();
+    answers.one = one({ figures: { ...FIGURES, refusals: [] } });
+    const finishView = await work("finish", "Finish this reconciliation");
+    click(finishView, "Finish reconciliation");
+    expect(
+      finishView.getByLabelText("What did you check?").hasAttribute("required"),
+    ).toBe(true);
+
+    endPage();
+    startPage();
+    answers.one = one({}, FINISHED);
+    const reopenView = await work("finish", "This one is finished");
+    click(reopenView, "Reopen");
+    expect(
+      reopenView
+        .getByLabelText("Why are you reopening it?")
+        .hasAttribute("required"),
+    ).toBe(true);
+  });
+
   it("says when it isn’t there", async () => {
     answers.one = json({ error: "Not found" }, { status: 404 });
     const view = show(`?reconciliation=${WORK}`);

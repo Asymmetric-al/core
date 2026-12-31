@@ -30,6 +30,7 @@ export function ChoiceField({
   problem,
   description,
   autoFocus = false,
+  required = false,
 }: {
   id: string;
   label: string;
@@ -40,6 +41,7 @@ export function ChoiceField({
   problem?: string;
   description?: string;
   autoFocus?: boolean;
+  required?: boolean;
 }) {
   const describedBy = [
     description ? `${id}-description` : null,
@@ -54,6 +56,7 @@ export function ChoiceField({
         <FieldLabel htmlFor={id}>{label}</FieldLabel>
         <Select
           wrapLabels
+          required={required}
           value={value || null}
           items={choices}
           onValueChange={(next) => onChange(next ?? "")}

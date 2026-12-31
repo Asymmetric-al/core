@@ -115,6 +115,7 @@ function LinkForm({
           id={chosenProblem.id}
           label="Account of your books"
           placeholder="Choose an account"
+          required
           description={
             choices.length === 0
               ? "Every bank account of your books is taken. Add one under Accounts on the Accounting page."

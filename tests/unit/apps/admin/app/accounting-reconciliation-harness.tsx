@@ -365,3 +365,20 @@ export const choose = async (
   fireEvent.pointerDown(choice, { pointerType: "mouse" });
   fireEvent.click(choice);
 };
+
+export const ENTER = /^Not in your books\? Enter it: February 27, 2026/u;
+
+export const withPast = (
+  reconciliations: Reconciliations["bankAccounts"][number]["reconciliations"],
+  extra: Partial<Reconciliations["bankAccounts"][number]> = {},
+) =>
+  all({
+    bankAccounts: ALL.bankAccounts.map((account) => ({
+      ...account,
+      ...extra,
+      reconciliations,
+    })),
+  });
+
+export const openRow = async (view: View) =>
+  fireEvent.click(await view.findByRole("button", { name: ENTER }));

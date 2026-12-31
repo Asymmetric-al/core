@@ -175,6 +175,7 @@ function ItemFields({
             })
           }
           autoFocus={isNew}
+          required
         />
         <TextField
           id={ids.date}
@@ -183,6 +184,7 @@ function ItemFields({
           value={draft.date}
           onChange={(date) => onChange({ ...draft, date })}
           problem={problemOf(ids.date)}
+          required
         />
         <TextField
           id={ids.reference}
@@ -190,6 +192,7 @@ function ItemFields({
           value={draft.reference}
           onChange={(reference) => onChange({ ...draft, reference })}
           problem={problemOf(ids.reference)}
+          required
         />
         <TextField
           id={ids.amount}
@@ -198,6 +201,7 @@ function ItemFields({
           value={draft.amount}
           onChange={(amount) => onChange({ ...draft, amount })}
           problem={problemOf(ids.amount)}
+          required
         />
       </div>
     </li>
@@ -251,6 +255,7 @@ function OpeningFields({
           value={balance}
           onChange={onBalance}
           problem={problemOf(`${id}-opening`)}
+          required
         />
       </div>
       {items.length > 0 ? (
@@ -441,6 +446,7 @@ export function StatementForm({
           onChange={setEndDate}
           problem={problems.problemOf(`${id}-end`)}
           autoFocus
+          required
         />
         <TextField
           id={`${id}-closing`}
@@ -450,6 +456,7 @@ export function StatementForm({
           value={closing}
           onChange={setClosing}
           problem={problems.problemOf(`${id}-closing`)}
+          required
         />
       </div>
       {opening ? (
