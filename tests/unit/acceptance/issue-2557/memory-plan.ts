@@ -5,7 +5,9 @@ import { z } from "zod";
 
 import type { Answer, RequestRow } from "../issue-2547/harness";
 import type { Arguments } from "../issue-2552/harness";
-import type { StoredHold } from "./harness";
+import type { LeftOutField } from "../issue-2560/memory-rights";
+import { optionChoices, stillFits } from "./memory-values";
+import type { StoredHold, StoredReview } from "./harness";
 
 const text = z.string();
 const whole = z.number().int();
@@ -24,6 +26,7 @@ const contentSchema = z.looseObject({
   address_from_service: z.boolean().default(false),
   effects: fileCells.default([]),
   cells: fileCells.optional(),
+  option_groups: z.record(text, text).optional(),
   file_cells: fileCells.optional(),
   correction: z
     .object({
@@ -100,6 +103,10 @@ const recordedSchema = z.array(
     changes: z.array(z.json()).nullable(),
     refused_choice: text.nullable(),
     refused_fields: z.array(text).nullable(),
+    left_out_fields: z
+      .array(text)
+      .nullish()
+      .transform((fields) => fields ?? null),
     problems: contentSchema.shape.problems.nullable(),
     held_record_id: text.nullish().transform((id) => id ?? null),
     held_record_revision: text
@@ -177,6 +184,13 @@ type Nullable<Fields, Value> = Record<keyof Fields, Value | null>;
 export interface PlannedImport extends Nullable<typeof NO_PLAN, number> {
   readonly edited_plan_revision?: number;
   readonly edits_set_aside_revision?: number | null;
+  readonly column_modes:
+    | {
+        readonly column: number;
+        readonly field: string;
+        readonly mode: string;
+      }[]
+    | null;
   readonly tenant_id: string;
   readonly file_id: string | null;
   readonly file_type: string | null;
@@ -184,6 +198,9 @@ export interface PlannedImport extends Nullable<typeof NO_PLAN, number> {
   readonly revision: number;
   readonly status: string;
   readonly confirmed_at: string | null;
+  readonly expired_count: number;
+  readonly reviewed_count: number;
+  readonly review_left_out_count: number;
   readonly reviewed_plan_revision: number | null;
   readonly last_plan_revision: number;
   readonly checking_revision: number | null;
@@ -196,7 +213,10 @@ export interface PlannedImport extends Nullable<typeof NO_PLAN, number> {
   readonly replaced_counts: JsonObject | null;
 }
 
-export const planGone = (row: PlannedImport): Partial<PlannedImport> =>
+export const planGone = (
+  row: PlannedImport,
+  replaces?: Readonly<Record<string, number>>,
+): Partial<PlannedImport> =>
   row.plan_revision === null
     ? NO_PLAN
     : {
@@ -211,6 +231,7 @@ export const planGone = (row: PlannedImport): Partial<PlannedImport> =>
           kept: row.kept_count,
           left_out: row.left_out_count,
           held: row.held_count,
+          ...(replaces && { replaces }),
         },
       };
 
@@ -223,9 +244,14 @@ export interface Reviewed {
   readonly mappings: readonly JsonObject[];
   readonly plans: Map<number, Plan>;
   readonly decisions: Decision[];
+  readonly reviews: StoredReview[];
   readonly outcomes: ReadonlyMap<
     number,
-    { readonly outcome: string; readonly reason_code: string | null }
+    {
+      readonly outcome: string;
+      readonly reason_code: string | null;
+      readonly left_out_fields: readonly string[] | null;
+    }
   >;
 }
 
@@ -239,9 +265,15 @@ const NO_MATCH: Match = {
   changes: null,
   refused_choice: null,
   refused_fields: null,
+  left_out_fields: null,
 };
 
-const changeSchema = z.looseObject({ kept: z.boolean() });
+const changeSchema = z.looseObject({
+  kept: z.boolean(),
+  field: text,
+  replaces: z.boolean().optional(),
+  result: text.optional(),
+});
 
 export const writesToMatch = ({ planned, changes }: StagedRow) =>
   planned === "fill_in" ||
@@ -308,6 +340,63 @@ const emailFieldsSchema = z.object({
   fields: z.array(z.looseObject({ key: text, kind: text })),
 });
 
+const addressIn = (
+  { planned, content: { effects }, changes }: StagedRow,
+  emails: ReadonlySet<string>,
+) => {
+  const email =
+    planned === "new"
+      ? effects.find(({ field }) => emails.has(text.parse(field)))?.value
+      : (changes ?? []).flatMap((given) => {
+          const change = changeSchema.parse(given);
+
+          return !change.kept && emails.has(change.field)
+            ? [change.result]
+            : [];
+        })[0];
+
+  return email?.normalize("NFKC").trim().toLowerCase();
+};
+
+const replaceSchema = z.object({ replace: z.array(text).default([]) });
+
+export const replacedIn = (plan: Pick<Plan, "content">) =>
+  replaceSchema.parse(columnUse(plan)).replace;
+
+const replacingIn = (
+  plan: Plan,
+  written: readonly StagedRow[],
+  isLeftOut: (key: string) => boolean,
+): { readonly replaces?: Readonly<Record<string, number>> } => {
+  const replaced = replacedIn(plan);
+
+  const peopleWith = (key: string) =>
+    new Set(
+      written.flatMap(({ planned, record_id: person, changes }) =>
+        planned !== "new" &&
+        changeSchema
+          .array()
+          .parse(changes ?? [])
+          .some(
+            ({ field, kept, replaces }) =>
+              field === key && !kept && replaces === true,
+          )
+          ? [person]
+          : [],
+      ),
+    ).size;
+
+  return replaced.length === 0
+    ? {}
+    : {
+        replaces: Object.fromEntries(
+          replaced.flatMap((key) =>
+            isLeftOut(key) ? [] : [[key, peopleWith(key)]],
+          ),
+        ),
+      };
+};
+
 export function peopleIn(
   plan: Plan,
   isWritable: (staged: StagedRow) => boolean = () => true,
@@ -315,8 +404,6 @@ export function peopleIn(
   bindsSource = true,
 ) {
   const rows = [...plan.rows.values()].filter(isWritable);
-  const added = rows.filter(({ planned }) => planned === "new");
-
   const { fields } = emailFieldsSchema.parse(columnUse(plan));
 
   const emails = new Set(
@@ -325,74 +412,82 @@ export function peopleIn(
     ),
   );
 
-  const keysBySource = new Map<string, Set<string>>();
-  const withoutSource = new Set<string>();
-  const firstByKey = new Map<string, string | null>();
-
-  for (const {
-    content: { effects, ordinal },
-    source_id: id,
-  } of added) {
-    const first = effects.find(
-      ({ field }) => field === "first_name" && !isLeftOut(field),
-    );
-
-    const email = effects.find(({ field }) => emails.has(text.parse(field)));
-
-    const key =
-      first === undefined || email === undefined
-        ? String(ordinal)
-        : JSON.stringify([
-            first.value.trim().toLowerCase(),
-            email.value.trim().toLowerCase(),
-          ]);
-
-    const source = bindsSource ? id : null;
-
-    if (!firstByKey.has(key)) {
-      firstByKey.set(key, source);
-    }
-
-    if (source === null) {
-      withoutSource.add(key);
-    } else {
-      const keys = keysBySource.get(source) ?? new Set<string>();
-      keys.add(key);
-      keysBySource.set(source, keys);
-    }
-  }
-
-  const updates = rows.filter(writesToMatch);
-  const targets = new Map<string, string | null>();
-
-  for (const { source_id: source, record_id: target } of updates) {
-    if (!bindsSource || source === null) {
-      continue;
-    }
-
-    if (
-      keysBySource.has(source) ||
-      (targets.has(source) && targets.get(source) !== target)
-    ) {
-      return { new: 0, updates: 0, source_conflict: true };
-    }
-
-    targets.set(source, target);
-  }
-
-  const sources = [...keysBySource.values()];
-
-  const uncertain = sources.some(
-    (keys) => keys.size > 1 && [...keys].some((key) => withoutSource.has(key)),
+  const written = rows.filter(
+    (staged) => staged.planned === "new" || writesToMatch(staged),
   );
 
+  const replacing = replacingIn(plan, written, isLeftOut);
+
+  const people = written
+    .toSorted((one, other) => one.content.ordinal - other.content.ordinal)
+    .map((staged) => ({
+      person: staged.planned === "new" ? undefined : staged.record_id,
+      email: addressIn(staged, emails),
+      source: bindsSource ? (staged.source_id ?? undefined) : undefined,
+    }));
+
+  const sharedBy = (key: "email" | "source") => {
+    const found = new Map<string, Set<string | null | undefined>>();
+
+    for (const { person, [key]: value } of people) {
+      if (value !== undefined) {
+        found.set(value, (found.get(value) ?? new Set()).add(person));
+      }
+    }
+
+    return [...found.values()].filter((persons) => persons.size > 1);
+  };
+
+  if (sharedBy("source").length > 0) {
+    return { new: 0, updates: 0, source_conflict: true, ...replacing };
+  }
+
+  const additions = people.filter(({ person }) => person === undefined);
+  const byEmail = new Map<string, (typeof additions)[number]>();
+  const bySource = new Map<string, (typeof additions)[number]>();
+
+  for (const row of additions) {
+    if (row.email !== undefined && !byEmail.has(row.email)) {
+      byEmail.set(row.email, row);
+    }
+
+    if (row.source !== undefined && !bySource.has(row.source)) {
+      bySource.set(row.source, row);
+    }
+  }
+
+  const holderOf = ({ email }: (typeof additions)[number]) =>
+    email === undefined ? undefined : byEmail.get(email);
+
+  const boundOf = ({ source }: (typeof additions)[number]) =>
+    source === undefined ? undefined : bySource.get(source);
+
+  const isFirst = (row: (typeof additions)[number]) =>
+    (holderOf(row) ?? row) === row && (boundOf(row) ?? row) === row;
+
+  const addsNobody = (row: (typeof additions)[number]) => {
+    const holder = holderOf(row);
+    const other = boundOf(row);
+
+    return (
+      (other !== undefined && isFirst(other)) ||
+      (holder !== undefined &&
+        isFirst(holder) &&
+        (row.source === undefined || holder.source === undefined))
+    );
+  };
+
+  const isUncertain =
+    sharedBy("email").length > 0 ||
+    additions.some((row) => !isFirst(row) && !addsNobody(row));
+
   return {
-    new:
-      sources.filter((keys) =>
-        [...keys].some((key) => firstByKey.get(key) !== null),
-      ).length + [...firstByKey.values()].filter((id) => id === null).length,
-    ...(uncertain && { uncertain: true }),
-    updates: new Set(updates.map(({ record_id: id }) => id)).size,
+    new: additions.filter(isFirst).length,
+    ...(isUncertain && { uncertain: true }),
+    updates: new Set(
+      people.flatMap(({ person }) => (person === undefined ? [] : [person])),
+    ).size,
+    ...replacing,
   };
 }
 
@@ -484,10 +579,35 @@ export function decide(
   return found.length;
 }
 
-const groupOf = (
-  { outcomes }: Pick<Reviewed, "outcomes">,
-  { planned, content }: StagedRow,
-) => (outcomes.get(content.ordinal)?.outcome === "kept" ? "kept" : planned);
+const isExpired = (
+  { plans, row }: Pick<Reviewed, "plans" | "row">,
+  { content }: StagedRow,
+) =>
+  (plans.get(row.plan_revision ?? 0)?.held ?? []).some(
+    ({ row_number: number, state }) =>
+      number === content.ordinal && state === "expired",
+  );
+
+const isLeftOutInReview = (
+  { reviews, row }: Pick<Reviewed, "reviews" | "row">,
+  { content }: StagedRow,
+) =>
+  reviews.some(
+    ({ plan_revision: revision, row_number: number, outcome }) =>
+      revision === row.plan_revision &&
+      number === content.ordinal &&
+      outcome === "left_out",
+  );
+
+const groupOf = (reviewed: Reviewed, staged: StagedRow) => {
+  if (reviewed.outcomes.get(staged.content.ordinal)?.outcome === "kept") {
+    return "kept";
+  }
+
+  return isExpired(reviewed, staged) || isLeftOutInReview(reviewed, staged)
+    ? "left_out"
+    : staged.planned;
+};
 
 const endedAs = (
   { outcomes }: Pick<Reviewed, "outcomes">,
@@ -498,6 +618,9 @@ const endedAs = (
 
   return (
     wanted === null ||
+    (wanted === "awaiting_resume" &&
+      ended === undefined &&
+      (staged.planned === "new" || writesToMatch(staged))) ||
     ended === wanted ||
     (wanted === "kept" && staged.planned === "kept" && !writesToMatch(staged))
   );
@@ -517,7 +640,7 @@ const cellEdit = z.object({
 
 type Edit = z.output<typeof cellEdit>;
 
-const visible = (staged: StagedRow, edits: readonly Edit[]) => {
+export const visible = (staged: StagedRow, edits: readonly Edit[]) => {
   const cells = cellsOf(staged).map((cell) => {
     const latest = edits.findLast(
       (edit) =>
@@ -725,9 +848,13 @@ export function rowsOf(
         staged.content.ordinal,
       );
 
+      const outcome = outcomes.get(staged.content.ordinal);
+
       return {
         row: staged.content.ordinal,
         group: groupOf(reviewed, staged),
+        expired: isExpired(reviewed, staged),
+        left_out_in_review: isLeftOutInReview(reviewed, staged),
         ...visible(staged, reviewed.edits),
         found_in: search === undefined ? null : foundIn(staged),
         ...((staged.planned === "held" || staged.planned === "left_out") &&
@@ -745,18 +872,22 @@ export function rowsOf(
         changes: staged.changes,
         refused_choice: staged.refused_choice,
         refused_fields: staged.refused_fields,
+        left_out_fields: (outcome ?? staged).left_out_fields,
         address_from_service: staged.content.address_from_service,
         decision: staged.decision,
         decision_id: last?.revision ?? null,
         decided_by_viewer: last === undefined ? null : last.actor_id === viewer,
-        outcome_code: outcomes.get(staged.content.ordinal)?.reason_code ?? null,
+        outcome_code: outcome?.reason_code ?? null,
         household_rows: householdRows({ rows }, staged),
       };
     }),
   });
 }
 
-export function recordsOf(reviewed: Reviewed, args: Arguments): Json {
+export function recordsOf(
+  reviewed: Reviewed & { readonly leftOut: ReadonlyMap<string, LeftOutField> },
+  args: Arguments,
+): Json {
   const { row, plans } = reviewed;
 
   if (
@@ -764,6 +895,41 @@ export function recordsOf(reviewed: Reviewed, args: Arguments): Json {
     row.plan_revision !== args.p_plan_revision
   ) {
     return { outcome: "changed_elsewhere" };
+  }
+
+  if (args.p_outcome === "awaiting_resume") {
+    const plan = plans.get(row.plan_revision);
+
+    if (!plan || plan.rows.size === 0) {
+      return { outcome: "rows_no_longer_kept" };
+    }
+
+    const ids: string[] = [];
+
+    for (const staged of plan.rows.values()) {
+      if (!endedAs(reviewed, staged, args)) {
+        continue;
+      }
+
+      if (staged.decision === "use_match" || staged.decision === "add_as_new") {
+        if (!staged.fitted_record_ids) {
+          return { outcome: "changed_elsewhere" };
+        }
+
+        ids.push(...staged.fitted_record_ids);
+      } else if (staged.record_id !== null) {
+        ids.push(staged.record_id);
+      }
+    }
+
+    return {
+      outcome: "found",
+      tenant_id: row.tenant_id,
+      match_ids: ids,
+      left_out_fields: [...reviewed.leftOut.values()].flatMap((left) =>
+        left.reason_code === "confirmer_cannot_edit" ? [left.field_key] : [],
+      ),
+    };
   }
 
   const records = new Map<string, { [name: string]: Json; rows: number }>();
@@ -779,9 +945,12 @@ export function recordsOf(reviewed: Reviewed, args: Arguments): Json {
         record_id: id,
         reason_code: reason,
         refused_choice: refusedChoice,
+        left_out_fields: leftOut,
       } = staged;
 
       const excluded = reviewed.excluded.has(number);
+      const expired = isExpired(reviewed, staged);
+      const leftOutInReview = isLeftOutInReview(reviewed, staged);
       const { address_from_service: address } = staged.content;
 
       const multiple = (staged.fitted_record_ids?.length ?? 0) > 1;
@@ -793,14 +962,20 @@ export function recordsOf(reviewed: Reviewed, args: Arguments): Json {
         refusedChoice,
         address,
         excluded,
+        leftOut,
+        expired,
+        leftOutInReview,
       ]);
 
       records.set(key, {
         multiple,
         excluded,
+        expired,
+        left_out_in_review: leftOutInReview,
         record_id: id,
         reason_code: reason,
         refused_choice: refusedChoice,
+        left_out_fields: leftOut,
         address_from_service: address,
         rows: (records.get(key)?.rows ?? 0) + 1,
         last_row: number,
@@ -851,6 +1026,7 @@ function carriedChoice(
       (!sameFile || earlier.content.ordinal === staged.content.ordinal) &&
       earlier.content_key === staged.content_key &&
       earlier.reason_code === given.reason_code &&
+      isDeepStrictEqual(earlier.left_out_fields, given.left_out_fields) &&
       isDeepStrictEqual(earlier.fitted_record_ids, given.fitted_record_ids),
   );
 
@@ -924,6 +1100,13 @@ function recordRows(
       ({ reason_code: reason, record_id: id, fitted_record_ids: fitted }) =>
         (reason !== null) !== (fitted !== null) ||
         (id !== null && fitted !== null && !fitted.includes(id)),
+    ) ||
+    given.some(
+      ({ reason_code: reason, refused_choice: refusedChoice, ...row }) =>
+        row.left_out_fields !== null &&
+        (reason === null ||
+          refusedChoice === "add_as_new" ||
+          !isDeepStrictEqual(row.left_out_fields, ["email"])),
     )
   ) {
     return false;
@@ -989,13 +1172,14 @@ export const hasCorrections = (plan: Plan) =>
       (content.correction?.applied?.length ?? 0) > 0,
   );
 
-function sourceOf({ row, mappings, plans }: Reviewed): Json {
+function sourceOf(reviewed: Reviewed): Json {
+  const { row, mappings, plans } = reviewed;
   const previous = plans.get(row.reviewed_plan_revision ?? 0);
 
   const usePrevious =
     previous &&
     row.edits_set_aside_revision !== row.reviewed_plan_revision &&
-    (previous.mapping === row.mapping_version ||
+    (stillFits(reviewed, previous.mapping) ||
       madeFrom(previous.content).file_id !== row.file_id) &&
     hasCorrections(previous);
 
@@ -1006,7 +1190,9 @@ function sourceOf({ row, mappings, plans }: Reviewed): Json {
     file_id: row.file_id,
     file_type: row.file_type,
     decisions_from: row.reviewed_plan_revision,
+    option_choices: optionChoices(reviewed),
     mapping: mappings[(row.mapping_version ?? 0) - 1] ?? null,
+    column_modes: row.column_modes,
   };
 }
 
@@ -1102,6 +1288,7 @@ export function planChunk(
                           source_id: staged.source_id,
                           household_rows: rowsInHousehold(plan, staged),
                           effects: staged.content.effects,
+                          matching: staged.content.matching ?? null,
                         },
                       ]
                     : [],

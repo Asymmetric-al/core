@@ -1,22 +1,31 @@
-import type { ImportAnswer } from "@asym/api/admin/imports-migration/import-answers";
-import { END_BUSY } from "@asym/api/admin/imports-migration/import-words";
+import {
+  END_BUSY,
+  RESULT_WORDS,
+  resumeNote,
+} from "@asym/api/admin/imports-migration/import-words";
 import { Button } from "@asym/ui/components/shadcn/button";
 import { useId } from "react";
 
-import { endImport } from "./import-api";
+import { endImport, resumeImport } from "./import-api";
 import type { StepProps } from "./step-props";
 
-export function EndImport({
-  importId,
-  end,
-  busy,
-  change,
-}: Omit<StepProps, "view"> & {
-  importId: string;
-  end: NonNullable<ImportAnswer["end"]>;
-}) {
+export function RunAction({ view, busy, change }: StepProps) {
   const id = useId();
-  const { wish, label, note } = end;
+  const { id: importId, revision: expectedRevision, end, resume } = view;
+
+  const action = resume
+    ? {
+        wish: "resume" as const,
+        label: RESULT_WORDS.resume,
+        note: resumeNote(resume.remaining),
+      }
+    : end;
+
+  if (action === null) {
+    return null;
+  }
+
+  const { wish, label, note } = action;
 
   return (
     <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
@@ -31,9 +40,16 @@ export function EndImport({
         onClick={() => {
           if (!busy) {
             change({
-              same: `end/${wish}`,
+              same: `run/${wish}/${expectedRevision}`,
+              requiresRun: wish === "resume",
               carryOut: async (operationId) =>
-                await endImport(importId, wish, operationId(0)),
+                wish === "resume"
+                  ? await resumeImport({
+                      importId,
+                      expectedRevision,
+                      operationId: operationId(0),
+                    })
+                  : await endImport(importId, wish, operationId(0)),
             });
           }
         }}

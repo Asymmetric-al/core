@@ -168,7 +168,20 @@ describe("CMS collection contracts (D-18: WP6 part 2b replaces the ten prototype
 
         return option.value;
       }),
-    ).toEqual(["standard", "missionary", "project"]);
+    ).toEqual(["standard", "article", "missionary", "project"]);
+    expect(fields.get("articleDate")).toMatchObject({ type: "text" });
+
+    for (const name of [
+      "family",
+      "templateKey",
+      "templateVersion",
+      "templateDigest",
+    ]) {
+      expect(fields.get(name), name).toMatchObject({
+        admin: { readOnly: true },
+      });
+    }
+
     expect(fields.get("title")).toMatchObject({ required: true });
     expect(fields.get("slug")).toMatchObject({ required: true, index: true });
 

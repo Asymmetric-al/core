@@ -23,6 +23,7 @@ import type {
 } from "../../../../packages/api/src/admin/imports-migration/import-answers";
 import { FILE_STATE_WORDS } from "../../../../packages/api/src/admin/imports-migration/import-words";
 import { OUTCOMES } from "../../../../packages/api/src/admin/imports-migration/outcome-codes";
+import { answerSave } from "./draft-saves-fixture";
 import { readFile } from "./file-fixture";
 import { NO_OUTCOMES } from "./review-page-fixture";
 
@@ -69,6 +70,8 @@ const withFile = (
   id: ID,
   hidden: false,
   startedBy: "Grace Field",
+  history: [],
+  rebuilt: null,
   followOnly: false,
   name: "People import",
   kind: "People import",
@@ -93,6 +96,7 @@ const withFile = (
     file: readFile({ name: "people.xlsx", ...changes }),
     mapping,
     fields: [],
+    picked: null,
     lockedFields: [],
   },
 });
@@ -172,6 +176,18 @@ beforeEach(() => {
 
     if (address === "GET file") {
       previews.push(url.searchParams);
+    }
+
+    if (address === "PATCH header-row") {
+      const { response, view: next } = answerSave(
+        view,
+        place,
+        z.string().parse(init?.body),
+      );
+
+      view = next;
+
+      return response;
     }
 
     const answer = answers.get(address);
@@ -377,7 +393,7 @@ describe("#2564 the sheet that was read", () => {
       {
         headerRow: 3,
         sheet: 3,
-        expectedRevision: 4,
+        expectedRevision: 5,
         operationId: ANY_ID,
       },
     ]);
@@ -424,7 +440,7 @@ describe("#2564 the sheet that was read", () => {
     await choose("Row 3");
     await press("Use this row");
     expect(sent("POST header-row")).toMatchObject([
-      { sheet: 3, headerRow: 3, expectedRevision: 6 },
+      { sheet: 3, headerRow: 3, expectedRevision: 7 },
     ]);
   });
 

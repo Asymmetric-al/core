@@ -22,7 +22,6 @@ import {
   startCheck,
   target,
   toColumns,
-  toReview,
   turnOn,
 } from "../issue-2557/harness";
 import { peopleFile } from "../issue-2557/job-scenarios";
@@ -157,6 +156,72 @@ describe.skipIf(!ADMIN_URL)("#2555 the runs of the sweep", () => {
     return z.array(z.object({ id: z.string() })).parse(rows);
   };
 
+  const withStaging = async (found: Found, ages: readonly number[]) => {
+    const old = await drafts(found, ages);
+
+    await db.query(
+      `insert into ${T("mapping_versions")} (tenant_id, environment, import_id, version, header_row, separator, columns, confirmed, retention_class)
+       select tenant_id, environment, id, 1, 1, ',', '[]', false, 'run_staging' from ${T("imports")} where id = any($1::uuid[])`,
+      [old.map(({ id }) => id)],
+    );
+
+    return old;
+  };
+
+  it("discards a draft without a file at day 14 and keeps its evidence without logging a deletion", async () => {
+    const found = await setup();
+    const [recent, due] = await drafts(found, [13, 14]);
+    const ids = [recent?.id, due?.id];
+
+    const state = async () =>
+      (
+        await db.query<{
+          status: string;
+          retention_class: string;
+          ended: boolean;
+          due: boolean;
+          expired: number;
+        }>(
+          `select i.status, i.retention_class, i.discarded_at is not null as ended,
+           i.discarded_at is null and tenant_guard.draft_discard_due(i) <= now() as due,
+           (select count(*)::int from ${T("import_steps")} s
+            where s.import_id = i.id and s.step = 'draft_expired' and s.actor_id is null) as expired
+          from ${T("imports")} i where i.id = any($1::uuid[]) order by i.created_at desc`,
+          [ids],
+        )
+      ).rows;
+
+    const open = {
+      status: "draft",
+      retention_class: "import_draft",
+      ended: false,
+      expired: 0,
+    };
+
+    await expect(state()).resolves.toEqual([
+      { ...open, due: false },
+      { ...open, due: true },
+    ]);
+    await found.sweeps.sweep();
+
+    const after = await state();
+
+    expect(after).toEqual([
+      { ...open, due: false },
+      {
+        status: "discarded",
+        retention_class: "run_evidence",
+        ended: true,
+        due: false,
+        expired: 1,
+      },
+    ]);
+    await found.sweeps.nextDay();
+    await found.sweeps.sweep();
+    await expect(state()).resolves.toEqual(after);
+    await expect(logOf(db, z.string().parse(due?.id))).resolves.toEqual([]);
+  });
+
   describe("a check on a draft", () => {
     it.each([
       "authority_lost",
@@ -181,7 +246,14 @@ describe.skipIf(!ADMIN_URL)("#2555 the runs of the sweep", () => {
       await sweeps.startDeleting("run_staging", "import_draft");
       await sweeps.sweep();
 
-      await expect(countOf(db, T("imports"), "id = $1", [id])).resolves.toBe(0);
+      await expect(
+        countOf(
+          db,
+          T("imports"),
+          "id = $1 and status = 'discarded' and checking_assignment_id is null",
+          [id],
+        ),
+      ).resolves.toBe(1);
       await expect(logOf(db, id)).resolves.toHaveLength(1);
     });
 
@@ -207,7 +279,14 @@ describe.skipIf(!ADMIN_URL)("#2555 the runs of the sweep", () => {
       await sweeps.startDeleting("run_staging", "import_draft");
       await sweeps.sweep();
 
-      await expect(countOf(db, T("imports"), "id = $1", [id])).resolves.toBe(0);
+      await expect(
+        countOf(
+          db,
+          T("imports"),
+          "id = $1 and status = 'discarded' and checking_assignment_id is null",
+          [id],
+        ),
+      ).resolves.toBe(1);
       await expect(logOf(db, id)).resolves.toHaveLength(1);
     });
 
@@ -227,10 +306,11 @@ describe.skipIf(!ADMIN_URL)("#2555 the runs of the sweep", () => {
       await expect(answersOf(db, id)).resolves.toEqual([]);
     });
 
-    it("leaves nothing of itself after the first piece", async () => {
+    it("clears the check on discard before the first piece is deleted", async () => {
       const found = await setup();
-      const { world } = found;
+      const { sweeps } = found;
       const id = await checkedDraft(found);
+      await age(db, id, 15);
       await db.query(
         `update ${T("imports")} set checking_stopped = 'authority_lost' where id = $1`,
         [id],
@@ -255,13 +335,12 @@ describe.skipIf(!ADMIN_URL)("#2555 the runs of the sweep", () => {
         before.filter(({ empty }) => empty),
         "Set every checking_ column here, so that this test sees whether it is cleared.",
       ).toEqual([]);
-      await db.query(
-        "select tenant_guard.delete_sweep_piece($1, 'imports', $2, 1)",
-        [world.A, id],
-      );
+      await sweeps.sweep();
+      await expect(answersOf(db, id)).resolves.toEqual(["would_delete"]);
+      await expect(checking()).resolves.toHaveLength(before.length);
       expect(
         (await checking()).filter(({ empty }) => !empty),
-        "Clear this column in tenant_guard.delete_sweep_piece.",
+        "Clear this column in tenant_guard.end_import_draft.",
       ).toEqual([]);
     });
   });
@@ -504,18 +583,18 @@ describe.skipIf(!ADMIN_URL)("#2555 the runs of the sweep", () => {
       },
     );
 
-    it("tells Asym about a later table that holds on to the draft, each night", async () => {
+    it("tells Asym about a later table that holds on to draft staging each night", async () => {
       const found = await setup();
       const { world, sweeps } = found;
-      const [draft] = await drafts(found, [15]);
-      await sweeps.startDeleting("import_draft");
+      const [draft] = await withStaging(found, [15]);
+      await sweeps.startDeleting("import_draft", "run_staging");
       await db.query(
         `create table public.acc2555_child (
-           tenant_id uuid, environment text, import_id uuid,
-           foreign key (tenant_id, environment, import_id) references ${T("imports")} (tenant_id, environment, id))`,
+           tenant_id uuid, environment text, import_id uuid, version integer,
+           foreign key (tenant_id, environment, import_id, version) references ${T("mapping_versions")} (tenant_id, environment, import_id, version))`,
       );
       await db.query(
-        `insert into public.acc2555_child select tenant_id, environment, id from ${T("imports")} where id = $1`,
+        `insert into public.acc2555_child select tenant_id, environment, import_id, version from ${T("mapping_versions")} where import_id = $1`,
         [draft?.id],
       );
 
@@ -576,8 +655,8 @@ describe.skipIf(!ADMIN_URL)("#2555 the runs of the sweep", () => {
     const LATE = "00000000-0000-4000-8000-000000000001";
     const due = [15, 16, 17, 18];
     await drafts(found, [1, 2, 3]);
-    await sweeps.startDeleting("import_draft");
-    const old = await drafts(found, due);
+    await sweeps.startDeleting("import_draft", "run_staging");
+    const old = await withStaging(found, due);
     const { rpc } = sweeps.work;
     const total = 3 + due.length;
 
@@ -739,9 +818,9 @@ describe.skipIf(!ADMIN_URL)("#2555 the runs of the sweep", () => {
   it("logs the size of what it deletes now, not of an earlier start on it", async () => {
     const found = await setup();
     const { world, sweeps } = found;
-    const { id } = await toReview(stage(world), peopleFile(4), 1);
-    await age(db, id, 15);
-    await sweeps.startDeleting("run_staging", "import_draft");
+    const { id } = await finishedImport(world, 4);
+    await age(db, id, 31);
+    await sweeps.startDeleting("run_staging");
     const { rpc } = sweeps.work;
     let halfway = true;
 
@@ -762,12 +841,12 @@ describe.skipIf(!ADMIN_URL)("#2555 the runs of the sweep", () => {
     await expect(answersOf(db, id)).resolves.toContain("partly_deleted");
 
     await sweeps.set("sweep", "running");
-    await age(db, id, -15);
+    await age(db, id, -31);
     await sweeps.nextDay();
     await sweeps.sweep();
     expect((await answersOf(db, id)).at(-1)).toBe("no_longer_due");
 
-    await age(db, id, 15);
+    await age(db, id, 31);
 
     const { rows } = await db.query(
       "select tenant_guard.sweep_artifact_size($1, 'imports', $2)::int as size_bytes",

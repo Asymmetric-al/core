@@ -1,0 +1,8 @@
+{
+  "reasons": [
+    "AL-2576: import_run_revision gives the revision of the last resume of the entered organization's import, or 0. The guard's own functions tell with it which run of the import lost a field right. It reads the append-only steps with the guard's rights and returns one number."
+  ],
+  "entries": [
+    "tenant_guard.import_run_revision(public.imports_migration_imports) EXECUTE"
+  ]
+}

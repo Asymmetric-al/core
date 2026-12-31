@@ -1511,7 +1511,7 @@
     },
     {
       "path": "components/shadcn/button-variants.ts",
-      "localSha256": "4489abcaa51a4f148f0376eaec3a8a6ef1a6a933fa7b80a830e9fa2ec3fbd9ef",
+      "localSha256": "5c77510689817b2c05b3f5bed3079af339fd225eb66f4fcf0376d0471bfd73b2",
       "reason": "Typed public entrypoint or CVA helper for a mapped Core component. Preserve existing public imports, styles, native/ref/ARIA forwarding and implementation boundaries.",
       "proofs": [
         "tests/unit/packages/ui/shared-control-exports.test.ts",
@@ -1955,7 +1955,7 @@
     },
     {
       "path": "packages/ui/components/shadcn/button-variants.ts",
-      "localSha256": "4489abcaa51a4f148f0376eaec3a8a6ef1a6a933fa7b80a830e9fa2ec3fbd9ef",
+      "localSha256": "5c77510689817b2c05b3f5bed3079af339fd225eb66f4fcf0376d0471bfd73b2",
       "reason": "Independently required public entrypoint and CVA helper supporting a mapped shared component; editable registry coverage cannot omit it. The named icon-touch size uses the existing spacing-11 target for the preserved 44px touch floor. The multiline and inline sizes support wrapping actions and controls within text.",
       "proofs": [
         "tests/unit/packages/ui/shared-control-exports.test.ts",
@@ -2581,7 +2581,7 @@
     },
     {
       "path": "tests/unit/packages/ui/shared-control-exports.test.ts",
-      "sha256": "03dfa57641f029e1bb2fa73f40b7f99cd02b3bceb62cb97f85c65d4c6f35f0f9"
+      "sha256": "b1fb10bf451d9f128433dd8ea2a2375b63936c07547ea383c4252ba894443b79"
     },
     {
       "path": "tests/unit/packages/ui/studio/email-studio-merge-tag-menu.test.tsx",

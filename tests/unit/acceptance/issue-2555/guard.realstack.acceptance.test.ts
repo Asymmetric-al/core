@@ -447,11 +447,11 @@ describe.skipIf(!ADMIN_URL)("#2555 the guard of the sweep", () => {
       ).resolves.toEqual([]);
     });
 
-    it("would find a table that has a source of its own and still holds on to an import", async () => {
+    it("would find a table that has a source of its own and still holds on to a mapping", async () => {
       await db.query(`
         create table public.acc2555_uploads (
-          tenant_id uuid, environment text, import_id uuid,
-          foreign key (tenant_id, environment, import_id) references ${T("imports")} (tenant_id, environment, id) on delete restrict);
+          tenant_id uuid, environment text, import_id uuid, version integer,
+          foreign key (tenant_id, environment, import_id, version) references ${T("mapping_versions")} (tenant_id, environment, import_id, version) on delete restrict);
         alter function tenant_guard.sweep_sources() rename to acc2555_sources;
         create function tenant_guard.sweep_sources()
         returns table (source text, place integer, cadence text,
@@ -481,7 +481,7 @@ describe.skipIf(!ADMIN_URL)("#2555 the guard of the sweep", () => {
     };
 
     const draftWithEverything = async () => {
-      const { world } = await setup();
+      const { world, sweeps } = await setup();
       const { id } = await toReview(stage(world), peopleFile(2), 1);
       await withEdit(id);
       await db.query(
@@ -498,6 +498,12 @@ describe.skipIf(!ADMIN_URL)("#2555 the guard of the sweep", () => {
           [id],
         );
       });
+
+      await age(db, id, 15);
+      await sweeps.sweep();
+      await expect(
+        countOf(db, T("imports"), "id = $1 and status = 'discarded'", [id]),
+      ).resolves.toBe(1);
 
       return { tenantId: world.A, id };
     };
@@ -634,6 +640,11 @@ describe.skipIf(!ADMIN_URL)("#2555 the guard of the sweep", () => {
                       'private.guard_imports_migration_upload()'::regprocedure,
                       'private.forget_imports_migration_file_content()'::regprocedure,
                       'tenant_guard.import_file_read_open(uuid, uuid, integer)'::regprocedure,
+                      'private.remove_discarded_import_file(uuid, text, uuid, text)'::regprocedure,
+                      'tenant_guard.delete_sweep_piece(uuid, text, uuid, integer)'::regprocedure,
+                      'tenant_guard.delete_import_sweep_artifact(uuid, uuid, bigint, text, uuid, integer)'::regprocedure,
+                      'tenant_guard.report_import_sweep_page(uuid, uuid, bigint)'::regprocedure,
+                      'tenant_guard.draft_discard_due(public.imports_migration_imports)'::regprocedure,
                       'tenant_guard.import_draft_file_in_use(uuid, uuid, uuid)'::regprocedure,
                       'tenant_guard.list_upload_artifacts(uuid, uuid, integer, uuid)'::regprocedure,
                       'tenant_guard.import_still_files_duplicates(uuid, uuid)'::regprocedure,

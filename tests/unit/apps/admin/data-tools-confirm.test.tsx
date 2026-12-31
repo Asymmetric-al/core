@@ -3,7 +3,12 @@
 import { cleanup, fireEvent, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { COLUMN_WORDS } from "../../../../packages/api/src/admin/imports-migration/import-words";
+import {
+  COLUMN_WORDS,
+  MODE_NOTES,
+  REPLACE_WORDS,
+  REVIEW_WORDS,
+} from "../../../../packages/api/src/admin/imports-migration/import-words";
 import { OUTCOMES } from "../../../../packages/api/src/admin/imports-migration/outcome-codes";
 import {
   answer,
@@ -566,18 +571,11 @@ describe("#2571 when the page behind a press changed", () => {
     );
 
   it.each([
-    [
-      "columns",
-      columnsToConfirm,
-      "POST columns",
-      "Use as Email",
-      "Check the rows",
-      COLUMN_WORDS.notSaved,
-    ],
-    ["file", rowToChoose, "POST header-row", /^Row 1/, "Use this row", LATEST],
+    ["columns", columnsToConfirm, "PATCH columns", "Use as Email"],
+    ["file", rowToChoose, "PATCH header-row", /^Row 1/],
   ] as const)(
-    "says on the %s step that it already shows the latest version",
-    async (_step, view, address, choice, name, said) => {
+    "keeps a choice that came too late on the %s step, and saves it when asked",
+    async (_step, view, address, choice) => {
       server.on("GET file", () =>
         Response.json({
           separator: ",",
@@ -592,11 +590,24 @@ describe("#2571 when the page behind a press changed", () => {
       });
       await openReview(server);
       fireEvent.click(screen.getByRole("radio", { name: choice }));
-      await press(button(name));
+      await pass();
 
       expect(server.askedFor(address)).toHaveLength(1);
-      expect(screen.getByText(said)).toBeDefined();
+      expect(screen.getByText(COLUMN_WORDS.notSavedNextStep)).toBeDefined();
       expect(screen.queryByText(REFRESH)).toBeNull();
+      expect(
+        screen
+          .getByRole("radio", { name: choice })
+          .getAttribute("aria-checked"),
+      ).toBe("true");
+
+      server.on(address, () => answer(saved(9)));
+      await press(button(COLUMN_WORDS.saveMine));
+
+      expect(
+        server.askedFor(address).map(({ sent }) => sent.expectedRevision),
+      ).toEqual([7, 8]);
+      expect(screen.queryByText(COLUMN_WORDS.notSavedNextStep)).toBeNull();
     },
   );
 
@@ -713,6 +724,40 @@ describe("#2571 what the review adds", () => {
     expect(screen.queryByRole("list", { name: CHANGED })).toBeNull();
   });
 
+  it("lists the replaced columns whose number a new check changed, also when no group did", async () => {
+    const employer = {
+      column: 2,
+      label: "Existing values that will change in Employer",
+      before: 1,
+      now: 3,
+    };
+
+    const listed = () =>
+      within(screen.getByRole("list", { name: CHANGED }))
+        .getAllByRole("listitem")
+        .map(({ textContent }) => textContent);
+
+    server.shows(ready({ whatChanged: null, valuesChanged: [employer] }));
+    await openReview(server);
+
+    expect(listed()).toEqual([
+      "Existing values that will change in Employer: 1 before, 3 now",
+    ]);
+
+    server.shows(
+      ready({
+        whatChanged: [{ group: "new", label: "New", before: 2, now: 1 }],
+        valuesChanged: [employer],
+      }),
+    );
+    await readAgain();
+
+    expect(listed()).toEqual([
+      "New: 2 before, 1 now",
+      "Existing values that will change in Employer: 1 before, 3 now",
+    ]);
+  });
+
   it("says when a person's access ends, before the button", async () => {
     server.shows(ready({ accessEnds: ENDS }));
     await openReview(server);
@@ -735,5 +780,115 @@ describe("#2571 what the review adds", () => {
     expect(
       screen.queryByRole("button", { name: "Add 2 people", description: /\S/ }),
     ).toBeNull();
+  });
+});
+
+describe("#2575 Confirm of an import that replaces values", () => {
+  const TOTAL = "Update 1 person: 1,200 existing values will change";
+
+  const warns = ({ className }: HTMLElement) =>
+    /\bbg-warning\b/.test(className);
+
+  it("names the total on a warning button, and starts once on a double press", async () => {
+    server.shows(ready({ confirm: TOTAL, confirmWarns: true }));
+    server.on("POST confirm", async () => {
+      await new Promise((resolve) => {
+        setTimeout(resolve, 1000);
+      });
+      server.shows(ready({ ...STARTED_VIEW, revision: 8 }));
+
+      return answer({ ...saved(8), started: true });
+    });
+    await openReview(server);
+    const confirm = button(TOTAL);
+
+    expect(warns(confirm)).toBe(true);
+    await press(confirm);
+    expect(button(REVIEW_WORDS.starting)).toBe(confirm);
+    await press(confirm);
+    await pass(2000);
+
+    expect(server.askedFor("POST confirm")).toMatchObject([
+      { sent: { planRevision: 2, expectedRevision: 7 } },
+    ]);
+    expect(screen.queryByRole("button", { name: TOTAL })).toBeNull();
+  });
+
+  it.each([
+    ["no column is on Replace", { confirmWarns: false }],
+    ["the answer comes from the release before", {}],
+  ])("keeps the plain button when %s", async (_why, changes) => {
+    server.shows(ready(changes));
+    await openReview(server);
+
+    expect(warns(button("Add 2 people"))).toBe(false);
+  });
+
+  it("doesn't say that the import starts while a choice for a column is saved", async () => {
+    server.shows(
+      ready({
+        columnModes: [
+          {
+            column: 2,
+            header: "Company",
+            label: "Employer",
+            mode: "fill_empty",
+            modes: ["fill_empty", "replace", "ignore"],
+            mayChoose: true,
+            changes: null,
+            note: null,
+          },
+        ],
+      }),
+    );
+    server.on("POST mode", async () => await new Promise<Response>(() => {}));
+    await openReview(server);
+    await press(screen.getByRole("radio", { name: "Replace" }));
+
+    expect(button("Add 2 people").getAttribute("aria-disabled")).toBe("true");
+    expect(
+      screen.queryByRole("button", { name: REVIEW_WORDS.starting }),
+    ).toBeNull();
+  });
+
+  it("says once whom to ask when the right ended before the press", async () => {
+    server.shows(ready({ confirm: TOTAL, confirmWarns: true }));
+    server.on("POST confirm", () => {
+      server.shows(
+        ready({
+          confirm: null,
+          confirmWarns: false,
+          cannotConfirm: {
+            happened: REPLACE_WORDS.notHeld,
+            nextStep: REPLACE_WORDS.chooseOrAsk,
+          },
+          columnModes: [
+            {
+              column: 2,
+              header: "Company",
+              label: "Employer",
+              mode: "replace",
+              modes: ["fill_empty", "ignore"],
+              mayChoose: true,
+              changes: null,
+              note: MODE_NOTES.replace_not_yours,
+            },
+          ],
+        }),
+      );
+
+      return refuse("replace_not_held");
+    });
+    await openReview(server);
+    const confirm = button(TOTAL);
+    confirm.focus();
+    await press(confirm);
+
+    expect(screen.getAllByText(OUTCOMES.replace_not_held.reason)).toHaveLength(
+      1,
+    );
+    expect(screen.getByText(REPLACE_WORDS.chooseOrAsk)).toBeDefined();
+    expect(screen.queryByRole("button", { name: TOTAL })).toBeNull();
+    expect(document.activeElement).toBe(reviewHeading());
   });
 });

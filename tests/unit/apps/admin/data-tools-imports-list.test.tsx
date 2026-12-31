@@ -251,6 +251,46 @@ describe("the Imports list page", () => {
     ]);
   });
 
+  it.each([
+    ["wide", false],
+    ["narrow", true],
+  ])(
+    "says under the name who gave it and when, on a %s screen",
+    async (_width, isNarrow) => {
+      narrow(isNarrow);
+
+      const renamed = {
+        by: "Dana Reyes",
+        when: "5 Nov 2026, 09:15 Indochina Time",
+      };
+
+      const plain = { ...ROW, id: PERSON, name: "Summer letter" };
+      reply = () =>
+        Response.json({
+          ...LIST,
+          total: 2,
+          imports: [
+            { ...ROW, renamed },
+            { ...plain, renamed: null },
+          ],
+        });
+      await open();
+
+      const [said, ...others] = screen.getAllByText(/^Renamed by/u);
+      expect(others).toEqual([]);
+      expect(said?.textContent).toBe(
+        "Renamed by Dana Reyes, 5 Nov 2026, 09:15 Indochina Time",
+      );
+
+      const place = isNarrow
+        ? screen.getByRole("article", { name: NAME })
+        : screen.getByRole("link", { name: NAME }).closest("td");
+
+      expect(place?.contains(said ?? null)).toBe(true);
+      expect(screen.getAllByText("Ana Reyes").length).toBeGreaterThan(1);
+    },
+  );
+
   it("shows a status it doesn't know instead of failing", async () => {
     reply = () =>
       Response.json({

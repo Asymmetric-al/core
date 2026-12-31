@@ -60,6 +60,7 @@ export interface ChunkWork extends ChunkRef, ChunkRequestRef, ChunkLimits {
 
 export type ChunkPart<Reason extends string> =
   | { result: JsonObject; hasNext: boolean }
+  | { paused: true }
   | { stopped: Reason; actorId?: string };
 
 export interface ChunkJob<Reason extends string = string> {
@@ -361,6 +362,12 @@ async function runChunk<Reason extends string>(
 
     if ("stopped" in part) {
       return await stop(client, ref, fencingToken, part.stopped, part.actorId);
+    }
+
+    if ("paused" in part) {
+      await pauseChunk(client, ref, PAUSE_SECONDS, fencingToken);
+
+      return { outcome: "paused" };
     }
 
     const completion = await completeChunk(client, ref, {

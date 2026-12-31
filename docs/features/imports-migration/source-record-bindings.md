@@ -96,7 +96,8 @@ row writes to, and every person a decided row fitted. Nothing is written for suc
 The types are in `import-owners.ts`. `LIVE_IMPORT_OWNERS` is `undefined`.
 
 - **Find people** (`findPeople`, O47). The owner answers for the values of each
-  row: nobody, one person, several people, or a Shared mailbox. It names every record
+  row: nobody, one person, several people, or a Shared mailbox. An address leads to the
+  person who has it and to everybody who shares it. It names every record
   it found and says of each whether its first name agrees or differs. Core compares no
   names and splits none. For a Shared mailbox there may be no record. Core holds the
   row when one of them is staff, deceased or not visible to the acting person.
@@ -138,15 +139,25 @@ of them fails, neither stays. Its other rules:
   - a person whom the same import (`origin.importId`) added from a row with another
     source ID. Real duplicates in one file come in as separate people. If one of the two
     rows has no source ID, the person counts.
+- **An email that somebody in `separateFrom` has.** One email has one holder, and that
+  stays so. The person is added without it, the owner remembers that they share it, and
+  the answer holds `leftOut: ["email"]`. If nobody has the email any more, the person is
+  added with it. The list must be the one of the confirmed row and cover everybody who
+  has or shares the email. The import stores the left-out field with the outcome, and
+  Results names it.
+- **An email that somebody else has.** Nobody is added and the answer is `email_taken`.
+  This also holds between two rows of one file, so a second person with the same email
+  does not come in. Where the order of the rows can't tell who comes in, the button of
+  Review gives no number.
 - **Two people of one file.** Only the owner knows at that moment that such a pair exists,
   so filing it as a possible duplicate is the owner's work. Core files only rows that
   needed a decision.
 - **A person who lost the right.** The answer is `authority_lost`, and nothing is
   written.
 
-`changed_since_check` is the only answer that may come from a person who is already in
-Asym or was erased. The owner must not use `owner_refused` or `value_not_accepted` for
-such a person. An answer Core does not know is stored as `changed_since_check`.
+`changed_since_check` and `email_taken` are the only answers that may come from a person
+who is already in Asym or was erased. The owner must not use `owner_refused` or
+`value_not_accepted` for such a person. An answer Core does not know is stored as `changed_since_check`.
 
 The real owner must pass `describePersonContract` in
 `tests/unit/acceptance/issue-2569/person-contract.ts`, which the double passes today, for
@@ -219,6 +230,12 @@ place. It returns those field keys in `existingRestrictions`. A yes for any othe
 restriction still has to be saved, even when the owner omits it from `changes` or
 marks it kept. A no never removes a restriction. New people still receive all their
 restrictions in the same command that adds them.
+
+For a new person `validate` gets `separateFrom`, the people the search named for the row,
+also before anybody decided. When one of them has the email, the answer is `accepted`
+with `leftOut: ["email"]`. The search's list and its marker go along as `emailMatch`.
+When they changed since, the answer is `crm_people_moved` and the check starts the part
+again. Review says that the email stays with the other person before anybody chooses.
 
 A file without source IDs and without emails has nothing to match. Imported twice, it
 adds its people twice.

@@ -51,6 +51,16 @@ export const idsIn = (found: PersonFound): readonly string[] => {
     : found.records.map(({ id }) => id);
 };
 
+export const asItIsNow = async (
+  owner: Pick<CrmPeopleOwner, "revisionsOf">,
+  tenantId: string,
+  id: string,
+) => {
+  const [revision] = await owner.revisionsOf({ tenantId, recordIds: [id] });
+
+  return { id, revision: revision ?? "gone" };
+};
+
 export function describeMatchOwnerContract(
   name: string,
   setup: () => Promise<MatchWorld>,
@@ -208,7 +218,11 @@ export function describeMatchOwnerContract(
       ).resolves.toEqual([{ outcome: "accepted", changes: [] }]);
     });
 
-    const check = async (values: readonly PersonValue[], recordId?: string) => {
+    const check = async (
+      values: readonly PersonValue[],
+      recordId?: string,
+      separateFrom?: readonly string[],
+    ) => {
       const [answer] = await world.owner.validate({
         actingPerson: world.acting,
         importId: world.importId,
@@ -219,7 +233,8 @@ export function describeMatchOwnerContract(
             record:
               recordId === undefined
                 ? undefined
-                : { id: recordId, revision: "r" },
+                : await asItIsNow(world.owner, world.acting.tenantId, recordId),
+            separateFrom,
           },
         ],
       });
@@ -242,6 +257,32 @@ export function describeMatchOwnerContract(
         outcome: "refused",
         fields: WITH_FIRST_NAME,
       });
+    });
+
+    it.each(["Luis", ANA.first])(
+      "leaves the email with a person whom the row fitted, for a new person named %s",
+      async (first) => {
+        const ana = await world.add(ANA);
+        const values = rowOf({ ...ANA, first });
+
+        await expect(check(values, undefined, [ana])).resolves.toEqual({
+          outcome: "accepted",
+          changes: [],
+          leftOut: ["email"],
+        });
+        await expect(
+          check(rowOf({ ...BEN, first }), undefined, [ana]),
+        ).resolves.toEqual({ outcome: "accepted", changes: [] });
+      },
+    );
+
+    it("refuses the email of somebody whom the row did not fit", async () => {
+      await world.add(ANA);
+      const ben = await world.add(BEN);
+
+      await expect(
+        check(rowOf({ ...BEN, email: ANA.email }), undefined, [ben]),
+      ).resolves.toEqual({ outcome: "refused", fields: ["email"] });
     });
 
     it("fills in what a person lacks, and nothing for an archived one", async () => {

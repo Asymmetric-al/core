@@ -5,11 +5,23 @@ import type { Page, Route as PlaywrightRoute } from "@playwright/test";
 import { NextRequest } from "next/server";
 import { z } from "zod";
 
+import {
+  GET as listMappings,
+  POST as changeMapping,
+} from "../../../apps/admin/app/api/admin/data-tools/remembered-mappings/route";
 import { POST as editRows } from "../../../apps/admin/app/api/admin/data-tools/imports/[importId]/edits/route";
 import { POST as downloadRows } from "../../../apps/admin/app/api/admin/data-tools/imports/[importId]/download/route";
-import { POST as sendColumns } from "../../../apps/admin/app/api/admin/data-tools/imports/[importId]/columns/route";
+import {
+  PATCH as keepColumns,
+  POST as sendColumns,
+} from "../../../apps/admin/app/api/admin/data-tools/imports/[importId]/columns/route";
 import { POST as confirmImport } from "../../../apps/admin/app/api/admin/data-tools/imports/[importId]/confirm/route";
 import { POST as endImport } from "../../../apps/admin/app/api/admin/data-tools/imports/[importId]/end/route";
+import {
+  GET as listHeldRows,
+  POST as leaveOutHeldRow,
+} from "../../../apps/admin/app/api/admin/data-tools/imports/[importId]/held-rows/route";
+import { POST as resumeImport } from "../../../apps/admin/app/api/admin/data-tools/imports/[importId]/resume/route";
 import { POST as confirmLetters } from "../../../apps/admin/app/api/admin/data-tools/imports/[importId]/file/letters/route";
 import { POST as readFileAgain } from "../../../apps/admin/app/api/admin/data-tools/imports/[importId]/file/read/route";
 import {
@@ -18,8 +30,18 @@ import {
   POST as startUpload,
   PUT as nextPart,
 } from "../../../apps/admin/app/api/admin/data-tools/imports/[importId]/file/route";
-import { POST as sendHeaderRow } from "../../../apps/admin/app/api/admin/data-tools/imports/[importId]/header-row/route";
+import {
+  PATCH as keepHeaderRow,
+  POST as sendHeaderRow,
+} from "../../../apps/admin/app/api/admin/data-tools/imports/[importId]/header-row/route";
+import { POST as discardImport } from "../../../apps/admin/app/api/admin/data-tools/imports/[importId]/discard/route";
+import { POST as renameImport } from "../../../apps/admin/app/api/admin/data-tools/imports/[importId]/name/route";
+import { POST as chooseMode } from "../../../apps/admin/app/api/admin/data-tools/imports/[importId]/mode/route";
 import { GET as readOutcomes } from "../../../apps/admin/app/api/admin/data-tools/imports/[importId]/outcomes/route";
+import {
+  GET as readValues,
+  PATCH as chooseValue,
+} from "../../../apps/admin/app/api/admin/data-tools/imports/[importId]/values/route";
 import { GET as readRows } from "../../../apps/admin/app/api/admin/data-tools/imports/[importId]/rows/route";
 import { POST as decideRows } from "../../../apps/admin/app/api/admin/data-tools/imports/[importId]/decisions/route";
 import { POST as checkRows } from "../../../apps/admin/app/api/admin/data-tools/imports/[importId]/plan/route";
@@ -46,12 +68,16 @@ import { runWithOperationResources } from "../../../packages/api/src/shared/with
 import { deliver, drain } from "../../unit/acceptance/issue-2547/harness";
 import { answerRpc, REGISTRY } from "../../unit/acceptance/issue-2552/harness";
 import {
+  MATCHES,
+  saved as savedRecord,
+  toColumns,
   checkRows as checkAgain,
   readImport as stored,
   stage,
   target,
   turnOn,
 } from "../../unit/acceptance/issue-2557/harness";
+import type { Stage } from "../../unit/acceptance/issue-2557/harness";
 import { cellWorld } from "../../unit/acceptance/issue-2559/harness";
 import { listWorldOn } from "../../unit/acceptance/issue-2562/list-world";
 import { boundSources } from "../../unit/acceptance/issue-2569/people";
@@ -65,11 +91,14 @@ const PROFILE = "00000000-0000-4000-8000-000000000011";
 const USER = "11111111-1111-1111-1111-111111111111";
 const ASSIGNMENT = "00000000-0000-4000-8000-000000000152";
 const API = "/api/admin/data-tools";
+const SEAT = "x-seat";
 
 type Route = (request: NextRequest) => Promise<Response>;
 
 const ROUTES = {
   "GET import-kinds": readKinds,
+  "GET remembered-mappings": listMappings,
+  "POST remembered-mappings": changeMapping,
   "GET imports": listImports,
   "POST imports": startImport,
   "GET import": readImport,
@@ -79,9 +108,14 @@ const ROUTES = {
   "DELETE file": cancelUpload,
   "POST file/read": readFileAgain,
   "POST file/letters": confirmLetters,
+  "PATCH header-row": keepHeaderRow,
   "POST header-row": sendHeaderRow,
+  "PATCH columns": keepColumns,
   "POST columns": sendColumns,
+  "POST mode": chooseMode,
   "POST plan": checkRows,
+  "GET values": readValues,
+  "PATCH values": chooseValue,
   "GET rows": readRows,
   "POST decisions": decideRows,
   "POST edits": editRows,
@@ -89,7 +123,12 @@ const ROUTES = {
   "GET problems": readProblems,
   "POST confirm": confirmImport,
   "POST end": endImport,
+  "POST resume": resumeImport,
+  "POST discard": discardImport,
+  "POST name": renameImport,
   "GET outcomes": readOutcomes,
+  "GET held-rows": listHeldRows,
+  "POST held-rows": leaveOutHeldRow,
 } satisfies Readonly<Record<string, Route>>;
 
 type RouteName = keyof typeof ROUTES;
@@ -98,6 +137,8 @@ type Request = RouteName | "PUT part";
 
 const routeName = z.enum([
   "GET import-kinds",
+  "GET remembered-mappings",
+  "POST remembered-mappings",
   "GET imports",
   "POST imports",
   "GET import",
@@ -107,9 +148,14 @@ const routeName = z.enum([
   "DELETE file",
   "POST file/read",
   "POST file/letters",
+  "PATCH header-row",
   "POST header-row",
+  "PATCH columns",
   "POST columns",
+  "POST mode",
   "POST plan",
+  "GET values",
+  "PATCH values",
   "GET rows",
   "POST decisions",
   "POST edits",
@@ -117,7 +163,12 @@ const routeName = z.enum([
   "GET problems",
   "POST confirm",
   "POST end",
+  "POST resume",
+  "POST discard",
+  "POST name",
   "GET outcomes",
+  "GET held-rows",
+  "POST held-rows",
 ]);
 
 interface SentPart {
@@ -136,9 +187,9 @@ const datasource = () =>
   new URL(process.env.NEXT_PUBLIC_SUPABASE_URL ?? "https://example.supabase.co")
     .origin;
 
-type Backend = Parameters<typeof answerRpc>[0];
+type World = Pick<Stage["world"], "assignmentOf" | "backend" | "personOf">;
 
-function answerFrom(backend: Backend): typeof fetch {
+function answerFrom(world: World): typeof fetch {
   const outside = globalThis.fetch;
 
   return async (input, init) => {
@@ -151,18 +202,20 @@ function answerFrom(backend: Backend): typeof fetch {
 
     switch (pathname) {
       case "/auth/v1/user": {
-        return Response.json({ id: USER });
+        return Response.json({ id: world.assignmentOf(TENANTS.demo).userId });
       }
 
       case "/rest/v1/profiles": {
-        return Response.json({ id: PROFILE });
+        return Response.json({ id: world.personOf(TENANTS.demo) });
       }
 
       case "/rest/v1/rpc/current_user_assignments": {
+        const { assignmentId, userId } = world.assignmentOf(TENANTS.demo);
+
         return Response.json([
           {
-            id: ASSIGNMENT,
-            user_id: USER,
+            id: assignmentId,
+            user_id: userId,
             tenant_id: TENANTS.demo,
             role: "staff",
             staff_role: "finance",
@@ -173,7 +226,11 @@ function answerFrom(backend: Backend): typeof fetch {
       }
 
       default: {
-        return await answerRpc(backend, { staffOf: TENANTS.demo }, request);
+        return await answerRpc(
+          world.backend,
+          { staffOf: TENANTS.demo },
+          request,
+        );
       }
     }
   };
@@ -232,10 +289,15 @@ export async function serveImports(
   const bound = boundSources();
 
   const listed = listWorldOn(
-    cellWorld(TENANTS.demo, PROFILE, {
-      assignmentId: ASSIGNMENT,
-      userId: USER,
-    }),
+    cellWorld(
+      TENANTS.demo,
+      PROFILE,
+      {
+        assignmentId: ASSIGNMENT,
+        userId: USER,
+      },
+      (): Date => staged.permissions.ports.now(),
+    ),
   );
 
   const staged = stage(listed.world, [], bound, datasource());
@@ -258,6 +320,7 @@ export async function serveImports(
     persona: Persona,
     expiry?: { key: DataToolsKey; endsAt: Date },
   ) => {
+    const personId = s.world.personOf(TENANTS.demo);
     const { level, permissions } = PERSONAS[persona];
 
     const keys = [
@@ -269,11 +332,11 @@ export async function serveImports(
       persona,
       role:
         level && !expiry
-          ? s.permissions.grantLevel(PROFILE, level, terms)
+          ? s.permissions.grantLevel(personId, level, terms)
           : null,
       others: keys.map((key) =>
         s.permissions.grant(
-          PROFILE,
+          personId,
           key,
           expiry?.key === key ? { ...terms, endsAt: expiry.endsAt } : terms,
         ),
@@ -333,7 +396,7 @@ export async function serveImports(
 
   const downloadAudits: unknown[] = [];
 
-  const ask = async (route: Route, request: NextRequest) => {
+  const askRoute = async (route: Route, request: NextRequest) => {
     const run = () =>
       runWithImportPorts(ports, async () => await route(request));
 
@@ -364,16 +427,36 @@ export async function serveImports(
     );
   };
 
+  const seats = new Map<string, () => void>();
+  const seatOf = new Map<Page, string>();
+  let lastTurn: Promise<undefined> = Promise.resolve(undefined);
+
+  const ask = async (route: Route, request: NextRequest, seat = "") => {
+    const before = lastTurn;
+    const turn = Promise.withResolvers<undefined>();
+    lastTurn = turn.promise;
+    await before;
+
+    try {
+      seats.get(seat)?.();
+
+      return await askRoute(route, request);
+    } finally {
+      turn.resolve(undefined);
+    }
+  };
+
   const stopExcelReader = serveExcelReader();
   const usual = globalThis.fetch;
-  globalThis.fetch = answerFrom(s.world.backend);
+  globalThis.fetch = answerFrom(s.world);
 
-  const nameOf = async (request: NextRequest, id: string) => {
+  const nameOf = async (request: NextRequest, id: string, seat: string) => {
     const response = await ask(
       readImport,
       new NextRequest(new URL(`${API}/imports/${id}`, request.url), {
         headers: { ...Object.fromEntries(request.headers), cookie: "" },
       }),
+      seat,
     );
 
     return importAnswer.parse(await response.json()).name ?? "";
@@ -446,6 +529,7 @@ export async function serveImports(
 
   const answer = async (incoming: IncomingMessage) => {
     const request = requestOf(incoming, baseURL, signedIn);
+    const seat = z.string().default("").parse(incoming.headers[SEAT]);
     const { pathname } = request.nextUrl;
     const [, id, ...steps] = pathname.slice(API.length + 1).split("/");
     const [first = ""] = pathname.slice(API.length + 1).split("/");
@@ -455,7 +539,7 @@ export async function serveImports(
     );
 
     const isLost = await arrives(name);
-    const response = await ask(ROUTES[name], request);
+    const response = await ask(ROUTES[name], request, seat);
 
     if ((name === "PUT file" || name === "POST file/read") && !holding.files) {
       await finishFiles();
@@ -470,7 +554,7 @@ export async function serveImports(
 
       started = {
         id: saved.importId,
-        name: await nameOf(request, saved.importId),
+        name: await nameOf(request, saved.importId, seat),
       };
       await showAs();
     }
@@ -505,34 +589,67 @@ export async function serveImports(
 
   const { port } = boundAddress.parse(server.address());
 
-  await page.route("**/api/auth/session*", async (route) => {
-    if (!signedIn) {
-      await route.continue();
+  const visitors: Page[] = [];
 
-      return;
-    }
+  const receive = async (visitor: Page) => {
+    visitors.push(visitor);
 
-    await route.fulfill({
-      json: { user: { id: signedInPerson, email: "manage@example.test" } },
-      headers: { "cache-control": "private, no-store" },
+    await visitor.route("**/api/auth/session*", async (route) => {
+      if (!signedIn) {
+        await route.continue();
+
+        return;
+      }
+
+      await route.fulfill({
+        json: { user: { id: signedInPerson, email: "manage@example.test" } },
+        headers: { "cache-control": "private, no-store" },
+      });
     });
-  });
 
-  await page.route(
-    `${datasource()}/storage/v1/object/upload/sign/**`,
-    storePart,
-  );
+    await visitor.route(
+      `${datasource()}/storage/v1/object/upload/sign/**`,
+      storePart,
+    );
 
-  await page.route(`**${API}/**`, async (route) => {
-    const address = new URL(route.request().url());
-    address.port = `${port}`;
-    await route.continue({ url: address.href });
-  });
+    await visitor.route(`**${API}/**`, async (route) => {
+      const request = route.request();
+      const seat = seatOf.get(visitor);
+      const address = new URL(request.url());
+      address.port = `${port}`;
+
+      await route.continue({
+        url: address.href,
+        ...(seat !== undefined && {
+          headers: { ...request.headers(), [SEAT]: seat },
+        }),
+      });
+    });
+  };
+
+  await receive(page);
 
   return {
     ...s,
     downloadAudits,
     limit,
+    asColleague: async () => {
+      revoke();
+      await s.handToColleague();
+      holder = grantsOf(holder.persona);
+    },
+    seedMapping: async () => {
+      const draft = await toColumns(s);
+
+      savedRecord(
+        await s.commands.confirmColumns(s.caller(), {
+          ...target(draft),
+          columns: MATCHES,
+          rememberSource: true,
+          source: { name: "Spring file" },
+        }),
+      );
+    },
     seedList: listed.seed,
     rightsUnavailable: async () => {
       await showAs({ module: "unavailable" });
@@ -543,6 +660,17 @@ export async function serveImports(
       }
 
       return started;
+    },
+    seatAt: async (visitor: Page, name: string) => {
+      const sitDown = await s.world.addStaff(TENANTS.demo, name);
+      sitDown();
+      s.permissions.grantLevel(s.world.personOf(TENANTS.demo), "manage", terms);
+      seats.set(name, sitDown);
+      seatOf.set(visitor, name);
+
+      if (!visitors.includes(visitor)) {
+        await receive(visitor);
+      }
     },
     become: async (persona: Persona) => {
       revoke();
@@ -628,7 +756,13 @@ export async function serveImports(
       await drain(s.world.work, job, box);
     },
     close: async () => {
-      await page.unrouteAll({ behavior: "ignoreErrors" });
+      await Promise.all(
+        visitors.map(async (visitor) => {
+          if (!visitor.isClosed()) {
+            await visitor.unrouteAll({ behavior: "ignoreErrors" });
+          }
+        }),
+      );
       server.closeAllConnections();
       await new Promise((resolve) => {
         server.close(resolve);

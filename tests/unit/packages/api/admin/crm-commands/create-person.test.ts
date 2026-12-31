@@ -56,8 +56,14 @@ const answering = (answer: Json, status = 200) => {
   return { client, sent };
 };
 
+const fence = {
+  dispatchRequestId: randomUUID(),
+  fencingToken: 3,
+  planRevision: 4,
+};
+
 const imported = {
-  tenantId,
+  fence,
   actingProfileId: randomUUID(),
   importId: randomUUID(),
   row: 2,
@@ -248,7 +254,7 @@ describe("createCrmPerson", () => {
 });
 
 describe("createImportedPerson", () => {
-  it("names the import, its row, the acting person and the people to leave out", async () => {
+  it("names the batch in hand, the import, its row, the acting person and the people to leave out", async () => {
     const { client, sent } = answering(ADDED);
 
     await expect(
@@ -256,10 +262,12 @@ describe("createImportedPerson", () => {
     ).resolves.toEqual(ADDED);
     expect(sent).toEqual([
       {
-        name: "create_imported_person",
+        name: "write_imported_person",
         args: {
-          p_expected_tenant_id: tenantId,
+          p_dispatch_request_id: fence.dispatchRequestId,
+          p_fencing_token: 3,
           p_import_id: imported.importId,
+          p_plan_revision: 4,
           p_row_number: 2,
           p_acting_profile_id: imported.actingProfileId,
           p_values: [...imported.values],
@@ -333,7 +341,7 @@ describe("createImportedPerson", () => {
   });
 });
 
-test("sends the mailbox evidence only for rows that supply it", async () => {
+test("sends the version of every known person, and the mailbox evidence only for rows that supply it", async () => {
   const { client, sent } = answering({
     outcome: "answered",
     tenant_id: tenantId,
@@ -364,7 +372,12 @@ test("sends the mailbox evidence only for rows that supply it", async () => {
     ],
   });
   expect(sent[0]?.args.p_rows).toEqual([
-    { row_number: 0, record_id: personId, given: [] },
+    {
+      row_number: 0,
+      record_id: personId,
+      record_revision: "latest",
+      given: [],
+    },
     { row_number: 1, record_id: null, given: [], separate_from: [] },
     {
       row_number: 2,

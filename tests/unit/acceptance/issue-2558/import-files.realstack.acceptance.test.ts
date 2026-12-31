@@ -91,6 +91,7 @@ const CORRECTIONS = "20270357366709_al2567_plan_edits.sql";
 const LATER = "20270357366678_al2564_xlsx_files.sql";
 
 const DIGEST = "a".repeat(64);
+const ANY_ID = /[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}/gu;
 const OTHER_DIGEST = "b".repeat(64);
 
 const STATES = [
@@ -420,6 +421,33 @@ describe.skipIf(!ADMIN_URL)(
       }
     });
 
+    it("cancels the first unfinished upload on discard and keeps its original 24 hours", async () => {
+      const { member, importId } = await opened();
+      const session = await startIn(ask, member, importId);
+      const before = await rowOf(session.p_upload_id);
+
+      await expect(
+        ask(member, "discard_data_import", {
+          p_import_id: importId,
+          p_operation_id: randomUUID(),
+          p_expected_revision: 1,
+        }),
+      ).resolves.toMatchObject({ outcome: "recorded" });
+
+      const stopped = await rowOf(session.p_upload_id);
+
+      expect(stopped).toMatchObject({
+        state: "cancelled",
+        file_name: null,
+        retention_class: "unfinished_upload",
+        started_at: before.started_at,
+      });
+      await expect(
+        ask(member, "record_data_import_upload_part", partArgs(session, 0, 10)),
+      ).resolves.toMatchObject({ outcome: "changed_elsewhere" });
+      await expect(rowOf(session.p_upload_id)).resolves.toEqual(stopped);
+    });
+
     it("stores no upload without its class, and none that does not start empty", async () => {
       const { member, importId, world } = await opened();
 
@@ -696,10 +724,10 @@ describe.skipIf(!ADMIN_URL)(
         },
       });
 
-      const kept = JSON.stringify(row);
+      const kept = JSON.stringify(row).replaceAll(ANY_ID, "");
 
       expect(kept).not.toMatch(/Bangkok|csv/u);
-      expect(kept).not.toContain(DIGEST.slice(0, 16));
+      expect(kept).not.toContain(DIGEST.slice(0, 4));
 
       await expect(
         ask(member, "finish_data_import_upload", { ...session, ...sealed }),
@@ -1233,31 +1261,31 @@ describe.skipIf(!ADMIN_URL)(
       ).resolves.toBe(403);
 
       const { rows } = await db.query(
-        "select from public.imports_migration_imports where id = $1",
+        "select status, file_id from public.imports_migration_imports where id = $1",
         [draft.id],
       );
 
-      expect(rows).toEqual([]);
+      expect(rows).toEqual([{ status: "discarded", file_id: null }]);
       await expect(rowOf(fileId)).resolves.toEqual({
         ...before,
-        import_id: null,
+        import_id: draft.id,
         samples: null,
         header_reads: null,
         header_counts: null,
       });
       await expect(rowOf(open.p_upload_id)).resolves.toMatchObject({
-        import_id: null,
+        import_id: draft.id,
         state: "cancelled",
         file_name: null,
       });
       await expect(
         ask(member, "record_data_import_upload_part", partArgs(open, 0, 10)),
-      ).resolves.toEqual({ outcome: "not_found" });
+      ).resolves.toEqual({ outcome: "changed_elsewhere" });
       await expect(
         s.queries.readImport(s.caller(), draft.id),
       ).resolves.toMatchObject({
-        outcome: "refused",
-        code: "import_not_found",
+        outcome: "found",
+        status: { code: "discarded" },
       });
     });
 
@@ -1368,14 +1396,14 @@ describe.skipIf(!ADMIN_URL)(
         p_kind: "people_import",
       });
       await read(world, request);
-      await tell("confirm_data_import_file_encoding", session);
+      await tell("confirm_data_import_file_encoding", session, 2);
 
       const again = await tell(
         "request_data_import_file_read",
         {
           ...session,
           p_operation_id: randomUUID(),
-          p_expected_revision: 2,
+          p_expected_revision: 3,
           p_read_revision: 1,
           p_separator: ";",
         },
@@ -1385,11 +1413,11 @@ describe.skipIf(!ADMIN_URL)(
       await tell("request_data_import_file_read", {
         ...session,
         p_operation_id: randomUUID(),
-        p_expected_revision: 3,
+        p_expected_revision: 4,
         p_read_revision: 2,
         p_separator: null,
       });
-      expect(again.import?.revision).toBe(3);
+      expect(again.import?.revision).toBe(4);
 
       for (const [index, confirmed] of [false, true].entries()) {
         await tell(
@@ -1397,7 +1425,7 @@ describe.skipIf(!ADMIN_URL)(
           {
             p_operation_id: randomUUID(),
             p_import_id: importId,
-            p_expected_revision: 3 + index,
+            p_expected_revision: 4 + index,
             p_header_row: 1,
             p_separator: ";",
             p_text_encoding: null,
@@ -1412,7 +1440,7 @@ describe.skipIf(!ADMIN_URL)(
       const plan = {
         p_operation_id: randomUUID(),
         p_import_id: importId,
-        p_expected_revision: 5,
+        p_expected_revision: 6,
       };
 
       await tell("request_data_import_plan", plan, 2);
@@ -1425,10 +1453,10 @@ describe.skipIf(!ADMIN_URL)(
       await expect(importOf(importId)).resolves.toMatchObject({
         file_name: "People of Bangkok.csv",
       });
-      await tell("cancel_data_import_upload", await uploadHere(6), 2);
+      await tell("cancel_data_import_upload", await uploadHere(7), 2);
       await tell(
         "finish_data_import_upload",
-        { ...(await uploadHere(6)), ...sealed },
+        { ...(await uploadHere(7)), ...sealed },
         2,
       );
 
@@ -1441,6 +1469,7 @@ describe.skipIf(!ADMIN_URL)(
       expect(said).toEqual([
         "start_data_import existing",
         "confirm_data_import_file_encoding recorded",
+        "confirm_data_import_file_encoding existing",
         "request_data_import_file_read recorded",
         "request_data_import_file_read existing",
         "request_data_import_file_read recorded",
@@ -1469,11 +1498,11 @@ describe.skipIf(!ADMIN_URL)(
       ).resolves.toEqual({ outcome: "changed_elsewhere" });
       await read(world, request);
 
-      for (const _ of [1, 2]) {
+      for (const outcome of ["recorded", "existing"]) {
         await expect(
           ask(member, "confirm_data_import_file_encoding", session),
         ).resolves.toMatchObject({
-          outcome: "recorded",
+          outcome,
           upload: { encoding_confirmed: true, samples: null },
         });
       }
@@ -1506,7 +1535,7 @@ describe.skipIf(!ADMIN_URL)(
       const again = {
         ...session,
         p_operation_id: randomUUID(),
-        p_expected_revision: 2,
+        p_expected_revision: 3,
         p_read_revision: 1,
         p_separator: ";",
       };
@@ -1537,7 +1566,7 @@ describe.skipIf(!ADMIN_URL)(
         }),
       ).resolves.toEqual({ outcome: "replaced" });
       await expect(importOf(importId)).resolves.toMatchObject({
-        revision: 3,
+        revision: 4,
         status: "checking_file",
         file_id: session.p_upload_id,
         file_name: "People of Bangkok.csv",
@@ -1834,9 +1863,11 @@ describe.skipIf(!ADMIN_URL)(
         expect(rows).toEqual([{ installed, callable: 0 }]);
       };
 
+      await db.query("set local search_path = ''");
       const before = await names();
       expect(before.length).toBeGreaterThan(100);
       await db.query(stepsAfter(CORRECTIONS).back);
+      const afterCorrections = await names();
       await expectClosed(beforeRights.length);
       await db.query(withoutTransaction(inMigration(`rollback_${LATER}`)));
       await db.query(rollback);
@@ -1854,6 +1885,7 @@ describe.skipIf(!ADMIN_URL)(
       ]);
       await db.query(withoutTransaction(inMigration(FORWARD)));
       await db.query(withoutTransaction(inMigration(LATER)));
+      await expect(names()).resolves.toEqual(afterCorrections);
       await expectClosed(beforeRights.length);
       await db.query(stepsAfter(CORRECTIONS).forward);
       await expect(names()).resolves.toEqual(before);

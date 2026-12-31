@@ -36,7 +36,8 @@ import type { Confirmed } from "../issue-2557/job-scenarios";
 
 const CHUNK_ROWS = 100;
 
-const RIGHT_GONE = /^Stopped: .+ no longer has permission \(.+\)\./u;
+const RIGHT_GONE =
+  /^This import stopped because .+ no longer had permission \(.+\)\./u;
 
 async function viewAfterPermissionLoss(s: Confirmed) {
   await s.handToColleague();

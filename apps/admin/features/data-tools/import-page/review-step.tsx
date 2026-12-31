@@ -1,3 +1,4 @@
+import type { ColumnMode } from "@asym/api/admin/imports-migration/column-labels";
 import type { ImportAnswer } from "@asym/api/admin/imports-migration/import-answers";
 import {
   FILE_WORDS,
@@ -10,6 +11,8 @@ import { Button } from "@asym/ui/components/shadcn/button";
 import { useEffect, useId, useRef, useState } from "react";
 
 import { CheckedColumns } from "./checked-columns";
+import { ColumnModes } from "./column-modes";
+import type { ModeColumn } from "./column-modes";
 import { GroupCounts } from "./group-counts";
 import { GroupLink } from "./group-link";
 import { GroupRows } from "./group-rows";
@@ -68,12 +71,28 @@ function NoConfirm({
             </li>
           ))}
         </ul>
+        {plan.needsCheck ? (
+          <p className="text-muted-foreground">{REVIEW_WORDS.checkFirst}</p>
+        ) : null}
       </div>
     );
   }
 
   if (view.cannotConfirm !== null) {
     return null;
+  }
+
+  if (plan.needsCheck) {
+    return (
+      <div className="text-sm">
+        <p className="font-medium">{REVIEW_WORDS.notYet}</p>
+        <p className="text-muted-foreground">
+          {onOpen === undefined
+            ? REVIEW_WORDS.askToCheck
+            : REVIEW_WORDS.checkFirst}
+        </p>
+      </div>
+    );
   }
 
   if (view.confirmUnchecked) {
@@ -103,10 +122,16 @@ function NoConfirm({
 
 function WhatChanged({
   groups,
+  values,
 }: {
   groups: NonNullable<ImportAnswer["whatChanged"]>;
+  values: NonNullable<ImportAnswer["valuesChanged"]>;
 }) {
   const heading = useId();
+
+  if (groups.length + values.length === 0) {
+    return null;
+  }
 
   return (
     <div className="text-sm">
@@ -116,6 +141,9 @@ function WhatChanged({
       <ul aria-labelledby={heading} className="text-muted-foreground">
         {groups.map(({ group, label, before, now }) => (
           <li key={group}>{groupChanged(label, before, now)}</li>
+        ))}
+        {values.map(({ column, label, before, now }) => (
+          <li key={column}>{groupChanged(label, before, now)}</li>
         ))}
       </ul>
     </div>
@@ -132,6 +160,10 @@ export function ReviewStep({
   replaced,
   checkedAgain,
   counted,
+  unsaved,
+  modes,
+  onMode,
+  checkWaits,
   decisions,
   correction,
   refresh,
@@ -140,6 +172,7 @@ export function ReviewStep({
   behind,
   onRowAccess,
   outOfDate,
+  sending,
   onCheck,
   onReplace,
 }: StepProps & {
@@ -149,6 +182,10 @@ export function ReviewStep({
   replaced: boolean;
   checkedAgain: boolean;
   counted: boolean;
+  unsaved: string | undefined;
+  modes: ReadonlyMap<number, ColumnMode>;
+  onMode: (column: ModeColumn, mode: ColumnMode) => void;
+  checkWaits: boolean;
   decisions: Decisions;
   correction: CorrectionDraft;
   refresh: () => Promise<void>;
@@ -157,11 +194,13 @@ export function ReviewStep({
   behind: boolean;
   onRowAccess: (current: boolean) => void;
   outOfDate: boolean;
+  sending: string | undefined;
   onCheck: () => void;
   onReplace: () => void;
 }) {
   const ends = useId();
   const note = useId();
+  const held = useId();
   const heading = useRef<HTMLHeadingElement>(null);
   const [opened, setOpened] = useState<RowGroup | null>(null);
   const mayOpen = current && view.prepared !== null;
@@ -197,7 +236,11 @@ export function ReviewStep({
 
   const waits = busy || decisions.busy || !counted || !current;
 
+  const mayCheck =
+    (outOfDate || (plan.needsCheck && !view.readingChanged)) && mayOpen;
+
   const besideConfirm = [
+    ...(unsaved === undefined ? [] : [held]),
     ...(view.confirmNote === null ? [] : [note]),
     ...(view.accessEnds === null ? [] : [ends]),
   ];
@@ -207,9 +250,10 @@ export function ReviewStep({
       {checkedAgain && group === null ? (
         <p className="text-sm font-medium">{REVIEW_WORDS.checkedAgain}</p>
       ) : null}
-      {view.whatChanged === null ? null : (
-        <WhatChanged groups={view.whatChanged} />
-      )}
+      <WhatChanged
+        groups={view.whatChanged ?? []}
+        values={view.valuesChanged ?? []}
+      />
       <GroupCounts
         groups={view.groups}
         rows={plan.rows}
@@ -219,7 +263,13 @@ export function ReviewStep({
       <FieldsNotWritten fields={view.notWritten} />
       <ColumnsLeftOut columns={view.leftOut} />
       <CheckedColumns overrides={view.overrides ?? []} />
-      {view.cannotConfirm === null ? null : (
+      <ColumnModes
+        view={view}
+        isOpen={mayOpen}
+        chosen={modes}
+        onChoose={onMode}
+      />
+      {view.cannotConfirm === null || view.readingChanged ? null : (
         <Notice
           title={view.cannotConfirm.happened}
           nextStep={view.cannotConfirm.nextStep}
@@ -233,6 +283,13 @@ export function ReviewStep({
           readImportAgain={readImportAgain}
         />
       ) : null}
+      {unsaved === undefined ||
+      behind ||
+      (view.confirm === null && !(mayCheck && checkWaits)) ? null : (
+        <p id={held} className="text-sm">
+          {unsaved}
+        </p>
+      )}
       {view.confirm === null || view.confirmNote === null || behind ? null : (
         <p id={note} className="text-sm">
           {view.confirmNote}
@@ -249,7 +306,7 @@ export function ReviewStep({
             onSubmit={(event) => {
               event.preventDefault();
 
-              if (!waits) {
+              if (!waits && unsaved === undefined) {
                 change({
                   requiresRun: true,
                   same: `confirm/${plan.revision}/${view.revision}`,
@@ -269,19 +326,31 @@ export function ReviewStep({
           >
             <SubmitButton
               busy={waits}
-              busyText={busy ? REVIEW_WORDS.starting : undefined}
+              waits={unsaved !== undefined}
+              busyText={
+                sending?.startsWith("confirm/")
+                  ? REVIEW_WORDS.starting
+                  : undefined
+              }
               describedBy={besideConfirm.join(" ") || undefined}
+              variant={view.confirmWarns ? "warning" : undefined}
             >
               {view.confirm}
             </SubmitButton>
           </form>
         )}
-        {(outOfDate || plan.needsCheck) && mayOpen ? (
+        {mayCheck ? (
           <Button
             type="button"
             variant="outline"
             size="multiline"
-            onClick={onCheck}
+            aria-disabled={checkWaits ? true : undefined}
+            aria-describedby={checkWaits ? held : undefined}
+            onClick={() => {
+              if (!checkWaits) {
+                onCheck();
+              }
+            }}
           >
             {REVIEW_WORDS.checkAgain}
           </Button>

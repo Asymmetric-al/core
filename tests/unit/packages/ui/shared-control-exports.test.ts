@@ -33,6 +33,9 @@ describe("shared controls' public import contract", () => {
     expect(buttonVariants({ variant: "maia", size: "sm" })).toContain(
       "rounded-2xl",
     );
+    expect(buttonVariants({ variant: "warning" })).toContain(
+      "bg-warning text-warning-foreground",
+    );
     expect(badgeVariants({ variant: "outline" })).toContain("border-border");
     expect(buttonGroupVariants({ orientation: "vertical" })).toContain(
       "flex-col",

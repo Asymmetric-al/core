@@ -50,6 +50,7 @@ export type GroupedRow =
       readonly options?: readonly MatchedRecord[];
       readonly matched: MatchedRecord | undefined;
       readonly refused: RefusedChoice | undefined;
+      readonly leftOut: readonly string[] | undefined;
     }
   | {
       readonly planned: MatchGroup;
@@ -67,6 +68,19 @@ function matchedGroup(changes: readonly FieldChange[]): MatchGroup {
 
 export const recordOf = (match: MatchAnswer): RecordVersion | undefined =>
   "record" in match ? match.record : undefined;
+
+export const fittedBy = (match: MatchAnswer): readonly RecordVersion[] => {
+  const first = recordOf(match);
+  const others = match.match === "uncertain" ? (match.fitted ?? []) : [];
+
+  return [
+    ...new Map(
+      [...(first === undefined ? [] : [first]), ...others].map(
+        (record) => [record.id, record] as const,
+      ),
+    ).values(),
+  ];
+};
 
 export const isWrittenAsNew = ({ match }: MatchAnswer): boolean =>
   match === "none" || match === "uncertain";
@@ -99,6 +113,7 @@ export function decidedByPerson(
       fitted: [],
       matched: undefined,
       refused: undefined,
+      leftOut: undefined,
     };
   }
 
@@ -110,6 +125,7 @@ export function decidedByPerson(
         fitted: [group.matched.record.id],
         matched: group.matched,
         refused: { choice: "add_as_new", fields: [] },
+        leftOut: undefined,
       }
     : group;
 }
@@ -159,14 +175,10 @@ export function groupRow(
       planned: "needs_decision",
       reason: match.reason,
       record,
-      fitted: [
-        ...new Set([
-          ...(record === undefined ? [] : [record.id]),
-          ...(match.fitted ?? []).map(({ id }) => id),
-        ]),
-      ],
+      fitted: fittedBy(match).map(({ id }) => id),
       matched,
       refused: refusedChoiceOf(asNew, asMatch),
+      leftOut: asNew?.outcome === "accepted" ? asNew.leftOut : undefined,
     };
   }
 

@@ -21,6 +21,7 @@ const FLAG_KINDS: ReadonlySet<PeopleFieldKind> = new Set([
 type Reading =
   | "date"
   | "email"
+  | "option"
   | "phone"
   | "postal_code"
   | "source_id"
@@ -37,6 +38,7 @@ const READ_AS: Readonly<Record<PeopleFieldKind, Reading>> = {
   makes_current: "yes_no",
   makes_primary: "yes_no",
   opt_in_date: "date",
+  option: "option",
   phone: "phone",
   postal_code: "postal_code",
   restriction: "yes_no",
@@ -62,6 +64,7 @@ const usedFieldSchema = z.object({
 });
 
 export const columnUseSchema = z.object({
+  replace: z.array(z.string().min(1)).optional(),
   fromAddressService: z.boolean(),
   fields: z.array(usedFieldSchema),
 });
@@ -234,13 +237,19 @@ export const unclearFlags = (
   );
 };
 
-export const hasAddress = (
-  { fields }: ColumnUse,
-  values: readonly { readonly field: string; readonly value: string }[],
-): boolean => {
-  const keys = new Set(
-    fields.flatMap(({ key, kind }) => (isAddressKind(kind) ? [key] : [])),
-  );
+const hasValueOf =
+  (isWanted: (kind: PeopleFieldKind) => boolean) =>
+  (
+    { fields }: ColumnUse,
+    values: readonly { readonly field: string; readonly value: string }[],
+  ): boolean => {
+    const keys = new Set(
+      fields.flatMap(({ key, kind }) => (isWanted(kind) ? [key] : [])),
+    );
 
-  return values.some(({ field, value }) => keys.has(field) && typed(value));
-};
+    return values.some(({ field, value }) => keys.has(field) && typed(value));
+  };
+
+export const hasAddress = hasValueOf(isAddressKind);
+
+export const hasEmail = hasValueOf((kind) => kind === "email");

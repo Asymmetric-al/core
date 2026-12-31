@@ -8,6 +8,7 @@ import { NuqsTestingAdapter } from "../../../../apps/admin/node_modules/nuqs/dis
 import type {
   ConfirmedAnswer,
   DecidedAnswer,
+  HeldRowsAnswer,
   ImportAnswer,
   OutcomesAnswer,
   RefusalAnswer,
@@ -53,6 +54,7 @@ export type Prepared = NonNullable<ImportAnswer["prepared"]>;
 export const PREPARED: Prepared = {
   file: readFile(),
   fields: FIELDS,
+  picked: null,
   lockedFields: [],
   mapping: {
     headerRow: 1,
@@ -97,6 +99,8 @@ export const importWith = (
   id: ID,
   hidden: false,
   startedBy: "Grace Field",
+  history: [],
+  rebuilt: null,
   followOnly: false,
   name: "People import",
   kind: "People import",
@@ -184,6 +188,7 @@ export const pageOf = (
 type Body =
   | ConfirmedAnswer
   | DecidedAnswer
+  | HeldRowsAnswer
   | ImportAnswer
   | OutcomesAnswer
   | RefusalAnswer

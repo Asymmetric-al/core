@@ -8,7 +8,9 @@ import {
   REASON_WORDS,
 } from "../../../../packages/api/src/admin/imports-migration/import-words";
 import { getQueryClient } from "../../../../packages/database/providers/query-client";
+import { changedBy, TOO_LATE } from "./draft-saves-fixture";
 import {
+  ID,
   answer,
   button,
   checking,
@@ -42,6 +44,12 @@ import type { ReviewServer } from "./review-page-fixture";
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
 const COUNTS = "What this import will do";
+
+const IF_ADDED =
+  "If you add this person as new, the email address stays with the person who has it now.";
+
+const ADDING =
+  "The email address stays with the person who has it now. This person is added without it.";
 
 let server: ReviewServer;
 
@@ -445,6 +453,13 @@ describe("#2561 the differences", () => {
                 result: "old@example.org",
                 note: "The value in Asym stays.",
               },
+              {
+                label: "Employer",
+                now: "Southside",
+                inYourFile: "Northside",
+                result: "Northside",
+                note: "Replaces what is in Asym now.",
+              },
             ],
           }),
         ]),
@@ -465,6 +480,7 @@ describe("#2561 the differences", () => {
       "Phone | Empty | 555 | 555",
       "City | Oslo | Empty | Removed",
       "Email | old@example.org | new@example.org | old@example.org The value in Asym stays.",
+      "Employer | Southside | Northside | Northside Replaces what is in Asym now.",
     ]);
     expect(rowNamed(2).textContent).toContain("Ana Reyes");
     expect(rowNamed(2).textContent).toContain("Same details");
@@ -698,6 +714,45 @@ describe("#2561 a decision for one row", () => {
     expect(choiceIn(5, "Leave out")).toBeDefined();
   });
 
+  it.each([
+    ["left_out", CHOICES.leave_out],
+    ["fill_in", CHOICES.use_match],
+  ] as const)(
+    "describes Add before changing a decision in %s",
+    async (group, choice) => {
+      server.shows(importWith({ [group]: 1 }));
+      server.on("GET rows", () =>
+        answer(
+          pageOf([
+            waitingRow(5, {
+              group,
+              decision: { ...choice, id: 6 },
+              notice: IF_ADDED,
+            }),
+          ]),
+        ),
+      );
+      server.on("POST decisions", () => answer(decided()));
+      await openReview(server, `?group=${group}`);
+
+      const row = within(rowNamed(5));
+      expect(row.getByText(`Decision: ${choice.label}`)).toBeDefined();
+      expect(row.getByText(IF_ADDED)).toBeDefined();
+      expect(row.queryByText(/This person is added without it/)).toBeNull();
+
+      const add = row.getByRole("button", {
+        name: "Add as a new person",
+        description: IF_ADDED,
+      });
+
+      expect(server.askedFor("POST decisions")).toEqual([]);
+      await press(add);
+      expect(server.askedFor("POST decisions")).toMatchObject([
+        { sent: { row: 5, choice: "add_as_new", seenDecision: 6 } },
+      ]);
+    },
+  );
+
   it("can be changed until Confirm, against the decision the page shows", async () => {
     server.shows(importWith({ new: 1 }, { confirm: "Add 1 person" }));
     server.on("GET rows", () =>
@@ -832,6 +887,40 @@ describe("#2561 a decision for one row", () => {
 
 describe("#2561 a row that somebody else decided", () => {
   const theirs = { ...CHOICES.leave_out, id: 8, yours: false };
+
+  it("updates the email warning when a colleague changed Add to Leave out", async () => {
+    server.shows(importWith({ new: 1 }));
+    server.on("GET rows", () =>
+      answer(
+        pageOf([
+          waitingRow(5, {
+            group: "new",
+            decision: { ...CHOICES.add_as_new, id: 6 },
+            notice: ADDING,
+            choices: [
+              CHOICES.add_as_new,
+              { ...CHOICES.leave_out, noticeIfChosen: IF_ADDED },
+            ],
+          }),
+        ]),
+      ),
+    );
+    server.on("POST decisions", () => refuse("changed_elsewhere", theirs));
+    await openReview(server, "?group=new");
+    const row = within(rowNamed(5));
+    expect(row.getByText(ADDING)).toBeDefined();
+    expect(row.queryByText(IF_ADDED)).toBeNull();
+    await press(choiceIn(5, "Leave out"));
+
+    expect(row.getByText("Decision: Leave out")).toBeDefined();
+    expect(row.queryByText(ADDING)).toBeNull();
+    expect(
+      row.getByRole("button", {
+        name: "Add as a new person",
+        description: IF_ADDED,
+      }),
+    ).toBeDefined();
+  });
 
   const collide = async () => {
     waiting(server, waitingRow(5), waitingRow(9));
@@ -1204,15 +1293,7 @@ describe("#2567 correction recovery", () => {
       server.shows(next ?? { ...view, revision: 8 });
       server.on("GET rows", () => answer(page));
 
-      return Response.json(
-        {
-          code: "changed_elsewhere",
-          error: "This import changed.",
-          nextStep: "Check it.",
-          present: { changedAt: "2027-05-01T09:00:00Z" },
-        },
-        { status: 409 },
-      );
+      return changedBy(TOO_LATE);
     });
     await openReview(server, "?group=needs_fixing", hiddenAtEntry);
     enter();
@@ -1270,6 +1351,9 @@ describe("#2567 correction recovery", () => {
 
   it("keeps the unsaved surname next to the refreshed winner until an explicit retry", async () => {
     await conflict();
+    expect(screen.getByText(TOO_LATE).closest("[role]")?.textContent).toContain(
+      "Check the latest rows before trying again.",
+    );
     expect(screen.getByText("Chen")).toBeDefined();
     expect(screen.getAllByText("Reyes").length).toBeGreaterThan(0);
     expect(server.askedFor("POST edits")).toHaveLength(1);
@@ -2030,18 +2114,86 @@ describe("#2567 correction recovery", () => {
     server.on("GET rows", () => answer(pageOf([surname(4, "Old")])));
     await openReview(server, "?group=needs_fixing");
     await press(button(/Columns/));
+    await press(screen.getByRole("radio", { name: "Leave out" }));
+    await press(
+      screen.getByRole("radio", { name: "We don't need it in Asym" }),
+    );
     await press(button("Check the rows"));
+    expect(server.askedFor("PATCH columns")).toHaveLength(0);
     expect(server.askedFor("POST columns")).toHaveLength(0);
+
+    server.on("PATCH columns", () => {
+      server.shows(
+        importWith(
+          {},
+          {
+            groups: [],
+            plan: null,
+            revision: 8,
+            prepared: {
+              ...PREPARED,
+              mapping: {
+                ...mapping,
+                confirmed: false,
+                columns: mapping.columns.map((column) => ({
+                  ...column,
+                  field: null,
+                  reason: "not_needed" as const,
+                })),
+              },
+            },
+          },
+        ),
+      );
+
+      return answer({ importId: ID, revision: 8 });
+    });
     await press(
       screen.getByRole("checkbox", {
         name: /Start again from the original file/,
       }),
     );
-    await press(button("Check the rows"));
-    expect(server.askedFor("POST columns").at(-1)?.sent).toMatchObject({
+    expect(server.askedFor("PATCH columns").at(-1)?.sent).toMatchObject({
       expectedRevision: 7,
       resetEdits: true,
+      columns: [{ column: 1, field: null, reason: "not_needed" }],
     });
+    await press(button("Check the rows"));
+    expect(server.askedFor("POST columns").at(-1)?.sent).toMatchObject({
+      expectedRevision: 8,
+      columns: [{ column: 1, field: null, reason: "not_needed" }],
+    });
+  });
+
+  it("goes back to the same Review from an unchanged step, and keeps the fixes", async () => {
+    const { mapping } = PREPARED;
+
+    if (!mapping) {
+      throw new Error("missing mapping");
+    }
+
+    server.shows(
+      importWith(
+        { new: 1 },
+        {
+          prepared: { ...PREPARED, mapping: { ...mapping, hasEdits: true } },
+        },
+      ),
+    );
+    server.on("POST columns", () => answer({ importId: ID, revision: 7 }));
+    await openReview(server);
+    await press(button(/Columns/));
+    await press(button("Check the rows"));
+
+    expect(server.askedFor("POST columns")).toHaveLength(1);
+    expect(server.askedFor("POST columns")[0]?.sent).not.toHaveProperty(
+      "resetEdits",
+    );
+    expect(server.askedFor("PATCH columns")).toHaveLength(0);
+    expect(server.askedFor("POST plan")).toHaveLength(0);
+    expect(
+      screen.getByRole("heading", { name: "Review and import" }),
+    ).toBeDefined();
   });
 
   it("offers every matched column in Find and replace, also one with no problem on this page", async () => {
