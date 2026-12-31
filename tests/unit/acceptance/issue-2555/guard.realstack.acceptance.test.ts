@@ -506,7 +506,7 @@ describe.skipIf(!ADMIN_URL)("#2555 the guard of the sweep", () => {
       await db.query(
         `with effect as (
            insert into ${T("import_effects")} (tenant_id,environment,import_id,row_number,ordinal,kind,part,stays,record_id,field_key,write_id,written_in,written_by,retention_class)
-           select tenant_id,environment,id,2,1,'field_replaced','fill_in',false,gen_random_uuid(),'last_name',gen_random_uuid(),'import',gen_random_uuid(),'run_evidence'
+           select tenant_id,environment,id,2,100,'field_replaced','fill_in',false,gen_random_uuid(),'last_name',gen_random_uuid(),'import',gen_random_uuid(),'run_evidence'
              from ${T("imports")} where id=$1 returning *
          ) insert into ${T("reversal_prior_values")}
            select tenant_id,environment,import_id,row_number,ordinal,'value','text','"Reyes"',gen_random_uuid(),'reversal_prior_values' from effect`,
