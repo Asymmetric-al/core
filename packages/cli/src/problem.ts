@@ -60,6 +60,23 @@ export const notConnected = (address: string) =>
     },
   );
 
+export const connectionReplaced = (address: string) =>
+  new ProblemError(
+    EXIT.signIn,
+    `Someone signed in again at ${address} while this command was running.`,
+    {
+      code: "connection_replaced",
+      suggestion:
+        "Check which agent and books were allowed before running a new command.",
+    },
+  );
+
+export const mayBeOpen = ({ exit, message, details }: ProblemError) =>
+  new ProblemError(exit, message, {
+    ...details,
+    suggestion: `${details.suggestion} The connection that this command used may still be open. Ask the person who allowed it to disconnect it in Mission Control, under Agents.`,
+  });
+
 export const tryLater = (address: string, seconds = 5) =>
   new ProblemError(EXIT.tryLater, `${address} can’t answer now.`, {
     code: "unavailable",

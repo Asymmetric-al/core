@@ -8,6 +8,7 @@ import {
   writeFile,
 } from "node:fs/promises";
 import path from "node:path";
+import { setTimeout as pause } from "node:timers/promises";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
@@ -43,6 +44,8 @@ const TAKE = "take_agent_request";
 
 const RENEW = "exchange_agent_refresh";
 
+const END = "end_agent_connection_by_token";
+
 const ANOTHER_LOGIN = "50000000-0000-4000-8000-000000000001";
 
 const recorded = (handler: string) =>
@@ -54,6 +57,25 @@ const recorded = (handler: string) =>
 const connectionSchema = z
   .string()
   .transform((text) => z.record(z.string(), z.json()).parse(JSON.parse(text)));
+
+const lockOf = (home: string) =>
+  path.join(home, ".config", "asym", `${HOST}.json.lock`);
+
+const fileOf = (home: string) =>
+  path.join(home, ".config", "asym", `${HOST}.json`);
+
+const savedIn = async (home: string) =>
+  connectionSchema.parse(await readFile(fileOf(home), "utf-8"));
+
+const during =
+  (ending: string, meanwhile: () => Promise<void>) =>
+  async (url: string, init: RequestInit) => {
+    if (url.endsWith(ending)) {
+      await meanwhile();
+    }
+
+    return await toCore(url, init);
+  };
 
 async function connectedHome(seconds = 600) {
   const home = await newHome();
@@ -353,19 +375,78 @@ describe("AL-2898: a program reads with the asym command line", () => {
 
   it("takes away no lock that another run has taken meanwhile", async () => {
     const home = await connectedHome(10);
-    const folder = path.join(home, ".config", "asym");
-    const lock = path.join(folder, `${HOST}.json.lock`);
 
     const answer = await asym(home, REPORT, {
-      web: async (url, init) => {
-        await writeFile(lock, "another run");
+      web: async () => {
+        await writeFile(lockOf(home), "another run");
 
-        return await toCore(url, init);
+        throw new TypeError("fetch failed");
       },
     });
 
+    expect(answer.exit).toBe(40);
+    await expect(readFile(lockOf(home), "utf-8")).resolves.toBe("another run");
+  });
+
+  it.each([
+    { command: REPORT, ending: "/oauth/token", sent: [RENEW, END] },
+    { command: "auth logout", ending: "/oauth/revoke", sent: [END] },
+  ])(
+    "waits in $command for a run that took over its lock, and leaves what that one saved",
+    async ({ command, ending, sent }) => {
+      const home = await connectedHome(10);
+
+      const newer = JSON.stringify({
+        ...(await savedIn(home)),
+        loginId: ANOTHER_LOGIN,
+      });
+
+      const saveAndLeave = async () => {
+        await pause(300);
+        await writeFile(fileOf(home), newer);
+        await rm(lockOf(home));
+      };
+
+      let other = Promise.resolve();
+
+      const answer = await asym(home, command, {
+        web: during(ending, async () => {
+          if (calls.length > 0) {
+            return;
+          }
+
+          await writeFile(lockOf(home), "another run");
+          other = saveAndLeave();
+        }),
+      });
+
+      await other;
+      expect(answer).toMatchObject({ exit: 10, out: "" });
+      expect(problemIn(answer.err).code).toBe("connection_replaced");
+      expect(calls).toEqual(sent);
+      await expect(readFile(fileOf(home), "utf-8")).resolves.toBe(newer);
+    },
+  );
+
+  it("takes its lock again when it became too old during the renewal", async () => {
+    const home = await connectedHome(10);
+    const before = await savedIn(home);
+    const longAgo = new Date(Date.now() - 120_000);
+    const locks: string[] = [];
+
+    const answer = await asym(home, REPORT, {
+      web: during("/oauth/token", async () => {
+        locks.push(await readFile(lockOf(home), "utf-8"));
+        await utimes(lockOf(home), longAgo, longAgo);
+      }),
+    });
+
     expect(answer.exit).toBe(0);
-    await expect(readFile(lock, "utf-8")).resolves.toBe("another run");
+    expect(locks).toHaveLength(1);
+    expect((await savedIn(home)).refreshToken).not.toBe(before.refreshToken);
+    await expect(readdir(path.join(home, ".config", "asym"))).resolves.toEqual([
+      `${HOST}.json`,
+    ]);
   });
 
   it("ends the connection at Core when it can't keep the new tokens", async () => {
@@ -383,83 +464,126 @@ describe("AL-2898: a program reads with the asym command line", () => {
 
     expect(answer).toMatchObject({ exit: 1, out: "" });
     expect(problemIn(answer.err).code).toBe("not_kept");
-    expect(calls).toEqual([RENEW, "end_agent_connection_by_token"]);
+    expect(calls).toEqual([RENEW, END]);
   });
 
   it.each([
     {
-      meanwhile: "someone signed in again",
-      saved: { loginId: ANOTHER_LOGIN, refreshToken: "newer" },
       core: issued(600),
-      exit: 10,
-      code: "connection_replaced",
-      sent: [RENEW, "end_agent_connection_by_token"],
+      end: says({ outcome: "done" }),
+      sent: [RENEW, END],
+      isOpen: false,
     },
     {
-      meanwhile: "someone signed in again",
-      saved: { loginId: ANOTHER_LOGIN, refreshToken: "newer" },
-      core: refusal("credential"),
-      exit: 10,
-      code: "connection_replaced",
-      sent: [RENEW],
-    },
-    {
-      meanwhile: "another run renewed it",
-      saved: { refreshToken: "newer" },
-      core: refusal("credential"),
-      exit: 10,
-      code: "not_connected",
-      sent: [RENEW],
-    },
-    {
-      meanwhile: "another run renewed it",
-      saved: { refreshToken: "newer" },
       core: issued(600),
-      exit: 0,
-      code: null,
-      sent: [RENEW, TAKE, READ],
+      end: new Error("unavailable"),
+      sent: [RENEW, END],
+      isOpen: true,
+    },
+    {
+      core: refusal("credential"),
+      end: says({ outcome: "done" }),
+      sent: [RENEW],
+      isOpen: false,
     },
   ])(
-    "leaves the saved connection alone when $meanwhile and its own renewal ends with $exit $code",
-    async ({ saved, core, exit, code, sent }) => {
+    "leaves a new sign-in alone when Core answers its own renewal, and says whether that one may still be open ($isOpen)",
+    async ({ core, end, sent, isOpen }) => {
       const home = await connectedHome(10);
-      const file = path.join(home, ".config", "asym", `${HOST}.json`);
-      const held = connectionSchema.parse(await readFile(file, "utf-8"));
-      const newer = JSON.stringify({ ...held, ...saved });
-      replies.set(RENEW, core);
 
-      const answer = await asym(home, REPORT, {
-        web: async (url, init) => {
-          if (url.endsWith("/oauth/token")) {
-            await writeFile(file, newer);
-          }
-
-          return await toCore(url, init);
-        },
+      const newer = JSON.stringify({
+        ...(await savedIn(home)),
+        loginId: ANOTHER_LOGIN,
+        refreshToken: "newer",
       });
 
-      expect(answer.exit).toBe(exit);
-      expect(answer.err === "" ? null : problemIn(answer.err).code).toBe(code);
+      replies.set(RENEW, core);
+      replies.set(END, end);
+
+      const answer = await asym(home, REPORT, {
+        web: during("/oauth/token", () => writeFile(fileOf(home), newer)),
+      });
+
+      const problem = problemIn(answer.err);
+      expect(answer.exit).toBe(10);
+      expect(problem.code).toBe("connection_replaced");
+      expect(problem.suggestion.includes("may still be open")).toBe(isOpen);
       expect(calls).toEqual(sent);
-      await expect(readFile(file, "utf-8")).resolves.toBe(newer);
+      await expect(readFile(fileOf(home), "utf-8")).resolves.toBe(newer);
     },
   );
 
-  it("keeps no renewed connection that was signed out meanwhile", async () => {
+  it.each([
+    { end: says({ outcome: "done" }), isOpen: false },
+    { end: new Error("unavailable"), isOpen: true },
+  ])(
+    "keeps no renewed connection that was signed out meanwhile, and says whether it may still be open ($isOpen)",
+    async ({ end, isOpen }) => {
+      const home = await connectedHome(10);
+      replies.set(END, end);
+
+      const answer = await asym(home, REPORT, {
+        web: during("/oauth/token", () => rm(fileOf(home), { force: true })),
+      });
+
+      const problem = problemIn(answer.err);
+      expect(answer.exit).toBe(10);
+      expect(problem.code).toBe("not_connected");
+      expect(problem.suggestion.includes("may still be open")).toBe(isOpen);
+      expect(calls).toEqual([RENEW, END]);
+      await expect(
+        readdir(path.join(home, ".config", "asym")),
+      ).resolves.toEqual([]);
+    },
+  );
+
+  it("saves its own renewal over another token of the same sign-in", async () => {
     const home = await connectedHome(10);
-    const folder = path.join(home, ".config", "asym");
+    const older = { ...(await savedIn(home)), refreshToken: "another" };
 
     const answer = await asym(home, REPORT, {
-      web: async (url, init) => {
-        await rm(path.join(folder, `${HOST}.json`), { force: true });
+      web: during("/oauth/token", () =>
+        writeFile(fileOf(home), JSON.stringify(older)),
+      ),
+    });
 
-        return await toCore(url, init);
-      },
+    expect(answer.exit).toBe(0);
+    expect(calls).toEqual([RENEW, TAKE, READ]);
+    expect((await savedIn(home)).refreshToken).not.toBe("another");
+  });
+
+  it("forgets every token of a sign-in that Core has ended", async () => {
+    const home = await connectedHome(10);
+    const newer = { ...(await savedIn(home)), refreshToken: "newer" };
+    replies.set(RENEW, refusal("credential"));
+
+    const answer = await asym(home, REPORT, {
+      web: during("/oauth/token", () =>
+        writeFile(fileOf(home), JSON.stringify(newer)),
+      ),
     });
 
     expect(answer.exit).toBe(10);
-    expect(calls).toEqual([RENEW, "end_agent_connection_by_token"]);
-    await expect(readdir(folder)).resolves.toEqual([]);
+    expect(problemIn(answer.err).code).toBe("not_connected");
+    expect(calls).toEqual([RENEW]);
+    await expect(readdir(path.join(home, ".config", "asym"))).resolves.toEqual(
+      [],
+    );
+  });
+
+  it("says that Core has ended the connection when its file can't be read", async () => {
+    const home = await connectedHome(10);
+    replies.set(RENEW, refusal("credential"));
+
+    const answer = await asym(home, REPORT, {
+      web: during("/oauth/token", async () => {
+        await rm(fileOf(home));
+        await mkdir(fileOf(home));
+      }),
+    });
+
+    expect(answer.exit).toBe(10);
+    expect(problemIn(answer.err).code).toBe("not_connected");
   });
 
   it("uses a refresh token once when three commands start together", async () => {
@@ -530,7 +654,7 @@ describe("AL-2898: a program reads with the asym command line", () => {
       let signedIn: number | undefined;
 
       if (status === 200) {
-        replies.set("end_agent_connection_by_token", new Error("unavailable"));
+        replies.set(END, new Error("unavailable"));
       }
 
       const report = await asym(home, REPORT, {

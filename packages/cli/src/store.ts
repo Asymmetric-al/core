@@ -25,6 +25,8 @@ const ROOM_BYTES = 8192;
 
 const LOCK_IS_DEAD_MS = 60_000;
 
+const LOCK_IS_SURE_MS = 50_000;
+
 const WAIT_FOR_LOCK_MS = 30_000;
 
 const LOOK_AGAIN_MS = 100;
@@ -163,19 +165,32 @@ export async function saveConnection(ports: Ports, connection: Connection) {
   }
 }
 
-export const forgetConnection = (ports: Ports, address: string) =>
-  rm(fileOf(ports, address), { force: true });
+export async function forgetLogin(
+  ports: Ports,
+  { address, loginId }: Connection,
+): Promise<Connection | null> {
+  const saved = await readConnection(ports, address);
+
+  if (saved?.loginId !== loginId) {
+    return saved;
+  }
+
+  await rm(fileOf(ports, address), { force: true });
+
+  return null;
+}
 
 const createLock = (lock: string, owner: string): Promise<boolean> =>
   writeFile(lock, owner, { flag: "wx", mode: OWNER_ONLY_FILE })
     .then(() => true)
     .catch(onlyWhen("EEXIST", false));
 
-async function isDead(lock: string): Promise<boolean> {
-  const held = await stat(lock).catch(() => null);
+const ageOf = (lock: string): Promise<number> =>
+  stat(lock)
+    .then(({ mtimeMs }) => Date.now() - mtimeMs)
+    .catch(() => 0);
 
-  return held !== null && Date.now() - held.mtimeMs > LOCK_IS_DEAD_MS;
-}
+const isDead = async (lock: string) => (await ageOf(lock)) > LOCK_IS_DEAD_MS;
 
 async function takeLock(lock: string, owner: string): Promise<boolean> {
   if (await createLock(lock, owner)) {
@@ -201,16 +216,23 @@ async function takeLock(lock: string, owner: string): Promise<boolean> {
   return false;
 }
 
+const isOwn = async (lock: string, owner: string) =>
+  (await readFile(lock, "utf-8").catch(() => "")) === owner;
+
 async function leaveLock(lock: string, owner: string) {
-  if ((await readFile(lock, "utf-8").catch(() => "")) === owner) {
+  if (await isOwn(lock, owner)) {
     await rm(lock, { force: true });
   }
 }
 
+export type StillAlone = <Answer>(
+  step: () => Promise<Answer>,
+) => Promise<Answer>;
+
 export async function alone<Answer>(
   ports: Ports,
   address: string,
-  work: () => Promise<Answer>,
+  work: (stillAlone: StillAlone) => Promise<Answer>,
 ): Promise<Answer> {
   const lock = `${fileOf(ports, address)}.lock`;
   const owner = randomUUID();
@@ -226,8 +248,13 @@ export async function alone<Answer>(
     await pause(LOOK_AGAIN_MS);
   }
 
+  const stillAlone: StillAlone = async (step) =>
+    (await ageOf(lock)) < LOCK_IS_SURE_MS && (await isOwn(lock, owner))
+      ? await step()
+      : await alone(ports, address, step);
+
   try {
-    return await work();
+    return await work(stillAlone);
   } finally {
     await leaveLock(lock, owner);
   }

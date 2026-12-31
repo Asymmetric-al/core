@@ -12,15 +12,15 @@ import {
   readFlags,
 } from "./options";
 import type { Ports } from "./ports";
-import { EXIT, ProblemError, notConnected } from "./problem";
+import {
+  EXIT,
+  ProblemError,
+  connectionReplaced,
+  notConnected,
+} from "./problem";
 import type { ExitCode } from "./problem";
 import { signIn } from "./sign-in";
-import {
-  alone,
-  forgetConnection,
-  readConnection,
-  savedAddresses,
-} from "./store";
+import { alone, forgetLogin, readConnection, savedAddresses } from "./store";
 
 const USUAL_WAIT_SECONDS = 300;
 
@@ -108,7 +108,7 @@ async function logout(ports: Ports, flags: readonly string[]): Promise<Output> {
     readFlags(flags, { address: "string", json: "boolean" }, SEE_HELP),
   );
 
-  return await alone(ports, address, async () => {
+  return await alone(ports, address, async (stillAlone) => {
     const connection = await readConnection(ports, address);
 
     if (!connection) {
@@ -116,7 +116,10 @@ async function logout(ports: Ports, flags: readonly string[]): Promise<Output> {
     }
 
     await endConnection(ports, connection);
-    await forgetConnection(ports, address);
+
+    if (await stillAlone(() => forgetLogin(ports, connection))) {
+      throw connectionReplaced(address);
+    }
 
     return { json: { address, connected: false } };
   });

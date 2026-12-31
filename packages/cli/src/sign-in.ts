@@ -12,11 +12,11 @@ import { z } from "zod";
 
 import { PUBLISHED } from "./commands";
 import {
-  endConnection,
   endpointOf,
   findPlace,
   giveUp,
   requestTokens,
+  tryToEnd,
 } from "./oauth";
 import type { Place } from "./oauth";
 import type { Ports } from "./ports";
@@ -208,19 +208,6 @@ async function askThePerson(
   }
 }
 
-async function endEarlier(
-  ports: Ports,
-  earlier: Connection,
-): Promise<"ended" | "still_open"> {
-  try {
-    await endConnection(ports, earlier);
-
-    return "ended";
-  } catch {
-    return "still_open";
-  }
-}
-
 async function keepInstead(
   ports: Ports,
   connection: Connection,
@@ -252,6 +239,6 @@ export async function signIn(
     address,
     connected: true,
     rights: connection.rights,
-    earlierConnection: earlier ? await endEarlier(ports, earlier) : "none",
+    earlierConnection: earlier ? await tryToEnd(ports, earlier) : "none",
   };
 }

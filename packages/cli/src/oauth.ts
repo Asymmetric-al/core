@@ -5,18 +5,15 @@ import type { Ports } from "./ports";
 import {
   EXIT,
   ProblemError,
+  connectionReplaced,
+  mayBeOpen,
   notConnected,
   notKept,
   tryLater,
   unexpectedAnswer,
 } from "./problem";
-import {
-  alone,
-  forgetConnection,
-  readConnection,
-  saveConnection,
-} from "./store";
-import type { Connection } from "./store";
+import { alone, forgetLogin, readConnection, saveConnection } from "./store";
+import type { Connection, StillAlone } from "./store";
 import { ask, isPaused, read, secondsToWait } from "./web";
 
 const CLIENT_ID = PUBLISHED.clientId;
@@ -225,51 +222,21 @@ export async function endConnection(
   }
 }
 
-export async function giveUp(
+export async function tryToEnd(
   ports: Ports,
   connection: Connection,
-): Promise<ProblemError> {
+): Promise<"ended" | "still_open"> {
   try {
     await endConnection(ports, connection);
 
-    return notKept(connection.address, "ended");
+    return "ended";
   } catch {
-    return notKept(connection.address, "still_open");
+    return "still_open";
   }
 }
 
-const isStillSaved = async (ports: Ports, used: Connection) =>
-  (await readConnection(ports, used.address))?.refreshToken ===
-  used.refreshToken;
-
-async function forgetUsed(ports: Ports, used: Connection) {
-  if (await isStillSaved(ports, used)) {
-    await forgetConnection(ports, used.address);
-  }
-}
-
-async function keepRenewed(
-  ports: Ports,
-  used: Connection,
-  renewed: Connection,
-): Promise<boolean> {
-  try {
-    const isKept = await isStillSaved(ports, used);
-
-    if (isKept) {
-      await saveConnection(ports, renewed);
-    }
-
-    return isKept;
-  } catch {
-    const [problem] = await Promise.all([
-      giveUp(ports, renewed),
-      forgetUsed(ports, used).catch(() => null),
-    ]);
-
-    throw problem;
-  }
-}
+export const giveUp = async (ports: Ports, connection: Connection) =>
+  notKept(connection.address, await tryToEnd(ports, connection));
 
 export async function sameLogin(
   ports: Ports,
@@ -282,61 +249,100 @@ export async function sameLogin(
   }
 
   if (held.loginId !== used.loginId) {
-    throw new ProblemError(
-      EXIT.signIn,
-      `Someone signed in again at ${used.address} while this command was running.`,
-      {
-        code: "connection_replaced",
-        suggestion:
-          "Check which agent and books were allowed before running a new command.",
-      },
-    );
+    throw connectionReplaced(used.address);
   }
 
   return held;
 }
 
-async function takeNewer(
+const forgetEnded = (
+  ports: Ports,
+  stillAlone: StillAlone,
+  ended: Connection,
+): Promise<Connection | null> =>
+  stillAlone(() => forgetLogin(ports, ended)).catch(() => null);
+
+async function askRenewal(
+  ports: Ports,
+  stillAlone: StillAlone,
+  held: Connection,
+): Promise<Connection> {
+  try {
+    return await requestTokens(ports, held, {
+      grant_type: "refresh_token",
+      refresh_token: held.refreshToken,
+    });
+  } catch (error) {
+    const isEnded = error instanceof ProblemError && error.exit === EXIT.signIn;
+
+    if (isEnded && (await forgetEnded(ports, stillAlone, held))) {
+      throw connectionReplaced(held.address);
+    }
+
+    throw error;
+  }
+}
+
+async function saveOverLogin(
   ports: Ports,
   renewed: Connection,
-): Promise<Connection> {
+): Promise<Connection | null> {
   const saved = await readConnection(ports, renewed.address);
 
   if (saved?.loginId !== renewed.loginId) {
-    await endConnection(ports, renewed).catch(() => null);
+    return saved;
   }
 
-  return await sameLogin(ports, renewed);
+  await saveConnection(ports, renewed);
+
+  return renewed;
+}
+
+async function keepRenewed(
+  ports: Ports,
+  stillAlone: StillAlone,
+  renewed: Connection,
+): Promise<Connection> {
+  const { address } = renewed;
+  let saved: Connection | null;
+
+  try {
+    saved = await stillAlone(() => saveOverLogin(ports, renewed));
+  } catch {
+    const [problem] = await Promise.all([
+      giveUp(ports, renewed),
+      forgetEnded(ports, stillAlone, renewed),
+    ]);
+
+    throw problem;
+  }
+
+  if (saved === renewed) {
+    return renewed;
+  }
+
+  const problem = saved ? connectionReplaced(address) : notConnected(address);
+  const atCore = await tryToEnd(ports, renewed);
+
+  throw atCore === "ended" ? problem : mayBeOpen(problem);
 }
 
 export async function renew(
   ports: Ports,
   used: Connection,
 ): Promise<Connection> {
-  return await alone(ports, used.address, async () => {
+  return await alone(ports, used.address, async (stillAlone) => {
     const held = await sameLogin(ports, used);
 
     if (held.refreshToken !== used.refreshToken) {
       return held;
     }
 
-    try {
-      const renewed = await requestTokens(ports, held, {
-        grant_type: "refresh_token",
-        refresh_token: held.refreshToken,
-      });
-
-      return (await keepRenewed(ports, held, renewed))
-        ? renewed
-        : await takeNewer(ports, renewed);
-    } catch (error) {
-      if (error instanceof ProblemError && error.exit === EXIT.signIn) {
-        await forgetUsed(ports, held);
-        await sameLogin(ports, held);
-      }
-
-      throw error;
-    }
+    return await keepRenewed(
+      ports,
+      stillAlone,
+      await askRenewal(ports, stillAlone, held),
+    );
   });
 }
 
