@@ -2,7 +2,7 @@ import { expect } from "vitest";
 
 import type { PersonEffect } from "../../../../packages/api/src/admin/imports-migration/import-owners";
 import type { StoredEffect, World } from "../issue-2557/harness";
-import { idOf } from "../issue-2568/known-people";
+import { findKnownPeople, idOf } from "../issue-2568/known-people";
 import { clearStage } from "../issue-2575/clear-stage";
 
 const receiptOf = ({
@@ -49,6 +49,10 @@ export async function captureStage<Given extends World>(
 ) {
   const r = await clearStage(world, options);
   const { s } = r;
+
+  if (options.bound === true) {
+    findKnownPeople(s, r.people);
+  }
 
   const receipts = async (importId: string) => {
     const identities = [

@@ -6,6 +6,7 @@ import type { DataToolsKey } from "../../../../packages/api/src/admin/imports-mi
 import { readImport, saved } from "../issue-2557/harness";
 import type { World } from "../issue-2557/harness";
 import { REPLACE, replaceStage, WITHOUT_REPLACE } from "./replace-stage";
+import type { StageOptions } from "./replace-stage";
 
 export { WITHOUT_REPLACE as ORDINARY } from "./replace-stage";
 
@@ -21,12 +22,9 @@ export type ClearAsked = "add" | "confirm" | "take_back";
 
 export async function clearStage<Given extends World>(
   world: Given,
-  {
-    held = EVERY_RIGHT,
-    bound = false,
-  }: { readonly held?: readonly DataToolsKey[]; readonly bound?: boolean } = {},
+  { held = EVERY_RIGHT, ...options }: StageOptions = {},
 ) {
-  const r = await replaceStage(world, { held, bound });
+  const r = await replaceStage(world, { ...options, held });
 
   const pressClear = async (
     importId: string,

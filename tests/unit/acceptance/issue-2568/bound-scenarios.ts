@@ -3,11 +3,7 @@ import { randomUUID } from "node:crypto";
 import { beforeEach, describe, expect, it } from "vitest";
 
 import { PERSON_REFUSALS } from "../../../../packages/api/src/admin/imports-migration/import-owners";
-import type {
-  ImportOwners,
-  PersonFound,
-  RecordVersion,
-} from "../../../../packages/api/src/admin/imports-migration/import-owners";
+import type { ImportOwners } from "../../../../packages/api/src/admin/imports-migration/import-owners";
 import type { RowOutcome } from "../../../../packages/api/src/admin/imports-migration/import-records";
 import { createPeopleImportJob } from "../../../../packages/api/src/admin/imports-migration/people-import-job";
 import { sendJob } from "../../../../packages/api/src/admin/imports-migration/telemetry";
@@ -26,7 +22,7 @@ import {
 import type { Stage, World } from "../issue-2557/harness";
 import { recoverImport } from "../issue-2557/job-scenarios";
 import { boundSources } from "../issue-2569/people";
-import { csv, idOf, knownPeople } from "./known-people";
+import { csv, findKnownPeople, idOf, knownPeople } from "./known-people";
 
 type Row = Readonly<Record<string, string>>;
 
@@ -88,28 +84,7 @@ export function describeBound(
       people = knownPeople(s);
       uncertain.clear();
 
-      const versionOf = (id: string): RecordVersion => ({
-        id,
-        revision: `r${s.crm.personOf(id).version}`,
-      });
-
-      s.answers.revision = (id) => versionOf(id).revision;
-
-      s.answers.find = ({ values }): PersonFound => {
-        const name = values.find(({ field }) => field === "first_name")?.value;
-
-        if (name === undefined || !people.knows(name)) {
-          return { found: "nobody" };
-        }
-
-        return {
-          found: "one_person",
-          record: {
-            ...versionOf(idOf(name)),
-            firstName: uncertain.has(name) ? "differs" : "agrees",
-          },
-        };
-      };
+      findKnownPeople(s, people, (name) => uncertain.has(name));
     });
 
     const plan = async (rows: readonly Row[], addressService?: boolean) => {

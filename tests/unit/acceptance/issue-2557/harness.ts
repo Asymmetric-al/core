@@ -58,6 +58,8 @@ import {
 import type { World as WorkflowWorld } from "../issue-2547/harness";
 import { dataToolsModule } from "../issue-2548/data-tools-module";
 import { createPeopleOwner } from "../issue-2568/people-owner";
+import { keepAll, keepMap, pendingWrites } from "../issue-2586/pending-writes";
+import type { Snapshot } from "../issue-2586/pending-writes";
 import { clientOf, REGISTRY, switchOn } from "../issue-2552/harness";
 import type { World as SwitchWorld } from "../issue-2552/harness";
 import { memoryCustody } from "../issue-2558/memory-custody";
@@ -710,6 +712,13 @@ export function ownerDoubles(
     put,
     storeUnchecked,
     say,
+    snapshot: keepAll(
+      keepMap(people),
+      keepMap(cameFrom),
+      keepMap(addedWithout),
+      keepMap(addedWith),
+      crm.snapshot,
+    ),
     isErased: (personId: string) => erased.has(personId),
     living: () => [...people.values()].filter((id) => !erased.has(id)),
     erase(personId: string) {
@@ -741,13 +750,36 @@ const EVERY_KEY: readonly DataToolsKey[] = [
 ];
 
 export function stage(
-  world: World,
+  given: World,
   held: readonly DataToolsKey[] = EVERY_KEY,
-  bound?: { readonly sources: ImportSources; readonly owners: OwnerPorts },
+  bound?: {
+    readonly sources: ImportSources;
+    readonly owners: OwnerPorts;
+    readonly snapshot: Snapshot;
+  },
   storeOrigin?: string,
+  { transactional = false }: { readonly transactional?: boolean } = {},
 ) {
   const module12 = dataToolsModule({ ownerGroups: {}, now: NOW });
-  const doubles = ownerDoubles(bound?.owners, storeOrigin, world.receiving);
+  const doubles = ownerDoubles(bound?.owners, storeOrigin, given.receiving);
+
+  const pending = pendingWrites(
+    doubles.owners,
+    bound === undefined
+      ? doubles.snapshot
+      : keepAll(doubles.snapshot, bound.snapshot),
+    async (importId) =>
+      new Set(
+        (await given.outcomes(importId)).map(({ row_number: row }) => row),
+      ),
+  );
+
+  const { owners } = transactional ? pending : doubles;
+
+  const world = transactional
+    ? { ...given, work: pending.around(given.work) }
+    : given;
+
   const { A } = world;
   const rights = createDataToolsAccess({ ...module12.ports });
 
@@ -766,7 +798,7 @@ export function stage(
   });
 
   const ports: ImportCommandPorts = {
-    owners: doubles.owners,
+    owners,
     access: module12.ports,
     registry: REGISTRY,
     openReview: (person) => openImportReview(person, serviceClient(world.work)),
@@ -825,13 +857,13 @@ export function stage(
   const box = outbox();
 
   const fileJob = createImportFileJob({
-    owners: doubles.owners,
+    owners,
     access: module12.ports,
     registry: REGISTRY,
   });
 
   const planJob = createImportPlanJob({
-    owners: doubles.owners,
+    owners,
     ...(bound === undefined
       ? { match: doubles.match }
       : { sources: bound.sources }),
@@ -842,6 +874,8 @@ export function stage(
   return {
     world,
     ...doubles,
+    owners,
+    settle: pending.settle,
     ports,
     planBox: box,
     fileJob,

@@ -10,6 +10,7 @@ import type {
   SourceRecord,
   SourceRecordBinding,
 } from "../../../../packages/api/src/admin/imports-migration/source-binding-ports";
+import { keepMap } from "../issue-2586/pending-writes";
 
 export interface World {
   readonly A: string;
@@ -36,6 +37,7 @@ export interface World {
   readonly saveGift: (identity: MoneyIdentity) => string;
   readonly holdFromFirstImport: (binding: SourceRecordBinding) => void;
   readonly calls: () => readonly string[];
+  readonly snapshot: () => () => void;
 }
 
 const sourceText = ({ namespace, recordFamily, sourceId }: SourceRecord) =>
@@ -219,5 +221,6 @@ export function ownerDoubles(): World {
       bindings.set(keyText(binding), binding);
     },
     calls: () => calls,
+    snapshot: keepMap(bindings),
   };
 }

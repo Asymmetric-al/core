@@ -30,6 +30,7 @@ import type {
   SourceNamespace,
   UntargetedBinding,
 } from "../../../../packages/api/src/admin/imports-migration/source-binding-ports";
+import { keepAll, keepMap } from "../issue-2586/pending-writes";
 
 export interface Detail {
   readonly field: string;
@@ -825,6 +826,17 @@ export function createPeopleOwner(
     kindOf,
     known,
     personOf,
+    snapshot: keepAll(
+      keepMap(known),
+      keepMap(people),
+      keepMap(filledIn),
+      keepMap(replaced),
+      keepMap(added),
+      keepMap(grouped),
+      keepMap(cleared),
+      keepMap(clearedUnder),
+      keepMap(holders),
+    ),
     wrote: (key: string): FoundWrite => {
       const recorded = holders.get(key);
       const filled = replaced.get(key) ?? filledIn.get(key);

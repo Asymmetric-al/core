@@ -3,6 +3,7 @@ import type {
   MatchAnswer,
   PeopleField,
   PeopleFieldKind,
+  PersonFound,
   PersonValue,
   RecordSight,
   ValidationAnswer,
@@ -214,6 +215,31 @@ export function knownPeople(
     askNoContact: (name: string) => {
       restricted.add(idOf(name));
     },
+  };
+}
+
+export function findKnownPeople(
+  { answers, crm }: Pick<Stage, "answers" | "crm">,
+  { knows }: Pick<ReturnType<typeof knownPeople>, "knows">,
+  isUncertain: (name: string) => boolean = () => false,
+) {
+  const revisionOf = (id: string) => `r${crm.personOf(id).version}`;
+  answers.revision = revisionOf;
+
+  answers.find = ({ values }): PersonFound => {
+    const name = nameOf(values);
+    const id = idOf(name);
+
+    return knows(name)
+      ? {
+          found: "one_person",
+          record: {
+            id,
+            revision: revisionOf(id),
+            firstName: isUncertain(name) ? "differs" : "agrees",
+          },
+        }
+      : { found: "nobody" };
   };
 }
 

@@ -2,7 +2,9 @@ import { beforeEach, describe, expect, it } from "vitest";
 
 import type { JsonObject } from "@asym/database/types";
 
+import { readImport } from "../issue-2557/harness";
 import type { World } from "../issue-2557/harness";
+import { failingOnce, recoverImport } from "../issue-2557/job-scenarios";
 import { idOf } from "../issue-2568/known-people";
 import type { Row } from "../issue-2575/replace-stage";
 import { captureStage } from "./harness";
@@ -563,6 +565,288 @@ export function describeCapture(
           2, 3, 4, 5,
         ]);
         expect(after.effects[0]).toEqual(before.effects[0]);
+      });
+    });
+
+    describe("a write and its record", () => {
+      const BEFORE = { employer: "Southside" };
+
+      beforeEach(async () => {
+        await open({ transactional: true, bound: true });
+        r.people.know("Ben", BEFORE);
+        r.people.know("Cem");
+      });
+
+      const planned = async () => {
+        const { id } = await r.plan(
+          [
+            { first_name: "Ana", no_mail: "yes", donor: "D-1" },
+            {
+              first_name: "Ben",
+              employer: "Northside",
+              no_mail: "yes",
+              donor: "D-2",
+            },
+            { first_name: "Cem", tag: "Choir" },
+          ],
+          { source: { name: "Old CRM" } },
+        );
+
+        await r.replacing(id, "employer");
+        await r.start(id);
+
+        return id;
+      };
+
+      const people = () => ({
+        added: r.s.people.size,
+        bound: r.bindings?.saved().length,
+        employer: r.valueOf("Ben", "employer"),
+        restricted: [...r.s.crm.personOf(idOf("Ben")).restrictions],
+        tags: r.detailsOf("Cem"),
+      });
+
+      const NOBODY = {
+        added: 0,
+        bound: 0,
+        employer: "Southside",
+        restricted: [],
+        tags: [],
+      };
+
+      const EVERYBODY = {
+        added: 1,
+        bound: 2,
+        employer: "Northside",
+        restricted: ["no_mail"],
+        tags: [["tag", "Choir"]],
+      };
+
+      const KINDS = [
+        "person_created",
+        "restriction_added",
+        "restriction_added",
+        "field_replaced",
+        "tags_changed",
+      ];
+
+      const takeUpAgain = async () => {
+        await recoverImport(r.s.world, r.s.planBox);
+        await r.work();
+      };
+
+      const kinds = async (id: string) =>
+        (await r.captured(id)).effects.map(({ kind }) => kind);
+
+      it("are kept together or not at all when the record can't be stored", async () => {
+        const id = await planned();
+        await r.world.failEffects(true);
+
+        await expect(r.work()).rejects.toThrow();
+        expect(r.s.asked).toHaveLength(1);
+        expect(people()).toEqual(NOBODY);
+        await expect(r.world.outcomes(id)).resolves.toEqual([]);
+        await expect(r.captured(id)).resolves.toEqual({
+          counts: [],
+          effects: [],
+        });
+
+        await r.world.failEffects(false);
+        await takeUpAgain();
+
+        expect(people()).toEqual(EVERYBODY);
+        await expect(kinds(id)).resolves.toEqual(KINDS);
+        await expect(r.world.outcomes(id)).resolves.toHaveLength(3);
+      });
+
+      it("are kept once when the answer to the record is lost", async () => {
+        const id = await planned();
+
+        await expect(
+          r.work(
+            failingOnce(r.s.world.work, "record_import_outcomes", "after"),
+          ),
+        ).rejects.toThrow();
+        expect(people()).toEqual(EVERYBODY);
+
+        const before = await r.captured(id);
+        expect(before.effects.map(({ kind }) => kind)).toEqual(KINDS);
+
+        await takeUpAgain();
+        expect(people()).toEqual(EVERYBODY);
+        await expect(r.captured(id)).resolves.toEqual(before);
+      });
+
+      it("are gone when the record never arrives, and written once by the next attempt", async () => {
+        const id = await planned();
+
+        await expect(
+          r.work(
+            failingOnce(r.s.world.work, "record_import_outcomes", "before"),
+          ),
+        ).rejects.toThrow();
+        expect(people()).toEqual(NOBODY);
+        await expect(kinds(id)).resolves.toEqual([]);
+
+        await takeUpAgain();
+        expect(people()).toEqual(EVERYBODY);
+        await expect(kinds(id)).resolves.toEqual(KINDS);
+      });
+
+      it("stay as they are when each record arrives twice", async () => {
+        const id = await planned();
+        const { work } = r.s.world;
+        const repeated: boolean[] = [];
+
+        await r.writeRowByRow({
+          ...work,
+          rpc: async (name, args) => {
+            const answer = await work.rpc(name, args);
+
+            if (name === "record_import_outcomes") {
+              const before = await r.captured(id);
+              repeated.push("data" in (await work.rpc(name, args)));
+              await expect(r.captured(id)).resolves.toEqual(before);
+            }
+
+            return answer;
+          },
+        });
+
+        expect(repeated).toEqual([true, true, false]);
+        expect(people()).toEqual(EVERYBODY);
+        await expect(kinds(id)).resolves.toEqual(KINDS);
+      });
+    });
+
+    describe("a row that ends in the middle", () => {
+      const losingAt = (port: string) => {
+        r.s.crm.hooks.before = (asked) => {
+          if (asked.port === port) {
+            r.s.take("imports.run");
+          }
+        };
+      };
+
+      const stopped = async (row: Row) => {
+        const id = await imported([row, { first_name: "Zoe", tag: "Choir" }]);
+
+        await expect(readImport(r.s, id)).resolves.toMatchObject({
+          stopped: "authority_lost",
+        });
+
+        return id;
+      };
+
+      beforeEach(async () => {
+        await open({ transactional: true });
+      });
+
+      it("keeps what an added person has when the authority is lost", async () => {
+        losingAt("keepOptInEvidence");
+
+        const id = await stopped({
+          first_name: "Ana",
+          no_mail: "yes",
+          opted_in: "2026-01-05",
+        });
+
+        await expect(r.world.outcomes(id)).resolves.toMatchObject([
+          { row_number: 2, outcome: "added", reason_code: "row_unfinished" },
+        ]);
+
+        const { effects } = await r.captured(id);
+
+        expect(effects).toMatchObject([
+          { kind: "person_created", person_id: r.added("Ana") },
+          { kind: "restriction_added", field_key: "no_mail" },
+        ]);
+      });
+
+      it("keeps a saved field of a person who was there", async () => {
+        r.people.know("Ben");
+        losingAt("addToHousehold");
+
+        const id = await stopped({
+          first_name: "Ben",
+          employer: "Northside",
+          household: "H1",
+          second: "Dee",
+        });
+
+        await expect(r.world.outcomes(id)).resolves.toMatchObject([
+          {
+            row_number: 2,
+            outcome: "filled_in",
+            reason_code: "row_unfinished",
+          },
+        ]);
+        expect(r.valueOf("Ben", "employer")).toBe("Northside");
+
+        const { effects } = await r.captured(id);
+
+        expect(effects).toMatchObject([
+          { kind: "field_filled", field_key: "employer" },
+        ]);
+      });
+
+      it("keeps nothing of a row whose restriction alone was written", async () => {
+        r.people.know("Ben");
+        losingAt("fillInPerson");
+
+        const id = await stopped({
+          first_name: "Ben",
+          employer: "Northside",
+          no_mail: "yes",
+        });
+
+        expect(r.s.crm.asked.map(({ port }) => port)).toEqual([
+          "restrictPerson",
+          "fillInPerson",
+        ]);
+        expect([...r.s.crm.personOf(idOf("Ben")).restrictions]).toEqual([]);
+        await expect(r.world.outcomes(id)).resolves.toEqual([]);
+        await expect(r.captured(id)).resolves.toEqual({
+          counts: [],
+          effects: [],
+        });
+        await expect(readImport(r.s, id)).resolves.toMatchObject({
+          partSaved: false,
+        });
+      });
+
+      it("writes the row again without a field that the person may no longer edit", async () => {
+        r.people.know("Ben");
+
+        r.s.crm.hooks.after = ({ port }) => {
+          if (port === "restrictPerson") {
+            r.s.answers.mayEdit = (field) => field !== "employer";
+          }
+        };
+
+        const id = await imported([
+          {
+            first_name: "Ben",
+            employer: "Northside",
+            job: "Teacher",
+            no_mail: "yes",
+          },
+        ]);
+
+        expect(r.s.crm.asked.map(({ port }) => port)).toEqual([
+          "restrictPerson",
+          "restrictPerson",
+          "fillInPerson",
+        ]);
+        expect(r.valueOf("Ben", "employer")).toBeUndefined();
+        expect(r.valueOf("Ben", "job")).toBe("Teacher");
+
+        const { effects } = await r.captured(id);
+
+        expect(effects).toMatchObject([
+          { kind: "restriction_added", field_key: "no_mail" },
+          { kind: "field_filled", field_key: "job" },
+        ]);
       });
     });
   });

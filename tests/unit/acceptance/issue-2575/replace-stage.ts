@@ -59,16 +59,19 @@ export const columnsOf = (
     return { ...csv([{ [key]: "" }], COLUMNS).columns[0], column };
   });
 
+export interface StageOptions {
+  readonly held?: readonly DataToolsKey[];
+  readonly bound?: boolean;
+  readonly transactional?: boolean;
+}
+
 export async function replaceStage<Given extends World>(
   world: Given,
-  {
-    held = WITH_REPLACE,
-    bound = false,
-  }: { readonly held?: readonly DataToolsKey[]; readonly bound?: boolean } = {},
+  { held = WITH_REPLACE, bound = false, transactional }: StageOptions = {},
 ) {
   await turnOn(world);
   const bindings = bound ? boundSources() : undefined;
-  const s = stage(world, held, bindings);
+  const s = stage(world, held, bindings, undefined, { transactional });
   const people = knownPeople(s, SINGLE_FIELDS);
 
   const plan = async (rows: readonly Row[], more: JsonObject = {}) => {
@@ -231,8 +234,16 @@ export async function replaceStage<Given extends World>(
       await Promise.resolve({ chunkSize: 1, leaseSeconds: 60 }),
   };
 
-  const work = async (source: Workflow = world.work, owners = s.owners) =>
-    await drain(source, jobOf(owners), s.planBox);
+  const settled = async <Answer>(delivering: Promise<Answer>) => {
+    try {
+      return await delivering;
+    } finally {
+      await s.settle();
+    }
+  };
+
+  const work = async (source: Workflow = s.world.work, owners = s.owners) =>
+    await settled(drain(source, jobOf(owners), s.planBox));
 
   const writeOneRow = async () => {
     const event = s.planBox.events.shift();
@@ -241,7 +252,7 @@ export async function replaceStage<Given extends World>(
       throw new Error("No event was sent");
     }
 
-    return await deliver(world.work, oneRowJob, s.planBox, event, 0);
+    return await settled(deliver(s.world.work, oneRowJob, s.planBox, event, 0));
   };
 
   const goOn = async (importId: string) => {
@@ -285,7 +296,8 @@ export async function replaceStage<Given extends World>(
     start,
     work,
     writeOneRow,
-    writeRowByRow: async () => await drain(world.work, oneRowJob, s.planBox),
+    writeRowByRow: async (source: Workflow = s.world.work) =>
+      await settled(drain(source, oneRowJob, s.planBox)),
     goOn,
     giveReplace: () =>
       s.permissions.grant(world.personOf(world.A), REPLACE, {
