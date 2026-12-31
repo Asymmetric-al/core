@@ -2,7 +2,7 @@ import type { SharedContributionDesignationSummary } from "@asym/database/types"
 
 export const SHARED_NO_FUND_LABEL = "No fund";
 export const SHARED_UNNAMED_FUND_NAME = "Unnamed fund";
-export const SHARED_FEE_COVER_FUND_NAME = "Fee cover";
+export const SHARED_FEE_COVER_FUND_NAME = "Processing Fee Fund";
 export const SHARED_UNNAMED_WORKER_NAME = "Unnamed missionary";
 
 type SharedFundNameInput = {

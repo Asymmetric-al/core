@@ -8,7 +8,10 @@ import {
 import type { Books } from "../issue-1041/accounting-effects-harness";
 import { underFirstRules } from "../issue-1041/accounting-policy-harness";
 import { CORRECTION_MIGRATION } from "../issue-1090/correction-policy-harness";
-import { OCCURRENCES_MIGRATION } from "../issue-1140/occurrences-harness";
+import {
+  LIVE_BALANCE_MIGRATION,
+  OCCURRENCES_MIGRATION,
+} from "../issue-1140/occurrences-harness";
 import {
   callReleases,
   giftIn,
@@ -20,6 +23,7 @@ import {
   reviewOf,
   settle,
 } from "../issue-1041/accounting-release-harness";
+import { MIGRATION as STATEMENT_MIGRATION } from "../issue-2681/al695-missionary-words-harness";
 import { readRow, readRows, readText } from "../issue-2681/postgres-result";
 import {
   ADMIN_URL,
@@ -628,6 +632,8 @@ describe.skipIf(!ADMIN_URL)(
         DISPUTE_FUND_MIGRATION,
         LOCKS_MIGRATION,
         ...filesFrom(STEPS_MIGRATION),
+        STATEMENT_MIGRATION,
+        LIVE_BALANCE_MIGRATION,
       ];
 
       const later = [

@@ -24,6 +24,7 @@ const PEOPLE_MIGRATION =
 const MISSIONARY_SUPPORT = [
   "apps/missionary/app/api/missionary/support/route.ts",
   "apps/missionary/app/support/page-client.tsx",
+  "apps/missionary/app/support/recorded-support.tsx",
   "apps/missionary/components/own-support-data.ts",
 ];
 
@@ -34,7 +35,7 @@ const ACCEPTED_WORDS = [
   /`\$\{name\} is associated with this support balance\.`/gu,
   /`\$\{name\} will be associated with this support balance from the time you chose\.`/gu,
   '"No balance moves. No closed history changes."',
-  "<p> They can open this support account when they sign in. Giving access doesn’t associate them with this support balance. </p>",
+  "<p> They can open this support account when they sign in, if your organization shows it to missionaries. Giving access doesn’t associate them with this support balance. </p>",
 ];
 
 const MONEY_WORDS =
@@ -178,6 +179,74 @@ describe("AL-1134, AL-1136, AL-1137 and AL-1144: one way in to Field Accounts", 
     ).toBe('export { GET } from "@asym/api/field-accounts/own-accounts";');
   });
 
+  it("names publication commands only in FieldAccountOperationsService and its generated types", () => {
+    const publication = `${API}/publication`;
+    expect(filesNaming("(read|save)_field_account_publication")).toStrictEqual([
+      `${publication}/operations.ts`,
+      "packages/database/types/supabase.generated.ts",
+    ]);
+    expect(
+      [...sourcesOf(publication).matchAll(/\.rpc\(\s*"([a-z_]+)"/gu)].map(
+        ([, name]) => name,
+      ),
+    ).toStrictEqual([
+      "read_field_account_publication",
+      "save_field_account_publication",
+    ]);
+    expect(sourcesOf(publication)).not.toContain(".from(");
+    expect(
+      read(
+        "apps/admin/app/api/admin/field-accounts/publication/route.ts",
+      ).trim(),
+    ).toBe('export { GET, POST } from "@asym/api/field-accounts/publication";');
+  });
+
+  it("names the database functions of AL-1139 in their own part of the service alone, and gives the page its answer shapes", () => {
+    const updates = `${API}/support-updates`;
+
+    expect(filesNaming("(read|save)_field_support_updates")).toStrictEqual([
+      `${updates}/operations.ts`,
+      "packages/database/types/supabase.generated.ts",
+    ]);
+    expect(
+      [...sourcesOf(updates).matchAll(/\.rpc\(\s*"([a-z_]+)"/gu)].map(
+        ([, name]) => name,
+      ),
+    ).toStrictEqual([
+      "read_field_support_updates",
+      "save_field_support_updates",
+    ]);
+    expect(sourcesOf(updates)).not.toContain(".from(");
+    expect(
+      read(
+        "apps/admin/app/api/admin/field-accounts/support-updates/route.ts",
+      ).trim(),
+    ).toBe(
+      'export { GET, POST } from "@asym/api/field-accounts/support-updates";',
+    );
+    expect(
+      new Set(
+        sourcesOf(`${PAGE}/support-updates`).match(/@asym\/api\/[a-z/-]+/gu),
+      ),
+    ).toStrictEqual(
+      new Set([
+        "@asym/api/field-accounts/answer",
+        "@asym/api/field-accounts/support-updates/answer",
+      ]),
+    );
+  });
+
+  it("reads no amount or balance for who gets updates, and hands none of them to a sender (AL-1139)", () => {
+    const updates =
+      sourcesOf(`${API}/support-updates`) +
+      sourcesOf(`${PAGE}/support-updates`);
+
+    expect(pageShowsMoney(updates)).toBe(false);
+    expect(updates).not.toMatch(
+      /inngest|resend|sendgrid|twilio|web-push|step\.run|communication_events|\bfetch\(/iu,
+    );
+  });
+
   it("names the database functions of AL-1184 in their own part of the service alone", () => {
     const expenses = `${API}/expenses`;
 
@@ -292,8 +361,10 @@ describe("AL-1134, AL-1136, AL-1137 and AL-1144: one way in to Field Accounts", 
       reader,
       assignments,
       people,
-      sourcesOf(API),
-      MISSIONARY_SUPPORT.map(read).join("\n"),
+      sourcesOf(API).replace(read(`${API}/own-answer.ts`), ""),
+      MISSIONARY_SUPPORT.flatMap((file) =>
+        file.endsWith("/recorded-support.tsx") ? [] : [read(file)],
+      ).join("\n"),
     ]) {
       expect(text).not.toMatch(MONEY_WORDS);
     }
@@ -408,10 +479,15 @@ describe("AL-1134, AL-1136, AL-1137 and AL-1144: one way in to Field Accounts", 
 
   it("gives the page the answer shapes only, never the service", () => {
     expect(
-      new Set(sourcesOf(PAGE).match(/@asym\/api\/[a-z/-]+/gu)),
+      new Set(
+        (sourcesOf(PAGE) + sourcesOf(`${PAGE}/publication`)).match(
+          /@asym\/api\/[a-z/-]+/gu,
+        ),
+      ),
     ).toStrictEqual(
       new Set([
         "@asym/api/field-accounts/answer",
+        "@asym/api/field-accounts/publication/answer",
         "@asym/api/field-accounts/support-source-answer",
       ]),
     );
@@ -432,6 +508,11 @@ describe("AL-1134, AL-1136, AL-1137 and AL-1144: one way in to Field Accounts", 
 
     const views = [
       [API, sourcesOf(API)],
+      ["Missionary support", MISSIONARY_SUPPORT.map(read).join("\n")],
+      [
+        "Publication",
+        sourcesOf(`${API}/publication`) + sourcesOf(`${PAGE}/publication`),
+      ],
       [
         PAGE,
         sourcesOf(PAGE).replaceAll(/Withdraw access|kind: "withdraw"/gu, ""),

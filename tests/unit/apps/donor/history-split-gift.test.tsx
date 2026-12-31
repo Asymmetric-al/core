@@ -143,6 +143,49 @@ describe("a split gift in giving history", () => {
   it.each([
     ["the phone card", PhoneCard, "article"],
     ["the table row", WideRow, "row"],
+  ])(
+    "keeps one recipient, their fund and a separate fee in %s",
+    async (_where, View, role) => {
+      stubLayout(true);
+
+      const gift = splitGift({
+        designation: {
+          name: "Jordan Hale",
+          type: "missionary",
+          avatarUrl: null,
+        },
+        missionary: {
+          id: "worker-jordan",
+          name: "Jordan Hale",
+          avatarUrl: null,
+        },
+        fund: { id: "field", name: "Field support" },
+        purposes: [{ name: "Jordan Hale", amountCents: 10_000 }],
+        isAnonymous: true,
+      });
+
+      render(<View gift={gift} />);
+
+      const row = within(
+        await screen.findByRole(role, { name: /Jordan Hale/ }),
+      );
+
+      expect(
+        rowTexts(row.getByRole("list", { name: "Gift to Jordan Hale" })),
+      ).toEqual(["Jordan Hale | $100.00", "Processing fee | $3.30"]);
+      expect(row.getAllByText("Jordan Hale")).toHaveLength(1);
+      expect(row.getByText("Field support")).toBeTruthy();
+      expect(row.getByText("Given anonymously")).toBeTruthy();
+      expect(row.getByText("$103.30")).toBeTruthy();
+      expect(
+        row.getByRole("button", { name: /Download receipt for Jordan Hale/ }),
+      ).toBeTruthy();
+    },
+  );
+
+  it.each([
+    ["the phone card", PhoneCard, "article"],
+    ["the table row", WideRow, "row"],
   ])("lists each purpose with its amount in %s", async (_where, View, role) => {
     stubLayout(true);
     render(<View gift={splitGift()} />);
@@ -155,7 +198,7 @@ describe("a split gift in giving history", () => {
     ).toEqual([
       "Water Wells | $49.99",
       "Jordan Hale | $50.01",
-      "Processing costs | $3.30",
+      "Processing fee | $3.30",
     ]);
     expect(within(gift).getByText("$103.30")).toBeTruthy();
     expect(within(gift).queryByText("No fund")).toBeNull();
@@ -215,7 +258,7 @@ describe("a split gift in giving history", () => {
     ]);
   });
 
-  it("shows no list for a gift with one purpose", async () => {
+  it("shows no list for a gift with one purpose and no fee", async () => {
     stubLayout(true);
     render(<PhoneCard gift={reliefGift} />);
 
@@ -301,6 +344,27 @@ describe("a split gift in giving history", () => {
 
     expect(yearSummary([refunded, relief], year, year)).toBe(
       "2 gifts to Winter Relief and 2 others so far this year.",
+    );
+  });
+
+  it("ranks a single purpose by the amount it kept without the retained processing fee", () => {
+    const refunded = toDonorHistoryTransaction(
+      splitGift({
+        designation: { name: "Water Wells", type: "fund", avatarUrl: null },
+        fund: { id: "water", name: "Water Wells" },
+        refundedAmount: 81,
+        refundedAmountCents: 8100,
+        purposes: [
+          { name: "Water Wells", amountCents: 10_000, keptCents: 1900 },
+        ],
+      }),
+    );
+
+    const relief = toDonorHistoryTransaction(reliefGift);
+    const year = String(thisYear);
+
+    expect(yearSummary([refunded, relief], year, year)).toBe(
+      "2 gifts to Winter Relief and Water Wells so far this year.",
     );
   });
 

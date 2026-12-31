@@ -13,6 +13,7 @@ import {
   test,
 } from "vitest";
 
+import { filesFrom, undoing } from "../issue-1133/field-files";
 import { migration } from "../issue-2675/harness";
 import { SECOND_APPROVER_CASES } from "../../../fixtures/second-approver-cases";
 import type { SecondApproverCase } from "../../../fixtures/second-approver-cases";
@@ -278,6 +279,12 @@ describe.skipIf(!ADMIN_URL)("an amount that needs a second approver", () => {
         migration("_al1184_expense_program"),
       );
 
+      for (const later of undoing(
+        filesFrom("20270357366789_al1153_support_publication.sql"),
+      )) {
+        await db.query(insideTransaction(later));
+      }
+
       await db.query(insideTransaction(`rollback_${expenseProgram}`));
 
       const definition = async () => {
@@ -316,6 +323,13 @@ describe.skipIf(!ADMIN_URL)("an amount that needs a second approver", () => {
 
       const f = await fixture();
       const finance = await staff(db, f.A, "finance");
+
+      for (const later of undoing(
+        filesFrom("20270357366789_al1153_support_publication.sql"),
+      )) {
+        await db.query(insideTransaction(later));
+      }
+
       await db.query(insideTransaction(`rollback_${expenseProgram}`));
       await db.query(insideTransaction(`rollback_${file}`));
 
@@ -326,6 +340,13 @@ describe.skipIf(!ADMIN_URL)("an amount that needs a second approver", () => {
       expect(request.status).toBe("pending");
       await db.query(insideTransaction(file));
       await db.query(insideTransaction(expenseProgram));
+
+      for (const later of filesFrom(
+        "20270357366789_al1153_support_publication.sql",
+      )) {
+        await db.query(insideTransaction(later));
+      }
+
       await expect(writes(f)).resolves.toEqual({
         applied: 0,
         refunds: 0,

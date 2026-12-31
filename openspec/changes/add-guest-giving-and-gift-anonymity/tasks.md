@@ -111,3 +111,26 @@
 - [ ] 7.5 Run targeted formatting and tests, then run
       `bun run openspec -- validate add-guest-giving-and-gift-anonymity --strict`;
       archive only after deployment evidence proves the canonical paths.
+
+## 8. Amendment, 28 December 2026 (#695)
+
+- [x] 8.1 Keep every version of the statement, and give checkout, both intakes and
+      the posted gift line one source for the words of a line.
+- [x] 8.2 The staff command, its route and the field on the Payment accounts page.
+- [x] 8.3 Checkout shows the statement, refuses changed words before a gift
+      exists, and leads a donor back to a gift that isn't settled.
+- [x] 8.4 No statement shows the name of a withheld person, the words belong to the
+      lines they were shown for, the page reads the recipient again after a
+      change, and an older server takes the gift.
+- [x] 8.5 Finance decides on words that it can't see because they name a withheld
+      person, and Accounting says why they aren't shown.
+- [x] 8.6 A gift is saved with exactly the words that were compared, also when
+      somebody is withheld in that moment, or it is refused.
+- [x] 8.7 The browser keeps digests and places, never words. After a refusal, and
+      for a donor who comes back, the page shows only what the server answers
+      now, and a reading that hangs ends after ten seconds.
+- [x] 8.8 A reason of Finance that names a person who is withheld is kept back as
+      the words are. After a declined card the page shows the recipient and the
+      words of the server's second answer before the payment goes on.
+- [ ] 8.9 Stays in #695: a purpose that the donor types, words for a single
+      missionary, and translations.

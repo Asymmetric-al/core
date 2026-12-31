@@ -1,3 +1,4 @@
+import { filesFrom } from "../issue-1133/field-files";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import path from "node:path";
@@ -44,6 +45,7 @@ import {
   withTwoSessions,
 } from "../issue-1133/support-assignment-harness";
 import { caller as signedUp } from "../issue-2681/eve-human-commands-harness";
+import { removeTenantsAndLogins } from "../issue-2681/money-proofs-lane-harness";
 import { readRow } from "../issue-2681/postgres-result";
 import {
   ADMIN_URL,
@@ -1007,6 +1009,41 @@ describe.skipIf(!ADMIN_URL)(
       });
     });
 
+    it("finds a name with accents however it is typed, and a protected one only by its public name", async () => {
+      await inTx(db, async () => {
+        const org = await oneEntityTenant(db);
+        const all = { legalEntityId: org.entity, list: "all" };
+        const person = await addMissionary(db, org, "José Quiñones");
+        const fund = await addFund(db, org, "Escuela Muñoz");
+        const theirs = await addFund(db, org, "Clínica São Tomé", person);
+
+        const guarded = await addMissionary(db, org, "Zoë Verborgen", {
+          level: "high_risk",
+          alias: "Amiga de Bogotá",
+        });
+
+        for (const [search, ids] of [
+          ["quinones", [person]],
+          ["Quiñones", [person]],
+          ["QUIÑONES", [person]],
+          ["Quin\u0303ones", [person]],
+          ["jose quiñ", [person]],
+          ["munoz", [fund]],
+          ["Muñoz", [fund]],
+          ["clinica sao tome", [theirs]],
+          ["bogota", [guarded]],
+          ["zoe", []],
+          ["zoë", []],
+        ] as const) {
+          const { sources } = await listOf(org.finance, { ...all, search });
+          expect(
+            sources.map(({ id }) => id),
+            search,
+          ).toEqual(ids);
+        }
+      });
+    });
+
     it("shows a long list in pages and leaves none out, whatever the names", async () => {
       await inTx(db, async () => {
         const org = await world();
@@ -1416,6 +1453,38 @@ describe.skipIf(!ADMIN_URL)(
       });
     });
 
+    it("answers a legal entity outside the person's scope without waiting for its lock", async () => {
+      const users: string[] = [];
+      await withTwoSessions(db, async ({ org, s1, s2 }) => {
+        const second = await addEntity(db, org.tenant);
+        const elsewhere = await staff(db, org, "finance");
+        users.push(elsewhere.user);
+        await grantAllEntities(db, elsewhere);
+        await db.query("RESET ROLE");
+
+        const args = settingArguments({ ...org, entity: second }, null, [
+          source("fund", randomUUID()),
+        ]);
+
+        await s1.query(
+          "SELECT pg_advisory_xact_lock(hashtextextended('field_accounts:' || $1::text || ':' || $2::text, 0))",
+          [org.tenant, second],
+        );
+        await s2.query("SET LOCAL lock_timeout = '2s'");
+        await expect(setDirectly(s2, org.finance, args)).resolves.toMatchObject(
+          {
+            data: { outcome: "not_found" },
+            error: null,
+          },
+        );
+        await expect(setDirectly(s2, elsewhere, args)).resolves.toMatchObject({
+          data: null,
+          error: { code: "55P03" },
+        });
+      });
+      await removeTenantsAndLogins(db, { tenants: [], users });
+    });
+
     it("saves nothing for a person whose membership ends while the save waits", async () => {
       await withTwoSessions(db, async ({ org, s1, s2, pid }) => {
         const fund = await addFund(db, org);
@@ -1594,6 +1663,13 @@ describe.skipIf(!ADMIN_URL)(
     it("runs the rollback on an empty table only, and forward again gives the same catalog", async () => {
       await inTx(db, async () => {
         const org = await world();
+
+        for (const later of filesFrom(
+          "20270357366785_al1144_live_balance.sql",
+        ).toReversed()) {
+          await db.query(insideOneTransaction(`rollback_${later}`));
+        }
+
         const newest = await catalogOf(db);
         await db.query(insideOneTransaction(`rollback_${SEARCH_MIGRATION}`));
         await db.query("SAVEPOINT filled");

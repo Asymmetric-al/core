@@ -1,12 +1,15 @@
 import type { JsonObject } from "@asym/database/types";
 import { z } from "zod";
 
+import { cardFeeOf } from "./card-fee";
 import { fundTermsOf } from "./fund-terms";
-import type { FundTerms } from "./fund-terms";
+import type { CheckoutTerms } from "./fund-terms";
+import type { CardFee } from "../fee-policy";
 
 export type GivingConfigCommand =
   | "checkout_giving_config"
   | "checkout_shown_terms"
+  | "checkout_card_fee"
   | "signed_in_gift_for_fund"
   | "signed_in_gift_for_worker"
   | "signed_in_giver_starts_unnamed";
@@ -31,6 +34,7 @@ export const configRowSchema = z.object({
   way_back_host: z.string().min(1).max(300).nullable(),
   recipient_name: z.string().nullish(),
   fund_terms: z.json().optional(),
+  card_fee: z.json().optional(),
   verified_held_key: z.string().optional(),
   needs_legal_name: z.boolean().optional(),
 });
@@ -61,7 +65,8 @@ export type GivingConfig = {
   wayBackHost: string | null;
   recipientName: string | null;
   needsLegalName?: boolean;
-  fundTerms?: FundTerms[];
+  fundTerms?: CheckoutTerms[];
+  cardFee?: CardFee;
 };
 
 export const configOf = (
@@ -69,6 +74,7 @@ export const configOf = (
   row: ConfigRow,
 ): GivingConfig => {
   const fundTerms = fundTermsOf(row.fund_terms);
+  const cardFee = cardFeeOf(row.card_fee);
 
   return {
     publishableKey,
@@ -76,6 +82,7 @@ export const configOf = (
     wayBackHost: row.way_back_host,
     recipientName: shownName(row.recipient_name),
     ...(fundTerms.length > 0 && { fundTerms }),
+    ...(cardFee && { cardFee }),
   };
 };
 

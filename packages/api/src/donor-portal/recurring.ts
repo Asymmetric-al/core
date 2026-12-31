@@ -47,7 +47,18 @@ const CHANGED = "This gift has changed. Reload before trying again.";
 const PAUSE_BUSY =
   "An earlier change to this gift is still being confirmed, so nothing was changed. Try again later.";
 
-const REFUSALS = new Map([
+const REFUSALS = new Map<
+  string,
+  { status: number; text: string; code?: string }
+>([
+  [
+    "recurring_fee_changed",
+    {
+      status: 409,
+      text: "The card fee changed. Check the new total.",
+      code: "fee_changed",
+    },
+  ],
   [
     "recurring_skip_too_late",
     {
@@ -230,7 +241,12 @@ export function donorRecurring({
     const refusal = REFUSALS.get(error.message ?? "");
 
     if (refusal) {
-      throw new ApiHttpError(refusal.status, refusal.text);
+      throw new ApiHttpError(
+        refusal.status,
+        refusal.text,
+        undefined,
+        refusal.code,
+      );
     }
 
     if (error.code === "22023") {

@@ -69,6 +69,48 @@ Gift processing-fee policy lives in Core at
 
 ## Amendments
 
+### 2026-12-28: The organization decides about the fee and sets its card rate
+
+The product owner decided on 28 December 2026
+([AL-705](https://github.com/Asymmetric-al/core/issues/705)):
+
+> "For the fee, it goes into different funds. If someone donates $100, it goes
+> to that fund, and then we charge a fee to the donor that's very clear on the
+> checkout. That just goes to the fee fund, the payment processing fee fund, and
+> then the organization can decide what they want to do with that fund on their
+> accounting side.
+>
+> But that's all figured out from the very checkout. It's deposited into two
+> different funds from that point, instead of having to take out and deduct
+> money. We don't want to do that. We just want it to be very clear that their
+> gift is going to this project for that much, and then they're also paying a
+> credit card processing fee."
+
+What this changes:
+
+- **The card rate comes from the organization.** `quoteGiftProcessingFee` takes
+  it in whole basis points, above 0 and at most 5%. The `2.9%` of the Decision is now
+  the default of an organization that saved none. The formula, the rounding and
+  the fixed 30 cents stay in `fee-policy.ts`, and the ACH estimate is unchanged.
+- **The organization chooses whether donors pay the fee:** they don't, they can
+  add it, or they pay it unless they take it off, which is the default. The
+  setting is on Mission Control's Payment accounts page and is stored in
+  `public.tenant_fee_cover_config`. A required fee is not among the answers. The
+  card networks don't allow one on debit cards, and Core does not know the kind
+  of card before the payment.
+- **Checkout lists what goes where** before the donor pays: the gift with its
+  purpose, the card processing fee and the total. The line is called "Card
+  processing fee" at checkout and "Processing fee" everywhere else a donor reads
+  it. The copy rule stands: the page calls the fee an estimate and does not
+  claim that 100% of the gift reaches the field.
+- **The page sends the rate it showed, never an amount.** For a new gift the
+  database compares it with the present setting. A fee that is not offered any
+  more or has another rate returns `409` (`fee_changed`) with the present
+  setting, before a gift or a payment request exists. A donor retry with the
+  same key is not compared again.
+- **The reserved fund is called "Processing Fee Fund"**, formerly "Fee cover".
+  The gift never pays the fee: both amounts are separate lines from the start.
+
 ### 2026-12-22: Monthly gifts use the same fee quote
 
 [Pull request #3275](https://github.com/Asymmetric-al/core/pull/3275), merged on

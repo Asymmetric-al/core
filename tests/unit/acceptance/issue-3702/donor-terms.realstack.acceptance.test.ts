@@ -675,8 +675,11 @@ describe.skipIf(!ADMIN_URL)(
                 fund_state: "missionary",
                 words: null,
                 words_state: "removed",
+                words_kept_back: false,
                 waiting: [],
-                decisions: [{ version: 1, reason: null }],
+                decisions: [
+                  { version: 1, reason: null, reason_kept_back: false },
+                ],
               },
             ],
             other_waiting: [],
@@ -717,7 +720,9 @@ describe.skipIf(!ADMIN_URL)(
             `jsonb_set(purpose_snapshot,'{donor_terms,text}','null')`,
           );
           await expect(termsOf(db, world)).resolves.toMatchObject({
-            sets: [{ words: null, words_state: "removed" }],
+            sets: [
+              { words: null, words_state: "removed", words_kept_back: false },
+            ],
           });
           await kit.changeLines(
             kept,

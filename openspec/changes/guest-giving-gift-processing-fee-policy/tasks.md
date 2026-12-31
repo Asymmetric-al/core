@@ -59,7 +59,25 @@ for the amended requirement.
 - [x] 5.1 Check each statement of this change against current code, and replace
       those about a client that omits the fee choice and about stored
       `fee_extras`.
-- [ ] 5.2 Owner decision: the checkout label or ADR-0118's copy rule
-      (`design.md`, open point 1). Then make the two agree.
+- [x] 5.2 Owner decision: the checkout label or ADR-0118's copy rule
+      (`design.md`, open point 1). Settled with the amendment of
+      28 December 2026: the label follows the rule.
 - [ ] 5.3 Owner decision: open points 2 to 6 in `design.md`. Then turn each
       answer into an oracle law or a stated limit.
+
+## 6. Amendment, 28 December 2026 (#705)
+
+- [x] 6.1 Checkout lists the gift with its purpose, the card processing fee and
+      the total. The line has one name wherever a donor reads it.
+- [x] 6.2 The organization's setting: table, reader, command, staff route and the
+      form on the Payment accounts page.
+- [x] 6.3 Checkout and both intakes follow the setting. A fee that is not offered
+      any more, or was shown at another rate, is refused before a gift exists.
+- [x] 6.4 The reserved fund is called "Processing Fee Fund".
+- [x] 6.5 Checkout confirms only the amount on the pay button, and puts an
+      earlier payment that may have been paid first.
+- [x] 6.6 While donors don't pay the fee, the fee of a running monthly gift can
+      only stay or go down.
+- [ ] 6.7 Stays in #705: `mandatory`, a setting for ACH, taking the fee off a
+      running monthly gift, and the capability `finance:configure_fee_cover` that
+      the ticket names and Core doesn't have.

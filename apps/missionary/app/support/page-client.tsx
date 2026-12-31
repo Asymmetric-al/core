@@ -20,6 +20,7 @@ import {
 import { Skeleton } from "@asym/ui/components/shadcn/skeleton";
 import { useId, useLayoutEffect } from "react";
 
+import { RecordedSupport } from "./recorded-support";
 import { ReadProblem } from "../resources/resource-states";
 
 import { useOwnSupport } from "@/components/own-support-data";
@@ -81,8 +82,35 @@ function NotFound() {
   );
 }
 
-function Account({ account }: { account: OwnSupportAccount }) {
+function Account({
+  account,
+  observedAt,
+}: {
+  account: OwnSupportAccount;
+  observedAt: string;
+}) {
   const titleId = useId();
+
+  if (account.status !== "not_started") {
+    return (
+      <Item variant="outline" aria-labelledby={titleId}>
+        <ItemContent className="min-w-0">
+          <h2 dir="auto" id={titleId} className="text-base font-semibold">
+            <bdi>{account.legalEntityName}</bdi> ·{" "}
+            {account.currency.toUpperCase()}
+          </h2>
+          {account.status === "published" ? (
+            <RecordedSupport account={account} observedAt={observedAt} />
+          ) : (
+            <p dir="auto">
+              We couldn’t read this account. Check again later or ask your
+              finance team.
+            </p>
+          )}
+        </ItemContent>
+      </Item>
+    );
+  }
 
   return (
     <Item variant="outline" aria-labelledby={titleId}>
@@ -104,12 +132,18 @@ function Accounts({ accounts, observedAt }: OwnSupportAccounts) {
     <div className="flex max-w-2xl flex-col gap-4 wrap-anywhere">
       <ItemGroup aria-label="Support accounts" className="gap-3">
         {accounts.map((account) => (
-          <Account key={account.fieldAccountId} account={account} />
+          <Account
+            key={account.fieldAccountId}
+            account={account}
+            observedAt={observedAt}
+          />
         ))}
       </ItemGroup>
-      <p className="text-sm text-muted-foreground">
-        There’s nothing for you to do. Gifts go on as before.
-      </p>
+      {accounts.every((account) => account.status === "not_started") ? (
+        <p className="text-sm text-muted-foreground">
+          There’s nothing for you to do. Gifts go on as before.
+        </p>
+      ) : null}
       <p role="status" className="text-sm text-muted-foreground">
         Checked{" "}
         <time dateTime={observedAt}>
@@ -131,19 +165,21 @@ export default function SupportPage() {
   }
 
   return (
-    <div className="mx-auto flex max-w-6xl flex-col gap-6 pb-20">
+    <div className="mx-auto flex max-w-6xl flex-col gap-6 pb-20 rtl:text-right">
       {own.data ? (
-        <PageHeader
-          title={TITLE}
-          description="Your organization’s own record of the support it sets aside for your ministry. It isn’t a bank account."
-        />
+        <div dir="auto">
+          <PageHeader
+            title={TITLE}
+            description="Your organization’s own record of the support it sets aside for your ministry. It isn’t a bank account."
+          />
+        </div>
       ) : null}
       <ReadProblem load={own} />
       {own.data ? (
         <>
           <TabTitle />
           {own.data.state === "multiple" ? (
-            <p role="status" className="max-w-prose">
+            <p dir="auto" role="status" className="max-w-prose">
               This page can’t show your support accounts separately yet. Contact
               the finance team at your organization for details.
             </p>

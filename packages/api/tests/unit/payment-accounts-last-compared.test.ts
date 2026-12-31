@@ -78,6 +78,13 @@ const shown = z.object({
   ),
 });
 
+const cardFeeRow = {
+  tenant_id: tenantId,
+  choice: "optional_opt_out",
+  rate_bps: 290,
+  revision: 0,
+};
+
 type Rows = readonly { tenant_id: string }[];
 
 function read(
@@ -86,6 +93,7 @@ function read(
     accounts?: Rows | Response;
     accountsAt?: (url: URL) => Response;
     entities?: Rows;
+    cardFee?: Response;
   },
   organization = tenantId,
 ) {
@@ -111,6 +119,17 @@ function read(
 
         case "/rest/v1/rpc/list_payment_legal_entities": {
           return own(stored.entities ?? [entity(ENTITY)]);
+        }
+
+        case "/rest/v1/rpc/read_card_fee_setting": {
+          z.strictObject({ p_tenant_id: z.literal(organization) }).parse(
+            await request.json(),
+          );
+
+          return (
+            stored.cardFee ??
+            Response.json({ ...cardFeeRow, tenant_id: organization })
+          );
         }
 
         case "/rest/v1/payment_account_bindings": {
@@ -387,4 +406,52 @@ test("AL-2671 FR-117 8: a comparison time that cannot be read fails the page as 
   await expect(response.json()).resolves.toMatchObject({
     error: "You do not have permission to manage payment accounts.",
   });
+});
+
+test("AL-705: the page's one answer holds the organization's choice about the card processing fee, read with the caller's own session", async () => {
+  const { answer } = read({
+    bindings: [],
+    cardFee: Response.json({
+      ...cardFeeRow,
+      choice: "off",
+      rate_bps: 220,
+      revision: 4,
+    }),
+  });
+
+  const response = await answer;
+  expect(response.status).toBe(200);
+  await expect(response.json()).resolves.toMatchObject({
+    cardFee: { choice: "off", rateBps: 220, revision: 4 },
+  });
+});
+
+test.each([
+  ["another organization's row", { ...cardFeeRow, tenant_id: OTHER_TENANT }],
+  ["a choice nobody knows", { ...cardFeeRow, choice: "mandatory" }],
+  ["a rate outside the limits", { ...cardFeeRow, rate_bps: 501 }],
+  ["nothing", null],
+])(
+  "AL-705: the page gets no answer when the choice about the card processing fee is %s",
+  async (_, row) => {
+    const { answer } = read({ bindings: [], cardFee: Response.json(row) });
+    const response = await answer;
+    expect(response.status).toBe(500);
+    await expect(response.json()).resolves.toMatchObject({
+      error: "Failed to load payment accounts.",
+    });
+  },
+);
+
+test("AL-705: a refused read of the choice about the card processing fee refuses the page", async () => {
+  const { answer } = read({
+    bindings: [],
+    cardFee: Response.json(
+      { code: "42501", message: "permission denied" },
+      { status: 403 },
+    ),
+  });
+
+  const response = await answer;
+  expect(response.status).toBe(403);
 });

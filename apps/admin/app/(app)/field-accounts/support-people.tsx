@@ -32,6 +32,7 @@ import {
   NO_ACCESS,
   associationsOf,
 } from "./support-person-words";
+import { PersonUpdates } from "./support-updates/person-updates";
 import type { ObservedPerson } from "./support-person-words";
 
 import type { SupportPerson } from "@asym/api/field-accounts/answer";
@@ -479,6 +480,12 @@ export function SupportPeople({
                   onOpen={openForm}
                 />
               ) : null}
+              <PersonUpdates
+                supportAssignmentId={supportAssignmentId}
+                person={person}
+                canManage={canManage}
+                disabled={form !== null || query.isRefetchError}
+              />
             </PersonItem>
           ))}
         </ItemGroup>

@@ -20,6 +20,7 @@ import {
   supportAssignment,
   withdrawing,
 } from "../issue-1133/people-harness";
+import { publish } from "../issue-1153/support-publication-harness";
 import { caller as signedUp } from "../issue-2681/eve-human-commands-harness";
 import { readRow, readText } from "../issue-2681/postgres-result";
 import {
@@ -602,6 +603,8 @@ describe.skipIf(!ADMIN_URL)(
           adding(org.x, who.worker),
         );
 
+        await publish(db, org.finance, org.entity, "activity_only");
+
         const seen = async () => {
           await role(db, null);
 
@@ -624,6 +627,7 @@ describe.skipIf(!ADMIN_URL)(
 
         const off = await seen();
         expect(off).toContain("field_accounts.view_own");
+        expect(off).toContain("not_started");
         expect(off).not.toMatch(/expens/iu);
         await save(db, org.finance, turningOn(org, await dayIn(db, ZONE)));
         await expect(seen()).resolves.toBe(off);

@@ -171,6 +171,7 @@ export const LEFT_OUT = {
     posted_gifts_tenant_id_id_key: IDENTIFIER,
     import_person_touch_donor_id: BOOKKEEPING,
     posted_gifts_donor_giving: BOOKKEEPING,
+    posted_gifts_field_account: BOOKKEEPING,
     posted_gifts_record_dating_fact:
       "without it a gift has no date basis, and waits",
   },
@@ -186,6 +187,7 @@ export const LEFT_OUT = {
     posted_gift_lines_tenant_id_id_key: IDENTIFIER,
     import_person_touch_missionary_id: BOOKKEEPING,
     posted_gift_lines_donor_giving: BOOKKEEPING,
+    posted_gift_lines_field_account: BOOKKEEPING,
     posted_gift_lines_name: TERMS_WAIT,
     posted_gift_lines_shown_terms: TERMS_WAIT,
     posted_gift_lines_signup_terms: TERMS_WAIT,
@@ -203,6 +205,7 @@ export const LEFT_OUT = {
     posted_gift_entries_tenant_id_fkey: ORGANIZATION,
     posted_gift_entries_pkey: IDENTIFIER,
     posted_gift_entries_donor_giving: BOOKKEEPING,
+    posted_gift_entries_field_account: BOOKKEEPING,
     return_refused_messages_correction:
       "without it a refused refund or dispute message waits for a person, and the entry stays as it is",
   },
@@ -227,6 +230,7 @@ export const LEFT_OUT = {
     posted_gift_successors_tenant_id_posted_gift_id_id_key: IDENTIFIER,
     posted_gift_successors_tenant_id_posted_gift_id_revision_key: CORRECTED,
     posted_gift_successors_donor_giving: BOOKKEEPING,
+    posted_gift_successors_field_account: BOOKKEEPING,
     posted_gift_successors_purpose: TERMS_WAIT,
   },
   contribution_dating_facts: {

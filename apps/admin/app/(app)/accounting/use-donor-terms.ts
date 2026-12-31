@@ -1,9 +1,14 @@
+import { TERMS_CHANGED } from "@asym/api/admin/accounting/terms-answer";
 import type { DonorTermsAnswer } from "@asym/api/admin/accounting/terms-answer";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useRef } from "react";
 
 import { ACCOUNTING_QUERY_KEY } from "./accounting-api";
-import { TERMS_QUERY_KEY, decideDonorTerms } from "./donor-terms-api";
+import {
+  TERMS_QUERY_KEY,
+  decideDonorTerms,
+  isDecidedByOthers,
+} from "./donor-terms-api";
 import type { DecideTerms } from "./donor-terms-api";
 import { fateOf } from "./donor-terms-words";
 
@@ -16,12 +21,22 @@ export function useDecideTerms(onSaved: () => void) {
   const reload = () =>
     queryClient.invalidateQueries({ queryKey: ACCOUNTING_QUERY_KEY });
 
-  const isStored = (command: DecideTerms) => {
+  const fateNow = (command: DecideTerms) => {
     const latest = queryClient.getQueryData<DonorTermsAnswer>(TERMS_QUERY_KEY);
 
-    return (
-      latest?.state === "found" && fateOf(command, latest.terms) === "stored"
-    );
+    return latest?.state === "found"
+      ? fateOf(command, latest.terms)
+      : "unknown";
+  };
+
+  const askWhoseItIs = async (command: DecideTerms, lost: Error) => {
+    try {
+      await decideDonorTerms(command, attempt.current.id);
+    } catch (error) {
+      throw error instanceof Error && isDecidedByOthers(error)
+        ? new Error(TERMS_CHANGED, { cause: error })
+        : lost;
+    }
   };
 
   return useMutation({
@@ -35,19 +50,22 @@ export function useDecideTerms(onSaved: () => void) {
       try {
         await decideDonorTerms(command, attempt.current.id);
       } catch (error) {
-        const lost = isUnknownOutcome(error);
-
-        if (!lost) {
+        if (!isUnknownOutcome(error)) {
           attempt.current = { id: "", content: "" };
+          await reload();
+          throw error;
         }
 
         await reload();
+        const fate = fateNow(command);
 
-        if (lost && isStored(command)) {
-          return;
+        if (fate === "matching") {
+          await askWhoseItIs(command, error);
+        } else if (fate !== "stored") {
+          throw error;
         }
 
-        throw error;
+        return;
       }
 
       await reload();

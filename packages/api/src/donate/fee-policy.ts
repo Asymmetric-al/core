@@ -1,19 +1,27 @@
-/**
- * Gift processing-fee policy for Guest Giving.
- *
- * Quotes the estimated Stripe processing cost in integer cents so checkout UI
- * and Gift intake share one Core module. Checkout stays a thin adapter: it
- * never owns rates, rounding, or gross-up.
- *
- * These figures are estimates of Stripe's published US rates, not the fee
- * Stripe eventually settles. Card and wallet use 2.9% + 30¢ (card-not-present).
- * ACH uses 0.8% capped at $5. International card rates are not estimated here.
- *
- * Tenant processor-cost attribution (ADR-0060) is a different concern. This
- * module is the donor cover-fees opt-in that grosses up the charged Gift.
- */
-
 export type GiftPaymentMethod = "card" | "ach" | "wallet";
+
+export const PROCESSING_FEE_NAME = "Processing fee";
+
+export const CARD_PROCESSING_FEE_NAME = "Card processing fee";
+
+export const CARD_FEE_CHOICES = [
+  "off",
+  "optional_opt_in",
+  "optional_opt_out",
+] as const;
+
+export type CardFeeChoice = (typeof CARD_FEE_CHOICES)[number];
+
+export type CardFee = { choice: CardFeeChoice; rateBps: number };
+
+export const CARD_RATE_BOUNDS_BPS = Object.freeze({ min: 1, max: 500 });
+
+const DEFAULT_CARD_RATE_BPS = 290;
+
+export const DEFAULT_CARD_FEE: Readonly<CardFee> = Object.freeze({
+  choice: "optional_opt_out",
+  rateBps: DEFAULT_CARD_RATE_BPS,
+});
 
 export const USD_GIFT_BOUNDS_CENTS = Object.freeze({
   min: 50,
@@ -47,7 +55,7 @@ export type GiftProcessingFeeStripeMetadata = {
 
 type PercentPlusFixedSchedule = {
   kind: "percent_plus_fixed";
-  percent: number;
+  rateBps: number;
   fixedCents: number;
 };
 
@@ -59,11 +67,9 @@ type PercentCappedSchedule = {
 
 type FeeSchedule = PercentPlusFixedSchedule | PercentCappedSchedule;
 
-const CARD_WALLET_SCHEDULE: PercentPlusFixedSchedule = {
-  kind: "percent_plus_fixed",
-  percent: 0.029,
-  fixedCents: 30,
-};
+const WHOLE_BPS = 10_000;
+
+const CARD_WALLET_FIXED_CENTS = 30;
 
 const ACH_SCHEDULE: PercentCappedSchedule = {
   kind: "percent_capped",
@@ -71,13 +77,32 @@ const ACH_SCHEDULE: PercentCappedSchedule = {
   capCents: 500,
 };
 
+function cardSchedule(rateBps: number): PercentPlusFixedSchedule {
+  if (
+    !Number.isInteger(rateBps) ||
+    rateBps < CARD_RATE_BOUNDS_BPS.min ||
+    rateBps > CARD_RATE_BOUNDS_BPS.max
+  ) {
+    throw new GiftProcessingFeePolicyError(
+      "The card rate must be 1 to 500 whole basis points.",
+    );
+  }
+
+  return {
+    kind: "percent_plus_fixed",
+    rateBps,
+    fixedCents: CARD_WALLET_FIXED_CENTS,
+  };
+}
+
 function scheduleForPaymentMethod(
   paymentMethod: GiftPaymentMethod,
+  cardRateBps: number,
 ): FeeSchedule {
   switch (paymentMethod) {
     case "card":
     case "wallet": {
-      return CARD_WALLET_SCHEDULE;
+      return cardSchedule(cardRateBps);
     }
 
     case "ach": {
@@ -107,11 +132,24 @@ function assertSafeIntegerCents(value: number, message: string): void {
   }
 }
 
+function roundedCents(
+  cents: number,
+  numeratorBps: number,
+  denominatorBps: number,
+): number {
+  const divisor = BigInt(denominatorBps) * 2n;
+  const doubled = BigInt(cents) * BigInt(numeratorBps) * 2n;
+
+  return Number((doubled + BigInt(denominatorBps)) / divisor);
+}
+
 function grossUpChargedCents(giftCents: number, schedule: FeeSchedule): number {
   switch (schedule.kind) {
     case "percent_plus_fixed": {
-      return Math.round(
-        (giftCents + schedule.fixedCents) / (1 - schedule.percent),
+      return roundedCents(
+        giftCents + schedule.fixedCents,
+        WHOLE_BPS,
+        WHOLE_BPS - schedule.rateBps,
       );
     }
 
@@ -141,7 +179,10 @@ function estimateStripeFeeCents(
 ): number {
   switch (schedule.kind) {
     case "percent_plus_fixed": {
-      return Math.round(chargedCents * schedule.percent) + schedule.fixedCents;
+      return (
+        roundedCents(chargedCents, schedule.rateBps, WHOLE_BPS) +
+        schedule.fixedCents
+      );
     }
 
     case "percent_capped": {
@@ -164,9 +205,14 @@ export function quoteGiftProcessingFee(input: {
   giftAmountCents: number;
   coverFees: boolean;
   paymentMethod: GiftPaymentMethod;
+  cardRateBps?: number;
 }): GiftProcessingFeeQuote {
   assertPositiveIntegerCents(input.giftAmountCents);
-  const schedule = scheduleForPaymentMethod(input.paymentMethod);
+
+  const schedule = scheduleForPaymentMethod(
+    input.paymentMethod,
+    input.cardRateBps ?? DEFAULT_CARD_RATE_BPS,
+  );
 
   const coveredChargedCents = grossUpChargedCents(
     input.giftAmountCents,
