@@ -98,7 +98,7 @@ records for its packages.
 | **28** | `missionary-workspace-depth` | [Missionary Workspace Depth & Support-Raising CRM](#phase-28) | 9, 13, 16, 6, 3, 27 | Exact source gates; optional consumers never back-gate foundations | Existing source-owned surfaces | formal Phase 28 specification; source qualification and implementation pending |
 | **29** | `files-documents` | [File Manager & Document Management](#phase-29) | 3, 9 | Exact source gates; optional consumers never back-gate foundations | Existing source-owned surfaces | PRD exists ([full specification](phase-29-files-documents.md), AL-2429; Q01–Q67 fully ratified; implementation and source/native/provider/user qualification pending) |
 | **30** | `imports-migration` | [Imports & Migration Tools](#phase-30) | 9, 13, 11, 29, 4, 3 | Exact source gates; optional consumers never back-gate foundations | Existing source-owned surfaces | `PRD exists` ([specification](phase-30-imports-migration.md), [#2543](https://github.com/Asymmetric-al/core/issues/2543); Q1–Q21 founder-ratified; implementation issues published; implementation, source qualification and activation pending) |
-| **31** | `platform-api` | [Platform API, Webhooks & Connector Framework](#phase-31) | 1, 3, 4, 6 | Exact source gates; optional consumers never back-gate foundations | Existing source-owned surfaces | roadmap scope adopted; phase grooming/qualification required |
+| **31** | `platform-api` | [Platform API, Webhooks & Connector Framework](#phase-31) | 1, 3, 4, 6 | Exact source gates; optional consumers never back-gate foundations | Existing source-owned surfaces | `PRD exists` ([specification](phase-31-platform-api.md), [#4227](https://github.com/Asymmetric-al/core/issues/4227); D1–D24 founder-ratified 2026-12-31; [OpenSpec](../../../openspec/changes/add-platform-api/proposal.md); tickets [#4230](https://github.com/Asymmetric-al/core/issues/4230)–[#4324](https://github.com/Asymmetric-al/core/issues/4324) published and dependency-governed; D7 holds ministry-brought programs until a watched ministry job; implementation, source qualification and activation pending) |
 | **32** | `newsletter-sync` | [Mailchimp / Newsletter Sync with Suppression Handling](#phase-32) | 6, 3, 4, 9, 17 (native org campaigns); 28, 31 (optional Mailchimp external sync) | Exact source gates; optional consumers never back-gate foundations | Mission Control Communications / Integrations | roadmap scope adopted (decoupled 2026-11-30, ADR-0245); phase grooming/qualification required |
 | **33** | `reporting-bi` | [Reporting & BI / Report Studio](#phase-33) | 9, 13, 7, 6, 3 | Exact source gates; optional consumers never back-gate foundations | Existing source-owned surfaces | roadmap scope adopted; phase grooming/qualification required |
 | **34** | `workflow-engine` | [Configurable Automation & Workflow Engine](#phase-34) | 9, 11, 12, 29, 17, 6 | Exact source gates; optional consumers never back-gate foundations | Workflow Studio | specification adopted; independent CORE qualification pending |
@@ -322,6 +322,15 @@ messages (17), Support Hub (26), workflow notifications (34), newsletter
 sync (32), and the CRM Comms tab (Phase 9 socket) all write and read this
 one spine. A send that skips it is a defect by definition.
 
+**Phase 31 cross-phase stories (recorded 2026-12-31, [#4230](https://github.com/Asymmetric-al/core/issues/4230)).**
+Phase 6 shares ownership of Phase 31 email stories `426`–`433`, `435`–`449`,
+`451`, `452`, `458`, `464`–`466`, `470`, and `473`–`475` with Phase 32
+(Mailchimp / Newsletter Sync with Suppression Handling), Phase 17 (System
+Messages & Template Management), Phase 12 (Full Role & Permission
+Configuration), Phase 34 (Configurable Automation & Workflow Engine), and
+Phase 35 (Spark-Style Contribution Triggers). See
+[Phase 31 story ownership and join points](./phase-31-platform-api/story-ownership-and-joins.md).
+
 ---
 
 <a id="phase-07"></a>
@@ -406,6 +415,17 @@ staff-assignment edges; Phase 22 links public pages to its parties; Phases
 14/16/33 read its graph for credit, commitments, and reporting. Its reserved
 sockets are the contract: Comms (6), Custom Fields (11), Files (29),
 Workflows (34), Events (37), External IDs (30/31), Donor Development (27).
+
+**Phase 31 cross-phase stories and outside-record links (recorded 2026-12-31, [#4230](https://github.com/Asymmetric-al/core/issues/4230)).**
+Phase 9 shares ownership of Phase 31 briefs, promises, and letters stories
+`264`, `307`, `319`, and `320` (with Phase 27 and Phase 40) and automation
+stories `373`, `374`, `376`–`383`, `385`, `388`–`390`, `393`–`396`, `401`,
+`411`, `413`, `414`, `416`, and `418`–`421` (with Phase 34, Phase 35, and
+Phase 16). External IDs and links to outside records across Phases 4, 9, 30,
+and 31 follow the unified shape in the
+[Phase 1 ownership matrix](./phase-01-source-of-truth-ownership-matrix.md)
+(pending founder confirmation in `#4230`). See
+[Phase 31 story ownership and join points](./phase-31-platform-api/story-ownership-and-joins.md).
 
 ---
 
@@ -659,6 +679,14 @@ vs finance vs mobilization ship as seeded default groups; SSO timing;
 whether record-level named-person grants (Phase 10/38's mechanism) get admin
 UI here or stay API-managed until Phase 38.
 
+**Phase 31 cross-phase stories (recorded 2026-12-31, [#4230](https://github.com/Asymmetric-al/core/issues/4230)).**
+Phase 12 shares ownership of Phase 31 email stories `426`–`433`, `435`–`449`,
+`451`, `452`, `458`, `464`–`466`, `470`, and `473`–`475` with Phase 32,
+Phase 17, Phase 6, Phase 34, and Phase 35. Note that outside-AI visibility in
+Phase 31 (`#4256`, `#4287`) is a subtract-only ceiling beside Phase 12's
+additive rights. See
+[Phase 31 story ownership and join points](./phase-31-platform-api/story-ownership-and-joins.md).
+
 ---
 
 <a id="phase-13"></a>
@@ -783,6 +811,11 @@ through a proof-gated lane; Phase 24 still owns activation of additional donor
 presentment currencies. Church bulk remittances and the public presentation of
 restricted workers (Phase 10) remain owned by their respective source and
 publication phases.
+
+**Phase 31 cross-phase stories (recorded 2026-12-31, [#4230](https://github.com/Asymmetric-al/core/issues/4230)).**
+Phase 13 shares ownership of Phase 31 story `117` (corrections of gifts and
+their receipts) with Phase 18 (Receipt & PDF Template System). See
+[Phase 31 story ownership and join points](./phase-31-platform-api/story-ownership-and-joins.md).
 
 ---
 
@@ -1012,6 +1045,12 @@ reminder governance. There are no open product choices left in this roadmap
 section; implementation details are pinned in the Phase 16 PRD, ADRs, dated
 congruence package, research evidence, and OpenSpec delta.
 
+**Phase 31 cross-phase stories (recorded 2026-12-31, [#4230](https://github.com/Asymmetric-al/core/issues/4230)).**
+Phase 16 shares ownership of Phase 31 automation stories `373`, `374`,
+`376`–`383`, `385`, `388`–`390`, `393`–`396`, `401`, `411`, `413`, `414`,
+`416`, and `418`–`421` with Phase 34, Phase 35, and Phase 9. See
+[Phase 31 story ownership and join points](./phase-31-platform-api/story-ownership-and-joins.md).
+
 ---
 
 <a id="phase-17"></a>
@@ -1105,6 +1144,14 @@ closed, not deferred. The phase is a groomed PRD only—neither built nor
 dispatched. Epic #873 and children #874–#905 are published and blocked; no
 `ready-for-agent` label or implementation authorization is implied.
 
+**Phase 31 cross-phase stories (recorded 2026-12-31, [#4230](https://github.com/Asymmetric-al/core/issues/4230)).**
+Phase 17 shares ownership of Phase 31 Support Hub story `340` (with Phase 40
+and Phase 26) and email stories `426`–`433`, `435`–`449`, `451`, `452`, `458`,
+`464`–`466`, `470`, and `473`–`475` (with Phase 32, Phase 12, Phase 6,
+Phase 34, and Phase 35; `#4260` supplies the system-message entries for
+assistants and connections for story `451`). See
+[Phase 31 story ownership and join points](./phase-31-platform-api/story-ownership-and-joins.md).
+
 ---
 
 <a id="phase-18"></a>
@@ -1164,6 +1211,12 @@ replace or migrate the live WP8b receipt records. Preserve them until then. Epic
 and children #908–#961 are published: #908–#910 are closed and #911–#961 are
 open and not dispatched. That ticket posture claims no implementation and authorizes no
 further dispatch.
+
+**Phase 31 cross-phase stories (recorded 2026-12-31, [#4230](https://github.com/Asymmetric-al/core/issues/4230)).**
+Phase 18 shares ownership of Phase 31 story `117` (corrections of gifts and
+their receipts) with Phase 13 (Campaign, Designation, Contribution Ledger &
+Giving Cart). See
+[Phase 31 story ownership and join points](./phase-31-platform-api/story-ownership-and-joins.md).
 
 ---
 
@@ -2620,6 +2673,15 @@ implementation graph is epic
 P21-101. Tickets are published and governed by their native blockers; Phase 21
 runtime and production authorization are not claimed.
 
+**Phase 31 cross-phase stories (recorded 2026-12-31, [#4230](https://github.com/Asymmetric-al/core/issues/4230)).**
+Phase 21 shares ownership of Phase 31 books and expense-claim stories
+`142`–`144`, `178`, and `279` with Phase 49 (Native Fund Accounting; `#4232`
+supplies the shared action list for `142` and `178`, and `#4276`/`#4278`/`#4280`
+supply the AI request service for `279`), and story `646` (files and links to
+files) with Phase 29 (File Manager & Document Management) and Phase 34
+(Configurable Automation & Workflow Engine). See
+[Phase 31 story ownership and join points](./phase-31-platform-api/story-ownership-and-joins.md).
+
 ---
 
 <a id="phase-22"></a>
@@ -3095,6 +3157,12 @@ and
 [ADR-0144](../../adr/0144-site-family-presentation-with-independent-locale-releases.md).
 Implementation, migration, and production activation remain separate work
 governed by the published issue graph and each ticket's live blockers.
+
+**Phase 31 cross-phase stories (recorded 2026-12-31, [#4230](https://github.com/Asymmetric-al/core/issues/4230)).**
+Phase 22 shares ownership of Phase 31 writing-help stories `146`, `269`, `280`,
+`339`, and `434` (on missionaries' pages and newsletters) with Phase 28
+(Missionary Workspace Depth & Support-Raising CRM). See
+[Phase 31 story ownership and join points](./phase-31-platform-api/story-ownership-and-joins.md).
 
 ---
 
@@ -4023,6 +4091,12 @@ owner gates. The
 [evidence register](./phase-25-donor-dashboard-depth/evidence.md)
 retain the decision and research context without certifying runtime behavior.
 
+**Phase 31 cross-phase stories (recorded 2026-12-31, [#4230](https://github.com/Asymmetric-al/core/issues/4230)).**
+Phase 31 leaves room for givers' own assistants and in-app confirmation in
+stories `111` and `145` (not opened yet; shared with Phase 40 and, for
+missionaries' assistants `110` and `145`, Phase 28). See
+[Phase 31 story ownership and join points](./phase-31-platform-api/story-ownership-and-joins.md).
+
 ---
 
 <a id="phase-26"></a>
@@ -4116,6 +4190,12 @@ and migration cases, complete browser and assistive-technology journeys, intende
 user evaluation, and actual provider/capacity qualification. Production inboxes
 and dependent lanes activate only after their recorded evidence gates pass.
 
+**Phase 31 cross-phase stories (recorded 2026-12-31, [#4230](https://github.com/Asymmetric-al/core/issues/4230)).**
+Phase 26 shares ownership of Phase 31 Support Hub story `340` with Phase 40
+(Data Stewardship, Global Search & AI Operator Workbench) and Phase 17 (System
+Messages & Template Management). See
+[Phase 31 story ownership and join points](./phase-31-platform-api/story-ownership-and-joins.md).
+
 ---
 
 <a id="phase-27"></a>
@@ -4198,6 +4278,14 @@ preserve separate source, coverage and producer qualification gates. Settled pol
 does not establish those producers or financial-measure readiness. Publication is
 not runtime qualification or activation.
 
+**Phase 31 cross-phase stories (recorded 2026-12-31, [#4230](https://github.com/Asymmetric-al/core/issues/4230)).**
+Phase 27 shares ownership of Phase 31 briefs, promises, and letters stories
+`264`, `307`, `319`, and `320` with Phase 9 (Full CRM Depth & Relationship
+Graph) and Phase 40 (Data Stewardship, Global Search & AI Operator Workbench;
+`#4296` supplies the chat entry, note-text rules, and AI connection for `264`,
+`319`, and `320`). See
+[Phase 31 story ownership and join points](./phase-31-platform-api/story-ownership-and-joins.md).
+
 #### Existing owner requirements
 
 Read the [complete retained Phase 27 owner obligations](../program-roadmap/owner-constraints.md#phase-27) together with this chapter. These preserve the precise source semantics omitted by roadmap summaries.
@@ -4277,6 +4365,8 @@ Exercise poor-network and repeated-submit behavior through real owner services. 
 #### Specification and delivery qualification
 
 The founder authorized the [complete Phase 28 specification](phase-28-missionary-workspace-depth.md) under `/to-spec` on October 18, 2026 and confirmed the existing testing seams. D1–D50 and the ratified whole-journey amendments settle the product choices. The specification defines restricted preparation, exact voluntary coaching, resource/guide/discovery scope, narrow calendar/personal-email connections and no new contact-update feed. Exact source/provider/Auth/database/migration/accessibility/user proof and measured workload budgets remain delivery requirements; publication does not establish activation.
+
+**Phase 31 cross-phase stories (recorded 2026-12-31, [#4230](https://github.com/Asymmetric-al/core/issues/4230)).** Phase 28 shares ownership of Phase 31 writing-help stories `146`, `269`, `280`, `339`, and `434` (on missionaries' pages and newsletters, with Phase 22); owns missionary calendar and personal-mail stories `510`–`517` and `647` via older tickets `#2123`, `#2124`, and `#2125` (with `#4269`/`#4270`/`#4271` supplying the account, keys, and safe calls for `510`, `512`, and `513`, and Annex B T32 owned by `#2123`); and leaves room for missionaries' own assistants and in-app confirmation in stories `110` and `145` (not opened yet; shared with Phase 40 and, for givers' assistants `111` and `145`, Phase 25). See [Phase 31 story ownership and join points](./phase-31-platform-api/story-ownership-and-joins.md).
 
 #### Existing owner requirements
 
@@ -4372,6 +4462,8 @@ Prove required artifact retention across active, preview, scheduled, recovery an
 #### Open decisions
 
 Q01–Q67 now settle the ordinary request/review and recovery journeys, source-qualified processing and photo/PDF assembly, organization/resource scope, optional partner reference, tenant-owned ordinary policy lifecycle and expressly authorized automatic disposal. Preserve those choices and the inherited exact specialist format/budget profiles. Implementation still qualifies actual provider allocation and scanning adapters, measured finite profiles, real per-purpose policy values and source/build-artifact bindings through the named owner gates in the full specification. These gates do not reopen ratified product choices or supply universal disposal periods, GF approval or a compliance certificate.
+
+**Phase 31 cross-phase stories (recorded 2026-12-31, [#4230](https://github.com/Asymmetric-al/core/issues/4230)).** Phase 29 shares ownership of Phase 31 story `290` (files that AI may read one day, with Phase 40) and story `646` (files and links to files, with Phase 21 and Phase 34). See [Phase 31 story ownership and join points](./phase-31-platform-api/story-ownership-and-joins.md).
 
 #### Existing owner requirements
 
@@ -4485,6 +4577,15 @@ selected: qualify those exact contracts without reopening them as general
 import-policy choices. Other target profiles retain their own unresolved
 decisions and qualification gates.
 
+**Phase 31 cross-phase stories, missing-row promise, and outside-record links (recorded 2026-12-31, [#4230](https://github.com/Asymmetric-al/core/issues/4230)).**
+Phase 30 owns Phase 31 import stories `301` and `457`. In addition, the Phase 30
+importer reports a row that is missing from a newer file and deletes nothing.
+Links to outside records across Phases 4, 9, 30, and 31 follow the unified shape
+in the [Phase 1 ownership matrix](./phase-01-source-of-truth-ownership-matrix.md)
+(written solely through `recordExternalRecordLink`, pending founder confirmation
+in `#4230`). See
+[Phase 31 story ownership and join points](./phase-31-platform-api/story-ownership-and-joins.md).
+
 #### Existing owner requirements
 
 Read the [complete retained Phase 30 owner obligations](../program-roadmap/owner-constraints.md#phase-30) together with this chapter. These preserve the precise source semantics omitted by roadmap summaries.
@@ -4495,11 +4596,13 @@ Read the [complete retained Phase 30 owner obligations](../program-roadmap/owner
 
 ### Phase 31 — Platform API, Webhooks & Connector Framework (`platform-api`)
 
+**Formal specification (2026-12-31):** [Phase 31 specification](phase-31-platform-api.md) (12 parts and 4 annexes, parent [#4227](https://github.com/Asymmetric-al/core/issues/4227), D1–D24 founder-ratified), [story ownership and join points](phase-31-platform-api/story-ownership-and-joins.md) (658 stories: 529 in tickets [#4230](https://github.com/Asymmetric-al/core/issues/4230)–[#4324](https://github.com/Asymmetric-al/core/issues/4324) and 129 in other phases or older tickets), and OpenSpec change [`add-platform-api`](../../../openspec/changes/add-platform-api/proposal.md). Publication does not claim runtime implementation or production activation.
+
 <a id="phase-31-what-this-phase-is"></a>
 
 #### What this phase is
 
-The governed way external systems **and AI agents as first-class users** connect to Asym (`ADR-0240`, amended 2026-11-30). Deliver one shared canonical typed command and projection registry powering: (1) a documented versioned REST/OpenAPI API and reliable signed webhooks, (2) Core's **Remote Multi-Tenant MCP Server** (`Streamable HTTP` + `OAuth 2.1 + PKCE + RFC 9728 / 8707 / CIMD` + `ToolAnnotations` + `outputSchema`/`structuredContent` + progressive tool discovery + MCP Elicitation + durable MCP Tasks), (3) Core's **Agent-Native CLI (`asym`)** with official `SKILL.md` / `llms.txt` onboarding (`--json`, `--fields`, `--dry-run`, mandatory idempotency keys, reserved exit codes, OAuth device/PKCE login), and (4) a reusable connection framework — so external subscription-backed agents (Claude, ChatGPT/Codex, T3 Code, Cursor, Gemini, future autonomous agents), newsletter sync, and legacy feeds all share the exact same non-bypassable command, security, and audit boundaries.
+The governed way external systems **and AI agents as first-class users** connect to Asym (`ADR-0240`, amended 2026-11-30; formally specified 2026-12-31 in [Phase 31 specification](phase-31-platform-api.md)). Deliver one shared canonical typed command and projection registry powering: (1) a documented versioned REST/OpenAPI API and reliable signed webhooks (**held by D7** until a real ministry names a recent job that somebody watched; the contract is written now, while links and connections Asym runs itself do not wait), (2) Core's **Remote Multi-Tenant MCP Server** (`Streamable HTTP` + `OAuth 2.1 + PKCE + RFC 9728 / 8707 / CIMD` + `ToolAnnotations` + `outputSchema`/`structuredContent` + progressive tool discovery + MCP Elicitation + durable MCP Tasks), (3) Core's **Agent-Native CLI (`asym`)** with official `SKILL.md` / `llms.txt` onboarding (`--json`, `--fields`, `--dry-run`, mandatory idempotency keys, reserved exit codes, OAuth device/PKCE login), and (4) a reusable connection framework — so external subscription-backed agents (Claude, ChatGPT/Codex, T3 Code, Cursor, Gemini, future autonomous agents), newsletter sync, and legacy feeds all share the exact same non-bypassable command, security, and audit boundaries.
 
 **Primary surface:** Mission Control Integrations & Agent Access, developer/agent documentation (`OpenAPI`, `llms.txt`, `SKILL.md`), Remote MCP Server, `asym` CLI, and server integration services. **Stable slug:** `platform-api`.
 
@@ -4513,7 +4616,7 @@ The governed way external systems **and AI agents as first-class users** connect
 
 #### What it covers
 
-**Versioned public API.** Provide source-owned resource operations, OpenAPI definitions, generated developer documentation, pagination/error conventions and a published compatibility/deprecation policy. Retain date-pinned tenant/token versions and explicit request-version selection as the proposed design to qualify; transformation behavior must not change business meaning or authorization.
+**Versioned public API (D7 gate, amended 2026-12-31 for `AL-4227` / `#4230`).** Provide source-owned resource operations, OpenAPI definitions, generated developer documentation, pagination/error conventions and a published compatibility/deprecation policy. Retain date-pinned tenant/token versions and explicit request-version selection as the proposed design to qualify; transformation behavior must not change business meaning or authorization. **Gate (D7):** nothing built solely for a ministry's own programs (`/api/v1`, ministry-program credentials, personal keys, and outbound program notices) is built until a real ministry names a recent job that somebody watched. The contract is written now ([Part 11](phase-31-platform-api/part-11-programs-a-ministry-brings.md)). Links and connections that Asym runs itself (staff assistants, ministry AI, newsletter connection, missionary calendars/mail, and the Missionary Support Feed) do not wait for D7.
 
 **Remote Multi-Tenant MCP Server & Agent-Native CLI (`asym`).** Expose the same canonical typed command and projection registry to AI agents as first-class users (`ADR-0240`). Ship a hosted **Remote Multi-Tenant MCP Server** over **Streamable HTTP** with `OAuth 2.1 + PKCE + RFC 9728 / RFC 8707 / CIMD` (plus rate-limited `RFC 7591` DCR and Enterprise-Managed Authorization readiness), incremental step-up authorization, `ToolAnnotations`, `outputSchema`/`structuredContent`, progressive tool discovery (`tools/search`) so agent context windows stay lean, field masks, clamped keyset pagination, MCP Elicitation for confirmation of higher-risk actions, and durable tenant-bound MCP Tasks for long-running jobs. Ship an official **Agent-Native CLI (`asym`)** with non-interactive defaults, `--json`/NDJSON output, `--fields`, mandatory `--dry-run` impact diffs and `--idempotency-key` on mutations, structured `stderr` errors with remediation suggestions, reserved exit codes, OAuth device/PKCE login, and an official `SKILL.md` / `llms.txt` onboarding pack. Together these enable **outside-in** bring-your-own-subscription agent access (zero server-side consumer-OAuth proxying), strict server-side `tenant_id`/`legal_entity_id` derivation from verified tokens (never model-supplied arguments), and dual `subject` + `act` audit attribution.
 
@@ -4521,9 +4624,9 @@ The governed way external systems **and AI agents as first-class users** connect
 
 **Capacity and delivery controls.** Apply tenant- and token-scoped limits, separate read/write budgets, Retry-After and useful failure feedback. Accept essential durable work without silent loss; queue or reject additional work truthfully according to the owning contract. Provider limits do not become a reason to drop accepted source intent.
 
-**Signed webhooks.** Publish a typed, versioned event catalog, endpoint-specific subscriptions, timestamped signature/replay protection, secret rotation and delivery evidence. Include bounded exponential retry, failure alerting, endpoint suspension and authorized redelivery using the original event identity. Preserve source occurrence time separately from delivery attempts.
+**Signed webhooks (D7 gate for ministry programs, amended 2026-12-31 for `AL-4227` / `#4230`).** Publish a typed, versioned event catalog, endpoint-specific subscriptions, timestamped signature/replay protection, secret rotation and delivery evidence. Include bounded exponential retry, failure alerting, endpoint suspension and authorized redelivery using the original event identity. Preserve source occurrence time separately from delivery attempts. Outbound notices to a ministry's own programs wait for D7's observed ministry job and use Asym's own Inngest job runner by default (an external broker such as Svix requires founder approval); Asym's own inbound provider callbacks and Missionary Support Feed hints do not wait for D7.
 
-**Connection registry.** Track installed integrations, provider links, exact scopes, connection state, health, latest successful work, failures and repair. Share external-ID conventions with Phase 30 and the CRM's External IDs surface. Credentials remain server-side under the connection owner; ordinary UI and job payloads store references only.
+**Connection registry (amended 2026-12-31 for `AL-4227` / `#4230`).** Track installed integrations, provider links, exact scopes, connection state, health, latest successful work, failures and repair. Links to outside records across Phases 4, 9, 30, and 31 follow the unified five-part source-namespace contract on generalized `public.crm_record_links` in the [Phase 1 ownership matrix](./phase-01-source-of-truth-ownership-matrix.md) (written solely through `recordExternalRecordLink`, pending founder confirmation in `#4230`). Credentials remain server-side under the `#2123` encrypted connection store; ordinary UI and job payloads store references only, and external managed-OAuth services (such as Nango) require founder approval.
 
 **Source-specific adapters.** Support the required seams for newsletter sync, read-only continuity feeds, accounting handoffs and selected future signing/screening services. Phase 20 retains accounting delivery decisions; provider support is not a generic permission to move money. Start with a concrete design-partner use case, not an abstract marketplace.
 
@@ -4545,7 +4648,7 @@ Phase 34 uses only registered purpose-qualified connector actions, not raw HTTP 
 
 #### Implementation and user experience
 
-Deliver one end-to-end connection and source operation with visible scope, event delivery, failure and revocation. Then add the API/resource catalog and additional provider adapters. Decide build-versus-adopt for OAuth/token lifecycle and webhook delivery consistently with Phase 30's settled in-Asym importer (Q11; updated 2026-11-10); do not accidentally build three unrelated infrastructure products.
+Deliver one end-to-end connection and source operation with visible scope, event delivery, failure and revocation. Then add the API/resource catalog and additional provider adapters. Consistently with Phase 30's settled in-Asym importer (Q11; updated 2026-11-10), the Phase 31 specification (2026-12-31) defaults to Asym's own Inngest runner for outbound delivery and the single `#2123` encrypted store for third-party sign-ins; adopting an external broker or managed-OAuth service (such as Svix or Nango) requires founder approval.
 
 Make connection state understandable: connected does not mean synchronized, delivered or business-complete. A repair should name the owner and affected operation. Preserve accepted requests across downtime and reconcile missed/out-of-order events through bounded source readback. Treat incoming payloads as untrusted and validate signature, schema, event action and scope before scheduling work.
 
@@ -4567,7 +4670,9 @@ Release each connector profile only with its source-specific contract, operating
 
 #### Open decisions
 
-Confirm API versioning details, first resource/consumer, initial write scope, webhook transport and retry budget, managed OAuth use and the exact provider permission profiles. Standard Webhooks, Svix-style delivery and managed-connector tooling are evaluation inputs, not assumed installed services. Keep provider-specific support, licensing and operational limits explicit rather than promising universal integrations.
+**Answered by the Phase 31 specification (2026-12-31, [#4227](https://github.com/Asymmetric-al/core/issues/4227), [#4230](https://github.com/Asymmetric-al/core/issues/4230)):** the first read and who uses it (the monthly giving page, read by approved staff's own AI assistants, D1/D3), the first change by an assistant (saving one new draft of an ordinary web page, D6 — mirrored in [Phase 40 Open decisions](#phase-40-open-decisions)), and no replacement or fallback address for a ministry without its own verified active home domain (D4). Asym uses its own Inngest runner for outbound delivery and the `#2123` encrypted store for third-party sign-ins by default; adopting external services such as Svix or Nango requires founder approval.
+
+**Stays open (held by D7 until a real ministry names a recent job that somebody watched):** the first outside program a ministry brings itself, its ministry, and what it reads and writes (along with final API versioning details, write scope, webhook transport/retry profile, and provider-specific limits for that first program). Deferred proposals requiring a later founder decision live in [#4324](https://github.com/Asymmetric-al/core/issues/4324). Keep provider-specific support, licensing and operational limits explicit rather than promising universal integrations.
 
 #### Existing owner requirements
 
@@ -4688,6 +4793,8 @@ Resolve organization-level versus per-missionary provider accounts, supported au
 
 **Open implementation decisions.** Resolve the first organization audience/purpose catalog, approved campaign author/reviewer roles, exact shared-address deduplication policy, calendar/expiry rules, native and provider-native scope, attribution basis, retention and measured send-volume/cost limits. Resend Broadcasts/Segments/Topics and Mailchimp capabilities are evaluation evidence, not permission to duplicate their contact databases or bypass the Phase 6 spine. The mandatory native organization campaign journey must be completed even if an optional external adapter remains unsupported.
 
+**Phase 31 cross-phase stories and giver-comparison promise (recorded 2026-12-31, [#4230](https://github.com/Asymmetric-al/core/issues/4230)).** Phase 32 shares ownership of Phase 31 email stories `426`–`433`, `435`–`449`, `451`, `452`, `458`, `464`–`466`, `470`, and `473`–`475` with Phase 17, Phase 12, Phase 6, Phase 34, and Phase 35 (`#4300` and `#4302` supply the newsletter-program connection, company conditions, and last check before hand-over for `428`, `429`, `442`, `444`, `458`, and `470`). Before email preference changes open, five givers compare where the question about email stands. See [Phase 31 story ownership and join points](./phase-31-platform-api/story-ownership-and-joins.md).
+
 ---
 
 <a id="phase-33"></a>
@@ -4712,7 +4819,7 @@ A reporting product that gives staff dependable answers without assembling sprea
 
 #### What it covers
 
-**Standard report library.** Include giving by donor, designation, campaign and source; organization/church giving; recognition where applicable; commitment and recurring health; source-qualified inactivity and missed-support attention; missionary support progress; batch/deposit views; and statement-run operations. Enumerate the actual required SiteStacker report outcomes during phase planning rather than treating a competitor report count as acceptance.
+**Standard report library.** **First approved definition (`AL-4227` / `#4230`, 2026-12-31):** the **monthly giving page** is Phase 33's first approved report definition, built early by Phase 31 (Platform API, Webhooks & Connector Framework). That definition fixes what counts: the gift date fixed by the books in the Legal Entity's time zone, money received after refunds, and the amount for the fund without any fee that the giver covered. Remaining standard reports include giving by donor, designation, campaign and source; organization/church giving; recognition where applicable; commitment and recurring health; source-qualified inactivity and missed-support attention; missionary support progress; batch/deposit views; and statement-run operations. Enumerate the actual required SiteStacker report outcomes during phase planning rather than treating a competitor report count as acceptance.
 
 **One semantic layer.** Define metrics, dimensions, joins, time/coverage rules and access once. Dashboards, custom reports, exports, scheduled runs and AI questions use these governed definitions. Preserve Legal Entity, currency, source basis, original versus derived facts and through-date; unknown coverage is not zero and commitments are not received cash.
 
@@ -4797,7 +4904,7 @@ Qualify the admitted dataset and query/cost profile. Make failure and stale-resu
 
 #### Open decisions
 
-Select the first complete report catalog, semantic-layer implementation, materialized versus live projections, workload limits and export formats. Cube-style semantic tooling and an in-house catalog are alternatives to evaluate, not assumed dependencies. Decide which donor/missionary projections are needed and what larger-scale architecture is justified by measured data volumes.
+**First report definition settled (`AL-4227` / `#4230`, 2026-12-31):** the **monthly giving page** is Phase 33's first approved definition and is built early by Phase 31 (Platform API, Webhooks & Connector Framework), fixing the gift date fixed by the books in the Legal Entity's time zone, money received after refunds, and the fund amount without any fee that the giver covered. Select the rest of the first complete report catalog, semantic-layer implementation, materialized versus live projections, workload limits and export formats. Cube-style semantic tooling and an in-house catalog are alternatives to evaluate, not assumed dependencies. Decide which donor/missionary projections are needed and what larger-scale architecture is justified by measured data volumes.
 
 **Open implementation decisions.** Select the initial presets/widget catalog, allowed layout sizes, personal-versus-shared defaults, filter compatibility rules, whether dashboard-specific snapshots are needed, and measured concurrency/refresh budgets. Confirm the actual safe source projections before exposing a module widget. Do not introduce arbitrary embeds, a second report permission model, or universal micro-application creation under the dashboard label.
 
@@ -4923,6 +5030,8 @@ Read the [complete retained Phase 34 owner obligations](../program-roadmap/owner
 
 **Implementation packet:** [complete workflow-studio contract](../workflow-studio/README.md).
 
+**Phase 31 cross-phase stories (recorded 2026-12-31, [#4230](https://github.com/Asymmetric-al/core/issues/4230)).** Phase 34 shares ownership of Phase 31 stories `333` (jobs that start by themselves, with Phase 40), `373`, `374`, `376`–`383`, `385`, `388`–`390`, `393`–`396`, `401`, `411`, `413`, `414`, `416`, and `418`–`421` (automations, with Phase 35, Phase 9, and Phase 16; `#4232`, `#4270`/`#4271`, `#4282`, and `#4312` supply the shared action list, connection health/repair, old-page help, and unmatched-note toggle for `374`, `395`, `383`, and `419`), `426`–`433`, `435`–`449`, `451`, `452`, `458`, `464`–`466`, `470`, and `473`–`475` (email, with Phase 32, Phase 17, Phase 12, Phase 6, and Phase 35), and `646` (files and links to files, with Phase 21 and Phase 29). See [Phase 31 story ownership and join points](./phase-31-platform-api/story-ownership-and-joins.md).
+
 ---
 
 <a id="phase-35"></a>
@@ -4996,6 +5105,8 @@ Use a representative tenant pilot and prospective rollout. Keep source receipts 
 #### Open decisions
 
 Set source-compatible qualifying definitions, available conditions, cohort completeness, thresholds, cooldowns and optional cadence during phase planning and tenant activation. Determine which supplementary recurring communications the source permits. A missing historical projection or provider evidence blocks the affected recipe; it must not be replaced by a guessed query or a green mock.
+
+**Phase 31 cross-phase stories (recorded 2026-12-31, [#4230](https://github.com/Asymmetric-al/core/issues/4230)).** Phase 35 shares ownership of Phase 31 automation stories `373`, `374`, `376`–`383`, `385`, `388`–`390`, `393`–`396`, `401`, `411`, `413`, `414`, `416`, and `418`–`421` (with Phase 34, Phase 9, and Phase 16) and email stories `426`–`433`, `435`–`449`, `451`, `452`, `458`, `464`–`466`, `470`, and `473`–`475` (with Phase 32, Phase 17, Phase 12, Phase 6, and Phase 34). See [Phase 31 story ownership and join points](./phase-31-platform-api/story-ownership-and-joins.md).
 
 #### Existing owner requirements
 
@@ -5391,7 +5502,9 @@ Demonstrate risk-tiered execution through the real domain owner: Tier 1 read/dra
 
 #### Open decisions
 
-Choose the initial Tier 2/Tier 3 action allowlist and default dollar/rate ceilings, first suggestion domains, search infrastructure and scale, official provider/model/data-processing arrangements, evaluation criteria, retention and assistance budgets. Define any additional allowed context explicitly. Audit implementation and autonomy policy must follow `ADR-0240` and actual source requirements; the roadmap does not assert legal certification or waive permanent safety floors.
+**First assistant change settled (`AL-4227` / `#4230`, 2026-12-31):** matching [Phase 31 Open decisions](#phase-31-open-decisions), the first change an assistant may make is settled by Phase 31 D6 (saving one new draft of an ordinary web page, reviewed and published by a person in Asym). Choose the rest of the initial Tier 2/Tier 3 action allowlist and default dollar/rate ceilings, first suggestion domains, search infrastructure and scale, official provider/model/data-processing arrangements, evaluation criteria, retention and assistance budgets. Define any additional allowed context explicitly. Audit implementation and autonomy policy must follow `ADR-0240` and actual source requirements; the roadmap does not assert legal certification or waive permanent safety floors.
+
+**Phase 31 cross-phase stories (recorded 2026-12-31, [#4230](https://github.com/Asymmetric-al/core/issues/4230)).** Phase 40 shares ownership of Phase 31 stories `110`, `111`, and `145` (room reserved for missionaries' and givers' own assistants and in-app confirmation, not opened yet; alongside Phase 28 and Phase 25), `264`, `307`, `319`, and `320` (briefs, promises, and letters, with Phase 27 and Phase 9), `290` (files that AI may read one day, with Phase 29), `333` (jobs that start by themselves, with Phase 34), and `340` (Support Hub, with Phase 26 and Phase 17). See [Phase 31 story ownership and join points](./phase-31-platform-api/story-ownership-and-joins.md).
 
 #### Existing owner requirements
 
@@ -5490,6 +5603,8 @@ Release with source-safe recovery, reviewed manual/provider profiles and explici
 #### Open decisions
 
 Set exact application/program policies, requirement and waiver contracts, evidence equivalence, participant assurance, screening/signing profiles, retention and source-compatible schema/command names. Clarify any real organizational appointment and receiving-handoff rules rather than assuming one universal ministry process. Resolve genuine predecessor incompatibilities explicitly through the accepted owner process without rewriting the already-ticketed phases.
+
+**Phase 31 cross-phase stories (recorded 2026-12-31, [#4230](https://github.com/Asymmetric-al/core/issues/4230)).** Phase 41 owns Phase 31 application stories `265`, `341`–`372`, `384`, and `408` (`#4276`/`#4278`/`#4280` supply the AI request service for `366` and `369`; `#4279` supplies the "AI features" page for `341`, `343`–`345`, `347`, `366`, `367`, `370`, and `408`; `#4295` supplies the "What your AI may read" setting for `342`, `346`, and `370`). See [Phase 31 story ownership and join points](./phase-31-platform-api/story-ownership-and-joins.md).
 
 **Implementation packet:** [complete workflow-studio contract](../workflow-studio/README.md).
 
@@ -6080,6 +6195,8 @@ The **mandatory Pre-Launch Commercial Production Readiness gate** before onboard
 
 Zero donation take-rate; billing state never mutates donor financial truth or cancels donor Stripe subscriptions silently; no dangling custom domain left detached while DNS still points to Vercel; outbound webhooks never resolve to internal/private infrastructure; tenant logical restore never crosses tenant boundaries or resurrects revoked credentials/suppressions.
 
+**Phase 31 cross-phase stories (recorded 2026-12-31, [#4230](https://github.com/Asymmetric-al/core/issues/4230)).** Older operations ticket `#2683` (WP10: operations) owns Phase 31 story `653` (administrator visibility into any support access, `ADR-0174` / `ADR-0228`). See [Phase 31 story ownership and join points](./phase-31-platform-api/story-ownership-and-joins.md).
+
 ---
 
 <a id="phase-46"></a>
@@ -6159,7 +6276,7 @@ The **post-launch international compliance phase** extending Phase 18/19 jurisdi
 #### What it covers
 
 - **UK Gift Aid & Australia DGR tax packs:** Code-owned jurisdiction packs (`ADR-0036`) covering UK Gift Aid declaration capture/revocation, HMRC claim export bundles, and Australian DGR tax-deductible receipt rules.
-- **GDPR Art. 20 Individual DSAR export:** Verified, role-scoped portable machine-readable export of an individual's personal data within a tenant — preserving Phase 3/10 redaction of third-party PII, staff/member-care sealed notes, and audit-integrity invariants.
+- **GDPR Art. 20 Individual DSAR export:** Verified, role-scoped portable machine-readable export of an individual's personal data within a tenant — preserving Phase 3/10 redaction of third-party PII, staff/member-care sealed notes, and audit-integrity invariants. **Phase 31 promise (recorded 2026-12-31, [#4230](https://github.com/Asymmetric-al/core/issues/4230)):** the export about one person includes that person's approvals, assistants, and connections (see [Phase 31 specification](phase-31-platform-api.md) and [story ownership and join points](./phase-31-platform-api/story-ownership-and-joins.md)).
 
 ---
 
@@ -6200,6 +6317,8 @@ Phases 15, 16 and 21 feed it when they ship, with offline gifts and their deposi
 - One authorized approver is the default, as elsewhere in Core's finance work. Two people, or a threshold, is the organization's choice.
 - An entity that receives gifts by cash, check, wire, bank-direct ACH, church remittance or stock cannot close a year in Native books until Phase 15 ships them, and Core says so before the entity starts.
 
+**Phase 31 cross-phase stories (recorded 2026-12-31, [#4230](https://github.com/Asymmetric-al/core/issues/4230)).** Phase 49 shares ownership of Phase 31 books and expense-claim stories `142`–`144`, `178`, and `279` with Phase 21 (Missionary Field Accounts & Support Balances; `#4232` supplies the shared action list for `142` and `178`, and `#4276`/`#4278`/`#4280` supply the AI request service for `279`). See [Phase 31 story ownership and join points](./phase-31-platform-api/story-ownership-and-joins.md).
+
 ---
 
 ## CRM, CMS and database foundation sequencing (2026-11-17)
@@ -6221,10 +6340,13 @@ a phase only under that phase's own rules.
 
 **Sequencing.** The plan's work packages WP0 to WP14 come before further phase
 grooming, in the dependency order of plan section 12, tracked in
-[#2671](https://github.com/Asymmetric-al/core/issues/2671). WP11, the production
-database, waits for the owner's census decision and for WP10, WP12, WP13 and
-WP14. Grooming of a phase that a package touches resumes from the package's
-delivered state.
+[#2671](https://github.com/Asymmetric-al/core/issues/2671). WP10 operations
+([#2683](https://github.com/Asymmetric-al/core/issues/2683)) also owns Phase 31
+story `653` (administrator visibility into any support access, recorded
+2026-12-31 in [#4230](https://github.com/Asymmetric-al/core/issues/4230)). WP11,
+the production database, waits for the owner's census decision and for WP10,
+WP12, WP13 and WP14. Grooming of a phase that a package touches resumes from
+the package's delivered state.
 
 **Packages that deliver part of a phase.**
 

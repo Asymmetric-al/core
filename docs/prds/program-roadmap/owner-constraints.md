@@ -475,10 +475,17 @@ meaning.
 
 ## Phase 31 — platform-api
 
-- **Versioned REST API**: date-pinned versions per tenant/token (the Stripe
-  model — additive changes safe, per-request override header, isolated
-  downgrade transforms), OpenAPI spec + generated docs from day one,
-  published deprecation policy.
+- **Versioned REST API (D7 gate, amended 2026-12-31 for `AL-4227` / `#4230`)**:
+  date-pinned versions per tenant/token (the Stripe model — additive changes
+  safe, per-request override header, isolated downgrade transforms), OpenAPI
+  3.1 spec + generated docs from day one, published deprecation policy.
+  **Gate (D7):** nothing built solely for a ministry's own programs (`/api/v1`,
+  ministry-program credentials, personal keys, and outbound program notices) is
+  built until a real ministry names a recent job that somebody watched. The
+  contract is written now (`docs/prds/sitestacker-parity/phase-31-platform-api.md`,
+  Part 11). Links and connections that Asym runs itself (staff assistants,
+  ministry AI, newsletter connection, missionary calendars/mail, and the
+  Missionary Support Feed) do not wait for D7.
 - **Remote Multi-Tenant MCP Server & Agent-Native CLI (`asym`) (`ADR-0240`,
   amended 2026-11-30)**: expose the same canonical typed command and
   projection registry to AI agents as first-class users alongside REST.
@@ -505,20 +512,27 @@ meaning.
   never raw tables**; Phase 10 classification is enforced in serialization.
 - **Rate limiting**: per-tenant and per-token token buckets, 429 +
   Retry-After + limit headers, separate read/write buckets.
-- **Webhooks to the Standard Webhooks spec**: HMAC-SHA256 signing
+- **Webhooks to the Standard Webhooks spec (D7 gate for ministry programs,
+  amended 2026-12-31 for `AL-4227` / `#4230`)**: HMAC-SHA256 signing
   (id.timestamp.payload), replay windows, a qualified bounded retry schedule,
   per-endpoint event-type filtering, auto-disable on sustained failure,
-  delivery logs + manual replay, secret rotation. (Svix-hosted vs
-  Inngest-backed delivery decided at grooming.)
+  delivery logs + manual replay, secret rotation. Outbound notices to a
+  ministry's own programs use Asym's own Inngest job runner by default (an
+  external broker such as Svix requires founder approval) and wait for D7's
+  observed ministry job; Asym's own inbound provider callbacks and Missionary
+  Support Feed hints do not wait for D7.
 - **Event contract registry**: typed, versioned, thin-to-medium payloads in
   a consistent envelope (CloudEvents-style id/source/type/time), published
   catalog with compatibility guarantees.
 - **Connector registry** in Mission Control: installed integrations per
-  tenant, provider links (generalizing `crm_record_links` — this phase
-  co-owns the Phase 9 External-IDs socket with imports), granted scopes,
+  tenant, provider links (using the unified outside-record link contract
+  settled in the Phase 1 ownership matrix on 2026-12-31 for Phases 4, 9, 30,
+  and 31: five-part source namespace on generalized `public.crm_record_links`,
+  written solely through the Phase 4/9 owner command `recordExternalRecordLink`,
+  pending founder confirmation in `#4230`), granted scopes,
   connection health, last sync/delivery status, enable/disable, full audit.
-  Embedded-iPaaS primitives (Nango-style managed OAuth) evaluated
-  build-vs-buy.
+  Asym keeps third-party company sign-ins in the single `#2123` encrypted store;
+  external managed-OAuth services (such as Nango) require founder approval.
 - **API/audit trail** queryable by tenant admins; sensitive-field access
   flagged.
 - **First concrete feed consumer**: Phase 21 D8's recipient-scoped Missionary
@@ -566,14 +580,19 @@ The external Phase 31 contract is REST, signed webhooks, Remote MCP
 projection registry (`ADR-0240`); existing authorized first-party GraphQL
 adapters remain valid. Tenant-authored server-side
 scripting and a third-party app marketplace remain outside this phase. Don't hand-roll the importer grid, webhook delivery, and
-connector OAuth simultaneously (each is a whole company's product — the
-build-vs-buy triage is a grooming deliverable).
+connector OAuth simultaneously (settled 2026-12-31 in `AL-4227` / `#4230`: Phase 30's in-Asym importer stays in Core, outbound program notices default to Asym's Inngest runner, and third-party sign-ins share the `#2123` encrypted store; adopting Svix or Nango requires founder approval).
 
 <a id="phase-33"></a>
 
 ## Phase 33 — reporting-bi
 
-- **Standard report library**: giving (by donor/fund/campaign/source),
+- **Standard report library**: **First approved definition (`AL-4227`,
+  2026-12-31):** the **monthly giving page** (built early by Phase 31,
+  default) compares two finished calendar months by approved fund and separate
+  currency using the gift date fixed by the books in the Legal Entity's time
+  zone, money received after refunds, and the fund amount excluding any
+  giver-covered fee. Remaining standard library covers giving (by
+  donor/fund/campaign/source),
   named Phase 16 commitment/occurrence health, contribution-inactivity
   segments, church/org giving, missionary support progress, Field Account
   activity/balances by explicit currency, expense operations, batch/deposit,

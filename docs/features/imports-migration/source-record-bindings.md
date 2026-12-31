@@ -3,8 +3,12 @@
 A Source Record Binding links one source record to the Asym record it became
 (decision 17 of the [Phase 30 specification](../../prds/sitestacker-parity/phase-30-imports-migration.md)).
 Issue #2554 built the source namespaces and the ports. **No real binding is
-written yet.** The carrier is `public.crm_record_links` or its owner's
-generalized successor (D9), and its owner has not generalized it.
+written yet.** On 2026-12-31 (`#4230`), the
+[Phase 1 ownership matrix](../../prds/sitestacker-parity/phase-01-source-of-truth-ownership-matrix.md)
+settled the unified outside-record link shape across Phases 4, 9, 30, and 31 on
+generalized `public.crm_record_links` owned by Phases 4 and 9 behind sole
+command `recordExternalRecordLink` (pending founder confirmation in `#4230`);
+its owner has not yet landed the generalization migration or live adapter.
 
 The code is in `packages/api/src/admin/imports-migration`:
 
