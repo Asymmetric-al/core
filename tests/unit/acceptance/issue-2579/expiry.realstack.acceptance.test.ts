@@ -55,7 +55,7 @@ import {
 import { giveLevel, LEAVE_OUT, leaveOutRow, leavingOut } from "./held-review";
 
 const ADMIN_URL = process.env.TENANT_GUARD_IT_ADMIN_DATABASE_URL ?? "";
-const MIGRATION = "20270357366756_al2579_held_expiry.sql";
+const MIGRATION = "20270357366751_al2579_held_expiry.sql";
 const IMPORTS = T("imports");
 const HELD = T("held_rows");
 const EXPIRE = "expire_held_import_rows";

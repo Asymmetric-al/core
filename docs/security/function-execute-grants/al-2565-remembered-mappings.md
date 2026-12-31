@@ -10,4 +10,4 @@
 | `tenant_guard.record_data_import_value(uuid, uuid, uuid, integer, integer, integer, text)`                          | DEFINER  | `tenant_guard` (owner), `authenticated` |
 | `tenant_guard.remember_import_mapping(public.imports_migration_imports, uuid, uuid, integer, jsonb, jsonb, jsonb)`  | INVOKER  | `postgres` (owner), `tenant_guard`      |
 
-Migration `20270357366753_al2565_remembered_mappings.sql` records the selected source, ordered headings, field keys and stable option IDs through the existing Prepare commands. A later import inherits choices only on confirmation of the exact offered version. The two tables grant only SELECT and INSERT to tenant_guard and apply the tenant policy to both.
+Migration `20270357366748_al2565_remembered_mappings.sql` records the selected source, ordered headings, field keys and stable option IDs through the existing Prepare commands. A later import inherits choices only on confirmation of the exact offered version. The two tables grant only SELECT and INSERT to tenant_guard and apply the tenant policy to both.
