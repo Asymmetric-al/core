@@ -117,6 +117,7 @@ export interface OwnMode extends OfColumn {
   readonly about: "mode";
   readonly label: string;
   readonly mode: ColumnMode;
+  readonly isAside?: boolean;
 }
 
 export type OwnPick = OwnMode | OwnValue;

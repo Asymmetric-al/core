@@ -57,6 +57,7 @@ import type {
   EarlierChoices,
   LeftChoices,
   News,
+  UnsavedChoices,
 } from "./choice-saves";
 import { decideColumn } from "./column-decisions";
 import type { DecidedColumn } from "./column-decisions";
@@ -84,7 +85,7 @@ import {
   useKeptStep,
   optionColumns,
 } from "./kept-step";
-import type { KeptColumns, KeptStep, Place } from "./kept-step";
+import type { KeptColumns, KeptStep, OwnPick, Place } from "./kept-step";
 import { useOwnPicks } from "./own-picks";
 import type { OwnPicks } from "./own-picks";
 import { latestShown, Notice, Problem, TryAgain } from "./parts";
@@ -417,6 +418,11 @@ const fileKeyOf = ({ prepared }: ImportAnswer) =>
     prepared?.mapping?.sheet,
   ]);
 
+const PICKED_ON = {
+  mode: "review",
+  value: "values",
+} as const satisfies Record<OwnPick["about"], ChoiceStep>;
+
 const NEXT_PLACE: ReadonlyMap<string | undefined, Place> = new Map([
   ["row", "columns"],
   ["columns", "review"],
@@ -426,6 +432,26 @@ const SAVED_STEP: ReadonlyMap<string | undefined, ChoiceStep> = new Map([
   ["row", "file"],
   ["columns", "columns"],
 ]);
+
+function whyGone(
+  step: ChoiceStep,
+  { refusals }: ChoiceSaves,
+  choices: UnsavedChoices,
+): News | undefined {
+  const error = refusals[step]?.error ?? null;
+  const why = refusalOf(error);
+
+  if (why === undefined || isSignedOut(error) || isOutOfDate(error)) {
+    return {
+      happened: COLUMN_WORDS.noLongerFits,
+      nextStep: PAGE_WORDS.showsLatest,
+    };
+  }
+
+  return choices[step].finished.length > 0
+    ? undefined
+    : { happened: why.error, nextStep: why.nextStep };
+}
 
 function builtFrom(
   view: ImportAnswer,
@@ -773,18 +799,15 @@ function OpenImport({
     prepared === null;
 
   useLayoutEffect(() => {
-    if (picks.gone.length > 0) {
-      const error = saves.refusals.values?.error ?? null;
-      const why = refusalOf(error);
+    for (const own of picks.gone) {
+      const why = whyGone(PICKED_ON[own.about], saves, choices);
 
-      saves.tell(
-        why === undefined || isSignedOut(error) || isOutOfDate(error)
-          ? {
-              happened: COLUMN_WORDS.noLongerFits,
-              nextStep: PAGE_WORDS.showsLatest,
-            }
-          : { happened: why.error, nextStep: why.nextStep },
-      );
+      if (why !== undefined) {
+        saves.tell(why);
+      }
+    }
+
+    if (picks.gone.length > 0) {
       picks.drop(picks.gone);
     }
 

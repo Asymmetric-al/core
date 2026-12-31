@@ -261,6 +261,7 @@ export function useOwnPicks(
       shown: new Map(
         picks
           .filter((own) => own.about === "mode")
+          .filter((own) => own.isAside !== true)
           .filter(shownOver(revision))
           .map((own) => [own.column, own.mode]),
       ),
@@ -297,14 +298,29 @@ export function useOwnPicks(
 
         return modes.every((each) => isForSame(each, own));
       },
+      setAside: () => {
+        setPicks((before) =>
+          before.map((own) =>
+            own.about === "mode" && own.savedIn === undefined
+              ? { ...own, isAside: true }
+              : own,
+          ),
+        );
+      },
       takeNewest: () => {
         setPicks((before) =>
           before.map((own) => {
+            if (own.about !== "mode") {
+              return own;
+            }
+
             const now = columnOf(view, own);
 
-            return now === undefined
-              ? own
-              : { ...own, base: modeState(now), baseIn: revision };
+            return {
+              ...own,
+              ...(now && { base: modeState(now), baseIn: revision }),
+              isAside: false,
+            };
           }),
         );
       },

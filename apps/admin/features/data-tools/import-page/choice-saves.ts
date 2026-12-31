@@ -73,7 +73,7 @@ export interface ChoiceSave {
   readonly saved: (revision: number) => void;
   readonly lost?: (expectedRevision: number) => void;
   readonly refused?: (advice: Advice) => void;
-  readonly takeBack?: () => void;
+  readonly setAside?: () => void;
   readonly drop: () => void;
 }
 
@@ -274,7 +274,7 @@ export const modeSaves = (
         column: own.column,
         mode: own.mode,
       }),
-    takeBack: picks.modes.showSaved,
+    setAside: picks.modes.setAside,
   }));
 
 export interface StepChoices {
@@ -502,10 +502,7 @@ export function useChoiceSaves({
         nextStep: refusal.nextStep,
       };
 
-      if (advice !== undefined && save.takeBack && !isSignedOut(error)) {
-        save.takeBack();
-        setTold({ ...advice, error });
-      } else if (
+      if (
         advice !== undefined &&
         save.refused &&
         ABOUT_THE_CHOICE.has(refusal?.code)
@@ -523,6 +520,8 @@ export function useChoiceSaves({
       if (isUnknownOutcome(error)) {
         save.lost?.(expectedRevision);
         runDetached(refresh());
+      } else if (!isSignedOut(error)) {
+        save.setAside?.();
       }
     }
 

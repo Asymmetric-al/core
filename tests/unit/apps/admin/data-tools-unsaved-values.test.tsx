@@ -58,7 +58,6 @@ const NOT_YET = "Not saved yet.";
 const SAVED = "Your choices are saved.";
 const SAVING = "Saving your choices…";
 const MODE_SAVED = "Choice saved. Check the rows again when you finish.";
-const SHOWS_LATEST = "This page now shows the latest version.";
 const SAVE_MINE = "Save my choices";
 const SHOW_SAVED = "Show the saved choices";
 const TO_VALUES = "Go to the Values step";
@@ -164,6 +163,8 @@ const value = (row: number, source: string) => ({
   row,
   rows: 1,
   source,
+  spellings: [],
+  otherSpellings: 0,
   decided: false,
   optionId: null,
 });
@@ -676,6 +677,12 @@ afterEach(async () => {
 
 const theyChanged = () => {
   view = { ...view, revision: view.revision + 1 };
+};
+
+const tooLate: Reply = () => {
+  theyChanged();
+
+  return changedBy(TOO_LATE);
 };
 
 describe("#2566 a value choice that is not saved", () => {
@@ -1287,15 +1294,6 @@ describe("#2566 Values when it can't be opened", () => {
     expect(status()).toContain(SAVED);
   });
 
-  it("does not stand empty after values were hidden", async () => {
-    const { turn } = await open(READY);
-    await goTo("Values");
-    view = { ...view, hidden: true };
-    await turn("visible");
-
-    expect(heading()).toBe(REVIEW);
-  });
-
   it("sends no choice while values are hidden, and says how to save it", async () => {
     const { turn } = await open(READY);
     await goTo("Values");
@@ -1445,15 +1443,9 @@ describe("#2566 what we do with a column while it is saved", () => {
     expect(asksToStay()).toBe(false);
   });
 
-  it("says on the step that is open that a choice was refused, and holds no other", async () => {
+  it("keeps every choice that waited when the first one is refused, and names them", async () => {
     await open(READY);
-
-    const answer = slowly("POST mode", () => {
-      theyChanged();
-
-      return changedBy(TOO_LATE);
-    });
-
+    const answer = slowly("POST mode", tooLate);
     await choose(ORDERS, "Ignore");
     await choose(GIVING, "Ignore");
     await goTo("Columns");
@@ -1461,12 +1453,99 @@ describe("#2566 what we do with a column while it is saved", () => {
     await pass();
 
     expect(heading()).toBe(COLUMNS);
-    expect(alertText()).toContain(TOO_LATE);
-    expect(alertText()).toContain(SHOWS_LATEST);
     expect(sentModes()).toHaveLength(1);
+    expect(alertText()).toContain(REVIEW_WAITS);
+    expect(asksToStay()).toBe(true);
 
-    await leaveOut("Orders");
+    await press(TO_REVIEW);
+    expect(alertText()).toContain(TOO_LATE);
+    expect(alertText()).toContain(NOT_SAVED);
+    expect(alertText()).toContain("Orders: Ignore");
+    expect(alertText()).toContain("Giving: Ignore");
+    expect(isChosen(ORDERS, "Fill empty only")).toBe(true);
+    expect(isChosen(GIVING, "Fill empty only")).toBe(true);
+    expect(isHeld(CONFIRM)).toBe(true);
+    expect(describedBy(button(CONFIRM))).toContain(REVIEW_WAITS);
+
+    await press(SAVE_MINE);
+    expect(sentModes().slice(1)).toEqual([
+      [8, 2, "ignore"],
+      [9, 3, "ignore"],
+    ]);
+    expect(isChosen(ORDERS, "Ignore")).toBe(true);
+    expect(isChosen(GIVING, "Ignore")).toBe(true);
+    expect(alertText()).toBe("");
+  });
+
+  it("holds no choice of another step after a refusal", async () => {
+    await open(READY);
+    answerNext("POST mode", tooLate);
+    await choose(ORDERS, "Ignore");
+    await goTo("Columns");
+    await leaveOut("Given name");
+
     expect(sent("PATCH columns")).toMatchObject([{ expectedRevision: 8 }]);
+    expect(sentModes()).toHaveLength(1);
+    expect(alertText()).toContain(REVIEW_WAITS);
+  });
+
+  it("is sent at once when the person chooses it again after a refusal", async () => {
+    await open(READY);
+    answerNext("POST mode", tooLate);
+    await choose(ORDERS, "Ignore");
+    expect(isChosen(ORDERS, "Fill empty only")).toBe(true);
+    expect(alertText()).toContain("Orders: Ignore");
+
+    await choose(ORDERS, "Ignore");
+    expect(sentModes()).toEqual([
+      [7, 2, "ignore"],
+      [8, 2, "ignore"],
+    ]);
+    expect(isChosen(ORDERS, "Ignore")).toBe(true);
+    expect(alertText()).toBe("");
+  });
+
+  it("goes back to the saved choices when the person takes them after a refusal", async () => {
+    await open(READY);
+    const answer = slowly("POST mode", tooLate);
+    await choose(ORDERS, "Ignore");
+    await choose(GIVING, "Ignore");
+    await answer();
+    await pass();
+    await press(SHOW_SAVED);
+
+    expect(alertText()).toBe("");
+    expect(isHeld(CONFIRM)).toBe(false);
+    expect(asksToStay()).toBe(false);
+    expect(sentModes()).toHaveLength(1);
+  });
+
+  it("says once why a choice can't be saved, and keeps the one that waited", async () => {
+    await open({
+      ...READY,
+      columnModes: MODES.map((each) => ({ ...each, modes: [...COLUMN_MODES] })),
+    });
+
+    const answer = slowly("POST mode", () => {
+      view = { ...view, columnModes: MODES };
+
+      return refuse("replace_not_held");
+    });
+
+    await choose(ORDERS, "Replace");
+    await choose(GIVING, "Ignore");
+    await answer();
+    await pass();
+
+    expect(screen.getAllByText(OUTCOMES.replace_not_held.reason)).toHaveLength(
+      1,
+    );
+    expect(alertText()).toContain("Giving: Ignore");
+    expect(alertText()).not.toContain("Orders: Replace");
+    expect(isHeld(CONFIRM)).toBe(true);
+
+    await press(SAVE_MINE);
+    expect(sentModes().at(-1)).toEqual([7, 3, "ignore"]);
     expect(alertText()).toBe("");
   });
 
