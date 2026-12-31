@@ -3,10 +3,12 @@ import { parseArgs } from "node:util";
 import { invokedDirectly } from "../lib/invoked-directly.mjs";
 import { connectJournalDatabase } from "./outside-journal/database.mts";
 import type { Answer } from "./outside-journal/database.mts";
+import { HANDOVER } from "./outside-journal/files.mts";
 import type { JournalRecord } from "./outside-journal/files.mts";
 import {
   expectRestore,
   replayJournal,
+  resumeOriginal,
   startJournal,
   writeJournal,
 } from "./outside-journal/journal.mts";
@@ -16,11 +18,12 @@ import {
   loopbackEndpoint,
 } from "./stored-file-copy/store.mts";
 
-const USAGE = `Usage: bun scripts/ops/outside-journal.mts <start|write|expect-restore|replay> [options]
+const USAGE = `Usage: bun scripts/ops/outside-journal.mts <start|write|expect-restore|replay|resume-original> [options]
 
 start           --database-url-env NAME, --store-*
 write           --database-url-env NAME, --store-*, [--keep-days N] [--take-over]
 expect-restore  --store-*
+resume-original --database-url-env NAME, --store-* (cancelled restore, original database only)
 replay          --database-url-env NAME, --store-*, [--apply] [--older-backup]
                 [--leave-out POSITIONS]
 
@@ -33,7 +36,13 @@ Without --apply, replay changes nothing and says what it would do.
 --older-backup  this backup was made before the journal started
 --leave-out     decisions not to apply, such as 7 or 7,12: they were the damage itself`;
 
-const COMMANDS = ["start", "write", "expect-restore", "replay"] as const;
+const COMMANDS = [
+  "start",
+  "write",
+  "expect-restore",
+  "replay",
+  "resume-original",
+] as const;
 
 const text = { type: "string" } as const;
 const flag = { type: "boolean" } as const;
@@ -129,10 +138,12 @@ const subjectOf = ({
   organization,
   subject,
 }: JournalRecord) =>
-  [
-    `- ${position}: ${kind} of ${recordedAt}, organization ${organization}`,
-    ...(subject === organization ? [] : [`monthly gift ${subject}`]),
-  ].join(", ");
+  kind === HANDOVER
+    ? `- ${position}: restricted decision`
+    : [
+        `- ${position}: ${kind} of ${recordedAt}, organization ${organization}`,
+        ...(subject === organization ? [] : [`monthly gift ${subject}`]),
+      ].join(", ");
 
 function replayReport(
   {
@@ -140,6 +151,7 @@ function replayReport(
     startedAt,
     generation,
     older,
+    verified,
     outcomes,
   }: Awaited<ReturnType<typeof replayJournal>>,
   apply: boolean,
@@ -155,11 +167,12 @@ function replayReport(
     return [`${title}: ${found.length}`, ...found.map(subjectOf)];
   };
 
-  const complete = records("waiting").length === 0;
+  const complete = verified && records("waiting").length === 0;
 
   const lines = [
     "# Replay of the outside journal",
     `Decisions: ${outcomes.size}, complete to ${completeTo}`,
+    "For authorized content checks, use a separate isolated copy of the same backup. Keep readers off the recovery target.",
     `Already held: ${records("held").length}`,
     ...listed(apply ? "Applied again" : "Would apply again", "applied"),
     ...listed(
@@ -175,6 +188,10 @@ function replayReport(
     lines.push(
       `This backup is older than the journal, which started at ${startedAt}. Decisions between the two are not in it: go through the runbook's table for them.`,
     );
+  }
+
+  if (!verified) {
+    lines.push("The restored copy lacks verified coverage. Keep it offline.");
   }
 
   if (!complete) {
@@ -240,7 +257,14 @@ export async function runCli(
       return 0;
     }
 
-    if (command === "write") {
+    if (command === "resume-original") {
+      await resumeOriginal(database, store);
+      log(
+        "The original writer has resumed. Publishing its current checkpoint.",
+      );
+    }
+
+    if (command === "write" || command === "resume-original") {
       const outcome = await writeJournal(database, store, {
         keepDays,
         takeOver: given.has("take-over"),
