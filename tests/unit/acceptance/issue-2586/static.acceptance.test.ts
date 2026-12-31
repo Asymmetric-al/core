@@ -2,6 +2,7 @@ import ts from "typescript";
 import { describe, expect, it } from "vitest";
 
 import { LIVE_IMPORT_OWNERS } from "../../../../packages/api/src/admin/imports-migration/import-owners";
+import { LIVE_PEOPLE_CORRECTION } from "../../../../packages/api/src/admin/imports-migration/people-reversal";
 import {
   DOMAIN,
   parse,
@@ -60,5 +61,43 @@ describe("#2586 one step writes a row and keeps what it changed", () => {
 
   it("has no live owner yet, so no real person is written", () => {
     expect(LIVE_IMPORT_OWNERS).toBeUndefined();
+  });
+});
+
+describe("#2586 preparing an Import reversal", () => {
+  const reading = (pattern: RegExp) =>
+    [...sources]
+      .flatMap(([file, text]) => (pattern.test(text) ? [file] : []))
+      .toSorted();
+
+  it("is reached from Mission Control only", () => {
+    expect(reading(/\bprepareReversal\b/)).toEqual([
+      "apps/admin/app/api/admin/data-tools/imports/[importId]/reversal/prepare/route.ts",
+      `${DOMAIN}import-handlers.ts`,
+      `${DOMAIN}import-routes.ts`,
+    ]);
+    expect(reading(/\bcreateReversalCommands\b/)).toEqual([
+      `${DOMAIN}import-handlers.ts`,
+      `${DOMAIN}reversal-commands.ts`,
+    ]);
+  });
+
+  it("reaches the database through one guarded opening", () => {
+    expect(reading(/\bprepare_import_reversal\b/)).toEqual([
+      "packages/api/src/identity/tenant-guard.ts",
+    ]);
+    expect(reading(/\bopenImportReversal\b/)).toEqual([
+      `${DOMAIN}reversal-commands.ts`,
+      "packages/api/src/identity/tenant-guard.ts",
+    ]);
+  });
+
+  it("has no live part of People yet, so nobody can prepare one", () => {
+    expect(LIVE_PEOPLE_CORRECTION).toBeUndefined();
+    expect(reading(/\bLIVE_PEOPLE_CORRECTION\b/)).toEqual([
+      `${DOMAIN}people-reversal.ts`,
+      `${DOMAIN}reversal-commands.ts`,
+      `${DOMAIN}reversal-prepare-job.ts`,
+    ]);
   });
 });
