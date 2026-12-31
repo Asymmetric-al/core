@@ -39,7 +39,9 @@ const NOT_SAVED =
   "Your choices are still here, but they aren't saved. Save them now or show the saved choices.";
 
 const NO_ANSWER = "We didn't get an answer";
+const NOT_YET = "Not saved yet.";
 const SAVED = "Your choices are saved.";
+const SAVING = "Saving your choices…";
 const SAVE_MINE = "Save my choices";
 const SHOW_SAVED = "Show the saved choices";
 const TO_COLUMNS = "Go to the Columns step";
@@ -153,6 +155,10 @@ const USED = [
 ];
 
 const CHECKED = withPlan(draftAt(6, preparedWith({ columns: USED })));
+
+const CORRECTED = withPlan(
+  draftAt(6, preparedWith({ columns: USED, hasEdits: true })),
+);
 
 type Reply = (usual: () => Response) => Promise<Response> | Response;
 
@@ -315,6 +321,12 @@ const goTo = async (step: "Columns" | "File" | "Review and import") => {
 const stepHeading = () => screen.getAllByRole("heading", { level: 3 })[0];
 const heading = () => stepHeading()?.textContent;
 
+const describedBy = (element: HTMLElement | null) =>
+  (element?.getAttribute("aria-describedby") ?? "")
+    .split(" ")
+    .map((id) => document.querySelector(`[id="${id}"]`)?.textContent)
+    .join(" ");
+
 const saves = (address = "PATCH columns"): DraftSave[] =>
   asked.flatMap((each) =>
     each.address === address
@@ -329,6 +341,9 @@ const sentIn = (address?: string) =>
   ]);
 
 const PICKS = "PATCH header-row";
+
+const askedFor = (address: string) =>
+  asked.filter((each) => each.address === address);
 
 const alertText = () =>
   screen
@@ -744,6 +759,182 @@ describe("#2566 choices on two steps", () => {
       expect(status()).toContain(SAVED);
     },
   );
+});
+
+describe("#2566 Review while a finished choice is not saved", () => {
+  const noAnswer = async () => {
+    answerNext("PATCH columns", ...repeated(lost, 4));
+    await leaveOut("Mail");
+    await pass(4000);
+  };
+
+  const tooLate = async () => {
+    view = withPlan({
+      ...view,
+      revision: view.revision + 1,
+      prepared: changedColumns((each) =>
+        each.column === 3 ? { ...each, reason: "not_sure" } : each,
+      ),
+    });
+    await leaveOut("Mail");
+  };
+
+  const refusedByRule = async () => {
+    answerNext("PATCH columns", () => refuse("reason_not_usable"));
+    await leaveOut("Mail");
+  };
+
+  const unticked = async () => {
+    await leaveOut("Mail");
+  };
+
+  const STORED = "Saved choice: Email.";
+  const RULE = "Your reason holds a number we don't keep.";
+
+  const cases = [
+    ["nobody answered", CHECKED, noAnswer, STORED],
+    ["a colleague was faster", CHECKED, tooLate, STORED],
+    ["a rule refused it", CHECKED, refusedByRule, RULE],
+    ["the box for corrected cells is not ticked", CORRECTED, unticked, STORED],
+  ] as const;
+
+  it.each(cases)(
+    "holds Confirm when %s, and leads to the choice",
+    async (_, shown, leaveMailOut, told) => {
+      await open(shown);
+      await goTo("Columns");
+      await leaveMailOut();
+      await goTo("Review and import");
+
+      expect(alertText()).toContain(COLUMNS_WAIT);
+      expect(button(CONFIRM)?.getAttribute("aria-disabled")).toBe("true");
+      expect(describedBy(button(CONFIRM))).toContain(COLUMNS_WAIT);
+
+      await press(CONFIRM);
+      expect(askedFor("POST confirm")).toEqual([]);
+
+      await press(TO_COLUMNS);
+      expect(heading()).toBe(COLUMNS);
+      expect(isChosen("Mail", "Leave out")).toBe(true);
+      expect(card("Mail").textContent).toContain(told);
+    },
+  );
+
+  it.each(cases)(
+    "opens Confirm when %s and the person takes the saved choices",
+    async (_, shown, leaveMailOut) => {
+      await open(shown);
+      await goTo("Columns");
+      await leaveMailOut();
+      const before = saves().length;
+      await goTo("Review and import");
+      await press(SHOW_SAVED);
+
+      expect(alertText()).toBe("");
+      expect(document.activeElement).toBe(stepHeading());
+      expect(button(CONFIRM)?.hasAttribute("aria-disabled")).toBe(false);
+
+      await press(CONFIRM);
+      expect(askedFor("POST confirm")).toHaveLength(1);
+      expect(saves()).toHaveLength(before);
+    },
+  );
+
+  it("holds Confirm for a picked row, and leads to it", async () => {
+    await open(CHECKED);
+    await goTo("File");
+    answerNext(PICKS, ...repeated(lost, 4));
+    await pick("Row 2");
+    await pass(4000);
+    await goTo("Review and import");
+
+    expect(alertText()).toContain(FILE_WAITS);
+    expect(button(CONFIRM)?.getAttribute("aria-disabled")).toBe("true");
+    expect(describedBy(button(CONFIRM))).toContain(FILE_WAITS);
+
+    await press(TO_FILE);
+    expect(isPicked("Row 2")).toBe(true);
+    expect(alertText()).toContain(NO_ANSWER);
+  });
+
+  it("holds Confirm while a choice is being saved, and gives no alarm", async () => {
+    await open(CHECKED);
+    await goTo("Columns");
+    const answer = slowly("PATCH columns");
+    await leaveOut("Mail");
+    await goTo("Review and import");
+
+    expect(alertText()).toBe("");
+    expect(button(CONFIRM)?.getAttribute("aria-disabled")).toBe("true");
+    expect(describedBy(button(CONFIRM))).toContain(SAVING);
+
+    await press(CONFIRM);
+    expect(askedFor("POST confirm")).toEqual([]);
+
+    await answer();
+    expect(heading()).toBe(COLUMNS);
+    expect(isChosen("Mail", "Leave out")).toBe(true);
+    expect(status()).toContain(SAVED);
+  });
+
+  it("does not hold Confirm for an unfinished choice, and keeps it", async () => {
+    await open(CHECKED);
+    await goTo("Columns");
+    await choose("Mail", "Leave out");
+    await goTo("Review and import");
+
+    expect(alertText()).toBe("");
+    expect(button(CONFIRM)?.hasAttribute("aria-disabled")).toBe(false);
+
+    await goTo("Columns");
+    expect(isChosen("Mail", "Leave out")).toBe(true);
+    expect(isChosen("Mail", NOT_NEEDED)).toBe(false);
+  });
+
+  it("keeps unfinished work when the person takes the saved choices", async () => {
+    await open(CHECKED);
+    await goTo("Columns");
+    await choose("Given name", "Leave out");
+    await noAnswer();
+    await goTo("Review and import");
+    await press(SHOW_SAVED);
+    await goTo("Columns");
+
+    expect(isChosen("Given name", "Leave out")).toBe(true);
+    expect(isChosen("Given name", NOT_NEEDED)).toBe(false);
+    expect(isChosen("Mail", "Use as Email")).toBe(true);
+    expect(alertText()).toBe("");
+  });
+});
+
+describe("#2566 choices of a file with corrected cells", () => {
+  const TICK =
+    "To save your choices, tick the box to start again from the original file.";
+
+  const box = () =>
+    screen.getByRole("checkbox", { name: /^Start again from the original/ });
+
+  it("are shown as not saved until the box is ticked, and point to it", async () => {
+    await open(CORRECTED);
+    await goTo("Columns");
+    expect(describedBy(box())).not.toContain(TICK);
+
+    await leaveOut("Mail");
+    expect(askedFor("PATCH columns")).toEqual([]);
+    expect(card("Mail").textContent).toContain(NOT_YET);
+    expect(card("Given name").textContent).not.toContain(NOT_YET);
+    expect(status()).toContain(NOT_YET);
+    expect(describedBy(box())).toContain(TICK);
+    expect(describedBy(button("Check the rows"))).toContain(TICK);
+
+    fireEvent.click(box());
+    await pass();
+    expect(sentIn()).toEqual([[6, [2]]]);
+    expect(askedFor("PATCH columns")[0]?.body).toContain('"resetEdits":true');
+    expect(card("Mail").textContent).not.toContain(NOT_YET);
+    expect(status()).toContain(SAVED);
+    expect(document.body.textContent).not.toContain(TICK);
+  });
 });
 
 describe("#2566 the page while choices are saved", () => {

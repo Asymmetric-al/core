@@ -747,6 +747,7 @@ export const REVIEW_WORDS = {
   back: "Go back",
   whatChanged: "What changed since the last check",
   newCheck: "This import hasn't started. Your rows need a new check first.",
+  saveFirst: "Save them there before you start this import.",
   changeLater: "You can change each decision until you start the import.",
 } as const;
 
@@ -774,6 +775,8 @@ export const CORRECTION_WORDS = {
   checkAccess: "Refresh to check your access.",
   startFromFile:
     "Start again from the original file. I understand that saving these settings will set aside all saved fixes and put excluded rows back for review.",
+  tickToSave:
+    "To save your choices, tick the box to start again from the original file.",
   fixSaved: "Fix saved. Check the rows again when you finish.",
   fixUndone: "Last fix taken back.",
   putBack: "Row put back.",

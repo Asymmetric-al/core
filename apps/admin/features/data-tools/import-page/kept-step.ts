@@ -571,6 +571,9 @@ function useRowPick(view: ImportAnswer | undefined, onPick: () => void) {
       onPick();
       setOwn(undefined);
     },
+    drop: (sent: OwnRow) => {
+      setOwn((before) => (before === sent ? undefined : before));
+    },
   };
 }
 
@@ -843,6 +846,19 @@ function useColumnDraft(view: ImportAnswer | undefined) {
     showSaved: () => {
       setDraft(apart && newDraft(mapping, fit, apart));
       setShownSaved(shownSaved + 1);
+    },
+    drop: (finished: SentChoices) => {
+      change((before) => ({
+        ...before,
+        columns: new Map(
+          [...before.columns].filter(
+            ([column, own]) => finished.columns.get(column)?.own !== own,
+          ),
+        ),
+        source: before.source === finished.source ? undefined : before.source,
+        address:
+          before.address === finished.address ? undefined : before.address,
+      }));
     },
     takeNewest: () => {
       change((before) => ({

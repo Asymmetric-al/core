@@ -100,29 +100,36 @@ const ELSEWHERE = {
   },
 } as const satisfies Record<ChoiceStep, Record<string, string>>;
 
+export const unsavedOn = (steps: readonly ChoiceStep[]): string =>
+  steps.map((step) => ELSEWHERE[step].unsaved).join(" ");
+
 export function UnsavedElsewhere({
   steps,
+  nextStep,
   onGo,
+  onShowSaved,
 }: {
   steps: readonly ChoiceStep[];
+  nextStep?: string | undefined;
   onGo: (step: ChoiceStep) => void;
+  onShowSaved?: (() => void) | undefined;
 }) {
   const announce = useStatusAnnouncer();
-  const title = steps.map((step) => ELSEWHERE[step].unsaved).join(" ");
+  const title = unsavedOn(steps);
 
   useEffect(() => {
     if (title !== "") {
       announce("");
-      announce(title);
+      announce(nextStep === undefined ? title : `${title} ${nextStep}`);
     }
-  }, [announce, title]);
+  }, [announce, nextStep, title]);
 
   if (steps.length === 0) {
     return null;
   }
 
   return (
-    <Notice title={title} nextStep={undefined}>
+    <Notice title={title} nextStep={nextStep}>
       <div className="mt-2 flex flex-wrap gap-2">
         {steps.map((step) => (
           <Button
@@ -137,6 +144,16 @@ export function UnsavedElsewhere({
             {ELSEWHERE[step].goThere}
           </Button>
         ))}
+        {onShowSaved === undefined ? null : (
+          <Button
+            type="button"
+            variant="outline"
+            size="multiline"
+            onClick={onShowSaved}
+          >
+            {COLUMN_WORDS.showSaved}
+          </Button>
+        )}
       </div>
     </Notice>
   );

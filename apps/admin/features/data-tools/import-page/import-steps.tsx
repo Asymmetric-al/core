@@ -81,7 +81,12 @@ import { useDecisions } from "./use-decisions";
 import { useSayPhase } from "./use-say-phase";
 import type { Prepared, StepAnswer, StepProps } from "./step-props";
 import { stuckSteps, unsavedChoices } from "./unsaved-choices";
-import { SavedStatus, UnsavedElsewhere, UnsavedNotice } from "./unsaved-notice";
+import {
+  SavedStatus,
+  UnsavedElsewhere,
+  unsavedOn,
+  UnsavedNotice,
+} from "./unsaved-notice";
 import { changeProblem, useImportChange } from "./use-import-change";
 
 import { isUnknownOutcome } from "@/features/mission-control/route-answer";
@@ -815,14 +820,28 @@ function OpenImport({
           goToHeading();
         }}
       />
-      {chosenOn === undefined ? null : (
-        <UnsavedElsewhere
-          steps={stuckElsewhere}
-          onGo={(step) => {
-            pick(step);
-          }}
-        />
-      )}
+      <UnsavedElsewhere
+        steps={stuckElsewhere}
+        nextStep={place === "review" ? REVIEW_WORDS.saveFirst : undefined}
+        onGo={(step) => {
+          pick(step);
+        }}
+        onShowSaved={
+          place === "review"
+            ? () => {
+                for (const step of stuck) {
+                  for (const each of choices[step].finished) {
+                    each.drop();
+                  }
+
+                  letGo(step);
+                }
+
+                goToHeading();
+              }
+            : undefined
+        }
+      />
     </>
   );
 
@@ -835,6 +854,13 @@ function OpenImport({
       isHeld={isHeld || stuck.some((step) => step === chosenOn)}
     />
   );
+
+  const isWaiting = CHOICE_STEPS.some(
+    (step) => choices[step].finished.length > 0,
+  );
+
+  const unsavedOnReview =
+    isSaving || isWaiting ? COLUMN_WORDS.saving : undefined;
 
   const requested = change.variables?.requestedRead;
 
@@ -1057,6 +1083,7 @@ function OpenImport({
             replaced={replaced}
             checkedAgain={checkedAgain}
             counted={counted}
+            unsaved={stuck.length > 0 ? unsavedOn(stuck) : unsavedOnReview}
             decisions={decisions}
             correction={correction}
             refresh={refresh}

@@ -44,6 +44,7 @@ export interface ChoiceSave {
   readonly carryOut: (edit: Edit) => Promise<SavedAnswer>;
   readonly saved: (revision: number) => void;
   readonly refused: (advice: Advice) => void;
+  readonly drop: () => void;
 }
 
 export function rowSaves({ row, keepReset }: KeptStep): readonly ChoiceSave[] {
@@ -71,6 +72,9 @@ export function rowSaves({ row, keepReset }: KeptStep): readonly ChoiceSave[] {
       },
       refused: (advice) => {
         row.refused(own, advice);
+      },
+      drop: () => {
+        row.drop(own);
       },
     },
   ];
@@ -184,6 +188,9 @@ export function columnsSaves(
         },
         refused: (advice) => {
           columns.refused(act, advice);
+        },
+        drop: () => {
+          columns.drop(sent);
         },
       };
     },
