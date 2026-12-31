@@ -1109,7 +1109,7 @@ const SERVES_NO_WORKER_NAME = {
   "tenant_guard.set_field_support_source(uuid,uuid,uuid,jsonb,uuid,uuid)":
     "ids and a number",
   "tenant_guard.read_expense_program(uuid,uuid)":
-    "legal entities' names and the login names of the finance staff who can review expenses; one who is also a protected worker shows by public alias, which issue-1184/expense-program.realstack covers",
+    "legal entities' names and the login names of the finance staff who can review expenses; one who is also a protected worker shows by public alias, which issue-1184/expense-program-rights.realstack covers",
   "tenant_guard.save_expense_program(uuid,uuid,bigint,text,date,uuid,text,text,uuid,uuid)":
     "a state, a number and a day",
   "tenant_guard.read_accounting_donor_terms(uuid,uuid)":

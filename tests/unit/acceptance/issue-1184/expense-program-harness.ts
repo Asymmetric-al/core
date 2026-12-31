@@ -34,6 +34,36 @@ export const RULES = {
   ],
 };
 
+export const NOT_FOUND = { outcome: "not_permitted_or_not_found" };
+export const STALE = { outcome: "stale" };
+
+export const REUSED = {
+  outcome: "semantic_conflict",
+  reason: "command_reused",
+};
+
+export const blocked = (reason: string) => ({ outcome: "blocked", reason });
+export const NOT_ELIGIBLE = blocked("reviewer_not_eligible");
+export const COULD_CLAIM = blocked("reviewer_could_claim");
+
+export const saveArguments = (
+  org: { tenant: string; entity: string; reviewer: { assignment: string } },
+  startsOn: string,
+  changes: JsonObject = {},
+) => ({
+  p_tenant_id: org.tenant,
+  p_legal_entity_id: org.entity,
+  p_expected_version: 0,
+  p_expected_time_zone: ZONE,
+  p_expected_currency: "usd",
+  p_state: "on",
+  p_starts_on: startsOn,
+  p_reviewer_id: org.reviewer.assignment,
+  p_command_id: randomUUID(),
+  p_correlation_id: randomUUID(),
+  ...changes,
+});
+
 export type ExpenseOrg = Awaited<ReturnType<typeof expenseOrg>>;
 
 export async function setZone(
