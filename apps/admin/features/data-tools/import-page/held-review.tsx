@@ -256,7 +256,7 @@ const CARDS = {
 
 const TABLE_NEEDS_REM = 45;
 
-function useRoomForTable() {
+function useHasRoom() {
   const [hasRoom, setHasRoom] = useState(true);
 
   const measure = useCallback((place: HTMLDivElement) => {
@@ -415,7 +415,7 @@ export function HeldReview({
     onRowAccess,
   );
 
-  const { hasRoom, measure } = useRoomForTable();
+  const { hasRoom, measure } = useHasRoom();
   const [selection, setSelection] = useState<readonly HeldChoice[]>([]);
   const [denied, setDenied] = useState<readonly number[]>([]);
 
