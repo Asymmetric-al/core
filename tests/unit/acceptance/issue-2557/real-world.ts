@@ -359,7 +359,7 @@ const captureSchema = z.object({
       part: z.string(),
       kind: z.string(),
       stays: z.boolean(),
-      person_id: z.guid(),
+      record_id: z.guid(),
       write_id: z.guid().nullable(),
       field_key: z.string().nullable(),
       item_id: z.guid().nullable(),
@@ -604,7 +604,7 @@ export async function realWorld(
       );
 
       const { rows: effects } = await db.query(
-        `select e.row_number, e.ordinal, e.part, e.kind, e.stays, e.person_id, e.write_id, e.field_key,
+        `select e.row_number, e.ordinal, e.part, e.kind, e.stays, e.record_id, e.write_id, e.field_key,
                 e.item_id, e.parent_id, e.written_in, e.written_by,
                 case when v.before_state is not null then jsonb_build_object(
                   'state', v.before_state, 'type', v.value_type, 'value', v.before_value,
