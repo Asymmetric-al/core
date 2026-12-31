@@ -1654,8 +1654,8 @@ describe.skipIf(!ADMIN_URL)("#2586 an Import reversal is prepared", () => {
 
   const resumed = async () => {
     await db.query(
-      `insert into public.imports_migration_import_steps (tenant_id, environment, import_id, revision, operation_id, step, actor_id, retention_class)
-       select tenant_id, environment, id, revision + 1, gen_random_uuid(), 'import_resumed', gen_random_uuid(), 'run_evidence'
+      `insert into public.imports_migration_import_steps (tenant_id, environment, import_id, revision, operation_id, step, actor_id, last_row, retention_class)
+       select tenant_id, environment, id, revision + 1, gen_random_uuid(), 'import_resumed', gen_random_uuid(), 2, 'run_evidence'
          from ${IMPORTS} where id = $1`,
       [id],
     );
