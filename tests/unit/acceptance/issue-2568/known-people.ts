@@ -37,6 +37,7 @@ export const FIELDS: readonly PeopleField[] = [
   field("postcode", "Postal code", "postal_code"),
   field("current", "Current address", "makes_current", "address"),
   field("tag", "Tag", "tag"),
+  field("interest", "Interest", "tag"),
   field("list", "List", "list"),
   field("household", "Household ID", "household_id"),
   field("second", "Person 2", "household_person"),
@@ -54,6 +55,7 @@ const single = (
 
 export const SINGLE_FIELDS: readonly PeopleField[] = [
   single("job", "Job title", "text"),
+  single("custom_note", "Note", "text"),
   {
     ...single("region", "Region", "option"),
     options: {

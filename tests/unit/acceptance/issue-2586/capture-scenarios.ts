@@ -1,0 +1,569 @@
+import { beforeEach, describe, expect, it } from "vitest";
+
+import type { JsonObject } from "@asym/database/types";
+
+import type { World } from "../issue-2557/harness";
+import { idOf } from "../issue-2568/known-people";
+import type { Row } from "../issue-2575/replace-stage";
+import { captureStage } from "./harness";
+import type { CaptureStage } from "./harness";
+
+const NOTHING = { type: null, value: null };
+
+export function describeCapture(
+  title: string,
+  makeWorld: () => Promise<World> | World,
+) {
+  describe(title, () => {
+    let r: CaptureStage;
+
+    const open = async (options: Parameters<typeof captureStage>[1] = {}) => {
+      r = await captureStage(await makeWorld(), options);
+    };
+
+    beforeEach(async () => {
+      await open();
+    });
+
+    const imported = async (rows: readonly Row[], more: JsonObject = {}) => {
+      const { id } = await r.plan(rows, more);
+      await r.run(id);
+
+      return id;
+    };
+
+    describe("a person that the import adds", () => {
+      it("is stored as created, with each restriction and the opt-in evidence, and with none of the values", async () => {
+        const id = await imported([
+          {
+            first_name: "Ana",
+            employer: "Northside",
+            phone: "555-0101",
+            tag: "Choir",
+            list: "News",
+            no_mail: "yes",
+            no_contact: "yes",
+            opted_in: "2026-01-05",
+          },
+        ]);
+
+        const ana = r.added("Ana");
+        const { counts, effects } = await r.captured(id);
+
+        expect(counts).toEqual([{ row_number: 2, captured_effects: 4 }]);
+        expect(effects).toMatchObject([
+          { part: "person", kind: "person_created", stays: false },
+          {
+            part: "person",
+            kind: "restriction_added",
+            field_key: "no_mail",
+            stays: true,
+          },
+          {
+            part: "person",
+            kind: "restriction_added",
+            field_key: "no_contact",
+            stays: true,
+          },
+          {
+            part: "opt_in",
+            kind: "evidence_kept",
+            field_key: "opted_in",
+            stays: true,
+          },
+        ]);
+
+        for (const effect of effects) {
+          expect(effect).toMatchObject({
+            row_number: 2,
+            person_id: ana,
+            written_in: "import",
+            before: null,
+          });
+        }
+      });
+
+      it("is stored with the household that the import made, and with each member it linked", async () => {
+        const id = await imported([
+          { first_name: "Ana", household: "H1", second: "Dee" },
+          { first_name: "Ben", household: "H1" },
+        ]);
+
+        const [ana, ben] = [r.added("Ana"), r.added("Ben")];
+        const { counts, effects } = await r.captured(id);
+        const [, second, home] = effects;
+
+        expect(counts).toEqual([
+          { row_number: 2, captured_effects: 5 },
+          { row_number: 3, captured_effects: 2 },
+        ]);
+        expect(second?.person_id).not.toBe(ana);
+        expect(effects).toMatchObject([
+          { part: "person", kind: "person_created", person_id: ana },
+          { part: "household", kind: "person_created" },
+          { part: "household", kind: "household_created", person_id: ana },
+          {
+            part: "household",
+            kind: "household_linked",
+            person_id: ana,
+            parent_id: home?.item_id,
+          },
+          {
+            part: "household",
+            kind: "household_linked",
+            person_id: second?.person_id,
+            parent_id: home?.item_id,
+          },
+          { part: "person", kind: "person_created", person_id: ben },
+          {
+            part: "household",
+            kind: "household_linked",
+            person_id: ben,
+            parent_id: home?.item_id,
+          },
+        ]);
+      });
+    });
+
+    describe("a field of a person who was there", () => {
+      it("is stored with the state before: never set, left blank, or empty", async () => {
+        r.people.know("Ana");
+        r.people.know("Ben", { employer: "Southside" });
+        r.people.know("Cem", { custom_note: "Sings" });
+        r.s.crm.edit(idOf("Ben"), "employer", "");
+        r.s.crm.edit(idOf("Cem"), "custom_note", "");
+
+        const blank = r.writeOf("Ben", "field/employer");
+        const empty = r.writeOf("Cem", "field/custom_note");
+
+        const id = await imported([
+          { first_name: "Ana", employer: "Northside" },
+          { first_name: "Ben", employer: "Westside" },
+          { first_name: "Cem", custom_note: "Plays" },
+        ]);
+
+        const { effects } = await r.captured(id);
+
+        expect(blank).toBeDefined();
+        expect(empty).toBeDefined();
+        expect(effects).toMatchObject([
+          {
+            row_number: 2,
+            part: "fill_in",
+            kind: "field_filled",
+            person_id: idOf("Ana"),
+            field_key: "employer",
+            before: { state: "absent", ...NOTHING, write_id: null },
+          },
+          {
+            row_number: 3,
+            kind: "field_filled",
+            person_id: idOf("Ben"),
+            field_key: "employer",
+            before: { state: "null", ...NOTHING, write_id: blank },
+          },
+          {
+            row_number: 4,
+            kind: "field_filled",
+            person_id: idOf("Cem"),
+            field_key: "custom_note",
+            before: { state: "empty", ...NOTHING, write_id: empty },
+          },
+        ]);
+      });
+
+      it.each([
+        ["text", "job", "Cook", "Teacher"],
+        ["date", "joined", "2020-01-01", "2021-04-01"],
+        ["option", "region", "north", "south"],
+        ["yes_no", "newsletter", "yes", "no"],
+      ] as const)(
+        "keeps the %s that is replaced, with its type and the write it came from",
+        async (type, key, value, next) => {
+          r.people.know("Ana");
+          r.s.crm.edit(idOf("Ana"), key, value);
+          const write = r.writeOf("Ana", `field/${key}`);
+          const { id } = await r.plan([{ first_name: "Ana", [key]: next }]);
+
+          if (type === "option") {
+            await r.settleValues(id, key, { [next]: next });
+          }
+
+          await r.replacing(id, key);
+          await r.run(id);
+
+          expect(r.valueOf("Ana", key)).toBe(next);
+          expect(write).toBeDefined();
+
+          const { effects } = await r.captured(id);
+
+          expect(effects).toMatchObject([
+            {
+              part: "fill_in",
+              kind: "field_replaced",
+              person_id: idOf("Ana"),
+              field_key: key,
+              before: { state: "value", type, value, write_id: write },
+            },
+          ]);
+        },
+      );
+
+      it("keeps the value that is cleared, with the write it came from", async () => {
+        r.people.know("Ana");
+        r.s.crm.edit(idOf("Ana"), "employer", "Southside");
+        const write = r.writeOf("Ana", "field/employer");
+
+        const { id } = await r.plan([{ first_name: "Ana", employer: "" }]);
+        await r.adding(id, "employer");
+        await r.confirming(id, "employer", 1);
+        await r.run(id);
+
+        expect(r.valueOf("Ana", "employer")).toBe("");
+
+        const { effects } = await r.captured(id);
+
+        expect(effects).toMatchObject([
+          {
+            part: "fill_in",
+            kind: "field_cleared",
+            field_key: "employer",
+            before: {
+              state: "value",
+              type: "text",
+              value: "Southside",
+              write_id: write,
+            },
+          },
+        ]);
+      });
+
+      it("is stored once when two rows name it, also under Replace", async () => {
+        r.people.know("Ana");
+        r.people.know("Ben", { employer: "Southside" });
+
+        const { id } = await r.plan([
+          { first_name: "Ana", employer: "Northside" },
+          { first_name: "Ana", employer: "Westside" },
+          { first_name: "Ben", employer: "Northside" },
+          { first_name: "Ben", employer: "Westside" },
+        ]);
+
+        await r.replacing(id, "employer");
+        await r.run(id);
+
+        const { counts, effects } = await r.captured(id);
+
+        expect(counts.map(({ captured_effects: count }) => count)).toEqual([
+          1, 0, 1, 0,
+        ]);
+        expect(effects).toMatchObject([
+          { row_number: 2, kind: "field_filled" },
+          {
+            row_number: 4,
+            kind: "field_replaced",
+            before: { value: "Southside" },
+          },
+        ]);
+      });
+    });
+
+    describe("what an import adds beside what a person has", () => {
+      it("names the phone that was the main one before, and only when the new one takes its place", async () => {
+        r.people.know("Ana", { phone: "555-0100" });
+        r.people.know("Ben");
+        r.people.know("Cem", { phone: "555-0100" });
+        r.people.know("Dee", { phone: "555-0100" });
+
+        const { id } = await r.plan([
+          { first_name: "Ana", phone: "555-0199", phone_first: "yes" },
+          { first_name: "Ben", phone: "555-0198", phone_first: "yes" },
+          { first_name: "Cem", phone: "555-0197", phone_first: "no" },
+          { first_name: "Dee", phone: "555-0196", phone_first: "yes" },
+        ]);
+
+        r.s.crm.staffSets(idOf("Dee"), "main", "phone", "555-0150");
+        await r.run(id);
+
+        const { effects } = await r.captured(id);
+        const made = r.itemOf("Ana", "phone", "555-0199");
+
+        expect(effects).toMatchObject([
+          {
+            row_number: 2,
+            kind: "contact_added",
+            field_key: "phone",
+            item_id: made,
+            before: null,
+          },
+          {
+            row_number: 2,
+            kind: "contact_made_main",
+            field_key: "phone",
+            item_id: made,
+            before: {
+              state: "value",
+              type: "detail",
+              value: r.itemOf("Ana", "phone", "555-0100"),
+            },
+          },
+          { row_number: 3, kind: "contact_added" },
+          {
+            row_number: 3,
+            kind: "contact_made_main",
+            before: { state: "absent", ...NOTHING, write_id: null },
+          },
+          { row_number: 4, kind: "contact_added", field_key: "phone" },
+          { row_number: 5, kind: "contact_added", field_key: "phone" },
+        ]);
+      });
+
+      it("names the address that ended, and only when the new one became the current one", async () => {
+        r.people.know("Ana", { street: "Old Road 9" });
+        r.people.know("Ben", { street: "Old Road 8" });
+        r.people.know("Cem", { street: "Old Road 7" });
+
+        const { id } = await r.plan(
+          [
+            { first_name: "Ana", street: "New Street 1", current: "yes" },
+            { first_name: "Ben", street: "New Street 2", current: "no" },
+            { first_name: "Cem", street: "New Street 3", current: "yes" },
+          ],
+          { addressService: false },
+        );
+
+        r.s.crm.staffSets(idOf("Cem"), "current", "address", "Staff Road 3");
+        await r.run(id);
+
+        const { effects } = await r.captured(id);
+        const made = r.itemOf("Ana", "address", "New Street 1");
+
+        expect(effects).toMatchObject([
+          {
+            row_number: 2,
+            kind: "address_added",
+            field_key: "address",
+            item_id: made,
+            before: null,
+          },
+          {
+            row_number: 2,
+            kind: "address_ended",
+            field_key: "address",
+            item_id: r.itemOf("Ana", "address", "Old Road 9"),
+            parent_id: made,
+            before: { state: "null", ...NOTHING },
+          },
+          { row_number: 3, kind: "address_added" },
+          { row_number: 4, kind: "address_added" },
+        ]);
+        expect(effects[1]?.before?.write_id).not.toBeNull();
+      });
+
+      it("keeps the whole set of tags as it was before each row", async () => {
+        r.people.know("Ana", { tag: "Choir" });
+        r.people.know("Ben");
+
+        const id = await imported([
+          { first_name: "Ana", tag: "Youth", interest: "Band" },
+          { first_name: "Ana", tag: "Tea" },
+          { first_name: "Ben", interest: "Youth" },
+        ]);
+
+        const { counts, effects } = await r.captured(id);
+
+        const setOf = (...tags: readonly string[]) =>
+          JSON.stringify(
+            tags.map((tag) => r.s.crm.known.get(`tag/${tag}`) ?? "").sort(),
+          );
+
+        expect(counts.map(({ captured_effects: count }) => count)).toEqual([
+          1, 1, 1,
+        ]);
+        expect(effects).toMatchObject([
+          {
+            row_number: 2,
+            kind: "tags_changed",
+            field_key: "tag",
+            before: { state: "value", type: "tag_set", value: setOf("Choir") },
+          },
+          {
+            row_number: 3,
+            kind: "tags_changed",
+            before: {
+              state: "value",
+              type: "tag_set",
+              value: setOf("Choir", "Youth", "Band"),
+              write_id: effects[0]?.write_id,
+            },
+          },
+          {
+            row_number: 4,
+            kind: "tags_changed",
+            field_key: "interest",
+            before: { state: "absent", ...NOTHING, write_id: null },
+          },
+        ]);
+      });
+
+      it("names a list with its membership, and a restriction as something that stays", async () => {
+        r.people.know("Ana");
+
+        const id = await imported([
+          { first_name: "Ana", list: "News", no_mail: "yes" },
+        ]);
+
+        const { effects } = await r.captured(id);
+
+        expect(effects).toMatchObject([
+          {
+            part: "restriction",
+            kind: "restriction_added",
+            person_id: idOf("Ana"),
+            field_key: "no_mail",
+            stays: true,
+            before: null,
+          },
+          {
+            part: "fill_in",
+            kind: "list_joined",
+            person_id: idOf("Ana"),
+            field_key: "list",
+            item_id: r.itemOf("Ana", "list", "News"),
+            parent_id: r.s.crm.known.get("list/News"),
+            stays: false,
+            before: null,
+          },
+        ]);
+      });
+    });
+
+    describe("a row that saves less than it holds", () => {
+      it("stores nothing for what was kept or already there", async () => {
+        r.people.know("Ana");
+        r.people.know("Ben");
+
+        const { id } = await r.plan([
+          { first_name: "Ana", employer: "Northside" },
+          { first_name: "Ben", tag: "Choir" },
+        ]);
+
+        r.s.crm.edit(idOf("Ana"), "employer", "Southside");
+        r.people.know("Ben", { tag: "Choir" });
+        await r.run(id);
+
+        await expect(r.world.outcomes(id)).resolves.toMatchObject([
+          { row_number: 2, outcome: "kept" },
+          { row_number: 3, outcome: "not_filled_in" },
+        ]);
+        await expect(r.captured(id)).resolves.toEqual({
+          counts: [
+            { row_number: 2, captured_effects: 0 },
+            { row_number: 3, captured_effects: 0 },
+          ],
+          effects: [],
+        });
+      });
+
+      it("stores just the restriction when the rest is refused", async () => {
+        r.people.know("Ana");
+        r.people.know("Ben");
+
+        r.s.crm.hooks.answer = ({ port, request }) =>
+          port === "fillInPerson" ||
+          ("restriction" in request && request.restriction === "no_contact")
+            ? { outcome: "refused", code: "changed_since_check" }
+            : undefined;
+
+        const id = await imported([
+          { first_name: "Ana", employer: "Northside", no_mail: "yes" },
+          { first_name: "Ben", no_mail: "yes", no_contact: "yes" },
+        ]);
+
+        const { counts, effects } = await r.captured(id);
+
+        await expect(r.world.outcomes(id)).resolves.toMatchObject([
+          {
+            row_number: 2,
+            outcome: "filled_in",
+            reason_code: "changed_since_check",
+          },
+          {
+            row_number: 3,
+            outcome: "not_filled_in",
+            reason_code: "restriction_partly_saved",
+          },
+        ]);
+        expect(counts.map(({ captured_effects: count }) => count)).toEqual([
+          1, 1,
+        ]);
+        expect(effects).toMatchObject([
+          { row_number: 2, kind: "restriction_added", field_key: "no_mail" },
+          { row_number: 3, kind: "restriction_added", field_key: "no_mail" },
+        ]);
+      });
+    });
+
+    describe("a whole import", () => {
+      it("stores something for every row that wrote, and nothing for a refused row", async () => {
+        for (const name of ["Ben", "Cem", "Dee"]) {
+          r.people.know(name);
+        }
+
+        const { id } = await r.plan([
+          { first_name: "Ana", employer: "Northside" },
+          { first_name: "Ben", employer: "Northside" },
+          { first_name: "Cem", employer: "Northside" },
+          { first_name: "Dee", employer: "Northside" },
+        ]);
+
+        r.s.crm.edit(idOf("Cem"), "employer", "Southside");
+        r.s.crm.gone.add(idOf("Dee"));
+        await r.run(id);
+
+        const outcomes = await r.world.outcomes(id);
+        const { counts } = await r.captured(id);
+
+        expect(outcomes.map(({ outcome }) => outcome)).toEqual([
+          "added",
+          "filled_in",
+          "kept",
+          "not_filled_in",
+        ]);
+        expect(counts.map(({ captured_effects: count }) => count)).toEqual([
+          1, 1, 0, 0,
+        ]);
+      });
+
+      it("keeps the order of the file, also when it goes on after a stop", async () => {
+        const names = ["Ana", "Ben", "Cem", "Dee"];
+
+        for (const name of names) {
+          r.people.know(name, { employer: "Southside" });
+        }
+
+        const { id } = await r.plan(
+          names.map((name) => ({ first_name: name, employer: "Northside" })),
+        );
+
+        await r.replacing(id, "employer");
+        await r.start(id);
+        await r.writeOneRow();
+        r.s.take("imports.replace_values");
+        await r.writeRowByRow();
+
+        const before = await r.captured(id);
+        r.giveReplace();
+        await r.goOn(id);
+        await r.writeRowByRow();
+        const after = await r.captured(id);
+
+        expect(before.effects.map(({ row_number: row }) => row)).toEqual([2]);
+        expect(after.effects.map(({ row_number: row }) => row)).toEqual([
+          2, 3, 4, 5,
+        ]);
+        expect(after.effects[0]).toEqual(before.effects[0]);
+      });
+    });
+  });
+}
